@@ -463,6 +463,10 @@ bool FileTree::busy() const {
 void FileTree::set_root(const std::string& path) {
     std::string clean = path;
     while (clean.size() > 1 && (clean.back() == '/' || clean.back() == '\\')) clean.pop_back();
+    while (clean.size() > 2 && clean.ends_with("/.")) {  // (a folder opened as "." from where it is: named as itself)
+        clean.resize(clean.size() - 2);
+        while (clean.size() > 1 && clean.back() == '/') clean.pop_back();
+    }
     root_path_ = clean;
     unread_.clear();
     root_ = std::make_unique<Node>();

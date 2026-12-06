@@ -68,6 +68,7 @@ enum class Wake : Sint32 {
     kTcl = 142,         // a Tcl session has said something, or ended
     kWorkbench = 140,   // the workbench's tabs (milestone 24): a JSON file read or filtered, a log's lines, containers or a machine looked at
     kMenu = 143,        // an item of the menu bar has been clicked (appcommands.cpp)
+    kLab = 144,         // the targets in the project's folder found, or the USB devices listed (apptargets.cpp)
     kCpp = 230,         // a C or C++ tool's results read on a worker (appcpp.cpp): remarks, test lists, ...
 };
 

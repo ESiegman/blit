@@ -7,6 +7,7 @@ decision with its numbers.
 - [Getting it](#getting-it)
 - [Using it](#using-it)
 - [Modal editing](#modal-editing)
+- [The window](#the-window)
 - [Tabs, line numbers, indent lines, the status bar](#tabs-line-numbers-indent-lines-the-status-bar)
 - [Splits](#splits)
 - [Git](#git)
@@ -763,6 +764,79 @@ any of them), one place left is gone to at once, and Enter goes to the
 nearest. After an operator it is a motion (`dgs` and the letter deletes up
 to there), and in Visual mode it takes the selection there. Esc gives up.
 
+## The window
+
+The window is framed by a toolbar along its top, a strip of tool buttons
+down each side and the status bar along the bottom; the splits fill the
+middle. Every colour in the frame is the theme's: its accent marks what is
+lit (the tool shown, the tab in front, the main button), its selection what
+is chosen, and its own hues tell kinds of thing apart (targets, templates,
+tabs). Its lists, menus and boxes are written in the system's typeface;
+code, what is typed, commands and paths stay in the editor's font.
+
+**The toolbar**, left to right: the project's folder (a click chooses
+another) and Git branch (a click switches it); the activity field, which
+says what the Build tab's chosen task is doing (Ready, its stage and
+percent while it runs, its errors after), and opens the Build tool on a
+click (Problems after a failure); the task and
+the target it runs on, each a menu; Build, Run, Debug and Stop (Run is the
+**Run button** the rest of this manual means; Flash for a board, when the
+project has one that is set up); Search everywhere (Cmd+K); and buttons that
+show or hide the side panel and the bottom panel, and open Settings.
+
+**The left strip** has the side panel's tools: Project, Targets, Git,
+Problems, Build, Debug, Tests and Profile, each with its count or lamp
+(Git's changed files, Problems' errors). A click shows that tool in the
+side panel, a second click hides the panel. At its foot, Terminal, Serial
+and Console show the bottom panel's terminals, the serial monitor and the
+debug console; each is lit while the bottom panel shows it, and a second
+click hides it. Serial with no port chosen in a run configuration docks a
+picker along the bottom of the window instead: the USB serial ports
+plugged in (Rescan looks again), the speeds as chips, Open, and "Open a
+port by path…".
+
+**The right strip** opens docked tool windows down the right of the
+splits: the **Inspector** (what is under the cursor: the symbol and what
+the language server says of it, a pin or clock of a CubeMX project, an
+HDL module and its ports, a peripheral's registers), the **Outline** (the
+file's symbols as a tree, namespaces over classes over their members:
+the chevron by a symbol folds it, and with the keyboard in it `j` and `k`
+move, `h` (Left) folds or goes to the parent and `l` (Right) opens; the
+cursor's symbol is lit, or the folded one it is inside; Enter or a click
+goes to it), **History** (the file's local history with a diff of each
+version against the file, Compare and Restore: see [Local
+history](#local-history)) and **Messages** (blit's own messages as they
+come, by level). A button is lit while its window shows; a second press
+hides it.
+
+What is offered follows the project: a target appears when its kind of
+code is in the folder (STM32 sources or an `.ioc`, an ESP-IDF
+`sdkconfig`, HDL with constraints, `.hip` or `.cu` files), and its flash,
+program and debug commands are offered (on the toolbar, in the command
+search, on the command menu and in the macOS menu bar's Hardware menu)
+only once it can be used. A target whose tools are not here (no Arm
+toolchain, no Vivado or openFPGALoader, no ROCm here or on a machine
+connected) says "Not set up" and offers to set them up. On macOS the menu
+bar's items for kinds of target the project has none of are hidden.
+
+**The command menu.** `\` in Normal mode opens a menu of keys grouped by
+what they are for: `f` files, `b` tabs, `g` Git, `c` code, `r` run and
+build, `d` debug, `h` hardware, `s` search, `w` windows, `t` terminals and
+more. Each key runs a command or opens a group of further keys, and the
+menu shows what the next key does, so the keys are learnt by using them;
+`\ :` is the command search. Space stays Vim's: `<leader>` in your
+mappings is Space (`blit.opt.keys.leader`). `blit.opt.editor.leader` sets
+another key for the menu, or `"none"`; set to the same key as
+`keys.leader`, the menu does not open and the mappings have the key.
+Vim's own prefixes (`g`, `z`, `[`, `]`, Ctrl-W, `gr` and the operators)
+show the same kind of menu once they have waited a moment, of what can
+follow them; the keys still go to Vim as they always did.
+
+`blit.opt.editor.toolbar = false` (or `tab_bar = false`) gives the plain frame instead: no
+toolbar or strips, the side panel's tools as a row of tabs along its top,
+and the Run button at the right of the tab bar. Distraction-free and
+presentation modes hide the frame altogether.
+
 ## Tabs, line numbers, indent lines, the status bar
 
 Every open file has a tab in the bar along the top. Click a tab to bring it
@@ -836,6 +910,8 @@ tab...); `indent_width` sets it by hand. The colours are the theme's
 
 ```lua
 blit.opt.editor.tab_bar = true         -- each of these can be switched off
+blit.opt.editor.toolbar = true         -- the toolbar, tool window strips and headers (false: the plain frame)
+blit.opt.editor.leader = "\\"          -- the key that opens the command menu in Normal mode ("none": off; Space stays Vim's)
 blit.opt.editor.status_bar = true
 blit.opt.editor.line_numbers = true
 blit.opt.editor.relative_numbers = true  -- false: every line its own number
@@ -1723,8 +1799,10 @@ come from the font, else from a Nerd Font installed anywhere in the font
 folders, found by its file's name (Symbols Nerd Font Mono is the one made
 for this).
 
-**Themes** built in: `blit-dark`, `blit-light`, `rose-pine`, `rose-pine-moon`,
-`rose-pine-dawn`. `blit.opt.themes.NAME = { ... }` defines your own from
+**Themes** built in: `blit-dark`, `blit-light` (the defaults), `rose-pine`,
+`rose-pine-moon`, `rose-pine-dawn`, `graphite` and `paper` (a warm ground and
+its ink). The window's frame takes its colours from the theme too: its
+accent marks what is lit, its selection what is chosen. `blit.opt.themes.NAME = { ... }` defines your own from
 five colours (background, foreground, selection, cursor, scrollbar), or
 changes single colours of a built-in one. "Choose a theme…" in the command
 search lists every theme, each marked light or dark (by its background)
@@ -2168,10 +2246,11 @@ faces come from. A setting that is wrong is reported with the line of
 ## Side panel
 
 Cmd+B opens a panel down the left side of the window (pictured under
-[Looks](#looks), with its menu open). A row of tabs runs
-along its top; when their names do not all fit, the others shrink to their
-icons and the active one keeps its name, always in view; the mouse over
-an icon shows its name under it. Ctrl+Tab and
+[Looks](#looks), with its menu open). Its tools are the buttons of the
+left strip (see [The window](#the-window)); in the plain frame a row of
+tabs runs along its top instead, and when their names do not all fit, the
+others shrink to their icons and the active one keeps its name, always in
+view; the mouse over an icon shows its name under it. Ctrl+Tab and
 Ctrl+Shift+Tab go to the next and the previous tab. Every list in it moves
 with Up and Down, `j` and `k`, Home and End (`gg` and `G`), and the row
 picked stays lit, more quietly, while the panel does not have the keyboard.
@@ -4032,7 +4111,7 @@ installed, else Bear watching a build of everything (`bear -- make -B`);
 with neither, it says so.
 
 Each task is a command run by the shell. Enter runs the one chosen; Space
-makes it the one the **Run button** at the window's top right runs
+makes it the one the **Run button** on the toolbar runs
 (`▶ Build (debug)`, or `■ Stop` while it runs), and **Cmd+Shift+B** runs
 that one from anywhere. Only Space (and a folder's first run, when none is
 chosen yet) changes what the button runs: a task run with Enter, a

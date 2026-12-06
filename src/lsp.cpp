@@ -1279,6 +1279,7 @@ struct Lsp::Conn::Worker {
                  R"("labelDetailsSupport":true,"documentationFormat":["plaintext","markdown"],)"
                  R"("resolveSupport":{"properties":["documentation","detail"]}}},)"
                  R"("hover":{"contentFormat":["markdown","plaintext"]},)"
+                 R"("documentSymbol":{"hierarchicalDocumentSymbolSupport":true},)"
                  R"("signatureHelp":{"signatureInformation":{"documentationFormat":["plaintext","markdown"],)"
                  R"("parameterInformation":{"labelOffsetSupport":true},"activeParameterSupport":true}},)"
                  R"("definition":{"linkSupport":true},)"

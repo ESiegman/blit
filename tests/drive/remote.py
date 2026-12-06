@@ -143,10 +143,15 @@ def slow(there, steps, file=None, slow=0.5, **kw):
     return run(there, steps, file, slow=slow, **kw)
 
 
+def rows_unplaced(s):
+    """A treedump's rows without where they are down the window (the frame's to say), in a line of " ;; " parts."""
+    return " ;; ".join(re.sub(r"@[0-9]+", "", p) if p.startswith("tree:") else p for p in s.split(" ;; "))
+
+
 def check(t, what, got, want):
     # (The status bar's icons beside a branch and another machine are the
     # font's, where it has them: the words are what is compared.)
-    t.check(what, got.replace("⎇ ", "").replace("⇄ ", "").replace(" ", ""), want)
+    t.check(what, rows_unplaced(got.replace("⎇ ", "").replace("⇄ ", "").replace(" ", "")), rows_unplaced(want))
 
 
 def read(path):

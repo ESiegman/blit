@@ -26,6 +26,8 @@ import subprocess
 import sys
 import zlib
 
+import drive
+
 # Where text.pdf's outline entry "Its last line" goes: 92 points down its page,
 # or on Linux its page's top (pdftohtml, which reads it there, says no more).
 LAST = "894" if sys.platform == "darwin" else "802"
@@ -137,10 +139,12 @@ def test_markdown_preview(t):
         preview_rows(run(t, "1400x1000", "frame;mdpreview;frame;imagewait;frame;mddump", pics + "/pics.md")),
         "Pictures ;; ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ ;; picture: quad.png 8x4 ;; Text with ▣ an inline one in it. ;; picture: quad.png 4x2 ;; ▣ on the web ;; ▣ not there ;; picture: quad.png 8x4",
     )
-    # A click on a picture there opens it, in a tab of its own.
+    # A click on a picture there opens it, in a tab of its own. (The point is
+    # from the splits' top left: wherever the frame puts them.)
+    sp = drive.Layout(t.once("frame;mdpreview;frame;layoutdump", pics + "/pics.md", size="1400x1000")).splits[0]
     t.check(
         "a picture in the preview, clicked: its file opened",
-        run(t, "1400x1000", "frame;mdpreview;frame;imagewait;frame;mdwait;click:400,95;frame;imagewait;frame;dump;imagedump", pics + "/pics.md"),
+        run(t, "1400x1000", "frame;mdpreview;frame;imagewait;frame;mdwait;click:%d,%d;frame;imagewait;frame;dump;imagedump" % (sp.x0 + 400, sp.y0 + 95), pics + "/pics.md"),
         "H([pics.md*] | >[Preview: pics.md quad.png*])0.50 ;; quad.png: ready PNG 64x48 read 64x48 clear zoom 200% middle 0.50,0.50",
     )
 
@@ -313,7 +317,10 @@ def test_pdf_text(t):
     )
     got = run(t, "1200x900", "frame;pdfwait;frame;pdfwait;pdfopened;click:%d,%d;release;pdfopened;click:%d,%d;release;frame;pdfwait;pdfdump" % (wx, wy, px, py), tp)
     t.check("its links: to the web (not a documentation host: the browser), and to page two", re.sub(r", drawn [0-9+]*(,[0-9][0-9+]*)*", "", got), "opened: nothing ;; blit: opens https://example.org/blit ;; opened: https://example.org/blit ;; text.pdf: ready, 2 pages, page 2, zoom 95%, top 802")
-    got = run(t, "1200x900", "frame;pdfwait;frame;pdfwait;pdfoutline;key:o;frame;pdfoutline;click:50,65;release;frame;pdfwait;pdfdump;click:50,80;release;frame;pdfdump;key:o;frame;pdfdump", tp)
+    # (The outline's box at the split's top left, wherever the frame puts the split.)
+    sp = drive.Layout(t.once("frame;pdfwait;frame;layoutdump", tp, size="1200x900")).splits[0]
+    ox, oy = sp.x0, sp.y0
+    got = run(t, "1200x900", "frame;pdfwait;frame;pdfwait;pdfoutline;key:o;frame;pdfoutline;click:%d,%d;release;frame;pdfwait;pdfdump;click:%d,%d;release;frame;pdfdump;key:o;frame;pdfdump" % (ox + 50, oy + 65, ox + 50, oy + 80), tp)
     t.check(
         "its outline, in a box at the side, an entry clicked",
         re.sub(r", drawn [0-9+]*(,[0-9][0-9+]*)*", "", got),
@@ -707,7 +714,8 @@ def test_inspector(t):
     # The value under the mouse.
     got = run(t, "800x600", "frame;imagewait;frame;mouse:%g,%g;frame;imagedump" % (sx(550) / 2, my / 2), pfm)
     m = re.search(r"under (\d+),(\d+)\s+(\S+)", got)
-    t.check("the value under the mouse", m and (int(m.group(1)), abs(float(m.group(3)) - (550 / W + int(m.group(2)) / 100000)) < 1e-4), (550, True))
+    # (The mouse goes by points, two pixels each: the column under it one either side of 550.)
+    t.check("the value under the mouse", m and (abs(int(m.group(1)) - 550) <= 1, abs(float(m.group(3)) - (int(m.group(1)) / W + int(m.group(2)) / 100000)) < 1e-4), (True, True))
     # The range on show (r), the NaN marks (n).
     got = run(t, "800x600", "frame;imagewait;frame;key:r;key:n;frame;imagedump", pfm)
     t.check("r: the range on show; n: NaN unmarked", re.sub(r".* view ", "", re.sub(r" zoom .*", "", got)), "grey   0 … 1.006 on show   viridis   NaN unmarked")

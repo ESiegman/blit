@@ -627,6 +627,9 @@ void App::commands_create() {
     own("Debug the test at the cursor", {}, [this] { test_debug_here(); });
     own("Look for the tests again", {}, [this] { test_find(); });
     own("Show the test's waves", {}, [this] { test_waves_chosen(); });
+    own("Show Targets", {}, [this] { panel_show_tab(7); });
+    own("Show or hide the Inspector", {}, [this] { lab_toggle_inspector(); });
+    own("Look for targets again", {}, [this] { lab_rescan(); });
     own("Show Tests", {}, [this] {
         if (!panel_px()) panel_toggle();
         panel_show_tests();
@@ -867,6 +870,28 @@ bool App::command_key_now(std::string_view title, SDL_KeyboardEvent* out) {
     return true;
 }
 
+bool App::command_exists(std::string_view title) const {
+    if (!commands_) return false;
+    return std::ranges::any_of(commands_->all, [&](const Commands::Command& c) { return c.title == title; });
+}
+
+bool App::command_by_title(std::string_view title) {
+    if (!commands_) return false;
+    for (u32 i = 0; i < commands_->all.size(); ++i)
+        if (commands_->all[i].title == title) {
+            palette_run(i);
+            return true;
+        }
+    return false;
+}
+
+std::string App::command_keys(std::string_view title) {
+    if (!commands_ || !font_) return {};
+    for (const Commands::Command& c : commands_->all)
+        if (c.title == title && !c.keys.empty()) return key_symbols(chord_text(c.keys[0].key, keymod_of(c.keys[0].mods)), *font_);
+    return {};
+}
+
 std::vector<App::PaletteItem> App::palette_items() {
     std::vector<PaletteItem> out;
     if (!commands_) return out;
@@ -1045,6 +1070,16 @@ std::vector<u32>& menu_clicked() {
     return ids;
 }
 
+// The commands in the menu bar (by id), and which of them were shown last.
+std::vector<int>& menu_ids() {
+    static std::vector<int> ids;
+    return ids;
+}
+std::string& menu_shown() {
+    static std::string s;
+    return s;
+}
+
 void menu_click(int id) {
     menu_clicked().push_back(static_cast<u32>(id));
     post_wake(Wake::kMenu);
@@ -1119,6 +1154,8 @@ void App::menu_create() {
         {"View", "Show Git"},
         {"View", "Show Build"},
         {"View", "Show Tests"},
+        {"View", "Show Targets"},
+        {"View", "Show or hide the Inspector"},
         {"View", "Show Debug"},
         {"View", "Show Profile"},
         {"View", "Show or hide the terminal"},
@@ -1160,7 +1197,32 @@ void App::menu_create() {
         {"Run", "Run the test at the cursor"},
         {"Run", "-"},
         {"Run", "Record a profile of the Profile tab's program"},
-        {"Run", "Flash the board"},
+        // (Each shown only while the project has its kind of target: menu_filter.)
+        {"Hardware", "Flash the board"},
+        {"Hardware", "Attach to the running board"},
+        {"Hardware", "Read the flash back and compare"},
+        {"Hardware", "Choose the probe\xE2\x80\xA6"},
+        {"Hardware", "-"},
+        {"Hardware", "Open the board's serial monitor"},
+        {"Hardware", "Open the board's RTT"},
+        {"Hardware", "Show the peripherals"},
+        {"Hardware", "Show the fault report"},
+        {"Hardware", "Show the RTOS's tasks and queues"},
+        {"Hardware", "Show the stack depth"},
+        {"Hardware", "-"},
+        {"Hardware", "Show the CubeMX project's pins and clocks"},
+        {"Hardware", "Show the SWO trace's exceptions and PC samples"},
+        {"Hardware", "Configure the project (Kconfig)"},
+        {"Hardware", "-"},
+        {"Hardware", "Program the FPGA (SRAM)"},
+        {"Hardware", "Program the FPGA's flash"},
+        {"Hardware", "Show the timing paths"},
+        {"Hardware", "Show the pins"},
+        {"Hardware", "Open the last run's waves"},
+        {"Hardware", "-"},
+        {"Hardware", "Show a program's GPU code (ISA)\xE2\x80\xA6"},
+        {"Hardware", "Show the GPU's dispatches"},
+        {"Hardware", "Open a GPU dump\xE2\x80\xA6"},
         {"Help", "Command search"},
         {"Help", "Search the documentation\xE2\x80\xA6"},
         {"Help", "Open a man page\xE2\x80\xA6"},
@@ -1194,10 +1256,26 @@ void App::menu_create() {
         if (!all[id].keys.empty()) key = menu_key(all[id].keys.front(), &mods);
         if (!key) mods = 0;
         blit_mac_menu_add(menu, it.title, id, key, mods);
+        menu_ids().push_back(id);
     }
     if (const int id = find("Settings"); id >= 0) blit_mac_menu_app_item("Settings", id);
     if (const int id = find("Quit"); id >= 0) blit_mac_menu_app_item("Quit", id);
     blit_mac_menu_done();
+    menu_filter();
+}
+
+// The menu bar's items as the command search has them: one for a kind of
+// target the project does not have (an FPGA's without HDL and its
+// constraints, a board's without firmware, a GPU's without kernels) is
+// hidden, as it is left out everywhere else. Said again when that changes.
+void App::menu_filter() {
+    std::string now;
+    for (const int id : menu_ids()) now += lab_allows(commands_->all[static_cast<size_t>(id)].title) ? '1' : '0';
+    std::string& was = menu_shown();
+    if (now == was) return;
+    was = now;
+    for (size_t i = 0; i < menu_ids().size(); ++i) blit_mac_menu_show(menu_ids()[i], now[i] == '1');
+    blit_mac_menu_tidy();
 }
 
 void App::menu_take() {
@@ -1212,5 +1290,6 @@ void App::menu_take() {
 namespace blit {
 void App::menu_create() {}
 void App::menu_take() {}
+void App::menu_filter() {}
 }  // namespace blit
 #endif

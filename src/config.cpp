@@ -159,6 +159,44 @@ void add_builtin_themes(Config& c) {
     c.themes["blit-light"].guides = guide_colours(0xffffff, {0x325cc0, 0xa87b00, 0x448c27, 0xa626a4, 0xca3c2c, 0x0184bc});
     c.themes["blit-light"].brackets = {hex(0xa87b00), hex(0xa626a4), hex(0x325cc0)};
     style_all(c.themes["blit-light"], plain_styles);
+    // Graphite and Paper (to pick, not the defaults). A warm graphite ground (or a paper
+    // one) and its ink, the chrome a step off it, hairlines rather than
+    // panels of grey; one signal colour, sodium, kept for state (a build
+    // running or failed, a board connected, the caret's place); syntax set
+    // by weight first (keywords in the ink, bold) and a few earthy hues
+    // (brass functions, clay strings, verdigris types, slate numbers), so
+    // that code reads like a drawing, not a fruit bowl.
+    //                               background foreground selection cursor  scrollbar error     warning   info      hint      muted     accent    popup     border
+    c.themes["graphite"] = base(0x1a1917, 0xd6d0c2, 0x3a362f, 0xf2a65a, 0x57534b, 0xe0604a, 0xd9a441, 0x8fb3c0, 0x8fb8a3, 0x868073, 0xf08c3c, 0x211f1c, 0x34312c);
+    set_all(c.themes["graphite"], {
+        {"comment", 0x7d776b}, {"string", 0xd49a74}, {"string.escape", 0xe3b98f}, {"string.regexp", 0xe3b98f},
+        {"character", 0xd49a74}, {"number", 0x9dbcc6}, {"boolean", 0x9dbcc6}, {"constant", 0x9dbcc6},
+        {"function", 0xe2c486}, {"function.call", 0xd9c08e}, {"constructor", 0xe2c486}, {"keyword", 0xeee8da}, {"keyword.operator", 0xeee8da},
+        {"keyword.directive", 0xb9a37a}, {"operator", 0xa59e90}, {"punctuation", 0x8f897c}, {"type", 0x93bfa5}, {"type.builtin", 0x93bfa5},
+        {"attribute", 0xb9a37a}, {"property", 0xcbc3b2}, {"variable.builtin", 0xeee8da}, {"variable.member", 0xcbc3b2},
+        {"variable.parameter", 0xd6d0c2}, {"module", 0xcbc3b2}, {"label", 0xe2c486}, {"tag", 0xe2c486}, {"tag.attribute", 0xb9a37a},
+        {"tag.delimiter", 0x8f897c}, {"markup.heading", 0xeee8da}, {"markup.link", 0x9dbcc6}, {"markup.raw", 0xd49a74},
+        {"markup.list", 0xf08c3c}, {"markup.quote", 0x7d776b}, {"diff.plus", 0x93bfa5}, {"diff.minus", 0xe0604a}, {"diff.delta", 0xd9a441},
+    });
+    c.themes["graphite"].guides = guide_colours(0x1a1917, {0x46423b, 0x46423b, 0x46423b, 0x46423b, 0x46423b, 0x46423b});
+    c.themes["graphite"].brackets = {};
+    const Sty ink_styles = {{"comment", "italic"}, {"keyword", "bold"}, {"keyword.operator", "bold"}, {"variable.builtin", "bold"}, {"markup.italic", "italic"},
+                            {"markup.strong", "bold"}, {"markup.heading", "bold"}, {"markup.link.url", "underline"}, {"markup.strikethrough", "strikethrough"}};
+    style_all(c.themes["graphite"], ink_styles);
+    c.themes["paper"] = base(0xf6f3ec, 0x25231f, 0xe0d8c6, 0xc4561a, 0xb3ac9e, 0xb8382a, 0x9a6a00, 0x2f6577, 0x2f6b5c, 0x746e62, 0xc4561a, 0xece8de, 0xd8d1c3);
+    set_all(c.themes["paper"], {
+        {"comment", 0x8a8476}, {"string", 0x9c4a22}, {"string.escape", 0x7a3a18}, {"string.regexp", 0x7a3a18},
+        {"character", 0x9c4a22}, {"number", 0x2f6577}, {"boolean", 0x2f6577}, {"constant", 0x2f6577},
+        {"function", 0x7c5300}, {"function.call", 0x7c5300}, {"constructor", 0x7c5300}, {"keyword", 0x1b1a16}, {"keyword.operator", 0x1b1a16},
+        {"keyword.directive", 0x76653e}, {"operator", 0x55514a}, {"punctuation", 0x6b665c}, {"type", 0x2f6b5c}, {"type.builtin", 0x2f6b5c},
+        {"attribute", 0x76653e}, {"property", 0x4a463d}, {"variable.builtin", 0x1b1a16}, {"variable.member", 0x4a463d},
+        {"module", 0x4a463d}, {"label", 0x7c5300}, {"tag", 0x7c5300}, {"tag.attribute", 0x76653e}, {"tag.delimiter", 0x6b665c},
+        {"markup.heading", 0x1b1a16}, {"markup.link", 0x2f6577}, {"markup.raw", 0x9c4a22}, {"markup.list", 0xc4561a},
+        {"markup.quote", 0x8a8476}, {"diff.plus", 0x2f6b5c}, {"diff.minus", 0xb8382a}, {"diff.delta", 0x9a6a00},
+    });
+    c.themes["paper"].guides = guide_colours(0xf6f3ec, {0xdcd5c7, 0xdcd5c7, 0xdcd5c7, 0xdcd5c7, 0xdcd5c7, 0xdcd5c7});
+    c.themes["paper"].brackets = {};
+    style_all(c.themes["paper"], ink_styles);
     //                                  base      surface   text      hl med    hl high   muted     subtle    love      gold      rose      pine      foam      iris
     c.themes["rose-pine"] = rose_pine(0x191724, 0x1f1d2e, 0xe0def4, 0x403d52, 0x524f67, 0x6e6a86, 0x908caa, 0xeb6f92, 0xf6c177, 0xebbcba, 0x31748f, 0x9ccfd8, 0xc4a7e7);
     c.themes["rose-pine-moon"] = rose_pine(0x232136, 0x2a273f, 0xe0def4, 0x44415a, 0x56526e, 0x6e6a86, 0x908caa, 0xeb6f92, 0xf6c177, 0xea9a97, 0x3e8fb0, 0x9ccfd8, 0xc4a7e7);
@@ -288,6 +326,7 @@ struct Parser {
     void set(std::string_view key, std::string_view v) {
         if (key == "font.family") return text(key, v, &c.font_family);
         if (key == "font.style") return text(key, v, &c.font_style);
+        if (key == "editor.leader") return text(key, v, &c.leader);
         if (key == "font.size") return number(key, v, 4, 200, &c.font_size);
         if (key == "font.line_height") return number(key, v, 0.5, 4, &c.line_height);
         if (key == "font.ligatures") {
@@ -372,13 +411,14 @@ struct Parser {
             c.presentation_size = static_cast<float>(n);
             return;
         }
-        if (key == "editor.line_numbers" || key == "editor.relative_numbers" || key == "editor.indent_guides" || key == "editor.tab_bar" || key == "editor.status_bar" || key == "editor.start_screen" ||
+        if (key == "editor.line_numbers" || key == "editor.relative_numbers" || key == "editor.indent_guides" || key == "editor.tab_bar" || key == "editor.toolbar" || key == "editor.status_bar" || key == "editor.start_screen" ||
             key == "editor.restore" || key == "scroll.momentum" || key == "editor.modal" || key == "editor.breadcrumbs" || key == "editor.sticky_scroll" || key == "editor.close_pairs" || key == "editor.local_history" || key == "editor.minimap" || key == "editor.spell_check" || key == "editor.soft_wrap" || key == "panel.watch" || key == "updates.check") {
             bool* out = key == "editor.modal"          ? &c.modal
                         : key == "editor.line_numbers" ? &c.line_numbers
                         : key == "editor.relative_numbers" ? &c.relative_numbers
                         : key == "editor.indent_guides" ? &c.indent_guides
                         : key == "editor.tab_bar"       ? &c.tab_bar
+                        : key == "editor.toolbar"       ? &c.toolbar
                         : key == "editor.status_bar"    ? &c.status_bar
                         : key == "editor.start_screen"  ? &c.start_screen
                         : key == "editor.restore"       ? &c.restore
@@ -1027,6 +1067,8 @@ const Getter kGetters[] = {
     BLIT_GET("editor.relative_numbers", flag(c.relative_numbers)),
     BLIT_GET("editor.indent_guides", flag(c.indent_guides)),
     BLIT_GET("editor.tab_bar", flag(c.tab_bar)),
+    BLIT_GET("editor.toolbar", flag(c.toolbar)),
+    BLIT_GET("editor.leader", str(c.leader)),
     BLIT_GET("editor.status_bar", flag(c.status_bar)),
     BLIT_GET("editor.start_screen", flag(c.start_screen)),
     BLIT_GET("editor.breadcrumbs", flag(c.breadcrumbs)),

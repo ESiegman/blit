@@ -1,5 +1,6 @@
 #pragma once
 // Text as cells: what popups and the side panel are made of.
+#include <algorithm>
 #include <string_view>
 #include <vector>
 
@@ -29,11 +30,23 @@ struct TextBox {
     std::vector<u32> cells;
     u32 cols = 0, rows = 0;
 
+    // Each row's cells from this column on are code (Popup::code_from):
+    // empty while none is.
+    std::vector<u16> code_from;
+
     void resize(u32 c, u32 r) {
         cols = c;
         rows = r;
         cells.assign(static_cast<size_t>(c) * r, 0);
+        code_from.clear();
     }
+    // A row's cells from `col` on in the code font (in a box drawn in the UI face).
+    void code(u32 row, u32 col = 0) {
+        if (row >= rows) return;
+        if (code_from.size() != rows) code_from.assign(rows, 0xFFFF);
+        code_from[row] = static_cast<u16>(std::min<u32>(col, code_from[row]));
+    }
+    const u16* code_rows() const { return code_from.size() == rows && rows ? code_from.data() : nullptr; }
     // Writes UTF-8 text at (row, col), clipped to the box. Returns the
     // column after it. Each character takes the cells it takes in the text
     // (fill_grid): a mark goes over the character before it, over both

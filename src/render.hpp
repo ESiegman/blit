@@ -64,6 +64,14 @@ struct Popup {
     // What it draws outside its box (its shadow) stays inside this
     // rectangle, x0 y0 x1 y1, if it has any area.
     int clip[4] = {0, 0, 0, 0};
+    // Chrome (the finder, the panels, menus): its words drawn in the UI
+    // face over its cells, at their columns (App::ui_cells), but for each
+    // row's cells from code_from[row] on (0: the whole row; null: none) and
+    // the inks in code_inks (a bit an ink): code, paths and what is typed,
+    // in the code font. The renderer does not look at these.
+    bool ui = false;
+    const u16* code_from = nullptr;
+    u32 code_inks = 0x3FFFEu;  // (the syntax colours, 1 to 17)
 };
 
 // One text view: the visible part of a document, in a rectangle of the
@@ -93,7 +101,7 @@ struct TextView {
 // and there is a line between each two of them, so the popups grow with it.)
 inline constexpr u32 kMaxViews = 16;
 inline constexpr u32 kMaxPopups = 96;
-inline constexpr u32 kMaxPictures = 256;  // (a PDF's pages, and a box over each line of what is chosen or found on them)
+inline constexpr u32 kMaxPictures = 4096;  // (the chrome's labels and icons, a PDF's pages, and a box over each line of what is chosen or found on them)
 
 // A picture drawn in a frame (one Renderer::image_add() was given).
 struct PictureDraw {

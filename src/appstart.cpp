@@ -40,6 +40,7 @@
 #include "remote.hpp"
 #include "textbox.hpp"
 #include "tree.hpp"
+#include "uipaint.hpp"
 #include "utf8.hpp"
 #include "wake.hpp"
 
@@ -271,6 +272,14 @@ struct App::StartUi {
     bool root_known = false;
     u32 tabs_row = 0, tab_c[4] = {};  // the tabs Start and New project: their row, and their columns [c0, c1) each
     u32 create_c[2] = {};             // the Create button's columns [c0, c1)
+    // The studio frame's welcome page: where each thing on it was put (px),
+    // an item's index, or a template's (kind) as kTemplate + its index.
+    static constexpr int kTemplate = 1000;
+    struct Spot {
+        int x0, y0, x1, y1, what;
+    };
+    std::vector<Spot> spots;
+    std::vector<std::pair<std::string, std::string>> templates;  // (kind, what it is)
 
     // The New project tab: the kinds of project, the one chosen, what was
     // set for each, and the rows of the form.
@@ -644,6 +653,11 @@ bool App::start_text(const char* text) {
 // The item at a point of the window, or -1.
 int App::start_item_at(int px, int py) const {
     const StartUi& s = *start_;
+    if (!s.spots.empty() && s.page == 0) {
+        for (const StartUi::Spot& o : s.spots)
+            if (px >= o.x0 && px < o.x1 && py >= o.y0 && py < o.y1) return o.what;
+        return -1;
+    }
     const int cw = font_->cell_w(), ch = font_->cell_h();
     if (px < s.x + s.pad_x || py < s.y + s.pad_y) return -1;
     const u32 col = static_cast<u32>((px - s.x - s.pad_x) / cw), row = static_cast<u32>((py - s.y - s.pad_y) / ch);
@@ -659,7 +673,14 @@ bool App::start_mouse_down(const SDL_MouseButtonEvent& b) {
     if (pane_at(px, py) != pane_ || py < pane_->y0) return false;
     StartUi& s = *start_;
     const int cw = font_->cell_w(), ch = font_->cell_h();
-    if (b.button == SDL_BUTTON_LEFT && px >= s.x + s.pad_x && py >= s.y + s.pad_y) {
+    if (b.button == SDL_BUTTON_LEFT && s.page == 0 && !s.spots.empty()) {
+        if (const int i = start_item_at(px, py); i >= StartUi::kTemplate) {
+            if (static_cast<size_t>(i - StartUi::kTemplate) < s.templates.size()) start_template(s.templates[static_cast<size_t>(i - StartUi::kTemplate)].first);
+        } else if (i >= 0) {
+            s.sel = static_cast<size_t>(i);
+            start_do(static_cast<size_t>(i));
+        }
+    } else if (b.button == SDL_BUTTON_LEFT && px >= s.x + s.pad_x && py >= s.y + s.pad_y) {
         const u32 col = static_cast<u32>((px - s.x - s.pad_x) / cw), row = static_cast<u32>((py - s.y - s.pad_y) / ch);
         if (row == s.tabs_row && col >= s.tab_c[0] && col < s.tab_c[1]) project_page(false);
         else if (row == s.tabs_row && col >= s.tab_c[2] && col < s.tab_c[3]) project_page(true);
@@ -675,7 +696,9 @@ bool App::start_mouse_down(const SDL_MouseButtonEvent& b) {
                     else project_edit();
                     break;
                 }
-        } else if (const int i = start_item_at(px, py); i >= 0) {
+        } else if (const int i = start_item_at(px, py); i >= StartUi::kTemplate) {
+            if (static_cast<size_t>(i - StartUi::kTemplate) < s.templates.size()) start_template(s.templates[static_cast<size_t>(i - StartUi::kTemplate)].first);
+        } else if (i >= 0) {
             s.sel = static_cast<size_t>(i);
             start_do(static_cast<size_t>(i));
         }
@@ -772,6 +795,7 @@ void App::start_layout(FrameDesc& fd) {
         if (need() > room) logo = false;
         if (need() > room) hint = false, room = rows > 4 ? rows - 4 : 0;
         while (need() > room && recent_room > 0) --recent_room;
+        if (ui_ && studio_on()) recent_room = shown;  // (the studio frame's page lays them out itself: all kept, for their keys)
         s.items.resize(actions + recent_room);
         s.sel = std::min(s.sel, s.items.size() - 1);
         page_column(cols, s.left, s.width);
@@ -895,6 +919,8 @@ void App::start_layout(FrameDesc& fd) {
     q.cells = s.box.cells.data();
     q.border_px = 0;
     q.bg = theme_.bg;
+    q.ui = true;
+    q.code_from = s.box.code_rows();
     const Look lk = look();
     if (lk.pill > 0) {  // (the lit row a rounded bar, as in the side panel)
         q.pill = lk.pill;
@@ -905,6 +931,231 @@ void App::start_layout(FrameDesc& fd) {
         q.pill_dx = static_cast<float>(std::max(0, cw - (lk.edge - lk.inset)));
         q.pill_dy = std::round(0.5f * scale_);
     }
+    s.spots.clear();
+    if (s.page == 0 && ui_ && studio_on()) start_studio(fd);
+}
+
+// The New project tab, with a kind chosen (a template on the welcome page).
+void App::start_template(const std::string& kind) {
+    StartUi& s = *start_;
+    project_page(true);
+    for (size_t i = 0; i < s.kinds.size(); ++i)
+        if (s.kinds[i].name == kind) s.kind = i;
+    s.rows_again();
+    s.form_sel = 1;  // (its name, next)
+    s.key = 0;
+    dirty_ = true;
+}
+
+// The studio frame's welcome page, painted over the start screen's cells
+// (which stay, for the keys and the tests): a greeting, the things to do
+// first as buttons (with their keys), the projects and files opened lately,
+// and the kinds of project to start from.
+void App::start_studio(FrameDesc& fd) {
+    (void)fd;
+    StartUi& s = *start_;
+    UiPaint& ui = *ui_;
+    const Chrome c = chrome();
+    const Pane& pn = *pane_;
+    const int X0 = pn.x0, Y0 = pn.y0, X1 = pn.x1, Y1 = pn.y1;
+    ui.over_popups();
+    ui.clip(X0, Y0, X1, Y1);
+    ui.rect(X0, Y0, X1 - X0, Y1 - Y0, c.bg);
+    if (s.templates.empty())
+        for (const ProjectKind& k : script_project_kinds()) s.templates.emplace_back(k.name, k.description);
+    auto item_of = [&](Act a) -> int {
+        for (size_t i = 0; i < s.items.size(); ++i)
+            if (s.items[i].act == a) return static_cast<int>(i);
+        return -1;
+    };
+    auto spot = [&](int x0, int y0, int x1, int y1, int what) { s.spots.push_back({x0, y0, x1, y1, what}); };
+    auto lit = [&](int what) { return s.hover == what; };
+    auto chosen = [&](int what) { return what >= 0 && static_cast<size_t>(what) == s.sel; };
+    const int W = std::min(X1 - X0 - pt(64), pt(980));
+    if (W < pt(360) || Y1 - Y0 < pt(300)) return;
+    const int x0 = X0 + (X1 - X0 - W) / 2;
+    size_t recents = 0;
+    for (const StartUi::Item& it : s.items) recents += it.act == kRecent;
+    const int tiles_rows = static_cast<int>((s.templates.size() + 1) / 2);
+    const int list_h = pt(34) + std::max(static_cast<int>(std::max<size_t>(recents, 2)) * pt(46), tiles_rows * pt(58));
+    const int total = pt(64) + pt(30) + pt(76) + pt(14) + pt(30) + pt(36) + list_h;
+    int y = Y0 + std::max(pt(36), (Y1 - Y0 - pt(36) - total) / 2);
+
+    // The greeting.
+    {
+        // The wordmark: "blit" set large, its caret a block of the theme's
+        // accent; beside it, plainly, where things stand.
+        const int ww = ui.text(x0 - pt(2), y, pt(56), "blit", 44, c.text, true);
+        ui.rect(x0 + ww + pt(2), y + pt(12), pt(14), pt(36), c.accent);
+        const int fx = x0 + ww + pt(34);
+        ui.rect(fx - pt(16), y + pt(10), std::max(1, pt(1)), pt(40), c.line);
+        size_t n_recent = 0;
+        for (const StartUi::Item& it : s.items) n_recent += it.act == kRecent;
+        ui.text(fx, y + pt(8), pt(20), "No project open", 13, c.text, true);
+        ui.text(fx, y + pt(28), pt(20), std::to_string(n_recent) + (n_recent == 1 ? " recent project \xC2\xB7 " : " recent projects \xC2\xB7 ") + std::to_string(s.templates.size()) + " templates", 12, c.muted, false, W - (fx - x0));
+        y += pt(64) + pt(30);
+    }
+    // The things to do first, as buttons: New project the main one.
+    {
+        struct Big {
+            Act act;
+            UiIcon icon;
+            const char* title;
+            const char* what;
+        };
+        static constexpr Big bigs[] = {{kProject, UiIcon::kPlus, "New Project", "From a template"},
+                                       {kFolder, UiIcon::kFolderOpen, "Open Folder", "A project on this Mac"},
+                                       {kOpen, UiIcon::kFile, "Open File", "By its path"},
+                                       {kRemote, UiIcon::kServer, "Connect to Server", "Over SSH, or a container"}};
+        const int gap = pt(12), bw = (W - gap * 3) / 4, bh = pt(76);
+        int x = x0;
+        for (const Big& b : bigs) {
+            const int i = item_of(b.act);
+            const bool main = b.act == kProject;
+            // (The first filled with the theme's accent, its words in what
+            // reads on it; the others ruled boxes on the ground. The one the
+            // keys are on has a rule along its top in the accent.)
+            const float* fill = main ? c.accent : lit(i) ? c.hover : c.bg;
+            const float* ink = main ? c.on_accent : c.text;
+            const float* quiet = main ? c.on_accent : c.muted;
+            ui.frame(x, y, bw, bh, main ? c.accent : c.line, fill, 0, std::max(1, pt(1)));
+            if (chosen(i)) ui.rect(x, y - pt(5), bw, pt(3), c.accent);
+            const float* hues[] = {c.on_accent, c.blue, c.green, c.purple};
+            ui.icon(b.icon, x + pt(14), y + pt(14), pt(18), hues[std::min<size_t>(static_cast<size_t>(&b - bigs), 3)]);
+            if (i >= 0 && !s.items[static_cast<size_t>(i)].shortcut.empty())
+                ui.text_end(x + bw - pt(12), y + pt(12), pt(20), s.items[static_cast<size_t>(i)].shortcut, 11.5f, quiet);
+            ui.text(x + pt(14), y + pt(40), pt(18), b.title, 13.5f, ink, true, bw - pt(28));
+            ui.text(x + pt(14), y + pt(56), pt(16), b.what, 11.5f, quiet, false, bw - pt(28));
+            if (i >= 0) spot(x, y, x + bw, y + bh, i);
+            x += bw + gap;
+        }
+        y += bh + pt(14);
+    }
+    // The rest, as smaller buttons in a row.
+    {
+        struct Small {
+            Act act;
+            UiIcon icon;
+            const char* title;
+        };
+        static constexpr Small smalls[] = {{kNew, UiIcon::kPlus, "New File"}, {kFind, UiIcon::kSearch, "Go to File"}, {kSearch, UiIcon::kList, "Search in Files"},
+                                           {kSettings, UiIcon::kGear, "Settings"}, {kQuit, UiIcon::kClose, "Quit"}};
+        int x = x0 - pt(8);
+        const int bh = pt(30);
+        for (const Small& b : smalls) {
+            const int i = item_of(b.act);
+            if (i < 0) continue;
+            const std::string& cut = s.items[static_cast<size_t>(i)].shortcut;
+            const int bw = pt(8) + pt(14) + pt(7) + ui.text_w(b.title, 12.5f) + (cut.empty() ? 0 : pt(8) + ui.text_w(cut, 11.5f)) + pt(10);
+            if (x + bw > x0 + W) break;
+            if (chosen(i)) ui.rect(x, y + bh - pt(2), bw, pt(2), c.accent);
+            else if (lit(i)) ui.rect(x, y, bw, bh, c.hover, static_cast<float>(pt(7)));
+            ui.icon(b.icon, x + pt(8), y + (bh - pt(14)) / 2, pt(14), c.muted);
+            const int tx = x + pt(8) + pt(14) + pt(7);
+            const int tw = ui.text(tx, y, bh, b.title, 12.5f, c.text);
+            if (!cut.empty()) ui.text(tx + tw + pt(8), y, bh, cut, 11.5f, c.faint);
+            spot(x, y, x + bw, y + bh, i);
+            x += bw + pt(6);
+        }
+        y += bh + pt(36);
+    }
+    // Opened lately, and the templates beside them.
+    const int lw = W * 56 / 100, rx = x0 + lw + pt(36), rw = x0 + W - rx;
+    {
+        int ly = y;
+        ui.text(x0, ly, pt(22), "Recent Projects", 13, c.text, true);
+        ly += pt(34);
+        if (!recents) {
+            ui.frame(x0, ly, lw, pt(84), c.line, c.bg, static_cast<float>(pt(10)), std::max(1, pt(1) / 2));
+            ui.text_mid(x0 + lw / 2, ly + pt(18), pt(22), "Nothing opened yet", 13, c.muted, true);
+            ui.text_mid(x0 + lw / 2, ly + pt(42), pt(20), "Folders and files you open are listed here.", 12, c.faint);
+        }
+        const int rh = pt(46);
+        for (size_t i = 0; i < s.items.size(); ++i) {
+            const StartUi::Item& it = s.items[i];
+            if (it.act != kRecent) continue;
+            if (ly + rh > Y1 - pt(40)) break;
+            const int what = static_cast<int>(i);
+            if (chosen(what)) ui.rect(x0 - pt(8), ly, lw + pt(16), rh, c.sel, static_cast<float>(pt(8)));
+            else if (lit(what)) ui.rect(x0 - pt(8), ly, lw + pt(16), rh, c.hover, static_cast<float>(pt(8)));
+            const std::string& path = it.recent.path;
+            const size_t slash = path.find_last_of('/');
+            std::string name = slash == std::string::npos ? path : path.substr(slash + 1);
+            if (name.empty()) name = path;
+            std::string where = home_short(slash == std::string::npos ? std::string() : path.substr(0, std::max<size_t>(slash, 1)));
+            const FileIcon fi = file_icon(name, it.recent.dir, false);
+            // A project's tile: its initial on a colour of its own.
+            const int t = pt(30), ty = ly + (rh - t) / 2;
+            if (it.recent.dir) {
+                // (A project's mark: its first two letters in one of the
+                // theme's hues, by its name, on a square tinted with it.)
+                const float* hues[] = {c.blue, c.purple, c.green, c.amber, c.red, c.key, c.accent};
+                const float* hue = hues[std::hash<std::string>{}(name) % std::size(hues)];
+                float tile[4];
+                for (int k = 0; k < 3; ++k) tile[k] = c.bg[k] + (hue[k] - c.bg[k]) * 0.16f;
+                tile[3] = 1;
+                ui.rect(x0, ty, t, t, tile, static_cast<float>(pt(3)));
+                std::string initial = name.substr(0, std::min<size_t>(2, name.size()));
+                if (!initial.empty() && initial[0] >= 'a' && initial[0] <= 'z') initial[0] = static_cast<char>(initial[0] - 32);
+                ui.text_mid(x0 + t / 2, ty, t, initial, 12, hue, true);
+            } else {
+                ui.rect(x0, ty, t, t, c.chrome, static_cast<float>(pt(7)));
+                ui.icon(UiIcon::kFile, x0 + (t - pt(16)) / 2, ty + (t - pt(16)) / 2, pt(16), theme_.palette[fi.ink]);
+            }
+            const int tx = x0 + t + pt(12);
+            std::string right = it.key;
+            if (const int tabs = it.recent.dir ? session_tabs(path) : 0; tabs > 0) where += "  \xC2\xB7  " + std::to_string(tabs) + (tabs == 1 ? " tab" : " tabs");
+            const int kw = pt(20);
+            ui.text(tx, ly + pt(5), pt(20), name, 13, c.text, true, lw - t - pt(12) - kw - pt(8));
+            ui.text(tx, ly + pt(23), pt(18), where, 11.5f, c.muted, false, lw - t - pt(12) - kw - pt(8));
+            ui.frame(x0 + lw - kw, ly + (rh - kw) / 2, kw, kw, c.line, c.bg, static_cast<float>(pt(5)), std::max(1, pt(1) / 2));
+            ui.text_mid(x0 + lw - kw / 2, ly + (rh - kw) / 2, kw, right, 11, c.muted);
+            spot(x0 - pt(8), ly, x0 + lw + pt(8), ly + rh, what);
+            ly += rh;
+        }
+    }
+    {
+        int ty = y;
+        ui.text(rx, ty, pt(22), "Start from a Template", 13, c.text, true);
+        ty += pt(34);
+        // (Each kind's icon in one of the theme's hues.)
+        struct Look1 {
+            const char* kind;
+            UiIcon icon;
+            const float* hue;
+        };
+        const Look1 looks[] = {{"C++", UiIcon::kCube, c.blue},     {"C", UiIcon::kFile, c.key},          {"HIP", UiIcon::kGpu, c.red},
+                               {"Python", UiIcon::kFlask, c.amber}, {"Verilog", UiIcon::kWave, c.purple}, {"FPGA", UiIcon::kChip, c.purple},
+                               {"STM32", UiIcon::kChip, c.amber},   {"ESP-IDF", UiIcon::kBolt, c.green},  {"MATLAB", UiIcon::kChart, c.accent}};
+        const int gap = pt(10), tw = (rw - gap) / 2, th = pt(50);
+        for (size_t j = 0; j < s.templates.size(); ++j) {
+            const int tx = rx + static_cast<int>(j % 2) * (tw + gap), yy = ty + static_cast<int>(j / 2) * (th + pt(8));
+            if (yy + th > Y1 - pt(40)) break;
+            const std::string& kind = s.templates[j].first;
+            UiIcon icon = UiIcon::kCube;
+            const float* hue = c.muted;
+            for (const Look1& l : looks)
+                if (kind == l.kind) icon = l.icon, hue = l.hue;
+            const int what = StartUi::kTemplate + static_cast<int>(j);
+            ui.frame(tx, yy, tw, th, c.line, lit(what) ? c.hover : c.bg, 0, std::max(1, pt(1)));
+            const int sq = pt(32), sy = yy + (th - sq) / 2;
+            float sqf[4];
+            for (int k = 0; k < 3; ++k) sqf[k] = c.bg[k] + (hue[k] - c.bg[k]) * 0.14f;
+            sqf[3] = 1;
+            ui.rect(tx + pt(9), sy, sq, sq, sqf, static_cast<float>(pt(3)));
+            ui.icon(icon, tx + pt(9) + (sq - pt(18)) / 2, sy + (sq - pt(18)) / 2, pt(18), hue);
+            const int nx = tx + pt(9) + sq + pt(10);
+            ui.text(nx, yy + pt(7), pt(18), kind, 13, c.text, true, tx + tw - nx - pt(8));
+            ui.text(nx, yy + pt(25), pt(16), s.templates[j].second, 11, c.muted, false, tx + tw - nx - pt(8));
+            spot(tx, yy, tx + tw, yy + th, what);
+        }
+    }
+    // The keys, along the bottom.
+    {
+        const std::string keys = "\xE2\x86\xB5  Open      j k  Move      1\xE2\x80\x93" "9  Recent      \xE2\x8C\x83\xE2\x87\xA5  New project      Esc  Empty file";
+        ui.text_mid((X0 + X1) / 2, Y1 - pt(34), pt(22), keys, 11.5f, c.faint);
+    }
+    ui.unclip();
 }
 
 // ---------------------------------------------------------------- the New project tab

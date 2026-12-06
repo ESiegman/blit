@@ -172,8 +172,8 @@ struct App::GitUi final : GitPanel::Host {
     u32 guide_inks() override { return app.guide_inks_; }
     bool mouse_at(int* px, int* py) override {
         if (!app.win_ || SDL_GetMouseFocus() != app.win_ || app.mouse_x_ < 0) return false;
-        *px = static_cast<int>(app.mouse_x_ * app.density_), *py = static_cast<int>(app.mouse_y_ * app.density_);
-        return true;
+        *px = static_cast<int>(app.mouse_x_ * app.density_) - app.panel_x0(), *py = static_cast<int>(app.mouse_y_ * app.density_) - app.panel_y0();
+        return *px >= 0;
     }
     void notify(const std::string& text, int level) override { app.notify(text, level); }
     bool confirm(const std::string& question, const char* yes) override { return app.confirm(question, yes); }
@@ -1514,6 +1514,7 @@ void App::git_offer_layout(FrameDesc& fd) {
     p.x = std::clamp(o.x, 0, std::max(0, px_w_ - p.w));
     p.y = std::clamp(o.y + l.gap, 0, std::max(0, px_h_ - p.h));
     p.border_px = static_cast<float>(l.hair);
+    p.ui = true;
     o.rect = {p.x, p.y, p.w, p.h};
     fx_float(p, kFxMenu);
 }

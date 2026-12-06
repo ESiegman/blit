@@ -339,7 +339,8 @@ def test_opening_one(t):
             "ttyACM9 230400: open ttyACM9 230400 8N1 return CR dtr on rts on serial FAKE0001 kept 0 gaps 0",
         )
         os.remove(t.path("proj/.blit/run.json"))
-        t.check("no board: said", run(t, dev, "command:Open the board's serial monitor"), "blit: No run configuration has a board")
+        got = run(t, dev, "command:Open the board's serial monitor;frame;serialdock:?")
+        t.check("no board: the port and speed picker docked instead", re.sub(r"\d+ ports", "N ports", got).replace(", looking", ""), "serial dock: N ports, 115200")
     finally:
         dev.stop()
 

@@ -20,6 +20,7 @@
 //
 // The functions scripts call are in src/luaapi.cpp.
 #include "applua.hpp"
+#include <ctime>
 
 #include <algorithm>
 #include <cmath>
@@ -31,6 +32,7 @@
 #include "look.hpp"
 #include "remote.hpp"
 #include "textbox.hpp"
+#include "uipaint.hpp"
 #include "utf8.hpp"
 #include "wake.hpp"
 
@@ -684,7 +686,7 @@ std::string App::script_set(const std::string& key, const std::string& value, co
 void App::notify(const std::string& text, int level, const std::string& detail) {
     const std::string& full = detail.empty() ? text : detail;
     std::fprintf(stderr, "blit: %s\n", full.c_str());
-    keep_message(full);
+    keep_message(full, level);
     ScriptUi& s = *script_;
     if (level == kError) ++s.errors;
     if (level == kInfo && cfg_.modal && text.find('\n') == std::string::npos && width_of(text) < 120 && win_) {
@@ -739,11 +741,18 @@ void App::unnotify(const std::string& text) {
 
 // A line for the list :messages shows (and nowhere else: Vim's errors,
 // which the bottom line has said).
-void App::keep_message(const std::string& text) {
+void App::keep_message(const std::string& text, int level) {
     if (!script_) script_ = std::make_shared<ScriptUi>();
     ScriptUi& s = *script_;
     s.messages.push_back(text);
-    if (s.messages.size() > 200) s.messages.erase(s.messages.begin());
+    s.message_levels.resize(s.messages.size() - 1, kInfo), s.message_levels.push_back(level);
+    s.message_times.resize(s.messages.size() - 1, 0), s.message_times.push_back(static_cast<i64>(std::time(nullptr)) * 1000);
+    dirty_ = true;
+    if (s.messages.size() > 200) {
+        s.messages.erase(s.messages.begin());
+        s.message_levels.erase(s.message_levels.begin());
+        s.message_times.erase(s.message_times.begin());
+    }
 }
 
 // The messages kept (the last 40, each whole), in a box of their own
@@ -1060,6 +1069,8 @@ void App::typed_text(const char* text) {
         return script_dropped(text);
     }
     if (find_open_ && find_typed(text)) return;
+    if (right_text(text)) return;  // the Outline, History or Messages has the keyboard (appright.cpp)
+    if (leader_text(text)) return;  // the leader's menu, or its key opening it (appleader.cpp)
     if (panel_text(text)) return;
     if (start_text(text)) return;  // the start screen's keys (appstart.cpp)
     if (script_keys_ && script_text(text)) return;
@@ -2105,6 +2116,8 @@ void App::script_layout(int w, int h, FrameDesc& fd) {
         p.w = static_cast<int>(cols) * cw + 2 * pad_x;
         p.h = static_cast<int>(rows) * ch + 2 * pad_y;
         p.border_px = border;
+        p.ui = true;  // (a script's box: in the UI face, but for what it marks as code)
+        p.code_from = f.box.code_rows();
         const int bottom = h - vim_px() - status_px();
         switch (f.at) {
             case kAtCenter:
@@ -2198,6 +2211,78 @@ void App::script_layout(int w, int h, FrameDesc& fd) {
             if (!button.empty()) t.box.put(font, static_cast<u32>(lines.size()), widest - width_of(button), button, kInkAccent, Font::kBold);
         }
         if (!t.until) t.until = now + (t.act ? 20'000'000'000ull : t.level == kError ? 10'000'000'000ull : t.level == kWarn ? 6'000'000'000ull : 4'000'000'000ull);
+        if (ui_ && studio_on()) {
+            // The studio frame's: a calm card, a dot of the level's colour,
+            // the words in the UI typeface wrapped to a width that reads
+            // (the first line in the text's colour, the rest quieter), the
+            // project's files by their place in it, and its button as a link.
+            UiPaint& ui = *ui_;
+            const float text_pt = 12;
+            const int inner = pt(330), lh = pt(17), dot_room = pt(18), px = pt(14);
+            if (t.ui_scale != pt(100) || t.ui_lines.empty()) {
+                t.ui_scale = pt(100);
+                t.ui_lines.clear();
+                std::string said = t.text;
+                if (const std::string* root = panel_root(); root && root->size() > 1)
+                    for (size_t at; (at = said.find(*root + "/")) != std::string::npos;) said.erase(at, root->size() + 1);
+                if (const char* home = SDL_getenv("HOME"); home && std::strlen(home) > 1)
+                    for (size_t at = said.find(std::string(home) + "/"); at != std::string::npos; at = said.find(std::string(home) + "/", at + 1)) said.replace(at, std::strlen(home), "~");
+                if (t.times > 1) said += "  (" + std::to_string(t.times) + "\xC3\x97)";
+                for (const std::string& line : split_lines(said)) {
+                    std::string cur;
+                    size_t at = 0;
+                    while (at <= line.size() && t.ui_lines.size() < 8) {
+                        size_t sp = line.find(' ', at);
+                        if (sp == std::string::npos) sp = line.size();
+                        std::string word = line.substr(at, sp - at);
+                        const std::string with = cur.empty() ? word : cur + " " + word;
+                        if (!cur.empty() && ui.text_w(with, text_pt) > inner) {
+                            t.ui_lines.push_back(cur);
+                            cur = word;
+                        } else {
+                            cur = with;
+                        }
+                        at = sp + 1;
+                    }
+                    if (t.ui_lines.size() < 8) t.ui_lines.push_back(cur);
+                }
+                while (t.ui_lines.size() > 1 && t.ui_lines.back().empty()) t.ui_lines.pop_back();
+            }
+            static constexpr u32 kNone = 0;
+            int widest = t.action.empty() ? 0 : ui.text_w(t.action, text_pt, true);
+            for (const std::string& l : t.ui_lines) widest = std::max(widest, std::min(inner, ui.text_w(l, text_pt)));
+            const int cw_px = px + dot_room + widest + px;
+            const int ch_px = pt(10) * 2 + static_cast<int>(t.ui_lines.size()) * lh + (t.action.empty() ? 0 : pt(22));
+            Popup& p = fd.popups[fd.popup_count++];
+            p.cols = p.rows = 1;
+            p.cells = &kNone;
+            p.w = cw_px;
+            p.h = ch_px;
+            p.pad_x = p.w;
+            p.x = std::max(0, w - p.w - gap - right_px());
+            y -= p.h;
+            p.y = std::max(0, y);
+            y -= gap;
+            p.border_px = border;
+            t.x = p.x, t.y = p.y, t.w = p.w, t.h = p.h;
+            p.ui = true;
+        fx_float(p, kFxToast);
+            p.radius = static_cast<float>(pt(3));
+            const Chrome c = chrome();
+            ui.over_popups();
+            ui.clip(p.x, p.y, p.x + p.w, p.y + p.h);
+            const float* ink = t.level == kError ? c.red : t.level == kWarn ? c.amber : c.blue;
+            const int dot = pt(7);
+            ui.rect(p.x + px, p.y + pt(10) + (lh - dot) / 2, dot, dot, ink);  // (a square lamp, in the theme's colour for its level)
+            int ty = p.y + pt(10);
+            for (size_t li = 0; li < t.ui_lines.size(); ++li) {
+                ui.text(p.x + px + dot_room, ty, lh, t.ui_lines[li], text_pt, li == 0 ? c.text : c.muted, false, inner);
+                ty += lh;
+            }
+            if (!t.action.empty()) ui.text(p.x + px + dot_room, ty + pt(3), pt(19), t.action + " \xE2\x86\x92", text_pt, c.accent, true);
+            ui.unclip();
+            continue;
+        }
         Popup& p = fd.popups[fd.popup_count++];
         p.cols = t.box.cols;
         p.rows = t.box.rows;

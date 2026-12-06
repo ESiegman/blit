@@ -471,9 +471,13 @@ struct App::ScriptUi {
         std::string action;          // (its button's word: "Install", on its last line)
         std::function<void()> act;   // what the button does
         int x = 0, y = 0, w = 0, h = 0;  // where it was drawn (pixels)
+        std::vector<std::string> ui_lines;  // (the studio frame's: its words wrapped in the UI typeface)
+        int ui_scale = 0;
     };
     std::vector<Toast> toasts;
     std::vector<std::string> messages;
+    std::vector<int> message_levels;  // (each one's: kInfo, kWarn, kError)
+    std::vector<i64> message_times;   // (when it was said: milliseconds since 1970)
     struct Mark {
         u32 ns = 0;
         u64 line = 0;

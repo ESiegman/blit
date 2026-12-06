@@ -42,6 +42,11 @@ void blit_mac_menu_done(void);
 // keys shown after a tab ("Save\t⌘S"; menu "": the application's menu); malloc'd. And an item clicked:
 // false if there is no such item.
 char* blit_mac_menu_text(const char* menu);
+// blit's item `id` shown or hidden (a command for a kind of target the
+// project has not); then, once each has been said, the lines tidied (none
+// first, last or twice) and a menu with nothing left in it hidden.
+void blit_mac_menu_show(int id, int shown);
+void blit_mac_menu_tidy(void);
 int blit_mac_menu_press(const char* menu, const char* title);
 
 // The window (its NSWindow) shown as having unsaved changes or not, the

@@ -882,6 +882,7 @@ void Font::reset_atlas() {
     std::fill(short_runs_.begin(), short_runs_.end(), ShortRun{});
     long_runs_.clear();
     std::memset(bmp_, 0, 0x10000 * sizeof(u16));
+    std::fill(slot_cp_.begin(), slot_cp_.end(), 0u);
     map_used_ = slices_used_ = short_used_ = marks_used_ = 0;
     if (colour_used_) {
         colour_.clear();
@@ -988,6 +989,7 @@ u32 Font::lookup(u32 cp) {
     if (slot == kNoSlot) return width == 2 ? tofu_wide_ | kWide : kTofu;  // (held, and no room: a box, not kept)
     if (colour) f = nullptr;
     const u32 packed = slot | (width == 2 ? kWide : 0) | (width == 0 || cp_regional(cp) ? kJoin : 0) | (cp_pictographic(cp) ? kPict : 0);
+    if (width > 0 && !colour) note_slot(packed, cp, 0);
     if (cp < 0x10000) {
         bmp_[cp] = static_cast<u16>(packed);
     } else {
@@ -1169,6 +1171,7 @@ u32 Font::lookup_styled(u32 cp, u32 s) {
         const u32 width = std::max(cp_width(cp), 1u), slot = alloc_slots(width);
         if (slot == kNoSlot) return width == 2 ? tofu_wide_ | kWide : kTofu;
         packed = slot | (width == 2 ? kWide : 0);
+        note_slot(packed, cp, s);
         if (render(st, gid)) put_glyph(st.face, slot, width, false);
         else draw_tofu(slot, width);
     } else {

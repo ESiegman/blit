@@ -65,7 +65,8 @@ def run(t, folder, script, init=None, size="1000x700", env=None, n=1, sep="|"):
     e = dict(env or {})
     if init:
         e["BLIT_INIT"] = init
-    out = [l.replace(t.dir, "~") for l in t.once("workdir:%s;frame;%s" % (folder, script), size=size, env=e)]
+    # (The status bar's "(no colours)" says the language's grammar is not installed here.)
+    out = [l.replace(t.dir, "~").replace(" (no colours)", "") for l in t.once("workdir:%s;frame;%s" % (folder, script), size=size, env=e)]
     if n == 1:
         return out[-1] if out else ""
     return sep.join(out[-n:])
@@ -231,12 +232,12 @@ def test_problems_a_build_reports(t):
     setup(t)
     f = fb(t)
     t.check("a build's problems: a file's together, in the order the files came", run(t, f, "buildrun:make errors;buildwait;problemsdump"), "button: ▶ make errors · 4 errors | make errors 7 · failed (exit 2) | file src/a.c | >E 3:9 'x' undeclared | E 7:9 second | file src/b.h | W 2:5 unused [-Wunused] | file lib/c.c | E 4:3 bad | file sub/d.c | W 2:1 in a folder make went into | file cmake/x.cmake | W 2 look here | file tool.py | E 2 ValueError: boom")
-    t.check('counted in the status bar', run(t, f, "buildrun:make errors;buildwait;frame;statusdump"), 'NORMAL untitled | × 4 ▲ 3 Ln 1, Col 1 LF Plain text')
+    t.check('counted in the status bar', run(t, f, "buildrun:make errors;buildwait;frame;statusdump"), 'NORMAL untitled | × 4 ▲ 3 Ln 1, Col 1 Tabs LF Plain text')
     t.check('F8: the next problem, across files', run(t, f, "buildrun:make errors;buildwait;key:F8;key:F8;key:F8;frame;statusdump"), 'NORMAL src/b.h | × 4 ▲ 3 Ln 2, Col 5 Tabs LF C++')
     t.check('and the Problems tab picks it', rows(run(t, f, "buildrun:make errors;buildwait;key:F8;key:F8;key:F8;problemsdump")), "file src/a.c | E 3:9 'x' undeclared | E 7:9 second | file src/b.h | >W 2:5 unused [-Wunused] | file lib/c.c | E 4:3 bad | file sub/d.c | W 2:1 in a folder make went into | file cmake/x.cmake | W 2 look here | file tool.py | E 2 ValueError: boom")
-    t.check('Shift+F8 from the start: the last', run(t, f, "buildrun:make errors;buildwait;key:shift+F8;frame;statusdump"), 'NORMAL tool.py | × 4 ▲ 3 Ln 2, Col 1 LF Python')
+    t.check('Shift+F8 from the start: the last', run(t, f, "buildrun:make errors;buildwait;key:shift+F8;frame;statusdump"), 'NORMAL tool.py | × 4 ▲ 3 Ln 2, Col 1 Spaces: 4 LF Python')
     t.check('Cmd+click on a path:line in the output: from the folder Ninja went into', run(t, f, "buildrun:make errors;frame;buildwait;frame;termclick:c.c:4:3;frame;statusdump"), 'NORMAL lib/c.c | × 4 ▲ 3 Ln 4, Col 3 Spaces: 2 LF C')
-    t.check('and on Python\'s File "path", line N (a long line, wrapped)', run(t, f, 'buildrun:make errors;frame;buildwait;frame;termclick:tool.py", line 2;frame;statusdump'), 'NORMAL tool.py | × 4 ▲ 3 Ln 2, Col 1 LF Python')
+    t.check('and on Python\'s File "path", line N (a long line, wrapped)', run(t, f, 'buildrun:make errors;frame;buildwait;frame;termclick:tool.py", line 2;frame;statusdump', size="1600x1200"), 'NORMAL tool.py | × 4 ▲ 3 Ln 2, Col 1 Spaces: 4 LF Python')
     t.check("Cmd+click on what is not a place: nothing opens (the click is the terminal's)", run(t, f, "buildrun:make errors;frame;buildwait;frame;termclick:Linking;frame;statusdump"), 'make errors | × 4 ▲ 3')
     t.check('the next run starts with none', run(t, f, "buildrun:make errors;buildwait;buildrun:make ok;buildwait;problemsdump"), 'button: ▶ make ok | file 0')
 
@@ -252,7 +253,9 @@ def test_a_failed_runs_first_problem(t):
     t.write("fb/fine.sh", "for i in $(seq 1 80); do echo \"line $i\"; done\n")
     t.write("fb/Makefile", "long:\n\t@sh long.sh\nfine:\n\t@sh fine.sh\n")
     got = run(t, f, "buildrun:make long;buildwait;frame;key:cmd+alt+Down;frame;termdump")
-    t.check("failed: scrolled back to its problem", re.sub(r"^.*? @", "@", got), "@3,27 4x61 back 81 ended 2")
+    # (The run failed: Problems shown beside, so the output is narrower than the rest's.)
+    got = re.sub(r"^.*? @", "@", got)
+    t.check("failed: scrolled back to its problem", "@3,N 4xN back 81 ended 2" if re.fullmatch(r"@3,[0-9]+ 4x[0-9]+ back 81 ended 2", got) else got, "@3,N 4xN back 81 ended 2")
     got = run(t, f, "buildrun:make fine;buildwait;frame;key:cmd+alt+Down;frame;termdump")
     t.check("done: at its end", re.sub(r"^.*? @", "@", got), "@3,15 4x61 ended 0")
     rows12 = t.write("rows.lua", "blit.opt.terminal.split_height = 12\n")
@@ -272,8 +275,9 @@ def test_in_the_text(t):
     f = fb(t)
     plain = t.write("plain.lua", PLAIN)
     a = f + "/src/a.c"
+    # (A failed run shows Problems beside the text: the error's words need a wider window to be whole.)
     t.check("a build's problems underlined in their file", run(t, f, "buildrun:make errors;buildwait;open:%s;buildmarks" % a, init=plain), '3:9-9E 7:9-9E')
-    t.check("the cursor's line: its error in words", run(t, f, "buildrun:make errors;buildwait;open:%s;frame;key:Down;key:Down;buildmarks" % a, init=plain), "3:9-9E 7:9-9E | 3: 'x' undeclared")
+    t.check("the cursor's line: its error in words", run(t, f, "buildrun:make errors;buildwait;open:%s;frame;key:Down;key:Down;buildmarks" % a, init=plain, size="1400x700"), "3:9-9E 7:9-9E | 3: 'x' undeclared")
     t.check('a warning over its word', run(t, f, "buildrun:make errors;buildwait;open:%s/src/b.h;buildmarks" % f, init=plain), '2:5-10W')
     # Problems read from a file beside the run's: the run is still open, and so are its marks.
     t.write("fb/other.log", "elsewhere.c:1:1: error: not this file\n")
@@ -282,7 +286,7 @@ def test_in_the_text(t):
     t.check('a line put in above: they move down with their lines', run(t, f, "buildrun:make errors;buildwait;open:%s;frame;key:Return;buildmarks" % a, init=plain), '4:9-9E 8:9-9E')
     t.check("a line opened after one's text: it stays, the next moves", run(t, f, "buildrun:make errors;buildwait;open:%s;frame;key:Down;key:Down;key:End;key:Return;buildmarks" % a, init=plain), '3:9-9E 8:9-9E')
     t.check('its own line changed: that one gone', run(t, f, "buildrun:make errors;buildwait;open:%s;frame;key:Down;key:Down;key:End;key:Left;text:1;buildmarks" % a, init=plain), '7:9-9E')
-    t.check('a line taken out above: up with their lines', run(t, f, "buildrun:make errors;buildwait;open:%s;frame;key:Down;key:shift+Down;key:Delete;buildmarks" % a, init=plain), "2:9-9E 6:9-9E | 2: 'x' undeclared")
+    t.check('a line taken out above: up with their lines', run(t, f, "buildrun:make errors;buildwait;open:%s;frame;key:Down;key:shift+Down;key:Delete;buildmarks" % a, init=plain, size="1400x700"), "2:9-9E 6:9-9E | 2: 'x' undeclared")
     t.check('the next run: none', run(t, f, "buildrun:make errors;buildwait;open:%s;buildrun:make ok;buildwait;buildmarks" % a, init=plain), 'none')
 
 
@@ -413,14 +417,17 @@ def test_clicks_on_a_problem(t):
     info = subprocess.run([t.binary, "--offscreen", "1000x700", "--info"], env=dict(t.env, BLIT_INIT=t.path("init.lua")), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=60).stdout
     scale, cw_px, ch_px = re.search(r"at scale ([0-9.]+), cell ([0-9]+) x ([0-9]+) px", info).groups()
     scale, cw_px, ch_px = float(scale), int(cw_px), int(ch_px)
-    at_row = lambda r: int((r * ch_px + ch_px * 3 / 4) / scale)  # (the mouse goes by points, the cells by pixels)
+    # (Where the frame puts the panel: its rows counted from its top.)
+    lay = drive.Layout(t.once("workdir:%s;frame;buildrun:make gcc;buildwait;key:cmd+shift+m;frame;layoutdump" % n, size="1000x700"))
+    px, py = lay.panel[0], lay.panel[2]
+    at_row = lambda r: py + int((r * ch_px + ch_px * 3 / 4) / scale)  # (the mouse goes by points, the cells by pixels)
     cw = int(cw_px / scale)
     y3, y4 = at_row(3), at_row(4)
     before_b = lambda got: rows(got).split(" | file b.cpp")[0]
-    t.check('a click on the triangle: its notes shown', before_b(run(t, n, "buildrun:make gcc;buildwait;key:cmd+shift+m;frame;click:2,%d;release;frame;problemsdump" % y3)), "file inc/a.h | >▾E 2:25 'y' was not declared in this scope |   c.h:2 included here |   b.cpp:1 included here")
-    t.check('and again: hidden', before_b(run(t, n, "buildrun:make gcc;buildwait;key:cmd+shift+m;frame;click:2,%d;release;frame;click:2,%d;release;frame;problemsdump" % (y3, y3))), "file inc/a.h | >▸E 2:25 'y' was not declared in this scope")
-    t.check('a click on a note: its place', run(t, n, "buildrun:make gcc;buildwait;key:cmd+shift+m;frame;click:2,%d;release;frame;click:%d,%d;release;frame;statusdump" % (y3, cw * 12, y4)), 'NORMAL inc/c.h | × 3 ▲ 0 Ln 2, Col 1 Tabs LF C++')
-    t.check('a click on the rest of the row: the problem', run(t, n, "buildrun:make gcc;buildwait;key:cmd+shift+m;frame;click:%d,%d;release;frame;statusdump" % (cw * 12, y3)), 'NORMAL inc/a.h | × 3 ▲ 0 Ln 2, Col 25 Tabs LF C++')
+    t.check('a click on the triangle: its notes shown', before_b(run(t, n, "buildrun:make gcc;buildwait;key:cmd+shift+m;frame;click:%d,%d;release;frame;problemsdump" % (px + 2, y3))), "file inc/a.h | >▾E 2:25 'y' was not declared in this scope |   c.h:2 included here |   b.cpp:1 included here")
+    t.check('and again: hidden', before_b(run(t, n, "buildrun:make gcc;buildwait;key:cmd+shift+m;frame;click:%d,%d;release;frame;click:%d,%d;release;frame;problemsdump" % (px + 2, y3, px + 2, y3))), "file inc/a.h | >▸E 2:25 'y' was not declared in this scope")
+    t.check('a click on a note: its place', run(t, n, "buildrun:make gcc;buildwait;key:cmd+shift+m;frame;click:%d,%d;release;frame;click:%d,%d;release;frame;statusdump" % (px + 2, y3, px + cw * 12, y4)), 'NORMAL inc/c.h | × 3 ▲ 0 Ln 2, Col 1 Tabs LF C++')
+    t.check('a click on the rest of the row: the problem', run(t, n, "buildrun:make gcc;buildwait;key:cmd+shift+m;frame;click:%d,%d;release;frame;statusdump" % (px + cw * 12, y3)), 'NORMAL inc/a.h | × 3 ▲ 0 Ln 2, Col 25 Tabs LF C++')
 
 
 def test_cmake_build_type_and_target(t):
@@ -531,8 +538,9 @@ exit 1
     )
     t.write("asanbare/Makefile", "asan:\n\tsh report.sh\n")
     t.check("a bare name: the project's file of it", run(t, a, "buildrun:make asan;buildwait;problemsdump"), 'button: ▶ make asan · 1 error | make asan 1 · failed (exit 2) | file src/ring.cpp | >▸E 5 AddressSanitizer: heap-buffer-overflow: WRITE of size 8')
-    t.check('F8 goes there', run(t, a, "buildrun:make asan;buildwait;key:F8;frame;statusdump"), 'NORMAL ring.cpp | × 1 ▲ 0 Ln 5, Col 1 Tabs LF C++')
-    t.check("and Cmd+click on another frame's", run(t, a, "buildrun:make asan;frame;buildwait;frame;termclick:test_ring.cpp:3;frame;statusdump"), 'NORMAL test_ring.cpp | × 1 ▲ 0 Ln 3, Col 1 LF C++')
+    t.check('F8 goes there', run(t, a, "buildrun:make asan;buildwait;key:F8;frame;statusdump"), 'NORMAL src/ring.cpp | × 1 ▲ 0 Ln 5, Col 1 Tabs LF C++')
+    # (A failed run shows Problems beside the output: a window with room for the frame's line whole.)
+    t.check("and Cmd+click on another frame's", run(t, a, "buildrun:make asan;frame;buildwait;frame;termclick:test_ring.cpp:3;frame;statusdump", size="1400x900"), 'NORMAL tests/test_ring.cpp | × 1 ▲ 0 Ln 3, Col 1 Tabs LF C++')
 
 
 RACE_C = """#include <pthread.h>
@@ -687,6 +695,7 @@ def test_real_sanitizer_reports(t):
         t.path("none"),
         "open:%s;frame;term;frame;termwait:$;text:echo ../notes.txt:2:3: h''ere;key:Return;termwait:here;frame;termclick:notes.txt:2;frame;statusdump" % t.path("notes.txt"),
         env={"BLIT_TERM_SHELL": "exec env PS1='$ ' /bin/sh -i"},
+        size="1400x900",  # (room in the status bar for the indent with Linux's larger cells and the path in full)
     )
     t.check("Cmd+click in any terminal (a shell's)", re.sub(r"NORMAL [^ ]*notes\.txt", "NORMAL notes.txt", got), 'NORMAL notes.txt | Ln 2, Col 3 Tabs LF Plain text')
 
@@ -816,7 +825,7 @@ def test_new_board_projects(t):
     def make(kind, name, extra=""):
         return run(t, none, "newproject;project:where=%s;project:kind=%s;project:git=false%s;project:name=%s;projectcreate;projectwait;frame;statusdump" % (p, kind, extra, name)).split(" | ")[0].split()[-1]
 
-    t.check("FPGA: made, its top open", make("FPGA", "blinky"), "top.sv")
+    t.check("FPGA: made, its top open", make("FPGA", "blinky"), "src/top.sv")
     t.check("its files", files_in(p + "/blinky"), "./.blit/run.json ./Makefile ./README.md ./build.tcl ./constraints/basys3.xdc ./src/top.sv ./tb/top_tb.sv ")
     t.check("the Basys 3's clock and LEDs", sum(1 for l in read(p + "/blinky/constraints/basys3.xdc").splitlines() if "PACKAGE_PIN" in l), 33)
     t.check("Run programs the bitstream with openFPGALoader; make builds it", run(t, p + "/blinky", "buildwait;builddump;flashdump", n=2, sep="\n"),
@@ -830,7 +839,7 @@ def test_new_board_projects(t):
     t.check("Verilog, no testbench", make("FPGA", "plain", ";project:hdl=Verilog;project:sim=None;project:lint=false"), "src/top.v")
     t.check("its files", files_in(p + "/plain"), "./.blit/run.json ./Makefile ./README.md ./build.tcl ./constraints/basys3.xdc ./src/top.v ")
 
-    t.check("Verilog (no board): made, its RTL open", make("Verilog", "counter"), "counter.sv")
+    t.check("Verilog (no board): made, its RTL open", make("Verilog", "counter"), "rtl/counter.sv")
     t.check("its files", files_in(p + "/counter"), "./.blit/tasks.json ./Makefile ./README.md ./rtl/counter.sv ./tb/counter_tb.sv ")
     t.check("the Build tab: Simulate, and make's", run(t, p + "/counter", "buildwait;builddump"), "Tasks: Simulate | Make: >make make test make lint make clean compile_commands.json")
     if shutil.which("iverilog") and shutil.which("vvp"):

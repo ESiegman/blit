@@ -6,63 +6,86 @@ A split is printed as its tabs in brackets, the one in front starred, the
 split with the keyboard marked ">"; H(.. | ..) is two side by side and
 V(.. / ..) one above the other, each followed by the first one's share.
 
-The mouse positions below are for a 16 x 31 pixel cell (the default font
-at 13 pt on macOS). With another cell size the test is skipped (exit 77).
+Where to press and let go is read from the frame (layoutdump, treedump),
+so the tests hold for any font and frame.
 """
 
-import subprocess
+import re
 import sys
+
+import drive
 
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.editor.modal = false\n"
 SHELL = "exec env PS1='$ ' /bin/sh -i"
+SIZE = "1600x900"
 
 
 def setup(t):
-    """Four files of 200 lines in work/, and the cell size the positions are for."""
+    """Four files of 200 lines in work/."""
     t.init(INIT)
     t.env["BLIT_TERM_SHELL"] = SHELL
     for f in "abcd":
         t.write("work/%s.txt" % f, "".join("line %d of %s\n" % (i, f) for i in range(200)))
-    info = subprocess.run([t.binary, "--offscreen", "1600x900", "--info", t.path("work/a.txt")], env=t.env, cwd=t.dir, capture_output=True, text=True).stdout
-    if "cell 16 x 31 px" not in info:
-        t.skip("the cell size here is not the one the mouse positions were written for")
     T = t.path("work")
     two = "open:%s/b.txt;key:cmd+\\;open:%s/c.txt;frame" % (T, T)
     return T, two, "key:cmd+B;panel;" + two
 
 
+def layout(t, script):
+    """The frame once SCRIPT has run, and the tree's rows (name: the middle of the row, down)."""
+    out = t.once("workdir:%s;%s;frame;frame;layoutdump;treedump" % (t.path("work"), script), t.path("work/a.txt"), size=SIZE)
+    tree = {}
+    for l in out:
+        if l.startswith("tree:"):
+            for name, y in re.findall(r" [>*]*([^ @]+)@(\d+)", l):
+                tree[name] = int(y)
+    return drive.Layout(out), tree
+
+
 def dump(t, name, script, want):
     """The last line the script's "dump" prints."""
-    out = t.once(script + ";dump", t.path("work/a.txt"), size="1600x900")
-    t.check(name, out[-1] if out else "", want)
+    out = t.once(script + ";dump", t.path("work/a.txt"), size=SIZE)
+    got = out[-1] if out else ""
+    if hasattr(want, "pattern"):  # (a pattern: what it got if that does not fit it)
+        got, want = (want.pattern if re.fullmatch(want, got) else got), want.pattern
+    t.check(name, got, want)
 
 
 def views(t, name, script, want):
     """The last line the script's "views" prints (each split's file in
     front, its document, the split's own cursor as line:column, and that
     line)."""
-    out = [l for l in t.once(script + ";views", t.path("work/a.txt"), size="1600x900") if l.startswith("views:")]
+    out = [l for l in t.once(script + ";views", t.path("work/a.txt"), size=SIZE) if l.startswith("views:")]
     t.check(name, out[-1] if out else "", want)
 
 
 def test_dragging_tabs_and_splits(t):
     T, two, panel = setup(t)
     dump(t, "the starting point", two, "H([a.txt b.txt*] | >[c.txt*])0.50")
-    dump(t, "a tab to the right edge of the other split: a new split there", two + ";click:136,12;drag:300,100;drag:760,250;release", "H([a.txt*] | H([c.txt*] | >[b.txt*])0.50)0.50")
-    dump(t, "a tab into the middle of the other split: among its tabs", two + ";click:136,12;drag:300,100;drag:600,250;release", "H([a.txt*] | >[c.txt b.txt*])0.50")
-    dump(t, "a tab onto the other split's bar, before its first tab", two + ";click:136,12;drag:300,100;drag:420,12;release", "H([a.txt*] | >[b.txt* c.txt])0.50")
-    dump(t, "a tab to the bottom edge of its own split", two + ";click:136,12;drag:136,200;drag:200,430;release", "H(V([a.txt*] / >[b.txt*])0.50 | [c.txt*])0.50")
-    dump(t, "a split's only tab to the far edge of the other: the split moves", two + ";click:440,12;drag:440,100;drag:20,250;release", "H(>[c.txt*] | [a.txt b.txt*])0.50")
-    dump(t, "a split's only tab into the other's middle: the split goes", two + ";click:440,12;drag:440,100;drag:200,250;release", ">[a.txt b.txt c.txt*]")
-    dump(t, "a tab let go over the middle of its own split: nothing", two + ";click:136,12;drag:136,200;drag:200,250;release", "H(>[a.txt b.txt*] | [c.txt*])0.50")
-    dump(t, "a tab dragged out and Esc pressed: nothing", two + ";click:136,12;drag:300,100;drag:760,250;key:Escape;release", "H(>[a.txt b.txt*] | [c.txt*])0.50")
-    dump(t, "a group, by the empty part of its bar, to the bottom of the other", two + ";click:350,12;drag:350,100;drag:600,430;release", "V([c.txt*] / >[a.txt b.txt*])0.50")
-    dump(t, "a group into the middle of the other: the tabs join it", two + ";click:350,12;drag:350,100;drag:600,250;release", ">[c.txt a.txt b.txt*]")
-    dump(t, "a tab moved along its own bar", two + ";click:40,12;drag:180,12;release", "H(>[b.txt a.txt*] | [c.txt*])0.50")
-    dump(t, "closing a split's last tab closes the split", two + ";key:cmd+W", ">[a.txt b.txt*]")
-    dump(t, "a split below, and the keyboard moved up, left and back", two + ";key:cmd+shift+\\;key:Escape;key:cmd+alt+Up;key:cmd+alt+Left;key:cmd+alt+Right", "H([a.txt b.txt*] | V([c.txt*] / >[untitled*])0.50)0.50")
-    dump(t, "the divider dragged", two + ";click:400,200;drag:600,200;release", "H([a.txt b.txt*] | >[c.txt*])0.75")
-    dump(t, "the wheel scrolls the split under the mouse, not the one with the keyboard", two + ";mouse:200,200;wheel:-5", "H([a.txt b.txt*]@16 | >[c.txt*])0.50")
+    lay, _ = layout(t, two)
+    L, R = lay.splits
+    xy = drive.xy
+    away = xy(L.at(0.5, 0.3))  # (a drag begun: off the bar, over the split's text)
+    b, c = xy(L.tab("b.txt")), xy(R.tab("c.txt"))
+    dump(t, "a tab to the right edge of the other split: a new split there", two + ";click:%s;drag:%s;drag:%s;release" % (b, away, xy(R.at(0.97, 0.5))), "H([a.txt*] | H([c.txt*] | >[b.txt*])0.50)0.50")
+    dump(t, "a tab into the middle of the other split: among its tabs", two + ";click:%s;drag:%s;drag:%s;release" % (b, away, xy(R.middle())), "H([a.txt*] | >[c.txt b.txt*])0.50")
+    first = (R.tabs["c.txt"][0] + 4, R.bar_y())
+    dump(t, "a tab onto the other split's bar, before its first tab", two + ";click:%s;drag:%s;drag:%s;release" % (b, away, xy(first)), "H([a.txt*] | >[b.txt* c.txt])0.50")
+    dump(t, "a tab to the bottom edge of its own split", two + ";click:%s;drag:%s;drag:%s;release" % (b, xy(L.at(0.3, 0.5)), xy(L.at(0.4, 0.97))), "H(V([a.txt*] / >[b.txt*])0.50 | [c.txt*])0.50")
+    dump(t, "a split's only tab to the far edge of the other: the split moves", two + ";click:%s;drag:%s;drag:%s;release" % (c, xy(R.at(0.2, 0.3)), xy(L.at(0.03, 0.5))), "H(>[c.txt*] | [a.txt b.txt*])0.50")
+    dump(t, "a split's only tab into the other's middle: the split goes", two + ";click:%s;drag:%s;drag:%s;release" % (c, xy(R.at(0.2, 0.3)), xy(L.middle())), ">[a.txt b.txt c.txt*]")
+    dump(t, "a tab let go over the middle of its own split: nothing", two + ";click:%s;drag:%s;drag:%s;release" % (b, xy(L.at(0.3, 0.5)), xy(L.middle())), "H(>[a.txt b.txt*] | [c.txt*])0.50")
+    dump(t, "a tab dragged out and Esc pressed: nothing", two + ";click:%s;drag:%s;drag:%s;key:Escape;release" % (b, away, xy(R.at(0.97, 0.5))), "H(>[a.txt b.txt*] | [c.txt*])0.50")
+    empty = xy(((L.plus + L.x1) // 2 + 8, L.bar_y()))  # (the bar past its "+")
+    dump(t, "a group, by the empty part of its bar, to the bottom of the other", two + ";click:%s;drag:%s;drag:%s;release" % (empty, away, xy(R.at(0.5, 0.97))), "V([c.txt*] / >[a.txt b.txt*])0.50")
+    dump(t, "a group into the middle of the other: the tabs join it", two + ";click:%s;drag:%s;drag:%s;release" % (empty, away, xy(R.middle())), ">[c.txt a.txt b.txt*]")
+    past = xy((L.tabs["b.txt"][1] - 4, L.bar_y()))
+    dump(t, "a tab moved along its own bar", two + ";click:%s;drag:%s;release" % (xy(L.tab("a.txt")), past), "H(>[b.txt a.txt*] | [c.txt*])0.50")
+    # The divider between them, dragged half way to the right edge; the wheel.
+    y = L.middle()[1]
+    div, to = (L.x1 + R.x0) // 2, (L.x1 + R.x0) // 2 + (R.x1 - L.x0) // 4
+    dump(t, "the divider dragged", two + ";click:%d,%d;drag:%d,%d;release" % (div, y, to, y), re.compile(r"H\(\[a.txt b.txt\*\] \| >\[c.txt\*\]\)0\.7[4-6]"))
+    dump(t, "the wheel scrolls the split under the mouse, not the one with the keyboard", two + ";mouse:%s;wheel:-5" % xy(L.middle()), re.compile(r"H\(\[a.txt b.txt\*\]@[1-9][0-9]* \| >\[c.txt\*\]\)0.50"))
 
 
 def test_sixteen_splits_at_most(t):
@@ -79,12 +102,18 @@ def test_sixteen_splits_at_most(t):
 
 def test_files_from_the_tree(t):
     T, two, panel = setup(t)
-    dump(t, "a file from the tree to the bottom edge of a split: a new split with it", panel + ";click:60,90;drag:300,300;drag:660,430;release", "H([a.txt b.txt*] | V([c.txt*] / >[d.txt*])0.50)0.50")
-    dump(t, "a file from the tree into the middle of a split", panel + ";click:60,90;drag:300,250;drag:400,250;release", "H(>[a.txt b.txt d.txt*] | [c.txt*])0.50")
-    dump(t, "a file from the tree onto a tab bar", panel + ";click:60,90;drag:300,100;drag:600,12;release", "H([a.txt b.txt*] | >[c.txt d.txt*])0.50")
-    dump(t, "a click on a file in the tree opens it where the keyboard is", panel + ";click:60,90;release", "H([a.txt b.txt*] | >[c.txt d.txt*])0.50")
-    dump(t, "a file dragged within the panel: nothing", panel + ";click:60,90;drag:80,110;release", "H([a.txt b.txt*] | >[c.txt*])0.50")
-    dump(t, "a file open in another split, dropped on an edge: a new split shows it too", panel + ";click:60,59;drag:300,300;drag:660,430;release", "H([a.txt b.txt*] | V([c.txt*] / >[b.txt*])0.50)0.50")
+    lay, tree = layout(t, panel)
+    L, R = lay.splits
+    xy = drive.xy
+    x = lay.panel[0] + 40
+    d, b = "%d,%d" % (x, tree["d.txt"]), "%d,%d" % (x, tree["b.txt"])
+    away = xy(L.at(0.3, 0.4))
+    dump(t, "a file from the tree to the bottom edge of a split: a new split with it", panel + ";click:%s;drag:%s;drag:%s;release" % (d, away, xy(R.at(0.6, 0.97))), "H([a.txt b.txt*] | V([c.txt*] / >[d.txt*])0.50)0.50")
+    dump(t, "a file from the tree into the middle of a split", panel + ";click:%s;drag:%s;drag:%s;release" % (d, away, xy(L.middle())), "H(>[a.txt b.txt d.txt*] | [c.txt*])0.50")
+    dump(t, "a file from the tree onto a tab bar", panel + ";click:%s;drag:%s;drag:%d,%d;release" % (d, away, (R.plus + R.x1) // 2, R.bar_y()), "H([a.txt b.txt*] | >[c.txt d.txt*])0.50")
+    dump(t, "a click on a file in the tree opens it where the keyboard is", panel + ";click:%s;release" % d, "H([a.txt b.txt*] | >[c.txt d.txt*])0.50")
+    dump(t, "a file dragged within the panel: nothing", panel + ";click:%s;drag:%d,%d;release" % (d, x + 20, tree["d.txt"] + 20), "H([a.txt b.txt*] | >[c.txt*])0.50")
+    dump(t, "a file open in another split, dropped on an edge: a new split shows it too", panel + ";click:%s;drag:%s;drag:%s;release" % (b, away, xy(R.at(0.6, 0.97))), "H([a.txt b.txt*] | V([c.txt*] / >[b.txt*])0.50)0.50")
 
 
 def test_go_to_file_for_a_new_split(t):

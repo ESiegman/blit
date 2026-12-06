@@ -48,6 +48,7 @@ std::string docs_markdown(std::string_view md);  // Markdown made easy to read a
 std::string docs_man_text(std::string_view text);  // a man page's (or pydoc's) plain text as Markdown (appdocs.cpp)
 
 struct ComputeModel;
+struct HistoryEntry;  // history.hpp
 struct FileList;
 struct HdlIndex;
 struct SchView;
@@ -147,6 +148,7 @@ struct LinkSpec;     // (linktab.hpp)
 enum class FlashMode : u8;  // what a flash writes (flash.hpp)
 
 class App;
+class UiPaint;  // the frame's painter (uipaint.hpp)
 class TableSource;  // a table's rows (table.hpp)
 namespace json {
 class Value;
@@ -289,6 +291,7 @@ struct Doc {
     std::shared_ptr<struct TraceTab> trace;  // a trace's timeline: drawn over it too (apptrace.cpp)
     bool term_closed = false;        // (its program has ended, and that has been seen to)
     std::unique_ptr<Highlights> marks;
+    bool ui_face = false;  // a page of blit's own (Settings): its text drawn in the UI face (App::ui_view_layout)
     // The closers that Enter between a pair put on a line of their own
     // (appedit.cpp): where each is, moved with every edit, forgotten when
     // an edit takes it. The same closer typed on a blank line above with
@@ -1270,6 +1273,7 @@ private:
     bool ran_there(const std::string& path);
     std::vector<std::string> ran_hosts_;
     u64 ran_due_ns_ = 0;
+    u32 ran_looks_ = 0, ran_looks_seen_ = 0;  // (times it was looked at again; the tests' ranwait: up to which it has seen)
     // Distraction-free and presentation modes (appfocus.cpp).
     enum : u8 { kFocusNone, kFocusPlain, kFocusShow };
     void focus_toggle(u8 mode);
@@ -1495,6 +1499,8 @@ private:
     bool start_mouse_down(const SDL_MouseButtonEvent& b);
     bool start_mouse_motion(const SDL_MouseMotionEvent& m);
     void start_layout(FrameDesc& fd);
+    void start_studio(FrameDesc& fd);  // (the studio frame's welcome page, over the cells)
+    void start_template(const std::string& kind);  // the New project tab, with a kind chosen
     std::string start_dump();
     // The start screen's New project tab (appstart.cpp, project.cpp).
     void project_page(bool on);
@@ -1967,6 +1973,18 @@ private:
     std::shared_ptr<SerialUi> serialui_;  // (made the first time)
     void serial_pick();
     void serial_sync();
+    // The docked picker, along the bottom: the Serial button with no board's port (appserial.cpp).
+    void serial_dock_show(bool on);
+    bool serial_dock_on() const;
+    void serial_dock_rescan();
+    int serial_dock_px() const;
+    void serial_dock_open();
+    void serial_dock_layout(int w, int h, FrameDesc& fd);
+    bool serial_dock_in(int px, int py);
+    bool serial_dock_hover(int px, int py);
+    bool serial_dock_mouse_down(int px, int py, int clicks);
+    void serial_dock_act(int kind, int arg, int clicks);
+    std::string serial_dock_dump();
     void serial_settle();  // (the tests: the listing waited for)
     void serial_board();
     SerialPortId serial_port_at(const std::string& path);  // a path typed: ssh://host/dev/... there, a bare one on the project's machine
@@ -2209,6 +2227,7 @@ private:
     void palette_run(u32 id);
     void menu_create();  // the macOS menu bar's File, Edit, View, Go, Run and Help
     void menu_take();    // what was clicked in it, run
+    void menu_filter();  // its items for kinds of target the project has not, hidden (and shown again)
     static std::string chord_text(SDL_Keycode key, SDL_Keymod mod);
     void tab_shift(int by);
     void prof_toggle_labels();
@@ -2217,6 +2236,7 @@ private:
     struct DebugUi;  // (debugger.hpp: the debugger's state and logic; DebugUi lends it the app's services)
     void debug_create();
     bool debug_running() const;
+    bool debug_stopped() const;
     std::string debug_gpu_focus() const;
     void debug_toggle_break(i64 line = -1);  // (-1: the cursor's)
     void debug_edit_break();
@@ -2726,6 +2746,148 @@ private:
     void tell(SDL_MessageBoxFlags kind, const char* what);
     void panel_layout(int w, int h, FrameDesc& fd);
     void panel_menu_layout(int w, int h, FrameDesc& fd);
+    void panel_show_tab(u32 tab);  // (the panel open at that tab, the keyboard left where it is)
+    int panel_x0() const;          // where the panel's box starts in the window (right of the tool strip, under the toolbar)
+    int panel_y0() const;
+
+    // The Pro Studio frame (appstudio.cpp): the toolbar along the top, the
+    // tool window strip down the left, the tool windows' headers, the run
+    // configuration and target chooser; drawn by UiPaint in the UI face.
+    struct Studio;
+    struct Chrome {  // the frame's colours, from the theme (rgba)
+        float bg[4], chrome[4], line[4], text[4], muted[4], faint[4], accent[4], on_accent[4], hover[4], active[4], sel[4], field[4],
+            green[4], red[4], amber[4], shadow[4];
+        float toolbar[4];  // a step off the strips and panels (chrome), as they are off the text's (bg)
+        float wash[4];     // the accent, faint, over chrome: behind what is lit
+        float blue[4], purple[4], key[4];  // the theme's information, hint and keyword colours (kinds of thing: icons)
+        bool dark = true;
+    };
+    std::shared_ptr<Studio> studio_;
+    UiPaint* ui_ = nullptr;  // (studio_'s painter, once there is a font)
+    bool studio_on() const;  // the frame is drawn (not in distraction-free or presentation mode)
+    int toolbar_px() const;
+    int strip_px() const;
+    int head_px() const;     // a tool window's header
+    int chrome_left() const; // where the splits start: right of the strip and the side panel
+    int pt(float points) const;
+    Chrome chrome() const;
+    void studio_begin(int w, int h, FrameDesc& fd);
+    void studio_layout(int w, int h, FrameDesc& fd);
+    void studio_end(int w, int h, FrameDesc& fd);
+    void studio_end_layout(int w, int h, FrameDesc& fd);  // the chooser and the tooltip, over everything
+    void ui_cells(FrameDesc& fd);
+    void ui_view_layout(FrameDesc& fd, const TextView& v);  // a ui_face doc's text, as a popup of its cells for ui_cells  // the chrome's popups (Popup::ui): their words in the UI face over their cells
+    void studio_choose(int row);
+    void studio_tabs(FrameDesc& fd, bool focused, bool keys);  // a split's tab bar, its labels in the UI face (after its box)
+    void studio_crumbs(FrameDesc& fd, bool focused);           // and its path bar
+    int rstrip_px() const;
+    bool studio_mouse_down(const SDL_MouseButtonEvent& b);
+    bool studio_mouse_motion(const SDL_MouseMotionEvent& m);
+    bool studio_key(const SDL_KeyboardEvent& k);
+    void studio_chooser(int which);  // the run chooser opened: 0 the task, 1 the target
+    std::string studio_dump();       // (tests) what the toolbar shows
+    std::string layout_dump();       // (tests) where the frame's parts are, in window coordinates (appstudio.cpp)
+    bool script_at(const std::string& arg, float* x, float* y) const;  // (tests) a script's @ROW,COL point (appbench.cpp)
+    bool command_by_title(std::string_view title);  // (appcommands.cpp) a command run as the command search runs it
+    void studio_card_menu(size_t card, int x, int y);  // a Targets card's menu, hung from (x, y)
+
+public:  // (the leader's menu and the card painters ask these from outside the class)
+
+    // Targets and the Inspector (apptargets.cpp): the targets the project
+    // runs on (a card each in the Targets tool window, and the toolbar's
+    // target chooser), the cursor's symbol, pin, port or register in the
+    // Inspector, and what the window does as a build fails or the debugger
+    // stops.
+    struct LabUi;
+    std::shared_ptr<LabUi> lab_;
+    struct TargetChoice {
+        u8 kind;  // 0 this machine, 1 an STM32, 2 an ESP32, 3 an FPGA, 4 a GPU, 5 another machine
+        std::string name, detail;
+    };
+    void lab_ensure();
+    void lab_rescan();
+    void lab_follow();
+    void lab_sync();
+    int lab_wait_ms() const;
+    void lab_tick();
+    bool lab_watch_usb() const;
+    bool lab_has(int kind) const;
+    // The right strip's tool windows other than the Inspector (appright.cpp).
+    enum : int { kRightOutline = 1, kRightHistory = 2, kRightMessages = 3 };
+    struct RightUi;
+    std::shared_ptr<RightUi> right_;
+    bool outline_dock_ask_ = false;  // (outline_show's symbols are the docked Outline's)
+    int right_tool() const;
+    void right_toggle(int tool);
+    void right_close();
+    void right_outline_ask();
+    void right_outline_take(std::vector<LspSymbol> symbols, bool server);
+    void right_tick();
+    int right_wait_ms() const;
+    void right_layout(int w, int h, FrameDesc& fd);
+    bool right_in(int px, int py) const;
+    bool right_hover(int px, int py);
+    void right_go(int i);
+    void right_fold(int i, int how);
+    void right_fold_named(std::string_view name);
+    void right_act(int kind, int arg, int clicks);
+    bool right_mouse_down(int px, int py, int clicks);
+    bool right_wheel(const SDL_MouseWheelEvent& w);
+    bool right_key(const SDL_KeyboardEvent& k);
+    bool right_text(std::string_view t);
+    std::string right_dump();
+    void lsp_outline_dock();  // (applsp.cpp) the server asked for the Outline's symbols
+    void dock_terminal();
+    int dock_tool();
+    void history_compare(u64 doc, const std::vector<HistoryEntry>& entries, int i);  // (apphistory.cpp)
+    void history_restore(u64 doc, const std::vector<HistoryEntry>& entries, int i);
+    bool lab_ready(int kind) const;
+    bool lab_built_ok() const;  // the last build went (and none runs)  // a target of that kind can be used here (its tools, or its board plugged in)
+    bool lab_run(const std::string& command);  // a card's action ("\x04" + a program: offered to install)
+    bool lab_scanned() const;
+    bool lab_busy() const;  // (tests) the project's targets being looked for
+    bool lab_allows(std::string_view command) const;  // the command's kind of target is the project's (or an open file's)
+    int lab_target_of(const std::string& file) const;
+    std::vector<TargetChoice> lab_choices() const;
+    size_t lab_selected() const;
+    void lab_select(size_t i);
+    std::vector<std::pair<std::string, std::string>> lab_menu(size_t i) const;
+    std::string lab_failed_note() const;  // "3 errors" after a build that failed, else ""
+    std::string lab_dump();
+    void lab_targets_paint(int x, int y, int w, int h, bool focused);
+    bool lab_targets_click(int px, int py, int clicks);
+    bool lab_targets_key(const SDL_KeyboardEvent& k);
+    bool lab_hover(int px, int py);
+    bool lab_inspector_on() const;
+    void lab_toggle_inspector();
+    int inspector_px();
+    int right_px();  // the right strip and the Inspector beside it
+    void lab_inspector_layout(int w, int h, FrameDesc& fd);
+    bool lab_mouse_down(int px, int py);
+    void events_tick();
+
+    // The leader (appleader.cpp): a key (editor.leader, Space unless set)
+    // that opens a menu of every command by mnemonic, and what can follow
+    // Vim's own prefixes once they have waited.
+    struct LeaderUi;
+    std::shared_ptr<LeaderUi> leader_;
+    bool leader_open() const;
+    bool leader_ready();
+    void leader_begin();
+    void leader_end();
+    void leader_take(const std::string& key);
+    bool leader_text(const char* text);
+    bool leader_key(const SDL_KeyboardEvent& k);
+    void leader_press(const std::string& keys);  // (tests, screenshots)
+    void leader_buffers();
+    std::string leader_dump();
+    std::string leader_check();
+    int leader_wait_ms() const;
+    void leader_layout(int w, int h, FrameDesc& fd);
+    bool command_exists(std::string_view title) const;
+
+private:
+    std::string command_keys(std::string_view title);  // its first chord, as macOS writes it ("" if none)
 
     // Scripts in Lua (applua.cpp): init.lua, plugins, and what they set up.
     struct ScriptUi;
@@ -2760,7 +2922,7 @@ private:
     void notify(const std::string& text, int level = 0, const std::string& detail = {});
     void unnotify_starting(const std::string& start);  // (the messages on show that start so)
     void unnotify(const std::string& text);  // (a note of what was under way taken down once it is done)
-    void keep_message(const std::string& text);
+    void keep_message(const std::string& text, int level = 0);
     bool message_said(const std::string& text) const;  // (the tests: a line :messages lists has text in it)
     char script_mode_char() const;
     bool script_key(const SDL_KeyboardEvent& k);

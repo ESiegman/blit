@@ -27,9 +27,11 @@
 #include <vector>
 
 #include "app.hpp"
+#include "fsio.hpp"
 #include "look.hpp"
 #include "remote.hpp"
 #include "textbox.hpp"
+#include "uipaint.hpp"
 #include "utf8.hpp"
 
 namespace blit {
@@ -55,7 +57,13 @@ struct Seg {
     u32 tone = 0;         // a lit run behind it, in this of the bar's tones (0: none)
     u32 least = 0;        // the columns it takes at the least (the mode's: the longest name's, so that what follows stays put)
     u32 icon = 0;         // the bytes of its text that are an icon and its space (the font's, where it has one)
+    // In the studio frame: an icon drawn in its place (UiIcon; -1 none) and
+    // the bytes of the text it stands for; and where it was put (columns).
+    int ui_icon = -1;
+    u32 skip = 0;
+    u32 at = 0, span = 0;
 };
+constexpr float kStatusPt = 12;  // (the studio frame's bar: its text, in points)
 
 }  // namespace
 
@@ -149,6 +157,7 @@ struct App::StatusUi {
 
 int App::status_px() const {
     if (!cfg_.status_bar || !font_ || focus_mode_) return 0;
+    if (studio_on()) return std::max(font_->cell_h() + font_->cell_h() / 4, pt(26));
     return font_->cell_h() + font_->cell_h() / 4;
 }
 
@@ -170,6 +179,16 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
     const bool modal = cfg_.modal && text && !start;
     const bool round = l.pill > 0;
     const std::string* root = panel_root();
+    // In the studio frame its words are in the UI typeface over empty cells,
+    // each part as many columns as its words take.
+    const bool ui = ui_ && studio_on();
+    const int icon_px = pt(14), icon_gap = pt(5);
+    auto wid = [&](const Seg& s) -> u32 {
+        if (!ui) return width_of(s.text);
+        const std::string_view shown = std::string_view(s.text).substr(std::min<size_t>(s.skip, s.text.size()));
+        const int px = (shown.empty() ? 0 : ui_->text_w(shown, kStatusPt, (s.in.style & Font::kBold) != 0)) + (s.ui_icon >= 0 ? icon_px + (shown.empty() ? 0 : icon_gap) : 0);
+        return static_cast<u32>((px + cw - 1) / cw);
+    };
 
     // Everything it shows, in a few numbers: when they are as they were, so are the cells.
     u64 key = 1469598103934665603ull;
@@ -198,6 +217,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
     mix(start ? 1 : 0);
     mix(modal ? vim_.mode() + 1u : 0);
     mix(round ? 1 : 0);
+    mix(ui ? 1 : 0);
     mix(root ? std::hash<std::string>{}(*root) : 0);
     bool kernel_lost = false;
     const std::string kernel = start ? std::string() : nb_kernel_status(d, &kernel_lost);  // (a notebook's)
@@ -245,8 +265,8 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
     };
     if (key == u.key && at_key != u.at_key && u.at_seg < u.right.size()) {
         std::string at = at_text();
-        if (width_of(at) == u.at_w) {
-            put(u.box, font, 0, u.at_c0, at, ink::kMuted);
+        if (wid(Seg{at}) == u.at_w) {
+            if (!ui) put(u.box, font, 0, u.at_c0, at, ink::kMuted);
             Seg& s = u.right[u.at_seg];
             s.text = std::move(at);
             for (StatusUi::Spot& spot : u.spots)
@@ -310,6 +330,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
                     Seg s;
                     s.action = kNone;
                     s.icon = static_cast<u32>(std::strlen(icon));
+                    if (s.icon) s.ui_icon = static_cast<int>(UiIcon::kServer), s.skip = s.icon;
                     if (st == Remote::kReady) {
                         s.text = icon + host;
                         s.in = ink::kText;
@@ -338,6 +359,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
                 const char* branch_icon = font.has(0xE0A0) ? "\xEE\x82\xA0 " : "\xE2\x8E\x87 ";  // (the Git tab's too; ⎇ from a fallback face where the font has neither)
                 u.left.push_back({std::string(branch_icon) + (g.branch.empty() ? "(" + g.head + ")" : g.branch), ink::kText, kGitTab});
                 u.left.back().icon = static_cast<u32>(std::strlen(branch_icon));
+                u.left.back().ui_icon = static_cast<int>(UiIcon::kBranch), u.left.back().skip = u.left.back().icon;
                 std::string how;
                 auto also = [&](const std::string& part) {
                     if (!how.empty()) how += ' ';
@@ -381,6 +403,13 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
                         u.base = default_workdir();
                     }
                     base = &u.base;
+                }
+                std::string base_full;  // (a folder named as "." or another relative path: the path it is)
+                if (base && !base->empty() && (base->front() != '/' || base->ends_with("/.") || base->back() == '/') && !is_remote(*base)) {
+                    base_full = full_path(*base);
+                    if (base_full.ends_with("/.")) base_full.resize(base_full.size() - 2);
+                    while (base_full.size() > 1 && base_full.back() == '/') base_full.pop_back();
+                    base = &base_full;
                 }
                 std::string host, there;
                 if (made) {
@@ -459,7 +488,9 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
                 const char* err = font.has(0x2715) ? "\xE2\x9C\x95 " : "\xC3\x97 ";                                       // ✕, or ×
                 const char* warn = font.has(0x26A0) ? "\xE2\x9A\xA0 " : font.has(0x25B2) ? "\xE2\x96\xB2 " : "! ";  // ⚠, or ▲
                 u.right.push_back({err + count_text(errors), errors ? ink::kError : ink::kMuted, kProblemsTab, 2, 4});
+                u.right.back().ui_icon = static_cast<int>(UiIcon::kError), u.right.back().skip = static_cast<u32>(std::strlen(err));
                 u.right.push_back({warn + count_text(warnings), warnings ? ink::kWarning : ink::kMuted, kProblemsTab, 1, 4});
+                u.right.back().ui_icon = static_cast<int>(UiIcon::kWarning), u.right.back().skip = static_cast<u32>(std::strlen(warn));
             }
             if (!kernel.empty()) u.right.push_back({kernel, kernel_lost ? ink::kError : ink::kMuted, kNone, 2, 3});
             bool py_missing = false;
@@ -495,16 +526,16 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
         // Laid out: the left from the start, the right against the end. What
         // does not fit goes: the right's least needed parts first (and what
         // of the left still does not fit is cut, with an ellipsis).
-        auto width = [](const std::vector<Seg>& v) {
+        auto width = [&](const std::vector<Seg>& v) {
             u32 n = 0;
-            for (size_t i = 0; i < v.size(); ++i) n += std::max(width_of(v[i].text), v[i].least) + (i ? v[i].gap : 0);
+            for (size_t i = 0; i < v.size(); ++i) n += std::max(wid(v[i]), v[i].least) + (i ? v[i].gap : 0);
             return n;
         };
         auto over = [&] { return static_cast<i64>(width(u.left)) + static_cast<i64>(width(u.right)) + 3 - static_cast<i64>(cols); };
         // First the icons (a font's own pictures for a branch, another
         // machine): the words beside them say it without them.
         for (Seg& s : u.left)
-            if (s.icon && over() > 0) s.text.erase(0, s.icon), s.icon = 0;
+            if (s.icon && over() > 0) s.text.erase(0, s.icon), s.icon = 0, s.ui_icon = -1, s.skip = 0;
         // Then what is barely needed ("(no colours)": the rest stays as it would be without it).
         for (size_t i = u.right.size(); i-- > 0 && over() > 0;)
             if (u.right[i].keep <= 1) u.right.erase(u.right.begin() + static_cast<std::ptrdiff_t>(i));
@@ -532,12 +563,14 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
         u.box.resize(cols, 1);
         u.spots.clear();
         u32 c = 0;
+        for (Seg& s : u.left) s.span = 0;
         for (size_t i = 0; i < u.left.size(); ++i) {
-            const Seg& s = u.left[i];
+            Seg& s = u.left[i];
             if (i > 0) c += s.gap;
             if (c >= cols) break;
             const u32 c0 = c, room = cols - c;
-            c = width_of(s.text) <= room ? put(u.box, font, 0, c, s.text, s.in) : put(u.box, font, 0, c, fit_text(s.text, room, s.shrink), s.in);
+            if (ui) c = c0 + std::min(wid(s), room), s.at = c0, s.span = c - c0;
+            else c = width_of(s.text) <= room ? put(u.box, font, 0, c, s.text, s.in) : put(u.box, font, 0, c, fit_text(s.text, room, s.shrink), s.in);
             if (s.tone) {
                 // A lit run, with a column after the text for its rounded end.
                 const u32 end = std::min(cols, c + (round ? 1u : 0u));
@@ -551,10 +584,11 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
         c = cols > right_w ? cols - right_w : 0;
         u.at_seg = ~size_t{0};
         for (size_t i = 0; i < u.right.size(); ++i) {
-            const Seg& s = u.right[i];
+            Seg& s = u.right[i];
             if (i > 0) c += s.gap;
             const u32 c0 = c;
-            c = put(u.box, font, 0, c, s.text, s.in);
+            if (ui) c = c0 + wid(s), s.at = c0, s.span = c - c0;
+            else c = put(u.box, font, 0, c, s.text, s.in);
             if (s.action != kNone) u.spots.push_back({c0, c, s.action, s.text});
             if (s.action == kGoLine) u.at_seg = i, u.at_c0 = c0, u.at_w = c - c0;
         }
@@ -587,6 +621,39 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
             p.pill_out = static_cast<float>(std::max(0, pad_x - l.inset));
             p.pill_dy = std::round(scale_);
         }
+    }
+    if (ui) {
+        // The studio frame's: a line over it, the part under the mouse on a
+        // rounded box, and each part's icon and words.
+        const Chrome c = chrome();
+        p.bg = theme_.popup_bg;
+        UiPaint& paint = *ui_;
+        paint.over_popups();
+        paint.unclip();
+        const int y0 = h - tall;
+        paint.rect(0, y0, w, std::max(1, pt(0.5f)), c.line);
+        const int mx = static_cast<int>(mouse_x_ * density_), my = static_cast<int>(mouse_y_ * density_);
+        if (my >= y0 && my < h)
+            for (const StatusUi::Spot& s : u.spots) {
+                const int x0 = pad_x + static_cast<int>(s.c0) * cw - pt(5), x1 = pad_x + static_cast<int>(s.c1) * cw + pt(5);
+                if (mx >= x0 && mx < x1) paint.rect(x0, y0 + pt(3), x1 - x0, tall - pt(6), c.hover, static_cast<float>(pt(4)));
+            }
+        int prev_end = -1;  // (a part with no gap before it goes on from the last's words: a path's name after its folders)
+        auto draw = [&](const Seg& s) {
+            if (!s.span) return;
+            int x = s.gap == 0 && prev_end >= 0 ? prev_end : pad_x + static_cast<int>(s.at) * cw;
+            const int most = static_cast<int>(s.span) * cw;
+            const float* ink = theme_.palette[s.in.ink];
+            const std::string_view shown = std::string_view(s.text).substr(std::min<size_t>(s.skip, s.text.size()));
+            if (s.ui_icon >= 0) {
+                paint.icon(static_cast<UiIcon>(s.ui_icon), x, y0 + (tall - icon_px) / 2, icon_px, ink);
+                x += icon_px + icon_gap;
+            }
+            prev_end = shown.empty() ? x : x + paint.text(x, y0, tall, shown, kStatusPt, ink, (s.in.style & Font::kBold) != 0, pad_x + static_cast<int>(s.at) * cw + most - x + cw);
+        };
+        for (const Seg& s : u.left) draw(s);
+        prev_end = -1;
+        for (const Seg& s : u.right) draw(s);
     }
 }
 

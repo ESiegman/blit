@@ -19,6 +19,14 @@ not hand the programs a case runs C.UTF-8 in its place (PEP 538).
 ctest runs each as before, by its name: `blit_drive_test(SUITE)` in
 CMakeLists.txt in place of the suite's `add_test(... tests/SUITE.sh ...)`.
 
+Where things are: a test's window size is the room inside the frame's
+toolbar and strips (drive.py sets `BLIT_FRAME_ROOM=1`, and blit makes its
+texture that much larger), so the text has the size the test was written
+for. A test that clicks reads the places from the frame: `layoutdump`
+(`drive.Layout`: the panel, each split's box, text, tab bar and tabs, the
+minimap) and `treedump`, or writes a point in the text as `@ROW,COL`
+(`click:@2,3`: the third row on show, the fourth column).
+
 ## A suite
 
 `tests/drive/SUITE.py`: a docstring saying what it covers (the shell

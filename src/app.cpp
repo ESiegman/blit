@@ -367,6 +367,19 @@ bool App::init(std::string* err) {
 
     pick_theme();
     panel_apply_config(true);
+    // (The tests' harness sets BLIT_FRAME_ROOM: an offscreen size is the
+    // room inside the frame, the texture made larger by the toolbar and the
+    // strips, so that what a test sees in the text is the same in either
+    // frame. Its points are still the window's.)
+    if (!win_ && studio_on() && std::getenv("BLIT_FRAME_ROOM") && *std::getenv("BLIT_FRAME_ROOM") == '1') {
+        const int ch = font_->cell_h();
+        px_w_ += strip_px() + rstrip_px();
+        px_h_ += toolbar_px() + (status_px() ? status_px() - (ch + ch / 4) : 0);  // (and its taller status bar)
+        if (!gpu_.set_offscreen(px_w_, px_h_)) {
+            *err = "cannot create offscreen target";
+            return false;
+        }
+    }
     place_panes(px_w_, px_h_);  // so that the view has a size before its first frame
     if (opt_.goto_line > 0) {
         pane_->doc->ed.move_to(pane_->doc->ed.buf.line_start(opt_.goto_line - 1), false);
@@ -1680,6 +1693,9 @@ void App::point_line_col(float x, float y, u64* line_out, u32* col_out) const {
 void App::layout(int w, int h, FrameDesc& fd) {
     px_w_ = w;
     px_h_ = h;
+    studio_begin(w, h, fd);  // (the frame's painter, for this frame: appstudio.cpp)
+    lab_follow();   // (the project's targets, looked for again when the folder changes: apptargets.cpp)
+    events_tick();  // (a build that failed, the debugger stopping: the tool windows brought forward)
     place_panes(w, h);
     peek_layout();  // (a peek's box: placed over its split, laid out last)
     for (const std::unique_ptr<Pane>& p : panes_) wrap_sync(*p);  // (each split's soft wrap, for its width now)
@@ -1720,7 +1736,11 @@ void App::layout(int w, int h, FrameDesc& fd) {
     build_layout(w, fd);  // the Run button, over the top right tab bar's end
     vim_layout(w, h, fd);
     panel_layout(w, std::max(1, h - status_px()), fd);  // (above the status bar)
+    lab_inspector_layout(w, h, fd);  // the Inspector, docked left of the right strip
+    right_layout(w, h, fd);          // or the Outline, History or Messages there (appright.cpp)
+    serial_dock_layout(w, h, fd);    // the serial picker docked along the bottom (appserial.cpp)
     status_layout(w, h, fd);
+    studio_layout(w, h, fd);  // the toolbar, the strips, the tool windows' headers
     lsp_layout(w, h, fd);
     build_marks(fd);  // (the build's problems, after the server's)
     shape_marks(fd);  // (the bracket that pairs with the cursor's)
@@ -1745,8 +1765,11 @@ void App::layout(int w, int h, FrameDesc& fd) {
     plots_size();  // (the size a figure is drawn at: the Plots tab's)
     debug_marks(fd);  // and where the program being debugged has stopped
     panel_menu_layout(w, h, fd);
+    leader_layout(w, h, fd);  // the leader's menu, or what can follow a prefix of Vim's
     if (find_open_) find_layout(w, h, fd);
     splits_carry_layout(w, h, fd);
+    studio_end_layout(w, h, fd);  // the run chooser and a tooltip, over everything
+    studio_end(w, h, fd);
     fx_end_layout();
 }
 
@@ -1904,6 +1927,7 @@ void App::layout_pane(FrameDesc& fd, bool focused) {
     tabs_layout(px_w_, px_h_, fd, focused);
     crumbs_layout(fd, focused);
     sticky_layout(fd, v);
+    if (p.doc->ui_face) ui_view_layout(fd, v);
     ruler_layout(v);
 }
 
@@ -2070,6 +2094,7 @@ void App::handle_event(const SDL_Event& e) {
             if (find_open_ && find_mouse_down(e.button)) break;  // on the box that finds things, or beside it (which shuts it)
             if (toast_mouse_down(e.button)) break;  // a message's button (Install)
             if (status_mouse_down(e.button)) break;
+            if (studio_mouse_down(e.button)) break;  // the toolbar, the strips, a tool window's header (appstudio.cpp)
             if (const JumpFrom from = jump_from(); panel_mouse_down(e.button)) {  // (a problem, a file: Ctrl+- comes back from it)
                 jump_if_moved(from);
                 break;
@@ -2120,6 +2145,7 @@ void App::handle_event(const SDL_Event& e) {
             if (wave_mouse_motion(e.motion)) break;  // the waves' cursor, or a stretch of their ruler
             table_mouse_motion(e.motion);            // a plot's point under the pointer, read out
             hover_update(static_cast<int>(e.motion.x * density_), static_cast<int>(e.motion.y * density_));
+            if (!dragging_ && !dragging_thumb_ && studio_mouse_motion(e.motion)) break;
             if (!dragging_ && !dragging_thumb_ &&
                 (splits_mouse_motion(e.motion) || tabs_mouse_motion(e.motion) || panel_mouse_motion(e.motion) || start_mouse_motion(e.motion) ||
                  prof_mouse_motion(e.motion)))
@@ -2315,6 +2341,10 @@ void App::handle_event(const SDL_Event& e) {
                 tcl_sync();
                 break;
             }
+            if (e.user.code == static_cast<Sint32>(Wake::kLab)) {  // the project's targets found, or the USB devices listed
+                lab_sync();
+                break;
+            }
             if (e.user.code == static_cast<Sint32>(Wake::kStart)) {  // the start screen's facts, or PyPI's list, have been found
                 start_sync();
                 break;
@@ -2421,6 +2451,9 @@ void App::on_text(const char* text) {
 void App::on_key(const SDL_KeyboardEvent& k) {
     script_drop_text_ = false;
     term_drop_text_ = false;  // (only the text a key itself brings is dropped)
+    if (leader_key(k)) return;  // the leader's menu is open (appleader.cpp)
+    if (right_key(k)) return;   // the Outline, History or Messages has the keyboard (appright.cpp)
+    if (studio_key(k)) return;  // the run chooser is open (appstudio.cpp)
     if (start_key(k)) return;  // the start screen is showing (appstart.cpp)
     const bool boxed = find_open_ || panel_has_keyboard();  // the finder box or the side panel has the keyboard: a tab in front does not
     if (!boxed) {
@@ -2697,6 +2730,7 @@ void App::edit_key(const SDL_KeyboardEvent& k, i64 page) {
 void App::on_wheel(const SDL_MouseWheelEvent& w) {
     if (find_open_ && find_wheel(w)) return;   // the box that finds things is open: its list turns
     if (panel_wheel(w)) return;  // the mouse is over the side panel
+    if (right_wheel(w)) return;  // or the right strip's tool window
     if (prof_wheel(w)) return;   // or over a profile's tab
     if (trace_wheel(w)) return;  // or a trace's
     if (md_wheel(w)) return;     // or a Markdown preview
@@ -2828,7 +2862,7 @@ bool App::loop_once(int block_ms) {
         // until the mouse has rested long enough for a hover popup, or a
         // scroll thumb has been left alone long enough to fade.
         int wait = -1;
-        for (const int ms : {lsp_wait_ms(), git_wait_ms(), fx_wait_ms(), minimap_wait_ms(), spell_wait_ms(), watch_wait_ms(), nb_wait_ms(), build_wait_ms(), snap_wait_ms(), ila_wait_ms(), script_ ? script_wait_ms() : -1})
+        for (const int ms : {lsp_wait_ms(), git_wait_ms(), fx_wait_ms(), minimap_wait_ms(), spell_wait_ms(), watch_wait_ms(), nb_wait_ms(), build_wait_ms(), snap_wait_ms(), ila_wait_ms(), lab_wait_ms(), leader_wait_ms(), right_wait_ms(), script_ ? script_wait_ms() : -1})
             if (ms >= 0 && (wait < 0 || ms < wait)) wait = ms;
         if (block_ms >= 0 && (wait < 0 || block_ms < wait)) wait = block_ms;
         if (wait < 0 ? SDL_WaitEvent(&e) : SDL_WaitEventTimeout(&e, wait)) {
@@ -2846,6 +2880,9 @@ bool App::loop_once(int block_ms) {
         nb_tick();     // (a running cell's outputs since the model was last given them)
         if (build_wait_ms() == 0) dirty_ = true;  // (a long task's time on show: drawn with its next second)
         ila_tick();    // (the wait for an ILA's trigger: its next second on show)
+        lab_tick();    // (the USB devices looked at again; the cursor's symbol asked about)
+        right_tick();  // (the docked Outline asked again after an edit; History read again)
+        if (leader_wait_ms() == 0) dirty_ = true;  // (a prefix of Vim's has waited: what can follow it shown)
     }
     use_note();      // (a file come to the front since: counted for Go to file's ranking)
     install_sync();  // (a program found missing since: offered)
