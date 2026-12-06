@@ -1,5 +1,7 @@
 #include "projenv.hpp"
 
+#include "trust.hpp"
+
 #include <sys/stat.h>
 
 #include <algorithm>
@@ -87,12 +89,12 @@ std::vector<std::string> beyond(const std::vector<std::string>& base, const std:
 // The shell line that asks: the environment it starts with, then the login
 // shell's in the folder (the account's own shell where it takes sh's words,
 // else sh), each as hex after its tag.
-std::string asking(const std::string& folder) {
+std::string asking(const std::string& folder, bool own_env) {
     const std::string hex = "env -0 2>/dev/null | od -An -v -tx1 | tr -d ' \\n'";
     const std::string inner =
         "printf '\\nblit-env-login:'; " + hex + "; printf '\\n'; "
         "cd \"$1\" || exit 1; "
-        "if [ -f .blit/env ]; then . ./.blit/env; fi; "
+        + std::string(own_env ? "if [ -f .blit/env ]; then . ./.blit/env; fi; " : "") +
         "if command -v direnv >/dev/null 2>&1; then eval \"$(direnv export bash 2>/dev/null)\"; fi; "
         "if command -v mise >/dev/null 2>&1; then eval \"$(mise env -s bash 2>/dev/null)\"; fi; "
         "printf '\\nblit-env:'; " + hex + "; printf '\\n'";
@@ -117,7 +119,8 @@ void ask(const std::string& root, unsigned gen, unsigned wait_ms) {
         split_remote(root, &host, &folder);
         EngineSpec es;
         es.host = host;
-        es.argv = {"/bin/sh", "-c", asking(folder)};
+        // (A cloned folder's .blit/env waits until the folder is trusted: trust.hpp.)
+        es.argv = {"/bin/sh", "-c", asking(folder, !host.empty() || !folder_held_back(root))};
         es.timeout_ms = 20'000;
         std::string base, login, proj, said;
         std::mutex m;

@@ -267,6 +267,7 @@
 -- blit.opt.keys.leader = " "          -- what <leader> in a mapping stands for (Space; the command menu does not open on this key)
 -- blit.opt.keys.timeout_ms = 1000     -- how long the first keys of a mapping wait for the rest
 -- blit.opt.script.timeout_ms = 3000   -- a script that runs longer than this in one go is stopped
+-- blit.opt.trust.projects = true      -- a cloned folder's .blit/init.lua, .blit/env, .blit/run.json wait until you trust the folder
 
 -- Mappings, commands and events. For example:
 -- blit.map("i", "jk", "<Esc>")

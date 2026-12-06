@@ -11,7 +11,9 @@
 #include "applua.hpp"
 #include "fsio.hpp"
 #include "keymap.hpp"
+#include "projenv.hpp"
 #include "remote.hpp"
+#include "trust.hpp"
 #include "utf8.hpp"
 
 namespace blit {
@@ -161,5 +163,91 @@ std::string App::keys_conflict_text() {
 }
 
 void App::keys_conflicts() { text_tab("Key conflicts", keys_conflict_text()); }
+
+// ---------------------------------------------------------------- trusting a folder
+
+namespace {
+
+// A cloned folder's own files that wait for it to be trusted, those it has.
+std::vector<std::string> held_files(const std::string& dir) {
+    std::vector<std::string> out;
+    for (const char* f : {".blit/init.lua", ".blit/local.lua", ".blit/env", ".blit/run.json", ".blit/tasks.json"})
+        if (fs_kind(dir + "/" + f) == 1) out.emplace_back(f);
+    return out;
+}
+
+}  // namespace
+
+// Asked once a run, in a message with a button (nothing waits on it): its
+// files stay as they are until Trust is pressed; closing it is "not now".
+void App::trust_offer(const std::string& dir) {
+    const std::string top = folder_work_tree(dir).empty() ? dir : folder_work_tree(dir);
+    if (folder_trust_asked(top)) return;
+    folder_trust_later(top);
+    const std::vector<std::string> files = held_files(dir);
+    if (files.empty()) return;
+    std::string list;
+    for (const std::string& f : files) list += (list.empty() ? "" : ", ") + f;
+    notify_act(top + " came from elsewhere (it has a git remote), so its own files wait until you trust it: " + list +
+                   ". Not now: close this (\"Trust this folder\" in the command search asks again).",
+               kWarn, "Trust", [this, top] { trust_folder(top); });
+}
+
+// Trusted: remembered (trust.hpp), and its files read now.
+void App::trust_folder(const std::string& dir) {
+    const std::string top = folder_work_tree(dir).empty() ? dir : folder_work_tree(dir);
+    folder_trust(top);
+    project_env_forget(top);
+    if (const std::string* root = panel_root(); root && (*root == top || root->starts_with(top + "/"))) {
+        project_env_forget(*root);
+        project_lua_.clear();
+        if (script_) project_script(*root);
+    }
+    build_changed();
+    notify("Trusted " + top + ": its .blit files run from now on");
+}
+
+void App::trust_here() {
+    const std::string* root = panel_root();
+    if (!root || root->empty() || is_remote(*root)) return notify("Open a folder of this machine first", kWarn);
+    if (!folder_held_back(*root)) return notify(*root + (folder_from_elsewhere(*root) ? " is trusted already" : " is your own (no git remote): its files run as they are"));
+    trust_folder(*root);
+}
+
+// .blit/local.lua is the user's own, for this machine: offered to be kept
+// out of git (a line in .blit/.gitignore) when git would commit it.
+void App::local_ignored_check(const std::string& dir) {
+    if (folder_work_tree(dir).empty()) return;
+    script_run({"git", "check-ignore", "-q", ".blit/local.lua"}, dir, [this, dir](int code, const std::string&, const std::string&) {
+        if (code != 1) return;  // (0: ignored; else not git's to say)
+        notify_act(dir + "/.blit/local.lua is not ignored by git: it would be committed with the project", kWarn, "Ignore it", [this, dir] {
+            std::string was, err;
+            fs_read(dir + "/.blit/.gitignore", &was);
+            if (!was.empty() && !was.ends_with("\n")) was += "\n";
+            if (!fs_write(dir + "/.blit/.gitignore", was + "local.lua\n", &err)) return notify("Could not write .blit/.gitignore: " + err, kError);
+            notify("local.lua is in .blit/.gitignore now");
+        });
+    });
+}
+
+// Made with a line on what it is, and .blit/.gitignore made to leave it out.
+void App::local_settings_open() {
+    const std::string* root = panel_root();
+    if (!root || root->empty() || is_remote(*root)) return notify("Open a folder of this machine first", kWarn);
+    const std::string dir = *root + "/.blit", file = dir + "/local.lua";
+    std::string err;
+    if (fs_kind(file) != 1) {
+        if (!fs_mkdirs(dir, &err) ||
+            !fs_write(file, "-- This project's settings for you alone (kept out of git: .blit/.gitignore). Read after .blit/init.lua, over it.\n-- blit.opt.editor.tab_width = 4\n", &err))
+            return notify("Could not make " + file + ": " + err, kError);
+        std::string ignore;
+        fs_read(dir + "/.gitignore", &ignore);
+        if (ignore.find("local.lua") == std::string::npos) {
+            if (!ignore.empty() && !ignore.ends_with("\n")) ignore += "\n";
+            fs_write(dir + "/.gitignore", ignore + "local.lua\n", &err);
+        }
+    }
+    open_path(file.c_str());
+}
 
 }  // namespace blit

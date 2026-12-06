@@ -669,6 +669,8 @@ if(BLIT_DEV)
     blit_drive_test(build)
     # A folder's own tasks (.blit/tasks.json): variables, long tasks, Stop, the Lua events, notifications.
     blit_drive_test(tasks)
+    # blit asked from outside (--remote-*, `blit -`), cloned folders held back until trusted, messages muted, blit's own state.
+    blit_drive_test(control)
     # Vulkan's and Metal's validation messages as problems, and the spec's statements of VUIDs.
     blit_drive_test(validation)
     blit_drive_test(buildtools)

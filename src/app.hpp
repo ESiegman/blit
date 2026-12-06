@@ -2360,6 +2360,13 @@ private:
     std::string keys_conflict_text();
     void keys_conflicts();
     void text_tab(const std::string& title, const std::string& text);  // a read-only tab of text (the one of that title again, if it is there)
+    // A cloned folder's own files wait for trust (trust.hpp): offered once
+    // a run, without stopping anything; trusted, they are read again.
+    void trust_offer(const std::string& dir);
+    void trust_folder(const std::string& dir);
+    void trust_here();
+    void local_ignored_check(const std::string& dir);  // .blit/local.lua kept out of git, or offered to be
+    void local_settings_open();                        // .blit/local.lua opened (made, and ignored, if it is not there)
     bool command_run_named(std::string_view title);  // a command of the command search's, by its name (appcommands.cpp)
     void palette_open();
     void palette_keys();  // appfind.cpp: the command search, looking up the next keys pressed

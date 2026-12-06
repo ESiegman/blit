@@ -1872,16 +1872,42 @@ instead, to be saved with them. init.lua stays what counts: the screen
 only reads and writes it.
 
 After a setting's value the screen says where it was set: `init.lua:12`,
-or `.blit/init.lua:3` for the project's own file.
+`.blit/init.lua:3` or `.blit/local.lua:2` for the project's own files, or
+`system /etc/xdg/blit/init.lua:4` for the system's. `:set NAME?` says it
+too (`editor.tab_width=2 (set in .blit/local.lua:2)`).
+
+**The system's settings.** Before init.lua, blit runs a system-wide
+`init.lua` if there is one, for an administrator or a lab's machines to
+set defaults: `/etc/xdg/blit/init.lua` (each folder of
+`$XDG_CONFIG_DIRS`, the first that has one), or `/Library/Application
+Support/blit/init.lua` on macOS (`$BLIT_SYSTEM_INIT` names another, or
+none when empty). What it sets, init.lua and the project's files can set
+over.
 
 **A project's own settings.** When the working folder becomes a project's
 (at start, or with a folder opened), its `.blit/init.lua`, if it has one,
-runs after init.lua, with the same `blit` (a file of your own, as
-`.blit/run.json` is: it runs without asking). What it sets with
+runs after init.lua, with the same `blit`, and then its
+`.blit/local.lua`: settings of your own for that project that are not to
+be shared (where the project's `.blit/init.lua` is in git, for everyone).
+When git would commit `.blit/local.lua`, blit offers to ignore it (it
+writes `local.lua` into `.blit/.gitignore`); "Open the project's private
+settings (.blit/local.lua)" (`\ fL`) makes it, ignored from the start.
+What they set with
 `blit.opt` is over init.lua's while that folder is the working folder,
 and taken away when another is; what else it sets up (keys, commands,
 handlers, servers) stays until init.lua runs again, which runs the
 project's file again too.
+
+**A folder from elsewhere.** A folder that came from elsewhere (a git work
+tree with a remote: a clone) does not run its own files until you trust
+it: its `.blit/init.lua` and `.blit/local.lua`, the environment of
+`.blit/env`, and the tasks and run configurations of `.blit/tasks.json`
+and `.blit/run.json`, as with VS Code's. blit says what is held back, with
+a **Trust** button, once a run; closing the message is "not now", and
+nothing is run. "Trust this folder" (`\ fT`) asks again. A folder trusted
+is remembered (in blit's cache, by the work tree's top folder), with every
+folder in its work tree. A folder made here (no remote) is yours and runs as it is.
+`blit.opt.trust.projects = false` trusts every folder, as before.
 
 **.editorconfig.** A file's `.editorconfig` properties (from the
 `.editorconfig` files in its folder and those above it, up to one with

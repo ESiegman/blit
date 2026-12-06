@@ -172,3 +172,24 @@ def test_where_each_was_set(t):
     t.check("and said to be its", re.sub(" +", " ", got[-1]).split("line: ")[1].startswith("editor.tab_width 3 .blit/init.lua:2"), True)
     got = [l for l in t.once("workdir:%s;frame;settle;workdir:%s;frame;settle;lua:print(blit.opt.editor.tab_width)" % (t.path("proj"), t.path("other")), t.path("a.txt"), size="1200x800")]
     t.check("another working folder: the project's settings taken away, init.lua's again", got[-1] if got else "", "blit: 6")
+
+
+def test_the_layers(t):
+    # The system's init.lua (BLIT_SYSTEM_INIT stands in for
+    # /etc/xdg/blit/init.lua) before the user's; a project's .blit/local.lua
+    # after its .blit/init.lua; each value said to be the layer's that set
+    # it, on the screen and by :set NAME?.
+    setup(t)
+    system = t.write("system/init.lua", "blit.opt.font.size = 17\nblit.opt.editor.tab_width = 5\n")
+    t.write("init.lua", BASE + "\nblit.opt.editor.tab_width = 6\n")
+    env = {"BLIT_SYSTEM_INIT": system}
+    got = t.once("frame;settingsopen:font.size;frame;settingsdump", t.path("a.txt"), size="1200x800", env=env)
+    line = re.sub(" +", " ", [l for l in got if l.startswith("settings:")][-1])
+    t.check("the system's, where the user's sets nothing", line.split("line: ")[1].replace(t.dir, "~"), "font.size 17 system ~/system/init.lua:1 · points")
+    t.write("init.lua", "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.tab_width = 6\n")  # (Vim's modes, for :set)
+    got = t.once("frame;lua:print(blit.opt.editor.tab_width);text::set editor.tab_width?;key:Return;vimdump", t.path("a.txt"), size="1200x800", env=env)
+    t.check("the user's over the system's, and :set says so", [l.replace(t.dir, "~") for l in got[-2:]], ["blit: 6", "NORMAL | editor.tab_width=6 (set in init.lua:3) | 1:1 | hello"])
+    t.write("proj/.blit/init.lua", "blit.opt.editor.tab_width = 3\n")
+    t.write("proj/.blit/local.lua", "-- mine\nblit.opt.editor.tab_width = 2\n")
+    got = t.once("workdir:%s;frame;settle;lua:print(blit.opt.editor.tab_width);text::set editor.tab_width?;key:Return;vimdump" % t.path("proj"), t.path("a.txt"), size="1200x800", env=env)
+    t.check("the project's local.lua over its init.lua", got[-2:], ["blit: 2", "NORMAL | editor.tab_width=2 (set in .blit/local.lua:2) | 1:1 | hello"])

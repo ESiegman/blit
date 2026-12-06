@@ -295,6 +295,7 @@ struct Config {
     std::string key_leader = " ";     // what <leader> in a mapping stands for (Space, as most Vim setups have it)
     float script_timeout_ms = 3000;   // a script that runs longer than this in one go is stopped
 
+    bool trust_projects = true;       // a cloned folder's own files (.blit/init.lua, .blit/env, .blit/run.json ...) wait until the folder is trusted
     std::string warnings;  // one per line; empty when every setting was right
 
     const ThemeColors& theme(bool dark) const;
@@ -320,6 +321,11 @@ struct ConfigSetting {
 
 // $BLIT_INIT, else $XDG_CONFIG_HOME/blit/init.lua, else
 // ~/.config/blit/init.lua (%APPDATA%\blit\init.lua on Windows).
+// The system's settings, run before the user's init.lua (an administrator's,
+// for every account): the first blit/init.lua in $XDG_CONFIG_DIRS
+// (/etc/xdg), on macOS /Library/Application Support/blit/init.lua;
+// BLIT_SYSTEM_INIT names another ("" none). "" when there is none.
+std::string system_init_path();
 std::string default_init_path();
 
 // The defaults with these settings on top, in order (the token styles of

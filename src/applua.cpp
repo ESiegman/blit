@@ -28,6 +28,7 @@
 #include <cstring>
 
 #include "finder.hpp"
+#include "trust.hpp"
 #include "grammars.hpp"
 #include "missing.hpp"
 #include "look.hpp"
@@ -278,7 +279,8 @@ bool App::script_file(const std::string& path) {
     }
     std::string name = path;
     const char* home = SDL_getenv("HOME");
-    if (name.starts_with(s.config_dir + "/")) name.erase(0, s.config_dir.size() + 1);
+    if (path == system_init_path()) {  // (the system's, by its whole path: that is how its settings are said to be its)
+    } else if (name.starts_with(s.config_dir + "/")) name.erase(0, s.config_dir.size() + 1);
     else if (name.starts_with(s.data_dir + "/")) name.erase(0, s.data_dir.size() + 1);
     else if (home && *home && name.starts_with(std::string(home) + "/")) name = "~" + name.substr(std::strlen(home));
     if (luaL_loadbufferx(L, text.data(), text.size(), ("@" + name).c_str(), "t") != LUA_OK) {
@@ -484,11 +486,13 @@ void App::script_start() {
     const std::string init_path = init_path_.empty() ? default_init_path() : init_path_;
     const std::string dir = parent_of(init_path);
     const std::string plugins = plugins_dir(grammar_dir());
-    if (!kind_of(init_path) && !kind_of(dir + "/plugin") && list_dir(plugins).empty()) return;
+    const std::string system = system_init_path();  // (the system's layer, under the user's: config.hpp)
+    if (!kind_of(init_path) && !kind_of(dir + "/plugin") && list_dir(plugins).empty() && system.empty()) return;
     if (!script_ensure()) return;
     ScriptUi& s = *script_;
     s.starting = true;
     s.init_stamp = stamp_of(s.init_path);
+    if (!system.empty() && system != s.init_path) script_file(system);
     if (kind_of(s.init_path)) script_file(s.init_path);
     script_plugins();
     s.starting = false;
@@ -534,24 +538,43 @@ void App::script_dir(const std::string& dir) {
     script_event(kEvDirChanged, pane_->doc->id, {}, dir);
 }
 
-// The working folder changed: the project file of the one it was (its
-// settings taken away), then the new one's .blit/init.lua run, if it has
-// one (a file of the user's own, as .blit/run.json is). What else it set
-// up (keys, hooks, servers) stays until init.lua runs again.
+// The working folder changed: the project files of the one it was (their
+// settings taken away), then the new one's: .blit/init.lua (committed with
+// the project) and .blit/local.lua (the user's own, kept out of git: over
+// it), each run if it is there (files of the user's own, as .blit/run.json
+// is). A folder that came from elsewhere runs them once it is trusted
+// (trust.hpp): until then they wait, and a message offers to trust it.
+// What else they set up (keys, hooks, servers) stays until init.lua runs
+// again.
 void App::project_script(const std::string& dir) {
-    const std::string file = dir.empty() || is_remote(dir) ? std::string() : dir + "/.blit/init.lua";
-    const char* kind = file.empty() ? nullptr : kind_of(file);
-    const bool has = kind && std::string_view(kind) == "file";
-    if (has && file == project_lua_) return;
+    auto file_at = [&](const char* name) {
+        if (dir.empty() || is_remote(dir)) return std::string();
+        const std::string f = dir + "/.blit/" + name;
+        const char* kind = kind_of(f);
+        return kind && std::string_view(kind) == "file" ? f : std::string();
+    };
+    const std::string shared = file_at("init.lua"), local = file_at("local.lua");
+    const std::string key = !shared.empty() ? shared : local;  // (what project_lua_ knows the folder's files by)
+    if (!key.empty() && key == project_lua_) return;
     if (!project_settings_.empty()) {
         project_settings_.clear();
         apply_config(make_config(all_settings()));
     }
     project_lua_.clear();
-    if (!has || !script_ensure()) return;
-    project_lua_ = file;
+    if (key.empty()) return;
+    trust_projects_set(cfg_.trust_projects);
+    if (folder_held_back(dir)) {
+        trust_offer(dir);
+        return;
+    }
+    if (!script_ensure()) return;
+    project_lua_ = key;
     project_running_ = true;
-    script_file(file);
+    if (!shared.empty()) script_file(shared);
+    if (!local.empty()) {
+        script_file(local);
+        local_ignored_check(dir);
+    }
     project_running_ = false;
     settings_relay();
 }
@@ -568,6 +591,9 @@ std::string App::setting_from(const std::string& key) const {
             if (it->key == key) {
                 std::string where = it->from;
                 if (const size_t b = where.rfind("/.blit/"); b != std::string::npos) where = where.substr(b + 1);
+                // (The layers: the system's file by its path, "system" before it;
+                // init.lua's; the project's .blit/init.lua and .blit/local.lua's.)
+                if (const std::string sys = system_init_path(); !sys.empty() && where.starts_with(sys + ":")) where = "system " + where;
                 return where;
             }
     return {};
@@ -1857,6 +1883,7 @@ void App::script_set_command(const std::string& arg, bool local) {
                     break;
             }
             said += (said.empty() ? "" : "  ") + key + "=" + shown;
+            if (const std::string from = setting_from(key); !from.empty() && !from.starts_with(":") && ask) said += " (set in " + from + ")";  // (:set key? says which file set it; one :set set needs no saying)
             continue;
         }
         std::string toml;

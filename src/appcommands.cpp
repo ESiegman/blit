@@ -441,6 +441,8 @@ void App::commands_create() {
     own("Cancel the CI run", {}, [this] { ci_rerun(true); });
     own("Show the messages", {}, [this] { messages_show(); });  // (each kept whole: :messages)
     own("Show the key conflicts", {}, [this] { keys_conflicts(); });
+    own("Trust this folder", {}, [this] { trust_here(); });
+    own("Open the project's private settings (.blit/local.lua)", {}, [this] { local_settings_open(); });
     own("Open a man page\xE2\x80\xA6", {}, [this] {
         find_choose(kFindInput, "Man page", {}, [this](const std::string& name) { man_open(name); });
     });

@@ -125,6 +125,8 @@ std::vector<Leaf> leader_tree() {
     cmd("f,", "settings", "Settings");
     cmd("ft", "theme\xE2\x80\xA6", "Choose a theme\xE2\x80\xA6");
     cmd("fx", "hex compare\xE2\x80\xA6", "Compare the bytes with another file\xE2\x80\xA6");
+    cmd("fL", "private settings", "Open the project's private settings (.blit/local.lua)");
+    cmd("fT", "trust folder", "Trust this folder");
 
     group("b", "buffer");
     fn("bb", "pick buffer", [](App& a) { a.leader_buffers(); });

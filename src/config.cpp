@@ -1,5 +1,7 @@
 #include "config.hpp"
 
+#include <sys/stat.h>
+
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
@@ -694,6 +696,10 @@ struct Parser {
         if (key == "keys.timeout_ms") return number(key, v, 0, 60000, &c.key_timeout_ms);
         if (key == "keys.leader") return text(key, v, &c.key_leader);
         if (key == "script.timeout_ms") return number(key, v, 100, 600000, &c.script_timeout_ms);
+        if (key == "trust.projects") {
+            if (!as_bool(v, &c.trust_projects)) warn("trust.projects should be true or false");
+            return;
+        }
 
         if (key == "syntax.install") {
             if (!as_string_array(v, &c.syntax_install)) warn("syntax.install should be a list like [\"cpp\", \"python\"]");
@@ -989,6 +995,28 @@ std::string default_init_path() {
 #endif
 }
 
+std::string system_init_path() {
+    auto file = [](const std::string& p) {
+        struct stat st;
+        return ::stat(p.c_str(), &st) == 0 && S_ISREG(st.st_mode);
+    };
+    if (const char* p = std::getenv("BLIT_SYSTEM_INIT")) return *p && file(p) ? std::string(p) : std::string();
+#if defined(__APPLE__)
+    if (file("/Library/Application Support/blit/init.lua")) return "/Library/Application Support/blit/init.lua";
+#elif !defined(_WIN32)
+    const char* dirs = std::getenv("XDG_CONFIG_DIRS");
+    std::string_view rest = dirs && *dirs ? dirs : "/etc/xdg";
+    while (!rest.empty()) {
+        const size_t colon = rest.find(':');
+        const std::string_view dir = rest.substr(0, colon);
+        rest = colon == std::string_view::npos ? std::string_view{} : rest.substr(colon + 1);
+        if (dir.empty() || dir[0] != '/') continue;
+        if (std::string p = std::string(dir) + "/blit/init.lua"; file(p)) return p;
+    }
+#endif
+    return {};
+}
+
 Config make_config(std::span<const ConfigSetting> settings) {
     Config c;
     add_builtin_themes(c);
@@ -1171,6 +1199,7 @@ const Getter kGetters[] = {
     BLIT_GET("keys.timeout_ms", num(c.key_timeout_ms)),
     BLIT_GET("keys.leader", str(c.key_leader)),
     BLIT_GET("script.timeout_ms", num(c.script_timeout_ms)),
+    BLIT_GET("trust.projects", flag(c.trust_projects)),
 };
 #undef BLIT_GET
 
