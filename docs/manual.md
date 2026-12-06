@@ -37,6 +37,47 @@ decision with its numbers.
 
 ## Getting it
 
+**The installer.** On an Apple silicon Mac or x86-64 Linux:
+
+```bash
+curl -fsSL https://github.com/ESiegman/blit/releases/latest/download/install.sh | sh
+```
+
+It fetches the latest release, checks its SHA-256 against the `.sha256`
+published beside it, and puts it where you alone can write, so that blit
+can update itself there (see Updates below):
+
+- macOS: blit.app in `/Applications` (or `~/Applications` when
+  `/Applications` cannot be written to). Fetched by curl, it carries no
+  quarantine, so it starts without macOS's question.
+- Linux: the release's tarball unpacked as `~/.local/opt/blit`, with its
+  entry in the applications menu and its icon in `~/.local/share`. It
+  says which of the libraries blit takes from the system are missing,
+  and on Arch the `pacman` line that installs them (`vulkan-icd-loader`,
+  `fontconfig`, `freetype2`, and the GPU's Vulkan driver).
+
+Either way the `blit` command is linked into `/usr/local/bin`, or
+`~/.local/bin` when that cannot be written to (it says so if that is not
+on the PATH). What it put in place is listed in
+`~/.local/share/blit/installed`. Running it again installs the latest
+over what is there; `sh -s -- --version v0.2.0` installs that release,
+`--dir` and `--bin` choose other folders, `--no-menu` leaves out the
+Linux menu entry, and `--system` (as root, Linux) installs for everyone
+in `/opt/blit` and `/usr/local` (blit cannot update itself there; run the
+installer again for a new release).
+
+**Uninstalling.** `blit --uninstall` takes out what the installer put in:
+blit.app or `~/.local/opt/blit`, the `blit` command (only if it is a link
+to that blit), and the menu entry and its icons. Your settings
+(`~/.config/blit`) and blit's data (`~/.local/share/blit`: grammars, local
+history, plugins) stay unless `--purge` is given too, which takes them and
+blit's cache out as well. Without a blit to run it, the installer does the
+same: `curl -fsSL https://github.com/ESiegman/blit/releases/latest/download/install.sh | sh -s -- --uninstall`.
+A blit from Homebrew is `brew uninstall blit`; an AppImage is deleted as
+it is.
+
+**From its sources.**
+
 ```bash
 cmake -S . -B build -G Ninja -DCMAKE_CXX_COMPILER=g++-16
 cmake --build build
@@ -104,18 +145,27 @@ GitHub (`.github/workflows/release.yml`) and attaches, with their SHA-256:
 
 A release can also be made by hand, `gh workflow run release.yml -f
 tag=v0.3.0`, and with `-f publish=false` everything is built and kept with
-the run, and nothing is released.
+the run, and nothing is released (run from a branch, it builds that
+branch). Each release carries `install.sh` too, which is what the
+installer's address (`releases/latest/download/install.sh`) fetches.
 
-**Updates.** A blit from the Releases page looks for a newer release when
-it starts, once a day (`blit.opt.updates.check = false` stops that), and
-"Check for updates" looks at any time. If there is one, it asks; then it
-fetches the file for this blit, checks its SHA-256 against the `.sha256`
-published beside it, and puts it in place: blit.app is unpacked beside the
-one there and the two swapped, the AppImage written beside it and renamed
-over it. The new version is the one that starts next time. A blit
-installed some other way (the tarball, Homebrew, a build of your own) is
-only told that a new release is out; a build of your own never looks by
-itself. The release builds take their version from the tag
+**Updates.** A blit from the Releases page looks for a newer release on
+GitHub when it starts, and again each day it is left open
+(`blit.opt.updates.check = false` stops that); "Check for updates" looks
+at any time. None of it holds up the start or the typing: curl, the
+checksum and the swap are programs run apart. If there is a newer
+release, blit fetches the file for this blit, checks its SHA-256 against
+the `.sha256` published beside it, and puts it in place: blit.app is
+unpacked beside the one there and the two swapped, the installer's
+`~/.local/opt/blit` the same from the tarball, the AppImage written
+beside it and renamed over it. The new version is the one that starts
+next time. A blit the installer put in place, an AppImage, or blit.app
+in an Applications folder is updated without asking
+(`blit.opt.updates.auto = false` asks first: at the start, with a
+message whose Install button installs it); any other blit.app (one built
+here) is asked about first. A blit installed some other way (Homebrew,
+the tarball unpacked by hand, a build of your own) is only told that a
+new release is out; a build of your own never looks by itself. The release builds take their version from the tag
 (`-DBLIT_VERSION`); other builds say they are `project()`'s version in
 CMakeLists.txt.
 

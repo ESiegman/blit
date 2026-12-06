@@ -495,7 +495,8 @@ endif()
 set_source_files_properties(src/appupdate.cpp PROPERTIES COMPILE_DEFINITIONS "BLIT_VERSION=\"${BLIT_VERSION}\"")
 # blit.app, beside the program, in a Release build: the Dock, Spotlight,
 # "Open With" for text, pictures, PDFs and folders (res/Info.plist.in), the
-# icon (res/icon.py), and the license with the libraries' notices. Signed for this machine only (ad hoc). Put it in
+# icon (res/icon.py), the license with the libraries' notices, and the
+# installer (Resources/install.sh, which `blit --uninstall` runs). Signed for this machine only (ad hoc). Put it in
 # Applications with `cmake --install build --prefix /Applications`, or drag
 # it there.
 if(APPLE AND NOT BLIT_DEV)
@@ -506,6 +507,7 @@ if(APPLE AND NOT BLIT_DEV)
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_BINARY_DIR}/Info.plist ${BLIT_APP}/Contents/Info.plist
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_SOURCE_DIR}/res/blit.icns ${BLIT_APP}/Contents/Resources/blit.icns
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_SOURCE_DIR}/LICENSE ${CMAKE_SOURCE_DIR}/NOTICE ${CMAKE_SOURCE_DIR}/THIRD_PARTY_NOTICES.md ${BLIT_APP}/Contents/Resources
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_SOURCE_DIR}/packaging/install.sh ${BLIT_APP}/Contents/Resources/install.sh
     COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:blit> ${BLIT_APP}/Contents/MacOS/blit
     COMMAND codesign --force --sign - ${BLIT_APP}
     COMMENT "blit.app"
@@ -513,8 +515,9 @@ if(APPLE AND NOT BLIT_DEV)
   install(DIRECTORY ${BLIT_APP} DESTINATION . USE_SOURCE_PERMISSIONS)
 endif()
 # Elsewhere, what a package puts in place: the program, its entry in the
-# desktop's list of applications (res/blit.desktop), its icon, and the
-# license with the libraries' notices (share/doc/blit).
+# desktop's list of applications (res/blit.desktop), its icon, the
+# license with the libraries' notices (share/doc/blit), and the installer
+# (share/blit/install.sh), which is what `blit --uninstall` runs.
 if(NOT APPLE AND NOT BLIT_DEV)
   include(GNUInstallDirs)
   install(TARGETS blit RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
@@ -525,6 +528,7 @@ if(NOT APPLE AND NOT BLIT_DEV)
   install(FILES ${CMAKE_SOURCE_DIR}/LICENSE ${CMAKE_SOURCE_DIR}/NOTICE ${CMAKE_SOURCE_DIR}/THIRD_PARTY_NOTICES.md DESTINATION ${CMAKE_INSTALL_DOCDIR})
   install(FILES ${CMAKE_SOURCE_DIR}/third_party/hunspell/dictionaries/en_US.aff ${CMAKE_SOURCE_DIR}/third_party/hunspell/dictionaries/en_US.dic
           DESTINATION ${CMAKE_INSTALL_DATADIR}/blit/hunspell)
+  install(PROGRAMS ${CMAKE_SOURCE_DIR}/packaging/install.sh DESTINATION ${CMAKE_INSTALL_DATADIR}/blit)
 endif()
 
 if(BLIT_DEV)

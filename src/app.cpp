@@ -2379,6 +2379,10 @@ void App::handle_event(const SDL_Event& e) {
                 jobs_sync();
                 break;
             }
+            if (e.user.code == static_cast<Sint32>(Wake::kUpdate)) {  // an hour has passed: a newer release, if a day has
+                update_tick();
+                break;
+            }
             if (e.user.code == static_cast<Sint32>(Wake::kInstance)) {  // a later `blit` has handed files over
                 instance_take();
                 break;

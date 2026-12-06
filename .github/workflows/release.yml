@@ -1,9 +1,12 @@
 name: release
 
 # blit on the Releases page, for macOS and Linux: built when a version tag
-# (v1.2.3) is pushed, or by hand with the tag to make (from main, if it is
-# new). By hand with publish off, everything is built and kept with the run,
-# and nothing is released.
+# (v1.2.3) is pushed, or by hand with the tag to make (from the branch it is
+# run on, main unless another is named, if the tag is new). By hand with
+# publish off, everything is built and kept with the run, and nothing is
+# released. Each release carries the installer (packaging/install.sh) too,
+# tried first on the files it installs: on a Mac, and on Linux beside the
+# other checks, Arch included.
 #
 # macOS: blit.app, with the libraries Homebrew gave the build copied inside,
 # so it runs on a Mac without them; signed for no one in particular (ad hoc),
@@ -39,8 +42,6 @@ jobs:
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.inputs.tag && 'main' || github.ref }}
 
       - name: Libraries
         run: |
@@ -98,6 +99,9 @@ jobs:
           name: mac
           path: out/
 
+      - name: The installer, on it
+        run: BLIT_ASSET=$(ls out/blit-*-macos-arm64.zip) tests/installer/test.sh
+
   linux:
     runs-on: ubuntu-latest
     # AlmaLinux 9 is only where the build happens (Red Hat's GCC 16, and a
@@ -114,8 +118,6 @@ jobs:
         run: dnf -q -y install git
 
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.inputs.tag && 'main' || github.ref }}
 
       - name: Build and package
         env:
@@ -135,9 +137,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: ['ubuntu:22.04', 'ubuntu:24.04', 'debian:12', 'fedora:latest', 'rockylinux:9']
+        image: ['ubuntu:22.04', 'ubuntu:24.04', 'debian:12', 'fedora:latest', 'rockylinux:9', 'archlinux:latest']
     container: ${{ matrix.image }}
     steps:
+      - uses: actions/checkout@v4
+
       - uses: actions/download-artifact@v4
         with:
           name: linux
@@ -146,9 +150,11 @@ jobs:
       - name: What a desktop already has
         run: |
           if command -v apt-get >/dev/null; then
-            apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q libvulkan1 mesa-vulkan-drivers libfontconfig1 libfreetype6 zlib1g
+            apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q libvulkan1 mesa-vulkan-drivers libfontconfig1 libfreetype6 zlib1g curl
+          elif command -v pacman >/dev/null; then
+            pacman -Syu --noconfirm --needed vulkan-icd-loader vulkan-swrast fontconfig freetype2 zlib curl ttf-dejavu
           else
-            dnf install -y -q vulkan-loader mesa-vulkan-drivers fontconfig freetype zlib
+            dnf install -y -q vulkan-loader mesa-vulkan-drivers fontconfig freetype zlib  # (curl: curl-minimal, there already)
           fi
 
       - name: It starts
@@ -162,14 +168,24 @@ jobs:
           chmod +x files/blit-*-x86_64.AppImage
           APPIMAGE_EXTRACT_AND_RUN=1 files/blit-*-x86_64.AppImage --info
 
+      - name: The installer, on it
+        run: BLIT_ASSET=$(ls files/blit-*-linux-x86_64.tar.gz) tests/installer/test.sh
+
   publish:
     needs: [mac, linux, portable]
     if: github.event_name == 'push' || github.event.inputs.publish == 'true'
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: packaging
+
       - uses: actions/download-artifact@v4
         with:
           path: files
+
+      - name: The installer, beside the files
+        run: mkdir -p files/installer && cp packaging/install.sh files/installer/install.sh
 
       - name: Release
         env:
@@ -183,6 +199,17 @@ jobs:
           sums=$(cat files/*/*.sha256 | sed 's/^/    /')
           cat > notes.md <<EOF
           blit $version for macOS (Apple silicon) and Linux (x86-64).
+
+          **Install** (or update to this one), on either:
+
+              curl -fsSL https://github.com/$GH_REPO/releases/latest/download/install.sh | sh
+
+          blit.app in Applications, or ~/.local/opt/blit with its menu entry on
+          Linux, and the \`blit\` command on the PATH; blit then updates itself
+          from each new release. \`blit --uninstall\` takes it out again
+          (\`--purge\`: its settings and data too).
+
+          Or by hand:
 
           **macOS** $macos or later (the libraries inside the app are built for it):
 
@@ -225,5 +252,5 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" files/*/* --clobber
           else
-            gh release create "$TAG" files/*/* --target main --title "blit $version" --notes-file notes.md
+            gh release create "$TAG" files/*/* --target "$GITHUB_SHA" --title "blit $version" --notes-file notes.md
           fi

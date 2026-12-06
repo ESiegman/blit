@@ -1,14 +1,17 @@
 """Updates, against a release made here: its JSON, as GitHub's API answers,
-and its files beside it, all file:// URLs. A newer release is offered,
-fetched, its SHA-256 checked and put in place of a stand-in blit (an
-AppImage, and on a Mac a blit.app); one with the wrong sum is not.
+and its files beside it, all file:// URLs. A newer release is fetched, its
+SHA-256 checked and put in place of a stand-in blit (an AppImage, the
+installer's folder from the tarball, and on a Mac a blit.app), without
+asking (updates.auto) or asked about first; one with the wrong sum is not.
 """
 
 import hashlib
+import io
 import os
 import re
 import shutil
 import subprocess
+import tarfile
 
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.editor.modal = false\nblit.opt.git.enabled = false\n"
 
@@ -38,7 +41,13 @@ def release(t, v):
         subprocess.run(["ditto", "-c", "-k", "--keepParent", "blit.app", t.path("rel/blit-%s-macos-arm64.zip" % v)], cwd=t.path("rel/stage"), check=True)
     else:
         t.write("rel/blit-%s-macos-arm64.zip" % v, "no zip here\n")
-    for f in ("blit-%s-x86_64.AppImage" % v, "blit-%s-macos-arm64.zip" % v):
+    with tarfile.open(t.path("rel/blit-%s-linux-x86_64.tar.gz" % v), "w:gz") as tar:
+        for name, text, mode in (("bin/blit", "new %s\n" % v, 0o755), ("share/blit/install.sh", "#!/bin/sh\n", 0o755)):
+            data = text.encode()
+            info = tarfile.TarInfo("blit-%s-linux-x86_64/%s" % (v, name))
+            info.size, info.mode = len(data), mode
+            tar.addfile(info, io.BytesIO(data))
+    for f in ("blit-%s-x86_64.AppImage" % v, "blit-%s-macos-arm64.zip" % v, "blit-%s-linux-x86_64.tar.gz" % v):
         sum_file(t, f)
     u = "file://%s/rel" % t.dir
     t.write(
@@ -47,7 +56,9 @@ def release(t, v):
  {"name": "blit-%(v)s-macos-arm64.zip", "browser_download_url": "%(u)s/blit-%(v)s-macos-arm64.zip"},
  {"name": "blit-%(v)s-macos-arm64.zip.sha256", "browser_download_url": "%(u)s/blit-%(v)s-macos-arm64.zip.sha256"},
  {"name": "blit-%(v)s-x86_64.AppImage", "browser_download_url": "%(u)s/blit-%(v)s-x86_64.AppImage"},
- {"name": "blit-%(v)s-x86_64.AppImage.sha256", "browser_download_url": "%(u)s/blit-%(v)s-x86_64.AppImage.sha256"}]}
+ {"name": "blit-%(v)s-x86_64.AppImage.sha256", "browser_download_url": "%(u)s/blit-%(v)s-x86_64.AppImage.sha256"},
+ {"name": "blit-%(v)s-linux-x86_64.tar.gz", "browser_download_url": "%(u)s/blit-%(v)s-linux-x86_64.tar.gz"},
+ {"name": "blit-%(v)s-linux-x86_64.tar.gz.sha256", "browser_download_url": "%(u)s/blit-%(v)s-linux-x86_64.tar.gz.sha256"}]}
 """
         % {"v": v, "u": u},
     )
@@ -72,7 +83,7 @@ def beside(t, *keep):
 
 
 def test_an_appimage(t):
-    # A newer AppImage: asked, fetched, checked, in place, a program.
+    # A newer AppImage: fetched without asking, checked, in place, a program.
     setup(t)
     release(t, "99.0.0")
     t.write("apps/blit.AppImage", "old\n")
@@ -80,9 +91,17 @@ def test_an_appimage(t):
     got = run(t, "command:Check for updates")
     t.check("a newer AppImage: put in place", cat(t, "apps/blit.AppImage"), "new 99.0.0")
     t.check("the new AppImage: a program", os.access(t.path("apps/blit.AppImage"), os.X_OK), True)
-    t.check("a newer one: asked first", bool(re.search(r"blit 99\.0\.0 is out \(this one is [0-9.]*\)\. Install it\?", got)), True)
+    t.check("updates.auto: not asked", "Install it?" in got, False)
     t.check("installed: said", "blit: blit 99.0.0 is installed: it starts next time" in got, True)
     t.check("nothing left beside it", beside(t, "blit.AppImage"), [])
+    # updates.auto off: asked first.
+    t.init(INIT + "blit.opt.updates.auto = false\n")
+    release(t, "99.0.5")
+    t.write("apps/blit.AppImage", "old\n")
+    got = run(t, "command:Check for updates")
+    t.check("updates.auto off: asked first", bool(re.search(r"blit 99\.0\.5 is out \(this one is [0-9.]*\)\. Install it\?", got)), True)
+    t.check("updates.auto off: put in place once said so", cat(t, "apps/blit.AppImage"), "new 99.0.5")
+    t.init(INIT)
     # The wrong sum: nothing put in place.
     release(t, "99.0.1")
     t.write("rel/blit-99.0.1-x86_64.AppImage.sha256", "0" * 64 + "  blit-99.0.1-x86_64.AppImage\n")
@@ -104,6 +123,27 @@ def test_an_appimage(t):
     t.check("an older release: not offered", "Install it" in got, False)
 
 
+def test_the_installers_folder(t):
+    # The folder the installer unpacked the tarball as (packaging/install.sh):
+    # the new one unpacked beside it and the two swapped, nothing left beside.
+    setup(t)
+    release(t, "99.0.0")
+    t.write("apps/blit/bin/blit", "old\n")
+    t.write("apps/blit/share/blit/install.sh", "#!/bin/sh\n")
+    t.env["BLIT_UPDATE_TARGET"] = t.path("apps/blit")
+    got = run(t, "command:Check for updates")
+    t.check("the installer's folder: put in place", cat(t, "apps/blit/bin/blit"), "new 99.0.0")
+    t.check("the installer's folder: a program", os.access(t.path("apps/blit/bin/blit"), os.X_OK), True)
+    t.check("the installer's folder: said", "blit: blit 99.0.0 is installed: it starts next time" in got, True)
+    t.check("the installer's folder: nothing left beside it", beside(t, "blit"), [])
+    # The wrong sum: what was there kept.
+    release(t, "99.0.1")
+    t.write("rel/blit-99.0.1-linux-x86_64.tar.gz.sha256", "0" * 64 + "  blit-99.0.1-linux-x86_64.tar.gz\n")
+    got = run(t, "command:Check for updates")
+    t.check("the installer's folder, the wrong SHA-256: kept", cat(t, "apps/blit/bin/blit"), "new 99.0.0")
+    t.check("the installer's folder, the wrong SHA-256: nothing beside it", beside(t, "blit"), [])
+
+
 def test_at_the_start(t):
     # At the start: once a day (the second start asks nothing).
     setup(t)
@@ -116,10 +156,25 @@ def test_at_the_start(t):
     run(t, "frame")
     t.check("at the start: not again the same day", cat(t, "apps/blit.AppImage"), "old")
     # updates.check off: not at the start.
-    shutil.rmtree(t.path("data"))
+    shutil.rmtree(t.path("data"), ignore_errors=True)
     t.init(INIT + "blit.opt.updates.check = false\n")
     run(t, "frame")
     t.check("updates.check off: not looked for", cat(t, "apps/blit.AppImage"), "old")
+    # updates.auto off: at the start, a toast with Install on it, nothing in the way and nothing installed.
+    shutil.rmtree(t.path("data"), ignore_errors=True)
+    t.init(INIT + "blit.opt.updates.auto = false\n")
+    got = run(t, "frame")
+    t.check("updates.auto off, at the start: told", "blit: blit 99.0.0 is out (this one is" in got, True)
+    t.check("updates.auto off, at the start: no box in the way", "Install it?" in got, False)
+    t.check("updates.auto off, at the start: not installed", cat(t, "apps/blit.AppImage"), "old")
+    # Not answered (curl failed): asked again at the next start, not a day later.
+    shutil.rmtree(t.path("data"), ignore_errors=True)
+    t.init(INIT)
+    os.rename(t.path("rel/latest.json"), t.path("rel/gone.json"))
+    run(t, "frame")
+    os.rename(t.path("rel/gone.json"), t.path("rel/latest.json"))
+    run(t, "frame")
+    t.check("not answered: asked again at the next start", cat(t, "apps/blit.AppImage"), "new 99.0.0")
 
 
 def test_installed_some_other_way(t):

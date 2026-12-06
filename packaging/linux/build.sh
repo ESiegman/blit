@@ -78,7 +78,7 @@ for f in AppDir/usr/lib/*; do
     grep -q "\`$stem\`" "$top/THIRD_PARTY_NOTICES.md" || { echo "carried without its notice in THIRD_PARTY_NOTICES.md: $stem" >&2; exit 1; }
 done
 ls AppDir/usr/share/doc/blit/LICENSE AppDir/usr/share/doc/blit/NOTICE AppDir/usr/share/doc/blit/THIRD_PARTY_NOTICES.md >/dev/null
-ls AppDir/usr/share/blit/hunspell/en_US.aff AppDir/usr/share/blit/hunspell/en_US.dic >/dev/null
+ls AppDir/usr/share/blit/hunspell/en_US.aff AppDir/usr/share/blit/hunspell/en_US.dic AppDir/usr/share/blit/install.sh >/dev/null
 
 mkdir -p "$top/out"
 dir="blit-$version-linux-x86_64"
