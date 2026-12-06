@@ -184,6 +184,32 @@ def test_pinned(t):
     )
 
 
+def test_poetry_pixi_hatch(t):
+    # Poetry's venv where Poetry keeps it (outside the project: `poetry env
+    # info -p` says where), pixi's default environment in the project, and
+    # Hatch's (`hatch env find`); each named so in the status bar. (poetry
+    # and hatch are stand-ins on the PATH, saying where their venvs are.)
+    setup(t)
+    venv(t, t.path("cache/poetry-venv"), "3.89.0")
+    venv(t, t.path("po/.pixi-not"), "3.0.0")  # (a folder that is not pixi's: left alone)
+    venv(t, t.path("px/.pixi/envs/default"), "3.88.0")
+    venv(t, t.path("cache/hatch-env"), "3.87.0")
+    t.write("bin/poetry", '#!/bin/sh\n[ "$1 $2 $3" = "env info -p" ] && echo %s\n' % t.path("cache/poetry-venv"), 0o755)
+    t.write("bin/hatch", '#!/bin/sh\n[ "$1 $2" = "env find" ] && echo %s\n' % t.path("cache/hatch-env"), 0o755)
+    t.write("po/pyproject.toml", '[tool.poetry]\nname = "po"\n')
+    t.write("po/poetry.lock", "")
+    t.write("px/pixi.toml", '[project]\nname = "px"\n')
+    t.write("ha/pyproject.toml", '[project]\nname = "ha"\n[tool.hatch.envs.default]\n')
+    for d in ("po", "px", "ha"):
+        t.write(d + "/a.py", "x = 1\n")
+    env = {"PATH": t.path("bin") + os.pathsep + os.environ["PATH"]}
+    out = []
+    for d in ("po", "px", "ha"):
+        out.append(run(t, "workdir:%s;frame;pywait;frame;statusdump" % t.path(d), t.path(d + "/a.py"), env=env))
+    check(t, "Poetry's venv outside the project, pixi's, Hatch's", join(out),
+          "a.py | Python 3.89 (poetry) Ln 1, Col 1 Spaces: 4 LF Python ;; a.py | Python 3.88 (pixi) Ln 1, Col 1 Spaces: 4 LF Python ;; a.py | Python 3.87 (hatch) Ln 1, Col 1 Spaces: 4 LF Python")
+
+
 def sessions(t):
     out = []
     for f in sorted(glob.glob(t.path("sessions", "*"))):
