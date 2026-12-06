@@ -7711,6 +7711,16 @@ and gives the keyboard back to the script; the view stays where it is.
 The wheel, the arrow keys, Page Up and Page Down scroll it, as the
 preview's do.
 
+**Jupyter's command mode.** With the keyboard in the view (Escape in the
+script, where Vim's keys are off and nothing is selected, gives it the
+keyboard, as Jupyter's Escape leaves edit mode; so does a click on the
+view's tab), Jupyter's keys act on the cell the script's cursor is in,
+and the view follows: **a** and **b** put a cell above and below, **d
+d** deletes it, **m** makes it Markdown and **y** code, **j** and **k**
+go to the next cell and the one before, **Shift+Enter** runs it and goes
+to the next, **Ctrl+Enter** runs it and stays, **z** undoes, and
+**Enter** edits it (the keyboard back to the script, at the cell).
+
 The view is drawn on a thread of its own, as the preview is, so typing
 never waits for it; typing in one cell draws only that cell again, the
 rest being kept as drawn. An output's picture is written once to blit's

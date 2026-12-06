@@ -826,6 +826,11 @@ void App::nb_value_shown(Doc& d, const std::string& json_line) {
 // Shift+Return in a notebook: its cell run.
 // Ctrl+Return (Cmd+Return on a Mac too), as in Jupyter: run, and stay.
 bool App::nb_key(const SDL_KeyboardEvent& k) {
+    // (Escape, with nothing selected and not in Vim's keys: to the view, in
+    // Jupyter's command mode, where it is open.)
+    if (k.key == SDLK_ESCAPE && !cfg_.modal && pane_->doc->nb && !find_open_ && !panel_has_keyboard() && !pane_->doc->ed.has_selection() &&
+        !(k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI | SDL_KMOD_SHIFT)))
+        return nb_command_mode();
     if (k.key != SDLK_RETURN && k.key != SDLK_KP_ENTER) return false;
     if (!pane_->doc->nb || find_open_ || panel_has_keyboard()) return false;
     if (cfg_.modal && vim_.mode() == Vim::kCommand) return false;

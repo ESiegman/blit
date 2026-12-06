@@ -20,6 +20,5 @@ void App::valgrind_take(const std::string&, const std::string&) {}
 void App::git_hook_failed(const std::string&, const std::vector<std::string>&, const std::string&) {}
 void App::git_hook_again() {}
 std::string App::pytools_dump(const std::string&) { return {}; }
-bool App::nb_command_mode() { return false; }
 
 }  // namespace blit
