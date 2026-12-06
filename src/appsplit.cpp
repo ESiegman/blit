@@ -187,6 +187,7 @@ void App::focus_pane(Pane* p) {
 }
 
 void App::forget_doc(const Doc* d) {
+    undo_keep(*d);  // (its undo history kept for its file, if it is saved)
     remote_forget(d->id);  // (a save of it to another machine under way: it takes its own copy of the text)
     if (lsp_doc_ == d) stop_lsp();
     lsp_forget(*d);  // (its language server lets go of its text)
@@ -209,6 +210,14 @@ Pane* App::split_pane(Pane* target, Edge edge) {
     place_panes(px_w_, px_h_);
     dirty_ = true;
     return fresh;
+}
+
+void App::split_share(Pane* p, float first) {
+    SplitNode* parent = nullptr;
+    if (!find_leaf(split_.get(), p, &parent) || !parent) return;
+    parent->share = std::clamp(first, 0.1f, 0.9f);
+    place_panes(px_w_, px_h_);
+    dirty_ = true;
 }
 
 void App::pane_beside(Pane* p, Pane* target, Edge edge) {

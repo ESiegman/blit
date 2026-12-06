@@ -2,6 +2,7 @@
 // scripts are run, and why nothing here lets Lua raise an error while one
 // of its variables is alive, is in src/applua.cpp.
 #include "applua.hpp"
+#include "calc.hpp"
 #include "fsio.hpp"
 
 #include <algorithm>
@@ -376,6 +377,31 @@ struct ScriptApi {
         while (a < b && space(text[a])) ++a;
         while (b > a && space(text[b - 1])) --b;
         lua_pushlstring(L, text + a, b - a);
+        return 1;
+    }
+    // blit.calc("0x10 << 2"): the calculator's answer (a number), or nil
+    // and why it cannot be worked out.
+    static int calc(lua_State* L) {
+        CalcValue v;
+        std::string why;
+        if (!calc_eval(luaL_checkstring(L, 1), &v, &why)) {
+            lua_pushnil(L);
+            lua_pushlstring(L, why.data(), why.size());
+            return 2;
+        }
+        if (v.is_float) lua_pushnumber(L, v.f);
+        else lua_pushinteger(L, static_cast<lua_Integer>(v.i));
+        return 1;
+    }
+    // blit.clipboard_history(): what was copied and yanked, newest first
+    // (the texts the clipboard history lists).
+    static int clipboard_history(lua_State* L) {
+        const App& a = app(L);
+        lua_createtable(L, static_cast<int>(a.clip_hist_.size()), 0);
+        for (size_t i = 0; i < a.clip_hist_.size(); ++i) {
+            lua_pushlstring(L, a.clip_hist_[i].text.data(), a.clip_hist_[i].text.size());
+            lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+        }
         return 1;
     }
     // :lua and := : an expression's values shown, or the code run.
@@ -3246,6 +3272,7 @@ const luaL_Reg kTop[] = {
     {"ns", api<ScriptApi::ns>},               {"mark", api<ScriptApi::mark>},            {"clear_marks", api<ScriptApi::clear_marks>},
     {"messages", api<ScriptApi::messages>},   {"reload", api<ScriptApi::reload>},        {"inspect", api<ScriptApi::inspect>},
     {"split", api<ScriptApi::split>},         {"trim", api<ScriptApi::trim>},            {"plug", api<ScriptApi::plug>},
+    {"calc", api<ScriptApi::calc>},           {"clipboard_history", api<ScriptApi::clipboard_history>},
     {"_eval", api<ScriptApi::eval>},          {nullptr, nullptr}};
 const luaL_Reg kUi[] = {{"float", api<ScriptApi::float_open>}, {"set", api<ScriptApi::float_set>},  {"close", api<ScriptApi::float_close>},
                         {"status", api<ScriptApi::status>},    {"select", api<ScriptApi::ui_select>}, {"input", api<ScriptApi::ui_input>},

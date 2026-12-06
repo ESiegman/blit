@@ -119,6 +119,11 @@ std::vector<Leaf> leader_tree() {
     cmd("fp", "new project\xE2\x80\xA6", "New project\xE2\x80\xA6");
     cmd("fP", "pin / unpin", "Pin this file (or unpin it)");
     cmd("fh", "local history", "Show the file's local history");
+    cmd("fu", "undo tree", "Show the undo tree");
+    cmd("fX", "open as hex", "Open the file as hex");
+    cmd("fE", "encoding\xE2\x80\xA6", "Change the encoding\xE2\x80\xA6");
+    cmd("fl", "line endings\xE2\x80\xA6", "Change the line endings\xE2\x80\xA6");
+    cmd("f.", "scratch tab", "New scratch tab");
     cmd("fd", "diff with disk", "Compare with disk");
     cmd("fe", "edit folder (dired)", "Edit the folder as text");
     cmd("fc", "init.lua", "Open init.lua");
@@ -203,6 +208,8 @@ std::vector<Leaf> leader_tree() {
     cmd("cE", "preprocessed", "Show the file preprocessed beside it");
     cmd("cA", "static analyzer", "Run the static analyzer on the file");
     cmd("cn", "snippet\xE2\x80\xA6", "Insert a snippet\xE2\x80\xA6");
+    cmd("c=", "calculator\xE2\x80\xA6", "Calculator\xE2\x80\xA6");
+    cmd("cb", "number base", "Change the number's base (hex, decimal, binary, octal)");
     cmd("cz", "fold / unfold", "Fold or unfold the block at the cursor");
     cmd("cL", "restart LSP", "Restart the language server");
     cmd("cl", "LSP log", "Show the language server's log");
@@ -329,6 +336,7 @@ std::vector<Leaf> leader_tree() {
     cmd("sa", "structural (ast-grep)\xE2\x80\xA6", "Structural search\xE2\x80\xA6");
     cmd("sA", "structural replace\xE2\x80\xA6", "Structural replace\xE2\x80\xA6");
     cmd("sq", "quickfix list", "Quickfix: open the list");
+    cmd("sy", "clipboard history", "Show the clipboard history");
 
     group("w", "window");
     vim("wv", "split right", "<C-w>v");
@@ -423,6 +431,7 @@ std::vector<Leaf> leader_tree() {
     cmd("u+", "bigger text", "Make the text bigger");
     cmd("u-", "smaller text", "Make the text smaller");
     cmd("u0", "reset text size", "Reset text size");
+    cmd("uh", "highlight large file", "Highlight this large file anyway");
 
     group("q", "quit / session");
     cmd("qq", "quit", "Quit");

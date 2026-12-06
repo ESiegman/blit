@@ -2381,7 +2381,8 @@ bool App::periph_hover(u64 off, bool ask) {
 
 void App::show_hover(u64 off, bool at_cursor) {
     Assist& a = *assist_;
-    if (at_cursor && !lsp_.ready() && server_text(*pane_->doc) && !periph_hover(off, false) && !script_sources(true)) {  // (Vim's K, with nobody to ask; a register while a board is stopped needs none)
+    const std::vector<std::string> number = number_hover(off);  // (a number literal: its value in every base)
+    if (at_cursor && number.empty() && !lsp_.ready() && server_text(*pane_->doc) && !periph_hover(off, false) && !script_sources(true)) {  // (Vim's K, with nobody to ask; a register while a board is stopped needs none)
         if (docs_lookup(off)) return;  // (the word's man page or pydoc, by the file's language)
         notify(why_no_server(cfg_, lsp_, lsp_doc_ == pane_->doc, a.failed, *pane_->doc));
         return;
@@ -2419,6 +2420,13 @@ void App::show_hover(u64 off, bool at_cursor) {
             l.ink = kInkMuted;
             a.hover_lines.push_back(std::move(l));
         }
+    }
+    for (size_t i = 0; i < number.size(); ++i) {
+        if (i == 0 && !a.hover_lines.empty()) a.hover_lines.push_back({"", 0, 0, true, 0, 0, 0, 0});
+        Line l;
+        l.text = number[i];
+        if (i == 0) l.ink = ink::kHeading.ink, l.style = ink::kHeading.style;
+        a.hover_lines.push_back(std::move(l));
     }
     a.hover_off = off;
     a.hover_w0 = w0;

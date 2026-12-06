@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "app.hpp"
+#include "encoding.hpp"
 #include "fsio.hpp"
 #include "look.hpp"
 #include "remote.hpp"
@@ -38,7 +39,7 @@ namespace blit {
 
 namespace {
 
-enum Action : u8 { kNone, kGitTab, kProblemsTab, kReconnect, kSettings, kGoLine, kIndent, kLineEnds, kLanguage, kPython, kStopFetch, kGrammar, kScript, kServers };
+enum Action : u8 { kNone, kGitTab, kProblemsTab, kReconnect, kSettings, kGoLine, kIndent, kLineEnds, kLanguage, kPython, kStopFetch, kGrammar, kScript, kServers, kEncoding };
 
 // The bar's tones (Popup::tones), behind Vim's mode: the muted ink's in
 // Normal and Command mode, the accent's in the modes that change the text.
@@ -547,6 +548,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
             }
             const u32 step = text ? indent_step() : 0;
             if (text && !generated) u.right.push_back({d.indent_tabs ? std::string("Tabs") : "Spaces: " + count_text(step), ink::kMuted, kIndent, 2, 2});
+            if (text && !generated && d.encoding) u.right.push_back({encoding_name(static_cast<Encoding>(d.encoding)), ink::kMuted, kEncoding, 2, 2});  // (UTF-8, the usual, goes unsaid)
             if (text && !generated) u.right.push_back({ed.crlf() ? "CRLF" : "LF", ink::kMuted, kLineEnds, 2, 2});
             if (u.lang_doc != d.id || u.lang_path != ed.path || u.lang_chosen != d.lang) {
                 u.lang_doc = d.id;
@@ -731,6 +733,7 @@ bool App::status_mouse_down(const SDL_MouseButtonEvent& b) {
                 else if (s.action == kGoLine) find_open(kFindNames, ":");  // (Go to file's ":120")
                 else if (s.action == kIndent) status_pick(0);
                 else if (s.action == kLineEnds) status_pick(1);
+                else if (s.action == kEncoding) encoding_pick();
                 else if (s.action == kLanguage) status_pick(2);
                 else if (s.action == kGrammar) grammar_install();
                 else if (s.action == kPython) py_choose();
