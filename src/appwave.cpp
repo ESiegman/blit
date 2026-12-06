@@ -217,6 +217,8 @@ void App::wave_run(int index) {
 bool App::wave_key(const SDL_KeyboardEvent& k) {
     if (!pane_->doc->wave) return false;
     if (cfg_.modal && vim_.mode() == Vim::kCommand) return false;  // (Vim's command line has the keys)
+    // (`:` opens Vim's command line, :qa say, as in a file's tab.)
+    if (cfg_.modal && k.key == SDLK_SEMICOLON && (k.mod & SDL_KMOD_SHIFT) && !(k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI))) return false;
     const WaveTabs::Key took = waves_->tabs.key(*pane_->doc->wave, k, cfg_.modal);
     if (took == WaveTabs::Key::kNotMine) return false;
     term_drop_text_ = true;  // (a key's text is not typed after it)

@@ -1848,6 +1848,14 @@ void App::git_merge_open(const std::string& full) {
             }
     const std::string rel = in_repo(g.m().status.root, full);
     if (rel.empty()) return notify("Not in the repository");
+    // (Three columns want the room: in a split of the files', not the
+    // bottom panel's beside the terminal that had the keyboard last.)
+    if (pane_ == dock_pane() || pane_->floating)
+        for (const std::unique_ptr<Pane>& p : panes_)
+            if (p.get() != dock_pane() && !p->floating) {
+                focus_pane(p.get());
+                break;
+            }
     Doc* d = add_doc(pane_->tab + 1);
     d->title = std::string(name_of(rel)) + " (merge)";
     d->read_only = true;

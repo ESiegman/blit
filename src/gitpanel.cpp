@@ -576,6 +576,23 @@ void GitPanel::git_do(u32 action, const std::string& arg) {
             if (host_.confirm("Throw away the changes to " + std::string(name_of(name)) + " that are not staged? This cannot be undone.", "Discard"))
                 run({"restore", "--", name}, "Discard");
             break;
+        case kActIgnore: {
+            if (!entry || entry->index != '?') break;
+            const std::string file = g.status.root + "/.gitignore";
+            std::string text, err;
+            fs_read(file, &text, 4u << 20);
+            if (!text.empty() && text.back() != '\n') text += '\n';
+            text += "/" + name + "\n";  // (from the top: this one, not every file of the name)
+            if (!fs_write(file, text, &err)) {
+                g.note = "Could not write .gitignore: " + err;
+                g.note_bad = true;
+                break;
+            }
+            g.note = name + " added to .gitignore";
+            g.note_bad = false;
+            git_.refresh();
+            break;
+        }
         case kActOpenFile:
             if (!name.empty()) host_.open_path(full.c_str());
             break;
@@ -1179,6 +1196,7 @@ void GitPanel::git_panel_draw(TextBox& box, bool focused) {
         } else if (e.index == '?' || e.conflict) {
             add("Enter", "open", kActOpenDiff);
             add("Right", "stage", kActStage);
+            if (e.index == '?') add("i", "ignore", kActIgnore);
         } else {
             add("Enter", "diff", kActOpenDiff);
             add("Right", "stage", kActStage);
@@ -1451,7 +1469,11 @@ bool GitPanel::git_panel_key(const SDL_KeyboardEvent& k) {
         case SDLK_C:
             if (kind == kRowCommit && !g.log_of.empty() && g.log_of != g.status.branch) git_do(kActPick);
             return changed();
-        case SDLK_I:  // an interactive rebase of the commits from this one on
+        case SDLK_I:  // an interactive rebase of the commits from this one on; a file git does not know, ignored
+            if (kind == kRowEntry && !(row->index & kStagedBit) && g.status.entries[row->index & ~kStagedBit].index == '?') {
+                git_do(kActIgnore);
+                return changed();
+            }
             if (kind == kRowCommit && g.log_of.empty() && g.log_find.empty() && g.sel >= 0) {
                 const std::string hash = g.name_of_row(g.rows[static_cast<size_t>(g.sel)]);
                 if (!hash.empty()) host_.rebase_open(hash + "~1");
@@ -1600,7 +1622,7 @@ void GitPanel::git_command(std::string_view name, const std::string& arg) {
         const char* name;
         u32 action;
     } known[] = {{"commit", kActCommit},       {"amend", kActAmend},       {"pull", kActPull},           {"push", kActPush},           {"fetch", kActFetch},
-                 {"stage", kActStage},         {"unstage", kActUnstage},     {"discard", kActDiscard},     {"diff", kActOpenDiff},
+                 {"stage", kActStage},         {"unstage", kActUnstage},     {"discard", kActDiscard},     {"diff", kActOpenDiff},       {"ignore", kActIgnore},
                  {"open", kActOpenFile},       {"switch", kActSwitch},       {"merge", kActMerge},         {"delete", kActDeleteBranch},
                  {"branch", kActNewBranch},    {"stageall", kActStageAll},   {"abort", kActAbortMerge},    {"show", kActShowCommit},
                  {"blame", kActBlame},         {"refresh", kActRefresh},     {"cancel", kActCancel},       {"init", kActInit},

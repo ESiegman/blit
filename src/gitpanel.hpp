@@ -77,6 +77,7 @@ enum : u32 {
     kActBisectSkip,
     kActBisectRun,    // git bisect run with a command (none: which is asked, Host::bisect_pick)
     kActBisectReset,  // the bisect ended, back where it started
+    kActIgnore,       // a file git does not know (a build's output) added to the repository's .gitignore
 };
 
 // What a diff tab shows: a file's changes not staged yet, what of it is
