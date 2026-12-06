@@ -68,7 +68,9 @@ def two_splits_as_it_comes(t, there):
     slow machine split an empty window, and the open went to the one tab.)"""
     fresh(t)
     b = t.blit(there + "ila_windows.csv", size="1600x900")
-    drive.wait_for(lambda: any(tab.get("label") == "ila_windows.csv" for p in b.state()["panes"] for tab in p["tabs"]), 30)
+    # (In front, too: on a slow machine its tab was listed while the empty
+    # one it replaces was still the one shown, and that was split.)
+    drive.wait_for(lambda: any(tab.get("label") == "ila_windows.csv" and tab.get("front") and len(p["tabs"]) == 1 for p in b.state()["panes"] for tab in p["tabs"]), 30)
     out = b("key:cmd+\\;open:%sila_windows.csv;dump;remotewait;frame;wavewait;dump" % there)
     return [l.replace(t.dir, "~") for l in out if not l.startswith("[")]
 

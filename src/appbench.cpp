@@ -1388,8 +1388,11 @@ void App::run_script(const char* script) {
             settle_until([&] { return !panel_busy(); }, 10'000);
             sync_panel();
         } else if (verb == "ranwait") {  // what ran on another machine has ended: the tree, the open files and git there asked again (not waited for)
-            if (!ran_due_ns_) std::fprintf(stderr, "ranwait: nothing ended there\n");
+            // (Looked at again already, while an earlier verb let the loop
+            // run on a slow machine, counts as ended.)
+            if (!ran_due_ns_ && ran_looks_ == ran_looks_seen_) std::fprintf(stderr, "ranwait: nothing ended there\n");
             settle_until([&] { return !ran_due_ns_; }, 10'000);  // (the loop's watch_tick, once it is due)
+            ran_looks_seen_ = ran_looks_;
         } else if (verb == "treewait") {
             settle_until([&] { return !panel_busy(); }, 20'000);
             sync_panel();

@@ -816,6 +816,7 @@ void App::watch_take() {
 void App::watch_tick() {
     if (ran_due_ns_ && now_ns() >= ran_due_ns_) {  // (what ran on other machines, see ran_there)
         ran_due_ns_ = 0;
+        ++ran_looks_;
         const std::vector<std::string> hosts = std::exchange(ran_hosts_, {});
         const auto on = [&](const std::string& path) {
             std::string host, there;

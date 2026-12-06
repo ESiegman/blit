@@ -1273,6 +1273,7 @@ private:
     bool ran_there(const std::string& path);
     std::vector<std::string> ran_hosts_;
     u64 ran_due_ns_ = 0;
+    u32 ran_looks_ = 0, ran_looks_seen_ = 0;  // (times it was looked at again; the tests' ranwait: up to which it has seen)
     // Distraction-free and presentation modes (appfocus.cpp).
     enum : u8 { kFocusNone, kFocusPlain, kFocusShow };
     void focus_toggle(u8 mode);
