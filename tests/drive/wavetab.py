@@ -67,10 +67,12 @@ def two_splits_as_it_comes(t, there):
     new split too, then waited for. (Split once its tab is there: before, a
     slow machine split an empty window, and the open went to the one tab.)"""
     fresh(t)
-    b = t.blit(there + "ila_windows.csv", size="1600x900")
-    # (In front, too: on a slow machine its tab was listed while the empty
-    # one it replaces was still the one shown, and that was split.)
-    drive.wait_for(lambda: any(tab.get("label") == "ila_windows.csv" and tab.get("front") and len(p["tabs"]) == 1 for p in b.state()["panes"] for tab in p["tabs"]), 30)
+    # (The host slow, so that the capture is still coming when the split is
+    # made: one that came already is a wave tab, which a second split does
+    # not share, and the open goes to its tab. A test machine slowed down
+    # by other work let it come first.)
+    b = t.blit(there + "ila_windows.csv", size="1600x900", env={"BLIT_FAKE_SLOW": "1"})
+    drive.wait_for(lambda: any(tab.get("label") == "ila_windows.csv" for p in b.state()["panes"] for tab in p["tabs"]), 30)
     out = b("key:cmd+\\;open:%sila_windows.csv;dump;remotewait;frame;wavewait;dump" % there)
     return [l.replace(t.dir, "~") for l in out if not l.startswith("[")]
 
@@ -443,7 +445,9 @@ def test_colours(t):
     icarus = W + "/icarus.vcd"
     kept = W + "/.blit/waves/icarus.json"
     coloured = "frame;wavewait;key:j;key:j;key:j;key:j;%s;key:k;key:k;key:k;key:k;%s;key:j;key:shift+V;key:j;%s" % (colour("warning"), colour("keyword"), colour("hint"))
-    lines = run(t, "1600x900", coloured + ";wavedump", icarus)
+    # (A frame after the last: the view is kept as a frame draws it, and a
+    # run that ends at once, on a busy machine, ended before one did.)
+    lines = run(t, "1600x900", coloured + ";frame;wavedump", icarus)
     got = J(re.sub(r" = [^ ]*", "", l) for l in lines[1:7])
     t.check("c: a row, two rows chosen, a group (its others in its colour)", got, " tb (open) in keyword ;;    tb.done in hint ;; >  tb.wrap in hint ;;    tb.drv[3:0] hex in keyword ;;    tb.count[7:0] hex in warning ;;    tb.clk in keyword")
     with open(kept) as f:
