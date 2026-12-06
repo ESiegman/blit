@@ -47,6 +47,10 @@ std::string cmake_compile_db(const CmakeModel& m);
 std::string cmake_active(const std::string& root);
 void cmake_active_set(const std::string& root, const std::string& dir);
 std::string cmake_active_build(const std::string& root);  // (its whole path)
+// The build folder whose executables Run offers (its whole path): the
+// active one, else "build" when no configuration is chosen and the project
+// has no presets; "" for none.
+std::string cmake_run_build(const std::string& root);
 // The folder of the compile_commands.json clangd is given for the project:
 // the active folder's own, else one written from CMake's answer into blit's
 // cache; "" for none. And the compilers it was made with (appcmake.cpp).

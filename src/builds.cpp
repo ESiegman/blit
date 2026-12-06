@@ -209,6 +209,23 @@ std::string clock_text(u64 ns) {
     return out;
 }
 
+// A CMake build into the folder Run takes its programs from when no
+// configuration is chosen and there are no presets ("build",
+// cmake_run_build): blit's file-API query left there first, so that the
+// configure answers it and Run has a row for each executable; a folder
+// configured before the query was there is configured again first.
+std::string cmake_asked(const std::string& root, const std::string& cmd) {
+    if (root.empty() || is_remote(root) || !cmake_active(root).empty()) return cmd;
+    if (cmd.find("cmake --build build") == std::string::npos && cmd.find("-B build") == std::string::npos) return cmd;
+    if (fs_kind(root + "/CMakeLists.txt") != 1 || fs_kind(root + "/CMakePresets.json") == 1 || fs_kind(root + "/CMakeUserPresets.json") == 1) return cmd;
+    const std::string dir = root + "/build";
+    std::string why;
+    if (!cmake_query(dir, &why)) return cmd;
+    CmakeModel m;
+    if (fs_kind(dir + "/CMakeCache.txt") == 1 && !cmake_read(dir, &m, &why) && !cmd.starts_with("cmake -S . -B build")) return "cmake -S . -B build && " + cmd;
+    return cmd;
+}
+
 constexpr u64 kAskAfterNs = 10'000'000'000ull;  // (a long task that has run this long is asked about before it is ended)
 
 }  // namespace
@@ -219,6 +236,7 @@ struct Builds::State {
     bool looked = false;       // tasks are root's (else: look, when the window is free to)
     bool again = false;        // what it builds with may have changed while it was being looked at: looked at again
     std::string current;       // the task the Run button runs (task_key)
+    bool current_auto = false; // current was blit's default, not chosen: chosen again as the tasks change (a CMake build's Run rows)
     std::string taken;         // the run configuration Debug and Profile last took (and its command)
     // The program the build made (built_program), looked for again once the folder or its runs change.
     std::string program, program_for;
@@ -554,22 +572,37 @@ void Builds::build_follow() {
         }
         std::vector<BuildTask> found = detect_builds(root, f.files, hidden);
         f.tasks.insert(f.tasks.end(), std::make_move_iterator(found.begin()), std::make_move_iterator(found.end()));
-        // (The active CMake configuration's executables, each a task that runs
-        // it and that F5 debugs: appcmake.cpp.)
-        if (const std::string build = cmake_active_build(root); !build.empty() && !is_remote(root)) {
+        // (The CMake configuration's executables, each a task that builds
+        // and runs it and that F5 debugs: the active configuration's, else
+        // the Build tab's own build folder's (appcmake.cpp). The first is
+        // what the Run button runs unless run.json has one or one is chosen.)
+        if (const std::string build = is_remote(root) ? std::string() : cmake_run_build(root); !build.empty()) {
             CmakeModel m;
             std::string why;
-            if (cmake_read(build, &m, &why))
+            if (cmake_read(build, &m, &why)) {
+                // (Built first by the Build tab's task for that folder, else its default CMake build.)
+                const std::string rel = build.starts_with(root + "/") ? build.substr(root.size() + 1) : build;
+                const std::string mine = rel == "build" ? std::string("Build") : "Build (" + rel + ")";
+                std::string before;
+                for (const BuildTask& b : f.tasks)
+                    if (!b.config && b.system == "CMake" && b.name == mine) before = b.name;
+                if (before.empty())
+                    for (const BuildTask& b : f.tasks)
+                        if (!b.config && b.system == "CMake" && b.def && before.empty()) before = b.name;
+                const bool first = std::ranges::none_of(f.tasks, [](const BuildTask& t) { return t.config && t.def; });
                 for (const CmakeTarget& t : m.targets) {
                     if (t.type != "EXECUTABLE" || t.artifacts.empty()) continue;
                     BuildTask r;
                     r.system = "CMake";
                     r.name = "Run " + t.name;
                     r.config = true;
+                    r.def = first && std::ranges::none_of(f.tasks, [](const BuildTask& o) { return o.config && o.system == "CMake"; });
                     r.program = t.artifacts[0];
                     r.cmd = sh_word(t.artifacts[0]);
+                    r.before = before;
                     f.tasks.push_back(std::move(r));
                 }
+            }
         }
         {
             std::lock_guard lock(u.mu);
@@ -649,23 +682,40 @@ void Builds::build_sync() {
     }
     u.tasks = std::move(f->tasks);
     u.environments = std::move(f->environments);
+    // (Another folder: the Build tab's Target and Build type rows were the
+    // last folder's, and its targets are not this one's.)
+    // So were the program Debug and Profile ran, and the run configuration
+    // they took: this folder's is taken below (run_config_take), if it has one.
+    if (!u.root.empty() && u.root != f->root) {
+        u.cmake_target.clear();
+        u.cmake_type.clear();
+        u.taken.clear();
+        host_.folder_left();
+    }
     u.root = f->root;
     build_environment_apply();  // (the one chosen stays chosen while the file has it)
     u.looked = !u.again;  // (what the worker found may be from before the change)
     u.again = false;
     // The task chosen stays chosen if it is still there; else a default one.
+    // (A default, blit's, is chosen again as the tasks change: a CMake
+    // project's Run row once its first build has made the program. A run
+    // configuration's default comes before the Build tab's.)
+    const std::string was = u.current;
     bool kept = false;
     for (const BuildTask& t : u.tasks) kept |= task_key(t) == u.current;
-    if (!kept) {
+    if (!kept || u.current_auto) {
         u.current.clear();
-        for (const BuildTask& t : u.tasks)
-            if (t.def) {
-                u.current = task_key(t);
-                break;
-            }
+        for (int pass = 0; pass < 2 && u.current.empty(); ++pass)
+            for (const BuildTask& t : u.tasks)
+                if (t.def && (pass == 1 || t.config)) {
+                    u.current = task_key(t);
+                    break;
+                }
         if (u.current.empty() && !u.tasks.empty()) u.current = task_key(u.tasks[0]);
+        u.current_auto = true;
     }
-    if (!written.empty() && written != u.current) {
+    if (!written.empty() && written != was) {
+        u.current_auto = false;
         u.current = written;
         const std::string name = written.substr(written.find('\t') + 1);
         host_.notify(name + " (" + (written.starts_with("VS Code\t") ? "launch.json" : "run.json") + ") is what Run and F5 run now");
@@ -762,7 +812,8 @@ void Builds::build_first(const std::string& what, std::function<void()> go, cons
                 host_.notify("Built as Debug, with its debug information, for the debugger: the project names no build type (the Build tab's Build type row chooses one)");
             }
         }
-    const u64 doc = build_command(b.cwd.empty() ? u.root : u.root + "/" + b.cwd, with_setup(b, with_vars(b.system == "CMake" ? with_cmake(b.cmd, type, u.cmake_target) : b.cmd, host_.vars())), b.name, b.problems, &b);
+    const std::string cmd = b.system == "CMake" ? cmake_asked(b.cwd.empty() ? u.root : std::string(), with_cmake(b.cmd, type, u.cmake_target)) : b.cmd;
+    const u64 doc = build_command(b.cwd.empty() ? u.root : u.root + "/" + b.cwd, with_setup(b, with_vars(cmd, host_.vars())), b.name, b.problems, &b);
     if (!doc) return host_.notify("Cannot run " + b.name + " before " + what);
     u.last_key = task_key(b);  // (how it goes shows on its row)
     if (const auto it = u.sizes.find(u.last_key); it != u.sizes.end()) u.sizes_before = it->second;
@@ -997,14 +1048,15 @@ void Builds::build_run(int index, const std::string& chosen) {
                 if (task_key(tasks[k]) == key) return build_run(static_cast<int>(k), choices[static_cast<size_t>(i)].second);
         });
     }
-    std::string cmd = !chosen.empty() ? chosen : t.system == "CMake" ? with_cmake(t.cmd, u.cmake_type, u.cmake_target) : t.cmd;
+    std::string cmd = !chosen.empty() ? chosen : t.system == "CMake" && !t.config ? cmake_asked(t.cwd.empty() ? u.root : std::string(), with_cmake(t.cmd, u.cmake_type, u.cmake_target)) : t.cmd;
     if (!t.before.empty()) {  // a run configuration's build first: then, if it went well, the program
         const auto it = std::ranges::find_if(u.tasks, [&](const BuildTask& b) { return !b.config && (b.name == t.before || b.system + ": " + b.name == t.before); });
         if (it == u.tasks.end()) return host_.notify("No task called " + t.before + " to run before " + t.name);
         std::string host, there;  // (on another machine the command runs there: its folders without ssh://host)
         const std::string root = split_remote(u.root, &host, &there) ? there : u.root;
         const std::string first = it->cwd.empty() ? root : root + "/" + it->cwd, then = t.cwd.empty() ? root : root + "/" + t.cwd;
-        cmd = "cd " + sh_word(first) + " && " + with_setup(*it, it->cmd) + " && cd " + sh_word(then) + " && " + t.cmd;
+        const std::string build = it->system == "CMake" ? cmake_asked(it->cwd.empty() ? u.root : std::string(), with_cmake(it->cmd, u.cmake_type, u.cmake_target)) : it->cmd;
+        cmd = "cd " + sh_word(first) + " && " + with_setup(*it, build) + " && cd " + sh_word(then) + " && " + t.cmd;
     }
     if (t.lasting) {  // a long task run again: its last run's tab goes (one still going is ended, asked first once it has run a while)
         u64 was = 0;
@@ -1057,11 +1109,15 @@ std::string Builds::build_program() {
 
 std::string Builds::build_chosen() const { return s_->current; }
 
+bool Builds::build_chosen_auto() const { return s_->current_auto; }
+
 void Builds::build_choose(const std::string& key) {
     State& u = *s_;
-    if (key.empty() || key == u.current) return;
+    if (key.empty()) return;
+    if (key == u.current) return void(u.current_auto = false);
     if (u.looked && u.root == host_.root() && std::ranges::none_of(u.tasks, [&](const BuildTask& t) { return task_key(t) == key; })) return;
     u.current = key;
+    u.current_auto = false;
     u.sel = ~0u;
     run_config_take();
     ++c_.gen;
@@ -1086,6 +1142,7 @@ bool Builds::build_run_named(const std::string& name, bool choose) {
         if (u.tasks[i].name == name || u.tasks[i].system + ": " + u.tasks[i].name == name) {
             if (choose) {
                 u.current = task_key(u.tasks[i]);
+                u.current_auto = false;
                 run_config_take();
             }
             build_run(static_cast<int>(i));
@@ -1822,6 +1879,7 @@ void Builds::build_panel_click(int row, int col, const SDL_MouseButtonEvent& b) 
         return;
     }
     u.current = task_key(u.tasks[static_cast<size_t>(u.rows[i].task)]);
+    u.current_auto = false;
     run_config_take();  // (a run configuration's program is Debug's and Profile's too)
     if (b.clicks >= 2) build_run(u.rows[i].task);
     ++c_.gen;
@@ -1857,6 +1915,7 @@ bool Builds::build_panel_key(const SDL_KeyboardEvent& k) {
         case SDLK_SPACE:
             if (u.sel < n && u.rows[u.sel].task >= 0) {
                 u.current = task_key(u.tasks[static_cast<size_t>(u.rows[u.sel].task)]);
+                u.current_auto = false;
                 run_config_take();
             }
             break;

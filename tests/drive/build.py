@@ -12,6 +12,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 
 import drive
 
@@ -146,6 +147,41 @@ def test_the_active_cmake_configuration(t):
     t.check("a task to run its executable", "Run app" in run(t, P, "buildsettle;builddump"), True)
     t.check("clangd's database: written from what CMake said, with its compiler", run(t, P, "cmakedump:db").startswith("written | 2 commands | "), True)
     t.check("kept: the next time, the same", run(t, P, "cmakedump"), "build | Debug | app:EXECUTABLE=app util:STATIC_LIBRARY")
+
+
+def test_a_fresh_cmake_project_runs(t):
+    # A CMake project never configured, no configuration chosen: the Run
+    # button builds it (blit's file-API query left in build/ first), then
+    # its executable is a Run task that the Run button runs from then on,
+    # built first each time (an edit is in the run that follows it).
+    setup(t)
+    t.tool("cmake")
+    P = t.path("fresh")
+    t.write("fresh/CMakeLists.txt", "cmake_minimum_required(VERSION 3.20)\nproject(demo CXX)\nadd_executable(app main.cpp)\n")
+    t.write("fresh/main.cpp", '#include <cstdio>\nint main() { std::puts("first run"); }\n')
+    t.check("before a build: the Build tab's Build", run(t, P, "buildsettle;builddump"), "CMake: >Build Configure Test")
+    got = run(t, P, "buildrun;buildwait;buildsettle;builddump", n=1)
+    t.check("built: its executable is what the Run button runs", got.split(" (last")[0], "CMake: Build Test Clean Configure >Run app")
+    time.sleep(1.1)  # (make's times are to the second on some machines)
+    t.write("fresh/main.cpp", '#include <cstdio>\nint main() { std::puts("second run"); }\n')
+    t.check("run again: built first, the edit in it", run(t, P, "buildsettle;buildrun;buildwait;buildtextwait:second run;builddump", n=2), "CMake: Build Test Clean Configure >Run app (last: 0)")
+    t.check("a session keeps none of it (blit's default, not a choice)", run(t, P, "buildsettle;sessiondump").find("build\t") < 0, True)
+
+
+def test_another_folder_forgets_the_last(t):
+    # Another folder opened in the same window: the last one's run
+    # configuration (Debug's and Profile's program), its CMake Target and
+    # Build type rows, are not this one's.
+    setup(t)
+    t.tool("cmake")
+    for d, name in (("one", "first"), ("two", "second")):
+        t.write(d + "/CMakeLists.txt", "cmake_minimum_required(VERSION 3.20)\nproject(%s C)\nadd_executable(%s main.c)\n" % (name, name))
+        t.write(d + "/main.c", "int main(void) { return 0; }\n")
+    one, two = t.path("one"), t.path("two")
+    t.write("plain/Makefile", "all:\n\ttrue\n")
+    got = run(t, one, "buildrun;buildwait;buildsettle;runconfdump;workdir:%s;buildsettle;runconfdump;workdir:%s;buildsettle;runconfdump" % (t.path("plain"), two), n=3)
+    t.check("the first folder's program, then none in a folder without one, then the second's (never the first's there)", got,
+            "Run first | debug: first in one | profile: first in one|none | debug:  in  | profile:  in |none | debug:  in  | profile:  in ")
 
 
 def test_init_luas_own(t):
@@ -449,7 +485,7 @@ def test_cmake_build_type_and_target(t):
     got = "".join(l + "/" for l in out[-2:])
     cache = re.search(r"(?m)^CMAKE_BUILD_TYPE:STRING=(.*)$", read(tt + "/build/CMakeCache.txt"))
     got = "%s %s %s" % (got, cache.group(1) if cache else "", ls(tt + "/build", ("app", "tool")))
-    t.check('CMake: the build type and a target chosen, and built so', got, 'pick [] 3 : >all app tool/CMake: >Build Test Clean Configure (last: 0)/ Release app ')
+    t.check('CMake: the build type and a target chosen, and built so', got, 'pick [] 3 : >all app tool/CMake: >Build Test Clean Configure Run app Run tool (last: 0)/ Release app ')
     if shutil.which("ninja"):
         tn = t.path("types-ninja")
         t.write("types-ninja/CMakeLists.txt", "cmake_minimum_required(VERSION 3.20)\nproject(two C)\nadd_library(core STATIC core.c)\nadd_executable(app app.c)\nadd_subdirectory(sub)\n")
@@ -463,14 +499,17 @@ def test_cmake_build_type_and_target(t):
     # and the picker opens once they are listed. (Its second is the slowness
     # under test.)
     t.write("slow/cmake", '#!/bin/sh\nsleep 1\nexec "%s" "$@"\n' % cmake, 0o755)
-    out = t.once("workdir:%s;frame;key:cmd+shift+u;builddump;frame;key:Up;key:Return;finddump;buildwait;finddump" % tt, size="1000x700", env={"PATH": t.path("slow") + os.pathsep + t.env["PATH"]})
+    # (Built, the folder's executables are Run tasks, the first of them the
+    # Run button's: the Target row is five above it.)
+    up_to_target = ";".join(["key:Up"] * 5)
+    out = t.once("workdir:%s;frame;key:cmd+shift+u;builddump;frame;%s;key:Return;finddump;buildwait;finddump" % (tt, up_to_target), size="1000x700", env={"PATH": t.path("slow") + os.pathsep + t.env["PATH"]})
     t.check('a slow listing of the targets: the window not held, the picker opened after', "".join(l + "/" for l in out[-2:]), 'closed/pick [] 3 : >all app tool/')
     # No cmake to list them with (the user's shell keeps the PATH it is
     # given, which has none): said, not "CMake did not list the targets".
     bare = t.path("bare")
     os.system('. "%s/without.sh" && without "%s" cmake' % (t.here, bare))
     plainsh = t.write("plainsh", '#!/bin/sh\nshift\nexec /bin/sh -c "$@"\n', 0o755)
-    got = run(t, tt, "key:cmd+shift+u;builddump;frame;key:Up;key:Return;buildwait", env={"SHELL": plainsh, "PATH": bare})
+    got = run(t, tt, "key:cmd+shift+u;builddump;frame;%s;key:Return;buildwait" % up_to_target, env={"SHELL": plainsh, "PATH": bare})
     t.check("no cmake to list the targets: said", got, "blit: cmake is not installed on %s" % t.machine)
     # A preset project: the target chosen is built (after the preset's name).
     tp = t.path("types-preset")

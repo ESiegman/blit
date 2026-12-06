@@ -76,6 +76,15 @@ std::string cmake_active_build(const std::string& root) {
     return dir.empty() ? std::string() : dir.starts_with('/') ? dir : root + "/" + dir;
 }
 
+// The build folder whose executables Run offers: the active one, else,
+// with none chosen and no presets, the folder the Build tab's own Build
+// configures ("build"), once it is there.
+std::string cmake_run_build(const std::string& root) {
+    if (std::string active = cmake_active_build(root); !active.empty()) return active;
+    if (fs_kind(root + "/CMakePresets.json") == 1 || fs_kind(root + "/CMakeUserPresets.json") == 1) return {};
+    return fs_kind(root + "/build") == 2 ? root + "/build" : std::string();
+}
+
 // The compile_commands.json clangd is given for the project: the active
 // folder's own, else one written from CMake's answer (in blit's cache);
 // "" for none. And the compilers it was made with.

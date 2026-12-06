@@ -81,6 +81,10 @@ struct App::BuildUi final : Builds::Host {
         app.debug_take(t.program, t.args, cwd, t.env, t.debug, name + (where.empty() ? std::string() : " (" + where + ")"));
         app.prof_take(t.program, t.args, cwd, t.env, t.matlab);
     }
+    void folder_left() override {
+        app.debug_take({}, {}, {}, {}, {}, {});
+        app.prof_take({}, {}, {}, {}, {});
+    }
     bool trusted_for(const std::string& root, const BuildTask& t) override { return app.trusted_for(root, t); }
     void flash_task(const BuildTask& t) override { app.flash_board(FlashMode::kFlash, false, {}, &t); }
     void flash_ended(u64 doc, bool ok) override { app.flash_ended(doc, ok); }
@@ -271,6 +275,7 @@ void App::run_config_edit() { buildui_->builds.run_config_edit(); }
 const BuildTask* App::board_config() { return buildui_->builds.board_config(); }
 const BuildTask* App::board_config_on(const SerialPortId& port) { return buildui_->builds.board_config_on(port); }
 std::string App::build_chosen() const { return buildui_ ? buildui_->builds.build_chosen() : std::string(); }
+bool App::build_chosen_auto() const { return !buildui_ || buildui_->builds.build_chosen_auto(); }
 std::string App::build_program() { return buildui_ ? buildui_->builds.build_program() : std::string(); }
 void App::build_choose(const std::string& key) { buildui_->builds.build_choose(key); }
 bool App::run_config_choose(const std::string& name) { return buildui_ && buildui_->builds.run_config_choose(name); }

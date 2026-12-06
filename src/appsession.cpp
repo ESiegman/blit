@@ -512,7 +512,7 @@ std::string App::session_text(const std::string& extra) {
     panel_session(&open, &tab, &cols);
     std::string out = std::string(kFirstLine) + "\nfolder\t" + u.folder + "\ntabs\t" + std::to_string(count) + "\n";
     out += "panel\t" + std::string(open ? "1" : "0") + "\t" + tab + "\t" + std::to_string(cols) + "\n";
-    if (const std::string build = build_chosen(); !build.empty() && build.find('\n') == std::string::npos) out += "build\t" + build + "\n";
+    if (const std::string build = build_chosen(); !build_chosen_auto() && !build.empty() && build.find('\n') == std::string::npos) out += "build\t" + build + "\n";
     out += debug_session_text();
     out += py_session_text(u.folder);
     // The files pinned, and those of the folder used lately (Go to file's ranking).
