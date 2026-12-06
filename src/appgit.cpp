@@ -322,6 +322,16 @@ void App::sync_git() {
                 break;
             }
             case Git::kAction: {
+                // (A commit its pre-commit hook stopped: what the hook said, in a
+                // tab, and the files it was of kept, to stage its fixes again.)
+                if (!r.ok && r.label == "Commit") {
+                    const GitStatus& st = g.m().status;
+                    const bool any_staged = std::ranges::any_of(st.entries, [](const GitEntry& e) { return e.staged(); });
+                    std::vector<std::string> files;
+                    for (const GitEntry& e : st.entries)
+                        if (any_staged ? e.staged() : e.unstaged() && e.index != '?') files.push_back(e.path);
+                    git_hook_failed(r.text, files, st.root);
+                }
                 if (const std::string tree = g.panel.take_action(r); !tree.empty()) worktree_open(tree, std::string(g.m().status.root));
                 shows = true;
                 reload_changed();  // a pull, a merge, a change of branch: files may be other files now

@@ -178,6 +178,7 @@ std::vector<Leaf> leader_tree() {
     cmd("gx", "grep at revision\xE2\x80\xA6", "Git: Search in files at a revision\xE2\x80\xA6");
     cmd("gt", "tag\xE2\x80\xA6", "Git: New tag\xE2\x80\xA6");
     cmd("gw", "worktree\xE2\x80\xA6", "Git: New worktree\xE2\x80\xA6");
+    cmd("gk", "hook's fixes, commit", "Git: Re-stage the hook's fixes and commit again");
     group("gG", "github");
     cmd("gGi", "issues", "Git: Issues\xE2\x80\xA6");
     cmd("gGn", "new issue", "Git: New issue\xE2\x80\xA6");

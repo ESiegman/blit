@@ -1300,6 +1300,14 @@ from outside that repository gets no marks and no blame. From the top:
   field is given the message git wrote for its commit ("Merge branch
   'main' of …", its comment lines left out), to commit with or change;
   given up, the field is emptied again if it was not changed.
+  A commit the repository's pre-commit hook stopped (git's own hook, or
+  the pre-commit framework's, Husky's, Lefthook's) keeps its message, and
+  what the hook said opens in a tab of its own, each check's line coloured
+  as it went (pre-commit's Passed, Failed, Skipped). A hook that fixes
+  what it finds (a formatter, trailing whitespace) has changed the files
+  already: "Git: Re-stage the hook's fixes and commit again" (`\` g k)
+  stages the files the commit was of again, with those changes, and
+  commits with the same message.
 - **Commit**, which says what it will commit: "Commit 3 staged" with files
   staged, "Commit all 54 changes" with none (every change to files git
   already knows), "Stage to commit: 7 new" with only new files git does
