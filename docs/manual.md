@@ -1554,6 +1554,14 @@ coverage of the project's files, shown as a run's with coverage is. Its tab
 says what was read, names the tests that failed, and lists its files, each
 a line Enter opens (a zip or tar among them opens as a folder in Files).
 
+**CI on the status bar.** On a branch with a pull request, the status bar
+shows its number and its checks as the Git tab does (`#12 ✓3 ✗1 ●1`, in
+red while one has failed), asked of `gh` once a minute; a click opens the
+pull request. "Git: Read the
+failed CI jobs' logs into Problems" (`\ g G f`) reads the log of each
+failed job of the branch's latest runs, as Enter on a job does, so that
+their compilers' errors are rows of the Problems tab together.
+
 **Diffs** open in a tab of their own, coloured, to read and copy from, with
 the cursor on the first hunk. A file's diff is staged from there a hunk or
 a line at a time: in the diff of its changes, Enter (or `s`) stages the hunk
@@ -1620,11 +1628,40 @@ cannot be read is said (*line 3: "pik" is not something a rebase does*,
 nothing is started. It stops where it was told to, or at a conflict, as
 below.
 
+**Fixups.** "Git: Fix up a commit with what is staged…" (`\ g F`) lists the
+branch's recent commits; the one chosen gets a `fixup!` commit of what is
+staged (`git commit --fixup`). "Git: Squash the fixups into their
+commits (autosquash)" (`\ g a`) then folds every `fixup!` and `squash!`
+commit into its commit, with `git rebase -i --autosquash` onto the branch
+followed (or from the first commit), without opening the to-do.
+
 A rebase or a cherry-pick that conflicts, or a rebase told to stop, stops
 with "rebasing" or "cherry-picking" beside the branch: change or settle the
 files (a merge tab settles a conflict here too) and stage them, then
 **Continue rebase** (or **Continue cherry-pick**), or give it up with
 **Abort rebase** (**Abort cherry-pick**).
+
+**Where HEAD has been.** "Git: Where HEAD has been (reflog)…" (`\ g L`)
+lists the reflog, newest first: each place HEAD was, when, and what put it
+there (a commit, a checkout, a rebase, a reset). The one chosen offers to
+show that commit, check it out (detached), move the branch back to it
+(`git reset --keep`, which keeps changes not committed, or `--hard`,
+which does not), or make a branch there. Moving the branch first says
+which commits leave it and which come back, and asks. "Git: Undo the last
+git action" (`\ g U`) undoes what the reflog's latest entry did, asking
+first, as above: a commit or an amend (`reset --soft HEAD@{1}`, its changes
+left staged), a checkout (the branch before checked out again), a rebase
+(back to before it began), and a merge, pull, cherry-pick, revert, reset or
+`am` (back to before it). Anything else is said, and left.
+
+**Patches.** "Git: Save commits as patches…" (`\ g O`) asks for the first
+commit and a folder, and writes each commit from there to HEAD as a mail
+(`git format-patch`). "Git: Apply a patch or a mailbox…" (`\ g I`) takes a
+file: a mailbox (one `git format-patch` or a mail program wrote) is
+applied as commits with `git am --3way`, keeping their authors and
+messages; a plain diff is checked first and applied to the files with `git
+apply`. A mailbox that stops at a conflict stops as a rebase does;
+"Git: Stop applying the mailbox (am --abort)" gives it up.
 
 **Files that change on disk** under an open tab (git switched branches,
 pulled, merged or discarded; or another program wrote them) are read again

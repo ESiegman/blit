@@ -3020,6 +3020,19 @@ private:
     void git_ask(std::vector<std::string> args, const std::string& label, std::function<void(bool ok, std::string text)> then);  // a command's output, for code
     std::map<u64, std::function<void(bool, std::string)>> git_asks_;  // (git_ask's, by the number they were asked with)
     u64 git_asked_ = 0;
+    // (appgitmore.cpp) The reflog, undoing the last git action, fixups and
+    // autosquash, patches out and in, CI on the status bar.
+    void git_reflog();
+    void git_reflog_entry(const std::string& full, const std::string& said);
+    void git_reset_to(const std::string& target, const std::string& mode, const std::string& what, const std::string& label);
+    void git_undo();
+    void git_fixup_pick();
+    void git_fixup(const std::string& commit, bool squash);
+    void git_autosquash();
+    void git_patches_out();
+    void git_patches_in();
+    void ci_failed_logs();
+    std::string ci_status_text();  // the branch's pull request's checks, as the Git tab has them ("" none)
     void vim_marks(FrameDesc& fd);
     std::string vim_dump();
     std::string vim_line_dump() const;

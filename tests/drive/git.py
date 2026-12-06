@@ -1266,3 +1266,71 @@ def test_a_commit_its_hook_stopped(t):
     hook = [l for l in out if l.startswith("files:")]
     t.check("the hook's tab, and the files kept", hook[0] if hook else "", "files: poem.txt | The commit's pre-commit hook stopped it. Fix what it says (a formatter's changes are made already), then \"Git: Re-stage the hook's fixes and commit again\" (\\ g k). |  | trim trailing whitespace.................................................Failed | - hook id: trailing-whitespace | - exit code: 1 | - files were modified by this hook |  | Fixing poem.txt")
     t.check("committed again, with the hook's fix and the message", (git(t, "ada", "log", "-1", "--format=%s").strip(), git(t, "ada", "show", "HEAD:poem.txt")), ("Trim", "one\nTWO\n"))
+
+
+def subjects(t, who, n=5):
+    return " / ".join(git(t, who, "log", "-%d" % n, "--format=%s").split("\n")[:-1])
+
+
+def test_undo_and_the_reflog(t):
+    # Undo the last git action: a commit taken back (its changes left
+    # staged); a checkout of another branch, back to the one before. The
+    # reflog: its entries listed, and the branch moved back to one.
+    setup(t)
+    fresh(t)
+    poem = t.path("ada/poem.txt")
+    t.write("ada/poem.txt", POEM.replace("two", "TWO"))
+    git(t, "ada", "commit", "-q", "-am", "Louder")
+    run(t, poem, "frame;gitwait;command:Git: Undo the last git action;gitwait;gitwait")
+    t.check("a commit undone: gone, its change staged", (subjects(t, "ada"), git(t, "ada", "diff", "--cached", "--name-only").strip()), ("Start", "poem.txt"))
+    git(t, "ada", "commit", "-q", "-m", "Louder again")
+    git(t, "ada", "checkout", "-q", "-b", "side")
+    run(t, poem, "frame;gitwait;command:Git: Undo the last git action;gitwait;gitwait")
+    t.check("a checkout undone: the branch before", git(t, "ada", "branch", "--show-current").strip(), "main")
+    got = run(t, poem, "frame;gitwait;command:Git: Where HEAD has been (reflog)…;gitwait;findwait;finddump")
+    t.check("the reflog listed, newest first: the checkout undone", "checkout: moving from side to main" in got.split(" : ", 1)[-1].split(">", 1)[-1].split("  ·")[0], True)
+    run(t, poem, "frame;gitwait;command:Git: Where HEAD has been (reflog)…;gitwait;findwait;key:Down;key:Down;key:Down;key:Return;findwait;text:keep;key:Return;gitwait;gitwait")
+    t.check("the branch moved back to an entry (reset --keep)", subjects(t, "ada"), "Start")
+
+
+def test_fixup_and_autosquash(t):
+    # A fixup commit of what is staged for the commit chosen; then the
+    # fixups folded into their commits.
+    setup(t)
+    fresh(t)
+    poem = t.path("ada/poem.txt")
+    t.write("ada/poem.txt", POEM.replace("two", "TWO"))
+    git(t, "ada", "commit", "-q", "-am", "Two")
+    t.write("ada/poem.txt", POEM.replace("two", "TWO").replace("four", "FOUR"))
+    git(t, "ada", "commit", "-q", "-am", "Four")
+    t.write("ada/poem.txt", POEM.replace("two", "TWO!").replace("four", "FOUR"))
+    git(t, "ada", "add", "poem.txt")
+    run(t, poem, "frame;gitwait;command:Git: Fix up a commit with what is staged…;findwait;key:Down;key:Return;gitwait;gitwait")
+    t.check("a fixup commit for the one chosen", subjects(t, "ada"), "fixup! Two / Four / Two / Start")
+    run(t, poem, "frame;gitwait;command:Git: Squash the fixups into their commits (autosquash);gitwait;gitwait")
+    t.check("folded in", (subjects(t, "ada"), git(t, "ada", "show", "HEAD~1:poem.txt").split("\n")[1]), ("Four / Two / Start", "TWO!"))
+
+
+def test_patches_out_and_in(t):
+    # Commits saved as patches (format-patch), and the mailbox applied in
+    # another copy as commits (am), their authors kept; a plain diff applied
+    # to the files.
+    setup(t)
+    fresh(t)
+    poem = t.path("ada/poem.txt")
+    t.write("ada/poem.txt", POEM.replace("two", "TWO"))
+    git(t, "ada", "commit", "-q", "-am", "Two")
+    t.write("ada/poem.txt", POEM.replace("two", "TWO").replace("four", "FOUR"))
+    git(t, "ada", "commit", "-q", "-am", "Four")
+    out = t.path("out")
+    run(t, poem, "frame;gitwait;command:Git: Save commits as patches…;findwait;key:Down;key:Return;findwait;key:cmd+a;text:%s;key:Return;gitwait;gitwait" % out)
+    names = sorted(os.listdir(out)) if os.path.isdir(out) else []
+    t.check("a patch a commit", names, ["0001-Two.patch", "0002-Four.patch"])
+    t.write("mbox", "".join(read(os.path.join(out, n)) for n in names))
+    run(t, t.path("bo/poem.txt"), "frame;gitwait;command:Git: Apply a patch or a mailbox…;findwait;key:cmd+a;text:%s;key:Return;gitwait;gitwait" % t.path("mbox"))
+    t.check("the mailbox applied as commits, by their author", (subjects(t, "bo"), git(t, "bo", "log", "-1", "--format=%an").strip()), ("Four / Two / Start", "ada"))
+    t.write("plain.diff", git(t, "ada", "diff", "HEAD~2", "HEAD"))
+    git(t, "bo", "reset", "-q", "--hard", "HEAD~2")
+    run(t, t.path("bo/poem.txt"), "frame;gitwait;command:Git: Apply a patch or a mailbox…;findwait;key:cmd+a;text:%s;key:Return;gitwait;gitwait" % t.path("plain.diff"))
+    t.check("a plain diff applied to the files, not committed", (subjects(t, "bo"), read(t.path("bo/poem.txt")).split("\n")[3]), ("Start", "FOUR"))
+

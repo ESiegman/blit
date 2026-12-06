@@ -166,6 +166,12 @@ std::vector<Leaf> leader_tree() {
     cmd("gh", "file history", "Git: The file's history");
     cmd("gH", "lines' history", "Git: The history of the lines chosen");
     cmd("gy", "copy link to lines", "Git: Copy a link to the lines on the server");
+    cmd("gL", "reflog\xE2\x80\xA6", "Git: Where HEAD has been (reflog)\xE2\x80\xA6");
+    cmd("gU", "undo last git action", "Git: Undo the last git action");
+    cmd("gF", "fixup commit\xE2\x80\xA6", "Git: Fix up a commit with what is staged\xE2\x80\xA6");
+    cmd("ga", "autosquash", "Git: Squash the fixups into their commits (autosquash)");
+    cmd("gO", "patches out\xE2\x80\xA6", "Git: Save commits as patches\xE2\x80\xA6");
+    cmd("gI", "apply patch\xE2\x80\xA6", "Git: Apply a patch or a mailbox\xE2\x80\xA6");
     cmd("gd", "diff project", "Git: Show all the changes");
     cmd("gD", "diff file with\xE2\x80\xA6", "Git: Compare the file with\xE2\x80\xA6");
     cmd("gm", "merge conflicts", "Git: Merge the file's conflicts");
@@ -186,6 +192,7 @@ std::vector<Leaf> leader_tree() {
     cmd("gGp", "pull requests", "Git: Pull requests\xE2\x80\xA6");
     cmd("gGc", "create PR", "Git: Make a pull request of this branch\xE2\x80\xA6");
     cmd("gGr", "CI runs", "Show the CI runs");
+    cmd("gGf", "failed CI logs", "Git: Read the failed CI jobs' logs into Problems");
 
     group("c", "code");
     cmd("ca", "code action", "Fixes and refactorings here (code actions)");
