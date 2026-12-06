@@ -636,9 +636,12 @@ bool pick_device(BlitGpu* g) {
             if (shows) family = static_cast<int>(i);
         }
         if (family < 0) continue;
-        const int rank = props.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU     ? 3
+        // (Drawing with the CPU asked for, BLIT_SOFTWARE: a CPU's first.)
+        const char* soft = std::getenv("BLIT_SOFTWARE");
+        const bool cpu_first = soft && *soft && std::strcmp(soft, "0") != 0;
+        const int rank = props.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU              ? (cpu_first ? 4 : 0)
+                         : props.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU   ? 3
                          : props.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ? 2
-                         : props.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU            ? 0
                                                                                       : 1;
         if (rank > best) {
             best = rank;

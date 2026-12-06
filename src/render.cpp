@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 
@@ -240,6 +241,36 @@ Renderer::~Renderer() {
 #endif
 }
 
+#if !defined(__APPLE__)
+namespace {
+
+// Mesa's lavapipe made the only Vulkan driver the loader sees (its
+// manifest, lvp_icd*.json, where the loader looks for them); false if it is
+// not installed.
+bool use_lavapipe() {
+    std::vector<std::string> dirs = {"/usr/share/vulkan/icd.d", "/usr/local/share/vulkan/icd.d", "/etc/vulkan/icd.d"};
+    if (const char* x = std::getenv("XDG_DATA_DIRS"); x && *x)
+        for (std::string_view rest = x; !rest.empty();) {
+            const size_t colon = rest.find(':');
+            dirs.push_back(std::string(rest.substr(0, colon)) + "/vulkan/icd.d");
+            rest = colon == std::string_view::npos ? std::string_view() : rest.substr(colon + 1);
+        }
+    for (const std::string& d : dirs) {
+        int n = 0;
+        char** names = SDL_GlobDirectory(d.c_str(), "lvp_icd*.json", 0, &n);
+        const std::string found = names && n > 0 ? d + "/" + names[0] : std::string();
+        SDL_free(names);
+        if (found.empty()) continue;
+        SDL_setenv_unsafe("VK_DRIVER_FILES", found.c_str(), 1);
+        SDL_setenv_unsafe("VK_ICD_FILENAMES", found.c_str(), 1);  // (the loader's older name for it)
+        return true;
+    }
+    return false;
+}
+
+}  // namespace
+#endif
+
 bool Renderer::init(SDL_Window* win, int frames_in_flight, bool debug, std::string* err) {
     void* surface = nullptr;
 #if defined(__APPLE__)
@@ -270,7 +301,33 @@ bool Renderer::init(SDL_Window* win, int frames_in_flight, bool debug, std::stri
     // sets it and would otherwise wait between frames for the CPU to hear
     // that one has finished.
     if (frames_in_flight <= 0) frames_in_flight = win ? 2 : 3;
+#if !defined(__APPLE__)
+    // Drawing with the CPU, asked for (--software, BLIT_SOFTWARE=1): Mesa's
+    // lavapipe, the only Vulkan driver the loader is shown (else the drivers
+    // there are, a CPU's first: gpu_vulkan.cpp's pick_device).
+    const char* asked = std::getenv("BLIT_SOFTWARE");
+    software_ = asked && *asked && std::strcmp(asked, "0") != 0;
+    if (software_ && !use_lavapipe()) std::fprintf(stderr, "blit: --software: lavapipe (Mesa's Vulkan driver for the CPU) is not installed; a CPU's driver is looked for among the rest\n");
+#endif
     gpu_ = blit_gpu_create(surface, &sh, frames_in_flight, debug ? 1 : 0, cache.empty() ? nullptr : cache.c_str(), why, sizeof why);
+#if !defined(__APPLE__)
+    // The GPU's driver would not start (none installed, a broken one, a
+    // virtual machine's, a GPU it does not know): the same with lavapipe,
+    // and said; else why not, and how to get it.
+    if (!gpu_ && !software_) {
+        gpu_failed_ = why;
+        if (use_lavapipe()) {
+            SDL_setenv_unsafe("BLIT_SOFTWARE", "1", 1);
+            gpu_ = blit_gpu_create(surface, &sh, frames_in_flight, debug ? 1 : 0, cache.empty() ? nullptr : cache.c_str(), why, sizeof why);
+            software_ = gpu_ != nullptr;
+            if (gpu_) std::fprintf(stderr, "blit: the GPU could not be used (%s): drawing with the CPU (lavapipe) instead; --software does so from the start\n", gpu_failed_.c_str());
+            else std::snprintf(why, sizeof why, "%s; and with lavapipe, drawing with the CPU: %s", gpu_failed_.c_str(), std::string(why).c_str());
+        } else {
+            std::snprintf(why, sizeof why, "%s. To draw with the CPU instead, install Mesa's lavapipe (mesa-vulkan-drivers on Debian, Ubuntu and Fedora; vulkan-swrast on Arch)",
+                          gpu_failed_.c_str());
+        }
+    }
+#endif
     if (!gpu_) {
         if (err) *err = why;
         return false;

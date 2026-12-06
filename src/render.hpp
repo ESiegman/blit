@@ -203,6 +203,10 @@ public:
     }
 
     const char* driver() const;
+    // Drawing with the CPU (Vulkan's lavapipe): asked for (--software,
+    // BLIT_SOFTWARE=1), or as the GPU could not be used (then why not).
+    bool software() const { return software_; }
+    const std::string& gpu_failed() const { return gpu_failed_; }
     // What making the GPU device took: compiling or loading the shaders,
     // making the pipelines, and whether those came from the cache.
     void setup_times(u64* library_ns, u64* pipelines_ns, bool* cached) const;
@@ -223,6 +227,8 @@ private:
     SDL_Window* win_ = nullptr;
     void* view_ = nullptr;  // the window's Metal view (Apple), made by SDL; Vulkan has none
     BlitGpu* gpu_ = nullptr;
+    bool software_ = false;
+    std::string gpu_failed_;
     int off_w_ = 0, off_h_ = 0;
     AnchorCache anchors_;
     GuideCache guides_;
