@@ -20,10 +20,6 @@ void App::valgrind_take(const std::string&, const std::string&) {}
 void App::git_hook_failed(const std::string&, const std::vector<std::string>&, const std::string&) {}
 void App::git_hook_again() {}
 std::string App::pytools_dump(const std::string&) { return {}; }
-void App::test_failure_show(size_t) {}
-void App::test_failure_chosen() {}
-void App::test_until_fails(size_t) {}
-std::string App::test_failure_dump() { return {}; }
 bool App::nb_command_mode() { return false; }
 
 }  // namespace blit

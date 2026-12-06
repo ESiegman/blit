@@ -7022,7 +7022,8 @@ not installed, the tab says so (`ctest is not installed on this Mac`),
 above pytest's tests when it found some.
 
 Enter runs the test chosen, **a** all of them,
-**f** the failed ones again, **w** shows its waves (below), **d** debugs a CTest test (its own command,
+**f** the failed ones again, **v** shows its failure (below), **u** runs
+it until it fails, **w** shows its waves (below), **d** debugs a CTest test (its own command,
 as CTest has it) or a pytest test (under debugpy: see
 [Debugging](#debugging)), **c** runs them all with coverage, and Cmd+R looks for
 them again. The commands "Run the tests", "Run the failed tests again",
@@ -7053,7 +7054,29 @@ tab, with its message. In the tab a test class's tests, and a
 parametrised test's cases, are a level in under it, each case with its
 own mark. "Test on each save" (again: no longer) runs them again
 whenever a file in the project is saved: those that failed in the last
-run, else all that it ran.
+run, else all that it ran. `blit.opt.python.pytest_args` adds words of
+your own to each pytest run (`"-x --tb=short"`, `"-k 'not slow'"`, `"-p
+xdist -n 4"`), after blit's and before the tests' ids.
+
+**A failure as a diff.** **v** on a failed test, or "Show the test's
+failure" (`\` r F: the failed test at the cursor, else the one chosen,
+else the first), opens a tab with the two values its assertion compared,
+as its report says them: pytest's `assert L == R`, unittest's `X != Y`,
+GoogleTest's "Expected equality of these values" (each expression and
+what it is) and its older "Actual / Expected", Catch2's "with expansion",
+numpy.testing's `x:` and `y:`, pandas' `[left]` and `[right]`. Two short
+values are each on a line, under each other, the part where they differ
+lit; longer ones, or values over several lines (a long list or dict a line
+an item), are a line diff, `-` the first's and `+` the second's. The
+failure's whole text (the traceback, what the test printed) is below.
+
+**Until it fails.** **u**, or "Run the test until it fails" (`\` r u),
+runs the test at the cursor (or the one chosen in the tab) again and
+again, at most `blit.opt.test.max_runs` times (100), stopping at the first
+run that fails; then it says which run that was ("test_x failed on run
+37 of 100"), or that all passed. A test that fails after passing the runs
+before it is marked *flaky* in the tab, as is one that passed after
+failing with nothing saved in between.
 
 **On-target tests and other reports**: "Read test results from a JUnit
 report…" reads a JUnit XML file into the tab, listing its tests under the

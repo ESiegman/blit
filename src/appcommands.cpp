@@ -732,6 +732,8 @@ void App::commands_create() {
     own("Show or hide coverage", {}, [this] { test_coverage_toggle(); });
     own("Load coverage from a file\xE2\x80\xA6", {}, [this] { coverage_pick(); });
     own("Run the test at the cursor", {}, [this] { test_run_here(); });
+    own("Run the test until it fails", {}, [this] { test_until_fails(); });
+    own("Show the test's failure", {}, [this] { test_failure_chosen(); });
     own("Debug the test at the cursor", {}, [this] { test_debug_here(); });
     own("Look for the tests again", {}, [this] { test_find(); });
     own("Show the test's waves", {}, [this] { test_waves_chosen(); });

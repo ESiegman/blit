@@ -251,6 +251,8 @@ std::vector<Leaf> leader_tree() {
     cmd("rt", "tests", "Run the tests");
     cmd("rT", "test at cursor", "Run the test at the cursor");
     cmd("rf", "failed tests again", "Run the failed tests again");
+    cmd("ru", "test until it fails", "Run the test until it fails");
+    cmd("rF", "test failure diff", "Show the test's failure");
     cmd("rv", "tests + coverage", "Run the tests with coverage");
     cmd("rV", "show coverage", "Show or hide coverage");
     cmd("rx", "tests panel", "Show Tests");
