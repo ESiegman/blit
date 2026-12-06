@@ -440,6 +440,7 @@ void App::commands_create() {
     own("Run the CI run's failed jobs again", {}, [this] { ci_rerun(false); });
     own("Cancel the CI run", {}, [this] { ci_rerun(true); });
     own("Show the messages", {}, [this] { messages_show(); });  // (each kept whole: :messages)
+    own("Show the key conflicts", {}, [this] { keys_conflicts(); });
     own("Open a man page\xE2\x80\xA6", {}, [this] {
         find_choose(kFindInput, "Man page", {}, [this](const std::string& name) { man_open(name); });
     });
@@ -871,6 +872,41 @@ bool App::command_has_key(const SDL_KeyboardEvent& k) const {
     for (const Commands::Command& c : commands_->all)
         for (const Chord& ch : c.keys)
             if (ch.key == key && ch.mods == m) return true;
+    return false;
+}
+
+// The commands a chord is a key of (any command's, whoever handles it).
+std::vector<std::string> App::commands_with_key(const SDL_KeyboardEvent& k) const {
+    std::vector<std::string> out;
+    if (!commands_) return out;
+    const u8 m = mods_of(k.mod);
+    const SDL_Keycode key = key_of(k);
+    for (const Commands::Command& c : commands_->all)
+        for (const Chord& ch : c.keys)
+            if (ch.key == key && ch.mods == m) {
+                out.push_back(c.title);
+                break;
+            }
+    return out;
+}
+
+// A command by its name, as the command search lists it (else one whose
+// name starts so, any case): run as the search would. False if none is.
+bool App::command_run_named(std::string_view title) {
+    const std::vector<PaletteItem> items = palette_items();
+    auto lower = [](std::string_view x) {
+        std::string out(x);
+        for (char& c : out) c = static_cast<char>(std::tolower(static_cast<u8>(c)));
+        return out;
+    };
+    const std::string want = lower(title);
+    for (int pass = 0; pass < 3; ++pass)
+        for (const PaletteItem& it : items)
+            if (pass == 0 ? it.title == title : pass == 1 ? lower(it.title) == want : lower(it.title).starts_with(want)) {
+                palette_run(it.id);
+                dirty_ = true;
+                return true;
+            }
     return false;
 }
 

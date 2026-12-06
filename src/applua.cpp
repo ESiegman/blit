@@ -907,7 +907,9 @@ bool App::script_key(const SDL_KeyboardEvent& k) {
     if (s.unmapped || find_open_ || panel_has_keyboard() || (cfg_.modal && vim_.awaiting_char())) return false;
     MapKey key;
     if (!map_key_of(k, &key)) return false;
+    if (!s.pending.empty() && !s.pending_context.empty()) return false;  // (a context's keys under way)
     if (s.pending.empty() && !s.maps.starts(map_mode_of(script_mode_char()), key)) return false;
+    s.pending_context.clear();
     ScriptUi::Pending p;
     p.key = key;
     p.down = true;
@@ -917,6 +919,65 @@ bool App::script_key(const SDL_KeyboardEvent& k) {
     // press. (Nothing else does: with Cmd or Ctrl, or a key that is not a
     // character's, the text that comes next is the next key's.)
     script_drop_text_ = key.kind == MapKey::kChar && (key.mods & MapKey::kAlt) && !(key.mods & (MapKey::kCmd | MapKey::kCtrl));
+    return true;
+}
+
+// What has the keyboard, as a mapping's context names it: a side panel
+// tab ("files", "git", ..., or a plugin's panel by its id), a terminal's tab,
+// a tab of another kind; "" for the text.
+std::string App::key_context() const {
+    if (find_open_) return "finder";
+    if (panel_has_keyboard()) {
+        bool open = false;
+        std::string tab;
+        int cols = 0;
+        panel_session(&open, &tab, &cols);
+        if (tab.starts_with("plugin:")) return tab.substr(7);
+        for (char& c : tab) c = static_cast<char>(std::tolower(static_cast<u8>(c)));
+        return tab;
+    }
+    const Doc& d = *pane_->doc;
+    if (d.term) return "terminal";
+    if (d.wave) return "wave";
+    if (d.image) return "image";
+    if (d.pdf) return "pdf";
+    if (d.table) return "table";
+    if (d.prof) return "profile";
+    return {};
+}
+
+// A key press where a context's mappings may have it (before the panel, the
+// terminal or the tab's own keys see it). A character without Ctrl, Option
+// or Cmd is looked at here too, as its key: a panel and a terminal take keys,
+// not text, and the text it brings is dropped with it (and put back if no
+// mapping was it).
+bool App::script_context_key(const SDL_KeyboardEvent& k) {
+    ScriptUi& s = *script_;
+    if (s.unmapped || !s.maps.any_context() || (!s.pending.empty() && s.pending_context.empty())) return false;
+    const std::string ctx = key_context();
+    if (ctx.empty() || ctx == "finder") return false;
+    if (!s.pending.empty() && s.pending_context != ctx) return false;
+    MapKey key;
+    bool plain = false;
+    if (!map_key_of(k, &key)) {
+        if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI) || k.key < 0x20 || k.key >= 0x7f) return false;
+        const bool shift = k.mod & SDL_KMOD_SHIFT;
+        if (shift && !(k.key >= 'a' && k.key <= 'z')) return false;  // (what Shift makes of a sign is the keyboard's)
+        key = MapKey{};
+        key.ch = shift ? k.key - 32 : k.key;
+        plain = true;
+    }
+    if (s.pending.empty()) {
+        std::vector<MapKey> one{key};
+        if (s.maps.match(0, one, nullptr, 0, ctx) == Keymaps::kNone) return false;
+    }
+    s.pending_context = ctx;
+    ScriptUi::Pending p;
+    p.key = key;
+    p.down = true;
+    p.ev = k;
+    if (!script_take(std::move(p))) return false;
+    script_drop_text_ = plain || (key.kind == MapKey::kChar && (key.mods & MapKey::kAlt) && !(key.mods & (MapKey::kCmd | MapKey::kCtrl)));
     return true;
 }
 
@@ -952,6 +1013,8 @@ bool App::script_text(const char* text) {
         return true;
     }
     if (cfg_.modal && vim_.awaiting_char()) return false;
+    if (!s.pending.empty() && !s.pending_context.empty()) return false;
+    s.pending_context.clear();
     ScriptUi::Pending p;
     p.key.ch = d.cp;
     if (s.pending.empty() && !s.maps.starts(map_mode_of(script_mode_char()), p.key)) return false;
@@ -985,7 +1048,7 @@ bool App::script_match(bool late) {
     for (const ScriptUi::Pending& p : s.pending) keys.push_back(p.key);
     const u8 mode = map_mode_of(script_mode_char());
     const Keymaps::Map* m = nullptr;
-    const Keymaps::Match r = s.maps.match(mode, keys, &m, pane_->doc->id);
+    const Keymaps::Match r = s.maps.match(mode, keys, &m, s.pending_context.empty() ? pane_->doc->id : 0, s.pending_context);
     if (r == Keymaps::kExact || (r == Keymaps::kBoth && late)) {
         Keymaps::Map run = *m;
         s.pending.clear();

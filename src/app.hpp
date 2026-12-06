@@ -2354,6 +2354,13 @@ private:
     // keyof:). False if there is no such command or it has no keys.
     bool command_key_now(std::string_view title, SDL_KeyboardEvent* out);
     std::string command_clashes();  // (for the tests: chords two commands have)
+    std::vector<std::string> commands_with_key(const SDL_KeyboardEvent& k) const;  // the commands a chord is a key of
+    std::string leader_conflicts() const;  // the \ menu's keys a plugin put over blit's own (appleader.cpp)
+    // appdiag.cpp: the keys' conflicts, the self-diagnostics view, the network log.
+    std::string keys_conflict_text();
+    void keys_conflicts();
+    void text_tab(const std::string& title, const std::string& text);  // a read-only tab of text (the one of that title again, if it is there)
+    bool command_run_named(std::string_view title);  // a command of the command search's, by its name (appcommands.cpp)
     void palette_open();
     void palette_keys();  // appfind.cpp: the command search, looking up the next keys pressed
     void palette_run(u32 id);
@@ -3189,6 +3196,8 @@ private:
     bool message_said(const std::string& text) const;  // (the tests: a line :messages lists has text in it)
     char script_mode_char() const;
     bool script_key(const SDL_KeyboardEvent& k);
+    bool script_context_key(const SDL_KeyboardEvent& k);  // (a mapping of the panel's, the terminal's ... context)
+    std::string key_context() const;                      // what has the keyboard, as a mapping's context names it
     bool script_text(const char* text);
     void script_dropped(const char* text);
     std::string script_pending_keys() const;

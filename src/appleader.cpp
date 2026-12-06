@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "app.hpp"
+#include "applua.hpp"
 #include "look.hpp"
 #include "textbox.hpp"
 #include "uipaint.hpp"
@@ -310,6 +311,7 @@ std::vector<Leaf> leader_tree() {
     cmd("se", "everything", "Search everywhere");
     cmd("sc", "commands", "Command search");
     cmd("sk", "keymaps", "Command search: find by keys");
+    cmd("sK", "key conflicts", "Show the key conflicts");
     cmd("sh", "documentation\xE2\x80\xA6", "Search the documentation\xE2\x80\xA6");
     cmd("sd", "docsets\xE2\x80\xA6", "Search the docsets\xE2\x80\xA6");
     cmd("sl", "document library\xE2\x80\xA6", "Search the document library\xE2\x80\xA6");
@@ -593,6 +595,26 @@ void App::leader_take(const std::string& key) {
         vim_after(Vim::kHandled);
     }
     dirty_ = true;
+}
+
+// For the keys' conflict report: each key of the plugins' (blit.menu.add)
+// that is over one of blit's own, and what the menu's key itself shadows.
+std::string App::leader_conflicts() const {
+    std::string out;
+    const std::vector<Leaf> own = leader_tree();
+    const std::string key = leader_char(cfg_.leader);
+    const std::string shown = key.empty() ? std::string("(none)") : key_name(key);
+    for (const ScriptMenuKey& m : script_menu_keys())
+        for (const Leaf& l : own)
+            if (l.keys == m.keys) out += "  " + shown + " " + m.keys + "  a plugin's \"" + m.label + "\" is over blit's \"" + l.label + "\"\n";
+    // (A mapping that starts with the menu's key never runs: the menu opens first.)
+    std::vector<MapKey> lead;
+    if (script_ && !key.empty() && cfg_.key_leader != key && parse_keys(key == "\\" ? "<Bslash>" : key == " " ? "<Space>" : key, "\\", &lead) && lead.size() == 1)
+        for (const Keymaps::Map& m : script_->maps.all())
+            if (m.context.empty() && (m.modes & (Keymaps::kNormal | Keymaps::kVisual)) && m.lhs.front() == lead.front())
+                out += "  " + key_notation(m.lhs) + " (" + (m.owner.empty() ? std::string("init.lua") : "plugin " + m.owner) + "): the menu opens on " + shown +
+                       " first, so this mapping never runs (editor.leader sets the menu's key)\n";
+    return out;
 }
 
 bool App::leader_text(const char* text) {

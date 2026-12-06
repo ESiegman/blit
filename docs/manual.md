@@ -2035,7 +2035,26 @@ the ones that apply. All the changes a function makes to a document are
 one undo step. A mapping of one chord (`<D-b>`, `<F5>`, `<M-j>`) is in the
 command search as "Mapping <D-b> (n): …", its description or its keys,
 and keys looked up there name it first: where it takes a command's key,
-the command comes after it.
+the command comes after it. To find what a key does, Option+K (Alt+K) in
+the command search, or `\ ?`, then the keys.
+
+**Keys in one place (contexts).** `blit.map("n", "<C-y>", fn, { context =
+"terminal" })` maps the keys only where that has the keyboard, beside (not
+over) the text's mapping of the same keys. A context is `terminal` (a
+terminal tab), a side panel tab by its name (`files` or `tree`, `git`,
+`problems`, `debug`, `build`, `tests`, `profile`), a plugin's panel by its
+id, or a kind of tab (`image`, `pdf`, `table`, `wave`, `profile`); `text`
+(or none) is the text, in the modes given. A context's mapping takes a
+plain letter too, before the panel or the terminal sees it, so map only
+what you mean to take there. `blit.unmap` takes the same `context`, and
+`blit.maps()` says each mapping's.
+
+**Key conflicts.** "Show the key conflicts" (`\ sK`) opens a tab of what
+each mapping takes from another: a mapping made over one of a plugin's (or
+init.lua's), one that is the start of a longer one (and so waits
+`keys.timeout_ms` before it runs), one over a key of blit's own commands,
+one over a key of Vim's own, a plugin's key in the command menu over
+blit's, and two of blit's commands on one chord.
 
 **The API**, in the table `blit` (lines are numbered from 1, -1 is the
 last; columns are bytes from 1; `buf` is a number, 0 or nil for the file in
@@ -2044,7 +2063,7 @@ front):
 | | |
 |---|---|
 | `blit.opt.SECTION.NAME` | read and set any setting (`blit.opt.lsp.servers.x = { command = {...} }`) |
-| `blit.map(mode, lhs, rhs, opts)`, `blit.unmap(mode, lhs, opts)`, `blit.maps()` | mappings; opts: `desc`, `remap`, `buffer` (`true` or a buffer: only in it, over everyone's; they go when it shuts) |
+| `blit.map(mode, lhs, rhs, opts)`, `blit.unmap(mode, lhs, opts)`, `blit.maps()` | mappings; opts: `desc`, `remap`, `context` (where: `terminal`, `files`, `git`, a panel's id; see above), `buffer` (`true` or a buffer: only in it, over everyone's; they go when it shuts) |
 | `blit.command(name, fn_or_line, opts)`, `blit.delcommand(name)` | `:Name`; opts: `nargs` (`0`, `1`, `?`, `+`, `*`), `bang`, `range`, `desc`, `title` (its name in the command search, which `blit.run` and the command menu find it by); fn gets `args`, `fargs`, `bang`, `line1`, `line2` |
 | `blit.snippet(trigger, body, opts)` | a snippet of one's own (Tab after `trigger` puts it in); opts: `lang` (a language or a list of them; none: every one), `desc` |
 | `blit.on(events, opts, fn)` → id, `blit.off(id or group)`, `blit.group(name)`, `blit.emit(name, data)` | events; opts: `pattern`, `once`, `group`; fn gets `event`, `buf`, `file`, `match`, `data` |

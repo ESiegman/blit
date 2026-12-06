@@ -446,8 +446,9 @@ struct ScriptApi {
         lua_pop(L, 1);
         field(L, 4, "desc");
         field(L, 4, "buffer");
+        field(L, 4, "context");
         lua_pushboolean(L, remap);
-        lua_replace(L, 4);  // (modes, lhs, rhs, remap, desc, buffer)
+        lua_replace(L, 4);  // (modes, lhs, rhs, remap, desc, buffer, context)
         return map(L);
     }
     static int unmap_keys(lua_State* L) {
@@ -455,8 +456,24 @@ struct ScriptApi {
         push_modes(L, 1);
         lua_replace(L, 1);
         field(L, 3, "buffer");
-        lua_replace(L, 3);  // (modes, lhs, buffer)
+        field(L, 3, "context");
+        lua_remove(L, 3);  // (modes, lhs, buffer, context)
         return unmap(L);
+    }
+    // A mapping's context, as blit.map's opts give it: "" for the text
+    // ("editor"), "files" for "tree". False for one that is not a word.
+    static bool context_of(lua_State* L, int i, std::string* out) {
+        out->clear();
+        if (lua_isnoneornil(L, i)) return true;
+        if (!is_str(L, i)) return false;
+        std::string c(str_at(L, i));
+        for (char& ch : c) ch = static_cast<char>(std::tolower(static_cast<u8>(ch)));
+        if (c == "editor" || c == "text") c.clear();
+        if (c == "tree" || c == "explorer") c = "files";
+        for (const char ch : c)
+            if (!std::isalnum(static_cast<u8>(ch)) && ch != '_' && ch != '-' && ch != '.') return false;
+        *out = std::move(c);
+        return true;
     }
     // blit.on(events, opts, fn), or blit.on(events, fn): opts are pattern, once, group.
     static int on_events(lua_State* L) {
@@ -758,6 +775,7 @@ struct ScriptApi {
         m.remap = lua_toboolean(L, 4);
         if (is_str(L, 5)) m.desc = std::string(str_at(L, 5));
         m.owner = owner(L);
+        if (!context_of(L, 7, &m.context)) return s.unref(m.fn), fail("blit.map: a context is a name (\"terminal\", \"files\", \"git\", a panel's id)");
         if (!lua_isnoneornil(L, 6) && !(lua_isboolean(L, 6) && !lua_toboolean(L, 6))) {  // {buffer = true, 0 or a buffer}: only in it
             Doc* d = lua_isboolean(L, 6) ? a.pane_->doc : doc_at(L, 6);
             if (!d) return s.unref(m.fn), fail("blit.map: no such buffer");
@@ -782,7 +800,9 @@ struct ScriptApi {
             if (!d) return fail("blit.unmap: no such buffer");
             buf = d->id;
         }
-        for (int gone : s.maps.remove(modes, lhs, buf)) s.unref(gone);
+        std::string context;
+        if (!context_of(L, 4, &context)) return fail("blit.unmap: a context is a name");
+        for (int gone : s.maps.remove(modes, lhs, buf, context)) s.unref(gone);
         a.script_keys_ = !s.maps.empty() || !s.pending.empty();
         return 0;
     }
@@ -806,6 +826,14 @@ struct ScriptApi {
             lua_setfield(L, -2, "rhs");
             lua_pushlstring(L, m.desc.data(), m.desc.size());
             lua_setfield(L, -2, "desc");
+            if (!m.context.empty()) {
+                lua_pushlstring(L, m.context.data(), m.context.size());
+                lua_setfield(L, -2, "context");
+            }
+            if (!m.owner.empty()) {
+                lua_pushlstring(L, m.owner.data(), m.owner.size());
+                lua_setfield(L, -2, "plugin");
+            }
             lua_rawseti(L, -2, ++i);
         }
         return 1;

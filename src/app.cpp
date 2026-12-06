@@ -2489,6 +2489,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
     if (right_key(k)) return;   // the Outline, History or Messages has the keyboard (appright.cpp)
     if (studio_key(k)) return;  // the run chooser is open (appstudio.cpp)
     if (start_key(k)) return;  // the start screen is showing (appstart.cpp)
+    if (script_keys_ && script_context_key(k)) return;  // a mapping of a context's: the panel's, the terminal's ... (applua.cpp)
     const bool boxed = find_open_ || panel_has_keyboard();  // the finder box or the side panel has the keyboard: a tab in front does not
     if (!boxed) {
         if (prof_key(k)) return;   // a profile's tab is in front (appprofile.cpp)

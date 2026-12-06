@@ -815,3 +815,41 @@ def test_layout(t):
     t.check("a plugin's panel by its id", run(t, "lua:blit.layout.set({ panel = 'demo' });lua:print(blit.layout.get().panel.tab)"), "shown ; demo")
     fresh(t)
     t.check("a tab that is not there is an error", run(t, "lua:print(pcall(blit.layout.set, { panel = 'nowhere' }))"), 'false\tscript:1: blit.layout.set: no tab "nowhere" in the side panel')
+
+
+def test_key_contexts(t):
+    # A mapping with a context: only where the keyboard is there (a
+    # terminal tab, the side panel's tab by name, a plugin's panel by its id),
+    # beside the text's mapping of the same keys.
+    fresh(t)
+    init(
+        t,
+        'blit.map("n", "<C-y>", function() print("ctrl y in the text") end)\n'
+        'blit.map("n", "<C-y>", function() print("ctrl y in the terminal") end, { context = "terminal" })\n'
+        'blit.map("n", "<C-y>", function() print("ctrl y in the files") end, { context = "tree" })\n',
+    )
+    t.check(
+        "each where it is, the text's left as it was",
+        run(t, "key:ctrl+Y;key:ctrl+`;wait:200;key:ctrl+Y;key:ctrl+`;command:Show Files;panel;key:ctrl+Y;lua:local n = {} for _, m in ipairs(blit.maps()) do n[#n + 1] = m.context end table.sort(n) print(table.concat(n, ','))"),
+        "ctrl y in the text ; ctrl y in the terminal ; ctrl y in the files ; files,terminal",
+    )
+    fresh(t)
+    t.check("a context that is no name", run(t, "lua:print(pcall(blit.map, 'n', 'x', 'y', { context = 'no way' }))"), 'false\tscript:1: blit.map: a context is a name ("terminal", "files", "git", a panel\'s id)')
+    fresh(t)
+    init(t, 'blit.map("n", "<C-y>", function() print("terminal") end, { context = "terminal" })\nblit.unmap("n", "<C-y>", { context = "terminal" })\n')
+    t.check("unmapped by its context", run(t, "lua:print(#blit.maps())"), "0")
+
+
+def test_key_conflicts(t):
+    # "Show the key conflicts": a mapping made over another's, one that is the
+    # start of a longer one, one over a command's chord or a Vim key.
+    fresh(t)
+    demo(t, 'blit.map("n", "Q", function() end, { desc = "the plugin\'s Q" })\n')
+    init(t, 'blit.opt.keys.leader = " "\nblit.map("n", "gx", function() end)\nblit.map("n", "gxy", function() end)\nblit.map("n", "<C-s>", function() end)\nblit.map("n", "w", "b")\n')
+    out = run(t, "lua:blit.map('n', 'Q', function() end);command:Show the key conflicts;lua:print(blit.info().name);lua:print(blit.text(blit.buf()))")
+    t.check("in a tab", out.split(" ; ")[0], "Key conflicts")
+    text = out.split(" ; ", 1)[1] if " ; " in out else out
+    t.check("one over a plugin's", "Q (n)  init.lua over plugin demo (it was: the plugin's Q)" in text, True)
+    t.check("a mapping that waits for a longer one", "gx (n, init.lua) waits 1000 ms for gxy (init.lua)" in text, True)
+    t.check("one over blit's command", re.search(r'<C-s> \(n, init\.lua: [^)]*\) over blit\'s Ctrl\+S: "Save"', text) is not None, True)
+    t.check("one over Vim's own key", re.search(r"\bw \(Normal mode, init\.lua: b\) over Vim's own w", text) is not None, True)

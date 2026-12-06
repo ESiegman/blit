@@ -175,11 +175,11 @@ u8 Keymaps::modes_of(std::string_view letters) {
     return m;
 }
 
-std::vector<int> Keymaps::remove(u8 modes, std::span<const MapKey> lhs, u64 buf) {
+std::vector<int> Keymaps::remove(u8 modes, std::span<const MapKey> lhs, u64 buf, std::string_view context) {
     std::vector<int> gone;
     for (size_t i = 0; i < maps_.size();) {
         Map& m = maps_[i];
-        if ((m.modes & modes) && m.buf == buf && std::equal(m.lhs.begin(), m.lhs.end(), lhs.begin(), lhs.end())) {
+        if ((m.modes & modes) && m.buf == buf && m.context == context && std::equal(m.lhs.begin(), m.lhs.end(), lhs.begin(), lhs.end())) {
             m.modes = static_cast<u8>(m.modes & ~modes);
             if (!m.modes) {
                 if (m.fn >= 0) gone.push_back(m.fn);
@@ -194,7 +194,13 @@ std::vector<int> Keymaps::remove(u8 modes, std::span<const MapKey> lhs, u64 buf)
 }
 
 std::vector<int> Keymaps::set(Map m) {
-    std::vector<int> gone = remove(m.modes, m.lhs, m.buf);
+    // (Someone else's mapping of the same keys: noted, for the conflict report.)
+    for (const Map& old : maps_)
+        if ((old.modes & m.modes) && old.buf == m.buf && old.context == m.context && old.owner != m.owner && old.lhs == m.lhs) {
+            if (replaced_.size() >= 100) replaced_.erase(replaced_.begin());
+            replaced_.push_back({m.lhs, static_cast<u8>(old.modes & m.modes), m.context, old.owner, m.owner, old.desc.empty() ? old.keys : old.desc});
+        }
+    std::vector<int> gone = remove(m.modes, m.lhs, m.buf, m.context);
     if (!m.lhs.empty() && m.modes) maps_.push_back(std::move(m));
     index();
     return gone;
@@ -205,6 +211,7 @@ std::vector<int> Keymaps::clear() {
     for (const Map& m : maps_)
         if (m.fn >= 0) gone.push_back(m.fn);
     maps_.clear();
+    replaced_.clear();
     index();
     return gone;
 }
@@ -233,7 +240,12 @@ std::vector<int> Keymaps::clear_owned(std::string_view owner) {
 
 void Keymaps::index() {
     for (int m = 0; m < 5; ++m) first_[m][0] = first_[m][1] = 0, other_[m] = false;
+    contexts_ = 0;
     for (const Map& map : maps_) {
+        if (!map.context.empty()) {  // (looked at only where its context has the keyboard)
+            ++contexts_;
+            continue;
+        }
         const MapKey& k = map.lhs.front();
         for (int m = 0; m < 5; ++m) {
             if (!(map.modes & (1u << m))) continue;
@@ -243,10 +255,10 @@ void Keymaps::index() {
     }
 }
 
-Keymaps::Match Keymaps::match(u8 mode, std::span<const MapKey> typed, const Map** exact, u64 buf) const {
+Keymaps::Match Keymaps::match(u8 mode, std::span<const MapKey> typed, const Map** exact, u64 buf, std::string_view context) const {
     bool is = false, more = false, own = false;
     for (const Map& m : maps_) {
-        if (!(m.modes & mode) || m.lhs.size() < typed.size() || (m.buf && m.buf != buf)) continue;
+        if (m.context != context || (context.empty() && !(m.modes & mode)) || m.lhs.size() < typed.size() || (m.buf && m.buf != buf)) continue;
         if (!std::equal(typed.begin(), typed.end(), m.lhs.begin())) continue;
         if (m.lhs.size() == typed.size()) {
             is = true;
