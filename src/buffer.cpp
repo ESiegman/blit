@@ -16,6 +16,14 @@
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#if defined(__linux__) || defined(__APPLE__)
+#include <sys/xattr.h>
+#endif
+#if defined(__APPLE__)
+#include <sys/acl.h>
+#endif
+
+#include <cerrno>
 
 #include <atomic>
 #include <climits>
@@ -385,23 +393,71 @@ void Buffer::load_bytes(std::string_view bytes) {
     map_is_mmap_ = false;
 }
 
-bool Buffer::save_file(const char* path, std::string* err) const {
 #if !defined(_WIN32)
-    // Write through symlinks instead of replacing the link with a file.
-    char real[PATH_MAX];
-    if (realpath(path, real)) path = real;
+namespace {
+
+// What made the file it replaces its own: its owner and group, its extended
+// attributes (with them, on Linux, its access control list, which is one;
+// on a Mac the list, copied as such) and its permissions. Only root can give
+// a file to another user; anyone can give it a group they are in, so the
+// group is tried alone if both cannot be. Each is done as far as it can be:
+// a save is not failed for an attribute the system would not copy (an
+// SELinux label, say, which the new file has from its folder anyway).
+// Permissions last, as a change of owner clears setuid.
+void keep_attributes(int fd, const char* path, const struct stat& st) {
+    if (st.st_uid != geteuid() || st.st_gid != getegid())
+        if (fchown(fd, st.st_uid, st.st_gid) != 0) (void)!fchown(fd, static_cast<uid_t>(-1), st.st_gid);
+#if defined(__linux__) || defined(__APPLE__)
+#if defined(__APPLE__)
+    const ssize_t n = listxattr(path, nullptr, 0, 0);
+#else
+    const ssize_t n = listxattr(path, nullptr, 0);
 #endif
-    std::string tmp = std::string(path) + ".blit-tmp";
-    FILE* f = std::fopen(tmp.c_str(), "wb");
-    if (!f) {
-        if (err) *err = "cannot write: " + tmp;
-        return false;
+    if (n > 0) {
+        std::string names(static_cast<size_t>(n), '\0');
+#if defined(__APPLE__)
+        const ssize_t got = listxattr(path, names.data(), names.size(), 0);
+#else
+        const ssize_t got = listxattr(path, names.data(), names.size());
+#endif
+        std::string value;
+        for (size_t at = 0; got > 0 && at < static_cast<size_t>(got);) {
+            const char* name = names.c_str() + at;
+            at += std::strlen(name) + 1;
+#if defined(__APPLE__)
+            const ssize_t size = getxattr(path, name, nullptr, 0, 0, 0);
+#else
+            const ssize_t size = getxattr(path, name, nullptr, 0);
+#endif
+            if (size < 0) continue;
+            value.resize(static_cast<size_t>(size));
+#if defined(__APPLE__)
+            const ssize_t k = getxattr(path, name, value.data(), value.size(), 0, 0);
+            if (k >= 0) (void)fsetxattr(fd, name, value.data(), static_cast<size_t>(k), 0, 0);
+#else
+            const ssize_t k = getxattr(path, name, value.data(), value.size());
+            if (k >= 0) (void)fsetxattr(fd, name, value.data(), static_cast<size_t>(k), 0);
+#endif
+        }
     }
-    std::setvbuf(f, nullptr, _IOFBF, 1 << 20);
+#endif
+#if defined(__APPLE__)
+    if (acl_t acl = acl_get_file(path, ACL_TYPE_EXTENDED)) {
+        (void)acl_set_fd_np(fd, acl, ACL_TYPE_EXTENDED);
+        acl_free(acl);
+    }
+#endif
+    fchmod(fd, st.st_mode & 07777);
+}
+
+}  // namespace
+#endif
+
+// The pieces in order, those next to each other in memory as one write.
+bool Buffer::write_pieces(FILE* f) const {
     const Node* nd = root_;
     for (int l = 0; l < height_; ++l) nd = static_cast<const Inner*>(nd)->kid[0];
     bool ok = true;
-    // Pieces that sit next to each other in memory go out as one write.
     const char* run = nullptr;
     size_t run_len = 0;
     for (const Leaf* lf = static_cast<const Leaf*>(nd); lf; lf = lf->next) {
@@ -417,10 +473,55 @@ bool Buffer::save_file(const char* path, std::string* err) const {
         }
     }
     if (run_len) ok = ok && std::fwrite(run, 1, run_len, f) == run_len;
-    ok = (std::fflush(f) == 0) && ok;
+    return (std::fflush(f) == 0) && ok;
+}
+
+// A file is written beside itself and put in its place, so that a crash or
+// a full disk never leaves half of it: except where that would lose
+// something. A file with more than one name (a hard link) is written where
+// it is, or the other names would keep the old text; so is one whose folder
+// cannot be written in but which itself can. (The text is made the
+// buffer's own first, as it may be the very file's pages, which writing it
+// in place would change under it.)
+bool Buffer::save_file(const char* path, std::string* err) {
 #if !defined(_WIN32)
+    // Write through symlinks instead of replacing the link with a file.
+    char real[PATH_MAX];
+    if (realpath(path, real)) path = real;
     struct stat st;
-    if (ok && stat(path, &st) == 0) fchmod(fileno(f), st.st_mode & 07777);
+    const bool had = stat(path, &st) == 0 && S_ISREG(st.st_mode);
+    auto failed = [&](const char* what) {
+        if (err) *err = std::string(what) + path + " (" + std::strerror(errno) + ")";
+        return false;
+    };
+    auto in_place = [&]() {
+        if (map_is_mmap_ && !map_owned_) own_map();
+        FILE* f = std::fopen(path, "r+b");
+        if (!f) return failed("cannot save: ");
+        std::setvbuf(f, nullptr, _IOFBF, 1 << 20);
+        bool ok = write_pieces(f) && ftruncate(fileno(f), static_cast<off_t>(bytes_)) == 0 && fsync(fileno(f)) == 0;
+        const int e = errno;
+        ok = (std::fclose(f) == 0) && ok;
+        if (!ok) errno = e;
+        return ok || failed("cannot save: ");
+    };
+    if (had && st.st_nlink > 1) return in_place();
+#endif
+    std::string tmp = std::string(path) + ".blit-tmp";
+    FILE* f = std::fopen(tmp.c_str(), "wb");
+    if (!f) {
+#if !defined(_WIN32)
+        if (had && (errno == EACCES || errno == EPERM) && access(path, W_OK) == 0) return in_place();
+        return failed("cannot save: ");
+#else
+        if (err) *err = "cannot write: " + tmp;
+        return false;
+#endif
+    }
+    std::setvbuf(f, nullptr, _IOFBF, 1 << 20);
+    bool ok = write_pieces(f);
+#if !defined(_WIN32)
+    if (ok && had) keep_attributes(fileno(f), path, st);
     // The data must be on disk before the rename, or a crash could leave an
     // empty file where the original was.
     if (ok) ok = fsync(fileno(f)) == 0;
@@ -442,8 +543,14 @@ bool Buffer::save_file(const char* path, std::string* err) const {
     }
 #endif
     if (!ok) {
+        const int e = errno;
         std::remove(tmp.c_str());
+        errno = e;
+#if !defined(_WIN32)
+        return failed("cannot save: ");
+#else
         if (err) *err = std::string("cannot save: ") + path;
+#endif
     }
     return ok;
 }
