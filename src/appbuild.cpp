@@ -133,7 +133,7 @@ u64 App::build_terminal(u64 near, u64 old, const std::string& dir, const std::st
     const CrashOptions crash = crash_options(task, cmd);
     // (A flash's tool's command first, dim: what writes the chip, seen.)
     const std::string hint = task && !task->shown.empty() ? "$ " + task->shown : std::string();
-    const u64 doc = term_open(dir, cmd, title, hint, false, script_matchers(problems), &crash);
+    const u64 doc = term_open(dir, matlab_warm(cmd, dir), title, hint, false, script_matchers(problems), &crash);
     if (!doc && into->docs.empty()) remove_pane(into);  // (a split made for it, and it could not start)
     if (old) {
         Pane* p = nullptr;
@@ -288,6 +288,8 @@ void App::build_option(int row) { buildui_->builds.build_option(row); }
 u64 App::build_command(const std::string& dir, const std::string& cmd, const std::string& title, const std::vector<std::string>& problems, const BuildTask* task) {
     return buildui_->builds.build_command(dir, cmd, title, problems, task);
 }
+bool App::build_has_matlab() const { return buildui_->builds.build_has_matlab(); }
+
 u64 App::build_run_on(const std::string& row, const std::string& dir, const BuildTask& task) { return buildui_->builds.build_run_on(row, dir, task); }
 void App::build_note(const std::string& row, const std::string& words) { buildui_->builds.build_note(row, words); }
 void App::build_run(int index, const std::string& chosen) { buildui_->builds.build_run(index, chosen); }

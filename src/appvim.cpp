@@ -1100,6 +1100,50 @@ bool App::vim_list(const VimRequest& q) {
         vim_float("Buffers", std::move(lines));
         return true;
     }
+    if (is({"G", "Git"})) {
+        // git with what follows, in a terminal of the terminals' split, in
+        // the repository's folder (its editor, for :G commit, is blit).
+        const std::string dir = git_folder();
+        if (dir.empty()) return notify("Not in a git repository", 1), true;
+        if (Pane* dock = dock_show(pane_)) focus_pane(dock);
+        term_open(dir, "git " + (q.arg.empty() ? std::string("status") : q.arg), "git " + (q.arg.empty() ? std::string("status") : q.arg));
+        return true;
+    }
+    if (is({"b", "bu", "buf", "buffer", "sb", "sbuffer"})) {
+        // :b N, the tab :ls numbers N; :b NAME, the one tab whose path has
+        // NAME in it (the end of its name before the rest of its path).
+        const std::string& a = q.arg;
+        Doc* to = nullptr;
+        if (std::all_of(a.begin(), a.end(), [](char c) { return std::isdigit(static_cast<u8>(c)); })) {
+            const size_t n = std::strtoul(a.c_str(), nullptr, 10);
+            if (n >= 1 && n <= pane_->docs.size()) to = pane_->docs[n - 1].get();
+            else return notify("E86: Buffer " + a + " does not exist", 1), true;
+        } else {
+            std::vector<Doc*> named, inside;
+            for (const std::shared_ptr<Doc>& d : pane_->docs) {
+                const std::string shown = d->ed.path.empty() ? d->title : d->ed.path;
+                const std::string base = shown.substr(shown.find_last_of('/') + 1);
+                if (base == a || base.starts_with(a)) named.push_back(d.get());
+                else if (shown.find(a) != std::string::npos) inside.push_back(d.get());
+            }
+            const std::vector<Doc*>& pick = named.empty() ? inside : named;
+            if (pick.size() == 1) to = pick[0];
+            else return notify(pick.empty() ? "E94: No matching buffer for " + a : "E93: More than one match for " + a, 1), true;
+        }
+        if (is({"sb", "sbuffer"}) && !to->ed.path.empty()) {  // (in a new split below, as :split NAME)
+            const std::string path = to->ed.path;
+            if (Pane* fresh = split_pane(pane_, kEdgeBottom)) {
+                focus_pane(fresh);
+                add_doc(0);
+                tab_show(0);
+                open_path(path.c_str());
+                return true;
+            }
+        }
+        for (size_t i = 0; i < pane_->docs.size(); ++i)
+            if (pane_->docs[i].get() == to) tab_show(i);
+        return true;
+    }
     if (is({"reg", "registers", "di", "display"})) {
         vim_float("Registers", vim_.registers_list(q.arg));
         return true;

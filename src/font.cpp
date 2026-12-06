@@ -1380,7 +1380,9 @@ FT_Face Font::face_for(u32 cp, u32* gi) {
     // The private use area: a prompt's icons (Nerd Fonts', Powerline's).
     // No system font has them, so an installed Nerd Font is looked for,
     // once, by its file's name: the symbols-only one first, a Mono one
-    // (one cell wide) before the rest.
+    // (one cell wide) before the rest. The best of them is kept whether or
+    // not it has this one character (a prompt's first icon may be one no
+    // Nerd Font has: the others it shows are looked for in it all the same).
     if (!nerd_tried_ && ((cp >= 0xE000 && cp <= 0xF8FF) || (cp >= 0xF0000 && cp <= 0xFFFFD))) {
         nerd_tried_ = true;
         struct File {
@@ -1401,13 +1403,13 @@ FT_Face Font::face_for(u32 cp, u32* gi) {
         for (const File& file : found) {
             FT_Face f;
             if (FT_New_Face(lib_, file.path.c_str(), 0, &f)) continue;
-            if (!FT_IS_SCALABLE(f) || FT_Set_Char_Size(f, 0, static_cast<FT_F26Dot6>(std::lround(px_ * 64)), 72, 72) || !FT_Get_Char_Index(f, cp)) {
+            if (!FT_IS_SCALABLE(f) || FT_Set_Char_Size(f, 0, static_cast<FT_F26Dot6>(std::lround(px_ * 64)), 72, 72)) {
                 FT_Done_Face(f);
                 continue;
             }
             fallbacks_.push_back(f);
             *gi = FT_Get_Char_Index(f, cp);
-            return f;
+            return *gi ? f : nullptr;
         }
     }
     return nullptr;

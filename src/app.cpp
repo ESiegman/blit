@@ -1762,7 +1762,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     serial_dock_layout(w, h, fd);    // the serial picker docked along the bottom (appserial.cpp)
     status_layout(w, h, fd);
     studio_layout(w, h, fd);  // the toolbar, the strips, the tool windows' headers
-    lsp_layout(w, h, fd);
+    lsp_layout(w, std::max(1, h - status_px()), fd);  // (its boxes above the status bar: one near the bottom opens upward)
     build_marks(fd);  // (the build's problems, after the server's)
     shape_marks(fd);  // (the bracket that pairs with the cursor's)
     fold_notes(fd);   // (how many lines each folded one has under it)
@@ -1798,6 +1798,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
 // bar and line numbers over that.
 void App::layout_pane(FrameDesc& fd, bool focused) {
     Pane& p = *pane_;
+    if (p.doc->settings) settings_fit(p);  // (laid out again for the split's width, as it changes)
     TextView& v = fd.views[fd.view_count++];
     const int tw = std::max(1, p.x1 - p.text_x), th = std::max(1, p.y1 - p.text_y);
     refresh_cursor_cache();
@@ -1997,6 +1998,7 @@ Renderer::Result App::frame(FrameStats* st) {
 
     for_each_pane([this] { sync_syntax(); });
     sync_lsp();
+    matlab_tick();  // (a MATLAB file or project opened or closed since: MATLAB kept running, or not)
     vim_attach();  // Vim is with whichever document is in front
     dirty_ = false;
     ++frames_;
@@ -2885,7 +2887,7 @@ bool App::loop_once(int block_ms) {
         // until the mouse has rested long enough for a hover popup, or a
         // scroll thumb has been left alone long enough to fade.
         int wait = -1;
-        for (const int ms : {lsp_wait_ms(), git_wait_ms(), fx_wait_ms(), minimap_wait_ms(), spell_wait_ms(), watch_wait_ms(), nb_wait_ms(), build_wait_ms(), snap_wait_ms(), ila_wait_ms(), lab_wait_ms(), leader_wait_ms(), right_wait_ms(), script_ ? script_wait_ms() : -1})
+        for (const int ms : {lsp_wait_ms(), git_wait_ms(), fx_wait_ms(), minimap_wait_ms(), spell_wait_ms(), watch_wait_ms(), nb_wait_ms(), build_wait_ms(), snap_wait_ms(), ila_wait_ms(), lab_wait_ms(), leader_wait_ms(), right_wait_ms(), matlab_wait_ms(), script_ ? script_wait_ms() : -1})
             if (ms >= 0 && (wait < 0 || ms < wait)) wait = ms;
         if (block_ms >= 0 && (wait < 0 || block_ms < wait)) wait = block_ms;
         if (wait < 0 ? SDL_WaitEvent(&e) : SDL_WaitEventTimeout(&e, wait)) {
@@ -2905,6 +2907,7 @@ bool App::loop_once(int block_ms) {
         ila_tick();    // (the wait for an ILA's trigger: its next second on show)
         lab_tick();    // (the USB devices looked at again; the cursor's symbol asked about)
         right_tick();  // (the docked Outline asked again after an edit; History read again)
+        matlab_tick();  // (the MATLAB kept running: ready, or not wanted for a while)
         if (leader_wait_ms() == 0) dirty_ = true;  // (a prefix of Vim's has waited: what can follow it shown)
     }
     use_note();      // (a file come to the front since: counted for Go to file's ranking)

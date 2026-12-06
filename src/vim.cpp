@@ -4404,10 +4404,11 @@ u32 Vim::normal_key(Editor& ed, const VimKey& k) {
                     case '+': requests_.push_back({VimRequest::kCommand, "Make the split taller"}); break;
                     case '-': requests_.push_back({VimRequest::kCommand, "Make the split shorter"}); break;
                     case '=': requests_.push_back({VimRequest::kCommand, "Make the splits the same size"}); break;
+                    case 'o': requests_.push_back({VimRequest::kCommand, "Close the other splits"}); break;
                     case 'c':
                     case 'q': requests_.push_back({VimRequest::kClose, {}}); break;
-                    default:  // (said, not nothing: Ctrl-W o, x, H J K L and the like are not blit's)
-                        if (c >= 0x20 && c < 0x7f) say(std::string("Ctrl-W ") + static_cast<char>(c) + " is not one of blit's (Ctrl-W h j k l w v s n c q < > + - = are)");
+                    default:  // (said, not nothing: Ctrl-W x, H J K L and the like are not blit's)
+                        if (c >= 0x20 && c < 0x7f) say(std::string("Ctrl-W ") + static_cast<char>(c) + " is not one of blit's (Ctrl-W h j k l w v s n c q o < > + - = are)");
                         break;
                 }
                 return done();
@@ -6044,12 +6045,18 @@ void Vim::run_one(Editor& ed, std::string line) {
         requests_.push_back({VimRequest::kReload, {}});
     } else if ((is({"e", "edit"}) && arg == "#") || (is({"b", "bu", "buf", "buffer"}) && arg == "#") || name == "b#") {
         requests_.push_back({VimRequest::kAlternate, {}});
+    } else if (is({"b", "bu", "buf", "buffer", "sb", "sbuffer"}) && !arg.empty()) {  // (:b 4, :b name: the split's tab by its :ls number or a piece of its name)
+        outside(name, arg, bang);
     } else if (is({"e", "edit", "tabe", "tabedit", "tabnew", "new", "enew"})) {
         requests_.push_back(arg.empty() ? VimRequest{VimRequest::kTab, {}, 0} : VimRequest{VimRequest::kOpen, arg});
     } else if (is({"bn", "bnext", "tabn", "tabnext"})) {
         requests_.push_back({VimRequest::kTab, {}, 1});
     } else if (is({"bp", "bprev", "bprevious", "bN", "bNext", "tabp", "tabprevious", "tabN", "tabNext"})) {
         requests_.push_back({VimRequest::kTab, {}, -1});
+    } else if (is({"G", "Git"})) {  // (git's own command, in a terminal below: :G status, :G log --oneline)
+        outside(name, arg, bang);
+    } else if (is({"on", "only"})) {
+        requests_.push_back({VimRequest::kCommand, "Close the other splits"});
     } else if (is({"sp", "split"})) {
         requests_.push_back({VimRequest::kSplit, arg, 1});
     } else if (is({"vs", "vsp", "vsplit"})) {

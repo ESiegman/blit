@@ -712,6 +712,8 @@ int App::run_bench() {
 //   crumbsdump             print the breadcrumbs under the split in front's tabs, " > " between them
 //   coveragedump           print the lines the last run with coverage ran and missed in the file in front, and each file's share
 //   testdump               print the project's tests by group (+ passed, x failed, - skipped, . not run), once found and run
+//   matlabwait             wait for the MATLAB kept running for runs to be ready (a minute at most)
+//   matlabdump             print the MATLAB kept running for runs: matlab: none (wanted), starting or ready
 //   pywait                 wait for the projects' Pythons being looked for (and debugpy being fetched), and what waits
 //                          for them to go on (termwait, debugwait and nbwait wait for them first too)
 //   pydump                 print each folder asked about: the root it takes, its Python (what chose it, the words that
@@ -1656,6 +1658,12 @@ void App::run_script(const char* script) {
             else std::fprintf(stderr, "kernels taken in in %llu ms (over %llu)\n", static_cast<unsigned long long>(ms), static_cast<unsigned long long>(most));
         } else if (verb == "nbkernel") {  // the kernel of the notebook in front: ipython or python, its pid, running or idle, how many cells wait
             std::fprintf(stderr, "%s\n", nb_kernel_dump().c_str());
+        } else if (verb == "matlabwait") {  // the MATLAB kept running for runs is ready (or there is none starting; a minute at most)
+            matlab_tick();
+            matlab_settle(60000);
+            dirty_ = true;
+        } else if (verb == "matlabdump") {  // the MATLAB kept running for runs: none, starting or ready
+            std::fprintf(stderr, "%s\n", matlab_dump().c_str());
         } else if (verb == "pywait") {  // the projects' Pythons being looked for (and debugpy being fetched) have been, and what waited for them has gone on (a minute at most)
             py_settle();
             dirty_ = true;

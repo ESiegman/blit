@@ -9,6 +9,9 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
+#include <functional>
+#include <map>
+#include <set>
 
 #include "finder.hpp"
 #include "remote.hpp"
@@ -2019,5 +2022,98 @@ void open_api(lua_State* L) { ScriptApi::open_table(L); }
 void count_hook(lua_State* L, lua_Debug* ar) { ScriptApi::hook(L, ar); }
 
 }  // namespace script
+
+}  // namespace blit
+
+namespace blit {
+
+// blit's Lua API as lua-language-server reads a library ("---@meta"): each
+// of blit's functions, and every setting of blit.opt with its type and the
+// template's words for it. Written beside the cache for init.lua's and the
+// plugins' server (applsp.cpp), so that `blit` is known and its settings
+// complete, and a misspelt one is flagged as it is typed.
+std::string lua_meta_text() {
+    std::string out =
+        "---@meta\n"
+        "-- blit's Lua API, written by blit for lua-language-server (init.lua and plugins).\n"
+        "-- It is made again each time blit starts that server: edits here are lost.\n\n";
+    // (The template's line for a setting: "-- blit.opt.KEY = VALUE  -- what it is".)
+    std::unordered_map<std::string, std::string> about;
+    const std::string_view t = init_template();
+    for (size_t at = 0; at < t.size();) {
+        size_t nl = t.find('\n', at);
+        if (nl == std::string_view::npos) nl = t.size();
+        const std::string_view line = t.substr(at, nl - at);
+        at = nl + 1;
+        const size_t k = line.find("blit.opt.");
+        if (k == std::string_view::npos) continue;
+        size_t e = k + 9;
+        while (e < line.size() && (std::isalnum(static_cast<u8>(line[e])) || line[e] == '_' || line[e] == '.')) ++e;
+        const std::string key(line.substr(k + 9, e - k - 9));
+        const size_t said = line.find("-- ", e);
+        if (!key.empty() && said != std::string_view::npos && !about.contains(key)) about[key] = std::string(line.substr(said + 3));
+    }
+    // The sections, and in each its settings (as Config's defaults have them).
+    std::map<std::string, std::vector<std::string>> sections;  // "editor" -> {"tab_width", ...}; "" the top's
+    std::set<std::string> section_names;
+    for (const char* k : config_keys()) {
+        const std::string_view key(k);
+        const size_t dot = key.rfind('.');
+        const std::string sec = dot == std::string_view::npos ? std::string() : std::string(key.substr(0, dot));
+        sections[sec].push_back(std::string(dot == std::string_view::npos ? key : key.substr(dot + 1)));
+        for (size_t d = key.find('.'); d != std::string_view::npos; d = key.find('.', d + 1)) section_names.insert(std::string(key.substr(0, d)));
+    }
+    const std::string_view open[] = {"themes", "lsp.servers", "syntax.grammars", "syntax.styles", "format.programs", "remote.hosts", "remote.ports"};
+    for (const std::string_view o : open) {
+        const size_t dot = o.rfind('.');
+        if (dot != std::string_view::npos) section_names.insert(std::string(o.substr(0, dot)));
+    }
+    const Config defaults;
+    auto class_of = [](const std::string& sec) { return sec.empty() ? std::string("blit.opt") : "blit.opt." + sec; };
+    std::set<std::string> written;
+    std::function<void(const std::string&)> write = [&](const std::string& sec) {
+        if (!written.insert(sec).second) return;
+        out += "---@class " + class_of(sec) + "\n";
+        // (Its sections below it.)
+        for (const std::string& s : section_names) {
+            const std::string parent = s.rfind('.') == std::string::npos ? std::string() : s.substr(0, s.rfind('.'));
+            if (parent == sec) out += "---@field " + s.substr(s.rfind('.') == std::string::npos ? 0 : s.rfind('.') + 1) + " " + class_of(s) + "\n";
+        }
+        for (const std::string_view o : open) {
+            const size_t dot = o.rfind('.');
+            const std::string parent = dot == std::string_view::npos ? std::string() : std::string(o.substr(0, dot));
+            if (parent == sec) out += "---@field " + std::string(dot == std::string_view::npos ? o : o.substr(dot + 1)) + " table<string, table>\n";
+        }
+        if (const auto it = sections.find(sec); it != sections.end())
+            for (const std::string& name : it->second) {
+                const std::string key = sec.empty() ? name : sec + "." + name;
+                const ConfigValue v = config_get(defaults, key);
+                const char* type = v.kind == ConfigValue::kBool ? "boolean" : v.kind == ConfigValue::kNumber ? "number" : v.kind == ConfigValue::kList ? "string[]" : "string";
+                std::string line = "---@field " + name + " " + type;
+                if (const auto a = about.find(key); a != about.end()) line += " " + a->second;
+                out += line + "\n";
+            }
+        out += "\n";
+        for (const std::string& s : section_names) {
+            const std::string parent = s.rfind('.') == std::string::npos ? std::string() : s.substr(0, s.rfind('.'));
+            if (parent == sec) write(s);
+        }
+    };
+    write("");
+    // The functions: blit.X, and the tables of them (blit.ui.X and the rest).
+    out += "---@class blit\n---@field opt blit.opt The settings (Settings shows each, with what it does)\n---@field g table Your own values, kept while blit runs\n"
+           "---@field gpu { engines: table<string, string[]> }\n";
+    const std::pair<const char*, const luaL_Reg*> tables[] = {{"ui", script::kUi}, {"fs", script::kFs}, {"build", script::kBuild}, {"project", script::kProject}, {"tests", script::kTests}};
+    for (const auto& [name, funcs] : tables) out += std::string("---@field ") + name + " blit." + name + "\n";
+    for (const luaL_Reg* r = script::kTop; r->name; ++r)
+        if (r->name[0] != '_') out += std::string("---@field ") + r->name + " fun(...): any\n";
+    out += "blit = {}\n\n";
+    for (const auto& [name, funcs] : tables) {
+        out += std::string("---@class blit.") + name + "\n";
+        for (const luaL_Reg* r = funcs; r->name; ++r) out += std::string("---@field ") + r->name + " fun(...): any\n";
+        out += "\n";
+    }
+    return out;
+}
 
 }  // namespace blit

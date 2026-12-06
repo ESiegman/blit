@@ -315,6 +315,7 @@ void App::commands_create() {
     own("Make the split shorter", {grow(SDLK_UP, SDLK_K)}, [this] { split_grow(false, -1); });
     own("Make the splits the same size", {}, [this] { splits_equal(); });
     own("Give the split the whole window, or not", {}, [this] { split_fill(); });
+    own("Close the other splits", {}, [this] { split_only(); });
     // Code.
     sent("Show completions", {key(SDLK_SPACE, kC)});
     sent("Show the function's parameters", {key(SDLK_SPACE, kC | kS)});

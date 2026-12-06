@@ -500,8 +500,10 @@ int App::dock_tool() {
 
 void App::term_toggle() {
     Pane* const p = dock_pane();
-    if (p && p == pane_ && !panel_has_keyboard() && !find_open_) {
-        if (p->doc && p->doc->term) term_dock().term = p->doc->id;
+    // (Back to the file from a terminal; from another of the split's tabs,
+    // the debug console, a terminal: what is typed next is the shell's.)
+    if (p && p == pane_ && !panel_has_keyboard() && !find_open_ && p->doc && p->doc->term && !debug_console_doc(*p->doc)) {
+        term_dock().term = p->doc->id;
         dock_hide();
         return;
     }

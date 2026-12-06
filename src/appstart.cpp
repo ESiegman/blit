@@ -13,6 +13,7 @@
 // window of its own: scripted and benchmark runs neither read nor write
 // it, unless BLIT_RECENT_FILE names a file for them to use instead.
 #include <sys/stat.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <cctype>
@@ -1190,9 +1191,15 @@ void App::project_page(bool on) {
             for (const auto& [k, d] : project_defaults(s.kinds[i].fields)) v.try_emplace(k, d);
         }
         if (s.where.empty()) {
+            // (The folder blit was started in, where that is one of the
+            // user's and no repository's own: a folder to make projects in.
+            // Else ~/Dev, else home.)
             const char* home = SDL_getenv("HOME");
             const std::string h = home && *home ? home : "/";
-            s.where = fs_kind(h + "/Dev") == 2 ? h + "/Dev" : h;
+            char here[4096];
+            const std::string cwd = ::getcwd(here, sizeof here) ? here : "";
+            if (h != "/" && cwd.starts_with(h + "/") && fs_kind(cwd) == 2 && fs_kind(cwd + "/.git") == 0) s.where = cwd;
+            else s.where = fs_kind(h + "/Dev") == 2 ? h + "/Dev" : h;
         }
         // (A name already made into a project there: not offered again; and
         // the form opens at its first row, the kind.)

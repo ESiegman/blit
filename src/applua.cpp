@@ -42,6 +42,13 @@ namespace blit {
 // ---------------------------------------------------------------- running scripts
 
 // A Lua state, with the API in it; made the first time something needs one.
+// Where plugins are: plugins/ in blit's data folder, or BLIT_PLUGIN_DIR
+// (the drive suites' own, so that a plugin installed here maps no keys there).
+static std::string plugins_dir(const std::string& data_dir) {
+    const char* e = std::getenv("BLIT_PLUGIN_DIR");
+    return e && *e ? std::string(e) : data_dir + "/plugins";
+}
+
 bool App::script_ensure() {
     if (script_ && script_->L) return true;
     if (!script_) script_ = std::make_shared<ScriptUi>();
@@ -75,7 +82,7 @@ bool App::script_ensure() {
     };
     // Where modules are found: lua/ beside init.lua, then each plugin's lua/.
     std::string paths = s.config_dir + "/lua/?.lua;" + s.config_dir + "/lua/?/init.lua;";
-    const std::string plugdir = s.data_dir + "/plugins";
+    const std::string plugdir = plugins_dir(s.data_dir);
     for (const DirEntry& e : list_dir(plugdir))
         if (e.dir) paths += plugdir + "/" + e.name + "/lua/?.lua;" + plugdir + "/" + e.name + "/lua/?/init.lua;";
     lua_getglobal(L, "package");
@@ -135,7 +142,7 @@ void App::plugin_load(const std::string& name) {
     ScriptUi& s = *script_;
     if (std::find(s.loaded.begin(), s.loaded.end(), name) != s.loaded.end()) return;
     s.loaded.push_back(name);
-    const std::string dir = s.data_dir + "/plugins/" + name;
+    const std::string dir = plugins_dir(s.data_dir) + "/" + name;
     const std::string lua = dir + "/lua";
     if (const char* kind = kind_of(lua); kind && std::string_view(kind) == "dir") {
         lua_State* L = s.L;
@@ -157,7 +164,7 @@ void App::plugin_load(const std::string& name) {
 void App::script_plugins() {
     if (!script_ || !script_->L) return;
     script_run_dir(script_->config_dir + "/plugin");
-    for (const DirEntry& e : list_dir(script_->data_dir + "/plugins"))
+    for (const DirEntry& e : list_dir(plugins_dir(script_->data_dir)))
         if (e.dir) plugin_load(e.name);
 }
 
@@ -176,7 +183,7 @@ std::string said_of(const std::string& out, const std::string& err, int code) {
 // :PlugInstall: each plugin blit.plug() named that is not there yet, fetched with git (at its rev, if it has one).
 void App::plug_install() {
     if (!script_) return;
-    const std::string plugdir = script_->data_dir + "/plugins";
+    const std::string plugdir = plugins_dir(script_->data_dir);
     int wanted = 0;
     for (const ScriptUi::Plugin& p : script_->declared) {
         const std::string dir = plugdir + "/" + p.name;
@@ -201,7 +208,7 @@ void App::plug_install() {
 // :PlugUpdate: git pull in each plugin's folder.
 void App::plug_update() {
     if (!script_) return;
-    const std::string plugdir = script_->data_dir + "/plugins";
+    const std::string plugdir = plugins_dir(script_->data_dir);
     bool any = false;
     for (const DirEntry& e : list_dir(plugdir)) {
         const std::string dir = plugdir + "/" + e.name;
@@ -219,7 +226,7 @@ void App::plug_update() {
 void App::plug_list() {
     if (!script_ensure()) return;
     ScriptUi& s = *script_;
-    const std::string plugdir = s.data_dir + "/plugins";
+    const std::string plugdir = plugins_dir(s.data_dir);
     ScriptUi::Float f;
     f.id = s.next_float++;
     std::vector<std::string> seen;
@@ -492,7 +499,7 @@ bool App::script_lib(const char* table, const char* name) {
 void App::script_start() {
     const std::string init_path = init_path_.empty() ? default_init_path() : init_path_;
     const std::string dir = parent_of(init_path);
-    const std::string plugins = grammar_dir() + "/plugins";
+    const std::string plugins = plugins_dir(grammar_dir());
     if (!kind_of(init_path) && !kind_of(dir + "/plugin") && list_dir(plugins).empty()) return;
     if (!script_ensure()) return;
     ScriptUi& s = *script_;

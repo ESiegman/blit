@@ -28,6 +28,7 @@
 #include "engine.hpp"
 #include "install.hpp"
 #include "fsio.hpp"
+#include "grammars.hpp"
 #include "json.hpp"
 #include "look.hpp"
 #include "missing.hpp"
@@ -599,6 +600,23 @@ void App::start_lsp() {
         lsp_.set_folder_source([this] {  // (the folder worked in: a MATLAB server's root where nothing else marks one)
             const std::string* root = panel_root();
             return root && !root->empty() && !is_remote(*root) ? *root : std::string();
+        });
+        // (init.lua's folder and the plugins': blit's Lua API written as a
+        // library for lua-language-server, so `blit` and its settings are known.)
+        lsp_.set_lua_library([this](const std::string& root) {
+            const std::string init = init_path_.empty() ? default_init_path() : init_path_;
+            const std::string config = parent_of(init), plugins = grammar_dir() + "/plugins";
+            const bool ours = root == config || root.starts_with(config + "/") || root.starts_with(plugins + "/");
+            if (!ours) return std::string();
+            const std::string dir = cache_dir() + "/lua-meta";
+            const std::string text = lua_meta_text();
+            std::string had;
+            if (!fs_read(dir + "/blit.lua", &had, 4u << 20) || had != text) {
+                std::string why;
+                fs_mkdirs(dir, &why);
+                fs_write(dir + "/blit.lua", text, &why);
+            }
+            return dir;
         });
         lsp_.set_python_source([this](const std::string& root) {  // (the project's Python: apppython.cpp)
             const std::optional<PyFound> f = py_known(root);

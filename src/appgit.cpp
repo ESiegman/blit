@@ -282,17 +282,42 @@ void App::sync_git() {
                     g.panel.take_status(r);
                     break;
                 }
+                const bool was_merging = g.m().status.merging || g.m().status.picking || g.m().status.rebasing;
                 const bool moved = g.panel.take_status(r);
                 shows |= panel_px() > 0;
+                // (A merge committed or aborted: its merge tabs, unless they
+                // have edits not saved, say so rather than show what was.)
+                if (was_merging && !g.m().status.merging && !g.m().status.picking && !g.m().status.rebasing)
+                    for (const std::unique_ptr<Pane>& p : panes_)
+                        for (const std::shared_ptr<Doc>& d : p->docs)
+                            if (d->merge && !d->ed.modified()) {
+                                d->merge.reset();
+                                d->measurer = {};
+                                d->marks.reset();
+                                d->read_only = true;
+                                d->ed.open_bytes({}, "The merge is over (committed or aborted): nothing is left to resolve here.\n");
+                                d->ed.mark_saved();
+                                if (const size_t at = d->title.rfind(" (merge)"); at != std::string::npos) d->title = d->title.substr(0, at) + " (merge done)";
+                                p->cache_rev = ~0ull;
+                            }
                 if (moved)  // another commit to compare with: ask again
                     for (const std::unique_ptr<Pane>& p : panes_)
                         for (const std::shared_ptr<Doc>& d : p->docs) d->hunks_asked = d->hunks_rev = d->blame_asked = d->blame_rev = ~0ull;
                 // What is staged and what is not may be other than it was:
                 // the diff tabs of files are read again (and change only if
                 // their text does).
+                // (And so are a diff of the files against a commit, "All
+                // changes": a stash or a commit changes what it shows. A
+                // commit's or a range's own is what it was.)
+                const auto of_files = [](const GitView& v) {
+                    if (v.args.empty() || v.args[0] != "diff") return false;
+                    for (const std::string& a : v.args)
+                        if (a == "--cached" || a == "--staged" || a.find("..") != std::string::npos) return false;
+                    return true;
+                };
                 for (const std::unique_ptr<Pane>& p : panes_)
                     for (const std::shared_ptr<Doc>& d : p->docs)
-                        if (d->gitview && d->gitview->kind != kViewOther && !d->gitview->asked) git_view_ask(*d, false);
+                        if (d->gitview && (d->gitview->kind != kViewOther || of_files(*d->gitview)) && !d->gitview->asked) git_view_ask(*d, false);
                 break;
             }
             case Git::kAction: {
@@ -351,10 +376,11 @@ void App::sync_git() {
                     break;
                 }
                 if (!d) break;
-                if (d->rebase) {  // the commits to rebase: hash, whole hash, subject, body, each record ending in \x1e
+                if (d->rebase) {  // the commits to rebase: hash, whole hash, parents, subject, body, each record ending in \x1e
                     RebaseView& rv = *d->rebase;
                     rv.asked = false;
                     rv.items.clear();
+                    u32 merges = 0;
                     std::string_view text = r.text;
                     while (r.ok && !text.empty()) {
                         const size_t end = text.find('\x1e');
@@ -362,15 +388,22 @@ void App::sync_git() {
                         text = end == std::string_view::npos ? std::string_view{} : text.substr(end + 1);
                         while (!rec.empty() && (rec.front() == '\n' || rec.front() == '\r')) rec.remove_prefix(1);
                         RebaseView::Item it;
-                        std::string* const fields[] = {&it.hash, &it.full, &it.subject, &it.body};
+                        std::string parents;
+                        std::string* const fields[] = {&it.hash, &it.full, &parents, &it.subject, &it.body};
                         for (std::string* f : fields) {
                             const size_t sep = rec.find('\x1f');
                             *f = rec.substr(0, sep);
                             rec = sep == std::string_view::npos ? std::string_view{} : rec.substr(sep + 1);
                         }
                         while (!it.body.empty() && (it.body.back() == '\n' || it.body.back() == ' ')) it.body.pop_back();
-                        if (!it.full.empty()) rv.items.push_back(std::move(it));
+                        if (parents.find(' ') != std::string::npos) ++merges;  // (a merge: git rebase -i leaves it out, its commits picked one by one)
+                        else if (!it.full.empty()) rv.items.push_back(std::move(it));
                     }
+                    // (What is lost, said before it is: a merge's own resolution of its conflicts.)
+                    if (r.ok && merges)
+                        notify(std::to_string(merges) + (merges == 1 ? " merge commit" : " merge commits") + " since " + rv.base +
+                                   ": this rebase flattens " + (merges == 1 ? "it" : "them") + " into the commits listed, and their conflicts' resolutions are lost (git rebase --rebase-merges keeps them)",
+                               1);
                     if (!r.ok || rv.items.empty()) {
                         d->rebase.reset();
                         d->measurer = {};
@@ -475,6 +508,7 @@ App::GitSummary App::git_summary() const {
     s.ahead = st.ahead;
     s.behind = st.behind;
     s.changed = st.entries.size();
+    for (const GitEntry& e : st.entries) s.untracked += e.index == '?';
     return s;
 }
 
@@ -1598,7 +1632,7 @@ void App::git_rebase_open(const std::string& base) {
                 d.rebase->base = base;
                 d.rebase->asked = true;
                 d.title = "Rebase onto " + base;
-                git_.text(d.id, {"log", "--reverse", "--no-merges", "--format=%h%x1f%H%x1f%s%x1f%b%x1e", base + "..HEAD", "--"}, "Rebase");
+                git_.text(d.id, {"log", "--reverse", "--format=%h%x1f%H%x1f%P%x1f%s%x1f%b%x1e", base + "..HEAD", "--"}, "Rebase");
                 return;
             }
     Doc* d = add_doc(pane_->tab + 1);
@@ -1607,7 +1641,7 @@ void App::git_rebase_open(const std::string& base) {
     d->rebase = std::make_shared<RebaseView>();
     d->rebase->base = base;
     d->rebase->asked = true;
-    git_.text(d->id, {"log", "--reverse", "--no-merges", "--format=%h%x1f%H%x1f%s%x1f%b%x1e", base + "..HEAD", "--"}, "Rebase");
+    git_.text(d->id, {"log", "--reverse", "--format=%h%x1f%H%x1f%P%x1f%s%x1f%b%x1e", base + "..HEAD", "--"}, "Rebase");
     tab_show(pane_->tab + 1);
     panel_focus(false);
 }

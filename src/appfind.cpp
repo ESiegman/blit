@@ -1626,8 +1626,21 @@ void App::Find::build_all(App& a) {
         };
         from = section("Symbols");
         const std::vector<std::pair<std::string, std::string>> symbols = a.lsp_symbol_rows();
-        for (u32 i = 0; i < symbols.size() && f.near.size() - from < kAllSymbols; ++i) {
+        // (The project's own first, in the server's order: a system
+        // header's, an SDK's macros, after them.)
+        std::vector<u32> order;
+        std::vector<int> outside(symbols.size());
+        for (u32 i = 0; i < symbols.size(); ++i) {
             if (!matches(symbols[i].first)) continue;  // (the server's answer to what was typed before, until this one's comes)
+            const std::string& said = symbols[i].second;
+            const size_t dot = said.rfind("\xC2\xB7 ");
+            const std::string_view where = dot == std::string::npos ? std::string_view(said) : std::string_view(said).substr(dot + 3);
+            outside[i] = !where.empty() && (where.front() == '/' || where.front() == '~');
+            order.push_back(i);
+        }
+        std::ranges::stable_partition(order, [&](u32 i) { return !outside[i]; });
+        for (const u32 i : order) {
+            if (f.near.size() - from >= kAllSymbols) break;
             Near e;
             e.kind = Near::kSymbol;
             e.index = i;
@@ -2083,7 +2096,16 @@ void App::find_query() {
                 // has it only in its keys: "split right" finds "Go to the
                 // split on the right" before "Make the split wider (Cmd+Ctrl+Right)".)
                 const bool named = std::ranges::all_of(terms, [&](const FuzzyTerm& t) { return fuzzy_score(t, f.items[i]) >= 0; });
-                f.entries.push_back({f.items[i], false, Find::Entry::kPlain, score - tier * 100000 - (named ? 0 : 50000), i});
+                // (The whole name typed, "show debug" for Show Debug, first
+                // of all; the start of one, before names that only have its
+                // words.)
+                std::string typed = f.typed, name = f.items[i];
+                while (!typed.empty() && typed.back() == ' ') typed.pop_back();
+                for (std::string* x : {&typed, &name})
+                    for (char& ch : *x) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+                if (name.ends_with("\xE2\x80\xA6")) name.resize(name.size() - 3);
+                const int whole = typed.empty() ? 0 : name == typed ? 300000 : typed.size() >= 4 && name.starts_with(typed) ? 40000 : 0;
+                f.entries.push_back({f.items[i], false, Find::Entry::kPlain, score - tier * 100000 - (named ? 0 : 50000) + whole, i});
                 tiers.push_back(tier);
             }
         }
@@ -2576,7 +2598,11 @@ bool App::find_key(const SDL_KeyboardEvent& k) {
     Find& f = *find_;
     const bool cmd = k.mod & kPrimaryMod, shift = k.mod & SDL_KMOD_SHIFT, ctrl = k.mod & SDL_KMOD_CTRL, alt = k.mod & SDL_KMOD_ALT;
     int want = -1;
-    if (cmd && !alt && k.key == SDLK_P && !shift) want = kFindNames;
+    // (Keys being looked up are looked up, the box's own included: Cmd+O
+    // says it is Open, and does not open it.)
+    const bool looking_up = find_open_ && f.mode == kFindCommand && f.capture && !(alt && !cmd && !ctrl && k.key == SDLK_K);
+    if (looking_up) {
+    } else if (cmd && !alt && k.key == SDLK_P && !shift) want = kFindNames;
     else if (cmd && !alt && k.key == SDLK_F && shift) want = kFindText;
     else if (k.key == SDLK_O && !shift && ((cmd && !alt) || (kCtrlShared && alt && !ctrl))) want = kFindOpen;  // (Alt+O too where Vim may have Ctrl+O)
     if (want >= 0) {
@@ -2585,17 +2611,17 @@ bool App::find_key(const SDL_KeyboardEvent& k) {
         return true;
     }
     if (!find_open_) return false;
-    if (cmd && k.key == SDLK_BACKSLASH) {  // another split: this box shuts, and the split is made as ever
+    if (cmd && k.key == SDLK_BACKSLASH && !looking_up) {  // another split: this box shuts, and the split is made as ever
         find_close(false);
         return false;
     }
     // (While the box is open the commands' keys are not looked at: those that are about finding are its own.)
-    if (cmd && k.key == SDLK_F && !shift) {  // Cmd+F, and Cmd+Option+F with "Replace with"
+    if (cmd && k.key == SDLK_F && !shift && !looking_up) {  // Cmd+F, and Cmd+Option+F with "Replace with"
         if (f.mode == kFindFile && !alt) find_close(false);
         else find_in_file(alt);
         return true;
     }
-    if (cmd && shift && !alt && k.key == SDLK_H) {
+    if (cmd && shift && !alt && k.key == SDLK_H && !looking_up) {
         find_replace_in_files();
         return true;
     }

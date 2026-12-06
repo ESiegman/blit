@@ -192,7 +192,16 @@ void App::docset_entries(std::vector<std::string>* items, std::vector<std::pair<
 // "Search the docsets…": their entries alone.
 void App::docset_search() {
     Docsets& ds = docsets();
-    if (ds.sets.empty()) return notify("No docsets: Dash's or Zeal's are read where they keep them", 1);
+    if (ds.sets.empty()) {  // (where they were looked for, by the program that downloads them, and what to use meanwhile)
+#if defined(__APPLE__)
+        const char* where = "~/Library/Application Support/Dash/DocSets or Zeal's";
+        const char* who = "Dash or Zeal";
+#else
+        const char* where = "~/.local/share/Zeal/Zeal/docsets";
+        const char* who = "Zeal";
+#endif
+        return notify(std::string("No docsets in ") + where + ": " + who + " downloads them there. \"Search the documentation\xE2\x80\xA6\" searches what is on this machine meanwhile", 1);
+    }
     std::vector<std::string> items;
     std::vector<std::pair<size_t, std::string>> where;
     docset_entries(&items, &where);

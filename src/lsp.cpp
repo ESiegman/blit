@@ -878,6 +878,21 @@ static std::string with_matlab(const std::string& settings, const std::string& r
     return out;
 }
 
+// A Lua server's settings with a library folder in them (blit's API, for
+// init.lua and the plugins), under its own.
+static std::string with_lua_library(const std::string& settings, const std::string& dir) {
+    std::string ours = R"({"Lua":{"workspace":{"library":[)";
+    json::quote(ours, dir);
+    ours += R"(]}}})";
+    json::Doc a, b;
+    if (settings.empty() || !b.parse(settings) || !a.parse(ours)) return ours;
+    std::string out;
+    merged(out, a.root(), b.root());  // (the user's own over ours)
+    return out;
+}
+
+static bool for_lua(const LspServer& s) { return std::ranges::find(s.languages, std::string_view("lua")) != s.languages.end(); }
+
 static bool for_matlab(const LspServer& s) { return std::ranges::find(s.languages, std::string_view("matlab")) != s.languages.end(); }
 
 
@@ -2979,6 +2994,9 @@ Lsp::Server* Lsp::start_server(const LspServer& server, const std::string& progr
             conn->server.settings = with_python(server.settings, p);
             s->python_path = s->python_sent = p;
         }
+    // A server for Lua files at blit's own folder (init.lua's, a plugin's): blit's API its library.
+    if (remote.empty() && for_lua(conn->server) && lua_library_)
+        if (const std::string dir = lua_library_(root); !dir.empty()) conn->server.settings = with_lua_library(conn->server.settings, dir);
     // A server for MATLAB files: the MATLAB found here, where it has none named.
     if (remote.empty() && for_matlab(conn->server))
         if (const std::string r = matlab_root(); !r.empty()) {
