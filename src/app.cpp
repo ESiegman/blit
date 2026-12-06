@@ -367,6 +367,19 @@ bool App::init(std::string* err) {
 
     pick_theme();
     panel_apply_config(true);
+    // (The tests' harness sets BLIT_FRAME_ROOM: an offscreen size is the
+    // room inside the frame, the texture made larger by the toolbar and the
+    // strips, so that what a test sees in the text is the same in either
+    // frame. Its points are still the window's.)
+    if (!win_ && studio_on() && std::getenv("BLIT_FRAME_ROOM") && *std::getenv("BLIT_FRAME_ROOM") == '1') {
+        const int ch = font_->cell_h();
+        px_w_ += strip_px() + rstrip_px();
+        px_h_ += toolbar_px() + (status_px() ? status_px() - (ch + ch / 4) : 0);  // (and its taller status bar)
+        if (!gpu_.set_offscreen(px_w_, px_h_)) {
+            *err = "cannot create offscreen target";
+            return false;
+        }
+    }
     place_panes(px_w_, px_h_);  // so that the view has a size before its first frame
     if (opt_.goto_line > 0) {
         pane_->doc->ed.move_to(pane_->doc->ed.buf.line_start(opt_.goto_line - 1), false);

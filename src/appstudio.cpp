@@ -475,6 +475,7 @@ void App::ui_cells(FrameDesc& fd) {
 
 // The toolbar, the strips and the side panel's header (after the panel is laid out).
 void App::studio_layout(int w, int h, FrameDesc& fd) {
+    (void)fd;
     if (!studio_on() || !studio_ || !studio_->ui.ok()) return;
     Studio& s = *studio_;
     UiPaint& ui = s.ui;
@@ -796,7 +797,6 @@ void App::studio_end_layout(int w, int h, FrameDesc& fd) {
         copy4(s.shadow_bg, c.chrome);
         q.bg = s.shadow_bg;
         q.radius = static_cast<float>(pt(3));
-        const Look lk = look();
         q.shadow = static_cast<float>(pt(6));
         q.shadow_dy = q.shadow * 0.3f;
         ui.over_popups();
@@ -1101,7 +1101,7 @@ bool App::studio_mouse_down(const SDL_MouseButtonEvent& b) {
 // ---------------------------------------------------------------- a split's tab bar
 
 void App::studio_tabs(FrameDesc& fd, bool focused, bool keys) {
-    (void)focused;
+    (void)fd, (void)focused;
     if (!studio_) return;
     Studio& s = *studio_;
     UiPaint& ui = s.ui;
@@ -1169,6 +1169,37 @@ std::string App::studio_dump() {
     Studio& s = *studio_;
     std::string out = "task: " + build_chosen() + " | target: " + (s.target < s.targets.size() ? s.targets[s.target].name : "-") + " | targets:";
     for (const FoundTarget& f : s.targets) out += " " + f.name;
+    return out;
+}
+
+// Where things are, in window coordinates (what a script's click: takes),
+// so the tests click on them wherever the frame puts them: a line for the
+// frame's bands, the side panel, the bottom panel's dock, and one for each
+// split (its box, where its text starts, its tab bar and the middle of
+// each tab, its "+", and its minimap if it has one; "*" before the split
+// with the keyboard).
+std::string App::layout_dump() {
+    auto w = [&](int px) { return std::to_string(static_cast<int>(std::lround(px / density_))); };
+    std::string out = "window " + w(px_w_) + "x" + w(px_h_) + " | toolbar 0-" + w(toolbar_px()) + " | strip 0-" + w(strip_px()) + " | right " + w(px_w_ - right_px()) + "-" + w(px_w_) +
+                      " | panel " + (panel_px() > 0 ? w(panel_x0()) + "-" + w(panel_x0() + panel_px()) + " from " + w(panel_y0()) : std::string("none"));
+    for (const std::unique_ptr<Pane>& up : panes_) {
+        const Pane& p = *up;
+        out += "\n" + std::string(&p == pane_ ? "*" : "") + "split " + w(p.x0) + "," + w(p.y0) + "-" + w(p.x1) + "," + w(p.y1) + " text " + w(p.text_x) + "," + w(p.text_y);
+        const int bar = tabs_px() ? std::min(tabs_px(), p.y1 - p.y0) : 0;
+        if (bar && p.bar) {
+            const TabBar& t = *p.bar;
+            const int cw = font_->cell_w(), pad_x = studio_on() ? look().edge : 0;
+            auto col_x = [&](int col) { return p.x0 + pad_x + (col - t.scroll) * cw; };
+            out += " bar " + w(p.y0) + "-" + w(p.y0 + bar) + " tabs";
+            const std::vector<std::string> labels = tab_labels(p);
+            for (size_t i = 0; i < t.spans.size() && i < labels.size(); ++i)  // (each tab's left and right edges, and its close mark's middle)
+                out += " " + labels[i] + "@" + w(col_x(t.spans[i].x0)) + "-" + w(col_x(t.spans[i].x1)) + "~" + w(col_x(t.spans[i].mark) + cw / 2);
+            out += " +@" + w(col_x(t.plus) + cw / 2);
+        }
+        int x0 = 0, y0 = 0, x1 = 0, y1 = 0, lp = 0;
+        double top = 0;
+        if (minimap_place(p, &x0, &y0, &x1, &y1, &top, &lp)) out += " map " + w(x0) + "," + w(y0) + "-" + w(x1) + "," + w(y1);
+    }
     return out;
 }
 

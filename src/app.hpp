@@ -2785,6 +2785,8 @@ private:
     bool studio_key(const SDL_KeyboardEvent& k);
     void studio_chooser(int which);  // the run chooser opened: 0 the task, 1 the target
     std::string studio_dump();       // (tests) what the toolbar shows
+    std::string layout_dump();       // (tests) where the frame's parts are, in window coordinates (appstudio.cpp)
+    bool script_at(const std::string& arg, float* x, float* y) const;  // (tests) a script's @ROW,COL point (appbench.cpp)
     bool command_by_title(std::string_view title);  // (appcommands.cpp) a command run as the command search runs it
     void studio_card_menu(size_t card, int x, int y);  // a Targets card's menu, hung from (x, y)
 
@@ -2842,6 +2844,7 @@ public:  // (the leader's menu and the card painters ask these from outside the 
     bool lab_built_ok() const;  // the last build went (and none runs)  // a target of that kind can be used here (its tools, or its board plugged in)
     bool lab_run(const std::string& command);  // a card's action ("\x04" + a program: offered to install)
     bool lab_scanned() const;
+    bool lab_busy() const;  // (tests) the project's targets being looked for
     bool lab_allows(std::string_view command) const;  // the command's kind of target is the project's (or an open file's)
     int lab_target_of(const std::string& file) const;
     std::vector<TargetChoice> lab_choices() const;

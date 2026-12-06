@@ -438,7 +438,7 @@ void App::right_layout(int w, int h, FrameDesc& fd) {
         }
         const int lh = pt(16);
         size_t at = 0, span = 0;
-        for (size_t line = 0; at < r.pv_text.size() && y + lh <= y1; ++line) {
+        while (at < r.pv_text.size() && y + lh <= y1) {
             const size_t nl = std::min(r.pv_text.find('\n', at), r.pv_text.size());
             while (span + 1 < r.pv_off.size() && r.pv_off[span + 1] <= at) ++span;
             const u8 st = span < r.pv_style.size() ? r.pv_style[span] : 0;

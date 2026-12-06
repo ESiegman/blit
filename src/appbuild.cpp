@@ -26,6 +26,7 @@ struct App::BuildUi final : Builds::Host {
     void redraw() override { app.dirty_ = true; }
     void frame() override { app.frame(); }
     bool front() override { return app.front_; }
+    bool toolbar() override { return app.studio_on(); }
     std::string root() override { return app.build_root(); }
     TaskVars vars() override { return app.build_vars(); }
     bool notify_runs() override { return app.cfg_.build_notify; }

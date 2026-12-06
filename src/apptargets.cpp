@@ -722,9 +722,11 @@ void App::lab_follow() {
     lab_ensure();
     LabUi& u = *lab_;
     // (The folder worked in; with none chosen yet, the project of the file in
-    // front, as the toolbar names it; with no file, none.)
+    // front, as the toolbar names it; with no file, none. A new file with no
+    // name yet in front keeps the project there was: nothing looked for again.)
     const std::string* root = panel_root();
-    std::string want = root ? *root : pane_ && pane_->doc && !pane_->doc->ed.path.empty() ? default_workdir() : std::string();
+    const bool unnamed = pane_ && pane_->doc && pane_->doc->ed.path.empty();
+    std::string want = root ? *root : pane_ && pane_->doc && !unnamed ? default_workdir() : unnamed && u.root != "\x01" ? u.root : std::string();
     if (is_remote(want)) want.clear();
     if (want != u.root) {
         const bool same = u.root == "\x01";
@@ -836,6 +838,7 @@ bool App::lab_run(const std::string& command) {
 }
 
 bool App::lab_scanned() const { return lab_ && lab_->scanned; }
+bool App::lab_busy() const { return lab_ && lab_->scanning; }
 
 bool App::lab_built_ok() const { return lab_ && lab_->built_at && !lab_->built_failed && !build_live(); }
 
@@ -1041,12 +1044,13 @@ void App::events_tick() {
     lab_ensure();
     if (commands_) menu_filter();  // (the menu bar's hardware items, as the project's targets are found)
     LabUi& u = *lab_;
-    // A build that ends with errors: Problems brought forward, and the toolbar says so.
+    // A build that ends with errors: Problems brought forward (not over the
+    // Build tab, which lists them under its run), and the toolbar says so.
     const bool live = build_live();
     if (u.ev_live && !live) {
         const u32 errors = build_counts_.errors;
         u.failed_errors = errors;
-        if ((errors || build_failed()) && studio_on() && !(panel_px() > 0 && panel_tab() == 1)) panel_show_tab(1);
+        if ((errors || build_failed()) && studio_on() && !(panel_px() > 0 && (panel_tab() == 1 || panel_tab() == 5))) panel_show_tab(1);
     }
     u.ev_live = live;
     // The debugger stopping: Debug brought forward; the layout there was back when the session ends.
@@ -1393,9 +1397,9 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
         L.clear();
         const std::string path = ed.path.empty() ? std::string() : full_path(ed.path);
         const std::string e = lower(fs::path(path).extension().string());
-        auto heading = [&](const std::string& title, const std::string& right = {}) { L.push_back({ILine::kHead, title, {}, right}); };
+        auto heading = [&](const std::string& title, const std::string& right = {}) { L.push_back({ILine::kHead, title, {}, right, {}}); };
         auto kv = [&](const std::string& k, const std::string& v, Tint in = kTText) { L.push_back({ILine::kKv, k, v, {}, {}, kTMuted, in}); };
-        auto title_line = [&](const std::string& s) { L.push_back({ILine::kTitle, s}); };
+        auto title_line = [&](const std::string& s) { L.push_back({ILine::kTitle, s, {}, {}, {}}); };
         auto prose = [&](const std::string& text, Tint in = kTText, size_t most = 6, bool bold = false) {
             // Wrapped at the column's width, in pixels.
             std::string cur;

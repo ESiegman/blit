@@ -338,13 +338,14 @@ int App::panel_px() const {
     const Side& s = *side_;
     if (!s.open || !font_ || focus_mode_) return 0;
     const int cw = font_->cell_w();
-    int most = px_w_ - 8 * cw;
+    const int room = px_w_ - strip_px() - rstrip_px();  // (the window inside the frame's strips)
+    int most = room - 8 * cw;
     // A width not dragged to in a window this wide takes half of it at most
     // (two fifths, if it is wider than the settings', a session's from a
     // wider window), and never less than 20 columns: the editor keeps the
     // most of a narrow window.
     if (!s.chosen_w || px_w_ < s.chosen_w)
-        most = std::min(most, std::max(px_w_ * (s.cols > cfg_.panel_width ? 2 : 1) / (s.cols > cfg_.panel_width ? 5 : 2), 20 * cw + 2 * look().edge));
+        most = std::min(most, std::max(room * (s.cols > cfg_.panel_width ? 2 : 1) / (s.cols > cfg_.panel_width ? 5 : 2), 20 * cw + 2 * look().edge));
     return std::min(s.cols * cw + 2 * look().edge, std::max(0, most));
 }
 
@@ -2303,8 +2304,8 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
         for (const Side::Label& l : s.labels) {
             const int x = ox + pad_x + static_cast<int>(l.col) * cw, y = oy + pad_y + static_cast<int>(l.row) * ch;
             if (l.icon >= 0) {
-                const int size = l.icon == static_cast<int>(UiIcon::kChevronDown) || l.icon == static_cast<int>(UiIcon::kChevronRight) ? icon_px * 3 / 4 : icon_px;
-                ui.icon(static_cast<UiIcon>(l.icon), x + (static_cast<int>(l.most) * cw - size) / 2, y + (ch - size) / 2, size, theme_.palette[l.in.ink]);
+                const int is = l.icon == static_cast<int>(UiIcon::kChevronDown) || l.icon == static_cast<int>(UiIcon::kChevronRight) ? icon_px * 3 / 4 : icon_px;
+                ui.icon(static_cast<UiIcon>(l.icon), x + (static_cast<int>(l.most) * cw - is) / 2, y + (ch - is) / 2, is, theme_.palette[l.in.ink]);
                 continue;
             }
             ui.text(x, y, ch, l.text, size, theme_.palette[l.in.ink], (l.in.style & Font::kBold) != 0, static_cast<int>(l.most) * cw);
