@@ -984,13 +984,7 @@ void App::prof_panel_draw(TextBox& box, bool focused) {
 #endif
     }
     prof_gpu_check();
-    int gpu_code;
-    {
-        std::lock_guard lock(u.gpu_code->mu);
-        gpu_code = u.gpu_code->has;
-    }
-    if (gpu_code == 0 && u.kind >= ProfileRequest::kGpuTrace) u.kind = ProfileRequest::kTime;  // (another program, without the GPU's code)
-    if (gpu_code == 1 && !u.kind_chosen && u.kind < ProfileRequest::kGpuTrace) u.kind = ProfileRequest::kGpuTrace;  // (a HIP program's: its kernels, unless chosen)
+    prof_kind_default();
     // (A Python program's: what records it, as the recording will choose.)
     const std::string shown_program = prof_program();
     const bool python = shown_program.ends_with(".py") || shown_program.starts_with("-m ");
@@ -2236,6 +2230,20 @@ void App::prof_set(const std::string& what, const std::string& value) {
             if (value == kind_word(static_cast<ProfileRequest::Kind>(k))) u.kind = static_cast<ProfileRequest::Kind>(k);
     }
     ++prof_gen_;
+}
+
+// The kind to record, once whether the program has the GPU's code is known:
+// a HIP program's kernels (unless a kind was chosen), never the GPU's for
+// another program.
+void App::prof_kind_default() {
+    ProfUi& u = *profui_;
+    int gpu_code;
+    {
+        std::lock_guard lock(u.gpu_code->mu);
+        gpu_code = u.gpu_code->has;
+    }
+    if (gpu_code == 0 && u.kind >= ProfileRequest::kGpuTrace) u.kind = ProfileRequest::kTime;  // (another program, without the GPU's code)
+    if (gpu_code == 1 && !u.kind_chosen && u.kind < ProfileRequest::kGpuTrace) u.kind = ProfileRequest::kGpuTrace;  // (a HIP program's: its kernels, unless chosen)
 }
 
 bool App::prof_gpu_known() const {

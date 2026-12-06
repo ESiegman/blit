@@ -1499,7 +1499,8 @@ void App::run_script(const char* script) {
         } else if (verb == "profkind") {  // profkind[:next], what the Record row records (next: it clicked first), once whether the program has the GPU's code is known
             prof_gpu_check();
             settle_until([&] { return prof_gpu_known(); }, 30'000);
-            frame();  // (the tab drawn once it is known: a HIP program's kind, the GPU's trace, taken then)
+            prof_kind_default();  // (as the tab takes it when it is drawn: a HIP program's kind, the GPU's trace)
+            frame();
             if (arg == "next") prof_pick("kind", 1);
             std::fprintf(stderr, "profkind: %s\n", prof_kind_word().c_str());
         } else if (verb == "profrecord") {

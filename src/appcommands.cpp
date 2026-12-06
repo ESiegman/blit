@@ -687,7 +687,7 @@ void App::commands_create() {
     git("Git: Stash", "stash");
     git("Git: Pop the latest stash", "pop");
     git_named("Git: Rebase onto branch\xE2\x80\xA6", "Rebase onto branch", "rebase");
-    git_named("Git: Merge a branch into this one\xE2\x80\xA6", "Merge branch", "merge");
+    git_named("Git: Merge another branch\xE2\x80\xA6", "Merge branch", "merge");
     git_named("Git: Cherry-pick a commit\xE2\x80\xA6", "Cherry-pick commit", "pick");
     git("Git: Continue the rebase or cherry-pick", "continue");
     git_named("Git: New tag\xE2\x80\xA6", "New tag", "tag");
