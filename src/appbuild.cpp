@@ -9,6 +9,7 @@
 #include <cmath>
 
 #include "app.hpp"
+#include "pathmap.hpp"
 #include "trust.hpp"
 #include "builds.hpp"
 #include "flash.hpp"
@@ -189,10 +190,37 @@ TaskVars App::build_vars() const {
 // A file at a line and column, in a split that shows text: the one with
 // the keyboard, unless that is a terminal's (the build's output), then the
 // first that is not. Where the cursor was is somewhere to come back to.
-bool App::go_to_place(const std::string& path, u32 line, u32 col) {
+// A path printed that is not here, as the project's file (pathmap.hpp):
+// paths.map, then what was learnt this session (a guess that worked, a
+// source chosen for the debugger), then (paths.auto) a guess. "" if none.
+std::string App::path_mapped(const std::string& path) {
+    if (path.empty() || is_remote(path)) return {};
+    const std::string* rootp = panel_root();
+    const std::string root = rootp ? *rootp : default_workdir();
+    if (is_remote(root)) return {};
+    PathMap map = cfg_.path_map;
+    map.insert(map.end(), path_learned_.begin(), path_learned_.end());
+    std::string from, to;
+    const std::string got = path_remap(path, root, map, cfg_.path_auto, [](const std::string& p) { return fs_kind(p) == 1; }, &from, &to);
+    if (!got.empty() && !from.empty() && std::ranges::none_of(map, [&](const auto& m) { return m.first == from; })) path_learned_.emplace_back(from, to);
+    return got;
+}
+
+void App::path_choose(const std::string& from, const std::string& to) {
+    std::erase_if(path_learned_, [&](const auto& m) { return m.first == from; });
+    path_learned_.insert(path_learned_.begin(), {from, to});  // (before a guess)
+    path_chosen_.insert(from);
+    snap_note();  // (the session written soon)
+}
+
+bool App::go_to_place(const std::string& given, u32 line, u32 col) {
+    std::string path = given;
     if (!is_remote(path) && !SDL_GetPathInfo(path.c_str(), nullptr)) {  // (opening it would make a new, empty one)
-        notify("No file " + path, 1);
-        return false;
+        path = path_mapped(given);
+        if (path.empty()) {
+            notify("No file " + given + " (paths.map in Settings maps a folder printed to one here)", 1);
+            return false;
+        }
     }
     if (pane_->doc->term)
         for (const std::unique_ptr<Pane>& p : panes_)

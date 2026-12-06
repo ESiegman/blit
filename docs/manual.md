@@ -4076,6 +4076,75 @@ or drag it into a split of its own.
 - The tab is named after the program's title (or the shell's folder), and
   closes when the shell exits; if it exits with an error, the tab stays
   and says so.
+- A file's `name:line` a program prints is opened with Cmd+click (see
+  Building). One built elsewhere (in a container, on a build machine,
+  `/build/src/main.cpp:12`) that is not there is opened by its place in
+  the project: `paths.map` in Settings says which folder stands for which
+  (`blit.opt.paths.map["/build/src"] = "src"`, a folder of the project or a
+  whole path), and with `paths.auto` (on by default) a path that is not
+  mapped is looked for in the project by its last folders
+  (`src/main.cpp`), and the folder it was found in is mapped from then on.
+  The same mapping serves `gf` and the [debugger](#debugging).
+
+### The shell's environment
+
+A terminal's shell starts with what your login shell sets, then, each
+over those before:
+
+- the [project's environment](#language-servers) (`.blit/env`, direnv's
+  `.envrc`, mise's), `terminal.env_project`;
+- the active CMake configuration's preset's `environment` (with its
+  `inherits`, `$env{}`, `$penv{}` and `${sourceDir}`),
+  `terminal.env_preset`;
+- the project folder's `.env` (`NAME=value` lines, `export` before them,
+  `#` comments, values in `'...'` as they are and in `"..."` with `\n`
+  and `$NAME`), `terminal.env_file`;
+- the [run configuration](#run-configurations) the Run button runs: its
+  `env`, with its `envFile`, `terminal.env_run`.
+
+Each is on, and `= false` in Settings leaves it out. Tasks and runs started
+in a terminal have the project's environment and their own, as before.
+
+### Copy mode
+
+**Ctrl+\ Ctrl+N** (as in Neovim's terminal), or "Copy mode in the
+terminal" in the command search (`\tc`), stops the terminal's view where
+it is and puts a cursor on its lines, history and screen, which Vim's
+keys move; what the program writes meanwhile comes in below, the view
+staying put. The bottom row says `COPY` and where the cursor is (line of
+lines).
+
+- `h` `j` `k` `l`, `w` `b` `e` `W` `B` `E` `ge`, `0` `^` `$`, `gg` `G`,
+  `H` `M` `L`, Ctrl+U/D/B/F/Y/E, with counts; the arrows, PageUp/PageDown,
+  Home and End.
+- `v` and `V` select (by characters, by lines; `o` goes to the other
+  end), `y` copies the selection, `yy` or `Y` copies lines (`3yy`); the
+  clipboard has it, and copy mode stays.
+- `/` and `?` search down and up (with smartcase), `n` and `N` again.
+- `q`, Esc, Ctrl+C, `i` or `a` go back to the program, the view to the
+  screen. Ctrl+\ typed twice sends one Ctrl+\; Ctrl+\ then another key
+  sends both.
+
+### Pasting, sending and broadcasting
+
+- Pasting several lines into a shell that does not ask for pastes
+  bracketed (where each line would run as it comes) asks first, "Paste the
+  N lines", "Paste them as one line" (the line breaks as spaces) or
+  "Cancel". `terminal.paste_confirm = false` pastes them as they are.
+- **Send the lines to the terminal** (`\tr`) sends the lines selected in
+  the file (in Vim, Visual mode's), else the cursor's line (and the cursor
+  to the next), to the terminal that had the keyboard last, and runs them;
+  a terminal opens in the split along the bottom if none is open. The
+  keyboard stays in the file.
+- **Broadcast typing to this terminal** (`\tb`) marks the terminal in
+  front: what is typed (and pasted) in one marked terminal goes to every
+  marked one, each with ` BROADCAST ` in its top right corner. The same
+  again unmarks it. **Broadcast typing to every terminal** (`\tB`) marks
+  every shell open, and **Stop broadcasting typing** (`\tx`) unmarks them
+  all.
+- The terminals open when blit quits come back with the folder's session,
+  as shells in the folders they were in (a folder gone: the project's), in
+  the split along the bottom.
 
 ### Prompts, links and notifications
 
@@ -8918,7 +8987,8 @@ src/vscode.*       VS Code's tasks.json and launch.json read (JSON with comments
 src/trust.*        folders trusted to run another tool's files, remembered
 src/appdevdocs.cpp DevDocs' sets: listed and downloaded on request, then read offline (K, the search, their pages)
 src/htmldoc.*      the HTML reader: a page parsed with lexbor (third_party/lexbor) and written as the Docs tab's Markdown
-src/projenv.*      a project's environment: what its folder adds to a login shell there (.blit/env, direnv, mise), for its servers, debugger and kernel
+src/projenv.*      a project's environment: what its folder adds to a login shell there (.blit/env, direnv, mise), for its servers, debugger and kernel; .env files read
+src/pathmap.*      paths printed by a build elsewhere (/build/src/...) mapped to the project's: paths.map, and a guess by their last folders
 src/macapp.*       the application around blit on macOS: coming to the front (Objective-C)
 res/               blit.app: Info.plist, the icon and the script that draws it (icon.py)
 third_party/libfst/ libfst, which reads FST files (compiled in as C, for blit and the Linux agents), at the commit its config.h names

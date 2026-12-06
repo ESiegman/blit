@@ -744,3 +744,121 @@ def test_following_a_file(t):
     T = t.path("there")
     t.write("there/proj/r.log", "far away\n")
     t.check("a file on another machine", lines(t, "workdir:ssh://box%s/proj;follow:ssh://box%s/proj/r.log;frame;termwait:far away;tabsdump" % (T, T))[-1], "untitled | Follow: r.log (box)")
+
+
+def test_copy_mode(t):
+    # Copy mode (Ctrl+\ Ctrl+N, as Neovim's terminal has it): Vim's keys over
+    # the lines the terminal keeps; termdump says "copy ROW,COL" (its cursor,
+    # rows from the screen's top), "v"/"V" and what is selected. Nothing typed
+    # reaches the shell until i, a, q or Esc go back to it.
+    k = setup(t)
+    two = r"term;frame;termwait:$;text:printf 'alpha beta\ngamma delta\n';key:Return;termwait:gamma delta;termlast:$"
+    enter = "key:ctrl+\\;key:ctrl+n"
+    screen = r"$ printf 'alpha beta\ngamma delta\n'|alpha beta|gamma delta|$ @3,2 15x74"
+    t.check("Ctrl+\\ Ctrl+N: copy mode, its cursor on the terminal's", run(t, "%s;%s;termdump" % (two, enter)), screen + " copy 3,0")
+    t.check("k and w move", run(t, "%s;%s;text:k;text:k;text:w;termdump" % (two, enter)), screen + " copy 1,6")
+    t.check("v and e select, y yanks (a message on its row)", run(t, "%s;%s;text:k;text:k;text:w;text:v;text:e;termdump;text:y;termdump" % (two, enter)).split(" copy ", 1)[1], "1,6 [yanked]")
+    t.check(
+        "what was yanked pasted at the prompt once i went back to the shell",
+        run(t, "%s;%s;text:k;text:k;text:w;text:v;text:e;text:y;text:i;key:%s;termwait:$ beta;termdump" % (two, enter, k["paste"])),
+        r"$ printf 'alpha beta\ngamma delta\n'|alpha beta|gamma delta|$ beta @3,6 15x74",
+    )
+    t.check("? searches up, n again, N the other way", " ;; ".join(l.split(" copy ")[1] for l in lines(t, "%s;%s;text:?;text:gam;key:Return;termdump;text:n;termdump;text:n;termdump;text:N;termdump;text:/;text:zzz;key:Return;termdump" % (two, enter))[-5:]), "2,0 ;; 0,22 ;; 2,0 [search hit TOP, continuing at BOTTOM] ;; 0,22 [search hit BOTTOM, continuing at TOP] ;; 0,22 [Pattern not found: zzz]")
+    t.check("gg the first line, G the last, 5l along", " ;; ".join(l.split(" copy ")[1] for l in lines(t, "%s;%s;text:g;text:g;termdump;text:G;text:k;text:5;text:l;termdump" % (two, enter))[-2:]), "0,0 ;; 2,5")
+    t.check("Esc goes back to the shell", run(t, "%s;%s;key:Escape;termdump" % (two, enter)), screen)
+    t.check(
+        "what is typed in copy mode never reaches the shell",
+        run(t, "%s;%s;text:x;text:z;key:Escape;text:echo o''k;key:Return;termwait:ok;termlast:$;termdump" % (two, enter)),
+        r"$ printf 'alpha beta\ngamma delta\n'|alpha beta|gamma delta|$ echo o''k|ok|$ @5,2 15x74",
+    )
+    t.check("from the command search too", run(t, "%s;command:Copy mode in the terminal (Vim's keys over its lines);termdump" % two), screen + " copy 3,0")
+
+
+def test_a_paste_of_lines(t):
+    # Several lines pasted into a shell that has not asked for bracketed
+    # paste: asked first (Paste / as one line / Cancel); terminal.paste_confirm
+    # = false pastes at once.
+    k = setup(t)
+    two = r"term;frame;termwait:$;text:printf 'alpha beta\ngamma delta\n';key:Return;termwait:gamma delta;termlast:$"
+    yank = "key:ctrl+\\;key:ctrl+n;text:k;text:V;text:k;text:y;text:i;key:%s" % k["paste"]
+    t.check("asked first", run(t, "%s;%s;finddump" % (two, yank)), "pick [] 3 : >Paste the 2 lines Paste them as one line Cancel")
+    t.check("as one line", run(t, "%s;%s;key:Down;key:Return;termwait:$ alpha beta gamma delta;termdump" % (two, yank)), r"$ printf 'alpha beta\ngamma delta\n'|alpha beta|gamma delta|$ alpha beta gamma delta @3,24 15x74")
+    t.check("Cancel: nothing pasted", run(t, "%s;%s;key:Up;key:Return;frame;termdump" % (two, yank)), r"$ printf 'alpha beta\ngamma delta\n'|alpha beta|gamma delta|$ @3,2 15x74")
+    t.check("terminal.paste_confirm = false: pasted at once", run(t, "lua:blit.opt.terminal.paste_confirm = false;%s;%s;finddump" % (two, yank)), "closed")
+
+
+def test_typing_broadcast(t):
+    # "Broadcast typing to this terminal" on two of them: what is typed in one
+    # goes to both (termdump says "broadcast"); "Stop broadcasting typing" ends it.
+    setup(t)
+    on = "command:Broadcast typing to this terminal (or stop)"
+    both = "term;frame;termwait:$;%s;term;frame;termwait:$;%s;text:echo bo''th;key:Return;termwait:both;termlast:$" % (on, on)
+    t.check("typed into one, run in the other", run(t, both + ";command:Go to the previous tab;frame;termwait:both;termlast:$;termdump"), "$ echo bo''th|both|$ @2,2 15x74 broadcast")
+    t.check("stopped: typed into one only", run(t, both + ";command:Stop broadcasting typing;text:echo on''ly;key:Return;termwait:only;command:Go to the previous tab;frame;termdump"), "$ echo bo''th|both|$ @2,2 15x74")
+
+
+def test_lines_sent_from_a_file(t):
+    # "Send the lines to the terminal": the cursor's line (then the next), or
+    # those selected, to the terminal that last had the keyboard, and run.
+    setup(t)
+    f = t.write("work/cmds.sh", "echo sent-o''ne\necho sent-t''wo\n")
+    got = run(t, "open:%s;term;frame;termwait:$;command:Go to the previous tab;frame;command:Send the lines to the terminal;command:Send the lines to the terminal;command:Go to the next tab;frame;termwait:sent-two;termlast:$;termdump" % f)
+    t.check("each line run in the terminal", ("sent-one|" in got, "sent-two|" in got), (True, True))
+
+
+def test_the_projects_environment_in_a_shell(t):
+    # A new terminal's shell has the project's environment: the active CMake
+    # preset's "environment", the folder's .env, the run configuration's env
+    # and envFile; each turned off by its setting.
+    setup(t)
+    P = t.path("work")
+    t.write("work/.env", 'FROM_DOTENV=dot\nexport QUOTED="a b"  \n# a comment\n')
+    t.write("work/CMakePresets.json", '{"version": 3, "configurePresets": [{"name": "base", "hidden": true, "environment": {"FROM_PRESET": "base", "PRE2": "two"}},'
+            ' {"name": "dev", "inherits": "base", "binaryDir": "${sourceDir}/build/dev", "environment": {"FROM_PRESET": "pre-${presetName}"}}]}\n')
+    os.makedirs(t.env["BLIT_CACHE_DIR"], exist_ok=True)
+    with open(os.path.join(t.env["BLIT_CACHE_DIR"], "cmake-active"), "w") as f:
+        f.write("%s\tbuild/dev\n" % P)
+    t.write("work/.blit/run.json", '{"configurations": [{"name": "app", "program": "/bin/echo", "envFile": "run.env", "env": {"FROM_RUN": "run", "OVER": "env"}}]}\n')
+    t.write("work/run.env", "FROM_ENVFILE=ef\nOVER=file\n")
+    echo = 'text:echo "[$FROM_DOTENV,$QUOTED,$FROM_PRESET,$PRE2,$FROM_RUN,$FROM_ENVFILE,$OVER]";key:Return;termwait:];termlast:$;termdump'
+
+    def said(script):
+        out = lines(t, script + ";term;frame;termwait:$;" + echo)
+        m = re.findall(r"\[([^\]$]*)\]", out[-1] if out else "")
+        return m[-1] if m else out[-1:]
+
+    t.check("the preset's (what it inherits under it), .env's, the run configuration's (its envFile under its env)", said("buildsettle"), "dot,a b,pre-dev,two,run,ef,env")
+    t.check("terminal.env_file = false: not .env's", said("lua:blit.opt.terminal.env_file = false;buildsettle"), ",,pre-dev,two,run,ef,env")
+    t.check("terminal.env_preset = false: not the preset's", said("lua:blit.opt.terminal.env_preset = false;buildsettle"), "dot,a b,,,run,ef,env")
+    t.check("terminal.env_run = false: not the run configuration's", said("lua:blit.opt.terminal.env_run = false;buildsettle"), "dot,a b,pre-dev,two,,,")
+
+
+def test_paths_printed_by_a_build_elsewhere(t):
+    # Cmd+click on a path:line of a file that is not here (a build in a
+    # container printed /build/src/...): paths.map's folder, else (paths.auto)
+    # the project's file by its last folders; neither: the click is the
+    # terminal's, as on what is no place.
+    setup(t)
+    t.write("work/src/main.c", "int a;\nint b;\nint c;\n")
+    t.write("work/lib/util.c", "int u;\nint v;\n")
+    t.write("work/out.txt", "/build/src/main.c:3: error\n/opt/x/util.c:2: warning\n")
+    out = "term;frame;termwait:$;text:cat out.txt;key:Return;termwait:warning;termlast:$;"
+    place = lambda got: re.sub(r" Spaces.*", "", got)  # (the file's language and colours aside)
+    t.check("by its last folders (paths.auto)", place(run(t, out + "termclick:main.c:3;frame;statusdump")), "NORMAL src/main.c | Ln 3, Col 1")
+    t.check("by paths.map", place(run(t, 'lua:blit.opt.paths.map["/opt/x"] = "lib";' + out + "termclick:util.c:2;frame;statusdump")), "NORMAL lib/util.c | Ln 2, Col 1")
+    t.check("paths.auto = false, no map: nothing opens", run(t, "lua:blit.opt.paths.auto = false;" + out + "termclick:main.c:3;frame;statusdump"), "Terminal |")
+
+
+def test_a_login_shells_environment(t):
+    # Started from a desktop's launcher (BLIT_LOGIN_ENV=1 says so here), blit
+    # takes the environment a login shell has: its PATH, and the variables it
+    # sets that blit was not given; kept for the next start (login-env in the
+    # cache), which takes it at once. BLIT_LOGIN_ENV=0: never.
+    setup(t)
+    t.write("fake-shell", '#!/bin/sh\nwhile [ $# -gt 1 ]; do case "$1" in -c|-lc|-ic) shift; break;; esac; shift; done\nexport FROM_LOGIN=yes PATH="/opt/login/bin:$PATH"\nexec /bin/sh -c "$1"\n', mode=0o755)
+    env = {"BLIT_LOGIN_ENV": "1", "SHELL": t.path("fake-shell")}
+    echo = 'term;frame;termwait:$;text:echo "[$FROM_LOGIN ${PATH%%:*}]";key:Return;termwait:];termlast:$;termdump'
+    t.check("the login shell's variables and PATH, in what blit starts", lines(t, echo, env=env)[-1], r'$ echo "[$FROM_LOGIN ${PATH%%:*}]"|[yes /opt/login/bin]|$ @2,2 15x74')
+    with open(t.path("cache", "login-env"), "rb") as f:
+        t.check("kept for the next start", b"FROM_LOGIN=yes" in f.read().split(b"\0"), True)
+    t.check("BLIT_LOGIN_ENV=0: not taken", lines(t, echo, env=dict(env, BLIT_LOGIN_ENV="0"))[-1].split("|")[1], "[ " + os.environ.get("PATH", "").split(":")[0] + "]")

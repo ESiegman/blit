@@ -358,6 +358,11 @@ std::vector<Leaf> leader_tree() {
     cmd("th", "new, this machine", "New terminal on this machine");
     cmd("tp", "python console", "Open the Python console");
     cmd("ts", "send lines \xE2\x86\x92 python", "Send the lines to the Python console");
+    cmd("tr", "send lines \xE2\x86\x92 terminal", "Send the lines to the terminal");
+    cmd("tc", "copy mode", "Copy mode in the terminal (Vim's keys over its lines)");
+    cmd("tb", "broadcast on/off", "Broadcast typing to this terminal (or stop)");
+    cmd("tB", "broadcast to all", "Broadcast typing to every terminal");
+    cmd("tx", "stop broadcasting", "Stop broadcasting typing");
     cmd("ty", "choose python\xE2\x80\xA6", "Choose the project's Python\xE2\x80\xA6");
     cmd("tl", "lines as text", "Open the terminal's lines as text");
     cmd("tf", "follow file", "Follow the file as it grows");
