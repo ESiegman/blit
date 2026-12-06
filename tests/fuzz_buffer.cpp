@@ -6605,6 +6605,30 @@ void vim_test() {
         {"|abc", "\"adZx", "|bc"},
         // The ! operator opens the command line with the lines' range.
         {"|b\na\nc", "!j<Esc>", "|b\na\nc"},
+        // The change list, both ways: g; back and g, forward.
+        {"|a\nb\nc\nd", "x2jxggg;g;g,", "\nb\n|\nd"},
+        {"|a\nb", "xg,", "|\nb"},
+        // U: the changes on the last line changed, undone at once; again, redone; u undoes U.
+        {"|abc", "xxU", "|abc"},
+        {"|abc", "xxUU", "|c"},
+        {"|ab\ncd", "xjxkU", "b\n|cd"},
+        // Forced motions: v makes a linewise motion characterwise (exclusive) and swaps inclusive and exclusive; V makes it linewise; CTRL-V a block.
+        {"|abc\ndef", "dvj", "|def"},
+        {"|abc def", "dve", "|c def"},
+        {"a|bc def\nx", "dVw", "|x"},
+        {"|abc\ndef", "d<C-v>j", "|bc\nef"},
+        {"|abc\ndef", "y<C-v>jP", "|aabc\nddef"},
+        // CTRL-A and CTRL-X on what is selected; g CTRL-A counting up.
+        {"|1 1\n1 1\n1 1", "VG<C-a>", "|2 1\n2 1\n2 1"},
+        {"|0\n0\n0", "VGg<C-a>", "|1\n2\n3"},
+        {"|1 1\n1 1", "w<C-v>j<C-a>", "1 |2\n1 2"},
+        {"a |5 5\n5 5", "vj<C-x>", "a |4 5\n4 5"},
+        {"|9\nx\n9", "VG3g<C-x>", "|6\nx\n3"},
+        // \%V: inside the last selection.
+        {"|foo foo foo", "wve<Esc>:s/\\%Vfoo/x/<CR>", "|foo x foo"},
+        {"|a\na\na", "jV<Esc>:%s/\\%Va/b/<CR>", "a\n|b\na"},
+        {"foo |foo foo", "ve<Esc>gg/\\%Vfoo<CR>", "foo |foo foo"},
+        {"|foo foo", "/\\%Vfoo<CR>", "|foo foo"},
     };
     int wrong = 0;
     for (const Case& c : cases) {
