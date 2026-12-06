@@ -1757,6 +1757,32 @@ struct ScriptApi {
         return 1;
     }
     // blit.build.tasks() -> the Build tab's tasks ({system, name, cmd, cwd, default, kind, long, program, args, adapter, request, before, foreign} each).
+    // blit.build.compile_command(path): the command a C or C++ file is
+    // compiled with (from the compile database; a header's, through its
+    // context): its words, with dir, source (the file it compiles) and
+    // header; nil and why for none.
+    static int build_compile_command(lua_State* L) {
+        App& a = app(L);
+        App::CppCommand c;
+        std::string why;
+        if (!a.cpp_command(full_path(std::string(luaL_checkstring(L, 1))), &c, &why, true)) {
+            lua_pushnil(L);
+            lua_pushstring(L, why.c_str());
+            return 2;
+        }
+        lua_createtable(L, static_cast<int>(c.words.size()), 3);
+        for (size_t i = 0; i < c.words.size(); ++i) {
+            lua_pushstring(L, c.words[i].c_str());
+            lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+        }
+        lua_pushstring(L, c.dir.c_str());
+        lua_setfield(L, -2, "dir");
+        lua_pushstring(L, c.source.c_str());
+        lua_setfield(L, -2, "source");
+        lua_pushboolean(L, c.header);
+        lua_setfield(L, -2, "header");
+        return 1;
+    }
     static int build_list_tasks(lua_State* L) {
         const std::vector<BuildTask> tasks = app(L).build_tasks();
         lua_createtable(L, static_cast<int>(tasks.size()), 0);
@@ -3281,7 +3307,7 @@ const luaL_Reg kFs[] = {{"list", api<ScriptApi::fs_list>},   {"exists", api<Scri
                         {"write", api<ScriptApi::fs_write>}, {"mkdir", api<ScriptApi::fs_mkdir>},   {nullptr, nullptr}};
 const luaL_Reg kBuild[] = {{"add", api<ScriptApi::build_add>},           {"remove", api<ScriptApi::build_remove>}, {"systems", api<ScriptApi::build_list_systems>},
                            {"tasks", api<ScriptApi::build_list_tasks>},  {"run", api<ScriptApi::build_run>},       {"matcher", api<ScriptApi::build_matcher>},
-                           {nullptr, nullptr}};
+                           {"compile_command", api<ScriptApi::build_compile_command>}, {nullptr, nullptr}};
 const luaL_Reg kTests[] = {{"add", api<ScriptApi::tests_add>}, {"remove", api<ScriptApi::tests_remove>}, {"runners", api<ScriptApi::tests_runners>}, {nullptr, nullptr}};
 const luaL_Reg kProject[] = {{"add", api<ScriptApi::project_add>}, {"remove", api<ScriptApi::project_remove>}, {nullptr, nullptr}};
 const luaL_Reg kPanel[] = {{"add", api<ScriptApi::panel_add>},         {"set", api<ScriptApi::panel_set>},           {"refresh", api<ScriptApi::panel_refresh>},

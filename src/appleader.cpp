@@ -213,6 +213,33 @@ std::vector<Leaf> leader_tree() {
     cmd("cz", "fold / unfold", "Fold or unfold the block at the cursor");
     cmd("cL", "restart LSP", "Restart the language server");
     cmd("cl", "LSP log", "Show the language server's log");
+    cmd("cv", "rename, each edit shown", "Rename the symbol, showing each edit\xE2\x80\xA6");
+    cmd("cx", "refactor\xE2\x80\xA6", "Refactor\xE2\x80\xA6");
+
+    group("C", "c / c++");
+    cmd("Cc", "compile this file", "Compile this file");
+    cmd("Cm", "compile command", "Show this file's compile command");
+    cmd("Ch", "header's context\xE2\x80\xA6", "Choose the header's context\xE2\x80\xA6");
+    cmd("Cd", "defines\xE2\x80\xA6", "Choose the preprocessor defines\xE2\x80\xA6");
+    cmd("Ce", "expand macro", "Expand the macro here");
+    cmd("Cl", "struct layout", "Show the struct's layout");
+    cmd("Cw", "who includes this", "Show who includes this file");
+    cmd("Ct", "include tree", "Show the file's include tree");
+    cmd("Ca", "add #include", "Add the missing #include");
+    cmd("Cu", "remove unused #includes", "Remove the unused #includes");
+    cmd("Co", "overload candidates", "Show the overload's candidates");
+    cmd("Cf", "compiler's fix", "Apply the compiler's fix");
+    cmd("Cr", "raw output line", "Show the problem's line in the build output");
+    cmd("Cx", "two compilers' asm\xE2\x80\xA6", "Compare two compilers' assembly\xE2\x80\xA6");
+    cmd("Cs", "undefined symbol's library", "Find the library that defines the undefined symbol");
+    cmd("Ci", "inspect ELF", "Inspect an ELF file");
+    cmd("CI", "compare sizes\xE2\x80\xA6", "Compare two builds' sizes\xE2\x80\xA6");
+    cmd("Ck", "CMake cache", "Show CMake's cache");
+    cmd("Cv", "CMake variable", "Show the CMake variable's value");
+    cmd("Cg", "generator expression", "Work out the generator expression");
+    cmd("CT", "CMake targets", "Show the CMake targets and their sources");
+    cmd("CA", "add to target\xE2\x80\xA6", "Add this file to a CMake target\xE2\x80\xA6");
+    cmd("Cn", "Conan install", "Install the Conan dependencies");
 
     group("r", "run / build");
     cmd("rb", "build", "Run the build task");
@@ -391,6 +418,7 @@ std::vector<Leaf> leader_tree() {
     cmd("xN", "network log", "Show the network log");
     cmd("xl", "language servers", "Show the language servers");
     cmd("xf", "files not read", "Show the files the language servers could not read");
+    cmd("xb", "merge build + LSP", "Merge the build's and the language servers' problems, or keep them apart");
 
     group("p", "profile");
     cmd("pr", "record", "Record a profile of the Profile tab's program");

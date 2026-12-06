@@ -25,6 +25,7 @@ struct ResultsTab {
     std::vector<ResultHit> hits;  // those left, in the order found
     bool can_replace = false;
     ResultReplace replace;
+    std::shared_ptr<LspWorkspaceEdit> edit;  // (a rename's: its edits, each hit one of them by its tag)
     bool editing = false;
     bool pending_d = false;  // (d typed: a second drops the hit)
     std::vector<std::string> files;  // in full, by their order in the tab
@@ -147,6 +148,21 @@ void App::results_show(const std::string& title, std::vector<ResultHit> hits, co
     const size_t n = t->hits.size(), files = t->files.size();
     notify(std::to_string(n) + (n == 1 ? " hit in " : " hits in ") + std::to_string(files) + (files == 1 ? " file" : " files") +
            (t->can_replace ? ": dd drops one, \"Replace in the hits left\" replaces the rest" : ": dd drops one"));
+}
+
+void App::results_show_edit(const std::string& title, std::vector<ResultHit> hits, std::shared_ptr<LspWorkspaceEdit> edit) {
+    auto t = std::make_shared<ResultsTab>();
+    t->title = title;
+    t->hits = std::move(hits);
+    t->edit = std::move(edit);
+    u64& id = results_tabs_[title];
+    Doc* d = debug_tab(id, title.c_str());
+    d->results = t;
+    d->read_only = true;
+    results_fill(*d, 0);
+    const size_t n = t->hits.size(), files = t->files.size();
+    notify(std::to_string(n) + (n == 1 ? " edit in " : " edits in ") + std::to_string(files) + (files == 1 ? " file" : " files") +
+           ": dd drops one, \"Replace in the hits left\" makes the rest");
 }
 
 // The tab's text, made from the hits left: a heading for each file (its
@@ -322,6 +338,23 @@ void App::results_replace() {
     Doc* d = pane_->doc;
     if (!d || !d->results) return notify("No results tab in front");
     ResultsTab& t = *d->results;
+    if (t.edit) {  // (a rename's: the edits left made)
+        LspWorkspaceEdit e;
+        e.utf16 = t.edit->utf16;
+        for (const LspFileEdit& f : t.edit->files) {
+            LspFileEdit keep{f.path, {}};
+            for (size_t k = 0; k < f.edits.size(); ++k)
+                if (std::ranges::any_of(t.hits, [&](const ResultHit& h) { return h.path == f.path && h.tag == k; })) keep.edits.push_back(f.edits[k]);
+            if (!keep.edits.empty()) e.files.push_back(std::move(keep));
+        }
+        if (e.empty()) return notify("No edits left to make");
+        std::string said;
+        lsp_apply(e, &said);
+        t.edit.reset();
+        t.hits.clear();
+        results_fill(*d, 0);
+        return notify("Renamed: " + said);
+    }
     if (!t.can_replace) return notify("These results have nothing to replace with: search in files with \"Replace with\" there, then open them as a tab");
     if (t.editing && d->ed.modified()) return notify("The tab has changes of its own: save them, or stop editing it, first");
     std::map<std::string, std::vector<u32>> lines;
