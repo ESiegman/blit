@@ -1625,15 +1625,19 @@ struct ProfileJob::Impl {
         else
             // (Tachyon and py-spy read the program's memory, which on a Mac only
             // root may: there cProfile, unless root. BLIT_PY_PROFILER=tachyon,
-            // py-spy or cprofile chooses.)
+            // py-spy or cprofile chooses. py-spy records the native frames too
+            // (a C extension's, between the Python ones) where it can: on
+            // Linux, x86-64 and ARM64; never on a Mac. BLIT_PY_SPY_NATIVE=0
+            // leaves them out.)
             sh += "tachyon=1; pyspy=1; [ \"$(uname)\" = Darwin ] && [ \"$(id -u)\" != 0 ] && tachyon= && pyspy=\n"
+                  "native=; [ \"$(uname)\" = Linux ] && case $(uname -m) in x86_64|aarch64) native=--native ;; esac; [ \"${BLIT_PY_SPY_NATIVE:-1}\" = 0 ] && native=\n"
                   "case \"${BLIT_PY_PROFILER:-}\" in py-spy) tachyon= pyspy=1 ;; tachyon) tachyon=1 pyspy= ;; cprofile) tachyon= pyspy= ;; esac\n"
                   "if [ -n \"$tachyon\" ] && " + py + " -c 'import sys, profiling.sampling; sys.exit(sys.version_info < (3, 15))' 2>/dev/null; then\n"
                   "  echo Tachyon > \"$out.tool\"\n"
                   "  exec " + py + " -m profiling.sampling run -r " + freq + " --pstats -o \"$out.pstats\" \"$@\"\n"
                   "elif [ -n \"$pyspy\" ] && command -v py-spy >/dev/null 2>&1; then\n"
                   "  echo py-spy > \"$out.tool\"\n"
-                  "  exec py-spy record --subprocesses -r " + freq + " --format speedscope -o \"$out.json\" -- " + py + " \"$@\"\n"
+                  "  exec py-spy record --subprocesses $native -r " + freq + " --format speedscope -o \"$out.json\" -- " + py + " \"$@\"\n"
                   "else\n"
                   "  echo cProfile > \"$out.tool\"\n"
                   "  exec " + py + " -m cProfile -o \"$out.pstats\" \"$@\"\n"
