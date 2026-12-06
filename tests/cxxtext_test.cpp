@@ -1,0 +1,257 @@
+// C and C++ text (cxxtext.hpp): the standard library's types shortened, an
+// overload's candidates, the compilers' fixes, commands made into a compile
+// alone and a header's, #include lines, macros expanded a step at a time,
+// Clang's record layouts with their holes, CMake's cache and generator
+// expressions and a source added to a target, compiler caches' counts, nm's
+// symbols and the linkers' undefined references.
+#include <cstdio>
+#include <string>
+
+#include "cxxtext.hpp"
+
+using namespace blit;
+
+static int failed = 0;
+
+static void check(const char* what, const std::string& got, const std::string& want) {
+    if (got == want) return;
+    std::printf("FAIL: %s\n    expected %s\n    got      %s\n", what, want.c_str(), got.c_str());
+    ++failed;
+}
+
+static std::string joined(const std::vector<std::string>& w) {
+    std::string out;
+    for (const std::string& s : w) out += (out.empty() ? "" : " ") + s;
+    return out;
+}
+
+static void types() {
+    check("libstdc++'s string", short_type_names("'std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >'"), "'std::string'");
+    check("a vector of them", short_type_names("std::vector<std::__cxx11::basic_string<char>, std::allocator<std::__cxx11::basic_string<char> > >"), "std::vector<std::string>");
+    check("libc++'s map",
+          short_type_names("std::__1::map<std::__1::basic_string<char, std::__1::char_traits<char>, std::__1::allocator<char>>, int, std::__1::less<std::__1::basic_string<char>>, std::__1::allocator<std::__1::pair<const std::__1::basic_string<char>, int>>>"),
+          "std::map<std::string, int>");
+    check("unordered_map's hash and equal_to", short_type_names("std::unordered_map<int, double, std::hash<int>, std::equal_to<int>, std::allocator<std::pair<const int, double> > >"), "std::unordered_map<int, double>");
+    check("unique_ptr's deleter", short_type_names("std::unique_ptr<Widget, std::default_delete<Widget> >"), "std::unique_ptr<Widget>");
+    check("a deleter of one's own stays", short_type_names("std::unique_ptr<FILE, Closer>"), "std::unique_ptr<FILE, Closer>");
+    check("streams", short_type_names("std::basic_ostream<char, std::char_traits<char> >& and std::basic_string<wchar_t>"), "std::ostream& and std::wstring");
+    check("an operator's < left alone", short_type_names("bool operator<(const A&, const A&)"), "bool operator<(const A&, const A&)");
+    check("a comparison in words left alone", short_type_names("if a < b and c > d"), "if a < b and c > d");
+    check("in GCC's [with ...]", short_type_names("void f(T) [with T = std::vector<int, std::allocator<int> >]"), "void f(T) [with T = std::vector<int>]");
+    check("std::stack's deque", short_type_names("std::stack<int, std::deque<int, std::allocator<int> > >"), "std::stack<int>");
+    check("instantiation", std::to_string(instantiation_note("required from here")) + std::to_string(instantiation_note("in instantiation of function template specialization 'f<int>' requested here")) +
+                               std::to_string(instantiation_note("declared here")),
+          "110");
+}
+
+static void candidates() {
+    std::vector<BuildNote> gcc = {
+        {"/p/a.cpp", 8, 9, "there are 2 candidates"},
+        {"/p/a.cpp", 4, 6, "candidate 1: 'void take(int)'"},
+        {"/p/a.cpp", 4, 11, "no known conversion for argument 1 from 'std::map<std::__cxx11::basic_string<char>, int>' to 'int'"},
+        {"/p/a.cpp", 5, 6, "candidate 2: 'void take(int, int)'"},
+        {"/p/a.cpp", 5, 6, "candidate expects 2 arguments, 1 provided"},
+        {"/p/a.cpp", 6, 24, "candidate: 'template<class T> void k(T, T)'"},
+        {"/p/a.cpp", 6, 24, "template argument deduction/substitution failed:"},
+        {"/p/a.cpp", 7, 13, "deduced conflicting types for parameter 'T' ('int' and 'double')"},
+    };
+    std::string got;
+    for (const OverloadCandidate& c : overload_candidates(gcc)) got += c.signature + " @" + std::to_string(c.line) + " : " + c.why + " | ";
+    check("GCC's candidates", got,
+          "void take(int) @4 : no known conversion for argument 1 from 'std::map<std::string, int>' to 'int' | void take(int, int) @5 : candidate expects 2 arguments, 1 provided | "
+          "template<class T> void k(T, T) @6 : template argument deduction/substitution failed; deduced conflicting types for parameter 'T' ('int' and 'double') | ");
+    std::vector<BuildNote> clang = {
+        {"/p/a.cpp", 4, 6, "candidate function not viable: no known conversion from 'int *' to 'int' for 1st argument"},
+        {"/p/a.cpp", 5, 6, "candidate function not viable: requires 2 arguments, but 1 was provided"},
+    };
+    got.clear();
+    for (const OverloadCandidate& c : overload_candidates(clang, [](const std::string&, u32 line) { return line == 4 ? std::string("void take(int);") : std::string("void take(int, int) {"); }))
+        got += c.signature + " : " + c.why + " | ";
+    check("Clang's: the signature from its line", got, "void take(int) : no known conversion from 'int *' to 'int' for 1st argument | void take(int, int) : requires 2 arguments, but 1 was provided | ");
+}
+
+static void fixits() {
+    BuildFix f;
+    const bool ok = parse_fixit("fix-it:\"fx.cpp\":{6:1-6:1}:\"#include <string>\\n\"", &f);
+    check("a fix-it", std::to_string(ok) + " " + f.path + " " + std::to_string(f.l0) + ":" + std::to_string(f.c0) + "-" +
+                          std::to_string(f.l1) + ":" + std::to_string(f.c1) + " [" + f.text + "]",
+          "1 fx.cpp 6:1-6:1 [#include <string>\n]");
+    const bool ok2 = parse_fixit("fix-it:\"a \\\"b\\\".c\":{1:2-1:5}:\"x\\\\y\\101\"", &f);
+    check("escapes", std::to_string(ok2) + " " + f.path + " [" + f.text + "]", "1 a \"b\".c [x\\yA]");
+    check("not one", std::to_string(parse_fixit("fix-it:\"a.c\":{1:2}:\"x\"", &f)), "0");
+}
+
+static void commands() {
+    check("compile only", joined(compile_only_command({"/usr/bin/c++", "-DX=1", "-Iinc", "-MD", "-MT", "obj.o", "-MF", "obj.o.d", "-o", "CMakeFiles/a.dir/a.cpp.o", "-c", "/p/a.cpp"}, {"-fdiagnostics-parseable-fixits"})),
+          "/usr/bin/c++ -DX=1 -Iinc -c -fdiagnostics-parseable-fixits -o /dev/null /p/a.cpp");
+    check("one with no -c given it", joined(compile_only_command({"cc", "-O2", "a.c"})), "cc -c -O2 -o /dev/null a.c");
+    check("a header's from a source's", joined(header_command({"c++", "-Iinc", "-c", "/p/src/a.cpp", "-o", "a.o"}, "/p/src/a.cpp", "/p/inc/a.hpp")), "c++ -Iinc -x c++-header /p/inc/a.hpp");
+    check("a C source's", joined(header_command({"cc", "-c", "a.c"}, "/p/a.c", "/p/a.h")), "cc -x c-header /p/a.h");
+    check("include folders", joined(include_dirs({"c++", "-I", "inc", "-isystem/opt/x", "-iquote", "q", "-I/abs"}, "/p")), "/p/q /p/inc /abs /opt/x");
+    check("a command as a line", command_line({"c++", "-DNAME=\"a b\"", "a.cpp"}), "c++ '-DNAME=\"a b\"' a.cpp");
+}
+
+static void includes() {
+    std::string got;
+    for (const IncludeLine& i : include_lines("#include <vector>\n  #  include \"a/b.h\" // x\n/* #include \"no.h\"\n*/\n#import <Foundation/Foundation.h>\n#define X <y>\n#include_next <z.h>\n"))
+        got += (i.angled ? "<" : "\"") + i.name + "@" + std::to_string(i.line) + " ";
+    check("include lines", got, "<vector@0 \"a/b.h@1 <Foundation/Foundation.h@4 <z.h@6 ");
+}
+
+static void macros() {
+    const auto defs = read_defines("#define SQUARE(x) ((x) * (x))\n#define TWICE(x) (2 * SQUARE(x))\n#define N 3\n#define STR(a) #a\n#define CAT(a, b) a ## b\n#define LOG(fmt, ...) printf(fmt, __VA_ARGS__)\n#define LONG(a) \\\n  (a + 1)\n");
+    check("definitions read", std::to_string(defs.size()) + " " + defs.at("LONG").body, "7 (a + 1)");
+    bool changed = false;
+    std::string s = "TWICE(N + 1)";
+    s = expand_once(s, defs, &changed);
+    check("one step", s + " " + std::to_string(changed), "(2 * SQUARE(N + 1)) 1");
+    s = expand_once(s, defs, &changed);
+    check("two", s, "(2 * ((N + 1) * (N + 1)))");
+    s = expand_once(s, defs, &changed);
+    check("three", s, "(2 * ((3 + 1) * (3 + 1)))");
+    expand_once(s, defs, &changed);
+    check("then nothing", std::to_string(changed), "0");
+    check("# and ##", expand_once("STR(a \"b\") CAT(x, 1)", defs, &changed), "\"a \\\"b\\\"\" x1");
+    check("variadic", expand_once("LOG(\"%d %d\", 1, 2)", defs, &changed), "printf(\"%d %d\", 1, 2)");
+    check("a name in a string is not one", expand_once("\"N\" N2 N", defs, &changed), "\"N\" N2 3");
+    std::string name;
+    size_t b = 0, e = 0;
+    const std::string line = "  int v = TWICE(f(1, 2)) + 1;";
+    const bool at = macro_call_at(line, 12, &name, &b, &e);
+    check("the call at the cursor", std::to_string(at) + " " + name + " " + line.substr(b, e - b), "1 TWICE TWICE(f(1, 2))");
+}
+
+static const char* kLayout = R"(
+*** Dumping AST Record Layout
+         0 | struct In
+         0 |   char x
+         4 |   int y
+           | [sizeof=8, align=4]
+
+*** Dumping AST Record Layout
+         0 | struct S
+         0 |   char a
+         4 |   int b
+         8 |   char c
+        12 |   struct In in
+        12 |     char x
+        16 |     int y
+    20:0-2 |   unsigned int f1
+    20:3-7 |   unsigned int f2
+        24 |   double d
+           | [sizeof=32, align=8]
+
+*** Dumping AST Record Layout
+         0 | struct Base
+         0 |   (Base vtable pointer)
+         8 |   int k
+           | [sizeof=16, dsize=12, align=8,
+           |  nvsize=12, nvalign=8]
+
+*** Dumping AST Record Layout
+         0 | struct E (empty)
+           | [sizeof=1, dsize=1, align=1,
+           |  nvsize=1, nvalign=1]
+
+*** Dumping AST Record Layout
+         0 | struct D
+         0 |   struct Base (primary base)
+         0 |     (Base vtable pointer)
+         8 |     int k
+         0 |   struct E (base) (empty)
+        12 |   char c
+        16 |   double d
+        24 |   _Bool f
+        25 |   char[3] buf
+        32 |   int * p
+           | [sizeof=40, dsize=40, align=8,
+           |  nvsize=40, nvalign=8]
+)";
+
+static std::string rows_of(const RecordLayout& r) {
+    std::string out = r.kind + " " + r.name + " " + std::to_string(r.size) + "/" + std::to_string(r.align) + ":";
+    for (const LayoutRow& x : r.rows) {
+        if (x.depth) continue;
+        out += " " + std::to_string(x.offset) + (x.padding ? "+" + std::to_string(x.size) + " hole" : (x.bit_from >= 0 ? "." + std::to_string(x.bit_from) : "") + "+" + std::to_string(x.size) + " " + x.name);
+    }
+    return out + " pad " + std::to_string(r.padding());
+}
+
+static void layouts() {
+    const std::vector<RecordLayout> l = read_record_layouts(kLayout);
+    check("records", std::to_string(l.size()), "5");
+    if (l.size() < 5) return;
+    check("a C struct's holes", rows_of(l[1]), "struct S 32/8: 0+1 a 1+3 hole 4+4 b 8+1 c 9+3 hole 12+8 in 20.0+0 f1 20.3+0 f2 21+3 hole 24+8 d pad 9");
+    check("a class with bases (one in the other's tail)", rows_of(l[4]), "struct D 40/8: 0+12  0+0  12+1 c 13+3 hole 16+8 d 24+1 f 25+3 buf 28+4 hole 32+8 p pad 7");
+    check("an empty one's name", l[3].name, "E");
+}
+
+static void cmake() {
+    const auto cache = read_cmake_cache("# comment\n//Build type\nCMAKE_BUILD_TYPE:STRING=Debug\n//No help, variable specified on the command line.\nWITH_X:BOOL=ON\nCMAKE_CXX_COMPILER-ADVANCED:INTERNAL=1\n//CXX compiler\nCMAKE_CXX_COMPILER:FILEPATH=/usr/bin/c++\nCMAKE_HOME_DIRECTORY:INTERNAL=/p\n");
+    std::string got;
+    for (const CacheEntry& e : cache) got += e.name + "=" + e.value + ":" + e.type + (e.advanced ? " adv" : "") + (e.internal ? " int" : "") + " (" + e.help + ") | ";
+    check("the cache", got, "CMAKE_BUILD_TYPE=Debug:STRING (Build type) | WITH_X=ON:BOOL (No help, variable specified on the command line.) | CMAKE_CXX_COMPILER=/usr/bin/c++:FILEPATH adv (CXX compiler) | CMAKE_HOME_DIRECTORY=/p:INTERNAL int () | ");
+    std::string text = "A:BOOL=ON\r\nB:STRING=x\n";
+    check("a value set", std::to_string(cmake_cache_set(&text, "B", "y z")) + text, "1A:BOOL=ON\r\nB:STRING=y z\n");
+    GenexContext c;
+    c.config = "Debug";
+    c.platform = "Linux";
+    c.property = [](std::string_view t, std::string_view p) -> std::optional<std::string> {
+        if (t == "app" && p == "CXX_STANDARD") return std::string("20");
+        return std::nullopt;
+    };
+    bool complete = true;
+    const std::string flags = eval_genex("-O$<IF:$<CONFIG:Debug,RelWithDebInfo>,0,2> $<$<CONFIG:Release>:-DNDEBUG>$<$<BOOL:ON>:-g>", c, &complete);
+    check("$<CONFIG>", flags + " " + std::to_string(complete), "-O0 -g 1");
+    check("properties and strings", eval_genex("$<TARGET_PROPERTY:app,CXX_STANDARD> $<UPPER_CASE:$<PLATFORM_ID>> $<STREQUAL:a,a>$<AND:1,$<NOT:0>>", c, &complete), "20 LINUX 11");
+    complete = true;
+    const std::string file = eval_genex("$<TARGET_FILE:app>/x", c, &complete);
+    check("what it cannot: left, and said", file + " " + std::to_string(complete), "$<TARGET_FILE:app>/x 0");
+    check("a variable at the cursor", cmake_variable_at("  set(X ${PROJECT_SOURCE_DIR}/a)", 14) + " " + cmake_variable_at("if(WITH_X)", 5), "PROJECT_SOURCE_DIR WITH_X");
+    std::string lists = "project(p)\nadd_executable(app\n    src/main.cpp\n    src/util.cpp\n)\nadd_library(core STATIC core.cpp) # one line\nadd_library(fmt::fmt ALIAS fmt)\n";
+    std::string why;
+    bool added = cmake_add_source(&lists, "app", "src/new.cpp", &why);
+    check("on a line of its own", std::to_string(added) + "\n" + lists,
+          "1\nproject(p)\nadd_executable(app\n    src/main.cpp\n    src/util.cpp\n    src/new.cpp\n)\nadd_library(core STATIC core.cpp) # one line\nadd_library(fmt::fmt ALIAS fmt)\n");
+    added = cmake_add_source(&lists, "core", "extra.cpp", &why);
+    check("on its line", std::to_string(added) + " " + lists.substr(lists.find("add_library(core"), lists.find("\n", lists.find("add_library(core")) - lists.find("add_library(core")), "1 add_library(core STATIC core.cpp extra.cpp) # one line");
+    added = cmake_add_source(&lists, "core", "extra.cpp", &why);
+    check("twice: said", std::to_string(added) + " " + why, "0 extra.cpp is already one of core's sources");
+    added = cmake_add_source(&lists, "fmt::fmt", "x.cpp", &why);
+    check("an alias", std::to_string(added) + " " + why, "0 fmt::fmt is an alias: it has no sources of its own");
+    added = cmake_add_source(&lists, "nope", "x.cpp", &why);
+    check("none", std::to_string(added) + " " + why, "0 No add_executable, add_library or target_sources for nope in this CMakeLists.txt");
+    std::string ts = "add_executable(app main.cpp)\ntarget_sources(app PRIVATE\n  a.cpp\n  b.cpp)\n";
+    added = cmake_add_source(&ts, "app", "c.cpp", &why);
+    check("target_sources, its ')' on the last line", std::to_string(added) + "\n" + ts, "1\nadd_executable(app main.cpp)\ntarget_sources(app PRIVATE\n  a.cpp\n  b.cpp\n  c.cpp\n)\n");
+}
+
+static void tools() {
+    CompilerCacheStats s = read_cache_stats("direct_cache_hit\t4\npreprocessed_cache_hit\t1\ncache_miss\t6\nfiles_in_cache\t9\n");
+    check("ccache --print-stats", std::to_string(s.known) + " " + std::to_string(s.hits) + "/" + std::to_string(s.misses), "1 5/6");
+    s = read_cache_stats("Cacheable calls:   10 / 12 (83.33%)\n  Hits:             4 / 10 (40.00%)\n    Direct:         4 /  4 (100.0%)\n  Misses:           6 / 10 (60.00%)\nLocal storage:\n  Hits:  9 / 9\n");
+    check("ccache -s", std::to_string(s.hits) + "/" + std::to_string(s.misses), "4/6");
+    s = read_cache_stats("Compile requests                     12\nCache hits                            7\nCache misses                          5\n");
+    check("sccache", std::to_string(s.hits) + "/" + std::to_string(s.misses), "7/5");
+    std::string got;
+    for (const NmSymbol& n : read_nm_defined("libu.a:util.o:0000000000000000 T helper(int)\nlibu.a:util.o:                 U puts\nmain.o: 0000000000000010 0000000000000020 T main\n0000000000001000 D table\n"))
+        got += n.file + "|" + n.kind + "|" + n.name + "|" + std::to_string(n.size) + " ";
+    check("nm's defined symbols", got, "libu.a:util.o|T|helper(int)|0 main.o|T|main|32 |D|table|0 ");
+    check("ld's undefined reference", undefined_symbol("undefined reference to `helper(int)'"), "helper(int)");
+    check("lld's and Apple's", undefined_symbol("undefined symbol: helper(int)") + " " + undefined_symbol("undefined symbol: _helper (referenced from _main in a.o)"), "helper(int) helper");
+}
+
+int main() {
+    types();
+    candidates();
+    fixits();
+    commands();
+    includes();
+    macros();
+    layouts();
+    cmake();
+    tools();
+    if (failed) std::printf("%d failed\n", failed);
+    else std::printf("ok\n");
+    return failed ? 1 : 0;
+}

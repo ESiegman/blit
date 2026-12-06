@@ -201,7 +201,7 @@ target_link_libraries(blit_harfbuzz PRIVATE Threads::Threads)
 set_target_properties(blit_harfbuzz PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF INTERPROCEDURAL_OPTIMIZATION_DEBUG OFF INTERPROCEDURAL_OPTIMIZATION_RELEASE OFF)
 
 # Text storage, editing and settings: no SDL, no GPU.
-add_library(blit_core STATIC src/buffer.cpp src/missing.cpp src/editor.cpp src/undo.cpp src/paste.cpp src/calc.cpp src/encoding.cpp src/hexrows.cpp src/config.cpp src/vim.cpp src/regex.cpp src/fuzzy.cpp src/finder.cpp src/filewatch.cpp src/keymap.cpp src/job.cpp src/threads.cpp src/buildscan.cpp src/buildvalidation.cpp src/buildmatch.cpp src/buildtools.cpp src/buildtests.cpp src/buildprogress.cpp src/buildread.cpp src/remarks.cpp src/memview.cpp src/dot.cpp src/vcpkgstate.cpp)
+add_library(blit_core STATIC src/cxxtext.cpp src/buffer.cpp src/missing.cpp src/editor.cpp src/undo.cpp src/paste.cpp src/calc.cpp src/encoding.cpp src/hexrows.cpp src/config.cpp src/vim.cpp src/regex.cpp src/fuzzy.cpp src/finder.cpp src/filewatch.cpp src/keymap.cpp src/job.cpp src/threads.cpp src/buildscan.cpp src/buildvalidation.cpp src/buildmatch.cpp src/buildtools.cpp src/buildtests.cpp src/buildprogress.cpp src/buildread.cpp src/remarks.cpp src/memview.cpp src/dot.cpp src/vcpkgstate.cpp)
 # MATLAB (milestone 25): its .m files, the MATLAB here, its errors in a run's output.
 target_sources(blit_core PRIVATE src/matlab.cpp src/buildmatlab.cpp)
 target_include_directories(blit_core PUBLIC src)
@@ -606,6 +606,10 @@ if(BLIT_DEV)
   target_link_libraries(blit_rtos_test PRIVATE blit_core)
   add_test(NAME rtos COMMAND blit_rtos_test)
   add_test(NAME ioc COMMAND blit_ioc_test ${CMAKE_SOURCE_DIR}/tests/stm32)
+  # C and C++ text: types shortened, candidates, fix-its, layouts, macros, CMake's cache and genexes (src/cxxtext.hpp).
+  add_executable(blit_cxxtext_test tests/cxxtext_test.cpp)
+  target_link_libraries(blit_cxxtext_test PRIVATE blit_core)
+  add_test(NAME cxxtext COMMAND blit_cxxtext_test)
 
   enable_testing()
   add_test(NAME fuzz COMMAND blit_fuzz 100 600)

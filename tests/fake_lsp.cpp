@@ -52,6 +52,8 @@
 //               changed, as pyright does (more than one: each; none given:
 //               "fake.level")
 // --configured FILE  add a line to FILE for each answer: "NAME = value"
+// --heard FILE add a line to FILE for each workspace/didChangeConfiguration:
+//               its settings as JSON (clangd's compilationDatabaseChanges)
 // --started FILE  write to FILE the arguments it was started with (one a
 //               line), then its initializationOptions
 // --log         once initialized, a line on its error output and a
@@ -167,6 +169,7 @@ std::string watch_log;   // --watch
 std::vector<std::string> sections;  // --section (none given: "fake.level")
 std::string configured_log;        // --configured
 std::string started_log;           // --started
+std::string heard_log;             // --heard
 
 struct Document {
     std::string text;
@@ -1475,6 +1478,7 @@ int main(int argc, char** argv) {
         else if (a == "--section" && i + 1 < argc) sections.push_back(argv[++i]);
         else if (a == "--configured" && i + 1 < argc) configured_log = argv[++i];
         else if (a == "--started" && i + 1 < argc) started_log = argv[++i];
+        else if (a == "--heard" && i + 1 < argc) heard_log = argv[++i];
     }
     if (close_input_ms > 0 || index_ms >= 0) setvbuf(stdin, nullptr, _IONBF, 0);  // (what has come is all read: poll() says when more has)
     const std::vector<std::string> rest_args(argv + 1, argv + argc);
@@ -1492,6 +1496,13 @@ int main(int argc, char** argv) {
                 for (const std::string& w : rest_args) std::fprintf(f, "%s\n", w.c_str());
                 std::string o;
                 json::dump(o, params["initializationOptions"]);
+                std::fprintf(f, "%s\n", o.c_str());
+                std::fclose(f);
+            }
+        if (method == "workspace/didChangeConfiguration" && !heard_log.empty())
+            if (FILE* f = std::fopen(heard_log.c_str(), "a")) {
+                std::string o;
+                json::dump(o, params["settings"]);
                 std::fprintf(f, "%s\n", o.c_str());
                 std::fclose(f);
             }

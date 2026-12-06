@@ -1,9 +1,10 @@
 #include "buildscan.hpp"
 
-
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
+
+#include "cxxtext.hpp"
 
 namespace blit {
 
@@ -562,6 +563,8 @@ bool BuildScan::compiler_line(std::string_view text) {
         wrap_problem_.severity = sev;
         wrap_problem_.message = std::string(message.substr(0, kMaxMessage));
         wrap_problem_.notes.clear();
+        wrap_problem_.fixes.clear();
+        wrap_problem_.out_line = lines_;
         if (chain_at_ + 1 == lines_) wrap_problem_.notes = std::move(chain_);  // (an include chain just before it, its instantiation)
         chain_.clear();
         return true;
@@ -579,6 +582,19 @@ bool BuildScan::compiler_line(std::string_view text) {
 // line that is none of these ends the problem held (false: it is read as
 // itself).
 bool BuildScan::report_line(std::string_view text) {
+    // A fix the compiler wrote out for the problem held, or for one of its
+    // notes (-fdiagnostics-parseable-fixits): the problem's to make.
+    if (text.starts_with("fix-it:\"")) {
+        BuildFix f;
+        if (!parse_fixit(text, &f)) return true;
+        f.path = resolve(f.path);
+        if (held_) {
+            if (wrap_problem_.fixes.size() < kMaxNotes) wrap_problem_.fixes.push_back(std::move(f));
+        } else if (!found_.empty() && found_.back().fixes.size() < kMaxNotes) {
+            found_.back().fixes.push_back(std::move(f));
+        }
+        return true;
+    }
     const bool live = chain_at_ && chain_at_ + 1 == lines_;  // (the line before was some of what comes before a problem)
     auto before = [&](std::string_view path, u32 line, u32 col, std::string_view message) {
         if (chain_.size() < kMaxNotes) chain_.push_back({path.empty() ? std::string() : resolve(path), line, col, std::string(trim(message).substr(0, kMaxMessage))});
@@ -606,6 +622,23 @@ bool BuildScan::report_line(std::string_view text) {
         }
     }
     if (!held_ && !live) return false;
+    if (held_ && !text.empty() && text[0] == ' ') {
+        // GCC 16's nested notes: "  • candidate 1: 'void f(int)'", its place
+        // on a line of its own under it ("      o.cpp:2:6:"), what is
+        // nested under it bulleted further in.
+        const std::string_view in = trim(text);
+        std::vector<BuildNote>& notes = wrap_problem_.notes;
+        if (in.starts_with("\xE2\x80\xA2 ")) {
+            if (notes.size() < kMaxNotes) notes.push_back({{}, 0, 0, short_type_names(trim(in.substr(4)).substr(0, kMaxMessage))});
+            return true;
+        }
+        std::string_view path;
+        u32 line = 0, col = 0;
+        if (in.size() > 1 && in.back() == ':' && in.find(' ') == std::string_view::npos && split_location(in.substr(0, in.size() - 1), &path, &line, &col)) {
+            if (!notes.empty() && notes.back().line == 0) notes.back().path = resolve(path), notes.back().line = line, notes.back().col = col;
+            return true;
+        }
+    }
     if (!text.empty() && text[0] == ' ') {  // a source line, carets, a fix's line
         if (live) chain_at_ = lines_;
         return true;
@@ -622,7 +655,7 @@ bool BuildScan::report_line(std::string_view text) {
                     if (notes.size() < kMaxNotes) notes.push_back(std::move(b));
             chain_.clear();
             if (notes.size() < kMaxNotes) {
-                notes.push_back({resolve(path), line, col, std::string(trim(text.substr(n + 8)).substr(0, kMaxMessage))});
+                notes.push_back({resolve(path), line, col, short_type_names(trim(text.substr(n + 8)).substr(0, kMaxMessage))});
                 wrap_ = wrap_note_ = true;  // (Clang wraps a note's message as it does a problem's)
                 wrap_held_ = false;
             }
@@ -651,8 +684,13 @@ void BuildScan::wrapped_end() {
     wrapped_stop();
     if (!held_) return;
     held_ = false;
-    if (BuildProblem* p = add(wrap_problem_.path, wrap_problem_.line, wrap_problem_.col, wrap_problem_.severity, wrap_problem_.message)) p->notes = std::move(wrap_problem_.notes);
+    if (BuildProblem* p = add(wrap_problem_.path, wrap_problem_.line, wrap_problem_.col, wrap_problem_.severity, wrap_problem_.message)) {
+        p->notes = std::move(wrap_problem_.notes);
+        p->fixes = std::move(wrap_problem_.fixes);
+        p->out_line = wrap_problem_.out_line;
+    }
     wrap_problem_.notes.clear();
+    wrap_problem_.fixes.clear();
 }
 
 // make's and Ninja's "Entering directory 'x'" (and make's "Leaving").
@@ -707,7 +745,8 @@ BuildProblem* BuildScan::add(std::string_view path, u32 line, u32 col, u8 severi
     p.line = line;
     p.col = col;
     p.severity = severity;
-    p.message = std::string(message.substr(0, kMaxMessage));
+    p.message = short_type_names(message.substr(0, kMaxMessage));  // (std::string for std::__cxx11::basic_string<char, ...>)
+    p.out_line = lines_;
     std::string key = p.path;
     key += '\0';
     key += std::to_string(line) + ":" + std::to_string(col) + ":" + static_cast<char>('0' + severity);
