@@ -1972,6 +1972,18 @@ private:
     std::shared_ptr<SerialUi> serialui_;  // (made the first time)
     void serial_pick();
     void serial_sync();
+    // The docked picker, along the bottom: the Serial button with no board's port (appserial.cpp).
+    void serial_dock_show(bool on);
+    bool serial_dock_on() const;
+    void serial_dock_rescan();
+    int serial_dock_px() const;
+    void serial_dock_open();
+    void serial_dock_layout(int w, int h, FrameDesc& fd);
+    bool serial_dock_in(int px, int py);
+    bool serial_dock_hover(int px, int py);
+    bool serial_dock_mouse_down(int px, int py, int clicks);
+    void serial_dock_act(int kind, int arg, int clicks);
+    std::string serial_dock_dump();
     void serial_settle();  // (the tests: the listing waited for)
     void serial_board();
     SerialPortId serial_port_at(const std::string& path);  // a path typed: ssh://host/dev/... there, a bare one on the project's machine

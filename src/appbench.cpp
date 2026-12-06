@@ -2217,6 +2217,9 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s", lab_dump().c_str());
         } else if (verb == "allows") {  // allows:TITLE, whether the project's targets offer that command (yes/no), to stderr
             std::fprintf(stderr, "%s\n", lab_allows(arg) ? "yes" : "no");
+        } else if (verb == "serialdock") {  // serialdock: the Serial button's docked picker shown or hidden; serialdock:? what it shows, to stderr
+            if (arg == "?") std::fprintf(stderr, "%s\n", serial_dock_dump().c_str());
+            else serial_dock_show(!serial_dock_on());
         } else if (verb == "right") {  // right:outline|history|messages, the right strip's tool window shown or hidden; right:? what it shows, to stderr
             if (arg == "?") std::fprintf(stderr, "%s\n", right_dump().c_str());
             else if (arg.starts_with("fold:")) right_fold_named(arg.substr(5));  // right:fold:NAME, that symbol of the outline folded or opened

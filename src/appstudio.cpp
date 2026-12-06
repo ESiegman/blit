@@ -667,7 +667,7 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
             const ToolDef& d = kToolDefs[t];
             bool lit = false;
             if (d.panel_tab >= 0) lit = panel_px() > 0 && static_cast<int>(panel_tab()) == d.panel_tab;
-            else if (t == kTTerminal || t == kTSerial || t == kTConsole) lit = dock_tool() == dock_code(t);
+            else if (t == kTTerminal || t == kTSerial || t == kTConsole) lit = dock_tool() == dock_code(t) || (t == kTSerial && serial_dock_on());
             else if (t == kTInspector) lit = lab_inspector_on();
             else if (t == kTOutline) lit = right_tool() == kRightOutline;
             else if (t == kTHistory) lit = right_tool() == kRightHistory;
@@ -974,6 +974,7 @@ bool App::studio_mouse_motion(const SDL_MouseMotionEvent& m) {
     const int px = static_cast<int>(m.x * density_), py = static_cast<int>(m.y * density_);
     lab_hover(px, py);  // (a Targets card's button, the Inspector's)
     right_hover(px, py);  // (the Outline's, History's, Messages')
+    serial_dock_hover(px, py);
     Hit hit = kHNone;
     int arg = -1;
     for (auto it = s.spots.rbegin(); it != s.spots.rend(); ++it)  // (the last laid out is on top)
@@ -998,6 +999,7 @@ bool App::studio_mouse_down(const SDL_MouseButtonEvent& b) {
     const int px = static_cast<int>(b.x * density_), py = static_cast<int>(b.y * density_);
     if (!s.menu && b.button == SDL_BUTTON_LEFT && lab_mouse_down(px, py)) return true;  // the Inspector (apptargets.cpp)
     if (!s.menu && b.button == SDL_BUTTON_LEFT && right_mouse_down(px, py, b.clicks)) return true;  // the Outline, History, Messages (appright.cpp)
+    if (!s.menu && b.button == SDL_BUTTON_LEFT && serial_dock_mouse_down(px, py, b.clicks)) return true;  // the serial picker (appserial.cpp)
     const Studio::Spot* at = nullptr;
     for (auto it = s.spots.rbegin(); it != s.spots.rend(); ++it)
         if (px >= it->x0 && px < it->x1 && py >= it->y0 && py < it->y1) {
@@ -1049,6 +1051,8 @@ bool App::studio_mouse_down(const SDL_MouseButtonEvent& b) {
             if (d.panel_tab >= 0) {
                 if (panel_px() > 0 && static_cast<int>(panel_tab()) == d.panel_tab) panel_toggle();  // (its button again: the panel hides)
                 else panel_show_tab(static_cast<u32>(d.panel_tab));
+            } else if (t == kTSerial && serial_dock_on()) {
+                serial_dock_show(false);  // (its button again: the picker goes)
             } else if ((t == kTTerminal || t == kTSerial || t == kTConsole) && dock_tool() == dock_code(t)) {
                 dock_hide();  // (its button again: the bottom panel goes)
             } else if (t == kTTerminal) {

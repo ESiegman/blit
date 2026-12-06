@@ -1725,6 +1725,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     panel_layout(w, std::max(1, h - status_px()), fd);  // (above the status bar)
     lab_inspector_layout(w, h, fd);  // the Inspector, docked left of the right strip
     right_layout(w, h, fd);          // or the Outline, History or Messages there (appright.cpp)
+    serial_dock_layout(w, h, fd);    // the serial picker docked along the bottom (appserial.cpp)
     status_layout(w, h, fd);
     studio_layout(w, h, fd);  // the toolbar, the strips, the tool windows' headers
     lsp_layout(w, h, fd);
