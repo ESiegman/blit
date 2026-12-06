@@ -5,6 +5,7 @@
 #include "fsio.hpp"
 
 #include <algorithm>
+#include <climits>
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
@@ -33,6 +34,19 @@ int noop(lua_State*) { return 0; }
 struct ScriptApi {
     static App& app(lua_State* L) { return *app_of(L); }
     static App::ScriptUi& ui(lua_State* L) { return *app_of(L)->script_; }
+
+    // Whose call this is: the plugin the first file of Lua on the stack is
+    // from ("" for init.lua and the user's own files, and for :lua).
+    static std::string owner(lua_State* L) {
+        App::ScriptUi& s = ui(L);
+        if (s.plugins.empty()) return {};
+        lua_Debug ar;
+        for (int level = 1; lua_getstack(L, level, &ar); ++level) {
+            lua_getinfo(L, "S", &ar);
+            if (ar.source && ar.source[0] == '@') return s.owner_of_source(ar.source);
+        }
+        return {};
+    }
 
     static void hook(lua_State* L, lua_Debug*) {
         App::ScriptUi& s = ui(L);
@@ -161,6 +175,7 @@ struct ScriptApi {
         std::string text;
         if (!toml_of(L, value, &text)) return fail("%s: a setting is true or false, a number, a string or a list of strings", key.c_str());
         const std::string wrong = app(L).script_set(key, text, where);
+        if (wrong.empty()) ui(L).setting_owners[key] = owner(L);
         if (!wrong.empty()) {
             std::string said = wrong.substr(0, wrong.size() - (wrong.ends_with('\n') ? 1 : 0));
             if (said.starts_with(where + ": ")) said.erase(0, where.size() + 2);  // (the error is raised with its place)
@@ -430,14 +445,17 @@ struct ScriptApi {
         }
         lua_pop(L, 1);
         field(L, 4, "desc");
+        field(L, 4, "buffer");
         lua_pushboolean(L, remap);
-        lua_replace(L, 4);  // (modes, lhs, rhs, remap, desc)
+        lua_replace(L, 4);  // (modes, lhs, rhs, remap, desc, buffer)
         return map(L);
     }
     static int unmap_keys(lua_State* L) {
-        lua_settop(L, 2);
+        lua_settop(L, 3);
         push_modes(L, 1);
         lua_replace(L, 1);
+        field(L, 3, "buffer");
+        lua_replace(L, 3);  // (modes, lhs, buffer)
         return unmap(L);
     }
     // blit.on(events, opts, fn), or blit.on(events, fn): opts are pattern, once, group.
@@ -555,7 +573,10 @@ struct ScriptApi {
         App::ScriptUi& s = ui(L);
         lua_newtable(L);
         luaL_setfuncs(L, kTop, 0);
-        const std::pair<const char*, const luaL_Reg*> tables[] = {{"ui", kUi}, {"fs", kFs}, {"build", kBuild}, {"project", kProject}, {"tests", kTests}};
+        const std::pair<const char*, const luaL_Reg*> tables[] = {{"ui", kUi},           {"fs", kFs},           {"build", kBuild},   {"project", kProject},
+                                                                   {"tests", kTests},     {"panel", kPanel},     {"toolbar", kToolbar}, {"status", kStatus},
+                                                                   {"menu", kMenu},       {"theme", kTheme},     {"plugin", kPlugin},   {"tree", kTree},       {"doc", kDoc},
+                                                                   {"complete", kComplete}, {"hover", kHover},   {"layout", kLayout}};
         for (const auto& [name, funcs] : tables) {
             lua_newtable(L);
             luaL_setfuncs(L, funcs, 0);
@@ -573,6 +594,13 @@ struct ScriptApi {
         lua_newtable(L);
         lua_setfield(L, -2, "engines");
         lua_setfield(L, -2, "gpu");
+        // What is easier said in Lua: a panel's menu, the plugins' picker.
+        if (luaL_loadbufferx(L, kPrelude, std::strlen(kPrelude), "=blit", "t") == LUA_OK) {
+            lua_pushvalue(L, -2);
+            if (lua_pcall(L, 1, 0, 0) != LUA_OK) lua_pop(L, 1);
+        } else {
+            lua_pop(L, 1);
+        }
         lua_pushcfunction(L, api<ScriptApi::print>);
         lua_setglobal(L, "print");
         lua_getglobal(L, "os");
@@ -729,6 +757,12 @@ struct ScriptApi {
         }
         m.remap = lua_toboolean(L, 4);
         if (is_str(L, 5)) m.desc = std::string(str_at(L, 5));
+        m.owner = owner(L);
+        if (!lua_isnoneornil(L, 6) && !(lua_isboolean(L, 6) && !lua_toboolean(L, 6))) {  // {buffer = true, 0 or a buffer}: only in it
+            Doc* d = lua_isboolean(L, 6) ? a.pane_->doc : doc_at(L, 6);
+            if (!d) return s.unref(m.fn), fail("blit.map: no such buffer");
+            m.buf = d->id;
+        }
         for (int gone : s.maps.set(std::move(m))) s.unref(gone);
         a.script_keys_ = true;
         return 0;
@@ -742,7 +776,13 @@ struct ScriptApi {
         App::ScriptUi& s = ui(L);
         std::vector<MapKey> lhs;
         if (!parse_keys(str_at(L, 2), a.cfg_.key_leader, &lhs)) return fail("blit.unmap: unknown keys");
-        for (int gone : s.maps.remove(modes, lhs)) s.unref(gone);
+        u64 buf = 0;
+        if (!lua_isnoneornil(L, 3) && !(lua_isboolean(L, 3) && !lua_toboolean(L, 3))) {
+            Doc* d = lua_isboolean(L, 3) ? a.pane_->doc : doc_at(L, 3);
+            if (!d) return fail("blit.unmap: no such buffer");
+            buf = d->id;
+        }
+        for (int gone : s.maps.remove(modes, lhs, buf)) s.unref(gone);
         a.script_keys_ = !s.maps.empty() || !s.pending.empty();
         return 0;
     }
@@ -794,6 +834,8 @@ struct ScriptApi {
         lua_pop(L, 1);
         c.bang = field_bool(L, 3, "bang", false);
         c.range = field_bool(L, 3, "range", false);
+        c.title = field_str(L, 3, "title");
+        c.owner = owner(L);
         for (App::ScriptUi::Command& have : s.commands)
             if (have.name == c.name) {
                 s.unref(have.fn);
@@ -813,6 +855,7 @@ struct ScriptApi {
             if (c == ' ' || c == '\t' || c == '\n') return fail("blit.snippet: a trigger has no blanks in it");
         s.body = std::string(str_at(L, 2));
         s.desc = field_str(L, 3, "desc");
+        s.owner = owner(L);
         if (field(L, 3, "lang") == LUA_TSTRING) {
             s.langs.emplace_back(str_at(L, -1));
         } else if (lua_istable(L, -1)) {
@@ -872,6 +915,7 @@ struct ScriptApi {
         if (is_str(L, 2)) h.pattern = std::string(str_at(L, 2));
         h.once = lua_toboolean(L, 3);
         if (is_str(L, 4)) h.group = std::string(str_at(L, 4));
+        h.owner = owner(L);
         const u64 id = h.id;
         s.handlers.push_back(std::move(h));
         a.script_mask();
@@ -918,6 +962,7 @@ struct ScriptApi {
         t.id = s.next_timer++;
         t.due = now_ns() + static_cast<u64>(ms) * 1'000'000;
         t.every = static_cast<u64>(every) * 1'000'000;
+        t.owner = owner(L);
         const u64 id = t.id;
         s.timers.push_back(t);
         lua_pushinteger(L, static_cast<lua_Integer>(id));
@@ -1122,6 +1167,7 @@ struct ScriptApi {
         const i64 timeout_ms = field_int(L, 2, "timeout", 0);
         const std::string program = spec.argv.front();
         App::ScriptUi::JobCalls calls;
+        calls.owner = owner(L);
         if (field(L, 2, "stdout") == LUA_TFUNCTION) calls.out = luaL_ref(L, LUA_REGISTRYINDEX), spec.stream_out = true;
         else lua_pop(L, 1);
         if (field(L, 2, "stderr") == LUA_TFUNCTION) calls.err = luaL_ref(L, LUA_REGISTRYINDEX), spec.stream_err = true;
@@ -1249,7 +1295,7 @@ struct ScriptApi {
         if (!d) return fail("blit.set_lines: no such buffer");
         if (!int_at(L, 2, &first) || !int_at(L, 3, &last)) return fail("blit.set_lines: line numbers are whole numbers");
         if (!lua_istable(L, 4)) return fail("blit.set_lines: the lines are a list of strings");
-        if (d->read_only) return fail("blit.set_lines: this buffer is for reading");
+        if (d->read_only && !ui(L).doc_is_ours(d->id)) return fail("blit.set_lines: this buffer is for reading");
         App& a = app(L);
         Editor& ed = d->ed;
         const i64 count = text_lines(ed);
@@ -1330,7 +1376,7 @@ struct ScriptApi {
     static int insert(lua_State* L) {
         if (!is_str(L, 1)) return fail("blit.insert: text is wanted");
         App& a = app(L);
-        if (a.pane_->doc->read_only) return fail("blit.insert: this buffer is for reading");
+        if (a.pane_->doc->read_only && !ui(L).doc_is_ours(a.pane_->doc->id)) return fail("blit.insert: this buffer is for reading");
         a.script_group(*a.pane_->doc);
         a.pane_->doc->ed.insert(str_at(L, 1));
         a.scroll_to_cursor();
@@ -1553,6 +1599,7 @@ struct ScriptApi {
             lua_pop(L, 1);
         }
         h.first = field_bool(L, 2, "first", false);
+        h.owner = owner(L);
         const char* wrong = h.detect == LUA_NOREF && h.files.empty() ? "blit.build.add: detect is a file's name, a list of them, or a function"
                             : h.tasks_fn == LUA_NOREF && h.tasks.empty() ? "blit.build.add: tasks is a list ({name =, cmd =} each) or a function"
                                                                          : nullptr;
@@ -1595,6 +1642,7 @@ struct ScriptApi {
         if (r.junit.empty() && r.run.find("{junit}") == std::string::npos) return fail("blit.tests.add: run writes a JUnit report to {junit}, or junit names the one it writes");
         std::erase(s.test_hidden, r.name);
         std::erase_if(s.test_runners, [&](const TestRunner& have) { return have.name == r.name; });
+        s.runner_owners[r.name] = owner(L);
         s.test_runners.push_back(std::move(r));
         app(L).tests_changed();
         return 0;
@@ -1701,6 +1749,7 @@ struct ScriptApi {
         }
         if (ok && !m.first.file && !m.next.file && m.file.empty()) ok = false, why = "file is a capture's number, or a file's name";
         if (!ok) return fail("blit.build.matcher(\"%s\"): %s", m.name.c_str(), why.c_str());
+        ui(L).matcher_owners[m.name] = owner(L);
         std::vector<BuildMatcher>& list = ui(L).build_matchers;
         const auto have = std::ranges::find_if(list, [&](const BuildMatcher& b) { return b.name == m.name; });
         if (have != list.end()) *have = std::move(m);
@@ -1763,6 +1812,7 @@ struct ScriptApi {
             return fail("blit.project.add: create = function(dir, values) is wanted");
         }
         h.create = luaL_ref(L, LUA_REGISTRYINDEX);
+        h.owner = owner(L);
         std::erase(s.project_hidden, h.name);
         for (App::ScriptUi::ProjectHook& have : s.project_hooks)
             if (have.name == h.name) {
@@ -1802,7 +1852,7 @@ struct ScriptApi {
         const std::string_view name = str_at(L, 1);
         size_t i = 0;
         while (i < s.namespaces.size() && s.namespaces[i] != name) ++i;
-        if (i == s.namespaces.size()) s.namespaces.emplace_back(name);
+        if (i == s.namespaces.size()) s.namespaces.emplace_back(name), s.ns_owners.push_back(owner(L));
         lua_pushinteger(L, static_cast<lua_Integer>(i + 1));
         return 1;
     }
@@ -1827,6 +1877,13 @@ struct ScriptApi {
         m.note_ink = ink_named(field_str(L, 6, "note_ink", "muted"));
         if (!m.note_ink) m.note_ink = kInkMuted;
         if (!kind.empty() && !m.kind) return fail("blit.mark: unknown kind \"%s\" (match, select, error, warning, info, hint)", kind.c_str());
+        if (const std::string sign = field_str(L, 6, "sign"); !sign.empty()) {
+            m.sign = decode_utf8(reinterpret_cast<const u8*>(sign.data()), sign.size()).cp;
+            const std::string ink = field_str(L, 6, "sign_ink", "accent");
+            m.sign_ink = ink_style_named(ink).first;
+            if (!m.sign_ink && ink != "text" && ink != "strong" && ink != "bold") return fail("blit.mark: unknown ink \"%s\"", ink.c_str());
+            ++s.marks_gen;
+        }
         std::vector<App::ScriptUi::Mark>& all = s.marks[d->id];
         if (!all.empty() && all.back().line > m.line) s.marks_unsorted.insert(d->id);  // (put in order when they are next drawn)
         all.push_back(std::move(m));
@@ -1844,6 +1901,7 @@ struct ScriptApi {
         if (it == s.marks.end()) return 0;
         if (ns == 0) s.marks.erase(it);
         else std::erase_if(it->second, [&](const App::ScriptUi::Mark& m) { return m.ns == static_cast<u32>(ns); });
+        ++s.marks_gen;
         a.dirty_ = true;
         return 0;
     }
@@ -1877,6 +1935,7 @@ struct ScriptApi {
         f.timeout_ns = static_cast<u64>(std::max<i64>(field_int(L, 2, "timeout", 0), 0)) * 1'000'000;
         f.doc = a.pane_->doc->id;
         f.cursor = a.pane_->doc->ed.cursor();
+        f.owner = owner(L);
         const int id = f.id;
         s.floats.push_back(std::move(f));
         a.dirty_ = true;
@@ -1922,6 +1981,7 @@ struct ScriptApi {
         s.unref(s.pick_items);
         lua_pushvalue(L, 4);
         s.pick_fn = luaL_ref(L, LUA_REGISTRYINDEX);
+        s.pick_owner = owner(L);
         lua_pushvalue(L, 1);
         s.pick_items = luaL_ref(L, LUA_REGISTRYINDEX);
         return 0;
@@ -1938,6 +1998,7 @@ struct ScriptApi {
         s.unref(s.pick_items);
         lua_pushvalue(L, 3);
         s.pick_fn = luaL_ref(L, LUA_REGISTRYINDEX);
+        s.pick_owner = owner(L);
         return 0;
     }
     static int status(lua_State* L) {
@@ -1945,6 +2006,7 @@ struct ScriptApi {
         if (lua_isnoneornil(L, 1)) a.script_status_.clear();
         else if (is_str(L, 1)) a.script_status_ = std::string(str_at(L, 1));
         else return fail("blit.ui.status: text is wanted");
+        ui(L).status_owner = owner(L);
         a.dirty_ = true;
         return 0;
     }
@@ -1959,6 +2021,1059 @@ struct ScriptApi {
     }
     static int reload(lua_State* L) {
         ui(L).reload = true;
+        return 0;
+    }
+    // ------------------------------------------------ panels, toolbar, status, menu (appplugin.cpp draws them)
+
+    // A function field of a table, taken (its old one let go): false takes it away.
+    static void take_fn(lua_State* L, int t, const char* name, App::ScriptUi& s, int* ref) {
+        const int type = field(L, t, name);
+        if (type == LUA_TFUNCTION) {
+            s.unref(*ref);
+            *ref = luaL_ref(L, LUA_REGISTRYINDEX);
+            return;
+        }
+        if (type == LUA_TBOOLEAN && !lua_toboolean(L, -1)) s.unref(*ref);
+        lua_pop(L, 1);
+    }
+    // A string field (or a number, as text), when it is there.
+    static bool take_str(lua_State* L, int t, const char* name, std::string* out) {
+        const int type = field(L, t, name);
+        const bool there = type == LUA_TSTRING || type == LUA_TNUMBER;
+        if (there) *out = std::string(str_at(L, -1));
+        else if (type == LUA_TBOOLEAN && !lua_toboolean(L, -1)) out->clear();
+        lua_pop(L, 1);
+        return there;
+    }
+    static App::ScriptUi::Panel* panel_at(lua_State* L, int i, const char* what) {
+        if (!is_str(L, i)) {
+            fail("%s: a panel's id is wanted", what);
+            return nullptr;
+        }
+        App::ScriptUi::Panel* p = ui(L).panel(str_at(L, i));
+        if (!p) fail("%s: no panel \"%s\"", what, lua_tostring(L, i));
+        return p;
+    }
+    static void panel_refs_gone(App::ScriptUi& s, App::ScriptUi::Panel& p) {
+        for (int* r : {&p.render, &p.open, &p.select, &p.menu, &p.on_show, &p.on_hide, &p.rows_ref}) s.unref(*r);
+        for (App::ScriptUi::Panel::Key& k : p.keys) s.unref(k.fn);
+        for (App::ScriptUi::Panel::Action& a : p.actions) s.unref(a.fn);
+        p.keys.clear();
+        p.actions.clear();
+    }
+    // The fields of a panel's table that are there, put into it (add and set).
+    static int panel_fields(lua_State* L, int t, App::ScriptUi::Panel& p, const char* what) {
+        App& a = app(L);
+        App::ScriptUi& s = ui(L);
+        if (lua_isnoneornil(L, t)) return 0;
+        if (!lua_istable(L, t)) return fail("%s: the options are a table", what);
+        t = lua_absindex(L, t);
+        take_str(L, t, "title", &p.title);
+        take_str(L, t, "icon", &p.icon);
+        take_str(L, t, "subtitle", &p.subtitle);
+        take_str(L, t, "empty", &p.empty);
+        take_str(L, t, "badge", &p.badge);
+        if (std::string in; take_str(L, t, "badge_ink", &in)) p.badge_ink = in.empty() ? kInkAccent : ink_named(in);
+        if (field(L, t, "order") == LUA_TNUMBER) p.order = static_cast<int>(lua_tointeger(L, -1));
+        lua_pop(L, 1);
+        take_fn(L, t, "render", s, &p.render);
+        take_fn(L, t, "open", s, &p.open);
+        take_fn(L, t, "select", s, &p.select);
+        take_fn(L, t, "menu", s, &p.menu);
+        take_fn(L, t, "on_show", s, &p.on_show);
+        take_fn(L, t, "on_hide", s, &p.on_hide);
+        bool hints_given = false;
+        if (field(L, t, "hints") == LUA_TTABLE) {
+            hints_given = true;
+            p.hints.clear();
+            const int h = lua_gettop(L);
+            const lua_Unsigned n = lua_rawlen(L, h);
+            for (lua_Unsigned i = 1; i <= n; ++i) {
+                if (lua_rawgeti(L, h, static_cast<lua_Integer>(i)) == LUA_TTABLE) {
+                    const std::vector<std::string> two = strings_at(L, -1);
+                    if (two.size() >= 2) p.hints.emplace_back(two[0], two[1]);
+                }
+                lua_pop(L, 1);
+            }
+        }
+        lua_pop(L, 1);
+        // keys = { d = fn, ["<C-r>"] = fn } or { {"d", fn, "delete"}, ... } (the third, a hint)
+        if (field(L, t, "keys") == LUA_TTABLE) {
+            const int k = lua_gettop(L);
+            for (App::ScriptUi::Panel::Key& old : p.keys) s.unref(old.fn);
+            p.keys.clear();
+            std::vector<std::pair<std::string, std::string>> said;
+            auto add_key = [&](std::string keys, int fn_at, std::string desc) -> bool {
+                std::vector<MapKey> v;
+                std::string err;
+                if (!parse_keys(keys, a.cfg_.key_leader, &v, &err) || v.size() != 1) {
+                    fail("%s: \"%s\" is not one key%s%s", what, keys.c_str(), err.empty() ? "" : ": ", err.c_str());
+                    return false;
+                }
+                lua_pushvalue(L, fn_at);
+                App::ScriptUi::Panel::Key key{std::move(keys), v[0], luaL_ref(L, LUA_REGISTRYINDEX)};
+                if (!desc.empty()) said.emplace_back(key.keys, std::move(desc));
+                p.keys.push_back(std::move(key));
+                return true;
+            };
+            const lua_Unsigned n = lua_rawlen(L, k);
+            if (n > 0) {
+                for (lua_Unsigned i = 1; i <= n; ++i) {
+                    lua_rawgeti(L, k, static_cast<lua_Integer>(i));
+                    const int e = lua_gettop(L);
+                    bool ok = true;
+                    if (lua_istable(L, e)) {
+                        lua_rawgeti(L, e, 1);
+                        lua_rawgeti(L, e, 2);
+                        lua_rawgeti(L, e, 3);
+                        if (is_str(L, e + 1) && lua_isfunction(L, e + 2))
+                            ok = add_key(std::string(str_at(L, e + 1)), e + 2, is_str(L, e + 3) ? std::string(str_at(L, e + 3)) : std::string());
+                        lua_settop(L, e);
+                    }
+                    lua_pop(L, 1);
+                    if (!ok) return -1;
+                }
+            } else {
+                lua_pushnil(L);
+                while (lua_next(L, k)) {
+                    if (lua_type(L, -2) == LUA_TSTRING && lua_isfunction(L, -1) && !add_key(std::string(str_at(L, -2)), lua_gettop(L), {})) return -1;
+                    lua_pop(L, 1);
+                }
+            }
+            if (!hints_given && !said.empty()) p.hints = std::move(said);
+        }
+        lua_pop(L, 1);
+        // actions = { {icon = "refresh", tip = "Refresh", run = fn}, ... }: buttons in its header
+        if (field(L, t, "actions") == LUA_TTABLE) {
+            const int ac = lua_gettop(L);
+            for (App::ScriptUi::Panel::Action& old : p.actions) s.unref(old.fn);
+            p.actions.clear();
+            const lua_Unsigned n = lua_rawlen(L, ac);
+            for (lua_Unsigned i = 1; i <= n; ++i) {
+                if (lua_rawgeti(L, ac, static_cast<lua_Integer>(i)) == LUA_TTABLE) {
+                    App::ScriptUi::Panel::Action act;
+                    act.icon = field_str(L, -1, "icon");
+                    act.tip = field_str(L, -1, "tip");
+                    take_fn(L, -1, "run", s, &act.fn);
+                    if (act.fn != LUA_NOREF) p.actions.push_back(std::move(act));
+                }
+                lua_pop(L, 1);
+            }
+        }
+        lua_pop(L, 1);
+        if (field(L, t, "rows") == LUA_TTABLE) {
+            s.unref(p.rows_ref);
+            lua_pushvalue(L, -1);
+            p.rows_ref = luaL_ref(L, LUA_REGISTRYINDEX);
+            script_panel_rows(L, -1, p);
+            if (!p.rows.empty() && p.sel >= p.rows.size()) p.sel = static_cast<u32>(p.rows.size() - 1);
+        }
+        lua_pop(L, 1);
+        ++s.panels_gen;
+        a.dirty_ = true;
+        return 0;
+    }
+    // blit.panel.add(id, {title =, icon =, side = "left" or "right", render = fn, rows =, open =, ...}) -> id
+    static int panel_add(lua_State* L) {
+        if (!is_str(L, 1) || str_at(L, 1).empty()) return fail("blit.panel.add: a panel's id is wanted");
+        if (!lua_istable(L, 2)) return fail("blit.panel.add: the panel's options are a table");
+        App::ScriptUi& s = ui(L);
+        const std::string id(str_at(L, 1));
+        const std::string side = field_str(L, 2, "side", "left");
+        if (side != "left" && side != "right") return fail("blit.panel.add: side is \"left\" (a tab of the side panel) or \"right\" (a tool window)");
+        App::ScriptUi::Panel fresh;
+        App::ScriptUi::Panel* p = s.panel(id);
+        if (p) {  // (made again: what it had goes, where it was chosen stays)
+            if (p->right != (side == "right") && app(L).script_panel_shown(id)) app(L).script_panel_hide(id);
+            panel_refs_gone(s, *p);
+            fresh.sel = p->sel, fresh.top = p->top, fresh.shown = p->shown;
+            *p = std::move(fresh);
+        } else {
+            s.panels.push_back(std::move(fresh));
+            p = &s.panels.back();
+        }
+        p->id = id;
+        p->title = id;
+        p->right = side == "right";
+        p->owner = owner(L);
+        p->empty = "Nothing here";
+        if (panel_fields(L, 2, *p, "blit.panel.add") < 0) return -1;
+        p = s.panel(id);
+        if (p && p->shown) p->rendered = false, app(L).script_panel_render(id, true);
+        lua_pushlstring(L, id.data(), id.size());
+        return 1;
+    }
+    // blit.panel.set(id, {fields}): what is given changed (rows, title, subtitle, badge, keys, ...)
+    static int panel_set(lua_State* L) {
+        App::ScriptUi::Panel* p = panel_at(L, 1, "blit.panel.set");
+        if (!p) return -1;
+        return panel_fields(L, 2, *p, "blit.panel.set");
+    }
+    // blit.panel.refresh(id): its render function called again (now, if it is on show)
+    static int panel_refresh(lua_State* L) {
+        App::ScriptUi::Panel* p = panel_at(L, 1, "blit.panel.refresh");
+        if (!p) return -1;
+        App& a = app(L);
+        const std::string id = p->id;
+        p->rendered = false;
+        if (a.script_panel_shown(id)) a.script_panel_render(id, true);
+        a.dirty_ = true;
+        return 0;
+    }
+    static int panel_show(lua_State* L) {
+        App::ScriptUi::Panel* p = panel_at(L, 1, "blit.panel.show");
+        if (!p) return -1;
+        const std::string id = p->id;
+        lua_pushboolean(L, app(L).script_panel_show(id, field_bool(L, 2, "focus", false)));
+        return 1;
+    }
+    static int panel_hide(lua_State* L) {
+        App::ScriptUi::Panel* p = panel_at(L, 1, "blit.panel.hide");
+        if (!p) return -1;
+        const std::string id = p->id;
+        lua_pushboolean(L, app(L).script_panel_hide(id));
+        return 1;
+    }
+    // blit.panel.toggle(id) -> whether it is on show now
+    static int panel_toggle(lua_State* L) {
+        App::ScriptUi::Panel* p = panel_at(L, 1, "blit.panel.toggle");
+        if (!p) return -1;
+        App& a = app(L);
+        const std::string id = p->id;
+        if (a.script_panel_shown(id)) a.script_panel_hide(id);
+        else a.script_panel_show(id, field_bool(L, 2, "focus", false));
+        lua_pushboolean(L, a.script_panel_shown(id));
+        return 1;
+    }
+    static int panel_visible(lua_State* L) {
+        if (!is_str(L, 1)) return fail("blit.panel.visible: a panel's id is wanted");
+        lua_pushboolean(L, app(L).script_panel_shown(std::string(str_at(L, 1))));
+        return 1;
+    }
+    // blit.panel.select(id, n): row n chosen (from 1)
+    static int panel_select(lua_State* L) {
+        App::ScriptUi::Panel* p = panel_at(L, 1, "blit.panel.select");
+        if (!p) return -1;
+        i64 n = 0;
+        if (!int_at(L, 2, &n)) return fail("blit.panel.select: a row's number is wanted");
+        if (!p->rows.empty()) p->sel = static_cast<u32>(std::clamp<i64>(n - 1, 0, static_cast<i64>(p->rows.size()) - 1));
+        if (p->sel < p->top) p->top = p->sel;
+        if (p->body && p->sel >= p->top + p->body) p->top = p->sel + 1 - p->body;
+        ++ui(L).panels_gen;
+        app(L).dirty_ = true;
+        return 0;
+    }
+    // blit.panel.selected(id) -> the row (as given), its number; nil if none
+    static int panel_selected(lua_State* L) {
+        App::ScriptUi::Panel* p = panel_at(L, 1, "blit.panel.selected");
+        if (!p) return -1;
+        if (p->sel >= p->rows.size()) return 0;
+        if (p->rows_ref != LUA_NOREF) {
+            lua_rawgeti(L, LUA_REGISTRYINDEX, p->rows_ref);
+            lua_rawgeti(L, -1, static_cast<lua_Integer>(p->sel) + 1);
+            lua_remove(L, -2);
+        } else {
+            lua_pushlstring(L, p->rows[p->sel].text.data(), p->rows[p->sel].text.size());
+        }
+        lua_pushinteger(L, static_cast<lua_Integer>(p->sel) + 1);
+        return 2;
+    }
+    // blit.panel.badge(id, text, ink): on its button ("" or nil: none)
+    static int panel_badge(lua_State* L) {
+        App::ScriptUi::Panel* p = panel_at(L, 1, "blit.panel.badge");
+        if (!p) return -1;
+        p->badge = is_str(L, 2) || lua_type(L, 2) == LUA_TNUMBER ? std::string(str_at(L, 2)) : std::string();
+        p->badge_ink = is_str(L, 3) ? ink_named(str_at(L, 3)) : kInkAccent;
+        if (p->badge_ink == 0) p->badge_ink = kInkAccent;
+        ++ui(L).panels_gen;
+        app(L).dirty_ = true;
+        return 0;
+    }
+    static int panel_remove(lua_State* L) {
+        if (!is_str(L, 1)) return fail("blit.panel.remove: a panel's id is wanted");
+        App& a = app(L);
+        App::ScriptUi& s = ui(L);
+        const std::string id(str_at(L, 1));
+        if (!s.panel(id)) {
+            lua_pushboolean(L, 0);
+            return 1;
+        }
+        if (a.script_panel_shown(id)) a.script_panel_hide(id);
+        if (App::ScriptUi::Panel* p = s.panel(id)) {
+            if (a.panel_script_id_ == id) a.panel_close_script(id, false);
+            if (a.right_script_id_ == id) a.right_close(), a.right_script_id_.clear();
+            panel_refs_gone(s, *p);
+            std::erase_if(s.panels, [&](const App::ScriptUi::Panel& q) { return q.id == id; });
+            ++s.panels_gen;
+        }
+        a.dirty_ = true;
+        lua_pushboolean(L, 1);
+        return 1;
+    }
+    // blit.panel.list() -> { {id =, title =, side =, shown =, plugin =}, ... }
+    static int panel_list(lua_State* L) {
+        App& a = app(L);
+        const App::ScriptUi& s = ui(L);
+        lua_createtable(L, static_cast<int>(s.panels.size()), 0);
+        lua_Integer i = 0;
+        for (const App::ScriptUi::Panel& p : s.panels) {
+            lua_createtable(L, 0, 5);
+            lua_pushlstring(L, p.id.data(), p.id.size());
+            lua_setfield(L, -2, "id");
+            lua_pushlstring(L, p.title.data(), p.title.size());
+            lua_setfield(L, -2, "title");
+            lua_pushstring(L, p.right ? "right" : "left");
+            lua_setfield(L, -2, "side");
+            lua_pushboolean(L, a.script_panel_shown(p.id));
+            lua_setfield(L, -2, "shown");
+            lua_pushlstring(L, p.owner.data(), p.owner.size());
+            lua_setfield(L, -2, "plugin");
+            lua_rawseti(L, -2, ++i);
+        }
+        return 1;
+    }
+
+    // blit.toolbar.add(id, {icon =, text =, tip =, ink =, run = fn, lit =, enabled =}): a button on the toolbar
+    static int toolbar_fields(lua_State* L, int t, App::ScriptUi::ToolButton& b) {
+        App::ScriptUi& s = ui(L);
+        take_str(L, t, "icon", &b.icon);
+        take_str(L, t, "text", &b.text);
+        take_str(L, t, "tip", &b.tip);
+        if (std::string in; take_str(L, t, "ink", &in)) b.ink = ink_named(in);
+        take_fn(L, t, "run", s, &b.fn);
+        b.lit = field_bool(L, t, "lit", b.lit);
+        b.enabled = field_bool(L, t, "enabled", b.enabled);
+        app(L).dirty_ = true;
+        return 0;
+    }
+    static int toolbar_add(lua_State* L) {
+        if (!is_str(L, 1) || !lua_istable(L, 2)) return fail("blit.toolbar.add: an id and the button's options are wanted");
+        App::ScriptUi& s = ui(L);
+        const std::string id(str_at(L, 1));
+        App::ScriptUi::ToolButton* b = nullptr;
+        for (App::ScriptUi::ToolButton& have : s.toolbar)
+            if (have.id == id) b = &have;
+        if (!b) {
+            s.toolbar.emplace_back();
+            b = &s.toolbar.back();
+            b->id = id;
+        }
+        b->owner = owner(L);
+        if (field(L, 2, "run") != LUA_TFUNCTION) {
+            lua_pop(L, 1);
+            return fail("blit.toolbar.add: run, a function, is wanted");
+        }
+        lua_pop(L, 1);
+        return toolbar_fields(L, 2, *b);
+    }
+    static int toolbar_set(lua_State* L) {
+        if (!is_str(L, 1) || !lua_istable(L, 2)) return fail("blit.toolbar.set: an id and fields are wanted");
+        for (App::ScriptUi::ToolButton& b : ui(L).toolbar)
+            if (b.id == str_at(L, 1)) return toolbar_fields(L, 2, b);
+        return fail("blit.toolbar.set: no button \"%s\"", lua_tostring(L, 1));
+    }
+    static int toolbar_remove(lua_State* L) {
+        if (!is_str(L, 1)) return fail("blit.toolbar.remove: an id is wanted");
+        App::ScriptUi& s = ui(L);
+        const size_t had = s.toolbar.size();
+        std::erase_if(s.toolbar, [&](App::ScriptUi::ToolButton& b) {
+            if (b.id != str_at(L, 1)) return false;
+            s.unref(b.fn);
+            return true;
+        });
+        app(L).dirty_ = true;
+        lua_pushboolean(L, s.toolbar.size() != had);
+        return 1;
+    }
+
+    // blit.status.add(id, {text =, ink =, side = "right" or "left", priority =, run = fn}) or (id, text)
+    static int status_fields(lua_State* L, int t, App::ScriptUi::StatusItem& it) {
+        App::ScriptUi& s = ui(L);
+        if (is_str(L, t) || lua_type(L, t) == LUA_TNUMBER) {
+            it.text = std::string(str_at(L, t));
+        } else if (lua_istable(L, t)) {
+            take_str(L, t, "text", &it.text);
+            take_str(L, t, "tip", &it.tip);
+            if (std::string in; take_str(L, t, "ink", &in)) std::tie(it.ink, it.style) = ink_style_named(in);
+            if (std::string side; take_str(L, t, "side", &side)) it.left = side == "left";
+            it.priority = static_cast<int>(std::clamp<i64>(field_int(L, t, "priority", it.priority), 0, 9));
+            take_fn(L, t, "run", s, &it.fn);
+        } else if (!lua_isnoneornil(L, t)) {
+            return fail("blit.status: the item is text or a table");
+        }
+        if (const size_t nl = it.text.find('\n'); nl != std::string::npos) it.text.resize(nl);
+        ++s.status_gen;
+        app(L).dirty_ = true;
+        return 0;
+    }
+    static int status_add(lua_State* L) {
+        if (!is_str(L, 1)) return fail("blit.status.add: an id is wanted");
+        App::ScriptUi& s = ui(L);
+        const std::string id(str_at(L, 1));
+        App::ScriptUi::StatusItem* it = nullptr;
+        for (App::ScriptUi::StatusItem& have : s.status_items)
+            if (have.id == id) it = &have;
+        if (!it) {
+            s.status_items.emplace_back();
+            it = &s.status_items.back();
+            it->id = id;
+        }
+        it->owner = owner(L);
+        return status_fields(L, 2, *it);
+    }
+    static int status_set(lua_State* L) {
+        if (!is_str(L, 1)) return fail("blit.status.set: an id is wanted");
+        for (App::ScriptUi::StatusItem& it : ui(L).status_items)
+            if (it.id == str_at(L, 1)) return status_fields(L, 2, it);
+        return fail("blit.status.set: no item \"%s\" (blit.status.add makes one)", lua_tostring(L, 1));
+    }
+    static int status_remove(lua_State* L) {
+        if (!is_str(L, 1)) return fail("blit.status.remove: an id is wanted");
+        App::ScriptUi& s = ui(L);
+        const size_t had = s.status_items.size();
+        std::erase_if(s.status_items, [&](App::ScriptUi::StatusItem& it) {
+            if (it.id != str_at(L, 1)) return false;
+            s.unref(it.fn);
+            return true;
+        });
+        ++s.status_gen;
+        app(L).dirty_ = true;
+        lua_pushboolean(L, s.status_items.size() != had);
+        return 1;
+    }
+
+    // A key of the command menu as written: "<space>" or "SPC" for Space.
+    static std::string menu_keys_of(std::string_view k) {
+        std::string out;
+        for (size_t i = 0; i < k.size();) {
+            if (k.substr(i).starts_with("<space>") || k.substr(i).starts_with("<Space>")) out += ' ', i += 7;
+            else if (k.substr(i).starts_with("SPC")) out += ' ', i += 3;
+            else out += k[i++];
+        }
+        return out;
+    }
+    // blit.menu.add(keys, label, fn or "Command title"), or (keys, {label =, run = fn or command = or vim =})
+    static int menu_add(lua_State* L) {
+        if (!is_str(L, 1) || str_at(L, 1).empty()) return fail("blit.menu.add: keys are wanted (after the menu's key: \"x\", \"gx\")");
+        App::ScriptUi& s = ui(L);
+        App::ScriptUi::MenuKey m;
+        m.keys = menu_keys_of(str_at(L, 1));
+        m.owner = owner(L);
+        int what = 3;
+        if (lua_istable(L, 2)) {
+            m.label = field_str(L, 2, "label");
+            m.command = field_str(L, 2, "command");
+            m.vim = field_str(L, 2, "vim");
+            take_fn(L, 2, "run", s, &m.fn);
+            what = 0;
+        } else if (is_str(L, 2)) {
+            m.label = std::string(str_at(L, 2));
+        }
+        if (what == 3) {
+            if (lua_isfunction(L, 3)) {
+                lua_pushvalue(L, 3);
+                m.fn = luaL_ref(L, LUA_REGISTRYINDEX);
+            } else if (is_str(L, 3)) {
+                m.command = std::string(str_at(L, 3));
+            }
+        }
+        if (m.fn == LUA_NOREF && m.command.empty() && m.vim.empty()) return fail("blit.menu.add: what the key does is a function, a command's title, or {vim = keys}");
+        if (m.label.empty()) m.label = !m.command.empty() ? m.command : m.vim;
+        for (App::ScriptUi::MenuKey& have : s.menu_keys)
+            if (have.keys == m.keys) {
+                s.unref(have.fn);
+                have = std::move(m);
+                ++s.menu_gen;
+                return 0;
+            }
+        s.menu_keys.push_back(std::move(m));
+        ++s.menu_gen;
+        return 0;
+    }
+    // blit.menu.group(keys, label): a key that leads to more
+    static int menu_group(lua_State* L) {
+        if (!is_str(L, 1) || str_at(L, 1).empty() || !is_str(L, 2)) return fail("blit.menu.group: keys and a label are wanted");
+        App::ScriptUi& s = ui(L);
+        App::ScriptUi::MenuKey m;
+        m.keys = menu_keys_of(str_at(L, 1));
+        m.label = std::string(str_at(L, 2));
+        m.group = true;
+        m.owner = owner(L);
+        std::erase_if(s.menu_keys, [&](App::ScriptUi::MenuKey& have) {
+            if (have.keys != m.keys) return false;
+            s.unref(have.fn);
+            return true;
+        });
+        s.menu_keys.push_back(std::move(m));
+        ++s.menu_gen;
+        return 0;
+    }
+    static int menu_remove(lua_State* L) {
+        if (!is_str(L, 1)) return fail("blit.menu.remove: keys are wanted");
+        App::ScriptUi& s = ui(L);
+        const std::string keys = menu_keys_of(str_at(L, 1));
+        const size_t had = s.menu_keys.size();
+        std::erase_if(s.menu_keys, [&](App::ScriptUi::MenuKey& m) {
+            if (m.keys != keys) return false;
+            s.unref(m.fn);
+            return true;
+        });
+        ++s.menu_gen;
+        lua_pushboolean(L, s.menu_keys.size() != had);
+        return 1;
+    }
+    // blit.menu.context(where, id, {label =, run = fn(ctx) or command =, when = fn(ctx), keys =}):
+    // an item of the right-click menu of the editor ("editor") or of the file
+    // tree ("tree"); the same id again puts it in that one's place.
+    static int menu_context(lua_State* L) {
+        static constexpr std::string_view kWheres[] = {"editor", "tree"};
+        if (!is_str(L, 1) || std::ranges::find(kWheres, str_at(L, 1)) == std::end(kWheres)) return fail("blit.menu.context: which menu: \"editor\" or \"tree\"");
+        if (!is_str(L, 2) || str_at(L, 2).empty()) return fail("blit.menu.context: an id is wanted");
+        if (!lua_istable(L, 3)) return fail("blit.menu.context: {label =, run =} is wanted");
+        App::ScriptUi& s = ui(L);
+        App::ScriptUi::ContextItem c;
+        c.where = std::string(str_at(L, 1));
+        c.id = std::string(str_at(L, 2));
+        c.owner = owner(L);
+        c.label = field_str(L, 3, "label");
+        c.command = field_str(L, 3, "command");
+        c.keys = field_str(L, 3, "keys");
+        if (c.label.empty()) c.label = c.command;
+        if (c.label.empty()) return fail("blit.menu.context: a label is wanted");
+        take_fn(L, 3, "run", s, &c.fn);
+        if (c.fn == LUA_NOREF && c.command.empty()) return fail("blit.menu.context: what it does is run = a function, or command = a command's title");
+        take_fn(L, 3, "when", s, &c.when);
+        for (App::ScriptUi::ContextItem& have : s.context_items)
+            if (have.where == c.where && have.id == c.id) {
+                s.unref(have.fn), s.unref(have.when);
+                have = std::move(c);
+                return 0;
+            }
+        s.context_items.push_back(std::move(c));
+        return 0;
+    }
+    // blit.menu.context_remove(where, id) -> whether there was one
+    static int menu_context_remove(lua_State* L) {
+        if (!is_str(L, 1) || !is_str(L, 2)) return fail("blit.menu.context_remove: which menu and an id are wanted");
+        App::ScriptUi& s = ui(L);
+        const size_t had = s.context_items.size();
+        std::erase_if(s.context_items, [&](App::ScriptUi::ContextItem& c) {
+            if (c.where != str_at(L, 1) || c.id != str_at(L, 2)) return false;
+            s.unref(c.fn), s.unref(c.when);
+            return true;
+        });
+        lua_pushboolean(L, s.context_items.size() != had);
+        return 1;
+    }
+
+    // ------------------------------------------------ completion and hover sources
+
+    // blit.complete.add(id, fn or {provide = fn, filetypes = {...}}); blit.hover.add(id, ...)
+    static int source_add(lua_State* L, bool hover) {
+        const char* what = hover ? "blit.hover.add" : "blit.complete.add";
+        if (!is_str(L, 1) || str_at(L, 1).empty()) return fail("%s: an id is wanted", what);
+        App::ScriptUi& s = ui(L);
+        App::ScriptUi::Source x;
+        x.id = std::string(str_at(L, 1));
+        x.owner = owner(L);
+        x.hover = hover;
+        if (lua_isfunction(L, 2)) {
+            lua_pushvalue(L, 2);
+            x.fn = luaL_ref(L, LUA_REGISTRYINDEX);
+        } else if (lua_istable(L, 2)) {
+            take_fn(L, 2, "provide", s, &x.fn);
+            if (field(L, 2, "filetypes") == LUA_TTABLE) x.filetypes = strings_at(L, -1);
+            else if (is_str(L, -1)) x.filetypes.emplace_back(str_at(L, -1));
+            lua_pop(L, 1);
+        }
+        if (x.fn == LUA_NOREF) return fail("%s: what gives them is a function, or {provide = fn}", what);
+        for (App::ScriptUi::Source& have : s.sources)
+            if (have.hover == hover && have.id == x.id) {
+                s.unref(have.fn);
+                have = std::move(x);
+                return 0;
+            }
+        s.sources.push_back(std::move(x));
+        return 0;
+    }
+    static int source_remove(lua_State* L, bool hover) {
+        if (!is_str(L, 1)) return fail("%s: an id is wanted", hover ? "blit.hover.remove" : "blit.complete.remove");
+        App::ScriptUi& s = ui(L);
+        const size_t had = s.sources.size();
+        std::erase_if(s.sources, [&](App::ScriptUi::Source& x) {
+            if (x.hover != hover || x.id != str_at(L, 1)) return false;
+            s.unref(x.fn);
+            return true;
+        });
+        lua_pushboolean(L, s.sources.size() != had);
+        return 1;
+    }
+    static int complete_add(lua_State* L) { return source_add(L, false); }
+    static int complete_remove(lua_State* L) { return source_remove(L, false); }
+    static int hover_add(lua_State* L) { return source_add(L, true); }
+    static int hover_remove(lua_State* L) { return source_remove(L, true); }
+
+    // A completion item's kind by the protocol's names for them.
+    static u8 item_kind(std::string_view name) {
+        static constexpr std::string_view kKinds[] = {"text", "method", "function", "constructor", "field", "variable", "class", "interface", "module", "property", "unit", "value", "enum",
+                                                      "keyword", "snippet", "color", "file", "reference", "folder", "enummember", "constant", "struct", "event", "operator", "typeparameter"};
+        for (size_t i = 0; i < std::size(kKinds); ++i)
+            if (kKinds[i] == name) return static_cast<u8>(i + 1);
+        return 1;
+    }
+    // done(items): {"word", {label =, detail =, doc =, insert =, kind =, snippet =}, ...}
+    static int complete_done_impl(lua_State* L) {
+        if (!lua_istable(L, 1)) return 0;
+        std::vector<CompletionItem> items;
+        const lua_Integer n = static_cast<lua_Integer>(lua_rawlen(L, 1));
+        for (lua_Integer i = 1; i <= n && items.size() < 5000; ++i) {
+            lua_rawgeti(L, 1, i);
+            CompletionItem it;
+            if (is_str(L, -1)) {
+                it.label = std::string(str_at(L, -1));
+            } else if (lua_istable(L, -1)) {
+                const int t = lua_gettop(L);
+                it.label = field_str(L, t, "label");
+                it.detail = field_str(L, t, "detail");
+                it.doc = field_str(L, t, "doc");
+                it.insert = field_str(L, t, "insert");
+                it.filter = field_str(L, t, "filter");
+                it.kind = item_kind(field_str(L, t, "kind", "text"));
+                if (field(L, t, "snippet") != LUA_TNIL) it.snippet = lua_toboolean(L, -1);
+                lua_pop(L, 1);
+            }
+            lua_pop(L, 1);
+            if (it.label.empty()) continue;
+            if (it.insert.empty()) it.insert = it.label;
+            if (it.filter.empty()) it.filter = it.label;
+            items.push_back(std::move(it));
+        }
+        const u64 doc = static_cast<u64>(lua_tointeger(L, lua_upvalueindex(1))), at = static_cast<u64>(lua_tointeger(L, lua_upvalueindex(2)));
+        app(L).comp_script(doc, at, lua_tostring(L, lua_upvalueindex(3)), std::move(items));
+        return 0;
+    }
+    // done(lines): a string (its lines), or {"line", {text =, ink =}, ...}
+    static int hover_done_impl(lua_State* L) {
+        std::vector<App::HoverLine> lines;
+        auto add = [&](std::string_view text, std::string_view ink) {
+            for (const std::string& l : split_lines(text)) {
+                App::HoverLine h;
+                h.rule = l == "---";
+                if (!h.rule) h.text = l;
+                std::tie(h.ink, h.style) = ink_style_named(ink);
+                lines.push_back(std::move(h));
+            }
+        };
+        if (is_str(L, 1)) {
+            add(str_at(L, 1), "");
+        } else if (lua_istable(L, 1)) {
+            const lua_Integer n = static_cast<lua_Integer>(lua_rawlen(L, 1));
+            for (lua_Integer i = 1; i <= n && lines.size() < 500; ++i) {
+                lua_rawgeti(L, 1, i);
+                if (is_str(L, -1)) add(str_at(L, -1), "");
+                else if (lua_istable(L, -1)) add(field_str(L, lua_gettop(L), "text"), field_str(L, lua_gettop(L), "ink"));
+                lua_pop(L, 1);
+            }
+        }
+        while (!lines.empty() && lines.back().text.empty() && !lines.back().rule) lines.pop_back();
+        const u64 doc = static_cast<u64>(lua_tointeger(L, lua_upvalueindex(1))), at = static_cast<u64>(lua_tointeger(L, lua_upvalueindex(2)));
+        app(L).hover_script(doc, at, std::move(lines));
+        return 0;
+    }
+
+    // ------------------------------------------------ documents
+
+    // blit.doc._new({name =, lines = or text =, readonly =, where =, filetype =, focus =}) -> buffer
+    static int doc_new(lua_State* L) {
+        if (!lua_isnoneornil(L, 1) && !lua_istable(L, 1)) return fail("blit.doc.new: {name =, lines =, where =} is wanted");
+        App& a = app(L);
+        if (!a.font_) return fail("blit.doc.new: not before the window is there (from VimEnter, a command or a key)");
+        const std::string where = field_str(L, 1, "where", "tab");
+        if (where != "tab" && where != "right" && where != "below" && where != "bottom") return fail("blit.doc.new: where is \"tab\", \"right\", \"below\" or \"bottom\"");
+        std::string text = field_str(L, 1, "text");
+        if (field(L, 1, "lines") == LUA_TTABLE) {
+            for (const std::string& line : strings_at(L, -1)) text += line + "\n";
+            if (!text.empty()) text.pop_back();
+        }
+        lua_pop(L, 1);
+        bool read_only = true, focus = true;
+        if (field(L, 1, "readonly") != LUA_TNIL) read_only = lua_toboolean(L, -1);
+        lua_pop(L, 1);
+        if (field(L, 1, "focus") != LUA_TNIL) focus = lua_toboolean(L, -1);
+        lua_pop(L, 1);
+        const u64 id = a.script_doc_open(field_str(L, 1, "name", "untitled"), text, read_only, where, field_str(L, 1, "filetype"), focus);
+        if (!id) return fail("blit.doc.new: there was no room for it");
+        ui(L).docs.emplace_back(id, owner(L));
+        lua_pushinteger(L, static_cast<lua_Integer>(id));
+        return 1;
+    }
+    // blit.doc.show(buffer, {focus =}) -> whether it is open
+    static int doc_show(lua_State* L) {
+        Doc* d = doc_at(L, 1);
+        if (!d) return fail("blit.doc.show: no such buffer");
+        bool focus = true;
+        if (lua_istable(L, 2) && field(L, 2, "focus") != LUA_TNIL) focus = lua_toboolean(L, -1);
+        lua_pushboolean(L, app(L).script_doc_show(d->id, focus));
+        return 1;
+    }
+    // blit.doc.is_open(buffer)
+    static int doc_is_open(lua_State* L) {
+        i64 id = 0;
+        lua_pushboolean(L, int_at(L, 1, &id) && id > 0 && app(L).find_doc(static_cast<u64>(id)) != nullptr);
+        return 1;
+    }
+
+    // ------------------------------------------------ the layout
+
+    static constexpr const char* kPanelTabs[] = {"files", "problems", "git", "profile", "debug", "build", "tests", "targets"};
+    static constexpr const char* kRightTools[] = {"", "outline", "history", "messages"};
+    // blit.layout.get() -> {panel = {open =, tab =, width =}, right = tool or false, dock = shown, splits = n}
+    static int layout_get(lua_State* L) {
+        App& a = app(L);
+        lua_createtable(L, 0, 4);
+        lua_createtable(L, 0, 3);
+        lua_pushboolean(L, a.panel_is_open());
+        lua_setfield(L, -2, "open");
+        const u32 tab = a.panel_tab();
+        if (!a.panel_script_id_.empty()) lua_pushlstring(L, a.panel_script_id_.data(), a.panel_script_id_.size());
+        else lua_pushstring(L, tab < std::size(kPanelTabs) ? kPanelTabs[tab] : "files");
+        lua_setfield(L, -2, "tab");
+        lua_pushinteger(L, a.cfg_.panel_width);
+        lua_setfield(L, -2, "width");
+        lua_setfield(L, -2, "panel");
+        const int tool = a.right_tool();
+        if (tool == App::kRightScript) lua_pushlstring(L, a.right_script_id_.data(), a.right_script_id_.size());
+        else if (tool > 0 && tool < static_cast<int>(std::size(kRightTools))) lua_pushstring(L, kRightTools[tool]);
+        else lua_pushboolean(L, false);
+        lua_setfield(L, -2, "right");
+        lua_pushboolean(L, a.dock_pane() != nullptr);
+        lua_setfield(L, -2, "dock");
+        lua_pushinteger(L, static_cast<lua_Integer>(a.panes_.size() - (a.dock_pane() ? 1 : 0)));
+        lua_setfield(L, -2, "splits");
+        return 1;
+    }
+    // blit.layout.set({panel = true, false or a tab ("files", "git", a plugin's panel), width = columns,
+    //                  right = "outline", "history", "messages", a plugin's panel or false, dock = true or false})
+    static int layout_set(lua_State* L) {
+        if (!lua_istable(L, 1)) return fail("blit.layout.set: {panel =, right =, dock =} is wanted");
+        App& a = app(L);
+        App::ScriptUi& s = ui(L);
+        Pane* const keys = a.pane_;
+        if (field(L, 1, "width") != LUA_TNIL) {
+            i64 cols = 0;
+            if (!int_at(L, -1, &cols) || cols < 12 || cols > 200) return fail("blit.layout.set: width is a number of columns, 12 to 200");
+            a.cfg_.panel_width = static_cast<int>(cols);
+            a.dirty_ = true;
+        }
+        lua_pop(L, 1);
+        const int panel = field(L, 1, "panel");
+        if (panel == LUA_TBOOLEAN) {
+            if (lua_toboolean(L, -1) != a.panel_is_open()) a.panel_toggle();
+        } else if (panel == LUA_TSTRING) {
+            const std::string_view tab = str_at(L, -1);
+            size_t i = 0;
+            while (i < std::size(kPanelTabs) && tab != kPanelTabs[i]) ++i;
+            if (i < std::size(kPanelTabs)) a.panel_show_tab(static_cast<u32>(i));
+            else if (const App::ScriptUi::Panel* p = s.panel(std::string(tab)); p && !p->right) a.panel_open_script(p->id, false);
+            else return fail("blit.layout.set: no tab \"%s\" in the side panel", std::string(tab).c_str());
+        } else if (panel != LUA_TNIL) {
+            return fail("blit.layout.set: panel is true, false or a tab's name");
+        }
+        lua_pop(L, 1);
+        const int right = field(L, 1, "right");
+        if (right == LUA_TBOOLEAN && !lua_toboolean(L, -1)) {
+            a.right_close();
+        } else if (right == LUA_TSTRING) {
+            const std::string_view tool = str_at(L, -1);
+            int t = 1;
+            while (t < static_cast<int>(std::size(kRightTools)) && tool != kRightTools[t]) ++t;
+            if (t < static_cast<int>(std::size(kRightTools))) {
+                if (a.right_tool() != t) a.right_toggle(t);
+            } else if (const App::ScriptUi::Panel* p = s.panel(std::string(tool)); p && p->right) {
+                a.right_show_script(p->id);
+            } else {
+                return fail("blit.layout.set: no tool \"%s\" on the right", std::string(tool).c_str());
+            }
+        } else if (right != LUA_TNIL) {
+            return fail("blit.layout.set: right is false or a tool's name");
+        }
+        lua_pop(L, 1);
+        if (field(L, 1, "dock") == LUA_TBOOLEAN) {
+            const bool on = lua_toboolean(L, -1);
+            if (!on) a.dock_hide();
+            else if (!a.dock_pane()) {
+                if (a.dock_hidden()) a.dock_show(keys);
+                else a.term_toggle();  // (nothing in it yet: a terminal)
+                if (std::ranges::any_of(a.panes_, [&](const std::unique_ptr<Pane>& p) { return p.get() == keys; })) a.focus_pane(keys);
+            }
+        }
+        lua_pop(L, 1);
+        a.dirty_ = true;
+        return 0;
+    }
+    static int layout_equalize(lua_State* L) {
+        app(L).splits_equal();
+        return 0;
+    }
+
+    // ------------------------------------------------ the file tree
+
+    // A path as the tree is to find it: whole (its real path, when there is
+    // one), or as given if it is from the tree's folder (whichever that is).
+    static std::string tree_path(lua_State* L, int i) {
+        std::string path(str_at(L, i));
+        if (path.starts_with("~/") && SDL_getenv("HOME")) path = std::string(SDL_getenv("HOME")) + path.substr(1);
+        while (path.starts_with("./")) path.erase(0, 2);
+        while (path.size() > 1 && path.back() == '/') path.pop_back();
+        if (char buf[PATH_MAX]; !path.empty() && path[0] == '/' && ::realpath(path.c_str(), buf)) path = buf;
+        return path;
+    }
+    // blit.tree.decorate(path, {text =, ink =, name_ink =}), or (path, nil) to take it away
+    static int tree_decorate(lua_State* L) {
+        if (!is_str(L, 1) || str_at(L, 1).empty()) return fail("blit.tree.decorate: a path is wanted");
+        App::ScriptUi& s = ui(L);
+        const std::string path = tree_path(L, 1);
+        if (lua_isnoneornil(L, 2)) {
+            if (s.tree_decos.erase(path)) ++s.tree_gen, app(L).dirty_ = true;
+            return 0;
+        }
+        if (!lua_istable(L, 2)) return fail("blit.tree.decorate: {text =, ink =, name_ink =} is wanted");
+        App::ScriptTreeDeco d;
+        d.owner = owner(L);
+        d.text = field_str(L, 2, "text");
+        const std::string ink = field_str(L, 2, "ink", "muted"), name_ink = field_str(L, 2, "name_ink");
+        d.ink = ink_style_named(ink).first;
+        if (!d.ink && ink != "text") return fail("blit.tree.decorate: unknown ink \"%s\"", ink.c_str());
+        if (!name_ink.empty()) {
+            d.name = true;
+            d.name_ink = ink_style_named(name_ink).first;
+            if (!d.name_ink && name_ink != "text") return fail("blit.tree.decorate: unknown ink \"%s\"", name_ink.c_str());
+        }
+        s.tree_decos[path] = std::move(d);
+        ++s.tree_gen;
+        app(L).dirty_ = true;
+        return 0;
+    }
+    // blit.tree.clear(): the caller's decorations, all of them
+    static int tree_clear(lua_State* L) {
+        App::ScriptUi& s = ui(L);
+        const std::string me = owner(L);
+        if (std::erase_if(s.tree_decos, [&](const auto& kv) { return kv.second.owner == me; })) ++s.tree_gen, app(L).dirty_ = true;
+        return 0;
+    }
+    static int tree_root(lua_State* L) {
+        const std::string* root = app(L).panel_root();
+        if (root) lua_pushlstring(L, root->data(), root->size());
+        else lua_pushnil(L);
+        return 1;
+    }
+    static int tree_selected(lua_State* L) {
+        const std::string sel = app(L).panel_selected();
+        if (sel.empty()) lua_pushnil(L);
+        else lua_pushlstring(L, sel.data(), sel.size());
+        return 1;
+    }
+    static int tree_refresh(lua_State* L) {
+        app(L).panel_refresh();
+        return 0;
+    }
+
+    // ------------------------------------------------ the theme
+
+    // Where a setting was made: the first place on the stack that is Lua's.
+    static std::string where_of(lua_State* L) {
+        lua_Debug ar;
+        for (int level = 1; lua_getstack(L, level, &ar); ++level) {
+            lua_getinfo(L, "Sl", &ar);
+            if (ar.currentline > 0) return std::string(ar.short_src) + ":" + std::to_string(ar.currentline);
+        }
+        return "script";
+    }
+    static int theme_name(lua_State* L) {
+        const App& a = app(L);
+        const std::string& n = a.dark() ? a.cfg_.theme_dark : a.cfg_.theme_light;
+        lua_pushlstring(L, n.data(), n.size());
+        return 1;
+    }
+    static int theme_dark(lua_State* L) {
+        lua_pushboolean(L, app(L).dark());
+        return 1;
+    }
+    static void push_hex(lua_State* L, const Rgb& c) {
+        auto b = [](float v) { return static_cast<int>(std::lround(std::clamp(v, 0.0f, 1.0f) * 255)); };
+        char buf[8];
+        std::snprintf(buf, sizeof buf, "#%02x%02x%02x", b(c.r), b(c.g), b(c.b));
+        lua_pushstring(L, buf);
+    }
+    // blit.theme.colors(name?) -> {background = "#1c1d21", foreground =, accent =, ..., syntax = function(capture)}
+    static int theme_colors(lua_State* L) {
+        const App& a = app(L);
+        const ThemeColors* tc = &a.cfg_.theme(a.dark());
+        if (is_str(L, 1)) {
+            const auto it = a.cfg_.themes.find(str_at(L, 1));
+            if (it == a.cfg_.themes.end()) return fail("blit.theme.colors: no theme \"%s\"", lua_tostring(L, 1));
+            tc = &it->second;
+        }
+        lua_createtable(L, 0, 16);
+        const std::pair<const char*, const Rgb*> all[] = {
+            {"background", &tc->background}, {"foreground", &tc->foreground}, {"selection", &tc->selection}, {"cursor", &tc->cursor},
+            {"scrollbar", &tc->scrollbar},   {"error", &tc->error},           {"warning", &tc->warning},     {"info", &tc->info},
+            {"hint", &tc->hint},             {"muted", &tc->muted},           {"accent", &tc->accent},       {"popup", &tc->popup},
+            {"popup_border", &tc->popup_border}};
+        for (const auto& [name, c] : all) {
+            push_hex(L, *c);
+            lua_setfield(L, -2, name);
+        }
+        lua_createtable(L, 0, static_cast<int>(tc->syntax.size()));
+        for (const ThemeColors::Entry& e : tc->syntax) {
+            if (!e.has_color) continue;
+            push_hex(L, e.color);
+            lua_setfield(L, -2, e.capture.c_str());
+        }
+        lua_setfield(L, -2, "syntax");
+        return 1;
+    }
+    static int theme_list(lua_State* L) {
+        const App& a = app(L);
+        lua_createtable(L, static_cast<int>(a.cfg_.themes.size()), 0);
+        lua_Integer i = 0;
+        for (const auto& [name, tc] : a.cfg_.themes) {
+            lua_pushlstring(L, name.data(), name.size());
+            lua_rawseti(L, -2, ++i);
+        }
+        return 1;
+    }
+    // blit.theme.add(name, {background =, foreground =, accent =, ..., syntax = {keyword = "#c678dd"}}):
+    // a theme (as [themes.NAME] in the settings), the plugin's: gone with it
+    static int theme_add(lua_State* L) {
+        if (!is_str(L, 1) || str_at(L, 1).empty() || !lua_istable(L, 2)) return fail("blit.theme.add: a name and the theme's colours are wanted");
+        const std::string name(str_at(L, 1));
+        if (name.find('.') != std::string::npos) return fail("blit.theme.add: a theme's name has no dots");
+        if (opt_put(L, "themes." + name, 2, where_of(L)) < 0) return -1;
+        app(L).pick_theme();
+        return 0;
+    }
+    // blit.theme.use(name, "dark" or "light" or nil for both)
+    static int theme_use(lua_State* L) {
+        if (!is_str(L, 1)) return fail("blit.theme.use: a theme's name is wanted");
+        const std::string mode = is_str(L, 2) ? std::string(str_at(L, 2)) : std::string();
+        if (!mode.empty() && mode != "dark" && mode != "light") return fail("blit.theme.use: the mode is \"dark\" or \"light\" (nil: both)");
+        if (!app(L).cfg_.themes.contains(str_at(L, 1))) return fail("blit.theme.use: no theme \"%s\"", lua_tostring(L, 1));
+        return opt_put(L, mode.empty() ? std::string("theme") : "theme." + mode, 1, where_of(L));
+    }
+
+    // ------------------------------------------------ plugins, at run time
+
+    static int plugin_list(lua_State* L) {
+        const App::ScriptUi& s = ui(L);
+        lua_createtable(L, static_cast<int>(s.plugins.size()), 0);
+        lua_Integer i = 0;
+        for (const App::ScriptUi::PluginInfo& p : s.plugins) {
+            lua_createtable(L, 0, 4);
+            lua_pushlstring(L, p.name.data(), p.name.size());
+            lua_setfield(L, -2, "name");
+            lua_pushlstring(L, p.dir.data(), p.dir.size());
+            lua_setfield(L, -2, "dir");
+            lua_pushboolean(L, p.loaded);
+            lua_setfield(L, -2, "loaded");
+            lua_pushboolean(L, p.by_path);
+            lua_setfield(L, -2, "by_path");
+            lua_rawseti(L, -2, ++i);
+        }
+        return 1;
+    }
+    // The plugin named, or (no name) the one calling.
+    static std::string plugin_named(lua_State* L, int i, const char* what, bool* ok) {
+        *ok = true;
+        std::string name = is_str(L, i) ? std::string(str_at(L, i)) : owner(L);
+        if (name.empty()) {
+            *ok = false;
+            fail("%s: a plugin's name is wanted (this is not called from one)", what);
+        }
+        return name;
+    }
+    // blit.plugin.reload(name?): run again once the script running now is done
+    static int plugin_reload(lua_State* L) {
+        bool ok = false;
+        const std::string name = plugin_named(L, 1, "blit.plugin.reload", &ok);
+        if (!ok) return -1;
+        lua_pushboolean(L, app(L).plugin_reload(name));
+        return 1;
+    }
+    static int plugin_unload(lua_State* L) {
+        bool ok = false;
+        const std::string name = plugin_named(L, 1, "blit.plugin.unload", &ok);
+        if (!ok) return -1;
+        lua_pushboolean(L, app(L).plugin_unload(name));
+        return 1;
+    }
+    // blit.plugin.load(name or folder, as?) -> its name, or nil and why
+    static int plugin_load(lua_State* L) {
+        if (!is_str(L, 1)) return fail("blit.plugin.load: a plugin's name or its folder is wanted");
+        std::string err;
+        const std::string what(str_at(L, 1));
+        const std::string as = is_str(L, 2) ? std::string(str_at(L, 2)) : std::string();
+        if (!app(L).plugin_load_named(what, as, &err)) {
+            lua_pushnil(L);
+            lua_pushlstring(L, err.data(), err.size());
+            return 2;
+        }
+        lua_pushboolean(L, 1);
+        return 1;
+    }
+    static int plugin_name(lua_State* L) {
+        const std::string name = owner(L);
+        if (name.empty()) return 0;
+        lua_pushlstring(L, name.data(), name.size());
+        return 1;
+    }
+    static int plugin_dir(lua_State* L) {
+        bool ok = false;
+        const std::string name = plugin_named(L, 1, "blit.plugin.dir", &ok);
+        if (!ok) return -1;
+        const App::ScriptUi::PluginInfo* p = ui(L).plugin(name);
+        if (!p) return 0;
+        lua_pushlstring(L, p->dir.data(), p->dir.size());
+        return 1;
+    }
+    // blit.plugin.state(defaults?) -> the calling plugin's table, kept across its reloads
+    static int plugin_state(lua_State* L) {
+        App::ScriptUi& s = ui(L);
+        const std::string name = owner(L);
+        App::ScriptUi::PluginInfo* p = name.empty() ? nullptr : s.plugin(name);
+        if (!p) return fail("blit.plugin.state: only a plugin has state kept across reloads");
+        if (p->state == LUA_NOREF) {
+            if (lua_istable(L, 1)) lua_pushvalue(L, 1);
+            else lua_newtable(L);
+            p->state = luaL_ref(L, LUA_REGISTRYINDEX);
+        } else if (lua_istable(L, 1)) {  // (defaults for what it does not have yet: a field added since)
+            lua_rawgeti(L, LUA_REGISTRYINDEX, p->state);
+            lua_pushnil(L);
+            while (lua_next(L, 1)) {
+                lua_pushvalue(L, -2);
+                if (lua_rawget(L, -4) == LUA_TNIL) {
+                    lua_pop(L, 1);
+                    lua_pushvalue(L, -2);
+                    lua_insert(L, -2);
+                    lua_rawset(L, -4);
+                } else {
+                    lua_pop(L, 2);
+                }
+            }
+            lua_pop(L, 1);
+        }
+        lua_rawgeti(L, LUA_REGISTRYINDEX, p->state);
+        return 1;
+    }
+    // blit.plugin.on_unload(fn): called before the plugin is taken out (unloaded, or run again)
+    static int plugin_on_unload(lua_State* L) {
+        if (!lua_isfunction(L, 1)) return fail("blit.plugin.on_unload: a function is wanted");
+        App::ScriptUi& s = ui(L);
+        const std::string name = owner(L);
+        App::ScriptUi::PluginInfo* p = name.empty() ? nullptr : s.plugin(name);
+        if (!p) return fail("blit.plugin.on_unload: only a plugin is unloaded");
+        lua_pushvalue(L, 1);
+        p->on_unload.push_back(luaL_ref(L, LUA_REGISTRYINDEX));
         return 0;
     }
 };
@@ -2016,6 +3131,64 @@ const luaL_Reg kBuild[] = {{"add", api<ScriptApi::build_add>},           {"remov
                            {nullptr, nullptr}};
 const luaL_Reg kTests[] = {{"add", api<ScriptApi::tests_add>}, {"remove", api<ScriptApi::tests_remove>}, {"runners", api<ScriptApi::tests_runners>}, {nullptr, nullptr}};
 const luaL_Reg kProject[] = {{"add", api<ScriptApi::project_add>}, {"remove", api<ScriptApi::project_remove>}, {nullptr, nullptr}};
+const luaL_Reg kPanel[] = {{"add", api<ScriptApi::panel_add>},         {"set", api<ScriptApi::panel_set>},           {"refresh", api<ScriptApi::panel_refresh>},
+                           {"show", api<ScriptApi::panel_show>},       {"hide", api<ScriptApi::panel_hide>},         {"toggle", api<ScriptApi::panel_toggle>},
+                           {"visible", api<ScriptApi::panel_visible>}, {"select", api<ScriptApi::panel_select>},     {"selected", api<ScriptApi::panel_selected>},
+                           {"badge", api<ScriptApi::panel_badge>},     {"remove", api<ScriptApi::panel_remove>},     {"list", api<ScriptApi::panel_list>},
+                           {nullptr, nullptr}};
+const luaL_Reg kToolbar[] = {{"add", api<ScriptApi::toolbar_add>}, {"set", api<ScriptApi::toolbar_set>}, {"remove", api<ScriptApi::toolbar_remove>}, {nullptr, nullptr}};
+const luaL_Reg kStatus[] = {{"add", api<ScriptApi::status_add>}, {"set", api<ScriptApi::status_set>}, {"remove", api<ScriptApi::status_remove>}, {nullptr, nullptr}};
+const luaL_Reg kMenu[] = {{"add", api<ScriptApi::menu_add>},         {"group", api<ScriptApi::menu_group>},
+                          {"remove", api<ScriptApi::menu_remove>},   {"context", api<ScriptApi::menu_context>},
+                          {"context_remove", api<ScriptApi::menu_context_remove>}, {nullptr, nullptr}};
+const luaL_Reg kTheme[] = {{"name", api<ScriptApi::theme_name>}, {"dark", api<ScriptApi::theme_dark>}, {"colors", api<ScriptApi::theme_colors>},
+                           {"list", api<ScriptApi::theme_list>}, {"add", api<ScriptApi::theme_add>},   {"use", api<ScriptApi::theme_use>},
+                           {nullptr, nullptr}};
+const luaL_Reg kLayout[] = {{"get", api<ScriptApi::layout_get>}, {"set", api<ScriptApi::layout_set>}, {"equalize", api<ScriptApi::layout_equalize>}, {nullptr, nullptr}};
+const luaL_Reg kComplete[] = {{"add", api<ScriptApi::complete_add>}, {"remove", api<ScriptApi::complete_remove>}, {nullptr, nullptr}};
+const luaL_Reg kHover[] = {{"add", api<ScriptApi::hover_add>}, {"remove", api<ScriptApi::hover_remove>}, {nullptr, nullptr}};
+int complete_done(lua_State* L) { return api<ScriptApi::complete_done_impl>(L); }
+int hover_done(lua_State* L) { return api<ScriptApi::hover_done_impl>(L); }
+const luaL_Reg kDoc[] = {{"_new", api<ScriptApi::doc_new>}, {"show", api<ScriptApi::doc_show>}, {"is_open", api<ScriptApi::doc_is_open>}, {nullptr, nullptr}};
+const luaL_Reg kTree[] = {{"decorate", api<ScriptApi::tree_decorate>}, {"clear", api<ScriptApi::tree_clear>},     {"root", api<ScriptApi::tree_root>},
+                          {"selected", api<ScriptApi::tree_selected>}, {"refresh", api<ScriptApi::tree_refresh>}, {nullptr, nullptr}};
+const luaL_Reg kPlugin[] = {{"list", api<ScriptApi::plugin_list>},     {"reload", api<ScriptApi::plugin_reload>}, {"unload", api<ScriptApi::plugin_unload>},
+                            {"load", api<ScriptApi::plugin_load>},     {"name", api<ScriptApi::plugin_name>},     {"dir", api<ScriptApi::plugin_dir>},
+                            {"state", api<ScriptApi::plugin_state>},   {"on_unload", api<ScriptApi::plugin_on_unload>},
+                            {nullptr, nullptr}};
+
+// Lua of blit's own, run with the table `blit` once it is made.
+const char* const kPrelude = R"lua(
+local blit = ...
+-- A panel's menu: what its menu function gave, offered; the one chosen called with the row.
+-- Items are {label, fn} or {label = , run = }.
+function blit.panel._menu(items, row, i, id)
+  blit.ui.select(items, { prompt = id, format = function(it) return it.label or it[1] end }, function(it)
+    if it then (it.run or it[2])(row, i) end
+  end)
+end
+-- A plugin's document: made, then its keys (only in it: {lhs, fn or keys, desc}).
+function blit.doc.new(opts)
+  opts = opts or {}
+  local id = blit.doc._new(opts)
+  for _, k in ipairs(opts.keys or {}) do
+    blit.map(k.mode or "n", k[1], k[2], { buffer = id, desc = k[3] or k.desc })
+  end
+  return id
+end
+-- :PlugReload and :PlugUnload with no name: the plugins, to choose one of.
+function blit.plugin._choose(what)
+  local names = {}
+  for _, p in ipairs(blit.plugin.list()) do
+    if p.loaded then names[#names + 1] = p.name end
+  end
+  if #names == 0 then return blit.notify("No plugins are loaded") end
+  blit.ui.select(names, { prompt = what == 1 and "Unload plugin" or "Reload plugin" }, function(name)
+    if not name then return end
+    if what == 1 then blit.plugin.unload(name) else blit.plugin.reload(name) end
+  end)
+end
+)lua";
 
 void open_api(lua_State* L) { ScriptApi::open_table(L); }
 

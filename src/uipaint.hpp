@@ -32,6 +32,8 @@ enum class UiIcon : u8 {
     kRefresh, kChip, kCube, kGpu, kMonitor, kCheck, kSidebar, kCollapse, kDownload, kServer, kDot, kLogo, kBook, kPanelBottom,
     kWave, kHistory, kPanelRight, kInspect, kKeyboard, kCount
 };
+// One of them by its name ("server", "chart", "refresh"), for a plugin's button: -1 for none (appplugin.cpp).
+int ui_icon_named(std::string_view name);
 
 class UiPaint {
 public:

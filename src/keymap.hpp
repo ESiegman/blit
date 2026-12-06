@@ -45,6 +45,8 @@ public:
         std::string keys;   // what is typed in its place, in the notation above
         bool remap = false; // and whether those keys may be mappings themselves
         std::string desc;
+        std::string owner;  // the plugin that made it ("": the user's own)
+        u64 buf = 0;        // only in that buffer (0: in all of them)
     };
     enum Match : u8 {
         kNone,    // no mapping starts with the keys typed
@@ -61,12 +63,15 @@ public:
     // modes. Returns the functions of mappings that went (for the script
     // engine to let go of).
     std::vector<int> set(Map m);
-    std::vector<int> remove(u8 modes, std::span<const MapKey> lhs);
+    std::vector<int> remove(u8 modes, std::span<const MapKey> lhs, u64 buf = 0);  // (buf: that buffer's own)
     std::vector<int> clear();
+    std::vector<int> clear_owned(std::string_view owner);  // a plugin's alone
+    std::vector<int> clear_buf(u64 buf);                   // a buffer's own (it has gone)
     bool empty() const { return maps_.empty(); }
     const std::vector<Map>& all() const { return maps_; }
 
-    Match match(u8 mode, std::span<const MapKey> typed, const Map** exact = nullptr) const;
+    // In buffer `buf`: its own mappings and everyone's (its own first).
+    Match match(u8 mode, std::span<const MapKey> typed, const Map** exact = nullptr, u64 buf = 0) const;
     // Whether any mapping of the mode starts with this key: one or two
     // loads for a key that is plain text.
     bool starts(u8 mode, const MapKey& k) const {

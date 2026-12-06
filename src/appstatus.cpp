@@ -38,7 +38,7 @@ namespace blit {
 
 namespace {
 
-enum Action : u8 { kNone, kGitTab, kProblemsTab, kReconnect, kSettings, kGoLine, kIndent, kLineEnds, kLanguage, kPython, kStopFetch, kGrammar };
+enum Action : u8 { kNone, kGitTab, kProblemsTab, kReconnect, kSettings, kGoLine, kIndent, kLineEnds, kLanguage, kPython, kStopFetch, kGrammar, kScript };
 
 // The bar's tones (Popup::tones), behind Vim's mode: the muted ink's in
 // Normal and Command mode, the accent's in the modes that change the text.
@@ -62,6 +62,7 @@ struct Seg {
     int ui_icon = -1;
     u32 skip = 0;
     u32 at = 0, span = 0;
+    std::string script{};  // a plugin's item: its id (kScript)
 };
 constexpr float kStatusPt = 12;  // (the studio frame's bar: its text, in points)
 
@@ -146,6 +147,7 @@ struct App::StatusUi {
         u32 c0, c1;
         Action action;
         std::string_view text;  // (its part's, in left or right: they stay as they are until the spots are made again)
+        std::string_view script;  // (a plugin's item's id, as text is)
     };
     std::vector<Spot> spots;
     // Where the cursor is: what it was made from, its part in `right`, and
@@ -231,6 +233,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
     mix(lsp_.diagnostics_generation() * 1000003 + lsp_.state_generation());
     mix(build_counts_.prob_gen);
     mix(std::hash<std::string>{}(script_status_));
+    mix(script_status_gen());
     mix(d.indent_tabs ? indent_step() + 1000 : indent_step());
     mix(cols);
     mix(font.generation());
@@ -311,6 +314,17 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
             u.left.push_back({path.substr(slash + 1), ink::kStrong, kNone, 0});
         };
 
+        // The plugins' items (blit.status.add): on the right, kept by their
+        // priority; on the left, after the file. The start screen's too.
+        auto add_plugins = [&] {
+            for (const ScriptStatus& it : script_status_items()) {
+                if (it.text.empty()) continue;
+                Seg seg{it.text, Ink{it.ink, it.style}, it.clickable ? kScript : kNone, 2, it.priority};
+                seg.script = it.id;
+                (it.left ? u.left : u.right).push_back(std::move(seg));
+            }
+        };
+
         if (start) {
             // The start screen has no file: the folder it opens things in,
             // and the settings file (a click opens it).
@@ -321,6 +335,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
             home_short(settings);
             if (fs_kind(init_path_) != 1) settings += " (not made yet)";  // (a click makes it, from the template)
             u.right.push_back({std::move(settings), ink::kMuted, kSettings, 2, 1});
+            add_plugins();
         } else {
             const GitSummary g = git_summary();  // (git_gen_ above says when this changes)
 
@@ -467,6 +482,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
 
             // On the right, what is least needed first to go.
             if (!script_status_.empty()) u.right.push_back({script_status_, ink::kText, kNone, 2, 4});  // (the user's own: kept over the indentation and line ends)
+            add_plugins();
             if (!job.empty()) u.right.push_back({job, ink::kText, kNone, 2, 3});
             if (!gpu.empty()) u.right.push_back({gpu, ink::kText, kNone, 2, 3});
             if (!focus.empty()) u.right.push_back({focus, ink::kAccent, kNone, 2, 3});
@@ -615,7 +631,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
                 c = end;
             }
             c = std::max(c, std::min(cols, c0 + s.least));
-            if (s.action != kNone) u.spots.push_back({c0, c, s.action, s.text});
+            if (s.action != kNone) u.spots.push_back({c0, c, s.action, s.text, s.script});
         }
         const u32 right_w = width(u.right);
         c = cols > right_w ? cols - right_w : 0;
@@ -626,7 +642,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
             const u32 c0 = c;
             if (ui) c = c0 + wid(s), s.at = c0, s.span = c - c0;
             else c = put(u.box, font, 0, c, s.text, s.in);
-            if (s.action != kNone) u.spots.push_back({c0, c, s.action, s.text});
+            if (s.action != kNone) u.spots.push_back({c0, c, s.action, s.text, s.script});
             if (s.action == kGoLine) u.at_seg = i, u.at_c0 = c0, u.at_w = c - c0;
             c = std::max(c, std::min(cols, c0 + s.least));  // (its room kept: what follows stays put)
         }
@@ -716,6 +732,7 @@ bool App::status_mouse_down(const SDL_MouseButtonEvent& b) {
                 else if (s.action == kGrammar) grammar_install();
                 else if (s.action == kPython) py_choose();
                 else if (s.action == kStopFetch) Remote::stop_fetch(status_->fetch);
+                else if (s.action == kScript) script_status_click(std::string(s.script));
                 break;
             }
     }

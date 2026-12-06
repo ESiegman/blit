@@ -327,6 +327,10 @@ struct App::Assist {
     // not; `merged` is the two, made again when either changes.
     std::vector<CompletionItem> kernel_items;
     u64 kernel_anchor = ~0ull, kernel_serial = 0;
+    // The plugins' (blit.complete), each source's for the word at script_anchor, and all of them.
+    std::vector<std::pair<std::string, std::vector<CompletionItem>>> script_by;
+    std::vector<CompletionItem> script_items;
+    u64 script_anchor = ~0ull, script_serial = 0;
     std::vector<CompletionItem> merged;
     u64 merged_base = ~0ull, merged_kernel = ~0ull, merged_serial = 1ull << 61;
     u32 sel = 0, top = 0;
@@ -1915,25 +1919,30 @@ std::string App::hover_dump(bool text) {
 const std::vector<CompletionItem>& App::comp_items() const {
     Assist& a = *assist_;
     const std::vector<CompletionItem>& base = a.own ? a.own_items : const_cast<Lsp&>(lsp_).completions();
-    if (a.kernel_items.empty() || a.kernel_anchor != a.comp_anchor) return base;
-    const u64 base_serial = a.own ? a.own_serial : lsp_.completions_serial();
-    if (a.merged_base != base_serial || a.merged_kernel != a.kernel_serial) {
-        // (A server's own first; where there is none, the kernel's before the files' words.)
-        const std::vector<CompletionItem>& first = a.own ? a.kernel_items : base;
-        const std::vector<CompletionItem>& then = a.own ? base : a.kernel_items;
-        a.merged = first;
+    const bool kernel = !a.kernel_items.empty() && a.kernel_anchor == a.comp_anchor, plugins = !a.script_items.empty() && a.script_anchor == a.comp_anchor;
+    if (!kernel && !plugins) return base;
+    const u64 base_serial = a.own ? a.own_serial : lsp_.completions_serial(), extra_serial = (kernel ? a.kernel_serial : 0) * 1000003 + (plugins ? a.script_serial + 1 : 0);
+    if (a.merged_base != base_serial || a.merged_kernel != extra_serial) {
+        // (A server's own first, then the plugins', then the kernel's; where
+        // there is no server, the kernel's and the plugins' before the files' words.)
+        static const std::vector<CompletionItem> none;
+        const std::vector<CompletionItem>& kern = kernel ? a.kernel_items : none;
+        const std::vector<CompletionItem>& plug = plugins ? a.script_items : none;
+        const std::vector<CompletionItem>* order[3] = {&base, &plug, &kern};
+        if (a.own) order[0] = &kern, order[1] = &plug, order[2] = &base;
+        a.merged.clear();
         std::unordered_set<std::string> seen;
-        for (const CompletionItem& it : first) seen.insert(it.label);
-        for (const CompletionItem& it : then)
-            if (seen.insert(it.label).second) a.merged.push_back(it);
-        a.merged_base = base_serial, a.merged_kernel = a.kernel_serial;
+        for (const std::vector<CompletionItem>* list : order)
+            for (const CompletionItem& it : *list)
+                if (seen.insert(it.label).second) a.merged.push_back(it);
+        a.merged_base = base_serial, a.merged_kernel = extra_serial;
         ++a.merged_serial;
     }
     return a.merged;
 }
 u64 App::comp_items_serial() const {
     const Assist& a = *assist_;
-    if (a.kernel_items.empty() || a.kernel_anchor != a.comp_anchor) return a.own ? a.own_serial : lsp_.completions_serial();
+    if ((a.kernel_items.empty() || a.kernel_anchor != a.comp_anchor) && (a.script_items.empty() || a.script_anchor != a.comp_anchor)) return a.own ? a.own_serial : lsp_.completions_serial();
     comp_items();
     return a.merged_serial;
 }
@@ -1948,6 +1957,36 @@ void App::comp_kernel(u64 anchor, std::vector<CompletionItem> items) {
     a.kernel_anchor = anchor;
     ++a.kernel_serial;
     if (!filter_completions() && !a.comp_pending) lsp_close(kPopCompletion);
+    dirty_ = true;
+}
+
+void App::comp_script(u64 doc, u64 anchor, const std::string& source, std::vector<CompletionItem> items) {
+    Assist& a = *assist_;
+    if (pane_->doc->id != doc || anchor != a.comp_anchor || pane_->doc->ed.cursor() < anchor) return;
+    if (a.script_anchor != anchor) a.script_by.clear(), a.script_anchor = anchor;
+    auto it = std::ranges::find_if(a.script_by, [&](const auto& x) { return x.first == source; });
+    if (it == a.script_by.end()) a.script_by.emplace_back(source, std::move(items));
+    else it->second = std::move(items);
+    a.script_items.clear();
+    for (const auto& [id, list] : a.script_by) a.script_items.insert(a.script_items.end(), list.begin(), list.end());
+    ++a.script_serial;
+    if (!filter_completions() && !a.comp_pending) lsp_close(kPopCompletion);
+    dirty_ = true;
+}
+
+void App::hover_script(u64 doc, u64 off, std::vector<HoverLine> lines) {
+    Assist& a = *assist_;
+    if (pane_->doc->id != doc || a.hover_off != off || lines.empty()) return;
+    if (!a.hover_lines.empty()) a.hover_lines.push_back({"", 0, 0, true, 0, 0, 0, 0});
+    for (HoverLine& l : lines) {
+        Line out;
+        out.text = std::move(l.text);
+        out.ink = l.ink;
+        out.style = l.style;
+        out.rule = l.rule;
+        a.hover_lines.push_back(std::move(out));
+    }
+    a.hover_open = true;
     dirty_ = true;
 }
 
@@ -2025,6 +2064,9 @@ void App::request_completion(char trigger) {
     Assist& a = *assist_;
     a.kernel_items.clear();
     a.kernel_anchor = ~0ull;
+    a.script_by.clear();
+    a.script_items.clear();
+    a.script_anchor = ~0ull;
     if (own_completion()) {  // (no server completes this file: its words and snippets)
         const u64 cur = pane_->doc->ed.cursor();
         u64 start = cur;
@@ -2037,6 +2079,7 @@ void App::request_completion(char trigger) {
         own_completions(start, cur);
         if (!filter_completions()) lsp_close(kPopCompletion);
         nb_complete_ask(start);  // (a notebook's: its kernel's too)
+        script_complete_ask(start);  // (and the plugins')
         dirty_ = true;
         return;
     }
@@ -2054,6 +2097,7 @@ void App::request_completion(char trigger) {
     a.comp_open = false;
     lsp_.complete(cur, trigger);
     nb_complete_ask(start);  // (a notebook's: its kernel's too)
+    script_complete_ask(start);  // (and the plugins')
 }
 
 // Narrows the list to what matches the word typed so far. False if the
@@ -2199,7 +2243,7 @@ bool App::periph_hover(u64 off, bool ask) {
 
 void App::show_hover(u64 off, bool at_cursor) {
     Assist& a = *assist_;
-    if (at_cursor && !lsp_.ready() && server_text(*pane_->doc) && !periph_hover(off, false)) {  // (Vim's K, with nobody to ask; a register while a board is stopped needs none)
+    if (at_cursor && !lsp_.ready() && server_text(*pane_->doc) && !periph_hover(off, false) && !script_sources(true)) {  // (Vim's K, with nobody to ask; a register while a board is stopped needs none)
         if (docs_lookup(off)) return;  // (the word's man page or pydoc, by the file's language)
         notify(why_no_server(cfg_, lsp_, lsp_doc_ == pane_->doc, a.failed, *pane_->doc));
         return;
@@ -2248,6 +2292,7 @@ void App::show_hover(u64 off, bool at_cursor) {
         lsp_.hover(off);
         a.hover_pending = true;
     }
+    script_hover_ask(off, w0, w1, !at_cursor);  // (the plugins': blit.hover)
     if (a.hover_open) dirty_ = true;
 }
 
@@ -2304,7 +2349,7 @@ void App::lsp_tick() {
     }
     if (!a.hover_due_ns || now_ns() < a.hover_due_ns) return;
     a.hover_due_ns = 0;
-    if (!lsp_.ready() || a.comp_open || dragging_ || a.mouse_line < 0) return;
+    if ((!lsp_.ready() && !script_sources(true)) || a.comp_open || dragging_ || a.mouse_line < 0) return;
     if (static_cast<u64>(a.mouse_line) >= pane_->doc->ed.buf.line_count()) return;
     const u64 line = static_cast<u64>(a.mouse_line);
     const u64 start = pane_->doc->ed.buf.line_start(line), end = pane_->doc->ed.line_end(line);
@@ -2326,7 +2371,7 @@ void App::hover_quiet() {
 
 void App::lsp_mouse(float x, float y) {
     Assist& a = *assist_;
-    if (!lsp_.ready()) return;
+    if (!lsp_.ready() && !script_sources(true)) return;
     a.mouse_x = x;
     a.mouse_y = y;
     const int cw = font_->cell_w(), ch = font_->cell_h();
@@ -2539,7 +2584,7 @@ bool App::lsp_key(const SDL_KeyboardEvent& k) {
         const bool asks = (ctrl && k.key == SDLK_SPACE) || (alt && k.key == SDLK_ESCAPE) || (cmd && k.key == SDLK_I) || (k.key == SDLK_F12 && !cmd && !alt);
         if (cmd && k.key == SDLK_I && !shift && !alt && (kPrimaryMod == SDL_KMOD_CTRL || !ctrl)) {  // (a peripheral's register while a board is stopped needs no server; Ctrl is Cmd off a Mac)
             if (a.hover_open && a.hover_at_cursor) return lsp_close(kPopHover), true;
-            if (periph_hover(pane_->doc->ed.cursor(), false)) {
+            if (periph_hover(pane_->doc->ed.cursor(), false) || script_sources(true)) {  // (or a plugin's words: blit.hover)
                 show_hover(pane_->doc->ed.cursor(), true);
                 return true;
             }

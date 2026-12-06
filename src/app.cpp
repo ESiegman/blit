@@ -466,6 +466,7 @@ void App::pick_theme() {
     const ThemeColors& tc = cfg_.theme(dark());
     theme_ = make_theme(tc);
     ++theme_gen_;
+    script_theme_seen();
     guide_inks_ = static_cast<u32>(std::min<size_t>(tc.guides.size(), kInkGuides));
     // The documents on show (the one in front in each split) share the
     // palette: each colour any of them uses gets one ink.
@@ -1785,7 +1786,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     schematic_wave_follow();
     plots_size();  // (the size a figure is drawn at: the Plots tab's)
     debug_marks(fd);  // and where the program being debugged has stopped
-    panel_menu_layout(w, h, fd);
+    context_layout(w, h, fd);
     leader_layout(w, h, fd);  // the leader's menu, or what can follow a prefix of Vim's
     if (find_open_) find_layout(w, h, fd);
     splits_carry_layout(w, h, fd);
@@ -2114,6 +2115,7 @@ void App::handle_event(const SDL_Event& e) {
             if (e.button.button == SDL_BUTTON_LEFT) text_press_ = false;
             mouse_x_ = e.button.x;
             mouse_y_ = e.button.y;
+            if (context_mouse_down(e.button)) break;  // a right click's menu (a click elsewhere shuts it, and goes on)
             if (find_open_ && find_mouse_down(e.button)) break;  // on the box that finds things, or beside it (which shuts it)
             if (toast_mouse_down(e.button)) break;  // a message's button (Install)
             if (status_mouse_down(e.button)) break;
@@ -2162,6 +2164,7 @@ void App::handle_event(const SDL_Event& e) {
         case SDL_EVENT_MOUSE_MOTION:
             mouse_x_ = e.motion.x;
             mouse_y_ = e.motion.y;
+            if (context_mouse_motion(e.motion)) break;
             if (find_open_ && find_mouse_motion(e.motion)) break;
             if (term_mouse_motion(e.motion)) break;  // choosing text in a terminal
             if (image_mouse_motion(e.motion) || pdf_mouse_motion(e.motion)) break;  // a picture or a PDF's pages being dragged
@@ -2474,6 +2477,8 @@ void App::on_text(const char* text) {
 void App::on_key(const SDL_KeyboardEvent& k) {
     script_drop_text_ = false;
     term_drop_text_ = false;  // (only the text a key itself brings is dropped)
+    context_text_ = false;
+    if (context_key(k)) return;  // a right click's menu is open (appplugin.cpp)
     if (leader_key(k)) return;  // the leader's menu is open (appleader.cpp)
     if (right_key(k)) return;   // the Outline, History or Messages has the keyboard (appright.cpp)
     if (studio_key(k)) return;  // the run chooser is open (appstudio.cpp)
@@ -2814,6 +2819,7 @@ void App::drag_thumb(float y) {
 }
 
 void App::on_mouse_down(const SDL_MouseButtonEvent& b) {
+    if (b.button == SDL_BUTTON_RIGHT && b.y * density_ >= pane_->text_y) return editor_context(b.x, b.y);  // its menu (appplugin.cpp)
     if (b.button != SDL_BUTTON_LEFT) return;
     if (lsp_click(b.x, b.y, SDL_GetModState() & kCmd)) return;
     if (minimap_mouse(b.x, b.y, true)) return;  // the minimap: the view goes there (appminimap.cpp)
