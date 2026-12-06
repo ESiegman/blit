@@ -156,19 +156,19 @@ def test_at_the_start(t):
     run(t, "frame")
     t.check("at the start: not again the same day", cat(t, "apps/blit.AppImage"), "old")
     # updates.check off: not at the start.
-    shutil.rmtree(t.path("data"))
+    shutil.rmtree(t.path("data"), ignore_errors=True)
     t.init(INIT + "blit.opt.updates.check = false\n")
     run(t, "frame")
     t.check("updates.check off: not looked for", cat(t, "apps/blit.AppImage"), "old")
     # updates.auto off: at the start, a toast with Install on it, nothing in the way and nothing installed.
-    shutil.rmtree(t.path("data"))
+    shutil.rmtree(t.path("data"), ignore_errors=True)
     t.init(INIT + "blit.opt.updates.auto = false\n")
     got = run(t, "frame")
     t.check("updates.auto off, at the start: told", "blit: blit 99.0.0 is out (this one is" in got, True)
     t.check("updates.auto off, at the start: no box in the way", "Install it?" in got, False)
     t.check("updates.auto off, at the start: not installed", cat(t, "apps/blit.AppImage"), "old")
     # Not answered (curl failed): asked again at the next start, not a day later.
-    shutil.rmtree(t.path("data"))
+    shutil.rmtree(t.path("data"), ignore_errors=True)
     t.init(INIT)
     os.rename(t.path("rel/latest.json"), t.path("rel/gone.json"))
     run(t, "frame")
