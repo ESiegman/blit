@@ -875,11 +875,20 @@ bool App::command_key_now(std::string_view title, SDL_KeyboardEvent* out) {
 }
 
 bool App::command_exists(std::string_view title) const {
+    if (script_)  // (a plugin's command, by its title)
+        for (const ScriptUi::Command& c : script_->commands)
+            if (!c.title.empty() && c.title == title) return true;
     if (!commands_) return false;
     return std::ranges::any_of(commands_->all, [&](const Commands::Command& c) { return c.title == title; });
 }
 
 bool App::command_by_title(std::string_view title) {
+    if (script_)
+        for (u32 i = 0; i < script_->commands.size(); ++i)
+            if (!script_->commands[i].title.empty() && script_->commands[i].title == title) {
+                palette_run(0x80000000u | i);
+                return true;
+            }
     if (!commands_) return false;
     for (u32 i = 0; i < commands_->all.size(); ++i)
         if (commands_->all[i].title == title) {
@@ -928,7 +937,8 @@ std::vector<App::PaletteItem> App::palette_items() {
     if (script_)
         for (u32 i = 0; i < script_->commands.size(); ++i) {
             const auto& sc = script_->commands[i];
-            out.push_back({":" + sc.name + (sc.desc.empty() ? "" : "  " + sc.desc), {}, 0x80000000u | i});
+            if (!sc.title.empty()) out.push_back({sc.title, ":" + sc.name, 0x80000000u | i});  // (a plugin's, by the name it gave it)
+            else out.push_back({":" + sc.name + (sc.desc.empty() ? "" : "  " + sc.desc), {}, 0x80000000u | i});
         }
     // The scripts' mappings of one chord (Cmd+B, F5, Alt+J...), which take
     // that key from a command in their modes: keys looked up find them too.

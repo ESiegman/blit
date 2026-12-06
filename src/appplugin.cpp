@@ -1,0 +1,1438 @@
+// What plugins add to the window, and plugins taken out and run again
+// while blit runs.
+//
+// - Ownership: everything a script registers (applua.hpp's ScriptUi) is
+//   kept with the plugin whose file the registering code is in. A plugin
+//   can be taken out alone (plugin_teardown) and its files run again
+//   (plugin_reload): its mappings, commands, handlers, timers, programs,
+//   boxes, marks, panels, toolbar buttons, status items, menu keys, build
+//   and test hooks and settings go first, and its modules are required
+//   afresh. A plugin's file saved in blit, or changed on disk while blit
+//   was in the background, does this for that plugin; :PlugReload does it
+//   by name, and blit.plugin.reload() from Lua.
+// - Panels (blit.panel): a plugin's view, a tab of the side panel or a tool
+//   window of the right strip, each with a button on the studio frame's
+//   strips. What it shows is rows; the keys, the clicks and its menu call
+//   the plugin's functions with the row. The side panel draws them in its
+//   cells (apppanel.cpp), the right strip in the UI face (appright.cpp).
+// - Toolbar buttons (blit.toolbar, appstudio.cpp), status items
+//   (blit.status, appstatus.cpp) and keys of the command menu (blit.menu,
+//   appleader.cpp) are kept here, and called from there.
+#include <climits>
+#include <cstdlib>
+
+#include "applua.hpp"
+#include "look.hpp"
+#include "uipaint.hpp"
+
+namespace blit {
+
+// A built-in icon by its name ("server", "chart"), for a plugin's button: -1 if it is none.
+int ui_icon_named(std::string_view name) {
+    static constexpr std::pair<std::string_view, UiIcon> kNames[] = {
+        {"folder", UiIcon::kFolder},   {"folder-open", UiIcon::kFolderOpen}, {"file", UiIcon::kFile},       {"branch", UiIcon::kBranch},
+        {"warning", UiIcon::kWarning}, {"error", UiIcon::kError},            {"hammer", UiIcon::kHammer},   {"play", UiIcon::kPlay},
+        {"bug", UiIcon::kBug},         {"bolt", UiIcon::kBolt},              {"stop", UiIcon::kStop},       {"terminal", UiIcon::kTerminal},
+        {"plug", UiIcon::kPlug},       {"flask", UiIcon::kFlask},            {"chart", UiIcon::kChart},     {"search", UiIcon::kSearch},
+        {"gear", UiIcon::kGear},       {"list", UiIcon::kList},              {"bell", UiIcon::kBell},       {"close", UiIcon::kClose},
+        {"plus", UiIcon::kPlus},       {"minus", UiIcon::kMinus},            {"more", UiIcon::kMore},       {"refresh", UiIcon::kRefresh},
+        {"chip", UiIcon::kChip},       {"cube", UiIcon::kCube},              {"gpu", UiIcon::kGpu},         {"monitor", UiIcon::kMonitor},
+        {"check", UiIcon::kCheck},     {"download", UiIcon::kDownload},      {"server", UiIcon::kServer},   {"dot", UiIcon::kDot},
+        {"book", UiIcon::kBook},       {"wave", UiIcon::kWave},              {"history", UiIcon::kHistory}, {"inspect", UiIcon::kInspect},
+        {"keyboard", UiIcon::kKeyboard}, {"sidebar", UiIcon::kSidebar},      {"chevron-down", UiIcon::kChevronDown}, {"chevron-right", UiIcon::kChevronRight},
+    };
+    for (const auto& [n, icon] : kNames)
+        if (n == name) return static_cast<int>(icon);
+    return -1;
+}
+
+namespace {
+
+// An ink by its role's name, and the bold it may bring: "muted", "accent",
+// "error", "warning", "info", "hint", "added", "changed", "removed",
+// "heading" (muted, bold), "strong" (bold), "text" or "" (the text's).
+
+// A chunk's name for a file of a plugin's (as App::script_file names it):
+// from the settings' folder, the data folder, or ~.
+std::string chunk_dir(const std::string& dir, const std::string& config_dir, const std::string& data_dir) {
+    std::string name = dir;
+    const char* home = SDL_getenv("HOME");
+    if (name.starts_with(config_dir + "/")) name.erase(0, config_dir.size() + 1);
+    else if (name.starts_with(data_dir + "/")) name.erase(0, data_dir.size() + 1);
+    else if (home && *home && name.starts_with(std::string(home) + "/")) name = "~" + name.substr(std::strlen(home));
+    return name;
+}
+
+std::string real_of(const std::string& path) {
+    if (is_remote(path)) return {};
+    char buf[PATH_MAX];
+    return ::realpath(path.c_str(), buf) ? std::string(buf) : std::string();
+}
+
+// The newest stamp of the .lua files under a folder (not .git's), a few levels down.
+i64 newest_lua(const std::string& dir, int depth = 0) {
+    i64 best = 0;
+    if (depth > 6) return 0;
+    for (const DirEntry& e : list_dir(dir)) {
+        if (e.name.starts_with(".")) continue;
+        const std::string p = dir + "/" + e.name;
+        if (e.dir) best = std::max(best, newest_lua(p, depth + 1));
+        else if (e.name.ends_with(".lua")) best = std::max(best, stamp_of(p));
+    }
+    return best;
+}
+
+}  // namespace
+
+// ---------------------------------------------------------------- loading
+
+// A plugin's folder: its lua/ to require from (before the others'), its
+// plugin/*.lua run, and the plugin known by its name from then on.
+bool App::plugin_load_dir(const std::string& name, const std::string& dir, bool by_path) {
+    if (!script_ || !script_->L) return false;
+    ScriptUi& s = *script_;
+    {
+        ScriptUi::PluginInfo* p = s.plugin(name);
+        if (p && p->loaded) return true;
+        if (!p) {
+            s.plugins.emplace_back();
+            p = &s.plugins.back();
+            p->name = name;
+        }
+        p->dir = dir;
+        p->real = real_of(dir);
+        if (p->real == p->dir) p->real.clear();
+        p->shown = chunk_dir(dir, s.config_dir, s.data_dir);
+        p->by_path = by_path;
+        p->loaded = true;
+        p->stamp = newest_lua(dir);
+    }
+    if (std::find(s.loaded.begin(), s.loaded.end(), name) == s.loaded.end()) s.loaded.push_back(name);
+    const std::string lua = dir + "/lua";
+    if (const char* kind = kind_of(lua); kind && std::string_view(kind) == "dir") {
+        lua_State* L = s.L;
+        lua_getglobal(L, "package");
+        lua_getfield(L, -1, "path");
+        std::string path(str_at(L, -1));
+        lua_pop(L, 1);
+        if (path.find(lua + "/?.lua;") == std::string::npos) {
+            path = lua + "/?.lua;" + lua + "/?/init.lua;" + path;
+            lua_pushlstring(L, path.data(), path.size());
+            lua_setfield(L, -2, "path");
+        }
+        lua_pop(L, 1);
+    }
+    script_run_dir(dir + "/plugin");
+    if (script_ && script_->L) script_event(kEvPluginLoad, 0, {}, name);
+    return true;
+}
+
+// The loaded plugin a file is in ("" if none).
+std::string App::plugin_of_path(const std::string& path) const {
+    if (!script_) return {};
+    const std::string full = is_remote(path) ? path : full_path(path);
+    for (const ScriptUi::PluginInfo& p : script_->plugins) {
+        if (!p.loaded) continue;
+        for (const std::string* d : {&p.dir, &p.real})
+            if (!d->empty() && full.size() > d->size() && full.starts_with(*d) && full[d->size()] == '/') return p.name;
+    }
+    return {};
+}
+
+// ---------------------------------------------------------------- taking out
+
+// Everything one plugin made goes ("" is the user's own: init.lua's).
+void App::plugin_teardown(const std::string& owner) {
+    if (!script_) return;
+    ScriptUi& s = *script_;
+    auto gone = [&](int& ref) { s.unref(ref); };
+    // Keys, commands, snippets, handlers, timers.
+    for (int fn : s.maps.clear_owned(owner)) s.unref(fn);
+    s.pending.clear();
+    s.has_exact = false;
+    script_keys_ = !s.maps.empty();
+    std::erase_if(s.commands, [&](ScriptUi::Command& c) {
+        if (c.native || c.owner != owner) return false;
+        gone(c.fn);
+        return true;
+    });
+    std::erase_if(s.snippets, [&](const ScriptUi::OwnSnippet& x) { return x.owner == owner; });
+    std::erase_if(s.handlers, [&](ScriptUi::Handler& h) {
+        if (h.owner != owner) return false;
+        gone(h.fn);
+        return true;
+    });
+    script_mask();
+    std::erase_if(s.timers, [&](ScriptUi::Timer& t) {
+        if (t.owner != owner) return false;
+        gone(t.fn);
+        return true;
+    });
+    // Programs: stopped, and nothing more heard of them.
+    for (auto it = s.job_calls.begin(); it != s.job_calls.end();) {
+        if (it->second.owner != owner) {
+            ++it;
+            continue;
+        }
+        if (it->first >= ScriptUi::kThereFirst) s.there_runs.erase(it->first);
+        else if (s.jobs) s.jobs->stop(it->first);
+        gone(it->second.out), gone(it->second.err), gone(it->second.exit);
+        it = s.job_calls.erase(it);
+    }
+    // Boxes, a picker of its own, the status text, marks.
+    std::erase_if(s.floats, [&](const ScriptUi::Float& f) { return f.owner == owner; });
+    if (s.pick_fn != LUA_NOREF && s.pick_owner == owner) {
+        const int fn = s.pick_fn, items = s.pick_items;
+        s.pick_fn = s.pick_items = LUA_NOREF;  // (shut without calling anything)
+        find_drop_script();
+        int f = fn, i = items;
+        gone(f), gone(i);
+    }
+    if (s.status_owner == owner && !owner.empty()) script_status_.clear(), s.status_owner.clear();
+    std::vector<u32> nss;
+    for (size_t i = 0; i < s.ns_owners.size(); ++i)
+        if (s.ns_owners[i] == owner) nss.push_back(static_cast<u32>(i + 1));
+    if (!nss.empty()) {
+        for (auto& [doc, list] : s.marks) std::erase_if(list, [&](const ScriptUi::Mark& m) { return std::ranges::find(nss, m.ns) != nss.end(); });
+        ++s.marks_gen;
+    }
+    // The Build tab's systems and patterns, the Tests tab's runners, the New project tab's kinds.
+    bool builds = false;
+    std::erase_if(s.build_hooks, [&](ScriptUi::BuildHook& h) {
+        if (h.owner != owner) return false;
+        gone(h.detect), gone(h.tasks_fn);
+        builds = true;
+        return true;
+    });
+    std::erase_if(s.build_matchers, [&](const BuildMatcher& m) {
+        const auto o = s.matcher_owners.find(m.name);
+        return o != s.matcher_owners.end() && o->second == owner;
+    });
+    const size_t runners = s.test_runners.size();
+    std::erase_if(s.test_runners, [&](const TestRunner& r) {
+        const auto o = s.runner_owners.find(r.name);
+        return o != s.runner_owners.end() && o->second == owner;
+    });
+    std::erase_if(s.project_hooks, [&](ScriptUi::ProjectHook& h) {
+        if (h.owner != owner) return false;
+        gone(h.create);
+        return true;
+    });
+    // Panels (the one on show gives way to Files, or shuts), buttons, items, menu keys.
+    for (ScriptUi::Panel& p : s.panels) {
+        if (p.owner != owner) continue;
+        if (panel_script_id_ == p.id) panel_close_script(p.id, false);
+        if (right_script_id_ == p.id) right_close(), right_script_id_.clear();
+        for (int* r : {&p.render, &p.open, &p.select, &p.menu, &p.on_show, &p.on_hide, &p.rows_ref}) gone(*r);
+        for (ScriptUi::Panel::Key& k : p.keys) gone(k.fn);
+        for (ScriptUi::Panel::Action& a : p.actions) gone(a.fn);
+    }
+    if (std::erase_if(s.panels, [&](const ScriptUi::Panel& p) { return p.owner == owner; })) ++s.panels_gen;
+    std::erase_if(s.toolbar, [&](ScriptUi::ToolButton& b) {
+        if (b.owner != owner) return false;
+        gone(b.fn);
+        return true;
+    });
+    if (std::erase_if(s.status_items, [&](ScriptUi::StatusItem& i) {
+            if (i.owner != owner) return false;
+            gone(i.fn);
+            return true;
+        }))
+        ++s.status_gen;
+    if (std::erase_if(s.menu_keys, [&](ScriptUi::MenuKey& m) {
+            if (m.owner != owner) return false;
+            gone(m.fn);
+            return true;
+        }))
+        ++s.menu_gen;
+    if (std::erase_if(s.tree_decos, [&](const auto& kv) { return kv.second.owner == owner; })) ++s.tree_gen;
+    std::erase_if(s.sources, [&](ScriptUi::Source& x) {
+        if (x.owner != owner) return false;
+        gone(x.fn);
+        return true;
+    });
+    for (const auto& [id, who] : std::vector(s.docs))  // (its documents shut: they were its to fill)
+        if (Pane* p = nullptr; who == owner)
+            if (size_t at = 0; find_doc(id, &p, &at)) {
+                Pane* const keys = pane_;
+                pane_ = p;
+                tab_close(at, true);
+                if (std::ranges::any_of(panes_, [&](const std::unique_ptr<Pane>& q) { return q.get() == keys; })) pane_ = keys;
+            }
+    std::erase_if(s.docs, [&](const auto& d) { return d.second == owner; });
+    std::erase_if(s.context_items, [&](ScriptUi::ContextItem& c) {
+        if (c.owner != owner) return false;
+        gone(c.fn), gone(c.when);
+        return true;
+    });
+    // Its settings: what is left is put into effect.
+    std::vector<std::string> keys;
+    for (const auto& [key, who] : s.setting_owners)
+        if (who == owner) keys.push_back(key);
+    for (const std::string& k : keys) s.setting_owners.erase(k);
+    if (!keys.empty() && std::erase_if(script_settings_, [&](const ConfigSetting& c) { return std::ranges::find(keys, c.key) != keys.end(); }))
+        apply_config(make_config(all_settings()));
+    if (builds) build_changed();
+    if (s.test_runners.size() != runners) tests_changed();
+    dirty_ = true;
+}
+
+namespace {
+
+// Modules required from a folder are required afresh: package.loaded's
+// entries whose file (as package.searchpath finds it) is under it go.
+void unrequire(lua_State* L, const std::vector<std::string>& dirs) {
+    lua_getglobal(L, "package");
+    if (!lua_istable(L, -1)) return lua_pop(L, 1);
+    const int pkg = lua_gettop(L);
+    lua_getfield(L, pkg, "loaded");
+    lua_getfield(L, pkg, "path");
+    lua_getfield(L, pkg, "searchpath");
+    const int loaded = pkg + 1, path = pkg + 2, search = pkg + 3;
+    std::vector<std::string> names;
+    if (lua_istable(L, loaded) && lua_isfunction(L, search)) {
+        lua_pushnil(L);
+        while (lua_next(L, loaded)) {
+            lua_pop(L, 1);
+            if (lua_type(L, -1) != LUA_TSTRING) continue;
+            lua_pushvalue(L, search);
+            lua_pushvalue(L, -2);
+            lua_pushvalue(L, path);
+            if (lua_pcall(L, 2, 1, 0) == LUA_OK && lua_type(L, -1) == LUA_TSTRING) {
+                const std::string_view file = str_at(L, -1);
+                for (const std::string& d : dirs)
+                    if (!d.empty() && file.size() > d.size() && file.starts_with(d) && file[d.size()] == '/') names.emplace_back(str_at(L, -2));
+            }
+            lua_pop(L, 1);
+        }
+        for (const std::string& n : names) {
+            lua_pushnil(L);
+            lua_setfield(L, loaded, n.c_str());
+        }
+    }
+    lua_settop(L, pkg - 1);
+}
+
+}  // namespace
+
+bool App::plugin_unload(const std::string& name) {
+    if (!script_ || !script_->L) return false;
+    ScriptUi& s = *script_;
+    const ScriptUi::PluginInfo* p = s.plugin(name);
+    if (!p || !p->loaded) return false;
+    if (s.depth > 0) {  // (not from inside a script: once it has finished)
+        if (std::ranges::find(s.unload_wanted, name) == s.unload_wanted.end()) s.unload_wanted.push_back(name);
+        return true;
+    }
+    plugin_stop(name);
+    return true;
+}
+
+// The plugin stopped: told (PluginUnload, its on_unload functions), then
+// everything of it gone, and its modules forgotten. Its state() stays.
+void App::plugin_stop(const std::string& name) {
+    ScriptUi& s = *script_;
+    lua_State* L = s.L;
+    script_fire(kEvPluginUnload, 0, {}, name);
+    if (!script_ || script_->L != L) return;
+    if (ScriptUi::PluginInfo* p = s.plugin(name)) {
+        const std::vector<int> calls = std::exchange(p->on_unload, {});
+        for (int fn : calls) {
+            if (!script_ || script_->L != L) return;
+            lua_rawgeti(L, LUA_REGISTRYINDEX, fn);
+            script_call(0, 0, (name + ": on_unload").c_str());
+            luaL_unref(L, LUA_REGISTRYINDEX, fn);
+        }
+    }
+    if (!script_ || script_->L != L) return;
+    plugin_teardown(name);
+    if (ScriptUi::PluginInfo* p = s.plugin(name)) {
+        unrequire(L, {p->dir, p->real});
+        p->loaded = false;
+    }
+    std::erase(s.loaded, name);
+}
+
+// The plugin's files run again, after all of it was taken out. What it had
+// on show (its panel) is shown again if the new run makes it again.
+bool App::plugin_reload(const std::string& name, bool announce) {
+    if (!script_ || !script_->L) return false;
+    ScriptUi& s = *script_;
+    const ScriptUi::PluginInfo* p = s.plugin(name);
+    if (!p) return false;
+    if (s.depth > 0) {
+        if (std::ranges::find(s.reload_wanted, name) == s.reload_wanted.end()) s.reload_wanted.push_back(name);
+        return true;
+    }
+    const std::string dir = p->dir;
+    const bool by_path = p->by_path;
+    const u32 errors = s.errors;
+    // What of it is on show, to show again.
+    std::string left, right;
+    bool left_focus = false;
+    if (!panel_script_id_.empty() && script_panel_shown(panel_script_id_))
+        if (const ScriptUi::Panel* q = s.panel(panel_script_id_); q && q->owner == name) left = q->id, left_focus = panel_has_keyboard();
+    if (!right_script_id_.empty() && right_tool() == kRightScript)
+        if (const ScriptUi::Panel* q = s.panel(right_script_id_); q && q->owner == name) right = q->id;
+    struct Kept {
+        std::string id;
+        u32 sel, top;
+    };
+    std::vector<Kept> kept;
+    for (const ScriptUi::Panel& q : s.panels)
+        if (q.owner == name) kept.push_back({q.id, q.sel, q.top});
+    if (p->loaded) plugin_stop(name);
+    if (!script_ || !script_->L) return false;
+    plugin_load_dir(name, dir, by_path);
+    if (!script_ || !script_->L) return false;
+    for (const Kept& k : kept)
+        if (ScriptUi::Panel* q = script_->panel(k.id)) q->sel = k.sel, q->top = k.top;
+    if (!left.empty() && script_->panel(left)) script_panel_show(left, left_focus);
+    if (!right.empty() && script_->panel(right)) script_panel_show(right, false);
+    if (announce && script_ && script_->errors == errors) notify("Reloaded " + name);
+    dirty_ = true;
+    return true;
+}
+
+// Reloads and unloads asked for while a script ran: now.
+void App::plugin_pending() {
+    ScriptUi& s = *script_;
+    const std::vector<std::string> unload = std::exchange(s.unload_wanted, {});
+    const std::vector<std::string> reload = std::exchange(s.reload_wanted, {});
+    for (const std::string& n : unload)
+        if (script_ && script_->L) plugin_unload(n) && (notify("Unloaded " + n), true);
+    for (const std::string& n : reload)
+        if (script_ && script_->L) plugin_reload(n);
+}
+
+// Plugins whose files changed on disk while blit was in the background: each run again.
+bool App::plugin_check_disk() {
+    if (!script_ || !script_->L) return false;
+    std::vector<std::string> changed;
+    for (const ScriptUi::PluginInfo& p : script_->plugins)
+        if (p.loaded && newest_lua(p.dir) != p.stamp) changed.push_back(p.name);
+    for (const std::string& n : changed)
+        if (script_ && script_->L) plugin_reload(n);
+    return !changed.empty();
+}
+
+// :PlugReload [name], :PlugUnload [name], :PlugLoad name-or-folder.
+void App::plugin_commands() {
+    ScriptUi& s = *script_;
+    auto own = [&](const char* name, const char* desc, const char* nargs, std::function<void(const std::string&)> run) {
+        ScriptUi::Command c;
+        c.name = name;
+        c.desc = desc;
+        c.nargs = nargs;
+        c.native = std::move(run);
+        s.commands.push_back(std::move(c));
+    };
+    auto trimmed = [](std::string a) {
+        while (!a.empty() && a.back() == ' ') a.pop_back();
+        while (!a.empty() && a.front() == ' ') a.erase(0, 1);
+        return a;
+    };
+    own("PlugReload", "Run a plugin again, clean (no name: choose)", "?", [this, trimmed](const std::string& arg) {
+        const std::string name = trimmed(arg);
+        if (name.empty()) return plugin_choose(0);
+        if (!plugin_reload(name)) notify("No plugin " + name, kError);
+    });
+    own("PlugUnload", "Take a plugin out, and all it set up (no name: choose)", "?", [this, trimmed](const std::string& arg) {
+        const std::string name = trimmed(arg);
+        if (name.empty()) return plugin_choose(1);
+        if (!plugin_unload(name)) notify("No plugin " + name + " is loaded", kError);
+        else if (script_ && script_->depth == 0) notify("Unloaded " + name);
+    });
+    own("PlugLoad", "Load a plugin by its name, or from a folder", "1", [this, trimmed](const std::string& arg) {
+        const std::string what = trimmed(arg);
+        if (what.empty() || !script_) return;
+        std::string err;
+        if (!plugin_load_named(what, {}, &err)) notify(err, kError);
+    });
+}
+
+// A plugin by its name (in the plugins folder) or its folder: loaded, or
+// run again if it is already. False, with why, if there is no such plugin.
+bool App::plugin_load_named(const std::string& what, const std::string& as, std::string* err) {
+    if (!script_ensure()) return false;
+    ScriptUi& s = *script_;
+    const bool is_path = what.find('/') != std::string::npos || what.starts_with("~") || what.starts_with(".");
+    std::string dir, name = as;
+    if (is_path) {
+        dir = what;
+        if (dir.starts_with("~"))
+            if (const char* home = SDL_getenv("HOME")) dir = home + dir.substr(1);
+        dir = full_path(dir);
+        while (dir.size() > 1 && dir.back() == '/') dir.pop_back();
+        if (name.empty()) name = base_name(dir);
+    } else {
+        dir = plugins_dir(s.data_dir) + "/" + what;
+        if (name.empty()) name = what;
+    }
+    if (const char* k = kind_of(dir); !k || std::string_view(k) != "dir") {
+        if (err) *err = "No plugin folder " + dir;
+        return false;
+    }
+    // The same folder by another name (a link in plugins/): that one again.
+    const std::string real = real_of(dir);
+    for (const ScriptUi::PluginInfo& p : s.plugins)
+        if (p.loaded && (p.dir == dir || (!real.empty() && (p.real == real || p.dir == real)))) return plugin_reload(p.name);
+    if (const ScriptUi::PluginInfo* p = s.plugin(name); p && p->loaded) {
+        if (p->dir != dir) {
+            if (err) *err = "A plugin named " + name + " is loaded already, from " + p->dir;
+            return false;
+        }
+        return plugin_reload(name);
+    }
+    plugin_load_dir(name, dir, is_path);
+    if (script_ && script_->L) notify("Loaded " + name);
+    return true;
+}
+
+// A picker of the plugins: the one chosen reloaded (0) or unloaded (1).
+void App::plugin_choose(int what) {
+    if (!script_ || !script_->L || !script_lib("plugin", "_choose")) return;
+    lua_pushinteger(script_->L, what);
+    script_call(1, 0, "PlugReload");
+}
+
+// ---------------------------------------------------------------- panels
+
+u64 App::script_panels_gen() const { return script_ ? script_->panels_gen : 0; }
+
+u32 App::script_panel_count(bool right) const {
+    if (!script_) return 0;
+    u32 n = 0;
+    for (const ScriptUi::Panel& p : script_->panels) n += p.right == right;
+    return n;
+}
+
+namespace {
+// The panels of a side, in their order (then as added).
+std::vector<const App::ScriptUi::Panel*> side_panels(const App::ScriptUi& s, bool right) {
+    std::vector<const App::ScriptUi::Panel*> out;
+    for (const App::ScriptUi::Panel& p : s.panels)
+        if (p.right == right) out.push_back(&p);
+    std::ranges::stable_sort(out, [](const auto* a, const auto* b) { return a->order < b->order; });
+    return out;
+}
+}  // namespace
+
+std::string App::script_panel_id(bool right, u32 i) const {
+    if (!script_) return {};
+    const auto list = side_panels(*script_, right);
+    return i < list.size() ? list[i]->id : std::string();
+}
+
+std::string App::script_panel_title(const std::string& id) const {
+    const ScriptUi::Panel* p = script_ ? script_->panel(id) : nullptr;
+    return p ? p->title : std::string();
+}
+
+std::string App::script_panel_icon(const std::string& id) const {
+    const ScriptUi::Panel* p = script_ ? script_->panel(id) : nullptr;
+    return p ? p->icon : std::string();
+}
+
+std::string App::script_panel_badge(const std::string& id, u32* ink) const {
+    const ScriptUi::Panel* p = script_ ? script_->panel(id) : nullptr;
+    if (!p) return {};
+    if (ink) *ink = p->badge_ink;
+    return p->badge;
+}
+
+u32 App::script_panel_actions(const std::string& id, std::vector<std::pair<std::string, std::string>>* out) const {
+    const ScriptUi::Panel* p = script_ ? script_->panel(id) : nullptr;
+    if (!p) return 0;
+    if (out)
+        for (const ScriptUi::Panel::Action& a : p->actions) out->emplace_back(a.icon, a.tip);
+    return static_cast<u32>(p->actions.size());
+}
+
+bool App::script_panel_shown(const std::string& id) const {
+    const ScriptUi::Panel* p = script_ ? script_->panel(id) : nullptr;
+    if (!p) return false;
+    if (p->right) return right_tool() == kRightScript && right_script_id_ == id;
+    return panel_script_showing(id);
+}
+
+// Shown (its side panel tab, or its tool window), and drawn from its render function.
+bool App::script_panel_show(const std::string& id, bool focus) {
+    ScriptUi::Panel* p = script_ ? script_->panel(id) : nullptr;
+    if (!p) return false;
+    if (p->right) {
+        if (!(right_tool() == kRightScript && right_script_id_ == id)) right_show_script(id);
+        if (focus) right_focus(true);
+    } else {
+        panel_open_script(id, focus);
+    }
+    if (!p->rendered) script_panel_render(id, true);
+    script_panels_seen();
+    dirty_ = true;
+    return true;
+}
+
+bool App::script_panel_hide(const std::string& id) {
+    ScriptUi::Panel* p = script_ ? script_->panel(id) : nullptr;
+    if (!p || !script_panel_shown(id)) return false;
+    if (p->right) right_close();
+    else panel_close_script(id, true);
+    script_panels_seen();
+    dirty_ = true;
+    return true;
+}
+
+// PanelShow and PanelHide (and the panel's own show and hide functions) for
+// those whose showing changed since they were last looked at; a panel shown
+// is drawn afresh from its render function.
+void App::script_panels_seen() {
+    if (!script_ || !script_->L) return;
+    ScriptUi& s = *script_;
+    lua_State* L = s.L;
+    std::vector<std::pair<std::string, bool>> changed;
+    for (ScriptUi::Panel& p : s.panels) {
+        const bool on = script_panel_shown(p.id);
+        if (on == p.shown) continue;
+        p.shown = on;
+        if (!on) p.rendered = false;  // (drawn afresh when it shows again)
+        changed.emplace_back(p.id, on);
+    }
+    for (const auto& [id, on] : changed) {
+        if (!script_ || script_->L != L) return;
+        ScriptUi::Panel* p = script_->panel(id);
+        if (!p) continue;
+        if (on && !p->rendered) script_panel_render(id, true);
+        if (!script_ || script_->L != L) return;
+        p = script_->panel(id);
+        if (p && (on ? p->on_show : p->on_hide) != LUA_NOREF) {
+            lua_rawgeti(L, LUA_REGISTRYINDEX, on ? p->on_show : p->on_hide);
+            script_call(0, 0, (id + (on ? ": show" : ": hide")).c_str());
+        }
+        if (!script_ || script_->L != L) return;
+        script_event(on ? kEvPanelShow : kEvPanelHide, 0, {}, id);
+    }
+}
+
+// The rows of a Lua list (strings, or tables of a row's fields) into the panel's.
+void script_panel_rows(lua_State* L, int t, App::ScriptUi::Panel& p) {
+    p.rows.clear();
+    t = lua_absindex(L, t);
+    const lua_Unsigned n = lua_istable(L, t) ? lua_rawlen(L, t) : 0;
+    for (lua_Unsigned i = 1; i <= n; ++i) {
+        App::ScriptUi::PanelRow r;
+        const int type = lua_rawgeti(L, t, static_cast<lua_Integer>(i));
+        if (type == LUA_TSTRING || type == LUA_TNUMBER) {
+            r.text = std::string(str_at(L, -1));
+        } else if (type == LUA_TTABLE) {
+            r.text = field_str(L, -1, "text");
+            std::tie(r.ink, r.style) = ink_style_named(field_str(L, -1, "ink"));
+            r.heading = field_bool(L, -1, "heading", false);
+            if (r.heading && field_str(L, -1, "ink").empty()) r.ink = kInkMuted, r.style = Font::kBold;
+            r.icon = field_str(L, -1, "icon");
+            r.icon_ink = ink_style_named(field_str(L, -1, "icon_ink")).first;
+            r.detail = field_str(L, -1, "detail");
+            const std::string di = field_str(L, -1, "detail_ink", "muted");
+            r.detail_ink = ink_style_named(di).first;
+            r.indent = static_cast<u32>(std::clamp<i64>(field_int(L, -1, "indent", 0), 0, 16));
+            if (field(L, -1, "spans") == LUA_TTABLE) {
+                const int st = lua_gettop(L);
+                const lua_Unsigned m = lua_rawlen(L, st);
+                for (lua_Unsigned k = 1; k <= m; ++k) {
+                    const int kt = lua_rawgeti(L, st, static_cast<lua_Integer>(k));
+                    if (kt == LUA_TSTRING) {
+                        r.spans.push_back({std::string(str_at(L, -1)), {r.ink, r.style}});
+                    } else if (kt == LUA_TTABLE) {
+                        std::string text;
+                        if (lua_rawgeti(L, -1, 1) == LUA_TSTRING) text = std::string(str_at(L, -1));
+                        lua_pop(L, 1);
+                        if (text.empty()) text = field_str(L, -1, "text");
+                        std::string in;
+                        if (lua_rawgeti(L, -1, 2) == LUA_TSTRING) in = std::string(str_at(L, -1));
+                        lua_pop(L, 1);
+                        if (in.empty()) in = field_str(L, -1, "ink");
+                        r.spans.push_back({text, ink_style_named(in)});
+                    }
+                    lua_pop(L, 1);
+                }
+                if (r.text.empty())
+                    for (const auto& sp : r.spans) r.text += sp.first;
+            }
+            lua_pop(L, 1);
+        }
+        lua_pop(L, 1);
+        // (One line each: a line break ends it.)
+        if (const size_t nl = r.text.find('\n'); nl != std::string::npos) r.text.resize(nl);
+        p.rows.push_back(std::move(r));
+    }
+    // The row chosen: one that can be (not a heading), the nearest after it, else before.
+    if (p.rows.empty()) return;
+    if (p.sel >= p.rows.size()) p.sel = static_cast<u32>(p.rows.size() - 1);
+    if (!p.rows[p.sel].heading) return;
+    for (u32 i = p.sel; i < p.rows.size(); ++i)
+        if (!p.rows[i].heading) return void(p.sel = i);
+    for (u32 i = p.sel; i-- > 0;)
+        if (!p.rows[i].heading) return void(p.sel = i);
+}
+
+// Its render function called (when it has one: on show, when it is asked
+// to be drawn afresh) and what it gives taken as its rows.
+void App::script_panel_render(const std::string& id, bool force) {
+    if (!script_ || !script_->L) return;
+    ScriptUi& s = *script_;
+    ScriptUi::Panel* p = s.panel(id);
+    if (!p || (p->rendered && !force)) return;
+    p->rendered = true;
+    if (p->render == LUA_NOREF || s.rendering == id) return;
+    lua_State* L = s.L;
+    lua_rawgeti(L, LUA_REGISTRYINDEX, p->render);
+    s.rendering = id;
+    const bool ok = script_call(0, 1, (id + ": render").c_str());
+    if (script_ && script_->L == L) script_->rendering.clear();
+    if (!ok) return;
+    if (!script_ || script_->L != L) return;
+    p = script_->panel(id);
+    if (p && lua_istable(L, -1)) {
+        script_->unref(p->rows_ref);
+        lua_pushvalue(L, -1);
+        p->rows_ref = luaL_ref(L, LUA_REGISTRYINDEX);
+        script_panel_rows(L, -1, *p);
+        ++script_->panels_gen;
+        dirty_ = true;
+    }
+    lua_pop(L, 1);
+}
+
+namespace {
+bool chosen_ok(const App::ScriptUi::Panel& p, u32 i) { return i < p.rows.size() && !p.rows[i].heading; }
+// The next row the arrows may stop on from `from`, going `by` (±1); `from` if none.
+u32 step_row(const App::ScriptUi::Panel& p, u32 from, int by) {
+    const i64 n = static_cast<i64>(p.rows.size());
+    for (i64 i = static_cast<i64>(from) + by; i >= 0 && i < n; i += by)
+        if (chosen_ok(p, static_cast<u32>(i))) return static_cast<u32>(i);
+    return from;
+}
+}  // namespace
+
+// One of its functions with a row: open (0, Enter or a double click),
+// select (1, the row chosen changed), menu (2, a right click or m), or a
+// key's (3 + its index). The function gets the row as the rows had it and
+// its number (from 1).
+void App::script_panel_call(const std::string& id, int which, u32 row) {
+    if (!script_ || !script_->L) return;
+    ScriptUi& s = *script_;
+    ScriptUi::Panel* p = s.panel(id);
+    if (!p) return;
+    int fn = which == 0 ? p->open : which == 1 ? p->select : which == 2 ? p->menu : LUA_NOREF;
+    if (which >= 3 && static_cast<size_t>(which - 3) < p->keys.size()) fn = p->keys[static_cast<size_t>(which - 3)].fn;
+    if (fn == LUA_NOREF) return;
+    lua_State* L = s.L;
+    lua_rawgeti(L, LUA_REGISTRYINDEX, fn);
+    const bool has_row = row < p->rows.size();
+    if (has_row && p->rows_ref != LUA_NOREF) {
+        lua_rawgeti(L, LUA_REGISTRYINDEX, p->rows_ref);
+        lua_rawgeti(L, -1, static_cast<lua_Integer>(row) + 1);
+        lua_remove(L, -2);
+    } else {
+        lua_pushnil(L);
+    }
+    if (has_row) lua_pushinteger(L, static_cast<lua_Integer>(row) + 1);
+    else lua_pushnil(L);
+    const char* what = which == 0 ? ": open" : which == 1 ? ": select" : which == 2 ? ": menu" : ": key";
+    if (which != 2) {
+        script_call(2, 0, (id + what).c_str());
+        dirty_ = true;
+        return;
+    }
+    // A menu: what it gives back is offered in the picker ({ {label, fn}, ... }
+    // or { {label =, run =}, ... }); what is chosen is called with the row.
+    if (!script_call(2, 1, (id + what).c_str())) return;
+    if (!script_ || script_->L != L) return;
+    if (lua_istable(L, -1) && lua_rawlen(L, -1) > 0 && script_lib("panel", "_menu")) {
+        lua_insert(L, -2);  // (_menu, items)
+        p = script_->panel(id);
+        if (p && row < p->rows.size() && p->rows_ref != LUA_NOREF) {
+            lua_rawgeti(L, LUA_REGISTRYINDEX, p->rows_ref);
+            lua_rawgeti(L, -1, static_cast<lua_Integer>(row) + 1);
+            lua_remove(L, -2);
+        } else {
+            lua_pushnil(L);
+        }
+        lua_pushinteger(L, static_cast<lua_Integer>(row) + 1);
+        lua_pushlstring(L, id.data(), id.size());
+        script_call(4, 0, (id + ": menu").c_str());
+    } else {
+        lua_pop(L, 1);
+    }
+    dirty_ = true;
+}
+
+void App::script_panel_act(const std::string& id, int action) {
+    if (!script_ || !script_->L) return;
+    ScriptUi::Panel* p = script_->panel(id);
+    if (!p || action < 0 || static_cast<size_t>(action) >= p->actions.size()) return;
+    lua_State* L = script_->L;
+    lua_rawgeti(L, LUA_REGISTRYINDEX, p->actions[static_cast<size_t>(action)].fn);
+    if (p->sel < p->rows.size() && p->rows_ref != LUA_NOREF) {
+        lua_rawgeti(L, LUA_REGISTRYINDEX, p->rows_ref);
+        lua_rawgeti(L, -1, static_cast<lua_Integer>(p->sel) + 1);
+        lua_remove(L, -2);
+        lua_pushinteger(L, static_cast<lua_Integer>(p->sel) + 1);
+    } else {
+        lua_pushnil(L);
+        lua_pushnil(L);
+    }
+    script_call(2, 0, (id + ": action").c_str());
+    dirty_ = true;
+}
+
+// The side panel's tab of a plugin's, in its cells: an optional line over
+// the rows, the rows (each indented, an icon, its text or pieces of it,
+// what more there is after it), the chosen one lit, and a hint line at the
+// foot. (The tab bar, row 0, is the panel's.)
+void App::script_panel_draw(const std::string& id, TextBox& box, bool focused, std::vector<ScriptIcon>* icons) {
+    Font& font = *font_;
+    const u32 cols = box.cols, rows = box.rows;
+    ScriptUi::Panel* p = script_ ? script_->panel(id) : nullptr;
+    if (!p) {
+        if (rows > 1) put(box, font, 1, 0, fit_text("This panel is gone", cols), ink::kMuted);
+        return;
+    }
+    u32 y0 = 1;
+    if (!p->subtitle.empty() && rows > 2) put(box, font, y0++, 0, fit_text(p->subtitle, cols), ink::kMuted);
+    std::vector<Hint> hints;
+    for (const auto& [k, what] : p->hints) hints.emplace_back(k, what);
+    const bool hinted = !hints.empty() && rows > y0 + 3;
+    const u32 bottom = hinted ? rows - 1 : rows;
+    p->list_y = y0;
+    p->body = bottom > y0 ? bottom - y0 : 0;
+    const u32 n = static_cast<u32>(p->rows.size());
+    if (n == 0) {
+        if (y0 < bottom) put(box, font, y0, 0, fit_text(p->empty.empty() ? std::string("Nothing here") : p->empty, cols), ink::kMuted);
+    } else {
+        if (!chosen_ok(*p, p->sel)) {
+            const u32 next = step_row(*p, std::min(p->sel, n - 1), 1);
+            p->sel = chosen_ok(*p, next) ? next : step_row(*p, std::min(p->sel, n - 1), -1);
+        }
+        if (p->sel < p->top) p->top = p->sel;
+        if (p->body && p->sel >= p->top + p->body) p->top = p->sel - p->body + 1;
+        if (p->top + p->body > n) p->top = n > p->body ? n - p->body : 0;
+        for (u32 r = 0; r < p->body && p->top + r < n; ++r) {
+            const ScriptUi::PanelRow& row = p->rows[p->top + r];
+            const u32 y = y0 + r;
+            u32 x = std::min(cols / 2, row.indent * 2);
+            if (!row.icon.empty() && x + 3 < cols) {
+                // An icon of blit's by its name (in the studio frame), else the name's first letter.
+                const int ui = icons ? ui_icon_named(row.icon) : -1;
+                const u32 in = row.icon_ink ? row.icon_ink : row.ink;
+                if (ui >= 0) icons->push_back({y, x, ui, in});
+                else put(box, font, y, x, row.icon.substr(0, decode_utf8(reinterpret_cast<const u8*>(row.icon.data()), row.icon.size()).len), Ink{in, 0});
+                x += 3;
+            }
+            const u32 dw = row.detail.empty() ? 0 : width_of(row.detail);
+            const u32 room = cols > x ? cols - x : 0;
+            const u32 text_room = dw && room > dw + 8 ? room - dw - 2 : room;
+            if (!row.spans.empty()) {
+                u32 c = x;
+                for (const auto& [text, in] : row.spans) {
+                    if (c >= x + text_room) break;
+                    c = put(box, font, y, c, fit_text(text, x + text_room - c), Ink{in.first, in.second});
+                }
+            } else {
+                put(box, font, y, x, fit_text(row.text, text_room), Ink{row.ink, row.style});
+            }
+            if (dw && room > dw + 8) put(box, font, y, cols - dw, row.detail, Ink{row.detail_ink, 0});
+            else if (dw && room > 12 && width_of(row.text) + 3 < room)
+                put(box, font, y, x + width_of(row.text) + 2, fit_text(row.detail, room - width_of(row.text) - 2), Ink{row.detail_ink, 0});
+            if (p->top + r == p->sel) {
+                if (focused) box.select_row(y);
+                else
+                    for (u32 k = 0; k < cols; ++k) box.cells[static_cast<size_t>(y) * cols + k] |= kCellHover;
+            }
+        }
+    }
+    if (hinted) {
+        const std::vector<Hint> fit = fit_hints(hints, cols, font);
+        put_hints(box, font, rows - 1, 0, fit);
+    }
+}
+
+// Keys while its tab (or tool window) has the keyboard: Up and Down (and j
+// and k, gg and G, which the panel makes those) choose a row, Enter opens
+// it, m (unless its keys have m) its menu; and its own keys. Typed text
+// comes to script_panel_text.
+bool App::script_panel_key(const std::string& id, const SDL_KeyboardEvent& k) {
+    ScriptUi::Panel* p = script_ ? script_->panel(id) : nullptr;
+    if (!p) return false;
+    MapKey mk;
+    if (map_key_of(k, &mk))
+        for (size_t i = 0; i < p->keys.size(); ++i)
+            if (p->keys[i].key == mk) {
+                script_panel_call(id, 3 + static_cast<int>(i), p->sel);
+                return true;
+            }
+    const u32 n = static_cast<u32>(p->rows.size());
+    const u32 was = p->sel;
+    switch (k.key) {
+        case SDLK_UP: p->sel = step_row(*p, p->sel, -1); break;
+        case SDLK_DOWN: p->sel = step_row(*p, p->sel, 1); break;
+        case SDLK_HOME: p->sel = chosen_ok(*p, 0) ? 0 : step_row(*p, 0, 1); break;
+        case SDLK_END: p->sel = n && chosen_ok(*p, n - 1) ? n - 1 : step_row(*p, n ? n - 1 : 0, -1); break;
+        case SDLK_PAGEUP:
+            for (u32 i = 0; i < std::max(1u, p->body); ++i) p->sel = step_row(*p, p->sel, -1);
+            break;
+        case SDLK_PAGEDOWN:
+            for (u32 i = 0; i < std::max(1u, p->body); ++i) p->sel = step_row(*p, p->sel, 1);
+            break;
+        case SDLK_RETURN:
+        case SDLK_KP_ENTER:
+            if (chosen_ok(*p, p->sel)) script_panel_call(id, 0, p->sel);
+            return true;
+        case SDLK_APPLICATION:
+            if (chosen_ok(*p, p->sel)) script_panel_call(id, 2, p->sel);
+            return true;
+        default: return false;
+    }
+    ++script_->panels_gen;
+    dirty_ = true;
+    if (p->sel != was) script_panel_call(id, 1, p->sel);
+    return true;
+}
+
+// Typed text while it has the keyboard: one of its keys (a character
+// typed), or m for its menu.
+bool App::script_panel_text(const std::string& id, std::string_view text) {
+    ScriptUi::Panel* p = script_ ? script_->panel(id) : nullptr;
+    if (!p) return false;
+    const Decoded d = decode_utf8(reinterpret_cast<const u8*>(text.data()), text.size());
+    if (!d.len || d.len != text.size()) return false;
+    for (size_t i = 0; i < p->keys.size(); ++i) {
+        const MapKey& key = p->keys[i].key;
+        if (key.kind == MapKey::kChar && !(key.mods & (MapKey::kCtrl | MapKey::kAlt | MapKey::kCmd)) && key.ch == d.cp) {
+            script_panel_call(id, 3 + static_cast<int>(i), p->sel);
+            return true;
+        }
+    }
+    if (d.cp == 'm' && p->menu != LUA_NOREF && chosen_ok(*p, p->sel)) {
+        script_panel_call(id, 2, p->sel);
+        return true;
+    }
+    return false;
+}
+
+// A click on its cells (row and column of the side panel's grid): a row
+// chosen; twice, opened; with the right button, its menu.
+void App::script_panel_click(const std::string& id, int row, int col, const SDL_MouseButtonEvent& b) {
+    (void)col;
+    ScriptUi::Panel* p = script_ ? script_->panel(id) : nullptr;
+    if (!p || row < static_cast<int>(p->list_y) || static_cast<u32>(row) - p->list_y >= p->body) return;
+    const u32 i = p->top + (static_cast<u32>(row) - p->list_y);
+    script_panel_pick(id, i, b.button == SDL_BUTTON_RIGHT ? 2 : b.clicks >= 2 ? 1 : 0);
+}
+
+// A row clicked (in either side's view): how = 0 chosen, 1 opened (twice), 2 its menu.
+void App::script_panel_pick(const std::string& id, u32 i, int how) {
+    ScriptUi::Panel* p = script_ ? script_->panel(id) : nullptr;
+    if (!p || !chosen_ok(*p, i)) return;
+    const bool moved = p->sel != i;
+    p->sel = i;
+    ++script_->panels_gen;
+    dirty_ = true;
+    if (moved) script_panel_call(id, 1, i);
+    if (how == 1) script_panel_call(id, 0, i);
+    else if (how == 2) script_panel_call(id, 2, i);
+}
+
+// ---------------------------------------------------------------- toolbar, status, menu
+
+void App::script_toolbar_click(u32 i) {
+    if (!script_ || !script_->L || i >= script_->toolbar.size()) return;
+    const ScriptUi::ToolButton& b = script_->toolbar[i];
+    if (b.fn == LUA_NOREF || !b.enabled) return;
+    lua_rawgeti(script_->L, LUA_REGISTRYINDEX, b.fn);
+    script_call(0, 0, (b.id + ": toolbar").c_str());
+    dirty_ = true;
+}
+
+void App::script_status_click(const std::string& id) {
+    if (!script_ || !script_->L) return;
+    for (const ScriptUi::StatusItem& it : script_->status_items)
+        if (it.id == id && it.fn != LUA_NOREF) {
+            lua_rawgeti(script_->L, LUA_REGISTRYINDEX, it.fn);
+            script_call(0, 0, (id + ": status").c_str());
+            dirty_ = true;
+            return;
+        }
+}
+
+// The toolbar's buttons of the plugins', for appstudio.cpp: icon, text, tip, ink, lit, enabled.
+std::vector<App::ScriptButton> App::script_buttons() const {
+    std::vector<ScriptButton> out;
+    if (!script_) return out;
+    for (const ScriptUi::ToolButton& b : script_->toolbar) out.push_back({b.icon, b.text, b.tip, b.ink, b.lit, b.enabled});
+    return out;
+}
+
+// The status items of the plugins', for appstatus.cpp.
+std::vector<App::ScriptStatus> App::script_status_items() const {
+    std::vector<ScriptStatus> out;
+    if (!script_) return out;
+    for (const ScriptUi::StatusItem& i : script_->status_items) out.push_back({i.id, i.text, i.ink, i.style, i.left, i.priority, i.fn != LUA_NOREF});
+    std::ranges::stable_sort(out, [](const ScriptStatus& a, const ScriptStatus& b) { return a.priority > b.priority; });
+    return out;
+}
+u64 App::script_status_gen() const { return script_ ? script_->status_gen : 0; }
+
+// The command menu's keys of the plugins', for appleader.cpp: keys, label, and what they do.
+std::vector<App::ScriptMenuKey> App::script_menu_keys() const {
+    std::vector<ScriptMenuKey> out;
+    if (!script_) return out;
+    for (const ScriptUi::MenuKey& m : script_->menu_keys) out.push_back({m.keys, m.label, m.command, m.vim, m.group, m.fn != LUA_NOREF});
+    return out;
+}
+u64 App::script_menu_gen() const { return script_ ? script_->menu_gen : 0; }
+
+void App::script_menu_run(const std::string& keys) {
+    if (!script_ || !script_->L) return;
+    for (const ScriptUi::MenuKey& m : script_->menu_keys)
+        if (m.keys == keys && m.fn != LUA_NOREF) {
+            lua_rawgeti(script_->L, LUA_REGISTRYINDEX, m.fn);
+            script_call(0, 0, ("menu " + keys).c_str());
+            dirty_ = true;
+            return;
+        }
+}
+
+// ColorScheme, when the theme in use is another than the one last said.
+void App::script_theme_seen() {
+    if (!script_) return;
+    const std::string name = dark() ? cfg_.theme_dark : cfg_.theme_light;
+    if (name == script_->theme_seen) return;
+    const bool first = script_->theme_seen.empty();
+    script_->theme_seen = name;
+    if (!first && script_->L) script_event(kEvColorScheme, 0, {}, name);
+}
+
+// ---------------------------------------------------------------- the tests
+
+std::string App::script_panel_dump(const std::string& id) {
+    const ScriptUi::Panel* p = script_ ? script_->panel(id) : nullptr;
+    if (!p) return "no panel " + id;
+    std::string out = p->id + (p->right ? " right" : " left") + (script_panel_shown(id) ? " shown" : " hidden") + " [" + p->title + "]";
+    if (!p->badge.empty()) out += " badge=" + p->badge;
+    if (!p->subtitle.empty()) out += " | " + p->subtitle;
+    for (size_t i = 0; i < p->rows.size(); ++i) out += std::string(" | ") + (i == p->sel ? ">" : "") + (p->rows[i].heading ? "#" : "") + p->rows[i].text + (p->rows[i].detail.empty() ? "" : " (" + p->rows[i].detail + ")");
+    return out;
+}
+
+std::string App::script_ui_dump() {
+    if (!script_) return "no scripts";
+    const ScriptUi& s = *script_;
+    std::string out = "panels:";
+    for (const ScriptUi::Panel& p : s.panels)
+        out += " " + p.id + (p.owner.empty() ? "" : "@" + p.owner) + "(" + (p.right ? "right" : "left") + (script_panel_shown(p.id) ? ",shown" : "") +
+               (p.badge.empty() ? "" : ",badge=" + p.badge) + ")";
+    out += " | toolbar:";
+    for (const ScriptUi::ToolButton& b : s.toolbar) out += " " + b.id + (b.owner.empty() ? "" : "@" + b.owner);
+    out += " | status:";
+    for (const ScriptUi::StatusItem& i : s.status_items) out += " " + i.id + "=" + i.text;
+    out += " | menu:";
+    for (const ScriptUi::MenuKey& m : s.menu_keys) out += " " + m.keys + "=" + (m.group ? "+" : "") + m.label;
+    if (!s.context_items.empty()) out += " | context:";
+    for (const ScriptUi::ContextItem& c : s.context_items) out += " " + c.where + "/" + c.id + "=" + c.label;
+    out += " | plugins:";
+    for (const ScriptUi::PluginInfo& p : s.plugins) out += " " + p.name + (p.loaded ? "" : "(out)");
+    return out;
+}
+
+// ---------------------------------------------------------------- completion and hover sources
+
+bool App::script_sources(bool hover) const {
+    if (!script_ || !script_->L || script_->sources.empty()) return false;
+    const std::string lang = doc_language(*pane_->doc);
+    return std::ranges::any_of(script_->sources, [&](const ScriptUi::Source& x) { return x.hover == hover && (x.filetypes.empty() || std::ranges::find(x.filetypes, lang) != x.filetypes.end()); });
+}
+
+// Each source for the file in front called with what it is asked about and
+// its `done`; what it gives back (or later to `done`) is shown.
+static void ask_sources(App& app, App::ScriptUi& s, bool hover, u64 doc, u64 at, const std::string& lang, const std::function<void(lua_State*)>& push_ctx, const std::function<bool(int, int, const char*)>& call) {
+    lua_State* L = s.L;
+    std::vector<App::ScriptUi::Source> list;
+    for (const App::ScriptUi::Source& x : s.sources)
+        if (x.hover == hover && (x.filetypes.empty() || std::ranges::find(x.filetypes, lang) != x.filetypes.end())) list.push_back(x);
+    for (const App::ScriptUi::Source& x : list) {
+        if (s.L != L) return;
+        auto push_done = [&] {
+            lua_pushinteger(L, static_cast<lua_Integer>(doc));
+            lua_pushinteger(L, static_cast<lua_Integer>(at));
+            lua_pushlstring(L, x.id.data(), x.id.size());
+            lua_pushcclosure(L, hover ? hover_done : complete_done, 3);
+        };
+        lua_rawgeti(L, LUA_REGISTRYINDEX, x.fn);
+        push_ctx(L);
+        push_done();
+        if (!call(2, 1, ((hover ? "hover " : "complete ") + x.id).c_str())) continue;
+        if (lua_isnil(L, -1)) {  // (it answers later, if at all)
+            lua_pop(L, 1);
+            continue;
+        }
+        push_done();  // (what it gave, given to its done)
+        lua_insert(L, -2);
+        call(1, 0, ((hover ? "hover " : "complete ") + x.id).c_str());
+    }
+    (void)app;
+}
+
+void App::script_complete_ask(u64 anchor) {
+    if (!script_sources(false)) return;
+    const Doc& d = *pane_->doc;
+    const u64 cur = d.ed.cursor(), line = d.ed.buf.line_of(cur), start = d.ed.buf.line_start(line);
+    const std::string lang = doc_language(d), word = d.ed.buf.text(anchor, cur - std::min(anchor, cur)), before = d.ed.buf.text(start, cur - start);
+    auto push_ctx = [&](lua_State* L) {
+        lua_createtable(L, 0, 7);
+        lua_pushinteger(L, static_cast<lua_Integer>(d.id));
+        lua_setfield(L, -2, "buf");
+        lua_pushlstring(L, d.ed.path.data(), d.ed.path.size());
+        lua_setfield(L, -2, "file");
+        lua_pushlstring(L, lang.data(), lang.size());
+        lua_setfield(L, -2, "filetype");
+        lua_pushinteger(L, static_cast<lua_Integer>(line + 1));
+        lua_setfield(L, -2, "line");
+        lua_pushinteger(L, static_cast<lua_Integer>(cur - start + 1));
+        lua_setfield(L, -2, "col");
+        lua_pushlstring(L, word.data(), word.size());
+        lua_setfield(L, -2, "word");
+        lua_pushlstring(L, before.data(), before.size());
+        lua_setfield(L, -2, "before");
+    };
+    ask_sources(*this, *script_, false, d.id, anchor, lang, push_ctx, [this](int n, int r, const char* w) { return script_call(n, r, w); });
+}
+
+void App::script_hover_ask(u64 off, u64 w0, u64 w1, bool mouse) {
+    if (!script_sources(true)) return;
+    const Doc& d = *pane_->doc;
+    const u64 line = d.ed.buf.line_of(off), start = d.ed.buf.line_start(line);
+    const std::string lang = doc_language(d), word = w1 > w0 ? d.ed.buf.text(w0, w1 - w0) : std::string();
+    auto push_ctx = [&](lua_State* L) {
+        lua_createtable(L, 0, 7);
+        lua_pushinteger(L, static_cast<lua_Integer>(d.id));
+        lua_setfield(L, -2, "buf");
+        lua_pushlstring(L, d.ed.path.data(), d.ed.path.size());
+        lua_setfield(L, -2, "file");
+        lua_pushlstring(L, lang.data(), lang.size());
+        lua_setfield(L, -2, "filetype");
+        lua_pushinteger(L, static_cast<lua_Integer>(line + 1));
+        lua_setfield(L, -2, "line");
+        lua_pushinteger(L, static_cast<lua_Integer>(off - start + 1));
+        lua_setfield(L, -2, "col");
+        lua_pushlstring(L, word.data(), word.size());
+        lua_setfield(L, -2, "word");
+        lua_pushboolean(L, mouse);
+        lua_setfield(L, -2, "mouse");
+    };
+    ask_sources(*this, *script_, true, d.id, off, lang, push_ctx, [this](int n, int r, const char* w) { return script_call(n, r, w); });
+}
+
+// ---------------------------------------------------------------- documents
+
+u64 App::script_doc_open(const std::string& title, std::string_view text, bool read_only, std::string_view where, const std::string& lang, bool focus) {
+    Pane* const editing = pane_;
+    Pane* into = where == "right" ? split_pane(editing, kEdgeRight) : where == "below" ? split_pane(editing, kEdgeBottom) : where == "bottom" ? dock_show(editing) : editing;
+    if (!into) into = editing;  // (no room for another split)
+    pane_ = into;
+    Doc* d = add_doc(into->docs.empty() ? 0 : into->tab + 1);
+    d->title = title;
+    d->read_only = read_only;
+    d->lang = lang;
+    d->ed.open_bytes({}, std::string(text));
+    d->ed.mark_saved();
+    const u64 id = d->id;
+    for (size_t i = 0; i < into->docs.size(); ++i)
+        if (into->docs[i].get() == d) tab_show(i);
+    if (!lang.empty()) start_syntax(0);
+    bool editing_still = false;
+    for (const std::unique_ptr<Pane>& p : panes_) editing_still |= p.get() == editing;
+    focus_pane(focus ? into : editing_still ? editing : panes_.front().get());
+    dirty_ = true;
+    return id;
+}
+
+// Its tab in front (the dock shown again, if it is there and hidden).
+bool App::script_doc_show(u64 id, bool focus) {
+    Pane* p = nullptr;
+    size_t at = 0;
+    if (!find_doc(id, &p, &at)) return false;
+    Pane* const editing = pane_;
+    pane_ = p;
+    tab_show(at);
+    focus_pane(focus ? p : editing);
+    dirty_ = true;
+    return true;
+}
+
+// ---------------------------------------------------------------- the file tree's
+
+const App::ScriptTreeDeco* App::script_tree_deco(const std::string& path) const {
+    if (!script_ || script_->tree_decos.empty()) return nullptr;
+    auto it = script_->tree_decos.find(path);
+    if (it == script_->tree_decos.end())  // (one given from the tree's folder)
+        if (const std::string* root = panel_root(); root && path.size() > root->size() + 1 && path.starts_with(*root) && path[root->size()] == '/')
+            it = script_->tree_decos.find(path.substr(root->size() + 1));
+    return it == script_->tree_decos.end() ? nullptr : &it->second;
+}
+
+u64 App::script_tree_gen() const { return script_ ? script_->tree_gen : 0; }
+
+// ---------------------------------------------------------------- right-click menus
+
+struct App::ContextMenu {
+    std::string where;  // whose ("editor", "tree"): blit.menu.context's names
+    std::vector<ContextItem> items;
+    u32 sel = 0;
+    int x = 0, y = 0;  // where it was asked for (it is kept in the window)
+    TextBox box;
+    u64 drawn = ~0ull;  // what box was made for: the font and the item chosen
+    SDL_Rect rect{};
+};
+
+void App::context_open(std::string where, int x, int y, std::vector<ContextItem> items) {
+    // (No rule first, last, or two together.)
+    std::vector<ContextItem> kept;
+    for (ContextItem& i : items)
+        if (!i.label.empty() || (!kept.empty() && !kept.back().label.empty())) kept.push_back(std::move(i));
+    while (!kept.empty() && kept.back().label.empty()) kept.pop_back();
+    dirty_ = true;
+    if (kept.empty()) return context_.reset();
+    auto m = std::make_shared<ContextMenu>();
+    m->where = std::move(where);
+    m->items = std::move(kept);
+    m->x = x;
+    m->y = y;
+    context_ = std::move(m);
+}
+
+void App::context_close(std::string_view where) {
+    if (context_ && (where.empty() || context_->where == where)) context_.reset(), dirty_ = true;
+}
+
+bool App::context_is(std::string_view where) const { return context_ && (where.empty() || context_->where == where); }
+
+bool App::context_key(const SDL_KeyboardEvent& k) {
+    if (!context_) return false;
+    ContextMenu& m = *context_;
+    const u32 n = static_cast<u32>(m.items.size());
+    auto step = [&](u32 by) {  // (over the rules)
+        for (u32 t = 0; t < n; ++t)
+            if (!m.items[m.sel = (m.sel + by) % n].label.empty()) break;
+    };
+    context_text_ = true;  // (the text the key brings is not typed anywhere)
+    switch (k.key) {
+        case SDLK_LSHIFT: case SDLK_RSHIFT: case SDLK_LCTRL: case SDLK_RCTRL: case SDLK_LALT: case SDLK_RALT: case SDLK_LGUI: case SDLK_RGUI:
+            context_text_ = false;
+            return true;
+        case SDLK_UP: case SDLK_K: step(n - 1); break;
+        case SDLK_DOWN: case SDLK_J: case SDLK_TAB: step(1); break;
+        case SDLK_RETURN:
+        case SDLK_KP_ENTER: {
+            std::function<void()> run = std::move(m.items[m.sel].run);
+            context_close();
+            if (run) run();
+            return true;
+        }
+        default: context_close(); return true;  // (Esc, or anything else: it goes)
+    }
+    dirty_ = true;
+    return true;
+}
+
+bool App::context_mouse_down(const SDL_MouseButtonEvent& b) {
+    if (!context_) return false;
+    ContextMenu& m = *context_;
+    const int wx = static_cast<int>(b.x * density_), wy = static_cast<int>(b.y * density_);
+    const bool inside = wx >= m.rect.x && wx < m.rect.x + m.rect.w && wy >= m.rect.y && wy < m.rect.y + m.rect.h;
+    if (!inside) {
+        context_close();
+        return false;  // (the click is the rest's: a right click elsewhere opens another)
+    }
+    if (b.button == SDL_BUTTON_LEFT && font_) {
+        const int row = (wy - m.rect.y - look().pad_y) / font_->cell_h();
+        if (row >= 0 && row < static_cast<int>(m.items.size()) && !m.items[static_cast<size_t>(row)].label.empty()) {
+            std::function<void()> run = std::move(m.items[static_cast<size_t>(row)].run);
+            context_close();
+            if (run) run();
+        }
+    }
+    return true;
+}
+
+bool App::context_mouse_motion(const SDL_MouseMotionEvent& e) {
+    if (!context_ || !font_) return false;
+    ContextMenu& m = *context_;
+    const int wx = static_cast<int>(e.x * density_), wy = static_cast<int>(e.y * density_);
+    if (wx < m.rect.x || wx >= m.rect.x + m.rect.w || wy < m.rect.y || wy >= m.rect.y + m.rect.h) return false;
+    const int row = (wy - m.rect.y - look().pad_y) / font_->cell_h();
+    if (row >= 0 && row < static_cast<int>(m.items.size()) && !m.items[static_cast<size_t>(row)].label.empty() && static_cast<u32>(row) != m.sel) {
+        m.sel = static_cast<u32>(row);
+        dirty_ = true;
+    }
+    return true;
+}
+
+// It goes over everything else, so it is added last.
+void App::context_layout(int w, int h, FrameDesc& fd) {
+    if (!context_ || !font_ || fd.popup_count >= std::size(fd.popups)) return;
+    ContextMenu& m = *context_;
+    Font& font = *font_;
+    const Look l = look();
+    const int cw = font.cell_w(), ch = font.cell_h();
+    // What each item does, and on the right its key. The cells are made
+    // again only when the item chosen or the font has changed.
+    const u64 key = (static_cast<u64>(font.generation()) << 32) | m.sel;
+    if (key != m.drawn) {
+        m.drawn = key;
+        u32 widest = 0, widest_key = 0;
+        for (const ContextItem& i : m.items) {
+            widest = std::max(widest, width_of(i.label));
+            widest_key = std::max(widest_key, width_of(i.keys));
+        }
+        const u32 cols = std::max<u32>(widest + (widest_key ? 3 + widest_key : 0), 8);
+        const u32 rows = static_cast<u32>(m.items.size());
+        m.box.resize(cols, rows);
+        std::string rule;
+        for (u32 c = 0; c < cols; ++c) rule += "\xE2\x94\x80";
+        for (u32 r = 0; r < rows; ++r) {
+            const ContextItem& i = m.items[r];
+            if (i.label.empty()) {
+                put(m.box, font, r, 0, rule, ink::kMuted);
+                continue;
+            }
+            put(m.box, font, r, 0, i.label, ink::kText);
+            if (!i.keys.empty()) put(m.box, font, r, cols - width_of(i.keys), i.keys, ink::kMuted);
+            if (r == m.sel) m.box.select_row(r);
+        }
+    }
+    Popup& p = fd.popups[fd.popup_count++];
+    p.cols = m.box.cols;
+    p.rows = m.box.rows;
+    p.cells = m.box.cells.data();
+    p.pad_x = l.edge;
+    p.pad_y = l.pad_y;
+    p.w = static_cast<int>(p.cols) * cw + 2 * p.pad_x;
+    p.h = static_cast<int>(p.rows) * ch + 2 * p.pad_y;
+    p.x = std::clamp(m.x, 0, std::max(0, w - p.w));
+    p.y = std::clamp(m.y, 0, std::max(0, h - p.h));
+    p.border_px = static_cast<float>(l.hair);
+    p.ui = true;
+    m.rect = {p.x, p.y, p.w, p.h};
+    fx_float(p, kFxMenu);
+}
+
+std::string App::context_dump() const {
+    if (!context_) return "no menu";
+    std::string out = "menu " + context_->where + ":";
+    for (size_t i = 0; i < context_->items.size(); ++i) {
+        const ContextItem& it = context_->items[i];
+        out += std::string(i ? " |" : "") + " " + (it.label.empty() ? std::string("-") : (i == context_->sel ? ">" : "") + it.label);
+    }
+    return out;
+}
+
+bool App::context_pick(std::string_view label) {
+    if (!context_) return false;
+    for (ContextItem& i : context_->items)
+        if (!i.label.empty() && i.label == label) {
+            std::function<void()> run = std::move(i.run);
+            context_close();
+            if (run) run();
+            return true;
+        }
+    return false;
+}
+
+// The editor's: where it was opened, the cursor goes (unless that is in what
+// is selected), and what is done to the text there and the plugins' items.
+void App::editor_context(float mx, float my) {
+    Doc& d = *pane_->doc;
+    if (d.term || d.prof || d.loading || d.wave || d.sch || d.image || d.pdf || d.table) return;  // (text only: those have their own clicks)
+    Editor& ed = d.ed;
+    const u64 off = offset_at_point(mx, my);
+    u64 lo = ed.sel_min(), hi = ed.sel_max();
+    const bool chosen = vim_selection(&lo, &hi) || lo != hi;  // (Vim's Visual mode's, or the editor's own)
+    if (!chosen || off < lo || off >= hi) ed.move_to(off, false), lo = hi = 0;
+    std::vector<ContextItem> items;
+    auto own = [&](std::string title, std::string label = {}) {
+        if (!command_exists(title)) return;
+        items.push_back({label.empty() ? title : label, command_keys(title), [this, title] { command_by_title(title); }});
+    };
+    own("Cut");
+    own("Copy");
+    own("Paste");
+    items.push_back({});
+    own("Go to the definition");
+    own("Peek the definition");
+    own("Find references");
+    own("Rename the symbol\xE2\x80\xA6");
+    std::vector<ContextField> ctx = {{"buf", static_cast<i64>(d.id)}, {"file", ed.path}};
+    const u64 at = ed.cursor(), line = ed.buf.line_of(at);
+    ctx.push_back({"line", static_cast<i64>(line + 1)});
+    ctx.push_back({"col", static_cast<i64>(at - ed.buf.line_start(line) + 1)});
+    if (hi > lo) ctx.push_back({"selection", ed.buf.text(lo, std::min<u64>(hi - lo, 1 << 20))});
+    std::vector<ContextItem> more = script_context("editor", std::move(ctx));
+    if (!more.empty()) {
+        items.push_back({});
+        for (ContextItem& m : more) items.push_back(std::move(m));
+    }
+    context_open("editor", static_cast<int>(mx * density_), static_cast<int>(my * density_), std::move(items));
+}
+
+// The plugins' items for a menu: each whose `when(ctx)` is not false, its
+// function called with ctx (or its command run).
+std::vector<App::ContextItem> App::script_context(std::string_view where, std::vector<ContextField> ctx) {
+    std::vector<ContextItem> out;
+    if (!script_ || !script_->L) return out;
+    ScriptUi& s = *script_;
+    lua_State* L = s.L;
+    auto push_ctx = [L, where](const std::vector<ContextField>& fields) {
+        lua_createtable(L, 0, static_cast<int>(fields.size()) + 1);
+        lua_pushlstring(L, where.data(), where.size());
+        lua_setfield(L, -2, "where");
+        for (const auto& [k, v] : fields) {
+            if (const std::string* str = std::get_if<std::string>(&v)) lua_pushlstring(L, str->data(), str->size());
+            else if (const i64* n = std::get_if<i64>(&v)) lua_pushinteger(L, static_cast<lua_Integer>(*n));
+            else lua_pushboolean(L, std::get<bool>(v));
+            lua_setfield(L, -2, k.c_str());
+        }
+    };
+    std::vector<ScriptUi::ContextItem> items;
+    for (const ScriptUi::ContextItem& c : s.context_items)
+        if (c.where == where) items.push_back(c);  // (a copy: `when` may change the list)
+    for (const ScriptUi::ContextItem& c : items) {
+        if (c.when != LUA_NOREF) {
+            if (!script_ || script_->L != L) return {};
+            lua_rawgeti(L, LUA_REGISTRYINDEX, c.when);
+            push_ctx(ctx);
+            if (!script_call(1, 1, ("menu " + c.id).c_str())) continue;
+            const bool yes = lua_toboolean(L, -1) || lua_isnil(L, -1);
+            lua_pop(L, 1);
+            if (!yes) continue;
+        }
+        const std::string id = c.id, w(where);
+        out.push_back({c.label, c.keys, [this, id, w, ctx, push_ctx, L] {
+                           if (!script_ || script_->L != L) return;
+                           for (const ScriptUi::ContextItem& x : script_->context_items)
+                               if (x.where == w && x.id == id) {
+                                   if (x.fn != LUA_NOREF) {
+                                       lua_rawgeti(L, LUA_REGISTRYINDEX, x.fn);
+                                       push_ctx(ctx);
+                                       script_call(1, 0, ("menu " + id).c_str());
+                                   } else if (!x.command.empty() && !command_by_title(x.command)) {
+                                       notify("No command \"" + x.command + "\"", kError);
+                                   }
+                                   dirty_ = true;
+                                   return;
+                               }
+                       }});
+    }
+    return out;
+}
+
+}  // namespace blit

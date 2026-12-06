@@ -363,6 +363,8 @@ App::TermDock& App::term_dock() {
     return *dock_;
 }
 
+bool App::dock_hidden() const { return dock_ && dock_->away; }
+
 Pane* App::dock_pane() const {
     if (!dock_ || !dock_->id || panes_.size() < 2) return nullptr;  // (the only split left is not along the bottom of anything)
     for (const std::unique_ptr<Pane>& p : panes_)

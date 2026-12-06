@@ -44,7 +44,7 @@ namespace blit {
 // A Lua state, with the API in it; made the first time something needs one.
 // Where plugins are: plugins/ in blit's data folder, or BLIT_PLUGIN_DIR
 // (the drive suites' own, so that a plugin installed here maps no keys there).
-static std::string plugins_dir(const std::string& data_dir) {
+std::string plugins_dir(const std::string& data_dir) {
     const char* e = std::getenv("BLIT_PLUGIN_DIR");
     return e && *e ? std::string(e) : data_dir + "/plugins";
 }
@@ -74,12 +74,6 @@ bool App::script_ensure() {
     lua_pushvalue(L, -1);
     lua_setglobal(L, "blit");
     s.api = luaL_ref(L, LUA_REGISTRYINDEX);
-    vim_.has_user_command = [this](std::string_view name) {
-        if (!script_) return false;
-        for (const ScriptUi::Command& c : script_->commands)
-            if (c.name == name) return true;
-        return false;
-    };
     // Where modules are found: lua/ beside init.lua, then each plugin's lua/.
     std::string paths = s.config_dir + "/lua/?.lua;" + s.config_dir + "/lua/?/init.lua;";
     const std::string plugdir = plugins_dir(s.data_dir);
@@ -107,6 +101,7 @@ bool App::script_ensure() {
     own("Reload", "Run init.lua and the plugins again from the start", [this](const std::string&) {
         if (script_) script_->reload = true;
     });
+    plugin_commands();
     return true;
 }
 
@@ -129,6 +124,13 @@ void App::script_run(std::vector<std::string> argv, std::string cwd, std::functi
     s.native_jobs[s.jobs->start(std::move(spec))] = std::move(done);
 }
 
+bool App::script_has_command(std::string_view name) const {
+    if (!script_) return false;
+    for (const ScriptUi::Command& c : script_->commands)
+        if (c.name == name) return true;
+    return false;
+}
+
 // Each .lua file in a folder, run now (in order of name).
 void App::script_run_dir(const std::string& dir) {
     for (const DirEntry& e : list_dir(dir))
@@ -139,25 +141,7 @@ void App::script_run_dir(const std::string& dir) {
 // and its plugin/*.lua run. Once.
 void App::plugin_load(const std::string& name) {
     if (!script_ || !script_->L) return;
-    ScriptUi& s = *script_;
-    if (std::find(s.loaded.begin(), s.loaded.end(), name) != s.loaded.end()) return;
-    s.loaded.push_back(name);
-    const std::string dir = plugins_dir(s.data_dir) + "/" + name;
-    const std::string lua = dir + "/lua";
-    if (const char* kind = kind_of(lua); kind && std::string_view(kind) == "dir") {
-        lua_State* L = s.L;
-        lua_getglobal(L, "package");
-        lua_getfield(L, -1, "path");
-        std::string path(str_at(L, -1));
-        lua_pop(L, 1);
-        if (path.find(lua) == std::string::npos) {
-            path = lua + "/?.lua;" + lua + "/?/init.lua;" + path;
-            lua_pushlstring(L, path.data(), path.size());
-            lua_setfield(L, -2, "path");
-        }
-        lua_pop(L, 1);
-    }
-    script_run_dir(dir + "/plugin");
+    plugin_load_dir(name, plugins_dir(script_->data_dir) + "/" + name, false);
 }
 
 // After init.lua: plugin/ beside it, then every plugin.
@@ -616,14 +600,29 @@ void App::script_shutdown() {
     s.timers.clear();
     s.floats.clear();
     s.marks.clear();
+    ++s.marks_gen;
     s.marks_unsorted.clear();
     s.namespaces.clear();
     s.pick_fn = s.pick_items = LUA_NOREF;
     s.seen = false;
+    // (What the plugins made: the Lua state it was in goes. The panel on show goes back to Files.)
+    s.plugins.clear();
+    s.reload_wanted.clear();
+    s.unload_wanted.clear();
+    s.panels.clear();
+    ++s.panels_gen;
+    s.toolbar.clear();
+    s.status_items.clear();
+    ++s.status_gen;
+    s.menu_keys.clear();
+    ++s.menu_gen;
+    s.ns_owners.clear();
+    s.runner_owners.clear();
+    s.matcher_owners.clear();
+    s.setting_owners.clear();
     script_keys_ = false;
     script_modes_ = false;
     script_status_.clear();
-    vim_.has_user_command = nullptr;
     if (s.L) lua_close(s.L);
     s.L = nullptr;
     s.api = LUA_NOREF;
@@ -840,6 +839,8 @@ u8 map_mode_of(char m) {
     }
 }
 
+}  // namespace
+
 // A key press as a mapping's key. False for a key that is not one (Shift
 // alone), and for a character with no Ctrl, Option or Cmd: that comes as
 // typed text, and is looked at then.
@@ -884,8 +885,6 @@ bool map_key_of(const SDL_KeyboardEvent& k, MapKey* out) {
     *out = m;
     return true;
 }
-
-}  // namespace
 
 // And back: the press a mapping's key stands for.
 SDL_KeyboardEvent press_of(const MapKey& m) {
@@ -986,7 +985,7 @@ bool App::script_match(bool late) {
     for (const ScriptUi::Pending& p : s.pending) keys.push_back(p.key);
     const u8 mode = map_mode_of(script_mode_char());
     const Keymaps::Map* m = nullptr;
-    const Keymaps::Match r = s.maps.match(mode, keys, &m);
+    const Keymaps::Match r = s.maps.match(mode, keys, &m, pane_->doc->id);
     if (r == Keymaps::kExact || (r == Keymaps::kBoth && late)) {
         Keymaps::Map run = *m;
         s.pending.clear();
@@ -1093,6 +1092,7 @@ void App::typed_text(const char* text) {
         script_drop_text_ = false;
         return script_dropped(text);
     }
+    if (std::exchange(context_text_, false) || context_) return;  // (a right click's menu took the key)
     if (find_open_ && find_typed(text)) return;
     if (right_text(text)) return;  // the Outline, History or Messages has the keyboard (appright.cpp)
     if (leader_text(text)) return;  // the leader's menu, or its key opening it (appleader.cpp)
@@ -1150,7 +1150,7 @@ void App::script_event(u32 event, u64 doc, std::string file, std::string match) 
 void App::script_fire(u32 event, u64 doc, const std::string& file, const std::string& match, int data) {
     if (!script_ || !script_->L || !(script_->mask & bit(event))) return;
     ScriptUi& s = *script_;
-    const std::string& against = event == kEvFileType || event == kEvUser || event == kEvModeChanged || event == kEvDirChanged || event == kEvBuildStart || event == kEvBuildDone ? match : file;
+    const std::string& against = matched_by_name(event) ? match : file;
     std::vector<u64> ids;
     for (const ScriptUi::Handler& h : s.handlers)
         if ((h.events & bit(event)) && pattern_matches(h.pattern, against)) ids.push_back(h.id);
@@ -1217,6 +1217,9 @@ void App::script_filetype(u64 doc) {
 void App::script_closed(const Doc& d) {
     if (!script_) return;
     script_->marks.erase(d.id);
+    ++script_->marks_gen;
+    for (int gone : script_->maps.clear_buf(d.id)) script_->unref(gone);
+    std::erase_if(script_->docs, [&](const auto& x) { return x.first == d.id; });
     script_event(kEvBufDelete, d.id, d.ed.path, d.ed.path);
 }
 
@@ -1249,10 +1252,17 @@ void App::script_focus(bool gained) {
         script_restart();
         return;
     }
+    if (gained && plugin_check_disk()) return;  // (a plugin's file changed elsewhere: that plugin again)
     script_event(gained ? kEvFocusGained : kEvFocusLost, pane_->doc->id);
 }
 
 void App::script_saved(const std::string& path) {
+    // A plugin's file: that plugin alone again, everything it made gone first.
+    if (path.ends_with(".lua") && script_ && script_->L)
+        if (const std::string name = plugin_of_path(path); !name.empty()) {
+            plugin_reload(name);
+            return;
+        }
     // A script of the settings' was saved: all of them run again.
     const std::string dir = parent_of(init_path_) + "/";
     const bool ours = path.ends_with(".lua") && (path.starts_with(dir) || (script_ && path == script_->init_path));
@@ -1404,7 +1414,8 @@ void App::script_ex(const VimRequest& q) {
         vim_.say("E184: No such user-defined command: " + q.arg);
         return;
     }
-    // A script's command.
+    // A script's command. (blit's own plugin commands make a Lua state when there is none: :PlugLoad a folder.)
+    if (name.starts_with("Plug") && (!script_ || !script_->L) && !script_ensure()) return;
     if (!script_ || !script_->L) {
         vim_.say("E492: Not an editor command: " + name);
         return;
@@ -1845,6 +1856,10 @@ void App::script_tick() {
         script_restart();
         return;
     }
+    if (s.depth == 0 && (!s.reload_wanted.empty() || !s.unload_wanted.empty())) {
+        plugin_pending();
+        if (!script_ || !script_->L) return;
+    }
     if (!s.L) {
         // (Only messages: their boxes go when their time is up.)
         script_expire();
@@ -1882,6 +1897,8 @@ void App::script_tick() {
     }
     if (!script_ || !script_->L) return;
     script_tick_queue();
+    if (!script_ || !script_->L) return;
+    if (!script_->panels.empty() && script_->depth == 0) script_panels_seen();  // (a panel shown or hidden by a click, a tab, a key)
     if (!script_ || !script_->L) return;
     script_watch();
     script_expire();
@@ -1982,7 +1999,7 @@ void App::script_expire() {
 // How long the loop may sleep before something here is due (-1: as long as it likes).
 int App::script_wait_ms() const {
     const ScriptUi& s = *script_;
-    if (s.reload || !s.queue.empty() || !s.backlog.empty()) return 0;
+    if (s.reload || !s.queue.empty() || !s.backlog.empty() || !s.reload_wanted.empty() || !s.unload_wanted.empty()) return 0;
     u64 next = ~0ull;
     if (!s.pending.empty()) next = std::min(next, s.pending_until);
     for (const ScriptUi::Timer& t : s.timers) next = std::min(next, t.due);
@@ -2382,6 +2399,57 @@ std::string App::script_dump() {
     for (const ScriptUi::Float& f : s.floats) out += " [" + (f.lines.empty() ? std::string() : f.lines[0]) + "]";
     out += " | toasts " + std::to_string(s.toasts.size());
     return out;
+}
+
+// A plugin's sign in the gutter (the last one put on the line wins).
+u32 App::script_gutter(const Doc& d, u64 line) {
+    if (!script_) return 0;
+    ScriptUi& s = *script_;
+    if (s.signs_doc != d.id || s.signs_gen != s.marks_gen) {
+        s.signs_doc = d.id;
+        s.signs_gen = s.marks_gen;
+        s.signs.clear();
+        if (auto it = s.marks.find(d.id); it != s.marks.end())
+            for (const ScriptUi::Mark& m : it->second)
+                if (m.sign) s.signs.emplace_back(m.line, (font_->glyph(m.sign) & (Font::kWide - 1)) | (m.sign_ink << kCellInkShift));
+        std::stable_sort(s.signs.begin(), s.signs.end(), [](const auto& x, const auto& y) { return x.first < y.first; });
+    }
+    auto it = std::upper_bound(s.signs.begin(), s.signs.end(), line, [](u64 l, const auto& x) { return l < x.first; });
+    return it != s.signs.begin() && (it - 1)->first == line ? (it - 1)->second : 0;
+}
+
+u64 App::script_gutter_gen() const { return script_ ? script_->marks_gen : 0; }
+
+// A click on a plugin's sign: SignClick, its match the sign's namespace,
+// its data {line = (from 1), ns = (the namespace's number)}.
+bool App::script_sign_click(const SDL_MouseButtonEvent& b) {
+    if (!script_ || !script_->L || !(script_->mask & bit(kEvSignClick)) || b.button != SDL_BUTTON_LEFT || !cfg_.line_numbers) return false;
+    const int px = static_cast<int>(b.x * density_), py = static_cast<int>(b.y * density_), cw = font_->cell_w(), ch = font_->cell_h();
+    if (px < pane_->x0 || px >= pane_->x0 + cw + look().edge || py < pane_->text_y || py >= pane_->y1) return false;
+    const i64 y = py - pane_->text_y + std::llround(pane_->scroll_y);
+    if (y < 0 || static_cast<u64>(y / ch) >= view_line_count()) return false;
+    const u64 line = line_of_row(static_cast<u64>(y / ch));
+    Doc& d = *pane_->doc;
+    if (!script_gutter(d, line) || debug_gutter(d, line) || test_gutter(d, line)) return false;  // (what is drawn there is the click's)
+    ScriptUi& s = *script_;
+    auto it = s.marks.find(d.id);
+    if (it == s.marks.end()) return false;
+    u32 ns = 0;
+    for (const ScriptUi::Mark& m : it->second)
+        if (m.sign && m.line == line) ns = m.ns;  // (the last one's, as drawn)
+    if (!ns) return false;
+    const std::string name = ns <= s.namespaces.size() ? s.namespaces[ns - 1] : std::string();
+    lua_State* L = s.L;
+    lua_createtable(L, 0, 2);
+    lua_pushinteger(L, static_cast<lua_Integer>(line + 1));
+    lua_setfield(L, -2, "line");
+    lua_pushinteger(L, static_cast<lua_Integer>(ns));
+    lua_setfield(L, -2, "ns");
+    const u64 id = d.id;
+    script_fire(kEvSignClick, id, d.ed.path, name, -1);
+    if (script_ && script_->L == L) lua_pop(L, 1);
+    dirty_ = true;
+    return true;
 }
 
 }  // namespace blit

@@ -40,8 +40,10 @@ namespace {
 
 enum Hit : u16 {
     kHNone, kHProject, kHBranch, kHActivity, kHTask, kHTarget, kHBuild, kHRun, kHDebug, kHFlash, kHStop, kHSearch, kHPanel,
-    kHBottom, kHSettings, kHStrip, kHHeadNew, kHHeadRefresh, kHHeadHide, kHMenuRow, kHMenuFoot, kHMenuBack, kHDockHide, kHDockNew, kHStripMore
+    kHBottom, kHSettings, kHStrip, kHHeadNew, kHHeadRefresh, kHHeadHide, kHMenuRow, kHMenuFoot, kHMenuBack, kHDockHide, kHDockNew, kHStripMore,
+    kHScriptStrip, kHScriptAct, kHScriptButton  // a plugin's panel's button on a strip (arg: left i, or kRightPanels + i), its header's buttons, its toolbar button
 };
+constexpr int kRightPanels = 1000;  // (kHScriptStrip's arg for the right strip's: from here)
 
 // The tool windows the strips offer.
 enum Tool : u8 {
@@ -584,6 +586,32 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
     button(UiIcon::kGear, kHSettings, c.muted, false, true, "Settings  " + command_keys("Settings"));
     button(UiIcon::kPanelBottom, kHBottom, c.muted, dock_pane() != nullptr, true, "Show or hide the bottom panel  " + command_keys("Show or hide the terminal"));
     button(UiIcon::kSidebar, kHPanel, c.muted, panel_px() > 0, true, "Show or hide the side panel  " + command_keys("Show or hide the side panel"));
+    // The plugins' buttons (blit.toolbar): an icon of blit's, or a glyph, or words; lit, or not to be clicked, as they say.
+    {
+        const std::vector<ScriptButton> own = script_buttons();
+        if (!own.empty()) r -= pt(8);
+        for (size_t i = own.size(); i-- > 0;) {
+            const ScriptButton& sb = own[i];
+            const int icon = ui_icon_named(sb.icon);
+            const std::string words = icon >= 0 ? sb.text : (sb.icon.empty() ? sb.text : sb.icon + (sb.text.empty() ? "" : " " + sb.text));
+            const int tw = words.empty() ? 0 : ui.text_w(words, small_pt + 0.5f);
+            const int bw = (icon >= 0 ? pt(28) : pt(12)) + (tw ? tw + (icon >= 0 ? pt(2) : 0) : 0);
+            if (r - bw < left_end + pt(200)) break;  // (no room: the ones at the left go first)
+            r -= bw;
+            const float* ink = sb.ink == kInkAccent ? c.accent : sb.ink == kInkDiagnostic ? c.red : sb.ink == kInkDiagnostic + 1 ? c.amber : sb.ink == kInkAdded ? c.green : sb.ink == kInkDiagnostic + 2 ? c.blue : c.muted;
+            const float dim[4] = {ink[0], ink[1], ink[2], 0.35f};
+            if (sb.lit) ui.rect(r, by, bw, bh, c.wash, pt(6));
+            else if (hovered(kHScriptButton, static_cast<int>(i)) && sb.enabled) ui.rect(r, by, bw, bh, c.hover, pt(6));
+            int tx = r + pt(6);
+            if (icon >= 0) {
+                ui.icon(static_cast<UiIcon>(icon), r + pt(6), by + (bh - pt(16)) / 2, pt(16), sb.enabled ? (sb.lit ? c.accent : ink) : dim);
+                tx = r + pt(26);
+            }
+            if (tw) ui.text(tx, by, bh, words, small_pt + 0.5f, sb.enabled ? (sb.lit ? c.text : c.muted) : dim, sb.lit);
+            if (sb.enabled) spot(r, by, r + bw, by + bh, kHScriptButton, static_cast<int>(i), sb.tip);
+            r -= pt(2);
+        }
+    }
     r -= pt(8);
     // (Its keys as they work where the keyboard is: in a terminal Cmd+K
     // clears it, as a Mac's terminals do, and Cmd+Shift+K is the search's.)
@@ -684,10 +712,14 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
         ui.rect(x0, tb, width, bottom - tb, c.chrome);
         ui.rect(right_side ? x0 : x0 + width - 1, tb, 1, bottom - tb, c.line);
         const int bw = width - pt(8), gap = pt(2);
-        // (A short window: the buttons as icons alone, then what still does
-        // not fit under a "More" button at the foot.)
-        int bhh = pt(46);
-        bool compact = false;
+        // The buttons a strip has; when the window is too short for all of
+        // them, they are made shorter, and then their names go (icons alone),
+        // so that none is below the status bar (what still does not fit, on
+        // the left, under a "More" button at the foot).
+        const int count = right_side ? static_cast<int>(std::size(kRight) + script_panel_count(true)) : static_cast<int>(std::size(kLeftTop) + std::size(kLeftFoot) + script_panel_count(false));
+        const int room = (bottom - tb - pt(12)) / std::max(1, count) - gap;
+        const int bhh = std::clamp(room, pt(26), pt(46));
+        const bool named = bhh >= pt(40);
         auto tool_button = [&](Tool t, int y) {
             const ToolDef& d = kToolDefs[t];
             bool lit = false;
@@ -707,8 +739,8 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
                 ui.rect(bx, y, bw, bhh, c.hover, static_cast<float>(pt(3)));
             }
             const int is = pt(18);
-            ui.icon(d.icon, bx + (bw - is) / 2, compact ? y + (bhh - is) / 2 : y + pt(6), is, lit ? c.accent : c.muted);
-            if (!compact) ui.text_mid(bx + bw / 2, y + pt(27), pt(14), d.name, 9.5f, lit ? c.text : c.muted, lit);
+            ui.icon(d.icon, bx + (bw - is) / 2, named ? y + pt(6) : y + (bhh - is) / 2, is, lit ? c.accent : c.muted);
+            if (named) ui.text_mid(bx + bw / 2, y + pt(27), pt(14), d.name, 9.5f, lit ? c.text : c.muted, lit);
             // A badge: how many problems, files changed; a dot while a build runs.
             std::string badge;
             const float* bink = c.muted;
@@ -734,18 +766,45 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
             }
             spot(bx, y, bx + bw, y + bhh, kHStrip, t, d.name);
         };
-        const int room = bottom - tb - pt(12);
+        const int space = bottom - tb - pt(12);
+        // A plugin's panel's button: its icon (blit's, by name, or a glyph), its title, its badge.
+        auto script_button = [&](const std::string& id, int arg, int y) {
+            const bool lit = script_panel_shown(id);
+            const int bx = x0 + (width - bw) / 2;
+            if (lit) {
+                ui.rect(bx, y, bw, bhh, c.wash, static_cast<float>(pt(3)));
+                ui.rect(right_side ? x0 + width - pt(3) : x0, y + pt(4), pt(3), bhh - pt(8), c.accent);
+            } else if (hovered(kHScriptStrip, arg)) {
+                ui.rect(bx, y, bw, bhh, c.hover, static_cast<float>(pt(3)));
+            }
+            const int is = pt(18);
+            const std::string icon = script_panel_icon(id), title = script_panel_title(id);
+            const int iy = named ? y + pt(6) : y + (bhh - is) / 2;
+            if (const int ic = ui_icon_named(icon); ic >= 0) ui.icon(static_cast<UiIcon>(ic), bx + (bw - is) / 2, iy, is, lit ? c.accent : c.muted);
+            else ui.text_mid(bx + bw / 2, iy - pt(2), is + pt(2), icon.empty() ? title.substr(0, 1) : icon, 14, lit ? c.accent : c.muted, true);
+            if (named) ui.text_mid(bx + bw / 2, y + pt(27), pt(14), title, 9.5f, lit ? c.text : c.muted, lit);
+            u32 bink = kInkAccent;
+            if (const std::string badge = script_panel_badge(id, &bink); !badge.empty()) {
+                const float* bi = bink == kInkDiagnostic ? c.red : bink == kInkDiagnostic + 1 ? c.amber : bink == kInkAdded ? c.green : bink == kInkMuted ? c.muted : c.accent;
+                const int bw2 = std::max(pt(14), ui.text_w(badge, 8.5f, true) + pt(8)), bh2 = pt(14);
+                const int bx2 = bx + bw / 2 + pt(3), by2 = y + pt(2);
+                ui.rect(bx2 - pt(1), by2 - pt(1), bw2 + pt(2), bh2 + pt(2), c.chrome, pt(8));
+                ui.rect(bx2, by2, bw2, bh2, bi, pt(7));
+                ui.text_mid(bx2 + bw2 / 2, by2, bh2, badge, 8.5f, c.on_accent, true);
+            }
+            spot(bx, y, bx + bw, y + bhh, kHScriptStrip, arg, title);
+        };
         if (!right_side) {
             s.strip_more.clear();
             std::vector<Tool> top(std::begin(kLeftTop), std::end(kLeftTop)), foot;
             for (Tool t : kLeftFoot)
                 if (t != kTSerial || lab_allows("Open the board's serial monitor")) foot.push_back(t);  // (a board's monitor only with a board)
-            const int n = static_cast<int>(top.size() + foot.size());
-            if (n * (bhh + gap) + pt(16) > room) compact = true, bhh = pt(34);
+            const int plugins = static_cast<int>(script_panel_count(false));
+            const int n = static_cast<int>(top.size() + foot.size()) + plugins;
             std::vector<Tool> more;
-            if (n * (bhh + gap) + pt(16) > room) {
-                // (Those that fit, less one for "More", which has the rest.)
-                const size_t fit = static_cast<size_t>(std::max(1, room / (bhh + gap) - 1));
+            if (n * (bhh + gap) + pt(16) > space) {
+                // (Those that fit, less one for "More", which has the rest, and the plugins' buttons.)
+                const size_t fit = static_cast<size_t>(std::max(1, space / (bhh + gap) - 1 - plugins));
                 for (Tool t : top) more.push_back(t);
                 for (Tool t : foot) more.push_back(t);
                 top.assign(more.begin(), more.begin() + static_cast<std::ptrdiff_t>(std::min(fit, more.size())));
@@ -754,6 +813,7 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
             }
             int y = tb + pt(6);
             for (Tool t : top) tool_button(t, y), y += bhh + gap;
+            for (u32 i = 0, n = script_panel_count(false); i < n; ++i) script_button(script_panel_id(false, i), static_cast<int>(i), y), y += bhh + gap;
             if (!more.empty()) {
                 const int bx = x0 + (width - bw) / 2;
                 bool lit = false;
@@ -765,6 +825,7 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
                 for (Tool t : more) names += (names.empty() ? "" : ", ") + std::string(kToolDefs[t].name);
                 spot(bx, y, bx + bw, y + bhh, kHStripMore, 0, "More: " + names);
                 s.strip_more.assign(more.begin(), more.end());
+                y += bhh + gap;
             }
             const int top_end = y;
             y = bottom - pt(6) - static_cast<int>(foot.size()) * (bhh + gap);
@@ -773,10 +834,11 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
                 for (Tool t : foot) tool_button(t, y), y += bhh + gap;
             }
         } else {
-            if (static_cast<int>(std::size(kRight)) * (bhh + gap) > room) compact = true, bhh = pt(34);
             int y = tb + pt(6);
             for (Tool t : kRight)
                 if (y + bhh <= bottom) tool_button(t, y), y += bhh + gap;
+            for (u32 i = 0, n = script_panel_count(true); i < n; ++i)
+                if (y + bhh <= bottom) script_button(script_panel_id(true, i), kRightPanels + static_cast<int>(i), y), y += bhh + gap;
         }
     };
     strip(0, sw, false);
@@ -789,7 +851,9 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
         ui.rect(hx, hy, pw, hh, c.chrome);
         ui.rect(hx + pw - std::max(1, look().hair), hy, std::max(1, look().hair), hh, c.line);  // (the panel's edge, as under it)
         const u32 tab = panel_tab();
-        ui.text(hx + pt(12), hy, hh, kPanelTitles[tab < std::size(kPanelTitles) ? tab : 0], 12.5f, c.text, true, pw - pt(110));
+        const bool own = tab == std::size(kPanelTitles);  // (a plugin's tab: kTabScript)
+        const std::string head = own ? script_panel_title(panel_script_id_) : kPanelTitles[tab < std::size(kPanelTitles) ? tab : 0];
+        ui.text(hx + pt(12), hy, hh, head, 12.5f, c.text, true, pw - pt(110));
         int ax = hx + pw - pt(8);
         auto act = [&](UiIcon icon, Hit hit, const std::string& tip) {
             const int b = pt(22);
@@ -801,7 +865,22 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
             ax -= pt(2);
         };
         act(UiIcon::kMinus, kHHeadHide, "Hide  " + command_keys("Show or hide the side panel"));
-        act(UiIcon::kRefresh, kHHeadRefresh, "Refresh");
+        if (own) {  // (a plugin's own buttons, in place of Refresh)
+            std::vector<std::pair<std::string, std::string>> acts;
+            script_panel_actions(panel_script_id_, &acts);
+            for (size_t i = 0; i < acts.size(); ++i) {
+                const int b = pt(22);
+                ax -= b;
+                const int ay = hy + (hh - b) / 2;
+                if (hovered(kHScriptAct, static_cast<int>(i))) ui.rect(ax, ay, b, b, c.hover, pt(5));
+                if (const int ic = ui_icon_named(acts[i].first); ic >= 0) ui.icon(static_cast<UiIcon>(ic), ax + (b - pt(14)) / 2, ay + (b - pt(14)) / 2, pt(14), c.muted);
+                else ui.text_mid(ax + b / 2, ay, b, acts[i].first.empty() ? std::string("?") : acts[i].first, 11.5f, c.muted);
+                spot(ax, ay, ax + b, ay + b, kHScriptAct, static_cast<int>(i), acts[i].second);
+                ax -= pt(2);
+            }
+        } else {
+            act(UiIcon::kRefresh, kHHeadRefresh, "Refresh");
+        }
         if (tab == 0) act(UiIcon::kPlus, kHHeadNew, "New file");
         ui.rect(hx, hy + hh - 1, pw - 1, 1, c.line);
     }
@@ -1148,6 +1227,14 @@ bool App::studio_mouse_down(const SDL_MouseButtonEvent& b) {
             if (panel_tab() == 2 && cfg_.git) git_.refresh();
             break;
         case kHHeadHide: panel_toggle(); break;
+        case kHScriptStrip: {
+            const std::string id = arg >= kRightPanels ? script_panel_id(true, static_cast<u32>(arg - kRightPanels)) : script_panel_id(false, static_cast<u32>(arg));
+            if (script_panel_shown(id)) script_panel_hide(id);  // (its button again: it hides)
+            else script_panel_show(id, false);
+            break;
+        }
+        case kHScriptAct: script_panel_act(panel_script_id_, arg); break;
+        case kHScriptButton: script_toolbar_click(static_cast<u32>(arg)); break;
         case kHDockHide: command_by_title("Show or hide the terminal"); break;
         case kHDockNew: command_by_title("New terminal"); break;
         case kHMenuRow:

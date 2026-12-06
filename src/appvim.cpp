@@ -185,6 +185,12 @@ void App::vim_create() {
         return s;
     };
     vim_.clipboard_set = [](const std::string& s) { SDL_SetClipboardText(s.c_str()); };
+    // (Commands with a capital: the scripts', and blit's own for plugins, which make a Lua state when there is none.)
+    vim_.has_user_command = [this](std::string_view name) {
+        static constexpr std::string_view kPlug[] = {"PlugInstall", "PlugUpdate", "PlugList", "PlugLoad", "PlugReload", "PlugUnload"};
+        if (std::ranges::find(kPlug, name) != std::end(kPlug)) return true;
+        return script_has_command(name);
+    };
     vim_.word_mate = [this](u64 at, u64* to) { return pane_ && pane_->doc && pane_->doc->syntax.active() && pane_->doc->syntax.structure().word_mate(at, to); };
     vim_.word_block = [this](u64 at, u32 count, u64* open, u64* open_end, u64* close, u64* close_end) {
         if (!pane_ || !pane_->doc || !pane_->doc->syntax.active()) return false;
