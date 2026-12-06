@@ -708,6 +708,12 @@ private:
     const BuildTask* run_config() const;
     void run_config_take();
     void run_config_edit();
+    // "Run with arguments…": the run configuration run with arguments typed,
+    // or with those it was run with before (each configuration's, newest
+    // first, kept in the folder's session).
+    void run_args_pick();
+    void run_args_go(const std::string& config, const std::string& args);
+    std::map<std::string, std::vector<std::string>> run_args_;
     void debug_take(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env, const BuildTask::Debug& how = {}, const std::string& from = {});
     void debug_take_once(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env);  // (a test's: for its session alone)
     // A build first, where the folder has one (the run configuration's

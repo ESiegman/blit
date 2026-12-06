@@ -601,6 +601,7 @@ void App::commands_create() {
     tab("Show Debug", {key(SDLK_D, kP | kS)}, Commands::kDebug);
     // Building.
     own("Run the build task", {key(SDLK_B, kP | kS)}, [this] { build_run(-1); });
+    own("Run with arguments\xE2\x80\xA6", {}, [this] { run_args_pick(); });
     own("Stop the build", {key(SDLK_PERIOD, kP)}, [this] { build_stop(); });
     tab("Show Build", {key(SDLK_U, kP | kS)}, Commands::kBuild);
     own("Look for build systems again", {}, [this] { build_changed(); });

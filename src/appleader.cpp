@@ -213,6 +213,7 @@ std::vector<Leaf> leader_tree() {
     cmd("rl", "build log", "Show Build");
     cmd("rc", "CMake config\xE2\x80\xA6", "Choose the CMake configuration\xE2\x80\xA6");
     cmd("re", "run configs", "Edit the run configurations");
+    cmd("ra", "run with arguments\xE2\x80\xA6", "Run with arguments\xE2\x80\xA6");
     cmd("rt", "tests", "Run the tests");
     cmd("rT", "test at cursor", "Run the test at the cursor");
     cmd("rf", "failed tests again", "Run the failed tests again");

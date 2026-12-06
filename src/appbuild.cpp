@@ -206,6 +206,33 @@ std::string App::path_mapped(const std::string& path) {
     return got;
 }
 
+void App::run_args_pick() {
+    const BuildTask* rc = run_config();
+    if (!rc) return notify("No run configuration is chosen: the Build tab's Run button runs one (.blit/run.json)", 1);
+    const std::string name = rc->name;
+    std::vector<std::string> past = run_args_[name];
+    if (std::ranges::find(past, rc->args) == past.end() && !rc->args.empty()) past.push_back(rc->args);  // (its own, last)
+    std::vector<std::string> items = {"New arguments\xE2\x80\xA6"};
+    for (const std::string& a : past) items.push_back(a.empty() ? std::string("(none)") : a);
+    find_choose_item("Run " + name + " with", std::move(items), [this, name, past](int i) {
+        if (i < 0) return;
+        if (i > 0 && static_cast<size_t>(i) <= past.size()) return run_args_go(name, past[static_cast<size_t>(i) - 1]);
+        find_choose(kFindInput, "Arguments for " + name + " (as a shell splits them)", past.empty() ? std::string() : past.front(), [this, name](const std::string& typed) { run_args_go(name, typed); });
+    });
+}
+
+void App::run_args_go(const std::string& config, const std::string& args) {
+    const BuildTask* rc = run_config();
+    if (!rc || rc->name != config) return notify("The run configuration chosen is not " + config + " any more", 1);
+    std::vector<std::string>& past = run_args_[config];
+    std::erase(past, args);
+    past.insert(past.begin(), args);
+    if (past.size() > 12) past.resize(12);
+    snap_note();  // (kept in the session)
+    buildui_->builds.run_with_args(args);
+    dirty_ = true;
+}
+
 void App::path_choose(const std::string& from, const std::string& to) {
     std::erase_if(path_learned_, [&](const auto& m) { return m.first == from; });
     path_learned_.insert(path_learned_.begin(), {from, to});  // (before a guess)

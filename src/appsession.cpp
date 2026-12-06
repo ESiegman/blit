@@ -39,6 +39,7 @@
 #include "app.hpp"
 #include "grammars.hpp"
 #include "remote.hpp"
+#include "termtabs.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -183,6 +184,10 @@ struct App::Session {
     std::vector<std::pair<std::string, std::string>> python;  // the Python chosen for a project (or a subproject): its folder, the Python
     std::vector<std::string> pins;  // the files pinned, in order
     std::map<std::string, FileUse> uses;  // the files used lately (Go to file's ranking), by path
+    std::map<std::string, std::vector<std::pair<u64, u64>>> folds;  // each file's folds closed: their header lines and last lines (from 0), by path
+    std::vector<std::string> terms;  // the folders the terminals' shells were in, in their order
+    std::map<std::string, std::vector<std::string>> run_args;  // the arguments each run configuration was run with ("Run with arguments…"), newest first
+    std::vector<std::pair<std::string, std::string>> paths;  // the paths printed mapped to the project's (the debugger's sources chosen)
     // Unsaved snapshots: the snapshot's file, where the cursor was, the
     // file's change time then, its path ("": a new file).
     struct Snap {
@@ -220,6 +225,24 @@ struct App::Session {
                     snaps.push_back({std::string(x[1]), std::string(x[5]), static_cast<u64>(std::max(0.0, number(x[2]))), static_cast<u64>(std::max(0.0, number(x[3]))),
                                      std::strtoll(std::string(x[4]).c_str(), nullptr, 10)});  // (nanoseconds: more than a double holds)
             }
+            if (f[0] == "fold" && f.size() >= 3) {  // fold, its folds (HEADER-LAST, commas between), the path (last: it may have tabs)
+                const std::vector<std::string_view> x = fields(l, 3);
+                std::vector<std::pair<u64, u64>>& list = folds[std::string(x[2])];
+                for (std::string_view rest = x[1]; !rest.empty();) {
+                    const size_t comma = rest.find(',');
+                    const std::string_view one = rest.substr(0, comma);
+                    rest = comma == std::string_view::npos ? std::string_view{} : rest.substr(comma + 1);
+                    if (const size_t dash = one.find('-'); dash != std::string_view::npos)
+                        list.emplace_back(static_cast<u64>(std::max(0.0, number(one.substr(0, dash)))), static_cast<u64>(std::max(0.0, number(one.substr(dash + 1)))));
+                }
+            }
+            if (f[0] == "term" && f.size() >= 2 && terms.size() < 16) terms.emplace_back(fields(l, 2)[1]);  // term, the folder (it may have tabs)
+            if (f[0] == "runargs" && f.size() >= 2) {  // runargs, the configuration, its arguments (last: they may have tabs), newest first
+                const std::vector<std::string_view> x = fields(l, 3);
+                if (x.size() == 3 && run_args[std::string(x[1])].size() < 12) run_args[std::string(x[1])].emplace_back(x[2]);
+                else if (x.size() == 2) run_args[std::string(x[1])].emplace_back();
+            }
+            if (f[0] == "pathmap" && f.size() >= 3) paths.emplace_back(f[1], fields(l, 3)[2]);  // pathmap, the prefix printed, the folder here
             if (f[0] == "used" && f.size() == 4 && !f[3].empty())  // used, how many times, when last (seconds since 1970), the path
                 uses[std::string(f[3])] = {static_cast<u32>(std::max(0.0, number(f[1]))), static_cast<i64>(number(f[2]))};
         }
@@ -439,6 +462,7 @@ bool App::project_open(const std::string& path) {
     const std::string was = u.folder;
     u.folder = dir;
     pins_.clear();  // (the last folder's: kept in its session)
+    run_args_.clear(), path_learned_.clear(), path_chosen_.clear();  // (and these)
     std::erase_if(uses_, [&](const auto& kv) { return !kv.first.starts_with(dir + "/"); });
     if (!cfg_.restore || u.dir.empty()) return false;
     // Its Vim state (registers, marks, history, jumps), if it has one: before
@@ -527,6 +551,30 @@ std::string App::session_text(const std::string& extra) {
     for (const auto& [path, use] : uses_)
         if (path.starts_with(u.folder + "/") && path.find('\n') == std::string::npos)
             out += "used\t" + std::to_string(use.count) + "\t" + std::to_string(use.when) + "\t" + path + "\n";
+    // Each file's folds closed (once: a file may be in two splits).
+    std::set<std::string> folded;
+    for (const std::unique_ptr<Pane>& p : panes_)
+        for (const std::shared_ptr<Doc>& d : p->docs) {
+            if (!kept(*d) || d->folds.empty() || d->loading || !folded.insert(full_path(d->ed.path)).second) continue;
+            d->folds.sync(d->ed.buf, d->ed.revision());
+            std::string list;
+            for (const Folds::Fold& f : d->folds.all())
+                list += (list.empty() ? "" : ",") + std::to_string(d->ed.buf.line_of(f.head)) + "-" + std::to_string(d->ed.buf.line_of(f.end));
+            if (!list.empty()) out += "fold\t" + list + "\t" + full_path(d->ed.path) + "\n";
+        }
+    // The terminals' shells (not a task's, a monitor's, a followed file's or
+    // the Python console), by the folder each is in now: opened there again.
+    for (Doc* d : term_all())
+        if (!TermTabs::keep(*d->term) && !TermTabs::follow(*d->term) && !TermTabs::stream(*d->term) && !TermTabs::python(*d->term) && !TermTabs::ended(*d->term))
+            if (const std::string dir = TermTabs::cwd_now(*d->term); !dir.empty() && dir.find('\n') == std::string::npos) out += "term\t" + dir + "\n";
+    // The arguments each run configuration was run with.
+    for (const auto& [config, list] : run_args_)
+        if (config.find_first_of("\t\n") == std::string::npos)
+            for (const std::string& a : list)
+                if (a.find('\n') == std::string::npos) out += "runargs\t" + config + "\t" + a + "\n";
+    // The sources the debugger was told where they are here.
+    for (const auto& [from, to] : path_learned_)
+        if (from.find_first_of("\t\n") == std::string::npos && to.find('\n') == std::string::npos && path_chosen_.contains(from)) out += "pathmap\t" + from + "\t" + to + "\n";
     // The languages chosen for files, each once (a file may be in two splits).
     std::set<std::string> said;
     for (const std::unique_ptr<Pane>& p : panes_)
@@ -929,6 +977,22 @@ void App::session_apply(Session& st) {
             pane_ = notebooks.back();
             focus_pane(focused);
         }
+    }
+    // Each file's folds, as they were closed (a file on its way from another machine: none).
+    for (const std::unique_ptr<Pane>& p : panes_)
+        for (const std::shared_ptr<Doc>& d : p->docs)
+            if (const auto it = d->ed.path.empty() || d->loading ? st.folds.end() : st.folds.find(full_path(d->ed.path)); it != st.folds.end() && d->folds.empty())
+                fold_restore(*d, it->second);
+    for (auto& [config, list] : st.run_args) run_args_.try_emplace(config, std::move(list));
+    for (const auto& [from, to] : st.paths)
+        if (std::ranges::none_of(path_learned_, [&](const auto& m) { return m.first == from; })) path_learned_.emplace_back(from, to), path_chosen_.insert(from);
+    // The terminals, each in the folder its shell was in, in the split along
+    // the bottom (the keyboard staying where it is); not when the window has
+    // shells running already (brought from the folder before).
+    if (!st.terms.empty()) {
+        bool shells = false;
+        for (Doc* d : term_all()) shells |= !TermTabs::keep(*d->term) && !TermTabs::stream(*d->term) && !TermTabs::follow(*d->term) && !TermTabs::ended(*d->term);
+        if (!shells) term_restore(st.terms);
     }
     if (st.panel) panel_session_set(st.panel_open, st.panel_tab, st.panel_cols);
     if (!layout_applying_) {  // (a layout is the arrangement alone: the rest of the session stays as it is)

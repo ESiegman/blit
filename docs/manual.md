@@ -246,8 +246,13 @@ is wider than `panel.width`), the Build tab's task, the
 Python chosen for the project, and
 the breakpoints (with their conditions, hit counts and messages, and
 those disabled), the
-functions' and the expressions watched, and Vim's registers, marks,
-history and jumps (see "Kept with the project" under Modal editing). A folder's row
+functions' and the expressions watched, Vim's registers, marks,
+history and jumps (see "Kept with the project" under Modal editing), each
+file's folds that are closed (by their lines), the terminals open (a shell
+in the folder each was in when blit quit, which a session with no
+terminal of its own opens in the split along the bottom), each run
+configuration's last arguments, and the path mappings chosen (see
+Debugging). A folder's row
 in Recent says what will come back (`blit  ~/Dev · 7 tabs`). The session
 is written when blit quits and when another folder is opened, one small
 file per folder in `sessions` beside `recent`. A file that is gone is left out
@@ -5270,6 +5275,18 @@ line (`"--steps 100"`), split as a shell splits it; `build`, a task of
 the Build tab's to run first, may be left out; `problems` names the
 patterns its output is read with, as a task's (above); `crash`, a
 firmware's own panic format (see "Crash dumps decoded").
+`envFile` names a file of variables (`.env`'s lines: `NAME=value`,
+`export`, `#` comments, quoted values) from the project's folder, read
+each time the configurations are, under `env` (which wins); one that is
+not there is a problem in `.blit/run.json`. VS Code's `launch.json` may
+have one too.
+
+**Run with arguments…** (in the command search, `\ra`) runs the
+configuration chosen with other arguments, once: it lists those it was run
+with last (the configuration's own among them) and "New arguments…", which
+asks for a line of them (split as a shell splits it). Its `build` runs
+first, as for Run. The last twelve of each configuration's are kept in the
+folder's session.
 
 They are the Build tab's first tasks, under **Run**, and the first is the
 Run button's: Cmd+Shift+B runs its `build` task, then, if that went well,

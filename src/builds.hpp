@@ -166,6 +166,7 @@ public:
     void build_note(const std::string& row, const std::string& words);
     void build_run(int index, const std::string& chosen = {});
     bool build_run_named(const std::string& name, bool choose = false);  // (choose: made the Run button's too, as Space then Enter)
+    bool run_with_args(const std::string& args);  // the Run button's run configuration run once with these arguments in place of its own (false: none chosen)
     void build_stop();
     bool build_left(u64 doc) const;
     void build_ended(u64 doc, int status, const std::string& missing);
