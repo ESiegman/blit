@@ -226,7 +226,8 @@ int App::build_reserve(const Pane& p) const {
     return buildui_->builds.build_reserve();
 }
 
-void App::build_measure() { buildui_->builds.build_measure(px_w_, font_ ? tabs_px() : 0, start_shown()); }
+// (In the studio frame the toolbar has the Run button: the old one's cells are not made, and no tab bar keeps room for it.)
+void App::build_measure() { buildui_->builds.build_measure(px_w_, font_ && !studio_on() ? tabs_px() : 0, start_shown()); }
 
 void App::build_layout(int w, FrameDesc& fd) {
     if (studio_on()) return;  // (the toolbar has the Run button: appstudio.cpp)
