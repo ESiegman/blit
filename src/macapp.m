@@ -12,6 +12,10 @@ void blit_mac_activate(void) {
 #pragma clang diagnostic pop
 }
 
+int blit_mac_reduce_motion(void) {
+    return [[NSWorkspace sharedWorkspace] accessibilityDisplayShouldReduceMotion] ? 1 : 0;
+}
+
 int blit_mac_front_bundle(const char* program) {
     @autoreleasepool {
         NSString* path = [NSString stringWithUTF8String:program];

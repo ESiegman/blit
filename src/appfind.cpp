@@ -2808,6 +2808,7 @@ bool App::find_key(const SDL_KeyboardEvent& k) {
     else if (cmd && !alt && k.key == SDLK_F && shift) want = kFindText;
     else if (k.key == SDLK_O && !shift && ((cmd && !alt) || (kCtrlShared && alt && !ctrl))) want = kFindOpen;  // (Alt+O too where Vim may have Ctrl+O)
     if (want >= 0) {
+        if (want == kFindOpen && !find_open_ && native_dialog(kFindOpen)) return true;  // (files.native_dialogs: the system's own dialog: appdesktop.cpp)
         if (find_open_ && f.mode == want) find_close(false);  // the same key again shuts it
         else find_open(want, find_open_ && want != kFindOpen && (f.mode == kFindNames || f.mode == kFindText) ? f.typed : std::string());
         return true;

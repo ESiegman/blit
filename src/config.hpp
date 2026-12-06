@@ -225,6 +225,8 @@ struct Config {
     bool update_auto = true;         // and a newer one installed without asking, where blit was installed to update itself (appupdate.cpp)
     bool watch = true;               // the working folder watched for what changes on disk (apppanel.cpp)
     std::string watch_poll = "network";  // which folders are looked at every few seconds rather than heard: "network" (NFS, SMB, sshfs), "always", "never" (watch.hpp)
+    bool state_in_repo = false;      // what blit makes for a project (profiles, sizes, waves, bench results) kept in its .blit/, not blit's state folder (fsio.hpp)
+    bool native_dialogs = false;     // Open a file, Open a folder and Save as in the system's dialogs (the desktop portal's on Linux), not blit's box
     bool build_notify = true;        // a task that ends while blit is behind another window says so in a system notification (appbuild.cpp)
     bool term_integration = true;    // a terminal's shell started with blit's shell integration: its prompts and commands marked (shellint.hpp)
     double term_split_height = 0.3;  // the terminals' split's height when it opens: a share of the space under it (below 1), or rows (appterm.cpp)
@@ -323,6 +325,8 @@ struct Config {
     bool look_animations = true;      // popups fade in; the scroll thumb fades away when left alone
     float look_cursor_glide_ms = 60;  // how long the cursor takes from one place to the next; 0: it jumps
     float look_dim_inactive = 0;      // how far a split without the keyboard is dimmed toward the background (0 to 0.6)
+    std::string reduce_motion = "system";  // "system": the desktop's "reduce motion" (or animations off) turns blit's off; "on", "off"
+    bool look_colour_blind = false;   // diffs, git's marks and problems in blue and orange (Okabe and Ito's), not green and red
 
     // [window]
     int window_width = 1100, window_height = 760;
@@ -342,6 +346,7 @@ struct Config {
     std::string warnings;  // one per line; empty when every setting was right
 
     const ThemeColors& theme(bool dark) const;
+
     // The font style a token style asks for: Font::kItalic, kBold,
     // kUnderline and kStrike or-ed together, after [syntax] italic/bold had
     // their say.
@@ -353,6 +358,12 @@ struct Config {
     u32 font_styles() const;
 };
 
+// A theme's added, removed and changed colours, and its problems', as
+// Okabe and Ito's palette has them (blue for added, orange and vermilion
+// for removed and errors, yellow for warnings, reddish purple for changed):
+// told apart with the common kinds of colour blindness, as green and red
+// are not (look.colour_blind).
+void colour_blind_safe(ThemeColors* t, bool dark);
 
 // One setting: its key ("font.size"), its value as a literal ("14",
 // "\"Victor Mono\"", "true", "[\"ss01\", \"zero\"]"; the script side makes

@@ -203,6 +203,8 @@ public:
     void layout(std::span<const Placed> on_show, FrameDesc& fd);
     // The cell under a point (line counted from the oldest in the history), as last laid out.
     static bool hit(TermView& v, int px, int py, int cw, int ch, u64* line, u32* col);
+    // Where its cursor is, in pixels (its cell's top left), as last laid out: false where it is not on show.
+    static bool cursor_px(TermView& v, int cw, int ch, int* x, int* y);
 
     enum class Key {
         kNotMine,

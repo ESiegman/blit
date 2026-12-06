@@ -2616,6 +2616,14 @@ bool TermTabs::hit(TermView& v, int px, int py, int cw, int ch, u64* line, u32* 
     return true;
 }
 
+bool TermTabs::cursor_px(TermView& v, int cw, int ch, int* x, int* y) {
+    std::lock_guard lock(v.mu);
+    if (!v.cols || v.scroll != 0 || v.ended || !v.term.cursor_visible() || v.term.cursor_row() >= v.rows || v.term.cursor_col() >= v.cols) return false;
+    *x = v.x + v.pad_x + static_cast<int>(v.term.cursor_col()) * cw;
+    *y = v.y + v.pad_y + static_cast<int>(v.term.cursor_row()) * ch;
+    return true;
+}
+
 void TermTabs::mouse_down(TermView& v, const SDL_MouseButtonEvent& b, int px, int py, SDL_Keymod mod) {
     const TabLooks tl = host_.looks();
     const int cw = tl.font->cell_w(), ch = tl.font->cell_h();

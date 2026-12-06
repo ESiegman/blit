@@ -414,6 +414,8 @@ add_executable(blit src/main.cpp src/app.cpp src/appstudio.cpp src/apptargets.cp
 # MATLAB's files (milestone 25): live scripts as their script, .mat files as tables.
 target_sources(blit PRIVATE src/appmatlab.cpp src/appmatlabui.cpp src/matlabdap.cpp src/matlabsession.cpp src/mlx.cpp src/matfile.cpp)
 target_sources(blit PRIVATE src/appvalidusage.cpp)
+# Living on a desktop: saving as root, the environment report, the system's settings.
+target_sources(blit PRIVATE src/appdesktop.cpp)
 # The system's notifications (a task that ended behind another window).
 target_sources(blit PRIVATE src/notify.cpp)
 # What blit says about itself: the keys' conflicts, its own state, what it
@@ -646,6 +648,7 @@ if(BLIT_DEV)
     # C and C++ around the build: one file compiled, the compiler's output read closely, macros, layouts, includes, CMake, Conan and vcpkg, ELF files.
     blit_drive_test(cxx)
     blit_drive_test(look)
+    blit_drive_test(desktop)
     # The file tree and the disk: watched, rows chosen, trashed, dragged into folders.
     blit_drive_test(tree)
     # A folder as text: edited, and saving it does what the edit asks (here and through an agent).

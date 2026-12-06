@@ -795,10 +795,26 @@ struct Parser {
             return;
         }
         if (key == "look.rounding") return number(key, v, 0, 16, &c.look_rounding);
+        if (key == "look.reduce_motion") {  // "system", or on and off (true and false too)
+            std::string s;
+            bool b = false;
+            if (as_bool(v, &b)) s = b ? "on" : "off";
+            else if (!as_string(v, &s) || (s != "system" && s != "on" && s != "off")) return warn("look.reduce_motion should be \"system\", \"on\" or \"off\"");
+            c.reduce_motion = s;
+            return;
+        }
+        if (key == "look.colour_blind") {
+            if (!as_bool(v, &c.look_colour_blind)) warn("look.colour_blind should be true or false");
+            return;
+        }
         if (key == "panel.watch_poll") {
             std::string s;
             if (!as_string(v, &s) || (s != "network" && s != "always" && s != "never")) return warn("panel.watch_poll should be \"network\", \"always\" or \"never\"");
             c.watch_poll = s;
+            return;
+        }
+        if (key == "project.state_in_repo" || key == "files.native_dialogs") {
+            if (!as_bool(v, key == "project.state_in_repo" ? &c.state_in_repo : &c.native_dialogs)) warn(std::string(key) + " should be true or false");
             return;
         }
         if (key == "look.cursor_glide_ms") return number(key, v, 0, 1000, &c.look_cursor_glide_ms);
@@ -1099,6 +1115,19 @@ u32 Config::font_styles() const {
     return mask & ~1u;
 }
 
+void colour_blind_safe(ThemeColors* t, bool dark) {
+    // (On a light background the darker of each, to be read on white.)
+    const Rgb blue = hex(dark ? 0x56b4e9 : 0x0072b2), orange = hex(dark ? 0xe69f00 : 0xb35c00), vermilion = hex(dark ? 0xff7f3f : 0xd55e00),
+              yellow = hex(dark ? 0xf0e442 : 0x8a6d00), purple = hex(dark ? 0xcc79a7 : 0xa0507c);
+    t->error = vermilion;
+    t->warning = yellow;
+    t->info = blue;
+    t->hint = purple;
+    t->set_syntax("diff.plus", blue);
+    t->set_syntax("diff.minus", orange);
+    t->set_syntax("diff.delta", purple);
+}
+
 const ThemeColors& Config::theme(bool dark) const {
     auto it = themes.find(dark ? theme_dark : theme_light);
     if (it == themes.end()) it = themes.find(dark ? "blit-dark" : "blit-light");
@@ -1256,6 +1285,8 @@ const Getter kGetters[] = {
     BLIT_GET("editor.soft_wrap", flag(c.soft_wrap)),
     BLIT_GET("panel.watch", flag(c.watch)),
     BLIT_GET("panel.watch_poll", str(c.watch_poll)),
+    BLIT_GET("project.state_in_repo", flag(c.state_in_repo)),
+    BLIT_GET("files.native_dialogs", flag(c.native_dialogs)),
     BLIT_GET("updates.check", flag(c.update_check)),
     BLIT_GET("updates.auto", flag(c.update_auto)),
     BLIT_GET("look.presentation_size", num(c.presentation_size)),
@@ -1339,6 +1370,8 @@ const Getter kGetters[] = {
     BLIT_GET("look.rounding", num(c.look_rounding)),
     BLIT_GET("look.shadows", flag(c.look_shadows)),
     BLIT_GET("look.animations", flag(c.look_animations)),
+    BLIT_GET("look.reduce_motion", str(c.reduce_motion)),
+    BLIT_GET("look.colour_blind", flag(c.look_colour_blind)),
     BLIT_GET("look.cursor_glide_ms", num(c.look_cursor_glide_ms)),
     BLIT_GET("look.dim_inactive", num(c.look_dim_inactive)),
     BLIT_GET("window.width", num(c.window_width)),

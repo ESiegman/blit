@@ -1,0 +1,642 @@
+// Living on a desktop: saving a file blit's user cannot write (as root, with
+// the system's own way of asking: pkexec, sudo, a Mac's administrator
+// prompt); an input method's text being composed, drawn at the cursor.
+#include <dirent.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <cerrno>
+#include <cmath>
+#include <climits>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <initializer_list>
+#include <mutex>
+#include <optional>
+#include <thread>
+#include <utility>
+
+#include "app.hpp"
+#include "engine.hpp"
+#include "fsio.hpp"
+#include "lsp.hpp"
+#if defined(__APPLE__)
+#include "macapp.h"
+#endif
+#include "remote.hpp"
+#include "termtabs.hpp"
+#include "watch.hpp"
+#include "textbox.hpp"
+#include "wake.hpp"
+
+namespace blit {
+
+// ---------------------------------------------------------------- saving as root
+
+struct App::DesktopUi {
+    struct Done {
+        u64 doc = 0;
+        std::string path, how, why;  // (how: what it was saved with; why: what went wrong)
+        u64 point = 0;
+        bool ok = false;
+    };
+    std::mutex mu;
+    std::vector<Done> done;  // (mu)
+    std::vector<std::jthread> threads;
+    int pending = 0;
+    // The system's dialogs' answers (SDL calls back on a thread of its
+    // own, or in the event loop): what was chosen, for which.
+    struct Answer {
+        int mode = 0;  // kFindOpen, kFindFolder, kFindSave
+        u64 doc = 0;   // (kFindSave: the document)
+        bool failed = false;  // (no dialog could be shown: blit's box instead)
+        std::vector<std::string> paths;
+    };
+    std::vector<Answer> answers;  // (mu)
+    int dialogs = 0;              // shown, not answered yet
+};
+
+namespace {
+
+// The command that writes `from` over `to` where it is (cat, not cp or mv:
+// the file keeps its owner, its mode and its other names), as a shell's.
+constexpr const char* kCopyOver = "cat -- \"$1\" > \"$2\"";
+
+struct Ran {
+    int code = -1;
+    std::string out;
+};
+
+Ran run_local(std::vector<std::string> argv, const std::string& input, std::stop_token stop) {
+    Ran r;
+    std::mutex mu;
+    EngineSpec spec;
+    spec.argv = std::move(argv);
+    spec.input = input;
+    auto engine = Engine::run(
+        std::move(spec),
+        [&](std::string_view line, Engine::Stream) {
+            std::lock_guard lock(mu);
+            r.out.append(line);
+            r.out += '\n';
+        },
+        [&](const EngineExit& e) {
+            std::lock_guard lock(mu);
+            r.code = e.started ? e.code : -1;
+            if (!e.started && !e.error.empty()) r.out += e.error;
+        });
+    while (!engine->wait(100))
+        if (stop.stop_requested()) engine->cancel();
+    return r;
+}
+
+std::string last_line(const std::string& out) {
+    size_t end = out.size();
+    while (end && (out[end - 1] == '\n' || out[end - 1] == ' ')) --end;
+    const size_t start = out.rfind('\n', end ? end - 1 : 0);
+    return out.substr(start == std::string::npos || end == 0 ? 0 : start + 1, end - (start == std::string::npos || end == 0 ? 0 : start + 1));
+}
+
+std::string name_of(const std::string& path) { return path.substr(path.find_last_of('/') + 1); }
+
+i64 file_stamp(const std::string& path) {
+    SDL_PathInfo info;
+    return SDL_GetPathInfo(path.c_str(), &info) ? static_cast<i64>(info.modify_time) : 0;
+}
+
+void wipe(std::string& s) {
+    volatile char* w = s.data();
+    for (size_t i = 0; i < s.size(); ++i) w[i] = 0;
+}
+
+}  // namespace
+
+// Writes `from` over `to` as root; empty, or why not. Which way: $BLIT_SUDO
+// if set ("pkexec", "sudo", or a program run as pkexec is, with the command
+// after it), else on a Mac the system's administrator prompt (osascript),
+// elsewhere pkexec where there is a desktop to show its prompt on and sudo
+// otherwise, its password asked in blit's box (none if it needs none).
+namespace {
+
+std::string sudo_copy(const std::string& from, const std::string& to, const std::string& name, std::string* how, std::stop_token stop) {
+    std::string way;
+    if (const char* e = std::getenv("BLIT_SUDO"); e && *e) way = e;
+#if defined(__APPLE__)
+    if (way.empty()) way = "osascript";
+#else
+    const bool desktop = (std::getenv("WAYLAND_DISPLAY") && *std::getenv("WAYLAND_DISPLAY")) || (std::getenv("DISPLAY") && *std::getenv("DISPLAY"));
+    if (way.empty()) way = desktop && !Lsp::find_program("pkexec").empty() ? "pkexec" : "sudo";
+#endif
+    *how = way.substr(way.find_last_of('/') + 1);
+    if (way == "osascript") {
+        const Ran r = run_local({"osascript", "-e", "on run argv", "-e",
+                                 "do shell script \"cat -- \" & quoted form of item 1 of argv & \" > \" & quoted form of item 2 of argv with administrator privileges",
+                                 "-e", "end run", from, to},
+                                {}, stop);
+        if (r.code == 0) return {};
+        return r.out.find("-128") != std::string::npos ? "called off" : last_line(r.out);
+    }
+    if (way != "sudo") {  // pkexec, or one given by path that is run as it is
+        const Ran r = run_local({way, "/bin/sh", "-c", kCopyOver, "sh", from, to}, {}, stop);
+        if (r.code == 0) return {};
+        if (r.code == 126) return "called off";  // (pkexec: its prompt dismissed)
+        if (r.code == 127 && r.out.find("uthoriz") != std::string::npos) return "not allowed";
+        return r.code < 0 && r.out.empty() ? way + " could not be run" : last_line(r.out);
+    }
+    if (Lsp::find_program("sudo").empty()) return "neither pkexec nor sudo is installed";
+    // Without a password first (sudo may need none, or remember one).
+    Ran r = run_local({"sudo", "-n", "/bin/sh", "-c", kCopyOver, "sh", from, to}, {}, stop);
+    if (r.code == 0) return {};
+    if (r.out.find("password") == std::string::npos) return last_line(r.out);
+    std::optional<std::string> password = Remote::ask("", "sudo's password, to save " + name, true, stop);
+    if (!password) return "called off";
+    std::string input = *password + "\n";
+    wipe(*password);
+    r = run_local({"sudo", "-k", "-S", "-p", "", "/bin/sh", "-c", kCopyOver, "sh", from, to}, input, stop);
+    wipe(input);
+    if (r.code == 0) return {};
+    if (r.out.find("incorrect password") != std::string::npos || r.out.find("Sorry, try again") != std::string::npos) return "the password was not right";
+    return last_line(r.out);
+}
+
+}  // namespace
+
+// "Save with sudo": the file in front written as root, for one blit's user
+// cannot write. Its text goes to a file of blit's own (only its user can
+// read it) and that is written over the file, where it is, on a thread, by
+// the system's way of asking for the right to (sudo_copy); the document is
+// saved as it was then once it has been.
+void App::save_sudo() {
+    Doc& d = *pane_->doc;
+    if (d.read_only || d.term || d.ed.path.empty()) return notify("Save with sudo: the tab in front has no file to save");
+    if (is_remote(d.ed.path)) return notify("Save with sudo is for a file on this machine");
+    if (!desktop_) desktop_ = std::make_shared<DesktopUi>();
+    char real[PATH_MAX];
+    const std::string path = ::realpath(d.ed.path.c_str(), real) ? std::string(real) : full_path(d.ed.path);
+    std::string err;
+    const std::string dir = cache_dir() + "/sudo";
+    if (cache_dir().empty() || !fs_mkdirs(dir, &err)) return notify("Save with sudo: no folder for the copy (" + err + ")");
+    std::string tmp = dir + "/save-XXXXXX";
+    const int fd = ::mkstemp(tmp.data());
+    if (fd < 0) return notify(std::string("Save with sudo: ") + std::strerror(errno));
+    ::fchmod(fd, 0600);
+    const std::string text = d.nb && !nb_script(d) ? nb_json(d) : d.ed.buf.text(0, d.ed.buf.size());
+    bool ok = true;
+    for (size_t at = 0; ok && at < text.size();) {
+        const ssize_t k = ::write(fd, text.data() + at, text.size() - at);
+        if (k < 0 && errno == EINTR) continue;
+        ok = k > 0;
+        if (ok) at += static_cast<size_t>(k);
+    }
+    ok = ::close(fd) == 0 && ok;
+    if (!ok) {
+        ::unlink(tmp.c_str());
+        return notify("Save with sudo: the copy could not be written to " + dir);
+    }
+    history_before_save(d);
+    DesktopUi::Done job;
+    job.doc = d.id;
+    job.path = d.ed.path;
+    job.point = d.ed.save_point();
+    ++desktop_->pending;
+    notify("Saving " + name_of(path) + " as root\xE2\x80\xA6");
+    std::shared_ptr<DesktopUi> keep = desktop_;
+    desktop_->threads.emplace_back([keep, job, tmp, path](std::stop_token stop) mutable {
+        job.why = sudo_copy(tmp, path, name_of(path), &job.how, stop);
+        job.ok = job.why.empty();
+        ::unlink(tmp.c_str());
+        {
+            std::lock_guard lock(keep->mu);
+            keep->done.push_back(std::move(job));
+        }
+        post_wake(Wake::kDesktop);
+    });
+    dirty_ = true;
+}
+
+void App::sudo_done() {
+    if (!desktop_) return;
+    std::vector<DesktopUi::Done> done;
+    {
+        std::lock_guard lock(desktop_->mu);
+        done.swap(desktop_->done);
+    }
+    for (DesktopUi::Done& x : done) {
+        --desktop_->pending;
+        Doc* d = find_doc(x.doc);
+        if (!x.ok) {
+            notify("Not saved as root (" + x.how + "): " + x.why, 1);
+            continue;
+        }
+        notify("Saved " + name_of(x.path) + " as root (" + x.how + ")");
+        if (!d || d->ed.path != x.path) continue;
+        d->ed.mark_saved_at(x.point);
+        d->disk_stamp = file_stamp(d->ed.path);
+        d->disk_moved = d->gone = false;
+        history_saved(*d);
+        if (cfg_.git) git_.refresh();
+        if (lsp_doc_ == d && lsp_.attached()) lsp_.did_save();
+        if (script_) script_write(true, x.doc);
+    }
+    if (desktop_->pending == 0) desktop_->threads.clear();  // (each has ended)
+    dirty_ = true;
+}
+
+bool App::sudo_busy() const { return desktop_ && desktop_->pending > 0; }
+
+// A save refused for want of permission (the file's, or its folder's, on
+// this machine): saving as root offered.
+bool App::save_denied(const Doc& d) {
+    if (is_remote(d.ed.path) || d.ed.path.empty()) return false;
+    const std::string path = full_path(d.ed.path);
+    const bool there = fs_kind(path) == 1;
+    if (::access(there ? path.c_str() : parent_of(path).c_str(), W_OK) == 0 || (errno != EACCES && errno != EPERM)) return false;
+    const u64 id = d.id;
+    find_choose_item(name_of(path) + " cannot be written by " + (std::getenv("USER") ? std::string(std::getenv("USER")) : std::string("this user")),
+                     {"Save with sudo", "Leave it unsaved"}, [this, id](int i) {
+                         if (i != 0) return;
+                         Pane* where = nullptr;
+                         size_t at = 0;
+                         if (!find_doc(id, &where, &at)) return;
+                         focus_pane(where);
+                         tab_show(at);
+                         save_sudo();
+                     });
+    return true;
+}
+
+// ---------------------------------------------------------------- the system's dialogs
+
+namespace {
+
+// What a dialog's answer is for, handed to SDL and back.
+struct Asked {
+    std::shared_ptr<App::DesktopUi> ui;
+    int mode = 0;
+    u64 doc = 0;
+};
+
+}  // namespace
+
+// With files.native_dialogs on (and a window): Open a file, Open a folder
+// and Save as ask in the system's own dialog, which on Linux is the desktop
+// portal's (xdg-desktop-portal, through SDL: GNOME's, KDE's, the
+// compositor's), else zenity's; the answer comes back on a thread and is
+// acted on in the event loop (dialogs_done). Where none can be shown, blit's
+// own box asks, as it does with the setting off.
+bool App::native_dialog(int mode) {
+    if (!cfg_.native_dialogs || !win_) return false;
+    if (!desktop_) desktop_ = std::make_shared<DesktopUi>();
+    // (Where it starts: the file in front's folder, else the folder worked in.)
+    std::string start;
+    if (pane_->doc && !pane_->doc->ed.path.empty() && !is_remote(pane_->doc->ed.path)) start = mode == kFindSave ? full_path(pane_->doc->ed.path) : parent_of(full_path(pane_->doc->ed.path));
+    else if (const std::string* root = panel_root(); root && !is_remote(*root)) start = *root;
+    Asked* asked = new Asked{desktop_, mode, mode == kFindSave && pane_->doc ? pane_->doc->id : 0};
+    auto answered = [](void* data, const char* const* list, int) {
+        Asked* a = static_cast<Asked*>(data);
+        DesktopUi::Answer ans;
+        ans.mode = a->mode;
+        ans.doc = a->doc;
+        ans.failed = list == nullptr;
+        for (const char* const* p = list; p && *p; ++p) ans.paths.emplace_back(*p);
+        {
+            std::lock_guard lock(a->ui->mu);
+            a->ui->answers.push_back(std::move(ans));
+        }
+        delete a;
+        post_wake(Wake::kDesktop);
+    };
+    ++desktop_->dialogs;
+    const char* at = start.empty() ? nullptr : start.c_str();
+    if (mode == kFindFolder) SDL_ShowOpenFolderDialog(answered, asked, win_, at, false);
+    else if (mode == kFindSave) SDL_ShowSaveFileDialog(answered, asked, win_, nullptr, 0, at);
+    else SDL_ShowOpenFileDialog(answered, asked, win_, nullptr, 0, at, true);
+    return true;
+}
+
+void App::dialogs_done() {
+    if (!desktop_) return;
+    std::vector<DesktopUi::Answer> answers;
+    {
+        std::lock_guard lock(desktop_->mu);
+        answers.swap(desktop_->answers);
+    }
+    for (DesktopUi::Answer& a : answers) {
+        --desktop_->dialogs;
+        if (a.failed) {  // (no portal, no zenity: blit's box, and why not the system's)
+            notify(std::string("The system's file dialog could not be shown (") + SDL_GetError() + "): blit's own instead", 1);
+            if (a.mode == kFindSave) save_as_box();
+            else find_open(a.mode);
+            continue;
+        }
+        if (a.paths.empty()) continue;  // (called off)
+        if (a.mode == kFindFolder) {
+            project_open(a.paths[0]);
+        } else if (a.mode == kFindSave) {
+            if (find_doc(a.doc)) save_named(a.paths[0], a.doc);
+        } else {
+            remember_place();
+            for (const std::string& p : a.paths) open_path(p.c_str());
+        }
+    }
+    dirty_ = true;
+}
+
+// ---------------------------------------------------------------- the desktop's settings
+
+namespace {
+
+// A short command's first line of output ("" if it could not run).
+std::string first_line(const char* command) {
+    std::string out;
+    if (FILE* p = ::popen(command, "r")) {
+        char buf[256];
+        if (std::fgets(buf, sizeof buf, p)) out = buf;
+        ::pclose(p);
+    }
+    while (!out.empty() && (out.back() == '\n' || out.back() == ' ' || out.back() == '\'')) out.pop_back();
+    while (!out.empty() && out.front() == '\'') out.erase(0, 1);
+    return out;
+}
+
+// Whether the desktop asks for less motion: 1 yes, 0 no. $BLIT_REDUCE_MOTION
+// (1 or 0) says so in its place (the tests).
+int system_reduces_motion() {
+    if (const char* e = std::getenv("BLIT_REDUCE_MOTION"); e && *e) return std::strcmp(e, "0") != 0 ? 1 : 0;
+#if defined(__APPLE__)
+    return blit_mac_reduce_motion();
+#else
+    // GNOME's setting (Cinnamon, Budgie and Pantheon keep theirs in it too), else KDE's animation speed.
+    const char* desktop = std::getenv("XDG_CURRENT_DESKTOP");
+    const bool kde = desktop && std::strstr(desktop, "KDE");
+    if (!kde) {
+        const std::string g = first_line("gsettings get org.gnome.desktop.interface enable-animations 2>/dev/null");
+        if (g == "false") return 1;
+        if (g == "true") return 0;
+    }
+    std::string k = first_line("kreadconfig6 --group KDE --key AnimationDurationFactor 2>/dev/null");
+    if (k.empty()) k = first_line("kreadconfig5 --group KDE --key AnimationDurationFactor 2>/dev/null");
+    return !k.empty() && std::strtod(k.c_str(), nullptr) == 0.0 ? 1 : 0;
+#endif
+}
+
+}  // namespace
+
+// The desktop asked again (as blit starts, and each time it comes to the
+// front: the setting may have been changed meanwhile), on a thread, as it
+// runs a program on Linux.
+void App::desktop_probe() {
+    if (motion_probing_.exchange(true)) return;
+    if (motion_probe_.joinable()) motion_probe_.join();
+    motion_probe_ = std::jthread([this] {
+        const int now = system_reduces_motion();
+        if (system_motion_.exchange(now) != now) post_wake(Wake::kDesktop);
+        motion_probing_ = false;
+    });
+}
+
+void App::desktop_sync() { set_state_in_repo(cfg_.state_in_repo); }
+
+// ---------------------------------------------------------------- blit --doctor
+
+namespace {
+
+std::string env_or(const char* name, const char* none = "(not set)") {
+    const char* v = std::getenv(name);
+    return v && *v ? std::string(v) : std::string(none);
+}
+
+#if defined(__linux__)
+// Whether a program of this name is running (its /proc/PID/comm), for the
+// input method's daemons.
+bool running(std::initializer_list<const char*> names) {
+    DIR* d = ::opendir("/proc");
+    if (!d) return false;
+    bool found = false;
+    while (const dirent* e = ::readdir(d)) {
+        if (found || e->d_name[0] < '0' || e->d_name[0] > '9') continue;
+        std::string comm;
+        if (FILE* f = std::fopen((std::string("/proc/") + e->d_name + "/comm").c_str(), "r")) {
+            char buf[64];
+            if (std::fgets(buf, sizeof buf, f)) comm = buf;
+            std::fclose(f);
+        }
+        while (!comm.empty() && comm.back() == '\n') comm.pop_back();
+        for (const char* n : names) found = found || comm == n;
+    }
+    ::closedir(d);
+    return found;
+}
+
+std::string proc_line(const char* file) {
+    std::string s;
+    if (FILE* f = std::fopen(file, "r")) {
+        char buf[64];
+        if (std::fgets(buf, sizeof buf, f)) s = buf;
+        std::fclose(f);
+    }
+    while (!s.empty() && (s.back() == '\n' || s.back() == ' ')) s.pop_back();
+    return s.empty() ? std::string("?") : s;
+}
+#endif
+
+std::string sh_single(const std::string& s) {
+    std::string out = "'";
+    for (const char c : s) out += c == '\'' ? std::string("'\\''") : std::string(1, c);
+    return out + "'";
+}
+
+}  // namespace
+
+// What blit finds of the desktop it runs on, for a bug report or for
+// finding out why something looks or behaves as it does: the display
+// server and the compositor, each display's scale, the input method, the
+// GPU, the font as fontconfig matches it, inotify's limits, the folders
+// blit keeps things in, and what a login shell's environment would add.
+void App::doctor() {
+    std::printf("\n");
+    const char* driver = SDL_GetCurrentVideoDriver();
+    std::printf("display     %s%s\n", driver ? driver : "none", doctor_display_.empty() ? "" : ("  (no display could be reached: " + doctor_display_ + ")").c_str());
+#if defined(__linux__)
+    std::printf("            session %s, desktop %s, WAYLAND_DISPLAY %s, DISPLAY %s\n", env_or("XDG_SESSION_TYPE").c_str(), env_or("XDG_CURRENT_DESKTOP").c_str(),
+                env_or("WAYLAND_DISPLAY").c_str(), env_or("DISPLAY").c_str());
+    if (const char* sdl = std::getenv("SDL_VIDEO_DRIVER"); sdl && *sdl) std::printf("            SDL_VIDEO_DRIVER=%s\n", sdl);
+#endif
+    int n = 0;
+    if (SDL_DisplayID* ids = SDL_GetDisplays(&n)) {
+        for (int i = 0; i < n; ++i) {
+            const SDL_DisplayMode* m = SDL_GetCurrentDisplayMode(ids[i]);
+            const char* name = SDL_GetDisplayName(ids[i]);
+            std::printf("            %s: %dx%d, scale %g, pixel density %g, %g Hz\n", name ? name : "a display", m ? m->w : 0, m ? m->h : 0,
+                        static_cast<double>(SDL_GetDisplayContentScale(ids[i])), static_cast<double>(m ? m->pixel_density : 0.0f),
+                        static_cast<double>(m ? m->refresh_rate : 0.0f));
+        }
+        SDL_free(ids);
+    }
+#if defined(__linux__)
+    // The input method: what the toolkits are told to use, and what runs.
+    const bool fcitx = running({"fcitx5", "fcitx"}), ibus = running({"ibus-daemon"});
+    std::printf("input       XMODIFIERS %s, GTK_IM_MODULE %s, QT_IM_MODULE %s, SDL_IM_MODULE %s\n", env_or("XMODIFIERS").c_str(), env_or("GTK_IM_MODULE").c_str(),
+                env_or("QT_IM_MODULE").c_str(), env_or("SDL_IM_MODULE").c_str());
+    std::printf("            running: %s%s\n", fcitx ? "fcitx5" : ibus ? "ibus" : "no fcitx5 nor ibus",
+                fcitx || ibus ? " (blit shows what it composes at the cursor, and its candidates open there)" : " (dead keys and Compose still work)");
+#endif
+    std::printf("drawing     %s\n", !gpu_.software()          ? "the GPU's driver (--software or BLIT_SOFTWARE=1: with the CPU, lavapipe)"
+                                     : gpu_.gpu_failed().empty() ? "with the CPU (lavapipe), as asked"
+                                                                 : ("with the CPU (lavapipe): the GPU failed: " + gpu_.gpu_failed()).c_str());
+    for (const char* v : {"BLIT_SOFTWARE", "VK_DRIVER_FILES", "VK_ICD_FILENAMES"})
+        if (const char* e = std::getenv(v); e && *e) std::printf("            %s=%s\n", v, e);
+    // The font as fontconfig would choose it for the family asked for.
+    {
+        const std::string family = cfg_.font_family.empty() ? std::string("monospace") : cfg_.font_family;
+        const std::string m = first_line(("fc-match " + sh_single(family) + " 2>/dev/null").c_str());
+        std::printf("fontconfig  %s -> %s\n", family.c_str(), m.empty() ? "(no fc-match here)" : m.c_str());
+    }
+#if defined(__linux__)
+    std::printf("inotify     %s watches, %s instances a user (fs.inotify.max_user_watches, max_user_instances)\n", proc_line("/proc/sys/fs/inotify/max_user_watches").c_str(),
+                proc_line("/proc/sys/fs/inotify/max_user_instances").c_str());
+    if (watch_) std::printf("            folders looked at every 2 s rather than watched: %zu (panel.watch_poll \"%s\")\n", watch_->polled(), cfg_.watch_poll.c_str());
+    else std::printf("            panel.watch_poll \"%s\"\n", cfg_.watch_poll.c_str());
+#endif
+    std::printf("folders     config %s\n            state  %s\n            data   %s\n            cache  %s\n", parent_of(init_path_).c_str(), blit_state_dir().c_str(),
+                blit_data_dir().c_str(), cache_dir().c_str());
+    if (const std::string* root = panel_root()) std::printf("            this project's  %s\n", parent_of(project_state(*root, "x")).c_str());
+    // What a login shell would have that this environment has not (blit
+    // started from a desktop's menu has its session's environment).
+    std::string login_path;
+    const bool asked = fs_run({}, "printf %s \"$PATH\"", &login_path, 5000);
+    const std::string path = env_or("PATH", "");
+    std::string missing;
+    for (size_t at = 0; asked && at <= login_path.size();) {
+        size_t end = login_path.find(':', at);
+        if (end == std::string::npos) end = login_path.size();
+        const std::string dir = login_path.substr(at, end - at);
+        at = end + 1;
+        if (!dir.empty() && (":" + path + ":").find(":" + dir + ":") == std::string::npos) missing += (missing.empty() ? "" : ":") + dir;
+    }
+    std::printf("login env   SHELL %s; %s\n", env_or("SHELL").c_str(),
+                !asked ? "its login shell could not be asked" : missing.empty() ? "PATH has all a login shell's" : ("a login shell's PATH has more: " + missing).c_str());
+    const int motion = system_reduces_motion();
+    std::printf("motion      the desktop %s less motion; look.reduce_motion \"%s\": animations %s\n", motion ? "asks for" : "does not ask for", cfg_.reduce_motion.c_str(),
+                cfg_.reduce_motion == "on" || (cfg_.reduce_motion == "system" && motion) ? "off" : cfg_.look_animations ? "on" : "off (look.animations)");
+#if defined(__linux__)
+    std::printf("as root     %s\n", !Lsp::find_program("pkexec").empty() ? "pkexec (Save with sudo)" : !Lsp::find_program("sudo").empty() ? "sudo, its password asked in blit (Save with sudo)" : "neither pkexec nor sudo");
+    std::printf("dialogs     %s; files.native_dialogs %s\n", running({"xdg-desktop-portal"}) ? "xdg-desktop-portal running" : "no xdg-desktop-portal running (zenity, if installed)",
+                cfg_.native_dialogs ? "on" : "off");
+#endif
+    std::printf("screen reader  none: SDL3 has no accessibility API, and blit draws its own text, so Orca and VoiceOver do not see it\n");
+}
+
+// ---------------------------------------------------------------- keyboard layouts
+
+// A chord typed on a layout without Latin letters (Russian, Greek, Hebrew,
+// Arabic). SDL gives such a layout's letter keys the keycodes a US
+// keyboard's would have (SDL_HINT_KEYCODE_OPTIONS's "latin_letters", on by
+// default), so Ctrl+С is Ctrl+C already; where it has not (that turned off,
+// or a key it leaves out), a key held with Ctrl, Alt or Cmd whose keycode
+// is no ASCII character is taken as the key in its place on a US keyboard.
+// A Latin layout's own keys (AZERTY's, Dvorak's) stay as they are: Ctrl+Z
+// is where the Z is.
+SDL_KeyboardEvent App::latin_key(const SDL_KeyboardEvent& k) {
+    if (!(k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) || (k.key & SDLK_SCANCODE_MASK) || k.key < 0x80) return k;
+    SDL_KeyboardEvent out = k;
+    const SDL_Scancode s = k.scancode;
+    if (s >= SDL_SCANCODE_A && s <= SDL_SCANCODE_Z) out.key = SDLK_A + static_cast<SDL_Keycode>(s - SDL_SCANCODE_A);
+    else if (s >= SDL_SCANCODE_1 && s <= SDL_SCANCODE_9) out.key = SDLK_1 + static_cast<SDL_Keycode>(s - SDL_SCANCODE_1);
+    else if (s == SDL_SCANCODE_0) out.key = SDLK_0;
+    else {
+        static constexpr std::pair<SDL_Scancode, SDL_Keycode> kRest[] = {
+            {SDL_SCANCODE_MINUS, SDLK_MINUS}, {SDL_SCANCODE_EQUALS, SDLK_EQUALS}, {SDL_SCANCODE_LEFTBRACKET, SDLK_LEFTBRACKET},
+            {SDL_SCANCODE_RIGHTBRACKET, SDLK_RIGHTBRACKET}, {SDL_SCANCODE_BACKSLASH, SDLK_BACKSLASH}, {SDL_SCANCODE_SEMICOLON, SDLK_SEMICOLON},
+            {SDL_SCANCODE_APOSTROPHE, SDLK_APOSTROPHE}, {SDL_SCANCODE_GRAVE, SDLK_GRAVE}, {SDL_SCANCODE_COMMA, SDLK_COMMA},
+            {SDL_SCANCODE_PERIOD, SDLK_PERIOD}, {SDL_SCANCODE_SLASH, SDLK_SLASH}};
+        for (const auto& [sc, key] : kRest)
+            if (s == sc) out.key = key;
+    }
+    return out;
+}
+
+// ---------------------------------------------------------------- input methods
+
+// What an input method is composing (Chinese, Japanese, Korean through
+// fcitx5 or IBus; Compose and dead keys need none of this, the character
+// comes whole as text): shown where it will go until it is committed (as
+// text, SDL_EVENT_TEXT_INPUT) or given up (an empty one).
+void App::ime_edit(const SDL_TextEditingEvent& e) {
+    ime_text_ = e.text ? e.text : "";
+    ime_start_ = e.start;
+    ime_len_ = e.length;
+    dirty_ = true;
+}
+
+// Each frame: the system told where the cursor is (in the window's points)
+// when that has changed, for its list of candidates to open by it; and what
+// is being composed drawn there, over the text, underlined, the part the
+// method has chosen as the selection is.
+void App::ime_layout(FrameDesc& fd) {
+    const int cw = font_->cell_w(), ch = font_->cell_h();
+    int x = ime_px_[0], y = ime_px_[1], h = ime_px_[2] > 0 ? ime_px_[2] : ch;
+    if (pane_->doc && pane_->doc->term && !find_open_ && !panel_has_keyboard()) {
+        if (!TermTabs::cursor_px(*pane_->doc->term, cw, ch, &x, &y)) x = y = -1;
+        h = ch;
+    }
+    if (x < 0 || y < 0) return;
+    const u32 cols = ime_text_.empty() ? 0 : width_of(ime_text_);
+    // (The cursor's offset in what is composed: its start, in characters, as cells.)
+    u32 caret = 0;
+    if (!ime_text_.empty() && ime_start_ > 0) {
+        size_t at = 0;
+        for (i32 n = 0; n < ime_start_ && at < ime_text_.size(); ++n) at += static_cast<size_t>(decode_utf8(reinterpret_cast<const u8*>(ime_text_.data()) + at, ime_text_.size() - at).len);
+        caret = width_of(std::string_view(ime_text_).substr(0, at));
+    }
+    const float d = density_ > 0 ? density_ : 1.0f;
+    const SDL_Rect area{static_cast<int>(static_cast<float>(x) / d), static_cast<int>(static_cast<float>(y) / d),
+                        static_cast<int>(static_cast<float>(std::max<u32>(cols, 1) * static_cast<u32>(cw)) / d), static_cast<int>(static_cast<float>(h) / d)};
+    if (area.x != ime_area_.x || area.y != ime_area_.y || area.w != ime_area_.w || area.h != ime_area_.h) {
+        ime_area_ = area;
+        if (win_) SDL_SetTextInputArea(win_, &area, static_cast<int>(static_cast<float>(caret * static_cast<u32>(cw)) / d));
+    }
+    if (!cols || fd.popup_count + 2 > std::size(fd.popups)) return;
+    TextBox box;
+    box.resize(cols, 1);
+    box.put(*font_, 0, 0, ime_text_, 0);
+    if (ime_len_ > 0) {  // (the chosen part: cells from its start to its end)
+        size_t a = 0, b = 0;
+        const u8* p = reinterpret_cast<const u8*>(ime_text_.data());
+        for (i32 n = 0; n < ime_start_ + ime_len_ && b < ime_text_.size(); ++n) {
+            if (n == ime_start_) a = b;
+            b += static_cast<size_t>(decode_utf8(p + b, ime_text_.size() - b).len);
+        }
+        const u32 c0 = width_of(std::string_view(ime_text_).substr(0, a)), c1 = width_of(std::string_view(ime_text_).substr(0, b));
+        for (u32 c = c0; c < c1 && c < cols; ++c) box.cells[c] |= kCellSelected;
+    }
+    ime_cells_ = std::move(box.cells);
+    Popup& q = fd.popups[fd.popup_count++];
+    q = Popup{};
+    q.x = x, q.y = y + (h - ch) / 2, q.w = static_cast<int>(cols) * cw, q.h = ch;
+    q.cols = cols, q.rows = 1;
+    q.cells = ime_cells_.data();
+    q.border_px = 0;
+    q.bg = theme_.bg;
+    q.sel = theme_.sel;
+    // The underline: a line of the text's colour along its foot.
+    static constexpr u32 kNoCell = 0;
+    Popup& u = fd.popups[fd.popup_count++];
+    u = Popup{};
+    const int line = std::max(1, static_cast<int>(std::lround(scale_)));
+    u.x = q.x, u.y = q.y + ch - line, u.w = q.w, u.h = line;
+    u.cols = u.rows = 1;
+    u.pad_x = u.w;  // (no cell shows: all margin, in its colour)
+    u.cells = &kNoCell;
+    u.border_px = 0;
+    u.bg = theme_.fg;
+}
+
+std::string App::ime_dump() const {
+    return "ime \"" + ime_text_ + "\" start " + std::to_string(ime_start_) + " length " + std::to_string(ime_len_) + " area " + std::to_string(ime_area_.x) + "," +
+           std::to_string(ime_area_.y) + " " + std::to_string(ime_area_.w) + "x" + std::to_string(ime_area_.h);
+}
+
+}  // namespace blit
