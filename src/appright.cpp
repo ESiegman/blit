@@ -158,6 +158,22 @@ void App::right_close() {
     if (right_ && right_->tool) right_->tool = 0, right_->focus = false, dirty_ = true;
 }
 
+// A plugin's tool window (blit.panel with side = "right") on show.
+void App::right_show_script(const std::string& id) {
+    if (!right_) right_ = std::make_shared<RightUi>();
+    if (right_->tool != kRightScript) right_toggle(kRightScript);
+    right_script_id_ = id;
+    right_->scroll = 0;
+    dirty_ = true;
+}
+
+void App::right_focus(bool on) {
+    if (!right_ || !right_->tool) return;
+    right_->focus = on;
+    if (on) panel_focus(false);
+    dirty_ = true;
+}
+
 // ---------------------------------------------------------------- the outline's symbols
 
 // The outline of the file in front, as it is now: asked of its server (the
@@ -279,17 +295,34 @@ void App::right_layout(int w, int h, FrameDesc& fd) {
         return r.hover >= 0 && static_cast<size_t>(r.hover) < r.spots.size() && r.spots[static_cast<size_t>(r.hover)].kind == kind && r.spots[static_cast<size_t>(r.hover)].arg == arg;
     };
     // Its header: its name, what it is of, and the button that hides it.
-    const char* title = r.tool == kRightOutline ? "Outline" : r.tool == kRightHistory ? "History" : "Messages";
+    ScriptUi::Panel* sp = r.tool == kRightScript && script_ ? script_->panel(right_script_id_) : nullptr;
+    if (r.tool == kRightScript && !sp) {  // (its plugin took it away)
+        r.tool = 0;
+        return;
+    }
+    const std::string title = sp ? sp->title : r.tool == kRightOutline ? "Outline" : r.tool == kRightHistory ? "History" : "Messages";
     const Doc& d = *pane_->doc;
     {
         const int tw = ui.text(x0 + pt(14), y0, hh, title, 12.5f, c.text, true);
         std::string of;
-        if (r.tool != kRightMessages && !d.ed.path.empty()) of = std::string(base_name(d.ed.path));
+        if (r.tool != kRightMessages && r.tool != kRightScript && !d.ed.path.empty()) of = std::string(base_name(d.ed.path));
+        if (sp) of = sp->subtitle;
         if (!of.empty()) ui.text(x0 + pt(14) + tw + pt(8), y0, hh, of, 11.5f, c.muted, false, width - tw - pt(70));
         const int b = pt(22), bx = x0 + width - pt(8) - b, by = y0 + (hh - b) / 2;
         r.spots.push_back({bx, by, bx + b, by + b, 1, 0});
         if (hot(1, 0)) ui.rect(bx, by, b, b, c.hover, static_cast<float>(pt(3)));
         ui.icon(UiIcon::kMinus, bx + (b - pt(14)) / 2, by + (b - pt(14)) / 2, pt(14), c.muted);
+        // A plugin's own buttons, left of that one.
+        if (sp)
+            for (size_t i = 0, ax = static_cast<size_t>(bx); i < sp->actions.size(); ++i) {
+                ax -= static_cast<size_t>(b + pt(2));
+                const int axi = static_cast<int>(ax);
+                r.spots.push_back({axi, by, axi + b, by + b, 11, static_cast<int>(i)});
+                if (hot(11, static_cast<int>(i))) ui.rect(axi, by, b, b, c.hover, static_cast<float>(pt(3)));
+                const int icon = ui_icon_named(sp->actions[i].icon);
+                if (icon >= 0) ui.icon(static_cast<UiIcon>(icon), axi + (b - pt(14)) / 2, by + (b - pt(14)) / 2, pt(14), c.muted);
+                else ui.text_mid(axi + b / 2, by, b, sp->actions[i].icon.empty() ? std::string("?") : sp->actions[i].icon, 11.5f, c.muted);
+            }
         ui.rect(x0, y0 + hh - 1, width, 1, c.line);
     }
     const int lx = x0 + pt(10), lr = x0 + width - pt(10);
@@ -316,7 +349,7 @@ void App::right_layout(int w, int h, FrameDesc& fd) {
         ui.rect(x0, top, width, 1, c.line);
     }
     // The list, and (History, Messages) what the row chosen is, under it.
-    const int detail_h = r.tool == kRightOutline ? 0 : std::min((y1 - top) / 2, pt(260));
+    const int detail_h = r.tool == kRightOutline || r.tool == kRightScript ? 0 : std::min((y1 - top) / 2, pt(260));
     r.list_y0 = top + pt(4);
     r.list_y1 = y1 - detail_h;
     r.row_h = pt(r.tool == kRightHistory ? 38 : 22);
@@ -374,6 +407,55 @@ void App::right_layout(int w, int h, FrameDesc& fd) {
             const int nw = ui.text(nx, y, r.row_h, s.name, 12, c.text, row == cur_row, lr - nx);
             if (!s.detail.empty() && nx + nw + pt(30) < lr)
                 ui.text(nx + nw + pt(6), y, r.row_h, s.detail, 11, c.muted, false, lr - nx - nw - pt(6));
+        }
+    } else if (sp) {
+        // A plugin's rows: each indented, an icon, its text (or its pieces),
+        // what more there is at the right; the chosen one lit.
+        r.rows = static_cast<int>(sp->rows.size());
+        if (sp->rows.empty()) ui.text(lx + pt(4), r.list_y0 + pt(6), pt(20), sp->empty.empty() ? std::string("Nothing here") : sp->empty, 12, c.muted);
+        if (!sp->rows.empty() && (sp->sel >= sp->rows.size() || sp->rows[sp->sel].heading)) {
+            u32 k = std::min<u32>(sp->sel, static_cast<u32>(sp->rows.size()) - 1);
+            while (k + 1 < sp->rows.size() && sp->rows[k].heading) ++k;
+            sp->sel = k;
+        }
+        auto ink_of = [&](u32 ink) -> const float* {
+            if (ink == kInkMuted) return c.muted;
+            if (ink == kInkAccent) return c.accent;
+            if (ink == kInkDiagnostic) return c.red;
+            if (ink == kInkDiagnostic + 1) return c.amber;
+            if (ink == kInkDiagnostic + 2) return c.blue;
+            if (ink == kInkDiagnostic + 3) return c.purple;
+            if (ink == kInkAdded) return c.green;
+            if (ink == kInkChanged) return c.amber;
+            return c.text;
+        };
+        if (static_cast<int>(sp->sel) != r.sel && r.focus) keep_in_view(static_cast<int>(sp->sel));
+        r.sel = static_cast<int>(sp->sel);
+        for (int i = 0; i < r.rows; ++i) {
+            const int y = r.list_y0 + i * r.row_h - r.scroll;
+            if (y + r.row_h < r.list_y0 || y > r.list_y1) continue;
+            const ScriptUi::PanelRow& row = sp->rows[static_cast<size_t>(i)];
+            if (!row.heading) row_box(i, y, i == static_cast<int>(sp->sel));
+            int x = lx + pt(4) + static_cast<int>(std::min<u32>(row.indent, 8)) * pt(12);
+            if (!row.icon.empty()) {
+                const int icon = ui_icon_named(row.icon);
+                const float* ii = ink_of(row.icon_ink ? row.icon_ink : row.ink);
+                if (icon >= 0) ui.icon(static_cast<UiIcon>(icon), x, y + (r.row_h - pt(13)) / 2, pt(13), ii);
+                else ui.text_mid(x + pt(7), y, r.row_h, row.icon, 11.5f, ii);
+                x += pt(18);
+            }
+            const int dw = row.detail.empty() ? 0 : ui.text_w(row.detail, 11);
+            const int room = lr - x - (dw ? dw + pt(10) : 0);
+            if (!row.spans.empty()) {
+                int tx = x;
+                for (const auto& [text, in] : row.spans) {
+                    if (tx >= x + room) break;
+                    tx += ui.text(tx, y, r.row_h, text, 12, ink_of(in.first), (in.second & Font::kBold) != 0, x + room - tx);
+                }
+            } else {
+                ui.text(x, y, r.row_h, row.text, row.heading ? 11 : 12, ink_of(row.ink), (row.style & Font::kBold) != 0 || row.heading, room);
+            }
+            if (dw && room > pt(40)) ui.text_end(lr, y, r.row_h, row.detail, 11, ink_of(row.detail_ink));
         }
     } else if (r.tool == kRightHistory) {
         r.rows = static_cast<int>(r.hist.size());
@@ -523,6 +605,10 @@ void App::right_act(int kind, int arg, int clicks) {
     RightUi& r = *right_;
     switch (kind) {
         case 0:
+            if (r.tool == kRightScript) {
+                script_panel_pick(right_script_id_, static_cast<u32>(arg), clicks >= 2 ? 1 : 0);
+                break;
+            }
             if (r.tool == kRightOutline) right_go(arg);
             else r.sel = arg, r.follow = r.tool == kRightMessages && arg + 1 == static_cast<int>(script_ ? script_->messages.size() : 0);
             if (r.tool == kRightHistory && clicks >= 2) history_compare(pane_->doc->id, r.hist, arg);
@@ -532,6 +618,8 @@ void App::right_act(int kind, int arg, int clicks) {
         case 3: history_compare(pane_->doc->id, r.hist, arg); break;
         case 4: history_restore(pane_->doc->id, r.hist, arg); break;
         case 6: right_fold(arg, -1); break;
+        case 10: script_panel_pick(right_script_id_, static_cast<u32>(arg), clicks >= 2 ? 1 : 0); break;
+        case 11: script_panel_act(right_script_id_, arg); break;
         case 5:
             if (script_) script_->messages.clear(), script_->message_levels.clear(), script_->message_times.clear();
             r.sel = -1, r.seen = 0;
@@ -575,6 +663,18 @@ bool App::right_wheel(const SDL_MouseWheelEvent& w) {
 bool App::right_key(const SDL_KeyboardEvent& k) {
     if (!right_ || !right_->tool || !right_->focus) return false;
     RightUi& r = *right_;
+    if (r.tool == kRightScript) {  // a plugin's: its keys, j and k as Down and Up, Esc gives the keyboard back
+        if (k.key == SDLK_ESCAPE && !(k.mod & (SDL_KMOD_GUI | SDL_KMOD_CTRL | SDL_KMOD_ALT))) {
+            r.focus = false;
+            dirty_ = true;
+            return true;
+        }
+        SDL_KeyboardEvent to = k;
+        if (!(k.mod & (SDL_KMOD_GUI | SDL_KMOD_CTRL | SDL_KMOD_ALT)) && (k.key == SDLK_J || k.key == SDLK_K)) to.key = k.key == SDLK_J ? SDLK_DOWN : SDLK_UP, to.mod = 0;
+        const bool used = script_panel_key(right_script_id_, to);
+        dirty_ = true;
+        return used || !(k.mod & (SDL_KMOD_GUI | SDL_KMOD_CTRL));
+    }
     if (k.mod & (SDL_KMOD_GUI | SDL_KMOD_CTRL | SDL_KMOD_ALT)) return false;
     if (r.tool == kRightOutline) {
         // Up and down the rows on show; h (Left) folds the symbol (or goes
@@ -648,11 +748,16 @@ bool App::right_key(const SDL_KeyboardEvent& k) {
     return true;
 }
 
-bool App::right_text(std::string_view) { return right_ && right_->tool && right_->focus; }
+bool App::right_text(std::string_view text) {
+    if (!right_ || !right_->tool || !right_->focus) return false;
+    if (right_->tool == kRightScript && text != "j" && text != "k") script_panel_text(right_script_id_, text);
+    return true;
+}
 
 std::string App::right_dump() {
     if (!right_ || !right_->tool) return "right: none";
     const RightUi& r = *right_;
+    if (r.tool == kRightScript) return "right: " + script_panel_dump(right_script_id_);
     std::string out = std::string("right: ") + (r.tool == kRightOutline ? "outline" : r.tool == kRightHistory ? "history" : "messages");
     if (r.tool == kRightOutline) {
         out += " (" + r.from + ")";

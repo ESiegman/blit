@@ -58,7 +58,7 @@ def test_settings(t):
     fresh(t)
     t.check("no init.lua, no plugins: no Lua at all", run(t, "luadump"), "no scripts")
     fresh(t)
-    t.check(":lua makes a Lua state when there is none", run(t, "text::lua print(1 + 1);key:Return;luadump"), "2 ; lua | maps 0 | commands 4 | handlers 0 | timers 0 | floats 0 | toasts 1")
+    t.check(":lua makes a Lua state when there is none", run(t, "text::lua print(1 + 1);key:Return;luadump"), "2 ; lua | maps 0 | commands 7 | handlers 0 | timers 0 | floats 0 | toasts 1")
     fresh(t)
     init(t, 'blit.opt.editor.tab_width = 2\nblit.opt["font.size"] = 20\nblit.opt.font.features = { "ss01", "zero" }\n')
     t.check("settings from init.lua", run(t, "lua:print(blit.opt.editor.tab_width, blit.opt.font.size, table.concat(blit.opt.font.features, ','))"), "2\t20\tss01,zero")
@@ -181,7 +181,7 @@ def test_keys(t):
     t.check(
         ":nnoremap and :nmap",
         run(t, "text::nnoremap Q dd;key:Return;text:Q;text::nmap;key:Return;luadump;vimdump"),
-        "lua | maps 1 | commands 4 | handlers 0 | timers 0 | floats 1 [n      Q              dd] | toasts 0 ; NORMAL |  | 1:1 | two",
+        "lua | maps 1 | commands 7 | handlers 0 | timers 0 | floats 1 [n      Q              dd] | toasts 0 ; NORMAL |  | 1:1 | two",
     )
     fresh(t)
     settings(t, "blit.opt.editor.modal = false")
@@ -358,12 +358,12 @@ end)
     t.check(
         "boxes: shut by Esc, never, by the clock",
         run(t, "text: f;luadump;key:Escape;luadump;lua:blit.ui.close(1);luadump"),
-        "lua | maps 1 | commands 4 | handlers 0 | timers 0 | floats 3 [a box] [stays] [goes] | toasts 0 ; lua | maps 1 | commands 4 | handlers 0 | timers 0 | floats 1 [stays] | toasts 0 ; lua | maps 1 | commands 4 | handlers 0 | timers 0 | floats 1 [stays] | toasts 0",
+        "lua | maps 1 | commands 7 | handlers 0 | timers 0 | floats 3 [a box] [stays] [goes] | toasts 0 ; lua | maps 1 | commands 7 | handlers 0 | timers 0 | floats 1 [stays] | toasts 0 ; lua | maps 1 | commands 7 | handlers 0 | timers 0 | floats 1 [stays] | toasts 0",
     )
     fresh(t)
     init(t, 'blit.ui.float({ "goes" }, { timeout = 30, close = "never" })\nblit.ui.float({ "moves" }, { close = "move" })\n')
     # (luawait:80: past the box's 30 ms, which is what is tested.)
-    t.check("a box with a time, and one that goes when the cursor moves", run(t, "luawait:80;text:j;luadump"), "lua | maps 0 | commands 4 | handlers 0 | timers 0 | floats 0 | toasts 0")
+    t.check("a box with a time, and one that goes when the cursor moves", run(t, "luawait:80;text:j;luadump"), "lua | maps 0 | commands 7 | handlers 0 | timers 0 | floats 0 | toasts 0")
     fresh(t)
     init(
         t,
@@ -379,7 +379,7 @@ blit.notify("a warning", "warn")
 blit.notify("an error", "error")
 """,
     )
-    t.check("marks, the bottom line, messages", run(t, "luadump"), "a warning ; an error ; lua | maps 0 | commands 4 | handlers 1 | timers 0 | floats 0 | toasts 2")
+    t.check("marks, the bottom line, messages", run(t, "luadump"), "a warning ; an error ; lua | maps 0 | commands 7 | handlers 1 | timers 0 | floats 0 | toasts 2")
     fresh(t)
     init(t, 'blit.ui.status("on the right")\n')
     t.check("blit.ui.status: in the status bar (kept over the indentation, where there is not room for all)", run(t, "workdir:%s;frame;statusdump" % t.W), "NORMAL a.txt | on the right Ln 1, Col 1 Spaces: 4 LF Plain text")
@@ -447,8 +447,173 @@ def test_modules_and_plugins(t):
     t.check(
         ":PlugList, :PlugInstall (from a folder), and once it is there",
         got,
-        "lua | maps 0 | commands 4 | handlers 0 | timers 0 | floats 1 [- repo  ~/repo.git] | toasts 0 ; installed and loaded ; Installed repo ; Every plugin named with blit.plug() is installed / repo",
+        "lua | maps 0 | commands 7 | handlers 0 | timers 0 | floats 1 [- repo  ~/repo.git] | toasts 0 ; installed and loaded ; Installed repo ; Every plugin named with blit.plug() is installed / repo",
     )
+
+
+# ---------------------------------------------------------------- the UI plugins make
+
+
+DEMO = """local st = blit.plugin.state({ runs = 0 })
+st.runs = st.runs + 1
+blit.panel.add("demo", {
+  title = "Demo", icon = "server", subtitle = "run " .. st.runs,
+  render = function()
+    return { { text = "Machines", heading = true }, { text = "alpha", detail = "up", icon = "server" }, { text = "beta", detail = "off" }, "gamma" }
+  end,
+  keys = { { "d", function(row, i) print("d on " .. row.text .. " " .. i) end, "delete" } },
+  open = function(row, i) print("open " .. (type(row) == "table" and row.text or row) .. " " .. i) end,
+  menu = function(row, i) return { { "Reboot", function(r) print("reboot " .. r.text) end }, { label = "Stop", run = function(r) print("stop " .. r.text) end } } end,
+  on_show = function() print("shown") end,
+  on_hide = function() print("hidden") end,
+})
+blit.toolbar.add("demo", { icon = "server", text = "Demo", tip = "The demo", run = function() print("toolbar " .. tostring(blit.panel.toggle("demo"))) end })
+blit.status.add("demo", { text = "demo " .. st.runs, ink = "accent", run = function() print("status clicked") end })
+blit.menu.group("x", "demo")
+blit.menu.add("xd", "demo panel", function() blit.panel.toggle("demo") end)
+blit.command("DemoShow", function() blit.panel.show("demo") end, { title = "Show the demo" })
+blit.map("n", "<leader>dd", function() print("mapped") end)
+blit.every(100000, function() end)
+blit.on("BufEnter", function() end)
+blit.plugin.on_unload(function() print("unloading " .. blit.plugin.name()) end)
+"""
+
+
+def demo(t, body=DEMO):
+    t.write("data/blit/plugins/demo/plugin/demo.lua", body)
+
+
+def test_panels(t):
+    fresh(t)
+    demo(t)
+    t.check(
+        "a plugin's panel: a tab of the side panel, its rows from render, Enter and a key on the row chosen",
+        run(t, "lua:blit.panel.show('demo', {focus = true});paneldump:demo;key:Down;key:Return;text:d;paneldump:demo"),
+        "shown ; demo left shown [Demo] | run 1 | #Machines | >alpha (up) | beta (off) | gamma ; open beta 3 ; d on beta 3 ; demo left shown [Demo] | run 1 | #Machines | alpha (up) | >beta (off) | gamma",
+    )
+    fresh(t)
+    demo(t)
+    t.check(
+        "its menu (m): what it gives, in a picker; the one chosen called with the row",
+        run(t, "lua:blit.panel.show('demo', {focus = true});text:m;text:Stop;key:Return"),
+        "shown ; stop alpha",
+    )
+    fresh(t)
+    demo(t)
+    t.check(
+        "set, select, selected, badge, hide; PanelShow and PanelHide",
+        run(
+            t,
+            "lua:blit.on('PanelShow', function(e) print('PanelShow ' .. e.match) end);lua:blit.panel.show('demo');"
+            "lua:blit.panel.set('demo', {subtitle = 'two', rows = {'one', {text = 'two', ink = 'error'}}});lua:blit.panel.select('demo', 2);"
+            "lua:local r, i = blit.panel.selected('demo') print(r.text, i);lua:blit.panel.badge('demo', 3);uidump;lua:blit.panel.hide('demo');lua:print(blit.panel.visible('demo'))",
+        ),
+        "shown ; PanelShow demo ; two\t2 ; panels: demo@demo(left,shown,badge=3) | toolbar: demo@demo | status: demo=demo 1 | menu: x=+demo xd=demo panel | plugins: demo ; hidden ; false",
+    )
+    fresh(t)
+    demo(t)
+    t.check(
+        "j and k move in it, Esc leaves it; blit.run finds a command by its title",
+        run(t, "lua:blit.run('Show the demo');key:Escape;lua:blit.panel.show('demo', {focus = true});key:j;key:j;key:k;key:Return;key:Escape;text:j;vimdump"),
+        "shown ; open beta 3 ; NORMAL |  | 2:1 | two",
+    )
+    fresh(t)
+    init(t, 'blit.panel.add("tools", { side = "right", title = "Tools", rows = { "hammer", "saw" }, open = function(row) print("use " .. row) end })\n')
+    t.check(
+        "a panel on the right: a tool window of the right strip",
+        run(t, "lua:blit.panel.show('tools', {focus = true});paneldump:tools;key:Down;key:Return;right:?"),
+        "tools right shown [Tools] | >hammer | saw ; use saw ; right: tools right shown [Tools] | hammer | >saw",
+    )
+    fresh(t)
+    init(t, 'blit.panel.add("x", { title = "X" })\nblit.panel.add("x", { side = "middle" })\n')
+    t.check("a panel's side is left or right", run(t, ""), 'init.lua:2: blit.panel.add: side is "left" (a tab of the side panel) or "right" (a tool window)')
+
+
+def test_toolbar_status_and_menu(t):
+    fresh(t)
+    demo(t)
+    t.check(
+        "a status item: a click calls its function",
+        run(t, "statusclick:demo 1"),
+        "status clicked",
+    )
+    fresh(t)
+    demo(t)
+    t.check(
+        "the command menu: a plugin's group and key",
+        run(t, "leader:x;leader:?;leader:d;paneldump:demo"),
+        "\\x: x=problems n=next problem p=previous problem t=as a buffer r=read from file\u2026 m=messages d=demo panel ; shown ; demo left shown [Demo] | run 1 | #Machines | >alpha (up) | beta (off) | gamma",
+    )
+    fresh(t)
+    demo(t)
+    t.check("a command's title in the command search", run(t, "command:Show the demo;paneldump:demo"), "shown ; demo left shown [Demo] | run 1 | #Machines | >alpha (up) | beta (off) | gamma")
+    fresh(t)
+    demo(t)
+    t.check(
+        "toolbar, status and menu taken away by remove",
+        run(t, "lua:blit.toolbar.remove('demo') blit.status.remove('demo') blit.menu.remove('xd') blit.menu.remove('x') blit.panel.remove('demo');uidump"),
+        "panels: | toolbar: | status: | menu: | plugins: demo",
+    )
+
+
+def test_theme(t):
+    fresh(t)
+    init(
+        t,
+        'blit.theme.add("midnight", { background = "#000010", accent = "#ff8800", syntax = { keyword = "#c678dd" } })\n'
+        'blit.on("ColorScheme", function(e) print("ColorScheme " .. e.match) end)\n',
+    )
+    t.check(
+        "a theme added, used, and its colours read; ColorScheme when it changes",
+        run(t, "lua:blit.theme.use('midnight');lua:local c = blit.theme.colors() print(blit.theme.name(), c.background, c.accent, c.syntax.keyword)"),
+        "ColorScheme midnight ; midnight\t#000010\t#ff8800\t#c678dd",
+    )
+    fresh(t)
+    t.check("using a theme there is not", run(t, "lua:blit.theme.use('nope')"), 'script:1: blit.theme.use: no theme "nope"')
+
+
+def test_plugin_reload(t):
+    fresh(t)
+    demo(t)
+    t.check(
+        "reloaded: everything it made taken out, made again; its state kept, its panel on show again",
+        run(t, "lua:blit.panel.show('demo');uidump;text::PlugReload demo;key:Return;uidump;paneldump:demo;luadump"),
+        "shown ; panels: demo@demo(left,shown) | toolbar: demo@demo | status: demo=demo 1 | menu: x=+demo xd=demo panel | plugins: demo ; unloading demo ; shown ; Reloaded demo ; "
+        "panels: demo@demo(left,shown) | toolbar: demo@demo | status: demo=demo 2 | menu: x=+demo xd=demo panel | plugins: demo ; demo left shown [Demo] | run 2 | #Machines | >alpha (up) | beta (off) | gamma ; "
+        "lua | maps 1 | commands 8 | handlers 1 | timers 1 | floats 0 | toasts 3",
+    )
+    fresh(t)
+    demo(t)
+    t.check(
+        "unloaded: nothing of it left (maps, commands, handlers, timers, panel, buttons)",
+        run(t, "lua:blit.panel.show('demo');text::PlugUnload demo;key:Return;uidump;luadump"),
+        "shown ; unloading demo ; Unloaded demo ; panels: | toolbar: | status: | menu: | plugins: demo(out) ; lua | maps 0 | commands 7 | handlers 0 | timers 0 | floats 0 | toasts 3",
+    )
+    fresh(t)
+    demo(t)
+    t.check(
+        "loaded again by name after it was taken out",
+        run(t, "text::PlugUnload demo;key:Return;text::PlugLoad demo;key:Return;uidump"),
+        "unloading demo ; Unloaded demo ; Loaded demo ; panels: demo@demo(left) | toolbar: demo@demo | status: demo=demo 2 | menu: x=+demo xd=demo panel | plugins: demo",
+    )
+    fresh(t)
+    demo(t)
+    path = os.path.join(t.P, "demo", "plugin", "demo.lua")
+    t.check(
+        "a plugin's file saved: that plugin run again",
+        run(t, "text::e %s;key:Return;text:Go-- more;key:Escape;text::w;key:Return;uidump" % path),
+        "unloading demo ; Reloaded demo ; panels: demo@demo(left) | toolbar: demo@demo | status: demo=demo 2 | menu: x=+demo xd=demo panel | plugins: demo",
+    )
+    fresh(t)
+    t.write("dev/mine/plugin/m.lua", 'blit.status.add("m", "from " .. blit.plugin.name())\n')
+    t.check(
+        "a plugin loaded from its folder",
+        run(t, "text::PlugLoad %s/dev/mine;key:Return;uidump;lua:print(blit.plugin.list()[1].name, blit.plugin.list()[1].by_path)" % t.dir),
+        "Loaded mine ; panels: | toolbar: | status: m=from mine | menu: | plugins: mine ; mine\ttrue",
+    )
+    fresh(t)
+    demo(t, 'blit.panel.add("bad", { title = "Bad", render = function() error("oops") end })\n')
+    t.check("a render function that fails: said, and the panel stays", run(t, "lua:blit.panel.show('bad');paneldump:bad"), "bad: render: plugins/demo/plugin/demo.lua:1: oops ; bad left shown [Bad]")
 
 
 def test_starting_again_and_failing(t):
@@ -474,13 +639,13 @@ def test_starting_again_and_failing(t):
     t.check(
         "a mapping that fails, one that types itself",
         run(t, "text:E;text:R;text::messages;key:Return;luadump"),
-        "mapping E: init.lua:1: on purpose ; mapping R: init.lua:2: blit.feed: mappings that type mappings, more than 20 deep ; lua | maps 2 | commands 4 | handlers 0 | timers 0 | floats 1 [mapping E: init.lua:1: on purpose] | toasts 2",
+        "mapping E: init.lua:1: on purpose ; mapping R: init.lua:2: blit.feed: mappings that type mappings, more than 20 deep ; lua | maps 2 | commands 7 | handlers 0 | timers 0 | floats 1 [mapping E: init.lua:1: on purpose] | toasts 2",
     )
     fresh(t)
     t.check(
         "Vim's own errors are kept for :messages too",
         run(t, "text::frobnicate;key:Return;text:/zzz;key:Return;lua:print(table.concat(blit.messages(), ' / '));text::messages;key:Return;luadump"),
-        "E492: Not an editor command: frobnicate / E486: Pattern not found: zzz ; lua | maps 0 | commands 4 | handlers 0 | timers 0 | floats 1 [E492: Not an editor command: frobnicate] | toasts 1",
+        "E492: Not an editor command: frobnicate / E486: Pattern not found: zzz ; lua | maps 0 | commands 7 | handlers 0 | timers 0 | floats 1 [E492: Not an editor command: frobnicate] | toasts 1",
     )
 
 

@@ -209,6 +209,17 @@ std::vector<int> Keymaps::clear() {
     return gone;
 }
 
+std::vector<int> Keymaps::clear_owned(std::string_view owner) {
+    std::vector<int> gone;
+    std::erase_if(maps_, [&](const Map& m) {
+        if (m.owner != owner) return false;
+        if (m.fn >= 0) gone.push_back(m.fn);
+        return true;
+    });
+    index();
+    return gone;
+}
+
 void Keymaps::index() {
     for (int m = 0; m < 5; ++m) first_[m][0] = first_[m][1] = 0, other_[m] = false;
     for (const Map& map : maps_) {

@@ -33,6 +33,7 @@ namespace {
 
 const char* const kTabs[] = {"Files", "Problems", "Git", "Profile", "Debug", "Build", "Tests", "Targets"};
 constexpr u32 kTabFiles = 0, kTabProblems = 1, kTabGit = 2, kTabProfile = 3, kTabDebug = 4, kTabBuild = 5, kTabTests = 6, kTabTargets = 7, kTabCount = 8;
+constexpr u32 kTabScript = kTabCount;  // a plugin's tab (blit.panel): which one is App::panel_script_id_
 // What a tab shrinks to when the names do not all fit: its icon in a Nerd
 // Font (a folder, a warning, a branch, a chart, a bug, a wrench, a flask),
 // else a mark of its own.
@@ -233,7 +234,7 @@ struct App::Side {
     // Where each tab's label starts and how wide it is, as last drawn (cells,
     // before the scroll); and the tab and width the bar was last scrolled
     // for, so that the tab shown is brought into view when either changes.
-    int tab_x[kTabCount] = {}, tab_w[kTabCount] = {};
+    std::vector<int> tab_x, tab_w;  // (the built-in tabs, then the plugins')
     u32 tab_seen = ~0u, tab_cols = 0;
     bool g_pending = false;  // a g was pressed: another goes to the top of the list
 
@@ -288,6 +289,7 @@ struct App::Side {
     };
     std::vector<Label> labels;
     float tones[8][4] = {};  // Popup::tones: [kFieldTone] the fields'
+    u64 drawn_script = 0;  // (the plugins' panels' generation: their tabs, and the rows of the one shown)
     u64 state = 1, drawn_state = 0, drawn_tree = ~0ull, drawn_diag = ~0ull, drawn_git = 0, drawn_prof = 0, drawn_debug = 0, drawn_build = 0, drawn_bprob = 0, drawn_tests = 0;
     std::string drawn_made;  // (the program the build made, which the Debug and Profile tabs offer)
     u32 drawn_font = ~0u, drawn_rows = 0, drawn_cols = 0;
@@ -457,7 +459,39 @@ void App::panel_focus(bool on) {
 
 bool App::panel_has_keyboard() const { return side_->open && side_->focus; }
 static_assert(kTabFiles == 0 && kTabProblems == 1 && kTabGit == 2 && kTabProfile == 3 && kTabDebug == 4 && kTabBuild == 5 && kTabTests == 6, "the order app.hpp gives for panel_tab()");
-u32 App::panel_tab() const { return side_->tab < kTabCount ? side_->tab : kTabFiles; }
+u32 App::panel_tab() const { return side_->tab <= kTabScript ? side_->tab : kTabFiles; }
+
+// Every tab, in the bar's order: the built-in ones, then the plugins' (their ids).
+std::vector<std::pair<u32, std::string>> App::panel_tab_list() const {
+    std::vector<std::pair<u32, std::string>> out;
+    for (u32 t = 0; t < kTabCount; ++t) out.emplace_back(t, std::string());
+    for (u32 i = 0, n = script_panel_count(false); i < n; ++i) out.emplace_back(kTabScript, script_panel_id(false, i));
+    return out;
+}
+
+// A plugin's tab: shown (the panel opened if it was not), with the keyboard if asked.
+void App::panel_open_script(const std::string& id, bool focus) {
+    Side& s = *side_;
+    if (!s.open) panel_toggle();
+    s.tab = kTabScript;
+    panel_script_id_ = id;
+    if (focus) panel_focus(true);
+    s.touch();
+    dirty_ = true;
+}
+
+// A plugin's tab, if it is the one shown, gives way to Files (and with `hide` the panel shuts).
+void App::panel_close_script(const std::string& id, bool hide) {
+    Side& s = *side_;
+    if (s.tab != kTabScript || panel_script_id_ != id) return;
+    s.tab = kTabFiles;
+    panel_script_id_.clear();
+    if (hide && s.open) panel_toggle();
+    s.touch();
+    dirty_ = true;
+}
+
+bool App::panel_script_showing(const std::string& id) const { return side_->open && side_->tab == kTabScript && panel_script_id_ == id; }
 
 // The working directory: the folder the Files tab shows. There is none
 // until the panel has been opened or a folder chosen.
@@ -469,6 +503,7 @@ void App::panel_show_tab(u32 tab) {
     if (tab >= kTabCount) return;
     if (!s.open) panel_toggle();
     s.tab = tab;
+    panel_script_id_.clear();
     if (tab == kTabGit && cfg_.git) git_.refresh();
     s.touch();
     dirty_ = true;
@@ -655,7 +690,7 @@ void App::panel_show_git() {
 void App::panel_session(bool* open, std::string* tab, int* cols) const {
     const Side& s = *side_;
     *open = s.open;
-    *tab = kTabs[s.tab < kTabCount ? s.tab : kTabFiles];
+    *tab = s.tab == kTabScript ? "plugin:" + panel_script_id_ : std::string(kTabs[s.tab < kTabCount ? s.tab : kTabFiles]);
     *cols = s.cols;
 }
 
@@ -663,6 +698,7 @@ void App::panel_session_set(bool open, const std::string& tab, int cols) {
     Side& s = *side_;
     for (u32 i = 0; i < kTabCount; ++i)
         if (tab == kTabs[i]) s.tab = i;
+    if (tab.starts_with("plugin:")) s.tab = kTabScript, panel_script_id_ = tab.substr(7);  // (shown once its plugin makes it)
     if (cols > 0) s.cols = std::clamp(cols, 12, 200);
     s.focus = s.menu = false;
     if (open && !s.rooted) panel_set_workdir(default_workdir());
@@ -1355,7 +1391,13 @@ bool App::panel_key(const SDL_KeyboardEvent& k) {
         return true;
     }
     if (k.key == SDLK_TAB && (k.mod & SDL_KMOD_CTRL)) {  // the panel's next tab, or with Shift the one before
-        s.tab = (s.tab + (shift ? kTabCount - 1 : 1)) % kTabCount;
+        const std::vector<std::pair<u32, std::string>> all = panel_tab_list();
+        size_t at = 0;
+        for (size_t i = 0; i < all.size(); ++i)
+            if (all[i].first == s.tab && (s.tab != kTabScript || all[i].second == panel_script_id_)) at = i;
+        at = (at + (shift ? all.size() - 1 : 1)) % all.size();
+        s.tab = all[at].first;
+        panel_script_id_ = all[at].second;
         if (s.tab == kTabGit) git_.refresh();
         s.touch();
         dirty_ = true;
@@ -1399,6 +1441,7 @@ bool App::panel_key(const SDL_KeyboardEvent& k) {
     if (s.tab == kTabBuild) return build_panel_key(k) || !cmd;
     if (s.tab == kTabTests) return test_panel_key(k) || !cmd;
     if (s.tab == kTabTargets) return lab_targets_key(k) || !cmd;
+    if (s.tab == kTabScript) return script_panel_key(panel_script_id_, k) || !cmd;
 
     if (s.tab == kTabProblems) {
         // Up and Down go through the problems and the notes of those open;
@@ -1538,6 +1581,11 @@ bool App::panel_text(std::string_view text) {
     Side& s = *side_;
     if (!s.open || !s.focus) return false;
     if (s.tab == kTabGit) return git_panel_text(text);
+    if (s.tab == kTabScript) {
+        if (std::exchange(s.ahead_drop, false)) return true;  // (j, k or g, which moved)
+        script_panel_text(panel_script_id_, text);
+        return true;
+    }
     if (s.input != Side::kNoInput && s.input_text.size() < 255) {
         s.input_put(text);
         s.touch();
@@ -1619,9 +1667,11 @@ bool App::panel_mouse_down(const SDL_MouseButtonEvent& b) {
 
     if (row == 0 && b.button == SDL_BUTTON_LEFT) {  // the tab bar: a tab is as wide as its rounded bar
         const int at = col + s.tab_scroll;
-        for (u32 t = 0; t < kTabCount; ++t)
-            if (at >= s.tab_x[t] - 1 && at <= s.tab_x[t] + s.tab_w[t]) s.tab = t;
+        const std::vector<std::pair<u32, std::string>> all = panel_tab_list();
+        for (size_t t = 0; t < all.size() && t < s.tab_x.size(); ++t)
+            if (at >= s.tab_x[t] - 1 && at <= s.tab_x[t] + s.tab_w[t]) s.tab = all[t].first, panel_script_id_ = all[t].second;
         if (s.tab == kTabGit) git_.refresh();
+        if (s.tab == kTabScript) script_panels_seen();
         return true;
     }
     if (s.tab == kTabGit) {
@@ -1646,6 +1696,10 @@ bool App::panel_mouse_down(const SDL_MouseButtonEvent& b) {
     }
     if (s.tab == kTabTargets) {
         if (b.button == SDL_BUTTON_LEFT) lab_targets_click(wx, wy, b.clicks);
+        return true;
+    }
+    if (s.tab == kTabScript) {
+        script_panel_click(panel_script_id_, row, col, b);
         return true;
     }
     if (s.tab == kTabProblems) {
@@ -1876,7 +1930,8 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
                        s.drawn_rows != rows || s.drawn_cols != cols || s.drawn_file != open_file ||
                        (s.tab == kTabProblems && (s.drawn_diag != lsp_.problems_generation() || s.drawn_bprob != build_counts_.prob_gen)) || (s.tab == kTabGit && s.drawn_git != git_gen_) ||
                        (s.tab == kTabProfile && s.drawn_prof != prof_gen_) || (s.tab == kTabDebug && (s.drawn_debug != debug_gen_ || s.drawn_build != build_counts_.gen)) ||
-                       (s.tab == kTabBuild && s.drawn_build != build_counts_.gen) || (s.tab == kTabTests && s.drawn_tests != test_gen_);
+                       (s.tab == kTabBuild && s.drawn_build != build_counts_.gen) || (s.tab == kTabTests && s.drawn_tests != test_gen_) ||
+                       (s.drawn_script != script_panels_gen());
     if (stale) {
         s.drawn_state = s.state;
         s.drawn_tree = s.tree.generation();
@@ -1892,6 +1947,7 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
         s.drawn_made = made;
         s.drawn_build = build_counts_.gen;
         s.drawn_tests = test_gen_;
+        s.drawn_script = script_panels_gen();
         TextBox& box = s.box;
         box.resize(cols, rows);
         Font& font = *font_;
@@ -1921,36 +1977,55 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
         // is too wide they slide, the one shown is kept in view, and a mark
         // at either end says there are more.
         const int room = static_cast<int>(cols);
+        // (A plugin's tab whose id is gone: Files.)
+        if (s.tab == kTabScript && !script_panel_count(false)) s.tab = kTabFiles;
+        const std::vector<std::pair<u32, std::string>> all = panel_tab_list();
+        if (s.tab == kTabScript && std::ranges::find(all, std::pair<u32, std::string>{kTabScript, panel_script_id_}) == all.end()) s.tab = kTabFiles, panel_script_id_.clear();
+        const u32 n_tabs = static_cast<u32>(all.size());
+        u32 shown_tab = s.tab;
+        for (u32 t = 0; t < n_tabs; ++t)
+            if (all[t].first == s.tab && (s.tab != kTabScript || all[t].second == panel_script_id_)) shown_tab = t;
+        auto tab_name = [&](u32 t) { return t < kTabCount ? std::string(kTabs[t]) : script_panel_title(all[t].second); };
+        // A plugin's tab shrunk: its icon if it is a character or two, else its first letter.
+        auto tab_mark = [&](u32 t) {
+            const std::string icon = script_panel_icon(all[t].second);
+            if (!icon.empty() && width_of(icon) <= 2 && ui_icon_named(icon) < 0) return icon;
+            const std::string name = tab_name(t);
+            return name.empty() ? std::string("?") : name.substr(0, 1);
+        };
         int names = -2;
-        for (const char* t : kTabs) names += static_cast<int>(std::strlen(t)) + 2;
+        for (u32 t = 0; t < n_tabs; ++t) names += static_cast<int>(width_of(tab_name(t))) + 2;
         const bool compact = names > room;
         bool icons = true;
         for (const u32 cp : kTabIcons) icons = icons && font.has(cp);
-        std::string labels[kTabCount];
-        for (u32 t = 0, x = 0; t < kTabCount; ++t) {
-            if (!compact) labels[t] = kTabs[t];
-            else if (t != s.tab) labels[t] = icons ? kTabIconText[t] : kTabMarks[t];
+        std::vector<std::string> labels(n_tabs);
+        s.tab_x.assign(n_tabs, 0);
+        s.tab_w.assign(n_tabs, 0);
+        for (u32 t = 0, x = 0; t < n_tabs; ++t) {
+            if (!compact) labels[t] = tab_name(t);
+            else if (t >= kTabCount) labels[t] = t != shown_tab ? tab_mark(t) : tab_mark(t) + " " + tab_name(t);
+            else if (t != shown_tab) labels[t] = icons ? kTabIconText[t] : kTabMarks[t];
             else labels[t] = icons ? std::string(kTabIconText[t]) + " " + kTabs[t] : std::string(kTabs[t]);
             s.tab_x[t] = static_cast<int>(x);
             s.tab_w[t] = static_cast<int>(width_of(labels[t]));
             x += static_cast<u32>(s.tab_w[t]) + 2;
         }
-        s.tabs_width = s.tab_x[kTabCount - 1] + s.tab_w[kTabCount - 1];
-        if (s.tab != s.tab_seen || cols != s.tab_cols) {  // (a cell to spare at either end, for the marks)
-            s.tab_seen = s.tab;
+        s.tabs_width = s.tab_x[n_tabs - 1] + s.tab_w[n_tabs - 1];
+        if (shown_tab != s.tab_seen || cols != s.tab_cols) {  // (a cell to spare at either end, for the marks)
+            s.tab_seen = shown_tab;
             s.tab_cols = cols;
-            const int a0 = s.tab_x[s.tab], a1 = a0 + s.tab_w[s.tab];
+            const int a0 = s.tab_x[shown_tab], a1 = a0 + s.tab_w[shown_tab];
             if (a0 - s.tab_scroll < 1) s.tab_scroll = a0 - 1;
             if (a1 - s.tab_scroll > room - 1) s.tab_scroll = a1 - room + 1;
         }
         s.tab_scroll = std::clamp(s.tab_scroll, 0, std::max(0, s.tabs_width - room));
-        for (u32 t = 0; t < kTabCount; ++t) {
+        for (u32 t = 0; t < n_tabs; ++t) {
             const int at = s.tab_x[t] - s.tab_scroll, len = s.tab_w[t];
             if (at + len <= 0 || at >= room) continue;
-            const Ink in = t == s.tab ? ink::kAccentStrong : ink::kMuted;
+            const Ink in = t == shown_tab ? ink::kAccentStrong : ink::kMuted;
             std::string_view label = labels[t];
             int col = at;
-            if (compact && icons) {  // (the icon one cell wide, as the file tree's are)
+            if (compact && icons && t < kTabCount) {  // (the icon one cell wide, as the file tree's are)
                 if (col >= 0) box.cells[static_cast<size_t>(col)] = (font.glyph(kTabIcons[t]) & (Font::kWide - 1)) | (in.ink << kCellInkShift);
                 label.remove_prefix(std::strlen(kTabIconText[t]));
                 ++col;
@@ -1963,8 +2038,8 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
             }
             if (!label.empty() && col < room) put(box, font, 0, static_cast<u32>(std::max(col, 0)), label, in);
             // The one shown on a rounded bar, and the one under the mouse on a fainter one.
-            if (t == s.tab || static_cast<int>(t) == s.hover_tab)
-                for (int c = std::max(at - 1, 0); c <= at + len && c < room; ++c) box.cells[static_cast<size_t>(c)] |= t == s.tab ? kCellSelected : kCellHover;
+            if (t == shown_tab || static_cast<int>(t) == s.hover_tab)
+                for (int c = std::max(at - 1, 0); c <= at + len && c < room; ++c) box.cells[static_cast<size_t>(c)] |= t == shown_tab ? kCellSelected : kCellHover;
         }
         if (s.tab_scroll > 0) put(box, font, 0, 0, "\xE2\x80\xB9", ink::kMuted);  // a left-pointing mark
         if (s.tabs_width - s.tab_scroll > room) put(box, font, 0, cols - 1, "\xE2\x80\xBA", ink::kMuted);
@@ -2106,6 +2181,10 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
             test_panel_draw(box, s.focus);
         } else if (s.tab == kTabTargets) {
             // (The cards are drawn in the UI face, over the panel: below.)
+        } else if (s.tab == kTabScript) {
+            std::vector<ScriptIcon> script_icons;
+            script_panel_draw(panel_script_id_, box, s.focus, ui_names ? &script_icons : nullptr);
+            for (const ScriptIcon& i : script_icons) icon_at(i.row, i.col, static_cast<UiIcon>(i.icon), Ink{i.ink, 0});
         } else {
             // The build's problems, each open run's under its heading, across
             // files, then what the language servers report, across files too.
@@ -2242,8 +2321,8 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
                 for (u32 c = 0; c < cols; ++c) row[c] |= kCellHover;
         }
         // (A tab shrunk to its icon, under the mouse: its name, under it, over the row there.)
-        if (compact && !ui_names && s.hover_tab >= 0 && s.hover_tab != static_cast<int>(s.tab) && rows > 1) {
-            const std::string name = std::string(" ") + kTabs[s.hover_tab] + " ";
+        if (compact && !ui_names && s.hover_tab >= 0 && s.hover_tab != static_cast<int>(shown_tab) && s.hover_tab < static_cast<int>(n_tabs) && rows > 1) {
+            const std::string name = " " + tab_name(static_cast<u32>(s.hover_tab)) + " ";
             const int nw = static_cast<int>(width_of(name));
             if (nw <= room) {
                 const int c0 = std::clamp(s.tab_x[s.hover_tab] - s.tab_scroll - 1, 0, room - nw);
@@ -2377,7 +2456,7 @@ bool App::panel_hover(int px, int py) {
         const int r = (py - l.pad_y) / ch, col = static_cast<int>(std::floor(static_cast<double>(px - l.edge) / cw));
         if (py >= l.pad_y && r == 0) {
             const int at = col + s.tab_scroll;
-            for (u32 t = 0; t < kTabCount; ++t)
+            for (size_t t = 0; t < s.tab_x.size(); ++t)
                 if (at >= s.tab_x[t] - 1 && at <= s.tab_x[t] + s.tab_w[t]) tab = static_cast<int>(t);
         } else if (py >= l.pad_y && r >= static_cast<int>(kHeadRows)) {
             row = r;

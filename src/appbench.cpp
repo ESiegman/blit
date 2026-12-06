@@ -2383,6 +2383,10 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", vim_float_dump().c_str());
         } else if (verb == "luadump") {
             std::fprintf(stderr, "%s%s\n", arg.empty() ? "" : (arg + ": ").c_str(), script_dump().c_str());
+        } else if (verb == "uidump") {  // the plugins' panels, toolbar buttons, status items, menu keys and plugins, one line
+            std::fprintf(stderr, "%s\n", script_ui_dump().c_str());
+        } else if (verb == "paneldump") {  // paneldump:ID, a plugin's panel: where, whether on show, its title, subtitle and rows (">" the chosen one)
+            std::fprintf(stderr, "%s\n", script_panel_dump(arg).c_str());
         } else if (!verb.empty()) {
             std::fprintf(stderr, "script: unknown event %.*s\n", static_cast<int>(verb.size()), verb.data());
         }

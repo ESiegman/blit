@@ -396,9 +396,34 @@ std::vector<Leaf> leader_tree() {
     return t;
 }
 
+// The menu as shown: blit's own, with the plugins' keys (blit.menu.add)
+// over it; made again when those change.
+std::vector<Leaf> g_tree;
+u64 g_tree_gen = ~u64{0};
+
 const std::vector<Leaf>& tree() {
-    static const std::vector<Leaf> t = leader_tree();
-    return t;
+    if (g_tree.empty()) g_tree = leader_tree();
+    return g_tree;
+}
+
+void tree_sync(const App& a) {
+    const u64 gen = a.script_menu_gen();
+    if (gen == g_tree_gen && !g_tree.empty()) return;
+    g_tree_gen = gen;
+    g_tree = leader_tree();
+    for (const App::ScriptMenuKey& m : a.script_menu_keys()) {
+        if (m.keys.empty()) continue;
+        std::erase_if(g_tree, [&](const Leaf& l) { return l.keys == m.keys; });  // (a plugin's key is over blit's own)
+        Leaf l{m.keys, m.label, m.command, m.vim, nullptr};
+        if (m.fn) l.run = [keys = m.keys](App& app) { app.script_menu_run(keys); };
+        else if (!m.group && m.command.empty() && m.vim.empty()) continue;
+        // (Its groups, where blit has none: named for what is under them.)
+        for (size_t n = 1; n < m.keys.size(); ++n) {
+            const std::string pre = m.keys.substr(0, n);
+            if (std::ranges::none_of(g_tree, [&](const Leaf& x) { return x.keys == pre; })) g_tree.push_back({pre, "more", {}, {}, nullptr});
+        }
+        g_tree.push_back(std::move(l));
+    }
 }
 
 const Leaf* find_leaf(std::string_view keys) {
@@ -479,6 +504,7 @@ bool App::leader_ready() {
 }
 
 void App::leader_begin() {
+    tree_sync(*this);
     if (!leader_) leader_ = std::make_shared<LeaderUi>();
     leader_->open = true;
     leader_->path.clear();
@@ -604,6 +630,7 @@ void App::leader_press(const std::string& keys) {
 std::string App::leader_dump() {
     std::string out;
     if (!leader_open()) return "closed";
+    tree_sync(*this);
     const std::string lc = leader_char(cfg_.leader);
     out = key_name(lc.empty() ? std::string("\\") : lc) + leader_->path + ":";
     for (const Leaf& l : tree())
@@ -615,6 +642,7 @@ std::string App::leader_dump() {
 // Every command the menu names that the command search does not have: none.
 std::string App::leader_check() {
     std::string out;
+    tree_sync(*this);
     for (const Leaf& l : tree())
         if (!l.command.empty() && !command_exists(l.command)) out += l.keys + ": " + l.command + "\n";
     return out;
@@ -645,6 +673,7 @@ void App::leader_layout(int w, int h, FrameDesc& fd) {
     if (!font_ || fd.popup_count >= std::size(fd.popups)) return;
     if (!leader_) leader_ = std::make_shared<LeaderUi>();
     LeaderUi& u = *leader_;
+    tree_sync(*this);
     // Vim's prefix, noticed as the frames go: its menu after a moment.
     std::string prefix;
     if (cfg_.modal && !u.open && !find_open_ && !panel_has_keyboard() && !start_shown()) {

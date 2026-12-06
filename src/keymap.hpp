@@ -45,6 +45,7 @@ public:
         std::string keys;   // what is typed in its place, in the notation above
         bool remap = false; // and whether those keys may be mappings themselves
         std::string desc;
+        std::string owner;  // the plugin that made it ("": the user's own)
     };
     enum Match : u8 {
         kNone,    // no mapping starts with the keys typed
@@ -63,6 +64,7 @@ public:
     std::vector<int> set(Map m);
     std::vector<int> remove(u8 modes, std::span<const MapKey> lhs);
     std::vector<int> clear();
+    std::vector<int> clear_owned(std::string_view owner);  // a plugin's alone
     bool empty() const { return maps_.empty(); }
     const std::vector<Map>& all() const { return maps_; }
 

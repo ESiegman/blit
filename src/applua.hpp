@@ -30,6 +30,9 @@
 
 namespace blit {
 
+// Where plugins are: plugins/ in blit's data folder, or BLIT_PLUGIN_DIR.
+std::string plugins_dir(const std::string& data_dir);
+
 // (Helpers of these two files alone: in a namespace of their own, so that
 // each file may use some of them and not others.)
 namespace script {
@@ -38,12 +41,20 @@ namespace script {
 enum Event : u32 {
     kEvBufReadPost, kEvBufNewFile, kEvBufEnter, kEvBufLeave, kEvBufWritePre, kEvBufWritePost, kEvBufDelete, kEvFileType,
     kEvModeChanged, kEvInsertEnter, kEvInsertLeave, kEvTextChanged, kEvTextChangedI, kEvCursorMoved, kEvCursorMovedI,
-    kEvVimEnter, kEvVimLeavePre, kEvFocusGained, kEvFocusLost, kEvDirChanged, kEvUser, kEvBuildStart, kEvBuildDone, kEvCount
+    kEvVimEnter, kEvVimLeavePre, kEvFocusGained, kEvFocusLost, kEvDirChanged, kEvUser, kEvBuildStart, kEvBuildDone,
+    kEvColorScheme, kEvPanelShow, kEvPanelHide, kEvPluginLoad, kEvPluginUnload, kEvCount
 };
+static_assert(kEvCount <= 32, "the events are bits of a u32");
 constexpr const char* kEventNames[kEvCount] = {
     "BufReadPost", "BufNewFile", "BufEnter", "BufLeave", "BufWritePre", "BufWritePost", "BufDelete", "FileType",
     "ModeChanged", "InsertEnter", "InsertLeave", "TextChanged", "TextChangedI", "CursorMoved", "CursorMovedI",
-    "VimEnter", "VimLeavePre", "FocusGained", "FocusLost", "DirChanged", "User", "BuildStart", "BuildDone"};
+    "VimEnter", "VimLeavePre", "FocusGained", "FocusLost", "DirChanged", "User", "BuildStart", "BuildDone",
+    "ColorScheme", "PanelShow", "PanelHide", "PluginLoad", "PluginUnload"};
+// The events whose pattern is matched against their `match` (a name), not the file's.
+constexpr bool matched_by_name(u32 e) {
+    return e == kEvFileType || e == kEvUser || e == kEvModeChanged || e == kEvDirChanged || e == kEvBuildStart || e == kEvBuildDone || e == kEvColorScheme ||
+           e == kEvPanelShow || e == kEvPanelHide || e == kEvPluginLoad || e == kEvPluginUnload;
+}
 constexpr u32 bit(u32 e) { return 1u << e; }
 // The ones that are noticed by looking (after each batch of input) rather than told.
 constexpr u32 kWatched = bit(kEvBufEnter) | bit(kEvBufLeave) | bit(kEvModeChanged) | bit(kEvInsertEnter) | bit(kEvInsertLeave) |
@@ -264,6 +275,16 @@ inline u32 ink_named(std::string_view name) {
     return 0;
 }
 
+// An ink and a face by name, for a panel's rows and the status bar's items:
+// an ink of ink_named's, or heading, strong, removed, accent-strong.
+inline std::pair<u32, u32> ink_style_named(std::string_view name) {
+    if (name == "heading") return {kInkMuted, Font::kBold};
+    if (name == "strong" || name == "bold") return {0, Font::kBold};
+    if (name == "removed") return {kInkDiagnostic, 0};
+    if (name == "accent-strong") return {kInkAccent, Font::kBold};
+    return {ink_named(name), 0};
+}
+
 // A Lua value as TOML writes it, for a setting: true, 14, "text", ["a", "b"].
 inline bool toml_of(lua_State* L, int i, std::string* out) {
     switch (lua_type(L, i)) {
@@ -341,6 +362,8 @@ struct ScriptKey {
 
 // The press a mapping's key stands for (applua.cpp).
 SDL_KeyboardEvent press_of(const MapKey& m);
+// A press as a mapping's key (applua.cpp); false for a character typed without Ctrl, Option or Cmd (it comes as text).
+bool map_key_of(const SDL_KeyboardEvent& k, MapKey* out);
 
 struct App::ScriptUi {
     lua_State* L = nullptr;
@@ -375,6 +398,8 @@ struct App::ScriptUi {
         int fn = LUA_NOREF;
         bool bang = false, range = false;
         std::function<void(const std::string& args)> native;  // blit's own (:PlugInstall ...)
+        std::string title{};  // its name in the command search (none: ":Name  desc")
+        std::string owner{};  // the plugin that made it ("": init.lua, the user's own files)
     };
     std::vector<Command> commands;
     // Snippets of one's own (blit.snippet): the word that puts one in with
@@ -382,6 +407,7 @@ struct App::ScriptUi {
     struct OwnSnippet {
         std::string trigger, body, desc;
         std::vector<std::string> langs;
+        std::string owner;
     };
     std::vector<OwnSnippet> snippets;
     struct Handler {
@@ -390,6 +416,7 @@ struct App::ScriptUi {
         std::string pattern, group;
         int fn = LUA_NOREF;
         bool once = false;
+        std::string owner;
     };
     std::vector<Handler> handlers;
     u64 next_handler = 1;
@@ -415,12 +442,14 @@ struct App::ScriptUi {
     struct Timer {
         u64 id = 0, due = 0, every = 0;
         int fn = LUA_NOREF;
+        std::string owner;
     };
     std::vector<Timer> timers;
     u64 next_timer = 1;
     std::unique_ptr<Jobs> jobs;
     struct JobCalls {
         int out = LUA_NOREF, err = LUA_NOREF, exit = LUA_NOREF;
+        std::string owner;
     };
     std::unordered_map<u64, JobCalls> job_calls;
     // Programs run on another machine (blit.system's host): each's run, and
@@ -459,6 +488,7 @@ struct App::ScriptUi {
         TextBox box;
         u32 font = ~0u, made_cols = 0, made_rows = 0;
         bool dirty = true;
+        std::string owner;
     };
     std::vector<Float> floats;
     int next_float = 1;
@@ -492,6 +522,7 @@ struct App::ScriptUi {
     std::unordered_map<u64, std::vector<Mark>> marks;  // by line, once drawn (see marks_unsorted)
     std::unordered_set<u64> marks_unsorted;             // documents whose marks were added out of order since
     std::vector<std::string> namespaces;
+    std::vector<std::string> ns_owners;  // (each namespace's maker: its marks go with it)
     std::vector<GridDeco> view_decos[kMaxViews];
     std::vector<GridNote> view_notes[kMaxViews];
 
@@ -503,6 +534,7 @@ struct App::ScriptUi {
 
     // The finder box, asked for by blit.ui.select or blit.ui.input.
     int pick_fn = LUA_NOREF, pick_items = LUA_NOREF;
+    std::string pick_owner;  // (the plugin that opened it: it shuts with that plugin)
     u64 writing = 0;  // the document whose write handlers are running (a save they make fires none)
     // Documents a script call has changed: its changes there are one undo step, closed when it returns.
     std::vector<u64> grouped;
@@ -519,6 +551,7 @@ struct App::ScriptUi {
         std::vector<BuildTask> tasks;    // these, or what tasks(root, files) gives
         int tasks_fn = LUA_NOREF;
         bool first = false;              // before the built-in systems
+        std::string owner;
     };
     std::vector<BuildHook> build_hooks;
     std::vector<std::string> build_hidden;
@@ -530,9 +563,131 @@ struct App::ScriptUi {
         std::string name, description;
         std::vector<ProjectField> fields;
         int create = LUA_NOREF;  // create(dir, values) -> the file to open, a command to run there
+        std::string owner;
     };
     std::vector<ProjectHook> project_hooks;
     std::vector<std::string> project_hidden;
+
+    // Who made the test runners and output patterns, by their names (the structs are the build's).
+    std::unordered_map<std::string, std::string> runner_owners, matcher_owners;
+    // Who set each setting from Lua (by its name), so that a plugin's go with it.
+    std::unordered_map<std::string, std::string> setting_owners;
+    std::string status_owner;  // who put blit.ui.status's text there
+    std::string theme_seen;    // the theme ColorScheme last said
+
+    // ---------------------------------------------------- plugins, and what is theirs
+    //
+    // Everything a script registers is kept with its owner: the plugin
+    // whose file the registering code is in ("" for init.lua, lua/ and
+    // plugin/ beside it, and :lua). A plugin can then be taken out alone
+    // (blit.plugin.unload) or run again from its files (blit.plugin.reload,
+    // or one of its files saved), and nothing of it is left behind:
+    // mappings, commands, handlers, timers, programs, boxes, marks, panels,
+    // toolbar buttons, status items, menu keys, build and test hooks, and
+    // the settings it made.
+    struct PluginInfo {
+        std::string name;
+        std::string dir;     // its folder, as found (under plugins/, or one loaded by its path)
+        std::string real;    // the same, symbolic links followed (a file saved by its real path is still its)
+        std::string shown;   // the folder as its chunks are named ("plugins/x", "~/Dev/x")
+        bool by_path = false;  // loaded by blit.plugin.load(path), not from plugins/
+        bool loaded = false;
+        int state = LUA_NOREF;          // blit.plugin.state(): kept across its reloads
+        std::vector<int> on_unload;     // blit.plugin.on_unload's functions
+        i64 stamp = 0;                  // its newest .lua file when it was run (a change on disk: run again)
+    };
+    std::vector<PluginInfo> plugins;
+    std::vector<std::string> reload_wanted;  // plugins to run again once no script is running ("" none)
+    std::vector<std::string> unload_wanted;
+    PluginInfo* plugin(std::string_view name) {
+        for (PluginInfo& p : plugins)
+            if (p.name == name) return &p;
+        return nullptr;
+    }
+    // The plugin a chunk of Lua is from, by its name ("@plugins/x/...", "@/full/path/..."); "" none.
+    std::string owner_of_source(std::string_view src) const {
+        if (src.starts_with("@")) src.remove_prefix(1);
+        for (const PluginInfo& p : plugins)
+            for (const std::string* d : {&p.dir, &p.real, &p.shown})
+                if (!d->empty() && src.size() > d->size() && src.starts_with(*d) && src[d->size()] == '/') return p.name;
+        return {};
+    }
+
+    // ---------------------------------------------------- panels (blit.panel)
+    //
+    // A plugin's view: a tab of the side panel (left) or a tool window of
+    // the right strip (right), with a button on the studio frame's strip.
+    // What it shows is rows, given by its render function or set; Enter, a
+    // click, a right click and its keys call its functions with the row.
+    struct PanelRow {
+        std::string text, detail, icon;
+        u32 ink = 0, style = 0, detail_ink = kInkMuted, icon_ink = 0;
+        u32 indent = 0;
+        bool heading = false;  // a heading: not chosen by the arrows
+        std::vector<std::pair<std::string, std::pair<u32, u32>>> spans;  // text in pieces, each its ink and style (in place of text)
+    };
+    struct Panel {
+        std::string id, title, icon, owner;
+        std::string subtitle, empty;  // the line over the rows; what shows when there are none
+        std::string badge;            // on its button (a count, a word)
+        u32 badge_ink = kInkAccent;
+        bool right = false;           // a tool window of the right strip, not a tab of the side panel
+        int order = 0;
+        int render = LUA_NOREF, open = LUA_NOREF, select = LUA_NOREF, menu = LUA_NOREF, on_show = LUA_NOREF, on_hide = LUA_NOREF;
+        struct Key {
+            std::string keys;  // as written ("d", "<C-r>", "<S-Del>")
+            MapKey key;        // a character without Ctrl, Alt or Cmd is matched as typed text, the rest as presses
+            int fn = LUA_NOREF;
+        };
+        std::vector<Key> keys;
+        struct Action {
+            std::string icon, tip;
+            int fn = LUA_NOREF;
+        };
+        std::vector<Action> actions;  // buttons in its header
+        std::vector<std::pair<std::string, std::string>> hints;  // the hint line at its foot (keys, what they do)
+        int rows_ref = LUA_NOREF;  // the rows as Lua has them (what the functions are given)
+        std::vector<PanelRow> rows;
+        u32 sel = 0, top = 0;
+        u32 list_y = 1, body = 0;  // (the side panel's: the row the list starts on, how many it shows)
+        int scroll = 0;  // (the right strip's, in pixels)
+        bool rendered = false;   // render() has been called since it was shown or asked to be
+        bool shown = false;      // on show as it was last drawn (PanelShow and PanelHide are told of changes)
+    };
+    std::vector<Panel> panels;
+    std::string rendering;  // the panel whose render function is running (a refresh from inside it waits for it)
+    u64 panels_gen = 1;  // anything of any panel's changed (its cells are drawn again)
+    Panel* panel(std::string_view id) {
+        for (Panel& p : panels)
+            if (p.id == id) return &p;
+        return nullptr;
+    }
+
+    // Buttons on the studio frame's toolbar (blit.toolbar), items of the
+    // status bar (blit.status), and keys of the command menu (blit.menu).
+    struct ToolButton {
+        std::string id, icon, text, tip, owner;
+        u32 ink = 0;
+        int fn = LUA_NOREF;
+        bool lit = false, enabled = true;
+    };
+    std::vector<ToolButton> toolbar;
+    struct StatusItem {
+        std::string id, text, owner, tip;
+        u32 ink = 0, style = 0;
+        int fn = LUA_NOREF;
+        bool left = false;
+        int priority = 4;  // (on the right: the lowest goes first when there is not room)
+    };
+    std::vector<StatusItem> status_items;
+    u64 status_gen = 1;
+    struct MenuKey {
+        std::string keys, label, command, vim, owner;
+        int fn = LUA_NOREF;
+        bool group = false;
+    };
+    std::vector<MenuKey> menu_keys;
+    u64 menu_gen = 1;
 
     void unref(int& r) {
         if (L && r != LUA_NOREF && r != LUA_REFNIL) luaL_unref(L, LUA_REGISTRYINDEX, r);
@@ -549,6 +704,9 @@ struct App::ScriptUi {
 
 // The functions Lua calls (a friend of App's; src/luaapi.cpp).
 struct ScriptApi;
+
+// A list of rows (strings, or tables of a row's fields) as a panel's (appplugin.cpp).
+void script_panel_rows(lua_State* L, int t, App::ScriptUi::Panel& p);
 
 namespace script {
 
@@ -567,7 +725,8 @@ inline int traceback(lua_State* L) {
 // blit.fs, blit.build, blit.project in it) left on the stack, print and
 // os.exit made blit's; and the hook that stops a script that runs too long
 // (src/luaapi.cpp).
-extern const luaL_Reg kTop[], kUi[], kFs[], kBuild[], kProject[], kTests[];
+extern const luaL_Reg kTop[], kUi[], kFs[], kBuild[], kProject[], kTests[], kPanel[], kToolbar[], kStatus[], kMenu[], kTheme[], kPlugin[];
+extern const char* const kPrelude;
 void open_api(lua_State* L);
 void count_hook(lua_State* L, lua_Debug* ar);
 
