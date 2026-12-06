@@ -425,3 +425,83 @@ def test_jump_labels(t):
     t.check("more of the text: fewer places, the labels again", run(t, "frame;text:gsli;rowsdump:2"), "rows | hello world | second line")
     t.check("and there when one is left", run(t, "frame;text:gsli;vimdump"), "NORMAL |  | 2:8 | second line")
     t.check("after an operator: up to it", run(t, "frame;text:dgswo;vimdump"), "NORMAL |  | 1:1 | world")
+
+
+def test_vim_grammar_gaps(t):
+    """g, U, a motion forced to another kind, \\%V and Ctrl-A on a
+    selection, through the keys as typed (each is tested key by key in
+    tests/fuzz_buffer.cpp)."""
+    setup(t)
+    t.check("g; back through the changes, g, on again", run(t, r"frame;text:x;text:2j;text:x;text:gg;lua:blit.feed('g\59g\59g,');frame;vimdump"), "NORMAL |  | 3:1 |    third")
+    t.check("U: the line as it was", run(t, "frame;text:x;text:x;text:U;vimdump"), "NORMAL |  | 1:1 | hello world")
+    t.check("dvj: forced charwise, up to the column below", run(t, "frame;text:w;text:dvj;vimdump"), "NORMAL |  | 1:7 | hello  line")
+    t.check("d<C-v>j: a block", run(t, "frame;text:dl;text:d;key:ctrl+V;text:j;vimdump"), "NORMAL |  | 1:1 | llo world")
+    t.check(r"\%V: :s only inside the selection", run(t, r"frame;text:v;text:e;key:Escape;text::;text:s/\%Vo/0/g;key:Return;vimdump"), "NORMAL |  | 1:1 | hell0 world")
+    fresh(t)
+    t.write("nums.txt", "0\n0\n0\n")
+    out = t.once("frame;text:V;text:G;text:g;key:ctrl+A;lsptext", t.path("nums.txt"), size="1200x700")
+    t.check("VG g Ctrl-A: counting up line by line", out[-1] if out else "", "1 / 2 / 3 / ")
+
+
+def test_command_line_window(t):
+    """q: lists the command lines typed before, in a split below; Enter runs
+    the one the cursor is on, back in the split it came from. Ctrl-F opens
+    it from the command line, with what was typed."""
+    setup(t)
+    out = lines(t, "frame;text::;text:s/hello/bye/;key:Return;text:u;text:q:;frame;dump;vimdump")
+    t.check("q: a split below, the history in it, the cursor on its last line", "#".join(out[-2:]), "V([a.txt*] / >[Command-line history*])0.72#NORMAL |  | 2:1 | ")
+    out = lines(t, "frame;text::;text:s/hello/bye/;key:Return;text:u;text:q:;text:k;key:Return;frame;dump;vimdump")
+    t.check("Enter runs the line, in the file, and the window goes", "#".join(out[-2:]), ">[a.txt*]#NORMAL |  | 1:1 | bye world")
+    out = lines(t, "frame;text::;text:s/world/there/;key:ctrl+F;frame;vimdump;key:Return;frame;vimdump")
+    t.check("Ctrl-F: what was typed on its last line; Enter runs it", "#".join(out[-2:]), "NORMAL |  | 1:14 | s/world/there/#NORMAL |  | 1:1 | hello there")
+    out = lines(t, "frame;text:/;text:third;key:Return;text:gg;text:q/;text:k;key:Return;frame;vimdump")
+    t.check("q/: the searches; Enter looks for it", out[-1] if out else "", "NORMAL |  | 3:5 |     third")
+
+
+def test_clipboard_history_and_registers(t):
+    """Yanks go to the clipboard history; one chosen is put at the cursor
+    and is in the unnamed register after."""
+    setup(t)
+    out = lines(t, "frame;text:yiw;text:j;text:yiw;command:Show the clipboard history;finddump")
+    t.check("the yanks, newest first", out[-1] if out else "", "pick [] 2 : >second hello")
+    out = lines(t, "frame;text:yiw;text:j;text:yiw;text:G;command:Show the clipboard history;key:Down;key:Return;frame;vimdump;text:p;vimdump")
+    t.check("the one chosen, put after the cursor as p puts; p puts it again", "#".join(out[-2:]), "NORMAL |  | 3:6 |  hello   third#NORMAL |  | 3:11 |  hellohello   third")
+
+
+def test_numbers_and_calculator(t):
+    """The number at the cursor in the next base; the calculator's answer
+    put in."""
+    setup(t)
+    fresh(t)
+    t.write("n.c", "int x = 0x10;\n")
+    nb = lambda s: (t.once("frame;text:f0;" + s + ";lsptext", t.path("n.c"), size="1200x700") or [""])[-1]
+    t.check("0x10 to 16", nb("command:Change the number's base (hex, decimal, binary, octal)"), "int x = 16; / ")
+    t.check("and to 0b10000", nb("command:Change the number's base (hex, decimal, binary, octal);command:Change the number's base (hex, decimal, binary, octal)"), "int x = 0b10000; / ")
+    out = lines(t, "frame;text::;text:Calc (1<<4) + 0x10;key:Return;frame;finddump")
+    t.check(":Calc lists the answer", out[-1] if out else "", "pick [] 3 : >32 0x20 0b100000")
+    out = lines(t, "frame;text::;text:Calc (1<<4) + 0x10;key:Return;frame;key:Return;frame;vimdump")
+    t.check("Enter puts it in after the cursor", out[-1] if out else "", "NORMAL |  | 1:3 | h32ello world")
+    out = lines(t, "frame;lua:print(blit.calc('6*7'), select(2, blit.calc('1+')))")
+    t.check("blit.calc: the answer, or nil and why", out[-1] if out else "", "blit: 42\tthe expression ends too soon")
+
+
+def test_undo_kept_and_the_tree(t):
+    """Undo history kept through a close and back with the file; the undo
+    tree lists a branch and goes to a state."""
+    setup(t)
+    fresh(t)
+    env = {"BLIT_UNDO_DIR": t.path("undo")}
+    t.write("u.txt", "one\n")
+    t.once("frame;text:A;text: two;key:Escape;text::;text:w;key:Return;frame", t.path("u.txt"), size="1200x700", env=env)
+    out = t.once("frame;text:u;vimdump", t.path("u.txt"), size="1200x700", env=env)
+    t.check("u, after the file was opened again: the last session's change undone", out[-1] if out else "", "NORMAL |  | 1:1 | one")
+    t.write("other.txt", "one\n")
+    out = t.once("frame;text:u;vimdump", t.path("other.txt"), size="1200x700", env=env)
+    t.check("a file with none kept", out[-1] if out else "", "NORMAL |  | 1:1 | one")
+    t.write("u.txt", "changed elsewhere\n")
+    out = t.once("frame;text:u;vimdump", t.path("u.txt"), size="1200x700", env=env)
+    t.check("a file changed elsewhere since: none", out[-1] if out else "", "NORMAL |  | 1:1 | changed elsewhere")
+    out = lines(t, "frame;text:x;text:u;text:A;text:!;key:Escape;command:Show the undo tree;finddump")
+    t.check("the undo tree: a branch, and where the text is", out[-1] if out else "", "pick [] 3 : \u25cb as opened  \u00b7 saved >\u25cf step 1  \u00b7 just now  \u00b7 1 byte   \u25c7 step 1  \u00b7 just now  \u00b7 1 byte")
+    out = lines(t, "frame;text:x;text:u;text:A;text:!;key:Escape;command:Show the undo tree;key:Down;frame;lsptext;key:Escape;frame;lsptext")
+    t.check("moving shows each state; Esc goes back", "#".join(out[-2:]), "ello world / second line /     third / #hello world! / second line /     third / ")
