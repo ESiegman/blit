@@ -307,7 +307,7 @@ def test_read_from_a_file(t):
     t.check(
         "said, listed, counted, and F8 goes to them",
         got,
-        "blit: gcc16.sarif (SARIF): 4 problems/button: ▶  | gcc16.sarif 4 | file src/d.hpp | >▸E 3:27 'nothing' was not declared in this scope | file src/c.cpp | ▸E 5:5 too few arguments to function 'void take(int, int)' | ▸E 6:18 invalid conversion from 'const char*' to 'int' | W 4:9 unused variable 'unused'/blit: Problem 1 of 4: 'nothing' was not declared in this scope/NORMAL d.hpp | × 3 ▲ 1 Ln 3, Col 27/",
+        "blit: gcc16.sarif (SARIF): 4 problems/button: ▶  | gcc16.sarif 4 | file src/d.hpp | >▸E 3:27 'nothing' was not declared in this scope | file src/c.cpp | ▸E 5:5 too few arguments to function 'void take(int, int)' | ▸E 6:18 invalid conversion from 'const char*' to 'int' | W 4:9 unused variable 'unused'/blit: Problem 1 of 4: 'nothing' was not declared in this scope/NORMAL src/d.hpp | × 3 ▲ 1 Ln 3, Col 27/",
     )
     # A build's log of GCC's JSON: an array for each file, make's lines between.
     with open(R + "/gcc15-a.json") as a, open(R + "/gcc15.json") as c:

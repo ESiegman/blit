@@ -853,7 +853,7 @@ def test_the_status_bar(t):
     poem = t.path("ada/poem.txt")
     check(t, "status bar: a clean copy", run(t, poem, "frame;gitwait;frame;statusdump"), "main poem.txt | Ln 1, Col 1 Spaces: 4 LF Plain text")
     check(t, "lines added and taken out, not saved", run(t, poem, "frame;gitwait;key:Down;text:inserted;key:Return;key:Down;key:Down;key:shift+Down;key:Backspace;frame;gitwait;frame;statusdump"), "main +1 −1 poem.txt ● | Ln 5, Col 1 Spaces: 4 LF Plain text")
-    check(t, "a line changed and saved: one file changed", run(t, poem, "frame;gitwait;key:End;text: more;key:cmd+S;frame;gitwait;frame;statusdump"), "main ~1 1 file changed poem.txt | Ln 1, Col 9 LF Plain text")
+    check(t, "a line changed and saved: one file changed", run(t, poem, "frame;gitwait;key:End;text: more;key:cmd+S;frame;gitwait;frame;statusdump"), "main ~1 1 file changed poem.txt | Ln 1, Col 9 Spaces: 4 LF Plain text")
     fresh(t)
     check(t, "lines selected", run(t, poem, "frame;gitwait;key:Down;key:shift+Down;key:shift+Right;frame;statusdump"), "main poem.txt | Ln 3, Col 2 (2 lines) Spaces: 4 LF Plain text")
     check(t, "characters selected", run(t, poem, "frame;gitwait;key:shift+Right;key:shift+Right;frame;statusdump"), "main poem.txt | Ln 1, Col 3 (2 selected) Spaces: 4 LF Plain text")

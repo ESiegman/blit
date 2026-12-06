@@ -1321,7 +1321,7 @@ def test_no_ssh_on_this_machine(t):
         got = " ;; ".join(lines_of(there, "remotewait;frame;statusdump", there.r + "/notes.txt", env=env)[-2:])
         check(t, "no ssh here: said, and on the status bar", got, "blit: ssh is not installed on %s ;; box: ssh is not installed on %s untitled | Ln 1, Col 1 Spaces: 4 LF Plain text" % (t.machine, t.machine))
         got = " ;; ".join(lines_of(there, "remotewait;frame;statusdump", "docker://box%s/notes.txt" % there.work, env=env)[-2:])
-        check(t, "no docker here, for a container: docker named (not ssh)", got, "blit: docker is not installed on %s ;; docker:box: docker is not installed on %s untitled | Ln 1, Col 1 LF Plain text" % (t.machine, t.machine))
+        check(t, "no docker here, for a container: docker named (not ssh)", got, "blit: docker is not installed on %s ;; docker:box: docker is not installed on %s untitled | Ln 1, Col 1 Spaces: 4 LF Plain text" % (t.machine, t.machine))
     finally:
         there.end()
 

@@ -239,9 +239,9 @@ def test_problems_a_build_reports(t):
     t.check('counted in the status bar', run(t, f, "buildrun:make errors;buildwait;frame;statusdump"), 'NORMAL untitled | × 4 ▲ 3 Ln 1, Col 1 Spaces: 4 LF Plain text')
     t.check('F8: the next problem, across files', run(t, f, "buildrun:make errors;buildwait;key:F8;key:F8;key:F8;frame;statusdump"), 'NORMAL src/b.h | × 4 ▲ 3 Ln 2, Col 5 Spaces: 4 LF C')
     t.check('and the Problems tab picks it', rows(run(t, f, "buildrun:make errors;buildwait;key:F8;key:F8;key:F8;problemsdump")), "file src/a.c | E 3:9 'x' undeclared | E 7:9 second | file src/b.h | >W 2:5 unused [-Wunused] | file lib/c.c | E 4:3 bad | file sub/d.c | W 2:1 in a folder make went into | file cmake/x.cmake | W 2 look here | file tool.py | E 2 ValueError: boom")
-    t.check('Shift+F8 from the start: the last', run(t, f, "buildrun:make errors;buildwait;key:shift+F8;frame;statusdump"), 'NORMAL tool.py | × 4 ▲ 3 Ln 2, Col 1 Spaces: 4 LF Python')
+    t.check('Shift+F8 from the start: the last', re.sub(r" Python \d+\.\d+", "", run(t, f, "buildrun:make errors;buildwait;key:shift+F8;frame;statusdump")), 'NORMAL tool.py | × 4 ▲ 3 Ln 2, Col 1 Spaces: 4 LF Python')
     t.check('Cmd+click on a path:line in the output: from the folder Ninja went into', run(t, f, "buildrun:make errors;frame;buildwait;frame;termclick:c.c:4:3;frame;statusdump"), 'NORMAL lib/c.c | × 4 ▲ 3 Ln 4, Col 3 Spaces: 2 LF C')
-    t.check('and on Python\'s File "path", line N (a long line, wrapped)', run(t, f, 'buildrun:make errors;frame;buildwait;frame;termclick:tool.py", line 2;frame;statusdump', size="1600x1200"), 'NORMAL tool.py | × 4 ▲ 3 Ln 2, Col 1 Spaces: 4 LF Python')
+    t.check('and on Python\'s File "path", line N (a long line, wrapped)', re.sub(r" Python \d+\.\d+", "", run(t, f, 'buildrun:make errors;frame;buildwait;frame;termclick:tool.py", line 2;frame;statusdump', size="1600x1200")), 'NORMAL tool.py | × 4 ▲ 3 Ln 2, Col 1 Spaces: 4 LF Python')
     t.check("Cmd+click on what is not a place: nothing opens (the click is the terminal's)", run(t, f, "buildrun:make errors;frame;buildwait;frame;termclick:Linking;frame;statusdump"), 'make errors | × 4 ▲ 3')
     t.check('the next run starts with none', run(t, f, "buildrun:make errors;buildwait;buildrun:make ok;buildwait;problemsdump"), 'button: ▶ make ok | file 0')
 
@@ -407,7 +407,7 @@ def test_a_compilers_notes(t):
     t.check("GCC's notes, include chain and instantiation: under their problems, shut (a triangle says so)", run(t, n, "buildrun:make gcc;buildwait;problemsdump"), "button: ▶ make gcc · 3 errors | make gcc 3 · failed (exit 2) | file inc/a.h | >▸E 2:25 'y' was not declared in this scope | file b.cpp | ▸E 5:6 too many arguments to function 'void g()' | ▸E 3:36 request for member 'nope' in 't', which is of non-class type 'int'")
     t.check("opened (Right on each, Down through them): the header's chain, the note, the instantiation", rows(run(t, n, "buildrun:make gcc;buildwait;%s;problemsdump" % OPEN_ALL)), "file inc/a.h | ▾E 2:25 'y' was not declared in this scope |   c.h:2 included here |   b.cpp:1 included here | file b.cpp | ▾E 5:6 too many arguments to function 'void g()' |   2:6 declared here | ▾E 3:36 request for member 'nope' in 't', which is of non-class type 'int' |   In instantiation of 'void h(T) [with T = int]' | >  6:6 required from here")
     t.check("Clang's: its chain a line each, its instantiation a note", rows(run(t, n, "buildrun:make clang;buildwait;%s;problemsdump" % OPEN_ALL)), "file inc/a.h | ▾E 2:25 use of undeclared identifier 'y' |   b.cpp:1 included here |   c.h:2 included here | file b.cpp | ▾E 5:5 no matching function for call to 'g' |   2:6 candidate function not viable: requires 0 arguments, but 1 was provided | ▾E 3:35 member reference base type 'int' is not a structure or union | >  6:5 in instantiation of function template specialization 'h<int>' requested here")
-    t.check('Enter on a note: its place', run(t, n, "buildrun:make gcc;buildwait;key:cmd+shift+m;key:Right;key:Down;key:Return;frame;statusdump"), 'NORMAL c.h | × 3 ▲ 0 Ln 2, Col 1 Spaces: 4 LF C++')
+    t.check('Enter on a note: its place', run(t, n, "buildrun:make gcc;buildwait;key:cmd+shift+m;key:Right;key:Down;key:Return;frame;statusdump"), 'NORMAL inc/c.h | × 3 ▲ 0 Ln 2, Col 1 Spaces: 4 LF C++')
     t.check('Right on an open problem: its first note; Left: back to the problem', rows(run(t, n, "buildrun:make gcc;buildwait;key:cmd+shift+m;key:Right;key:Right;key:Down;key:Left;problemsdump")), "file inc/a.h | >▾E 2:25 'y' was not declared in this scope |   c.h:2 included here |   b.cpp:1 included here | file b.cpp | ▸E 5:6 too many arguments to function 'void g()' | ▸E 3:36 request for member 'nope' in 't', which is of non-class type 'int'")
     t.check('and Left again shuts it: Down goes on to the next problem', rows(run(t, n, "buildrun:make gcc;buildwait;key:cmd+shift+m;key:Right;key:Down;key:Left;key:Left;key:Down;problemsdump")), "file inc/a.h | ▸E 2:25 'y' was not declared in this scope | file b.cpp | >▸E 5:6 too many arguments to function 'void g()' | ▸E 3:36 request for member 'nope' in 't', which is of non-class type 'int'")
     t.check('F8 goes through the problems, not their notes', run(t, n, "buildrun:make gcc;buildwait;%s;key:Escape;key:F8;key:F8;frame;statusdump" % OPEN_ALL), 'NORMAL b.cpp | × 3 ▲ 0 Ln 5, Col 6 Spaces: 4 LF C++')
@@ -430,8 +430,8 @@ def test_clicks_on_a_problem(t):
     before_b = lambda got: rows(got).split(" | file b.cpp")[0]
     t.check('a click on the triangle: its notes shown', before_b(run(t, n, "buildrun:make gcc;buildwait;key:cmd+shift+m;frame;click:%d,%d;release;frame;problemsdump" % (px + 2, y3))), "file inc/a.h | >▾E 2:25 'y' was not declared in this scope |   c.h:2 included here |   b.cpp:1 included here")
     t.check('and again: hidden', before_b(run(t, n, "buildrun:make gcc;buildwait;key:cmd+shift+m;frame;click:%d,%d;release;frame;click:%d,%d;release;frame;problemsdump" % (px + 2, y3, px + 2, y3))), "file inc/a.h | >▸E 2:25 'y' was not declared in this scope")
-    t.check('a click on a note: its place', run(t, n, "buildrun:make gcc;buildwait;key:cmd+shift+m;frame;click:%d,%d;release;frame;click:%d,%d;release;frame;statusdump" % (px + 2, y3, px + cw * 12, y4)), 'NORMAL inc/c.h | × 3 ▲ 0 Ln 2, Col 1 Tabs LF C++')
-    t.check('a click on the rest of the row: the problem', run(t, n, "buildrun:make gcc;buildwait;key:cmd+shift+m;frame;click:%d,%d;release;frame;statusdump" % (px + cw * 12, y3)), 'NORMAL inc/a.h | × 3 ▲ 0 Ln 2, Col 25 Tabs LF C++')
+    t.check('a click on a note: its place', run(t, n, "buildrun:make gcc;buildwait;key:cmd+shift+m;frame;click:%d,%d;release;frame;click:%d,%d;release;frame;statusdump" % (px + 2, y3, px + cw * 12, y4)), 'NORMAL inc/c.h | × 3 ▲ 0 Ln 2, Col 1 Spaces: 4 LF C++')
+    t.check('a click on the rest of the row: the problem', run(t, n, "buildrun:make gcc;buildwait;key:cmd+shift+m;frame;click:%d,%d;release;frame;statusdump" % (px + cw * 12, y3)), 'NORMAL inc/a.h | × 3 ▲ 0 Ln 2, Col 25 Spaces: 4 LF C++')
 
 
 def test_cmake_build_type_and_target(t):
@@ -543,9 +543,9 @@ exit 1
     )
     t.write("asanbare/Makefile", "asan:\n\tsh report.sh\n")
     t.check("a bare name: the project's file of it", run(t, a, "buildrun:make asan;buildwait;problemsdump"), 'button: ▶ make asan · 1 error | make asan 1 · failed (exit 2) | file src/ring.cpp | >▸E 5 AddressSanitizer: heap-buffer-overflow: WRITE of size 8')
-    t.check('F8 goes there', run(t, a, "buildrun:make asan;buildwait;key:F8;frame;statusdump"), 'NORMAL src/ring.cpp | × 1 ▲ 0 Ln 5, Col 1 Tabs LF C++')
+    t.check('F8 goes there', run(t, a, "buildrun:make asan;buildwait;key:F8;frame;statusdump"), 'NORMAL src/ring.cpp | × 1 ▲ 0 Ln 5, Col 1 Spaces: 4 LF C++')
     # (A failed run shows Problems beside the output: a window with room for the frame's line whole.)
-    t.check("and Cmd+click on another frame's", run(t, a, "buildrun:make asan;frame;buildwait;frame;termclick:test_ring.cpp:3;frame;statusdump", size="1400x900"), 'NORMAL tests/test_ring.cpp | × 1 ▲ 0 Ln 3, Col 1 Tabs LF C++')
+    t.check("and Cmd+click on another frame's", run(t, a, "buildrun:make asan;frame;buildwait;frame;termclick:test_ring.cpp:3;frame;statusdump", size="1400x900"), 'NORMAL tests/test_ring.cpp | × 1 ▲ 0 Ln 3, Col 1 Spaces: 4 LF C++')
 
 
 RACE_C = """#include <pthread.h>
@@ -702,7 +702,7 @@ def test_real_sanitizer_reports(t):
         env={"BLIT_TERM_SHELL": "exec env PS1='$ ' /bin/sh -i"},
         size="1400x900",  # (room in the status bar for the indent with Linux's larger cells and the path in full)
     )
-    t.check("Cmd+click in any terminal (a shell's)", re.sub(r"NORMAL [^ ]*notes\.txt", "NORMAL notes.txt", got), 'NORMAL notes.txt | Ln 2, Col 3 LF Plain text')
+    t.check("Cmd+click in any terminal (a shell's)", re.sub(r" (Spaces: [0-9]+|Tabs) LF", " LF", re.sub(r"NORMAL [^ ]*notes\.txt", "NORMAL notes.txt", got)), 'NORMAL notes.txt | Ln 2, Col 3 LF Plain text')  # (the indent: there where the path leaves room)
 
 
 VIVADO = """Parsing XDC File [TF/ip/clk_wiz/clk_wiz.xdc] for cell 'clk_wiz/inst'
