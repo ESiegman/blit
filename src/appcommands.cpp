@@ -454,6 +454,7 @@ void App::commands_create() {
     own("Show the language servers", {}, [this] { lsp_servers_show(); });
     own("Show a language server's log\xE2\x80\xA6", {}, [this] { lsp_servers_choose(); });
     own("Show the files the language servers could not read", {}, [this] { index_failures_show(); });
+    own("Reveal in the file manager", {}, [this] { reveal_in_file_manager(pane_->doc->ed.path); });
     own("Open a man page\xE2\x80\xA6", {}, [this] {
         find_choose(kFindInput, "Man page", {}, [this](const std::string& name) { man_open(name); });
     });

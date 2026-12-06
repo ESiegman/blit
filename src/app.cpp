@@ -276,10 +276,18 @@ bool App::init(std::string* err) {
     // may be where there is none (over ssh): SDL's driver without one.
     if (offscreen) SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy");
 #endif
+    // Its name for the desktop: Wayland's app_id and X11's WM_CLASS are
+    // "blit" (blit.desktop's: a tiling window manager's rules, the dock's
+    // icon), and its frame is the window manager's own (server-side
+    // decorations, which SDL asks for through xdg-decoration unless it is
+    // told to prefer drawing them itself with libdecor).
     {  // (what blit asks of the network, kept across runs: Show the network log)
         std::string ignored;
         if (fs_mkdirs(cache_dir(), &ignored)) net_log_file(cache_dir() + "/network.log");
     }
+    SDL_SetAppMetadata("blit", nullptr, "blit");
+    SDL_SetHint(SDL_HINT_APP_ID, "blit");
+    SDL_SetHint(SDL_HINT_VIDEO_WAYLAND_PREFER_LIBDECOR, "0");
     if (!SDL_Init(SDL_INIT_VIDEO)) {
         *err = std::string("SDL failed to start: ") + SDL_GetError();
         return false;

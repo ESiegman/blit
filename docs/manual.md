@@ -867,6 +867,11 @@ the target it runs on, each a menu; Build, Run, Debug and Stop (Run is the
 project has one that is set up); Search everywhere (Cmd+K); and buttons that
 show or hide the side panel and the bottom panel, and open Settings.
 
+On Linux the window's Wayland app_id and X11 class are `blit` (as
+`blit.desktop` names it, for a window manager's rules and the dock's icon),
+and its frame is the window manager's own (server-side decorations) where
+there is one.
+
 **The left strip** has the side panel's tools: Project, Targets, Git,
 Problems, Build, Debug, Tests and Profile, each with its count or lamp
 (Git's changed files, Problems' errors). A click shows that tool in the
@@ -2703,7 +2708,10 @@ of file has its icon, and the file in front is picked out. Click a file to
 open it in a tab (or go to the tab it already has); click a folder to open
 or close it. A right click offers New file, New folder, Rename, Move to
 Trash, Make it the project folder, Go to the parent folder, Choose a
-folder…, Refresh and Extract to…, each with its key.
+folder…, Refresh, Extract to… and Reveal in the file manager (the Finder on
+macOS; elsewhere the file manager's own way of showing a file in its
+folder, else the folder opened), each with its key. "Reveal in the file
+manager" (`\ fr`) in the command search does it for the file in front.
 A new name is typed right in the tree: Enter keeps it, Esc gives up.
 
 The working directory starts as the project the open file belongs to: the

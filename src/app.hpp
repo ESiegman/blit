@@ -2418,6 +2418,8 @@ private:
     void lsp_servers_choose();
     std::string index_failures_text();
     void index_failures_show();
+    // The file (or folder) shown in the system's file manager.
+    void reveal_in_file_manager(const std::string& path);
     // The instance socket's scripts (blit --remote-*): a command run, Lua
     // run, the state as JSON.
     std::string remote_state_json();

@@ -2,17 +2,23 @@
 // keys' conflict report), what it is doing and how much memory it holds
 // (the self-diagnostics view), and what it has asked of the network.
 #include <SDL3/SDL.h>
+
+#include <fcntl.h>
+#include <spawn.h>
+#include <sys/wait.h>
 #include <unistd.h>
 #if defined(__APPLE__)
 #include <mach/mach.h>
 #endif
 
 #include <algorithm>
+#include <cerrno>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <ctime>
 #include <set>
+#include <thread>
 
 #include "app.hpp"
 #include "applua.hpp"
@@ -24,8 +30,11 @@
 #include "notify.hpp"
 #include "projenv.hpp"
 #include "remote.hpp"
+#include "spawn.hpp"
 #include "trust.hpp"
 #include "utf8.hpp"
+
+extern char** environ;
 
 namespace blit {
 
@@ -782,6 +791,67 @@ std::string App::index_failures_text() {
 }
 
 void App::index_failures_show() { text_tab("Files not read", index_failures_text()); }
+
+// ---------------------------------------------------------------- the file manager
+
+namespace {
+
+// A program run, its output thrown away, waited for; its exit status (-1: not started).
+int run_quiet(const std::vector<std::string>& argv) {
+    std::vector<char*> args;
+    for (const std::string& a : argv) args.push_back(const_cast<char*>(a.c_str()));
+    args.push_back(nullptr);
+    posix_spawn_file_actions_t fa;
+    posix_spawn_file_actions_init(&fa);
+    for (const int fd : {0, 1, 2}) posix_spawn_file_actions_addopen(&fa, fd, "/dev/null", fd == 0 ? O_RDONLY : O_WRONLY, 0);
+    posix_spawnattr_t attr;
+    spawn_attr_init(&attr);
+    pid_t pid = 0;
+    int st = -1;
+    if (posix_spawnp(&pid, args[0], &fa, &attr, args.data(), environ) == 0) {
+        while (::waitpid(pid, &st, 0) < 0 && errno == EINTR) {
+        }
+        st = WIFEXITED(st) ? WEXITSTATUS(st) : -1;
+    }
+    posix_spawnattr_destroy(&attr);
+    posix_spawn_file_actions_destroy(&fa);
+    return st;
+}
+
+std::string file_uri(const std::string& path) {
+    std::string out = "file://";
+    for (const unsigned char c : path) {
+        if (std::isalnum(c) || std::strchr("/-_.~", c)) out += static_cast<char>(c);
+        else {
+            char b[4];
+            std::snprintf(b, sizeof b, "%%%02X", c);
+            out += b;
+        }
+    }
+    return out;
+}
+
+}  // namespace
+
+// The file chosen in the system's file manager: macOS's Finder (open -R);
+// elsewhere the file manager's own D-Bus call that shows a file in its
+// folder (FileManager1.ShowItems), else its folder opened (xdg-open).
+void App::reveal_in_file_manager(const std::string& path) {
+    if (path.empty()) return notify("No file to show", 1);
+    if (is_remote(path)) return notify("That is on another machine: the file manager here cannot show it", 1);
+    const std::string full = full_path(path);
+#if defined(__APPLE__)
+    std::thread([full] { run_quiet({"open", "-R", full}); }).detach();
+#else
+    std::thread([full] {
+        const std::string uri = "['" + file_uri(full) + "']";
+        if (run_quiet({"gdbus", "call", "--session", "--dest", "org.freedesktop.FileManager1", "--object-path", "/org/freedesktop/FileManager1", "--method",
+                       "org.freedesktop.FileManager1.ShowItems", uri, ""}) == 0)
+            return;
+        run_quiet({"xdg-open", fs_kind(full) == 2 ? full : parent_of(full)});
+    }).detach();
+#endif
+}
 
 // ---------------------------------------------------------------- layouts by name
 
