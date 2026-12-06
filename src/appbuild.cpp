@@ -239,6 +239,7 @@ void App::build_layout(int w, FrameDesc& fd) {
 bool App::build_mouse_down(const SDL_MouseButtonEvent& b) { return buildui_->builds.build_mouse_down(b, static_cast<int>(b.x * density_), static_cast<int>(b.y * density_)); }
 
 std::string App::build_label() const { return buildui_->builds.build_label(px_w_); }
+std::string App::build_activity() const { return buildui_->builds.build_activity(px_w_); }
 
 std::string App::build_progress_dump() { return buildui_->builds.build_progress_dump(px_w_); }
 

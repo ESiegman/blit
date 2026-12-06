@@ -1153,7 +1153,9 @@ void App::prof_do(u32 row) {
         case ProfUi::kProgram: {
             // The box that opens files, choosing a program (on another machine too: ssh://).
             const std::string* root = panel_root();
-            std::string start = u.program.empty() ? (root ? *root : default_workdir()) + "/" : u.program;
+            // (From the program shown: the one chosen, else the build's.)
+            const std::string shown = prof_program();
+            std::string start = shown.empty() ? (root ? *root : default_workdir()) + "/" : shown;
             if (const char* home = SDL_getenv("HOME"); home && *home && start.starts_with(home)) start = "~" + start.substr(std::strlen(home));
             find_choose(kFindOpen, "Program", start, [this](const std::string& path) {
                 ProfUi& v = *profui_;

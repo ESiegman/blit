@@ -242,6 +242,12 @@ void App::serial_board() {
     std::string host, there;
     split_remote(build_root(), &host, &there);  // (a board on another machine: its port opened there, by blit's agent)
     if (b.port.empty() && b.probe.empty()) return notify(c->name + "'s board has no serial port", 1);
+    // (A boot ROM's serial number is the chip's, not a port's: the board's
+    // console is on another device, chosen in the picker.)
+    if (b.port.empty() && (b.probe_kind == "dfu" || b.probe_usb == "0483:df11")) {
+        notify(c->name + "'s board is reached through its DFU boot ROM, which has no serial port: choose its console's port");
+        return serial_dock_show(true);
+    }
     if (Doc* d = open_on(term_serials(), b.probe, b.port, host)) {
         Pane* p = nullptr;
         size_t i = 0;

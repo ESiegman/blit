@@ -10,6 +10,7 @@
 //   - Run: a task for each of its executables (F5 debugs them);
 //   - the Build tab's Target row: its targets, read from the answer.
 #include <algorithm>
+#include <cstring>
 #include <map>
 #include <mutex>
 
@@ -143,6 +144,62 @@ void clangd_fallback_flags(LspServer* s, const std::vector<std::string>& flags) 
 
 }  // namespace
 
+namespace {
+
+// A compile database's commands without the flags GCC has and clangd does
+// not ("Unknown argument" errors on every file): "" when it has none.
+std::string db_without_gcc_flags(const std::string& text) {
+    static const char* const kGccOnly[] = {"-fcallgraph-info", "-fno-tree-switch-conversion", "-fstrict-volatile-bitfields", "-mlongcalls",
+                                           "-fanalyzer", "-fconserve-stack", "-fno-allow-store-data-races", "-fcond-mismatch", "-fno-tree-loop-distribute-patterns",
+                                           "-mtext-section-literals", "-fno-shrink-wrap", "-fipa-pta"};
+    if (std::ranges::none_of(kGccOnly, [&](const char* f) { return text.find(f) != std::string::npos; })) return {};
+    std::string out;
+    out.reserve(text.size());
+    size_t i = 0;
+    while (i < text.size()) {
+        bool cut = false;
+        // (A flag starts after a space or a quote: in "command" a word, in "arguments" a string of its own.)
+        if ((text[i] == '-') && i > 0 && (text[i - 1] == ' ' || text[i - 1] == '"'))
+            for (const char* f : kGccOnly) {
+                const size_t n = std::strlen(f);
+                if (text.compare(i, n, f) != 0) continue;
+                size_t e = i + n;
+                if (e < text.size() && text[e] != ' ' && text[e] != '"' && text[e] != '=') continue;  // (another flag that starts so)
+                while (e < text.size() && text[e] != ' ' && text[e] != '"') ++e;
+                if (text[i - 1] == '"' && e < text.size() && text[e] == '"') {  // an argument of its own: it, its comma and what is after it go
+                    size_t after = e + 1;
+                    while (after < text.size() && (text[after] == ' ' || text[after] == '\n')) ++after;
+                    if (after < text.size() && text[after] == ',') {
+                        ++after;
+                        while (after < text.size() && (text[after] == ' ' || text[after] == '\n')) ++after;
+                        if (after < text.size() && text[after] == '"') {
+                            out.pop_back();  // (its opening quote)
+                            i = after;
+                            cut = true;
+                            break;
+                        }
+                    }
+                    if (after < text.size() && text[after] == ']') {  // the last of its list: the comma before it goes
+                        out.pop_back();
+                        while (!out.empty() && (out.back() == ' ' || out.back() == '\n')) out.pop_back();
+                        if (!out.empty() && out.back() == ',') out.pop_back();
+                        i = e + 1;
+                        cut = true;
+                    }
+                    break;
+                }
+                if (!out.empty() && out.back() == ' ') out.pop_back();  // a word: it and the space before it
+                i = e;
+                cut = true;
+                break;
+            }
+        if (!cut) out += text[i++];
+    }
+    return out == text ? std::string() : out;
+}
+
+}  // namespace
+
 // clangd for the working folder's project: its active configuration's
 // commands (--compile-commands-dir), and --query-driver for the compilers
 // in them (a cross compiler's own headers and target, which clangd does not
@@ -164,8 +221,12 @@ void App::cmake_server_args(LspServer* s) {
     const bool has_driver = std::ranges::any_of(s->command, [](const std::string& w) { return w.starts_with("--query-driver"); });
     if (!db.empty() && !has_db) {
         std::string dir = db, text, had, err;
-        if (!stub.empty() && fs_read(db + "/compile_commands.json", &text, 256u << 20)) {
-            const std::string without = hip_db_without_rocm(text, stub);
+        if (fs_read(db + "/compile_commands.json", &text, 256u << 20)) {
+            // (A copy clangd reads, where the build's is not as clangd takes
+            // it: HIP's without ROCm, and GCC's own flags clangd calls errors
+            // on line 1 of every file, as a firmware's -fcallgraph-info.)
+            std::string without = stub.empty() ? std::string() : hip_db_without_rocm(text, stub);
+            if (std::string clean = db_without_gcc_flags(without.empty() ? text : without); !clean.empty()) without = std::move(clean);
             dir = cache_dir() + "/cmake-hip/" + std::to_string(std::hash<std::string>{}(db));
             if (without.empty()) dir = db;
             else if (!fs_read(dir + "/compile_commands.json", &had, 256u << 20) || had != without)

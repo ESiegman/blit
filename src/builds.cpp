@@ -283,7 +283,7 @@ struct Builds::State {
         bool lasting = false, running = true, stopped = false;
         int status = -1;
         std::string missing;  // (as last_missing)
-        u64 started_ns = 0;
+        u64 started_ns = 0, ended_ns = 0;
         i64 started_at = 0;  // (the clock's time, in seconds: for the files it wrote)
         bool timing = false;  // its output gave an FPGA's timing (nextpnr's, Vivado's): what it came to is read as it ends
     };
@@ -1190,6 +1190,7 @@ void Builds::build_ended(u64 doc, int status, const std::string& missing) {
     // a notification of the system's.
     if (State::Run* r = u.run_of(doc); r && r->running) {
         r->running = false;
+        r->ended_ns = now_ns();
         r->status = status;
         r->missing = missing;
         ++c_.prob_gen;  // (its heading in the Problems tab says how it went; one that failed with no problem found has one now)
@@ -2153,6 +2154,29 @@ std::string Builds::build_label(int window_w) const {
             }
     }
     return label;
+}
+
+std::string Builds::build_activity(int window_w) const {
+    const State& u = *s_;
+    const State::Run* r = u.run_of(u.doc);
+    if (u.running || !r || r->running) return build_label(window_w);
+    // (The task that ran, not the one chosen now: a Test run is not "Build".)
+    std::string label = "\xE2\x96\xB6 " + fit_text(r->name, 24);
+    const bool failed = r->status != 0 && !r->stopped;
+    if (r->errors) label += " \xC2\xB7 " + std::to_string(r->errors) + (r->errors == 1 ? " error" : " errors");
+    else if (r->stopped) label += " \xC2\xB7 Stopped";
+    else if (failed) label += " \xC2\xB7 failed (" + (r->missing.empty() ? ended_words(r->status) : r->missing.substr(0, r->missing.find(" on "))) + ")";
+    if (!r->errors && r->warnings) label += (failed || r->stopped ? ", " : " \xC2\xB7 ") + std::to_string(r->warnings) + (r->warnings == 1 ? " warning" : " warnings");
+    if (failed || r->stopped || r->errors) return label;
+    // (What it came to, as the Run button says it ("Flashed 3.6 KB in 6.5 s"),
+    // else how long it took.)
+    if (!u.summary.empty()) return label + (r->warnings ? ", " : " \xC2\xB7 ") + u.summary;
+    char took[48];
+    const double s = r->ended_ns > r->started_ns ? static_cast<double>(r->ended_ns - r->started_ns) * 1e-9 : 0;
+    if (s < 60) std::snprintf(took, sizeof took, "Done in %.1f s", s);
+    else std::snprintf(took, sizeof took, "Done in %d min %02d s", static_cast<int>(s) / 60, static_cast<int>(s) % 60);
+    (void)window_w;
+    return label + (r->warnings ? ", " : " \xC2\xB7 ") + took;
 }
 
 // At the window's top right, at the end of the tab bar there: the task

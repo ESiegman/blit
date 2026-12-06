@@ -585,8 +585,11 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
     button(UiIcon::kPanelBottom, kHBottom, c.muted, dock_pane() != nullptr, true, "Show or hide the bottom panel  " + command_keys("Show or hide the terminal"));
     button(UiIcon::kSidebar, kHPanel, c.muted, panel_px() > 0, true, "Show or hide the side panel  " + command_keys("Show or hide the side panel"));
     r -= pt(8);
+    // (Its keys as they work where the keyboard is: in a terminal Cmd+K
+    // clears it, as a Mac's terminals do, and Cmd+Shift+K is the search's.)
+    const std::string search_keys = command_keys("Search everywhere", pane_ && pane_->doc && pane_->doc->term && !panel_has_keyboard() ? 1 : 0);
     if (search_w == 0) {
-        button(UiIcon::kSearch, kHSearch, c.muted, false, true, "Search everywhere  " + command_keys("Search everywhere"), 15);
+        button(UiIcon::kSearch, kHSearch, c.muted, false, true, "Search everywhere  " + search_keys, 15);
         r -= pt(12);
     } else {
         const int fw = search_w;
@@ -594,7 +597,7 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
         const bool hot = hovered(kHSearch);
         ui.frame(r, by, fw, bh, hot ? c.faint : c.line, c.field, pt(7), std::max(1, pt(1)));
         ui.icon(UiIcon::kSearch, r + pt(9), by + (bh - pt(13)) / 2, pt(13), c.muted);
-        const std::string keys = command_keys("Search everywhere");
+        const std::string& keys = search_keys;
         const int kw = keys.empty() ? 0 : ui.text_w(keys, small_pt);
         ui.text(r + pt(28), by, bh, "Search everywhere", title_pt, c.muted, false, fw - pt(36) - kw);
         if (!keys.empty()) ui.text_end(r + fw - pt(9), by, bh, keys, small_pt, c.faint);
@@ -644,7 +647,7 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
         if (aw > pt(160)) {
             const int ax = left_end + (r - left_end - aw) / 2;
             ui.frame(ax, by, aw, bh, c.line, c.field, pt(7), std::max(1, pt(1)));
-            std::string label = build_label();
+            std::string label = build_activity();
             const bool busy_now = running;
             for (const char* lead : {"\xE2\x96\xB6 ", "\xE2\x96\xA0 "})
                 if (label.starts_with(lead)) label.erase(0, std::strlen(lead));
@@ -653,8 +656,9 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
             if (busy_now) what = "Running", how = label;
             else if (dot != std::string::npos) what = label.substr(0, dot), how = label.substr(dot + 4);
             else what = label.empty() ? std::string("Ready") : label, how = label.empty() ? std::string() : "Ready";
-            if (const std::string failed = lab_failed_note(); !busy_now && !failed.empty()) what = "Build failed", how = failed;  // (Problems has come forward: a click there too)
-            const bool bad = how.find("error") != std::string::npos || how.find("failed") != std::string::npos || what == "Build failed";
+            bool failed_run = false;
+            if (const std::string failed = lab_failed_note(); !busy_now && !failed.empty()) what = (what.empty() || what == "Ready" ? std::string("Build") : what) + " failed", how = failed, failed_run = true;  // (Problems has come forward: a click there too)
+            const bool bad = how.find("error") != std::string::npos || how.find("failed") != std::string::npos || failed_run;
             const bool warn = !bad && how.find("warning") != std::string::npos;
             // Its lamp, a small square: dark while idle, the signal colour while
             // something runs, red when it failed, amber with warnings.
@@ -664,7 +668,7 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
             tx += pt(18);
             const int ww = ui.text(tx, by, bh, what, small_pt + 0.5f, c.text, true, aw / 2);
             if (!how.empty()) ui.text(tx + ww + pt(8), by, bh, how, small_pt + 0.5f, c.muted, false, ax + aw - pt(10) - (tx + ww + pt(8)));
-            spot(ax, by, ax + aw, by + bh, kHActivity, 0, what == "Build failed" ? "Show the problems" : "Show the Build window");
+            spot(ax, by, ax + aw, by + bh, kHActivity, 0, failed_run ? "Show the problems" : "Show the Build window");
             // While it runs, a thin bar along the field's foot.
             if (busy_now) {
                 const double t = static_cast<double>(now_ns() % 1'600'000'000ull) / 1.6e9;

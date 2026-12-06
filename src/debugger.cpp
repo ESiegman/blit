@@ -2134,6 +2134,26 @@ void Debugger::debug_start() {
         host_.redraw();
         return;
     }
+    // (A MATLAB file in front, and nothing chosen: MATLAB's own debugger, on
+    // that file, as a run configuration of it would; never a native
+    // debugger on a .m. With no MATLAB here, said so.)
+    if (const Front f = host_.front(); u.program.empty() && u.from.empty() && f.file && f.ed && f.ed->path.ends_with(".m") && !is_remote(f.ed->path)) {
+        std::string text;
+        fs_read(f.ed->path, &text, 4096);
+        if (m_file_is_matlab(std::string_view(text).substr(0, text.find('\n')))) {
+            const std::string program = matlab_program();
+            if (program.empty()) return host_.notify("No MATLAB on this machine to debug " + f.ed->path.substr(f.ed->path.find_last_of('/') + 1) + " with", 1);
+            const std::string dir = f.ed->path.substr(0, f.ed->path.find_last_of('/'));
+            const std::string name = f.ed->path.substr(dir.size() + 1, f.ed->path.size() - dir.size() - 3);
+            BuildTask rc;
+            rc.name = name + ".m";
+            rc.program = program;
+            std::string q = "'";
+            for (const char c : dir) q += c == '\'' ? std::string("''") : std::string(1, c);
+            rc.matlab = "cd(" + q + "'); " + name;
+            return debug_matlab(rc);
+        }
+    }
     if (u.program.empty() && u.from.empty())  // (none chosen: the program the folder's build made, if it has made one)
         if (std::string made = host_.build_program(); !made.empty()) {
             u.program = std::move(made);
@@ -3318,6 +3338,12 @@ void Debugger::debug_begin(const std::string& request, const std::string& args_i
                            if (!f["filter"].str().empty())
                                v.filters.push_back({std::string(f["filter"].str()), std::string(f["label"].str().empty() ? f["filter"].str() : f["label"].str()), f["default"].boolean(),
                                                     f["supportsCondition"].boolean()});
+                       // (A test debugged under pytest: the exception pytest catches
+                       // to report is stopped at where the test's code raised it,
+                       // as debugpy's "User Uncaught Exceptions" has it, unless chosen otherwise.)
+                       if (!v.python.empty() && arguments.find("pytest") != std::string::npos)
+                           for (State::Filter& f : v.filters)
+                               if (f.id == "userUnhandled") f.on = true;
                        v.can_restart = c["supportsRestartRequest"].boolean();
                        // What it is told to do, as this debugger takes it (which it is
                        // has been said by now: native() says so before it starts it),
@@ -5147,8 +5173,12 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
         }
     }
     if (!u.output.empty() || !u.partial.empty()) {
+        // (Its last lines: the whole of it, a test runner's report say, is
+        // the Console's, at the window's foot, where it has the room.)
         heading("Output", 0);
-        const size_t from = u.output.size() > 200 ? u.output.size() - 200 : 0;
+        constexpr size_t kLast = 8;
+        const size_t from = u.output.size() > kLast ? u.output.size() - kLast : 0;
+        if (from) add(State::kNone, 0, std::to_string(from) + (from == 1 ? " line" : " lines") + " before these: all of it in the Console", ink::kMuted);
         for (size_t i = from; i < u.output.size(); ++i) add(State::kNone, 0, u.output[i]);
         if (!u.partial.empty()) add(State::kNone, 0, u.partial);
     }

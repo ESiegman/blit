@@ -202,6 +202,8 @@ public:
     void build_panel_click(int row, int col, const SDL_MouseButtonEvent& b);
     bool build_panel_key(const SDL_KeyboardEvent& k);
     std::string build_label(int window_w) const;
+    // The toolbar's activity field: the task that ran last, as it ended ("Run app · Done in 1.3 s"), or what runs now.
+    std::string build_activity(int window_w) const;
     void build_measure(int window_w, int bar, bool start_shown);
     int build_reserve() const;
     void build_layout(int w, int bar, FrameDesc& fd);

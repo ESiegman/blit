@@ -375,7 +375,12 @@ void python(Look& c) {
     } else if (!package.empty() && fs_kind(c.root + "/" + package + "/__main__.py") == 1)
         runs = "-m " + sh_quote(package);
     const bool tests = c.dir("tests") || c.dir("test") || c.file("conftest.py") || c.file("pytest.ini") || pyproject.find("pytest") != std::string::npos;
-    if (c.file("uv.lock") || pyproject.find("uv_build") != std::string::npos || pyproject.find("[tool.uv") != std::string::npos) {
+    // (uv's, by its lock or its settings; or by dependency groups (PEP 735),
+    // which uv installs and an older pip does not, where no other tool's
+    // settings are.)
+    const bool groups = pyproject.find("[dependency-groups]") != std::string::npos && pyproject.find("[tool.poetry") == std::string::npos &&
+                        pyproject.find("[tool.pdm") == std::string::npos && pyproject.find("[tool.hatch.envs") == std::string::npos && !c.file("pixi.toml");
+    if (c.file("uv.lock") || pyproject.find("uv_build") != std::string::npos || pyproject.find("[tool.uv") != std::string::npos || groups) {
         if (!runs.empty()) c.add("Run", env + "uv run python " + runs, true);
         if (tests) c.add("Test", "uv run pytest", runs.empty());
         c.add("Sync", "uv sync", runs.empty() && !tests);

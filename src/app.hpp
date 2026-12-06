@@ -1565,6 +1565,7 @@ private:
     std::string session_dump();
     std::string session_text(const std::string& extra = {});  // (extra: lines before the splits')
     void session_apply(Session& st);
+    void session_leave(const std::string& was, const std::string& now);  // the last folder's tabs closed (another folder with no session of its own)
     void panel_session(bool* open, std::string* tab, int* cols) const;  // (apppanel.cpp)
     void panel_session_set(bool open, const std::string& tab, int cols);
     std::string build_chosen() const;  // (appbuild.cpp) the Run button's task
@@ -2509,6 +2510,7 @@ private:
     // Those problems as the Problems tab heads them (BuildGroup).
     const std::vector<BuildGroup>& build_groups();
     std::string build_label() const;  // the Run button's words
+    std::string build_activity() const;  // the toolbar's activity field's: the last run's, as it ended
     // The last run, if it failed and its output gave no error: its exit
     // code (0: not so); and what to say of the first open run that did so
     // ("" for none).
@@ -2892,7 +2894,7 @@ public:  // (the leader's menu and the card painters ask these from outside the 
     bool command_exists(std::string_view title) const;
 
 private:
-    std::string command_keys(std::string_view title);  // its first chord, as macOS writes it ("" if none)
+    std::string command_keys(std::string_view title, size_t which = 0);  // its first chord (or its `which`th, else its last), as macOS writes it ("" if none)
 
     // Scripts in Lua (applua.cpp): init.lua, plugins, and what they set up.
     struct ScriptUi;

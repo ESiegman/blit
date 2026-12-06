@@ -436,6 +436,7 @@ bool App::project_open(const std::string& path) {
     panel_set_workdir(dir);
     recent_add(dir, true);
     if (same) return false;
+    const std::string was = u.folder;
     u.folder = dir;
     pins_.clear();  // (the last folder's: kept in its session)
     std::erase_if(uses_, [&](const auto& kv) { return !kv.first.starts_with(dir + "/"); });
@@ -450,7 +451,12 @@ bool App::project_open(const std::string& path) {
     const auto wrote = u.wrote.find(dir);
     const std::string text = wrote != u.wrote.end() ? wrote->second : read_file(session_file(u.dir, dir));
     Session st;
-    if (text.empty() || !st.parse(text, dir)) return false;
+    if (text.empty() || !st.parse(text, dir)) {
+        // (None for it: the last folder's files go, kept in its session, as
+        // another folder's session would have them go; what must stay stays.)
+        if (!was.empty() && !restoring_) session_leave(was, dir);
+        return false;
+    }
     session_apply(st);
     snap_restore(st);
     return true;
@@ -691,6 +697,29 @@ bool must_stay(const Doc& d) {
 }
 
 }  // namespace
+
+// The tabs of files in the folder left (and not in the one come to) closed,
+// but those that must stay.
+void App::session_leave(const std::string& was, const std::string& now) {
+    std::vector<u64> go;
+    for (const std::unique_ptr<Pane>& p : panes_)
+        for (const std::shared_ptr<Doc>& d : p->docs) {
+            const std::string full = d->ed.path.empty() || !d->title.empty() ? std::string() : full_path(d->ed.path);
+            if (full.empty() || must_stay(*d) || !full.starts_with(was + "/") || full.starts_with(now + "/")) continue;
+            if (std::ranges::find(go, d->id) == go.end()) go.push_back(d->id);
+        }
+    Pane* const keep = pane_;
+    for (const u64 id : go) {
+        Pane* p = nullptr;
+        size_t i = 0;
+        while (find_doc(id, &p, &i)) {  // (each split that shows it)
+            pane_ = p;
+            if (!tab_close(i, true)) break;
+        }
+    }
+    pane_ = std::ranges::any_of(panes_, [&](const std::unique_ptr<Pane>& q) { return q.get() == keep; }) ? keep : panes_.empty() ? nullptr : panes_.front().get();
+    dirty_ = true;
+}
 
 // The window as the session has it. A tab already open that the session
 // has is taken as it is (its changes, its undo, its view); one that must
