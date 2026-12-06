@@ -204,7 +204,7 @@ def test_formatting_and_actions_by_role(t):
     t.check("the actions of both, the file's own server's first", got(t, "diagwait;key:Down;key:Down;key:alt+Return;lspwait;finddump", init="besideroles"),
             "pick [] 8 : >Replace WARN with NOTE (c) Make it capitals (c) Add a comment above (c) Not now (c) (it never is) Replace WARN with NOTE (lint) Make it capitals (lint)")
     t.check("Vim's gra lists the actions too (Neovim's key)", got(t, "diagwait;text:j;text:j;text:g;text:r;text:a;lspwait;finddump", init="vim"), "pick [] 4 : >Replace WARN with NOTE Make it capitals Add a comment above Not now (it never is)")
-    t.check("one from the server beside it, filled in when chosen: by that server", got(t, "diagwait;key:Down;key:Down;key:End;key:Left;key:Left;key:Left;key:Left;key:alt+Return;lspwait;key:Down;key:Down;key:Down;key:Return;lspwait;lsptext", init="besideroles"), "int shared = 1; // ERROR / call(1,   2, 3);    / WARN SHARED_lint   / ")
+    t.check("one from the server beside it, filled in when chosen: by that server", got(t, "diagwait;key:Down;key:Down;key:End;key:Left;key:Left;key:Left;key:Left;key:alt+Return;lspwait;text:capitals lint;key:Return;lspwait;lsptext", init="besideroles"), "int shared = 1; // ERROR / call(1,   2, 3);    / WARN SHARED_lint   / ")
     g, said = run(t, "diagwait;key:Down;key:Down;key:alt+Return;lspwait;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Return;lspwait;lsptext", init="besideroles")
     t.check("a command from the server beside it: run by it, its edit asked for by it", g, "int shared = 1; // ERROR / call(1,   2, 3);    / // lint / WARN shared   / ")
     g, said = run(t, "diagwait;key:alt+shift+F;lspwait;lsptext", init="besidenofmt")
@@ -218,12 +218,12 @@ def test_navigation_by_role(t):
     P = t.path("proj")
     e = P + "/e.cpp"
     t.check("hover: from the server beside it", got(t, "diagwait;key:Down;key:End;key:Left;key:Left;key:cmd+I;lspwait;frame;hoverdump:text", e, init="besidenav"), "int one /  / About one: see the docs. (nav)")
-    t.check("a definition: from it", got(t, "diagwait;key:Down;key:End;key:Left;key:Left;key:F12;lspwait;statusdump", e, init="besidenav"), "e.cpp | Ln 1, Col 5 Tabs LF C++ · fakec + fakenav")
+    t.check("a definition: from it", got(t, "diagwait;key:Down;key:End;key:Left;key:Left;key:F12;lspwait;statusdump", e, init="besidenav"), "e.cpp | Ln 1, Col 5 Spaces: 4 LF C++ · fakec + fakenav")
     t.check("the outline: from it (the server's, its functions' parentheses)", got(t, "diagwait;command:Show the file's outline;lspwait;finddump", P + "/src/app.cpp", init="besidenav"),
             "pick [] 3 : >Widget  · struct   draw()  · method total()  · function")
     t.check("with none for navigation: the syntax tree's", got(t, "diagwait;command:Show the file's outline;lspwait;finddump", P + "/src/app.cpp", init="besidenone"),
             "pick [] 3 : >Widget  · struct   draw  · method total  · function")
-    t.check("a server beside it not for navigation: not asked", got(t, "diagwait;key:Down;key:End;key:Left;key:Left;key:F12;lspwait;statusdump", e, init="besidenone"), "e.cpp | Ln 2, Col 13 Tabs LF C++ · fakec + fakenav")
+    t.check("a server beside it not for navigation: not asked", got(t, "diagwait;key:Down;key:End;key:Left;key:Left;key:F12;lspwait;statusdump", e, init="besidenone"), "e.cpp | Ln 2, Col 13 Spaces: 4 LF C++ · fakec + fakenav")
 
 
 def test_completion_without_a_server(t):
@@ -244,7 +244,9 @@ def test_completion_without_a_server(t):
         return [l for l in out if not l.startswith("blit: ")][-1] if out else ""
     t.check("three letters typed: the words that match, the nearest first, a snippet", comp("key:%s;text:pla;frame;compdump" % TEXT_END), "plain | planet  a planet | planks")
     t.check("the list drawn, though no server is open", comp("key:%s;text:pla;frame;popupsdump" % TEXT_END) != "popups 0", True)
-    t.check("Return: the word put in", comp("key:%s;text:pla;frame;key:Return;lsptext" % TEXT_END), "plain words and planks / wordy / plain")
+    t.check("Tab: the word put in", comp("key:%s;text:pla;frame;key:Tab;lsptext" % TEXT_END), "plain words and planks / wordy / plain")
+    t.check("Return: a new line, the file's own words offered as one types left", comp("key:%s;text:pla;frame;key:Return;lsptext" % TEXT_END), "plain words and planks / wordy / pla / ")
+    t.check("Return after going to one in the list: that one", comp("key:%s;text:pla;frame;key:Down;key:Up;key:Return;lsptext" % TEXT_END), "plain words and planks / wordy / plain")
     t.check("the snippet: put in with its stops", comp("key:%s;text:plan;frame;key:Return;text:mars;key:Tab;text:!;lsptext" % TEXT_END), "plain words and planks / wordy / planet(mars)!")
     t.check("Ctrl+Space with one letter", comp("key:%s;text:w;key:ctrl+space;frame;compdump" % TEXT_END), "wordy | words")
     t.check("the other open files' words, with their names", comp("open:%s/x.tcl;open:%s;key:%s;text:pla;frame;compdump" % (P, w, TEXT_END)), "plain | planet  a planet | planks | plaintive  x.tcl")
@@ -258,12 +260,12 @@ def test_the_status_bar(t):
     # The status bar: the server of the tab in front, and its problems.
     setup(t)
     P = t.path("proj")
-    t.check("the status bar names the tab's server, and counts its problems", got(t, "frame;statusdump"), "a.cpp | × 1 ▲ 1 Ln 1, Col 1 Tabs LF C++ · fakec")
-    t.check("a tab on no server: none named", got(t, "open:%s/notes.txt;lspsettle;frame;statusdump" % P), "notes.txt | Ln 1, Col 1 Tabs LF Plain text")
-    t.check("and back: its server and its problems at once", got(t, "open:%s/notes.txt;lspsettle;open:%s/a.cpp;frame;statusdump" % (P, P)), "a.cpp | × 1 ▲ 1 Ln 1, Col 1 Tabs LF C++ · fakec")
-    t.check("a problem both the build and the server found: counted once", got(t, "buildrun:make twice;buildwait;lspsettle;frame;statusdump"), "a.cpp | × 2 ▲ 1 Ln 1, Col 1 Tabs LF C++ · fakec")
-    t.check("clangd indexing: how far it has got, beside its name", got(t, "diagwait;frame;statusdump", init="indexlong"), "a.cpp | × 1 ▲ 1 Ln 1, Col 1 Tabs LF C++ · clangd (indexing 1/2)")
-    t.check("and nothing once it has finished", got(t, "lspwait:indexed;frame;statusdump", init="index0"), "a.cpp | × 1 ▲ 1 Ln 1, Col 1 Tabs LF C++ · clangd")
+    t.check("the status bar names the tab's server, and counts its problems", got(t, "frame;statusdump"), "a.cpp | × 1 ▲ 1 Ln 1, Col 1 Spaces: 4 LF C++ · fakec")
+    t.check("a tab on no server: none named", got(t, "open:%s/notes.txt;lspsettle;frame;statusdump" % P), "notes.txt | Ln 1, Col 1 Spaces: 4 LF Plain text")
+    t.check("and back: its server and its problems at once", got(t, "open:%s/notes.txt;lspsettle;open:%s/a.cpp;frame;statusdump" % (P, P)), "a.cpp | × 1 ▲ 1 Ln 1, Col 1 Spaces: 4 LF C++ · fakec")
+    t.check("a problem both the build and the server found: counted once", got(t, "buildrun:make twice;buildwait;lspsettle;frame;statusdump"), "a.cpp | × 2 ▲ 1 Ln 1, Col 1 Spaces: 4 LF C++ · fakec")
+    t.check("clangd indexing: how far it has got, beside its name", got(t, "diagwait;frame;statusdump", init="indexlong"), "a.cpp | × 1 ▲ 1 Ln 1, Col 1 Spaces: 4 LF C++ · clangd (indexing 1/2)")
+    t.check("and nothing once it has finished", got(t, "lspwait:indexed;frame;statusdump", init="index0"), "a.cpp | × 1 ▲ 1 Ln 1, Col 1 Spaces: 4 LF C++ · clangd")
 
 
 def test_problems_for_the_whole_project(t):
@@ -284,7 +286,7 @@ def test_problems_for_the_whole_project(t):
     r = P + "/r.cpp"
     t.check("a problem with related places: a triangle, shut", got(t, "diagwait;key:cmd+shift+m;key:Down;problemsdump", r), "button: ▶ make | file 2 | file r.cpp | H 1 text:4406ec36b4e58055 | >▸E 2 No matching function for call to 'g'")
     t.check("opened: its related place, further in", got(t, "diagwait;key:cmd+shift+m;key:Down;key:Right;key:Down;problemsdump", r), "button: ▶ make | file 2 | file r.cpp | H 1 text:4406ec36b4e58055 | ▾E 2 No matching function for call to 'g' | >  1:6 Candidate function not viable: requires 0 arguments, but 1 was provided")
-    t.check("Enter on it: there", got(t, "diagwait;key:cmd+shift+m;key:Down;key:Right;key:Down;key:Return;frame;statusdump", r), "r.cpp | × 1 ▲ 0 Ln 1, Col 6 Tabs LF C++ · fakec")
+    t.check("Enter on it: there", got(t, "diagwait;key:cmd+shift+m;key:Down;key:Right;key:Down;key:Return;frame;statusdump", r), "r.cpp | × 1 ▲ 0 Ln 1, Col 6 Spaces: 4 LF C++ · fakec")
     g = got(t, "diagwait;key:Down;key:Home;%s;key:cmd+I;lspwait;frame;hoverdump:text" % right(14), r)
     t.check("and in the hover, under its message (as clangd puts it in the message to a client that does not take them)", g.split(" /  / int NOVIABLE")[0], "error: No matching function for call to 'g' / r.cpp:1:6: Candidate function not viable: requires 0 arguments, but 1 was provided / clang ovl_no_viable_function_in_call")
 
@@ -494,15 +496,17 @@ def test_code_actions(t):
     setup(t)
     t.check("Option+Enter lists the actions here, a fix first", got(t, "diagwait;key:Down;key:Down;key:alt+Return;lspwait;finddump"), "pick [] 4 : >Replace WARN with NOTE Make it capitals Add a comment above Not now (it never is)")
     t.check("a fix makes its edit", got(t, "diagwait;key:Down;key:Down;key:alt+Return;lspwait;key:Return;lsptext"), "int shared = 1; // ERROR / call(1,   2, 3);    / NOTE shared   / ")
-    on_name = "key:Down;key:Down;key:End;key:Left;key:Left;key:Left;key:Left"
-    t.check("on a name, without a problem: what can be done to it", got(t, on_name + ";key:alt+Return;lspwait;finddump"), "pick [] 3 : >Make it capitals Add a comment above Not now (it never is)")
-    t.check("one the server fills in when chosen", got(t, on_name + ";key:alt+Return;lspwait;key:Return;lspwait;lsptext"), "int shared = 1; // ERROR / call(1,   2, 3);    / WARN SHARED   / ")
+    on_name = "diagwait;key:Down;key:Down;key:End;key:Left;key:Left;key:Left;key:Left"
+    # (On a name, not on its line's problem: the problem's fix as well, as
+    # its "(fix available)" says, then what can be done to the name.)
+    t.check("on a name, beside its line's problem: its fix, then what can be done to the name", got(t, on_name + ";key:alt+Return;lspwait;finddump"), "pick [] 4 : >Replace WARN with NOTE Make it capitals Add a comment above Not now (it never is)")
+    t.check("one the server fills in when chosen", got(t, on_name + ";key:alt+Return;lspwait;key:Down;key:Return;lspwait;lsptext"), "int shared = 1; // ERROR / call(1,   2, 3);    / WARN SHARED   / ")
     g, said = run(t, "diagwait;key:Down;key:Down;key:alt+Return;lspwait;key:Down;key:Down;key:Return;lspwait;lsptext")
     t.check("a command, whose edit the server asks for", g + " / " + said, "int shared = 1; // ERROR / call(1,   2, 3);    / // fake / WARN shared   /  / blit: Add a comment above")
     g, said = run(t, "diagwait;key:Down;key:Down;key:alt+Return;lspwait;key:Down;key:Down;key:Down;key:Return;lspwait;lsptext")
     t.check("one that cannot be used says why", g + " / " + said, "int shared = 1; // ERROR / call(1,   2, 3);    / WARN shared   /  / blit: Not now: it never is")
     t.check("typed in while a slow server finds them: none can be used, and each says why", got(t, "diagwait;key:Down;key:Down;key:alt+Return;key:End;text:z;lspwait;finddump", init="late"), "pick [] 4 : >Replace WARN with NOTE (the text changed meanwhile) Make it capitals (the text changed meanwhile) Add a comment above (the text changed meanwhile) Not now (it never is)")
-    g, said = run(t, on_name + ";key:alt+Return;lspwait;key:Return;key:Home;text:z;lspwait;lsptext", init="late")
+    g, said = run(t, on_name + ";key:alt+Return;lspwait;key:Down;key:Return;key:Home;text:z;lspwait;lsptext", init="late")
     t.check("or while one is filled in: it is not made", g + " / " + said, "int shared = 1; // ERROR / call(1,   2, 3);    / zWARN shared   /  / blit: Make it capitals: the text changed meanwhile")
 
 
@@ -956,7 +960,7 @@ def test_client_commands(t):
     got_, _ = lens("lensclick:0;frame;key:Down;key:Return;lspwait;frame;lsptext")
     t.check("one chosen: the command it names run with its value", got_[-1] if got_ else "", "// chose {\"n\":2} / int x; / PICK here / ")
     got_, _ = lens("lensclick:1;frame;statusdump")
-    t.check("slang.showLocation: there", got_[-1] if got_ else "", "pick.cpp | Ln 1, Col 5 Tabs LF C++ \u00b7 fakec")
+    t.check("slang.showLocation: there", got_[-1] if got_ else "", "pick.cpp | Ln 1, Col 5 Spaces: 4 LF C++ \u00b7 fakec")
     got_, _ = lens("command:Run a language server command…;frame;finddump")
     t.check("Run a language server command…: the server's commands", got_[-1] if got_ else "", "pick [] 5 : >fake.comment fake.chosen fake.places fake.echo fake.show")
     got_, _ = lens("command:Run a language server command…;text:fake.places;findwait;key:Return;frame;key:Return;lspwait;frame;finddump")
@@ -964,9 +968,9 @@ def test_client_commands(t):
     _, said = lens("command:Run a language server command…;text:fake.echo;findwait;key:Return;frame;text:\"hi\", 3;key:Return;lspwait;frame")
     t.check("one whose answer is something else: said", said[-1] if said else "", "blit: fake.echo: [\"hi\",3]")
     got_, _ = lens("command:Run a language server command\u2026;text:fake.show;findwait;key:Return;frame;key:Return;lspwait;frame;statusdump")
-    t.check("a server asking for a place to be shown (window/showDocument): there", got_[-1] if got_ else "", "pick.cpp | Ln 2, Col 3 Tabs LF C++ \u00b7 fakec")
+    t.check("a server asking for a place to be shown (window/showDocument): there", got_[-1] if got_ else "", "pick.cpp | Ln 2, Col 3 Spaces: 4 LF C++ \u00b7 fakec")
     got_, _ = lens("command:Run a language server command\u2026;text:fake.show;findwait;key:Return;frame;key:Return;lspwait;frame;statusdump", text="int x;\n\u00e9PICK here\n")
-    t.check("its column in UTF-16 units, as the server counts", got_[-1] if got_ else "", "pick.cpp | Ln 2, Col 3 Tabs LF C++ \u00b7 fakec")
+    t.check("its column in UTF-16 units, as the server counts", got_[-1] if got_ else "", "pick.cpp | Ln 2, Col 3 Spaces: 4 LF C++ \u00b7 fakec")
 
 
 def test_slang_server_file_list(t):

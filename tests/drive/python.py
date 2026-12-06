@@ -212,7 +212,7 @@ def test_chosen_from_the_status_bar(t):
         t,
         "the list: the project's venvs among them; one chosen",
         got,
-        "blit: Looking for Pythons… ;; >Automatic Python 3.91.0 · zqenv · @/p/zqenv/bin/python Python 3.92.0 · zqpin · @/p/zqpin/bin/python Python 3.99.1 · .venv · @/p/.venv/bin/python ;; src/a.py | Python 3.91 (chosen) Ln 1, Col 1 Spaces: 4 LF Python",
+        "blit: Looking for Pythons… ;; >✓ Automatic: .venv 3.99.1 Python 3.91.0 · zqenv · @/p/zqenv/bin/python Python 3.92.0 · zqpin · @/p/zqpin/bin/python Python 3.99.1 · .venv · @/p/.venv/bin/python ;; src/a.py | Python 3.91 (chosen) Ln 1, Col 1 Spaces: 4 LF Python",
     )
     check(t, "kept in the project's session", join(l.replace(t.dir, "@") for l in sessions(t)), "python\t@/p\t@/p/zqenv/bin/python")
     got = run(t, "frame;pywait;frame;statusdump;statusclick:Python 3.91;pywait;text:Automatic;key:Return;pywait;frame;statusdump;quit", P, init=kept, keep=lambda l: not l.startswith("blit: "))

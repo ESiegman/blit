@@ -126,6 +126,7 @@ public:
     void add_var(WaveView& v, u32 var);
     static i64 chosen_var(const WaveView& v);
     static u64 change_key(const WaveView& v);
+    void read_if_changed(WaveView& v);  // a dump changed on disk read again, its tab on show or not (the source's values are of it)
     static bool value_at_cursor(const WaveView& v, u32 var, std::string* out);
     static bool bits_at_cursor(const WaveView& v, u32 var, std::string* out);
     // The rows on show over the view (or the stretch chosen with v) as

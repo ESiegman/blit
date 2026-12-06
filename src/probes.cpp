@@ -448,13 +448,10 @@ bool board_set_probe(std::string& text, std::string_view config, const ProbeRow&
     bool ok = probe.empty() ? remove_member(t, board, "probe") : set_member(t, board, "probe", probe);
     const size_t serial = member_at(t, board, "serial");
     if (serial != std::string::npos && t[serial] == '{') {  // (its baud, or whatever else it has, kept)
-        ok = ok && (row.port.empty() ? remove_member(t, serial, "port") : set_member(t, serial, "port", quoted(row.port)));
-        // (Nothing left in it: it goes.)
-        std::vector<Item> left;
-        size_t end = 0;
-        if (ok && items_of(t, serial, &left, &end) && left.empty()) ok = remove_member(t, board, "serial");
+        // (A device with no port of its own, as a DFU boot ROM: the port
+        // written there kept, the board's console through another cable.)
+        if (!row.port.empty()) ok = ok && set_member(t, serial, "port", quoted(row.port));
     } else if (row.port.empty()) {
-        ok = ok && remove_member(t, board, "serial");
     } else {
         ok = ok && set_member(t, board, "serial", "{\"port\": " + quoted(row.port) + "}");
     }

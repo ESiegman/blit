@@ -1076,6 +1076,10 @@ void WaveTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
     }
 }
 
+void WaveTabs::read_if_changed(WaveView& v) {
+    if (v.changed) impl_->again(v, false);
+}
+
 void WaveTabs::Impl::layout(WaveView& v, int x, int y, int w, int h, FrameDesc& fd, std::vector<WaveTileJob>& want, std::vector<WaveTileJob>& later) {
     const TabLooks lk = host.looks();
     Font& font = *lk.font;
@@ -2413,7 +2417,13 @@ WaveTabs::GoTime WaveTabs::go_time(WaveView& v, const TextPlace& time) {
         std::shared_lock lock(v.wave->mu);
         const Wave& w = *v.wave;
         if (!w.time_of(time.digits, time.frac, time.unit, time.mult, time.exp, &t)) return GoTime::kNotHere;  // (a time with a unit, in a capture's samples: the click is a click)
-        if ((w.done || w.settled) && (t < w.start || t > w.end)) {  // (read to its end, or to where it has got, followed)
+        // (Just past the end, as a simulation's failure is: Verilator writes a
+        // step as the next begins, so the step $stop or $fatal ends in never
+        // is. The cursor at the end, and that said.)
+        if (w.done && t > w.end && w.end > w.start && t - w.end <= std::max<u64>(1, (w.end - w.start) / 10)) {
+            impl_->host.notify("The dump ends " + exact_text(w, t - w.end) + " before " + exact_text(w, t) + ": its last step, where it stopped, was not written (the cursor is at its end)");
+            t = w.end;
+        } else if ((w.done || w.settled) && (t < w.start || t > w.end)) {  // (read to its end, or to where it has got, followed)
             impl_->host.notify(exact_text(w, t) + " is not in " + leaf_of(v.path) + " (" + exact_text(w, w.start) + " to " + exact_text(w, w.end) + ")");
             return GoTime::kSaid;
         }

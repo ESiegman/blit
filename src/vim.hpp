@@ -541,6 +541,7 @@ private:
     char cmd_kind_ = ':';
     std::string cmd_;
     bool cmd_selected_ = false;  // what is on it is selected: typing takes its place
+    bool cmd_ctrl_r_ = false;     // <C-r> typed on it: the next key names what goes in (a register, <C-w> the word at the cursor)
     u64 cmd_origin_ = 0;  // where the cursor was when a search began
     // What the bottom line says. An error ("E486: Pattern not found") is
     // kept as well, until the application takes it for :messages.

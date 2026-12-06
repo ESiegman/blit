@@ -12,6 +12,7 @@
 #include <mutex>
 #include <thread>
 #include <unordered_map>
+#include <unordered_set>
 
 #include "app.hpp"
 #include "spell.hpp"
@@ -23,6 +24,7 @@ struct SpellWork {
     struct Ask {
         u64 doc = 0, tag = 0;
         std::vector<std::pair<u64, std::string>> words;  // where each starts, and it
+        std::unordered_set<std::string> code;             // (the names of the code on show, lowercased, the project's and the file's: words of its own, not misspelt)
     };
     struct Answer {
         u64 doc = 0, tag = 0;
@@ -56,8 +58,13 @@ struct SpellWork {
                 Answer out{a.doc, a.tag, {}};
                 if (ready == 1)
                     for (const auto& [at, w] : a.words) {
+                        if (!a.code.empty()) {
+                            std::string low(w);
+                            for (char& c : low) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                            if (a.code.contains(low)) continue;
+                        }
                         auto it = known.find(w);
-                        if (it == known.end()) it = known.emplace(w, spell_ok(w)).first;
+                        if (it == known.end()) it = known.emplace(w, spell_ok(w) || spell_technical(w) || spell_british(w)).first;
                         if (!it->second) out.wrong.emplace_back(at, static_cast<u32>(w.size()));
                     }
                 {
@@ -109,10 +116,17 @@ enum Prose : u8 { kProseNone, kProseCode, kProseMarkdown, kProseAll };
 
 // A document whose words are checked when it is in front: a file's own
 // text (not a terminal's, a picture's, a preview's, ...).
-bool spell_checkable(const Doc& d) { return !d.read_only && !d.term && !d.prof && !d.md && !d.image && !d.pdf && !d.table && !d.ed.path.empty(); }
+// (Never what blit wrote itself: a listing, a report, in its cache.)
+bool spell_checkable(const Doc& d) {
+    static const std::string cache = cache_dir() + "/";
+    return !d.read_only && !d.term && !d.prof && !d.md && !d.image && !d.pdf && !d.table && !d.ed.path.empty() && !d.ed.path.starts_with(cache);
+}
 
+// In code, its comments and its documentation (a docstring): prose. Not
+// its strings, which are names, paths, keys and messages to a program
+// (an include's <cmath>, a JSON key, a format) far more often than words.
 bool prose_style(Prose kind, std::string_view name) {
-    if (kind == kProseCode) return name.starts_with("comment") || (name.starts_with("string") && !name.starts_with("string.special"));
+    if (kind == kProseCode) return name.starts_with("comment") || name.starts_with("string.documentation") || name.starts_with("string.doc");
     return !(name.find("raw") != std::string_view::npos || name.find("url") != std::string_view::npos || name.find("link") != std::string_view::npos ||
              name.starts_with("punctuation") || name.starts_with("label"));
 }
@@ -164,7 +178,9 @@ void App::spell_marks(FrameDesc& fd) {
                 size_t m = hl.empty() ? 0 : hl.upper(s);
                 u8 st = m && !hl.empty() ? hl.style[m - 1] : 0;
                 size_t run = std::string::npos;
+                std::vector<std::pair<size_t, size_t>> runs;  // (the line's prose, [a0, a1))
                 auto words = [&](size_t a0, size_t a1) {
+                    runs.emplace_back(a0, a1);
                     for (const auto& [o, n] : spell_words(std::string_view(text).substr(a0, a1 - a0))) a.words.emplace_back(s + a0 + o, text.substr(a0 + o, n));
                 };
                 bool ticked = false;  // (Markdown: inside `code`, which is not prose whatever its colour)
@@ -179,6 +195,37 @@ void App::spell_marks(FrameDesc& fd) {
                         run = std::string::npos;
                     }
                 }
+                // (The code's own names on the line, for its comments to use:
+                // a comment naming vecstat, or median_of's parts, is right.)
+                if (kind == kProseCode)
+                    for (size_t i = 0, r = 0; i < text.size();) {
+                        while (r < runs.size() && runs[r].second <= i) ++r;
+                        if (r < runs.size() && runs[r].first <= i) {  // (prose: not the code's names)
+                            i = runs[r].second;
+                            continue;
+                        }
+                        if (!(std::isalpha(static_cast<unsigned char>(text[i])) || text[i] == '_')) {
+                            ++i;
+                            continue;
+                        }
+                        size_t j = i;
+                        while (j < text.size() && (std::isalnum(static_cast<unsigned char>(text[j])) || text[j] == '_')) ++j;
+                        std::string name = text.substr(i, j - i);
+                        for (char& c : name) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                        for (size_t from = 0; from <= name.size();) {  // (and each part of a snake_case name)
+                            const size_t us = std::min(name.find('_', from), name.size());
+                            if (us > from) a.code.insert(name.substr(from, us - from));
+                            from = us + 1;
+                        }
+                        a.code.insert(std::move(name));
+                        i = j;
+                    }
+            }
+            // (The project's name and the file's own.)
+            for (std::string n : {build_root().substr(build_root().find_last_of('/') + 1), d.ed.path.substr(d.ed.path.find_last_of('/') + 1)}) {
+                n = n.substr(0, n.find('.'));
+                for (char& c : n) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                if (!n.empty()) a.code.insert(n);
             }
             spell_work_->ask(std::move(a));
         }

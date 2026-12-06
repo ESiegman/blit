@@ -13,6 +13,7 @@
 // window of its own: scripted and benchmark runs neither read nor write
 // it, unless BLIT_RECENT_FILE names a file for them to use instead.
 #include <sys/stat.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <cctype>
@@ -787,12 +788,13 @@ void App::start_layout(FrameDesc& fd) {
         // what it is, the name in large letters (it is written small), the
         // keys, and last the oldest of what was opened lately.
         bool logo = font.has(0x2588) && font.has(0x2580) && font.has(0x2584);
-        bool tagline = true, hint = true;
+        bool tagline = true, hint = true, name = true;
         u32 recent_room = shown;
-        auto need = [&] { return (logo ? 3 : 1) + (tagline ? 2 : 0) + 1 + static_cast<u32>(actions) + (recent_room ? recent_room + 2 : 0); };
+        auto need = [&] { return (logo ? 3 : name ? 1 : 0) + (tagline ? 2 : 0) + 1 + static_cast<u32>(actions) + (recent_room ? recent_room + 2 : 0); };
         u32 room = rows > 6 ? rows - 6 : 0;  // (below the tabs and a blank row; above a blank row, the keys and a blank row)
         if (need() > room) tagline = false;
         if (need() > room) logo = false;
+        if (need() > room) name = false;  // (the window's title says it: the keys are worth more)
         if (need() > room) hint = false, room = rows > 4 ? rows - 4 : 0;
         while (need() > room && recent_room > 0) --recent_room;
         if (ui_ && studio_on()) recent_room = shown;  // (the studio frame's page lays them out itself: all kept, for their keys)
@@ -809,7 +811,7 @@ void App::start_layout(FrameDesc& fd) {
             centred(r++, "█   █ ▀ ▄█▄", ink::kAccent);  // █   █ ▀ ▄█▄
             centred(r++, "█▀▄ █ █  █ ", ink::kAccent);    // █▀▄ █ █  █
             centred(r++, "█▄▀ █ █  █▄", ink::kAccent);  // █▄▀ █ █  █▄
-        } else {
+        } else if (name) {
             centred(r++, "blit", ink::kAccentStrong);
         }
         if (tagline) {
@@ -869,8 +871,10 @@ void App::start_layout(FrameDesc& fd) {
             ++r;
         }
         if (hint) {  // the keys, as many as there is room for
-            static constexpr Hint hints[] = {{"Enter", "open"}, {"j k", "move"}, {"Ctrl+Tab", "new project"}};
-            put_hints(s.box, font, rows - 2, s.left, fit_hints(hints, s.width, font));
+            static constexpr Hint hints[] = {{"Enter", "open"}, {"j k", "move"}, {"1-9", "a recent one"}, {"Ctrl+Tab", "new project"}};
+            std::vector<Hint> some(std::begin(hints), std::end(hints));
+            if (!recent_room) some.erase(some.begin() + 2);
+            put_hints(s.box, font, rows - 2, s.left, fit_hints(some, s.width, font));
         }
     }
     if (s.page == 0 && s.box.cols == cols && !s.items.empty() && (rebuilt || s.lit_sel != s.sel || s.lit_hover != s.hover)) {  // the lit rows: the one chosen, the one under the mouse
@@ -1191,9 +1195,15 @@ void App::project_page(bool on) {
             for (const auto& [k, d] : project_defaults(s.kinds[i].fields)) v.try_emplace(k, d);
         }
         if (s.where.empty()) {
+            // (The folder blit was started in, where that is one of the
+            // user's and no repository's own: a folder to make projects in.
+            // Else ~/Dev, else home.)
             const char* home = SDL_getenv("HOME");
             const std::string h = home && *home ? home : "/";
-            s.where = fs_kind(h + "/Dev") == 2 ? h + "/Dev" : h;
+            char here[4096];
+            const std::string cwd = ::getcwd(here, sizeof here) ? here : "";
+            if (h != "/" && cwd.starts_with(h + "/") && fs_kind(cwd) == 2 && fs_kind(cwd + "/.git") == 0) s.where = cwd;
+            else s.where = fs_kind(h + "/Dev") == 2 ? h + "/Dev" : h;
         }
         // (A name already made into a project there: not offered again; and
         // the form opens at its first row, the kind.)

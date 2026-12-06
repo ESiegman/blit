@@ -46,6 +46,10 @@ std::string cmake_compile_db(const CmakeModel& m);
 // (appcmake.cpp).
 std::string cmake_active(const std::string& root);
 void cmake_active_set(const std::string& root, const std::string& dir);
+// The Build tab's choices for a project, kept as its active folder is:
+// "type" (the build type), "target", "options" (-D... given to a configure).
+std::string cmake_choice(const std::string& root, const std::string& what);
+void cmake_choice_set(const std::string& root, const std::string& what, const std::string& value);
 std::string cmake_active_build(const std::string& root);  // (its whole path)
 // The build folder whose executables Run offers (its whole path): the
 // active one, else "build" when no configuration is chosen and the project

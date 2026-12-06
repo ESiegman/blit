@@ -83,6 +83,7 @@ struct BoardStreams {
     std::string server_words;         // put on the gdb server's command line (sh words, each with a space before it)
     std::string openocd_words;        // put on OpenOCD's (the Tcl port, in place of "disabled")
     std::string qemu_words;           // put on QEMU's
+    std::string qemu_serial = "none"; // QEMU's -serial: its first UART, to a tab of its own
     std::vector<std::string> after;   // gdb's commands once attached
     std::string pyocd_config;         // the YAML pyOCD is given (--config), "" none
     std::string pyocd_path;           // (and where it is written)

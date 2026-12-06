@@ -1885,11 +1885,13 @@ bool Remote::sample(u32 most, MachineSample* out, std::string* why) {
     return true;
 }
 
-std::string Remote::which(const std::string& program) {
+std::string Remote::which(const std::string& program, bool* answered) {
     Writer w;
     w.str(program);
     std::string a;
+    if (answered) *answered = false;
     if (!impl_->call(kWhich, w.b, &a)) return {};
+    if (answered) *answered = true;
     Reader r(a.data(), a.size());
     return r.str();
 }

@@ -222,6 +222,24 @@ void App::pane_beside(Pane* p, Pane* target, Edge edge) {
     dirty_ = true;
 }
 
+// Ctrl-W o and :only: the other splits go (not the terminals'), their
+// tabs joining the ones beside them until this split has them all.
+void App::split_only() {
+    Pane* const keep = pane_;
+    if (keep->floating || keep == dock_pane()) return;
+    for (size_t tries = panes_.size(); tries-- > 0;) {
+        Pane* other = nullptr;
+        for (const std::unique_ptr<Pane>& q : panes_)
+            if (q.get() != keep && q.get() != dock_pane() && !q->floating) other = q.get();
+        if (!other) break;
+        focus_pane(other);
+        split_close();
+    }
+    for (const std::unique_ptr<Pane>& q : panes_)
+        if (q.get() == keep) focus_pane(keep);
+    dirty_ = true;
+}
+
 // Cmd+Shift+W: the split with the keyboard goes. Its tabs join the split
 // beside it (the one that takes its room), in their order after that
 // split's own, the one that was in front staying in front; a new file
@@ -347,6 +365,34 @@ bool App::put_pane(std::unique_ptr<Pane>& p, Pane* target, Edge edge, float room
     split_room(raw, room);
     pick_theme();
     return true;
+}
+
+Pane* App::pane_under_all(std::unique_ptr<Pane>* away) {
+    if (!split_ || split_->pane || panes_.size() >= kMaxViews) return nullptr;
+    if (drag_->kind == kDragDivider) drag_->kind = kDragNone;
+    Pane* raw = nullptr;
+    if (away && *away) {
+        raw = away->get();
+        panes_.push_back(std::move(*away));
+    } else {
+        raw = add_pane();
+    }
+    auto old = std::make_unique<SplitNode>();
+    old->side_by_side = split_->side_by_side;
+    old->share = split_->share;
+    old->a = std::move(split_->a);
+    old->b = std::move(split_->b);
+    auto fresh = std::make_unique<SplitNode>();
+    fresh->pane = raw;
+    split_->side_by_side = false;
+    split_->share = 0.5f;
+    split_->a = std::move(old);
+    split_->b = std::move(fresh);
+    raw->cache_rev = ~0ull;
+    place_panes(px_w_, px_h_);
+    pick_theme();
+    dirty_ = true;
+    return raw;
 }
 
 void App::split_room(Pane* p, float room) {

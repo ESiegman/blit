@@ -232,7 +232,7 @@ def test_tasks(t):
     t.check("scripts: Run the file", run(t, "workdir:%s;frame;buildsettle;builddump" % P), "MATLAB: >Run the file")
     t.check("a buildfile: buildtool, the file, the tests", run(t, "workdir:%s;frame;buildsettle;builddump" % t.path("b")), "MATLAB: >Build Run the file Test")
     t.check("their commands", run(t, "workdir:%s;frame;buildsettle;%s" % (t.path("b"), tasks), n=3),
-            "Build = matlab -batch buildtool ;; Run the file = cd ${fileDirname} && matlab -batch '${fileBasenameNoExtension}; if exist(\"blit_figures\", \"file\"), blit_figures, end' ;; Test = matlab -batch 'assertSuccess(runtests('\\''IncludeSubfolders'\\'', true))'")
+            "Build = matlab -batch buildtool ;; Run the file = cd ${fileDirname} && matlab -batch '${fileBasenameNoExtension}; if exist(\"blit_figures\", \"file\"), blit_figures, end' ;; Test = matlab -batch 'r = runtests('\\''IncludeSubfolders'\\'', true); assert(~isempty(r), '\\''No tests ran: runtests found none (test*.m, *Test.m)'\\''); assertSuccess(r)'")
     t.check("Objective-C's .m files: none", run(t, "workdir:%s;frame;buildsettle;builddump" % t.path("o")), "nothing")
 
 
@@ -260,6 +260,37 @@ def test_figures(t):
     t.check("the run's figure, in the Plots tab", got, "1 plots >Figure 1: waves")
     helper = [os.path.join(r, f) for r, _, fs in os.walk(t.path("cache")) for f in fs if f == "blit_figures.m"]
     t.check("(blit_figures.m, written into blit's cache)", [h.replace(t.dir, "@") for h in helper], ["@/cache/matlab/blit_figures.m"])
+
+
+def test_kept_running(t):
+    # MATLAB kept running for the runs while a MATLAB file or project is
+    # open (MATLAB takes its time to start): started in the background, and
+    # a run of `matlab -batch` run in it once it is ready (or waited for while
+    # it starts), as it would be in a MATLAB of its own; none where nothing
+    # of MATLAB's is open, or when blit.opt.matlab.session is false; gone a
+    # while (BLIT_MATLAB_IDLE_MS) after the last MATLAB file is closed.
+    setup(t)
+    P = project(t)
+    os.makedirs(t.path("none"), exist_ok=True)
+    kept = {"BLIT_MATLAB_SESSION": None, "BLIT_MATLAB_IDLE_MS": "300", "FAKE_MATLAB_START": "1"}
+    def go(script, *files, init=None, n=1):
+        e = dict(kept, **({"BLIT_INIT": init} if init else {}))
+        out = [re.sub(r"^blit: ", "", l.replace(os.path.realpath(t.dir), "@").replace(t.dir, "@")) for l in t.once(script, *files, size="1400x800", env=e)]
+        return " ;; ".join(out[-n:])
+    t.check("a MATLAB file open: started, then ready; the run's problems as a MATLAB of its own would have them",
+            go("workdir:%s;frame;matlabdump;matlabwait;matlabdump;buildsettle;buildrun:Run the file;buildwait;problemsdump" % P, P + "/main.m", n=3),
+            "matlab: starting ;; matlab: ready ;; button: ▶ Run the file · 1 error | Run the file 2 · failed (exit 1) | file solve.m | >W 2 Solving slowly. | file +pkg/helper.m | E 2 Something went wrong in the helper.")
+    t.check("run in it, in the file's folder", logged(t), "kept @/p | main; if exist(\"blit_figures\", \"file\"), blit_figures, end | @/cache/matlab")
+    os.remove(t.path("matlab.log"))
+    got = go("workdir:%s;frame;buildsettle;buildrun:Run the file;buildwait;plotswait:1;frame;plotsdump" % P, P + "/waves.m")
+    t.check("a run while it starts: waits for it; its figures in the Plots tab", (got, logged(t).split(" | ")[0]), ("1 plots >Figure 1: waves", "kept @/p"))
+    t.check("the folder a MATLAB project, no file open: kept running too", go("workdir:%s;frame;buildsettle;frame;matlabdump" % P), "matlab: starting")
+    t.check("nothing of MATLAB's open: none", go("workdir:%s;frame;buildsettle;frame;matlabdump" % t.path("none")), "matlab: none")
+    off = t.write("off.lua", INIT + "blit.opt.matlab.session = false\n")
+    t.check("blit.opt.matlab.session = false: none", go("workdir:%s;frame;matlabdump" % P, P + "/main.m", init=off), "matlab: none (wanted)")
+    t.write("q/a.m", "x = 1;\n")
+    t.check("the last MATLAB file closed: gone a while after", go("workdir:%s;frame;matlabwait;matlabdump;key:cmd+w;frame;wait:600;frame;matlabdump" % t.path("none"), t.path("q/a.m"), n=2),
+            "matlab: ready ;; matlab: none")
 
 
 def test_run_configuration(t):

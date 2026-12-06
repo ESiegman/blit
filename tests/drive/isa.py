@@ -28,6 +28,11 @@ def isa_test(t):
     return b
 
 
+def once(t, script):
+    """t.once, without the notice of what is being compiled (the tab is empty till it is)."""
+    return [l for l in t.once(script) if not l.startswith("blit: Compiling ")]
+
+
 def fixture(t, name, folder):
     """A fixture of tests/gpu/isa with its folder written in."""
     with open(os.path.join(t.here, "gpu", "isa", name)) as f:
@@ -104,7 +109,7 @@ def fake_project(t, archs="--offload-arch=gfx90a,gfx942"):
 
 def test_the_isa_tab(t):
     fake_project(t)
-    got = t.once("workdir:%s;open:%s;command:Show the assembly beside the file;isadump" % (t.dir, t.path("kernels.hip")))
+    got = once(t, "workdir:%s;open:%s;command:Show the assembly beside the file;isadump" % (t.dir, t.path("kernels.hip")))
     t.check("the tab named for its file and architecture", got[0], "ISA: kernels.hip (gfx90a)")
     t.check("a kernel's heading with its resources", got[1], "_Z5saxpyifPKfPf:  ; @_Z5saxpyifPKfPf   ; VGPR 4 · SGPR 18 · LDS 0 B · scratch 0 · occ 16")
     t.check("then its instructions", got[2], "    s_load_b64 s[2:3], s[0:1], 0x0")
@@ -112,25 +117,25 @@ def test_the_isa_tab(t):
         words = f.read().split()
     t.check("compiled for the GPU alone, for the first architecture, the remarks asked for", [w for w in words if w.startswith("--cuda") or w.startswith("--offload") or w.startswith("-R")],
             ["--cuda-device-only", "--offload-arch=gfx90a", "-Rpass-analysis=kernel-resource-usage"])
-    got = t.once("workdir:%s;open:%s;command:Show the assembly beside the file;isadump;isalabels" % (t.dir, t.path("kernels.hip")))
+    got = once(t, "workdir:%s;open:%s;command:Show the assembly beside the file;isadump;isalabels" % (t.dir, t.path("kernels.hip")))
     t.check("the labels after the kernels' definitions in the file", got[-1], "9: VGPR 4 · SGPR 18 · LDS 0 B · scratch 0 · occ 16 | 14: VGPR 3 · SGPR 6 · LDS 1 KB · scratch 0 · occ 16")
-    got = t.once("workdir:%s;open:%s;command:Show the assembly beside the file;isadump;key:cmd+alt+Right;key:a;isadump" % (t.dir, t.path("kernels.hip")))
+    got = once(t, "workdir:%s;open:%s;command:Show the assembly beside the file;isadump;key:cmd+alt+Right;key:a;isadump" % (t.dir, t.path("kernels.hip")))
     t.check("a: the next architecture the command names", [l for l in got if l.startswith("ISA:")], ["ISA: kernels.hip (gfx90a)", "ISA: kernels.hip (gfx942)"])
     t.init(INIT + 'blit.opt.gpu.arch = "gfx1100"\n')
-    got = t.once("workdir:%s;open:%s;command:Show the assembly beside the file;isadump" % (t.dir, t.path("kernels.hip")))
+    got = once(t, "workdir:%s;open:%s;command:Show the assembly beside the file;isadump" % (t.dir, t.path("kernels.hip")))
     t.check("blit.opt.gpu.arch wins over the command's", got[0], "ISA: kernels.hip (gfx1100)")
 
 
 def test_no_architecture_named(t):
     fake_project(t, archs="")
-    got = t.once("workdir:%s;open:%s;command:Show the assembly beside the file;isadump" % (t.dir, t.path("kernels.hip")))
+    got = once(t, "workdir:%s;open:%s;command:Show the assembly beside the file;isadump" % (t.dir, t.path("kernels.hip")))
     t.check("the machine's own asked for (native), and no GPU said with what to do", got[:2], ["ISA: kernels.hip (native)", "No GPU found on %s to compile for: blit.opt.gpu.arch names one (gfx942, gfx1100, ...)" % t.machine])
 
 
 def test_samples_beside_the_instructions(t):
     fake_project(t)
     t.write("run_pc_sampling_stochastic.csv", fixture(t, "samples.csv", t.dir))
-    got = t.once("workdir:%s;profopen:%s;open:%s;command:Show the assembly beside the file;isadump" % (t.dir, t.path("run_pc_sampling_stochastic.csv"), t.path("kernels.hip")))
+    got = once(t, "workdir:%s;profopen:%s;open:%s;command:Show the assembly beside the file;isadump" % (t.dir, t.path("run_pc_sampling_stochastic.csv"), t.path("kernels.hip")))
     rows = [l for l in got if "│" in l]
     t.check("each sampled instruction's share, an eighth-block bar, issued and top stall before it", [l for l in rows if "%" in l.split("│")[0]], [
         " 12.5% ██     0%  waitcnt         │     s_load_b64 s[2:3], s[0:1], 0x0",
@@ -140,7 +145,7 @@ def test_samples_beside_the_instructions(t):
     ])
     t.check("the lines with none: blank columns", rows[0], " " * 34 + "│ _Z5saxpyifPKfPf:  ; @_Z5saxpyifPKfPf   ; VGPR 4 · SGPR 18 · LDS 0 B · scratch 0 · occ 16")
     script = "workdir:%s;profopen:%s;open:%s;command:Show the assembly beside the file;isadump;key:cmd+alt+Right;vim:gg;key:];key:s;isacursor;key:];key:s;isacursor;key:[;key:s;isacursor;key:shift+K" % (t.dir, t.path("run_pc_sampling_stochastic.csv"), t.path("kernels.hip"))
-    got = t.once(script)
+    got = once(t, script)
     k = next(i for i, l in enumerate(got) if l.startswith("blit: s_waitcnt"))
     t.check("]s the hottest, then the next hottest; [s back", got[k - 3 : k], ["    s_waitcnt vmcnt(0)", "    global_load_b32 v2, v[2:3], off", "    s_waitcnt vmcnt(0)"])
     t.check("K: the instruction's stalls, each reason's count and how many issued under it", got[k:], ["blit: s_waitcnt vmcnt(0): 4 samples, most stalled on waitcnt", "WAITCNT  3 (75%)", "ALU_DEPENDENCY  1 (25%)", "issued  0 of 4"])
@@ -153,7 +158,7 @@ def test_thread_trace_beside_the_instructions(t):
     fake_project(t)
     t.write("stats_ui_output_agent_1_dispatch_1.csv", fixture(t, "att-stats.csv", t.dir))
     opened = "workdir:%s;profopen:%s;open:%s;command:Show the assembly beside the file;isadump" % (t.dir, t.path("stats_ui_output_agent_1_dispatch_1.csv"), t.path("kernels.hip"))
-    got = t.once(opened)
+    got = once(t, opened)
     rows = [l for l in got if "\u2502" in l]
     t.check("each instruction's share of the cycles, and what most of them were", [l for l in rows if "%" in l.split("\u2502")[0]], [
         " 10.0% \u2588\u258b         stalled         \u2502     s_load_b64 s[2:3], s[0:1], 0x0",
@@ -161,11 +166,11 @@ def test_thread_trace_beside_the_instructions(t):
         " 60.0% \u2588\u2588\u2588\u2588       stalled         \u2502     s_waitcnt vmcnt(0)",
         " 10.0% \u2588\u258b                         \u2502     v_fmac_f32_e32 v3, s3, v2",
     ])
-    got = t.once(opened + ";key:cmd+alt+Right;vim:gg;key:];key:s;key:shift+K")
+    got = once(t, opened + ";key:cmd+alt+Right;vim:gg;key:];key:s;key:shift+K")
     t.check("K: in cycles", next(l for l in got if l.startswith("blit: s_waitcnt")), "blit: s_waitcnt vmcnt(0): 600 cycles, most of them stalled")
     # And an MI300X's (gfx942, rocprofv3 1.4.1: vadd, its source k.hip on the droplet).
     shutil.copy(os.path.join(t.here, "gpu", "isa", "mi300x-att-stats.csv"), t.path("stats_ui_output_agent_38380_dispatch_1.csv"))
-    got = t.once("profopen:%s;profdump" % t.path("stats_ui_output_agent_38380_dispatch_1.csv"))
+    got = once(t, "profopen:%s;profdump" % t.path("stats_ui_output_agent_38380_dispatch_1.csv"))
     t.check("an MI300X's thread trace, read as a profile of cycles", got[-1].split("; tab:")[0],
             "1 profiles; stats_ui_output_agent_38380_dispatch_1.csv (gpucycles) by rocprofv3 \u00b7 thread trace, 1 thread, over 10%: vadd@k.hip")
 
@@ -195,16 +200,16 @@ def test_a_program_with_a_real_clang(t):
     first = [l.split("--")[-1] for l in listed if "amdgcn" in l][0]
     other = "gfx90a" if first == "gfx1100" else "gfx1100"
     t.init(INIT)
-    got = t.once("workdir:%s;isaprogram:%s;isadump" % (t.dir, t.path("kernels.co")))
+    got = once(t, "workdir:%s;isaprogram:%s;isadump" % (t.dir, t.path("kernels.co")))
     t.check("a bundle's first GPU code object taken out and disassembled", got[0], "ISA: kernels.co (%s)" % first)
     t.check("its kernels' headings with the metadata's counts", [l.split(";")[0] + ";" + l.split(";")[1].split("·")[0] for l in got if l.startswith("_Z")], ["_Z5saxpyifPKfPf:   ; VGPR 4 ", "_Z4slowPfi:   ; VGPR 3 "] if first == "gfx1100" else [l.split(";")[0] + ";" + l.split(";")[1].split("·")[0] for l in got if l.startswith("_Z")])
     t.check("each kernel headed", [l.split(":")[0] for l in got if l.startswith("_Z")], ["_Z5saxpyifPKfPf", "_Z4slowPfi"])
-    got = t.once("workdir:%s;isaprogram:%s@%s;isadump" % (t.dir, t.path("kernels.co"), other))
+    got = once(t, "workdir:%s;isaprogram:%s@%s;isadump" % (t.dir, t.path("kernels.co"), other))
     t.check("another architecture's, asked for", got[0], "ISA: kernels.co (%s)" % other)
     t.check("each its own instructions (wave64's vcc on gfx90a, wave32's vcc_lo on gfx1100)", any("vcc_lo" in l for l in got), other == "gfx1100")
     # A device-only compile with the real compiler, from the project's database.
     t.write("build/compile_commands.json", '[{"directory": "%s", "command": "%s -x hip -nogpulib -nogpuinc --offload-arch=gfx1100 -O2 -c kernels.hip -o build/kernels.o", "file": "kernels.hip"}]\n' % (t.dir, clang))
-    got = t.once("workdir:%s;open:%s;command:Show the assembly beside the file;isadump;isalabels" % (t.dir, t.path("kernels.hip")))
+    got = once(t, "workdir:%s;open:%s;command:Show the assembly beside the file;isadump;isalabels" % (t.dir, t.path("kernels.hip")))
     t.check("clang's own ISA, headed with its resources", got[0:2], ["ISA: kernels.hip (gfx1100)", "_Z5saxpyifPKfPf:  ; @_Z5saxpyifPKfPf   ; VGPR 4 · SGPR 18 · LDS 0 B · scratch 0 · occ 16"])
     t.check("and its labels in the file", got[-1].split(" | ")[0].split(":")[0], "9")
 
@@ -304,12 +309,12 @@ def test_the_kernel_log_of_a_failed_run(t):
     t.env["PATH"] = t.path("bin") + os.pathsep + t.env.get("PATH", os.environ["PATH"])
     t.write("proj/Makefile", "app:\n\t@echo '%s'\n\t@exit 3\nsegv:\n\t@echo 'Segmentation fault'\n\t@exit 3\n" % FAULT)
     t.init(INIT)
-    got = t.once("workdir:%s;frame;buildrun:make app;buildwait;problemswait:GPU driver;buildproblemsdump" % t.path("proj"))
+    got = once(t, "workdir:%s;frame;buildrun:make app;buildwait;problemswait:GPU driver;buildproblemsdump" % t.path("proj"))
     t.check("the driver's telling line the problem's message, an error, each of its lines a note under it", re.sub(r"\+\d+\.\d s", "+S s", got[-1]),
             "E :1 [kernel log] GPU driver: amdgpu 0000:03:00.0: amdgpu: [gfxhub] page fault (src_id:0 ring:24 vmid:8)"
             " < +S s  amdgpu 0000:03:00.0: amdgpu: [gfxhub] page fault (src_id:0 ring:24 vmid:8) < +S s  amdgpu 0000:03:00.0: amdgpu: Faulty UTCL2 client ID: TCP (0x8)")
-    got = t.once("workdir:%s;frame;buildrun:make app;buildwait;problemswait:GPU driver;problemsdump" % t.path("proj"))
+    got = once(t, "workdir:%s;frame;buildrun:make app;buildwait;problemswait:GPU driver;problemsdump" % t.path("proj"))
     t.check("in the Problems tab: under the run, with no file to go to, its notes folded", got[-1],
             "button: \u25b6 make app \u00b7 1 error | make app 1 \u00b7 failed (exit 2) | no file | >\u25b8E GPU driver: amdgpu 0000:03:00.0: amdgpu: [gfxhub] page fault (src_id:0 ring:24 vmid:8)")
-    got = t.once("workdir:%s;frame;buildrun:make segv;buildwait;frame;frame;problemsdump" % t.path("proj"))
+    got = once(t, "workdir:%s;frame;buildrun:make segv;buildwait;frame;frame;problemsdump" % t.path("proj"))
     t.check("a failure that is not a GPU's: not looked for", "GPU driver" in " ".join(got), False)

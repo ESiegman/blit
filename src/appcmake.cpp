@@ -11,6 +11,8 @@
 //   - the Build tab's Target row: its targets, read from the answer.
 #include <algorithm>
 #include <cstring>
+#include <cctype>
+#include <cstdlib>
 #include <map>
 #include <mutex>
 
@@ -71,6 +73,9 @@ void cmake_active_set(const std::string& root, const std::string& dir) {
     save_active();
 }
 
+std::string cmake_choice(const std::string& root, const std::string& what) { return cmake_active(root + "\x1f" + what); }
+void cmake_choice_set(const std::string& root, const std::string& what, const std::string& value) { cmake_active_set(root + "\x1f" + what, value); }
+
 // The active build folder's whole path ("" if none is chosen).
 std::string cmake_active_build(const std::string& root) {
     const std::string dir = cmake_active(root);
@@ -84,6 +89,28 @@ std::string cmake_run_build(const std::string& root) {
     if (std::string active = cmake_active_build(root); !active.empty()) return active;
     if (fs_kind(root + "/CMakePresets.json") == 1 || fs_kind(root + "/CMakeUserPresets.json") == 1) return {};
     return fs_kind(root + "/build") == 2 ? root + "/build" : std::string();
+}
+
+std::vector<std::string> App::build_programs() {
+    std::vector<std::string> out;
+    const std::string root = build_root();
+    if (!root.empty() && !is_remote(root)) {
+        // (The active configuration's folder, else the usual ones.)
+        std::vector<std::string> builds{cmake_active_build(root)};
+        for (const char* b : {"build", "build/debug", "build/Debug"}) builds.push_back(root + "/" + b);
+        for (const std::string& b : builds) {
+            CmakeModel m;
+            std::string why;
+            if (b.empty() || !cmake_read(b, &m, &why)) continue;
+            for (const CmakeTarget& t : m.targets)
+                if (t.type == "EXECUTABLE")
+                    for (const std::string& a : t.artifacts)
+                        if (fs_kind(a) == 1 && std::ranges::find(out, a) == out.end()) out.push_back(a);
+            break;
+        }
+    }
+    if (const std::string made = build_program(); !made.empty() && std::ranges::find(out, made) == out.end()) out.insert(out.begin(), made);
+    return out;
 }
 
 // The compile_commands.json clangd is given for the project: the active
@@ -265,15 +292,40 @@ void App::cmake_choose() {
     if (!rootp) return notify("No folder open", 1);
     const std::string root = *rootp;
     if (fs_kind(root + "/CMakeLists.txt") != 1) return notify("Not a CMake project: no CMakeLists.txt in " + root, 1);
-    script_run({"cmake", "--list-presets"}, root, [this, root](int code, const std::string& out, const std::string&) {
-        struct Choice {
-            std::string shown, dir, configure;  // (configure: the Build tab's task that configures it)
-        };
-        std::vector<Choice> choices;
+    struct Choice {
+        std::string shown, dir, configure;  // (configure: the Build tab's task that configures it)
+    };
+    // (The list open at once, saying what it waits for, as cmake answers in
+    // a second or so: what is typed meanwhile is the list's.)
+    auto choices = std::make_shared<std::vector<Choice>>();
+    find_live_items("CMake configuration", [](const std::string&) {}, [this, root, choices](int i) {
+        if (i < 0 || static_cast<size_t>(i) > choices->size()) return;
+        if (static_cast<size_t>(i) == choices->size()) return cmake_new_config(root);  // (the last: a new one)
+        const Choice& c = (*choices)[static_cast<size_t>(i)];
+        if (c.dir.empty()) return notify("Its build folder is not known here (a binaryDir with $env{}): configure it with its task", 1);
+        cmake_active_set(root, c.dir);
+        const std::string build = root + "/" + c.dir;
+        std::string why;
+        if (!cmake_query(build, &why)) return notify("Cannot ask CMake about " + c.dir + ": " + why, 2);
+        CmakeModel m;
+        if (fs_kind(build + "/CMakeCache.txt") != 1 || !cmake_read(build, &m, &why)) {
+            notify("CMake configuration: " + c.dir + ", configured now so that CMake describes it");
+            // (Its task, or, the Build tab not having listed it yet, CMake's configure of it as it is.)
+            if (!build_run_named(c.configure)) build_command(root, "cmake -S . -B " + sh_word(c.dir), c.configure);
+        } else {
+            notify("CMake configuration: " + c.dir + (m.build_type.empty() ? "" : " (" + m.build_type + ")"));
+        }
+        build_changed();  // (its Run tasks and Target row from it)
+        test_find();      // (its tests alone)
+        if (cfg_.lsp) lsp_restart();  // (clangd given its commands)
+    });
+    find_wait("Listing the presets\xE2\x80\xA6");
+    script_run({"cmake", "--list-presets"}, root, [this, root, choices](int code, const std::string& out, const std::string&) {
+        std::vector<Choice>& list = *choices;
         std::vector<std::string> presets = code == 0 ? cmake_listed_presets(out) : cmake_preset_names(root);
         for (const std::string& p : presets) {
             const std::string dir = cmake_preset_dir(root, p);
-            choices.push_back({"Preset " + p + (dir.empty() ? "" : "  \xC2\xB7 " + dir), dir, "Configure (" + p + ")"});
+            list.push_back({"Preset " + p + (dir.empty() ? "" : "  \xC2\xB7 " + dir), dir, "Configure (" + p + ")"});
         }
         auto configured = [&](const std::string& d) { return fs_kind(root + "/" + d + "/CMakeCache.txt") == 1; };
         for (const FsEntry& e : fs_list(root)) {
@@ -284,31 +336,78 @@ void App::cmake_choose() {
                 for (const FsEntry& in : fs_list(root + "/" + e.name))
                     if (in.dir && configured(e.name + "/" + in.name)) dirs.push_back(e.name + "/" + in.name);
             for (const std::string& d : dirs)
-                if (std::ranges::none_of(choices, [&](const Choice& c) { return c.dir == d; }))
-                    choices.push_back({"Folder " + d, d, d == "build" ? std::string("Configure") : "Configure (" + d + ")"});
+                if (std::ranges::none_of(list, [&](const Choice& c) { return c.dir == d; }))
+                    list.push_back({"Folder " + d, d, d == "build" ? std::string("Configure") : "Configure (" + d + ")"});
         }
-        if (choices.empty()) choices.push_back({"Folder build  \xC2\xB7 not configured yet", "build", "Configure"});
+        if (list.empty()) list.push_back({"Folder build  \xC2\xB7 not configured yet", "build", "Configure"});
         const std::string now = cmake_active(root);
         std::vector<std::string> items;
-        for (const Choice& c : choices) items.push_back((c.dir == now ? "\xE2\x97\x8F " : "  ") + c.shown);
-        find_choose_item("CMake configuration", std::move(items), [this, root, choices](int i) {
-            if (i < 0 || static_cast<size_t>(i) >= choices.size()) return;
-            const Choice& c = choices[static_cast<size_t>(i)];
-            if (c.dir.empty()) return notify("Its build folder is not known here (a binaryDir with $env{}): configure it with its task", 1);
-            cmake_active_set(root, c.dir);
-            const std::string build = root + "/" + c.dir;
-            std::string why;
-            if (!cmake_query(build, &why)) return notify("Cannot ask CMake about " + c.dir + ": " + why, 2);
-            CmakeModel m;
-            if (fs_kind(build + "/CMakeCache.txt") != 1 || !cmake_read(build, &m, &why)) {
-                notify("CMake configuration: " + c.dir + ", configured now so that CMake describes it");
-                if (!build_run_named(c.configure)) notify("No task " + c.configure + " in the Build tab", 1);
-            } else {
-                notify("CMake configuration: " + c.dir + (m.build_type.empty() ? "" : " (" + m.build_type + ")"));
-            }
-            build_changed();  // (its Run tasks and Target row from it)
-            test_find();      // (its tests alone)
-            if (cfg_.lsp) lsp_restart();  // (clangd given its commands)
+        for (const Choice& c : list) items.push_back((c.dir == now ? "\xE2\x97\x8F " : "  ") + c.shown);
+        items.push_back("  New configuration\xE2\x80\xA6 (another compiler, another build type)");
+        if (find_waiting("CMake configuration")) find_set_items(std::move(items));
+    });
+}
+
+// A new build folder: a compiler of those installed (Apple's clang, GCC's
+// g++-NN, Homebrew's LLVM...), a build type and a folder's name; configured
+// with them, and made the active configuration.
+void App::cmake_new_config(const std::string& root) {
+    struct Compiler {
+        std::string shown, cc, cxx;
+    };
+    std::vector<Compiler> found;
+    auto have = [](const std::string& p) { return fs_kind(p) == 1; };
+    std::vector<std::string> dirs;
+    if (const char* path = std::getenv("PATH"))
+        for (std::string_view rest = path; !rest.empty();) {
+            const size_t colon = rest.find(':');
+            dirs.emplace_back(rest.substr(0, colon));
+            rest = colon == std::string_view::npos ? std::string_view() : rest.substr(colon + 1);
+        }
+    for (const char* extra : {"/opt/homebrew/opt/llvm/bin", "/usr/local/opt/llvm/bin", "/opt/homebrew/bin", "/usr/bin"}) dirs.emplace_back(extra);
+    std::vector<std::string> seen;
+    for (const std::string& d : dirs) {
+        for (const FsEntry& e : fs_list(d)) {
+            if (e.dir) continue;
+            std::string c;
+            const std::string& n = e.name;
+            if (n == "g++" || (n.starts_with("g++-") && n.size() <= 7 && std::isdigit(static_cast<unsigned char>(n[4])))) c = "gcc" + n.substr(3);
+            else if (n == "clang++" || (n.starts_with("clang++-") && n.size() <= 11 && std::isdigit(static_cast<unsigned char>(n[8])))) c = "clang" + n.substr(7);
+            else continue;
+            const std::string cxx = d + "/" + n, cc = d + "/" + c;
+            if (!have(cc) || std::ranges::find(seen, cxx) != seen.end()) continue;
+            seen.push_back(cxx);
+            std::string shown = n + "  \xC2\xB7 " + d;
+            if (d.find("/llvm/") != std::string::npos) shown = "LLVM's " + shown;
+            found.push_back({shown, cc, cxx});
+        }
+    }
+    if (found.empty()) return notify("No C++ compiler found (g++, clang++) on the PATH", 1);
+    std::vector<std::string> items;
+    for (const Compiler& c : found) items.push_back(c.shown);
+    find_choose_item("New CMake configuration: the compiler", std::move(items), [this, root, found](int i) {
+        if (i < 0 || static_cast<size_t>(i) >= found.size()) return;
+        const Compiler c = found[static_cast<size_t>(i)];
+        static const char* const kTypes[] = {"Debug", "Release", "RelWithDebInfo", "MinSizeRel"};
+        find_choose_item("New CMake configuration: the build type", {kTypes[0], kTypes[1], kTypes[2], kTypes[3]}, [this, root, c](int k) {
+            if (k < 0 || k >= 4) return;
+            const std::string type = kTypes[k];
+            std::string name = c.cxx.substr(c.cxx.find_last_of('/') + 1);
+            name = name.starts_with("g++") ? "gcc" + name.substr(3) : "clang" + name.substr(7);
+            for (char& ch : name)
+                if (ch == '+') ch = 'p';
+            std::string suggest = "build-" + name + (type == "Debug" ? "" : "-" + type);
+            for (char& ch : suggest) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+            find_choose(kFindInput, "New CMake configuration: its folder", suggest, [this, root, c, type](const std::string& dir) {
+                if (dir.empty()) return;
+                cmake_active_set(root, dir);
+                std::string why;
+                cmake_query(root + "/" + dir, &why);  // (so that the configure answers what blit asks of it)
+                build_command(root, "cmake -S . -B " + sh_word(dir) + " -DCMAKE_BUILD_TYPE=" + type + " -DCMAKE_C_COMPILER=" + sh_word(c.cc) + " -DCMAKE_CXX_COMPILER=" + sh_word(c.cxx) + " -DCMAKE_EXPORT_COMPILE_COMMANDS=ON", "Configure (" + dir + ")");
+                notify("CMake configuration: " + dir + " (" + type + ", " + c.cxx.substr(c.cxx.find_last_of('/') + 1) + "), configured now");
+                build_changed();
+                test_find();
+            });
         });
     });
 }

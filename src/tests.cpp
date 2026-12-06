@@ -124,6 +124,25 @@ const std::vector<TestRunner>& builtin_test_runners() {
          "runSVUnit",
          "runSVUnit --filter {tests::}",
          "tests.xml"},
+        // (MATLAB's: runtests' test files (test*.m, *Test.m, *_test.m), each
+        // script one test, a function-based file's test functions and a test
+        // class's Test methods each one, "file.test" as its JUnit report
+        // names them; run by matlab -batch with the folder above on the path
+        // (tests/ beside the code), none run said as a failure.)
+        {"MATLAB",
+         {"test*.m", "*Test.m", "*_test.m"},
+         "",
+         R"(for f in *.m; do case "$f" in test*.m|*Test.m|*_test.m) [ -f "$f" ] ;; *) false ;; esac || continue; n=${f%.m}; awk -v n="$n" '
+function nm(l) { sub(/^[ 	]*function[ 	]+/, "", l); if (index(l, "=")) l = substr(l, index(l, "=") + 1); sub(/^[ 	]+/, "", l); sub(/[ 	(;%].*$/, "", l); return l }
+/^[ 	]*(%.*)?$/ { next }
+kind == "" { kind = $1 == "classdef" ? "c" : $1 == "function" ? "f" : "s"; if (kind == "s") { print n; exit } }
+kind == "c" && $1 ~ /^methods/ { t = $0 ~ /Test/ && $0 !~ /Setup|Teardown|Parameter/; next }
+kind == "c" && t && $1 == "function" { print n "." nm($0) }
+kind == "f" && $1 == "function" { g = nm($0); if (g != n && tolower(g) ~ /^test|test$/) print n "." g }
+' "$f"; done)",
+         R"m(matlab -batch "addpath(fileparts(pwd)); s = testsuite(pwd); r = matlab.unittest.TestRunner.withTextOutput; r.addPlugin(matlab.unittest.plugins.XMLPlugin.producingJUnitFormat({junit})); res = r.run(s); if isempty(res), disp('No tests ran'), end, exit(isempty(res) || any([res.Failed]))")m",
+         R"m(matlab -batch "addpath(fileparts(pwd)); s = testsuite(pwd); n = strrep(regexprep({s.Name}, '\(.*', ''), '/', '.'); t = strsplit({tests:,}, ','); s = s(ismember(n, t) | ismember(regexprep(n, '\..*', ''), t)); r = matlab.unittest.TestRunner.withTextOutput; r.addPlugin(matlab.unittest.plugins.XMLPlugin.producingJUnitFormat({junit})); res = r.run(s); exit(isempty(res) || any([res.Failed]))")m",
+         ""},
     };
     return runners;
 }
@@ -217,6 +236,29 @@ std::vector<TestOutcome> parse_junit(std::string_view xml) {
                         if (line.starts_with("E ") && line.find_first_not_of(' ', 1) != std::string_view::npos)
                             o.message = unescape(line.substr(line.find_first_not_of(' ', 1)));
                         l = nl + 1;
+                    }
+                // (CTest's says only "Failed": what the test said is in its
+                // output. Its line that says a failure, else its last.)
+                if (o.message.empty() || o.message == "Failed")
+                    if (const size_t so = body.find("<system-out>"); so != std::string_view::npos) {
+                        std::string_view text = body.substr(so + 12);
+                        text = text.substr(0, std::min(text.find("</system-out>"), text.size()));
+                        std::string_view said, last;
+                        for (size_t l = 0; l < text.size();) {
+                            size_t nl = text.find('\n', l);
+                            if (nl == std::string_view::npos) nl = text.size();
+                            std::string_view line = text.substr(l, nl - l);
+                            l = nl + 1;
+                            while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.remove_suffix(1);
+                            while (!line.empty() && line.front() == ' ') line.remove_prefix(1);
+                            if (line.empty()) continue;
+                            last = line;
+                            if (said.empty() && (line.find("FAIL") != std::string_view::npos || line.find("fail") != std::string_view::npos || line.find("rror") != std::string_view::npos ||
+                                                 line.find("ssert") != std::string_view::npos || line.find("xpected") != std::string_view::npos))
+                                said = line;
+                        }
+                        if (said.empty()) said = last;
+                        if (!said.empty()) o.message = unescape(said.substr(0, 300));
                     }
             } else if (body.find("<skipped") != std::string_view::npos) {
                 o.result = TestCase::kSkipped;

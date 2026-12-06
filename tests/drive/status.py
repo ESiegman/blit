@@ -51,7 +51,7 @@ def test_what_it_says(t):
     setup(t)
     w = t.path("work")
     t.check("a language whose grammar is not installed: no colours", run(t, "statusdump", w + "/src/main.cpp"), "src/main.cpp | Ln 1, Col 1 Spaces: 2 LF C++ (no colours)")
-    t.check("plain text has none to miss", run(t, "statusdump", w + "/notes.txt"), "notes.txt | Ln 1, Col 1 Tabs LF Plain text")
+    t.check("plain text has none to miss", run(t, "statusdump", w + "/notes.txt"), "notes.txt | Ln 1, Col 1 Spaces: 4 LF Plain text")
     t.check("nor has a file with colours turned off (syntax.enabled = false)", run(t, "statusdump", w + "/src/main.cpp", init=("plain.lua", PLAIN)), "NORMAL src/main.cpp | Ln 1, Col 1 Spaces: 2 LF C++")
 
 
@@ -63,7 +63,7 @@ def test_the_cursor_a_key_at_a_time(t):
     t.check(
         "typed, moved and selected a frame at a time",
         run(t, "text:x;frame;text:y;frame;key:Down;frame;key:Left;frame;key:shift+Right;frame;key:shift+Right;frame;statusdump", w + "/notes.txt"),
-        "notes.txt ● | Ln 2, Col 4 (2 selected) Tabs LF Plain text",
+        "notes.txt ● | Ln 2, Col 4 (2 selected) Spaces: 4 LF Plain text",
     )
     still = {"BLIT_INIT": t.write("still.lua", STILL)}
     steps, once = t.path("steps.bmp"), t.path("once.bmp")
@@ -100,7 +100,7 @@ def test_a_click_on_each_part(t):
     t.check("a number and Enter: that line", run(t, "statusclick:Ln;text:3;key:Return;frame;statusdump", main), "src/main.cpp | Ln 3, Col 1 Spaces: 2 LF C++ (no colours)")
     t.check("the indentation: a list, what the file has chosen", run(t, "statusclick:Spaces;finddump", main), "pick [] 5 : Tabs >Spaces: 2 Spaces: 3 Spaces: 4 Spaces: 8")
     t.check("tabs chosen, for the file", run(t, "statusclick:Spaces;key:Up;key:Return;frame;statusdump", main), "src/main.cpp | Ln 1, Col 1 Tabs LF C++ (no colours)")
-    t.check("CRLF chosen: the line ends made so, not saved", run(t, "statusclick:LF;key:Down;key:Return;frame;statusdump", notes), "notes.txt ● | Ln 1, Col 1 Tabs CRLF Plain text")
+    t.check("CRLF chosen: the line ends made so, not saved", run(t, "statusclick:LF;key:Down;key:Return;frame;statusdump", notes), "notes.txt ● | Ln 1, Col 1 Spaces: 4 CRLF Plain text")
     t.check(
         "and Enter puts in the same",
         run(t, "statusclick:LF;key:Down;key:Return;key:End;key:Return;text:new;lua:print(((blit.text(0):gsub(string.char(13), '<CR>')):gsub(string.char(10), '|')))", notes),

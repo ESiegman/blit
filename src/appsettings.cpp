@@ -27,6 +27,7 @@ struct SettingsView {
     };
     std::vector<Item> items;     // in the order shown
     std::vector<u32> line_item;  // each line's item (~0u: a blank line)
+    u32 cols = 0;                // the width it was laid out for, in cells (0: any)
 };
 
 namespace {
@@ -556,8 +557,46 @@ void App::settings_open() {
 void App::settings_lay(Doc& d) {
     SettingsView& sv = *d.settings;
     const u64 row = d.ed.buf.line_of(d.ed.cursor());
-    size_t wide = 0;
-    for (const SettingsView::Item& it : sv.items) wide = std::max(wide, it.key.size());
+    const u32 at_item = row < sv.line_item.size() ? sv.line_item[row] : ~0u;
+    // The width of the split it is in: a line that does not fit has what
+    // the setting does on the lines under it, words wrapped.
+    sv.cols = 0;
+    for (const std::unique_ptr<Pane>& p : panes_)
+        for (const std::shared_ptr<Doc>& o : p->docs)
+            if (o.get() == &d) sv.cols = wrap_width(*p);
+    // Each setting's value and what it does (where a file sets it, first).
+    struct Shown {
+        std::string now, about;
+        u8 about_style = 4;
+    };
+    std::vector<Shown> shown(sv.items.size());
+    for (size_t i = 0; i < sv.items.size(); ++i) {
+        const SettingsView::Item& it = sv.items[i];
+        if (it.key.empty()) continue;
+        Shown& w = shown[i];
+        w.now = config_lua(config_get(cfg_, it.key));
+        w.about = it.about;
+        // (Where it was set, when a file sets it: init.lua's line, or the project's .blit/init.lua's.)
+        if (const std::string from = setting_from(it.key); !from.empty()) w.about = from + (w.about.empty() ? "" : " \xC2\xB7 " + w.about);
+        if (it.key == "editor.spell_check")  // (on, but nothing to check with here: why, as a warning)
+            if (const std::string why = spell_not_checked(); !why.empty()) w.about = "not checked here: " + why, w.about_style = 5;
+    }
+    auto gap_of = [](const std::string& now) -> size_t { return now.size() < 14 ? 14 - now.size() : 2; };
+    // A section's names' column: as wide as its longest name. Its settings
+    // say what they do beside their values when every one of them fits the
+    // width, and under them when one does not.
+    std::vector<size_t> wide_of(sv.items.size(), 0);
+    std::vector<bool> under_of(sv.items.size(), false);
+    for (size_t i = 0, from = 0; i <= sv.items.size(); ++i)
+        if (i == sv.items.size() || sv.items[i].key.empty()) {
+            size_t wide = 0;
+            for (size_t j = from; j < i; ++j) wide = std::max(wide, sv.items[j].key.size());
+            bool under = false;
+            for (size_t j = from; j < i && sv.cols; ++j)
+                if (!shown[j].about.empty()) under = under || 2 + wide + 2 + shown[j].now.size() + gap_of(shown[j].now) + shown[j].about.size() > sv.cols;
+            for (size_t j = from; j < i; ++j) wide_of[j] = wide, under_of[j] = under;
+            from = i + 1;
+        }
     std::string text;
     std::vector<u32> off;
     std::vector<u8> style;
@@ -579,20 +618,35 @@ void App::settings_lay(Doc& d) {
         }
         mark(0);
         text += "  " + it.key;
-        text.append(wide + 2 - it.key.size(), ' ');
-        const std::string now = config_lua(config_get(cfg_, it.key));
+        text.append(wide_of[i] + 2 - it.key.size(), ' ');
+        const std::string& now = shown[i].now;
+        const std::string& about = shown[i].about;
+        const u8 about_style = shown[i].about_style;
         mark(now == config_lua(config_get(defaults(), it.key)) ? 0 : 1);
         text += now;
-        std::string about = it.about;
-        // (Where it was set, when a file sets it: init.lua's line, or the project's .blit/init.lua's.)
-        if (const std::string from = setting_from(it.key); !from.empty()) about = from + (about.empty() ? "" : " \xC2\xB7 " + about);
-        u8 about_style = 4;
-        if (it.key == "editor.spell_check")  // (on, but nothing to check with here: why, as a warning)
-            if (const std::string why = spell_not_checked(); !why.empty()) about = "not checked here: " + why, about_style = 5;
-        if (!about.empty()) {
-            text.append(now.size() < 22 ? 22 - now.size() : 2, ' ');
+        if (!about.empty() && !under_of[i]) {
+            text.append(gap_of(now), ' ');
             mark(about_style);
             text += about;
+        } else if (!about.empty()) {
+            // (Under it, indented past the name's start, as many lines as it takes.)
+            const size_t indent = 4, room = sv.cols > indent + 12 ? sv.cols - indent : 12;
+            size_t k = 0;
+            while (k < about.size()) {
+                size_t end = std::min(about.size(), k + room);
+                if (end < about.size()) {
+                    const size_t sp = about.rfind(' ', end);
+                    if (sp != std::string::npos && sp > k) end = sp;
+                }
+                text += '\n';
+                sv.line_item.push_back(i);
+                mark(0);
+                text.append(indent, ' ');
+                mark(about_style);
+                text += about.substr(k, end - k);
+                k = end;
+                while (k < about.size() && about[k] == ' ') ++k;
+            }
         }
         text += '\n';
         sv.line_item.push_back(i);
@@ -615,8 +669,20 @@ void App::settings_lay(Doc& d) {
     d.style_bits[4] = kInkMuted << kCellInkShift;
     d.style_bits[5] = (kInkDiagnostic + 1) << kCellInkShift;  // (a warning's colour)
     d.widest_rev = d.indent_rev = ~0ull;
-    d.ed.move_to(d.ed.buf.line_start(std::min<u64>(row, d.ed.buf.line_count() - 1)), false);
+    // (The cursor kept on its setting, though the lines before it have changed.)
+    u64 to = std::min<u64>(row, d.ed.buf.line_count() - 1);
+    if (at_item != ~0u)
+        for (u64 l = 0; l < sv.line_item.size(); ++l)
+            if (sv.line_item[l] == at_item) {
+                to = l;
+                break;
+            }
+    d.ed.move_to(d.ed.buf.line_start(to), false);
     dirty_ = true;
+}
+
+void App::settings_fit(Pane& p) {
+    if (p.doc->settings && p.doc->settings->cols != wrap_width(p)) settings_lay(*p.doc);
 }
 
 // Every settings tab made again (the settings have changed).
@@ -677,9 +743,19 @@ void App::settings_change(const std::string& key) {
         return;
     }
     if (key == "theme.dark" || key == "theme.light") {
-        std::vector<std::string> names;
-        for (const auto& [name, colours] : cfg_.themes) names.push_back(name);
-        find_choose_item(key, names, [this, key, names](int i) {
+        // (The slot's own kind first: a light theme for the dark slot is
+        // there to be chosen, after them, and says what it is.)
+        const bool want_dark = key == "theme.dark";
+        std::vector<std::string> names, shown, others, others_shown;
+        for (const auto& [name, colours] : cfg_.themes) {
+            const Rgb& b = colours.background;
+            const bool dark = 0.2126f * b.r + 0.7152f * b.g + 0.0722f * b.b < 0.5f;
+            if (dark == want_dark) names.push_back(name), shown.push_back(name);
+            else others.push_back(name), others_shown.push_back(name + (dark ? "  (dark)" : "  (light)"));
+        }
+        names.insert(names.end(), others.begin(), others.end());
+        shown.insert(shown.end(), others_shown.begin(), others_shown.end());
+        find_choose_item(key, shown, [this, key, names](int i) {
             if (i < 0) return;
             ConfigValue v;
             v.kind = ConfigValue::kText;
@@ -768,8 +844,19 @@ std::string App::settings_dump() {
     const Doc& d = *pane_->doc;
     if (!d.settings) return "no settings tab";
     const u64 row = d.ed.buf.line_of(d.ed.cursor());
-    const u64 a = d.ed.buf.line_start(row);
-    return "settings: " + std::to_string(d.settings->items.size()) + " items, line: " + d.ed.buf.text(a, d.ed.line_end(row) - a);
+    // (The setting's lines, as one: what it does may be on the lines under it.)
+    const std::vector<u32>& li = d.settings->line_item;
+    u64 first = row, last = row;
+    if (row < li.size() && li[row] != ~0u) {
+        while (first > 0 && li[first - 1] == li[row]) --first;
+        while (last + 1 < li.size() && li[last + 1] == li[row]) ++last;
+    }
+    std::string line;
+    for (u64 r = first; r <= last; ++r) {
+        const u64 a = d.ed.buf.line_start(r);
+        line += (r == first ? "" : " ") + d.ed.buf.text(a, d.ed.line_end(r) - a);
+    }
+    return "settings: " + std::to_string(d.settings->items.size()) + " items, line: " + line;
 }
 
 }  // namespace blit

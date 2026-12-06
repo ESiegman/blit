@@ -145,6 +145,8 @@ def test_ctest_and_pytest(t):
     c = P + "/check.cpp"
     t.check("the tests found, by folder and file, none run yet", run(t, P, c, "testdump"), "build: .adds .breaks" + py(" | tests/test_math.py: .test_adds .test_fails"))
     t.check("all run: each as its report says", run(t, P, c, "command:Run the tests;testdump"), "build: +adds xbreaks" + py(" | tests/test_math.py: +test_adds xtest_fails"))
+    # (A CTest test's failure: what it said, CTest's report saying only "Failed".)
+    t.check("a failed CTest test: what it said (CTest's report says only Failed)", run(t, P, c, "command:Run the tests;testdump:live:2"), "ended: +adds xbreaks (2 + 2 is not 5)")
     vim = t.write("vim.lua", "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.restore = false\n")
     t.check("and with gX in Normal mode", run(t, P, c, "vim:gX;testdump", env={"BLIT_INIT": vim}), "build: +adds xbreaks" + py(" | tests/test_math.py: +test_adds xtest_fails"))
     t.check("one run from the tab", run(t, P, c, "testdump;command:Show Tests;frame;key:Down;key:Return;testdump"), "build: .adds xbreaks" + py(" | tests/test_math.py: .test_adds .test_fails"))
@@ -175,6 +177,7 @@ def test_the_projects_pytest(t):
     # report made in the run configuration's environment too.
     V = venv_project(t)
     f = V + "/tests/test_v.py"
+    t.env["BLIT_TRACE_TESTS"] = "1"
     got = last(out(t, "workdir:%s;frame;builddump;command:Run the tests;testdump" % V, f))
     t.check("pytest in the project's .venv: found and run", got, "tests/test_v.py: +test_one xtest_two +test_p[1] +test_p[2] | here: 1+ 5x 10+ 10+")
     got = last(out(t, "workdir:%s;frame;testdump;vim:11G;command:Run the test at the cursor;testdump" % V, f))

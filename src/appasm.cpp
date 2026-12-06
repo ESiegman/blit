@@ -50,7 +50,7 @@ namespace {
 // .clangd names first), else the plain compiler for its kind. False: not a
 // file that has one.
 bool command_for(const std::string& file, const std::string& root, std::vector<std::string>* argv, std::string* dir, std::string* db_seen = nullptr,
-                 AsmKind kind = AsmKind::kAssembly, const std::vector<std::string>& extra = {}) {
+                 AsmKind kind = AsmKind::kAssembly, const std::vector<std::string>& extra = {}, std::string* from = nullptr) {
     // (Another machine's: its databases read there, and named by its own paths.)
     std::string host, there;
     const bool far = split_remote(file, &host, &there);
@@ -62,7 +62,7 @@ bool command_for(const std::string& file, const std::string& root, std::vector<s
             std::string text;
             if (build.empty() || !fs_read(db, &text, 256u << 20)) continue;
             if (db_seen && db_seen->empty()) *db_seen = db;
-            if (asm_command(text, named, argv, dir, kind, extra)) return true;
+            if (asm_command(text, named, argv, dir, kind, extra)) { if (from) *from = build; return true; }
         }
     }
     for (std::string at = parent_of(file); !at.empty();) {
@@ -83,7 +83,7 @@ bool command_for(const std::string& file, const std::string& root, std::vector<s
             std::string text;
             if (!fs_read(db, &text, 256u << 20)) continue;
             if (db_seen && db_seen->empty()) *db_seen = db;
-            if (asm_command(text, named, argv, dir, kind, extra)) return true;
+            if (asm_command(text, named, argv, dir, kind, extra)) { if (from) *from = parent_of(db); return true; }
         }
         if (at == root || at == "/") break;
         const std::string up = parent_of(at);
@@ -94,6 +94,7 @@ bool command_for(const std::string& file, const std::string& root, std::vector<s
     const std::string ext = file.substr(std::min(file.size(), file.find_last_of('.') + 1));
     const bool c = ext == "c", cpp = ext == "cpp" || ext == "cc" || ext == "cxx" || ext == "c++" || ext == "mm";
     *dir = parent_of(named);
+    if (from) from->clear();  // (no build's: the plain compiler's)
     if (ext == "hip") {  // (ROCm's compiler driver: its own include paths and libraries)
         if (kind == AsmKind::kPreprocessed) *argv = {"hipcc", "-x", "hip", "-E", "-o", "-", named};
         else *argv = {"hipcc", "-x", "hip", "-S", "-g", "-O2", "-fno-asynchronous-unwind-tables", "-o", "-", named};
@@ -125,7 +126,9 @@ std::string database_for(const std::string& file, const std::string& root, std::
 int compile_command_known(const std::string& file, const std::string& root, std::string* db) {
     std::vector<std::string> argv;
     std::string dir, seen;
-    if (command_for(file, root, &argv, &dir, &seen)) return 1;
+    // (A file named from the current folder, "./build/...": whole, as the database's entries are.)
+    const std::string whole = is_remote(file) ? file : full_path(file);
+    if (command_for(whole, root.empty() || is_remote(root) ? root : full_path(root), &argv, &dir, &seen)) return 1;
     if (db) *db = seen;
     return seen.empty() ? -1 : 0;
 }
@@ -185,6 +188,8 @@ void App::asm_ask(Doc& d) {
     }
     if (!t.program.empty()) return isa_binary_ask(d);  // (a program's code objects)
     t.asking = true;
+    if (d.ed.buf.size() == 0)  // (its tab empty until the compiler is done: said what it waits for)
+        notify("Compiling " + t.path.substr(t.path.find_last_of('/') + 1) + (t.kind == AsmKind::kAssembly ? " for its assembly\xE2\x80\xA6" : "\xE2\x80\xA6"));
     const u64 id = d.id;
     std::string host, there;
     if (split_remote(t.path, &host, &there)) {
@@ -193,13 +198,14 @@ void App::asm_ask(Doc& d) {
         ++asm_work_->reading;
         asm_work_->threads.emplace_back([this, id, path = t.path, root = build_root(), kind = t.kind, extra = t.extra] {
             std::vector<std::string> argv;
-            std::string dir;
-            const bool ok = command_for(path, root, &argv, &dir, nullptr, kind, extra);
+            std::string dir, from;
+            const bool ok = command_for(path, root, &argv, &dir, nullptr, kind, extra, &from);
             {
                 std::lock_guard lock(later_mu_);
-                later_.push_back([this, id, ok, argv = std::move(argv), dir = std::move(dir)]() mutable {
+                later_.push_back([this, id, ok, argv = std::move(argv), dir = std::move(dir), from = std::move(from)]() mutable {
                     if (asm_work_ && asm_work_->reading) --asm_work_->reading;
                     Doc* const tab = find_doc(id);
+                    if (tab && tab->asmv) tab->asmv->from = std::move(from);
                     if (tab && tab->asmv) asm_run(*tab, ok, std::move(argv), std::move(dir));
                 });
             }
@@ -209,7 +215,7 @@ void App::asm_ask(Doc& d) {
     }
     std::vector<std::string> argv;
     std::string dir;
-    const bool ok = command_for(t.path, build_root(), &argv, &dir, nullptr, t.kind, t.extra);
+    const bool ok = command_for(t.path, build_root(), &argv, &dir, nullptr, t.kind, t.extra, &t.from);
     asm_run(d, ok, std::move(argv), std::move(dir));
 }
 
@@ -225,6 +231,24 @@ void App::asm_run(Doc& d, bool found, std::vector<std::string> argv, std::string
     }
     std::string host, there;
     const bool far = split_remote(t.path, &host, &there);
+    // (The tab's heading says whose command it is: the build folder whose
+    // compile_commands.json had the file (an ASan build's assembly is full
+    // of its checks), or the plain compiler's, with its -O.)
+    {
+        const std::string file = t.path.substr(t.path.find_last_of('/') + 1);
+        std::string whose = t.from;
+        if (!whose.empty()) {
+            const std::string root = build_root();
+            if (!root.empty() && whose.starts_with(root + "/")) whose = whose.substr(root.size() + 1);
+            else whose = whose.substr(whose.find_last_of('/') + 1);
+        } else if (!argv.empty()) {
+            whose = argv[0].substr(argv[0].find_last_of('/') + 1);
+            for (const std::string& a : argv)
+                if (a.starts_with("-O")) whose += " " + a;
+        }
+        const std::string head = t.kind == AsmKind::kPreprocessed ? "Preprocessed: " : "Assembly: ";
+        if (!t.gpu && !t.path.ends_with(".hip")) d.title = head + file + (whose.empty() ? std::string() : " (" + whose + ")");
+    }
     t.gpu = t.kind == AsmKind::kAssembly && hip_command(argv, far ? there : t.path);  // (a HIP file preprocessed: as C++ is)
     if (t.gpu) {
         const std::string want = t.arch.empty() ? cfg_.gpu_arch : t.arch;
@@ -350,7 +374,13 @@ void App::asm_marks(FrameDesc& fd) {
     const AsmTab& t = *tab->asmv;
     const std::array<u64, 4> seen{front.id, cur, tab->ed.revision(), t.line.size()};
     const bool moved = seen != asm_seen_;
-    asm_seen_ = seen;
+    // (Seen once both are in view: a tab just made and filled is not drawn
+    // in a split yet on the frame its text comes, and would not be brought
+    // to the cursor's lines when it is.)
+    bool both = false;
+    for (u32 vi = 0; vi < fd.view_count && vi < kMaxViews; ++vi)
+        if (const Doc* d = find_doc(fd.views[vi].grid.doc); d == tab && vi != focus_view_) both = true;
+    if (both || front.asmv) asm_seen_ = seen;
     for (u32 vi = 0; vi < fd.view_count && vi < kMaxViews; ++vi) {
         GridSpec& g = fd.views[vi].grid;
         Doc* d = find_doc(g.doc);

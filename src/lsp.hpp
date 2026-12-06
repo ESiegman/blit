@@ -279,6 +279,9 @@ public:
     // project folder's interpreter as that machine names it ("" while it is
     // not known), and set_python tells the servers of that folder, once it is.
     void set_python_source(std::function<std::string(const std::string& root)> source) { python_source_ = std::move(source); }
+    // A folder of Lua definitions (blit's API) for a Lua server at root: its
+    // library ("": none, a Lua project of nobody's).
+    void set_lua_library(std::function<std::string(const std::string& root)> source) { lua_library_ = std::move(source); }
     // The environment of the project a folder is in (projenv.hpp), for the
     // servers started for its files: false while it is being asked (the
     // file waits, as for a server finding its project), else its variables.
@@ -449,7 +452,7 @@ public:
     // that document rather than the one in front.
     void format(u64 lo, u64 hi, bool whole, u64 key = 0);
     // The actions for the bytes lo..hi, with the problems there.
-    void code_actions(u64 lo, u64 hi);
+    void code_actions(u64 lo, u64 hi, u64 also_lo = ~0ull, u64 also_hi = 0);
     void resolve_action(const LspAction& a);  // its edit filled in: arrives as kActions
     // The rest of completions()[i] (its documentation, its detail), asked of
     // the server once, when it is selected: arrives as kCompletion with the
@@ -628,6 +631,7 @@ private:
     std::vector<std::string> failed_;
     std::vector<Missing> missing_;
     std::function<std::string(const std::string&)> python_source_;
+    std::function<std::string(const std::string&)> lua_library_;
     std::function<bool(const std::string&, std::vector<std::string>*)> env_source_;
     std::function<std::string()> folder_source_;
     std::string root_for(const LspServer& server, const std::string& dir) const;

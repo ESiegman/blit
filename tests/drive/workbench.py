@@ -283,7 +283,7 @@ def test_docsets(t):
     got = [l for l in t.once("frame;vim:/vecfunc<CR>;vim:K;settle;frame;tabsdump", c, env=env) if not l.startswith(("[", "blit: "))]
     t.check("K in C: the name's entry, after DevDocs' sets (none here)", got[-1:], ["Docs: vecfunc"])
     got = [l for l in t.once("command:Search the docsets\u2026;frame", c) if l.startswith("blit: ")]
-    t.check("none: said", got, ["blit: No docsets: Dash's or Zeal's are read where they keep them"])
+    t.check("none: said, where they were looked for and what to use meanwhile", [l.startswith("blit: No docsets in ") and "Search the documentation" in l for l in got], [True])
 
 
 def test_markups(t):

@@ -84,9 +84,17 @@ std::string hipify_stats_text(const HipifyStats& s) {
     char b[512];
     u64 conv = 0, not_conv = 0;
     for (const HipifyStats::File& f : s.files) conv += f.converted, not_conv += f.unconverted;
+    // (Files that say none where the rows by API say some: the rows' count,
+    // one "by" section's, so as not to say 0 over a body that says 15.)
+    if (!conv && !not_conv && !s.rows.empty()) {
+        const std::string by = s.rows.front().by;
+        for (const HipifyStats::Row& r : s.rows)
+            if (r.by == by) conv += r.converted, not_conv += r.unconverted;
+    }
     auto pct = [](u64 a, u64 all) {
+        if (!all) return std::string("none to convert");  // (not 100% of nothing)
         char p[32];
-        std::snprintf(p, sizeof p, "%.1f%%", all ? 100.0 * static_cast<double>(a) / static_cast<double>(all) : 100.0);
+        std::snprintf(p, sizeof p, "%.1f%%", 100.0 * static_cast<double>(a) / static_cast<double>(all));
         return std::string(p);
     };
     std::snprintf(b, sizeof b, "HIPIFY: %llu references converted, %llu not (%s) in %zu %s\n", static_cast<unsigned long long>(conv), static_cast<unsigned long long>(not_conv),

@@ -281,7 +281,7 @@ void BuildScan::line(std::string_view text) {
                 cmake_problem_.severity = kind.find("Error") != std::string_view::npos ? 1 : 2;
                 cmake_problem_.message.clear();
                 cmake_outside_ = path.starts_with('/') && !path.starts_with(base_ + "/");
-                cmake_held_ = cmake_stack_ = false;
+                cmake_held_ = cmake_stack_ = cmake_value_ = false;
                 return;
             }
         }
@@ -342,8 +342,12 @@ bool BuildScan::cmake_line(std::string_view text) {
         return cmake_end(), false;
     }
     if (t.empty() || text[0] == ' ') {
-        if (t.empty() && (p.message.empty() || p.message.ends_with(':'))) return true;  // (the blank line before it, or before what it says it is about)
+        // (The blank line before it, or before what it says it is about, or
+        // after that (a value set apart: "The CMAKE_C_COMPILER:", its name,
+        // then "is not a full path and was not found in the PATH.").)
+        if (t.empty() && (p.message.empty() || p.message.ends_with(':') || cmake_value_)) return true;
         if (!t.empty()) {
+            cmake_value_ = text.starts_with("    ") && p.message.ends_with(':');
             if (p.message.size() < kMaxMessage) {
                 if (!p.message.empty()) p.message += ' ';
                 p.message.append(t.substr(0, kMaxMessage - std::min(kMaxMessage, p.message.size())));

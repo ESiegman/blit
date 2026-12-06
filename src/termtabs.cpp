@@ -23,6 +23,7 @@
 #endif
 
 #include <algorithm>
+#include <cctype>
 #include <deque>
 #include <cerrno>
 #include <cmath>
@@ -1181,6 +1182,39 @@ TermTabs::News TermTabs::sync(TermView& v) {
         title = !v.term.title().empty() ? v.term.title() : v.term.cwd();
     }
     if (!title.empty() && v.title.empty()) {
+        // (A shell's "user@host:~/a/b/geo": the folder it is in, geo; the
+        // machine is said by the tab's own host where it is another.)
+        if (const size_t at = title.find('@'), colon = title.find(':'); at != std::string::npos && colon != std::string::npos && at < colon && title.find(' ') > colon) {
+            std::string dir = title.substr(colon + 1);
+            while (dir.size() > 1 && dir.back() == '/') dir.pop_back();
+            if (!dir.empty() && (dir.front() == '/' || dir.front() == '~')) title = dir == "~" ? dir : dir.substr(dir.find_last_of('/') + 1);
+        } else if (title.front() == '/' || title.front() == '~') {  // (a folder: its name)
+            std::string dir = title;
+            while (dir.size() > 1 && dir.back() == '/') dir.pop_back();
+            if (dir != "~" && dir != "/") title = dir.substr(dir.find_last_of('/') + 1);
+        }
+        else if (title.find(' ') != std::string::npos && title.size() > 24) {
+            // (A command line, as zsh's and bash's titles have it while it
+            // runs: its last command's program and what it opens, "nvim
+            // nums.txt", not the middle of the whole line.)
+            std::string last = title;
+            for (const char* sep : {"&&", "||", ";", "|"})
+                if (const size_t at = last.rfind(sep); at != std::string::npos) last = last.substr(at + std::strlen(sep));
+            std::string shown;
+            size_t words = 0;
+            for (size_t at = 0; at < last.size() && words < 2;) {
+                const size_t b = last.find_first_not_of(' ', at);
+                if (b == std::string::npos) break;
+                const size_t e = std::min(last.find(' ', b), last.size());
+                std::string w = last.substr(b, e - b);
+                at = e;
+                if (words && w.starts_with('-')) continue;  // (its options left out)
+                if (w.find('/') != std::string::npos && w.size() > 1) w = w.substr(w.find_last_of('/') + 1);
+                if (w.empty()) continue;
+                shown += (words++ ? " " : "") + w;
+            }
+            if (!shown.empty()) title = shown;
+        }
         if (title.size() > 60) title = "\xE2\x80\xA6" + title.substr(title.size() - 59);
         n.title = v.host.empty() ? title : title + " (" + v.host + ")";
     }
@@ -1222,6 +1256,20 @@ TermTabs::News TermTabs::sync(TermView& v) {
         } else if (const std::string file = shell_not_runnable(text); !file.empty()) {
             n.missing = shown(file) + " cannot be run (not executable" + (file.ends_with(".py") ? std::string("; a Python file runs with \"module\" or a shebang") : std::string()) + ")";
         }
+    } else if (v.status > 0 && !v.command.empty() && !v.unstarted && v.command.find("cmake") != std::string::npos) {
+        // (CMake's configure that found no compiler, as a toolchain file's
+        // arm-none-eabi-gcc: "The CMAKE_C_COMPILER:", its name, then "is not
+        // a full path and was not found in the PATH.")
+        TermLines got;
+        lines(v, &got);
+        const std::string_view text = got.text;
+        if (const size_t said = text.rfind("is not a full path and was not found in the PATH"); said != std::string_view::npos)
+            if (const size_t head = text.rfind("_COMPILER:", said); head != std::string_view::npos) {
+                std::string_view name = text.substr(head + 10, said - head - 10);
+                while (!name.empty() && std::isspace(static_cast<unsigned char>(name.front()))) name.remove_prefix(1);
+                while (!name.empty() && std::isspace(static_cast<unsigned char>(name.back()))) name.remove_suffix(1);
+                if (!name.empty() && name.find_first_of(" \t\n") == std::string_view::npos) n.missing = not_installed(name, v.host);
+            }
     }
     return n;
 }
@@ -1765,7 +1813,7 @@ TermTabs::Key TermTabs::key(TermView& v, const SDL_KeyboardEvent& k, bool comman
         // Its shell's commands (OSC 133): the prompt before or after the
         // one at the view's top, and (Cmd+Shift+A, a Mac's) what the one
         // gone to printed, selected.
-        if ((k.key == SDLK_UP || k.key == SDLK_DOWN) && !alt) {
+        if ((k.key == SDLK_UP || k.key == SDLK_DOWN) && !alt && !(ctrl && !kCtrlShared)) {  // (Cmd+Ctrl+Up, Down: the split's size, the editor's)
             std::string why;
             prompt_step(v, k.key == SDLK_UP ? -1 : 1, &why);
             return Key::kChanged;

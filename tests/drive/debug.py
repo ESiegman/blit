@@ -177,7 +177,7 @@ def test_breakpoints_stepping_stopping(t):
     got = run(t, P + ";break:8;key:F5;debugwait:stopped;key:F5;debugwait:stopped;debugdump")
     check(t, "F5 goes on to the next stop; what the program printed is there", got, "stopped (breakpoint); stack: square@8 main@15; vars: x=2 y=4; output: i=1 total=1")
     got = run(t, P + ";break:8;key:F5;debugwait:stopped;key:cmd+shift+y;text:x*10+y;key:Return;debugwait:stopped;debugdump")
-    check(t, "an expression evaluated where it stopped", got, "stopped (breakpoint); stack: square@8 main@15; vars: x=1 y=1; output: x*10+y = 11")
+    check(t, "an expression evaluated where it stopped", got, "blit: x*10+y = 11 ;; stopped (breakpoint); stack: square@8 main@15; vars: x=1 y=1; output: x*10+y = 11")
     got = run(t, P + ";break:8;key:F5;debugwait:stopped;key:F9;key:F5;debugwait:idle;debugdump")
     if re.match(r"idle; output: .*i=3 total=14.*exited with code 0", got):
         got = "ran to its end"
@@ -293,7 +293,7 @@ def test_on_another_machine(t):
     t.write("there/wbin/writes.c", '#include <stdio.h>\nint main(void) {\n    FILE* f = fopen(OUT "/made.txt", "w");\n    fclose(f);\n    f = fopen(OUT "/notes.txt", "a");\n    fputs("two\\n", f);\n    fclose(f);\n    return 0;\n}\n')
     build(T + "/wbin", "cc", "-g", "-O0", '-DOUT="%s/w"' % T, "-o", "writes", "writes.c")
     got = run(t, "remotewait;key:cmd+shift+E;treewait;frame;treedump;debug:program=%s;key:F5;debugwait:idle;ranwait;remotewait;treewait;frame;treedump;lsptext;statusdump" % box(t, "/wbin/writes"), box(t, "/w/notes.txt"))
-    check(t, "a session there that ends: the tree and the open file there looked at again", got, "tree: notes.txt@42 ;; tree: made.txt@42 notes.txt@57 ;; one / two /  ;; box notes.txt | Ln 1, Col 1 Tabs LF Plain text")
+    check(t, "a session there that ends: the tree and the open file there looked at again", got, "tree: notes.txt@42 ;; tree: made.txt@42 notes.txt@57 ;; one / two /  ;; box notes.txt | Ln 1, Col 1 Spaces: 4 LF Plain text")
 
 
 def test_on_a_slow_one(t):
@@ -411,11 +411,12 @@ def test_memory_length_words_and_save(t):
               "command:Show memory as bytes or words\u2026;text:4 bytes;key:Return;docdump:4;command:Save the memory shown\u2026;key:ctrl+U;text:" + saved + ";key:Return;"
               "command:Show the disassembly at\u2026;text:main;key:Return;debugwait:answers;docdump:0;key:shift+F5;debugwait:idle")
     lines = got.split(" ;; ")
-    tabs = [i for i, l in enumerate(lines) if l in ("Memory", "Disassembly")] + [len(lines)]
+    tabs = [i for i, l in enumerate(lines) if l.startswith("Memory") or l == "Disassembly"] + [len(lines)]
     shown = {}
     for i, j in zip(tabs, tabs[1:]):
-        shown.setdefault(lines[i], []).append([l for l in lines[i + 1:j] if re.match(r"^[> ] \|? *0x[0-9a-f]+ ", l)])
+        shown.setdefault("Memory" if lines[i].startswith("Memory") else lines[i], []).append([l for l in lines[i + 1:j] if re.match(r"^[> ] \|? *0x[0-9a-f]+ ", l)])
     mem = shown.get("Memory", [[], []])
+    t.check("the tab named by what it shows, and where", re.sub(r"0x[0-9a-f]+", "0x", lines[tabs[0]] if tabs[0] < len(lines) else ""), "Memory: &total (0x)")
     t.check("32 bytes: two lines", len(mem[0]), 2)
     t.check("words of 4 bytes, little-endian: total's 1 as 00000001", re.match(r"^> \|0x[0-9a-f]+  [0-9a-f]{8} [0-9a-f]{8}  00000001 [0-9a-f]{8}  ", mem[1][0] if len(mem) > 1 and mem[1] else "") is not None, True)
     data = open(saved, "rb").read() if os.path.exists(saved) else b""
@@ -466,12 +467,15 @@ def test_memory_typed_as_a_table_and_a_picture(t):
 
 
 def test_values_in_the_code(t):
-    # The values of the variables each line names, after it, from the start of the
-    # function it stopped in to where it stopped (not those in the string); and
+    # The values of the variables the lines name, each after the last line that
+    # names it, from the start of the function it stopped in to where it
+    # stopped (not those in the string); and
     # with debug.inline_values off, where it stopped alone.
     setup(t)
     got = run(t, program(t) + ";break:16;key:F5;debugwait:stopped;key:F5;debugwait:stopped;frame;debuginline;lua:blit.opt.debug.inline_values = false;frame;debuginline")
-    check(t, "the values in the code", got, "13: total = 5 | 14: i = 2 | 15: total = 5, i = 2 | 16: ◀ stopped: breakpoint   i = 2, total = 5 ;; 16: ◀ stopped: breakpoint")
+    # (Each name once, on the last line before the stop that names it: here
+    # the stop's own line names both.)
+    check(t, "the values in the code", got, "16: ◀ stopped: breakpoint   i = 2, total = 5 ;; 16: ◀ stopped: breakpoint")
 
 
 def test_two_sessions_and_completion(t):
@@ -486,10 +490,10 @@ def test_two_sessions_and_completion(t):
     got = run(t, P + ";break:16;key:F5;debugwait:stopped;key:cmd+shift+y;text:tot;key:Tab;debugwait:answers;finddump;key:Return;debugwait:stopped;debugdump")
     got = no_start(got, 0)
     if got.startswith("input [tot]"):  # (gdb has no completions: what is typed is evaluated as it stands, and gdb says why it cannot be)
-        got = sub(r"output: tot = \(.*\)$", "output: tot = (why not)", got)
-        check(t, "evaluate: this debugger completes nothing (as typed, evaluated)", got, "input [tot] 0 : ;; stopped (breakpoint); stack: main@16; vars: total=1 i=1; output: tot = (why not)")
+        got = sub(r"output: tot = \(.*\)$", "output: tot = (why not)", sub(r"blit: tot = \(.*?\) ;; ", "blit: tot = (why not) ;; ", got))
+        check(t, "evaluate: this debugger completes nothing (as typed, evaluated)", got, "input [tot] 0 : ;; blit: tot = (why not) ;; stopped (breakpoint); stack: main@16; vars: total=1 i=1; output: tot = (why not)")
     else:
-        check(t, "evaluate: what is typed completed with Tab, then evaluated", got, "input [total] 0 : ;; stopped (breakpoint); stack: main@16; vars: total=1 i=1; output: total = 1")
+        check(t, "evaluate: what is typed completed with Tab, then evaluated", got, "input [total] 0 : ;; blit: total = 1 ;; stopped (breakpoint); stack: main@16; vars: total=1 i=1; output: total = 1")
 
 
 def system_abort(s):
@@ -528,7 +532,7 @@ def test_console_and_exceptions(t):
         got = sub(r"; output: [^;]*;;", " ;;", got)
         got = sub(r"stopped \(exception: C\+\+ Throw\)", "stopped (exception)", got)
         got = sub(r" ::check\(int\)", " check(int)", got)
-        check(t, "exceptions: uncaught, stopped at the abort; C++ Throw chosen, at the throw", got, "stopped (exception); exception: signal SIGABRT | (void *) exception = 0x; stack: abort; vars: n=3 ;; exception cpp_throw ;; stopped (exception); exception: C++ Throw; stack: __cxa_throw check(int)@5; vars: n=3 ;; 4: n = 3 | 5: ◀ exception: C++ Throw   n = 3")
+        check(t, "exceptions: uncaught, stopped at the abort; C++ Throw chosen, at the throw", got, "stopped (exception); exception: signal SIGABRT | (void *) exception = 0x; stack: abort; vars: n=3 ;; exception cpp_throw ;; stopped (exception); exception: C++ Throw; stack: __cxa_throw check(int)@5; vars: n=3 ;; 5: ◀ exception: C++ Throw   n = 3")
     else:
         # gdb's command line takes its own commands, a line as it is: print's
         # expression; a plain expression is no command of its (x*10+y is its x,
@@ -818,7 +822,7 @@ def test_fake_output_and_completions(t):
     check(t, "what the program printed, without its escape sequences", got, "stopped (breakpoint); stack: main@1; vars: df=DataFrame total=1; output: red plain")
     # Completions whose start is counted from 0 (debugpy's), though blit asked for 1: after a dot, and a name alone.
     got = fake(t, "debug:program=%s;key:F5;debugwait:stopped;key:cmd+shift+y;text:df.desc;key:Tab;debugwait:answers;finddump;key:Escape;key:cmd+shift+y;text:tot;key:Tab;debugwait:answers;finddump;key:Return;debugwait:stopped;debugdump" % prog, prog)
-    check(t, "evaluate: completions counted from 0 go where they should", got, "input [df.describe] 0 : ;; input [total] 0 : ;; stopped (breakpoint); stack: main@1; vars: df=DataFrame total=1; output: red plain | total = <total>")
+    check(t, "evaluate: completions counted from 0 go where they should", got, "input [df.describe] 0 : ;; input [total] 0 : ;; blit: total = <total> ;; stopped (breakpoint); stack: main@1; vars: df=DataFrame total=1; output: red plain | total = <total>")
     # Tab straight after a dot: nothing of the word typed yet (debugpy's length 0), still counted from 0.
     got = fake(t, "debug:program=%s;key:F5;debugwait:stopped;key:cmd+shift+y;text:df.;key:Tab;debugwait:answers;finddump" % prog, prog)
     check(t, "evaluate: completions straight after a dot go after it", got, "pick [] 4 : >df.describe df.dtypes df.shape df.total")
@@ -841,7 +845,7 @@ def test_fake_breakpoints(t):
     check(t, "one moved onto another: they are one", got, 'two:3; exception uncaught ;; [{"line":2},{"line":3}]} ;; [{"line":3}]}')
     # Breakpoint events: one made by the debugger (gdb's `break`), and taken away.
     got = fake(t, "debug:program=%s;break:3;key:F5;debugwait:stopped;debugbreaks;key:cmd+shift+y;text:break 1;key:Return;debugwait:answers;debugbreaks;key:cmd+shift+y;text:delete 2;key:Return;debugwait:answers;debugbreaks" % two, two)
-    check(t, "breakpoints the debugger makes and takes away", got, "two:3; exception uncaught ;; two:1; two:3; exception uncaught ;; two:3; exception uncaught")
+    check(t, "breakpoints the debugger makes and takes away", got, "two:3; exception uncaught ;; blit: break 1 = Breakpoint 2 at 0x401136: file two, line 1. ;; two:1; two:3; exception uncaught ;; two:3; exception uncaught")
     # Disabled: Space on one in the Debug tab, Alt and a click on its dot,
     # and the command for the cursor's line, each again enabled; one
     # disabled is drawn so and not given to the debugger.
@@ -890,10 +894,11 @@ def test_fake_debug_console(t):
     # opens the value there a level more (and again shuts it), i comes back.
     got = fake(t, "lua:blit.opt.editor.modal = true;debug:program=%s;key:F5;debugwait:stopped;key:cmd+alt+y;text:df;key:Return;debugwait:answers;key:Escape;vim:k;key:Return;debugwait:answers;docdump:3;key:Return;text:i;text:ok;docdump:2" % prog, prog)
     check(t, "the debug console with Vim's keys: a member opened from the lines above, and back to the line", got, "Debug console ;;   › df ;;   ▾ DataFrame ;;     shape = (3, 2)  (tuple) ;; > |  ▾ columns = Index(['a', 'b'])  (Index) ;;       0 = 'a'  (str) ;;       1 = 'b'  (str) ;;   ›  ;; Debug console ;;     shape = (3, 2)  (tuple) ;;     ▸ columns = Index(['a', 'b'])  (Index) ;; > › ok|")
-    # Ctrl+` hides it with the terminals' split (it is the split's own, as
-    # they are), and Cmd+Option+Y brings it back.
+    # Ctrl+` from it opens a terminal beside it, in the same split (what is
+    # typed next is the shell's, never Vim's in the file above), and
+    # Cmd+Option+Y brings the console back to the front.
     got = fake(t, "debug:program=%s;key:F5;debugwait:stopped;key:cmd+alt+y;dump;key:ctrl+`;dump;key:cmd+alt+y;dump" % prog, prog)
-    check(t, "the debug console hides with the terminals' split, and comes back", got, "V([prog*] / >[Debug console*])0.70 ;; >[prog*] ;; V([prog*] / >[Debug console*])0.70")
+    check(t, "Ctrl+` from the debug console: a terminal beside it; Cmd+Option+Y: the console again", got, "V([prog*] / >[Debug console*])0.70 ;; V([prog*] / >[Debug console Terminal*])0.70 ;; V([prog*] / >[Debug console* Terminal])0.70")
     # A monitor line (a gdb server's command: OpenOCD's, a probe's) goes to
     # gdb as it is; to lldb-dap as its command for it (above, on a Mac).
     fake(t, "debug:program=%s;key:F5;debugwait:stopped;key:cmd+alt+y;text:monitor reset halt;key:Return;debugwait:answers" % prog, env={"BLIT_FAKE_DAP_GDB": "1"})
@@ -1474,7 +1479,7 @@ def test_fake_gpu_lanes_registers_dispatches(t):
     # through its command line, what it cannot read ??; written, refused.
     got = fake(t, start + "command:Show memory at\u2026;text:local#0xff80;key:Return;debugwait:answers;frame;tabsdump;docdump:0;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;docdump:0;command:Write to memory at the cursor\u2026", prog, env=waves)
     check(t, "local memory: its tab, its bytes, then ?? past its end; no writing", " ;; ".join(got.split(" ;; ")[-5:]),
-          "Memory (local) ;; > 0x0000ff80  |80 81 82 83 84 85 86 87  88 89 8a 8b 8c 8d 8e 8f  ................ ;; Memory (local) ;; "
+          "Memory (local): 0xff80 ;; > 0x0000ff80  |80 81 82 83 84 85 86 87  88 89 8a 8b 8c 8d 8e 8f  ................ ;; Memory (local): 0xff80 ;; "
           "> 0x00010000  |?? ?? ?? ?? ?? ?? ?? ??  ?? ?? ?? ?? ?? ?? ?? ??                   ;; blit: Writing in local memory is through the debug console (set var)")
     got = fake(t, start + "frame;statusdump", prog, env=waves)
     check(t, "the status bar's GPU focus: the wave stopped in, its lane", (re.search(r"wave \S+ lane \d+", got) or re.search("$", got)).group(0), "wave (1,0,0)/2 lane 0")

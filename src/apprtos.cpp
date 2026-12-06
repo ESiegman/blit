@@ -65,7 +65,11 @@ void App::rtos_read() {
         u.layout = {};
         if (!ok || !u.layout.read(out)) {
             const size_t nl = out.find('\n');
-            u.why = "gdb gave no layout of the kernel's structures" + (out.empty() ? std::string() : ": " + out.substr(0, nl));
+            // (It ran, and the kernel's structures were not there: a firmware
+            // with no FreeRTOS, or one built without debug information. Its
+            // first line alone, "P 4", the size of a pointer, says nothing.)
+            u.why = ok ? std::string("This firmware has no FreeRTOS kernel that gdb can see (no pxCurrentTCB, or its types built without -g)")
+                       : "gdb gave no layout of the kernel's structures" + (out.empty() ? std::string() : ": " + out.substr(0, nl));
             u.reading = false, u.read_once = true;
             return rtos_fill(-1);
         }

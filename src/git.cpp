@@ -1716,6 +1716,7 @@ struct Git::Worker {
         return full.substr(root.size() + 1);
     }
 
+    bool program_ok() const { return !program.empty(); }
     void find_repository(const std::string& where) {
         root.clear();
         gitdir.clear();
@@ -1789,7 +1790,8 @@ struct Git::Worker {
             // (--topo-order: a child is never listed below its parents, as with git log --graph, when
             // commits share a second, as a rebase's and cherry-picks' do.)
             std::vector<std::string> args = {"log", "-n", kLogMost, "--date-order", kLogFormat};
-            if (!of.empty()) args.insert(args.end(), {of, "--"});
+            if (of == "--all") args.insert(args.end(), {"--exclude=refs/stash", "--all", "--"});  // (the stashes are listed under Stashes, not drawn as commits with their index commit)
+            else if (!of.empty()) args.insert(args.end(), {of, "--"});
             else if (bisecting) args.insert(args.end(), {"--glob=refs/bisect/ba[d]", "HEAD", "--"});  // ([d]: a pattern, which --glob takes as one name)
             log = run_git(log_child, program, root, args, {});
         });
@@ -2096,6 +2098,12 @@ struct Git::Worker {
                 dropped = false;
                 if (job.kind == kHunks || job.kind == kBlame || job.kind == kStage) working_doc = job.doc;
                 if (job.kind == kAction || job.kind == kStage) busy = job.label;
+                // (A status asked for where no repository was found, or
+                // whose .git has gone: looked for again, as a git init or
+                // rm -rf .git in a terminal makes or takes it away.)
+                if (job.kind == kStatus && !is_remote(dir) &&
+                    (root.empty() ? !dir.empty() && program_ok() : !gitdir.empty() && ::access(gitdir.c_str(), F_OK) != 0))
+                    look = true;
                 if (look) {
                     look = false;
                     const std::string where = dir;

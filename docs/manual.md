@@ -686,7 +686,10 @@ itself). `:!command` runs a shell command in the file's folder (on its
 machine): its output on the bottom line, or in a box when it is more than
 a line. With a range (`:'<,'>!sort`, `:%!jq .`) the lines go to it and
 its output takes their place; `:r !command` puts its output under the
-line, `:w !command` gives it the lines and shows what it said. `:ls`
+line, `:w !command` gives it the lines and shows what it said. `:saveas
+NAME` (`:sav`) writes the file there and the tab becomes that file (with
+no name it asks for one); `:e` of a file in a folder not there yet opens
+it new, and saving it makes the folder. `:ls`
 (`:buffers`, `:files`), `:reg` (`:di`), `:marks` and `:jumps` show their
 lists in a box.
 
@@ -4807,6 +4810,23 @@ leaves come to the [Plots tab](#the-plots-tab):
   { "name": "orbits", "matlab": "orbits(100)", "cwd": "src" }
 ] }
 ```
+
+MATLAB takes ten seconds and more to start, so while a MATLAB file is open
+in a tab, or the folder worked in is a MATLAB project (it has MATLAB's
+tasks), blit keeps a MATLAB running in the background, started as soon as
+one is opened. Nothing in blit waits for it. A run of `matlab -batch` (Run
+the file, Test, Build, a run configuration's statement) is run in it once
+it is ready, and starts at once; a run while it is still starting waits
+for it, which is sooner than a MATLAB of the run's own would be ready. Each
+run starts as a new MATLAB would: the workspace, globals, functions and
+figures cleared, the path, the warnings and the folder as they were, the
+random numbers from the start; what it prints, its problems, its figures
+and how it ends are what `matlab -batch` would give. A run with variables
+of its own (a run configuration's `env`), on another machine, or while
+another run is in it, has a MATLAB of its own as before. Stopping a run
+(Cmd+.) ends the MATLAB kept running, and another is started. It goes a
+minute after the last MATLAB file is closed and the folder is no MATLAB
+project, and when blit quits. `blit.opt.matlab.session = false` keeps none.
 
 What MATLAB says when a run ends in an error is read as a problem: at
 `Error using solve (line 4)` where `solve` is the project's, else at the

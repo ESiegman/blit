@@ -83,6 +83,7 @@ constexpr Hint kHintsOpen[] = {{"Enter", "open"}, {"Tab", "complete"}};
 constexpr Hint kHintsSave[] = {{"Enter", "save"}, {"Tab", "complete"}};
 constexpr Hint kHintsFolder[] = {{"Enter", "choose"}, {"Tab", "go into"}};
 constexpr Hint kHintsPick[] = {{"Enter", "choose"}, {"Esc", "cancel"}};
+constexpr Hint kHintsTree[] = {{"Enter", "choose"}, {"\xE2\x86\x92", "open"}, {"\xE2\x86\x90", "close"}};  // (a list that is a tree: find_on_side)
 constexpr Hint kHintsInput[] = {{"Enter", "accept"}, {"Esc", "cancel"}};
 constexpr Hint kHintsAsk[] = {{"Enter", "send"}, {"Esc", "cancel connecting"}};
 
@@ -469,6 +470,7 @@ struct App::Find {
     std::vector<Entry> listing, entries;
     u64 save_doc = 0;       // kFindSave: the document a name is wanted for
     std::string copy_from;  // kFindSave: or the file a copy of is to be saved (on another machine, or this one from one)
+    bool any_name = false;  // kFindOpen with chose: a name not there is an answer too (where to write: Save the memory shown to)
     bool copy_here = false;  // (that copy on this machine: what is typed is this machine's path)
 
     // A script's picker (kFindPick) or line to type (kFindInput): what it
@@ -1557,6 +1559,10 @@ void App::Find::load_commands(App& a) {
     for (PaletteItem& it : a.palette_items()) {
         if (!a.lab_allows(it.title)) continue;  // (a kind of target the project does not have: an FPGA's, with no FPGA)
         std::string words = it.title + " " + it.keys;
+        // (Words a command is looked for by that its name does not have.)
+        static constexpr std::pair<std::string_view, std::string_view> kAlso[] = {{"Choose the probe\xE2\x80\xA6", " board cable port"}};
+        for (const auto& [title, also] : kAlso)
+            if (it.title == title) words += also;
         for (char& ch : words)
             if (ch == '+') ch = ' ';
         f.item_syms.push_back(key_symbols(it.keys, *a.font_));
@@ -1620,8 +1626,21 @@ void App::Find::build_all(App& a) {
         };
         from = section("Symbols");
         const std::vector<std::pair<std::string, std::string>> symbols = a.lsp_symbol_rows();
-        for (u32 i = 0; i < symbols.size() && f.near.size() - from < kAllSymbols; ++i) {
+        // (The project's own first, in the server's order: a system
+        // header's, an SDK's macros, after them.)
+        std::vector<u32> order;
+        std::vector<int> outside(symbols.size());
+        for (u32 i = 0; i < symbols.size(); ++i) {
             if (!matches(symbols[i].first)) continue;  // (the server's answer to what was typed before, until this one's comes)
+            const std::string& said = symbols[i].second;
+            const size_t dot = said.rfind("\xC2\xB7 ");
+            const std::string_view where = dot == std::string::npos ? std::string_view(said) : std::string_view(said).substr(dot + 3);
+            outside[i] = !where.empty() && (where.front() == '/' || where.front() == '~');
+            order.push_back(i);
+        }
+        std::ranges::stable_partition(order, [&](u32 i) { return !outside[i]; });
+        for (const u32 i : order) {
+            if (f.near.size() - from >= kAllSymbols) break;
             Near e;
             e.kind = Near::kSymbol;
             e.index = i;
@@ -1675,7 +1694,14 @@ void App::find_choose(int mode, const std::string& prompt, const std::string& ty
     find_open(mode, typed);
     if (onto) f.all = false;
     f.chose = std::move(chose);
+    f.any_name = false;
     if (mode == kFindFolder) find_query();  // (a new folder's name is offered once there is someone to hear it)
+}
+
+// (The box just opened for a file: a name not there is an answer too.)
+void App::find_any_name() {
+    find_->any_name = true;
+    find_query();
 }
 
 // The box, with a list of blit's own to choose from: `chose` hears which (its index in items).
@@ -2052,6 +2078,7 @@ void App::find_query() {
             }
             return best < 3 ? best : fuzzy_word_starts(t, name) ? 2 : 3;
         };
+        std::vector<int> tiers;  // (each entry's)
         for (u32 i = 0; i < f.items.size(); ++i) {
             int score = 0, tier = 0;
             bool all = true;
@@ -2062,9 +2089,32 @@ void App::find_query() {
                     break;
                 }
                 score += one;
-                tier = std::max(tier, tier_of(t, f.items[i]));
+                tier = std::max(tier, tier_of(t, f.item_search[i]));
             }
-            if (all) f.entries.push_back({f.items[i], false, Find::Entry::kPlain, score - tier * 100000, i});
+            if (all) {
+                // (Of equals, a name that has what was typed before one that
+                // has it only in its keys: "split right" finds "Go to the
+                // split on the right" before "Make the split wider (Cmd+Ctrl+Right)".)
+                const bool named = std::ranges::all_of(terms, [&](const FuzzyTerm& t) { return fuzzy_score(t, f.items[i]) >= 0; });
+                // (The whole name typed, "show debug" for Show Debug, first
+                // of all; the start of one, before names that only have its
+                // words.)
+                std::string typed = f.typed, name = f.items[i];
+                while (!typed.empty() && typed.back() == ' ') typed.pop_back();
+                for (std::string* x : {&typed, &name})
+                    for (char& ch : *x) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+                if (name.ends_with("\xE2\x80\xA6")) name.resize(name.size() - 3);
+                const int whole = typed.empty() ? 0 : name == typed ? 300000 : typed.size() >= 4 && name.starts_with(typed) ? 40000 : 0;
+                f.entries.push_back({f.items[i], false, Find::Entry::kPlain, score - tier * 100000 - (named ? 0 : 50000) + whole, i});
+                tiers.push_back(tier);
+            }
+        }
+        // (Letters only scattered over a name, "close" in "Chain-load a
+        // preset's toolchain through vcpkg": left out once a few names have
+        // what was typed closer.)
+        if (std::ranges::count_if(tiers, [](int t) { return t < 3; }) >= 3) {
+            size_t k = 0;
+            std::erase_if(f.entries, [&](const Find::Entry&) { return tiers[k++] >= 3; });
         }
         // The commands run lately: first of all with nothing typed, the latest
         // first; first of those that match as well as each other otherwise.
@@ -2074,7 +2124,8 @@ void App::find_query() {
         };
         std::stable_sort(f.entries.begin(), f.entries.end(), [&](const Find::Entry& a, const Find::Entry& b) {
             if (!terms.empty() && a.score != b.score) return a.score > b.score;
-            return lately(a) < lately(b);
+            if (const size_t la = lately(a), lb = lately(b); la != lb || terms.empty()) return la < lb;
+            return a.name.size() < b.name.size();  // (of names as close as each other, never run: the shorter, "Git: Commit" before "Git: Comment on the issue…")
         });
         return;
     }
@@ -2191,7 +2242,10 @@ void App::find_query() {
     if (f.dir == "ssh://" && !exact && f.leaf.find_first_of(" \t/") == std::string::npos && f.leaf.front() != '-')
         some.insert(some.begin(), {f.leaf, true, Find::Entry::kPlain, 0});
     // A name that is not there yet: one to save under, or a new file to open.
-    if (!exact && !folders_only && (f.mode == kFindSave || some.empty())) f.entries.push_back({f.leaf, false, Find::Entry::kNew, 0});
+    // (Not where a file there is asked for, a program to debug, a profile to
+    // open: a name not there is no answer.)
+    const bool existing = f.mode == kFindOpen && f.chose && !f.any_name;
+    if (!exact && !folders_only && !existing && (f.mode == kFindSave || some.empty())) f.entries.push_back({f.leaf, false, Find::Entry::kNew, 0});
     // (A folder asked for that may be made, such as where to extract to: the name typed, first.)
     if (!exact && folders_only && f.chose && f.dir != "ssh://") f.entries.push_back({f.leaf, false, Find::Entry::kNew, 0});
     for (Find::Entry& e : some) f.entries.push_back(std::move(e));
@@ -2544,7 +2598,11 @@ bool App::find_key(const SDL_KeyboardEvent& k) {
     Find& f = *find_;
     const bool cmd = k.mod & kPrimaryMod, shift = k.mod & SDL_KMOD_SHIFT, ctrl = k.mod & SDL_KMOD_CTRL, alt = k.mod & SDL_KMOD_ALT;
     int want = -1;
-    if (cmd && !alt && k.key == SDLK_P && !shift) want = kFindNames;
+    // (Keys being looked up are looked up, the box's own included: Cmd+O
+    // says it is Open, and does not open it.)
+    const bool looking_up = find_open_ && f.mode == kFindCommand && f.capture && !(alt && !cmd && !ctrl && k.key == SDLK_K);
+    if (looking_up) {
+    } else if (cmd && !alt && k.key == SDLK_P && !shift) want = kFindNames;
     else if (cmd && !alt && k.key == SDLK_F && shift) want = kFindText;
     else if (k.key == SDLK_O && !shift && ((cmd && !alt) || (kCtrlShared && alt && !ctrl))) want = kFindOpen;  // (Alt+O too where Vim may have Ctrl+O)
     if (want >= 0) {
@@ -2553,17 +2611,17 @@ bool App::find_key(const SDL_KeyboardEvent& k) {
         return true;
     }
     if (!find_open_) return false;
-    if (cmd && k.key == SDLK_BACKSLASH) {  // another split: this box shuts, and the split is made as ever
+    if (cmd && k.key == SDLK_BACKSLASH && !looking_up) {  // another split: this box shuts, and the split is made as ever
         find_close(false);
         return false;
     }
     // (While the box is open the commands' keys are not looked at: those that are about finding are its own.)
-    if (cmd && k.key == SDLK_F && !shift) {  // Cmd+F, and Cmd+Option+F with "Replace with"
+    if (cmd && k.key == SDLK_F && !shift && !looking_up) {  // Cmd+F, and Cmd+Option+F with "Replace with"
         if (f.mode == kFindFile && !alt) find_close(false);
         else find_in_file(alt);
         return true;
     }
-    if (cmd && shift && !alt && k.key == SDLK_H) {
+    if (cmd && shift && !alt && k.key == SDLK_H && !looking_up) {
         find_replace_in_files();
         return true;
     }
@@ -2977,7 +3035,7 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
             case kFindOpen: hints = kHintsOpen; break;
             case kFindSave: hints = kHintsSave; break;
             case kFindFolder: hints = kHintsFolder; break;
-            case kFindPick: hints = kHintsPick; break;
+            case kFindPick: hints = f.on_side ? std::span<const Hint>(kHintsTree) : std::span<const Hint>(kHintsPick); break;
             case kFindInput: hints = kHintsInput; break;
             case kFindAll: hints = kHintsAll; break;
             case kFindAsk:

@@ -96,7 +96,9 @@ void App::stack_show() {
             if (fs_read(f, &text, 64u << 20)) g->add_su(text, parent_of(f));
         }
         g->solve();
-        if (ci.empty() && su.empty()) why = "No stack usage files (.su, .ci) under " + dir + ": compile with -fstack-usage (GCC's or clang's) for each function's frame, and GCC's -fcallgraph-info=su (GCC 10 on; clang has none) for the calls between them";
+        if (ci.empty() && su.empty() && !is_remote(dir) && files_under(dir, {".o", ".obj"}, 8, 1).empty())
+            why = "Nothing is built under " + dir + " yet: build it first (with -fstack-usage, and GCC's -fcallgraph-info=su, it writes each function's frame and calls)";
+        else if (ci.empty() && su.empty()) why = "No stack usage files (.su, .ci) under " + dir + ": compile with -fstack-usage (GCC's or clang's) for each function's frame, and GCC's -fcallgraph-info=su (GCC 10 on; clang has none) for the calls between them";
         std::lock_guard l(ui->mu);
         ui->got = std::move(g);
         ui->why = std::move(why);
@@ -152,8 +154,29 @@ void App::stack_fill(i64 at) {
     auto line = [&](u32 fn, const std::string& path) { add("\n", 0), ui.lines.push_back({fn, path}); };
     const std::vector<u32> entries = g.entries();
     std::string head;
-    if (g.has_calls() && !entries.empty()) head = "Worst stack depth: " + g.fns()[entries[0]].name + " " + bytes_words(g.fns()[entries[0]].depth);
-    else head = "Stack frames";
+    if (g.has_calls() && !entries.empty()) {
+        const StackFn& top = g.fns()[entries[0]];
+        head = "Worst stack depth: " + top.name + " " + bytes_words(top.depth);
+        // (Recursion, or a frame of no bound, below it: the depth is at
+        // least that, and what makes it unbounded named.)
+        if (top.flags & (StackGraph::kRecursive | StackGraph::kDynamic)) {
+            std::vector<std::string> why;
+            for (u32 i = 0; i < g.fns().size() && why.size() < 3; ++i) {
+                const StackFn& f = g.fns()[i];
+                if (std::ranges::find(f.calls, i) != f.calls.end()) why.push_back("recursion in " + f.name);
+                else if (f.dynamic && !f.bounded) why.push_back("a frame of no bound in " + f.name);
+            }
+            if ((top.flags & StackGraph::kRecursive) && std::ranges::none_of(why, [](const std::string& w) { return w.starts_with("recursion"); })) why.push_back("recursion");
+            const bool unbounded = (top.flags & StackGraph::kRecursive) || std::ranges::any_of(why, [](const std::string& w) { return w.starts_with("a frame"); });
+            if (unbounded) {
+                head = "Worst stack depth: " + top.name + " \xE2\x89\xA5 " + bytes_words(top.depth) + ", unbounded (";
+                for (size_t k = 0; k < why.size(); ++k) head += (k ? ", " : "") + why[k];
+                head += ")";
+            }
+        }
+    } else {
+        head = "Stack frames";
+    }
     size_t known = 0;
     for (const StackFn& f : g.fns()) known += f.known;
     head += " \xC2\xB7 " + std::to_string(known) + " functions from " + (ui.ci ? std::to_string(ui.ci) + " call graphs" : std::to_string(ui.su) + " stack usage files");

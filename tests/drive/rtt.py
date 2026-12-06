@@ -781,7 +781,7 @@ def test_qemu_semihosting(t):
         t.check("and its crash decoded, a problem", re.sub(r" [0-9]+:[0-9]+ Crash", " L:C Crash", got), "button: ▶ fw | Board output 1 | file semi.c | >▸E L:C Crash at semi.c:20 in length (LoadProhibited)")
         t.check(
             "F5 again: the same tab, the next run after a line marking the gap",
-            qrun(s, "key:F5;debugwait:stopped;key:F5;rttwait:kept 180;key:shift+F5;debugwait:idle;key:F5;debugwait:stopped;key:F5;rttwait:gaps 1;rttwait:kept 360;rttdump"),
+            re.sub(r"QEMU UART0[^|]*\| ", "", qrun(s, "key:F5;debugwait:stopped;key:F5;rttwait:kept 180;key:shift+F5;debugwait:idle;key:F5;debugwait:stopped;key:F5;rttwait:gaps 1;rttwait:kept 360;rttdump")),  # (not the UART's tab: the semihosting one is what is checked)
             "Board output: open semihosting file of fw kept 360 gaps 1",
         )
     finally:
@@ -805,7 +805,7 @@ def test_qemu_defmt(t):
         )
         t.check(
             "4: warn and up shown, none dropped; 1: all of them again",
-            qrun(s, go + ";text:4;frame;termdump;rttdump;text:1;frame;termdump", lines=3, size="2000x1400", open_="src/main.rs"),
+            re.sub(r"QEMU UART0[^|]*\| ", "", qrun(s, go + ";text:4;frame;termdump;rttdump;text:1;frame;termdump", lines=3, size="2000x1400", open_="src/main.rs")),
             "0.000375 WARN  supply at 3.05 V, below 3.2  ./src/main.rs:25|0.000500 ERROR over-current on phase 2: 1840 mA  ./src/main.rs:26|0.000625 done  ./src/main.rs:27 @3,0 11x89 ~ Board output: open semihosting file of fw kept 204 gaps 0 defmt from WARN records 6 ~ 0.000000 TRACE clock tree set up  ./src/main.rs:22|0.000125 DEBUG adc offset -12  ./src/main.rs:23|0.000250 INFO  motor controller ready, 3 phases  ./src/main.rs:24|0.000375 WARN  supply at 3.05 V, below 3.2  ./src/main.rs:25|0.000500 ERROR over-current on phase 2: 1840 mA  ./src/main.rs:26|0.000625 done  ./src/main.rs:27 @6,0 11x89",
         )
         got = qrun(s, go + ";termdimdump", size="2000x1400", open_="src/main.rs")

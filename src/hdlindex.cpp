@@ -410,6 +410,24 @@ bool hdl_path_place(const HdlIndex& ix, std::string_view path, HdlPlace* at, std
             if (what) *what = "signal " + p + " in " + m->name;
             return true;
         }
+        // (A name a tool made from one in the source: Vivado's bcd1_carry__0_i_4,
+        // state_reg, data_n_0 are bcd's, state's, data's. Shorter and shorter,
+        // a part after an underscore off its end at a time, its digits too.)
+        if (last)
+            for (std::string q = p; !q.empty();) {
+                const size_t cut = q.find_last_of('_');
+                if (cut == std::string::npos || cut == 0) break;
+                q.resize(cut);
+                while (!q.empty() && q.back() == '_') q.pop_back();
+                for (std::string r = q; !r.empty(); r.pop_back()) {
+                    if (const auto sig = m->signals.find(r); sig != m->signals.end()) {
+                        *at = sig->second;
+                        if (what) *what = "signal " + r + " in " + m->name + " (" + p + " was made from it)";
+                        return true;
+                    }
+                    if (!std::isdigit(static_cast<unsigned char>(r.back()))) break;
+                }
+            }
         *at = m->at;  // (not declared where it was looked for: its module)
         if (what) *what = p + " is not declared in " + m->name + " as written";
         return true;

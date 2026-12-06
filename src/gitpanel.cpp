@@ -367,7 +367,7 @@ std::string GitPanel::take_action(Git::Result& r) {
             g.note = line.empty() ? r.label + ": " + first_line(r.text) : line;
         }
     }
-    if (r.ok && (r.label == "Commit" || r.label == "Amend")) {
+    if (r.ok && (r.label == "Commit" || r.label == "Amend" || r.label == "Stash with the message")) {
         g.given.clear();
         g.message.clear();
         g.caret = 0;
@@ -628,7 +628,16 @@ void GitPanel::git_do(u32 action, const std::string& arg) {
         // Stashes: what has changed put away (files git does not know stay),
         // and brought back. One that does not go back cleanly leaves its
         // conflicts, as a merge does, and is kept.
-        case kActStash: run({"stash", "push", "-q"}, "Stash"); break;
+        case kActStash: {  // (with the message field's words, if any: the stash's own name, not "WIP on main")
+            std::string m = g.message;
+            while (!m.empty() && (m.back() == ' ' || m.back() == '\n' || m.back() == '\t' || m.back() == '\r')) m.pop_back();
+            if (m.find_first_not_of(" \t\n\r") != std::string::npos) {
+                run({"stash", "push", "-q", "-m", m}, "Stash with the message");
+            } else {
+                run({"stash", "push", "-q"}, "Stash");
+            }
+            break;
+        }
         case kActPop:
         case kActApply: {
             const std::string which = stash();
@@ -838,12 +847,10 @@ void GitPanel::git_panel_draw(TextBox& box, bool focused) {
         put(box, font, 1, 0, fit_text("Git is switched off in the settings", cols), ink::kMuted);
         return;
     }
-    // The message is broken into rows as wide as the field (its key shows
-    // at the right of the first while there is room for it there), and the
-    // field grows to a third of the tab before it scrolls.
-    const Hint commit_key{"Cmd+Enter", "commit"};
-    const u32 commit_w = hints_width({&commit_key, 1}, font);
-    const u32 room = cols >= commit_w + 11 ? cols - commit_w - 3 : cols;
+    // The message is broken into rows as wide as the field, and the field
+    // grows to a third of the tab before it scrolls. (Its key is the
+    // Commit row's, and the keys' line's while it is typed into: not said
+    // a third time beside it.)
     const u32 wrap = cols > 1 ? cols - 1 : 1;
     const u32 most = std::clamp<u32>(g.body_rows / 3, 1, kFieldMost);
     if (wrap != g.wrap || most != g.field_most) {
@@ -920,7 +927,7 @@ void GitPanel::git_panel_draw(TextBox& box, bool focused) {
         const u32 at = g.field_top + k;
         u32 caret_col = ~0u;
         if (g.message.empty()) {
-            if (k == 0) put(box, font, r, 0, fit_text("Message", room), ink::kMuted);
+            if (k == 0) put(box, font, r, 1, fit_text("Message", cols > 1 ? cols - 1 : 1), ink::kMuted);  // (after the caret, not under it)
             caret_col = 0;
         } else if (at < g.segs.size()) {
             const MsgRow& m = g.segs[at];
@@ -946,8 +953,6 @@ void GitPanel::git_panel_draw(TextBox& box, bool focused) {
             put(box, font, r, c, text.substr(split), ink::kMuted);
             if (caret_row(g.segs, g.caret) == at) caret_col = width_of(std::string_view(g.message).substr(m.b0, g.caret - m.b0));
         }
-        if (k == 0 && room < cols && g.field_top == 0 && (g.segs.empty() || width_of(std::string_view(g.message).substr(g.segs[0].b0, g.segs[0].b1 - g.segs[0].b0)) < room))
-            put_hints(box, font, r, cols - commit_w, {&commit_key, 1});
         u32* line = tone(r);
         if (typing && caret_col < cols) line[caret_col] = (line[caret_col] & ~kCellDecoMask) | kCellSelected;  // where the next letter goes
     };
@@ -973,7 +978,7 @@ void GitPanel::git_panel_draw(TextBox& box, bool focused) {
             case kActPush: label = g.status.upstream.empty() ? "Push to origin" : "Push"; break;
             case kActFetch: label = "Fetch"; break;
             case kActStageAll: label = "Stage all"; break;
-            case kActStash: label = "Stash"; break;
+            case kActStash: label = g.message.find_first_not_of(" \t\n") == std::string::npos ? "Stash" : "Stash, named by the message"; break;
             case kActNewBranch: label = "New branch\xE2\x80\xA6"; break;
             case kActNewTag: label = "New tag\xE2\x80\xA6"; break;
             case kActBlame: label = "Blame"; key = "Cmd+Option+B"; break;
@@ -1158,7 +1163,7 @@ void GitPanel::git_panel_draw(TextBox& box, bool focused) {
     const State::Row* picked = g.sel >= 0 && static_cast<size_t>(g.sel) < g.rows.size() ? &g.rows[static_cast<size_t>(g.sel)] : nullptr;
     if (!g.status.repo) {
         if (g.status.missing.empty()) add("Enter", "make it one", kActInit);
-        add("Cmd+R", "look again", kActLook);
+        add("Cmd+R", "refresh", kActLook);
     } else if (g.input == 2 || g.input == 3) {
         add("Enter", "make it");
         add("Esc", "cancel");

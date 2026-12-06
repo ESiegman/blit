@@ -170,12 +170,30 @@ bool find_image(const std::string& root, const BuildTask& c, const std::string& 
     std::string address = b.flash_address;
     if (tool == "dfu-util" && !elf.ends_with(".bin") && !elf.ends_with(".dfu")) {
         const std::string bin = stem_of(elf) + ".bin";
-        if (!there(bin)) return *why = "dfu-util writes a .bin or a .dfu: no " + bin + " beside " + elf, false;
         std::string bytes;
         std::vector<std::pair<u64, std::string_view>> loads;
-        if (st_rom && address.empty() && fs_read(root + "/" + elf, &bytes) && elf_loads(bytes, &loads) && !loads.empty()) {
-            u64 lowest = ~0ull;
-            for (const auto& l : loads) lowest = std::min(lowest, l.first);
+        const bool loaded = fs_read(root + "/" + elf, &bytes, 64u << 20) && elf_loads(bytes, &loads) && !loads.empty();
+        u64 lowest = ~0ull, highest = 0;
+        for (const auto& [at, data] : loads) lowest = std::min(lowest, at), highest = std::max(highest, at + data.size());
+        // (No .bin beside it, or one older than it (not the build's: made
+        // from an ELF before this one): made here from the ELF's loads, as
+        // objcopy -O binary makes it, its gaps 0xff, erased flash's.)
+        std::error_code ec;
+        const bool local = !is_remote(root);
+        const bool stale = local && there(bin) && there(elf) && std::filesystem::last_write_time(root + "/" + bin, ec) < std::filesystem::last_write_time(root + "/" + elf, ec);
+        if (!there(bin) || stale) {
+            if (!local || !loaded) return *why = "dfu-util writes a .bin or a .dfu: no " + bin + " beside " + elf, false;
+            if (highest - lowest > (16u << 20)) {
+                char span[64];
+                std::snprintf(span, sizeof span, "0x%08llx to 0x%08llx", static_cast<unsigned long long>(lowest), static_cast<unsigned long long>(highest));
+                return *why = "dfu-util writes a .bin, and " + elf + "'s loads are too far apart for one (" + span + "): the build's objcopy -O binary makes " + bin, false;
+            }
+            std::string image(highest - lowest, '\xff');
+            for (const auto& [at, data] : loads) image.replace(at - lowest, data.size(), data);
+            std::string err;
+            if (!fs_write(root + "/" + bin, image, &err)) return *why = "Cannot write " + bin + " from " + elf + ": " + err, false;
+        }
+        if (st_rom && address.empty() && loaded) {
             char a[24];
             std::snprintf(a, sizeof a, "0x%08llx", static_cast<unsigned long long>(lowest));
             address = a;
@@ -306,7 +324,7 @@ Prepared prepare(const std::string& root, BuildTask c, std::string tool, bool gu
     p.task.name = std::string(plan.kind == "program" ? "Program " : "Flash ") + who;
     p.task.kind = plan.kind;
     p.task.cmd = plan.command;
-    p.shown = plan.shown;
+    p.shown = p.task.shown = plan.shown;
     p.task.cwd.clear();
     p.task.lasting = false;
     return p;
@@ -353,6 +371,10 @@ void App::flash_board(FlashMode mode, bool force, std::function<void(bool)> then
     // has one: the probe chosen first, and written into the run
     // configurations, then flashed.)
     const BuildTask* found = config ? config : board_config();
+    if (!found && (mode == FlashMode::kSram || mode == FlashMode::kFpgaFlash)) {  // (an FPGA's: its cable chosen here, the board then written)
+        notify("No run configuration has a board: choose its cable, then program it again");
+        return probe_choose();
+    }
     if (!found) {
         notify("No run configuration has a board: choose its probe, then it is flashed");
         return probe_choose([this, mode, force] { flash_board(mode, force); });

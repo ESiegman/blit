@@ -7,6 +7,7 @@
 #include <string_view>
 #include <thread>
 
+#include "fsio.hpp"
 #include "json.hpp"
 #include "match.hpp"
 #include "matlab.hpp"
@@ -179,7 +180,13 @@ void cmake(Look& c) {
             at = dir;
             if (const size_t scheme = c.root.find("://"); scheme != std::string::npos) at = c.root.substr(0, c.root.find('/', scheme + 3)) + dir;
         }
-        return fs_kind(at + "/CMakeCache.txt") == 1;
+        if (fs_kind(at + "/CMakeCache.txt") != 1) return false;
+        // (A configure that failed leaves its cache and no build files: it
+        // is configured again, not built with a make that finds no Makefile.)
+        if (fs_kind(at + "/build.ninja") == 1 || fs_kind(at + "/Makefile") == 1) return true;
+        std::string cache;
+        fs_read(at + "/CMakeCache.txt", &cache, 1u << 20);
+        return cache.find("CMAKE_GENERATOR:INTERNAL=Ninja") == std::string::npos && cache.find("CMAKE_GENERATOR:INTERNAL=Unix Makefiles") == std::string::npos;
     };
     const char* const names[2] = {"CMakePresets.json", "CMakeUserPresets.json"};
     json::Doc docs[2];
@@ -240,8 +247,8 @@ void cmake(Look& c) {
     }
     if (!presets && dirs.empty()) {  // never configured
         c.add("Build", "cmake -S . -B build && cmake --build build --parallel", true);
+        c.add("Test", "ctest --test-dir build --output-on-failure");  // (in the order a configured folder's are: none moves once it is)
         c.add("Configure", "cmake -S . -B build");
-        c.add("Test", "ctest --test-dir build --output-on-failure");
     }
 }
 
@@ -276,11 +283,41 @@ void make(Look& c) {
             at = end;
         }
     });
-    for (const std::string& t : targets) c.add("make " + t, "make " + t);
+    // Each target's recipe (its tab-led lines): one that runs a simulator
+    // is a simulation (its dumps open as they are written), as a task's is.
+    std::map<std::string, std::string, std::less<>> recipes;
+    {
+        std::vector<std::string> heads;
+        each_line(c.read(file), [&](std::string_view line) {
+            if (line.starts_with('\t')) {
+                for (const std::string& h : heads) recipes[h] += std::string(line.substr(1)) + "\n";
+                return;
+            }
+            if (line.empty() || line[0] == '#') return;
+            heads.clear();
+            const size_t colon = line.find(':');
+            if (colon == std::string_view::npos || (colon + 1 < line.size() && line[colon + 1] == '=')) return;
+            for (const std::string& t : targets)
+                if (line.substr(0, colon).find(t) != std::string_view::npos) heads.push_back(t);
+        });
+    }
+    for (const std::string& t : targets) {
+        c.add("make " + t, "make " + t);
+        if (const auto r = recipes.find(t); r != recipes.end() && !sim_tool(r->second).empty() && !c.out.empty() && c.out.back().name == "make " + t) c.out.back().kind = "simulation";
+    }
     // A compilation database for clangd, which a Makefile does not write:
     // compiledb from make's dry run (nothing is built), else Bear watching a
-    // build of everything (-B); neither installed, said so.
-    c.add("compile_commands.json", kMakeDatabase);
+    // build of everything (-B); neither installed, said so. (Not for a
+    // HDL project's Makefile that compiles no C or C++.)
+    const std::string text = c.read(file);
+    bool c_family = false;
+    for (const char* w : {"$(CC)", "$(CXX)", "${CC}", "${CXX}", "gcc", "g++", "clang", "CFLAGS", "CXXFLAGS", ".c ", ".cpp", ".cc", ".c\n", "%.o", ".o "})
+        c_family = c_family || text.find(w) != std::string::npos;
+    bool hdl = false;  // (an FPGA or HDL project's Makefile: its simulators, synthesis and programmers)
+    for (const auto& [t, r] : recipes) hdl = hdl || !sim_tool(r).empty();
+    for (const char* w : {"yosys", "vivado", "nextpnr", "openFPGALoader", "iverilog", "verilator", "ghdl", "quartus", "icepack", "ecppack", ".sv ", ".v ", ".vhd"})
+        hdl = hdl || text.find(w) != std::string::npos;
+    if (c_family || !hdl) c.add("compile_commands.json", kMakeDatabase);
 }
 
 void autotools(Look& c) {
@@ -362,6 +399,22 @@ void python(Look& c) {
             if (e != std::string_view::npos) package = std::string(line.substr(q + 1, e - q - 1));
         }
     });
+    // Its commands ([project.scripts]: name = "module:function"), each run
+    // as it is installed in the environment.
+    std::vector<std::string> scripts;
+    bool in_scripts = false;
+    each_line(pyproject, [&](std::string_view line) {
+        line = trim(line);
+        if (line.starts_with('[')) in_scripts = line == "[project.scripts]";
+        else if (in_scripts && !line.empty() && line[0] != '#' && scripts.size() < 8) {
+            const size_t eq = line.find('=');
+            std::string name(trim(line.substr(0, eq == std::string_view::npos ? 0 : eq)));
+            if (name.size() >= 2 && (name[0] == '"' || name[0] == '\'') && name.back() == name[0]) name = name.substr(1, name.size() - 2);
+            bool plain = !name.empty();
+            for (const char ch : name) plain = plain && (std::isalnum(static_cast<unsigned char>(ch)) || ch == '_' || ch == '-' || ch == '.');
+            if (plain) scripts.push_back(name);
+        }
+    });
     std::replace(package.begin(), package.end(), '-', '_');
     // (A name that is not a plain module path is not put in a command.)
     for (const char ch : package)
@@ -380,15 +433,22 @@ void python(Look& c) {
     // settings are.)
     const bool groups = pyproject.find("[dependency-groups]") != std::string::npos && pyproject.find("[tool.poetry") == std::string::npos &&
                         pyproject.find("[tool.pdm") == std::string::npos && pyproject.find("[tool.hatch.envs") == std::string::npos && !c.file("pixi.toml");
+    const bool first_script = runs.empty() && !scripts.empty();  // (the Run button's, where nothing else runs it)
     if (c.file("uv.lock") || pyproject.find("uv_build") != std::string::npos || pyproject.find("[tool.uv") != std::string::npos || groups) {
         if (!runs.empty()) c.add("Run", env + "uv run python " + runs, true);
-        if (tests) c.add("Test", "uv run pytest", runs.empty());
-        c.add("Sync", "uv sync", runs.empty() && !tests);
+        for (size_t k = 0; k < scripts.size(); ++k) c.add("Run " + scripts[k], "uv run " + sh_quote(scripts[k]), first_script && k == 0);
+        c.add("Run the file", "uv run python ${file}");
+        if (tests) c.add("Test", "uv run pytest", runs.empty() && !first_script);
+        c.add("Sync", "uv sync", runs.empty() && !tests && !first_script);
         return;
     }
-    const std::string py = c.dir(".venv") ? ".venv/bin/python" : c.dir("venv") ? "venv/bin/python" : "python3";
+    const std::string venv = c.dir(".venv") ? ".venv" : c.dir("venv") ? "venv" : "";
+    const std::string py = !venv.empty() ? venv + "/bin/python" : "python3";
     if (!runs.empty()) c.add("Run", env + py + " " + runs, true);
-    if (tests) c.add("Test", py + " -m pytest", runs.empty());
+    if (!venv.empty())  // (installed in it: pip install -e .)
+        for (size_t k = 0; k < scripts.size(); ++k) c.add("Run " + scripts[k], venv + "/bin/" + sh_quote(scripts[k]), first_script && k == 0);
+    c.add("Run the file", py + " ${file}");
+    if (tests) c.add("Test", py + " -m pytest", runs.empty() && !(first_script && !venv.empty()));
     if (project) c.add("Install (editable)", py + " -m pip install -e .", runs.empty() && !tests);
     if (c.file("requirements.txt")) c.add("Install requirements", py + " -m pip install -r requirements.txt", runs.empty() && !tests && !project);
 }
@@ -416,7 +476,7 @@ void matlab(Look& c) {
     if (buildfile) c.add("Build", "matlab -batch buildtool", true);
     c.add("Run the file", "cd ${fileDirname} && matlab -batch " + sh_quote(matlab_statement("${fileBasenameNoExtension}", true)), !buildfile);
     if (c.dir("tests") || c.dir("test") || buildfile)
-        c.add("Test", "matlab -batch " + sh_quote(matlab_statement("assertSuccess(runtests('IncludeSubfolders', true))", false)));
+        c.add("Test", "matlab -batch " + sh_quote(matlab_statement("r = runtests('IncludeSubfolders', true); assert(~isempty(r), 'No tests ran: runtests found none (test*.m, *Test.m)'); assertSuccess(r)", false)));
 }
 
 // Firmware's (buildsdk.cpp). An ESP-IDF project's CMakeLists.txt is
@@ -495,7 +555,7 @@ std::vector<BuildTask> read_tasks(const std::string& root, std::string* problem)
     if (!fs_read(root + "/" + kTasks, &text)) return out;
     json::Doc doc;
     if (!doc.parse(text)) {
-        *problem = std::string(kTasks) + " is not JSON";
+        *problem = std::string(kTasks) + " is not JSON (at " + doc.error_where() + ")";
         return out;
     }
     const json::Value list = doc.root().is_array() ? doc.root() : doc.root()["tasks"];
@@ -600,7 +660,7 @@ std::vector<BuildTask> read_run_configs(const std::string& root, std::string* pr
     if (!fs_read(root + "/" + kRunConfigs, &text)) return out;
     json::Doc doc;
     if (!doc.parse(text)) {
-        *problem = std::string(kRunConfigs) + " is not JSON";
+        *problem = std::string(kRunConfigs) + " is not JSON (at " + doc.error_where() + ")";
         return out;
     }
     const json::Value list = doc.root()["configurations"];
@@ -686,6 +746,17 @@ std::vector<BuildTask> read_run_configs(const std::string& root, std::string* pr
             *problem = std::string(kRunConfigs) + ": " + t.name + "'s crash pattern " + (pat.empty() ? std::string("is empty") : "\"" + pat + "\": " + why);
             return true;
         });
+        // (A Python program's or module's: the project's Python, its .venv's,
+        // as F5 and the tests have it; not the PATH's python3.)
+        if (t.program.starts_with("-m ") || t.program.ends_with(".py")) {
+            std::string h, there = root;
+            const bool far = split_remote(root, &h, &there);
+            for (const char* venv : {"/.venv/bin/python", "/venv/bin/python"})
+                if (fs_kind(root + venv) == 1) {
+                    t.python = (far ? there : root) + venv;
+                    break;
+                }
+        }
         t.own_env = t.env;
         run_in_environment(t, nullptr, root);
         out.push_back(std::move(t));
@@ -730,8 +801,13 @@ void run_in_environment(BuildTask& t, const RunEnvironment* e, const std::string
         cmd += " ";
     }
     std::string h, program_there;
-    const std::string program = t.program.starts_with("-m ") ? "python3 -m " + sh_quote(t.program.substr(3))  // (a Python module's)
-                                                              : sh_quote(split_remote(t.program, &h, &program_there) ? program_there : t.program);
+    // (A Python module's, and a .py file's, with the project's Python: a
+    // .py file is not run as a program, which it need not be, exit 126.)
+    const std::string python = t.python.empty() ? std::string("python3") : sh_quote(t.python);
+    const std::string file = sh_quote(split_remote(t.program, &h, &program_there) ? program_there : t.program);
+    const std::string program = t.program.starts_with("-m ") ? python + " -m " + sh_quote(t.program.substr(3))
+                                : t.program.ends_with(".py")  ? python + " " + file
+                                                              : file;
     t.cmd = cmd + program + (t.args.empty() ? "" : " " + t.args);
     // ROCm's preset: the run with rocr-debug-agent (ROCr loads the tools
     // HSA_TOOLS_LIB names), which writes the waves of a GPU fault to its

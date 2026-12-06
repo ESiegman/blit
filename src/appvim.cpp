@@ -596,6 +596,10 @@ void App::vim_after(u32 result) {
     for (const VimRequest& q : vim_.take()) {
         switch (q.kind) {
             case VimRequest::kSave:
+                if (q.n == 2) {  // :saveas, no name: asked for
+                    save_as();
+                    break;
+                }
                 if (!q.arg.empty()) {  // :w NAME, from the project folder when it is not a whole path
                     std::string path = q.arg;
                     if (path[0] == '~' && SDL_getenv("HOME")) path = std::string(SDL_getenv("HOME")) + path.substr(1);
@@ -604,6 +608,10 @@ void App::vim_after(u32 result) {
                         path = (root ? *root : default_workdir()) + "/" + path;
                     }
                     save_named(path, pane_->doc->id);
+                    break;
+                }
+                if (pane_->doc->rebase) {  // (:w in the rebase tab: the rebase, as Cmd+S starts it)
+                    git_rebase_start();
                     break;
                 }
                 save();
@@ -631,12 +639,14 @@ void App::vim_after(u32 result) {
                     const std::string* root = panel_root();
                     path = (root ? *root : default_workdir()) + "/" + path;
                 }
-                // A new file is made when it is saved, but not in a folder that is not there, nor over a folder.
-                if (SDL_PathInfo info; !is_remote(path) && (SDL_GetPathInfo(path.c_str(), &info) ? info.type == SDL_PATHTYPE_DIRECTORY : !SDL_GetPathInfo(path.substr(0, path.rfind('/')).c_str(), nullptr))) {
-                    vim_.say("No file " + path);
+                // A new file is made when it is saved (its folders too, as
+                // :w ++p would), but not over a folder.
+                if (SDL_PathInfo info; !is_remote(path) && SDL_GetPathInfo(path.c_str(), &info) && info.type == SDL_PATHTYPE_DIRECTORY) {
+                    vim_.say(path + " is a folder");
                     break;
                 }
-                open_path(path.c_str());
+                if (!open_path(path.c_str())) break;
+                if (SDL_PathInfo info; !is_remote(path) && !SDL_GetPathInfo(path.substr(0, path.rfind('/')).c_str(), &info)) vim_.say("A new file: its folder is made when it is saved");
                 break;
             }
             case VimRequest::kReload: {  // :e!, as Vim has it: the file as it is on disk, what was typed in it gone
@@ -1088,6 +1098,50 @@ bool App::vim_list(const VimRequest& q) {
             lines.push_back(std::move(line));
         }
         vim_float("Buffers", std::move(lines));
+        return true;
+    }
+    if (is({"G", "Git"})) {
+        // git with what follows, in a terminal of the terminals' split, in
+        // the repository's folder (its editor, for :G commit, is blit).
+        const std::string dir = git_folder();
+        if (dir.empty()) return notify("Not in a git repository", 1), true;
+        if (Pane* dock = dock_show(pane_)) focus_pane(dock);
+        term_open(dir, "git " + (q.arg.empty() ? std::string("status") : q.arg), "git " + (q.arg.empty() ? std::string("status") : q.arg));
+        return true;
+    }
+    if (is({"b", "bu", "buf", "buffer", "sb", "sbuffer"})) {
+        // :b N, the tab :ls numbers N; :b NAME, the one tab whose path has
+        // NAME in it (the end of its name before the rest of its path).
+        const std::string& a = q.arg;
+        Doc* to = nullptr;
+        if (std::all_of(a.begin(), a.end(), [](char c) { return std::isdigit(static_cast<u8>(c)); })) {
+            const size_t n = std::strtoul(a.c_str(), nullptr, 10);
+            if (n >= 1 && n <= pane_->docs.size()) to = pane_->docs[n - 1].get();
+            else return notify("E86: Buffer " + a + " does not exist", 1), true;
+        } else {
+            std::vector<Doc*> named, inside;
+            for (const std::shared_ptr<Doc>& d : pane_->docs) {
+                const std::string shown = d->ed.path.empty() ? d->title : d->ed.path;
+                const std::string base = shown.substr(shown.find_last_of('/') + 1);
+                if (base == a || base.starts_with(a)) named.push_back(d.get());
+                else if (shown.find(a) != std::string::npos) inside.push_back(d.get());
+            }
+            const std::vector<Doc*>& pick = named.empty() ? inside : named;
+            if (pick.size() == 1) to = pick[0];
+            else return notify(pick.empty() ? "E94: No matching buffer for " + a : "E93: More than one match for " + a, 1), true;
+        }
+        if (is({"sb", "sbuffer"}) && !to->ed.path.empty()) {  // (in a new split below, as :split NAME)
+            const std::string path = to->ed.path;
+            if (Pane* fresh = split_pane(pane_, kEdgeBottom)) {
+                focus_pane(fresh);
+                add_doc(0);
+                tab_show(0);
+                open_path(path.c_str());
+                return true;
+            }
+        }
+        for (size_t i = 0; i < pane_->docs.size(); ++i)
+            if (pane_->docs[i].get() == to) tab_show(i);
         return true;
     }
     if (is({"reg", "registers", "di", "display"})) {

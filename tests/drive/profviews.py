@@ -430,8 +430,10 @@ def test_perf_stat(t):
     got = t.once("prof:program=/usr/bin/true;%s;settle;tablewait;frame;tabledump" % cmd, size="1600x900", env=env)
     with open(t.path("cache/perf-stat/true perf stat.tsv")) as f:
         tsv = " / ".join(l.replace("\t", ",") for l in f.read().splitlines())
+    # (The figures first, the event's name after them: a narrow window cuts
+    # the names, never the counts.)
     t.check("its counts as a table", "%s | %s" % (got[-1].split(" | cursor")[0], tsv),
-            "true perf stat.tsv 3 rows 5 cols tab | Event,Count,Unit,Running %,Metric / task-clock,12.500,msec,100,0.950 CPUs utilized / cycles,<not supported>,,0, / instructions,40000,,100,1.20 insn per cycle")
+            "true perf stat.tsv 3 rows 5 cols tab | Count,Metric,Event,Unit,Running % / 12.500,0.950 CPUs utilized,task-clock,msec,100 / ,not supported,cycles,,0 / 40000,1.20 insn per cycle,instructions,,100")
 
 
 def trace(*spans):

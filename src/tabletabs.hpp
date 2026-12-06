@@ -53,9 +53,10 @@ public:
         // `path` (as opened: another machine's with its prefix), as read.
         virtual void compute_compare(u64 doc, const std::string& path, std::shared_ptr<const ComputeModel> m) = 0;
         // A data file's engine (datafile.hpp): the Python to ask for the
-        // file at `full` (the project's, else python3). And an array shown
-        // as a picture (P): the .npy at `full`, in the inspector.
-        virtual std::string python_for(const std::string& full) = 0;
+        // file at `full` (the project's, else python3), as what finds it on
+        // the reader's thread (waiting for the project's to be found). And
+        // an array shown as a picture (P): the .npy at `full`, in the inspector.
+        virtual std::function<std::string()> python_for(const std::string& full) = 0;
         virtual void open_picture(const std::string& full) = 0;
         virtual void query_buffer(const std::string& db) = 0;  // Q in a database's tab: its query buffer (appsql.cpp)
     };

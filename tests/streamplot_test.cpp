@@ -63,11 +63,11 @@ int main() {
         check("words: nothing written", slurp(path), "");
         p.line("1 10", 1'000'000'000);
         p.line("2 20", 1'000'500'000);
-        const std::string head = "$version blit plot $end\n$timescale 1us $end\n$scope module ttyACM0 $end\n$var real 64 a value1 $end\n$var real 64 b value2 $end\n";
-        check("the header, then each line's numbers at its time", slurp(path), head + "$upscope $end\n$enddefinitions $end\n#0\nr1 a\nr10 b\n#500\nr2 a\nr20 b\n");
+        const std::string head = "$version blit plot $end\n$timescale 1us $end\n$var real 64 a value1 $end\n$var real 64 b value2 $end\n";
+        check("the header, then each line's numbers at its time", slurp(path), head + "$enddefinitions $end\n#0\nr1 a\nr10 b\n#500\nr2 a\nr20 b\n");
         p.line("t:7", 1'002'000'000);
         check("a name new since: written again whole, with it", slurp(path),
-              head + "$var real 64 c t $end\n$upscope $end\n$enddefinitions $end\n#0\nr1 a\nr10 b\n#500\nr2 a\nr20 b\n#2000\nr7 c\n");
+              head + "$var real 64 c t $end\n$enddefinitions $end\n#0\nr1 a\nr10 b\n#500\nr2 a\nr20 b\n#2000\nr7 c\n");
         check("the CSV", p.csv(), "seconds,value1,value2,t\n0.000000,1,10,\n0.000500,2,20,\n0.002000,,,7\n");
         check("lines taken", std::to_string(p.lines()), "3");
         const bool first = p.take_written(), second = p.take_written();

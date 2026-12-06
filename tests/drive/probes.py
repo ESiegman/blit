@@ -219,9 +219,9 @@ def test_a_run_json_of_the_users(t):
         '    { "name": "app",   "program": "build/app", "board": {"probe": {"kind": "cmsis-dap", "serial": "000801234568", "usb": "1366:1008"}} },',
     )
     t.check(
-        "a probe with no port: the port goes, its baud stays",
+        "a probe with no port of its own: the port written stays, and its baud",
         run(t, R, "buildrun:fw;buildwait;command:Choose the probe;probewait;text:RP2040;key:Return;probewait;boarddump"),
-        "fw: probe rp-boot  2e8a:0003 gdb= | port  baud 115200 | chip STM32F411CEUx elf  svd  flash probe-rs debug ",
+        "fw: probe rp-boot  2e8a:0003 gdb= | port /dev/ttyUSB2 baud 115200 | chip STM32F411CEUx elf  svd  flash probe-rs debug ",
     )
 
 
