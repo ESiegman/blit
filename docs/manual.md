@@ -186,12 +186,29 @@ starts one. `blit a.cpp b.cpp` opens both, `blit src/main.cpp:42` (or
 `:42:7`) opens at a line and column as compilers and grep print them, and
 `blit DIR` opens a folder to work in. `blit -w file` waits until the file's
 tab is closed, for git (`git config --global core.editor "blit -w"`), and
-`blit -n` starts a blit of its own even with one running. The command
+`blit -n` starts a blit of its own even with one running. `blit -` reads
+what comes on stdin into a new untitled tab (`make 2>&1 | blit -`), in the
+blit running if there is one. The command
 "Put the blit command on the PATH" (Cmd+Shift+P) links this program as
 `/usr/local/bin/blit`, or `~/.local/bin/blit` when that cannot be written
 to. Each program file has its own: a build being worked on never hands its
 files to the blit in Applications. (A socket in the user's temporary
 folder, `blit-UID-HASH.sock`, readable by that user alone.)
+
+**Scripts asking a running blit.** `blit --remote-query state` prints the
+running blit's state as a line of JSON: the working folder, every tab
+(path, split, which is in front, modified, terminal), the cursor's file,
+line and column, and what is working. `blit --remote-command NAME` runs a
+command as the command search names it (or the start of its name; one that
+starts with `:` is an Ex command, with Vim's modes on), and `blit
+--remote-eval LUA` runs Lua there as init.lua runs and prints what it
+returns (`blit --remote-eval "blit.info().path"`). Each prints
+`{"ok":true,...}` and exits 0, or `{"ok":false,"error":"..."}` and exits
+1; with no blit running it says so and exits 1. They go through the same
+socket, which takes them only from the account blit runs as (the socket's
+mode is the user's alone, and blit checks the caller's user id too): what
+`--remote-eval` runs is no more than init.lua could. `--remote-query
+network` gives the network log (below) as JSON.
 
 ## Using it
 

@@ -11,6 +11,7 @@
 #include "app.hpp"
 #include "applua.hpp"
 #include "fsio.hpp"
+#include "json.hpp"
 #include "keymap.hpp"
 #include "notify.hpp"
 #include "projenv.hpp"
@@ -353,6 +354,184 @@ void App::local_settings_open() {
         }
     }
     open_path(file.c_str());
+}
+
+// ---------------------------------------------------------------- stdin's text, and scripts' asks (instance.hpp)
+
+// A new tab with the text in it, never saved: closing it asks, as an
+// untitled file's does.
+void App::text_new(const std::string& text) {
+    if (Pane* to = open_target(); to && to != pane_) focus_pane(to);
+    Doc* d = add_doc(pane_->tab + 1);
+    tab_show(pane_->tab + 1);
+    if (!text.empty()) {
+        d->ed.replace(0, 0, text);
+        d->ed.move_to(0, false);
+    }
+    pane_->target_y = pane_->scroll_y = 0;
+    dirty_ = true;
+}
+
+namespace {
+
+// A Lua value as JSON (tables to 8 deep: a list where it is one, else an
+// object of its string keys).
+void lua_json(lua_State* L, int i, json::Writer& w, int depth = 0) {
+    i = lua_absindex(L, i);
+    switch (lua_type(L, i)) {
+        case LUA_TBOOLEAN: w.value(static_cast<bool>(lua_toboolean(L, i))); return;
+        case LUA_TNUMBER:
+            if (lua_isinteger(L, i)) w.value(static_cast<i64>(lua_tointeger(L, i)));
+            else w.value(static_cast<double>(lua_tonumber(L, i)));
+            return;
+        case LUA_TSTRING: {
+            size_t n = 0;
+            const char* p = lua_tolstring(L, i, &n);
+            w.value(std::string_view(p, n));
+            return;
+        }
+        case LUA_TTABLE: {
+            if (depth > 8 || !lua_checkstack(L, 4)) {
+                w.null();
+                return;
+            }
+            const lua_Unsigned n = lua_rawlen(L, i);
+            if (n > 0) {
+                w.begin_array();
+                for (lua_Unsigned k = 1; k <= n; ++k) {
+                    lua_rawgeti(L, i, static_cast<lua_Integer>(k));
+                    lua_json(L, -1, w, depth + 1);
+                    lua_pop(L, 1);
+                }
+                w.end_array();
+                return;
+            }
+            w.begin_object();
+            lua_pushnil(L);
+            while (lua_next(L, i)) {
+                if (lua_type(L, -2) == LUA_TSTRING) {
+                    size_t kn = 0;
+                    const char* k = lua_tolstring(L, -2, &kn);
+                    w.key(std::string_view(k, kn));
+                    lua_json(L, -1, w, depth + 1);
+                }
+                lua_pop(L, 1);
+            }
+            w.end_object();
+            return;
+        }
+        default: w.null(); return;
+    }
+}
+
+}  // namespace
+
+// What blit is like now, for a script: the folder, the files open (each
+// split's), the one in front and its cursor, what is working.
+std::string App::remote_state_json() {
+    json::Writer w;
+    w.begin_object();
+    w.member("ok", true);
+    const std::string* root = panel_root();
+    w.member("folder", root ? *root : std::string());
+    w.key("files").begin_array();
+    for (size_t pi = 0; pi < panes_.size(); ++pi) {
+        const Pane& p = *panes_[pi];
+        for (size_t i = 0; i < p.docs.size(); ++i) {
+            const Doc& d = *p.docs[i];
+            w.begin_object();
+            w.member("path", d.ed.path);
+            if (!d.title.empty()) w.member("title", d.title);
+            w.member("split", static_cast<u64>(pi));
+            w.member("front", &p == pane_ && i == p.tab);
+            w.member("modified", d.ed.modified());
+            w.member("terminal", d.term != nullptr);
+            w.end_object();
+        }
+    }
+    w.end_array();
+    const Doc& d = *pane_->doc;
+    const u64 cur = std::min(d.ed.cursor(), d.ed.buf.size());
+    const u64 line = d.ed.buf.line_of(cur);
+    w.key("cursor").begin_object();
+    w.member("path", d.ed.path);
+    w.member("line", line + 1);
+    w.member("col", cur - d.ed.buf.line_start(line) + 1);
+    w.end_object();
+    w.key("busy").begin_array();
+    for (const std::string& b : busy_now()) w.value(b);
+    w.end_array();
+    w.key("jobs").begin_array();
+    for (const JobItem& j : jobs_list()) w.value(j.what);
+    w.end_array();
+    w.end_object();
+    return w.out;
+}
+
+// A script's ask through the instance socket (blit --remote-*), answered
+// as a line of JSON: {"ok": true, ...} or {"ok": false, "error": why}.
+std::string App::remote_answer(const InstanceAsk& ask) {
+    auto failed = [](const std::string& why) {
+        json::Writer w;
+        w.begin_object().member("ok", false).member("error", why).end_object();
+        return w.out;
+    };
+    if (!ask.query.empty()) {
+        if (ask.query == "state") return remote_state_json();
+        if (ask.query == "network") {
+            json::Writer w;
+            w.begin_object().member("ok", true).key("requests").begin_array();
+            for (const NetRequest& r : net_log_entries()) w.begin_object().member("when_ms", r.when_ms).member("what", r.what).member("where", r.where).end_object();
+            w.end_array().end_object();
+            return w.out;
+        }
+        return failed("unknown query \"" + ask.query + "\" (state, network)");
+    }
+    if (!ask.command.empty()) {
+        if (ask.command.starts_with(":")) {  // an Ex command, as typed after ":"
+            if (!cfg_.modal) return failed("Ex commands need Vim's modes (editor.modal)");
+            vim_attach();
+            vim_.ex(pane_->doc->ed, ask.command.substr(1));
+            vim_after(Vim::kHandled);
+        } else if (!command_run_named(ask.command)) {
+            return failed("no command called \"" + ask.command + "\"");
+        }
+        json::Writer w;
+        w.begin_object().member("ok", true).member("command", ask.command).end_object();
+        dirty_ = true;
+        return w.out;
+    }
+    if (!ask.eval.empty()) {
+        // (Lua, as init.lua runs: the socket is this account's alone, and
+        // so is what it runs. "return " is tried first, so that an
+        // expression gives its value.)
+        if (!script_ensure()) return failed("Lua could not be started");
+        lua_State* L = script_->L;
+        const int top = lua_gettop(L);
+        std::string code = "return " + ask.eval;
+        if (luaL_loadbufferx(L, code.data(), code.size(), "=remote", "t") != LUA_OK) {
+            lua_pop(L, 1);
+            if (luaL_loadbufferx(L, ask.eval.data(), ask.eval.size(), "=remote", "t") != LUA_OK) {
+                const std::string why = lua_tostring(L, -1) ? lua_tostring(L, -1) : "cannot load";
+                lua_settop(L, top);
+                return failed(why);
+            }
+        }
+        const size_t errors = script_->messages.size();
+        if (!script_call(0, 1, "remote")) {
+            const std::string why = script_ && script_->messages.size() > errors ? script_->messages.back() : std::string("error");
+            if (script_ && script_->L) lua_settop(script_->L, top);
+            return failed(why.substr(0, why.find("\nstack traceback:")));
+        }
+        json::Writer w;
+        w.begin_object().member("ok", true).key("value");
+        lua_json(L, -1, w);
+        w.end_object();
+        lua_settop(L, top);
+        dirty_ = true;
+        return w.out;
+    }
+    return failed("nothing asked");
 }
 
 // ---------------------------------------------------------------- jobs, and the system's notifications of them

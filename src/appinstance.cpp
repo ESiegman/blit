@@ -1,6 +1,7 @@
 // One blit takes the files (instance.hpp): those a later `blit` hands
 // over, and folders dropped on the window or opened from the Finder.
 
+#include <algorithm>
 #include <cerrno>
 #include <cstdlib>
 #include <cstring>
@@ -20,7 +21,7 @@
 namespace blit {
 
 void App::instance_start() {
-    if (!win_) return;  // (a scripted run takes nothing from anyone)
+    if (!win_ && !std::getenv("BLIT_INSTANCE_SOCKET")) return;  // (a scripted run takes nothing from anyone, but for the tests' own socket)
     instance_ = std::make_unique<InstanceServer>();
     const bool listening = instance_->start([this](InstanceAsk ask) {
         {
@@ -101,12 +102,26 @@ void App::instance_take() {
     }
     const u64 term = pane_ && pane_->doc && pane_->doc->term ? pane_->doc->id : 0;  // (EDITOR run in it, most likely)
     for (InstanceAsk& ask : asks) {
+        if (ask.remote) {  // a script's: answered with its JSON, the window left where it is
+            InstanceServer::answer(ask.fd, (remote_answer(ask) + "\n").c_str());
+            continue;
+        }
+        if (ask.focus_doc) {  // a notification clicked: its tab
+            Pane* where = nullptr;
+            size_t at = 0;
+            if (find_doc(ask.focus_doc, &where, &at)) {
+                focus_pane(where);
+                tab_show(at);
+            }
+        }
         ask.term = term;
         bool any = false;
         for (const OpenAsk& f : ask.files) any = open_place(f) || any;
+        if (ask.has_text) text_new(ask.text), any = true;
         if (ask.wait && any) instance_waits_.push_back(std::move(ask));
         else instance_answer(ask);  // (one that did not wait has had its answer)
     }
+    if (!asks.empty() && std::ranges::all_of(asks, [](const InstanceAsk& a) { return a.remote; })) return;
     if (win_) {
         if (SDL_GetWindowFlags(win_) & SDL_WINDOW_MINIMIZED) SDL_RestoreWindow(win_);
         SDL_RaiseWindow(win_);

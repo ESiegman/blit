@@ -64,11 +64,44 @@ bool write_all(int fd, std::string_view s) {
     return true;
 }
 
+// A line's text with its line breaks and backslashes written as \n, \r and \\.
+std::string escaped(std::string_view s) {
+    std::string out;
+    out.reserve(s.size() + 16);
+    for (const char c : s) {
+        if (c == '\\') out += "\\\\";
+        else if (c == '\n') out += "\\n";
+        else if (c == '\r') out += "\\r";
+        else out += c;
+    }
+    return out;
+}
+
+std::string unescaped(std::string_view s) {
+    std::string out;
+    out.reserve(s.size());
+    for (size_t i = 0; i < s.size(); ++i) {
+        if (s[i] != '\\' || i + 1 == s.size()) {
+            out += s[i];
+            continue;
+        }
+        const char n = s[++i];
+        out += n == 'n' ? '\n' : n == 'r' ? '\r' : n;
+    }
+    return out;
+}
+
 // An ask, in lines: "blit 1", "wait" when it waits, "open LINE COL PATH"
-// for each file, and "end". (A path with a line break in it is not sent.)
+// for each file, a script's "command", "eval" or "query" and stdin's
+// "text" (each escaped), and "end". (A path with a line break in it is not
+// sent.)
 std::string encode(const InstanceAsk& ask) {
     std::string out = "blit 1\n";
     if (ask.wait) out += "wait\n";
+    if (!ask.command.empty()) out += "command " + escaped(ask.command) + "\n";
+    if (!ask.eval.empty()) out += "eval " + escaped(ask.eval) + "\n";
+    if (!ask.query.empty()) out += "query " + escaped(ask.query) + "\n";
+    if (ask.has_text) out += "text " + escaped(ask.text) + "\n";
     for (const OpenAsk& f : ask.files) {
         if (f.path.empty() || f.path.find('\n') != std::string::npos) continue;
         out += "open " + std::to_string(f.line) + " " + std::to_string(f.col) + " " + f.path + "\n";
@@ -91,6 +124,15 @@ bool decode(std::string_view text, InstanceAsk* ask) {
             ask->wait = true;
         } else if (line == "end") {
             ended = true;
+        } else if (line.starts_with("command ")) {
+            ask->command = unescaped(line.substr(8)), ask->remote = true;
+        } else if (line.starts_with("eval ")) {
+            ask->eval = unescaped(line.substr(5)), ask->remote = true;
+        } else if (line.starts_with("query ")) {
+            ask->query = unescaped(line.substr(6)), ask->remote = true;
+        } else if (line.starts_with("text ") || line == "text") {
+            ask->text = line.size() > 5 ? unescaped(line.substr(5)) : std::string();
+            ask->has_text = true;
         } else if (line.starts_with("open ")) {
             std::string_view rest = line.substr(5);
             auto number = [&](u64* out) {
@@ -114,9 +156,29 @@ bool decode(std::string_view text, InstanceAsk* ask) {
     return ended;
 }
 
+// The asker's account (the socket's own peer, as the system says): only
+// the user's own may hand files over or run anything.
+bool same_user(int fd) {
+#if defined(__linux__)
+    struct ucred cred{};
+    socklen_t len = sizeof cred;
+    if (::getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &cred, &len) != 0) return false;
+    return cred.uid == ::getuid();
+#elif defined(__APPLE__)
+    uid_t uid = 0;
+    gid_t gid = 0;
+    if (::getpeereid(fd, &uid, &gid) != 0) return false;
+    return uid == ::getuid();
+#else
+    (void)fd;
+    return true;
+#endif
+}
+
 }  // namespace
 
 std::string instance_socket() {
+    if (const char* own = std::getenv("BLIT_INSTANCE_SOCKET"); own && *own) return own;  // (the tests': a socket of their own)
     std::string dir;
 #if defined(__APPLE__)
     // The user's own temporary folder, as the system has it (the same for a
@@ -139,6 +201,26 @@ std::string instance_socket() {
     std::string path = dir + name;
     if (path.size() >= sizeof(sockaddr_un{}.sun_path)) path = std::string("/tmp") + name;
     return path;
+}
+
+bool instance_remote(const InstanceAsk& ask, std::string* reply) {
+    reply->clear();
+    const int fd = connect_to(instance_socket());
+    if (fd < 0) return false;
+    if (!write_all(fd, encode(ask))) {
+        ::close(fd);
+        return false;
+    }
+    char buf[4096];
+    for (;;) {
+        const ssize_t n = ::read(fd, buf, sizeof buf);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) break;
+        reply->append(buf, static_cast<size_t>(n));
+    }
+    ::close(fd);
+    if (reply->starts_with("no\n")) return false;
+    return !reply->empty();
 }
 
 int instance_hand_over(const InstanceAsk& ask, void (*taken)()) {
@@ -205,11 +287,16 @@ bool InstanceServer::start(std::function<void(InstanceAsk)> got) {
             if (c < 0) continue;
             cloexec(c);
             no_sigpipe(c);
-            // The ask, read whole (an asker gets two seconds and a megabyte).
+            // (Another account's ask, through a socket it should not reach: not taken.)
+            if (!same_user(c)) {
+                answer(c, "no\n");
+                continue;
+            }
+            // The ask, read whole (an asker gets ten seconds and 64 MB: text from stdin).
             std::string in;
-            char buf[4096];
-            const u64 until = now_ns() + 2'000'000'000ull;
-            while (in.size() < (1u << 20) && in.find("\nend\n") == std::string::npos) {
+            char buf[65536];
+            const u64 until = now_ns() + 10'000'000'000ull;
+            while (in.size() < (64u << 20) && in.find("\nend\n") == std::string::npos) {
                 const u64 t = now_ns();
                 if (t >= until) break;
                 pollfd q{c, POLLIN, 0};
@@ -224,7 +311,9 @@ bool InstanceServer::start(std::function<void(InstanceAsk)> got) {
                 answer(c, "no\n");
                 continue;
             }
-            if (ask.wait) {
+            if (ask.remote) {
+                ask.fd = c;  // (answered with its JSON by the main thread)
+            } else if (ask.wait) {
                 ask.fd = c;  // (answered when its tabs have closed)
                 write_all(c, "ok\n");
             } else {

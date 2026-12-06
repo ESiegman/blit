@@ -28,6 +28,16 @@ struct InstanceAsk {
     int fd = -1;                 // the asker's connection, while it waits (the server's side)
     std::function<void()> done;  // in place of an answer on fd: EDITOR in a terminal on another machine (kEdit)
     u64 term = 0;                // the terminal that had the keyboard when it came: given it back once the files are closed
+    // A script's ask (blit --remote-command, --remote-eval, --remote-query):
+    // answered on fd with a line of JSON, nothing opened.
+    bool remote = false;
+    std::string command;  // a command of the command search's, by its name, or an Ex command (":w")
+    std::string eval;     // Lua, run as init.lua's is; what it returns comes back
+    std::string query;    // "state": the open files, the cursor, what is working
+    // Text for a new tab of its own, not saved anywhere (`cmd | blit -`).
+    bool has_text = false;
+    std::string text;
+    u64 focus_doc = 0;    // (a notification of the system's clicked: this tab brought to the front)
 };
 
 // Where a running blit of this program listens.
@@ -38,6 +48,9 @@ std::string instance_socket();
 // it has them). 0 when it took them, 1 when it went away first, -1 when none
 // is running (start one).
 int instance_hand_over(const InstanceAsk& ask, void (*taken)() = nullptr);
+// A script's ask (InstanceAsk::remote): its answer, a line of JSON. False
+// when no blit of this program is running (or it would not answer).
+bool instance_remote(const InstanceAsk& ask, std::string* reply);
 
 // The running blit's side: a thread that takes the asks and passes each to
 // `got` (which is called on that thread; the main thread opens the files).

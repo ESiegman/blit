@@ -35,6 +35,39 @@ def ask(t, b, args, stdin=None):
     return p.returncode, out.strip()
 
 
+def test_remote_control(t):
+    setup(t)
+    b = t.blit(t.path("work/a.txt"), cwd=t.path("work"))
+    b("workdir:%s;frame;wait:200" % t.path("work"))
+    mode = os.stat(t.path("sock")).st_mode
+    t.check("the socket: a socket, this account's alone", (stat.S_ISSOCK(mode), mode & 0o077), (True, 0))
+    rc, out = ask(t, b, ["--remote-query", "state"])
+    state = json.loads(out) if out.startswith("{") else {}
+    t.check(
+        "the state: the folder, the files open, the cursor",
+        (rc, state.get("ok"), state.get("folder"), [os.path.basename(f["path"]) for f in state.get("files", [])], state.get("cursor", {}).get("line")),
+        (0, True, t.path("work"), ["a.txt"], 1),
+    )
+    t.check("Lua's value, as JSON", ask(t, b, ["--remote-eval", "1 + 2"]), (0, '{"ok":true,"value":3}'))
+    rc, out = ask(t, b, ["--remote-eval", "{ lines = blit.info().lines, name = blit.info().name, list = { 1, 'two' } }"])
+    t.check("a table: an object, a list", (rc, json.loads(out) if out.startswith("{") else out), (0, {"ok": True, "value": {"lines": 3, "name": "a.txt", "list": [1, "two"]}}))
+    rc, out = ask(t, b, ["--remote-eval", "error('on purpose')"])
+    t.check("Lua that fails: why, and exit 1", (rc, re.sub(r'"error":".*on purpose.*"', '"error":"...on purpose"', out)), (1, '{"ok":false,"error":"...on purpose"}'))
+    t.check("a command by its name", ask(t, b, ["--remote-command", "New file"]), (0, '{"ok":true,"command":"New file"}'))
+    rc, out = ask(t, b, ["--remote-query", "state"])
+    t.check("and done: two tabs", len(json.loads(out).get("files", [])) if rc == 0 else out, 2)
+    t.check("a command that is not one", ask(t, b, ["--remote-command", "Frobnicate everything"]), (1, '{"ok":false,"error":"no command called \\"Frobnicate everything\\""}'))
+    t.check("a query that is not one", ask(t, b, ["--remote-query", "weather"])[0], 1)
+    rc, out = ask(t, b, ["-"], stdin="from a pipe\nsecond line\n")
+    t.check("stdin handed over: a new tab with it, not saved", (rc, ask(t, b, ["--remote-eval", "{ blit.text(blit.buf()), blit.info().modified, blit.info().path }"])), (0, (0, '{"ok":true,"value":["from a pipe\\nsecond line\\n",true,""]}')))
+
+
+def test_no_blit_to_ask(t):
+    setup(t)
+    p = subprocess.run([t.binary, "--remote-query", "state"], env=t.env, capture_output=True, text=True, timeout=30)
+    t.check("nobody listening: said, exit 1", (p.returncode, p.stderr.strip()), (1, "blit: no blit of this program is running to ask"))
+
+
 def git(t, *args):
     subprocess.run(["git"] + list(args), check=True, capture_output=True, env=dict(t.env, GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1"))
 

@@ -36,6 +36,10 @@ void usage() {
         "With a blit already running, the files open in its window and this one goes.\n"
         "  -n, --new          a blit of its own, even with one running\n"
         "  -w, --wait         wait until the files' tabs are closed (git's editor: blit -w)\n"
+        "  -                  what comes on stdin, in a new tab (`make 2>&1 | blit -`)\n"
+        "  --remote-command NAME   run a command (as the command search names it, or :Ex) in the running blit; JSON out\n"
+        "  --remote-eval LUA       run Lua in the running blit (as init.lua runs); what it returns, as JSON\n"
+        "  --remote-query state    the running blit's state (open files, cursors, what is working), as JSON\n"
         "  --config FILE      init.lua to run: settings, mappings, plugins (default: ~/.config/blit/init.lua)\n"
         "  --font NAME        font family or font file; overrides the config\n"
         "  --size PT          font size in points; overrides the config\n"
@@ -182,7 +186,8 @@ int main(int argc, char** argv) {
     blit::Options opt;
     opt.t_main = blit::now_ns();
     std::vector<blit::OpenAsk> named;
-    bool alone = false, wait = false;
+    bool alone = false, wait = false, from_stdin = false;
+    blit::InstanceAsk remote;  // (--remote-*: a script's ask of the blit running)
     for (int i = 1; i < argc; ++i) {
         const char* a = argv[i];
         auto value = [&]() -> const char* {
@@ -222,6 +227,10 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--launch-wall")) opt.launch_wall = std::atof(value());
         else if (!std::strcmp(a, "--fps-cap")) opt.fps_cap = static_cast<float>(std::atof(value()));
 #endif
+        else if (!std::strcmp(a, "--remote-command")) remote.command = value(), remote.remote = true;
+        else if (!std::strcmp(a, "--remote-eval")) remote.eval = value(), remote.remote = true;
+        else if (!std::strcmp(a, "--remote-query")) remote.query = value(), remote.remote = true;
+        else if (!std::strcmp(a, "-")) from_stdin = true;
         else if (!std::strcmp(a, "-n") || !std::strcmp(a, "--new")) alone = true;
         else if (!std::strcmp(a, "-w") || !std::strcmp(a, "--wait")) wait = true;
         else if (!std::strcmp(a, "-h") || !std::strcmp(a, "--help")) {
@@ -264,6 +273,24 @@ int main(int argc, char** argv) {
 #endif
 
 #if !defined(_WIN32)
+    // A script's ask of the blit running: its answer, a line of JSON, printed.
+    if (remote.remote) {
+        std::string reply;
+        if (!blit::instance_remote(remote, &reply)) {
+            std::fprintf(stderr, "blit: no blit of this program is running to ask\n");
+            return 1;
+        }
+        std::fputs(reply.c_str(), stdout);
+        return reply.find("\"ok\":true") != std::string::npos ? 0 : 1;
+    }
+#endif
+    // `blit -`: stdin read whole, for a tab of its own (here, or in the blit running).
+    std::string stdin_text;
+    if (from_stdin) {
+        char buf[65536];
+        for (size_t n; (n = std::fread(buf, 1, sizeof buf, stdin)) > 0;) stdin_text.append(buf, n);
+    }
+#if !defined(_WIN32)
     // A blit of this program already running takes the files, unless this
     // run is one of the tools (or a test, or asked to be a blit of its own).
     bool tool = opt.info || opt.list_grammars || !opt.install.empty();
@@ -274,6 +301,7 @@ int main(int argc, char** argv) {
         blit::InstanceAsk ask;
         ask.wait = wait && !named.empty();
         for (const blit::OpenAsk& f : named) ask.files.push_back({blit::is_remote(f.path) ? f.path : blit::full_path(f.path), f.line, f.col});
+        if (from_stdin) ask.has_text = true, ask.text = stdin_text;
         int rc = blit::instance_hand_over(ask, bring_front);
         if (rc >= 0) return rc;
         if (ask.wait && start_apart()) {
@@ -295,6 +323,7 @@ int main(int argc, char** argv) {
         if (named[0].line > 0) opt.goto_line = named[0].line;
         opt.more.assign(named.begin() + 1, named.end());
     }
+    if (from_stdin) opt.has_stdin = true, opt.stdin_text = std::move(stdin_text);
     if (opt.pt < 4 || opt.pt > 200) opt.pt = 0;  // unset or nonsense: the config decides
     if (opt.info && opt.off_w == 0) opt.off_w = opt.off_h = 64;  // no window needed
     int rc;

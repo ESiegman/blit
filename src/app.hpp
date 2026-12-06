@@ -89,6 +89,8 @@ struct Options {
     u64 t_main = 0;                // steady clock at entry to main()
     double launch_wall = 0;        // wall clock (s) just before exec, from the bench launcher
     float fps_cap = 0;             // frames per second to hold to without a window (tests of the cap)
+    bool has_stdin = false;        // `blit -`: stdin's text, in a new tab of its own
+    std::string stdin_text;
 };
 
 // A language's name as people write it: "C++" for "cpp", or what its
@@ -2381,8 +2383,13 @@ private:
     };
     std::vector<JobItem> jobs_list();
     void jobs_cancel_choose();
+    // The instance socket's scripts (blit --remote-*): a command run, Lua
+    // run, the state as JSON.
+    std::string remote_state_json();
+    std::string remote_answer(const InstanceAsk& ask);
     // A finished job's notification of the system's (behind another window, past notify.job_seconds): a click on it brings the tab back.
     void job_notify(const std::string& title, const std::string& body, u64 doc, u64 started_ns);
+    void text_new(const std::string& text);  // a new tab, never saved, with this text in it (stdin's)
     bool command_run_named(std::string_view title);  // a command of the command search's, by its name (appcommands.cpp)
     void palette_open();
     void palette_keys();  // appfind.cpp: the command search, looking up the next keys pressed
