@@ -2904,7 +2904,11 @@ made); on a Mac, every folder under it.
   it was asked from, so that nothing typed is lost.
 - **Find references** with Shift+F12 (Vim's `grr`): a list of every place
   the name is used, each with its file, line and text, as Search in files
-  shows them. Enter goes to one; afterwards F4 and Shift+F4 go to the next
+  shows them. When they are of more than one kind they are grouped, each
+  group under a heading with its count: **Writes** (the name assigned to,
+  `x = `, `x += `, `++x`, or declared with a value), **Calls** (the name
+  followed by `(`) and **Reads** (the rest); the kind is read from the
+  line's text. Enter goes to one; afterwards F4 and Shift+F4 go to the next
   and the previous, until another list is made. While clangd knows only
   the open files (its index not built yet, or turned off: see below),
   the list's heading says so: `References (3, open files only)`.
@@ -2933,7 +2937,13 @@ made); on a Mac, every folder under it.
   function or type is. clangd gives both hierarchies (its calls going out
   from version 20).
 - **A symbol in the project** with Cmd+Option+P: the server is asked again
-  as the name is typed.
+  as the name is typed. A kind and a colon first narrow it to that kind:
+  `fn:` (or `function:`, `method:`) functions and methods, `type:`
+  (`class:`, `struct:`) types, `var:` (`field:`, `constant:`) variables,
+  `macro:` macros, `ns:` (`module:`) namespaces and modules (`type: Widget`).
+  **Option+D** (Alt+D elsewhere) leaves out symbols from outside the
+  project folder (the standard library, dependencies) or brings them back;
+  the footer says which.
 - **The other uses** of the name under the cursor are marked in the file
   once the cursor has stopped on it for a moment (not while there is a
   selection, nor for a name used once).

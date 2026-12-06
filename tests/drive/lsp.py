@@ -295,8 +295,8 @@ def test_find_references(t):
     # Find references: a list like Search in files; Enter goes there; F4 steps on.
     setup(t)
     refs = right(5) + ";key:shift+F12;lspwait"
-    t.check("Shift+F12 lists the references: file, line, text", got(t, refs + ";finddump"), "pick [] 4 : >a.cpp:1  int shared = 1; // ERROR a.cpp:3  WARN shared   b.py:1  shared = 2  # HINT d.cpp:1  shared in d, not open")
-    t.check("Enter goes to the one chosen", got(t, refs + ";key:Down;key:Return;vimdump"), "NORMAL |  | 3:6 | WARN shared  ")
+    t.check("Shift+F12 lists the references: file, line, text, under a heading for each kind (written, called, read)", got(t, refs + ";finddump"), "pick [] 6 : Writes (2) >a.cpp:1  int shared = 1; // ERROR b.py:1  shared = 2  # HINT Reads (2) a.cpp:3  WARN shared   d.cpp:1  shared in d, not open")
+    t.check("Enter goes to the one chosen (Down passes over a heading)", got(t, refs + ";key:Down;key:Down;key:Return;vimdump"), "NORMAL |  | 3:6 | WARN shared  ")
     t.check("F4 goes to the next", got(t, refs + ";key:Return;key:F4;vimdump"), "NORMAL |  | 3:6 | WARN shared  ")
     g, said = run(t, refs + ";key:Return;key:F4;key:F4;key:F4;dump")
     t.check("on into other files, open or not", g + " / " + said, ">[a.cpp b.py d.cpp*] / blit: Reference 4 of 4")
@@ -305,7 +305,7 @@ def test_find_references(t):
     g, said = run(t, refs + ";key:Return;key:cmd+P;frame;key:Escape;key:F4;dump")
     search_keys = "⇧⌘F" if sys.platform == "darwin" else "Ctrl+Shift+F"  # (as the bottom line writes Search in files' keys: symbols on a Mac)
     t.check("another list made since: F4 is Search in files' again", g + " / " + said, ">[a.cpp*] / blit: No search in files yet: %s" % search_keys)
-    t.check("Vim's grr lists them too (Neovim's key)", got(t, "text:w;text:g;text:r;text:r;lspwait;finddump", init="vim"), "pick [] 4 : >a.cpp:1  int shared = 1; // ERROR a.cpp:3  WARN shared   b.py:1  shared = 2  # HINT d.cpp:1  shared in d, not open")
+    t.check("Vim's grr lists them too (Neovim's key)", got(t, "text:w;text:g;text:r;text:r;lspwait;finddump", init="vim"), "pick [] 6 : Writes (2) >a.cpp:1  int shared = 1; // ERROR b.py:1  shared = 2  # HINT Reads (2) a.cpp:3  WARN shared   d.cpp:1  shared in d, not open")
     t.check("clangd before its index is built: its answer said to be the open files' only", got(t, refs + ";findheading", init="clangd"), "References (4, open files only)")
     t.check("and with its index off", got(t, refs + ";findheading", init="indexoff"), "References (4, open files only)")
     t.check("once it is built, not", got(t, refs + ";findheading", init="index0"), "References (4)")
@@ -351,9 +351,23 @@ def test_outline_and_symbols(t):
     t.check("typing narrows them; Enter goes there", got(t, "key:cmd+alt+O;lspwait;text:dr;key:Return;vimdump", app), "NORMAL |  | 3:10 |     void draw() {")
     t.check("Escape leaves the cursor where it was", got(t, ";".join(["key:Down"] * 6) + ";key:cmd+alt+O;lspwait;key:Up;key:Up;frame;key:Escape;vimdump", app), "NORMAL |  | 7:1 |     return n;")
     t.check("Vim's gO", got(t, "text:gO;lspwait;finddump", app, init="vim"), "pick [] 3 : >Widget  · struct   draw()  · method total()  · function")
-    t.check("Cmd+Option+P asks the server as it is typed", got(t, "key:cmd+alt+P;frame;text:tot;frame;lspwait;frame;finddump", app), "pick [tot] 1 : >total  · function  · src/app.cpp:6")
+    def kinds(s):  # (the footer, which names the key for leaving dependencies out as the platform writes it)
+        return re.sub(r" \(fn: type: [^)]*symbols\)", "", s)
+
+    t.check("Cmd+Option+P asks the server as it is typed", kinds(got(t, "key:cmd+alt+P;frame;text:tot;frame;lspwait;frame;finddump", app)), "pick [tot] 1 : >total  · function  · src/app.cpp:6")
     t.check("Enter goes there", got(t, "key:cmd+alt+P;frame;text:tot;frame;lspwait;frame;key:Return;vimdump", app), "NORMAL |  | 6:5 | int total(int n) {")
     t.check("in a file not open, past letters UTF-16 counts otherwise: to its name", got(t, "key:cmd+alt+P;frame;text:wide;frame;lspwait;frame;key:Return;vimdump", app), "NORMAL |  | 1:16 | /* éé */ int wide(int n) {")
+    t.check(
+        "a kind and a colon first: only that kind",
+        kinds(got(t, "key:cmd+alt+P;frame;text:type: ;frame;lspwait;frame;finddump", app)),
+        "pick [type: ] 5 : >Widget  · struct  · src/app.cpp:1 Shape  · struct  · calls.cpp:1 Circle  · struct  · calls.cpp:3 Square  · struct  · calls.cpp:5 Ring  · struct  · ring.cpp:1",
+    )
+    t.check(
+        "fn:",
+        kinds(got(t, "key:cmd+alt+P;frame;text:fn:t;frame;lspwait;frame;finddump", app)),
+        "pick [fn:t] 3 : >total  · function  · src/app.cpp:6 top  · function  · calls.cpp:13 format_record  · function  · fmt.cpp:1",
+    )
+    t.check("the footer says so", "narrow by kind" in got(t, "key:cmd+alt+P;frame;text:tot;frame;lspwait;frame;finddump", app), True)
     t.check("Search everywhere has them too", got(t, "key:cmd+K;frame;text:draw;frame;lspwait;frame;finddump", app), "everywhere [draw] 1 : Symbols: >draw (method in Widget  · src/app.cpp:3)")
     t.check("and goes to one", got(t, "key:cmd+K;frame;text:draw;frame;lspwait;frame;key:Return;vimdump", app), "NORMAL |  | 3:10 |     void draw() {")
 

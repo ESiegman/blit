@@ -297,6 +297,54 @@ struct HierRow {
     bool open = false;
 };
 
+namespace {
+
+enum : u32 { kSymFunctions = 1, kSymTypes = 2, kSymVariables = 4, kSymMacros = 8, kSymModules = 16 };
+
+// A symbol's kind as the filters group them: functions (and methods,
+// constructors, operators), types, variables (fields, properties,
+// constants, enum members), macros (as servers report them: clangd's,
+// and constants named in capitals), namespaces and modules.
+u32 symbol_kind_bit(const LspSymbol& y) {
+    switch (y.kind) {
+        case 6: case 9: case 12: case 25: return kSymFunctions;
+        case 5: case 10: case 11: case 23: case 26: return kSymTypes;
+        case 2: case 3: case 4: return kSymModules;
+        case 15: return kSymMacros;
+        case 7: case 8: case 13: case 14: case 22: {
+            const bool capitals = y.name.size() > 1 && std::ranges::all_of(y.name, [](char c) { return (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'; });
+            return kSymVariables | (capitals && (y.kind == 14 || y.kind == 13) ? kSymMacros : 0u);
+        }
+        default: return 0;
+    }
+}
+
+// The kinds a query asks for ("fn:draw", "type: Widget"; a word ending in
+// ":" first, the start of a kind's name), and the name to look for.
+u32 symbol_kinds_typed(const std::string& typed, std::string* name) {
+    *name = typed;
+    const size_t colon = typed.find(':');
+    if (colon == std::string::npos || colon == 0 || typed.compare(0, colon, std::string(colon, ' ')) == 0) return 0;
+    std::string word = typed.substr(0, colon);
+    while (!word.empty() && word.front() == ' ') word.erase(0, 1);
+    for (char& c : word) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    if (word.empty() || word.find(' ') != std::string::npos || (colon + 1 < typed.size() && typed[colon + 1] == ':')) return 0;  // ("ns::name" is a name)
+    static const std::pair<const char*, u32> kKinds[] = {{"function", kSymFunctions}, {"fn", kSymFunctions}, {"method", kSymFunctions}, {"type", kSymTypes},
+                                                         {"class", kSymTypes},         {"struct", kSymTypes},     {"variable", kSymVariables}, {"var", kSymVariables},
+                                                         {"field", kSymVariables},     {"constant", kSymVariables}, {"macro", kSymMacros},  {"define", kSymMacros},
+                                                         {"namespace", kSymModules},   {"ns", kSymModules},       {"module", kSymModules}};
+    for (const auto& [k, bit] : kKinds)
+        if (std::string_view(k).starts_with(word)) {
+            size_t rest = colon + 1;
+            while (rest < typed.size() && typed[rest] == ' ') ++rest;
+            *name = typed.substr(rest);
+            return bit;
+        }
+    return 0;
+}
+
+}  // namespace
+
 struct App::Assist {
     // The completion list.
     bool comp_open = false, comp_pending = false;
@@ -387,6 +435,11 @@ struct App::Assist {
     // shown as they come.
     bool places_pending = false, switch_pending = false, outline_pending = false, outline_dock = false, symbols_live = false;
     std::vector<LspSymbol> symbol_rows;
+    // The project's symbols: the kinds asked for ("fn:" before the name
+    // typed; 0: any), and whether those in files outside the project folder
+    // (the libraries', the system's) are listed (Option+D).
+    u32 symbol_kinds = 0;
+    bool symbol_deps = true;
     std::vector<LspSymbol> outline_rows;  // (the outline on show: the server's, or the tree's)
     std::vector<HierRow> hier_rows;  // a hierarchy on show (hier_show)
     // How many references each definition on show has (lens_marks): for
@@ -822,6 +875,12 @@ void App::sync_lsp() {
             a.symbols_live = false;
         } else {
             a.symbol_rows = lsp_.found_symbols();
+            // (Those of the kinds asked for, and in the project folder unless dependencies are wanted.)
+            const std::string* top = panel_root();
+            const std::string inside = (top ? *top : default_workdir()) + "/";
+            std::erase_if(a.symbol_rows, [&](const LspSymbol& y) {
+                return (a.symbol_kinds && !(a.symbol_kinds & symbol_kind_bit(y))) || (!a.symbol_deps && !y.path.starts_with(inside));
+            });
             std::vector<std::string> items;
             const std::string* root = panel_root();
             for (const LspSymbol& y : a.symbol_rows) {
@@ -1170,6 +1229,35 @@ bool App::lsp_step(int by) {
 
 // Places a server found, in the list References has (F4 then steps through
 // them): with one, it is gone to straight away (references are always listed).
+// What a reference does with the name, read from its line: 1 writes it (an
+// assignment's left side, ++ or -- on it, a declaration with a value), 2
+// calls it (a "(" after it), 0 reads it. (Where the line's bytes are not
+// known, another machine's counted in UTF-16, a read.)
+static int reference_kind(const LspPlace& p) {
+    const std::string_view t = p.text;
+    if (p.utf16 || p.end_col > t.size() || p.col >= p.end_col) return 0;
+    std::string_view after = t.substr(p.end_col), before = t.substr(0, p.col);
+    while (!after.empty() && (after.front() == ' ' || after.front() == '\t')) after.remove_prefix(1);
+    while (!before.empty() && (before.back() == ' ' || before.back() == '\t')) before.remove_suffix(1);
+    if (after.starts_with("(")) return 2;
+    // (A template's arguments before the call: name<int>(...).)
+    if (after.starts_with("<")) {
+        const size_t close = after.find('>');
+        if (close != std::string_view::npos && after.substr(close + 1).starts_with("(") && after.substr(0, close).find_first_of(";=") == std::string_view::npos) return 2;
+    }
+    if (after.starts_with("++") || after.starts_with("--") || before.ends_with("++") || before.ends_with("--")) return 1;
+    static constexpr std::string_view kOps[] = {"+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>=", ":=", "**=", "//="};
+    for (const std::string_view op : kOps)
+        if (after.starts_with(op)) return 1;
+    if (after.starts_with("=") && !after.starts_with("==") && !after.starts_with("=>")) return 1;
+    // (A typed declaration with a value: "x: int = 3", "let x: T = ...".)
+    if (after.starts_with(":") && !after.starts_with("::")) {
+        const size_t eq = after.find('=');
+        if (eq != std::string_view::npos && after.substr(eq).substr(0, 2) != "==" && after.substr(0, eq).find_first_of("(){};") == std::string_view::npos) return 1;
+    }
+    return 0;
+}
+
 void App::lsp_show_places(std::vector<LspPlace> list, const std::string& word) {
     Assist& a = *assist_;
     a.refs = std::move(list);
@@ -1192,19 +1280,44 @@ void App::lsp_show_places(std::vector<LspPlace> list, const std::string& word) {
     }
     std::vector<std::string> items;
     const std::string* root = panel_root();
-    for (const LspPlace& p : a.refs) {
+    auto row_of = [&](const LspPlace& p) {
         std::string_view text = p.text;
         while (!text.empty() && (text.front() == ' ' || text.front() == '\t')) text.remove_prefix(1);
-        items.push_back(shown_name(p.path, root) + ":" + std::to_string(p.line + 1) + "  " + std::string(text));
+        return shown_name(p.path, root) + ":" + std::to_string(p.line + 1) + "  " + std::string(text);
+    };
+    // References: under a heading for each kind there is, where there is
+    // more than one: where the name is written (assigned, ++), called, and
+    // only read. (Each row's reference, in the order F4 goes through them.)
+    std::vector<int> ref_of;
+    std::vector<bool> heads;
+    std::vector<int> kinds(a.refs.size(), 0);
+    for (size_t i = 0; i < a.refs.size(); ++i) kinds[i] = word == "Reference" ? reference_kind(a.refs[i]) : 0;
+    const bool grouped = std::ranges::any_of(kinds, [&](int k) { return k != kinds[0]; });
+    static const char* const kGroups[] = {"Reads", "Writes", "Calls"};
+    for (const int kind : grouped ? std::initializer_list<int>{1, 2, 0} : std::initializer_list<int>{kinds.empty() ? 0 : kinds[0]}) {
+        const auto n = std::ranges::count(kinds, kind);
+        if (n == 0) continue;
+        if (grouped) {
+            items.push_back(std::string(kGroups[kind]) + " (" + std::to_string(n) + ")");
+            ref_of.push_back(-1);
+            heads.push_back(true);
+        }
+        for (size_t i = 0; i < a.refs.size(); ++i)
+            if (kinds[i] == kind) {
+                items.push_back(row_of(a.refs[i]));
+                ref_of.push_back(static_cast<int>(i));
+                heads.push_back(false);
+            }
     }
     const std::string title = (word == "Type definition" ? std::string("Type definitions") : word + "s") + " (" + std::to_string(a.refs.size()) +
                               (partial ? ", open files only)" : ")");
-    find_choose_item(title, std::move(items), [this](int i) {
+    find_choose_item(title, std::move(items), [this, ref_of](int i) {
         Assist& x = *assist_;
-        if (i < 0 || static_cast<size_t>(i) >= x.refs.size()) return;
-        x.refs_at = i - 1;
+        if (i < 0 || static_cast<size_t>(i) >= ref_of.size() || ref_of[static_cast<size_t>(i)] < 0) return;
+        x.refs_at = ref_of[static_cast<size_t>(i)] - 1;
         lsp_step(1);
     });
+    if (grouped) find_headings(std::move(heads));
     a.refs_live = a.refs_picker = true;
 }
 
@@ -1525,10 +1638,34 @@ void App::lsp_find_symbols() {
     }
     lsp_close(kPopAll);
     a.symbol_rows.clear();
-    find_live_items("Symbols in the project", [this](const std::string& typed) { lsp_.find_symbols(typed); },
-                    [this](int i) {
-                        if (i >= 0) lsp_go_symbol(static_cast<size_t>(i));
-                    });
+    // "fn:" (or "type:", "var:", "macro:", "ns:") before what is typed: only
+    // that kind; Option+D: those outside the project folder too, or not.
+    auto ask = [this](const std::string& typed) {
+        Assist& x = *assist_;
+        std::string name;
+        x.symbol_kinds = symbol_kinds_typed(typed, &name);
+        lsp_.find_symbols(name);
+    };
+    auto footer = [this] {
+        find_ask_footer(std::string("fn: type: var: macro: ns: narrow by kind  \xC2\xB7  ") + key_symbols(kPrimaryMod == SDL_KMOD_GUI ? "Option+D" : "Alt+D", *font_) +
+                        (assist_->symbol_deps ? " leaves out other folders' symbols" : " brings in other folders' symbols"));
+    };
+    find_live_items("Symbols in the project", ask, [this](int i) {
+        if (i >= 0) lsp_go_symbol(static_cast<size_t>(i));
+    });
+    find_filter_by([](const std::string& typed) {
+        std::string name;
+        symbol_kinds_typed(typed, &name);
+        return name;
+    });
+    find_on_alt([this, ask, footer](SDL_Keycode key) {
+        if (key != SDLK_D) return false;
+        assist_->symbol_deps = !assist_->symbol_deps;
+        footer();
+        ask(find_typed());
+        return true;
+    });
+    footer();
     a.symbols_live = true;
 }
 
