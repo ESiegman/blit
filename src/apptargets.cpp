@@ -1039,6 +1039,7 @@ bool App::lab_allows(std::string_view title) const {
 
 void App::events_tick() {
     lab_ensure();
+    if (commands_) menu_filter();  // (the menu bar's hardware items, as the project's targets are found)
     LabUi& u = *lab_;
     // A build that ends with errors: Problems brought forward, and the toolbar says so.
     const bool live = build_live();

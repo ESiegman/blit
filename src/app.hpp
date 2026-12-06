@@ -2226,6 +2226,7 @@ private:
     void palette_run(u32 id);
     void menu_create();  // the macOS menu bar's File, Edit, View, Go, Run and Help
     void menu_take();    // what was clicked in it, run
+    void menu_filter();  // its items for kinds of target the project has not, hidden (and shown again)
     static std::string chord_text(SDL_Keycode key, SDL_Keymod mod);
     void tab_shift(int by);
     void prof_toggle_labels();

@@ -234,6 +234,37 @@ void blit_mac_window_edited(void* window, int edited, const char* path) {
     }
 }
 
+void blit_mac_menu_show(int id, int shown) {
+    @autoreleasepool {
+        for (NSMenuItem* top in [NSApp mainMenu].itemArray) {
+            if (![top.submenu isKindOfClass:[BlitMenu class]]) continue;
+            for (NSMenuItem* item in top.submenu.itemArray)
+                if (!item.isSeparatorItem && item.tag == id && item.action == @selector(run:)) item.hidden = shown ? NO : YES;
+        }
+    }
+}
+
+void blit_mac_menu_tidy(void) {
+    @autoreleasepool {
+        for (NSMenuItem* top in [NSApp mainMenu].itemArray) {
+            if (![top.submenu isKindOfClass:[BlitMenu class]]) continue;
+            NSMenuItem* line = nil;  // (a line waiting for an item after it)
+            BOOL any = NO;
+            for (NSMenuItem* item in top.submenu.itemArray) {
+                if (item.isSeparatorItem) {
+                    item.hidden = YES;
+                    if (any) line = item;
+                    continue;
+                }
+                if (item.hidden) continue;
+                if (line != nil) line.hidden = NO, line = nil;
+                any = YES;
+            }
+            top.hidden = any ? NO : YES;
+        }
+    }
+}
+
 // (The tests: blit's menu `menu` as its lines, the keys after a tab.)
 char* blit_mac_menu_text(const char* menu) {
     @autoreleasepool {
@@ -243,6 +274,7 @@ char* blit_mac_menu_text(const char* menu) {
             const BOOL app = *menu == 0 && top == [bar itemAtIndex:0];  // "": the application's menu
             if ((!app && ![top.title isEqualToString:[NSString stringWithUTF8String:menu]]) || top.submenu == nil) continue;
             for (NSMenuItem* item in top.submenu.itemArray) {
+                if (item.hidden) continue;  // (a kind of target's the project has not)
                 if (item.isSeparatorItem) {
                     [out appendString:@"-\n"];
                     continue;
