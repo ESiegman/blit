@@ -691,7 +691,14 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
     auto strip = [&](int x0, int width, bool right_side) {
         ui.rect(x0, tb, width, bottom - tb, c.chrome);
         ui.rect(right_side ? x0 : x0 + width - 1, tb, 1, bottom - tb, c.line);
-        const int bw = width - pt(8), bhh = pt(46), gap = pt(2);
+        const int bw = width - pt(8), gap = pt(2);
+        // The buttons a strip has; when the window is too short for all of
+        // them, they are made shorter, and then their names go (icons alone),
+        // so that none is below the status bar.
+        const int count = right_side ? static_cast<int>(std::size(kRight) + script_panel_count(true)) : static_cast<int>(std::size(kLeftTop) + script_panel_count(false));
+        const int room = (bottom - tb - pt(12)) / std::max(1, count) - gap;
+        const int bhh = std::clamp(room, pt(26), pt(46));
+        const bool named = bhh >= pt(40);
         auto tool_button = [&](Tool t, int y) {
             const ToolDef& d = kToolDefs[t];
             bool lit = false;
@@ -711,8 +718,8 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
                 ui.rect(bx, y, bw, bhh, c.hover, static_cast<float>(pt(3)));
             }
             const int is = pt(18);
-            ui.icon(d.icon, bx + (bw - is) / 2, y + pt(6), is, lit ? c.accent : c.muted);
-            ui.text_mid(bx + bw / 2, y + pt(27), pt(14), d.name, 9.5f, lit ? c.text : c.muted, lit);
+            ui.icon(d.icon, bx + (bw - is) / 2, named ? y + pt(6) : y + (bhh - is) / 2, is, lit ? c.accent : c.muted);
+            if (named) ui.text_mid(bx + bw / 2, y + pt(27), pt(14), d.name, 9.5f, lit ? c.text : c.muted, lit);
             // A badge: how many problems, files changed; a dot while a build runs.
             std::string badge;
             const float* bink = c.muted;
@@ -750,9 +757,10 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
             }
             const int is = pt(18);
             const std::string icon = script_panel_icon(id), title = script_panel_title(id);
-            if (const int ic = ui_icon_named(icon); ic >= 0) ui.icon(static_cast<UiIcon>(ic), bx + (bw - is) / 2, y + pt(6), is, lit ? c.accent : c.muted);
-            else ui.text_mid(bx + bw / 2, y + pt(4), is + pt(2), icon.empty() ? title.substr(0, 1) : icon, 14, lit ? c.accent : c.muted, true);
-            ui.text_mid(bx + bw / 2, y + pt(27), pt(14), title, 9.5f, lit ? c.text : c.muted, lit);
+            const int iy = named ? y + pt(6) : y + (bhh - is) / 2;
+            if (const int ic = ui_icon_named(icon); ic >= 0) ui.icon(static_cast<UiIcon>(ic), bx + (bw - is) / 2, iy, is, lit ? c.accent : c.muted);
+            else ui.text_mid(bx + bw / 2, iy - pt(2), is + pt(2), icon.empty() ? title.substr(0, 1) : icon, 14, lit ? c.accent : c.muted, true);
+            if (named) ui.text_mid(bx + bw / 2, y + pt(27), pt(14), title, 9.5f, lit ? c.text : c.muted, lit);
             u32 bink = kInkAccent;
             if (const std::string badge = script_panel_badge(id, &bink); !badge.empty()) {
                 const float* bi = bink == kInkDiagnostic ? c.red : bink == kInkDiagnostic + 1 ? c.amber : bink == kInkAdded ? c.green : bink == kInkMuted ? c.muted : c.accent;

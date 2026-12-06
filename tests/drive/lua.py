@@ -534,6 +534,10 @@ def test_panels(t):
 def test_toolbar_status_and_menu(t):
     fresh(t)
     demo(t)
+    got = " ; ".join(t.once("frame;statusdump", size="1000x600"))
+    t.check("a status item on the start screen too", "demo 1" in got, True)
+    fresh(t)
+    demo(t)
     t.check(
         "a status item: a click calls its function",
         run(t, "statusclick:demo 1"),

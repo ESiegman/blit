@@ -314,6 +314,17 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
             u.left.push_back({path.substr(slash + 1), ink::kStrong, kNone, 0});
         };
 
+        // The plugins' items (blit.status.add): on the right, kept by their
+        // priority; on the left, after the file. The start screen's too.
+        auto add_plugins = [&] {
+            for (const ScriptStatus& it : script_status_items()) {
+                if (it.text.empty()) continue;
+                Seg seg{it.text, Ink{it.ink, it.style}, it.clickable ? kScript : kNone, 2, it.priority};
+                seg.script = it.id;
+                (it.left ? u.left : u.right).push_back(std::move(seg));
+            }
+        };
+
         if (start) {
             // The start screen has no file: the folder it opens things in,
             // and the settings file (a click opens it).
@@ -324,6 +335,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
             home_short(settings);
             if (fs_kind(init_path_) != 1) settings += " (not made yet)";  // (a click makes it, from the template)
             u.right.push_back({std::move(settings), ink::kMuted, kSettings, 2, 1});
+            add_plugins();
         } else {
             const GitSummary g = git_summary();  // (git_gen_ above says when this changes)
 
@@ -470,13 +482,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
 
             // On the right, what is least needed first to go.
             if (!script_status_.empty()) u.right.push_back({script_status_, ink::kText, kNone, 2, 4});  // (the user's own: kept over the indentation and line ends)
-            // The plugins' items (blit.status.add): on the right, kept by their priority; on the left, after the file.
-            for (const ScriptStatus& it : script_status_items()) {
-                if (it.text.empty()) continue;
-                Seg seg{it.text, Ink{it.ink, it.style}, it.clickable ? kScript : kNone, 2, it.priority};
-                seg.script = it.id;
-                (it.left ? u.left : u.right).push_back(std::move(seg));
-            }
+            add_plugins();
             if (!job.empty()) u.right.push_back({job, ink::kText, kNone, 2, 3});
             if (!gpu.empty()) u.right.push_back({gpu, ink::kText, kNone, 2, 3});
             if (!focus.empty()) u.right.push_back({focus, ink::kAccent, kNone, 2, 3});
