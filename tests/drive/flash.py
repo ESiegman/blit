@@ -1126,6 +1126,9 @@ def test_another_machine(t):
     # to be missing. (A new image, so that it flashes again.)
     mkelf(t, T + "/build/fw.elf", "B", "y")
     t.check("a board on another machine, asked for before its folder is read", last(flash(t, "probe-rs", "remotewait;%s;go:a;buildwait;progressdump" % F, "ssh://box" + T, timed=True), 2), flashed)
+    # (The Boards view with no board chosen: one that may be an FPGA's, whose
+    # cables openFPGALoader is asked about. A microcontroller's is not.)
+    os.remove(T + "/.blit/run.json")
     t.check(
         "the Boards view there",
         flash(t, "probe-rs", "remotewait;command:Choose the probe;probedump", "ssh://box" + T, scan="basys3", detect="basys3"),
@@ -1151,7 +1154,9 @@ def test_the_tools_not_installed_there(t):
         return s[-1] if s else ""
 
     t.check("a tool not installed there: said, naming that machine", blit_said(flash(t, "probe-rs", "remotewait;%s;buildwait" % F, "ssh://box" + T, env=bare)), "blit: probe-rs is not installed on box")
+    os.rename(T + "/.blit/run.json", T + "/.blit/run.away")  # (no board chosen: one that may be an FPGA's)
     got = flash(t, "probe-rs", "remotewait;command:Choose the probe;probedump", "ssh://box" + T, scan="basys3", detect="basys3", env=bare)
+    os.rename(T + "/.blit/run.away", T + "/.blit/run.json")
     got = "".join(l + "/" for l in [l for l in got.split("\n") if not re.match(r"^blit: [^o]", l)][-2:])
     t.check(
         "the Boards view there without openFPGALoader: said",
