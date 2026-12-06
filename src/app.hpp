@@ -5,6 +5,7 @@
 #include <array>
 #include <atomic>
 #include <functional>
+#include <variant>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -826,6 +827,15 @@ private:
     void snippet_items(const std::string& lang, std::vector<CompletionItem>* out);  // (appsnippet.cpp)
     const std::vector<CompletionItem>& comp_items() const;
     void comp_kernel(u64 anchor, std::vector<CompletionItem> items);  // a notebook's kernel's completions, shown with the rest
+    // A plugin's completions (blit.complete) for the word at `anchor` in
+    // buffer `doc`, shown with the rest; and its words in the hover box.
+    void comp_script(u64 doc, u64 anchor, const std::string& source, std::vector<CompletionItem> items);
+    struct HoverLine {
+        std::string text;
+        u32 ink = 0, style = 0;
+        bool rule = false;
+    };
+    void hover_script(u64 doc, u64 off, std::vector<HoverLine> lines);
     void nb_complete_ask(u64 anchor);  // the kernel asked what it would complete at the cursor (appnotebook.cpp)
     void nb_complete_answer(Doc& d, const std::string& json);
     bool nb_kernel_up();  // the document in front is a notebook whose kernel is running, and idle
@@ -886,6 +896,9 @@ private:
     bool lsp_apply(const LspWorkspaceEdit& e, std::string* said);  // a workspace edit made, as Replace in files does
     Doc* lsp_edit_doc(const std::string& path);  // the tab a file a workspace edit changes is open in, if any
     u32 lsp_gutter(const Doc& d, u64 line);  // a mark beside a problem the server has a fix for
+    u32 script_gutter(const Doc& d, u64 line);  // a plugin's sign beside the line (blit.mark's sign), 0: none
+    u64 script_gutter_gen() const;              // counts up whenever a sign may have come or gone
+    bool script_sign_click(const SDL_MouseButtonEvent& b);  // SignClick, for the line whose sign was clicked
     void lsp_extras(FrameDesc& fd);  // inlay hints and the server's colours, for each view
     static std::string hint_text(const InlayHint& h);  // (an inlay hint as it is drawn)
     std::string lsp_dump();  // (tests) the servers, and each tab's place on one
@@ -2190,6 +2203,7 @@ private:
     void term_new_here();
     Pane* dock_show(Pane* above);  // on show, brought back, or made below `above` (nullptr: no room)
     Pane* dock_pane() const;       // on show: the split; else nullptr
+    bool dock_hidden() const;      // hidden, with what it had
     Pane* open_target();           // where a file or a view opened now goes: the split in front, not the terminals' (appterm.cpp)
     void dock_hide();
     bool term_may_close(size_t i);  // the tab's program still running: asked first (false: the user said no)
@@ -2758,10 +2772,11 @@ private:
     // The tab the side panel shows, in the order of its tabs: 0 Files,
     // 1 Problems, 2 Git, 3 Profile, 4 Debug, 5 Build.
     u32 panel_tab() const;
+    bool panel_is_open() const;
     void sync_panel();
     void panel_select(int row);
     void panel_activate(const std::string& path);
-    void panel_begin_input(u8 kind);
+    void panel_begin_input(u8 kind, bool from_menu = false);  // from_menu: for the menu's file (Side::menu_target), not the one chosen
     void panel_commit_input();
     void panel_trash(const std::string& path);
     void panel_menu_do(u32 item);
@@ -2774,7 +2789,7 @@ private:
     bool dark() const;  // the system in its dark appearance (app.cpp)
     void tell(SDL_MessageBoxFlags kind, const char* what);
     void panel_layout(int w, int h, FrameDesc& fd);
-    void panel_menu_layout(int w, int h, FrameDesc& fd);
+    void panel_menu_open(const std::string& target, int x, int y);
     void panel_show_tab(u32 tab);  // (the panel open at that tab, the keyboard left where it is)
     int panel_x0() const;          // where the panel's box starts in the window (right of the tool strip, under the toolbar)
     int panel_y0() const;
@@ -2931,6 +2946,48 @@ public:
     void script_menu_run(const std::string& keys);
 private:
     friend struct ScriptApi;
+    // Right-click menus (appplugin.cpp): one at a time, over everything.
+    // An item without a label is a rule between the ones on either side.
+    struct ContextItem {
+        std::string label, keys;
+        std::function<void()> run;
+    };
+    struct ContextMenu;
+    std::shared_ptr<ContextMenu> context_;
+    // What a plugin's item is told of where the menu was opened (a table of
+    // these): a buffer, a line, a path.
+    using ContextField = std::pair<std::string, std::variant<std::string, i64, bool>>;
+    void context_open(std::string where, int x, int y, std::vector<ContextItem> items);  // x, y: the window's pixels
+    void context_close(std::string_view where = {});  // (only if it is that one's: "" any)
+    bool context_is(std::string_view where) const;
+    bool context_key(const SDL_KeyboardEvent& k);
+    bool context_mouse_down(const SDL_MouseButtonEvent& b);
+    bool context_mouse_motion(const SDL_MouseMotionEvent& m);
+    void context_layout(int w, int h, FrameDesc& fd);
+    std::string context_dump() const;  // (tests) "menu WHERE: item | item (keys) | >chosen", or "no menu"
+    bool context_pick(std::string_view label);  // (tests) the item with that label run, as a click would
+    void editor_context(float mx, float my);     // the editor's: at the mouse (as SDL gives it)
+    bool context_text_ = false;                  // (the text of a key the menu took: not typed)
+    // What a plugin shows beside a file in the tree (blit.tree.decorate).
+    struct ScriptTreeDeco {
+        std::string text, owner;
+        u32 ink = 0, name_ink = 0;
+        bool name = false;  // whether name_ink is the name's
+    };
+    // A plugin's document (blit.doc.new): in a tab of the split in front
+    // ("tab"), a split to the right or below ("right", "below"), or the dock
+    // along the bottom with the terminals ("bottom"). Its id, 0 if not made.
+    // The plugins' completion and hover sources (appplugin.cpp): whether any
+    // is for the file in front, and asked (`anchor`: the word's start).
+    bool script_sources(bool hover) const;
+    void script_complete_ask(u64 anchor);
+    void script_hover_ask(u64 off, u64 w0, u64 w1, bool mouse);
+    u64 script_doc_open(const std::string& title, std::string_view text, bool read_only, std::string_view where, const std::string& lang, bool focus);
+    bool script_doc_show(u64 id, bool focus);
+    const ScriptTreeDeco* script_tree_deco(const std::string& path) const;
+    u64 script_tree_gen() const;
+    // The plugins' items for a menu (blit.menu.context), those whose `when` says so.
+    std::vector<ContextItem> script_context(std::string_view where, std::vector<ContextField> ctx);
     bool script_ensure();  // a Lua state, made now if there is none (for :lua)
     void script_start();   // at startup: init.lua and the plugins, if there are any
     void script_started(bool fresh);

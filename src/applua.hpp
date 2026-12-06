@@ -42,18 +42,18 @@ enum Event : u32 {
     kEvBufReadPost, kEvBufNewFile, kEvBufEnter, kEvBufLeave, kEvBufWritePre, kEvBufWritePost, kEvBufDelete, kEvFileType,
     kEvModeChanged, kEvInsertEnter, kEvInsertLeave, kEvTextChanged, kEvTextChangedI, kEvCursorMoved, kEvCursorMovedI,
     kEvVimEnter, kEvVimLeavePre, kEvFocusGained, kEvFocusLost, kEvDirChanged, kEvUser, kEvBuildStart, kEvBuildDone,
-    kEvColorScheme, kEvPanelShow, kEvPanelHide, kEvPluginLoad, kEvPluginUnload, kEvCount
+    kEvColorScheme, kEvPanelShow, kEvPanelHide, kEvPluginLoad, kEvPluginUnload, kEvSignClick, kEvCount
 };
 static_assert(kEvCount <= 32, "the events are bits of a u32");
 constexpr const char* kEventNames[kEvCount] = {
     "BufReadPost", "BufNewFile", "BufEnter", "BufLeave", "BufWritePre", "BufWritePost", "BufDelete", "FileType",
     "ModeChanged", "InsertEnter", "InsertLeave", "TextChanged", "TextChangedI", "CursorMoved", "CursorMovedI",
     "VimEnter", "VimLeavePre", "FocusGained", "FocusLost", "DirChanged", "User", "BuildStart", "BuildDone",
-    "ColorScheme", "PanelShow", "PanelHide", "PluginLoad", "PluginUnload"};
+    "ColorScheme", "PanelShow", "PanelHide", "PluginLoad", "PluginUnload", "SignClick"};
 // The events whose pattern is matched against their `match` (a name), not the file's.
 constexpr bool matched_by_name(u32 e) {
     return e == kEvFileType || e == kEvUser || e == kEvModeChanged || e == kEvDirChanged || e == kEvBuildStart || e == kEvBuildDone || e == kEvColorScheme ||
-           e == kEvPanelShow || e == kEvPanelHide || e == kEvPluginLoad || e == kEvPluginUnload;
+           e == kEvPanelShow || e == kEvPanelHide || e == kEvPluginLoad || e == kEvPluginUnload || e == kEvSignClick;
 }
 constexpr u32 bit(u32 e) { return 1u << e; }
 // The ones that are noticed by looking (after each batch of input) rather than told.
@@ -518,8 +518,13 @@ struct App::ScriptUi {
         u32 note_ink = kInkMuted;
         std::vector<u32> cells;
         u32 font = ~0u;
+        char32_t sign = 0;  // a character in the gutter beside the line (0: none)
+        u32 sign_ink = 0;
     };
     std::unordered_map<u64, std::vector<Mark>> marks;  // by line, once drawn (see marks_unsorted)
+    u64 marks_gen = 0;                                  // counts up whenever a sign may have come or gone
+    u64 signs_doc = 0, signs_gen = ~0ull;               // (what signs was made from)
+    std::vector<std::pair<u64, u32>> signs;             // the signs of that document: line, gutter cell, by line
     std::unordered_set<u64> marks_unsorted;             // documents whose marks were added out of order since
     std::vector<std::string> namespaces;
     std::vector<std::string> ns_owners;  // (each namespace's maker: its marks go with it)
@@ -688,6 +693,28 @@ struct App::ScriptUi {
     };
     std::vector<MenuKey> menu_keys;
     u64 menu_gen = 1;
+    // Items of the right-click menus (blit.menu.context): where ("editor",
+    // "tree", "tab"), what it says, what it does, and when it is offered.
+    struct ContextItem {
+        std::string where, id, label, owner, command, keys;
+        int fn = LUA_NOREF, when = LUA_NOREF;
+    };
+    std::vector<ContextItem> context_items;
+    // Completion and hover sources (blit.complete, blit.hover): for files
+    // of these languages (none: all of them).
+    struct Source {
+        std::string id, owner;
+        std::vector<std::string> filetypes;
+        int fn = LUA_NOREF;
+        bool hover = false;
+    };
+    std::vector<Source> sources;
+    std::vector<std::pair<u64, std::string>> docs;  // the plugins' documents (blit.doc.new) and whose (they go with it)
+    bool doc_is_ours(u64 id) const {
+        return std::ranges::any_of(docs, [&](const auto& d) { return d.first == id; });
+    }
+    std::unordered_map<std::string, ScriptTreeDeco> tree_decos;  // by path (blit.tree.decorate)
+    u64 tree_gen = 1;
 
     void unref(int& r) {
         if (L && r != LUA_NOREF && r != LUA_REFNIL) luaL_unref(L, LUA_REGISTRYINDEX, r);
@@ -725,7 +752,11 @@ inline int traceback(lua_State* L) {
 // blit.fs, blit.build, blit.project in it) left on the stack, print and
 // os.exit made blit's; and the hook that stops a script that runs too long
 // (src/luaapi.cpp).
-extern const luaL_Reg kTop[], kUi[], kFs[], kBuild[], kProject[], kTests[], kPanel[], kToolbar[], kStatus[], kMenu[], kTheme[], kPlugin[];
+// What a completion or hover source's `done` is (its upvalues: the buffer,
+// where, the source's id).
+int complete_done(lua_State* L);
+int hover_done(lua_State* L);
+extern const luaL_Reg kTop[], kUi[], kFs[], kBuild[], kProject[], kTests[], kPanel[], kToolbar[], kStatus[], kMenu[], kTheme[], kPlugin[], kTree[], kDoc[], kComplete[], kHover[], kLayout[];
 extern const char* const kPrelude;
 void open_api(lua_State* L);
 void count_hook(lua_State* L, lua_Debug* ar);

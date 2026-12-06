@@ -11,6 +11,8 @@ import re
 import shutil
 import subprocess
 
+import drive
+
 
 def fresh(t):
     """The settings file's folder (init.lua, lua/ and plugin/), blit's data
@@ -678,3 +680,134 @@ def test_the_harness(t):
         t.skip("the system's own lines are left out on a Mac")
     fresh(t)
     t.check("the harness: the system's own lines left out, blit's kept", run(t, "lua:os.execute('echo the-system-says >&2');lua:print('blit says')"), "blit says")
+
+
+def test_signs(t):
+    fresh(t)
+    lua = (
+        "lua:bm = blit.ns('bookmarks') blit.mark(0, bm, 2, 1, 0, { sign = '*', sign_ink = 'accent' }) blit.mark(0, bm, 3, 1, 0, { sign = 'x', sign_ink = 'error', note = 'beside it' });"
+        "lua:blit.on('SignClick', 'bookmarks', function(e) print('clicked ' .. e.data.line .. ' ' .. e.match) end);"
+    )
+    t.check(
+        "a mark's sign beside its line (its ink a theme's), and a click on it: SignClick with the line",
+        run(t, lua + "frame;signdump;breakclick:2;lua:blit.clear_marks(0, bm);frame;signdump"),
+        "signs 2:29 3:24 ; clicked 2 bookmarks ; signs",
+    )
+    fresh(t)
+    t.check("an ink that is not a theme's is an error", run(t, "lua:print(pcall(blit.mark, 0, blit.ns('x'), 1, 1, 0, { sign = '*', sign_ink = 'pink' }))"), 'false\tscript:1: blit.mark: unknown ink "pink"')
+    fresh(t)
+    demo(t, "local ns = blit.ns('demo') blit.on('BufEnter', function() blit.mark(0, ns, 1, 1, 0, { sign = '+' }) end)\n")
+    t.check("a plugin's signs go with it when it is unloaded", run(t, "frame;signdump;lua:blit.plugin.unload('demo');frame;signdump"), "signs 1:29 ; Unloaded demo ; signs")
+
+
+def tree_row(t, name):
+    """Where the file tree's row of that file is, in the window (the tree shown)."""
+    out = t.once("key:cmd+B;panel;frame;layoutdump;treedump", os.path.join(t.W, "a.txt"), size="1000x600")
+    lay = drive.Layout(out)
+    tree = [l for l in out if l.startswith("tree:")]
+    m = re.search(r" %s@([0-9]+)" % re.escape(name), tree[-1] if tree else "")
+    return (lay.panel[0] + 60, int(m.group(1)) if m else 0)
+
+
+def test_context_menus(t):
+    fresh(t)
+    lua = (
+        "lua:blit.menu.context('editor', 'shout', { label = 'Shout', run = function(c) print('shout ' .. c.line .. ' ' .. c.col .. ' ' .. c.file:match('[^/]+$') .. ' ' .. (c.selection and c.selection:sub(1, 3) or 'none')) end });"
+        "lua:blit.menu.context('editor', 'never', { label = 'Never', run = function() end, when = function(c) return false end });"
+    )
+    t.check(
+        "the editor's right-click menu: blit's items, then a plugin's (those whose when says so), called with where it was opened",
+        run(t, lua + "frame;rclick:@1,2;contextdump;contextpick:Shout;contextdump"),
+        "menu editor: >Cut | Copy | Paste | - | Go to the definition | Peek the definition | Find references | Rename the symbol… | - | Shout ; shout 2 3 a.txt none ; no menu",
+    )
+    fresh(t)
+    t.check(
+        "its keys: Up from the first goes round to the last, Enter runs it; the selection is the item's",
+        run(t, lua + "frame;text:V;rclick:@0,0;key:Up;key:Return"),
+        "shout 1 1 a.txt one",
+    )
+    fresh(t)
+    t.check("Esc shuts it, and the key types nothing", run(t, lua + "frame;rclick:@0,0;key:Escape;contextdump;vimdump"), "no menu ; NORMAL |  | 1:1 | one")
+    fresh(t)
+    demo(t, "blit.menu.context('tree', 'size', { label = 'Show its size', run = function(c) print('size ' .. c.path:match('[^/]+$') .. ' ' .. tostring(c.dir)) end, when = function(c) return not c.dir end })\n")
+    t.check(
+        "the file tree's menu (Shift+F10): its own items, then a plugin's for a file, with the path",
+        run(t, "key:cmd+B;panel;rclick:%d,%d;contextdump;contextpick:Show its size" % tree_row(t, "a.txt")),
+        "menu tree: >New file | New folder | Rename | Move to Trash | Make it the project folder | Go to the parent folder | Choose a folder… | Refresh | Extract to… | - | Show its size ; size a.txt false",
+    )
+    fresh(t)
+    demo(t, "blit.menu.context('editor', 'x', { label = 'X', run = function() end })\n")
+    t.check("a plugin's items go with it", run(t, "uidump;lua:blit.plugin.unload('demo');uidump"), "panels: | toolbar: | status: | menu: | context: editor/x=X | plugins: demo ; Unloaded demo ; panels: | toolbar: | status: | menu: | plugins: demo(out)")
+    fresh(t)
+    t.check("a menu that is not there is an error", run(t, "lua:print(pcall(blit.menu.context, 'nowhere', 'x', { label = 'X', run = print }))"), 'false\tscript:1: blit.menu.context: which menu: "editor" or "tree"')
+
+
+def test_tree(t):
+    fresh(t)
+    demo(t, "blit.tree.decorate('a.txt', { text = 'up', ink = 'added', name_ink = 'muted' }) blit.tree.decorate('b.md', { text = '3' })\n")
+    t.check(
+        "a plugin's words beside files in the tree (from the project's folder), taken away one at a time, and with the plugin",
+        run(t, "key:cmd+B;panel;frame;treemarks;lua:blit.tree.decorate('b.md', nil);frame;treemarks;lua:blit.plugin.unload('demo');frame;treemarks"),
+        "marks: a.txt{up} b.md{3} ; marks: a.txt{up} b.md ; Unloaded demo ; marks: a.txt b.md",
+    )
+    fresh(t)
+    t.check(
+        "the tree's folder, and the row chosen",
+        run(t, "key:cmd+B;panel;click:%d,%d;release;lua:print(blit.tree.root() == '%s', blit.tree.selected():match('[^/]+$'))" % (tree_row(t, "b.md") + (os.path.realpath(t.W),))),
+        "true\tb.md",
+    )
+
+
+def test_documents(t):
+    fresh(t)
+    t.check(
+        "a plugin's document: its name, for reading, in front; its own key; filled by the plugin all the same",
+        run(t, "lua:d = blit.doc.new({ name = 'Report', lines = { 'one', 'two' }, keys = { { 'x', function() print('x in report') end } } });"
+               "lua:print(blit.info(d).name, blit.info(d).readonly, blit.buf() == d);text:x;lua:blit.set_lines(d, 1, -1, { 'three' });lua:print(blit.lines(d, 1, -1)[1])"),
+        "Report\ttrue\ttrue ; x in report ; three",
+    )
+    fresh(t)
+    t.check(
+        "made behind (focus = false), its keys are its alone: x in the file in front is Vim's",
+        run(t, "lua:d = blit.doc.new({ name = 'Report', focus = false, where = 'bottom', keys = { { 'x', function() print('x in report') end } } });text:x;vimdump;lua:print(blit.doc.show(d), blit.buf() == d)"),
+        "NORMAL |  | 1:1 | ne ; true\ttrue",
+    )
+    fresh(t)
+    demo(t, "blit.on('VimEnter', function() blit.doc.new({ name = 'Mine', where = 'right' }) end)\n")
+    t.check("a plugin's documents shut when it is unloaded", run(t, "frame;lua:print(#blit.bufs());lua:blit.plugin.unload('demo');lua:print(#blit.bufs())"), "2 ; Unloaded demo ; 1")
+
+
+def test_complete_and_hover(t):
+    fresh(t)
+    lua = (
+        "lua:blit.complete.add('animals', function(c) return { 'zebra', { label = 'zeal', detail = 'from ' .. c.word } } end);"
+        "lua:blit.complete.add('later', function(c, done) done({ 'zero' }) end);"
+        "lua:blit.complete.add('py', { filetypes = { 'python' }, provide = function() return { 'zzpython' } end });"
+    )
+    t.check(
+        "a plugin's completions with the words (Ctrl+Space): what it gives back, or gives to done; not those for other languages",
+        run(t, lua + "text:o;text:ze;key:ctrl+space;frame;compdump;key:Return;key:Escape;vimdump"),
+        "zeal  from ze | zero | zebra ; NORMAL |  | 2:4 | zeal",
+    )
+    fresh(t)
+    lua = "lua:blit.hover.add('words', function(c) return { c.word .. ' at ' .. c.line .. ':' .. c.col, { text = 'from a plugin', ink = 'muted' } } end);"
+    t.check("a plugin's words in the hover box (Cmd+I, with no language server)", run(t, lua + "text:w;key:cmd+I;frame;hoverdump:text"), "two at 2:1 / from a plugin")
+    fresh(t)
+    demo(t, "blit.hover.add('h', function() return 'x' end) blit.complete.add('c', function() return { 'x' } end)\n")
+    t.check("and they go with the plugin", run(t, "lua:blit.plugin.unload('demo');lua:print(blit.hover.remove('h'), blit.complete.remove('c'))"), "Unloaded demo ; false\tfalse")
+
+
+def test_layout(t):
+    fresh(t)
+    show = "lua:local l = blit.layout.get() print(l.panel.open, l.panel.tab, l.panel.width, l.right, l.dock, l.splits)"
+    t.check(
+        "the layout read and changed: the side panel at a tab and its width, a tool on the right, the dock along the bottom",
+        run(t, show + ";lua:blit.layout.set({ panel = 'git', width = 40, right = 'outline' });frame;" + show + ";lua:blit.layout.set({ panel = false, right = false, dock = true });frame;" + show
+            + ";lua:blit.layout.set({ dock = false });frame;" + show),
+        "false\tfiles\t32\tfalse\tfalse\t1 ; true\tgit\t40\toutline\tfalse\t1 ; false\tgit\t40\tfalse\ttrue\t1 ; false\tgit\t40\tfalse\tfalse\t1",
+    )
+    fresh(t)
+    demo(t)
+    t.check("a plugin's panel by its id", run(t, "lua:blit.layout.set({ panel = 'demo' });lua:print(blit.layout.get().panel.tab)"), "shown ; demo")
+    fresh(t)
+    t.check("a tab that is not there is an error", run(t, "lua:print(pcall(blit.layout.set, { panel = 'nowhere' }))"), 'false\tscript:1: blit.layout.set: no tab "nowhere" in the side panel')

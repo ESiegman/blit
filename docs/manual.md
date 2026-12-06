@@ -1911,7 +1911,7 @@ front):
 | | |
 |---|---|
 | `blit.opt.SECTION.NAME` | read and set any setting (`blit.opt.lsp.servers.x = { command = {...} }`) |
-| `blit.map(mode, lhs, rhs, opts)`, `blit.unmap(mode, lhs)`, `blit.maps()` | mappings; opts: `desc`, `remap` |
+| `blit.map(mode, lhs, rhs, opts)`, `blit.unmap(mode, lhs, opts)`, `blit.maps()` | mappings; opts: `desc`, `remap`, `buffer` (`true` or a buffer: only in it, over everyone's; they go when it shuts) |
 | `blit.command(name, fn_or_line, opts)`, `blit.delcommand(name)` | `:Name`; opts: `nargs` (`0`, `1`, `?`, `+`, `*`), `bang`, `range`, `desc`, `title` (its name in the command search, which `blit.run` and the command menu find it by); fn gets `args`, `fargs`, `bang`, `line1`, `line2` |
 | `blit.snippet(trigger, body, opts)` | a snippet of one's own (Tab after `trigger` puts it in); opts: `lang` (a language or a list of them; none: every one), `desc` |
 | `blit.on(events, opts, fn)` → id, `blit.off(id or group)`, `blit.group(name)`, `blit.emit(name, data)` | events; opts: `pattern`, `once`, `group`; fn gets `event`, `buf`, `file`, `match`, `data` |
@@ -1935,11 +1935,17 @@ front):
 | `blit.ui.float(text_or_lines, opts)` → id, `blit.ui.set(id, text)`, `blit.ui.close(id)` | a box; opts: `title`, `at` (`cursor`, `center`, `editor` with `row`/`col`, `top-right`, `bottom-right`), `width`, `height`, `close` (`esc`, `move`, `never`), `timeout`, `ink` |
 | `blit.ui.select(items, opts, fn)`, `blit.ui.input(opts, fn)` | the finder box as a picker (fuzzy, as Cmd+P) or a line to type; opts: `prompt`, `format`, `default` |
 | `blit.ui.status(text)` | text on the right of the status bar (of Vim's bottom line, with the bar off) |
-| `blit.ns(name)`, `blit.mark(buf, ns, line, col1, col2, opts)`, `blit.clear_marks(buf, ns)` | marks over the text; opts: `kind` (`match`, `select`, `error`, `warning`, `info`, `hint`), `note` (text after the end of the line), `note_ink` |
+| `blit.ns(name)`, `blit.mark(buf, ns, line, col1, col2, opts)`, `blit.clear_marks(buf, ns)` | marks over the text; opts: `kind` (`match`, `select`, `error`, `warning`, `info`, `hint`), `note` (text after the end of the line), `note_ink`, `sign` (a character in the gutter beside the line; a click on it is `SignClick`) and `sign_ink` |
 | `blit.panel.add(id, spec)` and the rest of `blit.panel` | a view of a plugin's own: a tab of the side panel or a tool window of the right strip; see [Panels, buttons and the menu](#panels-buttons-and-the-menu) |
 | `blit.toolbar.add(id, spec)`, `blit.toolbar.set(id, fields)`, `blit.toolbar.remove(id)` | a button on the toolbar (the studio frame's); spec: `icon`, `text`, `tip`, `ink`, `run`, `lit`, `enabled` |
 | `blit.status.add(id, text_or_spec)`, `blit.status.set(id, text_or_fields)`, `blit.status.remove(id)` | an item of the status bar; spec: `text`, `ink`, `side` (`right`, the default, or `left`), `priority` (0 to 9: on the right, the lowest goes first when there is no room), `run` (a click) |
 | `blit.menu.add(keys, label, fn_or_title)`, `blit.menu.group(keys, label)`, `blit.menu.remove(keys)` | a key of the command menu (\\ in Normal mode), after the menu's key; also `blit.menu.add(keys, { label =, run = fn or command = title or vim = keys })` |
+| `blit.menu.context(where, id, spec)`, `blit.menu.context_remove(where, id)` | an item of a right-click menu (`editor` or `tree`); see [Menus, the gutter and the tree](#menus-the-gutter-and-the-tree) |
+| `blit.doc.new(opts)` → buf, `blit.doc.show(buf, opts)`, `blit.doc.is_open(buf)` | a document of the plugin's: in a tab, a split, or the dock along the bottom; see [Documents, completion and hover](#documents-completion-and-hover) |
+| `blit.complete.add(id, fn_or_spec)`, `blit.complete.remove(id)` | words to complete with, beside the server's (or the file's words) |
+| `blit.hover.add(id, fn_or_spec)`, `blit.hover.remove(id)` | lines for the hover box (Cmd+I, `K`, the mouse resting on a word) |
+| `blit.tree.decorate(path, spec)`, `blit.tree.clear()`, `blit.tree.root()`, `blit.tree.selected()`, `blit.tree.refresh()` | words beside a file in the tree; spec: `text`, `ink`, `name_ink`; nil takes it away |
+| `blit.layout.get()`, `blit.layout.set(spec)`, `blit.layout.equalize()` | what is on show: `panel` (`open`, `tab`, `width`), `right`, `dock`, `splits`; set takes `panel` (true, false or a tab: `files`, `git`, a plugin's panel), `width`, `right` (`outline`, `history`, `messages`, a plugin's panel, or false), `dock` |
 | `blit.theme.name()`, `blit.theme.dark()`, `blit.theme.colors(name)`, `blit.theme.list()` | the theme in use, whether the system is dark, a theme's colours as `#rrggbb` (`background`, `foreground`, `accent`, `muted`, `error`, …, and `syntax` by capture) |
 | `blit.theme.add(name, colours)`, `blit.theme.use(name, mode)` | a theme of one's own (the fields of `[themes.NAME]`; what it leaves out is blit-dark's), and the theme used (`mode` `dark` or `light`; none: both) |
 | `blit.plugin.name()`, `blit.plugin.dir(name)`, `blit.plugin.list()` | the plugin calling (nil from init.lua), a plugin's folder, every plugin (`name`, `dir`, `loaded`, `by_path`) |
@@ -1955,8 +1961,10 @@ front):
 `blit.emit`), and blit's own `BuildStart` and `BuildDone` (a task of the
 Build tab's; see [The folder's own tasks](#the-folders-own-tasks)),
 `ColorScheme` (the theme in use changed; `match` is its name),
-`PanelShow` and `PanelHide` (a plugin's panel; `match` is its id), and
-`PluginLoad` and `PluginUnload` (`match` is the plugin's name). A
+`PanelShow` and `PanelHide` (a plugin's panel; `match` is its id),
+`PluginLoad` and `PluginUnload` (`match` is the plugin's name), and
+`SignClick` (a click on a mark's sign; `match` is its namespace's name,
+`data` is `{ line =, ns = }`). A
 pattern is a glob on the file's name (`*.lua`), on its path if it has a
 slash, on the language for `FileType`, on the name for `User` and on the
 task's name for `BuildStart` and `BuildDone`, and on the name for the
@@ -1985,7 +1993,9 @@ trusted as init.lua is: they can do anything Lua and blit can.
 Everything a plugin makes is its own: mappings, commands, snippets,
 handlers of events, timers, programs it started, boxes, its picker, marks
 of its namespaces, settings it set, build systems, test runners and kinds
-of project, and its panels, buttons, status items and menu keys. Running
+of project, its panels, buttons, status items and menu keys, its items of
+the right-click menus, completion and hover sources, the tree's words it
+put beside files, and its documents (they are shut). Running
 it again takes all of that out first, so a plugin is reloaded while blit
 runs, with nothing left over from the run before:
 
@@ -2078,10 +2088,93 @@ keys move, Enter opens, `m` is the menu, and Esc leaves it.
 `inspect`, `keyboard`, `sidebar`; any other text is drawn as its first
 letter.
 
+### Menus, the gutter and the tree
+
+```lua
+-- The editor's right-click menu: blit's items (Cut, Copy, Paste, Go to the
+-- definition, Find references, Rename), then the plugins'.
+blit.menu.context("editor", "blame-line", {
+  label = "Who wrote this line",
+  when = function(c) return c.file ~= "" end,   -- offered only when true (or nil)
+  run = function(c) blit.notify(c.file .. ":" .. c.line) end,
+})
+-- The file tree's: after New file, Rename and the rest.
+blit.menu.context("tree", "size", {
+  label = "Show its size", when = function(c) return not c.dir end,
+  run = function(c) blit.notify(c.path) end,
+})
+
+-- A sign in the gutter beside a line, and what a click on it does.
+local bm = blit.ns("bookmarks")
+blit.mark(0, bm, 12, 1, 0, { sign = "\u{25CF}", sign_ink = "accent", note = "bookmark" })
+blit.on("SignClick", { pattern = "bookmarks" }, function(e) blit.clear_marks(e.buf, bm) end)
+
+-- Words beside a file in the tree (a path from the project's folder, or whole).
+blit.tree.decorate("src/main.c", { text = "2 TODO", ink = "warning" })
+```
+
+What a menu item's functions are given: in the editor `buf`, `file`,
+`line`, `col` and `selection` (the text chosen, if any: a right click in it
+keeps it); in the tree `path`, `dir` and `root`. An item runs `run`, or
+`command`, a command's title as the command search has it; `keys` is shown
+on its right. The menu is moved through with the arrows (or `j` and `k`),
+Enter or a click runs the item, and Esc shuts it.
+
+A sign is the first character of `sign`, drawn in the gutter's first cell
+(a breakpoint or a test's mark drawn there wins, and gets the click).
+
 The **command menu**'s keys of a plugin go on top of blit's: a key blit
 has is the plugin's while the plugin is there, and a key under a group
 blit has joins that group. A key's function is called, a command's title
 is run as the command search would, and `vim` keys are typed.
+
+### Documents, completion and hover
+
+```lua
+-- A document of the plugin's: in front, for reading (the plugin still fills it).
+local out = blit.doc.new({
+  name = "Report", where = "bottom", filetype = "markdown",
+  lines = { "# Report", "", "Nothing yet" },
+  keys = { { "q", function() blit.close(out) end, "close" },     -- only in it
+           { "r", function() refresh(out) end, "refresh" } },
+})
+blit.set_lines(out, 3, -1, { "Done" })
+
+-- Completions: given back, or later to done (from a program's output).
+blit.complete.add("emoji", { filetypes = { "markdown", "text" }, provide = function(c)
+  if c.word:sub(1, 1) ~= "e" then return {} end
+  return { { label = "emoji", detail = "\u{1F600}", insert = "\u{1F600}", kind = "text" } }
+end })
+blit.complete.add("tickets", function(c, done)
+  blit.system({ "tickets", "--prefix", c.word }, {}, function(r) done(blit.split(r.stdout, "\n")) end)
+end)
+
+-- Hover: lines for the box, under the server's (and a problem's).
+blit.hover.add("units", function(c)
+  if c.word == "MHz" then return { "megahertz", { text = "10^6 Hz", ink = "muted" } } end
+end)
+```
+
+`blit.doc.new`'s options: `name` (its tab's), `lines` or `text`,
+`readonly` (true unless said: the user cannot change it, the plugin can),
+`where` (`tab`, the default: in the split in front; `right` or `below`: a
+split of its own; `bottom`: the dock along the bottom, with the
+terminals), `filetype` (a language, for its colours), `focus` (false:
+made behind), and `keys` (`{lhs, fn or keys, desc}`, mappings in Normal
+mode only in it; `mode =` for others). It is a buffer like any other:
+`blit.set_lines`, `blit.mark`, `blit.close` and `BufDelete` work on it.
+
+A completion source is called whenever the list is (as one types in code,
+or with Ctrl+Space) with `buf`, `file`, `filetype`, `line`, `col`, `word`
+(typed so far) and `before` (the line up to the cursor), and its `done`.
+An item is a string or a table: `label`, `detail`, `doc`, `insert` (what
+goes in; a snippet with `snippet = true`), `filter`, and `kind` (the
+protocol's names: `function`, `variable`, `keyword`, `snippet`, …). Its
+items go after the server's, and before the file's words where there is no
+server. A hover source is given `buf`, `file`, `filetype`, `line`, `col`,
+`word` and `mouse`; a line is a string (`---` is a rule) or `{ text =,
+ink = }`. Either kind of source takes `{ filetypes = {...}, provide = fn }`
+in place of the function, for some languages only.
 
 **When a script goes wrong** the editor carries on. An error is shown at
 the bottom right with where it happened, and the traceback is in

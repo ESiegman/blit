@@ -278,6 +278,10 @@
 -- blit.toolbar.add("todo", { icon = "list", tip = "To do", run = function() blit.panel.toggle("todo") end })
 -- blit.status.add("todo", { text = "2 to do", run = function() blit.panel.show("todo", { focus = true }) end })
 -- blit.menu.add("T", "to do", function() blit.panel.toggle("todo") end)
+-- An item of the editor's right-click menu, and how the side panel and the right look:
+-- blit.menu.context("editor", "upper", { label = "Upper case", run = function() blit.normal("U") end,
+--                                        when = function(c) return c.selection ~= nil end })
+-- blit.layout.set({ panel = "files", width = 36, right = "outline" })
 -- A plugin being written, loaded from its own folder (saving one of its files runs it again):
 -- blit.plugin.load("~/Dev/my-plugin")
 

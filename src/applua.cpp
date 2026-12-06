@@ -600,6 +600,7 @@ void App::script_shutdown() {
     s.timers.clear();
     s.floats.clear();
     s.marks.clear();
+    ++s.marks_gen;
     s.marks_unsorted.clear();
     s.namespaces.clear();
     s.pick_fn = s.pick_items = LUA_NOREF;
@@ -984,7 +985,7 @@ bool App::script_match(bool late) {
     for (const ScriptUi::Pending& p : s.pending) keys.push_back(p.key);
     const u8 mode = map_mode_of(script_mode_char());
     const Keymaps::Map* m = nullptr;
-    const Keymaps::Match r = s.maps.match(mode, keys, &m);
+    const Keymaps::Match r = s.maps.match(mode, keys, &m, pane_->doc->id);
     if (r == Keymaps::kExact || (r == Keymaps::kBoth && late)) {
         Keymaps::Map run = *m;
         s.pending.clear();
@@ -1091,6 +1092,7 @@ void App::typed_text(const char* text) {
         script_drop_text_ = false;
         return script_dropped(text);
     }
+    if (std::exchange(context_text_, false) || context_) return;  // (a right click's menu took the key)
     if (find_open_ && find_typed(text)) return;
     if (right_text(text)) return;  // the Outline, History or Messages has the keyboard (appright.cpp)
     if (leader_text(text)) return;  // the leader's menu, or its key opening it (appleader.cpp)
@@ -1215,6 +1217,9 @@ void App::script_filetype(u64 doc) {
 void App::script_closed(const Doc& d) {
     if (!script_) return;
     script_->marks.erase(d.id);
+    ++script_->marks_gen;
+    for (int gone : script_->maps.clear_buf(d.id)) script_->unref(gone);
+    std::erase_if(script_->docs, [&](const auto& x) { return x.first == d.id; });
     script_event(kEvBufDelete, d.id, d.ed.path, d.ed.path);
 }
 
@@ -2394,6 +2399,57 @@ std::string App::script_dump() {
     for (const ScriptUi::Float& f : s.floats) out += " [" + (f.lines.empty() ? std::string() : f.lines[0]) + "]";
     out += " | toasts " + std::to_string(s.toasts.size());
     return out;
+}
+
+// A plugin's sign in the gutter (the last one put on the line wins).
+u32 App::script_gutter(const Doc& d, u64 line) {
+    if (!script_) return 0;
+    ScriptUi& s = *script_;
+    if (s.signs_doc != d.id || s.signs_gen != s.marks_gen) {
+        s.signs_doc = d.id;
+        s.signs_gen = s.marks_gen;
+        s.signs.clear();
+        if (auto it = s.marks.find(d.id); it != s.marks.end())
+            for (const ScriptUi::Mark& m : it->second)
+                if (m.sign) s.signs.emplace_back(m.line, (font_->glyph(m.sign) & (Font::kWide - 1)) | (m.sign_ink << kCellInkShift));
+        std::stable_sort(s.signs.begin(), s.signs.end(), [](const auto& x, const auto& y) { return x.first < y.first; });
+    }
+    auto it = std::upper_bound(s.signs.begin(), s.signs.end(), line, [](u64 l, const auto& x) { return l < x.first; });
+    return it != s.signs.begin() && (it - 1)->first == line ? (it - 1)->second : 0;
+}
+
+u64 App::script_gutter_gen() const { return script_ ? script_->marks_gen : 0; }
+
+// A click on a plugin's sign: SignClick, its match the sign's namespace,
+// its data {line = (from 1), ns = (the namespace's number)}.
+bool App::script_sign_click(const SDL_MouseButtonEvent& b) {
+    if (!script_ || !script_->L || !(script_->mask & bit(kEvSignClick)) || b.button != SDL_BUTTON_LEFT || !cfg_.line_numbers) return false;
+    const int px = static_cast<int>(b.x * density_), py = static_cast<int>(b.y * density_), cw = font_->cell_w(), ch = font_->cell_h();
+    if (px < pane_->x0 || px >= pane_->x0 + cw + look().edge || py < pane_->text_y || py >= pane_->y1) return false;
+    const i64 y = py - pane_->text_y + std::llround(pane_->scroll_y);
+    if (y < 0 || static_cast<u64>(y / ch) >= view_line_count()) return false;
+    const u64 line = line_of_row(static_cast<u64>(y / ch));
+    Doc& d = *pane_->doc;
+    if (!script_gutter(d, line) || debug_gutter(d, line) || test_gutter(d, line)) return false;  // (what is drawn there is the click's)
+    ScriptUi& s = *script_;
+    auto it = s.marks.find(d.id);
+    if (it == s.marks.end()) return false;
+    u32 ns = 0;
+    for (const ScriptUi::Mark& m : it->second)
+        if (m.sign && m.line == line) ns = m.ns;  // (the last one's, as drawn)
+    if (!ns) return false;
+    const std::string name = ns <= s.namespaces.size() ? s.namespaces[ns - 1] : std::string();
+    lua_State* L = s.L;
+    lua_createtable(L, 0, 2);
+    lua_pushinteger(L, static_cast<lua_Integer>(line + 1));
+    lua_setfield(L, -2, "line");
+    lua_pushinteger(L, static_cast<lua_Integer>(ns));
+    lua_setfield(L, -2, "ns");
+    const u64 id = d.id;
+    script_fire(kEvSignClick, id, d.ed.path, name, -1);
+    if (script_ && script_->L == L) lua_pop(L, 1);
+    dirty_ = true;
+    return true;
 }
 
 }  // namespace blit

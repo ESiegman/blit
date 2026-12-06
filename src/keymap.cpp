@@ -175,11 +175,11 @@ u8 Keymaps::modes_of(std::string_view letters) {
     return m;
 }
 
-std::vector<int> Keymaps::remove(u8 modes, std::span<const MapKey> lhs) {
+std::vector<int> Keymaps::remove(u8 modes, std::span<const MapKey> lhs, u64 buf) {
     std::vector<int> gone;
     for (size_t i = 0; i < maps_.size();) {
         Map& m = maps_[i];
-        if ((m.modes & modes) && std::equal(m.lhs.begin(), m.lhs.end(), lhs.begin(), lhs.end())) {
+        if ((m.modes & modes) && m.buf == buf && std::equal(m.lhs.begin(), m.lhs.end(), lhs.begin(), lhs.end())) {
             m.modes = static_cast<u8>(m.modes & ~modes);
             if (!m.modes) {
                 if (m.fn >= 0) gone.push_back(m.fn);
@@ -194,7 +194,7 @@ std::vector<int> Keymaps::remove(u8 modes, std::span<const MapKey> lhs) {
 }
 
 std::vector<int> Keymaps::set(Map m) {
-    std::vector<int> gone = remove(m.modes, m.lhs);
+    std::vector<int> gone = remove(m.modes, m.lhs, m.buf);
     if (!m.lhs.empty() && m.modes) maps_.push_back(std::move(m));
     index();
     return gone;
@@ -205,6 +205,17 @@ std::vector<int> Keymaps::clear() {
     for (const Map& m : maps_)
         if (m.fn >= 0) gone.push_back(m.fn);
     maps_.clear();
+    index();
+    return gone;
+}
+
+std::vector<int> Keymaps::clear_buf(u64 buf) {
+    std::vector<int> gone;
+    std::erase_if(maps_, [&](const Map& m) {
+        if (m.buf != buf) return false;
+        if (m.fn >= 0) gone.push_back(m.fn);
+        return true;
+    });
     index();
     return gone;
 }
@@ -232,14 +243,14 @@ void Keymaps::index() {
     }
 }
 
-Keymaps::Match Keymaps::match(u8 mode, std::span<const MapKey> typed, const Map** exact) const {
-    bool is = false, more = false;
+Keymaps::Match Keymaps::match(u8 mode, std::span<const MapKey> typed, const Map** exact, u64 buf) const {
+    bool is = false, more = false, own = false;
     for (const Map& m : maps_) {
-        if (!(m.modes & mode) || m.lhs.size() < typed.size()) continue;
+        if (!(m.modes & mode) || m.lhs.size() < typed.size() || (m.buf && m.buf != buf)) continue;
         if (!std::equal(typed.begin(), typed.end(), m.lhs.begin())) continue;
         if (m.lhs.size() == typed.size()) {
             is = true;
-            if (exact) *exact = &m;
+            if (exact && (!own || m.buf)) *exact = &m, own = m.buf != 0;  // (the buffer's own over everyone's)
         } else {
             more = true;
         }

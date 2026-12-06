@@ -259,14 +259,8 @@ struct App::Side {
         input_caret = input_from = a + text.size();
     }
 
-    // The menu a right click opens.
-    bool menu = false;
-    int menu_x = 0, menu_y = 0;
-    u32 menu_sel = 0;
+    // What the menu a right click opens is for (the menu itself: context_open, appplugin.cpp).
     std::string menu_target;
-    TextBox menu_box;
-    u64 menu_drawn = ~0ull;  // what the menu's cells were made for (the row chosen, the font)
-    SDL_Rect menu_rect{};
 
     u32 problem = 0, problem_top = 0;  // the problem picked (the build's first, then the language server's), the first row shown
     i32 problem_note = -1;             // and which of its notes (-1: the problem's own row)
@@ -322,7 +316,7 @@ struct App::Side {
     };
     std::unordered_map<std::string, Mark> marks;
     std::unordered_set<std::string> ignored;
-    u64 marks_git = ~0ull, marks_diag = ~0ull, marks_bprob = ~0ull;
+    u64 marks_git = ~0ull, marks_diag = ~0ull, marks_bprob = ~0ull, marks_script = ~0ull;
     std::string marks_root = "\x01";
 };
 
@@ -439,7 +433,7 @@ void App::panel_toggle() {
     }
     s.open = !s.open;
     if (s.open && !s.rooted) panel_set_workdir(default_workdir());
-    if (!s.open) s.focus = s.menu = false;
+    if (!s.open) s.focus = false, context_close("tree");
     s.touch();
     pane_->cache_rev = ~0ull;
     scroll_to_cursor();  // the text area changed width
@@ -451,7 +445,7 @@ void App::panel_focus(bool on) {
     if (on && (!s.open || focus_mode_ != kFocusNone)) panel_toggle();
     if (s.focus == on) return;
     s.focus = on;
-    if (!on) s.input = Side::kNoInput, s.menu = false;
+    if (!on) s.input = Side::kNoInput, context_close("tree");
     if (on) lsp_close(kPopAll);
     s.touch();
     dirty_ = true;
@@ -460,6 +454,7 @@ void App::panel_focus(bool on) {
 bool App::panel_has_keyboard() const { return side_->open && side_->focus; }
 static_assert(kTabFiles == 0 && kTabProblems == 1 && kTabGit == 2 && kTabProfile == 3 && kTabDebug == 4 && kTabBuild == 5 && kTabTests == 6, "the order app.hpp gives for panel_tab()");
 u32 App::panel_tab() const { return side_->tab <= kTabScript ? side_->tab : kTabFiles; }
+bool App::panel_is_open() const { return side_ && side_->open; }
 
 // Every tab, in the bar's order: the built-in ones, then the plugins' (their ids).
 std::vector<std::pair<u32, std::string>> App::panel_tab_list() const {
@@ -700,7 +695,8 @@ void App::panel_session_set(bool open, const std::string& tab, int cols) {
         if (tab == kTabs[i]) s.tab = i;
     if (tab.starts_with("plugin:")) s.tab = kTabScript, panel_script_id_ = tab.substr(7);  // (shown once its plugin makes it)
     if (cols > 0) s.cols = std::clamp(cols, 12, 200);
-    s.focus = s.menu = false;
+    s.focus = false;
+    context_close("tree");
     if (open && !s.rooted) panel_set_workdir(default_workdir());
     s.open = open;  // (not panel_toggle(): the views stay where the session put them)
     if (s.tab == kTabGit) git_.refresh();
@@ -1004,6 +1000,7 @@ std::string App::tree_marks_dump() {
             }
             if (!text.empty()) out += "[" + text + "]";
         }
+        if (const ScriptTreeDeco* d = script_tree_deco(path)) out += "{" + d->text + "}";
     }
     return out;
 }
@@ -1017,8 +1014,8 @@ void App::panel_marks() {
     Side& s = *side_;
     const std::string& root = s.tree.root();
     const u64 diag = lsp_.problems_generation(), bprob = build_counts_.prob_gen;
-    if (s.marks_git == git_gen_ && s.marks_diag == diag && s.marks_bprob == bprob && s.marks_root == root) return;
-    s.marks_git = git_gen_, s.marks_diag = diag, s.marks_bprob = bprob, s.marks_root = root;
+    if (s.marks_git == git_gen_ && s.marks_diag == diag && s.marks_bprob == bprob && s.marks_root == root && s.marks_script == script_tree_gen()) return;
+    s.marks_git = git_gen_, s.marks_diag = diag, s.marks_bprob = bprob, s.marks_root = root, s.marks_script = script_tree_gen();
     s.marks.clear();
     s.ignored.clear();
     s.touch();
@@ -1172,10 +1169,9 @@ void App::panel_activate(const std::string& path) {
     panel_focus(false);
 }
 
-void App::panel_begin_input(u8 kind) {
+void App::panel_begin_input(u8 kind, bool from_menu) {
     Side& s = *side_;
-    FileTree::Node* node = s.tree.find(s.menu ? s.menu_target : s.selected);
-    s.menu = false;
+    FileTree::Node* node = s.tree.find(from_menu ? s.menu_target : s.selected);
     if (kind == Side::kRename) {
         if (!node) return;
         s.input_at = s.tree.path_of(node);
@@ -1272,12 +1268,11 @@ void App::panel_menu_do(u32 item) {
     const std::string target = s.menu_target;
     FileTree::Node* node = s.tree.find(target);
     switch (item) {
-        case kMenuNewFile: return panel_begin_input(Side::kNewFile);
-        case kMenuNewFolder: return panel_begin_input(Side::kNewFolder);
-        case kMenuRename: return panel_begin_input(Side::kRename);
+        case kMenuNewFile: return panel_begin_input(Side::kNewFile, true);
+        case kMenuNewFolder: return panel_begin_input(Side::kNewFolder, true);
+        case kMenuRename: return panel_begin_input(Side::kRename, true);
         default: break;
     }
-    s.menu = false;
     s.touch();
     dirty_ = true;
     switch (item) {
@@ -1368,18 +1363,6 @@ bool App::panel_key(const SDL_KeyboardEvent& k) {
                 s.input_from = 0, s.input_caret = s.input_text.size();
                 break;
             default: return !cmd;  // typing goes to the name; shortcuts still work
-        }
-        s.touch();
-        dirty_ = true;
-        return true;
-    }
-    if (s.menu) {
-        switch (k.key) {
-            case SDLK_UP: s.menu_sel = (s.menu_sel + kMenuCount - 1) % kMenuCount; break;
-            case SDLK_DOWN: s.menu_sel = (s.menu_sel + 1) % kMenuCount; break;
-            case SDLK_RETURN:
-            case SDLK_KP_ENTER: panel_menu_do(s.menu_sel); return true;
-            default: s.menu = false; break;
         }
         s.touch();
         dirty_ = true;
@@ -1560,13 +1543,7 @@ bool App::panel_key(const SDL_KeyboardEvent& k) {
             if (k.key == SDLK_F10 && !shift) break;
             {
                 const int row = at >= 0 ? at - static_cast<int>(s.top) + static_cast<int>(kHeadRows) : static_cast<int>(kHeadRows);
-                s.menu_target = node ? s.selected : s.tree.root();
-                s.menu = true;
-                s.menu_sel = 0;
-                s.menu_x = cw * 4;
-                s.menu_y = std::max(0, row + 1) * ch + ch / 4;
-                s.touch();
-                dirty_ = true;
+                panel_menu_open(node ? s.selected : s.tree.root(), panel_x0() + cw * 4, panel_y0() + std::max(0, row + 1) * ch + ch / 4);
             }
             return true;
         default: break;
@@ -1591,7 +1568,7 @@ bool App::panel_text(std::string_view text) {
         s.touch();
         dirty_ = true;
     }
-    if (s.input == Side::kNoInput && s.tab == kTabFiles && !s.menu) {
+    if (s.input == Side::kNoInput && s.tab == kTabFiles && !context_is("tree")) {
         if (std::exchange(s.ahead_drop, false)) return true;  // (j, k or g, which moved)
         panel_type_ahead(text);
     }
@@ -1630,19 +1607,6 @@ bool App::panel_mouse_down(const SDL_MouseButtonEvent& b) {
     const int cw = font_->cell_w(), ch = font_->cell_h(), width = panel_px();
     const Look l = look();
 
-    if (s.menu) {
-        const bool inside = wx >= s.menu_rect.x && wx < s.menu_rect.x + s.menu_rect.w && wy >= s.menu_rect.y &&
-                            wy < s.menu_rect.y + s.menu_rect.h;
-        if (inside && b.button == SDL_BUTTON_LEFT) {
-            const int row = (wy - s.menu_rect.y - l.pad_y) / ch;
-            if (row >= 0 && row < static_cast<int>(kMenuCount)) panel_menu_do(static_cast<u32>(row));
-            return true;
-        }
-        s.menu = false;
-        s.touch();
-        dirty_ = true;
-        if (inside) return true;
-    }
     // The few pixels either side of the panel's edge drag its width.
     if (b.button == SDL_BUTTON_LEFT && std::abs(px - width) <= std::max(3, static_cast<int>(3 * scale_))) {
         s.resizing = true;
@@ -1739,11 +1703,7 @@ bool App::panel_mouse_down(const SDL_MouseButtonEvent& b) {
     const bool on_row = row >= static_cast<int>(kHeadRows) && index >= 0 && index < static_cast<int>(rows.size());
     if (b.button == SDL_BUTTON_RIGHT) {
         if (on_row) s.selected = s.tree.path_of(rows[static_cast<size_t>(index)].node);
-        s.menu_target = on_row ? s.selected : s.tree.root();
-        s.menu = true;
-        s.menu_sel = 0;
-        s.menu_x = wx;
-        s.menu_y = wy;
+        panel_menu_open(on_row ? s.selected : s.tree.root(), wx, wy);
         return true;
     }
     if (row == 1) {  // the working directory's line: choose another
@@ -1852,15 +1812,6 @@ bool App::panel_mouse_motion(const SDL_MouseMotionEvent& m) {
             s.cols = cols;
             s.touch();
             pane_->cache_rev = ~0ull;
-            dirty_ = true;
-        }
-        return true;
-    }
-    if (s.menu && wx >= s.menu_rect.x && wx < s.menu_rect.x + s.menu_rect.w) {
-        const int row = (static_cast<int>(m.y * density_) - s.menu_rect.y - look().pad_y) / font_->cell_h();
-        if (row >= 0 && row < static_cast<int>(kMenuCount) && static_cast<u32>(row) != s.menu_sel) {
-            s.menu_sel = static_cast<u32>(row);
-            s.touch();
             dirty_ = true;
         }
         return true;
@@ -2134,23 +2085,32 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
                     // leaves it out (or a folder above it).
                     bool dim = false;
                     u32 marks_w = 0;
-                    if (!s.marks.empty() || !s.ignored.empty()) {
+                    const ScriptTreeDeco* deco = nullptr;  // (a plugin's: blit.tree.decorate)
+                    if (!s.marks.empty() || !s.ignored.empty() || script_tree_gen() > 1) {
                         const std::string path = s.tree.path_of(n);
                         for (std::string at = path; !dim && !s.ignored.empty() && at.size() > root.size(); at = parent_of(at)) dim = s.ignored.contains(at);
-                        if (const auto it = s.marks.find(path); it != s.marks.end()) {
-                            const Side::Mark& m = it->second;
+                        deco = script_tree_deco(path);
+                        const auto it = s.marks.find(path);
+                        if (it != s.marks.end() || (deco && !deco->text.empty())) {
                             std::string count, letter;
-                            Ink count_ink = ink::kError, letter_ink{m.git_ink, 0};
-                            if (n->dir) {
-                                if (m.git) letter = std::string(1, m.git);
-                                else if (m.rank) letter = font.can_draw(0x2022) ? "\xE2\x80\xA2" : "*", letter_ink = Ink{m.dot_ink, 0};
-                            } else {
-                                if (m.errors || m.warnings) count = std::to_string(m.errors ? m.errors : m.warnings), count_ink = m.errors ? ink::kError : ink::kWarning;
-                                if (m.git) letter = std::string(1, m.git);
+                            Ink count_ink = ink::kError, letter_ink{};
+                            if (it != s.marks.end()) {
+                                const Side::Mark& m = it->second;
+                                letter_ink = Ink{m.git_ink, 0};
+                                if (n->dir) {
+                                    if (m.git) letter = std::string(1, m.git);
+                                    else if (m.rank) letter = font.can_draw(0x2022) ? "\xE2\x80\xA2" : "*", letter_ink = Ink{m.dot_ink, 0};
+                                } else {
+                                    if (m.errors || m.warnings) count = std::to_string(m.errors ? m.errors : m.warnings), count_ink = m.errors ? ink::kError : ink::kWarning;
+                                    if (m.git) letter = std::string(1, m.git);
+                                }
                             }
-                            marks_w = width_of(count) + width_of(letter) + (!count.empty() && !letter.empty() ? 1 : 0);
+                            const std::string extra = deco ? deco->text : std::string();
+                            const u32 extra_w = width_of(extra), own_w = width_of(count) + width_of(letter) + (!count.empty() && !letter.empty() ? 1 : 0);
+                            marks_w = extra_w + own_w + (extra_w && own_w ? 1 : 0);
                             if (marks_w && cols > c0 + 5 + marks_w + 4) {
                                 u32 c = cols - marks_w;
+                                if (!extra.empty()) c = put(box, font, r, c, extra, Ink{deco->ink, 0}) + (own_w ? 1 : 0);
                                 if (!count.empty()) c = put(box, font, r, c, count, count_ink) + (letter.empty() ? 0 : 1);
                                 if (!letter.empty()) put(box, font, r, c, letter, letter_ink);
                             } else {
@@ -2159,7 +2119,7 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
                         }
                     }
                     const u32 fits = cols > c0 + 5 + (marks_w ? marks_w + 1 : 0) ? cols - c0 - 5 - (marks_w ? marks_w + 1 : 0) : 0;
-                    const Ink in = is_open ? ink::kAccentStrong : dim ? ink::kMuted : ink::kText;
+                    const Ink in = is_open ? ink::kAccentStrong : deco && deco->name ? Ink{deco->name_ink, 0} : dim ? ink::kMuted : ink::kText;
                     name_at(r, c0 + 5, n->name, fits, in);
                     if (static_cast<int>(i) == selected) light_row(box, r, s.focus);
                     else if (!s.chosen.empty() && std::ranges::find(s.chosen, s.tree.path_of(n)) != s.chosen.end()) light_row(box, r, false);
@@ -2401,47 +2361,22 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
     if (s.tab == kTabTargets) lab_targets_paint(ox, oy + pad_y + ch, width - line, h - pad_y - ch, s.focus);
 }
 
-// The right-click menu goes over everything else, so it is added last.
-void App::panel_menu_layout(int w, int h, FrameDesc& fd) {
+// The menu a right click on the tree opens (or Shift+F10): what is done
+// to the file or folder, then the plugins' items (blit.menu.context "tree").
+void App::panel_menu_open(const std::string& target, int x, int y) {
     Side& s = *side_;
-    if (!s.open || !s.menu || fd.popup_count >= std::size(fd.popups)) return;
-    Font& font = *font_;
-    const Look l = look();
-    const int cw = font.cell_w(), ch = font.cell_h();
-    // What each item does, and on the right its key. The cells are made
-    // again only when the item chosen or the font has changed.
-    const u64 key = (static_cast<u64>(font.generation()) << 32) | s.menu_sel;
-    if (key != s.menu_drawn) {
-        s.menu_drawn = key;
-        std::string keys[kMenuCount];
-        u32 widest = 0, widest_key = 0;
-        for (u32 i = 0; i < kMenuCount; ++i) {
-            keys[i] = key_symbols(kMenuKeys[i], font);
-            widest = std::max(widest, width_of(i == kMenuTrash && !FileTree::has_trash() ? "Delete" : kMenu[i]));
-            widest_key = std::max(widest_key, width_of(keys[i]));
-        }
-        const u32 cols = widest + (widest_key ? 3 + widest_key : 0);
-        s.menu_box.resize(cols, kMenuCount);
-        for (u32 i = 0; i < kMenuCount; ++i) {
-            put(s.menu_box, font, i, 0, i == kMenuTrash && !FileTree::has_trash() ? "Delete" : kMenu[i], ink::kText);
-            put(s.menu_box, font, i, cols - width_of(keys[i]), keys[i], ink::kMuted);
-            if (i == s.menu_sel) s.menu_box.select_row(i);
-        }
+    s.menu_target = target;
+    std::vector<ContextItem> items;
+    for (u32 i = 0; i < kMenuCount; ++i)
+        items.push_back({i == kMenuTrash && !FileTree::has_trash() ? "Delete" : kMenu[i], font_ ? key_symbols(kMenuKeys[i], *font_) : std::string(), [this, i] { panel_menu_do(i); }});
+    const FileTree::Node* node = s.tree.find(target);
+    std::vector<ContextItem> more = script_context("tree", {{"path", target}, {"dir", node && node->dir}, {"root", s.tree.root()}});
+    if (!more.empty()) {
+        items.push_back({});
+        for (ContextItem& m : more) items.push_back(std::move(m));
     }
-    Popup& p = fd.popups[fd.popup_count++];
-    p.cols = s.menu_box.cols;
-    p.rows = s.menu_box.rows;
-    p.cells = s.menu_box.cells.data();
-    p.pad_x = l.edge;
-    p.pad_y = l.pad_y;
-    p.w = static_cast<int>(p.cols) * cw + 2 * p.pad_x;
-    p.h = static_cast<int>(p.rows) * ch + 2 * p.pad_y;
-    p.x = std::clamp(s.menu_x, 0, std::max(0, w - p.w));
-    p.y = std::clamp(s.menu_y, 0, std::max(0, h - p.h));
-    p.border_px = static_cast<float>(l.hair);
-    p.ui = true;
-    s.menu_rect = {p.x, p.y, p.w, p.h};
-    fx_float(p, kFxMenu);
+    s.touch();
+    context_open("tree", x, y, std::move(items));
 }
 
 // Notes what of the panel the mouse is over (px < 0: nothing): one of its
@@ -2450,7 +2385,7 @@ bool App::panel_hover(int px, int py) {
     Side& s = *side_;
     int row = -1, tab = -1;
     if (px >= 0) px -= panel_x0(), py -= panel_y0();
-    if (s.open && px >= 0 && py >= 0 && px < panel_px() && !s.menu && !s.resizing && font_) {
+    if (s.open && px >= 0 && py >= 0 && px < panel_px() && !context_ && !s.resizing && font_) {
         const Look l = look();
         const int cw = font_->cell_w(), ch = font_->cell_h();
         const int r = (py - l.pad_y) / ch, col = static_cast<int>(std::floor(static_cast<double>(px - l.edge) / cw));
