@@ -159,6 +159,7 @@ std::vector<Leaf> leader_tree() {
     cmd("gd", "diff project", "Git: Show all the changes");
     cmd("gD", "diff file with\xE2\x80\xA6", "Git: Compare the file with\xE2\x80\xA6");
     cmd("gm", "merge conflicts", "Git: Merge the file's conflicts");
+    cmd("gM", "merge branch\xE2\x80\xA6", "Git: Merge a branch into this one\xE2\x80\xA6");
     cmd("gz", "stash", "Git: Stash");
     cmd("gZ", "pop stash", "Git: Pop the latest stash");
     cmd("gR", "rebase -i onto\xE2\x80\xA6", "Git: Rebase interactively onto\xE2\x80\xA6");
