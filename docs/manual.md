@@ -5829,9 +5829,118 @@ random numbers from the start; what it prints, its problems, its figures
 and how it ends are what `matlab -batch` would give. A run with variables
 of its own (a run configuration's `env`), on another machine, or while
 another run is in it, has a MATLAB of its own as before. Stopping a run
-(Cmd+.) ends the MATLAB kept running, and another is started. It goes a
-minute after the last MATLAB file is closed and the folder is no MATLAB
-project, and when blit quits. `blit.opt.matlab.session = false` keeps none.
+(Cmd+.) interrupts the statement as Ctrl+C in MATLAB does (SIGINT), and
+MATLAB stays; one that has not stopped five seconds later is ended, and
+another started. Once blit's own features below have been used, the
+MATLAB kept running is theirs, its workspace kept, and runs have MATLABs
+of their own again. It goes a minute after the last MATLAB file is closed
+and the folder is no MATLAB project, and when blit quits.
+`blit.opt.matlab.session = false` keeps none.
+
+**Which MATLAB.** blit finds the MATLABs installed: the `PATH`'s, and
+each release under `/Applications` and `~/Applications` (on a Mac),
+`/usr/local/MATLAB`, `/opt/MATLAB`, `~/MATLAB` and `~/.local/MATLAB`, the
+newest first. "Choose the project's MATLAB…" (`\ m r`) lists them and
+pins the one chosen in the project's `.blit/init.lua`:
+
+```lua
+blit.opt.matlab.release = "R2024b"   -- a release's name, or the folder it is in
+```
+
+Runs, tasks, the language server's and blit's own MATLAB then use it, and
+the MATLAB kept running is started again with it. "Unpin" there takes it
+away: the `PATH`'s again, else the newest.
+
+**The command window.** "Open the MATLAB command window" (`\ m c`) opens
+a tab of MATLAB at its prompt, in the terminals' split: a line typed after
+`>>` runs when Enter is pressed, in MATLAB's workspace, which stays from
+one command to the next; what it prints comes under it, an error's report
+in red, and a figure it draws goes to the Plots tab (Enter on its line
+there shows it). Up and Down go through the lines typed before, as
+MATLAB's own window does: only those that start with what is typed (type
+`plo`, then Up, for the last line that started with `plo`). The history is
+kept in blit's cache, for the next blit too. Ctrl+C interrupts what runs
+(SIGINT: MATLAB and its workspace stay), "Interrupt MATLAB" (`\ m i`) the
+same; `clc` clears the tab; `exit` ends MATLAB, and the next line starts
+another; "Restart MATLAB" (`\ m R`) does both. "Run the lines in MATLAB"
+(`\ m l`) runs the selection, or the line, of the file in front. MATLAB
+starts at the project's folder and runs its `startup.m`, if it has one.
+
+**Sections.** A script's `%%` lines divide it into sections, run as a
+Python script's `# %%` cells are ([Notebooks](#notebooks)): Ctrl+Enter
+(Cmd+Enter on a Mac) runs the section the cursor is in, in the command
+window's MATLAB (its variables are the command window's), and Shift+Enter
+runs it and goes to the next. The first run opens the script's view
+beside it, as a notebook's is: what each section printed is shown under
+it there, a figure as its picture and an error as its report, and the
+last line of it after the section's code in the script, until the section
+is changed. "Run the MATLAB
+section" (`\ m s`) and "Run all the MATLAB sections" (`\ m S`) do the
+same from the command menu.
+
+**The workspace.** "Show MATLAB's workspace" (`\ m w`) lists its
+variables in a table tab: each one's name, size, class, a glance at its
+value, and for numbers the least, the greatest and the mean. It is listed
+again after each command or section. Enter on a variable opens it as a
+table of its own: a matrix's rows and columns; an array of more than two
+dimensions asks which slice first (`:,:,2`, as MATLAB indexes it); a
+struct's fields and a cell array's cells as a list, each opening in turn,
+Backspace going back up. `string`, `table`, `datetime` and other objects
+come as MATLAB's plain values of them (text, a struct of columns).
+
+**The path.** "Show MATLAB's path" (`\ m p`) lists its folders in a table
+tab, each said to be the project's, added (since MATLAB started) or
+MATLAB's own. Enter on one offers to take it off the path (`rmpath`), put
+it at the top (`addpath`), or save the path. "Add a folder to MATLAB's
+path…" (`\ m a`) asks for one. "Save MATLAB's path in the project's
+startup.m" (`\ m P`) writes the folders added there, between two `% blit:`
+lines (the project's own folders relative to `startup.m`), so that MATLAB
+started in the project has them; what else `startup.m` has is kept. "Find
+the project's functions that shadow MATLAB's" (`\ m h`) lists each `.m`
+of the project that has the name of another function on the path (as
+`which -all` finds it), and the one it hides.
+
+**Stopping at errors.** "MATLAB: stop on errors" (`\ m e`), "on warnings"
+(`\ m W`) and "on NaN or Inf" (`\ m n`) turn MATLAB's `dbstop if error`,
+`warning` and `naninf` on and off for the command window's MATLAB. Where
+one stops it, the prompt is `K>>`, the file opens at the line, and the
+command window says where: what is typed runs in that function's
+workspace, `dbup` and `dbdown` move to the caller's and back (and the
+lines typed after run there), `dbstep`, `dbcont` and `dbquit` are
+MATLAB's, and Ctrl+C quits the debugger.
+
+**Figures.** A figure drawn in the command window's MATLAB (or a
+section's) is drawn by MATLAB, off the screen, at the size of the Plots
+tab, and shown there live: dragging pans it, the wheel zooms it about the
+mouse, and two clicks go back to where it started, MATLAB drawing it again
+at the new limits each time; `q` lets it go, and `x` closes it in MATLAB
+too. "Export the figure…" (`\ m x`) has MATLAB draw the one shown into a
+file at one of a few sizes: PNG at 800 × 600 for the screen (96 dpi),
+1600 × 1200 for print (300 dpi) or a 3:2 slide (1920 × 1280), SVG, or PDF
+of one column (6 × 4.5 inches) or half of one. A figure from a run (no
+MATLAB keeps it) is saved as its picture.
+
+**Systems and signals.** "Plot a system's step, Bode and pole-zero…"
+(`\ m t`) lists the workspace's systems (`tf`, `ss`, `zpk`, `frd`, `pid`
+and the System Identification Toolbox's) and has MATLAB plot the one
+chosen with `step`, `bode` and `pzmap`, three figures in the Plots tab.
+"Plot a filter's response or a signal's spectrum…" (`\ m f`) takes a
+`digitalFilter`, a struct with `b` and `a`, a matrix of second-order
+sections (`freqz`), or a vector (`pspectrum`, at the workspace's `fs` or
+`Fs` if it has one). They need the Control System and Signal Processing
+Toolboxes.
+
+**Publishing.** "Publish the MATLAB script as HTML" (`\ m H`) or "as PDF"
+(`\ m D`) has MATLAB's `publish` run the saved script in front and write
+it, its sections as headings, its comments as text, its output and
+figures after the code, into an `html` folder beside it (a PDF opens in
+blit). "Import the live script as a .m" (`\ m m`) writes the `.mlx` in
+front as a plain script beside it: its code, its title and headings as
+`%%` sections, its text as `%` comments, and the outputs it was saved
+with, as text, under a last section.
+
+The command menu's `\ m` group has all of these. Each is a command, so a
+script runs it by its name (`blit.run("Open the MATLAB command window")`).
 
 What MATLAB says when a run ends in an error is read as a problem: at
 `Error using solve (line 4)` where `solve` is the project's, else at the
@@ -5848,20 +5957,26 @@ nowhere to go.
 A live script (`.mlx`) opens read only, as the script it holds: its code
 as written, a title or a heading as a `%%` section line, its text as `%`
 comment lines (equations, pictures and the outputs saved with it are left
-out). A MAT-file opens as a table ("Tables", below).
+out; "Import the live script as a .m", above, keeps those outputs' text).
+A MAT-file opens as a table ("Tables", below).
 
 **Debugging and profiling a MATLAB run configuration** are MATLAB's
 own, not a native debugger's or profiler's on its launcher:
 
-- **F5** starts MATLAB at its prompt in a terminal tab, sets the
-  breakpoints in `.m` files there (`dbstop`, with their conditions), and
-  runs the statement: it stops at them at `K>>`, where `dbstep`,
-  `dbcont`, `dbquit` and `whos` are MATLAB's (the Debug tab says the
-  debugger is "MATLAB's, in a terminal", and under it the statement in
-  place of the program's arguments). The Debug tab's own stepping
-  and variables are not for it yet: MathWorks' language server has a
-  debug adapter, whose messages go inside the language server's own,
-  which blit does not talk to yet.
+- **F5** debugs it in the Debug tab, through blit's own debug adapter for
+  MATLAB (`blit --matlab-dap`), which starts a MATLAB of its own at its
+  prompt: the breakpoints in `.m` files are set there (`dbstop`, with
+  their conditions), and the exceptions the Debug tab has on (errors, by
+  default; caught errors, warnings, NaN or Inf: `dbstop if ...`), then the
+  statement runs. Where it stops, the Debug tab has MATLAB's call stack
+  (`dbstack`), each frame's variables (a struct's fields and a cell's
+  cells under it), and its stepping: Step over is `dbstep`, Step into
+  `dbstep in`, Step out `dbstep out`, Continue `dbcont`. Choosing a frame
+  moves MATLAB there (`dbup`, `dbdown`), so that its variables and what is
+  evaluated (the watches, a value under the mouse) are that frame's.
+  Pause is not MATLAB's (Ctrl+C would end the run): a breakpoint is. The
+  run ends when MATLAB is back at `>>`; stopping the session quits its
+  debugger and ends that MATLAB.
 - **Record** (the Profile tab) runs the statement with `matlab -batch`
   under MATLAB's profiler (`profile on`, the statement, `profile off`),
   and `blit_profile` (beside `blit_figures`) writes what it timed for
@@ -7093,8 +7208,12 @@ Enter runs the test chosen, **a** all of them,
 **f** the failed ones again, **v** shows its failure (below), **u** runs
 it until it fails, **w** shows its waves (below), **d** debugs a CTest test (its own command,
 as CTest has it) or a pytest test (under debugpy: see
-[Debugging](#debugging)), **c** runs them all with coverage, and Cmd+R looks for
-them again. The commands "Run the tests", "Run the failed tests again",
+[Debugging](#debugging)), **c** runs them all with coverage, **v** shows a
+failed test's values in a tab of their own (for a matlab.unittest
+comparison such as `verifyEqual`: the elements that differ, as its failure
+table lists them or as found from the Actual and Expected values, then
+those values, then what the report said; for another, what its report
+said, whole), and Cmd+R looks for them again. The commands "Run the tests", "Run the failed tests again",
 "Run the test at the cursor" and "Debug the test at the cursor" do the
 same from anywhere. A run goes to the output terminal, where its output
 shows, after the folder's build where it has one (as F5's: below), and
@@ -8440,11 +8559,15 @@ column), a struct's fields and a cell array's cells (`{2,1}`) as a list
 like the variables', a struct array's elements (`(3)`) as one of those
 each, a sparse matrix as its rows, columns and values. Backspace goes back
 up, the cursor where it was, and the bottom row says where the table is
-(`s.data{2}`). All that tables have works in each. A v7.3 file (HDF5) is
-said to be one and not read yet, and so are MATLAB 4's; MATLAB's newer
-objects (`string`, `table`, `datetime`: kept in a part of the file only
-MATLAB reads) are listed, not opened. Another machine's is fetched whole
-first, up to 64 MB.
+(`s.data{2}`). All that tables have works in each. MATLAB 4's files
+(`save -v4`: matrices, text and sparse matrices) are read the same way. A
+v7.3 file is an HDF5 file, and opens as one does ([Arrays and data files](#arrays-and-data-files), through
+Python's h5py): its variables as datasets, each matrix with its rows and
+columns the other way round (HDF5 keeps MATLAB's columns as its rows), a
+struct as a group. MATLAB's newer objects (`string`, `table`, `datetime`:
+kept in a part of the file only MATLAB reads) are listed, not opened;
+opened from the command window's workspace instead, MATLAB gives them as
+plain values. Another machine's is fetched whole first, up to 64 MB.
 
 ## The workbench
 
