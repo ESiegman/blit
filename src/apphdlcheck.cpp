@@ -100,31 +100,6 @@ std::vector<BuildProblem> lint_lines(const std::string& out, const std::string& 
     return found;
 }
 
-// An instance's text for a module: its parameters with their defaults,
-// its ports each by name and lined up, `ind` before each line.
-std::string instance_text(const HdlModule& m, const std::string& name, const std::string& ind) {
-    const std::string in = ind + (ind.find('\t') != std::string::npos ? "\t" : "    ");
-    std::string s = ind + m.name;
-    std::vector<const HdlParam*> params;
-    for (const HdlParam& p : m.params)
-        if (!p.local) params.push_back(&p);
-    if (!params.empty()) {
-        size_t w = 0;
-        for (const HdlParam* p : params) w = std::max(w, p->name.size());
-        s += " #(\n";
-        for (size_t i = 0; i < params.size(); ++i)
-            s += in + "." + params[i]->name + std::string(w - params[i]->name.size(), ' ') + "(" + params[i]->value + ")" + (i + 1 < params.size() ? ",\n" : "\n");
-        s += ind + ")";
-    }
-    s += " " + name + " (";
-    size_t w = 0;
-    for (const HdlPort& p : m.ports) w = std::max(w, p.name.size());
-    for (size_t i = 0; i < m.ports.size(); ++i)
-        s += "\n" + in + "." + m.ports[i].name + std::string(w - m.ports[i].name.size(), ' ') + "(" + m.ports[i].name + ")" + (i + 1 < m.ports.size() ? "," : "");
-    s += m.ports.empty() ? ");\n" : "\n" + ind + ");\n";
-    return s;
-}
-
 }  // namespace
 
 void App::hdl_source_check(const std::string& path) {
@@ -315,7 +290,7 @@ void App::hdl_insert_instance() {
         };
         std::string name = "u_" + m.name;
         for (int k = 2; taken(name); ++k) name = "u_" + m.name + "_" + std::to_string(k);
-        const std::string text = instance_text(m, name, ind);
+        const std::string text = hdl_instance_text(m, name, ind);
         const bool blank = here.find_first_not_of(" \t") == std::string::npos;
         const u64 at = blank ? ed.buf.line_start(line) : (ed.line_end(line) < ed.buf.size() ? ed.line_end(line) + 1 : ed.buf.size());
         const u64 to = blank ? std::min<u64>(ed.line_end(line) + 1, ed.buf.size()) : at;

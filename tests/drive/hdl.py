@@ -1197,3 +1197,64 @@ def test_vivado_messages(t):
     run(t, "workdir:%s;command:Write the hidden messages for Vivado (set_msg_config);frame" % p, cwd=p)
     t.check("the rules as Vivado's", open(p + "/.blit/msg_config.tcl").read().split("\n")[1:],
             ["set_msg_config -id {Synth 8-7080} -suppress", "set_msg_config -id {Synth 8-3331} -string {u_debug} -suppress", "set_msg_config -id {Synth 8-327} -suppress", ""])
+
+
+DEBUG_TOP = """module top (
+    input  wire       clk,
+    input  wire [3:0] sw,
+    output reg  [3:0] led
+);
+    reg [7:0] count = 0;
+    always @(posedge clk) count <= count + 1;
+    always @(posedge clk) led <= sw ^ count[3:0];
+endmodule
+"""
+
+
+def test_mark_debug_and_the_ila(t):
+    # "Mark the signal for debug" on a use of count: its declaration given
+    # (* mark_debug = "true" *); again, taken off; on a port in the header,
+    # before its direction. "Set up an ILA…": ila.tcl (an ILA of the marked
+    # nets on the clock asked for, clk the top's), and build.tcl sourcing it
+    # after synth_design and writing the probes file after the bitstream.
+    t.write("d/top.v", DEBUG_TOP)
+    t.write("d/files.f", "top.v\n")
+    t.write("d/build.tcl", "read_verilog top.v\nsynth_design -top top -part xc7a35tcpg236-1\nplace_design\nroute_design\nwrite_bitstream -force build/top.bit\n")
+    t.init(INIT + "blit.opt.editor.modal = true\n")
+    p = t.path("d")
+    run(t, "workdir:%s;vim:7G$Fc;command:Mark the signal for debug;frame;vim:4Gfl;command:Mark the signal for debug;frame;vim::w<CR>;frame" % p, p + "/top.v", cwd=p)
+    text = open(p + "/top.v").read()
+    t.check("count's declaration marked", '    (* mark_debug = "true" *) reg [7:0] count = 0;\n' in text, True)
+    t.check("a port in the header marked", '    (* mark_debug = "true" *) output reg  [3:0] led\n' in text, True)
+    run(t, "workdir:%s;vim:7G$Fc;command:Mark the signal for debug;frame;vim::w<CR>;frame" % p, p + "/top.v", cwd=p)
+    t.check("again: taken off", "    reg [7:0] count = 0;\n" in open(p + "/top.v").read(), True)
+    got = run(t, "workdir:%s;command:Set up an ILA for the signals marked for debug…;frame;key:Return;frame;vim::w<CR>;frame;toastdump" % p, p + "/top.v", cwd=p)
+    ila = open(p + "/ila.tcl").read()
+    t.check("ila.tcl: the marked nets, the clock asked for", "get_nets -hierarchical" in ila.replace("-quiet ", "") and "set clk [get_nets -quiet clk_IBUF_BUFG]" in ila, True)
+    t.check("build.tcl: it sourced after synthesis, the probes written beside the bitstream", open(p + "/build.tcl").read(),
+            "read_verilog top.v\nsynth_design -top top -part xc7a35tcpg236-1\nsource ila.tcl\nplace_design\nroute_design\nwrite_bitstream -force build/top.bit\nwrite_debug_probes -force build/top.ltx\n")
+
+
+def test_testbench_written(t):
+    # "Write a testbench for a module…": the module chosen gets MODULE_tb in
+    # tb/ (the project has one), its parameters as localparams and given to
+    # the instance, its ports as signals of their ranges, its clock toggled,
+    # its reset (active low here) let go after two edges, its waves written;
+    # added to the file list.
+    t.write("w/rtl/fifo.sv", "module fifo #(parameter int W = 8, parameter int D = 4) (\n    input logic clk,\n    input logic rst_n,\n"
+            "    input logic [W-1:0] din,\n    input logic push,\n    output logic [W-1:0] dout,\n    output logic full\n);\nendmodule\n")
+    t.write("w/files.f", "rtl/fifo.sv\n")
+    os.makedirs(t.path("w/tb"))
+    t.init(INIT)
+    p = t.path("w")
+    run(t, "workdir:%s;command:Write a testbench for a module…;frame;text:fifo;key:Return;frame;tabsdump" % p, p + "/rtl/fifo.sv", cwd=p)
+    tb = open(p + "/tb/fifo_tb.sv").read()
+    for what, part in (
+        ("its parameters", "    localparam W = 8;\n    localparam D = 4;\n"),
+        ("its ports as signals, inputs given values", "    logic         clk = 1'b0;\n    logic         rst_n = 1'b0;\n    logic [W-1:0] din = '0;\n    logic         push = '0;\n    logic [W-1:0] dout;\n    logic         full;\n"),
+        ("the instance, the parameters given", "    fifo #(\n        .W(W),\n        .D(D)\n    ) dut (\n        .clk  (clk),\n"),
+        ("the clock", "    always #5 clk = ~clk;"),
+        ("the waves and the reset", '        $dumpfile("build/fifo_tb.vcd");\n        $dumpvars(0, fifo_tb);\n        repeat (2) @(posedge clk);\n        rst_n <= 1\'b1;\n'),
+    ):
+        t.check("the testbench: " + what, part in tb, True)
+    t.check("added to the file list", open(p + "/files.f").read(), "rtl/fifo.sv\ntb/fifo_tb.sv\n")

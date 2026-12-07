@@ -737,6 +737,12 @@ struct Parser {
             c.hdl_lint = w;
             return;
         }
+        if (key == "hdl.simulator") {
+            std::string w;
+            if (!as_string(v, &w) || (w != "auto" && w != "icarus" && w != "verilator" && w != "xsim")) return warn(std::string(key) + " should be \"auto\", \"icarus\", \"verilator\" or \"xsim\"");
+            c.hdl_simulator = w;
+            return;
+        }
         if (key == "hdl.checks") {
             if (!as_bool(v, &c.hdl_checks)) warn("hdl.checks should be true or false");
             return;
@@ -1370,6 +1376,7 @@ const Getter kGetters[] = {
     BLIT_GET("hdl.filelist", str(c.hdl_filelist)),
     BLIT_GET("hdl.lint", str(c.hdl_lint)),
     BLIT_GET("hdl.checks", flag(c.hdl_checks)),
+    BLIT_GET("hdl.simulator", str(c.hdl_simulator)),
     BLIT_GET("fpga.warm_build", str(c.fpga_warm_build)),
     BLIT_GET("gpu.arch", str(c.gpu_arch)),
     BLIT_GET("gpu.status", flag(c.gpu_status)),

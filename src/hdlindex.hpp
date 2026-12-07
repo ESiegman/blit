@@ -59,6 +59,7 @@ struct HdlPort {
     std::string name, dir;  // dir: input, output, inout
     bool ranged = false;
     i32 msb = 0, lsb = 0;
+    std::string range, type;  // its packed range as written ("[W-1:0]"), and its type by name (state_t), where it has them
 };
 
 struct HdlModule {
@@ -132,5 +133,9 @@ struct HdlCheck {
     std::string message;
 };
 std::vector<HdlCheck> hdl_checks(std::string_view text);
+
+// An instance's text for a module: its parameters with their defaults,
+// its ports each by name and lined up, `ind` before each line.
+std::string hdl_instance_text(const HdlModule& m, const std::string& name, const std::string& ind);
 
 }  // namespace blit

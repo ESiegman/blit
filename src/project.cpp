@@ -1023,6 +1023,9 @@ endmodule
     if (icarus)
         m += "test:\n\tmkdir -p build\n\tiverilog " + std::string(sv ? "-g2012" : "-g2005") + " -Wall -s counter_tb -o build/counter_tb $(RTL) $(TB)\n\tvvp -n build/counter_tb" +
              (sv ? "" : " | tee build/sim.log && ! grep -q '^\\(ERROR\\|FAIL\\)' build/sim.log") + "\n\n";
+    else if (sim == "Vivado xsim")  // (in build/, so xsim's own files are there: the sources from it)
+        m += "test:\n\tmkdir -p build\n\tcd build && xvlog --nolog" + std::string(sv ? " --sv" : "") + " $(addprefix ../,$(RTL) $(TB)) && xelab --nolog -debug typical counter_tb -s counter_tb && xsim --nolog counter_tb -R" +
+             (sv ? "" : " | tee sim.log && ! grep -q '^\\(ERROR\\|FAIL\\)' sim.log") + "\n\n";
     else
         m += "test:\n\tmkdir -p build\n\tverilator --binary -j 0 -Wno-fatal" + std::string(waves ? " --trace" : "") + " --top-module counter_tb --Mdir build/obj -o counter_tb $(RTL) $(TB)\n\tbuild/obj/counter_tb" +
              (sv ? "" : " | tee build/sim.log && ! grep -q '^\\(ERROR\\|FAIL\\)' build/sim.log") + "\n\n";
@@ -1147,6 +1150,7 @@ endmodule
     m += "bit: build/top.bit\n\nbuild/top.bit: build.tcl constraints/basys3.xdc $(SRC)\n\tmkdir -p build\n\t$(VIVADO) -mode batch -nojournal -log build/vivado.log -source build.tcl\n\n";
     if (sim == "Icarus Verilog") m += "test:\n\tmkdir -p build\n\tiverilog -g2012 -s top_tb -o build/top_tb $(SRC) tb/top_tb.sv\n\tvvp -n build/top_tb\n\n";
     else if (sim == "Verilator") m += "test:\n\tverilator --binary -Wno-fatal --top-module top_tb --Mdir build/obj -o top_tb $(SRC) tb/top_tb.sv\n\tbuild/obj/top_tb\n\n";
+    else if (sim == "Vivado xsim") m += "test:\n\tmkdir -p build\n\tcd build && xvlog --nolog --sv $(addprefix ../,$(SRC)) ../tb/top_tb.sv && xelab --nolog -debug typical top_tb -s top_tb && xsim --nolog top_tb -R\n\n";
     if (v.on("lint")) m += "# (PROCASSINIT off: a register's value on its declaration is the FPGA's at power-up, as Vivado takes it.)\nlint:\n\tverilator --lint-only -Wall -Wno-PROCASSINIT --top-module top $(SRC)\n\n";
     m += "clean:\n\trm -rf build .Xil\n\n.PHONY: bit" + std::string(sim != "None" ? " test" : "") + (v.on("lint") ? " lint" : "") + " clean\n";
     p.files.push_back({"Makefile", m});
@@ -1524,10 +1528,10 @@ const std::vector<ProjectKind>& project_kinds() {
                      },
                      python_plan});
         k.push_back({"Verilog",
-                     "RTL and a testbench, Icarus or Verilator",
+                     "RTL and a testbench, Icarus, Verilator or xsim",
                      {
                          choice("hdl", "Language", {"SystemVerilog", "Verilog"}),
-                         choice("sim", "Simulator", {"Icarus Verilog", "Verilator"}),
+                         choice("sim", "Simulator", {"Icarus Verilog", "Verilator", "Vivado xsim"}),
                          flag("waves", "Waves (VCD, opened when it ends)", true),
                          flag("lint", "Verilator lint (make lint)", true),
                          flag("readme", "README.md", true),
@@ -1537,7 +1541,7 @@ const std::vector<ProjectKind>& project_kinds() {
                      "Basys 3, Vivado; a testbench",
                      {
                          choice("hdl", "Language", {"SystemVerilog", "Verilog"}),
-                         choice("sim", "Testbench", {"Icarus Verilog", "Verilator", "None"}),
+                         choice("sim", "Testbench", {"Icarus Verilog", "Verilator", "Vivado xsim", "None"}),
                          flag("lint", "Verilator lint (make lint)", true),
                          flag("readme", "README.md", true),
                      },

@@ -191,11 +191,14 @@ void declarations(const std::vector<Tok>& t, size_t from, size_t to, const std::
         const bool local = t[i].text == "localparam";
         bool ranged = false;  // (the packed range before the names: [msb:lsb] in numbers)
         i32 msb = 0, lsb = 0;
+        std::string range;     // (that range as written, numbers or not: [W-1:0])
         std::string type;      // (a type by name before the names)
         std::string last;      // (the name last declared: a parameter's, for its value)
         for (size_t k = i + 1; k < to; ++k) {
             const std::string& w = t[k].text;
-            if (w == ";" || w == ")" || (t[k].ident && decl_word(w) && w != "logic" && w != "reg" && w != "wire" && w != "bit" && w != "var")) {
+            // (a type after a port's direction or `parameter` is its type: `parameter int W`, `input integer n`)
+            const bool its_type = (param || !dir.empty()) && w != "input" && w != "output" && w != "inout" && w != "parameter" && w != "localparam" && w != "genvar";
+            if (w == ";" || w == ")" || (t[k].ident && decl_word(w) && w != "logic" && w != "reg" && w != "wire" && w != "bit" && w != "var" && !its_type)) {
                 if (w != ";" && w != ")") k -= 1;
                 i = k;
                 break;
@@ -205,6 +208,7 @@ void declarations(const std::vector<Tok>& t, size_t from, size_t to, const std::
                 auto number = [](const std::string& x) { return !x.empty() && std::ranges::all_of(x, [](char c) { return std::isdigit(static_cast<unsigned char>(c)); }); };
                 if (w == "[" && want && !dir.empty() && close == k + 4 && number(t[k + 1].text) && t[k + 2].text == ":" && number(t[k + 3].text))
                     ranged = true, msb = std::atoi(t[k + 1].text.c_str()), lsb = std::atoi(t[k + 3].text.c_str());
+                if (w == "[" && want && !dir.empty() && range.empty()) range = text_of(src, t, k, close);
                 k = close;
                 continue;
             }
@@ -228,7 +232,7 @@ void declarations(const std::vector<Tok>& t, size_t from, size_t to, const std::
                 const std::string& next = k + 1 < to ? t[k + 1].text : std::string();
                 if (next == "," || next == ";" || next == "=" || next == "[" || next == ")") {
                     m->signals.try_emplace(w, HdlPlace{file, t[k].line, t[k].col});
-                    if (!dir.empty() && std::ranges::none_of(m->ports, [&](const HdlPort& p) { return p.name == w; })) m->ports.push_back({w, dir, ranged, msb, lsb});
+                    if (!dir.empty() && std::ranges::none_of(m->ports, [&](const HdlPort& p) { return p.name == w; })) m->ports.push_back({w, dir, ranged, msb, lsb, range, type});
                     if (!type.empty()) m->signal_types.try_emplace(w, type);
                     if (param && std::ranges::none_of(m->params, [&](const HdlParam& p) { return p.name == w; }))
                         m->params.push_back({w, {}, local, HdlPlace{file, t[k].line, t[k].col}});
@@ -891,5 +895,31 @@ std::vector<HdlCheck> hdl_checks(std::string_view text) {
     std::ranges::sort(out, [](const HdlCheck& a, const HdlCheck& b) { return a.line != b.line ? a.line < b.line : a.col < b.col; });
     return out;
 }
+
+// An instance's text for a module: its parameters with their defaults,
+// its ports each by name and lined up, `ind` before each line.
+std::string hdl_instance_text(const HdlModule& m, const std::string& name, const std::string& ind) {
+    const std::string in = ind + (ind.find('\t') != std::string::npos ? "\t" : "    ");
+    std::string s = ind + m.name;
+    std::vector<const HdlParam*> params;
+    for (const HdlParam& p : m.params)
+        if (!p.local) params.push_back(&p);
+    if (!params.empty()) {
+        size_t w = 0;
+        for (const HdlParam* p : params) w = std::max(w, p->name.size());
+        s += " #(\n";
+        for (size_t i = 0; i < params.size(); ++i)
+            s += in + "." + params[i]->name + std::string(w - params[i]->name.size(), ' ') + "(" + params[i]->value + ")" + (i + 1 < params.size() ? ",\n" : "\n");
+        s += ind + ")";
+    }
+    s += " " + name + " (";
+    size_t w = 0;
+    for (const HdlPort& p : m.ports) w = std::max(w, p.name.size());
+    for (size_t i = 0; i < m.ports.size(); ++i)
+        s += "\n" + in + "." + m.ports[i].name + std::string(w - m.ports[i].name.size(), ' ') + "(" + m.ports[i].name + ")" + (i + 1 < m.ports.size() ? "," : "");
+    s += m.ports.empty() ? ");\n" : "\n" + ind + ");\n";
+    return s;
+}
+
 
 }  // namespace blit

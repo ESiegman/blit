@@ -652,6 +652,16 @@ private:
     bool hdl_lint_busy() const;
     void hdl_insert_instance();
     void hdl_connect_ports(bool all);
+    // (appfpgagen.cpp) mark_debug and an ILA from the source; testbenches
+    // written, marked in the gutter and run.
+    void hdl_mark_debug();
+    void hdl_ila_setup();
+    void hdl_testbench();
+    void hdl_run_testbench(const std::string& which = {});
+    const std::vector<std::pair<u32, std::string>>& hdl_benches(const Doc& d);
+    bool hdl_bench_at(const Doc& d, u64 line, std::string* name = nullptr);
+    struct FpgaGenUi;
+    std::shared_ptr<FpgaGenUi> fpgagen_;
     // The path map between the sources and the waves (apphdlwave.cpp): a
     // signal of the source added to a wave tab, its drivers and loads, the
     // values at the wave cursor after the source's lines.

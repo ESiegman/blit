@@ -1359,6 +1359,7 @@ const std::vector<std::pair<u32, int>>& App::test_defs(const Doc& d) {
 // went (a tick, a cross; an open triangle, not run yet). A parametrised
 // test's: a cross if a case failed, a tick if all passed.
 u32 App::test_gutter(const Doc& d, u64 line) {
+    if (hdl_bench_at(d, line)) return (font_->glyph(0x25B7) & (Font::kWide - 1)) | (kInkMuted << kCellInkShift);  // (a Verilog testbench's: appfpgagen.cpp)
     if (!testui_ || d.ed.path.empty() || line > ~0u) return 0;
     const std::vector<std::pair<u32, int>>& at = test_defs(d);  // (in the order of their lines: a def's cases together)
     bool any = false, failed = false, passed = true;
@@ -1377,12 +1378,18 @@ u32 App::test_gutter(const Doc& d, u64 line) {
 
 // A click on that mark runs the test (debugs it, with Option held).
 bool App::test_gutter_click(const SDL_MouseButtonEvent& b) {
-    if (!testui_ || testui_->tests.empty() || b.button != SDL_BUTTON_LEFT || !cfg_.line_numbers) return false;
+    const bool hdl = pane_->doc && !hdl_benches(*pane_->doc).empty();  // (a Verilog testbench's mark: it runs, appfpgagen.cpp)
+    if ((!hdl && (!testui_ || testui_->tests.empty())) || b.button != SDL_BUTTON_LEFT || !cfg_.line_numbers) return false;
     const int px = static_cast<int>(b.x * density_), py = static_cast<int>(b.y * density_), cw = font_->cell_w(), ch = font_->cell_h();
     if (px < pane_->x0 || px >= pane_->x0 + cw + look().edge || py < pane_->text_y || py >= pane_->y1) return false;
     const i64 y = py - pane_->text_y + std::llround(pane_->scroll_y);
     if (y < 0 || static_cast<u64>(y / ch) >= view_line_count()) return false;
     const u64 line = line_of_row(static_cast<u64>(y / ch));
+    if (std::string bench; hdl && hdl_bench_at(*pane_->doc, line, &bench)) {
+        hdl_run_testbench(bench);
+        return true;
+    }
+    if (!testui_) return false;
     std::vector<size_t> which;  // (a parametrised test's: all its cases)
     for (const auto& [l, i] : test_defs(*pane_->doc))
         if (l == line && i >= 0) which.push_back(static_cast<size_t>(i));

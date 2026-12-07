@@ -3701,6 +3701,31 @@ each, or on its line). **Add the instance's missing ports** (`\ h v M`)
 adds the others too, left open (`.irq()`): the fix for an Instances' ports
 problem.
 
+**Testbenches.** A module written with no ports (`module counter_tb;`,
+parameters allowed) in a file that has an `initial` block is a
+testbench: an open triangle in the gutter beside its `module` line runs
+it when clicked, as **Run this testbench** (`\ h v b`) does for the one
+the cursor is in. It is simulated in the Build tab's output terminal, in
+the working folder, with the design's sources: the file list's (and its
+include folders) where there is one, else the Verilog sources beside it
+and in the project's `rtl/`, `src/` and `hdl/`. `blit.opt.hdl.simulator`
+says by what: `"auto"` (the default: Icarus Verilog where it is
+installed, else Verilator, else Vivado's xsim), `"icarus"` (`iverilog
+-g2012 -s TB`, then `vvp`), `"verilator"` (`--binary`, its program run)
+or `"xsim"` (`xvlog`, `xelab -debug typical`, `xsim -R`). The run is a
+simulation: what it says is read for problems, and the dump it writes
+(`$dumpfile`) opens in a wave tab as it ends (see [Waves](#waves)).
+
+**Write a testbench for a module…** (`\ h v B`) lists the design's
+modules that have ports and writes `MODULE_tb` for the one chosen, in the
+project's `tb/` where it has one, else beside the module: its parameters
+as localparams (given to the instance), its ports as signals with their
+ranges as written, the instance by name, a clock input (`clk`, `clock`,
+`*_clk`) toggled every 5 ns, a reset (`rst*`, `reset*`; low when its name
+ends in `_n`) held for two clock edges then let go, its other inputs 0,
+its waves to `build/MODULE_tb.vcd`, and a place for its checks before
+`$finish`. It is added to the file list where there is one, and opened.
+
 In init.lua a built-in server can be changed or switched off, and a server
 for any other language described. That language is named in
 `blit.opt.syntax.grammars` (see [Syntax highlighting](#syntax-highlighting)),
@@ -6201,8 +6226,9 @@ are the Build tab's first tasks, under **Tasks**:
   `synthesis`, `simulation` or `gpu-profile`, shown on its row before its
   command (and given to `BuildStart` and `BuildDone`). A task whose
   command runs Verilator (`verilator --binary`, or the program it built,
-  `obj_dir/Vtop`), Icarus (`iverilog`, `vvp`) or SymbiYosys (`sby`) is a
-  `simulation` without saying so; as a run of one ends, the waves it
+  `obj_dir/Vtop`), Icarus (`iverilog`, `vvp`), SymbiYosys (`sby`) or
+  Vivado's xsim (`xvlog`, `xelab`, `xsim`) is a `simulation` without
+  saying so; as a run of one ends, the waves it
   wrote open (see [Waves](#waves)).
 
 A file that is not JSON, a task without its `label` or `command`, or a
@@ -8310,8 +8336,8 @@ search when it does.
 | HIP | CMake with `LANGUAGES HIP` | program or library, GPU targets (those of the machine's GPUs, from `rocm_agent_enumerator`), standard, ROCm libraries (those installed), host libraries from vcpkg, GPU tests (skipped where there is no GPU), sanitizers, a rocprofv3 script |
 | C | CMake, Meson or make | program or library, standard, libraries from vcpkg (CMake) or pkg-config, tests, warnings, sanitizers, hardening |
 | Python | uv or pip | application, library or script (PEP 723), Python version, layout, build backend, dependencies and dev dependencies from PyPI, a command, pytest or unittest, Ruff, a type checker |
-| Verilog | RTL and a testbench, no board: make | SystemVerilog or Verilog, Icarus Verilog or Verilator, waves (a VCD), Verilator's lint |
-| FPGA | the Basys 3, Vivado in non-project mode, make | SystemVerilog or Verilog, a testbench run by Icarus Verilog or Verilator, Verilator's lint |
+| Verilog | RTL and a testbench, no board: make | SystemVerilog or Verilog, Icarus Verilog, Verilator or Vivado's xsim (run in `build/`), waves (a VCD), Verilator's lint |
+| FPGA | the Basys 3, Vivado in non-project mode, make | SystemVerilog or Verilog, a testbench run by Icarus Verilog, Verilator or Vivado's xsim, Verilator's lint |
 | STM32 | STM32H743 firmware, CMake with Arm's GCC | the LED's pin, flashed through the DFU boot ROM (dfu-util) or an ST-LINK (probe-rs), clangd |
 | ESP-IDF | Espressif's IDF | the chip (ESP32-S3, ESP32, ESP32-C3, ESP32-C6), clangd |
 | MATLAB | a package, `buildtool` | tests (`functiontests`), code checks, a run configuration |
@@ -9851,6 +9877,21 @@ port.
 
 ## The ILA tab
 
+**Marking signals.** **Mark the signal for debug** (`\ h v D`), with the
+cursor on a signal's name, puts `(* mark_debug = "true" *)` before the
+statement that declares it in the module around it (a port in the
+module's header too); on one marked, it takes it off. The other names
+that statement declares are marked with it, as Verilog has it. **Set up an
+ILA for the signals marked for debug…** (`\ h v L`) asks which clock the
+ILA samples on (the top's clock input to begin with) and writes `ila.tcl`
+in the working folder: after `synth_design` it makes an ILA (1024
+samples deep, `u_ila_0`) of every net Vivado has marked, each signal a
+probe with its bits in order, on that clock's net (`clk_IBUF_BUFG`, else
+the first global buffer's). Where `build.tcl` has a `synth_design`, it
+is made to `source ila.tcl` after it, and to `write_debug_probes` the
+probes file beside the bitstream (`build/top.ltx`), in its tab, unsaved,
+so the ILA tab finds both after the next build.
+
 **Show the ILA** opens the ILA tab: an ILA (Vivado's Integrated Logic
 Analyzer) in the FPGA on the board, through Vivado's
 [Tcl session](#the-tcl-console) (started if none is running). It
@@ -10272,8 +10313,8 @@ cannot be read until its writer has closed it (libfst finds it only
 then): the tab says it is still being written, and shows it once it is
 closed; a run of it again leaves the last run on show until then.
 
-**Simulation runs.** As a task's run of Verilator, Icarus or SymbiYosys
-ends (or one of kind `simulation`, see [The folder's own
+**Simulation runs.** As a task's run of Verilator, Icarus, SymbiYosys or
+xsim ends (or one of kind `simulation`, see [The folder's own
 tasks](#the-folders-own-tasks)), the dump it wrote opens in a wave tab
 beside the run's terminal, the keyboard staying where it was, or, open
 already, is read again. Which dump, best first: the one its output names
