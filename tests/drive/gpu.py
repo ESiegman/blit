@@ -164,7 +164,8 @@ while True:
 def test_a_run_with_the_debug_agent(t):
     # run.json's "capture": "rocm": Run runs the program with rocr-debug-agent
     # (HSA_TOOLS_LIB, found under ROCM_PATH; ROCM_DEBUG_AGENT_OPTIONS's
-    # --output a file of the configuration's in .blit/gpu-dumps), and when the
+    # --output a file of the configuration's in the gpu-dumps blit keeps for
+    # the project, in its state folder), and when the
     # run fails, the dump it wrote is opened, its places problems. (The
     # program here writes the MI300X dump itself, as the agent would.)
     p = t.path("proj")
@@ -182,13 +183,13 @@ def test_a_run_with_the_debug_agent(t):
     choose = "workdir:%s;frame;runconfdump;command:Show Build;frame;key:Home;frame;key:Return;frame" % p
     got = t.once(choose + ";buildrun;buildwait;problemswait:MEMORY_VIOLATION;frame;docdump:3", env=env)
     t.check("the program ran with the agent and its file", open(p + "/seen.txt").read(),
-            "lib: %s/rocm/lib/librocm-debug-agent.so.2\nopts: --output=%s/.blit/gpu-dumps/fault.txt\n" % (p, p))
+            "lib: %s/rocm/lib/librocm-debug-agent.so.2\nopts: --output=%s\n" % (p, t.state(p, "gpu-dumps", "fault.txt")))
     t.check("the run failed: its dump opened", got[-5:-3], ["GPU dump: fault.txt", "> |2 waves in fault.txt (rocr-debug-agent) · Enter: a group's place, a wave's registers"])
     got = t.once(choose + ";buildrun;buildwait;problemswait:MEMORY_VIOLATION;problemsdump", env=env)
     t.check("its places problems", got[-1].split(" | ")[-3:], ["GPU dump: fault.txt 1", "file k_fault.hip", ">E 11 MEMORY_VIOLATION in bad(float*, int): 2 waves"])
-    os.remove(p + "/.blit/gpu-dumps/fault.txt")
+    os.remove(t.state(p, "gpu-dumps", "fault.txt"))
     got = t.once(choose + ";buildrun:fine;buildwait;frame;frame;docdump:0", env=env)
-    t.check("a run that did not fail: none opened", got[-2] != "GPU dump: fine.txt" and not os.path.exists(p + "/.blit/gpu-dumps/fine.txt"), True)
+    t.check("a run that did not fail: none opened", got[-2] != "GPU dump: fine.txt" and not os.path.exists(t.state(p, "gpu-dumps", "fine.txt")), True)
     got = t.once(choose + ";key:Return;frame;buildrun;buildwait;frame;frame;docdump:0", env=env)
     t.check("without the preset: no agent", open(p + "/seen.txt").read(), "lib: \nopts: \n")
     # "Dump the GPU's waves": a hung run sent SIGQUIT, its dump opened. (Its

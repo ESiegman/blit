@@ -2619,7 +2619,7 @@ void App::git_bisect_pick() {
             if (i != 1) return;
             const std::string root = gitui_->m().status.root;
             if (is_remote(root)) return notify("Benchmark results decide a bisect only of a repository on this machine", 1);
-            const std::string dir = (panel_root() ? *panel_root() : default_workdir()) + "/.blit/bench";
+            const std::string dir = project_state(panel_root() ? *panel_root() : default_workdir(), "bench");
             std::vector<std::string> kept;
             for (const FsEntry& e : fs_list(dir))
                 if (!e.dir && (e.name.ends_with(".json") || e.name.ends_with(".jsonl"))) kept.push_back(dir + "/" + e.name);

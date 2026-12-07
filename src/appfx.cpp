@@ -87,7 +87,7 @@ void App::fx_float(Popup& p, int kind) {
     Fx& f = *fx_;
     if (!f.shown[kind] && f.fade[kind] <= 0) f.fade[kind] = 0.2f;  // (its first frame is not spent on nothing at all)
     f.shown[kind] = true;
-    if (!fx_live_ || !cfg_.look_animations) return;
+    if (!fx_live_ || !animations_on()) return;
     const float t = std::min(f.fade[kind], 1.0f), eased = 1 - (1 - t) * (1 - t);
     p.opacity = eased;
     p.y += static_cast<int>(std::lround((1 - eased) * 4 * scale_));
@@ -110,7 +110,7 @@ void App::fx_cursor(const double to[4], double out[4]) {
     const bool same = f.cur_known && f.cur_pane == pane_->id && f.cur_doc == pane_->doc->id;
     const double far_x = pane_->x1 - pane_->text_x, far_y = pane_->y1 - pane_->text_y;
     std::copy(to, to + 4, f.to);
-    if (!same || !fx_live_ || cfg_.look_cursor_glide_ms <= 0 || std::fabs(to[0] - f.cur[0]) > far_x || std::fabs(to[1] - f.cur[1]) > far_y) {
+    if (!same || !fx_live_ || cfg_.look_cursor_glide_ms <= 0 || motion_reduced() || std::fabs(to[0] - f.cur[0]) > far_x || std::fabs(to[1] - f.cur[1]) > far_y) {
         std::copy(to, to + 4, f.cur);
     } else if (!std::equal(to, to + 4, f.cur)) {
         fx_kick();
@@ -124,7 +124,7 @@ void App::fx_cursor(const double to[4], double out[4]) {
 // Whether a split's scroll thumb shows, and how strongly: fully while the
 // view moves or the mouse is by it, then fading away.
 float App::fx_thumb(Pane& p, i64 sx, i64 sy) {
-    if (!fx_live_ || !cfg_.look_animations) return 1;
+    if (!fx_live_ || !animations_on()) return 1;
     if (static_cast<double>(sx) != p.thumb_x || static_cast<double>(sy) != p.thumb_y || dragging_thumb_) {
         p.thumb_x = static_cast<double>(sx);
         p.thumb_y = static_cast<double>(sy);
@@ -158,7 +158,7 @@ bool App::step_fx(double dt) {
         moving = moving || f.fade[k] < 1;
         dirty_ = true;
     }
-    if (cfg_.look_animations) {
+    if (animations_on()) {
         const u64 now = now_ns();
         for (const std::unique_ptr<Pane>& p : panes_) {
             if (p->thumb_alpha <= 0 || now < p->thumb_until_ns) continue;
@@ -185,7 +185,7 @@ void App::fx_settle() {
 // How long the main loop may sleep before a scroll thumb starts to fade
 // (-1: none is waiting to), and what it does when that time has come.
 int App::fx_wait_ms() const {
-    if (!fx_live_ || !cfg_.look_animations) return -1;
+    if (!fx_live_ || !animations_on()) return -1;
     const u64 now = now_ns();
     u64 soonest = ~0ull;
     for (const std::unique_ptr<Pane>& p : panes_)
@@ -195,7 +195,7 @@ int App::fx_wait_ms() const {
 }
 
 void App::fx_tick() {
-    if (!fx_live_ || !cfg_.look_animations) return;
+    if (!fx_live_ || !animations_on()) return;
     const u64 now = now_ns();
     for (const std::unique_ptr<Pane>& p : panes_)
         if (p->thumb_alpha > 0 && now >= p->thumb_until_ns) fx_kick();
@@ -222,7 +222,7 @@ void App::hover_update(int px, int py) {
             changed = true;
         }
         // By the right edge of the text: the scroll thumb comes back.
-        if (fx_live_ && cfg_.look_animations && p->has_thumb && px >= p->x1 - static_cast<int>(std::lround(14 * scale_)) && px < p->x1 && py >= p->text_y && py < p->y1) {
+        if (fx_live_ && animations_on() && p->has_thumb && px >= p->x1 - static_cast<int>(std::lround(14 * scale_)) && px < p->x1 && py >= p->text_y && py < p->y1) {
             changed = changed || p->thumb_alpha < 1;
             p->thumb_alpha = 1;
             p->thumb_until_ns = now_ns() + kThumbRestNs;

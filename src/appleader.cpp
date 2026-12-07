@@ -115,6 +115,7 @@ std::vector<Leaf> leader_tree() {
     cmd("fO", "open folder\xE2\x80\xA6", "Open a folder\xE2\x80\xA6");
     cmd("fs", "save", "Save");
     cmd("fS", "save as\xE2\x80\xA6", "Save as\xE2\x80\xA6");
+    cmd("fR", "save as root", "Save with sudo");
     cmd("fw", "save all", "Save all");
     cmd("fp", "new project\xE2\x80\xA6", "New project\xE2\x80\xA6");
     cmd("fP", "pin / unpin", "Pin this file (or unpin it)");

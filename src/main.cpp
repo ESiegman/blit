@@ -47,6 +47,8 @@ void usage() {
         "  --line N           open at line N\n"
         "  --debug-gpu        enable GPU validation (Metal's debug layer, Vulkan's validation layers)\n"
         "  --info             print the settings and font in use, then exit\n"
+        "  --doctor           --info and how blit finds the desktop: display server, scales, input method, GPU, fonts, limits\n"
+        "  --software         draw with the CPU (Vulkan's lavapipe), not the GPU; as BLIT_SOFTWARE=1\n"
         "  --grammars         list the tree-sitter grammars blit can install\n"
         "  --install-grammar NAME[,NAME...]   fetch and build grammars (\"all\" for every one)\n"
         "  --uninstall [--purge]   take out the blit the installer put in (--purge: its settings and data too)"
@@ -207,6 +209,8 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--col")) opt.goto_col = static_cast<blit::u32>(std::atoi(value()));
         else if (!std::strcmp(a, "--debug-gpu")) opt.debug = true;
         else if (!std::strcmp(a, "--info")) opt.info = true;
+        else if (!std::strcmp(a, "--doctor")) opt.info = opt.doctor = true;
+        else if (!std::strcmp(a, "--software")) SDL_setenv_unsafe("BLIT_SOFTWARE", "1", 1);  // (render.cpp: lavapipe)
         else if (!std::strcmp(a, "--grammars")) opt.list_grammars = true;
         else if (!std::strcmp(a, "--install-grammar")) {
             std::string_view names = value();

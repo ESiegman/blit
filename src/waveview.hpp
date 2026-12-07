@@ -2,7 +2,7 @@
 // What the wave tab lists and how (wavetabs.cpp): its rows (signals of a
 // dump, groups of them, a bus opened into its bits), each value written in
 // the row's radix, and the view as it is kept beside the project
-// (.blit/waves/<dump>.json): rows by hierarchical path, radix, groups,
+// (waves/<dump>.json of what blit keeps for the project, fsio.hpp's project_state): rows by hierarchical path, radix, groups,
 // colours, names of values, markers, the cursor and the stretch of time on
 // show.
 // Knows no window: the tab, the tile painter (wavetile.hpp) and the tests
@@ -117,7 +117,7 @@ std::string wave_row_name(const std::vector<WaveItem>& items, const WaveRow& r, 
 // dump of one scope with no groups.
 std::vector<WaveItem> wave_default_items(const Wave& w, u32 most = 64);
 
-// The view as it is kept (.blit/waves/<dump-stem>.json, data, not Lua).
+// The view as it is kept (waves/<dump-stem>.json, data, not Lua).
 struct WaveSaved {
     std::vector<WaveItem> items;
     std::map<std::string, std::shared_ptr<const WaveEnum>> enums;  // by signal path
@@ -130,8 +130,9 @@ struct WaveSaved {
 std::string wave_view_json(const Wave& w, const WaveSaved& s);
 // Rows whose paths the dump has not got are left out (`dropped` counts them).
 bool wave_view_parse(const Wave& w, std::string_view text, WaveSaved* out, u32* dropped);
-// Where a dump's view is kept: root (the project's folder, else the
-// dump's) + "/.blit/waves/" + the dump's name without its extension + ".json".
+// Where a dump's view is kept: project_state(root, "waves") (root: the
+// project's folder, else the dump's) + "/" + the dump's name without its
+// extension + ".json".
 std::string wave_view_path(const std::string& root, const std::string& dump);
 
 }  // namespace blit

@@ -11,6 +11,7 @@
 //
 // Pieces are kept short (about 4 KB), which bounds the scan needed to find a
 // line inside one piece.
+#include <cstdio>
 #include <span>
 #include <string>
 #include <string_view>
@@ -169,8 +170,11 @@ public:
     // The bytes load_bytes was last given, as they were (whatever has been
     // typed since). (After load_file, the file's mapping: not to be relied on.)
     std::string_view loaded() const { return {static_cast<const char*>(map_), map_len_}; }
-    // Writes the contents to path through a temp file and an atomic rename.
-    bool save_file(const char* path, std::string* err) const;
+    // Writes the contents to path through a temp file and an atomic rename
+    // (keeping the file's owner, group, extended attributes and mode), or
+    // in place where a rename would lose something: a file with hard links,
+    // one in a folder that cannot be written in.
+    bool save_file(const char* path, std::string* err);
 
     u64 size() const { return bytes_; }
     u64 line_count() const { return nls_ + 1; }
@@ -227,6 +231,7 @@ private:
     void clear();
     void drop_map();
     void own_map();
+    bool write_pieces(FILE* f) const;
     void free_tree(Node* nd, int depth);
 
     Node* root_ = nullptr;

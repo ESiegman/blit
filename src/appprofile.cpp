@@ -330,7 +330,7 @@ struct App::ProfUi {
     std::vector<std::shared_ptr<Profile>> done;  // the latest first
     std::vector<std::string> done_files;          // and the file each is kept in (beside the project)
     std::shared_ptr<Profile> shown;               // whose times are in the code
-    // The profiles kept beside the project (in its .blit/profiles): the
+    // The profiles kept for the project (project_state's "profiles"): the
     // folder, its files (the newest first), and what is done with them on
     // threads of their own (listing the folder, writing one, reading one),
     // handed back here.
@@ -665,12 +665,12 @@ std::string kept_shown(const std::string& name) {
 
 }  // namespace
 
-// The folder profiles are kept in: the .blit/profiles of the folder being
+// The folder profiles are kept in: those blit keeps for the folder being
 // worked in, or of the program's (none: nowhere to keep them).
 std::string App::prof_kept_folder() const {
     const std::string* root = panel_root();
     const std::string dir = root ? *root : profui_->program.empty() ? std::string() : parent_of(profui_->program);
-    return dir.empty() ? std::string() : dir + "/.blit/profiles";
+    return dir.empty() ? std::string() : project_state(dir, "profiles");
 }
 
 // The kept profiles' folder listed again (on a thread), if it is another one now.

@@ -212,6 +212,7 @@ int App::run(const Options& opt) {
         std::printf("gpu         %s\n", gpu_.driver());
         const char* readers = blit_picture_readers();
         std::printf("pictures    %s\n", *readers ? readers : "none on this system yet");
+        if (opt_.doctor) doctor();
         return 0;
     }
 #if BLIT_DEV
@@ -276,7 +277,8 @@ bool App::init(std::string* err) {
 #if !defined(__APPLE__)
     // A run with no window (the tests, a benchmark) needs no display, and
     // may be where there is none (over ssh): SDL's driver without one.
-    if (offscreen) SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy");
+    // (--doctor: the display's own driver, to say what it is, else none.)
+    if (offscreen && !opt_.doctor) SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy");
 #endif
     // Its name for the desktop: Wayland's app_id and X11's WM_CLASS are
     // "blit" (blit.desktop's: a tiling window manager's rules, the dock's
@@ -291,8 +293,11 @@ bool App::init(std::string* err) {
     SDL_SetHint(SDL_HINT_APP_ID, "blit");
     SDL_SetHint(SDL_HINT_VIDEO_WAYLAND_PREFER_LIBDECOR, "0");
     if (!SDL_Init(SDL_INIT_VIDEO)) {
-        *err = std::string("SDL failed to start: ") + SDL_GetError();
-        return false;
+        if (opt_.doctor) doctor_display_ = SDL_GetError();
+        if (!opt_.doctor || !SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy") || !SDL_Init(SDL_INIT_VIDEO)) {
+            *err = std::string("SDL failed to start: ") + SDL_GetError();
+            return false;
+        }
     }
     t_sdl_ = now_ns();
     // What the Plots folder's watch heard before now (FSEvents tells of the
@@ -338,6 +343,7 @@ bool App::init(std::string* err) {
     t_window_ = now_ns();
     menu_create();  // (offscreen too: the tests' menudump)
     if (!gpu_.init(win_, opt_.frames_in_flight, opt_.debug, err)) return false;
+    if (gpu_.software() && !gpu_.gpu_failed().empty()) notify("The GPU could not be used (" + gpu_.gpu_failed() + "): drawing with the CPU, which is slower. blit --doctor says more", 1);
     t_gpu_ = now_ns();
     apply_present_mode();
     update_refresh();
@@ -407,6 +413,8 @@ bool App::init(std::string* err) {
         SDL_StartTextInput(win_);
         SDL_AddEventWatch(event_watch, this);
     }
+    desktop_sync();
+    desktop_probe();  // (whether the desktop asks for less motion: appdesktop.cpp)
     start_init();  // (shown if no file was given)
     if (file_ok && !pane_->doc->nb && !pane_->doc->mlx) {
         const u8 was = pane_->doc->encoding;
@@ -489,7 +497,9 @@ bool App::load_font(std::string* err) {
 // A cell can pick one of 32 inks, of which 24 are for syntax; themes use far
 // fewer distinct colours than that. Must run again after the font changes: the faces belong to it.
 void App::pick_theme() {
-    const ThemeColors& tc = cfg_.theme(dark());
+    ThemeColors shown = cfg_.theme(dark());
+    if (cfg_.look_colour_blind) colour_blind_safe(&shown, dark());  // (look.colour_blind: blue and orange for green and red)
+    const ThemeColors& tc = shown;
     theme_ = make_theme(tc);
     ++theme_gen_;
     script_theme_seen();
@@ -1086,9 +1096,13 @@ bool App::save() {
     const bool saved = notebook ? nb_save(*pane_->doc, &err)  // (a notebook: written as one)
                        : pane_->doc->encoding ? encoding_write(*pane_->doc, &err)  // (in the encoding it was read in)
                        : pane_->doc->ed.save(&err);
-    if (!saved) tell(SDL_MESSAGEBOX_ERROR, err.c_str());
-    else if (lsp_.attached()) lsp_.did_save();
-    else lsp_pending_ = true;  // a new file has a name now: a server can have it
+    if (!saved) {
+        if (!save_denied(*pane_->doc)) tell(SDL_MESSAGEBOX_ERROR, err.c_str());  // (no permission to: saving as root offered)
+    } else if (lsp_.attached()) {
+        lsp_.did_save();
+    } else {
+        lsp_pending_ = true;  // a new file has a name now: a server can have it
+    }
     if (saved) lsp_saved_new(*pane_->doc);  // (one none took when it was opened, its folder not made yet: tried again)
     if (saved) {
         pane_->doc->disk_stamp = file_stamp(pane_->doc->ed.path);
@@ -1117,6 +1131,12 @@ bool App::save() {
 void App::save_as() {
     const Doc& d = *pane_->doc;
     if (d.read_only || d.term || d.prof || d.md || d.image || d.pdf || d.table) return;  // (no text of its own to write)
+    if (!is_remote(d.ed.path) && native_dialog(kFindSave)) return;  // (files.native_dialogs: the system's own dialog asks: appdesktop.cpp)
+    save_as_box();
+}
+
+void App::save_as_box() {
+    const Doc& d = *pane_->doc;
     std::string typed = d.ed.path;
     if (const char* home = SDL_getenv("HOME"); home && *home && !is_remote(typed)) {  // (shown as the box shows paths: ~ for the home folder)
         const std::string h = home;
@@ -1643,7 +1663,7 @@ bool App::step_scroll(double dt) {
     auto ease = [&](double& pos, double target) {
         const double d = target - pos;
         if (d == 0) return;
-        const double tau = cfg_.scroll_ease_ms * 1e-3;
+        const double tau = motion_reduced() ? 0.0 : cfg_.scroll_ease_ms * 1e-3;  // (look.reduce_motion: it jumps)
         const double k = tau > 0 ? 1.0 - std::exp(-dt / tau) : 1.0;
         if (std::fabs(d) < 0.5) {
             pos = target;
@@ -1782,6 +1802,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     for (const std::unique_ptr<Pane>& p : panes_) wrap_sync(*p);  // (each split's soft wrap, for its width now)
     debug_fault_relayout();  // (the fault report's rows, for its split's width now: appdebug.cpp)
     build_measure();  // (the Run button: the tab bar under it ends before it)
+    ime_px_[0] = ime_px_[1] = -1;  // (the cursor's place, for an input method: layout_pane's)
     Pane* const focused = pane_;
     for (const std::unique_ptr<Pane>& p : panes_) {
         if (fd.view_count >= kMaxViews) break;
@@ -1814,6 +1835,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     workbench_layout();  // (the live tabs on show: containers, machines)
     wave_layout(fd);   // (and a dump's waves')
     minimap_layout(fd);  // (and each split's minimap, down its right)
+    ime_layout(fd);      // (what an input method is composing, at the cursor)
     build_layout(w, fd);  // the Run button, over the top right tab bar's end
     vim_layout(w, h, fd);
     panel_layout(w, std::max(1, h - status_px()), fd);  // (above the status bar)
@@ -1963,6 +1985,7 @@ void App::layout_pane(FrameDesc& fd, bool focused) {
         const double left = static_cast<double>(p.text_x + pad_x_ - sx), top = static_cast<double>(p.text_y - sy);
         const double cx = left + at[0], cy = top + at[1];
         if (cy > p.text_y - ch && cy < p.y1 && cx >= p.text_x && cx < p.x1) {
+            ime_px_[0] = static_cast<int>(left + x), ime_px_[1] = static_cast<int>(top + y), ime_px_[2] = static_cast<int>(ch);  // (where it belongs, not where it has got to)
             v.cursor_block = on_char && !under;
             v.cursor[0] = static_cast<float>(cx);
             v.cursor[1] = static_cast<float>(cy);
@@ -2057,6 +2080,7 @@ Renderer::Result App::frame(FrameStats* st) {
     if (!st) st = &own;
 
     for_each_pane([this] { sync_syntax(); });
+    desktop_sync();
     sync_lsp();
     matlab_tick();  // (a MATLAB file or project opened or closed since: MATLAB kept running, or not)
     vim_attach();  // Vim is with whichever document is in front
@@ -2141,9 +2165,11 @@ void App::handle_event(const SDL_Event& e) {
         }
         case SDL_EVENT_SYSTEM_THEME_CHANGED:
             pick_theme();
+            desktop_probe();
             break;
         case SDL_EVENT_WINDOW_FOCUS_GAINED:
             front_ = true;
+            desktop_probe();  // (its reduced motion, changed while blit was behind)
             Remote::nudge();  // (a connection being made again by itself: tried now, the network may be back)
             panel_refresh();  // files that came or went
             find_stale();
@@ -2154,14 +2180,19 @@ void App::handle_event(const SDL_Event& e) {
             break;
         case SDL_EVENT_WINDOW_FOCUS_LOST:
             front_ = false;  // (a task that ends now says so in a notification: appbuild.cpp)
+            ime_text_.clear();
             drag_cancel();
             text_press_ = false;
             if (script_) script_focus(false);
             break;
         case SDL_EVENT_KEY_DOWN:
-            on_key(e.key);
+            on_key(latin_key(e.key));  // (a chord on a Russian or Greek layout as the key in its place on a US one: appdesktop.cpp)
+            break;
+        case SDL_EVENT_TEXT_EDITING:
+            ime_edit(e.edit);  // an input method's text being composed: shown at the cursor (appdesktop.cpp)
             break;
         case SDL_EVENT_TEXT_INPUT:
+            ime_text_.clear();  // (what was composed, committed)
             typed_text(e.text.text);  // the finder box, the side panel, a mapping, or the text (applua.cpp)
             break;
         case SDL_EVENT_MOUSE_WHEEL:
@@ -2331,6 +2362,11 @@ void App::handle_event(const SDL_Event& e) {
             }
             if (e.user.code == static_cast<Sint32>(Wake::kCompare)) {  // workloads listed to compare with, or two compared
                 compute_compare_done();
+                break;
+            }
+            if (e.user.code == static_cast<Sint32>(Wake::kDesktop)) {  // a file saved as root (or not), a system dialog answered
+                sudo_done();
+                dialogs_done();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kInstall)) {  // an install's plan is made, or its steps have run
@@ -3095,6 +3131,7 @@ std::vector<std::string> App::busy_now() const {
     add(serial_ports_busy(), "serial ports");
     add(serial_lines_busy(), "serial lines");
     add(capture_busy(), "capture");
+    add(sudo_busy(), "saving as root");
     add(size_busy(), "sizes");
     add(fwimage_busy(), "images");
     add(ppk2_busy(), "ppk2");

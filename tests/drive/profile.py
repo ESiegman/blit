@@ -221,11 +221,12 @@ def test_a_graph_per_thread_kept(t):
     got = run(t, "%s;prof:program=%s/threads;prof:args=30;profpanel;profrecord;profwait;frame;profdump;profpick:threads:2;frame;profdump;profpick:threads:1;frame;profdump" % (w, here))
     head = "1 profiles; threads by %s, 2 thread, over 10%%: main_work@threads.c worker_work@threads.c; tab: " % prof
     t.check("a graph per thread, the heaviest thread's first", got, head + "zoom all ;; " + head + "zoom worker, heaviest worker_work ;; " + head + "zoom all")
-    # Profiles kept: each one made is written into .blit/profiles in the folder
-    # being worked in; the Profile tab lists them there, and opens one again.
-    kept = sorted(os.listdir(here + "/.blit/profiles")) if os.path.isdir(here + "/.blit/profiles") else []
+    # Profiles kept: each one made is written into the profiles blit keeps for
+    # the folder being worked in (in its state folder, not the project's
+    # .blit); the Profile tab lists them there, and opens one again.
+    kept = sorted(os.listdir(t.state(here, "profiles"))) if os.path.isdir(t.state(here, "profiles")) else []
     got = "\n".join(re.sub(r"-[0-9-]*\.blitprofile$", " (when).blitprofile", n) for n in kept if n.startswith("threads"))
-    t.check("the profile kept beside the project", got, "threads (when).blitprofile")
+    t.check("the profile kept for the project", got, "threads (when).blitprofile")
     got = run(t, "%s;profpanel;frame;profwait;frame;profpick:profiles:1;profwait;frame;profdump;profpick:threads:3;frame;profdump" % w)
     t.check("and opened again from the Profile tab, its threads with it", got, head + "zoom all ;; " + head + "zoom %s, heaviest main_work" % t.main)
 

@@ -16,7 +16,7 @@
 // theme's own by name, as inks of the tab's palette and in the tiles'
 // keys, so that a colour given paints again only its rows' tiles. The view
 // (rows, groups, radix, colours, names of values, markers, cursor and the
-// stretch on show) is kept beside the project in .blit/waves/, data and
+// stretch on show) is kept for the project in its waves/ (fsio.hpp's project_state), data and
 // not Lua, and comes back when the dump is opened again.
 //
 // A dump on another machine is fetched whole, in the agent's reads in parts

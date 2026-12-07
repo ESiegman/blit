@@ -14,6 +14,7 @@ A command answers with the lines blit printed while it ran; on a failure the
 whole of what each blit was told and said is printed after it.
 """
 
+import glob
 import json
 import os
 import shutil
@@ -164,8 +165,10 @@ class Test:
                 "BLIT_RECENT_FILE": self.path("recent"),
                 "BLIT_CACHE_DIR": self.path("cache"),
                 "BLIT_SYSTEM_INIT": "",  # (no system-wide init.lua: not /etc/xdg/blit's, if this machine has one)
+                "BLIT_STATE_DIR": self.path("state"),  # (what blit keeps for a project: src/fsio.cpp's project_state, state())
                 "BLIT_PRJXRAY_URL": "file://" + self.path("prjxray"),  # (never GitHub's: tests/drive/hdl.py writes one there)
                 "BLIT_APPEARANCE": "dark",
+                "BLIT_REDUCE_MOTION": "0",  # (the desktop not asking for less motion, whatever this machine's accessibility settings say: a Mac's CI runner asks)
                 "BLIT_CELL": "16x31",
                 "BLIT_FRAME_ROOM": "1",  # (the size asked for is the room inside the toolbar and strips: src/app.cpp)
                 "BLIT_DOCSETS": "",  # (no docsets but a test's own: not Dash's or Zeal's here)
@@ -177,6 +180,22 @@ class Test:
 
     def path(self, *parts):
         return os.path.join(self.dir, *parts)
+
+    def state(self, project, what, *parts):
+        """Where blit keeps `what` ("bench", "sizes", "waves", ...) of the
+        project at `project` (src/fsio.cpp's project_state): under this
+        test's state folder, projects/<name>-<hash of its path>/what."""
+        root = project.rstrip("/") or "/"
+        h = 0xCBF29CE484222325
+        for b in root.encode():
+            h = ((h ^ b) * 0x100000001B3) & 0xFFFFFFFFFFFFFFFF
+        name = os.path.basename(root).replace(" ", "_").replace(":", "_") or "root"
+        base = self.path("state", "projects", "%s-%012x" % (name, h & 0xFFFFFFFFFFFF))
+        if not os.path.isdir(base):  # (blit's path for it another of its names: the one made for that name)
+            made = sorted(glob.glob(self.path("state", "projects", glob.escape(name) + "-*")))
+            if len(made) == 1:
+                base = made[0]
+        return os.path.join(base, what, *parts)
 
     def write(self, rel, text, mode=None):
         p = self.path(rel)

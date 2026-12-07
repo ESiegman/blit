@@ -214,6 +214,99 @@ mode is the user's alone, and blit checks the caller's user id too): what
 `--remote-eval` runs is no more than init.lua could. `--remote-query
 network` gives the network log (below) as JSON.
 
+### Where blit keeps things
+
+Settings are in `~/.config/blit` (`$XDG_CONFIG_HOME/blit`), data blit
+installs (grammars, local history, plugins) in `~/.local/share/blit`
+(`$XDG_DATA_HOME`), what can be made again in `~/.cache/blit`
+(`$XDG_CACHE_HOME`; `~/Library/Caches/blit` on a Mac), and what blit makes
+for a project in its state folder, `~/.local/state/blit`
+(`$XDG_STATE_HOME`; `~/Library/Application Support/blit` on a Mac):
+`projects/NAME-HASH/`, named for the project's folder and a hash of its
+whole path, holds its kept profiles, benchmark results, size maps, ILA
+captures, wave views, GPU dumps and captures. Nothing of that is written
+into the project, so there is nothing to keep out of git.
+
+Older blits kept these in the project's own `.blit/` folder. Where that
+folder is there already (`.blit/profiles`, `.blit/bench`, ...), blit goes on
+reading and writing it, so nothing kept is lost; `blit.opt.project.state_in_repo
+= true` keeps all of it there for every project, as before. A project on
+another machine keeps it in its `.blit/` there. `.blit/run.json`,
+`.blit/tasks.json`, `.blit/init.lua` and `.blit/env` are the project's own
+settings, written by you, and stay where they are. `blit --doctor` prints
+the folders and, for the folder it is started in, its state folder.
+
+### On a Linux desktop
+
+**Typing with an input method.** Chinese, Japanese and Korean input
+methods (fcitx5, IBus) work in the text and in the terminal: what is being
+composed is drawn at the cursor, underlined, its chosen part as a
+selection, and the input method's list of candidates is told where the
+cursor is, so it opens beside it, and follows the cursor as it moves. Dead
+keys and the Compose key come to blit as the letters they make. SDL picks
+the input method up from the usual variables (`XMODIFIERS`,
+`GTK_IM_MODULE`; on Wayland the text-input protocol); `blit --doctor` says
+which are set and whether fcitx5 or IBus is running.
+
+**Shortcuts on other keyboard layouts.** A shortcut is the key in its
+place: on AZERTY, QWERTZ, Dvorak or Colemak, Ctrl+Z is the key that says Z
+on that keyboard, and with a Cyrillic, Greek, Hebrew or Arabic layout it
+is the key where a US keyboard has Z, so Ctrl+С (the key of C) copies.
+Typing is not changed: the text gets the layout's letters. blit never
+takes the Super (Windows) key on Linux, so a tiling window manager
+(i3, Sway, Hyprland, GNOME's) can have all of it; no keymap of its own is
+needed for that.
+
+**Many folders, and folders on the network.** On Linux the tree and the
+open files are watched with inotify, which has a limit on the folders one
+user may watch (`fs.inotify.max_user_watches`, as low as 8192 on some
+systems). When it is reached blit says so once, with the `sysctl` line
+that raises it, and looks at the folders it could not watch every two
+seconds instead. Folders on NFS, SMB, sshfs and other FUSE mounts, 9p (a
+virtual machine's or WSL's shared folders) and the like are looked at the
+same way, since inotify does not hear what other machines change there:
+
+```lua
+blit.opt.panel.watch_poll = "network"  -- "always": every folder looked at, never heard; "never": inotify alone
+```
+
+**Saving files that are not yours.** Saving keeps the file's owner and
+group (as far as you may), its mode, extended attributes (SELinux's label,
+`user.` ones) and ACL, writes through a symbolic link to the file it names,
+and writes a file with more than one hard link in place, so every name
+still sees it. When the file cannot be written (`/etc/hosts`), the save
+asks whether to **Save with sudo** (also in the command search, `\ f R`
+in the command menu, and `blit.run("Save with sudo")` from Lua): blit writes the text to a file of
+its own and copies it over with `pkexec` (in a desktop session where there
+is one; its own dialog asks for the password), else `sudo`, whose password
+blit asks for in its own box and passes on without keeping it
+(`BLIT_SUDO` names another program that takes the same arguments as
+sudo). On a Mac it is macOS's administrator dialog. The file is copied
+with `cat`, so it keeps its owner, mode and the rest.
+
+**The system's file dialogs.** With `blit.opt.files.native_dialogs =
+true`, Open a file, Open a folder and Save as use the desktop's dialogs
+(through the XDG desktop portal, or zenity) instead of blit's box. blit's
+box completes paths as they are typed (Tab completes the folder or name,
+`~/` starts at home) and is what is used when the portal is not there or
+the file is on another machine.
+
+**When the GPU cannot be used.** blit draws with Vulkan. Where there is no
+Vulkan driver for the GPU (a virtual machine, a remote desktop, an old
+card), blit tries again with Mesa's lavapipe, which draws with the CPU,
+and says so; `blit --software` (or `BLIT_SOFTWARE=1`) uses it from the
+start. When lavapipe is not installed either, blit says which package has
+it (`mesa-vulkan-drivers` on Debian, Ubuntu and Fedora, `vulkan-swrast` on
+Arch). Drawing with the CPU is slower but everything works.
+
+**`blit --doctor`** prints what blit sees of this machine and stops: the
+video driver (Wayland or X11) and each display's size, scale and refresh
+rate, the input method, whether it draws with the GPU or the CPU, the
+monospace font fontconfig gives, the inotify limits, the folders above,
+what the login shell's PATH has that blit's lacks, whether motion is
+reduced, how Save with sudo would ask, and whether the desktop portal is
+running. Paste it into a bug report.
+
 ## Using it
 
 Started with no file, blit shows its start screen: its name, what can be
@@ -2056,6 +2149,33 @@ With `rounding = 0`, `shadows = false`, `animations = false` and
 `cursor_glide_ms = 0` blit draws as it did before any of this, and as fast:
 [How it is fast](#how-it-is-fast) and BENCH.md say what each part costs
 when it is on.
+
+### High contrast, colour and motion
+
+Two themes are made for contrast: **high-contrast-dark** (white and bright
+colours on black) and **high-contrast-light** (black and deep colours on
+white), each with the text's colours at 7:1 against the background or more
+(`blit.opt.theme = "high-contrast-dark"`, or Choose a theme…).
+
+`blit.opt.look.colour_blind = true` changes, in any theme, the colours
+that would otherwise be told apart only as green and red: added lines,
+git's marks in the gutter and the tree, and problems are drawn in Okabe
+and Ito's palette (blue for added, orange for removed and errors, yellow
+for warnings, reddish purple for changed), which the common kinds of
+colour blindness keep apart.
+
+Things that move (popups fading in, the cursor's glide, eased scrolling,
+the scroll thumb fading) stop when the desktop asks for less motion:
+GNOME's "Reduce animation" (`enable-animations`), KDE's animation speed
+set to instant, or macOS's Reduce motion. `blit.opt.look.reduce_motion =
+"on"` stops them whatever the desktop says, `"off"` keeps them, and
+`BLIT_REDUCE_MOTION=1` does the same as `"on"` for one run.
+
+**Screen readers.** blit does not work with a screen reader yet. It draws
+its own text with the GPU, and SDL3, which it is built on, has no way to
+tell the system's accessibility tree (AT-SPI on Linux, NSAccessibility on a
+Mac) what is on the screen, so Orca and VoiceOver hear nothing in its
+window. `blit --doctor` says so too.
 
 ## Settings
 
@@ -4169,9 +4289,9 @@ where its threads waited:
       without their colours: "gfx1100 is currently NOT supported by the
       profile mode", for one.
 
-    What they make is kept on the program's machine, in the project's
-    `.blit/profiles/gpu` when the project is there (else beside the
-    working directory): the rocpd database, the CSV files, or the
+    What they make is kept on the program's machine: in the `profiles/gpu`
+    of [the folder blit keeps for the project](#where-blit-keeps-things) when the program runs on this one, else in the project's
+    `.blit/profiles/gpu` there (or beside the working directory): the rocpd database, the CSV files, or the
     analysis database with the workload folder beside it, which
     [comparing runs](#the-compute-tab) uses. blit looks for the tools on
     the PATH and then in `/opt/rocm/bin`, and says which is missing, and on
@@ -4316,12 +4436,11 @@ archives, links) on lanes as they ran at once.
 `tracy-capture` against a program built with Tracy on this machine, and
 opens the capture.
 
-Each profile is **kept** beside the project, in `.blit/profiles` in the
-folder being worked in (or the program's folder when none is), as
+Each profile is **kept** in the `profiles` of [the folder blit keeps for the project](#where-blit-keeps-things)
+being worked in (or the program's folder when none is), as
 `program-date-time.blitprofile`. The Profile tab lists those it finds there
 under the ones made since blit started, and Enter opens one again in its
-tab, threads and source labels and all. (Add `.blit/` to a project's
-`.gitignore` to keep them out of git.)
+tab, threads and source labels and all.
 
 The profile shown also labels the code: a function that took time gets
 `◆ 52% total, 48% self` after its definition, and a line that took more
@@ -5911,7 +6030,7 @@ button runs, Debug, Profile and the tests. One kind is a capture preset,
 `"capture": "metal"`: the program runs with `MTL_CAPTURE_ENABLED=1`, and
 *Capture a frame* (Command search) takes one of it, as it runs from the
 Run button, with Xcode's `gpucapture` (`gpucapture start -p PID -o
-FILE`), into `.blit/captures/NAME-DATE-TIME.gputrace`, and says where.
+FILE`), into `captures/NAME-DATE-TIME.gputrace` in [the folder blit keeps for the project](#where-blit-keeps-things), and says where.
 The program must be using a Metal device; on a Mac only.
 
 The other, `"capture": "rocm"`, is for a HIP program on an AMD GPU: the
@@ -5920,7 +6039,8 @@ Run button runs it with ROCm's rocr-debug-agent (`HSA_TOOLS_LIB` names
 environment's own `ROCM_PATH`, if it sets one),
 `/opt/rocm*/lib` and `/opt/rocm/core-*/lib` on the machine it runs on,
 after any tools already named), which writes every wave of a GPU fault to
-`.blit/gpu-dumps/NAME.txt`. When the run fails, that dump opens as a *GPU
+`gpu-dumps/NAME.txt` in [the folder blit keeps for the project](#where-blit-keeps-things) (`.blit/gpu-dumps` of the
+project on another machine). When the run fails, that dump opens as a *GPU
 dump* tab, as *Open a GPU dump…* would: the waves grouped by kernel,
 reason and place, each group a problem at its line (F8). For a kernel
 that hangs instead, *Dump the GPU's waves* (Command search) sends the
@@ -6765,7 +6885,7 @@ section it opens the source the ELF says it is from. **Backspace** shows
 the treemap's parent, **s** sorts by name or by size, and **/** shows only
 the nodes whose names have what is typed, with those above them.
 
-Each showing keeps the map in the project's `.blit/sizes/<configuration>/`
+Each showing keeps the map in `sizes/<configuration>/` of [the folder blit keeps for the project](#where-blit-keeps-things)
 (the last ten that differ). **Compare the sizes with an earlier build…**
 lists them by when they were made; the one chosen is compared with this
 build, and each node says how much it grew or shrank (new or gone), the
@@ -8555,7 +8675,7 @@ any), then all again.
 
 `b` chooses what to compare with: another workload in the database, no
 baseline, or a workload folder beside the database (the GPU counters kind
-keeps each run's, `.blit/profiles/gpu/NAME/workload`), each with its GPU's
+keeps each run's, `profiles/gpu/NAME/workload`), each with its GPU's
 arch, "(another GPU)" when it isn't this one's. A folder chosen is
 compared by rocprof-compute's `analyze -p THAT -p THIS --output-format db`
 on the database's machine, with `blit.gpu.engines`' `analyze` command
@@ -8599,7 +8719,7 @@ its folder's. Images, histograms and graphs are left out.
 ### Benchmark results
 
 **Keep the benchmark results…** keeps a run's results (the file in front,
-else one asked for) beside the project, in `.blit/bench/`, named by when,
+else one asked for) in `bench/` of [the folder blit keeps for the project](#where-blit-keeps-things), named by when,
 the commit and whether the tree was dirty, with the machine's power state
 then beside it: on a Mac whether it ran on battery and in Low Power Mode
 (`pmset`), on Linux the CPU's governor, the platform profile and whether
@@ -9068,7 +9188,7 @@ the ILA has.
 **r** arms the ILA and waits for the trigger (`run_hw_ila`, then
 `wait_on_hw_ila`; the seconds waited are shown), **t** captures at once
 (`-trigger_now`). The capture is written in Vivado's CSV form in the
-project's `.blit/ila` folder (`capture-001.csv`, the next number each
+`ila` folder of [the folder blit keeps for the project](#where-blit-keeps-things) (`capture-001.csv`, the next number each
 time) and opened in a [wave tab](#waves), the cursor at the trigger; the
 captures are listed under the form, newest first, Enter opening one.
 **p** programs the FPGA with the bitstream (its configuration memory: a
@@ -9339,7 +9459,7 @@ either side are drawn ahead). Tiles not drawn lately are let go past 128
 MB. The cursor and markers are drawn as lines over the tiles, so moving
 them draws no tile again. Nothing is drawn while nothing changes.
 
-**The view is kept** beside the project, in `.blit/waves/` of the folder
+**The view is kept** in `waves/` of [the folder blit keeps for the project](#where-blit-keeps-things)
 worked in (or, for a dump outside it, of the dump's own folder), as
 `DUMP.json` (data, not Lua): the rows by their paths, groups, radixes,
 fixed points, colours, the names given to values, markers, the cursor

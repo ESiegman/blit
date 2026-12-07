@@ -179,6 +179,7 @@
 -- blit.opt.panel.open = false     -- true: show it when blit starts
 -- blit.opt.panel.width = 32       -- in characters
 -- blit.opt.panel.watch = true      -- what other programs change in the working folder shown at once
+-- blit.opt.panel.watch_poll = "network"  -- folders looked at every 2 s, not heard: "network" (on NFS, SMB, sshfs, 9p), "always", "never"
 -- blit.opt.panel.reveal = true     -- the tree's folders opened down to the file in front
 
 ---------------------------------------------------------------- editing
@@ -231,9 +232,15 @@
 -- blit.opt.look.rounding = 6          -- corner radius in points: popups, tabs, highlights and what is selected; 0 = square
 -- blit.opt.look.shadows = true        -- popups and menus cast a shadow; so do the tab bar and line numbers over text slid under them
 -- blit.opt.look.animations = true     -- popups fade in, the scroll thumb fades away when left alone
+-- blit.opt.look.reduce_motion = "system"  -- "on": nothing moves (no fades, glides or eased scrolling); "system": as the desktop's setting is
+-- blit.opt.look.colour_blind = false  -- diffs, git's marks and problems in blue and orange rather than green and red
 -- blit.opt.look.cursor_glide_ms = 60  -- how long the cursor takes from one place to the next; 0 = it jumps
 -- blit.opt.look.dim_inactive = 0      -- how far a split without the keyboard is dimmed toward the background (0 to 0.6)
 -- blit.opt.look.presentation_size = 0 -- the text's size in points in presentation mode; 0 = 1.6 times what it is
+
+---------------------------------------------------------------- files
+-- blit.opt.files.native_dialogs = false  -- Open a file, Open a folder and Save as in the system's dialogs (on Linux the desktop portal's)
+-- blit.opt.project.state_in_repo = false -- profiles, sizes, waves' views, benchmark results kept in the project's .blit/ (else blit's state folder)
 
 ---------------------------------------------------------------- the window
 -- blit.opt.window.width = 1100    -- size of a new window, in points

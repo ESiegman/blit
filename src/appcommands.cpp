@@ -224,7 +224,9 @@ void App::commands_create() {
     // Files.
     sent("New file", {key(SDLK_N, kP), key(SDLK_T, kP)});
     sent("Open a file\xE2\x80\xA6", also({key(SDLK_O, kP)}, {key(SDLK_O, kA)}));
-    own("Open a folder\xE2\x80\xA6", {key(SDLK_O, kP | kS)}, [this] { find_open(kFindFolder); });
+    own("Open a folder\xE2\x80\xA6", {key(SDLK_O, kP | kS)}, [this] {
+        if (!native_dialog(kFindFolder)) find_open(kFindFolder);
+    });
     own("Extract the archive chosen in Files to\xE2\x80\xA6", {}, [this] { archive_extract_to(panel_selected()); });
     own("New project\xE2\x80\xA6", {key(SDLK_N, kP | kA)}, [this] { project_anywhere(); });
     own("Connect to a server\xE2\x80\xA6", {}, [this] { find_open(kFindFolder, "ssh://"); });
@@ -240,6 +242,7 @@ void App::commands_create() {
     own("Submit the file as a Slurm job", {}, [this] { job_submit(); });
     own("Edit the folder as text", {}, [this] { dired_here(); });
     own("Save all", {key(SDLK_S, kP | kA)}, [this] { save_all(); });
+    own("Save with sudo", {}, [this] { save_sudo(); });
     sent("Close the tab", also({key(SDLK_W, kP)}, {key(SDLK_F4, kP)}));
     sent("Settings", {key(SDLK_COMMA, kP)});
     own("Open init.lua", {}, [this] { open_config(); });
@@ -1417,6 +1420,7 @@ void App::menu_create() {
         {"File", "-"},
         {"File", "Save"},
         {"File", "Save as\xE2\x80\xA6"},
+        {"File", "Save with sudo"},
         {"File", "Save all"},
         {"File", "-"},
         {"File", "Close the tab"},

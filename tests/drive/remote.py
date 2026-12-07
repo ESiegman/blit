@@ -1538,8 +1538,11 @@ def test_the_ports_tab(t):
     # project's machine (looked at with ss or lsof there).
     there = There(t)
     r = there.r
+    # (An ss there that finds nothing listening: the real one, or lsof, would
+    # list whatever else this machine runs, the other suites' servers among them.)
+    t.write("quiet/ss", "#!/bin/sh\nexit 0\n", mode=0o755)
     try:
-        got = run(there, "remotewait;command:Show the ports;frame;docdump:9", r)
+        got = run(there, "remotewait;command:Show the ports;frame;docdump:9", r, env={"PATH": t.path("quiet") + os.pathsep + t.env.get("PATH", os.environ.get("PATH", ""))})
         t.check("the tab: what is reached from here (nothing yet), what listens there", [l.strip(">| ") for l in got.split(" ;; ")[-8:-1]],
                 ["Ports", "Reached here", "none (a: reach a port)", "", "Listening on box", "none found yet", ""])
     finally:

@@ -83,6 +83,7 @@ struct Options {
     int frames = 0;                // benchmark length override
     bool select_all = false;
     bool info = false;             // print the resolved settings and font, then exit
+    bool doctor = false;           // and how blit finds the desktop (--doctor: appdesktop.cpp)
     bool list_grammars = false;    // print the grammars blit can install, then exit
     std::vector<std::string> install;  // grammars to install, then exit
     int frames_in_flight = 0;      // 0 = default
@@ -1557,6 +1558,7 @@ private:
     std::vector<std::string> recent_files(size_t most) const;  // appstart.cpp: files opened lately, the latest first, that are still there
     std::string recent_local_folder() const;                    // appstart.cpp: the latest folder on this machine opened that is still there (none: empty)
     void save_as();                              // app.cpp: the file in front, under a name asked for
+    void save_as_box();                          // (in blit's box, whatever files.native_dialogs says)
     void save_all();                             // app.cpp: every file with changes that has a name
     void save_docs(const std::vector<u64>& ids);  // app.cpp: those documents (each with a name), the tabs in front staying in front
     // app.cpp: after a change across files (a rename, Replace in files), the
@@ -3401,6 +3403,7 @@ private:
     // Scripts in Lua (applua.cpp): init.lua, plugins, and what they set up.
 public:
     struct ScriptUi;  // (named outside: the plugins' helpers in appplugin.cpp)
+    struct DesktopUi;  // (and the system's dialogs' answers, on SDL's thread: appdesktop.cpp)
     // The command menu's keys of the plugins' (blit.menu), for appleader.cpp.
     struct ScriptMenuKey {
         std::string keys, label, command, vim;
@@ -3806,6 +3809,42 @@ private:
     std::shared_ptr<RemoteUi> remote_;
     struct InstallUi;
     std::shared_ptr<InstallUi> install_;
+    // Saving as root (appdesktop.cpp): the file in front written by pkexec,
+    // sudo or a Mac's administrator prompt, on a thread; and the system's
+    // own dialogs for opening and saving (files.native_dialogs).
+    std::shared_ptr<DesktopUi> desktop_;
+    void save_sudo();
+    void sudo_done();  // (Wake::kDesktop)
+    bool native_dialog(int mode);  // (kFindOpen, kFindFolder, kFindSave for the document in front: false if blit's box is to ask)
+    void dialogs_done();
+    bool sudo_busy() const;
+    bool save_denied(const Doc& d);  // (a save refused for want of permission: saving as root offered)
+    // An input method's text being composed (fcitx5, IBus; appdesktop.cpp):
+    // drawn where it goes, underlined, at the cursor of the text or the
+    // terminal that has the keyboard, and the system told where that is so
+    // that its list of candidates opens there.
+    std::string ime_text_;           // (empty: nothing being composed)
+    i32 ime_start_ = 0, ime_len_ = 0;  // (the part the method has chosen, in characters)
+    int ime_px_[3] = {-1, -1, 0};    // the text's cursor as laid out this frame: x, y, height (px); -1: none
+    SDL_Rect ime_area_{-1, -1, 0, 0};  // where the system was last told it is (points)
+    std::vector<u32> ime_cells_;     // (its cells, as drawn this frame)
+    void ime_edit(const SDL_TextEditingEvent& e);
+    static SDL_KeyboardEvent latin_key(const SDL_KeyboardEvent& k);
+    // The desktop's own settings (appdesktop.cpp): whether it asks for less
+    // motion (GNOME's enable-animations off, KDE's animation speed 0, a Mac's
+    // Reduce motion), looked at on a thread as blit starts and comes to the
+    // front; look.reduce_motion says whether that counts.
+    std::atomic<int> system_motion_{-1};  // 1: reduced; 0: not; -1: not known yet
+    std::atomic<bool> motion_probing_{false};
+    std::jthread motion_probe_;
+    void desktop_probe();
+    void doctor();                 // blit --doctor's report, after --info's
+    std::string doctor_display_;   // (why the display's own driver could not start, if it could not)
+    void desktop_sync();  // (each frame: what the settings say put where the rest of blit reads it)
+    bool motion_reduced() const { return cfg_.reduce_motion == "on" || (cfg_.reduce_motion == "system" && system_motion_.load(std::memory_order_relaxed) == 1); }
+    bool animations_on() const { return cfg_.look_animations && !motion_reduced(); }
+    void ime_layout(FrameDesc& fd);
+    std::string ime_dump() const;  // (tests)
     struct CompareUi;
     std::shared_ptr<CompareUi> compare_;
     struct HdlUi;

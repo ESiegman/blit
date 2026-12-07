@@ -808,12 +808,32 @@ void App::run_script(const char* script) {
                 else break;
             }
             if (name == "semicolon") name = ";";  // (a script's items are split at semicolons)
+            // (U+0441@c: a key that types that character, where c is on a US keyboard: another layout's)
+            SDL_Scancode where = SDL_SCANCODE_UNKNOWN;
+            if (const size_t at = name.find('@'); at != std::string::npos && at > 0) {
+                where = SDL_GetScancodeFromName(name.substr(at + 1).c_str());
+                name.resize(at);
+            }
             e.type = SDL_EVENT_KEY_DOWN;
-            e.key.key = SDL_GetKeyFromName(name.c_str());
+            e.key.key = name.starts_with("U+") ? static_cast<SDL_Keycode>(std::strtoul(name.c_str() + 2, nullptr, 16)) : SDL_GetKeyFromName(name.c_str());
+            e.key.scancode = where;
             e.key.mod = mod;
             e.key.down = true;
             if (e.key.key == SDLK_UNKNOWN) std::fprintf(stderr, "script: unknown key %s\n", name.c_str());
             handle(e);
+        } else if (verb == "preedit") {  // preedit:TEXT[|START|LENGTH], what an input method is composing (empty: given up)
+            const size_t bar = arg.find('|');
+            const std::string text = arg.substr(0, bar);
+            e.type = SDL_EVENT_TEXT_EDITING;
+            e.edit.text = text.c_str();
+            Sint32 chars = 0;  // (the cursor after it, by default: in characters, as an input method counts)
+            for (const char c : text) chars += (static_cast<unsigned char>(c) & 0xC0) != 0x80;
+            e.edit.start = bar == std::string::npos ? chars : std::atoi(arg.c_str() + bar + 1);
+            const size_t bar2 = bar == std::string::npos ? std::string::npos : arg.find('|', bar + 1);
+            e.edit.length = bar2 == std::string::npos ? 0 : std::atoi(arg.c_str() + bar2 + 1);
+            handle(e);
+        } else if (verb == "imedump") {  // what is being composed, and where the system was told the cursor is
+            std::fprintf(stderr, "%s\n", ime_dump().c_str());
         } else if (verb == "keyclashes") {  // each chord two commands have, or "no clashes"
             const std::string c = command_clashes();
             std::fprintf(stderr, "%s", c.empty() ? "no clashes\n" : c.c_str());
