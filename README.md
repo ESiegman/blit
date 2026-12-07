@@ -106,7 +106,7 @@ after asking you.
 
 | Workload | What blit does with it |
 |---|---|
-| [**C and C++**](#c-and-c) | CMake (with presets), Meson and make, run from the Build tab; clangd with the right compiler driver; CTest, GoogleTest, Catch2 and doctest; lldb-dap or gdb; the compiler's assembly beside the file; Clang's or GCC's static analyzer; optimisation remarks as warnings; pybind11 and nanobind bindings that jump between C++ and Python. |
+| [**C and C++**](#c-and-c) | CMake (with presets), Meson and make, run from the Build tab; clangd with the right compiler driver; CTest, GoogleTest, Catch2 and doctest; lldb-dap or gdb; the compiler's assembly beside the file; Clang's or GCC's static analyzer; optimisation remarks as warnings; macro expansion, struct layouts, who includes a header and the include tree; pybind11 and nanobind bindings that jump between C++ and Python. |
 | [**Python**](#python) | One Python per project (uv, `.venv`, conda, or one you choose) used by everything: pyright or basedpyright with Ruff, debugpy, pytest and coverage, a Python console, Jupyter notebooks run cell by cell, figures in a Plots tab, and profiles from Tachyon, py-spy, memray or cProfile. |
 | [**MATLAB**](#matlab) | MathWorks' language server; `buildtool`, Run the file and `runtests` as Build tab tasks; a MATLAB kept warm in the background so a run starts at once; figures in the Plots tab; `.mlx` and MAT-files readable. |
 | [**Verilog and SystemVerilog**](#verilog-systemverilog-and-fpgas) | slang-server with verible beside it; Icarus Verilog and Verilator, with their messages as problems; simulation dumps (VCD, FST) as waves, read at about 600 MB/s; schematics and state machines drawn from yosys; SymbiYosys formal runs, VUnit and SVUnit tests, a failing assertion opening its counterexample's waves. |
@@ -229,7 +229,8 @@ regular expressions, back-references and look-around included. Or set
 `blit.opt.editor.modal = false` and edit as in any other editor.
 
 Either way you get multiple carets (the next match, every match, a column),
-jump labels, snippets with tab stops, folding, sticky scroll, brackets
+jump labels, snippets with tab stops, an undo history kept across sessions
+(with an undo tree), a hex view, scratch tabs, folding, sticky scroll, brackets
 coloured by depth, the selection grown node by node from the syntax tree,
 soft wrap, a minimap, spell-checking of comments and strings, and a local
 history of every file, saved on every save.
