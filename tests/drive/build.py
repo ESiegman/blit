@@ -999,6 +999,12 @@ def test_run_configurations(t):
     )
     t.check("run configurations, before what the folder builds with; the first is the Run button's", run(t, r, "builddump"), 'Run: >hello plain | Make: make make all compile_commands.json')
     t.check('Debug and Profile take its program, arguments, folder and environment', run(t, r, "runconfdump"), "hello | debug: hello one 'two words' in build GREETING=hi there | profile: hello one 'two words' in build GREETING=hi there")
+    # (A program given to the Profile tab before the folder's tasks are read
+    # stays: the configuration blit chooses by itself does not replace it, as
+    # Record builds first and reads them; one chosen in the Build tab does.)
+    given = "prof:program=%s/given;prof:args=7;" % r
+    t.check("a program given to Profile stays when the tasks are read", t.once(given + "runconfdump", cwd=r)[-1], "hello | debug: hello one 'two words' in build GREETING=hi there | profile: given 7 in ")
+    t.check("one chosen in the Build tab takes its place", t.once(given + "runconfdump;buildpanel;frame;key:Home;key:Down;key:space;frame;runconfdump", cwd=r)[-1].replace(t.dir, "~"), "plain | debug: hello x y in rc | profile: hello x y in rc")
     t.check('Run: its build, then it', run(t, r, "buildrun;buildwait;builddump"), 'Run: >hello plain | Make: make make all compile_commands.json (last: 0)')
     t.check('(the build ran first)', "built" if os.access(r + "/build/hello", os.X_OK) else "missing", 'built')
     t.check('another chosen: theirs too', run(t, r, "buildrun:plain;buildwait;runconfdump"), 'plain | debug: hello x y in rc | profile: hello x y in rc')

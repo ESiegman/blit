@@ -2458,6 +2458,10 @@ void App::find_sync() {
     // (An answer to an earlier search is shown until the one asked for
     // comes, but only of the same folder.)
     if (r->index && r->index->root != f.root) return;
+    // (The answer already shown, again: the preview's reader woke this, and
+    // the rows are as they were. Made again, Search everywhere's would
+    // choose their first row, and the list turned by the wheel would turn back.)
+    if (r == f.shown) return;
     f.shown = std::move(r);
     if (f.mode == kFindAll) return Find::build_all(*this);
     const size_t n = f.count();
@@ -3099,9 +3103,12 @@ bool App::find_wheel(const SDL_MouseWheelEvent& w) {
     const i64 top = std::clamp<i64>(static_cast<i64>(f.top) + by, 0, std::max<i64>(0, n - rows));
     if (top != static_cast<i64>(f.top)) {
         f.top = static_cast<u32>(top);
-        // (The chosen row stays among the ones on show, and is not a heading.)
+        // (The chosen row stays among the ones on show, and is not a heading;
+        // in Search everywhere, it stays chosen as more rows come, as a key's
+        // move keeps it, so that the list stays where it was turned.)
         f.sel = static_cast<u32>(std::clamp<i64>(f.sel, top, top + std::max<i64>(rows, 1) - 1));
         while (f.heading(f.sel) && f.sel + 1 < n) ++f.sel;
+        f.moved_all = true;
         f.touch();
         dirty_ = true;
         Find::tried(*this);
@@ -3794,6 +3801,12 @@ std::string App::find_inks_dump() {
 // Where things stand, on one line (for the tests): what the box is for,
 // what is typed, how many rows there are, and the first few of them, the
 // chosen one marked.
+std::string App::find_scroll() const {
+    if (!find_open_) return "closed";
+    const Find& f = *find_;
+    return "top " + std::to_string(f.top) + " sel " + std::to_string(f.sel) + " of " + std::to_string(f.count());
+}
+
 std::string App::find_dump() {
     Find& f = *find_;
     static const char* const kMode[] = {"names", "text", "open", "save", "folder", "pick", "input", "ask", "commands", "file", "everywhere"};

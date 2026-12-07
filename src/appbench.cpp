@@ -1587,8 +1587,8 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", prof_dump().c_str());
         } else if (verb == "proflevels") {  // the flame graph's levels in view, of how many
             std::fprintf(stderr, "%s\n", prof_levels().c_str());
-        } else if (verb == "profnote") {  // the note in the heading of the profile in front
-            std::fprintf(stderr, "%s\n", prof_note().c_str());
+        } else if (verb == "profnote") {  // the note in the heading of the profile in front; profnote:sum, the line above it (samples, seconds, threads) as last drawn
+            std::fprintf(stderr, "%s\n", prof_note(arg == "sum").c_str());
         } else if (verb == "term") {  // a terminal (term:folder, or in the folder being worked in)
             term_open(arg);
         } else if (verb == "termwait") {  // the terminal in front shows this text (10 s at most)
@@ -2314,8 +2314,9 @@ void App::run_script(const char* script) {
         } else if (verb == "termclick") {  // termclick:TEXT, Cmd+click on that text in a terminal on show
             term_sync();
             if (!term_click_text(arg)) std::fprintf(stderr, "termclick: no \"%s\" on show\n", arg.c_str());
-        } else if (verb == "leader") {  // leader:KEYS, the leader's menu opened and those keys typed into it ("" just opens it); leader:? its keys now, to stderr
+        } else if (verb == "leader") {  // leader:KEYS, the leader's menu opened and those keys typed into it ("" just opens it); leader:? its keys now, to stderr; leader:box where its card is
             if (arg == "?") std::fprintf(stderr, "%s\n", leader_dump().c_str());
+            else if (arg == "box") std::fprintf(stderr, "%s\n", leader_dump(true).c_str());  // leader:box, where its card was last drawn, and the room beside the side panel
             else leader_press(arg == "SPC" ? std::string(" ") : arg);
         } else if (verb == "leadercheck") {  // the leader's commands the command search does not have
             const std::string bad = leader_check();
@@ -2326,6 +2327,8 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", lab_allows(arg) ? "yes" : "no");
         } else if (verb == "zoomdump") {  // each split's own text size (+N points, its size, its cell) and the sizes kept (appzoom.cpp)
             std::fprintf(stderr, "%s\n", zoom_dump().c_str());
+        } else if (verb == "uicut") {  // the chrome's text the last frame cut short with an ellipsis, as it was given (" | " between), or "none cut"
+            std::fprintf(stderr, "%s\n", ui_cut_dump().c_str());
         } else if (verb == "layoutdump") {  // where the frame's parts are, in window coordinates, a line each
             std::fprintf(stderr, "%s\n", layout_dump().c_str());
         } else if (verb == "studiodump") {  // what the toolbar shows, to stderr
@@ -2333,6 +2336,8 @@ void App::run_script(const char* script) {
         } else if (verb == "serialdock") {  // serialdock: the Serial button's docked picker shown or hidden; serialdock:? what it shows, to stderr
             if (arg == "?") std::fprintf(stderr, "%s\n", serial_dock_dump().c_str());
             else serial_dock_show(!serial_dock_on());
+        } else if (verb == "outlinewait") {  // the right strip's Outline has the file in front's symbols as its text is now, asked and answered, the cursor's marked (10 s at most)
+            if (!settle_until([&] { return right_outline_ready(); }, 10'000)) std::fprintf(stderr, "outlinewait: still waiting\n");
         } else if (verb == "right") {  // right:outline|history|messages, the right strip's tool window shown or hidden; right:? what it shows, to stderr
             if (arg == "?") std::fprintf(stderr, "%s\n", right_dump().c_str());
             else if (arg.starts_with("fold:")) right_fold_named(arg.substr(5));  // right:fold:NAME, that symbol of the outline folded or opened
@@ -2437,6 +2442,8 @@ void App::run_script(const char* script) {
             find_settle();
             frame();
             std::fprintf(stderr, "%s\n", find_edge_dump().c_str());
+        } else if (verb == "findscroll") {  // the box's list as it is turned: "top T sel S of N", rows counted from 0 (no settling: what is on show now)
+            std::fprintf(stderr, "%s\n", find_scroll().c_str());
         } else if (verb == "findheading") {  // what the box says it lists ("References (4)"), or closed
             find_settle();
             std::fprintf(stderr, "%s\n", find_heading().c_str());

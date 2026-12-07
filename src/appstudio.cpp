@@ -351,8 +351,8 @@ void App::ui_view_layout(FrameDesc& fd, const TextView& v) {
 // cell's column, and taken out of the cells, which keep their backgrounds,
 // what is chosen and under the mouse. Columns stay where the grid has them,
 // so lists and tables line up as they did. What is code stays in the code
-// font: rows flagged so, the syntax inks, box drawing, icons of the font's
-// own, and anything that is not one character a cell.
+// font: rows flagged so, the syntax inks, box drawing and geometric shapes,
+// icons of the font's own, and anything that is not one character a cell.
 void App::ui_cells(FrameDesc& fd) {
     Studio& s = *studio_;
     if (!s.ui.ok() || !font_ || !studio_on()) return;
@@ -393,7 +393,9 @@ void App::ui_cells(FrameDesc& fd) {
             const u32 sc = font.slot_char(cell);
             if (sc & Font::kRightHalf) return kHalf;
             const u32 cp = sc & 0x1FFFFF;
-            if (!cp || cp < 0x20 || (cp >= 0x2500 && cp <= 0x259F) || (cp >= 0x2800 && cp <= 0x28FF) || (cp >= 0xE000 && cp <= 0xF8FF) || cp >= 0xF0000) return 0;
+            // (Box drawing and the geometric shapes beside it: a graph's
+            // lines and its commits' dots, a cell each, side by side.)
+            if (!cp || cp < 0x20 || (cp >= 0x2500 && cp <= 0x25FF) || (cp >= 0x2800 && cp <= 0x28FF) || (cp >= 0xE000 && cp <= 0xF8FF) || cp >= 0xF0000) return 0;
             *bold = ((sc >> 21) & Font::kBold) != 0;
             return cp;
         };
@@ -1376,6 +1378,13 @@ std::string App::studio_dump() {
 // split (its box, where its text starts, its tab bar and the middle of
 // each tab, its "+", and its minimap if it has one; "*" before the split
 // with the keyboard).
+std::string App::ui_cut_dump() {
+    std::string out;
+    if (ui_)
+        for (const std::string& t : ui_->cut()) out += (out.empty() ? "" : " | ") + t;
+    return out.empty() ? "none cut" : out;
+}
+
 std::string App::layout_dump() {
     auto w = [&](int px) { return std::to_string(static_cast<int>(std::lround(px / density_))); };
     std::string out = "window " + w(px_w_) + "x" + w(px_h_) + " | toolbar 0-" + w(toolbar_px()) + " | strip 0-" + w(strip_px()) + " | right " + w(px_w_ - right_px()) + "-" + w(px_w_) +

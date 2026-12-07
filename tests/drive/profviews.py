@@ -275,6 +275,11 @@ def test_python_profiles(t):
     got = whole(t, "profopen:%s;frame;profdump;key:b;frame;profdump" % t.path("work.prof")).split(" ;; ")
     t.check("cProfile's: the call tree made from its callers, the time where it was spent", got[0], "1 profiles; work.prof by cProfile, 1 thread, over 10%: parse@work.py; tab: zoom all")
     t.check("and bottom-up, parse's own time first", re.sub(r"=[0-9.]*%.*", "", got[1]), "1 profiles; work.prof by cProfile, 1 thread, over 10%: parse@work.py; tab: zoom all, bottom-up: parse")
+    # (Its heading: the seconds the calls took, not none: cProfile keeps no
+    # samples' times, so they are what its roots took.)
+    sum = t.once("profopen:%s;frame;frame;profnote:sum" % t.path("work.prof"))[-1]
+    secs = re.search(r" · ([0-9.]+) m?s · ", sum)
+    t.check("cProfile's heading: the time it ran, not 0.00 s (%s)" % sum, secs is not None and float(secs.group(1)) > 0, True)
     # A module run by cProfile (python -m cProfile -m): its top, exec, is
     # called only from a cycle it is in (runpy's), and is still the root.
     t.write("pkg/__init__.py", "")
@@ -290,6 +295,9 @@ def test_python_profiles(t):
     t.check("line_profiler's: each line's time and how often it ran, as labels on its lines (a function's on its first line)", got,
             "1 profiles; run.lprof by line_profiler, 1 thread, over 10%: parse@work.py; tab: zoom all ;; "
             "1 profiles; run.lprof by line_profiler, 1 thread, over 10%: parse@work.py; times on lines 1F 3Lx5010 4Lx5000 8F 9Lx1")
+    sum = t.once("profopen:%s;frame;frame;profnote:sum" % t.path("run.lprof"))[-1]
+    secs = re.search(r" · ([0-9.]+) m?s · ", sum)
+    t.check("line_profiler's heading: its time too (%s)" % sum, secs is not None and float(secs.group(1)) > 0, True)
     sc = t.write("scalene-profile.json", scalene(work))
     t.check("Scalene's JSON: its stacks, Python's time and native time together", whole(t, "profopen:%s;frame;profdump;key:b;frame;profdump" % sc),
             "1 profiles; work.py by Scalene, 1 thread, over 10%: parse@work.py; tab: zoom all ;; 1 profiles; work.py by Scalene, 1 thread, over 10%: parse@work.py; tab: zoom all, bottom-up: parse=100%")

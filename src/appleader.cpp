@@ -645,6 +645,7 @@ struct App::LeaderUi {
     std::string prefix;
     u64 prefix_ns = 0;
     bool prefix_shown = false;
+    int box[4] = {};  // (the tests: where the card was last drawn, x y w h in px)
 };
 
 namespace {
@@ -830,9 +831,14 @@ void App::leader_press(const std::string& keys) {
     }
 }
 
-std::string App::leader_dump() {
+std::string App::leader_dump(bool want_box) {
     std::string out;
     if (!leader_open()) return "closed";
+    if (want_box) {  // (where the card was drawn, beside what: in points)
+        auto p = [&](int px) { return std::to_string(static_cast<int>(std::lround(px / density_))); };
+        const int* b = leader_->box;
+        return "card " + p(b[0]) + "-" + p(b[0] + b[2]) + " | room " + p(chrome_left()) + "-" + p(px_w_ - right_px()) + " | window " + p(px_w_);
+    }
     tree_sync(*this);
     const std::string lc = leader_char(cfg_.leader);
     out = key_name(lc.empty() ? std::string("\\") : lc) + leader_->path + ":";
@@ -933,14 +939,19 @@ void App::leader_layout(int w, int h, FrameDesc& fd) {
     label_w = std::min(label_w, pt(190));
     const int cap_w = std::max(pt(22), key_w + pt(12));
     const int col_w = cap_w + pt(10) + label_w + pt(22);
-    const int most = std::min(w - pt(80), pt(1180)) - 2 * pad;
+    // (As many columns as the room beside the side panel and the right
+    // strip takes, not the window's: the card is centred in that room and
+    // never runs past either side of it, nor past the window.)
+    const int left = chrome_left(), right = w - right_px();
+    const int room = std::max(right - left, pt(200));
+    const int most = std::min(room - pt(80), pt(1180)) - 2 * pad;
     const int ncol = std::clamp(most / std::max(1, col_w), 1, 6);
     const int nrow = std::max(1, static_cast<int>((rows.size() + static_cast<size_t>(ncol) - 1) / static_cast<size_t>(ncol)));
-    const int card_w = std::max(pt(420), ncol * col_w - pt(22) + 2 * pad);
+    const int card_w = std::min(std::max(pt(420), ncol * col_w - pt(22) + 2 * pad), std::max(room - pt(16), pt(200)));
     const int head_h = pt(30), foot_h = pt(26);
     const int card_h = pad + head_h + pt(12) + nrow * row_h + pt(10) + foot_h + pt(12);
-    const int left = chrome_left(), right = w - right_px();
-    const int x0 = std::max(0, left + (right - left - card_w) / 2), y0 = std::max(toolbar_px(), h - status_px() - vim_px() - card_h - pt(14));
+    const int x0 = std::clamp(left + (right - left - card_w) / 2, 0, std::max(0, w - card_w)), y0 = std::max(toolbar_px(), h - status_px() - vim_px() - card_h - pt(14));
+    u.box[0] = x0, u.box[1] = y0, u.box[2] = card_w, u.box[3] = card_h;
 
     static constexpr u32 kNone = 0;
     Popup& p = fd.popups[fd.popup_count++];

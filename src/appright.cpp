@@ -234,12 +234,7 @@ void App::right_tick() {
         if (rev != r.seen_rev || d.id != r.doc) r.seen_rev = rev, r.change_ns = d.id != r.doc ? 0 : now;
         const bool server_now = r.from == "the syntax tree" && lsp_.ready() && lsp_doc_ == pane_->doc && lsp_.can_outline();  // (its server has come up since)
         if (!r.waiting && (d.id != r.doc || rev != r.rev || server_now) && now >= r.change_ns + kAskAfterNs) right_outline_ask();
-        // The symbol the cursor is in: the last one whose line starts before it.
-        const u64 at = d.ed.cursor(), size = d.ed.buf.size();
-        int cur = -1;
-        for (size_t i = 0; i < r.syms.size(); ++i)
-            if (r.syms[i].offset != ~0ull && d.ed.buf.line_start(d.ed.buf.line_of(std::min(r.syms[i].offset, size))) <= at) cur = static_cast<int>(i);
-        if (cur != r.cur) r.cur = cur, dirty_ = true;
+        if (const int cur = right_cursor_symbol(); cur != r.cur) r.cur = cur, dirty_ = true;
     }
     if (r.tool == kRightHistory && texty(d) && (d.id != r.hist_doc || now >= r.hist_ns + 2'000'000'000ull)) {
         const size_t had = r.hist.size();
@@ -253,6 +248,26 @@ void App::right_tick() {
         r.seen = script_->messages.size();
         dirty_ = true;
     }
+}
+
+// The symbol the cursor is in: the last one whose line starts before it.
+int App::right_cursor_symbol() const {
+    const RightUi& r = *right_;
+    const Doc& d = *pane_->doc;
+    const u64 at = d.ed.cursor(), size = d.ed.buf.size();
+    int cur = -1;
+    for (size_t i = 0; i < r.syms.size(); ++i)
+        if (r.syms[i].offset != ~0ull && d.ed.buf.line_start(d.ed.buf.line_of(std::min(r.syms[i].offset, size))) <= at) cur = static_cast<int>(i);
+    return cur;
+}
+
+// (The tests: the Outline on show has the file in front's symbols as its
+// text is now, asked and answered, and marks the cursor's.)
+bool App::right_outline_ready() const {
+    if (!right_ || right_->tool != kRightOutline || !pane_->doc) return false;
+    const RightUi& r = *right_;
+    const Doc& d = *pane_->doc;
+    return !r.waiting && r.doc == d.id && r.asked_doc == d.id && r.rev == d.ed.revision() && (!r.syms.empty() || !r.from.empty()) && r.cur == right_cursor_symbol();
 }
 
 int App::right_wait_ms() const {
