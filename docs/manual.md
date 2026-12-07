@@ -9820,8 +9820,14 @@ from the byte at the cursor on; `packed` and `big` before the brace
 lay it out without padding or read it big-endian. The fields' types are
 C's and `<stdint.h>`'s (`uint32_t`, `u32`, `int16_t`, `float`, `double`,
 `char`, arrays of them, pointers as 8 bytes); a struct with a field of
-another struct's type, or an enum's, is refused, naming the type. The list
-is in a tab of its own rather than over the bytes.
+another struct's type, or an enum's, is refused, naming the type. The
+fields are drawn over the bytes too: each field's hex digits and its
+characters in the text column in an ink of their own, the fields taking
+turns, every other one on a tint, so where one ends and the next starts
+is seen; and after each row, beside it, the fields that start on that row
+with their values (`magic=0x7f454c46  version=2`), in the same inks. They
+follow the bytes as they are typed over. "Take the struct off the bytes"
+stops drawing it; laying another moves it to the cursor's byte.
 
 ### Numbers and the calculator
 

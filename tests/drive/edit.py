@@ -469,6 +469,14 @@ def test_hex_view(t):
     t.write("hdr.h", "struct hdr {\n    uint32_t magic;\n    uint16_t a;\n};\n")
     out = not_told(t.once("frame;command:Open the file as hex;frame;command:Lay a C struct over the bytes\u2026;text:hdr big;key:Return;frame;command:Go to the split on the right;lsptext", t.path("b.bin"), size="1000x600"))
     t.check("a struct over the bytes (found in the project), in a tab beside", out[-1] if out else "", "struct hdr at 0x0 (8 bytes, big-endian) / +0x0000  uint32_t  magic  0xff454c46 (4282731590) / +0x0004  uint16_t  a      0x0000 (0)")
+    # And drawn over the bytes: each field's digits and characters in its
+    # ink, every other one on a tint, its value after the row it starts on;
+    # following a digit typed over. (A field across two rows: on both.)
+    t.write("rec.h", "struct rec {\n    uint8_t tag;\n    uint16_t n;\n    uint8_t pad[12];\n    uint32_t tail;\n} __attribute__((packed));\n")
+    out = not_told(t.once("frame;command:Open the file as hex;frame;command:Lay a C struct over the bytes\u2026;text:rec;key:Return;frame;hexoverlay;vim:11|r0;hexoverlay;command:Take the struct off the bytes;hexoverlay", t.path("b.bin"), size="1400x600", env={"BLIT_INIT": t.path("vim.lua")}))
+    t.check("the fields over the bytes, beside the rows, as typed over, and taken off", " / ".join(out[-3:]),
+            "1: 1@10-12* 2@13-18 1@19-55* 2@56-58 1@61-62* 2@62-64 1@64-76* 2@76-77 :: tag=0xff  n=0x4c45  pad={0x46, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, \u2026}  tail=0x41000000 | 2: 2@10-18 2@61-64 / "
+            "1: 1@10-12* 2@13-18 1@19-55* 2@56-58 1@61-62* 2@62-64 1@64-76* 2@76-77 :: tag=0x0f  n=0x4c45  pad={0x46, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, \u2026}  tail=0x41000000 | 2: 2@10-18 2@61-64 / no struct laid over it")
 
 
 def test_scratch_kept(t):

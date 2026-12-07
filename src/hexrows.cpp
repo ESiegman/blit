@@ -141,9 +141,17 @@ std::string_view struct_find(std::string_view text, std::string_view name) {
         size_t after = at + name.size();
         while (after < text.size() && std::isspace(static_cast<u8>(text[after]))) ++after;
         if (text.substr(a, b - a) == "struct" && after < text.size() && text[after] == '{') {
-            const size_t end = text.find("};", after);
-            if (end == std::string_view::npos) continue;
-            return text.substr(a, end + 2 - a);
+            // (to its closing brace, and the ";" after what may follow it: "} __attribute__((packed));")
+            int depth = 0;
+            size_t close = after;
+            for (; close < text.size(); ++close) {
+                if (text[close] == '{') ++depth;
+                else if (text[close] == '}' && --depth == 0) break;
+            }
+            if (close >= text.size()) continue;
+            const size_t end = text.find(';', close);
+            if (end == std::string_view::npos || end - close > 120) continue;
+            return text.substr(a, end + 1 - a);
         }
         // "typedef struct [tag] { ... } NAME;"
         if (b > 0 && text[b - 1] == '}' && after < text.size() && text[after] == ';') {

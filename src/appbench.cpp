@@ -1704,6 +1704,9 @@ void App::run_script(const char* script) {
         } else if (verb == "isaprogram") {  // isaprogram:PATH[@ARCH], "Show a program's GPU code" on it
             const size_t at = arg.rfind('@');
             isa_binary_open(full_path(at == std::string::npos ? arg : arg.substr(0, at)), at == std::string::npos ? std::string() : arg.substr(at + 1));
+        } else if (verb == "hexoverlay") {  // the struct drawn over the hex view in front: each row's fields (ink@columns, * on a tint), and the note after it
+            frame();
+            std::fprintf(stderr, "%s\n", hex_overlay_dump().c_str());
         } else if (verb == "asmdump") {  // once a file's assembly is made: its lines (from 1) of the file's cursor line, as "line: lines"; asmdump:grep:TEXT, the tab's first line with TEXT in it; asmdump:columns, a comparison's columns
             for (const u64 until = now_ns() + 60'000'000'000ull; asm_dump(arg == "columns" ? arg : std::string()) == "asking" && now_ns() < until;) {
                 loop_once(5);

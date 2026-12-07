@@ -1621,6 +1621,9 @@ private:
     bool hex_save(Doc& d, std::string* err);
     void hex_goto();
     void hex_struct(const std::string& spec);
+    void hex_unlay();  // the struct no longer drawn over the bytes
+    void hex_marks(FrameDesc& fd);
+    std::string hex_overlay_dump();
     // Scratch tabs kept through a quit (appscratch.cpp).
     std::string scratch_dir() const;
     bool scratch_kept(const Doc& d) const;  // (an untitled tab with text: kept at quit, not asked about)

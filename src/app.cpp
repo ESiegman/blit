@@ -1860,6 +1860,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     share_marks(fd);  // the others in a shared session: their cursors, selections and names
     snippet_marks(fd);  // a snippet's stops still to come
     asm_marks(fd);      // the lines of a file and of its assembly that go together
+    hex_marks(fd);      // a struct's fields over a hex view's bytes
     nb_marks(fd);       // a notebook's saved outputs
     lens_marks(fd);     // how many references each definition on show has
     pr_marks(fd);       // a pull request's comments, after their lines

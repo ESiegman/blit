@@ -520,6 +520,7 @@ void App::commands_create() {
     own("Open the file as hex", {}, [this] { hex_open({}); });
     own("Go to an offset in the hex view\xE2\x80\xA6", {}, [this] { hex_goto(); });
     own("Lay a C struct over the bytes\xE2\x80\xA6", {}, [this] { hex_struct({}); });
+    own("Take the struct off the bytes", {}, [this] { hex_unlay(); });
     own("Change the encoding\xE2\x80\xA6", {}, [this] { encoding_pick(); });
     own("Change the line endings\xE2\x80\xA6", {}, [this] { status_pick(1); });
     own("New scratch tab", {}, [this] { tab_new(); });
