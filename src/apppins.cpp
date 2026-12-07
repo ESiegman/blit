@@ -80,17 +80,52 @@ struct App::PinsUi {
 
 void App::pins_show() {
     if (hdl_wait_far([this] { pins_show(); })) return;
+    std::string why;
+    if (!pins_prepare(&why)) return notify(why, 1);
+    PinsUi& u = *pinsui_;
+    if (u.doc && find_doc(u.doc)) {
+        Pane* p = nullptr;
+        size_t at = 0;
+        find_doc(u.doc, &p, &at);
+        focus_pane(p);
+        tab_show(at);
+    } else {
+        Doc* d = debug_tab(u.doc, "Pins");
+        d->no_numbers = true;
+    }
+    pins_read_all();
+    if (u.package.empty() && !u.part.empty() && !u.fetched.contains(u.part)) pins_fetch(u.part);
+    pins_fill(-1);
+}
+
+// A constraint file opened or saved (an .xdc, .sdc, .pcf...): the checks
+// made again, in the Problems tab (and the Pins tab, if it is open), as
+// "Show the pins" makes them. A working folder on this machine's alone
+// (another's are looked through when the Pins tab is shown).
+void App::pins_saved(const std::string& path) {
+    if (!pins_constraint_file(path)) return;
+    const std::string* root = panel_root();
+    if (!root || is_remote(*root) || !full_path(path).starts_with(*root + "/")) return;
+    std::string why;
+    if (!pins_prepare(&why)) return;
+    pins_read_all();
+    if (find_doc(pinsui_->doc)) pins_fill(-1);
+}
+
+// The top, the constraint files and the part, looked for under the
+// working folder. False (and why) where there is no design to check.
+bool App::pins_prepare(std::string* why) {
     if (!pinsui_) pinsui_ = std::make_shared<PinsUi>();
     PinsUi& u = *pinsui_;
     const std::string* root = panel_root();
-    if (!root) return notify("Open a folder first", 1);
+    if (!root) return *why = "Open a folder first", false;
     u.root = *root;
     const std::shared_ptr<const HdlIndex> ix = hdl_index_now();
-    if (!ix || ix->modules.empty()) return notify("No Verilog sources found: no file list (files.f) in the working folder", 1);
+    if (!ix || ix->modules.empty()) return *why = "No Verilog sources found: no file list (files.f) in the working folder", false;
     std::string list;
     const std::shared_ptr<const FileList> fl = hdl_project_list(&list);
     u.top = fl && !fl->top.empty() ? fl->top : !ix->tops.empty() ? ix->tops.front() : ix->modules.begin()->first;
-    if (!ix->modules.contains(u.top)) return notify("The top, " + u.top + ", is not in the sources", 1);
+    if (!ix->modules.contains(u.top)) return *why = "The top, " + u.top + ", is not in the sources", false;
     // (the constraint files, and the part, under the working folder)
     std::vector<SimDump> found, parts;
     std::string host, there;
@@ -112,19 +147,7 @@ void App::pins_show() {
         for (size_t k = 0; k < parts.size() && u.part.empty() && k < 32; ++k)
             if (fs_read(u.root + "/" + parts[k].path, &text, 4u << 20)) u.part = part_in(text);
     }
-    if (u.doc && find_doc(u.doc)) {
-        Pane* p = nullptr;
-        size_t at = 0;
-        find_doc(u.doc, &p, &at);
-        focus_pane(p);
-        tab_show(at);
-    } else {
-        Doc* d = debug_tab(u.doc, "Pins");
-        d->no_numbers = true;
-    }
-    pins_read_all();
-    if (u.package.empty() && !u.part.empty() && !u.fetched.contains(u.part)) pins_fetch(u.part);
-    pins_fill(-1);
+    return true;
 }
 
 // A 7-series part's package_pins.csv from prjxray-db, into blit's cache
@@ -529,6 +552,104 @@ std::string App::pintab_dump() {
     std::string t = d->title + " | " + d->ed.buf.text(0, d->ed.buf.size());
     for (size_t at = 0; (at = t.find('\n', at)) != std::string::npos;) t.replace(at, 1, " | ");
     return t;
+}
+
+// ---------------------------------------------------------------- XDC and the RTL
+
+namespace {
+
+bool xdc_path(const std::string& p) { return p.ends_with(".xdc") || p.ends_with(".sdc"); }
+
+}  // namespace
+
+// The design's top module (the file list's --top, else the first module
+// none instantiates), for a constraint file's names; null if there is none.
+const HdlModule* App::xdc_top(std::shared_ptr<const HdlIndex>* keep) {
+    *keep = hdl_index_now();
+    if (!*keep || (*keep)->modules.empty()) return nullptr;
+    const std::shared_ptr<const FileList> fl = hdl_project_list();
+    const std::string top = fl && !fl->top.empty() ? fl->top : !(*keep)->tops.empty() ? (*keep)->tops.front() : std::string();
+    const auto it = (*keep)->modules.find(top);
+    return it == (*keep)->modules.end() ? nullptr : &it->second;
+}
+
+// The top's port named at `off` in an XDC or SDC file (`sw` in `[get_ports
+// {sw[3]}]`): what it is, a line each (its declaration as its source has
+// it; where), and its place. False where the word there is no port of the top.
+bool App::xdc_port_info(u64 off, std::vector<std::string>* lines, HdlPlace* at) {
+    const Doc* d = pane_->doc;
+    if (!d || !xdc_path(d->ed.path)) return false;
+    const Buffer& b = d->ed.buf;
+    const u64 line = b.line_of(std::min<u64>(off, b.size())), start = b.line_start(line);
+    const std::string text = b.text(start, std::min<u64>(d->ed.line_end(line) - start, 4000));
+    const size_t c = static_cast<size_t>(std::min<u64>(off - start, text.size()));
+    auto ident = [](char x) { return std::isalnum(static_cast<unsigned char>(x)) || x == '_'; };
+    size_t w0 = c, w1 = c;
+    while (w0 > 0 && ident(text[w0 - 1])) --w0;
+    while (w1 < text.size() && ident(text[w1])) ++w1;
+    if (w1 == w0) return false;
+    const std::string word = text.substr(w0, w1 - w0);
+    std::shared_ptr<const HdlIndex> keep;
+    const HdlModule* top = xdc_top(&keep);
+    if (!top) return false;
+    const auto p = std::ranges::find(top->ports, word, &HdlPort::name);
+    if (p == top->ports.end()) return false;
+    const auto s = top->signals.find(word);
+    const HdlPlace place = s != top->signals.end() ? s->second : top->at;
+    if (at) *at = place;
+    if (lines) {
+        lines->push_back(p->dir + (p->type.empty() ? "" : " " + p->type) + (p->range.empty() ? "" : " " + p->range) + " " + p->name + "  (a port of " + top->name + ")");
+        std::string src;
+        if (hdl_text(place.file, &src)) {
+            size_t ls = 0;
+            for (u32 l = 1; l < place.line && ls != std::string::npos; ++l) ls = src.find('\n', ls) == std::string::npos ? std::string::npos : src.find('\n', ls) + 1;
+            if (ls != std::string::npos) {
+                std::string decl = src.substr(ls, src.find('\n', ls) - ls);
+                decl.erase(0, decl.find_first_not_of(" \t") == std::string::npos ? decl.size() : decl.find_first_not_of(" \t"));
+                if (!decl.empty()) lines->push_back(decl);
+            }
+        }
+        lines->push_back(place.file.substr(place.file.rfind('/') + 1) + ":" + std::to_string(place.line));
+    }
+    return true;
+}
+
+// "Go to the port's declaration" (and gd in an XDC file with no server):
+// the top's port named at the cursor, in its source.
+bool App::xdc_goto_port(bool say) {
+    HdlPlace at;
+    if (!xdc_port_info(pane_->doc->ed.cursor(), nullptr, &at)) {
+        if (say) notify("The cursor is on no port of the design's top", 1);
+        return false;
+    }
+    jump_record();
+    return go_to_place(at.file, at.line, at.col);
+}
+
+// What an XDC or SDC file completes with, where no server completes it:
+// the top's ports, then the constraint commands, properties and values
+// Vivado's XDC has.
+void App::xdc_items(std::vector<CompletionItem>* out) {
+    if (!pane_->doc || !xdc_path(pane_->doc->ed.path)) return;
+    auto item = [&](const std::string& label, const std::string& detail, u8 kind) {
+        CompletionItem it;
+        it.label = it.filter = it.insert = label;
+        it.detail = detail;
+        it.kind = kind;
+        out->push_back(std::move(it));
+    };
+    std::shared_ptr<const HdlIndex> keep;
+    if (const HdlModule* top = xdc_top(&keep))
+        for (const HdlPort& p : top->ports) item(p.name, p.dir + (p.range.empty() ? "" : " " + p.range) + " \xC2\xB7 " + top->name, 5);  // (Field)
+    for (const char* c : {"set_property", "create_clock", "create_generated_clock", "get_ports", "get_pins", "get_nets", "get_cells", "get_clocks", "current_design",
+                          "set_input_delay", "set_output_delay", "set_false_path", "set_max_delay", "set_min_delay", "set_multicycle_path", "set_clock_groups",
+                          "set_input_jitter", "set_clock_uncertainty", "set_case_analysis", "all_inputs", "all_outputs", "all_clocks"})
+        item(c, "XDC command", 3);  // (Function)
+    for (const char* c : {"PACKAGE_PIN", "IOSTANDARD", "DRIVE", "SLEW", "PULLUP", "PULLDOWN", "PULLTYPE", "IN_TERM", "DIFF_TERM", "IOB", "CLOCK_DEDICATED_ROUTE",
+                          "MARK_DEBUG", "ASYNC_REG", "CONFIG_VOLTAGE", "CFGBVS", "CONFIG_MODE", "BITSTREAM.GENERAL.COMPRESS", "BITSTREAM.CONFIG.CONFIGRATE"})
+        item(c, "property", 10);  // (Property)
+    for (const char* c : {"LVCMOS33", "LVCMOS25", "LVCMOS18", "LVCMOS15", "LVCMOS12", "LVTTL", "SSTL15", "SSTL135", "LVDS_25", "TMDS_33", "DIFF_SSTL15", "FAST", "SLOW", "VCCO", "SPIx4"})
+        item(c, "value", 12);  // (Value)
 }
 
 }  // namespace blit

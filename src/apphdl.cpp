@@ -97,6 +97,7 @@ bool is_file_list_path(std::string_view path) { return path.ends_with(".f") || p
 
 void App::hdl_list_check(const std::string& path) {
     if (path.ends_with(".sv") || path.ends_with(".v")) return hdl_source_check(path);  // (a source: apphdlcheck.cpp)
+    if (path.ends_with(".xdc") || path.ends_with(".sdc") || path.ends_with(".pcf")) return pins_saved(path);  // (constraints: the pins' checks, apppins.cpp)
     if (!is_file_list_path(path)) return;
     if (!hdl_) hdl_ = std::make_shared<HdlUi>();
     const std::string full = full_path(path);

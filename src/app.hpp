@@ -53,6 +53,8 @@ struct ComputeModel;
 struct HistoryEntry;  // history.hpp
 struct FileList;
 struct HdlIndex;
+struct HdlModule;
+struct HdlPlace;
 struct SchView;
 struct TclEvent;
 struct MatlabSaid;  // (matlabsession.hpp)
@@ -3903,6 +3905,14 @@ private:
     struct PinsUi;
     std::shared_ptr<PinsUi> pinsui_;
     void pins_show();
+    bool pins_prepare(std::string* why);
+    void pins_saved(const std::string& path);  // (a constraint file opened or saved: the checks again)
+    // An XDC file's names and the RTL (apppins.cpp): the top's port at an
+    // offset (its hover's lines, its place), gd to it, its completions.
+    const HdlModule* xdc_top(std::shared_ptr<const HdlIndex>* keep);
+    bool xdc_port_info(u64 off, std::vector<std::string>* lines, HdlPlace* at);
+    bool xdc_goto_port(bool say);
+    void xdc_items(std::vector<CompletionItem>* out);
     void pins_read_all();
     void pins_fill(i64 line);
     bool pins_ball_here(u32* row, u32* col);

@@ -431,6 +431,7 @@ void App::commands_create() {
     own("Insert an instance of a module\xE2\x80\xA6", {}, [this] { hdl_insert_instance(); });
     own("Connect the instance's ports to same-named signals", {}, [this] { hdl_connect_ports(false); });
     own("Add the instance's missing ports", {}, [this] { hdl_connect_ports(true); });
+    own("Go to the port's declaration in the RTL", {}, [this] { xdc_goto_port(true); });
     own("Mark the signal for debug", {}, [this] { hdl_mark_debug(); });
     own("Set up an ILA for the signals marked for debug\xE2\x80\xA6", {}, [this] { hdl_ila_setup(); });
     own("Run this testbench", {}, [this] { hdl_run_testbench(); });

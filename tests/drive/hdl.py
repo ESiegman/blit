@@ -1258,3 +1258,25 @@ def test_testbench_written(t):
     ):
         t.check("the testbench: " + what, part in tb, True)
     t.check("added to the file list", open(p + "/files.f").read(), "rtl/fifo.sv\ntb/fifo_tb.sv\n")
+
+
+def test_xdc_and_the_rtl(t):
+    # An XDC file against the top: its checks as it is saved (a name no
+    # port has, a port with a pin but no IOSTANDARD, one with no pin); the
+    # hover on a port's name its declaration; gd to it in the RTL; the
+    # top's ports, then XDC's commands, completed.
+    t.init(INIT + "blit.opt.editor.modal = true\n")
+    t.write("x/top.sv", PINS_TOP)
+    t.write("x/files.f", "top.sv\n")
+    t.write("x/top.xdc", "set_property -dict { PACKAGE_PIN W5 IOSTANDARD LVCMOS33 } [get_ports clk]\nset_property PACKAGE_PIN U16 [get_ports {led[0]}]\n"
+            "set_property PACKAGE_PIN V17 [get_ports {sws[0]}]\n")
+    p = t.path("x")
+    got = run(t, "workdir:%s;frame;vim::w<CR>;frame;problemsdump" % p, p + "/top.xdc", cwd=p)
+    for what in ("W 2 led[0] has no I/O standard (IOSTANDARD): write_bitstream stops", "E 3 sws[0] is not a port of top", "W 1:40 btn has no pin"):
+        t.check("XDC: the check " + what, what in got, True)
+    got = run(t, "workdir:%s;frame;vim:2G$F{l;vim:K;frame;hoverdump:text" % p, p + "/top.xdc", cwd=p)
+    t.check("XDC: the hover on a port: its declaration", got.split(" ;; ")[-1], "output [3:0] led  (a port of top) / module top (input wire clk, input wire btn, input wire [1:0] sw, output wire [3:0] led); / top.sv:1")
+    got = run(t, "workdir:%s;frame;vim:1G$Fc;vim:gd;frame;statusdump" % p, p + "/top.xdc", cwd=p)
+    t.check("XDC: gd on a port: its declaration in the RTL", re.search(r"top\.sv \|.* Ln 1, Col 24", got.split(" ;; ")[-1]) is not None, True)
+    got = run(t, "workdir:%s;frame;vim:Go;text:set_property PACKAGE_PIN W4 [get_ports bt;key:ctrl+space;frame;compdump" % p, p + "/top.xdc", cwd=p)
+    t.check("XDC: the top's ports completed", got.split(" ;; ")[-1].startswith("btn"), True)

@@ -9855,9 +9855,20 @@ and `ldc_set_port`, Gowin's `IO_LOC` and `IO_PORT`, Quartus's
 `set_location_assignment` and `IO_STANDARD`.
 
 Under the ports come the checks, which are in the Problems tab too: a name
-the constraints use that no port of the top has, a port with no pin, two
-ports on one pin, a pin the package does not have or that is not a user
-I/O, and two I/O standards in one bank that need different voltages.
+the constraints use that no port of the top has, a port with no pin, a
+port an XDC file gives a pin but no I/O standard (`write_bitstream` stops
+at that, as `NSTD-1`), two ports on one pin, a pin the package does not
+have or that is not a user I/O, and two I/O standards in one bank that
+need different voltages. They are made again each time a constraint file
+in the working folder is saved, whether the Pins tab is open or not.
+
+**XDC files and the RTL.** In an `.xdc` or `.sdc` file, the top's ports
+complete first (with their direction and range), then XDC's commands
+(`set_property`, `create_clock`, `get_ports`...), properties
+(`PACKAGE_PIN`, `IOSTANDARD`, `SLEW`...) and values (`LVCMOS33`...). The
+hover (`K`, Cmd+I) on a port's name says its declaration as the source
+writes it and where; `gd`, or **Go to the port's declaration in the RTL**
+(`\ h v g`), goes there.
 
 The part is the one the project names (in a Vivado project, a Tcl script,
 a Makefile or a task). Its package is drawn under the checks: a BGA's
