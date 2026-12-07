@@ -15,6 +15,7 @@ import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 
@@ -72,7 +73,8 @@ def setup(t):
     shutil.copy(os.path.join(t.here, "fake-matlab.sh"), t.path("MATLAB/R2099a/bin/matlab"))
     os.chmod(t.path("MATLAB/R2099a/bin/matlab"), 0o755)
     os.symlink(t.path("MATLAB/R2099a/bin/matlab"), t.path("bin/matlab"))
-    t.env.update({"HOME": t.path("home"), "XDG_DATA_HOME": t.path("data"), "PATH": t.path("bin") + ":/usr/bin:/bin", "FAKE_MATLAB_LOG": t.path("matlab.log")})
+    t.env.update({"HOME": t.path("home"), "XDG_DATA_HOME": t.path("data"), "PATH": t.path("bin") + ":/usr/bin:/bin", "FAKE_MATLAB_LOG": t.path("matlab.log"),
+                  "FAKE_MATLAB_PY": os.path.join(t.here, "fake-matlab-session.py")})
 
 
 def project(t):
@@ -272,7 +274,7 @@ def test_kept_running(t):
     setup(t)
     P = project(t)
     os.makedirs(t.path("none"), exist_ok=True)
-    kept = {"BLIT_MATLAB_SESSION": None, "BLIT_MATLAB_IDLE_MS": "300", "FAKE_MATLAB_START": "1"}
+    kept = {"BLIT_MATLAB_SESSION": None, "BLIT_MATLAB_IDLE_MS": "300", "FAKE_MATLAB_START": "3"}
     def go(script, *files, init=None, n=1):
         e = dict(kept, **({"BLIT_INIT": init} if init else {}))
         out = [re.sub(r"^blit: ", "", l.replace(os.path.realpath(t.dir), "@").replace(t.dir, "@")) for l in t.once(script, *files, size="1400x800", env=e)]
@@ -293,6 +295,183 @@ def test_kept_running(t):
             "matlab: ready ;; matlab: none")
 
 
+# blit's own MATLAB, kept at its prompt (tests/fake-matlab-session.py stands
+# in for it): what is asked of it, and what it says back, as blit shows it.
+SESSION = {"BLIT_MATLAB_SESSION": None, "BLIT_MATLAB_IDLE_MS": "300"}
+
+
+def session(t, script, *files, env=None):
+    """Every line a blit printed for the script (its folder written @, "blit: " left off), MATLAB kept at its prompt."""
+    e = dict(SESSION, **(env or {}))
+    # (The command window's first line says whether MATLAB was still starting: a matter of time.)
+    return [re.sub(r"^blit: ", "", l.replace(os.path.realpath(t.dir), "@").replace(t.dir, "@")).replace(" (starting: what is typed runs once it is ready)", "")
+            for l in t.once(script, *files, size="1400x800", env=e)]
+
+
+def test_command_window(t):
+    # MATLAB's command window: a line typed runs at its prompt (its output,
+    # an error's report, a figure's in the Plots tab); Ctrl+C interrupts
+    # what runs; Up recalls only the lines that start with what was typed
+    # (from the last), and the history is kept for the next blit.
+    setup(t)
+    P = project(t)
+    got = session(t, "workdir:%s;frame;command:Open the MATLAB command window;matlabwait;matlabcmd:x = 1:5;matlabanswered;matlabcmd:plot(x, x);matlabanswered;"
+                  "matlabcmd:error('bad');matlabanswered;matlabcmd:pause(20);wait:300;key:ctrl+c;matlabanswered;matlabcmd:plx = 2;matlabanswered;"
+                  "plotswait:1;plotsdump;text:plo;key:Up;frame;matlabconsole;matlabdump" % P, P + "/main.m")
+    t.check("what each line printed; the figure; the line typed recalled by its start", got[-3:], [
+        "1 plots >Figure 1*",
+        ">> | ~MATLAB R2099a, in @/MATLAB/R2099a | >> x = 1:5 | x = |  |      1     2     3     4     5 |  | "
+        ">> plot(x, x) | ~(Figure 1: in the Plots tab) | >> error('bad') | !bad | >> pause(20) | Operation terminated by user during base |  | !Interrupted | "
+        ">> plx = 2 | plx = |  |      2 |  | > plot(x, x)",
+        "matlab: ready (blit's)"])
+    got = session(t, "workdir:%s;frame;command:Open the MATLAB command window;key:Up;frame;matlabconsole;key:Up;key:Up;frame;matlabconsole" % P, P + "/main.m")
+    t.check("the next blit: the lines typed before, the last first", [l.split(" | ")[-1] for l in got[-2:]], ["> plx = 2", "> error('bad')"])
+
+
+def test_sections_in_place(t):
+    # A script's %% sections: Ctrl+Enter runs the one at the cursor in
+    # blit's MATLAB, Shift+Enter runs it and goes to the next; what each
+    # printed under it, a figure as its picture, an error as its report.
+    setup(t)
+    P = project(t)
+    t.write("p/sec.m", "%% First\nx = 1:3\n%% Second\nplot(x, x)\n%% Third\nerror('boom')\n")
+    got = session(t, "workdir:%s;frame;matlabwait;key:ctrl+Return;matlabanswered;key:Down;key:Down;key:Down;key:shift+Return;matlabanswered;key:shift+Return;matlabanswered;"
+                  "mdwait;imagewait;mdwait;nbdump;celldump" % P, P + "/sec.m")
+    t.check("each section's outputs under it; the cursor in the last", got[-2:], ["2:      1     2     3 | 4: [image/png] | 6: MATLAB: boom", "code:x = 1:3 | code:plot(x, x) | *code:error('boom')"])
+
+
+def test_workspace(t):
+    # MATLAB's workspace: each variable's name, size, class, and the least,
+    # greatest and mean of its numbers; Enter opens one as a table (an N-D
+    # array's slice, asked for; a struct's fields, each opening, Backspace
+    # back).
+    setup(t)
+    P = project(t)
+    got = session(t, "workdir:%s;frame;matlabwait;matlabcmd:z = zeros(2,3,4);matlabcmd:s.a = 1;matlabcmd:s.b.c = 2;matlabcmd:v = [3 1 2];matlabanswered;"
+                  "command:Show MATLAB's workspace;matlabanswered;tablewait;tabledump;key:Return;frame;finddump;text::,:,2;key:Return;matlabanswered;tablewait;tabledump;"
+                  "key:cmd+w;frame;tablewait;key:Down;key:Return;matlabanswered;tablewait;tabledump;key:Down;key:Return;tablewait;tabledump;key:BackSpace;tablewait;tabledump" % P, P + "/main.m")
+    got = [l for l in got if not l.startswith("Asking")]
+    t.check("the variables; a slice asked for; its table; a struct's fields; one in it; back", got[-6:], [
+        "Workspace (3) 3 rows 7 cols ',' | cursor 1,1 | cols NameT SizeT ClassT Min# Max# Mean# ValueT | rows 1:z,2x3x4,double,0,0,0, 2:s,1x1,struct,,,,a, b 3:v,1x3,double,1,3,2,[3 1 2]",
+        "input [:,:,1] 0 :",
+        "z(:,:,2) 2x3 double 2 rows 3 cols | cursor 1,1 | cols 1. 2. 3. | rows 1:0,0,0 2:0,0,0",
+        "s 1x1 struct 2 rows 4 cols | cursor 1,1 | cols NameT ClassT SizeT ValueT | rows 1:a,double,1x1,1 2:b,struct,1x1,fields: c",
+        "s 1x1 struct 1 rows 4 cols mat | cursor 1,1 | cols NameT ClassT SizeT ValueT | rows 1:c,double,1x1,2",
+        "s 1x1 struct 2 rows 4 cols | cursor 2,1 | cols NameT ClassT SizeT ValueT | rows 1:a,double,1x1,1 2:b,struct,1x1,fields: c"])
+
+
+def test_path_and_shadows(t):
+    # MATLAB's path as a table (each folder's whose: added, the project's);
+    # a folder added; the path saved in the project's startup.m (run when
+    # blit's MATLAB starts there); the project's functions that shadow
+    # others of the same name (which -all).
+    setup(t)
+    P = project(t)
+    t.write("p/plot.m", "function plot(x)\nend\n")
+    os.makedirs(t.path("p/lib"), exist_ok=True)
+    os.makedirs(t.path("extra"), exist_ok=True)
+    got = session(t, "workdir:%s;frame;matlabwait;matlabcmd:addpath('%s');matlabcmd:addpath('%s');matlabanswered;command:Show MATLAB's path;matlabanswered;tablewait;tabledump;"
+                  "command:Save MATLAB's path in the project's startup.m;command:Find the project's functions that shadow MATLAB's;matlabanswered;tablewait;tabledump" % (P, t.path("extra"), t.path("p/lib")), P + "/main.m")
+    got = [l for l in got if not l.startswith("Asking")]
+    t.check("the path, whose each is; the functions that shadow others", got[-4:], [
+        "MATLAB path (4) 4 rows 2 cols ',' | cursor 1,1 | cols FolderT WhoseT | rows 1:@/p/lib,the project's 2:@/extra,added 3:/MATLAB/toolbox/matlab/general, 4:/MATLAB/toolbox/matlab/graphics,",
+        "The path saved in startup.m (2 changes from MATLAB's own)",
+        "1 of the project's functions shadows another of the same name",
+        "Shadowing (1) 1 rows 3 cols ',' | cursor 1,1 | cols FileT NameT ShadowsT | rows 1:@/p/plot.m,plot,/MATLAB/toolbox/matlab/plot.m"])
+    t.check("startup.m: the folders added", open(t.path("p/startup.m")).read().replace(t.dir, "@"),
+            "% blit: the path, as blit's path editor saved it (\\ m p)\naddpath('@/extra');\naddpath(fullfile(fileparts(mfilename('fullpath')), 'lib'));\n% blit: end\n")
+
+
+def test_stopped_at_an_error(t):
+    # Stop on errors (dbstop if error): a command that fails in a function
+    # stops MATLAB there, at K>>; the file opened at the line; commands run
+    # in that frame, dbup's frame after it; dbquit back to >>.
+    setup(t)
+    P = project(t)
+    t.write("p/dbg.m", "function y = dbg(x)\n  a = x * 2;\n  y = inner(a);\nend\n")
+    t.write("p/inner.m", "function z = inner(a)\n  b = a + 1;\n  error('bad value %d', b);\nend\n")
+    got = session(t, "workdir:%s;frame;command:Open the MATLAB command window;matlabwait;command:MATLAB: stop on errors;matlabanswered;matlabcmd:dbg(1);matlabanswered;frame;matlabdump;"
+                  "matlabcmd:b;matlabanswered;matlabcmd:dbup;matlabanswered;matlabcmd:a;matlabanswered;matlabcmd:dbquit;matlabanswered;matlabdump;matlabconsole;dump" % P, P + "/main.m")
+    t.check("stopped in inner at its line; its b, dbg's a; back at >>", got[-5:], [
+        "MATLAB stops at an error (dbstop if error)",
+        "matlab: ready (blit's) K>> inner (line 3)",
+        "matlab: ready (blit's)",
+        ">> | ~MATLAB R2099a, in @/MATLAB/R2099a | >> dbg(1) | Error using inner (line 3) | bad value 3 |  | "
+        "~Stopped in inner (line 3): dbstep, dbcont, dbquit; dbup and dbdown choose the frame commands run in | K>> b | ans = |  |      3 |  | K>> dbup | In workspace belonging to dbg. | "
+        "~Stopped in dbg (line 3): dbstep, dbcont, dbquit; dbup and dbdown choose the frame commands run in | K>> a | ans = |  |      2 |  | K>> dbquit | > ",
+        "V([main.m inner.m dbg.m*] / >[MATLAB*]@16)0.70"])
+
+
+def test_release_pinned(t):
+    # The MATLABs installed (the PATH's, ~/MATLAB's), to choose the
+    # project's from: pinned in its .blit/init.lua, and MATLAB started
+    # again with it.
+    setup(t)
+    P = project(t)
+    os.makedirs(t.path("home/MATLAB/R2098b/bin"), exist_ok=True)
+    shutil.copy(os.path.join(t.here, "fake-matlab.sh"), t.path("home/MATLAB/R2098b/bin/matlab"))
+    os.chmod(t.path("home/MATLAB/R2098b/bin/matlab"), 0o755)
+    got = session(t, "workdir:%s;frame;command:Choose the project's MATLAB;frame;finddump;key:Down;key:Return;frame;matlabwait;matlabdump" % P, P + "/main.m")
+    t.check("those found, the newest first; the one chosen pinned", got[-3:], [
+        "pick [] 3 : >R2099a  @/MATLAB/R2099a  (the PATH's) R2098b  @/home/MATLAB/R2098b Unpin: the PATH's, else the newest",
+        "MATLAB R2098b for the project (in .blit/init.lua)",
+        "matlab: ready"])
+    t.check("in the project's settings", open(t.path("p/.blit/init.lua")).read(), "blit.opt.matlab.release = \"R2098b\"\n")
+
+
+def test_session_figures(t):
+    # A figure drawn in blit's MATLAB: in the Plots tab, live: the wheel
+    # zooms it (MATLAB draws it again at the new limits), two clicks go home; and
+    # exported as MATLAB draws it, at a preset's size.
+    setup(t)
+    P = project(t)
+    b = t.blit(P + "/main.m", size="1400x800", env=dict(SESSION))
+    try:
+        b("workdir:%s;frame;matlabwait;matlabcmd:plot([0 10], [0 100]);matlabanswered;plotswait:1;frame;frame" % P)
+        axes = b.last("plotsaxes")
+        m = re.match(r"axes 0 at (\d+),(\d+),(\d+),(\d+) x 0\.\.10 y 0\.\.100$", axes)
+        t.check("its axes, where drawn, and their limits", (bool(m), axes if not m else ""), (True, ""))
+        if m:
+            x0, y0, x1, y1 = (int(g) for g in m.groups())
+            got = b.last("mouse:%d,%d;wheel:1;wait:300;frame;plotsaxes" % ((x0 + x1) // 2, (y0 + y1) // 2))
+            for _ in range(50):
+                if "x 0..10 " not in got:
+                    break
+                got = b.last("wait:100;frame;plotsaxes")
+            t.check("the wheel: drawn again by MATLAB, closer", "x 0..10 " not in got, True)
+            got = b.last("click:%d,%d,2;wait:300;frame;plotsaxes" % ((x0 + x1) // 2, (y0 + y1) // 2))
+            for _ in range(50):
+                if "x 0..10 " in got:
+                    break
+                got = b.last("wait:100;frame;plotsaxes")
+            t.check("two clicks: home", got.split(" at ")[1].split(" ", 1)[1].split(" ;")[0], "x 0..10 y 0..100")
+        b("command:Export the figure;frame;key:Return;frame;key:Return;matlabanswered")
+        t.check("exported: MATLAB's PNG, as the preset's size", open(t.path("p/Figure 1.png"), "rb").read()[16:24] if os.path.exists(t.path("p/Figure 1.png")) else b"",
+                struct.pack(">II", 800, 600))
+    finally:
+        b.close()
+
+
+def test_publish_import_and_viewers(t):
+    # A script with %% sections published by MATLAB (publish) as HTML; a
+    # live script imported as a .m (its sections, its text as comments); a
+    # system's step, Bode and pole-zero plots, MATLAB drawing each.
+    setup(t)
+    P = project(t)
+    t.write("p/sec.m", "%% First\nx = 1:3\n%% Second\nplot(x, x)\n")
+    os.makedirs(t.path("p/live"), exist_ok=True)
+    shutil.copy(os.path.join(FIX, "waves.mlx"), t.path("p/live/waves.mlx"))
+    got = session(t, "workdir:%s;frame;matlabwait;command:Publish the MATLAB script as HTML;matlabanswered;wait:100;frame" % P, P + "/sec.m")
+    t.check("published", got[-1], "Published: @/p/html/sec.html")
+    t.check("its sections", open(t.path("p/html/sec.html")).read(), "<html><body><h2>First</h2><h2>Second</h2></body></html>\n")
+    got = session(t, "workdir:%s;frame;command:Import the live script as a .m;frame;dump" % P, P + "/live/waves.mlx")
+    t.check("the live script, as a .m beside it", (got[-1], os.path.exists(t.path("p/live/waves.m"))), (">[waves.mlx waves.m*]", True))
+    t.check("its sections, its text as comments", open(t.path("p/live/waves.m")).read() if os.path.exists(t.path("p/live/waves.m")) else "",
+            "%% Waves\n% A sine, plotted & saved.\nx = linspace(0, 2*pi, 100);\nif x(1) < 1 && true\n    plot(x, sin(x));\nend\n%% Next\ndisp(\"done\")\n")
+    got = session(t, "workdir:%s;frame;matlabwait;matlabcmd:G = tf(1, [1 1]);matlabanswered;command:Plot a system's step;frame;finddump;key:Return;matlabanswered;plotswait:3;plotsdump" % P, P + "/main.m")
+    t.check("the systems in the workspace; each plot", got[-2:], ["pick [] 1 : >G  1x1 tf", "3 plots G: step response* G: Bode* >G: poles and zeros*"])
+
+
 def test_run_configuration(t):
     # run.json's "matlab": the statement, run by the MATLAB found, its
     # figures sent after it.
@@ -307,19 +486,76 @@ def test_run_configuration(t):
 
 
 def test_debugged_by_matlab(t):
-    # F5 on a MATLAB run configuration: MATLAB's own debugger, not a native
-    # one's on its launcher: MATLAB at its prompt in a terminal, the
-    # breakpoints in .m files set by dbstop (a condition with its own),
-    # then the statement.
+    # F5 on a MATLAB run configuration: MATLAB's own debugger in the Debug
+    # tab, through blit's adapter (blit --matlab-dap) and a MATLAB of its
+    # own at its prompt: the breakpoints in .m files set by dbstop, the
+    # exceptions chosen by dbstop if (errors by default), then the
+    # statement. Stopped: dbstack's frames, the frame's workspace (another
+    # frame's after dbup), dbstep, and dbcont to the error it stops at; the
+    # run's end once it is back at >>.
     setup(t)
     P = project(t)
-    t.write("p/.blit/run.json", '{ "configurations": [ { "name": "solve it", "matlab": "main;" } ] }\n')
-    got = run(t, "workdir:%s;frame;buildsettle;open:%s/solve.m;break:3;breakif:2;text:x > 1;key:Return;key:Return;key:Return;debugpanel;frame;debugrows:Configuration:2;debugrows:Statement:2;command:Start or continue debugging;wait:500;frame" % (P, P), n=3)
-    t.check("the Debug tab: MATLAB's debugger, and what is said", got,
-            "Configuration | solve it (run.json) · MATLAB's, in a terminal ;; Statement | main; ;; MATLAB debugs solve it in its terminal, stopping at 2 breakpoints: at K>>, dbstep, dbcont, dbquit; whos for the workspace")
-    drive.wait_for(lambda: "dbstop" in logged(t))
-    t.check("MATLAB at its prompt: the breakpoints, then the statement", logged(t).replace(os.path.realpath(t.dir), "@"),
-            "@/p | dbstop('in', '@/p/solve.m', 'at', '2', 'if', 'x > 1'); dbstop('in', '@/p/solve.m', 'at', '3'); main; if exist(\"blit_figures\", \"file\"), blit_figures, end | @/cache/matlab")
+    t.write("p/dbg.m", "function y = dbg(x)\n  a = x * 2;\n  y = inner(a);\nend\n")
+    t.write("p/inner.m", "function z = inner(a)\n  b = a + 1;\n  error('bad value %d', b);\nend\n")
+    t.write("p/.blit/run.json", '{ "configurations": [ { "name": "solve it", "matlab": "dbg(1);" } ] }\n')
+    env = {"FAKE_MATLAB_LINES": t.path("lines.log")}
+    got = [l for l in t.once("workdir:%s;frame;buildsettle;open:%s/inner.m;break:2;debugpanel;frame;debugrows:Configuration:2;command:Start or continue debugging;debugwait:stopped;frame;debugdump;"
+                             "debugpick:stack:2;debugwait:answers;frame;debugrows:Variables:4;command:Step over;debugwait:stopped;frame;debugdump;"
+                             "command:Start or continue debugging;debugwait:stopped;frame;debugdump;command:Start or continue debugging;debugwait:idle;frame;debugdump" % (P, P),
+                             P + "/main.m", size="1400x800", env=env)]
+    t.check("the Debug tab: MATLAB's debugger; stopped at the breakpoint; the caller's frame; a step; the error; the end", [re.sub(r"^blit: ", "", l) for l in got[-8:]], [
+        "Configuration | solve it (run.json) · MATLAB's",
+        "MATLAB debugs solve it, stopping at 1 breakpoint: its stack, variables and stepping in the Debug tab",
+        "stopped (breakpoint); stack: inner@2 dbg@3; vars: a=2; output: 2   b = a + 1;",
+        "Variables | ▾ Workspace | x = 1  (double) | a = 2  (double)",
+        "stopped (step); stack: inner@3 dbg@3; vars: a=2 b=3; output: 2   b = a + 1; | 3   error('bad value %d', b);",
+        "stopped (exception: Error using inner (line 3)",
+        "bad value 3); stack: inner@3 dbg@3; vars: a=2 b=3; output: 3   error('bad value %d', b); | Error using inner (line 3) | bad value 3 | ",
+        "idle; output:  | Error using inner (line 3) | bad value 3 | [exited with code 1]"])
+    lines = [l[5:].replace(os.path.realpath(t.dir), "@").replace(t.dir, "@") for l in open(t.path("lines.log")).read().splitlines()] if os.path.exists(t.path("lines.log")) else []
+    t.check("what MATLAB was told: the breakpoints, the exceptions, the statement, then each step", [l for l in lines if not l.startswith("blit_session('ask'")], [
+        "dbclear('in', '@/p/inner.m');", "dbstop('in', '@/p/inner.m', 'at', '2');",
+        "dbstop if error", "dbclear if caught error", "dbclear if warning", "dbclear if naninf",
+        "eval(blit_session('eval', 'run')); blit_session('done', 0);", "dbup", "dbstep", "dbcont", "dbcont", "exit"])
+
+
+# A failed verifyEqual as matlab.unittest's JUnit report has it: the
+# diagnostics' text, Actual and Expected values among them.
+JUNIT = """<?xml version="1.0" encoding="utf-8"?>
+<testsuites><testsuite name="testMain" tests="1" failures="1"><testcase classname="testMain" name="testMain" time="0.01">
+<failure message="Verification failed in testMain.">================================================================================
+Verification failed in testMain.
+    ---------------------
+    Framework Diagnostic:
+    ---------------------
+    verifyEqual failed.
+    --&gt; The numeric values are not equal using &quot;isequaln&quot;.
+    --&gt; Failure table:
+            Index    Actual    Expected    Error    RelativeError
+            _____    ______    ________    _____    _____________
+              2        5          3          2        0.666666666666667
+    Actual Value:
+         1     5     3
+    Expected Value:
+         1     3     3
+================================================================================
+</failure></testcase></testsuite></testsuites>
+"""
+
+
+def test_failure_values(t):
+    # A failed comparison's values (v in the Tests tab): Actual and
+    # Expected, and the differences matlab.unittest's failure table lists.
+    setup(t)
+    P = project(t)
+    t.write("p/tests/testMain.m", "% A test.\nverifyEqual([1 5 3], [1 3 3])\n")
+    t.write("p/tests/junit.xml", JUNIT)
+    got = run(t, "workdir:%s;frame;buildsettle;command:Run the tests;testdump;command:Show Tests;frame;key:Down;key:v;frame;dump" % P, P + "/main.m", n=2)
+    t.check("failed; v: its values, in a tab", (got.split(" ;; ")[0], "testMain.txt" in got), ("MATLAB in tests: xtestMain", True))
+    text = open(t.path("cache/matlab/failures/testMain.txt")).read() if os.path.exists(t.path("cache/matlab/failures/testMain.txt")) else ""
+    t.check("the differences, then Actual and Expected", text.split("What matlab.unittest said")[0],
+            "testMain\n\nDifferences (1)\n  index   actual   expected   difference\n  2       5        3          2\n\n"
+            "Actual\n     1     5     3\n\nExpected\n     1     3     3\n\n")
 
 
 def test_profiled_by_matlab(t):
@@ -374,10 +610,22 @@ def test_mat_file(t):
             "data.mat 3 rows 4 cols mat | cursor 1,1 ;; data.mat 1 rows 4 cols mat | cursor 1,1 ;; opened: into s.inner ;; opened: back to s ;; opened: back to the top ;; data.mat 11 rows 4 cols mat | cursor 8,1")
     t.check("a scalar does not open", table(t, "tablewait;key:6;key:shift+G;key:Return;frame;tabledump:opened", d), "opened: nothing")
     t.write("text.mat", "not a MAT-file at all, just some words\n")
-    t.check("not a MAT-file", table(t, "tablewait;frame;tabledump", t.path("text.mat")), "text.mat: not a MAT-file of MATLAB 5 or later (MATLAB 4's are not read)")
+    t.check("not a MAT-file", table(t, "tablewait;frame;tabledump", t.path("text.mat")), "text.mat: not a MAT-file")
+    # MATLAB 4's (save -v4): a matrix, text and a sparse matrix, little-endian.
+    def v4(name, mopt, rows, cols, values, fmt="d"):
+        n = name.encode() + b"\0"
+        return struct.pack("<5i", mopt, rows, cols, 0, len(n)) + n + struct.pack("<%d%s" % (len(values), fmt), *values)
+    with open(t.path("old.mat"), "wb") as f:
+        f.write(v4("m", 0, 2, 2, [1, 3, 2, 4]) + v4("s", 1, 1, 2, [104, 105]) + v4("i", 20, 1, 3, [7, 8, 9], "i") +
+                v4("sp", 2, 3, 3, [1, 3, 3, 2, 1, 4, 5.5, 6.5, 0]))
+    t.check("MATLAB 4's: read too", table(t, "tablewait;frame;tabledump", t.path("old.mat")),
+            "old.mat 4 rows 4 cols mat | cursor 1,1 | cols NameT ClassT SizeT ValueT | rows 1:m,double,2x2,2x2 double 2:s,char,1x2,'hi' 3:i,double,1x3,[7 8 9] 4:sp,sparse double,3x4,3x4 sparse double")
+    t.check("its sparse matrix: rows, columns and values", table(t, "tablewait;key:4;key:shift+G;key:Return;tablewait;frame;tabledump", t.path("old.mat")),
+            "old.mat 2 rows 3 cols mat | cursor 1,1 | cols Row# Column# Value. | rows 1:3,1,6.5 2:1,2,5.5")
     with open(t.path("new.mat"), "wb") as f:
-        f.write(b"MATLAB 7.3 MAT-file, Platform: GLNXA64, Created on: Thu Dec  3 12:00:00 2026 HDF5 schema 1.00 .".ljust(116) + b"\0" * 12 + b"\x89HDF\r\n\x1a\n" + b"\0" * 400)
-    t.check("MATLAB 7.3's (HDF5): said", table(t, "tablewait;frame;tabledump", t.path("new.mat")), "new.mat: a MAT-file of MATLAB 7.3 (HDF5): not read yet")
+        f.write(b"MATLAB 7.3 MAT-file, Platform: GLNXA64, Created on: Thu Dec  3 12:00:00 2026 HDF5 schema 1.00 .".ljust(116) + b"\0" * 12 + b"\0" * 384 + b"\x89HDF\r\n\x1a\n" + b"\0" * 400)
+    got = table(t, "tablewait;frame;tabledump", t.path("new.mat"))
+    t.check("MATLAB 7.3's: read as HDF5 is (Python's h5py; not a MAT-file the MAT reader refused)", (got.startswith("new.mat"), "MAT-file" in got), (True, False))
 
 
 def test_live_script(t):

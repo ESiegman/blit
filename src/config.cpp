@@ -655,6 +655,7 @@ struct Parser {
             if (!as_bool(v, &c.python_activate)) warn(std::string(key) + " should be true or false");
             return;
         }
+        if (key == "matlab.release") return text(key, v, &c.matlab_release);
         if (key == "matlab.session") {
             if (!as_bool(v, &c.matlab_session)) warn(std::string(key) + " should be true or false");
             return;
@@ -1239,6 +1240,7 @@ const Getter kGetters[] = {
     BLIT_GET("python.plots", flag(c.python_plots)),
     BLIT_GET("python.autoreload", flag(c.python_autoreload)),
     BLIT_GET("matlab.session", flag(c.matlab_session)),
+    BLIT_GET("matlab.release", str(c.matlab_release)),
     BLIT_GET("python.activate", flag(c.python_activate)),
     BLIT_GET("hdl.filelist", str(c.hdl_filelist)),
     BLIT_GET("gpu.arch", str(c.gpu_arch)),

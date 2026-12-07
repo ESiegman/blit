@@ -713,7 +713,11 @@ int App::run_bench() {
 //   coveragedump           print the lines the last run with coverage ran and missed in the file in front, and each file's share
 //   testdump               print the project's tests by group (+ passed, x failed, - skipped, . not run), once found and run
 //   matlabwait             wait for the MATLAB kept running for runs to be ready (a minute at most)
-//   matlabdump             print the MATLAB kept running for runs: matlab: none (wanted), starting or ready
+//   matlabdump             print the MATLAB kept running for runs: matlab: none (wanted), starting or ready ((blit's) once
+//                          blit's own features use it; K>> and where, stopped in its debugger; running)
+//   matlabcmd:LINE         run LINE in MATLAB's command window, as typed there
+//   matlabanswered         wait for what was asked of MATLAB to be answered (or MATLAB stopped in its debugger; 30 s at most)
+//   matlabconsole          print MATLAB's command window: its prompt, then each line (! an error, ~ MATLAB's own), > the line typed
 //   pywait                 wait for the projects' Pythons being looked for (and debugpy being fetched), and what waits
 //                          for them to go on (termwait, debugwait and nbwait wait for them first too)
 //   pydump                 print each folder asked about: the root it takes, its Python (what chose it, the words that
@@ -1675,6 +1679,14 @@ void App::run_script(const char* script) {
             dirty_ = true;
         } else if (verb == "matlabdump") {  // the MATLAB kept running for runs: none, starting or ready
             std::fprintf(stderr, "%s\n", matlab_dump().c_str());
+        } else if (verb == "matlabcmd") {  // a line run in MATLAB's command window
+            matlab_console_enter(arg);
+            dirty_ = true;
+        } else if (verb == "matlabanswered") {  // what was asked of MATLAB answered (or it has stopped in its debugger)
+            matlab_answered(30000);
+            dirty_ = true;
+        } else if (verb == "matlabconsole") {  // MATLAB's command window
+            std::fprintf(stderr, "%s\n", matlab_console_dump().c_str());
         } else if (verb == "pywait") {  // the projects' Pythons being looked for (and debugpy being fetched) have been, and what waited for them has gone on (a minute at most)
             py_settle();
             dirty_ = true;

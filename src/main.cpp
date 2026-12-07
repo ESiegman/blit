@@ -19,6 +19,7 @@
 #include "benchres.hpp"
 #include "instance.hpp"
 #include "loginpath.hpp"
+#include "matlabsession.hpp"
 #include "remote.hpp"
 #if defined(__APPLE__)
 #include "macapp.h"
@@ -171,6 +172,8 @@ int main(int argc, char** argv) {
         return 127;
     }
 #endif
+    // MATLAB's debugger, for the Debug tab (matlabdap.cpp).
+    if (argc >= 2 && !std::strcmp(argv[1], "--matlab-dap")) return blit::matlab_dap_main();
     // Run by git bisect run, for benchmark results to decide (appgit.cpp).
     if (argc >= 2 && !std::strcmp(argv[1], "--bisect-bench")) return blit::bench_bisect(argc, argv);
 #if !defined(_WIN32)

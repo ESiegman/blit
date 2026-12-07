@@ -228,6 +228,10 @@ void source_lines(std::string& out, std::string_view text, int depth) {
 }
 
 bool head_line(std::string_view line) { return line.starts_with("# %%") || line == "#%%" || line.starts_with("#%% "); }
+bool matlab_head(std::string_view line) {
+    while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.remove_suffix(1);
+    return line == "%%" || line.starts_with("%% ") || line.starts_with("%%\t");
+}
 
 std::string kind_of_head(std::string_view line) {
     if (line.find("[markdown]") != std::string_view::npos || line.find("[md]") != std::string_view::npos) return "markdown";
@@ -535,11 +539,14 @@ std::vector<CellLines> notebook_cell_lines(std::string_view script) {
         lines.push_back(script.substr(at, nl - at));
         at = nl + 1;
     }
+    // (MATLAB's sections, "%% Title", where the script has no "# %%": its
+    // cells. MATLAB has no #, and Python no line that starts with %%.)
+    const bool matlab = std::ranges::none_of(lines, [](std::string_view l) { return head_line(l); }) && std::ranges::any_of(lines, matlab_head);
     std::vector<CellLines> out;
     for (u64 n = 0; n < lines.size(); ++n) {
-        if (head_line(lines[n])) {
+        if (matlab ? matlab_head(lines[n]) : head_line(lines[n])) {
             if (!out.empty()) out.back().end = n;
-            out.push_back({n, n + 1, n + 1, kind_of_head(lines[n]) == "code"});
+            out.push_back({n, n + 1, n + 1, matlab || kind_of_head(lines[n]) == "code"});
         } else if (out.empty() && !lines[n].empty()) {
             out.push_back({0, 0, 0, true});  // (text before the first: a code cell, without a "# %%")
         }
@@ -562,7 +569,7 @@ std::vector<NotebookCell> notebook_cells(std::string_view script) {
     }
     for (const CellLines& c : notebook_cell_lines(script)) {
         NotebookCell cell;
-        cell.kind = c.head == c.first ? "code" : kind_of_head(lines[c.head]);
+        cell.kind = c.head == c.first || matlab_head(lines[c.head]) ? "code" : kind_of_head(lines[c.head]);
         for (u64 l = c.first; l < c.end; ++l) {
             std::string_view line = lines[l];
             if (cell.kind == "markdown") {  // (its comment marks off)

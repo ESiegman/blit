@@ -35,6 +35,7 @@ struct TestCase {
     std::string ctest;                 // (and the CTest test that runs all of its program's)
     Result result = kNotRun;
     std::string message;  // a failure's, as its report gave it
+    std::string detail;   // and its whole text there (a report's failure element's)
     double seconds = 0;
     std::string fail_path;  // (pytest's, as blit's plugin says it: where in its file it failed)
     u32 fail_line = 0;
@@ -85,6 +86,7 @@ struct TestOutcome {
     std::string name, classname;
     TestCase::Result result = TestCase::kPassed;
     std::string message;
+    std::string detail;  // the failure's whole text, as the report gave it (matlab.unittest's diagnostics)
     double seconds = 0;
     std::string details;  // (the failure's text and the test's output, at most 64 KB)
 };

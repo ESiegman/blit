@@ -603,6 +603,28 @@ void App::commands_create() {
     own("Show the placed design", {}, [this] { fpga_picture(false); });
     own("Show the routed design", {}, [this] { fpga_picture(true); });
     // An FPGA tool's Tcl shell, kept running (apptcl.cpp).
+    // MATLAB: the MATLAB blit keeps running, at its prompt (appmatlabui.cpp).
+    own("Open the MATLAB command window", {}, [this] { matlab_console(); });
+    own("Run the lines in MATLAB", {}, [this] { matlab_send_lines(); });
+    own("Run the MATLAB section", {}, [this] { if (!nb_run_cell()) notify("The file has no %% sections"); });
+    own("Run all the MATLAB sections", {}, [this] { nb_run_all(); });
+    own("Interrupt MATLAB", {}, [this] { matlab_interrupt(); });
+    own("Restart MATLAB", {}, [this] { matlab_restart(); });
+    own("Show MATLAB's workspace", {}, [this] { matlab_workspace(); });
+    own("Show MATLAB's path", {}, [this] { matlab_path(); });
+    own("Add a folder to MATLAB's path\xE2\x80\xA6", {}, [this] { matlab_path_add(); });
+    own("Save MATLAB's path in the project's startup.m", {}, [this] { matlab_path_save(); });
+    own("Find the project's functions that shadow MATLAB's", {}, [this] { matlab_shadows(); });
+    own("MATLAB: stop on errors (on or off)", {}, [this] { matlab_stop_on(0); });
+    own("MATLAB: stop on warnings (on or off)", {}, [this] { matlab_stop_on(1); });
+    own("MATLAB: stop on NaN or Inf (on or off)", {}, [this] { matlab_stop_on(2); });
+    own("Choose the project's MATLAB\xE2\x80\xA6", {}, [this] { matlab_release_pick(); });
+    own("Export the figure\xE2\x80\xA6", {}, [this] { matlab_export_figure(); });
+    own("Publish the MATLAB script as HTML", {}, [this] { matlab_publish("html"); });
+    own("Publish the MATLAB script as PDF", {}, [this] { matlab_publish("pdf"); });
+    own("Import the live script as a .m", {}, [this] { matlab_import_mlx(); });
+    own("Plot a system's step, Bode and pole-zero\xE2\x80\xA6", {}, [this] { matlab_viewer(0); });
+    own("Plot a filter's response or a signal's spectrum\xE2\x80\xA6", {}, [this] { matlab_viewer(1); });
     own("Open the Tcl console\xE2\x80\xA6", {}, [this] { tcl_open(); });
     own("Send the lines to the Tcl console", {}, [this] { tcl_send_lines(); });
     own("End the Tcl session", {}, [this] { tcl_end(); });

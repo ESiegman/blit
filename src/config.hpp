@@ -277,6 +277,7 @@ struct Config {
     std::string docs_devdocs;  // where DevDocs is (its docs.json and its sets' files under it); empty: DevDocs' own  // "package=base address" of Sphinx documentation with an objects.inv (more than the built-in ones)  // more hosts whose pages open in the Docs tab (appdocs.cpp has the built-in ones)
     bool python_plots = true;         // what Python processes blit starts show, in the Plots tab (appplots.cpp)
     bool python_activate = true;      // a terminal opened in a project with a venv has it activated (VIRTUAL_ENV, its bin first on the PATH)
+    std::string matlab_release;       // the MATLAB a project uses: a release ("R2024b") or a MATLAB's folder; "" the PATH's, else the newest found
     bool matlab_session = true;       // a MATLAB kept running while a MATLAB file or project is open, which runs of `matlab -batch` are run in (no start of their own to wait for)
     bool python_autoreload = true;    // a notebook's kernel imports again, before each cell, its folder's modules changed since (IPython's %autoreload 2)
     std::string python_interpreter;   // the Python every project takes, a path or a command ("": each its own, apppython.cpp)

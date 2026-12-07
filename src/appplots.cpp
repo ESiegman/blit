@@ -42,6 +42,7 @@
 #include "app.hpp"
 #include "fsio.hpp"
 #include "imagetabs.hpp"
+#include "matlabsession.hpp"
 #include "picturestore.hpp"
 #include "remote.hpp"
 #include "remotewatch.hpp"
@@ -561,6 +562,7 @@ void App::matlab_helpers() {
     if (!fs_mkdirs(dir, &err)) return;
     if (!fs_read(dir + "/blit_figures.m", &had) || had != kBlitFigures) fs_write(dir + "/blit_figures.m", kBlitFigures, &err);
     if (!fs_read(dir + "/blit_profile.m", &had) || had != kBlitProfile) fs_write(dir + "/blit_profile.m", kBlitProfile, &err);  // (Record's: profile.cpp)
+    if (!fs_read(dir + "/blit_session.m", &had) || had != matlab_session_helper()) fs_write(dir + "/blit_session.m", matlab_session_helper(), &err);  // (the MATLAB kept at its prompt, and the debug adapter's)
     const char* path = SDL_getenv("MATLABPATH");
     const std::string want = dir + (path && *path ? ":" + std::string(path) : std::string());
     ::setenv("MATLABPATH", want.c_str(), 1);
@@ -923,6 +925,7 @@ bool App::plots_key(const SDL_KeyboardEvent& k) {
             Plots::Fig& f = p.figs[p.at];
             if (!f.live) return false;
             plots_ask(p.dir, f.name, k.key == SDLK_Q ? "close" : "home");
+            matlab_figure_asked(f.pid);
             if (k.key == SDLK_Q) {
                 f.live = false;
                 p.where.clear();
@@ -931,7 +934,7 @@ bool App::plots_key(const SDL_KeyboardEvent& k) {
             break;
         }
         case SDLK_X: {
-            if (p.figs[p.at].live) plots_ask(p.dir, p.figs[p.at].name, "close");
+            if (p.figs[p.at].live) plots_ask(p.dir, p.figs[p.at].name, "close"), matlab_figure_asked(p.figs[p.at].pid);
             std::remove(p.figs[p.at].path.c_str());
             {  // (one fetched from another machine: its file there put aside, so that its process draws it no more)
                 const std::string name = p.figs[p.at].path.substr(p.figs[p.at].path.rfind('/') + 1);
@@ -1090,6 +1093,7 @@ bool App::plots_mouse_down(Pane& pane, const SDL_MouseButtonEvent& b, float px, 
     }
     if (b.clicks == 2) {
         plots_ask(p.dir, f.name, "home");
+        matlab_figure_asked(f.pid);
         p.drag.on = false;
         return true;
     }
@@ -1117,6 +1121,7 @@ bool App::plots_mouse_motion(float px, float py, bool held) {
                          unscaled(scaled(l[3], a.log_y) + dy, a.log_y)};
         std::copy(std::begin(lim), std::end(lim), a.lim);
         plots_ask(p.dir, f.name, lim_line(a.index, lim));
+        matlab_figure_asked(f.pid);
         return true;
     }
     // (Not held: the data under the mouse, on the picture's bottom row.)
@@ -1160,6 +1165,16 @@ bool App::plots_wheel(Pane& pane, float y, float mx, float my) {
                      unscaled(sy - (sy - scaled(a.lim[2], a.log_y)) * by, a.log_y), unscaled(sy + (scaled(a.lim[3], a.log_y) - sy) * by, a.log_y)};
     std::copy(std::begin(lim), std::end(lim), a.lim);  // (the next turn of the wheel from here, before the drawing comes)
     plots_ask(p.dir, f.name, lim_line(a.index, lim));
+    matlab_figure_asked(f.pid);
+    return true;
+}
+
+// The figure the Plots tab shows: its picture's name and path, the process
+// that drew it, its title. False: none.
+bool App::plots_current(std::string* name, long* pid, std::string* path, std::string* title) {
+    if (!plots_ || plots_->figs.empty()) return false;
+    const Plots::Fig& f = plots_->figs[std::min(plots_->at, plots_->figs.size() - 1)];
+    *name = f.name, *pid = f.pid, *path = f.path, *title = f.title;
     return true;
 }
 

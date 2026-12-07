@@ -456,8 +456,10 @@ def test_folders_the_finder_and_the_box_that_opens_files(t):
         check(t, 'text searched for there, and a line found opened', run(there, "remotewait;find:text;text:main;findwait;finddump;key:Return;remotewait;frame;statusdump", r), 'text [main] 1 of 1 : >src/main.cpp:1:5 ;; box src/main.cpp | Ln 1, Col 5 Spaces: 4 LF C++')
         check(t, 'the connection lost: a search there says so, not that no line has it', run(there, ["remotewait;find:text;text:main;findwait;key:Escape", there.drop(), "find:text;text:main;findwait:%d;finddump" % LOST], r), 'text [main] 0 of 0 : (The connection to box was lost)')
         check(t, 'and a folder there that could not be listed: why, in both', run(there, ["remotewait", there.drop(), "find:names;text:ma;findwait:%d;finddump;key:cmd+shift+F;findwait:%d;finddump" % (LOST, LOST)], r), 'names [ma] 0 of 0 : (The connection to box was lost) ;; text [ma] 0 of 0 : (The connection to box was lost)')
-        check(t, 'and Search everywhere: why, the commands still there; connected again, the files', run(there, ["remotewait", there.drop(), "key:cmd+K;text:reconn;findwait:%d;finddump;%s;key:Return;remotewait;key:cmd+K;text:main;findwait;finddump" % (LOST, there.back())], r), 'everywhere [reconn] 1 : (The connection to box was lost) Commands: >Reconnect to the servers that dropped ;; everywhere [main] 1 : Files: >src/main.cpp')
-        check(t, 'connected again while it is open: the files come', run(there, ["remotewait", there.drop(), "key:cmd+K;text:main;findwait:%d;finddump;%s;command:Reconnect to the servers that dropped;remotewait;findwait;finddump" % (LOST, there.back())], r), 'everywhere [main] 0 : (The connection to box was lost) ;; everywhere [main] 1 : Files: >src/main.cpp')
+        # (Search everywhere is given the file's whole name: "main" alone
+        # finds commands too, MATLAB's among them.)
+        check(t, 'and Search everywhere: why, the commands still there; connected again, the files', run(there, ["remotewait", there.drop(), "key:cmd+K;text:reconn;findwait:%d;finddump;%s;key:Return;remotewait;key:cmd+K;text:main.cpp;findwait;finddump" % (LOST, there.back())], r), 'everywhere [reconn] 1 : (The connection to box was lost) Commands: >Reconnect to the servers that dropped ;; everywhere [main.cpp] 1 : Files: >src/main.cpp')
+        check(t, 'connected again while it is open: the files come', run(there, ["remotewait", there.drop(), "key:cmd+K;text:main.cpp;findwait:%d;finddump;%s;command:Reconnect to the servers that dropped;remotewait;findwait;finddump" % (LOST, there.back())], r), 'everywhere [main.cpp] 0 : (The connection to box was lost) ;; everywhere [main.cpp] 1 : Files: >src/main.cpp')
         # A host that does not answer when it is connected to again (the link down:
         # ssh waits): Enter just after typing does not wait for the files there.
         # (Once blit has begun connecting again, by itself: the fake ssh's log
@@ -468,8 +470,8 @@ def test_folders_the_finder_and_the_box_that_opens_files(t):
         def hanging(b):
             drive.wait_for(lambda: len(read(log).splitlines()) >= 2)
 
-        got = " ;; ".join(lines_of(there, ["remotewait", there.drop(), hang, hanging, "key:cmd+K;text:main;clock;key:Return;within:300;%s;remotewait;findwait;finddump" % there.back()], r, env={"BLIT_FAKE_LOG": log}))
-        check(t, 'and Enter in it with no answer from there: no waiting', got, 'within 300 ms ;; everywhere [main] 1 : Files: >src/main.cpp')
+        got = " ;; ".join(lines_of(there, ["remotewait", there.drop(), hang, hanging, "key:cmd+K;text:main.cpp;clock;key:Return;within:300;%s;remotewait;findwait;finddump" % there.back()], r, env={"BLIT_FAKE_LOG": log}))
+        check(t, 'and Enter in it with no answer from there: no waiting', got, 'within 300 ms ;; everywhere [main.cpp] 1 : Files: >src/main.cpp')
         for box in ("cmd+P", "cmd+shift+F"):
             if os.path.exists(log):
                 os.remove(log)

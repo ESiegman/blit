@@ -55,6 +55,7 @@ struct FileList;
 struct HdlIndex;
 struct SchView;
 struct TclEvent;
+struct MatlabSaid;  // (matlabsession.hpp)
 struct TimingPath;
 struct KcValue;
 struct BoardAction;
@@ -2335,15 +2336,65 @@ private:
     // Jupyter notebooks (appnotebook.cpp).
     bool nb_load(Doc& d);
     void mlx_load(Doc& d);
-    // The MATLAB kept running for runs (appmatlab.cpp).
+    // The MATLAB kept running, for runs and at its prompt for blit's own
+    // MATLAB features (appmatlab.cpp, matlabui.hpp): the command window, the
+    // workspace, the path, figures, a script's %% sections (appmatlabui.cpp).
     struct MatlabUi;
+    MatlabUi& matlab_ui();
     void matlab_tick();
     bool build_has_matlab() const;
     int matlab_wait_ms() const;
     void matlab_stop();
+    void matlab_take();
+    void matlab_fail(const std::string& why);
+    void matlab_pump();
     std::string matlab_warm(const std::string& cmd, const std::string& dir) const;
     std::string matlab_dump() const;
     void matlab_settle(u64 limit_ms);
+    void matlab_answered(u64 limit_ms);
+    // Code run at its prompt (where the prompt is: the base workspace, or the
+    // debugger's frame); what it says back given to `each` as it comes. Its id.
+    std::string matlab_eval(const std::string& code, std::function<void(const MatlabSaid&)> each);
+    // One of blit_session's questions ("vars", "value", "path", ...): its JSON answer, or why not.
+    void matlab_question(const std::string& what, const std::vector<std::string>& args, std::function<void(const std::string& json, const std::string& why)> done);
+    void matlab_raw(const std::string& line, std::function<void(const MatlabSaid&)> each);  // a debugger's command, as it is
+    void matlab_interrupt();
+    bool matlab_busy() const;
+    void matlab_stopped();  // (it has stopped in its debugger: where, said)
+    // The command window.
+    void matlab_console();
+    void matlab_console_fill(bool to_input);
+    void matlab_console_line();
+    void matlab_console_state();
+    void matlab_console_said(const std::string& text, u8 style, const std::string& link = {});
+    void matlab_command(const std::string& line, bool shown = true);
+    void matlab_console_enter(const std::string& typed);
+    void matlab_main_pane();
+    static void matlab_read_history(MatlabUi& u);
+    bool matlab_console_doc(const Doc& d) const;
+    bool matlab_console_key(const SDL_KeyboardEvent& k);
+    bool matlab_console_text(const char* text);
+    void matlab_send_lines();
+    std::string matlab_console_dump() const;
+    // The workspace, a value, the path, functions that shadow MATLAB's.
+    void matlab_workspace();
+    void matlab_workspace_shown(const std::string& json);
+    void matlab_value(const std::string& name, const std::string& slice = {});
+    void matlab_path();
+    void matlab_path_add();
+    void matlab_path_save();
+    void matlab_shadows();
+    // Its debugger's stops, the release, figures, live scripts, viewers.
+    void matlab_stop_on(int what);  // 0 errors, 1 warnings, 2 NaN or Inf: on or off
+    void matlab_release_pick();
+    void matlab_restart();
+    void matlab_figure_asked(long pid);
+    bool plots_current(std::string* name, long* pid, std::string* path, std::string* title);  // (appplots.cpp) the figure the Plots tab shows
+    void matlab_export_figure();
+    void matlab_publish(const std::string& format);
+    void matlab_import_mlx();
+    void matlab_viewer(int what);  // 0 an LTI system's responses, 1 a filter's or a signal's
+    void matlab_test_diff_show(const std::string& name, const std::string& message);
     bool nb_save(Doc& d, std::string* err);
     std::string nb_json(Doc& d);
     bool nb_new(Doc& d);
@@ -2352,6 +2403,9 @@ private:
     void nb_script_kernel();  // a Python script's # %% cells in a kernel of its own, the notebook's view beside it
     static bool nb_script(const Doc& d);  // (its # %% cells run so: saved as its text)
     bool nb_run_cell();
+    bool nb_matlab_here(const Doc& d);  // a MATLAB script with %% sections (run in MATLAB, as a notebook's cells)
+    bool nb_matlab_begin(Doc& d);
+    void nb_matlab_said(u64 doc, u64 key, const MatlabSaid& e);
     // The cells of a script with "# %%" (a notebook's, or any): run and
     // stay, run those above or from here down, insert, delete, move, split,
     // merge, make code or Markdown, go to the next or the one before, and

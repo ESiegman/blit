@@ -7,9 +7,12 @@
 // table of its rows and columns (an N-D array's pages side by side), a
 // struct's fields and a cell array's cells as a list like the variables',
 // a struct array's elements as one of those each, a sparse matrix as its
-// rows, columns and values. A v7.3 file (HDF5) is said to be one, not
-// read; MATLAB's newer objects (string, table, datetime: opaque in the
-// file, kept in its subsystem's data) are listed, not opened.
+// rows, columns and values. MATLAB 4's files (save -v4: numbers, text and
+// sparse matrices) are read too. A v7.3 file (HDF5) is not read here: the
+// table view reads it as HDF5 (datafile.hpp). MATLAB's newer objects
+// (string, table, datetime: opaque in the file, kept in its subsystem's
+// data) are listed, not opened; MATLAB itself shows them (blit's command
+// window's workspace, which has MATLAB write them out as plain values).
 //
 // Nothing here knows about windows or other machines: a file is its bytes.
 #include <memory>
@@ -44,8 +47,12 @@ struct MatFile {
     std::vector<MatValue> vars;
 };
 
+// Whether a file's first bytes (520 of them) are a v7.3 MAT-file's: HDF5,
+// after its 512 bytes of MATLAB's header.
+bool mat_is_hdf5(std::string_view head);
+
 // The file in `bytes` read: false, and why, if it is not one this reads
-// (a v7.3 file, a v4 one, damaged). A compressed variable is unpacked to
+// (a v7.3 file, damaged). A compressed variable is unpacked to
 // at most `most` bytes.
 bool mat_read(std::string_view bytes, MatFile* out, std::string* why, u64 most = 1ull << 31);
 
