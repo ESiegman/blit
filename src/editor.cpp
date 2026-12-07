@@ -901,6 +901,62 @@ void Editor::replace(u64 start, u64 end, std::string_view text) {
     apply(start, end - start, text, end > start ? kOther : kTyping);
 }
 
+void Editor::apply_remote(u64 off, u64 remove_len, std::string_view text) {
+    off = std::min(off, buf.size());
+    remove_len = std::min(remove_len, buf.size() - off);
+    if (remove_len == 0 && text.empty()) return;
+    const u64 ins = text.size();
+    TextEdit note = begin_edit(off, remove_len);
+    if (remove_len) buf.erase(off, remove_len);
+    if (!text.empty()) buf.insert(off, text);
+    end_edit(note, ins);
+    if (watch) watch->edited(off, off + remove_len, off + ins);
+    if (views) views->edited(off, off + remove_len, off + ins);
+    if (!carets_.empty()) shift_carets(off, remove_len, ins);
+    if (!spans.empty()) shift_spans(off, remove_len, ins);
+    // The cursor stays by the text it was by: after what was put in before
+    // it or where it is, at the edit's start if what it was in was taken out.
+    auto move = [&](u64& p) {
+        if (p >= off + remove_len) p = p - remove_len + ins;
+        else if (p > off) p = off;
+    };
+    move(cursor_);
+    move(anchor_);
+    ++revision_;
+    edits_.note(revision_, off);
+
+    // The undo steps, newest first, each moved past the edit (an edit
+    // before one moves it; one after it is moved back to the text as it
+    // was before that step, for the steps older than it). The first one
+    // it overlaps, and every one older, are let go of.
+    u64 o = off, r = remove_len;
+    size_t cut = 0;
+    for (size_t i = undo_.size(); i-- > 0;) {
+        Edit& e = undo_[i];
+        u64 stash = 0;
+        for (const Piece& p : e.stash) stash += p.len;
+        if (o + r <= e.off) {
+            e.off = e.off - r + ins;
+            e.cursor0 = e.cursor0 >= o + r ? e.cursor0 - r + ins : e.cursor0;
+            e.anchor0 = e.anchor0 >= o + r ? e.anchor0 - r + ins : e.anchor0;
+            e.cursor1 = e.cursor1 >= o + r ? e.cursor1 - r + ins : e.cursor1;
+        } else if (o >= e.off + e.cur_len) {
+            o = o - e.cur_len + stash;
+        } else {
+            cut = i + 1;
+            while (cut < undo_.size() && undo_[cut].group != 0 && undo_[cut].group == undo_[cut - 1].group) ++cut;  // (a step's group goes whole)
+            break;
+        }
+    }
+    if (cut) undo_.erase(undo_.begin(), undo_.begin() + static_cast<std::ptrdiff_t>(cut));
+    if (!undo_.empty()) undo_.back().sealed = true;  // (what is typed next is a step of its own)
+    if (group_depth_ > 0) group_from_ = std::min(group_from_, undo_.size());
+    redo_.clear();  // (what was undone is not kept: it was of a text that is no more)
+    branches_.clear();
+    saved_id_ = ~0ull;
+    want_col_ = ~0u;
+}
+
 void Editor::newline() { insert(crlf_ ? "\r\n" : "\n"); }
 
 void Editor::backspace() {
