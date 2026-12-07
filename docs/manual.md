@@ -10796,7 +10796,13 @@ failed or passed: each with how many times it failed and passed, when it
 first failed, and its place. Enter opens its source, `t` puts the waves'
 cursor at its first failure. Each failure is also drawn over the wave
 tabs open, a line in the errors' colour at its time named `!name` on
-the ruler's second row.
+the ruler's second row. Under the ruler they get a row of their own,
+**Assertions (N failed)**, which stays in place as the signals scroll:
+a mark at each failure with its name where there is room, and in the
+values column the last one to fail at or before the cursor. A click on
+the row moves the cursor to the failure nearest the click and says its
+name and time; `]a` and `[a` (or "Waves: next failed assertion" and
+"Waves: previous failed assertion") go to the next and the previous.
 
 **Functional coverage.** "Load functional coverage…" (`\huv`) reads a
 report picked from the project's (a file with "cov" in its name):

@@ -120,6 +120,7 @@ enum WaveAct : u8 {
     kWaveRange, kWaveZoomRange, kWaveRadix, kWaveOpen, kWaveRows, kWaveGroup, kWaveRemove, kWaveUndo,
     kWaveCopyPath, kWaveCopyValue, kWaveSource, kWaveNames, kWaveFixed, kWaveRename, kWaveColour, kWaveDrivers, kWavePlot,
     kWaveKeep, kWaveUnkeep, kWaveDiffNext, kWaveDiffPrev, kWaveFindNext, kWaveFindPrev, kWaveFindAgain, kWaveFindBack,
+    kWaveFailNext, kWaveFailPrev,
 };
 
 namespace {
@@ -177,6 +178,8 @@ constexpr WaveKey kWaveKeys[] = {
     {{"Waves: find the previous time where\xE2\x80\xA6", SDLK_F, true}, kWaveFindPrev},
     {{"Waves: the next time where it holds again", SDLK_SEMICOLON, false}, kWaveFindAgain},
     {{"Waves: the previous time where it held", SDLK_COMMA, false}, kWaveFindBack},
+    {{"Waves: next failed assertion", 0, false}, kWaveFailNext},      // ]a
+    {{"Waves: previous failed assertion", 0, false}, kWaveFailPrev},  // [a
 };
 
 // One-pixel pictures of a colour, stretched for the cursor, markers, ticks and what is chosen.
@@ -300,6 +303,7 @@ struct WaveView {
     // the output wrote it and the assertion's name, drawn as lines in the
     // errors' colour, named on the ruler's second row.
     std::vector<std::pair<TextPlace, std::string>> flags;
+    u32 fail_row = 0;  // (1: they have a row of their own under the ruler, as laid out)
     std::string written;   // the view as last kept
     u64 gen = 1;           // counts up with every change to what is shown
     // As laid out: the tab, its cells, and where the traces and rows are.
@@ -604,6 +608,17 @@ std::shared_ptr<WaveView> WaveTabs::open(const std::string& full, u64 doc, const
 }
 
 const std::string& WaveTabs::path(const WaveView& v) { return v.path; }
+
+// The assertions' failures in the dump's time, in order (those whose time
+// it can say).
+static std::vector<std::pair<u64, std::string>> fail_times(const WaveView& v) {
+    std::vector<std::pair<u64, std::string>> out;
+    if (!v.wave) return out;
+    for (const auto& [tp, name] : v.flags)
+        if (u64 t = 0; v.wave->time_of(tp.digits, tp.frac, tp.unit, tp.mult, tp.exp, &t)) out.emplace_back(t, name);
+    std::ranges::stable_sort(out, {}, &std::pair<u64, std::string>::first);
+    return out;
+}
 
 void WaveTabs::changed(WaveView& v) {
     v.changed = true;
@@ -1134,11 +1149,14 @@ void WaveTabs::Impl::layout(WaveView& v, int x, int y, int w, int h, FrameDesc& 
     v.name_cols = std::clamp<u32>(cols / 5, 12, 40);
     v.value_cols = std::clamp<u32>(cols / 9, 8, 24);
     v.trace_col = edge + v.name_cols + 1 + v.value_cols + 1;
-    v.lane_rows = rows > kRulerRows + kBottomRows ? rows - kRulerRows - kBottomRows : 0;
+    // (A row of the assertions' failures under the ruler, once any are known.)
+    v.fail_row = !v.flags.empty() && v.started && (v.now.done || v.now.settled) && rows > kRulerRows + kBottomRows + 2 ? 1 : 0;
+    const u32 above = kRulerRows + v.fail_row;
+    v.lane_rows = rows > above + kBottomRows ? rows - above - kBottomRows : 0;
     v.tx0 = x + pad_x + static_cast<int>(v.trace_col) * cw;
     v.tx1 = x + pad_x + static_cast<int>(cols - edge) * cw;
     v.ry0 = y + pad_y;
-    v.ty0 = v.ry0 + static_cast<int>(kRulerRows) * ch;
+    v.ty0 = v.ry0 + static_cast<int>(above) * ch;
     v.ty1 = v.ty0 + static_cast<int>(v.lane_rows) * ch;
     if (v.tx1 <= v.tx0 + cw) return;
     peek(v);
@@ -1163,7 +1181,7 @@ void WaveTabs::Impl::layout(WaveView& v, int x, int y, int w, int h, FrameDesc& 
     // The cells: made again only when something they show has changed.
     u64 key = 1469598103934665603ull;
     key = mix(key, v.gen), key = mix(key, v.plots_gen), key = mix(key, cols), key = mix(key, rows), key = mix(key, font.generation());
-    key = mix(key, std::bit_cast<u64>(v.left)), key = mix(key, std::bit_cast<u64>(v.tpp));
+    key = mix(key, std::bit_cast<u64>(v.left)), key = mix(key, std::bit_cast<u64>(v.tpp)), key = mix(key, v.fail_row);
     if (key != v.key) {
         std::shared_lock lock(v.wave->mu, std::try_to_lock);  // (the values at the cursor: if the load has the lock, next time)
         if (lock.owns_lock() || !v.started) {
@@ -1248,20 +1266,39 @@ void WaveTabs::Impl::layout(WaveView& v, int x, int y, int w, int h, FrameDesc& 
                 };
                 if (v.now.done)
                     for (const u64 t : wv.triggers) along(t, t == v.cursor ? std::string("T") : "T " + delta_text(wv, v.cursor, t), kTriggerInk);
-                if (v.now.done)
+                if (v.now.done || v.now.settled)  // (a dump read to its end, or as far as it has been written)
                     for (const auto& [tp, name] : v.flags)
                         if (u64 t = 0; wv.time_of(tp.digits, tp.frac, tp.unit, tp.mult, tp.exp, &t)) along(t, "!" + name, kTriggerInk);
                 for (u32 k = 0; k < 26; ++k)
                     if (v.marked & (1u << k)) along(v.marks[k], std::string(1, static_cast<char>('a' + k)) + (v.marks[k] != v.cursor ? " " + delta_text(wv, v.cursor, v.marks[k]) : ""), kMarkInk);
                 if (v.now.done)
                     for (size_t i = 0; i < wv.windows.size(); ++i) along(wv.windows[i], "w" + std::to_string(i + 2), ink::kMuted);
+                // The assertions' row: how many failed, the last at or before
+                // the cursor, and each one's name after its mark, where it fits.
+                if (v.fail_row) {
+                    const u32 at = kRulerRows;
+                    const std::vector<std::pair<u64, std::string>> fails = fail_times(v);
+                    put(v.box, font, at, edge, fit_text("Assertions (" + std::to_string(fails.size()) + " failed)", v.name_cols), ink::kError);
+                    std::string last = "none yet";
+                    for (const auto& [t, name] : fails)
+                        if (t <= v.cursor) last = name;
+                    put(v.box, font, at, vc, fit_text(last, v.value_cols), last == "none yet" ? ink::kMuted : ink::kError);
+                    u32 open_col = v.trace_col;
+                    for (const auto& [t, name] : fails) {
+                        const double px = v.x_of(static_cast<double>(t));
+                        if (px < v.tx0 || px >= v.tx1) continue;
+                        const u32 col = static_cast<u32>(std::max(0.0, std::ceil((px - x - pad_x) / cw))) + 1;  // (after its mark)
+                        if (col < open_col || col >= cols - edge) continue;
+                        open_col = put(v.box, font, at, col, fit_text(name, cols - edge - col), ink::kError) + 2;
+                    }
+                }
                 // A row each: its name (indented), and its value at the cursor.
                 std::string value;
                 const char* open_mark = font.can_draw(0x25BE) ? "\xE2\x96\xBE " : "v ";
                 const char* shut_mark = font.can_draw(0x25B8) ? "\xE2\x96\xB8 " : "> ";
                 for (u32 r = 0; r < v.lane_rows && v.top + r < v.rows.size(); ++r) {
                     const WaveRow& row = v.rows[v.top + r];
-                    const u32 at = kRulerRows + r;
+                    const u32 at = above + r;
                     const u32 indent = std::min<u32>(row.depth * 2u, v.name_cols / 2);
                     if (row.kind == WaveRow::kPlot) {
                         // (Under a plot: its scale, its head on its first row and its foot on its last.)
@@ -1455,11 +1492,18 @@ void WaveTabs::Impl::layout(WaveView& v, int x, int y, int w, int h, FrameDesc& 
             const double px = std::round(v.x_of(static_cast<double>(t)));
             picture(trig, px, v.ry0 + ch, px + lw, v.ty1, all);
         }
+    }
+    if (v.now.done || v.now.settled) {  // (the assertions' failures: a dump read to its end, or as far as it has been written)
+        const u32 trig = dot_of(gpu, dots, theme.palette[kTriggerInk.ink]);
         for (const auto& [tp, name] : v.flags) {
             u64 t = 0;
             if (!wv.time_of(tp.digits, tp.frac, tp.unit, tp.mult, tp.exp, &t)) continue;
             const double px = std::round(v.x_of(static_cast<double>(t)));
             picture(trig, px, v.ry0 + ch, px + lw, v.ty1, all, 0.7f);
+            if (v.fail_row && px >= v.tx0 && px < v.tx1) {  // (and a block on the assertions' row, as wide as half a cell)
+                const double top = v.ry0 + static_cast<double>(kRulerRows) * ch;
+                picture(trig, px - cw / 4.0, top + ch / 5.0, px + cw / 4.0 + lw, top + ch - ch / 5.0, all);
+            }
         }
     }
     const u32 mark = dot_of(gpu, dots, theme.palette[kMarkInk.ink]);
@@ -1852,6 +1896,27 @@ void WaveTabs::Impl::act(WaveView& v, int act) {
             v.counterparts.clear();
             break;
         case kWaveDiffNext: case kWaveDiffPrev: difference(v, act == kWaveDiffPrev); break;
+        case kWaveFailNext: case kWaveFailPrev: {
+            // (The failures in time order: the first after the cursor, or the last before it.)
+            std::vector<std::pair<u64, std::string>> at = fail_times(v);
+            if (at.empty()) {
+                host.notify("No assertion failed in this run");
+                break;
+            }
+            const bool fwd = act == kWaveFailNext;
+            const auto it = fwd ? std::ranges::upper_bound(at, v.cursor, {}, &std::pair<u64, std::string>::first)
+                                : std::ranges::lower_bound(at, v.cursor, {}, &std::pair<u64, std::string>::first);
+            if (fwd ? it == at.end() : it == at.begin()) {
+                host.notify(fwd ? "No failed assertion after the cursor" : "No failed assertion before the cursor");
+                break;
+            }
+            const auto& [t, name] = fwd ? *it : *std::prev(it);
+            v.cursor = t;
+            v.show_time(t);
+            v.touched = true;
+            host.notify("Assertion failed: " + name + " at " + w.time_text(t));
+            break;
+        }
         case kWavePlot: {
             if (!sig || row->kind == WaveRow::kBit) break;
             if (!wave_plottable(w.lanes[w.vars[sig->var].lane])) break;
@@ -2142,6 +2207,7 @@ WaveTabs::Key WaveTabs::key(WaveView& v, const SDL_KeyboardEvent& k, bool modal)
         else if (first == 'y' && c == 'y' && !shift) m.act(v, kWaveCopyPath);
         else if (first == 'y' && c == 'v' && !shift) m.act(v, kWaveCopyValue);
         else if ((first == ']' || first == '[') && c == 'c' && !shift) m.act(v, first == ']' ? kWaveDiffNext : kWaveDiffPrev);
+        else if ((first == ']' || first == '[') && c == 'a' && !shift) m.act(v, first == ']' ? kWaveFailNext : kWaveFailPrev);
         return took();
     }
     switch (k.key) {
@@ -2228,6 +2294,23 @@ void WaveTabs::mouse_down(WaveView& v, const SDL_MouseButtonEvent& b, float px, 
         const u32 r = v.top + static_cast<u32>((py - v.ty0) / ch);
         if (r < v.rows.size()) v.sel = r;
         while (v.sel > 0 && v.sel < v.rows.size() && v.rows[v.sel].kind == WaveRow::kPlot) --v.sel;  // (a plot's: its signal's)
+    }
+    // A click on the assertions' row: the cursor to the failure nearest it,
+    // and its name said.
+    if (v.fail_row && py >= v.ry0 + static_cast<int>(kRulerRows) * ch && py < v.ty0) {
+        const std::vector<std::pair<u64, std::string>> fails = fail_times(v);
+        double best = 1e300;
+        const std::pair<u64, std::string>* hit = nullptr;
+        for (const auto& f : fails)
+            if (const double d = std::fabs(v.x_of(static_cast<double>(f.first)) - px); d < best) best = d, hit = &f;
+        if (hit) {
+            v.cursor = hit->first;
+            v.show_time(hit->first);
+            v.touched = true;
+            impl_->host.notify("Assertion failed: " + hit->second + " at " + v.wave->time_text(hit->first));
+        }
+        ++v.gen;
+        return;
     }
     if (px >= v.tx0 && px < v.tx1 && py >= v.ry0 && py < v.ty1) {
         const u64 t = v.time_at(px);
@@ -2473,6 +2556,13 @@ std::string WaveTabs::dump(WaveView& v, std::string_view what) {
         return out;
     }
     if (what == "clip") return "copied: " + impl_->copied;
+    if (what == "fails") {  // the assertions' row: where it is (in pixels), and where each failure's mark is on it
+        if (!v.fail_row) return "fails: no row";
+        const int y = v.ry0 + static_cast<int>(kRulerRows) * ch + ch / 2;
+        std::string out = "fails: row at y " + std::to_string(y);
+        for (const auto& [t, name] : fail_times(v)) out += " | " + name + "@" + exact_text(w, t) + " x " + std::to_string(static_cast<int>(std::lround(v.x_of(static_cast<double>(t)))));
+        return out;
+    }
     if (what.starts_with("at:")) {
         const std::string arg(what.substr(3));
         unsigned long long row = 0, t = 0;
