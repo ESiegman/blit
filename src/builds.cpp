@@ -490,6 +490,7 @@ std::string with_cmake(std::string cmd, const std::string& type, const std::stri
         }
         return std::min(e, cmd.size());
     };
+    if (!type.empty() && cmd.starts_with("conan install ") && cmd.find("build_type=") == std::string::npos) cmd += " -s build_type=" + type;  // (Conan's packages for that type)
     if (!type.empty() && cmd.find("--preset") == std::string::npos) {
         const size_t conf = cmd.find("cmake -S . -B ");
         if (conf != std::string::npos) {
@@ -1690,6 +1691,15 @@ void Builds::build_progress(u64 doc, const BuildScan::Progress& p) {
 }
 
 const std::vector<BuildProblem>& Builds::build_problems() const { return s_->problems; }
+
+u64 Builds::build_problem_doc(size_t i) const {
+    const State& u = *s_;
+    if (i >= u.problems.size() || u.problems[i].group >= u.group_order.size()) return 0;
+    const u64 order = u.group_order[u.problems[i].group];
+    for (const State::Run& r : u.runs)
+        if (r.order == order) return r.doc;
+    return 0;
+}
 
 // An edit to a file with the build's problems in it: a mark below what
 // changed moves with its line (lines put in or taken out above it, a line

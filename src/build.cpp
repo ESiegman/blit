@@ -251,6 +251,19 @@ void cmake(Look& c) {
         c.add("Test", "ctest --test-dir build --output-on-failure");  // (in the order a configured folder's are: none moves once it is)
         c.add("Configure", "cmake -S . -B build");
     }
+    // vcpkg's manifest: each configure given its toolchain, where VCPKG_ROOT
+    // says where vcpkg is (the shell works that out as it runs).
+    if (c.file("vcpkg.json"))
+        for (BuildTask& t : c.out)
+            if (t.system == "CMake" && t.cmd.find("cmake -S . -B ") != std::string::npos && t.cmd.find("CMAKE_TOOLCHAIN_FILE") == std::string::npos) {
+                const size_t at = t.cmd.find("cmake -S . -B ") + 14;
+                const size_t end = std::min(t.cmd.find(' ', at), t.cmd.size());
+                t.cmd.insert(end, " ${VCPKG_ROOT:+\"-DCMAKE_TOOLCHAIN_FILE=$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake\"}");
+            }
+    // Conan's dependencies: installed (for the build type chosen, as the
+    // Build button's menu has it), its toolchain and presets beside the
+    // build (CMakeUserPresets.json names them, and the presets offer them).
+    if (c.file("conanfile.txt") || c.file("conanfile.py")) c.add("Conan install", "conan install . --output-folder=build --build=missing");
 }
 
 // ---------------------------------------------------------------- make and friends

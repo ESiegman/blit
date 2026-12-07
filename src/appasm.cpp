@@ -133,6 +133,19 @@ int compile_command_known(const std::string& file, const std::string& root, std:
     return seen.empty() ? -1 : 0;
 }
 
+// The compile_commands.json clangd would find for a file (as command_for
+// looks), whether it has the file or not: "" for none (appclang.cpp).
+std::string compile_database_path(const std::string& file, const std::string& root) {
+    std::vector<std::string> argv;
+    std::string dir, seen;
+    command_for(file, root, &argv, &dir, &seen);
+    return seen;
+}
+
+// The command that makes a file's assembly (to standard output), as the
+// assembly tab has it: from its database, else the plain compiler's (appcxxtools.cpp).
+bool asm_argv_for(const std::string& file, const std::string& root, std::vector<std::string>* argv, std::string* dir) { return command_for(file, root, argv, dir); }
+
 // The front file's assembly, in a tab in a split to its right (or that tab
 // brought to the front, if there is one); from the assembly, back to its file.
 void App::asm_open(bool preprocessed) {

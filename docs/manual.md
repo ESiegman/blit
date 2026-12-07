@@ -970,7 +970,7 @@ connected) says "Not set up" and offers to set them up. On macOS the menu
 bar's items for kinds of target the project has none of are hidden.
 
 **The command menu.** `\` in Normal mode opens a menu of keys grouped by
-what they are for: `f` files, `b` tabs, `g` Git, `c` code, `r` run and
+what they are for: `f` files, `b` tabs, `g` Git, `c` code, `C` C and C++, `r` run and
 build, `d` debug, `h` hardware, `s` search, `w` windows, `t` terminals and
 more. Each key runs a command or opens a group of further keys, and the
 menu shows what the next key does, so the keys are learnt by using them;
@@ -2253,6 +2253,7 @@ front):
 | `blit.fs.read(path, most)`, `blit.fs.write(path, text)`, `blit.fs.mkdir(path)` | a file's text, written, a folder made (with those above it); here or `ssh://`; nil and why when they cannot |
 | `blit.build.add(name, spec)`, `blit.build.remove(name)`, `blit.build.systems()`, `blit.build.tasks()`, `blit.build.run(name)` | build systems for the Build tab; see [Building](#building) |
 | `blit.build.matcher(name, spec)` | a pattern for a tool's messages, read as problems; see [Patterns of your own](#patterns-of-your-own) |
+| `blit.build.compile_command(path)` | the command a C or C++ file is compiled with (a header's through its context): its words, and `dir`, `source`, `header`; nil and why for none. See [One C or C++ file](#one-c-or-c-file) |
 | `blit.project.add(name, spec)`, `blit.project.remove(name)` | kinds of project for the New project tab; see [New projects](#new-projects) |
 | `blit.tests.add(name, spec)`, `blit.tests.remove(name)`, `blit.tests.runners()` | test runners for the Tests tab; see [HDL tests and formal runs](#hdl-tests-and-formal-runs) |
 | `blit.defer(ms, fn)`, `blit.every(ms, fn)`, `blit.schedule(fn)`, `blit.stop(id)` | timers |
@@ -3511,6 +3512,72 @@ finish (or turn it on) to rename those.
 
 The server's own output goes nowhere; `BLIT_LSP_LOG=/some/file blit ...`
 keeps it for when a server misbehaves.
+
+### C and C++ with clangd
+
+A header has no command of its own in `compile_commands.json`; clangd
+guesses one from a source near it, and a header used by more than one
+program may be read with the wrong flags. "Choose the header's context…"
+(`\Ch`) lists the translation units that include the header, nearest
+first, and the one chosen is the one the header is read with: clangd is
+told at once (`compilationDatabaseChanges` in
+`workspace/didChangeConfiguration`) and at each start (its
+`initializationOptions`), and blit keeps the choice for the project. "As
+clangd chooses" at the top of the list goes back to clangd's guess.
+"Compile this file" and "Show this file's compile command" use the same
+context for a header.
+
+Define sets are named lists of `-D` flags kept in `.blit/defines.json`
+in the project's folder:
+
+```json
+{
+  "sets": {
+    "release": ["-DNDEBUG"],
+    "feature-x": ["-DFEATURE_X=1", "-DLOG_LEVEL=2"]
+  }
+}
+```
+
+"Choose the preprocessor defines…" (`\Cd`) picks one (or none, the
+build's own flags); its last entry makes the file with the example above
+if there is none. clangd is started again with every command of its
+compile database given the set's flags (a copy of the database in blit's
+cache), so the code `#if` leaves out is dimmed as that set has it; with no
+database, the flags become clangd's `fallbackFlags`. "Compile this file"
+and "Show the struct's layout" use the set too.
+
+"Add the missing #include" (`\Ca`) offers clangd's fixes that include a
+header for the name at the cursor (one alone is made at once). "Remove the
+unused #includes" (`\Cu`) deletes, as one undo step, each line clangd
+marks as an include not used directly. "Refactor…" (`\cx`) lists the
+server's refactorings at the cursor, by name, without its fixes. "Rename
+the symbol, showing each edit…" (`\cv`) asks for the new name as Rename
+does, then shows each edit as a hit in a results tab (each with the text
+it becomes): `dd` drops one, and "Replace in the hits left" makes those
+left.
+
+"Expand the macro here" (`\Ce`) opens a box at the cursor with the macro
+call at the cursor expanded a step at a time (each step one round of
+replacement, from the definitions the preprocessor has at that line with
+the file's own command), then the whole expansion as `-E` gives it.
+
+"Show the struct's layout" (`\Cl`) lays out the struct, class or union
+whose name is at the cursor (or whose body the cursor is in) with Clang's
+`-fdump-record-layouts` and the file's own flags, and shows a table of
+each field's offset, size and type, bases and nested members indented
+under it, and a row for each hole of padding; the notice says the size,
+alignment and the padding in all. It needs `clang` (or `clang++`) on the
+PATH, or a database whose compiler is Clang.
+
+"Show who includes this file" (`\Cw`) reads the project's `#include`
+lines (from the files of the compile database, with each one's include
+folders, on a background thread) and lists in a results tab the files that
+include this one, directly and through others; the notice says how many
+translation units a change to it rebuilds. "Show the file's include tree"
+(`\Ct`) shows, in a read-only tab, the project headers the file includes,
+indented by depth, a header met again marked `(above)` and the system's
+headers quieter.
 
 ## Working on another machine
 
@@ -5120,6 +5187,99 @@ target are clangd's too; the test list has that folder's CTest tests
 alone; the assembly view takes that folder's commands first; each of its
 executables has a **Run NAME** task under CMake, which F5 debugs; and the
 Target row lists its targets from the answer, without running anything.
+
+### One C or C++ file
+
+"Compile this file" (`\Cc`) compiles the file in front alone, with its own
+command from the compile database (the active CMake configuration's
+first), in the output terminal as a build is: its problems are read into
+the Problems tab, its notes under them. Nothing is written: the object goes
+to `/dev/null` and no dependency file is made. A header is compiled
+through a source that includes it (its chosen context, see "C and C++ with
+clangd", else one the include index finds, else the source with its name),
+and the run's title says which. The file is saved first. In Lua,
+`blit.build.compile_command(path)` gives the same command as a table of
+its words. "Show this file's
+compile command" (`\Cm`) opens a read-only tab with the command as a shell
+line (to copy), the folder it runs in, the database it came from and, for
+a header, the source it was read through.
+
+The run asks the compiler for its fixes (`-fdiagnostics-parseable-fixits`,
+which GCC and Clang both take); a problem with a fix can then be fixed with
+"Apply the compiler's fix" (`\Cf`), on the problem's line in the file or
+on its row in the Problems tab. "Show the problem's line in the build
+output" (`\Cr`) brings the output terminal to the line the problem was
+read from, to see it as the compiler wrote it.
+
+The standard library's types are given by the names code writes them with:
+`std::string` for `std::__cxx11::basic_string<char, std::char_traits<char>,
+std::allocator<char> >`, `std::vector<int>` without its allocator, libc++'s
+`std::__1::` as `std::`. A problem with a long chain of template
+instantiation notes ("required from", "in instantiation of") shows the
+first and the last of the run and a row `⋯ N more "required from"` between;
+Enter (or a click) on it shows them all. "Show the overload's candidates"
+(`\Co`) opens a table of an overload resolution's candidates, from the
+problem's notes: each one's signature, where it is declared and why it was
+not viable; Enter on a row goes to the candidate.
+
+"Merge the build's and the language servers' problems, or keep them apart"
+(`\xb`) lists every problem in one list by file and line, each row tagged
+with what said it (the run's name, or the server's name or source, such as
+`clang-tidy`); a problem that the build and a server both say, on the same
+line and in much the same words, is listed once (the build's). Again goes
+back to the runs' groups.
+
+When the build goes through ccache or sccache (a `*_COMPILER_LAUNCHER` in
+the CMake cache, or the tool named in the command), a run's summary in the
+Build tab ends with the cache's hits for that run, such as `ccache 41/45
+hits (91%)`.
+
+"Find the library that defines the undefined symbol" (`\Cs`), on a
+linker's "undefined reference" (or with one among the problems), runs `nm`
+over the build folder's objects and libraries and lists those that define
+the symbol, each with the `target_link_libraries` line that would link it
+(the target the failing file belongs to, and the target that makes the
+library or object); Enter copies the line.
+
+"Inspect an ELF file" (`\Ci`) shows the file in front, or one chosen, as a
+table: its sections (address, size, type, flags), segments, the libraries
+it needs and its functions and objects, largest first. "Compare two
+builds' sizes…" (`\CI`) asks for two ELF files (the older first) and
+lists each allocated section and each symbol whose size changed, the
+largest change first; the notice says the change in all.
+
+"Compare two compilers' assembly…" (`\Cx`) asks for two compilers from
+those on the PATH (`g++`, `clang++`, `gcc-14`, ...) and shows the
+assembly each makes of the text in front (saved or not, a scratch buffer
+too), side by side in splits to its right, with the file's own `-I`, `-D`,
+`-std`, `-O` and `-f` flags (`-O2` without one).
+
+### CMake's cache, variables and targets
+
+"Show CMake's cache" (`\Ck`) shows the active configuration's
+`CMakeCache.txt` as a table (name, value, type, whether it is advanced,
+its help); Enter on a variable asks for a new value (`ON`/`OFF` for a
+`BOOL`) and configures again with `-DNAME:TYPE=value` in the output
+terminal. In a CMake file, "Show the CMake variable's value" (`\Cv`) shows
+the cached value of the `${VARIABLE}` (or the name) at the cursor, and
+"Work out the generator expression" (`\Cg`) works out the `$<...>` at the
+cursor for the configuration's build type and this platform (`$<CONFIG>`,
+`$<IF:...>`, `$<BOOL:...>`, `$<AND:...>`, `$<STREQUAL:...>` and the
+like); what depends on a target's properties is left as written.
+
+"Show the CMake targets and their sources" (`\CT`) lists each target's
+sources with its type and what it makes; Enter opens the source. "Add this
+file to a CMake target…" (`\CA`) adds the file in front to the
+`target_sources`, `add_executable` or `add_library` call of the target
+chosen, in the `CMakeLists.txt` nearest the file, on a line of its own
+where the sources are one to a line, named from that file's folder.
+
+A project with `conanfile.txt` or `conanfile.py` has a "Conan install"
+task (`conan install . --output-folder=build --build=missing`, given `-s
+build_type=` as the Build menu's type is), also "Install the Conan
+dependencies" (`\Cn`); with Conan's CMake toolchain, the presets it writes
+are offered as the other presets are. A project with `vcpkg.json` has each
+configure given vcpkg's toolchain file when `VCPKG_ROOT` is set.
 
 ### The assembly beside the file
 

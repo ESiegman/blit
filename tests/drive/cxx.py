@@ -1,0 +1,218 @@
+"""C and C++ around the build (src/appclang.cpp, src/appcxxtools.cpp): a
+file compiled on its own with its own command, the command shown, a
+header's context, the compiler's fixes made, an overload's candidates, the
+chains of "required from" shut, the problems merged, define sets, a macro
+expanded, the include graph, CMake's cache and targets, a source added to a
+target, ELF files inspected and compared, an undefined symbol's library,
+and two compilers' assembly. With the machine's g++ (g++-16 on macOS CI).
+"""
+
+import json
+import os
+import shutil
+import subprocess
+
+INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
+
+
+def cxx(t):
+    return t.tool("g++-16", "g++", "c++")
+
+
+def run(t, folder, script, n=1, env=None):
+    e = {"BLIT_INIT": t.write("plain.lua", INIT)}
+    e.update(env or {})
+    cc = shutil.which("g++-16") or shutil.which("g++") or shutil.which("c++") or "c++"
+    # (The compiler's path, and the platform, as every machine has them; and
+    # GCC's quotes, which are ‘ ’ in a UTF-8 locale and ' ' in the C one.)
+    out = [l.replace(t.dir, "~").replace(cc, "CXX").replace(", Linux)", ", OS)").replace(", Darwin)", ", OS)").replace("\u2018", "'").replace("\u2019", "'")
+           for l in t.once("workdir:%s;frame;%s" % (folder, script), size="1200x700", env=e)]
+    return out[-1] if n == 1 else " / ".join(out[-n:])
+
+
+def project(t, name, files, units, flags=None):
+    """A folder with these files and a compile_commands.json for the units (each with flags[unit] after -std)."""
+    d = t.path(name)
+    for rel, text in files.items():
+        t.write(os.path.join(name, rel), text)
+    cc = cxx(t)
+    db = [{"directory": d, "file": os.path.join(d, u), "arguments": [cc, "-std=c++20"] + (flags or {}).get(u, []) + ["-c", u, "-o", u + ".o"]} for u in units]
+    t.write(os.path.join(name, "compile_commands.json"), json.dumps(db, indent=1))
+    return d
+
+
+def test_compile_this_file(t):
+    p = project(t, "one", {"a.cpp": "int main() {\n    std::string s = \"x\";\n    return static_cast<int>(s.size());\n}\n"}, ["a.cpp"])
+    go = "open:%s/a.cpp;command:Compile this file;buildwait" % p
+    t.check("the file alone, with its own command: its problems", run(t, p, go + ";problemsdump"), "button: ▶  · 2 errors | Compile a.cpp 2 · failed (exit 1) | file a.cpp | >▸E 2:10 'string' is not a member of 'std' | E 3:29 's' was not declared in this scope")
+    t.check("the command, as run", run(t, p, go + ";clangwait:Compile"), "clang: Compile a.cpp: CXX -std=c++20 -c -fdiagnostics-parseable-fixits -o /dev/null a.cpp | ")
+    t.check("the compiler's fix, made", run(t, p, go + ";key:Down;command:Apply the compiler's fix;docdump:3", n=6), '  #include <string> /   int main() { / > |    std::string s = "x"; /       return static_cast<int>(s.size()); /   } /   ')
+    t.check("the command shown in a tab", run(t, p, "open:%s/a.cpp;command:Show this file's compile command;docdump" % p), "> |CXX -std=c++20 -c a.cpp -o a.cpp.o")
+
+
+CHAIN = """template <class T> int f0(T x) { return x.nope; }
+template <class T> int f1(T x) { return f0(x); }
+template <class T> int f2(T x) { return f1(x); }
+template <class T> int f3(T x) { return f2(x); }
+template <class T> int f4(T x) { return f3(x); }
+template <class T> int f5(T x) { return f4(x); }
+int main() { return f5(1); }
+"""
+
+OVERLOAD = """#include <string>
+void take(int);
+void take(const std::string&, int);
+int main() {
+    take(1.5, 2);
+}
+"""
+
+
+def test_chains_and_candidates(t):
+    p = project(t, "chain", {"c.cpp": CHAIN, "o.cpp": OVERLOAD}, ["c.cpp", "o.cpp"])
+    go = "open:%s/c.cpp;command:Compile this file;buildwait;key:cmd+shift+m;key:Right" % p
+    t.check("a long chain of required from: its first and last, the rest in a row", run(t, p, go + ";problemsdump"), "button: ▶  · 1 error | Compile c.cpp 1 · failed (exit 1) | file c.cpp | >▾E 1:43 request for member 'nope' in 'x', which is of non-class type 'int' |   In instantiation of 'int f0(T) [with T = int]' |   ⋯ 5 more |   7:23 required from here")
+    t.check("Enter on that row: the whole chain", run(t, p, go + ";key:Down;key:Down;key:Return;problemsdump"), "button: ▶  · 1 error | Compile c.cpp 1 · failed (exit 1) | file c.cpp | ▾E 1:43 request for member 'nope' in 'x', which is of non-class type 'int' |   In instantiation of 'int f0(T) [with T = int]' | >  2:43 required from 'int f1(T) [with T = int]' |   3:43 required from 'int f2(T) [with T = int]' |   4:43 required from 'int f3(T) [with T = int]' |   5:43 required from 'int f4(T) [with T = int]' |   6:43 required from 'int f5(T) [with T = int]' |   7:23 required from here")
+    t.check("Down goes past the row shut, not into the notes it stands for", run(t, p, go + ";key:Down;key:Down;key:Down;problemsdump"), "button: ▶  · 1 error | Compile c.cpp 1 · failed (exit 1) | file c.cpp | ▾E 1:43 request for member 'nope' in 'x', which is of non-class type 'int' |   In instantiation of 'int f0(T) [with T = int]' |   ⋯ 5 more | >  7:23 required from here")
+    o = "open:%s/o.cpp;command:Compile this file;buildwait;key:cmd+shift+m" % p
+    t.check("an overload's candidates: its notes", run(t, p, o + ";key:Right;problemsdump"), "button: ▶  · 1 error | Compile o.cpp 1 · failed (exit 1) | file o.cpp | >▾E 5:9 no matching function for call to 'take(double, int)' |   there are 2 candidates |   2:6 candidate 1: 'void take(int)' |   candidate expects 1 argument, 2 provided |   3:6 candidate 2: 'void take(const std::string&, int)' |   3:11 no known conversion for argument 1 from 'double' to 'const std::string&' {aka 'const std::string&'}")
+    t.check("as a table: each one's signature, place and why not", run(t, p, o + ";command:Show the overload's candidates;tablewait;tabledump"), "Candidates: no matching function for call to 'take(double, i 2 rows 4 cols tab | cursor 1,1 | cols ## CandidateT WhereT Why notT | rows 1:1,void take(int),o.cpp:2,candidate expects 1 argument, 2 provided 2:2,void take(const std::string&, int),o.cpp:3,no known conversion for argument 1 from 'double' to 'const std::string&' {aka 'const std::string&'}")
+    t.check("the problem's line in the output it was read from", run(t, p, o + ";command:Show the problem's line in the build output;clangwait:output line"), "clang: output line 1 | ")
+
+
+def test_a_headers_context(t):
+    files = {"h.h": "#pragma once\nint from();\n", "a.cpp": '#include "h.h"\nint a() { return from(); }\n', "b.cpp": '#include "h.h"\nint b() { return from(); }\n', "sub/c.cpp": '#include "../h.h"\n'}
+    p = project(t, "ctx", files, ["a.cpp", "b.cpp", "sub/c.cpp"], {"a.cpp": ["-DFROM_A"], "b.cpp": ["-DFROM_B"]})
+    h = "open:%s/h.h" % p
+    t.check("a header's command: a source's that includes it, made a header's", run(t, p, h + ";command:Show this file's compile command;clangwait:h.h"), "clang: CXX -std=c++20 -DFROM_A -x c++-header ~/ctx/h.h | ")
+    t.check("the sources that include it, to choose from", run(t, p, h + ";command:Choose the header's context…;settle;finddump"), "pick [] 4 : >● As clangd chooses (its own guess)   a.cpp   b.cpp   sub/c.cpp")
+    t.check("one chosen: the header read with its flags", run(t, p, h + ";command:Choose the header's context…;settle;key:Down;key:Down;key:Return;command:Show this file's compile command;clangwait:FROM_B"), "clang: CXX -std=c++20 -DFROM_B -x c++-header ~/ctx/h.h | ")
+    t.check("kept for the project", run(t, p, h + ";command:Show this file's compile command;clangwait:FROM_B"), "clang: CXX -std=c++20 -DFROM_B -x c++-header ~/ctx/h.h | ")
+    t.check("and the header compiled through it", run(t, p, h + ";command:Compile this file;buildwait;clangwait:through"), "clang: Compile h.h (through b.cpp): CXX -std=c++20 -DFROM_B -c -fdiagnostics-parseable-fixits -o /dev/null b.cpp | ")
+    t.check("who includes it: directly and through others, and what a change rebuilds", run(t, p, h + ";command:Show who includes this file;clangwait:included by"), "clang: h.h: included by 3 files directly, 3 in all; a change rebuilds 3 translation units | ")
+    t.check("a file's include tree", run(t, p, "open:%s/sub/c.cpp;command:Show the file's include tree;clangwait:headers;docdump:3" % p, n=4), "> |sub/c.cpp /     ▸ h.h /    /   1 project headers reached; a change to c.cpp rebuilds 1 translation unit")
+
+
+def test_a_macro_expanded(t):
+    m = "#define SQ(x) ((x) * (x))\n#define TWICE(x) (SQ(x) + SQ(x))\nint v = TWICE(3);\n"
+    p = project(t, "mac", {"m.cpp": m}, ["m.cpp"])
+    t.check("a step at a time, then whole", run(t, p, "open:%s/m.cpp;key:Down;key:Down;%s;command:Expand the macro here;clangwait:= ;floatdump" % (p, ";".join(["key:Right"] * 9))), "TWICE: a step at a time, then whole /   TWICE(3) / 1 (SQ(3) + SQ(3)) / 2 (((3) * (3)) + ((3) * (3))) / = (((3) * (3)) + ((3) * (3)))")
+
+
+def test_define_sets(t):
+    p = project(t, "defs", {"d.cpp": "int x;\n", ".blit/defines.json": '{"sets": {"release": ["-DNDEBUG"], "fx": "FEATURE_X=1 -DLOG=2"}}\n'}, ["d.cpp"])
+    t.check("the sets, to choose from", run(t, p, "open:%s/d.cpp;command:Choose the preprocessor defines…;finddump" % p), "pick [] 4 : >● None (the build's own flags)   release  · -DNDEBUG   fx  · -DFEATURE_X=1 -DLOG=2   Edit the define sets (.blit/defines.json)")
+    t.check("one chosen: given to the file's command", run(t, p, "open:%s/d.cpp;command:Choose the preprocessor defines…;key:Down;key:Down;key:Return;command:Show this file's compile command;clangwait:FEATURE" % p), "clang: CXX -std=c++20 -c d.cpp -o d.cpp.o -DFEATURE_X=1 -DLOG=2 | ")
+
+
+def test_the_problems_merged(t):
+    # The build's problems and a language server's in one list, by file and
+    # line, each tagged with what said it; one both say, once.
+    fake = os.path.join(os.path.dirname(t.binary), "blit_fakelsp")
+    lua = 'blit.opt.lsp.servers.fake = { command = { "%s", "--name", "c" }, languages = { "cpp" }, roots = { ".root" } }\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n' % fake
+    p = project(t, "merge", {".root": "", "a.cpp": "#error found ERROR\nint main() { return nope; }\n"}, ["a.cpp"])
+    go = "open:%s/a.cpp;lspsettle;command:Compile this file;buildwait;diagwait" % p
+    env = {"BLIT_INIT": t.write("merge.lua", lua)}
+    t.check("apart: the run's, then the server's", run(t, p, go + ";problemsdump", env=env), "button: ▶  · 2 errors | Compile a.cpp 2 · failed (exit 1) | file a.cpp | >E 1:2 #error found ERROR | E 2:21 'nope' was not declared in this scope |  | Problems 2 | file a.cpp | H 1 text:4d56759044137810 | E 1 found ERROR")
+    t.check("merged: one list by file, each tagged", run(t, p, go + ";command:Merge the build's and the language servers' problems, or keep them apart;problemsdump", env=env), "button: ▶  · 2 errors | Compile a.cpp 2 · failed (exit 1) | file a.cpp | >[Compile a.cpp] E 1:2 #error found ERROR | [c] H 1 text:4d56759044137810 | [Compile a.cpp] E 2:21 'nope' was not declared in this scope")
+
+
+def test_elf_files(t):
+    elf = os.path.join(t.here, "elf", "motor-m0.elf")
+    t.check("an ELF file's sections, segments and symbols", run(t, t.dir, "open:%s/x.txt;command:Inspect an ELF file;key:ctrl+U;text:%s;key:Return;tablewait;clangwait:Arm" % (t.dir, elf)), "clang:  | ARM, 32-bit, executable")
+    be = os.path.join(t.here, "elf", "motor-m0-be-dwarf4-zlib.elf")
+    t.check("two builds' sizes compared", run(t, t.dir, "command:Compare two builds' sizes…;key:ctrl+U;text:%s;key:Return;key:ctrl+U;text:%s;key:Return;tablewait;clangwait:bytes" % (elf, be)), "clang:  | motor-m0-be-dwarf4-zlib.elf vs motor-m0.elf: -36 bytes allocated")
+
+
+def test_cmake_cache_and_targets(t):
+    cmake = t.tool("cmake")
+    cxx(t)
+    p = t.path("cm")
+    t.write("cm/CMakeLists.txt", "cmake_minimum_required(VERSION 3.20)\nproject(cm CXX)\noption(WITH_X \"Build with X\" OFF)\nadd_library(mathlib STATIC\n    m.cpp\n)\nadd_executable(app main.cpp)\ntarget_link_libraries(app PRIVATE mathlib)\ntarget_compile_definitions(app PRIVATE $<$<CONFIG:Debug>:DEBUG_BUILD>)\n")
+    t.write("cm/m.cpp", "int twice(int x) { return 2 * x; }\n")
+    t.write("cm/main.cpp", "int twice(int);\nint main() { return twice(1); }\n")
+    t.write("cm/extra.cpp", "int extra() { return 3; }\n")
+    gen = ["-G", "Ninja"] if shutil.which("ninja") else []
+    subprocess.run([cmake, "-S", p, "-B", p + "/build", "-DCMAKE_BUILD_TYPE=Debug", "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"] + gen, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+    t.check("the cache as a table", run(t, p, "open:%s/CMakeLists.txt;command:Show CMake's cache;tablewait;clangwait:variables" % p).endswith(" variables"), True)
+    t.check("a variable's value at the cursor", run(t, p, "open:%s/CMakeLists.txt;key:Down;key:Down;key:Right;key:Right;key:Right;key:Right;key:Right;key:Right;key:Right;key:Right;command:Show the CMake variable's value;floatdump" % p), "WITH_X (build's cache) / OFF / BOOL / Build with X")
+    t.check("a generator expression worked out", run(t, p, "open:%s/CMakeLists.txt;%s;command:Work out the generator expression;floatdump" % (p, ";".join(["key:Down"] * 8))), "Generator expression (Debug, OS) / $<$<CONFIG:Debug>:DEBUG_BUILD> / = DEBUG_BUILD / ")
+    t.check("a file added to a target", run(t, p, "open:%s/extra.cpp;command:Add this file to a CMake target…;settle;finddump" % p), "pick [] 2 : >app mathlib")
+    run(t, p, "open:%s/extra.cpp;command:Add this file to a CMake target…;settle;key:Down;key:Return;clangwait:added" % p)
+    with open(p + "/CMakeLists.txt") as f:
+        t.check("written into the add_library's sources", f.read().split("add_executable")[0].split("OFF)\n")[1], "add_library(mathlib STATIC\n    m.cpp\n    extra.cpp\n)\n")
+
+
+def test_an_undefined_symbols_library(t):
+    if t.mac:
+        t.skip("GNU ld's undefined reference here (Apple's ld says it its own way)")
+    cc = cxx(t)
+    t.tool("nm")
+    p = t.path("ld")
+    t.write("ld/lib/m.cpp", "int twice(int x) { return 2 * x; }\n")
+    t.write("ld/main.cpp", "int twice(int);\nint main() { return twice(1); }\n")
+    os.makedirs(p + "/build/CMakeFiles/mathlib.dir/lib")
+    subprocess.run([cc, "-c", p + "/lib/m.cpp", "-o", p + "/build/CMakeFiles/mathlib.dir/lib/m.cpp.o"], check=True)
+    t.write("ld/build/CMakeCache.txt", "CMAKE_BUILD_TYPE:STRING=Debug\n")
+    t.write("ld/Makefile", "app:\n\t%s main.cpp -o build/app\n" % cc)
+    t.check("the library or object that defines it, and the line that links it", run(t, p, "buildrun:make app;buildwait;problemsdump;command:Find the library that defines the undefined symbol;clangwait:target_link;finddump", n=5), "button: ▶ make app · 1 error | make app 1 · failed (exit 2) | file ld | >E 1 ld returned 1 exit status / blit: Looking for twice(int) in the build's objects and libraries… / clang:  | ./CMakeFiles/mathlib.dir/lib/m.cpp.o  · target_link_libraries(<your target> PRIVATE mathlib) / pick [] 1 : >./CMakeFiles/mathlib.dir/lib/m.cpp.o  · target_link_libraries(<your target> PRIVATE mathlib)")
+
+
+def test_two_compilers(t):
+    a = cxx(t)
+    b = t.tool("clang++", "g++", "c++")
+    p = t.path("two")
+    t.write("two/s.cpp", "int sq(int x) { return x * x; }\n")
+    t.check("the assembly of each, side by side", run(t, p, "open:%s/s.cpp;command:Compare two compilers' assembly…;finddump" % p).startswith("pick"), True)
+
+
+LAYOUT = """
+*** Dumping AST Record Layout
+         0 | struct P
+         0 |   char tag
+         8 |   double value
+        16 |   short n
+           | [sizeof=24, dsize=24, align=8,
+           |  nvsize=24, nvalign=8]
+
+"""
+
+
+def test_a_structs_layout(t):
+    # Clang's -fdump-record-layouts, read into a table with the holes: a
+    # stand-in clang++ here (first on the PATH) prints what clang 18 prints
+    # for P, after checking it was asked for the layouts.
+    p = t.path("lay")
+    t.write("lay/p.cpp", "struct P {\n    char tag;\n    double value;\n    short n;\n};\n")
+    t.write("bin/clang++", "#!/bin/sh\ncase \"$*\" in *-fdump-record-layouts*) cat <<'END'\n%s\nEND\n;; *) exit 1;; esac\n" % LAYOUT, mode=0o755)
+    env = {"PATH": t.path("bin") + os.pathsep + os.environ.get("PATH", True)}
+    t.check("each field's offset and size, the holes between", run(t, p, "open:%s/p.cpp;key:Down;command:Show the struct's layout;clangwait:padding;tablewait;tabledump" % p, env=env, n=2), "clang: struct P: 24 bytes, align 8, 13 of padding |  / Layout: P 5 rows 5 cols tab | cursor 1,1 | cols Offset# Size# FieldT TypeT NoteT | rows 1:0,1,tag,char, 2:1,7,(padding),,7 bytes of padding 3:8,8,value,double, 4:16,2,n,short, 5:18,6,(padding),,6 bytes of padding")
+
+
+def test_a_compiler_caches_hits(t):
+    # A build through ccache: the run's summary ends with its hits.
+    t.tool("ccache")
+    cc = cxx(t)
+    p = t.path("cc")
+    t.write("cc/x.cpp", "int x() { return 1; }\n")
+    t.write("cc/Makefile", "obj:\n\tccache %s -c x.cpp -o x.o\n" % cc)
+    t.write("cc/build/CMakeCache.txt", "CMAKE_CXX_COMPILER_LAUNCHER:STRING=ccache\n")
+    env = {"CCACHE_DIR": t.path("ccache")}
+    t.check("a miss, then a hit", run(t, p, "buildrun:make obj;buildwait;clangwait:ccache 0/1;buildrun:make obj;buildwait;clangwait:ccache 1/1", env=env), 'clang:  | ccache 1/1 hits (100%)')
+
+
+def test_conan_and_vcpkg(t):
+    # A CMake project with Conan's conanfile and vcpkg's manifest: Conan's
+    # install as a task, given the build type; vcpkg's toolchain for each
+    # configure, where VCPKG_ROOT is set.
+    p = t.path("deps")
+    t.write("deps/CMakeLists.txt", "project(x)\n")
+    t.write("deps/conanfile.txt", "[requires]\nfmt/11.0.2\n")
+    t.write("deps/vcpkg.json", '{"dependencies": ["fmt"]}\n')
+    tasks = "lua:for _, x in ipairs(blit.build.tasks()) do print(x.name .. ': ' .. x.cmd) end"
+    t.check("the tasks", run(t, p, "buildsettle;" + tasks, n=4), 'blit: Build: cmake -S . -B build ${VCPKG_ROOT:+"-DCMAKE_TOOLCHAIN_FILE=$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"} && cmake --build build --parallel / blit: Test: ctest --test-dir build --output-on-failure / blit: Configure: cmake -S . -B build ${VCPKG_ROOT:+"-DCMAKE_TOOLCHAIN_FILE=$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"} / blit: Conan install: conan install . --output-folder=build --build=missing')
+
+
+def test_the_command_in_lua(t):
+    p = project(t, "lua", {"a.cpp": "int a;\n", "a.h": "int b;\n"}, ["a.cpp"])
+    t.check("a file's command, and a header's through its source", run(t, p, "lua:local c = blit.build.compile_command('%s/a.cpp') print(#c, c.dir == '%s', c.header);lua:local h = blit.build.compile_command('%s/a.h') print(h[#h], h.source:match('a.cpp$') ~= nil, h.header)" % (p, p, p), n=2), "blit: 6\ttrue\tfalse / blit: ~/lua/a.h\ttrue\ttrue")

@@ -509,6 +509,49 @@ def test_formatting_and_completion(t):
     t.check("with lsp.format_on_save, a save formats first", g, "xint shared = 1; // ERROR / call(1, 2, 3); / WARN shared /  / xint shared = 1; // ERROR|call(1, 2, 3);|WARN shared|")
 
 
+def test_refactor_and_includes(t):
+    # Of the actions here, only those of one sort: the refactorings (without
+    # the fixes), or an #include added (none from this server).
+    setup(t)
+    t.check("Refactor…: the refactorings alone", got(t, "diagwait;key:Down;key:Down;command:Refactor…;lspwait;finddump"), "pick [] 3 : >Make it capitals Add a comment above Not now (it never is)")
+    t.check("Add the missing #include: none here, and said so", run(t, "diagwait;key:Down;key:Down;command:Add the missing #include;lspwait")[1], "blit: No #include to add here (on a name the compiler does not know)")
+
+
+def test_rename_showing_each_edit(t):
+    # A rename whose edits are a results tab first: dd drops one, "Replace
+    # in the hits left" makes the rest.
+    setup(t)
+    P = t.path("proj")
+    edit = right(5) + ";command:Rename the symbol, showing each edit…;lspwait;key:ctrl+U;text:common;key:Return;lspwait"
+    t.check("each edit, a hit", got(t, edit + ";resultsdump"), "Rename to common: a.cpp  (2 hits)|>  1: int shared = 1; // ERROR|     \u21b3 \u2192 common|  2  call(1,   2, 3);   |  3: WARN shared  |     \u21b3 \u2192 common||b.py  (1 hit)|  1: shared = 2  # HINT|     \u21b3 \u2192 common||d.cpp  (1 hit)|  1: shared in d, not open|     \u21b3 \u2192 common")
+    t.check("dd drops one", got(t, edit + ";key:" + TEXT_END + ";key:Up;key:d;key:d;resultsdump"), "Rename to common: a.cpp  (2 hits)|  1: int shared = 1; // ERROR|     \u21b3 \u2192 common|  2  call(1,   2, 3);   |  3: WARN shared  |     \u21b3 \u2192 common||b.py  (1 hit)|>  1: shared = 2  # HINT|     \u21b3 \u2192 common")
+    run(t, edit + ";key:" + TEXT_END + ";key:Up;key:d;key:d;command:Replace in the hits left;lspwait;settle")
+    t.check("those left made", read(P + "/b.py") + read(P + "/d.cpp"), "common = 2  # HINT\nshared in d, not open\n")
+
+
+def test_a_headers_context_told_to_clangd(t):
+    # A header's context chosen (appclang.cpp): clangd told of the header's
+    # command at once (didChangeConfiguration), and given it as it starts.
+    setup(t)
+    fake = os.path.join(os.path.dirname(t.binary), "blit_fakelsp")
+    heard, started = t.path("heard.log"), t.path("started.log")
+    t.write("heard.lua", one("clangd", fake, "--heard", heard, "--started", started))
+    P = t.path("hdr")
+    t.write("hdr/.root", "")
+    t.write("hdr/h.h", "int from();\n")
+    t.write("hdr/a.cpp", '#include "h.h"\n')
+    t.write("hdr/b.cpp", '#include "h.h"\n')
+    db = [{"directory": P, "file": P + "/" + f, "arguments": ["c++", "-DFROM_" + f[0].upper(), "-c", f]} for f in ("a.cpp", "b.cpp")]
+    t.write("hdr/compile_commands.json", json.dumps(db))
+    env = {"BLIT_INIT": t.path("heard.lua")}
+    t.once("workdir:%s;frame;lspsettle;command:Choose the header's context…;settle;key:Down;key:Down;key:Return;settle;lspsettle" % P, P + "/h.h", env=env)
+    said = read(heard) if os.path.exists(heard) else ""
+    t.check("told at once: the header's command, from b.cpp's", ("compilationDatabaseChanges" in said, "-DFROM_B" in said, "c++-header" in said), (True, True, True))
+    os.remove(started)
+    t.once("workdir:%s;frame;lspsettle" % P, P + "/h.h", env=env)
+    t.check("and given it as clangd starts", "-DFROM_B" in read(started), True)
+
+
 def test_code_actions(t):
     # Code actions: a menu of what the server offers at the cursor.
     setup(t)

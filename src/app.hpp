@@ -428,6 +428,7 @@ struct ResultHit {
     std::string text;                // the line as it was found ("": read from the file)
     std::string label;               // said under it (a problem's message, a caller's name)
     u8 severity = 0;                 // a problem's: 1 an error, 2 a warning
+    u32 tag = ~0u;                   // (a rename's: which of its file's edits this is)
 };
 // A text against another as a unified diff (apphistory.cpp): its hunks,
 // three lines around each; style 1 what is now and was not, 2 what was and
@@ -1238,6 +1239,7 @@ private:
     // place, the lines are written back when it is saved.
     void results_open(int kind);  // 0 Search in files' hits, 1 the references, 2 the call hierarchy, 3 the problems
     void results_show(const std::string& title, std::vector<ResultHit> hits, const ResultReplace* replace);
+    void results_show_edit(const std::string& title, std::vector<ResultHit> hits, std::shared_ptr<struct LspWorkspaceEdit> edit);  // (a rename's edits: those left made by "Replace in the hits left")
     bool results_key(const SDL_KeyboardEvent& k);
     void results_replace();       // a search's replace, in the hits left
     void results_edit();          // edited in place, or read only again
@@ -1908,6 +1910,60 @@ private:
     // The Markdown preview (appmarkdown.cpp, markdown.cpp, diagram.cpp): a tab
     // beside a Markdown file that shows it drawn, Mermaid diagrams and all.
     void md_open();
+    // C and C++: a file compiled on its own, its command, a header's context,
+    // define sets, a macro expanded, a struct's layout, the include graph,
+    // the build's problems taken apart (appclang.cpp).
+    struct ClangUi;
+    ClangUi& clang_ui();
+    std::shared_ptr<ClangUi> clang_;
+    struct CppCommand {
+        std::vector<std::string> words;
+        std::string dir, source, db;  // source: the file the command compiles (a header's context)
+        bool header = false;
+    };
+    bool cpp_command(const std::string& file, CppCommand* out, std::string* why, bool as_header);
+    std::vector<std::string> define_flags();  // the define set chosen (.blit/defines.json)
+    void compile_this_file();
+    void compile_command_show();
+    void include_index_then(std::function<void(App&)> then);
+    void includers_show();
+    void include_tree_show();
+    void header_context_pick();
+    void header_context_tell(const std::string& header);
+    void clangd_overrides(LspServer* s);
+    void define_set_pick();
+    void macro_expand_here();
+    void struct_layout_show();
+    i64 build_problem_here();
+    i64 problem_picked() const;  // the build's problem picked in the Problems tab while it has the keyboard (-1: none)
+    u64 build_problem_doc(size_t i) const;
+    void overload_table_show();
+    void build_fix_apply();
+    void build_output_show();
+    void include_unused_remove();
+    void lsp_actions_only(u8 what);  // the code actions at the cursor of one sort: 1 refactorings, 2 an #include added
+    void lsp_rename_preview();       // a rename whose edits are a results tab first
+    std::string clang_dump();
+    // Around the build (appcxxtools.cpp): CMake's cache, variables,
+    // generator expressions and targets; a compiler cache's hits; ELF files;
+    // undefined references; two compilers' assembly.
+    std::shared_ptr<struct CxxToolsUi> cxxtools_;
+    void cmake_cache_show();
+    void cmake_cache_edit(const std::string& name);
+    void cmake_variable_show();
+    void genex_eval_here();
+    void cmake_targets_show();
+    void cmake_add_to_target();
+    void conan_install();
+    void cache_stats_start(u64 doc, const std::string& dir, const std::string& cmd);
+    void cache_stats_end(u64 doc);
+    void elf_inspect(const std::string& path = {});
+    void elf_compare(const std::string& a = {}, const std::string& b = {});
+    void link_symbol_find();
+    void compilers_compare();
+    void compilers_compare_with(const std::vector<std::string>& compilers);
+    std::string cxxtools_dump();
+    void problems_merge_toggle();  // the Problems tab: the build's and the language servers' in one list, or apart (apppanel.cpp)
     // A file's assembly beside it (appasm.cpp).
     void asm_open(bool preprocessed = false);
     void asm_options();

@@ -491,6 +491,8 @@ struct App::Assist {
     bool format_pending = false, format_quiet = false;
     // Code actions asked for, and one being resolved before it is applied.
     bool actions_pending = false, resolving = false;
+    u8 actions_only = 0;          // (lsp_actions_only: 1 the refactorings, 2 an #include added)
+    bool rename_preview = false;  // (lsp_rename_preview: the edits as a results tab first)
     std::string command_asked;  // the name of a command run for its answer (Run a language server command…), until it comes
     u32 command_server = 0;     // the server it was run by
     std::function<void(const std::string& result, bool failed)> command_then;  // (one run by blit itself: its answer to that)
@@ -580,6 +582,7 @@ void App::lsp_reconcile() {
             here.push_back(s);
             hdl_server_args(&here.back());  // (a Verilog project's file list, for its server)
             cmake_server_args(&here.back());  // (clangd: the active CMake configuration's commands and compilers)
+            clangd_overrides(&here.back());   // (clangd: the headers' contexts, the define set chosen; appclang.cpp)
         }
     lsp_.start_commands(here);
     const double most = static_cast<double>(cfg_.lsp_max_mb) * 1048576.0;
@@ -926,6 +929,23 @@ void App::sync_lsp() {
             notify(lsp_.rename_error().starts_with("Cannot rename") ? lsp_.rename_error() : "Cannot rename: " + lsp_.rename_error());
         } else if (e.empty()) {
             notify("Nothing to rename");
+        } else if (std::exchange(a.rename_preview, false)) {
+            // Each edit as a hit of a results tab: dd drops one, "Replace in
+            // the hits left" makes those left.
+            std::vector<ResultHit> hits;
+            for (const LspFileEdit& f : e.files)
+                for (size_t k = 0; k < f.edits.size(); ++k) {
+                    const LspTextEdit& t = f.edits[k];
+                    ResultHit h;
+                    h.path = f.path;
+                    h.line = t.l0;
+                    h.col = t.c0;
+                    h.len = t.l1 == t.l0 && t.c1 > t.c0 ? t.c1 - t.c0 : 0;
+                    h.label = "\xE2\x86\x92 " + t.text;
+                    h.tag = static_cast<u32>(k);
+                    hits.push_back(std::move(h));
+                }
+            results_show_edit("Rename to " + a.rename_to, std::move(hits), std::make_shared<LspWorkspaceEdit>(e));
         } else {
             // What it changes, file by file: Enter makes the change.
             size_t edits = 0;
@@ -1027,11 +1047,20 @@ void App::sync_lsp() {
                 }
             }
         } else if (acts.empty() || lsp_.front() != a.actions_doc) {
+            a.actions_only = 0;
             notify("No actions here");
         } else {
+            // (Of one sort only: the refactorings, or the fixes that add an #include.)
+            std::vector<LspAction> some;
+            const u8 only = std::exchange(a.actions_only, 0);
+            for (const LspAction& x : acts) {
+                const bool include = x.title.find("#include") != std::string::npos || x.title.starts_with("Include ") || x.title.starts_with("Add include");
+                if (only == 0 || (only == 1 && x.kind.starts_with("refactor")) || (only == 2 && include)) some.push_back(x);
+            }
+            if (some.empty()) notify(only == 1 ? "No refactorings here" : "No #include to add here (on a name the compiler does not know)");
             std::vector<std::string> items;
             bool fixes = false;
-            for (const LspAction& x : acts) {
+            for (const LspAction& x : some) {
                 items.push_back(x.title + (x.disabled.empty() ? "" : " (" + x.disabled + ")"));
                 fixes = fixes || x.kind.starts_with("quickfix");
             }
@@ -1039,8 +1068,8 @@ void App::sync_lsp() {
                 a.action_lines.push_back(pane_->cur_line);
                 ++lsp_marks_gen_;
             }
-            auto list = std::make_shared<std::vector<LspAction>>(acts);
-            find_choose_item("Actions", std::move(items), [this, list](int i) {
+            auto list = std::make_shared<std::vector<LspAction>>(some);
+            auto run = [this, list](int i) {
                 Assist& x = *assist_;
                 if (i < 0 || static_cast<size_t>(i) >= list->size()) return;
                 const LspAction& act = (*list)[static_cast<size_t>(i)];
@@ -1057,7 +1086,13 @@ void App::sync_lsp() {
                 } else {
                     notify(act.title);
                 }
-            });
+            };
+            if (some.empty()) {
+            } else if (only == 2 && list->size() == 1) {
+                run(0);  // (one header to include: included)
+            } else {
+                find_choose_item(only == 1 ? "Refactor" : only == 2 ? "Include" : "Actions", std::move(items), run);
+            }
         }
         dirty_ = true;
     }
@@ -1719,8 +1754,20 @@ std::vector<std::pair<std::string, std::string>> App::lsp_symbol_rows() const {
     return rows;
 }
 
+void App::lsp_actions_only(u8 what) {
+    lsp_actions();
+    if (assist_->actions_pending) assist_->actions_only = what;
+}
+
+void App::lsp_rename_preview() {
+    lsp_rename();
+    Assist& a = *assist_;
+    a.rename_preview = a.rename_pending || a.rename_checking;
+}
+
 void App::lsp_rename() {
     Assist& a = *assist_;
+    a.rename_preview = false;
     if (!lsp_.ready() || !lsp_.can_rename()) {
         if (server_text(*pane_->doc))
             notify(lsp_.ready() ? lsp_.server_name() + " does not rename" : why_no_server(cfg_, lsp_, lsp_doc_ == pane_->doc, a.failed, *pane_->doc));
