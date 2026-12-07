@@ -1198,7 +1198,9 @@ def test_gh_for_a_repository_on_another_machine(t):
     check(t, "an origin that is not GitHub's: said", out[-1] if out else "", "blit: The repository on box has no origin on GitHub, which gh needs")
     git(t, "ada", "remote", "set-url", "origin", "git@github.com:o/r.git")
     t.once("remotewait;frame;gitwait;command:Git: Issues;luawait;frame;command:Show the CI runs;luawait;frame", there, env=env)
-    got = [l for l in read(log).split("\n") if l]
+    # (The status bar's pull request and checks, asked as well: "pr view -R
+    # o/r", when it comes; left out here, as it may come first or not yet.)
+    got = [l for l in read(log).split("\n") if l and not l.startswith("pr view ")]
     check(t, "gh pointed at it with -R", " ;; ".join(got[:2]), "issue list -R o/r --limit 50 --json number,title,author,labels,comments,updatedAt ;; run list -R o/r --limit 30 --json databaseId,number,status,conclusion,workflowName,displayTitle,headBranch,event,createdAt")
 
 

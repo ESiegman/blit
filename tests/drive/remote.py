@@ -1305,7 +1305,10 @@ def test_the_agent_copied_once(t):
     try:
         run(there, "remotewait", there.r + "/notes.txt")
         run(there, "remotewait", there.r + "/notes.txt")
-        got = " ".join(re.sub(r"-[0-9a-f]*$", "", n) for n in sorted(os.listdir(there.home + "/.cache/blit")))
+        # (Only the agents: the first program blit runs there, now on
+        # connecting as it looks for ports listening, also makes the Python
+        # plots' folders beside them.)
+        got = " ".join(re.sub(r"-[0-9a-f]*$", "", n) for n in sorted(os.listdir(there.home + "/.cache/blit")) if n.startswith("blit-agent"))
         u = os.uname()
         check(t, "the agent, copied once", got, "blit-agent-%s-%s" % (u.sysname, u.machine))
     finally:
@@ -1474,8 +1477,8 @@ def test_forward_agent(t):
 
 def test_passwords_kept_in_the_keychain(t):
     # remote.remember_passwords: the password typed for ssh kept by the
-    # system (here a stand-in for secret-tool, keeping each in a file), and
-    # answered from there the next time without asking. blit.secret: the
+    # system (here a stand-in for secret-tool or security, keeping each in a
+    # file), and answered from there the next time without asking. blit.secret: the
     # same keychain for scripts. (The password is the test's own, made up.)
     there = There(t)
     r = there.r
@@ -1490,6 +1493,17 @@ def test_passwords_kept_in_the_keychain(t):
                    '  lookup) [ -f "$f" ] && cat "$f" ;;\n'
                    '  clear) rm -f "$f" ;;\n'
                    'esac\n' % kept, mode=0o755)
+    # (On a Mac, security is the tool: a stand-in for it too, so that the
+    # machine's own keychain is not written to.)
+    t.write("bin/security", '#!/bin/sh\n'
+            'cmd=$1; shift; key=; value=\n'
+            'while [ $# -gt 0 ]; do case $1 in -a) key=$2; shift ;; -w) [ $# -gt 1 ] && { value=$2; shift; } ;; esac; shift; done\n'
+            'f="%s/$(printf %%s "$key" | tr -c "A-Za-z0-9" _)"\n'
+            'case $cmd in\n'
+            '  add-generic-password) printf %%s "$value" >"$f" ;;\n'
+            '  find-generic-password) [ -f "$f" ] && { cat "$f"; echo; } ;;\n'
+            '  delete-generic-password) [ -f "$f" ] && rm -f "$f" ;;\n'
+            'esac\n' % kept, mode=0o755)
     env = {"BLIT_FAKE_PASSWORD": pw, "PATH": os.path.dirname(tool) + ":" + os.environ["PATH"]}
     init = t.write("keep.lua", INIT + "blit.opt.remote.remember_passwords = true\n")
     try:
