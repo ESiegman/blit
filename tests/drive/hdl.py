@@ -1382,3 +1382,29 @@ def test_import_xpr(t):
     got = run(t, "workdir:%s;buildsettle;builddump" % p, cwd=p)
     t.check("the Build tab's tasks", "Tasks: >Vivado build Vivado project's runs Simulate top_tb" in got, True)
     t.check("the project's own runs", "open_project {blinky.xpr}" in open(p + "/.blit/xpr_runs.tcl").read(), True)
+
+
+def test_board_view(t):
+    # The Pins tab of a project for a known board (its run configuration's
+    # openFPGALoader name): the board's elements a group a line, a port's
+    # initial on the one its pin is (led[0] on LD0, the rightmost LED); the
+    # line under it says what the element at the cursor is. A port's row
+    # dragged onto an element puts the port on its pin (the XDC changed).
+    t.init(INIT + "blit.opt.editor.modal = true\n")
+    t.write("bv/top.sv", PINS_TOP)
+    t.write("bv/files.f", "top.sv\n")
+    t.write("bv/top.xdc", PINS_XDC)
+    t.write("bv/build.tcl", "read_xdc top.xdc\nsynth_design -top top -part xc7a35tcpg236-1\n")
+    t.write("bv/.blit/run.json", '{ "configurations": [ { "name": "b", "board": { "chip": "xc7a35tcpg236-1", "flash": { "tool": "openfpgaloader", "board": "basys3" } } } ] }\n')
+    t.write("cache/parts/xc7a35tcpg236-1.csv", PINS_CSV)
+    p = t.path("bv")
+    show = "workdir:%s;frame;command:Show the pins;frame;" % p
+    dump = run(t, show + "pintabdump", p + "/top.sv", cwd=p).split(" ;; ")[-1].split(" | ")
+    t.check("the board, named", "Basys 3" in dump, True)
+    leds = next((i for i, l in enumerate(dump) if l.startswith("  LEDs")), -1)
+    t.check("its LEDs, LD15 first: led[1] on LD1, led[0] on LD0", dump[leds].rstrip().endswith("\u00b7 l l") if leds >= 0 else "", True)
+    t.check("its switches, buttons, display, UART, VGA, Pmod", [l.split()[0] for l in dump[leds:leds + 8]],
+            ["LEDs", "Switches", "Buttons", "7-segment", "Digits", "UART", "VGA", "Pmod"])
+    # (rows on the screen: the heading 0, then clk, btn, sw[1], sw[0], led[3])
+    got = run(t, show + "click:@5,1;drag:@%d,37;release;frame;pintabdump;toastdump" % (leds - 1), p + "/top.sv", cwd=p)
+    t.check("led[3] dragged onto LD3: on its pin, V19", "led[3] on V19 in top.xdc" in got, True)

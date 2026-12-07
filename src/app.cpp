@@ -2246,6 +2246,7 @@ void App::handle_event(const SDL_Event& e) {
             pdf_mouse_up();
             wave_mouse_up();
             if (e.button.button == SDL_BUTTON_LEFT) {
+                if (text_press_ && pins_mouse_up()) text_press_ = false;  // a port dragged onto a pin in the Pins tab (apppins.cpp)
                 if (text_press_) vim_mouse();  // a click or a drag in the text, as Vim sees it
                 if (text_press_) clip_primary_note();  // (what was selected: Linux's PRIMARY)
                 text_press_ = false;

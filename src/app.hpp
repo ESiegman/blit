@@ -55,6 +55,7 @@ struct FileList;
 struct HdlIndex;
 struct HdlModule;
 struct HdlPlace;
+struct PinCell;
 struct SchView;
 struct TclEvent;
 struct MatlabSaid;  // (matlabsession.hpp)
@@ -3923,6 +3924,8 @@ private:
     bool pins_doc(const Doc& d) const;
     void pins_assign_here(std::string pin);  // (by value: the package it names is read again inside)
     bool pins_key(const SDL_KeyboardEvent& k);
+    bool pins_mouse_up();  // (a port's row dragged onto a ball or a board's element)
+    const PinCell* pins_cell_at(u64 off);
     void pins_from_vivado();
     void pins_fetch(const std::string& part);  // a 7-series part's pins from prjxray-db
     bool pins_busy() const;

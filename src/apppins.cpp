@@ -31,6 +31,7 @@
 #include "fsio.hpp"
 #include "hdlindex.hpp"
 #include "pins.hpp"
+#include "project.hpp"
 #include "remote.hpp"
 #include "simrun.hpp"
 #include "tclsession.hpp"
@@ -60,6 +61,13 @@ constexpr u8 kStyleBank = 10;  // (styles 10 to 17: the banks' colours)
 
 }  // namespace
 
+// A board's element drawn in the tab: its pin, its silkscreen name, where.
+struct PinCell {
+    std::string pin, label;
+    u64 line = 0;
+    u32 col = 0;
+};
+
 struct App::PinsUi {
     u64 doc = 0, problems_id = 0;
     std::string top, part, root;
@@ -72,6 +80,11 @@ struct App::PinsUi {
     u64 first_row = 0, grid_line = 0, info_line = 0;
     u32 grid_rows = 0, grid_cols = 0;
     std::map<std::pair<u32, u32>, size_t> balls;  // (row, col) to the package's pin
+    // The board the project is for (its run configuration's, its constraint
+    // file's name, else the first with its part), drawn above the package:
+    // each element a cell (u.cells), by the line it is on and its column.
+    const FpgaBoard* board = nullptr;
+    std::vector<PinCell> cells;
     std::string chosen;  // the port chosen to assign
     bool asking = false;
     std::string fetching;          // the part whose pins are being fetched from prjxray-db
@@ -147,7 +160,58 @@ bool App::pins_prepare(std::string* why) {
         for (size_t k = 0; k < parts.size() && u.part.empty() && k < 32; ++k)
             if (fs_read(u.root + "/" + parts[k].path, &text, 4u << 20)) u.part = part_in(text);
     }
+    u.board = nullptr;
+    {
+        std::string run;
+        fs_read(u.root + "/.blit/run.json", &run, 1u << 20);
+        for (const FpgaBoard& b : fpga_boards())
+            if (!u.board && run.find("\"" + std::string(b.ofl) + "\"") != std::string::npos) u.board = &b;
+        for (const FpgaBoard& b : fpga_boards())
+            for (const std::string& f : u.files)
+                if (!u.board && f.ends_with("/" + std::string(b.file) + ".xdc") && b.part == u.part) u.board = &b;
+        for (const FpgaBoard& b : fpga_boards())
+            if (!u.board && b.part == u.part) u.board = &b;
+    }
     return true;
+}
+
+// The board's elements, a group a line, as its silkscreen names them: the
+// LEDs and switches the highest first, as they sit on the board.
+static std::vector<std::pair<std::string, std::vector<std::pair<std::string, std::string>>>> board_groups(const FpgaBoard& b) {
+    std::vector<std::pair<std::string, std::vector<std::pair<std::string, std::string>>>> g;
+    auto add = [&](const std::string& title, const std::vector<const char*>& pins, auto label, bool reverse) {
+        if (pins.empty()) return;
+        std::vector<std::pair<std::string, std::string>> one;
+        for (size_t i = 0; i < pins.size(); ++i) {
+            std::string pin = pins[i];
+            if (pin.ends_with(":18")) pin.resize(pin.size() - 3);
+            one.emplace_back(pin, label(i));
+        }
+        if (reverse) std::ranges::reverse(one);
+        g.emplace_back(title, std::move(one));
+    };
+    auto n = [](const char* pre) { return [pre](size_t i) { return pre + std::to_string(i); }; };
+    add("LEDs", b.led, n("LD"), true);
+    add("Switches", b.sw, n("SW"), true);
+    static const char* const kFive[] = {"BTNC", "BTNU", "BTNL", "BTNR", "BTND"};
+    add("Buttons", b.btn, [&](size_t i) { return b.btn.size() == 5 ? std::string(kFive[i]) : "BTN" + std::to_string(i); }, false);
+    if (!b.seg.empty()) {
+        std::vector<const char*> pins = b.seg;
+        pins.push_back(b.dp);
+        add("7-segment", pins, [](size_t i) { return i < 7 ? std::string("C") + static_cast<char>('A' + i) : std::string("DP"); }, false);
+        add("Digits", b.an, n("AN"), true);
+    }
+    if (b.uart_rx) add("UART", {b.uart_rx, b.uart_tx}, [](size_t i) { return std::string(i ? "TX" : "RX"); }, false);
+    if (!b.vga_r.empty()) {
+        std::vector<const char*> pins = b.vga_r;
+        pins.insert(pins.end(), b.vga_g.begin(), b.vga_g.end());
+        pins.insert(pins.end(), b.vga_b.begin(), b.vga_b.end());
+        pins.push_back(b.vga_hs), pins.push_back(b.vga_vs);
+        add("VGA", pins, [](size_t i) { return i < 12 ? std::string(1, "RGB"[i / 4]) + std::to_string(i % 4) : std::string(i == 12 ? "HS" : "VS"); }, false);
+    }
+    const std::string pm = b.pmod_name;
+    add("Pmod " + pm, b.pmod, [pm](size_t i) { return pm + std::to_string(i < 4 ? i + 1 : i + 3); }, false);
+    return g;
 }
 
 // A 7-series part's package_pins.csv from prjxray-db, into blit's cache
@@ -292,6 +356,28 @@ void App::pins_fill(i64 line) {
         nl();
     }
     nl();
+    // The board: a line a group of its elements, each a cell (a port's
+    // initial where one is on its pin, else a dot), as the package's balls are.
+    u.cells.clear();
+    if (u.board) {
+        std::map<std::string, const PinRow*> by_pin;
+        for (const PinRow& r : u.rows)
+            if (!r.pin.empty()) by_pin.try_emplace(r.pin, &r);
+        add(std::string(u.board->name) + (u.chosen.empty() ? std::string() : " \xC2\xB7 choosing a pin for " + u.chosen), u.chosen.empty() ? 4 : 3);
+        nl();
+        for (const auto& [title, elems] : board_groups(*u.board)) {
+            add(pad("  " + title, 11), 4);
+            for (size_t i = 0; i < elems.size(); ++i) {
+                const auto o = by_pin.find(elems[i].first);
+                add(" ", 0);
+                const size_t nl_at = text.rfind('\n');
+                u.cells.push_back({elems[i].first, elems[i].second, lines, static_cast<u32>(text.size() - (nl_at == std::string::npos ? 0 : nl_at + 1))});  // (its byte in the line: a dot is two)
+                add(o != by_pin.end() ? std::string(1, o->second->port.name[0]) : std::string("\xC2\xB7"), o != by_pin.end() ? 3 : 0);
+            }
+            nl();
+        }
+        nl();
+    }
     // The package: a BGA's grid, rows lettered, columns numbered.
     u.balls.clear();
     u.grid_rows = u.grid_cols = 0;
@@ -350,6 +436,11 @@ void App::pins_fill(i64 line) {
         u.info_line = lines;
         add(" ", 4);  // (what the ball at the cursor is: pins_info)
     }
+    if (!u.info_line && !u.cells.empty()) {
+        nl();
+        u.info_line = lines;
+        add(" ", 4);  // (what the board's element at the cursor is)
+    }
     for (u8 k = 0; k < 8; ++k) d->style_bits[kStyleBank + k] = (1u + (k * 3u) % 17u) << kCellInkShift;
     d->style_bits[2] = kInkDiagnostic << kCellInkShift;
     debug_tab_fill(*d, std::move(text), std::move(off), std::move(style), line, 0);
@@ -367,14 +458,29 @@ bool App::pins_ball_here(u32* row, u32* col) {
     return *col < u.grid_cols;
 }
 
-// The line under the grid: what the ball at the cursor is.
+// The board's element at a place in the tab (its cell, or the space before it), or null.
+const PinCell* App::pins_cell_at(u64 off) {
+    const PinsUi& u = *pinsui_;
+    const Doc* d = find_doc(u.doc);
+    if (!d || u.cells.empty()) return nullptr;
+    const u64 line = d->ed.buf.line_of(off), c = off - d->ed.buf.line_start(line);
+    for (const PinCell& cell : u.cells)
+        if (cell.line == line && (c == cell.col || c + 1 == cell.col)) return &cell;
+    return nullptr;
+}
+
+// The line under the grid: what the ball (or the board's element) at the cursor is.
 void App::pins_info() {
     PinsUi& u = *pinsui_;
     Doc* d = find_doc(u.doc);
     if (!d || !u.info_line || u.info_line >= d->ed.buf.line_count()) return;
     std::string s = " ";
     u32 r = 0, c = 0;
-    if (pins_ball_here(&r, &c)) {
+    if (const PinCell* cell = pins_cell_at(d->ed.cursor())) {
+        s = cell->label + " \xC2\xB7 " + cell->pin;
+        for (const PinRow& row : u.rows)
+            if (row.pin == cell->pin) s += " \xC2\xB7 " + row.port.name;
+    } else if (pins_ball_here(&r, &c)) {
         if (const auto it = u.balls.find({r, c}); it != u.balls.end()) {
             const PackagePin& p = u.package[it->second];
             s = p.pin + " \xC2\xB7 " + p.function + (p.bank.empty() ? std::string() : " \xC2\xB7 bank " + p.bank);
@@ -433,6 +539,35 @@ void App::pins_assign_here(std::string pin) {
     notify(port + " on " + pin + " in " + file.substr(file.rfind('/') + 1));
 }
 
+// A drag in the tab from a port's row onto a ball or a board's element
+// (the mouse let go there): the port put on that pin, as `a` then Enter
+// puts it. False if the drag was not one.
+bool App::pins_mouse_up() {
+    if (!pane_->doc || !pins_doc(*pane_->doc) || !pinsui_) return false;
+    PinsUi& u = *pinsui_;
+    Editor& ed = pane_->doc->ed;
+    const u64 from = ed.buf.line_of(ed.anchor()), to = ed.cursor();
+    if (from == ed.buf.line_of(to) || from < u.first_row || from >= u.first_row + u.rows.size()) return false;
+    std::string pin;
+    if (const PinCell* cell = pins_cell_at(to)) {
+        pin = cell->pin;
+    } else {
+        u32 r = 0, c = 0;
+        if (!pins_ball_here(&r, &c)) return false;
+        const auto it = u.balls.find({r, c});
+        if (it == u.balls.end()) return false;
+        if (!u.package[it->second].user()) {
+            notify(u.package[it->second].pin + " is " + u.package[it->second].function + ", not a user I/O", 1);
+            return true;
+        }
+        pin = u.package[it->second].pin;
+    }
+    u.chosen = u.rows[from - u.first_row].port.name;
+    ed.move_to(to, false);  // (the drag's selection let go)
+    pins_assign_here(pin);
+    return true;
+}
+
 // Keys in the tab: Enter, a; h j k l and the arrows over the balls.
 bool App::pins_key(const SDL_KeyboardEvent& k) {
     if (!pane_->doc || !pins_doc(*pane_->doc) || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT))) return false;
@@ -450,6 +585,20 @@ bool App::pins_key(const SDL_KeyboardEvent& k) {
         pins_info();
     };
     if (shift) return false;
+    if (const PinCell* cell = pins_cell_at(ed.cursor()); cell && (k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER)) {  // (a board's element: as a ball)
+        term_drop_text_ = true;
+        if (!u.chosen.empty()) {
+            pins_assign_here(cell->pin);
+            return true;
+        }
+        for (const PinRow& r : u.rows)
+            if (r.pin == cell->pin && !r.file.empty()) {
+                go_to_place(r.file, r.line, 0);
+                return true;
+            }
+        notify(cell->label + " (" + cell->pin + ") has no port on it", 1);
+        return true;
+    }
     if (on_ball) {
         int dr = 0, dc = 0;
         if (k.key == SDLK_H || k.key == SDLK_LEFT) dc = -1;
@@ -494,12 +643,20 @@ bool App::pins_key(const SDL_KeyboardEvent& k) {
         }
         if (k.key == SDLK_A) {  // (chosen to assign: to the grid, at its ball or the first)
             term_drop_text_ = true;
-            if (!u.grid_line) {
+            if (!u.grid_line && u.cells.empty()) {
                 notify("No package to choose a ball in: Read the part's pins from Vivado", 1);
                 return true;
             }
             u.chosen = r.port.name;
             pins_fill(-1);
+            if (!u.grid_line) {  // (no package: the board's elements, at its pin's or the first)
+                const auto cell = std::ranges::find(u.cells, r.pin, &PinCell::pin);
+                const PinCell& to = cell != u.cells.end() ? *cell : u.cells.front();
+                ed.move_to(ed.buf.line_start(to.line) + to.col, false);
+                scroll_to_cursor();
+                pins_info();
+                return true;
+            }
             u32 rr = 0, cc = 0;
             if (!pins_ball(r.pin, &rr, &cc) || !u.balls.contains({rr, cc})) rr = u.balls.begin()->first.first, cc = u.balls.begin()->first.second;
             to_ball(rr, cc);

@@ -9927,6 +9927,21 @@ them in blit's cache, for any part.
 | `a` | on a port: choose it, and go to its ball (or the first) |
 | Enter | on a ball, with a port chosen: put the port there |
 | `h` `j` `k` `l`, arrows | over the balls |
+| a port's row dragged onto a ball or a board's element | put the port there |
+
+**The board.** Where the project is for a board blit knows (its run
+configuration's openFPGALoader board, `basys3`, `nexys_a7_100`,
+`arty_a7_35t`, `cmoda7_35t`, `zybo_z7_20`...; else a constraint file named
+as the new project's are, or the first of those boards with its part),
+the board is drawn above the package: a line for each group of its
+elements (the LEDs and switches the leftmost first, as they sit on it;
+the buttons; the 7-segment display's segments and digits; the USB-UART;
+VGA; a Pmod port's pins), each a cell with a port's initial where one is
+on its pin. The line under it says what the element at the cursor is
+(`LD3 · V19 · led[3]`); Enter on one with a port chosen (`a`) puts the
+port there, and Enter on one without goes to the line that put a port on
+it. A port's row dragged with the mouse onto an element, or onto a ball
+of the package, puts it there too.
 
 Putting a port on a ball changes the line that set its pin (or adds one
 at the end of the constraint file it is set in, else the first one) in

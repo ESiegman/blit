@@ -836,29 +836,7 @@ std::string filled(std::string text, std::initializer_list<std::pair<std::string
     return text;
 }
 
-// The FPGA kind's boards (Digilent's, from their master XDC files): the
-// part, the clock, and the pins of each peripheral the form offers, in the
-// order the master file numbers them. A pin "T8:18" is a 1.8 V one
-// (LVCMOS18); the rest are LVCMOS33.
-struct FpgaBoard {
-    const char* name = "";  // as the form shows it
-    const char* file = "";  // the constraint file's name (constraints/FILE.xdc)
-    const char* part = "";
-    const char* ofl = "";   // openFPGALoader's -b name
-    int mhz = 100;          // the clock's
-    const char* clk = "";
-    std::vector<const char*> sw, led, btn;
-    std::vector<const char*> seg, an;  // seg: CA to CG; an: the digits' anodes, right first
-    const char* dp = nullptr;
-    const char* uart_rx = nullptr;  // into the FPGA (the board's USB-UART's TXD)
-    const char* uart_tx = nullptr;  // out of it
-    std::vector<const char*> vga_r, vga_g, vga_b;
-    const char* vga_hs = nullptr;
-    const char* vga_vs = nullptr;
-    const char* pmod_name = "JA";   // the first plain Pmod port's
-    std::vector<const char*> pmod;  // its pins 1-4 and 7-10
-    bool zynq = false;              // (a Zynq: configured by its PS, no SPI flash lines)
-};
+}  // namespace
 
 const std::vector<FpgaBoard>& fpga_boards() {
     static const std::vector<FpgaBoard> boards = [] {
@@ -926,6 +904,8 @@ const std::vector<FpgaBoard>& fpga_boards() {
     }();
     return boards;
 }
+
+namespace {
 
 const FpgaBoard* fpga_board(const std::string& name) {
     for (const FpgaBoard& b : fpga_boards())
