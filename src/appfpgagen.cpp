@@ -13,10 +13,15 @@
 //     worked out for the frequencies asked for, within the part's limits,
 //     written as a module of its own and an instance of it at the cursor;
 //   - "Regenerate the IP (.xci)": the project's IP's output products made
-//     again by Vivado in batch mode.
+//     again by Vivado in batch mode;
+//   - "Import a Vivado project (.xpr)…": its sources, constraints, IP, part
+//     and tops read, and written as a file list, a non-project build.tcl
+//     and the Build tab's tasks (that build, the project's own runs, and
+//     the testbench in xsim).
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <map>
 
 #include "app.hpp"
@@ -714,6 +719,182 @@ void App::fpga_ip_regenerate() {
     t.kind = "synthesis";
     t.cmd = "vivado -mode batch -nojournal -nolog -source .blit/ip.tcl";
     build_command(*root, t.cmd, t.name, {}, &t);
+}
+
+// ---------------------------------------------------------------- .xpr
+
+namespace {
+
+// What a Vivado project (.xpr, XML) says: its part, its design's and
+// simulation's tops, and its files by kind, each as a path (its $PPRDIR
+// and $PSRCDIR made the project's folder and NAME.srcs in it).
+struct Xpr {
+    std::string part, top, sim_top;
+    std::vector<std::string> sources, sim, constraints, ips, other;  // (other: block designs, memory files...: named, not read)
+};
+
+std::string xml_unescape(std::string v) {
+    static const std::pair<const char*, const char*> kEnt[] = {{"&quot;", "\""}, {"&apos;", "'"}, {"&lt;", "<"}, {"&gt;", ">"}, {"&amp;", "&"}};
+    for (const auto& [e, c] : kEnt)
+        for (size_t at; (at = v.find(e)) != std::string::npos;) v.replace(at, std::strlen(e), c);
+    return v;
+}
+
+// An attribute's value in a tag's text (Name="x"), "" if it has none.
+std::string xml_attr(std::string_view tag, std::string_view name) {
+    for (size_t at = tag.find(name); at != std::string_view::npos; at = tag.find(name, at + 1)) {
+        if (at > 0 && tag[at - 1] != ' ' && tag[at - 1] != '\t' && tag[at - 1] != '\n') continue;
+        size_t q = at + name.size();
+        if (q + 1 >= tag.size() || tag[q] != '=' || (tag[q + 1] != '"' && tag[q + 1] != '\'')) continue;
+        const char quote = tag[q + 1];
+        const size_t e = tag.find(quote, q + 2);
+        if (e == std::string_view::npos) return {};
+        return xml_unescape(std::string(tag.substr(q + 2, e - q - 2)));
+    }
+    return {};
+}
+
+Xpr xpr_read(std::string_view text, const std::string& dir, const std::string& name) {
+    Xpr x;
+    std::string set_type;  // (the FileSet the tags are in: DesignSrcs, Constrs, SimulationSrcs, BlockSrcs)
+    auto path_of = [&](std::string p) {
+        for (const auto& [var, with] : {std::pair<std::string, std::string>{"$PPRDIR", dir}, {"$PSRCDIR", dir + "/" + name + ".srcs"}})
+            if (p.starts_with(var)) p = with + p.substr(var.size());
+        if (!p.starts_with("/")) p = dir + "/" + p;
+        // (a/b/../c made a/c)
+        std::vector<std::string> parts;
+        for (size_t at = 0; at <= p.size();) {
+            const size_t sl = std::min(p.find('/', at), p.size());
+            const std::string part = p.substr(at, sl - at);
+            if (part == "..") {
+                if (!parts.empty()) parts.pop_back();
+            } else if (part != "." && !(part.empty() && !parts.empty())) {
+                parts.push_back(part);
+            }
+            at = sl + 1;
+        }
+        std::string out;
+        for (size_t i = 0; i < parts.size(); ++i) out += (i ? "/" : "") + parts[i];
+        return out.empty() ? std::string("/") : out;
+    };
+    for (size_t at = text.find('<'); at != std::string_view::npos; at = text.find('<', at + 1)) {
+        const size_t end = text.find('>', at);
+        if (end == std::string_view::npos) break;
+        const std::string_view tag = text.substr(at + 1, end - at - 1);
+        if (tag.starts_with("FileSet ")) {
+            set_type = xml_attr(tag, "Type");
+        } else if (tag.starts_with("/FileSet")) {
+            set_type.clear();
+        } else if (tag.starts_with("File ")) {
+            const std::string p = path_of(xml_attr(tag, "Path"));
+            const std::string e = p.substr(p.rfind('.') == std::string::npos ? p.size() : p.rfind('.'));
+            if (e == ".xci") x.ips.push_back(p);
+            else if (set_type == "Constrs" && (e == ".xdc" || e == ".sdc")) x.constraints.push_back(p);
+            else if (set_type == "DesignSrcs" && (e == ".v" || e == ".sv" || e == ".vhd" || e == ".vhdl" || e == ".vh" || e == ".svh")) x.sources.push_back(p);
+            else if (set_type == "SimulationSrcs" && (e == ".v" || e == ".sv" || e == ".vhd" || e == ".vhdl")) x.sim.push_back(p);
+            else if (!set_type.empty()) x.other.push_back(p);
+        } else if (tag.starts_with("Option ")) {
+            const std::string n = xml_attr(tag, "Name"), v = xml_attr(tag, "Val");
+            if (n == "Part" && x.part.empty()) x.part = v;
+            else if (n == "TopModule" && set_type == "DesignSrcs" && x.top.empty()) x.top = v;
+            else if (n == "TopModule" && set_type == "SimulationSrcs" && x.sim_top.empty()) x.sim_top = v;
+        }
+    }
+    return x;
+}
+
+}  // namespace
+
+// "Import a Vivado project (.xpr)…": the .xpr in front, else the one under
+// the working folder (asked which, where there are several), read; then,
+// beside it, a file list of its sources (the simulation's after them), a
+// build.tcl that builds it in non-project mode (its part, sources, IP and
+// constraints, to build/TOP.bit with the reports the Build tab reads), and
+// the Build tab's tasks: that build, the project's own runs
+// (launch_runs, the .xpr kept as it is) and its testbench in xsim. A file
+// that is there already is kept, and said.
+void App::fpga_import_xpr() {
+    const std::string* root = panel_root();
+    std::vector<std::string> found;
+    if (pane_->doc && pane_->doc->ed.path.ends_with(".xpr")) found.push_back(full_path(pane_->doc->ed.path));
+    else if (root && !is_remote(*root)) found = files_under(*root, {".xpr"}, 3, 32);
+    if (found.empty()) return notify("No Vivado project (.xpr) in the working folder", 1);
+    auto go = [this](const std::string& xpr) {
+        std::string text;
+        if (!fs_read(xpr, &text, 16u << 20)) return notify("Could not read " + xpr, 1);
+        const std::string dir = parent_of(xpr), base = xpr.substr(xpr.rfind('/') + 1), name = base.substr(0, base.size() - 4);
+        const Xpr x = xpr_read(text, dir, name);
+        if (x.sources.empty()) return notify(base + " names no Verilog or VHDL sources", 1);
+        const std::string top = x.top.empty() ? "top" : x.top;
+        auto rel = [&](const std::string& p) {  // (from the project's folder: ../rtl/a.sv for one beside it)
+            if (p.starts_with(dir + "/")) return p.substr(dir.size() + 1);
+            size_t common = 0;
+            for (size_t k = 0; k < std::min(p.size(), dir.size()); ++k)
+                if (p[k] != dir[k]) break;
+                else if (p[k] == '/') common = k;
+            std::string up;
+            for (size_t k = common; k < dir.size(); ++k)
+                if (dir[k] == '/') up += "../";
+            return common ? up + p.substr(common + 1) : p;
+        };
+        auto brace = [](const std::string& p) { return p.find_first_of(" $[]") == std::string::npos ? p : "{" + p + "}"; };
+        std::vector<std::string> kept, wrote;
+        std::string err;
+        auto put = [&](const std::string& file, const std::string& body) {
+            if (fs_kind(dir + "/" + file) != 0) return kept.push_back(file);
+            if (!fs_mkdirs(parent_of(dir + "/" + file), &err) || !fs_write(dir + "/" + file, body, &err)) return notify("Could not write " + file + ": " + err, 1);
+            wrote.push_back(file);
+        };
+        // (the file list: Verilog alone, which blit's index and the simulators read)
+        std::string list = "// " + base + "'s sources (imported by blit), the simulation's after them.\n";
+        for (const std::string& f : x.sources)
+            if (!f.ends_with(".vhd") && !f.ends_with(".vhdl") && !f.ends_with(".vh") && !f.ends_with(".svh")) list += rel(f) + "\n";
+        for (const std::string& f : x.sim)
+            if (!f.ends_with(".vhd") && !f.ends_with(".vhdl") && std::ranges::find(x.sources, f) == x.sources.end()) list += rel(f) + "\n";
+        if (!x.top.empty()) list += "--top " + x.top + "\n";
+        put("files.f", list);
+        std::string tcl = "# " + base + " in Vivado's non-project mode (imported by blit): vivado -mode batch -source build.tcl\nset part " + (x.part.empty() ? "xc7a35tcpg236-1" : x.part) +
+                          (x.part.empty() ? "  ;# (the project names no part: say yours)" : "") + "\nfile mkdir build\n";
+        for (const std::string& f : x.sources) {
+            if (f.ends_with(".vh") || f.ends_with(".svh")) continue;
+            tcl += (f.ends_with(".sv") ? "read_verilog -sv " : f.ends_with(".vhd") || f.ends_with(".vhdl") ? "read_vhdl " : "read_verilog ") + brace(rel(f)) + "\n";
+        }
+        for (const std::string& f : x.ips) tcl += "read_ip " + brace(rel(f)) + "\n";
+        for (const std::string& f : x.constraints) tcl += "read_xdc " + brace(rel(f)) + "\n";
+        for (const std::string& f : x.other) tcl += "# (not read here: " + rel(f) + "; the project's own runs build it)\n";
+        tcl += "synth_design -top " + top + " -part $part\nopt_design\nplace_design\nroute_design\nreport_timing_summary -file build/timing.rpt\nreport_utilization -file build/utilization.rpt\n"
+               "write_bitstream -force build/" + top + ".bit\n";
+        put("build.tcl", tcl);
+        std::string tasks = "{ \"tasks\": [\n  { \"label\": \"Vivado build\", \"command\": \"vivado -mode batch -nojournal -log build/vivado.log -source build.tcl\", \"kind\": \"synthesis\" },\n"
+                            "  { \"label\": \"Vivado project's runs\", \"command\": \"vivado -mode batch -nojournal -nolog -source .blit/xpr_runs.tcl\", \"kind\": \"synthesis\" }";
+        if (!x.sim_top.empty()) {
+            std::string srcs;
+            for (const std::string& f : x.sources)
+                if (f.ends_with(".v") || f.ends_with(".sv")) srcs += " " + rel(f);
+            for (const std::string& f : x.sim)
+                if ((f.ends_with(".v") || f.ends_with(".sv")) && std::ranges::find(x.sources, f) == x.sources.end()) srcs += " " + rel(f);
+            tasks += ",\n  { \"label\": \"Simulate " + x.sim_top + "\", \"command\": \"xvlog --nolog --sv" + srcs + " && xelab --nolog -debug typical " + x.sim_top + " -s " + x.sim_top +
+                     "_sim && xsim --nolog " + x.sim_top + "_sim -R\", \"kind\": \"simulation\" }";
+        }
+        tasks += "\n] }\n";
+        put(".blit/tasks.json", tasks);
+        put(".blit/xpr_runs.tcl", "# " + base + "'s own runs, the project kept as it is (blit's \"Vivado project's runs\" task).\nopen_project {" + base + "}\nreset_run synth_1\n"
+                                  "launch_runs impl_1 -to_step write_bitstream -jobs 4\nwait_on_run impl_1\nputs \"Bitstream: [get_property DIRECTORY [get_runs impl_1]]\"\n");
+        std::string said = "Imported " + base + " (" + std::to_string(x.sources.size()) + " sources, " + std::to_string(x.constraints.size()) + " constraint files" +
+                           (x.ips.empty() ? "" : ", " + std::to_string(x.ips.size()) + " IP") + "; part " + (x.part.empty() ? "not said" : x.part) + ", top " + top + ")";
+        if (!kept.empty()) {
+            said += "; kept as they were:";
+            for (const std::string& k : kept) said += " " + k;
+        }
+        if (std::ranges::find(wrote, std::string("build.tcl")) != wrote.end()) open_path((dir + "/build.tcl").c_str(), true);
+        notify(said);
+    };
+    if (found.size() == 1) return go(found.front());
+    std::vector<std::string> items;
+    for (const std::string& f : found) items.push_back(root ? from_dir(f, *root) : f);
+    find_choose_item("Import the Vivado project", std::move(items), [found, go](int i) {
+        if (i >= 0 && static_cast<size_t>(i) < found.size()) go(found[static_cast<size_t>(i)]);
+    });
 }
 
 }  // namespace blit

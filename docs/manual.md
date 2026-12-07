@@ -9798,6 +9798,23 @@ writes the rules as Vivado's own (`set_msg_config -id {Synth 8-3331}
 script to `source` first, and sends them to the Tcl console's Vivado
 where one runs, so Vivado's own log and reports leave them out too.
 
+**Importing a Vivado project.** **Import a Vivado project (.xpr)…**
+(`\ h v X`) reads the `.xpr` in front, else the one under the working
+folder (asked which where there are several): its part, its design's
+and simulation's tops, and its files by their file sets (`$PPRDIR` and
+`$PSRCDIR` as Vivado has them, a file outside the project's folder
+too). Beside it, it writes `files.f` (the Verilog sources, then the
+simulation's, and `--top`), so the hierarchy, the checks and the
+testbenches find the design; `build.tcl`, the project in non-project mode
+(its part, `read_verilog`, `read_vhdl`, `read_ip` for its IP, `read_xdc`,
+to `build/TOP.bit` with the reports the Build tab reads; block designs
+and other files it names but cannot read that way are listed in it as
+comments); and `.blit/tasks.json` with **Vivado build** (that script),
+**Vivado project's runs** (`open_project`, then `launch_runs impl_1
+-to_step write_bitstream`, the `.xpr` kept as it is and still Vivado's
+to open) and **Simulate TB** (its simulation's top in xsim). A file that
+is there already is kept, and said.
+
 ## The Tcl console
 
 **Open the Tcl console…** starts an FPGA tool's Tcl shell in the project's

@@ -412,6 +412,7 @@ std::vector<Leaf> leader_tree() {
     cmd("hvC", "connect same-named", "Connect the instance's ports to same-named signals");
     cmd("hvM", "missing ports", "Add the instance's missing ports");
     cmd("hvg", "XDC port \xE2\x86\x92 RTL", "Go to the port's declaration in the RTL");
+    cmd("hvX", "import .xpr\xE2\x80\xA6", "Import a Vivado project (.xpr)\xE2\x80\xA6");
     cmd("hvk", "clock (MMCM)\xE2\x80\xA6", "Make a clock (MMCM)\xE2\x80\xA6");
     cmd("hvG", "regenerate IP", "Regenerate the IP (.xci)");
     cmd("hvD", "mark for debug", "Mark the signal for debug");

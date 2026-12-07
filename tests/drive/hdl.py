@@ -1307,3 +1307,78 @@ def test_clock_and_ip(t):
     got = run(t, "workdir:%s;buildsettle;command:Regenerate the IP (.xci);buildwait;builddump:text" % p, p + "/top.v", cwd=p, env=env)
     for line in ("vivado -mode batch -nojournal -nolog -source .blit/ip.tcl", "create_project -in_memory -part xc7a35tcpg236-1", "read_ip {ip/fifo/fifo.xci}", "foreach ip $ips { synth_ip $ip }"):
         t.check("Regenerate the IP: " + line, line in got, True)
+
+
+XPR = """<?xml version="1.0" encoding="UTF-8"?>
+<!-- Product Version: Vivado v2024.2 (64-bit)              -->
+<Project Product="Vivado" Version="7" Minor="67" Path="/home/someone/blinky/blinky.xpr">
+  <DefaultLaunch Dir="$PRUNDIR"/>
+  <Configuration>
+    <Option Name="Id" Val="6c1a"/>
+    <Option Name="Part" Val="xc7a35tcpg236-1"/>
+    <Option Name="BoardPart" Val="digilentinc.com:basys3:part0:1.2"/>
+  </Configuration>
+  <FileSets Version="1" Minor="32">
+    <FileSet Name="sources_1" Type="DesignSrcs" RelSrcDir="$PSRCDIR/sources_1" RelGenDir="$PGENDIR/sources_1">
+      <Filter Type="Srcs"/>
+      <File Path="$PPRDIR/../rtl/blink.sv">
+        <FileInfo>
+          <Attr Name="UsedIn" Val="synthesis"/>
+        </FileInfo>
+      </File>
+      <File Path="$PSRCDIR/sources_1/new/top.v">
+        <FileInfo>
+          <Attr Name="UsedIn" Val="synthesis"/>
+        </FileInfo>
+      </File>
+      <File Path="$PSRCDIR/sources_1/ip/clk_wiz_0/clk_wiz_0.xci">
+        <FileInfo>
+          <Attr Name="UsedIn" Val="synthesis"/>
+        </FileInfo>
+      </File>
+      <Config>
+        <Option Name="DesignMode" Val="RTL"/>
+        <Option Name="TopModule" Val="top"/>
+      </Config>
+    </FileSet>
+    <FileSet Name="constrs_1" Type="Constrs" RelSrcDir="$PSRCDIR/constrs_1">
+      <Filter Type="Constrs"/>
+      <File Path="$PSRCDIR/constrs_1/new/basys3.xdc">
+        <FileInfo>
+          <Attr Name="UsedIn" Val="synthesis"/>
+        </FileInfo>
+      </File>
+      <Config>
+        <Option Name="ConstrsType" Val="XDC"/>
+      </Config>
+    </FileSet>
+    <FileSet Name="sim_1" Type="SimulationSrcs" RelSrcDir="$PSRCDIR/sim_1">
+      <Filter Type="Srcs"/>
+      <File Path="$PSRCDIR/sim_1/new/top_tb.sv"/>
+      <Config>
+        <Option Name="DesignMode" Val="RTL"/>
+        <Option Name="TopModule" Val="top_tb"/>
+      </Config>
+    </FileSet>
+  </FileSets>
+</Project>
+"""
+
+
+def test_import_xpr(t):
+    # "Import a Vivado project (.xpr)…": its sources (one outside its
+    # folder, $PPRDIR/..), IP, constraints, part and tops read; a file list,
+    # a non-project build.tcl, the Build tab's tasks (that build, the
+    # project's own runs, the testbench in xsim) written beside it.
+    t.write("v/proj/blinky.xpr", XPR)
+    t.init(INIT)
+    p = t.path("v/proj")
+    got = run(t, "workdir:%s;command:Import a Vivado project (.xpr)…;frame;toastdump" % p, cwd=p)
+    t.check("said", "Imported blinky.xpr (2 sources, 1 constraint files, 1 IP; part xc7a35tcpg236-1, top top)" in got, True)
+    t.check("the file list", open(p + "/files.f").read().splitlines()[1:], ["../rtl/blink.sv", "blinky.srcs/sources_1/new/top.v", "blinky.srcs/sim_1/new/top_tb.sv", "--top top"])
+    t.check("build.tcl", [l for l in open(p + "/build.tcl").read().splitlines() if not l.startswith(("#", "file", "report", "opt", "place", "route"))],
+            ["set part xc7a35tcpg236-1", "read_verilog -sv ../rtl/blink.sv", "read_verilog blinky.srcs/sources_1/new/top.v", "read_ip blinky.srcs/sources_1/ip/clk_wiz_0/clk_wiz_0.xci",
+             "read_xdc blinky.srcs/constrs_1/new/basys3.xdc", "synth_design -top top -part $part", "write_bitstream -force build/top.bit"])
+    got = run(t, "workdir:%s;buildsettle;builddump" % p, cwd=p)
+    t.check("the Build tab's tasks", "Tasks: >Vivado build Vivado project's runs Simulate top_tb" in got, True)
+    t.check("the project's own runs", "open_project {blinky.xpr}" in open(p + "/.blit/xpr_runs.tcl").read(), True)

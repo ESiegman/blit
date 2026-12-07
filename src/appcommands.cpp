@@ -432,6 +432,7 @@ void App::commands_create() {
     own("Connect the instance's ports to same-named signals", {}, [this] { hdl_connect_ports(false); });
     own("Add the instance's missing ports", {}, [this] { hdl_connect_ports(true); });
     own("Go to the port's declaration in the RTL", {}, [this] { xdc_goto_port(true); });
+    own("Import a Vivado project (.xpr)\xE2\x80\xA6", {}, [this] { fpga_import_xpr(); });
     own("Make a clock (MMCM)\xE2\x80\xA6", {}, [this] { fpga_clock_wizard(); });
     own("Regenerate the IP (.xci)", {}, [this] { fpga_ip_regenerate(); });
     own("Mark the signal for debug", {}, [this] { hdl_mark_debug(); });
