@@ -2734,11 +2734,13 @@ void Debugger::debug_mix_sync() {
             changed = true;
         }
         if (!p->mixed || p->python.empty() || p->state != DebugSession::kStopped || !p->py_tid || p->snap_sent == p->stops) continue;
-        p->snap_sent = p->stops;
+        // (Once the native side is running: it may still be attaching, or
+        // going on from its stop as it attached, when Python stops first.)
         for (DebugSession* n : all)
             if (n != p && n->mixed && n->python.empty() && n->mixed_pid == p->mixed_pid && n->dap && n->state == DebugSession::kRunning && !n->snap_tid) {
                 n->snap_tid = p->py_tid, n->snap_of = p->stops;
                 n->dap->request("pause", "{\"threadId\":" + std::to_string(p->py_tid) + "}");
+                p->snap_sent = p->stops;
             }
     }
     if (changed) ++gen_, host_.redraw();
