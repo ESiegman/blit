@@ -290,7 +290,11 @@ true`, Open a file, Open a folder and Save as use the desktop's dialogs
 (through the XDG desktop portal, or zenity) instead of blit's box. blit's
 box completes paths as they are typed (Tab completes the folder or name,
 `~/` starts at home) and is what is used when the portal is not there or
-the file is on another machine.
+the file is on another machine. When neither the portal nor zenity can
+show one, blit says why on the bottom line and asks in its own box.
+SDL chooses the way (the portal, else zenity); `SDL_FILE_DIALOG_DRIVER=zenity`
+(or `portal`) in the environment makes it use that one. A run with no
+window (`blit --script`) shows none unless that variable is set.
 
 **When the GPU cannot be used.** blit draws with Vulkan. Where there is no
 Vulkan driver for the GPU (a virtual machine, a remote desktop, an old
