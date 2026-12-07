@@ -531,7 +531,7 @@ void App::share_tick() {
         if (s.role == ShareUi::kHost && s.shared_of(d.id)) sid = d.id;
         if (s.role == ShareUi::kGuest)
             if (const ShareUi::Copy* c = s.copy_of_doc(d.id); c && !c->term) sid = c->sid;
-        const u64 top = line_of_row(static_cast<u64>(std::max(0.0, pane_->target_y) / std::max(1, font_->cell_h())));
+        const u64 top = line_of_row(static_cast<u64>(std::max(0.0, pane_->target_y) / std::max(1, text_ch())));
         const u64 cur = sid ? d.ed.cursor() : 0, anc = sid ? d.ed.anchor() : 0, tp = sid ? top : 0;
         if (sid != s.sent_doc || cur != s.sent_cursor || anc != s.sent_anchor || tp != s.sent_top) {
             s.sent_doc = sid, s.sent_cursor = cur, s.sent_anchor = anc, s.sent_top = tp;
@@ -560,7 +560,7 @@ void App::share_follow_step() {
     if (!local || !find_doc(local, &where, &at)) return;
     if (where != pane_) focus_pane(where);
     if (pane_->tab != at) tab_show(at);
-    const double y = static_cast<double>(row_of_line(p->top)) * font_->cell_h();
+    const double y = static_cast<double>(row_of_line(p->top)) * text_ch();
     pane_->target_y = pane_->scroll_y = std::clamp(y, 0.0, std::max(0.0, max_scroll_y()));
     dirty_ = true;
 }
