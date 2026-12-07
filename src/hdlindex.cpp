@@ -267,6 +267,7 @@ void connections(std::string_view src, const std::vector<Tok>& t, size_t open, H
     const size_t close = skip_group(t, open);
     in->close = {in->at.file, t[close].line, t[close].col};
     for (const auto& [a, b] : items_of(t, open)) {
+        const HdlPlace end{in->at.file, t[b].line, t[b].col + (t[b].end - t[b].off)};
         if (t[a].text == "." && a + 1 <= b && t[a + 1].text == "*") {
             in->wildcard = true;
         } else if (t[a].text == "." && a + 1 <= b && t[a + 1].ident) {
@@ -275,9 +276,9 @@ void connections(std::string_view src, const std::vector<Tok>& t, size_t open, H
                 const size_t c = skip_group(t, a + 2);
                 e = c > a + 3 ? text_of(src, t, a + 3, c - 1) : std::string();
             }
-            in->conns.push_back({t[a + 1].text, std::move(e), {in->at.file, t[a].line, t[a].col}});
+            in->conns.push_back({t[a + 1].text, std::move(e), {in->at.file, t[a].line, t[a].col}, end});
         } else {
-            in->conns.push_back({std::string(), text_of(src, t, a, b), {in->at.file, t[a].line, t[a].col}});
+            in->conns.push_back({std::string(), text_of(src, t, a, b), {in->at.file, t[a].line, t[a].col}, end});
         }
     }
 }
@@ -459,6 +460,7 @@ HdlIndex hdl_index(const std::vector<std::pair<std::string, std::string>>& files
                 inst.name = t[q].text, inst.module = x;
                 for (size_t s = 0; s < scopes.size(); ++s) inst.scope += (s ? "." : "") + scopes[s];
                 inst.at = {path, t[q].line, t[q].col};
+                inst.start = {path, t[k].line, t[k].col};
                 // (its parameters given: .W(16), or by position; its ports' connections)
                 if (params)
                     for (const auto& [a, b] : items_of(t, params)) {
@@ -691,6 +693,202 @@ std::vector<HdlParamValue> hdl_param_values(const HdlModule& m, const HdlInstanc
         }
         out.push_back(std::move(v));
     }
+    return out;
+}
+
+}  // namespace blit
+
+// ---------------------------------------------------------------- checks
+
+namespace blit {
+
+namespace {
+
+// What a statement assigns: on every path through it, and on any.
+struct Flow {
+    std::set<std::string> all, any;
+};
+
+struct Checker {
+    explicit Checker(const std::vector<Tok>& toks) : t(toks) {}
+    const std::vector<Tok>& t;
+    size_t stop = 0;
+    bool clocked = false, comb = false;
+    std::vector<HdlCheck>* out = nullptr;
+    // The ifs with no else and cases with no default met: where, which, and what they assign.
+    struct Open {
+        size_t at = 0;
+        bool is_case = false;
+        std::set<std::string> any;
+    };
+    std::vector<Open> open;
+    std::set<std::string> locals;  // (declared in the block: a blocking one is fine there)
+
+    bool is(size_t i, std::string_view w) const { return i < stop && t[i].text == w; }
+    size_t group_end(size_t i) const { return i < stop && (t[i].text == "(" || t[i].text == "[" || t[i].text == "{") ? std::min(skip_group(t, i), stop - 1) + 1 : i; }
+
+    void say(size_t at, std::string m) { out->push_back({t[at].line, t[at].col, std::move(m)}); }
+
+    // The statement at i: what it assigns; *next the token after it.
+    Flow stmt(size_t i, size_t* next) {
+        Flow f;
+        if (i >= stop) return *next = stop, f;
+        const std::string& w = t[i].text;
+        if (w == ";") return *next = i + 1, f;
+        if (w == "begin" || w == "fork") {
+            size_t k = i + 1;
+            if (is(k, ":")) k += 2;
+            while (k < stop && !is(k, "end") && !is(k, "join") && !is(k, "join_any") && !is(k, "join_none")) {
+                const size_t was = k;
+                const Flow c = stmt(k, &k);
+                f.all.insert(c.all.begin(), c.all.end());
+                f.any.insert(c.any.begin(), c.any.end());
+                if (k == was) ++k;
+            }
+            k += 1;
+            if (is(k, ":")) k += 2;
+            return *next = k, f;
+        }
+        if (w == "unique" || w == "unique0" || w == "priority") return stmt(i + 1, next);
+        if (w == "#") return stmt(group_end(i + 1) == i + 1 ? i + 2 : group_end(i + 1), next);
+        if (w == "@") return stmt(is(i + 1, "*") ? i + 2 : group_end(i + 1), next);
+        if (w == "if") {
+            size_t k = group_end(i + 1);
+            const Flow a = stmt(k, &k);
+            if (is(k, "else")) {
+                const Flow b = stmt(k + 1, &k);
+                for (const std::string& v : a.all)
+                    if (b.all.contains(v)) f.all.insert(v);
+                f.any = a.any;
+                f.any.insert(b.any.begin(), b.any.end());
+            } else {
+                f.any = a.any;
+                if (!a.any.empty()) open.push_back({i, false, a.any});
+            }
+            return *next = k, f;
+        }
+        if (w == "case" || w == "casez" || w == "casex") {
+            size_t k = group_end(i + 1);
+            if (is(k, "inside")) ++k;
+            bool deflt = false, first = true;
+            while (k < stop && !is(k, "endcase")) {
+                if (is(k, "default")) {
+                    deflt = true;
+                    ++k;
+                    if (is(k, ":")) ++k;
+                } else {  // (its labels, to the : that ends them)
+                    while (k < stop && !(is(k, ":") && !is(k + 1, ":") && !(k > 0 && t[k - 1].text == ":")) && !is(k, "endcase")) k = group_end(k) == k ? k + 1 : group_end(k);
+                    ++k;
+                }
+                const size_t was = k;
+                const Flow c = stmt(k, &k);
+                if (first) f.all = c.all;
+                else std::erase_if(f.all, [&](const std::string& v) { return !c.all.contains(v); });
+                first = false;
+                f.any.insert(c.any.begin(), c.any.end());
+                if (k == was) ++k;
+            }
+            if (!deflt) {
+                f.all.clear();
+                if (!f.any.empty()) open.push_back({i, true, f.any});
+            }
+            return *next = k + 1, f;
+        }
+        if (w == "for" || w == "while" || w == "repeat" || w == "foreach") return stmt(group_end(i + 1), next);
+        if (w == "forever" || w == "do") return stmt(i + 1, next);
+        if (t[i].ident && (decl_word(w) || w == "automatic" || w == "static")) {  // (a variable of the block's own)
+            size_t k = i;
+            for (; k < stop && !is(k, ";"); k = group_end(k) == k ? k + 1 : group_end(k))
+                if (t[k].ident && !keyword(t[k].text) && (is(k + 1, ";") || is(k + 1, ",") || is(k + 1, "=") || is(k + 1, "["))) locals.insert(t[k].text);
+            return *next = k + 1, f;
+        }
+        // A simple statement, to its ;: an assignment's left side, and which it is.
+        size_t k = i, op = 0;
+        bool nonblocking = false;
+        for (; k < stop && !is(k, ";") && !is(k, "end") && !is(k, "endcase"); ) {
+            if (!op && is(k, "=") && !is(k + 1, "=") && k > i) {
+                const std::string& before = t[k - 1].text;
+                if (before == "=" || before == "!" || before == ">") {
+                } else if (before == "<") {
+                    op = k - 1, nonblocking = true;
+                } else {
+                    op = before.size() == 1 && std::string_view("+-*/%&|^").find(before[0]) != std::string_view::npos ? k - 1 : k;
+                }
+            }
+            k = group_end(k) == k ? k + 1 : group_end(k);
+        }
+        if (is(k, ";")) ++k;
+        *next = k;
+        if (!op) return f;
+        // (its left side's names: a, a[3], a.b, {a, b})
+        std::vector<size_t> names;
+        if (is(i, "{")) {
+            const size_t close = skip_group(t, i);
+            for (size_t n = i + 1; n < close; n = group_end(n) == n ? n + 1 : group_end(n))
+                if (t[n].ident && !keyword(t[n].text) && (n == i + 1 || t[n - 1].text == ",")) names.push_back(n);
+        } else if (t[i].ident && !keyword(w)) {
+            names.push_back(i);
+        }
+        for (const size_t n : names) {
+            const std::string& v = t[n].text;
+            f.all.insert(v), f.any.insert(v);
+            if (locals.contains(v)) continue;
+            if (clocked && !nonblocking) say(n, "Blocking assignment (=) to " + v + " in a clocked block: <= is meant there");
+            if (comb && nonblocking) say(n, "Non-blocking assignment (<=) to " + v + " in a combinational block: = is meant there");
+        }
+        return f;
+    }
+};
+
+}  // namespace
+
+std::vector<HdlCheck> hdl_checks(std::string_view text) {
+    std::vector<HdlCheck> out;
+    const std::vector<Tok> t = tokens(text);
+    for (size_t i = 0; i < t.size(); ++i) {
+        const std::string& w = t[i].text;
+        if (w != "always" && w != "always_comb" && w != "always_ff") continue;
+        Checker c(t);
+        c.stop = t.size();
+        c.out = &out;
+        size_t k = i + 1;
+        std::string kind = w;
+        if (w == "always_comb") {
+            c.comb = true;
+        } else if (w == "always_ff") {
+            c.clocked = true;
+        } else if (c.is(k, "@")) {
+            if (c.is(k + 1, "*")) {
+                c.comb = true, kind = "always @*";
+            } else if (c.is(k + 1, "(")) {
+                const size_t close = skip_group(t, k + 1);
+                bool edge = false, star = false;
+                for (size_t n = k + 2; n < close; ++n) edge |= t[n].text == "posedge" || t[n].text == "negedge", star |= t[n].text == "*";
+                c.clocked = edge, c.comb = !edge;
+                kind = edge ? "clocked always" : star ? "always @(*)" : "always @(...)";
+            }
+        }
+        if (!c.comb && !c.clocked) continue;  // (always #5 clk = ~clk;: a testbench's)
+        if (c.is(k, "@")) k = c.is(k + 1, "*") ? k + 2 : c.group_end(k + 1);
+        size_t end = k;
+        const Flow f = c.stmt(k, &end);
+        if (c.comb) {
+            // (what is assigned on some path but not all: kept from before, a latch; said at the if or case that lets it through)
+            std::set<std::string> latch;
+            for (const std::string& v : f.any)
+                if (!f.all.contains(v) && !c.locals.contains(v)) latch.insert(v);
+            for (const Checker::Open& o : c.open) {
+                std::string vars;
+                for (const std::string& v : o.any)
+                    if (latch.erase(v)) vars += (vars.empty() ? "" : ", ") + v;
+                if (!vars.empty())
+                    c.say(o.at, "Latch: " + vars + (vars.find(',') == std::string::npos ? " keeps its" : " keep their") + " value where this " + (o.is_case ? "case has no default" : "if has no else") +
+                                    " (" + kind + "): give " + (vars.find(',') == std::string::npos ? "it" : "them") + " a value first, or " + (o.is_case ? "add a default" : "an else"));
+            }
+        }
+        i = end > i ? end - 1 : i;
+    }
+    std::ranges::sort(out, [](const HdlCheck& a, const HdlCheck& b) { return a.line != b.line ? a.line < b.line : a.col < b.col; });
     return out;
 }
 

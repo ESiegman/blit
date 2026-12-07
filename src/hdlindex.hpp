@@ -28,13 +28,14 @@ struct HdlPlace {
 // (port and expression both a), or by position (port "").
 struct HdlConn {
     std::string port, expr;
-    HdlPlace at;
+    HdlPlace at, end;  // where it starts, and the place just after it
 };
 
 struct HdlInstance {
     std::string name, module;  // u_rx, uart_rx
     std::string scope;         // the generate blocks it is in ("g_loop"), dotted
     HdlPlace at;
+    HdlPlace start;            // where it starts: its module's name
     // Its parameters' values given (`#(.W(16))`; by position, name ""), as written.
     std::vector<std::pair<std::string, std::string>> params;
     std::vector<HdlConn> conns;  // its ports' connections, in the order written
@@ -119,5 +120,17 @@ struct HdlParamValue {
     bool given = false;
 };
 std::vector<HdlParamValue> hdl_param_values(const HdlModule& m, const HdlInstance* in, const std::map<std::string, std::string>& outer);
+
+// blit's own checks of a Verilog source's always blocks: a latch made
+// where a combinational block (always @*, always_comb) leaves a variable
+// unassigned on some path (an if with no else, a case with no default,
+// and no value given before them), a blocking assignment (=) in a clocked
+// block (always_ff, always @(posedge ...)), a non-blocking one (<=) in a
+// combinational block.
+struct HdlCheck {
+    u32 line = 0, col = 0;  // from 1
+    std::string message;
+};
+std::vector<HdlCheck> hdl_checks(std::string_view text);
 
 }  // namespace blit

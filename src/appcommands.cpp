@@ -428,6 +428,9 @@ void App::commands_create() {
     own("Write the register map as a UVM package", {}, [this] { sv_regs_write(false); });
     own("Write the register map as a C header", {}, [this] { sv_regs_write(true); });
     own("Trace the X at the waves' cursor back", {}, [this] { sv_xtrace(); });
+    own("Insert an instance of a module\xE2\x80\xA6", {}, [this] { hdl_insert_instance(); });
+    own("Connect the instance's ports to same-named signals", {}, [this] { hdl_connect_ports(false); });
+    own("Add the instance's missing ports", {}, [this] { hdl_connect_ports(true); });
     own("Go to page\xE2\x80\xA6", {}, [this] { pdf_page_ask(); });
     own("Show the CI runs", {}, [this] { ci_runs(); });
     own("Query this database in a buffer", {}, [this] { sql_buffer_open(); });

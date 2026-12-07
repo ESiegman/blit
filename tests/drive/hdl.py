@@ -1090,3 +1090,79 @@ def test_wave_names_from_the_source_and_search(t):
     got = run(t, "workdir:%s;open:%s/sim.vcd;frame;wavewait;key:j;key:j;key:n;key:n;wavedump;key:f;frame;text:state == S_ON;key:Return;frame;wavedump" % (q, q), q + "/blink.v", cwd=q)
     t.check("localparams: state and next_state named", "blink.state[1:0] = S_WAIT" in got and "blink.next_state[1:0] = S_OFF" in got, True)
     t.check("f with a localparam's name: the next time", re.findall(r"sim\.vcd: read, cursor ([^,]+)", got)[-1], "40 ns")
+
+
+CHECKS = """module chk (input logic clk, input logic a, input logic b, output logic y, output logic z, output logic w);
+    logic q, r;
+    always @(posedge clk) begin
+        q = a;
+        r <= b;
+    end
+    always_comb begin
+        if (a) y = b;
+    end
+    always @* begin
+        z = 0;
+        case (a)
+            1'b1: z = b;
+        endcase
+        w <= a;
+    end
+endmodule
+
+module top (input logic clk, input logic a);
+    logic b, y, z, w;
+    chk u_chk (
+        .clk(clk),
+        .a(a),
+        .foo(b)
+    );
+
+endmodule
+"""
+
+
+def test_checks_and_instances(t):
+    # A source's own checks as it is opened (a latch from an if with no
+    # else in always_comb, = in a clocked block, <= in a combinational
+    # one), and its instances against their modules' ports (one left out,
+    # one the module has not got); the instance's ports connected to the
+    # signals of their names, and an instance of a module written at the
+    # cursor from the design's modules. With a stand-in verilator on the
+    # PATH, its lint's lines in the Problems tab too.
+    t.write("c/chk.sv", CHECKS)
+    t.write("c/files.f", "chk.sv\n")
+    t.write("bin/verilator", "#!/bin/sh\necho '%Warning-UNUSEDSIGNAL: chk.sv:2:15: Signal is not used: '\"'\"'r'\"'\"''\necho '%Error: Exiting due to 1 warning(s)'\nexit 1\n", 0o755)
+    t.init(INIT + "blit.opt.editor.modal = true\n")
+    p = t.path("c")
+    env = {"PATH": t.path("bin") + ":" + os.environ.get("PATH", "")}
+    got = run(t, "workdir:%s;problemswait:Lint (verilator);scandump" % p, p + "/chk.sv", cwd=p, env=env)
+    for what in ("W chk.sv:4:9 [blit] Blocking assignment (=) to q in a clocked block: <= is meant there",
+                 "W chk.sv:8:9 [blit] Latch: y keeps its value where this if has no else (always_comb): give it a value first, or an else",
+                 "W chk.sv:15:9 [blit] Non-blocking assignment (<=) to w in a combinational block: = is meant there",
+                 "W chk.sv:21:9 u_chk leaves out chk's ports b, y, z, w (\"Add the instance's missing ports\")",
+                 "E chk.sv:24:9 chk has no port foo",
+                 "W chk.sv:2:15 [UNUSEDSIGNAL] Signal is not used: 'r'"):
+        t.check("a problem: " + what, what in got, True)
+    t.check("no latch for z (given a value first) or w", "to z" in got or "Latch: z" in got or "Latch: w" in got, False)
+    got = run(t, "workdir:%s;vim:23G;command:Connect the instance's ports to same-named signals;frame;vim:Gk;command:Insert an instance of a module…;frame;text:chk;key:Return;frame;vim::w<CR>;frame" % p, p + "/chk.sv", cwd=p, env=env)
+    text = open(p + "/chk.sv").read()
+    t.check("connected: each left-out port by its signal, after the last", "        .foo(b),\n        .b(b),\n        .y(y),\n        .z(z),\n        .w(w)\n    );" in text, True)
+    t.check("an instance written on the blank line (its indent the line above's), its ports by name, lined up", "\n    );\n    chk u_chk_2 (\n        .clk(clk),\n        .a  (a),\n        .b  (b),\n        .y  (y),\n        .z  (z),\n        .w  (w)\n    );\nendmodule" in text, True)
+
+
+def test_hierarchy_parameters(t):
+    # Each row of the hierarchy has its instance's parameters: those the
+    # instance sets as it writes them (.N(5), by name or by position), the
+    # others its module's defaults (W=8), each worked out from the values
+    # above it where it can be (.W(N) with N 5; D = W * 2).
+    t.write("h/top.sv", "module leaf #(parameter W = 8, parameter D = W * 2) (); endmodule\n"
+            "module mid #(parameter N = 3) (); leaf #(.W(N)) u_a(); leaf u_b(); endmodule\n"
+            "module top; mid #(5) u_mid(); endmodule\n")
+    t.write("h/files.f", "top.sv\n")
+    t.init(INIT)
+    p = t.path("h")
+    got = run(t, "workdir:%s;command:Show the design hierarchy;frame;key:Down;key:Right;frame;finddump" % p, p + "/top.sv", cwd=p)
+    picks = [l for l in got.split(" ;; ") if l.startswith("pick")]
+    t.check("parameters given and defaults, worked out", picks[-1] if picks else "",
+            "pick [] 4 : ▾ top >  ▾ u_mid : mid #(.N(5))       u_a : leaf #(.W(5), D=10)       u_b : leaf #(W=8, D=16)")

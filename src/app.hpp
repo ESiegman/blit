@@ -641,6 +641,17 @@ private:
     Doc* sv_tab(const std::string& title, u8 kind);
     std::string sv_dump();
     bool sv_busy() const;
+    // A Verilog source checked as it is opened and saved (apphdlcheck.cpp):
+    // blit's own checks (latches, = and <= in the wrong blocks), the
+    // design's instances against their modules' ports, and Verilator's (or
+    // verible's) lint on a worker; instances made and their ports connected.
+    struct HdlCheckUi;
+    std::shared_ptr<HdlCheckUi> hdlcheck_;
+    void hdl_source_check(const std::string& path);
+    void hdl_lint_done();  // (Wake::kHdlLint)
+    bool hdl_lint_busy() const;
+    void hdl_insert_instance();
+    void hdl_connect_ports(bool all);
     // The path map between the sources and the waves (apphdlwave.cpp): a
     // signal of the source added to a wave tab, its drivers and loads, the
     // values at the wave cursor after the source's lines.

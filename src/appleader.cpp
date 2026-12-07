@@ -408,6 +408,9 @@ std::vector<Leaf> leader_tree() {
     cmd("hvw", "waves", "Open the last run's waves");
     cmd("hva", "signal \xE2\x86\x92 waves", "Add the signal at the cursor to the waves");
     cmd("hvd", "drivers & loads", "Show the drivers and loads of the signal at the cursor");
+    cmd("hvI", "insert instance\xE2\x80\xA6", "Insert an instance of a module\xE2\x80\xA6");
+    cmd("hvC", "connect same-named", "Connect the instance's ports to same-named signals");
+    cmd("hvM", "missing ports", "Add the instance's missing ports");
     cmd("hvT", "Tcl console\xE2\x80\xA6", "Open the Tcl console\xE2\x80\xA6");
     cmd("hvs", "send to Tcl", "Send the lines to the Tcl console");
     cmd("hvl", "placed design", "Show the placed design");

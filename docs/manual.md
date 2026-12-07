@@ -3658,6 +3658,49 @@ A project with simulation configurations (`.blit/sim.json`) has the
 active configuration's lists as its file list instead (see
 [SystemVerilog verification](#systemverilog-verification)).
 
+**Checks of Verilog sources.** A `.sv` or `.v` file is checked as it is
+opened and each time it is saved, its problems in the Problems tab (and
+at their lines) under three headings:
+
+- **Checks** and the file's name: blit's own, of its `always` blocks. A
+  combinational block (`always @*`, `always @(*)`, `always @(a or b)`,
+  `always_comb`) that leaves a variable unassigned on some path keeps its
+  value there, a latch: said at the `if` with no `else` or the `case` with
+  no `default` that lets it through, unless the variable was given a value
+  before them. A blocking assignment (`=`) in a clocked block
+  (`always_ff`, `always @(posedge clk)`) and a non-blocking one (`<=`) in a
+  combinational block are said too; a variable the block declares itself
+  is left alone. `blit.opt.hdl.checks = false` turns them off.
+- **Instances' ports**: each instance of a module the design has, against
+  that module's ports as they are now: a port the instance leaves out
+  (one added to the module since, say), and one it connects that the
+  module has not got. An instance connected by position is only checked
+  for its count; one with `.*` for the ports it names. They are the
+  whole design's, looked at again whenever one of its sources is saved.
+- **Lint**: Verilator's `--lint-only -Wall` on the project's file list
+  (`-f`, in the list's folder), else on the file, with the modules beside
+  it found by `-y`; where Verilator is not installed, verible's
+  `verible-verilog-lint` on the file. It runs on a worker; a file saved
+  while it runs is linted once it ends. Each line is a problem with
+  Verilator's code (`UNUSEDSIGNAL`) or verible's rule.
+  `blit.opt.hdl.lint` is `"auto"` (the default: Verilator, else verible,
+  else none, quietly), `"verilator"` or `"verible"` (said when it is not
+  installed) or `"none"`.
+
+**Instances.** **Insert an instance of a module…** (`\ h v I`) lists the
+design's modules (the index the hierarchy is read from, with their ports)
+and writes the one chosen at the cursor's line (on it, when it is blank,
+indented as the line above; else after it): its parameters with their
+defaults by name (`.W(4)`), its name `u_MODULE` (with a number where the
+file has one already), and its ports by name, each connected to a signal
+of its own name, lined up. **Connect the instance's ports to same-named
+signals** (`\ h v C`), with the cursor in an instance, adds each port it
+leaves out that the module around it has a signal of the same name for
+(`.irq(irq)`), after its last connection, as that one is written (a line
+each, or on its line). **Add the instance's missing ports** (`\ h v M`)
+adds the others too, left open (`.irq()`): the fix for an Instances' ports
+problem.
+
 In init.lua a built-in server can be changed or switched off, and a server
 for any other language described. That language is named in
 `blit.opt.syntax.grammars` (see [Syntax highlighting](#syntax-highlighting)),
@@ -9902,7 +9945,12 @@ made yet, ▾ open), **Left** closing an open one or going to the row it
 is under. Where slang-server runs for the file in front, the levels are
 its elaborated ones (`slang.getScope`): a generate loop's blocks each a
 row (`g[0]`, `g[1]`, ...), as the text alone cannot give them. Enter goes
-to the instance. The same
+to the instance. Each row has its instance's parameters after its module:
+those the instance sets, as it sets them (`.W(16)`, by name or by
+position), and the others' defaults (`N=4`), each worked out where it can
+be from the values above it (`.W(N)` with the outer N 5 is `.W(5)`, a
+default `D = W * 2` then `D=10`; `$clog2` too); a value that is not a
+number is shown as written. The same
 index is the **path map**: in a wave tab, `gd` on a signal goes to where
 the sources declare it, whatever wrote the dump (`top.u_rx.state`,
 Verilator's `TOP.top…`, Vivado's `top/u_rx/state_reg[1]`, Quartus's
