@@ -1601,6 +1601,14 @@ Ran run_git(Child& child, const std::string& program, const std::string& root, c
         if (!replaced) env.emplace_back(var);
     }
     for (const char* o : ours) env.emplace_back(o);
+    // A password or passphrase git (or the ssh it runs) wants is asked in
+    // blit's box, there being no terminal for it: blit as the askpass
+    // (remote.askpass), where none of the user's own is set.
+    for (std::string& v : askpass_env()) {
+        const std::string_view name = std::string_view(v).substr(0, v.find('=') + 1);
+        if (name != "BLIT_ASKPASS_SOCKET=" && std::ranges::any_of(env, [&](const std::string& e) { return e.starts_with(name); })) continue;
+        env.push_back(std::move(v));
+    }
     std::vector<char*> envp;
     for (std::string& e : env) envp.push_back(e.data());
     envp.push_back(nullptr);
