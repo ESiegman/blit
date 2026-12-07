@@ -89,6 +89,8 @@ constexpr Hint kHintsPick[] = {{"Enter", "choose"}, {"Esc", "cancel"}};
 constexpr Hint kHintsTree[] = {{"Enter", "choose"}, {"\xE2\x86\x92", "open"}, {"\xE2\x86\x90", "close"}};  // (a list that is a tree: find_on_side)
 constexpr Hint kHintsInput[] = {{"Enter", "accept"}, {"Esc", "cancel"}};
 constexpr Hint kHintsAsk[] = {{"Enter", "send"}, {"Esc", "cancel connecting"}};
+constexpr Hint kHintsAskProgram[] = {{"Enter", "send"}, {"Esc", "cancel"}};  // (a program's question: git's, ssh's, sudo's)
+constexpr Hint kHintsAskKeep[] = {{"Enter", "send"}, {"Esc", "cancel"}, {"Tab", "keep in the keychain"}};  // (a key's passphrase)
 
 // The preview beside Go to file's and Search in files' rows (or under
 // them, in a narrow window): the chosen file's first lines, or the lines
@@ -488,6 +490,10 @@ struct App::Find {
     // typed, and the box that was open before it (to open again after).
     u64 ask_id = 0;
     std::string ask_host;
+    // A program's question (git's, ssh's, sudo's, through the askpass), not
+    // ssh's connecting; a key's passphrase may be kept in the keychain
+    // (Tab), and whether it is to be.
+    bool ask_program = false, ask_keep = false, ask_keeping = false;
     // Asked for by blit itself (the Profile tab): what is chosen or typed
     // goes here instead of being opened (a path) or to a script (a line).
     std::function<void(const std::string&)> chose;
@@ -1662,17 +1668,21 @@ void App::find_pick(std::vector<std::string> items, const std::string& prompt, b
     f.all = false;  // (a script's default is typed onto, as vim.ui.input's is)
 }
 
-void App::find_ask(u64 id, const std::string& host, const std::string& prompt, bool secret) {
+void App::find_ask(const RemoteAsk& a) {
     Find& f = *find_;
     if (find_open_ && f.script()) find_close(false);
     if (find_open_ && f.mode != kFindAsk) {  // (that box comes back when this is answered)
         f.back_mode = f.mode;
         f.back_typed = f.typed;
     }
-    f.ask_id = id;
-    f.ask_host = host;
-    f.secret = secret;
-    f.prompt = prompt;
+    f.ask_id = a.id;
+    f.ask_host = a.host;
+    f.secret = a.secret;
+    // (A program's: which one asks, before what it asks.)
+    f.prompt = a.who.empty() || a.prompt.starts_with(a.who) || a.prompt.starts_with("[" + a.who + "]") ? a.prompt : a.who + ": " + a.prompt;
+    f.ask_program = a.program;
+    f.ask_keep = a.keep;
+    f.ask_keeping = a.keep && cfg_.remember_passwords;
     find_open(kFindAsk);
 }
 
@@ -2557,12 +2567,19 @@ void App::find_accept() {
         palette_run(id);
         return;
     }
-    if (f.mode == kFindAsk) {  // the answer, to ssh
+    if (f.mode == kFindAsk) {  // the answer, to ssh (or to the program asking)
         const u64 id = std::exchange(f.ask_id, 0);
         // (A password or passphrase kept by the system, to be answered from
-        // there next time: remote.remember_passwords.)
-        if (cfg_.remember_passwords && f.secret && !f.typed.empty())
-            if (std::string why; !secret_set("ssh " + f.ask_host + " " + f.prompt, f.typed, &why)) notify("Not kept in the keychain: " + why, 1);
+        // there next time: remote.remember_passwords; a key's passphrase a
+        // program asked for, with Tab.)
+        const bool keep = f.ask_program ? f.ask_keep && f.ask_keeping : cfg_.remember_passwords && f.secret;
+        if (keep && !f.typed.empty()) {
+            std::string key;
+            for (const RemoteAsk& a : Remote::asks())  // (by the prompt as asked: the box's may have its program before it)
+                if (a.id == id) key = ask_key(a.program, a.host, a.prompt);
+            if (std::string why; !key.empty() && !secret_set(key, f.typed, &why)) notify("Not kept in the keychain: " + why, 1);
+            else if (!key.empty() && f.ask_program) ask_kept(key, true);
+        }
         Remote::answer(id, &f.typed);
         find_close(true);
         return;
@@ -2708,6 +2725,13 @@ void App::find_accept() {
 // places (what is typed stays).
 void App::find_tab() {
     Find& f = *find_;
+    if (f.mode == kFindAsk) {  // a key's passphrase: kept in the keychain once sent, or not
+        if (!f.ask_keep) return;
+        f.ask_keeping = !f.ask_keeping;
+        f.touch();
+        dirty_ = true;
+        return;
+    }
     // Search in files and Find, with "Replace with": from one field to the other.
     if (f.mode == kFindText || f.mode == kFindFile) {
         // (Round the fields there are: what is typed, Replace with, In files.)
@@ -3276,8 +3300,9 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
             case kFindInput: hints = kHintsInput; break;
             case kFindAll: hints = kHintsAll; break;
             case kFindAsk:
-                hints = kHintsAsk;
-                where = f.ask_host + (f.secret ? " (hidden as it is typed)" : "");
+                hints = f.ask_keep ? std::span<const Hint>(kHintsAskKeep) : f.ask_program ? std::span<const Hint>(kHintsAskProgram) : std::span<const Hint>(kHintsAsk);
+                where = (f.ask_host.empty() && f.ask_program ? std::string("this machine") : f.ask_host) + (f.secret ? " (hidden as it is typed)" : "");
+                if (f.ask_keeping) where += ", to be kept in the keychain";
                 break;
             case kFindCommand:
                 hints = f.capture ? std::span<const Hint>(kHintsCapture) : std::span<const Hint>(kHintsCommand);
@@ -3836,7 +3861,7 @@ std::string App::find_dump() {
     std::string typed = f.typed;
     if (f.mode == kFindAsk) {  // (never a secret in a dump)
         if (f.secret) typed.assign(f.typed.size(), '*');
-        return "ask " + f.ask_host + " \"" + f.prompt + "\" [" + typed + "]";
+        return "ask " + f.ask_host + " \"" + f.prompt + "\" [" + typed + "]" + (f.ask_keep ? f.ask_keeping ? " keep" : " (Tab: keep)" : "");
     }
     if (f.everywhere()) {  // Search everywhere: each kind's heading, then its rows
         const auto rows = std::ranges::count_if(f.near, [](const Find::Near& e) { return e.heading.empty(); });

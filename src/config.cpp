@@ -397,6 +397,11 @@ struct Parser {
             return;
         }
         if (key == "share.name") return text(key, v, &c.share_name);
+        if (key == "remote.askpass" || key == "remote.askpass_terminals") {
+            if (!as_bool(v, key == "remote.askpass" ? &c.askpass : &c.askpass_terminals)) warn(std::string(key) + " should be true or false");
+            return;
+        }
+        if (key == "remote.askpass_timeout") return number(key, v, 1, 3600, &c.askpass_timeout);
         if (key == "remote.ports_detect") {
             if (!as_bool(v, &c.ports_detect)) warn(std::string(key) + " should be true or false");
             return;
@@ -1280,6 +1285,9 @@ const Getter kGetters[] = {
     BLIT_GET("remote.ports_detect", flag(c.ports_detect)),
     BLIT_GET("share.name", str(c.share_name)),
     BLIT_GET("remote.remember_passwords", flag(c.remember_passwords)),
+    BLIT_GET("remote.askpass", flag(c.askpass)),
+    BLIT_GET("remote.askpass_terminals", flag(c.askpass_terminals)),
+    BLIT_GET("remote.askpass_timeout", num(c.askpass_timeout)),
     BLIT_GET("slurm.salloc", str(c.slurm_salloc)),
     BLIT_GET("remote.poll", num(c.remote_poll)),
     BLIT_GET("remote.agent_keep", num(c.agent_keep)),

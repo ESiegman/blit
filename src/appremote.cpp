@@ -50,7 +50,16 @@ struct App::RemoteUi {
     // The questions answered from the keychain since their machines last
     // connected ("ssh HOST PROMPT"): one asked again had a wrong answer kept.
     std::set<std::string> answered;
+    // A program's question answered from the keychain, and when: asked again
+    // within a few seconds (ssh asking once more), the answer was wrong.
+    std::map<std::string, u64> program_answered;
 };
+
+namespace {
+// A program's question asked again this soon after the keychain answered it:
+// what was kept was wrong.
+constexpr u64 kAskedAgainNs = 15'000'000'000ull;
+}  // namespace
 
 namespace {
 
@@ -400,12 +409,26 @@ void App::remote_asks() {
         return;
     }
     if (asks.empty()) return;
-    // A password or passphrase kept by the system (remote.remember_passwords):
-    // answered from there, once; asked again (it was wrong), it is taken out
-    // of the keychain and the person asked.
+    // A password or passphrase kept by the system (remote.remember_passwords;
+    // a key's passphrase a program asked for, once kept from the box with
+    // Tab): answered from there, once; asked again (it was wrong), it is
+    // taken out of the keychain and the person asked.
     const RemoteAsk& a = asks[0];
-    if (cfg_.remember_passwords && a.secret && remote_) {
-        const std::string key = "ssh " + a.host + " " + a.prompt;
+    if (a.program && a.keep && remote_ && (cfg_.remember_passwords || asks_kept().contains(ask_key(true, a.host, a.prompt)))) {
+        const std::string key = ask_key(true, a.host, a.prompt);
+        std::string kept, why;
+        const auto was = remote_->program_answered.find(key);
+        if (was != remote_->program_answered.end() && now_ns() - was->second < kAskedAgainNs) {
+            remote_->program_answered.erase(was);
+            secret_delete(key, &why);
+            ask_kept(key, false);
+        } else if (secret_get(key, &kept, &why)) {
+            remote_->program_answered[key] = now_ns();
+            Remote::answer(a.id, &kept);
+            return;
+        }
+    } else if (cfg_.remember_passwords && a.secret && !a.program && remote_) {
+        const std::string key = ask_key(false, a.host, a.prompt);
         std::string kept, why;
         if (remote_->answered.insert(key).second) {
             if (secret_get(key, &kept, &why)) {
@@ -416,7 +439,46 @@ void App::remote_asks() {
             secret_delete(key, &why);
         }
     }
-    find_ask(a.id, a.host, a.prompt, a.secret);
+    find_ask(a);
+}
+
+// What a question's answer is kept by in the keychain: ssh's connecting,
+// as it always was; a program's, apart.
+std::string App::ask_key(bool program, const std::string& host, const std::string& prompt) {
+    return (program ? "askpass " : "ssh ") + (host.empty() ? std::string("here") : host) + " " + prompt;
+}
+
+// The programs' questions whose answers were kept in the keychain from the
+// box (Tab), by ask_key, in a file of blit's own (the keys only: what they
+// ask, never the answer), so that the keychain is asked only for those.
+const std::set<std::string>& App::asks_kept() {
+    if (!asks_kept_read_) {
+        asks_kept_read_ = true;
+        size_t n = 0;
+        const std::string file = kept_file("asks-kept");
+        if (char* text = file.empty() ? nullptr : static_cast<char*>(SDL_LoadFile(file.c_str(), &n))) {
+            std::string_view all(text, n);
+            while (!all.empty()) {
+                const size_t nl = all.find('\n');
+                if (const std::string_view line = all.substr(0, nl); !line.empty()) asks_kept_.emplace(line);
+                all.remove_prefix(nl == std::string_view::npos ? all.size() : nl + 1);
+            }
+            SDL_free(text);
+        }
+    }
+    return asks_kept_;
+}
+
+void App::ask_kept(const std::string& key, bool kept) {
+    asks_kept();
+    if (kept ? !asks_kept_.insert(key).second : asks_kept_.erase(key) == 0) return;
+    if (const std::string file = kept_file("asks-kept"); !file.empty()) {
+        std::string out;
+        for (const std::string& k : asks_kept_) out += k + "\n";
+        if (const size_t slash = file.find_last_of('/'); slash != std::string::npos) SDL_CreateDirectory(file.substr(0, slash).c_str());
+        const std::string tmp = file + ".tmp";
+        if (SDL_SaveFile(tmp.c_str(), out.data(), out.size())) std::rename(tmp.c_str(), file.c_str());
+    }
 }
 
 void App::remote_sync() {
@@ -592,6 +654,7 @@ void App::remote_sync() {
 // (asked again: read again, in the same tab).
 void App::remote_settings() {
     Remote::set_agent_times(cfg_.agent_idle * 60, cfg_.agent_keep * 3600);
+    Remote::set_askpass_options(cfg_.askpass, cfg_.askpass_terminals, cfg_.askpass_timeout);
     std::map<std::string, RemoteHost> hosts;
     for (const auto& [name, h] : cfg_.remote_hosts) hosts[name] = RemoteHost{h.env, h.wrap, h.agent_dir, h.via, {}, h.forward_agent};
     Remote::set_hosts(std::move(hosts));

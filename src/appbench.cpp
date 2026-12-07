@@ -732,6 +732,7 @@ int App::run_bench() {
 //   shapedump              print the brackets on show in the file in front (line:column=depth, "-" not the tree's)
 //                          and the pair marked at the cursor
 //   git:ACTION[:ARG]       a git action by name (stage:PATH, commit:MESSAGE, push, switch:BRANCH, ...)
+//   askwait[:MS]           a question in the box (ssh's, or a program's through the askpass); askgone[:MS] it closed by itself
 //   gitwait                wait for git to finish; gitdump[:LABEL] also prints what it has told the editor
 //   gitview[:LABEL]        print the diff tab in front: its hunks, and its lines with what is coloured added or taken away
 //   gitfield               print the rows of the commit message as its field shows them
@@ -1121,6 +1122,7 @@ void App::run_script(const char* script) {
                 int quiet = 0;
                 settle_until(
                     [&] {
+                        if (!Remote::asks().empty()) return true;  // (git asks, through the askpass: the script answers it, askwait)
                         if (!git_.idle() || git_due_ns_) return quiet = 0, false;
                         frame();
                         sync_git();
@@ -1340,6 +1342,18 @@ void App::run_script(const char* script) {
                 },
                 60'000);
             remote_sync();
+        } else if (verb == "askwait") {  // askwait[:MS], a program's (or ssh's) question in the box (20 s at most), else "askwait: none"
+            remote_sync();
+            if (!settle_until(
+                    [&] {
+                        if (!Remote::asks().empty()) remote_sync();
+                        return find_ask_id() != 0;
+                    },
+                    arg.empty() ? 20'000 : static_cast<u64>(std::atoll(arg.c_str()))))
+                std::fprintf(stderr, "askwait: none\n");
+        } else if (verb == "askgone") {  // askgone[:MS], the question's box closed by itself (it was given up, or its program went): 20 s at most
+            if (!settle_until([&] { return find_ask_id() == 0; }, arg.empty() ? 20'000 : static_cast<u64>(std::atoll(arg.c_str()))))
+                std::fprintf(stderr, "askgone: still asking\n");
         } else if (verb == "focus") {  // the window brought to the front (what that does, as the event does it)
             SDL_Event ev{};
             ev.type = SDL_EVENT_WINDOW_FOCUS_GAINED;

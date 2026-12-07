@@ -171,6 +171,11 @@ struct Config {
     std::string slurm_salloc = "--nodes=1 --time=1:00:00";  // what "Slurm: An interactive allocation…" offers salloc at first (slurm.salloc)
     bool remember_passwords = false;  // what ssh asks for (a password, a key's passphrase) kept in the system's keychain once typed, and answered from it (remote.remember_passwords)
     std::string share_name;  // the name the others in a shared session see you by; empty: your user name (share.name)
+    // Programs blit runs asking in its box for a password or passphrase (GIT_ASKPASS, SSH_ASKPASS, SUDO_ASKPASS, here and
+    // there: remote.askpass), interactive shells' terminals there too (remote.askpass_terminals), given up after so many
+    // seconds unanswered (remote.askpass_timeout).
+    bool askpass = true, askpass_terminals = false;
+    u32 askpass_timeout = 120;
     bool ports_detect = true;  // the project's machine's listening ports looked at every few seconds, a new one offered (remote.ports_detect)
     bool host_colors = true;  // each machine's tabs and its name in the status bar in a colour of its own (remote.host_colors)
     std::map<std::string, HostSettings> remote_hosts;  // remote.hosts.NAME

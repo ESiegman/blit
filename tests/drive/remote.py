@@ -395,7 +395,7 @@ def test_the_host_table_and_the_projects_environment(t):
         said = [l for l in got.split(" ;; ") if "fake-ssh.sh" not in l and "up:" not in l]
         check(t, "a program there: under the host's wrap, with its env; the log says so", " ;; ".join(said),
               "blit: from-the-table yes ;;  ;; box ;;   the agent kept in scratch/agent ;;   programs started under env BLIT_WRAPPED=yes with 1 variable ;;   connecting to box ;;   copying blit's agent to box")
-        t.check("(the agent kept in the host's agent_dir, beside blit's other files there: the Plots tab's)", len([n for n in os.listdir(agents) if n.startswith("blit-agent-")]), 1)
+        t.check("(the agent kept in the host's agent_dir, beside blit's other files there: the Plots tab's)", len([n for n in os.listdir(agents) if n.startswith("blit-agent-") and not n.endswith(("-askpass", "-edit"))]), 1)
         got = run(there, "remotewait;frame;buildrun;buildwait;builddump", r + "/envrun", init=init)
         check(t, "what a terminal there runs: the project's variables there too", "%s | %s" % (got, read(T + "/env.txt").rstrip("\n")), "Run: >show (last: 0) | proj from-the-table yes")
     finally:
@@ -439,6 +439,71 @@ def test_no_key_for_the_host(t):
         check(t, 'Esc: not connecting', " ;; ".join(lines_of(there, "remotewait;key:Escape;remotewait;frame;finddump", r + "/notes.txt", env=env)), 'blit: cannot connect to box: tester@box: Permission denied (publickey,password). ;; closed')
         got = run(there, "find:folder;text:ssh://box%s/;remotewait;finddump;text:%s;key:Return;remotewait;findwait;finddump" % (w, pw), env=env)
         check(t, 'asked while the box that opens folders is open: that box comes back', re.sub(r"\[[^]]*ssh://", "[ssh://", got), 'ask box "tester@box\'s password:" [] ;; folder [ssh://box~/work/] 3 : >./ ../ src/')
+    finally:
+        there.end()
+
+
+def test_programs_there_ask_in_the_box(t):
+    # What blit runs there is given blit's agent as its askpass (GIT_ASKPASS,
+    # SSH_ASKPASS, SUDO_ASKPASS): a password it asks for comes to blit's box,
+    # and the answer goes back to it. Here a git there (a stand-in before the
+    # real one on the PATH there) whose fetch asks "$GIT_ASKPASS" for a
+    # server's password, as git does; its push asks and then goes without
+    # waiting. (The password is the test's own, made up here.)
+    there = There(t)
+    T, d = there.home, t.dir
+    real = shutil.which("git")
+    if not real:
+        t.skip("no git")
+    repo = d + "/askrepo"
+    rr = "ssh://box" + repo
+    t.write("askrepo/notes.txt", "one\n")
+    git(repo, T, "init", "-q", "-b", "main")
+    git(repo, T, "add", "-A")
+    git(repo, T, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "first")
+    asked = t.path("asked")
+    t.write("fakebin/git", "#!/bin/sh\n"
+            'for a in "$@"; do\n'
+            '    case "$a" in\n'
+            '    fetch)\n'
+            '        pw=$("$GIT_ASKPASS" "Password for \'https://box.example\': ") || { echo "fatal: could not read Password for \'https://box.example\'" >&2; exit 128; }\n'
+            '        printf "%s\\n" "$pw" >"$ASKED"; exit 0 ;;\n'
+            '    push)\n'
+            '        "$GIT_ASKPASS" "Password for \'https://box.example\': " >/dev/null & sleep 1; kill $!; echo "fatal: gave up" >&2; exit 128 ;;\n'
+            '    esac\n'
+            'done\n'
+            'exec "REAL" "$@"\n'.replace("REAL", real), 0o755)
+    fake = t.path("fakebin")
+    pw = "not-a-real-password-17"
+    init = t.write("ask.lua", GIT + 'blit.opt.remote.hosts.box = { env = { PATH = "%s:%s" } }\n' % (fake, os.environ.get("PATH", "/usr/bin:/bin")))
+    quick = t.write("askquick.lua", GIT + 'blit.opt.remote.hosts.box = { env = { PATH = "%s:%s" } }\nblit.opt.remote.askpass_timeout = 1\n' % (fake, os.environ.get("PATH", "/usr/bin:/bin")))
+    env = {"ASKED": asked}
+
+    def parts(s):  # (the box's lines, and git's note; not what blit says of the disk there filling)
+        return [p for p in s.split(" ;; ") if p.startswith(("ask ", "closed", "main ", "askwait", "askgone"))]
+
+    def boxes(s):  # (the program that asks, before its question: the stand-in's name as the system has it, git or sh)
+        return re.sub(r'"\w+: Password', '"Password', " ;; ".join(p for p in parts(s) if not p.startswith("main ")))
+
+    def note(s):
+        m = re.search(r"note ([^|;]*)", s)
+        return m.group(1).strip() if m else "(no note)"
+
+    try:
+        got = run(there, "remotewait;panel;frame;gitwait;git:fetch;askwait;finddump;text:%s;finddump;key:Return;gitwait;finddump" % pw, rr, init=init, env=env)
+        check(t, "git there asks for a password: in the box, hidden; the answer goes to it", "%s | %s" % (boxes(got), read(asked).strip()),
+              'ask box "Password for \'https://box.example\':" [] ;; ask box "Password for \'https://box.example\':" [**********************] ;; closed | %s' % pw)
+        got = run(there, "remotewait;panel;frame;gitwait;git:fetch;askwait;key:Escape;gitwait;finddump;gitdump", rr, init=init, env=env)
+        check(t, "Esc: git is told nobody answered", "%s | %s" % (boxes(got), note(got)), "closed | Fetch: fatal: could not read Password for 'https://box.example'")
+        got = run(there, "remotewait;panel;frame;gitwait;git:fetch;askwait;askgone:8000;finddump;gitwait;gitdump", rr, init=quick, env=env)
+        told = "blit: no answer was typed in time" in got  # (what the askpass said, among git's errors)
+        check(t, "unanswered (remote.askpass_timeout = 1): given up, the box closes, and git is told why", "%s | %s | %s" % (boxes(got), told, note(got)),
+              "closed | True | Fetch: fatal: could not read Password for 'https://box.example'")
+        got = run(there, "remotewait;panel;frame;gitwait;git:push;askwait;finddump;askgone:8000;finddump", rr, init=init, env=env)
+        check(t, "a program that goes without waiting for the answer: its box closes", boxes(got), 'ask box "Password for \'https://box.example\':" [] ;; closed')
+        # (And every program started there has it, sudo -A's too; ssh asks through it with a terminal or not.)
+        got = run(there, 'remotewait;lua:local x = blit.system({"sh", "-c", [[printenv GIT_ASKPASS SSH_ASKPASS SUDO_ASKPASS SSH_ASKPASS_REQUIRE | sed "s,.*-askpass$,askpass," | tr "\\n" " "]]}, {host = "box"}) print(x.stdout)', there.r)
+        check(t, "what a program there is given", next((p for p in got.split(" ;; ") if " left on " not in p), ""), "blit: askpass askpass askpass force ")
     finally:
         there.end()
 

@@ -24,7 +24,10 @@
 // pickers on an ssh project); `--serial PATH CONFIG`, `--connect
 // HOST:PORT` and `--accept PORT` are pumps (pump.hpp), started by blit as
 // programs here, for a serial port or a TCP port on this machine to behave
-// as one on blit's, and a port here to reach one on blit's.
+// as one on blit's, and a port here to reach one on blit's. `--edit`,
+// `--askpass` and `--pinentry` (and the links to it named for them) are
+// EDITOR, the askpass and gpg-agent's pinentry for what it starts: they ask
+// the blit that started it, through the agent.
 //
 // Built here, with the compiler blit is built with: for this machine by
 // CMake (the tests' stand-in for a server, and Macs), and for Linux by
@@ -43,12 +46,16 @@
 #include <sys/un.h>
 #include <sys/utsname.h>
 #include <sys/wait.h>
+#if defined(__APPLE__)
+#include <libproc.h>
+#endif
 #include <termios.h>
 #include <unistd.h>
 
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cctype>
 #include <chrono>
 #include <cerrno>
 #include <climits>
@@ -764,6 +771,8 @@ struct Child {
 // one connection) does not outlast its connection.
 struct Session {
     std::string name;
+    uint32_t serial = 0;  // (its own number, for the askpass to name it by: a session with no name has one too)
+    uint64_t hello = 0;   // (when its blit last said hello, counted: the latest is the one a pinentry with no session asks)
     std::shared_ptr<Client> client;
     uint32_t level = 0;  // (what blit says of itself in kHello: 3 understands kInFlow, 4 kWorking, 6 kEdit)
     std::map<uint32_t, Child> children;
@@ -1033,8 +1042,10 @@ std::shared_ptr<Session> session_named(const std::string& name) {
     if (!name.empty())
         for (const std::shared_ptr<Session>& s : sessions)
             if (s->name == name) return s;
+    static uint32_t next_serial = 1;
     auto s = std::make_shared<Session>();
     s->name = name;
+    s->serial = next_serial++;
     sessions.push_back(s);
     return s;
 }
@@ -1074,6 +1085,7 @@ void stop_listening() {
 // session's blit (kEdit) and answers when blit says the tabs are closed
 // (kEdited), or at once, why not, when there is no blit to ask.
 std::string socket_dir();
+int connect_to(const std::string& path);
 std::string self_path;  // (this program, as a whole path: what EDITOR runs)
 std::string edit_path;  // (its socket: "" until a terminal has needed it)
 std::string edit_program;  // (what EDITOR is: a link to this program, NAME-edit, which edits as --edit does)
@@ -1097,42 +1109,72 @@ void edit_answer(int fd, const std::string& line) {
     ::close(fd);
 }
 
-bool edit_server() {
-    if (edit_fd >= 0) return true;
-    if (self_path.empty()) return false;
+// A socket of the agent's own in its 0700 folder (`name`-PID), listened on:
+// its descriptor (-1 if it could not be made), and its path.
+int listen_local(const char* name, std::string* path) {
     const std::string dir = socket_dir();
-    if (dir.empty()) return false;
-    const std::string path = std::format("{}/edit-{}", dir, ::getpid());
-    if (path.size() >= sizeof(sockaddr_un{}.sun_path)) return false;
-    ::unlink(path.c_str());
+    if (dir.empty()) return -1;
+    *path = std::format("{}/{}-{}", dir, name, ::getpid());
+    if (path->size() >= sizeof(sockaddr_un{}.sun_path)) return -1;
+    ::unlink(path->c_str());
     sockaddr_un a{};
     a.sun_family = AF_UNIX;
-    std::memcpy(a.sun_path, path.c_str(), path.size() + 1);
+    std::memcpy(a.sun_path, path->c_str(), path->size() + 1);
     const int fd = ::socket(AF_UNIX, SOCK_STREAM, 0);
-    if (fd < 0) return false;
+    if (fd < 0) return -1;
     ::fcntl(fd, F_SETFD, FD_CLOEXEC);
     const mode_t was = ::umask(077);
     const bool bound = ::bind(fd, reinterpret_cast<sockaddr*>(&a), sizeof a) == 0 && ::listen(fd, 16) == 0;
     ::umask(was);
     if (!bound) {
         ::close(fd);
+        return -1;
+    }
+    return fd;
+}
+
+// One that connected to such a socket (accept's): whether it is this user's.
+bool peer_is_mine(int c) {
+#if defined(__linux__)
+    ucred cred{};
+    socklen_t len = sizeof cred;
+    return ::getsockopt(c, SOL_SOCKET, SO_PEERCRED, &cred, &len) == 0 && cred.uid == ::getuid();
+#else
+    uid_t uid = 0;
+    gid_t gid = 0;
+    return ::getpeereid(c, &uid, &gid) == 0 && uid == ::getuid();
+#endif
+}
+
+// A link beside this program, named for what it is for (blit-agent-...-edit,
+// as EDITOR is run: a whole path with nothing after it), to this program,
+// which then knows by its name what it is to do: `name` beside it (false if
+// it cannot be made there).
+bool link_beside(const std::string& name) {
+    const std::string target = self_path.substr(self_path.rfind('/') + 1);
+    char linked[PATH_MAX];
+    const ssize_t length = ::readlink(name.c_str(), linked, sizeof linked - 1);
+    if (length > 0 && std::string_view(linked, static_cast<size_t>(length)) == target) return true;
+    const std::string part = std::format("{}.{}", name, ::getpid());
+    ::unlink(part.c_str());
+    if (::symlink(target.c_str(), part.c_str()) != 0 || ::rename(part.c_str(), name.c_str()) != 0) {
+        ::unlink(part.c_str());
         return false;
     }
+    return true;
+}
+
+bool edit_server() {
+    if (edit_fd >= 0) return true;
+    if (self_path.empty()) return false;
+    std::string path;
+    const int fd = listen_local("edit", &path);
+    if (fd < 0) return false;
     // EDITOR a program's whole path with nothing after it, as `"$EDITOR" file`
     // needs: a link beside this program whose name says what it is for.
     // (Where it cannot be made, the program and --edit, which most run with a shell.)
     edit_program = self_path + "-edit";
-    const std::string target = self_path.substr(self_path.rfind('/') + 1);
-    char linked[PATH_MAX];
-    const ssize_t length = ::readlink(edit_program.c_str(), linked, sizeof linked - 1);
-    if (length <= 0 || std::string_view(linked, static_cast<size_t>(length)) != target) {
-        const std::string part = std::format("{}.{}", edit_program, ::getpid());
-        ::unlink(part.c_str());
-        if (::symlink(target.c_str(), part.c_str()) != 0 || ::rename(part.c_str(), edit_program.c_str()) != 0) {
-            ::unlink(part.c_str());
-            edit_program = self_path + " --edit";
-        }
-    }
+    if (!link_beside(edit_program)) edit_program = self_path + " --edit";
     edit_fd = fd, edit_path = path;
     std::thread([fd] {
         for (;;) {
@@ -1142,16 +1184,7 @@ bool edit_server() {
                 return;
             }
             ::fcntl(c, F_SETFD, FD_CLOEXEC);
-#if defined(__linux__)
-            ucred cred{};
-            socklen_t len = sizeof cred;
-            const bool mine = ::getsockopt(c, SOL_SOCKET, SO_PEERCRED, &cred, &len) == 0 && cred.uid == ::getuid();
-#else
-            uid_t uid = 0;
-            gid_t gid = 0;
-            const bool mine = ::getpeereid(c, &uid, &gid) == 0 && uid == ::getuid();
-#endif
-            if (!mine) {
+            if (!peer_is_mine(c)) {
                 ::close(c);
                 continue;
             }
@@ -1275,6 +1308,367 @@ int edit_files(int argc, char** argv, int first) {
     return 1;
 }
 
+
+// ---------------------------------------------------------------- questions asked there (the askpass)
+
+// What blit starts with kAskpass is given an askpass: GIT_ASKPASS,
+// SSH_ASKPASS (with SSH_ASKPASS_REQUIRE=force, so that ssh asks through it
+// whether there is a terminal or not) and SUDO_ASKPASS (sudo -A) are a link
+// to this program, NAME-askpass, which asks the blit of its session in
+// blit's own box: a server's password for git, a key's passphrase, whether
+// to trust a host ssh has not seen. It asks on a socket of the agent's (as
+// the editor does); a thread takes the question and hands it to the main
+// loop, which sends it to the session's blit (kAsk) and gives the askpass
+// what blit sends back (kAnswer). One whose program goes without waiting
+// for the answer (ssh gave up, git was stopped) is heard as its end of the
+// socket closing, and blit's box closes (kAskGone). gpg-agent's pinentry
+// can be this program too: blit-pinentry, a link beside it that stays put
+// when a newer agent comes, which asks the blit that said hello last.
+std::string ask_path;     // (its socket: "" until something has needed it)
+std::string ask_program;  // (the askpass: a link to this program, NAME-askpass)
+int ask_fd = -1;
+struct AskReq {
+    int fd = -1;
+    uint32_t session = 0;  // (0: the blit that said hello last, for a pinentry gpg-agent started)
+    uint8_t flags = 0;
+    std::string who, prompt;
+};
+std::mutex ask_mu;
+std::vector<AskReq> ask_reqs;  // (ask_mu) come, not yet handed on
+struct Asking {
+    int fd = -1;
+    std::weak_ptr<Session> session;
+};
+std::map<uint32_t, Asking> asking;  // (main loop) asked of a blit, waiting for its kAnswer
+uint32_t next_ask = 1;
+
+void wipe(std::string& s) {  // (an answer is not left lying in memory)
+    volatile char* p = s.data();
+    for (size_t i = 0; i < s.size(); ++i) p[i] = 0;
+    s.clear();
+}
+
+void ask_reply(int fd, const std::string& line) {
+    for (size_t done = 0; done < line.size();) {
+        const ssize_t k = ::write(fd, line.data() + done, line.size() - done);
+        if (k > 0) done += static_cast<size_t>(k);
+        else if (k < 0 && errno == EINTR) continue;
+        else break;
+    }
+    ::close(fd);
+}
+
+// What the askpass sends: four lines (its session's number, kAsk's flags,
+// the program asking, the prompt's length) and the prompt. Its end stays
+// open while it waits: closed, the program has gone.
+bool ask_parse(const std::string& got, AskReq* out) {
+    size_t at = 0;
+    std::string_view lines[4];
+    for (std::string_view& l : lines) {
+        const size_t nl = got.find('\n', at);
+        if (nl == std::string::npos) return false;
+        l = std::string_view(got).substr(at, nl - at);
+        at = nl + 1;
+    }
+    const size_t length = std::strtoul(std::string(lines[3]).c_str(), nullptr, 10);
+    if (got.size() - at < length) return false;
+    out->session = static_cast<uint32_t>(std::strtoul(std::string(lines[0]).c_str(), nullptr, 10));
+    out->flags = static_cast<uint8_t>(std::strtoul(std::string(lines[1]).c_str(), nullptr, 10));
+    out->who = lines[2];
+    out->prompt = got.substr(at, length);
+    return true;
+}
+
+bool ask_server() {
+    if (ask_fd >= 0) return true;
+    if (self_path.empty()) return false;
+    std::string path;
+    const int fd = listen_local("ask", &path);
+    if (fd < 0) return false;
+    // (SSH_ASKPASS and SUDO_ASKPASS are run as they are, without a shell:
+    // a whole path, or there is no askpass.)
+    ask_program = self_path + "-askpass";
+    if (!link_beside(ask_program)) {
+        ::close(fd);
+        ::unlink(path.c_str());
+        return false;
+    }
+    link_beside(self_path.substr(0, self_path.rfind('/')) + "/blit-pinentry");
+    ask_fd = fd, ask_path = path;
+    std::thread([fd] {
+        for (;;) {
+            const int c = ::accept(fd, nullptr, nullptr);
+            if (c < 0) {
+                if (errno == EINTR) continue;
+                return;
+            }
+            ::fcntl(c, F_SETFD, FD_CLOEXEC);
+            if (!peer_is_mine(c)) {
+                ::close(c);
+                continue;
+            }
+            timeval tv{5, 0};  // (what it asks comes at once: 5 s at most)
+            ::setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+            std::string got;
+            AskReq req;
+            char buf[4096];
+            bool whole = false;
+            for (ssize_t k; !(whole = ask_parse(got, &req)) && got.size() < (64u << 10) && (k = ::read(c, buf, sizeof buf)) > 0;)
+                got.append(buf, static_cast<size_t>(k));
+            if (!whole) {
+                ask_reply(c, "error the question did not come whole\n");
+                continue;
+            }
+            req.fd = c;
+            {
+                std::lock_guard lock(ask_mu);
+                ask_reqs.push_back(std::move(req));
+            }
+            wake_loop();
+        }
+    }).detach();
+    return true;
+}
+
+// (kSpawn, kSpawnPty with kAskpass) the askpass, asking this session's blit,
+// where blit has not given one of its own.
+void give_askpass(const Session& s, std::vector<std::string>& env) {
+    if (!s.client || s.level < 7 || !ask_server()) return;
+    auto given = [&](std::string_view name) { return std::ranges::any_of(env, [&](const std::string& e) { return e.starts_with(name); }); };
+    for (const char* var : {"GIT_ASKPASS=", "SSH_ASKPASS=", "SUDO_ASKPASS="})
+        if (!given(var)) env.push_back(var + ask_program);
+    if (!given("SSH_ASKPASS_REQUIRE=")) env.emplace_back("SSH_ASKPASS_REQUIRE=force");
+    env.push_back("BLIT_ASK_SOCKET=" + ask_path);
+    env.push_back(std::format("BLIT_ASK_SESSION={}", s.serial));
+}
+
+// (Main loop) what the askpass asked, handed to its session's blit.
+void ask_hand_on() {
+    std::vector<AskReq> reqs;
+    {
+        std::lock_guard lock(ask_mu);
+        reqs.swap(ask_reqs);
+    }
+    for (AskReq& a : reqs) {
+        std::shared_ptr<Session> s;
+        for (const std::shared_ptr<Session>& x : sessions) {
+            if (!x->client || x->level < 7) continue;
+            if (a.session ? x->serial == a.session : !s || x->hello > s->hello) s = x;
+        }
+        if (!s) {
+            ask_reply(a.fd, "error no blit is attached to ask\n");
+            continue;
+        }
+        const uint32_t id = next_ask++;
+        Writer w;
+        w.u32(id).str(a.prompt).str(a.who).u8(a.flags);
+        asking[id] = {a.fd, s};
+        send_frame(*s->client, kAsk, 0, w.b);
+    }
+}
+
+// (Main loop) blit's answer, to the askpass waiting for it.
+void ask_answered(const Session& s, uint32_t id, uint8_t how, std::string text) {
+    const auto it = asking.find(id);
+    if (it != asking.end() && it->second.session.lock().get() == &s) {
+        std::string line = how == kAnswered ? "answer\n" + text : how == kTimedOut ? std::string("error no answer was typed in time\n") : std::string("cancel\n");
+        ask_reply(it->second.fd, line);
+        wipe(line);
+        asking.erase(it);
+    }
+    wipe(text);
+}
+
+// (Main loop) an askpass that went before it was answered: its blit's box closes.
+void ask_gone(uint32_t id) {
+    const auto it = asking.find(id);
+    if (it == asking.end()) return;
+    ::close(it->second.fd);
+    if (const std::shared_ptr<Session> s = it->second.session.lock(); s && s->client) {
+        Writer w;
+        w.u32(id);
+        send_frame(*s->client, kAskGone, 0, w.b);
+    }
+    asking.erase(it);
+}
+
+// (Main loop) a session's blit gone: what it was asked is answered, why not.
+void ask_lost(const Session* s) {
+    for (auto it = asking.begin(); it != asking.end();) {
+        const std::shared_ptr<Session> of = it->second.session.lock();
+        if (of && of.get() != s) {
+            ++it;
+            continue;
+        }
+        ask_reply(it->second.fd, "error blit went before it was answered\n");
+        it = asking.erase(it);
+    }
+}
+
+void ask_end() {
+    if (!ask_path.empty()) ::unlink(ask_path.c_str());
+}
+
+// The program asking (the askpass's parent: git, ssh, sudo, gpg-agent), for blit to say.
+std::string parent_name() {
+#if defined(__linux__)
+    std::string name;
+    if (FILE* f = std::fopen(std::format("/proc/{}/comm", ::getppid()).c_str(), "r")) {
+        char buf[64] = {};
+        name.assign(buf, std::fread(buf, 1, sizeof buf - 1, f));
+        std::fclose(f);
+    }
+    while (!name.empty() && (name.back() == '\n' || name.back() == ' ')) name.pop_back();
+    return name;
+#elif defined(__APPLE__)
+    char buf[256] = {};
+    return ::proc_name(::getppid(), buf, sizeof buf) > 0 ? std::string(buf) : std::string();
+#else
+    return {};
+#endif
+}
+
+// A question asked of blit, as the askpass and the pinentry ask: of the
+// session named by the environment their program was given, or (a
+// pinentry gpg-agent started, which has none of it) on the agent's newest
+// socket, of the blit that said hello there last. True with the answer; false
+// with why, or none if the person cancelled.
+bool ask_blit(const std::string& prompt, uint8_t flags, std::string* answer, std::string* why) {
+    const char* sock = std::getenv("BLIT_ASK_SOCKET");
+    const char* session = std::getenv("BLIT_ASK_SESSION");
+    int fd = sock && *sock && std::strlen(sock) < sizeof(sockaddr_un{}.sun_path) ? connect_to(sock) : -1;
+    if (fd < 0) {
+        session = nullptr;
+        std::vector<std::pair<int64_t, std::string>> found;  // (newest first)
+        const std::string dir = socket_dir();
+        if (DIR* d = dir.empty() ? nullptr : ::opendir(dir.c_str())) {
+            while (const dirent* e = ::readdir(d)) {
+                const std::string path = dir + "/" + e->d_name;
+                struct stat st{};
+                if (std::string_view(e->d_name).starts_with("ask-") && ::stat(path.c_str(), &st) == 0 && S_ISSOCK(st.st_mode))
+                    found.emplace_back(-mtime_ns(st), path);
+            }
+            ::closedir(d);
+        }
+        std::ranges::sort(found);
+        for (const auto& [t, path] : found)
+            if (path.size() < sizeof(sockaddr_un{}.sun_path) && (fd = connect_to(path)) >= 0) break;
+    }
+    if (fd < 0) return *why = "no blit to ask", false;
+    std::string ask = std::format("{}\n{}\n{}\n{}\n", session ? session : "0", flags, parent_name(), prompt.size()) + prompt;
+    for (size_t done = 0; done < ask.size();) {
+        const ssize_t k = ::write(fd, ask.data() + done, ask.size() - done);
+        if (k > 0) done += static_cast<size_t>(k);
+        else if (k < 0 && errno == EINTR) continue;
+        else return ::close(fd), *why = "the agent went", false;
+    }
+    std::string said;
+    char buf[512];
+    for (ssize_t k; (k = ::read(fd, buf, sizeof buf)) != 0;) {
+        if (k > 0) said.append(buf, static_cast<size_t>(k));
+        else if (errno != EINTR) break;
+    }
+    ::close(fd);
+    const bool ok = said.starts_with("answer\n");
+    if (ok) answer->assign(said, 7);
+    else if (said.starts_with("error ")) why->assign(said, 6, said.find('\n') - 6);
+    else if (!said.starts_with("cancel")) *why = "no answer";
+    wipe(said);
+    return ok;
+}
+
+// `blit-agent --askpass PROMPT` (or its link, blit-agent-...-askpass
+// PROMPT): GIT_ASKPASS, SSH_ASKPASS, SUDO_ASKPASS. The answer on its output,
+// as they want it; nothing (and failing) when the person cancels.
+int askpass(const char* prompt) {
+    const char* kind = std::getenv("SSH_ASKPASS_PROMPT");  // (ssh's: "confirm", a yes or no; "none", only telling)
+    if (kind && std::string_view(kind) == "none") return 0;  // (touch the security key: nothing to answer)
+    const std::string p = prompt ? prompt : "";
+    std::string lower = p;
+    for (char& ch : lower) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    // (Hidden as it is typed but for a yes or no, and a name.)
+    const bool confirm = kind && std::string_view(kind) == "confirm";
+    const bool plain = confirm || lower.find("yes/no") != std::string::npos || lower.starts_with("username");
+    std::string answer, why;
+    if (!ask_blit(p, static_cast<uint8_t>((plain ? 0 : kAskSecret) | (confirm ? kAskConfirm : 0)), &answer, &why)) {
+        if (!why.empty()) std::fprintf(stderr, "blit: %s\n", why.c_str());
+        return 1;
+    }
+    answer += '\n';
+    const bool ok = std::fwrite(answer.data(), 1, answer.size(), stdout) == answer.size() && std::fflush(stdout) == 0;
+    wipe(answer);
+    return ok ? 0 : 1;
+}
+
+// `blit-agent --pinentry` (or blit-pinentry, its link beside it): gpg-agent's
+// pinentry (pinentry-program in ~/.gnupg/gpg-agent.conf), as much of its
+// protocol (Assuan's lines) as gpg-agent asks a passphrase with: what it is
+// for (SETDESC, SETPROMPT, SETERROR), then GETPIN, asked of blit as the
+// askpass asks; and CONFIRM, a yes or no. The rest is said OK to.
+int pinentry() {
+    auto say = [](const std::string& s) {
+        std::fwrite(s.data(), 1, s.size(), stdout);
+        std::fflush(stdout);
+    };
+    auto unescape = [](std::string_view s) {  // (%XX, as Assuan sends what may not be in a line)
+        std::string out;
+        for (size_t i = 0; i < s.size(); ++i) {
+            if (s[i] == '%' && i + 2 < s.size() && std::isxdigit(static_cast<unsigned char>(s[i + 1])) && std::isxdigit(static_cast<unsigned char>(s[i + 2]))) {
+                out += static_cast<char>(std::strtoul(std::string(s.substr(i + 1, 2)).c_str(), nullptr, 16));
+                i += 2;
+            } else {
+                out += s[i];
+            }
+        }
+        for (char& ch : out)
+            if (ch == '\n' || ch == '\r') ch = ' ';
+        return out;
+    };
+    constexpr const char* kCancelled = "ERR 83886179 Operation cancelled <Pinentry>\n";  // (GPG_ERR_CANCELED, from a pinentry)
+    std::string desc, prompt = "Passphrase:", error;
+    say("OK blit's pinentry\n");
+    std::string line;
+    for (int ch; (ch = std::getchar()) != EOF;) {
+        if (ch != '\n') {
+            line += static_cast<char>(ch);
+            continue;
+        }
+        const size_t sp = line.find(' ');
+        const std::string cmd = line.substr(0, sp);
+        const std::string arg = sp == std::string::npos ? std::string() : unescape(std::string_view(line).substr(sp + 1));
+        line.clear();
+        if (cmd == "SETDESC") desc = arg, say("OK\n");
+        else if (cmd == "SETPROMPT") prompt = arg, say("OK\n");
+        else if (cmd == "SETERROR") error = arg, say("OK\n");
+        else if (cmd == "GETPIN" || cmd == "CONFIRM") {
+            std::string text = error.empty() ? std::string() : error + " ";
+            text += desc.empty() ? prompt : desc + " " + prompt;
+            std::string answer, why;
+            const bool pin = cmd == "GETPIN";
+            if (!ask_blit(text, pin ? kAskSecret : kAskConfirm, &answer, &why)) {
+                say(kCancelled);
+            } else if (pin) {
+                std::string d = "D ";
+                for (const char c : answer) d += c == '%' ? std::string("%25") : c == '\n' ? std::string("%0A") : c == '\r' ? std::string("%0D") : std::string(1, c);
+                d += "\nOK\n";
+                say(d);
+                wipe(d);
+            } else {
+                say("OK\n");
+            }
+            wipe(answer);
+            error.clear();
+        } else if (cmd == "GETINFO") {
+            say(arg == "pid" ? std::format("D {}\nOK\n", ::getpid()) : arg == "flavor" ? std::string("D blit\nOK\n") : arg == "version" ? std::string("D 1.0\nOK\n") : std::string("OK\n"));
+        } else if (cmd == "BYE") {
+            say("OK closing connection\n");
+            return 0;
+        } else {
+            say("OK\n");  // (OPTION, SETTITLE, SETKEYINFO, SETOK, SETCANCEL, MESSAGE, RESET...)
+        }
+    }
+    return 0;
+}
 
 // ---------------------------------------------------------------- folders watched (kWatch)
 
@@ -1411,8 +1805,10 @@ void handle(const std::shared_ptr<Client>& cl, uint8_t op, uint32_t id, std::str
             s->client->session.reset();
             detach(*s);
         }
+        static uint64_t hellos = 0;
         s->client = cl;
         s->level = level;
+        s->hello = ++hellos;
         cl->level = level;
         s->env = cl->env;
         cl->session = s;
@@ -1467,6 +1863,11 @@ void handle(const std::shared_ptr<Client>& cl, uint8_t op, uint32_t id, std::str
                 editing.erase(it);
             }
             return;
+        }
+        case kAnswer: {
+            const uint32_t number = r.u32();
+            const uint8_t how = r.u8();
+            return ask_answered(s, number, how, r.str());
         }
         case kWave: {
             const uint8_t what = r.u8();
@@ -1693,6 +2094,7 @@ void handle(const std::shared_ptr<Client>& cl, uint8_t op, uint32_t id, std::str
             for (std::string& e : env) e = r.str();
             const uint8_t flags = r.n > 0 ? r.u8() : 0;  // (none from a blit before them)
             std::string done = r.n > 0 ? r.str() : std::string();
+            if (flags & kAskpass) give_askpass(s, env);
             std::string err = argv.empty() ? "nothing to run" : "";
             const bool ok = !argv.empty() && spawn(s, proc, cwd, std::move(argv), env, (flags & kQuiet) != 0, &err);
             if (ok) {
@@ -1716,6 +2118,7 @@ void handle(const std::shared_ptr<Client>& cl, uint8_t op, uint32_t id, std::str
             const bool has_editor = std::ranges::any_of(env, [](const std::string& e) { return e.starts_with("EDITOR=") || e.starts_with("VISUAL="); });
             if (!has_editor && !s.name.empty() && edit_server())
                 env.insert(env.end(), {"EDITOR=" + edit_program, "VISUAL=" + edit_program, "BLIT_EDIT_SOCKET=" + edit_path, "BLIT_EDIT_SESSION=" + s.name});
+            if (flags & kAskpass) give_askpass(s, env);
             blit::Pty p;
             std::string err;
             const bool ok = blit::pty_spawn(argv, cwd, env, rows, cols, &p, &err, s.env.empty() ? nullptr : &s.env);  // (in the connection's environment)
@@ -1839,6 +2242,7 @@ void run(std::shared_ptr<Client> first) {
             }
             if (c.session && c.session->client == *it) {
                 edit_lost(c.session.get());
+                ask_lost(c.session.get());
                 detach(*c.session);
             }
             c.session.reset();
@@ -1913,10 +2317,15 @@ void run(std::shared_ptr<Client> first) {
         for (const std::shared_ptr<Client>& c : clients)
             for (auto& [wid, w] : c->watches)
                 if (w.fd >= 0) fds.push_back({w.fd, POLLIN, 0}), watched.push_back(&w);
+        // (Each askpass waiting for its answer: its end closing is its program gone.)
+        const size_t asks_at = fds.size();
+        std::vector<uint32_t> asked;
+        for (const auto& [id, a] : asking) fds.push_back({a.fd, POLLIN, 0}), asked.push_back(id);
         if (::poll(fds.data(), fds.size(), 50) < 0 && errno != EINTR) return;
         if (fds[0].revents & POLLIN)
             while (::read(wake_r, buf, sizeof buf) > 0) {}
         edit_hand_on();
+        ask_hand_on();
         if (listening && listen_fd >= 0 && fds.size() > first_client && fds[first_client].fd == listen_fd && (fds[first_client].revents & POLLIN)) {
             for (;;) {
                 const int c = ::accept(listen_fd, nullptr, nullptr);
@@ -1974,6 +2383,11 @@ void run(std::shared_ptr<Client> first) {
         // What the programs wrote, and what they are to be given.
         for (size_t i = 0; i < watched.size(); ++i)
             if (fds[watches_at + i].revents & POLLIN) watch_read(*watched[i]);
+        for (size_t i = 0; i < asked.size(); ++i)  // (one answered meanwhile is not there any more)
+            if (fds[asks_at + i].revents) {
+                const auto it = asking.find(asked[i]);
+                if (it != asking.end() && it->second.fd == fds[asks_at + i].fd) ask_gone(asked[i]);
+            }
         for (const std::shared_ptr<Client>& c : clients) watch_tell(*c);
         for (size_t i = 0; children_at + i < watches_at; ++i) {
             if (!fds[children_at + i].revents) continue;
@@ -2127,6 +2541,7 @@ int serve_here() {
         cl->flush();
     }
     edit_end();
+    ask_end();
     std::_Exit(0);  // (no waiting for the finder's threads)
 }
 
@@ -2154,6 +2569,7 @@ int serve(const std::string& path) {
     run(nullptr);
     stop_listening();  // (before the lock goes: a new one makes its own)
     edit_end();
+    ask_end();
     std::_Exit(0);
 }
 
@@ -2215,6 +2631,10 @@ int main(int argc, char** argv) {
     const std::string_view mode = argc > 1 ? argv[1] : "";
     if (mode == "--edit") return edit_files(argc, argv, 2);  // (EDITOR in a terminal of the agent's)
     if (std::string_view(argv[0]).ends_with("-edit")) return edit_files(argc, argv, 1);  // (the same, by its link)
+    if (std::string_view(argv[0]).ends_with("-askpass")) return askpass(argc > 1 ? argv[1] : "");  // (GIT_ASKPASS, SSH_ASKPASS, SUDO_ASKPASS there)
+    if (std::string_view(argv[0]).ends_with("-pinentry")) return pinentry();  // (gpg-agent's pinentry-program)
+    if (mode == "--askpass") return askpass(argc > 2 ? argv[2] : "");
+    if (mode == "--pinentry") return pinentry();
     {
         char real[PATH_MAX];
         self_path = ::realpath(argv[0], real) ? std::string(real) : std::string();

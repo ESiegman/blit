@@ -44,8 +44,8 @@ enum Op : uint8_t {
     kSpawn,      // u32 process, str folder, u32 argc, * str, u32 envc, * str "NAME=value", [u8 flags, [str done]] -> u8 ok, str error
                  //   (flags, from agent 2: kQuiet, what it writes as errors goes to /dev/null there; an older agent
                  //   reads no further than the environment, and sends them. From agent 4: kKeep, kWork; and done,
-                 //   what it writes when a piece of work kBusy began has ended)
-    kStdin,      // u32 process, bytes (none: its input is closed) -> nothing
+                 //   what it writes when a piece of work kBusy began has ended. From agent 11: kAskpass)
+    kStdin,     // u32 process, bytes (none: its input is closed) -> nothing
     kKill,       // u32 process, i32 signal -> nothing
     kWhich,      // str program -> str path (empty: not found on the agent's PATH)
     kSpawnPty,   // u32 process, str folder, u32 rows, u32 columns, u32 argc, * str, u32 envc, * str, [u8 flags] -> u8 ok, str error
@@ -102,6 +102,8 @@ enum Op : uint8_t {
                  //   kWaveRead: str path, u64 most bytes of memory -> u8 ok, str error, str lanes (a file there,
                  //     fetched as any file is, kReadAt), u64 its size
                  //   kWaveDone: str lanes -> nothing (that file removed, once fetched; those it made only)
+    kAnswer,     // u32 ask, u8 how (kAnswered, kCancelled, kTimedOut), str text -> nothing (from agent 11: what was
+                 //   typed in blit's box for a question kAsk brought, or why nothing was; the askpass waiting prints it)
     kProxyEnv = 90,  // u32 n, n * str "NAME=value" (from blit-agent --attach, before blit's first: the environment of
                      //   this connection there, the PATH a login has now and SSH_AUTH_SOCK, for the programs started on it)
     // Sent by the agent.
@@ -122,6 +124,11 @@ enum Op : uint8_t {
     kEdit,         // u32 edit, u32 n, n * str path (to a blit of level 6 whose terminal ran `blit-agent --edit`, the
                    //   EDITOR the agent gives its terminals: those files, whole paths there, to open, and kEdited
                    //   sent once their tabs are closed)
+    kAsk,          // u32 ask, str prompt, str who, u8 flags (kAskSecret, kAskConfirm) (to a blit of level 7: a program
+                   //   there asks, through the askpass the agent gave it (GIT_ASKPASS, SSH_ASKPASS, SUDO_ASKPASS, or its
+                   //   pinentry): a password, a key's passphrase, a yes or no; who is the program asking (git, ssh,
+                   //   sudo, gpg-agent). blit answers with kAnswer)
+    kAskGone,      // u32 ask (to a blit of level 7: the program that asked has gone, unanswered: the box closes)
 };
 
 // kSpawn's flags. kKeep: it outlives the connection (a terminal, a task, a
@@ -129,7 +136,12 @@ enum Op : uint8_t {
 // kWork: while it runs it counts as working (a task's terminal; a shell's
 // counts only while a program is in front of it, and one given kBusy only
 // until its done).
-enum : uint8_t { kQuiet = 1, kKeep = 2, kWork = 4 };
+// kAsk (from agent 11): it is given an askpass, GIT_ASKPASS, SSH_ASKPASS
+// (with SSH_ASKPASS_REQUIRE=force) and SUDO_ASKPASS, which asks in blit's box.
+enum : uint8_t { kQuiet = 1, kKeep = 2, kWork = 4, kAskpass = 8 };
+// kAsk's flags, and kAnswer's how.
+enum : uint8_t { kAskSecret = 1, kAskConfirm = 2 };
+enum : uint8_t { kCancelled = 0, kAnswered = 1, kTimedOut = 2 };
 // kTable's what.
 enum : uint8_t { kTableOpen = 1, kTableRows, kTableOrder, kTableFind, kTableStats, kTableClose };
 // kWave's what.
@@ -157,13 +169,15 @@ constexpr size_t kQueryMost = 256u << 20;
 // `--connect`, which blit starts as programs with kSpawn: pump.hpp; 7:
 // kQuery, SQLite linked in; 8: kWatch and kChanged; 9: `--accept`, a port
 // there listened on for one on blit's machine, kSample and kTable; 10:
-// kWave, the waves read there), so that
+// kWave, the waves read there; 11: kAsk, kAnswer, the askpass and
+// pinentry it gives what it starts, `--askpass` and `--pinentry`), so that
 // blit asks an older one only for what it knows. (A blit always brings its own agent; an older one is
 // met only when the agents kept in agent/bin were built from older
 // sources.) blit says its own level the same way, in kHello (5: it puts
-// kPart frames together; 6: it opens what kEdit asks, and says kEdited).
-constexpr uint32_t kAgentLevel = 10;
-constexpr uint32_t kBlitLevel = 6;
+// kPart frames together; 6: it opens what kEdit asks, and says kEdited;
+// 7: it answers kAsk with kAnswer).
+constexpr uint32_t kAgentLevel = 11;
+constexpr uint32_t kBlitLevel = 7;
 
 // A message being put together.
 struct Writer {
