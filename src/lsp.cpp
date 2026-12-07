@@ -4020,6 +4020,18 @@ void Lsp::execute(const LspAction& a) {
     executing_.push_back(id);
 }
 
+int Lsp::notify_named(std::string_view name, const std::string& method, const std::string& params) {
+    int n = 0;
+    for (const std::unique_ptr<Server>& s : servers_) {
+        if (s->name != name || !s->ready || !s->conn) continue;
+        Conn::Out o;
+        o.head = R"({"jsonrpc":"2.0","method":")" + method + R"(","params":)" + params + "}";
+        queue(*s->conn, std::move(o));
+        ++n;
+    }
+    return n;
+}
+
 void Lsp::start_commands(const std::vector<LspServer>& servers) {
     for (const std::unique_ptr<Server>& s : servers_) {
         if (!s->remote.empty()) continue;
@@ -4400,7 +4412,7 @@ u32 Lsp::poll() {
                 } else {
                     std::vector<ProblemFile::Item>& items = s->closed[m.text];
                     items.clear();
-                    for (RawDiag& r : m.diags) items.push_back({r.r.l0, r.r.c0, r.severity, ~0ull, std::move(r.message), std::move(r.related)});
+                    for (RawDiag& r : m.diags) items.push_back({r.r.l0, r.r.c0, r.severity, ~0ull, std::move(r.message), std::move(r.related), r.source.empty() ? s->name : std::move(r.source)});
                 }
                 ++diags_gen_;
                 ++problems_gen_;
@@ -4920,7 +4932,8 @@ const std::vector<ProblemFile>& Lsp::problems() {
         const Buffer& b = *d->buf;
         for (const Diagnostic& x : d->diags) {
             const u64 off = std::min(x.start, b.size()), line = b.line_of(off);
-            f.items.push_back({static_cast<u32>(line), static_cast<u32>(off - b.line_start(line)), x.severity, off, x.message, x.related});
+            const Server* by = server_by_id(x.from);
+            f.items.push_back({static_cast<u32>(line), static_cast<u32>(off - b.line_start(line)), x.severity, off, x.message, x.related, !x.source.empty() ? x.source : by ? by->name : std::string()});
         }
     }
     for (const std::unique_ptr<Server>& s : servers_)

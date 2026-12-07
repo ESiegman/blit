@@ -41,6 +41,7 @@
 #include <vector>
 
 #include "app.hpp"
+#include "cmakeproj.hpp"
 #include "engine.hpp"
 #include "fsio.hpp"
 #include "look.hpp"
@@ -258,6 +259,18 @@ bool program_here(const std::string& name, std::initializer_list<const char*> al
     return false;
 }
 
+// A folder under the project's whose files are not the project's targets:
+// its tests' fixtures (blit's own tests/ has an STM32's, a Basys 3's and
+// HIP's), code it vendors, and scratch. (The folder opened is looked
+// through whatever its name.)
+bool not_targets(const std::string& name) {
+    static const char* const kNot[] = {"node_modules", "__pycache__", "venv", "test", "tests", "testdata", "testing", "fixtures",
+                                       "third_party", "thirdparty", "3rdparty", "vendor", "external", "extern", "deps", "tmp", "temp"};
+    for (const char* n : kNot)
+        if (name == n) return true;
+    return name.starts_with("tmp-") || name.starts_with("tmp_");
+}
+
 // The targets in a project folder on this machine (on a worker).
 std::vector<LabTarget> lab_scan(const std::string& root_s, bool* hdl, const std::vector<std::string>& hosts) {
     std::vector<LabTarget> out;
@@ -274,8 +287,7 @@ std::vector<LabTarget> lab_scan(const std::string& root_s, bool* hdl, const std:
             if (it->is_directory(ec)) {
                 const bool build = name == "build" || name.starts_with("build-") || name.starts_with("cmake-build") || name == "out";
                 if (build) builds.push_back(p);
-                if (it.depth() >= 4 || (name.starts_with(".") && name != ".") || name == "node_modules" || name == "__pycache__" || name == "venv" || build)
-                    it.disable_recursion_pending();
+                if (it.depth() >= 4 || (name.starts_with(".") && name != ".") || build || not_targets(name)) it.disable_recursion_pending();
                 continue;
             }
             files.push_back(p);
@@ -329,8 +341,20 @@ std::vector<LabTarget> lab_scan(const std::string& root_s, bool* hdl, const std:
             t.file = (root / "src" / "main.cpp").string();
             if (!fs::exists(t.file)) t.file = (root / "CMakeLists.txt").string();
             std::string build_type = "\xE2\x80\x94", generator, compiler;
-            for (const fs::path& b : builds) {
-                if (!fs::exists(b / "CMakeCache.txt") || b.parent_path() != root) continue;
+            // (The folder its build uses: the CMake configuration chosen, else
+            // the one whose program was built last, else build/, else the
+            // first; not whichever the folder listing gave first.)
+            std::vector<fs::path> configured;
+            for (const fs::path& b : builds)
+                if (b.parent_path() == root && fs::exists(b / "CMakeCache.txt")) configured.push_back(b);
+            const std::string active = cmake_active_build(root_s);
+            auto rank = [&](const fs::path& b) -> std::pair<int, i64> {
+                if (!active.empty() && fs::path(active).lexically_normal() == b.lexically_normal()) return {3, 0};
+                if (!exe.empty() && fs::exists(b / exe)) return {2, mtime_of(b / exe)};
+                return {b.filename() == "build" ? 1 : 0, 0};
+            };
+            std::ranges::stable_sort(configured, [&](const fs::path& a, const fs::path& b) { return rank(a) > rank(b); });
+            for (const fs::path& b : configured) {
                 const std::string cache = "\n" + read_head(b / "CMakeCache.txt", 1 << 20);
                 build_type = cache_value(cache, "CMAKE_BUILD_TYPE");
                 if (build_type.empty()) build_type = "default";
@@ -477,7 +501,7 @@ std::vector<LabTarget> lab_scan(const std::string& root_s, bool* hdl, const std:
         LabTarget t;
         t.kind = LabTarget::kGpu;
         int hip = 0, cuda = 0;
-        const std::regex kernel(R"(__global__\s+(?:void\s+)?(?:__launch_bounds__\s*\([^)]*\)\s*)?(?:void\s+)?(\w+)\s*\()");
+        const std::regex kernel(R"(__global__\s+(?:void\s+)?(?:(?:__launch_bounds__\s*\([^)]*\)|__attribute__\s*\(\([^)]*\)\))\s*)*(?:void\s+)?(?!__attribute__\b)(\w+)\s*\()");
         for (const fs::path& f : files) {
             const std::string e = ext(f);
             if (e != ".hip" && e != ".cu") continue;

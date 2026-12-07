@@ -48,7 +48,9 @@ struct App::BuildUi final : Builds::Host {
     void panel_show_problems() override { app.panel_show_problems(); }
     void panel_problem_seen(size_t i) override { app.panel_problem_seen(i); }
     u64 open_run(u64 near, u64 old, const std::string& dir, const std::string& cmd, const std::string& title, const std::vector<std::string>& problems, const BuildTask* task) override {
-        return app.build_terminal(near, old, dir, cmd, title, problems, task);
+        const u64 doc = app.build_terminal(near, old, dir, cmd, title, problems, task);
+        if (doc) app.cache_stats_start(doc, dir, cmd);  // (a compiler cache's hits, counted from here: appcxxtools.cpp)
+        return doc;
     }
     bool close_tab(u64 doc) override {
         Pane* p = nullptr;
@@ -356,6 +358,7 @@ void App::build_stop() { buildui_->builds.build_stop(); }
 bool App::build_left(u64 doc) const { return buildui_ && buildui_->builds.build_left(doc); }
 void App::build_ended(u64 doc, int status, const std::string& missing) {
     buildui_->builds.build_ended(doc, status, missing);
+    cache_stats_end(doc);
     test_junit_again();  // (a run that wrote a JUnit report: its results)
 }
 void App::build_forget(u64 doc) {
@@ -375,6 +378,7 @@ void App::build_outcome(u64 doc, std::vector<BuildScan::TestResult> results, con
 void App::build_results(u64 doc, const std::string& words) { buildui_->builds.build_results(doc, words); }
 void App::build_progress(u64 doc, const BuildScan::Progress& p) { buildui_->builds.build_progress(doc, p); }
 const std::vector<BuildProblem>& App::build_problems() const { return buildui_->builds.build_problems(); }
+u64 App::build_problem_doc(size_t i) const { return buildui_->builds.build_problem_doc(i); }
 const std::vector<BuildGroup>& App::build_groups() { return buildui_->builds.build_groups(); }
 int App::build_failed() const { return buildui_->builds.build_failed(); }
 std::string App::build_failure() const { return buildui_->builds.build_failure(); }

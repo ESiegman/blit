@@ -836,7 +836,7 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
             }
             int y = tb + pt(6);
             for (Tool t : top) tool_button(t, y), y += bhh + gap;
-            for (u32 i = 0, n = script_panel_count(false); i < n; ++i) script_button(script_panel_id(false, i), static_cast<int>(i), y), y += bhh + gap;
+            for (u32 i = 0, scripts = script_panel_count(false); i < scripts; ++i) script_button(script_panel_id(false, i), static_cast<int>(i), y), y += bhh + gap;
             if (!more.empty()) {
                 const int bx = x0 + (width - bw) / 2;
                 bool lit = false;
@@ -958,6 +958,9 @@ void App::studio_end_layout(int w, int h, FrameDesc& fd) {
         q.shadow_dy = q.shadow * 0.3f;
         ui.over_popups();
         ui.clip(mx, my, mx + mw, my + q.h);
+        // (Anything else the click lands on closes it: under the menu's
+        // rows, which are looked for first, as the last laid out are.)
+        s.spots.push_back({0, 0, w, h, kHMenuBack, 0, {}});
         int y = my + pad;
         for (size_t i = 0; i < s.rows.size(); ++i) {
             const Studio::Row& r = s.rows[i];
@@ -984,8 +987,6 @@ void App::studio_end_layout(int w, int h, FrameDesc& fd) {
             s.spots.push_back({mx, y + pt(8), mx + mw, y + pt(34), kHMenuFoot, 0, {}});
         }
         ui.unclip();
-        // (Anything else the click lands on closes it.)
-        s.spots.push_back({0, 0, w, h, kHMenuBack, 0, {}});
     }
     // A tooltip under what the mouse is over, in the toolbar and the strips.
     if (!s.menu && !s.tip_off && s.hover != kHNone && s.hover != kHMenuBack && mouse_x_ >= 0 && fd.popup_count < std::size(fd.popups)) {
@@ -1351,6 +1352,20 @@ std::string App::studio_dump() {
     Studio& s = *studio_;
     std::string out = "task: " + build_chosen() + " | target: " + (s.target < s.targets.size() ? s.targets[s.target].name : "-") + " | targets:";
     for (const FoundTarget& f : s.targets) out += " " + f.name;
+    // (Where to click, in window coordinates as a script's click: takes:
+    // the chooser's halves, and the open menu's rows.)
+    auto mid = [&](const Studio::Spot& sp) {
+        return std::to_string(std::lround((sp.x0 + sp.x1) / 2 / density_)) + "," + std::to_string(std::lround((sp.y0 + sp.y1) / 2 / density_));
+    };
+    for (const Studio::Spot& sp : s.spots) {
+        if (sp.hit == kHTask) out += " | task@" + mid(sp);
+        if (sp.hit == kHTarget) out += " | target@" + mid(sp);
+    }
+    if (s.menu) {
+        out += " | menu " + std::to_string(s.menu) + ":";
+        for (const Studio::Spot& sp : s.spots)
+            if (sp.hit == kHMenuRow && static_cast<size_t>(sp.arg) < s.rows.size()) out += " " + s.rows[static_cast<size_t>(sp.arg)].title + "@" + mid(sp);
+    }
     return out;
 }
 

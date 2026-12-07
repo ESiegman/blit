@@ -251,6 +251,19 @@ void cmake(Look& c) {
         c.add("Test", "ctest --test-dir build --output-on-failure");  // (in the order a configured folder's are: none moves once it is)
         c.add("Configure", "cmake -S . -B build");
     }
+    // vcpkg's manifest: each configure given its toolchain, where VCPKG_ROOT
+    // says where vcpkg is (the shell works that out as it runs).
+    if (c.file("vcpkg.json"))
+        for (BuildTask& t : c.out)
+            if (t.system == "CMake" && t.cmd.find("cmake -S . -B ") != std::string::npos && t.cmd.find("CMAKE_TOOLCHAIN_FILE") == std::string::npos) {
+                const size_t at = t.cmd.find("cmake -S . -B ") + 14;
+                const size_t end = std::min(t.cmd.find(' ', at), t.cmd.size());
+                t.cmd.insert(end, " ${VCPKG_ROOT:+\"-DCMAKE_TOOLCHAIN_FILE=$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake\"}");
+            }
+    // Conan's dependencies: installed (for the build type chosen, as the
+    // Build button's menu has it), its toolchain and presets beside the
+    // build (CMakeUserPresets.json names them, and the presets offer them).
+    if (c.file("conanfile.txt") || c.file("conanfile.py")) c.add("Conan install", "conan install . --output-folder=build --build=missing");
 }
 
 // ---------------------------------------------------------------- make and friends
@@ -826,11 +839,9 @@ std::vector<BuildTask> read_run_configs(const std::string& root, std::string* pr
         // (A Python program's or module's: the project's Python, its .venv's,
         // as F5 and the tests have it; not the PATH's python3.)
         if (t.program.starts_with("-m ") || t.program.ends_with(".py")) {
-            std::string h, there = root;
-            const bool far = split_remote(root, &h, &there);
             for (const char* venv : {"/.venv/bin/python", "/venv/bin/python"})
                 if (fs_kind(root + venv) == 1) {
-                    t.python = (far ? there : root) + venv;
+                    t.python = (remote ? there : root) + venv;
                     break;
                 }
         }
@@ -898,7 +909,7 @@ void run_in_environment(BuildTask& t, const RunEnvironment* e, const std::string
         split_remote(root, &h, &there);
         std::string name;
         for (const char c : t.name) name += std::isalnum(static_cast<unsigned char>(c)) || c == '-' || c == '_' || c == '.' ? c : '-';
-        const std::string file = (there.empty() ? std::string(".") : there) + "/" + kGpuDumps + "/" + (name.empty() ? std::string("run") : name) + ".txt";
+        const std::string dump = (there.empty() ? std::string(".") : there) + "/" + kGpuDumps + "/" + (name.empty() ? std::string("run") : name) + ".txt";
         static constexpr const char* kScript =
             "f=$1; shift; found=; "
             "for d in \"${ROCM_PATH:-/opt/rocm}/lib\" /opt/rocm*/lib /opt/rocm/core-*/lib; do "
@@ -909,7 +920,7 @@ void run_in_environment(BuildTask& t, const RunEnvironment* e, const std::string
             "mkdir -p \"${f%/*}\" && rm -f \"$f\"; echo $$ > \"${f%.*}.pid\"; exec \"$@\"";
         // (The configuration's variables and the environment's before it, so
         // that their ROCM_PATH, or an HSA_TOOLS_LIB of their own, are its.)
-        t.cmd = cmd + "sh -c " + sh_quote(kScript) + " " + kGpuDumpWord + " " + sh_quote(file) + " " + program + (t.args.empty() ? "" : " " + t.args);
+        t.cmd = cmd + "sh -c " + sh_quote(kScript) + " " + kGpuDumpWord + " " + sh_quote(dump) + " " + program + (t.args.empty() ? "" : " " + t.args);
     }
 }
 

@@ -184,10 +184,25 @@ void App::vim_create() {
         SDL_free(t);
         return s;
     };
-    vim_.clipboard_set = [](const std::string& s) { SDL_SetClipboardText(s.c_str()); };
+    vim_.clipboard_set = [this](const std::string& s) { clip_set(s); };
+    vim_.on_yank = [this](const std::string& s, bool linewise) { clip_note(s, linewise); };  // (the clipboard history)
+#if defined(__linux__)
+    vim_.primary_get = [this]() -> std::string {
+        if (!cfg_.primary_selection) return clip_get();
+        char* t = SDL_GetPrimarySelectionText();
+        std::string s = t ? t : "";
+        SDL_free(t);
+        return s;
+    };
+    vim_.primary_set = [this](const std::string& s) {
+        if (!cfg_.primary_selection) return clip_set(s);
+        SDL_SetPrimarySelectionText(s.c_str());
+        primary_last_ = s;
+    };
+#endif
     // (Commands with a capital: the scripts', and blit's own for plugins, which make a Lua state when there is none.)
     vim_.has_user_command = [this](std::string_view name) {
-        static constexpr std::string_view kPlug[] = {"PlugInstall", "PlugUpdate", "PlugList", "PlugLoad", "PlugReload", "PlugUnload"};
+        static constexpr std::string_view kPlug[] = {"PlugInstall", "PlugUpdate", "PlugList", "PlugLoad", "PlugReload", "PlugUnload", "Calc", "Undotree", "Hex", "Scratch", "Clipboard"};
         if (std::ranges::find(kPlug, name) != std::end(kPlug)) return true;
         return script_has_command(name);
     };
@@ -291,6 +306,9 @@ void App::vim_attach() {
     vim_.view_top = static_cast<u64>(std::max(0.0, pane_->target_y)) / ch;
     vim_.view_rows = static_cast<u32>(std::max(1, visible_rows()));
     vim_.shift = indent_unit();
+    vim_.paste_reindent = cfg_.paste_reindent;
+    vim_.paste_prompts = cfg_.paste_strip_prompts;
+    vim_.paste_python = file_language() == "python";
     vim_.ignore_case = cfg_.ignore_case;
     vim_.smart_case = cfg_.smart_case;
     vim_language();
@@ -416,6 +434,7 @@ bool App::vim_key(const SDL_KeyboardEvent& k) {
         }
         return true;
     }
+    if (v.kind == VimKey::kEnter && !shift && !alt && !ctrl && (vim_.idle() || insert) && vim_cmdwin_run()) return true;
     if (!insert) lsp_close(kPopHover);
     const u32 r = vim_feed(v);
     vim_after(r);
@@ -596,6 +615,7 @@ void App::open_named(std::string name) {
 // After Vim has had keys: carry out what it asked for, follow the cursor.
 void App::vim_after(u32 result) {
     (void)result;
+    if (vim_.visual()) clip_primary_note();  // (Linux: what Visual mode selects is PRIMARY)
     if (vim_.mode() != Vim::kInsert && vim_.mode() != Vim::kReplace) lsp_close(kPopCompletion | kPopSignature);
     pane_->cache_rev = ~0ull;  // (the selection may have changed with the cursor where it was)
     bool scrolled = false;
@@ -735,6 +755,7 @@ void App::vim_after(u32 result) {
                 break;
             case VimRequest::kAlternate: vim_alternate(q.n); break;
             case VimRequest::kShell: vim_shell(q); break;
+            case VimRequest::kCmdWindow: vim_cmdwin_open(static_cast<char>(q.n), q.arg); break;
             case VimRequest::kDefinition:  // (asked for, as F12 asks: the jump comes with the answer)
                 if (lsp_.ready()) lsp_.definition(pane_->doc->ed.cursor());
                 else goto_definition();  // (which says why there is nobody to ask)
@@ -1089,6 +1110,12 @@ bool App::vim_list(const VimRequest& q) {
             if (name == x) return true;
         return false;
     };
+    // blit's own, for Vim's command line: :Calc EXPR, :Undotree, :Hex, :Scratch, :Clipboard.
+    if (is({"Calc"})) return calc_open(q.arg), true;
+    if (is({"Undotree"})) return undo_tree_show(), true;
+    if (is({"Hex"})) return hex_open(q.arg), true;
+    if (is({"Scratch"})) return tab_new(), true;
+    if (is({"Clipboard"})) return clip_history_show(), true;
     if (is({"ls", "buffers", "files"})) {
         // The split's tabs: % the one in front, # the alternate, + changed, - not to be changed.
         std::vector<std::string> lines;
@@ -1356,6 +1383,67 @@ bool App::vim_complete(int by) {
     vim_.open_command(pane_->doc->ed, ':', text, false);
     u.complete_made = ":" + text;
     dirty_ = true;
+    return true;
+}
+
+
+// ---------------------------------------------------------------- the command-line window
+
+// q:, q/ and q? (and <C-f> on the command line): the history of commands or
+// of searches in a split below, a line each, the oldest first and the line
+// being typed last, the cursor on it. It is text to edit like any other;
+// Enter (in Normal or Insert mode) runs the line it is on, in the split the
+// window was opened from, and the window goes; :q closes it.
+void App::vim_cmdwin_open(char kind, const std::string& typed) {
+    if (!pane_ || !pane_->doc || pane_->floating) return;
+    for (const std::unique_ptr<Pane>& p : panes_)  // (one at a time: Vim's E11)
+        for (const std::shared_ptr<Doc>& d : p->docs)
+            if (d->cmdwin) {
+                vim_.say("E11: Invalid in command-line window; <CR> executes, CTRL-C quits");
+                return;
+            }
+    const char which = kind == ':' ? ':' : '/';
+    const u64 from = pane_->id;
+    Pane* fresh = split_pane(pane_, kEdgeBottom);
+    if (!fresh) return;
+    split_share(fresh, 0.72f);  // (a few lines high, as Vim's)
+    focus_pane(fresh);
+    Doc* d = add_doc(0);
+    d->cmdwin = which;
+    d->cmdwin_from = from;
+    d->title = which == ':' ? "Command-line history" : "Search history";
+    std::string text;
+    for (const std::string& h : vim_.history_of(which)) text += h + "\n";
+    text += typed;
+    d->ed.insert(text);
+    d->ed.mark_saved();
+    tab_show(0);
+    d->ed.move_to(d->ed.buf.line_start(d->ed.buf.line_count() - 1), false);
+    vim_attach();
+    if (!typed.empty()) vim_.keys(d->ed, "$");
+    dirty_ = true;
+}
+
+bool App::vim_cmdwin_run() {
+    if (!pane_ || !pane_->doc || !pane_->doc->cmdwin) return false;
+    Doc& d = *pane_->doc;
+    const char kind = d.cmdwin;
+    const u64 from = d.cmdwin_from;
+    const u64 line = d.ed.buf.line_of(d.ed.cursor());
+    const u64 ls = d.ed.buf.line_start(line);
+    std::string text = d.ed.buf.text(ls, d.ed.line_end(line) - ls);
+    if (vim_.mode() == Vim::kInsert || vim_.mode() == Vim::kReplace) vim_.keys(d.ed, "<Esc>");
+    d.ed.mark_saved();
+    tab_close(pane_->tab, true);
+    for (const std::unique_ptr<Pane>& p : panes_)
+        if (p->id == from) focus_pane(p.get());
+    if (!pane_ || !pane_->doc) return true;
+    vim_attach();
+    if (text.empty()) return true;
+    vim_.open_command(pane_->doc->ed, kind, text, false);
+    VimKey enter;
+    enter.kind = VimKey::kEnter;
+    vim_after(vim_feed(enter));
     return true;
 }
 

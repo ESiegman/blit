@@ -414,7 +414,7 @@ struct Parser {
             return;
         }
         if (key == "editor.line_numbers" || key == "editor.relative_numbers" || key == "editor.indent_guides" || key == "editor.tab_bar" || key == "editor.toolbar" || key == "editor.status_bar" || key == "editor.start_screen" ||
-            key == "editor.restore" || key == "scroll.momentum" || key == "editor.modal" || key == "editor.breadcrumbs" || key == "editor.sticky_scroll" || key == "editor.close_pairs" || key == "editor.local_history" || key == "editor.minimap" || key == "editor.spell_check" || key == "editor.soft_wrap" || key == "panel.watch" || key == "updates.check" || key == "updates.auto") {
+            key == "editor.restore" || key == "scroll.momentum" || key == "editor.modal" || key == "editor.breadcrumbs" || key == "editor.sticky_scroll" || key == "editor.close_pairs" || key == "editor.local_history" || key == "editor.persistent_undo" || key == "editor.paste_reindent" || key == "editor.paste_strip_prompts" || key == "editor.trim_whole_file" || key == "editor.trim_trailing" || key == "editor.primary_selection" || key == "editor.keep_scratch" || key == "editor.minimap" || key == "editor.spell_check" || key == "editor.soft_wrap" || key == "panel.watch" || key == "updates.check" || key == "updates.auto") {
             bool* out = key == "editor.modal"          ? &c.modal
                         : key == "editor.line_numbers" ? &c.line_numbers
                         : key == "editor.relative_numbers" ? &c.relative_numbers
@@ -428,6 +428,13 @@ struct Parser {
                         : key == "editor.sticky_scroll" ? &c.sticky_scroll
                         : key == "editor.close_pairs"   ? &c.close_pairs
                         : key == "editor.local_history" ? &c.local_history
+                        : key == "editor.persistent_undo" ? &c.persistent_undo
+                        : key == "editor.paste_reindent" ? &c.paste_reindent
+                        : key == "editor.paste_strip_prompts" ? &c.paste_strip_prompts
+                        : key == "editor.trim_whole_file" ? &c.trim_whole_file
+                        : key == "editor.trim_trailing" ? &c.trim_trailing
+                        : key == "editor.primary_selection" ? &c.primary_selection
+                        : key == "editor.keep_scratch" ? &c.keep_scratch
                         : key == "editor.minimap"       ? &c.minimap
                         : key == "editor.spell_check"   ? &c.spell
                         : key == "editor.soft_wrap"     ? &c.soft_wrap
@@ -492,6 +499,7 @@ struct Parser {
             return;
         }
         if (key == "syntax.max_file_mb") return number(key, v, 0, 2047, &c.syntax_max_mb);
+        if (key == "editor.clipboard_history") return number(key, v, 0, 1000, &c.clipboard_history);
         if (key == "editor.soft_wrap_languages") {
             if (!as_string_array(v, &c.soft_wrap_languages)) warn("editor.soft_wrap_languages should be a list like [\"markdown\", \"text\"]");
             return;
@@ -1148,6 +1156,14 @@ const Getter kGetters[] = {
     BLIT_GET("editor.close_pairs", flag(c.close_pairs)),
     BLIT_GET("editor.restore", flag(c.restore)),
     BLIT_GET("editor.local_history", flag(c.local_history)),
+    BLIT_GET("editor.persistent_undo", flag(c.persistent_undo)),
+    BLIT_GET("editor.paste_reindent", flag(c.paste_reindent)),
+    BLIT_GET("editor.paste_strip_prompts", flag(c.paste_strip_prompts)),
+    BLIT_GET("editor.trim_trailing", flag(c.trim_trailing)),
+    BLIT_GET("editor.trim_whole_file", flag(c.trim_whole_file)),
+    BLIT_GET("editor.primary_selection", flag(c.primary_selection)),
+    BLIT_GET("editor.clipboard_history", num(c.clipboard_history)),
+    BLIT_GET("editor.keep_scratch", flag(c.keep_scratch)),
     BLIT_GET("editor.minimap", flag(c.minimap)),
     BLIT_GET("editor.spell_check", flag(c.spell)),
     BLIT_GET("editor.soft_wrap", flag(c.soft_wrap)),

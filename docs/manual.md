@@ -535,7 +535,10 @@ places a cursor (Neovim 0.13's: [Multiple cursors](#multiple-cursors)),
 Ctrl-L puts out the search highlight (and ends the cursors), `*` and `#`
 in Visual mode look for what is selected, `@` in Visual Line mode runs a
 macro on each line. Ctrl-A and Ctrl-X count in hexadecimal after `0x`
-and in binary after `0b`, and keep zeros in front (`007` to `008`).
+and in binary after `0b`, and keep zeros in front (`007` to `008`). On a
+selection they change the first number of each line selected (in a block,
+the first in its columns), and `g Ctrl-A` counts up line by line: `VGg`
+Ctrl-A on lines of zeros makes them 1, 2, 3 and so on.
 
 **Counts and registers** come first, as in Vim: `3dw`, `d3w`, `"ayy`, `"Ayy`
 (append), `"_dd` (to nowhere), `"+y` and `"+p` (the system clipboard; `"*`
@@ -551,9 +554,11 @@ the first column), `]m [m ]M [M` (to where the next or the last function
 starts or ends, as the syntax tree has them), `gs` (jump labels, below),
 `]C [C` (to the next or the last cursor), and the marks: `` `a `` and `'a` (set with `ma`), and the
 ones Vim keeps, ``` `` ``` and `''` (where the last jump started), `` `. ``
-(the last change; `g;` goes there too), `` `^ `` (where Insert mode was
+(the last change), `` `^ `` (where Insert mode was
 last left), `` `< `` and `` `> `` (the last selection). Marks move with their
-text when text before them changes.
+text when text before them changes. `g;` and `g,` go back and on through
+the change list, the places of the last 100 changes in the file (a change
+on the line of the one before takes its place), as Vim's do.
 
 **The jump list**: `G`, `gg`, a search, `%`, `( ) { }`, `[[ ]]`, `H M L`, a
 mark and `gd` remember where they started. Ctrl-O goes back through those
@@ -571,6 +576,13 @@ objects: `iw aw iW aW`, `is as` (sentences), `ip ap`, `i( a(` (also `)` and
 and the backtick ones. A count takes more of them (`d2aw`, on past the end
 of a line) or goes further out (`d2i(`); with fewer left than it asks for,
 nothing is done, as in Vim.
+
+A `v`, `V` or Ctrl-V between the operator and its motion forces the motion
+to another kind, as in Vim: `dv}` deletes up to the empty line but not the
+line's end, `dvj` from the cursor to the same column on the next line, `dve`
+leaves the word's last character, `dVw` takes the whole lines, and
+`d<C-v>}` a block from the cursor to the motion's end (`y<C-v>j` then `P`
+puts it back as a block).
 
 The syntax tree gives more: `af if` a function (all of it, its lines whole
 when it has them to itself; inside, its body: between its braces, or the
@@ -619,7 +631,8 @@ so.
 
 **Other Normal-mode commands**: `i a I A o O` and `gi` (insert where Insert
 mode was last left), `x X s S D C Y` (`Y` is `y$`, as in Neovim), `r` and
-`R`, `J` and `gJ`, `~`, `p P gp gP`, `u` and Ctrl-R, `.`, Ctrl-A and Ctrl-X
+`R`, `J` and `gJ`, `~`, `p P gp gP`, `u` and Ctrl-R, `U` (the last line changed put back as it was before
+its changes there; `U` again undoes that, and both are steps for `u`), `.`, Ctrl-A and Ctrl-X
 on numbers, `q` and `@` for macros (`@@` again),
 `v V` Ctrl-V and `gv`, `&` and `g&` (the last `:s` again), `gt gT` and
 `[b ]b` (the tab before and after; `[B ]B` the first and last), `gf` (the
@@ -699,7 +712,8 @@ nothing: the text is Vim's to change there.
 **Visual Block mode** (Ctrl-V) selects a rectangle; `$` takes it to the end
 of every line, `o` and `O` move the cursor to another corner. `d x y c s r`
 `~ u U g?` work on the rectangle, `D` and `C` from its left edge to the end
-of each line, `>` and `<` shift what is right of its left edge. `I` and `A`
+of each line, `>` and `<` shift what is right of its left edge, and Ctrl-A and
+Ctrl-X change the first number in each line's part of it. `I` and `A`
 type on the first line and Esc puts the same text on the others (`A`
 fills out lines that stop short). What a block operation yanks or deletes
 goes back in as a rectangle: `p` and `P` put its rows on the lines from the
@@ -732,7 +746,10 @@ a word said twice), look-ahead and look-behind (`\@=` `\@!` `\@<=` `\@<!`,
 `\@12<=` to look no further back than 12 bytes, `\@>`), `\&`
 (`foobeep\&...` finds "foo" in "foobeep"), `\%[...]` (`fu\%[nction]`),
 and a line or column by number (`\%23l`, `\%<23l`, `\%>23l`, `\%5c`) work
-as in Vim. A pattern with nothing special in it is looked for as text, the
+as in Vim. `\%V` matches only inside the last Visual selection (the
+selection under way, in Visual mode), by its lines, columns or block:
+`:'<,'>s/\%Va/b/g` changes the `a`s in a block selected and none beside
+it. A pattern with nothing special in it is looked for as text, the
 fastest way (about 5 ms for something not there in 1 GB, on several
 threads); any other runs on blit's own engine, where the text lies: a DFA
 built as it goes finds the lines (about 0.7 GB a second a core), and a
@@ -807,18 +824,47 @@ or after `:e`, `:sp`, `:vs`, `:tabe`, `:w`, `:r`, `:so` and `:find` a
 file's name from the project's folder (a folder with `/` after it, to go
 on into).
 
+**The command-line window**: `q:` opens the command lines typed before in a
+split below, the newest last with an empty line after it, and `q/` and
+`q?` the searches; Ctrl-F while a command line is typed opens it with what
+was typed so far on its last line. It is a file to edit like any other,
+with every Vim key; Enter runs the line the cursor is on (as a command, or
+as a search forwards or backwards) in the split it came from, and the
+window closes. `:q` closes it without running anything.
+
+**Pasting**: `]p` and `[p` put the register after or before the line and
+move its lines in or out to the cursor line's indentation, keeping how
+far in each is from the first (`]P` and `[P` are `[p`).
+`blit.opt.editor.paste_reindent = true` does that for `p`, `P` and Cmd+V
+too, when what is put is whole lines. Lines that all start with a prompt
+lose it as they are pasted (`blit.opt.editor.paste_strip_prompts`, on):
+Python's `>>> ` and `... ` in a Python file, when the first line starts
+with `>>> `; a shell's `$ ` anywhere, when there are two lines or more and
+every one that is not empty has it. A single line is pasted as it is.
+
+**The clipboard.** `"+` and `"*` are the system clipboard; on Linux `"*`
+is the PRIMARY selection, which is what is selected (with the mouse, or in
+Visual mode) and what the middle button pastes, as X11 and Wayland
+programs do (`blit.opt.editor.primary_selection = false` leaves PRIMARY
+alone and makes `"*` the clipboard again). The last 50 yanks and copies
+(`blit.opt.editor.clipboard_history`; 0 keeps none) are listed by "Show
+the clipboard history" (`\sy`, `:Clipboard`), newest first: Enter pastes
+the one chosen (in Normal mode after the cursor, as `p` does), and in Vim
+it goes into the `"` register too, so `p` puts it again. On Linux what blit put on the clipboard is
+handed to `wl-copy` (Wayland), `xclip` or `xsel` (X11) as blit quits, so it
+is still there to paste afterwards; with none of those installed it goes
+with blit, as with any X11 program that owns the clipboard when it ends.
+
 An operator followed by a key that is not a motion is cancelled, as in Vim
 (`d!` waits for a motion; `dq` does nothing).
 
 What Neovim has and this does not, yet: in patterns, `\z(`, and the `\%`
-items that are about the cursor, the Visual area, marks or display columns
-(`\%#`, `\%V`, `\%'m`, `\%23v`); Ctrl-E and Ctrl-Y while `:s///c`
-asks; `gw`; folds made by hand (`zf`, `zd`) and fold levels; the change list beyond its last entry
-(`g;` goes to the last change only); `U`; digraphs and Ctrl-X completion in
+items that are about the cursor, marks or display columns
+(`\%#`, `\%'m`, `\%23v`); Ctrl-E and Ctrl-Y while `:s///c`
+asks; `gw`; folds made by hand (`zf`, `zd`) and fold levels; digraphs and Ctrl-X completion in
 Insert mode (completion is the language server's); Select mode and
-`virtualedit`; a motion forced to another kind (`dv}`); Ctrl-A and Ctrl-X
-on a selection; some seldom used `g` and `z` commands (`gI`, `ga`, `g,`,
-`gx`, `zh`, `zl`); Ctrl-W beyond the keys named above. Of the keys newer
+`virtualedit`; some seldom used `g` and `z` commands (`gI`, `ga`,
+`zh`, `zl`); `U` across more than the one line last changed; Ctrl-W beyond the keys named above. Of the keys newer
 versions of Neovim set up by default, those that need something blit does
 not have are missing: `[l ]l [t ]t [a ]a` (there are no location, tag or
 argument lists), and Ctrl-W `d`. (`[q ]q` go through the quickfix list:
@@ -924,7 +970,7 @@ connected) says "Not set up" and offers to set them up. On macOS the menu
 bar's items for kinds of target the project has none of are hidden.
 
 **The command menu.** `\` in Normal mode opens a menu of keys grouped by
-what they are for: `f` files, `b` tabs, `g` Git, `c` code, `r` run and
+what they are for: `f` files, `b` tabs, `g` Git, `c` code, `C` C and C++, `r` run and
 build, `d` debug, `h` hardware, `s` search, `w` windows, `t` terminals and
 more. Each key runs a command or opens a group of further keys, and the
 menu shows what the next key does, so the keys are learnt by using them;
@@ -975,7 +1021,8 @@ them, one that both found on the same line counted once), for a Python
 file its project's Python (`Python 3.12 (.venv)`; a click chooses another:
 see [The project's Python](#the-projects-python)), the cursor's
 line and column (and what is selected:
-characters, or lines), the indentation, the line endings, and the language
+characters, or lines), the indentation, the encoding (shown when it is
+not UTF-8: `UTF-16 LE`, `Latin-1`, `UTF-8 BOM`), the line endings, and the language
 with its server (and what the server says it is busy with: `C++ · clangd
 (indexing 31/72)`); `C++ (no colours)` when that language's grammar is not
 installed (see [Syntax highlighting](#syntax-highlighting)). A click on the
@@ -985,12 +1032,24 @@ a line. A click on the indentation, the line endings or the language opens
 a short list that changes it for that file: tabs or 2, 3, 4 or 8 spaces
 (what the indent lines, the Tab key and Vim's `>` go by; the file's text
 stays as it is), LF or CRLF (every line end made so, as one step to undo, and Enter
-puts that in), or another language (its colours and the scripts'
+puts that in), the encoding (below), or another language (its colours and the scripts'
 `FileType` follow; its language server stays the one its name says; the
 folder's session keeps the choice), with getting its grammar first when it
 has none. When the
 window is narrow a long path is shortened from its start first, then the
-least needed parts go. With Vim's modes on, the command line is just above
+least needed parts go.
+
+**Encodings.** A file with a UTF-16 byte order mark, or one whose bytes are
+mostly UTF-16 without one, is read as UTF-16 (little or big endian); one
+that is not valid UTF-8 is read as Latin-1, and says so as it opens. It
+is edited as text and saved in the encoding it came in, byte order mark
+and all. "Change the encoding…" (`\fE`, or a click on it in the status
+bar) saves it as another from then on ("Save as UTF-16 LE": the tab is
+unsaved until it is), or reads it again as another ("Reopen as Latin-1",
+when it has no unsaved changes); a save that would lose characters the
+encoding has no place for is refused and says which. "Change the line
+endings…" (`\fl`) is the status bar's LF or CRLF. Neither is ever
+changed without being asked. With Vim's modes on, the command line is just above
 it.
 
 The window's title names the file in front and the project folder:
@@ -1060,6 +1119,27 @@ file (what the version had and the text has not in red, the other way in
 green). Enter puts the one chosen back, as one edit that one undo takes
 back; Esc closes the list and the tab. `blit.opt.editor.local_history =
 false` keeps none.
+
+### Undo that lasts, and the undo tree
+
+A file's undo history is kept when its tab closes, when it is saved and
+when blit quits, and comes back when the file is opened again with the
+same text: `u` goes on back through the last session's changes. It is kept
+in blit's cache folder (`~/.cache/blit/undo`, a file for each file, named
+by a hash of its path, with a hash of its text to tell whether it changed
+since): up to 4 MB a file, none for files over 16 MB, and 64 MB for all
+of them, the oldest going first. A file changed elsewhere in the meantime
+starts with no history. `blit.opt.editor.persistent_undo = false` keeps
+none.
+
+Undo is a tree, as in Vim: undoing some changes and then typing keeps the
+changes undone as a branch rather than losing them. "Show the undo tree"
+(`\fu`, `:Undotree`) lists every state the file has been in, each branch
+under the state it left from, a step further in: its number, how long ago,
+its size, and which one is now and which is saved. Moving through the
+list shows the file in each state as it goes; Enter keeps the one chosen
+(an undo and redo like any other, so `u` and Ctrl-R go on from there), and
+Esc goes back to where it was.
 
 ## Spelling
 
@@ -1983,11 +2063,15 @@ shown: `indent_style` and `indent_size` (`tab`: as wide as a tab) over
 status bar (which still changes them); `tab_width` its tabs' width;
 `end_of_line` a new, empty file's line ends (a file with lines keeps its
 own); and, as it is saved, `trim_trailing_whitespace` takes the spaces and
-tabs off the ends of its lines and `insert_final_newline` puts a newline
+tabs off the ends of the lines changed (since the last commit, in a
+repository, or else since it was read; a new file's every line) and `insert_final_newline` puts a newline
 at its end (`false` leaves a file without one as it is). With no
 `.editorconfig` saying, a file is saved with a newline at its end, as
 Vim's `fixendofline` has it; `blit.opt.editor.final_newline = false`
-saves it as typed. Globs: `*`, `**`, `?`, `[abc]`, `[!abc]`, `{a,b}`, `{1..9}`.
+saves it as typed. `blit.opt.editor.trim_trailing = true` trims the lines
+changed where no `.editorconfig` says (one that says `false` wins), and
+`blit.opt.editor.trim_whole_file = true` makes either trim every line of
+the file, not only those changed. Globs: `*`, `**`, `?`, `[abc]`, `[!abc]`, `{a,b}`, `{1..9}`.
 
 ```lua
 blit.opt.font.family = "Victor Mono"   -- a family name, or the path of a font file
@@ -2169,6 +2253,7 @@ front):
 | `blit.fs.read(path, most)`, `blit.fs.write(path, text)`, `blit.fs.mkdir(path)` | a file's text, written, a folder made (with those above it); here or `ssh://`; nil and why when they cannot |
 | `blit.build.add(name, spec)`, `blit.build.remove(name)`, `blit.build.systems()`, `blit.build.tasks()`, `blit.build.run(name)` | build systems for the Build tab; see [Building](#building) |
 | `blit.build.matcher(name, spec)` | a pattern for a tool's messages, read as problems; see [Patterns of your own](#patterns-of-your-own) |
+| `blit.build.compile_command(path)` | the command a C or C++ file is compiled with (a header's through its context): its words, and `dir`, `source`, `header`; nil and why for none. See [One C or C++ file](#one-c-or-c-file) |
 | `blit.project.add(name, spec)`, `blit.project.remove(name)` | kinds of project for the New project tab; see [New projects](#new-projects) |
 | `blit.tests.add(name, spec)`, `blit.tests.remove(name)`, `blit.tests.runners()` | test runners for the Tests tab; see [HDL tests and formal runs](#hdl-tests-and-formal-runs) |
 | `blit.defer(ms, fn)`, `blit.every(ms, fn)`, `blit.schedule(fn)`, `blit.stop(id)` | timers |
@@ -2197,6 +2282,7 @@ front):
 | `blit.plugin.reload(name)`, `blit.plugin.unload(name)`, `blit.plugin.load(name_or_folder)` | a plugin run again or taken out (no name: the one calling), or one loaded; see [Reloading a plugin](#reloading-a-plugin) |
 | `blit.plugin.state(defaults)`, `blit.plugin.on_unload(fn)` | the calling plugin's table that is kept when it is run again; a function called before it is taken out |
 | `blit.plug(spec)`, `blit.reload()`, `blit.inspect(v)`, `blit.split(s, sep)`, `blit.trim(s)`, `blit.g` | |
+| `blit.calc(expr)` → number or nil, why; `blit.clipboard_history()` → texts | the calculator's answer (see [Numbers and the calculator](#numbers-and-the-calculator)); what was copied and yanked, newest first |
 
 **Events**, by Neovim's names: `BufReadPost`, `BufNewFile`, `BufEnter`,
 `BufLeave`, `BufWritePre`, `BufWritePost`, `BufDelete`, `FileType`,
@@ -2568,6 +2654,19 @@ may use `; inherits:` lines, the `#eq?`, `#any-of?`, `#match?`,
 `#lua-match?`, `#contains?`, `#has-parent?` and `#has-ancestor?` tests and
 their `not-` forms, and `#set! priority`. A pattern that uses a test blit
 does not know is left out rather than guessed.
+
+**A language inside another** is coloured with its own grammar, where it
+is installed: a Markdown file's fenced code blocks by the language after
+the fence (`` ```python ``); SQL in a string that starts as a statement
+does (`SELECT ... FROM`, `INSERT INTO`, `UPDATE ... SET`, `DELETE FROM`,
+`WITH ... AS (`, `CREATE TABLE`, ..., the first word in capitals or in
+small letters, so that a sentence is not taken for one) in C, C++,
+Python, Rust, Go, Java, JavaScript, TypeScript, Lua and the like; and in C++ a raw string with the language
+named in a comment just before it, `/* glsl */ R"(...)"` or `// hlsl` on
+the line above (`glsl`, `hlsl`, `wgsl`, `sql`, `metal`). Up to 64 strings
+or blocks of up to 64 KB each are coloured in the part of the file
+highlighted at a time; a grammar whose query is still being compiled
+colours them at the next change.
 
 **Brackets** the tree has (not those in a string or a comment) are
 coloured by how deep they are, in the theme's `brackets` colours round and
@@ -3413,6 +3512,72 @@ finish (or turn it on) to rename those.
 
 The server's own output goes nowhere; `BLIT_LSP_LOG=/some/file blit ...`
 keeps it for when a server misbehaves.
+
+### C and C++ with clangd
+
+A header has no command of its own in `compile_commands.json`; clangd
+guesses one from a source near it, and a header used by more than one
+program may be read with the wrong flags. "Choose the header's context…"
+(`\Ch`) lists the translation units that include the header, nearest
+first, and the one chosen is the one the header is read with: clangd is
+told at once (`compilationDatabaseChanges` in
+`workspace/didChangeConfiguration`) and at each start (its
+`initializationOptions`), and blit keeps the choice for the project. "As
+clangd chooses" at the top of the list goes back to clangd's guess.
+"Compile this file" and "Show this file's compile command" use the same
+context for a header.
+
+Define sets are named lists of `-D` flags kept in `.blit/defines.json`
+in the project's folder:
+
+```json
+{
+  "sets": {
+    "release": ["-DNDEBUG"],
+    "feature-x": ["-DFEATURE_X=1", "-DLOG_LEVEL=2"]
+  }
+}
+```
+
+"Choose the preprocessor defines…" (`\Cd`) picks one (or none, the
+build's own flags); its last entry makes the file with the example above
+if there is none. clangd is started again with every command of its
+compile database given the set's flags (a copy of the database in blit's
+cache), so the code `#if` leaves out is dimmed as that set has it; with no
+database, the flags become clangd's `fallbackFlags`. "Compile this file"
+and "Show the struct's layout" use the set too.
+
+"Add the missing #include" (`\Ca`) offers clangd's fixes that include a
+header for the name at the cursor (one alone is made at once). "Remove the
+unused #includes" (`\Cu`) deletes, as one undo step, each line clangd
+marks as an include not used directly. "Refactor…" (`\cx`) lists the
+server's refactorings at the cursor, by name, without its fixes. "Rename
+the symbol, showing each edit…" (`\cv`) asks for the new name as Rename
+does, then shows each edit as a hit in a results tab (each with the text
+it becomes): `dd` drops one, and "Replace in the hits left" makes those
+left.
+
+"Expand the macro here" (`\Ce`) opens a box at the cursor with the macro
+call at the cursor expanded a step at a time (each step one round of
+replacement, from the definitions the preprocessor has at that line with
+the file's own command), then the whole expansion as `-E` gives it.
+
+"Show the struct's layout" (`\Cl`) lays out the struct, class or union
+whose name is at the cursor (or whose body the cursor is in) with Clang's
+`-fdump-record-layouts` and the file's own flags, and shows a table of
+each field's offset, size and type, bases and nested members indented
+under it, and a row for each hole of padding; the notice says the size,
+alignment and the padding in all. It needs `clang` (or `clang++`) on the
+PATH, or a database whose compiler is Clang.
+
+"Show who includes this file" (`\Cw`) reads the project's `#include`
+lines (from the files of the compile database, with each one's include
+folders, on a background thread) and lists in a results tab the files that
+include this one, directly and through others; the notice says how many
+translation units a change to it rebuilds. "Show the file's include tree"
+(`\Ct`) shows, in a read-only tab, the project headers the file includes,
+indented by depth, a header met again marked `(above)` and the system's
+headers quieter.
 
 ## Working on another machine
 
@@ -5022,6 +5187,99 @@ target are clangd's too; the test list has that folder's CTest tests
 alone; the assembly view takes that folder's commands first; each of its
 executables has a **Run NAME** task under CMake, which F5 debugs; and the
 Target row lists its targets from the answer, without running anything.
+
+### One C or C++ file
+
+"Compile this file" (`\Cc`) compiles the file in front alone, with its own
+command from the compile database (the active CMake configuration's
+first), in the output terminal as a build is: its problems are read into
+the Problems tab, its notes under them. Nothing is written: the object goes
+to `/dev/null` and no dependency file is made. A header is compiled
+through a source that includes it (its chosen context, see "C and C++ with
+clangd", else one the include index finds, else the source with its name),
+and the run's title says which. The file is saved first. In Lua,
+`blit.build.compile_command(path)` gives the same command as a table of
+its words. "Show this file's
+compile command" (`\Cm`) opens a read-only tab with the command as a shell
+line (to copy), the folder it runs in, the database it came from and, for
+a header, the source it was read through.
+
+The run asks the compiler for its fixes (`-fdiagnostics-parseable-fixits`,
+which GCC and Clang both take); a problem with a fix can then be fixed with
+"Apply the compiler's fix" (`\Cf`), on the problem's line in the file or
+on its row in the Problems tab. "Show the problem's line in the build
+output" (`\Cr`) brings the output terminal to the line the problem was
+read from, to see it as the compiler wrote it.
+
+The standard library's types are given by the names code writes them with:
+`std::string` for `std::__cxx11::basic_string<char, std::char_traits<char>,
+std::allocator<char> >`, `std::vector<int>` without its allocator, libc++'s
+`std::__1::` as `std::`. A problem with a long chain of template
+instantiation notes ("required from", "in instantiation of") shows the
+first and the last of the run and a row `⋯ N more "required from"` between;
+Enter (or a click) on it shows them all. "Show the overload's candidates"
+(`\Co`) opens a table of an overload resolution's candidates, from the
+problem's notes: each one's signature, where it is declared and why it was
+not viable; Enter on a row goes to the candidate.
+
+"Merge the build's and the language servers' problems, or keep them apart"
+(`\xb`) lists every problem in one list by file and line, each row tagged
+with what said it (the run's name, or the server's name or source, such as
+`clang-tidy`); a problem that the build and a server both say, on the same
+line and in much the same words, is listed once (the build's). Again goes
+back to the runs' groups.
+
+When the build goes through ccache or sccache (a `*_COMPILER_LAUNCHER` in
+the CMake cache, or the tool named in the command), a run's summary in the
+Build tab ends with the cache's hits for that run, such as `ccache 41/45
+hits (91%)`.
+
+"Find the library that defines the undefined symbol" (`\Cs`), on a
+linker's "undefined reference" (or with one among the problems), runs `nm`
+over the build folder's objects and libraries and lists those that define
+the symbol, each with the `target_link_libraries` line that would link it
+(the target the failing file belongs to, and the target that makes the
+library or object); Enter copies the line.
+
+"Inspect an ELF file" (`\Ci`) shows the file in front, or one chosen, as a
+table: its sections (address, size, type, flags), segments, the libraries
+it needs and its functions and objects, largest first. "Compare two
+builds' sizes…" (`\CI`) asks for two ELF files (the older first) and
+lists each allocated section and each symbol whose size changed, the
+largest change first; the notice says the change in all.
+
+"Compare two compilers' assembly…" (`\Cx`) asks for two compilers from
+those on the PATH (`g++`, `clang++`, `gcc-14`, ...) and shows the
+assembly each makes of the text in front (saved or not, a scratch buffer
+too), side by side in splits to its right, with the file's own `-I`, `-D`,
+`-std`, `-O` and `-f` flags (`-O2` without one).
+
+### CMake's cache, variables and targets
+
+"Show CMake's cache" (`\Ck`) shows the active configuration's
+`CMakeCache.txt` as a table (name, value, type, whether it is advanced,
+its help); Enter on a variable asks for a new value (`ON`/`OFF` for a
+`BOOL`) and configures again with `-DNAME:TYPE=value` in the output
+terminal. In a CMake file, "Show the CMake variable's value" (`\Cv`) shows
+the cached value of the `${VARIABLE}` (or the name) at the cursor, and
+"Work out the generator expression" (`\Cg`) works out the `$<...>` at the
+cursor for the configuration's build type and this platform (`$<CONFIG>`,
+`$<IF:...>`, `$<BOOL:...>`, `$<AND:...>`, `$<STREQUAL:...>` and the
+like); what depends on a target's properties is left as written.
+
+"Show the CMake targets and their sources" (`\CT`) lists each target's
+sources with its type and what it makes; Enter opens the source. "Add this
+file to a CMake target…" (`\CA`) adds the file in front to the
+`target_sources`, `add_executable` or `add_library` call of the target
+chosen, in the `CMakeLists.txt` nearest the file, on a line of its own
+where the sources are one to a line, named from that file's folder.
+
+A project with `conanfile.txt` or `conanfile.py` has a "Conan install"
+task (`conan install . --output-folder=build --build=missing`, given `-s
+build_type=` as the Build menu's type is), also "Install the Conan
+dependencies" (`\Cn`); with Conan's CMake toolchain, the presets it writes
+are offered as the other presets are. A project with `vcpkg.json` has each
+configure given vcpkg's toolchain file when `VCPKG_ROOT` is set.
 
 ### The assembly beside the file
 
@@ -8110,6 +8368,52 @@ first, new and gone ones too) and their build ids, and each change says
 the section it is in and the function at it (`.text · in main+0x10`).
 `]c` and `[c` go to the next change and the one before.
 
+### The hex view
+
+"Open the file as hex" (`\fX`, `:Hex`, `:Hex PATH`) shows a file's bytes
+in a tab of their own, a row of 16 to a line: the offset, the bytes in hex
+and the same bytes as text (a `.` for one that is not printable). The hex
+digits can be typed over, with every key of the editor and Vim (`r`, `R`,
+`.`); Cmd+S writes the bytes back, the file's text tab, if open, reading
+them again. The text column is only to be read: a row's bytes are its hex.
+"Go to an offset in the hex view…" takes an offset as an expression
+(`0x1f40`, `512+16`). "Lay a C struct over the bytes…" takes a struct's
+name, looked for in the open files and then in the project's sources
+(the file's own folder, when no folder is open; `hdr big` reads it
+big-endian), or
+a struct typed out (`struct { u32 magic; u16 version; u8 flags[2]; }`),
+and lists in a tab beside it each field's offset, type and value read
+from the byte at the cursor on; `packed` and `big` before the brace
+lay it out without padding or read it big-endian. The fields' types are
+C's and `<stdint.h>`'s (`uint32_t`, `u32`, `int16_t`, `float`, `double`,
+`char`, arrays of them, pointers as 8 bytes); a struct with a field of
+another struct's type, or an enum's, is refused, naming the type. The list
+is in a tab of its own rather than over the bytes.
+
+### Numbers and the calculator
+
+The hover over a number literal (Vim's `K`, or the mouse) shows it in
+hexadecimal, decimal, binary and octal, signed and unsigned, and as a
+character where it is one, under what the language server says.
+"Change the number's base" (`\cb`) writes the literal at the cursor in the
+next base: `0x10` to `16` to `0b10000` to `0o20` and back (`020` in C and
+C++, Verilog's `8'h10` to `8'd16` and on). "Calculator…" (`\c=`,
+`:Calc 1<<12`, or the command search) works out an expression: `+ - * / %`,
+`**`, `<< >> & | ^ ~` and brackets, numbers in any base, integers as 64
+bits, or floating point once one number has a point. The answer is listed
+in decimal, hexadecimal and binary; Enter puts the one chosen in at the
+cursor (after it, in Vim's Normal mode).
+
+### Scratch tabs
+
+An untitled tab (Cmd+N, "New scratch tab", `\f.`, `:Scratch`) with text in
+it is kept when blit quits, without asking whether to save it, and is back
+at the next start, as it was. Closing the tab, and saying not to save it,
+is what lets it go. They are kept in blit's data folder
+(`~/.local/share/blit/scratch`), up to 16 MB each;
+`blit.opt.editor.keep_scratch = false` asks about them at quit as about any
+other unsaved tab.
+
 ### Docsets
 
 The docsets Dash or Zeal has downloaded (Dash's `DocSets` folder on a
@@ -9199,10 +9503,11 @@ does not finish and takes all the memory the machine has.
 - Monospace fonts only.
 - A character the italic or bold face lacks is drawn upright in the regular
   face (or a fallback font).
-- Highlighting covers one language per file: code blocks inside Markdown
-  (in the editor: the preview colours them) and scripts inside HTML are not
-  coloured. Files over 32 MB (configurable) stay
-  plain, and a large file opened far from its start is plain until its first
+- Highlighting covers a language inside another only where blit looks for
+  one (below): scripts inside HTML and the like are not coloured. Files over
+  32 MB (`syntax.max_file_mb`) stay plain, and say so as they open:
+  "Highlight this large file anyway" (`\uh`) colours one regardless. A
+  large file opened far from its start is plain until its first
   parse finishes (about 13 MB of C++ a second).
 - Ligatures form between ASCII characters only, and are not split apart
   where the cursor sits.
@@ -9312,8 +9617,8 @@ does not finish and takes all the memory the machine has.
   there), and its lines are looked through here, so a match that runs
   across lines is not found there. Replacing in files stops at the 100,000
   lines a search keeps, and passes over a file over 8 MB. The count in the
-  in-file box ("3 of 12") is left out in a file over 64 MB (8 MB with
-  regular expressions on).
+  in-file box ("3 of 12") says "Not counted: over 64 MB" in a file over
+  64 MB (8 MB with regular expressions on).
 - There are at most sixteen splits. Tabs and splits are remembered for a
   folder opened to work in (its session), not for files opened on their
   own.

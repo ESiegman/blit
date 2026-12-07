@@ -3243,6 +3243,8 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
                 count = at < f.starts.size() && f.starts[at] == f.cur.start ? std::to_string(at + 1) + " of " + total : total + (f.starts.size() == 1 ? " match" : " matches");
             } else if (!f.cur_ok) {
                 count = "No match";
+            } else if (pane_->doc->ed.buf.size() > (f.pattern.re ? kCountBytesRegex : kCountBytes)) {
+                count = std::string("Not counted: over ") + (f.pattern.re ? "8" : "64") + " MB";  // (counting at every letter typed would hold typing up)
             }
         } else if (f.mode == kFindPick || (f.mode == kFindCommand && !f.capture)) {
             count = std::to_string(n) + " / " + std::to_string(f.items.size());

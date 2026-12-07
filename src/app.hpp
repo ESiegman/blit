@@ -261,6 +261,17 @@ struct Doc {
     // A tab that shows something made and not a file (a diff, a commit):
     // what it is called, that it is not to be typed in, and its colours.
     std::string title;
+    // The command-line window's (q: q/ q?, appvim.cpp): which history it
+    // shows (':' or '/'; 0: it is not one), and the split it was opened from.
+    char cmdwin = 0;
+    u64 cmdwin_from = 0;
+    // The encoding its file is in (encoding.hpp's Encoding: 0 UTF-8), kept
+    // as it is saved; and a hex view's (apphex.cpp): its file's bytes as rows to edit.
+    u8 encoding = 0;
+    std::shared_ptr<struct HexEdit> hex;
+    // A file too large to highlight: said once (big_noted), and highlighted
+    // anyway once asked (syntax_forced).
+    bool big_noted = false, syntax_forced = false;
     bool read_only = false;
     // Vendored or generated code (search.vendor, or its first lines say it
     // was generated): why ("third_party/", "generated"), and whether the
@@ -417,6 +428,7 @@ struct ResultHit {
     std::string text;                // the line as it was found ("": read from the file)
     std::string label;               // said under it (a problem's message, a caller's name)
     u8 severity = 0;                 // a problem's: 1 an error, 2 a warning
+    u32 tag = ~0u;                   // (a rename's: which of its file's edits this is)
 };
 // A text against another as a unified diff (apphistory.cpp): its hunks,
 // three lines around each; style 1 what is now and was not, 2 what was and
@@ -1228,6 +1240,7 @@ private:
     // place, the lines are written back when it is saved.
     void results_open(int kind);  // 0 Search in files' hits, 1 the references, 2 the call hierarchy, 3 the problems
     void results_show(const std::string& title, std::vector<ResultHit> hits, const ResultReplace* replace);
+    void results_show_edit(const std::string& title, std::vector<ResultHit> hits, std::shared_ptr<struct LspWorkspaceEdit> edit);  // (a rename's edits: those left made by "Replace in the hits left")
     bool results_key(const SDL_KeyboardEvent& k);
     void results_replace();       // a search's replace, in the hits left
     void results_edit();          // edited in place, or read only again
@@ -1417,6 +1430,52 @@ private:
     void history_saved(Doc& d);
     void history_tick();
     void history_show();
+    // The clipboard (appclip.cpp): what is copied is kept in its history
+    // (a list to paste from), on Linux the PRIMARY selection follows what is
+    // selected and the middle button pastes it, and at quit the clipboard is
+    // handed to wl-copy or xclip so that it outlives blit.
+    struct ClipEntry {
+        std::string text;
+        bool linewise = false;
+        i64 when = 0;
+    };
+    std::vector<ClipEntry> clip_hist_;
+    std::string primary_last_;
+    std::string clip_owned_;  // (what blit last put on the clipboard: handed over at quit)
+    void clip_set(const std::string& text);
+    std::string clip_get();
+    void clip_note(const std::string& text, bool linewise);
+    void clip_history_show();
+    void clip_primary_note();      // what is selected now, as the PRIMARY selection
+    bool clip_primary_paste(u64 at);  // the middle button: PRIMARY pasted there
+    void clip_handoff();
+    void paste_prepare(const Doc& d, std::string* text, u64 at);  // (Cmd+V: prompts off, lines to the cursor's indentation)
+    // Numbers (appnumber.cpp): a literal's bases in the hover, its base cycled, a calculator.
+    std::vector<std::string> number_hover(u64 off) const;  // (a literal there: its value each way, for the hover)
+    void number_cycle();
+    void calc_open(const std::string& expr);
+    // Encodings (appencoding.cpp): a file not in UTF-8 read as its encoding
+    // says and written back in it; the status bar's encoding, and a change.
+    void encoding_detect(Doc& d);
+    bool encoding_write(Doc& d, std::string* err);
+    void encoding_pick();
+    // The hex editor (apphex.cpp).
+    void hex_open(const std::string& path);
+    bool hex_save(Doc& d, std::string* err);
+    void hex_goto();
+    void hex_struct(const std::string& spec);
+    // Scratch tabs kept through a quit (appscratch.cpp).
+    std::string scratch_dir() const;
+    bool scratch_kept(const Doc& d) const;  // (an untitled tab with text: kept at quit, not asked about)
+    void scratch_keep();
+    void scratch_restore();
+    // A file too large to highlight, highlighted all the same.
+    void syntax_force();
+    // Persistent undo and the undo tree's list (appundo.cpp).
+    bool undo_wanted(const Doc& d) const;
+    void undo_keep(const Doc& d);
+    void undo_restore(Doc& d);
+    void undo_tree_show();
     void history_try(int i);
     void history_close_tab();
     void history_put_back(int i);
@@ -1602,6 +1661,8 @@ private:
     // Milestone 13's Ex side (appvim.cpp): <C-^>, :!, the lists.
     void vim_alternate(i64 n);
     void vim_shell(const VimRequest& q);
+    void vim_cmdwin_open(char kind, const std::string& typed);
+    bool vim_cmdwin_run();  // Enter in it: its line run (false: this is no command-line window)
     void vim_shell_done();  // (Wake::kShell)
     bool vim_shell_busy() const;
     bool vim_list(const VimRequest& q);  // :ls :reg :marks :jumps; false: not one of them
@@ -1850,6 +1911,60 @@ private:
     // The Markdown preview (appmarkdown.cpp, markdown.cpp, diagram.cpp): a tab
     // beside a Markdown file that shows it drawn, Mermaid diagrams and all.
     void md_open();
+    // C and C++: a file compiled on its own, its command, a header's context,
+    // define sets, a macro expanded, a struct's layout, the include graph,
+    // the build's problems taken apart (appclang.cpp).
+    struct ClangUi;
+    ClangUi& clang_ui();
+    std::shared_ptr<ClangUi> clang_;
+    struct CppCommand {
+        std::vector<std::string> words;
+        std::string dir, source, db;  // source: the file the command compiles (a header's context)
+        bool header = false;
+    };
+    bool cpp_command(const std::string& file, CppCommand* out, std::string* why, bool as_header);
+    std::vector<std::string> define_flags();  // the define set chosen (.blit/defines.json)
+    void compile_this_file();
+    void compile_command_show();
+    void include_index_then(std::function<void(App&)> then);
+    void includers_show();
+    void include_tree_show();
+    void header_context_pick();
+    void header_context_tell(const std::string& header);
+    void clangd_overrides(LspServer* s);
+    void define_set_pick();
+    void macro_expand_here();
+    void struct_layout_show();
+    i64 build_problem_here();
+    i64 problem_picked() const;  // the build's problem picked in the Problems tab while it has the keyboard (-1: none)
+    u64 build_problem_doc(size_t i) const;
+    void overload_table_show();
+    void build_fix_apply();
+    void build_output_show();
+    void include_unused_remove();
+    void lsp_actions_only(u8 what);  // the code actions at the cursor of one sort: 1 refactorings, 2 an #include added
+    void lsp_rename_preview();       // a rename whose edits are a results tab first
+    std::string clang_dump();
+    // Around the build (appcxxtools.cpp): CMake's cache, variables,
+    // generator expressions and targets; a compiler cache's hits; ELF files;
+    // undefined references; two compilers' assembly.
+    std::shared_ptr<struct CxxToolsUi> cxxtools_;
+    void cmake_cache_show();
+    void cmake_cache_edit(const std::string& name);
+    void cmake_variable_show();
+    void genex_eval_here();
+    void cmake_targets_show();
+    void cmake_add_to_target();
+    void conan_install();
+    void cache_stats_start(u64 doc, const std::string& dir, const std::string& cmd);
+    void cache_stats_end(u64 doc);
+    void elf_inspect(const std::string& path = {});
+    void elf_compare(const std::string& a = {}, const std::string& b = {});
+    void link_symbol_find();
+    void compilers_compare();
+    void compilers_compare_with(const std::vector<std::string>& compilers);
+    std::string cxxtools_dump();
+    void problems_merge_toggle();  // the Problems tab: the build's and the language servers' in one list, or apart (apppanel.cpp)
     // A file's assembly beside it (appasm.cpp).
     void asm_open(bool preprocessed = false);
     void asm_options();
@@ -2928,6 +3043,7 @@ private:
     void splits_equal();
     void split_fill();  // (the split in front given the window, its neighbours a sliver; again: as they were)
     std::vector<std::pair<SplitNode*, float>> split_filled_;  // (the shares split_fill() changed, to put back)
+    void split_share(Pane* p, float first);  // the split p is a half of: its first half's share of the room
     Pane* split_pane(Pane* target, Edge edge);  // a new pane with no files yet, on that side of target
     void pane_beside(Pane* p, Pane* target, Edge edge);  // a pane, out of the tree and back in on that side of target
     void split_close();                         // Cmd+Shift+W: the split with the keyboard goes, its tabs to the one beside it

@@ -224,6 +224,7 @@ struct ProblemFile {
         u64 off = ~0ull;        // in the open document (~0: not open)
         std::string message;
         std::vector<DiagRelated> related;
+        std::string source;     // who said it: the diagnostic's own source ("clang-tidy"), else its server's name
     };
     std::vector<Item> items;
 };
@@ -473,6 +474,10 @@ public:
     // same completions_serial().
     void resolve_completion(size_t i);
     void execute(const LspAction& a);         // its command run (whatever it changes comes as kApplyEdit)
+    // A notification sent to each running server of that name (clangd's
+    // workspace/didChangeConfiguration with compilationDatabaseChanges):
+    // how many were told.
+    int notify_named(std::string_view name, const std::string& method, const std::string& params);
     // A command ({"command": NAME, "arguments": [...]}) run for its answer,
     // by a server of the document in front (0: its own): the answer as
     // JSON (or why it failed), as kCommand. The commands its servers run,

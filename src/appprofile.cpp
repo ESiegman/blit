@@ -2219,7 +2219,7 @@ void App::prof_marks(FrameDesc& fd) {
             u64 col = d->ed.col_between(start, end) + 3;
             for (size_t k = 0; k < had; ++k)
                 if (notes[k].line == l) col = std::max<u64>(col, notes[k].col + notes[k].count + 3);
-            notes.push_back({l, col, cells.data(), static_cast<u32>(cells.size())});
+            notes.push_back({l, static_cast<u32>(col), cells.data(), static_cast<u32>(cells.size())});
         }
         g.notes = notes;
     }

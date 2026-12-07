@@ -65,6 +65,67 @@ def test_hip_kernels(t):
     t.check("its kernels found", "saxpy" in gpu[0], True)
 
 
+def test_fixtures_and_scratch_are_not_targets(t):
+    # A project's tests' fixtures, what it vendors, and scratch folders are
+    # not its targets (blit's own repository: an STM32's, a Basys 3's and
+    # HIP's fixtures under tests/, a droplet's kernels in tmp-*/).
+    d = t.path("tool")
+    t.write("tool/CMakeLists.txt", CMAKE)
+    t.write("tool/main.cpp", "int main() {}\n")
+    t.write("tool/tests/stm32/blink.c", STM)
+    t.write("tool/tests/wave/basys3.xdc", XDC)
+    t.write("tool/tests/gpu/k.hip", HIP)
+    t.write("tool/third_party/lib/k.cu", HIP)
+    t.write("tool/tmp-droplet/k.hip", HIP)
+    t.check("a C++ project with fixtures: this machine alone", names(scan(t, d)), ["app"])
+    t.write("tool/gpu/kernels.hip", "#define __global__ __attribute__((global))\n" + HIP)
+    gpu = [l for l in scan(t, d) if l[2:].startswith("HIP kernels")]
+    t.check("its own kernels still are, a macro's attribute not taken for one", ["saxpy" in gpu[0], "__attribute__" in gpu[0]] if gpu else gpu, [True, False])
+
+
+def test_build_folder_is_the_one_built(t):
+    # Of several configured build folders, the one whose program was built
+    # last (not whichever the folder's listing gives first).
+    import os
+    d = t.path("many")
+    t.write("many/CMakeLists.txt", CMAKE)
+    for b, kind in (("build-ci", "Debug"), ("build", "Release"), ("build-zz", "RelWithDebInfo")):
+        t.write("many/%s/CMakeCache.txt" % b, "CMAKE_BUILD_TYPE:STRING=%s\nCMAKE_GENERATOR:INTERNAL=Ninja\nCMAKE_CXX_COMPILER:STRING=/usr/bin/c++\n" % kind)
+    t.write("many/build-ci/app", "old", 0o755)
+    t.write("many/build/app", "new", 0o755)
+    os.utime(t.path("many/build-ci/app"), (1000000000, 1000000000))
+    app = [l for l in scan(t, d) if l[2:].startswith("app")]
+    t.check("the folder built last: build/, Release", ["Release" in app[0], "build-ci" in app[0]] if app else app, [True, False])
+
+
+def test_chooser_rows_take_a_click(t):
+    # The toolbar's run chooser: its halves open their menus, and a click
+    # on a row chooses it (not the menu's backdrop, which closes it).
+    import re
+
+    t.write("both/CMakeLists.txt", CMAKE)
+    t.write("both/main.cpp", "int main() {}\n")
+    t.write("both/kernels/saxpy.hip", HIP)
+    b = t.blit(size="1400x900")
+    b("workdir:%s;frame;wait:1500;frame" % t.path("both"))
+
+    def dump():
+        return [l for l in b("frame;studiodump") if l.startswith("task: ")][-1]
+
+    def at(line, name):
+        m = re.search(r"(?:^| )%s@(-?\d+),(-?\d+)" % re.escape(name), line)
+        return "%s,%s" % (m.group(1), m.group(2)) if m else None
+
+    d = dump()
+    t.check("the target first: this machine", d.split(" | ")[1] != "target: HIP kernels", True)
+    b("click:%s" % at(d, "target"))
+    d = dump()
+    t.check("its half opens the targets' menu", "| menu 2:" in d and at(d, "HIP kernels") is not None, True)
+    b("click:%s" % at(d, "HIP kernels"))
+    d = dump()
+    t.check("a click on a row chooses it, and closes the menu", [d.split(" | ")[1], "| menu " in d], ["target: HIP kernels", False])
+
+
 def test_menu_bar_follows_the_targets(t):
     # macOS: the menu bar's Hardware menu has only what the project's
     # targets offer (nothing for a plain C++ project; the FPGA's views for

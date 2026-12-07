@@ -528,6 +528,49 @@ def test_formatting_and_completion(t):
     t.check("with lsp.format_on_save, a save formats first", g, "xint shared = 1; // ERROR / call(1, 2, 3); / WARN shared /  / xint shared = 1; // ERROR|call(1, 2, 3);|WARN shared|")
 
 
+def test_refactor_and_includes(t):
+    # Of the actions here, only those of one sort: the refactorings (without
+    # the fixes), or an #include added (none from this server).
+    setup(t)
+    t.check("Refactor…: the refactorings alone", got(t, "diagwait;key:Down;key:Down;command:Refactor…;lspwait;finddump"), "pick [] 3 : >Make it capitals Add a comment above Not now (it never is)")
+    t.check("Add the missing #include: none here, and said so", run(t, "diagwait;key:Down;key:Down;command:Add the missing #include;lspwait")[1], "blit: No #include to add here (on a name the compiler does not know)")
+
+
+def test_rename_showing_each_edit(t):
+    # A rename whose edits are a results tab first: dd drops one, "Replace
+    # in the hits left" makes the rest.
+    setup(t)
+    P = t.path("proj")
+    edit = right(5) + ";command:Rename the symbol, showing each edit…;lspwait;key:ctrl+U;text:common;key:Return;lspwait"
+    t.check("each edit, a hit", got(t, edit + ";resultsdump"), "Rename to common: a.cpp  (2 hits)|>  1: int shared = 1; // ERROR|     \u21b3 \u2192 common|  2  call(1,   2, 3);   |  3: WARN shared  |     \u21b3 \u2192 common||b.py  (1 hit)|  1: shared = 2  # HINT|     \u21b3 \u2192 common||d.cpp  (1 hit)|  1: shared in d, not open|     \u21b3 \u2192 common")
+    t.check("dd drops one", got(t, edit + ";key:" + TEXT_END + ";key:Up;key:d;key:d;resultsdump"), "Rename to common: a.cpp  (2 hits)|  1: int shared = 1; // ERROR|     \u21b3 \u2192 common|  2  call(1,   2, 3);   |  3: WARN shared  |     \u21b3 \u2192 common||b.py  (1 hit)|>  1: shared = 2  # HINT|     \u21b3 \u2192 common")
+    run(t, edit + ";key:" + TEXT_END + ";key:Up;key:d;key:d;command:Replace in the hits left;lspwait;settle")
+    t.check("those left made", read(P + "/b.py") + read(P + "/d.cpp"), "common = 2  # HINT\nshared in d, not open\n")
+
+
+def test_a_headers_context_told_to_clangd(t):
+    # A header's context chosen (appclang.cpp): clangd told of the header's
+    # command at once (didChangeConfiguration), and given it as it starts.
+    setup(t)
+    fake = os.path.join(os.path.dirname(t.binary), "blit_fakelsp")
+    heard, started = t.path("heard.log"), t.path("started.log")
+    t.write("heard.lua", one("clangd", fake, "--heard", heard, "--started", started))
+    P = t.path("hdr")
+    t.write("hdr/.root", "")
+    t.write("hdr/h.h", "int from();\n")
+    t.write("hdr/a.cpp", '#include "h.h"\n')
+    t.write("hdr/b.cpp", '#include "h.h"\n')
+    db = [{"directory": P, "file": P + "/" + f, "arguments": ["c++", "-DFROM_" + f[0].upper(), "-c", f]} for f in ("a.cpp", "b.cpp")]
+    t.write("hdr/compile_commands.json", json.dumps(db))
+    env = {"BLIT_INIT": t.path("heard.lua")}
+    t.once("workdir:%s;frame;lspsettle;command:Choose the header's context…;settle;key:Down;key:Down;key:Return;settle;lspsettle" % P, P + "/h.h", env=env)
+    said = read(heard) if os.path.exists(heard) else ""
+    t.check("told at once: the header's command, from b.cpp's", ("compilationDatabaseChanges" in said, "-DFROM_B" in said, "c++-header" in said), (True, True, True))
+    os.remove(started)
+    t.once("workdir:%s;frame;lspsettle" % P, P + "/h.h", env=env)
+    t.check("and given it as clangd starts", "-DFROM_B" in read(started), True)
+
+
 def test_code_actions(t):
     # Code actions: a menu of what the server offers at the cursor.
     setup(t)
@@ -1073,6 +1116,42 @@ def test_hip_without_rocm(t):
     t.check("no ROCm: HIP's headers and device libraries left out, the stand-in's folder in", json.loads(read(started).splitlines()[-1]), {"fallbackFlags": ["-nogpuinc", "-nogpulib", "-isystem", stub]})
     t.check("the stand-in written there", read(os.path.join(stub, "hip", "hip_runtime.h")), read(os.path.join(t.here, "..", "src", "hipstub", "hip", "hip_runtime.h")))
     t.check("and its _api header beside it", read(os.path.join(stub, "hip", "hip_runtime_api.h")), "#pragma once\n#include <hip/hip_runtime.h>\n")
+
+
+def test_database_without_a_configuration(t):
+    """clangd in a project with a compile_commands.json and no CMake
+    configuration chosen (blit's own repository, built in build/ by a
+    Homebrew GCC): --query-driver for its compilers, so that GCC's own
+    headers are read; and where the commands name a macOS SDK's C headers
+    as an include folder (clang would read them ahead of the C++ library's),
+    a copy without them."""
+    setup(t)
+    fake = os.path.join(os.path.dirname(t.binary), "blit_fakelsp")
+    started = t.path("started.txt")
+    t.init(one("clangd", fake, "--started", started))
+    W = t.path("gcc")
+    sdk = "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include"
+    t.write("gcc/.root", "")
+    t.write("gcc/a.cpp", "int main() {}\n")
+    t.write("gcc/build/compile_commands.json", json.dumps([
+        {"directory": W + "/build", "file": W + "/a.cpp", "command": "/opt/gcc/bin/g++-16 -I%s/inc -isystem %s -O2 -c %s/a.cpp" % (W, sdk, W)},
+        {"directory": W + "/build", "file": W + "/b.c", "arguments": ["/usr/bin/cc", "-isystem", sdk, "-I" + sdk, "-c", W + "/b.c"]},
+    ]))
+    cache = t.path("cache")
+    t.once("workdir:%s;lspwait;frame" % W, W + "/a.cpp", env={"BLIT_CACHE_DIR": cache})
+    args = read(started).splitlines()[:-1]
+    t.check("its compilers, for their own headers", [a for a in args if a.startswith("--query-driver")], ["--query-driver=/opt/gcc/bin/g++-16,/usr/bin/cc"])
+    dirs = [a.split("=", 1)[1] for a in args if a.startswith("--compile-commands-dir=")]
+    t.check("a copy of the database, in blit's cache", [d.startswith(cache) for d in dirs], [True])
+    copy = json.loads(read(os.path.join(dirs[0], "compile_commands.json"))) if dirs else []
+    t.check("without the SDK's C headers, the rest as it was",
+            [c.get("command") or c.get("arguments") for c in copy],
+            ["/opt/gcc/bin/g++-16 -I%s/inc -O2 -c %s/a.cpp" % (W, W), ["/usr/bin/cc", "-c", W + "/b.c"]])
+    # (Commands clangd takes as they are: not given a database, it finds the folder's itself.)
+    t.write("gcc/build/compile_commands.json", json.dumps([{"directory": W + "/build", "file": W + "/a.cpp", "command": "/opt/gcc/bin/g++-16 -O2 -c %s/a.cpp" % W}]))
+    t.once("workdir:%s;lspwait;frame" % W, W + "/a.cpp", env={"BLIT_CACHE_DIR": cache})
+    args = read(started).splitlines()[:-1]
+    t.check("as they are: its compilers alone", [a for a in args if a.startswith(("--query-driver", "--compile-commands-dir"))], ["--query-driver=/opt/gcc/bin/g++-16"])
 
 
 def test_a_database_made(t):

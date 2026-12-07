@@ -225,6 +225,96 @@ std::string db_without_gcc_flags(const std::string& text) {
     return out == text ? std::string() : out;
 }
 
+// A macOS SDK's C headers named as an include folder of the command's
+// own ("-isystem .../MacOSX.sdk/usr/include", as a find_package gives
+// them): GCC drops it, the compiler's own folder, but clang keeps it ahead
+// of the C++ library's headers, whose <cstdlib> then finds the wrong
+// <stdlib.h> ("unknown type name 'ldiv_t'", "<cctype> tried including
+// <ctype.h> but didn't find libc++'s <ctype.h> header"). Whether `dir` is one.
+bool sdk_c_headers(std::string_view dir) {
+    while (dir.size() > 1 && dir.back() == '/') dir.remove_suffix(1);
+    return dir.ends_with(".sdk/usr/include");
+}
+
+// A compile database's commands without the SDK's C headers as one of
+// their include folders: "" when none has them.
+std::string db_without_sdk_includes(const std::string& text) {
+    if (text.find(".sdk/usr/include") == std::string::npos) return {};
+    json::Doc doc;
+    if (!doc.parse(text) || !doc.root().is_array()) return {};
+    bool changed = false;
+    // (The words left: "-isystem DIR", "-isystemDIR", "-I DIR", "-IDIR" for the SDK's go.)
+    auto keep = [&](const std::vector<std::string>& words) {
+        std::vector<std::string> out;
+        for (size_t i = 0; i < words.size(); ++i) {
+            const std::string& w = words[i];
+            size_t gone = 0;  // (words that go: 2 for "-isystem DIR", 1 for "-isystemDIR")
+            for (const char* flag : {"-isystem", "-I"})
+                if (const size_t n = std::strlen(flag); !gone && w.starts_with(flag)) {
+                    if (w.size() == n && i + 1 < words.size() && sdk_c_headers(words[i + 1])) gone = 2;
+                    else if (w.size() > n && sdk_c_headers(std::string_view(w).substr(n))) gone = 1;
+                }
+            if (!gone) out.push_back(w);
+            else changed = true, i += gone - 1;
+        }
+        return out;
+    };
+    json::Writer wr;
+    wr.begin_array();
+    for (const json::Value c : doc.root()) {
+        wr.begin_object();
+        for (const json::Value m : c) {
+            wr.key(m.key());
+            if (m.key() == "arguments" && m.is_array()) {
+                std::vector<std::string> words;
+                for (const json::Value a : m) words.emplace_back(a.str());
+                wr.begin_array();
+                for (const std::string& w : keep(words)) wr.value(w);
+                wr.end_array();
+            } else if (m.key() == "command" && m.is_string()) {
+                // (Its words split at spaces: a word with a space in it, quoted, is kept as it is.)
+                std::vector<std::string> words;
+                const std::string_view cmd = m.str();
+                for (size_t at = 0; at < cmd.size();) {
+                    const size_t e = std::min(cmd.find(' ', at), cmd.size());
+                    if (e > at) words.emplace_back(cmd.substr(at, e - at));
+                    at = e + 1;
+                }
+                std::string out;
+                for (const std::string& w : keep(words)) out += (out.empty() ? "" : " ") + w;
+                wr.value(out);
+            } else {
+                std::string raw;
+                json::dump(raw, m);
+                wr.raw(raw);
+            }
+        }
+        wr.end_object();
+    }
+    wr.end_array();
+    return changed ? wr.out + "\n" : std::string();
+}
+
+// The folder of the compile database clangd is to read for the one in
+// `db`: a copy in blit's cache where the build's is not as clangd takes it
+// (HIP's without ROCm, GCC's own flags clangd calls errors on line 1 of
+// every file, as a firmware's -fcallgraph-info, a macOS SDK's C headers
+// named), else `db` itself.
+std::string clangd_db_dir(const std::string& db, const std::string& stub) {
+    std::string text, had, err;
+    if (!fs_read(db + "/compile_commands.json", &text, 256u << 20)) return db;
+    // (HIP's flags only where it has HIP's files: a C++ project's commands as they are.)
+    const bool hip = text.find(".hip\"") != std::string::npos || text.find("-x hip") != std::string::npos || text.find("\"hip\"") != std::string::npos;
+    std::string without = stub.empty() || !hip ? std::string() : hip_db_without_rocm(text, stub);
+    if (std::string clean = db_without_gcc_flags(without.empty() ? text : without); !clean.empty()) without = std::move(clean);
+    if (std::string clean = db_without_sdk_includes(without.empty() ? text : without); !clean.empty()) without = std::move(clean);
+    if (without.empty()) return db;
+    const std::string dir = cache_dir() + "/cmake-hip/" + std::to_string(std::hash<std::string>{}(db));
+    if (!fs_read(dir + "/compile_commands.json", &had, 256u << 20) || had != without)
+        if (!fs_mkdirs(dir, &err) || !fs_write(dir + "/compile_commands.json", without, &err)) return db;
+    return dir;
+}
+
 }  // namespace
 
 // clangd for the working folder's project: its active configuration's
@@ -246,27 +336,27 @@ void App::cmake_server_args(LspServer* s) {
     const std::string db = cmake_compile_db_dir(*root, &compilers);
     const bool has_db = std::ranges::any_of(s->command, [](const std::string& w) { return w.starts_with("--compile-commands-dir"); });
     const bool has_driver = std::ranges::any_of(s->command, [](const std::string& w) { return w.starts_with("--query-driver"); });
-    if (!db.empty() && !has_db) {
-        std::string dir = db, text, had, err;
-        if (fs_read(db + "/compile_commands.json", &text, 256u << 20)) {
-            // (A copy clangd reads, where the build's is not as clangd takes
-            // it: HIP's without ROCm, and GCC's own flags clangd calls errors
-            // on line 1 of every file, as a firmware's -fcallgraph-info.)
-            std::string without = stub.empty() ? std::string() : hip_db_without_rocm(text, stub);
-            if (std::string clean = db_without_gcc_flags(without.empty() ? text : without); !clean.empty()) without = std::move(clean);
-            dir = cache_dir() + "/cmake-hip/" + std::to_string(std::hash<std::string>{}(db));
-            if (without.empty()) dir = db;
-            else if (!fs_read(dir + "/compile_commands.json", &had, 256u << 20) || had != without)
-                if (!fs_mkdirs(dir, &err) || !fs_write(dir + "/compile_commands.json", without, &err)) dir = db;
-        }
-        s->command.push_back("--compile-commands-dir=" + dir);
-    }
+    // (With no configuration chosen, the database clangd finds by itself:
+    // the folder's compile_commands.json, else build/'s; given to it only
+    // where its copy has to be changed.)
+    std::string found = db;
+    if (found.empty())
+        for (const std::string& at : {*root, *root + "/build"})
+            if (fs_kind(at + "/compile_commands.json") == 1) {
+                found = at;
+                break;
+            }
+    if (!found.empty() && !has_db)
+        if (const std::string dir = clangd_db_dir(found, stub); !db.empty() || dir != found) s->command.push_back("--compile-commands-dir=" + dir);
     if (!has_driver) {
-        // (From the database's commands too: the first word of each, where it is a whole path.)
-        if (!db.empty()) {
+        // (From the database's commands too: the first word of each, where it
+        // is a whole path. A Homebrew GCC's commands read without GCC's own
+        // headers are read with libc++'s, and the SDK's C headers ahead of them.)
+        const std::string& from = found;
+        if (!from.empty()) {
             std::string text;
             json::Doc doc;
-            if (fs_read(db + "/compile_commands.json", &text, 256u << 20) && doc.parse(text))
+            if (fs_read(from + "/compile_commands.json", &text, 256u << 20) && doc.parse(text))
                 for (const json::Value c : doc.root()) {
                     std::string first;
                     if (c["arguments"].is_array() && c["arguments"].size()) first = std::string(c["arguments"].at(0).str());

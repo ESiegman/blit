@@ -135,6 +135,14 @@ public:
     // thread (for a worker: it parses, and the first time a language is
     // used it waits for its query to compile). Out: the style id of each
     // byte (an index into *names; 0 is plain). False if there is no grammar.
+    // Another language inside a string (or a Markdown code block): which,
+    // for a string node of type `node` in a file of language `host`, whose
+    // contents are `text` and with `before` the text just before it (a
+    // comment there: /* glsl */ R"(...)"). SQL in a string that starts
+    // with SELECT, INSERT, UPDATE, DELETE, WITH, CREATE, ALTER or DROP;
+    // GLSL, HLSL, WGSL or SQL in a C++ raw string with that word in a
+    // comment just before it. "" for none.
+    static std::string injection_for(std::string_view host, std::string_view node, std::string_view text, std::string_view before);
     static bool highlight_text(const std::string& lang, std::string_view text, const SyntaxOptions& opt, std::vector<u8>* styles,
                                std::vector<std::string>* names);
 

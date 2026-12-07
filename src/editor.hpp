@@ -313,6 +313,32 @@ public:
         if (!undo_.empty()) undo_.back().sealed = true;
     }
 
+    // The undo tree. An edit made after some undos does not lose what was
+    // undone: those steps are kept as a branch, from the place they forked
+    // off. Each state the text has been in is one step on from the state
+    // it came from; it is named by the number of its last edit (0: the text
+    // as it was opened).
+    struct UndoState {
+        u64 id = 0, parent = 0;
+        u32 step = 0;         // steps from the start
+        i64 when_ms = 0;      // when its last edit was made
+        u64 bytes = 0;        // what that step put in and took out
+        bool current = false;  // the text is in it now
+        bool saved = false;    // and as it was saved
+        bool on_path = false;  // undo and redo go through it (the branch the text is on)
+    };
+    std::vector<UndoState> undo_states() const;
+    // The text brought to that state (by undos and redos, through the
+    // branch point): false if there is none so named.
+    bool undo_to(u64 id);
+    size_t undo_branches() const { return branches_.size(); }
+    // All of the undo history, as bytes to keep in a file (no more than
+    // `most`: the branches go first, then the oldest steps), and read back.
+    // undo_load is for the text it was kept with: the caller makes sure of
+    // that; false if it is not one (or not this version's).
+    std::string undo_save(size_t most) const;
+    bool undo_load(std::string_view blob);
+
 private:
     void opened(const std::string& file);  // (after loading: the cursor and history start again)
     enum Kind : u8 { kOther, kTyping, kBackspace, kDelete };
@@ -328,7 +354,21 @@ private:
         Kind kind = kOther;
         bool sealed = false;
         bool reversed = false;  // stash holds its pieces last-to-first
+        i64 when_ms = 0;        // when it was made (the undo tree shows it)
     };
+    // Steps undone and then left for an edit made instead: the redo stack
+    // they were, forked off the path from the start that `parent` (-1: the
+    // one the text is on, undo_ and redo_) has at `depth` edits.
+    struct Branch {
+        i64 parent = -1;
+        size_t depth = 0;
+        std::vector<Edit> redo;
+    };
+    std::vector<Branch> branches_;
+    void branch_front(size_t b);  // that branch made the one undo and redo go through
+    void branches_prune();        // (the empty ones gone, and the oldest past the most kept)
+    // The ids and groups of the edits along a branch's path from the start, in order.
+    void branch_path(i64 b, std::vector<std::pair<u64, u64>>* out, std::vector<i64>* when = nullptr, std::vector<u64>* bytes = nullptr) const;
 
     void apply(u64 off, u64 remove_len, std::string_view text, Kind kind);
     void swap_edit(Edit& e);

@@ -42,6 +42,16 @@ struct BuildNote {
     std::string message;
 };
 
+// A fix the compiler wrote for a problem (Clang's and GCC's
+// -fdiagnostics-parseable-fixits: `fix-it:"path":{3:5-3:9}:"text"`): the
+// bytes from line l0 column c0 to line l1 column c1 (all from 1, the end
+// not taken) made `text`.
+struct BuildFix {
+    std::string path;
+    u32 l0 = 0, c0 = 0, l1 = 0, c1 = 0;
+    std::string text;
+};
+
 struct BuildProblem {
     std::string path;   // the file: a full path, where one could be made
     u32 line = 1;       // from 1
@@ -52,6 +62,8 @@ struct BuildProblem {
     std::vector<BuildNote> notes;  // what it goes on to name, in order
     u32 count = 1;      // the times the output said it (a validation message, every frame: one row); more than 1 from the scan: that many so far, for the row already found
     u32 group = 0, seq = 0;  // (the editor's: its file, by the order the files came in, and its own place in that order)
+    std::vector<BuildFix> fixes;   // the compiler's fixes for it (and for its notes), to make with a key
+    u64 out_line = 0;              // the output's line it was said on (from 1; 0: not known)
 };
 
 class BuildScan {

@@ -18,6 +18,7 @@
 
 #include "app.hpp"
 #include "cmakeproj.hpp"
+#include "cxxtext.hpp"
 #include "fsio.hpp"
 #include "watch.hpp"
 #include "look.hpp"
@@ -68,10 +69,47 @@ void light_row(TextBox& box, u32 row, bool focused) {
 // have reported on (open or not): each file's name and its problems. Under
 // a problem that is open, its notes.
 struct ProblemRow {
-    enum Kind : u8 { kFile, kBuild, kGap, kRun, kWhy, kHead, kLspFile, kDiag, kNote } kind;
+    enum Kind : u8 { kFile, kBuild, kGap, kRun, kWhy, kHead, kLspFile, kDiag, kNote, kMore } kind;
     u32 index;    // kFile: its first problem; kBuild: the problem; kRun, kWhy: its group; kLspFile: the file; kDiag: the language servers' problem (counted across files); kNote: its problem (the build's first, then the language servers')
-    u32 sub = 0;  // kNote: which of its problem's notes
+    u32 sub = 0;  // kNote: which of its problem's notes; kMore: the first it leaves out
+    u32 more = 0;  // kMore: how many notes it stands for (a long chain of "required from", shut)
 };
+
+// How the tab lists them: a build problem's long chains of template
+// instantiation notes shut (but those open), and the build's and the
+// language servers' problems in one list by file, the same problem said
+// by both once ("merged").
+struct ProblemView {
+    const std::unordered_set<u64>* chains = nullptr;  // the problems whose chains are open (problem_key)
+    bool merged = false;
+};
+
+// A problem the build and a language server both say: on the same line,
+// saying much the same (the quotes and the case aside).
+bool same_problem(std::string_view a, std::string_view b) {
+    auto norm = [](std::string_view x) {
+        std::string o;
+        for (size_t i = 0; i < x.size() && o.size() < 200; ++i) {
+            const unsigned char c = static_cast<unsigned char>(x[i]);
+            if (c == 0xE2 && i + 2 < x.size() && static_cast<unsigned char>(x[i + 1]) == 0x80) {  // (‘ ’ “ ”)
+                o += '\'';
+                i += 2;
+            } else if (c == '"' || c == '`') {
+                o += '\'';
+            } else if (c == '\n') {
+                break;
+            } else {
+                o += static_cast<char>(std::tolower(c));
+            }
+        }
+        return o;
+    };
+    const std::string x = norm(a), y = norm(b);
+    if (x.empty() || y.empty()) return false;
+    const std::string& shorter = x.size() < y.size() ? x : y;
+    const std::string& longer = x.size() < y.size() ? y : x;
+    return longer.find(shorter.substr(0, std::min<size_t>(shorter.size(), 32))) != std::string::npos;
+}
 
 size_t count_problems(const std::vector<ProblemFile>& files) {
     size_t n = 0;
@@ -139,13 +177,70 @@ u64 problem_key(const std::vector<BuildProblem>& b, const std::vector<ProblemFil
 }
 
 // (A run that failed with none is a group too: under its heading, why.)
-std::vector<ProblemRow> problem_rows(const std::vector<BuildGroup>& groups, const std::vector<BuildProblem>& b, const std::vector<ProblemFile>& files, const std::unordered_set<u64>& open) {
+std::vector<ProblemRow> problem_rows(const std::vector<BuildGroup>& groups, const std::vector<BuildProblem>& b, const std::vector<ProblemFile>& files, const std::unordered_set<u64>& open,
+                                     ProblemView view = {}) {
     std::vector<ProblemRow> rows;
     auto notes = [&](size_t i) {
         const size_t n = note_count(b, files, i);
-        if (n && open.contains(problem_key(b, files, i)))
+        const u64 key = problem_key(b, files, i);
+        if (!n || !open.contains(key)) return;
+        if (i >= b.size() || (view.chains && view.chains->contains(key))) {
             for (u32 k = 0; k < n; ++k) rows.push_back({ProblemRow::kNote, static_cast<u32>(i), k});
+            return;
+        }
+        // (A run of more than four "required from": its first and its last, the rest in a row that opens them.)
+        const std::vector<BuildNote>& ns = b[i].notes;
+        for (u32 k = 0; k < n;) {
+            u32 e = k;
+            while (e < n && instantiation_note(ns[e].message)) ++e;
+            if (e - k > 4) {
+                rows.push_back({ProblemRow::kNote, static_cast<u32>(i), k});
+                rows.push_back({ProblemRow::kMore, static_cast<u32>(i), k + 1, e - k - 2});
+                rows.push_back({ProblemRow::kNote, static_cast<u32>(i), e - 1});
+                k = e;
+            } else if (e > k) {
+                for (; k < e; ++k) rows.push_back({ProblemRow::kNote, static_cast<u32>(i), k});
+            } else {
+                rows.push_back({ProblemRow::kNote, static_cast<u32>(i), k++});
+            }
+        }
     };
+    if (view.merged) {
+        // By file (the build's files first, in their order), by line; a
+        // language server's problem the build says too, once.
+        std::vector<std::string> order;
+        std::unordered_map<std::string, std::vector<std::pair<u32, u32>>> by;  // file -> (line, problem)
+        std::unordered_map<std::string, u32> lsp_file;
+        for (u32 i = 0; i < b.size(); ++i) {
+            auto [it, fresh] = by.try_emplace(b[i].path);
+            if (fresh) order.push_back(b[i].path);
+            it->second.emplace_back(b[i].line, i);
+        }
+        u32 n = 0;
+        for (u32 f = 0; f < files.size(); ++f)
+            for (const ProblemFile::Item& x : files[f].items) {
+                const u32 global = static_cast<u32>(b.size()) + n++;
+                auto [it, fresh] = by.try_emplace(files[f].path);
+                if (fresh) order.push_back(files[f].path);
+                lsp_file.try_emplace(files[f].path, f);
+                const bool twice = std::ranges::any_of(it->second, [&](const std::pair<u32, u32>& e) {
+                    return e.second < b.size() && e.first == x.line + 1 && same_problem(b[e.second].message, x.message);
+                });
+                if (!twice) it->second.emplace_back(x.line + 1, global);
+            }
+        for (const std::string& path : order) {
+            auto& list = by[path];
+            std::ranges::stable_sort(list, [](const auto& p, const auto& q) { return p.first < q.first; });
+            if (list.front().second < b.size()) rows.push_back({ProblemRow::kFile, list.front().second});
+            else rows.push_back({ProblemRow::kLspFile, lsp_file[path]});
+            for (const auto& [line, i] : list) {
+                if (i < b.size()) rows.push_back({ProblemRow::kBuild, i});
+                else rows.push_back({ProblemRow::kDiag, static_cast<u32>(i - b.size())});
+                if (!open.empty()) notes(i);
+            }
+        }
+        return rows;
+    }
     for (u32 g = 0; g < groups.size(); ++g) {
         if (g > 0) {
             rows.push_back({ProblemRow::kGap, 0});
@@ -195,6 +290,7 @@ u32 row_of_problem(const std::vector<ProblemRow>& rows, u32 problem, size_t buil
     for (u32 r = 0; r < rows.size(); ++r) {
         if (note >= 0) {
             if (rows[r].kind == ProblemRow::kNote && rows[r].index == problem && rows[r].sub == static_cast<u32>(note)) return r;
+            if (rows[r].kind == ProblemRow::kMore && rows[r].index == problem && static_cast<u32>(note) >= rows[r].sub && static_cast<u32>(note) < rows[r].sub + rows[r].more) return r;
         } else if ((rows[r].kind == ProblemRow::kBuild && rows[r].index == problem) || (rows[r].kind == ProblemRow::kDiag && rows[r].index + builds == problem)) {
             return r;
         }
@@ -206,6 +302,16 @@ u32 row_of_problem(const std::vector<ProblemRow>& rows, u32 problem, size_t buil
 // run goes ("make 3 · failed (exit 2)"; one with none, not how many).
 std::string group_words(const BuildGroup& g) {
     return g.title + (g.count ? " " + std::to_string(g.count) : "") + (g.state.empty() ? "" : " \xC2\xB7 " + g.state);
+}
+
+// What said a build problem, as the merged list tags it: its run's name ("build", "clang-tidy").
+std::string build_tag(const std::vector<BuildGroup>& groups, u32 i) {
+    for (const BuildGroup& g : groups)
+        if (i >= g.first && i < g.first + g.count) {
+            std::string t = g.title.substr(0, 24);
+            return t.empty() ? std::string("build") : t;
+        }
+    return "build";
 }
 
 // A build problem's file as the tab names it: from the project folder, or from ~.
@@ -267,6 +373,8 @@ struct App::Side {
     i32 problem_note = -1;             // and which of its notes (-1: the problem's own row)
     bool problem_show = false;         // the one picked is brought into view at the next drawing
     std::unordered_set<u64> problem_open;  // the problems whose notes are shown (problem_key)
+    std::unordered_set<u64> problem_chain_open;  // and those whose long chains of "required from" are shown whole
+    bool problems_merged = false;          // the build's and the language servers' problems in one list, by file
 
     bool resizing = false;
     int chosen_w = 0;  // how wide the window was when the panel's width was dragged to what it is (0: the session's or the settings')
@@ -612,7 +720,7 @@ std::string App::problems_dump() {
         if (!note_count(bp, files, i)) return "";
         return s.problem_open.contains(problem_key(bp, files, i)) ? "\xE2\x96\xBE" : "\xE2\x96\xB8";
     };
-    for (const ProblemRow& row : problem_rows(groups, bp, files, s.problem_open)) {
+    for (const ProblemRow& row : problem_rows(groups, bp, files, s.problem_open, {&s.problem_chain_open, s.problems_merged})) {
         out += " | ";
         if (row.kind == ProblemRow::kFile) out += bp[row.index].path.empty() ? std::string("no file") : "file " + shown_path(bp[row.index].path, panel_root());
         else if (row.kind == ProblemRow::kRun) out += group_words(groups[row.index]);
@@ -621,19 +729,22 @@ std::string App::problems_dump() {
         else if (row.kind == ProblemRow::kLspFile) out += "file " + shown_path(files[row.index].path, panel_root()) + (files[row.index].key ? "" : " (not open)");
         else if (row.kind == ProblemRow::kBuild) {
             const BuildProblem& p = bp[row.index];
-            out += std::string(row.index == s.problem && s.problem_note < 0 ? ">" : "") + mark(row.index) + (p.severity == 1 ? "E " : "W ") +
+            out += std::string(row.index == s.problem && s.problem_note < 0 ? ">" : "") + mark(row.index) + (s.problems_merged ? "[" + build_tag(groups, row.index) + "] " : "") + (p.severity == 1 ? "E " : "W ") +
                    (p.path.empty() ? "" : std::to_string(p.line) + (p.col ? ":" + std::to_string(p.col) : "") + " ") + p.message +
                    (p.count > 1 ? " \xC3\x97" + std::to_string(p.count) : "");
         } else if (row.kind == ProblemRow::kDiag) {
             const ProblemFile* file = nullptr;
             const ProblemFile::Item* it = lsp_problem(files, row.index, &file);
             static const char* const letter[] = {"E ", "W ", "I ", "H "};
-            out += std::string(row.index + bp.size() == s.problem && s.problem_note < 0 ? ">" : "") + mark(row.index + bp.size()) + letter[(it->severity - 1) & 3] +
+            out += std::string(row.index + bp.size() == s.problem && s.problem_note < 0 ? ">" : "") + mark(row.index + bp.size()) + (s.problems_merged ? "[" + it->source + "] " : "") + letter[(it->severity - 1) & 3] +
                    std::to_string(it->line + 1) + " " + it->message.substr(0, it->message.find('\n'));
         } else if (row.kind == ProblemRow::kNote) {
             const ProblemNote note = note_of(bp, files, row.index, row.sub);
             const std::string place = note_place(note, problem_path(bp, files, row.index));
             out += std::string(row.index == s.problem && s.problem_note == static_cast<i32>(row.sub) ? ">" : "") + "  " + place + (place.empty() ? "" : " ") + *note.message;
+        } else if (row.kind == ProblemRow::kMore) {
+            out += std::string(row.index == s.problem && s.problem_note >= static_cast<i32>(row.sub) && s.problem_note < static_cast<i32>(row.sub + row.more) ? ">" : "") + "  \xE2\x8B\xAF " +
+                   std::to_string(row.more) + " more";
         }
     }
     return out;
@@ -1445,19 +1556,45 @@ bool App::panel_key(const SDL_KeyboardEvent& k) {
         const auto is_open = [&](u32 i) { return notes(i) > 0 && s.problem_open.contains(problem_key(bp, files, i)); };
         i32& note = s.problem_note;
         if (note >= 0 && (!is_open(s.problem) || note >= notes(s.problem))) note = -1;
+        // (Up and Down go by the rows as listed: merged, or with a chain shut, not in the problems' own order.)
+        const std::vector<ProblemRow> pr = problem_rows(build_groups(), bp, files, s.problem_open, {&s.problem_chain_open, s.problems_merged});
+        const auto selectable = [](const ProblemRow& r) {
+            return r.kind == ProblemRow::kBuild || r.kind == ProblemRow::kDiag || r.kind == ProblemRow::kNote || r.kind == ProblemRow::kMore;
+        };
+        const auto pick = [&](const ProblemRow& r) {
+            s.problem = r.kind == ProblemRow::kDiag ? nb + r.index : r.index;
+            note = r.kind == ProblemRow::kNote || r.kind == ProblemRow::kMore ? static_cast<i32>(r.sub) : -1;
+        };
+        const u32 at_row = n ? row_of_problem(pr, s.problem, nb, note) : 0;
+        const bool on_more = at_row < pr.size() && pr[at_row].kind == ProblemRow::kMore;
         switch (k.key) {
             case SDLK_UP:
-                if (note >= 0) --note;
-                else if (s.problem) --s.problem, note = is_open(s.problem) ? notes(s.problem) - 1 : -1;
+                for (u32 i = at_row; i-- > 0;)
+                    if (selectable(pr[i])) {
+                        pick(pr[i]);
+                        break;
+                    }
                 break;
             case SDLK_DOWN:
-                if (is_open(s.problem) && note + 1 < notes(s.problem)) ++note;
-                else if (s.problem + 1 < n) ++s.problem, note = -1;
+                for (u32 i = at_row + 1; i < pr.size(); ++i)
+                    if (selectable(pr[i])) {
+                        pick(pr[i]);
+                        break;
+                    }
                 break;
-            case SDLK_HOME: s.problem = 0, note = -1; break;
+            case SDLK_HOME:
+                for (const ProblemRow& r : pr)
+                    if (selectable(r)) {
+                        pick(r);
+                        break;
+                    }
+                break;
             case SDLK_END:
-                s.problem = n ? n - 1 : 0;
-                note = is_open(s.problem) ? notes(s.problem) - 1 : -1;
+                for (size_t i = pr.size(); i-- > 0;)
+                    if (selectable(pr[i])) {
+                        pick(pr[i]);
+                        break;
+                    }
                 break;
             case SDLK_RIGHT:
                 if (note >= 0 || !notes(s.problem)) return true;
@@ -1470,6 +1607,10 @@ bool App::panel_key(const SDL_KeyboardEvent& k) {
                 break;
             case SDLK_RETURN:
             case SDLK_KP_ENTER:
+                if (on_more) {  // (the chain shut: open)
+                    s.problem_chain_open.insert(problem_key(bp, files, s.problem));
+                    break;
+                }
                 if (note >= 0) {  // a note with a place: there
                     const ProblemNote it = note_of(bp, files, s.problem, static_cast<size_t>(note));
                     if (it.line) {
@@ -1676,7 +1817,7 @@ bool App::panel_mouse_down(const SDL_MouseButtonEvent& b) {
     if (s.tab == kTabProblems) {
         const std::vector<BuildProblem>& bp = build_problems();
         const std::vector<ProblemFile>& files = lsp_.problems();
-        const std::vector<ProblemRow> pr = problem_rows(build_groups(), bp, files, s.problem_open);
+        const std::vector<ProblemRow> pr = problem_rows(build_groups(), bp, files, s.problem_open, {&s.problem_chain_open, s.problems_merged});
         const u32 i = s.problem_top + static_cast<u32>(std::max(0, row - static_cast<int>(kHeadRows)));
         if (row >= static_cast<int>(kHeadRows) && i < pr.size()) {
             ProblemRow r = pr[i];
@@ -1687,6 +1828,10 @@ bool App::panel_mouse_down(const SDL_MouseButtonEvent& b) {
                 if (!s.problem_open.erase(key)) s.problem_open.insert(key);
                 s.problem = problem;
                 s.problem_note = -1;
+            } else if (r.kind == ProblemRow::kMore) {  // a chain shut: open
+                s.problem = r.index;
+                s.problem_note = static_cast<i32>(r.sub);
+                s.problem_chain_open.insert(problem_key(bp, files, r.index));
             } else if (r.kind == ProblemRow::kNote) {  // a note: picked, and its place gone to
                 s.problem = r.index;
                 s.problem_note = static_cast<i32>(r.sub);
@@ -1850,7 +1995,7 @@ bool App::panel_wheel(const SDL_MouseWheelEvent& w) {
         s.top = static_cast<u32>(std::clamp<i64>(top, 0, last_top(rows, s.body_rows)));
     } else {
         const i64 top = static_cast<i64>(s.problem_top) - static_cast<i64>(std::lround(w.y * 3));
-        s.problem_top = static_cast<u32>(std::clamp<i64>(top, 0, last_top(problem_rows(build_groups(), build_problems(), lsp_.problems(), s.problem_open).size(), s.body_rows)));
+        s.problem_top = static_cast<u32>(std::clamp<i64>(top, 0, last_top(problem_rows(build_groups(), build_problems(), lsp_.problems(), s.problem_open, {&s.problem_chain_open, s.problems_merged}).size(), s.body_rows)));
     }
     s.touch();
     dirty_ = true;
@@ -2182,7 +2327,7 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
                 if (state && c + 4 < cols) c = words_at(r, c + 1, "\xC2\xB7 " + g.state, g.failed ? ink::kError : ink::kMuted, cols - c - 1);
                 return c;
             };
-            const std::vector<ProblemRow> pr = problem_rows(groups, bp, files, s.problem_open);
+            const std::vector<ProblemRow> pr = problem_rows(groups, bp, files, s.problem_open, {&s.problem_chain_open, s.problems_merged});
             if (groups.empty()) lsp_heading(1);
             else run_heading(1, groups[0]);
             const u32 n = static_cast<u32>(bp.size() + nl);
@@ -2235,7 +2380,7 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
                     const u32 c = p.path.empty() ? 3 : ui_names ? words_at(r, 5, std::to_string(p.line), ink::kMuted, 6) : put(box, font, r, 4, std::to_string(p.line), ink::kMuted);
                     const std::string_view message = std::string_view(p.message).substr(0, p.message.find('\n'));
                     // (Said again and again, every frame: how many times, at the row's end.)
-                    const std::string times = p.count > 1 ? "\xC3\x97" + std::to_string(p.count) : std::string();
+                    const std::string times = (p.count > 1 ? "\xC3\x97" + std::to_string(p.count) : std::string()) + (s.problems_merged ? (p.count > 1 ? " " : "") + build_tag(groups, row.index) : std::string());
                     const u32 tw = times.empty() ? 0 : static_cast<u32>(times.size());  // (× and a space before it: as many cells as its bytes)
                     words_at(r, c + 1, message, ink::kText, cols > c + 1 + tw ? cols - c - 1 - tw : 0);
                     if (tw && cols > tw) words_at(r, cols - tw + 1, times, ink::kMuted, tw - 1);
@@ -2247,6 +2392,9 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
                     if (!place.empty()) c = words_at(r, c, place, ink::kMuted, cols > c ? cols - c : 0) + 1;
                     words_at(r, c, *note.message, place.empty() ? ink::kMuted : ink::kText, cols > c ? cols - c : 0);
                     if (row.index == s.problem && static_cast<i32>(row.sub) == s.problem_note) light_row(box, r, s.focus);
+                } else if (row.kind == ProblemRow::kMore) {
+                    words_at(r, 6, "\xE2\x8B\xAF " + std::to_string(row.more) + " more \"required from\" (Enter shows them)", ink::kMuted, cols > 6 ? cols - 6 : 0);
+                    if (row.index == s.problem && s.problem_note >= static_cast<i32>(row.sub) && s.problem_note < static_cast<i32>(row.sub + row.more)) light_row(box, r, s.focus);
                 } else if (row.kind == ProblemRow::kRun) {
                     run_heading(r, groups[row.index]);
                 } else if (row.kind == ProblemRow::kWhy) {  // (where nothing comes after it, on the rows under it too: the end is often what matters, "cmake is not installed on this Mac")
@@ -2273,7 +2421,10 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
                     else box.put(font, r, 2, letter[sev], kInkDiagnostic + sev, Font::kBold);
                     const u32 c = ui_names ? words_at(r, 5, std::to_string(x.line + 1), ink::kMuted, 6) : put(box, font, r, 4, std::to_string(x.line + 1), ink::kMuted);
                     const std::string_view message = std::string_view(x.message).substr(0, x.message.find('\n'));
-                    words_at(r, c + 1, message, ink::kText, cols > c + 1 ? cols - c - 1 : 0);
+                    const std::string tag = s.problems_merged ? x.source : std::string();
+                    const u32 tw = static_cast<u32>(width_of(tag));
+                    words_at(r, c + 1, message, ink::kText, cols > c + 2 + tw ? cols - c - 2 - tw : 0);
+                    if (tw && cols > tw + 1) words_at(r, cols - tw, tag, ink::kMuted, tw);
                     if (row.index + bp.size() == s.problem && s.problem_note < 0) light_row(box, r, s.focus);
                 }
             }
@@ -2409,6 +2560,26 @@ bool App::panel_hover(int px, int py) {
     s.hover_tab = tab;
     s.touch();
     return true;
+}
+
+}  // namespace blit
+
+namespace blit {
+
+i64 App::problem_picked() const {
+    const Side& s = *side_;
+    if (!s.open || !s.focus || s.tab != kTabProblems || s.problem_note >= 0 || s.problem >= build_problems().size()) return -1;
+    return s.problem;
+}
+
+void App::problems_merge_toggle() {
+    Side& s = *side_;
+    s.problems_merged = !s.problems_merged;
+    s.problem_note = -1;
+    s.touch();
+    panel_show_problems();
+    notify(s.problems_merged ? "Problems: the build's and the language servers' in one list, by file (each tagged with what said it)" : "Problems: by run, then the language servers'");
+    dirty_ = true;
 }
 
 }  // namespace blit

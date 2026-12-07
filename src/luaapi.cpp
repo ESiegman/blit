@@ -2,6 +2,7 @@
 // scripts are run, and why nothing here lets Lua raise an error while one
 // of its variables is alive, is in src/applua.cpp.
 #include "applua.hpp"
+#include "calc.hpp"
 #include "fsio.hpp"
 
 #include <algorithm>
@@ -376,6 +377,31 @@ struct ScriptApi {
         while (a < b && space(text[a])) ++a;
         while (b > a && space(text[b - 1])) --b;
         lua_pushlstring(L, text + a, b - a);
+        return 1;
+    }
+    // blit.calc("0x10 << 2"): the calculator's answer (a number), or nil
+    // and why it cannot be worked out.
+    static int calc(lua_State* L) {
+        CalcValue v;
+        std::string why;
+        if (!calc_eval(luaL_checkstring(L, 1), &v, &why)) {
+            lua_pushnil(L);
+            lua_pushlstring(L, why.data(), why.size());
+            return 2;
+        }
+        if (v.is_float) lua_pushnumber(L, v.f);
+        else lua_pushinteger(L, static_cast<lua_Integer>(v.i));
+        return 1;
+    }
+    // blit.clipboard_history(): what was copied and yanked, newest first
+    // (the texts the clipboard history lists).
+    static int clipboard_history(lua_State* L) {
+        const App& a = app(L);
+        lua_createtable(L, static_cast<int>(a.clip_hist_.size()), 0);
+        for (size_t i = 0; i < a.clip_hist_.size(); ++i) {
+            lua_pushlstring(L, a.clip_hist_[i].text.data(), a.clip_hist_[i].text.size());
+            lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+        }
         return 1;
     }
     // :lua and := : an expression's values shown, or the code run.
@@ -1731,6 +1757,32 @@ struct ScriptApi {
         return 1;
     }
     // blit.build.tasks() -> the Build tab's tasks ({system, name, cmd, cwd, default, kind, long, program, args, adapter, request, before, foreign} each).
+    // blit.build.compile_command(path): the command a C or C++ file is
+    // compiled with (from the compile database; a header's, through its
+    // context): its words, with dir, source (the file it compiles) and
+    // header; nil and why for none.
+    static int build_compile_command(lua_State* L) {
+        App& a = app(L);
+        App::CppCommand c;
+        std::string why;
+        if (!a.cpp_command(full_path(std::string(luaL_checkstring(L, 1))), &c, &why, true)) {
+            lua_pushnil(L);
+            lua_pushstring(L, why.c_str());
+            return 2;
+        }
+        lua_createtable(L, static_cast<int>(c.words.size()), 3);
+        for (size_t i = 0; i < c.words.size(); ++i) {
+            lua_pushstring(L, c.words[i].c_str());
+            lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+        }
+        lua_pushstring(L, c.dir.c_str());
+        lua_setfield(L, -2, "dir");
+        lua_pushstring(L, c.source.c_str());
+        lua_setfield(L, -2, "source");
+        lua_pushboolean(L, c.header);
+        lua_setfield(L, -2, "header");
+        return 1;
+    }
     static int build_list_tasks(lua_State* L) {
         const std::vector<BuildTask> tasks = app(L).build_tasks();
         lua_createtable(L, static_cast<int>(tasks.size()), 0);
@@ -3246,6 +3298,7 @@ const luaL_Reg kTop[] = {
     {"ns", api<ScriptApi::ns>},               {"mark", api<ScriptApi::mark>},            {"clear_marks", api<ScriptApi::clear_marks>},
     {"messages", api<ScriptApi::messages>},   {"reload", api<ScriptApi::reload>},        {"inspect", api<ScriptApi::inspect>},
     {"split", api<ScriptApi::split>},         {"trim", api<ScriptApi::trim>},            {"plug", api<ScriptApi::plug>},
+    {"calc", api<ScriptApi::calc>},           {"clipboard_history", api<ScriptApi::clipboard_history>},
     {"_eval", api<ScriptApi::eval>},          {nullptr, nullptr}};
 const luaL_Reg kUi[] = {{"float", api<ScriptApi::float_open>}, {"set", api<ScriptApi::float_set>},  {"close", api<ScriptApi::float_close>},
                         {"status", api<ScriptApi::status>},    {"select", api<ScriptApi::ui_select>}, {"input", api<ScriptApi::ui_input>},
@@ -3254,7 +3307,7 @@ const luaL_Reg kFs[] = {{"list", api<ScriptApi::fs_list>},   {"exists", api<Scri
                         {"write", api<ScriptApi::fs_write>}, {"mkdir", api<ScriptApi::fs_mkdir>},   {nullptr, nullptr}};
 const luaL_Reg kBuild[] = {{"add", api<ScriptApi::build_add>},           {"remove", api<ScriptApi::build_remove>}, {"systems", api<ScriptApi::build_list_systems>},
                            {"tasks", api<ScriptApi::build_list_tasks>},  {"run", api<ScriptApi::build_run>},       {"matcher", api<ScriptApi::build_matcher>},
-                           {nullptr, nullptr}};
+                           {"compile_command", api<ScriptApi::build_compile_command>}, {nullptr, nullptr}};
 const luaL_Reg kTests[] = {{"add", api<ScriptApi::tests_add>}, {"remove", api<ScriptApi::tests_remove>}, {"runners", api<ScriptApi::tests_runners>}, {nullptr, nullptr}};
 const luaL_Reg kProject[] = {{"add", api<ScriptApi::project_add>}, {"remove", api<ScriptApi::project_remove>}, {nullptr, nullptr}};
 const luaL_Reg kPanel[] = {{"add", api<ScriptApi::panel_add>},         {"set", api<ScriptApi::panel_set>},           {"refresh", api<ScriptApi::panel_refresh>},

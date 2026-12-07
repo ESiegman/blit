@@ -818,6 +818,7 @@ int run_quiet(const std::vector<std::string>& argv) {
     return st;
 }
 
+#if !defined(__APPLE__)  // (a Mac's Finder is told the path itself)
 std::string file_uri(const std::string& path) {
     std::string out = "file://";
     for (const unsigned char c : path) {
@@ -830,6 +831,7 @@ std::string file_uri(const std::string& path) {
     }
     return out;
 }
+#endif
 
 }  // namespace
 
