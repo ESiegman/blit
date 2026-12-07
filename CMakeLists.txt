@@ -745,6 +745,8 @@ if(BLIT_DEV)
     blit_drive_test(wavetab)
     # Simulation runs: Verilator, Icarus and SymbiYosys tasks opening the dump they wrote; the last run's waves on gW.
     blit_drive_test(simrun)
+    # SystemVerilog verification: simulation configurations, regressions, logs, assertions, coverage, UVM, constraints, register maps, X traced back (stand-in simulators).
+    blit_drive_test(sv)
     # The ELF reader and address to source against addr2line (tests/drive/elf.py),
     # and crash dumps in a run's output decoded in place (tests/drive/crash.py).
     blit_drive_test(elf)

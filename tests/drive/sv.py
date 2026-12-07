@@ -1,0 +1,373 @@
+"""SystemVerilog verification (src/appsv.cpp; the parsers' own tests are
+tests/sv_test.cpp): the simulation configurations of .blit/sim.json (the
+active one's file lists, put together, the project's list; choosing
+another; a run of it with a test and a seed, its command line as the
+simulator takes them), regressions (jobs on workers, the dashboard, the
+failures grouped by their first error, a job's log, the failed ones run
+again, two kept runs compared), a simulation's log (coloured, filtered by
+severity and UVM component, a file(line) gone to, two logs compared with
+their times and seeds masked), assertions (listed, and their failures over
+the waves), functional coverage (a report read, a coverpoint's coverage
+after its line, a cross as a matrix), UVM's classes, factory and
+config_db, a class's constraints (and their preview), register maps, and
+an X in the waves traced back to where it starts.
+
+The simulators are stand-ins (tests/fake-sim.sh): `verilator` writes the
+program a real one would build, and that program writes the output the
+test chose for its arguments (a test's name and a seed each their own).
+"""
+
+import os
+import re
+
+INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\n"
+
+
+def J(lines):
+    return " ;; ".join(lines)
+
+
+def setup(t):
+    """The stand-ins in bin/ (the configurations name the folder), a project in p/."""
+    t.env["FAKE_SIM"] = t.path("fake")
+    os.makedirs(t.path("fake"), exist_ok=True)
+    for name in ("verilator", "Vtb"):
+        t.write("bin/" + name, '#!/bin/sh\nexec sh "%s" %s "$@"\n' % (os.path.join(t.here, "fake-sim.sh"), name), 0o755)
+    t.init(INIT)
+    return t.path("p")
+
+
+def run(t, script, *files):
+    p = t.path("p")
+    out = t.once("workdir:%s;frame;%s" % (p, script), *files, size="1600x900", cwd=p)
+    return [l.replace(t.dir, "~") for l in out if not l.startswith("[")]
+
+
+def sample(t, name, text):
+    """A stand-in's output (replay.sh's form: a line each, `@exit N` its status)."""
+    t.write("samples/%s.txt" % name, text)
+    return t.path("samples", name + ".txt")
+
+
+def configs(t, active, extra=""):
+    t.write(
+        "p/.blit/sim.json",
+        """{ "active": "%s", %s
+  "configs": [
+    { "name": "v", "simulator": "verilator", "filelists": ["rtl.f", "tb/tb.f"], "top": "tb", "bin": "%s", "plusargs": ["+V=1"] },
+    { "name": "rtl", "simulator": "icarus", "filelists": ["rtl.f"], "top": "dut" } ] }
+"""
+        % (active, extra, t.path("bin")),
+    )
+
+
+def design(t):
+    t.write("p/rtl.f", "rtl/dut.sv\n")
+    t.write("p/tb/tb.f", "tb/tb.sv\n")
+    t.write("p/rtl/dut.sv", "module dut(input logic clk, output logic q);\n  assign q = clk;\nendmodule\n")
+    t.write("p/tb/tb.sv", "module tb;\n  logic clk, q;\n  dut u_dut(.clk(clk), .q(q));\nendmodule\n")
+
+
+def builds(t):
+    """The fake verilator's build: the program it makes, in the configuration's build folder."""
+    t.write("fake/verilator.files", "%s .blit/sim/v/obj_dir/Vtb\n" % t.path("bin", "Vtb"))
+
+
+def test_configuration_is_the_list(t):
+    # The active configuration's two lists, put together, are the project's
+    # list: the hierarchy has the testbench's top over the design's module.
+    setup(t)
+    design(t)
+    configs(t, "v")
+    got = run(t, "command:Show the design hierarchy;frame;finddump", t.path("p/rtl/dut.sv"))
+    t.check("both lists: tb over dut", got[-1], "pick [] 2 : >▾ tb     u_dut : dut")
+    t.check("written flat for the tools", open(t.path("p/.blit/sim/v/files.f")).read(), "%s\n%s\n" % (t.path("p/rtl/dut.sv"), t.path("p/tb/tb.sv")))
+    # Another chosen: its list alone (rtl.f), and the choice written back.
+    got = run(t, "command:Choose the simulation configuration…;frame;key:down;key:return;frame;command:Show the design hierarchy;frame;finddump", t.path("p/rtl/dut.sv"))
+    t.check("the other: its list alone", got[-1], "pick [] 1 : >  dut")
+    t.check("chosen, kept", '"active": "rtl"' in open(t.path("p/.blit/sim.json")).read(), True)
+
+
+def test_run_with_a_test_and_a_seed(t):
+    # "Run the simulation…" builds with the configuration's simulator (its
+    # bin ahead of the PATH) and runs it with the test and the seed as
+    # Verilator takes them; its log kept, and the assertions it says failed.
+    setup(t)
+    design(t)
+    configs(t, "v")
+    builds(t)
+    ok = sample(t, "asserts", "[50] %Error: tb.sv:3: Assertion failed in TOP.tb.a_q: q stuck\n[90] %Error: tb.sv:3: Assertion failed in TOP.tb.a_q: q stuck\n- tb.sv:9: Verilog $finish\n@exit 1\n")
+    t.write("fake/Vtb.case", "*+verilator+seed+7*+V=1*+UVM_TESTNAME=smoke* %s\n" % ok)
+    got = run(t, "command:Run the simulation…;frame;text:smoke 7;key:return;buildwait;frame;command:Show the assertions;frame;svdump")
+    t.check("its log kept", "Assertion failed in TOP.tb.a_q" in open(t.path("p/.blit/sim/v/last.log")).read(), True)
+    t.check("the assertions", got[-1], "Assertions | Assertions in v smoke seed 7 · 1 named, 1 failed | Enter its source · t its first failure in the waves |  tb.a_q 2 failed first at 50 tb.sv:3 q stuck")
+
+
+REGRESS = """name: nightly
+workers: 2
+seeds: [1, 2]
+tests:
+  - smoke
+  - name: stress
+    plusargs: [+BURST=4]
+"""
+
+
+def regress_samples(t):
+    passed = sample(t, "pass", "UVM_INFO tb.sv(10) @ 0: reporter [RNTST] Running test\n--- UVM Report Summary ---\nUVM_ERROR :    0\nUVM_FATAL :    0\n")
+    bad1 = sample(t, "bad1", "UVM_ERROR tb/scb.sv(40) @ 1250: uvm_test_top.env.scb [MISMATCH] exp 0x1f got 0x2e\nUVM_ERROR :    1\nUVM_FATAL :    0\n")
+    bad2 = sample(t, "bad2", "UVM_ERROR tb/scb.sv(40) @ 990: uvm_test_top.env.scb [MISMATCH] exp 0x03 got 0x07\nUVM_ERROR :    1\nUVM_FATAL :    0\n")
+    t.write("fake/Vtb.case", "*seed+1*BURST=4* %s\n*seed+2*BURST=4* %s\n* %s\n" % (bad1, bad2, passed))
+
+
+def test_regression(t):
+    # Two tests by two seeds on two workers, compiled once; the failures
+    # grouped by their first error, numbers masked; a job's log; the failed
+    # ones again, exactly; the two kept runs compared.
+    setup(t)
+    design(t)
+    configs(t, "v")
+    builds(t)
+    regress_samples(t)
+    t.write("p/regress.yaml", REGRESS)
+    got = run(t, "command:Run a regression…;frame;key:return;svwait;frame;svdump")
+    dash = got[-1]
+    t.check("its counts", "4 jobs: 2 passed, 2 failed" in dash, True)
+    t.check("one cause for both", "| Failures by first error (1) |  2 UVM_ERROR [MISMATCH] exp <h> got <h> stress.1.v, stress.2.v |" in dash, True)
+    t.check("each job", re.findall(r"(passed|failed) (\S+)", dash.split("| Jobs |")[1]), [("passed", "smoke.1.v"), ("passed", "smoke.2.v"), ("failed", "stress.1.v"), ("failed", "stress.2.v")])
+    logs = sorted(os.listdir(t.path("p/.blit/regress")))
+    t.check("kept: the run and its logs", len([l for l in logs if l.endswith(".json")]), 1)
+    # Enter on a job: its log; R: the failed ones again.
+    got = run(t, "command:Show a kept regression run…;frame;key:return;frame;vim:11G;key:return;frame;svdump")
+    t.check("a job's log", got[-1].startswith("Log: stress.1.v |") and "[MISMATCH] exp 0x1f got 0x2e" in got[-1], True)
+    got = run(t, "command:Show a kept regression run…;frame;key:return;frame;key:shift+r;svwait;frame;svdump")
+    t.check("the failed ones again", "Regression nightly (failed again)" in got[-1] and "2 jobs: 0 passed, 2 failed" in got[-1], True)
+    # Fixed now: compared with the first run.
+    t.write("fake/Vtb.case", "* %s\n" % t.path("samples", "pass.txt"))
+    got = run(t, "command:Run a regression…;frame;key:return;svwait;frame;key:c;frame;text:nightly;key:return;frame;svdump")
+    t.check("compared", "Passing now, failed then (2) |  stress.1.v |  stress.2.v" in got[-1], True)
+
+
+def test_regression_compile_fails(t):
+    # A configuration that does not compile: its jobs fail with the compile's first error, and run not.
+    setup(t)
+    design(t)
+    configs(t, "v")
+    t.write("fake/verilator.out", sample(t, "nobuild", "%Error: rtl/dut.sv:2:3: syntax error, unexpected assign\n@exit 1\n") + "\n")
+    t.write("p/regress.yaml", "tests: [smoke]\nseeds: [5]\n")
+    got = run(t, "command:Run a regression…;frame;key:return;svwait;frame;svdump")
+    t.check("the compile's error", "failed smoke.5.v" in got[-1] and "the compile failed: %Error: rtl/dut.sv:2:3: syntax error" in got[-1], True)
+
+
+LOG = """UVM_INFO tb/top.sv(12) @ 0: reporter [RNTST] Running test base_test...
+UVM_INFO tb/env.sv(30) @ 100: uvm_test_top.env.agent [CFG] agent ready, seed=4242
+UVM_WARNING tb/env.sv(44) @ 200: uvm_test_top.env.scb [SLOW] queue at 12
+UVM_ERROR tb/scb.sv(40) @ 1250: uvm_test_top.env.scb [MISMATCH] exp 0x1f got 0x2e
+plain text from $display
+--- UVM Report Summary ---
+UVM_ERROR :    1
+"""
+
+
+def test_log(t):
+    # A log: severities, filtered, a component; Enter on a line goes to its source.
+    setup(t)
+    t.write("p/tb/scb.sv", "\n" * 39 + "    `uvm_error(\"MISMATCH\", ...)\n")
+    t.write("p/sim.log", LOG)
+    got = run(t, "command:Open a simulation log…;frame;key:return;frame;svdump;key:v;key:v;frame;svdump;key:shift+f;key:c;frame;text:agent;key:return;frame;svdump")
+    t.check("whole", got[-3].count(" | "), 9)
+    t.check("warnings and worse", got[-2].split(" | ")[3:], ["UVM_WARNING tb/env.sv(44) @ 200: uvm_test_top.env.scb [SLOW] queue at 12", "UVM_ERROR tb/scb.sv(40) @ 1250: uvm_test_top.env.scb [MISMATCH] exp 0x1f got 0x2e", "UVM_ERROR : 1"])
+    t.check("one component", got[-1].split(" | ")[3:], ["UVM_INFO tb/env.sv(30) @ 100: uvm_test_top.env.agent [CFG] agent ready, seed=4242"])
+    got = run(t, "command:Open a simulation log…;frame;key:return;frame;vim:6G;key:return;frame;tabsdump;vimdump")
+    t.check("Enter: its file(line)", "scb.sv" in got[-2] and "uvm_error" in got[-1], True)
+
+
+def test_log_compared(t):
+    # Two runs' logs compared with their times and seeds masked: only what differs otherwise.
+    setup(t)
+    t.write("p/a.log", "UVM_INFO @ 100: x [A] seed=1 started\nUVM_INFO @ 200: x [B] sent 4\n")
+    t.write("p/b.log", "UVM_INFO @ 150: x [A] seed=99 started\nUVM_INFO @ 260: x [B] sent 5\n")
+    got = run(t, "command:Open a simulation log…;frame;text:a.log;key:return;frame;key:d;frame;text:b.log;key:return;hexdiffwait;frame;hexdiffdump")
+    t.check("one line differs (the count sent), not the first (its time and seed)", got[-1].split(" | ")[0], "1 change")
+
+
+VCD = """$timescale 1ns $end
+$scope module tb $end
+$var wire 1 ! clk $end
+$upscope $end
+$enddefinitions $end
+#0
+0!
+#50
+1!
+#100
+0!
+#150
+1!
+"""
+
+
+def test_assertions_over_the_waves(t):
+    setup(t)
+    t.write("p/w.vcd", VCD)
+    t.write("p/run.log", "[50] %Error: tb.sv:3: Assertion failed in TOP.tb.a_q: q stuck\n[100] %Error: tb.sv:3: Assertion failed in TOP.tb.a_q: q stuck\n")
+    got = run(t, "wavewait;command:Open a simulation log…;frame;text:run.log;key:return;frame;key:a;frame;svdump;key:t;frame;wavewait;wavedump", t.path("p/w.vcd"))
+    t.check("listed", "tb.a_q 2 failed first at 50" in got[-3], True)
+    t.check("t: its first failure", got[-2].split(",")[1], " cursor 50 ns")
+    got = run(t, "wavewait;command:Open a simulation log…;frame;text:run.log;key:return;frame;key:a;frame;key:cmd+1;frame;wavedump", t.path("p/w.vcd"))
+    t.check("over the waves", "assertions failed a_q@50 ns a_q@100 ns" in J(got), True)
+
+
+COV_SV = """class cov_c;
+  covergroup cg_alu;
+    op: coverpoint op_q { bins add = {0}; bins sub = {1}; }
+    size: coverpoint size_q;
+    op_x_size: cross op, size;
+  endgroup
+endclass
+"""
+
+COV_TXT = """Covergroup type: cg_alu
+  Coverpoint op
+    bin add 4 1
+    bin sub 0 1
+  Coverpoint size
+    bin small 3 1
+    bin big 2 1
+  Cross op_x_size
+    bin <add,small> 3 1
+    bin <add,big> 0 1
+    bin <sub,small> 1 1
+"""
+
+
+def test_coverage(t):
+    setup(t)
+    t.write("p/tb/cov.sv", COV_SV)
+    t.write("p/tb/files.f", "")
+    t.write("p/cov_report.txt", COV_TXT)
+    got = run(t, "command:Load functional coverage…;frame;key:return;frame;svdump")
+    t.check("read", got[-1].split(" | ")[:5], ["Coverage: cov_report.txt", "Functional coverage 71.4% · 5 of 7 bins · cov_report.txt", "Enter the coverpoint in the source · x a cross as a matrix", "", " 71.4% cg_alu 5/7"])
+    got = run(t, "command:Load functional coverage…;frame;key:return;frame;vim:G;key:x;frame;svdump")
+    t.check("a cross", got[-1].split(" | ")[4:], [" small big", "add 3 0", "sub 1 ·"])
+    got = run(t, "command:Load functional coverage…;frame;key:return;frame;key:cmd+1;frame;frame;svdump", t.path("p/tb/cov.sv"))
+    t.check("after the lines", got[-1], "notes | 3: 50% 1/2 · sub 0 | 4: 100% 2/2 | 5: 67% 2/3 · <add,big> 0")
+
+
+UVM_TB = """package env_pkg;
+class item extends uvm_sequence_item;
+  rand bit [7:0] addr;
+  rand int len;
+  constraint c_lo { addr < 16; }
+  constraint c_hi { addr >= 32; }
+  constraint c_len { len inside {[1:8]}; }
+endclass
+class drv extends uvm_driver #(item);
+  virtual bus_if vif;
+  function void build_phase(uvm_phase phase);
+    void'(uvm_config_db#(virtual bus_if)::get(this, "", "vif", vif));
+  endfunction
+endclass
+class fast_drv extends drv;
+endclass
+class agent extends uvm_agent;
+  drv d;
+  function void build_phase(uvm_phase phase);
+    d = drv::type_id::create("d", this);
+  endfunction
+endclass
+class test extends uvm_test;
+  agent a;
+  function void build_phase(uvm_phase phase);
+    drv::type_id::set_type_override(fast_drv::get_type());
+    uvm_config_db#(virtual bus_if)::set(this, "a.d", "vif", top.bus);
+    a = agent::type_id::create("a", this);
+  endfunction
+endclass
+endpackage
+"""
+
+
+def test_uvm(t):
+    setup(t)
+    t.write("p/tb/env.sv", UVM_TB)
+    got = run(t, "command:Show the UVM class hierarchy;frame;svdump;command:Show the UVM factory overrides;frame;svdump;command:Trace uvm_config_db's sets and gets;frame;svdump")
+    t.check("classes", got[-3].split(" | ")[2:6], [" uvm_agent", " agent env.sv:17", " uvm_driver", " drv env.sv:9"])
+    t.check("the factory", " type drv → fast_drv in test, env.sv:26" in got[-2] and "a agent in test" in got[-2] and "d drv (made as fast_drv) in agent" in got[-2], True)
+    t.check("config_db", 'get "vif" #(virtual bus_if) in drv env.sv:12 | set by test "a.d" this, top.bus env.sv:27' in re.sub(r"\s+", " ", got[-1]), True)
+
+
+def test_constraints(t):
+    # The class at the cursor: its variables, its blocks, the bounds that
+    # cannot both hold; a preview by the simulator (the stand-in prints the
+    # samples a real one would).
+    setup(t)
+    t.write("p/tb/env.sv", UVM_TB)
+    configs(t, "v")
+    t.write("p/rtl.f", "")
+    t.write("p/tb/tb.f", "tb/env.sv\n")
+    t.write("fake/verilator.files", "%s .blit/sim/rand-v/obj_dir/Vblit_rand_preview\n" % t.path("bin", "Vtb"))
+    t.write("fake/Vtb.out", sample(t, "rand", "BLIT_RAND 0 addr=3 len=4\nBLIT_RAND 1 addr=9 len=1\nBLIT_RAND_FAIL 2\n") + "\n")
+    got = run(t, "vim:4G;command:Show the constraints of the class at the cursor;frame;svdump;key:p;svwait;frame;svdump", t.path("p/tb/env.sv"))
+    got = [re.sub(r"\s+", " ", l) for l in got]
+    t.check("its blocks", "c_lo addr < 16; on addr" in got[-2] and "These cannot all hold | addr: c_lo says <= 15, c_hi says >= 32" in got[-2], True)
+    t.check("samples", got[-1].endswith("Samples (2, 1 randomize() calls failed) | addr len | 3 4 | 9 1"), True)
+    test = open(t.path("p/.blit/sim/rand-v/blit_rand_preview.sv")).read()
+    t.check("the test made", "import env_pkg::*;" in test and "obj.addr, obj.len" in test, True)
+
+
+RDL = """addrmap uart {
+  reg { field { sw = rw; } en[0:0] = 1; field { sw = r; } busy[1:1]; } ctrl @ 0x0;
+  reg { field { onwrite = woclr; } irq[7:0] = 0; } status @ 0x4;
+};
+"""
+
+
+def test_registers(t):
+    setup(t)
+    t.write("p/uart.rdl", RDL)
+    # (s writes the package and opens it; the header from the command search)
+    got = run(t, "command:Open a register map…;frame;key:return;frame;svdump;key:s;frame;command:Write the register map as a C header;frame")
+    dump = re.sub(r"\s+", " ", [l for l in got if l.startswith("Registers")][0])
+    t.check("its registers", " 0x00000000 ctrl RW reset 0x00000001 | [0] en RW reset 0x1 | [1] busy RO no reset | 0x00000004 status W1C reset 0x00000000 | [7:0] irq W1C reset 0x00" in dump, True)
+    t.check("a package", "class uart_status_reg extends uvm_reg;" in open(t.path("p/uart_ral_pkg.sv")).read(), True)
+    t.check("a header", "#define UART_STATUS_IRQ_MASK" in open(t.path("p/uart_regs.h")).read(), True)
+
+
+X_VCD = """$timescale 1ns $end
+$scope module tb $end
+$var wire 4 ! y [3:0] $end
+$var wire 4 " a [3:0] $end
+$scope module u $end
+$var wire 4 # y [3:0] $end
+$var wire 4 $ q [3:0] $end
+$var wire 4 % a [3:0] $end
+$var wire 4 & s [3:0] $end
+$upscope $end
+$upscope $end
+$enddefinitions $end
+#0
+bxxxx !
+b0011 "
+bxxxx #
+bxxxx $
+b0011 %
+bxx00 &
+#10
+b0011 &
+"""
+
+X_TB = "module tb;\n  logic [3:0] a;\n  logic [3:0] y;\n  dut u(.a(a), .y(y));\nendmodule\n"
+X_DUT = "module dut(input logic [3:0] a, output logic [3:0] y);\n  logic [3:0] q;\n  logic [3:0] s;\n  always_comb q = a + s;\n  assign y = q;\nendmodule\n"
+
+
+def test_x_traced_back(t):
+    setup(t)
+    t.write("p/files.f", "tb.sv\ndut.sv\n")
+    t.write("p/tb.sv", X_TB)
+    t.write("p/dut.sv", X_DUT)
+    t.write("p/x.vcd", X_VCD)
+    got = run(t, "wavewait;key:j;frame;command:Trace the X at the waves' cursor back;frame;svdump", t.path("p/x.vcd"))
+    t.check("the chain to s, which nothing assigns",
+            re.sub(r"\s+", " ", got[-1]),
+            "Where the X comes from | From tb.y · at the waves' cursor, each step the signal its driver reads that is X or Z too | | tb.y xxxx tb.sv:4 dut u(.a(a), .y(y)); | tb.u.y xxxx dut.sv:5 assign y = q; | tb.u.q xxxx dut.sv:4 always_comb q = a + s; | ▶ tb.u.s xx00 dut.sv:3 logic [3:0] s; | nothing in the sources assigns it")
