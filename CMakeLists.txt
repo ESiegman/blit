@@ -643,6 +643,8 @@ if(BLIT_DEV)
     # (The longest suites, about 5 minutes each on GitHub's machines, in two
     # parts that run at once: lsp, remote, keys, debug.)
     blit_drive_test(lsp PARTS 2)
+    # C and C++ around the build: one file compiled, the compiler's output read closely, macros, layouts, includes, CMake, Conan and vcpkg, ELF files.
+    blit_drive_test(cxx)
     blit_drive_test(look)
     # The file tree and the disk: watched, rows chosen, trashed, dragged into folders.
     blit_drive_test(tree)
