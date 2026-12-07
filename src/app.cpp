@@ -1052,6 +1052,7 @@ void App::open_setting(const std::string& key) {
 }
 
 bool App::save() {
+    if (share_save(*pane_->doc)) return true;  // a shared file's copy: the host saves it (appshare.cpp)
     if (pane_->doc->dired) return dired_apply(*pane_->doc);  // (a folder's tab: what its edit asks, done)
     if (pane_->doc->results && !pane_->doc->read_only) return results_save(*pane_->doc);  // a results tab edited in place: its lines to their files (appresults.cpp)
     if (pane_->doc->read_only) return false;  // a diff is not a file
@@ -1215,7 +1216,7 @@ void App::request_quit() {
     std::vector<std::string> names;  // of the files with changes, in the order of their tabs
     Pane* first_pane = nullptr;
     size_t first = 0;
-    auto unsaved_doc = [&](const Doc& d) { return d.ed.modified() && !remote_saving_all(d) && !scratch_kept(d) && !d.rebase; };  // (a scratch tab is kept, a rebase's to-do not saved: nothing to ask)
+    auto unsaved_doc = [&](const Doc& d) { return d.ed.modified() && !remote_saving_all(d) && !scratch_kept(d) && !d.rebase && !share_owned(d); };  // (a scratch tab is kept, a rebase's to-do not saved: nothing to ask)
     for (size_t k = panes_.size(); k-- > 0;)
         for (size_t i = panes_[k]->docs.size(); i-- > 0;)
             if (unsaved_doc(*panes_[k]->docs[i])) ++unsaved, first_pane = panes_[k].get(), first = i;
@@ -1856,6 +1857,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     git_note(fd);
     vim_marks(fd);
     caret_marks(fd);  // the other carets, and what each has selected
+    share_marks(fd);  // the others in a shared session: their cursors, selections and names
     snippet_marks(fd);  // a snippet's stops still to come
     asm_marks(fd);      // the lines of a file and of its assembly that go together
     nb_marks(fd);       // a notebook's saved outputs
@@ -2419,6 +2421,7 @@ void App::handle_event(const SDL_Event& e) {
             }
             if (e.user.code == static_cast<Sint32>(Wake::kTerm)) {  // a terminal's program has written something, or ended
                 term_sync();
+                share_tick();  // (a terminal shown to a shared session's guests: sent again)
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kDebug)) {  // the debugger has said something
@@ -2523,6 +2526,10 @@ void App::handle_event(const SDL_Event& e) {
             }
             if (e.user.code == static_cast<Sint32>(Wake::kSerialPorts)) {  // the serial ports have been listed ("Open a serial port")
                 serial_sync();
+                break;
+            }
+            if (e.user.code == static_cast<Sint32>(Wake::kShare)) {  // a shared session has news (appshare.cpp)
+                share_sync();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kForward)) {  // a port on another machine reached here has something to say (appforward.cpp)

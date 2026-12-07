@@ -2489,6 +2489,43 @@ private:
     void forward_rows();          // the picker's rows for what is typed
     bool forward_settled() const;  // (the tests: each -R port listening there, or failed)
     std::string forward_dump();  // (the tests: each port reached, and its connections now)
+    // Two blits editing the same files (appshare.cpp, share.hpp): "Share
+    // this session…" listens (only then, and only until sharing stops)
+    // behind a one-time token, "Join a shared session…" connects with the
+    // join string; the host's files are the guests' tabs, edits go both
+    // ways through the host, each one's cursor is drawn in the others'
+    // views, and one can follow another.
+    struct ShareUi;
+    struct ShareListen;
+    std::shared_ptr<ShareUi> share_;  // (made the first time)
+    struct ShareHow {
+        u16 port = 0;
+        bool lan = false, unix_socket = false;
+        std::string ssh;  // a host: its loopback reaches the listener here (through blit's agent there)
+    };
+    void share_pick();
+    bool share_start(const ShareHow& how);
+    void share_join_pick();
+    bool share_join(const std::string& join);
+    void share_stop();
+    void share_follow_pick();
+    void share_follow(const std::string& name);  // ("": no longer)
+    void share_term();     // the terminal in front shown to the guests, read only (or no longer)
+    void share_copy_join();
+    std::string share_join_string() const;  // (the host's; "" while not known)
+    void share_sync();     // (Wake::kShare: guests come, messages, links gone)
+    void share_tick();     // (each turn: what changed here sent, the files shared now)
+    void share_follow_step();  // (between frames: the view taken to the one followed)
+    void share_marks(FrameDesc& fd);  // the others' cursors and selections, with their names
+    void share_edited(u64 doc, const TextEdit& e);
+    bool share_save(Doc& d);           // a guest's copy saved: the host asked to save it
+    bool share_owned(const Doc& d) const;  // a guest's copy of a host's file (its saving is the host's)
+    std::string share_word() const;    // (the status bar's)
+    std::string share_dump();          // (the tests: who, what files, where each is)
+    std::string share_file_text(const std::string& name);  // (the tests: a shared file's text here)
+    bool share_settled(const std::string& want);
+    void share_hold(bool on);
+    void share_state(std::string* role, std::string* join, std::string* host, std::vector<std::string>* peers, std::vector<std::string>* files) const;  // (blit.share.state)  // (the tests: messages left waiting, to make edits concurrent)
     // A board's RTT channels and semihosting output as tabs (apprtt.cpp,
     // rtt.hpp): planned for its preset, served with its debug session (the
     // plan made again as it starts) or by its tool alone ("Open the board's
@@ -3143,6 +3180,7 @@ private:
     void build_when_ready(std::function<void()> go);
     bool build_waiting() const;  // (something waits for the folder's tasks to be read)
     int build_wait_ms() const;
+    void script_user_event(const std::string& pattern, const std::string& name);  // a User event of blit's own, its data a name
     void script_build_event(bool done, const std::string& name, const std::string& kind, const std::string& command, int status, u32 errors, u32 warnings, bool stopped, double seconds);
     void build_older(int seconds);
     bool front_ = true;  // the window is in front (its focus events say)

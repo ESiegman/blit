@@ -449,6 +449,10 @@ endif()
 # A TCP port on another machine reached as one here, through the agent run
 # as a pump there (src/forward.cpp, appforward.cpp).
 target_sources(blit PRIVATE src/forward.cpp src/appforward.cpp)
+# Two blits editing the same files: the listener, the links and the
+# transforms of concurrent edits (src/share.cpp), and the app's side
+# (appshare.cpp).
+target_sources(blit PRIVATE src/share.cpp src/appshare.cpp)
 # Flashing the board and programming an FPGA, and the Boards view.
 target_sources(blit PRIVATE src/flash.cpp src/appflash.cpp src/boards.cpp src/boarddebug.cpp src/appcapture.cpp src/buildsdk.cpp src/appfirmware.cpp)
 # Crash dumps in a run's output, decoded against its ELF.
@@ -773,6 +777,7 @@ if(BLIT_DEV)
     blit_drive_test(cubemx)
     # Device actions without a session: erase, reset, option bytes and eFuses, what cannot be undone refused.
     blit_drive_test(actions)
+    blit_drive_test(share)
     # Every suite sees the dark appearance, whatever the machine is set to
     # (GitHub's machines are light), and the cell macOS's own font has at
     # 13 pt (16 x 31 pixels at twice the density), whatever fonts the

@@ -1373,6 +1373,16 @@ void App::script_build_event(bool done, const std::string& name, const std::stri
     script_->queue.push_back(std::move(q));
 }
 
+// A User event of blit's own (ShareJoined, ShareLeft, ShareEnded: appshare.cpp),
+// its data a name (who, or why it ended).
+void App::script_user_event(const std::string& pattern, const std::string& name) {
+    if (!script_ || !(script_->mask & bit(kEvUser))) return;
+    using Field = ScriptUi::Queued::Field;
+    ScriptUi::Queued q{kEvUser, pane_->doc->id, pane_->doc->ed.path, pattern, {}};
+    q.data = {Field{"name", name, 0, 's'}};
+    script_->queue.push_back(std::move(q));
+}
+
 void App::script_focus(bool gained) {
     if (!script_ || !script_->L) {
         if (gained && kind_of(init_path_)) script_restart();  // (an init.lua made since blit started)

@@ -257,6 +257,8 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
     mix(py_gen_);  // (the project's Python, named for a Python file)
     const std::string job = jobs_word();  // (the latest batch job still in the queue)
     mix(std::hash<std::string>{}(job));
+    const std::string shared = share_word();  // (a shared session: sharing, and how many guests; or joined)
+    mix(std::hash<std::string>{}(shared));
     const std::string gpu = gpu_word();  // (gpu.status: the GPU's busy and VRAM while a run or a debugging session is live)
     mix(std::hash<std::string>{}(gpu));
     const std::string focus = debug_gpu_focus();  // (stopped in a GPU wave: which, and its lane)
@@ -511,6 +513,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
             add_plugins();
             if (!job.empty()) u.right.push_back({job, ink::kText, kNone, 2, 3});
             if (!gpu.empty()) u.right.push_back({gpu, ink::kText, kNone, 2, 3});
+            if (!shared.empty()) u.right.push_back({shared, ink::kAccent, kNone, 2, 3});
             if (!focus.empty()) u.right.push_back({focus, ink::kAccent, kNone, 2, 3});
             // The problems: the language server's in the open file, and the
             // last build's across files. One both found (in the file, on the

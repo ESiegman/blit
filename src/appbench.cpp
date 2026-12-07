@@ -23,6 +23,7 @@
 #include "texdata.hpp"
 #include "engine.hpp"
 #include "forward.hpp"
+#include "share.hpp"
 #include "fsio.hpp"
 #include "notify.hpp"
 #include "profile.hpp"
@@ -709,6 +710,10 @@ int App::run_bench() {
 //   folddump               print what is folded in the file in front (header-last, from 1) and its first rows' lines
 //   stickydump             print the lines pinned at the top of the split in front (from 1), or none
 //   tabsdump               print what the tabs of the split in front say, " | " between them
+//   share[:HOW]            share this session (port=N, unix, lan, ssh=HOST) and print the join string; sharejoin:JOIN
+//                          joins one; sharestop; sharewait[:TEXT] waits for sharedump to say it; sharedump; sharetext:NAME;
+//                          sharetextwait:NAME|TEXT; sharefollow[:NAME]; shareterm; sharehold:1/0; sharejoinstr; shareot:N
+//                          (the transforms checked at random)
 //   crumbsdump             print the breadcrumbs under the split in front's tabs, " > " between them
 //   coveragedump           print the lines the last run with coverage ran and missed in the file in front, and each file's share
 //   testdump               print the project's tests by group (+ passed, x failed, - skipped, . not run), once found and run
@@ -2159,6 +2164,40 @@ void App::run_script(const char* script) {
             std::string out;
             for (const ListeningPort& p : listening_ports(text)) out += (out.empty() ? "" : " | ") + std::to_string(p.port) + " " + p.where + (p.program.empty() ? "" : " " + p.program);
             std::fprintf(stderr, "%s\n", out.empty() ? "none" : out.c_str());
+        } else if (verb == "share") {  // share[:port=N|unix|lan|ssh=HOST], this session shared; print the join string
+            ShareHow how;
+            if (arg.starts_with("port=")) how.port = static_cast<u16>(std::atoi(arg.c_str() + 5));
+            how.unix_socket = arg == "unix";
+            how.lan = arg == "lan";
+            if (arg.starts_with("ssh=")) how.ssh = arg.substr(4);
+            if (share_start(how)) std::fprintf(stderr, "share: %s\n", share_join_string().c_str());
+        } else if (verb == "sharejoin") {  // sharejoin:JOIN, a shared session joined (sharewait waits for the welcome)
+            share_join(arg);
+        } else if (verb == "sharestop") {  // sharing stopped, or the session left
+            share_stop();
+        } else if (verb == "sharewait") {  // sharewait[:TEXT], sharedump has TEXT in it (!TEXT: not) and no edit of ours waits for the host (10 s at most)
+            if (!settle_until([&] { return share_settled(arg); }, 10'000)) std::fprintf(stderr, "sharewait: not \"%s\": %s\n", arg.c_str(), share_dump().c_str());
+        } else if (verb == "sharedump") {  // the session: who this is, the others and where each is, the files and their versions, who is followed
+            std::fprintf(stderr, "%s\n", share_dump().c_str());
+        } else if (verb == "sharetext") {  // sharetext:NAME, that shared file's text here, its lines joined by "|"
+            std::fprintf(stderr, "%s\n", share_file_text(arg).c_str());
+        } else if (verb == "sharetextwait") {  // sharetextwait:NAME|TEXT, that shared file's text here (sharetext's) has TEXT in it (10 s at most)
+            const size_t bar = arg.find('|');
+            const std::string name = arg.substr(0, bar), want = bar == std::string::npos ? std::string() : arg.substr(bar + 1);
+            if (!settle_until([&] { return share_file_text(name).find(want) != std::string::npos; }, 10'000)) std::fprintf(stderr, "sharetextwait: %s\n", share_file_text(name).c_str());
+        } else if (verb == "sharefollow") {  // sharefollow[:NAME], that one followed (none: no longer)
+            share_follow(arg);
+        } else if (verb == "sharehold") {  // sharehold:1, what comes over the session left waiting (edits made meanwhile are concurrent); sharehold:0 takes it in
+            share_hold(arg == "1");
+        } else if (verb == "shareterm") {  // the terminal in front shown to the guests (or no longer)
+            share_term();
+        } else if (verb == "sharejoinstr") {  // the join string, as the host would give it
+            std::fprintf(stderr, "%s\n", share_join_string().c_str());
+        } else if (verb == "shareot") {  // shareot:N, N cases of concurrent edits transformed (share_selftest), seeds 1 to 5
+            const int n = std::max(1, std::atoi(arg.c_str()));
+            std::string bad;
+            for (u32 seed = 1; seed <= 5 && bad.empty(); ++seed) bad = share_selftest(n, seed);
+            std::fprintf(stderr, "%s\n", bad.empty() ? ("ot: " + std::to_string(5 * n) + " cases converged").c_str() : bad.c_str());
         } else if (verb == "forwarddump") {  // each port reached here: its address, what it reaches, and its connections now (what went wrong with one said first)
             forward_sync();
             std::fprintf(stderr, "%s\n", forward_dump().c_str());
