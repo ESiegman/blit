@@ -23,8 +23,10 @@ def run(t, folder, script, n=1, env=None):
     e = {"BLIT_INIT": t.write("plain.lua", INIT)}
     e.update(env or {})
     cc = shutil.which("g++-16") or shutil.which("g++") or shutil.which("c++") or "c++"
-    # (The compiler's path, and the platform, as every machine has them.)
-    out = [l.replace(t.dir, "~").replace(cc, "CXX").replace(", Linux)", ", OS)").replace(", Darwin)", ", OS)") for l in t.once("workdir:%s;frame;%s" % (folder, script), size="1200x700", env=e)]
+    # (The compiler's path, and the platform, as every machine has them; and
+    # GCC's quotes, which are ‘ ’ in a UTF-8 locale and ' ' in the C one.)
+    out = [l.replace(t.dir, "~").replace(cc, "CXX").replace(", Linux)", ", OS)").replace(", Darwin)", ", OS)").replace("\u2018", "'").replace("\u2019", "'")
+           for l in t.once("workdir:%s;frame;%s" % (folder, script), size="1200x700", env=e)]
     return out[-1] if n == 1 else " / ".join(out[-n:])
 
 
@@ -42,7 +44,7 @@ def project(t, name, files, units, flags=None):
 def test_compile_this_file(t):
     p = project(t, "one", {"a.cpp": "int main() {\n    std::string s = \"x\";\n    return static_cast<int>(s.size());\n}\n"}, ["a.cpp"])
     go = "open:%s/a.cpp;command:Compile this file;buildwait" % p
-    t.check("the file alone, with its own command: its problems", run(t, p, go + ";problemsdump"), "button: ▶  · 2 errors | Compile a.cpp 2 · failed (exit 1) | file a.cpp | >▸E 2:10 ‘string’ is not a member of ‘std’ | E 3:29 ‘s’ was not declared in this scope")
+    t.check("the file alone, with its own command: its problems", run(t, p, go + ";problemsdump"), "button: ▶  · 2 errors | Compile a.cpp 2 · failed (exit 1) | file a.cpp | >▸E 2:10 'string' is not a member of 'std' | E 3:29 's' was not declared in this scope")
     t.check("the command, as run", run(t, p, go + ";clangwait:Compile"), "clang: Compile a.cpp: CXX -std=c++20 -c -fdiagnostics-parseable-fixits -o /dev/null a.cpp | ")
     t.check("the compiler's fix, made", run(t, p, go + ";key:Down;command:Apply the compiler's fix;docdump:3", n=6), '  #include <string> /   int main() { / > |    std::string s = "x"; /       return static_cast<int>(s.size()); /   } /   ')
     t.check("the command shown in a tab", run(t, p, "open:%s/a.cpp;command:Show this file's compile command;docdump" % p), "> |CXX -std=c++20 -c a.cpp -o a.cpp.o")
@@ -69,12 +71,12 @@ int main() {
 def test_chains_and_candidates(t):
     p = project(t, "chain", {"c.cpp": CHAIN, "o.cpp": OVERLOAD}, ["c.cpp", "o.cpp"])
     go = "open:%s/c.cpp;command:Compile this file;buildwait;key:cmd+shift+m;key:Right" % p
-    t.check("a long chain of required from: its first and last, the rest in a row", run(t, p, go + ";problemsdump"), "button: ▶  · 1 error | Compile c.cpp 1 · failed (exit 1) | file c.cpp | >▾E 1:43 request for member ‘nope’ in ‘x’, which is of non-class type ‘int’ |   In instantiation of ‘int f0(T) [with T = int]’ |   ⋯ 5 more |   7:23 required from here")
-    t.check("Enter on that row: the whole chain", run(t, p, go + ";key:Down;key:Down;key:Return;problemsdump"), "button: ▶  · 1 error | Compile c.cpp 1 · failed (exit 1) | file c.cpp | ▾E 1:43 request for member ‘nope’ in ‘x’, which is of non-class type ‘int’ |   In instantiation of ‘int f0(T) [with T = int]’ | >  2:43 required from ‘int f1(T) [with T = int]’ |   3:43 required from ‘int f2(T) [with T = int]’ |   4:43 required from ‘int f3(T) [with T = int]’ |   5:43 required from ‘int f4(T) [with T = int]’ |   6:43 required from ‘int f5(T) [with T = int]’ |   7:23 required from here")
-    t.check("Down goes past the row shut, not into the notes it stands for", run(t, p, go + ";key:Down;key:Down;key:Down;problemsdump"), "button: ▶  · 1 error | Compile c.cpp 1 · failed (exit 1) | file c.cpp | ▾E 1:43 request for member ‘nope’ in ‘x’, which is of non-class type ‘int’ |   In instantiation of ‘int f0(T) [with T = int]’ |   ⋯ 5 more | >  7:23 required from here")
+    t.check("a long chain of required from: its first and last, the rest in a row", run(t, p, go + ";problemsdump"), "button: ▶  · 1 error | Compile c.cpp 1 · failed (exit 1) | file c.cpp | >▾E 1:43 request for member 'nope' in 'x', which is of non-class type 'int' |   In instantiation of 'int f0(T) [with T = int]' |   ⋯ 5 more |   7:23 required from here")
+    t.check("Enter on that row: the whole chain", run(t, p, go + ";key:Down;key:Down;key:Return;problemsdump"), "button: ▶  · 1 error | Compile c.cpp 1 · failed (exit 1) | file c.cpp | ▾E 1:43 request for member 'nope' in 'x', which is of non-class type 'int' |   In instantiation of 'int f0(T) [with T = int]' | >  2:43 required from 'int f1(T) [with T = int]' |   3:43 required from 'int f2(T) [with T = int]' |   4:43 required from 'int f3(T) [with T = int]' |   5:43 required from 'int f4(T) [with T = int]' |   6:43 required from 'int f5(T) [with T = int]' |   7:23 required from here")
+    t.check("Down goes past the row shut, not into the notes it stands for", run(t, p, go + ";key:Down;key:Down;key:Down;problemsdump"), "button: ▶  · 1 error | Compile c.cpp 1 · failed (exit 1) | file c.cpp | ▾E 1:43 request for member 'nope' in 'x', which is of non-class type 'int' |   In instantiation of 'int f0(T) [with T = int]' |   ⋯ 5 more | >  7:23 required from here")
     o = "open:%s/o.cpp;command:Compile this file;buildwait;key:cmd+shift+m" % p
-    t.check("an overload's candidates: its notes", run(t, p, o + ";key:Right;problemsdump"), "button: ▶  · 1 error | Compile o.cpp 1 · failed (exit 1) | file o.cpp | >▾E 5:9 no matching function for call to ‘take(double, int)’ |   there are 2 candidates |   2:6 candidate 1: ‘void take(int)’ |   candidate expects 1 argument, 2 provided |   3:6 candidate 2: ‘void take(const std::string&, int)’ |   3:11 no known conversion for argument 1 from ‘double’ to ‘const std::string&’ {aka ‘const std::string&’}")
-    t.check("as a table: each one's signature, place and why not", run(t, p, o + ";command:Show the overload's candidates;tablewait;tabledump"), "Candidates: no matching function for call to ‘take(double, 2 rows 4 cols tab | cursor 1,1 | cols ## CandidateT WhereT Why notT | rows 1:1,void take(int),o.cpp:2,candidate expects 1 argument, 2 provided 2:2,void take(const std::string&, int),o.cpp:3,no known conversion for argument 1 from ‘double’ to ‘const std::string&’ {aka ‘const std::string&’}")
+    t.check("an overload's candidates: its notes", run(t, p, o + ";key:Right;problemsdump"), "button: ▶  · 1 error | Compile o.cpp 1 · failed (exit 1) | file o.cpp | >▾E 5:9 no matching function for call to 'take(double, int)' |   there are 2 candidates |   2:6 candidate 1: 'void take(int)' |   candidate expects 1 argument, 2 provided |   3:6 candidate 2: 'void take(const std::string&, int)' |   3:11 no known conversion for argument 1 from 'double' to 'const std::string&' {aka 'const std::string&'}")
+    t.check("as a table: each one's signature, place and why not", run(t, p, o + ";command:Show the overload's candidates;tablewait;tabledump"), "Candidates: no matching function for call to 'take(double, i 2 rows 4 cols tab | cursor 1,1 | cols ## CandidateT WhereT Why notT | rows 1:1,void take(int),o.cpp:2,candidate expects 1 argument, 2 provided 2:2,void take(const std::string&, int),o.cpp:3,no known conversion for argument 1 from 'double' to 'const std::string&' {aka 'const std::string&'}")
     t.check("the problem's line in the output it was read from", run(t, p, o + ";command:Show the problem's line in the build output;clangwait:output line"), "clang: output line 1 | ")
 
 
@@ -111,8 +113,8 @@ def test_the_problems_merged(t):
     p = project(t, "merge", {".root": "", "a.cpp": "#error found ERROR\nint main() { return nope; }\n"}, ["a.cpp"])
     go = "open:%s/a.cpp;lspsettle;command:Compile this file;buildwait;diagwait" % p
     env = {"BLIT_INIT": t.write("merge.lua", lua)}
-    t.check("apart: the run's, then the server's", run(t, p, go + ";problemsdump", env=env), "button: ▶  · 2 errors | Compile a.cpp 2 · failed (exit 1) | file a.cpp | >E 1:2 #error found ERROR | E 2:21 ‘nope’ was not declared in this scope |  | Problems 2 | file a.cpp | H 1 text:4d56759044137810 | E 1 found ERROR")
-    t.check("merged: one list by file, each tagged", run(t, p, go + ";command:Merge the build's and the language servers' problems, or keep them apart;problemsdump", env=env), "button: ▶  · 2 errors | Compile a.cpp 2 · failed (exit 1) | file a.cpp | >[Compile a.cpp] E 1:2 #error found ERROR | [c] H 1 text:4d56759044137810 | [Compile a.cpp] E 2:21 ‘nope’ was not declared in this scope")
+    t.check("apart: the run's, then the server's", run(t, p, go + ";problemsdump", env=env), "button: ▶  · 2 errors | Compile a.cpp 2 · failed (exit 1) | file a.cpp | >E 1:2 #error found ERROR | E 2:21 'nope' was not declared in this scope |  | Problems 2 | file a.cpp | H 1 text:4d56759044137810 | E 1 found ERROR")
+    t.check("merged: one list by file, each tagged", run(t, p, go + ";command:Merge the build's and the language servers' problems, or keep them apart;problemsdump", env=env), "button: ▶  · 2 errors | Compile a.cpp 2 · failed (exit 1) | file a.cpp | >[Compile a.cpp] E 1:2 #error found ERROR | [c] H 1 text:4d56759044137810 | [Compile a.cpp] E 2:21 'nope' was not declared in this scope")
 
 
 def test_elf_files(t):

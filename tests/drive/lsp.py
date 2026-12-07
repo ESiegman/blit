@@ -524,8 +524,8 @@ def test_rename_showing_each_edit(t):
     P = t.path("proj")
     edit = right(5) + ";command:Rename the symbol, showing each edit…;lspwait;key:ctrl+U;text:common;key:Return;lspwait"
     t.check("each edit, a hit", got(t, edit + ";resultsdump"), "Rename to common: a.cpp  (2 hits)|>  1: int shared = 1; // ERROR|     \u21b3 \u2192 common|  2  call(1,   2, 3);   |  3: WARN shared  |     \u21b3 \u2192 common||b.py  (1 hit)|  1: shared = 2  # HINT|     \u21b3 \u2192 common||d.cpp  (1 hit)|  1: shared in d, not open|     \u21b3 \u2192 common")
-    t.check("dd drops one", got(t, edit + ";key:ctrl+End;key:Up;key:d;key:d;resultsdump"), "Rename to common: a.cpp  (2 hits)|  1: int shared = 1; // ERROR|     \u21b3 \u2192 common|  2  call(1,   2, 3);   |  3: WARN shared  |     \u21b3 \u2192 common||b.py  (1 hit)|>  1: shared = 2  # HINT|     \u21b3 \u2192 common")
-    run(t, edit + ";key:ctrl+End;key:Up;key:d;key:d;command:Replace in the hits left;lspwait;settle")
+    t.check("dd drops one", got(t, edit + ";key:" + TEXT_END + ";key:Up;key:d;key:d;resultsdump"), "Rename to common: a.cpp  (2 hits)|  1: int shared = 1; // ERROR|     \u21b3 \u2192 common|  2  call(1,   2, 3);   |  3: WARN shared  |     \u21b3 \u2192 common||b.py  (1 hit)|>  1: shared = 2  # HINT|     \u21b3 \u2192 common")
+    run(t, edit + ";key:" + TEXT_END + ";key:Up;key:d;key:d;command:Replace in the hits left;lspwait;settle")
     t.check("those left made", read(P + "/b.py") + read(P + "/d.cpp"), "common = 2  # HINT\nshared in d, not open\n")
 
 

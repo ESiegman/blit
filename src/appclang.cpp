@@ -982,8 +982,16 @@ void App::overload_table_show() {
     }
     auto places = std::make_shared<std::vector<OverloadCandidate>>(cands);
     clang_ui().last_said = std::to_string(cands.size()) + " candidates";
+    // (The title: the message's first line, its first 48 characters, not cut
+    // inside one: GCC's quotes are three bytes each in a UTF-8 locale.)
+    std::string head = p.message.substr(0, p.message.find('\n'));
+    for (size_t at = 0, n = 0; at < head.size(); ++at)
+        if ((static_cast<unsigned char>(head[at]) & 0xC0) != 0x80 && n++ == 48) {
+            head.resize(at);
+            break;
+        }
     table_open_source(
-        "Candidates: " + p.message.substr(0, std::min<size_t>(p.message.find('\n'), 48)),
+        "Candidates: " + head,
         [tsv](std::stop_token stop, std::function<void()>, std::string* why) -> std::unique_ptr<TableSource> {
             return CsvSource::from_bytes(tsv, "candidates.tsv", stop, [](u64, u64) {}, why);
         },
