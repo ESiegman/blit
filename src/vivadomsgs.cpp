@@ -1,11 +1,14 @@
 #include "vivadomsgs.hpp"
 
 #include <algorithm>
+#include <deque>
 
 namespace blit {
 
-const std::vector<VivadoMessage>& vivado_messages() {
-    static const std::vector<VivadoMessage> t = {
+namespace {
+
+std::vector<VivadoMessage>& table() {
+    static std::vector<VivadoMessage> t = {
         {"Synth 8-36", "'x' is not declared", "A name is used that nothing declares where it is used: a typo, a signal declared after it is used, or an include or package not read. Declare it (or read the file that does) before its use."},
         {"Synth 8-87", "always_comb on 'x' did not result in combinational logic", "An always_comb block leaves the variable unassigned on some path, so it holds its value: a latch. Give it a value at the top of the block, or an else and a default for every if and case."},
         {"Synth 8-155", "case statement is not full and has no default", "Some values of the case's expression match no item and there is no default: in combinational logic, what it assigns keeps its value for those, a latch. Add a default."},
@@ -53,6 +56,21 @@ const std::vector<VivadoMessage>& vivado_messages() {
         {"Labtools 27-3165", "End of startup status: LOW", "The FPGA was programmed but did not start (DONE stayed low): a bitstream for another part, or a bad configuration. Check the part matches the board."},
     };
     return t;
+}
+
+}  // namespace
+
+const std::vector<VivadoMessage>& vivado_messages() { return table(); }
+
+void vivado_message_add(const std::string& id, const std::string& says, const std::string& why) {
+    static std::deque<std::string> kept;  // (the texts the table points into: a deque's stay where they are)
+    auto keep = [](const std::string& s) { return kept.emplace_back(s).c_str(); };
+    for (VivadoMessage& m : table())
+        if (id == m.id) {
+            m.says = keep(says), m.why = keep(why);
+            return;
+        }
+    table().push_back({keep(id), keep(says), keep(why)});
 }
 
 const VivadoMessage* vivado_message(std::string_view id) {

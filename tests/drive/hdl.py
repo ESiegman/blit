@@ -1197,6 +1197,10 @@ def test_vivado_messages(t):
     run(t, "workdir:%s;command:Write the hidden messages for Vivado (set_msg_config);frame" % p, cwd=p)
     t.check("the rules as Vivado's", open(p + "/.blit/msg_config.tcl").read().split("\n")[1:],
             ["set_msg_config -id {Synth 8-7080} -suppress", "set_msg_config -id {Synth 8-3331} -string {u_debug} -suppress", "set_msg_config -id {Synth 8-327} -suppress", ""])
+    # init.lua's own: blit.vivado.explain, in the list with the rest.
+    t.init(INIT + 'blit.vivado.explain("Synth 8-9999", "a message of ours", "What our own words say.")\n')
+    got = run(t, "workdir:%s;command:Show Vivado's messages explained;frame;vim:G;frame;docdump:2" % p, cwd=p)
+    t.check("init.lua's explanation listed", "[Synth 8-9999] a message of ours" in got and "What our own words say." in got, True)
 
 
 DEBUG_TOP = """module top (

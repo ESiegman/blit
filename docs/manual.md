@@ -2448,6 +2448,7 @@ front):
 | `blit.serial.decoders()` | the names of the decoders given |
 | `blit.project.add(name, spec)`, `blit.project.remove(name)` | kinds of project for the New project tab; see [New projects](#new-projects) |
 | `blit.tests.add(name, spec)`, `blit.tests.remove(name)`, `blit.tests.runners()` | test runners for the Tests tab; see [HDL tests and formal runs](#hdl-tests-and-formal-runs) |
+| `blit.vivado.explain(id, says, why)`, `blit.vivado.messages()` | a Vivado message explained (or one of blit's said in your words), and those explained: `{["Synth 8-327"] = {says =, why =}}`; see [FPGA build results](#fpga-build-results) |
 | `blit.defer(ms, fn)`, `blit.every(ms, fn)`, `blit.schedule(fn)`, `blit.stop(id)` | timers |
 | `blit.system(argv, opts, on_exit)`, `blit.kill(id)` | a program in the background, on this machine, or with `host` (a host as `ssh://HOST/…` names it) on that one, by blit's agent there; opts: `cwd` (a folder here, or there; one that is not there is said), `stdin`, `env`, `stdout` and `stderr` (functions: output as it comes, a line at a time from a host), `timeout`; on_exit gets `code`, `stdout`, `stderr`. Without on_exit it is waited for and that is returned |
 | `blit.machine(opts)` | one look at this machine, or with `host` at another (by blit's agent there): `cpu` (percent of all its cores since the look before; the first look measures a tenth of a second), `cores` (each one's), `memory` and `swap` (`total`, `used`, and memory's `cached`, in bytes), `load` (1, 5 and 15 minutes), `procs` (how many), and `by_cpu` and `by_mem` (the `most` processes using most of each, 5 unless said: `pid`, `user`, `command`, `cpu`, `rss`) |
@@ -9783,7 +9784,9 @@ what to do about it, then the 45 or so common messages blit explains
 unstandardised ports, a clock on a pin that is not clock-capable, failed
 timing, `get_ports` that matched nothing...). **Show Vivado's messages
 explained** opens that list alone. A message blit does not know is said
-to be not, with its ID to look up.
+to be not, with its ID to look up. init.lua adds its own, or says one of
+blit's its own way: `blit.vivado.explain("Synth 8-7137", "register has
+both set and reset", "Our flops have one or the other: ...")`.
 
 A project hides the messages it does not want to see in
 `.blit/messages.txt`, a rule a line: an ID (`Synth 8-7080`), or an ID and

@@ -21,6 +21,7 @@
 #include "secret.hpp"
 #include "textbox.hpp"
 #include "utf8.hpp"
+#include "vivadomsgs.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -630,7 +631,7 @@ struct ScriptApi {
                                                                    {"tests", kTests},     {"panel", kPanel},     {"toolbar", kToolbar}, {"status", kStatus},
                                                                    {"menu", kMenu},       {"theme", kTheme},     {"plugin", kPlugin},   {"tree", kTree},       {"doc", kDoc},
                                                                    {"complete", kComplete}, {"hover", kHover},   {"layout", kLayout}, {"quickfix", kQuickfix},
-                                                                   {"secret", kSecret}, {"serial", kSerial}};
+                                                                   {"secret", kSecret}, {"serial", kSerial}, {"vivado", kVivado}};
         for (const auto& [name, funcs] : tables) {
             lua_newtable(L);
             luaL_setfuncs(L, funcs, 0);
@@ -1753,6 +1754,25 @@ struct ScriptApi {
         s.test_runners.push_back(std::move(r));
         app(L).tests_changed();
         return 0;
+    }
+    // blit.vivado.explain(id, says, why): a Vivado message explained (vivadomsgs.hpp), or one of blit's said another way.
+    static int vivado_explain(lua_State* L) {
+        if (!is_str(L, 1) || !is_str(L, 2) || !is_str(L, 3)) return fail("blit.vivado.explain: an ID (\"Synth 8-327\"), what the message says, and what it means are wanted");
+        vivado_message_add(std::string(str_at(L, 1)), std::string(str_at(L, 2)), std::string(str_at(L, 3)));
+        return 0;
+    }
+    // blit.vivado.messages() -> {id = {says =, why =}} for every message explained.
+    static int vivado_list(lua_State* L) {
+        lua_newtable(L);
+        for (const VivadoMessage& m : vivado_messages()) {
+            lua_newtable(L);
+            lua_pushstring(L, m.says);
+            lua_setfield(L, -2, "says");
+            lua_pushstring(L, m.why);
+            lua_setfield(L, -2, "why");
+            lua_setfield(L, -2, m.id);
+        }
+        return 1;
     }
     // blit.tests.remove(name): one of init.lua's, or a built-in runner, no longer looked for.
     static int tests_remove(lua_State* L) {
@@ -3383,6 +3403,7 @@ const luaL_Reg kBuild[] = {{"add", api<ScriptApi::build_add>},           {"remov
                            {"compile_command", api<ScriptApi::build_compile_command>}, {nullptr, nullptr}};
 const luaL_Reg kSerial[] = {{"decoder", api<ScriptApi::serial_decoder>}, {"decoders", api<ScriptApi::serial_decoders>}, {nullptr, nullptr}};
 const luaL_Reg kTests[] = {{"add", api<ScriptApi::tests_add>}, {"remove", api<ScriptApi::tests_remove>}, {"runners", api<ScriptApi::tests_runners>}, {nullptr, nullptr}};
+const luaL_Reg kVivado[] = {{"explain", api<ScriptApi::vivado_explain>}, {"messages", api<ScriptApi::vivado_list>}, {nullptr, nullptr}};
 const luaL_Reg kProject[] = {{"add", api<ScriptApi::project_add>}, {"remove", api<ScriptApi::project_remove>}, {nullptr, nullptr}};
 const luaL_Reg kPanel[] = {{"add", api<ScriptApi::panel_add>},         {"set", api<ScriptApi::panel_set>},           {"refresh", api<ScriptApi::panel_refresh>},
                            {"show", api<ScriptApi::panel_show>},       {"hide", api<ScriptApi::panel_hide>},         {"toggle", api<ScriptApi::panel_toggle>},
@@ -3532,7 +3553,7 @@ std::string lua_meta_text() {
     out += "---@class blit\n---@field opt blit.opt The settings (Settings shows each, with what it does)\n---@field g table Your own values, kept while blit runs\n"
            "---@field gpu { engines: table<string, string[]>, insns: table<string, string> }\n";
     const std::pair<const char*, const luaL_Reg*> tables[] = {{"ui", script::kUi}, {"fs", script::kFs}, {"build", script::kBuild}, {"project", script::kProject}, {"tests", script::kTests},
-                                                              {"serial", script::kSerial}};
+                                                              {"serial", script::kSerial}, {"vivado", script::kVivado}};
     for (const auto& [name, funcs] : tables) out += std::string("---@field ") + name + " blit." + name + "\n";
     for (const luaL_Reg* r = script::kTop; r->name; ++r)
         if (r->name[0] != '_') out += std::string("---@field ") + r->name + " fun(...): any\n";
