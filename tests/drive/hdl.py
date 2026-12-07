@@ -1280,3 +1280,30 @@ def test_xdc_and_the_rtl(t):
     t.check("XDC: gd on a port: its declaration in the RTL", re.search(r"top\.sv \|.* Ln 1, Col 24", got.split(" ;; ")[-1]) is not None, True)
     got = run(t, "workdir:%s;frame;vim:Go;text:set_property PACKAGE_PIN W4 [get_ports bt;key:ctrl+space;frame;compdump" % p, p + "/top.xdc", cwd=p)
     t.check("XDC: the top's ports completed", got.split(" ;; ")[-1].startswith("btn"), True)
+
+
+def test_clock_and_ip(t):
+    # "Make a clock (MMCM)…": 100 MHz in, 25 and 148.5 out: the MMCM's
+    # settings within the -1 grade's limits, as a module of its own (added
+    # to the file list) and its instance at the cursor. "Regenerate the
+    # IP": the .xci's part read, Vivado run in batch on .blit/ip.tcl.
+    import json
+
+    t.write("k/top.v", "module top (input wire clk, output wire led);\n\n    assign led = 1'b0;\nendmodule\n")
+    t.write("k/files.f", "top.v\n")
+    t.write("k/ip/fifo/fifo.xci", json.dumps({"schema": "xilinx.com:schema:json_instance:1.0", "ip_inst": {"xci_name": "fifo", "parameters": {"project_parameters": {"PART": [{"value": "xc7a35tcpg236-1"}]}}}}))
+    t.write("bin/vivado", "#!/bin/sh\necho \"vivado $*\"\ncat .blit/ip.tcl\n", 0o755)
+    t.init(INIT + "blit.opt.editor.modal = true\n")
+    p = t.path("k")
+    run(t, "workdir:%s;vim:2G;command:Make a clock (MMCM)…;frame;key:ctrl+u;text:100 -> 25, 148.5;key:Return;frame;vim::w<CR>;frame" % p, p + "/top.v", cwd=p)
+    mod = open(p + "/clk_mmcm.v").read()
+    t.check("the MMCM: the nearest it can (M in eighths, the VCO at 1187.5 of 1200)", [l.strip() for l in mod.splitlines() if re.search(r"DIVCLK|MULT_F|CLKOUT[01]_DIVIDE", l)],
+            [".DIVCLK_DIVIDE(1),", ".CLKFBOUT_MULT_F(11.875),", ".CLKOUT0_DIVIDE_F(47.500),", ".CLKOUT1_DIVIDE(8),"])
+    t.check("what it gives, said first", mod.splitlines()[0], "// clk_mmcm: 100 MHz in; out 25 MHz, 148.4375 MHz (148.5 asked).")
+    t.check("in the file list", open(p + "/files.f").read(), "top.v\nclk_mmcm.v\n")
+    top = open(p + "/top.v").read()
+    t.check("its instance at the cursor, on the top's clock", "    wire clk_25mhz;\n    wire clk_148_4375mhz;\n    wire clk_mmcm_locked;\n    clk_mmcm u_clk_mmcm (\n        .clk_in (clk),\n" in top, True)
+    env = {"PATH": t.path("bin") + ":" + os.environ.get("PATH", "")}
+    got = run(t, "workdir:%s;buildsettle;command:Regenerate the IP (.xci);buildwait;builddump:text" % p, p + "/top.v", cwd=p, env=env)
+    for line in ("vivado -mode batch -nojournal -nolog -source .blit/ip.tcl", "create_project -in_memory -part xc7a35tcpg236-1", "read_ip {ip/fifo/fifo.xci}", "foreach ip $ips { synth_ip $ip }"):
+        t.check("Regenerate the IP: " + line, line in got, True)

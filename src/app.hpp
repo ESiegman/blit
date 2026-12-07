@@ -662,6 +662,8 @@ private:
     void hdl_run_testbench(const std::string& which = {});
     const std::vector<std::pair<u32, std::string>>& hdl_benches(const Doc& d);
     bool hdl_bench_at(const Doc& d, u64 line, std::string* name = nullptr);
+    void fpga_clock_wizard();
+    void fpga_ip_regenerate();
     struct FpgaGenUi;
     std::shared_ptr<FpgaGenUi> fpgagen_;
     // The path map between the sources and the waves (apphdlwave.cpp): a

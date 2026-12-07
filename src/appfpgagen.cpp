@@ -8,8 +8,15 @@
 //     its clock and reset driven, its waves written), and a mark in the
 //     gutter beside each testbench module that runs it ("Run this
 //     testbench"), with Icarus, Verilator or Vivado's xsim, its waves opened
-//     as a simulation's are when it ends.
+//     as a simulation's are when it ends;
+//   - "Make a clock (MMCM)…": a 7-series MMCM's dividers and multiplier
+//     worked out for the frequencies asked for, within the part's limits,
+//     written as a module of its own and an instance of it at the cursor;
+//   - "Regenerate the IP (.xci)": the project's IP's output products made
+//     again by Vivado in batch mode.
 #include <algorithm>
+#include <cmath>
+#include <cstdio>
 #include <map>
 
 #include "app.hpp"
@@ -106,6 +113,110 @@ std::string from_dir(const std::string& path, const std::string& dir) {
     if (path.size() > dir.size() + 1 && path.starts_with(dir) && path[dir.size()] == '/') return path.substr(dir.size() + 1);
     std::string host, there;
     return split_remote(path, &host, &there) ? there : path;
+}
+
+// A 7-series MMCM (MMCME2_BASE) for the -1 speed grade: what it is set to,
+// and what it gives.
+struct Mmcm {
+    int d = 1;                 // DIVCLK_DIVIDE
+    double m = 0;              // CLKFBOUT_MULT_F (eighths)
+    std::vector<double> o;     // CLKOUTn_DIVIDE (CLKOUT0's in eighths, the others whole)
+    std::vector<double> got;   // the frequencies they give, MHz
+    double vco = 0;
+};
+
+// Its settings for `in` MHz in and the frequencies asked for out (seven at
+// most), within the -1 grade's limits (DS181: the VCO 600 to 1200 MHz, the
+// phase detector 10 to 450, the input 10 to 800, M 2 to 64 in eighths, D 1
+// to 106, O 1 to 128, CLKOUT0's in eighths from 2): the one whose outputs
+// are nearest those asked for, then with the highest VCO (the least
+// jitter). False (and why) where none can be.
+bool mmcm_solve(double in, const std::vector<double>& want, Mmcm* best, std::string* why) {
+    if (in < 10 || in > 800) return *why = "the input must be 10 to 800 MHz", false;
+    if (want.empty() || want.size() > 7) return *why = "one to seven outputs", false;
+    for (const double f : want)
+        if (f < 4.69 || f > 800) return *why = "each output must be 4.69 to 800 MHz", false;
+    double best_err = 1e30;
+    bool found = false;
+    for (int d = 1; d <= 106; ++d) {
+        const double pfd = in / d;
+        if (pfd < 10) break;
+        if (pfd > 450) continue;
+        for (int m8 = 16; m8 <= 512; ++m8) {
+            const double vco = pfd * m8 / 8.0;
+            if (vco < 600) continue;
+            if (vco > 1200) break;
+            Mmcm c;
+            c.d = d, c.m = m8 / 8.0, c.vco = vco;
+            double err = 0;
+            for (size_t i = 0; i < want.size(); ++i) {
+                double o = 0;
+                if (i == 0) {  // (eighths, from 2; 1 whole)
+                    o = std::round(vco / want[i] * 8) / 8;
+                    if (o < 2) o = vco / want[i] < 1.5 ? 1 : 2;
+                } else {
+                    o = std::round(vco / want[i]);
+                }
+                o = std::clamp(o, 1.0, 128.0);
+                c.o.push_back(o);
+                c.got.push_back(vco / o);
+                err += std::fabs(vco / o - want[i]) / want[i];
+            }
+            if (err < best_err - 1e-9 || (std::fabs(err - best_err) <= 1e-9 && vco > best->vco)) {
+                best_err = err;
+                *best = std::move(c);
+                found = true;
+            }
+        }
+    }
+    if (!found) return *why = "no setting reaches the VCO's 600 to 1200 MHz from " + std::to_string(in) + " MHz", false;
+    return true;
+}
+
+std::string mhz(double f) {
+    char b[32];
+    std::snprintf(b, sizeof b, "%.4f", f);
+    std::string s = b;
+    while (s.back() == '0') s.pop_back();
+    if (s.back() == '.') s.pop_back();
+    return s;
+}
+
+std::string eighths(double v) {
+    char b[32];
+    std::snprintf(b, sizeof b, "%.3f", v);
+    return b;
+}
+
+// The module for those settings: the clock in, a reset, each output through
+// a global buffer, and locked.
+std::string mmcm_module(const std::string& name, double in, const std::vector<double>& want, const Mmcm& c) {
+    std::string s = "// " + name + ": " + mhz(in) + " MHz in; out";
+    for (size_t i = 0; i < c.got.size(); ++i) s += (i ? ", " : " ") + mhz(c.got[i]) + " MHz" + (std::fabs(c.got[i] - want[i]) > 1e-6 ? " (" + mhz(want[i]) + " asked)" : "");
+    s += ".\n// A 7-series MMCM (written by blit's \"Make a clock\"): D " + std::to_string(c.d) + ", M " + eighths(c.m) + ", the VCO at " + mhz(c.vco) +
+         " MHz (-1 grade: 600 to 1200).\n`timescale 1ns / 1ps\nmodule " + name + " (\n    input  wire clk_in,  // " + mhz(in) + " MHz\n    input  wire reset,   // high: the MMCM held in reset\n";
+    for (size_t i = 0; i < c.got.size(); ++i) s += "    output wire clk_out" + std::to_string(i) + ",  // " + mhz(c.got[i]) + " MHz\n";
+    s += "    output wire locked\n);\n    wire fb;\n";
+    for (size_t i = 0; i < c.got.size(); ++i) s += "    wire clk" + std::to_string(i) + "_mmcm;\n";
+    char period[32];
+    std::snprintf(period, sizeof period, "%.3f", 1000.0 / in);
+    s += "\n    MMCME2_BASE #(\n        .BANDWIDTH(\"OPTIMIZED\"),\n        .CLKIN1_PERIOD(" + std::string(period) + "),\n        .DIVCLK_DIVIDE(" + std::to_string(c.d) +
+         "),\n        .CLKFBOUT_MULT_F(" + eighths(c.m) + "),\n        .CLKFBOUT_PHASE(0.0)";
+    for (size_t i = 0; i < c.got.size(); ++i) {
+        const std::string n = std::to_string(i);
+        s += ",\n        .CLKOUT" + n + (i == 0 ? "_DIVIDE_F(" + eighths(c.o[i]) + ")" : "_DIVIDE(" + std::to_string(static_cast<int>(c.o[i])) + ")") + ",\n        .CLKOUT" + n +
+             "_DUTY_CYCLE(0.5),\n        .CLKOUT" + n + "_PHASE(0.0)";
+    }
+    s += "\n    ) mmcm (\n        .CLKIN1(clk_in),\n        .RST(reset),\n        .PWRDWN(1'b0),\n        .CLKFBIN(fb),\n        .CLKFBOUT(fb),\n        .CLKFBOUTB(),\n";
+    for (size_t i = 0; i < 7; ++i) {
+        const std::string n = std::to_string(i);
+        s += "        .CLKOUT" + n + "(" + (i < c.got.size() ? "clk" + n + "_mmcm" : std::string()) + "),\n";
+        if (i < 4) s += "        .CLKOUT" + n + "B(),\n";
+    }
+    s += "        .LOCKED(locked)\n    );\n\n";
+    for (size_t i = 0; i < c.got.size(); ++i) s += "    BUFG bufg" + std::to_string(i) + " (.I(clk" + std::to_string(i) + "_mmcm), .O(clk_out" + std::to_string(i) + "));\n";
+    s += "endmodule\n";
+    return s;
 }
 
 }  // namespace
@@ -445,6 +556,164 @@ void App::hdl_run_testbench(const std::string& which) {
     t.cmd = cmd;
     t.kind = "simulation";
     build_command(root, cmd, t.name, {}, &t);
+}
+
+// ---------------------------------------------------------------- clocks and IP
+
+// "Make a clock (MMCM)…": asked "IN -> OUT, OUT..." in MHz (100 -> 25,
+// 40), the MMCM worked out (mmcm_solve), written as clk_mmcm.v (a number
+// after it where there is one) beside the file in front, added to the file
+// list, and an instance of it put at the cursor where that file is a
+// Verilog source (its clock in the top's clock, its outputs clk_25mhz...).
+void App::fpga_clock_wizard() {
+    const Doc* d = pane_->doc;
+    const std::string here = d && !d->ed.path.empty() ? full_path(d->ed.path) : std::string();
+    const std::string* root = panel_root();
+    std::string dir = !here.empty() ? parent_of(here) : root ? *root : std::string();
+    if (dir.empty()) return notify("Open the project's folder first", 1);
+    const u64 doc = d ? d->id : 0;
+    find_choose(kFindInput, "Clock in -> out, in MHz (100 -> 25, 40)", "100 -> ", [this, dir, doc](const std::string& typed) {
+        std::vector<double> nums;
+        const size_t arrow = typed.find("->");
+        if (arrow == std::string::npos) return notify("As IN -> OUT, OUT...: 100 -> 25, 40", 1);
+        auto read = [](std::string_view t, std::vector<double>* out) {
+            for (size_t i = 0; i < t.size();) {
+                while (i < t.size() && !(std::isdigit(static_cast<unsigned char>(t[i])) || t[i] == '.')) ++i;
+                if (i >= t.size()) break;
+                char* end = nullptr;
+                const std::string rest(t.substr(i));
+                const double v = std::strtod(rest.c_str(), &end);
+                if (end == rest.c_str()) break;
+                out->push_back(v);
+                i += static_cast<size_t>(end - rest.c_str());
+            }
+        };
+        std::vector<double> in, want;
+        read(std::string_view(typed).substr(0, arrow), &in);
+        read(std::string_view(typed).substr(arrow + 2), &want);
+        if (in.size() != 1 || want.empty()) return notify("As IN -> OUT, OUT...: 100 -> 25, 40", 1);
+        Mmcm c;
+        std::string why;
+        if (!mmcm_solve(in[0], want, &c, &why)) return notify("No MMCM for that: " + why, 1);
+        std::string name = "clk_mmcm";
+        for (int k = 2; fs_kind(dir + "/" + name + ".v") != 0; ++k) name = "clk_mmcm_" + std::to_string(k);
+        const std::string path = dir + "/" + name + ".v";
+        std::string err;
+        if (!fs_write(path, mmcm_module(name, in[0], want, c), &err)) return notify("Could not write " + path + ": " + err, 1);
+        std::string list;
+        hdl_project_list(&list);
+        if (!list.empty()) {
+            std::string text;
+            if (fs_read(list, &text, 1 << 20) && text.find(name + ".v") == std::string::npos) {
+                if (!text.empty() && !text.ends_with('\n')) text += '\n';
+                fs_write(list, text + from_dir(path, parent_of(list)) + "\n", &err);
+            }
+        }
+        std::string said = name + ".v:";
+        for (const double g : c.got) said += " " + mhz(g);
+        said += " MHz (D " + std::to_string(c.d) + ", M " + eighths(c.m) + ", VCO " + mhz(c.vco) + ")";
+        Pane* where = nullptr;
+        Doc* dd = doc ? find_doc(doc, &where) : nullptr;
+        if (!dd || dd->read_only || !hdl_source(dd->ed.path)) {
+            open_path(path.c_str(), true);
+            return notify(said);
+        }
+        // (an instance at the cursor's line, as Insert an instance writes one)
+        Editor& ed = dd->ed;
+        const u64 line = ed.buf.line_of(ed.cursor());
+        const std::string cur = ed.buf.text(ed.buf.line_start(line), ed.line_end(line) - ed.buf.line_start(line));
+        const bool blank = cur.find_first_not_of(" \t") == std::string::npos;
+        std::string ind = blank ? std::string("    ") : cur.substr(0, cur.find_first_not_of(" \t"));
+        // (the clock in: the module around the cursor's clock input)
+        std::string clk = "clk";
+        const HdlModule* around = nullptr;
+        const std::shared_ptr<const HdlIndex> ix = hdl_index_now();
+        if (ix)
+            for (const auto& [n, m] : ix->modules)
+                if (m.at.file == full_path(ed.path) && m.at.line <= line + 1 && (!around || m.at.line > around->at.line)) around = &m;
+        if (around)
+            for (const HdlPort& p : around->ports)
+                if (p.dir == "input" && (p.name.find("clk") != std::string::npos || p.name.find("clock") != std::string::npos)) {
+                    clk = p.name;
+                    break;
+                }
+        std::string text;
+        for (size_t i = 0; i < c.got.size(); ++i) text += ind + "wire clk_" + [&] {
+            std::string n = mhz(c.got[i]);
+            std::ranges::replace(n, '.', '_');
+            return n;
+        }() + "mhz;\n";
+        text += ind + "wire " + name + "_locked;\n" + ind + name + " u_" + name + " (\n" + ind + "    .clk_in (" + clk + "),\n" + ind + "    .reset  (1'b0),\n";
+        for (size_t i = 0; i < c.got.size(); ++i) {
+            std::string n = mhz(c.got[i]);
+            std::ranges::replace(n, '.', '_');
+            text += ind + "    .clk_out" + std::to_string(i) + "(clk_" + n + "mhz),\n";
+        }
+        text += ind + "    .locked (" + name + "_locked)\n" + ind + ");\n";
+        const u64 at = blank ? ed.buf.line_start(line) : (ed.line_end(line) < ed.buf.size() ? ed.line_end(line) + 1 : ed.buf.size());
+        const u64 to = blank ? std::min<u64>(ed.line_end(line) + 1, ed.buf.size()) : at;
+        ed.replace(at, to, text);
+        ed.move_to(at + ind.size(), false);
+        dirty_ = true;
+        notify(said);
+    });
+}
+
+namespace {
+
+// The part an .xci is for (its PART, as the IP's file writes it), else
+// the project's (a build script's).
+std::string xci_part(const std::string& text) {
+    for (size_t at = text.find("xc"); at != std::string::npos; at = text.find("xc", at + 2)) {
+        if (at > 0 && (std::isalnum(static_cast<unsigned char>(text[at - 1])) || text[at - 1] == '_')) continue;
+        size_t e = at;
+        while (e < text.size() && (std::isalnum(static_cast<unsigned char>(text[e])) || text[e] == '-')) ++e;
+        const std::string w = text.substr(at, e - at);
+        if (w.size() >= 10 && w.find('-') != std::string::npos && std::isdigit(static_cast<unsigned char>(w[2]))) return w;
+    }
+    return {};
+}
+
+}  // namespace
+
+// "Regenerate the IP (.xci)": the .xci in front, else every one under the
+// working folder (four folders deep), read into an in-memory Vivado
+// project for their part, upgraded where Vivado has a newer version, and
+// their output products generated and synthesized out of context, by
+// Vivado in batch mode in the output terminal (.blit/ip.tcl, the script).
+void App::fpga_ip_regenerate() {
+    const std::string* root = panel_root();
+    if (!root) return notify("Open the project's folder first", 1);
+    std::vector<std::string> xcis;
+    if (pane_->doc && pane_->doc->ed.path.ends_with(".xci")) xcis.push_back(full_path(pane_->doc->ed.path));
+    else if (!is_remote(*root)) xcis = files_under(*root, {".xci"}, 4, 64);
+    if (xcis.empty()) return notify("No IP (.xci) in the working folder", 1);
+    std::string part;
+    for (const std::string& x : xcis) {
+        std::string text;
+        if (part.empty() && fs_read(x, &text, 4u << 20)) part = xci_part(text);
+    }
+    if (part.empty())
+        for (const char* f : {"/build.tcl", "/.blit/tasks.json", "/Makefile"}) {
+            std::string text;
+            if (part.empty() && fs_read(*root + f, &text, 1u << 20)) part = xci_part(text);
+        }
+    if (part.empty()) return notify("The IP's part is not said in it or in build.tcl", 1);
+    std::string tcl = "# The project's IP made again (blit's \"Regenerate the IP\"), by vivado -mode batch -source .blit/ip.tcl.\ncreate_project -in_memory -part " + part + "\n";
+    for (const std::string& x : xcis) tcl += "read_ip {" + from_dir(x, *root) + "}\n";
+    tcl += "set ips [get_ips]\n"
+           "# (an IP of an older Vivado's: upgraded first, or it cannot be generated)\n"
+           "foreach ip $ips { if {[get_property UPGRADE_VERSIONS $ip] ne \"\"} { upgrade_ip $ip } }\n"
+           "generate_target all [get_files -filter {FILE_TYPE == IP}]\n"
+           "foreach ip $ips { synth_ip $ip }\n"
+           "puts \"Regenerated: $ips\"\n";
+    std::string err;
+    if (!fs_mkdirs(*root + "/.blit", &err) || !fs_write(*root + "/.blit/ip.tcl", tcl, &err)) return notify("Could not write .blit/ip.tcl: " + err, 1);
+    BuildTask t;
+    t.name = "Regenerate the IP";
+    t.kind = "synthesis";
+    t.cmd = "vivado -mode batch -nojournal -nolog -source .blit/ip.tcl";
+    build_command(*root, t.cmd, t.name, {}, &t);
 }
 
 }  // namespace blit

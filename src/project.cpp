@@ -1317,6 +1317,8 @@ ProjectPlan fpga_plan(const ProjectValues& values) {
 set part @PART@
 file mkdir build
 @READ@ [glob src/*@EXT@]
+# (IP made in Vivado's catalog, kept as sources: ip/NAME/NAME.xci)
+foreach xci [glob -nocomplain ip/*.xci ip/*/*.xci] { read_ip $xci }
 read_xdc @XDC@
 synth_design -top top -part $part
 opt_design

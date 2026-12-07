@@ -3726,6 +3726,26 @@ ends in `_n`) held for two clock edges then let go, its other inputs 0,
 its waves to `build/MODULE_tb.vcd`, and a place for its checks before
 `$finish`. It is added to the file list where there is one, and opened.
 
+**Clocks and IP.** **Make a clock (MMCM)…** (`\ h v k`) asks for the
+clock in and those wanted out, in MHz (`100 -> 25, 40`; up to seven out),
+and works out a 7-series MMCM's settings for them within the -1 speed
+grade's limits (the VCO 600 to 1200 MHz, the phase detector 10 to 450,
+the multiplier 2 to 64 in eighths, the first output's divider in eighths,
+the others' whole): those whose outputs come nearest, then with the
+fastest VCO. It writes them as a module of their own, `clk_mmcm.v` beside
+the file in front (an `MMCME2_BASE`, each output through a `BUFG`, and
+`locked`), its first line saying what each output gives (and what was
+asked where that differs), adds it to the file list, and puts an instance
+of it at the cursor, its clock in the module's clock input and a wire for
+each output named by its frequency (`clk_25mhz`). An FPGA project's
+`build.tcl` reads IP made in Vivado's catalog and kept as sources
+(`ip/NAME/NAME.xci`) with `read_ip`; **Regenerate the IP (.xci)** (`\ h v
+G`) makes the IP's output products again: the `.xci` in front, else every
+one under the working folder, read into an in-memory project for the part
+it names (else `build.tcl`'s), upgraded where it is an older Vivado's,
+generated and synthesized out of context, by `vivado -mode batch` in the
+output terminal (`.blit/ip.tcl`, the script, is left for a look).
+
 In init.lua a built-in server can be changed or switched off, and a server
 for any other language described. That language is named in
 `blit.opt.syntax.grammars` (see [Syntax highlighting](#syntax-highlighting)),
