@@ -1864,6 +1864,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     prof_marks(fd);  // inline performance labels (after a server's and the scripts' notes)
     isa_marks(fd);   // GPU kernels' registers and memory after their definitions
     hdl_wave_marks(fd);  // the values at a wave tab's cursor, after the design's lines that name them
+    sv_cov_marks(fd);    // a coverpoint's functional coverage after its line (appsv.cpp)
     schematic_wave_follow();
     plots_size();  // (the size a figure is drawn at: the Plots tab's)
     debug_marks(fd);  // and where the program being debugged has stopped
@@ -2602,6 +2603,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (sql_key(k)) return;    // a query buffer's Cmd+Enter: its statement, into its database's tab (appsql.cpp)
         if (json_key(k)) return;   // a JSON tree's: Enter, za zo zc zR zM, yp, f, F, t (appjson.cpp)
         if (log_key(k)) return;    // the system log's: v, f, F, Space, Enter (applog.cpp)
+        if (sv_key(k)) return;     // a SystemVerilog view's: a regression, a log, assertions, coverage, registers (appsv.cpp)
         if (containers_key(k)) return;  // the containers tab's: Enter, x, o, s, r, D, i, R (appcontainers.cpp)
         if (ports_key(k)) return;       // the Ports tab's: Enter, Delete, a (appforward.cpp)
         if (machine_key(k)) return;     // the Machine tab's: K, 9K (appmachine.cpp)

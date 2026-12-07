@@ -1057,7 +1057,8 @@ bool App::lab_allows(std::string_view title) const {
         need = kFpgaOnly;
     else if (has("GPU") || has("HIP") || has("(ISA)"))
         need = kGpuOnly;
-    else if (has("waves") || has("signal at the cursor") || has("drivers and loads") || has("testbench") || has("Verilog"))
+    else if (has("waves") || has("signal at the cursor") || has("drivers and loads") || has("testbench") || has("Verilog") || has("simulation") || has("regression") ||
+             has("UVM") || has("uvm_config_db") || has("assertions") || has("functional coverage") || has("register map") || has("constraints of the class"))
         need = kHdl;
     else if (has("Kconfig") || has("eFuse"))
         need = kEspOnly;

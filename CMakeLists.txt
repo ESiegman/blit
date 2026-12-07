@@ -463,6 +463,10 @@ target_sources(blit PRIVATE src/fpgaresults.cpp src/appfpgaresults.cpp)
 target_sources(blit PRIVATE src/tclsession.cpp src/apptcl.cpp src/timingpaths.cpp src/apptiming.cpp src/pins.cpp src/apppins.cpp src/formal.cpp src/ila.cpp src/appila.cpp)
 # The workbench (milestone 24): data files read natively or through engines
 # (NumPy, Parquet, spreadsheets, HDF5) into the table view.
+# SystemVerilog verification (appsv.cpp): simulation configurations,
+# regressions, logs and assertions, functional coverage, UVM's structure,
+# constraints, register maps, X traced back through the drivers.
+target_sources(blit PRIVATE src/appsv.cpp src/svconfig.cpp src/svregress.cpp src/svlog.cpp src/svcov.cpp src/svuvm.cpp src/svreg.cpp src/svxtrace.cpp)
 target_sources(blit PRIVATE src/datafile.cpp src/appsql.cpp src/appjson.cpp src/applog.cpp src/appcontainers.cpp src/appworkbench.cpp src/appmachine.cpp src/apphexdiff.cpp src/hexdiff.cpp src/appdocsets.cpp)
 set_source_files_properties(src/wavetile.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off;-fno-lto")
 # The diagrams' pictures (raster.cpp, diagram.cpp and the kinds' files) are the

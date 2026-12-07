@@ -133,6 +133,9 @@ public:
     // WaveDrom's WaveJSON: a cell a period of the first clock among them
     // (else 32 across), each value as it is in the middle of its cell.
     static std::string wavedrom(const WaveView& v, size_t* signals);  // (its bits, most significant first: "01", "0x")
+    // Assertions' failures (appsv.cpp), drawn as lines in the errors' colour
+    // and named on the ruler: each a time as the output wrote it, and a name.
+    static void set_flags(WaveView& v, const std::vector<std::pair<std::string, std::string>>& flags);
 
     // (The tests and the benchmarks.)
     std::string dump(WaveView& v, std::string_view what);
