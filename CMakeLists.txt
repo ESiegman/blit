@@ -651,6 +651,7 @@ if(BLIT_DEV)
     # Tabs and splits through scripted mouse and key events (skipped where
     # the default font's cell size is not the one its positions assume).
     blit_drive_test(splits)
+    blit_drive_test(zoom)
     # Git, end to end, in scratch repositories with a server that is a
     # folder beside them (skipped where there is no git).
     blit_drive_test(git)

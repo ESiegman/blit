@@ -320,6 +320,8 @@ class Layout:
             self.plus = int(m.group(1)) if m else None
             m = re.search(r" map (-?\d+),(-?\d+)-(-?\d+),(-?\d+)", line)
             self.map = tuple(int(v) for v in m.groups()) if m else None
+            m = re.search(r" cell (\d+)x(\d+)", line)
+            self.cell = (int(m.group(1)), int(m.group(2))) if m else None  # its text's cell, in pixels
 
         def bar_y(self):
             return (self.bar[0] + self.bar[1]) // 2
