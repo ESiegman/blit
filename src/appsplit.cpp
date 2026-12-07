@@ -449,9 +449,10 @@ void App::move_doc(Pane* from, size_t index, Pane* to, size_t at) {
     }
     std::shared_ptr<Doc> d = std::move(from->docs[index]);
     const bool was_front = from->doc == d.get();
-    if (was_front) {  // its view goes with it
-        d->scroll_x = from->target_x;
-        d->scroll_y = from->target_y;
+    if (was_front) {  // its view goes with it (in the other split's cells, where it is zoomed to another size)
+        const Font &was = pane_font(*from), &now = pane_font(*to);
+        d->scroll_x = from->target_x * now.cell_w() / was.cell_w();
+        d->scroll_y = std::floor(from->target_y / was.cell_h()) * now.cell_h();
     }
     from->docs.erase(from->docs.begin() + static_cast<std::ptrdiff_t>(index));
     if (from == to && at > index) --at;

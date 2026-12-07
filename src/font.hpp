@@ -56,6 +56,13 @@ struct FontSpec {
     // proportion): the tests', so that a machine's fonts do not move their
     // mouse positions and rows (BLIT_CELL, Debug builds). 0: the font's.
     int cell_w26 = 0, cell_h26 = 0;
+    // A font beside the window's (a split zoomed to another size: its page
+    // of the renderer's atlas): at most this many slots (0: as many as a
+    // cell's slot number can say), and no colour glyphs, whose atlas is the
+    // window's font's alone (an emoji is drawn from an outline font, if one
+    // has it).
+    u32 max_slots = 0;
+    bool colour = true;
 };
 
 class Font {
@@ -217,6 +224,12 @@ public:
         return slot < slot_cp_.size() ? slot_cp_[slot] : 0;
     }
 
+    // A cell made with another font (`from`) as it is in this one: the same
+    // character in the same style (ASCII and the styles' blocks are the same
+    // slots in every font), the bits above the slot kept. A slot that is no
+    // one character (a ligature's slice, a mark over another) is a blank.
+    u32 translate(const Font& from, u32 cell);
+
     // Changes whenever previously returned slots became invalid; never the
     // same as another font's (one that takes this one's place).
     u32 generation() const { return generation_; }
@@ -284,6 +297,7 @@ private:
     void open_style(u32 style);
     void setup_ascii(u32 style);
     void mark_dirty(u32 slot);
+    u32 icon_at(u32 slot, bool* right) const;  // which icon a slot shows, and whether its right half (kIconCount: none)
     void ligate_run(u32* cells, u32 n);
     void shape_run(u32 style, const char* text, u32 n, u16* out);
     u32 slice_slot(u32 style, u32 gid, int k, int left, int top);
@@ -365,6 +379,7 @@ private:
     Style styles_[kStyles];
     std::vector<std::string> features_;
     bool want_ligatures_ = false;
+    bool colour_ok_ = true;  // (FontSpec::colour)
 
     // Shaping state.
     bool ligatures_ = false;

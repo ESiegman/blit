@@ -631,7 +631,7 @@ struct ScriptApi {
                                                                    {"tests", kTests},     {"panel", kPanel},     {"toolbar", kToolbar}, {"status", kStatus},
                                                                    {"menu", kMenu},       {"theme", kTheme},     {"plugin", kPlugin},   {"tree", kTree},       {"doc", kDoc},
                                                                    {"complete", kComplete}, {"hover", kHover},   {"layout", kLayout}, {"quickfix", kQuickfix},
-                                                                   {"secret", kSecret}, {"serial", kSerial}, {"vivado", kVivado}};
+                                                                   {"secret", kSecret}, {"serial", kSerial}, {"vivado", kVivado}, {"pane", kPane}};
         for (const auto& [name, funcs] : tables) {
             lua_newtable(L);
             luaL_setfuncs(L, funcs, 0);
@@ -1754,6 +1754,39 @@ struct ScriptApi {
         s.test_runners.push_back(std::move(r));
         app(L).tests_changed();
         return 0;
+    }
+    // blit.pane.zoom(n) -> n: the split with the keyboard drawn n points
+    // larger than the window's text (smaller, below 0; 0: the window's size
+    // again); blit.pane.zoom() -> its zoom, unchanged.
+    static int pane_zoom(lua_State* L) {
+        App& a = app(L);
+        if (!a.pane_) return fail("blit.pane.zoom: there is no split");
+        if (!lua_isnoneornil(L, 1)) {
+            i64 n = 0;
+            if (!int_at(L, 1, &n)) return fail("blit.pane.zoom: a whole number of points is wanted (0: the window's size)");
+            a.pane_zoom(*a.pane_, static_cast<int>(std::clamp<i64>(n, -1000, 1000)));
+        }
+        lua_pushinteger(L, a.pane_->zoom);
+        return 1;
+    }
+    // blit.pane.get() -> {zoom = points more than the window's, size = its
+    // points, cell = {w =, h =} in pixels}: the split with the keyboard.
+    static int pane_get(lua_State* L) {
+        App& a = app(L);
+        if (!a.pane_) return fail("blit.pane.get: there is no split");
+        const Font& f = a.pane_font(*a.pane_);
+        lua_createtable(L, 0, 3);
+        lua_pushinteger(L, a.pane_->zoom);
+        lua_setfield(L, -2, "zoom");
+        lua_pushnumber(L, a.pane_->font ? a.pane_pt(*a.pane_) : a.pt_);
+        lua_setfield(L, -2, "size");
+        lua_createtable(L, 0, 2);
+        lua_pushinteger(L, f.cell_w());
+        lua_setfield(L, -2, "w");
+        lua_pushinteger(L, f.cell_h());
+        lua_setfield(L, -2, "h");
+        lua_setfield(L, -2, "cell");
+        return 1;
     }
     // blit.vivado.explain(id, says, why): a Vivado message explained (vivadomsgs.hpp), or one of blit's said another way.
     static int vivado_explain(lua_State* L) {
@@ -3404,6 +3437,7 @@ const luaL_Reg kBuild[] = {{"add", api<ScriptApi::build_add>},           {"remov
 const luaL_Reg kSerial[] = {{"decoder", api<ScriptApi::serial_decoder>}, {"decoders", api<ScriptApi::serial_decoders>}, {nullptr, nullptr}};
 const luaL_Reg kTests[] = {{"add", api<ScriptApi::tests_add>}, {"remove", api<ScriptApi::tests_remove>}, {"runners", api<ScriptApi::tests_runners>}, {nullptr, nullptr}};
 const luaL_Reg kVivado[] = {{"explain", api<ScriptApi::vivado_explain>}, {"messages", api<ScriptApi::vivado_list>}, {nullptr, nullptr}};
+const luaL_Reg kPane[] = {{"zoom", api<ScriptApi::pane_zoom>}, {"get", api<ScriptApi::pane_get>}, {nullptr, nullptr}};
 const luaL_Reg kProject[] = {{"add", api<ScriptApi::project_add>}, {"remove", api<ScriptApi::project_remove>}, {nullptr, nullptr}};
 const luaL_Reg kPanel[] = {{"add", api<ScriptApi::panel_add>},         {"set", api<ScriptApi::panel_set>},           {"refresh", api<ScriptApi::panel_refresh>},
                            {"show", api<ScriptApi::panel_show>},       {"hide", api<ScriptApi::panel_hide>},         {"toggle", api<ScriptApi::panel_toggle>},
@@ -3553,7 +3587,7 @@ std::string lua_meta_text() {
     out += "---@class blit\n---@field opt blit.opt The settings (Settings shows each, with what it does)\n---@field g table Your own values, kept while blit runs\n"
            "---@field gpu { engines: table<string, string[]>, insns: table<string, string> }\n";
     const std::pair<const char*, const luaL_Reg*> tables[] = {{"ui", script::kUi}, {"fs", script::kFs}, {"build", script::kBuild}, {"project", script::kProject}, {"tests", script::kTests},
-                                                              {"serial", script::kSerial}, {"vivado", script::kVivado}};
+                                                              {"serial", script::kSerial}, {"vivado", script::kVivado}, {"pane", script::kPane}};
     for (const auto& [name, funcs] : tables) out += std::string("---@field ") + name + " blit." + name + "\n";
     for (const luaL_Reg* r = script::kTop; r->name; ++r)
         if (r->name[0] != '_') out += std::string("---@field ") + r->name + " fun(...): any\n";

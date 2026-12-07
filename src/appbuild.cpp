@@ -282,7 +282,7 @@ void App::build_marks(FrameDesc& fd) {
     Doc& d = *pane_->doc;
     if (focus_view_ >= fd.view_count || d.term || d.ed.path.empty()) return buildui_->builds.build_marks(0, nullptr, {}, nullptr, 0, 0);
     const i64 right = std::llround(pane_->scroll_x) - pad_x_ + (pane_->x1 - pane_->text_x);
-    const u32 edge = right > 0 ? static_cast<u32>(right / font_->cell_w()) : 0;
+    const u32 edge = right > 0 ? static_cast<u32>(right / text_cw()) : 0;
     buildui_->builds.build_marks(d.id, &d.ed, is_remote(d.ed.path) ? d.ed.path : full_path(d.ed.path), &fd.views[focus_view_].grid, edge, pane_->cur_line);
 }
 

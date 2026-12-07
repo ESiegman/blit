@@ -1915,7 +1915,7 @@ void App::prof_go_to(const Profile& p, u32 func) {
     const u64 at = prof_definition(d, f);
     d.ed.move_to(d.ed.buf.line_start(std::min<u64>(at, d.ed.buf.line_count() - 1)), false);
     scroll_to_cursor();
-    const double cell = font_->cell_h();
+    const double cell = text_ch();
     pane_->target_y = std::clamp(static_cast<double>(at) * cell - (view_h() - cell) / 3, 0.0, std::max(max_scroll_y(), 0.0));
 }
 

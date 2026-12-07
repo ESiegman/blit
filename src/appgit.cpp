@@ -564,7 +564,7 @@ void App::git_want(Doc& d) {
         return;
     }
     if (d.merge) {  // (laid out again for another width)
-        if (d.merge->m && text_cols(*pane_, font_->cell_w(), minimap_px(*pane_)) != d.merge->cols && pane_->doc == &d) git_merge_lay(d, -1);
+        if (d.merge->m && text_cols(*pane_, pane_font(*pane_).cell_w(), minimap_px(*pane_)) != d.merge->cols && pane_->doc == &d) git_merge_lay(d, -1);
         return;
     }
     if (!d.blame_at.empty()) {  // a blame tab: its commit's version blamed, once it has come
@@ -686,7 +686,7 @@ void App::reread(Pane& p, Doc& d, const std::string* bytes) {
         const u64 last = d.ed.buf.line_count() - 1;
         d.ed.move_to(d.ed.off_at(std::min(line, last), col), false);
     }
-    start_syntax(static_cast<u64>(std::max(0.0, &d == front ? p.target_y : d.scroll_y)) / static_cast<u64>(font_->cell_h()));
+    start_syntax(static_cast<u64>(std::max(0.0, &d == front ? p.target_y : d.scroll_y)) / static_cast<u64>(text_ch()));
     d.hunks_asked = d.hunks_rev = d.blame_asked = d.blame_rev = d.widest_rev = d.indent_rev = ~0ull;
     d.blame.reset();
     ++d.blame_gen;
@@ -796,7 +796,7 @@ void App::git_view_ask(Doc& d, bool again) {
     find_doc(d.id, &where);
     v.asked = true;
     const Pane& at = where ? *where : *pane_;
-    const u32 cols = v.two ? text_cols(at, font_->cell_w(), minimap_px(at)) : 0;
+    const u32 cols = v.two ? text_cols(at, pane_font(at).cell_w(), minimap_px(at)) : 0;
     git_.view(d.id, v.args, again ? v.source : nullptr, cols, d.ed.tab_width);
 }
 
@@ -987,7 +987,7 @@ void App::git_view_set(Pane& p, Doc& d, Git::Result& r) {
 void App::git_view_want(Doc& d) {
     GitView& v = *d.gitview;
     if (!v.two || !v.source || v.asked) return;
-    const u32 now = text_cols(*pane_, font_->cell_w(), minimap_px(*pane_));
+    const u32 now = text_cols(*pane_, pane_font(*pane_).cell_w(), minimap_px(*pane_));
     if (now < v.cols || now > v.cols + 2) git_view_ask(d, true);
 }
 
@@ -1542,7 +1542,7 @@ bool App::git_gutter_click(const SDL_MouseButtonEvent& b) {
     if (b.button != SDL_BUTTON_LEFT || !cfg_.git || !cfg_.line_numbers || !g.m().status.repo) return false;
     Doc& d = *pane_->doc;
     if (d.hunks.empty() || d.read_only || d.ed.path.empty()) return false;
-    const int cw = font_->cell_w(), ch = font_->cell_h();
+    const int cw = text_cw(), ch = text_ch();
     if (px < pane_->text_x - cw || px >= pane_->text_x || py < pane_->text_y || py >= pane_->y1) return false;
     const i64 y = py - pane_->text_y + std::llround(pane_->scroll_y);
     if (y < 0) return false;
@@ -2026,7 +2026,7 @@ void App::git_merge_lay(Doc& d, i64 chunk) {
     Pane* where = nullptr;
     find_doc(d.id, &where);
     const Pane& at = where ? *where : *pane_;
-    const u32 cols = text_cols(at, font_->cell_w(), minimap_px(at));
+    const u32 cols = text_cols(at, pane_font(at).cell_w(), minimap_px(at));
     GitMergeView view;
     merge_view(*mv.m, cols, d.ed.tab_width, &view);
     const u64 row = d.ed.buf.line_of(d.ed.cursor());

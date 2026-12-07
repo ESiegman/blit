@@ -1550,7 +1550,7 @@ void App::outline_show(std::vector<LspSymbol> symbols, u64 pick) {
                                   if (i < 0 || static_cast<size_t>(i) >= list.size()) return;
                                   const Editor& ed = pane_->doc->ed;
                                   const u64 line = ed.buf.line_of(std::min(list[static_cast<size_t>(i)].offset, ed.buf.size()));
-                                  const double ch = font_->cell_h(), vh = view_h();
+                                  const double ch = text_ch(), vh = view_h();
                                   pane_->target_y = std::clamp(static_cast<double>(row_of_line(line)) * ch - vh / 3, 0.0, std::max(0.0, max_scroll_y()));
                                   dirty_ = true;
                               },
@@ -2588,7 +2588,7 @@ void App::lsp_mouse(float x, float y) {
     if (!lsp_.ready() && !script_sources(true)) return;
     a.mouse_x = x;
     a.mouse_y = y;
-    const int cw = font_->cell_w(), ch = font_->cell_h();
+    const int cw = text_cw(), ch = text_ch();
     const double px = x * density_, py = y * density_;
     const double tx = px - pane_->text_x + std::llround(pane_->scroll_x) - pad_x_, ty = py - pane_->text_y + std::llround(pane_->scroll_y);
     const i64 line = ty < 0 ? -1 : static_cast<i64>(line_of_row(static_cast<u64>(ty / ch)));
@@ -2988,7 +2988,7 @@ void App::lsp_decorate(const GridSpec& g) {
     }
     // The first column the view's right edge cuts (a message stops short of it).
     const i64 right = std::llround(pane_->scroll_x) - pad_x_ + (pane_->x1 - pane_->text_x);
-    const u32 edge = right > 0 ? static_cast<u32>(right / font_->cell_w()) : 0;
+    const u32 edge = right > 0 ? static_cast<u32>(right / text_cw()) : 0;
     // (While typing, in Insert mode or a moment after a key typed: the
     // cursor line's note not drawn, as it would change with every key.)
     const bool typing = (cfg_.modal && (vim_.mode() == Vim::kInsert || vim_.mode() == Vim::kReplace)) || (a.typed_ns && now_ns() < a.typed_ns + kNoteAfterTyping);
@@ -3111,6 +3111,7 @@ void App::lsp_layout(int w, int h, FrameDesc& fd) {
     }
 
     const int cw = font_->cell_w(), ch = font_->cell_h();
+    const int tcw = text_cw(), tch = text_ch();  // (the text's cells: a zoomed split's own; the boxes keep the window's)
     const i64 sx = std::llround(pane_->scroll_x), sy = std::llround(pane_->scroll_y);
     const Look lk = look();
     const int pad_x = lk.edge, pad_y = lk.pad_y, gap = lk.gap;
@@ -3118,15 +3119,15 @@ void App::lsp_layout(int w, int h, FrameDesc& fd) {
     // Pixel position of the top-left of the character cell at an offset.
     auto at_offset = [&](u64 off, int* x, int* y) {
         const u64 line = pane_->doc->ed.buf.line_of(off);
-        *x = static_cast<int>(pane_->text_x + pad_x_ + static_cast<i64>(pane_->doc->ed.col_between(pane_->doc->ed.buf.line_start(line), off)) * cw - sx);
-        *y = static_cast<int>(pane_->text_y + static_cast<i64>(row_of_line(line)) * ch - sy);
+        *x = static_cast<int>(pane_->text_x + pad_x_ + static_cast<i64>(pane_->doc->ed.col_between(pane_->doc->ed.buf.line_start(line), off)) * tcw - sx);
+        *y = static_cast<int>(pane_->text_y + static_cast<i64>(row_of_line(line)) * tch - sy);
     };
     // Places a box so that its text starts at x and it sits just below the
     // line at y, or just above when `above` is asked for or there is no
     // room below. Returns false if the line is not on screen.
     auto place = [&](const TextBox& box, int x, int y, bool above, SDL_Rect* rect, int kind) -> Popup* {
         if (fd.popup_count >= std::size(fd.popups) || box.cols == 0 || box.rows == 0) return nullptr;
-        if (y + ch <= 0 || y >= h) return nullptr;
+        if (y + tch <= 0 || y >= h) return nullptr;
         Popup& p = fd.popups[fd.popup_count];
         p.cols = box.cols;
         p.rows = box.rows;
@@ -3136,7 +3137,7 @@ void App::lsp_layout(int w, int h, FrameDesc& fd) {
         p.w = static_cast<int>(box.cols) * cw + 2 * pad_x;
         p.h = static_cast<int>(box.rows) * ch + 2 * pad_y;
         p.border_px = border;
-        const int below_y = y + ch + gap, above_y = y - p.h - gap;
+        const int below_y = y + tch + gap, above_y = y - p.h - gap;
         const bool fits_below = below_y + p.h <= h, fits_above = above_y >= 0;
         p.y = above ? (fits_above || !fits_below ? above_y : below_y) : (fits_below || !fits_above ? below_y : above_y);
         p.x = std::clamp(x - pad_x, std::min(pane_->text_x, std::max(0, w - p.w)), std::max(0, w - p.w));
@@ -3291,7 +3292,7 @@ void App::lsp_layout(int w, int h, FrameDesc& fd) {
         at_offset(a.hover_at_cursor ? pane_->doc->ed.cursor() : a.hover_w0, &x, &y);
         // No more rows than there is room for on the roomier side of the
         // line (the rest is "…"), so that none of it is off the window.
-        const int room = std::max(y - gap, h - (y + ch + gap)) - 2 * pad_y;
+        const int room = std::max(y - gap, h - (y + tch + gap)) - 2 * pad_y;
         set_lines(a.hover_box, *font_, wrap(a.hover_lines, std::min<u32>(max_cols, kInfoCols), static_cast<size_t>(std::clamp(room / ch, 1, 18))));
         if (!place(a.hover_box, x, y, !a.sig_open, &a.hover_rect, kFxHover)) a.hover_rect = {};
     }

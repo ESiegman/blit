@@ -200,6 +200,7 @@ public:
         TermView* view;
         int x, y, w, h;
         bool focused;
+        Font* font = nullptr;  // the size its split is zoomed to (its cells' size); null: the window's
     };
     void layout(std::span<const Placed> on_show, FrameDesc& fd);
     // The cell under a point (line counted from the oldest in the history), as last laid out.

@@ -576,7 +576,7 @@ void App::ime_edit(const SDL_TextEditingEvent& e) {
 // is being composed drawn there, over the text, underlined, the part the
 // method has chosen as the selection is.
 void App::ime_layout(FrameDesc& fd) {
-    const int cw = font_->cell_w(), ch = font_->cell_h();
+    const int cw = text_cw(), ch = text_ch();
     int x = ime_px_[0], y = ime_px_[1], h = ime_px_[2] > 0 ? ime_px_[2] : ch;
     if (pane_->doc && pane_->doc->term && !find_open_ && !panel_has_keyboard()) {
         if (!TermTabs::cursor_px(*pane_->doc->term, cw, ch, &x, &y)) x = y = -1;

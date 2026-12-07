@@ -165,7 +165,7 @@ struct Bench {
     }
 
     int scroll(const char* name) {
-        const double ch = a.font_->cell_h();
+        const double ch = a.text_ch();
         const double max = a.max_scroll_y();
         frames(name, a.opt_.frames > 0 ? a.opt_.frames : 3000, [&](int i) {
             a.pane_->target_y = max > 0 ? std::fmod(i * 3.37 * ch, max) : 0;
@@ -190,7 +190,7 @@ struct Bench {
             if (a.opt_.file) d->ed.open(a.opt_.file, &err);
             a.tab_show(0);
         }
-        const double ch = a.font_->cell_h();
+        const double ch = a.text_ch();
         const std::string name = "splits-" + std::to_string(a.panes_.size());
         frames(name.c_str(), a.opt_.frames > 0 ? a.opt_.frames : 2000, [&](int i) {
             a.for_each_pane([&] {
@@ -203,7 +203,7 @@ struct Bench {
     }
 
     int jump() {
-        const double ch = a.font_->cell_h();
+        const double ch = a.text_ch();
         const u64 lines = a.pane_->doc->ed.buf.line_count();
         u64 x = 0x9E3779B97F4A7C15ull;
         frames("jump", a.opt_.frames > 0 ? a.opt_.frames : 2000, [&](int) {
@@ -217,7 +217,7 @@ struct Bench {
     int hscroll() {
         // With --col the run starts far into the line, where every frame has
         // to find its way past everything to the left of the window.
-        const double cw = a.font_->cell_w();
+        const double cw = a.text_cw();
         const double base = a.pane_->scroll_x;
         frames(base > 0 ? "hscroll_far" : "hscroll", a.opt_.frames > 0 ? a.opt_.frames : 2000, [&](int i) {
             a.pane_->target_x = base + i * 7.3 * cw;
@@ -336,7 +336,7 @@ struct Bench {
             return 1;
         }
         const double seconds = a.opt_.frames > 0 ? a.opt_.frames : 4;
-        const double ch = a.font_->cell_h();
+        const double ch = a.text_ch();
         for (int i = 0; i < 90; ++i) {  // let the new window settle
             SDL_PumpEvents();
             a.frame();
@@ -773,7 +773,7 @@ int App::run_bench() {
 bool App::script_at(const std::string& arg, float* x, float* y) const {
     int row = 0, col = 0;
     if (arg.empty() || arg[0] != '@' || !pane_ || !font_ || std::sscanf(arg.c_str(), "@%d,%d", &row, &col) != 2) return false;
-    const int cw = font_->cell_w(), ch = font_->cell_h();
+    const int cw = text_cw(), ch = text_ch();
     *x = static_cast<float>(pane_->text_x + pad_x_ + col * cw + cw / 4) / density_;  // (its left quarter: a click there puts the caret before it)
     *y = static_cast<float>(pane_->text_y + row * ch + ch / 2) / density_;
     return true;
@@ -1043,7 +1043,7 @@ void App::run_script(const char* script) {
             int line = 1, col = 1, clicks = 1;
             std::sscanf(arg.c_str(), "%d,%d,%d", &line, &col, &clicks);
             const Pane& pn = *pane_;
-            const int cw = font_->cell_w(), ch = font_->cell_h();
+            const int cw = text_cw(), ch = text_ch();
             const float px = static_cast<float>(pn.text_x + pad_x_ + (col - 1) * cw + cw / 2) - static_cast<float>(pn.scroll_x);
             const float py = static_cast<float>(pn.text_y + (line - 1) * ch + ch / 2) - static_cast<float>(pn.scroll_y);
             e.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
@@ -1182,7 +1182,7 @@ void App::run_script(const char* script) {
         } else if (verb == "gitbefore") {
             std::fprintf(stderr, "%s\n", git_before_dump().c_str());
         } else if (verb == "gutterclick" || verb == "breakclick") {  // (where the gutter last drew that line's mark: its last cell; or its first; N,alt: with Alt held)
-            const double ch = font_->cell_h(), cw = font_->cell_w();
+            const double ch = text_ch(), cw = text_cw();
             const double py = pane_->text_y + (std::atof(arg.c_str()) - 1) * ch - pane_->scroll_y + ch / 2,
                          px = verb == "breakclick" ? pane_->x0 + cw / 2 : pane_->text_x - cw / 2;
             e.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
@@ -1288,7 +1288,7 @@ void App::run_script(const char* script) {
                         if (d.get() == n->pane->doc) out += '*';
                     }
                     // (and the line at the top of its view, when that is not the first)
-                    const long top = std::lround(n->pane->target_y / font_->cell_h()) + 1;
+                    const long top = std::lround(n->pane->target_y / pane_font(*n->pane).cell_h()) + 1;
                     return out + (top > 1 ? "]@" + std::to_string(top) : "]");
                 }
                 char share[16];
@@ -2325,6 +2325,8 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s", lab_dump().c_str());
         } else if (verb == "allows") {  // allows:TITLE, whether the project's targets offer that command (yes/no), to stderr
             std::fprintf(stderr, "%s\n", lab_allows(arg) ? "yes" : "no");
+        } else if (verb == "zoomdump") {  // each split's own text size (+N points, its size, its cell) and the sizes kept (appzoom.cpp)
+            std::fprintf(stderr, "%s\n", zoom_dump().c_str());
         } else if (verb == "uicut") {  // the chrome's text the last frame cut short with an ellipsis, as it was given (" | " between), or "none cut"
             std::fprintf(stderr, "%s\n", ui_cut_dump().c_str());
         } else if (verb == "layoutdump") {  // where the frame's parts are, in window coordinates, a line each
@@ -2465,9 +2467,9 @@ void App::run_script(const char* script) {
             settle_syntax();
             frame();
         } else if (verb == "col") {
-            pane_->target_x = std::atof(arg.c_str()) * font_->cell_w();
+            pane_->target_x = std::atof(arg.c_str()) * text_cw();
         } else if (verb == "line") {
-            pane_->target_y = (std::atof(arg.c_str()) - 1) * font_->cell_h();
+            pane_->target_y = (std::atof(arg.c_str()) - 1) * text_ch();
         } else if (verb == "lua") {  // Lua, run as :lua would (no ";" in it: that ends the event)
             script_string(arg, "=script");
         } else if (verb == "luafile") {

@@ -892,7 +892,7 @@ void App::set_language(Doc& d, const std::string& lang) {
     const double top = front == &d ? pane_->scroll_y : d.scroll_y;
     pane_->doc = &d;  // (its colours start again, wherever it is)
     stop_syntax();
-    start_syntax(static_cast<u64>(std::max(0.0, top)) / static_cast<u64>(font_->cell_h()));
+    start_syntax(static_cast<u64>(std::max(0.0, top)) / static_cast<u64>(text_ch()));
     pane_->doc = front;
     if (script_) script_filetype(d.id);
     grammars_pending_ = true;  // (auto_install may want this one's grammar)

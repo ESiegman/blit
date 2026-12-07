@@ -2555,7 +2555,7 @@ u64 App::script_gutter_gen() const { return script_ ? script_->marks_gen : 0; }
 // its data {line = (from 1), ns = (the namespace's number)}.
 bool App::script_sign_click(const SDL_MouseButtonEvent& b) {
     if (!script_ || !script_->L || !(script_->mask & bit(kEvSignClick)) || b.button != SDL_BUTTON_LEFT || !cfg_.line_numbers) return false;
-    const int px = static_cast<int>(b.x * density_), py = static_cast<int>(b.y * density_), cw = font_->cell_w(), ch = font_->cell_h();
+    const int px = static_cast<int>(b.x * density_), py = static_cast<int>(b.y * density_), cw = text_cw(), ch = text_ch();
     if (px < pane_->x0 || px >= pane_->x0 + cw + look().edge || py < pane_->text_y || py >= pane_->y1) return false;
     const i64 y = py - pane_->text_y + std::llround(pane_->scroll_y);
     if (y < 0 || static_cast<u64>(y / ch) >= view_line_count()) return false;

@@ -793,7 +793,7 @@ int App::gutter_px() const {
     if (!cfg_.line_numbers || !font_ || focus_mode_ || pane_->doc->no_numbers) return 0;
     u32 digits = 1;
     for (u64 n = pane_->doc->ed.buf.line_count(); n >= 10; n /= 10) ++digits;
-    const int cw = font_->cell_w();
+    const int cw = text_cw();
     // (A blank cell either side; with blame on, a column for it on the left.)
     return static_cast<int>(std::max<u32>(digits, 3) + 2 + (blame_shown(*pane_->doc) ? kBlameCols : 0)) * cw;
 }
@@ -806,7 +806,7 @@ void App::gutter_layout(int w, int h, FrameDesc& fd) {
     const int gw = pane_->text_x - pane_->x0;
     (void)h;
     if (gw <= 0 || pane_->y1 <= pane_->text_y || fd.popup_count >= std::size(fd.popups)) return;
-    const i64 cw = font_->cell_w(), ch = font_->cell_h();
+    const i64 cw = text_cw(), ch = text_ch();
     const i64 sy = std::llround(pane_->scroll_y);
     const i64 first = sy >= 0 ? sy / ch : -((-sy + ch - 1) / ch);  // before line 0 while the view is pulled down
     const u32 cols = static_cast<u32>(std::max<i64>(2, gw / cw)), rows = static_cast<u32>((pane_->y1 - pane_->text_y) / ch + 2);
@@ -953,6 +953,7 @@ void App::gutter_layout(int w, int h, FrameDesc& fd) {
     p.cells = box.cells.data();
     p.border_px = 0;
     p.bg = theme_.bg;
+    p.font = pane_->font;  // (a zoomed split's: in its font, its rows the text's)
     // Once text has slid left under the numbers, they cast a shadow on it.
     const Look lk = look();
     if (lk.shadow > 0 && pane_->scroll_x > 0) {

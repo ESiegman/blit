@@ -86,7 +86,7 @@ bool App::minimap_on(const Pane& p) const {
     if (!cfg_.minimap || focus_mode_ || !p.doc || p.doc->term || p.doc->prof || p.doc->trace || p.doc->md || p.doc->image || p.doc->pdf || p.doc->table || p.doc->wave || p.doc->settings || p.floating || !font_) return false;
     int lp = 0, cp = 0, w = 0;
     sizes(scale_, &lp, &cp, &w);
-    return p.x1 - p.text_x >= 80 * font_->cell_w() + w;  // (only where the text keeps its room)
+    return p.x1 - p.text_x >= 80 * pane_font(p).cell_w() + w;  // (only where the text keeps its room)
 }
 
 // How much of a split's width the column takes (0: it has none).
@@ -108,7 +108,7 @@ bool App::minimap_place(const Pane& p, int* x0, int* y0, int* x1, int* y1, doubl
     *y1 = p.y1;
     const double lines = static_cast<double>(p.doc->ed.buf.line_count()), shown = static_cast<double>(*y1 - *y0) / *lp;
     // All of it, if it fits; else as far down it as the view is down the file.
-    const double ch = font_->cell_h(), view_rows = static_cast<double>(p.y1 - p.text_y) / ch;
+    const double ch = pane_font(p).cell_h(), view_rows = static_cast<double>(p.y1 - p.text_y) / ch;
     const double first = line_at_row(p, p.scroll_y / ch), view_lines = line_at_row(p, p.scroll_y / ch + view_rows) - first;
     const double most = std::max(1.0, lines - view_lines), frac = std::clamp(first / most, 0.0, 1.0);
     *top_line = lines <= shown ? 0.0 : frac * (lines - shown);
@@ -315,7 +315,7 @@ void App::minimap_layout(FrameDesc& fd) {
             minimap_box_ = gpu_.image_add(white, 1, 1);
         }
         if (minimap_box_ && fd.picture_count < kMaxPictures) {
-            const double ch = font_->cell_h(), row = p.scroll_y / ch, view = static_cast<double>(p.y1 - p.text_y) / ch;
+            const double ch = pane_font(p).cell_h(), row = p.scroll_y / ch, view = static_cast<double>(p.y1 - p.text_y) / ch;
             PictureDraw& pd = fd.pictures[fd.picture_count++];
             pd = {};
             pd.image = minimap_box_;
@@ -350,7 +350,7 @@ bool App::minimap_mouse(float x, float y, bool down) {
         focus_pane(p);
         minimap_drag_ = p->id;
     }
-    const double ch = font_->cell_h(), view = static_cast<double>(p->y1 - p->text_y) / ch;
+    const double ch = pane_font(*p).cell_h(), view = static_cast<double>(p->y1 - p->text_y) / ch;
     const double line = top + static_cast<double>(std::clamp(py, y0, y1) - y0) / lp;
     Pane* const keep = pane_;
     pane_ = p;
@@ -389,7 +389,7 @@ std::string App::minimap_dump() {
         }
         size_t tiles = p->doc->minimap ? p->doc->minimap->tiles.size() : 0;
         // (And the lines the view's box spans, [from, to).)
-        const double ch = font_->cell_h(), row = p->scroll_y / ch, view = static_cast<double>(p->y1 - p->text_y) / ch;
+        const double ch = pane_font(*p).cell_h(), row = p->scroll_y / ch, view = static_cast<double>(p->y1 - p->text_y) / ch;
         out += (out.empty() ? "" : " | ") + std::string("top ") + std::to_string(static_cast<u64>(top)) + " tiles " + std::to_string(tiles) + " box " +
                std::to_string(std::llround(line_at_row(*p, row))) + "-" + std::to_string(std::llround(line_at_row(*p, row + view)));
     }

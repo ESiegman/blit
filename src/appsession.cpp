@@ -174,6 +174,7 @@ struct App::Session {
         std::vector<File> files;
         size_t front = 0;
         bool focused = false;
+        int zoom = 0;  // (its own text size: points more than the window's)
     };
     std::string folder;
     bool panel = false, panel_open = false;
@@ -265,9 +266,10 @@ struct App::Session {
             return n;
         }
         if (f[0] != "pane") return nullptr;
-        const std::vector<std::string_view> p = fields(lines[i], 3);
+        const std::vector<std::string_view> p = fields(lines[i], 4);
         n->front = p.size() > 1 ? static_cast<size_t>(number(p[1])) : 0;
         n->focused = p.size() > 2 && p[2] == "1";
+        n->zoom = p.size() > 3 ? static_cast<int>(number(p[3])) : 0;
         for (++i; i < lines.size() && lines[i].starts_with("file\t"); ++i) {
             const std::vector<std::string_view> x = fields(lines[i], 6);  // file, line, column, top, left, the path (last: it may have tabs)
             if (x.size() < 6 || x[5].empty()) continue;
@@ -492,7 +494,6 @@ bool App::project_open(const std::string& path) {
 // in the order of the tree (a split of two, then its halves).
 std::string App::session_text(const std::string& extra) {
     SessionUi& u = *session_;
-    const double ch = font_ ? font_->cell_h() : 1, cw = font_ ? font_->cell_w() : 1;
     size_t count = 0;
     auto kept = [](const Doc& d) { return !d.ed.path.empty() && d.title.empty() && d.ed.path.find('\n') == std::string::npos; };
     auto emit = [&](auto&& self, const SplitNode* n) -> std::string {
@@ -505,6 +506,7 @@ std::string App::session_text(const std::string& extra) {
             return head + a + b;
         }
         const Pane& p = *n->pane;
+        const double ch = font_ ? pane_font(p).cell_h() : 1, cw = font_ ? pane_font(p).cell_w() : 1;  // (a zoomed split's own cells)
         std::string files;
         size_t shown = 0, front = 0;
         for (size_t i = 0; i < p.docs.size(); ++i) {
@@ -533,7 +535,8 @@ std::string App::session_text(const std::string& extra) {
         }
         if (!shown) return {};
         count += shown;
-        return "pane\t" + std::to_string(front) + "\t" + (n->pane == pane_ ? "1" : "0") + "\n" + files;
+        // (A split zoomed to a size of its own: the points more or fewer than the window's.)
+        return "pane\t" + std::to_string(front) + "\t" + (n->pane == pane_ ? "1" : "0") + (p.zoom ? "\t" + std::to_string(p.zoom) : std::string()) + "\n" + files;
     };
     const std::string splits = emit(emit, split_.get());
     bool open = false;
@@ -851,7 +854,7 @@ void App::session_apply(Session& st) {
         split_.reset();
         pane_ = nullptr;
 
-        const double ch = font_->cell_h(), cw = font_->cell_w();
+        auto ch_of = [&](const Pane* p) { return static_cast<double>(pane_font(*p).cell_h()); };  // (each split's cells: a zoomed one's are its own)
         std::set<u64> placeholders;
         std::map<Pane*, Doc*> fronts;
         std::vector<std::tuple<Pane*, u64, double>> tops;  // (each view's top line, made rows once the splits are placed)
@@ -872,6 +875,7 @@ void App::session_apply(Session& st) {
             if (n.focused || !focused) focused = p;
             p->doc = add_doc(0);  // (open_path wants a tab in front: the first file read takes this one's place)
             p->tab = 0;
+            if (n.zoom) pane_zoom(*p, n.zoom);  // (its own text size, before its views are placed in its cells)
             placeholders.insert(p->doc->id);
             for (size_t i = 0; i < n.files.size(); ++i) {
                 const Session::File& f = n.files[i];
@@ -895,9 +899,9 @@ void App::session_apply(Session& st) {
                         u64 off = std::min(start + f.col, ed.line_end(line));
                         for (char c; off > start && ed.buf.read(off, &c, 1) == 1 && (static_cast<unsigned char>(c) & 0xC0) == 0x80;) --off;  // (not inside a character)
                         ed.move_to(off, false);
-                        p->scroll_y = p->target_y = std::min(f.top, static_cast<double>(last)) * ch;
+                        p->scroll_y = p->target_y = std::min(f.top, static_cast<double>(last)) * ch_of(p);
                         tops.emplace_back(p, d.id, f.top);
-                        p->scroll_x = p->target_x = f.left * cw;
+                        p->scroll_x = p->target_x = f.left * pane_font(*p).cell_w();
                         p->cache_rev = ~0ull;
                     }
                 }
@@ -948,11 +952,11 @@ void App::session_apply(Session& st) {
             pane_ = p;
             if (&d == p->doc) {
                 wrap_sync(*p);
-                p->scroll_y = p->target_y = view_rows(*p, d, top) * ch;
+                p->scroll_y = p->target_y = view_rows(*p, d, top) * ch_of(p);
             } else if (const auto at = p->places.find(id); at != p->places.end() && at->second.scrolled) {
-                at->second.scroll_y = view_rows(*p, d, top) * ch;
+                at->second.scroll_y = view_rows(*p, d, top) * ch_of(p);
             } else {
-                d.scroll_y = view_rows(*p, d, top) * ch;
+                d.scroll_y = view_rows(*p, d, top) * ch_of(p);
             }
         }
         pane_ = focused;
@@ -1077,7 +1081,7 @@ bool App::session_arrived(Pane& p, Doc& d) {
     SessionUi& u = *session_;
     const auto v = u.views.find(d.id);
     if (v == u.views.end()) return false;
-    const double ch = font_->cell_h(), cw = font_->cell_w();
+    const double ch = pane_font(p).cell_h(), cw = pane_font(p).cell_w();
     if (&d == p.doc) wrap_sync(p);  // (its rows: the line kept is turned into them)
     const double top = view_rows(p, d, v->second.first) * ch, left = v->second.second * cw;
     u.views.erase(v);

@@ -504,6 +504,7 @@ Cmd](#keys-without-cmd). The "elsewhere" column is without modes.
 | Blame column on or off | Cmd+Option+B | Ctrl+Alt+B |
 | Back / forward through the places jumps started from (Go to file, Search in files, a problem, a definition or any place a name leads, Vim's G, a search, a mark) | Ctrl+- / Ctrl+Shift+- | Alt+Left / Alt+Right |
 | Font size | Cmd+= / Cmd+- / Cmd+0 | Ctrl+= / Ctrl+- / Ctrl+0 |
+| The split with the keyboard's own text size (see [Splits](#splits)) | Cmd+Option+= / Cmd+Option+- / Cmd+Option+0 | Ctrl+Alt+= / Ctrl+Alt+- / Ctrl+Alt+0 |
 | The settings | Cmd+, | Ctrl+, |
 | Quit | Cmd+Q | Ctrl+Q |
 
@@ -1317,6 +1318,31 @@ one back: its files open in its splits, and the files open now that it
 does not have stay open, in the split with the keyboard. "Forget a
 layout…" (`\ wD`) drops one. `blit.layout.save(name)` and the rest do the
 same from Lua.
+
+**A split's own text size.** Cmd+Option+= and Cmd+Option+- (Ctrl+Alt+=
+and Ctrl+Alt+- elsewhere; `\ u>` and `\ u<`) make the text of the split
+with the keyboard a point larger or smaller than the rest, and
+Cmd+Option+0 (`\ u=`) gives it the window's size again: a file read from
+across the room in one split while another stays small, a terminal along
+the bottom larger for a demonstration. Everything in that split's text
+goes with it: its line numbers, the notes after its lines, its sticky
+lines, its cursor and the clicks in it; its tab bar keeps the window's
+size, and so do the side panel and the status bar. The terminals' split
+is zoomed the same way when it has the keyboard, and its programs are
+told the rows and columns that now fit. Cmd+= and Cmd+- still change the
+window's size, and a zoomed split stays as many points from it. Each
+split's size is kept in the folder's session and comes back with it.
+`blit.pane.zoom(n)` sets it from Lua (`n` points more, or fewer below 0;
+0: the window's size), and `blit.pane.get()` says what it is.
+
+Each size in use is a font of its own, drawn into a part of the one glyph
+atlas the GPU has (a page below the window's glyphs: see [How it is
+fast](#how-it-is-fast)); a size no split has any more is kept half a
+minute, for a split zoomed back to it, then let go. A zoomed split's
+colour emoji are drawn from an outline font when one has them (the colour
+pictures are the window's size's alone). Up to four sizes fit beside the
+window's at usual sizes; past that blit says so and the split keeps the
+size it had.
 
 When a debug session starts, blit switches to the folder's layout called
 `debug` if there is one, else opens the side panel on its Debug tab; when
@@ -2468,6 +2494,7 @@ front):
 | `blit.hover.add(id, fn_or_spec)`, `blit.hover.remove(id)` | lines for the hover box (Cmd+I, `K`, the mouse resting on a word) |
 | `blit.tree.decorate(path, spec)`, `blit.tree.clear()`, `blit.tree.root()`, `blit.tree.selected()`, `blit.tree.refresh()` | words beside a file in the tree; spec: `text`, `ink`, `name_ink`; nil takes it away |
 | `blit.layout.save(name)`, `blit.layout.restore(name)`, `blit.layout.names()`, `blit.layout.delete(name)` | layouts by name, the working folder's (see [Splits](#splits)); true if done |
+| `blit.pane.zoom(n)` → n, `blit.pane.get()` | the split with the keyboard's own text size, n points more than the window's (fewer below 0; 0: the window's size; no n: as it is); get gives `zoom`, `size` (points) and `cell` (`w`, `h`, in pixels); see [Splits](#splits) |
 | `blit.layout.get()`, `blit.layout.set(spec)`, `blit.layout.equalize()` | what is on show: `panel` (`open`, `tab`, `width`), `right`, `dock`, `splits`; set takes `panel` (true, false or a tab: `files`, `git`, a plugin's panel), `width`, `right` (`outline`, `history`, `messages`, a plugin's panel, or false), `dock` |
 | `blit.quickfix.get()`, `blit.quickfix.set(items, title)`, `blit.quickfix.go(n)` | the quickfix list (`]q`, `:cnext`): get gives `title`, `index` (the entry gone to last, from 1; 0 none) and `items`, each `{path, line, col, text}` (from 1); set makes the list from such items (a linter's output, a script's search); go goes to entry n |
 | `blit.theme.name()`, `blit.theme.dark()`, `blit.theme.colors(name)`, `blit.theme.list()` | the theme in use, whether the system is dark, a theme's colours as `#rrggbb` (`background`, `foreground`, `accent`, `muted`, `error`, …, and `syntax` by capture) |
@@ -10765,6 +10792,18 @@ speed of one. What a
 frame makes for each split is kept apart (which lines are long, how they are
 indented), and each file's colours come from its own worker, so the splits
 do not get in each other's way.
+
+**A zoomed split is a page of the same atlas.** A split with a text size
+of its own ([Splits](#splits)) has a font of that size, whose glyphs are
+drawn into a page of the one atlas texture below the window's: its first
+row starts on a row of its own cells, so its slots, moved by that many
+rows, land on it, and the shader, which takes each view's cell size and
+slots per row from its uniforms, needs nothing new. The split's grid is
+filled in its font; what the rest of blit lays over its text (notes after
+lines, its line numbers) is made in the window's font as everywhere and
+put in the split's as it is copied in, a character at a time, ASCII as it
+is. While no split is zoomed there are no pages: the atlas is the window
+font's alone and a frame does no more than it did before.
 
 **Indent lines cost a third of a microsecond.** A line's indentation is read
 off the cells the frame has just made (leading spaces are cells holding a
