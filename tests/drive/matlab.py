@@ -15,6 +15,7 @@ import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 
@@ -375,10 +376,22 @@ def test_mat_file(t):
             "data.mat 3 rows 4 cols mat | cursor 1,1 ;; data.mat 1 rows 4 cols mat | cursor 1,1 ;; opened: into s.inner ;; opened: back to s ;; opened: back to the top ;; data.mat 11 rows 4 cols mat | cursor 8,1")
     t.check("a scalar does not open", table(t, "tablewait;key:6;key:shift+G;key:Return;frame;tabledump:opened", d), "opened: nothing")
     t.write("text.mat", "not a MAT-file at all, just some words\n")
-    t.check("not a MAT-file", table(t, "tablewait;frame;tabledump", t.path("text.mat")), "text.mat: not a MAT-file of MATLAB 5 or later (MATLAB 4's are not read)")
+    t.check("not a MAT-file", table(t, "tablewait;frame;tabledump", t.path("text.mat")), "text.mat: not a MAT-file")
+    # MATLAB 4's (save -v4): a matrix, text and a sparse matrix, little-endian.
+    def v4(name, mopt, rows, cols, values, fmt="d"):
+        n = name.encode() + b"\0"
+        return struct.pack("<5i", mopt, rows, cols, 0, len(n)) + n + struct.pack("<%d%s" % (len(values), fmt), *values)
+    with open(t.path("old.mat"), "wb") as f:
+        f.write(v4("m", 0, 2, 2, [1, 3, 2, 4]) + v4("s", 1, 1, 2, [104, 105]) + v4("i", 20, 1, 3, [7, 8, 9], "i") +
+                v4("sp", 2, 3, 3, [1, 3, 3, 2, 1, 4, 5.5, 6.5, 0]))
+    t.check("MATLAB 4's: read too", table(t, "tablewait;frame;tabledump", t.path("old.mat")),
+            "old.mat 4 rows 4 cols mat | cursor 1,1 | cols NameT ClassT SizeT ValueT | rows 1:m,double,2x2,2x2 double 2:s,char,1x2,'hi' 3:i,double,1x3,[7 8 9] 4:sp,sparse double,3x4,3x4 sparse double")
+    t.check("its sparse matrix: rows, columns and values", table(t, "tablewait;key:4;key:shift+G;key:Return;tablewait;frame;tabledump", t.path("old.mat")),
+            "old.mat 2 rows 3 cols mat | cursor 1,1 | cols Row# Column# Value. | rows 1:3,1,6.5 2:1,2,5.5")
     with open(t.path("new.mat"), "wb") as f:
-        f.write(b"MATLAB 7.3 MAT-file, Platform: GLNXA64, Created on: Thu Dec  3 12:00:00 2026 HDF5 schema 1.00 .".ljust(116) + b"\0" * 12 + b"\x89HDF\r\n\x1a\n" + b"\0" * 400)
-    t.check("MATLAB 7.3's (HDF5): said", table(t, "tablewait;frame;tabledump", t.path("new.mat")), "new.mat: a MAT-file of MATLAB 7.3 (HDF5): not read yet")
+        f.write(b"MATLAB 7.3 MAT-file, Platform: GLNXA64, Created on: Thu Dec  3 12:00:00 2026 HDF5 schema 1.00 .".ljust(116) + b"\0" * 12 + b"\0" * 384 + b"\x89HDF\r\n\x1a\n" + b"\0" * 400)
+    got = table(t, "tablewait;frame;tabledump", t.path("new.mat"))
+    t.check("MATLAB 7.3's: read as HDF5 is (Python's h5py; not a MAT-file the MAT reader refused)", (got.startswith("new.mat"), "MAT-file" in got), (True, False))
 
 
 def test_live_script(t):

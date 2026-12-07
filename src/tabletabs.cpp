@@ -1344,7 +1344,14 @@ std::shared_ptr<TableView> TableTabs::open(const std::string& full, u64 doc, std
     std::string given;
     const bool have = bytes != nullptr;
     if (have) given = std::move(*bytes);
-    if (const DataKind data = data_kind(full); data != DataKind::kNone) {  // (NumPy, Parquet, a workbook, HDF5: datafile.hpp)
+    DataKind kind = data_kind(full);
+    if (kind == DataKind::kNone && is_mat_path(full)) {  // (MATLAB 7.3's MAT-files: HDF5)
+        std::string head, why;
+        if (have ? mat_is_hdf5(std::string_view(given).substr(0, std::min<size_t>(given.size(), 520)))
+                 : !is_remote(full) && fs_read_range(full, 0, 520, 520, &head, &why, {}) && mat_is_hdf5(head))
+            kind = DataKind::kHdf5;
+    }
+    if (const DataKind data = kind; data != DataKind::kNone) {  // (NumPy, Parquet, a workbook, HDF5: datafile.hpp)
         v->data = data;
         std::function<std::string()> python_of;
         if (data != DataKind::kNpy && data != DataKind::kNpz) python_of = impl_->host.python_for(full);
