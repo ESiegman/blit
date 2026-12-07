@@ -9975,6 +9975,7 @@ under the scope's name, a signal seen under another name (an alias, as
 | Move the row down / up | `J` / `K` |
 | The next / previous change of the row | `n` / `N` (a bus's next value; a bit of one opened, where that bit changes) |
 | The next / previous time the row has the value at the cursor | `*` / `#` (Shift+8 and Shift+3 too) |
+| The next / previous time where an expression becomes true | `f` / `F`, then the expression; `;` / `,` look for it again |
 | Add a signal | `/`: every signal of the dump by its path, found as Go to file finds; Enter adds it after the row chosen (one listed already is chosen) |
 | A marker at the cursor / the cursor to a marker | `m` and a letter / `'` and the letter |
 | Choose a stretch of time | `v` from the cursor, then move it (`n`, `N`, `'`, a click); Esc lets go |
@@ -10048,6 +10049,34 @@ text. With none, the cursor stays and blit says so ("No later time with
 no value to look for; nor has a row before its first change. They look
 through the row's changes from the cursor: two million in about a
 millisecond.
+
+**Looking for a value.** `f` asks for an expression of the dump's
+signals and moves the cursor to the next time it becomes true (from
+false), `F` to the last time before the cursor that it did; `;` and `,`
+look for the same again, later and earlier. It is written as Verilog
+writes one: `state == BITS`, `data > 'h10 && valid`, `count[3:0] != 0`,
+`(a | b) & !rst`, with numbers in decimal, `'h1f`, `8'b1010_0101` or
+`0x1f`, and `== != < <= > >= && || ! & | ^ ~ + - * / % << >>`, `?:` and
+bit selects. A name is a signal's path in the dump (`tb.u_rx.state`), or
+its path from the scope of the row chosen (or a scope around that), or
+else the end of a signal's path (`state`; one on the rows first). A name
+that is no signal is one of the names given to a signal's values (`BITS`,
+`S_IDLE`). Values are unsigned, a signal's lowest 64 bits; one with x or
+z in those bits makes what uses it unknown, which is not true (`a || 1`
+is true all the same). Not found, the cursor stays and blit says so; it
+looks through four million changes at most.
+
+**Names from the design.** Where the design's sources are known (the
+project's file list, else the files beside the file in front, as for the
+path map under Schematics), a signal of an enum type (`state_t state;`, a
+package's `pkg::state_t` too) has its values written as the enum's names
+from the start, its row in that radix: `IDLE`, `START`, with the values
+SystemVerilog gives them (`RUN = 2'd2` and those after it). A state
+machine written with localparams in place of an enum has its state signal
+(a `case (state)` whose items are localparams) named by them, and a signal
+given its value whole (`state <= next_state;`) too. Names given by hand
+(below) win over these, and these are not kept with the view: they come
+from the source each time the dump is opened.
 
 **Colours.** `c` gives the row (or the rows chosen with `V`) a colour,
 picked from a list of the theme's own by their names there, each with a

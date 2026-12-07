@@ -24,11 +24,34 @@ struct HdlPlace {
     u32 line = 0, col = 0;  // from 1
 };
 
+// A connection of an instance's port: `.a(x)` (port a, expression x), `.a`
+// (port and expression both a), or by position (port "").
+struct HdlConn {
+    std::string port, expr;
+    HdlPlace at;
+};
+
 struct HdlInstance {
     std::string name, module;  // u_rx, uart_rx
     std::string scope;         // the generate blocks it is in ("g_loop"), dotted
     HdlPlace at;
+    // Its parameters' values given (`#(.W(16))`; by position, name ""), as written.
+    std::vector<std::pair<std::string, std::string>> params;
+    std::vector<HdlConn> conns;  // its ports' connections, in the order written
+    bool wildcard = false;       // .* among them
+    HdlPlace close;              // the ) that ends its port list
 };
+
+// A module's parameter (or localparam): its value as written (a default,
+// "" for none), in the order declared.
+struct HdlParam {
+    std::string name, value;
+    bool local = false;  // localparam (not one an instance can set)
+    HdlPlace at;
+};
+
+// An enumeration's names by their values, as SystemVerilog numbers them.
+using HdlEnum = std::vector<std::pair<u64, std::string>>;
 
 // A module's port: its direction, and its packed range where it has one with numbers ([7:0]).
 struct HdlPort {
@@ -46,11 +69,18 @@ struct HdlModule {
     std::map<std::string, std::string> values;  // an enum typedef's names, each to its type's (IDLE: state_t)
     std::vector<std::string> labels;          // its generate (and begin) blocks' labels
     std::vector<HdlInstance> instances;
+    std::vector<HdlParam> params;             // in the order declared, the header's first
+    std::map<std::string, std::string> signal_types;  // a signal declared with a type by name: its type's (state: state_t)
+    std::map<std::string, HdlEnum> enums;     // its enum typedefs' names and values, by type
+    // A state machine's states that are localparams, not an enum: for each
+    // signal a `case (signal)` is on, the localparams its items are named by.
+    std::map<std::string, HdlEnum> case_names;
 };
 
 struct HdlIndex {
     std::map<std::string, HdlModule> modules;
     std::vector<std::string> tops;  // the modules no other instantiates, by name
+    std::map<std::string, HdlEnum> enums;  // the enum typedefs of the packages (and every module's), by type
 };
 
 // The index of these sources (each a path and its text).
@@ -69,5 +99,25 @@ std::vector<HdlRow> hdl_tree(const HdlIndex& ix, u32 deepest = 32);
 // signal (*what says which, and the module it is in: "signal state in
 // uart_rx"). False if no part of it is in the index.
 bool hdl_path_place(const HdlIndex& ix, std::string_view path, HdlPlace* at, std::string* what);
+
+// The module a hierarchical name's last part is declared in, and that
+// part as the source names it (top.u_rx.state_reg[1]: uart_rx, "state").
+// Null if the path leads to no module.
+const HdlModule* hdl_path_signal(const HdlIndex& ix, std::string_view path, std::string* signal);
+
+// A signal's names for its values: its enum type's (its module's typedef,
+// else a package's), else the localparams a `case` on it is written with.
+// False if it has none.
+bool hdl_signal_names(const HdlIndex& ix, const HdlModule& m, const std::string& signal, HdlEnum* out);
+
+// An instance's parameters, each its value: the instance's where it sets
+// one (`given` true), else the module's default; `outer` the values of the
+// module it is in (a value written as one of those names is that value),
+// each worked out where it can be (W * 2 with W known).
+struct HdlParamValue {
+    std::string name, value;
+    bool given = false;
+};
+std::vector<HdlParamValue> hdl_param_values(const HdlModule& m, const HdlInstance* in, const std::map<std::string, std::string>& outer);
 
 }  // namespace blit

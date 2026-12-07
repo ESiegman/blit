@@ -1020,3 +1020,73 @@ def test_report_cell_to_the_design(t):
     t.write("r/names.csv", "instance\nu_cnt\n")
     got = run(t, "workdir:%s;tablewait;frame;key:g;key:d;frame;tabledump" % p, p + "/names.csv", cwd=p)
     t.check("gd in a table not a report's: nothing to go to", "Nothing to go to from this cell" in got, True)
+
+
+# A state machine of localparams, not an enum: its states named by the
+# localparams its case is written with, next_state's too (state <= next_state).
+LP_FSM = """module blink (input wire clk, input wire rst, output reg led);
+    localparam S_OFF = 2'd0, S_ON = 2'd1;
+    localparam S_WAIT = 2'd3;
+    reg [1:0] state, next_state;
+    always @(posedge clk) state <= next_state;
+    always @* begin
+        next_state = state;
+        case (state)
+            S_OFF: next_state = S_ON;
+            S_ON: next_state = S_WAIT;
+            S_WAIT, 2'd2: next_state = S_OFF;
+        endcase
+    end
+endmodule
+"""
+
+VCD_LP = """$timescale 1ns $end
+$scope module blink $end
+$var wire 1 ! clk $end
+$var wire 2 $ state [1:0] $end
+$var wire 2 % next_state [1:0] $end
+$upscope $end
+$enddefinitions $end
+#0
+0!
+b0 $
+b1 %
+#10
+b1 $
+b11 %
+#20
+b11 $
+b0 %
+#30
+b0 $
+b1 %
+#40
+b1 $
+b11 %
+"""
+
+
+def test_wave_names_from_the_source_and_search(t):
+    # A dump's signal of an enum type has its values named by the enum,
+    # with no names given by hand (a localparam state machine's by its
+    # case's localparams); f looks for the next time an expression becomes
+    # true (F the one before), ; and , again, the names usable in it.
+    t.write("u/uart_rx.sv", UART)
+    t.write("u/files.f", "uart_rx.sv\n")
+    t.write("u/sim.vcd", VCD_UART)
+    t.write("l/blink.v", LP_FSM)
+    t.write("l/sim.vcd", VCD_LP)
+    t.init(INIT)
+    p = t.path("u")
+    got = run(t, "workdir:%s;open:%s/sim.vcd;frame;wavewait;wavedump" % (p, p), p + "/uart_rx.sv", cwd=p)
+    t.check("the enum's names: state at 0 is IDLE", "uart_rx.state[1:0] = IDLE" in got, True)
+    got = run(t, "workdir:%s;open:%s/sim.vcd;frame;wavewait;key:f;frame;text:state == BITS;key:Return;frame;wavedump;key:shift+F;frame;text:state == START && !rx;key:Return;frame;wavedump;key:semicolon;frame;wavedump;key:f;frame;text:state > 3;key:Return;frame;key:f;frame;text:nope == 1;key:Return;frame" % (p, p), p + "/uart_rx.sv", cwd=p)
+    cursors = re.findall(r"sim\.vcd: read, cursor ([^,]+)", got)
+    t.check("f state == BITS: 20 ns; F state == START && !rx: 10 ns; ; again: 20 ns past it, none", cursors, ["20 ns", "10 ns", "10 ns"])
+    t.check("none later: said", "blit: No later time where state == START && !rx" in got, True)
+    t.check("never true: said", "blit: No later time where state > 3" in got, True)
+    t.check("a name the dump has not got: said", "blit: No signal or name of a value nope in the dump" in got, True)
+    q = t.path("l")
+    got = run(t, "workdir:%s;open:%s/sim.vcd;frame;wavewait;key:j;key:j;key:n;key:n;wavedump;key:f;frame;text:state == S_ON;key:Return;frame;wavedump" % (q, q), q + "/blink.v", cwd=q)
+    t.check("localparams: state and next_state named", "blink.state[1:0] = S_WAIT" in got and "blink.next_state[1:0] = S_OFF" in got, True)
+    t.check("f with a localparam's name: the next time", re.findall(r"sim\.vcd: read, cursor ([^,]+)", got)[-1], "40 ns")

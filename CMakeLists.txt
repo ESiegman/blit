@@ -434,6 +434,8 @@ target_sources(blit PRIVATE src/serial.cpp src/streamtab.cpp src/serialtab.cpp s
 # Embedded checks and decoders: serial frames, an STM32H7's DMA buffers, udev
 # rules, clock trees, GPIO pins (embcheck.cpp), and their commands (appemb.cpp).
 target_sources(blit PRIVATE src/appemb.cpp src/embcheck.cpp)
+# FPGA work: expressions over a design's names (a wave search, parameters' values).
+target_sources(blit PRIVATE src/hdlexpr.cpp)
 # The loopback socket module (a tool's TCP port here, connected to again as
 # it comes and goes, or listened on), and a board's RTT channels,
 # semihosting output and defmt logs as tabs of the serial tab's kind.
