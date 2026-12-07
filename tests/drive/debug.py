@@ -1055,7 +1055,7 @@ def linux(t, gdb, lldb_dap, script, file=None):
     except OSError:
         pass
     path = L + "/bin" + os.pathsep + (hide(t, "arm-none-eabi-gdb") if lldb_dap else hide(t, "lldb-dap", "lldb-vscode", "arm-none-eabi-gdb"))
-    got = run(t, script, file or t.path("fake/proj/prog"), env={"PATH": path, "BLIT_FAKE_DAP_LOG": flog(t), "BLIT_FAKE_DAP_RAN": L + "/ran"})
+    got = run(t, script, file or t.path("fake/proj/prog"), env={"PATH": path, "BLIT_FAKE_DAP_LOG": flog(t), "BLIT_FAKE_DAP_RAN": L + "/ran", "DEBUGINFOD_URLS": ""})
     return after_first(got) + " ;; " + read(L + "/ran").replace(t.dir, "@").rstrip("\n")
 
 
@@ -1078,7 +1078,8 @@ def test_fake_linux(t):
     # debug.adapter "gdb" asks for gdb, wherever lldb-dap is. (There is no gdb
     # on this Mac: "GNU gdb (GDB) 15.1" is the first line of gdb's --version
     # as GNU's builds print it, from its documentation; the real gdb's own
-    # checks are on the Linux box's list.)
+    # checks are on the Linux box's list. gdb is told debuginfod is off,
+    # as no DEBUGINFOD_URLS names servers.)
     F, D = proj_setup(t)
     this = t.machine
     conf(t, '{ "arguments": { "env": { "MORE": "1" }, "stopAtBeginningOfMainSubprogram": true } }')
@@ -1088,7 +1089,7 @@ def test_fake_linux(t):
     # folder it was started in where that name was all it had.)
     check(t, "Linux: lldb-dap where there is one, started by its path (the environment a list, the configuration's object in its place)", got, 'stopped (breakpoint); stack: main@1; vars: df=DataFrame total=1; output: red plain ;; @/linux/bin/lldb-dap ;; {"program":"@/fake/proj/prog","args":["one"],"cwd":"@/fake/proj","env":{"MORE":"1"},"stopAtBeginningOfMainSubprogram":true}')
     got = linux(t, "15.1", False, "workdir:%s;runconfdump;key:F5;debugwait:stopped;debugdump" % D) + " ;; " + launched(t)
-    check(t, "Linux: else gdb -i dap (the environment an object, merged with the configuration's)", got, 'stopped (breakpoint); stack: main@1; vars: df=DataFrame total=1; output: red plain ;; gdb -q -i dap ;; {"program":"@/fake/proj/prog","args":["one"],"cwd":"@/fake/proj","env":{"FAKE_ENV":"yes","MORE":"1"},"stopAtBeginningOfMainSubprogram":true}')
+    check(t, "Linux: else gdb -i dap (the environment an object, merged with the configuration's)", got, 'stopped (breakpoint); stack: main@1; vars: df=DataFrame total=1; output: red plain ;; gdb -q -iex set debuginfod enabled off -i dap ;; {"program":"@/fake/proj/prog","args":["one"],"cwd":"@/fake/proj","env":{"FAKE_ENV":"yes","MORE":"1"},"stopAtBeginningOfMainSubprogram":true}')
     got = linux(t, "13.2", False, "workdir:%s;runconfdump;key:F5;debugwait:idle;debugdump" % D)
     check(t, "Linux: a gdb older than 14 is no debugger blit can use", got, "idle error: gdb 13 is too old to be a debugger blit can use: 14 or newer speaks its protocol, and there is no lldb-dap ;; ")
     if not real_debugger():
@@ -1098,9 +1099,9 @@ def test_fake_linux(t):
         print("debug: the no-debugger cases skipped (a debugger in %s, which cannot be hidden)" % real_debugger())
     conf(t, '{ "adapter": "gdb" }')
     got = linux(t, "15.1", True, "workdir:%s;runconfdump;key:F5;debugwait:stopped;debugdump" % D)
-    check(t, "debug.adapter gdb: gdb, though lldb-dap is there", got, "stopped (breakpoint); stack: main@1; vars: df=DataFrame total=1; output: red plain ;; gdb -q -i dap")
+    check(t, "debug.adapter gdb: gdb, though lldb-dap is there", got, "stopped (breakpoint); stack: main@1; vars: df=DataFrame total=1; output: red plain ;; gdb -q -iex set debuginfod enabled off -i dap")
     got = linux(t, "15.1", True, "workdir:%s;runconfdump;key:F5;debugwait:stopped;debugpanel;debugrows:Configuration:2;key:shift+F5;debugwait:idle;debugrows:Configuration:2" % D)
-    check(t, "the Debug tab names the configuration, its file and the debugger, under way and after", got, "Configuration | p (run.json) · gdb ;; Configuration | p (run.json) · gdb ;; gdb -q -i dap")
+    check(t, "the Debug tab names the configuration, its file and the debugger, under way and after", got, "Configuration | p (run.json) · gdb ;; Configuration | p (run.json) · gdb ;; gdb -q -iex set debuginfod enabled off -i dap")
     got = linux(t, "12.1", True, "workdir:%s;runconfdump;key:F5;debugwait:idle;debugdump" % D)
     check(t, "debug.adapter gdb, and it is too old", got, "idle error: gdb 12 is too old to be a debugger blit can use: 14 or newer speaks its protocol ;; ")
     if not real_debugger():
