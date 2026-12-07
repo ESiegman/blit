@@ -423,12 +423,18 @@ void App::ports_watch() {
     u.looked = false;
     u.known.clear();
     std::weak_ptr<ForwardUi> weak = forwardui_;
-    u.watcher = std::jthread([weak, root](std::stop_token stop) {
+    u.watcher = std::jthread([weak, root, host](std::stop_token stop) {
         std::mutex m;
         std::condition_variable_any cv;
         while (!stop.stop_requested()) {
+            // (Only while the connection is up: a look while the machine is
+            // away would ask for it to be made again every few seconds, in
+            // place of the waits that grow, and of a try at once when the
+            // window comes to the front.)
+            bool up = false;
+            for (const std::shared_ptr<Remote>& r : Remote::all()) up |= r->host() == host && r->state() == Remote::kReady;
             std::string out;
-            const bool ran = fs_run(root, "if command -v ss >/dev/null 2>&1; then ss -ltnpH 2>/dev/null; else lsof -nP -iTCP -sTCP:LISTEN 2>/dev/null; fi", &out, 15000);
+            const bool ran = up && fs_run(root, "if command -v ss >/dev/null 2>&1; then ss -ltnpH 2>/dev/null; else lsof -nP -iTCP -sTCP:LISTEN 2>/dev/null; fi", &out, 15000);
             if (ran) {
                 std::vector<ListeningPort> found = listening_ports(out);
                 const std::shared_ptr<ForwardUi> ui = weak.lock();
