@@ -1355,6 +1355,10 @@ def test_debug_the_pytest_test(t):
     os.remove(log)
     run(t, "workdir:%s;testdump;command:Show Tests;frame;key:Down;key:Down;key:d;debugwait:stopped;key:shift+F5;debugwait:idle" % Pt, Pt + "/tests/test_t.py", env={"BLIT_FAKE_DAP_LOG": log})
     check(t, "and one case from the Tests tab", launches(), 'launch {"module":"pytest","args":["tests/test_t.py::test_p[2]","-x","-q"],"cwd":"@/pt","python":"@/pt/.venv/bin/python","type":"python","request":"launch","console":"internalConsole","justMyCode":true}')
+    # python.pytest_args: the user's words given to the debugged run too, after blit's.
+    os.remove(log)
+    run(t, "lua:blit.opt.python.pytest_args = \"--tb=short -k 'not slow'\";workdir:%s;testdump;vim:4G;command:Debug the test at the cursor;debugwait:stopped;key:shift+F5;debugwait:idle" % Pt, Pt + "/tests/test_t.py", env={"BLIT_FAKE_DAP_LOG": log})
+    check(t, "python.pytest_args given to a debugged test", launches(), 'launch {"module":"pytest","args":["tests/test_t.py::test_one","-x","-q","--tb=short","-k","not slow"],"cwd":"@/pt","python":"@/pt/.venv/bin/python","type":"python","request":"launch","console":"internalConsole","justMyCode":true}')
 
 
 def uvown(*args, cwd=None):

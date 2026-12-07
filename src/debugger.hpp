@@ -121,6 +121,7 @@ public:
         virtual bool py_debug_ready(const std::string& dir, std::function<void()> then) = 0;
         virtual std::string py_debugpy_why(const std::string& remote) = 0;
         virtual std::string python_exe(const std::string& root) = 0;  // (the project's interpreter, but for uv's: "")
+        virtual std::vector<std::string> pytest_args() { return {}; }  // (python.pytest_args, as words)
         virtual std::string python_named(const std::string& python, const std::string& root) = 0;
         virtual bool ran_there(const std::string& dir) = 0;
         virtual bool run_config_choose(const std::string&) { return false; }  // (debug.chain's next)

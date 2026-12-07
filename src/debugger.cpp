@@ -1974,6 +1974,7 @@ bool Debugger::debug_open(const std::string& near, const std::string& dir, bool 
 // A pytest test debugged (`id` as pytest names it, from the project's folder
 // `root`): debugpy runs pytest on it there, with the project's Python,
 // stopping at the first failure; once debugpy is there for that Python.
+// python.pytest_args go after blit's own words, as in the Tests tab's runs.
 void Debugger::debug_pytest(const std::string& root, const std::string& id) {
     if (!host_.py_debug_ready(root, [this, root, id] { debug_pytest(root, id); })) return;
     State& u = *s_;
@@ -1983,7 +1984,9 @@ void Debugger::debug_pytest(const std::string& root, const std::string& id) {
     // (The program's Python said too, but for uv's, which is whatever `uv run` runs: the adapter's.)
     const std::string python_exe = host_.python_exe(root);
     const bool exe = !python_exe.empty();
-    debug_begin("launch", "{\"module\":\"pytest\",\"args\":[" + quoted(id) + ",\"-x\",\"-q\"],\"cwd\":" + quoted(u.there(root)) +
+    std::string args = quoted(id) + ",\"-x\",\"-q\"";
+    for (const std::string& a : host_.pytest_args()) args += "," + quoted(a);
+    debug_begin("launch", "{\"module\":\"pytest\",\"args\":[" + args + "],\"cwd\":" + quoted(u.there(root)) +
                               (exe ? ",\"python\":" + quoted(python_exe) : std::string()) +
                               ",\"type\":\"python\",\"request\":\"launch\",\"console\":\"internalConsole\",\"justMyCode\":true}");
 }

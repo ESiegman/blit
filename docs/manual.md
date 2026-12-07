@@ -8344,7 +8344,9 @@ own mark. "Test on each save" (again: no longer) runs them again
 whenever a file in the project is saved: those that failed in the last
 run, else all that it ran. `blit.opt.python.pytest_args` adds words of
 your own to each pytest run (`"-x --tb=short"`, `"-k 'not slow'"`, `"-p
-xdist -n 4"`), after blit's and before the tests' ids.
+xdist -n 4"`), after blit's and before the tests' ids; a test debugged
+(**d** in the tab, "Debug the test at the cursor") gets them too, after
+blit's `-x -q`.
 
 **A failure as a diff.** **v** on a failed test, or "Show the test's
 failure" (`\` r F: the failed test at the cursor, else the one chosen,

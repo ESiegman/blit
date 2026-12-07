@@ -18,6 +18,7 @@
 #include "applua.hpp"
 #include "debugger.hpp"
 #include "flash.hpp"
+#include "gpukit.hpp"
 #include "fsio.hpp"
 #include "build.hpp"
 #include "highlight.hpp"
@@ -162,6 +163,7 @@ struct App::DebugUi final : Debugger::Host {
         const std::optional<PyFound> py = app.py_known(root);
         return py && !py->exe.empty() && py->from != "uv" ? py->exe : std::string();
     }
+    std::vector<std::string> pytest_args() override { return command_words(app.cfg_.python_pytest_args); }
     std::string python_named(const std::string& python, const std::string& root) override { return App::python_named(python, root); }
     bool ran_there(const std::string& dir) override { return app.ran_there(dir); }
     void board_stopped(bool stopped) override {
