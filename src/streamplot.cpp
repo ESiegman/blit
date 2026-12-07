@@ -139,14 +139,35 @@ std::string StreamPlot::id_of(u32 var) const {
 }
 
 void StreamPlot::line(std::string_view text, u64 wall_ns) {
+    std::vector<std::pair<std::string, double>> parsed;
+    {
+        std::lock_guard lock(mu_);
+        if (!plot_parse(text, &parsed_)) return;
+        parsed.swap(parsed_);
+    }
+    values(parsed, wall_ns);
     std::lock_guard lock(mu_);
-    if (!plot_parse(text, &parsed_)) return;
+    parsed.swap(parsed_);  // (its room kept for the next line)
+}
+
+void StreamPlot::restart() {
+    std::lock_guard lock(mu_);
+    rows_.clear();
+    dropped_ = 0;
+    started_ = false;
+    write_whole();
+}
+
+void StreamPlot::values(const std::vector<std::pair<std::string, double>>& parsed_vals, u64 wall_ns) {
+    std::lock_guard lock(mu_);
+    const auto& parsed = parsed_vals;
     if (!started_) t0_ = wall_ns, started_ = true;
     Row r;
     r.us = wall_ns > t0_ ? (wall_ns - t0_) / 1000 : 0;
     if (last_us_ != ~0ull && r.us < last_us_) r.us = last_us_;
     bool fresh = false;
-    for (const auto& [name, v] : parsed_) {
+    for (const auto& [name0, v] : parsed) {
+        const std::string name = name_of(name0);
         u32 var = 0;
         while (var < names_.size() && names_[var] != name) ++var;
         if (var == names_.size()) {

@@ -164,7 +164,12 @@ struct App::DebugUi final : Debugger::Host {
     }
     std::string python_named(const std::string& python, const std::string& root) override { return App::python_named(python, root); }
     bool ran_there(const std::string& dir) override { return app.ran_there(dir); }
-    void board_stopped(bool stopped) override { app.rtos_stopped(stopped); }
+    void board_stopped(bool stopped) override {
+        app.rtos_stopped(stopped);
+        app.emb_stopped(stopped);
+    }
+    void plot_show(const std::string& path) override { app.wave_show(path, false, false); }
+    void plot_changed(const std::string& path) override { app.wave_changed(path); }
     bool run_config_choose(const std::string& name) override { return app.run_config_choose(name); }
 };
 
@@ -415,6 +420,9 @@ bool App::debug_live_key(const SDL_KeyboardEvent& k) {
     return true;
 }
 std::string App::debug_live_dump() { return debugui_->dbg.debug_live_dump(); }
+void App::debug_live_plot() { debugui_->dbg.debug_live_plot(); }
+void App::debug_live_trigger() { debugui_->dbg.debug_live_trigger(); }
+std::string App::debug_live_scope_dump() { return debugui_->dbg.debug_live_scope_dump(); }
 bool App::debug_periph_hover(const std::string& periph, const std::string& reg, std::function<void(std::vector<std::string>)> then) { return debugui_->dbg.debug_periph_hover(periph, reg, std::move(then)); }
 void App::debug_fault_goto(u64 addr) { debugui_->dbg.debug_fault_goto(addr); }
 std::string App::debug_fault_dump(bool report) { return debugui_->dbg.debug_fault_dump(report); }

@@ -67,6 +67,7 @@ struct FlashImage {
     std::string volume;  // the UF2 copy's: the boot ROM's volume the .uf2 goes to,
     u64 flash_bytes = 0;  // and what of it goes into flash (uf2_refused)
     int spi_width = 1;    // an FPGA's bitstream: the SPI bus width it boots with (bitstream_spi_width)
+    bool sectors = false; // the parts are whole flash sectors that changed (flash_sector_diff), each a .bin at its address
 };
 // ESP-IDF's flasher_args.json (`dir`: the folder it is in, from the
 // project's): its flash_files at their addresses, write_flash_args, and
@@ -80,6 +81,47 @@ bool elf_loads(std::string_view bytes, std::vector<std::pair<u64, std::string_vi
 // segments (so that a build that changes only its debug information is
 // the same image), else the bytes whole.
 u64 flash_hash(std::string_view bytes);
+
+// A flash tool's output saying the probe could not connect to the core
+// (OpenOCD's "unable to connect to the target", probe-rs's "Connecting to
+// the chip was unsuccessful", pyOCD's "No ACK", STM32CubeProgrammer's "No
+// STM32 target found", J-Link's "Cannot connect to target"...).
+bool flash_connect_failed(std::string_view output);
+
+// ---- sector-aware flashing
+// What an image puts into the target, as (address, bytes): an ELF's
+// loadable segments, a .bin at its address.
+using FlashContents = std::vector<std::pair<u64, std::string>>;
+// A chip's flash as erase sectors: `count` sectors of `size` bytes from
+// `start`, span after span. Where a family's pages are small and of more
+// than one size, a size that is a multiple of each, so that a sector
+// written whole never erases a page it does not write.
+struct FlashSpan {
+    u64 start = 0, size = 0;
+    u32 count = 0;
+};
+// The board's flash.sectors ("0x08000000:4x16K,1x64K,7x128K;0x08100000:..."),
+// else the layout blit knows for its chip (STM32 families, RP2040/RP2350's
+// external flash, nRF5x); empty if neither.
+std::vector<FlashSpan> flash_sectors(const Board& b);
+bool flash_sectors_parse(std::string_view text, std::vector<FlashSpan>* out);
+// The sectors a new image changes, compared with the image last flashed
+// (`was`): each sector the new image puts bytes into, as it will be after
+// a whole flash (the image's bytes, 0xff where it has none, as an erased
+// sector is), compared with the same of the last image; one the last image
+// did not touch is changed (what it holds is not known). Changed sectors
+// next to each other are one run. `why`: it cannot be done (a byte outside
+// the layout).
+struct SectorDiff {
+    FlashContents runs;  // (address, bytes): whole sectors
+    u32 changed = 0, same = 0;
+    std::string why;
+};
+SectorDiff flash_sector_diff(const FlashContents& was, const FlashContents& now, const std::vector<FlashSpan>& layout);
+// The tools whose command blit can give a list of sectors to write: OpenOCD
+// (`program FILE ADDRESS verify` for each), probe-rs (a download each),
+// pyOCD (`FILE@ADDRESS`), STM32CubeProgrammer (`-w FILE ADDRESS -v` each).
+bool flash_sector_tool(std::string_view tool);
 
 // OpenOCD's interface and target scripts for a board (its flash object's
 // interface and target, else the ones its probe's kind and its chip say;

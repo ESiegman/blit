@@ -2444,6 +2444,8 @@ front):
 | `blit.build.add(name, spec)`, `blit.build.remove(name)`, `blit.build.systems()`, `blit.build.tasks()`, `blit.build.run(name)` | build systems for the Build tab; see [Building](#building) |
 | `blit.build.matcher(name, spec)` | a pattern for a tool's messages, read as problems; see [Patterns of your own](#patterns-of-your-own) |
 | `blit.build.compile_command(path)` | the command a C or C++ file is compiled with (a header's through its context): its words, and `dir`, `source`, `header`; nil and why for none. See [One C or C++ file](#one-c-or-c-file) |
+| `blit.serial.decoder(name, fn)` | a decoder of a serial port's bytes into frames, chosen with "Decode the port's frames…": `fn(bytes)` gives back its frames and the bytes it used; see [Binary frames](#the-serial-monitor) |
+| `blit.serial.decoders()` | the names of the decoders given |
 | `blit.project.add(name, spec)`, `blit.project.remove(name)` | kinds of project for the New project tab; see [New projects](#new-projects) |
 | `blit.tests.add(name, spec)`, `blit.tests.remove(name)`, `blit.tests.runners()` | test runners for the Tests tab; see [HDL tests and formal runs](#hdl-tests-and-formal-runs) |
 | `blit.defer(ms, fn)`, `blit.every(ms, fn)`, `blit.schedule(fn)`, `blit.stop(id)` | timers |
@@ -6711,8 +6713,10 @@ it:
   (`"digilent"`), OpenOCD's `interface` and `target` scripts
   (`"interface/stlink.cfg"`, `"target/stm32f4x.cfg"`), J-Link's and
   pyOCD's `device` (else the `chip` is), dfu-util's `alt` (the alternate
-  setting, else 0) and pgrcmd's `xcf` (its chain file, else the newest
-  `.xcf` under the folder); `bitstream` beside it is an FPGA's.
+  setting, else 0), pgrcmd's `xcf` (its chain file, else the newest
+  `.xcf` under the folder) and the chip's erase `sectors` (see "Only the
+  sectors that changed" under Flashing the board); `bitstream` beside it
+  is an FPGA's.
 
 The Debug tab shows the board's probe, its serial number and its port
 under **Board** for a configuration that has one, each on a row of its own,
@@ -6744,6 +6748,28 @@ Enter on one writes it as the probe picker writes a probe, and its
 `flash` too: `{ "tool": "openfpgaloader", "board": "basys3" }` (an FPGA
 on a board openFPGALoader does not name: its `cable`), keeping the flash
 object's other members. A cable with no FPGA answering adds nothing.
+
+**Permissions on Linux.** A probe or a serial adapter that is not yours
+to open fails with `LIBUSB_ERROR_ACCESS`, `insufficient permissions` or
+`Permission denied`; after a flash fails that way blit points to **Check
+the probe and serial port permissions** (`\hn`). It opens a
+**Permissions** tab that lists the probes and serial adapters plugged in
+(ST-LINK, J-Link, CMSIS-DAP and the Raspberry Pi Debug Probe, FTDI,
+Espressif's USB-Serial/JTAG, WCH and Silicon Labs bridges), whether each
+is yours to open and whether a udev rule covers it; the serial ports
+(`/dev/ttyACM*`, `/dev/ttyUSB*`) and their group; whether you are in
+that group (`dialout`, or `uucp` on Arch) and in `plugdev`; and the
+commands that fix what is missing:
+
+```
+sudo cp ~/.cache/blit/60-blit-probes.rules /etc/udev/rules.d/
+sudo udevadm control --reload-rules && sudo udevadm trigger
+sudo usermod -aG dialout,plugdev $USER
+```
+
+with the rules themselves (written to that file, `MODE="0660"`,
+`GROUP="plugdev"`, `TAG+="uaccess"`). blit runs none of them: they need
+`sudo`, and a group joined counts from the next login.
 
 ### Flashing the board
 
@@ -6850,6 +6876,53 @@ not run the tool, and the row and the button say `Not flashed: unchanged
 since the last flash`. "Flash anyway" flashes it whatever was flashed
 before. A flash that failed, was stopped or whose tab was closed is never
 remembered as done, and the board's flash before it is forgotten too.
+
+**Only the sectors that changed.** Flashed once well, a board flashed
+again with a changed image (the same tool, probe and target) has only
+the flash sectors written whose contents changed. Each sector the new
+image puts bytes into is compared with the same sector as the last image
+left it (the image's bytes, 0xff where it has none, as an erased sector
+reads); those that differ are written whole as `.bin` files in the
+project's `.blit/flash/` (ignored by git), next ones joined, and the
+summary says how many: `Flashed 40.2 KB in 1.2 s, verified · 1 of 3
+sectors written, 2 unchanged`. OpenOCD is given `program FILE ADDRESS
+verify` for each run of sectors (each erases only the sectors it
+covers), probe-rs a download of each `.bin` at its base address, pyOCD
+`FILE@ADDRESS` for each, STM32CubeProgrammer `-w FILE ADDRESS -v` for
+each. When every sector changed, none did, the image has bytes outside
+the flash (an ELF that loads into RAM), or the tool is another
+(esptool, J-Link, picotool, dfu-util, OpenOCD for an ESP32), the image
+is flashed whole, as is the first flash after blit starts (what is on
+the board is not known before) and "Flash anyway".
+
+The sectors are those blit knows for the board's `chip`: an
+STM32H742/743/750/753's 128 KB sectors, eight a bank, bank 2 at
+0x08100000 (H72x/H73x one bank; H7A3/B3 8 KB), F2/F4's 16, 64 and 128
+KB, F7's, and for the families with small pages (F0, F1, F3, G0, G4,
+L0 to L5, U0, U5, WB, WL, C0, H5) 8 KB, a multiple of each of their
+pages; an RP2040's and RP2350's 4 KB from 0x10000000; an nRF5x's 4 KB
+from 0. The flash object's `sectors` gives another layout, as spans of
+COUNTxSIZE from a start, a bank after a `;`
+(`"0x08000000:4x16K,1x64K,7x128K;0x08100000:4x16K,1x64K,7x128K"`), and
+`"sectors": false` always flashes the whole image.
+
+**Connecting under reset.** Firmware that turns its SWD pins into GPIO,
+sleeps in a low-power mode, or faults as soon as it starts leaves the
+probe nothing to connect to: the tool says so (`unable to connect to the
+target`, `Error: init mode failed`, `No STM32 target found`,
+`DP initialisation failed`). When a flash fails that way, blit says that
+**Flash the board, connecting under reset** (`\hU`) holds the chip in
+reset while the probe connects, so that none of the firmware has run.
+That command flashes the whole image once, through the board's tool's own
+words for it: OpenOCD `reset_config srst_only srst_nogate
+connect_assert_srst`, probe-rs `--connect-under-reset`, pyOCD
+`--connect under-reset`, STM32CubeProgrammer `mode=UR`. The probe's
+reset line has to reach the chip's NRST (an ST-LINK on a Nucleo's does).
+For a board that always needs it, the flash object's `"under_reset":
+true` does it on every flash. A tool with no such word (esptool,
+picotool, dfu-util) says so instead of flashing. When even that cannot
+reach the chip, **Board actions…** has **Mass-erase a chip that will not
+connect** (below).
 
 **Programming an FPGA.** For a board flashed with openFPGALoader,
 "Flash the board" and "Program the FPGA (SRAM)" load the bitstream into
@@ -7065,7 +7138,39 @@ kept in the folder's session.
 The tab's keys: **a** adds an expression, **Enter** changes the one under
 the cursor (nothing typed takes it away), **d** or **Delete** takes it
 away, **h** shows values in hex or not, **+** and **-** change the rate
-(1, 2, 5, 10, 20 or 50 reads a second; 10 at first).
+(1, 2, 5, 10, 20, 50, 100, 200, 500 or 1000 reads a second; 10 at
+first; how fast the server answers is the real limit), **p** plots the
+values (or stops plotting them), **t** sets the trigger, **r** arms a
+single capture again.
+
+**The live watch as a scope.** **Plot the live watch** (**p** in its tab,
+`\hw`) writes every read's values to a VCD in blit's cache, which a wave
+tab beside it follows, each value an analog lane (an array's elements one
+each, `gains_0`, `gains_1`, ...; a struct's bytes are not plotted). While
+it is plotted, the values are read whatever tab is in front. With no
+trigger it rolls: each read is added at the end, as the serial monitor's
+plot does. **Set the live watch's trigger…** (**t**, `\hW`) takes one of
+its expressions, an edge and a level, and how many samples to keep
+before the edge and to take from it:
+
+```
+total rises 2147483648 pre 50 post 200 single
+motor.speed falls 0
+error crosses 10 pre 0 post 500
+```
+
+`rises` is a read below the level followed by one at or above it,
+`falls` the other way, `crosses` either. The plot then shows only the
+capture: the samples before the edge (as many as were read, up to
+`pre`), the one that met it and those after it, its time 0 the first of
+them, with a `trigger` lane that steps to 1 at the edge. In normal mode
+(the default) each new edge's capture takes the last one's place; with
+`single` the first is kept and the trigger waits until **r** arms it
+again. An empty trigger goes back to rolling. The tab's first line says
+the trigger, how many samples were read and how many captures made.
+Reads come no faster than the server answers each (a few hundred a
+second through OpenOCD's Tcl port at best), so an edge shorter than
+that between two reads is not seen.
 
 **Show the fault report** (that section's row, or Command search) opens
 it wide in a tab: every bit set in words, the stacked frame and the
@@ -7112,6 +7217,36 @@ come from the board's ELF, read off the main thread. On QEMU every bus
 fault is precise, a store's too (a real Cortex-M3's write buffer makes a
 store's imprecise).
 
+#### Cycles, pins and clocks
+
+**Count cycles between stops (DWT), or stop counting** (`\hy`), at a
+stop of a board's session, starts the Cortex-M's cycle counter (DEMCR's
+TRCENA, DWT_CTRL's CYCCNTENA) from zero; at the next stop (F5 on to a
+breakpoint on the second line) blit says how many cycles ran, and the
+time at the core's clock: `Since the last stop: 12345 cycles, 30.9 µs at
+400 MHz`. The counter is zeroed again at each stop, so each breakpoint
+after says the cycles since the one before, until the command is run
+again. The clock is the board's `swo.cpu_hz`, else the firmware's
+`SystemCoreClock` read at the first stop. The counter runs through
+interrupts and is 32 bits (10.7 s at 400 MHz); an M0 or M0+ has none.
+
+**Show the GPIO pins** (`\hg`) opens a **GPIO** tab that reads each
+port's registers at every stop (MODER, OTYPER, OSPEEDR, PUPDR, IDR, ODR,
+AFRL, AFRH) and lists each pin: its mode (input, output, analog, an
+alternate function by number), output type, speed and pull, and its
+input and output levels (`PA5   output push-pull, low speed  in 1  out
+1`). The addresses are those of the board's `chip` (STM32H7, F2/F4/F7,
+and the families with GPIO on AHB2); `r` reads them again.
+
+**Show the clock tree** (`\hc`) opens a **Clock tree** tab: the CubeMX
+project's RCC settings in the folder (the oscillators, PLL1's /M, ×N and
+P, Q, R, SYSCLK and its source, the AHB and APB dividers, with the
+frequencies CubeMX stored), and, at a stop of an STM32H7 board's
+session, the same worked out from RCC's registers as the firmware left
+them (CR, CFGR, D1CFGR to D3CFGR, PLLCKSELR, PLL1DIVR, read at every
+stop): what CubeMX was told and what the chip runs at, one above the
+other. HSE's frequency comes from the .ioc's `HSE_VALUE`.
+
 ### Where the bytes are
 
 **Show where the bytes are** reads the board's firmware (the run
@@ -7155,6 +7290,23 @@ lists them by when they were made; the one chosen is compared with this
 build, and each node says how much it grew or shrank (new or gone), the
 biggest movers first.
 
+### Linker scripts
+
+In a GNU ld script (`.ld`, `.lds`), the Outline lists its MEMORY
+regions, each with its origin and length, and its output sections, each
+with the region it goes to and the one it is loaded from (`.data  >
+RAM_D1 AT> FLASH`). Go to definition (F12, Vim's `gd`) goes from a
+region's name after `>` or in `ORIGIN(RAM)` to its line in MEMORY, from a
+symbol to where the script assigns it (`_estack = ...`, `PROVIDE(end =
+.)`). The hover over a region says its origin, length and end, how much
+of it the newest linker map uses (beside the board's ELF, else under the
+folder: `used 212.4 KB of 512.0 KB (41.5%)`), and the sections in it; over
+a section, where it is placed and loaded from; over a symbol, what it is
+set to. Completion offers the script's own regions, sections and symbols
+first (each with what it is: `RAM_D1  region 0x24000000, 512K`), then
+ld's commands and functions (`KEEP`, `ALIGN`, `ORIGIN`, `PROVIDE`...). No
+language server is needed.
+
 ### Board actions
 
 **Board actions…** lists what can be done to the board without a debug
@@ -7193,6 +7345,48 @@ erases) asks first too, the command shown. A board flashed through the
 STM32 DFU boot ROM gets its STM32 actions over USB (`-c port=usb1`), not
 through a probe it may not have.
 
+**Mass erase, connecting under reset.** For a board flashed with
+probe-rs, OpenOCD, pyOCD or STM32CubeProgrammer, Board actions… also lists
+**Mass-erase a chip that will not connect**: the whole flash erased with
+the probe connecting under reset (probe-rs `erase --allow-erase-all
+--connect-under-reset`, OpenOCD `connect_assert_srst` then `flash
+erase_sector 0 0 last`, pyOCD `erase --chip --connect under-reset`,
+STM32CubeProgrammer `mode=UR -e all`), which gets past firmware that
+locks the probe out as it starts. blit asks first: "Mass erase: the
+whole flash goes, the program and any data or keys kept in it, and
+cannot be had back", with "Don't" first and the command under it.
+STM32CubeProgrammer also gets **Reset the board, connecting under
+reset** (`mode=UR -rst`).
+
+### DMA buffers, caches and the MPU (STM32H7)
+
+**Check the DMA buffers, caches and MPU (STM32H7)** (`\hC`) finds the
+mistakes that make an H7's DMA transfers read stale or wrong bytes
+without any fault, and lists them in the Problems tab, each at the HAL
+call that uses the buffer, with why:
+
+- a buffer in DTCM (0x20000000), which DMA1, DMA2 and MDMA's AXI port
+  cannot reach (an error);
+- a buffer used by BDMA (LPUART1, SPI6, I2C4, SAI4, ADC3, DFSDM2, as the
+  handle's `Instance` says) outside SRAM4 (0x38000000), the only RAM
+  BDMA reaches (an error);
+- with the data cache on (`SCB_EnableDCache` in the sources), a buffer
+  in cacheable RAM (AXI SRAM, SRAM1 to SRAM4) that no non-cacheable MPU
+  region covers (the regions `HAL_MPU_ConfigRegion` sets, read from the
+  assignments before each call) and that is not 32-byte aligned and
+  sized, or that the sources never clean (`SCB_CleanDCache_by_Addr`,
+  before a transmit) or invalidate (`SCB_InvalidateDCache_by_Addr`,
+  after a receive) (warnings);
+- a buffer that is not a global or static in the ELF (a local's address
+  given to DMA, gone by the time the transfer ends: a warning).
+
+The buffers' addresses and sizes come from the board's ELF (else the
+newest `.elf` under the folder); the calls (`HAL_xxx_..._DMA(&h, buf,
+n)`, `HAL_DMA_Start`'s source and destination), MPU regions and cache
+calls from the project's own `.c` and `.cpp` files (ST's `Drivers/` and
+`Middlewares/` left out), read off the main thread. The check knows an
+H7's memory map; another chip is read as one, which blit says.
+
 ### Stack depth
 
 **Show the stack depth** reads the stack usage files that GCC writes
@@ -7224,7 +7418,8 @@ function's frame, largest first.
 ### RTOS tasks and queues
 
 **Show the RTOS's tasks and queues** opens the **Kernel** tab, which
-reads FreeRTOS's state each time a board's session stops. gdb is asked
+reads FreeRTOS's state (or Zephyr's or ThreadX's, below) each time a
+board's session stops. gdb is asked
 for the layouts of the kernel's structures from the firmware's debug
 information, and the kernel's lists are then read from the board's
 memory. The tab lists:
@@ -7246,7 +7441,38 @@ that holds it. **r** reads everything again. Once the session ends, the
 tab keeps what it read at the last stop. Builds with more than one core
 (ESP-IDF's FreeRTOS, FreeRTOS SMP) mark the task running on each core.
 tasks.c must be built with debug information (`-g`), and the board must
-use gdb, as all of blit's board presets do. Zephyr and ThreadX are not
+use gdb, as all of blit's board presets do.
+
+Under **Heap** it shows FreeRTOS's heap, found by the variables each
+heap_N.c keeps:
+
+- heap_4 and heap_5: the bytes free now (`xFreeBytesRemaining`), the
+  least there have ever been (`xMinimumEverFreeBytesRemaining`), the
+  allocations and frees made, and the free list walked from `xStart` to
+  `pxEnd`, each free block with its address and size, the largest and the
+  sum. heap_4's size is its `ucHeap`'s; heap_5's regions are given at run
+  time, so its size is not known. FreeRTOS 11's heap protector
+  (`configENABLE_HEAP_PROTECTOR`) is undone with the build's
+  `xHeapCanary`. A list that runs into a block that was given out, or
+  past 4096 blocks, is cut there and said to be.
+- heap_2: the bytes free and its free list (which it keeps by size and
+  never joins); it keeps no least-ever free.
+- heap_1: the bytes left of `ucHeap`; it never frees.
+- heap_3 is the C library's `malloc`, which keeps nothing FreeRTOS's own
+  that can be read: the tab says so, as for a build with no heap.
+
+The same tab lists **Zephyr**'s and **ThreadX**'s threads. For Zephyr,
+the list in `_kernel.threads` (kept only with `CONFIG_THREAD_MONITOR=y`,
+which `CONFIG_DEBUG_THREAD_INFO` turns on; without it the tab says so),
+each thread's name (`CONFIG_THREAD_NAME`; else its address), priority
+(below 0 a cooperative thread), state (running, ready, blocked on a wait
+queue, sleeping, suspended, dead) and stack (free now from its saved
+stack pointer, and the least it has had free from the 0xAA fill of
+`CONFIG_INIT_STACKS`). For ThreadX, the ring of created threads from
+`_tx_thread_created_ptr`, each with its priority, state, the queue,
+semaphore, mutex, event flags or pool it waits on by name, and its stack
+(the 0xEF fill of ThreadX's stack checking). Both are sorted with the
+most urgent first, the lowest number. Their queues and heaps are not
 read.
 
 ### Firmware images
@@ -7345,6 +7571,19 @@ assigned pins, and `f` offers to fetch the one file (15 to 150 KB) into
 before anything is fetched. CubeMX itself is found on the `PATH`, in
 those same places, or through `BLIT_CUBEMX`; ST's installer needs an
 account on st.com, so blit does not offer to install it.
+
+**USER CODE blocks.** In a C file CubeMX generates (one with
+`/* USER CODE BEGIN ... */` and `/* USER CODE END ... */` lines), the
+lines inside each block are marked in the gutter with a green bar: what
+is kept when CubeMX generates the code again. The first edit outside the
+blocks in such a file says that it will be lost, once a file.
+
+**Preview CubeMX's generation** (`\hG`) generates the code from a copy
+of the project's .ioc into a folder of its own under blit's cache (the
+project's `Core` copied in first, so that its USER CODE is kept as it
+would be), then compares it with the project's files (`diff -ru`, ST's
+`Drivers` and `Middlewares` left out) in the Build tab: what the next
+"Generate code" would change, without changing anything.
 
 ### Power traces (PPK2)
 
@@ -7555,6 +7794,89 @@ Cmd+K clears the tab and what it keeps (the board is sent nothing). The
 tab keeps the last 8 MB the board sent, with when each part came, which
 is what times and hex draw from; Cmd+F never sends what you type in the
 box to the board. There is no default key for any of these.
+
+**Binary frames.** **Decode the port's frames…** (`\hj`) chooses a
+decoder for the tab's bytes: one described in the project's
+`.blit/serial.json`, or one a script gives (`blit.serial.decoder`). Each
+frame found is a dim line after what brought it (`telemetry  id=3
+temp=21.5 volts=3.31`, and `(CRC wrong)` when its CRC does not match);
+**Show the port's frames** (`\hD`) opens them as a table (a CSV under
+blit's cache: the seconds since the first, each field, the CRC), the
+last 20000 kept. A decoder describes a frame's layout:
+
+```json
+{
+  "decoders": {
+    "telemetry": {
+      "start": "AA 55",
+      "fields": [
+        {"name": "len", "type": "u8", "length": true},
+        {"name": "id", "type": "u8"},
+        {"name": "temp", "type": "i16le", "scale": 0.1},
+        {"name": "volts", "type": "f32be"},
+        {"name": "rest", "type": "bytes", "size": "rest"}
+      ],
+      "crc": {"type": "crc16-ccitt", "endian": "big"}
+    }
+  }
+}
+```
+
+`start` is the bytes a frame starts with (hex); each field has a type,
+`u8`, `i8`, `u16`, `i16`, `u32`, `i32`, `u64`, `i64`, `f32` or `f64`,
+little-endian unless it ends in `be` (`le` may be written), or `bytes`
+(as hex), `text` or `skip` with a `size` in bytes or `"rest"` (what is
+left before the CRC); `scale` multiplies a number as shown. A field with
+`"length": true` counts the bytes after it up to the CRC (`"adjust"`
+added, for a count that includes itself or the CRC). `crc` is `crc8`
+(poly 0x07), `crc16-ccitt` (0x1021, from 0xFFFF), `crc16-xmodem`
+(0x1021, from 0), `crc16-modbus` or `crc32` (IEEE), over the bytes after
+the start (`"start": true` in the crc object: from the start bytes), in
+the frame little-endian unless `"endian": "big"`. Bytes before a start
+are skipped; a frame with a wrong CRC is shown, and the search goes on
+from the byte after its start; a frame longer than `most` (1024) is
+none.
+
+A script's decoder is given what has come and not yet been used, and
+gives back its frames and how many bytes it used (what is left comes
+again with the next bytes):
+
+```lua
+blit.serial.decoder("lines of key=value", function(bytes)
+  local frames, used = {}, 0
+  for line, stop in bytes:gmatch("([^\n]*)\n()") do
+    local f = {}
+    for k, v in line:gmatch("(%w+)=(%S+)") do f[k] = v end
+    frames[#frames + 1] = f
+    used = stop - 1
+  end
+  return frames, used
+end)
+```
+
+Each frame is a string (shown as it is) or a table of named values
+(shown by name, in order of name).
+
+**Macros.** `.blit/serial.json`'s `macros` names bytes to send:
+
+```json
+{
+  "macros": [
+    {"name": "status", "send": "AT+STATUS?\r\n", "key": "F2"},
+    {"name": "ping", "send": "hex: AA 55 01 00 3C", "key": "Ctrl+F3"},
+    {"name": "heartbeat", "send": "\\x02HB\\x03", "every": 500}
+  ]
+}
+```
+
+`send` is text with `\r`, `\n`, `\t`, `\0`, `\\` and `\xNN`, or
+`hex:` and hex bytes. **Send a macro to the port…** (`\hM`) lists them;
+a macro's `key` (as blit writes keys: `F2`, `Ctrl+Shift+1`, `Cmd+1` on a
+Mac) sends it while its serial tab is in front, before the key would go
+to the port. One with `every` (milliseconds) is sent again and again from
+when it is chosen until it is chosen again ("Stop sending heartbeat") or
+the tab closes. Each one-off send is a dim `sent status` line in the
+tab. The file is read again when it changes.
 
 **Settings:** `blit.opt.serial.baud` (115200: the speed when the board's
 configuration gives none) and `blit.opt.serial.line_end` (`"cr"`, `"lf"`

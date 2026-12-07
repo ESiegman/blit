@@ -1,0 +1,207 @@
+// embcheck.hpp (ctest: emb): a serial port's frames decoded (start bytes,
+// a length field, typed fields in either byte order, each CRC; a frame cut
+// across reads, noise before one, a wrong CRC); send macros' escapes; an
+// STM32H7's DMA buffers checked against where they are, the data cache and
+// the MPU regions its sources configure; the udev rules; the clock tree
+// from CubeMX's settings and from RCC's registers; a GPIO port's pins; the
+// cycle count in words.
+#include <cstdio>
+#include <string>
+
+#include "embcheck.hpp"
+#include "json.hpp"
+
+using namespace blit;
+
+static int failed = 0;
+
+static void check(const char* what, const std::string& got, const std::string& want) {
+    if (got == want) return;
+    std::printf("FAIL: %s\n    expected %s\n    got      %s\n", what, want.c_str(), got.c_str());
+    ++failed;
+}
+
+static std::string bytes(std::initializer_list<int> b) {
+    std::string s;
+    for (const int c : b) s += static_cast<char>(c);
+    return s;
+}
+
+int main() {
+    // ---- CRCs: the check values of the catalogue's "123456789".
+    char hex[16];
+    auto crc = [&](const char* k) {
+        std::snprintf(hex, sizeof hex, "%X", frame_crc(k, "123456789"));
+        return std::string(hex);
+    };
+    check("crc8", crc("crc8"), "F4");
+    check("crc16-ccitt (CCITT-FALSE)", crc("crc16-ccitt"), "29B1");
+    check("crc16-xmodem", crc("crc16-xmodem"), "31C3");
+    check("crc16-modbus", crc("crc16-modbus"), "4B37");
+    check("crc32", crc("crc32"), "CBF43926");
+
+    // ---- a decoder: AA 55, a length, id, a signed big-endian temperature scaled, the rest as bytes, CRC-16-CCITT little-endian.
+    json::Doc doc;
+    doc.parse(R"({"start": "AA 55", "crc": {"type": "crc16-ccitt", "endian": "le"},
+                  "fields": [{"name": "len", "type": "u8", "length": true}, {"name": "id", "type": "u8"},
+                             {"name": "temp", "type": "i16be", "scale": 0.1}, {"name": "data", "type": "bytes", "size": "rest"}]})");
+    FrameSpec spec;
+    std::string why;
+    check("the decoder read", frame_spec_read(doc.root(), "telemetry", &spec, &why) ? "yes" : why, "yes");
+    auto frame = [&](std::string body) {
+        std::string f = bytes({0xAA, 0x55}) + static_cast<char>(body.size()) + body;
+        const u32 c = frame_crc("crc16-ccitt", f.substr(2));
+        return f + static_cast<char>(c & 0xFF) + static_cast<char>(c >> 8);
+    };
+    const std::string a = frame(bytes({3, 0xFF, 0x38, 1, 2})), b = frame(bytes({4, 0x00, 0xD7}));
+    FrameDecoder dec(spec);
+    std::vector<FrameRow> rows;
+    const std::string stream = "noise" + a + b;
+    dec.feed(std::string_view(stream).substr(0, 9), 1, &rows);  // (the first frame cut across two reads)
+    dec.feed(std::string_view(stream).substr(9), 2, &rows);
+    std::string got;
+    for (const FrameRow& r : rows) got += frame_row_words("telemetry", r) + " | ";
+    check("two frames after noise, one cut across reads", got, "telemetry  len=5 id=3 temp=-20 data=01 02 | telemetry  len=3 id=4 temp=21.5 data= | ");
+    check("the noise skipped", std::to_string(dec.skipped()), "5");
+    std::string bad = frame(bytes({5, 0, 1}));
+    bad[3] = 6;  // (its id changed after its CRC was made)
+    rows.clear();
+    dec.feed(bad + a, 3, &rows);
+    got.clear();
+    for (const FrameRow& r : rows) got += frame_row_words("t", r) + " | ";
+    check("a wrong CRC: a row, marked; the next found", got, "t  len=3 id=6 temp=0.1 data=  (CRC wrong) | t  len=5 id=3 temp=-20 data=01 02 | ");
+    json::Doc fixed;
+    fixed.parse(R"({"start": "7E", "crc": "crc8", "fields": [{"name": "v", "type": "f32le"}, {"type": "skip", "size": 1}, {"name": "n", "type": "u16"}]})");
+    check("a fixed frame read", frame_spec_read(fixed.root(), "f", &spec, &why) ? "yes" : why, "yes");
+    FrameDecoder fd(spec);
+    std::string fr = bytes({0x7E, 0, 0, 0x50, 0x40, 9, 0x34, 0x12});
+    fr += static_cast<char>(frame_crc("crc8", fr.substr(1)));
+    rows.clear();
+    fd.feed(fr, 0, &rows);
+    check("a fixed frame: a float, a byte skipped, a u16", rows.empty() ? "none" : frame_row_words("f", rows[0]), "f  v=3.25 n=4660");
+    json::Doc wrong;
+    wrong.parse(R"({"start": "AA", "fields": [{"name": "x", "type": "u24"}]})");
+    check("a type not known", frame_spec_read(wrong.root(), "w", &spec, &why) ? "read" : why, "w: x's type u24 is none of u8 i8 u16 i16 u32 i32 u64 i64 f32 f64 (le or be), bytes, text, skip");
+
+    // ---- macros
+    std::string m;
+    check("escapes", macro_bytes("AT\\r\\n\\x01\\\\", &m, &why) ? m : why, std::string("AT\r\n\x01\\"));
+    check("hex", macro_bytes("hex:AA 55 0102", &m, &why) ? m : why, bytes({0xAA, 0x55, 1, 2}));
+    check("a bad escape", macro_bytes("\\q", &m, &why) ? m : why, "not an escape: \\q");
+
+    // ---- DMA, caches and the MPU
+    const char* src =
+        "static uint8_t rx[64];\n"
+        "void go(void) {\n"
+        "  SCB_EnableDCache();\n"
+        "  HAL_UART_Receive_DMA(&huart3, rx, sizeof rx);\n"
+        "  HAL_SPI_Transmit_DMA(&hspi1, (uint8_t *)&tx[0], 32);\n"
+        "  HAL_UART_Transmit_DMA(&hlpuart1, msg, 8);\n"
+        "  HAL_ADC_Start_DMA(&hadc1, (uint32_t *)adc_buf, 16);\n"
+        "  HAL_UART_Transmit_DMA(&huart3, shared, 64);\n"
+        "  // HAL_UART_Transmit_DMA(&huart3, commented, 1);\n"
+        "  HAL_UART_Transmit_DMA(&huart3, local, 4);\n"
+        "}\n"
+        "void mpu(void) {\n"
+        "  MPU_Region_InitTypeDef r = {0};\n"
+        "  r.Enable = MPU_REGION_ENABLE;\n"
+        "  r.BaseAddress = 0x30040000;\n"
+        "  r.Size = MPU_REGION_SIZE_32KB;\n"
+        "  r.IsCacheable = MPU_ACCESS_NOT_CACHEABLE;\n"
+        "  HAL_MPU_ConfigRegion(&r);\n"
+        "}\n";
+    const std::vector<DmaUse> uses = dma_uses(src);
+    got.clear();
+    for (const DmaUse& u : uses) got += u.call + " " + u.handle + " " + u.buffer + " " + std::to_string(u.line) + " | ";
+    check("the DMA calls", got,
+          "HAL_UART_Receive_DMA huart3 rx 4 | HAL_SPI_Transmit_DMA hspi1 tx 5 | HAL_UART_Transmit_DMA hlpuart1 msg 6 | HAL_ADC_Start_DMA hadc1 adc_buf 7 | "
+          "HAL_UART_Transmit_DMA huart3 shared 8 | HAL_UART_Transmit_DMA huart3 local 10 | ");
+    const std::vector<MpuRegion> mpu = mpu_regions(src);
+    check("the MPU region", mpu.size() == 1 ? std::to_string(mpu[0].base) + " " + std::to_string(mpu[0].size) + " " + (mpu[0].cacheable ? "cached" : "uncached") + " " + std::to_string(mpu[0].line) : "none",
+          "805568512 32768 uncached 18");
+    CacheUse cache;
+    cache_use(src, &cache);
+    check("the cache", std::string(cache.enabled ? "on" : "off") + (cache.cleaned ? " cleaned" : "") + (cache.invalidated ? " invalidated" : ""), "on");
+    const std::map<std::string, DmaSymbol, std::less<>> syms = {
+        {"rx", {0x20000100, 64}}, {"tx", {0x24000010, 32}}, {"msg", {0x24000040, 8}}, {"adc_buf", {0x24000100, 64}}, {"shared", {0x30040000, 64}}};
+    got.clear();
+    for (const DmaProblem& p : dma_check("main.c", uses, syms, mpu, cache, {})) got += std::to_string(p.line) + ":" + std::to_string(p.level) + " " + p.text.substr(0, p.text.find(':')) + " | ";
+    check("the problems", got,
+          "4:0 rx (0x20000100, 64 bytes, in DTCM) is used by HAL_UART_Receive_DMA | "
+          "5:1 tx (0x24000010, 32 bytes, in AXI SRAM) is used by HAL_SPI_Transmit_DMA with the data cache on (SCB_EnableDCache) and no non-cacheable MPU region over it, and is not 32-byte aligned and sized | "
+          "6:0 msg (0x24000040, 8 bytes, in AXI SRAM) is used by HAL_UART_Transmit_DMA on hlpuart1, which BDMA serves | "
+          "7:1 adc_buf (0x24000100, 64 bytes, in AXI SRAM) is used by HAL_ADC_Start_DMA with the data cache on and no non-cacheable MPU region over it, and the sources never invalidate (SCB_InvalidateDCache_by_Addr after the transfer) | "
+          "10:1 local (HAL_UART_Transmit_DMA) is no global or static in the ELF | ");
+    check("an H7's RAMs", h7_ram(0x20000000) + "," + h7_ram(0x24000000) + "," + h7_ram(0x30020000) + "," + h7_ram(0x38000000) + "," + h7_ram(0x08000000), "DTCM,AXI SRAM,SRAM2,SRAM4,");
+
+    // ---- udev
+    check("an ST-LINK's rule", udev_rule_for("0483", "374e"), "STMicroelectronics: ST-LINK V2, V2-1, V3, STLINK-V3PWR, and the STM32 DFU boot ROM");
+    check("the rules name the ST-LINK", udev_rules_text().find("SUBSYSTEM==\"usb\", ATTR{idVendor}==\"0483\", MODE=\"0660\", GROUP=\"plugdev\", TAG+=\"uaccess\"") != std::string::npos ? "yes" : "no", "yes");
+
+    // ---- clocks
+    const std::map<std::string, std::string, std::less<>> rcc = {
+        {"HSE_VALUE", "25000000"}, {"PLLSourceVirtual", "RCC_PLLSOURCE_HSE"}, {"DIVM1", "5"}, {"DIVN1", "160"}, {"DIVP1", "2"}, {"DIVP1Freq_Value", "400000000"},
+        {"VCO1OutputFreq_Value", "800000000"}, {"SYSCLKSource", "RCC_SYSCLKSOURCE_PLLCLK"}, {"SYSCLKFreq_VALUE", "400000000"}, {"HPRE", "RCC_HCLK_DIV2"},
+        {"HCLKFreq_Value", "200000000"}, {"D2PPRE1", "RCC_APB1_DIV2"}, {"APB1Freq_Value", "100000000"}};
+    got.clear();
+    for (const std::string& l : clock_tree_ioc(rcc)) got += l + " | ";
+    check("the clock tree from the .ioc", got,
+          "HSE 25 MHz (the crystal or clock in, HSE_VALUE) | PLL1 from HSE  /M 5 \xE2\x86\x92 5 MHz  \xC3\x97N 160 \xE2\x86\x92 VCO 800 MHz |   \xE2\x94\x9C P /2 \xE2\x86\x92 400 MHz | "
+          "SYSCLK 400 MHz (from PLL1 P) |   \xE2\x94\x94 AHB (HCLK) /2 \xE2\x86\x92 200 MHz  (HPRE) |     \xE2\x94\x94 APB1 /2 \xE2\x86\x92 100 MHz  (D2PPRE1) | ");
+    // (RCC as an H743 at 400 MHz leaves it: HSE 25 MHz, PLL1 /5 x160 /2, HPRE /2, the APBs /2.)
+    const std::map<std::string, u32, std::less<>> regs = {{"CR", (1u << 24) | (1u << 16) | 1u}, {"CFGR", 3u << 3}, {"PLLCKSELR", 2u | (5u << 4)},
+                                                           {"PLL1DIVR", 159u | (1u << 9) | (3u << 16) | (1u << 24)}, {"D1CFGR", 8u | (4u << 4)}, {"D2CFGR", (4u << 4) | (4u << 8)}, {"D3CFGR", 4u << 4}};
+    const std::vector<std::string> live = clock_tree_h7_regs(regs, 25e6);
+    check("from RCC's registers: SYSCLK", live.size() > 6 ? live[6] : "none", "SYSCLK 400 MHz (from PLL1 P)");
+    check("and APB4", live.back(), "      \xE2\x94\x94 APB4 /2 \xE2\x86\x92 100 MHz  (D3PPRE)");
+
+    // ---- GPIO
+    GpioRegs g;
+    g.moder = (1u << 10) | (2u << 18) | (3u << 0) | (0u << 4);  // (PA5 output, PA9 AF, PA0 analog, PA2 input)
+    g.pupdr = 1u << 4;
+    g.ospeedr = 3u << 18;
+    g.afrh = 7u << 4;
+    g.idr = (1u << 5) | (1u << 9);
+    g.odr = 1u << 5;
+    const std::vector<std::string> pins = gpio_lines('A', g);
+    check("GPIO pins", pins[0] + " | " + pins[2] + " | " + pins[5] + " | " + pins[9], "PA0   analog | PA2   input pull-up  in 0 | PA5   output push-pull, low speed  in 1  out 1 | PA9   AF7 push-pull, very high speed  in 1");
+    char base[32];
+    std::snprintf(base, sizeof base, "%llx %llx", static_cast<unsigned long long>(gpio_base("STM32H743ZITx", 'B')), static_cast<unsigned long long>(gpio_base("STM32F411CEUx", 'C')));
+    check("GPIO bases", base, "58020400 40020800");
+
+    check("cycles", cycles_words(12345, 400e6), "12345 cycles, 30.9 \xC2\xB5s at 400 MHz");
+    check("cycles, no clock", cycles_words(1, 0), "1 cycle");
+
+    // ---- a linker script (CubeMX's STM32H743 one, cut down)
+    const char* ld = "/* Entry Point */\nENTRY(Reset_Handler)\n_estack = ORIGIN(RAM_D1) + LENGTH(RAM_D1);  /* end of RAM */\n_Min_Heap_Size = 0x200;\n"
+                     "MEMORY\n{\n  DTCMRAM (xrw) : ORIGIN = 0x20000000, LENGTH = 128K\n  RAM_D1  (xrw) : ORIGIN = 0x24000000, LENGTH = 512K\n"
+                     "  FLASH   (rx)  : ORIGIN = 0x08000000, LENGTH = 2048K\n}\n"
+                     "SECTIONS\n{\n  .isr_vector :\n  {\n    . = ALIGN(4);\n    KEEP(*(.isr_vector))\n  } >FLASH\n"
+                     "  .data :\n  {\n    _sdata = .;\n    *(.data*)\n    _edata = .;\n  } >RAM_D1 AT> FLASH\n"
+                     "  .dma_buffer (NOLOAD) : { *(.dma_buffer) } > DTCMRAM\n  PROVIDE(end = .);\n}\n";
+    std::string items;
+    for (const LdItem& it : ldscript_items(ld)) {
+        items += std::string(1, it.kind) + " " + it.name + "@" + std::to_string(it.line);
+        if (it.kind == 'r') items += it.known ? " " + std::to_string(it.origin_v) + "+" + std::to_string(it.length_v) + " " + it.attrs : " ?";
+        if (it.kind == 's') items += " >" + it.region + (it.load.empty() ? "" : " AT>" + it.load);
+        if (it.kind == 'y') items += " = " + it.value;
+        items += " | ";
+    }
+    check("linker script", items,
+          "y _estack@2 = ORIGIN(RAM_D1) + LENGTH(RAM_D1) | y _Min_Heap_Size@3 = 0x200 | r DTCMRAM@6 536870912+131072 xrw | r RAM_D1@7 603979776+524288 xrw | "
+          "r FLASH@8 134217728+2097152 rx | s .isr_vector@12 >FLASH | s .data@17 >RAM_D1 AT>FLASH | y _sdata@19 = . | y _edata@21 = . | "
+          "s .dma_buffer@23 >DTCMRAM | y end@24 = . | ");
+    u64 num = 0;
+    const bool plain = ld_number("0x100 + 1K", &num);
+    check("ld numbers", std::to_string(plain) + " " + std::to_string(num) + " " + std::to_string(ld_number("ORIGIN(RAM)", &num)), "1 1280 0");
+
+    // ---- CubeMX's USER CODE blocks
+    std::string blocks;
+    for (const auto& [first, last] : user_code_blocks("int x;\n/* USER CODE BEGIN 1 */\nfoo();\nbar();\n/* USER CODE END 1 */\n/* USER CODE BEGIN 2 */\n/* USER CODE END 2 */\n"))
+        blocks += std::to_string(first) + "-" + std::to_string(last) + " ";
+    check("USER CODE blocks", blocks, "2-3 6-5 ");
+
+    if (failed) std::printf("%d failed\n", failed);
+    else std::printf("emb: all passed\n");
+    return failed ? 1 : 0;
+}

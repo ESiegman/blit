@@ -565,6 +565,13 @@ struct App::ScriptUi {
     std::vector<TestRunner> test_runners;
     std::vector<std::string> test_hidden;
     std::vector<BuildMatcher> build_matchers;  // its patterns for a build's output (blit.build.matcher), in the order given
+    // Its decoders of a serial port's bytes (blit.serial.decoder): fn(bytes) -> rows, used.
+    struct SerialDecoder {
+        std::string name;
+        int fn = LUA_NOREF;
+        std::string owner;
+    };
+    std::vector<SerialDecoder> serial_decoders;
     struct ProjectHook {
         std::string name, description;
         std::vector<ProjectField> fields;
@@ -757,7 +764,7 @@ inline int traceback(lua_State* L) {
 // where, the source's id).
 int complete_done(lua_State* L);
 int hover_done(lua_State* L);
-extern const luaL_Reg kTop[], kUi[], kFs[], kBuild[], kProject[], kTests[], kPanel[], kToolbar[], kStatus[], kMenu[], kTheme[], kPlugin[], kTree[], kDoc[], kComplete[], kHover[], kLayout[], kQuickfix[], kSecret[];
+extern const luaL_Reg kTop[], kUi[], kFs[], kBuild[], kProject[], kTests[], kPanel[], kToolbar[], kStatus[], kMenu[], kTheme[], kPlugin[], kTree[], kDoc[], kComplete[], kHover[], kLayout[], kQuickfix[], kSecret[], kSerial[];
 extern const char* const kPrelude;
 void open_api(lua_State* L);
 void count_hook(lua_State* L, lua_Debug* ar);

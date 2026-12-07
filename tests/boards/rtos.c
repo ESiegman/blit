@@ -76,6 +76,16 @@ static volatile TickType_t xTickCount;
 static volatile BaseType_t xSchedulerRunning;
 QueueRegistryItem_t xQueueRegistry[4];
 
+// (heap_4.c's, static as there: a 1 KB heap, a block of 256 B given out,
+// then two free ones and the end marker.)
+typedef struct A_BLOCK_LINK {
+    struct A_BLOCK_LINK *pxNextFreeBlock;
+    u32 xBlockSize;
+} BlockLink_t;
+static unsigned char ucHeap[1024] __attribute__((aligned(8)));
+static BlockLink_t xStart, *pxEnd;
+static u32 xFreeBytesRemaining, xMinimumEverFreeBytesRemaining, xNumberOfSuccessfulAllocations, xNumberOfSuccessfulFrees;
+
 static TCB_t tcbs[4];
 static StackType_t stacks[4][64];
 static Queue_t queues[2];
@@ -134,6 +144,15 @@ int main(void) {
     Queue_t *lock = queue(1, "lock", 0, 1, 0);
     lock->u.xSemaphore.xMutexHolder = blink;
     list_insert_end(&rx->xTasksWaitingToReceive, &uart->xEventListItem);
+    BlockLink_t *used = (BlockLink_t *)ucHeap, *a = (BlockLink_t *)(ucHeap + 256), *b = (BlockLink_t *)(ucHeap + 512);
+    pxEnd = (BlockLink_t *)(ucHeap + 1024 - 8);
+    used->xBlockSize = 256 | 0x80000000u, used->pxNextFreeBlock = 0;
+    a->xBlockSize = 128, a->pxNextFreeBlock = b;
+    b->xBlockSize = 504, b->pxNextFreeBlock = pxEnd;
+    pxEnd->xBlockSize = 0, pxEnd->pxNextFreeBlock = 0;
+    xStart.pxNextFreeBlock = a;
+    xFreeBytesRemaining = 632, xMinimumEverFreeBytesRemaining = 400;
+    xNumberOfSuccessfulAllocations = 3, xNumberOfSuccessfulFrees = 1;
     pxCurrentTCB = blink;
     xTickCount = 1234;
     xSchedulerRunning = 1;

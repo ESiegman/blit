@@ -1,0 +1,14 @@
+# OpenOCD 0.12.0 -f interface/stlink.cfg -f target/stm32h7x.cfg, an
+# STM32H743 whose firmware turns PA13 and PA14 (SWDIO, SWCLK) into GPIO as
+# it starts: the probe is there, the core does not answer.
+Open On-Chip Debugger 0.12.0
+Licensed under GNU GPL v2
+Info : clock speed 1800 kHz
+Info : STLINK V2J43S7 (API v2) VID:PID 0483:3748
+Info : Target voltage: 3.260325
+Error: init mode failed (unable to connect to the target)
+in procedure 'program'
+** OpenOCD init failed **
+shutdown command invoked
+
+@exit 1

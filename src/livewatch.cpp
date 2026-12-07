@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -86,6 +87,125 @@ std::string element(const LiveType& t, std::string_view b, size_t at, u32 n, boo
 }
 
 }  // namespace
+
+std::vector<double> live_numbers(const LiveType& t, std::string_view b) {
+    std::vector<double> out;
+    if (t.kind == LiveType::kBytes || t.kind == LiveType::kPointer) return out;
+    const u32 n = t.elem ? t.elem : static_cast<u32>(b.size());
+    if (!n || n > 8) return out;
+    for (size_t at = 0; at + n <= b.size() && out.size() < 64; at += n) {
+        const u64 raw = le(b, at, n);
+        if (t.kind == LiveType::kFloat) {
+            if (n == 4) {
+                float f;
+                const u32 r = static_cast<u32>(raw);
+                std::memcpy(&f, &r, 4);
+                out.push_back(static_cast<double>(f));
+            } else if (n == 8) {
+                double d;
+                std::memcpy(&d, &raw, 8);
+                out.push_back(d);
+            } else {
+                return {};
+            }
+        } else if (t.kind == LiveType::kUnsigned || t.kind == LiveType::kBool) {
+            out.push_back(static_cast<double>(raw));
+        } else {
+            i64 v = static_cast<i64>(raw);
+            if (n < 8 && (raw >> (8 * n - 1)) & 1) v = static_cast<i64>(raw | (~u64{0} << (8 * n)));
+            out.push_back(static_cast<double>(v));
+        }
+    }
+    return out;
+}
+
+bool live_trigger_parse(std::string_view text, LiveTrigger* out, std::string* why) {
+    LiveTrigger t;
+    std::vector<std::string_view> w;
+    for (size_t at = 0; at < text.size();) {
+        while (at < text.size() && (text[at] == ' ' || text[at] == '\t')) ++at;
+        const size_t e = std::min(text.find_first_of(" \t", at), text.size());
+        if (e > at) w.push_back(text.substr(at, e - at));
+        at = e;
+    }
+    if (w.empty()) return *out = t, true;  // (none: it rolls)
+    // (The expression is everything up to the edge's word: "s.speed[1] rises 100".)
+    size_t edge = 0;
+    while (edge < w.size() && w[edge] != "rises" && w[edge] != "falls" && w[edge] != "crosses") ++edge;
+    if (edge == 0 || edge + 1 >= w.size()) return *why = "say it as EXPR rises|falls|crosses LEVEL [pre N] [post N] [single]", false;
+    for (size_t i = 0; i < edge; ++i) t.expr += (i ? " " : "") + std::string(w[i]);
+    t.edge = w[edge] == "rises" ? LiveTrigger::kRising : w[edge] == "falls" ? LiveTrigger::kFalling : LiveTrigger::kEither;
+    const std::string level(w[edge + 1]);
+    char* end = nullptr;
+    t.level = std::strtod(level.c_str(), &end);
+    if (!end || *end) return *why = "the level is not a number: " + level, false;
+    t.mode = LiveTrigger::kNormal;
+    for (size_t i = edge + 2; i < w.size(); ++i) {
+        if (w[i] == "single") {
+            t.mode = LiveTrigger::kSingle;
+        } else if (w[i] == "normal") {
+            t.mode = LiveTrigger::kNormal;
+        } else if ((w[i] == "pre" || w[i] == "post") && i + 1 < w.size()) {
+            const std::string n(w[i + 1]);
+            const long v = std::strtol(n.c_str(), &end, 10);
+            if (!end || *end || v < 0 || v > 100000 || (w[i] == "post" && v < 1)) return *why = "not a number of samples: " + n, false;
+            (w[i] == "pre" ? t.pre : t.post) = static_cast<u32>(v);
+            ++i;
+        } else {
+            return *why = "not understood: " + std::string(w[i]), false;
+        }
+    }
+    *out = std::move(t);
+    return true;
+}
+
+std::string live_trigger_words(const LiveTrigger& t) {
+    if (t.mode == LiveTrigger::kRoll) return "rolling";
+    char level[32];
+    std::snprintf(level, sizeof level, "%g", t.level);
+    return t.expr + (t.edge == LiveTrigger::kRising ? " rises " : t.edge == LiveTrigger::kFalling ? " falls " : " crosses ") + level + ", " + std::to_string(t.pre) +
+           " before, " + std::to_string(t.post) + " after" + (t.mode == LiveTrigger::kSingle ? ", single" : "");
+}
+
+void LiveScope::arm() {
+    state_ = kArmed;
+    before_.clear(), taking_.clear();
+    have_last_ = false;
+}
+
+bool LiveScope::take(const LiveSample& s) {
+    if (state_ == kDone) return false;
+    const double v = t_.channel < s.v.size() ? s.v[t_.channel] : std::nan("");
+    if (state_ == kArmed) {
+        bool hit = false;
+        if (!std::isnan(v) && have_last_) {
+            const bool up = last_ < t_.level && v >= t_.level, down = last_ > t_.level && v <= t_.level;
+            hit = t_.edge == LiveTrigger::kRising ? up : t_.edge == LiveTrigger::kFalling ? down : up || down;
+        }
+        if (!std::isnan(v)) last_ = v, have_last_ = true;
+        if (!hit) {
+            before_.push_back(s);
+            if (before_.size() > t_.pre) before_.erase(before_.begin(), before_.begin() + static_cast<std::ptrdiff_t>(before_.size() - t_.pre));
+            return false;
+        }
+        taking_ = std::move(before_);
+        before_.clear();
+        trigger_at_ = taking_.size();
+        state_ = kTriggered;
+    }
+    taking_.push_back(s);
+    if (taking_.size() - trigger_at_ < t_.post) return false;
+    capture_ = std::move(taking_);
+    taking_.clear();
+    ++captures_;
+    if (t_.mode == LiveTrigger::kSingle) {
+        state_ = kDone;
+    } else {
+        state_ = kArmed;
+        have_last_ = false;  // (the edge is looked for afresh: not the capture's own last sample's)
+    }
+    return true;
+}
 
 LiveType live_type(std::string_view ptype, u32 size) {
     LiveType t;

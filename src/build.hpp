@@ -41,6 +41,8 @@ struct Board {
     // flash part Vivado writes an FPGA's flash as (cfgmem: its name in
     // get_cfgmem_parts); and an FPGA's bitstream (else the newest the build made).
     std::string flash_address, flash_board, flash_cable, flash_interface, flash_target, flash_device, flash_alt, flash_xcf, flash_cfgmem;
+    bool under_reset = false;   // connected to under reset (flash.under_reset, or "Flash the board, connecting under reset" for one flash)
+    std::string flash_sectors;  // its erase sectors, for a flash of only those that changed (flash.hpp's flash_sectors: "off" none)
     std::string bitstream;
     // Its RTT channels and semihosting output as tabs (rtt.hpp): "rtt": true,
     // or { "port" (channel 0's server, n's at port + n; else free ports), "channels" (the up-channels a

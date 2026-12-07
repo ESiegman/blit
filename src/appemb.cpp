@@ -1,0 +1,1175 @@
+// Embedded tools around a board (embcheck.hpp does their reading):
+//
+//   - a serial tab's binary frames ("Decode the port's frames..."): a
+//     decoder of .blit/serial.json's, or a Lua one (blit.serial.decoder),
+//     each frame a dim line after what brought it and a row of the table
+//     "Show the port's frames" opens; and its send macros (.blit/serial.json's
+//     "macros": a name, the bytes, a key, and how often, if they repeat);
+//   - DWT's cycle counter, zeroed at a stop and read at the next one;
+//   - an STM32H7's DMA buffers checked against its RAMs, its data cache and
+//     its MPU regions, the problems in the Problems tab;
+//   - the clock tree (CubeMX's settings, and RCC's registers at a stop) and
+//     the GPIO pins (their registers, read at each stop);
+//   - the udev rules and groups a probe and a serial port want on Linux;
+//   - CubeMX's USER CODE blocks marked in the gutter, an edit outside them
+//     in a generated file warned of, and its generation previewed: made
+//     into a folder of its own, then compared with the project's;
+//   - a linker script's outline, its names' definitions, and its regions'
+//     origin, length and use (the newest map's) in the hover.
+#include <grp.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <algorithm>
+#include <cstdio>
+#include <regex>
+#include <thread>
+
+#include "app.hpp"
+#include "applua.hpp"
+#include "elf.hpp"
+#include "embcheck.hpp"
+#include "fsio.hpp"
+#include "json.hpp"
+#include "serialtab.hpp"
+#include "sizemap.hpp"
+#include "streamtab.hpp"
+#include "wake.hpp"
+
+namespace blit {
+
+struct App::EmbUi {
+    // .blit/serial.json, as last read (read again when it changes)
+    struct Macro {
+        std::string name, send, key;
+        u32 every = 0;  // ms (0: once)
+    };
+    std::string conf_path;
+    i64 conf_mtime = -2;
+    std::vector<Macro> macros;
+    std::string conf_text, conf_why;
+    struct Periodic {
+        u64 doc = 0;
+        std::string name, bytes;
+        u64 every_ns = 0, next_ns = 0;
+    };
+    std::vector<Periodic> periodic;
+    // DWT's count: zeroed at a stop, read at each one after
+    bool counting = false;
+    double hz = 0;
+    u64 cycles_gen = 0;
+    std::string cycles_said;
+    // the DMA check, on a worker
+    std::jthread dma_th;
+    std::mutex dma_mu;
+    bool dma_done = false, dma_running = false;
+    std::vector<DmaProblem> dma_found;
+    std::string dma_why, dma_said;
+    u64 dma_id = 0;
+    // the GPIO and clock tabs
+    u64 gpio_doc = 0, clock_doc = 0;
+    u64 gpio_gen = 0, clock_gen = 0;
+    std::vector<std::string> gpio_lines, clock_lines;
+    std::string gpio_why, clock_why;
+    // CubeMX's blocks, by file (only those that have them read again, as they change)
+    struct Blocks {
+        u64 rev = ~0ull;
+        bool any = true;
+        std::vector<std::pair<u32, u32>> runs;
+    };
+    std::map<u64, Blocks> blocks;
+    std::vector<u64> warned;  // (the files warned of an edit outside the blocks)
+    u64 seen_doc = 0, seen_rev = 0;
+    // the permissions, as last checked
+    std::vector<std::string> perms;
+    u64 perms_doc = 0;
+
+    void read_conf(const std::string& root);
+    const std::vector<std::pair<u32, u32>>& blocks_for(const Doc& d);
+};
+
+App::EmbUi& App::emb() {
+    if (!embui_) embui_ = std::make_shared<EmbUi>();
+    return *embui_;
+}
+
+namespace {
+
+i64 mtime_of(const std::string& path) {
+    struct stat st{};
+    if (::stat(path.c_str(), &st) != 0) return -1;
+#if defined(__APPLE__)
+    return static_cast<i64>(st.st_mtimespec.tv_sec) * 1'000'000'000 + st.st_mtimespec.tv_nsec;
+#else
+    return static_cast<i64>(st.st_mtim.tv_sec) * 1'000'000'000 + st.st_mtim.tv_nsec;
+#endif
+}
+
+std::string lower_text(std::string s) {
+    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return s;
+}
+
+// A table's text into a tab of blit's own: its lines, a heading's style 3, a dim one's 4.
+struct TabText {
+    std::string text;
+    std::vector<u32> off;
+    std::vector<u8> style;
+    void add(std::string_view s, u8 st) {
+        if (s.empty()) return;
+        if (style.empty() ? st != 0 : style.back() != st) off.push_back(static_cast<u32>(text.size())), style.push_back(st);
+        text += s;
+    }
+    void line(std::string_view s, u8 st = 0) { add(s, st), add("\n", 0); }
+};
+
+}  // namespace
+
+// ---------------------------------------------------------------- .blit/serial.json
+
+// Read again if it has changed since: its macros kept, its text for the decoders.
+void App::EmbUi::read_conf(const std::string& root) {
+    EmbUi& ui = *this;
+    const std::string path = root.empty() ? std::string() : root + "/.blit/serial.json";
+    const i64 m = path.empty() ? -1 : mtime_of(path);
+    if (path == ui.conf_path && m == ui.conf_mtime) return;
+    ui.conf_path = path, ui.conf_mtime = m;
+    ui.macros.clear(), ui.conf_text.clear(), ui.conf_why.clear();
+    if (m < 0 || !fs_read(path, &ui.conf_text, 1u << 20)) return;
+    json::Doc doc;
+    if (!doc.parse(ui.conf_text)) {
+        ui.conf_why = ".blit/serial.json is not JSON (" + doc.error_where() + ")";
+        return;
+    }
+    for (const json::Value v : doc.root()["macros"]) {
+        Macro mc;
+        mc.name = std::string(v["name"].str());
+        mc.send = std::string(v["send"].str());
+        mc.key = std::string(v["key"].str());
+        mc.every = static_cast<u32>(std::clamp<i64>(v["every"].integer(0), 0, 3'600'000));
+        if (mc.name.empty()) mc.name = mc.send;
+        if (!mc.send.empty()) ui.macros.push_back(std::move(mc));
+    }
+}
+
+void App::serial_frames_pick() {
+    Doc* d = nullptr;
+    const std::shared_ptr<SerialTab> s = serial_here(&d);
+    if (!s || !d) return;
+    EmbUi& ui = emb();
+    ui.read_conf(build_root());
+    if (!ui.conf_why.empty()) return notify(ui.conf_why, 1);
+    std::vector<std::string> items, names;
+    std::vector<int> kinds;  // 0 off, 1 the file's, 2 Lua's
+    if (s->frames()) items.push_back("Off (the frames no longer decoded)"), names.emplace_back(), kinds.push_back(0);
+    json::Doc doc;
+    if (!ui.conf_text.empty() && doc.parse(ui.conf_text))
+        for (const json::Value v : doc.root()["decoders"]) {
+            const std::string name(v.key());
+            items.push_back(name + "  (.blit/serial.json)"), names.push_back(name), kinds.push_back(1);
+        }
+    if (script_)
+        for (const ScriptUi::SerialDecoder& sd : script_->serial_decoders) items.push_back(sd.name + "  (Lua)"), names.push_back(sd.name), kinds.push_back(2);
+    if (items.empty() || (items.size() == 1 && kinds[0] == 0 && !s->frames()))
+        return notify("No decoders: .blit/serial.json's \"decoders\" describes a frame's layout, or init.lua's blit.serial.decoder(name, fn) decodes it", 1);
+    const u64 id = d->id;
+    find_choose_item("Decode the port's frames", items, [this, id, names, kinds](int i) {
+        if (i < 0 || static_cast<size_t>(i) >= names.size()) return;
+        Doc* at = find_doc(id);
+        const std::shared_ptr<SerialTab> port = at ? term_serial(*at) : nullptr;
+        if (!port) return;
+        const size_t k = static_cast<size_t>(i);
+        if (kinds[k] == 0) {
+            port->set_frames(nullptr);
+            return notify("The frames are no longer decoded");
+        }
+        auto f = std::make_shared<StreamFrames>();
+        f->name = names[k];
+        if (kinds[k] == 1) {
+            json::Doc conf;
+            FrameSpec spec;
+            std::string why;
+            if (!conf.parse(emb().conf_text) || !frame_spec_read(conf.root()["decoders"][names[k]], names[k], &spec, &why)) return notify(".blit/serial.json: " + why, 1);
+            f->decoder = std::make_unique<FrameDecoder>(std::move(spec));
+        }
+        port->set_frames(std::move(f));
+        notify("Decoding " + names[k] + " frames on " + port->name() + ": each a dim line after what brought it; \"Show the port's frames\" (\\hD) lists them");
+    });
+}
+
+// Each Lua decoder's bytes come; given to it here, on the main thread.
+void App::emb_tick() {
+    EmbUi& ui = emb();
+    const u64 now = now_ns();
+    // (Macros sent every so often: their tab gone, they stop.)
+    for (size_t i = 0; i < ui.periodic.size();) {
+        EmbUi::Periodic& p = ui.periodic[i];
+        Doc* d = find_doc(p.doc);
+        if (!d) {
+            for (const auto& [h, tab] : term_serials())
+                if (h->id == p.doc) d = h;
+        }
+        const std::shared_ptr<SerialTab> port = d ? term_serial(*d) : nullptr;
+        if (!port) {
+            ui.periodic.erase(ui.periodic.begin() + static_cast<std::ptrdiff_t>(i));
+            continue;
+        }
+        if (now >= p.next_ns) {
+            if (port->is_open()) term_send(*d, p.bytes);
+            p.next_ns = std::max(p.next_ns + p.every_ns, now);
+        }
+        ++i;
+    }
+    if (script_ && !script_->serial_decoders.empty())
+        for (const auto& [d, port] : term_serials()) {
+            const std::shared_ptr<StreamFrames> f = port->frames();
+            if (!f || f->decoder) continue;
+            std::string bytes;
+            {
+                std::lock_guard l(f->mu);
+                bytes = std::exchange(f->pending, {});
+            }
+            if (bytes.empty()) continue;
+            int fn = LUA_NOREF;
+            for (const ScriptUi::SerialDecoder& sd : script_->serial_decoders)
+                if (sd.name == f->name) fn = sd.fn;
+            if (fn == LUA_NOREF) continue;  // (its plugin gone: what comes is kept, for one that comes back)
+            lua_State* L = script_->L;
+            lua_rawgeti(L, LUA_REGISTRYINDEX, fn);
+            lua_pushlstring(L, bytes.data(), bytes.size());
+            const std::string what = "blit.serial.decoder(\"" + f->name + "\")";
+            if (!script_call(1, 2, what.c_str())) {
+                port->set_frames(nullptr);  // (it failed: not called again for each byte that comes)
+                continue;
+            }
+            // (Its frames: a list of strings, or of tables of named values; and the bytes it used.)
+            std::vector<FrameRow> rows;
+            if (lua_istable(L, -2)) {
+                const lua_Integer n = static_cast<lua_Integer>(lua_rawlen(L, -2));
+                for (lua_Integer i = 1; i <= n; ++i) {
+                    lua_rawgeti(L, -2, i);
+                    FrameRow r;
+                    r.ns = StreamTab::wall_ns();
+                    if (lua_type(L, -1) == LUA_TSTRING) {
+                        r.fields.emplace_back("", std::string(script::str_at(L, -1)));
+                    } else if (lua_istable(L, -1)) {
+                        lua_pushnil(L);
+                        while (lua_next(L, -2)) {
+                            if (lua_type(L, -2) == LUA_TSTRING) {
+                                const std::string k(script::str_at(L, -2));
+                                std::string v;
+                                if (lua_type(L, -1) == LUA_TBOOLEAN) v = lua_toboolean(L, -1) ? "true" : "false";
+                                else if (lua_type(L, -1) == LUA_TNUMBER || lua_type(L, -1) == LUA_TSTRING) {
+                                    size_t len = 0;
+                                    lua_pushvalue(L, -1);
+                                    const char* p = lua_tolstring(L, -1, &len);
+                                    v.assign(p ? p : "", len);
+                                    lua_pop(L, 1);
+                                }
+                                r.fields.emplace_back(k, v);
+                            }
+                            lua_pop(L, 1);
+                        }
+                        std::ranges::sort(r.fields, [](const auto& a, const auto& b) { return a.first < b.first; });
+                    }
+                    lua_pop(L, 1);
+                    if (!r.fields.empty()) rows.push_back(std::move(r));
+                }
+            }
+            const lua_Integer used = lua_isinteger(L, -1) ? lua_tointeger(L, -1) : static_cast<lua_Integer>(bytes.size());
+            lua_pop(L, 2);
+            const size_t keep = used >= static_cast<lua_Integer>(bytes.size()) || used < 0 ? 0 : bytes.size() - static_cast<size_t>(used);
+            for (const FrameRow& r : rows) {
+                std::string words = f->name + " ";
+                for (const auto& [k, v] : r.fields) words += " " + (k.empty() ? v : k + "=" + v);
+                port->add_note(words);
+            }
+            std::lock_guard l(f->mu);
+            if (keep) f->pending.insert(0, bytes.substr(bytes.size() - keep));
+            f->total += rows.size();
+            for (FrameRow& r : rows) f->rows.push_back(std::move(r));
+            if (f->rows.size() > StreamFrames::kKept) f->rows.erase(f->rows.begin(), f->rows.begin() + static_cast<std::ptrdiff_t>(f->rows.size() - StreamFrames::kKept));
+        }
+    // (The DMA check's worker done.)
+    if (ui.dma_running) {
+        bool done = false;
+        {
+            std::lock_guard l(ui.dma_mu);
+            done = ui.dma_done;
+        }
+        if (done) {
+            ui.dma_running = false;
+            if (ui.dma_th.joinable()) ui.dma_th.join();
+            if (!ui.dma_why.empty()) {
+                ui.dma_said = ui.dma_why;
+                notify(ui.dma_why, 1);
+            } else {
+                if (!ui.dma_id) ui.dma_id = next_doc_id_++;
+                std::vector<BuildProblem> found;
+                for (const DmaProblem& p : ui.dma_found) {
+                    BuildProblem b;
+                    b.path = p.file;
+                    b.line = std::max<u32>(p.line, 1);
+                    b.severity = p.level == 0 ? 1 : 2;
+                    b.message = p.text;
+                    found.push_back(std::move(b));
+                }
+                build_forget(ui.dma_id);
+                ui.dma_said = found.empty() ? "no problems" : std::to_string(found.size()) + (found.size() == 1 ? " problem" : " problems");
+                for (const DmaProblem& p : ui.dma_found) ui.dma_said += " | " + base_name(p.file) + ":" + std::to_string(p.line) + " " + p.text;
+                if (found.empty()) notify("The DMA buffers are where their DMA reaches them, and the cache and MPU leave them be");
+                else {
+                    const size_t n = found.size();
+                    build_crashes(ui.dma_id, "DMA, caches and MPU", std::move(found));
+                    notify(std::to_string(n) + (n == 1 ? " DMA buffer problem" : " DMA buffer problems") + ": in the Problems tab (F8 goes to each)", 1);
+                }
+            }
+        }
+    }
+    if (pane_ && pane_->doc) cubemx_edited(*pane_->doc, pane_->doc->ed.cursor());
+}
+
+int App::emb_wait_ms() {
+    if (!embui_) return -1;
+    EmbUi& ui = *embui_;
+    i64 wait = -1;
+    const u64 now = now_ns();
+    for (const EmbUi::Periodic& p : ui.periodic) {
+        const i64 ms = p.next_ns > now ? static_cast<i64>((p.next_ns - now) / 1'000'000) : 0;
+        if (wait < 0 || ms < wait) wait = ms;
+    }
+    if (ui.dma_running && (wait < 0 || wait > 50)) wait = 50;
+    return static_cast<int>(wait);
+}
+
+void App::serial_frames_show() {
+    Doc* d = nullptr;
+    const std::shared_ptr<SerialTab> s = serial_here(&d);
+    if (!s) return;
+    const std::shared_ptr<StreamFrames> f = s->frames();
+    if (!f) return notify("This port's frames are not decoded: \"Decode the port's frames\xE2\x80\xA6\" (\\hj) chooses a decoder", 1);
+    std::vector<FrameRow> rows;
+    {
+        std::lock_guard l(f->mu);
+        rows = f->rows;
+    }
+    if (rows.empty()) return notify("No " + f->name + " frames have come yet", 1);
+    // (Its columns: each field's name, in the order they first come.)
+    std::vector<std::string> cols;
+    for (const FrameRow& r : rows)
+        for (const auto& [k, v] : r.fields)
+            if (std::ranges::find(cols, k.empty() ? std::string("frame") : k) == cols.end()) cols.push_back(k.empty() ? std::string("frame") : k);
+    auto cell = [](std::string v) {
+        if (v.find_first_of(",\"\n") == std::string::npos) return v;
+        std::string q = "\"";
+        for (const char c : v) q += c == '"' ? std::string("\"\"") : std::string(1, c);
+        return q + "\"";
+    };
+    std::string csv = "seconds";
+    for (const std::string& c : cols) csv += "," + cell(c);
+    csv += ",crc\n";
+    const u64 t0 = rows.front().ns;
+    for (const FrameRow& r : rows) {
+        char t[32];
+        std::snprintf(t, sizeof t, "%.6f", static_cast<double>(r.ns - std::min(r.ns, t0)) / 1e9);
+        csv += t;
+        for (const std::string& c : cols) {
+            std::string v;
+            for (const auto& [k, val] : r.fields)
+                if ((k.empty() ? std::string("frame") : k) == c) v = val;
+            csv += "," + cell(v);
+        }
+        csv += r.crc_ok ? ",ok\n" : ",wrong\n";
+    }
+    const std::string dir = (cache_dir().empty() ? std::string("/tmp") : cache_dir()) + "/frames";
+    std::string why;
+    fs_mkdirs(dir, &why);
+    std::string name = f->name + " frames.csv";
+    for (char& c : name)
+        if (c == '/') c = '_';
+    const std::string path = dir + "/" + name;
+    if (!fs_write(path, csv, &why)) return notify("Cannot write " + path + ": " + why, 1);
+    open_path(path.c_str());
+}
+
+// ---------------------------------------------------------------- macros
+
+void App::serial_macro_pick() {
+    Doc* d = nullptr;
+    const std::shared_ptr<SerialTab> s = serial_here(&d);
+    if (!s || !d) return;
+    EmbUi& ui = emb();
+    ui.read_conf(build_root());
+    if (!ui.conf_why.empty()) return notify(ui.conf_why, 1);
+    if (ui.macros.empty()) return notify("No macros: .blit/serial.json's \"macros\" names them ({\"name\": \"status\", \"send\": \"AT+STATUS?\\r\\n\", \"key\": \"F2\"})", 1);
+    std::vector<std::string> items;
+    std::vector<EmbUi::Macro> list = ui.macros;
+    const u64 id = d->id;
+    for (const EmbUi::Macro& m : list) {
+        bool running = false;
+        for (const EmbUi::Periodic& p : ui.periodic) running |= p.doc == id && p.name == m.name;
+        std::string item = running ? "Stop sending " + m.name : m.name;
+        if (!running && m.every) item += "  (every " + std::to_string(m.every) + " ms)";
+        if (!m.key.empty()) item += "  " + m.key;
+        items.push_back(item);
+    }
+    find_choose_item("Send a macro", items, [this, id, list](int i) {
+        if (i < 0 || static_cast<size_t>(i) >= list.size()) return;
+        Doc* at = find_doc(id);
+        if (!at)
+            for (const auto& [h, tab] : term_serials())
+                if (h->id == id) at = h;
+        if (at) serial_macro_send(*at, list[static_cast<size_t>(i)].name);
+    });
+}
+
+// A macro sent to the port (one that repeats: started, or stopped).
+void App::serial_macro_send(Doc& d, const std::string& name) {
+    const std::shared_ptr<SerialTab> port = term_serial(d);
+    EmbUi& ui = emb();
+    if (!port) return;
+    const EmbUi::Macro* m = nullptr;
+    for (const EmbUi::Macro& x : ui.macros)
+        if (x.name == name) m = &x;
+    if (!m) return;
+    std::string bytes, why;
+    if (!macro_bytes(m->send, &bytes, &why)) return notify("Macro " + m->name + ": " + why, 1);
+    if (m->every) {
+        for (size_t i = 0; i < ui.periodic.size(); ++i)
+            if (ui.periodic[i].doc == d.id && ui.periodic[i].name == m->name) {
+                ui.periodic.erase(ui.periodic.begin() + static_cast<std::ptrdiff_t>(i));
+                port->add_note("stopped sending " + m->name);
+                return;
+            }
+        ui.periodic.push_back({d.id, m->name, bytes, static_cast<u64>(m->every) * 1'000'000, now_ns()});
+        port->add_note("sending " + m->name + " every " + std::to_string(m->every) + " ms");
+        return;
+    }
+    if (!port->is_open()) return notify(port->name() + " is not open", 1);
+    term_send(d, bytes);
+    port->add_note("sent " + m->name);
+}
+
+bool App::serial_macro_key(const SDL_KeyboardEvent& k) {
+    if (!pane_->doc || !pane_->doc->term) return false;
+    const std::shared_ptr<SerialTab> port = term_serial(*pane_->doc);
+    if (!port) return false;
+    EmbUi& ui = emb();
+    ui.read_conf(build_root());
+    if (ui.macros.empty()) return false;
+    const std::string chord = lower_text(chord_text(k.key, k.mod));
+    for (const EmbUi::Macro& m : ui.macros)
+        if (!m.key.empty() && lower_text(m.key) == chord) {
+            term_drop_text_ = true;
+            serial_macro_send(*pane_->doc, m.name);
+            return true;
+        }
+    return false;
+}
+
+// ---------------------------------------------------------------- DWT's cycle count
+
+void App::cycles_start() {
+    EmbUi& ui = emb();
+    if (ui.counting) {
+        ui.counting = false;
+        return notify("Cycles are no longer counted at each stop");
+    }
+    if (!debug_board_stopped()) return notify("Cycles are counted from a stop of a board's session: stop at the first line (a breakpoint), then count", 1);
+    const BuildTask* c = debug_board_config();
+    ui.hz = c ? static_cast<double>(c->board.swo_cpu_hz) : 0;
+    const u64 gen = ++ui.cycles_gen;
+    // (gdb's memory map leaves the System Control Space out: it is let in.)
+    char cmd[256];
+    std::snprintf(cmd, sizeof cmd, "set mem inaccessible-by-default off");
+    debug_repl(cmd, [](bool, std::string) {});
+    std::snprintf(cmd, sizeof cmd, "set *(unsigned int*)0x%llX |= 0x01000000", static_cast<unsigned long long>(kDemcr));
+    debug_repl(cmd, [](bool, std::string) {});
+    std::snprintf(cmd, sizeof cmd, "set *(unsigned int*)0x%llX = 0", static_cast<unsigned long long>(kDwtCyccnt));
+    debug_repl(cmd, [](bool, std::string) {});
+    std::snprintf(cmd, sizeof cmd, "set *(unsigned int*)0x%llX |= 1", static_cast<unsigned long long>(kDwtCtrl));
+    debug_repl(cmd, [this, gen](bool ok, std::string out) {
+        if (!embui_ || embui_->cycles_gen != gen) return;
+        if (!ok) {
+            embui_->counting = false;
+            return notify("DWT's cycle counter could not be started: " + out.substr(0, out.find('\n')), 1);
+        }
+        embui_->counting = true;
+        embui_->cycles_said.clear();
+        notify("Counting cycles from here: at the next stop (F5 to the second line's breakpoint) their count is said, and counted again from there");
+    });
+    if (ui.hz <= 0)  // (the core's clock: SystemCoreClock, as CMSIS keeps it)
+        debug_repl("print/u SystemCoreClock", [this, gen](bool ok, std::string out) {
+            if (!embui_ || embui_->cycles_gen != gen || !ok) return;
+            const size_t eq = out.find("= ");
+            if (eq != std::string::npos) embui_->hz = std::strtod(out.c_str() + eq + 2, nullptr);
+        });
+}
+
+void App::cycles_stopped() {
+    if (!embui_ || !embui_->counting) return;
+    const u64 gen = embui_->cycles_gen;
+    debug_read_bytes(kDwtCyccnt, 4, [this, gen](std::string bytes, u64) {
+        if (!embui_ || embui_->cycles_gen != gen || !embui_->counting) return;
+        if (bytes.size() < 4) return notify("DWT's cycle count could not be read", 1);
+        u32 n = 0;
+        for (int i = 3; i >= 0; --i) n = (n << 8) | static_cast<u8>(bytes[static_cast<size_t>(i)]);
+        embui_->cycles_said = cycles_words(n, embui_->hz);
+        notify("Since the last stop: " + embui_->cycles_said);
+        char cmd[96];
+        std::snprintf(cmd, sizeof cmd, "set *(unsigned int*)0x%llX = 0", static_cast<unsigned long long>(kDwtCyccnt));
+        debug_repl(cmd, [](bool, std::string) {});
+    });
+}
+
+void App::emb_stopped(bool stopped) {
+    if (!stopped) return;
+    cycles_stopped();
+    if (!embui_) return;
+    if (embui_->gpio_doc && find_doc(embui_->gpio_doc)) gpio_show();
+    if (embui_->clock_doc && find_doc(embui_->clock_doc)) clock_tree_show();
+}
+
+// ---------------------------------------------------------------- the DMA check
+
+void App::dma_check() {
+    EmbUi& ui = emb();
+    if (ui.dma_running) return notify("The DMA buffers are being checked already");
+    const BuildTask* c = debug_board_config();
+    if (!c) c = board_config();
+    if (!c) c = run_config();
+    const std::string root = build_root();
+    if (root.empty() || is_remote(root)) return notify("The DMA buffers are checked in a project on this machine: open its folder", 1);
+    std::string elf = c ? (!c->board.elf.empty() ? c->board.elf : c->program) : std::string();
+    if (!elf.empty() && elf[0] != '/') elf = root + "/" + elf;
+    if (elf.empty() || fs_kind(elf) != 1) {
+        // (No board's: the newest ELF the build made.)
+        std::string best;
+        i64 when = -1;
+        for (const std::string& f : files_under(root, {".elf", ".axf"}, 5, 200))
+            if (const i64 m = mtime_of(f); m > when) when = m, best = f;
+        elf = best;
+    }
+    if (elf.empty()) return notify("No firmware (.elf) is built yet: the DMA buffers' addresses are read from it", 1);
+    const std::string chip = c ? lower_text(c->board.chip) : std::string();
+    if (!chip.empty() && !chip.starts_with("stm32h7")) notify("The check knows an STM32H7's RAMs and DMAs; " + c->board.chip + " is read as one", 1);
+    {
+        std::lock_guard l(ui.dma_mu);
+        ui.dma_done = false;
+        ui.dma_found.clear();
+        ui.dma_why.clear();
+    }
+    ui.dma_running = true;
+    notify("Checking the DMA buffers in " + base_name(elf) + "\xE2\x80\xA6");
+    std::shared_ptr<EmbUi> keep = embui_;
+    ui.dma_th = std::jthread([keep, root, elf] {
+        std::vector<DmaProblem> found;
+        std::string why;
+        std::shared_ptr<const Elf> e = Elf::read_file(elf, &why);
+        if (!e) why = "Cannot read " + elf + ": " + why;
+        else {
+            std::map<std::string, DmaSymbol, std::less<>> syms;
+            for (const ElfSymbol& s : e->symbols())
+                if (s.type == 1 && s.size) syms[std::string(s.name)] = {s.value, s.size};
+            // (The project's own sources: ST's drivers and middleware left out.)
+            std::vector<std::pair<std::string, std::string>> sources;
+            for (const std::string& f : files_under(root, {".c", ".cpp", ".cc"}, 8, 4000)) {
+                if (f.find("/Drivers/") != std::string::npos || f.find("/Middlewares/") != std::string::npos || f.find("/build") != std::string::npos || f.find("/.") != std::string::npos)
+                    continue;
+                std::string text;
+                if (fs_read(f, &text, 4u << 20) && (text.find("_DMA") != std::string::npos || text.find("HAL_MPU_ConfigRegion") != std::string::npos ||
+                                                    text.find("SCB_") != std::string::npos || text.find(".Instance") != std::string::npos))
+                    sources.emplace_back(f, std::move(text));
+            }
+            std::vector<MpuRegion> mpu;
+            CacheUse cache;
+            std::map<std::string, std::string, std::less<>> handles;
+            static const std::regex instance(R"((\w+)\.Instance\s*=\s*(\w+)\s*;)");
+            for (const auto& [f, text] : sources) {
+                for (const MpuRegion& r : mpu_regions(text)) mpu.push_back(r);
+                cache_use(text, &cache);
+                for (std::sregex_iterator it(text.begin(), text.end(), instance), end; it != end; ++it) handles[(*it)[1].str()] = (*it)[2].str();
+            }
+            for (const auto& [f, text] : sources) {
+                const std::vector<DmaUse> uses = dma_uses(text);
+                if (uses.empty()) continue;
+                for (DmaProblem& p : blit::dma_check(f, uses, syms, mpu, cache, handles)) found.push_back(std::move(p));
+            }
+        }
+        std::lock_guard l(keep->dma_mu);
+        keep->dma_found = std::move(found);
+        keep->dma_why = std::move(why);
+        keep->dma_done = true;
+        post_wake(Wake::kTerm);
+    });
+}
+
+// ---------------------------------------------------------------- the clock tree and the GPIO pins
+
+namespace {
+
+// The CubeMX project in the folder (the one in front, else the folder's first).
+std::string ioc_in(const std::string& root, const Doc* front) {
+    if (front && front->ed.path.ends_with(".ioc")) return front->ed.path;
+    if (root.empty() || is_remote(root)) return {};
+    for (const FsEntry& e : fs_list(root))
+        if (!e.dir && e.name.ends_with(".ioc")) return root + "/" + e.name;
+    return {};
+}
+
+std::map<std::string, std::string, std::less<>> ioc_rcc(const std::string& path) {
+    std::map<std::string, std::string, std::less<>> out;
+    std::string text;
+    if (path.empty() || !fs_read(path, &text, 16u << 20)) return out;
+    for (size_t at = 0; at < text.size();) {
+        size_t nl = text.find('\n', at);
+        if (nl == std::string::npos) nl = text.size();
+        std::string_view l(text.data() + at, nl - at);
+        if (!l.empty() && l.back() == '\r') l.remove_suffix(1);
+        if (l.starts_with("RCC.")) {
+            const size_t eq = l.find('=');
+            if (eq != std::string_view::npos) out[std::string(l.substr(4, eq - 4))] = std::string(l.substr(eq + 1));
+        }
+        at = nl + 1;
+    }
+    return out;
+}
+
+}  // namespace
+
+void App::clock_tree_show() {
+    EmbUi& ui = emb();
+    const std::string ioc = ioc_in(build_root(), pane_->doc);
+    const BuildTask* c = debug_board_config();
+    if (!c) c = board_config();
+    const std::string chip = c ? lower_text(c->board.chip) : std::string();
+    const bool live = debug_board_stopped() && (chip.empty() || chip.starts_with("stm32h7"));
+    if (ioc.empty() && !live) return notify("No clock tree: no CubeMX project (.ioc) in the folder, and no STM32H7 board stopped to read RCC's registers from", 1);
+    const std::map<std::string, std::string, std::less<>> rcc = ioc_rcc(ioc);
+    const u64 gen = ++ui.clock_gen;
+    auto fill = [this, ioc, rcc](const std::vector<std::string>& regs_lines, const std::string& regs_why) {
+        EmbUi& u = emb();
+        Doc* d = debug_tab(u.clock_doc, "Clock tree");
+        if (!d) return;
+        TabText t;
+        u.clock_lines.clear();
+        if (!ioc.empty()) {
+            t.line("CubeMX's settings (" + base_name(ioc) + ")", 3);
+            const std::vector<std::string> lines = clock_tree_ioc(rcc);
+            for (const std::string& l : lines) t.line("  " + l), u.clock_lines.push_back(l);
+            if (lines.empty()) t.line("  (no RCC settings in it)", 4);
+        }
+        if (!regs_lines.empty() || !regs_why.empty()) {
+            t.line("RCC's registers at the last stop", 3);
+            for (const std::string& l : regs_lines) t.line("  " + l), u.clock_lines.push_back(l);
+            if (!regs_why.empty()) t.line("  " + regs_why, 4);
+        } else {
+            t.line("RCC's registers are read at each stop of an STM32H7 board's session", 4);
+        }
+        if (!t.text.empty()) t.text.pop_back();
+        debug_tab_fill(*d, std::move(t.text), std::move(t.off), std::move(t.style), 0, 0);
+    };
+    if (!live) return fill({}, {});
+    // (RCC at 0x58024400: CR, CFGR, the domains' dividers, the PLLs' sources and dividers.)
+    constexpr u64 kRcc = 0x58024400;
+    const double hse = std::strtod(rcc.contains("HSE_VALUE") ? rcc.at("HSE_VALUE").c_str() : "0", nullptr);
+    debug_read_bytes(kRcc, 0x38, [this, gen, fill, hse](std::string bytes, u64) {
+        if (!embui_ || embui_->clock_gen != gen) return;
+        if (bytes.size() < 0x38) return fill({}, "RCC's registers could not be read");
+        auto word = [&](size_t off) {
+            u32 v = 0;
+            for (int i = 3; i >= 0; --i) v = (v << 8) | static_cast<u8>(bytes[off + static_cast<size_t>(i)]);
+            return v;
+        };
+        const std::map<std::string, u32, std::less<>> regs = {{"CR", word(0)},         {"CFGR", word(0x10)},     {"D1CFGR", word(0x18)}, {"D2CFGR", word(0x1C)},
+                                                               {"D3CFGR", word(0x20)}, {"PLLCKSELR", word(0x28)}, {"PLLCFGR", word(0x2C)}, {"PLL1DIVR", word(0x30)}};
+        fill(clock_tree_h7_regs(regs, hse), hse > 0 ? std::string() : "HSE's frequency is not known (no HSE_VALUE in a .ioc): what comes from it is not worked out");
+    });
+}
+
+void App::gpio_show() {
+    EmbUi& ui = emb();
+    const BuildTask* c = debug_board_config();
+    if (!c) c = board_config();
+    const std::string chip = c ? c->board.chip : std::string();
+    Doc* d = debug_tab(ui.gpio_doc, "GPIO");
+    if (!d) return;
+    auto show = [this](const std::string& why) {
+        EmbUi& u = emb();
+        Doc* t = u.gpio_doc ? find_doc(u.gpio_doc) : nullptr;
+        if (!t) return;
+        TabText tt;
+        tt.line(u.gpio_lines.empty() ? "GPIO" : "GPIO at the last stop \xC2\xB7 r reads again", 3);
+        for (const std::string& l : u.gpio_lines) tt.line(l, l.starts_with("P") && l.size() > 2 && l[2] == ' ' ? 0 : l.empty() ? 0 : 3);
+        if (!why.empty()) tt.line(why, 4);
+        if (!tt.text.empty()) tt.text.pop_back();
+        const i64 at = static_cast<i64>(t->ed.buf.line_of(t->ed.cursor()));
+        debug_tab_fill(*t, std::move(tt.text), std::move(tt.off), std::move(tt.style), at, 0);
+    };
+    if (!debug_board_stopped()) return show("No board is stopped: the pins are read at each stop (F5 starts a session)");
+    if (!gpio_base(chip, 'A')) return show(chip.empty() ? "The board's chip is not known (its run configuration's chip): its GPIO's addresses are not" : "The GPIO's addresses of " + chip + " are not known");
+    const u64 gen = ++ui.gpio_gen;
+    auto ports = std::make_shared<std::vector<std::vector<std::string>>>(11);
+    auto pending = std::make_shared<int>(0);
+    const std::string lower = lower_text(chip);
+    const char last = lower.starts_with("stm32h7") ? 'K' : 'I';
+    for (char p = 'A'; p <= last; ++p) ++*pending;
+    for (char p = 'A'; p <= last; ++p)
+        debug_read_bytes(gpio_base(chip, p), 0x28, [this, gen, p, ports, pending, show](std::string bytes, u64) {
+            if (!embui_ || embui_->gpio_gen != gen) return;
+            if (bytes.size() >= 0x28) {
+                auto word = [&](size_t off) {
+                    u32 v = 0;
+                    for (int i = 3; i >= 0; --i) v = (v << 8) | static_cast<u8>(bytes[off + static_cast<size_t>(i)]);
+                    return v;
+                };
+                GpioRegs r;
+                r.moder = word(0), r.otyper = word(4), r.ospeedr = word(8), r.pupdr = word(0xC), r.idr = word(0x10), r.odr = word(0x14), r.afrl = word(0x20), r.afrh = word(0x24);
+                (*ports)[static_cast<size_t>(p - 'A')] = gpio_lines(p, r);
+            }
+            if (--*pending) return;
+            EmbUi& u = *embui_;
+            u.gpio_lines.clear();
+            for (size_t i = 0; i < ports->size(); ++i) {
+                if ((*ports)[i].empty()) continue;
+                u.gpio_lines.push_back(std::string("Port ") + static_cast<char>('A' + i));
+                for (const std::string& l : (*ports)[i]) u.gpio_lines.push_back("  " + l);
+            }
+            show(u.gpio_lines.empty() ? "No port could be read" : std::string());
+        });
+}
+
+bool App::emb_key(const SDL_KeyboardEvent& k) {
+    if (!embui_ || !pane_->doc) return false;
+    EmbUi& ui = *embui_;
+    const u64 id = pane_->doc->id;
+    if (id != ui.gpio_doc && id != ui.clock_doc) return false;
+    if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI | SDL_KMOD_SHIFT)) return false;
+    if (cfg_.modal && vim_.mode() != Vim::kNormal) return false;
+    if (k.key != SDLK_R) return false;
+    term_drop_text_ = true;
+    if (id == ui.gpio_doc) gpio_show();
+    else clock_tree_show();
+    return true;
+}
+
+// ---------------------------------------------------------------- permissions (Linux)
+
+void App::perms_check() {
+    EmbUi& ui = emb();
+#ifndef __linux__
+    notify("Probes and serial ports need no udev rules or groups here: that is Linux's");
+    (void)ui;
+#else
+    std::vector<std::string> out;
+    std::vector<std::string> fixes;
+    // (The groups this process is in, by name.)
+    std::vector<std::string> mine;
+    gid_t gids[256];
+    const int n = ::getgroups(256, gids);
+    for (int i = 0; i < n; ++i)
+        if (const struct group* g = ::getgrgid(gids[i])) mine.emplace_back(g->gr_name);
+    if (const struct group* g = ::getgrgid(::getgid())) mine.emplace_back(g->gr_name);
+    auto in = [&](const std::string& g) { return std::ranges::find(mine, g) != mine.end(); };
+    auto exists = [](const char* g) { return ::getgrnam(g) != nullptr; };
+    const char* usb_root = std::getenv("BLIT_USB_ROOT");
+    const std::string sys = usb_root && *usb_root ? usb_root : "/sys/bus/usb/devices";
+    const char* dev_env = std::getenv("BLIT_USB_DEV");
+    const std::string dev = dev_env && *dev_env ? dev_env : "/dev";
+    const char* rules_env = std::getenv("BLIT_UDEV_RULES");
+    const std::string rules_dir = rules_env && *rules_env ? rules_env : "/etc/udev/rules.d";
+    std::string installed;
+    std::vector<std::string> rule_dirs = {rules_dir};
+    if (!rules_env || !*rules_env) rule_dirs.insert(rule_dirs.end(), {"/lib/udev/rules.d", "/usr/lib/udev/rules.d"});
+    for (const std::string& d : rule_dirs)
+        for (const FsEntry& e : fs_list(d)) {
+            std::string text;
+            if (!e.dir && e.name.ends_with(".rules") && fs_read(d + "/" + e.name, &text, 1u << 20)) installed += lower_text(text);
+        }
+    // Probes and serial adapters plugged in now.
+    out.emplace_back("#Plugged in");
+    bool any = false, missing_rule = false;
+    for (const FsEntry& e : fs_list(sys)) {
+        if (e.name.find(':') != std::string::npos) continue;
+        std::string vid, pid, busnum, devnum, product;
+        const std::string at = sys + "/" + e.name;
+        if (!fs_read(at + "/idVendor", &vid) || !fs_read(at + "/idProduct", &pid)) continue;
+        auto trim = [](std::string& s) {
+            while (!s.empty() && (s.back() == '\n' || s.back() == ' ')) s.pop_back();
+        };
+        trim(vid), trim(pid);
+        std::string name = udev_rule_for(vid, pid);
+        if (name.empty()) continue;
+        name = name.substr(0, name.find(':'));  // (its maker: the product is said after)
+        any = true;
+        fs_read(at + "/busnum", &busnum), fs_read(at + "/devnum", &devnum), fs_read(at + "/product", &product);
+        trim(busnum), trim(devnum), trim(product);
+        char node[64] = "";
+        if (!busnum.empty() && !devnum.empty()) std::snprintf(node, sizeof node, "/bus/usb/%03d/%03d", std::atoi(busnum.c_str()), std::atoi(devnum.c_str()));
+        const std::string path = node[0] ? dev + node : std::string();
+        const bool rule = installed.find("\"" + lower_text(vid) + "\"") != std::string::npos;
+        std::string l = name + " (" + vid + ":" + pid + (product.empty() ? "" : ", " + product) + ")";
+        if (!path.empty() && fs_kind(path) == 1) l += ::access(path.c_str(), R_OK | W_OK) == 0 ? ": yours to open" : ": not yours to open (" + path + ")";
+        if (!rule) l += "; no udev rule gives it to you", missing_rule = true;
+        out.push_back("  " + l);
+    }
+    if (!any) out.emplace_back("  (no probe or serial adapter blit knows is plugged in)");
+    // Serial ports.
+    out.emplace_back("#Serial ports");
+    bool port_denied = false;
+    std::string port_group;
+    for (const FsEntry& e : fs_list(dev)) {
+        if (!e.name.starts_with("ttyACM") && !e.name.starts_with("ttyUSB")) continue;
+        const std::string p = dev + "/" + e.name;
+        struct stat st{};
+        std::string group;
+        if (::stat(p.c_str(), &st) == 0)
+            if (const struct group* g = ::getgrgid(st.st_gid)) group = g->gr_name;
+        const bool ok = ::access(p.c_str(), R_OK | W_OK) == 0;
+        if (!ok) port_denied = true, port_group = group;
+        out.push_back("  " + e.name + (group.empty() ? "" : " (group " + group + ")") + (ok ? ": yours to open" : ": not yours to open"));
+    }
+    if (out.back() == "#Serial ports") out.emplace_back("  (none)");
+    // Groups.
+    out.emplace_back("#Groups");
+    std::vector<std::string> want;
+    const std::string serial_group = !port_group.empty() ? port_group : exists("dialout") ? "dialout" : exists("uucp") ? "uucp" : "dialout";
+    for (const std::string& g : {serial_group, std::string("plugdev")}) {
+        if (g == "plugdev" && !exists("plugdev")) continue;
+        const bool yes = in(g);
+        out.push_back("  " + g + (yes ? ": you are in it" : ": you are not in it") + (g == serial_group ? " (serial ports)" : " (USB devices, by the rules)"));
+        if (!yes) want.push_back(g);
+    }
+    // What to do.
+    const std::string rules_path = (cache_dir().empty() ? std::string("/tmp") : cache_dir()) + "/60-blit-probes.rules";
+    std::string why;
+    fs_write(rules_path, udev_rules_text(), &why);
+    out.emplace_back("#What to run");
+    if (missing_rule || !any) {
+        out.push_back("  sudo cp " + sh_word(rules_path) + " /etc/udev/rules.d/");
+        out.emplace_back("  sudo udevadm control --reload-rules && sudo udevadm trigger");
+        fixes.emplace_back("rules");
+    }
+    if (!want.empty()) {
+        std::string list;
+        for (const std::string& g : want) list += (list.empty() ? "" : ",") + g;
+        out.push_back("  sudo usermod -aG " + list + " $USER");
+        out.emplace_back("  (then log out and in again: a group joined counts from the next login)");
+        fixes.emplace_back("groups");
+    }
+    if (fixes.empty() && !port_denied) out.emplace_back("  nothing: what is plugged in is yours to open");
+    out.emplace_back("#The rules (" + rules_path + ")");
+    for (std::string_view r = udev_rules_text(); !r.empty();) {
+        const size_t nl = std::min(r.find('\n'), r.size());
+        out.push_back("  " + std::string(r.substr(0, nl)));
+        r.remove_prefix(std::min(nl + 1, r.size()));
+    }
+    ui.perms = out;
+    Doc* d = debug_tab(ui.perms_doc, "Permissions");
+    if (!d) return;
+    TabText t;
+    for (const std::string& l : out) {
+        if (l.starts_with('#')) t.line(l.substr(1), 3);
+        else t.line(l, l.find("not ") != std::string::npos || l.find("no udev") != std::string::npos ? 0 : l.starts_with("  (") ? 4 : 0);
+    }
+    if (!t.text.empty()) t.text.pop_back();
+    debug_tab_fill(*d, std::move(t.text), std::move(t.off), std::move(t.style), 0, 0);
+#endif
+}
+
+// ---------------------------------------------------------------- CubeMX's USER CODE blocks
+
+namespace {
+
+bool generated(const Doc& d) { return !d.ed.path.empty() && !d.term && (d.ed.path.ends_with(".c") || d.ed.path.ends_with(".h") || d.ed.path.ends_with(".cpp")); }
+
+}  // namespace
+
+// (A file's blocks, made again when its text has changed; a file that had
+// none when first seen is not read again.)
+const std::vector<std::pair<u32, u32>>& App::EmbUi::blocks_for(const Doc& d) {
+    Blocks& b = blocks[d.id];
+    if (b.any && b.rev != d.ed.revision()) {
+        b.rev = d.ed.revision();
+        b.runs.clear();
+        if (d.ed.buf.size() < (4u << 20)) {
+            const std::string text = d.ed.buf.text(0, d.ed.buf.size());
+            if (text.find("USER CODE BEGIN") != std::string::npos) b.runs = user_code_blocks(text);
+        }
+        b.any = !b.runs.empty();
+    }
+    return b.runs;
+}
+
+// (line ~0: a number that changes whenever the file's marks may have.)
+u32 App::cubemx_gutter(const Doc& d, u64 line) {
+    if (!generated(d)) return 0;
+    EmbUi& ui = emb();
+    if (const auto it = ui.blocks.find(d.id); it != ui.blocks.end() && !it->second.any) return 0;
+    const std::vector<std::pair<u32, u32>>& runs = ui.blocks_for(d);
+    if (line == ~0ull) return runs.empty() ? 0 : static_cast<u32>(d.ed.revision() * 2 + 1);
+    const auto it = std::upper_bound(runs.begin(), runs.end(), line, [](u64 l, const auto& r) { return l < r.first; });
+    if (it == runs.begin() || line > (it - 1)->second) return 0;
+    return (font_->glyph(0x2502) & (Font::kWide - 1)) | (kInkAdded << kCellInkShift);
+}
+
+// An edit of a file CubeMX generates, outside its USER CODE blocks: the
+// next generation takes it away, which is said, once a file.
+void App::cubemx_edited(Doc& d, u64 start) {
+    if (!generated(d)) return;
+    EmbUi& ui = emb();
+    const u64 rev = d.ed.revision();
+    const bool edited = ui.seen_doc == d.id && ui.seen_rev != rev;
+    if (ui.seen_doc != d.id || ui.seen_rev != rev) {
+        // (Only the text of a file that has blocks is read: its revision first seen, then each change.)
+        if (const auto it = ui.blocks.find(d.id); it != ui.blocks.end() && !it->second.any) {
+            ui.seen_doc = d.id, ui.seen_rev = rev;
+            return;
+        }
+        const std::vector<std::pair<u32, u32>>& blocks = ui.blocks_for(d);
+        ui.seen_doc = d.id, ui.seen_rev = rev;
+        if (!edited || blocks.empty() || std::ranges::find(ui.warned, d.id) != ui.warned.end()) return;
+        const u64 line = d.ed.buf.line_of(std::min(start, d.ed.buf.size()));
+        for (const auto& [a, b] : blocks)
+            if (line >= a && line <= b) return;
+        ui.warned.push_back(d.id);
+        notify(base_name(d.ed.path) + " is CubeMX's: what is outside its USER CODE BEGIN and END lines goes when it generates the code again (\"Preview CubeMX's generation\" shows what would change)", 1);
+    }
+}
+
+void App::cubemx_preview() {
+    const std::string root = build_root();
+    const std::string ioc = ioc_in(root, pane_->doc);
+    if (ioc.empty()) return notify("No CubeMX project (.ioc) in front, nor in the folder", 1);
+    const std::string exe = [] {
+        if (const char* e = std::getenv("BLIT_CUBEMX"); e && *e) return std::string(e);
+        return std::string();
+    }();
+    std::string program = exe;
+    if (program.empty()) {
+        const char* h = std::getenv("HOME");
+        const std::string home = h && *h ? h : "";
+        for (const std::string& p : {home + "/STM32CubeMX/STM32CubeMX", std::string("/Applications/STMicroelectronics/STM32CubeMX.app/Contents/MacOs/STM32CubeMX"),
+                                     std::string("/opt/st/stm32cubemx/STM32CubeMX"), std::string("/usr/local/STMicroelectronics/STM32Cube/STM32CubeMX/STM32CubeMX")})
+            if (::access(p.c_str(), X_OK) == 0) program = p;
+        if (program.empty()) program = "STM32CubeMX";
+    }
+    // (A copy of the project's .ioc, generated in a folder of its own; then
+    // compared with the project's, its drivers and middleware left out.)
+    const std::string dir = (cache_dir().empty() ? std::string("/tmp") : cache_dir()) + "/cubemx/preview-" + std::to_string(::getpid());
+    const std::string proj = parent_of(ioc);
+    std::string name = base_name(ioc);
+    name = name.substr(0, name.size() - 4);
+    std::string why;
+    fs_mkdirs(dir, &why);
+    const std::string copy = dir + "/" + name + "/" + name + ".ioc";
+    fs_mkdirs(dir + "/" + name, &why);
+    std::string text;
+    if (!fs_read(ioc, &text, 16u << 20) || !fs_write(copy, text, &why)) return notify("Cannot copy " + ioc + " to " + copy, 1);
+    const std::string script = dir + "/generate.txt";
+    if (!fs_write(script, "config load " + copy + "\nproject generate\nexit\n", &why)) return notify("Cannot write CubeMX's script: " + why, 1);
+    // (The generated files the project has: their USER CODE kept by CubeMX
+    // only in its own copy, so the project's are copied in first, as CubeMX would find them.)
+    const std::string cmd = "for d in Core Inc Src; do [ -d " + sh_word(proj) + "/$d ] && cp -R " + sh_word(proj) + "/$d " + sh_word(dir + "/" + name) + "/; done; " + sh_word(program) +
+                            " -q " + sh_word(script) + " && diff -ru -x Drivers -x Middlewares -x '*.ioc' -x '.*' -x build -x Debug -x Release " + sh_word(proj) + " " +
+                            sh_word(dir + "/" + name) + " | grep -v '^Only in " + proj + "'; echo 'Generated into " + dir + "/" + name + ": what differs is above'";
+    build_command(proj, cmd, "CubeMX: preview the generation");
+}
+
+// ---------------------------------------------------------------- linker scripts
+
+namespace {
+
+bool is_ldscript(const Doc& d) { return d.ed.path.ends_with(".ld") || d.ed.path.ends_with(".lds") || d.ed.path.ends_with(".ld.in") || d.ed.path.ends_with(".x"); }
+
+std::string word_at(const Doc& d, u64 off, u64* start = nullptr) {
+    const Buffer& b = d.ed.buf;
+    u64 w0 = off, w1 = off;
+    char c;
+    auto ident = [](char x) { return std::isalnum(static_cast<unsigned char>(x)) || x == '_' || x == '.' || x == '$'; };
+    while (w0 > 0 && off - w0 < 200 && b.read(w0 - 1, &c, 1) == 1 && ident(c)) --w0;
+    while (w1 < b.size() && w1 - off < 200 && b.read(w1, &c, 1) == 1 && ident(c)) ++w1;
+    if (start) *start = w0;
+    return b.text(w0, w1 - w0);
+}
+
+}  // namespace
+
+bool App::ldscript_outline() {
+    Doc& d = *pane_->doc;
+    if (!is_ldscript(d)) return false;
+    std::vector<LspSymbol> list;
+    const std::vector<LdItem> items = ldscript_items(d.ed.buf.text(0, d.ed.buf.size()));
+    bool regions = false, sections = false;
+    for (const LdItem& it : items) {
+        if (it.kind == 'y') continue;
+        LspSymbol y;
+        if (it.kind == 'r' && !regions) {
+            regions = true;
+            LspSymbol h;
+            h.name = "MEMORY", h.kind = 0, h.depth = 0, h.line = it.line, h.offset = it.offset;
+            list.push_back(h);
+        }
+        if (it.kind == 's' && !sections) {
+            sections = true;
+            LspSymbol h;
+            h.name = "SECTIONS", h.kind = 0, h.depth = 0, h.line = it.line, h.offset = it.offset;
+            list.push_back(h);
+        }
+        y.name = it.kind == 'r' ? it.name + "  " + it.origin + ", " + it.length : it.name + (it.region.empty() ? "" : "  > " + it.region) + (it.load.empty() ? "" : " AT> " + it.load);
+        y.kind = 0;
+        y.depth = 1;
+        y.line = it.line;
+        y.offset = it.offset;
+        list.push_back(std::move(y));
+    }
+    if (list.empty()) return (outline_dock_ask_ ? outline_show({}, ~0ull) : notify("No MEMORY or SECTIONS here")), true;
+    outline_show(std::move(list), ~0ull);
+    return true;
+}
+
+bool App::ldscript_definition() {
+    Doc& d = *pane_->doc;
+    if (!is_ldscript(d)) return false;
+    const std::string w = word_at(d, d.ed.cursor());
+    if (w.empty()) return false;
+    for (const LdItem& it : ldscript_items(d.ed.buf.text(0, d.ed.buf.size())))
+        if (it.name == w) {
+            jump_record();
+            d.ed.move_to(it.offset, false);
+            scroll_to_cursor(true);
+            return true;
+        }
+    notify(w + " is not defined in this script", 1);
+    return true;
+}
+
+// (The newest map beside the board's ELF, else under the folder: each region's use.)
+static std::vector<SizeRegion> map_regions(const std::string& root, const BuildTask* c) {
+    std::string elf = c ? (!c->board.elf.empty() ? c->board.elf : c->program) : std::string();
+    if (!elf.empty() && elf[0] != '/') elf = root + "/" + elf;
+    std::vector<std::string> maps;
+    if (!elf.empty()) maps = files_under(parent_of(elf), {".map"}, 1, 50);
+    if (maps.empty() && !root.empty() && !is_remote(root)) maps = files_under(root, {".map"}, 5, 200);
+    std::string best;
+    i64 when = -1;
+    for (const std::string& m : maps)
+        if (const i64 t = mtime_of(m); t > when) when = t, best = m;
+    std::string text, why;
+    SizeTree tree;
+    if (best.empty() || !fs_read(best, &text, 64u << 20) || !size_from_map(text, nullptr, &tree, &why)) return {};
+    return tree.regions;
+}
+
+std::vector<std::string> App::ldscript_hover(u64 off) {
+    Doc& d = *pane_->doc;
+    if (!is_ldscript(d)) return {};
+    const std::string w = word_at(d, off);
+    if (w.empty()) return {};
+    const std::vector<LdItem> items = ldscript_items(d.ed.buf.text(0, d.ed.buf.size()));
+    const LdItem* it = nullptr;
+    for (const LdItem& x : items)
+        if (x.name == w) it = &x;
+    if (!it) return {};
+    std::vector<std::string> said;
+    if (it->kind == 'r') {
+        said.push_back(it->name + (it->attrs.empty() ? "" : " (" + it->attrs + ")") + ": a memory region");
+        if (it->known) {
+            char b[160];
+            std::snprintf(b, sizeof b, "origin 0x%08llX, length %s, to 0x%08llX", static_cast<unsigned long long>(it->origin_v), size_words(it->length_v).c_str(),
+                          static_cast<unsigned long long>(it->origin_v + it->length_v));
+            said.emplace_back(b);
+        } else {
+            said.push_back("origin " + it->origin + ", length " + it->length);
+        }
+        const BuildTask* c = debug_board_config();
+        if (!c) c = board_config();
+        for (const SizeRegion& r : map_regions(build_root(), c))
+            if (r.name == it->name && r.length) {
+                char b[160];
+                std::snprintf(b, sizeof b, "used %s of %s (%.1f%%) by the newest map; %s free", size_words(r.used).c_str(), size_words(r.length).c_str(),
+                              100.0 * static_cast<double>(r.used) / static_cast<double>(r.length), size_words(r.length > r.used ? r.length - r.used : 0).c_str());
+                said.emplace_back(b);
+            }
+        std::string in;
+        for (const LdItem& s : items)
+            if (s.kind == 's' && (s.region == it->name || s.load == it->name)) in += (in.empty() ? "" : ", ") + s.name + (s.load == it->name && s.region != it->name ? " (loaded from)" : "");
+        if (!in.empty()) said.push_back("sections: " + in);
+    } else if (it->kind == 's') {
+        said.push_back(it->name + ": an output section");
+        if (!it->region.empty()) said.push_back("placed in " + it->region + (it->load.empty() ? "" : ", loaded from " + it->load + " (copied at start)"));
+    } else {
+        said.push_back(it->name + " = " + it->value);
+        said.emplace_back("a symbol the script defines (line " + std::to_string(it->line + 1) + ")");
+    }
+    return said;
+}
+
+// Completion in a linker script: the regions, sections and symbols it
+// defines (what each is, as detail), then GNU ld's commands and functions.
+void App::ldscript_completions(std::vector<CompletionItem>* out) {
+    const Doc& d = *pane_->doc;
+    if (!is_ldscript(d)) return;
+    std::vector<std::string> seen;
+    auto add = [&](const std::string& label, const std::string& detail, u8 kind) {
+        if (label.empty() || std::ranges::find(seen, label) != seen.end()) return;
+        seen.push_back(label);
+        CompletionItem it;
+        it.label = it.filter = it.insert = label;
+        it.detail = detail;
+        it.kind = kind;
+        out->push_back(std::move(it));
+    };
+    for (const LdItem& it : ldscript_items(d.ed.buf.text(0, d.ed.buf.size()))) {
+        if (it.kind == 'r') add(it.name, "region " + it.origin + ", " + it.length, 9);   // (Module)
+        else if (it.kind == 's') add(it.name, "section" + (it.region.empty() ? std::string() : " > " + it.region), 22);  // (Struct)
+        else add(it.name, "= " + it.value, 6);  // (Variable)
+    }
+    static constexpr std::string_view kWords[] = {"MEMORY", "SECTIONS", "ENTRY", "PROVIDE", "PROVIDE_HIDDEN", "KEEP", "ALIGN", "ORIGIN", "LENGTH", "ADDR",
+                                                  "LOADADDR", "SIZEOF", "DEFINED", "ASSERT", "INCLUDE", "OUTPUT_FORMAT", "OUTPUT_ARCH", "SEARCH_DIR", "GROUP",
+                                                  "INPUT", "NOLOAD", "SORT", "SORT_BY_NAME", "SORT_BY_ALIGNMENT", "FILL", "BYTE", "SHORT", "LONG", "QUAD",
+                                                  "ABSOLUTE", "MAX", "MIN", "AT", "COPY", "INFO", "DISCARD", "EXCLUDE_FILE", "INSERT", "AFTER", "BEFORE"};
+    for (const std::string_view w : kWords) add(std::string(w), "ld", 14);  // (Keyword)
+}
+
+// ---------------------------------------------------------------- for the tests
+
+std::string App::emb_dump(const std::string& what) {
+    if (what == "dma") return !embui_ ? "none" : embui_->dma_running ? "running" : embui_->dma_said;
+    if (what == "cycles") return !embui_ ? "none" : std::string(embui_->counting ? "counting" : "off") + (embui_->cycles_said.empty() ? "" : " | " + embui_->cycles_said);
+    auto tab = [this](u64 id) {
+        Doc* d = id ? find_doc(id) : nullptr;
+        if (!d) return std::string("no tab");
+        std::string out = d->ed.buf.text(0, d->ed.buf.size());
+        for (char& c : out)
+            if (c == '\n') c = '|';
+        return out;
+    };
+    if (what == "gpio") return tab(embui_ ? embui_->gpio_doc : 0);
+    if (what == "clock") return tab(embui_ ? embui_->clock_doc : 0);
+    if (what == "perms") return tab(embui_ ? embui_->perms_doc : 0);
+    if (what == "frames") {
+        const std::shared_ptr<SerialTab> s = serial_here(nullptr, false);
+        const std::shared_ptr<StreamFrames> f = s ? s->frames() : nullptr;
+        if (!f) return "no frames";
+        std::lock_guard l(f->mu);
+        std::string out = f->name + " " + std::to_string(f->total);
+        for (const FrameRow& r : f->rows) out += " | " + frame_row_words(f->name, r);
+        return out;
+    }
+    if (what == "blocks") {
+        std::string out;
+        if (pane_->doc)
+            for (const auto& [a, b] : emb().blocks_for(*pane_->doc)) out += std::to_string(a + 1) + "-" + std::to_string(b + 1) + " ";
+        return out.empty() ? "none" : out;
+    }
+    if (what == "hover") {
+        std::string out;
+        if (pane_->doc)
+            for (const std::string& l : ldscript_hover(pane_->doc->ed.cursor())) out += (out.empty() ? "" : " | ") + l;
+        return out.empty() ? "none" : out;
+    }
+    return "embdump: dma, cycles, gpio, clock, perms, frames, blocks, hover";
+}
+
+}  // namespace blit

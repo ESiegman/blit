@@ -358,3 +358,30 @@ def test_this_machines_own_devices(t):
                 ok = False
                 bad.append("bad line: " + l)
         t.check("this machine's agent's listing: of the right shape", "\n".join(bad) if not ok else "ok", "ok")
+
+
+def test_permissions(t):
+    # Linux's udev rules and groups: the probes plugged in, whether a rule
+    # covers each, the serial ports, the groups, and what to run.
+    import sys
+
+    if not sys.platform.startswith("linux"):
+        return t.skip("udev is Linux's")
+    setup(t)
+    os.makedirs(t.path("dev"))
+    t.write("dev/ttyACM0", "")
+    os.makedirs(t.path("rules"))
+    env = {"BLIT_USB_DEV": t.path("dev"), "BLIT_UDEV_RULES": t.path("rules"), "BLIT_CACHE_DIR": t.path("cache")}
+    out = t.once("workdir:%s;frame;command:Check the probe and serial port permissions;embdump:perms" % t.path("usb"), size="1000x700", env=env)
+    got = out[-1].replace(t.dir, "~").split("|")
+    t.check("the ST-LINK plugged in, no rule for it", [l for l in got if "0483:374e" in l], ["  STMicroelectronics (0483:374e, STLINK-V3); no udev rule gives it to you"])
+    t.check("the serial port", [l for l in got if "ttyACM0" in l][0].split(" (group")[0], "  ttyACM0")
+    t.check("the rules' commands", [l for l in got if l.startswith("  sudo cp") or l.startswith("  sudo udevadm")],
+            ["  sudo cp ~/cache/60-blit-probes.rules /etc/udev/rules.d/", "  sudo udevadm control --reload-rules && sudo udevadm trigger"])
+    with open(t.path("cache/60-blit-probes.rules")) as f:
+        t.check("the rules written", 'ATTRS{idVendor}=="0483"' in f.read(), True)
+    # A rule that covers ST's vendor: no commands for the rules.
+    t.write("rules/49-stlink.rules", 'SUBSYSTEMS=="usb", ATTRS{idVendor}=="0483", MODE="0660", GROUP="plugdev"\n')
+    out = t.once("workdir:%s;frame;command:Check the probe and serial port permissions;embdump:perms" % t.path("usb"), size="1000x700", env=env)
+    got = out[-1].replace(t.dir, "~").split("|")
+    t.check("a rule for it", [l for l in got if "0483:374e" in l], ["  STMicroelectronics (0483:374e, STLINK-V3)"])

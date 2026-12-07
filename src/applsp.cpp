@@ -1579,7 +1579,7 @@ void App::lsp_outline() {
     Assist& a = *assist_;
     if (!lsp_.ready() || lsp_doc_ != pane_->doc || !lsp_.can_outline()) {
         // No server that gives one: the definitions the syntax tree has (a Markdown file's headings).
-        if (report_outline() || markdown_outline()) return;
+        if (report_outline() || markdown_outline() || ldscript_outline()) return;
         Doc& d = *pane_->doc;
         SyntaxStructure all;
         if (d.syntax.active() && d.syntax.ask_all(d.ed.buf, &all)) {
@@ -2197,6 +2197,7 @@ void App::own_completions(u64 start, u64 cur) {
     a.own_items.clear();
     ++a.own_serial;
     const std::string lang = file_language();
+    ldscript_completions(&a.own_items);  // (a linker script's: its regions, sections and symbols, ld's words: appemb.cpp)
     snippet_items(lang, &a.own_items);
     std::unordered_set<std::string> seen;
     for (const CompletionItem& it : a.own_items) seen.insert(it.label);
@@ -2429,7 +2430,7 @@ bool App::periph_hover(u64 off, bool ask) {
 void App::show_hover(u64 off, bool at_cursor) {
     Assist& a = *assist_;
     const std::vector<std::string> number = number_hover(off);  // (a number literal: its value in every base)
-    if (at_cursor && number.empty() && !lsp_.ready() && server_text(*pane_->doc) && !periph_hover(off, false) && !script_sources(true)) {  // (Vim's K, with nobody to ask; a register while a board is stopped needs none)
+    if (at_cursor && number.empty() && !lsp_.ready() && server_text(*pane_->doc) && !periph_hover(off, false) && !script_sources(true) && ldscript_hover(off).empty()) {  // (Vim's K, with nobody to ask; a register while a board is stopped needs none)
         if (docs_lookup(off)) return;  // (the word's man page or pydoc, by the file's language)
         notify(why_no_server(cfg_, lsp_, lsp_doc_ == pane_->doc, a.failed, *pane_->doc));
         return;
@@ -2479,6 +2480,15 @@ void App::show_hover(u64 off, bool at_cursor) {
     a.hover_w0 = w0;
     a.hover_w1 = w1;
     a.hover_at_cursor = at_cursor;
+    if (const std::vector<std::string> ld = ldscript_hover(off); !ld.empty()) {  // (a linker script's region, section or symbol: appemb.cpp)
+        if (!a.hover_lines.empty()) a.hover_lines.push_back({"", 0, 0, true, 0, 0, 0, 0});
+        for (size_t i = 0; i < ld.size(); ++i) {
+            Line l;
+            l.text = ld[i];
+            if (i == 0) l.ink = ink::kHeading.ink, l.style = ink::kHeading.style;
+            a.hover_lines.push_back(std::move(l));
+        }
+    }
     a.hover_open = !a.hover_lines.empty();
     if (periph_hover(off)) a.hover_pending = true;
     if (lsp_.can_hover() && w1 > w0) {
@@ -2595,6 +2605,7 @@ void App::lsp_mouse(float x, float y) {
 
 void App::goto_definition() {
     Assist& a = *assist_;
+    if (ldscript_definition()) return;  // (a linker script's own names: appemb.cpp)
     if (!lsp_.ready()) {  // (Vim's gd, with nobody to ask)
         if (bindings_definition(nullptr)) return;  // (Python: a pybind11 or nanobind binding's C++, appnav.cpp)
         if (server_text(*pane_->doc)) notify(why_no_server(cfg_, lsp_, lsp_doc_ == pane_->doc, a.failed, *pane_->doc));
