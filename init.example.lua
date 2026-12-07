@@ -249,6 +249,8 @@
 
 ---------------------------------------------------------------- building
 -- blit.opt.build.notify = true   -- a task that ends while blit is behind another window says so in a notification of the system's
+-- blit.opt.notify.job_seconds = 10   -- a test run, task or job longer than this that ends behind another window says so too (0: never)
+-- blit.opt.notify.muted = {}   -- kinds of message kept out of the boxes, still in the history ("build", "git", "lsp" ...: Mute on a message)
 
 ---------------------------------------------------------------- serial ports
 -- blit.opt.serial.baud = 115200  -- a serial tab's speed when the board's run configuration gives none
@@ -267,6 +269,9 @@
 -- blit.opt.keys.leader = " "          -- what <leader> in a mapping stands for (Space; the command menu does not open on this key)
 -- blit.opt.keys.timeout_ms = 1000     -- how long the first keys of a mapping wait for the rest
 -- blit.opt.script.timeout_ms = 3000   -- a script that runs longer than this in one go is stopped
+-- blit.opt.trust.projects = true      -- a cloned folder's .blit/init.lua, .blit/env, .blit/run.json wait until you trust the folder
+-- blit.opt.layout.debug = true        -- the "debug" layout switched in while a debug session runs, and back after
+-- blit.opt.diag.slow_ms = 100         -- a main-loop turn longer than this is noted in the slow-operation log (Show blit's own state)
 
 -- Mappings, commands and events. For example:
 -- blit.map("i", "jk", "<Esc>")

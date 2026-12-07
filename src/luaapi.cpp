@@ -56,11 +56,18 @@ struct ScriptApi {
             // instruction with the same error, and so on out to blit's own
             // call, however many pcalls the script has round its loop.
             lua_sethook(L, hook, LUA_MASKCOUNT, 1);
-            lua_Debug ar;
-            if (lua_getstack(L, 0, &ar) && lua_getinfo(L, "Sl", &ar) && ar.currentline > 0)
-                lua_pushfstring(L, "%s:%d: stopped: a script ran for longer than script.timeout_ms", ar.short_src, ar.currentline);
-            else
-                lua_pushliteral(L, "stopped: a script ran for longer than script.timeout_ms");
+            {  // (named by the plugin whose Lua it was, the first on the stack; a block, so the string is gone before lua_error jumps)
+                std::string who;
+                lua_Debug at;
+                for (int level = 0; who.empty() && !s.plugins.empty() && lua_getstack(L, level, &at); ++level)
+                    if (lua_getinfo(L, "S", &at) && at.source && at.source[0] == '@') who = s.owner_of_source(at.source);
+                if (!who.empty()) who = "the plugin " + who + " ";
+                lua_Debug ar;
+                if (lua_getstack(L, 0, &ar) && lua_getinfo(L, "Sl", &ar) && ar.currentline > 0)
+                    lua_pushfstring(L, "%s:%d: stopped: %sran for longer than script.timeout_ms", ar.short_src, ar.currentline, who.empty() ? "a script " : who.c_str());
+                else
+                    lua_pushfstring(L, "stopped: %sran for longer than script.timeout_ms", who.empty() ? "a script " : who.c_str());
+            }
             lua_error(L);
         }
     }
@@ -191,7 +198,9 @@ struct ScriptApi {
         for (int level = 1; lua_getstack(L, level, &ar); ++level) {
             lua_getinfo(L, "Sl", &ar);
             if (ar.currentline > 0) {
-                where = std::string(ar.short_src) + ":" + std::to_string(ar.currentline);
+                // (The file's whole name: short_src keeps only the end of a
+                // long one, and the system's init.lua is known by its path.)
+                where = (ar.source && ar.source[0] == '@' ? std::string(ar.source + 1) : std::string(ar.short_src)) + ":" + std::to_string(ar.currentline);
                 break;
             }
         }
@@ -446,8 +455,9 @@ struct ScriptApi {
         lua_pop(L, 1);
         field(L, 4, "desc");
         field(L, 4, "buffer");
+        field(L, 4, "context");
         lua_pushboolean(L, remap);
-        lua_replace(L, 4);  // (modes, lhs, rhs, remap, desc, buffer)
+        lua_replace(L, 4);  // (modes, lhs, rhs, remap, desc, buffer, context)
         return map(L);
     }
     static int unmap_keys(lua_State* L) {
@@ -455,8 +465,24 @@ struct ScriptApi {
         push_modes(L, 1);
         lua_replace(L, 1);
         field(L, 3, "buffer");
-        lua_replace(L, 3);  // (modes, lhs, buffer)
+        field(L, 3, "context");
+        lua_remove(L, 3);  // (modes, lhs, buffer, context)
         return unmap(L);
+    }
+    // A mapping's context, as blit.map's opts give it: "" for the text
+    // ("editor"), "files" for "tree". False for one that is not a word.
+    static bool context_of(lua_State* L, int i, std::string* out) {
+        out->clear();
+        if (lua_isnoneornil(L, i)) return true;
+        if (!is_str(L, i)) return false;
+        std::string c(str_at(L, i));
+        for (char& ch : c) ch = static_cast<char>(std::tolower(static_cast<u8>(ch)));
+        if (c == "editor" || c == "text") c.clear();
+        if (c == "tree" || c == "explorer") c = "files";
+        for (const char ch : c)
+            if (!std::isalnum(static_cast<u8>(ch)) && ch != '_' && ch != '-' && ch != '.') return false;
+        *out = std::move(c);
+        return true;
     }
     // blit.on(events, opts, fn), or blit.on(events, fn): opts are pattern, once, group.
     static int on_events(lua_State* L) {
@@ -758,6 +784,7 @@ struct ScriptApi {
         m.remap = lua_toboolean(L, 4);
         if (is_str(L, 5)) m.desc = std::string(str_at(L, 5));
         m.owner = owner(L);
+        if (!context_of(L, 7, &m.context)) return s.unref(m.fn), fail("blit.map: a context is a name (\"terminal\", \"files\", \"git\", a panel's id)");
         if (!lua_isnoneornil(L, 6) && !(lua_isboolean(L, 6) && !lua_toboolean(L, 6))) {  // {buffer = true, 0 or a buffer}: only in it
             Doc* d = lua_isboolean(L, 6) ? a.pane_->doc : doc_at(L, 6);
             if (!d) return s.unref(m.fn), fail("blit.map: no such buffer");
@@ -782,7 +809,9 @@ struct ScriptApi {
             if (!d) return fail("blit.unmap: no such buffer");
             buf = d->id;
         }
-        for (int gone : s.maps.remove(modes, lhs, buf)) s.unref(gone);
+        std::string context;
+        if (!context_of(L, 4, &context)) return fail("blit.unmap: a context is a name");
+        for (int gone : s.maps.remove(modes, lhs, buf, context)) s.unref(gone);
         a.script_keys_ = !s.maps.empty() || !s.pending.empty();
         return 0;
     }
@@ -806,6 +835,14 @@ struct ScriptApi {
             lua_setfield(L, -2, "rhs");
             lua_pushlstring(L, m.desc.data(), m.desc.size());
             lua_setfield(L, -2, "desc");
+            if (!m.context.empty()) {
+                lua_pushlstring(L, m.context.data(), m.context.size());
+                lua_setfield(L, -2, "context");
+            }
+            if (!m.owner.empty()) {
+                lua_pushlstring(L, m.owner.data(), m.owner.size());
+                lua_setfield(L, -2, "plugin");
+            }
             lua_rawseti(L, -2, ++i);
         }
         return 1;
@@ -2881,6 +2918,29 @@ struct ScriptApi {
         app(L).splits_equal();
         return 0;
     }
+    // Layouts by name, the folder's: kept (the splits, their files, the side
+    // panel and the dock), put back, the names, forgotten.
+    static int layout_save(lua_State* L) {
+        lua_pushboolean(L, app(L).layout_save(std::string(str_at(L, 1))));
+        return 1;
+    }
+    static int layout_restore(lua_State* L) {
+        lua_pushboolean(L, app(L).layout_restore(std::string(str_at(L, 1))));
+        return 1;
+    }
+    static int layout_names(lua_State* L) {
+        const std::vector<std::string> names = app(L).layout_names();
+        lua_createtable(L, static_cast<int>(names.size()), 0);
+        for (size_t i = 0; i < names.size(); ++i) {
+            lua_pushlstring(L, names[i].data(), names[i].size());
+            lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+        }
+        return 1;
+    }
+    static int layout_delete(lua_State* L) {
+        lua_pushboolean(L, app(L).layout_delete(std::string(str_at(L, 1))));
+        return 1;
+    }
 
     // ------------------------------------------------ the file tree
 
@@ -3211,7 +3271,7 @@ const luaL_Reg kTheme[] = {{"name", api<ScriptApi::theme_name>}, {"dark", api<Sc
                            {"list", api<ScriptApi::theme_list>}, {"add", api<ScriptApi::theme_add>},   {"use", api<ScriptApi::theme_use>},
                            {nullptr, nullptr}};
 const luaL_Reg kQuickfix[] = {{"get", api<ScriptApi::quickfix_get>}, {"set", api<ScriptApi::quickfix_set>}, {"go", api<ScriptApi::quickfix_go>}, {nullptr, nullptr}};
-const luaL_Reg kLayout[] = {{"get", api<ScriptApi::layout_get>}, {"set", api<ScriptApi::layout_set>}, {"equalize", api<ScriptApi::layout_equalize>}, {nullptr, nullptr}};
+const luaL_Reg kLayout[] = {{"get", api<ScriptApi::layout_get>}, {"set", api<ScriptApi::layout_set>}, {"equalize", api<ScriptApi::layout_equalize>}, {"save", api<ScriptApi::layout_save>}, {"restore", api<ScriptApi::layout_restore>}, {"names", api<ScriptApi::layout_names>}, {"delete", api<ScriptApi::layout_delete>}, {nullptr, nullptr}};
 const luaL_Reg kComplete[] = {{"add", api<ScriptApi::complete_add>}, {"remove", api<ScriptApi::complete_remove>}, {nullptr, nullptr}};
 const luaL_Reg kHover[] = {{"add", api<ScriptApi::hover_add>}, {"remove", api<ScriptApi::hover_remove>}, {nullptr, nullptr}};
 int complete_done(lua_State* L) { return api<ScriptApi::complete_done_impl>(L); }

@@ -4,6 +4,7 @@
 // tabs, and the marks in the text, are the app's (appgit.cpp); what the
 // tab asks of the rest of blit is GitPanel::Host.
 #include "gitpanel.hpp"
+#include "netlog.hpp"
 
 #include <algorithm>
 #include <climits>
@@ -545,12 +546,19 @@ void GitPanel::git_do(u32 action, const std::string& arg) {
             }
             break;
         case kActBisectReset: run({"bisect", "reset"}, "End bisect"); break;
-        case kActPull: run({"pull", "--no-edit"}, "Pull"); break;
+        case kActPull:
+            net_log("git pull", g.status.root);
+            run({"pull", "--no-edit"}, "Pull");
+            break;
         case kActPush:
             // A branch that follows nothing yet is published under its own name.
+            net_log("git push", g.status.root);
             run(g.status.upstream.empty() ? std::vector<std::string>{"push", "-u", "origin", "HEAD"} : std::vector<std::string>{"push"}, "Push");
             break;
-        case kActFetch: run({"fetch", "--all", "--prune"}, "Fetch"); break;
+        case kActFetch:
+            net_log("git fetch", g.status.root);
+            run({"fetch", "--all", "--prune"}, "Fetch");
+            break;
         case kActCancel: git_.cancel(); break;
         case kActAbortMerge: run({"merge", "--abort"}, "Abort merge"); break;
         case kActStage:

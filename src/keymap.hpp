@@ -47,6 +47,21 @@ public:
         std::string desc;
         std::string owner;  // the plugin that made it ("": the user's own)
         u64 buf = 0;        // only in that buffer (0: in all of them)
+        // Only where this has the keyboard ("": the text, as always): a
+        // terminal's tab ("terminal"), a side panel tab ("files", "git",
+        // "problems", ... or a plugin's panel by its id), a tab of another
+        // kind ("wave", "image", "pdf", "table"). Its modes do not matter
+        // there: Vim's modes are the text's.
+        std::string context;
+    };
+    // A mapping that took another's keys from it (the same keys, in some of
+    // the same modes, made by someone else): kept for the conflict report.
+    struct Replaced {
+        std::vector<MapKey> lhs;
+        u8 modes = 0;
+        std::string context;
+        std::string was, now;  // owners ("": the user's own)
+        std::string was_desc;
     };
     enum Match : u8 {
         kNone,    // no mapping starts with the keys typed
@@ -63,7 +78,7 @@ public:
     // modes. Returns the functions of mappings that went (for the script
     // engine to let go of).
     std::vector<int> set(Map m);
-    std::vector<int> remove(u8 modes, std::span<const MapKey> lhs, u64 buf = 0);  // (buf: that buffer's own)
+    std::vector<int> remove(u8 modes, std::span<const MapKey> lhs, u64 buf = 0, std::string_view context = {});  // (buf: that buffer's own)
     std::vector<int> clear();
     std::vector<int> clear_owned(std::string_view owner);  // a plugin's alone
     std::vector<int> clear_buf(u64 buf);                   // a buffer's own (it has gone)
@@ -71,7 +86,12 @@ public:
     const std::vector<Map>& all() const { return maps_; }
 
     // In buffer `buf`: its own mappings and everyone's (its own first).
-    Match match(u8 mode, std::span<const MapKey> typed, const Map** exact = nullptr, u64 buf = 0) const;
+    // With a context, only the mappings of that context (their modes not
+    // looked at); without one, only those of none.
+    Match match(u8 mode, std::span<const MapKey> typed, const Map** exact = nullptr, u64 buf = 0, std::string_view context = {}) const;
+    // Whether any mapping is for a context (then a key there is looked at).
+    bool any_context() const { return contexts_ > 0; }
+    const std::vector<Replaced>& replaced() const { return replaced_; }
     // Whether any mapping of the mode starts with this key: one or two
     // loads for a key that is plain text.
     bool starts(u8 mode, const MapKey& k) const {
@@ -85,6 +105,8 @@ private:
     void index();
 
     std::vector<Map> maps_;
+    std::vector<Replaced> replaced_;  // (the last 100)
+    size_t contexts_ = 0;    // mappings with a context
     u64 first_[5][2] = {};   // per mode: the plain characters mappings start with
     bool other_[5] = {};     // per mode: some mapping starts with another kind of key
 };

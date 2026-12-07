@@ -440,6 +440,21 @@ void App::commands_create() {
     own("Run the CI run's failed jobs again", {}, [this] { ci_rerun(false); });
     own("Cancel the CI run", {}, [this] { ci_rerun(true); });
     own("Show the messages", {}, [this] { messages_show(); });  // (each kept whole: :messages)
+    own("Mute messages like\xE2\x80\xA6", {}, [this] { mute_choose(); });
+    own("Unmute messages\xE2\x80\xA6", {}, [this] { unmute_choose(); });
+    own("Show the key conflicts", {}, [this] { keys_conflicts(); });
+    own("Trust this folder", {}, [this] { trust_here(); });
+    own("Open the project's private settings (.blit/local.lua)", {}, [this] { local_settings_open(); });
+    own("Keep the layout as\xE2\x80\xA6", {}, [this] { layout_save_ask(); });
+    own("Switch to a layout\xE2\x80\xA6", {}, [this] { layout_choose(); });
+    own("Forget a layout\xE2\x80\xA6", {}, [this] { layout_delete_choose(); });
+    own("Show blit's own state", {}, [this] { diag_show(); });
+    own("Stop a background job\xE2\x80\xA6", {}, [this] { jobs_cancel_choose(); });
+    own("Show the network log", {}, [this] { net_log_show(); });
+    own("Show the language servers", {}, [this] { lsp_servers_show(); });
+    own("Show a language server's log\xE2\x80\xA6", {}, [this] { lsp_servers_choose(); });
+    own("Show the files the language servers could not read", {}, [this] { index_failures_show(); });
+    own("Reveal in the file manager", {}, [this] { reveal_in_file_manager(pane_->doc->ed.path); });
     own("Open a man page\xE2\x80\xA6", {}, [this] {
         find_choose(kFindInput, "Man page", {}, [this](const std::string& name) { man_open(name); });
     });
@@ -871,6 +886,41 @@ bool App::command_has_key(const SDL_KeyboardEvent& k) const {
     for (const Commands::Command& c : commands_->all)
         for (const Chord& ch : c.keys)
             if (ch.key == key && ch.mods == m) return true;
+    return false;
+}
+
+// The commands a chord is a key of (any command's, whoever handles it).
+std::vector<std::string> App::commands_with_key(const SDL_KeyboardEvent& k) const {
+    std::vector<std::string> out;
+    if (!commands_) return out;
+    const u8 m = mods_of(k.mod);
+    const SDL_Keycode key = key_of(k);
+    for (const Commands::Command& c : commands_->all)
+        for (const Chord& ch : c.keys)
+            if (ch.key == key && ch.mods == m) {
+                out.push_back(c.title);
+                break;
+            }
+    return out;
+}
+
+// A command by its name, as the command search lists it (else one whose
+// name starts so, any case): run as the search would. False if none is.
+bool App::command_run_named(std::string_view title) {
+    const std::vector<PaletteItem> items = palette_items();
+    auto lower = [](std::string_view x) {
+        std::string out(x);
+        for (char& c : out) c = static_cast<char>(std::tolower(static_cast<u8>(c)));
+        return out;
+    };
+    const std::string want = lower(title);
+    for (int pass = 0; pass < 3; ++pass)
+        for (const PaletteItem& it : items)
+            if (pass == 0 ? it.title == title : pass == 1 ? lower(it.title) == want : lower(it.title).starts_with(want)) {
+                palette_run(it.id);
+                dirty_ = true;
+                return true;
+            }
     return false;
 }
 

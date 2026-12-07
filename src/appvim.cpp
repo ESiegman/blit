@@ -21,8 +21,6 @@
 
 namespace blit {
 
-namespace {
-
 // Ctrl with a letter: Vim's, or the application's? On a Mac the
 // application's keys are Cmd's, and every Ctrl key Vim knows is Vim's.
 // Where Ctrl is the application's key too (kCtrlShared) they are still
@@ -37,6 +35,8 @@ bool vim_takes_ctrl(SDL_Keycode key, bool insert) {
     if (kCtrlShared && !insert && (c == 'n' || c == 'p')) return false;
     return std::strchr(insert ? "wuhrojmnpctdavqey" : "rdufbeyowaxvhjmnpciltk", c) != nullptr;
 }
+
+namespace {
 
 // What makes a comment of a line in a language (Neovim's 'commentstring'
 // for it), for gc. Nothing for a language without comments, or one not known.

@@ -1,4 +1,5 @@
 #include "libraries.hpp"
+#include "netlog.hpp"
 
 #include <SDL3/SDL.h>
 #include <limits.h>
@@ -265,6 +266,7 @@ std::vector<VcpkgPort> pypi_top(const std::string& cache, std::string* why) {
         const char* own = std::getenv("BLIT_PYPI_URL");  // (another, for the tests)
         std::string url = own && *own ? own : "https://hugovk.dev/top-pypi-packages/top-pypi-packages.min.json";
         if (url.starts_with('/')) url = "file://" + url;
+        net_log("Python package list", url);
         if (!fs_run(cache, "command -v curl >/dev/null 2>&1 || { echo blit-no-curl; exit 1; }; curl -fsSL --compressed -o pypi-top.json.part " + sh_quote(url) +
                                " 2>&1 && mv pypi-top.json.part pypi-top.json",
                     &said, 30000)) {

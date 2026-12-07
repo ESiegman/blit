@@ -1,6 +1,7 @@
 // One blit takes the files (instance.hpp): those a later `blit` hands
 // over, and folders dropped on the window or opened from the Finder.
 
+#include <algorithm>
 #include <cerrno>
 #include <cstdlib>
 #include <cstring>
@@ -10,6 +11,7 @@
 
 #include "app.hpp"
 #include "applua.hpp"
+#include "notify.hpp"
 #include "remote.hpp"
 #include "wake.hpp"
 #if defined(__APPLE__)
@@ -19,7 +21,7 @@
 namespace blit {
 
 void App::instance_start() {
-    if (!win_) return;  // (a scripted run takes nothing from anyone)
+    if (!win_ && !std::getenv("BLIT_INSTANCE_SOCKET")) return;  // (a scripted run takes nothing from anyone, but for the tests' own socket)
     instance_ = std::make_unique<InstanceServer>();
     const bool listening = instance_->start([this](InstanceAsk ask) {
         {
@@ -41,6 +43,16 @@ static void instance_answer(InstanceAsk& ask) {
 // files open here as `blit -w` would open them, and the agent is told when
 // their tabs are closed. Taken in scripted runs too (instance_start is not).
 void App::instance_remote_edits() {
+    // (A notification of the system's that was clicked: its tab brought to the front, as a later `blit`'s ask is: notify.hpp.)
+    system_notify_on_click([this](u64 doc) {
+        InstanceAsk ask;
+        ask.focus_doc = doc;
+        {
+            std::lock_guard lock(instance_mu_);
+            instance_in_.push_back(std::move(ask));
+        }
+        post_wake(Wake::kInstance);
+    });
     Remote::set_edit_notify([this](const std::string& host, u32 edit, std::vector<std::string> files) {
         InstanceAsk ask;
         for (const std::string& f : files)
@@ -90,12 +102,26 @@ void App::instance_take() {
     }
     const u64 term = pane_ && pane_->doc && pane_->doc->term ? pane_->doc->id : 0;  // (EDITOR run in it, most likely)
     for (InstanceAsk& ask : asks) {
+        if (ask.remote) {  // a script's: answered with its JSON, the window left where it is
+            InstanceServer::answer(ask.fd, (remote_answer(ask) + "\n").c_str());
+            continue;
+        }
+        if (ask.focus_doc) {  // a notification clicked: its tab
+            Pane* where = nullptr;
+            size_t at = 0;
+            if (find_doc(ask.focus_doc, &where, &at)) {
+                focus_pane(where);
+                tab_show(at);
+            }
+        }
         ask.term = term;
         bool any = false;
         for (const OpenAsk& f : ask.files) any = open_place(f) || any;
+        if (ask.has_text) text_new(ask.text), any = true;
         if (ask.wait && any) instance_waits_.push_back(std::move(ask));
         else instance_answer(ask);  // (one that did not wait has had its answer)
     }
+    if (!asks.empty() && std::ranges::all_of(asks, [](const InstanceAsk& a) { return a.remote; })) return;
     if (win_) {
         if (SDL_GetWindowFlags(win_) & SDL_WINDOW_MINIMIZED) SDL_RestoreWindow(win_);
         SDL_RaiseWindow(win_);

@@ -1,4 +1,5 @@
 #include "grammars.hpp"
+#include "netlog.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -272,6 +273,7 @@ bool install_one(const GrammarSource& g, std::string* err, const std::function<v
 
     const std::string url = "https://github.com/" + g.repo + "/archive/" + g.rev + ".tar.gz";
     tell("fetching " + url);
+    net_log("grammar", url);
     out.clear();
     if (const int rc = run({"curl", "-fsSL", "--retry", "2", "--connect-timeout", "20", "--max-time", "300", "-o", work + "/src.tar.gz", url}, &out); rc != 0) {
         *err = rc == -2 ? out : "could not fetch " + url + (out.empty() ? "" : ": " + tail(out));
@@ -304,6 +306,7 @@ bool install_one(const GrammarSource& g, std::string* err, const std::function<v
         const std::string from = "https://raw.githubusercontent.com/" + g.queries.substr(0, at) + "/" + g.queries.substr(at + 1, colon - at - 1) + "/" +
                                  g.queries.substr(colon + 1) + "/highlights.scm";
         tell("fetching " + from);
+        net_log("grammar's highlights", from);
         out.clear();
         if (const int rc = run({"curl", "-fsSL", "--retry", "2", "--connect-timeout", "20", "--max-time", "120", "-o", work + "/highlights.scm", from}, &out); rc != 0) {
             *err = rc == -2 ? out : "could not fetch " + from + (out.empty() ? "" : ": " + tail(out));

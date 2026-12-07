@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "app.hpp"
+#include "applua.hpp"
 #include "look.hpp"
 #include "textbox.hpp"
 #include "uipaint.hpp"
@@ -124,6 +125,9 @@ std::vector<Leaf> leader_tree() {
     cmd("f,", "settings", "Settings");
     cmd("ft", "theme\xE2\x80\xA6", "Choose a theme\xE2\x80\xA6");
     cmd("fx", "hex compare\xE2\x80\xA6", "Compare the bytes with another file\xE2\x80\xA6");
+    cmd("fr", "reveal in file manager", "Reveal in the file manager");
+    cmd("fL", "private settings", "Open the project's private settings (.blit/local.lua)");
+    cmd("fT", "trust folder", "Trust this folder");
 
     group("b", "buffer");
     fn("bb", "pick buffer", [](App& a) { a.leader_buffers(); });
@@ -310,6 +314,7 @@ std::vector<Leaf> leader_tree() {
     cmd("se", "everything", "Search everywhere");
     cmd("sc", "commands", "Command search");
     cmd("sk", "keymaps", "Command search: find by keys");
+    cmd("sK", "key conflicts", "Show the key conflicts");
     cmd("sh", "documentation\xE2\x80\xA6", "Search the documentation\xE2\x80\xA6");
     cmd("sd", "docsets\xE2\x80\xA6", "Search the docsets\xE2\x80\xA6");
     cmd("sl", "document library\xE2\x80\xA6", "Search the document library\xE2\x80\xA6");
@@ -343,6 +348,9 @@ std::vector<Leaf> leader_tree() {
     cmd("w+", "taller", "Make the split taller");
     cmd("w-", "shorter", "Make the split shorter");
     cmd("we", "explorer on/off", "Show or hide the side panel");
+    cmd("wS", "keep layout as\xE2\x80\xA6", "Keep the layout as\xE2\x80\xA6");
+    cmd("wr", "switch layout\xE2\x80\xA6", "Switch to a layout\xE2\x80\xA6");
+    cmd("wD", "forget layout\xE2\x80\xA6", "Forget a layout\xE2\x80\xA6");
 
     group("t", "terminal");
     cmd("tt", "toggle", "Show or hide the terminal");
@@ -363,6 +371,12 @@ std::vector<Leaf> leader_tree() {
     cmd("xr", "read from file\xE2\x80\xA6", "Read the problems from this file\xE2\x80\xA6");
     cmd("xq", "as quickfix list", "Quickfix: the build's problems");
     cmd("xm", "messages", "Show the messages");
+    cmd("xM", "mute messages like\xE2\x80\xA6", "Mute messages like\xE2\x80\xA6");
+    cmd("xs", "blit's own state", "Show blit's own state");
+    cmd("xj", "stop a job\xE2\x80\xA6", "Stop a background job\xE2\x80\xA6");
+    cmd("xN", "network log", "Show the network log");
+    cmd("xl", "language servers", "Show the language servers");
+    cmd("xf", "files not read", "Show the files the language servers could not read");
 
     group("p", "profile");
     cmd("pr", "record", "Record a profile of the Profile tab's program");
@@ -593,6 +607,26 @@ void App::leader_take(const std::string& key) {
         vim_after(Vim::kHandled);
     }
     dirty_ = true;
+}
+
+// For the keys' conflict report: each key of the plugins' (blit.menu.add)
+// that is over one of blit's own, and what the menu's key itself shadows.
+std::string App::leader_conflicts() const {
+    std::string out;
+    const std::vector<Leaf> own = leader_tree();
+    const std::string key = leader_char(cfg_.leader);
+    const std::string shown = key.empty() ? std::string("(none)") : key_name(key);
+    for (const ScriptMenuKey& m : script_menu_keys())
+        for (const Leaf& l : own)
+            if (l.keys == m.keys) out += "  " + shown + " " + m.keys + "  a plugin's \"" + m.label + "\" is over blit's \"" + l.label + "\"\n";
+    // (A mapping that starts with the menu's key never runs: the menu opens first.)
+    std::vector<MapKey> lead;
+    if (script_ && !key.empty() && cfg_.key_leader != key && parse_keys(key == "\\" ? "<Bslash>" : key == " " ? "<Space>" : key, "\\", &lead) && lead.size() == 1)
+        for (const Keymaps::Map& m : script_->maps.all())
+            if (m.context.empty() && (m.modes & (Keymaps::kNormal | Keymaps::kVisual)) && m.lhs.front() == lead.front())
+                out += "  " + key_notation(m.lhs) + " (" + (m.owner.empty() ? std::string("init.lua") : "plugin " + m.owner) + "): the menu opens on " + shown +
+                       " first, so this mapping never runs (editor.leader sets the menu's key)\n";
+    return out;
 }
 
 bool App::leader_text(const char* text) {

@@ -416,6 +416,10 @@ target_sources(blit PRIVATE src/appmatlab.cpp src/mlx.cpp src/matfile.cpp)
 target_sources(blit PRIVATE src/appvalidusage.cpp)
 # The system's notifications (a task that ended behind another window).
 target_sources(blit PRIVATE src/notify.cpp)
+# What blit says about itself: the keys' conflicts, its own state, what it
+# asked of the network; layouts by name; trusting a cloned folder.
+target_sources(blit PRIVATE src/appdiag.cpp)
+target_sources(blit_core PRIVATE src/netlog.cpp)
 # The probe and port picker, and the board object on a run configuration.
 target_sources(blit PRIVATE src/probes.cpp src/appprobe.cpp)
 # The quickfix list, history search, structural search, and the test and binding files of a file.
@@ -666,6 +670,8 @@ if(BLIT_DEV)
     blit_drive_test(build)
     # A folder's own tasks (.blit/tasks.json): variables, long tasks, Stop, the Lua events, notifications.
     blit_drive_test(tasks)
+    # blit asked from outside (--remote-*, `blit -`), cloned folders held back until trusted, messages muted, blit's own state.
+    blit_drive_test(control)
     # Vulkan's and Metal's validation messages as problems, and the spec's statements of VUIDs.
     blit_drive_test(validation)
     blit_drive_test(buildtools)

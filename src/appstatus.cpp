@@ -38,7 +38,7 @@ namespace blit {
 
 namespace {
 
-enum Action : u8 { kNone, kGitTab, kProblemsTab, kReconnect, kSettings, kGoLine, kIndent, kLineEnds, kLanguage, kPython, kStopFetch, kGrammar, kScript };
+enum Action : u8 { kNone, kGitTab, kProblemsTab, kReconnect, kSettings, kGoLine, kIndent, kLineEnds, kLanguage, kPython, kStopFetch, kGrammar, kScript, kServers };
 
 // The bar's tones (Popup::tones), behind Vim's mode: the muted ink's in
 // Normal and Command mode, the accent's in the modes that change the text.
@@ -570,7 +570,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
                     const std::string* busy = server_ready ? lsp_.progress_of(d.id) : nullptr;
                     std::string named = *server;
                     for (const std::string& other : lsp_.beside_of(d.id)) named += " + " + other;  // (the servers beside it: Ruff beside basedpyright)
-                    u.right.push_back({"\xC2\xB7 " + named + (!server_ready ? " (starting)" : busy ? " (" + *busy + ")" : ""), ink::kMuted, kNone, 1, 2});  // (before the language)
+                    u.right.push_back({"\xC2\xB7 " + named + (!server_ready ? " (starting)" : busy ? " (" + *busy + ")" : ""), ink::kMuted, kServers, 1, 2});  // (a click: every server, appdiag.cpp)  // (before the language)
                 }
             }
         }
@@ -736,6 +736,7 @@ bool App::status_mouse_down(const SDL_MouseButtonEvent& b) {
                 else if (s.action == kPython) py_choose();
                 else if (s.action == kStopFetch) Remote::stop_fetch(status_->fetch);
                 else if (s.action == kScript) script_status_click(std::string(s.script));
+                else if (s.action == kServers) lsp_servers_show();
                 break;
             }
     }

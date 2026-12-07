@@ -19,6 +19,7 @@
 #include <zlib.h>
 
 #include "app.hpp"
+#include "netlog.hpp"
 #include "build.hpp"
 #include "engine.hpp"
 #include "fsio.hpp"
@@ -655,6 +656,7 @@ void App::docs_url(const std::string& url_in, bool known_host) {
     job->file = url;  // (the address, for its links)
     man_jobs_.push_back(job);
     notify("Fetching " + url + "\xE2\x80\xA6");
+    net_log("documentation page", url);
     docs_run(job, "o=$(curl -fsSL --max-time 30 -A blit " + sh_word(url) + " 2>&1) || { echo none; printf '%s\\n' \"$o\" | tail -n 1 >&2; exit 0; }; echo html; printf '%s\\n' \"$o\"");
 }
 
@@ -737,6 +739,7 @@ bool App::sphinx_lookup(const std::string& name) {
         // (written straight to the cache: it is zlib's bytes, not text)
         std::string err;
         fs_mkdirs(cache_dir() + "/docs/inv", &err);
+        net_log("documentation index (docs.sphinx)", base + "objects.inv");
         docs_run(job, "curl -fsSL --max-time 30 -A blit -o " + sh_word(inv_cache(base) + ".part") + " " + sh_word(base + "objects.inv") + " && mv " +
                           sh_word(inv_cache(base) + ".part") + " " + sh_word(inv_cache(base)) + " && echo inv || echo none");
         return true;

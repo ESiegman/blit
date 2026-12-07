@@ -20,6 +20,7 @@
 //
 // The functions scripts call are in src/luaapi.cpp.
 #include "applua.hpp"
+#include "netlog.hpp"
 #include <ctime>
 
 #include <algorithm>
@@ -28,6 +29,7 @@
 #include <cstring>
 
 #include "finder.hpp"
+#include "trust.hpp"
 #include "grammars.hpp"
 #include "missing.hpp"
 #include "look.hpp"
@@ -117,6 +119,20 @@ void App::script_run(std::vector<std::string> argv, std::string cwd, std::functi
         s.jobs->set_notify([] {
             post_wake(Wake::kScript);
         });
+    }
+    // (What of it goes to the network, in its log: curl's address (the
+    // update check's), a plugin's git clone and pull.)
+    if (!argv.empty() && argv[0] == "curl") {
+        std::string words;
+        for (const std::string& a : argv) words += a + " ";
+        net_log(argv.size() > 3 && words.find("releases") != std::string::npos ? "update check" : "download", net_url_of(words));
+    } else if (argv.size() > 1 && (argv[0] == "gh" || argv[0].ends_with("/gh"))) {
+        net_log("GitHub (gh " + argv[1] + ")", "github.com");
+    } else if (argv.size() > 1 && argv[0] == "git" && (argv[1] == "clone" || argv[1] == "pull" || argv[1] == "fetch")) {
+        std::string url;
+        for (const std::string& a : argv)
+            if (a.find("://") != std::string::npos || a.starts_with("git@")) url = a;
+        net_log("plugin (git " + argv[1] + ")", url.empty() ? cwd : url);
     }
     JobSpec spec;
     spec.argv = std::move(argv);
@@ -238,9 +254,11 @@ bool App::script_call(int nargs, int nres, const char* what) {
     const int base = lua_gettop(L) - nargs;
     lua_pushcfunction(L, traceback);
     lua_insert(L, base);
-    if (s.depth++ == 0) s.deadline = now_ns() + static_cast<u64>(std::max(100.0f, cfg_.script_timeout_ms)) * 1'000'000;
+    const u64 began = now_ns();
+    if (s.depth++ == 0) s.deadline = began + static_cast<u64>(std::max(100.0f, cfg_.script_timeout_ms)) * 1'000'000;
     const int rc = lua_pcall(L, nargs, nres, base);
     if (--s.depth == 0) {
+        slow_note(std::string("Lua") + (what && *what ? std::string(" (") + what + ")" : std::string()), now_ns() - began);
         if (s.deadline && now_ns() > s.deadline) lua_sethook(L, count_hook, LUA_MASKCOUNT, 10000);  // (the timeout's hook at every instruction, back to its usual pace)
         s.deadline = 0;
         for (const u64 id : s.grouped)
@@ -278,7 +296,8 @@ bool App::script_file(const std::string& path) {
     }
     std::string name = path;
     const char* home = SDL_getenv("HOME");
-    if (name.starts_with(s.config_dir + "/")) name.erase(0, s.config_dir.size() + 1);
+    if (path == system_init_path()) {  // (the system's, by its whole path: that is how its settings are said to be its)
+    } else if (name.starts_with(s.config_dir + "/")) name.erase(0, s.config_dir.size() + 1);
     else if (name.starts_with(s.data_dir + "/")) name.erase(0, s.data_dir.size() + 1);
     else if (home && *home && name.starts_with(std::string(home) + "/")) name = "~" + name.substr(std::strlen(home));
     if (luaL_loadbufferx(L, text.data(), text.size(), ("@" + name).c_str(), "t") != LUA_OK) {
@@ -484,11 +503,13 @@ void App::script_start() {
     const std::string init_path = init_path_.empty() ? default_init_path() : init_path_;
     const std::string dir = parent_of(init_path);
     const std::string plugins = plugins_dir(grammar_dir());
-    if (!kind_of(init_path) && !kind_of(dir + "/plugin") && list_dir(plugins).empty()) return;
+    const std::string system = system_init_path();  // (the system's layer, under the user's: config.hpp)
+    if (!kind_of(init_path) && !kind_of(dir + "/plugin") && list_dir(plugins).empty() && system.empty()) return;
     if (!script_ensure()) return;
     ScriptUi& s = *script_;
     s.starting = true;
     s.init_stamp = stamp_of(s.init_path);
+    if (!system.empty() && system != s.init_path) script_file(system);
     if (kind_of(s.init_path)) script_file(s.init_path);
     script_plugins();
     s.starting = false;
@@ -534,24 +555,43 @@ void App::script_dir(const std::string& dir) {
     script_event(kEvDirChanged, pane_->doc->id, {}, dir);
 }
 
-// The working folder changed: the project file of the one it was (its
-// settings taken away), then the new one's .blit/init.lua run, if it has
-// one (a file of the user's own, as .blit/run.json is). What else it set
-// up (keys, hooks, servers) stays until init.lua runs again.
+// The working folder changed: the project files of the one it was (their
+// settings taken away), then the new one's: .blit/init.lua (committed with
+// the project) and .blit/local.lua (the user's own, kept out of git: over
+// it), each run if it is there (files of the user's own, as .blit/run.json
+// is). A folder that came from elsewhere runs them once it is trusted
+// (trust.hpp): until then they wait, and a message offers to trust it.
+// What else they set up (keys, hooks, servers) stays until init.lua runs
+// again.
 void App::project_script(const std::string& dir) {
-    const std::string file = dir.empty() || is_remote(dir) ? std::string() : dir + "/.blit/init.lua";
-    const char* kind = file.empty() ? nullptr : kind_of(file);
-    const bool has = kind && std::string_view(kind) == "file";
-    if (has && file == project_lua_) return;
+    auto file_at = [&](const char* name) {
+        if (dir.empty() || is_remote(dir)) return std::string();
+        const std::string f = dir + "/.blit/" + name;
+        const char* kind = kind_of(f);
+        return kind && std::string_view(kind) == "file" ? f : std::string();
+    };
+    const std::string shared = file_at("init.lua"), local = file_at("local.lua");
+    const std::string key = !shared.empty() ? shared : local;  // (what project_lua_ knows the folder's files by)
+    if (!key.empty() && key == project_lua_) return;
     if (!project_settings_.empty()) {
         project_settings_.clear();
         apply_config(make_config(all_settings()));
     }
     project_lua_.clear();
-    if (!has || !script_ensure()) return;
-    project_lua_ = file;
+    if (key.empty()) return;
+    trust_projects_set(cfg_.trust_projects);
+    if (folder_held_back(dir)) {
+        trust_offer(dir);
+        return;
+    }
+    if (!script_ensure()) return;
+    project_lua_ = key;
     project_running_ = true;
-    script_file(file);
+    if (!shared.empty()) script_file(shared);
+    if (!local.empty()) {
+        script_file(local);
+        local_ignored_check(dir);
+    }
     project_running_ = false;
     settings_relay();
 }
@@ -568,6 +608,9 @@ std::string App::setting_from(const std::string& key) const {
             if (it->key == key) {
                 std::string where = it->from;
                 if (const size_t b = where.rfind("/.blit/"); b != std::string::npos) where = where.substr(b + 1);
+                // (The layers: the system's file by its path, "system" before it;
+                // init.lua's; the project's .blit/init.lua and .blit/local.lua's.)
+                if (const std::string sys = system_init_path(); !sys.empty() && where.starts_with(sys + ":")) where = "system " + where;
                 return where;
             }
     return {};
@@ -696,6 +739,7 @@ void App::notify(const std::string& text, int level, const std::string& detail) 
     keep_message(full, level);
     ScriptUi& s = *script_;
     if (level == kError) ++s.errors;
+    if (!cfg_.notify_muted.empty() && notify_muted(text)) return;  // (muted: in the history only)
     if (level == kInfo && cfg_.modal && text.find('\n') == std::string::npos && width_of(text) < 120 && win_) {
         vim_.say(text, false);  // (kept already)
     } else {
@@ -907,7 +951,9 @@ bool App::script_key(const SDL_KeyboardEvent& k) {
     if (s.unmapped || find_open_ || panel_has_keyboard() || (cfg_.modal && vim_.awaiting_char())) return false;
     MapKey key;
     if (!map_key_of(k, &key)) return false;
+    if (!s.pending.empty() && !s.pending_context.empty()) return false;  // (a context's keys under way)
     if (s.pending.empty() && !s.maps.starts(map_mode_of(script_mode_char()), key)) return false;
+    s.pending_context.clear();
     ScriptUi::Pending p;
     p.key = key;
     p.down = true;
@@ -917,6 +963,65 @@ bool App::script_key(const SDL_KeyboardEvent& k) {
     // press. (Nothing else does: with Cmd or Ctrl, or a key that is not a
     // character's, the text that comes next is the next key's.)
     script_drop_text_ = key.kind == MapKey::kChar && (key.mods & MapKey::kAlt) && !(key.mods & (MapKey::kCmd | MapKey::kCtrl));
+    return true;
+}
+
+// What has the keyboard, as a mapping's context names it: a side panel
+// tab ("files", "git", ..., or a plugin's panel by its id), a terminal's tab,
+// a tab of another kind; "" for the text.
+std::string App::key_context() const {
+    if (find_open_) return "finder";
+    if (panel_has_keyboard()) {
+        bool open = false;
+        std::string tab;
+        int cols = 0;
+        panel_session(&open, &tab, &cols);
+        if (tab.starts_with("plugin:")) return tab.substr(7);
+        for (char& c : tab) c = static_cast<char>(std::tolower(static_cast<u8>(c)));
+        return tab;
+    }
+    const Doc& d = *pane_->doc;
+    if (d.term) return "terminal";
+    if (d.wave) return "wave";
+    if (d.image) return "image";
+    if (d.pdf) return "pdf";
+    if (d.table) return "table";
+    if (d.prof) return "profile";
+    return {};
+}
+
+// A key press where a context's mappings may have it (before the panel, the
+// terminal or the tab's own keys see it). A character without Ctrl, Option
+// or Cmd is looked at here too, as its key: a panel and a terminal take keys,
+// not text, and the text it brings is dropped with it (and put back if no
+// mapping was it).
+bool App::script_context_key(const SDL_KeyboardEvent& k) {
+    ScriptUi& s = *script_;
+    if (s.unmapped || !s.maps.any_context() || (!s.pending.empty() && s.pending_context.empty())) return false;
+    const std::string ctx = key_context();
+    if (ctx.empty() || ctx == "finder") return false;
+    if (!s.pending.empty() && s.pending_context != ctx) return false;
+    MapKey key;
+    bool plain = false;
+    if (!map_key_of(k, &key)) {
+        if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI) || k.key < 0x20 || k.key >= 0x7f) return false;
+        const bool shift = k.mod & SDL_KMOD_SHIFT;
+        if (shift && !(k.key >= 'a' && k.key <= 'z')) return false;  // (what Shift makes of a sign is the keyboard's)
+        key = MapKey{};
+        key.ch = shift ? k.key - 32 : k.key;
+        plain = true;
+    }
+    if (s.pending.empty()) {
+        std::vector<MapKey> one{key};
+        if (s.maps.match(0, one, nullptr, 0, ctx) == Keymaps::kNone) return false;
+    }
+    s.pending_context = ctx;
+    ScriptUi::Pending p;
+    p.key = key;
+    p.down = true;
+    p.ev = k;
+    if (!script_take(std::move(p))) return false;
+    script_drop_text_ = plain || (key.kind == MapKey::kChar && (key.mods & MapKey::kAlt) && !(key.mods & (MapKey::kCmd | MapKey::kCtrl)));
     return true;
 }
 
@@ -952,6 +1057,8 @@ bool App::script_text(const char* text) {
         return true;
     }
     if (cfg_.modal && vim_.awaiting_char()) return false;
+    if (!s.pending.empty() && !s.pending_context.empty()) return false;
+    s.pending_context.clear();
     ScriptUi::Pending p;
     p.key.ch = d.cp;
     if (s.pending.empty() && !s.maps.starts(map_mode_of(script_mode_char()), p.key)) return false;
@@ -985,7 +1092,7 @@ bool App::script_match(bool late) {
     for (const ScriptUi::Pending& p : s.pending) keys.push_back(p.key);
     const u8 mode = map_mode_of(script_mode_char());
     const Keymaps::Map* m = nullptr;
-    const Keymaps::Match r = s.maps.match(mode, keys, &m, pane_->doc->id);
+    const Keymaps::Match r = s.maps.match(mode, keys, &m, s.pending_context.empty() ? pane_->doc->id : 0, s.pending_context);
     if (r == Keymaps::kExact || (r == Keymaps::kBoth && late)) {
         Keymaps::Map run = *m;
         s.pending.clear();
@@ -1794,6 +1901,7 @@ void App::script_set_command(const std::string& arg, bool local) {
                     break;
             }
             said += (said.empty() ? "" : "  ") + key + "=" + shown;
+            if (const std::string from = setting_from(key); !from.empty() && !from.starts_with(":") && ask) said += " (set in " + from + ")";  // (:set key? says which file set it; one :set set needs no saying)
             continue;
         }
         std::string toml;

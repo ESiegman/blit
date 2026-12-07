@@ -26,6 +26,7 @@
 
 #include "buildread.hpp"
 #include "cmakeproj.hpp"
+#include "trust.hpp"
 #include "vscode.hpp"
 #include "crashscan.hpp"
 #include "editor.hpp"
@@ -593,6 +594,9 @@ void Builds::build_follow() {
         std::vector<BuildTask> configs = read_run_configs(root, &run_problem, &f.environments);
         if (f.problem.empty()) f.problem = std::move(run_problem);
         f.tasks.insert(f.tasks.end(), std::make_move_iterator(configs.begin()), std::make_move_iterator(configs.end()));
+        // (A cloned folder's own .blit/tasks.json and run.json: run once the folder is trusted, as .vscode's are: trust.hpp.)
+        if (!f.tasks.empty() && folder_held_back(root))
+            for (BuildTask& t : f.tasks) t.foreign = true;
         // (Another editor's tasks and launch configurations: .vscode's, run only in a trusted folder.)
         if (std::string vs_problem; true) {
             std::vector<BuildTask> vs = read_vscode(root, &vs_problem);
@@ -1366,7 +1370,7 @@ void Builds::build_ended(u64 doc, int status, const std::string& missing) {
                                                                                   : "Failed (" + ended_words(status) + ") after " + secs;
             if (r->errors) body += " \xC2\xB7 " + std::to_string(r->errors) + (r->errors == 1 ? " error" : " errors");
             if (r->warnings) body += std::string(r->errors ? ", " : " \xC2\xB7 ") + std::to_string(r->warnings) + (r->warnings == 1 ? " warning" : " warnings");
-            if (const std::string none = notify_missing(); none.empty()) system_notify(r->name, body);
+            if (const std::string none = notify_missing(); none.empty()) system_notify(r->name, body, doc);  // (a click on it: its output's tab)
             else if (!std::exchange(u.said_no_notifier, true)) host_.notify(not_installed(none, {}) + ": no system notification when a run ends (build.notify in Settings)", 1);
         }
     }

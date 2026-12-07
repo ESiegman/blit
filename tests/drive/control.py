@@ -1,0 +1,140 @@
+"""blit asked from outside and about itself: a script's asks of the blit
+running (--remote-query, --remote-eval, --remote-command) and stdin handed
+over (`blit -`), through the instance socket; a cloned folder's own files
+held back until it is trusted; messages muted by kind; and the views of
+what blit is doing (its own state, the network log, the language servers).
+"""
+
+import json
+import os
+import re
+import stat
+import subprocess
+import time
+
+
+def setup(t):
+    t.write("work/a.txt", "one\ntwo\nthree\n")
+    t.env["BLIT_INSTANCE_SOCKET"] = t.path("sock")
+
+
+def ask(t, b, args, stdin=None):
+    """A `blit ARGS` of its own (a script's), answered by blit b, whose main
+    loop is run until it is: its exit code and what it printed."""
+    p = subprocess.Popen([t.binary] + args, stdin=subprocess.PIPE if stdin is not None else subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=t.env, cwd=t.path("work"), text=True)
+    if stdin is not None:
+        p.stdin.write(stdin)
+        p.stdin.close()
+    end = time.time() + 30
+    while p.poll() is None and time.time() < end:
+        b("wait:100")
+    if p.poll() is None:
+        p.kill()
+    out = p.stdout.read()
+    p.wait()
+    return p.returncode, out.strip()
+
+
+def test_remote_control(t):
+    setup(t)
+    b = t.blit(t.path("work/a.txt"), cwd=t.path("work"))
+    b("workdir:%s;frame;wait:200" % t.path("work"))
+    mode = os.stat(t.path("sock")).st_mode
+    t.check("the socket: a socket, this account's alone", (stat.S_ISSOCK(mode), mode & 0o077), (True, 0))
+    rc, out = ask(t, b, ["--remote-query", "state"])
+    state = json.loads(out) if out.startswith("{") else {}
+    t.check(
+        "the state: the folder, the files open, the cursor",
+        (rc, state.get("ok"), state.get("folder"), [os.path.basename(f["path"]) for f in state.get("files", [])], state.get("cursor", {}).get("line")),
+        (0, True, t.path("work"), ["a.txt"], 1),
+    )
+    t.check("Lua's value, as JSON", ask(t, b, ["--remote-eval", "1 + 2"]), (0, '{"ok":true,"value":3}'))
+    rc, out = ask(t, b, ["--remote-eval", "{ lines = blit.info().lines, name = blit.info().name, list = { 1, 'two' } }"])
+    t.check("a table: an object, a list", (rc, json.loads(out) if out.startswith("{") else out), (0, {"ok": True, "value": {"lines": 3, "name": "a.txt", "list": [1, "two"]}}))
+    rc, out = ask(t, b, ["--remote-eval", "error('on purpose')"])
+    t.check("Lua that fails: why, and exit 1", (rc, re.sub(r'"error":".*on purpose.*"', '"error":"...on purpose"', out)), (1, '{"ok":false,"error":"...on purpose"}'))
+    t.check("a command by its name", ask(t, b, ["--remote-command", "New file"]), (0, '{"ok":true,"command":"New file"}'))
+    rc, out = ask(t, b, ["--remote-query", "state"])
+    t.check("and done: two tabs", len(json.loads(out).get("files", [])) if rc == 0 else out, 2)
+    t.check("a command that is not one", ask(t, b, ["--remote-command", "Frobnicate everything"]), (1, '{"ok":false,"error":"no command called \\"Frobnicate everything\\""}'))
+    t.check("a query that is not one", ask(t, b, ["--remote-query", "weather"])[0], 1)
+    rc, out = ask(t, b, ["-"], stdin="from a pipe\nsecond line\n")
+    t.check("stdin handed over: a new tab with it, not saved", (rc, ask(t, b, ["--remote-eval", "{ blit.text(blit.buf()), blit.info().modified, blit.info().path }"])), (0, (0, '{"ok":true,"value":["from a pipe\\nsecond line\\n",true,""]}')))
+
+
+def test_no_blit_to_ask(t):
+    setup(t)
+    p = subprocess.run([t.binary, "--remote-query", "state"], env=t.env, capture_output=True, text=True, timeout=30)
+    t.check("nobody listening: said, exit 1", (p.returncode, p.stderr.strip()), (1, "blit: no blit of this program is running to ask"))
+
+
+def git(t, *args):
+    subprocess.run(["git"] + list(args), check=True, capture_output=True, env=dict(t.env, GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1"))
+
+
+def cloned(t):
+    t.tool("git")
+    t.write("proj/a.txt", "x\n")
+    t.write("proj/.blit/init.lua", "blit.opt.editor.tab_width = 3\n")
+    git(t, "init", "-q", t.path("proj"))
+    git(t, "-C", t.path("proj"), "remote", "add", "origin", "https://example.invalid/proj.git")
+
+
+def test_trust(t):
+    cloned(t)
+    show = "lua:print(blit.opt.editor.tab_width)"
+    out = t.once("workdir:%s;frame;settle;%s;toastdump" % (t.path("proj"), show), t.path("proj/a.txt"))
+    asked = [l for l in out if "[Trust]" in l]
+    t.check("a cloned folder's .blit/init.lua: not run", out[-2:-1], ["blit: 4"])
+    t.check("and the folder asked to be trusted", asked[0].split(" | ")[0].replace(t.dir, "~") if asked else out, '~/proj came from elsewhere (it has a git remote), so its own files wait until you trust it: .blit/init.lua. Not now: close this ("Trust this folder" in the command search asks again). [Trust]')
+    out = t.once("workdir:%s;frame;settle;toastclick;settle;%s" % (t.path("proj"), show), t.path("proj/a.txt"))
+    t.check("Trust: run", out[-1:], ["blit: 3"])
+    out = t.once("workdir:%s;frame;settle;%s" % (t.path("proj"), show), t.path("proj/a.txt"))
+    t.check("and remembered", out[-1:], ["blit: 3"])
+    t.write("init.lua", "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.trust.projects = false\n")
+    t.write("other/a.txt", "x\n")
+    t.write("other/.blit/init.lua", "blit.opt.editor.tab_width = 2\n")
+    git(t, "init", "-q", t.path("other"))
+    git(t, "-C", t.path("other"), "remote", "add", "origin", "https://example.invalid/other.git")
+    out = t.once("workdir:%s;frame;settle;%s" % (t.path("other"), show), t.path("other/a.txt"))
+    t.check("trust.projects off: every folder's run", out[-1:], ["blit: 2"])
+
+
+def test_local_settings(t):
+    # .blit/local.lua runs after .blit/init.lua; one git would commit is
+    # offered to be ignored.
+    cloned(t)
+    t.write("proj/.blit/local.lua", "blit.opt.editor.tab_width = 2\n")
+    t.write("init.lua", "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.trust.projects = false\n")
+    out = t.once("workdir:%s;frame;settle;lua:print(blit.opt.editor.tab_width);toastdump;toastclick;wait:300" % t.path("proj"), t.path("proj/a.txt"))
+    t.check("local.lua's over init.lua's", [l for l in out if l.startswith("blit: 2")], ["blit: 2"])
+    t.check("git not ignoring it: said, with a button", [l.replace(t.dir, "~") for l in out if "[Ignore it]" in l], ["~/proj/.blit/local.lua is not ignored by git: it would be committed with the project [Ignore it] | 2"])
+    with open(t.path("proj/.blit/.gitignore")) as f:
+        t.check("Ignore it: .blit/.gitignore has it", f.read(), "local.lua\n")
+    out = t.once("workdir:%s;frame;settle;toastdump" % t.path("proj"), t.path("proj/a.txt"))
+    t.check("and then not asked", [l for l in out if "local.lua" in l], [])
+
+
+def test_muting(t):
+    setup(t)
+    t.write("init.lua", 'blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.notify.muted = { "Copied # lines" }\n')
+    out = t.once('lua:blit.notify("Copied 12 lines");lua:blit.notify("Something else");toastdump;lua:print(#blit.messages())', t.path("work/a.txt"))
+    t.check("a muted kind: no box, still in the history", [l for l in out if not l.startswith("blit: Something")][-2:], ["Something else", "blit: 2"])
+    t.write("init.lua", "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\n")
+    t.once('lua:blit.notify("Saved 3 files to /tmp/x/y");command:Mute messages like;key:Return;wait:100', t.path("work/a.txt"))
+    with open(t.path("init.lua")) as f:
+        t.check("muted from the history's picker: kept in init.lua, the numbers and paths any", [l for l in f.read().split("\n") if "muted" in l], ['blit.opt.notify.muted = { "Saved # files to ..." }'])
+    out = t.once('lua:blit.notify("Saved 9 files to /elsewhere");toastdump', t.path("work/a.txt"))
+    t.check("and then not shown", [l for l in out if "Saved" in l and not l.startswith("blit:")], [])
+
+
+def test_what_blit_says_about_itself(t):
+    setup(t)
+    out = t.once("command:Show blit's own state;lua:print(blit.info().name);lua:local s = blit.text(blit.buf()) print(s:find('Memory in use', 1, true) ~= nil, s:find('open tabs: 1', 1, true) ~= nil)", t.path("work/a.txt"))
+    t.check("its own state, in a tab", out[-2:], ["blit: blit's own state", "blit: true\ttrue"])
+    out = t.once("command:Show the network log;lua:print(blit.info().name);lua:print(select(2, blit.text(blit.buf()):gsub('\\n', '')))", t.path("work/a.txt"))
+    t.check("the network log: nothing asked of it yet", out[-2:], ["blit: Network log", "blit: 3"])
+    out = t.once("command:Show the language servers;lua:print(blit.text(blit.buf()):match('None running'))", t.path("work/a.txt"))
+    t.check("the language servers: none", out[-1:], ["blit: None running"])
+    out = t.once("command:Stop a background job;wait:100", t.path("work/a.txt"))
+    t.check("no job to stop: said", [l for l in out if "background" in l], ["blit: Nothing in the background that can be stopped"])

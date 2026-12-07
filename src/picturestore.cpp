@@ -9,6 +9,7 @@
 // Pictures on the web (the Markdown preview's, when markdown.web_pictures
 // is on) are fetched by a reader of their own and kept in blit's cache.
 #include "picturestore.hpp"
+#include "netlog.hpp"
 
 #include <SDL3/SDL.h>
 
@@ -135,6 +136,7 @@ bool web_read(const std::string& url, std::string* bytes, std::string* why, std:
     char* data = nullptr;
     size_t size = 0;
     char err[200] = "";
+    net_log("picture (markdown.web_pictures)", url);
     if (blit_fetch(url.c_str(), kWebMs, kMostBytes, &data, &size, err, sizeof err)) {
         bytes->assign(data, size);
         std::free(data);

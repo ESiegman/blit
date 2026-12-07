@@ -1,4 +1,5 @@
 #include "remote.hpp"
+#include "netlog.hpp"
 
 #include <fcntl.h>
 #include <sys/socket.h>
@@ -930,6 +931,7 @@ struct Remote::Impl {
             std::string said;  // (the command, but for the bootstrap's script)
             for (size_t i = 0; i + 1 < words.size(); ++i) said += (i ? " " : "") + words[i];
             log_line(host, said + " <bootstrap>");
+            if (!host.starts_with("docker:")) net_log("connection to another machine (ssh)", host);
             if (!hs.agent_dir.empty()) log_line(host, "the agent kept in " + hs.agent_dir);
             if (!hs.via.empty() && !host.starts_with("docker:")) {
                 std::string v;
@@ -1041,6 +1043,7 @@ struct Remote::Impl {
         if (!write_all(to, name.data(), name.size()) || !line(&l, 30'000)) return fail(why(std::format("{} stopped answering", host)));
         if (l == "BLIT-NEED") {
             set_progress(std::format("copying blit's agent to {}", host));
+            net_log(std::format("blit's agent copied there ({} bytes)", agent->bytes.size()), host);
             const std::string size = std::format("{}\n", agent->bytes.size());
             if (!write_all(to, size.data(), size.size()) || !write_all(to, agent->bytes.data(), agent->bytes.size()) || !line(&l, 120'000))
                 return fail(why(std::format("cannot copy blit's agent to {}", host)));

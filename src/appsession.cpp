@@ -536,6 +536,43 @@ std::string App::session_text(const std::string& extra) {
     return out + extra + splits;
 }
 
+// ---------------------------------------------------------------- layouts
+
+// A layout by name (appdiag.cpp keeps them): of a session's lines, those
+// of the arrangement (the splits, their files, the side panel), and
+// whether the terminals' split is on show.
+std::string App::layout_text() {
+    const std::string all = session_text();
+    std::string head, splits;
+    for (size_t at = 0; at < all.size();) {
+        size_t nl = all.find('\n', at);
+        if (nl == std::string::npos) nl = all.size();
+        const std::string_view l(all.data() + at, nl - at);
+        at = nl + 1;
+        if (l == kFirstLine || l.starts_with("folder\t") || l.starts_with("panel\t")) head += std::string(l) + "\n";
+        else if (l.starts_with("H\t") || l.starts_with("V\t") || l.starts_with("pane\t") || l.starts_with("file\t")) splits += std::string(l) + "\n";
+    }
+    return head + "dock\t" + (dock_pane() ? "1" : "0") + "\n" + splits;
+}
+
+// A layout put in place: its splits and their files (those open and not in
+// it stay, in the split with the keyboard), the side panel, the terminals'.
+bool App::layout_apply_text(const std::string& text) {
+    std::string folder;
+    if (const size_t at = text.find("\nfolder\t"); at != std::string::npos) folder = text.substr(at + 8, text.find('\n', at + 8) - (at + 8));
+    Session st;
+    if (!st.parse(text, folder)) return false;
+    layout_applying_ = true;
+    session_apply(st);
+    layout_applying_ = false;
+    const bool dock = text.find("\ndock\t1\n") != std::string::npos;
+    if (dock && !dock_pane()) dock_show(pane_);
+    else if (!dock && text.find("\ndock\t0\n") != std::string::npos && dock_pane()) dock_hide();
+    place_panes(px_w_, px_h_);
+    dirty_ = true;
+    return true;
+}
+
 // The project folder's session, as things are now; written on the
 // writer's thread (on quit, blit waits for it before it goes).
 void App::session_save(SaveWhy why) {
@@ -751,7 +788,7 @@ void App::session_apply(Session& st) {
                 if (!full.empty() && seen.contains(full) && !have.contains(full)) have[full] = std::move(d);
                 else if (const auto same = have.find(full); !full.empty() && same != have.end() && same->second.get() == d.get()) d.reset();  // (shown in two splits: one document)
                 else if (std::ranges::any_of(stay, [&](const std::shared_ptr<Doc>& x) { return x.get() == d.get(); })) d.reset();
-                else if (must_stay(*d)) stay.push_back(std::move(d));
+                else if (must_stay(*d) || layout_applying_) stay.push_back(std::move(d));  // (a layout leaves the files it does not have open, with the keyboard's split)
                 else if (std::ranges::find(gone, d.get()) == gone.end()) gone.push_back(d.get()), forget_doc(d.get());
             }
             p->docs.clear();
@@ -894,12 +931,14 @@ void App::session_apply(Session& st) {
         }
     }
     if (st.panel) panel_session_set(st.panel_open, st.panel_tab, st.panel_cols);
-    if (!st.build.empty()) build_choose(st.build);
-    debug_session_take(st.debug);
-    py_session_take(st.python);
-    pins_ = std::move(st.pins);
-    for (auto& [path, use] : st.uses) uses_.try_emplace(path, use);  // (what this window has counted since is newer)
-    u.tabs[st.folder] = static_cast<int>(files);
+    if (!layout_applying_) {  // (a layout is the arrangement alone: the rest of the session stays as it is)
+        if (!st.build.empty()) build_choose(st.build);
+        debug_session_take(st.debug);
+        py_session_take(st.python);
+        pins_ = std::move(st.pins);
+        for (auto& [path, use] : st.uses) uses_.try_emplace(path, use);  // (what this window has counted since is newer)
+        u.tabs[st.folder] = static_cast<int>(files);
+    }
     ++session_gen_;
     place_panes(px_w_, px_h_);
     pick_theme();

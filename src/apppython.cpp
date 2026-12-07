@@ -43,6 +43,7 @@
 #include <set>
 
 #include "app.hpp"
+#include "netlog.hpp"
 #include "fsio.hpp"
 #include "missing.hpp"
 #include "remote.hpp"
@@ -461,6 +462,7 @@ void App::PyUi::fetch(const Job& j) {
         tell();
         if (!fs_mkdirs(base, &why)) return why = "cannot make " + base + ": " + why, false;
         const std::string part = wheel + tag;
+        net_log("debugpy", url);
         if (run_here({"curl", "-fsSL", "--retry", "2", "--connect-timeout", "20", "--max-time", "300", "-o", part, url}, {}, &out, 330000, true) != 0) {
             ::unlink(part.c_str());
             return why = "could not fetch " + url + (out.empty() ? std::string() : ": " + last_line(out)), false;

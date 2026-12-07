@@ -345,6 +345,11 @@ void App::right_layout(int w, int h, FrameDesc& fd) {
         chip(x, y, "Info", r.level == kInfo, 2, kInfo);
         int cx = lr - ui.text_w("Clear", 11) - pt(14);
         chip(cx, y, "Clear", false, 5, 0);
+        // (The message chosen: its kind muted, kept out of the boxes from now on: notify.muted.)
+        if (script_ && r.sel >= 0 && static_cast<size_t>(r.sel) < script_->messages.size()) {
+            int mx = cx - ui.text_w("Mute", 11) - pt(14) - pt(5);
+            chip(mx, y, "Mute", false, 12, r.sel);
+        }
         top = y + pt(20) + pt(8);
         ui.rect(x0, top, width, 1, c.line);
     }
@@ -620,6 +625,9 @@ void App::right_act(int kind, int arg, int clicks) {
         case 6: right_fold(arg, -1); break;
         case 10: script_panel_pick(right_script_id_, static_cast<u32>(arg), clicks >= 2 ? 1 : 0); break;
         case 11: script_panel_act(right_script_id_, arg); break;
+        case 12:
+            if (script_ && arg >= 0 && static_cast<size_t>(arg) < script_->messages.size()) notify_mute(notify_kind(script_->messages[static_cast<size_t>(arg)]), true);
+            break;
         case 5:
             if (script_) script_->messages.clear(), script_->message_levels.clear(), script_->message_times.clear();
             r.sel = -1, r.seen = 0;
@@ -732,6 +740,9 @@ bool App::right_key(const SDL_KeyboardEvent& k) {
         case SDLK_KP_ENTER:
             if (r.tool == kRightOutline) right_go(at), r.focus = false;
             else if (r.tool == kRightHistory) history_compare(pane_->doc->id, r.hist, at);
+            break;
+        case SDLK_M:  // (Messages: the chosen one's kind muted)
+            if (r.tool == kRightMessages && script_ && at >= 0 && static_cast<size_t>(at) < script_->messages.size()) notify_mute(notify_kind(script_->messages[static_cast<size_t>(at)]), true);
             break;
         case SDLK_ESCAPE: r.focus = false; break;
         default: break;

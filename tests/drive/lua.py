@@ -548,7 +548,7 @@ def test_toolbar_status_and_menu(t):
     t.check(
         "the command menu: a plugin's group and key",
         run(t, "leader:x;leader:?;leader:d;paneldump:demo"),
-        "\\x: x=problems n=next problem p=previous problem t=as a buffer r=read from file\u2026 q=as quickfix list m=messages d=demo panel ; shown ; demo left shown [Demo] | run 1 | #Machines | >alpha (up) | beta (off) | gamma",
+        "\\x: x=problems n=next problem p=previous problem t=as a buffer r=read from file\u2026 q=as quickfix list m=messages M=mute messages like… s=blit's own state j=stop a job… N=network log l=language servers f=files not read d=demo panel ; shown ; demo left shown [Demo] | run 1 | #Machines | >alpha (up) | beta (off) | gamma",
     )
     fresh(t)
     demo(t)
@@ -737,7 +737,7 @@ def test_context_menus(t):
     t.check(
         "the file tree's menu (Shift+F10): its own items, then a plugin's for a file, with the path",
         run(t, "key:cmd+B;panel;rclick:%d,%d;contextdump;contextpick:Show its size" % tree_row(t, "a.txt")),
-        "menu tree: >New file | New folder | Rename | Move to Trash | Make it the project folder | Go to the parent folder | Choose a folder… | Refresh | Extract to… | Search in this folder | - | Show its size ; size a.txt false",
+        "menu tree: >New file | New folder | Rename | Move to Trash | Make it the project folder | Go to the parent folder | Choose a folder… | Refresh | Extract to… | Search in this folder | Reveal in the file manager | - | Show its size ; size a.txt false",
     )
     fresh(t)
     demo(t, "blit.menu.context('editor', 'x', { label = 'X', run = function() end })\n")
@@ -815,3 +815,61 @@ def test_layout(t):
     t.check("a plugin's panel by its id", run(t, "lua:blit.layout.set({ panel = 'demo' });lua:print(blit.layout.get().panel.tab)"), "shown ; demo")
     fresh(t)
     t.check("a tab that is not there is an error", run(t, "lua:print(pcall(blit.layout.set, { panel = 'nowhere' }))"), 'false\tscript:1: blit.layout.set: no tab "nowhere" in the side panel')
+
+
+def test_key_contexts(t):
+    # A mapping with a context: only where the keyboard is there (a
+    # terminal tab, the side panel's tab by name, a plugin's panel by its id),
+    # beside the text's mapping of the same keys.
+    fresh(t)
+    init(
+        t,
+        'blit.map("n", "<C-y>", function() print("ctrl y in the text") end)\n'
+        'blit.map("n", "<C-y>", function() print("ctrl y in the terminal") end, { context = "terminal" })\n'
+        'blit.map("n", "<C-y>", function() print("ctrl y in the files") end, { context = "tree" })\n',
+    )
+    t.check(
+        "each where it is, the text's left as it was",
+        run(t, "key:ctrl+Y;key:ctrl+`;wait:200;key:ctrl+Y;key:ctrl+`;command:Show Files;panel;key:ctrl+Y;lua:local n = {} for _, m in ipairs(blit.maps()) do n[#n + 1] = m.context end table.sort(n) print(table.concat(n, ','))"),
+        "ctrl y in the text ; ctrl y in the terminal ; ctrl y in the files ; files,terminal",
+    )
+    fresh(t)
+    t.check("a context that is no name", run(t, "lua:print(pcall(blit.map, 'n', 'x', 'y', { context = 'no way' }))"), 'false\tscript:1: blit.map: a context is a name ("terminal", "files", "git", a panel\'s id)')
+    fresh(t)
+    init(t, 'blit.map("n", "<C-y>", function() print("terminal") end, { context = "terminal" })\nblit.unmap("n", "<C-y>", { context = "terminal" })\n')
+    t.check("unmapped by its context", run(t, "lua:print(#blit.maps())"), "0")
+
+
+def test_key_conflicts(t):
+    # "Show the key conflicts": a mapping made over another's, one that is the
+    # start of a longer one, one over a command's chord or a Vim key.
+    fresh(t)
+    demo(t, 'blit.map("n", "Q", function() end, { desc = "the plugin\'s Q" })\n')
+    save = "<D-s>" if t.mac else "<C-s>"  # (Save's chord: Cmd+S on a Mac, Ctrl+S elsewhere)
+    init(t, 'blit.opt.keys.leader = " "\nblit.map("n", "gx", function() end)\nblit.map("n", "gxy", function() end)\nblit.map("n", "%s", function() end)\nblit.map("n", "w", "b")\n' % save)
+    out = run(t, "lua:blit.map('n', 'Q', function() end);command:Show the key conflicts;lua:print(blit.info().name);lua:print(blit.text(blit.buf()))")
+    t.check("in a tab", out.split(" ; ")[0], "Key conflicts")
+    text = out.split(" ; ", 1)[1] if " ; " in out else out
+    t.check("one over a plugin's", "Q (n)  init.lua over plugin demo (it was: the plugin's Q)" in text, True)
+    t.check("a mapping that waits for a longer one", "gx (n, init.lua) waits 1000 ms for gxy (init.lua)" in text, True)
+    t.check("one over blit's command", re.search(re.escape(save) + r' \(n, init\.lua: [^)]*\) over blit\'s [^:]*S: "Save"', text) is not None, True)
+    t.check("one over Vim's own key", re.search(r"\bw \(Normal mode, init\.lua: b\) over Vim's own w", text) is not None, True)
+
+
+def test_named_layouts(t):
+    fresh(t)
+    show = "lua:local l = blit.layout.get() print(l.panel.open, l.panel.tab, #blit.bufs())"
+    t.check(
+        "kept by name, changed, put back; the names",
+        run(t, "lua:blit.layout.set({ panel = 'git' });frame;lua:blit.open('%s/b.md');frame;lua:print(blit.layout.save('mine'));lua:blit.layout.set({ panel = false });lua:blit.close(blit.buf());frame;%s;lua:print(blit.layout.restore('mine'));frame;%s;lua:print(table.concat(blit.layout.names(), ','))" % (t.W, show, show)),
+        'Layout "mine" kept ; true ; false\tgit\t1 ; true ; true\tgit\t2 ; mine',
+    )
+    t.check("one that is not there", run(t, "lua:print(blit.layout.restore('nothing'))"), 'No layout called "nothing" ; false')
+    t.check("forgotten", run(t, "lua:print(blit.layout.save('a'), blit.layout.delete('a'), #blit.layout.names())"), 'Layout "a" kept ; true\ttrue\t0')
+
+
+def test_a_plugin_that_never_ends(t):
+    fresh(t)
+    settings(t, "blit.opt.script.timeout_ms = 200")
+    demo(t, 'blit.map("n", "L", function() while true do end end)\n')
+    t.check("stopped, and the plugin named", run(t, "text:L;lua:print('still here')"), "mapping L: plugins/demo/plugin/demo.lua:1: stopped: the plugin demo ran for longer than script.timeout_ms ; still here")

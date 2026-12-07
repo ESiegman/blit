@@ -4199,6 +4199,8 @@ void App::lsp_restart() {
     notify(cfg_.lsp ? "Language servers started again" : "Language servers are off (lsp.enabled in Settings)");
 }
 
+std::vector<std::string> App::lsp_failed() const { return assist_ ? assist_->failed : std::vector<std::string>(); }
+
 // "Show the language server's log": the log of the server the file in
 // front has (else the last one started), opened as a file.
 void App::lsp_log() {

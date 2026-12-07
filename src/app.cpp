@@ -4,6 +4,7 @@
 #include "projenv.hpp"
 #include "imagetabs.hpp"
 #include "mlx.hpp"
+#include "netlog.hpp"
 #include "notebook.hpp"
 #include "pdftabs.hpp"
 #include "tabletabs.hpp"
@@ -275,6 +276,18 @@ bool App::init(std::string* err) {
     // may be where there is none (over ssh): SDL's driver without one.
     if (offscreen) SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy");
 #endif
+    // Its name for the desktop: Wayland's app_id and X11's WM_CLASS are
+    // "blit" (blit.desktop's: a tiling window manager's rules, the dock's
+    // icon), and its frame is the window manager's own (server-side
+    // decorations, which SDL asks for through xdg-decoration unless it is
+    // told to prefer drawing them itself with libdecor).
+    {  // (what blit asks of the network, kept across runs: Show the network log)
+        std::string ignored;
+        if (fs_mkdirs(cache_dir(), &ignored)) net_log_file(cache_dir() + "/network.log");
+    }
+    SDL_SetAppMetadata("blit", nullptr, "blit");
+    SDL_SetHint(SDL_HINT_APP_ID, "blit");
+    SDL_SetHint(SDL_HINT_VIDEO_WAYLAND_PREFER_LIBDECOR, "0");
     if (!SDL_Init(SDL_INIT_VIDEO)) {
         *err = std::string("SDL failed to start: ") + SDL_GetError();
         return false;
@@ -399,6 +412,7 @@ bool App::init(std::string* err) {
     if (later_file) open_path(opt_.file);
     if (folder && !project_open(opt_.file) && !panel_px()) panel_toggle();  // (the folder, shown)
     for (const OpenAsk& f : opt_.more) open_place(f);
+    if (opt_.has_stdin) text_new(opt_.stdin_text);  // (`cmd | blit -`: what came on stdin, in a tab of its own)
     instance_remote_edits();  // (and those of EDITOR in a terminal on another machine)
     instance_start();  // (files from a later `blit` come here)
     update_check(false);  // (a newer release, once a day: appupdate.cpp)
@@ -2118,6 +2132,7 @@ void App::handle_event(const SDL_Event& e) {
             mouse_y_ = e.button.y;
             if (context_mouse_down(e.button)) break;  // a right click's menu (a click elsewhere shuts it, and goes on)
             if (find_open_ && find_mouse_down(e.button)) break;  // on the box that finds things, or beside it (which shuts it)
+            if (toast_menu(e.button)) break;  // a right click on a message: mute its kind (appdiag.cpp)
             if (toast_mouse_down(e.button)) break;  // a message's button (Install)
             if (status_mouse_down(e.button)) break;
             if (studio_mouse_down(e.button)) break;  // the toolbar, the strips, a tool window's header (appstudio.cpp)
@@ -2489,6 +2504,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
     if (right_key(k)) return;   // the Outline, History or Messages has the keyboard (appright.cpp)
     if (studio_key(k)) return;  // the run chooser is open (appstudio.cpp)
     if (start_key(k)) return;  // the start screen is showing (appstart.cpp)
+    if (script_keys_ && script_context_key(k)) return;  // a mapping of a context's: the panel's, the terminal's ... (applua.cpp)
     const bool boxed = find_open_ || panel_has_keyboard();  // the finder box or the side panel has the keyboard: a tab in front does not
     if (!boxed) {
         if (prof_key(k)) return;   // a profile's tab is in front (appprofile.cpp)
@@ -2894,7 +2910,7 @@ bool App::loop_once(int block_ms) {
     SDL_Event e;
     bool happened = false;
     if (dirty_ || animating_ || fx_moving_) {
-        while (SDL_PollEvent(&e)) handle(e), happened = true;
+        while (SDL_PollEvent(&e)) handle_timed(e), happened = true;
     } else {
         // Idle: block here, using no CPU, until something happens, or
         // until the mouse has rested long enough for a hover popup, or a
@@ -2904,9 +2920,9 @@ bool App::loop_once(int block_ms) {
             if (ms >= 0 && (wait < 0 || ms < wait)) wait = ms;
         if (block_ms >= 0 && (wait < 0 || block_ms < wait)) wait = block_ms;
         if (wait < 0 ? SDL_WaitEvent(&e) : SDL_WaitEventTimeout(&e, wait)) {
-            handle(e);
+            handle_timed(e);
             happened = true;
-            while (SDL_PollEvent(&e)) handle(e);
+            while (SDL_PollEvent(&e)) handle_timed(e);
         }
         lsp_tick();
         git_tick();
@@ -2925,7 +2941,12 @@ bool App::loop_once(int block_ms) {
     }
     use_note();      // (a file come to the front since: counted for Go to file's ranking)
     install_sync();  // (a program found missing since: offered)
-    if (script_) script_tick();  // timers, events, keys of a mapping that waited long enough
+    if (script_) {
+        const u64 t0 = now_ns();
+        script_tick();  // timers, events, keys of a mapping that waited long enough
+        slow_note("plugins' timers and events", now_ns() - t0);
+    }
+    layout_debug_follow();  // (a debug session begun or ended: its layout in, or the one before back: appdiag.cpp)
     if (animating_ || fx_moving_) {
         const u64 now = now_ns();
         const double dt = std::min(static_cast<double>(now - last_step_ns_) * 1e-9, 0.05);
@@ -2945,7 +2966,9 @@ bool App::loop_once(int block_ms) {
         if (!running_) gpu_.release();
     }
     if (dirty_ && running_) {
+        const u64 t0 = now_ns();
         frame();
+        slow_note("drawing a frame", now_ns() - t0);
         happened = true;
     } else {
         gpu_.release();

@@ -339,10 +339,13 @@ bool App::build_busy() const { return buildui_ && buildui_->builds.build_busy();
 bool App::trusted_for(const std::string& root, const BuildTask& t) {
     if (!t.foreign || folder_trusted(root)) return true;
     const std::string what = t.config ? (t.program + (t.args.empty() ? "" : " " + t.args)) : t.cmd;
-    const std::string asked = "Trust " + root + "?\n\n" + t.name + " is from .vscode, another editor's files in this folder, not yours. It runs:\n\n" + what +
+    const bool vscode = t.system == "VS Code";
+    const std::string from = vscode ? " is from .vscode, another editor's files in this folder, not yours. It runs:\n\n"
+                                    : " is from this folder's .blit, which came with the repository (it was cloned), not from you. It runs:\n\n";
+    const std::string asked = "Trust " + root + "?\n\n" + t.name + from + what +
                               "\n\nTrusting the folder lets its tasks and launch configurations run, now and from now on.";
     if (!confirm(asked, "Trust and run")) return false;
-    folder_trust(root);
+    trust_folder(root);
     return true;
 }
 

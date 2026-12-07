@@ -186,12 +186,29 @@ starts one. `blit a.cpp b.cpp` opens both, `blit src/main.cpp:42` (or
 `:42:7`) opens at a line and column as compilers and grep print them, and
 `blit DIR` opens a folder to work in. `blit -w file` waits until the file's
 tab is closed, for git (`git config --global core.editor "blit -w"`), and
-`blit -n` starts a blit of its own even with one running. The command
+`blit -n` starts a blit of its own even with one running. `blit -` reads
+what comes on stdin into a new untitled tab (`make 2>&1 | blit -`), in the
+blit running if there is one. The command
 "Put the blit command on the PATH" (Cmd+Shift+P) links this program as
 `/usr/local/bin/blit`, or `~/.local/bin/blit` when that cannot be written
 to. Each program file has its own: a build being worked on never hands its
 files to the blit in Applications. (A socket in the user's temporary
 folder, `blit-UID-HASH.sock`, readable by that user alone.)
+
+**Scripts asking a running blit.** `blit --remote-query state` prints the
+running blit's state as a line of JSON: the working folder, every tab
+(path, split, which is in front, modified, terminal), the cursor's file,
+line and column, and what is working. `blit --remote-command NAME` runs a
+command as the command search names it (or the start of its name; one that
+starts with `:` is an Ex command, with Vim's modes on), and `blit
+--remote-eval LUA` runs Lua there as init.lua runs and prints what it
+returns (`blit --remote-eval "blit.info().path"`). Each prints
+`{"ok":true,...}` and exits 0, or `{"ok":false,"error":"..."}` and exits
+1; with no blit running it says so and exits 1. They go through the same
+socket, which takes them only from the account blit runs as (the socket's
+mode is the user's alone, and blit checks the caller's user id too): what
+`--remote-eval` runs is no more than init.lua could. `--remote-query
+network` gives the network log (below) as JSON.
 
 ## Using it
 
@@ -293,6 +310,18 @@ Every message is kept whole: **Show the messages** (in the command search
 and the Help menu; `:messages` with Vim's keys) shows the last forty. The
 Git tab's line on how a command went wraps too, and where git said more
 than its reason, Enter (or a click) on it shows all git said.
+
+**Muting a kind of message.** A right click on a message (bottom right)
+offers "Mute messages like this"; in the Messages tool window, Mute (or
+`m`) does the same for the one chosen; "Mute messages like…" in the
+command search picks from the kinds said lately, and "Unmute messages…"
+takes one back. A kind is the message with its numbers as `#`, its quoted
+words as `"..."` and its paths as `...`, so "Built in 3.2 s" and "Built in
+41 s" are one. The kinds are kept in `notify.muted` in init.lua (a list;
+an entry also mutes every message that starts with it, so `"Git:"` mutes
+all of Git's). A muted message is still kept for Show the messages and
+`:messages`; a message with a button (one that asks something) is never
+muted. No message takes the keyboard: typing goes on where it was.
 
 Everything blit does can be done from the keyboard. **Cmd+Shift+P**
 (Ctrl+Shift+P elsewhere) searches every command by its name or its keys,
@@ -838,6 +867,11 @@ the target it runs on, each a menu; Build, Run, Debug and Stop (Run is the
 project has one that is set up); Search everywhere (Cmd+K); and buttons that
 show or hide the side panel and the bottom panel, and open Settings.
 
+On Linux the window's Wayland app_id and X11 class are `blit` (as
+`blit.desktop` names it, for a window manager's rules and the dock's icon),
+and its frame is the window manager's own (server-side decorations) where
+there is one.
+
 **The left strip** has the side panel's tools: Project, Targets, Git,
 Problems, Build, Debug, Tests and Profile, each with its count or lamp
 (Git's changed files, Problems' errors). A click shows that tool in the
@@ -1084,6 +1118,21 @@ file that another split shows (Go to file, Cmd+\, the tree, a drop) shows
 it in the split with the keyboard too; closing one of its tabs asks
 nothing while another split still shows it. A terminal, a profile, a
 preview, a picture or a PDF has one view: choosing it goes to its tab.
+
+**Layouts by name.** "Keep the layout as…" (`\ wS`) keeps the splits, the
+files in each, the side panel (open, its tab, its width) and whether the
+dock is open, under a name, for the working folder (in blit's cache, so
+nothing is written into the project). "Switch to a layout…" (`\ wr`) puts
+one back: its files open in its splits, and the files open now that it
+does not have stay open, in the split with the keyboard. "Forget a
+layout…" (`\ wD`) drops one. `blit.layout.save(name)` and the rest do the
+same from Lua.
+
+When a debug session starts, blit switches to the folder's layout called
+`debug` if there is one, else opens the side panel on its Debug tab; when
+the session ends it puts back the layout from before. Keep a layout as
+`debug` to choose what debugging looks like; `blit.opt.layout.debug =
+false` leaves the layout alone.
 
 ## Git
 
@@ -1872,16 +1921,42 @@ instead, to be saved with them. init.lua stays what counts: the screen
 only reads and writes it.
 
 After a setting's value the screen says where it was set: `init.lua:12`,
-or `.blit/init.lua:3` for the project's own file.
+`.blit/init.lua:3` or `.blit/local.lua:2` for the project's own files, or
+`system /etc/xdg/blit/init.lua:4` for the system's. `:set NAME?` says it
+too (`editor.tab_width=2 (set in .blit/local.lua:2)`).
+
+**The system's settings.** Before init.lua, blit runs a system-wide
+`init.lua` if there is one, for an administrator or a lab's machines to
+set defaults: `/etc/xdg/blit/init.lua` (each folder of
+`$XDG_CONFIG_DIRS`, the first that has one), or `/Library/Application
+Support/blit/init.lua` on macOS (`$BLIT_SYSTEM_INIT` names another, or
+none when empty). What it sets, init.lua and the project's files can set
+over.
 
 **A project's own settings.** When the working folder becomes a project's
 (at start, or with a folder opened), its `.blit/init.lua`, if it has one,
-runs after init.lua, with the same `blit` (a file of your own, as
-`.blit/run.json` is: it runs without asking). What it sets with
+runs after init.lua, with the same `blit`, and then its
+`.blit/local.lua`: settings of your own for that project that are not to
+be shared (where the project's `.blit/init.lua` is in git, for everyone).
+When git would commit `.blit/local.lua`, blit offers to ignore it (it
+writes `local.lua` into `.blit/.gitignore`); "Open the project's private
+settings (.blit/local.lua)" (`\ fL`) makes it, ignored from the start.
+What they set with
 `blit.opt` is over init.lua's while that folder is the working folder,
 and taken away when another is; what else it sets up (keys, commands,
 handlers, servers) stays until init.lua runs again, which runs the
 project's file again too.
+
+**A folder from elsewhere.** A folder that came from elsewhere (a git work
+tree with a remote: a clone) does not run its own files until you trust
+it: its `.blit/init.lua` and `.blit/local.lua`, the environment of
+`.blit/env`, and the tasks and run configurations of `.blit/tasks.json`
+and `.blit/run.json`, as with VS Code's. blit says what is held back, with
+a **Trust** button, once a run; closing the message is "not now", and
+nothing is run. "Trust this folder" (`\ fT`) asks again. A folder trusted
+is remembered (in blit's cache, by the work tree's top folder), with every
+folder in its work tree. A folder made here (no remote) is yours and runs as it is.
+`blit.opt.trust.projects = false` trusts every folder, as before.
 
 **.editorconfig.** A file's `.editorconfig` properties (from the
 `.editorconfig` files in its folder and those above it, up to one with
@@ -2035,7 +2110,26 @@ the ones that apply. All the changes a function makes to a document are
 one undo step. A mapping of one chord (`<D-b>`, `<F5>`, `<M-j>`) is in the
 command search as "Mapping <D-b> (n): …", its description or its keys,
 and keys looked up there name it first: where it takes a command's key,
-the command comes after it.
+the command comes after it. To find what a key does, Option+K (Alt+K) in
+the command search, or `\ ?`, then the keys.
+
+**Keys in one place (contexts).** `blit.map("n", "<C-y>", fn, { context =
+"terminal" })` maps the keys only where that has the keyboard, beside (not
+over) the text's mapping of the same keys. A context is `terminal` (a
+terminal tab), a side panel tab by its name (`files` or `tree`, `git`,
+`problems`, `debug`, `build`, `tests`, `profile`), a plugin's panel by its
+id, or a kind of tab (`image`, `pdf`, `table`, `wave`, `profile`); `text`
+(or none) is the text, in the modes given. A context's mapping takes a
+plain letter too, before the panel or the terminal sees it, so map only
+what you mean to take there. `blit.unmap` takes the same `context`, and
+`blit.maps()` says each mapping's.
+
+**Key conflicts.** "Show the key conflicts" (`\ sK`) opens a tab of what
+each mapping takes from another: a mapping made over one of a plugin's (or
+init.lua's), one that is the start of a longer one (and so waits
+`keys.timeout_ms` before it runs), one over a key of blit's own commands,
+one over a key of Vim's own, a plugin's key in the command menu over
+blit's, and two of blit's commands on one chord.
 
 **The API**, in the table `blit` (lines are numbered from 1, -1 is the
 last; columns are bytes from 1; `buf` is a number, 0 or nil for the file in
@@ -2044,7 +2138,7 @@ front):
 | | |
 |---|---|
 | `blit.opt.SECTION.NAME` | read and set any setting (`blit.opt.lsp.servers.x = { command = {...} }`) |
-| `blit.map(mode, lhs, rhs, opts)`, `blit.unmap(mode, lhs, opts)`, `blit.maps()` | mappings; opts: `desc`, `remap`, `buffer` (`true` or a buffer: only in it, over everyone's; they go when it shuts) |
+| `blit.map(mode, lhs, rhs, opts)`, `blit.unmap(mode, lhs, opts)`, `blit.maps()` | mappings; opts: `desc`, `remap`, `context` (where: `terminal`, `files`, `git`, a panel's id; see above), `buffer` (`true` or a buffer: only in it, over everyone's; they go when it shuts) |
 | `blit.command(name, fn_or_line, opts)`, `blit.delcommand(name)` | `:Name`; opts: `nargs` (`0`, `1`, `?`, `+`, `*`), `bang`, `range`, `desc`, `title` (its name in the command search, which `blit.run` and the command menu find it by); fn gets `args`, `fargs`, `bang`, `line1`, `line2` |
 | `blit.snippet(trigger, body, opts)` | a snippet of one's own (Tab after `trigger` puts it in); opts: `lang` (a language or a list of them; none: every one), `desc` |
 | `blit.on(events, opts, fn)` → id, `blit.off(id or group)`, `blit.group(name)`, `blit.emit(name, data)` | events; opts: `pattern`, `once`, `group`; fn gets `event`, `buf`, `file`, `match`, `data` |
@@ -2078,6 +2172,7 @@ front):
 | `blit.complete.add(id, fn_or_spec)`, `blit.complete.remove(id)` | words to complete with, beside the server's (or the file's words) |
 | `blit.hover.add(id, fn_or_spec)`, `blit.hover.remove(id)` | lines for the hover box (Cmd+I, `K`, the mouse resting on a word) |
 | `blit.tree.decorate(path, spec)`, `blit.tree.clear()`, `blit.tree.root()`, `blit.tree.selected()`, `blit.tree.refresh()` | words beside a file in the tree; spec: `text`, `ink`, `name_ink`; nil takes it away |
+| `blit.layout.save(name)`, `blit.layout.restore(name)`, `blit.layout.names()`, `blit.layout.delete(name)` | layouts by name, the working folder's (see [Splits](#splits)); true if done |
 | `blit.layout.get()`, `blit.layout.set(spec)`, `blit.layout.equalize()` | what is on show: `panel` (`open`, `tab`, `width`), `right`, `dock`, `splits`; set takes `panel` (true, false or a tab: `files`, `git`, a plugin's panel), `width`, `right` (`outline`, `history`, `messages`, a plugin's panel, or false), `dock` |
 | `blit.quickfix.get()`, `blit.quickfix.set(items, title)`, `blit.quickfix.go(n)` | the quickfix list (`]q`, `:cnext`): get gives `title`, `index` (the entry gone to last, from 1; 0 none) and `items`, each `{path, line, col, text}` (from 1); set makes the list from such items (a linter's output, a script's search); go goes to entry n |
 | `blit.theme.name()`, `blit.theme.dark()`, `blit.theme.colors(name)`, `blit.theme.list()` | the theme in use, whether the system is dark, a theme's colours as `#rrggbb` (`background`, `foreground`, `accent`, `muted`, `error`, …, and `syntax` by capture) |
@@ -2313,7 +2408,10 @@ in place of the function, for some languages only.
 **When a script goes wrong** the editor carries on. An error is shown at
 the bottom right with where it happened, and the traceback is in
 `:messages`. A script that runs longer than `script.timeout_ms` (3 s) in
-one go is stopped. A mapping that types itself is stopped 20 deep. Things
+one go is stopped, and the message names the plugin it was ("stopped: the
+plugin demo ran for longer than script.timeout_ms"). A script that took
+long enough to hold up typing (`diag.slow_ms`) is in "Show blit's own
+state". A mapping that types itself is stopped 20 deep. Things
 `init.lua` asks for that need the window (`blit.open`, `blit.cmd`) happen
 once the window is there.
 
@@ -2610,7 +2708,10 @@ of file has its icon, and the file in front is picked out. Click a file to
 open it in a tab (or go to the tab it already has); click a folder to open
 or close it. A right click offers New file, New folder, Rename, Move to
 Trash, Make it the project folder, Go to the parent folder, Choose a
-folder…, Refresh and Extract to…, each with its key.
+folder…, Refresh, Extract to… and Reveal in the file manager (the Finder on
+macOS; elsewhere the file manager's own way of showing a file in its
+folder, else the folder opened), each with its key. "Reveal in the file
+manager" (`\ fr`) in the command search does it for the file in front.
 A new name is typed right in the tree: Enter keeps it, Esc gives up.
 
 The working directory starts as the project the open file belongs to: the
@@ -2772,6 +2873,16 @@ In `.blit/run.json`, `$NAME` and `${NAME}` in a configuration's program,
 arguments (a list of them), folder and variables are the project's, then
 blit's own (on another machine, the project's there; any other is left
 as it is written, `$$` for a `$`).
+
+**Show the language servers** (`\ xl`, or a click on the status bar's
+server) lists every server running: its state (starting, what it says it
+is doing, indexing, ready), its project folder and program, how many
+files it has and how many errors it found, and where its log is; then the
+servers that would not start or stopped. "Show a language server's log…"
+opens any one's log. **Show the files the language servers could not
+read** (`\ xf`) lists the files whose server gave up on them (a fatal
+error: a header not found, too many errors), with why, and the errors each
+server's log has (clangd's `E[...]` lines), the last thirty.
 
 **Restart the language server** (in the command palette) stops every
 server and starts the open files' servers again, trying once more any
@@ -4537,7 +4648,11 @@ app bundle (one run from its build folder) hands it to `osascript`. On
 Linux freedesktop's Notify over D-Bus, through `gdbus` (or else
 `notify-send`), found on PATH. Where there is none of those, blit says
 so once, in its own window. `blit.opt.build.notify = false` stops
-them.
+them. A click on the notification brings blit to the front with the run's
+tab (on Linux through the notification's default action, which gdbus
+listens for; on macOS through blit.app's notification centre). A profile
+recording that ends behind another window says so too, once it has run for
+`notify.job_seconds` (10; 0 turns these off).
 
 What the build prints is read for problems as it comes, on the terminal's
 own reading thread (nothing per frame): GCC's and Clang's
@@ -8494,6 +8609,46 @@ as such; a value held is a dot.
 **Open the last run's waves** (`gW` in Normal mode, and in a wave tab;
 Command search) opens the dump the last simulation run wrote again, or,
 with no run yet, the newest dump in the project; with none, it says so.
+
+## blit's own state
+
+**Show blit's own state** (`\ xs`) opens a tab of what blit is using and
+doing: its memory in use (resident), the open tabs and how much text they
+hold, terminals, pictures, PDFs, tables, waves and profiles, the memory of
+Lua (init.lua and the plugins), the language servers; what is working in
+the background; and the slow operations, newest first: anything on the
+main thread (a key, a click, a worker's news, drawing a frame, a script)
+that took longer than `diag.slow_ms` (100), with what it was and when.
+**Stop a background job…** (`\ xj`) stops one of those that can be
+stopped: a task or run, a debug session, a profile recording, or the
+programs plugins run.
+
+## The network
+
+blit sends no telemetry, has no account and works offline. Nothing it
+does needs the network, and it asks for nothing until something you do
+needs it. Every request blit itself makes is in the network log (**Show
+the network log**, `\ xN`; kept across runs in blit's cache as
+`network.log`, the last megabyte), with when, what asked and where:
+
+- the update check: blit.app's look for a newer release on GitHub
+  (`blit.opt.updates.check = false` turns it off);
+- grammars fetched for highlighting a language
+  (see [Syntax highlighting](#syntax-highlighting));
+- documentation pages and docsets, devdocs, the document library's
+  downloads (only when asked for);
+- chip packs and their pins, CubeMX's data, libraries and Python's
+  debugpy, the validation spec (each when a feature needs it, and asked);
+- plugins installed or updated with `:PlugInstall` (git clone, pull,
+  fetch) and pictures from the web in Markdown;
+- GitHub through `gh` (issues, pull requests, CI runs) and git's own pull,
+  push and fetch from the Git tab;
+- connections to other machines with ssh, and blit's agent copied there.
+
+Programs blit starts (a language server, a build, a terminal's shell) and
+what plugins run with `blit.system` reach the network or not as they
+would anywhere; they are not in the log. Installing a missing program goes
+through the system's package manager, which says what it fetches first.
 
 ## How it is fast
 

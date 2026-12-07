@@ -387,6 +387,7 @@ struct App::ScriptUi {
     bool has_exact = false;
     size_t exact_len = 0;
     u64 pending_until = 0;
+    std::string pending_context;  // where the keys waiting were typed ("": the text; key_context())
     int unmapped = 0;        // keys being put through as they are, not looked at again
     int feeding = 0;         // how deep mappings that type mappings have gone
     int expanding = 0;       // how deep commands that run commands have gone

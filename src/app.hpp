@@ -89,6 +89,8 @@ struct Options {
     u64 t_main = 0;                // steady clock at entry to main()
     double launch_wall = 0;        // wall clock (s) just before exec, from the bench launcher
     float fps_cap = 0;             // frames per second to hold to without a window (tests of the cap)
+    bool has_stdin = false;        // `blit -`: stdin's text, in a new tab of its own
+    std::string stdin_text;
 };
 
 // A language's name as people write it: "C++" for "cpp", or what its
@@ -2354,6 +2356,79 @@ private:
     // keyof:). False if there is no such command or it has no keys.
     bool command_key_now(std::string_view title, SDL_KeyboardEvent* out);
     std::string command_clashes();  // (for the tests: chords two commands have)
+    std::vector<std::string> commands_with_key(const SDL_KeyboardEvent& k) const;  // the commands a chord is a key of
+    std::string leader_conflicts() const;  // the \ menu's keys a plugin put over blit's own (appleader.cpp)
+    // appdiag.cpp: the keys' conflicts, the self-diagnostics view, the network log.
+    std::string keys_conflict_text();
+    void keys_conflicts();
+    void text_tab(const std::string& title, const std::string& text);  // a read-only tab of text (the one of that title again, if it is there)
+    // Messages muted by kind (notify.muted): a kind is the message's first
+    // line with its numbers, paths and quoted words made general.
+    static std::string notify_kind(const std::string& text);
+    bool notify_muted(const std::string& text) const;
+    void notify_mute(const std::string& kind, bool mute);
+    void mute_choose();
+    void unmute_choose();
+    bool toast_menu(const SDL_MouseButtonEvent& b);  // a right click on a message: mute its kind
+    // A cloned folder's own files wait for trust (trust.hpp): offered once
+    // a run, without stopping anything; trusted, they are read again.
+    void trust_offer(const std::string& dir);
+    void trust_folder(const std::string& dir);
+    void trust_here();
+    void local_ignored_check(const std::string& dir);  // .blit/local.lua kept out of git, or offered to be
+    void local_settings_open();                        // .blit/local.lua opened (made, and ignored, if it is not there)
+    // Layouts by name (appdiag.cpp): the splits, their tabs, the side panel
+    // and the dock, kept per project folder in blit's cache (not in the
+    // project); "debug" switched in while a debug session runs (layout.debug).
+    std::vector<std::string> layout_names();
+    bool layout_save(const std::string& name);
+    bool layout_restore(const std::string& name);
+    bool layout_delete(const std::string& name);
+    void layout_save_ask();
+    void layout_choose();
+    void layout_delete_choose();
+    void layout_debug_follow();  // (each turn: a debug session begun or ended)
+    std::string layout_text();                         // (appsession.cpp: the window's arrangement, as a session has it)
+    bool layout_apply_text(const std::string& text);
+    bool layout_applying_ = false;        // (session_apply: the files not in the layout stay, in the split with the keyboard)
+    bool layout_debugging_ = false;       // (the debug layout is in, since a session began)
+    std::string layout_before_debug_;     // (what to go back to when it ends)
+    // The self-diagnostics view, the background jobs, the slow-operation log.
+    struct SlowOp {
+        i64 when_ms = 0;
+        double ms = 0;
+        std::string what;
+    };
+    std::vector<SlowOp> slow_ops_;  // (the last 200)
+    void slow_note(const std::string& what, u64 ns);
+    void handle_timed(const SDL_Event& e);
+    std::string diag_text();
+    void diag_show();
+    struct JobItem {
+        std::string what;
+        std::function<void()> cancel;  // (null: cannot be stopped from here)
+    };
+    std::vector<JobItem> jobs_list();
+    void jobs_cancel_choose();
+    std::string net_log_text();
+    void net_log_show();
+    // The language servers: all of them, each with its state, log and restart; the files they could not read.
+    std::string lsp_servers_text();
+    void lsp_servers_show();
+    void lsp_servers_choose();
+    std::string index_failures_text();
+    void index_failures_show();
+    // The file (or folder) shown in the system's file manager.
+    void reveal_in_file_manager(const std::string& path);
+    // The instance socket's scripts (blit --remote-*): a command run, Lua
+    // run, the state as JSON.
+    std::string remote_state_json();
+    std::string remote_answer(const InstanceAsk& ask);
+    // A finished job's notification of the system's (behind another window, past notify.job_seconds): a click on it brings the tab back.
+    void job_notify(const std::string& title, const std::string& body, u64 doc, u64 started_ns);
+    void text_new(const std::string& text);  // a new tab, never saved, with this text in it (stdin's)
+    bool command_run_named(std::string_view title);  // a command of the command search's, by its name (appcommands.cpp)
+    std::vector<std::string> lsp_failed() const;     // the servers that would not start, or died (applsp.cpp)
     void palette_open();
     void palette_keys();  // appfind.cpp: the command search, looking up the next keys pressed
     void palette_run(u32 id);
@@ -3189,6 +3264,8 @@ private:
     bool message_said(const std::string& text) const;  // (the tests: a line :messages lists has text in it)
     char script_mode_char() const;
     bool script_key(const SDL_KeyboardEvent& k);
+    bool script_context_key(const SDL_KeyboardEvent& k);  // (a mapping of the panel's, the terminal's ... context)
+    std::string key_context() const;                      // what has the keyboard, as a mapping's context names it
     bool script_text(const char* text);
     void script_dropped(const char* text);
     std::string script_pending_keys() const;
