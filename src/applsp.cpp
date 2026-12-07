@@ -630,7 +630,7 @@ void App::lsp_reconcile() {
             const std::string* root = panel_root();
             if (root && !root->empty()) {
                 std::string key = "no server said: " + lang;
-                for (const std::string& n : names) key += " " + n;
+                for (const std::string& server : names) key += " " + server;
                 if (cmake_choice(*root, key) == "1") continue;
                 cmake_choice_set(*root, key, "1");
             }

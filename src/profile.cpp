@@ -1724,7 +1724,7 @@ struct ProfileJob::Impl {
     // on MATLABPATH, appplots.cpp) and read: each function's time, its
     // callers', and each line's.
     template <class Clean>
-    void matlab(const ProfileRequest& req, std::shared_ptr<Profile> p, const std::string& host, const std::string& there, const std::string& cwd, const std::string& dir,
+    void matlab(const ProfileRequest& req, std::shared_ptr<Profile> p, const std::string& there, const std::string& cwd, const std::string& dir,
                 const std::shared_ptr<Remote>& remote, Clean& clean) {
         if (remote) {
             clean();
@@ -2136,7 +2136,7 @@ struct ProfileJob::Impl {
             }
         };
 
-        if (!req.matlab.empty()) return matlab(req, p, host, there, cwd, dir, remote, clean);
+        if (!req.matlab.empty()) return matlab(req, p, there, cwd, dir, remote, clean);
         if (!req.python.empty()) return python(req, p, host, there, cwd, dir, remote, clean);
         if (req.kind == ProfileRequest::kAllocations) return allocations(req, p, there, cwd, dir, remote != nullptr, clean);
 
@@ -2420,7 +2420,7 @@ bool program_has_gpu_code(const std::string& program) {
     }
     Run r;
     std::string ignore;
-    if (!start(remote, {"grep", "-q", "-a", "-m1", "hip_fatbin", "--", there}, "", &r, &ignore)) return false;
+    if (!start(remote, {"grep", "-q", "-a", "-m1", kHipProgramMark, "--", there}, "", &r, &ignore)) return false;
     return finish(r, nullptr, nullptr) == 0;
 }
 

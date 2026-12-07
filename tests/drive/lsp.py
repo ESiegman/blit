@@ -1052,6 +1052,42 @@ def test_hip_without_rocm(t):
     t.check("and its _api header beside it", read(os.path.join(stub, "hip", "hip_runtime_api.h")), "#pragma once\n#include <hip/hip_runtime.h>\n")
 
 
+def test_database_without_a_configuration(t):
+    """clangd in a project with a compile_commands.json and no CMake
+    configuration chosen (blit's own repository, built in build/ by a
+    Homebrew GCC): --query-driver for its compilers, so that GCC's own
+    headers are read; and where the commands name a macOS SDK's C headers
+    as an include folder (clang would read them ahead of the C++ library's),
+    a copy without them."""
+    setup(t)
+    fake = os.path.join(os.path.dirname(t.binary), "blit_fakelsp")
+    started = t.path("started.txt")
+    t.init(one("clangd", fake, "--started", started))
+    W = t.path("gcc")
+    sdk = "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include"
+    t.write("gcc/.root", "")
+    t.write("gcc/a.cpp", "int main() {}\n")
+    t.write("gcc/build/compile_commands.json", json.dumps([
+        {"directory": W + "/build", "file": W + "/a.cpp", "command": "/opt/gcc/bin/g++-16 -I%s/inc -isystem %s -O2 -c %s/a.cpp" % (W, sdk, W)},
+        {"directory": W + "/build", "file": W + "/b.c", "arguments": ["/usr/bin/cc", "-isystem", sdk, "-I" + sdk, "-c", W + "/b.c"]},
+    ]))
+    cache = t.path("cache")
+    t.once("workdir:%s;lspwait;frame" % W, W + "/a.cpp", env={"BLIT_CACHE_DIR": cache})
+    args = read(started).splitlines()[:-1]
+    t.check("its compilers, for their own headers", [a for a in args if a.startswith("--query-driver")], ["--query-driver=/opt/gcc/bin/g++-16,/usr/bin/cc"])
+    dirs = [a.split("=", 1)[1] for a in args if a.startswith("--compile-commands-dir=")]
+    t.check("a copy of the database, in blit's cache", [d.startswith(cache) for d in dirs], [True])
+    copy = json.loads(read(os.path.join(dirs[0], "compile_commands.json"))) if dirs else []
+    t.check("without the SDK's C headers, the rest as it was",
+            [c.get("command") or c.get("arguments") for c in copy],
+            ["/opt/gcc/bin/g++-16 -I%s/inc -O2 -c %s/a.cpp" % (W, W), ["/usr/bin/cc", "-c", W + "/b.c"]])
+    # (Commands clangd takes as they are: not given a database, it finds the folder's itself.)
+    t.write("gcc/build/compile_commands.json", json.dumps([{"directory": W + "/build", "file": W + "/a.cpp", "command": "/opt/gcc/bin/g++-16 -O2 -c %s/a.cpp" % W}]))
+    t.once("workdir:%s;lspwait;frame" % W, W + "/a.cpp", env={"BLIT_CACHE_DIR": cache})
+    args = read(started).splitlines()[:-1]
+    t.check("as they are: its compilers alone", [a for a in args if a.startswith(("--query-driver", "--compile-commands-dir"))], ["--query-driver=/opt/gcc/bin/g++-16"])
+
+
 def test_a_database_made(t):
     # "No compile_commands.json" said as a C++ file opens, then a build
     # writes one: the message is taken away (it is not true now), and

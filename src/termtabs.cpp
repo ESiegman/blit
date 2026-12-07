@@ -1199,15 +1199,15 @@ TermTabs::News TermTabs::sync(TermView& v) {
             // nums.txt", not the middle of the whole line.)
             std::string last = title;
             for (const char* sep : {"&&", "||", ";", "|"})
-                if (const size_t at = last.rfind(sep); at != std::string::npos) last = last.substr(at + std::strlen(sep));
+                if (const size_t cut = last.rfind(sep); cut != std::string::npos) last = last.substr(cut + std::strlen(sep));
             std::string shown;
             size_t words = 0;
-            for (size_t at = 0; at < last.size() && words < 2;) {
-                const size_t b = last.find_first_not_of(' ', at);
+            for (size_t pos = 0; pos < last.size() && words < 2;) {
+                const size_t b = last.find_first_not_of(' ', pos);
                 if (b == std::string::npos) break;
                 const size_t e = std::min(last.find(' ', b), last.size());
                 std::string w = last.substr(b, e - b);
-                at = e;
+                pos = e;
                 if (words && w.starts_with('-')) continue;  // (its options left out)
                 if (w.find('/') != std::string::npos && w.size() > 1) w = w.substr(w.find_last_of('/') + 1);
                 if (w.empty()) continue;

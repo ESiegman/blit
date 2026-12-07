@@ -14,8 +14,8 @@ import time
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
 GPU = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "gpu"))
 
-# A HIP program as far as blit can tell (its file has a .hip_fatbin's name in it), and its source.
-SAXPY = '#!/bin/sh\n# .hip_fatbin: the GPU\'s code, as a HIP program has it\necho "saxpy ran $*"\n'
+# A HIP program as far as blit can tell (its file has the .hipFatBinSegment section's name in it), and its source.
+SAXPY = '#!/bin/sh\n# .hipFatBinSegment: the GPU\'s code, as a HIP program has it\necho "saxpy ran $*"\n'
 PLAIN = "#!/bin/sh\necho plain\n"
 SAXPY_HIP = "__global__ void saxpy(float a, const float* x, float* y, int n) {\n    int i = blockIdx.x * blockDim.x + threadIdx.x;\n    if (i < n) y[i] = a * x[i] + y[i];\n}\n"
 
@@ -64,6 +64,11 @@ def test_offered_for_gpu_programs(t):
             "profkind: time ;; profkind: memory ;; profkind: waiting ;; profkind: allocations ;; profkind: time")
     t.check("with HIP's code in it: the GPU's three after the CPU's, and the GPU's trace first", run(t, "profpanel;prof:program=%s/saxpy;profkind%s" % (t.path("here"), nexts)),
             "profkind: gputrace ;; profkind: gpusamples ;; profkind: gpucounters ;; profkind: time ;; profkind: memory ;; profkind: waiting ;; profkind: allocations ;; profkind: gputrace")
+    # A program that only names HIP's sections, as blit's own does (its
+    # debugger's and ISA view's commands), is not a HIP program.
+    t.write("here/names", "#!/bin/sh\n# grep -q -a hip_fatbin; llvm-objcopy --dump-section=.hip_fatbin; grep 'hipFatBinSegmen[t]'\necho names\n", 0o755)
+    t.check("a program that names .hip_fatbin, without the GPU's code: the four", run(t, "profpanel;prof:program=%s/names;profkind;profkind:next" % t.path("here")),
+            "profkind: time ;; profkind: memory")
     t.check("asked on the other machine, for a program there", run(t, "profpanel;prof:program=ssh://box%s/saxpy;profkind;profkind:next;profkind:next;profkind:next;profkind:next" % t.path("there")),
             "profkind: gputrace ;; profkind: gpusamples ;; profkind: gpucounters ;; profkind: time ;; profkind: memory")
 
