@@ -53,7 +53,7 @@ def run(t, script, arg=None, init=None, size="1000x700"):
     return out[-1] if out else ""
 
 
-def chosen(t, keys, init=None, size="1400x900"):
+def chosen(t, keys, init=None, size="1800x1400"):
     """What the keys leave chosen on the start screen: an item's key ("p",
     "1"), or "template:KIND"."""
     got = run(t, (keys + ";" if keys else "") + "frame;startdump", init=init, size=size)
@@ -121,7 +121,9 @@ def test_arrows_on_the_welcome_page(t):
     # The arrows go to what is beside the chosen thing that way, as the page
     # is laid out: the four big buttons in a row, the small ones under them,
     # Recent Projects under those at the left and the templates beside it in
-    # two columns. Tab goes in the order it reads in.
+    # two columns. Tab goes in the order it reads in. (In a room large enough
+    # for all of Recent and the templates, and wide enough that the small
+    # buttons end before Connect to Server.)
     setup(t)
     forget(t)
     W = t.path("work")
@@ -145,7 +147,7 @@ def test_arrows_on_the_welcome_page(t):
     t.check("Tab: in the order it reads in", [c("key:Tab"), c("key:Tab;key:Tab;key:Tab;key:Tab"), c("key:Tab;key:shift+Tab")], ["d", "n", "p"])
     t.check("Shift+Tab from the first: round to the last template", c("key:shift+Tab"), "template:MATLAB")
     t.check("Home and End: the first and the last", [c("key:End"), c("key:End;key:Home")], ["template:MATLAB", "p"])
-    got = run(t, "key:Down;key:Down;key:Right;key:Right;key:Down;key:Return;frame;startdump", size="1400x900")
+    got = run(t, "key:Down;key:Down;key:Right;key:Right;key:Down;key:Return;frame;startdump", size="1800x1400")
     t.check("Enter on a template: the New project tab, with its kind", got.split(" name=")[0], "new project: kind=Python")
     t.check("the plain frame: Right and Left go nowhere, Down down its column", [c("key:Right;key:Left", init="plain"), c("key:Down", init="plain")], ["n", "p"])
 
