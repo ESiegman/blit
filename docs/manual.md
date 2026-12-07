@@ -123,9 +123,13 @@ for text, source code, pictures, PDFs and folders (blit is offered there,
 never made the default). `cmake --install build --prefix /Applications`
 puts it in Applications (or drag it there). It is signed for this Mac only
 (ad hoc). Started from the Dock, blit has launchd's bare PATH, which has
-none of Homebrew's programs; it takes the PATH your login shell has instead
-(kept in `~/Library/Caches/blit/login-path` and asked for again in the
-background each time, so only the first start waits for the shell).
+none of Homebrew's programs; it takes the environment your login shell has
+instead: its PATH, and the variables it sets that blit was not given (kept
+in `~/Library/Caches/blit/login-env` and asked for again in the background
+each time, so only the first start waits for the shell). On Linux, a blit
+started from the desktop's launcher (with no terminal) does the same, from
+`~/.cache/blit/login-env`. `BLIT_LOGIN_ENV=1` asks for it however blit was
+started, `=0` never.
 
 **From the Releases page.** Each version tag (`v0.2.0`) builds blit on
 GitHub (`.github/workflows/release.yml`) and attaches, with their SHA-256:
@@ -220,9 +224,16 @@ see [New projects](#new-projects)), `o` a file opened by its path, `f` Go
 to file, `s` Search in files, `d` a folder to work in, `r` a server to
 connect to, `c` the settings, `q` quit, and `1` to `9` what was
 opened lately (a folder becomes the project folder and the side panel shows
-it). The arrows (or `j` and `k`, and on a Mac Ctrl+N and Ctrl+P; elsewhere
-those are New file and Go to file, as everywhere) and Enter, or the mouse,
-do the same; Esc
+it). The arrows and Enter, or the mouse, do the same. On the welcome page
+(the studio frame's) the keys start on New Project, and each arrow (or `h`
+`j` `k` `l`) goes to what is beside the chosen thing that way, as the page
+is laid out: along the big buttons and the small ones under them, down
+Recent Projects, across to the templates beside it and around their grid,
+where Enter starts a project of that kind; a run of Up and Down keeps to
+the column it began in. Tab and Shift+Tab (and on a Mac Ctrl+N and Ctrl+P;
+elsewhere those are New file and Go to file, as everywhere) go in the order
+the page reads in, Home and End to its first and last. In the plain frame
+the page is one column, and Up and Down (`j` and `k`) go down it. Esc
 leaves an empty file to type into. The status bar shows the project folder
 and the settings file (a click opens it). It goes once something is
 opened. The files and folders opened lately (up to 30) are kept in
@@ -242,8 +253,13 @@ is wider than `panel.width`), the Build tab's task, the
 Python chosen for the project, and
 the breakpoints (with their conditions, hit counts and messages, and
 those disabled), the
-functions' and the expressions watched, and Vim's registers, marks,
-history and jumps (see "Kept with the project" under Modal editing). A folder's row
+functions' and the expressions watched, Vim's registers, marks,
+history and jumps (see "Kept with the project" under Modal editing), each
+file's folds that are closed (by their lines), the terminals open (a shell
+in the folder each was in when blit quit, which a session with no
+terminal of its own opens in the split along the bottom), each run
+configuration's last arguments, and the path mappings chosen (see
+Debugging). A folder's row
 in Recent says what will come back (`blit  ~/Dev · 7 tabs`). The session
 is written when blit quits and when another folder is opened, one small
 file per folder in `sessions` beside `recent`. A file that is gone is left out
@@ -2866,6 +2882,9 @@ nearest one up with `.blit`, `.envrc`, `mise.toml`, `.tool-versions` or
 `.git`. A server is looked for on that PATH first, so a clangd or a ruff
 that direnv or mise puts there is the one used. A file waits for its
 project's environment before its server starts, three seconds at most.
+It is asked again when one of those files changes (an `.envrc` edited,
+then allowed, a `mise.toml`, a `.env`): what starts next has the new one
+once it has come, and meanwhile the one before.
 A terminal's shell has its variables; a command a terminal runs (a task,
 a run configuration, the tests) exports them on its line, after the login
 shell's files, so a PATH they set is the one it runs with.
@@ -4069,6 +4088,75 @@ or drag it into a split of its own.
 - The tab is named after the program's title (or the shell's folder), and
   closes when the shell exits; if it exits with an error, the tab stays
   and says so.
+- A file's `name:line` a program prints is opened with Cmd+click (see
+  Building). One built elsewhere (in a container, on a build machine,
+  `/build/src/main.cpp:12`) that is not there is opened by its place in
+  the project: `paths.map` in Settings says which folder stands for which
+  (`blit.opt.paths.map["/build/src"] = "src"`, a folder of the project or a
+  whole path), and with `paths.auto` (on by default) a path that is not
+  mapped is looked for in the project by its last folders
+  (`src/main.cpp`), and the folder it was found in is mapped from then on.
+  The same mapping serves `gf` and the [debugger](#debugging).
+
+### The shell's environment
+
+A terminal's shell starts with what your login shell sets, then, each
+over those before:
+
+- the [project's environment](#language-servers) (`.blit/env`, direnv's
+  `.envrc`, mise's), `terminal.env_project`;
+- the active CMake configuration's preset's `environment` (with its
+  `inherits`, `$env{}`, `$penv{}` and `${sourceDir}`),
+  `terminal.env_preset`;
+- the project folder's `.env` (`NAME=value` lines, `export` before them,
+  `#` comments, values in `'...'` as they are and in `"..."` with `\n`
+  and `$NAME`), `terminal.env_file`;
+- the [run configuration](#run-configurations) the Run button runs: its
+  `env`, with its `envFile`, `terminal.env_run`.
+
+Each is on, and `= false` in Settings leaves it out. Tasks and runs started
+in a terminal have the project's environment and their own, as before.
+
+### Copy mode
+
+**Ctrl+\ Ctrl+N** (as in Neovim's terminal), or "Copy mode in the
+terminal" in the command search (`\tc`), stops the terminal's view where
+it is and puts a cursor on its lines, history and screen, which Vim's
+keys move; what the program writes meanwhile comes in below, the view
+staying put. The bottom row says `COPY` and where the cursor is (line of
+lines).
+
+- `h` `j` `k` `l`, `w` `b` `e` `W` `B` `E` `ge`, `0` `^` `$`, `gg` `G`,
+  `H` `M` `L`, Ctrl+U/D/B/F/Y/E, with counts; the arrows, PageUp/PageDown,
+  Home and End.
+- `v` and `V` select (by characters, by lines; `o` goes to the other
+  end), `y` copies the selection, `yy` or `Y` copies lines (`3yy`); the
+  clipboard has it, and copy mode stays.
+- `/` and `?` search down and up (with smartcase), `n` and `N` again.
+- `q`, Esc, Ctrl+C, `i` or `a` go back to the program, the view to the
+  screen. Ctrl+\ typed twice sends one Ctrl+\; Ctrl+\ then another key
+  sends both.
+
+### Pasting, sending and broadcasting
+
+- Pasting several lines into a shell that does not ask for pastes
+  bracketed (where each line would run as it comes) asks first, "Paste the
+  N lines", "Paste them as one line" (the line breaks as spaces) or
+  "Cancel". `terminal.paste_confirm = false` pastes them as they are.
+- **Send the lines to the terminal** (`\tr`) sends the lines selected in
+  the file (in Vim, Visual mode's), else the cursor's line (and the cursor
+  to the next), to the terminal that had the keyboard last, and runs them;
+  a terminal opens in the split along the bottom if none is open. The
+  keyboard stays in the file.
+- **Broadcast typing to this terminal** (`\tb`) marks the terminal in
+  front: what is typed (and pasted) in one marked terminal goes to every
+  marked one, each with ` BROADCAST ` in its top right corner. The same
+  again unmarks it. **Broadcast typing to every terminal** (`\tB`) marks
+  every shell open, and **Stop broadcasting typing** (`\tx`) unmarks them
+  all.
+- The terminals open when blit quits come back with the folder's session,
+  as shells in the folders they were in (a folder gone: the project's), in
+  the split along the bottom.
 
 ### Prompts, links and notifications
 
@@ -4389,7 +4477,8 @@ it, Delete takes it away), and what the program printed.
   started with `python -m debugpy --listen 5678` (here, or on the
   folder's machine), stopping at its breakpoints; its paths are taken to
   be the folder's, unless the run configuration's `debug` maps them
-  (`"pathMappings": [{"localRoot": ".", "remoteRoot": "/app"}]`).
+  (`"pathMappings": [{"localRoot": ".", "remoteRoot": "/app"}]`), or
+  `paths.map` does (below).
   *Attach debugpy to a Python process…* lists your Python processes there
   and puts debugpy into the one chosen (debugpy does that through gdb or
   lldb, which must be installed and allowed to attach: on Linux,
@@ -4399,6 +4488,16 @@ it, Delete takes it away), and what the program printed.
   native debugger to the Python program* attaches lldb-dap or gdb to the
   process the Python session in front runs, as another session beside it,
   for the C and C++ code under the Python.
+- **Sources built elsewhere.** A program built in another folder (a
+  container's `/build/src`, a build machine's) names its sources there.
+  The folders in `paths.map` (see [Terminal](#terminal)), and those learnt
+  from the project's files, are told to the debugger as it starts (gdb's
+  `set substitute-path`, lldb's `target.source-map`, debugpy's
+  `pathMappings`), so its breakpoints are found and its frames open here.
+  A frame whose source is still not here asks, once a session, "Where is
+  count.c here?", with the box that opens a file: the folders the two
+  paths differ in are mapped from then on, kept in the folder's session,
+  told to the debugger, and the frame opens.
 - **What a Python process is doing.** *Show what this process is doing…*
   lists your Python processes on the folder's machine and shows py-spy's
   dump of the one chosen (`py-spy dump --json --locals`) as a stop is
@@ -5183,6 +5282,18 @@ line (`"--steps 100"`), split as a shell splits it; `build`, a task of
 the Build tab's to run first, may be left out; `problems` names the
 patterns its output is read with, as a task's (above); `crash`, a
 firmware's own panic format (see "Crash dumps decoded").
+`envFile` names a file of variables (`.env`'s lines: `NAME=value`,
+`export`, `#` comments, quoted values) from the project's folder, read
+each time the configurations are, under `env` (which wins); one that is
+not there is a problem in `.blit/run.json`. VS Code's `launch.json` may
+have one too.
+
+**Run with arguments…** (in the command search, `\ra`) runs the
+configuration chosen with other arguments, once: it lists those it was run
+with last (the configuration's own among them) and "New arguments…", which
+asks for a line of them (split as a shell splits it). Its `build` runs
+first, as for Run. The last twelve of each configuration's are kept in the
+folder's session.
 
 They are the Build tab's first tasks, under **Run**, and the first is the
 Run button's: Cmd+Shift+B runs its `build` task, then, if that went well,
@@ -8902,7 +9013,7 @@ src/applua.hpp  what those two share: helpers, the events, the state kept for sc
 src/appbench.cpp  in-app benchmarks, scripted input, screenshots (Debug builds)
 src/instance.*     one blit takes the files: a later `blit file` hands them over through a socket (and waits, with -w)
 src/appinstance.cpp the files handed over, and folders dropped on the window, opened; the blit command put on the PATH
-src/loginpath.*    started from the Dock: the PATH a login shell has, kept from the last time
+src/loginpath.*    started from the Dock or a desktop's launcher: the environment a login shell has, kept from the last time
 src/cmakeproj.*    CMake's file API: the query blit leaves in a build folder, and its answer read (targets, commands, compilers)
 src/appcmake.cpp   the active CMake configuration: chosen, kept, and given to clangd, the tests, the assembly view, Run and the Target row
 src/editorconfig.* .editorconfig read: its files up to the root, its sections' globs, a file's properties
@@ -8911,7 +9022,8 @@ src/vscode.*       VS Code's tasks.json and launch.json read (JSON with comments
 src/trust.*        folders trusted to run another tool's files, remembered
 src/appdevdocs.cpp DevDocs' sets: listed and downloaded on request, then read offline (K, the search, their pages)
 src/htmldoc.*      the HTML reader: a page parsed with lexbor (third_party/lexbor) and written as the Docs tab's Markdown
-src/projenv.*      a project's environment: what its folder adds to a login shell there (.blit/env, direnv, mise), for its servers, debugger and kernel
+src/projenv.*      a project's environment: what its folder adds to a login shell there (.blit/env, direnv, mise), for its servers, debugger and kernel; .env files read
+src/pathmap.*      paths printed by a build elsewhere (/build/src/...) mapped to the project's: paths.map, and a guess by their last folders
 src/macapp.*       the application around blit on macOS: coming to the front (Objective-C)
 res/               blit.app: Info.plist, the icon and the script that draws it (icon.py)
 third_party/libfst/ libfst, which reads FST files (compiled in as C, for blit and the Linux agents), at the commit its config.h names
@@ -9206,9 +9318,7 @@ does not finish and takes all the memory the machine has.
   folder opened to work in (its session), not for files opened on their
   own.
 - Linux: the Vulkan renderer and the keys above; no momentum after a
-  flick (as below), and the blit started from a
-  desktop's launcher has the PATH the desktop has (no login shell is asked,
-  as a Mac's Dock start does). Windows has no renderer.
+  flick (as below). Windows has no renderer.
 - Scripts: mappings are for every buffer (none of one buffer's own), and
   their right-hand side is keys or a function (no `<expr>` mappings).
   Marks stay on their line and column when the text around them changes:

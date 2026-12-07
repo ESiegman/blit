@@ -19,6 +19,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <functional>
 #include <map>
@@ -281,6 +282,21 @@ struct App::StartUi {
     };
     std::vector<Spot> spots;
     std::vector<std::pair<std::string, std::string>> templates;  // (kind, what it is)
+    // The keys on that page: `sel` is a spot's `what` there (a template's
+    // too). Until the keys or the mouse choose something, New Project is
+    // the one chosen. A run of Up and Down keeps to the columns of the one
+    // it began on (as the cursor in text keeps to its column), a run of
+    // Left and Right to its rows: [goal0, goal1) in px, goal0 -1 for none.
+    bool placed = false;
+    int goal0 = -1, goal1 = -1;
+    bool goal_vertical = false;
+    int spot_of(size_t what) const {
+        for (size_t i = 0; i < spots.size(); ++i)
+            if (static_cast<size_t>(spots[i].what) == what) return static_cast<int>(i);
+        return -1;
+    }
+    bool move_on_page(int dx, int dy);
+    bool step_on_page(int by);
 
     // The New project tab: the kinds of project, the one chosen, what was
     // set for each, and the rows of the form.
@@ -383,6 +399,57 @@ struct App::StartUi {
         ++gen;
     }
 };
+
+// An arrow on the welcome page: to the nearest thing that way of the one
+// chosen, of those level with it (overlapping it across the way it goes);
+// of those as near, the one lined up best with the one the run of keys
+// began on: an edge of it in line with that one's same edge (so Down from
+// New Project is New File, under its left edge, and from Connect to Server
+// the template under its right edge), then its middle nearest. With
+// nothing that way it stays: the rows and the grids end where they are
+// seen to end. False if there is no page to move on.
+bool App::StartUi::move_on_page(int dx, int dy) {
+    if (spots.empty()) return false;
+    placed = true;
+    const int at = spot_of(sel);
+    if (at < 0) {
+        sel = static_cast<size_t>(spots[0].what);
+        goal0 = -1;
+        return true;
+    }
+    const Spot r = spots[static_cast<size_t>(at)];
+    const bool vertical = dy != 0;
+    const int b0 = vertical ? r.x0 : r.y0, b1 = vertical ? r.x1 : r.y1;
+    if (goal0 < 0 || goal_vertical != vertical) goal0 = b0, goal1 = b1, goal_vertical = vertical;
+    const int rc = vertical ? r.y0 + r.y1 : r.x0 + r.x1;  // (its middle, twice)
+    int best = -1, best_gap = 0, best_off = 0, best_mid = 0;
+    for (size_t i = 0; i < spots.size(); ++i) {
+        const Spot& c = spots[i];
+        const int cc = vertical ? c.y0 + c.y1 : c.x0 + c.x1;
+        if (static_cast<int>(i) == at || (dx + dy > 0 ? cc <= rc : cc >= rc)) continue;  // (not that way)
+        const int a0 = vertical ? c.x0 : c.y0, a1 = vertical ? c.x1 : c.y1;
+        if (a1 <= b0 || a0 >= b1) continue;  // (not level with it)
+        const int gap = std::max(0, dx > 0 ? c.x0 - r.x1 : dx < 0 ? r.x0 - c.x1 : dy > 0 ? c.y0 - r.y1 : r.y0 - c.y1);
+        const int off = std::min(std::abs(a0 - goal0), std::abs(a1 - goal1)), mid = std::abs(a0 + a1 - goal0 - goal1);
+        if (best < 0 || gap < best_gap || (gap == best_gap && (off < best_off || (off == best_off && mid < best_mid))))
+            best = static_cast<int>(i), best_gap = gap, best_off = off, best_mid = mid;
+    }
+    if (best >= 0) sel = static_cast<size_t>(spots[static_cast<size_t>(best)].what);
+    return true;
+}
+
+// Tab, Shift+Tab (and on a Mac Ctrl+N, Ctrl+P) on the welcome page: on to
+// the next in the order it reads in (the big buttons, the small ones, the
+// recent projects, the templates row by row), round to the first.
+bool App::StartUi::step_on_page(int by) {
+    if (spots.empty()) return false;
+    placed = true;
+    goal0 = -1;
+    const int n = static_cast<int>(spots.size()), at = spot_of(sel);
+    const int next = at < 0 ? (by > 0 ? 0 : n - 1) : ((at + by) % n + n) % n;
+    sel = static_cast<size_t>(spots[static_cast<size_t>(next)].what);
+    return true;
+}
 
 // Where the list of files and folders opened lately is kept, or nothing if
 // this run keeps none (see the top of the file).
@@ -488,6 +555,12 @@ int App::start_grid_y() {
 // Something chosen on it.
 void App::start_do(size_t i) {
     StartUi& s = *start_;
+    s.placed = true;
+    s.goal0 = -1;
+    if (i >= static_cast<size_t>(StartUi::kTemplate)) {  // a template on the welcome page
+        if (i - static_cast<size_t>(StartUi::kTemplate) < s.templates.size()) start_template(s.templates[i - static_cast<size_t>(StartUi::kTemplate)].first);
+        return;
+    }
     if (i >= s.items.size()) return;
     const StartUi::Item it = s.items[i];
     dirty_ = true;
@@ -601,32 +674,55 @@ bool App::start_key(const SDL_KeyboardEvent& k) {
     }
     if (start_passes(k, command_has_key(k))) return false;
     if (k.key == SDLK_GRAVE && ctrl && !(k.mod & (SDL_KMOD_ALT | SDL_KMOD_GUI))) return false;  // and Ctrl+`, the terminals (appterm.cpp)
-    const size_t n = s.items.size();
-    auto move = [&](i64 by) {
-        if (n) s.sel = static_cast<size_t>(((static_cast<i64>(s.sel) + by) % static_cast<i64>(n) + static_cast<i64>(n)) % static_cast<i64>(n));
-        dirty_ = true;
-    };
     switch (k.key) {
         case SDLK_ESCAPE:
             s.on = false;
             dirty_ = true;
             break;
-        case SDLK_UP: move(-1); break;
-        case SDLK_DOWN:
-        case SDLK_TAB: move(1); break;
+        case SDLK_UP: start_arrow(0, -1); break;
+        case SDLK_DOWN: start_arrow(0, 1); break;
+        case SDLK_LEFT: start_arrow(-1, 0); break;
+        case SDLK_RIGHT: start_arrow(1, 0); break;
+        case SDLK_TAB: start_step(k.mod & SDL_KMOD_SHIFT ? -1 : 1); break;
         case SDLK_N:
-            if (ctrl) move(1);
+            if (ctrl) start_step(1);
             break;
         case SDLK_P:
-            if (ctrl) move(-1);
+            if (ctrl) start_step(-1);
             break;
-        case SDLK_HOME: s.sel = 0, dirty_ = true; break;
-        case SDLK_END: s.sel = n ? n - 1 : 0, dirty_ = true; break;
+        case SDLK_HOME:
+        case SDLK_END: {
+            const bool home = k.key == SDLK_HOME;
+            if (!s.spots.empty()) s.sel = static_cast<size_t>((home ? s.spots.front() : s.spots.back()).what), s.placed = true, s.goal0 = -1;
+            else s.sel = home || s.items.empty() ? 0 : s.items.size() - 1;
+            dirty_ = true;
+            break;
+        }
         case SDLK_RETURN:
         case SDLK_KP_ENTER: start_do(s.sel); break;
         default: break;  // (a letter's text comes next: start_text())
     }
     return true;
+}
+
+// The arrows (and j k, h l) on the page: on the welcome page, to the thing
+// beside the one chosen that way (StartUi::move_on_page); in the one column
+// of the plain frame, up and down it, round from the last to the first.
+void App::start_arrow(int dx, int dy) {
+    StartUi& s = *start_;
+    dirty_ = true;
+    if (s.move_on_page(dx, dy) || !dy) return;
+    const size_t n = s.items.size();
+    if (n) s.sel = (s.sel + (dy > 0 ? 1 : n - 1)) % n;
+}
+
+// Tab and Shift+Tab: the next or the one before in the order the page reads in.
+void App::start_step(int by) {
+    StartUi& s = *start_;
+    dirty_ = true;
+    if (s.step_on_page(by)) return;
+    const size_t n = s.items.size();
+    if (n) s.sel = (s.sel + (by > 0 ? 1 : n - 1)) % n;
 }
 
 bool App::start_text(const char* text) {
@@ -638,8 +734,11 @@ bool App::start_text(const char* text) {
         return true;
     }
     if (t == "j" || t == "k") {
-        if (!s.items.empty()) s.sel = (s.sel + (t == "j" ? 1 : s.items.size() - 1)) % s.items.size();
-        dirty_ = true;
+        start_arrow(0, t == "j" ? 1 : -1);
+        return true;
+    }
+    if ((t == "h" || t == "l") && !s.spots.empty()) {  // (on the welcome page, where there is a left and a right)
+        start_arrow(t == "h" ? -1 : 1, 0);
         return true;
     }
     for (size_t i = 0; i < s.items.size(); ++i)
@@ -799,7 +898,11 @@ void App::start_layout(FrameDesc& fd) {
         while (need() > room && recent_room > 0) --recent_room;
         if (ui_ && studio_on()) recent_room = shown;  // (the studio frame's page lays them out itself: all kept, for their keys)
         s.items.resize(actions + recent_room);
-        s.sel = std::min(s.sel, s.items.size() - 1);
+        if (s.sel >= static_cast<size_t>(StartUi::kTemplate)) {  // (a template is chosen only on the welcome page)
+            if (!(ui_ && studio_on())) s.sel = 0;
+        } else {
+            s.sel = std::min(s.sel, s.items.size() - 1);
+        }
         page_column(cols, s.left, s.width);
         s.box.resize(cols, rows);
         u32 r = 3 + (room > need() ? (room - need()) / 2 : 0);
@@ -975,6 +1078,8 @@ void App::start_studio(FrameDesc& fd) {
             if (s.items[i].act == a) return static_cast<int>(i);
         return -1;
     };
+    if (!s.placed)  // (New Project, the main button, is where the keys start)
+        if (const int i = item_of(kProject); i >= 0) s.sel = static_cast<size_t>(i);
     auto spot = [&](int x0, int y0, int x1, int y1, int what) { s.spots.push_back({x0, y0, x1, y1, what}); };
     auto lit = [&](int what) { return s.hover == what; };
     auto chosen = [&](int what) { return what >= 0 && static_cast<size_t>(what) == s.sel; };
@@ -1148,7 +1253,7 @@ void App::start_studio(FrameDesc& fd) {
             for (const Look1& l : looks)
                 if (kind == l.kind) icon = l.icon, hue = l.hue;
             const int what = StartUi::kTemplate + static_cast<int>(j);
-            ui.frame(tx, yy, tw, th, c.line, lit(what) ? c.hover : c.bg, 0, std::max(1, pt(1)));
+            ui.frame(tx, yy, tw, th, chosen(what) ? c.accent : c.line, lit(what) ? c.hover : c.bg, 0, std::max(1, pt(1)));
             const int sq = pt(32), sy = yy + (th - sq) / 2;
             float sqf[4];
             for (int k = 0; k < 3; ++k) sqf[k] = c.bg[k] + (hue[k] - c.bg[k]) * 0.14f;
@@ -1163,7 +1268,7 @@ void App::start_studio(FrameDesc& fd) {
     }
     // The keys, along the bottom.
     {
-        const std::string keys = "\xE2\x86\xB5  Open      j k  Move      1\xE2\x80\x93" "9  Recent      \xE2\x8C\x83\xE2\x87\xA5  New project      Esc  Empty file";
+        const std::string keys = "\xE2\x86\xB5  Open      \xE2\x86\x90\xE2\x86\x91\xE2\x86\x93\xE2\x86\x92  Move      1\xE2\x80\x93" "9  Recent      \xE2\x8C\x83\xE2\x87\xA5  New project      Esc  Empty file";
         ui.text_mid((X0 + X1) / 2, Y1 - pt(34), pt(22), keys, 11.5f, c.faint);
     }
     ui.unclip();
@@ -2122,6 +2227,8 @@ std::string App::start_dump() {
         out += std::string(i == s.sel ? " >" : " ") + it.key + ":" + (it.act == kRecent ? home_short(it.recent.path) + (it.recent.dir ? "/" : "") : it.label);
         if (const int tabs = it.act == kRecent && it.recent.dir ? session_tabs(it.recent.path) : 0; tabs > 0) out += "(" + std::to_string(tabs) + ")";
     }
+    if (s.sel >= static_cast<size_t>(StartUi::kTemplate) && s.sel - static_cast<size_t>(StartUi::kTemplate) < s.templates.size())  // (a template chosen on the welcome page)
+        out += " >template:" + s.templates[s.sel - static_cast<size_t>(StartUi::kTemplate)].first;
     return out;
 }
 

@@ -73,11 +73,19 @@ public:
         // Cmd+click on a place a program printed: a file opened there; a
         // time, the wave tab's cursor there (while one is open).
         virtual void go_to(const std::string& path, u32 line, u32 col) = 0;
+        // A path printed that is not here, as the project's file (paths.map; pathmap.hpp): "" if none.
+        virtual std::string map_path(const std::string& path) = 0;
         virtual bool waves_open() = 0;
         virtual bool go_to_time(const TextPlace& time) = 0;
         // Cmd+click on a link a program put on its text (OSC 8): its
         // address, and the folder the terminal is in (ssh://host/... there).
         virtual void open_link(const std::string& uri, const std::string& dir) = 0;
+        // A paste of several lines into a program that has not asked for
+        // bracketed paste: asked about first (terminal.paste_confirm), and
+        // given back to paste_text once chosen. False: pasted at once.
+        virtual bool paste_ask(const TermView& v, const std::string& text) = 0;
+        // What is typed into a terminal that broadcasts, to the others that do.
+        virtual void broadcast(const TermView& from, std::string_view bytes) = 0;
     };
 
     TermTabs(Host& host, Renderer& gpu);
@@ -119,6 +127,7 @@ public:
     std::shared_ptr<TermView> open_link(const std::string& dir, LinkSpec spec, SerialReturn ret, const CrashOptions& crash);
 
     static void set_doc(TermView& v, u64 doc);  // its tab's id (once it has a tab)
+    static u64 doc(const TermView& v);
 
     // What it is.
     static const std::string& folder(const TermView& v);  // where it was started (ssh://host/... there)
@@ -137,6 +146,9 @@ public:
     // Whether it runs something besides its shell, and what, in words (a
     // build's command; the program in the foreground of a shell here).
     static bool busy_with(const TermView& v, std::string* what);
+    // The folder its shell is in now: as the shell said (OSC 7), else as the
+    // system has its process (/proc's cwd, proc_pidinfo), else where it started.
+    static std::string cwd_now(TermView& v);
     static i64 pid(const TermView& v);  // its program's process here, while it runs (0: there, ended)
     static std::string tty(const TermView& v);
 
@@ -144,6 +156,18 @@ public:
     void send(TermView& v, std::string_view bytes);  // bytes to its program, as typed (the view back at the screen)
     void stop(TermView& v, bool hard);               // its program ended (hard: killed), its tab and text kept
     void python_code(TermView& v, const std::string& code);  // code to the console, as a paste, and run (kept until it can take one)
+    // Text pasted, as Cmd+V pastes it (bracketed when the program asked for
+    // it), and Return after it if `run` (a line sent from a file's tab).
+    void paste_text(TermView& v, const std::string& text, bool run = false);
+
+    // Copy mode: Vim's Normal mode over the lines the terminal keeps
+    // (Ctrl+\ Ctrl+N); left with i, a, q or Esc.
+    void vi_enter(TermView& v);
+    static void vi_leave(TermView& v);
+    static bool vi_on(const TermView& v);
+    // Typing broadcast: what is typed into one that has it on goes to every other that has it on.
+    static void set_broadcast(TermView& v, bool on);
+    static bool broadcasting(const TermView& v);
 
     // What it has to say since it was last asked: a monitor's news, its
     // name, the problems and crashes a command's output showed, the test
@@ -229,6 +253,10 @@ private:
     std::string clip_;  // (a scripted run's clipboard)
     void copy(TermView& v);
     void paste(TermView& v);
+    void type(TermView& v, std::string_view bytes);  // as typed: and to the others, while it broadcasts
+    Key vi_key(TermView& v, const SDL_KeyboardEvent& k);
+    void vi_text(TermView& v, const char* text);
+    void vi_yank(TermView& v, u64 lines = 1);
     bool go_place(TermView& v, u64 line, u32 col);
     void flush_python(TermView& v);
 };

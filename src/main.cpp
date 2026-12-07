@@ -313,8 +313,8 @@ int main(int argc, char** argv) {
         }
     }
 #endif
-#if defined(__APPLE__)
-    if (!tool) blit::adopt_login_path();  // (started from the Dock: a login shell's PATH)
+#if !defined(_WIN32)
+    if (!tool || std::getenv("BLIT_LOGIN_ENV")) blit::adopt_login_path();  // (started from the Dock, a desktop's launcher: a login shell's environment)
 #endif
     static std::string first;  // (opt.file points into it)
     if (!named.empty()) {

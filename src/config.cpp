@@ -451,6 +451,27 @@ struct Parser {
             if (!as_bool(v, &c.term_notify)) warn("terminal.notify should be true or false");
             return;
         }
+        if (key.starts_with("paths.map.")) {  // paths.map["/build/src"] = "src"
+            const std::string printed(key.substr(10));
+            std::string to;
+            if (printed.empty() || !as_string(v, &to)) return warn(std::string(key) + " should be a folder, like paths.map[\"/build/src\"] = \"src\"");
+            std::erase_if(c.path_map, [&](const auto& m) { return m.first == printed; });
+            if (!to.empty()) c.path_map.emplace_back(printed, to);
+            return;
+        }
+        if (key == "paths.auto") {
+            if (!as_bool(v, &c.path_auto)) warn("paths.auto should be true or false");
+            return;
+        }
+        if (key == "terminal.paste_confirm" || key == "terminal.env_project" || key == "terminal.env_preset" || key == "terminal.env_run" || key == "terminal.env_file") {
+            bool* out = key == "terminal.paste_confirm" ? &c.term_paste_confirm
+                        : key == "terminal.env_project" ? &c.term_env_project
+                        : key == "terminal.env_preset"  ? &c.term_env_preset
+                        : key == "terminal.env_run"     ? &c.term_env_run
+                                                        : &c.term_env_file;
+            if (!as_bool(v, out)) warn(std::string(key) + " should be true or false");
+            return;
+        }
         if (key == "serial.baud") return number(key, v, 50, 20'000'000, &c.serial_baud);
         if (key == "serial.line_end") {
             std::string s;
@@ -1164,6 +1185,12 @@ const Getter kGetters[] = {
     BLIT_GET("build.notify", flag(c.build_notify)),
     BLIT_GET("terminal.shell_integration", flag(c.term_integration)),
     BLIT_GET("terminal.notify", flag(c.term_notify)),
+    BLIT_GET("terminal.paste_confirm", flag(c.term_paste_confirm)),
+    BLIT_GET("paths.auto", flag(c.path_auto)),
+    BLIT_GET("terminal.env_project", flag(c.term_env_project)),
+    BLIT_GET("terminal.env_preset", flag(c.term_env_preset)),
+    BLIT_GET("terminal.env_run", flag(c.term_env_run)),
+    BLIT_GET("terminal.env_file", flag(c.term_env_file)),
     BLIT_GET("terminal.split_height", num(c.term_split_height)),
     BLIT_GET("serial.baud", num(c.serial_baud)),
     BLIT_GET("serial.line_end", str(c.serial_line_end)),

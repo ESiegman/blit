@@ -19,6 +19,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 #if defined(__APPLE__)
+#include <libproc.h>
 #include <sys/sysctl.h>
 #endif
 
@@ -193,6 +194,27 @@ struct TermView {
     bool selecting = false, selected = false;
     u64 sel_line0 = 0, sel_line1 = 0, anchor_line = 0;
     u32 sel_col0 = 0, sel_col1 = 0, anchor_col = 0;
+    // Copy mode: Vim's Normal mode over the lines the terminal keeps (its
+    // history and its screen), while the program goes on writing below.
+    // Lines are counted as a picture's are, from the first the terminal
+    // ever had, so that the cursor stays on its line as lines scroll by.
+    struct Vi {
+        bool on = false;
+        u64 line = 0, top = 0;  // the cursor's line, and the view's top line
+        u32 col = 0, want = 0;  // its column, and the column j and k keep to
+        int visual = 0;         // 0 none, 1 characters (v), 2 lines (V)
+        u64 vline = 0;
+        u32 vcol = 0;           // (where the visual selection started)
+        std::string pending;    // a key waiting for the next (g, y), and a count
+        bool prompt = false;    // / or ? being typed
+        bool back = false;      // (the search goes up: ?)
+        std::string typed, pattern, said;
+        bool pattern_back = false;
+        u64 gen = 0;            // (counts its changes: the tab is drawn again)
+    } vi;
+    bool ctrl_backslash = false;  // Ctrl+\ was typed: Ctrl+N next is copy mode, anything else sends it on
+    // Typing broadcast to every terminal that has this on.
+    bool broadcast = false;
     // The mouse, told to a program that asked for it: the button held (-1:
     // none), the cell it was last told of, and the wheel's part notches.
     int mouse_button = -1;
@@ -1081,6 +1103,7 @@ std::shared_ptr<TermView> TermTabs::open_link(const std::string& dir, LinkSpec s
 }
 
 void TermTabs::set_doc(TermView& v, u64 doc) { v.doc = doc; }
+u64 TermTabs::doc(const TermView& v) { return v.doc; }
 const std::string& TermTabs::folder(const TermView& v) { return v.dir; }
 const std::string& TermTabs::host(const TermView& v) { return v.host; }
 std::shared_ptr<SerialTab> TermTabs::serial(const TermView& v) { return v.serial; }
@@ -1117,6 +1140,27 @@ void TermTabs::stop(TermView& v, bool hard) {
         ::kill(-v.pty.pid, sig);
         ::kill(v.pty.pid, sig);
     }
+}
+
+std::string TermTabs::cwd_now(TermView& v) {
+    std::string prefix, there;
+    if (std::string host; split_remote(v.dir, &host, &there)) prefix = v.dir.substr(0, v.dir.size() - there.size());
+    {
+        std::lock_guard lock(v.mu);
+        if (!v.term.cwd().empty()) return prefix + v.term.cwd();  // (what the shell said, OSC 7)
+    }
+    if (v.pty.pid > 0 && !v.ended) {  // (else where its shell is, as the system has it)
+#if defined(__linux__)
+        char buf[4096];
+        const std::string link = "/proc/" + std::to_string(v.pty.pid) + "/cwd";
+        if (const ssize_t n = ::readlink(link.c_str(), buf, sizeof buf - 1); n > 0) return std::string(buf, static_cast<size_t>(n));
+#elif defined(__APPLE__)
+        proc_vnodepathinfo info{};
+        if (::proc_pidinfo(static_cast<int>(v.pty.pid), PROC_PIDVNODEPATHINFO, 0, &info, sizeof info) == static_cast<int>(sizeof info) && info.pvi_cdir.vip_path[0])
+            return info.pvi_cdir.vip_path;
+#endif
+    }
+    return v.dir;
 }
 
 i64 TermTabs::pid(const TermView& v) { return !v.ended ? std::max<i64>(0, v.pty.pid) : 0; }
@@ -1438,6 +1482,512 @@ bool busy_with_(const TermView& v, std::string* what) {
 
 bool TermTabs::busy_with(const TermView& v, std::string* what) { return busy_with_(v, what); }
 
+// ---------------------------------------------------------------- copy mode
+
+// Copy mode (Ctrl+\ Ctrl+N, as Neovim's terminal has it, or "Copy mode in
+// the terminal"): Vim's Normal mode over the lines the terminal keeps, its
+// history and its screen, for moving, searching and yanking with Vim's
+// keys while the program goes on below. The motions are a terminal's own
+// (rows of cells, not a buffer's text), Vim's as near as rows allow: a
+// row's end is a blank between words, and a line the width wrapped is two
+// rows. Nothing typed reaches the program until i, a, q or Esc go back.
+namespace {
+
+// A row's cells (the history's, else the screen's), by its index from the
+// oldest in the history; and how many of them hold something.
+const TermCell* vi_cells(const Term& t, u64 i, u32* n) {
+    const u64 hist = t.history();
+    if (i < hist) {
+        *n = static_cast<u32>(std::min<size_t>(t.history_line(i).size(), t.cols()));
+        return t.history_line(i).data();
+    }
+    *n = t.cols();
+    return &t.at(static_cast<u32>(std::min<u64>(i - hist, t.rows() - 1)), 0);
+}
+
+u32 vi_len(const Term& t, u64 i) {
+    u32 n = 0;
+    const TermCell* c = vi_cells(t, i, &n);
+    while (n > 0 && (c[n - 1].cp == ' ' || c[n - 1].cp == 0 || (c[n - 1].attr & TermCell::kHidden))) --n;
+    return n;
+}
+
+int vi_class(u32 cp) {
+    if (cp == ' ' || cp == 0 || cp == '\t') return 0;
+    if (cp >= 0x80 || std::isalnum(static_cast<int>(cp)) || cp == '_') return 1;
+    return 2;
+}
+
+struct ViPos {
+    u64 i = 0;
+    u32 c = 0;
+};
+
+// Its rows, and steps along them a cell at a time (a row's end, one past its
+// last character, a blank of its own; the right half of a wide character
+// stepped over).
+struct ViRows {
+    const Term& t;
+    u64 count() const { return t.history() + t.rows(); }
+    int cls(ViPos p) const {
+        u32 n = 0;
+        const TermCell* c = vi_cells(t, p.i, &n);
+        if (p.c >= vi_len(t, p.i)) return 0;
+        u32 at = p.c;
+        if ((c[at].attr & TermCell::kWideTail) && at > 0) --at;
+        return vi_class(c[at].cp);
+    }
+    bool tail(ViPos p) const {
+        u32 n = 0;
+        const TermCell* c = vi_cells(t, p.i, &n);
+        return p.c < n && (c[p.c].attr & TermCell::kWideTail);
+    }
+    bool next(ViPos& p) const {
+        if (p.c < vi_len(t, p.i)) {
+            ++p.c;
+            if (tail(p)) ++p.c;
+            p.c = std::min(p.c, vi_len(t, p.i));
+            return true;
+        }
+        if (p.i + 1 >= count()) return false;
+        ++p.i, p.c = 0;
+        return true;
+    }
+    bool prev(ViPos& p) const {
+        if (p.c > 0) {
+            --p.c;
+            if (tail(p) && p.c > 0) --p.c;
+            return true;
+        }
+        if (p.i == 0) return false;
+        --p.i, p.c = vi_len(t, p.i);
+        return true;
+    }
+};
+
+// The text of a row, and the column each byte of it is in.
+std::string vi_row_text(const Term& t, u64 i, std::vector<u32>* col_of) {
+    std::string s;
+    col_of->clear();
+    u32 n = 0;
+    const TermCell* c = vi_cells(t, i, &n);
+    for (u32 k = 0; k < n; ++k) {
+        if (c[k].attr & TermCell::kWideTail) continue;
+        append_utf8(&s, (c[k].attr & TermCell::kHidden) || c[k].cp < 0x20 ? ' ' : c[k].cp);
+        col_of->resize(s.size(), k);
+    }
+    return s;
+}
+
+// Where a pattern is in a row from byte `from` (the last before `before`,
+// going up), as Vim's smartcase finds it: either case, unless it has a
+// capital. npos: not there.
+size_t vi_find(const std::string& row, const std::string& pattern, size_t from, size_t before, bool back) {
+    bool exact = false;
+    for (const char ch : pattern) exact |= std::isupper(static_cast<unsigned char>(ch)) != 0;
+    auto low = [&](std::string s) {
+        if (!exact)
+            for (char& ch : s) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        return s;
+    };
+    const std::string r = low(row), p = low(pattern);
+    if (p.empty()) return std::string::npos;
+    if (!back) return r.find(p, from);
+    if (before == 0) return std::string::npos;
+    return r.rfind(p, before - 1);
+}
+
+}  // namespace
+
+// (v.mu held.) The line counted from the first the terminal ever had, of
+// the row with this index; and back.
+static u64 vi_gone(const Term& t) { return t.alt_screen() ? 0 : t.lines_gone(); }
+static u64 vi_index(const Term& t, u64 line) {
+    const u64 gone = vi_gone(t), n = t.history() + t.rows();
+    return line < gone ? 0 : std::min(line - gone, n - 1);
+}
+
+// (v.mu held.) The view kept on the cursor, the selection on what visual
+// mode has, and the view scrolled to the view's top line.
+static void vi_settle(TermView& v) {
+    TermView::Vi& m = v.vi;
+    const Term& t = v.term;
+    const u64 gone = vi_gone(t), hist = t.history(), rows = t.rows();
+    const u64 at = vi_index(t, m.line);
+    m.line = gone + at;
+    m.col = std::min(m.col, std::max<u32>(vi_len(t, at), 1) - 1);
+    u64 top = vi_index(t, m.top);
+    if (at < top) top = at;
+    if (at >= top + rows) top = at + 1 - rows;
+    top = std::min(top, hist);  // (the screen's top row is the lowest the view's top goes)
+    m.top = gone + top;
+    v.scroll = hist - top;
+    if (m.visual) {
+        const u64 a = vi_index(t, m.vline);
+        ViPos p0{a, m.vcol}, p1{at, m.col};
+        if (p1.i < p0.i || (p1.i == p0.i && p1.c < p0.c)) std::swap(p0, p1);
+        v.selected = true;
+        v.sel_line0 = p0.i, v.sel_line1 = p1.i;
+        v.sel_col0 = m.visual == 2 ? 0 : p0.c;
+        v.sel_col1 = m.visual == 2 ? t.cols() : p1.c + 1;
+    }
+    ++m.gen;
+}
+
+void TermTabs::vi_enter(TermView& v) {
+    std::lock_guard lock(v.mu);
+    TermView::Vi& m = v.vi;
+    const Term& t = v.term;
+    const u64 gone = vi_gone(t), hist = t.history();
+    m = TermView::Vi{};
+    m.on = true;
+    // The cursor where the view shows the terminal's: on the screen at its
+    // cursor, in the history at the view's bottom row.
+    const u64 top = hist - std::min<u64>(v.scroll, hist);
+    m.top = gone + top;
+    m.line = gone + (v.scroll ? top + t.rows() - 1 : hist + t.cursor_row());
+    m.col = v.scroll ? 0 : t.cursor_col();
+    m.want = m.col;
+    v.selected = false;
+    vi_settle(v);
+}
+
+void TermTabs::vi_leave(TermView& v) {
+    if (!v.vi.on) return;
+    v.vi.on = false;
+    v.vi.visual = 0;
+    ++v.vi.gen;
+    v.selected = false;
+    v.scroll = 0;
+}
+
+bool TermTabs::vi_on(const TermView& v) { return v.vi.on; }
+
+// The status row copy mode draws over the view's last: its mode, or the
+// search being typed, and a message; and where the cursor is of the lines.
+static std::string vi_status(const TermView& v, std::string* right) {
+    const TermView::Vi& m = v.vi;
+    const Term& t = v.term;
+    const u64 n = t.history() + t.rows();
+    *right = std::to_string(vi_index(t, m.line) + 1) + "/" + std::to_string(n);
+    if (m.prompt) return (m.back ? "?" : "/") + m.typed;
+    std::string s = m.visual == 2 ? "COPY: VISUAL LINE" : m.visual ? "COPY: VISUAL" : "COPY";
+    if (!m.said.empty()) s += "  " + m.said;
+    return s;
+}
+
+// A search for the pattern from the cursor (n: the same way; N: the other),
+// round past the end; said in the status row when there is none.
+static void vi_search(TermView& v, bool back) {
+    TermView::Vi& m = v.vi;
+    const Term& t = v.term;
+    if (m.pattern.empty()) {
+        m.said = "No pattern yet";
+        return;
+    }
+    const u64 n = t.history() + t.rows(), at = vi_index(t, m.line);
+    std::vector<u32> col_of;
+    for (u64 k = 0; k <= n; ++k) {
+        const u64 i = back ? (at + n - k) % n : (at + k) % n;
+        const std::string row = vi_row_text(t, i, &col_of);
+        const auto byte = static_cast<size_t>(std::ranges::lower_bound(col_of, m.col) - col_of.begin());  // (the cursor's, on its row)
+        size_t from = 0, before = row.size();
+        if (k == 0 && back) {
+            before = byte;
+        } else if (k == 0) {  // (after the cursor's character)
+            from = std::min(byte + 1, row.size());
+            while (from < row.size() && (static_cast<unsigned char>(row[from]) & 0xC0) == 0x80) ++from;
+        }
+        const size_t hit = vi_find(row, m.pattern, from, before, back);
+        if (hit == std::string::npos) continue;
+        if (k == n && (back ? hit < byte : hit > byte)) continue;  // (round to the cursor's row again: only the part not looked at)
+        m.line = vi_gone(t) + i;
+        m.col = hit < col_of.size() ? col_of[hit] : 0;
+        m.want = m.col;
+        m.said = k == 0 || (back ? i < at : i > at) ? std::string() : back ? "search hit TOP, continuing at BOTTOM" : "search hit BOTTOM, continuing at TOP";
+        return;
+    }
+    m.said = "Pattern not found: " + m.pattern;
+}
+
+// A key that is not text in copy mode: Esc, Return, Backspace, the arrows,
+// the pages, Ctrl's (U, D, B, F, E, Y, C).
+TermTabs::Key TermTabs::vi_key(TermView& v, const SDL_KeyboardEvent& k) {
+    const bool ctrl = k.mod & SDL_KMOD_CTRL, alt = k.mod & SDL_KMOD_ALT;
+    if (ctrl && k.key == SDLK_TAB) return Key::kNotMine;
+    bool yank = false;
+    {
+        std::lock_guard lock(v.mu);
+        TermView::Vi& m = v.vi;
+        const Term& t = v.term;
+        const u64 n = t.history() + t.rows();
+        const u64 rows = t.rows();
+        if (m.prompt) {
+            if (k.key == SDLK_ESCAPE || (ctrl && k.key == SDLK_C)) {
+                m.prompt = false;
+            } else if (k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER) {
+                m.prompt = false;
+                if (!m.typed.empty()) m.pattern = m.typed, m.pattern_back = m.back;
+                vi_search(v, m.pattern_back);
+            } else if (k.key == SDLK_BACKSPACE) {
+                if (m.typed.empty()) m.prompt = false;
+                while (!m.typed.empty() && (static_cast<unsigned char>(m.typed.back()) & 0xC0) == 0x80) m.typed.pop_back();
+                if (!m.typed.empty()) m.typed.pop_back();
+            } else {
+                return Key::kTook;  // (its text comes)
+            }
+            vi_settle(v);
+            return Key::kChanged;
+        }
+        auto down = [&](i64 by) {
+            const i64 at = static_cast<i64>(vi_index(t, m.line));
+            const i64 to = std::clamp<i64>(at + by, 0, static_cast<i64>(n) - 1);
+            m.line = vi_gone(t) + static_cast<u64>(to);
+            m.col = m.want;
+        };
+        auto view = [&](i64 by) {  // (the view and the cursor together, by rows)
+            const i64 top = static_cast<i64>(vi_index(t, m.top));
+            m.top = vi_gone(t) + static_cast<u64>(std::clamp<i64>(top + by, 0, static_cast<i64>(t.history())));
+            down(by);
+        };
+        m.said.clear();
+        m.pending.clear();
+        const i64 half = static_cast<i64>(std::max<u64>(rows / 2, 1)), page = static_cast<i64>(std::max<u64>(rows - 2, 1));
+        if (k.key == SDLK_ESCAPE || (ctrl && k.key == SDLK_C)) {
+            if (m.visual) {
+                m.visual = 0;
+                v.selected = false;
+            } else {
+                vi_leave(v);
+                return Key::kChanged;
+            }
+        } else if (k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER) {
+            if (m.visual) yank = true;
+            else down(1);
+        } else if (ctrl && !alt && k.key == SDLK_U) {
+            view(-half);
+        } else if (ctrl && !alt && k.key == SDLK_D) {
+            view(half);
+        } else if ((ctrl && !alt && k.key == SDLK_B) || k.key == SDLK_PAGEUP) {
+            view(-page);
+        } else if ((ctrl && !alt && k.key == SDLK_F) || k.key == SDLK_PAGEDOWN) {
+            view(page);
+        } else if (ctrl && !alt && k.key == SDLK_Y) {
+            m.top = vi_gone(t) + (vi_index(t, m.top) > 0 ? vi_index(t, m.top) - 1 : 0);
+            if (vi_index(t, m.line) >= vi_index(t, m.top) + rows) down(-1);
+        } else if (ctrl && !alt && k.key == SDLK_E) {
+            m.top = vi_gone(t) + std::min<u64>(vi_index(t, m.top) + 1, t.history());
+            if (vi_index(t, m.line) < vi_index(t, m.top)) down(1);
+        } else if (k.key == SDLK_UP || k.key == SDLK_DOWN) {
+            down(k.key == SDLK_UP ? -1 : 1);
+        } else if (k.key == SDLK_LEFT) {
+            if (m.col > 0) --m.col;
+            m.want = m.col;
+        } else if (k.key == SDLK_RIGHT) {
+            ++m.col;
+            m.col = std::min(m.col, std::max<u32>(vi_len(t, vi_index(t, m.line)), 1) - 1);
+            m.want = m.col;
+        } else if (k.key == SDLK_HOME || k.key == SDLK_END) {
+            m.col = k.key == SDLK_HOME ? 0 : std::max<u32>(vi_len(t, vi_index(t, m.line)), 1) - 1;
+            m.want = k.key == SDLK_HOME ? 0 : ~0u;
+        } else {
+            return Key::kTook;  // (its text comes, or it is nothing here: nothing reaches the program)
+        }
+        if (v.vi.on) vi_settle(v);
+    }
+    if (yank) vi_yank(v);
+    return Key::kChanged;
+}
+
+// What visual mode has (else whole lines from the cursor's, `lines` of
+// them) to the clipboard; visual mode ends.
+void TermTabs::vi_yank(TermView& v, u64 lines) {
+    {
+        std::lock_guard lock(v.mu);
+        TermView::Vi& m = v.vi;
+        const Term& t = v.term;
+        if (!m.visual) {
+            const u64 at = vi_index(t, m.line), n = t.history() + t.rows();
+            v.selected = true;
+            v.sel_line0 = at, v.sel_line1 = std::min(at + std::max<u64>(lines, 1), n) - 1;
+            v.sel_col0 = 0, v.sel_col1 = t.cols();
+        }
+    }
+    copy(v);
+    std::lock_guard lock(v.mu);
+    TermView::Vi& m = v.vi;
+    const u64 n = v.sel_line1 - v.sel_line0 + 1;
+    m.said = n > 1 ? std::to_string(n) + " lines yanked" : "yanked";
+    if (m.visual) {  // (the cursor to the selection's start, as Vim's y leaves it)
+        m.line = vi_gone(v.term) + v.sel_line0;
+        if (m.visual == 1) m.col = v.sel_col0;
+    }
+    m.visual = 0;
+    v.selected = false;
+    m.want = m.col;
+    vi_settle(v);
+}
+
+// Text typed in copy mode: the search being typed, else Vim's keys.
+void TermTabs::vi_text(TermView& v, const char* text) {
+    u64 yank_lines = 0;
+    bool yank = false, leave = false;
+    {
+        std::lock_guard lock(v.mu);
+        TermView::Vi& m = v.vi;
+        const Term& t = v.term;
+        if (m.prompt) {
+            m.typed += text;
+            vi_settle(v);
+            return;
+        }
+        const ViRows r{t};
+        const u64 n = r.count(), rows = t.rows();
+        const char ch = text[0] && !text[1] ? text[0] : 0;
+        m.said.clear();
+        // A count before a motion (0 alone is a motion).
+        if (ch >= '1' && ch <= '9' && m.pending.find_first_not_of("0123456789") == std::string::npos) {
+            m.pending += ch;
+            ++m.gen;
+            return;
+        }
+        if (ch == '0' && !m.pending.empty() && m.pending.find_first_not_of("0123456789") == std::string::npos) {
+            m.pending += ch;
+            ++m.gen;
+            return;
+        }
+        const size_t digits = m.pending.find_first_not_of("0123456789");
+        const std::string count_s = m.pending.substr(0, digits == std::string::npos ? m.pending.size() : digits);
+        const std::string before = digits == std::string::npos ? std::string() : m.pending.substr(digits);
+        const u64 count = count_s.empty() ? 1 : std::min<u64>(std::strtoull(count_s.c_str(), nullptr, 10), 1'000'000);
+        const bool counted = !count_s.empty();
+        m.pending.clear();
+        ViPos p{vi_index(t, m.line), m.col};
+        auto put = [&](ViPos q, bool keep_want = false) {
+            m.line = vi_gone(t) + q.i;
+            m.col = q.c;
+            if (!keep_want) m.want = q.c;
+        };
+        auto down = [&](i64 by) {
+            const i64 to = std::clamp<i64>(static_cast<i64>(p.i) + by, 0, static_cast<i64>(n) - 1);
+            m.line = vi_gone(t) + static_cast<u64>(to);
+            m.col = m.want;
+        };
+        auto last_line = [&] {  // (G: the last row with something on it, or the cursor's)
+            u64 l = t.history() + (t.alt_screen() ? t.rows() - 1 : t.cursor_row());
+            for (u64 i = n; i-- > l + 1;)
+                if (vi_len(t, i)) return i;
+            return l;
+        };
+        if (before == "g") {
+            if (ch == 'g') {
+                down(static_cast<i64>(counted ? count - 1 : 0) - static_cast<i64>(p.i));
+                m.col = 0, m.want = 0;
+            } else if (ch == 'e') {
+                for (u64 k = 0; k < count; ++k) {
+                    r.prev(p);
+                    while (r.cls(p) == 0 && r.prev(p)) {}
+                }
+                put(p);
+            }
+        } else if (before == "y") {
+            if (ch == 'y') yank = true, yank_lines = count;
+        } else {
+            switch (ch) {
+                case 'h': p.c = p.c > count ? p.c - static_cast<u32>(count) : 0; put(p); break;
+                case 'l': p.c = std::min<u32>(p.c + static_cast<u32>(count), std::max<u32>(vi_len(t, p.i), 1) - 1); put(p); break;
+                case 'j': down(static_cast<i64>(count)); break;
+                case 'k': down(-static_cast<i64>(count)); break;
+                case '0': p.c = 0; put(p); break;
+                case '^': {
+                    u32 nn = 0;
+                    const TermCell* c = vi_cells(t, p.i, &nn);
+                    p.c = 0;
+                    while (p.c < vi_len(t, p.i) && vi_class(c[p.c].cp) == 0) ++p.c;
+                    put(p);
+                    break;
+                }
+                case '$': p.c = std::max<u32>(vi_len(t, p.i), 1) - 1; put(p); m.want = ~0u; break;
+                case 'w':
+                case 'W':
+                    for (u64 k = 0; k < count; ++k) {
+                        const int c0 = r.cls(p);
+                        if (c0) while (r.next(p) && (ch == 'W' ? r.cls(p) != 0 : r.cls(p) == c0)) {}
+                        while (r.cls(p) == 0 && r.next(p)) {}
+                    }
+                    put(p);
+                    break;
+                case 'b':
+                case 'B':
+                    for (u64 k = 0; k < count; ++k) {
+                        r.prev(p);
+                        while (r.cls(p) == 0 && r.prev(p)) {}
+                        const int c0 = r.cls(p);
+                        for (ViPos q = p; r.prev(q) && (ch == 'B' ? r.cls(q) != 0 : r.cls(q) == c0);) p = q;
+                    }
+                    put(p);
+                    break;
+                case 'e':
+                case 'E':
+                    for (u64 k = 0; k < count; ++k) {
+                        r.next(p);
+                        while (r.cls(p) == 0 && r.next(p)) {}
+                        const int c0 = r.cls(p);
+                        for (ViPos q = p; r.next(q) && (ch == 'E' ? r.cls(q) != 0 : r.cls(q) == c0);) p = q;
+                    }
+                    put(p);
+                    break;
+                case 'G': down(static_cast<i64>(counted ? count - 1 : last_line()) - static_cast<i64>(p.i)); break;
+                case 'H': down(static_cast<i64>(vi_index(t, m.top)) - static_cast<i64>(p.i)); break;
+                case 'M': down(static_cast<i64>(vi_index(t, m.top) + rows / 2) - static_cast<i64>(p.i)); break;
+                case 'L': down(static_cast<i64>(vi_index(t, m.top) + rows - 1) - static_cast<i64>(p.i)); break;
+                case 'g':
+                case 'y':
+                    if (ch == 'y' && m.visual) {
+                        yank = true;
+                        break;
+                    }
+                    m.pending = count_s + ch;
+                    break;
+                case 'Y': yank = true, yank_lines = count; break;
+                case 'v':
+                case 'V':
+                    if (m.visual == (ch == 'v' ? 1 : 2)) {
+                        m.visual = 0;
+                        v.selected = false;
+                    } else {
+                        if (!m.visual) m.vline = m.line, m.vcol = m.col;
+                        m.visual = ch == 'v' ? 1 : 2;
+                    }
+                    break;
+                case 'o':
+                    if (m.visual) std::swap(m.line, m.vline), std::swap(m.col, m.vcol), m.want = m.col;
+                    break;
+                case '/':
+                case '?':
+                    m.prompt = true;
+                    m.back = ch == '?';
+                    m.typed.clear();
+                    break;
+                case 'n':
+                case 'N': vi_search(v, ch == 'N' ? !m.pattern_back : m.pattern_back); break;
+                case 'i':
+                case 'a':
+                case 'I':
+                case 'A':
+                case 'q': leave = true; break;
+                default: break;
+            }
+        }
+        if (!leave) vi_settle(v);
+    }
+    if (leave) {
+        std::lock_guard lock(v.mu);
+        vi_leave(v);
+    }
+    if (yank) vi_yank(v, yank_lines);
+}
+
 // ---------------------------------------------------------------- drawing
 
 namespace {
@@ -1630,10 +2180,11 @@ void TermTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
             else if (v.pty.fd >= 0) pty_resize(v.pty.fd, rows, cols, cols * static_cast<u32>(cw), rows * static_cast<u32>(ch));
         }
         v.scroll = std::min<u64>(v.scroll, t.history());
+        if (v.vi.on) v.scroll = t.history() - std::min<u64>(vi_index(t, v.vi.top), t.history());  // (copy mode's view stays on its lines as the program writes)
         const u64 lit = host_.find_key(v.doc);  // (a search's matches)
         u64 key = lit * 0x9E3779B97F4A7C15ull ^ t.generation() * 1000003ull ^ v.scroll * 7919 ^ font.generation() * 31 ^ (focused ? 1 : 0) ^ static_cast<u64>(cols) << 40 ^
                   (v.selected ? v.sel_line0 * 131 + v.sel_line1 * 137 + v.sel_col0 * 139 + v.sel_col1 * 149 + 1 : 0) ^ static_cast<u64>(pack(theme.fg)) << 8 ^
-                  static_cast<u64>(pack(theme.bg)) << 20 ^ tl.theme_gen * 0x100000001B3ull;
+                  static_cast<u64>(pack(theme.bg)) << 20 ^ tl.theme_gen * 0x100000001B3ull ^ (v.vi.on ? (v.vi.gen + 1) * 0xC2B2AE3D27D4EB4Full : 0) ^ (v.broadcast ? 0x5bd1e995ull : 0);
         if (key != v.drawn || v.cols != cols || v.rows != rows) {
             v.drawn = key;
             v.cols = cols, v.rows = rows;
@@ -1702,11 +2253,38 @@ void TermTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
                     }
             }
             // The cursor: a block where it is, the character on it in the background's colour.
-            if (v.scroll == 0 && t.cursor_visible() && !v.ended) {
+            if (v.scroll == 0 && t.cursor_visible() && !v.ended && !v.vi.on) {
                 u32& cell = v.box.cells[static_cast<size_t>(t.cursor_row()) * cols + t.cursor_col()];
                 if (focused) cell = (cell & 0xFFFFu) | pal.ink(bg0) << kCellInkShift | kCellSelected;
                 else cell = (cell & ~(kCellDecoMask | kCellSelected)) | kCellSelected | kSelectionTone << kCellDecoShift;  // (an outline would be better: dim)
             }
+            // Words of blit's own over a row, from a column: in the selection's tone.
+            auto label = [&](u32 row, u32 col, std::string_view text) {
+                u32* out = v.box.cells.data() + static_cast<size_t>(row) * cols;
+                for (size_t k = 0; k < text.size() && col < cols;) {
+                    const Decoded d = decode_utf8(reinterpret_cast<const u8*>(text.data()) + k, text.size() - k);
+                    k += d.len;
+                    const u32 cp = d.cp;
+                    out[col++] = (font.glyph(cp) & (Font::kWide - 1)) | pal.ink(fg0) << kCellInkShift | kCellSelected | kSelectionTone << kCellDecoShift;
+                }
+            };
+            // Copy mode: its cursor, a block, and its status over the view's last row.
+            if (v.vi.on) {
+                const u64 cur = vi_index(t, v.vi.line);
+                if (cur >= first && cur < first + rows) {
+                    u32& cell = v.box.cells[static_cast<size_t>(cur - first) * cols + std::min(v.vi.col, cols - 1)];
+                    cell = (cell & 0xFFFFu) | pal.ink(bg0) << kCellInkShift | kCellSelected;
+                }
+                std::string right;
+                const std::string left = " " + vi_status(v, &right);
+                right += " ";
+                u32* out = v.box.cells.data() + static_cast<size_t>(rows - 1) * cols;
+                for (u32 c = 0; c < cols; ++c) out[c] = (font.glyph(' ') & (Font::kWide - 1)) | kCellSelected | kSelectionTone << kCellDecoShift;
+                label(rows - 1, 0, left);
+                if (right.size() + left.size() < cols) label(rows - 1, cols - static_cast<u32>(right.size()), right);
+            }
+            // Typing broadcast to it: said at its top right.
+            if (v.broadcast && cols > 12) label(0, cols - 11, " BROADCAST ");
             for (u32 i = 0; i < 32; ++i) rgb_of(i < pal.inks.size() ? pal.inks[i] : fg0, v.palette[i]);
             for (u32 i = 1; i < kSelectionTone; ++i) rgb_of(i - 1 < pal.backs.size() ? pal.backs[i - 1] : bg0, v.tones[i]);
             std::memcpy(v.tones[kSelectionTone], theme.sel, sizeof v.tones[kSelectionTone]);
@@ -1753,6 +2331,23 @@ void TermTabs::paste(TermView& v) {
     std::string text;
     if (!host_.clipboard_get(&text)) text = clip_;
     if (text.empty()) return;
+    vi_leave(v);
+    // Several lines into a shell that runs each as it comes (no bracketed
+    // paste asked for): asked about first.
+    bool bracketed;
+    {
+        std::lock_guard lock(v.mu);
+        bracketed = v.term.bracketed_paste();
+    }
+    std::string_view body = text;
+    while (!body.empty() && (body.back() == '\n' || body.back() == '\r')) body.remove_suffix(1);
+    if (!bracketed && !v.stream() && !v.follow && body.find_first_of("\r\n") != std::string_view::npos && host_.paste_ask(v, text)) return;
+    paste_text(v, text);
+}
+
+void TermTabs::paste_text(TermView& v, const std::string& text, bool run) {
+    if (text.empty() && !run) return;
+    vi_leave(v);
     std::string out;
     if (v.stream()) {  // (a line's end as Return sends it to the port: CR, LF or both)
         const std::string ret = v.stream()->return_bytes();
@@ -1769,10 +2364,24 @@ void TermTabs::paste(TermView& v) {
         std::lock_guard lock(v.mu);
         bracketed = v.term.bracketed_paste();
     }
-    if (bracketed) out = "\x1b[200~" + out + "\x1b[201~";
+    if (bracketed && !out.empty()) out = "\x1b[200~" + out + "\x1b[201~";
+    if (run) out += v.stream() ? v.stream()->return_bytes() : "\r";
     v.scroll = 0;
-    v.send(out);
+    v.selected = false;
+    type(v, out);
 }
+
+void TermTabs::type(TermView& v, std::string_view bytes) {
+    v.send(bytes);
+    if (v.broadcast) host_.broadcast(v, bytes);
+}
+
+void TermTabs::set_broadcast(TermView& v, bool on) {
+    v.broadcast = on;
+    v.drawn = ~0ull;
+}
+
+bool TermTabs::broadcasting(const TermView& v) { return v.broadcast; }
 
 TermTabs::Key TermTabs::key(TermView& v, const SDL_KeyboardEvent& k, bool command) {
     Key took = Key::kTook;
@@ -1840,6 +2449,23 @@ TermTabs::Key TermTabs::key(TermView& v, const SDL_KeyboardEvent& k, bool comman
         if (!kCtrlShared || command || (k.key != SDLK_PAGEUP && k.key != SDLK_PAGEDOWN)) return Key::kNotMine;  // (Shift+Page Up there is still the history)
     }
     if (command) return Key::kNotMine;
+    if (v.vi.on) return vi_key(v, k);
+    // Ctrl+\ Ctrl+N: copy mode, as Neovim's terminal has it. Ctrl+\ waits
+    // for the next key: Ctrl+\ again sends one, anything else sends it and then that key.
+    if (k.key == SDLK_LCTRL || k.key == SDLK_RCTRL || k.key == SDLK_LSHIFT || k.key == SDLK_RSHIFT || k.key == SDLK_LALT || k.key == SDLK_RALT || k.key == SDLK_LGUI ||
+        k.key == SDLK_RGUI)
+        return Key::kTook;
+    if (std::exchange(v.ctrl_backslash, false)) {
+        if (ctrl && !alt && k.key == SDLK_N) {
+            vi_enter(v);
+            return Key::kChanged;
+        }
+        if (!v.follow) type(v, "\x1c");
+        if (ctrl && !alt && k.key == SDLK_BACKSLASH) return Key::kTookKey;
+    } else if (ctrl && !alt && !shift && k.key == SDLK_BACKSLASH && !(k.mod & SDL_KMOD_GUI)) {
+        v.ctrl_backslash = true;
+        return Key::kTookKey;
+    }
     if (v.follow) {  // a follow-file tab is for reading: the history's keys, and nothing for tail
         const bool page = k.key == SDLK_PAGEUP || k.key == SDLK_PAGEDOWN;
         if (page || k.key == SDLK_HOME || k.key == SDLK_END) {
@@ -1928,11 +2554,12 @@ TermTabs::Key TermTabs::key(TermView& v, const SDL_KeyboardEvent& k, bool comman
     if (s.empty()) return ctrl && k.key == SDLK_TAB ? Key::kNotMine : Key::kTook;
     v.scroll = 0;
     v.selected = false;
-    v.send(s);
+    type(v, s);
     return took;
 }
 
 bool TermTabs::text(TermView& v, const char* text) {
+    if (v.vi.on) return vi_text(v, text), true;
     if (v.follow) return false;  // (nothing typed reaches tail)
     if (v.link && v.link->defmt()) {  // (a defmt channel's: 1 to 5 the lowest level shown; nothing goes to the board)
         if (text[0] >= '1' && text[0] <= '5' && !text[1]) {
@@ -1944,7 +2571,7 @@ bool TermTabs::text(TermView& v, const char* text) {
     }
     v.scroll = 0;
     v.selected = false;
-    v.send(text);
+    type(v, text);
     return false;
 }
 
@@ -2118,6 +2745,9 @@ bool TermTabs::go_place(TermView& v, u64 line, u32 col) {
             std::lock_guard lock(v.scan_mu);
             if (v.scan_files) path = file_named(*v.scan_files, place.path);
         }
+    }
+    if (prefix.empty() && (path.empty() || !SDL_GetPathInfo(path.c_str(), nullptr))) {  // (printed somewhere else: a container's, CI's; mapped to the project's)
+        path = host_.map_path(place.path.starts_with('/') ? tidy_path(place.path) : place.path);
     }
     if (path.empty() || (prefix.empty() && !SDL_GetPathInfo(path.c_str(), nullptr))) return false;  // (not a file: the click is a click)
     host_.go_to(path, place.line, place.col);
@@ -2342,6 +2972,19 @@ std::string TermTabs::dump(TermView& v) {
     }
     out += " @" + std::to_string(v.term.cursor_row()) + "," + std::to_string(v.term.cursor_col()) + " " + std::to_string(v.term.rows()) + "x" +
            std::to_string(v.term.cols()) + (v.scroll ? " back " + std::to_string(v.scroll) : "") + (v.ended ? " ended " + std::to_string(v.status.load()) : "");
+    // Copy mode: its cursor (its row from the screen's top, less than 0 in
+    // the history), visual mode, what is selected, the search being typed and what it said.
+    if (v.vi.on) {
+        const Term& t = v.term;
+        out += " copy " + std::to_string(static_cast<i64>(vi_index(t, v.vi.line)) - static_cast<i64>(t.history())) + "," + std::to_string(v.vi.col);
+        if (v.vi.visual) out += v.vi.visual == 2 ? " V" : " v";
+        if (v.selected)
+            out += " sel " + std::to_string(static_cast<i64>(v.sel_line0) - static_cast<i64>(t.history())) + ":" + std::to_string(v.sel_col0) + "-" +
+                   std::to_string(static_cast<i64>(v.sel_line1) - static_cast<i64>(t.history())) + ":" + std::to_string(v.sel_col1);
+        if (v.vi.prompt) out += std::string(" ") + (v.vi.back ? "?" : "/") + v.vi.typed;
+        if (!v.vi.said.empty()) out += " [" + v.vi.said + "]";
+    }
+    if (v.broadcast) out += " broadcast";
     // Its pictures: each one's size, and its row (on the screen: less than 0, in the history) and column.
     for (const TermPicture& p : v.term.pictures()) {
         const i64 row = p.alt ? static_cast<i64>(p.line) : static_cast<i64>(p.line - v.term.lines_gone()) - static_cast<i64>(v.term.history());

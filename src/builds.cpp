@@ -1287,6 +1287,27 @@ bool Builds::run_config_choose(const std::string& name) {
     return false;
 }
 
+bool Builds::run_with_args(const std::string& args) {
+    State& u = *s_;
+    build_settle();
+    for (size_t i = 0; i < u.tasks.size(); ++i) {
+        BuildTask& t = u.tasks[i];
+        if (!t.config || task_key(t) != u.current) continue;
+        // (Its line is its program and then its arguments: those put in theirs' place, for this run.)
+        const BuildTask was = t;
+        const std::string tail = t.args.empty() ? std::string() : " " + t.args;
+        std::string base = t.cmd;
+        if (!tail.empty() && base.ends_with(tail)) base.resize(base.size() - tail.size());
+        t.args = args;
+        t.cmd = base + (args.empty() ? "" : " " + args);
+        const std::string key = task_key(was);
+        build_run(static_cast<int>(i));
+        if (i < u.tasks.size() && task_key(u.tasks[i]) == key) u.tasks[i] = was;
+        return true;
+    }
+    return false;
+}
+
 bool Builds::build_run_named(const std::string& name, bool choose) {
     State& u = *s_;
     build_settle();

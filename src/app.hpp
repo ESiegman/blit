@@ -7,6 +7,7 @@
 #include <functional>
 #include <variant>
 #include <map>
+#include <set>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -707,6 +708,12 @@ private:
     const BuildTask* run_config() const;
     void run_config_take();
     void run_config_edit();
+    // "Run with arguments…": the run configuration run with arguments typed,
+    // or with those it was run with before (each configuration's, newest
+    // first, kept in the folder's session).
+    void run_args_pick();
+    void run_args_go(const std::string& config, const std::string& args);
+    std::map<std::string, std::vector<std::string>> run_args_;
     void debug_take(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env, const BuildTask::Debug& how = {}, const std::string& from = {});
     void debug_take_once(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env);  // (a test's: for its session alone)
     // A build first, where the folder has one (the run configuration's
@@ -1610,6 +1617,8 @@ private:
     void start_do(size_t item);
     bool start_key(const SDL_KeyboardEvent& k);
     bool start_text(const char* text);
+    void start_arrow(int dx, int dy);  // the arrows on it: to the thing beside the chosen one that way
+    void start_step(int by);           // Tab, Shift+Tab: the next or the one before, in the order it reads in
     int start_item_at(int px, int py) const;
     bool start_mouse_down(const SDL_MouseButtonEvent& b);
     bool start_mouse_motion(const SDL_MouseMotionEvent& m);
@@ -2333,6 +2342,22 @@ private:
     // gone to last; what that one printed, selected; for the tests, the marks.
     void term_prompt(int by);
     void term_select_output();
+    // Copy mode, Vim's Normal mode over the terminal in front's lines (Ctrl+\ Ctrl+N).
+    void term_copy_mode();
+    // A paste of several lines into a shell asked about first (terminal.paste_confirm).
+    void term_paste_ask(u64 doc, const std::string& text);
+    // Typing broadcast to several terminals: the one in front on or off, all of them, none.
+    void term_broadcast(int how);  // 0 the one in front toggled, 1 every terminal, -1 none
+    void term_broadcast_to(const TermView& from, std::string_view bytes);
+    // The lines selected (else the cursor's) to the terminal last used (else a new one), and run.
+    void term_send_lines();
+    u64 term_last_ = 0;  // the terminal that last had the keyboard
+    Doc* term_front_or_last();
+    std::vector<Doc*> term_all();  // every terminal tab, the hidden split's too
+    Doc* term_doc(u64 id);         // a terminal tab by its id, the hidden split's too
+    void term_restore(const std::vector<std::string>& dirs);  // (a session's) shells opened again in these folders, in the split along the bottom
+    void fold_restore(Doc& d, const std::vector<std::pair<u64, u64>>& folds);  // (a session's) folds closed again: header and last lines
+    std::vector<std::string> term_env(const std::string& dir);  // what a new terminal's shell is given: the project's, the preset's, .env's, the run configuration's
     std::string term_marks_dump();
     // A follow-file tab: the file in front (or `path`), followed as it grows
     // (tail -F, there for a file on another machine), beside it.
@@ -2731,6 +2756,10 @@ private:
     bool build_step(int by);    // the next (1) or previous (-1) of them; false: there are none
     void problem_step(int by);  // F8 / Shift+F8 (apppanel.cpp): the build's problems, else the open file's
     void panel_problem_seen(size_t i);  // (apppanel.cpp) the Problems tab's row for the one gone to, picked
+    std::string path_mapped(const std::string& path);  // a path printed that is not here, as the project's file (pathmap.hpp); "" if none
+    std::vector<std::pair<std::string, std::string>> path_learned_;  // (prefixes found this session: a guess that worked, a source chosen for the debugger)
+    std::set<std::string> path_chosen_;  // (those of them chosen by hand, for the debugger: kept in the folder's session)
+    void path_choose(const std::string& from, const std::string& to);  // one chosen: learnt, and kept
     bool go_to_place(const std::string& path, u32 line, u32 col);  // a file at a line (from 1) and column (from 1; 0: none), in a split with text
     void show_place(u64 line, u64 col);  // (appfind.cpp) the file in front at a line and a byte in it (from 0), the line in the middle of the view
     std::string problems_dump();         // (apppanel.cpp) the Run button's words and the Problems tab's rows

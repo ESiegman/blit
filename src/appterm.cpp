@@ -12,8 +12,11 @@
 
 #include <algorithm>
 #include <cctype>
+#include <functional>
 
 #include "app.hpp"
+#include "build.hpp"
+#include "cmakeproj.hpp"
 #include "flash.hpp"
 #include "fsio.hpp"
 #include "matlab.hpp"
@@ -49,9 +52,16 @@ struct App::Terms final : TermTabs::Host {
     u64 find_key(u64 doc) override { return app.find_open_ ? app.find_term_key(doc) : 0; }
     void find_lit(u64 doc, u64 first, u32 rows, u32 cols, bool alt, std::vector<TermLit>* out) override { app.find_term_lit(doc, first, rows, cols, alt, out); }
     void go_to(const std::string& path, u32 line, u32 col) override { app.go_to_place(path, line, col); }
+    std::string map_path(const std::string& path) override { return app.path_mapped(path); }
     bool waves_open() override { return app.wave_any(); }
     bool go_to_time(const TextPlace& time) override { return app.wave_go_time(time); }
     void open_link(const std::string& uri, const std::string& dir) override { app.term_open_uri(uri, dir); }
+    bool paste_ask(const TermView& v, const std::string& text) override {
+        if (!app.cfg_.term_paste_confirm) return false;
+        app.term_paste_ask(TermTabs::doc(v), text);
+        return true;
+    }
+    void broadcast(const TermView& from, std::string_view bytes) override { app.term_broadcast_to(from, bytes); }
 };
 
 App::Terms& App::terms() {
@@ -100,6 +110,35 @@ const std::vector<std::string>& known_tool_dirs() {
 
 }  // namespace
 
+// What a new terminal's shell is given besides what its login shell sets,
+// each later one over those before (each turned off by its setting): the
+// project's environment (its .blit/env, direnv's .envrc, mise's), the
+// active CMake configuration's preset's "environment", the folder's .env
+// file, and the run configuration the Run button runs (its env, with its
+// envFile and the environment chosen). The venv is activated after (below).
+std::vector<std::string> App::term_env(const std::string& dir) {
+    std::vector<std::string> env;
+    auto put = [&](const std::vector<std::string>& more) {
+        for (const std::string& e : more) {
+            const size_t eq = e.find('=');
+            if (eq == std::string::npos || eq == 0) continue;
+            std::erase_if(env, [&](const std::string& had) { return had.size() > eq && had[eq] == '=' && had.compare(0, eq, e, 0, eq) == 0; });
+            env.push_back(e);
+        }
+    };
+    if (cfg_.term_env_project) put(project_env(dir, 0).vars);
+    const std::string* rootp = panel_root();
+    const std::string root = rootp && (dir == *rootp || dir.starts_with(*rootp + "/")) ? *rootp : dir;
+    if (!is_remote(root)) {  // (another machine's files are not read for a shell to start: a round trip each)
+        if (cfg_.term_env_preset)
+            if (const std::string preset = cmake_preset_of_dir(root, cmake_active(root)); !preset.empty()) put(cmake_preset_env(root, preset));
+        if (std::string text; cfg_.term_env_file && fs_kind(root + "/.env") == 1 && fs_read(root + "/.env", &text, 1u << 20)) put(dotenv_parse(text, env));
+    }
+    if (cfg_.term_env_run)
+        if (const BuildTask* rc = run_config(); rc && rootp && root == *rootp) put(rc->env);
+    return env;
+}
+
 u64 App::term_open(const std::string& dir_given, const std::string& command, const std::string& title, std::string_view hint, bool console,
                    std::shared_ptr<const BuildMatchers> matchers, const CrashOptions* crash) {
     const std::string* root = panel_root();
@@ -113,7 +152,7 @@ u64 App::term_open(const std::string& dir_given, const std::string& command, con
     s.crash = crash;
     s.integrate = cfg_.term_integration;
     s.shell_dir = cache_dir() + "/shell";
-    s.env = project_env(s.dir, 0).vars;  // (as it has come: asked now if it has not been, for the next)
+    s.env = command.empty() && !console ? term_env(s.dir) : project_env(s.dir, 0).vars;  // (as it has come: asked now if it has not been, for the next)
     if (!command.empty() && !is_remote(s.dir)) s.path_after = known_tool_dirs();  // (a task's, a run's: the programs blit finds by itself found by it too)
     // A shell in a project with a venv: activated once its own files have
     // been read (blit's shell integration, at its first prompt), as
@@ -755,6 +794,7 @@ void App::term_layout(FrameDesc& fd) {
     for (const std::unique_ptr<Pane>& pane : panes_)
         if (pane->doc && pane->doc->term)
             on_show.push_back({pane->doc->term.get(), pane->x0, pane->text_y, pane->x1 - pane->x0, pane->y1 - pane->text_y, pane.get() == pane_ && !find_open_ && !panel_has_keyboard()});
+    if (pane_->doc && pane_->doc->term && !TermTabs::keep(*pane_->doc->term) && !TermTabs::follow(*pane_->doc->term)) term_last_ = pane_->doc->id;  // (where sent lines go)
     if (!on_show.empty()) terms().tabs.layout(on_show, fd);
 }
 
@@ -1011,6 +1051,163 @@ void App::term_open_uri(const std::string& uri, const std::string& dir) {
         return;
     }
     open_url(uri);
+}
+
+// ---------------------------------------------------------------- copy mode, pasting, broadcasting, sending lines
+
+// The terminal in front, else the one last used, brought to the front with the keyboard (from the command menu in a file).
+Doc* App::term_front_or_last() {
+    if (pane_->doc->term) return pane_->doc;
+    if (dock_ && dock_->away)
+        for (const std::shared_ptr<Doc>& h : dock_->away->docs)
+            if (h->id == term_last_) dock_show(pane_);
+    Pane* p = nullptr;
+    size_t at = 0;
+    Doc* d = term_last_ ? find_doc(term_last_, &p, &at) : nullptr;
+    if (!d || !d->term) return nullptr;
+    Pane* const was = pane_;
+    pane_ = p;
+    tab_show(at);
+    pane_ = was;
+    focus_pane(p);
+    panel_focus(false);
+    return d;
+}
+
+void App::term_copy_mode() {
+    Doc* d = term_front_or_last();
+    if (!d) return notify("Copy mode is a terminal's: none is open");
+    terms().tabs.vi_enter(*d->term);
+    dirty_ = true;
+}
+
+// A terminal tab by its id, in the hidden split too.
+Doc* App::term_doc(u64 id) {
+    Doc* d = find_doc(id);
+    if (!d && dock_ && dock_->away)
+        for (const std::shared_ptr<Doc>& h : dock_->away->docs)
+            if (h->id == id) d = h.get();
+    return d && d->term ? d : nullptr;
+}
+
+// Several lines pasted into a shell that would run each as it comes: asked
+// first, as a list to choose from (the paste waits; nothing else does).
+void App::term_paste_ask(u64 doc, const std::string& text) {
+    std::string_view body = text;
+    while (!body.empty() && (body.back() == '\n' || body.back() == '\r')) body.remove_suffix(1);
+    const size_t lines = static_cast<size_t>(std::ranges::count(body, '\n')) + 1;
+    std::vector<std::string> items = {"Paste the " + std::to_string(lines) + " lines", "Paste them as one line", "Cancel"};
+    find_choose_item("Paste " + std::to_string(lines) + " lines into the terminal? Each runs as it comes", std::move(items), [this, doc, text](int i) {
+        Doc* d = term_doc(doc);
+        if (!d || (i != 0 && i != 1)) return;
+        std::string t = text;
+        if (i == 1) {  // (one line: the line breaks as spaces, none at the end)
+            while (!t.empty() && (t.back() == '\n' || t.back() == '\r')) t.pop_back();
+            std::string one;
+            for (size_t k = 0; k < t.size(); ++k) {
+                if (t[k] == '\r' && k + 1 < t.size() && t[k + 1] == '\n') continue;
+                one += t[k] == '\n' || t[k] == '\r' ? ' ' : t[k];
+            }
+            t = std::move(one);
+        }
+        terms().tabs.paste_text(*d->term, t);
+        dirty_ = true;
+    });
+}
+
+// Each terminal tab, the hidden split's too.
+static void each_term(const std::vector<std::unique_ptr<Pane>>& panes, const Pane* hidden, const std::function<void(Doc&)>& fn) {
+    for (const std::unique_ptr<Pane>& p : panes)
+        for (const std::shared_ptr<Doc>& d : p->docs)
+            if (d->term) fn(*d);
+    if (hidden)
+        for (const std::shared_ptr<Doc>& d : hidden->docs)
+            if (d->term) fn(*d);
+}
+
+void App::term_broadcast(int how) {
+    const Pane* hidden = dock_ ? dock_->away.get() : nullptr;
+    auto shell = [](const TermView& v) { return !TermTabs::ended(v) && !TermTabs::keep(v) && !TermTabs::follow(v) && !TermTabs::stream(v); };
+    if (how == 0) {
+        Doc* d = term_front_or_last();
+        if (!d) return notify("Broadcasting is a terminal's: none is open");
+        TermView& v = *d->term;
+        TermTabs::set_broadcast(v, !TermTabs::broadcasting(v));
+    } else {
+        each_term(panes_, hidden, [&](Doc& d) { TermTabs::set_broadcast(*d.term, how > 0 && shell(*d.term)); });
+    }
+    size_t n = 0;
+    each_term(panes_, hidden, [&](Doc& d) { n += TermTabs::broadcasting(*d.term) ? 1 : 0; });
+    notify(n == 0 ? std::string("No terminal broadcasts what is typed")
+           : n == 1 ? std::string("Typing broadcast: 1 terminal (turn it on in another to type into both)")
+                    : "Typing broadcast to " + std::to_string(n) + " terminals");
+    dirty_ = true;
+}
+
+void App::term_broadcast_to(const TermView& from, std::string_view bytes) {
+    each_term(panes_, dock_ ? dock_->away.get() : nullptr, [&](Doc& d) {
+        if (d.term.get() != &from && TermTabs::broadcasting(*d.term) && !TermTabs::ended(*d.term)) terms().tabs.send(*d.term, bytes);
+    });
+    dirty_ = true;
+}
+
+// The lines selected (in Vim, Visual mode's), else the cursor's line (and
+// the cursor to the next), to the terminal that last had the keyboard,
+// as a paste, and run; a terminal opened in the split along the bottom if
+// there is none. The keyboard stays in the file.
+void App::term_send_lines() {
+    if (pane_->doc->term) return notify("Sending lines is a file's: a terminal is in front");
+    Editor& ed = pane_->doc->ed;
+    u64 lo = ed.sel_min(), hi = ed.sel_max();
+    const bool chosen = cfg_.modal ? vim_selection(&lo, &hi) : ed.has_selection();
+    if (!chosen) {
+        const u64 line = ed.buf.line_of(ed.cursor());
+        lo = ed.buf.line_start(line), hi = ed.line_end(line);
+        if (line + 1 < ed.buf.line_count()) {
+            ed.move_to(ed.buf.line_start(line + 1), false);
+            scroll_to_cursor();
+        }
+    }
+    std::string text = ed.buf.text(lo, hi - lo);
+    while (!text.empty() && (text.back() == '\n' || text.back() == '\r')) text.pop_back();
+    if (text.empty()) return notify("Nothing to send: the line is blank");
+    if (chosen && cfg_.modal) vim_.keys(ed, "<Esc>");  // (Visual mode ends)
+    Doc* d = term_doc(term_last_);
+    if (d && (TermTabs::ended(*d->term) || TermTabs::keep(*d->term) || TermTabs::follow(*d->term))) d = nullptr;
+    if (!d) {  // (none: one in the terminals' split, the keyboard back in the file)
+        Pane* const from = pane_;
+        TermDock::enter(*this, false);
+        d = pane_ != from && pane_->doc && pane_->doc->term ? pane_->doc : nullptr;
+        bool still = false;
+        for (const std::unique_ptr<Pane>& q : panes_) still |= q.get() == from;
+        if (still) focus_pane(from);
+        if (!d) return;
+    } else if (dock_ && dock_->away) {  // (in the hidden split: it comes back)
+        for (const std::shared_ptr<Doc>& h : dock_->away->docs)
+            if (h.get() == d) dock_show(pane_);
+    }
+    term_last_ = d->id;
+    terms().tabs.paste_text(*d->term, text, true);
+    dirty_ = true;
+}
+
+std::vector<Doc*> App::term_all() {
+    std::vector<Doc*> out;
+    each_term(panes_, dock_ ? dock_->away.get() : nullptr, [&](Doc& d) { out.push_back(&d); });
+    return out;
+}
+
+// A session's terminals: a shell in each folder (one gone: the project's),
+// in the split along the bottom, the keyboard left where it is.
+void App::term_restore(const std::vector<std::string>& dirs) {
+    Pane* const from = pane_;
+    const std::string* root = panel_root();
+    for (const std::string& dir : dirs) {
+        const std::string at = is_remote(dir) || fs_kind(dir) == 2 ? dir : root ? *root : default_workdir();
+        TermDock::enter(*this, true, at);
+    }
+    if (std::ranges::any_of(panes_, [&](const std::unique_ptr<Pane>& p) { return p.get() == from; })) focus_pane(from);
+    dirty_ = true;
 }
 
 // ---------------------------------------------------------------- following a file

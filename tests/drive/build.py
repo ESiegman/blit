@@ -855,7 +855,7 @@ def test_new_projects(t):
 
     t.write("notes.txt", "notes\n")
     t.check('New project (Cmd+Option+N) once a file is open: the form, in a tab of its own', run(t, none, "open:%s;frame;key:cmd+alt+n;frame;startdump" % t.path("notes.txt")), 'new project: kind=C++ name= where=~/Dev git=on | target=Program std=23 libraries= tests=CTest warnings=Standard sanitizers=Address + undefined tuning=Portable lto=false generator=Ninja presets=true clangd=true tidy=false format=None readme=true configure=true | at 0')
-    t.check("and Esc there: the start screen's Start tab", run(t, none, "open:%s;frame;key:cmd+alt+n;frame;key:Escape;frame;startdump" % t.path("notes.txt")).split(" o:")[0], 'start >n:New file p:New project…')
+    t.check("and Esc there: the start screen's Start tab", run(t, none, "open:%s;frame;key:cmd+alt+n;frame;key:Escape;frame;startdump" % t.path("notes.txt")).split(" o:")[0], 'start n:New file >p:New project…')
 
 
 def test_new_board_projects(t):
@@ -1270,3 +1270,28 @@ def test_a_run_configuration_written(t):
     got = run(t, p, "builddump;lua:os.rename('%s/.blit/new.json', '%s/.blit/run.json');command:Look for build systems again;buildsettle;builddump;debugpanel;debugrows:Configuration:2" % (p, p), n=4)
     t.check("written: Run and F5 run it, and the Debug tab says where it is from", got,
             "Make: >make make all compile_commands.json|blit: inv (run.json) is what Run and F5 run now|Run: >inv | Make: make make all compile_commands.json|Configuration | inv (run.json)" + (" · lldb-dap" if sys.platform == "darwin" else ""))
+
+
+def test_run_with_arguments(t):
+    # "Run with arguments…": the configuration chosen, once, with arguments
+    # typed or picked from those it ran with last (its own among them).
+    # envFile: a .env file's variables, under the configuration's env.
+    setup(t)
+    r = t.path("ra")
+    t.write("ra/show", '#!/bin/sh\necho "args: $* from: $FROM_FILE over: $OVER" > ran.txt\n')
+    os.chmod(r + "/show", 0o755)
+    t.write("ra/vars.env", "FROM_FILE=file\nOVER=file\n")
+    t.write("ra/.blit/run.json", '{ "configurations": [ { "name": "show", "program": "show", "args": "own", "envFile": "vars.env", "env": { "OVER": "env" } } ] }\n')
+
+    def ran():
+        with open(r + "/ran.txt") as f:
+            return f.read().strip()
+
+    t.check("envFile under env", run(t, r, "runconfdump"), "show | debug: show own in ra FROM_FILE=file OVER=env | profile: show own in ra FROM_FILE=file OVER=env")
+    t.check("listed: new ones, then its own", run(t, r, "buildsettle;command:Run with arguments…;finddump"), "pick [] 2 : >New arguments… own")
+    run(t, r, "buildsettle;command:Run with arguments…;key:Return;key:cmd+a;key:BackSpace;text:a 'b c';key:Return;buildwait")
+    t.check("typed: run with them, once", ran(), "args: a b c from: file over: env")
+    run(t, r, "buildrun;buildwait")
+    t.check("Run again: its own", ran(), "args: own from: file over: env")
+    t.write("ra/.blit/run.json", '{ "configurations": [ { "name": "show", "program": "show", "envFile": "gone.env" } ] }\n')
+    t.check("an envFile not there: a problem in run.json", run(t, r, "buildsettle;builddump", n=2, sep=" ;; "), "blit: .blit/run.json: show's envFile gone.env is not there ;; Run: >show")

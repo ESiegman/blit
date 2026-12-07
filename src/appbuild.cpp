@@ -9,6 +9,7 @@
 #include <cmath>
 
 #include "app.hpp"
+#include "pathmap.hpp"
 #include "trust.hpp"
 #include "builds.hpp"
 #include "flash.hpp"
@@ -189,10 +190,64 @@ TaskVars App::build_vars() const {
 // A file at a line and column, in a split that shows text: the one with
 // the keyboard, unless that is a terminal's (the build's output), then the
 // first that is not. Where the cursor was is somewhere to come back to.
-bool App::go_to_place(const std::string& path, u32 line, u32 col) {
+// A path printed that is not here, as the project's file (pathmap.hpp):
+// paths.map, then what was learnt this session (a guess that worked, a
+// source chosen for the debugger), then (paths.auto) a guess. "" if none.
+std::string App::path_mapped(const std::string& path) {
+    if (path.empty() || is_remote(path)) return {};
+    const std::string* rootp = panel_root();
+    const std::string root = rootp ? *rootp : default_workdir();
+    if (is_remote(root)) return {};
+    PathMap map = cfg_.path_map;
+    map.insert(map.end(), path_learned_.begin(), path_learned_.end());
+    std::string from, to;
+    const std::string got = path_remap(path, root, map, cfg_.path_auto, [](const std::string& p) { return fs_kind(p) == 1; }, &from, &to);
+    if (!got.empty() && !from.empty() && std::ranges::none_of(map, [&](const auto& m) { return m.first == from; })) path_learned_.emplace_back(from, to);
+    return got;
+}
+
+void App::run_args_pick() {
+    const BuildTask* rc = run_config();
+    if (!rc) return notify("No run configuration is chosen: the Build tab's Run button runs one (.blit/run.json)", 1);
+    const std::string name = rc->name;
+    std::vector<std::string> past = run_args_[name];
+    if (std::ranges::find(past, rc->args) == past.end() && !rc->args.empty()) past.push_back(rc->args);  // (its own, last)
+    std::vector<std::string> items = {"New arguments\xE2\x80\xA6"};
+    for (const std::string& a : past) items.push_back(a.empty() ? std::string("(none)") : a);
+    find_choose_item("Run " + name + " with", std::move(items), [this, name, past](int i) {
+        if (i < 0) return;
+        if (i > 0 && static_cast<size_t>(i) <= past.size()) return run_args_go(name, past[static_cast<size_t>(i) - 1]);
+        find_choose(kFindInput, "Arguments for " + name + " (as a shell splits them)", past.empty() ? std::string() : past.front(), [this, name](const std::string& typed) { run_args_go(name, typed); });
+    });
+}
+
+void App::run_args_go(const std::string& config, const std::string& args) {
+    const BuildTask* rc = run_config();
+    if (!rc || rc->name != config) return notify("The run configuration chosen is not " + config + " any more", 1);
+    std::vector<std::string>& past = run_args_[config];
+    std::erase(past, args);
+    past.insert(past.begin(), args);
+    if (past.size() > 12) past.resize(12);
+    snap_note();  // (kept in the session)
+    buildui_->builds.run_with_args(args);
+    dirty_ = true;
+}
+
+void App::path_choose(const std::string& from, const std::string& to) {
+    std::erase_if(path_learned_, [&](const auto& m) { return m.first == from; });
+    path_learned_.insert(path_learned_.begin(), {from, to});  // (before a guess)
+    path_chosen_.insert(from);
+    snap_note();  // (the session written soon)
+}
+
+bool App::go_to_place(const std::string& given, u32 line, u32 col) {
+    std::string path = given;
     if (!is_remote(path) && !SDL_GetPathInfo(path.c_str(), nullptr)) {  // (opening it would make a new, empty one)
-        notify("No file " + path, 1);
-        return false;
+        path = path_mapped(given);
+        if (path.empty()) {
+            notify("No file " + given + " (paths.map in Settings maps a folder printed to one here)", 1);
+            return false;
+        }
     }
     if (pane_->doc->term)
         for (const std::unique_ptr<Pane>& p : panes_)

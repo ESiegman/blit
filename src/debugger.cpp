@@ -14,6 +14,7 @@
 // (appdebug.cpp); what the debugger asks of the rest of blit is
 // Debugger::Host (debugger.hpp).
 #include "debugger.hpp"
+#include "pathmap.hpp"
 #include "projenv.hpp"
 
 #include <SDL3/SDL.h>
@@ -558,9 +559,11 @@ struct DebugSession {
         std::string name, path;  // (the path as blit knows it)
         u32 line = 0;            // from 1
         u64 ip = 0;              // the address of its instruction
+        std::string away;        // (a source the debugger names but did not find: the path it printed)
     };
     std::vector<Frame> frames;
     u32 frame = 0;
+    std::set<std::string> sources_asked;  // (sources not here asked about this session: not again)
     // py-spy's dump of a process (how: "pyspy"): each thread's stack, and
     // each frame's locals as name and value, kept as it said them.
     std::vector<std::vector<Frame>> snap_frames;
@@ -1592,6 +1595,7 @@ bool Debugger::debug_open(const std::string& near, const std::string& dir, bool 
     u.remote = remote ? remote_prefix(host) : std::string();
     u.dap = std::make_unique<Dap>();
     u.gdb = u.rocm = u.rr = u.core = false;
+    u.sources_asked.clear();
     u.adapter = python ? std::string() : adapter;
     u.catches.clear();
     u.going = false;
@@ -1839,7 +1843,7 @@ void Debugger::debug_pyspy(i64 pid) {
         for (const json::Value f : t["frames"]) {
             const std::string_view file = f["filename"].str();
             const bool real = !file.empty() && file.front() == '/';  // ("<string>", "<frozen ...>": no file)
-            frames.push_back({0, std::string(f["name"].str()), real ? u.here(file) : std::string(), static_cast<u32>(std::max<i64>(0, f["line"].integer())), 0});
+            frames.push_back({0, std::string(f["name"].str()), real ? u.here(file) : std::string(), static_cast<u32>(std::max<i64>(0, f["line"].integer())), 0, {}});
             auto& mine = locals.emplace_back();
             for (const json::Value l : f["locals"]) mine.emplace_back(std::string(l["name"].str()), l["repr"].exists() && l["repr"].type() != json::Type::Null ? std::string(l["repr"].str()) : std::string("?"));
         }
@@ -3439,6 +3443,61 @@ void Debugger::debug_send_after() {
         });
 }
 
+// A folder the program was built in, told to the debugger as the one here:
+// gdb's `set substitute-path`, lldb's target.source-map (debugpy's are its
+// launch's pathMappings: debug_begin).
+void Debugger::debug_send_source_map(const std::string& from, const std::string& to) {
+    State& u = *s_;
+    if (!u.dap || from.empty() || to.empty()) return;
+    const std::string cmd = u.gdb || u.rocm || u.board ? "set substitute-path " + sh_word(from) + " " + sh_word(to) : "`settings append target.source-map " + sh_word(from) + " " + sh_word(to);
+    u.dap->request("evaluate", "{\"expression\":" + quoted(cmd) + ",\"context\":\"repl\"}");
+}
+
+// The stopped frames' sources that are not here, as the paths map has them;
+// the frame shown with one still not here: asked where it is (once a
+// source a session), the answer's folders kept as a mapping, the debugger
+// told, and the frames mapped again.
+void Debugger::debug_map_frames() {
+    State& u = *s_;
+    if (!u.remote.empty()) return;  // (another machine's: its paths are its own)
+    for (State::Frame& f : u.frames) {
+        if (!f.away.empty() && f.path.empty()) {  // (one the debugger did not find: its own, once mapped)
+            if (const std::string here = host_.source_mapped(f.away); !here.empty()) f.path = here, f.away.clear();
+            continue;
+        }
+        if (f.path.empty() || SDL_GetPathInfo(f.path.c_str(), nullptr)) continue;
+        if (const std::string here = host_.source_mapped(f.path); !here.empty()) f.path = here;
+    }
+}
+
+// A frame's source that is not here: the file it is here chosen; the
+// folders the two paths differ in kept as a mapping (the project's, in its
+// session), the debugger told, and the frames shown again from it.
+void Debugger::debug_ask_source(const std::string& printed) {
+    const std::string name = printed.substr(printed.rfind('/') + 1);
+    const std::string root = host_.folder();
+    host_.ask(Host::kFile, "Where is " + name + " here? (" + printed + " is not on this machine)", root.empty() ? std::string() : root + "/", [this, printed](const std::string& chosen) {
+        State& v = *s_;
+        if (chosen.empty()) return;
+        std::string from, to;
+        if (!path_pair(printed, chosen, &from, &to)) return host_.notify("Not the same file's name: " + chosen + " for " + printed, 1);
+        host_.source_chosen(from, to);
+        host_.notify("Sources from " + from + " are looked for in " + to + " (kept for this project)");
+        if (!v.dap) return;
+        if (v.python.empty()) debug_send_source_map(from, to);
+        for (State::Frame& fr : v.frames) {
+            std::string& was = fr.path.empty() ? fr.away : fr.path;
+            if (was.starts_with(from + "/") || was == from) {
+                const std::string here = to + was.substr(from.size());
+                if (SDL_GetPathInfo(here.c_str(), nullptr)) fr.path = here, fr.away.clear();
+            }
+        }
+        if (v.state == State::kStopped && v.frame < v.frames.size()) debug_frame(v.frame, true);
+        ++gen_;
+        host_.redraw();
+    });
+}
+
 void Debugger::debug_begin(const std::string& request, const std::string& args_in) {
     State& u = *s_;
     // (lldb-dap: a value whose type has no summary of its own gets one made
@@ -3446,6 +3505,13 @@ void Debugger::debug_begin(const std::string& request, const std::string& args_i
     // in a map. The other debuggers pass over what they do not know.)
     std::string arguments = args_in;
     if (arguments.starts_with("{")) arguments.insert(1, std::string("\"enableAutoVariableSummaries\":true") + (arguments.size() > 2 ? "," : ""));
+    // (debugpy's: the paths map's folders as its pathMappings, where the arguments have none.)
+    if (!u.python.empty() && u.remote.empty() && arguments.starts_with("{") && arguments.find("\"pathMappings\"") == std::string::npos)
+        if (const auto maps = host_.source_maps(); !maps.empty()) {
+            std::string list = "\"pathMappings\":[";
+            for (size_t i = 0; i < maps.size(); ++i) list += (i ? "," : "") + std::string("{\"localRoot\":") + quoted(maps[i].second) + ",\"remoteRoot\":" + quoted(maps[i].first) + "}";
+            arguments.insert(1, list + "],");
+        }
     u.how = request == "launch" ? "launch" : arguments.find("coreFile") != std::string::npos ? "core" : "attach";
     const size_t pid_at = u.how == "attach" ? args_in.find("\"pid\":") : std::string::npos;
     u.pid = pid_at == std::string::npos ? 0 : std::atoll(args_in.c_str() + pid_at + 6);
@@ -3764,6 +3830,12 @@ void Debugger::debug_frame(u32 i, bool show) {
     u.frame = i;
     u.disasm_at = 0;  // (the disassembly follows the frame again)
     const State::Frame& f = u.frames[i];
+    // (Its source not here, nor mapped: where it is asked, once a session; one
+    // the debugger could not find, only at a breakpoint, where the program's
+    // own code is, not a library's stepped into.)
+    if (show && !f.path.empty() && u.remote.empty() && !SDL_GetPathInfo(f.path.c_str(), nullptr) && u.sources_asked.insert(f.path).second) debug_ask_source(f.path);
+    if (show && f.path.empty() && !f.away.empty() && u.remote.empty() && i == 0 && u.reason.find("breakpoint") != std::string::npos && u.sources_asked.insert(f.away).second)
+        debug_ask_source(f.away);
     if (show && !f.path.empty()) {
         // (From the debug console, or another tab of the terminals' split, the
         // source is shown in the split the keyboard came from, and the
@@ -3851,10 +3923,13 @@ void Debugger::debug_stack() {
         for (json::Value f : r.body()["stackFrames"]) {
             // (A frame without source of its own, a library's, is given one the debugger makes, its
             // disassembly, by reference: its path is no file's.)
+            // (gdb gives one by reference with the path it could not find too: kept, to be mapped.)
             const bool own = f["source"]["sourceReference"].integer() == 0;
-            v.frames.push_back({f["id"].integer(), std::string(f["name"].str()), own ? v.here(f["source"]["path"].str()) : std::string(), static_cast<u32>(f["line"].integer()),
-                                address_of(f["instructionPointerReference"].str())});
+            const std::string named(f["source"]["path"].str());
+            v.frames.push_back({f["id"].integer(), std::string(f["name"].str()), own ? v.here(named) : std::string(), static_cast<u32>(f["line"].integer()),
+                                address_of(f["instructionPointerReference"].str()), !own && named.starts_with('/') ? named : std::string()});
         }
+        debug_map_frames();
         // (Stepping in the disassembly, the frame that stopped, source or none, and the tab stays in front.)
         const bool instructions = debug_disasm_front();
         u32 first = 0;
@@ -4129,6 +4204,8 @@ void Debugger::debug_sync_session(bool* stopped) {
             // breakpoints and the program's start (an attach's, once it is
             // attached: debug_begin).
             if (u.how != "attach") debug_send_after();
+            if (u.remote.empty() && u.python.empty())  // (the sources the paths map says are here: the breakpoints set in them found)
+                for (const auto& [from, to] : host_.source_maps()) debug_send_source_map(from, to);
             for (const auto& [path, lines] : u.breaks) debug_send_breaks(path);
             debug_send_functions();
             debug_send_instructions();

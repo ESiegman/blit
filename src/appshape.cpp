@@ -752,6 +752,14 @@ void App::fold_toggle() {
     else fold_close();
 }
 
+void App::fold_restore(Doc& d, const std::vector<std::pair<u64, u64>>& folds) {
+    const u64 lines = d.ed.buf.line_count();
+    for (const auto& [header, last] : folds)
+        if (header < last && last < lines) d.folds.add(d.ed.buf, header, last);
+    fold_listen(d);
+    dirty_ = true;
+}
+
 // Every fold the whole file has closed (the tree's), or every one opened.
 void App::fold_all(bool close) {
     Doc& d = *pane_->doc;

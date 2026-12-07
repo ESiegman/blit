@@ -123,7 +123,7 @@ def test_what_is_kept_and_when(t):
     )
 
 
-START = "start >n:New file p:New project… o:Open a file… f:Go to file s:Search in files d:Open a folder… r:Connect to a server… c:Settings q:Quit "
+START = "start n:New file >p:New project… o:Open a file… f:Go to file s:Search in files d:Open a folder… r:Connect to a server… c:Settings q:Quit "
 
 
 def test_brought_back(t):
@@ -348,3 +348,29 @@ def test_unsaved_snapshots(t):
     # Quitting, the changes not saved ("Don't Save"): none kept.
     run(t, "frame;quit", W)
     t.check("quit with Don't Save: no snapshot kept, none named", [os.path.exists(session_of(t, W) + ".unsaved"), "snap\t" in open(session_of(t, W)).read()], [False, False])
+
+
+def test_folds_and_terminals(t):
+    # Each file's folds that are closed are kept (by their lines), and the
+    # terminals open, as the folder each shell was in: brought back with the
+    # session, a shell in each, in the split along the bottom, the keyboard
+    # left in the file. (key:space before typing in the terminal: see
+    # tests/drive/term.py's test_the_terminals_split.)
+    setup(t)
+    W = t.path("work")
+    t.write("work/f.py", "def f():\n    a = 1\n    return a\n\n\ndef g():\n    return 2\n")
+    t.write("work/sub/x.txt", "x\n")
+    fold = "command:Fold the block at the cursor"
+    run(t, "folder:{W};open:{W}/f.py;frame;{f};key:Down;key:Down;key:Down;{f};frame;term;frame;termwait:$;text:cd sub;key:Return;termwait:$;wait:200;quit".format(W=W, f=fold))
+    got = [l for l in kept_lines(t, W) if l.startswith("fold\t") or l.startswith("term\t")]
+    check(t, "kept: the folds closed, the terminal's folder", " ;; ".join(got), "fold\t0-2,5-6\t~/work/f.py ;; term\t~/work/sub")
+    check(t, "brought back: the folds", run(t, "frame;folddump", W).split(" ;; ")[-1], "folds 1-3 6-7 | rows 1 4 5 6 8")
+    # (The folder said from the test's own folder down: a Mac's temporary
+    # folder is too long for the terminal's line.)
+    pwd = "echo ${PWD#*%s/}" % os.path.basename(t.dir)
+    check(
+        t,
+        "and a shell in the folder it was in, the keyboard in the file",
+        run(t, "frame;dump;key:ctrl+`;frame;termwait:$;key:space;text:%s;key:Return;termwait:sub;termlast:$;termdump" % pwd, W),
+        "V(>[f.py*] / [Terminal*])0.70 ;; %s|$ %s|work/sub|$ @3,2 4x61" % ("\u2303` back to the file" if t.mac else "Ctrl+` back to the file", pwd),
+    )
