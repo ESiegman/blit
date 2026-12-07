@@ -1249,7 +1249,7 @@ def test_connecting_under_reset(t):
     setup(t, "esp")
     board(t, "{%s}" % V2)
     got = flash(t, "openocd-connect-fail", F + ";buildwait")
-    t.check("the failure: connecting under reset offered", grep(got, "^blit: .*under reset"), "blit: The probe could not connect to the chip: \"Flash the board, connecting under reset\" (\\hu) holds it in reset while connecting; a locked chip: Board actions…")
+    t.check("the failure: connecting under reset offered", grep(got, "^blit: .*under reset"), "blit: The probe could not connect to the chip: \"Flash the board, connecting under reset\" (\\hU) holds it in reset while connecting; a locked chip: Board actions…")
     cases = (
         ("openocd", "openocd", "openocd -f interface/stlink.cfg -c 'adapter serial 6068C3BF286068C3BF286068C3BF28' -f target/stm32h7x.cfg -c 'reset_config srst_only srst_nogate connect_assert_srst' -c 'program build/fw.elf verify reset exit'"),
         ("probe-rs", "probe-rs", "probe-rs download --chip STM32H743XIHx --probe 0483:3748:6068C3BF286068C3BF286068C3BF28 --non-interactive --connect-under-reset --verify --reset build/fw.elf"),

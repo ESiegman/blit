@@ -6911,7 +6911,7 @@ sleeps in a low-power mode, or faults as soon as it starts leaves the
 probe nothing to connect to: the tool says so (`unable to connect to the
 target`, `Error: init mode failed`, `No STM32 target found`,
 `DP initialisation failed`). When a flash fails that way, blit says that
-**Flash the board, connecting under reset** (`\hu`) holds the chip in
+**Flash the board, connecting under reset** (`\hU`) holds the chip in
 reset while the probe connects, so that none of the firmware has run.
 That command flashes the whole image once, through the board's tool's own
 words for it: OpenOCD `reset_config srst_only srst_nogate

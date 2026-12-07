@@ -548,7 +548,7 @@ void App::flash_ended(u64 doc, bool well) {
     if (!well) {
         const std::string out = build_dump("text");
         if (flash_connect_failed(out))
-            notify("The probe could not connect to the chip: \"Flash the board, connecting under reset\" (\\hu) holds it in reset while connecting; a locked chip: Board actions\xE2\x80\xA6", 1);
+            notify("The probe could not connect to the chip: \"Flash the board, connecting under reset\" (\\hU) holds it in reset while connecting; a locked chip: Board actions\xE2\x80\xA6", 1);
 #ifdef __linux__
         // (The probe's device not this user's to open: udev's rules, or a group.)
         else if (out.find("LIBUSB_ERROR_ACCESS") != std::string::npos || out.find("insufficient permissions") != std::string::npos ||
