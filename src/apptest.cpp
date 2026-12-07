@@ -33,6 +33,7 @@
 #include "cmakeproj.hpp"
 #include "formal.hpp"
 #include "look.hpp"
+#include "matlabsession.hpp"
 #include "missing.hpp"
 #include "projenv.hpp"
 #include "remote.hpp"
@@ -923,6 +924,7 @@ void App::test_take(std::vector<std::string> texts) {
                     t.result = o.result;
                     t.message = o.message;
                     t.details = o.details;
+                    t.detail = o.detail;
                     t.seconds = o.seconds;
                     passed += o.result == TestCase::kPassed;
                     failed += o.result == TestCase::kFailed;
@@ -1457,6 +1459,7 @@ u32 App::test_take_outcomes(const std::vector<TestOutcome>& outcomes) {
             if (outcome_is(o, t)) {
                 t.result = o.result;
                 t.message = o.message;
+                t.detail = o.detail;
                 t.seconds = o.seconds;
                 ++known;
                 break;
@@ -1700,8 +1703,14 @@ bool App::test_panel_key(const SDL_KeyboardEvent& k) {
         case SDLK_W:
             if (u.sel < n && u.rows[u.sel].test >= 0) test_waves(static_cast<size_t>(u.rows[u.sel].test));
             break;
-        case SDLK_V:  // (its failure: the values compared, as a diff)
-            if (u.sel < n && u.rows[u.sel].test >= 0) test_failure_show(static_cast<size_t>(u.rows[u.sel].test));
+        case SDLK_V:  // (its failure: matlab.unittest's Actual and Expected and their differences; else the values compared, as a diff)
+            if (u.sel < n && u.rows[u.sel].test >= 0) {
+                const size_t i = static_cast<size_t>(u.rows[u.sel].test);
+                const TestCase& t = u.tests[i];
+                MatlabDiff md;
+                if (t.result == TestCase::kFailed && matlab_test_diff(t.detail.empty() ? t.message : t.detail, &md)) matlab_test_diff_show(t.name, t.detail.empty() ? t.message : t.detail);
+                else test_failure_show(i);
+            }
             break;
         case SDLK_U: test_until_fails(); break;
         default: return false;

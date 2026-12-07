@@ -238,6 +238,10 @@ std::vector<TestOutcome> parse_junit(std::string_view xml) {
                         o.details += (o.details.empty() ? "" : "\n") + unescape(text.substr(0, 65536 - o.details.size()));
                     }
                 o.message = attribute(body.substr(f, fc == std::string_view::npos ? std::string_view::npos : fc - f), "message");
+                if (fc != std::string_view::npos && body[fc - 1] != '/') {  // (its text: what matlab.unittest's diagnostics say, whole)
+                    const std::string_view rest = body.substr(fc + 1);
+                    o.detail = unescape(rest.substr(0, std::min(rest.find("</"), rest.size())));
+                }
                 // (pytest's for a module it could not collect says only that:
                 // why is the last of the "E   " lines its text ends with.)
                 if (o.message == "collection failure")
