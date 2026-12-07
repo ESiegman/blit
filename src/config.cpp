@@ -731,6 +731,12 @@ struct Parser {
             return;
         }
         if (key == "hdl.filelist") return text(key, v, &c.hdl_filelist);
+        if (key == "fpga.warm_build") {
+            std::string w;
+            if (!as_string(v, &w) || (w != "auto" && w != "always" && w != "never")) return warn(std::string(key) + " should be \"auto\", \"always\" or \"never\"");
+            c.fpga_warm_build = w;
+            return;
+        }
         if (key == "gpu.arch") return text(key, v, &c.gpu_arch);
         if (key == "gpu.status") {
             if (!as_bool(v, &c.gpu_status)) warn("gpu.status should be true or false");
@@ -1352,6 +1358,7 @@ const Getter kGetters[] = {
     BLIT_GET("matlab.release", str(c.matlab_release)),
     BLIT_GET("python.activate", flag(c.python_activate)),
     BLIT_GET("hdl.filelist", str(c.hdl_filelist)),
+    BLIT_GET("fpga.warm_build", str(c.fpga_warm_build)),
     BLIT_GET("gpu.arch", str(c.gpu_arch)),
     BLIT_GET("gpu.status", flag(c.gpu_status)),
     BLIT_GET("panel.open", flag(c.panel_open)),

@@ -3875,6 +3875,8 @@ private:
     void tcl_end();
     bool tcl_busy() const;
     std::string tcl_dump() const;
+    bool tcl_warm(const std::string& dir, const std::string& command, std::vector<std::string>* path_before, std::vector<std::string>* env);
+    void tcl_warm_take();
     // The Pins tab (apppins.cpp, pins.hpp): the top's ports and what the
     // constraint files set for them, the checks, the package's balls.
     struct PinsUi;

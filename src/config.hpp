@@ -250,6 +250,7 @@ struct Config {
     u32 serial_baud = 115200;        // a serial port's speed when its board says none (appserial.cpp)
     std::string serial_line_end = "cr";  // what Return sends to a serial port: "cr", "lf" or "crlf"
     std::string rtt_line_end = "lf";     // and to an RTT channel's down-channel (apprtt.cpp)
+    std::string fpga_warm_build = "auto";  // a Vivado build in the Tcl console's warm session: "auto" (when one is running), "always" (one started), "never"
     std::string hdl_filelist;        // the design's file list, by name or path in the working folder ("": files.f, rtl.f, ... found there)
     std::string gpu_arch;            // the GPU architecture the ISA tab compiles for ("gfx942"; "": the compile command's first, else the machine's own)
     bool gpu_status = false;         // the GPU's use in the status bar, while something of this session runs on it

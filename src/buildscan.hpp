@@ -265,6 +265,7 @@ public:
         std::vector<std::string> done;   // the stages done, in order ("Erase")
         std::string stage;               // the one under way ("Program"); empty: none
         i32 percent = -1;                // of it; -1: not said
+        std::string step;                // a build's step within it, where the tool names one ("Global Placement")
         u64 bytes = 0, total = 0;        // done, and in all, where the tool says (0: not said)
         bool failed = false;             // (its problem is among found())
         bool left = false;               // the board was told to run what was written, and went: the tool's exit code after is no failure
@@ -291,6 +292,8 @@ private:
     bool line_new_ = false;  // (the line has changed since it was last looked at)
     bool screen_row_ = false;  // (a row of the terminal's being read: screen)
     bool prog_verified_ = false, prog_unchanged_ = false, prog_flash_ = false, prog_wrote_ = false;
+    bool prog_build_ = false;  // (a build's stage has begun: Vivado's synth_design and the rest)
+    int prog_steps_ = 0;       // (synthesis's steps begun)
     u64 prog_bytes_ = 0;  // written, as the tool says
     double prog_seconds_ = -1, prog_took_ = -1, prog_start_ = 0;  // the writing's time and the run's, as the tool says; when its first line came
     double made_ = 0;  // (when the run began: its time, where its lines all came at once)

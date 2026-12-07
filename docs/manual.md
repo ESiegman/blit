@@ -5592,6 +5592,35 @@ code -5)`). Whose output it is
 comes from the task's command (or the command make echoes), and from the
 tool's own first lines.
 
+A Vivado build (batch or Tcl mode, `synth_design` to `write_bitstream`)
+shows its stages the same way: `Synth`, `Opt`, `Place`, `Phys opt`,
+`Route` and `Bitstream`, each begun at its `Command: ...` line and done at
+its "completed successfully". The percent is the step under way among
+the stage's (synthesis's `Start ...` steps, about 19; the other commands'
+`Phase N ...`, Place's 5, Route's about 10), and the task's row has that
+step's name after it: `Synth ✓ · Opt ✓ · Place 20% (Global Placement)`.
+A build's `ERROR:` lines are problems at their file and line (the HDL
+tools' reading), not at the program's name.
+
+**Builds in the Tcl console's Vivado.** Vivado takes half a minute or
+more to start. While the [Tcl console](#the-tcl-console) runs Vivado on
+this machine, a task's `vivado -mode batch -source build.tcl` (written
+in the task or run by its Makefile) is sourced in that session, which
+has Vivado loaded already: what it had open is closed first (as a fresh
+Vivado has nothing open), the script is sourced in the task's folder with
+its `-tclargs` as `argv`, and the session goes back to its folder after.
+The build's log comes in the task's terminal as it is printed (its first
+line says the session builds it), with its progress, problems and results
+as for any build, and an error in the script fails the task (exit 1). The
+console says that a task's build is running in it; while one does, what
+is typed there waits behind it. The task's command finds Vivado through a
+stand-in `vivado` that blit puts first on its PATH: anything other than
+a batch run with `-source` is the real vivado's, as is a build the session
+does not take within five seconds. `blit.opt.fpga.warm_build` says when:
+`"auto"` (the default) while a Vivado session runs, `"always"` also
+starting one for a task whose command or Makefile names `vivado`, and
+`"never"`. A task on another machine always runs its own Vivado.
+
 Under **CMake** the tab has two rows of its own. **Build type**: Enter goes
 from the project's own (what the build folder was configured with) to
 Debug, Release, RelWithDebInfo, MinSizeRel and round. **Target**: Enter
@@ -9674,6 +9703,10 @@ and on which machine. Its tab is in the terminals' split:
 cursor's line, the cursor then going to the next) as one command; with no
 session yet, it asks which tool, starts it, and sends them. **End the Tcl
 session** ends it (its input closed, then ended if it lingers).
+
+While Vivado's session runs, a task's Vivado build is run in it rather than
+in a fresh Vivado (see [Building](#building): builds in the Tcl console's
+Vivado).
 
 ## The Timing tab
 
