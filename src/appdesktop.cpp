@@ -291,7 +291,11 @@ struct Asked {
 // one (the tests: zenity, a stand-in on PATH).
 bool App::native_dialog(int mode) {
     if (!cfg_.native_dialogs) return false;
+#if defined(__APPLE__)
+    if (!win_) return false;  // (SDL_FILE_DIALOG_DRIVER names a Unix desktop's way: the Mac has only its own panel)
+#else
     if (!win_ && !SDL_GetHint(SDL_HINT_FILE_DIALOG_DRIVER)) return false;
+#endif
     if (!desktop_) desktop_ = std::make_shared<DesktopUi>();
     // (Where it starts: the file in front's folder, else the folder worked in.)
     std::string start;
