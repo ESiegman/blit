@@ -2670,7 +2670,7 @@ void Debugger::debug_mix_snap() {
             if (r.success)
                 for (json::Value f : r.body()["stackFrames"]) {
                     const bool own = f["source"]["sourceReference"].integer() == 0;
-                    v.native_snap.push_back({f["id"].integer(), std::string(f["name"].str()), own ? v.here(f["source"]["path"].str()) : std::string(), static_cast<u32>(f["line"].integer()), 0});
+                    v.native_snap.push_back({f["id"].integer(), std::string(f["name"].str()), own ? v.here(f["source"]["path"].str()) : std::string(), static_cast<u32>(f["line"].integer()), 0, {}});
                 }
             v.native_snap_of = v.snap_of;
             go_on();
@@ -2726,7 +2726,7 @@ void Debugger::debug_mix_sync() {
                     for (const json::Value f : t["frames"]) {
                         const std::string_view file = f["filename"].str();
                         const bool real = !file.empty() && file.front() == '/';
-                        frames.push_back({0, std::string(f["name"].str()), real ? p->here(file) : std::string(), static_cast<u32>(std::max<i64>(0, f["line"].integer())), 0});
+                        frames.push_back({0, std::string(f["name"].str()), real ? p->here(file) : std::string(), static_cast<u32>(std::max<i64>(0, f["line"].integer())), 0, {}});
                     }
                     p->py_snap[t["os_thread_id"].integer()] = std::move(frames);
                 }
