@@ -274,6 +274,7 @@ void App::build_read_choose() {
 }
 
 void App::build_read(const std::string& given) { buildui_->builds.build_read(is_remote(given) ? given : full_path(given)); }
+void App::build_given(const std::string& name, const std::string& kind, std::vector<BuildProblem> found) { buildui_->builds.build_given(name, kind, std::move(found)); }
 
 // The build's problems in the text of the split with the keyboard (the
 // document in front, if it is a file's), as the language server's are.

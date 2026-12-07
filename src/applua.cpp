@@ -482,6 +482,28 @@ std::map<std::string, std::vector<std::string>> App::script_gpu_engines(const st
     return out;
 }
 
+// init.lua's blit.gpu.insns: the ISA tab's words of your own for the
+// instructions whose names start with each key (the longest that does).
+std::string App::script_gpu_insn(const std::string& mnemonic) {
+    if (!script_ || !script_->L) return {};
+    lua_State* const L = script_->L;
+    const int top = lua_gettop(L);
+    std::string best, said;
+    lua_rawgeti(L, LUA_REGISTRYINDEX, script_->api);
+    if (lua_getfield(L, -1, "gpu") == LUA_TTABLE && lua_getfield(L, -1, "insns") == LUA_TTABLE) {
+        lua_pushnil(L);
+        while (lua_next(L, -2)) {
+            if (lua_type(L, -2) == LUA_TSTRING && lua_type(L, -1) == LUA_TSTRING) {
+                const std::string key(script::str_at(L, -2));
+                if (!key.empty() && mnemonic.starts_with(key) && key.size() > best.size()) best = key, said = std::string(script::str_at(L, -1));
+            }
+            lua_pop(L, 1);
+        }
+    }
+    lua_settop(L, top);
+    return said;
+}
+
 // blit[table][name] on the stack, if it is a function (as script_api).
 bool App::script_lib(const char* table, const char* name) {
     lua_State* L = script_->L;

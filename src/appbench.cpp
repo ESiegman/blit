@@ -1669,6 +1669,17 @@ void App::run_script(const char* script) {
                 if (const size_t bar = text.find("\xE2\x94\x82 "); bar != std::string::npos) text = text.substr(bar + 4);
                 std::fprintf(stderr, "%s\n", text.c_str());
             }
+        } else if (verb == "isanote") {  // the note beside the front ISA tab's cursor line (its instruction's doc), or "none"
+            std::string note;
+            if (Doc* d = pane_->doc; d && d->asmv) {
+                const u64 l = d->ed.buf.line_of(d->ed.cursor()), at = d->ed.buf.line_start(l);
+                note = isa_insn_note(d->ed.buf.text(at, d->ed.line_end(l) - at));
+            }
+            std::fprintf(stderr, "%s\n", note.empty() ? "none" : note.c_str());
+        } else if (verb == "gpukitdump") {  // gpukitdump:choices|clangd|sweep, the GPU tools' state (appgpukit.cpp)
+            std::fprintf(stderr, "%s\n", gpukit_dump(arg).c_str());
+        } else if (verb == "sweepwait") {  // until the sweep has ended (60 s at most)
+            settle_until([&] { return gpukit_dump("sweep") != "running"; }, 60'000);
         } else if (verb == "isalabels") {  // the front file's kernels' resource labels, "line: label" each
             std::fprintf(stderr, "%s\n", isa_labels_dump().c_str());
         } else if (verb == "isaprogram") {  // isaprogram:PATH[@ARCH], "Show a program's GPU code" on it

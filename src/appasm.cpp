@@ -264,7 +264,7 @@ void App::asm_run(Doc& d, bool found, std::vector<std::string> argv, std::string
     }
     t.gpu = t.kind == AsmKind::kAssembly && hip_command(argv, far ? there : t.path);  // (a HIP file preprocessed: as C++ is)
     if (t.gpu) {
-        const std::string want = t.arch.empty() ? cfg_.gpu_arch : t.arch;
+        const std::string want = !t.arch.empty() ? t.arch : !cfg_.gpu_arch.empty() ? cfg_.gpu_arch : gpu_project_arch();  // (the project's first architecture, where blit.opt.gpu.arch names none)
         hip_device_command(&argv, want, &t.archs, &t.arch);
         argv = with_rocm_path(std::move(argv));
         d.title = "ISA: " + t.path.substr(t.path.find_last_of('/') + 1) + " (" + t.arch + ")";

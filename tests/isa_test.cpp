@@ -7,12 +7,22 @@
 //   blit_isa_test device WORDS...     a compile command made device-only (gpu.arch from $ARCH)
 //   blit_isa_test samples FILE        rocprofv3's PC samples by instruction
 //   blit_isa_test kinds MNEMONIC...   each instruction's kind
+//   blit_isa_test insndoc MNEMONIC... each instruction's doc (gpukit.hpp), "-" for none
+//   blit_isa_test isanorm FILE [KERNEL]  an ISA's text with its registers and labels numbered afresh
+//   blit_isa_test occupancy LINE      the occupancy calculator's answer to a line
+//   blit_isa_test rocminfo FILE       rocminfo's GPU agents
+//   blit_isa_test installs FILE       the ROCm installs script's output read
+//   blit_isa_test gpuvars ROCM ARCHS GPUS  the variables blit sets for a project
+//   blit_isa_test hippass DB PASS ARCH  a database made to compile HIP's host or device code alone
+//   blit_isa_test portlint FILE       the CUDA-isms in a file
+//   blit_isa_test sweep LINE [OUTPUT PATTERN]  a sweep's points and commands (and a metric read)
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
 #include <vector>
 
+#include "gpukit.hpp"
 #include "gpusample.hpp"
 #include "gpuwaves.hpp"
 #include "isa.hpp"
@@ -141,6 +151,78 @@ int main(int argc, char** argv) {
         for (const GpuDumpWave& w : read_debug_agent_dump(slurp(argv[2])))
             std::printf("%s pc %s kernel %s reason %s at %s:%u exec %s lines %zu\n", w.name.c_str(), w.pc.c_str(), w.kernel.c_str(), w.reason.c_str(), w.file.c_str(), w.line, w.exec.c_str(),
                         static_cast<size_t>(std::count(w.text.begin(), w.text.end(), '\n')));
+    } else if (what == "insndoc") {
+        for (int i = 2; i < argc; ++i) {
+            const std::string d = insn_doc(argv[i]);
+            std::printf("%s: %s\n", argv[i], d.empty() ? "-" : d.c_str());
+        }
+    } else if (what == "isanorm") {
+        const std::string text = slurp(argv[2]);
+        if (argc > 3) std::printf("%s", isa_normalized(isa_function_text(text, argv[3])).c_str());
+        else std::printf("%s", isa_normalized(text).c_str());
+    } else if (what == "functions") {
+        for (const std::string& f : isa_functions(slurp(argv[2]))) std::printf("%s\n", f.c_str());
+    } else if (what == "occupancy") {
+        OccupancyAsk q;
+        std::string why;
+        if (!read_occupancy_ask(argv[2], &q, &why)) return std::printf("no: %s\n", why.c_str()), 1;
+        const GpuArch& a = *gpu_arch(q.arch);
+        const Occupancy o = occupancy(a, q.vgprs, q.agprs, q.sgprs, q.lds, q.group, q.wave);
+        std::printf("%s | fits %d | %.4g waves/SIMD | %d groups | limit %s | vgpr %d sgpr %d lds %d waves %d\n", occupancy_ask_text(q).c_str(), o.fits, o.waves_simd, o.groups, o.limit.c_str(), o.by_vgpr,
+                    o.by_sgpr, o.by_lds, o.by_waves);
+        if (argc > 3) std::printf("%s", occupancy_text(a, q.vgprs, q.agprs, q.sgprs, q.lds, q.group, q.wave).c_str());
+    } else if (what == "rocminfo") {
+        for (const RocmAgent& a : read_rocminfo(slurp(argv[2])))
+            std::printf("%s | %s | cus %d simds %d mhz %d wave %d waves/cu %d lds %d KB group %d\n", a.name.c_str(), a.marketing.c_str(), a.cus, a.simds, a.mhz, a.wave, a.max_waves_cu, a.lds_kb, a.group_max);
+    } else if (what == "installs") {
+        for (const RocmInstall& r : read_rocm_installs(slurp(argv[2]))) std::printf("%s | %s | %s\n", r.path.c_str(), r.version.c_str(), r.real.c_str());
+    } else if (what == "gpuvars") {
+        for (const std::string& v : gpu_project_vars(argv[2], argv[3], argv[4])) std::printf("%s\n", v.c_str());
+    } else if (what == "hippass") {
+        std::printf("%s", hip_db_with_pass(slurp(argv[2]), argv[3], argc > 4 ? argv[4] : "").c_str());
+        std::string archs;
+        for (const std::string& a : db_offload_archs(slurp(argv[2]))) archs += " " + a;
+        std::printf("archs:%s\n", archs.c_str());
+    } else if (what == "portlint") {
+        for (const PortHit& h : cuda_port_lint(slurp(argv[2]))) std::printf("%u:%u %s %s\n", h.line, h.col, h.code.c_str(), h.message.c_str());
+    } else if (what == "sweep") {
+        Sweep sw;
+        std::string why;
+        if (!read_sweep(argv[2], &sw, &why)) return std::printf("no: %s\n", why.c_str()), 1;
+        for (const auto& pt : sweep_points(sw)) {
+            std::string p;
+            for (const std::string& v : pt) p += (p.empty() ? "" : ",") + v;
+            std::printf("%s | %s\n", p.c_str(), sweep_command(sw, pt).c_str());
+        }
+        if (argc > 4) std::printf("metric: %s\n", sweep_metric(slurp(argv[3]), argv[4]).c_str());
+    } else if (what == "lanegrid") {  // (lanegrid EXPRS FILE: a line a lane, "lane A|I pos v1|v2...")
+        std::vector<LaneRow> rows;
+        const std::string text = slurp(argv[3]);
+        for (size_t at = 0; at < text.size();) {
+            size_t nl = text.find('\n', at);
+            if (nl == std::string::npos) nl = text.size();
+            const std::string l = text.substr(at, nl - at);
+            at = nl + 1;
+            LaneRow r;
+            char st[4] = {}, pos[64] = {};
+            int used = 0;
+            if (std::sscanf(l.c_str(), "%d %3s %63s %n", &r.lane, st, pos, &used) < 3) continue;
+            r.active = st[0] == 'A';
+            r.pos = pos;
+            for (std::string v = l.substr(static_cast<size_t>(used)); !v.empty();) {
+                const size_t bar = v.find('|');
+                r.values.push_back(gdb_value(v.substr(0, bar)));
+                v = bar == std::string::npos ? std::string() : v.substr(bar + 1);
+            }
+            rows.push_back(std::move(r));
+        }
+        std::vector<std::vector<std::pair<u32, u32>>> odd;
+        const std::vector<std::string> lines = lane_grid(lane_exprs(argv[2]), rows, &odd);
+        for (size_t i = 0; i < lines.size(); ++i) {
+            std::string marks;
+            for (const auto& [a, b] : odd[i]) marks += " <" + lines[i].substr(a, b - a) + ">";
+            std::printf("%s%s\n", lines[i].c_str(), marks.c_str());
+        }
     } else if (what == "kinds") {
         for (int i = 2; i < argc; ++i) std::printf("%s %s\n", argv[i], insn_kind_name(insn_kind(argv[i])));
     } else {

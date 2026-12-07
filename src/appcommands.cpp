@@ -526,6 +526,18 @@ void App::commands_create() {
     own("Run the static analyzer on the project", {}, [this] { analyze(true); });
     own("Read the optimisation remarks\xE2\x80\xA6", {}, [this] { remarks_pick(); });
     own("Show a program's GPU code (ISA)\xE2\x80\xA6", {}, [this] { isa_binary_pick(); });
+    own("Compare the ISA with its build before", {}, [this] { isa_compare_before(); });
+    own("Compare two kernels of the ISA\xE2\x80\xA6", {}, [this] { isa_compare_kernels(); });
+    own("Work out a kernel's occupancy\xE2\x80\xA6", {}, [this] { isa_occupancy(); });
+    own("Show the GPU architectures' figures", {}, [this] { gpu_specs(); });
+    own("Choose the project's ROCm\xE2\x80\xA6", {}, [this] { gpu_rocm_choose(); });
+    own("Choose the GPU architectures to build for\xE2\x80\xA6", {}, [this] { gpu_archs_choose(); });
+    own("Choose the GPUs the runs see\xE2\x80\xA6", {}, [this] { gpu_devices_choose(); });
+    own("Switch clangd between the host's and the GPU's view of HIP files", {}, [this] { gpu_hip_pass_toggle(); });
+    own("Port the file from CUDA (hipify, shown first)", {}, [this] { hipify_preview(); });
+    own("Look for CUDA's assumptions in the file (porting lint)", {}, [this] { port_lint(); });
+    own("Sweep a command over parameters\xE2\x80\xA6", {}, [this] { sweep_ask(); });
+    own("Stop the sweep", {}, [this] { sweep_stop(); });
     // Terminals: in the split along the bottom.
     own("Show or hide the terminal", {key(SDLK_GRAVE, ctl)}, [this] { term_toggle(); });
     own("New terminal", {key(SDLK_GRAVE, ctl | kS)}, [this] { term_new(); });
@@ -737,6 +749,7 @@ void App::commands_create() {
     own("Show the debugger's log", {}, [this] { debug_log_open(); });
     own("Show the GPU's waves", {}, [this] { debug_waves_open(); });
     own("Show the GPU's vector registers", {}, [this] { debug_vregs_open(); });
+    own("Show a value in each GPU lane\xE2\x80\xA6", {}, [this] { debug_lanevals_open(); });
     own("Show the GPU's dispatches", {}, [this] { debug_disp_open(); });
     own("Open a GPU dump\xE2\x80\xA6", {}, [this] { gpu_dump_pick(); });
     own("Dump the GPU's waves", {}, [this] { gpu_dump_waves(); });

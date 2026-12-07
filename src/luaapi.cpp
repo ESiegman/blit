@@ -644,9 +644,13 @@ struct ScriptApi {
         lua_setfield(L, -2, "g");
         // blit.gpu.engines[host] (data only): the GPU's tools on that machine
         // ("here": this one), each the words its command starts with.
+        // blit.gpu.insns[prefix] (data only): words of your own for the ISA
+        // tab's instructions whose names start so (yours before blit's).
         lua_newtable(L);
         lua_newtable(L);
         lua_setfield(L, -2, "engines");
+        lua_newtable(L);
+        lua_setfield(L, -2, "insns");
         lua_setfield(L, -2, "gpu");
         // What is easier said in Lua: a panel's menu, the plugins' picker.
         if (luaL_loadbufferx(L, kPrelude, std::strlen(kPrelude), "=blit", "t") == LUA_OK) {
@@ -3496,7 +3500,7 @@ std::string lua_meta_text() {
     write("");
     // The functions: blit.X, and the tables of them (blit.ui.X and the rest).
     out += "---@class blit\n---@field opt blit.opt The settings (Settings shows each, with what it does)\n---@field g table Your own values, kept while blit runs\n"
-           "---@field gpu { engines: table<string, string[]> }\n";
+           "---@field gpu { engines: table<string, string[]>, insns: table<string, string> }\n";
     const std::pair<const char*, const luaL_Reg*> tables[] = {{"ui", script::kUi}, {"fs", script::kFs}, {"build", script::kBuild}, {"project", script::kProject}, {"tests", script::kTests}};
     for (const auto& [name, funcs] : tables) out += std::string("---@field ") + name + " blit." + name + "\n";
     for (const luaL_Reg* r = script::kTop; r->name; ++r)

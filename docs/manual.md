@@ -4432,6 +4432,22 @@ header, instantiating which template, which optimisation pass) as the
 flame graph; and ninja's `.ninja_log` as another, its steps (compiles,
 archives, links) on lanes as they ran at once.
 
+**Sweeping parameters.** "Sweep a command over parameters…" runs a
+command over a grid of values, for the work-group size or the problem
+size that runs fastest: the grid and the command typed as
+`BLOCK=64,128,256 N=1000..100000*10 : ./bench -n {N}` (each parameter a
+name and its values, a range as `1..8` or `1..8+2` counting, `64..1024*2`
+doubling; `{NAME}` in the command its value, and each also in the run's
+environment as `$NAME`), then a [Lua pattern](https://www.lua.org/manual/5.4/manual.html#6.4.1)
+for a number to read from each run's output (`GB/s: ([%d.]+)`, its last
+line that has it; empty for the time alone). Each point runs in turn, in
+the project's folder on its machine with the project's environment, and
+a *Sweep* tab shows each as it ends: its values, its time, the number
+read and how it exited, the fastest in the accent. At the end the table
+is written as CSV in the project's `.blit/sweeps` (another machine's in
+blit's cache) and opened as a table, where `p` plots a column against
+the rows. "Stop the sweep" stops it after the run going.
+
 **Tracy.** "Capture with Tracy…" asks how many seconds, runs
 `tracy-capture` against a program built with Tracy on this machine, and
 opens the capture.
@@ -5198,8 +5214,28 @@ same. While it is stopped in a wave, the status bar says which, and its
 lane: `wave (3,0,0)/1 lane 5`. *Show memory at…* reads a GPU address
 space too, written as rocgdb writes one (`local#0x10` for the work-group's
 LDS, `private_lane#0x0` for the lane's scratch, `private_wave#`), at the
-current wave and lane; a pointer rocgdb prints in one opens there. A
-program on another machine (`ssh://host/...`) is
+current wave and lane; a pointer rocgdb prints in one opens there.
+"Show the GPU's waves" lists them in a tab of their own, grouped by
+dispatch, kernel and place (file and line) with how many are at each, the
+one that stopped first, and under the heading the current wave's lanes as
+a row of cells, lit where its exec mask has the lane; Enter on a wave
+makes it the current thread, Enter on a lane's cell the current lane (its
+variables then that work-item's), and `/` keeps only the waves whose
+work-group has what is typed. "Show the GPU's vector registers" shows the
+current wave's `v` registers as rows and its lanes as columns (`f` as
+floats, `x` hex again), the lanes exec leaves out muted. "Show the GPU's
+dispatches" lists rocgdb's dispatches, agents and queues.
+
+**A value in each lane.** "Show a value in each GPU lane…" asks for
+expressions (`i; a[i]; acc`, `;` between them) and prints each for every
+active lane of the current wave, in a *GPU lanes* tab: a lane a line,
+with its work-item (`[5,0,0]`, from rocgdb's `info lanes`) and its
+values, a value that differs from what most lanes have in the accent, so
+that the lane that went its own way stands out, and the lanes the exec
+mask leaves out muted, with no value. Each lane is chosen in turn
+(rocgdb's `lane N`) and the expressions printed there, then the lane it
+was on chosen again; at each stop while the tab is open it is asked
+again. Enter on a lane makes it the current lane. A program on another machine (`ssh://host/...`) is
 debugged there, with that machine's debugger, its source opened from
 there; F5 waits for nothing there: the Debug tab says *Starting on host…*,
 and F5 again (or Shift+F5) calls it off. Stopping never waits for the
@@ -5706,6 +5742,151 @@ preprocessed beside it" opens what the preprocessor makes of it (`-E`, the
 same command), linked to the file line by line as the assembly is, by its
 line markers, which are taken out.
 
+### The ISA beside a HIP file
+
+"Show the assembly beside the file" on a HIP file (a `.hip` file, or one
+whose command compiles HIP: `-x hip`, an `--offload-arch`, hipcc or
+amdclang++ as its compiler) opens its **ISA tab**: the GPU's code alone,
+for one architecture, named in the tab's title (`ISA: kernels.hip
+(gfx90a)`). The file's command is made device-only for it
+(`--cuda-device-only --offload-arch=gfx90a -S -g`, its `-fgpu-rdc` left
+out) with clang's resource remarks asked for
+(`-Rpass-analysis=kernel-resource-usage`); hipcc is looked for in ROCm's
+folders too (`$ROCM_PATH/bin`, `/opt/rocm/bin`). The architecture is
+`blit.opt.gpu.arch` in init.lua where it names one, else the first of
+those chosen to build for (below), else the command's first; a command
+that names none is compiled for `native`, clang's own look at the
+machine's GPU, and on a machine with none the tab says so and what to
+set. As with the assembly, it is made again each time the file is saved,
+and its lines and the file's are linked both ways.
+
+"Show a program's GPU code (ISA)…" does the same for a built program (or
+a code object, or a library), on the machine it is on: its code objects
+listed (`clang-offload-bundler --list`, or the `.hip_fatbin` section's
+bundle), the first's (or `blit.opt.gpu.arch`'s) taken out and
+disassembled with its source lines (`llvm-objdump -d -l`), its kernels'
+counts from its AMDGPU metadata (`llvm-readelf --notes`): what actually
+ran, ROCm's LLVM programs found in `/opt/rocm/llvm/bin` when not on the
+PATH.
+
+**Each kernel's registers and memory.** A kernel's heading in the tab has
+its counts after it, and its definition in the HIP file has them as a
+label at the end of its line (the remarks of the device-only compile, or
+of a build whose output has them: a compile given
+`-Rpass-analysis=kernel-resource-usage` prints them, and the build's
+are read when it ends):
+
+```
+_Z5saxpyifPKfPf:   ; VGPR 4 · SGPR 18 · LDS 0 B · scratch 0 · occ 16
+```
+
+- **VGPR**, **AGPR** and **SGPR**: the vector registers (a lane's), the
+  accumulation registers MFMA keeps its results in, and the scalar
+  registers (the wave's) the kernel takes. Each wave is given its VGPRs
+  in steps (8 on gfx90a and later), so 65 costs as much as 72.
+- **LDS**: the bytes of `__shared__` memory a work-group takes.
+- **scratch**: bytes of a lane's private memory in VRAM: what did not fit
+  in registers (an array indexed at run time, a large local, a spill).
+- **spills**: VGPRs and SGPRs spilled (`spills 33v/0s`), each a store and
+  a load to scratch where a register would have done.
+- **occ**: the occupancy the compiler worked out: the waves a SIMD can
+  hold of this kernel, at most 8 (CDNA 2 and 3) or 10 (GCN, CDNA 1) or 16
+  (RDNA). Fewer waves hide less of each other's memory waits.
+
+A kernel that spills or uses scratch has its label in the warning's
+colour, in the tab and in the file: the **spill warning**, the one to
+look at first when a kernel is slower than its arithmetic says. Where
+the counts come from a program's metadata there is no occupancy (the
+metadata does not say it): the occupancy calculator (below) works it out.
+
+**The instructions.** Each instruction is its name and its operands, its
+comment quieter. The line the cursor is on has a note beside it saying
+what its instruction does, in a sentence (`s_waitcnt`: "Waits until few
+enough memory operations are still outstanding…"); **K** says all of it,
+with what its family has to say of its forms (`_dpp`: an operand read
+from another lane). blit has words for the families of CDNA's and RDNA's
+instructions: waits and barriers (`s_waitcnt` and its counters, RDNA 4's
+`s_wait_*`, `s_barrier`), branches and the exec mask (`s_cbranch_execz`,
+`s_and_saveexec`), scalar memory and ALU (`s_load`, `s_mov`, `s_cmp`),
+the vector ALU (`v_add`, `v_fma`, `v_cndmask`, `v_cmp`, `v_cvt`,
+`v_readfirstlane`, `v_mbcnt`, the shifts and bit operations), the
+matrix cores (`v_mfma`, `v_smfmac`, `v_wmma`, `v_accvgpr_*`), LDS
+(`ds_read`, `ds_write`, their RDNA names `ds_load` and `ds_store`, the
+atomics, `ds_bpermute` and `ds_swizzle`), and global, buffer, flat and
+scratch memory (`global_load`, `global_store`, `global_atomic`,
+`buffer_load`, `buffer_store`, `flat_load`, `scratch_load`). An
+instruction of no family it knows gets no note. `blit.gpu.insns` in
+init.lua gives words of your own, by the start of the instructions'
+names (the longest that fits wins, yours before blit's):
+
+```lua
+blit.gpu.insns.v_mfma_f32_32x32x8 = "Our GEMM's inner step: 64 cycles, 4 in flight hide it."
+blit.gpu.insns.s_sleep = "The spin-wait in our queue's back-off."
+```
+
+**Keys in the tab** (in Vim's Normal mode, or any time without it):
+
+- **t** tones each kind of instruction in a colour of its own: the
+  vector ALU, scalar memory, vector memory, LDS, the matrix cores,
+  branches and waits, so that a loop's loads and its waits stand out.
+- **a** compiles it for the next architecture the file's command names
+  (`--offload-arch=gfx90a,gfx942`); for a program, the next of its code
+  objects.
+- **d** compares it with the next architecture's: a tab of the two as a
+  diff, each with its registers numbered afresh (below).
+- **K** what the instruction does, and with a profile of PC samples
+  shown, its stalls.
+- **]s** and **[s** the next and the previous hottest instruction, by PC
+  samples.
+
+**PC samples beside the instructions.** With a profile of GPU PC samples
+open (rocprofv3's, the Profile tab's *GPU PC samples*) or a thread
+trace's instruction statistics (`rocprofv3 --att`), each instruction has
+columns before it: its share of the samples (and a bar of it), how many
+of its samples issued, and the reason most of them stalled
+(`waitcnt`, `arbiter not win`, `ALU dependency`). An instruction with a
+twentieth of them or more is in the warning's colour. K on one says each
+reason's count and how many issued; on a line of no single instruction,
+its source line's instructions together.
+
+**Comparing.** Two builds of a kernel seldom differ in their registers
+alone, and a diff of them as they are is all register names. These
+compare the code with each function's registers numbered in the order
+they are first used (`v12` becomes `v0`, `s[4:5]` becomes `s[0:1]`), its
+local labels likewise, branch offsets and comments left out, so that only
+the instructions that changed are marked:
+
+- "Compare the ISA with its build before": the ISA tab in front against
+  what it was before it was last made (the file saved since, or other
+  options given).
+- "Compare two kernels of the ISA…": two of its kernels chosen, the
+  second against the first (a template's two instances, or a kernel and
+  its rewrite).
+- **d** in the tab: against the next architecture's.
+
+**The occupancy calculator.** "Work out a kernel's occupancy…" asks for a
+line such as `gfx90a vgpr=128 agpr=0 sgpr=40 lds=16k group=256`,
+already filled in with the kernel at the cursor of an ISA tab (or of a
+HIP file with its labels) and its architecture; any of it can be changed
+to ask "what if" (fewer VGPRs, another work-group size, another GPU).
+Its answer, in an *Occupancy* tab: how many waves a SIMD and work-groups
+a CU (a WGP on RDNA) run at once, which resource limits them (VGPRs,
+SGPRs, LDS or the waves themselves), each resource's own limit and what
+it is given (VGPRs in their steps, LDS in blocks of 512 bytes), then the
+most VGPRs that allow each count of waves and the most LDS that allows
+each count of work-groups, the kernel's own place in each marked. The
+limits are those AMD documents for each architecture (and LLVM's AMDGPU
+backend uses): wave64 and 512 registers a lane, VGPRs and AGPRs
+together, from gfx90a on; gfx908's 256 AGPRs apart; RDNA's 1024 or 1536
+VGPRs a lane in wave32 (half that in wave64) with SGPRs that do not
+limit; LDS 64 KB a CU (160 KB on gfx950, 128 KB a WGP on RDNA). "Show the
+GPU architectures' figures" lists each architecture blit knows (gfx906
+to gfx950, gfx1030 to gfx1201) with its family, wave size, SIMDs,
+waves, registers, LDS and the products that have it, and under them
+rocminfo's view of the project machine's GPUs (compute units, clock,
+wave size, waves a CU, LDS, the largest work-group), their architectures
+marked in the list.
+
 "Run the static analyzer on the file" and "…on the project" (every file
 the `compile_commands.json` has) run Clang's (`--analyze`) where the
 compiler is Clang, else GCC's (`-fanalyzer`), in the output terminal: its
@@ -5798,6 +5979,85 @@ again by the next such run): references converted and not, for each file
 and all of them, then by API, by kind and by name, those not converted
 first. What hipify-clang could not convert it says as clang's warnings,
 which are problems at their places as any compiler's are.
+
+"Port the file from CUDA (hipify, shown first)" ports the file in front
+with hipify-perl (else hipify-clang) on its machine, and shows what it
+would make of it as a diff against the file, in a *HIPIFY* tab, before
+anything is changed; in that tab **a** applies it to the file (one change,
+which undo takes back as one) and **w** writes it beside the file as
+`NAME.hip` and opens that. Either way the result is linted. The file must
+be saved first, as hipify reads it from disk.
+
+hipify converts names; it leaves what CUDA's code assumes of the
+hardware, which on AMD's GPUs is wrong without a word: a warp is 32
+lanes, where a CDNA wavefront is 64. "Look for CUDA's assumptions in the
+file (porting lint)" finds them in the file in front, as warnings in the
+Problems tab under *Porting lint*, each with its code:
+
+| code | what | why it is wrong on a wave64 GPU |
+| --- | --- | --- |
+| `warp-32` | `__shfl*(…, 32)` with a width of 32; `WARP_SIZE 32`; `warpSize == 32` | shuffles within each half of the wave; the wave is not 32 |
+| `lane-mask` | `0xffffffff` as a `*_sync` or ballot mask | leaves lanes 32 to 63 out; HIP's masks are 64 bits |
+| `lane-math` | `threadIdx.x % 32`, `& 31`, `/ 32`, `>> 5` | the lane and the warp's number for a warp of 32 (`% warpSize`, `__lane_id()`) |
+| `mask-32bit` | `unsigned int m = __activemask()` (or `__ballot`) | the mask is 64 bits: its top half is lost |
+| `popc-32` | `__popc` or `__ffs` of a mask | count 32 bits of it (`__popcll`, `__ffsll`) |
+| `compute-capability` | `prop.major`, `prop.minor` | the GPU's own version (9.0 for gfx90a), not a CUDA compute capability (`gcnArchName`) |
+| `cuda-arch` | `__CUDA_ARCH__ >= 700` | not defined for AMD's GPUs: the branch is left out (`__HIP_DEVICE_COMPILE__`) |
+
+Comments are left out; each kind is said once a line.
+
+### The project's ROCm and GPUs
+
+blit keeps a few GPU choices for each project (in its cache, by the
+project's folder, until changed), and lays the variables they make over
+the project's environment (under [Language servers](#language-servers)): its tasks and
+builds, Run, Debug and Profile, the tests, its terminals and clangd all
+have them.
+
+- **"Choose the project's ROCm…"** lists the ROCm installs on the
+  project's machine (`$ROCM_PATH`, `/opt/rocm`, each `/opt/rocm-*`, ROCm
+  10's `/opt/rocm/core-*`), each with its version (its `.info/version`,
+  else its folder's name) and where a link really goes. The one chosen
+  is pinned: `ROCM_PATH`, `HIP_PATH`, `HIPCXX` (its
+  `llvm/bin/clang++`, CMake's HIP compiler), its folder first in
+  `CMAKE_PREFIX_PATH`, and its `bin` and `llvm/bin` first on the PATH, so
+  that its hipcc, clang, rocgdb and rocprofv3 are the ones found. clangd
+  is started again with them (clang finds ROCm's device libraries by
+  `ROCM_PATH`). *None pinned* takes them away.
+- **"Choose the GPU architectures to build for…"** offers the project
+  machine's GPUs (rocminfo's agents, else `amdgpu-arch`'s), each
+  architecture blit knows, or several typed (`gfx90a;gfx942`). They are
+  given each CMake configure the Build tab runs as
+  `-DCMAKE_HIP_ARCHITECTURES` and `-DGPU_TARGETS` (ROCm's libraries' own
+  name), after its CMake options (so a build configures again with
+  them), and builds that are not CMake's as `HIPARCHS`,
+  `HIPCC_COMPILE_FLAGS_APPEND` (`--offload-arch=` each, which hipcc adds
+  to every compile) and `PYTORCH_ROCM_ARCH`. The first is the ISA tab's
+  architecture where `blit.opt.gpu.arch` names none.
+- **"Switch clangd between the host's and the GPU's view of HIP files"**:
+  clang compiles a HIP file twice, once for the host and once for each
+  GPU, and clangd reads it as the host's compile does, so code under
+  `#if __HIP_DEVICE_COMPILE__` (or a `__gfx90a__` branch) is greyed out
+  and a device builtin's misuse goes unseen. Switched, clangd is given its
+  database with each HIP command made the GPU's compile alone
+  (`--cuda-device-only --offload-arch=`, the first architecture chosen
+  above, else `blit.opt.gpu.arch`, else the command's first), and
+  restarted; switched again, the host's. The database is the active CMake
+  configuration's, else the project's own `compile_commands.json` (or
+  `build/`'s).
+- **"Choose the GPUs the runs see…"** lists the project machine's GPUs
+  (rocminfo's), all of them, or several typed (`0,2`); in the Machine
+  tab, **Enter** on a GPU's line chooses it alone, and Enter on it again
+  all of them. The runs then have `ROCR_VISIBLE_DEVICES` (ROCm's own
+  filter, by the GPUs' numbers on the machine) and `HIP_VISIBLE_DEVICES`
+  and `CUDA_VISIBLE_DEVICES` numbering what is left from 0, so that a
+  program that asks for device 0 gets the GPU chosen; the Machine tab's
+  GPUs heading says which.
+
+`\dg` in the command menu has these: `R` ROCm, `a` the architectures,
+`p` clangd's view, `g` the GPUs, and `o` the occupancy calculator, `s`
+the architectures' figures, `c` and `k` the ISA compared, `H` hipify
+shown first, `L` the porting lint, `S` a sweep, `l` a value in each lane.
 
 ### Problems from a file
 
@@ -8893,7 +9153,9 @@ VRAM used of all, power, temperature and clock, from `amd-smi metric
 --json`, then the processes on the GPUs (pid, GPU, VRAM, CU occupancy,
 command) from `amd-smi process --json`, looked at every other second;
 `K` ends one of those as it does any process, for the forgotten kernel
-holding the GPU. Where amd-smi is not there, the driver's own files say
+holding the GPU. **Enter** on a GPU's line makes it the one the project's
+runs see ([the project's ROCm and GPUs](#the-projects-rocm-and-gpus)).
+Where amd-smi is not there, the driver's own files say
 the busy and VRAM. A machine with neither (a Mac) has no such section.
 
 "Show the GPU machine's report" looks at the project's machine once, for
@@ -9845,6 +10107,8 @@ src/appterm.cpp    terminal tabs: the shell (here or remote), drawing, keys, sel
 src/appcommands.cpp every command and its keys: the command search, the keys for what had none
 src/dap.*          the Debug Adapter Protocol: the debugger's process (here or remote) and its messages
 src/appdebug.cpp   debugging: breakpoints, the session, the Debug tab, the stopped line
+src/isa.*, src/appisa.cpp  the ISA tab: a HIP file's or a program's GPU code, its kernels' resources, PC samples beside it
+src/gpukit.*, src/appgpukit.cpp  the GPU's smaller tools: instructions in words, ISA comparing, occupancy, the project's ROCm and GPUs, hipify shown first, the porting lint, sweeps
 src/build.*        what a folder builds with: CMake, Meson, make, autotools, Ninja, uv and pip, and their tasks
 src/appbuild.cpp   the Build tab, the Run button, the output terminal; the folder looked at on a thread
 src/project.*      new projects: the kinds (C++, HIP, C, Python, Verilog, FPGA, STM32, ESP-IDF, MATLAB), their fields, the files and commands they make

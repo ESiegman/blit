@@ -33,7 +33,11 @@ std::string project_env_root(const std::string& dir);
 // it has come, ready is false; past `wait_ms` since it was asked it is
 // given as ready, empty, so that what waits for it does not wait for ever.
 ProjectEnv project_env(const std::string& dir, unsigned wait_ms = 3000);
-void project_env_forget(const std::string& dir);   // (asked again next time: its files have changed)
+void project_env_forget(const std::string& dir);
+// Variables blit itself sets for a project (its ROCm, its GPUs: appgpukit.cpp),
+// laid over what its folder sets, by the project's folder (project_env_root's):
+// "NAME=value", or "NAME^=value" for folders put before the variable's own.
+void project_env_overlay(std::function<std::vector<std::string>(const std::string& root)> fn);   // (asked again next time: its files have changed)
 void project_env_notify(std::function<void()> fn);  // called (on a worker) when one has come
 
 // A variable's value in vars (or all), else "", and whether it is there.

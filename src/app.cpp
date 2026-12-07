@@ -2608,6 +2608,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (hexdiff_key(k)) return;     // a hex diff's: ]c, [c (apphexdiff.cpp)
         if (results_key(k)) return;  // a results tab's: ] and [, Enter, dd (appresults.cpp)
         if (isa_key(k)) return;  // an ISA tab's: ]s [s K t a d (appisa.cpp)
+        if (gpukit_key(k)) return;  // hipify's preview: a, w (appgpukit.cpp)
         if (pr_tab_key(k)) return; // a pull request's tab: Enter, a check's run, a file's diff, a comment (apppr.cpp)
         if (md_key(k)) return;     // a Markdown preview's (appmarkdown.cpp)
         if (schematic_key(k)) return;  // a schematic's (appschematic.cpp), before its picture's own keys

@@ -293,6 +293,9 @@ public:
     void debug_lanes_ask();
     void debug_vregs_open();  // "Show the GPU's vector registers"
     void debug_vregs_fill();
+    void debug_lanevals_open();  // "Show a value in each GPU lane…"
+    void debug_lanevals_fill();
+    void debug_lanevals_ask(u64 gen, size_t row, size_t expr);
     void debug_disp_open();   // "Show the GPU's dispatches"
     void debug_pause_overdue();
     void debug_toggle_hip_errors();

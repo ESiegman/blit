@@ -447,6 +447,7 @@ void App::debug_disasm_open() { debugui_->dbg.debug_disasm_open(); }
 void App::debug_log_open() { debugui_->dbg.debug_log_open(); }
 void App::debug_waves_open() { debugui_->dbg.debug_waves_open(); }
 void App::debug_vregs_open() { debugui_->dbg.debug_vregs_open(); }
+void App::debug_lanevals_open() { debugui_->dbg.debug_lanevals_open(); }
 void App::debug_disp_open() { debugui_->dbg.debug_disp_open(); }
 bool App::debug_waves_key(const SDL_KeyboardEvent& k) { return debugui_->dbg.debug_waves_key(k); }
 void App::debug_toggle_hip_errors() { debugui_->dbg.debug_toggle_hip_errors(); }

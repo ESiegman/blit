@@ -326,6 +326,18 @@ std::vector<Leaf> leader_tree() {
     cmd("dgi", "kernel ISA\xE2\x80\xA6", "Show a program's GPU code (ISA)\xE2\x80\xA6");
     cmd("dgm", "machine report", "Show the GPU machine's report");
     cmd("dgD", "dump waves", "Dump the GPU's waves");
+    cmd("dgl", "lane values\xE2\x80\xA6", "Show a value in each GPU lane\xE2\x80\xA6");
+    cmd("dgo", "occupancy\xE2\x80\xA6", "Work out a kernel's occupancy\xE2\x80\xA6");
+    cmd("dgs", "architectures", "Show the GPU architectures' figures");
+    cmd("dgc", "ISA before / now", "Compare the ISA with its build before");
+    cmd("dgk", "two kernels\xE2\x80\xA6", "Compare two kernels of the ISA\xE2\x80\xA6");
+    cmd("dgR", "ROCm\xE2\x80\xA6", "Choose the project's ROCm\xE2\x80\xA6");
+    cmd("dga", "build for\xE2\x80\xA6", "Choose the GPU architectures to build for\xE2\x80\xA6");
+    cmd("dgg", "GPUs for runs\xE2\x80\xA6", "Choose the GPUs the runs see\xE2\x80\xA6");
+    cmd("dgp", "clangd host / GPU", "Switch clangd between the host's and the GPU's view of HIP files");
+    cmd("dgH", "hipify, shown first", "Port the file from CUDA (hipify, shown first)");
+    cmd("dgL", "porting lint", "Look for CUDA's assumptions in the file (porting lint)");
+    cmd("dgS", "sweep\xE2\x80\xA6", "Sweep a command over parameters\xE2\x80\xA6");
 
     group("m", "matlab");
     cmd("mc", "command window", "Open the MATLAB command window");

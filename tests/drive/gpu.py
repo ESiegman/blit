@@ -7,6 +7,7 @@ group a problem, Enter going to the place or the wave's block.
 """
 
 import os
+import shutil
 import subprocess
 
 import drive
@@ -244,7 +245,7 @@ def test_the_machine_tabs_gpus(t):
     t.init(INIT)
     got = t.once("command:Show the machine;machinewait:2;frame;machinedump:gpu", env={"PATH": t.path("bin") + os.pathsep + t.env["PATH"]})
     t.check("amd-smi's: each GPU's figures, then the processes", got[-1].split(" | "), [
-        "GPUs  \u00b7 amd-smi",
+        "GPUs  \u00b7 amd-smi  \u00b7 Enter on one: the project's runs see it alone",
         "GPU 0    \u258f\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7   1%   \u2581",
         "         868 MB of 20.0 GB VRAM  \u00b7 memory 0% busy  \u00b7 26 W  \u00b7 38 \u00b0C",
         "GPU 1    " + "\u00b7" * 24 + "  N/A   \u2581",
@@ -259,7 +260,7 @@ def test_the_machine_tabs_gpus(t):
     path = os.pathsep.join(p for p in t.env["PATH"].split(os.pathsep) if not os.path.exists(os.path.join(p, "amd-smi")))
     got = t.once("command:Show the machine;machinewait:2;frame;machinedump:gpu", env={"BLIT_GPU_SYSFS": t.path("drm"), "PATH": path})
     t.check("the driver's files: busy and VRAM", got[-1].split(" | "), [
-        "GPUs  \u00b7 the driver's files (amd-smi is not there): busy and VRAM only",
+        "GPUs  \u00b7 the driver's files (amd-smi is not there): busy and VRAM only  \u00b7 Enter on one: the project's runs see it alone",
         "GPU 0    " + "\u2588" * 19 + "\u258d" + "\u00b7" * 4 + "  81%   \u2587",
         "         65.0 GB of 192.0 GB VRAM",
     ])
@@ -293,3 +294,113 @@ def test_the_gpu_machines_report(t):
         "  ",
         "  Errors corrected and not (amd-smi metric --ecc)",
     ])
+
+
+def test_the_projects_rocm_and_architectures(t):
+    # ROCm's installs under /opt (here the test's), one pinned for the
+    # project: its variables over the project's environment (what its
+    # builds, runs, debugger and clangd have); the GPU architectures to
+    # build for, given CMake's configure and other builds' variables.
+    b = tool(t)
+    t.write("out.txt", "blit-rocm\t/opt/rocm\t6.2.0-62000\t/opt/rocm-6.2.0\nblit-rocm\t/opt/rocm-7.0.1\t\t/opt/rocm-7.0.1\nnot ours\n")
+    t.check("the installs script's lines read: a version from .info, else the folder's name", run_tool(b, "installs", t.path("out.txt")),
+            "/opt/rocm | 6.2.0-62000 | /opt/rocm-6.2.0\n/opt/rocm-7.0.1 | 7.0.1 | /opt/rocm-7.0.1\n")
+    opt = t.path("opt")
+    t.write("opt/rocm-6.2.0/bin/hipcc", "", 0o755)
+    t.write("opt/rocm-6.2.0/.info/version", "6.2.0-62000\n")
+    t.write("opt/rocm-7.0.1/bin/hipcc", "", 0o755)
+    p = t.path("proj")
+    t.write("proj/.git/HEAD", "ref: refs/heads/main\n")
+    t.write("proj/Makefile", "show:\n\t@echo \"rocm=$$ROCM_PATH hip=$$HIP_PATH path=$$PATH archs=$$HIPARCHS flags=$$HIPCC_COMPILE_FLAGS_APPEND gpus=$$ROCR_VISIBLE_DEVICES/$$HIP_VISIBLE_DEVICES\"\n")
+    t.init(INIT)
+    env = {"BLIT_ROCM_OPT": opt, "ROCM_PATH": None}
+    got = t.once("workdir:%s;command:Choose the project's ROCm…;settle;frame;finddump" % p, env=env)
+    t.check("each install, its version, none pinned first", got[-1].split(" : ")[-1],
+            ">None pinned: whatever the PATH and ROCM_PATH find  (chosen) ROCm 6.2.0-62000  · %s/rocm-6.2.0 ROCm 7.0.1  · %s/rocm-7.0.1" % (opt, opt))
+    r = "%s/rocm-6.2.0" % opt
+    got = t.once("workdir:%s;command:Choose the project's ROCm…;settle;frame;key:Down;key:Return;gpukitdump:choices;"
+                 "command:Choose the GPU architectures to build for…;settle;frame;text:Several;key:Return;text:gfx90a, gfx942;key:Return;gpukitdump:choices;"
+                 "buildrun:make show;buildwait;builddump:text" % p, env=env)
+    t.check("pinned, said", [l for l in got if l.startswith("blit: ROCm: ")], ["blit: ROCm: %s for the project's builds, runs, debugger and clangd (ROCM_PATH, HIP_PATH, HIPCXX, CMAKE_PREFIX_PATH, PATH)" % r])
+    t.check("the architectures, kept with it", [l for l in got if l.startswith("rocm ")][-1], "rocm %s | archs gfx90a;gfx942 | gpus  | pass " % r)
+    out = next(l for l in got if "rocm=" in l).strip("|").split("|")[0]
+    t.check("a task's run has them: ROCm's folders first on the PATH", out.split(" path=")[0], "rocm=%s hip=%s" % (r, r))
+    t.check("its bin and llvm/bin first", out.split(" path=")[1].startswith("%s/bin:%s/llvm/bin:" % (r, r)), True)
+    t.check("the architectures for builds that are not CMake's configure", out.split(" archs=")[1], "gfx90a;gfx942 flags=--offload-arch=gfx90a --offload-arch=gfx942 gpus=/")
+    # A CMake project's configure is given them as CMake's own variables.
+    if not shutil.which("cmake"):
+        return t.skip("no cmake")
+    t.write("cm/.git/HEAD", "ref: refs/heads/main\n")
+    t.write("cm/CMakeLists.txt", "cmake_minimum_required(VERSION 3.16)\nproject(p LANGUAGES NONE)\n")
+    cm = t.path("cm")
+    got = t.once("workdir:%s;command:Choose the GPU architectures to build for…;settle;frame;text:Several;key:Return;text:gfx942;key:Return;buildsettle;buildrun:Configure;buildwait;builddump:text" % cm, env=env)
+    t.check("CMake given -DCMAKE_HIP_ARCHITECTURES and -DGPU_TARGETS (this one not using them, says so)", "not used by the project:|    CMAKE_HIP_ARCHITECTURES|    GPU_TARGETS" in got[-1], True)
+
+
+def test_the_gpus_the_runs_see(t):
+    # Enter on a GPU in the Machine tab: the project's runs see it alone
+    # (ROCR_VISIBLE_DEVICES, and HIP's and CUDA's numbers after it).
+    t.write("bin/amd-smi", '#!/bin/sh\ncase "$1" in metric) cat "%s";; process) cat "%s";; esac\n' % (fixture(t, "metric.json"), fixture(t, "process.json")), mode=0o755)
+    p = t.path("proj")
+    t.write("proj/.git/HEAD", "ref: refs/heads/main\n")
+    t.write("proj/Makefile", "show:\n\t@echo \"gpus=$$ROCR_VISIBLE_DEVICES/$$HIP_VISIBLE_DEVICES/$$CUDA_VISIBLE_DEVICES\"\n")
+    t.init(INIT)
+    env = {"PATH": t.path("bin") + os.pathsep + t.env["PATH"]}
+    got = t.once("workdir:%s;command:Show the machine;machinewait:2;frame;machinedump:gpuline:1;key:Return;gpukitdump:choices;machinedump:gpu;buildrun:make show;buildwait;builddump:text" % p, env=env)
+    t.check("said", [l for l in got if l.startswith("blit: The runs see")], ["blit: The runs see GPU 1 alone (ROCR_VISIBLE_DEVICES=1): Run, Debug, Profile, the tests and terminals"])
+    t.check("kept for the project", [l for l in got if l.startswith("rocm ")], ["rocm  | archs  | gpus 1 | pass "])
+    t.check("the Machine tab says so", [l for l in got if l.startswith("GPUs")][0].split(" | ")[0], "GPUs  · amd-smi  · the project's runs see GPU 1 (Enter on it again: all)")
+    t.check("a run sees it alone, numbered 0 by HIP", next(l for l in got if "gpus=" in l).strip("|").split("|")[0], "gpus=1/0/0")
+    got = t.once("workdir:%s;command:Show the machine;machinewait:2;frame;machinedump:gpuline:1;key:Return;gpukitdump:choices" % p, env=env)
+    t.check("Enter again: every GPU", got[-1], "rocm  | archs  | gpus  | pass ")
+
+
+def test_hipify_shown_first(t):
+    # hipify's port (a stand-in hipify-perl) as a diff, a applying it; the
+    # CUDA-isms it leaves (a warp of 32) problems.
+    t.write("bin/hipify-perl", "#!/bin/sh\nsed 's/cudaMalloc/hipMalloc/g; s/cuda_runtime.h/hip\\/hip_runtime.h/' \"$1\"\n", 0o755)
+    p = t.path("port")
+    t.write("port/.git/HEAD", "ref: refs/heads/main\n")
+    t.write("port/k.cu", "#include <cuda_runtime.h>\n__global__ void k(float* a) {\n  float v = __shfl_down_sync(0xffffffff, a[0], 1, 32);\n  a[threadIdx.x] = v;\n}\nint main() { float* a; cudaMalloc(&a, 4); }\n")
+    t.init(INIT)
+    env = {"PATH": t.path("bin") + os.pathsep + t.env["PATH"]}
+    script = "workdir:%s;open:%s;command:Port the file from CUDA (hipify, shown first);settle;frame" % (p, t.path("port/k.cu"))
+    got = t.once(script + ";docdump:12", env=env)
+    t.check("the port as a diff against the file, what is left said", next(l for l in got if "hipify's port" in l).split("  \u00b7 ")[:2], ["  hipify's port of k.cu", "a: apply it to the file \u00b7 w: write it beside it as .hip"])
+    t.check("CUDA's names made HIP's", [l.strip() for l in got if l.strip().startswith("+")], ["+#include <hip/hip_runtime.h>", "+int main() { float* a; hipMalloc(&a, 4); }"])
+    t.check("the file not changed yet", open(t.path("port/k.cu")).read().startswith("#include <cuda_runtime.h>"), True)
+    got = t.once(script + ";key:a;problemswait:warp;frame;docdump:1;problemsdump", env=env)
+    t.check("a: applied to the file's text (not saved)", [l for l in got if "hip_runtime" in l][:1], ["> |#include <hip/hip_runtime.h>"])
+    t.check("what it leaves: problems", "W 3:" in got[-1] and "__shfl_down_sync with a width of 32" in got[-1] and "a mask of 32 lanes" in got[-1], True)
+    t.write("port/ok.hip", "__global__ void k(float* a) { a[threadIdx.x % warpSize] = 1; }\n")
+    got = t.once("workdir:%s;open:%s;command:Look for CUDA's assumptions in the file (porting lint)" % (p, t.path("port/ok.hip")), env=env)
+    t.check("none: said", got[-1], "blit: No CUDA-isms in ok.hip: no warp of 32 assumed")
+    got = t.once("workdir:%s;open:%s;command:Port the file from CUDA (hipify, shown first);settle" % (p, t.path("port/ok.hip")), env={"PATH": "/usr/bin:/bin"})
+    t.check("no hipify: said", [l for l in got if "hipify" in l][-1].startswith("blit: hipify-perl is not installed"), True)
+
+
+def test_a_parameter_sweep(t):
+    # A command over a grid of variables, each run's time and a number read
+    # from its output, then the table as CSV, opened.
+    b = tool(t)
+    t.check("the grid: a range doubling, values listed", run_tool(b, "sweep", "BLOCK=64..256*2 N=1,2 : ./bench -b {BLOCK} -n {N}"),
+            "64,1 | ./bench -b 64 -n 1\n64,2 | ./bench -b 64 -n 2\n128,1 | ./bench -b 128 -n 1\n128,2 | ./bench -b 128 -n 2\n256,1 | ./bench -b 256 -n 1\n256,2 | ./bench -b 256 -n 2\n")
+    t.check("no command: said", run_tool(b, "sweep", "N=1,2"), "no: No command: the parameters, then \" : \", then the command (BLOCK=64,128 N=1000,10000 : ./bench -n {N})\n")
+    p = t.path("proj")
+    t.write("proj/.git/HEAD", "ref: refs/heads/main\n")
+    t.init(INIT)
+    got = t.once("workdir:%s;command:Sweep a command over parameters…;text:N=1,2,3 M=x : echo \"rate {N}$N $M\";key:Return;text:rate (%%d+);key:Return;sweepwait;gpukitdump:sweep;settle;frame;tabsdump" % p)
+    done = [l for l in got if l.startswith("done ")]
+    t.check("each point run", done[:1] and done[0].split(" ")[:2], ["done", "3"])
+    csv = open(done[0].split(" ", 2)[2]).read().splitlines()
+    t.check("its table: the parameters, the time, the number read, the status", [l.split(",")[0:2] + l.split(",")[3:] for l in csv], [["N", "M", "metric", "status"], ["1", "x", "11", "0"], ["2", "x", "22", "0"], ["3", "x", "33", "0"]])
+    t.check("kept in .blit/sweeps and opened", done[0].split(" ", 2)[2].startswith(p + "/.blit/sweeps/sweep-") and "Sweep" in got[-1], True)
+
+
+def test_a_value_in_each_lane(t):
+    # "Show a value in each GPU lane…"'s grid: a lane a line, the values
+    # that differ from most lanes' marked, the lanes not active with none.
+    b = tool(t)
+    t.write("lanes.txt", "0 A [0,0,0] $1 = 5|$2 = 1.5\n1 A [1,0,0] $3 = 5|$4 = 2.5\n2 I [2,0,0] \n3 A [3,0,0] $5 = 7|$6 = 1.5\n")
+    t.check("gdb's $N = taken off; the odd ones out marked (<>); an inactive lane's -", run_tool(b, "lanegrid", "i; x[(i; j)]", t.path("lanes.txt")),
+            "lane  work-item  i     x[(i; j)]\n0     [0,0,0]    5     1.5\n1     [1,0,0]    5     2.5 <2.5>\n2     [2,0,0]    -     -\n3     [3,0,0]    7     1.5 <7>\n")
