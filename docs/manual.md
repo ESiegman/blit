@@ -5945,11 +5945,21 @@ builds' sizes…" (`\CI`) asks for two ELF files (the older first) and
 lists each allocated section and each symbol whose size changed, the
 largest change first; the notice says the change in all.
 
-"Compare two compilers' assembly…" (`\Cx`) asks for two compilers from
+"Compare compilers' assembly…" (`\Cx`) asks for two compilers from
 those on the PATH (`g++`, `clang++`, `gcc-14`, ...) and shows the
 assembly each makes of the text in front (saved or not, a scratch buffer
 too), side by side in splits to its right, with the file's own `-I`, `-D`,
-`-std`, `-O` and `-f` flags (`-O2` without one).
+`-std`, `-O`, `-m` and `-f` flags (`-O2` without one). "Add a compiler to
+the comparison…" (`\CX`) adds a column: a compiler, then options of its
+own after the file's (`-O3 -march=native`); the same compiler again with
+other options compares those (`g++ -O0` beside `g++ -O3`). "Change the
+compiler's options for the assembly…" in a column changes its options,
+and "Remove the compiler from the comparison" (`\CR`) takes the column in
+front out (with the file in front, one chosen). Each column is an
+assembly tab of the file, as "Show the assembly" makes: made again when
+the file is saved, and linked to it line by line; the cursor on a line of
+one column marks the file's line and that line's code in every other
+column.
 
 ### CMake's cache, variables and targets
 

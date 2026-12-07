@@ -240,7 +240,9 @@ std::vector<Leaf> leader_tree() {
     cmd("Co", "overload candidates", "Show the overload's candidates");
     cmd("Cf", "compiler's fix", "Apply the compiler's fix");
     cmd("Cr", "raw output line", "Show the problem's line in the build output");
-    cmd("Cx", "two compilers' asm\xE2\x80\xA6", "Compare two compilers' assembly\xE2\x80\xA6");
+    cmd("Cx", "compilers' asm\xE2\x80\xA6", "Compare compilers' assembly\xE2\x80\xA6");
+    cmd("CX", "add a compiler\xE2\x80\xA6", "Add a compiler to the comparison\xE2\x80\xA6");
+    cmd("CR", "remove the compiler", "Remove the compiler from the comparison");
     cmd("Cs", "undefined symbol's library", "Find the library that defines the undefined symbol");
     cmd("Ci", "inspect ELF", "Inspect an ELF file");
     cmd("CI", "compare sizes\xE2\x80\xA6", "Compare two builds' sizes\xE2\x80\xA6");

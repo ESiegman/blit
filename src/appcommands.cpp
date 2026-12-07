@@ -537,7 +537,9 @@ void App::commands_create() {
     own("Inspect an ELF file", {}, [this] { elf_inspect(); });
     own("Compare two builds' sizes\xE2\x80\xA6", {}, [this] { elf_compare(); });
     own("Find the library that defines the undefined symbol", {}, [this] { link_symbol_find(); });
-    own("Compare two compilers' assembly\xE2\x80\xA6", {}, [this] { compilers_compare(); });
+    own("Compare compilers' assembly\xE2\x80\xA6", {}, [this] { compilers_compare(); });
+    own("Add a compiler to the comparison\xE2\x80\xA6", {}, [this] { compilers_add(); });
+    own("Remove the compiler from the comparison", {}, [this] { compilers_remove(); });
     own("Merge the build's and the language servers' problems, or keep them apart", {}, [this] { problems_merge_toggle(); });
     own("Show this file's compile command", {}, [this] { compile_command_show(); });
     own("Choose the header's context\xE2\x80\xA6", {}, [this] { header_context_pick(); });

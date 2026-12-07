@@ -9,6 +9,7 @@ and two compilers' assembly. With the machine's g++ (g++-16 on macOS CI).
 
 import json
 import os
+import re
 import shutil
 import subprocess
 
@@ -163,7 +164,15 @@ def test_two_compilers(t):
     b = t.tool("clang++", "g++", "c++")
     p = t.path("two")
     t.write("two/s.cpp", "int sq(int x) { return x * x; }\n")
-    t.check("the assembly of each, side by side", run(t, p, "open:%s/s.cpp;command:Compare two compilers' assembly…;finddump" % p).startswith("pick"), True)
+    t.check("the assembly of each, side by side", run(t, p, "open:%s/s.cpp;command:Compare compilers' assembly…;finddump" % p).startswith("pick"), True)
+    # Columns added: one compiler with two sets of options, each an assembly
+    # tab linked to the file (the file's line 1: some lines in each); one
+    # taken out again.
+    cc = os.path.basename(a)
+    add = "command:Add a compiler to the comparison…;text:%s;key:Return;text:%s;key:Return"
+    got = run(t, p, "open:%s/s.cpp;%s;%s;asmdump:columns;command:Remove the compiler from the comparison;key:Return;asmdump:columns" % (p, add % (cc, "-O0"), add % (cc, "-O3")), n=3)
+    got = re.sub(r"\b[1-9][0-9]* lines?", "N lines", got)
+    t.check("two columns of one compiler, -O0 and -O3, each linked to the file; one taken out", got, "%s -O0: N lines | %s -O3: N lines / blit: Took %s -O0 out of the comparison / %s -O3: N lines" % (cc, cc, cc, cc))
 
 
 LAYOUT = """

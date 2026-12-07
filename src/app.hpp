@@ -2151,6 +2151,10 @@ private:
     void link_symbol_find();
     void compilers_compare();
     void compilers_compare_with(const std::vector<std::string>& compilers);
+    void compilers_add(const std::string& cc = {}, const std::string& options = {});  // a column more: a compiler, or one again with other options
+    void compilers_remove();  // the column in front (or one chosen) taken out
+    std::vector<std::string> compilers_found();
+    Doc* compilers_column(Doc& src, const std::string& cc, const std::vector<std::string>& extra, Pane* left);
     std::string cxxtools_dump();
     void problems_merge_toggle();  // the Problems tab: the build's and the language servers' in one list, or apart (apppanel.cpp)
     // A file's assembly beside it (appasm.cpp).
