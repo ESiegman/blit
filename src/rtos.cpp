@@ -31,13 +31,18 @@ constexpr std::string_view kScript =
     "    if n: print('T %s %s %d %d' % (k, n, o, ft.sizeof))\n"
     "    if d < 3 and ft.code in (gdb.TYPE_CODE_STRUCT, gdb.TYPE_CODE_UNION): F(k, ft, n + '.' if n else pre, o, d + 1)\n"
     "for k, ns in (('tcb', ('TCB_t', 'tskTCB', 'struct tskTaskControlBlock')), ('list', ('List_t', 'xList', 'struct xLIST')),"
-    " ('queue', ('Queue_t', 'xQUEUE', 'struct QueueDefinition')), ('reg', ('QueueRegistryItem_t', 'xQueueRegistryItem', 'struct QUEUE_REGISTRY_ITEM'))):\n"
+    " ('queue', ('Queue_t', 'xQUEUE', 'struct QueueDefinition')), ('reg', ('QueueRegistryItem_t', 'xQueueRegistryItem', 'struct QUEUE_REGISTRY_ITEM')),"
+    " ('block', ('BlockLink_t', 'struct A_BLOCK_LINK')), ('zthread', ('struct k_thread',)), ('zkernel', ('struct z_kernel',)), ('zcpu', ('struct _cpu',)),"
+    " ('txthread', ('TX_THREAD', 'struct TX_THREAD_STRUCT'))):\n"
     "  t = T(ns)\n"
     "  if t is None or t.code != gdb.TYPE_CODE_STRUCT: continue\n"
     "  print('Z %s %d' % (k, t.sizeof))\n"
     "  F(k, t, '', 0, 0)\n"
     "for n in ('pxCurrentTCB', 'pxCurrentTCBs', 'pxReadyTasksLists', 'xDelayedTaskList1', 'xDelayedTaskList2', 'xSuspendedTaskList',"
-    " 'xTasksWaitingTermination', 'xPendingReadyList', 'xQueueRegistry', 'xTickCount', 'xSchedulerRunning'):\n"
+    " 'xTasksWaitingTermination', 'xPendingReadyList', 'xQueueRegistry', 'xTickCount', 'xSchedulerRunning',"
+    " 'xStart', 'pxEnd', 'xEnd', 'xFreeBytesRemaining', 'xMinimumEverFreeBytesRemaining', 'xNumberOfSuccessfulAllocations',"
+    " 'xNumberOfSuccessfulFrees', 'ucHeap', 'xNextFreeByte', 'xHeapCanary', '_kernel', '_tx_thread_created_ptr', '_tx_thread_created_count',"
+    " '_tx_thread_current_ptr'):\n"
     "  s = None\n"
     "  try:\n"
     "    s = gdb.lookup_global_symbol(n) or gdb.lookup_static_symbol(n)\n"
@@ -197,6 +202,27 @@ struct Walk {
         return out;
     }
 
+    // How many bytes from `low` up still hold a stack's fill (at most
+    // `most`, and 64 KB): the least it has had free; -1 until read.
+    i64 filled(u64 low, u64 most, char fill) {
+        most = std::min<u64>(most, 64u << 10);
+        u64 n = 0;
+        while (n < most) {
+            const u64 len = std::min<u64>(256 - (low + n) % 256, most - n);
+            std::string b;
+            if (!m.read(low + n, len, &b)) return v.complete = false, -1;
+            const size_t z = b.find_first_not_of(fill);
+            if (z != std::string::npos) return static_cast<i64>(n + z);
+            n += len;
+        }
+        return static_cast<i64>(n);
+    }
+    // A variable's value, -1 when the build has none (or it cannot be read).
+    i64 var(std::string_view name) {
+        const RtosField* s = l.symbol(name);
+        return s ? static_cast<i64>(word(s->off, std::min<u64>(s->size, 8)).value_or(~0ull)) : -1;
+    }
+
     // A list's items' owners, in order (FreeRTOS's List_t: a ring through xListEnd).
     std::vector<u64> owners(u64 list, i64 next_rel, i64 owner_rel) {
         std::vector<u64> out;
@@ -217,6 +243,14 @@ struct Walk {
         return out;
     }
 };
+
+std::string hex_of(u64 x) {
+    char b[24];
+    std::snprintf(b, sizeof b, "0x%llx", static_cast<unsigned long long>(x));
+    return b;
+}
+
+void freertos_heap(Walk& w, RtosHeap& h);
 
 }  // namespace
 
@@ -285,24 +319,7 @@ void freertos_walk(const RtosLayout& l, RtosMemory& m, RtosView* view) {
         if (t.stack && t.top >= t.stack && t.top - t.stack < (16u << 20)) {
             t.free_now = static_cast<i64>(t.top - t.stack);
             if (t.end > t.stack) t.size = static_cast<i64>(t.end - t.stack + l.ptr);
-            u64 fill = 0;
-            bool known = true;
-            const u64 most = std::min<u64>(t.top - t.stack, 64u << 10);
-            while (fill < most) {
-                const u64 n = std::min<u64>(256 - (t.stack + fill) % 256, most - fill);
-                std::string b;
-                if (!m.read(t.stack + fill, n, &b)) {
-                    known = false, v.complete = false;
-                    break;
-                }
-                const size_t z = b.find_first_not_of('\xA5');
-                if (z != std::string::npos) {
-                    fill += z;
-                    break;
-                }
-                fill += n;
-            }
-            if (known) t.least_free = static_cast<i64>(fill);
+            t.least_free = w.filled(t.stack, t.top - t.stack, '\xA5');
         }
     }
     // (The queues the registry names: vQueueAddToRegistry's.)
@@ -364,12 +381,241 @@ void freertos_walk(const RtosLayout& l, RtosMemory& m, RtosView* view) {
         }
     }
     std::ranges::stable_sort(v.tasks, [](const RtosTask& a, const RtosTask& b) { return a.prio > b.prio; });
+    freertos_heap(w, v.heap);
+}
+
+void rtos_walk(const RtosLayout& l, RtosMemory& m, RtosView* view) {
+    if (!l.symbol("pxReadyTasksLists")) {
+        if (l.symbol("_kernel") && l.types.contains("zthread")) return zephyr_walk(l, m, view);
+        if (l.symbol("_tx_thread_created_ptr")) return threadx_walk(l, m, view);
+    }
+    freertos_walk(l, m, view);
+    if (!view->why.empty() && !l.symbol("pxReadyTasksLists"))
+        view->why = l.symbol("_kernel") ? "Zephyr's thread structure is not in the debug information (built without -g?)"
+                                        : "No FreeRTOS, Zephyr or ThreadX in this firmware (no pxReadyTasksLists, _kernel or _tx_thread_created_ptr)";
+}
+
+// FreeRTOS's heap: which heap_N.c the build has, by the variables each
+// keeps (heap_4: ucHeap and pxEnd; heap_5: pxEnd and no ucHeap, its
+// regions given at run time; heap_2: xEnd, a block of its own; heap_1:
+// xNextFreeByte), and what that one keeps. The free list is
+// BlockLink_t's (pxNextFreeBlock, then xBlockSize, whose top bit heap_4
+// and 5 set on a block given out), each pointer XORed with xHeapCanary
+// where configENABLE_HEAP_PROTECTOR is on (FreeRTOS 11).
+namespace {
+
+void freertos_heap(Walk& w, RtosHeap& h) {
+    const RtosLayout& l = w.l;
+    h = {};
+    const RtosField* start = l.symbol("xStart");
+    const bool has_end_ptr = l.symbol("pxEnd"), has_end = l.symbol("xEnd");
+    const RtosField* heap = l.symbol("ucHeap");
+    if (start && (has_end_ptr || has_end)) {
+        h.scheme = has_end ? "heap_2" : heap ? "heap_4" : "heap_5";
+    } else if (l.symbol("xNextFreeByte")) {
+        h.scheme = "heap_1";
+    } else {
+        h.note = "No heap_1, 2, 4 or 5 in this build: heap_3 (the C library's malloc, whose use is its own to say), or none";
+        return;
+    }
+    if (heap) h.total = static_cast<i64>(heap->size);
+    if (h.scheme == "heap_1") {
+        const i64 next = w.var("xNextFreeByte");
+        if (next >= 0 && h.total >= 0) h.free = std::max<i64>(0, h.total - next);
+        h.note = "heap_1 never frees: what is left is all it will ever have";
+        return;
+    }
+    h.free = w.var("xFreeBytesRemaining");
+    h.least_free = w.var("xMinimumEverFreeBytesRemaining");
+    h.allocs = w.var("xNumberOfSuccessfulAllocations");
+    h.frees = w.var("xNumberOfSuccessfulFrees");
+    if (h.scheme == "heap_2") h.note = "heap_2 keeps no least-ever free, and does not join freed blocks";
+    if (h.scheme == "heap_5") h.note = "heap_5's regions are given at run time (vPortDefineHeapRegions): its size is not known";
+    const RtosField* nf = l.field("block", "pxNextFreeBlock");
+    const RtosField* sz = l.field("block", "xBlockSize");
+    const u64 next_off = nf ? nf->off : 0, size_off = sz ? sz->off : w.ptr, size_len = sz ? std::min<u64>(sz->size, 8) : w.ptr;
+    const u64 canary = l.symbol("xHeapCanary") ? static_cast<u64>(w.var("xHeapCanary")) : 0;
+    // (The list ends at pxEnd, or heap_2's xEnd; its last block's next is NULL past that.)
+    u64 stop = 0;
+    if (has_end) stop = l.symbol("xEnd")->off;
+    else if (const std::optional<u64> e = w.word(l.symbol("pxEnd")->off, w.ptr)) stop = *e;
+    else return;
+    const u64 used_bit = size_len ? 1ull << (8 * size_len - 1) : 0;
+    std::optional<u64> p = w.word(start->off + next_off, w.ptr);
+    for (int i = 0; p; ++i) {
+        const u64 at = *p ^ canary;
+        if (!at || at == stop) break;
+        if (i >= 4096) {
+            h.cut = true;
+            break;
+        }
+        const std::optional<u64> size = w.word(at + size_off, size_len);
+        if (!size) break;
+        if (*size & used_bit || !*size || (h.total > 0 && *size > static_cast<u64>(h.total))) {  // (not a free block: the list is not as it should be)
+            h.cut = true;
+            break;
+        }
+        h.blocks.emplace_back(at, *size);
+        p = w.word(at + next_off, w.ptr);
+    }
+}
+
+}  // namespace
+
+// Zephyr's threads: _kernel.threads, each thread's next_thread after it
+// (kept with CONFIG_THREAD_MONITOR), the one running _kernel.cpus[N].current.
+// A thread's state is its base.thread_state's bits (kernel_structs.h:
+// _THREAD_PENDING 2, _THREAD_SLEEPING 4 (_THREAD_PRESTART before 3.7),
+// _THREAD_DEAD 8, _THREAD_SUSPENDED 16), its stack stack_info's (start,
+// size; it grows down, filled with 0xAA under CONFIG_INIT_STACKS), its
+// stack pointer the saved one (callee_saved.psp on Arm, .sp elsewhere).
+void zephyr_walk(const RtosLayout& l, RtosMemory& m, RtosView* view) {
+    RtosView& v = *view;
+    v = {};
+    v.kernel = "Zephyr";
+    Walk w{l, m, v, l.ptr};
+    const u64 kernel = l.symbol("_kernel")->off;
+    const RtosField* threads = l.field("zkernel", "threads");
+    const RtosField* next = l.field("zthread", "next_thread");
+    if (!threads || !next) {
+        v.kernel.clear();
+        v.why = "Zephyr keeps no list of its threads in this build: CONFIG_THREAD_MONITOR=y (or CONFIG_DEBUG_THREAD_INFO=y) keeps one";
+        return;
+    }
+    std::set<u64> current;
+    if (const RtosField* cpus = l.field("zkernel", "cpus"); cpus && l.type_size.contains("zcpu") && l.field("zcpu", "current")) {
+        const u64 one = l.type_size.at("zcpu");
+        for (u64 c = 0; one && c < std::min<u64>(cpus->size / one, 16); ++c)
+            if (const std::optional<u64> t = w.word(kernel + cpus->off + c * one + l.field("zcpu", "current")->off, l.ptr); t && *t) current.insert(*t);
+    } else if (const RtosField* cur = l.field("zkernel", "current")) {  // (before Zephyr 1.14)
+        if (const std::optional<u64> t = w.word(kernel + cur->off, l.ptr); t && *t) current.insert(*t);
+    }
+    std::set<u64> seen;
+    std::optional<u64> p = w.word(kernel + threads->off, l.ptr);
+    const RtosField* name = l.field("zthread", "name");
+    const RtosField* sp = l.field("zthread", "callee_saved.psp");
+    if (!sp) sp = l.field("zthread", "callee_saved.sp");
+    for (int i = 0; p && *p && i < 256 && !seen.contains(*p); ++i) {
+        const u64 th = *p;
+        seen.insert(th);
+        RtosTask t;
+        t.tcb = th;
+        if (name) t.name = w.text(th + name->off, name->size);
+        if (t.name.empty()) t.name = hex_of(th);
+        if (const std::optional<u64> pr = w.at(th, "zthread", "base.prio")) {
+            const RtosField* f = l.field("zthread", "base.prio");
+            const u64 bits = 8 * std::min<u64>(f->size, 8);
+            t.prio = bits < 64 && (*pr >> (bits - 1) & 1) ? static_cast<i64>(*pr) - (static_cast<i64>(1) << bits) : static_cast<i64>(*pr);
+            t.signed_prio = true;
+        }
+        const u64 state = w.at(th, "zthread", "base.thread_state").value_or(0);
+        if (state & 1) {  // (a dummy thread: a stand-in while switching, no thread of its own)
+            p = w.word(th + next->off, l.ptr);
+            continue;
+        }
+        if (current.contains(th)) t.state = "running";
+        else if (state & 8) t.state = "dead";
+        else if (state & 16) t.state = "suspended";
+        else if (state & 2) {
+            t.state = "blocked";
+            const std::optional<u64> on = w.at(th, "zthread", "base.pended_on");
+            t.event_list = on.value_or(0);
+            t.waiting = on && *on ? "a wait queue at " + hex_of(*on) : std::string("a wait queue");
+        } else if (state & 4) {
+            t.state = "blocked", t.waiting = "a delay (or not started)";
+        } else {
+            t.state = "ready";
+        }
+        const u64 low = w.at(th, "zthread", "stack_info.start").value_or(0), size = w.at(th, "zthread", "stack_info.size").value_or(0);
+        if (low && size && size < (16u << 20)) {
+            t.stack = low, t.end = low + size, t.size = static_cast<i64>(size);
+            const u64 now = sp ? w.word(th + sp->off, std::min<u64>(sp->size, 8)).value_or(0) : 0;
+            if (now >= low && now <= low + size && t.state != "running") t.free_now = static_cast<i64>(now - low);
+            t.least_free = w.filled(low, size, '\xAA');
+            if (t.least_free == 0) t.least_free = -1;  // (no 0xAA at all: built without CONFIG_INIT_STACKS, most likely)
+        }
+        v.tasks.push_back(std::move(t));
+        p = w.word(th + next->off, l.ptr);
+    }
+    // (Zephyr's priorities: the lower, the more urgent; cooperative ones below 0.)
+    std::ranges::stable_sort(v.tasks, [](const RtosTask& a, const RtosTask& b) { return a.prio < b.prio; });
+}
+
+// ThreadX's threads: the ring from _tx_thread_created_ptr through each
+// TX_THREAD's tx_thread_created_next, _tx_thread_created_count of them;
+// the one running _tx_thread_current_ptr. A suspended thread's
+// tx_thread_suspend_control_block is the object it waits on, every one of
+// which starts with its id, then its name. Stacks grow down from
+// tx_thread_stack_end, filled with 0xEF (TX_STACK_FILL).
+void threadx_walk(const RtosLayout& l, RtosMemory& m, RtosView* view) {
+    RtosView& v = *view;
+    v = {};
+    v.kernel = "ThreadX";
+    Walk w{l, m, v, l.ptr};
+    if (!l.types.contains("txthread")) {
+        v.kernel.clear();
+        v.why = "No debug information for ThreadX's TX_THREAD (tx_thread_create.c built without -g?)";
+        return;
+    }
+    const std::optional<u64> head = w.word(l.symbol("_tx_thread_created_ptr")->off, l.ptr);
+    const i64 count = w.var("_tx_thread_created_count");
+    const i64 cur = w.var("_tx_thread_current_ptr");
+    const RtosField* next = l.field("txthread", "tx_thread_created_next");
+    if (!head || !next) return;
+    static const char* kWaits[] = {nullptr, nullptr, nullptr, nullptr, "a delay", "queue", "semaphore", "event flags", "block pool", "byte pool", "an I/O driver", "a file", "TCP/IP", "mutex", "a priority change"};
+    std::set<u64> seen;
+    std::optional<u64> p = head;
+    for (i64 i = 0; p && *p && i < std::min<i64>(count < 0 ? 256 : count, 256) && !seen.contains(*p); ++i) {
+        const u64 th = *p;
+        seen.insert(th);
+        RtosTask t;
+        t.tcb = th;
+        if (const std::optional<u64> n = w.at(th, "txthread", "tx_thread_name"); n && *n) t.name = w.text(*n, 32);
+        if (t.name.empty()) t.name = hex_of(th);
+        t.prio = static_cast<i64>(w.at(th, "txthread", "tx_thread_priority").value_or(~0ull));
+        t.signed_prio = t.prio >= 0;
+        const u64 state = w.at(th, "txthread", "tx_thread_state").value_or(0);
+        if (cur >= 0 && static_cast<u64>(cur) == th) t.state = "running";
+        else if (state == 0) t.state = "ready";
+        else if (state == 1) t.state = "completed";
+        else if (state == 2) t.state = "terminated";
+        else if (state == 3) t.state = "suspended";
+        else if (state < 15) {
+            t.state = "blocked";
+            const std::string_view what = kWaits[state];
+            const u64 on = w.at(th, "txthread", "tx_thread_suspend_control_block").value_or(0);
+            t.event_list = on;
+            if (what.starts_with("a ")) {
+                t.waiting = what;
+            } else {
+                // (The object's name, after its id: a ULONG, padded to a pointer.)
+                const std::optional<u64> n = on ? w.word(on + l.ptr, l.ptr) : std::nullopt;
+                const std::string named = n && *n ? w.text(*n, 32) : std::string();
+                t.waiting = std::string(what) + (named.empty() ? on ? " at " + hex_of(on) : std::string() : " " + named);
+            }
+        } else {
+            t.state = "state " + std::to_string(state);
+        }
+        const u64 low = w.at(th, "txthread", "tx_thread_stack_start").value_or(0), high = w.at(th, "txthread", "tx_thread_stack_end").value_or(0);
+        if (low && high > low && high - low < (16u << 20)) {
+            t.stack = low, t.end = high;
+            t.size = static_cast<i64>(w.at(th, "txthread", "tx_thread_stack_size").value_or(high - low + 1));
+            const u64 now = w.at(th, "txthread", "tx_thread_stack_ptr").value_or(0);
+            if (now >= low && now <= high && t.state != "running") t.free_now = static_cast<i64>(now - low);
+            t.least_free = w.filled(low, high - low, '\xEF');
+        }
+        t.run_time = static_cast<i64>(w.at(th, "txthread", "tx_thread_run_count").value_or(~0ull));
+        v.tasks.push_back(std::move(t));
+        p = w.word(th + next->off, l.ptr);
+        if (p && *p == *head) break;
+    }
+    std::ranges::stable_sort(v.tasks, [](const RtosTask& a, const RtosTask& b) { return a.prio < b.prio; });
 }
 
 std::string rtos_task_words(const RtosTask& t) {
     std::string s = t.state;
     if (t.core >= 0) s += " (core " + std::to_string(t.core) + ")";
-    if (t.prio >= 0) {
+    if (t.prio >= 0 || t.signed_prio) {
         s += ", priority " + std::to_string(t.prio);
         if (t.base_prio >= 0 && t.base_prio != t.prio) s += " (inherited; its own " + std::to_string(t.base_prio) + ")";
     }
@@ -377,6 +623,9 @@ std::string rtos_task_words(const RtosTask& t) {
     if (t.free_now >= 0) {
         s += " \xC2\xB7 stack " + std::to_string(t.free_now) + " B free";
         if (t.least_free >= 0) s += ", least " + std::to_string(t.least_free) + " B";
+        if (t.size > 0) s += " of " + std::to_string(t.size) + " B";
+    } else if (t.least_free >= 0) {  // (running: its stack pointer is the core's, not the saved one)
+        s += " \xC2\xB7 stack least " + std::to_string(t.least_free) + " B free";
         if (t.size > 0) s += " of " + std::to_string(t.size) + " B";
     }
     return s;
@@ -400,6 +649,32 @@ std::string rtos_queue_words(const RtosQueue& q) {
     if (!q.receivers.empty()) s += " \xC2\xB7 " + std::string(q.kind == "queue" ? "receiving: " : "taking: ") + names(q.receivers);
     if (!q.senders.empty()) s += " \xC2\xB7 " + std::string(q.kind == "queue" ? "sending: " : "giving: ") + names(q.senders);
     return s;
+}
+
+std::vector<std::string> rtos_heap_lines(const RtosHeap& h) {
+    std::vector<std::string> out;
+    if (h.scheme.empty()) {
+        if (!h.note.empty()) out.push_back(h.note);
+        return out;
+    }
+    std::string s = h.scheme + ":";
+    if (h.free >= 0) s += " " + std::to_string(h.free) + " B free";
+    if (h.total >= 0) s += (h.free >= 0 ? " of " : " ") + std::to_string(h.total) + " B";
+    if (h.least_free >= 0) s += ", least ever " + std::to_string(h.least_free) + " B";
+    if (h.allocs >= 0) s += " \xC2\xB7 " + std::to_string(h.allocs) + " allocations, " + std::to_string(std::max<i64>(h.frees, 0)) + " frees";
+    out.push_back(s);
+    if (h.scheme != "heap_1") {
+        u64 largest = 0, sum = 0;
+        for (const auto& [a, n] : h.blocks) largest = std::max(largest, n), sum += n;
+        s = std::to_string(h.blocks.size()) + (h.blocks.size() == 1 ? " free block" : " free blocks");
+        if (!h.blocks.empty()) s += ", largest " + std::to_string(largest) + " B, " + std::to_string(sum) + " B in all";
+        if (h.cut) s += " (the list goes on past what was walked)";
+        out.push_back(s);
+        for (size_t i = 0; i < h.blocks.size() && i < 64; ++i) out.push_back("  " + hex_of(h.blocks[i].first) + "  " + std::to_string(h.blocks[i].second) + " B");
+        if (h.blocks.size() > 64) out.push_back("  \xE2\x80\xA6 " + std::to_string(h.blocks.size() - 64) + " more");
+    }
+    if (!h.note.empty()) out.push_back(h.note);
+    return out;
 }
 
 }  // namespace blit

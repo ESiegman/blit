@@ -211,7 +211,7 @@ def test_rtos(t):
         got = " ;; ".join(l.replace(t.dir, "@") for l in out)
         parts = got.split(" ;; ")
         t.check("before a session", parts[0], "No board is stopped: the kernel's objects are read at each stop (F5 starts a session)")
-        t.check("at the stop", [p for p in parts if p.startswith("FreeRTOS")][:1], [
+        t.check("at the stop (with heap_4's free list)", [re.sub(r"0x[0-9a-f]+  ", "0xADDR  ", p) for p in parts if p.startswith("FreeRTOS")][:1], [
             "FreeRTOS at the last stop \u00b7 tick 1234 \u00b7 4 tasks \u00b7 2 queues"
             "|Enter goes to what a task waits on, or to a mutex's holder \u00b7 r reads again"
             "|Tasks"
@@ -221,7 +221,12 @@ def test_rtos(t):
             "|  IDLE    ready, priority 0 \u00b7 stack 224 B free, least 192 B of 256 B"
             "|Queues, semaphores and mutexes"
             "|  rx      queue, 0 of 4 waiting (8 B each) \u00b7 receiving: uart"
-            "|  lock    mutex, held by blink"])
+            "|  lock    mutex, held by blink"
+            "|Heap"
+            "|  heap_4: 632 B free of 1024 B, least ever 400 B \u00b7 3 allocations, 1 frees"
+            "|  2 free blocks, largest 504 B, 632 B in all"
+            "|    0xADDR  128 B"
+            "|    0xADDR  504 B"])
         t.check("the cursor: at the top, on uart, Enter: on rx", [p.split("  ")[1] if p.startswith("  ") else p[:8] for p in parts[2:5]], ["FreeRTOS", "uart", "rx"])
         t.check("after the session: as read", parts[-1].split("|")[0], "FreeRTOS at the last stop \u00b7 tick 1234 \u00b7 4 tasks \u00b7 2 queues")
         t.check("QEMU ended with it", left(t), "nothing left")

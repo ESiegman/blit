@@ -7255,7 +7255,8 @@ function's frame, largest first.
 ### RTOS tasks and queues
 
 **Show the RTOS's tasks and queues** opens the **Kernel** tab, which
-reads FreeRTOS's state each time a board's session stops. gdb is asked
+reads FreeRTOS's state (or Zephyr's or ThreadX's, below) each time a
+board's session stops. gdb is asked
 for the layouts of the kernel's structures from the firmware's debug
 information, and the kernel's lists are then read from the board's
 memory. The tab lists:
@@ -7277,7 +7278,38 @@ that holds it. **r** reads everything again. Once the session ends, the
 tab keeps what it read at the last stop. Builds with more than one core
 (ESP-IDF's FreeRTOS, FreeRTOS SMP) mark the task running on each core.
 tasks.c must be built with debug information (`-g`), and the board must
-use gdb, as all of blit's board presets do. Zephyr and ThreadX are not
+use gdb, as all of blit's board presets do.
+
+Under **Heap** it shows FreeRTOS's heap, found by the variables each
+heap_N.c keeps:
+
+- heap_4 and heap_5: the bytes free now (`xFreeBytesRemaining`), the
+  least there have ever been (`xMinimumEverFreeBytesRemaining`), the
+  allocations and frees made, and the free list walked from `xStart` to
+  `pxEnd`, each free block with its address and size, the largest and the
+  sum. heap_4's size is its `ucHeap`'s; heap_5's regions are given at run
+  time, so its size is not known. FreeRTOS 11's heap protector
+  (`configENABLE_HEAP_PROTECTOR`) is undone with the build's
+  `xHeapCanary`. A list that runs into a block that was given out, or
+  past 4096 blocks, is cut there and said to be.
+- heap_2: the bytes free and its free list (which it keeps by size and
+  never joins); it keeps no least-ever free.
+- heap_1: the bytes left of `ucHeap`; it never frees.
+- heap_3 is the C library's `malloc`, which keeps nothing FreeRTOS's own
+  that can be read: the tab says so, as for a build with no heap.
+
+The same tab lists **Zephyr**'s and **ThreadX**'s threads. For Zephyr,
+the list in `_kernel.threads` (kept only with `CONFIG_THREAD_MONITOR=y`,
+which `CONFIG_DEBUG_THREAD_INFO` turns on; without it the tab says so),
+each thread's name (`CONFIG_THREAD_NAME`; else its address), priority
+(below 0 a cooperative thread), state (running, ready, blocked on a wait
+queue, sleeping, suspended, dead) and stack (free now from its saved
+stack pointer, and the least it has had free from the 0xAA fill of
+`CONFIG_INIT_STACKS`). For ThreadX, the ring of created threads from
+`_tx_thread_created_ptr`, each with its priority, state, the queue,
+semaphore, mutex, event flags or pool it waits on by name, and its stack
+(the 0xEF fill of ThreadX's stack checking). Both are sorted with the
+most urgent first, the lowest number. Their queues and heaps are not
 read.
 
 ### Firmware images
