@@ -6711,8 +6711,10 @@ it:
   (`"digilent"`), OpenOCD's `interface` and `target` scripts
   (`"interface/stlink.cfg"`, `"target/stm32f4x.cfg"`), J-Link's and
   pyOCD's `device` (else the `chip` is), dfu-util's `alt` (the alternate
-  setting, else 0) and pgrcmd's `xcf` (its chain file, else the newest
-  `.xcf` under the folder); `bitstream` beside it is an FPGA's.
+  setting, else 0), pgrcmd's `xcf` (its chain file, else the newest
+  `.xcf` under the folder) and the chip's erase `sectors` (see "Only the
+  sectors that changed" under Flashing the board); `bitstream` beside it
+  is an FPGA's.
 
 The Debug tab shows the board's probe, its serial number and its port
 under **Board** for a configuration that has one, each on a row of its own,
@@ -6850,6 +6852,35 @@ not run the tool, and the row and the button say `Not flashed: unchanged
 since the last flash`. "Flash anyway" flashes it whatever was flashed
 before. A flash that failed, was stopped or whose tab was closed is never
 remembered as done, and the board's flash before it is forgotten too.
+
+**Only the sectors that changed.** Flashed once well, a board flashed
+again with a changed image (the same tool, probe and target) has only
+the flash sectors written whose contents changed. Each sector the new
+image puts bytes into is compared with the same sector as the last image
+left it (the image's bytes, 0xff where it has none, as an erased sector
+reads); those that differ are written whole as `.bin` files in the
+project's `.blit/flash/` (ignored by git), next ones joined, and the
+summary says how many: `Flashed 40.2 KB in 1.2 s, verified · 1 of 3
+sectors written, 2 unchanged`. OpenOCD is given `program FILE ADDRESS
+verify` for each run of sectors (each erases only the sectors it
+covers), probe-rs a download of each `.bin` at its base address, pyOCD
+`FILE@ADDRESS` for each, STM32CubeProgrammer `-w FILE ADDRESS -v` for
+each. When every sector changed, none did, the image has bytes outside
+the flash (an ELF that loads into RAM), or the tool is another
+(esptool, J-Link, picotool, dfu-util, OpenOCD for an ESP32), the image
+is flashed whole, as is the first flash after blit starts (what is on
+the board is not known before) and "Flash anyway".
+
+The sectors are those blit knows for the board's `chip`: an
+STM32H742/743/750/753's 128 KB sectors, eight a bank, bank 2 at
+0x08100000 (H72x/H73x one bank; H7A3/B3 8 KB), F2/F4's 16, 64 and 128
+KB, F7's, and for the families with small pages (F0, F1, F3, G0, G4,
+L0 to L5, U0, U5, WB, WL, C0, H5) 8 KB, a multiple of each of their
+pages; an RP2040's and RP2350's 4 KB from 0x10000000; an nRF5x's 4 KB
+from 0. The flash object's `sectors` gives another layout, as spans of
+COUNTxSIZE from a start, a bank after a `;`
+(`"0x08000000:4x16K,1x64K,7x128K;0x08100000:4x16K,1x64K,7x128K"`), and
+`"sectors": false` always flashes the whole image.
 
 **Programming an FPGA.** For a board flashed with openFPGALoader,
 "Flash the board" and "Program the FPGA (SRAM)" load the bitstream into

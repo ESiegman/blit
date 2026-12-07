@@ -4,6 +4,7 @@
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
+#include <map>
 
 #include "fsio.hpp"
 #include "json.hpp"
@@ -454,6 +455,151 @@ u64 flash_hash(std::string_view bytes) {
     return h;
 }
 
+// ---------------------------------------------------------------- sector-aware flashing
+
+namespace {
+
+// Each family's flash as erase sectors, by the start of its chip's name
+// (chip_key's; the first that matches): ST's reference manuals' flash
+// module organisation tables (RM0433 H742/743/750/753: 128 KB sectors, 8 a
+// bank, bank 2 at 0x08100000; RM0455 H7A3/B3: 8 KB; RM0468 H72x/H73x: 128
+// KB, one bank; RM0090 F4: 4 x 16 KB, 64 KB, 7 x 128 KB a bank; RM0385 F74x:
+// 4 x 32 KB, 128 KB, 256 KB...; RM0431 F72x: 4 x 16 KB, 64 KB, 128 KB...).
+// The families of small pages (F0 to G4, L0 to L5, U5, WB, WL, C0, H5)
+// as 8 KB, a multiple of each of their pages (128 B to 8 KB) and aligned to
+// them; an RP2040's and RP2350's QSPI flash, 4 KB sectors from 0x10000000;
+// an nRF5x's, 4 KB pages from 0.
+struct SectorLayout {
+    std::string_view chip, spans;
+};
+constexpr SectorLayout kSectorLayouts[] = {
+    {"stm32h7a", "0x08000000:256x8K"},
+    {"stm32h7b", "0x08000000:256x8K"},
+    {"stm32h72", "0x08000000:8x128K"},
+    {"stm32h73", "0x08000000:8x128K"},
+    {"stm32h7", "0x08000000:16x128K"},
+    {"stm32f72", "0x08000000:4x16K,1x64K,3x128K"},
+    {"stm32f73", "0x08000000:4x16K,1x64K,3x128K"},
+    {"stm32f7", "0x08000000:4x32K,1x128K,7x256K"},
+    {"stm32f4", "0x08000000:4x16K,1x64K,7x128K;0x08100000:4x16K,1x64K,7x128K"},
+    {"stm32f2", "0x08000000:4x16K,1x64K,7x128K"},
+    {"stm32f0", "0x08000000:512x8K"}, {"stm32f1", "0x08000000:512x8K"}, {"stm32f3", "0x08000000:512x8K"}, {"stm32g0", "0x08000000:512x8K"},
+    {"stm32g4", "0x08000000:512x8K"}, {"stm32l0", "0x08000000:512x8K"}, {"stm32l1", "0x08000000:512x8K"}, {"stm32l4", "0x08000000:512x8K"},
+    {"stm32l5", "0x08000000:512x8K"}, {"stm32u5", "0x08000000:512x8K"}, {"stm32u0", "0x08000000:512x8K"}, {"stm32wb", "0x08000000:512x8K"},
+    {"stm32wl", "0x08000000:512x8K"}, {"stm32c0", "0x08000000:512x8K"}, {"stm32h5", "0x08000000:512x8K"},
+    {"rp2040", "0x10000000:4096x4K"}, {"rp2350", "0x10000000:8192x4K"},
+    {"nrf51", "0x00000000:256x4K"}, {"nrf52", "0x00000000:256x4K"}, {"nrf53", "0x00000000:256x4K"}, {"nrf91", "0x00000000:256x4K"},
+};
+
+}  // namespace
+
+bool flash_sectors_parse(std::string_view text, std::vector<FlashSpan>* out) {
+    out->clear();
+    auto num = [](std::string_view w, u64* v) {
+        u64 mul = 1;
+        if (!w.empty() && (w.back() == 'K' || w.back() == 'k')) mul = 1024, w.remove_suffix(1);
+        else if (!w.empty() && (w.back() == 'M' || w.back() == 'm')) mul = 1 << 20, w.remove_suffix(1);
+        if (w.empty()) return false;
+        const std::string t(w);
+        char* end = nullptr;
+        *v = std::strtoull(t.c_str(), &end, 0) * mul;
+        return end && *end == 0;
+    };
+    for (size_t at = 0; at <= text.size();) {
+        const size_t semi = std::min(text.find(';', at), text.size());
+        std::string_view bank = text.substr(at, semi - at);
+        at = semi + 1;
+        while (!bank.empty() && bank.front() == ' ') bank.remove_prefix(1);
+        while (!bank.empty() && bank.back() == ' ') bank.remove_suffix(1);
+        if (bank.empty()) continue;
+        const size_t colon = bank.find(':');
+        u64 start = 0;
+        if (colon == std::string_view::npos || !num(bank.substr(0, colon), &start)) return false;
+        for (std::string_view rest = bank.substr(colon + 1); !rest.empty();) {
+            const size_t comma = std::min(rest.find(','), rest.size());
+            std::string_view one = rest.substr(0, comma);
+            rest = comma < rest.size() ? rest.substr(comma + 1) : std::string_view();
+            while (!one.empty() && one.front() == ' ') one.remove_prefix(1);
+            while (!one.empty() && one.back() == ' ') one.remove_suffix(1);
+            const size_t x = one.find('x');
+            u64 count = 0, size = 0;
+            if (x == std::string_view::npos || !num(one.substr(0, x), &count) || !num(one.substr(x + 1), &size) || !count || !size || count > 1u << 20) return false;
+            out->push_back({start, size, static_cast<u32>(count)});
+            start += count * size;
+        }
+    }
+    return !out->empty();
+}
+
+std::vector<FlashSpan> flash_sectors(const Board& b) {
+    std::vector<FlashSpan> out;
+    if (!b.flash_sectors.empty()) {
+        if (!flash_sectors_parse(b.flash_sectors, &out)) out.clear();
+        return out;
+    }
+    const std::string key = chip_key(b.chip);
+    if (key.empty()) return out;
+    for (const SectorLayout& l : kSectorLayouts)
+        if (key.starts_with(l.chip)) {
+            flash_sectors_parse(l.spans, &out);
+            break;
+        }
+    return out;
+}
+
+bool flash_sector_tool(std::string_view tool) { return tool == "openocd" || tool == "probe-rs" || tool == "pyocd" || tool == "stm32cubeprogrammer"; }
+
+SectorDiff flash_sector_diff(const FlashContents& was, const FlashContents& now, const std::vector<FlashSpan>& layout) {
+    SectorDiff d;
+    if (layout.empty()) return d.why = "the chip's flash sectors are not known", d;
+    // (Each sector the new image touches, by its start: its size.)
+    std::map<u64, u64> touched;
+    auto sector_of = [&](u64 addr, u64* start, u64* size) {
+        for (const FlashSpan& s : layout)
+            if (addr >= s.start && addr - s.start < s.size * s.count) {
+                *start = s.start + (addr - s.start) / s.size * s.size, *size = s.size;
+                return true;
+            }
+        return false;
+    };
+    for (const auto& [addr, bytes] : now) {
+        for (u64 a = addr; a < addr + bytes.size();) {
+            u64 start = 0, size = 0;
+            if (!sector_of(a, &start, &size)) {
+                char w[64];
+                std::snprintf(w, sizeof w, "0x%08llx is outside the flash's sectors", static_cast<unsigned long long>(a));
+                return d.why = w, d;
+            }
+            touched[start] = size;
+            a = start + size;
+        }
+    }
+    // A sector as the image leaves it: its bytes, 0xff where it has none.
+    auto fill = [](const FlashContents& image, u64 start, u64 size, bool* any) {
+        std::string out(size, '\xff');
+        *any = false;
+        for (const auto& [addr, bytes] : image) {
+            const u64 from = std::max(addr, start), to = std::min(addr + bytes.size(), start + size);
+            if (from >= to) continue;
+            *any = true;
+            out.replace(from - start, to - from, bytes, from - addr, to - from);
+        }
+        return out;
+    };
+    for (const auto& [start, size] : touched) {
+        bool had = false, has = false;
+        const std::string before = fill(was, start, size, &had), after = fill(now, start, size, &has);
+        if (had && before == after) {
+            ++d.same;
+            continue;
+        }
+        ++d.changed;
+        if (!d.runs.empty() && d.runs.back().first + d.runs.back().second.size() == start) d.runs.back().second += after;
+        else d.runs.emplace_back(start, after);
+    }
+    return d;
+}
+
 // ---------------------------------------------------------------- a flash's command
 
 FlashPlan flash_plan(const Board& b, const std::string& tool_name, const std::string& program, const FlashImage& image, FlashMode mode) {
@@ -497,15 +643,16 @@ FlashPlan flash_plan(const Board& b, const std::string& tool_name, const std::st
             if (esp) {  // (Espressif's: each file at its address, the last then resetting and leaving)
                 c = "program_esp " + tcl_word(p.path) + (p.address.empty() ? "" : " " + p.address) + " verify" + (last ? " reset exit" : "");
             } else {
-                if (!last) return plan.why = "OpenOCD's program writes one file", plan;
-                c = "program " + tcl_word(p.path) + (p.address.empty() ? "" : " " + p.address) + " verify reset exit";
+                if (!last && !image.sectors) return plan.why = "OpenOCD's program writes one file", plan;
+                // (Sectors: a program for each run of them, each at its address; the last resets and leaves.)
+                c = "program " + tcl_word(p.path) + (p.address.empty() ? "" : " " + p.address) + " verify" + (last ? " reset exit" : "");
             }
             commands += (commands.empty() ? "-c " : " -c ") + sh_word(c);
         }
         vars = {{"interface", word(iface)}, {"adapter", b.probe.empty() && b.probe_location.empty() ? std::string() : word(openocd_adapter(b))}, {"target", word(target)}, {"program", commands}};
         same += "|" + iface + "|" + target;
     } else if (tool_name == "probe-rs") {
-        if (image.parts.size() > 1) return plan.why = "probe-rs downloads one file", plan;
+        if (image.parts.size() > 1 && !image.sectors) return plan.why = "probe-rs downloads one file", plan;
         const bool bin = !first.address.empty();
         vars = {{"chip", word(chip)}, {"probe", word(probe_rs_probe(b))}, {"format", bin ? "bin" : ""}, {"address", bin ? word(first.address) : std::string()}, {"image", word(first.path)}};
         same += "|" + chip;
@@ -563,15 +710,23 @@ FlashPlan flash_plan(const Board& b, const std::string& tool_name, const std::st
                 {"address", dfuse ? word(first.address + ":leave") : std::string()}, {"image", word(first.path)}, {"reset", dfuse ? "" : "-R"}};
         same += "|" + b.flash_alt;
     } else if (tool_name == "pyocd") {
-        if (image.parts.size() > 1) return plan.why = "pyOCD loads one file", plan;
+        if (image.parts.size() > 1 && !image.sectors) return plan.why = "pyOCD loads one file", plan;
         const std::string target = lower(!b.flash_device.empty() ? b.flash_device : chip);
         if (target.empty()) return plan.why = "pyOCD needs the board's chip (its target), or flash.device", plan;
         const bool bin = !first.address.empty();
         vars = {{"target", word(target)}, {"serial", word(b.probe)}, {"address", bin ? word(first.address) : std::string()}, {"format", bin ? "bin" : ""}, {"image", word(first.path)}};
+        if (image.sectors) {  // (each run of sectors as FILE@ADDRESS: pyocd/subcommands/load_cmd.py)
+            std::string files;
+            for (const FlashImage::Part& p : image.parts) files += (files.empty() ? "" : " ") + word(p.path + "@" + p.address);
+            vars = {{"target", word(target)}, {"serial", word(b.probe)}, {"format", "bin"}, {"image", files}};
+        }
         same += "|" + target;
     } else if (tool_name == "stm32cubeprogrammer") {
-        if (image.parts.size() > 1) return plan.why = "STM32CubeProgrammer writes one file", plan;
-        vars = {{"serial", word(b.probe)}, {"image", word(first.path)}, {"address", word(first.address)}};
+        if (image.parts.size() > 1 && !image.sectors) return plan.why = "STM32CubeProgrammer writes one file", plan;
+        // (Sectors: -w FILE ADDRESS -v for each run, the last's address and -v the table's own.)
+        std::string files;
+        for (size_t i = 0; i + 1 < image.parts.size(); ++i) files += word(image.parts[i].path) + " " + image.parts[i].address + " -v -w ";
+        vars = {{"serial", word(b.probe)}, {"image", files + word(image.parts.back().path)}, {"address", word(image.parts.back().address)}};
     } else if (tool_name == "iceprog" || tool_name == "ecpprog") {
         if (image.parts.size() > 1) return plan.why = tool_name + " loads one bitstream", plan;
         // (The FTDI chip by its ids and serial number, as libftdi takes it: "s:0x0403:0x6010:SERIAL".)
@@ -596,6 +751,16 @@ FlashPlan flash_plan(const Board& b, const std::string& tool_name, const std::st
     std::string cmd = sh_word(program), part;
     for (const std::string_view p : tool->parts)
         if (!p.empty() && expand(p, vars, &part) && !part.empty()) cmd += " " + part;
+    if (tool_name == "probe-rs" && image.sectors && image.parts.size() > 1) {  // (a download for each run of sectors, one after another)
+        cmd.clear();
+        for (const FlashImage::Part& p : image.parts) {
+            vars = {{"chip", word(chip)}, {"probe", word(probe_rs_probe(b))}, {"format", "bin"}, {"address", word(p.address)}, {"image", word(p.path)}};
+            std::string one = sh_word(program);
+            for (const std::string_view q : tool->parts)
+                if (!q.empty() && expand(q, vars, &part) && !part.empty()) one += " " + part;
+            cmd += (cmd.empty() ? "" : " && ") + one;
+        }
+    }
     if (tool_name == "uf2") {  // (the copy is the shell's own: its lines, run as they are)
         cmd.clear();
         for (const std::string& l : script) cmd += (cmd.empty() ? "" : "\n") + l;

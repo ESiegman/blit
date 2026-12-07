@@ -39,6 +39,12 @@ struct Prepared {
     bool into_flash = false;           // an FPGA's configuration flash written ("Program the FPGA's flash": asked first)
     std::string shown;                 // (its command, as the question shows it)
     BuildTask task;
+    // What the image puts into the flash (an ELF's loads, a .bin at its
+    // address), kept once it has been flashed well, for the next flash to
+    // write only the sectors that changed; and what this one writes, said
+    // after its summary ("2 of 16 sectors written, 14 unchanged").
+    std::shared_ptr<const FlashContents> contents;
+    std::string note;
 };
 
 void wake() {
@@ -215,7 +221,38 @@ std::string hex(u64 v) {
     return b;
 }
 
-Prepared prepare(const std::string& root, BuildTask c, std::string tool, bool guessed, FlashMode mode, bool force, std::stop_token stop) {
+// The sectors that changed since the last flash of the board (`was`, with
+// `was_key`: the same tool, probe and target), written as .bin files in the
+// project's .blit/flash/ (where the tool runs), and the plan that writes
+// only those; false (and the whole image flashed) when it cannot be done.
+bool sector_plan(const std::string& root, const BuildTask& c, const std::string& tool, const std::string& program, const FlashContents& now, const FlashContents& was,
+                 FlashPlan* plan, std::string* note) {
+    const std::vector<FlashSpan> layout = flash_sectors(c.board);
+    if (layout.empty()) return false;
+    const SectorDiff d = flash_sector_diff(was, now, layout);
+    if (!d.why.empty() || !d.changed || !d.same) return false;  // (none changed is the unchanged image's; all changed, a whole flash)
+    std::string why;
+    if (!fs_mkdirs(root + "/.blit/flash", &why)) return false;
+    fs_write(root + "/.blit/flash/.gitignore", "*\n", &why);  // (what is written for a flash is no part of the project)
+    FlashImage img;
+    img.sectors = true;
+    for (const auto& [addr, bytes] : d.runs) {
+        char name[48], at[24];
+        std::snprintf(name, sizeof name, ".blit/flash/sectors-%08llx.bin", static_cast<unsigned long long>(addr));
+        std::snprintf(at, sizeof at, "0x%08llx", static_cast<unsigned long long>(addr));
+        if (!fs_write(root + "/" + name, bytes, &why)) return false;
+        img.parts.push_back({at, name});
+    }
+    FlashPlan p = flash_plan(c.board, tool, program, img, FlashMode::kFlash);
+    if (!p.why.empty()) return false;
+    *plan = std::move(p);
+    const u32 all = d.changed + d.same;
+    *note = std::to_string(d.changed) + " of " + std::to_string(all) + (all == 1 ? " sector" : " sectors") + " written, " + std::to_string(d.same) + " unchanged";
+    return true;
+}
+
+Prepared prepare(const std::string& root, BuildTask c, std::string tool, bool guessed, FlashMode mode, bool force, std::stop_token stop, std::string was_key = {},
+                 std::shared_ptr<const FlashContents> was = {}) {
     Prepared p;
     const std::string who = c.firmware.empty() ? c.name : c.firmware;  // (a finder's Flash task: its firmware's name)
     // A board with no probe and no flash tool (a USB serial bridge, or no
@@ -296,6 +333,7 @@ Prepared prepare(const std::string& root, BuildTask c, std::string tool, bool gu
     // file that is not there is said before picotool -f has rebooted the
     // board into BOOTSEL to find it missing.)
     u64 h = 0;
+    std::shared_ptr<FlashContents> contents;
     for (const FlashImage::Part& part : img.parts) {
         std::string bytes, why;
         if (!fs_read_whole(root + "/" + part.path, &bytes, &why, 1ull << 30, stop)) {
@@ -309,6 +347,18 @@ Prepared prepare(const std::string& root, BuildTask c, std::string tool, bool gu
             }
         h = h * 31 + flash_hash(bytes);
         if (fpga_tool(tool)) img.spi_width = bitstream_spi_width(bytes);  // (Vivado's write_cfgmem takes no other)
+        // (What it puts into the flash, for a flash of the sectors that change: one ELF, or one .bin at its address.)
+        if (img.parts.size() == 1 && mode == FlashMode::kFlash && flash_sector_tool(tool)) {
+            contents = std::make_shared<FlashContents>();
+            std::vector<std::pair<u64, std::string_view>> loads;
+            if (elf_loads(bytes, &loads)) {
+                for (const auto& [a, d] : loads) contents->emplace_back(a, std::string(d));
+            } else if (!part.address.empty()) {
+                contents->emplace_back(std::strtoull(part.address.c_str(), nullptr, 0), std::move(bytes));
+            } else {
+                contents.reset();
+            }
+        }
     }
     probe_locate(&c.board, root);  // (an ST-LINK V2, ST's DFU boot ROM: where it is, and its serial number now)
     const FlashPlan plan = flash_plan(c.board, tool, program, img, mode);
@@ -317,14 +367,22 @@ Prepared prepare(const std::string& root, BuildTask c, std::string tool, bool gu
         return p;
     }
     p.key = hex(h) + "|" + plan.same;
+    p.contents = contents;
+    // Flashed before with the same tool, probe and target, and changed
+    // since: only the sectors that changed, where the tool can be told so.
+    FlashPlan sectors;
+    const bool esp_openocd = tool == "openocd" && (esp_chip(c.board.chip) || c.board.probe_kind.starts_with("esp-"));
+    if (!force && contents && was && !esp_openocd && was_key != p.key && was_key.substr(std::min(was_key.find('|'), was_key.size())) == "|" + plan.same &&
+        !sector_plan(root, c, tool, program, *contents, *was, &sectors, &p.note))
+        p.note.clear();  // (the whole image, then)
     p.task = c;
     p.task.config = false;
     p.task.action.clear();  // (what runs is the tool: its command)
     p.task.choices.clear();
     p.task.name = std::string(plan.kind == "program" ? "Program " : "Flash ") + who;
     p.task.kind = plan.kind;
-    p.task.cmd = plan.command;
-    p.shown = p.task.shown = plan.shown;
+    p.task.cmd = p.note.empty() ? plan.command : sectors.command;
+    p.shown = p.task.shown = p.note.empty() ? plan.shown : sectors.shown;
     p.task.cwd.clear();
     p.task.lasting = false;
     return p;
@@ -342,8 +400,10 @@ struct App::FlashUi {
         u64 doc = 0;
         std::string board, key;
         bool keep = false;
+        std::shared_ptr<const FlashContents> contents;
     } run;
     std::unordered_map<std::string, std::string> flashed;  // by board: what it was last flashed with, well
+    std::unordered_map<std::string, std::shared_ptr<const FlashContents>> contents;  // by board: what that put into its flash
     // What waits for the flash (F5's debugging, appdebug.cpp): told once it
     // has gone well or was not needed (unchanged), or that it failed.
     std::function<void(bool)> then;
@@ -394,8 +454,14 @@ void App::flash_board(FlashMode mode, bool force, std::function<void(bool)> then
         if (u.busy) return;
         if (u.worker.joinable()) u.worker.join();
         u.busy = true;
-        u.worker = std::jthread([&u, root, c, tool, guessed, mode, force](std::stop_token stop) {
-            Prepared p = prepare(root, c, tool, guessed, mode, force, stop);
+        // (What the board was last flashed with, well: the sectors that changed since are written.)
+        const std::string board = root + "\n" + (c.firmware.empty() ? c.name : c.firmware);
+        const auto key = u.flashed.find(board);
+        const auto had = u.contents.find(board);
+        std::string was_key = key == u.flashed.end() ? std::string() : key->second;
+        std::shared_ptr<const FlashContents> was = had == u.contents.end() ? nullptr : had->second;
+        u.worker = std::jthread([&u, root, c, tool, guessed, mode, force, was_key, was](std::stop_token stop) {
+            Prepared p = prepare(root, c, tool, guessed, mode, force, stop, was_key, was);
             {
                 std::lock_guard lock(u.mu);
                 u.ready = std::move(p);
@@ -439,7 +505,8 @@ void App::flash_sync() {
             if (std::function<void(bool)> then = std::exchange(fu.then, nullptr)) then(false);
             return notify("Cannot run " + q.task.name, 1);
         }
-        fu.run = {doc, q.board, q.key, q.keep};
+        fu.run = {doc, q.board, q.key, q.keep, q.contents};
+        if (!q.note.empty()) build_results(doc, q.note);
     };
     // An FPGA's configuration flash written stays, and the board boots
     // from it in place of what is there: asked first (the safe answer
@@ -463,8 +530,14 @@ void App::flash_ended(u64 doc, bool well) {
     serial_reclaim();  // (the serial tabs let go of for it: appserial.cpp)
     FlashUi& u = *flashui_;
     if (u.run.keep) {
-        if (well) u.flashed[u.run.board] = u.run.key;
-        else u.flashed.erase(u.run.board);  // (half written, or not at all: what is on it is not known)
+        if (well) {
+            u.flashed[u.run.board] = u.run.key;
+            if (u.run.contents) u.contents[u.run.board] = u.run.contents;
+            else u.contents.erase(u.run.board);
+        } else {
+            u.flashed.erase(u.run.board);  // (half written, or not at all: what is on it is not known)
+            u.contents.erase(u.run.board);
+        }
     }
     u.run = {};
     if (std::function<void(bool)> then = std::exchange(u.then, nullptr)) then(well);

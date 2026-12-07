@@ -953,6 +953,66 @@ def test_only_if_changed(t):
     )
 
 
+def h7elf(file, a, b, c):
+    """An STM32H743's ELF with three loaded segments: 256 bytes of a at
+    0x08000000 (sector 0), of b at 0x08020000 (sector 1), of c at
+    0x08100000 (bank 2's first sector); and 64 bytes no segment loads."""
+    segs = ((0x08000000, a), (0x08020000, b), (0x08100000, c))
+    eh = struct.pack("<4sBBBx8xHHIIIIIHHHHHH", b"\x7fELF", 1, 1, 1, 2, 40, 1, 0x08000000, 52, 0, 0, 52, 32, len(segs), 40, 0, 0)
+    off = 52 + 32 * len(segs)
+    ph = b"".join(struct.pack("<8I", 1, off + 256 * i, addr, addr, 256, 256, 5, 4) for i, (addr, _) in enumerate(segs))
+    with open(file, "wb") as f:
+        f.write(eh + ph + b"".join(d.encode() * 256 for _, d in segs) + b"x" * 64)
+
+
+def test_only_the_sectors_that_changed(t):
+    # Flashed once whole, then again with one segment changed: only its
+    # 128 KB sector (an H743's) is written, as a .bin at its address in
+    # .blit/flash/, and the summary says how many were and were not. Each
+    # tool that can be told so; Flash anyway writes the whole image; a board
+    # with flash.sectors false always does.
+    P = setup(t, "esp")
+    elf = P + "/build/fw.elf"
+    swap = "lua:os.rename('%s.next', '%s')" % (elf, elf)  # (the build that changed it, between two flashes)
+    cases = (
+        ("openocd", "openocd", "openocd -f interface/stlink.cfg -c 'adapter serial 6068C3BF286068C3BF286068C3BF28' -f target/stm32h7x.cfg -c 'program .blit/flash/sectors-08020000.bin 0x08020000 verify reset exit'"),
+        ("probe-rs", "probe-rs", "probe-rs download --chip STM32H743XIHx --probe 0483:3748:6068C3BF286068C3BF286068C3BF28 --non-interactive --binary-format bin --base-address 0x08020000 --verify --reset .blit/flash/sectors-08020000.bin"),
+        ("pyocd", "pyocd", "pyocd load -W -t stm32h743xihx -u 6068C3BF286068C3BF286068C3BF28 --format bin .blit/flash/sectors-08020000.bin@0x08020000"),
+        ("stm32cubeprogrammer", "stm32cube", "STM32_Programmer_CLI -c port=SWD sn=6068C3BF286068C3BF286068C3BF28 -w .blit/flash/sectors-08020000.bin 0x08020000 -v -rst"),
+    )
+    for tool, sample, want in cases:
+        board(t, "{%s}" % V2.replace('"flash": "openocd"', '"flash": "%s"' % tool))
+        h7elf(elf, "A", "B", "C")
+        h7elf(elf + ".next", "A", "b", "C")
+        got = flash(t, sample, "%s;go:a;go:b;buildwait;%s;%s;go:a;go:b;buildwait;progressdump" % (F, swap, F))
+        t.check("%s: one sector of three written" % tool, re.sub(r"^.* · ", "", got.split("\n")[0]) + "\n" + last(got), "1 of 3 sectors written, 2 unchanged\n" + want)
+    with open(P + "/.blit/flash/sectors-08020000.bin", "rb") as f:
+        data = f.read()
+    t.check("the sector's .bin: the segment's bytes, then 0xff to the sector's end", "%d %r %r" % (len(data), data[:256] == b"b" * 256, data[256:] == b"\xff" * (128 * 1024 - 256)), "131072 True True")
+    with open(P + "/.blit/flash/.gitignore") as f:
+        t.check("(.blit/flash/ ignored by git)", f.read(), "*\n")
+    # Two sectors changed, apart: two runs, each at its address.
+    board(t, "{%s}" % V2)
+    h7elf(elf, "A", "B", "C")
+    h7elf(elf + ".next", "a", "B", "c")
+    got = flash(t, "openocd", "%s;go:a;go:b;buildwait;%s;%s;go:a;go:b;buildwait;progressdump" % (F, swap, F))
+    t.check(
+        "two sectors apart: a program for each, the last resetting",
+        re.sub(r"^.* · ", "", got.split("\n")[0]) + "\n" + last(got),
+        "2 of 3 sectors written, 1 unchanged\nopenocd -f interface/stlink.cfg -c 'adapter serial 6068C3BF286068C3BF286068C3BF28' -f target/stm32h7x.cfg -c 'program .blit/flash/sectors-08000000.bin 0x08000000 verify' -c 'program .blit/flash/sectors-08100000.bin 0x08100000 verify reset exit'",
+    )
+    # Flash anyway: the whole image; and flash.sectors false: always whole.
+    h7elf(elf, "A", "B", "C")
+    h7elf(elf + ".next", "a", "B", "c")
+    got = flash(t, "openocd", "%s;go:a;go:b;buildwait;%s;command:Flash anyway;flashwait;go:a;go:b;buildwait;progressdump" % (F, swap))
+    t.check("Flash anyway: the whole image", last(got), "openocd -f interface/stlink.cfg -c 'adapter serial 6068C3BF286068C3BF286068C3BF28' -f target/stm32h7x.cfg -c 'program build/fw.elf verify reset exit'")
+    board(t, '{%s, "flash": {"tool": "openocd", "sectors": false}}' % V2.replace(', "flash": "openocd"', ""))
+    h7elf(elf, "A", "B", "C")
+    h7elf(elf + ".next", "a", "B", "c")
+    got = flash(t, "openocd", "%s;go:a;go:b;buildwait;%s;%s;go:a;go:b;buildwait;progressdump" % (F, swap, F))
+    t.check("flash.sectors false: the whole image", last(got), "openocd -f interface/stlink.cfg -c 'adapter serial 6068C3BF286068C3BF286068C3BF28' -f target/stm32h7x.cfg -c 'program build/fw.elf verify reset exit'")
+
+
 def test_failed_or_stopped_not_remembered(t):
     # A failed flash is not remembered as done (the same image again is
     # flashed); nor is one stopped, which also forgets the flash before it.
