@@ -123,7 +123,7 @@ def test_what_is_kept_and_when(t):
     )
 
 
-START = "start >n:New file p:New project… o:Open a file… f:Go to file s:Search in files d:Open a folder… r:Connect to a server… c:Settings q:Quit "
+START = "start n:New file >p:New project… o:Open a file… f:Go to file s:Search in files d:Open a folder… r:Connect to a server… c:Settings q:Quit "
 
 
 def test_brought_back(t):

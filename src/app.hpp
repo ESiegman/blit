@@ -1610,6 +1610,8 @@ private:
     void start_do(size_t item);
     bool start_key(const SDL_KeyboardEvent& k);
     bool start_text(const char* text);
+    void start_arrow(int dx, int dy);  // the arrows on it: to the thing beside the chosen one that way
+    void start_step(int by);           // Tab, Shift+Tab: the next or the one before, in the order it reads in
     int start_item_at(int px, int py) const;
     bool start_mouse_down(const SDL_MouseButtonEvent& b);
     bool start_mouse_motion(const SDL_MouseMotionEvent& m);

@@ -855,7 +855,7 @@ def test_new_projects(t):
 
     t.write("notes.txt", "notes\n")
     t.check('New project (Cmd+Option+N) once a file is open: the form, in a tab of its own', run(t, none, "open:%s;frame;key:cmd+alt+n;frame;startdump" % t.path("notes.txt")), 'new project: kind=C++ name= where=~/Dev git=on | target=Program std=23 libraries= tests=CTest warnings=Standard sanitizers=Address + undefined tuning=Portable lto=false generator=Ninja presets=true clangd=true tidy=false format=None readme=true configure=true | at 0')
-    t.check("and Esc there: the start screen's Start tab", run(t, none, "open:%s;frame;key:cmd+alt+n;frame;key:Escape;frame;startdump" % t.path("notes.txt")).split(" o:")[0], 'start >n:New file p:New project…')
+    t.check("and Esc there: the start screen's Start tab", run(t, none, "open:%s;frame;key:cmd+alt+n;frame;key:Escape;frame;startdump" % t.path("notes.txt")).split(" o:")[0], 'start n:New file >p:New project…')
 
 
 def test_new_board_projects(t):

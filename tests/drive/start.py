@@ -14,6 +14,8 @@ import drive
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
 ACTIONS = "n:New file p:New project… o:Open a file… f:Go to file s:Search in files d:Open a folder… r:Connect to a server… c:Settings q:Quit"
 AFTER_N = ACTIONS[len("n:New file ") :]
+# (The welcome page starts on New Project, its main button.)
+AT_P = "start n:New file >" + AFTER_N
 
 
 def setup(t):
@@ -22,6 +24,7 @@ def setup(t):
     t.init(INIT)
     t.write("modal.lua", "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\n")
     t.write("off.lua", "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.start_screen = false\n")
+    t.write("plain.lua", INIT + "blit.opt.editor.toolbar = false\n")  # (the plain frame: the page is one column of rows)
 
 
 def forget(t):
@@ -44,16 +47,27 @@ def lines(t, script, arg=None, env=None, size="1000x700"):
     return [l.replace(t.dir, "~") for l in b.started + a.get("log", []) + a.get("out", [])]
 
 
-def run(t, script, arg=None, init=None):
+def run(t, script, arg=None, init=None, size="1000x700"):
     """The last line the run printed; init: the init.lua for this run only."""
-    out = lines(t, "workdir:%s;frame;%s" % (t.path("work"), script), arg, env={"BLIT_INIT": t.path(init + ".lua")} if init else None)
+    out = lines(t, "workdir:%s;frame;%s" % (t.path("work"), script), arg, env={"BLIT_INIT": t.path(init + ".lua")} if init else None, size=size)
     return out[-1] if out else ""
+
+
+def chosen(t, keys, init=None, size="1400x900"):
+    """What the keys leave chosen on the start screen: an item's key ("p",
+    "1"), or "template:KIND"."""
+    got = run(t, (keys + ";" if keys else "") + "frame;startdump", init=init, size=size)
+    if " >" not in got:
+        return got
+    rest = got.split(" >", 1)[1]
+    return rest if rest.startswith("template:") else rest.split(":", 1)[0]
 
 
 def test_when_it_shows(t):
     setup(t)
     forget(t)
-    t.check("started with no file: the start screen, New file chosen", run(t, "startdump"), "start >n:New file " + AFTER_N)
+    t.check("started with no file: the start screen, New project chosen", run(t, "startdump"), AT_P)
+    t.check("in the plain frame, its first row: New file", run(t, "startdump", init="plain"), "start >n:New file " + AFTER_N)
     t.check("started with a file: none", run(t, "startdump", t.path("work/notes.txt")), "no start screen")
     t.check("editor.start_screen = false: none", run(t, "startdump", init="off"), "no start screen")
 
@@ -63,7 +77,7 @@ def test_its_keys(t):
     forget(t)
     t.check("n: an empty file, and what is typed goes into it", run(t, "text:n;text:hi;frame;statusdump"), "untitled ● | Ln 1, Col 3 Spaces: 4 LF Plain text")
     t.check("Esc: gone", run(t, "key:Escape;frame;startdump"), "no start screen")
-    t.check("j and k, Down and Up choose", run(t, "text:j;text:j;text:j;key:Down;key:Up;frame;startdump"), "start n:New file p:New project… o:Open a file… >f:Go to file s:Search in files d:Open a folder… r:Connect to a server… c:Settings q:Quit")
+    t.check("j and k, Down and Up choose (the plain frame: down its one column)", run(t, "text:j;text:j;text:j;key:Down;key:Up;frame;startdump", init="plain"), "start n:New file p:New project… o:Open a file… >f:Go to file s:Search in files d:Open a folder… r:Connect to a server… c:Settings q:Quit")
     # The application's own chords reach it past the page: Command search, Go
     # to file (Ctrl+P where Ctrl is the shortcut key: not a move up the list,
     # which is Ctrl+P only on a Mac) and Flash the board (Alt+Shift+B there).
@@ -76,7 +90,7 @@ def test_its_keys(t):
     forget(t)
     # (What the command looks at first waited for: settle.)
     t.check("Flash the board's chord: the command's", run(t, "keyof:Flash the board;settle"), "blit: No run configuration has a board: choose its probe, then it is flashed")
-    t.check("Enter does what is chosen: the box that finds files", run(t, "text:j;text:j;text:j;key:Return;findwait;finddump"), "names [] 2 of 2 : >notes.txt src/main.cpp")
+    t.check("Enter does what is chosen: the box that finds files", run(t, "key:Down;key:Right;key:Return;findwait;finddump"), "names [] 2 of 2 : >notes.txt src/main.cpp")
     t.check("o: a file opened by its path", run(t, "text:o;finddump"), "open [~/work/] 3 : >../ src/ notes.txt")
     t.check("Esc shuts the box, and the start screen is still there", run(t, "text:o;key:Escape;frame;startdump"), "start n:New file p:New project… >" + ACTIONS[len("n:New file p:New project… ") :])
     t.check("a file opened from the box: the start screen is gone", run(t, "text:o;text:notes.txt;key:Return;frame;statusdump"), "notes.txt | Ln 1, Col 1 Spaces: 4 LF Plain text")
@@ -97,10 +111,43 @@ def test_opened_lately(t):
     t.check("files opened are kept, the latest first", got, "f\t~/work/src/main.cpp f\t~/work/notes.txt ")
     with open(t.path("recent"), "a") as f:
         f.write("d\t%s/src\nf\t%s/gone.txt\n" % (W, W))
-    t.check("shown with numbers; one that is gone is left out", run(t, "startdump"), "start >n:New file %s 1:~/work/src/main.cpp 2:~/work/notes.txt 3:~/work/src/" % AFTER_N)
+    t.check("shown with numbers; one that is gone is left out", run(t, "startdump"), "%s 1:~/work/src/main.cpp 2:~/work/notes.txt 3:~/work/src/" % AT_P)
     t.check("a number opens it", run(t, "text:2;frame;statusdump"), "notes.txt | Ln 1, Col 1 Spaces: 4 LF Plain text")
     t.check("a folder: it is the first of those opened lately now, and the start screen stays", run(t, "text:3;frame;startdump"), "start n:New file %s >1:~/work/src/ 2:~/work/notes.txt 3:~/work/src/main.cpp" % AFTER_N)
     t.check("and it is the working directory", run(t, "text:1;frame;lua:print(blit.workdir())"), "blit: ~/work/src")
+
+
+def test_arrows_on_the_welcome_page(t):
+    # The arrows go to what is beside the chosen thing that way, as the page
+    # is laid out: the four big buttons in a row, the small ones under them,
+    # Recent Projects under those at the left and the templates beside it in
+    # two columns. Tab goes in the order it reads in.
+    setup(t)
+    forget(t)
+    W = t.path("work")
+    with open(t.path("recent"), "w") as f:
+        f.write("f\t%s/src/main.cpp\nf\t%s/notes.txt\nd\t%s/src\n" % (W, W, W))
+    c = lambda keys, **kw: chosen(t, keys, **kw)
+    t.check("it starts on New Project", c(""), "p")
+    t.check("Right: along the big buttons", [c("key:Right"), c("key:Right;key:Right"), c("key:Right;key:Right;key:Right")], ["d", "o", "r"])
+    t.check("and no further than their row's end, either way", [c("key:Right;key:Right;key:Right;key:Right"), c("key:Left")], ["r", "p"])
+    t.check("Down from New Project: New File, under it", c("key:Down"), "n")
+    t.check("then down Recent Projects, to its end", [c("key:Down;key:Down"), c("key:Down;key:Down;key:Down;key:Down"), c("key:Down;key:Down;key:Down;key:Down;key:Down")], ["1", "3", "3"])
+    t.check("and Up back the way it came", c("key:Down;key:Down;key:Up;key:Up"), "p")
+    t.check("along the small buttons", c("key:Down;key:Right;key:Right;key:Right;key:Right"), "q")
+    t.check("Up and Down keep to the column they began in", c("key:Down;key:Right;key:Right;key:Right;key:Down;key:Up"), "c")
+    t.check("Down from Connect to Server: the template under it", c("key:Right;key:Right;key:Right;key:Down"), "template:HIP")
+    t.check("and Up from there, back", c("key:Right;key:Right;key:Right;key:Down;key:Up"), "r")
+    t.check("Right from Recent Projects: the template beside it", c("key:Down;key:Down;key:Right"), "template:C++")
+    t.check("and Left, back", c("key:Down;key:Down;key:Right;key:Left"), "1")
+    t.check("around the templates' grid", [c("key:Down;key:Down;key:Right;key:Right"), c("key:Down;key:Down;key:Right;key:Down")], ["template:HIP", "template:C"])
+    t.check("h j k l as the arrows", c("text:j;text:l;text:h;text:k"), "p")
+    t.check("Tab: in the order it reads in", [c("key:Tab"), c("key:Tab;key:Tab;key:Tab;key:Tab"), c("key:Tab;key:shift+Tab")], ["d", "n", "p"])
+    t.check("Shift+Tab from the first: round to the last template", c("key:shift+Tab"), "template:MATLAB")
+    t.check("Home and End: the first and the last", [c("key:End"), c("key:End;key:Home")], ["template:MATLAB", "p"])
+    got = run(t, "key:Down;key:Down;key:Right;key:Right;key:Down;key:Return;frame;startdump", size="1400x900")
+    t.check("Enter on a template: the New project tab, with its kind", got.split(" name=")[0], "new project: kind=Python")
+    t.check("the plain frame: Right and Left go nowhere, Down down its column", [c("key:Right;key:Left", init="plain"), c("key:Down", init="plain")], ["n", "p"])
 
 
 def test_a_box_over_it(t):

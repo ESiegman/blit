@@ -220,9 +220,16 @@ see [New projects](#new-projects)), `o` a file opened by its path, `f` Go
 to file, `s` Search in files, `d` a folder to work in, `r` a server to
 connect to, `c` the settings, `q` quit, and `1` to `9` what was
 opened lately (a folder becomes the project folder and the side panel shows
-it). The arrows (or `j` and `k`, and on a Mac Ctrl+N and Ctrl+P; elsewhere
-those are New file and Go to file, as everywhere) and Enter, or the mouse,
-do the same; Esc
+it). The arrows and Enter, or the mouse, do the same. On the welcome page
+(the studio frame's) the keys start on New Project, and each arrow (or `h`
+`j` `k` `l`) goes to what is beside the chosen thing that way, as the page
+is laid out: along the big buttons and the small ones under them, down
+Recent Projects, across to the templates beside it and around their grid,
+where Enter starts a project of that kind; a run of Up and Down keeps to
+the column it began in. Tab and Shift+Tab (and on a Mac Ctrl+N and Ctrl+P;
+elsewhere those are New file and Go to file, as everywhere) go in the order
+the page reads in, Home and End to its first and last. In the plain frame
+the page is one column, and Up and Down (`j` and `k`) go down it. Esc
 leaves an empty file to type into. The status bar shows the project folder
 and the settings file (a click opens it). It goes once something is
 opened. The files and folders opened lately (up to 30) are kept in
