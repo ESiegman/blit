@@ -93,6 +93,7 @@ struct VimRequest {
         kChange,      // ]c [c: n git changes on (or back)
         kRename,      // grn: the name at the cursor renamed, everywhere the language server knows it
         kActions,     // gra: the fixes and refactorings at the cursor, in a menu
+        kCmdWindow,   // q: q/ q? and <C-f> on the command line: the command-line window, for kind n (':' '/' '?'), arg what was typed so far
     };
     u8 kind = 0;
     std::string arg;
@@ -171,6 +172,9 @@ public:
     std::vector<VimRequest> take() { return std::exchange(requests_, {}); }
     // What :reg and :marks list (only those named in `which`, if any), a line each, a heading first.
     std::vector<std::string> registers_list(std::string_view which) const;
+    // The command line's history (kind ':') or the searches' ('/' or '?':
+    // both kinds), the oldest first.
+    std::vector<std::string> history_of(char kind) const;
     std::vector<std::string> marks_list(const Editor& ed, std::string_view which) const;
 
     // What a project keeps of Vim from one run to the next (its state file,
@@ -241,8 +245,19 @@ public:
     // Whether a command whose name starts with a capital is a script's
     // (it is then asked for with kEx, even if Vim has one of that name).
     std::function<bool(std::string_view)> has_user_command;
+    // What p and P do to what they put: whole lines moved in or out to the
+    // cursor's line's indentation (]p does it always), and prompts taken off
+    // (Python's >>> and ... when `paste_python`, a shell's $).
+    bool paste_reindent = false, paste_prompts = true, paste_python = false;
     std::function<std::string()> clipboard_get;
     std::function<void(const std::string&)> clipboard_set;
+    // "* where there is a PRIMARY selection (Linux): else it is the clipboard, as "+ is.
+    std::function<std::string()> primary_get;
+    std::function<void(const std::string&)> primary_set;
+    // Told of each yank (the clipboard history keeps them).
+    std::function<void(const std::string&, bool linewise)> on_yank;
+    // A register given text (from the clipboard history): it and "" hold it.
+    void set_register(char name, std::string text, bool linewise);
     // The word that pairs with one at `at` (SystemVerilog's begin and end,
     // module and endmodule): % goes to where it starts.
     std::function<bool(u64 at, u64* to)> word_mate;
@@ -409,7 +424,7 @@ private:
     void operate_lines(Editor& ed, char op, u64 line0, u64 line1, bool keep_column = false);
     void toggle_comment(Editor& ed, u64 line0, u64 line1);
     bool commented(const Editor& ed, u64 line) const;
-    void put(Editor& ed, bool before, u32 count, bool then_after = false);
+    void put(Editor& ed, bool before, u32 count, bool then_after = false, bool reindent = false);
     void enter_insert(Editor& ed, u32 count, Mode mode = kInsert);
     void leave_insert(Editor& ed);
     bool drop_indent(Editor& ed, u64 at);
@@ -427,6 +442,8 @@ private:
     bool ex_address(Editor& ed, const std::string& line, size_t* at, u64 here, i64* out, std::string* error);
     // What is typed as a search, by 'ignorecase' and 'smartcase'.
     Pattern typed_pattern(std::string_view typed, bool smart = true) const;
+    std::string visual_area_atoms(const Editor& ed, std::string_view typed) const;
+    const Editor* ed_now_ = nullptr;  // the document a key or a command line is for, while it runs (\%V reads its last selection)
     void ex_global(Editor& ed, u64 line0, u64 line1, std::string_view rest, bool invert);
     void ex_normal(Editor& ed, bool ranged, u64 line0, u64 line1, std::string_view keys);
     void ex_sort(Editor& ed, u64 line0, u64 line1, std::string_view arg, bool reverse);
@@ -447,6 +464,8 @@ private:
     void clear_pending();
     void store(char name, std::string text, bool linewise, bool yank, const char* nl, bool blockwise = false);  // (nl: the text's line break, for "A to join with)
     void remember_jump(const Editor& ed, u64 off);
+    void note_change(const Editor& ed, u64 off);
+    void note_line_change(const Editor& ed);
     void list_jump(const Editor& ed, u64 off);
     void block_do(Editor& ed, char what, u32 arg = 0);
     // (Never null. A register's text is shared, not copied, between the
@@ -534,11 +553,24 @@ private:
         size_t jump_at = 0;
         u64 prev_jump = 0, last_change = ~0ull, last_insert_at = ~0ull, last_vstart = ~0ull, last_vend = ~0ull;
         Mode last_vmode = kVisual;
+        std::vector<u64> changes;
+        size_t change_at = 0;
     };
     std::vector<u64> jumps_;
     size_t jump_at_ = 0;     // which of them the cursor went back to; jumps_.size() when it has not gone back
     u64 prev_jump_ = 0;      // the '' mark
     u64 last_change_ = ~0ull;  // the '. mark
+    std::vector<u64> changes_;  // the change list (g; g,), the newest last
+    size_t change_at_ = 0;      // where g; and g, have gone to in it (changes_.size(): nowhere yet)
+    // U: the line last changed (its start; ~0 none) and its text before the
+    // changes made on it one after another; and the cursor's line as each
+    // command began, to be that text.
+    u64 uline_at_ = ~0ull;
+    std::string uline_text_;
+    u64 pre_line_ = ~0ull, pre_lines_ = 0;
+    std::string pre_text_;
+    // An operator's motion forced (dv} dV} d<C-v>}): 'v' characterwise, 'V' linewise, 'b' blockwise; 0 none.
+    char force_ = 0;
     std::unordered_map<u64, Places> shelved_;  // by buffer id
 
     // The command line.

@@ -1,4 +1,5 @@
 #include "app.hpp"
+#include "applua.hpp"
 
 #include "doclib.hpp"
 #include "projenv.hpp"
@@ -220,6 +221,7 @@ int App::run(const Options& opt) {
 #endif
     watch_quit_signals();
     loop();
+    clip_handoff();  // (Linux: the clipboard to wl-copy or xclip, to outlive blit)
     instance_stop();  // (those waiting on their tabs are told)
     session_save(kSaveQuit);  // (written on its own thread, which is waited for as blit goes)
     script_stop();  // (VimLeavePre for the scripts' handlers)
@@ -406,6 +408,15 @@ bool App::init(std::string* err) {
         SDL_AddEventWatch(event_watch, this);
     }
     start_init();  // (shown if no file was given)
+    if (file_ok && !pane_->doc->nb && !pane_->doc->mlx) {
+        const u8 was = pane_->doc->encoding;
+        encoding_detect(*pane_->doc);  // (not UTF-8: read as what it is)
+        if (pane_->doc->encoding != was) {  // (its colours again, for the text as read)
+            stop_syntax();
+            start_syntax(0);
+        }
+        undo_restore(*pane_->doc);  // (and its undo history)
+    }
     if (file_ok && !pane_->doc->ed.path.empty()) recent_add(pane_->doc->ed.path, false);
     if (file_ok && is_file_list_path(pane_->doc->ed.path)) hdl_list_check(pane_->doc->ed.path);  // (a Verilog file list given: its problems)
     script_started(!file_ok && !folder);
@@ -413,6 +424,7 @@ bool App::init(std::string* err) {
     if (folder && !project_open(opt_.file) && !panel_px()) panel_toggle();  // (the folder, shown)
     for (const OpenAsk& f : opt_.more) open_place(f);
     if (opt_.has_stdin) text_new(opt_.stdin_text);  // (`cmd | blit -`: what came on stdin, in a tab of its own)
+    scratch_restore();  // (the scratch tabs kept at the last quit)
     instance_remote_edits();  // (and those of EDITOR in a terminal on another machine)
     instance_start();  // (files from a later `blit` come here)
     update_check(false);  // (a newer release, once a day: appupdate.cpp)
@@ -538,7 +550,7 @@ void App::start_syntax(u64 first_line, bool at_launch) {
     so.parser_dirs = cfg_.parser_dirs;
     so.query_dirs = cfg_.query_dirs;
     so.parsers = grammar_parsers(grammar_list(cfg_.grammars));
-    so.max_bytes = static_cast<u64>(cfg_.syntax_max_mb * 1048576.0f);
+    so.max_bytes = pane_->doc->syntax_forced ? ~0ull : static_cast<u64>(cfg_.syntax_max_mb * 1048576.0f);
     so.hold_full_parse = at_launch;  // released by the first frame
 #if BLIT_DEV
     if (const char* mode = SDL_getenv("BLIT_SYNTAX_COMPILE"))  // tests: "whole" or "parts"
@@ -548,9 +560,30 @@ void App::start_syntax(u64 first_line, bool at_launch) {
         post_wake(Wake::kSyntax);
     });
     const std::string& chosen = pane_->doc->lang;  // (one chosen from the status bar, over the file's name)
+    // Too large to highlight: said once, with how to have it all the same
+    // (and only for a file whose language has a grammar).
+    if (const u64 size = pane_->doc->ed.buf.size(); size > so.max_bytes && !pane_->doc->big_noted && !(chosen.empty() ? Syntax::language_for(pane_->doc->ed.path, first, cfg_.grammars) : chosen == "-" ? std::string() : chosen).empty()) {
+        pane_->doc->big_noted = true;
+        char mb[32];
+        std::snprintf(mb, sizeof mb, "%.0f MB", static_cast<double>(size) / 1048576.0);
+        notify(std::string(base_name(pane_->doc->ed.path)) + " is not highlighted: it is " + mb + ", over syntax.max_file_mb (" + std::to_string(static_cast<int>(cfg_.syntax_max_mb)) + " MB). "
+               "\"Highlight this large file anyway\" turns it on for it.", 1);
+    }
     if (!pane_->doc->syntax.attach(pane_->doc->ed.buf, chosen.empty() ? Syntax::language_for(pane_->doc->ed.path, first, cfg_.grammars) : chosen == "-" ? std::string() : chosen, so)) return;
     pane_->doc->ed.listen(&pane_->doc->syntax);
     pane_->doc->syntax.want(pane_->doc->ed.buf, first_line, first_line + 200);
+}
+
+// "Highlight this large file anyway": the file in front, past
+// syntax.max_file_mb, highlighted all the same (as far as tree-sitter
+// goes: 2 GB).
+void App::syntax_force() {
+    Doc& d = *pane_->doc;
+    if (d.syntax_forced) return notify("It is highlighted already, as far as its grammar goes");
+    d.syntax_forced = true;
+    stop_syntax();
+    start_syntax(static_cast<u64>(std::max(0.0, pane_->target_y)) / static_cast<u64>(font_->cell_h()));
+    dirty_ = true;
 }
 
 // The language of the open file, by its name or first line; "" if unknown.
@@ -855,7 +888,9 @@ bool App::open_path(const char* p, bool must_exist) {
     } else if (fresh->ed.open(p, &err)) {
         if (is_notebook_path(full)) nb_load(*fresh);  // (a notebook: the script of its cells)
         if (is_mlx_path(full)) mlx_load(*fresh);      // (a live script: its script, read-only)
+        if (!fresh->nb && !fresh->mlx) encoding_detect(*fresh);  // (not UTF-8: read as what it is, and written back so)
         vendor_note(*fresh);  // (vendored or generated code: not typed in until allowed)
+        if (!fresh->nb && !fresh->mlx) undo_restore(*fresh);  // (its undo history, kept when it was last closed with this text)
     } else {
         SDL_PathInfo info;
         if (SDL_GetPathInfo(p, &info)) {  // it is there, and cannot be read
@@ -1006,6 +1041,12 @@ bool App::save() {
     if (pane_->doc->dired) return dired_apply(*pane_->doc);  // (a folder's tab: what its edit asks, done)
     if (pane_->doc->results && !pane_->doc->read_only) return results_save(*pane_->doc);  // a results tab edited in place: its lines to their files (appresults.cpp)
     if (pane_->doc->read_only) return false;  // a diff is not a file
+    if (pane_->doc->hex) {  // a hex view: its rows as the file's bytes (apphex.cpp)
+        std::string err;
+        if (!hex_save(*pane_->doc, &err)) return tell(SDL_MESSAGEBOX_ERROR, err.c_str()), false;
+        dirty_ = true;
+        return true;
+    }
     if (pane_->doc->ed.path.empty()) {  // a new file: a name for it is asked for (appfind.cpp), and it is saved when there is one
         find_open(kFindSave);
         find_save_for(pane_->doc->id);
@@ -1042,7 +1083,9 @@ bool App::save() {
         notify("Made the folder " + dir + " for it", 1);
     }
     const bool notebook = (pane_->doc->nb && !nb_script(*pane_->doc)) || (is_notebook_path(pane_->doc->ed.path) && !pane_->doc->nb && nb_new(*pane_->doc));  // (a script run in a kernel: its text)
-    const bool saved = notebook ? nb_save(*pane_->doc, &err) : pane_->doc->ed.save(&err);  // (a notebook: written as one)
+    const bool saved = notebook ? nb_save(*pane_->doc, &err)  // (a notebook: written as one)
+                       : pane_->doc->encoding ? encoding_write(*pane_->doc, &err)  // (in the encoding it was read in)
+                       : pane_->doc->ed.save(&err);
     if (!saved) tell(SDL_MESSAGEBOX_ERROR, err.c_str());
     else if (lsp_.attached()) lsp_.did_save();
     else lsp_pending_ = true;  // a new file has a name now: a server can have it
@@ -1062,6 +1105,7 @@ bool App::save() {
         lens_saved();        // (and what refers to what counted again)
         test_saved(path);    // (the tests run again, when that is on)
         history_saved(*pane_->doc);  // (a version kept in its local history)
+        undo_keep(*pane_->doc);      // (and its undo history, for when it is opened again)
         if (script_) script_write(true, id);
     }
     dirty_ = true;
@@ -1147,7 +1191,7 @@ void App::request_quit() {
     std::vector<std::string> names;  // of the files with changes, in the order of their tabs
     Pane* first_pane = nullptr;
     size_t first = 0;
-    auto unsaved_doc = [&](const Doc& d) { return d.ed.modified() && !remote_saving_all(d); };
+    auto unsaved_doc = [&](const Doc& d) { return d.ed.modified() && !remote_saving_all(d) && !scratch_kept(d); };  // (a scratch tab is kept, not asked about)
     for (size_t k = panes_.size(); k-- > 0;)
         for (size_t i = panes_[k]->docs.size(); i-- > 0;)
             if (unsaved_doc(*panes_[k]->docs[i])) ++unsaved, first_pane = panes_[k].get(), first = i;
@@ -2171,6 +2215,7 @@ void App::handle_event(const SDL_Event& e) {
             wave_mouse_up();
             if (e.button.button == SDL_BUTTON_LEFT) {
                 if (text_press_) vim_mouse();  // a click or a drag in the text, as Vim sees it
+                if (text_press_) clip_primary_note();  // (what was selected: Linux's PRIMARY)
                 text_press_ = false;
             }
             break;
@@ -2656,13 +2701,13 @@ void App::on_key(const SDL_KeyboardEvent& k) {
             case SDLK_C:
             case SDLK_X:
                 if (pane_->doc->ed.multi()) {  // what each caret has selected, a line each
-                    SDL_SetClipboardText(carets_text().c_str());
+                    clip_set(carets_text());
                     if (k.key == SDLK_X) pane_->doc->ed.each_caret([&] {
                         if (pane_->doc->ed.has_selection()) pane_->doc->ed.backspace();
                     });
                     scroll_to_cursor();
                 } else if (pane_->doc->ed.has_selection()) {
-                    SDL_SetClipboardText(pane_->doc->ed.selection_text().c_str());
+                    clip_set(pane_->doc->ed.selection_text());
                     if (k.key == SDLK_X) {
                         pane_->doc->ed.backspace();
                         scroll_to_cursor();
@@ -2670,12 +2715,15 @@ void App::on_key(const SDL_KeyboardEvent& k) {
                 }
                 return;
             case SDLK_V: {
-                char* t = SDL_GetClipboardText();
-                if (t && *t) {
-                    if (pane_->doc->ed.multi()) carets_paste(t);
-                    else pane_->doc->ed.insert(t);
+                std::string t = clip_get();
+                if (!t.empty()) {
+                    if (pane_->doc->ed.multi()) {
+                        carets_paste(t);
+                    } else {
+                        paste_prepare(*pane_->doc, &t, pane_->doc->ed.sel_min());  // (prompts off; lines to the cursor's indentation, if asked)
+                        pane_->doc->ed.insert(t);
+                    }
                 }
-                SDL_free(t);
                 scroll_to_cursor();
                 return;
             }
@@ -2843,6 +2891,7 @@ void App::drag_thumb(float y) {
 
 void App::on_mouse_down(const SDL_MouseButtonEvent& b) {
     if (b.button == SDL_BUTTON_RIGHT && b.y * density_ >= pane_->text_y) return editor_context(b.x, b.y);  // its menu (appplugin.cpp)
+    if (b.button == SDL_BUTTON_MIDDLE && b.x * density_ >= pane_->text_x && b.y * density_ >= pane_->text_y && clip_primary_paste(offset_at_point(b.x, b.y))) return;  // (Linux: PRIMARY pasted there)
     if (b.button != SDL_BUTTON_LEFT) return;
     if (lsp_click(b.x, b.y, SDL_GetModState() & kCmd)) return;
     if (minimap_mouse(b.x, b.y, true)) return;  // the minimap: the view goes there (appminimap.cpp)

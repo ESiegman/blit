@@ -45,6 +45,10 @@
 #include "fsio.hpp"
 #include "snippet.hpp"
 #include "asm.hpp"
+#include "calc.hpp"
+#include "encoding.hpp"
+#include "hexrows.hpp"
+#include "paste.hpp"
 #include "notebook.hpp"
 #include "nbview.hpp"
 #include "history.hpp"
@@ -6601,6 +6605,30 @@ void vim_test() {
         {"|abc", "\"adZx", "|bc"},
         // The ! operator opens the command line with the lines' range.
         {"|b\na\nc", "!j<Esc>", "|b\na\nc"},
+        // The change list, both ways: g; back and g, forward.
+        {"|a\nb\nc\nd", "x2jxggg;g;g,", "\nb\n|\nd"},
+        {"|a\nb", "xg,", "|\nb"},
+        // U: the changes on the last line changed, undone at once; again, redone; u undoes U.
+        {"|abc", "xxU", "|abc"},
+        {"|abc", "xxUU", "|c"},
+        {"|ab\ncd", "xjxkU", "b\n|cd"},
+        // Forced motions: v makes a linewise motion characterwise (exclusive) and swaps inclusive and exclusive; V makes it linewise; CTRL-V a block.
+        {"|abc\ndef", "dvj", "|def"},
+        {"|abc def", "dve", "|c def"},
+        {"a|bc def\nx", "dVw", "|x"},
+        {"|abc\ndef", "d<C-v>j", "|bc\nef"},
+        {"|abc\ndef", "y<C-v>jP", "|aabc\nddef"},
+        // CTRL-A and CTRL-X on what is selected; g CTRL-A counting up.
+        {"|1 1\n1 1\n1 1", "VG<C-a>", "|2 1\n2 1\n2 1"},
+        {"|0\n0\n0", "VGg<C-a>", "|1\n2\n3"},
+        {"|1 1\n1 1", "w<C-v>j<C-a>", "1 |2\n1 2"},
+        {"a |5 5\n5 5", "vj<C-x>", "a |4 5\n4 5"},
+        {"|9\nx\n9", "VG3g<C-x>", "|6\nx\n3"},
+        // \%V: inside the last selection.
+        {"|foo foo foo", "wve<Esc>:s/\\%Vfoo/x/<CR>", "|foo x foo"},
+        {"|a\na\na", "jV<Esc>:%s/\\%Va/b/<CR>", "a\n|b\na"},
+        {"foo |foo foo", "ve<Esc>gg/\\%Vfoo<CR>", "foo |foo foo"},
+        {"|foo foo", "/\\%Vfoo<CR>", "|foo foo"},
     };
     int wrong = 0;
     for (const Case& c : cases) {
@@ -8513,6 +8541,120 @@ void elf_test(int seeds) {
 #endif
 }
 
+// The editor's smaller pieces: pasting, numbers and the calculator,
+// encodings, the hex view's rows and structs, the undo tree kept and read
+// back, and which strings another language is looked for in.
+void editor_parts_test() {
+    auto check = [](bool ok, const char* what) {
+        if (!ok) fail(what, 0, 0);
+    };
+    // Pasting.
+    check(paste_reindent("  a\n    b\n\n  c\n", "\t", 4) == "\ta\n\t  b\n\n\tc\n", "paste: lines moved to a tab, keeping their own steps");
+    check(paste_reindent("\tif x:\n\t\ty\n", "    ", 4) == "    if x:\n        y\n", "paste: tabs to spaces");
+    std::string py = ">>> x = 1\n... y = 2\n>>> print(x)\n";
+    check(paste_strip_prompts(&py, true) && py == "x = 1\ny = 2\nprint(x)\n", "paste: Python's prompts");
+    std::string half = ">>> x = 1\nprint(x)\n";
+    check(!paste_strip_prompts(&half, true) && half == ">>> x = 1\nprint(x)\n", "paste: not every line a prompt's");
+    std::string sh = "$ make\n$ ./run\n";
+    check(paste_strip_prompts(&sh, false) && sh == "make\n./run\n", "paste: a shell's $");
+    std::string one = "$ make\n";
+    check(!paste_strip_prompts(&one, false), "paste: one line keeps its $");
+    std::string notpy = ">>> x\n";
+    check(!paste_strip_prompts(&notpy, false), "paste: >>> only in Python");
+
+    // Numbers.
+    NumberLit n;
+    check(number_at("x = 0x10;", 5, &n) && n.base == 16 && n.value == 16 && n.start == 4 && n.end == 8, "number: hex at the cursor");
+    check(number_next_base(n) == "16", "number: hex to decimal");
+    check(number_at("16", 0, &n) && number_next_base(n) == "0b10000", "number: decimal to binary");
+    check(number_at("0b10000", 0, &n) && number_next_base(n, false) == "0o20", "number: binary to octal");
+    check(number_at("0o20", 0, &n) && number_next_base(n) == "0x10", "number: octal back to hex");
+    check(number_at("a = 8'hFF", 6, &n) && n.verilog && n.value == 255 && number_next_base(n) == "8'd255", "number: Verilog's");
+    check(number_at("1'000'000u", 0, &n) && n.value == 1000000 && n.suffix == "u", "number: separators and a suffix");
+    check(!number_views(n).empty(), "number: the hover's lines");
+    CalcValue v;
+    std::string why;
+    check(calc_eval("(1 << 12) + 0x10 * 2", &v, &why) && !v.is_float && v.i == 4128, "calc: integers in any base");
+    check(calc_eval("7 / 2.0", &v, &why) && v.is_float && v.f == 3.5, "calc: floating point once a number has a point");
+    check(calc_eval("2 ** 10 % 1000", &v, &why) && v.i == 24, "calc: powers bind tighter");
+    check(calc_eval("~0 & 0xff", &v, &why) && v.i == 255, "calc: bits");
+    check(!calc_eval("1 +", &v, &why) && !why.empty(), "calc: an expression cut short says why");
+    check(!calc_eval("1 / 0", &v, &why), "calc: no dividing by zero");
+    check(calc_eval("255", &v, &why) && calc_rows(v).size() == 3 && calc_rows(v)[1] == "0xff", "calc: the answer in decimal, hex and binary");
+
+    // Encodings.
+    const std::string le("\xff\xfe" "h\0i\0\n\0", 8);
+    check(encoding_guess(le, true) == Encoding::kUtf16Le, "encoding: UTF-16 by its BOM");
+    std::string text;
+    check(encoding_decode(le, Encoding::kUtf16Le, &text) && text == "hi\n", "encoding: UTF-16 read");
+    check(encoding_encode("hi\n", Encoding::kUtf16Le) == le, "encoding: and written back, BOM and all");
+    const std::string be("\0h\0i", 4);
+    check(encoding_guess(be, true) == Encoding::kUtf16Be, "encoding: UTF-16 without a BOM, by its NULs");
+    check(encoding_guess("caf\xe9\n", true) == Encoding::kLatin1 && encoding_decode("caf\xe9\n", Encoding::kLatin1, &text) && text == "caf\xc3\xa9\n", "encoding: Latin-1");
+    size_t lost = 0;
+    check(encoding_encode("caf\xc3\xa9 \xe2\x82\xac", Encoding::kLatin1, &lost) == "caf\xe9 ?" && lost == 1, "encoding: what Latin-1 has no place for, counted");
+    check(encoding_guess("plain\n", true) == Encoding::kUtf8 && encoding_guess("\xef\xbb\xbfhi", true) == Encoding::kUtf8Bom, "encoding: UTF-8, with a BOM or not");
+    check(!encoding_decode(std::string("h\0i", 3), Encoding::kUtf16Le, &text), "encoding: an odd number of UTF-16 bytes");
+
+    // The hex view.
+    const std::string bytes = std::string("\x7f" "ELF", 4) + std::string(14, '\0') + "AB";
+    const std::string rows = hex_rows(bytes);
+    check(rows.starts_with("00000000  7f 45 4c 46 00 00 00 00  00 00 00 00 00 00 00 00  |.ELF............|\n00000010  00 00 41 42"), "hex: rows");
+    std::string back;
+    check(hex_parse(rows, &back, &why) && back == bytes, "hex: rows read back");
+    std::string edited = rows;
+    edited[hex_column(1)] = '6';
+    check(hex_parse(edited, &back, &why) && back[1] == '\x65', "hex: a digit typed over");
+    edited[hex_column(2)] = 'z';
+    check(!hex_parse(edited, &back, &why) && !why.empty(), "hex: a digit that is not one");
+    StructLayout sl;
+    check(struct_parse("struct hdr { u32 magic; u8 kind; u16 ver; char name[3]; double *next; };", &sl, &why) && sl.name == "hdr" && sl.fields.size() == 5 &&
+              sl.fields[1].offset == 4 && sl.fields[2].offset == 6 && sl.fields[3].offset == 8 && sl.fields[3].count == 3 && sl.fields[4].offset == 16 && sl.size == 24,
+          "struct: C's offsets");
+    check(struct_parse("struct packed { u8 a; u32 b; }", &sl, &why) && sl.fields[1].offset == 1 && sl.size == 5, "struct: packed");
+    check(!struct_parse("struct { widget w; }", &sl, &why), "struct: a type not known");
+    check(struct_find("int x;\ntypedef struct { int a; } thing_t;\nstruct other { int b; };\n", "other") == "struct other { int b; };", "struct: found by name");
+    check(struct_parse("struct { u16 a; } big", &sl, &why) && sl.big_endian && struct_value(sl.fields[0], reinterpret_cast<const u8*>("\x01\x02"), true).find("258") != std::string::npos,
+          "struct: big-endian values");
+
+    // The undo tree: a branch kept when a change follows undos, and every
+    // state reached again; then the whole of it kept and read back.
+    Editor ed;
+    ed.insert("a");
+    ed.move_to(0, false);
+    ed.insert("b");  // ba
+    ed.undo();       // a
+    ed.move_to(1, false);
+    ed.insert("c");  // ac: "ba" is a branch now
+    check(ed.undo_branches() == 1, "undo tree: a change after an undo keeps what was undone as a branch");
+    u64 ba = 0, ac = 0;
+    for (const Editor::UndoState& st : ed.undo_states()) {
+        if (!ed.undo_to(st.id)) continue;
+        if (ed.buf.text(0, ed.buf.size()) == "ba") ba = st.id;
+        if (ed.buf.text(0, ed.buf.size()) == "ac") ac = st.id;
+    }
+    check(ba && ac, "undo tree: every state can be gone to");
+    check(ed.undo_to(ac) && ed.buf.text(0, ed.buf.size()) == "ac" && ed.undo() && ed.buf.text(0, ed.buf.size()) == "a", "undo tree: and undo goes on from there");
+    ed.redo();
+    const std::string kept = ed.undo_save(1u << 20);
+    Editor again;
+    again.insert("ac");
+    check(again.undo_load(kept) && again.undo_branches() == 1 && again.undo() && again.buf.text(0, again.buf.size()) == "a", "undo tree: kept and read back");
+    check(again.undo_to(ba) && again.buf.text(0, again.buf.size()) == "ba", "undo tree: its branch too");
+    check(!again.undo_load("not a history"), "undo tree: what is not one is refused");
+
+    // Another language inside a string.
+    check(Syntax::injection_for("python", "string", "SELECT id FROM users", "") == "sql", "injection: SQL in a Python string");
+    check(Syntax::injection_for("cpp", "string_literal", "with you", "").empty(), "injection: a sentence that starts with a word SQL has");
+    check(Syntax::injection_for("python", "string", "Select the item from the list", "").empty(), "injection: a docstring's capital");
+    check(Syntax::injection_for("cpp", "string_literal", "update set x = 1", "") == "sql" && Syntax::injection_for("go", "raw_string_literal", "  WITH t AS (SELECT 1) SELECT * FROM t", "") == "sql",
+          "injection: statements of other kinds");
+    check(Syntax::injection_for("cpp", "raw_string_literal", "void main() {}", "auto s = /* glsl */ ") == "glsl", "injection: GLSL named in a comment");
+    check(Syntax::injection_for("cpp", "raw_string_literal", "x", "// hlsl\nconst char* s = ") == "hlsl", "injection: HLSL on the line above");
+    check(Syntax::injection_for("cpp", "raw_string_literal", "x", "/* glslang */ ").empty(), "injection: only the word itself");
+    check(Syntax::injection_for("markdown", "string", "SELECT 1 FROM t", "").empty(), "injection: not in every language");
+}
+
 int main(int argc, char** argv) {
     int seeds = argc > 1 ? std::atoi(argv[1]) : 200;
     int steps = argc > 2 ? std::atoi(argv[2]) : 600;
@@ -8582,6 +8724,7 @@ int main(int argc, char** argv) {
     if (only("sequence_test")) sequence_test();
     if (only("plans_test")) plans_test();
     if (only("elf_test")) elf_test(seeds);
+    if (only("editor_parts_test")) editor_parts_test();
 #if !defined(_WIN32)
     std::system(("rm -rf '" + scratch + "'").c_str());
 #endif

@@ -625,6 +625,10 @@ bool App::layout_apply_text(const std::string& text) {
 // writer's thread (on quit, blit waits for it before it goes).
 void App::session_save(SaveWhy why) {
     SessionUi& u = *session_;
+    if (why == kSaveQuit) {
+        scratch_keep();  // (the scratch tabs, kept whatever the session does)
+        for (Doc* d : open_docs()) undo_keep(*d);  // (and each saved file's undo history)
+    }
     if (u.folder.empty() || u.dir.empty() || !cfg_.restore) return;
     // The unsaved snapshots: each tab with changes not saved (a new file's
     // too, one here or nowhere yet, not too big to keep), its text written
@@ -637,6 +641,7 @@ void App::session_save(SaveWhy why) {
     if (why != kSaveAway && !(why == kSaveQuit && quit_discard_))
         for (Doc* d : open_docs()) {
             if (!d->ed.modified() || d->term || d->prof || d->image || d->pdf || d->table || d->wave || d->nb || d->md || d->loading || !d->title.empty()) continue;
+            if (scratch_kept(*d)) continue;  // (kept as a scratch tab: appscratch.cpp)
             if (is_remote(d->ed.path) || d->ed.buf.size() > (64u << 20) || d->ed.path.find('\n') != std::string::npos) continue;
             SessionUi::Kept k;
             if (const auto was = u.snaps.find(d->id); was != u.snaps.end()) k = was->second;

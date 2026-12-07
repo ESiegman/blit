@@ -11,6 +11,14 @@
 namespace blit {
 
 namespace {
+i64 wall_ms() {  // (the undo tree's times: the clock on the wall)
+    timespec ts;
+    clock_gettime(CLOCK_REALTIME, &ts);
+    return static_cast<i64>(ts.tv_sec) * 1000 + ts.tv_nsec / 1'000'000;
+}
+}  // namespace
+
+namespace {
 
 // 0 = whitespace, 1 = word (letters, digits, '_', any non-ASCII), 2 = other
 int char_class(u8 c) {
@@ -79,6 +87,7 @@ void Editor::opened(const std::string& file) {
     spans.clear();
     undo_.clear();
     redo_.clear();
+    branches_.clear();
     saved_id_ = 0;
     ++revision_;
     edits_.note(revision_, 0);  // (all of it)
@@ -670,6 +679,18 @@ void Editor::apply(u64 off, u64 remove_len, std::string_view text, Kind kind) {
     want_col_ = ~0u;
     ++revision_;
     edits_.note(revision_, off);
+    e.when_ms = wall_ms();
+    if (!redo_.empty()) {
+        // What was undone stays, a branch of the undo tree; the step before
+        // is closed (typing goes into a step of its own, not the one the
+        // branch forks after).
+        if (!undo_.empty()) undo_.back().sealed = true;
+        const size_t depth = undo_.size();
+        branches_.push_back(Branch{-1, depth, std::move(redo_)});
+        for (size_t i = 0; i + 1 < branches_.size(); ++i)
+            if (branches_[i].parent == -1 && branches_[i].depth > depth) branches_[i].parent = static_cast<i64>(branches_.size() - 1);
+        branches_prune();
+    }
     redo_.clear();
 
     // Runs of typing, backspace and forward delete fold into one undo step.
@@ -678,6 +699,7 @@ void Editor::apply(u64 off, u64 remove_len, std::string_view text, Kind kind) {
         if (kind == kTyping && remove_len == 0 && p.off + p.cur_len == off && text != "\n" && text != "\r\n") {
             p.cur_len += text.size();
             p.cursor1 = e.cursor1;
+            p.when_ms = e.when_ms;
             return;
         }
         if (kind == kBackspace && p.cur_len == 0 && off + remove_len == p.off) {
@@ -702,6 +724,7 @@ void Editor::apply(u64 off, u64 remove_len, std::string_view text, Kind kind) {
             }
             p.off = off;
             p.cursor1 = e.cursor1;
+            p.when_ms = e.when_ms;
             return;
         }
         if (kind == kDelete && p.cur_len == 0 && off == p.off) {
@@ -714,6 +737,7 @@ void Editor::apply(u64 off, u64 remove_len, std::string_view text, Kind kind) {
                     p.stash.push_back(n);
                 }
             }
+            p.when_ms = e.when_ms;
             return;
         }
     }

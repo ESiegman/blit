@@ -475,6 +475,17 @@ void App::commands_create() {
     own("Toggle presentation mode", {}, [this] { focus_toggle(kFocusShow); });
     own("Toggle soft wrap", {key(SDLK_Z, kA)}, [this] { wrap_toggle(); });
     own("Show the file's local history", {}, [this] { history_show(); });
+    own("Show the undo tree", {}, [this] { undo_tree_show(); });
+    own("Show the clipboard history", {}, [this] { clip_history_show(); });
+    own("Calculator\xE2\x80\xA6", {}, [this] { calc_open({}); });
+    own("Change the number's base (hex, decimal, binary, octal)", {}, [this] { number_cycle(); });
+    own("Open the file as hex", {}, [this] { hex_open({}); });
+    own("Go to an offset in the hex view\xE2\x80\xA6", {}, [this] { hex_goto(); });
+    own("Lay a C struct over the bytes\xE2\x80\xA6", {}, [this] { hex_struct({}); });
+    own("Change the encoding\xE2\x80\xA6", {}, [this] { encoding_pick(); });
+    own("Change the line endings\xE2\x80\xA6", {}, [this] { status_pick(1); });
+    own("New scratch tab", {}, [this] { tab_new(); });
+    own("Highlight this large file anyway", {}, [this] { syntax_force(); });
     own("Show the CSV or TSV file as a table, or as text", {}, [this] { table_toggle(); });
     own("Compare with disk", {}, [this] { disk_compare(); });
     own("Show the assembly beside the file", {}, [this] { asm_open(); });

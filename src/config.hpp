@@ -252,6 +252,14 @@ struct Config {
     std::vector<std::string> soft_wrap_languages = {"markdown"};  // and in these languages' files
     bool minimap = true;             // the file's lines small down the right of a wide enough split (appminimap.cpp)
     bool local_history = true;       // each file's text kept at its saves and while it is typed in (apphistory.cpp)
+    bool persistent_undo = true;     // a file's undo history (and the undo tree's branches) kept when it is closed, and read back when it is opened as it was (appundo.cpp)
+    bool paste_reindent = false;     // lines pasted (p, P, Cmd+V) moved in or out to the cursor's line's indentation, as ]p does (appedit.cpp)
+    bool paste_strip_prompts = true; // lines pasted that all start with a prompt (>>> and ... in Python, $ in a shell's) pasted without it
+    bool trim_trailing = false;      // trailing white space trimmed on save (where .editorconfig says nothing of it), from the lines changed
+    bool trim_whole_file = false;    // trailing white space trimmed on save from every line, not only those changed since the last commit
+    bool primary_selection = true;   // Linux: what is selected is the PRIMARY selection, and the middle button pastes it
+    float clipboard_history = 50;    // copies and yanks kept for the clipboard history's list (0: none)
+    bool keep_scratch = true;        // the untitled tabs kept through a quit and back at the next start (appscratch.cpp)
     bool lsp_ref_counts = true;      // how many references each definition on show has, after its line
     bool lsp_code_lenses = true;     // the servers' code lenses, after their lines
     std::vector<LspServer> lsp_servers;  // [lsp.servers.NAME], tried before the built-in ones

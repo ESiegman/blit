@@ -4,6 +4,8 @@
 // is still over them); a new, empty file's line ends; and, as it is saved,
 // trailing white space taken off its lines and a last newline put in.
 #include "app.hpp"
+#include "fsio.hpp"
+#include "git.hpp"
 #include "editorconfig.hpp"
 #include "remote.hpp"
 
@@ -33,13 +35,49 @@ void App::ec_on_save(Doc& d) {
     // insert_final_newline or editor.final_newline says not to: a tool
     // reading a list of files, iverilog -f, fails on a last line without one.)
     const bool final_newline = ec.final_newline == 1 || (ec.final_newline == -1 && cfg_.final_newline);
-    if (ec.trim_trailing != 1 && !final_newline) return;
+    // Trailing white space: by .editorconfig's trim_trailing_whitespace, or
+    // editor.trim_trailing where it says nothing. Only on the lines changed
+    // since the last commit (or, out of git, since the file was last
+    // saved), so that a save does not touch lines nobody edited; every line
+    // with editor.trim_whole_file.
+    const bool trim = ec.trim_trailing == 1 || (ec.trim_trailing == -1 && cfg_.trim_trailing);
+    if (!trim && !final_newline) return;
     Editor& ed = d.ed;
     bool began = false;
     auto begin = [&] {
         if (!began) ed.begin_group(), began = true;
     };
-    if (ec.trim_trailing == 1)
+    std::string base;
+    bool whole = cfg_.trim_whole_file;
+    if (trim && !whole) {
+        if (d.hunks_base) base = *d.hunks_base;
+        else if (d.ed.path.empty() || is_remote(d.ed.path) || !fs_read(d.ed.path, &base, 256u << 20)) whole = true;  // (a new file: all of it is changed)
+    }
+    if (trim && !whole) {
+        const std::string now = ed.buf.text(0, ed.buf.size());
+        std::string trimmed;
+        trimmed.reserve(now.size());
+        for (size_t i = 0; i < now.size();) {
+            const size_t e = now.find('\n', i);
+            size_t end = e == std::string::npos ? now.size() : e;
+            const bool cr = end > i && now[end - 1] == '\r';
+            size_t cut = cr ? end - 1 : end;
+            while (cut > i && (now[cut - 1] == ' ' || now[cut - 1] == '\t')) --cut;
+            trimmed.append(now, i, cut - i);
+            if (cr) trimmed += '\r';
+            if (e == std::string::npos) break;
+            trimmed += '\n';
+            i = e + 1;
+        }
+        const std::vector<LineEdit> edits = changed_line_edits(base, now, trimmed);
+        const Editor::Caret was = ed.caret();
+        for (auto x = edits.rbegin(); x != edits.rend(); ++x) {  // (from the end: each edit's place stays as it was)
+            begin();
+            ed.replace(x->start, x->end, x->text);
+        }
+        if (!edits.empty()) ed.set_caret(was);
+    }
+    if (trim && whole)
         for (u64 line = ed.buf.line_count(); line-- > 0;) {  // (from the end: an edit moves nothing before it)
             const u64 start = ed.buf.line_start(line), end = ed.line_end(line);
             u64 at = end;

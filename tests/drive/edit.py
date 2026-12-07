@@ -403,4 +403,117 @@ def test_editorconfig(t):
     t.check("above the root: not read", dump("ec/a.txt").find("@.editorconfig:") >= 0 and "7" not in dump("ec/a.txt").split(" | ")[0], True)
     t.once("frame;key:Home;text:!;key:%s;frame" % ("cmd+S" if t.mac else "ctrl+S"), t.path("ec/a.txt"), size="1200x700")
     with open(t.path("ec/a.txt")) as f:
-        t.check("saved: trailing white space off its lines, a newline at its end", repr(f.read()), repr("!one\n\tindented with a tab\ntwo\n"))
+        t.check("saved: trailing white space off the line changed (not the others), a newline at its end", repr(f.read()), repr("!one\n\tindented with a tab\ntwo\t\n"))
+
+
+def test_trimmed_on_save(t):
+    """Trailing white space trimmed from the lines changed only, as
+    .editorconfig or blit's own setting says; the whole file with
+    trim_whole_file."""
+    setup(t)
+
+    def saved(name, script, init=None, ec=True):
+        d = t.path(name)
+        os.makedirs(d, exist_ok=True)
+        if ec:
+            with open(os.path.join(d, ".editorconfig"), "w") as f:
+                f.write("root = true\n[*]\ntrim_trailing_whitespace = true\n")
+        p = os.path.join(d, "w.txt")
+        with open(p, "w") as f:
+            f.write("a  \nb  \nc  \n")
+        env = None
+        if init:
+            t.write(name + ".lua", BASE + "\nblit.opt.editor.modal = false\n" + init + "\n")
+            env = {"BLIT_INIT": t.path(name + ".lua")}
+        t.once("frame;" + script + ";save;frame", p, size="1000x600", env=env)
+        with open(p) as f:
+            return f.read().replace(" ", "_").replace("\n", "/")
+
+    t.check(".editorconfig: only the line changed", saved("ec1", "key:Down;key:End;text:x  "), "a__/b__x/c__/")
+    t.check("trim_whole_file: every line", saved("ec2", "key:Down;key:End;text:x  ", "blit.opt.editor.trim_whole_file = true"), "a/b__x/c/")
+    t.check("blit's own setting, no .editorconfig", saved("ec3", "key:Down;key:End;text:x  ", "blit.opt.editor.trim_trailing = true", ec=False), "a__/b__x/c__/")
+    t.check("neither: as typed", saved("ec4", "key:Down;key:End;text:x  ", None, ec=False), "a__/b__x__/c__/")
+
+
+def test_encodings_kept(t):
+    """UTF-16 and Latin-1 files read as text, shown in the status bar, and
+    saved as they came."""
+    setup(t)
+    with open(t.path("u16.txt"), "wb") as f:
+        f.write("hi\n".encode("utf-16"))  # (with its BOM)
+    out = not_told(t.once("frame;statusdump;key:End;text:!;save;frame;lsptext", t.path("u16.txt"), size="1000x600"))
+    t.check("UTF-16: read, and said in the status bar", "#".join(out[-2:]), "u16.txt | Ln 1, Col 1 Spaces: 4 UTF-16 LE LF Plain text#hi! / ")
+    with open(t.path("u16.txt"), "rb") as f:
+        t.check("and saved as UTF-16 again", f.read(), "hi!\n".encode("utf-16"))
+    with open(t.path("l1.txt"), "wb") as f:
+        f.write(b"caf\xe9\n")
+    out = not_told(t.once("frame;statusdump;key:End;text:s;save;frame;lsptext", t.path("l1.txt"), size="1000x600"))
+    t.check("Latin-1: read as text", "#".join(out[-2:]), "l1.txt | Ln 1, Col 1 Spaces: 4 Latin-1 LF Plain text#caf\u00e9s / ")
+    with open(t.path("l1.txt"), "rb") as f:
+        t.check("and saved as Latin-1", f.read(), b"caf\xe9s\n")
+    out = t.once("frame;command:Change the encoding\u2026;finddump", t.path("l1.txt"), size="1000x600")
+    t.check("the encodings to save or read it as", out[-1] if out else "", "pick [] 10 : Save as UTF-8 Save as UTF-8 BOM Save as UTF-16 LE Save as UTF-16 BE >Save as Latin-1  (now) Reopen as UTF-8")
+
+
+def test_hex_view(t):
+    """A file's bytes as hex rows: typed over and saved; an offset gone to;
+    a struct laid over them."""
+    setup(t)
+    with open(t.path("b.bin"), "wb") as f:
+        f.write(b"\x7fELF" + bytes(14) + b"AB")
+    out = not_told(t.once("frame;command:Open the file as hex;frame;dump;lsptext", t.path("b.bin"), size="1000x600"))
+    t.check("the hex view, in a tab of its own", "#".join(out[-2:]), ">[b.bin Hex: b.bin*]#00000000  7f 45 4c 46 00 00 00 00  00 00 00 00 00 00 00 00  |.ELF............| / 00000010  00 00 41 42" + " " * 39 + "|..AB|")
+    t.once("frame;command:Open the file as hex;frame;vim:11|rf;save;frame", t.path("b.bin"), size="1000x600", env={"BLIT_INIT": t.path("vim.lua")})
+    with open(t.path("b.bin"), "rb") as f:
+        t.check("a digit typed over, saved as bytes", f.read()[:2], b"\xffE")
+    t.write("hdr.h", "struct hdr {\n    uint32_t magic;\n    uint16_t a;\n};\n")
+    out = not_told(t.once("frame;command:Open the file as hex;frame;command:Lay a C struct over the bytes\u2026;text:hdr big;key:Return;frame;command:Go to the split on the right;lsptext", t.path("b.bin"), size="1000x600"))
+    t.check("a struct over the bytes (found in the project), in a tab beside", out[-1] if out else "", "struct hdr at 0x0 (8 bytes, big-endian) / +0x0000  uint32_t  magic  0xff454c46 (4282731590) / +0x0004  uint16_t  a      0x0000 (0)")
+
+
+def test_scratch_kept(t):
+    """An untitled tab with text kept through a quit, without being asked,
+    and back at the next start."""
+    setup(t)
+    env = {"BLIT_SCRATCH_DIR": t.path("scratch")}
+    out = not_told(t.once("frame;command:New scratch tab;text:notes to self;quit;frame;asked", size="1000x600", env=env))
+    t.check("quit: not asked about it", out[-1] if out else "", "nothing asked")
+    t.check("kept", sorted(os.listdir(t.path("scratch"))) if os.path.isdir(t.path("scratch")) else [], ["scratch-001.txt"])
+    out = not_told(t.once("frame;lsptext", size="1000x600", env=env))
+    t.check("back at the next start", out[-1] if out else "", "notes to self")
+
+
+def test_large_file_notice(t):
+    """A file too large to highlight says so, with the command that does it
+    all the same."""
+    setup(t)
+    t.write("big.lua", BASE + "\nblit.opt.editor.modal = false\nblit.opt.syntax.max_file_mb = 1\n")
+    t.write("big.c", "int x;\n" * 200000)
+    out = t.once("frame;messagewait:is not highlighted: it is 1 MB, over syntax.max_file_mb (1 MB)", t.path("big.c"), size="1000x600", env={"BLIT_INIT": t.path("big.lua")})
+    t.check("said as it opens", any(l.startswith("messagewait:") for l in out), False)
+
+
+def test_paste_prompts_and_reindent(t):
+    """Prompts taken off lines pasted; ]p to the cursor line's indentation."""
+    setup(t)
+    t.write("r.py", ">>> x = 1\n... y = 2\nif x:\n    pass\n")
+    out = t.once("frame;text:yj;text:G;text:p;lsptext", t.path("r.py"), size="1000x600", env={"BLIT_INIT": t.path("vim.lua")})
+    t.check("p: Python's prompts taken off", out[-1] if out else "", ">>> x = 1 / ... y = 2 / if x: /     pass / x = 1 / y = 2 / ")
+    t.write("r.c", "int a;\nint b;\nvoid f() {\n    g();\n}\n")
+    out = t.once("frame;text:yj;text:3j;text:]p;lsptext", t.path("r.c"), size="1000x600", env={"BLIT_INIT": t.path("vim.lua")})
+    t.check("]p: in to the line's indentation", out[-1] if out else "", "int a; / int b; / void f() { /     g(); /     int a; /     int b; / } / ")
+
+
+def test_language_inside_another(t):
+    """Markdown's code blocks and SQL in strings coloured with their own
+    grammar, where the grammars are installed."""
+    setup(t)
+    t.write("q.md", "# T\n\n```python\ndef f():\n    return 1\n```\n")
+    tokens = t.once("frame;settle;tokensdump", t.path("q.md"), size="1000x600")
+    if not tokens or not tokens[-1].startswith("markdown "):
+        t.skip("the Markdown grammar is not installed")
+    t.write("p.py", "x = 1\n")
+    py = t.once("frame;settle;tokensdump", t.path("p.py"), size="1000x600")
+    if not py or not py[-1].startswith("python "):
+        t.skip("the Python grammar is not installed")
+    t.check("a Python block in Markdown: Python's keywords coloured", "keyword" in tokens[-1] or "keyword.function" in tokens[-1], True)

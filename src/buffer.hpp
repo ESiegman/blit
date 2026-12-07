@@ -182,6 +182,13 @@ public:
     // Removes [off, off+len). The removed pieces are appended to *removed.
     void erase(u64 off, u64 len, std::vector<Piece>* removed = nullptr);
     void insert_pieces(u64 off, std::span<const Piece> ps);
+    // Text copied into the buffer's own storage, as pieces that are in no
+    // document yet (an undo step read back from a file: undo.cpp).
+    std::vector<Piece> keep(std::string_view text) {
+        std::vector<Piece> out;
+        append_text(text, out);
+        return out;
+    }
 
     // Offset of the first byte of a line. line >= line_count() gives size().
     u64 line_start(u64 line) const;
