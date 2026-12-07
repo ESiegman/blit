@@ -204,7 +204,26 @@ struct AskSlot {
     RemoteAsk ask;
     bool done = false, cancelled = false;
     std::string answer;
+    // One a program on another machine asked (kAsk): nobody here waits for
+    // it. It is pending_asks' own (made with new), and its answer goes back
+    // to the agent (kAnswer, with kAsk's number, on the connection it came
+    // on); unanswered at `until_ns`, it is given up (kTimedOut).
+    bool agent = false;
+    u32 agent_ask = 0, ups = 0;
+    u64 until_ns = 0;
 };
+// The askpass blit gives what it starts (Remote::set_askpass_options; registry_mu).
+bool askpass_on = true, askpass_terminals = false;
+u32 askpass_timeout_s = 120;
+
+// What a question is, by its words: a yes or no and a name are not hidden as
+// they are typed; a key's passphrase may be kept in the keychain.
+void ask_kind(RemoteAsk& a) {
+    std::string lower = a.prompt;
+    for (char& ch : lower) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    if (lower.find("yes/no") != std::string::npos || lower.starts_with("username")) a.secret = false;
+    a.keep = a.secret && lower.find("passphrase") != std::string::npos;
+}
 std::mutex asks_mu;
 std::condition_variable asks_cv;
 std::map<u64, AskSlot*> pending_asks;
@@ -222,7 +241,9 @@ void wipe(std::string& s) {  // (an answer is not left lying in memory)
 // the connection is made, or has failed.
 class AskServer {
 public:
-    AskServer(const std::string& host, std::function<void()> told) : host_(host), told_(std::move(told)) {
+    // (programs: the questions are programs' here (askpass_env), each given
+    // up after remote.askpass_timeout, rather than ssh's connecting.)
+    AskServer(const std::string& host, std::function<void()> told, bool programs = false) : host_(host), told_(std::move(told)), programs_(programs) {
         const char* tmp = std::getenv("TMPDIR");
         std::string dir = std::string(tmp && *tmp ? tmp : "/tmp");
         while (dir.size() > 1 && dir.back() == '/') dir.pop_back();
@@ -297,9 +318,14 @@ private:
         AskSlot slot;
         slot.ask.host = host_;
         slot.ask.prompt = prompt;
-        std::string lower = prompt;
-        for (char& ch : lower) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-        slot.ask.secret = lower.find("yes/no") == std::string::npos;
+        slot.ask.program = programs_;
+        ask_kind(slot.ask);
+        if (!programs_) slot.ask.keep = false;  // (ssh's own: remote.remember_passwords says)
+        u64 until = 0;
+        if (programs_) {
+            std::lock_guard lock(registry_mu);
+            until = now_ns() + askpass_timeout_s * 1'000'000'000ull;
+        }
         {
             std::lock_guard lock(asks_mu);
             slot.ask.id = next_ask++;
@@ -308,7 +334,7 @@ private:
         if (told_) told_();
         {
             std::unique_lock lock(asks_mu);
-            while (!slot.done && !stop.stop_requested()) asks_cv.wait_for(lock, std::chrono::milliseconds(100));
+            while (!slot.done && !stop.stop_requested() && (!until || now_ns() < until)) asks_cv.wait_for(lock, std::chrono::milliseconds(100));
             pending_asks.erase(slot.ask.id);
         }
         if (told_) told_();  // (the box asking it goes, if it was not answered there)
@@ -321,6 +347,7 @@ private:
 
     std::string host_, dir_, path_;
     std::function<void()> told_;
+    bool programs_ = false;
     int fd_ = -1;
     std::jthread thread_;
 };
@@ -450,6 +477,7 @@ std::string remote_path(std::string_view host, std::string_view there) {
 std::string program_path() { return this_program(); }
 
 int remote_askpass(const char* socket_path, const char* prompt) {
+    if (const char* kind = std::getenv("SSH_ASKPASS_PROMPT"); kind && std::string_view(kind) == "none") return 0;  // (ssh only telling: touch the security key)
     sockaddr_un a{};
     a.sun_family = AF_UNIX;
     if (std::strlen(socket_path) >= sizeof a.sun_path) return 1;
@@ -620,6 +648,50 @@ struct Remote::Impl {
     size_t held_most = 0;
     std::atomic<u64> frame_most{0};  // the largest frame the agent has sent (with its length), since the connection was made
     std::jthread live_thread, reader, err_reader;
+
+    // The questions programs there asked (kAsk) that `which` picks, of this
+    // host's: taken out (their boxes close), and answered `how` (kAnswer's)
+    // where the agent is still waiting for them (-1: it is not). Neither mu
+    // nor asks_mu is held.
+    void drop_asks(const std::function<bool(const AskSlot&)>& which, int how) {
+        std::vector<AskSlot*> taken;
+        {
+            std::lock_guard lock(asks_mu);
+            for (auto it = pending_asks.begin(); it != pending_asks.end();) {
+                AskSlot* a = it->second;
+                if (a->agent && a->ask.host == self->host_ && which(*a)) {
+                    taken.push_back(a);
+                    it = pending_asks.erase(it);
+                } else {
+                    ++it;
+                }
+            }
+        }
+        for (AskSlot* a : taken) {
+            if (how >= 0) answer_ask(*a, static_cast<u8>(how), {});
+            delete a;
+        }
+        if (!taken.empty() && notify_fn) notify_fn();
+    }
+    // kAnswer, for a question a program there asked (on this connection only:
+    // one made since has an agent that forgot it).
+    void answer_ask(const AskSlot& a, u8 how, const std::string& text) {
+        {
+            std::lock_guard lock(mu);
+            if (a.ups != ups) return;
+        }
+        Writer w;
+        w.u32(a.agent_ask).u8(how).str(text);
+        send(kAnswer, w.b);
+        wipe(w.b);
+    }
+    // Whether a question a program there asked is waiting (for live: its time is looked at).
+    bool asks_waiting() const {
+        std::lock_guard lock(asks_mu);
+        for (const auto& [id, a] : pending_asks)
+            if (a->agent && a->ask.host == self->host_) return true;
+        return false;
+    }
 
     // Made again now (mu is held): connecting from here on, as far as anyone
     // asking can tell (the connection's thread is woken to do it).
@@ -802,8 +874,16 @@ struct Remote::Impl {
                         ping_sent_ns = now_ns();
                         enqueue(frame_head(kStat, ping_id, w.b, 0));
                     }
-                    cv.wait_for(lock, std::chrono::seconds(up ? kPingEveryS : 1), [&] { return gone; });
+                    // (A question a program there asked: its time looked at a few times a second.)
+                    const bool asks = asks_waiting();
+                    cv.wait_for(lock, asks ? std::chrono::milliseconds(250) : std::chrono::milliseconds(1000 * (up ? kPingEveryS : 1)), [&] { return gone; });
                     if (!gone && ping_id && notify_fn) notify_fn();  // (still unanswered: the bar shows how long it has waited)
+                    if (asks || asks_waiting()) {
+                        lock.unlock();
+                        const u64 now = now_ns();
+                        drop_asks([now](const AskSlot& a) { return now >= a.until_ns; }, kTimedOut);
+                        lock.lock();
+                    }
                 }
                 ping_id = 0;
             }
@@ -837,6 +917,7 @@ struct Remote::Impl {
 
     // What one connection had: ssh, and the threads that served it.
     void let_go() {
+        drop_asks([](const AskSlot&) { return true; }, -1);  // (the agent answers their askpasses itself, the connection gone)
         pid_t pid;
         std::shared_ptr<Remote> by;
         u32 carried_proc = 0;
@@ -1221,6 +1302,40 @@ struct Remote::Impl {
                     w.u32(edit);
                     send(kEdited, w.b);
                 }
+            } else if (op == kAsk) {  // (a program there asks, through the askpass the agent gave it: blit's box, then kAnswer)
+                Reader r(rest.data(), rest.size());
+                auto slot = std::make_unique<AskSlot>();
+                slot->agent = true;
+                slot->agent_ask = r.u32();
+                slot->ask.prompt = r.str();
+                slot->ask.who = r.str();
+                const u8 flags = r.u8();
+                if (!r.ok) continue;
+                std::string& prompt = slot->ask.prompt;
+                while (!prompt.empty() && (prompt.back() == '\n' || prompt.back() == '\r' || prompt.back() == ' ')) prompt.pop_back();
+                slot->ask.host = self->host_;
+                slot->ask.program = true;
+                slot->ask.secret = (flags & kAskSecret) != 0;
+                ask_kind(slot->ask);
+                {
+                    std::lock_guard lock(mu);
+                    slot->ups = ups;
+                }
+                {
+                    std::lock_guard lock(registry_mu);
+                    slot->until_ns = now_ns() + askpass_timeout_s * 1'000'000'000ull;
+                }
+                {
+                    std::lock_guard lock(asks_mu);
+                    const u64 n = slot->ask.id = next_ask++;
+                    pending_asks[n] = slot.release();  // (pending_asks' own from here: see drop_asks, Remote::answer)
+                }
+                cv.notify_all();  // (live looks at its time from now on)
+                if (notify_fn) notify_fn();
+            } else if (op == kAskGone) {  // (the program that asked went, unanswered: its box closes)
+                Reader r(rest.data(), rest.size());
+                const u32 n = r.u32();
+                drop_asks([n](const AskSlot& a) { return a.agent_ask == n; }, -1);
             } else if (op == kInFlow || op == kWorking) {  // (kInFlow: a program has more of what it was sent than it has taken: what it is sent waits)
                 Reader r(rest.data(), rest.size());
                 const u32 proc = r.u32();
@@ -1444,15 +1559,54 @@ std::vector<RemoteAsk> Remote::asks() {
 }
 
 void Remote::answer(u64 id, const std::string* text) {
+    std::unique_ptr<AskSlot> agent;  // (a program's on another machine: its answer goes to the agent)
     {
         std::lock_guard lock(asks_mu);
         auto it = pending_asks.find(id);
         if (it == pending_asks.end()) return;
-        it->second->done = true;
-        it->second->cancelled = text == nullptr;
-        if (text) it->second->answer = *text;
+        if (it->second->agent) {
+            agent.reset(it->second);
+            pending_asks.erase(it);
+        } else {
+            it->second->done = true;
+            it->second->cancelled = text == nullptr;
+            if (text) it->second->answer = *text;
+        }
     }
-    asks_cv.notify_all();
+    if (!agent) return asks_cv.notify_all();
+    std::shared_ptr<Remote> r;
+    {
+        std::lock_guard lock(registry_mu);
+        if (auto it = registry.find(agent->ask.host); it != registry.end()) r = it->second;
+    }
+    if (r) r->impl_->answer_ask(*agent, text ? kAnswered : kCancelled, text ? *text : std::string());
+}
+
+void Remote::set_askpass_options(bool on, bool terminals, u32 timeout_s) {
+    std::lock_guard lock(registry_mu);
+    askpass_on = on;
+    askpass_terminals = terminals;
+    askpass_timeout_s = std::max<u32>(timeout_s, 1);
+}
+
+namespace {
+// The questions programs here ask (askpass_env), on a socket of this blit's,
+// made the first time one is given it.
+std::mutex local_ask_mu;
+std::unique_ptr<AskServer> local_ask;
+}  // namespace
+
+std::vector<std::string> askpass_env() {
+    std::string program;
+    {
+        std::lock_guard lock(registry_mu);
+        if (!askpass_on || askpass_program.empty()) return {};
+        program = askpass_program;
+    }
+    std::lock_guard lock(local_ask_mu);
+    if (!local_ask) local_ask = std::make_unique<AskServer>("", [] { if (notify_fn) notify_fn(); }, true);
+    if (!local_ask->ok()) return {};
+    return {"GIT_ASKPASS=" + program, "SSH_ASKPASS=" + program, "SSH_ASKPASS_REQUIRE=force", "BLIT_ASKPASS_SOCKET=" + local_ask->path()};
 }
 
 std::optional<std::string> Remote::ask(const std::string& host, const std::string& prompt, bool secret, std::stop_token stop) {
@@ -2040,7 +2194,16 @@ bool Remote::spawn(const std::vector<std::string>& argv, const std::string& cwd,
     for (const std::string& a : words) w.str(a);
     w.u32(static_cast<u32>(vars.size()));
     for (const std::string& v : vars) w.str(v);
-    const u8 flags = (quiet ? kQuiet : 0) | (out->keep ? kKeep : 0) | (out->work ? kWork : 0);
+    bool askpass;  // (the askpass, asking in blit's box: kAskpass)
+    {
+        std::lock_guard lock(registry_mu);
+        askpass = askpass_on && (!out->shell || askpass_terminals);
+    }
+    {
+        std::lock_guard lock(m.mu);
+        askpass = askpass && m.agent_level >= 11;
+    }
+    const u8 flags = (quiet ? kQuiet : 0) | (out->keep ? kKeep : 0) | (out->work ? kWork : 0) | (askpass ? kAskpass : 0);
     if (!rows) w.u8(flags).str(out->done);  // (an agent from before the flags reads no further, and one from before 4 no further than them)
     else w.u8(flags);
     std::string a;

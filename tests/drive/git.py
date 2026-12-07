@@ -216,6 +216,44 @@ def test_bo_fetches_and_pulls(t):
     check(t, "nothing new to fetch", run(t, poem, "frame;gitwait;key:cmd+alt+B;git:fetch;gitdump"), 'main | branches *main origin/main | commits 2 "Second verse" | lines | blame ada: Start | note Fetch: done')
 
 
+def test_a_passphrase_asked_in_the_box(t):
+    # git here has no terminal to ask at: blit is its GIT_ASKPASS and
+    # SSH_ASKPASS, and what it (or the ssh it runs) asks comes to blit's box.
+    # Here the ssh that reaches the server is a stand-in (core.sshCommand)
+    # that asks for a key's passphrase through $SSH_ASKPASS, as ssh does, and
+    # then runs git's command on this disk. A key's passphrase may be kept in
+    # the keychain (Tab); the test does not keep it. (The passphrase is the
+    # test's own, made up here.)
+    setup(t)
+    second_verse(t)
+    ssh = t.write("askssh.sh", "#!/bin/sh\n"
+                  'pw=$("$SSH_ASKPASS" "Enter passphrase for key \'/home/bo/.ssh/id_ed25519\': ") || { echo "bo@box: Permission denied (publickey)." >&2; exit 255; }\n'
+                  '[ "$pw" = "sesame-42" ] || { echo "bo@box: Permission denied (publickey)." >&2; exit 255; }\n'
+                  'while [ $# -gt 1 ]; do case "$1" in -o|-p) shift 2 ;; -*) shift ;; *) shift; break ;; esac; done\n'
+                  'exec /bin/sh -c "$*"\n', 0o755)
+    git(t, "bo", "config", "core.sshCommand", ssh)
+    git(t, "bo", "config", "ssh.variant", "simple")
+    git(t, "bo", "remote", "set-url", "origin", "box:" + t.path("server.git"))
+    poem = t.path("bo/poem.txt")
+
+    def note(out):
+        m = re.search(r"note ([^|]*)", out[-1] if out else "")
+        return m.group(1).strip() if m else joined(out)
+
+    out = lines(t, "frame;gitwait;git:fetch;askwait;finddump;key:Tab;finddump;key:Tab;text:sesame-42;key:Return;gitwait;finddump;gitdump", poem)
+    check(t, "a key's passphrase asked in the box (Tab: kept, or not), and git fetched with it", joined(out[:3], " ;; ") + note(out),
+          "ask  \"Enter passphrase for key '/home/bo/.ssh/id_ed25519':\" [] (Tab: keep) ;; ask  \"Enter passphrase for key '/home/bo/.ssh/id_ed25519':\" [] keep ;; closed ;; Fetch: done")
+    t.check("(origin/main is the server's main)", git(t, "bo", "rev-parse", "origin/main"), git(t, "server.git", "rev-parse", "main"))
+    out = lines(t, "frame;gitwait;git:fetch;askwait;key:Escape;gitwait;finddump;gitdump", poem)
+    check(t, "Esc: git is told nobody answered", out[-2] + " | " + note(out), "closed | Fetch: fatal: Could not read from remote repository.")
+    t.write("quick.lua", INIT + "blit.opt.remote.askpass_timeout = 1\n")
+    out = lines(t, "frame;gitwait;git:fetch;askwait;askgone:8000;finddump;gitwait", poem, init="quick.lua")
+    check(t, "unanswered (remote.askpass_timeout = 1): given up, and the box closes", out[0] if out else "", "closed")
+    t.write("off.lua", INIT + "blit.opt.remote.askpass = false\n")
+    out = lines(t, "frame;gitwait;git:fetch;askwait:3000;finddump", poem, init="off.lua")
+    check(t, "remote.askpass = false: not asked", joined(out[-2:]), "askwait: none/closed/")
+
+
 def test_pulled_under_an_open_tab(t):
     # A file changed under an open tab by git is read again: Ada commits, Bo
     # pulls with the file open, types at the end and saves. Both changes must

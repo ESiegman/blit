@@ -51,6 +51,7 @@ std::string docs_markdown(std::string_view md);  // Markdown made easy to read a
 std::string docs_man_text(std::string_view text);  // a man page's (or pydoc's) plain text as Markdown (appdocs.cpp)
 
 struct ComputeModel;
+struct RemoteAsk;  // remote.hpp
 struct HistoryEntry;  // history.hpp
 struct FileList;
 struct HdlIndex;
@@ -1157,7 +1158,12 @@ private:
     void find_drop_script();  // a script's picker that is open shuts
     // A question ssh asks while connecting (remote.hpp), in the box: hidden as
     // it is typed if it is secret. The box open before it comes back after.
-    void find_ask(u64 id, const std::string& host, const std::string& prompt, bool secret);
+    void find_ask(const RemoteAsk& a);
+    static std::string ask_key(bool program, const std::string& host, const std::string& prompt);  // (what its answer is kept by in the keychain)
+    const std::set<std::string>& asks_kept();          // (appremote.cpp: programs' questions kept in the keychain from the box)
+    void ask_kept(const std::string& key, bool kept);  // (and one kept there, or taken out)
+    std::set<std::string> asks_kept_;
+    bool asks_kept_read_ = false;
     u64 find_ask_id() const;
     void find_drop_ask();
     void find_any_name();  // (the box just opened by find_choose(kFindOpen): a name not there is an answer too)

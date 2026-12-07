@@ -62,11 +62,22 @@ std::string remote_error(std::string_view path);
 
 // A question ssh asks while connecting (a password, a key's passphrase,
 // whether to trust a host it has not seen), waiting for the person at blit.
+// Or one a program asks (git, ssh, sudo -A, gpg-agent's pinentry), through
+// the askpass blit gives what it starts: on another machine, its agent's
+// (kAsk); here, blit itself (askpass_env).
 struct RemoteAsk {
     u64 id = 0;
     std::string host, prompt;
-    bool secret = true;  // typed hidden (all but a yes-or-no question)
+    bool secret = true;  // typed hidden (all but a yes-or-no question, or a name)
+    bool program = false;  // asked by a program, not by ssh connecting
+    std::string who;       // (which: git, ssh, sudo, gpg-agent; "" if not known)
+    bool keep = false;     // a key's passphrase, which may be kept in the keychain
 };
+
+// What a program blit runs here is given to ask in blit's box (git, and the
+// ssh it runs): GIT_ASKPASS and SSH_ASKPASS, blit itself (remote_askpass),
+// on a socket of this blit's. None where remote.askpass is off.
+std::vector<std::string> askpass_env();
 
 // blit run by ssh as its SSH_ASKPASS: hands the question to the blit that
 // started that ssh (over the socket named in BLIT_ASKPASS_SOCKET) and prints
@@ -129,6 +140,9 @@ struct RemoteProc {
     // writes when a piece of work given it (busy) has ended.
     bool keep = false, work = false;
     std::string done;
+    // (Asked before spawn.) An interactive shell's terminal: given the
+    // askpass (kAskpass) only where set_askpass_options says terminals are.
+    bool shell = false;
 };
 
 class Remote {
@@ -155,6 +169,12 @@ public:
     // The program ssh is to run to ask its questions (blit itself, see
     // remote_askpass). Without one ssh never asks: it fails instead (BatchMode).
     static void set_askpass(std::string program);
+    // The askpass blit gives what it starts (askpass_env here, the agent's
+    // there, kAskpass): whether it does (remote.askpass), to interactive
+    // shells' terminals too (remote.askpass_terminals), and how long a
+    // program's question waits in the box before it is given up
+    // (remote.askpass_timeout).
+    static void set_askpass_options(bool on, bool terminals, u32 timeout_s);
     // The host table, by host as written (me@box:2222), as ssh is given it,
     // or bare (box): the next connection's agent folder, and each program's
     // wrapper and variables from now on.

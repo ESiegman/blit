@@ -301,6 +301,7 @@ struct TermView {
         RemoteProc p;
         p.keep = true;  // (it outlives a dropped connection, and is taken back with what it wrote meanwhile)
         p.work = keep && !follow;  // (a task's counts as working while it runs: a shell's only while a program is in front of it)
+        p.shell = !keep;  // (a shell's is given the askpass only with remote.askpass_terminals; a command's always)
         if (!c->spawn(remote_argv, there, remote_env, &p, &err, h, w)) {
             say("\x1b[K\x1b[31mCannot start a shell on " + host + ": " + err + "\x1b[0m\r\n");
             return false;
