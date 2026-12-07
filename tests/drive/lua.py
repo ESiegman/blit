@@ -845,13 +845,14 @@ def test_key_conflicts(t):
     # start of a longer one, one over a command's chord or a Vim key.
     fresh(t)
     demo(t, 'blit.map("n", "Q", function() end, { desc = "the plugin\'s Q" })\n')
-    init(t, 'blit.opt.keys.leader = " "\nblit.map("n", "gx", function() end)\nblit.map("n", "gxy", function() end)\nblit.map("n", "<C-s>", function() end)\nblit.map("n", "w", "b")\n')
+    save = "<D-s>" if t.mac else "<C-s>"  # (Save's chord: Cmd+S on a Mac, Ctrl+S elsewhere)
+    init(t, 'blit.opt.keys.leader = " "\nblit.map("n", "gx", function() end)\nblit.map("n", "gxy", function() end)\nblit.map("n", "%s", function() end)\nblit.map("n", "w", "b")\n' % save)
     out = run(t, "lua:blit.map('n', 'Q', function() end);command:Show the key conflicts;lua:print(blit.info().name);lua:print(blit.text(blit.buf()))")
     t.check("in a tab", out.split(" ; ")[0], "Key conflicts")
     text = out.split(" ; ", 1)[1] if " ; " in out else out
     t.check("one over a plugin's", "Q (n)  init.lua over plugin demo (it was: the plugin's Q)" in text, True)
     t.check("a mapping that waits for a longer one", "gx (n, init.lua) waits 1000 ms for gxy (init.lua)" in text, True)
-    t.check("one over blit's command", re.search(r'<C-s> \(n, init\.lua: [^)]*\) over blit\'s Ctrl\+S: "Save"', text) is not None, True)
+    t.check("one over blit's command", re.search(re.escape(save) + r' \(n, init\.lua: [^)]*\) over blit\'s [^:]*S: "Save"', text) is not None, True)
     t.check("one over Vim's own key", re.search(r"\bw \(Normal mode, init\.lua: b\) over Vim's own w", text) is not None, True)
 
 

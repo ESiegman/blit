@@ -183,7 +183,9 @@ def test_the_layers(t):
     system = t.write("system/init.lua", "blit.opt.font.size = 17\nblit.opt.editor.tab_width = 5\n")
     t.write("init.lua", BASE + "\nblit.opt.editor.tab_width = 6\n")
     env = {"BLIT_SYSTEM_INIT": system}
-    got = t.once("frame;settingsopen:font.size;frame;settingsdump", t.path("a.txt"), size="1200x800", env=env)
+    # (Wide enough that the file's path is beside the value, not wrapped
+    # under it: a Mac's temporary folder is a long one.)
+    got = t.once("frame;settingsopen:font.size;frame;settingsdump", t.path("a.txt"), size="3200x800", env=env)
     line = re.sub(" +", " ", [l for l in got if l.startswith("settings:")][-1])
     t.check("the system's, where the user's sets nothing", line.split("line: ")[1].replace(t.dir, "~"), "font.size 17 system ~/system/init.lua:1 · points")
     t.write("init.lua", "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.tab_width = 6\n")  # (Vim's modes, for :set)

@@ -198,7 +198,9 @@ struct ScriptApi {
         for (int level = 1; lua_getstack(L, level, &ar); ++level) {
             lua_getinfo(L, "Sl", &ar);
             if (ar.currentline > 0) {
-                where = std::string(ar.short_src) + ":" + std::to_string(ar.currentline);
+                // (The file's whole name: short_src keeps only the end of a
+                // long one, and the system's init.lua is known by its path.)
+                where = (ar.source && ar.source[0] == '@' ? std::string(ar.source + 1) : std::string(ar.short_src)) + ":" + std::to_string(ar.currentline);
                 break;
             }
         }
