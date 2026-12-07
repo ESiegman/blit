@@ -242,11 +242,15 @@ def test_clangd_host_or_device(t):
     t.init(INIT)
     got = once(t, "workdir:%s;gpukitdump:clangd;command:Switch clangd between the host's and the GPU's view of HIP files;gpukitdump:clangd;gpukitdump:choices;"
                   "command:Switch clangd between the host's and the GPU's view of HIP files;gpukitdump:clangd" % t.path("proj"))
-    t.check("as it is: clangd finds the database itself", got[-6], "clangd")
+    # (As it is, the host's view: clangd finds the database itself, or,
+    # where ROCm is not, as here and on CI, is given a copy of it with HIP's
+    # stand-in flags, clangd_db_dir; switched back, the same again.)
+    as_is = got[-6]
+    t.check("as it is: the database clangd finds, not the GPU's", as_is == "clangd" or (as_is.startswith("clangd --compile-commands-dir=") and "/cmake-hip/" in as_is), True)
     t.check("switched: said, and a database made with the GPU's compile", got[-5], "blit: clangd reads HIP files as the GPU's compile does (--cuda-device-only --offload-arch=the command's first)")
     t.check("its HIP command (and where ROCm is not, the stand-in's flags after)", got[-4].split(" | ")[1].split(",")[:3], ['"arguments":["hipcc"', '"--cuda-device-only"', '"--offload-arch=gfx942"'])
     t.check("kept for the project", got[-3], "rocm  | archs  | gpus  | pass device")
-    t.check("switched back", got[-1], "clangd")
+    t.check("switched back", got[-1], as_is)
 
 
 def test_thread_trace_beside_the_instructions(t):
