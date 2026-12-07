@@ -481,7 +481,7 @@ def test_another_machines_design(t):
     def far(script, **kw):
         return run(t, "workdir:%s;remotewait;frame;%s" % (p, script), p + "/top.sv", env=env, **kw)
     got = far("command:Show the design hierarchy;settle;frame;finddump")
-    t.check("the hierarchy, from the list there", got.split(" ;; ")[-1], "pick [] 2 : >\u25be top     u_cnt : counter")
+    t.check("the hierarchy, from the list there", got.split(" ;; ")[-1], "pick [] 2 : >\u25be top     u_cnt : counter #(.W(4))")
     t.check("said while it is read", "blit: Reading the design on box\u2026" in got, True)
     got = far("vim:7G0f[h;command:Show the drivers and loads of the signal at the cursor;settle;frame;finddump;key:Return;frame;statusdump")
     t.check("drivers and loads of n there", "pick [] 2 : >drives  6: counter #(.W(4)) u_cnt (.clk(clk), .rst(rst), .en(go), .q(n)); reads   7: assign odd = n[0];" in got, True)
