@@ -287,7 +287,7 @@ three-way conflict merges, interactive rebase, stash, cherry-pick, tags,
 worktrees, submodules, and pull requests through `gh`.
 
 <img src="docs/media/git.png" alt="the Git tab and a diff in two columns" width="49%"> <img src="docs/media/commit.gif" alt="a hunk staged, a message written, and the commit made" width="49%">
-<img src="docs/media/merge.png" alt="a merge stopped for conflicts, in three columns: theirs, the result, and ours" width="49%">
+<img src="docs/media/gitgraph.png" alt="History as a graph: branches side by side, merged back and tagged, a commit open beside it, and the history being searched" width="49%"> <img src="docs/media/merge.png" alt="a merge stopped for conflicts, in three columns: theirs, the result, and ours" width="49%">
 
 ## Building, debugging and profiling
 
