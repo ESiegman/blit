@@ -142,9 +142,15 @@ std::string native(std::string_view want) {
     // (By its path: lldb-dap asks for itself to be run in a terminal, runInTerminal, by
     // the name it was started with, made a path from the folder it was started in.)
     const std::string lldb = "for d in lldb-dap lldb-vscode; do p=$(command -v $d 2>/dev/null) && [ -n \"$p\" ] && exec \"$p\"; done; ";
+    // (debuginfod: where DEBUGINFOD_URLS names servers, gdb fetches the
+    // debug info and source a library was shipped without, unless
+    // debug.debuginfod is off; said either way, as gdb would otherwise ask,
+    // and nothing can answer it in the protocol.)
     const std::string gdb =
         "v=$(gdb --version 2>/dev/null | sed -n '1s/.* \\([0-9][0-9]*\\)\\..*/\\1/p'); "
-        "if [ \"${v:-0}\" -ge 14 ] 2>/dev/null; then echo 'blit-debugger: gdb' >&2; command -v stdbuf >/dev/null 2>&1 && exec stdbuf -oL gdb -q -i dap; exec gdb -q -i dap; fi; ";
+        "if [ \"${v:-0}\" -ge 14 ] 2>/dev/null; then echo 'blit-debugger: gdb' >&2; "
+        "set -- -iex 'set debuginfod enabled off'; [ -n \"$DEBUGINFOD_URLS\" ] && [ \"${BLIT_DEBUGINFOD:-1}\" != 0 ] && set -- -iex 'set debuginfod enabled on'; "
+        "command -v stdbuf >/dev/null 2>&1 && exec stdbuf -oL gdb -q \"$@\" -i dap; exec gdb -q \"$@\" -i dap; fi; ";
     const std::string old = "echo \"gdb $v is too old to be a debugger blit can use: 14 or newer speaks its protocol";
     if (want == "lldb-dap") return mac + lldb + "echo '" + std::string(kNoDebugger) + "lldb-dap' >&2; exit 127";
     if (want == "gdb") return rocm + gdb + "if [ -n \"$v\" ]; then " + old + "\" >&2; else echo '" + std::string(kNoDebugger) + "gdb' >&2; fi; exit 127";
@@ -497,6 +503,12 @@ u64 pause_wait_ns() {
     return ns;
 }
 
+// A signal, as the debugger handles it (the signals tab).
+struct DebugSignal {
+    std::string name, what;
+    bool stop = false, print = false, pass = false;
+};
+
 struct DebugSession {
     std::string name;  // what it debugs: the program, a process, a core
     // The session, and what its debugger says it can do (initialize's answer).
@@ -569,6 +581,35 @@ struct DebugSession {
     std::vector<std::vector<Frame>> snap_frames;
     std::vector<std::vector<std::vector<std::pair<std::string, std::string>>>> snap_locals;
     bool snapshot() const { return how == "pyspy"; }
+    // Python and native together (debug_mixed_start): each of the pair is
+    // `mixed`, with the process both have. The native side's first stop, as
+    // it attaches, is gone on from at once. At the Python side's stop, its
+    // thread as the system knows it and its Python's minor version are asked
+    // of debugpy; then the native side is paused a moment for that thread's
+    // stack (snap_tid while it is read), kept as native_snap with the stop
+    // it is of, and let go on. At the native side's own stop, py-spy reads
+    // the Python frames of the process (debugpy cannot answer while the
+    // process is held), each thread's by its system id.
+    bool mixed = false;
+    i64 mixed_pid = 0;
+    bool mixed_first_stop = false;
+    u64 stops = 0;
+    i64 py_tid = 0;
+    int py_minor = 0;
+    i64 snap_tid = 0;
+    u64 snap_of = 0;
+    std::vector<Frame> native_snap;
+    u64 native_snap_of = 0;
+    std::map<i64, std::vector<Frame>> py_snap;  // (by the thread's system id)
+    std::string py_snap_why;  // (why there are none: py-spy not there, not allowed)
+    std::map<i64, i64> tid_of;  // (the native debugger's threads' system ids, by its own id: gdb's `info threads`; lldb's are their ids)
+    u64 snap_sent = 0;          // (the Python side: the stop whose native stack has been asked for)
+    struct PyDump {             // (py-spy's dump, on a thread of its own: done, and what it said)
+        std::atomic<bool> done = false;
+        bool ran = false;
+        std::string out;
+    };
+    std::shared_ptr<PyDump> py_job;
     struct Var {
         std::string name, value;
         i64 ref = 0;
@@ -578,7 +619,42 @@ struct DebugSession {
         u64 addr = 0;    // where it is in memory, where the debugger says
         i64 named = 0;   // how many members it has, where the debugger says (DAP's namedVariables: read a page at a time)
         bool unreadable = false;  // the debugger could not read it
+        bool changed = false;     // its value is not what it was at the stop before (in the same frame): drawn in the accent
     };
+    // The values of the frame shown as the program went on (a step,
+    // continue), by the frame and each variable's path ("Locals/p/x"): the
+    // next stop's that differ are marked changed, as the memory tab and the
+    // live watch mark theirs.
+    std::map<std::string, std::string> values_before;
+    // The frame's key in that: its function and how deep it is from the outermost (the same call, step after step).
+    std::string frame_key() const { return frame < frames.size() ? frames[frame].name + "#" + std::to_string(frames.size() - frame) : std::string(); }
+    // The variables as they are now, kept as the program goes on.
+    void values_keep() {
+        values_before.clear();
+        const std::string fk = frame_key();
+        if (fk.empty()) return;
+        std::vector<std::string> path;
+        for (const Var& v : vars) {
+            path.resize(v.depth);
+            path.push_back(v.name);
+            std::string key = fk;
+            for (const std::string& p : path) key += "/" + p;
+            if (v.depth > 0 && !v.unreadable) values_before[key] = v.value;
+        }
+    }
+    // Each variable marked changed or not, against those kept.
+    void values_mark() {
+        const std::string fk = frame_key();
+        std::vector<std::string> path;
+        for (Var& v : vars) {
+            path.resize(v.depth);
+            path.push_back(v.name);
+            std::string key = fk;
+            for (const std::string& p : path) key += "/" + p;
+            const auto it = values_before.find(key);
+            v.changed = v.depth > 0 && !v.unreadable && it != values_before.end() && it->second != v.value;
+        }
+    }
     // Data breakpoints: a variable's writes watched, by the debugger's id for it.
     struct Data {
         std::string id, name;
@@ -713,6 +789,34 @@ struct Debugger::State : DebugSession {
     // debugpy's child processes (its "debugpyAttach" event's arguments), each
     // a session of its own once the sessions have been heard from.
     std::vector<std::string> children;
+    // "Debug Python and native together": the next Python session's process
+    // attached to by the native debugger too, once debugpy says which it is.
+    bool mixed_next = false;
+    std::vector<i64> mix_attach;
+    // The merged stack's rows as last drawn: each its side ('p' Python, 'c'
+    // native) and its frame there (of the session shown, or the other's).
+    struct MixRow {
+        char side = 'p';
+        bool own = true;  // (the session shown's frame: chosen as any; else the other's, its source shown)
+        u32 index = 0;
+        std::string path;
+        u32 line = 0;
+    };
+    std::vector<MixRow> mix_rows;
+    // The signals tab (gdb's `info signals`, lldb's `process handle`): each
+    // signal's line, what it does (stop, print, pass), as last read; and what
+    // was changed in it, given to each session as it starts.
+    u64 signals_doc = 0;
+    std::vector<DebugSignal> signals;
+    std::string signals_why;
+    std::map<std::string, std::array<bool, 3>> signals_set;
+    // The other threads held while the one shown steps or goes on (DAP's
+    // singleThread; gdb's scheduler-locking too); and a stop at a
+    // sanitizer's report (-1: as the program is, a sanitized one's on).
+    bool freeze = false;
+    int sanitize = -1;
+    int sanitized = -1;  // (whether the program is sanitized, as last looked: -1 not looked)
+    std::string sanitized_of;
     ~State() {
         for (const u64 until = now_ns() + 3'000'000'000ull; now_ns() < until; SDL_Delay(5)) {
             std::erase_if(letting_go, [](const std::shared_ptr<const std::atomic<bool>>& g) { return g->load(); });
@@ -910,10 +1014,12 @@ struct Debugger::State : DebugSession {
         i64 ref = 0, named = 0;
         bool open = false;
         std::vector<Var> kids;
+        std::string before = {};  // (its value when the program went on: a value that differs at the next stop is marked changed)
+        bool changed = false;
     };
     std::vector<Watch> watches;
     // The panel: a row for each thing shown, and the one chosen.
-    enum Act : u8 { kNone, kProgram, kArgs, kCwd, kStart, kContinue, kPause, kOver, kInto, kOut, kStop, kThread, kFrame, kVar, kWatch, kWatchKid, kWatchAdd, kBreak, kFunction, kData, kInstr, kSession, kWaves, kException, kRestart, kBoard, kAttachBoard, kFault, kBackOver, kBackOut, kBackContinue };
+    enum Act : u8 { kNone, kProgram, kArgs, kCwd, kStart, kContinue, kPause, kOver, kInto, kOut, kStop, kThread, kFrame, kVar, kWatch, kWatchKid, kWatchAdd, kBreak, kFunction, kData, kInstr, kSession, kWaves, kException, kRestart, kBoard, kAttachBoard, kFault, kBackOver, kBackOut, kBackContinue, kOtherFrame, kSignals, kFreeze, kSanitize };
     // A row: a mark (a triangle, an arrow) before its text, in an ink of its
     // own; the text; something quieter after it; and on the right its key.
     struct Row {
@@ -948,6 +1054,7 @@ struct Debugger::State : DebugSession {
         std::vector<std::string> texts;  // (what each says: the tests)
     };
     Inline inline_[kMaxViews];
+    std::string inline_lit;  // (the values the first view's notes have in the accent, as last drawn: the tests)
     std::vector<GridNote> notes_all[kMaxViews];  // (a view's notes, those that were there with these)
     // The exception filters chosen in the Debug tab, by the filter's id: on
     // or off, and the condition it stops on (where the debugger takes one).
@@ -1356,13 +1463,206 @@ void Debugger::debug_break_event(const json::Value& body) {
 }
 
 // The breakpoints by function name, to a session under way.
+// The functions a sanitizer's runtime calls as it reports (AddressSanitizer,
+// UndefinedBehaviorSanitizer, ThreadSanitizer), and as it ends the program.
+static constexpr const char* kSanitizerHooks[] = {"__asan_on_error", "__ubsan_on_report", "__tsan_on_report", "__sanitizer::Die"};
+static bool sanitizer_hook(std::string_view name) {
+    if (const size_t tick = name.find('`'); tick != std::string_view::npos) name.remove_prefix(tick + 1);
+    for (const char* h : kSanitizerHooks)
+        if (name.starts_with(h)) return true;
+    return false;
+}
+
 void Debugger::debug_send_functions() {
     State& u = *s_;
     debug_each_other([&] { debug_send_functions(); });
     if (!u.dap || u.state == State::kStarting) return;  // (sent when the debugger is ready for them)
     std::string a = "{\"breakpoints\":[";
     for (size_t i = 0; i < u.functions.size(); ++i) a += std::string(i ? "," : "") + "{\"name\":" + quoted(u.functions[i]) + "}";
+    // (A sanitized program's report: the hooks its runtime calls as it
+    // reports, breakpoints too, not among the user's.)
+    if (debug_sanitized())
+        for (const char* f : kSanitizerHooks) a += std::string(a.back() == '[' ? "" : ",") + "{\"name\":" + quoted(f) + "}";
     u.dap->request("setFunctionBreakpoints", a + "]}");
+}
+
+// Whether a session's stops at a sanitizer's report: debug.sanitizer's
+// toggle, else whether its program was built with one (ASan's, UBSan's,
+// TSan's runtime in it).
+bool Debugger::debug_sanitized() {
+    State& u = *s_;
+    if (!u.python.empty() || u.snapshot() || u.sanitize == 0) return false;
+    if (u.sanitize == 1) return true;
+    if (u.program.empty()) return false;
+    if (u.sanitized_of != u.program) {
+        std::string out;
+        u.sanitized_of = u.program;
+        u.sanitized = fs_run(host_.default_workdir(), "grep -a -c -m1 -e __asan_init -e __ubsan_handle_ -e __tsan_init " + sh_word(u.there(full_path(u.program))) + " 2>/dev/null", &out, 10000) && std::atoi(out.c_str()) > 0;
+    }
+    return u.sanitized == 1;
+}
+
+// "Stop at sanitizer reports": on, off (where the program is sanitized it
+// is on unless turned off).
+void Debugger::debug_sanitizer_toggle() {
+    State& u = *s_;
+    const bool on = debug_sanitized();
+    u.sanitize = on ? 0 : 1;
+    debug_send_functions();
+    host_.notify(on ? "Sanitizer reports: not stopped at" : "Sanitizer reports: stopped at (ASan, UBSan, TSan)");
+    ++gen_;
+    host_.redraw();
+}
+
+// "Hold the other threads while stepping": a step, a continue, runs the
+// thread shown alone (DAP's singleThread; gdb's scheduler-locking too).
+void Debugger::debug_freeze_toggle() {
+    State& u = *s_;
+    u.freeze = !u.freeze;
+    auto set = [this] {
+        if (s_->dap && s_->gdb && s_->state == State::kStopped)
+            s_->dap->request("evaluate", "{\"expression\":" + quoted(s_->freeze ? "set scheduler-locking on" : "set scheduler-locking replay") + ",\"context\":\"repl\"}");
+    };
+    set();
+    debug_each_other(set);
+    host_.notify(u.freeze ? "Other threads held while stepping and continuing" : "All threads run while stepping and continuing");
+    ++gen_;
+    host_.redraw();
+}
+
+// ---------------------------------------------------------------- signals
+
+namespace {
+
+// The signals table as the debugger says it: gdb's `info signals` ("SIGHUP
+// Yes Yes Yes Hangup": stop, print, pass, what it is), lldb's `process
+// handle` ("SIGHUP true true true": pass, stop, notify).
+std::vector<DebugSignal> read_signals(std::string_view text, bool gdb) {
+    std::vector<DebugSignal> out;
+    for (size_t at = 0; at < text.size();) {
+        const size_t nl = std::min(text.find('\n', at), text.size());
+        const std::string_view line = text.substr(at, nl - at);
+        at = nl + 1;
+        if (!line.starts_with("SIG") && !line.starts_with("EXC_")) continue;
+        std::vector<std::string_view> words;
+        size_t k = 0;
+        while (k < line.size() && words.size() < 4) {
+            while (k < line.size() && (line[k] == ' ' || line[k] == '\t')) ++k;
+            const size_t from = k;
+            while (k < line.size() && line[k] != ' ' && line[k] != '\t') ++k;
+            if (k > from) words.push_back(line.substr(from, k - from));
+        }
+        if (words.size() < 4) continue;
+        auto yes = [](std::string_view w) { return w == "Yes" || w == "true"; };
+        DebugSignal s;
+        s.name = std::string(words[0]);
+        while (k < line.size() && (line[k] == ' ' || line[k] == '\t')) ++k;
+        s.what = std::string(line.substr(k));
+        if (gdb) s.stop = yes(words[1]), s.print = yes(words[2]), s.pass = yes(words[3]);
+        else s.pass = yes(words[1]), s.stop = yes(words[2]), s.print = yes(words[3]);
+        out.push_back(std::move(s));
+    }
+    return out;
+}
+
+// The command that makes a signal so.
+std::string signal_command(const std::string& name, const std::array<bool, 3>& set, bool gdb) {
+    if (gdb) return "handle " + name + (set[0] ? " stop" : " nostop") + (set[1] || set[0] ? " print" : " noprint") + (set[2] ? " pass" : " nopass");
+    auto b = [](bool on) { return on ? "true" : "false"; };
+    return std::string("process handle ") + name + " -s " + b(set[0]) + " -n " + b(set[1]) + " -p " + b(set[2]);
+}
+
+}  // namespace
+
+// "Signals": the debugger's table of what it does at each signal, in a tab
+// of its own; s, p, a toggle the line's stop, print, pass to the program.
+void Debugger::debug_signals_open() {
+    State& u = *s_;
+    if (!u.dap || !u.python.empty() || u.state == State::kStarting) return host_.notify("No native program is being debugged (the signals are gdb's and lldb's)", 1);
+    host_.tab(u.signals_doc, "Signals", true);
+    debug_signals_read();
+}
+
+void Debugger::debug_signals_read() {
+    State& u = *s_;
+    if (!u.dap) return;
+    const bool gdb = u.gdb;
+    u.dap->request("evaluate", std::string("{\"expression\":") + (gdb ? "\"info signals\"" : "\"`process handle\"") + ",\"context\":\"repl\"}", [this, gdb](const Dap::Message& m) {
+        State& v = *s_;
+        v.signals = m.success ? read_signals(m.body()["result"].str(), gdb) : std::vector<DebugSignal>{};
+        v.signals_why = m.success ? (v.signals.empty() ? "The debugger listed no signals" : "") : (m.message.empty() ? "The debugger could not list its signals" : m.message);
+        debug_signals_fill();
+    });
+}
+
+void Debugger::debug_signals_fill() {
+    State& u = *s_;
+    if (!u.signals_doc || !host_.editor_of(u.signals_doc)) return;
+    // (Runs of text in a style each, where each starts: the heading and each
+    // signal's description muted.)
+    std::string text = "Signals \xC2\xB7 s stop  p print  a pass to the program  r read again\n\n";
+    std::vector<u32> off{0};
+    std::vector<u8> style{4};
+    if (!u.signals_why.empty()) text += u.signals_why + "\n";
+    size_t width = 8;
+    for (const DebugSignal& s : u.signals) width = std::max(width, s.name.size() + 2);
+    for (const DebugSignal& s : u.signals) {
+        off.push_back(static_cast<u32>(text.size())), style.push_back(0);
+        text += s.name + std::string(width - s.name.size(), ' ');
+        text += s.stop ? "stop   " : "-      ";
+        text += s.print ? "print  " : "-      ";
+        text += s.pass ? "pass   " : "-      ";
+        off.push_back(static_cast<u32>(text.size())), style.push_back(4);
+        text += s.what + "\n";
+    }
+    // (The cursor kept on the line it was on.)
+    i64 line = -1;
+    if (const Editor* ed = host_.editor_of(u.signals_doc)) line = static_cast<i64>(ed->buf.line_of(ed->cursor()));
+    host_.tab_fill(u.signals_doc, std::move(text), std::move(off), std::move(style), line < 2 ? 2 : line, 0, false);
+}
+
+bool Debugger::debug_signals_key(const SDL_KeyboardEvent& k) {
+    State& u = *s_;
+    const Front f = host_.front();
+    if (!u.signals_doc || f.doc != u.signals_doc || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI))) return false;
+    if (k.key == SDLK_R) {
+        debug_signals_read();
+        return true;
+    }
+    const int which = k.key == SDLK_S ? 0 : k.key == SDLK_P ? 1 : k.key == SDLK_A ? 2 : -1;
+    if (which < 0) return false;
+    const u64 line = f.ed->buf.line_of(f.ed->cursor());
+    const size_t first = u.signals_why.empty() ? 2 : 3;
+    if (line < first || line - first >= u.signals.size()) return true;
+    DebugSignal& s = u.signals[line - first];
+    std::array<bool, 3> set{s.stop, s.print, s.pass};
+    set[which] = !set[which];
+    if (which == 0 && set[0]) set[1] = true;   // (stopping at it says it)
+    if (which == 1 && !set[1]) set[0] = false;  // (nor stops silently)
+    u.signals_set[s.name] = set;
+    s.stop = set[0], s.print = set[1], s.pass = set[2];
+    debug_signals_fill();
+    if (u.dap) u.dap->request("evaluate", "{\"expression\":" + quoted((u.gdb ? "" : "`") + signal_command(s.name, set, u.gdb)) + ",\"context\":\"repl\"}", [this](const Dap::Message&) { debug_signals_read(); });
+    return true;
+}
+
+// What was changed in the table, given to a session as it starts.
+void Debugger::debug_signals_apply() {
+    State& u = *s_;
+    if (!u.dap || !u.python.empty()) return;
+    for (const auto& [name, set] : u.signals_set)
+        u.dap->request("evaluate", "{\"expression\":" + quoted((u.gdb ? "" : "`") + signal_command(name, set, u.gdb)) + ",\"context\":\"repl\"}");
+}
+
+// For the tests: the table as read ("SIGUSR1 stop print pass; ...").
+std::string Debugger::debug_signals_dump() {
+    State& u = *s_;
+    if (!u.signals_why.empty()) return u.signals_why;
+    std::string out;
+    for (const DebugSignal& s : u.signals)
+        if (s.name == "SIGINT" || s.name == "SIGUSR1" || s.name == "SIGSEGV" || s.name == "SIGALRM")
+            out += (out.empty() ? "" : "; ") + s.name + (s.stop ? " stop" : " nostop") + (s.print ? " print" : " noprint") + (s.pass ? " pass" : " nopass");
+    return out.empty() ? "none" : out;
 }
 
 // A breakpoint by a function's name, typed (the word at the cursor to start with).
@@ -1631,6 +1931,7 @@ bool Debugger::debug_open(const std::string& near, const std::string& dir, bool 
     for (const std::string& e : u.env) exports += "export " + sh_word(e) + "; ";
     if (const std::string prog = near.empty() || !remote ? near : there; !prog.empty() && !python)
         exports += "BLIT_DEBUG_PROGRAM=" + sh_word(prog) + "; export BLIT_DEBUG_PROGRAM; ";  // (what it debugs: HIP's gets rocgdb)
+    if (!host_.debuginfod()) exports += "BLIT_DEBUGINFOD=0; export BLIT_DEBUGINFOD; ";
     // (On another machine, chosen there: in the project's folder if that is
     // on the same machine, else in the program's.)
     std::string launch = native(adapter);
@@ -2064,11 +2365,385 @@ static std::string ptrace_hint(const std::string& remote) {
 
 // The native debugger (lldb-dap's, gdb's) attached to the process the
 // Python session in front runs, beside it: its C and C++ code's stack.
+// The two are a pair, as "Debug Python and native together" makes one: one
+// call stack of the two while either has stopped.
 void Debugger::debug_native_too() {
     State& u = *s_;
     const i64 pid = u.process_id > 0 ? u.process_id : u.pid;
     if (u.python.empty() || pid <= 0) return host_.notify("No Python program is being debugged", 1);
-    debug_attach(pid);
+    u.mixed = true;
+    u.mixed_pid = pid;
+    u.mix_attach.push_back(pid);
+    debug_mix_sync();
+}
+
+// "Debug Python and native together": the Python program F5 debugs, under
+// debugpy; once debugpy says which process it is, the native debugger
+// (lldb-dap, gdb) attached to it too.
+void Debugger::debug_mixed_start() {
+    State& u = *s_;
+    if (u.state != State::kIdle && !u.python.empty() && !u.mixed) return debug_native_too();  // (one under way: the native debugger beside it)
+    if (u.state != State::kIdle) debug_park();
+    // (Its session may start later: once the project's Python, and debugpy
+    // for it, are there. The next Python session's process it is.)
+    u.mixed_next = true;
+    debug_start();
+}
+
+namespace {
+
+// A native frame's function, without the module lldb may put before it
+// ("libpython3.12.so.1.0`_PyEval_EvalFrameDefault") or C++'s arguments.
+std::string_view fn_name(std::string_view n) {
+    if (const size_t tick = n.find('`'); tick != std::string_view::npos) n.remove_prefix(tick + 1);
+    if (const size_t paren = n.find('('); paren != std::string_view::npos && paren > 0) n = n.substr(0, paren);
+    return n;
+}
+
+// The interpreter's frame that runs Python code: one for each time C calls
+// into Python (in 3.11 and later one runs the Python calls Python makes
+// itself too; before 3.11, one for each Python frame).
+bool eval_frame(std::string_view n) {
+    n = fn_name(n);
+    return n == "_PyEval_EvalFrameDefault" || n == "PyEval_EvalFrameEx";
+}
+
+// The interpreter's own frames between those and the C code it calls: its
+// calls, its slots, its start (folded into one quiet row).
+bool interpreter_frame(const DebugSession::Frame& f) {
+    const std::string_view n = fn_name(f.name);
+    for (const char* p : {"Py", "_Py", "cfunction_", "method_vectorcall", "slot_tp_", "vectorcall_", "pymain_", "builtin_", "__libc_start", "gen_send", "partial_"})
+        if (n.starts_with(p)) return true;
+    for (const char* e : {"type_call", "object_vacall", "run_mod", "run_eval_code_obj", "call_function", "function_code_fastcall", "context_run", "method_vectorcall", "_start", "start"})
+        if (n == e) return true;
+    return n == "main" && f.path.empty();  // (python's own main)
+}
+
+// Where debugpy's own Python is called from, at its stop: the tracing (or
+// sys.monitoring's) call into it. What is inside that is debugpy's waiting.
+bool trace_trampoline(std::string_view n) {
+    n = fn_name(n);
+    for (const char* e : {"call_trampoline", "trace_trampoline", "profile_trampoline", "call_trace", "call_trace_protected", "call_one_instrument", "call_instrumentation_vector"})
+        if (n == e) return true;
+    return n.starts_with("_Py_call_instrumentation") || n.starts_with("sys_trace_") || n.starts_with("sys_profile_");
+}
+
+// Whether a Python frame's caller called it by its name on the line it is
+// at: a call Python made itself (in 3.11 and later, run by the same
+// interpreter frame); else it came through C (an extension's callback, a
+// builtin's, a slot's: a dunder).
+bool direct_call(const std::string& caller_line, const std::string& callee) {
+    if (callee.empty() || callee.front() == '<' || (callee.starts_with("__") && callee.ends_with("__"))) return false;
+    for (size_t at = caller_line.find(callee + "("); at != std::string::npos; at = caller_line.find(callee + "(", at + 1)) {
+        const char before = at ? caller_line[at - 1] : ' ';
+        if (!(std::isalnum(static_cast<unsigned char>(before)) || before == '_')) return true;
+    }
+    return false;
+}
+
+// A line of a file (from 1), as it is on disk (kept: the stack is drawn often).
+std::string file_line(const std::string& path, u32 line) {
+    static std::map<std::string, std::vector<std::string>> kept;
+    if (path.empty() || line == 0) return {};
+    auto it = kept.find(path);
+    if (it == kept.end()) {
+        if (kept.size() > 64) kept.clear();
+        std::string text;
+        if (is_remote(path) || !fs_read(path, &text, 4u << 20)) text.clear();
+        std::vector<std::string> lines;
+        for (size_t at = 0; at < text.size();) {
+            const size_t nl = std::min(text.find('\n', at), text.size());
+            lines.push_back(text.substr(at, nl - at));
+            at = nl + 1;
+        }
+        it = kept.emplace(path, std::move(lines)).first;
+    }
+    return line <= it->second.size() ? it->second[line - 1] : std::string();
+}
+
+// One stack of the two, inner first: the native frames, with the Python
+// frames where the interpreter frames that run them are, the interpreter's
+// own frames folded. The Python frames are grouped by the interpreter frame
+// that runs them (a group starts where the caller's line does not call the
+// frame by its name: it came through C; before 3.11, each its own), the
+// groups given to the interpreter frames inner first, those left over the
+// outermost's. `trim`: the stop is debugpy's, whose waiting (inside the
+// call into its tracing) is left out.
+struct MixOut {
+    char side = 'p';  // 'p' a Python frame, 'c' a native one, 'i' interpreter frames folded
+    u32 index = 0;    // (its frame, in its list; folded: how many)
+};
+std::vector<MixOut> mix_stack(const std::vector<DebugSession::Frame>& native, const std::vector<DebugSession::Frame>& py, int minor, bool trim) {
+    std::vector<MixOut> out;
+    size_t from = 0;
+    if (trim)
+        for (size_t i = 0; i < native.size(); ++i)
+            if (trace_trampoline(native[i].name)) from = i + 1;
+    std::vector<size_t> evals;
+    for (size_t i = from; i < native.size(); ++i)
+        if (eval_frame(native[i].name)) evals.push_back(i);
+    std::vector<std::vector<u32>> groups;
+    for (u32 j = 0; j < py.size(); ++j) {
+        const bool alone = minor > 0 && minor <= 10;
+        if (groups.empty() || alone || !direct_call(file_line(py[j].path, py[j].line), py[j - 1].name)) groups.emplace_back();
+        groups.back().push_back(j);
+    }
+    while (groups.size() > std::max<size_t>(evals.size(), 1)) {  // (more than there are interpreter frames: the outer ones the outermost's)
+        auto& last = groups[groups.size() - 2];
+        last.insert(last.end(), groups.back().begin(), groups.back().end());
+        groups.pop_back();
+    }
+    std::map<size_t, size_t> group_at;  // (an interpreter frame's place, and its group)
+    for (size_t g = 0; g < groups.size() && g < evals.size(); ++g) group_at[evals[g]] = g;
+    u32 folded = 0;
+    auto flush = [&] {
+        if (folded) out.push_back({'i', folded});
+        folded = 0;
+    };
+    if (evals.empty())  // (no interpreter frame known: the Python frames first)
+        for (u32 j = 0; j < py.size(); ++j) out.push_back({'p', j});
+    for (size_t i = from; i < native.size(); ++i) {
+        if (const auto g = group_at.find(i); g != group_at.end()) {
+            flush();
+            for (const u32 j : groups[g->second]) out.push_back({'p', j});
+        } else if (eval_frame(native[i].name) || interpreter_frame(native[i])) {
+            ++folded;
+        } else {
+            flush();
+            out.push_back({'c', static_cast<u32>(i)});
+        }
+    }
+    flush();
+    return out;
+}
+
+// The other of a Python and native pair, among the others (-1: none).
+long mixed_partner(const DebugSession& me, const std::vector<DebugSession>& others) {
+    if (!me.mixed) return -1;
+    for (size_t j = 0; j < others.size(); ++j)
+        if (others[j].mixed && others[j].mixed_pid == me.mixed_pid && others[j].python.empty() != me.python.empty()) return static_cast<long>(j);
+    return -1;
+}
+
+// The merged stack of the session shown, where it is one of a pair and
+// what the other side knows is of this stop: the Python side's own frames
+// and the native side's, read as it stopped; or the native side's own and
+// py-spy's of the thread. False: none (its own stack alone).
+struct Mixed {
+    std::vector<MixOut> rows;
+    const std::vector<DebugSession::Frame>* py = nullptr;
+    const std::vector<DebugSession::Frame>* native = nullptr;
+    bool py_own = true;  // (the Python frames are the session shown's: else the native's are)
+};
+bool mixed_stack(const DebugSession& u, const std::vector<DebugSession>& others, Mixed* m) {
+    if (!u.mixed || u.state != DebugSession::kStopped || u.frames.empty()) return false;
+    const long j = mixed_partner(u, others);
+    if (!u.python.empty()) {
+        if (j < 0) return false;
+        const DebugSession& o = others[static_cast<size_t>(j)];
+        if (o.native_snap.empty() || o.native_snap_of != u.stops) return false;
+        m->py = &u.frames, m->native = &o.native_snap, m->py_own = true;
+        m->rows = mix_stack(o.native_snap, u.frames, u.py_minor, true);
+        return true;
+    }
+    const auto tid = u.tid_of.find(u.thread);
+    const auto py = u.py_snap.find(tid != u.tid_of.end() ? tid->second : u.thread);
+    if (py == u.py_snap.end()) return false;
+    m->py = &py->second, m->native = &u.frames, m->py_own = false;
+    m->rows = mix_stack(u.frames, py->second, j >= 0 ? others[static_cast<size_t>(j)].py_minor : 0, false);
+    return true;
+}
+
+// gdb's `info threads`: each thread's number and its system id ("Thread 0x7ffff7d8a740 (LWP 4242)").
+std::map<i64, i64> gdb_thread_ids(std::string_view text) {
+    std::map<i64, i64> out;
+    for (size_t at = 0; at < text.size();) {
+        const size_t nl = std::min(text.find('\n', at), text.size());
+        std::string_view line = text.substr(at, nl - at);
+        at = nl + 1;
+        size_t k = 0;
+        while (k < line.size() && (line[k] == ' ' || line[k] == '*')) ++k;
+        const i64 num = std::atoll(std::string(line.substr(k, 12)).c_str());
+        const size_t lwp = line.find("(LWP ");
+        if (num > 0 && lwp != std::string_view::npos) out[num] = std::atoll(std::string(line.substr(lwp + 5, 12)).c_str());
+    }
+    return out;
+}
+
+}  // namespace
+
+// For the tests: the merged stack, inner first ("py:name@line",
+// "c:name@file:line", "(N interpreter)"), else why there is none.
+std::string Debugger::debug_mixed_dump() {
+    State& u = *s_;
+    Mixed m;
+    if (!mixed_stack(u, u.others, &m)) return u.mixed ? (u.py_snap_why.empty() ? "no mixed stack" : "no mixed stack: " + u.py_snap_why) : "not mixed";
+    std::string out;
+    for (const MixOut& r : m.rows) {
+        out += out.empty() ? "" : " ";
+        if (r.side == 'i') {
+            out += "(" + std::to_string(r.index) + " interpreter)";
+            continue;
+        }
+        const DebugSession::Frame& f = (r.side == 'p' ? *m.py : *m.native)[r.index];
+        out += std::string(r.side == 'p' ? "py:" : "c:") + std::string(fn_name(f.name));
+        if (!f.path.empty()) out += "@" + (r.side == 'c' ? base_name(f.path) + ":" : std::string()) + std::to_string(f.line);
+    }
+    return out;
+}
+
+// The Python side has stopped (its stack in): which thread it is, as the
+// system knows it, and which Python, asked of debugpy (the native side is
+// paused for that thread's stack once the sessions are heard from).
+void Debugger::debug_mix_ask() {
+    State& u = *s_;
+    if (u.python.empty() || !u.dap || u.frames.empty() || u.py_tid) return;
+    const u64 stop = u.stops;
+    const std::string expr = "(__import__('threading').get_native_id(), __import__('sys').version_info[1])";
+    u.dap->request("evaluate", "{\"expression\":" + quoted(expr) + ",\"frameId\":" + std::to_string(u.frames.front().id) + ",\"context\":\"watch\"}", [this, stop](const Dap::Message& m) {
+        State& v = *s_;
+        if (!m.success || v.stops != stop || v.state != State::kStopped) return;
+        const std::string r(m.body()["result"].str());  // ("(4242, 12)")
+        const size_t comma = r.find(',');
+        if (r.empty() || r.front() != '(' || comma == std::string::npos) return;
+        v.py_tid = std::atoll(r.c_str() + 1);
+        v.py_minor = std::atoi(r.c_str() + comma + 1);
+        ++gen_;
+        host_.redraw();
+    });
+}
+
+// A stop of the native side's, as it is one of a pair (true: passed over).
+// Its first, as it attaches, it goes on from; one blit asked for to read the
+// Python thread's stack, the stack read and on; else it is the program's
+// own, and py-spy reads the Python frames of the process (debugpy, its
+// threads held, cannot answer), on a thread of its own.
+bool Debugger::debug_mix_stopped(const json::Value& b) {
+    State& u = *s_;
+    const std::string_view reason = b["reason"].str();
+    const i64 thread = b["threadId"].integer(u.thread);
+    if (u.snap_tid) {
+        u.stopped_thread = thread;
+        debug_mix_snap();
+        return true;
+    }
+    const bool own = reason == "breakpoint" || reason.ends_with(" breakpoint") || reason == "exception" || reason == "signal";
+    if (std::exchange(u.mixed_first_stop, false) && !own) {
+        if (u.dap) u.dap->request("continue", "{\"threadId\":" + std::to_string(thread) + "}");
+        return true;
+    }
+    auto job = std::make_shared<DebugSession::PyDump>();
+    u.py_job = job;
+    const std::string cmd = "PATH=\"$PATH:$HOME/.local/bin\"; py-spy dump --json --nonblocking --pid " + std::to_string(u.mixed_pid) + " 2>&1";
+    std::thread([job, cmd, dir = host_.default_workdir()] {
+        job->ran = fs_run(dir, cmd, &job->out, 15000);
+        job->done = true;
+        wake();
+    }).detach();
+    if (u.gdb && u.dap)  // (gdb's threads are its own numbers: their system ids from `info threads`)
+        u.dap->request("evaluate", "{\"expression\":\"info threads\",\"context\":\"repl\"}", [this](const Dap::Message& m) {
+            if (m.success) s_->tid_of = gdb_thread_ids(m.body()["result"].str());
+            ++gen_;
+            host_.redraw();
+        });
+    return false;
+}
+
+// The native side paused for the Python thread's stack: the thread found
+// (lldb's ids are the system's; gdb's, from `info threads`), its stack
+// kept with the stop it is of, and on.
+void Debugger::debug_mix_snap() {
+    State& u = *s_;
+    if (!u.dap) return;
+    const i64 tid = u.snap_tid;
+    auto go_on = [this] {
+        State& v = *s_;
+        v.snap_tid = 0;
+        if (v.dap) v.dap->request("continue", "{\"threadId\":" + std::to_string(v.stopped_thread) + "}");
+        ++gen_;
+        host_.redraw();
+    };
+    auto take = [this, go_on](i64 thread) {
+        s_->dap->request("stackTrace", "{\"threadId\":" + std::to_string(thread) + ",\"startFrame\":0,\"levels\":200}", [this, go_on](const Dap::Message& r) {
+            State& v = *s_;
+            v.native_snap.clear();
+            if (r.success)
+                for (json::Value f : r.body()["stackFrames"]) {
+                    const bool own = f["source"]["sourceReference"].integer() == 0;
+                    v.native_snap.push_back({f["id"].integer(), std::string(f["name"].str()), own ? v.here(f["source"]["path"].str()) : std::string(), static_cast<u32>(f["line"].integer()), 0, {}});
+                }
+            v.native_snap_of = v.snap_of;
+            go_on();
+        });
+    };
+    u.dap->request("threads", "{}", [this, tid, take, go_on](const Dap::Message& r) {
+        if (r.success)
+            for (json::Value t : r.body()["threads"])
+                if (t["id"].integer() == tid) return take(tid);
+        if (!s_->gdb) return go_on();
+        s_->dap->request("evaluate", "{\"expression\":\"info threads\",\"context\":\"repl\"}", [tid, take, go_on](const Dap::Message& m) {
+            if (m.success)
+                for (const auto& [num, lwp] : gdb_thread_ids(m.body()["result"].str()))
+                    if (lwp == tid) return take(num);
+            go_on();
+        });
+    });
+}
+
+// After the sessions are heard from: a native debugger attached to each
+// Python program that asked for one (the Python side kept in front); the
+// native side paused for the stack of a Python side's thread that has
+// stopped; py-spy's dumps taken in.
+void Debugger::debug_mix_sync() {
+    State& u = *s_;
+    for (const i64 pid : std::exchange(u.mix_attach, {})) {
+        debug_attach(pid, {}, "native: process " + std::to_string(pid));
+        if (!s_->dap) continue;
+        s_->mixed = true, s_->mixed_pid = pid, s_->mixed_first_stop = true;
+        for (DebugSession& o : u.others)
+            if (o.mixed && o.mixed_pid == pid && !o.python.empty()) {
+                std::swap(u.session(), o);
+                break;
+            }
+    }
+    std::vector<DebugSession*> all{&u.session()};
+    for (DebugSession& o : u.others) all.push_back(&o);
+    bool changed = false;
+    for (DebugSession* p : all) {
+        if (p->py_job && p->py_job->done) {  // (py-spy's dump: each thread's Python frames, by its system id)
+            const std::shared_ptr<DebugSession::PyDump> job = std::exchange(p->py_job, {});
+            json::Doc doc;
+            const size_t open = job->out.find('[');
+            if (!job->ran || open == std::string::npos || !doc.parse(job->out.substr(open)) || doc.root().type() != json::Type::Array) {
+                std::string why = job->out;
+                while (!why.empty() && (why.back() == '\n' || why.back() == ' ')) why.pop_back();
+                why = why.substr(why.rfind('\n') == std::string::npos ? 0 : why.rfind('\n') + 1);
+                if (why.find("not found") != std::string::npos && why.find("py-spy") != std::string::npos) why = "py-spy is not installed (pip install py-spy)";
+                p->py_snap_why = why.empty() ? "py-spy said nothing" : why;
+            } else {
+                for (const json::Value t : doc.root()) {
+                    std::vector<DebugSession::Frame> frames;
+                    for (const json::Value f : t["frames"]) {
+                        const std::string_view file = f["filename"].str();
+                        const bool real = !file.empty() && file.front() == '/';
+                        frames.push_back({0, std::string(f["name"].str()), real ? p->here(file) : std::string(), static_cast<u32>(std::max<i64>(0, f["line"].integer())), 0, {}});
+                    }
+                    p->py_snap[t["os_thread_id"].integer()] = std::move(frames);
+                }
+            }
+            changed = true;
+        }
+        if (!p->mixed || p->python.empty() || p->state != DebugSession::kStopped || !p->py_tid || p->snap_sent == p->stops) continue;
+        // (Once the native side is running: it may still be attaching, or
+        // going on from its stop as it attached, when Python stops first.)
+        for (DebugSession* n : all)
+            if (n != p && n->mixed && n->python.empty() && n->mixed_pid == p->mixed_pid && n->dap && n->state == DebugSession::kRunning && !n->snap_tid) {
+                n->snap_tid = p->py_tid, n->snap_of = p->stops;
+                n->dap->request("pause", "{\"threadId\":" + std::to_string(p->py_tid) + "}");
+                p->snap_sent = p->stops;
+            }
+    }
+    if (changed) ++gen_, host_.redraw();
 }
 
 // ---------------------------------------------------------------- rr
@@ -3794,7 +4469,9 @@ void Debugger::debug_command(const std::string& what) {
     if (u.state != State::kStopped) return;
     // continue, next, stepIn, stepOut; in the disassembly, a step is an instruction's
     const bool by_instruction = (what == "next" || what == "stepIn") && u.can.granularity && debug_disasm_front();
-    u.dap->request(what, "{\"threadId\":" + std::to_string(u.thread) + (by_instruction ? ",\"granularity\":\"instruction\"" : "") + "}");
+    u.values_keep();  // (the next stop's values that differ, marked changed)
+    for (State::Watch& w : u.watches) w.before = w.failed ? std::string() : w.value;
+    u.dap->request(what, "{\"threadId\":" + std::to_string(u.thread) + (by_instruction ? ",\"granularity\":\"instruction\"" : "") + (u.freeze ? ",\"singleThread\":true" : "") + "}");
     u.state = State::kRunning;
     u.frames.clear();
     u.threads.clear();
@@ -3862,6 +4539,7 @@ void Debugger::debug_frame(u32 i, bool show) {
             if ((first && hint != "registers") || hint == "arguments" || hint == "locals") debug_expand(static_cast<u32>(v.vars.size() - 1));
             first = false;
         }
+        v.values_mark();
         ++gen_;
         host_.redraw();
     });
@@ -3890,6 +4568,7 @@ void Debugger::debug_watch_eval() {
             w.value = m.success ? std::string(m.body()["result"].str()) : why_not(m.message);
             for (char& c : w.value)
                 if (c == '\n' || c == '\r' || c == '\t') c = ' ';  // (one row)
+            w.changed = !w.failed && !w.before.empty() && w.value != w.before;
             w.ref = m.success ? m.body()["variablesReference"].integer() : 0;
             w.named = m.success ? m.body()["namedVariables"].integer() : 0;
             w.kids.clear();
@@ -3934,10 +4613,14 @@ void Debugger::debug_stack() {
         const bool instructions = debug_disasm_front();
         u32 first = 0;
         while (!instructions && first < v.frames.size() && v.frames[first].path.empty()) ++first;
+        // (A sanitizer's report: so said, and the frame shown the project's
+        // own that it is of, past the runtime's.)
+        const bool report = thread == v.stopped_thread && !v.frames.empty() && sanitizer_hook(v.frames.front().name) && v.python.empty();
+        if (report && !v.reason.starts_with("sanitizer")) v.reason = "sanitizer report";
         // (Another thread chosen, not the one that stopped: its first frame
         // in the project's own files, past the library's it is waiting in,
         // a vector's operator[], a mutex's wait.)
-        if (const std::string root = host_.folder(); !instructions && thread != v.stopped_thread && !root.empty())
+        if (const std::string root = host_.folder(); !instructions && (thread != v.stopped_thread || report) && !root.empty())
             for (u32 i = first; i < v.frames.size(); ++i)
                 if (v.frames[i].path.starts_with(root + "/")) {
                     first = i;
@@ -3949,6 +4632,7 @@ void Debugger::debug_stack() {
         if (v.board && thread == v.stopped_thread) debug_live_resolve();    // (the live watch's expressions not known yet, asked for)
         if (v.board && thread == v.stopped_thread) host_.board_stopped(true);  // (the Kernel tab, read again)
         if (!v.chain_back.empty() && thread == v.stopped_thread) debug_chain_next();  // (debug.chain: the next session started)
+        if (v.mixed && thread == v.stopped_thread) debug_mix_ask();  // (Python and native together: the other side's stack of this stop)
         ++gen_;
         host_.redraw();
     });
@@ -4089,6 +4773,7 @@ void Debugger::debug_expand(u32 i) {
             kids = std::move(pairs);
         }
         v.vars.insert(v.vars.begin() + static_cast<std::ptrdiff_t>(at + 1), kids.begin(), kids.end());
+        v.values_mark();
         ++gen_;
         host_.redraw();
     });
@@ -4178,6 +4863,7 @@ void Debugger::debug_sync() {
     }
     if (u.con_changed) debug_console_fill(false);
     for (std::string& args : std::exchange(u.children, {})) debug_py_child(args);
+    debug_mix_sync();
     if (u.live_doc && u.live_state != static_cast<int>(u.state)) debug_live_refill();  // (the live watch's heading says running or stopped)
     ++gen_;
     host_.redraw();
@@ -4210,6 +4896,8 @@ void Debugger::debug_sync_session(bool* stopped) {
             debug_send_functions();
             debug_send_instructions();
             debug_send_exceptions();
+            debug_signals_apply();
+            if (u.freeze && u.gdb) u.dap->request("evaluate", "{\"expression\":\"set scheduler-locking on\",\"context\":\"repl\"}");
             u.dap->request("configurationDone");
             // (As other clients do, the threads are asked for once now: lldb-dap answers the
             // first such question with those it had at the start, whenever it is asked.)
@@ -4217,6 +4905,9 @@ void Debugger::debug_sync_session(bool* stopped) {
         } else if (m.name == "stopped") {
             u.pause_ns = 0;
             if ((u.board || u.rr) && debug_board_stopped(b)) continue;  // (a board's, a replay's: on to main)
+            u.py_snap.clear(), u.py_snap_why.clear(), u.tid_of.clear(), u.py_job.reset(), u.py_tid = 0;
+            if (u.mixed && u.python.empty() && debug_mix_stopped(b)) continue;  // (the native side's stop of its own: its attach, a look at a thread)
+            ++u.stops;
             u.state = State::kStopped;
             *stopped = true;
             if (!u.run_to_path.empty()) {  // (run to the cursor: that breakpoint goes)
@@ -4268,6 +4959,7 @@ void Debugger::debug_sync_session(bool* stopped) {
             debug_stack();
         } else if (m.name == "continued") {
             u.state = State::kRunning;
+            u.mixed_first_stop = false;  // (attached and going on: what stops it now is the program's)
             u.said_since.clear();
             u.frames.clear();
             u.threads.clear();
@@ -4279,6 +4971,11 @@ void Debugger::debug_sync_session(bool* stopped) {
         } else if (m.name == "process") {
             u.going = true;
             u.process_id = b["systemProcessId"].integer();
+            if (!u.python.empty() && u.mixed_next && u.process_id > 0) {  // (Python and native together: the native debugger attached once the sessions are heard from)
+                u.mixed_next = false;
+                u.mixed = true, u.mixed_pid = u.process_id;
+                u.mix_attach.push_back(u.process_id);
+            }
         } else if (m.name == "debugpyAttach") {  // (a child process of the program's, under debugpy too: a session of its own)
             std::string args;
             if (m.doc) json::dump(args, m.doc->root()["body"]);
@@ -4296,6 +4993,9 @@ void Debugger::debug_sync_session(bool* stopped) {
             // "No source file named ...", as if the program had said it.)
             // (And after, its word that it has put a breakpoint somewhere: "Breakpoint 2 at 0x...: file f.c, line 7.")
             const bool gdb_own = u.gdb && cat == "stdout" && (!u.going || gdb_breakpoint_said(b["output"].str()));
+            // (gdb fetching a library's debug info from debuginfod: said, as it takes a while.)
+            if (const std::string_view o = b["output"].str(); u.gdb && o.starts_with("Downloading ") && (o.find("debug info") != std::string_view::npos || o.find("source file") != std::string_view::npos))
+                host_.notify(std::string(o.substr(0, o.find('\n'))));
             // (Nor lldb's word of the commands blit gave it for the program's terminal, as it runs them.)
             const std::string_view out = b["output"].str();
             const bool for_tty = !u.tty.empty() && cat == "console" &&
@@ -5384,6 +6084,11 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
     const u32 cpu = static_cast<u32>(u.cpu_threads()), all = static_cast<u32>(u.threads.size());
     if (all > 1) {  // (one alone is the stack's own)
         heading("Threads", all);
+        if (u.freeze) {  // (the others held while the one shown steps, as the command has it: Enter lets them go)
+            Row& r = add(State::kFreeze, 0, "The others held while stepping", ink::kText);
+            r.mark = "\xE2\x97\x89";
+            r.mark_ink = ink::kAccent;
+        }
         for (u32 i = 0; i < cpu; ++i) thread_row(i, 0);
         if (cpu < all) {
             Row& r = add(State::kWaves, 0, "GPU waves");
@@ -5397,7 +6102,30 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
                     }
         }
     }
-    if (!u.frames.empty()) {
+    Mixed mix;
+    u.mix_rows.clear();
+    if (mixed_stack(u, u.others, &mix)) {
+        // Python and native together: one stack of the two, inner first,
+        // the interpreter's own frames one quiet row where they are. The
+        // session's own frames are chosen as any; the other side's open
+        // their source.
+        heading("Call stack (Python and native)", mix.rows.size());
+        for (const MixOut& m : mix.rows) {
+            if (m.side == 'i') {
+                add(State::kNone, 0, std::to_string(m.index) + (m.index == 1 ? " interpreter frame" : " interpreter frames"), ink::kMuted).mark = " ";
+                continue;
+            }
+            const bool own = (m.side == 'p') == mix.py_own;
+            const State::Frame& f = (m.side == 'p' ? *mix.py : *mix.native)[m.index];
+            const bool here = own && m.index == u.frame;
+            Row& r = add(own ? State::kFrame : State::kOtherFrame, own ? m.index : static_cast<u32>(u.mix_rows.size()), display_name(std::string(fn_name(f.name))),
+                         here ? ink::kStrong : f.path.empty() ? ink::kMuted : ink::kText);
+            if (!own) u.mix_rows.push_back({m.side, false, m.index, f.path, f.line});
+            r.mark = here ? "\xE2\x96\xB8" : " ";
+            r.mark_ink = ink::kAccent;
+            r.after = (f.path.empty() ? std::string() : base_name(f.path) + ":" + std::to_string(f.line) + " \xC2\xB7 ") + (m.side == 'p' ? "py" : "C");
+        }
+    } else if (!u.frames.empty()) {
         heading("Call stack", u.frames.size());
         // (Below main, what started it: the loader's frames, one quiet row
         // "3 system frames" unless one of them is the one shown.)
@@ -5440,7 +6168,7 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
         heading("Variables", 0);
         for (u32 i = 0; i < u.vars.size(); ++i) {
             const State::Var& v = u.vars[i];
-            Row& r = add(State::kVar, i, v.name + (v.value.empty() || v.unreadable ? "" : " = " + v.value), v.depth == 0 || v.unreadable ? ink::kMuted : ink::kText, 2 * v.depth);
+            Row& r = add(State::kVar, i, v.name + (v.value.empty() || v.unreadable ? "" : " = " + v.value), v.depth == 0 || v.unreadable ? ink::kMuted : v.changed ? ink::kAccent : ink::kText, 2 * v.depth);
             if (v.unreadable) r.after = v.value;  // (why the debugger could not read it, quieter)
             r.mark = v.ref > 0 ? (v.open ? "\xE2\x96\xBE" : "\xE2\x96\xB8") : " ";  // a small triangle, down or right
         }
@@ -5454,7 +6182,7 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
     for (u32 i = 0; i < u.watches.size(); ++i) {
         const State::Watch& w = u.watches[i];
         const bool known = u.state == State::kStopped && !w.value.empty();
-        Row& r = add(State::kWatch, i, known && !w.failed ? w.expr + " = " + w.value : w.expr, known ? ink::kText : ink::kMuted);
+        Row& r = add(State::kWatch, i, known && !w.failed ? w.expr + " = " + w.value : w.expr, !known ? ink::kMuted : w.changed ? ink::kAccent : ink::kText);
         r.mark = known && w.ref > 0 ? (w.open ? "\xE2\x96\xBE" : "\xE2\x96\xB8") : " ";  // (one with members: a triangle, as a variable's; else under the add row's +)
         if (known && w.failed) r.after = w.value;
         if (!known) continue;
@@ -5562,8 +6290,15 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
     };
     u32 shown_filters = 0;
     for (const State::Filter& f : u.filters) shown_filters += relevant(f.label) || u.choice(f).on;
-    if (shown_filters) {  // the exceptions it can stop at, each on or off (Enter), with its condition (Shift+F9)
+    const bool sanitizer_row = u.python.empty() && u.dap && (u.sanitized == 1 || u.sanitize != -1);
+    if (shown_filters || sanitizer_row) {  // the exceptions it can stop at, each on or off (Enter), with its condition (Shift+F9)
         heading("Exceptions", 0);
+        if (sanitizer_row) {  // (a sanitized program's reports: stopped at, or not)
+            const bool on = u.sanitize == 1 || (u.sanitize == -1 && u.sanitized == 1);
+            Row& r = add(State::kSanitize, 0, "Sanitizer reports", on ? ink::kText : ink::kMuted);
+            r.mark = on ? "\xE2\x97\x89" : "\xE2\x97\x8B";
+            r.mark_ink = on ? ink::kError : ink::kMuted;
+        }
         for (u32 i = 0; i < u.filters.size(); ++i) {
             if (!relevant(u.filters[i].label) && !u.choice(u.filters[i]).on) continue;
             const State::Choice c = u.choice(u.filters[i]);
@@ -5692,6 +6427,13 @@ void Debugger::debug_do(u32 i) {
         case State::kThread: debug_thread(row.index); break;
         case State::kWaves: u.waves_open = !u.waves_open; break;
         case State::kFrame: debug_frame(row.index, true); break;
+        case State::kFreeze: debug_freeze_toggle(); break;
+        case State::kSanitize: debug_sanitizer_toggle(); break;
+        case State::kSignals: debug_signals_open(); break;
+        case State::kOtherFrame:  // (the other side's frame, of a merged stack: its source)
+            if (row.index < u.mix_rows.size() && !u.mix_rows[row.index].path.empty())
+                host_.open_at(u.mix_rows[row.index].path, u.mix_rows[row.index].line ? u.mix_rows[row.index].line - 1 : 0, false, true);
+            break;
         case State::kVar: debug_expand(row.index); break;
         case State::kWatchKid: debug_watch_open(row.index >> 16, static_cast<i32>(row.index & 0xFFFF)); break;
         case State::kWatch:
@@ -5941,9 +6683,11 @@ void Debugger::debug_marks(std::span<const View> views) {
             c.cells.clear();
             c.texts.clear();
             std::vector<std::pair<u64, std::string>> lines;  // (each line's values)
+            std::vector<std::vector<std::pair<size_t, size_t>>> lit;  // (and in each, where those changed since the stop before are: the accent)
             if (!instructions && host_.inline_values()) {
                 // The frame's variables, by name (the first of a name: the innermost block's).
                 std::map<std::string, std::string, std::less<>> values;
+                std::set<std::string, std::less<>> changed;
                 for (const State::Var& v : u.vars) {
                     if (v.depth != 1 || v.name.empty() || v.unreadable) continue;
                     // (One that cannot be read, optimized out, said on no line: the Variables list says it once.)
@@ -5959,6 +6703,7 @@ void Debugger::debug_marks(std::span<const View> views) {
                         else if (z > 2) value.erase(2, z - 2);
                     }
                     if (width_of(value) > 40) value = value.substr(0, 39) + "\xE2\x80\xA6";
+                    if (v.changed && !values.contains(v.name)) changed.insert(v.name);
                     values.try_emplace(v.name, std::move(value));
                 }
                 // From the start of the function it stopped in (or the top of the view) to the line.
@@ -5981,6 +6726,7 @@ void Debugger::debug_marks(std::span<const View> views) {
                     const u64 start = buf.line_start(line);
                     const std::string text = buf.text(start, d->line_end(line) - start);
                     std::string said;
+                    std::vector<std::pair<size_t, size_t>> said_lit;
                     std::vector<std::string_view> seen;
                     for (size_t i = 0; i < text.size();) {
                         const auto word = [](char ch) { return std::isalnum(static_cast<unsigned char>(ch)) || ch == '_'; };
@@ -5995,23 +6741,40 @@ void Debugger::debug_marks(std::span<const View> views) {
                         const bool member = (i >= 1 && text[i - 1] == '.') || (i >= 2 && (text.compare(i - 2, 2, "->") == 0 || text.compare(i - 2, 2, "::") == 0));
                         if (const auto v = values.find(name); v != values.end() && !member && std::ranges::find(seen, name) == seen.end() && !named.contains(name) && !quiet(start + i)) {
                             seen.push_back(name);
-                            said += (said.empty() ? "" : ", ") + std::string(name) + " = " + v->second;
+                            said += said.empty() ? "" : ", ";
+                            const size_t from = said.size();
+                            said += std::string(name) + " = " + v->second;
+                            if (changed.contains(name)) said_lit.emplace_back(from, said.size());
                         }
                         i = e;
                     }
                     for (const std::string_view n : seen) named.emplace(n);
-                    if (!said.empty()) lines.emplace_back(line, std::move(said));
+                    if (!said.empty()) lines.emplace_back(line, std::move(said)), lit.push_back(std::move(said_lit));
                 }
                 std::ranges::reverse(lines);
+                std::ranges::reverse(lit);
+                if (vi == 0) {
+                    u.inline_lit.clear();
+                    for (size_t k = 0; k < lines.size(); ++k)
+                        for (const auto& [a, b] : lit[k]) u.inline_lit += (u.inline_lit.empty() ? "" : ", ") + lines[k].second.substr(a, b - a);
+                }
             }
             Font& font = *host_.looks().font;
             const bool faulted = u.fault && f.ip && f.ip == u.fault->pc;  // (the frame that faulted, a board's)
-            auto note = [&](u64 line, const std::string& stop, const std::string& said) {
+            auto note = [&](u64 line, const std::string& stop, const std::string& said, const std::vector<std::pair<size_t, size_t>>& accent) {
                 TextBox box;
                 const std::string gap = stop.empty() || said.empty() ? "" : "   ";
                 box.resize(std::min<u32>(width_of(stop) + width_of(gap) + width_of(said), 120), 1);
                 const u32 col = put(box, font, 0, 0, stop, u.exception.empty() && !faulted ? ink::kAccent : ink::kError);  // (upright: the font's italic may be a script)
-                put(box, font, 0, col + width_of(gap), said, ink::kMuted);
+                // (The values, quiet; those changed since the stop before in the accent.)
+                u32 at = col + width_of(gap);
+                size_t from = 0;
+                for (const auto& [a, b] : accent) {
+                    at = put(box, font, 0, at, said.substr(from, a - from), ink::kMuted);
+                    at = put(box, font, 0, at, said.substr(a, b - a), ink::kAccent);
+                    from = b;
+                }
+                put(box, font, 0, at, said.substr(from), ink::kMuted);
                 c.cells.push_back(std::move(box.cells));
                 c.texts.push_back(std::to_string(line + 1) + ": " + stop + gap + said);
                 const u64 start = buf.line_start(line);
@@ -6022,11 +6785,12 @@ void Debugger::debug_marks(std::span<const View> views) {
             const std::string stop = faulted ? "\xE2\x97\x80 " + u.fault->title
                                      : !u.exception.empty() ? "\xE2\x97\x80 exception: " + u.exception : "\xE2\x97\x80 stopped" + (u.reason.empty() ? std::string() : ": " + u.reason);
             bool stopped_said = false;
-            for (const auto& [line, said] : lines) {
-                note(line, line == l ? stop : std::string(), said);
+            for (size_t k = 0; k < lines.size(); ++k) {
+                const auto& [line, said] = lines[k];
+                note(line, line == l ? stop : std::string(), said, lit[k]);
                 stopped_said |= line == l;
             }
-            if (!stopped_said && l >= g.top_line && l < g.bottom()) note(l, stop, {});
+            if (!stopped_said && l >= g.top_line && l < g.bottom()) note(l, stop, {}, {});
             for (size_t k = 0; k < c.notes.size(); ++k) c.notes[k].cells = c.cells[k].data();  // (once they have stopped moving)
         }
         if (c.notes.empty()) continue;
@@ -6525,6 +7289,25 @@ std::string Debugger::debug_inline_dump() {
     std::string out;
     for (const std::string& t : c.texts) out += (out.empty() ? "" : " | ") + t;
     return out.empty() ? "none" : out;
+}
+
+// What has changed since the stop before: the variables' names (a member's
+// path, "p.x"), the watches' expressions, and in the code the values lit.
+std::string Debugger::debug_changed_dump() {
+    State& u = *s_;
+    std::string vars, watches;
+    std::vector<std::string> path;
+    for (const State::Var& v : u.vars) {
+        path.resize(v.depth);
+        path.push_back(v.name);
+        if (!v.changed) continue;
+        std::string p;
+        for (size_t i = 1; i < path.size(); ++i) p += (i > 1 ? "." : "") + path[i];
+        vars += (vars.empty() ? "" : " ") + p;
+    }
+    for (const State::Watch& w : u.watches)
+        if (w.changed) watches += (watches.empty() ? "" : " | ") + w.expr;
+    return "changed: " + (vars.empty() ? std::string("none") : vars) + (watches.empty() ? std::string() : "; watch: " + watches) + "; in the code: " + (u.inline_lit.empty() ? std::string("none") : u.inline_lit);
 }
 
 std::string Debugger::debug_breaks_dump() {

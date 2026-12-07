@@ -2410,6 +2410,7 @@ private:
     void nb_connections();  // (a connection has come up or gone: a kernel that went with it, said)
     // Its view (appmarkdown.cpp): the notebook drawn beside its script.
     void nb_view_toggle();
+    bool nb_command_mode();  // (Escape in a notebook's script: the keyboard to its view, where Jupyter's command keys act on the cell)
     void nb_view_close(u64 source);
     std::string nb_view_dump();
     bool nb_view_point(u32 row, float* x, float* y);
@@ -2581,6 +2582,7 @@ private:
 
     // Debugging (appdebug.cpp, dap.hpp): breakpoints, a session, the Debug tab.
     struct DebugUi;  // (debugger.hpp: the debugger's state and logic; DebugUi lends it the app's services)
+    Debugger& dbg();  // (the debugger itself: what the commands and the tests ask of it that the app need not wrap)
     void debug_create();
     bool debug_running() const;
     bool debug_stopped() const;
@@ -2776,6 +2778,37 @@ private:
     u32 test_take_outcomes(const std::vector<struct TestOutcome>& outcomes);  // (a CI run's JUnit reports: how many were the Tests tab's)
     size_t test_take_coverage(std::vector<std::pair<std::string, FileCoverage>> files, const std::string& root);  // (a CI run's lcov)
     std::string coverage_dump();
+    // A failed test's assertion, its expected and actual values side by side
+    // with what differs marked (tests.hpp's parse_test_failure); a test run
+    // over and over until it fails; those that failed and then passed
+    // marked flaky (apptest.cpp).
+    void test_failure_show(size_t i);
+    void test_failure_chosen();  // (the Tests tab's chosen test, else the one at the cursor, else the first that failed)
+    void test_until_fails(size_t times = 0);  // (0: as test.repeat says)
+    std::string test_failure_dump();  // (the tests: the failure tab's lines)
+    // Python's project tools (apppytools.cpp): the project environment's
+    // packages and how they differ from its lockfile, a dependency added for
+    // an import not found, a wheel and sdist built and a wheel's files
+    // listed, a pytest fixture's definition, a notebook's outputs kept out of
+    // commits, a program run under Valgrind's memcheck, a commit stopped by
+    // its pre-commit hook done again with the hook's fixes.
+    struct PyTools;
+    std::shared_ptr<PyTools> pytools_;
+    PyTools& pytools();
+    void py_packages();
+    void py_packages_fill(u64 doc, const std::string& root, const std::string& said, bool ok);
+    void py_add_dependency(const std::string& module = {});  // (none: the import at the cursor)
+    void py_build_dist();
+    void py_wheel_contents(const std::string& path = {});  // (none: asked, the dist folder's newest first)
+    void py_fixture_goto();
+    void nb_strip_filter();  // (git's filter that strips a notebook's outputs as it is staged, set up in the repository)
+    void valgrind_run();
+    void valgrind_take(const std::string& xml, const std::string& dir);
+    void git_hook_failed(const std::string& said, const std::vector<std::string>& staged, const std::string& root);
+    void git_hook_again();  // the files the hook fixed staged again, and the commit tried again
+    // A command run in the output terminal (build_command), and what is done once it ends, by its tab.
+    std::unordered_map<u64, std::function<void(int)>> ended_then_;
+    std::string pytools_dump(const std::string& what);
     void panel_show_tests();
     std::string build_root() const;
     void build_follow();   // after each frame: the folder looked at, when it changed

@@ -184,6 +184,32 @@ def test_pinned(t):
     )
 
 
+def test_poetry_pixi_hatch(t):
+    # Poetry's venv where Poetry keeps it (outside the project: `poetry env
+    # info -p` says where), pixi's default environment in the project, and
+    # Hatch's (`hatch env find`); each named so in the status bar. (poetry
+    # and hatch are stand-ins on the PATH, saying where their venvs are.)
+    setup(t)
+    venv(t, t.path("cache/poetry-venv"), "3.89.0")
+    venv(t, t.path("po/.pixi-not"), "3.0.0")  # (a folder that is not pixi's: left alone)
+    venv(t, t.path("px/.pixi/envs/default"), "3.88.0")
+    venv(t, t.path("cache/hatch-env"), "3.87.0")
+    t.write("bin/poetry", '#!/bin/sh\n[ "$1 $2 $3" = "env info -p" ] && echo %s\n' % t.path("cache/poetry-venv"), 0o755)
+    t.write("bin/hatch", '#!/bin/sh\n[ "$1 $2" = "env find" ] && echo %s\n' % t.path("cache/hatch-env"), 0o755)
+    t.write("po/pyproject.toml", '[tool.poetry]\nname = "po"\n')
+    t.write("po/poetry.lock", "")
+    t.write("px/pixi.toml", '[project]\nname = "px"\n')
+    t.write("ha/pyproject.toml", '[project]\nname = "ha"\n[tool.hatch.envs.default]\n')
+    for d in ("po", "px", "ha"):
+        t.write(d + "/a.py", "x = 1\n")
+    env = {"PATH": t.path("bin") + os.pathsep + os.environ["PATH"]}
+    out = []
+    for d in ("po", "px", "ha"):
+        out.append(run(t, "workdir:%s;frame;pywait;frame;statusdump" % t.path(d), t.path(d + "/a.py"), env=env))
+    check(t, "Poetry's venv outside the project, pixi's, Hatch's", join(out),
+          "a.py | Python 3.89 (poetry) Ln 1, Col 1 Spaces: 4 LF Python ;; a.py | Python 3.88 (pixi) Ln 1, Col 1 Spaces: 4 LF Python ;; a.py | Python 3.87 (hatch) Ln 1, Col 1 Spaces: 4 LF Python")
+
+
 def sessions(t):
     out = []
     for f in sorted(glob.glob(t.path("sessions", "*"))):
@@ -654,3 +680,141 @@ def test_plots_from_another_machine(t):
     with open(T + "/proj/end", "w"):
         pass
     b.close()
+
+
+# A venv's stand-in Python that lists its packages as pip would (the rest
+# as venv.sh's: its version when asked, python3 for anything else).
+PIP_PYTHON = r"""#!/bin/sh
+if [ "$1" = -c ]; then
+    printf '3.12.1\n%s\n0\n' "$0"
+    exit 0
+fi
+if [ "$1 $2 $3" = "-m pip list" ]; then
+    echo '[{"name": "numpy", "version": "1.26.4"}, {"name": "Requests", "version": "2.31.0"}, {"name": "extra_thing", "version": "0.1"}]'
+    exit 0
+fi
+exec python3 "$@"
+"""
+
+
+def test_packages_and_dependencies(t):
+    # "Show the Python packages": the project's Python's (pip's list)
+    # beside its lock file's pins, those that differ said; "Add the
+    # import's package to the project": the import's distribution (cv2:
+    # opencv-python), added the project's way (uv add, in a uv project).
+    setup(t)
+    t.write("pk/.venv/bin/python", PIP_PYTHON, 0o755)
+    t.write("pk/.venv/pyvenv.cfg", "home = /usr/bin\n")
+    t.write("pk/uv.lock", 'version = 1\n\n[[package]]\nname = "numpy"\nversion = "2.0.0"\n\n[[package]]\nname = "requests"\nversion = "2.31.0"\n\n[[package]]\nname = "rich"\nversion = "13.7.0"\n')
+    t.write("pk/pyproject.toml", '[project]\nname = "pk"\n')
+    a = t.write("pk/a.py", "import os\nimport cv2.data\n")
+    t.write("bin/uv", '#!/bin/sh\necho "uv $*" >> %s\n' % t.path("uv.log"), 0o755)
+    env = {"PATH": t.path("bin") + os.pathsep + os.environ["PATH"]}
+    got = run(t, "workdir:%s;frame;pywait;command:Show the Python packages;wait:3000;frame;pytools:packages" % t.path("pk"), a, env=env, keep=lambda l: not l.startswith("blit: "))
+    check(t, "the packages, against uv.lock", got,
+          "3 packages installed for pk · uv.lock: 1 differ |  | package      installed     locked | extra_thing  0.1           - | numpy        1.26.4        2.0.0   differs | Requests     2.31.0        2.31.0 |  | Locked, not installed: rich 13.7.0")
+    run(t, "workdir:%s;frame;pywait;vim:2G;command:Add the import's package to the project;buildwait" % t.path("pk"), a, env=env)
+    t.check("uv add, its distribution's name", open(t.path("uv.log")).read(), "uv add opencv-python\n")
+
+
+def test_a_wheel_built_and_shown(t):
+    # "Build the Python package": uv build (a stand-in, making a wheel in
+    # dist/), then what is in the wheel shown: its METADATA's name, version
+    # and dependencies, and each file.
+    setup(t)
+    venv(t, t.path("wh/.venv"), "3.12.1")
+    t.write("wh/pyproject.toml", '[project]\nname = "wh"\nversion = "0.1"\n')
+    t.write("wh/uv.lock", "version = 1\n")
+    a = t.write("wh/wh/__init__.py", "X = 1\n")
+    t.write("bin/uv", r"""#!/bin/sh
+[ "$1" = build ] || exit 1
+mkdir -p dist
+python3 - <<'END'
+import zipfile
+with zipfile.ZipFile("dist/wh-0.1-py3-none-any.whl", "w") as z:
+    z.writestr("wh/__init__.py", "X = 1\n")
+    z.writestr("wh-0.1.dist-info/METADATA", "Metadata-Version: 2.1\nName: wh\nVersion: 0.1\nRequires-Dist: numpy>=1.20\n\nA long description.\n")
+END
+echo built
+""", 0o755)
+    env = {"PATH": t.path("bin") + os.pathsep + os.environ["PATH"]}
+    got = run(t, "workdir:%s;frame;pywait;command:Build the Python package;buildwait;frame;pytools:wheel" % t.path("wh"), a, env=env, keep=lambda l: not l.startswith("blit: "))
+    check(t, "built, and the wheel's contents", got.split(" ;; ")[-1], "wh-0.1-py3-none-any.whl | Name: wh | Version: 0.1 | Requires-Dist: numpy>=1.20 |  | 2 files, 98 bytes |         92  wh-0.1.dist-info/METADATA |          6  wh/__init__.py")
+
+
+def test_a_pytest_fixture(t):
+    # "Go to the pytest fixture": the name at the cursor, defined as a
+    # fixture in the conftest.py above the test's folder.
+    setup(t)
+    t.write("fx/conftest.py", "import pytest\n\n\n@pytest.fixture\ndef db():\n    return {}\n")
+    f = t.write("fx/tests/test_a.py", "def test_x(db, tmp_path):\n    assert db == {}\n")
+    got = run(t, "workdir:%s;frame;vim:1G12|;command:Go to the pytest fixture;frame;statusdump" % t.path("fx"), f)
+    check(t, "the conftest.py's fixture", got, "conftest.py | Ln 5, Col 1 Spaces: 4 LF Python")
+    got = run(t, "workdir:%s;frame;vim:1G20|;command:Go to the pytest fixture" % t.path("fx"), f)
+    check(t, "pytest's own, said", got, "blit: tmp_path is pytest's own fixture")
+
+
+def test_notebook_outputs_stripped(t):
+    # "Strip notebook outputs in commits": a git filter of blit's (no
+    # nbstripout here), the commit without outputs, the file with them; and
+    # python.strip_outputs: saved without them.
+    setup(t)
+    t.tool("git")
+    nb = '{"cells": [{"cell_type": "code", "execution_count": 3, "metadata": {}, "outputs": [{"name": "stdout", "output_type": "stream", "text": ["hi\\n"]}], "source": ["print(\\"hi\\")"]}], "metadata": {}, "nbformat": 4, "nbformat_minor": 5}\n'
+    p = t.path("nb")
+    t.write("nb/n.ipynb", nb)
+    g = lambda *a: subprocess.run(["git", "-C", p] + list(a), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env=dict(os.environ, GIT_CONFIG_GLOBAL="/dev/null")).stdout
+    g("init", "-q")
+    run(t, "workdir:%s;frame;gitwait;command:Strip notebook outputs in commits" % p, t.path("nb/n.ipynb"), env={"BLIT_NO_NBSTRIPOUT": "1"})
+    g("add", "n.ipynb")
+    g("-c", "user.name=a", "-c", "user.email=a@example.invalid", "commit", "-q", "-m", "nb")
+    import json as _json
+    committed = _json.loads(g("show", "HEAD:n.ipynb"))["cells"][0]
+    t.check("committed without outputs; the file keeps them", (committed["outputs"], committed["execution_count"], '"hi\\n"' in open(t.path("nb/n.ipynb")).read()), ([], None, True))
+    run(t, "lua:blit.opt.python.strip_outputs = true;open:%s;mdwait;vim:1GA ;save" % t.path("nb/n.ipynb"))
+    saved = _json.loads(open(t.path("nb/n.ipynb")).read())["cells"][0]
+    t.check("python.strip_outputs: saved without them", (saved["outputs"], saved["execution_count"]), ([], None))
+
+
+VALGRIND_XML = """<?xml version="1.0"?>
+<valgrindoutput>
+<error>
+  <unique>0x1</unique>
+  <kind>InvalidRead</kind>
+  <what>Invalid read of size 4</what>
+  <stack>
+    <frame><ip>0x1</ip><obj>/lib/libc.so.6</obj><fn>memcpy</fn></frame>
+    <frame><ip>0x2</ip><obj>@/vg/prog</obj><fn>main</fn><dir>@/vg</dir><file>main.c</file><line>7</line></frame>
+  </stack>
+</error>
+</valgrindoutput>
+"""
+
+
+def test_valgrind(t):
+    # "Run under Valgrind": the program the Debug tab would start, under
+    # valgrind (a stand-in here, writing its XML report), its errors as
+    # problems, at the first frame in a file of the project's.
+    setup(t)
+    t.write("vg/main.c", "int main(void) {\n\n\n\n\n\n  return 0;\n}\n")
+    prog = t.write("vg/prog", "#!/bin/sh\nexit 0\n", 0o755)
+    t.write("vg-report.xml", VALGRIND_XML.replace("@", t.dir))
+    t.write("bin/valgrind", '#!/bin/sh\nfor a; do case "$a" in --xml-file=*) cp %s "${a#--xml-file=}";; esac; done\n' % t.path("vg-report.xml"), 0o755)
+    env = {"PATH": t.path("bin") + os.pathsep + os.environ["PATH"]}
+    got = run(t, "workdir:%s;frame;debug:program=%s;command:Run the program under Valgrind's memcheck;buildwait;frame;pytools:valgrind;problemsdump" % (t.path("vg"), prog), t.path("vg/main.c"), env=env, keep=lambda l: not l.startswith("blit: "))
+    check(t, "the report's error, in main.c", got, "1 errors ;; button: ▶  | Valgrind 1 | file main.c | >▸E 7 Invalid read of size 4 (in main)")
+
+
+def test_toml_schemas(t):
+    # taplo (a stand-in: the fake language server, under its name) is told
+    # to check pyproject.toml against its schema, from SchemaStore.
+    fake = os.path.join(os.path.dirname(t.binary), "blit_fakelsp")
+    if not os.access(fake, os.X_OK):
+        t.skip("no %s" % fake)
+    setup(t)
+    t.write("bin/taplo", '#!/bin/sh\nexec %s --section evenBetterToml.schema.enabled --section evenBetterToml.schema.associations --configured %s\n' % (fake, t.path("configured")), 0o755)
+    f = t.write("tm/pyproject.toml", '[project]\nname = "tm"\n')
+    init = t.write("lsp.lua", "blit.opt.git.enabled = false\nblit.opt.editor.modal = false\nblit.opt.editor.restore = false\n")
+    run(t, "workdir:%s;frame;lspsettle;wait:500" % t.path("tm"), f, env={"PATH": t.path("bin") + os.pathsep + os.environ["PATH"]}, init=init)
+    got = configured(t, 2)
+    check(t, "the schema of pyproject.toml, SchemaStore's", got.split(" ;; ")[0] + " ;; " + ("pyproject.json" in got and "yes" or got), "evenBetterToml.schema.enabled = true ;; yes")

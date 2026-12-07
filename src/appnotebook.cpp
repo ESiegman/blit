@@ -242,10 +242,19 @@ bool App::nb_new(Doc& d) {
 // outputs (one changed since it ran too, as Jupyter keeps them). The model
 // stays as it is (as the script's cells are now): what was run keeps its
 // keys, and a cell changed since it ran is still said to be.
+// (python.strip_outputs: written without the cells' outputs and counts,
+// which the view keeps showing until the notebook is opened again.)
+static std::vector<NotebookCell> stripped(const std::vector<NotebookCell>& cells) {
+    std::vector<NotebookCell> out = cells;
+    for (NotebookCell& c : out) c.outputs.reset(), c.count = -1;
+    return out;
+}
+
 bool App::nb_save(Doc& d, std::string* err) {
     NotebookTab& nb = *d.nb;
     if (nb.running.key && nb.started) put_running(d, true);  // (all a running cell has given so far)
-    const std::string json = notebook_write(nb.original, d.ed.buf.text(0, d.ed.buf.size()), nb.cells.get());
+    const std::vector<NotebookCell> bare = cfg_.python_strip_outputs && nb.cells ? stripped(*nb.cells) : std::vector<NotebookCell>{};
+    const std::string json = notebook_write(nb.original, d.ed.buf.text(0, d.ed.buf.size()), cfg_.python_strip_outputs && nb.cells ? &bare : nb.cells.get());
     if (!fs_write(d.ed.path, json, err)) return false;
     nb.original = json;
     remodel(d, [](NotebookCell&) {});
@@ -258,7 +267,8 @@ bool App::nb_save(Doc& d, std::string* err) {
 std::string App::nb_json(Doc& d) {
     NotebookTab& nb = *d.nb;
     if (nb.running.key && nb.started) put_running(d, true);
-    nb.original = notebook_write(nb.original, d.ed.buf.text(0, d.ed.buf.size()), nb.cells.get());
+    const std::vector<NotebookCell> bare = cfg_.python_strip_outputs && nb.cells ? stripped(*nb.cells) : std::vector<NotebookCell>{};
+    nb.original = notebook_write(nb.original, d.ed.buf.text(0, d.ed.buf.size()), cfg_.python_strip_outputs && nb.cells ? &bare : nb.cells.get());
     remodel(d, [](NotebookCell&) {});
     return nb.original;
 }
@@ -826,6 +836,11 @@ void App::nb_value_shown(Doc& d, const std::string& json_line) {
 // Shift+Return in a notebook: its cell run.
 // Ctrl+Return (Cmd+Return on a Mac too), as in Jupyter: run, and stay.
 bool App::nb_key(const SDL_KeyboardEvent& k) {
+    // (Escape, with nothing selected and not in Vim's keys: to the view, in
+    // Jupyter's command mode, where it is open.)
+    if (k.key == SDLK_ESCAPE && !cfg_.modal && pane_->doc->nb && !find_open_ && !panel_has_keyboard() && !pane_->doc->ed.has_selection() &&
+        !(k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI | SDL_KMOD_SHIFT)))
+        return nb_command_mode();
     if (k.key != SDLK_RETURN && k.key != SDLK_KP_ENTER) return false;
     if (!pane_->doc->nb || find_open_ || panel_has_keyboard()) return false;
     if (cfg_.modal && vim_.mode() == Vim::kCommand) return false;

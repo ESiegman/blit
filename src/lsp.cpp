@@ -72,8 +72,24 @@ const std::vector<LspServer>& builtin_lsp_servers() {
         {"neocmakelsp", {"neocmakelsp", "stdio"}, {"cmake"}, {".git"}, "", "", true, {}, {}, {}},
         {"cmake-language-server", {"cmake-language-server"}, {"cmake"}, {".git"}, "", "", true, {}, {}, {}},
         {"vscode-json-language-server", {"vscode-json-language-server", "--stdio"}, {"json"}, {".git"}, "", "", true, {}, {}, {}},
-        {"taplo", {"taplo", "lsp", "stdio"}, {"toml"}, {".git"}, "", "", true, {}, {}, {}},
-        {"yaml-language-server", {"yaml-language-server", "--stdio"}, {"yaml"}, {".git"}, "", "", true, {}, {}, {}},
+        // (TOML and YAML checked against their schemas: pyproject.toml,
+        // Cargo.toml and the like by taplo, the CI and tool files by
+        // yaml-language-server, each from SchemaStore by its URL, which the
+        // server fetches once and keeps; a project's own settings, a schema
+        // file of its own say, win. Offline, a server that cannot fetch one
+        // checks only the syntax.)
+        {"taplo", {"taplo", "lsp", "stdio"}, {"toml"}, {"pyproject.toml", "Cargo.toml", ".taplo.toml", "taplo.toml", ".git"}, "",
+         R"({"evenBetterToml":{"schema":{"enabled":true,"catalogs":["https://www.schemastore.org/api/json/catalog.json"],"associations":{)"
+         R"("(^|/)pyproject\\.toml$":"https://json.schemastore.org/pyproject.json","(^|/)Cargo\\.toml$":"https://json.schemastore.org/cargo.json",)"
+         R"("(^|/)(\\.)?ruff\\.toml$":"https://json.schemastore.org/ruff.json","(^|/)pixi\\.toml$":"https://pixi.sh/latest/schema/manifest/schema.json"}}}})",
+         true, {}, {}, {}},
+        {"yaml-language-server", {"yaml-language-server", "--stdio"}, {"yaml"}, {".git"}, "",
+         R"({"yaml":{"validate":true,"schemaStore":{"enable":true},"schemas":{)"
+         R"("https://json.schemastore.org/github-workflow.json":".github/workflows/*.{yml,yaml}","https://json.schemastore.org/github-action.json":"action.{yml,yaml}",)"
+         R"("https://json.schemastore.org/pre-commit-config.json":".pre-commit-config.{yml,yaml}","https://json.schemastore.org/gitlab-ci.json":".gitlab-ci.yml",)"
+         R"("https://json.schemastore.org/clang-format.json":".clang-format","https://json.schemastore.org/clangd.json":".clangd",)"
+         R"("https://raw.githubusercontent.com/prefix-dev/recipe-format/main/schema.json":"recipe.yaml","https://json.schemastore.org/conda-environment.json":"environment.{yml,yaml}"}}})",
+         true, {}, {}, {}},
         {"marksman", {"marksman", "server"}, {"markdown"}, {".marksman.toml", ".git"}, "", "", true, {}, {}, {}},
         {"bash-language-server", {"bash-language-server", "start"}, {"bash"}, {".git"}, "", "", true, {}, {}, {}},
         {"lua-language-server", {"lua-language-server"}, {"lua"}, {".luarc.json", ".luarc.jsonc", ".git"}, "", "", true, {}, {}, {}},

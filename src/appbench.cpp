@@ -1599,6 +1599,18 @@ void App::run_script(const char* script) {
             frame();
             const size_t sep = arg.rfind(':');
             std::fprintf(stderr, "%s\n", debug_rows_dump(arg.substr(0, sep), sep == std::string::npos ? 1000 : static_cast<u32>(std::atoi(arg.c_str() + sep + 1))).c_str());
+        } else if (verb == "pytools") {  // pytools:WHAT, apppytools.cpp's state for the tests (hook: the pre-commit hook's files and tab)
+            std::fprintf(stderr, "%s\n", pytools_dump(arg).c_str());
+        } else if (verb == "testfailure") {  // the test failure tab's lines, " | " between them
+            std::fprintf(stderr, "%s\n", test_failure_dump().c_str());
+        } else if (verb == "debugmixed") {  // the merged Python and native stack (10 s at most for the other side's), or why there is none
+            settle_until([&] { const std::string d = dbg().debug_mixed_dump(); return d.starts_with("py:") || d.starts_with("c:") || d.starts_with("("); }, 10'000);
+            std::fprintf(stderr, "%s\n", dbg().debug_mixed_dump().c_str());
+        } else if (verb == "debugsignals") {  // the signals tab's SIGINT, SIGUSR1, SIGSEGV, SIGALRM, as last read (after every request is answered)
+            settle_until([&] { return dbg().debug_signals_dump() != "none"; }, 5'000);
+            std::fprintf(stderr, "%s\n", dbg().debug_signals_dump().c_str());
+        } else if (verb == "debugchanged") {  // the variables and watches changed since the stop before, and the values in the code lit so (after a frame)
+            std::fprintf(stderr, "%s\n", dbg().debug_changed_dump().c_str());
         } else if (verb == "debuginline") {  // the notes after the lines of the first view while stopped (where, the values), as last drawn
             std::fprintf(stderr, "%s\n", debug_inline_dump().c_str());
         } else if (verb == "debugfault") {  // a board's fault: the Debug tab's line (debugfault:report, the report's lines, " | " between them), or "no fault"

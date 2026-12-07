@@ -38,6 +38,8 @@ struct TestCase {
     double seconds = 0;
     std::string fail_path;  // (pytest's, as blit's plugin says it: where in its file it failed)
     u32 fail_line = 0;
+    std::string details;  // a failure's whole text, as its report gave it (the traceback, what the test printed)
+    bool flaky = false;   // it has failed and passed with nothing saved between (or failed on a run after passing)
 };
 
 // A test runner run as shell commands (VUnit's, SVUnit's, and those
@@ -84,8 +86,27 @@ struct TestOutcome {
     TestCase::Result result = TestCase::kPassed;
     std::string message;
     double seconds = 0;
+    std::string details;  // (the failure's text and the test's output, at most 64 KB)
 };
 std::vector<TestOutcome> parse_junit(std::string_view xml);
+
+// The two values an assertion compared, as a failure's text says them:
+// pytest's `assert L == R` (its "E" lines), unittest's "X != Y",
+// GoogleTest's "Expected equality of these values" (its "Which is:"
+// lines) and its older "Value of / Actual / Expected", Catch2's "with
+// expansion", numpy.testing's "x: / y:", pandas' "[left]: / [right]:".
+// Each with the name the framework gives it. False: none found.
+struct FailureValues {
+    std::string left, right;            // (as the text has them)
+    std::string left_name, right_name;  // ("left", "expected", the expression)
+};
+bool failure_values(std::string_view text, FailureValues* out);
+// A line diff of two texts (their lines a vector each): each line of the
+// result '=' in both, '-' only in a, '+' only in b, in order.
+std::vector<std::pair<char, std::string>> line_diff(const std::vector<std::string>& a, const std::vector<std::string>& b);
+// A value as lines to diff: its own lines; one long container's repr
+// (a list, a dict, a tuple) broken after each top-level comma.
+std::vector<std::string> value_lines(std::string_view v);
 // Whether an outcome is that test's: CTest by name; pytest by its node id's
 // module (and class) as the report writes them, dotted.
 bool outcome_is(const TestOutcome& o, const TestCase& t);

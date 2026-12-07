@@ -360,6 +360,12 @@ void App::build_ended(u64 doc, int status, const std::string& missing) {
     buildui_->builds.build_ended(doc, status, missing);
     cache_stats_end(doc);
     test_junit_again();  // (a run that wrote a JUnit report: its results)
+    // (A command's run that something waits for: told how it ended.)
+    if (const auto it = ended_then_.find(doc); it != ended_then_.end()) {
+        const std::function<void(int)> then = std::move(it->second);
+        ended_then_.erase(it);
+        then(status);
+    }
 }
 void App::build_forget(u64 doc) {
     if (buildui_) buildui_->builds.build_forget(doc);

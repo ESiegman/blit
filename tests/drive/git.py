@@ -1186,3 +1186,36 @@ def test_what_git_said_in_full(t):
     check(t, "Pull with nothing to pull from: the reason whole, on the rows it takes, and all of it a key away", " ".join(note[0].split(" | ")) if note else "",
           "Pull: There is no tracking information for the current branch. Enter: all git said")
     t.check("(Enter: all of it, in a message)", "git branch --set-upstream-to=<remote>/<branch> main" in "\n".join(out[out.index(note[0]) + 1:]) if note else False, True)
+
+
+HOOK = """#!/bin/sh
+# Trims trailing spaces (as pre-commit's trailing-whitespace hook does): the
+# commit stopped where it changed a file.
+if grep -q ' $' poem.txt; then
+    sed 's/ *$//' poem.txt > poem.tmp && mv poem.tmp poem.txt
+    echo "trim trailing whitespace.................................................Failed"
+    echo "- hook id: trailing-whitespace"
+    echo "- exit code: 1"
+    echo "- files were modified by this hook"
+    echo
+    echo "Fixing poem.txt"
+    exit 1
+fi
+echo "trim trailing whitespace.................................................Passed"
+"""
+
+
+def test_a_commit_its_hook_stopped(t):
+    # A commit its pre-commit hook stopped: what the hook said, in a tab,
+    # the files the commit was of kept; "Re-stage the hook's fixes and
+    # commit again" stages what the hook changed and commits, with the
+    # same message.
+    setup(t)
+    fresh(t)
+    t.write("ada/.git/hooks/pre-commit", HOOK, 0o755)
+    poem = t.write("ada/poem.txt", "one  \nTWO\n")
+    git(t, "ada", "add", "poem.txt")
+    out = lines(t, "frame;gitwait;key:ctrl+shift+G;frame;text:Trim;key:cmd+Return;gitwait;pytools:hook;command:Git: Re-stage the hook's fixes and commit again;gitwait;gitwait", poem)
+    hook = [l for l in out if l.startswith("files:")]
+    t.check("the hook's tab, and the files kept", hook[0] if hook else "", "files: poem.txt | The commit's pre-commit hook stopped it. Fix what it says (a formatter's changes are made already), then \"Git: Re-stage the hook's fixes and commit again\" (\\ g k). |  | trim trailing whitespace.................................................Failed | - hook id: trailing-whitespace | - exit code: 1 | - files were modified by this hook |  | Fixing poem.txt")
+    t.check("committed again, with the hook's fix and the message", (git(t, "ada", "log", "-1", "--format=%s").strip(), git(t, "ada", "show", "HEAD:poem.txt")), ("Trim", "one\nTWO\n"))

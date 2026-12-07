@@ -1050,3 +1050,23 @@ def test_remote_array_as_picture(t):
     t.check("actual size: a part at step 1", re.search(r"parts (\d+) part \S+ \S+ at step (\d+)", got[1]).groups() if len(got) > 1 and " part " in got[1] else None, ("2", "1"))
     m = re.search(r"under (\d+),(\d+)\s+(\S+)", got[2]) if len(got) > 2 else None
     t.check("the value under the mouse: the array's", bool(m) and abs(float(m.group(3)) - (int(m.group(1)) + 10000 * int(m.group(2)))) <= 1e-5 * float(m.group(3)), True)  # (as shown: 6 significant digits)
+
+
+def test_command_mode(t):
+    # Escape in a notebook's script gives the keyboard to its view, in
+    # Jupyter's command mode: b a cell below, m Markdown, y code, j and k
+    # the next cell and the one before, d d deletes the cell, z undoes;
+    # Enter edits the cell (the keyboard to the script, at it).
+    setup(t)
+    make(t.path("n.ipynb"))
+    n = t.path("n.ipynb")
+    rest = " | code:show() | code:logo() | code:1/0 | code:loop() | raw:as it is | code:x = 1"
+    out = once(t, "open:%s;mdwait;key:Escape;dump;key:b;key:m;key:Return;dump;celldump" % n)
+    t.check("Escape: the view; b, m: a Markdown cell below; Enter: back to the script", out[-3:], [
+        "H([n.ipynb*] | >[Notebook: n.ipynb*])0.50",
+        "H(>[n.ipynb*] | [Notebook: n.ipynb*])0.50",
+        "markdown:# Orbits | *markdown: | code:print('hello') | code:df | code:plot()" + rest])
+    out = once(t, "open:%s;mdwait;key:Escape;key:j;key:j;key:d;key:d;key:k;key:m;key:Return;celldump;key:Escape;key:z;key:z;key:Return;celldump" % n)
+    t.check("j j, d d: the third cell deleted; k, m: the one above made Markdown; z z: both undone", [re.sub(r"\*", "", l) for l in out[-2:]], [
+        "markdown:# Orbits | markdown:print('hello') | code:plot()" + rest,
+        "markdown:# Orbits | code:print('hello') | code:df | code:plot()" + rest])

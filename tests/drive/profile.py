@@ -6,9 +6,11 @@ Skipped where there is no profiler to run, and on a Mac on CI.
 """
 
 import os
+import platform
 import re
 import shutil
 import subprocess
+import sys
 
 import drive
 
@@ -254,7 +256,9 @@ def test_a_python_program(t):
     t.env["BLIT_PY_PROFILER"] = "py-spy"  # (not Python 3.15's Tachyon, where the machine has it)
     got = run(t, "workdir:%s;prof:program=%s;prof:args=out1;profrecord;profwait;frame;profdump" % (w, work))
     t.check("its time: py-spy's, read", got, "1 profiles; work.py by py-spy, 1 thread, over 10%: <module>@work.py crunch@work.py; tab: zoom all")
-    t.check("py-spy asked: the program run by the project's Python, children followed", open(t.path("work/asked")).read().split(" -o ")[0], "record --subprocesses -r 999 --format speedscope")
+    # (Its native frames too on Linux, x86-64 and ARM64; py-spy has none on a Mac.)
+    native = " --native" if sys.platform.startswith("linux") and platform.machine() in ("x86_64", "aarch64") else ""
+    t.check("py-spy asked: the program run by the project's Python, children followed, native frames where it can", open(t.path("work/asked")).read().split(" -o ")[0], "record --subprocesses%s -r 999 --format speedscope" % native)
     t.check("and the program ran", open(t.path("work/out1")).read(), "45")
     got = run(t, "workdir:%s;prof:program=%s;prof:args=out2;prof:kind=memory;profrecord;profwait;frame;profdump" % (w, work))
     t.check("its memory: memray's, transformed and read", got, "1 profiles; work.py (memory) by memray, 1 thread, over 10%: <module>@work.py crunch@work.py; tab: zoom all")

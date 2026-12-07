@@ -4,6 +4,7 @@
 #include <cctype>
 #include <charconv>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <map>
 
@@ -224,6 +225,18 @@ std::vector<TestOutcome> parse_junit(std::string_view xml) {
             if (size_t f = body.find("<failure"); f != std::string_view::npos || (f = body.find("<error")) != std::string_view::npos) {
                 o.result = TestCase::kFailed;
                 const size_t fc = body.find('>', f);
+                // (Its whole text: the failure element's, then what the test printed.)
+                if (fc != std::string_view::npos && body[fc - 1] != '/') {
+                    const std::string_view tagname = body.substr(f + 1, body.find_first_of(" >", f) - f - 1);
+                    const size_t fe = body.find("</" + std::string(tagname), fc);
+                    o.details = unescape(body.substr(fc + 1, fe == std::string_view::npos ? std::string_view::npos : fe - fc - 1));
+                }
+                for (const char* stream : {"system-out", "system-err"})
+                    if (const size_t so = body.find("<" + std::string(stream) + ">"); so != std::string_view::npos && o.details.size() < 65536) {
+                        std::string_view text = body.substr(so + std::strlen(stream) + 2);
+                        text = text.substr(0, std::min(text.find("</" + std::string(stream)), text.size()));
+                        o.details += (o.details.empty() ? "" : "\n") + unescape(text.substr(0, 65536 - o.details.size()));
+                    }
                 o.message = attribute(body.substr(f, fc == std::string_view::npos ? std::string_view::npos : fc - f), "message");
                 // (pytest's for a module it could not collect says only that:
                 // why is the last of the "E   " lines its text ends with.)
@@ -268,6 +281,175 @@ std::vector<TestOutcome> parse_junit(std::string_view xml) {
         out.push_back(std::move(o));
         at = end;
     }
+    return out;
+}
+
+namespace {
+
+std::string_view trim_view(std::string_view s) {
+    while (!s.empty() && (s.front() == ' ' || s.front() == '\t')) s.remove_prefix(1);
+    while (!s.empty() && (s.back() == ' ' || s.back() == '\r' || s.back() == '\t')) s.remove_suffix(1);
+    return s;
+}
+
+std::vector<std::string_view> lines_of(std::string_view text) {
+    std::vector<std::string_view> out;
+    for (size_t at = 0; at <= text.size();) {
+        const size_t nl = std::min(text.find('\n', at), text.size());
+        out.push_back(text.substr(at, nl - at));
+        at = nl + 1;
+    }
+    return out;
+}
+
+// Where `op` splits an expression at its top level (outside brackets and
+// quotes), else npos.
+size_t top_level(std::string_view s, std::string_view op) {
+    int depth = 0;
+    char quote = 0;
+    for (size_t i = 0; i + op.size() <= s.size(); ++i) {
+        const char c = s[i];
+        if (quote) {
+            if (c == '\\') ++i;
+            else if (c == quote) quote = 0;
+            continue;
+        }
+        if (c == '\'' || c == '"') quote = c;
+        else if (c == '(' || c == '[' || c == '{') ++depth;
+        else if (c == ')' || c == ']' || c == '}') --depth;
+        else if (depth == 0 && s.substr(i, op.size()) == op) return i;
+    }
+    return std::string_view::npos;
+}
+
+}  // namespace
+
+bool failure_values(std::string_view text, FailureValues* out) {
+    const std::vector<std::string_view> lines = lines_of(text);
+    auto value_after = [&](size_t i, std::string_view label) { return std::string(trim_view(trim_view(lines[i]).substr(label.size()))); };
+    for (size_t i = 0; i < lines.size(); ++i) {
+        std::string_view l = trim_view(lines[i]);
+        // pytest: "E       assert [1, 2, 3] == [1, 2, 4]" (or the message's own "assert ...").
+        std::string_view p = l;
+        if (p.starts_with("E ")) p = trim_view(p.substr(1));
+        if (p.starts_with("AssertionError: ")) p = trim_view(p.substr(16));
+        if (p.starts_with("assert ")) {
+            p = p.substr(7);
+            if (const size_t eq = top_level(p, " == "); eq != std::string_view::npos) {
+                *out = {std::string(trim_view(p.substr(0, eq))), std::string(trim_view(p.substr(eq + 4))), "left", "right"};
+                return true;
+            }
+        }
+        // GoogleTest: "Expected equality of these values:", then each
+        // expression and, where it is not a literal, "Which is: value".
+        if (l == "Expected equality of these values:" && i + 2 < lines.size()) {
+            FailureValues v;
+            size_t k = i + 1;
+            auto one = [&](std::string* name, std::string* value) {
+                if (k >= lines.size()) return;
+                *name = std::string(trim_view(lines[k++]));
+                *value = *name;
+                if (k < lines.size() && trim_view(lines[k]).starts_with("Which is:")) *value = value_after(k++, "Which is:");
+            };
+            one(&v.left_name, &v.left);
+            one(&v.right_name, &v.right);
+            if (!v.left_name.empty() && !v.right_name.empty()) return *out = std::move(v), true;
+        }
+        // GoogleTest's older: "Value of: x", "  Actual: 1", "Expected: 2".
+        if (l.starts_with("Actual: ") && i + 1 < lines.size() && trim_view(lines[i + 1]).starts_with("Expected: ")) {
+            *out = {value_after(i, "Actual:"), value_after(i + 1, "Expected:"), "actual", "expected"};
+            return true;
+        }
+        // Catch2: "with expansion:", then "  1 == 2".
+        if (l == "with expansion:" && i + 1 < lines.size()) {
+            const std::string_view e = trim_view(lines[i + 1]);
+            if (const size_t eq = top_level(e, " == "); eq != std::string_view::npos) {
+                *out = {std::string(trim_view(e.substr(0, eq))), std::string(trim_view(e.substr(eq + 4))), "left", "right"};
+                return true;
+            }
+        }
+        // numpy.testing: " x: array([1, 2, 3])", " y: array([1, 2, 4])".
+        if (l.starts_with("x: ") && i + 1 < lines.size() && trim_view(lines[i + 1]).starts_with("y: ")) {
+            *out = {value_after(i, "x:"), value_after(i + 1, "y:"), "x", "y"};
+            return true;
+        }
+        // pandas: "[left]:  [1, 2, 3]", "[right]: [1, 2, 4]".
+        if (l.starts_with("[left]:") && i + 1 < lines.size() && trim_view(lines[i + 1]).starts_with("[right]:")) {
+            *out = {value_after(i, "[left]:"), value_after(i + 1, "[right]:"), "left", "right"};
+            return true;
+        }
+    }
+    // unittest: "AssertionError: X != Y" (assertEqual's first and second).
+    for (std::string_view l : lines) {
+        l = trim_view(l);
+        if (!l.starts_with("AssertionError: ")) continue;
+        l = l.substr(16);
+        if (const size_t ne = top_level(l, " != "); ne != std::string_view::npos) {
+            std::string_view second = l.substr(ne + 4);
+            if (const size_t colon = top_level(second, " : "); colon != std::string_view::npos) second = second.substr(0, colon);  // (its msg after)
+            *out = {std::string(trim_view(l.substr(0, ne))), std::string(trim_view(second)), "first", "second"};
+            return true;
+        }
+    }
+    return false;
+}
+
+std::vector<std::string> value_lines(std::string_view v) {
+    std::vector<std::string> out;
+    if (v.find('\n') != std::string_view::npos) {
+        for (std::string_view l : lines_of(v)) out.emplace_back(l);
+        return out;
+    }
+    const bool container = v.size() > 40 && (v.front() == '[' || v.front() == '{' || v.front() == '(');
+    if (!container) return {std::string(v)};
+    // (Broken after each comma at the first level inside it.)
+    int depth = 0;
+    char quote = 0;
+    size_t from = 0;
+    for (size_t i = 0; i < v.size(); ++i) {
+        const char c = v[i];
+        if (quote) {
+            if (c == '\\') ++i;
+            else if (c == quote) quote = 0;
+            continue;
+        }
+        if (c == '\'' || c == '"') quote = c;
+        else if (c == '(' || c == '[' || c == '{') ++depth;
+        else if (c == ')' || c == ']' || c == '}') --depth;
+        else if (c == ',' && depth == 1) {
+            out.emplace_back(trim_view(v.substr(from, i + 1 - from)));
+            from = i + 1;
+        }
+    }
+    out.emplace_back(trim_view(v.substr(from)));
+    return out;
+}
+
+std::vector<std::pair<char, std::string>> line_diff(const std::vector<std::string>& a, const std::vector<std::string>& b) {
+    std::vector<std::pair<char, std::string>> out;
+    // (The longest common subsequence, by a table; past 2000 lines a side,
+    // the common start and end and the rest as removed and added.)
+    size_t pre = 0, post = 0;
+    while (pre < a.size() && pre < b.size() && a[pre] == b[pre]) ++pre;
+    while (post + pre < a.size() && post + pre < b.size() && a[a.size() - 1 - post] == b[b.size() - 1 - post]) ++post;
+    for (size_t i = 0; i < pre; ++i) out.emplace_back('=', a[i]);
+    const size_t n = a.size() - pre - post, m = b.size() - pre - post;
+    if (n > 2000 || m > 2000) {
+        for (size_t i = 0; i < n; ++i) out.emplace_back('-', a[pre + i]);
+        for (size_t j = 0; j < m; ++j) out.emplace_back('+', b[pre + j]);
+    } else {
+        std::vector<u32> t((n + 1) * (m + 1), 0);
+        for (size_t i = n; i-- > 0;)
+            for (size_t j = m; j-- > 0;)
+                t[i * (m + 1) + j] = a[pre + i] == b[pre + j] ? t[(i + 1) * (m + 1) + j + 1] + 1 : std::max(t[(i + 1) * (m + 1) + j], t[i * (m + 1) + j + 1]);
+        size_t i = 0, j = 0;
+        while (i < n || j < m) {
+            if (i < n && j < m && a[pre + i] == b[pre + j]) out.emplace_back('=', a[pre + i]), ++i, ++j;
+            else if (j < m && (i == n || t[i * (m + 1) + j + 1] >= t[(i + 1) * (m + 1) + j])) out.emplace_back('+', b[pre + j++]);
+            else out.emplace_back('-', a[pre + i++]);
+        }
+    }
+    for (size_t i = a.size() - post; i < a.size(); ++i) out.emplace_back('=', a[i]);
     return out;
 }
 

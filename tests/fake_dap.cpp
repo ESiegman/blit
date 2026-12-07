@@ -120,6 +120,38 @@ bool raises = false;    // (and it raises an exception)
 bool catching = false;  // the exceptions uncaught or raised are stopped at
 bool gdb = false;       // as gdb (BLIT_FAKE_DAP_GDB)
 long attach_seq = -1;   // (as gdb, its attach not answered yet)
+// Python and native together (BLIT_FAKE_DAP_MIXED): as debugpy, a .py
+// program's process is 4242, its thread's system id 4242 and its Python
+// 3.12; as the native debugger attached to 4242, that thread's stack is the
+// interpreter's, with an extension's C between two of the Python frames.
+// Attached, it stops once (its attach) and then only when paused.
+bool mixed = false, py_side = false, native_side = false;
+
+std::string py_frames() {
+    std::string f = "{\"stackFrames\":[";
+    const char* names[] = {"helper", "cb", "run", "<module>"};
+    const int lines[] = {4, 7, 10, 12};
+    for (int i = 0; i < 4; ++i) {
+        f += std::string(i ? "," : "") + "{\"id\":" + std::to_string(i + 1) + ",\"name\":\"" + names[i] + "\",\"line\":" + std::to_string(lines[i]) + ",\"column\":1,\"source\":{\"path\":";
+        json::quote(f, program);
+        f += "}}";
+    }
+    return f + "],\"totalFrames\":4}";
+}
+
+std::string native_frames() {
+    // (Inner first: debugpy's wait, its tracing's call, the user's Python
+    // calling into ext.c's call_back, which calls back into Python.)
+    const char* names[] = {"futex_wait", "PyThread_acquire_lock_timed", "_PyEval_EvalFrameDefault", "call_trampoline", "_PyEval_EvalFrameDefault", "_PyObject_Call",
+                           "call_back", "cfunction_call", "_PyEval_EvalFrameDefault", "PyEval_EvalCode", "run_mod", "Py_RunMain", "main"};
+    std::string f = "{\"stackFrames\":[";
+    for (int i = 0; i < 13; ++i) {
+        f += std::string(i ? "," : "") + "{\"id\":" + std::to_string(100 + i) + ",\"name\":\"" + names[i] + "\",\"line\":" + (i == 6 ? "12" : "0") + ",\"column\":1";
+        if (i == 6) f += R"(,"source":{"path":"/src/ext.c"})";
+        f += "}";
+    }
+    return f + "],\"totalFrames\":13}";
+}
 
 bool read_message(std::string* body) {
     size_t length = 0;
@@ -354,6 +386,7 @@ int main(int argc, char** argv) {
     }
     if (const char* w = std::getenv("BLIT_FAKE_DAP_WAVE64"); w && *w) wave64 = true;
     if (const char* g = std::getenv("BLIT_FAKE_DAP_GDB"); g && *g) gdb = true, std::fprintf(stderr, "blit-debugger: gdb\n");
+    if (const char* m = std::getenv("BLIT_FAKE_DAP_MIXED"); m && *m) mixed = true;
     const bool defaults = !std::getenv("BLIT_FAKE_DAP_NODEFAULTS");
     std::string body;
     while (read_message(&body)) {
@@ -409,6 +442,7 @@ int main(int argc, char** argv) {
                 continue;
             }
             program = path;
+            py_side = mixed && path.ends_with(".py");
             // (The debugger's own word as it starts, lldb-dap 23's: "console" output, a line each.)
             if (const char* says = std::getenv("BLIT_FAKE_DAP_SAYS"); says && *says)
                 for (std::string_view s = says; !s.empty();) {
@@ -429,6 +463,7 @@ int main(int argc, char** argv) {
             attach_seq = v["seq"].integer();
             event("initialized");
         } else if (command == "attach") {
+            native_side = mixed && a["pid"].integer() == 4242;
             respond(v, true);
             event("initialized");
         } else if (command == "setBreakpoints") {
@@ -441,11 +476,14 @@ int main(int argc, char** argv) {
             std::string bps;
             for (size_t n = 0; n < a["filters"].size() + a["filterOptions"].size(); ++n) bps += (n ? "," : "") + std::string(R"({"id":)") + std::to_string(7 + n) + R"(,"verified":true})";
             respond(v, true, "{\"breakpoints\":[" + bps + "]}");
+        } else if (command == "configurationDone" && native_side) {
+            respond(v, true);
+            event("stopped", R"({"reason":"entry","threadId":4242,"allThreadsStopped":true})");  // (its attach)
         } else if (command == "configurationDone") {
             respond(v, true);
             if (attach_seq >= 0)
                 send("{\"seq\":" + std::to_string(seq++) + ",\"type\":\"response\",\"request_seq\":" + std::to_string(std::exchange(attach_seq, -1)) + ",\"command\":\"attach\",\"success\":true,\"body\":{}}");
-            event("process", "{\"name\":\"fake\",\"startMethod\":\"launch\"}");
+            event("process", py_side ? "{\"name\":\"fake\",\"startMethod\":\"launch\",\"systemProcessId\":4242}" : "{\"name\":\"fake\",\"startMethod\":\"launch\"}");
             if (raises && catching && gdb) {  // (gdb stops at its catchpoint, which it calls a breakpoint)
                 event("stopped", R"({"reason":"breakpoint","hitBreakpointIds":[7],"threadId":1,"allThreadsStopped":true})");
                 continue;
@@ -475,8 +513,35 @@ int main(int argc, char** argv) {
                 output("Error in testing condition for breakpoint 1:\n'strlen' has unknown return type; cast the call to its declared return type\n", "console");
             }
             stopped("breakpoint");
+        } else if (command == "threads" && native_side) {
+            respond(v, true, R"({"threads":[{"id":1,"name":"main"},{"id":4242,"name":"python"}]})");
         } else if (command == "threads") {
             respond(v, true, threads());
+        } else if (command == "stackTrace" && (py_side || (native_side && a["threadId"].integer() == 4242))) {
+            respond(v, true, py_side ? py_frames() : native_frames());
+        } else if (command == "evaluate" && a["expression"].str().starts_with("(__import__('threading').get_native_id()")) {
+            respond(v, true, R"j({"result":"(4242, 12)","variablesReference":0})j");
+        } else if (command == "evaluate" && (a["expression"].str() == "info signals" || a["expression"].str().starts_with("handle "))) {
+            // (gdb's signals table, SIGUSR1's as `handle` last made it.)
+            static bool usr1[3] = {true, true, true};
+            const std::string e(a["expression"].str());
+            if (e.starts_with("handle SIGUSR1 "))
+                for (int k = 0; k < 3; ++k) {
+                    static const char* const kOn[] = {" stop", " print", " pass"};
+                    usr1[k] = e.find(kOn[k]) != std::string::npos;
+                }
+            auto yn = [](bool on) { return on ? "Yes" : "No"; };
+            std::string table = "Signal        Stop\tPrint\tPass to program\tDescription\n\nSIGHUP        Yes\tYes\tYes\t\tHangup\nSIGINT        Yes\tYes\tNo\t\tInterrupt\n";
+            table += std::string("SIGUSR1       ") + yn(usr1[0]) + "\t" + yn(usr1[1]) + "\t" + yn(usr1[2]) + "\t\tUser defined signal 1\n";
+            table += "SIGALRM       No\tNo\tYes\t\tAlarm clock\n";
+            std::string r = "{\"result\":";
+            json::quote(r, e == "info signals" ? table : std::string());
+            respond(v, true, r + ",\"variablesReference\":0}");
+        } else if (command == "pause" && native_side) {
+            respond(v, true);
+            event("stopped", R"({"reason":"pause","threadId":4242,"allThreadsStopped":true})");
+        } else if (command == "continue" && native_side) {
+            respond(v, true, R"({"allThreadsContinued":true})");
         } else if (command == "stackTrace") {
             if (a["threadId"].integer() != shown_thread) shown_thread = a["threadId"].integer(), lane = 0;  // (gdb's selected thread, as its DAP selects it)
             std::string f = a["threadId"].integer() > kOwnThreads ? R"({"stackFrames":[{"id":1,"name":"vadd","line":1,"column":1)" : R"({"stackFrames":[{"id":1,"name":"main","line":1,"column":1)";

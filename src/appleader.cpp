@@ -178,6 +178,7 @@ std::vector<Leaf> leader_tree() {
     cmd("gx", "grep at revision\xE2\x80\xA6", "Git: Search in files at a revision\xE2\x80\xA6");
     cmd("gt", "tag\xE2\x80\xA6", "Git: New tag\xE2\x80\xA6");
     cmd("gw", "worktree\xE2\x80\xA6", "Git: New worktree\xE2\x80\xA6");
+    cmd("gk", "hook's fixes, commit", "Git: Re-stage the hook's fixes and commit again");
     group("gG", "github");
     cmd("gGi", "issues", "Git: Issues\xE2\x80\xA6");
     cmd("gGn", "new issue", "Git: New issue\xE2\x80\xA6");
@@ -251,6 +252,8 @@ std::vector<Leaf> leader_tree() {
     cmd("rt", "tests", "Run the tests");
     cmd("rT", "test at cursor", "Run the test at the cursor");
     cmd("rf", "failed tests again", "Run the failed tests again");
+    cmd("ru", "test until it fails", "Run the test until it fails");
+    cmd("rF", "test failure diff", "Show the test's failure");
     cmd("rv", "tests + coverage", "Run the tests with coverage");
     cmd("rV", "show coverage", "Show or hide coverage");
     cmd("rx", "tests panel", "Show Tests");
@@ -259,6 +262,16 @@ std::vector<Leaf> leader_tree() {
     cmd("rj", "submit Slurm job", "Submit the file as a Slurm job");
     cmd("rn", "run cell (# %%)", "Run the cell (# %%)");
     cmd("rN", "run all cells", "Run all the cells");
+
+    group("y", "python");
+    cmd("yp", "packages", "Show the Python packages");
+    cmd("ya", "add import's package", "Add the import's package to the project");
+    cmd("yb", "build wheel", "Build the Python package");
+    cmd("yw", "wheel contents", "Show what is in the wheel");
+    cmd("yf", "pytest fixture", "Go to the pytest fixture");
+    cmd("ys", "strip nb outputs in git", "Strip notebook outputs in commits");
+    cmd("yc", "console", "Open the Python console");
+    cmd("yi", "interpreter\xE2\x80\xA6", "Choose the project's Python\xE2\x80\xA6");
 
     group("d", "debug");
     cmd("dd", "start / continue", "Start or continue debugging");
@@ -283,6 +296,11 @@ std::vector<Leaf> leader_tree() {
     cmd("dA", "attach to process", "Attach the debugger to a process\xE2\x80\xA6");
     cmd("dk", "core file\xE2\x80\xA6", "Debug a core file\xE2\x80\xA6");
     cmd("dt", "test at cursor", "Debug the test at the cursor");
+    cmd("dN", "python + native", "Debug Python and native together");
+    cmd("ds", "signals", "Show the signals the debugger stops at");
+    cmd("dS", "sanitizer stops", "Stop at sanitizer reports (on or off)");
+    cmd("dz", "hold other threads", "Hold the other threads while stepping (on or off)");
+    cmd("dV", "valgrind memcheck", "Run the program under Valgrind's memcheck");
     group("dR", "rr");
     cmd("dRr", "record", "Record the program with rr");
     cmd("dRp", "replay\xE2\x80\xA6", "Replay an rr recording\xE2\x80\xA6");

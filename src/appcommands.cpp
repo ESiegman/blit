@@ -421,6 +421,7 @@ void App::commands_create() {
     own("Download a DevDocs set\xE2\x80\xA6", {}, [this] { devdocs_choose(); });
     own("Search the docsets\xE2\x80\xA6", {}, [this] { docset_search(); });
     own("Choose the CMake configuration\xE2\x80\xA6", {}, [this] { cmake_choose(); });
+    own("Git: Re-stage the hook's fixes and commit again", {}, [this] { git_hook_again(); });
     own("Git: Issues\xE2\x80\xA6", {}, [this] {
         if (Commands::git_ready(*this)) issue_list();
     });
@@ -530,6 +531,12 @@ void App::commands_create() {
     own("Send the lines to the Python console", {}, [this] { py_send_lines(); });
     own("Choose the project's Python\xE2\x80\xA6", {}, [this] { py_choose(); });
     own("Find the project's Python again", {}, [this] { py_again(true); });
+    own("Show the Python packages", {}, [this] { py_packages(); });
+    own("Add the import's package to the project", {}, [this] { py_add_dependency(); });
+    own("Build the Python package", {}, [this] { py_build_dist(); });
+    own("Show what is in the wheel", {}, [this] { py_wheel_contents(); });
+    own("Go to the pytest fixture", {}, [this] { py_fixture_goto(); });
+    own("Strip notebook outputs in commits", {}, [this] { nb_strip_filter(); });
     own("Open the terminal's lines as text", {}, [this] { term_lines_tab(); });
     own("Follow the file as it grows", {}, [this] { term_follow(); });
     // (Their keys are the terminal's own, there: not the editor's anywhere else.)
@@ -656,6 +663,11 @@ void App::commands_create() {
     own("Attach to debugpy listening\xE2\x80\xA6", {}, [this] { debug_py_listen_pick(); });
     own("Attach debugpy to a Python process\xE2\x80\xA6", {}, [this] { debug_py_attach_pick(); });
     own("Attach the native debugger to the Python program", {}, [this] { debug_native_too(); });
+    own("Debug Python and native together", {}, [this] { dbg().debug_mixed_start(); });
+    own("Show the signals the debugger stops at", {}, [this] { dbg().debug_signals_open(); });
+    own("Stop at sanitizer reports (on or off)", {}, [this] { dbg().debug_sanitizer_toggle(); });
+    own("Hold the other threads while stepping (on or off)", {}, [this] { dbg().debug_freeze_toggle(); });
+    own("Run the program under Valgrind's memcheck", {}, [this] { valgrind_run(); });
     own("Show what this process is doing\xE2\x80\xA6", {}, [this] { debug_pyspy_pick(); });
     own("Debug each MPI rank", {}, [this] { debug_ranks(); });
     own("Attach to the running board", {}, [this] { debug_board(true); });
@@ -727,6 +739,8 @@ void App::commands_create() {
     own("Show or hide coverage", {}, [this] { test_coverage_toggle(); });
     own("Load coverage from a file\xE2\x80\xA6", {}, [this] { coverage_pick(); });
     own("Run the test at the cursor", {}, [this] { test_run_here(); });
+    own("Run the test until it fails", {}, [this] { test_until_fails(); });
+    own("Show the test's failure", {}, [this] { test_failure_chosen(); });
     own("Debug the test at the cursor", {}, [this] { test_debug_here(); });
     own("Look for the tests again", {}, [this] { test_find(); });
     own("Show the test's waves", {}, [this] { test_waves_chosen(); });

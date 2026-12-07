@@ -971,8 +971,8 @@ bar's items for kinds of target the project has none of are hidden.
 
 **The command menu.** `\` in Normal mode opens a menu of keys grouped by
 what they are for: `f` files, `b` tabs, `g` Git, `c` code, `C` C and C++, `r` run and
-build, `d` debug, `h` hardware, `s` search, `w` windows, `t` terminals and
-more. Each key runs a command or opens a group of further keys, and the
+build, `d` debug, `y` Python, `h` hardware, `s` search, `w` windows, `t`
+terminals and more. Each key runs a command or opens a group of further keys, and the
 menu shows what the next key does, so the keys are learnt by using them;
 `\ :` is the command search. Space stays Vim's: `<leader>` in your
 mappings is Space (`blit.opt.keys.leader`). `blit.opt.editor.leader` sets
@@ -1300,6 +1300,14 @@ from outside that repository gets no marks and no blame. From the top:
   field is given the message git wrote for its commit ("Merge branch
   'main' of …", its comment lines left out), to commit with or change;
   given up, the field is emptied again if it was not changed.
+  A commit the repository's pre-commit hook stopped (git's own hook, or
+  the pre-commit framework's, Husky's, Lefthook's) keeps its message, and
+  what the hook said opens in a tab of its own, each check's line coloured
+  as it went (pre-commit's Passed, Failed, Skipped). A hook that fixes
+  what it finds (a formatter, trailing whitespace) has changed the files
+  already: "Git: Re-stage the hook's fixes and commit again" (`\` g k)
+  stages the files the commit was of again, with those changes, and
+  commits with the same message.
 - **Commit**, which says what it will commit: "Commit 3 staged" with files
   staged, "Commit all 54 changes" with none (every change to files git
   already knows), "Stage to commit: 7 new" with only new files git does
@@ -3351,6 +3359,17 @@ installed.
 
 Tcl, Metal, assembly, linker scripts and Kconfig have none.
 
+**TOML and YAML against their schemas.** taplo is told to check
+`pyproject.toml`, `Cargo.toml`, `ruff.toml` and `pixi.toml` against their
+schemas from SchemaStore (and any other TOML file its catalog knows), and
+yaml-language-server GitHub's workflows and actions, `.pre-commit-config.yaml`,
+`.gitlab-ci.yml`, `.clang-format`, `.clangd`, conda's `environment.yml`
+and rattler-build's `recipe.yaml`: a misspelt key or a value of the wrong
+kind is a problem, completion offers the keys there can be, and hovering
+over one says what it is for. The server fetches a schema the first time
+and keeps it; offline, it checks only the syntax. Settings of your own
+for the server (`lsp.servers.taplo.settings`) win.
+
 **MATLAB's server** is MathWorks' own, which runs a MATLAB (R2021b or
 later) for what it knows: the Code Analyzer's problems and fixes,
 completion, hover, signatures, go to definition and references, rename,
@@ -3942,7 +3961,10 @@ where its threads waited:
   **Tachyon** (`python -m profiling.sampling run`, in Python 3.15 and
   later) where that Python has it, else by **py-spy** (`py-spy record
   --subprocesses`, so a `uv run` is followed into its Python; looked for
-  on the PATH and in `~/.local/bin`); its memory by **memray** (`python -m
+  on the PATH and in `~/.local/bin`; on Linux, x86-64 and ARM64, with
+  `--native` too, so a C extension's frames are in the flame graph between
+  the Python ones that call it and that it calls; `BLIT_PY_SPY_NATIVE=0`
+  leaves them out); its memory by **memray** (`python -m
   memray run`, then `memray transform speedscope`: the allocations that
   make up its high-water mark), installed in that Python or on the PATH.
   Where neither can, its time is recorded by the standard library's
@@ -4455,6 +4477,12 @@ above its folder. The Python is, first to last:
   `uv run python`);
 - the folder's `.venv`'s (or `venv`'s), IPython for the console where it
   has it;
+- pixi's default environment (`.pixi/envs/default`) for a pixi project (a
+  `pixi.toml`, or a `pyproject.toml` with `[tool.pixi]`);
+- Poetry's for a Poetry project (a `poetry.lock`, or `[tool.poetry]` in
+  `pyproject.toml`), as `poetry env info -p` names it;
+- Hatch's default environment for a Hatch project (a `hatch.toml`, or
+  `[tool.hatch.envs]` in `pyproject.toml`), as `hatch env find` names it;
 - `uv run python` for a uv project (a `uv.lock`, or a `pyproject.toml`
   that names `uv_build` or `[tool.uv]`, as the Build tab knows one);
 - the active conda environment's (`$CONDA_PREFIX`);
@@ -4470,11 +4498,12 @@ debugging session, a kernel) starts once it is known, a moment later.
 
 For a Python file, the status bar names it, "Python 3.12 (.venv)" (with
 what chose it: `.venv`, `venv`, `uv`, `conda NAME`, `pinned`, `chosen`,
-or nothing for the PATH's), or, where what would run it is not installed,
+`pixi`, `poetry`, `hatch`, or nothing for the PATH's), or, where what would run it is not installed,
 that (`python3 is not installed on this Mac`, `uv is not installed on
 lab` for a uv project); a click on it, or "Choose the project's
 Python…", lists the Pythons there are: the project's venvs (any folder
-in it with a `pyvenv.cfg`), uv's for a uv project and those uv has
+in it with a `pyvenv.cfg`, pixi's environments in `.pixi/envs`), Poetry's
+and Hatch's for a project of theirs, uv's for a uv project and those uv has
 installed, conda's (the active environment's base and its `envs`),
 pyenv's and those on the PATH. The one chosen is the project's (or the
 subproject's) from then on, kept in its session; Automatic, the first
@@ -4488,6 +4517,36 @@ after the shell's own files have run, so a PATH they set does not hide
 it. `blit.opt.python.activate = false` leaves terminals as the shell
 makes them.
 
+### The project's packages
+
+These are in the `\` leader's **y** (python) group and the command palette:
+
+- **Show the Python packages** (`\` y p) opens a tab of what the project's
+  Python has installed (`pip list`, or `uv pip list` for a venv without
+  pip), beside the version its lock file pins (`uv.lock`, `poetry.lock`,
+  `pylock.toml`, `requirements.lock`, else `requirements.txt`'s `==`
+  pins): *differs* where they do not agree, `-` where the lock does not
+  have it, and those locked but not installed at the foot. Asked again,
+  it reads them again.
+- **Add the import's package to the project** (`\` y a) adds the package
+  of the `import` or `from` on the line to the project, the project's way:
+  `uv add` for a uv project, `poetry add`, `pixi add --pypi`, else `pip
+  install` into its Python; the name is the distribution's where it is not
+  the module's (`cv2` is `opencv-python`, `yaml` is `PyYAML`, `sklearn` is
+  `scikit-learn`, `PIL` is `pillow`). It runs as a task in the Build tab,
+  and the project's Python is looked for again after it.
+- **Build the Python package** (`\` y b) runs `uv build` for a uv project,
+  else `python -m build`, as a task; when it has built a wheel, **Show what
+  is in the wheel** (`\` y w, also for any `.whl` or `.tar.gz` chosen)
+  opens a tab of its metadata (name, version, dependencies) and each file
+  in it with its size, so a file left out or one put in by mistake shows.
+- **Go to the pytest fixture** (`\` y f) goes to where the fixture named
+  at the cursor (a test's argument, say) is defined: in the file, then in
+  each `conftest.py` from the file's folder up to the project's. pytest's
+  own (`tmp_path`, `monkeypatch`, `capsys`...) are said to be its.
+- **Strip notebook outputs in commits** (`\` y s): see
+  [Notebooks](#notebooks).
+
 ### The Python console
 
 "Open the Python console" starts the [project's
@@ -4495,6 +4554,15 @@ Python](#the-projects-python) in the terminals' split, as a tab named
 Python (IPython, where a venv has it), in the project's folder (the
 subproject's, for a Python file in front that is in one). Once started it
 is used again, until it ends.
+
+As a notebook's kernel does, the console imports again, before each
+statement you type or send, the modules from its folder (not a venv's or
+the system's) that have changed on disk since: edit a module, save, and
+call it again without restarting. Python's own prompt does it through a
+startup file of blit's (`PYTHONSTARTUP`, your own still run first) that
+listens for each statement being compiled; IPython by its `%autoreload
+2`. `blit.opt.python.autoreload = false` turns it off. A console on
+another machine does not reload.
 
 "Send the lines to the Python console" sends the lines selected (in Vim,
 Visual mode's), or, with none chosen, the whole top-level statement the
@@ -4513,7 +4581,9 @@ never leaving an empty prompt after a block IPython ran on the first. Lines sent
 wait for it. A Python that never asks for pastes is sent the lines one by
 one after five seconds, without their blank lines.
 
-Neither has a key of its own; map them in init.lua, for example
+The console is `\` y c on the command menu (and the project's Python is
+chosen with `\` y i); sending lines has no key of its own: map it in
+init.lua, for example
 `blit.map("nx", "<leader>r", function() blit.run("Send the lines to the Python console") end)`.
 
 ## Debugging
@@ -4671,6 +4741,72 @@ it, Delete takes it away), and what the program printed.
   must be installed (`pip install py-spy`, or `uv tool install py-spy`;
   `~/.local/bin` is looked in), and one that may not read the process
   says why.
+- **Python and native together.** *Debug Python and native together*
+  (`\` d N) starts the Python program under debugpy as F5 would, and once
+  debugpy says which process it is, attaches lldb-dap or gdb to it too, a
+  second session beside the first (its stop as it attaches is gone on
+  from). While the Python side is stopped, the native side is paused a
+  moment to read the stack of the same thread (debugpy tells which, as
+  the system numbers it), and the Debug tab's *Call stack (Python and
+  native)* is the two as one, inner first: the Python frames where the
+  interpreter frames that run them are, the C and C++ of an extension
+  between the Python frames it calls and is called by, marked `py` and
+  `C`, and the interpreter's own frames folded into a quiet row
+  ("3 interpreter frames"; debugpy's own, as it waits, are left out).
+  Enter on a frame of the session's own chooses it, its variables shown;
+  on the other side's, its source opens. Stopped at a breakpoint in the C
+  code, the native session comes to the front, and its stack is merged
+  with the Python frames py-spy reads of the process (`py-spy dump
+  --nonblocking`, as debugpy cannot answer while the process is held; it
+  must be installed, and the Debug tab's stack is the native one alone
+  where it is not). Before Python 3.11 each Python frame has an
+  interpreter frame of its own; from 3.11 one runs the Python calls
+  Python makes itself, which are told apart by the caller's line calling
+  the callee by name. *Attach the native debugger to the Python program*,
+  with a Python session under way, makes the same pair.
+- **Values that changed.** At a stop, a variable (or a member opened)
+  whose value is not what it was at the stop before, in the same frame,
+  is in the accent colour in the Variables, as is a watched expression
+  whose value changed, and so is the value in the notes after the lines
+  of the code. The first stop in a frame has nothing to differ from.
+- **Signals.** *Show the signals the debugger stops at* (`\` d s) opens a
+  tab of gdb's `info signals` (lldb's `process handle`): each signal,
+  whether the debugger stops at it, says it, and passes it to the
+  program. On a signal's line **s**, **p** and **a** toggle stop, print
+  and pass (gdb's `handle SIGUSR1 nostop`; stopping at one says it, too),
+  **r** reads the table again. What was changed is given to each session
+  as it starts.
+- **Holding the other threads.** *Hold the other threads while stepping
+  (on or off)* (`\` d z) makes a step or a continue run the thread shown
+  alone (DAP's `singleThread`; gdb's `set scheduler-locking on` too), so
+  another thread's breakpoint does not take the stop away from the one
+  being followed. While it is on, the Debug tab's Threads say so; Enter
+  there turns it off.
+- **Sanitizer reports.** A program built with AddressSanitizer,
+  UndefinedBehaviorSanitizer or ThreadSanitizer (its runtime is looked
+  for in it) stops where the sanitizer reports, at a breakpoint blit puts
+  on the runtime's report hooks (`__asan_on_error`, `__ubsan_on_report`,
+  `__tsan_on_report`, `__sanitizer::Die`); the stop is called *sanitizer
+  report*, and the frame shown is the project's own one it is about, past
+  the runtime's. The report itself is printed as the program goes on
+  (UBSan's before the stop). The Debug tab's Exceptions have *Sanitizer
+  reports*, on or off (Enter); *Stop at sanitizer reports (on or off)*
+  (`\` d S) does the same, for a program whose runtime was not found too.
+- **Debug info from debuginfod.** Where `DEBUGINFOD_URLS` names servers
+  (as Fedora, Ubuntu, Debian and Arch set it), gdb is told to fetch the
+  debug info and source that a system library was shipped without, so a
+  stop in libc has names and lines; a fetch is said at the window's
+  foot as it happens. `blit.opt.debug.debuginfod = false` turns it off;
+  without servers, gdb is told it is off (it would otherwise ask, and
+  nothing can answer it). lldb uses debuginfod by its own settings.
+- **Valgrind.** *Run the program under Valgrind's memcheck* (`\` d V)
+  runs the program the Debug tab would start (else the build's), after
+  building it, under `valgrind --leak-check=full --track-origins=yes`, as
+  a task in the Build tab. Each error it reports (an invalid read, a use
+  of an uninitialised value, a leak) is put in the Problems tab at its
+  stack's first frame in a file of the project's, with the rest of the
+  stack under it. Valgrind runs on Linux; where it is not installed, the
+  task says so.
 - **The disassembly.** *Show the disassembly* opens a tab of the
   instructions around where it stopped, under headings of the source lines
   they are of (the function, the file and line, and its text), the
@@ -6954,7 +7090,8 @@ not installed, the tab says so (`ctest is not installed on this Mac`),
 above pytest's tests when it found some.
 
 Enter runs the test chosen, **a** all of them,
-**f** the failed ones again, **w** shows its waves (below), **d** debugs a CTest test (its own command,
+**f** the failed ones again, **v** shows its failure (below), **u** runs
+it until it fails, **w** shows its waves (below), **d** debugs a CTest test (its own command,
 as CTest has it) or a pytest test (under debugpy: see
 [Debugging](#debugging)), **c** runs them all with coverage, and Cmd+R looks for
 them again. The commands "Run the tests", "Run the failed tests again",
@@ -6985,7 +7122,29 @@ tab, with its message. In the tab a test class's tests, and a
 parametrised test's cases, are a level in under it, each case with its
 own mark. "Test on each save" (again: no longer) runs them again
 whenever a file in the project is saved: those that failed in the last
-run, else all that it ran.
+run, else all that it ran. `blit.opt.python.pytest_args` adds words of
+your own to each pytest run (`"-x --tb=short"`, `"-k 'not slow'"`, `"-p
+xdist -n 4"`), after blit's and before the tests' ids.
+
+**A failure as a diff.** **v** on a failed test, or "Show the test's
+failure" (`\` r F: the failed test at the cursor, else the one chosen,
+else the first), opens a tab with the two values its assertion compared,
+as its report says them: pytest's `assert L == R`, unittest's `X != Y`,
+GoogleTest's "Expected equality of these values" (each expression and
+what it is) and its older "Actual / Expected", Catch2's "with expansion",
+numpy.testing's `x:` and `y:`, pandas' `[left]` and `[right]`. Two short
+values are each on a line, under each other, the part where they differ
+lit; longer ones, or values over several lines (a long list or dict a line
+an item), are a line diff, `-` the first's and `+` the second's. The
+failure's whole text (the traceback, what the test printed) is below.
+
+**Until it fails.** **u**, or "Run the test until it fails" (`\` r u),
+runs the test at the cursor (or the one chosen in the tab) again and
+again, at most `blit.opt.test.max_runs` times (100), stopping at the first
+run that fails; then it says which run that was ("test_x failed on run
+37 of 100"), or that all passed. A test that fails after passing the runs
+before it is marked *flaky* in the tab, as is one that passed after
+failing with nothing saved in between.
 
 **On-target tests and other reports**: "Read test results from a JUnit
 report…" reads a JUnit XML file into the tab, listing its tests under the
@@ -7559,6 +7718,15 @@ error's name and message. A cell changed since it ran shows none.
 Outputs are saved as Jupyter saves them: a stream's text, and the text,
 SVG and JavaScript in a result's data, as lists of their lines.
 
+`blit.opt.python.strip_outputs = true` saves notebooks without their
+outputs and counts (those of this session's runs stay on show).
+To keep them in the file but out of git, "Strip notebook outputs in
+commits" (`\` y s) sets the repository up to take them out as each
+notebook is committed: by `nbstripout --install` where nbstripout is
+installed, else by a small git filter of blit's (in `.git`, named in
+`.git/info/attributes`, so nothing in the project changes). `git diff`
+then shows only the cells' sources.
+
 ### The notebook's view
 
 Opening a notebook (from the side panel, the finder, the command line or
@@ -7610,6 +7778,16 @@ cursor on that line of the script (on an output, the cell's first line)
 and gives the keyboard back to the script; the view stays where it is.
 The wheel, the arrow keys, Page Up and Page Down scroll it, as the
 preview's do.
+
+**Jupyter's command mode.** With the keyboard in the view (Escape in the
+script, where Vim's keys are off and nothing is selected, gives it the
+keyboard, as Jupyter's Escape leaves edit mode; so does a click on the
+view's tab), Jupyter's keys act on the cell the script's cursor is in,
+and the view follows: **a** and **b** put a cell above and below, **d
+d** deletes it, **m** makes it Markdown and **y** code, **j** and **k**
+go to the next cell and the one before, **Shift+Enter** runs it and goes
+to the next, **Ctrl+Enter** runs it and stays, **z** undoes, and
+**Enter** edits it (the keyboard back to the script, at the cell).
 
 The view is drawn on a thread of its own, as the preview is, so typing
 never waits for it; typing in one cell draws only that cell again, the

@@ -660,6 +660,25 @@ Doc* App::nb_of(Doc& d) {
 
 // Cmd+Shift+V in a notebook (its script, or its view): the view shown
 // beside the script if it is not, else closed.
+// Escape in a notebook's script (Jupyter's way out of edit mode): the
+// keyboard to its view, if it has one open, in command mode there.
+bool App::nb_command_mode() {
+    const Doc& d = *pane_->doc;
+    if (!d.nb) return false;
+    for (const std::unique_ptr<Pane>& p : panes_)
+        for (size_t i = 0; i < p->docs.size(); ++i)
+            if (p->docs[i]->md && p->docs[i]->md->notebook && p->docs[i]->md->source == d.id) {
+                Pane* const editing = pane_;
+                pane_ = p.get();
+                tab_show(i);
+                pane_ = editing;
+                focus_pane(p.get());
+                dirty_ = true;
+                return true;
+            }
+    return false;
+}
+
 void App::nb_view_toggle() {
     const Doc& d = *pane_->doc;
     const u64 source = d.md ? d.md->source : d.id;
@@ -919,7 +938,64 @@ bool App::md_hit(int px, int py, Pane** pane, u32* row, u32* col) {
     return false;
 }
 
+// A notebook's view with the keyboard is in Jupyter's command mode: its
+// keys act on the cell the script's cursor is in, done on the script (the
+// view follows it). a, b: a cell above, below; d d: delete it; m, y: make
+// it Markdown, code; j, k: the next, the one before; Shift+Enter: run it
+// and on to the next; Ctrl+Enter: run it; z: undo; Enter: edit it (the
+// keyboard to the script, at the cell). Escape in the script (not in Vim's
+// keys) comes back here.
 bool App::md_key(const SDL_KeyboardEvent& k) {
+    if (pane_->doc->md && pane_->doc->md->notebook && !(k.mod & (SDL_KMOD_GUI | SDL_KMOD_ALT))) {
+        MdView& v = *pane_->doc->md;
+        Pane* p = nullptr;
+        size_t at = 0;
+        Doc* src = find_doc(v.source, &p, &at);
+        static u64 d_at = 0;  // (when d was last pressed: d d deletes)
+        const bool shift = k.mod & SDL_KMOD_SHIFT, ctrl = k.mod & SDL_KMOD_CTRL;
+        const bool enter = k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER;
+        // (Done on the script, in its split, the keyboard staying here.)
+        auto on_script = [&](auto fn) {
+            if (!src || !p || p->doc != src) return false;
+            Pane* const view = pane_;
+            pane_ = p;
+            fn();
+            pane_ = view;
+            term_drop_text_ = true;
+            dirty_ = true;
+            return true;
+        };
+        if (enter && shift && !ctrl) return on_script([&] { nb_run_cell(); });
+        if (enter && ctrl && !shift) return on_script([&] { nb_cell(CellOp::kRunStay); });
+        if (enter && !shift && !ctrl) {  // (edit mode: the script, at the cell)
+            if (!src || !p) return false;
+            focus_pane(p);
+            tab_show(at);
+            if (cfg_.modal) vim_attach();
+            return true;
+        }
+        if (!ctrl) {
+            const u64 now = SDL_GetTicks();
+            switch (k.key) {
+                case SDLK_A: return !shift && on_script([&] { nb_cell(CellOp::kInsertAbove); });
+                case SDLK_B: return !shift && on_script([&] { nb_cell(CellOp::kInsertBelow); });
+                case SDLK_M: return !shift && on_script([&] { nb_cell(CellOp::kMarkdown); });
+                case SDLK_Y: return !shift && on_script([&] { nb_cell(CellOp::kCode); });
+                case SDLK_J: return !shift && on_script([&] { nb_cell(CellOp::kNext); });
+                case SDLK_K: return !shift && on_script([&] { nb_cell(CellOp::kPrevious); });
+                case SDLK_Z: return !shift && on_script([&] { src->ed.undo(); });
+                case SDLK_D:
+                    if (shift) return false;
+                    if (const u64 was = std::exchange(d_at, now); was && now - was < 1000) {
+                        d_at = 0;
+                        return on_script([&] { nb_cell(CellOp::kDelete); });
+                    }
+                    term_drop_text_ = true;
+                    return true;
+                default: break;
+            }
+        }
+    }
     if (!pane_->doc->md || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT))) return false;
     MdView& v = *pane_->doc->md;
     const u32 page = v.shown > 3 ? v.shown - 2 : 1;
