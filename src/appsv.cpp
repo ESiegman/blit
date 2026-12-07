@@ -242,8 +242,10 @@ struct App::SvUi {
     std::map<u64, Notes> notes;
     std::vector<GridNote> view_notes[kMaxViews];
     u64 cov_gen = 1;
-    // A constraint preview's run.
+    // A constraint preview's run, and whether what it printed is still to be
+    // taken in (its engine has ended a moment before that happens here).
     std::shared_ptr<Engine> rand_engine;
+    bool rand_pending = false;
     u64 tab_ids[16] = {};
 };
 
@@ -1486,6 +1488,7 @@ void App::sv_rand_preview(u64 doc) {
     d->sv->note = "Making samples with " + std::string(sim_tool_name(c.tool)) + "\xE2\x80\xA6";
     auto out = std::make_shared<std::string>();
     auto mu = std::make_shared<std::mutex>();
+    u.rand_pending = true;
     u.rand_engine = Engine::run(
         std::move(es),
         [out, mu](std::string_view line, Engine::Stream) {
@@ -1500,6 +1503,7 @@ void App::sv_rand_preview(u64 doc) {
             }
             std::lock_guard lock(later_mu_);
             later_.push_back([this, doc, text, x, tool] {
+                sv_ui().rand_pending = false;
                 Doc* dd = find_doc(doc);
                 if (!dd || !dd->sv) return;
                 SvTab& tt = *dd->sv;
@@ -1888,7 +1892,7 @@ std::string App::sv_dump() {
 bool App::sv_busy() const {
     if (!svui_) return false;
     if (svui_->reg && !svui_->reg->done) return true;
-    if (svui_->rand_engine && svui_->rand_engine->running()) return true;
+    if ((svui_->rand_engine && svui_->rand_engine->running()) || svui_->rand_pending) return true;
     return false;
 }
 
