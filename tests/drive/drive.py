@@ -168,6 +168,7 @@ class Test:
                 "BLIT_STATE_DIR": self.path("state"),  # (what blit keeps for a project: src/fsio.cpp's project_state, state())
                 "BLIT_PRJXRAY_URL": "file://" + self.path("prjxray"),  # (never GitHub's: tests/drive/hdl.py writes one there)
                 "BLIT_APPEARANCE": "dark",
+                "BLIT_REDUCE_MOTION": "0",  # (the desktop not asking for less motion, whatever this machine's accessibility settings say: a Mac's CI runner asks)
                 "BLIT_CELL": "16x31",
                 "BLIT_FRAME_ROOM": "1",  # (the size asked for is the room inside the toolbar and strips: src/app.cpp)
                 "BLIT_DOCSETS": "",  # (no docsets but a test's own: not Dash's or Zeal's here)

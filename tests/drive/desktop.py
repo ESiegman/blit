@@ -23,6 +23,8 @@ import re
 import stat
 import sys
 
+DOCEND = "key:cmd+Down" if sys.platform == "darwin" else "key:cmd+End"  # (the end of the file)
+
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
 
 
@@ -37,7 +39,7 @@ def test_save_keeps_the_file(t):
     a = t.write("p/a.txt", "one\n", mode=0o640)
     os.link(a, t.path("p/hard.txt"))
     os.symlink("a.txt", t.path("p/link.txt"))
-    t.once("frame;key:cmd+End;text:two;key:cmd+s;frame", t.path("p/link.txt"))
+    t.once("frame;" + DOCEND + ";text:two;key:cmd+s;frame", t.path("p/link.txt"))
     t.check("saved through the link to the file it names", (os.path.islink(t.path("p/link.txt")), open(a).read()), (True, "one\ntwo\n"))
     t.check("its other name (a hard link) has the new text too: written where it is", (open(t.path("p/hard.txt")).read(), os.stat(a).st_ino == os.stat(t.path("p/hard.txt")).st_ino), ("one\ntwo\n", True))
     t.check("its mode kept", oct(stat.S_IMODE(os.stat(a).st_mode)), oct(0o640))
@@ -59,7 +61,7 @@ def test_save_keeps_the_file(t):
     else:
         os.chown(b, -1, group)
     ino = os.stat(b).st_ino
-    t.once("frame;key:cmd+End;text:two;key:cmd+s;frame", b)
+    t.once("frame;" + DOCEND + ";text:two;key:cmd+s;frame", b)
     st = os.stat(b)
     t.check("saved by putting a new file in its place", (open(b).read(), st.st_ino != ino), ("one\ntwo\n", True))
     t.check("its mode, owner and group kept", (oct(stat.S_IMODE(st.st_mode)), st.st_uid, st.st_gid), (oct(0o604), owner, group))
@@ -80,18 +82,25 @@ def test_save_with_sudo(t):
     t.init(INIT)
     f = t.write("p/root.conf", "a = 1\n")
     sudo, log = fake_sudo(t)
-    out = t.once("frame;key:cmd+End;text:b = 2;command:Save with sudo;settle;frame;lua:print('modified', blit.info().modified)", f, env={"BLIT_SUDO": sudo})
+    out = t.once("frame;" + DOCEND + ";text:b = 2;command:Save with sudo;settle;frame;lua:print('modified', blit.info().modified)", f, env={"BLIT_SUDO": sudo})
     t.check("written by the program asked for (pkexec's place), the file's text", open(f).read(), "a = 1\nb = 2")
     ran = open(log).read().split() if os.path.exists(log) else []
     t.check("as a shell's cat over the file, where it is", ran[:2] + ran[-1:], ["/bin/sh", "-c", f])
     t.check("said", [l for l in out if "as root" in l][-1:], ["blit: Saved root.conf as root (fake-pkexec)"])
     t.check("and the tab saved", [l for l in out if l.startswith("blit: modified")][-1:], ["blit: modified\tfalse"])
     sudo, log = fake_sudo(t, 126)
-    out = t.once("frame;key:cmd+End;text:c = 3;command:Save with sudo;settle;frame", f, env={"BLIT_SUDO": sudo})
+    out = t.once("frame;" + DOCEND + ";text:c = 3;command:Save with sudo;settle;frame", f, env={"BLIT_SUDO": sudo})
     t.check("its prompt dismissed: not saved, and said", ([l for l in out if "as root" in l][-1:], open(f).read()), (["blit: Not saved as root (fake-pkexec): called off"], "a = 1\nb = 2"))
     if os.geteuid() != 0:
+        # (Its folder not writable either, as /etc's: a read-only file in a
+        # folder this user can write in is saved by putting a new one in its
+        # place, as it always was.)
         os.chmod(f, 0o444)
-        out = t.once("frame;key:cmd+End;text:d;key:cmd+s;frame;finddump", f)
+        os.chmod(t.path("p"), 0o555)
+        try:
+            out = t.once("frame;" + DOCEND + ";text:d;key:cmd+s;frame;finddump", f)
+        finally:
+            os.chmod(t.path("p"), 0o755)
         t.check("a file this user cannot write: saving as root offered", any("Save with sudo" in l for l in out), True)
 
 
@@ -133,7 +142,7 @@ def test_non_latin_layout(t):
     t.init(INIT)
     f = t.write("a.txt", "one\n")
     # (Ctrl+С: the Cyrillic letter on the key where a US keyboard has C; Ctrl+A where it has A.)
-    out = t.once("frame;key:cmd+U+0444@a;key:cmd+U+0441@c;key:cmd+End;key:cmd+U+043C@v;frame;docdump:5", f)
+    out = t.once("frame;key:cmd+U+0444@a;key:cmd+U+0441@c;" + DOCEND + ";key:cmd+U+043C@v;frame;docdump:5", f)
     t.check("Ctrl+Ф Ctrl+С ... Ctrl+М: select all, copy, paste, as the keys in their places", "one\n" in "\n".join(out) and "\n".join(out).count("one") >= 2, True)
 
 
@@ -146,6 +155,8 @@ def test_polling(t):
     out = t.once("key:cmd+B;panel;lua:os.execute('echo n > %s/new.txt');watchwait;treedump" % w, t.path("work/x.txt"), size="1600x900", env=env)
     tree = [l for l in out if l.startswith("tree:")]
     t.check("panel.watch_poll = \"always\": a file made, seen by looking", re.sub(r"@[0-9]*", "", tree[-1] if tree else ""), "tree: sub/ new.txt x.txt")
+    if sys.platform == "darwin":
+        return  # (a Mac's folders are watched with FSEvents: no inotify, no limit on its watches)
     # The limit on inotify's watches reached (here at none, as if the system's): the rest polled, and said how to raise it.
     t.init(INIT)
     out = t.once("key:cmd+B;panel;frame;lua:os.execute('echo r > %s/r.txt');watchwait;treedump" % w, t.path("work/x.txt"), size="1600x900",
