@@ -9723,12 +9723,19 @@ up, the cursor where it was, and the bottom row says where the table is
 (`s.data{2}`). All that tables have works in each. MATLAB 4's files
 (`save -v4`: matrices, text and sparse matrices) are read the same way. A
 v7.3 file is an HDF5 file, and opens as one does ([Arrays and data files](#arrays-and-data-files), through
-Python's h5py): its variables as datasets, each matrix with its rows and
-columns the other way round (HDF5 keeps MATLAB's columns as its rows), a
-struct as a group. MATLAB's newer objects (`string`, `table`, `datetime`:
-kept in a part of the file only MATLAB reads) are listed, not opened;
-opened from the command window's workspace instead, MATLAB gives them as
-plain values. Another machine's is fetched whole first, up to 64 MB.
+Python's h5py), read as MATLAB has it: its variables listed with their
+MATLAB class and size (`2x3`, not HDF5's reversed shape; MATLAB's own
+`#refs#` and `#subsystem#` left out), each matrix the right way round, its
+pages one at a time (`]` and `[`), text as rows of text, a logical as
+`true` and `false`, a row vector as a column, a cell array's items read
+through their references (text as text, a number as itself, anything
+larger as `<3x3 double>`), and a struct as a group. MATLAB's newer objects
+(`string`, `table`, `datetime`, `categorical`) are kept in a part of the
+file only MATLAB reads: each is listed as *MATLAB object: string*, with
+its size, and Enter on it says so and how to save it in a form that can
+be read (in a v7 file the same object is listed the same way); opened
+from the command window's workspace instead, MATLAB gives them as plain
+values. Another machine's is fetched whole first, up to 64 MB.
 
 ## The workbench
 

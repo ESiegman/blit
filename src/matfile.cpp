@@ -299,7 +299,7 @@ bool matrix(const Reader& r, std::string_view body, MatValue* v, int depth, u64 
             Element a, b;
             if (element(in, at, &a, why) && element(in, a.next, &b, why)) v->class_name = text_of(b.data);
             why->clear();
-            v->note = "MATLAB's " + (v->class_name.empty() ? std::string("object") : v->class_name) + ": not read";
+            v->note = "MATLAB object: " + (v->class_name.empty() ? std::string("of a class not named") : v->class_name) + " (its values are in the file's MATLAB-only part, which is not read)";
             return true;
         }
         default:
