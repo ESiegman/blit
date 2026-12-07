@@ -24,7 +24,7 @@ class Blit < Formula
                     "-DBLIT_NATIVE=OFF",
                     *std_cmake_args
     system "cmake", "--build", "build"
-    prefix.install "build/blit.app"
+    prefix.install "build/app.noindex/blit.app"
     bin.install_symlink prefix/"blit.app/Contents/MacOS/blit"
   end
 

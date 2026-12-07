@@ -117,11 +117,13 @@ That build is the editor and nothing else. The tests, the benchmark tools and
 the editor's own benchmark and screenshot modes are compiled only in a Debug
 build; see [Testing](#testing).
 
-**blit.app.** The same build makes `build/blit.app` beside the program: its
-icon in the Dock, Spotlight and Launchpad, and "Open With" in the Finder
-for text, source code, pictures, PDFs and folders (blit is offered there,
-never made the default). `cmake --install build --prefix /Applications`
-puts it in Applications (or drag it there). It is signed for this Mac only
+**blit.app.** The same build makes `build/app.noindex/blit.app`: its icon
+in the Dock, and "Open With" in the Finder for text, source code, pictures,
+PDFs and folders (blit is offered there, never made the default).
+`cmake --install build --prefix /Applications` puts it in Applications (or
+drag it there), where Spotlight and Launchpad find it. Spotlight looks in
+no folder whose name ends in `.noindex`, so a build tree's blit is not
+offered beside the one in Applications. It is signed for this Mac only
 (ad hoc). Started from the Dock, blit has launchd's bare PATH, which has
 none of Homebrew's programs; it takes the PATH your login shell has instead
 (kept in `~/Library/Caches/blit/login-path` and asked for again in the
