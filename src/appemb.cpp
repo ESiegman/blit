@@ -30,10 +30,13 @@
 #include "elf.hpp"
 #include "embcheck.hpp"
 #include "fsio.hpp"
+#include "grid.hpp"
 #include "json.hpp"
+#include "render.hpp"
 #include "serialtab.hpp"
 #include "sizemap.hpp"
 #include "streamtab.hpp"
+#include "textbox.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -59,6 +62,21 @@ struct App::EmbUi {
     double hz = 0;
     u64 cycles_gen = 0;
     std::string cycles_said;
+    // A measurement between two lines (cycles_measure): blit's own
+    // breakpoints on both; at the first the counter is started and the
+    // program goes on, at the second the count is read, said on that line,
+    // and the breakpoints taken away.
+    std::string measure_path;                // the file's full path ("": none chosen)
+    i64 measure_from = -1, measure_to = -1;  // its lines, from 0 (-1: not chosen yet)
+    bool temp_from = false, temp_to = false;  // (each a breakpoint of blit's own, not one the user had)
+    int measure_phase = 0;                   // 0 not armed, 1 on the way to the first line, 2 counting to the second
+    u64 measure_gen = 0;
+    // What it came to, after the second line while the file is open.
+    std::string note_path, note_text;
+    i64 note_line = -1;
+    std::vector<u32> note_cells;
+    u64 note_font = ~0ull;
+    std::vector<GridNote> note_views[kMaxViews];
     // the DMA check, on a worker
     std::jthread dma_th;
     std::mutex dma_mu;
@@ -479,16 +497,7 @@ void App::cycles_start() {
     const BuildTask* c = debug_board_config();
     ui.hz = c ? static_cast<double>(c->board.swo_cpu_hz) : 0;
     const u64 gen = ++ui.cycles_gen;
-    // (gdb's memory map leaves the System Control Space out: it is let in.)
-    char cmd[256];
-    std::snprintf(cmd, sizeof cmd, "set mem inaccessible-by-default off");
-    debug_repl(cmd, [](bool, std::string) {});
-    std::snprintf(cmd, sizeof cmd, "set *(unsigned int*)0x%llX |= 0x01000000", static_cast<unsigned long long>(kDemcr));
-    debug_repl(cmd, [](bool, std::string) {});
-    std::snprintf(cmd, sizeof cmd, "set *(unsigned int*)0x%llX = 0", static_cast<unsigned long long>(kDwtCyccnt));
-    debug_repl(cmd, [](bool, std::string) {});
-    std::snprintf(cmd, sizeof cmd, "set *(unsigned int*)0x%llX |= 1", static_cast<unsigned long long>(kDwtCtrl));
-    debug_repl(cmd, [this, gen](bool ok, std::string out) {
+    cycles_zero([this, gen](bool ok, std::string out) {
         if (!embui_ || embui_->cycles_gen != gen) return;
         if (!ok) {
             embui_->counting = false;
@@ -506,7 +515,158 @@ void App::cycles_start() {
         });
 }
 
+// The counter started from zero (DEMCR's TRCENA, CYCCNT zeroed, DWT_CTRL's
+// CYCCNTENA), then done(ok, what gdb said).
+void App::cycles_zero(std::function<void(bool, std::string)> done) {
+    char cmd[256];
+    // (gdb's memory map leaves the System Control Space out: it is let in.)
+    debug_repl("set mem inaccessible-by-default off", [](bool, std::string) {});
+    std::snprintf(cmd, sizeof cmd, "set *(unsigned int*)0x%llX |= 0x01000000", static_cast<unsigned long long>(kDemcr));
+    debug_repl(cmd, [](bool, std::string) {});
+    std::snprintf(cmd, sizeof cmd, "set *(unsigned int*)0x%llX = 0", static_cast<unsigned long long>(kDwtCyccnt));
+    debug_repl(cmd, [](bool, std::string) {});
+    std::snprintf(cmd, sizeof cmd, "set *(unsigned int*)0x%llX |= 1", static_cast<unsigned long long>(kDwtCtrl));
+    debug_repl(cmd, std::move(done));
+}
+
+// "Measure cycles over the selected lines", "…from this line", "…to this
+// line" (which: 0, 1, 2): the lines chosen, and once both are, blit's own
+// breakpoints put on them. At the stop at the first the counter starts
+// and the program goes on by itself; at the second the count is said
+// after that line, and the breakpoints go.
+void App::cycles_measure(int which) {
+    Doc& d = *pane_->doc;
+    if (d.ed.path.empty() || d.term || d.hex) return notify("Cycles are measured between two lines of a source file", 1);
+    EmbUi& ui = emb();
+    const Editor& ed = d.ed;
+    const std::string path = full_path(ed.path);
+    const i64 cur = static_cast<i64>(ed.buf.line_of(ed.cursor()));
+    if (ui.measure_path != path) ui.measure_from = ui.measure_to = -1;
+    ui.measure_path = path;
+    if (which == 0) {
+        if (!ed.has_selection()) return notify("Select the lines to measure first: from the first to the last", 1);
+        const u64 lo = std::min(ed.cursor(), ed.anchor()), hi = std::max(ed.cursor(), ed.anchor());
+        u64 last = ed.buf.line_of(hi);
+        if (last > ed.buf.line_of(lo) && hi == ed.buf.line_start(last)) --last;  // (a selection of whole lines ends at the next one's start)
+        ui.measure_from = static_cast<i64>(ed.buf.line_of(lo));
+        ui.measure_to = static_cast<i64>(last);
+    } else if (which == 1) {
+        ui.measure_from = cur;
+    } else {
+        ui.measure_to = cur;
+    }
+    if (ui.measure_from < 0 || ui.measure_to < 0)
+        return notify(ui.measure_from < 0 ? "Measuring to line " + std::to_string(cur + 1) + ": now choose the line it is from (Measure cycles from this line)"
+                                          : "Measuring from line " + std::to_string(cur + 1) + ": now choose the line it is to (Measure cycles to this line)");
+    if (ui.measure_from == ui.measure_to) {
+        ui.measure_to = -1;
+        return notify("The two lines are the same line: choose another to measure to", 1);
+    }
+    debug_temp_clear();
+    ui.temp_from = debug_temp_break(static_cast<u32>(ui.measure_from));
+    ui.temp_to = debug_temp_break(static_cast<u32>(ui.measure_to));
+    ui.measure_phase = 1;
+    ++ui.measure_gen;
+    const BuildTask* c = debug_board_config();
+    ui.hz = c ? static_cast<double>(c->board.swo_cpu_hz) : 0;
+    const std::string lines = "line " + std::to_string(ui.measure_from + 1) + " to line " + std::to_string(ui.measure_to + 1);
+    std::string at;
+    u32 l = 0;
+    if (debug_board_stopped() && debug_stop_place(&at, &l) && at == path && static_cast<i64>(l) == ui.measure_from + 1) return cycles_measure_begin();
+    notify("Measuring cycles from " + lines + ": counted from the stop at the first (F5 on to it), said at the second");
+}
+
+// Stopped on the first line: the counter started, and the program on to the second.
+void App::cycles_measure_begin() {
+    EmbUi& ui = emb();
+    const u64 gen = ui.measure_gen;
+    cycles_zero([this, gen](bool ok, std::string out) {
+        if (!embui_ || embui_->measure_gen != gen || embui_->measure_phase != 1) return;
+        if (!ok) {
+            cycles_measure_end();
+            return notify("DWT's cycle counter could not be started: " + out.substr(0, out.find('\n')), 1);
+        }
+        embui_->measure_phase = 2;
+        debug_command("continue");
+    });
+    if (ui.hz <= 0)
+        debug_repl("print/u SystemCoreClock", [this, gen](bool ok, std::string out) {
+            if (!embui_ || embui_->measure_gen != gen || !ok) return;
+            const size_t eq = out.find("= ");
+            if (eq != std::string::npos) embui_->hz = std::strtod(out.c_str() + eq + 2, nullptr);
+        });
+}
+
+// The measurement over: blit's own breakpoints taken away.
+void App::cycles_measure_end() {
+    if (!embui_) return;
+    embui_->measure_phase = 0;
+    embui_->measure_from = embui_->measure_to = -1;
+    ++embui_->measure_gen;
+    debug_temp_clear();
+}
+
+// A stop while measuring: on the first line, counting starts; on the
+// second, what it came to.
+void App::cycles_measure_stop() {
+    EmbUi& ui = *embui_;
+    std::string at;
+    u32 line = 0;
+    if (!debug_stop_place(&at, &line) || at != ui.measure_path) return;
+    // (Where blit's breakpoints are now: moved with the text, or by gdb to a line with code.)
+    if (const std::vector<u32> temp = debug_temp_lines(ui.measure_path); ui.temp_from && ui.temp_to && temp.size() == 2) {
+        const bool down = ui.measure_from < ui.measure_to;
+        ui.measure_from = temp[down ? 0 : 1], ui.measure_to = temp[down ? 1 : 0];
+    }
+    const i64 l = static_cast<i64>(line) - 1;
+    if (ui.measure_phase == 1 && l == ui.measure_from) return cycles_measure_begin();
+    if (ui.measure_phase != 2 || l != ui.measure_to) return;
+    const u64 gen = ui.measure_gen;
+    const i64 from = ui.measure_from, to = ui.measure_to;
+    const std::string path = ui.measure_path;
+    debug_read_bytes(kDwtCyccnt, 4, [this, gen, from, to, path](std::string bytes, u64) {
+        if (!embui_ || embui_->measure_gen != gen) return;
+        cycles_measure_end();
+        if (bytes.size() < 4) return notify("DWT's cycle count could not be read", 1);
+        u32 n = 0;
+        for (int i = 3; i >= 0; --i) n = (n << 8) | static_cast<u8>(bytes[static_cast<size_t>(i)]);
+        EmbUi& e = *embui_;
+        e.note_path = path;
+        e.note_line = to;
+        e.note_text = "from line " + std::to_string(from + 1) + ": " + cycles_words(n, e.hz);
+        e.note_font = ~0ull;
+        notify("Line " + std::to_string(from + 1) + " to line " + std::to_string(to + 1) + ": " + cycles_words(n, e.hz));
+        dirty_ = true;
+    });
+}
+
+// The last measurement's count after its second line, in each view of its file.
+void App::cycles_marks(FrameDesc& fd) {
+    if (!embui_ || embui_->note_line < 0) return;
+    EmbUi& ui = *embui_;
+    if (ui.note_font != font_->generation()) {
+        TextBox box;
+        box.resize(static_cast<u32>(ui.note_text.size()), 1);
+        box.put(*font_, 0, 0, ui.note_text, kInkAccent);
+        ui.note_cells = box.cells;
+        ui.note_font = font_->generation();
+    }
+    for (u32 vi = 0; vi < fd.view_count && vi < kMaxViews; ++vi) {
+        GridSpec& g = fd.views[vi].grid;
+        const Doc* d = find_doc(g.doc);
+        if (!d || d->ed.path.empty() || d->term || d->hex) continue;
+        const u64 line = static_cast<u64>(ui.note_line);
+        if (line < g.top_line || line >= g.bottom() || line >= d->ed.buf.line_count() || full_path(d->ed.path) != ui.note_path) continue;
+        std::vector<GridNote>& notes = ui.note_views[vi];
+        notes.assign(g.notes.begin(), g.notes.end());
+        const u64 start = d->ed.buf.line_start(line), stop = d->ed.line_end(line);
+        notes.push_back({line, d->ed.col_between(start, stop) + 2, ui.note_cells.data(), static_cast<u32>(ui.note_cells.size())});
+        g.notes = notes;
+    }
+}
+
 void App::cycles_stopped() {
+    if (embui_ && embui_->measure_phase) cycles_measure_stop();
     if (!embui_ || !embui_->counting) return;
     const u64 gen = embui_->cycles_gen;
     debug_read_bytes(kDwtCyccnt, 4, [this, gen](std::string bytes, u64) {
@@ -523,7 +683,10 @@ void App::cycles_stopped() {
 }
 
 void App::emb_stopped(bool stopped) {
-    if (!stopped) return;
+    if (!stopped) {
+        if (embui_ && embui_->measure_phase) cycles_measure_end();  // (the session ended: blit's breakpoints go with it)
+        return;
+    }
     cycles_stopped();
     if (!embui_) return;
     if (embui_->gpio_doc && find_doc(embui_->gpio_doc)) gpio_show();
@@ -1136,6 +1299,14 @@ void App::ldscript_completions(std::vector<CompletionItem>* out) {
 
 std::string App::emb_dump(const std::string& what) {
     if (what == "dma") return !embui_ ? "none" : embui_->dma_running ? "running" : embui_->dma_said;
+    if (what == "measure") {
+        if (!embui_) return "none";
+        const EmbUi& e = *embui_;
+        std::string out = "phase " + std::to_string(e.measure_phase) + " from " + std::to_string(e.measure_from + 1) + " to " + std::to_string(e.measure_to + 1) + " | breaks";
+        for (const u32 l : debug_temp_lines(e.measure_path)) out += " " + std::to_string(l + 1);
+        if (e.note_line >= 0) out += " | note " + std::to_string(e.note_line + 1) + ": " + e.note_text;
+        return out;
+    }
     if (what == "cycles") return !embui_ ? "none" : std::string(embui_->counting ? "counting" : "off") + (embui_->cycles_said.empty() ? "" : " | " + embui_->cycles_said);
     auto tab = [this](u64 id) {
         Doc* d = id ? find_doc(id) : nullptr;

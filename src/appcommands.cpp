@@ -628,6 +628,9 @@ void App::commands_create() {
     own("Show the port's frames", {}, [this] { serial_frames_show(); });
     own("Send a macro to the port\xE2\x80\xA6", {}, [this] { serial_macro_pick(); });
     own("Count cycles between stops (DWT), or stop counting", {}, [this] { cycles_start(); });
+    own("Measure cycles over the selected lines (DWT)", {}, [this] { cycles_measure(0); });
+    own("Measure cycles from this line (DWT)", {}, [this] { cycles_measure(1); });
+    own("Measure cycles to this line (DWT)", {}, [this] { cycles_measure(2); });
     own("Check the DMA buffers, caches and MPU (STM32H7)", {}, [this] { dma_check(); });
     own("Show the clock tree", {}, [this] { clock_tree_show(); });
     own("Show the GPIO pins", {}, [this] { gpio_show(); });

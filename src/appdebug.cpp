@@ -352,6 +352,10 @@ void App::debug_edit_break() { debugui_->dbg.debug_edit_break(); }
 void App::debug_send_breaks(const std::string& path) { debugui_->dbg.debug_send_breaks(path); }
 bool App::debug_chosen_break(i64 at, std::string* path, u32* line) { return debugui_->dbg.debug_chosen_break(at, path, line); }
 void App::debug_enable_break(i64 line) { debugui_->dbg.debug_enable_break(line); }
+bool App::debug_temp_break(u32 line) { return debugui_->dbg.debug_temp_break(line); }
+void App::debug_temp_clear() { debugui_->dbg.debug_temp_clear(); }
+std::vector<u32> App::debug_temp_lines(const std::string& path) const { return debugui_ ? debugui_->dbg.debug_temp_lines(path) : std::vector<u32>{}; }
+bool App::debug_stop_place(std::string* path, u32* line) const { return debugui_ && debugui_->dbg.debug_stop_place(path, line); }
 void App::debug_breaks_said(const std::string& path, const std::vector<u32>& asked, bool ok, const json::Value& answers, const std::string& message) { debugui_->dbg.debug_breaks_said(path, asked, ok, answers, message); }
 void App::debug_breaks_moved(const std::string& path, const std::vector<std::pair<u32, u32>>& moves) { debugui_->dbg.debug_breaks_moved(path, moves); }
 void App::debug_break_event(const json::Value& body) { debugui_->dbg.debug_break_event(body); }

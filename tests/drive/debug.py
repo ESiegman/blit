@@ -1673,3 +1673,23 @@ def test_the_debug_state_saved_to_share(t):
     t.check("its files", [n for n in names if n in ("README.txt", "debug-tab.txt", "breakpoints-and-watches.txt", "messages.txt")], ["README.txt", "breakpoints-and-watches.txt", "debug-tab.txt", "messages.txt"])
     t.check("the stack and the variables in the Debug tab's text", ("square" in tab, "x" in tab), (True, True))
     t.check("the breakpoint, its line counted from 1", [os.path.basename(l) for l in marks.splitlines() if l.startswith("breakpoint ")], ["count.c:8"])
+
+
+def test_cycles_measured_between_lines(t):
+    # "Measure cycles over the selected lines" (DWT, src/appemb.cpp): blit's
+    # own breakpoints on the first and the last line (one the user had kept
+    # as it is); the two lines chosen one at a time too. (Counting itself
+    # needs a board's session: tests/drive/faults.py's QEMU boards.)
+    t.init(INIT)
+    src = t.write("m.c", "int main(void) {\n    int a = 1;\n    a += 2;\n    a *= 3;\n    return a;\n}\n")
+    got = t.once("open:%s;key:Down;key:shift+Down;key:shift+Down;command:Measure cycles over the selected lines (DWT);embdump:measure" % src, size="900x600")
+    t.check("the lines selected: a breakpoint of its own on the first and the last", [l for l in got if l.startswith("emb:") or "Measuring" in l],
+            ["blit: Measuring cycles from line 2 to line 3: counted from the stop at the first (F5 on to it), said at the second", "emb: phase 1 from 2 to 3 | breaks 2 3"])
+    got = t.once("open:%s;break:2;key:shift+Down;key:shift+Down;command:Measure cycles over the selected lines (DWT);embdump:measure;debugbreaks" % src, size="900x600")
+    t.check("a line with the user's breakpoint keeps it: one of its own on the other only", [l for l in got if l.startswith("emb:")], ["emb: phase 1 from 2 to 3 | breaks 3"])
+    got = t.once("open:%s;key:Down;key:Down;key:Down;command:Measure cycles to this line (DWT);key:Up;key:Up;command:Measure cycles from this line (DWT);embdump:measure" % src, size="900x600")
+    t.check("to this line, then from this one", [l for l in got if l.startswith("emb:") or "Measuring" in l], [
+        "blit: Measuring to line 4: now choose the line it is from (Measure cycles from this line)",
+        "blit: Measuring cycles from line 2 to line 4: counted from the stop at the first (F5 on to it), said at the second", "emb: phase 1 from 2 to 4 | breaks 2 4"])
+    got = t.once("open:%s;command:Measure cycles over the selected lines (DWT)" % src, size="900x600")
+    t.check("nothing selected: said", [l for l in got if l.startswith("blit:")][-1:], ["blit: Select the lines to measure first: from the first to the last"])

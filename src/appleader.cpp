@@ -387,6 +387,9 @@ std::vector<Leaf> leader_tree() {
     cmd("hD", "frames table", "Show the port's frames");
     cmd("hM", "send macro\xE2\x80\xA6", "Send a macro to the port\xE2\x80\xA6");
     cmd("hy", "count cycles", "Count cycles between stops (DWT), or stop counting");
+    cmd("hY", "measure cycles over lines", "Measure cycles over the selected lines (DWT)");
+    cmd("hA", "measure cycles from here", "Measure cycles from this line (DWT)");
+    cmd("hE", "measure cycles to here", "Measure cycles to this line (DWT)");
     cmd("hC", "check DMA buffers", "Check the DMA buffers, caches and MPU (STM32H7)");
     cmd("hc", "clock tree", "Show the clock tree");
     cmd("hg", "GPIO pins", "Show the GPIO pins");

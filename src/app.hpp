@@ -784,6 +784,12 @@ private:
     int emb_wait_ms();
     void cycles_start();            // "Count cycles to the next stop (DWT)"
     void cycles_stopped();          // (a board's stop: the count read)
+    void cycles_zero(std::function<void(bool, std::string)> done);  // (the counter started from zero)
+    void cycles_measure(int which);  // "Measure cycles over the selected lines" (0), "…from this line" (1), "…to this line" (2)
+    void cycles_measure_begin();
+    void cycles_measure_end();
+    void cycles_measure_stop();
+    void cycles_marks(FrameDesc& fd);  // (the count said after the second line)
     void dma_check();               // "Check the DMA buffers, caches and MPU (STM32H7)"
     void clock_tree_show();         // "Show the clock tree"
     void gpio_show();               // "Show the GPIO pins"
@@ -2918,6 +2924,10 @@ private:
     void debug_send_breaks(const std::string& path);
     bool debug_chosen_break(i64 at, std::string* path, u32* line);
     void debug_enable_break(i64 line = -1);  // (-1: the cursor's, or the Debug tab's chosen)
+    bool debug_temp_break(u32 line);  // (debugger.hpp: breakpoints of blit's own, for a measurement)
+    void debug_temp_clear();
+    std::vector<u32> debug_temp_lines(const std::string& path) const;
+    bool debug_stop_place(std::string* path, u32* line) const;
     void debug_breaks_said(const std::string& path, const std::vector<u32>& asked, bool ok, const json::Value& answers, const std::string& message);
     void debug_breaks_moved(const std::string& path, const std::vector<std::pair<u32, u32>>& moves);
     void debug_break_event(const json::Value& body);

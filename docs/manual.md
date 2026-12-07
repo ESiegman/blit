@@ -7517,6 +7517,19 @@ again. The clock is the board's `swo.cpu_hz`, else the firmware's
 `SystemCoreClock` read at the first stop. The counter runs through
 interrupts and is 32 bits (10.7 s at 400 MHz); an M0 or M0+ has none.
 
+**Measure cycles over the selected lines (DWT)** (`\hY`) does the same
+between two lines without placing breakpoints by hand: it puts
+breakpoints of its own (hollow until the debugger takes them, and never
+saved with the folder's session) on the first and the last line selected.
+At the stop on the first it starts the counter and goes on by itself; at
+the stop on the second it says the count after that line, *from line 12:
+4210 cycles, 10.5 µs at 400 MHz*, and takes its breakpoints away. A line
+that already had a breakpoint keeps it. **Measure cycles from this line**
+(`\hA`) and **Measure cycles to this line** (`\hE`) choose the two
+lines one at a time, from the cursor, for lines too far apart to select.
+If the session is already stopped on the first line, counting starts at
+once. Ending the session takes the breakpoints away too.
+
 **Show the GPIO pins** (`\hg`) opens a **GPIO** tab that reads each
 port's registers at every stop (MODER, OTYPER, OSPEEDR, PUPDR, IDR, ODR,
 AFRL, AFRH) and lists each pin: its mode (input, output, analog, an
