@@ -873,6 +873,18 @@ def test_a_plugin_that_never_ends(t):
     settings(t, "blit.opt.script.timeout_ms = 200")
     demo(t, 'blit.map("n", "L", function() while true do end end)\n')
     t.check("stopped, and the plugin named", run(t, "text:L;lua:print('still here')"), "mapping L: plugins/demo/plugin/demo.lua:1: stopped: the plugin demo ran for longer than script.timeout_ms ; still here")
+    # A hook that runs a slow command through Lua's own os.execute or
+    # io.popen: stopped as blit.system's would be, not waited for as long as
+    # it takes (typing frozen); what finishes in time answers as Lua's do.
+    fresh(t)
+    settings(t, "blit.opt.script.timeout_ms = 300")
+    demo(t, 'blit.map("n", "L", function() os.execute("sleep 30") end)\nblit.map("n", "P", function() print(io.popen("sleep 30; echo late"):read("a")) end)\n')
+    t.check(
+        "os.execute and io.popen in a hook: stopped in time",
+        run(t, "text:L;text:P;lua:print(os.execute('exit 3'));lua:print(os.execute('true'));lua:local f = io.popen('echo hi && echo there') print(f:read('l'), f:read('l'), f:close())"),
+        "mapping L: plugins/demo/plugin/demo.lua:1: os.execute: sleep 30 did not finish in time (it was stopped) ; "
+        "mapping P: plugins/demo/plugin/demo.lua:2: io.popen: sleep 30; echo late did not finish in time (it was stopped) ; nil\texit\t3 ; true\texit\t0 ; hi\tthere\ttrue",
+    )
 
 
 def test_a_note_after_a_long_line(t):

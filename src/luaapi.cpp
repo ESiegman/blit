@@ -3561,6 +3561,50 @@ function blit.plugin._choose(what)
     if what == 1 then blit.plugin.unload(name) else blit.plugin.reload(name) end
   end)
 end
+-- os.execute and io.popen run their command as blit.system runs a program
+-- waited for: no longer than a script may run (script.timeout_ms), stopped
+-- past it, so that a hook running a slow command cannot freeze typing (Lua's
+-- own wait for it as long as it takes, on the main thread). io.popen's
+-- handle has the command's whole output to read (its close says true); one
+-- opened to write runs the command at its close, with what was written as
+-- its input. io.read reads nothing: blit's own input is not a script's.
+do
+  local system, tmpfile = blit.system, io.tmpfile
+  local function run(what, cmd, input)
+    local ok, r = pcall(system, { "/bin/sh", "-c", cmd }, { stdin = input })
+    if ok then return r end
+    local m = tostring(r)
+    if m:find("did not finish in time", 1, true) then m = what .. ": " .. cmd .. " did not finish in time (it was stopped)" end
+    error(m, 3)
+  end
+  local function status(r)
+    if r.code == 0 then return true, "exit", 0 end
+    return nil, "exit", r.code
+  end
+  os.execute = function(cmd)
+    if cmd == nil then return true end
+    return status(run("os.execute", cmd))
+  end
+  io.popen = function(cmd, mode)
+    if tostring(mode or "r"):sub(1, 1) == "w" then
+      local parts, h = {}, {}
+      function h:write(...)
+        for i = 1, select("#", ...) do parts[#parts + 1] = tostring((select(i, ...))) end
+        return self
+      end
+      function h:flush() return self end
+      function h:setvbuf() return true end
+      function h:close() return status(run("io.popen", cmd, table.concat(parts))) end
+      return h
+    end
+    local r = run("io.popen", cmd)
+    local f = tmpfile()
+    f:write(r.stdout)
+    f:seek("set")
+    return f
+  end
+  pcall(io.input, "/dev/null")
+end
 )lua";
 
 void open_api(lua_State* L) { ScriptApi::open_table(L); }

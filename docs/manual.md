@@ -2742,7 +2742,13 @@ in place of the function, for some languages only.
 the bottom right with where it happened, and the traceback is in
 `:messages`. A script that runs longer than `script.timeout_ms` (3 s) in
 one go is stopped, and the message names the plugin it was ("stopped: the
-plugin demo ran for longer than script.timeout_ms"). A script that took
+plugin demo ran for longer than script.timeout_ms"). That holds for a
+command it waits for too: `blit.system` without a callback, and Lua's own
+`os.execute` and `io.popen`, which blit runs the same way (the command
+stopped at that limit, an error saying so; `io.popen`'s handle has the
+command's whole output, and one opened with `"w"` runs it when it is
+closed, with what was written as its input). `io.read` reads nothing:
+blit's own input is not a script's. A script that took
 long enough to hold up typing (`diag.slow_ms`) is in "Show blit's own
 state". A mapping that types itself is stopped 20 deep. Things
 `init.lua` asks for that need the window (`blit.open`, `blit.cmd`) happen
