@@ -7096,7 +7096,39 @@ kept in the folder's session.
 The tab's keys: **a** adds an expression, **Enter** changes the one under
 the cursor (nothing typed takes it away), **d** or **Delete** takes it
 away, **h** shows values in hex or not, **+** and **-** change the rate
-(1, 2, 5, 10, 20 or 50 reads a second; 10 at first).
+(1, 2, 5, 10, 20, 50, 100, 200, 500 or 1000 reads a second; 10 at
+first; how fast the server answers is the real limit), **p** plots the
+values (or stops plotting them), **t** sets the trigger, **r** arms a
+single capture again.
+
+**The live watch as a scope.** **Plot the live watch** (**p** in its tab,
+`\hw`) writes every read's values to a VCD in blit's cache, which a wave
+tab beside it follows, each value an analog lane (an array's elements one
+each, `gains_0`, `gains_1`, ...; a struct's bytes are not plotted). While
+it is plotted, the values are read whatever tab is in front. With no
+trigger it rolls: each read is added at the end, as the serial monitor's
+plot does. **Set the live watch's trigger…** (**t**, `\hW`) takes one of
+its expressions, an edge and a level, and how many samples to keep
+before the edge and to take from it:
+
+```
+total rises 2147483648 pre 50 post 200 single
+motor.speed falls 0
+error crosses 10 pre 0 post 500
+```
+
+`rises` is a read below the level followed by one at or above it,
+`falls` the other way, `crosses` either. The plot then shows only the
+capture: the samples before the edge (as many as were read, up to
+`pre`), the one that met it and those after it, its time 0 the first of
+them, with a `trigger` lane that steps to 1 at the edge. In normal mode
+(the default) each new edge's capture takes the last one's place; with
+`single` the first is kept and the trigger waits until **r** arms it
+again. An empty trigger goes back to rolling. The tab's first line says
+the trigger, how many samples were read and how many captures made.
+Reads come no faster than the server answers each (a few hundred a
+second through OpenOCD's Tcl port at best), so an edge shorter than
+that between two reads is not seen.
 
 **Show the fault report** (that section's row, or Command search) opens
 it wide in a tab: every bit set in words, the stacked frame and the

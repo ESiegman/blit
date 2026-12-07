@@ -56,6 +56,37 @@ int main() {
     check("QEMU's xp", live_xp_bytes("0000000020000000: 0x01 0x02 0x03 0x04 0x05 0x06 0x07 0x08\r\n0000000020000008: 0x09 0x0a\r\n", 0x20000000, 10, &out, &why) ? out : "false: " + why,
           bytes({1, 2, 3, 4, 5, 6, 7, 8, 9, 10}));
     check("QEMU's short answer", live_xp_bytes("0000000020000000: 0x01\r\n", 0x20000000, 2, &out, &why) ? out : why, "QEMU answered 1 bytes of 2");
+    // ---- the scope: numbers, the trigger's words, a capture around an edge.
+    std::string nums;
+    for (const double d : live_numbers(live_type("type = short [3]", 6), bytes({1, 0, 0xff, 0xff, 3, 0}))) nums += std::to_string(static_cast<int>(d)) + " ";
+    check("an array's numbers", nums, "1 -1 3 ");
+    check("a float's", live_numbers(live_type("type = float", 4), bytes({0, 0, 0x50, 0x40}))[0] == 3.25 ? "3.25" : "not 3.25", "3.25");
+    check("a struct has none", std::to_string(live_numbers(live_type("type = struct m {\n int a;\n}", 4), bytes({1, 0, 0, 0})).size()), "0");
+    LiveTrigger tr;
+    check("a trigger", live_trigger_parse("motor.speed rises 100 pre 3 post 4 single", &tr, &why) ? live_trigger_words(tr) : why, "motor.speed rises 100, 3 before, 4 after, single");
+    check("none: rolling", live_trigger_parse("  ", &tr, &why) ? live_trigger_words(tr) : why, "rolling");
+    check("a level not a number", live_trigger_parse("x falls ten", &tr, &why) ? live_trigger_words(tr) : why, "the level is not a number: ten");
+    check("no edge", live_trigger_parse("x 10", &tr, &why) ? live_trigger_words(tr) : why, "say it as EXPR rises|falls|crosses LEVEL [pre N] [post N] [single]");
+    live_trigger_parse("x rises 5 pre 2 post 3", &tr, &why);
+    LiveScope sc(tr);
+    std::string caps;
+    const double wave[] = {0, 1, 2, 3, 6, 7, 8, 9, 1, 2, 3, 9, 9, 9, 9, 0};
+    for (u64 i = 0; i < std::size(wave); ++i)
+        if (sc.take({i, {wave[i]}})) {
+            caps += "[";
+            for (size_t k = 0; k < sc.capture().size(); ++k) caps += (k == sc.trigger_at() ? "*" : "") + std::to_string(static_cast<int>(sc.capture()[k].v[0])) + " ";
+            caps += "] ";
+        }
+    check("normal: a capture each rise, 2 before and 3 from it", caps, "[2 3 *6 7 8 ] [2 3 *9 9 9 ] ");
+    live_trigger_parse("x falls 5 pre 1 post 2 single", &tr, &why);
+    LiveScope one(tr);
+    int made = 0;
+    for (u64 i = 0; i < std::size(wave); ++i) made += one.take({i, {wave[i]}});
+    check("single: one capture, then held", std::to_string(made) + " " + std::to_string(one.state() == LiveScope::kDone), "1 1");
+    one.arm();
+    for (u64 i = 0; i < std::size(wave); ++i) made += one.take({i, {wave[i]}});
+    check("armed again: another", std::to_string(made), "2");
+
     if (!failed) std::printf("livewatch: all passed\n");
     return failed ? 1 : 0;
 }

@@ -372,6 +372,8 @@ std::vector<Leaf> leader_tree() {
     cmd("hS", "serial port\xE2\x80\xA6", "Open a serial port\xE2\x80\xA6");
     cmd("hB", "baud / framing\xE2\x80\xA6", "Change the port's speed and framing\xE2\x80\xA6");
     cmd("hl", "plot the numbers", "Plot the numbers in the tab's lines");
+    cmd("hw", "plot live watch", "Plot the live watch (or stop plotting it)");
+    cmd("hW", "live trigger\xE2\x80\xA6", "Set the live watch's trigger\xE2\x80\xA6");
     cmd("hr", "RTT", "Open the board's RTT");
     cmd("ht", "SWO trace", "Show the SWO trace's exceptions and PC samples");
     cmd("hx", "peripherals", "Show the peripherals");

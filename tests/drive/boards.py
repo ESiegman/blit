@@ -166,6 +166,29 @@ def test_live_watch(t):
         end_qemus(t)
 
 
+def test_live_scope(t):
+    # The live watch plotted: total (which wraps round) rolling into a VCD in
+    # blit's cache, a wave tab following it; then a single capture around
+    # its rise past the middle of its range, 3 samples before and 5 from it,
+    # the VCD written again with them and "trigger" beside it; r arms it again.
+    setup(t)
+    try:
+        board(t, '{ "chip": "mps2-an385", "debug": { "preset": "qemu", %s } }' % gdb(t))
+        got = run(t, "command:Watch live…;text:total;key:Return;key:F5;debugwait:stopped;debugwait:answers;command:Show the live watch;livewait:= 0;"
+                     "command:Plot the live watch (or stop plotting it);command:Show the live watch;key:F5;livewait:running;livewait:changed;livewait:changed;livescopedump;"
+                     "command:Plot the live watch (or stop plotting it);command:Set the live watch's trigger…;key:cmd+a;text:total rises 2147483648 pre 3 post 5 single;key:Return;"
+                     "command:Plot the live watch (or stop plotting it);command:Show the live watch;livewait:1 captures;livescopedump;key:shift+F5;debugwait:idle", env={"BLIT_CACHE_DIR": t.path("cache")})
+        parts = [p for p in got.split(" ;; ") if p.startswith("scope:")]
+        t.check("rolling, then a single capture", [re.sub(r"[0-9]+ samples", "N samples", p) for p in parts],
+                ["scope: rolling · N samples", "scope: total rises 2.14748e+09, 3 before, 5 after, single · N samples · held · 1 captures"])
+        vcds = sorted(glob.glob(t.path("cache", "numbers", "live watch*.vcd")))
+        with open(vcds[-1]) as f:
+            vcd = f.read()
+        t.check("the capture's VCD: total and trigger, 8 samples", ("total" in vcd, "trigger" in vcd, vcd.count("\n#")), (True, True, 8))
+    finally:
+        end_qemus(t)
+
+
 def test_chained_sessions(t):
     # debug.chain: F5 on "a" starts its session; once it has stopped at main,
     # it is parked and "b"'s started (another QEMU, its own ELF), and stops

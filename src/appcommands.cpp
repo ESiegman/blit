@@ -791,6 +791,8 @@ void App::commands_create() {
     own("Save the memory shown\xE2\x80\xA6", {}, [this] { debug_memory_save(); });
     own("Show the disassembly at\xE2\x80\xA6", {}, [this] { debug_disasm_at(); });
     own("Show where the bytes are", {}, [this] { build_when_ready([this] { size_open(); }); });  // (the folder's tasks read first: its board's ELF)
+    own("Plot the live watch (or stop plotting it)", {}, [this] { debug_live_plot(); });
+    own("Set the live watch's trigger\xE2\x80\xA6", {}, [this] { debug_live_trigger(); });
     own("Compare with another image\xE2\x80\xA6", {}, [this] { fwimage_compare_ask(); });
     own("Read the flash back and compare", {}, [this] { fwimage_readback(); });
     own("Compare the sizes with an earlier build\xE2\x80\xA6", {}, [this] { size_compare_pick(); });

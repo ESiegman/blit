@@ -1917,6 +1917,8 @@ void App::run_script(const char* script) {
             if (!settle_until([&] { return plots_dump(&d) && std::atoll(d.c_str()) >= static_cast<long long>(n); }, 20'000)) std::fprintf(stderr, "plotswait: %s\n", d.c_str());
         } else if (verb == "livedump") {  // the Live watch tab's lines, joined by |
             std::fprintf(stderr, "%s\n", debug_live_dump().c_str());
+        } else if (verb == "livescopedump") {  // the live watch's plot: its trigger, samples, captures
+            std::fprintf(stderr, "scope: %s\n", debug_live_scope_dump().c_str());
         } else if (verb == "livewait") {  // livewait:TEXT, the Live watch tab has TEXT in it; livewait:changed, it is other than it was (10 s at most)
             const std::string was = debug_live_dump();
             if (!settle_until([&] { const std::string now = debug_live_dump(); return arg == "changed" ? now != was : now.find(arg) != std::string::npos; }, 10'000))

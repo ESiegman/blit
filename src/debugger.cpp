@@ -67,6 +67,7 @@
 #include "remote.hpp"
 #include "render.hpp"
 #include "livewatch.hpp"
+#include "streamplot.hpp"
 #include "rtt.hpp"
 #include "syntax.hpp"
 #include "textbox.hpp"
@@ -996,6 +997,12 @@ struct Debugger::State : DebugSession {
     std::string live_kind, live_why;
     u16 live_port = 0;
     std::shared_ptr<struct LivePoller> live_poller;
+    // Its scope (livewatch.hpp's LiveScope): the values plotted to a VCD a
+    // wave tab follows, rolling or captured around the trigger.
+    LiveTrigger live_trig;
+    std::unique_ptr<LiveScope> live_scope;
+    std::shared_ptr<StreamPlot> live_plot;
+    u64 live_samples = 0;
     std::shared_ptr<const FaultReport> fault_shown;
     u32 fault_width = 0;
     std::vector<u32> fault_rows;
@@ -7976,6 +7983,8 @@ struct LivePoller {
     std::string why;
     bool news = false;
     std::atomic<bool> want{true};
+    std::atomic<bool> scope{false};  // (every read kept as a sample, changed or not: the scope's)
+    std::vector<std::pair<u64, std::map<u64, std::string>>> samples;
     std::atomic<int> hz{10};
     std::atomic<u64> reads{0};
     std::jthread thread;
@@ -8011,13 +8020,16 @@ void live_run(LivePoller* p, std::string kind, u16 port, std::stop_token stop) {
         bool news;
         {
             std::lock_guard l(p->mu);
-            news = got != p->got || why != p->why;
+            if (p->scope && !got.empty() && p->samples.size() < 100000) p->samples.emplace_back(began, got);
+            news = got != p->got || why != p->why || (p->scope && !p->samples.empty());
             if (news) p->got = std::move(got), p->why = std::move(why), p->news = true;
         }
         ++p->reads;
         if (news) wake();
-        const u64 period = 1000 / static_cast<u64>(std::clamp(p->hz.load(), 1, 50)), took = (now_ns() - began) / 1'000'000ull;
-        nap(took < period ? period - took : 1);
+        const u64 period = 1'000'000 / static_cast<u64>(std::clamp(p->hz.load(), 1, 1000)), took = (now_ns() - began) / 1000ull;
+        const u64 left_us = took < period ? period - took : 0;
+        if (left_us >= 1000) nap(left_us / 1000);
+        else if (left_us) SDL_DelayPrecise(left_us * 1000);
     }
 }
 
@@ -8033,6 +8045,7 @@ void Debugger::debug_live_start(const BoardStreams& s) {
     if (!u.live_kind.empty() && u.live_port) {
         auto p = std::make_shared<LivePoller>();
         p->hz = u.live_hz;
+        p->scope = u.live_plot != nullptr;
         LivePoller* raw = p.get();
         p->thread = std::jthread([raw, kind = u.live_kind, port = u.live_port](std::stop_token stop) { live_run(raw, kind, port, stop); });
         u.live_poller = std::move(p);
@@ -8134,16 +8147,19 @@ void Debugger::debug_live_take() {
     if (!u.live_poller) return;
     LivePoller& p = *u.live_poller;
     const bool front = u.live_doc && host_.tab_width(u.live_doc) > 0;
-    p.want = front;
+    p.want = front || u.live_plot;  // (plotted: read whatever is in front, the plot most likely)
     std::map<u64, std::string> got;
     std::string why;
+    std::vector<std::pair<u64, std::map<u64, std::string>>> samples;
     {
         std::lock_guard l(p.mu);
         if (!p.news) return;
         p.news = false;
         got = p.got;
         why = p.why;
+        samples.swap(p.samples);
     }
+    if (!samples.empty()) debug_live_sampled(samples);
     bool changed = false;
     for (State::LiveVar& l : u.live) {
         if (!l.resolved) continue;
@@ -8156,6 +8172,150 @@ void Debugger::debug_live_take() {
     }
     if (why != u.live_why && (u.live_why.empty() || !u.live_poller->got.empty() || !why.empty())) u.live_why = why, changed = true;
     if (changed && front) debug_live_refill(), host_.redraw();
+}
+
+// The scope's samples: each read's values as numbers (an array's
+// elements each one, "buf_2"), rolling into the plot, or given to the
+// trigger, whose capture takes the plot's place (its first sample at 0,
+// "trigger" 1 from the sample that met it).
+void Debugger::debug_live_sampled(const std::vector<std::pair<u64, std::map<u64, std::string>>>& samples) {
+    State& u = *s_;
+    if (!u.live_plot) return;
+    std::vector<std::string> names;
+    i64 channel = -1;
+    for (const State::LiveVar& l : u.live) {
+        if (!l.resolved) continue;
+        const u32 n = l.type.elem ? l.type.count : 1;
+        if (l.expr == u.live_trig.expr) channel = static_cast<i64>(names.size());
+        std::string base = l.expr;
+        for (char& c : base)
+            if (!std::isalnum(static_cast<u8>(c)) && c != '_') c = '_';
+        for (u32 i = 0; i < n && i < 64; ++i) names.push_back(n > 1 ? base + "_" + std::to_string(i) : base);
+    }
+    auto numbers = [&](const std::map<u64, std::string>& got) {
+        LiveSample s;
+        for (const State::LiveVar& l : u.live) {
+            if (!l.resolved) continue;
+            const u32 n = std::min<u32>(l.type.elem ? l.type.count : 1, 64);
+            std::vector<double> v;
+            for (const auto& [a, b] : got)
+                if (l.addr >= a && l.addr + l.size <= a + b.size()) v = live_numbers(l.type, std::string_view(b).substr(static_cast<size_t>(l.addr - a), l.size));
+            v.resize(n, std::nan(""));
+            s.v.insert(s.v.end(), v.begin(), v.end());
+        }
+        return s;
+    };
+    auto row = [&](const LiveSample& s, std::vector<std::pair<std::string, double>>* out) {
+        out->clear();
+        for (size_t i = 0; i < s.v.size() && i < names.size(); ++i)
+            if (!std::isnan(s.v[i])) out->emplace_back(names[i], s.v[i]);
+    };
+    std::vector<std::pair<std::string, double>> vals;
+    bool made = false;
+    for (const auto& [ns, got] : samples) {
+        LiveSample s = numbers(got);
+        s.ns = ns;
+        ++u.live_samples;
+        if (!u.live_scope) {
+            row(s, &vals);
+            if (!vals.empty()) u.live_plot->values(vals, ns);
+            continue;
+        }
+        if (channel < 0) continue;  // (its expression is not watched, or not known yet)
+        if (static_cast<u32>(channel) != u.live_scope->trigger().channel) {
+            LiveTrigger t = u.live_scope->trigger();
+            t.channel = static_cast<u32>(channel);
+            u.live_scope = std::make_unique<LiveScope>(t);
+        }
+        if (!u.live_scope->take(s)) continue;
+        const std::vector<LiveSample>& cap = u.live_scope->capture();
+        u.live_plot->restart();
+        for (size_t i = 0; i < cap.size(); ++i) {
+            row(cap[i], &vals);
+            vals.emplace_back("trigger", i >= u.live_scope->trigger_at() ? 1.0 : 0.0);
+            u.live_plot->values(vals, cap[i].ns);
+        }
+        made = true;
+    }
+    if (u.live_plot->take_written()) host_.plot_changed(u.live_plot->path());
+    if (made && u.live_scope && u.live_scope->state() == LiveScope::kDone) host_.notify("The live watch's single capture is made (r arms it again)");
+    if (made) debug_live_refill();
+}
+
+// "Plot the live watch": its values to a VCD in blit's cache, a wave tab
+// beside it following; asked again, the plotting stops (the plot stays).
+void Debugger::debug_live_plot() {
+    State& u = *s_;
+    if (u.live_plot) {
+        const std::string path = u.live_plot->path();
+        u.live_plot.reset();
+        u.live_scope.reset();
+        if (u.live_poller) u.live_poller->scope = false;
+        debug_live_refill();
+        return host_.notify("No longer plotting the live watch (the plot stays as it is)");
+    }
+    if (u.live.empty()) return host_.notify("Nothing is watched live: a in the live watch adds an expression", 1);
+    std::string dir = cache_dir();
+    if (dir.empty()) return host_.notify("No folder to keep the plot in (no HOME)", 1);
+    dir += "/numbers";
+    std::string why;
+    if (!fs_mkdirs(dir, &why)) return host_.notify("Cannot make " + dir + ": " + why, 1);
+    static u32 made = 0;
+    std::string path = dir + "/live watch.vcd";
+    if (fs_kind(path) != 0) path = dir + "/live watch " + std::to_string(::getpid()) + "-" + std::to_string(++made) + ".vcd";
+    auto plot = std::make_shared<StreamPlot>(path, "live");
+    if (!plot->error().empty()) return host_.notify(plot->error(), 1);
+    u.live_plot = std::move(plot);
+    u.live_samples = 0;
+    u.live_scope = u.live_trig.mode == LiveTrigger::kRoll ? nullptr : std::make_unique<LiveScope>(u.live_trig);
+    if (u.live_poller) u.live_poller->scope = true;
+    host_.plot_show(path);
+    debug_live_refill();
+    host_.notify("Plotting the live watch (" + live_trigger_words(u.live_trig) + ")");
+}
+
+// "Set the live watch's trigger...": an edge of one of its expressions
+// across a level, typed; empty rolls.
+void Debugger::debug_live_trigger() {
+    State& u = *s_;
+    const std::string was = u.live_trig.mode == LiveTrigger::kRoll ? (u.live.empty() ? std::string() : u.live.front().expr + " rises 0")
+                                                                   : live_trigger_words(u.live_trig);
+    std::string typed = was;
+    if (u.live_trig.mode != LiveTrigger::kRoll) {
+        char level[32];
+        std::snprintf(level, sizeof level, "%g", u.live_trig.level);
+        typed = u.live_trig.expr + (u.live_trig.edge == LiveTrigger::kRising ? " rises " : u.live_trig.edge == LiveTrigger::kFalling ? " falls " : " crosses ") + level +
+                " pre " + std::to_string(u.live_trig.pre) + " post " + std::to_string(u.live_trig.post) + (u.live_trig.mode == LiveTrigger::kSingle ? " single" : "");
+    }
+    host_.ask(Host::kText, "Trigger: EXPR rises|falls|crosses LEVEL [pre N] [post N] [single] (empty: rolling)", typed, [this](const std::string& t) {
+        State& v = *s_;
+        LiveTrigger tr;
+        std::string why;
+        if (!live_trigger_parse(t, &tr, &why)) return host_.notify("Not a trigger: " + why, 1);
+        if (tr.mode != LiveTrigger::kRoll && std::ranges::none_of(v.live, [&](const State::LiveVar& l) { return l.expr == tr.expr; }))
+            return host_.notify(tr.expr + " is not watched live: add it first (a)", 1);
+        v.live_trig = tr;
+        if (v.live_plot) v.live_scope = tr.mode == LiveTrigger::kRoll ? nullptr : std::make_unique<LiveScope>(tr);
+        debug_live_refill();
+        host_.notify("The live watch's trigger: " + live_trigger_words(tr));
+    });
+}
+
+void Debugger::debug_live_rearm() {
+    State& u = *s_;
+    if (!u.live_scope) return host_.notify(u.live_plot ? "The plot rolls: there is no trigger to arm (t sets one)" : "The live watch is not plotted (p plots it)");
+    u.live_scope->arm();
+    debug_live_refill();
+    host_.notify("Armed: " + live_trigger_words(u.live_trig));
+}
+
+std::string Debugger::debug_live_scope_dump() {
+    State& u = *s_;
+    if (!u.live_plot) return "not plotted";
+    std::string out = live_trigger_words(u.live_trig) + " \xC2\xB7 " + std::to_string(u.live_samples) + " samples";
+    if (u.live_scope) out += std::string(" \xC2\xB7 ") + (u.live_scope->state() == LiveScope::kDone ? "held" : u.live_scope->state() == LiveScope::kTriggered ? "triggered" : "armed") +
+                             " \xC2\xB7 " + std::to_string(u.live_scope->captures()) + " captures";
+    return out;
 }
 
 void Debugger::debug_live_fill(i64 at) {
@@ -8171,6 +8331,8 @@ void Debugger::debug_live_fill(i64 at) {
     if (u.live_poller) head += " \xC2\xB7 " + std::to_string(u.live_hz) + " Hz \xC2\xB7 " + (u.live_kind == "openocd" ? "OpenOCD's Tcl port" : "QEMU's QMP");
     head += u.state == State::kIdle ? " \xC2\xB7 no session (F5 starts one)" : u.state == State::kStopped ? " \xC2\xB7 stopped" : u.state == State::kRunning ? " \xC2\xB7 running" : "";
     if (u.live_hex) head += " \xC2\xB7 hex";
+    if (u.live_plot) head += " \xC2\xB7 plotted: " + debug_live_scope_dump();
+    else if (u.live_trig.mode != LiveTrigger::kRoll) head += " \xC2\xB7 trigger: " + live_trigger_words(u.live_trig);
     out.add(head + "\n", 4);
     u.live_lines.push_back(-1);
     if (!u.live_why.empty() || (u.state != State::kIdle && u.board && !u.live_poller && !u.live.empty())) {
@@ -8197,7 +8359,7 @@ void Debugger::debug_live_fill(i64 at) {
         u.live_lines.push_back(static_cast<i32>(i));
     }
     if (u.live.empty()) {
-        out.add("a adds an expression (a global's or a static's)\n", 4);
+        out.add("a adds an expression (a global's or a static's) \xC2\xB7 p plots them, t sets a trigger\n", 4);
         u.live_lines.push_back(-1);
     }
     host_.tab_fill(u.live_doc, std::move(out.text), std::move(out.off), std::move(out.style), at, 0, false);
@@ -8221,7 +8383,7 @@ bool Debugger::debug_live_key(const SDL_KeyboardEvent& k) {
     const bool letters = !host_.modal() || host_.vim_normal_idle();
     const u64 line = f.ed->buf.line_of(f.ed->cursor());
     const i32 at = line < u.live_lines.size() ? u.live_lines[line] : -1;
-    static constexpr int kRates[] = {1, 2, 5, 10, 20, 50};
+    static constexpr int kRates[] = {1, 2, 5, 10, 20, 50, 100, 200, 500, 1000};
     if ((k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER) && !shift) {
         if (at < 0) {
             debug_live_add();
@@ -8253,6 +8415,9 @@ bool Debugger::debug_live_key(const SDL_KeyboardEvent& k) {
     }
     if (!letters) return false;
     if (k.key == SDLK_A && !shift) return debug_live_add(), true;
+    if (k.key == SDLK_P && !shift) return debug_live_plot(), true;
+    if (k.key == SDLK_T && !shift) return debug_live_trigger(), true;
+    if (k.key == SDLK_R && !shift) return debug_live_rearm(), true;
     if (k.key == SDLK_H && !shift) {
         u.live_hex = !u.live_hex;
         debug_live_refill();

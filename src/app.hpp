@@ -2854,6 +2854,9 @@ private:
     void debug_disasm_open();
     void debug_log_open();  // "Show the debugger's log"
     void debug_waves_open();  // "Show the GPU's waves"
+    void debug_live_plot();     // "Plot the live watch" (its scope: debugger.cpp)
+    void debug_live_trigger();  // "Set the live watch's trigger..."
+    std::string debug_live_scope_dump();
     void debug_vregs_open();  // "Show the GPU's vector registers"
     void debug_lanevals_open();  // "Show a value in each GPU lane…"
     void debug_disp_open();   // "Show the GPU's dispatches"

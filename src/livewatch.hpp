@@ -21,6 +21,11 @@
 //     qemu-doc "QEMU Monitor": xp), its answer JSON's "return".
 //
 // Reads are batched: addresses near each other become one read.
+//
+// The scope: the values read, each as a number, plotted as they come
+// (rolling), or captured around a trigger (a value's edge across a level,
+// with samples before it and after), once (single) or again each time
+// (normal); streamplot.hpp's VCD, which a wave tab follows, draws them.
 #include <functional>
 #include <map>
 #include <memory>
@@ -47,6 +52,57 @@ LiveType live_type(std::string_view ptype, u32 size);
 // The bytes (little-endian) as the type says: in decimal, or in hex
 // (`hex`); an array's elements in braces, an enum's name and number.
 std::string live_format(const LiveType& t, std::string_view bytes, bool hex);
+
+// A scalar's or an array's elements as numbers (a struct's: none).
+std::vector<double> live_numbers(const LiveType& t, std::string_view bytes);
+
+// The scope's trigger: rolling (none), or an edge of a value (`channel`:
+// the n-th number plotted) across `level`, with `pre` samples kept before
+// it and `post` taken from it; once, or each time.
+struct LiveTrigger {
+    enum Mode : u8 { kRoll, kNormal, kSingle };
+    enum Edge : u8 { kRising, kFalling, kEither };
+    Mode mode = kRoll;
+    Edge edge = kRising;
+    std::string expr;  // (what `channel` is: the expression typed)
+    u32 channel = 0;
+    double level = 0;
+    u32 pre = 50, post = 200;
+};
+// "EXPR rises|falls|crosses LEVEL [pre N] [post N] [single|normal]"; ""
+// rolls. False, why said, when it is not that.
+bool live_trigger_parse(std::string_view text, LiveTrigger* out, std::string* why);
+std::string live_trigger_words(const LiveTrigger& t);
+
+struct LiveSample {
+    u64 ns = 0;
+    std::vector<double> v;  // (one a channel; NaN where it was not read)
+};
+// Samples taken in, a capture made around each trigger: armed (the
+// samples before it kept, at most `pre`), triggered (taking `post`),
+// then done (single: held until armed again; normal: armed again at once).
+class LiveScope {
+public:
+    explicit LiveScope(LiveTrigger t) : t_(std::move(t)) {}
+    enum State : u8 { kArmed, kTriggered, kDone };
+    // True when a capture has been made (capture(), trigger_at()).
+    bool take(const LiveSample& s);
+    const std::vector<LiveSample>& capture() const { return capture_; }
+    size_t trigger_at() const { return trigger_at_; }  // (the capture's sample that met the trigger)
+    State state() const { return state_; }
+    u64 captures() const { return captures_; }
+    void arm();
+    const LiveTrigger& trigger() const { return t_; }
+
+private:
+    LiveTrigger t_;
+    State state_ = kArmed;
+    std::vector<LiveSample> before_, capture_, taking_;
+    size_t trigger_at_ = 0;
+    u64 captures_ = 0;
+    double last_ = 0;
+    bool have_last_ = false;
+};
 
 // Spans to read: each variable's (address, size) gathered into reads of
 // at most `most` bytes, those within `gap` bytes of each other as one.

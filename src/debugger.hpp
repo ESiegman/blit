@@ -133,6 +133,8 @@ public:
         virtual std::vector<std::pair<std::string, std::string>> source_maps() { return {}; }
         virtual void source_chosen(const std::string&, const std::string&) {}
         virtual bool debuginfod() { return true; }  // (debug.debuginfod: gdb fetches missing debug info from DEBUGINFOD_URLS's servers)
+        virtual void plot_show(const std::string&) {}     // (a VCD the live watch's scope writes: a wave tab following it)
+        virtual void plot_changed(const std::string&) {}  // (written to since: the wave tab told)
     };
 
     Debugger(Host& host, u64& gen);
@@ -226,8 +228,13 @@ public:
     void debug_live_take();                  // (the poller's reads taken in)
     void debug_live_start(const BoardStreams& s);
     void debug_live_spans();
+    void debug_live_sampled(const std::vector<std::pair<u64, std::map<u64, std::string>>>& samples);
     bool debug_live_key(const SDL_KeyboardEvent& k);
     std::string debug_live_dump();  // (the tests: the tab's lines)
+    void debug_live_plot();            // "Plot the live watch" (or stop plotting it)
+    void debug_live_trigger();         // "Set the live watch's trigger..."
+    void debug_live_rearm();           // (a single capture's: armed again)
+    std::string debug_live_scope_dump();  // (the tests: the plot's state)
     // A board's memory read while its session is stopped (the flash read back: appfwimage.cpp):
     // `then` given the bytes, and how many of them were read before one could not be.
     bool debug_board_stopped() const;
