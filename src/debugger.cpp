@@ -107,7 +107,7 @@ constexpr std::string_view kNoDebugger = "blit-no-debugger: ";
 // The debugger for a machine, chosen there: Xcode's lldb-dap on a Mac;
 // lldb-dap where there is one elsewhere, else gdb (14 and later speak the
 // protocol: gdb -i dap); debugpy for Python. A program with HIP's code for
-// the GPU in it ($BLIT_DEBUG_PROGRAM has a .hip_fatbin) gets ROCm's rocgdb
+// the GPU in it ($BLIT_DEBUG_PROGRAM has a .hipFatBinSegment) gets ROCm's rocgdb
 // where there is one (on the PATH, in $ROCM_PATH/bin, /opt/rocm/bin or the
 // newest /opt/rocm-*/bin): a gdb that sees the GPU's waves as threads, its
 // kernels' frames and variables. `want` (a run configuration's
@@ -121,7 +121,7 @@ std::string native(std::string_view want) {
         "xcrun --find lldb-dap >/dev/null 2>&1 || { DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer && export DEVELOPER_DIR; }; "
         "exec xcrun lldb-dap; fi; ";
     const std::string rocm =
-        "if [ -n \"$BLIT_DEBUG_PROGRAM\" ] && grep -q -a -m1 hip_fatbin \"$BLIT_DEBUG_PROGRAM\" 2>/dev/null; then "
+        "if [ -n \"$BLIT_DEBUG_PROGRAM\" ] && grep -q -a -m1 'hipFatBinSegmen[t]' \"$BLIT_DEBUG_PROGRAM\" 2>/dev/null; then "
         // (The HIP runtime's code objects loaded at once, so that breakpoints in
         // kernels are placed before they run; the debug agent's support on. A
         // run configuration's env, exported before, wins.)

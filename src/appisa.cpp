@@ -258,21 +258,21 @@ void App::isa_fill(Doc& d) {
         diff_text(u.compare_text, t.made.text, &diff, &doff, &dstyle, &first);
         const std::string title = "ISA: " + file_name(t.program.empty() ? t.path : t.program) + " " + u.compare_arch + " against " + t.arch;
         Pane* where = nullptr;
-        size_t at = 0;
-        if (!find_doc(d.id, &where, &at)) return;
+        size_t slot = 0;
+        if (!find_doc(d.id, &where, &slot)) return;
         Pane* const keep = pane_;
         pane_ = where;
         Doc* tab = nullptr;
         for (size_t i = 0; i < where->docs.size() && !tab; ++i)
-            if (where->docs[i]->read_only && where->docs[i]->title == title) tab = where->docs[i].get(), at = i;
+            if (where->docs[i]->read_only && where->docs[i]->title == title) tab = where->docs[i].get(), slot = i;
         if (!tab) {
-            tab = add_doc(++at);
+            tab = add_doc(++slot);
             tab->title = title;
             tab->read_only = true;
         }
         if (diff.empty()) diff = "(the same instructions)", doff = {0}, dstyle = {0};
         debug_tab_fill(*tab, std::move(diff), std::move(doff), std::move(dstyle), std::max<i64>(0, first), 0);
-        tab_show(at);
+        tab_show(slot);
         pane_ = keep;
         pick_theme();
     }

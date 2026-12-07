@@ -277,7 +277,14 @@ struct ProfileRequest {
     std::string python;
 };
 
-// The program has HIP's code for the GPU in it (a .hip_fatbin), here or on
+// What grep looks for in a program with HIP's code for the GPU: the name
+// of the .hipFatBinSegment section clang gives every HIP program (its code
+// compressed or not). Written so that it does not match itself: blit's own
+// program, which has this text and the words ".hip_fatbin" in it, is not
+// a HIP program.
+inline constexpr const char* kHipProgramMark = "hipFatBinSegmen[t]";
+
+// The program has HIP's code for the GPU in it (kHipProgramMark), here or on
 // another machine. (It waits for the machine's connection: a worker's call.)
 bool program_has_gpu_code(const std::string& program);
 

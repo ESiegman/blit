@@ -324,12 +324,12 @@ std::vector<DocLibrary::Hit> DocLibrary::search(const std::string& words, size_t
         // (The match near the start, a few words before it: a row cut at its
         // right edge keeps it in view.)
         if (const size_t m = h.snippet.find('\x02'); m != std::string::npos) {
-            size_t from = m, words = 0;
-            while (from > 0 && words < 4) {
+            size_t from = m, spaces = 0;
+            while (from > 0 && spaces < 4) {
                 --from;
-                if (h.snippet[from] == ' ' && from + 1 < m && h.snippet[from + 1] != ' ') ++words;
+                if (h.snippet[from] == ' ' && from + 1 < m && h.snippet[from + 1] != ' ') ++spaces;
             }
-            if (words == 4) h.snippet = "\xE2\x80\xA6" + h.snippet.substr(from + 1);
+            if (spaces == 4) h.snippet = "\xE2\x80\xA6" + h.snippet.substr(from + 1);
         }
         std::erase_if(h.snippet, [](char c) { return c == '\x02' || c == '\x03'; });
         out.push_back(std::move(h));

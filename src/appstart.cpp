@@ -958,14 +958,14 @@ void App::start_layout(FrameDesc& fd) {
                 // Its name, and the folder it is in (cut from its start if it is long).
                 const std::string& path = it.recent.path;
                 const size_t slash = path.find_last_of('/');
-                std::string name = slash == std::string::npos ? path : path.substr(slash + 1);
-                if (name.empty()) name = path;
+                std::string base = slash == std::string::npos ? path : path.substr(slash + 1);
+                if (base.empty()) base = path;
                 std::string where = home_short(slash == std::string::npos ? std::string() : path.substr(0, std::max<size_t>(slash, 1)));
                 if (const int tabs = it.recent.dir ? session_tabs(path) : 0; tabs > 0)  // (what opening it brings back)
                     where += " \xC2\xB7 " + std::to_string(tabs) + (tabs == 1 ? " tab" : " tabs");
-                icon(r, label_col, file_icon(name, it.recent.dir, false));
+                icon(r, label_col, file_icon(base, it.recent.dir, false));
                 const u32 name_col = label_col + 3;
-                const u32 end = put(s.box, font, r, name_col, fit_text(name, right > name_col ? right - name_col : 0), ink::kText);
+                const u32 end = put(s.box, font, r, name_col, fit_text(base, right > name_col ? right - name_col : 0), ink::kText);
                 if (!where.empty() && end + 2 + 4 <= right) put(s.box, font, r, end + 2, fit_text(where, right - end - 2, true), ink::kMuted);
             } else {
                 put(s.box, font, r, label_col, fit_text(it.label, label_room), ink::kText);
