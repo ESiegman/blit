@@ -541,7 +541,7 @@ void ShareLink::run(std::stop_token stop) {
         if (wake_) wake_();
     };
     split();
-    i64 closing_since = -1;
+    int closing_waits = 0;  // (polls that timed out while closing, what is left still unwritten)
     char buf[65536];
     while (!stop.stop_requested() && !gone_) {
         bool want_out = false, closing = false;
@@ -560,14 +560,13 @@ void ShareLink::run(std::stop_token stop) {
             fail("closed");
             break;
         }
-        if (closing && closing_since < 0) closing_since = 0;
         pollfd p[2] = {{fd_, static_cast<short>(POLLIN | (want_out ? POLLOUT : 0)), 0}, {wake_r_, POLLIN, 0}};
         const int r = ::poll(p, wake_r_ >= 0 ? 2 : 1, closing ? 100 : 1000);
         if (r < 0 && errno != EINTR) {
             fail(std::strerror(errno));
             break;
         }
-        if (closing && ++closing_since > 10) {  // (a second, and the other end still takes none of it)
+        if (closing && r == 0 && ++closing_waits >= 10) {  // (a second, and the other end still takes none of it)
             fail("closed");
             break;
         }
