@@ -1567,7 +1567,10 @@ def test_values_that_changed(t):
     # the accent in the Variables and in the notes after the lines. The
     # first stop has none to differ from.
     setup(t)
+    # The names are in the Variables' order, which is the debugger's (gdb
+    # lists i first, lldb total), so they are compared sorted.
     got = run(t, program(t) + ";break:16;key:F5;debugwait:stopped;frame;debugchanged;key:F5;debugwait:stopped;frame;debugchanged")
+    got = re.sub(r"changed: ([^;]*);", lambda m: "changed: %s;" % " ".join(sorted(m.group(1).split())), got)
     check(t, "the values that changed since the stop before", got, "changed: none; in the code: none ;; changed: i total; in the code: i = 2, total = 5")
 
 
