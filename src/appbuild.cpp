@@ -377,7 +377,11 @@ bool App::build_first_busy() const { return buildui_ && buildui_->builds.build_f
 void App::build_first_take() { buildui_->builds.build_first_take(); }
 int App::build_wait_ms() const { return buildui_ ? buildui_->builds.build_wait_ms() : -1; }
 void App::build_older(int seconds) { buildui_->builds.build_older(seconds); }
-void App::build_found(u64 doc, std::vector<BuildProblem> found) { buildui_->builds.build_found(doc, std::move(found)); }
+void App::build_found(u64 doc, std::vector<BuildProblem> found) {
+    const u32 hidden = fpga_hide(&found);  // (those the project's rules hide: appfpgamsg.cpp)
+    buildui_->builds.build_found(doc, std::move(found));
+    buildui_->builds.build_hidden(doc, hidden);
+}
 void App::build_crashes(u64 doc, const std::string& title, std::vector<BuildProblem> found) { buildui_->builds.build_crashes(doc, title, std::move(found)); }
 void App::build_outcome(u64 doc, std::vector<BuildScan::TestResult> results, const BuildScan::Outcome* outcome) {
     test_live(doc, results);  // (the Tests tab's run's: each as it ends)

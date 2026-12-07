@@ -481,7 +481,7 @@ def test_another_machines_design(t):
     def far(script, **kw):
         return run(t, "workdir:%s;remotewait;frame;%s" % (p, script), p + "/top.sv", env=env, **kw)
     got = far("command:Show the design hierarchy;settle;frame;finddump")
-    t.check("the hierarchy, from the list there", got.split(" ;; ")[-1], "pick [] 2 : >\u25be top     u_cnt : counter")
+    t.check("the hierarchy, from the list there", got.split(" ;; ")[-1], "pick [] 2 : >\u25be top     u_cnt : counter #(.W(4))")
     t.check("said while it is read", "blit: Reading the design on box\u2026" in got, True)
     got = far("vim:7G0f[h;command:Show the drivers and loads of the signal at the cursor;settle;frame;finddump;key:Return;frame;statusdump")
     t.check("drivers and loads of n there", "pick [] 2 : >drives  6: counter #(.W(4)) u_cnt (.clk(clk), .rst(rst), .en(go), .q(n)); reads   7: assign odd = n[0];" in got, True)
@@ -1020,3 +1020,395 @@ def test_report_cell_to_the_design(t):
     t.write("r/names.csv", "instance\nu_cnt\n")
     got = run(t, "workdir:%s;tablewait;frame;key:g;key:d;frame;tabledump" % p, p + "/names.csv", cwd=p)
     t.check("gd in a table not a report's: nothing to go to", "Nothing to go to from this cell" in got, True)
+
+
+# A state machine of localparams, not an enum: its states named by the
+# localparams its case is written with, next_state's too (state <= next_state).
+LP_FSM = """module blink (input wire clk, input wire rst, output reg led);
+    localparam S_OFF = 2'd0, S_ON = 2'd1;
+    localparam S_WAIT = 2'd3;
+    reg [1:0] state, next_state;
+    always @(posedge clk) state <= next_state;
+    always @* begin
+        next_state = state;
+        case (state)
+            S_OFF: next_state = S_ON;
+            S_ON: next_state = S_WAIT;
+            S_WAIT, 2'd2: next_state = S_OFF;
+        endcase
+    end
+endmodule
+"""
+
+VCD_LP = """$timescale 1ns $end
+$scope module blink $end
+$var wire 1 ! clk $end
+$var wire 2 $ state [1:0] $end
+$var wire 2 % next_state [1:0] $end
+$upscope $end
+$enddefinitions $end
+#0
+0!
+b0 $
+b1 %
+#10
+b1 $
+b11 %
+#20
+b11 $
+b0 %
+#30
+b0 $
+b1 %
+#40
+b1 $
+b11 %
+"""
+
+
+def test_wave_names_from_the_source_and_search(t):
+    # A dump's signal of an enum type has its values named by the enum,
+    # with no names given by hand (a localparam state machine's by its
+    # case's localparams); f looks for the next time an expression becomes
+    # true (F the one before), ; and , again, the names usable in it.
+    t.write("u/uart_rx.sv", UART)
+    t.write("u/files.f", "uart_rx.sv\n")
+    t.write("u/sim.vcd", VCD_UART)
+    t.write("l/blink.v", LP_FSM)
+    t.write("l/sim.vcd", VCD_LP)
+    t.init(INIT)
+    p = t.path("u")
+    got = run(t, "workdir:%s;open:%s/sim.vcd;frame;wavewait;wavedump" % (p, p), p + "/uart_rx.sv", cwd=p)
+    t.check("the enum's names: state at 0 is IDLE", "uart_rx.state[1:0] = IDLE" in got, True)
+    got = run(t, "workdir:%s;open:%s/sim.vcd;frame;wavewait;key:f;frame;text:state == BITS;key:Return;frame;wavedump;key:shift+F;frame;text:state == START && !rx;key:Return;frame;wavedump;key:semicolon;frame;wavedump;key:f;frame;text:state > 3;key:Return;frame;key:f;frame;text:nope == 1;key:Return;frame" % (p, p), p + "/uart_rx.sv", cwd=p)
+    cursors = re.findall(r"sim\.vcd: read, cursor ([^,]+)", got)
+    t.check("f state == BITS: 20 ns; F state == START && !rx: 10 ns; ; again: 20 ns past it, none", cursors, ["20 ns", "10 ns", "10 ns"])
+    t.check("none later: said", "blit: No later time where state == START && !rx" in got, True)
+    t.check("never true: said", "blit: No later time where state > 3" in got, True)
+    t.check("a name the dump has not got: said", "blit: No signal or name of a value nope in the dump" in got, True)
+    q = t.path("l")
+    got = run(t, "workdir:%s;open:%s/sim.vcd;frame;wavewait;key:j;key:j;key:n;key:n;wavedump;key:f;frame;text:state == S_ON;key:Return;frame;wavedump" % (q, q), q + "/blink.v", cwd=q)
+    t.check("localparams: state and next_state named", "blink.state[1:0] = S_WAIT" in got and "blink.next_state[1:0] = S_OFF" in got, True)
+    t.check("f with a localparam's name: the next time", re.findall(r"sim\.vcd: read, cursor ([^,]+)", got)[-1], "40 ns")
+
+
+CHECKS = """module chk (input logic clk, input logic a, input logic b, output logic y, output logic z, output logic w);
+    logic q, r;
+    always @(posedge clk) begin
+        q = a;
+        r <= b;
+    end
+    always_comb begin
+        if (a) y = b;
+    end
+    always @* begin
+        z = 0;
+        case (a)
+            1'b1: z = b;
+        endcase
+        w <= a;
+    end
+endmodule
+
+module top (input logic clk, input logic a);
+    logic b, y, z, w;
+    chk u_chk (
+        .clk(clk),
+        .a(a),
+        .foo(b)
+    );
+
+endmodule
+"""
+
+
+def test_checks_and_instances(t):
+    # A source's own checks as it is opened (a latch from an if with no
+    # else in always_comb, = in a clocked block, <= in a combinational
+    # one), and its instances against their modules' ports (one left out,
+    # one the module has not got); the instance's ports connected to the
+    # signals of their names, and an instance of a module written at the
+    # cursor from the design's modules. With a stand-in verilator on the
+    # PATH, its lint's lines in the Problems tab too.
+    t.write("c/chk.sv", CHECKS)
+    t.write("c/files.f", "chk.sv\n")
+    t.write("bin/verilator", "#!/bin/sh\necho '%Warning-UNUSEDSIGNAL: chk.sv:2:15: Signal is not used: '\"'\"'r'\"'\"''\necho '%Error: Exiting due to 1 warning(s)'\nexit 1\n", 0o755)
+    t.init(INIT + "blit.opt.editor.modal = true\n")
+    p = t.path("c")
+    env = {"PATH": t.path("bin") + ":" + os.environ.get("PATH", "")}
+    got = run(t, "workdir:%s;problemswait:Lint (verilator);scandump" % p, p + "/chk.sv", cwd=p, env=env)
+    for what in ("W chk.sv:4:9 [blit] Blocking assignment (=) to q in a clocked block: <= is meant there",
+                 "W chk.sv:8:9 [blit] Latch: y keeps its value where this if has no else (always_comb): give it a value first, or an else",
+                 "W chk.sv:15:9 [blit] Non-blocking assignment (<=) to w in a combinational block: = is meant there",
+                 "W chk.sv:21:9 u_chk leaves out chk's ports b, y, z, w (\"Add the instance's missing ports\")",
+                 "E chk.sv:24:9 chk has no port foo",
+                 "W chk.sv:2:15 [UNUSEDSIGNAL] Signal is not used: 'r'"):
+        t.check("a problem: " + what, what in got, True)
+    t.check("no latch for z (given a value first) or w", "to z" in got or "Latch: z" in got or "Latch: w" in got, False)
+    got = run(t, "workdir:%s;vim:23G;command:Connect the instance's ports to same-named signals;frame;vim:Gk;command:Insert an instance of a module…;frame;text:chk;key:Return;frame;vim::w<CR>;frame" % p, p + "/chk.sv", cwd=p, env=env)
+    text = open(p + "/chk.sv").read()
+    t.check("connected: each left-out port by its signal, after the last", "        .foo(b),\n        .b(b),\n        .y(y),\n        .z(z),\n        .w(w)\n    );" in text, True)
+    t.check("an instance written on the blank line (its indent the line above's), its ports by name, lined up", "\n    );\n    chk u_chk_2 (\n        .clk(clk),\n        .a  (a),\n        .b  (b),\n        .y  (y),\n        .z  (z),\n        .w  (w)\n    );\nendmodule" in text, True)
+
+
+def test_hierarchy_parameters(t):
+    # Each row of the hierarchy has its instance's parameters: those the
+    # instance sets as it writes them (.N(5), by name or by position), the
+    # others its module's defaults (W=8), each worked out from the values
+    # above it where it can be (.W(N) with N 5; D = W * 2).
+    t.write("h/top.sv", "module leaf #(parameter W = 8, parameter D = W * 2) (); endmodule\n"
+            "module mid #(parameter N = 3) (); leaf #(.W(N)) u_a(); leaf u_b(); endmodule\n"
+            "module top; mid #(5) u_mid(); endmodule\n")
+    t.write("h/files.f", "top.sv\n")
+    t.init(INIT)
+    p = t.path("h")
+    got = run(t, "workdir:%s;command:Show the design hierarchy;frame;key:Down;key:Right;frame;finddump" % p, p + "/top.sv", cwd=p)
+    picks = [l for l in got.split(" ;; ") if l.startswith("pick")]
+    t.check("parameters given and defaults, worked out", picks[-1] if picks else "",
+            "pick [] 4 : ▾ top >  ▾ u_mid : mid #(.N(5))       u_a : leaf #(.W(5), D=10)       u_b : leaf #(W=8, D=16)")
+
+
+def test_vivado_messages(t):
+    # Vivado's messages: those the project's .blit/messages.txt hides taken
+    # out of the run's problems and counted on its heading (an ID alone, or
+    # an ID and words its message has); the picked one explained in a tab;
+    # "Hide the picked..." adding its ID to the rules; the rules written for
+    # Vivado as set_msg_config.
+    import json
+
+    out = ("WARNING: [Synth 8-327] inferring latch for variable 'q_reg' [@/top.v:12]\n"
+           "WARNING: [Synth 8-7080] Parallel synthesis criteria is not met\n"
+           "WARNING: [Synth 8-3331] design top has unconnected port u_debug_x [@/top.v:3]\n"
+           "WARNING: [Synth 8-3331] design top has unconnected port sw[3] [@/top.v:2]\n")
+    p = t.path("v")
+    t.write("v/top.v", "module top; endmodule\n")
+    t.write("v/out.txt", out.replace("@", p))
+    t.write("v/.blit/tasks.json", json.dumps({"tasks": [{"label": "Synth", "command": "cat out.txt", "kind": "synthesis"}]}))
+    t.write("v/.blit/messages.txt", "# hidden\nSynth 8-7080\n[Synth 8-3331] u_debug\n")
+    t.init(INIT)
+    got = run(t, "workdir:%s;buildsettle;buildrun:Synth;buildwait;problemsdump" % p, cwd=p)
+    t.check("two hidden, counted on the run's heading", "Synth (2 hidden)" in got, True)
+    t.check("the others still there", "inferring latch" in got and "sw[3]" in got, True)
+    t.check("the hidden ones not", "Parallel" in got or "u_debug_x" in got, False)
+    got = run(t, "workdir:%s;buildsettle;buildrun:Synth;buildwait;command:Explain the Vivado message;frame;docdump:3" % p, cwd=p)
+    t.check("the first problem explained in a tab: its ID, and what it means", "[Synth 8-327] inferring latch" in got and "always_comb) does not assign the" in got, True)
+    run(t, "workdir:%s;buildsettle;buildrun:Synth;buildwait;command:Hide the picked Vivado message in the project;frame" % p, cwd=p)
+    t.check("its ID added to the rules", open(p + "/.blit/messages.txt").read().endswith("[Synth 8-3331] u_debug\nSynth 8-327\n"), True)
+    run(t, "workdir:%s;command:Write the hidden messages for Vivado (set_msg_config);frame" % p, cwd=p)
+    t.check("the rules as Vivado's", open(p + "/.blit/msg_config.tcl").read().split("\n")[1:],
+            ["set_msg_config -id {Synth 8-7080} -suppress", "set_msg_config -id {Synth 8-3331} -string {u_debug} -suppress", "set_msg_config -id {Synth 8-327} -suppress", ""])
+    # init.lua's own: blit.vivado.explain, in the list with the rest.
+    t.init(INIT + 'blit.vivado.explain("Synth 8-9999", "a message of ours", "What our own words say.")\n')
+    got = run(t, "workdir:%s;command:Show Vivado's messages explained;frame;vim:G;frame;docdump:2" % p, cwd=p)
+    t.check("init.lua's explanation listed", "[Synth 8-9999] a message of ours" in got and "What our own words say." in got, True)
+
+
+DEBUG_TOP = """module top (
+    input  wire       clk,
+    input  wire [3:0] sw,
+    output reg  [3:0] led
+);
+    reg [7:0] count = 0;
+    always @(posedge clk) count <= count + 1;
+    always @(posedge clk) led <= sw ^ count[3:0];
+endmodule
+"""
+
+
+def test_mark_debug_and_the_ila(t):
+    # "Mark the signal for debug" on a use of count: its declaration given
+    # (* mark_debug = "true" *); again, taken off; on a port in the header,
+    # before its direction. "Set up an ILA…": ila.tcl (an ILA of the marked
+    # nets on the clock asked for, clk the top's), and build.tcl sourcing it
+    # after synth_design and writing the probes file after the bitstream.
+    t.write("d/top.v", DEBUG_TOP)
+    t.write("d/files.f", "top.v\n")
+    t.write("d/build.tcl", "read_verilog top.v\nsynth_design -top top -part xc7a35tcpg236-1\nplace_design\nroute_design\nwrite_bitstream -force build/top.bit\n")
+    t.init(INIT + "blit.opt.editor.modal = true\n")
+    p = t.path("d")
+    run(t, "workdir:%s;vim:7G$Fc;command:Mark the signal for debug;frame;vim:4Gfl;command:Mark the signal for debug;frame;vim::w<CR>;frame" % p, p + "/top.v", cwd=p)
+    text = open(p + "/top.v").read()
+    t.check("count's declaration marked", '    (* mark_debug = "true" *) reg [7:0] count = 0;\n' in text, True)
+    t.check("a port in the header marked", '    (* mark_debug = "true" *) output reg  [3:0] led\n' in text, True)
+    run(t, "workdir:%s;vim:7G$Fc;command:Mark the signal for debug;frame;vim::w<CR>;frame" % p, p + "/top.v", cwd=p)
+    t.check("again: taken off", "    reg [7:0] count = 0;\n" in open(p + "/top.v").read(), True)
+    got = run(t, "workdir:%s;command:Set up an ILA for the signals marked for debug…;frame;key:Return;frame;vim::w<CR>;frame;toastdump" % p, p + "/top.v", cwd=p)
+    ila = open(p + "/ila.tcl").read()
+    t.check("ila.tcl: the marked nets, the clock asked for", "get_nets -hierarchical" in ila.replace("-quiet ", "") and "set clk [get_nets -quiet clk_IBUF_BUFG]" in ila, True)
+    t.check("build.tcl: it sourced after synthesis, the probes written beside the bitstream", open(p + "/build.tcl").read(),
+            "read_verilog top.v\nsynth_design -top top -part xc7a35tcpg236-1\nsource ila.tcl\nplace_design\nroute_design\nwrite_bitstream -force build/top.bit\nwrite_debug_probes -force build/top.ltx\n")
+
+
+def test_testbench_written(t):
+    # "Write a testbench for a module…": the module chosen gets MODULE_tb in
+    # tb/ (the project has one), its parameters as localparams and given to
+    # the instance, its ports as signals of their ranges, its clock toggled,
+    # its reset (active low here) let go after two edges, its waves written;
+    # added to the file list.
+    t.write("w/rtl/fifo.sv", "module fifo #(parameter int W = 8, parameter int D = 4) (\n    input logic clk,\n    input logic rst_n,\n"
+            "    input logic [W-1:0] din,\n    input logic push,\n    output logic [W-1:0] dout,\n    output logic full\n);\nendmodule\n")
+    t.write("w/files.f", "rtl/fifo.sv\n")
+    os.makedirs(t.path("w/tb"))
+    t.init(INIT)
+    p = t.path("w")
+    run(t, "workdir:%s;command:Write a testbench for a module…;frame;text:fifo;key:Return;frame;tabsdump" % p, p + "/rtl/fifo.sv", cwd=p)
+    tb = open(p + "/tb/fifo_tb.sv").read()
+    for what, part in (
+        ("its parameters", "    localparam W = 8;\n    localparam D = 4;\n"),
+        ("its ports as signals, inputs given values", "    logic         clk = 1'b0;\n    logic         rst_n = 1'b0;\n    logic [W-1:0] din = '0;\n    logic         push = '0;\n    logic [W-1:0] dout;\n    logic         full;\n"),
+        ("the instance, the parameters given", "    fifo #(\n        .W(W),\n        .D(D)\n    ) dut (\n        .clk  (clk),\n"),
+        ("the clock", "    always #5 clk = ~clk;"),
+        ("the waves and the reset", '        $dumpfile("build/fifo_tb.vcd");\n        $dumpvars(0, fifo_tb);\n        repeat (2) @(posedge clk);\n        rst_n <= 1\'b1;\n'),
+    ):
+        t.check("the testbench: " + what, part in tb, True)
+    t.check("added to the file list", open(p + "/files.f").read(), "rtl/fifo.sv\ntb/fifo_tb.sv\n")
+
+
+def test_xdc_and_the_rtl(t):
+    # An XDC file against the top: its checks as it is saved (a name no
+    # port has, a port with a pin but no IOSTANDARD, one with no pin); the
+    # hover on a port's name its declaration; gd to it in the RTL; the
+    # top's ports, then XDC's commands, completed.
+    t.init(INIT + "blit.opt.editor.modal = true\n")
+    t.write("x/top.sv", PINS_TOP)
+    t.write("x/files.f", "top.sv\n")
+    t.write("x/top.xdc", "set_property -dict { PACKAGE_PIN W5 IOSTANDARD LVCMOS33 } [get_ports clk]\nset_property PACKAGE_PIN U16 [get_ports {led[0]}]\n"
+            "set_property PACKAGE_PIN V17 [get_ports {sws[0]}]\n")
+    p = t.path("x")
+    got = run(t, "workdir:%s;frame;vim::w<CR>;frame;problemsdump" % p, p + "/top.xdc", cwd=p)
+    for what in ("W 2 led[0] has no I/O standard (IOSTANDARD): write_bitstream stops", "E 3 sws[0] is not a port of top", "W 1:40 btn has no pin"):
+        t.check("XDC: the check " + what, what in got, True)
+    got = run(t, "workdir:%s;frame;vim:2G$F{l;vim:K;frame;hoverdump:text" % p, p + "/top.xdc", cwd=p)
+    t.check("XDC: the hover on a port: its declaration", got.split(" ;; ")[-1], "output [3:0] led  (a port of top) / module top (input wire clk, input wire btn, input wire [1:0] sw, output wire [3:0] led); / top.sv:1")
+    got = run(t, "workdir:%s;frame;vim:1G$Fc;vim:gd;frame;statusdump" % p, p + "/top.xdc", cwd=p)
+    t.check("XDC: gd on a port: its declaration in the RTL", re.search(r"top\.sv \|.* Ln 1, Col 24", got.split(" ;; ")[-1]) is not None, True)
+    got = run(t, "workdir:%s;frame;vim:Go;text:set_property PACKAGE_PIN W4 [get_ports bt;key:ctrl+space;frame;compdump" % p, p + "/top.xdc", cwd=p)
+    t.check("XDC: the top's ports completed", got.split(" ;; ")[-1].startswith("btn"), True)
+
+
+def test_clock_and_ip(t):
+    # "Make a clock (MMCM)…": 100 MHz in, 25 and 148.5 out: the MMCM's
+    # settings within the -1 grade's limits, as a module of its own (added
+    # to the file list) and its instance at the cursor. "Regenerate the
+    # IP": the .xci's part read, Vivado run in batch on .blit/ip.tcl.
+    import json
+
+    t.write("k/top.v", "module top (input wire clk, output wire led);\n\n    assign led = 1'b0;\nendmodule\n")
+    t.write("k/files.f", "top.v\n")
+    t.write("k/ip/fifo/fifo.xci", json.dumps({"schema": "xilinx.com:schema:json_instance:1.0", "ip_inst": {"xci_name": "fifo", "parameters": {"project_parameters": {"PART": [{"value": "xc7a35tcpg236-1"}]}}}}))
+    t.write("bin/vivado", "#!/bin/sh\necho \"vivado $*\"\ncat .blit/ip.tcl\n", 0o755)
+    t.init(INIT + "blit.opt.editor.modal = true\n")
+    p = t.path("k")
+    run(t, "workdir:%s;vim:2G;command:Make a clock (MMCM)…;frame;key:ctrl+u;text:100 -> 25, 148.5;key:Return;frame;vim::w<CR>;frame" % p, p + "/top.v", cwd=p)
+    mod = open(p + "/clk_mmcm.v").read()
+    t.check("the MMCM: the nearest it can (M in eighths, the VCO at 1187.5 of 1200)", [l.strip() for l in mod.splitlines() if re.search(r"DIVCLK|MULT_F|CLKOUT[01]_DIVIDE", l)],
+            [".DIVCLK_DIVIDE(1),", ".CLKFBOUT_MULT_F(11.875),", ".CLKOUT0_DIVIDE_F(47.500),", ".CLKOUT1_DIVIDE(8),"])
+    t.check("what it gives, said first", mod.splitlines()[0], "// clk_mmcm: 100 MHz in; out 25 MHz, 148.4375 MHz (148.5 asked).")
+    t.check("in the file list", open(p + "/files.f").read(), "top.v\nclk_mmcm.v\n")
+    top = open(p + "/top.v").read()
+    t.check("its instance at the cursor, on the top's clock", "    wire clk_25mhz;\n    wire clk_148_4375mhz;\n    wire clk_mmcm_locked;\n    clk_mmcm u_clk_mmcm (\n        .clk_in (clk),\n" in top, True)
+    env = {"PATH": t.path("bin") + ":" + os.environ.get("PATH", "")}
+    got = run(t, "workdir:%s;buildsettle;command:Regenerate the IP (.xci);buildwait;builddump:text" % p, p + "/top.v", cwd=p, env=env)
+    for line in ("vivado -mode batch -nojournal -nolog -source .blit/ip.tcl", "create_project -in_memory -part xc7a35tcpg236-1", "read_ip {ip/fifo/fifo.xci}", "foreach ip $ips { synth_ip $ip }"):
+        t.check("Regenerate the IP: " + line, line in got, True)
+
+
+XPR = """<?xml version="1.0" encoding="UTF-8"?>
+<!-- Product Version: Vivado v2024.2 (64-bit)              -->
+<Project Product="Vivado" Version="7" Minor="67" Path="/home/someone/blinky/blinky.xpr">
+  <DefaultLaunch Dir="$PRUNDIR"/>
+  <Configuration>
+    <Option Name="Id" Val="6c1a"/>
+    <Option Name="Part" Val="xc7a35tcpg236-1"/>
+    <Option Name="BoardPart" Val="digilentinc.com:basys3:part0:1.2"/>
+  </Configuration>
+  <FileSets Version="1" Minor="32">
+    <FileSet Name="sources_1" Type="DesignSrcs" RelSrcDir="$PSRCDIR/sources_1" RelGenDir="$PGENDIR/sources_1">
+      <Filter Type="Srcs"/>
+      <File Path="$PPRDIR/../rtl/blink.sv">
+        <FileInfo>
+          <Attr Name="UsedIn" Val="synthesis"/>
+        </FileInfo>
+      </File>
+      <File Path="$PSRCDIR/sources_1/new/top.v">
+        <FileInfo>
+          <Attr Name="UsedIn" Val="synthesis"/>
+        </FileInfo>
+      </File>
+      <File Path="$PSRCDIR/sources_1/ip/clk_wiz_0/clk_wiz_0.xci">
+        <FileInfo>
+          <Attr Name="UsedIn" Val="synthesis"/>
+        </FileInfo>
+      </File>
+      <Config>
+        <Option Name="DesignMode" Val="RTL"/>
+        <Option Name="TopModule" Val="top"/>
+      </Config>
+    </FileSet>
+    <FileSet Name="constrs_1" Type="Constrs" RelSrcDir="$PSRCDIR/constrs_1">
+      <Filter Type="Constrs"/>
+      <File Path="$PSRCDIR/constrs_1/new/basys3.xdc">
+        <FileInfo>
+          <Attr Name="UsedIn" Val="synthesis"/>
+        </FileInfo>
+      </File>
+      <Config>
+        <Option Name="ConstrsType" Val="XDC"/>
+      </Config>
+    </FileSet>
+    <FileSet Name="sim_1" Type="SimulationSrcs" RelSrcDir="$PSRCDIR/sim_1">
+      <Filter Type="Srcs"/>
+      <File Path="$PSRCDIR/sim_1/new/top_tb.sv"/>
+      <Config>
+        <Option Name="DesignMode" Val="RTL"/>
+        <Option Name="TopModule" Val="top_tb"/>
+      </Config>
+    </FileSet>
+  </FileSets>
+</Project>
+"""
+
+
+def test_import_xpr(t):
+    # "Import a Vivado project (.xpr)…": its sources (one outside its
+    # folder, $PPRDIR/..), IP, constraints, part and tops read; a file list,
+    # a non-project build.tcl, the Build tab's tasks (that build, the
+    # project's own runs, the testbench in xsim) written beside it.
+    t.write("v/proj/blinky.xpr", XPR)
+    t.init(INIT)
+    p = t.path("v/proj")
+    got = run(t, "workdir:%s;command:Import a Vivado project (.xpr)…;frame;toastdump" % p, cwd=p)
+    t.check("said", "Imported blinky.xpr (2 sources, 1 constraint files, 1 IP; part xc7a35tcpg236-1, top top)" in got, True)
+    t.check("the file list", open(p + "/files.f").read().splitlines()[1:], ["../rtl/blink.sv", "blinky.srcs/sources_1/new/top.v", "blinky.srcs/sim_1/new/top_tb.sv", "--top top"])
+    t.check("build.tcl", [l for l in open(p + "/build.tcl").read().splitlines() if not l.startswith(("#", "file", "report", "opt", "place", "route"))],
+            ["set part xc7a35tcpg236-1", "read_verilog -sv ../rtl/blink.sv", "read_verilog blinky.srcs/sources_1/new/top.v", "read_ip blinky.srcs/sources_1/ip/clk_wiz_0/clk_wiz_0.xci",
+             "read_xdc blinky.srcs/constrs_1/new/basys3.xdc", "synth_design -top top -part $part", "write_bitstream -force build/top.bit"])
+    got = run(t, "workdir:%s;buildsettle;builddump" % p, cwd=p)
+    t.check("the Build tab's tasks", "Tasks: >Vivado build Vivado project's runs Simulate top_tb" in got, True)
+    t.check("the project's own runs", "open_project {blinky.xpr}" in open(p + "/.blit/xpr_runs.tcl").read(), True)
+
+
+def test_board_view(t):
+    # The Pins tab of a project for a known board (its run configuration's
+    # openFPGALoader name): the board's elements a group a line, a port's
+    # initial on the one its pin is (led[0] on LD0, the rightmost LED); the
+    # line under it says what the element at the cursor is. A port's row
+    # dragged onto an element puts the port on its pin (the XDC changed).
+    t.init(INIT + "blit.opt.editor.modal = true\n")
+    t.write("bv/top.sv", PINS_TOP)
+    t.write("bv/files.f", "top.sv\n")
+    t.write("bv/top.xdc", PINS_XDC)
+    t.write("bv/build.tcl", "read_xdc top.xdc\nsynth_design -top top -part xc7a35tcpg236-1\n")
+    t.write("bv/.blit/run.json", '{ "configurations": [ { "name": "b", "board": { "chip": "xc7a35tcpg236-1", "flash": { "tool": "openfpgaloader", "board": "basys3" } } } ] }\n')
+    t.write("cache/parts/xc7a35tcpg236-1.csv", PINS_CSV)
+    p = t.path("bv")
+    show = "workdir:%s;frame;command:Show the pins;frame;" % p
+    dump = run(t, show + "pintabdump", p + "/top.sv", cwd=p).split(" ;; ")[-1].split(" | ")
+    t.check("the board, named", "Basys 3" in dump, True)
+    leds = next((i for i, l in enumerate(dump) if l.startswith("  LEDs")), -1)
+    t.check("its LEDs, LD15 first: led[1] on LD1, led[0] on LD0", dump[leds].rstrip().endswith("\u00b7 l l") if leds >= 0 else "", True)
+    t.check("its switches, buttons, display, UART, VGA, Pmod", [l.split()[0] for l in dump[leds:leds + 8]],
+            ["LEDs", "Switches", "Buttons", "7-segment", "Digits", "UART", "VGA", "Pmod"])
+    # (rows on the screen: the heading 0, then clk, btn, sw[1], sw[0], led[3])
+    got = run(t, show + "click:@5,1;drag:@%d,37;release;frame;pintabdump;toastdump" % (leds - 1), p + "/top.sv", cwd=p)
+    t.check("led[3] dragged onto LD3: on its pin, V19", "led[3] on V19 in top.xdc" in got, True)

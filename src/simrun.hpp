@@ -26,7 +26,8 @@ namespace blit {
 
 // The simulator a command line runs: "Verilator" (`verilator --binary`, or
 // the program it built, obj_dir/V<top> or under its --Mdir), "Icarus"
-// (`iverilog`, `vvp`) or "SymbiYosys" (`sby`); "" for none of them.
+// (`iverilog`, `vvp`), "SymbiYosys" (`sby`) or "xsim" (Vivado's simulator:
+// `xvlog`, `xelab`, `xsim`); "" for none of them.
 std::string_view sim_tool(std::string_view cmd);
 
 // A command line's words as sh splits them (quotes taken off; ; && || |

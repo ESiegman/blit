@@ -40,6 +40,7 @@
 #include <cstring>
 #include <deque>
 #include <map>
+#include <set>
 #include <mutex>
 #include <shared_mutex>
 #include <thread>
@@ -49,6 +50,7 @@
 #include "config.hpp"
 #include "font.hpp"
 #include "fsio.hpp"
+#include "hdlexpr.hpp"
 #include "look.hpp"
 #include "remote.hpp"
 #include "render.hpp"
@@ -117,7 +119,7 @@ enum WaveAct : u8 {
     kWaveDown, kWaveUp, kWaveMoveDown, kWaveMoveUp, kWaveNext, kWavePrev, kWaveSameNext, kWaveSamePrev, kWaveAdd, kWaveMark, kWaveGoMark,
     kWaveRange, kWaveZoomRange, kWaveRadix, kWaveOpen, kWaveRows, kWaveGroup, kWaveRemove, kWaveUndo,
     kWaveCopyPath, kWaveCopyValue, kWaveSource, kWaveNames, kWaveFixed, kWaveRename, kWaveColour, kWaveDrivers, kWavePlot,
-    kWaveKeep, kWaveUnkeep, kWaveDiffNext, kWaveDiffPrev,
+    kWaveKeep, kWaveUnkeep, kWaveDiffNext, kWaveDiffPrev, kWaveFindNext, kWaveFindPrev, kWaveFindAgain, kWaveFindBack,
 };
 
 namespace {
@@ -171,6 +173,10 @@ constexpr WaveKey kWaveKeys[] = {
     {{"Waves: stop comparing", 0, false}, kWaveUnkeep},
     {{"Waves: next difference from the run kept", 0, false}, kWaveDiffNext},      // ]c
     {{"Waves: previous difference from the run kept", 0, false}, kWaveDiffPrev},  // [c
+    {{"Waves: find the next time where\xE2\x80\xA6", SDLK_F, false}, kWaveFindNext},
+    {{"Waves: find the previous time where\xE2\x80\xA6", SDLK_F, true}, kWaveFindPrev},
+    {{"Waves: the next time where it holds again", SDLK_SEMICOLON, false}, kWaveFindAgain},
+    {{"Waves: the previous time where it held", SDLK_COMMA, false}, kWaveFindBack},
 };
 
 // One-pixel pictures of a colour, stretched for the cursor, markers, ticks and what is chosen.
@@ -243,6 +249,8 @@ struct WaveView {
     // The rows.
     std::vector<WaveItem> items;
     std::map<std::string, std::shared_ptr<const WaveEnum>> enums;  // by path
+    std::set<std::string> source_named;  // (of those, the ones named from the design's source: not kept with the view)
+    std::string find;                    // the expression last looked for (f)
     std::vector<WaveRow> rows;
     // The scales of rows drawn as plots: each lane's (in each format) lowest
     // and highest, of the changes read so far.
@@ -622,7 +630,7 @@ bool peek(WaveView& v) {
 }
 
 // The rows made, once the dump's header and the kept view (if there is one) are here.
-void start(WaveView& v) {
+void start(WaveView& v, WaveTabs::Host& host) {
     // (Not a dump that could not be had: the reader, given nothing, says it
     // has read a header of nothing; nor an FST not yet closed, whose rows
     // come once it has been.)
@@ -632,7 +640,8 @@ void start(WaveView& v) {
     const Wave& w = *v.wave;
     if (w.done && w.vars.empty() && !w.error.empty()) return;  // (nothing in it to show: the bottom row says why)
     WaveSaved saved;
-    if (!v.view_text.empty() && wave_view_parse(w, v.view_text, &saved, &v.dropped) && (!saved.items.empty() || v.dropped == 0)) {
+    const bool kept = !v.view_text.empty() && wave_view_parse(w, v.view_text, &saved, &v.dropped) && (!saved.items.empty() || v.dropped == 0);
+    if (kept) {
         v.items = std::move(saved.items);
         v.enums = std::move(saved.enums);
         std::copy(std::begin(saved.marks), std::end(saved.marks), v.marks);
@@ -670,6 +679,25 @@ void start(WaveView& v) {
             }
         }
     }
+    // Names for values from the design's source (a signal of an enum type,
+    // a state machine's localparams), where none were given by hand: its
+    // rows in them, unless the kept view has them in another radix.
+    v.source_named.clear();
+    for (auto& [path, e] : host.source_names(w))
+        if (v.enums.try_emplace(path, e).second) v.source_named.insert(path);
+    if (!v.source_named.empty()) {
+        auto give = [&](WaveSignal& s) {
+            if (s.fmt.names || s.var >= w.vars.size()) return;
+            const auto it = v.enums.find(w.path(s.var));
+            if (it == v.enums.end() || !v.source_named.contains(it->first)) return;
+            s.fmt.names = it->second;
+            if (!kept) s.fmt.radix = WaveRadix::kEnum;
+        };
+        for (WaveItem& it : v.items) {
+            if (!it.group) give(it.sig);
+            for (WaveSignal& m : it.members) give(m);
+        }
+    }
     v.rows = wave_rows(v.items, w);
     v.started = true;
     ++v.gen;
@@ -701,6 +729,7 @@ WaveSaved saved_of(const WaveView& v) {
     WaveSaved s;
     s.items = v.items;
     s.enums = v.enums;
+    for (const std::string& p : v.source_named) s.enums.erase(p);  // (the source's: named from it again when opened)
     std::copy(std::begin(v.marks), std::end(v.marks), s.marks);
     s.marked = v.marked;
     s.cursor = v.cursor, s.has_cursor = true;
@@ -994,7 +1023,7 @@ void WaveTabs::sync(std::span<WaveView* const> all) {
         // (A followed VCD written again from its start: read again whole.)
         if (!v.again && v.load && v.load->rewritten()) m.again(v, true);
         peek(v);
-        start(v);
+        start(v, m.host);
         to_trigger(v);
     }
     if (m.painter)
@@ -1113,7 +1142,7 @@ void WaveTabs::Impl::layout(WaveView& v, int x, int y, int w, int h, FrameDesc& 
     v.ty1 = v.ty0 + static_cast<int>(v.lane_rows) * ch;
     if (v.tx1 <= v.tx0 + cw) return;
     peek(v);
-    start(v);
+    start(v, host);
     to_trigger(v);
     if (v.started) {
         if (v.want_to > v.want_from) {  // (the kept view's stretch, now that the width is known)
@@ -1519,6 +1548,119 @@ bool same_value(const Wave& w, const std::vector<WaveItem>& items, const WaveRow
     return true;
 }
 
+// f and F: the next time (or the last before the cursor) where an
+// expression of the dump's signals becomes true, from false: `state ==
+// IDLE`, `data > 'h10 && valid`. A name is a signal's path, or its path
+// from the scope of the row chosen (or a scope around it), or the end of
+// any signal's path (those on the rows first); else one of the names given
+// to a signal's values (IDLE). Each signal's value is its lowest 64 bits
+// unsigned; one with x or z in them makes what uses it unknown, which is
+// not true. A walk through the changes of the signals it names, from the
+// cursor. False, with why, if it is not an expression, names nothing the
+// dump has, or is never true there.
+bool find_where(const WaveView& v, const std::string& text, bool forward, u64* out, std::string* why) {
+    const Wave& w = *v.wave;
+    HdlExpr e;
+    std::string err;
+    if (!e.parse(text, &err)) return *why = "Not an expression (" + err + "): " + text, false;
+    std::string scope;  // (the row chosen's scope)
+    if (v.sel < v.rows.size())
+        if (const WaveSignal* s = wave_row_signal(v.items, v.rows[v.sel]); s && s->var < w.vars.size()) {
+            scope = w.path(s->var);
+            scope.resize(scope.rfind('.') == std::string::npos ? 0 : scope.rfind('.'));
+        }
+    std::vector<u32> listed;
+    for (const WaveItem& it : v.items) {
+        if (!it.group) listed.push_back(it.sig.var);
+        for (const WaveSignal& m : it.members) listed.push_back(m.var);
+    }
+    struct Name {
+        const Lane* lane = nullptr;  // a signal's, or
+        u64 value = 0;               // a constant's (a name given to a value)
+    };
+    std::map<std::string, Name> named;
+    for (const std::string& n : e.names()) {
+        i64 var = w.find(n);
+        for (std::string at = scope; var < 0 && !at.empty();) {
+            var = w.find(at + "." + n);
+            const size_t dot = at.rfind('.');
+            at.resize(dot == std::string::npos ? 0 : dot);
+        }
+        auto ends = [&](u32 x) {
+            const std::string p = w.path(x);
+            return p.size() > n.size() && p.ends_with(n) && p[p.size() - n.size() - 1] == '.';
+        };
+        for (const u32 x : listed)
+            if (var < 0 && x < w.vars.size() && ends(x)) var = x;
+        for (u32 x = 0; var < 0 && x < w.vars.size(); ++x)
+            if (ends(x)) var = x;
+        if (var >= 0) {
+            const Lane& lane = w.lanes[w.vars[static_cast<size_t>(var)].lane];
+            if (lane.kind() != LaneKind::kBits) return *why = n + " is not a signal of bits (a real, a string or an event): it cannot be compared", false;
+            named[n].lane = &lane;
+            continue;
+        }
+        bool found = false;
+        for (const auto& [path, en] : v.enums)
+            for (const auto& [value, name] : en->names)
+                if (!found && name == n) named[n].value = value, found = true;
+        if (!found) return *why = "No signal or name of a value " + n + " in the dump", false;
+    }
+    std::vector<const Lane*> lanes;
+    for (const auto& [n, x] : named)
+        if (x.lane && std::ranges::find(lanes, x.lane) == lanes.end()) lanes.push_back(x.lane);
+    if (lanes.empty()) return *why = "It names no signal: " + text, false;
+    auto truth = [&](u64 t) {
+        u64 r = 0;
+        return e.eval([&](const std::string& n, u64* x) {
+            const Name& nm = named.at(n);
+            if (!nm.lane) return *x = nm.value, true;
+            const u64 i = nm.lane->at(t);
+            if (i == ~0ull) return false;
+            const u32 bits = std::min<u32>(64, nm.lane->width());
+            if (nm.lane->xz(i, 0, bits)) return false;
+            *x = nm.lane->bits(i, 0, bits);
+            return true;
+        }, &r) && r;
+    };
+    constexpr u64 kMost = 4'000'000;  // (changes looked through)
+    if (forward) {
+        u64 t = v.cursor;
+        bool before = truth(t);
+        for (u64 n = 0; n < kMost; ++n) {
+            u64 next = ~0ull;
+            for (const Lane* l : lanes)
+                if (u64 x = 0; l->next_change(t, &x)) next = std::min(next, x);
+            if (next == ~0ull) return *why = "No later time where " + text, false;
+            const bool now = truth(next);
+            if (now && !before) return *out = next, true;
+            before = now, t = next;
+        }
+        return *why = "Not found where " + text + " in " + std::to_string(kMost) + " changes, to " + w.time_text(t), false;
+    }
+    // (back: the stretch the cursor is in, then each before it, to one where it becomes true)
+    u64 seg = 0;
+    bool any = false;
+    for (const Lane* l : lanes)
+        if (const u64 i = l->at(v.cursor); i != ~0ull) seg = std::max(seg, l->time(i)), any = true;
+    if (!any) return *why = "No earlier time where " + text, false;
+    bool in = truth(seg);
+    for (u64 n = 0; n < kMost; ++n) {
+        u64 prev = 0;
+        bool has = false;
+        for (const Lane* l : lanes)
+            if (u64 x = 0; l->prev_change(seg, &x)) prev = has ? std::max(prev, x) : x, has = true;
+        if (!has) {
+            if (in && seg < v.cursor) return *out = seg, true;
+            return *why = "No earlier time where " + text, false;
+        }
+        const bool then = truth(prev);
+        if (in && !then && seg < v.cursor) return *out = seg, true;
+        seg = prev, in = then;
+    }
+    return *why = "Not found where " + text + " in " + std::to_string(kMost) + " changes, back to " + w.time_text(seg), false;
+}
+
 }  // namespace
 
 // What a key or a command does to a wave tab.
@@ -1600,6 +1742,36 @@ void WaveTabs::Impl::act(WaveView& v, int act) {
             {
                 std::shared_lock lock(v.wave->mu);
                 found = same_value(w, v.items, *row, v.cursor, act == kWaveSameNext, &t, &why);
+            }
+            if (!found) {
+                host.notify(why);
+                break;
+            }
+            v.cursor = t;
+            v.show_time(t);
+            v.touched = true;
+            break;
+        }
+        case kWaveFindNext: case kWaveFindPrev: {
+            const bool forward = act == kWaveFindNext;
+            host.ask_text(v.doc, std::string(forward ? "The next" : "The previous") + " time where (state == IDLE, data > 'h10 && valid)", v.find, [this, forward](WaveView& d, const std::string& s) {
+                if (s.find_first_not_of(" \t") == std::string::npos) return;
+                d.find = s;
+                this->act(d, forward ? kWaveFindAgain : kWaveFindBack);
+            });
+            return;
+        }
+        case kWaveFindAgain: case kWaveFindBack: {
+            if (v.find.empty()) {
+                host.notify("Nothing looked for yet: f types what to look for");
+                break;
+            }
+            u64 t = 0;
+            std::string why;
+            bool found = false;
+            {
+                std::shared_lock lock(v.wave->mu);
+                found = find_where(v, v.find, act == kWaveFindAgain, &t, &why);
             }
             if (!found) {
                 host.notify(why);
@@ -1902,6 +2074,7 @@ void WaveTabs::Impl::format(WaveView& v, bool names, const std::string& text) {
         if (!WaveEnum::parse(text, e.get())) return host.notify("Not names of values: " + text, 1);
         v.remember();
         v.enums[path] = e;
+        v.source_named.erase(path);
         // (Every row of that signal names them.)
         auto give = [&](WaveSignal& s) {
             if (s.var == sig->var) s.fmt.names = e;

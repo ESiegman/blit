@@ -226,3 +226,21 @@ def test_the_last_runs_waves(t):
     got = J(run(t, "vim:gW;simwait;frame"))
     found = re.findall(r"No waves[^;]*", got)
     t.check("gW with none in the project: said", "\n".join(found).replace(P, "P"), "No waves (.vcd or .fst) in ~/proj")
+
+
+def test_a_testbench_from_its_mark(t):
+    # "Run this testbench" (what its mark in the gutter runs): the module
+    # with no ports, simulated by the simulator blit.opt.hdl.simulator says
+    # (here Vivado's xsim: xvlog, xelab, xsim -R) with the sources beside
+    # it, as a simulation: its dump opens in a wave tab as it ends.
+    setup(t)
+    P = fresh(t)
+    for name in ("xvlog", "xelab", "xsim"):
+        t.write("bin/" + name, '#!/bin/sh\necho "%s $*" >> %s\nexec sh "%s" %s "$@"\n' % (name, t.path("ran.txt"), os.path.join(t.here, "fake-sim.sh"), name), 0o755)
+    sim(t, "xsim", "", W(t, "icarus.vcd") + " waves.vcd")
+    t.init("blit.opt.hdl.simulator = \"xsim\"\nblit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\n")
+    out = t.once("workdir:%s;panel;frame;command:Run this testbench;%s;wavedump;tabsdump" % (P, ENDED), P + "/tb.v", size="1600x900",
+                 env={"PATH": t.path("bin") + ":" + os.environ.get("PATH", "")})
+    t.check("each of xsim's steps, the sources beside it given", open(t.path("ran.txt")).read(),
+            "xvlog --nolog --sv counter.sv tb.v\nxelab --nolog -debug typical tb -s tb_sim\nxsim --nolog tb_sim -R\n")
+    t.check("its dump opened as a simulation's", J(l for l in out if re.match(r"^waves.vcd: ", l)), "waves.vcd: read, cursor 0 ps, view 0 ps to 2.772 us")

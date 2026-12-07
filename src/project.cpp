@@ -2,7 +2,9 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdio>
 #include <cstdlib>
+#include <functional>
 #include <string_view>
 
 namespace blit {
@@ -834,57 +836,294 @@ std::string filled(std::string text, std::initializer_list<std::pair<std::string
     return text;
 }
 
-// The Basys 3's master constraints, those the template uses: the 100 MHz
-// clock, the switches and the LEDs (Digilent's Basys-3-Master.xdc).
-constexpr std::string_view kBasys3Xdc = R"(## The Basys 3 (xc7a35tcpg236-1): the pins the design uses, from Digilent's master file.
+}  // namespace
 
-## The 100 MHz clock
-set_property -dict { PACKAGE_PIN W5 IOSTANDARD LVCMOS33 } [get_ports clk]
-create_clock -add -name sys_clk_pin -period 10.00 -waveform {0 5} [get_ports clk]
+const std::vector<FpgaBoard>& fpga_boards() {
+    static const std::vector<FpgaBoard> boards = [] {
+        auto board = [](const char* name, const char* file, const char* part, const char* ofl, int mhz, const char* clk) {
+            FpgaBoard x;
+            x.name = name, x.file = file, x.part = part, x.ofl = ofl, x.mhz = mhz, x.clk = clk;
+            return x;
+        };
+        std::vector<FpgaBoard> b;
+        FpgaBoard basys = board("Basys 3", "basys3", "xc7a35tcpg236-1", "basys3", 100, "W5");
+        basys.sw = {"V17", "V16", "W16", "W17", "W15", "V15", "W14", "W13", "V2", "T3", "T2", "R3", "W2", "U1", "T1", "R2"};
+        basys.led = {"U16", "E19", "U19", "V19", "W18", "U15", "U14", "V14", "V13", "V3", "W3", "U3", "P3", "N3", "P1", "L1"};
+        basys.btn = {"U18", "T18", "W19", "T17", "U17"};  // centre, up, left, right, down
+        basys.seg = {"W7", "W6", "U8", "V8", "U5", "V5", "U7"};
+        basys.dp = "V7";
+        basys.an = {"U2", "U4", "V4", "W4"};
+        basys.uart_rx = "B18", basys.uart_tx = "A18";
+        basys.vga_r = {"G19", "H19", "J19", "N19"}, basys.vga_g = {"J17", "H17", "G17", "D17"}, basys.vga_b = {"N18", "L18", "K18", "J18"};
+        basys.vga_hs = "P19", basys.vga_vs = "R19";
+        basys.pmod = {"J1", "L2", "J2", "G2", "H1", "K2", "H2", "G3"};
+        b.push_back(basys);
+        FpgaBoard nexys = board("Nexys A7-100T", "nexys_a7", "xc7a100tcsg324-1", "nexys_a7_100", 100, "E3");
+        nexys.sw = {"J15", "L16", "M13", "R15", "R17", "T18", "U18", "R13", "T8:18", "U8:18", "R16", "T13", "H6", "U12", "U11", "V10"};
+        nexys.led = {"H17", "K15", "J13", "N14", "R18", "V17", "U17", "U16", "V16", "T15", "U14", "T16", "V15", "V14", "V12", "V11"};
+        nexys.btn = {"N17", "M18", "P17", "M17", "P18"};  // centre, up, left, right, down
+        nexys.seg = {"T10", "R10", "K16", "K13", "P15", "T11", "L18"};
+        nexys.dp = "H15";
+        nexys.an = {"J17", "J18", "T9", "J14", "P14", "T14", "K2", "U13"};
+        nexys.uart_rx = "C4", nexys.uart_tx = "D4";
+        nexys.vga_r = {"A3", "B4", "C5", "A4"}, nexys.vga_g = {"C6", "A5", "B6", "A6"}, nexys.vga_b = {"B7", "C7", "D7", "D8"};
+        nexys.vga_hs = "B11", nexys.vga_vs = "B12";
+        nexys.pmod = {"C17", "D18", "E18", "G17", "D17", "E17", "F18", "G18"};
+        b.push_back(nexys);
+        FpgaBoard nexys50 = nexys;
+        nexys50.name = "Nexys A7-50T", nexys50.part = "xc7a50ticsg324-1L", nexys50.ofl = "nexys_a7_50";
+        b.push_back(nexys50);
+        FpgaBoard arty = board("Arty A7-35T", "arty_a7", "xc7a35ticsg324-1L", "arty_a7_35t", 100, "E3");
+        arty.sw = {"A8", "C11", "C10", "A10"};
+        arty.led = {"H5", "J5", "T9", "T10"};
+        arty.btn = {"D9", "C9", "B9", "B8"};
+        arty.uart_rx = "A9", arty.uart_tx = "D10";
+        arty.pmod = {"G13", "B11", "A11", "D12", "D13", "B18", "A18", "K16"};
+        b.push_back(arty);
+        FpgaBoard arty100 = arty;
+        arty100.name = "Arty A7-100T", arty100.part = "xc7a100tcsg324-1", arty100.ofl = "arty_a7_100t";
+        b.push_back(arty100);
+        FpgaBoard cmod = board("Cmod A7-35T", "cmod_a7", "xc7a35tcpg236-1", "cmoda7_35t", 12, "L17");
+        cmod.led = {"A17", "C16"};
+        cmod.btn = {"A18", "B18"};
+        cmod.uart_rx = "J17", cmod.uart_tx = "J18";
+        cmod.pmod = {"G17", "G19", "N18", "L18", "H17", "H19", "J19", "K18"};
+        b.push_back(cmod);
+        FpgaBoard zybo = board("Zybo Z7-20", "zybo_z7", "xc7z020clg400-1", "zybo_z7_20", 125, "K17");
+        zybo.sw = {"G15", "P15", "W13", "T16"};
+        zybo.led = {"M14", "M15", "G14", "D18"};
+        zybo.btn = {"K18", "P16", "K19", "Y16"};
+        zybo.pmod_name = "JB";  // (JA is the XADC's)
+        zybo.pmod = {"V8", "W8", "U7", "V7", "Y7", "Y6", "V6", "W6"};
+        zybo.zynq = true;
+        b.push_back(zybo);
+        FpgaBoard zybo10 = zybo;
+        zybo10.name = "Zybo Z7-10", zybo10.part = "xc7z010clg400-1", zybo10.ofl = "zybo_z7_10";
+        b.push_back(zybo10);
+        return b;
+    }();
+    return boards;
+}
 
-## Switches
-set_property -dict { PACKAGE_PIN V17 IOSTANDARD LVCMOS33 } [get_ports {sw[0]}]
-set_property -dict { PACKAGE_PIN V16 IOSTANDARD LVCMOS33 } [get_ports {sw[1]}]
-set_property -dict { PACKAGE_PIN W16 IOSTANDARD LVCMOS33 } [get_ports {sw[2]}]
-set_property -dict { PACKAGE_PIN W17 IOSTANDARD LVCMOS33 } [get_ports {sw[3]}]
-set_property -dict { PACKAGE_PIN W15 IOSTANDARD LVCMOS33 } [get_ports {sw[4]}]
-set_property -dict { PACKAGE_PIN V15 IOSTANDARD LVCMOS33 } [get_ports {sw[5]}]
-set_property -dict { PACKAGE_PIN W14 IOSTANDARD LVCMOS33 } [get_ports {sw[6]}]
-set_property -dict { PACKAGE_PIN W13 IOSTANDARD LVCMOS33 } [get_ports {sw[7]}]
-set_property -dict { PACKAGE_PIN V2  IOSTANDARD LVCMOS33 } [get_ports {sw[8]}]
-set_property -dict { PACKAGE_PIN T3  IOSTANDARD LVCMOS33 } [get_ports {sw[9]}]
-set_property -dict { PACKAGE_PIN T2  IOSTANDARD LVCMOS33 } [get_ports {sw[10]}]
-set_property -dict { PACKAGE_PIN R3  IOSTANDARD LVCMOS33 } [get_ports {sw[11]}]
-set_property -dict { PACKAGE_PIN W2  IOSTANDARD LVCMOS33 } [get_ports {sw[12]}]
-set_property -dict { PACKAGE_PIN U1  IOSTANDARD LVCMOS33 } [get_ports {sw[13]}]
-set_property -dict { PACKAGE_PIN T1  IOSTANDARD LVCMOS33 } [get_ports {sw[14]}]
-set_property -dict { PACKAGE_PIN R2  IOSTANDARD LVCMOS33 } [get_ports {sw[15]}]
+namespace {
 
-## LEDs
-set_property -dict { PACKAGE_PIN U16 IOSTANDARD LVCMOS33 } [get_ports {led[0]}]
-set_property -dict { PACKAGE_PIN E19 IOSTANDARD LVCMOS33 } [get_ports {led[1]}]
-set_property -dict { PACKAGE_PIN U19 IOSTANDARD LVCMOS33 } [get_ports {led[2]}]
-set_property -dict { PACKAGE_PIN V19 IOSTANDARD LVCMOS33 } [get_ports {led[3]}]
-set_property -dict { PACKAGE_PIN W18 IOSTANDARD LVCMOS33 } [get_ports {led[4]}]
-set_property -dict { PACKAGE_PIN U15 IOSTANDARD LVCMOS33 } [get_ports {led[5]}]
-set_property -dict { PACKAGE_PIN U14 IOSTANDARD LVCMOS33 } [get_ports {led[6]}]
-set_property -dict { PACKAGE_PIN V14 IOSTANDARD LVCMOS33 } [get_ports {led[7]}]
-set_property -dict { PACKAGE_PIN V13 IOSTANDARD LVCMOS33 } [get_ports {led[8]}]
-set_property -dict { PACKAGE_PIN V3  IOSTANDARD LVCMOS33 } [get_ports {led[9]}]
-set_property -dict { PACKAGE_PIN W3  IOSTANDARD LVCMOS33 } [get_ports {led[10]}]
-set_property -dict { PACKAGE_PIN U3  IOSTANDARD LVCMOS33 } [get_ports {led[11]}]
-set_property -dict { PACKAGE_PIN P3  IOSTANDARD LVCMOS33 } [get_ports {led[12]}]
-set_property -dict { PACKAGE_PIN N3  IOSTANDARD LVCMOS33 } [get_ports {led[13]}]
-set_property -dict { PACKAGE_PIN P1  IOSTANDARD LVCMOS33 } [get_ports {led[14]}]
-set_property -dict { PACKAGE_PIN L1  IOSTANDARD LVCMOS33 } [get_ports {led[15]}]
+const FpgaBoard* fpga_board(const std::string& name) {
+    for (const FpgaBoard& b : fpga_boards())
+        if (name == b.name) return &b;
+    return &fpga_boards().front();
+}
 
-## Configuration: 3.3 V, from the quad SPI flash
-set_property CONFIG_VOLTAGE 3.3 [current_design]
-set_property CFGBVS VCCO [current_design]
-set_property BITSTREAM.GENERAL.COMPRESS TRUE [current_design]
-set_property BITSTREAM.CONFIG.CONFIGRATE 33 [current_design]
-set_property CONFIG_MODE SPIx4 [current_design]
-)";
+// The board's names, and those that have a peripheral (for the form's rows).
+std::vector<std::string> board_names(bool (*has)(const FpgaBoard&) = nullptr) {
+    std::vector<std::string> out;
+    for (const FpgaBoard& b : fpga_boards())
+        if (!has || has(b)) out.emplace_back(b.name);
+    return out;
+}
+
+// What the project uses of the board: the peripherals chosen that it has.
+struct FpgaUse {
+    bool sw, led, btn, seg, uart, vga, pmod;
+};
+FpgaUse fpga_use(const FpgaBoard& b, const std::function<bool(const std::string&)>& on) {
+    return {on("p_sw") && !b.sw.empty(), on("p_led") && !b.led.empty(), on("p_btn") && !b.btn.empty(), on("p_seg") && !b.seg.empty(),
+            on("p_uart") && b.uart_rx, on("p_vga") && !b.vga_r.empty(), on("p_pmod") && !b.pmod.empty()};
+}
+
+// The board's constraints for what the project uses, as its master file
+// writes them.
+std::string fpga_xdc(const FpgaBoard& b, const FpgaUse& u) {
+    std::string s = "## The " + std::string(b.name) + " (" + b.part + "): the pins the design uses, from Digilent's master file.\n\n";
+    auto pin = [&](const char* p, const std::string& port) {
+        std::string_view v(p);
+        const bool low = v.ends_with(":18");
+        if (low) v.remove_suffix(3);
+        std::string name(v);
+        if (name.size() < 3) name += std::string(3 - name.size(), ' ');
+        s += "set_property -dict { PACKAGE_PIN " + name + " IOSTANDARD " + (low ? "LVCMOS18" : "LVCMOS33") + " } [get_ports " + (port.find('[') != std::string::npos ? "{" + port + "}" : port) + "]\n";
+    };
+    auto bus = [&](const char* title, const std::vector<const char*>& pins, const std::string& port) {
+        s += "\n## " + std::string(title) + "\n";
+        for (size_t i = 0; i < pins.size(); ++i) pin(pins[i], port + "[" + std::to_string(i) + "]");
+    };
+    char period[32];
+    std::snprintf(period, sizeof period, "%.2f", 1000.0 / b.mhz);
+    char half[32];
+    std::snprintf(half, sizeof half, "%g", 500.0 / b.mhz);
+    s += "## The " + std::to_string(b.mhz) + " MHz clock\n";
+    pin(b.clk, "clk");
+    s += "create_clock -add -name sys_clk_pin -period " + std::string(period) + " -waveform {0 " + half + "} [get_ports clk]\n";
+    if (u.sw) bus("Switches", b.sw, "sw");
+    if (u.led) bus("LEDs", b.led, "led");
+    if (u.btn) bus(b.btn.size() == 5 ? "Buttons: centre, up, left, right, down" : "Buttons", b.btn, "btn");
+    if (u.seg) {
+        bus("The 7-segment display: its segments (CA to CG), the point, the digits' anodes", b.seg, "seg");
+        pin(b.dp, "dp");
+        for (size_t i = 0; i < b.an.size(); ++i) pin(b.an[i], "an[" + std::to_string(i) + "]");
+    }
+    if (u.uart) {
+        s += "\n## The USB-UART\n";
+        pin(b.uart_rx, "uart_rx");
+        pin(b.uart_tx, "uart_tx");
+    }
+    if (u.vga) {
+        bus("VGA", b.vga_r, "vga_r");
+        for (size_t i = 0; i < b.vga_g.size(); ++i) pin(b.vga_g[i], "vga_g[" + std::to_string(i) + "]");
+        for (size_t i = 0; i < b.vga_b.size(); ++i) pin(b.vga_b[i], "vga_b[" + std::to_string(i) + "]");
+        pin(b.vga_hs, "vga_hs");
+        pin(b.vga_vs, "vga_vs");
+    }
+    if (u.pmod) bus(("Pmod " + std::string(b.pmod_name) + ": pins 1-4, 7-10").c_str(), b.pmod, "pmod");
+    if (!b.zynq)
+        s += "\n## Configuration: 3.3 V, from the quad SPI flash\nset_property CONFIG_VOLTAGE 3.3 [current_design]\nset_property CFGBVS VCCO [current_design]\n"
+             "set_property BITSTREAM.GENERAL.COMPRESS TRUE [current_design]\nset_property BITSTREAM.CONFIG.CONFIGRATE 33 [current_design]\nset_property CONFIG_MODE SPIx4 [current_design]\n";
+    return s;
+}
+
+// The top module for what the project uses: the switches (and buttons) on
+// the LEDs, the last blinking once a second; the seconds counted in hex on
+// the 7-segment display; the UART's input echoed back out; colour bars on
+// VGA (640x480 at 60 Hz, a pixel every fourth cycle of the 100 MHz clock);
+// the seconds on the Pmod's pins.
+std::string fpga_top(const FpgaBoard& b, const FpgaUse& u, bool sv, const std::string& name) {
+    const std::string in = sv ? "input  logic" : "input  wire", out = sv ? "output logic" : "output wire";
+    auto range = [](size_t n) { return n > 1 ? "[" + std::to_string(n - 1) + ":0]" : std::string(); };
+    auto pad = [](std::string s, size_t w) { return s + std::string(w > s.size() ? w - s.size() : 0, ' '); };
+    struct Port {
+        std::string decl, comment;
+    };
+    std::vector<Port> ports;
+    ports.push_back({in + " " + pad("", 6) + " clk", std::to_string(b.mhz) + " MHz"});
+    auto add = [&](const std::string& dir, size_t n, const std::string& port, const std::string& comment = {}) { ports.push_back({dir + " " + pad(range(n), 6) + " " + port, comment}); };
+    if (u.sw) add(in, b.sw.size(), "sw");
+    if (u.btn) add(in, b.btn.size(), "btn", b.btn.size() == 5 ? "centre, up, left, right, down" : "");
+    if (u.led) add(out, b.led.size(), "led");
+    if (u.seg) add(sv ? out : "output reg ", 7, "seg", "CA to CG, low lights one"), add(out, 1, "dp"), add(out, b.an.size(), "an", "a digit's, low turns it on");
+    if (u.uart) add(in, 1, "uart_rx"), add(out, 1, "uart_tx");
+    if (u.vga) add(out, 4, "vga_r"), add(out, 4, "vga_g"), add(out, 4, "vga_b"), add(out, 1, "vga_hs"), add(out, 1, "vga_vs");
+    if (u.pmod) add(out, 8, "pmod", std::string(b.pmod_name) + "'s pins 1-4, 7-10");
+    std::string what = u.led ? (u.sw || u.btn ? std::string(u.sw ? "the switches" : "the buttons") + " on the LEDs; the leftmost blinks once a second while its " + (u.sw ? "switch" : "button") + " is on"
+                                               : "the leftmost LED blinks once a second")
+                             : "a second's beat";
+    if (u.seg) what += "; the seconds in hex on the display";
+    if (u.uart) what += "; the UART's input echoed";
+    if (u.vga) what += "; colour bars on VGA";
+    std::string s = "// " + name + ": " + what + ".\n`timescale 1ns / 1ps\nmodule top #(\n";
+    s += sv ? "    parameter int unsigned HALF = " : "    parameter HALF = ";
+    const long half = b.mhz * 500'000L;
+    std::string h = std::to_string(half);
+    if (sv)
+        for (int at = static_cast<int>(h.size()) - 3; at > 0; at -= 3) h.insert(static_cast<size_t>(at), "_");
+    s += h + "  // clock cycles to half a second at " + std::to_string(b.mhz) + " MHz\n) (\n";
+    for (size_t i = 0; i < ports.size(); ++i) s += "    " + ports[i].decl + (i + 1 < ports.size() ? "," : "") + (ports[i].comment.empty() ? "" : "  // " + ports[i].comment) + "\n";
+    s += ");\n";
+    const std::string zero = sv ? "'0" : "0", reg_kw = sv ? "logic" : "reg", ff = sv ? "always_ff @(posedge clk)" : "always @(posedge clk)";
+    s += "    " + reg_kw + " [31:0] count = " + zero + ";\n    " + reg_kw + "        beat = 1'b0;\n";
+    const bool secs = u.seg || u.pmod;
+    if (secs) s += "    " + reg_kw + (u.seg ? " [15:0]" : " [7:0] ") + " seconds = " + zero + ";\n";
+    s += "\n    " + ff + " begin\n        if (count == HALF - 1) begin\n            count <= " + zero + ";\n            beat  <= ~beat;\n";
+    if (secs) s += "            if (beat) seconds <= seconds + 1;\n";
+    s += "        end else begin\n            count <= count + 1;\n        end\n    end\n";
+    if (u.led) {
+        const size_t L = b.led.size();
+        // (the inputs: the switches, the buttons laid over them; else the buttons)
+        size_t W = 0;
+        std::string src;
+        if (u.sw && u.btn) {
+            W = b.sw.size();
+            s += "\n    wire " + range(W) + " in = sw ^ " + (W > b.btn.size() ? "{" + std::to_string(W - b.btn.size()) + "'b0, btn}" : std::string("btn")) + ";  // (a button held flips its switch's LED)\n";
+            src = "in";
+        } else if (u.sw || u.btn) {
+            W = u.sw ? b.sw.size() : b.btn.size();
+            src = u.sw ? "sw" : "btn";
+        }
+        auto bits = [&](size_t hi) { return hi == 0 ? src + "[0]" : src + "[" + std::to_string(hi) + ":0]"; };
+        std::string rhs;
+        if (W >= L) rhs = "{beat & " + src + "[" + std::to_string(L - 1) + "], " + bits(L - 2) + "}";
+        else if (W == 0) rhs = "{beat, " + std::to_string(L - 1) + "'b0}";
+        else rhs = "{beat, " + (L - 1 > W ? std::to_string(L - 1 - W) + "'b0, " : std::string()) + bits(W - 1) + "}";
+        if (L == 1) rhs = W ? "beat & " + src + "[0]" : "beat";
+        s += "\n    assign led = " + rhs + ";\n";
+    }
+    if (u.seg) {
+        const size_t N = b.an.size();
+        s += "\n    // The display: a digit at a time, each lit for 2^18 cycles, the seconds' four hex digits on the right.\n";
+        s += "    " + reg_kw + " [19:0] scan = " + zero + ";\n    " + ff + " scan <= scan + 1;\n";
+        s += "    wire [1:0] digit = scan[19:18];\n";
+        s += "    wire [3:0] nibble = seconds[digit * 4 +: 4];\n";
+        s += "    " + std::string(sv ? "always_comb begin" : "always @* begin") + "\n        case (nibble)\n";
+        static const char* const kSegs[16] = {"1000000", "1111001", "0100100", "0110000", "0011001", "0010010", "0000010", "1111000",
+                                              "0000000", "0010000", "0001000", "0000011", "1000110", "0100001", "0000110", "0001110"};
+        // (seg is a reg in Verilog-2001: written in an always block)
+        for (int i = 0; i < 16; ++i) s += "            4'h" + std::string(1, "0123456789ABCDEF"[i]) + ": seg = 7'b" + kSegs[i] + ";\n";
+        s += "            default: seg = 7'b1111111;\n        endcase\n    end\n";
+        s += "    assign dp = 1'b1;\n";
+        s += "    assign an = ~(" + std::to_string(N) + "'b1 << digit);\n";
+    }
+    if (u.uart) s += "\n    assign uart_tx = uart_rx;  // (what comes in goes back out)\n";
+    if (u.vga) {
+        s += "\n    // VGA, 640x480 at 60 Hz: a pixel every fourth cycle (25 MHz), 800 by 525 in all; the syncs low.\n";
+        s += "    " + reg_kw + " [1:0] tick = " + zero + ";\n    " + reg_kw + " [9:0] hx = " + zero + ", vy = " + zero + ";\n";
+        s += "    " + ff + " begin\n        tick <= tick + 1;\n        if (tick == 2'd3) begin\n            if (hx == 10'd799) begin\n                hx <= " + zero +
+             ";\n                vy <= vy == 10'd524 ? 10'd0 : vy + 1;\n            end else begin\n                hx <= hx + 1;\n            end\n        end\n    end\n";
+        s += "    wire shown = hx < 10'd640 && vy < 10'd480;\n";
+        s += "    assign vga_hs = !(hx >= 10'd656 && hx < 10'd752);\n    assign vga_vs = !(vy >= 10'd490 && vy < 10'd492);\n";
+        s += "    assign vga_r = shown && hx[8] ? 4'hF : 4'h0;  // (bars 64 pixels wide: the colours in turn)\n";
+        s += "    assign vga_g = shown && hx[7] ? 4'hF : 4'h0;\n    assign vga_b = shown && hx[6] ? 4'hF : 4'h0;\n";
+    }
+    if (u.pmod) s += "\n    assign pmod = seconds[7:0];\n";
+    s += "endmodule\n";
+    return s;
+}
+
+// Its testbench: a short HALF; the inputs set, the LEDs and the UART's echo
+// checked, and the beat turning over after HALF cycles.
+std::string fpga_tb(const FpgaBoard& b, const FpgaUse& u) {
+    auto range = [](size_t n) { return n > 1 ? "[" + std::to_string(n - 1) + ":0] " : std::string(); };
+    std::string s = "// The top's test: ";
+    s += u.led ? std::string(u.sw || u.btn ? "the inputs reach the LEDs, and " : "") + "the beat turns over\n// every HALF cycles (a short half here, to be quick)" : "it runs (a short half here, to be quick)";
+    s += u.uart ? "; the UART's input comes back.\n" : ".\n";
+    s += "`timescale 1ns / 1ps\nmodule top_tb;\n    logic        clk = 1'b0;\n";
+    std::string conns = ".clk(clk)";
+    auto sig = [&](size_t n, const std::string& port, const std::string& init = {}) {
+        s += "    logic " + range(n) + port + (init.empty() ? "" : " = " + init) + ";\n";
+        conns += ", ." + port + "(" + port + ")";
+    };
+    // (the inputs' pattern: the top bit on, for the beat's LED; the rest the Basys 3's 9234's)
+    auto pattern = [](size_t n) { return std::to_string(n) + "'h" + [&] {
+                                             char x[16];
+                                             std::snprintf(x, sizeof x, "%x", static_cast<unsigned>((0x9234u & ((1u << n) - 1)) | (1u << (n - 1))));
+                                             return std::string(x);
+                                         }(); };
+    if (u.sw) sig(b.sw.size(), "sw", std::to_string(b.sw.size()) + "'h0");
+    if (u.btn) sig(b.btn.size(), "btn", std::to_string(b.btn.size()) + "'h0");
+    if (u.led) sig(b.led.size(), "led");
+    if (u.seg) sig(7, "seg"), sig(1, "dp"), sig(b.an.size(), "an");
+    if (u.uart) sig(1, "uart_rx", "1'b1"), sig(1, "uart_tx");
+    if (u.vga) sig(4, "vga_r"), sig(4, "vga_g"), sig(4, "vga_b"), sig(1, "vga_hs"), sig(1, "vga_vs");
+    if (u.pmod) sig(8, "pmod");
+    s += "\n    top #(.HALF(4)) dut (" + conns + ");\n\n    always #5 clk = ~clk;\n\n    initial begin\n";
+    const size_t L = u.led ? b.led.size() : 0;
+    const std::string src = u.sw ? "sw" : u.btn ? "btn" : "";
+    const size_t W = u.sw ? b.sw.size() : u.btn ? b.btn.size() : 0;
+    if (!src.empty()) s += "        " + src + " = " + pattern(W) + ";" + (W >= L && L ? "  // (the leftmost on: its LED the beat)" : "") + "\n";
+    if (u.uart) s += "        uart_rx = 1'b0;\n";
+    s += "        @(posedge clk);\n        #1;\n";
+    if (L > 1) {
+        const size_t n = std::min(W, L - 1);
+        const std::string lo = "led[" + std::to_string(L - 2) + ":0]";
+        if (n) s += "        if (led[" + std::to_string(n - 1) + ":0] !== " + src + "[" + std::to_string(n - 1) + ":0]) $fatal(1, \"led %h, not the inputs %h\", led, " + src + ");\n";
+        if (n < L - 1) s += "        if (" + lo + " >> " + std::to_string(n) + " !== 0) $fatal(1, \"led %h: those with no input on\", led);\n";
+    }
+    if (L) s += "        if (led[" + std::to_string(L - 1) + "] !== 1'b0) $fatal(1, \"the beat started on\");\n";
+    if (u.uart) s += "        if (uart_tx !== 1'b0) $fatal(1, \"the UART's input did not come back\");\n";
+    if (L) {
+        s += "        repeat (4) @(posedge clk);\n        #1;\n";
+        s += "        if (led[" + std::to_string(L - 1) + "] !== 1'b1) $fatal(1, \"the beat did not turn over after HALF cycles\");\n";
+    }
+    s += "        $display(\"PASS\");\n        $finish;\n    end\nendmodule\n";
+    return s;
+}
 
 // A design with no board: RTL, its testbench, and a simulator (no Vivado).
 ProjectPlan verilog_plan(const ProjectValues& values) {
@@ -1023,6 +1262,9 @@ endmodule
     if (icarus)
         m += "test:\n\tmkdir -p build\n\tiverilog " + std::string(sv ? "-g2012" : "-g2005") + " -Wall -s counter_tb -o build/counter_tb $(RTL) $(TB)\n\tvvp -n build/counter_tb" +
              (sv ? "" : " | tee build/sim.log && ! grep -q '^\\(ERROR\\|FAIL\\)' build/sim.log") + "\n\n";
+    else if (sim == "Vivado xsim")  // (in build/, so xsim's own files are there: the sources from it)
+        m += "test:\n\tmkdir -p build\n\tcd build && xvlog --nolog" + std::string(sv ? " --sv" : "") + " $(addprefix ../,$(RTL) $(TB)) && xelab --nolog -debug typical counter_tb -s counter_tb && xsim --nolog counter_tb -R" +
+             (sv ? "" : " | tee sim.log && ! grep -q '^\\(ERROR\\|FAIL\\)' sim.log") + "\n\n";
     else
         m += "test:\n\tmkdir -p build\n\tverilator --binary -j 0 -Wno-fatal" + std::string(waves ? " --trace" : "") + " --top-module counter_tb --Mdir build/obj -o counter_tb $(RTL) $(TB)\n\tbuild/obj/counter_tb" +
              (sv ? "" : " | tee build/sim.log && ! grep -q '^\\(ERROR\\|FAIL\\)' build/sim.log") + "\n\n";
@@ -1045,66 +1287,19 @@ ProjectPlan fpga_plan(const ProjectValues& values) {
     const std::string name = v["name"];
     const bool sv = v["hdl"] != "Verilog";
     const std::string ext = sv ? ".sv" : ".v", sim = v["sim"];
-    if (sv) {
-        p.files.push_back({"src/top.sv", filled(R"(// @NAME@: the switches on the LEDs; the leftmost blinks once a second while its switch is on.
-`timescale 1ns / 1ps
-module top #(
-    parameter int unsigned HALF = 50_000_000  // clock cycles to half a second at 100 MHz
-) (
-    input  logic        clk,  // 100 MHz
-    input  logic [15:0] sw,
-    output logic [15:0] led
-);
-    logic [31:0] count = '0;
-    logic        beat = 1'b0;
-
-    always_ff @(posedge clk) begin
-        if (count == HALF - 1) begin
-            count <= '0;
-            beat  <= ~beat;
-        end else begin
-            count <= count + 1;
-        end
-    end
-
-    assign led = {beat & sw[15], sw[14:0]};
-endmodule
-)",
-                                                {{"NAME", name}})});
-    } else {
-        p.files.push_back({"src/top.v", filled(R"(// @NAME@: the switches on the LEDs; the leftmost blinks once a second while its switch is on.
-`timescale 1ns / 1ps
-module top #(
-    parameter HALF = 50000000  // clock cycles to half a second at 100 MHz
-) (
-    input  wire        clk,  // 100 MHz
-    input  wire [15:0] sw,
-    output wire [15:0] led
-);
-    reg [31:0] count = 0;
-    reg        beat = 1'b0;
-
-    always @(posedge clk) begin
-        if (count == HALF - 1) begin
-            count <= 0;
-            beat  <= ~beat;
-        end else begin
-            count <= count + 1;
-        end
-    end
-
-    assign led = {beat & sw[15], sw[14:0]};
-endmodule
-)",
-                                               {{"NAME", name}})});
-    }
+    const FpgaBoard& b = *fpga_board(v["board"]);
+    const FpgaUse u = fpga_use(b, [&](const std::string& k) { return v[k] != "false"; });
+    const std::string xdc = "constraints/" + std::string(b.file) + ".xdc";
+    p.files.push_back({"src/top" + ext, fpga_top(b, u, sv, name)});
     p.open = "src/top" + ext;
-    p.files.push_back({"constraints/basys3.xdc", std::string(kBasys3Xdc)});
+    p.files.push_back({xdc, fpga_xdc(b, u)});
     p.files.push_back({"build.tcl", filled(R"(# @NAME@: from the sources to a bitstream, in Vivado's non-project mode (make bit).
-set part xc7a35tcpg236-1
+set part @PART@
 file mkdir build
 @READ@ [glob src/*@EXT@]
-read_xdc constraints/basys3.xdc
+# (IP made in Vivado's catalog, kept as sources: ip/NAME/NAME.xci)
+foreach xci [glob -nocomplain ip/*.xci ip/*/*.xci] { read_ip $xci }
+read_xdc @XDC@
 synth_design -top top -part $part
 opt_design
 place_design
@@ -1113,40 +1308,13 @@ report_timing_summary -file build/timing.rpt
 report_utilization -file build/utilization.rpt
 write_bitstream -force build/top.bit
 )",
-                                           {{"NAME", name}, {"READ", sv ? "read_verilog -sv" : "read_verilog"}, {"EXT", ext}})});
-    if (sim != "None") {
-        p.files.push_back({"tb/top_tb.sv", filled(R"(// The top's test: the switches reach the LEDs, and the beat turns over
-// every HALF cycles (a short half here, to be quick).
-`timescale 1ns / 1ps
-module top_tb;
-    logic        clk = 1'b0;
-    logic [15:0] sw = 16'h0000;
-    logic [15:0] led;
-
-    top #(.HALF(4)) dut (.clk(clk), .sw(sw), .led(led));
-
-    always #5 clk = ~clk;
-
-    initial begin
-        sw = 16'h9234;  // (the leftmost on: its LED the beat)
-        @(posedge clk);
-        #1;
-        if (led[14:0] !== sw[14:0]) $fatal(1, "led %h, not the switches %h", led[14:0], sw[14:0]);
-        if (led[15] !== 1'b0) $fatal(1, "the beat started on");
-        repeat (4) @(posedge clk);
-        #1;
-        if (led[15] !== 1'b1) $fatal(1, "the beat did not turn over after HALF cycles");
-        $display("PASS");
-        $finish;
-    end
-endmodule
-)",
-                                                  {})});
-    }
+                                           {{"NAME", name}, {"PART", b.part}, {"READ", sv ? "read_verilog -sv" : "read_verilog"}, {"EXT", ext}, {"XDC", xdc}})});
+    if (sim != "None") p.files.push_back({"tb/top_tb.sv", fpga_tb(b, u)});
     std::string m = "# make bit: the bitstream (Vivado); make test: the testbench; make lint: Verilator's lint.\nVIVADO ?= vivado\nSRC := $(wildcard src/*" + ext + ")\n\n";
-    m += "bit: build/top.bit\n\nbuild/top.bit: build.tcl constraints/basys3.xdc $(SRC)\n\tmkdir -p build\n\t$(VIVADO) -mode batch -nojournal -log build/vivado.log -source build.tcl\n\n";
+    m += "bit: build/top.bit\n\nbuild/top.bit: build.tcl " + xdc + " $(SRC)\n\tmkdir -p build\n\t$(VIVADO) -mode batch -nojournal -log build/vivado.log -source build.tcl\n\n";
     if (sim == "Icarus Verilog") m += "test:\n\tmkdir -p build\n\tiverilog -g2012 -s top_tb -o build/top_tb $(SRC) tb/top_tb.sv\n\tvvp -n build/top_tb\n\n";
     else if (sim == "Verilator") m += "test:\n\tverilator --binary -Wno-fatal --top-module top_tb --Mdir build/obj -o top_tb $(SRC) tb/top_tb.sv\n\tbuild/obj/top_tb\n\n";
+    else if (sim == "Vivado xsim") m += "test:\n\tmkdir -p build\n\tcd build && xvlog --nolog --sv $(addprefix ../,$(SRC)) ../tb/top_tb.sv && xelab --nolog -debug typical top_tb -s top_tb && xsim --nolog top_tb -R\n\n";
     if (v.on("lint")) m += "# (PROCASSINIT off: a register's value on its declaration is the FPGA's at power-up, as Vivado takes it.)\nlint:\n\tverilator --lint-only -Wall -Wno-PROCASSINIT --top-module top $(SRC)\n\n";
     m += "clean:\n\trm -rf build .Xil\n\n.PHONY: bit" + std::string(sim != "None" ? " test" : "") + (v.on("lint") ? " lint" : "") + " clean\n";
     p.files.push_back({"Makefile", m});
@@ -1155,17 +1323,17 @@ endmodule
     p.files.push_back({".blit/run.json", filled(R"({ "configurations": [
   { "name": "@NAME@", "program": "build/top.bit",
     "board": {
-      "chip": "xc7a35tcpg236-1",
+      "chip": "@PART@",
       "bitstream": "build/top.bit",
-      "flash": { "tool": "openfpgaloader", "board": "basys3" } } }
+      "flash": { "tool": "openfpgaloader", "board": "@OFL@" } } }
 ] }
 )",
-                                                {{"NAME", name}})});
+                                                {{"NAME", name}, {"PART", b.part}, {"OFL", b.ofl}})});
     if (v.on("git")) p.files.push_back({".gitignore", "build/\n.Xil/\n*.jou\n*.log\n*.str\n"});
     if (v.on("readme"))
-        p.files.push_back({"README.md", "# " + name + "\n\nFor the Basys 3 (xc7a35tcpg236-1).\n\n```sh\nmake bit    # build/top.bit, with Vivado\n" +
+        p.files.push_back({"README.md", "# " + name + "\n\nFor the " + b.name + " (" + b.part + ").\n\n```sh\nmake bit    # build/top.bit, with Vivado\n" +
                                              std::string(sim != "None" ? "make test   # the testbench\n" : "") + (v.on("lint") ? "make lint   # Verilator's lint\n" : "") +
-                                             "openFPGALoader -b basys3 build/top.bit\n```\n"});
+                                             "openFPGALoader -b " + b.ofl + " build/top.bit\n```\n"});
     return p;
 }
 
@@ -1524,20 +1692,28 @@ const std::vector<ProjectKind>& project_kinds() {
                      },
                      python_plan});
         k.push_back({"Verilog",
-                     "RTL and a testbench, Icarus or Verilator",
+                     "RTL and a testbench, Icarus, Verilator or xsim",
                      {
                          choice("hdl", "Language", {"SystemVerilog", "Verilog"}),
-                         choice("sim", "Simulator", {"Icarus Verilog", "Verilator"}),
+                         choice("sim", "Simulator", {"Icarus Verilog", "Verilator", "Vivado xsim"}),
                          flag("waves", "Waves (VCD, opened when it ends)", true),
                          flag("lint", "Verilator lint (make lint)", true),
                          flag("readme", "README.md", true),
                      },
                      verilog_plan});
         k.push_back({"FPGA",
-                     "Basys 3, Vivado; a testbench",
+                     "a Digilent board, Vivado; a testbench",
                      {
+                         choice("board", "Board", board_names()),
+                         flag("p_sw", "Switches", true, {"board", board_names([](const FpgaBoard& b) { return !b.sw.empty(); })}),
+                         flag("p_led", "LEDs", true),
+                         flag("p_btn", "Buttons", false),
+                         flag("p_seg", "7-segment display", false, {"board", board_names([](const FpgaBoard& b) { return !b.seg.empty(); })}),
+                         flag("p_uart", "UART (echoed)", false, {"board", board_names([](const FpgaBoard& b) { return b.uart_rx != nullptr; })}),
+                         flag("p_vga", "VGA (colour bars)", false, {"board", board_names([](const FpgaBoard& b) { return !b.vga_r.empty(); })}),
+                         flag("p_pmod", "A Pmod port (the seconds)", false),
                          choice("hdl", "Language", {"SystemVerilog", "Verilog"}),
-                         choice("sim", "Testbench", {"Icarus Verilog", "Verilator", "None"}),
+                         choice("sim", "Testbench", {"Icarus Verilog", "Verilator", "Vivado xsim", "None"}),
                          flag("lint", "Verilator lint (make lint)", true),
                          flag("readme", "README.md", true),
                      },

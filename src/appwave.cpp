@@ -10,8 +10,11 @@
 #include <algorithm>
 
 #include "app.hpp"
+#include "hdlindex.hpp"
 #include "remote.hpp"
+#include "wave.hpp"
 #include "wavetabs.hpp"
+#include "waveview.hpp"
 
 namespace blit {
 
@@ -46,6 +49,35 @@ struct App::Waves final : WaveTabs::Host {
             if (d && d->wave && i >= 0) answer(*d->wave, i);
         });
         if (!swatches.empty()) app.find_swatches(swatches);
+    }
+    // A signal's names for its values from the design's sources (the HDL
+    // index, as the path map has it): its enum type's, or the localparams a
+    // case on it is written with.
+    std::map<std::string, std::shared_ptr<const WaveEnum>> source_names(const Wave& w) override {
+        std::map<std::string, std::shared_ptr<const WaveEnum>> out;
+        if (w.vars.empty() || w.samples || !app.pane_ || !app.pane_->doc) return out;
+        const std::shared_ptr<const HdlIndex> ix = app.hdl_index_now();
+        if (!ix || ix->modules.empty()) return out;
+        std::map<std::pair<const HdlModule*, std::string>, std::shared_ptr<const WaveEnum>> made;
+        for (u32 var = 0; var < w.vars.size(); ++var) {
+            const WaveVar& wv = w.vars[var];
+            if (wv.width < 2 || wv.width > 64 || w.lanes[wv.lane].kind() != LaneKind::kBits) continue;
+            const std::string path = w.path(var);
+            std::string signal;
+            const HdlModule* m = hdl_path_signal(*ix, path, &signal);
+            if (!m) continue;
+            auto& e = made[{m, signal}];
+            if (!e) {
+                HdlEnum names;
+                if (!hdl_signal_names(*ix, *m, signal, &names)) continue;
+                auto we = std::make_shared<WaveEnum>();
+                we->names = std::move(names);
+                std::ranges::sort(we->names, {}, &std::pair<u64, std::string>::first);
+                e = std::move(we);
+            }
+            out.emplace(path, e);
+        }
+        return out;
     }
     void ask_text(u64 doc, const std::string& title, const std::string& typed, std::function<void(WaveView&, const std::string&)> answer) override {
         app.find_choose(kFindInput, title, typed, [this, doc, answer = std::move(answer)](const std::string& s) {

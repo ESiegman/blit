@@ -29,6 +29,10 @@ struct HdlHierRow {
     bool open = false;
     bool leaf = false;         // known to have nothing under it
     bool tried = false;        // (a top: its level asked for as the box opened)
+    // Its parameters' values (the instance's where it sets them, else its
+    // module's defaults), by name, and as shown: #(.W(16), N=4).
+    std::map<std::string, std::string> values;
+    std::string params;
 };
 
 struct App::HdlUi {
@@ -92,6 +96,8 @@ FileListIo local_io() {
 bool is_file_list_path(std::string_view path) { return path.ends_with(".f") || path.ends_with("/verible.filelist") || path == "verible.filelist"; }
 
 void App::hdl_list_check(const std::string& path) {
+    if (path.ends_with(".sv") || path.ends_with(".v")) return hdl_source_check(path);  // (a source: apphdlcheck.cpp)
+    if (path.ends_with(".xdc") || path.ends_with(".sdc") || path.ends_with(".pcf")) return pins_saved(path);  // (constraints: the pins' checks, apppins.cpp)
     if (!is_file_list_path(path)) return;
     if (!hdl_) hdl_ = std::make_shared<HdlUi>();
     const std::string full = full_path(path);
@@ -477,7 +483,31 @@ std::string hier_text(const HdlHierRow& r) {
     t += r.open ? "\xE2\x96\xBE " : r.leaf ? "  " : "\xE2\x96\xB8 ";  // ▾ open, ▸ not yet
     t += r.name;
     if (!r.module.empty() && r.module != r.name) t += " : " + r.module;
+    if (!r.params.empty()) t += " " + r.params;
     return t;
+}
+
+// A row's parameters from the index: its instance in the module of the
+// nearest row above it that is a module's (`outer`: that row), worked out
+// from that row's values.
+void row_params(const HdlIndex& ix, const HdlHierRow* outer, HdlHierRow* r) {
+    const auto m = ix.modules.find(r->module);
+    if (m == ix.modules.end() || m->second.params.empty()) return;
+    const HdlInstance* in = nullptr;
+    if (outer)
+        if (const auto om = ix.modules.find(outer->module); om != ix.modules.end()) {
+            std::string name = r->name.substr(r->name.rfind('.') == std::string::npos ? 0 : r->name.rfind('.') + 1);
+            if (const size_t b = name.find('['); b != std::string::npos) name.resize(b);
+            for (const HdlInstance& x : om->second.instances)
+                if (x.name == name) in = &x;
+        }
+    const std::vector<HdlParamValue> values = hdl_param_values(m->second, in, outer ? outer->values : std::map<std::string, std::string>{});
+    std::string shown;
+    for (const HdlParamValue& v : values) {
+        r->values[v.name] = v.value;
+        shown += (shown.empty() ? "" : ", ") + (v.given ? "." + v.name + "(" + v.value + ")" : v.name + "=" + v.value);
+    }
+    if (!shown.empty()) r->params = "#(" + shown + ")";
 }
 
 // The level under a row, from the index: its module's instances (in their generate blocks).
@@ -494,6 +524,7 @@ std::vector<HdlHierRow> index_level(const HdlIndex& ix, const HdlHierRow& r) {
         c.at = in.at;
         const auto sub = ix.modules.find(in.module);
         c.leaf = sub == ix.modules.end() || sub->second.instances.empty() || in.module == r.module;
+        row_params(ix, &r, &c);
         out.push_back(std::move(c));
     }
     return out;
@@ -553,6 +584,7 @@ void App::hdl_hierarchy() {
         HdlUi::Row r;
         r.name = r.module = r.path = t;
         r.at = ix->modules.at(t).at;
+        row_params(*ix, nullptr, &r);
         h.rows.push_back(r);
         if (h.slang) continue;
         std::vector<HdlUi::Row> under = index_level(*ix, r);
@@ -598,6 +630,12 @@ bool App::hdl_hier_side(int index, bool right) {
         if (at >= hh.rows.size()) return;
         hh.rows[at].open = !under.empty();
         hh.rows[at].leaf = under.empty();
+        if (hh.rows_ix && hh.slang) {  // (slang-server's rows: their parameters from the index, by the module of the nearest row above that is one)
+            const HdlHierRow* outer = nullptr;
+            for (size_t k = at + 1; k-- > 0 && !outer;)
+                if (hh.rows_ix->modules.contains(hh.rows[k].module) && hh.rows[k].depth <= hh.rows[at].depth) outer = &hh.rows[k];
+            for (HdlHierRow& c : under) row_params(*hh.rows_ix, outer, &c);
+        }
         hh.rows.insert(hh.rows.begin() + static_cast<std::ptrdiff_t>(at + 1), under.begin(), under.end());
         if (find_open_) find_set_rows(hdl_hier_texts(), at);
     };

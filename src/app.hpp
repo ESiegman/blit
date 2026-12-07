@@ -53,6 +53,9 @@ struct ComputeModel;
 struct HistoryEntry;  // history.hpp
 struct FileList;
 struct HdlIndex;
+struct HdlModule;
+struct HdlPlace;
+struct PinCell;
 struct SchView;
 struct TclEvent;
 struct MatlabSaid;  // (matlabsession.hpp)
@@ -641,6 +644,30 @@ private:
     Doc* sv_tab(const std::string& title, u8 kind);
     std::string sv_dump();
     bool sv_busy() const;
+    // A Verilog source checked as it is opened and saved (apphdlcheck.cpp):
+    // blit's own checks (latches, = and <= in the wrong blocks), the
+    // design's instances against their modules' ports, and Verilator's (or
+    // verible's) lint on a worker; instances made and their ports connected.
+    struct HdlCheckUi;
+    std::shared_ptr<HdlCheckUi> hdlcheck_;
+    void hdl_source_check(const std::string& path);
+    void hdl_lint_done();  // (Wake::kHdlLint)
+    bool hdl_lint_busy() const;
+    void hdl_insert_instance();
+    void hdl_connect_ports(bool all);
+    // (appfpgagen.cpp) mark_debug and an ILA from the source; testbenches
+    // written, marked in the gutter and run.
+    void hdl_mark_debug();
+    void hdl_ila_setup();
+    void hdl_testbench();
+    void hdl_run_testbench(const std::string& which = {});
+    const std::vector<std::pair<u32, std::string>>& hdl_benches(const Doc& d);
+    bool hdl_bench_at(const Doc& d, u64 line, std::string* name = nullptr);
+    void fpga_clock_wizard();
+    void fpga_ip_regenerate();
+    void fpga_import_xpr();
+    struct FpgaGenUi;
+    std::shared_ptr<FpgaGenUi> fpgagen_;
     // The path map between the sources and the waves (apphdlwave.cpp): a
     // signal of the source added to a wave tab, its drivers and loads, the
     // values at the wave cursor after the source's lines.
@@ -3875,11 +3902,21 @@ private:
     void tcl_end();
     bool tcl_busy() const;
     std::string tcl_dump() const;
+    bool tcl_warm(const std::string& dir, const std::string& command, std::vector<std::string>* path_before, std::vector<std::string>* env);
+    void tcl_warm_take();
     // The Pins tab (apppins.cpp, pins.hpp): the top's ports and what the
     // constraint files set for them, the checks, the package's balls.
     struct PinsUi;
     std::shared_ptr<PinsUi> pinsui_;
     void pins_show();
+    bool pins_prepare(std::string* why);
+    void pins_saved(const std::string& path);  // (a constraint file opened or saved: the checks again)
+    // An XDC file's names and the RTL (apppins.cpp): the top's port at an
+    // offset (its hover's lines, its place), gd to it, its completions.
+    const HdlModule* xdc_top(std::shared_ptr<const HdlIndex>* keep);
+    bool xdc_port_info(u64 off, std::vector<std::string>* lines, HdlPlace* at);
+    bool xdc_goto_port(bool say);
+    void xdc_items(std::vector<CompletionItem>* out);
     void pins_read_all();
     void pins_fill(i64 line);
     bool pins_ball_here(u32* row, u32* col);
@@ -3887,11 +3924,21 @@ private:
     bool pins_doc(const Doc& d) const;
     void pins_assign_here(std::string pin);  // (by value: the package it names is read again inside)
     bool pins_key(const SDL_KeyboardEvent& k);
+    bool pins_mouse_up();  // (a port's row dragged onto a ball or a board's element)
+    const PinCell* pins_cell_at(u64 off);
     void pins_from_vivado();
     void pins_fetch(const std::string& part);  // a 7-series part's pins from prjxray-db
     bool pins_busy() const;
     std::string pintab_dump();
     bool tcl_vivado();  // (apptcl.cpp) Vivado's Tcl session, started if it is not running: false if it could not be
+    bool tcl_vivado_running() const;  // (apptcl.cpp) a Vivado session runs here
+    // Vivado's messages (appfpgamsg.cpp): explained, and hidden by the project's rules.
+    u32 fpga_hide(std::vector<BuildProblem>* found);
+    const BuildProblem* fpga_problem_here();
+    void fpga_explain(bool all);
+    void fpga_hide_picked();
+    void fpga_rules_tcl();
+    u64 fpga_msg_tab_ = 0;
     // The ILA tab (appila.cpp, ila.hpp): an ILA in the FPGA on the board,
     // through Vivado's Tcl session: its probes' trigger, arm and capture.
     struct IlaUi;

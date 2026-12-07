@@ -154,6 +154,7 @@ u64 App::term_open(const std::string& dir_given, const std::string& command, con
     s.shell_dir = cache_dir() + "/shell";
     s.env = command.empty() && !console ? term_env(s.dir) : project_env(s.dir, 0).vars;  // (as it has come: asked now if it has not been, for the next)
     if (!command.empty() && !is_remote(s.dir)) s.path_after = known_tool_dirs();  // (a task's, a run's: the programs blit finds by itself found by it too)
+    if (!command.empty() && !console) tcl_warm(s.dir, command, &s.path_before, &s.env);  // (a Vivado build in the Tcl console's session: apptcl.cpp)
     // A shell in a project with a venv: activated once its own files have
     // been read (blit's shell integration, at its first prompt), as
     // `source .venv/bin/activate` would (python.activate).

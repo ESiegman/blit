@@ -27,12 +27,12 @@ namespace blit {
 
 // What the session says, a piece at a time.
 struct TclEvent {
-    enum Kind : u8 { kText, kAnswer, kEnded } kind = kText;
-    u64 id = 0;            // kAnswer: the command's (as send() gave it)
+    enum Kind : u8 { kText, kAnswer, kEnded, kLine } kind = kText;
+    u64 id = 0;            // kAnswer, kLine: the command's (as send() gave it)
     bool ok = false;       // kAnswer: it ran with no error
     std::string output;    // kAnswer: what it printed while it ran
     std::string result;    // kAnswer: what it came to (or its error's message)
-    std::string text;      // kText: a line said between commands; kEnded: why, if it was not asked to
+    std::string text;      // kText: a line said between commands; kEnded: why, if it was not asked to; kLine: a line the command printed, as it came (its output has it too)
 };
 
 // The framing, apart from the program: a command as the Tcl text sent for

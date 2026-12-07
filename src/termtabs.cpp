@@ -939,11 +939,14 @@ std::shared_ptr<TermView> TermTabs::open(const Start& s, std::string* why) {
     // (The project's variables exported on its line, after the login
     // shell's files: a PATH they set is under the project's.)
     if (!command.empty()) {
-        std::string after;
+        std::string after, before;
         const char* shell = std::getenv("SHELL");
-        if (!(shell && std::string_view(shell).ends_with("fish")))  // (a POSIX shell's line: fish's PATH is a list)
+        if (!(shell && std::string_view(shell).ends_with("fish"))) {  // (a POSIX shell's line: fish's PATH is a list)
             for (const std::string& d : s.path_after) after += ":" + sh_word(d);
-        argv = {"/bin/sh", "-c", lang + "exec \"${SHELL:-/bin/sh}\" -lc \"$1\"", "sh", project_env_exports(s.env) + (after.empty() ? std::string() : "export PATH=\"$PATH\"" + after + "; ") + command};
+            for (const std::string& d : s.path_before) before += sh_word(d) + ":";
+        }
+        argv = {"/bin/sh", "-c", lang + "exec \"${SHELL:-/bin/sh}\" -lc \"$1\"", "sh",
+                project_env_exports(s.env) + (after.empty() && before.empty() ? std::string() : "export PATH=" + before + "\"$PATH\"" + after + "; ") + command};
     }
     // A follow-file tab's: tail, from the byte given, else from a line's start
     // in the file's last 64 KB (sh says which, first); the terminal's \n

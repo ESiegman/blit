@@ -180,6 +180,7 @@ public:
 
     // What runs report.
     void build_found(u64 doc, std::vector<BuildProblem> found);
+    void build_hidden(u64 doc, u32 more);  // (problems of the run the project's rules hide: counted on its heading)
     void build_crashes(u64 doc, const std::string& title, std::vector<BuildProblem> found);
     void build_outcome(u64 doc, std::vector<BuildScan::TestResult> results, const BuildScan::Outcome* outcome);
     // What an FPGA build came to, read once it has ended (its timing and

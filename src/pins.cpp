@@ -448,6 +448,7 @@ std::vector<PinProblem> pins_check(const std::string& top, const std::vector<Pin
             out.push_back({r.file, r.line, true, r.port.name + " has no pin"});
             continue;
         }
+        if (r.iostd.empty() && r.file.ends_with(".xdc")) out.push_back({r.file, r.line, true, r.port.name + " has no I/O standard (IOSTANDARD): write_bitstream stops"});
         if (const auto [it, fresh] = on.try_emplace(r.pin, &r); !fresh) out.push_back({r.file, r.line, false, it->second->port.name + " and " + r.port.name + " are both on " + r.pin});
         if (!package.empty()) {
             const auto p = by_pin.find(r.pin);

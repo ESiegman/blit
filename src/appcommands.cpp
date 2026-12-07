@@ -428,6 +428,17 @@ void App::commands_create() {
     own("Write the register map as a UVM package", {}, [this] { sv_regs_write(false); });
     own("Write the register map as a C header", {}, [this] { sv_regs_write(true); });
     own("Trace the X at the waves' cursor back", {}, [this] { sv_xtrace(); });
+    own("Insert an instance of a module\xE2\x80\xA6", {}, [this] { hdl_insert_instance(); });
+    own("Connect the instance's ports to same-named signals", {}, [this] { hdl_connect_ports(false); });
+    own("Add the instance's missing ports", {}, [this] { hdl_connect_ports(true); });
+    own("Go to the port's declaration in the RTL", {}, [this] { xdc_goto_port(true); });
+    own("Import a Vivado project (.xpr)\xE2\x80\xA6", {}, [this] { fpga_import_xpr(); });
+    own("Make a clock (MMCM)\xE2\x80\xA6", {}, [this] { fpga_clock_wizard(); });
+    own("Regenerate the IP (.xci)", {}, [this] { fpga_ip_regenerate(); });
+    own("Mark the signal for debug", {}, [this] { hdl_mark_debug(); });
+    own("Set up an ILA for the signals marked for debug\xE2\x80\xA6", {}, [this] { hdl_ila_setup(); });
+    own("Run this testbench", {}, [this] { hdl_run_testbench(); });
+    own("Write a testbench for a module\xE2\x80\xA6", {}, [this] { hdl_testbench(); });
     own("Go to page\xE2\x80\xA6", {}, [this] { pdf_page_ask(); });
     own("Show the CI runs", {}, [this] { ci_runs(); });
     own("Query this database in a buffer", {}, [this] { sql_buffer_open(); });
@@ -677,6 +688,10 @@ void App::commands_create() {
     own("Open the Tcl console\xE2\x80\xA6", {}, [this] { tcl_open(); });
     own("Send the lines to the Tcl console", {}, [this] { tcl_send_lines(); });
     own("End the Tcl session", {}, [this] { tcl_end(); });
+    own("Explain the Vivado message", {}, [this] { fpga_explain(false); });
+    own("Show Vivado's messages explained", {}, [this] { fpga_explain(true); });
+    own("Hide the picked Vivado message in the project", {}, [this] { fpga_hide_picked(); });
+    own("Write the hidden messages for Vivado (set_msg_config)", {}, [this] { fpga_rules_tcl(); });
     own("Compare benchmark results\xE2\x80\xA6", {}, [this] { bench_compare_pick(); });
     in_cells("Run all the cells", {}, [this] { nb_run_all(); });
     // A script's "# %%" cells (a notebook's, or any Python file's), as Jupyter's cell commands.

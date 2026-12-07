@@ -2448,6 +2448,7 @@ front):
 | `blit.serial.decoders()` | the names of the decoders given |
 | `blit.project.add(name, spec)`, `blit.project.remove(name)` | kinds of project for the New project tab; see [New projects](#new-projects) |
 | `blit.tests.add(name, spec)`, `blit.tests.remove(name)`, `blit.tests.runners()` | test runners for the Tests tab; see [HDL tests and formal runs](#hdl-tests-and-formal-runs) |
+| `blit.vivado.explain(id, says, why)`, `blit.vivado.messages()` | a Vivado message explained (or one of blit's said in your words), and those explained: `{["Synth 8-327"] = {says =, why =}}`; see [FPGA build results](#fpga-build-results) |
 | `blit.defer(ms, fn)`, `blit.every(ms, fn)`, `blit.schedule(fn)`, `blit.stop(id)` | timers |
 | `blit.system(argv, opts, on_exit)`, `blit.kill(id)` | a program in the background, on this machine, or with `host` (a host as `ssh://HOST/…` names it) on that one, by blit's agent there; opts: `cwd` (a folder here, or there; one that is not there is said), `stdin`, `env`, `stdout` and `stderr` (functions: output as it comes, a line at a time from a host), `timeout`; on_exit gets `code`, `stdout`, `stderr`. Without on_exit it is waited for and that is returned |
 | `blit.machine(opts)` | one look at this machine, or with `host` at another (by blit's agent there): `cpu` (percent of all its cores since the look before; the first look measures a tenth of a second), `cores` (each one's), `memory` and `swap` (`total`, `used`, and memory's `cached`, in bytes), `load` (1, 5 and 15 minutes), `procs` (how many), and `by_cpu` and `by_mem` (the `most` processes using most of each, 5 unless said: `pid`, `user`, `command`, `cpu`, `rss`) |
@@ -3657,6 +3658,94 @@ handed it (slang-server and verible find a list there themselves).
 A project with simulation configurations (`.blit/sim.json`) has the
 active configuration's lists as its file list instead (see
 [SystemVerilog verification](#systemverilog-verification)).
+
+**Checks of Verilog sources.** A `.sv` or `.v` file is checked as it is
+opened and each time it is saved, its problems in the Problems tab (and
+at their lines) under three headings:
+
+- **Checks** and the file's name: blit's own, of its `always` blocks. A
+  combinational block (`always @*`, `always @(*)`, `always @(a or b)`,
+  `always_comb`) that leaves a variable unassigned on some path keeps its
+  value there, a latch: said at the `if` with no `else` or the `case` with
+  no `default` that lets it through, unless the variable was given a value
+  before them. A blocking assignment (`=`) in a clocked block
+  (`always_ff`, `always @(posedge clk)`) and a non-blocking one (`<=`) in a
+  combinational block are said too; a variable the block declares itself
+  is left alone. `blit.opt.hdl.checks = false` turns them off.
+- **Instances' ports**: each instance of a module the design has, against
+  that module's ports as they are now: a port the instance leaves out
+  (one added to the module since, say), and one it connects that the
+  module has not got. An instance connected by position is only checked
+  for its count; one with `.*` for the ports it names. They are the
+  whole design's, looked at again whenever one of its sources is saved.
+- **Lint**: Verilator's `--lint-only -Wall` on the project's file list
+  (`-f`, in the list's folder), else on the file, with the modules beside
+  it found by `-y`; where Verilator is not installed, verible's
+  `verible-verilog-lint` on the file. It runs on a worker; a file saved
+  while it runs is linted once it ends. Each line is a problem with
+  Verilator's code (`UNUSEDSIGNAL`) or verible's rule.
+  `blit.opt.hdl.lint` is `"auto"` (the default: Verilator, else verible,
+  else none, quietly), `"verilator"` or `"verible"` (said when it is not
+  installed) or `"none"`.
+
+**Instances.** **Insert an instance of a module…** (`\ h v I`) lists the
+design's modules (the index the hierarchy is read from, with their ports)
+and writes the one chosen at the cursor's line (on it, when it is blank,
+indented as the line above; else after it): its parameters with their
+defaults by name (`.W(4)`), its name `u_MODULE` (with a number where the
+file has one already), and its ports by name, each connected to a signal
+of its own name, lined up. **Connect the instance's ports to same-named
+signals** (`\ h v C`), with the cursor in an instance, adds each port it
+leaves out that the module around it has a signal of the same name for
+(`.irq(irq)`), after its last connection, as that one is written (a line
+each, or on its line). **Add the instance's missing ports** (`\ h v M`)
+adds the others too, left open (`.irq()`): the fix for an Instances' ports
+problem.
+
+**Testbenches.** A module written with no ports (`module counter_tb;`,
+parameters allowed) in a file that has an `initial` block is a
+testbench: an open triangle in the gutter beside its `module` line runs
+it when clicked, as **Run this testbench** (`\ h v b`) does for the one
+the cursor is in. It is simulated in the Build tab's output terminal, in
+the working folder, with the design's sources: the file list's (and its
+include folders) where there is one, else the Verilog sources beside it
+and in the project's `rtl/`, `src/` and `hdl/`. `blit.opt.hdl.simulator`
+says by what: `"auto"` (the default: Icarus Verilog where it is
+installed, else Verilator, else Vivado's xsim), `"icarus"` (`iverilog
+-g2012 -s TB`, then `vvp`), `"verilator"` (`--binary`, its program run)
+or `"xsim"` (`xvlog`, `xelab -debug typical`, `xsim -R`). The run is a
+simulation: what it says is read for problems, and the dump it writes
+(`$dumpfile`) opens in a wave tab as it ends (see [Waves](#waves)).
+
+**Write a testbench for a module…** (`\ h v B`) lists the design's
+modules that have ports and writes `MODULE_tb` for the one chosen, in the
+project's `tb/` where it has one, else beside the module: its parameters
+as localparams (given to the instance), its ports as signals with their
+ranges as written, the instance by name, a clock input (`clk`, `clock`,
+`*_clk`) toggled every 5 ns, a reset (`rst*`, `reset*`; low when its name
+ends in `_n`) held for two clock edges then let go, its other inputs 0,
+its waves to `build/MODULE_tb.vcd`, and a place for its checks before
+`$finish`. It is added to the file list where there is one, and opened.
+
+**Clocks and IP.** **Make a clock (MMCM)…** (`\ h v k`) asks for the
+clock in and those wanted out, in MHz (`100 -> 25, 40`; up to seven out),
+and works out a 7-series MMCM's settings for them within the -1 speed
+grade's limits (the VCO 600 to 1200 MHz, the phase detector 10 to 450,
+the multiplier 2 to 64 in eighths, the first output's divider in eighths,
+the others' whole): those whose outputs come nearest, then with the
+fastest VCO. It writes them as a module of their own, `clk_mmcm.v` beside
+the file in front (an `MMCME2_BASE`, each output through a `BUFG`, and
+`locked`), its first line saying what each output gives (and what was
+asked where that differs), adds it to the file list, and puts an instance
+of it at the cursor, its clock in the module's clock input and a wire for
+each output named by its frequency (`clk_25mhz`). An FPGA project's
+`build.tcl` reads IP made in Vivado's catalog and kept as sources
+(`ip/NAME/NAME.xci`) with `read_ip`; **Regenerate the IP (.xci)** (`\ h v
+G`) makes the IP's output products again: the `.xci` in front, else every
+one under the working folder, read into an in-memory project for the part
+it names (else `build.tcl`'s), upgraded where it is an older Vivado's,
+generated and synthesized out of context, by `vivado -mode batch` in the
+output terminal (`.blit/ip.tcl`, the script, is left for a look).
 
 In init.lua a built-in server can be changed or switched off, and a server
 for any other language described. That language is named in
@@ -5592,6 +5681,35 @@ code -5)`). Whose output it is
 comes from the task's command (or the command make echoes), and from the
 tool's own first lines.
 
+A Vivado build (batch or Tcl mode, `synth_design` to `write_bitstream`)
+shows its stages the same way: `Synth`, `Opt`, `Place`, `Phys opt`,
+`Route` and `Bitstream`, each begun at its `Command: ...` line and done at
+its "completed successfully". The percent is the step under way among
+the stage's (synthesis's `Start ...` steps, about 19; the other commands'
+`Phase N ...`, Place's 5, Route's about 10), and the task's row has that
+step's name after it: `Synth ✓ · Opt ✓ · Place 20% (Global Placement)`.
+A build's `ERROR:` lines are problems at their file and line (the HDL
+tools' reading), not at the program's name.
+
+**Builds in the Tcl console's Vivado.** Vivado takes half a minute or
+more to start. While the [Tcl console](#the-tcl-console) runs Vivado on
+this machine, a task's `vivado -mode batch -source build.tcl` (written
+in the task or run by its Makefile) is sourced in that session, which
+has Vivado loaded already: what it had open is closed first (as a fresh
+Vivado has nothing open), the script is sourced in the task's folder with
+its `-tclargs` as `argv`, and the session goes back to its folder after.
+The build's log comes in the task's terminal as it is printed (its first
+line says the session builds it), with its progress, problems and results
+as for any build, and an error in the script fails the task (exit 1). The
+console says that a task's build is running in it; while one does, what
+is typed there waits behind it. The task's command finds Vivado through a
+stand-in `vivado` that blit puts first on its PATH: anything other than
+a batch run with `-source` is the real vivado's, as is a build the session
+does not take within five seconds. `blit.opt.fpga.warm_build` says when:
+`"auto"` (the default) while a Vivado session runs, `"always"` also
+starting one for a task whose command or Makefile names `vivado`, and
+`"never"`. A task on another machine always runs its own Vivado.
+
 Under **CMake** the tab has two rows of its own. **Build type**: Enter goes
 from the project's own (what the build folder was configured with) to
 Debug, Release, RelWithDebInfo, MinSizeRel and round. **Target**: Enter
@@ -6129,8 +6247,9 @@ are the Build tab's first tasks, under **Tasks**:
   `synthesis`, `simulation` or `gpu-profile`, shown on its row before its
   command (and given to `BuildStart` and `BuildDone`). A task whose
   command runs Verilator (`verilator --binary`, or the program it built,
-  `obj_dir/Vtop`), Icarus (`iverilog`, `vvp`) or SymbiYosys (`sby`) is a
-  `simulation` without saying so; as a run of one ends, the waves it
+  `obj_dir/Vtop`), Icarus (`iverilog`, `vvp`), SymbiYosys (`sby`) or
+  Vivado's xsim (`xvlog`, `xelab`, `xsim`) is a `simulation` without
+  saying so; as a run of one ends, the waves it
   wrote open (see [Waves](#waves)).
 
 A file that is not JSON, a task without its `label` or `command`, or a
@@ -8238,8 +8357,8 @@ search when it does.
 | HIP | CMake with `LANGUAGES HIP` | program or library, GPU targets (those of the machine's GPUs, from `rocm_agent_enumerator`), standard, ROCm libraries (those installed), host libraries from vcpkg, GPU tests (skipped where there is no GPU), sanitizers, a rocprofv3 script |
 | C | CMake, Meson or make | program or library, standard, libraries from vcpkg (CMake) or pkg-config, tests, warnings, sanitizers, hardening |
 | Python | uv or pip | application, library or script (PEP 723), Python version, layout, build backend, dependencies and dev dependencies from PyPI, a command, pytest or unittest, Ruff, a type checker |
-| Verilog | RTL and a testbench, no board: make | SystemVerilog or Verilog, Icarus Verilog or Verilator, waves (a VCD), Verilator's lint |
-| FPGA | the Basys 3, Vivado in non-project mode, make | SystemVerilog or Verilog, a testbench run by Icarus Verilog or Verilator, Verilator's lint |
+| Verilog | RTL and a testbench, no board: make | SystemVerilog or Verilog, Icarus Verilog, Verilator or Vivado's xsim (run in `build/`), waves (a VCD), Verilator's lint |
+| FPGA | a Digilent board, Vivado in non-project mode, make | the board (Basys 3, Nexys A7-100T or -50T, Arty A7-35T or -100T, Cmod A7-35T, Zybo Z7-20 or -10), its peripherals (switches, LEDs, buttons, the 7-segment display, the USB-UART, VGA, a Pmod port: those it has), SystemVerilog or Verilog, a testbench run by Icarus Verilog, Verilator or Vivado's xsim, Verilator's lint |
 | STM32 | STM32H743 firmware, CMake with Arm's GCC | the LED's pin, flashed through the DFU boot ROM (dfu-util) or an ST-LINK (probe-rs), clangd |
 | ESP-IDF | Espressif's IDF | the chip (ESP32-S3, ESP32, ESP32-C3, ESP32-C6), clangd |
 | MATLAB | a package, `buildtool` | tests (`functiontests`), code checks, a run configuration |
@@ -8261,15 +8380,26 @@ testbench, `make lint` Verilator's lint) and a **Simulate** task in
 `.blit/tasks.json` of kind `simulation`, so the VCD the testbench writes
 opens in a wave tab as it ends.
 
-**The boards' kinds.** An FPGA project is a top module that puts the
-switches on the LEDs and blinks the last once a second, the Basys 3's
-pins for them (`constraints/basys3.xdc`, from Digilent's master file),
-`build.tcl` (synthesis to `build/top.bit`, with the timing and
-utilization reports the Build tab reads: see FPGA build results) and a
-Makefile: `make` builds the bitstream with Vivado (`VIVADO=...` for
+**The boards' kinds.** An FPGA project is for the board chosen, and its
+top module has a port for each of the board's peripherals ticked (a
+peripheral the board has not got is not offered): the switches on the
+LEDs, the last blinking once a second (buttons flip their switches'
+LEDs, or are on the LEDs where there are no switches); the seconds
+counted in hex on the 7-segment display, a digit at a time; what comes
+in on the USB-UART sent back out; colour bars on VGA (640x480 at 60
+Hz); the seconds on a Pmod port's eight pins (JA, the Zybo's JB). The
+board's pins for them are in `constraints/BOARD.xdc`, as Digilent's
+master file has them (a 1.8 V bank's pins LVCMOS18), with its clock's
+`create_clock` (12 MHz on the Cmod A7, 125 on the Zybo, else 100) and,
+but on a Zynq, the configuration's voltage and SPI flash. Then
+`build.tcl` (synthesis for the board's part to `build/top.bit`, with
+the timing and utilization reports the Build tab reads: see FPGA build
+results), a testbench that checks the LEDs (and the UART's echo), and
+a Makefile: `make` builds the bitstream with Vivado (`VIVADO=...` for
 another), `make test` runs the testbench, `make lint` Verilator's lint.
 Its run configuration has the board, so the Run button builds, then
-programs the FPGA with openFPGALoader (`-b basys3`).
+programs the FPGA with openFPGALoader (`-b basys3`, `-b nexys_a7_100`,
+`-b arty_a7_35t`, `-b cmoda7_35t`, `-b zybo_z7_20`...).
 
 An STM32 project is firmware with no vendor library: a linker script
 for the STM32H743's flash and DTCM, a startup file (the FPU on, `.data`
@@ -9646,6 +9776,48 @@ tab of their own, as pictures that zoom and move as an image's do. blit
 keeps a copy of each in its cache, so another machine's are shown too,
 and an open tab is drawn again when the next run writes them.
 
+**Vivado's messages.** **Explain the Vivado message** (`\hve`) opens the
+problem picked in the Problems tab (or the build's at the cursor's line)
+in a tab of its own: its ID and words, what it means in plain words and
+what to do about it, then the 45 or so common messages blit explains
+(latches, unconnected ports, multi-driven nets, unplaced or
+unstandardised ports, a clock on a pin that is not clock-capable, failed
+timing, `get_ports` that matched nothing...). **Show Vivado's messages
+explained** opens that list alone. A message blit does not know is said
+to be not, with its ID to look up. init.lua adds its own, or says one of
+blit's its own way: `blit.vivado.explain("Synth 8-7137", "register has
+both set and reset", "Our flops have one or the other: ...")`.
+
+A project hides the messages it does not want to see in
+`.blit/messages.txt`, a rule a line: an ID (`Synth 8-7080`), or an ID and
+words its message must have (`Synth 8-3331: u_debug`, or as Vivado
+writes it, `[Synth 8-3331] u_debug`); `#` starts a comment. A build's
+problems are read through them: those hidden are left out, and the run's
+heading in the Problems tab says how many (`Synth (2 hidden)`). **Hide
+the picked Vivado message in the project** (`\hvH`) adds the picked
+problem's ID. **Write the hidden messages for Vivado (set_msg_config)**
+writes the rules as Vivado's own (`set_msg_config -id {Synth 8-3331}
+-string {u_debug} -suppress`) to `.blit/msg_config.tcl`, for the build's
+script to `source` first, and sends them to the Tcl console's Vivado
+where one runs, so Vivado's own log and reports leave them out too.
+
+**Importing a Vivado project.** **Import a Vivado project (.xpr)…**
+(`\ h v X`) reads the `.xpr` in front, else the one under the working
+folder (asked which where there are several): its part, its design's
+and simulation's tops, and its files by their file sets (`$PPRDIR` and
+`$PSRCDIR` as Vivado has them, a file outside the project's folder
+too). Beside it, it writes `files.f` (the Verilog sources, then the
+simulation's, and `--top`), so the hierarchy, the checks and the
+testbenches find the design; `build.tcl`, the project in non-project mode
+(its part, `read_verilog`, `read_vhdl`, `read_ip` for its IP, `read_xdc`,
+to `build/TOP.bit` with the reports the Build tab reads; block designs
+and other files it names but cannot read that way are listed in it as
+comments); and `.blit/tasks.json` with **Vivado build** (that script),
+**Vivado project's runs** (`open_project`, then `launch_runs impl_1
+-to_step write_bitstream`, the `.xpr` kept as it is and still Vivado's
+to open) and **Simulate TB** (its simulation's top in xsim). A file that
+is there already is kept, and said.
+
 ## The Tcl console
 
 **Open the Tcl console…** starts an FPGA tool's Tcl shell in the project's
@@ -9674,6 +9846,10 @@ and on which machine. Its tab is in the terminals' split:
 cursor's line, the cursor then going to the next) as one command; with no
 session yet, it asks which tool, starts it, and sends them. **End the Tcl
 session** ends it (its input closed, then ended if it lingers).
+
+While Vivado's session runs, a task's Vivado build is run in it rather than
+in a fresh Vivado (see [Building](#building): builds in the Tcl console's
+Vivado).
 
 ## The Timing tab
 
@@ -9719,9 +9895,20 @@ and `ldc_set_port`, Gowin's `IO_LOC` and `IO_PORT`, Quartus's
 `set_location_assignment` and `IO_STANDARD`.
 
 Under the ports come the checks, which are in the Problems tab too: a name
-the constraints use that no port of the top has, a port with no pin, two
-ports on one pin, a pin the package does not have or that is not a user
-I/O, and two I/O standards in one bank that need different voltages.
+the constraints use that no port of the top has, a port with no pin, a
+port an XDC file gives a pin but no I/O standard (`write_bitstream` stops
+at that, as `NSTD-1`), two ports on one pin, a pin the package does not
+have or that is not a user I/O, and two I/O standards in one bank that
+need different voltages. They are made again each time a constraint file
+in the working folder is saved, whether the Pins tab is open or not.
+
+**XDC files and the RTL.** In an `.xdc` or `.sdc` file, the top's ports
+complete first (with their direction and range), then XDC's commands
+(`set_property`, `create_clock`, `get_ports`...), properties
+(`PACKAGE_PIN`, `IOSTANDARD`, `SLEW`...) and values (`LVCMOS33`...). The
+hover (`K`, Cmd+I) on a port's name says its declaration as the source
+writes it and where; `gd`, or **Go to the port's declaration in the RTL**
+(`\ h v g`), goes there.
 
 The part is the one the project names (in a Vivado project, a Tcl script,
 a Makefile or a task). Its package is drawn under the checks: a BGA's
@@ -9743,6 +9930,21 @@ them in blit's cache, for any part.
 | `a` | on a port: choose it, and go to its ball (or the first) |
 | Enter | on a ball, with a port chosen: put the port there |
 | `h` `j` `k` `l`, arrows | over the balls |
+| a port's row dragged onto a ball or a board's element | put the port there |
+
+**The board.** Where the project is for a board blit knows (its run
+configuration's openFPGALoader board, `basys3`, `nexys_a7_100`,
+`arty_a7_35t`, `cmoda7_35t`, `zybo_z7_20`...; else a constraint file named
+as the new project's are, or the first of those boards with its part),
+the board is drawn above the package: a line for each group of its
+elements (the LEDs and switches the leftmost first, as they sit on it;
+the buttons; the 7-segment display's segments and digits; the USB-UART;
+VGA; a Pmod port's pins), each a cell with a port's initial where one is
+on its pin. The line under it says what the element at the cursor is
+(`LD3 · V19 · led[3]`); Enter on one with a port chosen (`a`) puts the
+port there, and Enter on one without goes to the line that put a port on
+it. A port's row dragged with the mouse onto an element, or onto a ball
+of the package, puts it there too.
 
 Putting a port on a ball changes the line that set its pin (or adds one
 at the end of the constraint file it is set in, else the first one) in
@@ -9751,6 +9953,21 @@ package says what the ball at the cursor is: its name, function, bank and
 port.
 
 ## The ILA tab
+
+**Marking signals.** **Mark the signal for debug** (`\ h v D`), with the
+cursor on a signal's name, puts `(* mark_debug = "true" *)` before the
+statement that declares it in the module around it (a port in the
+module's header too); on one marked, it takes it off. The other names
+that statement declares are marked with it, as Verilog has it. **Set up an
+ILA for the signals marked for debug…** (`\ h v L`) asks which clock the
+ILA samples on (the top's clock input to begin with) and writes `ila.tcl`
+in the working folder: after `synth_design` it makes an ILA (1024
+samples deep, `u_ila_0`) of every net Vivado has marked, each signal a
+probe with its bits in order, on that clock's net (`clk_IBUF_BUFG`, else
+the first global buffer's). Where `build.tcl` has a `synth_design`, it
+is made to `source ila.tcl` after it, and to `write_debug_probes` the
+probes file beside the bitstream (`build/top.ltx`), in its tab, unsaved,
+so the ILA tab finds both after the next build.
 
 **Show the ILA** opens the ILA tab: an ILA (Vivado's Integrated Logic
 Analyzer) in the FPGA on the board, through Vivado's
@@ -9869,7 +10086,12 @@ made yet, ▾ open), **Left** closing an open one or going to the row it
 is under. Where slang-server runs for the file in front, the levels are
 its elaborated ones (`slang.getScope`): a generate loop's blocks each a
 row (`g[0]`, `g[1]`, ...), as the text alone cannot give them. Enter goes
-to the instance. The same
+to the instance. Each row has its instance's parameters after its module:
+those the instance sets, as it sets them (`.W(16)`, by name or by
+position), and the others' defaults (`N=4`), each worked out where it can
+be from the values above it (`.W(N)` with the outer N 5 is `.W(5)`, a
+default `D = W * 2` then `D=10`; `$clog2` too); a value that is not a
+number is shown as written. The same
 index is the **path map**: in a wave tab, `gd` on a signal goes to where
 the sources declare it, whatever wrote the dump (`top.u_rx.state`,
 Verilator's `TOP.top…`, Vivado's `top/u_rx/state_reg[1]`, Quartus's
@@ -9942,6 +10164,7 @@ under the scope's name, a signal seen under another name (an alias, as
 | Move the row down / up | `J` / `K` |
 | The next / previous change of the row | `n` / `N` (a bus's next value; a bit of one opened, where that bit changes) |
 | The next / previous time the row has the value at the cursor | `*` / `#` (Shift+8 and Shift+3 too) |
+| The next / previous time where an expression becomes true | `f` / `F`, then the expression; `;` / `,` look for it again |
 | Add a signal | `/`: every signal of the dump by its path, found as Go to file finds; Enter adds it after the row chosen (one listed already is chosen) |
 | A marker at the cursor / the cursor to a marker | `m` and a letter / `'` and the letter |
 | Choose a stretch of time | `v` from the cursor, then move it (`n`, `N`, `'`, a click); Esc lets go |
@@ -10015,6 +10238,34 @@ text. With none, the cursor stays and blit says so ("No later time with
 no value to look for; nor has a row before its first change. They look
 through the row's changes from the cursor: two million in about a
 millisecond.
+
+**Looking for a value.** `f` asks for an expression of the dump's
+signals and moves the cursor to the next time it becomes true (from
+false), `F` to the last time before the cursor that it did; `;` and `,`
+look for the same again, later and earlier. It is written as Verilog
+writes one: `state == BITS`, `data > 'h10 && valid`, `count[3:0] != 0`,
+`(a | b) & !rst`, with numbers in decimal, `'h1f`, `8'b1010_0101` or
+`0x1f`, and `== != < <= > >= && || ! & | ^ ~ + - * / % << >>`, `?:` and
+bit selects. A name is a signal's path in the dump (`tb.u_rx.state`), or
+its path from the scope of the row chosen (or a scope around that), or
+else the end of a signal's path (`state`; one on the rows first). A name
+that is no signal is one of the names given to a signal's values (`BITS`,
+`S_IDLE`). Values are unsigned, a signal's lowest 64 bits; one with x or
+z in those bits makes what uses it unknown, which is not true (`a || 1`
+is true all the same). Not found, the cursor stays and blit says so; it
+looks through four million changes at most.
+
+**Names from the design.** Where the design's sources are known (the
+project's file list, else the files beside the file in front, as for the
+path map under Schematics), a signal of an enum type (`state_t state;`, a
+package's `pkg::state_t` too) has its values written as the enum's names
+from the start, its row in that radix: `IDLE`, `START`, with the values
+SystemVerilog gives them (`RUN = 2'd2` and those after it). A state
+machine written with localparams in place of an enum has its state signal
+(a `case (state)` whose items are localparams) named by them, and a signal
+given its value whole (`state <= next_state;`) too. Names given by hand
+(below) win over these, and these are not kept with the view: they come
+from the source each time the dump is opened.
 
 **Colours.** `c` gives the row (or the rows chosen with `V`) a colour,
 picked from a list of the theme's own by their names there, each with a
@@ -10139,8 +10390,8 @@ cannot be read until its writer has closed it (libfst finds it only
 then): the tab says it is still being written, and shows it once it is
 closed; a run of it again leaves the last run on show until then.
 
-**Simulation runs.** As a task's run of Verilator, Icarus or SymbiYosys
-ends (or one of kind `simulation`, see [The folder's own
+**Simulation runs.** As a task's run of Verilator, Icarus, SymbiYosys or
+xsim ends (or one of kind `simulation`, see [The folder's own
 tasks](#the-folders-own-tasks)), the dump it wrote opens in a wave tab
 beside the run's terminal, the keyboard staying where it was, or, open
 already, is read again. Which dump, best first: the one its output names

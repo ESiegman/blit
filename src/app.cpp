@@ -426,7 +426,7 @@ bool App::init(std::string* err) {
         undo_restore(*pane_->doc);  // (and its undo history)
     }
     if (file_ok && !pane_->doc->ed.path.empty()) recent_add(pane_->doc->ed.path, false);
-    if (file_ok && is_file_list_path(pane_->doc->ed.path)) hdl_list_check(pane_->doc->ed.path);  // (a Verilog file list given: its problems)
+    if (file_ok) hdl_list_check(pane_->doc->ed.path);  // (a Verilog file list given: its problems; a source: its checks)
     script_started(!file_ok && !folder);
     if (later_file) open_path(opt_.file);
     if (folder && !project_open(opt_.file) && !panel_px()) panel_toggle();  // (the folder, shown)
@@ -945,7 +945,7 @@ bool App::open_path(const char* p, bool must_exist) {
     if (remote) remote_load(*pane_->docs[at], false);  // (the scripts hear of it when it is here)
     else if (script_) script_opened(pane_->doc->id, pane_->doc->disk_stamp == 0);  // (BufReadPost or BufNewFile, and FileType, at the next tick)
     if (pane_->doc->nb && !restoring_) md_open();  // (a notebook: drawn beside its script)
-    if (is_file_list_path(p)) hdl_list_check(p);  // (a Verilog file list: what it names that is not there, as problems; another machine's read there)
+    hdl_list_check(p);  // (a Verilog file list: what it names that is not there, as problems, another machine's read there; a source: its checks)
     return true;
 }
 
@@ -2246,6 +2246,7 @@ void App::handle_event(const SDL_Event& e) {
             pdf_mouse_up();
             wave_mouse_up();
             if (e.button.button == SDL_BUTTON_LEFT) {
+                if (text_press_ && pins_mouse_up()) text_press_ = false;  // a port dragged onto a pin in the Pins tab (apppins.cpp)
                 if (text_press_) vim_mouse();  // a click or a drag in the text, as Vim sees it
                 if (text_press_) clip_primary_note();  // (what was selected: Linux's PRIMARY)
                 text_press_ = false;
@@ -2327,6 +2328,10 @@ void App::handle_event(const SDL_Event& e) {
             }
             if (e.user.code == static_cast<Sint32>(Wake::kHdl)) {  // another machine's design read
                 hdl_far_done();
+                break;
+            }
+            if (e.user.code == static_cast<Sint32>(Wake::kHdlLint)) {  // a Verilog source's lint run has ended
+                hdl_lint_done();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kImage)) {  // a firmware image read, two compared, the flash read back

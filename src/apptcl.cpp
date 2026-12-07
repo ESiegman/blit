@@ -17,7 +17,13 @@
 // selected, or the cursor's line) as one command.
 #include <SDL3/SDL.h>
 
+#include <dirent.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
 #include <algorithm>
+#include <atomic>
+#include <cstdio>
 #include <map>
 
 #include "app.hpp"
@@ -101,6 +107,13 @@ struct App::TclUi {
     std::vector<std::string> commands;  // (info commands, once asked)
     bool asked_commands = false;
     u32 reports = 0;
+    // Builds run in the session for a task (the warm vivado below): each's
+    // log, which the task's stand-in prints as it grows, by its command's id.
+    struct Warm {
+        FILE* log = nullptr;
+        std::string base;  // the spool's path for it, without .log or .done
+    };
+    std::map<u64, Warm> warm;
 };
 
 void App::tcl_open() {
@@ -256,9 +269,18 @@ void App::tcl_command(const std::string& cmd) {
 // What the session said: its answers in the tab, as what they are.
 void App::tcl_sync() {
     if (!tclui_ || !tclui_->session) return;
+    tcl_warm_take();
     TclUi& u = *tclui_;
     bool changed = false;
     for (TclEvent& e : u.session->poll()) {
+        if (e.kind == TclEvent::kLine) {  // (a line as it came: a warm build's goes to its log)
+            if (const auto w = u.warm.find(e.id); w != u.warm.end()) {
+                std::fputs(e.text.c_str(), w->second.log);
+                std::fputc('\n', w->second.log);
+                std::fflush(w->second.log);
+            }
+            continue;
+        }
         if (e.kind == TclEvent::kText) {
             u.lines.push_back({std::move(e.text), 4, {}, {}});
             changed = true;
@@ -270,6 +292,13 @@ void App::tcl_sync() {
             std::string host, there;
             split_remote(u.dir, &host, &there);
             if (why.ends_with(" is not installed")) why = not_installed(u.program, host);
+            for (auto& [id, wb] : u.warm) {  // (a build under way in it: failed)
+                std::fprintf(wb.log, "ERROR: the Vivado session ended\n");
+                std::fclose(wb.log);
+                std::string err;
+                fs_write(wb.base + ".done", "1\n", &err);
+            }
+            u.warm.clear();
             u.lines.push_back({"The session has ended" + (why.empty() ? std::string() : ": " + why), 2, {}, {}});
             changed = true;
             continue;
@@ -535,6 +564,185 @@ void App::tcl_end() {
     tclui_->lines.push_back({"Ended", 4, {}, {}});
     tcl_fill(false);
 }
+
+// ---------------------------------------------------------------- warm builds
+//
+// A Vivado build run by a task (vivado -mode batch -source build.tcl, by
+// itself or from make) can run in the Tcl console's session, which has
+// Vivado loaded already, in place of a fresh vivado each time
+// (blit.opt.fpga.warm_build). The task's command gets a folder before its
+// PATH with a stand-in `vivado` (written to blit's cache): a batch run with
+// -source asks blit for the session by a file in a spool folder (the
+// folder, the script, the -tclargs), then prints the build's log as blit
+// writes it and ends as the build did; any other run of it, or one blit
+// does not take within 5 seconds, is the real vivado's. So the task's
+// terminal, its problems, its progress (buildprogress.cpp) and its results
+// are as for any build.
+
+namespace {
+
+constexpr std::string_view kWarmVivado = R"SH(#!/bin/sh
+# blit's stand-in for vivado while a task may build in the Tcl console's
+# warm Vivado session (blit.opt.fpga.warm_build): a batch run with -source
+# is handed to that session and its log printed as it grows; anything else
+# is the real vivado's (this folder taken off the PATH).
+me=$(cd "$(dirname "$0")" && pwd)
+PATH=$(printf '%s' ":$PATH:" | sed "s#:$me:#:#g; s#^:##; s#:\$##")
+export PATH
+batch=; src=; args=; tcl=; prev=
+for a in "$@"; do
+    if [ -n "$tcl" ]; then args="$args$a
+"; continue; fi
+    case "$prev" in -mode) [ "$a" = batch ] && batch=1 ;; -source) src=$a ;; esac
+    [ "$a" = -tclargs ] && tcl=1
+    prev=$a
+done
+spool=$BLIT_VIVADO_SPOOL
+if [ -z "$batch" ] || [ -z "$src" ] || [ -z "$spool" ] || [ ! -d "$spool" ]; then exec vivado "$@"; fi
+job="${spool:?}/$$"
+{ printf '%s\n%s\n' "$PWD" "$src"; printf '%s' "$args"; } >"$job.tmp" && mv "$job.tmp" "$job.req"
+i=0
+while [ ! -e "$job.log" ]; do
+    sleep 0.1
+    i=$((i + 1))
+    if [ $i -ge 50 ] && mv "$job.req" "$job.gone" 2>/dev/null; then
+        rm -f -- "$job.gone"
+        echo "blit: the Tcl console's Vivado did not take the build: vivado -mode batch"
+        exec vivado "$@"
+    fi
+done
+echo "blit: building in the Tcl console's Vivado session"
+off=0
+while :; do
+    end=0
+    [ -e "$job.done" ] && end=1
+    size=$(wc -c <"$job.log" | tr -d ' ')
+    if [ "$size" -gt "$off" ]; then
+        tail -c +$((off + 1)) "$job.log" | head -c $((size - off))
+        off=$size
+    fi
+    [ $end = 1 ] && break
+    sleep 0.2
+done
+code=$(cat "$job.done")
+rm -f -- "$job.log" "$job.done"
+exit "${code:-1}"
+)SH";
+
+std::atomic<bool> g_warm_timer{false};
+std::string g_warm_spool;  // (set once, before the timer starts: read on its thread)
+
+// Whether the spool has a request in it.
+bool warm_asked(const std::string& spool) {
+    DIR* d = ::opendir(spool.c_str());
+    if (!d) return false;
+    bool any = false;
+    while (const dirent* e = ::readdir(d))
+        if (std::string_view(e->d_name).ends_with(".req")) any = true;
+    ::closedir(d);
+    return any;
+}
+
+}  // namespace
+
+// For a task's command about to start in `dir`: the folder with the
+// stand-in before its PATH and the spool in its environment, where its
+// builds can use the warm session ("auto": a Vivado session is running
+// here; "always": one started, where the command or the Makefile names
+// vivado). False: the task runs as it is.
+bool App::tcl_warm(const std::string& dir, const std::string& command, std::vector<std::string>* path_before, std::vector<std::string>* env) {
+    if (cfg_.fpga_warm_build == "never" || is_remote(dir)) return false;
+    const bool running = tcl_vivado_running();
+    if (!running) {
+        if (cfg_.fpga_warm_build != "always" || is_remote(build_root())) return false;
+        std::string make;
+        const bool names = command.find("vivado") != std::string::npos ||
+                           ((command.starts_with("make") || command.find(" make") != std::string::npos) && fs_read(dir + "/Makefile", &make, 1 << 20) &&
+                            make.find("vivado") != std::string::npos);
+        if (!names || !tcl_vivado()) return false;
+    }
+    std::string err, had;
+    const std::string base = cache_dir() + "/vivado-warm", bin = base + "/bin", spool = base + "/spool-" + std::to_string(::getpid());
+    if (!fs_mkdirs(bin, &err) || !fs_mkdirs(spool, &err)) return false;
+    if (!fs_read(bin + "/vivado", &had) || had != kWarmVivado) {
+        if (!fs_write(bin + "/vivado", kWarmVivado, &err)) return false;
+        ::chmod((bin + "/vivado").c_str(), 0755);
+    }
+    path_before->push_back(bin);
+    env->push_back("BLIT_VIVADO_SPOOL=" + spool);
+    // (The spool looked at five times a second, on SDL's timer thread, from
+    // now on: a request wakes the main loop.)
+    if (!g_warm_timer.exchange(true)) {
+        g_warm_spool = spool;
+        SDL_AddTimer(
+            200,
+            [](void*, SDL_TimerID, Uint32 ms) -> Uint32 {
+                if (warm_asked(g_warm_spool)) post_wake(Wake::kTcl);
+                return ms;
+            },
+            nullptr);
+    }
+    return true;
+}
+
+// The spool's requests taken: each build sent to the session, its log begun.
+void App::tcl_warm_take() {
+    if (!g_warm_timer || !tclui_ || !tclui_->session || tclui_->session->ended()) return;
+    TclUi& u = *tclui_;
+    bool took = false;
+    for (const FsEntry& f : fs_list(g_warm_spool)) {
+        if (!f.name.ends_with(".req")) continue;
+        const std::string base = g_warm_spool + "/" + f.name.substr(0, f.name.size() - 4);
+        std::string req;
+        if (!fs_read(base + ".req", &req)) continue;
+        ::unlink((base + ".req").c_str());
+        std::vector<std::string> w;
+        for (size_t at = 0; at < req.size();) {
+            const size_t nl = std::min(req.find('\n', at), req.size());
+            w.push_back(req.substr(at, nl - at));
+            at = nl + 1;
+        }
+        if (w.size() < 2) continue;
+        FILE* log = std::fopen((base + ".log").c_str(), "w");
+        if (!log) continue;
+        std::string args = "list";
+        for (size_t i = 2; i < w.size(); ++i) args += " " + tcl_quote(w[i]);
+        // What the session had open closed first (a fresh vivado has
+        // nothing open), the script sourced in the task's folder as batch
+        // mode sources it, with its arguments; the session's folder after.
+        const std::string cmd = "set ::blit_wd [pwd]; catch {close_design -quiet}; catch {close_project -quiet}; cd " + tcl_quote(w[0]) + "; set ::argv [" + args +
+                                "]; set ::argc [llength $::argv]; set ::argv0 " + tcl_quote(w[1]) + "; puts " + tcl_quote("source " + w[1]) +
+                                "; set ::blit_rc [catch {uplevel #0 [list source " + tcl_quote(w[1]) + "]} ::blit_m]; cd $::blit_wd; if {$::blit_rc} {error $::blit_m}";
+        u.lines.push_back({"(a task's build: source " + w[1] + " in " + w[0] + ", its output in the task's tab)", 4, {}, {}});
+        const u64 id = tcl_send(cmd, [this](const TclEvent& e) {
+            if (!tclui_) return;
+            const auto it = tclui_->warm.find(e.id);
+            if (it == tclui_->warm.end()) return;
+            const TclUi::Warm wb = it->second;
+            tclui_->warm.erase(it);
+            if (!e.ok) {
+                std::string m = e.result;
+                if (!m.starts_with("ERROR:")) m = "ERROR: " + m;
+                std::fprintf(wb.log, "%s\n", m.c_str());
+            }
+            std::fclose(wb.log);
+            std::string err;
+            fs_write(wb.base + ".done", e.ok ? "0\n" : "1\n", &err);
+            tclui_->lines.push_back({e.ok ? "(the build ended)" : "(the build failed)", static_cast<u8>(e.ok ? 4 : 2), {}, {}});
+            tcl_fill(false);
+        });
+        if (!id) {
+            std::fclose(log);
+            ::unlink((base + ".log").c_str());
+            continue;
+        }
+        u.warm[id] = {log, base};
+        took = true;
+    }
+    if (took) tcl_fill(false);
+}
+
+bool App::tcl_vivado_running() const { return tclui_ && tclui_->session && !tclui_->session->ended() && tclui_->tool == "Vivado" && !tclui_->session->remote(); }
 
 bool App::tcl_busy() const { return tclui_ && !tclui_->asked.empty(); }
 
