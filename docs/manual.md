@@ -29,6 +29,7 @@ decision with its numbers.
 - [Pictures](#pictures)
 - [PDFs](#pdfs)
 - [Waves](#waves)
+- [SystemVerilog verification](#systemverilog-verification)
 - [How it is fast](#how-it-is-fast)
 - [Layout](#layout)
 - [Shaders and GPU backends](#shaders-and-gpu-backends)
@@ -3651,6 +3652,9 @@ machine's list (a working folder there, `ssh://host/...`) is read there,
 with its design's sources, so that the hierarchy, the path map and the
 schematic work on its design as they do here; its servers there are not
 handed it (slang-server and verible find a list there themselves).
+A project with simulation configurations (`.blit/sim.json`) has the
+active configuration's lists as its file list instead (see
+[SystemVerilog verification](#systemverilog-verification)).
 
 In init.lua a built-in server can be changed or switched off, and a server
 for any other language described. That language is named in
@@ -9885,6 +9889,195 @@ Programs blit starts (a language server, a build, a terminal's shell) and
 what plugins run with `blit.system` reach the network or not as they
 would anywhere; they are not in the log. Installing a missing program goes
 through the system's package manager, which says what it fetches first.
+
+## SystemVerilog verification
+
+The commands for verifying a design with a simulator are under `\hu` in
+the command menu (simulation / uvm) and in the command search; the
+run, the regression and the log are in the Hardware menu too. What they
+show is a tab of text of its own, read-only and coloured, its keys said
+on its second line; Enter on a line that names a place in the sources
+opens it.
+
+**Simulation configurations.** A project says how it is simulated in
+`.blit/sim.json`: one or more named configurations, each for a
+simulator (`verilator`, `icarus`, `questa`, `xcelium`, `vcs` or `xsim`;
+`modelsim`, `vsim`, `xrun` and `iverilog` are taken for theirs), and
+which of them is active. "Edit the simulation configurations" (`\huC`)
+opens it, made first with one to fill in from the project's file list;
+"Choose the simulation configuration…" (`\huc`) picks the active one.
+
+```json
+{ "active": "questa",
+  "submit": "bsub -I -q normal {cmd}",
+  "configs": [
+    { "name": "questa", "simulator": "questa", "filelists": ["rtl.f", "tb/tb.f"],
+      "top": "tb_top", "defines": ["SIM"], "incdirs": ["tb/inc"],
+      "plusargs": ["+UVM_VERBOSITY=UVM_LOW"], "options": ["-timescale=1ns/1ps"],
+      "run_options": ["-voptargs=+acc"], "bin": "/opt/questa/bin" },
+    { "name": "lint", "simulator": "verilator", "filelists": ["rtl.f"], "top": "dut" } ] }
+```
+
+A configuration's `filelists` are read as simulators read them (see
+[Verilog file lists](#language-servers): nested `-f` and `-F`,
+`+incdir+`, `+define+`, `-y`, `-v`, `$VAR`), from the project's folder,
+and put together with its own `files`, `defines` and `incdirs` after
+theirs. While the project has a `.blit/sim.json`, the active
+configuration's lists so put together are the project's file list: what
+the language servers are given, and what the hierarchy, the schematic and
+the path map read. Choosing another restarts the servers with its list.
+`options` go to the compiler, `run_options` and `plusargs` to every run,
+and `bin` is put ahead of the `PATH` (another install of the same
+simulator). A configuration with a `command` of its own (`make sim
+TEST={test} SEED={seed}`) runs that instead, with `{test}`, `{seed}`,
+`{plusargs}`, `{top}`, `{dir}` and `{filelist}` put in.
+
+"Run the simulation…" (`\hur`) asks for a test and a seed (both may be
+left out) and compiles and runs the active configuration in the output
+terminal: its list is written flat to `.blit/sim/NAME/files.f` and given
+to the simulator as its `-f`, the build goes in that folder, the test is
+`+UVM_TESTNAME=` and the seed is said as that simulator takes it
+(`+verilator+seed+`, `-sv_seed`, `-svseed`, `+ntb_random_seed=`). Its
+output is kept as the run's log (`last.log` there): as it ends, its
+failed assertions are read from it, and what failed is said.
+
+**Regressions.** A regression file, JSON or YAML (the plain part of YAML:
+maps and lists, by indentation or in brackets, `#` comments), says which
+tests run with which seeds in which configurations:
+
+```yaml
+name: nightly
+workers: 4
+configs: [questa, vcs]        # none: the active configuration
+seeds: [1, 2]                 # or "count: 5": that many seeds made up
+timeout: 600                  # seconds a job may take
+submit: "bsub -I -q normal {cmd}"
+tests:
+  - uart_smoke
+  - name: uart_stress
+    seeds: [7, 11, 13]
+    plusargs: [+BURST=16]
+```
+
+"Run a regression…" (`\huR`) runs the file in front, or one picked from
+the project's (a `.yaml`, `.yml` or `.json` with "regress", "nightly" or
+"tests" in its name). Each test × seed × configuration is a job; each
+configuration is compiled once first, then the jobs run on that many
+workers at once (without `workers`, half the cores, at most 8). With `submit`
+(the file's, else `.blit/sim.json`'s) each job's command is handed to
+the farm: `{cmd}` the job's command, `{name}` its name, `{log}` its log;
+without `{cmd}` the command goes after it. The submit command must wait
+for its job (`bsub -I`, `srun`, `qsub -sync y`), since the job's log is
+read as it returns. "Stop the regression" (`\huS`, or `s` in its tab)
+stops what runs and leaves the rest.
+
+The regression's tab is its dashboard: how many passed, failed and are
+left, each job's state, time and first error as it ends, and the failures
+grouped by cause, the largest group first. A job failed if its status was
+not 0, UVM reported errors or fatals (its summary's counts, else the
+lines), or a simulator's error line, `$fatal`, "TEST FAILED" or
+"Assertion failed" is in its log; its cause is that first error with
+UVM's place, time and component left off and hex, numbers, paths and
+times masked, so the same failure in many seeds is one group. Enter on a
+job opens its log at its first error; `r` runs that job again exactly
+(its test, seed, plusargs and configuration) in the output terminal; `R`
+runs every failed job again as a regression of its own; `f` shows the
+failures only; `c` compares the run with a kept one.
+
+Each run is kept in the project's `.blit/regress/`, its jobs' logs in a
+folder named for when it started and what came of it in a `.json` beside
+it. "Show a kept regression run…" (`\huk`) opens one again; compared
+(`c`), two runs are matched job by job: what broke, what was fixed, what
+fails in both, and the jobs only one of them has. In init.lua a
+regression's end is the `User` event `RegressionDone`, with `name`,
+`file` (the kept run), `passed`, `failed`, `stopped` and `seconds`:
+
+```lua
+blit.on("User", { pattern = "RegressionDone" }, function(e)
+  if e.data.failed > 0 then blit.notify(e.data.name .. ": " .. e.data.failed .. " failed") end
+end)
+```
+
+**Logs.** "Open a simulation log…" (`\hul`) shows a log (the file in
+front, or one picked) with each line's severity in its colour: UVM's
+`UVM_INFO`, `UVM_WARNING`, `UVM_ERROR` and `UVM_FATAL`, and the
+simulators' own errors and warnings, UVM's id in the accent. `v` steps
+through what is shown (all lines; UVM's reports and worse; warnings and
+worse; errors), `c` shows one UVM component's lines, `i` one id's, `F`
+all again. Enter opens the place a line names (UVM's `file(line)`,
+Questa's `tb.sv(12)`, Verilator's `tb.sv:12`, Xcelium's `(./tb.sv,12)`,
+VCS's `"tb.sv", 12`), found beside the log, in the project, or by name
+in its file list; `t` moves the wave tab's cursor to the line's time.
+`d` compares the log with another (see [Comparing files](#comparing-files)) with
+their times, seeds, dates and run times masked, so that only what the
+runs did differently is left.
+
+**Assertions.** "Show the assertions" (`\hua`, or `a` in a log) lists the
+assertions the last run's output (or the log or terminal in front) says
+failed or passed: each with how many times it failed and passed, when it
+first failed, and its place. Enter opens its source, `t` puts the waves'
+cursor at its first failure. Each failure is also drawn over the wave
+tabs open, a line in the errors' colour at its time named `!name` on
+the ruler's second row.
+
+**Functional coverage.** "Load functional coverage…" (`\huv`) reads a
+report picked from the project's (a file with "cov" in its name):
+Verilator's `coverage.dat` (its user coverage: covergroups' bins and
+cover properties, from a build with `--coverage-user`), a text report
+(Questa's `coverage report -details`, Xcelium's and others' alike, with
+"Covergroup", "Coverpoint", "Cross" and "bin NAME HITS" lines), or an XML
+one (covergroup, coverpoint, cross and bin elements with names and
+hits). UCDB files themselves are not read: their text reports are. The
+tab lists each covergroup's coverpoints and crosses with their share of
+bins hit and their bins; ignored and illegal bins are not counted. In
+the sources, each coverpoint and cross has its coverage after its line
+("50% 1/2 · sub 0", the bins never hit after the dot). `x` on a cross
+shows it as a matrix, each cell its hits coloured by how often it was
+hit (0 in the errors' colour, a dot for a bin that is not there).
+
+**UVM.** Read from the sources' text (the file list's), with no
+elaboration: "Show the UVM class hierarchy" (`\huh`) shows the classes
+under what they extend, UVM's own at the left, dimmed; "Show the UVM
+factory overrides" (`\huf`) the `set_type_override`s and
+`set_inst_override`s in the order the sources make them, then what is
+made through the factory (`type_id::create`), with what it is made as
+once overridden; "Trace uvm_config_db's sets and gets" (`\hud`) each
+`get` with the `set`s of its field whose path could reach it (the set's
+path a glob against where the getter is made); "Show the UVM TLM
+connections" (`\hut`) each `connect()` of a `connect_phase` as a diagram
+and a table in a Markdown preview.
+
+**Constraints.** "Show the constraints of the class at the cursor"
+(`\hun`) lists its `rand` and `randc` variables and its constraint
+blocks, each with the variables it bounds, and simple bounds that
+cannot all hold ("addr: c_lo says <= 15, c_hi says >= 32"). `p` asks
+the simulator for samples: a small test that randomizes the class 20
+times is built and run with the active configuration (Verilator where it
+is Icarus, which has no solver), and the values it printed are shown, a
+row each, with how many `randomize()` calls failed. `x` in a log says
+why a `randomize()` failed, from the constraints the simulator names as
+conflicting.
+
+**Register maps.** "Open a register map…" (`\hum`) reads a SystemRDL
+file (`addrmap`, `regfile`, `reg` and `field`, defined or anonymous,
+`@` offsets, `+=` strides, arrays, `[msb:lsb]` or `[width]`, resets,
+`sw`/`hw` access, `onwrite` and `onread`, `regwidth`, `name` and `desc`)
+or an IP-XACT component (1685-2009's `spirit:` and 2014/2022's
+`ipxact:`: memory maps, address blocks, register files, registers and
+fields) into a table: each register's address, name, access and reset,
+its fields under it. Enter opens its place in the file, `s` writes a SV
+package of UVM register classes (`NAME_ral_pkg.sv`, a `uvm_reg` for
+each register and a `uvm_reg_block` for the map) and `h` a C header of
+offsets, shifts, masks and resets (`NAME_regs.h`), beside the map.
+
+**Where an X comes from.** With the signal that is X chosen in a wave
+tab, "Trace the X at the waves' cursor back" (`\hux`) follows it back
+through the sources: the lines that assign it, an instance's output
+wired to it, an input port's connection in the instance above, each
+step the signal its driver reads that is X or Z at the cursor too, until
+one whose driver reads none, where the X starts (a register never reset,
+a signal nothing assigns, an input given X from above). Each step has
+its value and its line; Enter opens it.
 
 ## How it is fast
 
