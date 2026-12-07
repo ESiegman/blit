@@ -502,7 +502,8 @@ def test_programs_there_ask_in_the_box(t):
         got = run(there, "remotewait;panel;frame;gitwait;git:push;askwait;finddump;askgone:8000;finddump", rr, init=init, env=env)
         check(t, "a program that goes without waiting for the answer: its box closes", boxes(got), 'ask box "Password for \'https://box.example\':" [] ;; closed')
         # (And every program started there has it, sudo -A's too; ssh asks through it with a terminal or not.)
-        got = run(there, 'remotewait;lua:local x = blit.system({"sh", "-c", [[printenv GIT_ASKPASS SSH_ASKPASS SUDO_ASKPASS SSH_ASKPASS_REQUIRE | sed "s,.*-askpass$,askpass," | tr "\\n" " "]]}, {host = "box"}) print(x.stdout)', there.r)
+        # (printf, not printenv: the Mac's printenv takes one name.)
+        got = run(there, 'remotewait;lua:local x = blit.system({"sh", "-c", [[printf "%s\\n" "$GIT_ASKPASS" "$SSH_ASKPASS" "$SUDO_ASKPASS" "$SSH_ASKPASS_REQUIRE" | sed "s,.*-askpass$,askpass," | tr "\\n" " "]]}, {host = "box"}) print(x.stdout)', there.r)
         check(t, "what a program there is given", next((p for p in got.split(" ;; ") if " left on " not in p), ""), "blit: askpass askpass askpass force ")
     finally:
         there.end()
@@ -1373,7 +1374,7 @@ def test_the_agent_copied_once(t):
         # (Only the agents: the first program blit runs there, now on
         # connecting as it looks for ports listening, also makes the Python
         # plots' folders beside them.)
-        got = " ".join(re.sub(r"-[0-9a-f]*$", "", n) for n in sorted(os.listdir(there.home + "/.cache/blit")) if n.startswith("blit-agent"))
+        got = " ".join(re.sub(r"-[0-9a-f]*$", "", n) for n in sorted(os.listdir(there.home + "/.cache/blit")) if n.startswith("blit-agent") and not n.endswith(("-askpass", "-edit")))
         u = os.uname()
         check(t, "the agent, copied once", got, "blit-agent-%s-%s" % (u.sysname, u.machine))
     finally:
