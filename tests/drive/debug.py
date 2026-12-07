@@ -1525,3 +1525,38 @@ def test_fake_each_mpi_rank(t):
     finally:
         for p in procs:
             p.kill()
+
+
+def test_sources_built_elsewhere(t):
+    # A program built in another folder (away/, gone since) names its sources
+    # there: paths.map's folders told to the debugger as it starts (gdb's
+    # substitute-path, lldb's target.source-map), so a breakpoint in the file
+    # here is found; with none, the first stop in a source not here asks
+    # where it is, and maps the folders from then on. (Here the source is in
+    # lib/, where the debugger would not look by itself.)
+    setup(t)
+    os.makedirs(t.path("away"), exist_ok=True)
+    shutil.copy(os.path.join(t.here, "debug", "count.c"), t.path("away"))
+    build(t.path("away"), "cc", "-g", "-O0", "-o", "count", "count.c")
+    os.makedirs(t.path("here/lib"), exist_ok=True)
+    shutil.move(t.path("away/count"), t.path("here/moved"))
+    # (A Mac's debug information is in the .dSYM beside the program: it goes
+    # with it, named for it, as a program built elsewhere is handed over.)
+    dsym = os.path.isdir(t.path("away/count.dSYM"))
+    if dsym:
+        shutil.move(t.path("away/count.dSYM"), t.path("here/moved.dSYM"))
+        os.rename(t.path("here/moved.dSYM/Contents/Resources/DWARF/count"), t.path("here/moved.dSYM/Contents/Resources/DWARF/moved"))
+    shutil.rmtree(t.path("here/count.dSYM"), ignore_errors=True)
+    shutil.move(t.path("away/count.c"), t.path("here/lib/count.c"))
+    os.remove(t.path("here/count.c"))
+    shutil.rmtree(t.path("away"))
+    src = t.path("here/lib/count.c")
+    P = "workdir:%s;debug:program=%s" % (t.path("here"), t.path("here/moved"))
+    mapped = 'lua:blit.opt.paths.map["%s"] = "lib";' % t.path("away")
+    got = run(t, mapped + P + ";break:8;key:F5;debugwait:stopped;debugdump;frame;statusdump", src)
+    check(t, "paths.map: the breakpoint in the file here found, and the stop shown in it", sub(r"; vars: [^;]*", "", got), "stopped (breakpoint); stack: square@8 main@15;; lib/count.c | Ln 8, Col 1 Spaces: 4 LF C")
+    stop = P + ";command:Break at a function…;frame;text:square;key:Return;key:F5;debugwait:stopped;frame"
+    got = run(t, stop + ";finddump", src)
+    check(t, "none: where the source is asked, in the box that opens a file", got, "open [@/here/] 5 : >../ lib/ moved.dSYM/ count moved" if dsym else "open [@/here/] 4 : >../ lib/ count moved")
+    got = run(t, stop + ";key:cmd+a;text:%s;key:Return;frame;statusdump" % src, src)
+    check(t, "answered: the folders mapped from then on, and the stop shown in the file", got, "blit: Sources from @/away are looked for in @/here/lib (kept for this project) ;; lib/count.c | Ln 7, Col 1 Spaces: 4 LF C")

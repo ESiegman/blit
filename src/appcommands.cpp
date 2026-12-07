@@ -504,6 +504,11 @@ void App::commands_create() {
     in_term("Go to the previous prompt", also({key(SDLK_UP, kP)}, {key(SDLK_UP, kP | kS)}), [this] { term_prompt(-1); });
     in_term("Go to the next prompt", also({key(SDLK_DOWN, kP)}, {key(SDLK_DOWN, kP | kS)}), [this] { term_prompt(1); });
     in_term("Select the command's output", mac ? std::vector<Chord>{key(SDLK_A, kP | kS)} : std::vector<Chord>{}, [this] { term_select_output(); });
+    own("Copy mode in the terminal (Vim's keys over its lines)", {}, [this] { term_copy_mode(); });
+    own("Broadcast typing to this terminal (or stop)", {}, [this] { term_broadcast(0); });
+    own("Broadcast typing to every terminal", {}, [this] { term_broadcast(1); });
+    own("Stop broadcasting typing", {}, [this] { term_broadcast(-1); });
+    own("Send the lines to the terminal", {}, [this] { term_send_lines(); });
     // Serial monitors: a terminal tab whose program is the device on a port (appserial.cpp).
     own("Open a serial port\xE2\x80\xA6", {}, [this] { serial_pick(); });
     own("Open the board's serial monitor", {}, [this] { serial_board(); });
@@ -596,6 +601,7 @@ void App::commands_create() {
     tab("Show Debug", {key(SDLK_D, kP | kS)}, Commands::kDebug);
     // Building.
     own("Run the build task", {key(SDLK_B, kP | kS)}, [this] { build_run(-1); });
+    own("Run with arguments\xE2\x80\xA6", {}, [this] { run_args_pick(); });
     own("Stop the build", {key(SDLK_PERIOD, kP)}, [this] { build_stop(); });
     tab("Show Build", {key(SDLK_U, kP | kS)}, Commands::kBuild);
     own("Look for build systems again", {}, [this] { build_changed(); });

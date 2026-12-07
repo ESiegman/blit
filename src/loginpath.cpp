@@ -3,8 +3,11 @@
 #include <cerrno>
 #include <cstdio>
 #include <cstdlib>
+#include <algorithm>
 #include <cstring>
 #include <string>
+#include <string_view>
+#include <vector>
 
 #include <fcntl.h>
 #include <poll.h>
@@ -20,35 +23,61 @@ namespace blit {
 namespace {
 
 constexpr const char* kLaunchdPath = "/usr/bin:/bin:/usr/sbin:/sbin";
-constexpr const char* kMark = "__blit_path__";
+constexpr const char* kMark = "__blit_env__";
 
 std::string kept_file() {
     std::string dir;
     if (const char* d = std::getenv("BLIT_CACHE_DIR"); d && *d) dir = d;
+#if defined(__APPLE__)
     else if (const char* home = std::getenv("HOME"); home && *home) dir = std::string(home) + "/Library/Caches/blit";
+#else
+    else if (const char* x = std::getenv("XDG_CACHE_HOME"); x && *x) dir = std::string(x) + "/blit";
+    else if (const char* home = std::getenv("HOME"); home && *home) dir = std::string(home) + "/.cache/blit";
+#endif
     else return {};
-    return dir + "/login-path";
+    return dir + "/login-env";
 }
 
-std::string read_kept(const std::string& file) {
-    std::string out;
-    if (FILE* f = std::fopen(file.c_str(), "rb")) {
-        char buf[8192];
-        const size_t n = std::fread(buf, 1, sizeof buf, f);
-        out.assign(buf, n);
-        std::fclose(f);
+// An environment as `env -0` gives it: NAME=value entries, NUL after each.
+// Only one with a PATH is one.
+std::vector<std::string> entries(std::string_view text) {
+    std::vector<std::string> out;
+    bool path = false;
+    while (!text.empty()) {
+        const size_t nul = text.find('\0');
+        const std::string_view e = text.substr(0, nul);
+        text = nul == std::string_view::npos ? std::string_view{} : text.substr(nul + 1);
+        const size_t eq = e.find('=');
+        if (eq == std::string_view::npos || eq == 0) continue;
+        if (e.starts_with("PATH=")) path = e.find(':') != std::string_view::npos;
+        out.emplace_back(e);
     }
-    while (!out.empty() && (out.back() == '\n' || out.back() == '\r')) out.pop_back();
-    if (out.find(':') == std::string::npos || out.find('\n') != std::string::npos) return {};
+    if (!path) out.clear();
     return out;
 }
 
-void keep(const std::string& file, const std::string& path) {
+std::vector<std::string> read_kept(const std::string& file) {
+    std::string out;
+    if (FILE* f = std::fopen(file.c_str(), "rb")) {
+        char buf[8192];
+        for (size_t n; (n = std::fread(buf, 1, sizeof buf, f)) > 0 && out.size() < (1u << 20);) out.append(buf, n);
+        std::fclose(f);
+    }
+    return entries(out);
+}
+
+std::string joined(const std::vector<std::string>& env) {
+    std::string out;
+    for (const std::string& e : env) out += e + '\0';
+    return out;
+}
+
+void keep(const std::string& file, const std::string& text) {
     for (size_t slash = file.find('/', 1); slash != std::string::npos; slash = file.find('/', slash + 1))
         ::mkdir(file.substr(0, slash).c_str(), 0755);  // (each folder on the way that is not there yet)
     const std::string tmp = file + ".new";
     if (FILE* f = std::fopen(tmp.c_str(), "wb")) {
-        std::fwrite(path.data(), 1, path.size(), f);
+        std::fwrite(text.data(), 1, text.size(), f);
         std::fclose(f);
         ::rename(tmp.c_str(), file.c_str());
     }
@@ -57,12 +86,16 @@ void keep(const std::string& file, const std::string& path) {
 std::string shell() {
     if (const char* s = std::getenv("SHELL"); s && *s == '/') return s;
     if (const passwd* pw = ::getpwuid(::getuid()); pw && pw->pw_shell && *pw->pw_shell == '/') return pw->pw_shell;
+#if defined(__APPLE__)
     return "/bin/zsh";
+#else
+    return "/bin/sh";
+#endif
 }
 
-// The PATH an interactive login shell ends up with (its startup files may
-// print things of their own: the line after the mark is the one).
-std::string ask_shell(int wait_ms) {
+// The environment an interactive login shell ends up with (its startup
+// files may print things of their own: what follows the mark is it).
+std::vector<std::string> ask_shell(int wait_ms) {
     int out[2];
     if (::pipe(out) != 0) return {};
     const std::string sh = shell();
@@ -82,7 +115,7 @@ std::string ask_shell(int wait_ms) {
         ::dup2(out[1], 1);
         ::close(out[0]);
         ::close(out[1]);
-        const std::string cmd = std::string("printf '\\n") + kMark + "%s\\n' \"$PATH\"";
+        const std::string cmd = std::string("printf '\\n") + kMark + "'; env -0";
         ::execl(sh.c_str(), sh.c_str(), "-l", "-i", "-c", cmd.c_str(), static_cast<char*>(nullptr));
         ::_exit(127);
     }
@@ -106,37 +139,74 @@ std::string ask_shell(int wait_ms) {
     ::waitpid(pid, &status, 0);
     const size_t at = text.rfind(kMark);
     if (at == std::string::npos) return {};
-    std::string path = text.substr(at + std::strlen(kMark));
-    if (const size_t nl = path.find('\n'); nl != std::string::npos) path.resize(nl);
-    if (path.find(':') == std::string::npos) return {};
-    return path;
+    return entries(std::string_view(text).substr(at + std::strlen(kMark)));
+}
+
+// The login shell's PATH taken, and what else it sets that is not set
+// already (not the shell's own bookkeeping, nor a terminal's).
+void apply(const std::vector<std::string>& env) {
+    static constexpr const char* kSkip[] = {"PWD", "OLDPWD", "SHLVL", "_", "TERM", "COLUMNS", "LINES", "PS1", "PS2", "PS3", "PS4", "PROMPT_COMMAND", "HISTFILE",
+                                            "HISTSIZE", "HISTFILESIZE", "SHELL_SESSION_ID", "TERM_SESSION_ID", "ZDOTDIR", "BASH_EXECUTION_STRING", "LS_COLORS"};
+    for (const std::string& e : env) {
+        const size_t eq = e.find('=');
+        const std::string name = e.substr(0, eq), value = e.substr(eq + 1);
+        if (name == "PATH") {
+            ::setenv("PATH", value.c_str(), 1);
+            continue;
+        }
+        if (std::ranges::any_of(kSkip, [&](const char* s) { return name == s; }) || name.starts_with("BLIT_")) continue;
+        ::setenv(name.c_str(), value.c_str(), 0);
+    }
+}
+
+// Whether blit was started from somewhere with no shell's environment: on a
+// Mac, launchd's PATH; elsewhere, a desktop's launcher: a display, no
+// terminal of its own, and its input not a pipe (a program that drives blit,
+// a script's, has one).
+bool from_desktop() {
+    if (const char* f = std::getenv("BLIT_LOGIN_ENV"); f && *f) return *f == '1';
+#if defined(__APPLE__)
+    const char* now = std::getenv("PATH");
+    return !now || std::strcmp(now, kLaunchdPath) == 0;
+#else
+    (void)kLaunchdPath;
+    const char* x = std::getenv("DISPLAY");
+    const char* wayland = std::getenv("WAYLAND_DISPLAY");
+    if ((!x || !*x) && (!wayland || !*wayland)) return false;
+    if (struct stat in; ::fstat(0, &in) == 0 && (S_ISFIFO(in.st_mode) || S_ISSOCK(in.st_mode) || S_ISREG(in.st_mode))) return false;
+    const int tty = ::open("/dev/tty", O_RDONLY | O_NOCTTY | O_CLOEXEC);
+    if (tty >= 0) {
+        ::close(tty);
+        return false;
+    }
+    return true;
+#endif
 }
 
 }  // namespace
 
 void adopt_login_path() {
-    const char* now = std::getenv("PATH");
-    if (now && std::strcmp(now, kLaunchdPath) != 0) return;  // (from a terminal: its PATH stands)
+    if (!from_desktop()) return;  // (from a terminal: its environment stands)
     const std::string file = kept_file();
     if (file.empty()) return;
-    if (const std::string kept = read_kept(file); !kept.empty()) {
-        ::setenv("PATH", kept.c_str(), 1);
+    if (const std::vector<std::string> kept = read_kept(file); !kept.empty()) {
+        apply(kept);
         // The shell asked again for next time, by a grandchild nobody waits
         // for (its parent goes at once and is waited for here).
         const pid_t pid = ::fork();
         if (pid == 0) {
             if (::fork() == 0) {
-                const std::string fresh = ask_shell(10'000);
-                if (!fresh.empty() && fresh != kept) keep(file, fresh);
+                const std::vector<std::string> fresh = ask_shell(10'000);
+                if (!fresh.empty() && fresh != kept) keep(file, joined(fresh));
             }
             ::_exit(0);
         }
         if (pid > 0) ::waitpid(pid, nullptr, 0);
         return;
     }
-    if (const std::string fresh = ask_shell(3'000); !fresh.empty()) {
-        ::setenv("PATH", fresh.c_str(), 1);
-        keep(file, fresh);
+    if (const std::vector<std::string> fresh = ask_shell(3'000); !fresh.empty()) {
+        apply(fresh);
+        keep(file, joined(fresh));
     }
 }
 

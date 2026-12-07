@@ -580,6 +580,7 @@ void App::open_named(std::string name) {
             break;
         }
     }
+    if (path.empty() && !is_remote(dirs.back())) path = path_mapped(name);  // (a path printed somewhere else: a container's, CI's; paths.map)
     if (path.empty()) {
         vim_.say("No file " + name);
         return;

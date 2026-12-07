@@ -63,6 +63,18 @@ struct App::DebugUi final : Debugger::Host {
             for (const std::shared_ptr<Doc>& d : p->docs) fn(d->id, d->ed);
     }
     bool open_path(const std::string& path) override { return app.open_path(path.c_str()); }
+    std::string source_mapped(const std::string& path) override { return app.path_mapped(path); }
+    std::vector<std::pair<std::string, std::string>> source_maps() override {
+        // (paths.map's, whole: a folder given from the project's made so; then those learnt.)
+        std::vector<std::pair<std::string, std::string>> out;
+        const std::string root = folder();
+        for (const auto& [from, to] : app.cfg_.path_map)
+            if (from.starts_with('/')) out.emplace_back(from, to.starts_with('/') ? to : to == "." || to.empty() ? root : root + "/" + to);
+        for (const auto& m : app.path_learned_)
+            if (m.first.starts_with('/') && std::ranges::none_of(out, [&](const auto& o) { return o.first == m.first; })) out.push_back(m);
+        return out;
+    }
+    void source_chosen(const std::string& from, const std::string& to) override { app.path_choose(from, to); }
     void scroll_to_cursor() override { app.scroll_to_cursor(); }
     void tab(u64& id, const char* title, bool no_numbers) override {
         if (Doc* d = app.debug_tab(id, title); d && no_numbers) d->no_numbers = true;

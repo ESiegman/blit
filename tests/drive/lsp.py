@@ -179,6 +179,10 @@ def test_the_projects_environment(t):
     t.check("run.json's $NAME and ${NAME}: the project's; one not set, left as written", (out[-1] if out else "").strip("|").split("|")[0], "from-env from-envx $NOT_SET_HERE")
     out = [l for l in t.once("workdir:%s;buildsettle;projenvdump:%s;buildrun:shell;buildwait;builddump:text" % (P, P), P + "/a.cpp", size="1400x800", env=env) if not l.startswith("blit: ")]
     t.check("what a terminal runs has the project's variables (its shell's $NAME, not run.json's)", (out[-1] if out else "").strip("|").split("|")[0], "got from-env")
+    # Its .blit/env changed while blit runs: asked again (the one before meanwhile).
+    edit = "lua:local f = io.open('%s/.blit/env', 'w') f:write('export BLIT_PROJ_VAR=changed\\n') f:close()" % P
+    out = [l for l in t.once("workdir:%s;projenvdump:%s;%s;projenvdump:%s" % (P, P, edit, P), P + "/a.cpp", size="1400x800", env=env) if not l.startswith("blit: ")]
+    t.check("its file changed: asked again", [[v for v in l.split(" | ") if v.startswith("BLIT_PROJ_VAR=")] for l in out[-2:]], [["BLIT_PROJ_VAR=from-env"], ["BLIT_PROJ_VAR=changed"]])
 
 
 def test_servers_beside(t):

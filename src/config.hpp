@@ -222,6 +222,22 @@ struct Config {
     bool term_integration = true;    // a terminal's shell started with blit's shell integration: its prompts and commands marked (shellint.hpp)
     double term_split_height = 0.3;  // the terminals' split's height when it opens: a share of the space under it (below 1), or rows (appterm.cpp)
     bool term_notify = true;         // a program's notification (OSC 9, 777) said by the system while blit is behind another window, else on the bottom line
+    // Paths a program printed that are not here (a build in a container,
+    // CI's log, another machine's), mapped to the project's files before a
+    // file:line is opened: each prefix to its folder (from the project's
+    // folder when not whole), longest first (paths.map); then, if
+    // paths.auto, the path's leading folders left off one by one until it
+    // names a file in the project (pathmap.hpp).
+    std::vector<std::pair<std::string, std::string>> path_map;
+    bool path_auto = true;
+    bool term_paste_confirm = true;  // a paste of several lines into a shell that has not asked for bracketed paste is asked about first
+    // What a new terminal's shell is given besides the login shell's own: the
+    // project's environment (.blit/env, direnv, mise), the CMake preset's,
+    // the run configuration's, and the folder's .env file (appterm.cpp).
+    bool term_env_project = true;
+    bool term_env_preset = true;
+    bool term_env_run = true;
+    bool term_env_file = true;
     u32 serial_baud = 115200;        // a serial port's speed when its board says none (appserial.cpp)
     std::string serial_line_end = "cr";  // what Return sends to a serial port: "cr", "lf" or "crlf"
     std::string rtt_line_end = "lf";     // and to an RTT channel's down-channel (apprtt.cpp)

@@ -125,6 +125,13 @@ public:
         virtual bool ran_there(const std::string& dir) = 0;
         virtual bool run_config_choose(const std::string&) { return false; }  // (debug.chain's next)
         virtual void board_stopped(bool) {}  // (a board's session has stopped, its frames known (true), or ended: the Kernel tab read again)
+        // A frame's source that is not here (built in a container, on CI,
+        // on another machine): as the paths map has it (paths.map, and those
+        // chosen; pathmap.hpp), "" if it does not; every prefix so mapped
+        // (whole folders), for the debugger to be told; one chosen, kept.
+        virtual std::string source_mapped(const std::string&) { return {}; }
+        virtual std::vector<std::pair<std::string, std::string>> source_maps() { return {}; }
+        virtual void source_chosen(const std::string&, const std::string&) {}
     };
 
     Debugger(Host& host, u64& gen);
@@ -156,6 +163,9 @@ public:
     void debug_pytest(const std::string& root, const std::string& id);  // (a pytest test, under debugpy)
     void debug_begin(const std::string& request, const std::string& arguments);
     void debug_send_after();
+    void debug_send_source_map(const std::string& from, const std::string& to);  // (gdb's substitute-path, lldb's target.source-map)
+    void debug_map_frames();
+    void debug_ask_source(const std::string& printed);  // the frames' sources that are not here, as mapped; one that is not, asked about once
     void choose_program(const std::string& start, std::function<void(const std::string&)> then);  // (the build's programs first, then any file)
     void debug_launch();   // (F5's, once what it builds first has been built)
     const BuildTask* debug_board_config();  // the run configuration F5 debugs as a board, through its preset

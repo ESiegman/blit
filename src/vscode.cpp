@@ -4,6 +4,7 @@
 
 #include "fsio.hpp"
 #include "json.hpp"
+#include "projenv.hpp"
 #include "remote.hpp"
 
 namespace blit {
@@ -211,6 +212,14 @@ std::vector<BuildTask> read_vscode(const std::string& root, std::string* problem
             t.args = args_of(field(c, "args"), v);
             if (const std::string cwd = v.expand(field(c, "cwd").str()); !cwd.empty() && cwd != v.root)
                 t.cwd = cwd.starts_with(v.root + "/") ? cwd.substr(v.root.size() + 1) : cwd;
+            // (envFile: a .env file's variables, under its env's.)
+            if (const std::string file = v.expand(field(c, "envFile").str()); !file.empty()) {
+                const std::string path = !file.starts_with('/') ? root + "/" + file
+                                         : remote && file.starts_with(v.root + "/") ? root + file.substr(v.root.size())
+                                         : remote ? remote_prefix(host) + file
+                                                  : file;
+                if (const std::string lines = read_text(path); !lines.empty()) t.env = dotenv_parse(lines);
+            }
             env_of(field(c, "environment"), v, &t.env);
             env_of(field(c, "env"), v, &t.env);
             t.own_env = t.env;
