@@ -463,6 +463,10 @@ target_sources(blit PRIVATE src/fpgaresults.cpp src/appfpgaresults.cpp)
 target_sources(blit PRIVATE src/tclsession.cpp src/apptcl.cpp src/timingpaths.cpp src/apptiming.cpp src/pins.cpp src/apppins.cpp src/formal.cpp src/ila.cpp src/appila.cpp)
 # The workbench (milestone 24): data files read natively or through engines
 # (NumPy, Parquet, spreadsheets, HDF5) into the table view.
+# SystemVerilog verification (appsv.cpp): simulation configurations,
+# regressions, logs and assertions, functional coverage, UVM's structure,
+# constraints, register maps, X traced back through the drivers.
+target_sources(blit PRIVATE src/appsv.cpp src/svconfig.cpp src/svregress.cpp src/svlog.cpp src/svcov.cpp src/svuvm.cpp src/svreg.cpp src/svxtrace.cpp)
 target_sources(blit PRIVATE src/datafile.cpp src/appsql.cpp src/appjson.cpp src/applog.cpp src/appcontainers.cpp src/appworkbench.cpp src/appmachine.cpp src/apphexdiff.cpp src/hexdiff.cpp src/appdocsets.cpp)
 set_source_files_properties(src/wavetile.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off;-fno-lto")
 # The diagrams' pictures (raster.cpp, diagram.cpp and the kinds' files) are the
@@ -612,6 +616,9 @@ if(BLIT_DEV)
   add_executable(blit_cxxtext_test tests/cxxtext_test.cpp)
   target_link_libraries(blit_cxxtext_test PRIVATE blit_core)
   add_test(NAME cxxtext COMMAND blit_cxxtext_test)
+  add_executable(blit_sv_test tests/sv_test.cpp src/svconfig.cpp src/svregress.cpp src/svlog.cpp src/svcov.cpp src/svuvm.cpp src/svreg.cpp src/svxtrace.cpp src/filelist.cpp src/hdlindex.cpp src/xmltree.cpp)
+  target_link_libraries(blit_sv_test PRIVATE blit_lsp)
+  add_test(NAME svparse COMMAND blit_sv_test)
 
   enable_testing()
   add_test(NAME fuzz COMMAND blit_fuzz 100 600)
@@ -738,6 +745,8 @@ if(BLIT_DEV)
     blit_drive_test(wavetab)
     # Simulation runs: Verilator, Icarus and SymbiYosys tasks opening the dump they wrote; the last run's waves on gW.
     blit_drive_test(simrun)
+    # SystemVerilog verification: simulation configurations, regressions, logs, assertions, coverage, UVM, constraints, register maps, X traced back (stand-in simulators).
+    blit_drive_test(sv)
     # The ELF reader and address to source against addr2line (tests/drive/elf.py),
     # and crash dumps in a run's output decoded in place (tests/drive/crash.py).
     blit_drive_test(elf)

@@ -156,6 +156,8 @@ std::shared_ptr<const FileList> App::hdl_project_list(std::string* path) {
         if (path) *path = h.far.list;
         return h.far.fl;
     }
+    // (a simulation configuration's lists, the active one's, where the project has them: .blit/sim.json)
+    if (std::shared_ptr<const FileList> sim = sv_project_list(*root, path)) return sim;
     const i64 rs = stamp_of(*root);
     bool fresh = h.root == *root && h.root_stamp == rs && h.want == cfg_.hdl_filelist;
     for (const auto& [p, st] : h.stamps) fresh = fresh && stamp_of(p) == st;

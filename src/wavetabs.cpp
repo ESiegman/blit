@@ -288,6 +288,10 @@ struct WaveView {
     bool to_trigger = false;  // (an ILA capture's cursor: to its first trigger, once it is read)
     bool to_end = false;      // (a counterexample's: to its end, the step that failed, once it is read)
     bool touched = false;  // changed by hand: kept from then on
+    // Assertions' failures (appsv.cpp: a run's output read): each a time as
+    // the output wrote it and the assertion's name, drawn as lines in the
+    // errors' colour, named on the ruler's second row.
+    std::vector<std::pair<TextPlace, std::string>> flags;
     std::string written;   // the view as last kept
     u64 gen = 1;           // counts up with every change to what is shown
     // As laid out: the tab, its cells, and where the traces and rows are.
@@ -1215,6 +1219,9 @@ void WaveTabs::Impl::layout(WaveView& v, int x, int y, int w, int h, FrameDesc& 
                 };
                 if (v.now.done)
                     for (const u64 t : wv.triggers) along(t, t == v.cursor ? std::string("T") : "T " + delta_text(wv, v.cursor, t), kTriggerInk);
+                if (v.now.done)
+                    for (const auto& [tp, name] : v.flags)
+                        if (u64 t = 0; wv.time_of(tp.digits, tp.frac, tp.unit, tp.mult, tp.exp, &t)) along(t, "!" + name, kTriggerInk);
                 for (u32 k = 0; k < 26; ++k)
                     if (v.marked & (1u << k)) along(v.marks[k], std::string(1, static_cast<char>('a' + k)) + (v.marks[k] != v.cursor ? " " + delta_text(wv, v.cursor, v.marks[k]) : ""), kMarkInk);
                 if (v.now.done)
@@ -1418,6 +1425,12 @@ void WaveTabs::Impl::layout(WaveView& v, int x, int y, int w, int h, FrameDesc& 
         for (const u64 t : wv.triggers) {
             const double px = std::round(v.x_of(static_cast<double>(t)));
             picture(trig, px, v.ry0 + ch, px + lw, v.ty1, all);
+        }
+        for (const auto& [tp, name] : v.flags) {
+            u64 t = 0;
+            if (!wv.time_of(tp.digits, tp.frac, tp.unit, tp.mult, tp.exp, &t)) continue;
+            const double px = std::round(v.x_of(static_cast<double>(t)));
+            picture(trig, px, v.ry0 + ch, px + lw, v.ty1, all, 0.7f);
         }
     }
     const u32 mark = dot_of(gpu, dots, theme.palette[kMarkInk.ink]);
@@ -2335,6 +2348,12 @@ std::string WaveTabs::dump(WaveView& v, std::string_view what) {
     };
     if (v.kept) out += ", compared with " + v.kept_name + (v.kept == v.wave ? " as kept" : "") + (kept_offset(v) ? ", lined up at marker a (" + std::string(kept_offset(v) > 0 ? "+" : "-") + exact_text(w, static_cast<u64>(std::llabs(kept_offset(v)))) + ")" : "");
     if (!w.triggers.empty()) out += ", triggers at " + list(w.triggers);
+    if (!v.flags.empty()) {
+        std::string f;
+        for (const auto& [tp, name] : v.flags)
+            if (u64 t = 0; w.time_of(tp.digits, tp.frac, tp.unit, tp.mult, tp.exp, &t)) f += (f.empty() ? "" : " ") + name + "@" + exact_text(w, t);
+        out += ", assertions failed " + f;
+    }
     if (!w.windows.empty()) out += ", windows from " + list(w.windows);
     std::string value;
     for (u32 r = 0; r < v.rows.size(); ++r) {
@@ -2433,6 +2452,25 @@ WaveTabs::GoTime WaveTabs::go_time(WaveView& v, const TextPlace& time) {
     v.touched = true;
     ++v.gen;
     return GoTime::kMoved;
+}
+
+// Assertions' failures drawn over the waves: each a time as a simulator
+// wrote it ("50 ns", a bare number in the dump's unit) and a name.
+void WaveTabs::set_flags(WaveView& v, const std::vector<std::pair<std::string, std::string>>& flags) {
+    v.flags.clear();
+    for (const auto& [time, name] : flags) {
+        TextPlace tp;
+        if (!place_in_text(time, 0, &tp, true) || !tp.time) {  // (a bare number)
+            char* end = nullptr;
+            const unsigned long long n = std::strtoull(time.c_str(), &end, 10);
+            if (end == time.c_str()) continue;
+            tp = {};
+            tp.time = true, tp.digits = n;
+        }
+        v.flags.push_back({tp, name});
+        if (v.flags.size() >= 4096) break;
+    }
+    ++v.gen;
 }
 
 }  // namespace blit

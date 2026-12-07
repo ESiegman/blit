@@ -361,6 +361,7 @@ void App::build_ended(u64 doc, int status, const std::string& missing) {
     buildui_->builds.build_ended(doc, status, missing);
     cache_stats_end(doc);
     test_junit_again();  // (a run that wrote a JUnit report: its results)
+    sv_run_ended(doc, status);  // (a simulation configuration's run: its log's assertions)
     // (A command's run that something waits for: told how it ended.)
     if (const auto it = ended_then_.find(doc); it != ended_then_.end()) {
         const std::function<void(int)> then = std::move(it->second);

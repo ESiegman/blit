@@ -9,14 +9,28 @@
 #   NAME.files   "FROM TO [LATER]" a line each: FROM copied to TO (from
 #                the folder it runs in), written LATER seconds after now
 #                (as a slower tool would have; the tests' runs take none)
+#   NAME.case    "GLOB SAMPLE" a line each, in place of NAME.out: the
+#                sample of the first whose GLOB matches the arguments, put
+#                together with spaces (a regression's test and seed: a
+#                UVM_TESTNAME and a seed's run each its own output)
 #
 #   sh tests/fake-sim.sh NAME ARGS...
 here=$(cd "$(dirname "$0")" && pwd)
 name=$1
 shift
 code=0
-if [ -f "$FAKE_SIM/$name.out" ]; then
-    sh "$here/replay.sh" "$(cat "$FAKE_SIM/$name.out")"
+sample=
+if [ -f "$FAKE_SIM/$name.case" ]; then
+    args="$*"
+    while read -r glob file; do
+        # shellcheck disable=SC2254
+        case "$args" in $glob) sample=$file; break ;; esac
+    done <"$FAKE_SIM/$name.case"
+elif [ -f "$FAKE_SIM/$name.out" ]; then
+    sample=$(cat "$FAKE_SIM/$name.out")
+fi
+if [ -n "$sample" ]; then
+    sh "$here/replay.sh" "$sample"
     code=$?
 fi
 if [ -f "$FAKE_SIM/$name.files" ]; then

@@ -305,6 +305,7 @@ struct Doc {
     std::shared_ptr<struct ResultsTab> results;  // a results tab's: its hits, and what each line is (appresults.cpp)
     std::shared_ptr<struct JsonTab> jtree;       // a JSON tree's tab: what is open, and what each line is (appjson.cpp)
     std::shared_ptr<struct LogTab> log;          // the system log's tab: its entries, as they come (applog.cpp)
+    std::shared_ptr<struct SvTab> sv;            // a SystemVerilog view's tab: a regression, a simulation's log, assertions, coverage, UVM's structure, registers (appsv.cpp)
     std::shared_ptr<struct ContainersTab> containers;
     std::shared_ptr<struct MachineTab> machine;
     std::shared_ptr<struct HexDiffTab> hexdiff;  // a hex diff's: its changes' lines, ]c and [c (apphexdiff.cpp)  // the Machine tab's: CPU, memory and processes, here or on a host, looked at while on show (appmachine.cpp)  // the containers tab's: docker's containers, images and compose projects (appcontainers.cpp)
@@ -587,6 +588,59 @@ private:
     void hdl_hier_tops();
     void hdl_go_path(const std::string& path);
     void hdl_server_args(LspServer* s);
+    // SystemVerilog verification (appsv.cpp): the project's simulation
+    // configurations (.blit/sim.json) and the active one's file lists, runs
+    // and regressions, a run's log, assertions and functional coverage,
+    // UVM's structure, constraints, register maps, an X traced back.
+    struct SvUi;
+    std::shared_ptr<SvUi> svui_;
+    SvUi& sv_ui();
+    std::shared_ptr<const struct FileList> sv_project_list(const std::string& root, std::string* list);  // (the active configuration's lists, put together; null: no .blit/sim.json)
+    void sv_config_pick();
+    void sv_config_edit();
+    void sv_run_ask();
+    void sv_run(const std::string& test, const std::string& seed);
+    void sv_run_ended(u64 doc, int status);  // (build_ended: a run's terminal has ended)
+    void sv_regress_pick();
+    void sv_regress_start(const std::string& file);
+    void sv_regress_jobs(std::vector<struct RegressJob> jobs, const std::string& name, const std::string& file, u32 workers, u32 timeout, const std::string& submit);
+    void sv_regress_next();
+    void sv_regress_stop();
+    void sv_regress_runs();
+    void sv_regress_fill();
+    void sv_regress_compare(const std::string& kept);
+    void sv_log_pick();
+    void sv_log_open(const std::string& path, const std::string& title = {}, u32 at = 0);  // (at: the log's line, from 1, the cursor goes to)
+    void sv_log_fill(Doc& d, u32 at = 0);
+    void sv_log_diff(const std::string& a, const std::string& b);
+    void sv_asserts_show(const std::string& output, const std::string& from);
+    void sv_asserts_here();
+    void sv_waves_flag();  // (the assertions' failures over the waves on show)
+    void sv_cov_pick();
+    void sv_cov_load(const std::string& path);
+    void sv_cov_fill(Doc& d);
+    void sv_cov_cross(size_t group, size_t point);
+    void sv_cov_marks(FrameDesc& fd);  // (each frame) a coverpoint's coverage after its line
+    std::vector<struct SvFile> sv_sources();
+    void sv_uvm_classes();
+    void sv_uvm_factory();
+    void sv_uvm_config_db();
+    void sv_uvm_tlm();
+    void sv_rand_here();
+    void sv_rand_preview(u64 doc);
+    void sv_rand_refill(Doc& d);
+    void sv_rand_explain(const std::string& output, const std::string& from);
+    void sv_regs_pick();
+    void sv_regs_open(const std::string& path);
+    void sv_regs_write(bool header);
+    void sv_xtrace();
+    bool sv_key(const SDL_KeyboardEvent& k);
+    void sv_tab_fill(Doc& d, std::string text, std::vector<u32> off, std::vector<u8> style, i64 line);
+    void sv_fill(Doc& d, struct SvOut& o, i64 line = -1);
+    const struct SimConfigs* sv_configs(const std::string& root, std::string* why);
+    Doc* sv_tab(const std::string& title, u8 kind);
+    std::string sv_dump();
+    bool sv_busy() const;
     // The path map between the sources and the waves (apphdlwave.cpp): a
     // signal of the source added to a wave tab, its drivers and loads, the
     // values at the wave cursor after the source's lines.

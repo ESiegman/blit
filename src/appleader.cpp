@@ -400,6 +400,23 @@ std::vector<Leaf> leader_tree() {
     cmd("hvs", "send to Tcl", "Send the lines to the Tcl console");
     cmd("hvl", "placed design", "Show the placed design");
     cmd("hvR", "routed design", "Show the routed design");
+    group("hu", "simulation / uvm");
+    cmd("huc", "configuration\xE2\x80\xA6", "Choose the simulation configuration\xE2\x80\xA6");
+    cmd("huC", "edit configurations", "Edit the simulation configurations");
+    cmd("hur", "run\xE2\x80\xA6", "Run the simulation\xE2\x80\xA6");
+    cmd("huR", "regression\xE2\x80\xA6", "Run a regression\xE2\x80\xA6");
+    cmd("huS", "stop regression", "Stop the regression");
+    cmd("huk", "kept runs\xE2\x80\xA6", "Show a kept regression run\xE2\x80\xA6");
+    cmd("hul", "log\xE2\x80\xA6", "Open a simulation log\xE2\x80\xA6");
+    cmd("hua", "assertions", "Show the assertions");
+    cmd("huv", "coverage\xE2\x80\xA6", "Load functional coverage\xE2\x80\xA6");
+    cmd("huh", "class hierarchy", "Show the UVM class hierarchy");
+    cmd("huf", "factory overrides", "Show the UVM factory overrides");
+    cmd("hud", "config_db", "Trace uvm_config_db's sets and gets");
+    cmd("hut", "TLM connections", "Show the UVM TLM connections");
+    cmd("hun", "constraints", "Show the constraints of the class at the cursor");
+    cmd("hum", "register map\xE2\x80\xA6", "Open a register map\xE2\x80\xA6");
+    cmd("hux", "X back", "Trace the X at the waves' cursor back");
 
     group("s", "search");
     cmd("sf", "files", "Go to file");

@@ -409,6 +409,25 @@ void App::commands_create() {
     own("Show the design hierarchy", {}, [this] { hdl_hierarchy(); });
     own("Add the signal at the cursor to the waves", {}, [this] { hdl_wave_add_here(); });
     own("Show the drivers and loads of the signal at the cursor", {}, [this] { hdl_drivers_here(); });
+    // SystemVerilog verification (appsv.cpp).
+    own("Choose the simulation configuration\xE2\x80\xA6", {}, [this] { sv_config_pick(); });
+    own("Edit the simulation configurations", {}, [this] { sv_config_edit(); });
+    own("Run the simulation\xE2\x80\xA6", {}, [this] { sv_run_ask(); });
+    own("Run a regression\xE2\x80\xA6", {}, [this] { sv_regress_pick(); });
+    own("Stop the regression", {}, [this] { sv_regress_stop(); });
+    own("Show a kept regression run\xE2\x80\xA6", {}, [this] { sv_regress_runs(); });
+    own("Open a simulation log\xE2\x80\xA6", {}, [this] { sv_log_pick(); });
+    own("Show the assertions", {}, [this] { sv_asserts_here(); });
+    own("Load functional coverage\xE2\x80\xA6", {}, [this] { sv_cov_pick(); });
+    own("Show the UVM class hierarchy", {}, [this] { sv_uvm_classes(); });
+    own("Show the UVM factory overrides", {}, [this] { sv_uvm_factory(); });
+    own("Trace uvm_config_db's sets and gets", {}, [this] { sv_uvm_config_db(); });
+    own("Show the UVM TLM connections", {}, [this] { sv_uvm_tlm(); });
+    own("Show the constraints of the class at the cursor", {}, [this] { sv_rand_here(); });
+    own("Open a register map\xE2\x80\xA6", {}, [this] { sv_regs_pick(); });
+    own("Write the register map as a UVM package", {}, [this] { sv_regs_write(false); });
+    own("Write the register map as a C header", {}, [this] { sv_regs_write(true); });
+    own("Trace the X at the waves' cursor back", {}, [this] { sv_xtrace(); });
     own("Go to page\xE2\x80\xA6", {}, [this] { pdf_page_ask(); });
     own("Show the CI runs", {}, [this] { ci_runs(); });
     own("Query this database in a buffer", {}, [this] { sql_buffer_open(); });
@@ -1523,6 +1542,9 @@ void App::menu_create() {
         {"Hardware", "Show the timing paths"},
         {"Hardware", "Show the pins"},
         {"Hardware", "Open the last run's waves"},
+        {"Hardware", "Run the simulation\xE2\x80\xA6"},
+        {"Hardware", "Run a regression\xE2\x80\xA6"},
+        {"Hardware", "Open a simulation log\xE2\x80\xA6"},
         {"Hardware", "-"},
         {"Hardware", "Show a program's GPU code (ISA)\xE2\x80\xA6"},
         {"Hardware", "Show the GPU's dispatches"},

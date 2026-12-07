@@ -314,12 +314,12 @@ def test_the_projects_rocm_and_architectures(t):
     t.write("proj/Makefile", "show:\n\t@echo \"rocm=$$ROCM_PATH hip=$$HIP_PATH path=$$PATH archs=$$HIPARCHS flags=$$HIPCC_COMPILE_FLAGS_APPEND gpus=$$ROCR_VISIBLE_DEVICES/$$HIP_VISIBLE_DEVICES\"\n")
     t.init(INIT)
     env = {"BLIT_ROCM_OPT": opt, "ROCM_PATH": None}
-    got = t.once("workdir:%s;command:Choose the project's ROCm…;settle;frame;finddump" % p, env=env)
+    got = t.once("workdir:%s;command:Choose the project's ROCm…;luawait;settle;frame;finddump" % p, env=env)
     t.check("each install, its version, none pinned first", got[-1].split(" : ")[-1],
             ">None pinned: whatever the PATH and ROCM_PATH find  (chosen) ROCm 6.2.0-62000  · %s/rocm-6.2.0 ROCm 7.0.1  · %s/rocm-7.0.1" % (opt, opt))
     r = "%s/rocm-6.2.0" % opt
-    got = t.once("workdir:%s;command:Choose the project's ROCm…;settle;frame;key:Down;key:Return;gpukitdump:choices;"
-                 "command:Choose the GPU architectures to build for…;settle;frame;text:Several;key:Return;text:gfx90a, gfx942;key:Return;gpukitdump:choices;"
+    got = t.once("workdir:%s;command:Choose the project's ROCm…;luawait;settle;frame;key:Down;key:Return;gpukitdump:choices;"
+                 "command:Choose the GPU architectures to build for…;luawait;settle;frame;text:Several;key:Return;text:gfx90a, gfx942;key:Return;gpukitdump:choices;"
                  "buildrun:make show;buildwait;builddump:text" % p, env=env)
     t.check("pinned, said", [l for l in got if l.startswith("blit: ROCm: ")], ["blit: ROCm: %s for the project's builds, runs, debugger and clangd (ROCM_PATH, HIP_PATH, HIPCXX, CMAKE_PREFIX_PATH, PATH)" % r])
     t.check("the architectures, kept with it", [l for l in got if l.startswith("rocm ")][-1], "rocm %s | archs gfx90a;gfx942 | gpus  | pass " % r)
@@ -333,7 +333,7 @@ def test_the_projects_rocm_and_architectures(t):
     t.write("cm/.git/HEAD", "ref: refs/heads/main\n")
     t.write("cm/CMakeLists.txt", "cmake_minimum_required(VERSION 3.16)\nproject(p LANGUAGES NONE)\n")
     cm = t.path("cm")
-    got = t.once("workdir:%s;command:Choose the GPU architectures to build for…;settle;frame;text:Several;key:Return;text:gfx942;key:Return;buildsettle;buildrun:Configure;buildwait;builddump:text" % cm, env=env)
+    got = t.once("workdir:%s;command:Choose the GPU architectures to build for…;luawait;settle;frame;text:Several;key:Return;text:gfx942;key:Return;buildsettle;buildrun:Configure;buildwait;builddump:text" % cm, env=env)
     t.check("CMake given -DCMAKE_HIP_ARCHITECTURES and -DGPU_TARGETS (this one not using them, says so)", "not used by the project:|    CMAKE_HIP_ARCHITECTURES|    GPU_TARGETS" in got[-1], True)
 
 

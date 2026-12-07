@@ -1809,6 +1809,11 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", out.c_str());
         } else if (verb == "logwait") {  // logwait:N, until the system log's tab in front has kept N entries, or its program ended (10 s at most)
             log_wait(std::strtoull(arg.c_str(), nullptr, 10));
+        } else if (verb == "svdump") {  // the SystemVerilog view in front (appsv.cpp): its title, then each line, runs of spaces as one
+            std::fprintf(stderr, "%s\n", sv_dump().c_str());
+        } else if (verb == "svwait") {  // until the regression and a constraint preview have ended (60 s at most), drawn after
+            settle_until([&] { return !sv_busy(); }, 60'000);
+            if (svui_) sv_regress_fill();
         } else if (verb == "logdump") {  // the system log's tab in front: entries kept, then each line shown (level, process, message)
             std::fprintf(stderr, "%s\n", log_dump().c_str());
         } else if (verb == "containerswait") {  // containerswait:TEXT, until the containers tab's dump has TEXT in it; containerswait:!TEXT, until it has not (10 s at most)
