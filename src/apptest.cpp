@@ -1380,7 +1380,7 @@ u32 App::test_gutter(const Doc& d, u64 line) {
 bool App::test_gutter_click(const SDL_MouseButtonEvent& b) {
     const bool hdl = pane_->doc && !hdl_benches(*pane_->doc).empty();  // (a Verilog testbench's mark: it runs, appfpgagen.cpp)
     if ((!hdl && (!testui_ || testui_->tests.empty())) || b.button != SDL_BUTTON_LEFT || !cfg_.line_numbers) return false;
-    const int px = static_cast<int>(b.x * density_), py = static_cast<int>(b.y * density_), cw = font_->cell_w(), ch = font_->cell_h();
+    const int px = static_cast<int>(b.x * density_), py = static_cast<int>(b.y * density_), cw = text_cw(), ch = text_ch();
     if (px < pane_->x0 || px >= pane_->x0 + cw + look().edge || py < pane_->text_y || py >= pane_->y1) return false;
     const i64 y = py - pane_->text_y + std::llround(pane_->scroll_y);
     if (y < 0 || static_cast<u64>(y / ch) >= view_line_count()) return false;

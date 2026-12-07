@@ -250,7 +250,7 @@ bool App::debug_gutter_click(const SDL_MouseButtonEvent& b) {
     Doc& d = *pane_->doc;
     const bool disasm = debugui_->dbg.debug_disasm_doc() && d.id == debugui_->dbg.debug_disasm_doc();
     if (!disasm && (d.ed.path.empty() || d.term || d.prof || d.loading)) return false;
-    const int px = static_cast<int>(b.x * density_), py = static_cast<int>(b.y * density_), cw = font_->cell_w(), ch = font_->cell_h();
+    const int px = static_cast<int>(b.x * density_), py = static_cast<int>(b.y * density_), cw = text_cw(), ch = text_ch();
     if (px < pane_->x0 || px >= pane_->x0 + cw + look().edge || py < pane_->text_y || py >= pane_->y1) return false;
     const i64 y = py - pane_->text_y + std::llround(pane_->scroll_y);
     if (y < 0 || static_cast<u64>(y / ch) >= view_line_count()) return false;

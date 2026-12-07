@@ -291,13 +291,13 @@ void App::remote_opened(Pane& p, Doc& d, bool fresh) {
         d.goto_utf16 = false;
         if (&d == front) {
             if (pane_ == focused) vim_mouse();
-            const double ch = font_->cell_h();
+            const double ch = text_ch();
             p.target_y = std::clamp(static_cast<double>(line) * ch - (view_h() - ch) / 2, 0.0, std::max(max_scroll_y(), 0.0));
         } else {
-            d.scroll_y = std::max(0.0, static_cast<double>(line) * font_->cell_h() - view_h() / 2);
+            d.scroll_y = std::max(0.0, static_cast<double>(line) * text_ch() - view_h() / 2);
         }
     }
-    start_syntax(static_cast<u64>(std::max(0.0, &d == front ? p.target_y : d.scroll_y)) / static_cast<u64>(font_->cell_h()));
+    start_syntax(static_cast<u64>(std::max(0.0, &d == front ? p.target_y : d.scroll_y)) / static_cast<u64>(text_ch()));
     p.doc = front;
     pane_ = focused;
     p.cache_rev = ~0ull;

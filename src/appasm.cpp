@@ -424,7 +424,7 @@ void App::asm_marks(FrameDesc& fd) {
             if (p->doc != d || p.get() == pane_) continue;
             Pane* const keep = pane_;
             pane_ = p.get();
-            const double ch = font_->cell_h(), vh = view_h();
+            const double ch = text_ch(), vh = view_h();
             pane_->target_y = std::clamp(static_cast<double>(row_of_line(first)) * ch - vh / 3, 0.0, std::max(0.0, max_scroll_y()));
             if (pane_->scroll_y != pane_->target_y) {
                 if (!animating_) last_step_ns_ = now_ns() - 8'000'000;

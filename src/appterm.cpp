@@ -180,7 +180,7 @@ u64 App::term_open(const std::string& dir_given, const std::string& command, con
     // at another. 80x24 only where the pane has no room yet.
     place_panes(px_w_, px_h_);
     {
-        const int cw = font_->cell_w(), ch = font_->cell_h();
+        const int cw = text_cw(), ch = text_ch();
         const int top = std::min(pane_->y0 + tabs_px(), pane_->y1);  // (a terminal's tab has no crumbs)
         TermTabs::grid(pane_->x1 - pane_->x0, pane_->y1 - top, cw, ch, &s.cols, &s.rows);
     }
@@ -872,7 +872,7 @@ void App::term_layout(FrameDesc& fd) {
     std::vector<TermTabs::Placed> on_show;
     for (const std::unique_ptr<Pane>& pane : panes_)
         if (pane->doc && pane->doc->term)
-            on_show.push_back({pane->doc->term.get(), pane->x0, pane->text_y, pane->x1 - pane->x0, pane->y1 - pane->text_y, pane.get() == pane_ && !find_open_ && !panel_has_keyboard()});
+            on_show.push_back({pane->doc->term.get(), pane->x0, pane->text_y, pane->x1 - pane->x0, pane->y1 - pane->text_y, pane.get() == pane_ && !find_open_ && !panel_has_keyboard(), pane->font});
     if (pane_->doc && pane_->doc->term && !TermTabs::keep(*pane_->doc->term) && !TermTabs::follow(*pane_->doc->term)) term_last_ = pane_->doc->id;  // (where sent lines go)
     if (!on_show.empty()) terms().tabs.layout(on_show, fd);
 }
@@ -1306,7 +1306,7 @@ void App::term_follow(const std::string& given) {
     s.title = "Follow: " + path.substr(path.rfind('/') + 1);
     place_panes(px_w_, px_h_);
     {
-        const int cw = font_->cell_w(), ch = font_->cell_h();
+        const int cw = text_cw(), ch = text_ch();
         const int top = std::min(pane_->y0 + tabs_px(), pane_->y1);
         TermTabs::grid(pane_->x1 - pane_->x0, pane_->y1 - top, cw, ch, &s.cols, &s.rows);
     }

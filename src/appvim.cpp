@@ -302,7 +302,7 @@ void App::vim_attach() {
     vim_.read_only_why = d.vendor_locked() ? std::string(d.vendored == "generated" ? "This file says it was generated" : "Vendored code (" + d.vendored + ")") +
                                                  ": not changed here (\"Allow editing this vendored file\" lets you change it)"
                                            : std::string();
-    const u64 ch = static_cast<u64>(font_->cell_h());
+    const u64 ch = static_cast<u64>(text_ch());
     vim_.view_top = static_cast<u64>(std::max(0.0, pane_->target_y)) / ch;
     vim_.view_rows = static_cast<u32>(std::max(1, visible_rows()));
     vim_.shift = indent_unit();
@@ -742,7 +742,7 @@ void App::vim_after(u32 result) {
                 }
                 break;
             case VimRequest::kScroll: {
-                const double ch = font_->cell_h();
+                const double ch = text_ch();
                 pane_->target_y = std::clamp(static_cast<double>(row_of_line(static_cast<u64>(std::max<i64>(q.n, 0)))) * ch, 0.0, std::max(max_scroll_y(), 0.0));
                 if (!animating_) last_step_ns_ = now_ns() - 8'000'000;
                 animating_ = true;

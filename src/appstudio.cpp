@@ -1383,6 +1383,7 @@ std::string App::layout_dump() {
     for (const std::unique_ptr<Pane>& up : panes_) {
         const Pane& p = *up;
         out += "\n" + std::string(&p == pane_ ? "*" : "") + "split " + w(p.x0) + "," + w(p.y0) + "-" + w(p.x1) + "," + w(p.y1) + " text " + w(p.text_x) + "," + w(p.text_y);
+        out += " cell " + std::to_string(pane_font(p).cell_w()) + "x" + std::to_string(pane_font(p).cell_h());  // (its text's cell, in pixels: a zoomed split's own)
         const int bar = tabs_px() ? std::min(tabs_px(), p.y1 - p.y0) : 0;
         if (bar && p.bar) {
             const TabBar& t = *p.bar;

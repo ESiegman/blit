@@ -13,6 +13,7 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <unordered_map>
 #include <vector>
 
@@ -422,6 +423,12 @@ struct Pane {
     bool has_thumb = false;  // there is something to scroll (set when it is laid out)
     u64 thumb_until_ns = 0;
     double thumb_x = -1, thumb_y = -1;
+    // Its own text size (appzoom.cpp): points more (or fewer) than the
+    // window's, and the font of that size it is drawn in (null: the
+    // window's). Its scroll and everything in its text are in that font's
+    // cells.
+    int zoom = 0;
+    Font* font = nullptr;
 };
 
 // How the window is split: a leaf shows a pane, anything else is two
@@ -533,7 +540,7 @@ private:
     void refresh_cursor_cache();
     void update_title();
     bool load_font(std::string* err);
-    void rescale_scroll(int old_cw, int old_ch);  // every view keeps its place when the cells change size
+    void rescale_scroll(int old_cw, int old_ch);  // every view keeps its place when the cells change size (a zoomed split: zoom_refont's)
     bool adopt_font(std::unique_ptr<Font> f, std::string* err);
     FontSpec font_spec(float scale) const;
     void pick_theme();
@@ -904,6 +911,25 @@ private:
     void apply_present_mode();
     void update_refresh();
     void zoom(float dpt);
+    // A split's own text size (appzoom.cpp). pane_font(): the font a split's
+    // text is drawn in; text_cw(), text_ch(): the cell of the split pane_
+    // points at, for what is measured in its text (the window's chrome
+    // keeps font_'s). pane_zoom(): its size set, in points more than the
+    // window's (0: the window's), its view kept on the same text; false
+    // (and said) if the size cannot be had.
+    Font& pane_font(const Pane& p) const { return p.font ? *p.font : *font_; }
+    int text_cw() const { return pane_font(*pane_).cell_w(); }
+    int text_ch() const { return pane_font(*pane_).cell_h(); }
+    float pane_pt(const Pane& p) const;
+    bool pane_zoom(Pane& p, int zoom);
+    void pane_zoom_step(int d);  // the commands: bigger (1), smaller (-1), the window's again (0)
+    void rescale_pane(Pane& p, int old_cw, int old_ch);
+    Font* zoom_font(float pt, std::string* err);
+    bool zoom_sync(bool tight);  // the fonts kept and the renderer's pages for them; tight: only those in use
+    void zoom_tick();            // (each frame: a size unused a while let go)
+    std::vector<std::tuple<Pane*, int, int>> zoom_cells() const;  // the zoomed splits' cells, before the window's font changes
+    void zoom_refont(const std::vector<std::tuple<Pane*, int, int>>& was);
+    std::string zoom_dump() const;
     bool open_path(const char* p, bool must_exist = false);
     void open_named(std::string name);
     bool save();  // false: not written (nor on its way to another machine)
@@ -916,7 +942,7 @@ private:
     void request_quit();
     int view_h() const { return std::max(1, pane_->y1 - pane_->text_y); }  // height of the focused pane's text area
     int view_w() const { return std::max(1, pane_->x1 - pane_->text_x); }
-    int visible_rows() const { return view_h() / font_->cell_h(); }
+    int visible_rows() const { return view_h() / text_ch(); }
     mutable std::string workdir_for_, workdir_found_;  // (default_workdir()'s last answer, for which folder)
     mutable u64 workdir_ns_ = 0;
     // Rows of the view and the lines they show, with what is folded in the
@@ -3796,6 +3822,15 @@ private:
     std::shared_ptr<Waves> waves_;  // (and this)
     std::shared_ptr<MdWorker> md_worker_;
     std::unique_ptr<Font> font_;
+    // The fonts of the sizes zoomed splits have (appzoom.cpp), each with a
+    // page of the renderer's atlas, and when each was last used.
+    struct ZoomFont {
+        float px = 0;
+        std::unique_ptr<Font> font;
+        u64 used_ns = 0;
+    };
+    std::vector<ZoomFont> zoom_fonts_;
+    u64 zoom_tick_ns_ = 0;
     // The splits of the window, how they are arranged, and the one with
     // the keyboard. There is always at least one, and every one has at
     // least one file. (lsp_ is declared after them: it must let go of a

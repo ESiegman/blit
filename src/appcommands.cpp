@@ -326,6 +326,10 @@ void App::commands_create() {
     sent("Make the text bigger", {key(SDLK_EQUALS, kP)});
     sent("Make the text smaller", {key(SDLK_MINUS, kP)});
     sent("Reset text size", {key(SDLK_0, kP)});
+    // (One split's own text size, the window's keys with Option or Alt: appzoom.cpp.)
+    own("Make this split's text bigger", {key(SDLK_EQUALS, kP | kA)}, [this] { pane_zoom_step(1); });
+    own("Make this split's text smaller", {key(SDLK_MINUS, kP | kA)}, [this] { pane_zoom_step(-1); });
+    own("Reset this split's text size", {key(SDLK_0, kP | kA)}, [this] { pane_zoom_step(0); });
     // Tabs.
     sent("Go to the next tab", also({key(SDLK_TAB, kC), key(SDLK_RIGHTBRACKET, kP | kS)}, {key(SDLK_PAGEDOWN, kC)}));
     sent("Go to the previous tab", also({key(SDLK_TAB, kC | kS), key(SDLK_LEFTBRACKET, kP | kS)}, {key(SDLK_PAGEUP, kC)}));
@@ -1513,6 +1517,9 @@ void App::menu_create() {
         {"View", "Make the text bigger"},
         {"View", "Make the text smaller"},
         {"View", "Reset text size"},
+        {"View", "Make this split's text bigger"},
+        {"View", "Make this split's text smaller"},
+        {"View", "Reset this split's text size"},
         {"View", "Toggle soft wrap"},
         {"View", "Toggle distraction-free mode"},
         {"View", "Choose a theme\xE2\x80\xA6"},

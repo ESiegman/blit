@@ -567,6 +567,9 @@ std::vector<Leaf> leader_tree() {
     cmd("u+", "bigger text", "Make the text bigger");
     cmd("u-", "smaller text", "Make the text smaller");
     cmd("u0", "reset text size", "Reset text size");
+    cmd("u>", "split's text bigger", "Make this split's text bigger");
+    cmd("u<", "split's text smaller", "Make this split's text smaller");
+    cmd("u=", "split's text size reset", "Reset this split's text size");
     cmd("uh", "highlight large file", "Highlight this large file anyway");
 
     group("q", "quit / session");

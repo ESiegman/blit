@@ -73,7 +73,7 @@ void App::wrap_sync(Pane& p) {
         // it: the view stays on the row it was on, the same line from the
         // same column (the top line's own rows may be others now: a part
         // of the way through them would be another row).
-        const double ch = font_->cell_h();
+        const double ch = pane_font(p).cell_h();
         struct At {
             u64 line;
             u32 col;
@@ -97,7 +97,7 @@ void App::wrap_sync(Pane& p) {
 
 // The columns a split's rows hold.
 u32 App::wrap_width(const Pane& p) const {
-    const int cw = font_->cell_w();
+    const int cw = pane_font(p).cell_w();
     const int text = p.x1 - p.text_x - pad_x_ - minimap_px(p) - cw;  // (a column left over: the cursor at a row's end)
     return static_cast<u32>(std::max(8 * cw, text) / cw);
 }
@@ -163,7 +163,7 @@ std::string App::wrap_dump() {
     const Wrap* w = wrap_on();
     if (!w) return "off";
     std::string out = "width " + std::to_string(w->width()) + ", " + std::to_string(w->rows()) + " rows:";
-    const u64 top = static_cast<u64>(std::max(0.0, pane_->scroll_y)) / static_cast<u64>(font_->cell_h());
+    const u64 top = static_cast<u64>(std::max(0.0, pane_->scroll_y)) / static_cast<u64>(text_ch());
     for (u64 r = top; r < std::min<u64>(w->rows(), top + 12); ++r) out += " " + std::to_string(w->line_at(r) + 1) + "@" + std::to_string(w->start_col(r));
     return out;
 }

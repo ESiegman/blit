@@ -404,9 +404,9 @@ bool App::init(std::string* err) {
     place_panes(px_w_, px_h_);  // so that the view has a size before its first frame
     if (opt_.goto_line > 0) {
         pane_->doc->ed.move_to(pane_->doc->ed.buf.line_start(opt_.goto_line - 1), false);
-        pane_->target_y = pane_->scroll_y = static_cast<double>(opt_.goto_line - 1) * font_->cell_h();
+        pane_->target_y = pane_->scroll_y = static_cast<double>(opt_.goto_line - 1) * text_ch();
     }
-    pane_->target_x = pane_->scroll_x = static_cast<double>(opt_.goto_col) * font_->cell_w();
+    pane_->target_x = pane_->scroll_x = static_cast<double>(opt_.goto_col) * text_cw();
     if (opt_.select_all) pane_->doc->ed.select_all();
     if (pane_->doc->nb) md_open();  // (a notebook: drawn beside its script)
     if (win_) {
@@ -479,8 +479,10 @@ FontSpec App::font_spec(float scale) const {
 
 bool App::adopt_font(std::unique_ptr<Font> f, std::string* err) {
     if (!gpu_.set_font(*f, err)) return false;
+    const auto zoomed = zoom_cells();  // (the zoomed splits' cells, before their fonts are made again from this one)
     font_ = std::move(f);
     pad_x_ = std::min(font_->cell_w(), font_->cell_w() / 2 + 2);  // at most one cell, see layout()
+    zoom_refont(zoomed);
     return true;
 }
 
@@ -520,6 +522,7 @@ void App::pick_theme() {
             const Rgb c = style.color;
             u32 face = cfg_.font_style_of(style);
             if (!font_->ensure_style(face)) face = 0;
+            for (const ZoomFont& z : zoom_fonts_) z.font->ensure_style(face);  // (and the zoomed splits' fonts)
             u32 ink = 0;
             while (ink < inks && (theme_.palette[ink][0] != c.r || theme_.palette[ink][1] != c.g || theme_.palette[ink][2] != c.b)) ++ink;
             if (ink == inks) {
@@ -592,7 +595,7 @@ void App::syntax_force() {
     if (d.syntax_forced) return notify("It is highlighted already, as far as its grammar goes");
     d.syntax_forced = true;
     stop_syntax();
-    start_syntax(static_cast<u64>(std::max(0.0, pane_->target_y)) / static_cast<u64>(font_->cell_h()));
+    start_syntax(static_cast<u64>(std::max(0.0, pane_->target_y)) / static_cast<u64>(text_ch()));
     dirty_ = true;
 }
 
@@ -646,7 +649,7 @@ void App::sync_grammars() {
         for_each_doc([&] {
             if (d.name != grammar_parser(list, file_language()) || (pane_->doc->syntax.active() && pane_->doc->syntax.language() == d.name)) return;
             stop_syntax();
-            start_syntax(static_cast<u64>(std::max(0.0, pane_->doc->scroll_y)) / static_cast<u64>(font_->cell_h()));
+            start_syntax(static_cast<u64>(std::max(0.0, pane_->doc->scroll_y)) / static_cast<u64>(text_ch()));
         });
         pick_theme();
     }
@@ -698,7 +701,7 @@ void App::stop_syntax() {
 // finished. Both are a few comparisons when nothing changed.
 void App::sync_syntax() {
     if (!pane_->doc->syntax.active()) return;
-    const u64 top_row = static_cast<u64>(std::max(0.0, pane_->scroll_y)) / static_cast<u64>(font_->cell_h());
+    const u64 top_row = static_cast<u64>(std::max(0.0, pane_->scroll_y)) / static_cast<u64>(text_ch());
     const u64 top = line_of_row(top_row), bottom = line_of_row(top_row + static_cast<u64>(visible_rows()) + 1);
     pane_->doc->syntax.want(pane_->doc->ed.buf, top, bottom);
     if (pane_->doc->syntax.poll()) {
@@ -803,6 +806,7 @@ void App::rescale_scroll(int old_cw, int old_ch) {
     const double kx = static_cast<double>(font_->cell_w()) / old_cw;
     const int ch = font_->cell_h();
     for (const std::unique_ptr<Pane>& p : panes_) {
+        if (p->zoom) continue;  // (zoom_refont has kept its place, in its own cells)
         p->scroll_y = p->target_y = std::floor(p->scroll_y / old_ch) * ch;
         p->scroll_x *= kx;
         p->target_x *= kx;
@@ -1551,7 +1555,7 @@ std::string App::jump_dump() const {
 // ---------------------------------------------------------------- view
 
 double App::max_scroll_y() const {
-    const double ch = font_->cell_h();
+    const double ch = text_ch();
     const double content = static_cast<double>(view_line_count()) * ch;
     return content <= view_h() ? 0 : std::max(0.0, content - 3 * ch);
 }
@@ -1564,7 +1568,7 @@ double App::max_scroll_x() const {
     if (wrap_on()) return 0;  // (lines wrapped: nothing goes past the right edge)
     const Doc& d = *pane_->doc;
     if (d.widest_rev == ~0ull) return 1e300;
-    const double cw = font_->cell_w(), view_w = pane_->x1 - pane_->text_x - pad_x_ - minimap_px(*pane_);  // (not under the minimap)
+    const double cw = text_cw(), view_w = pane_->x1 - pane_->text_x - pad_x_ - minimap_px(*pane_);  // (not under the minimap)
     return std::max(0.0, static_cast<double>(std::max<u64>(d.widest_cols, pane_->cur_col)) * cw + 4 * cw - view_w);
 }
 
@@ -1717,7 +1721,7 @@ void App::refresh_cursor_cache() {
 
 void App::scroll_to_cursor(bool jump) {
     refresh_cursor_cache();
-    const double cw = font_->cell_w(), ch = font_->cell_h(), vh = view_h();
+    const double cw = text_cw(), ch = text_ch(), vh = view_h();
     const double y0 = static_cast<double>(pane_->cur_row) * ch;
     // A jump's place out of view (a search's match, a definition) is put a
     // third of the way down, with what follows it in view, rather than at
@@ -1773,7 +1777,7 @@ u64 App::offset_at_point(float x, float y) const {
 // The line and the display column under a point (past a line's end: the
 // column there would be).
 void App::point_line_col(float x, float y, u64* line_out, u32* col_out) const {
-    const int cw = font_->cell_w(), ch = font_->cell_h();
+    const int cw = text_cw(), ch = text_ch();
     const i64 doc_y = std::llround(pane_->scroll_y) + static_cast<i64>(y * density_) - pane_->text_y;
     const u64 last = pane_->doc->ed.buf.line_count() - 1;
     const u64 row = doc_y <= 0 ? 0 : static_cast<u64>(doc_y) / static_cast<u64>(ch);
@@ -1886,7 +1890,7 @@ void App::layout_pane(FrameDesc& fd, bool focused) {
     const int tw = std::max(1, p.x1 - p.text_x), th = std::max(1, p.y1 - p.text_y);
     refresh_cursor_cache();
     clamp_scroll();
-    const i64 cw = font_->cell_w(), ch = font_->cell_h();
+    const i64 cw = text_cw(), ch = text_ch();
     const i64 sx = std::llround(p.scroll_x), sy = std::llround(p.scroll_y);
     const i64 tx = sx - pad_x_;  // text-space x of the text area's left edge
 
@@ -1897,6 +1901,7 @@ void App::layout_pane(FrameDesc& fd, bool focused) {
     v.h = th;
     v.anchors = &p.anchors;
     v.guides = &p.guides;
+    v.font = p.font;  // (a split zoomed to a size of its own: that font's cells)
     GridSpec& g = v.grid;
     // Left of the text there is padding, and more than that while the view
     // is pulled past the left end: blank grid columns stand in for it, which
@@ -2085,6 +2090,7 @@ Renderer::Result App::frame(FrameStats* st) {
     sync_lsp();
     matlab_tick();  // (a MATLAB file or project opened or closed since: MATLAB kept running, or not)
     vim_attach();  // Vim is with whichever document is in front
+    zoom_tick();   // (a text size no split has had for a while let go: before the frame, which its atlas page is in)
     dirty_ = false;
     ++frames_;
     Renderer::Result r = gpu_.draw(*font_, [this](int w, int h, FrameDesc& fd) { layout(w, h, fd); }, st);
@@ -2918,8 +2924,8 @@ void App::wheel_pane(const SDL_MouseWheelEvent& w) {
         animating_ = pane_->scroll_x != pane_->target_x || pane_->scroll_y != pane_->target_y;
         if (animating_) last_step_ns_ = now;
     } else {
-        pane_->target_y -= w.y * cfg_.scroll_lines * font_->cell_h();
-        pane_->target_x += w.x * cfg_.scroll_lines * font_->cell_w();
+        pane_->target_y -= w.y * cfg_.scroll_lines * text_ch();
+        pane_->target_x += w.x * cfg_.scroll_lines * text_cw();
         clamp_scroll();
         if (!animating_) last_step_ns_ = now - 8'000'000;
         animating_ = true;

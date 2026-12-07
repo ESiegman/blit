@@ -186,6 +186,7 @@ struct TermView {
     u64 drawn = ~0ull;
     u32 cols = 0, rows = 0;
     int x = 0, y = 0, area_w = 0, area_h = 0, pad_x = 0, pad_y = 0;  // (area: the tab, as last laid out)
+    int cw = 0, ch = 0;  // (and its cells: a zoomed split's are its own size, though its cells are the window's font's)
     float palette[32][4] = {};
     float tones[8][4] = {};
     u64 scroll = 0;  // lines of the history scrolled into view (0: the screen)
@@ -2109,7 +2110,7 @@ void pictures(FrameDesc& fd, TermView& v, int x, int y, int w, int h, int cw, in
 // place in the whole (an error's over a success's). Each in a box of its
 // own in the margin, whose one cell reaches past it: only the bar's side
 // of the cell is drawn.
-void marks(FrameDesc& fd, TermView& v, int x, int y, int w, int h, int cw, int /*ch*/, Font& font, const Theme& theme) {
+void marks(FrameDesc& fd, TermView& v, int x, int y, int w, int h, int cw, int /*ch*/, Font& font, const Theme& theme, Font* size) {
     const Term& t = v.term;
     const std::deque<TermCommand>& cmds = t.commands();
     const u64 hist = t.history(), first = t.lines_gone() + hist - v.scroll;  // (the line at the view's top)
@@ -2146,6 +2147,7 @@ void marks(FrameDesc& fd, TermView& v, int x, int y, int w, int h, int cw, int /
         q.cells = box.cells.data();
         q.border_px = 0;
         q.bg = theme.bg;
+        q.font = size;  // (a zoomed split's rows)
     };
     if (v.pad_x > 0) put(v.prompts_box, x, std::max(1, v.pad_x - 1), 0);  // (the cell's left part: the bar is its left quarter)
     if (ends) {
@@ -2162,10 +2164,15 @@ void TermTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
     const TabLooks tl = host_.looks();
     Font& font = *tl.font;
     const Theme& theme = *tl.theme;
-    const int cw = font.cell_w(), ch = font.cell_h();
     for (const Placed& at : on_show) {
         if (fd.popup_count >= std::size(fd.popups)) continue;
         TermView& v = *at.view;
+        // (A split zoomed to a size of its own: its cells that size; they
+        // are made in the window's font all the same, the renderer puts them
+        // in the split's.)
+        const Font& size = at.font ? *at.font : font;
+        const int cw = size.cell_w(), ch = size.cell_h();
+        v.cw = cw, v.ch = ch;
         const int x = at.x, y = at.y, w = at.w, h = at.h;
         u32 cols, rows;
         if (!grid(w, h, cw, ch, &cols, &rows)) continue;
@@ -2305,8 +2312,9 @@ void TermTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
         q.sel = theme.cursor;
         q.tones = &v.tones[0][0];
         q.palette = &v.palette[0][0];
+        q.font = at.font;
         if (!t.pictures().empty() || !v.pics.empty()) pictures(fd, v, x, y, w, h, cw, ch, gpu_);
-        if (!t.commands().empty()) marks(fd, v, x, y, w, h, cw, ch, font, theme);
+        if (!t.commands().empty()) marks(fd, v, x, y, w, h, cw, ch, font, theme, at.font);
     }
 }
 
@@ -2599,6 +2607,7 @@ std::string mouse_report(const Term& t, int button, bool release, bool motion, u
 
 // The screen cell under a point in a terminal's tab, if it shows the screen (not the history) and its program wants the mouse.
 bool mouse_cell(TermView& v, int px, int py, int cw, int ch, u32* row, u32* col) {
+    if (v.cw > 0) cw = v.cw, ch = v.ch;
     if (!v.cols || v.scroll != 0) return false;
     *col = static_cast<u32>(std::clamp((px - v.x - v.pad_x) / cw, 0, static_cast<int>(v.cols) - 1));
     *row = static_cast<u32>(std::clamp((py - v.y - v.pad_y) / ch, 0, static_cast<int>(v.rows) - 1));
@@ -2610,6 +2619,7 @@ bool mouse_cell(TermView& v, int px, int py, int cw, int ch, u32* row, u32* col)
 
 // The cell under a point in the tab (line counted from the oldest in the history).
 bool TermTabs::hit(TermView& v, int px, int py, int cw, int ch, u64* line, u32* col) {
+    if (v.cw > 0) cw = v.cw, ch = v.ch;  // (as it was laid out)
     if (px < v.x || py < v.y || px >= v.x + v.area_w || py >= v.y + v.area_h || !v.cols) return false;
     const int c = std::clamp((px - v.x - v.pad_x) / cw, 0, static_cast<int>(v.cols) - 1);
     const int r = std::clamp((py - v.y - v.pad_y) / ch, 0, static_cast<int>(v.rows) - 1);
@@ -2620,6 +2630,7 @@ bool TermTabs::hit(TermView& v, int px, int py, int cw, int ch, u64* line, u32* 
 }
 
 bool TermTabs::cursor_px(TermView& v, int cw, int ch, int* x, int* y) {
+    if (v.cw > 0) cw = v.cw, ch = v.ch;
     std::lock_guard lock(v.mu);
     if (!v.cols || v.scroll != 0 || v.ended || !v.term.cursor_visible() || v.term.cursor_row() >= v.rows || v.term.cursor_col() >= v.cols) return false;
     *x = v.x + v.pad_x + static_cast<int>(v.term.cursor_col()) * cw;
@@ -2629,7 +2640,7 @@ bool TermTabs::cursor_px(TermView& v, int cw, int ch, int* x, int* y) {
 
 void TermTabs::mouse_down(TermView& v, const SDL_MouseButtonEvent& b, int px, int py, SDL_Keymod mod) {
     const TabLooks tl = host_.looks();
-    const int cw = tl.font->cell_w(), ch = tl.font->cell_h();
+    const int cw = v.cw > 0 ? v.cw : tl.font->cell_w(), ch = v.cw > 0 ? v.ch : tl.font->cell_h();
     u64 line = 0;
     u32 col = 0;
     if (!hit(v, px, py, cw, ch, &line, &col)) return;
@@ -2840,7 +2851,7 @@ void TermTabs::mouse_up(std::span<TermView* const> on_show, int px, int py, SDL_
 
 bool TermTabs::wheel(TermView& v, float wy, int px, int py, SDL_Keymod mod) {
     const TabLooks tl = host_.looks();
-    const int cw = tl.font->cell_w(), ch = tl.font->cell_h();
+    const int cw = v.cw > 0 ? v.cw : tl.font->cell_w(), ch = v.cw > 0 ? v.ch : tl.font->cell_h();
     // A program that asked for the mouse: the wheel's notches, as buttons 64 (up) and 65 (down).
     u32 mrow = 0, mcol = 0;
     if (mouse_cell(v, px, py, cw, ch, &mrow, &mcol)) {
@@ -3069,7 +3080,7 @@ bool TermTabs::text_at(TermView& v, const std::string& text, float* x, float* y)
     }
     if (!found || !v.cols) return false;
     const TabLooks tl = host_.looks();
-    const int cw = tl.font->cell_w(), ch = tl.font->cell_h();
+    const int cw = v.cw > 0 ? v.cw : tl.font->cell_w(), ch = v.cw > 0 ? v.ch : tl.font->cell_h();
     *x = static_cast<float>(v.x + v.pad_x + static_cast<int>(col) * cw + cw / 2);
     *y = static_cast<float>(v.y + v.pad_y + static_cast<int>(row) * ch + ch / 2);
     return true;

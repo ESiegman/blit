@@ -165,7 +165,7 @@ std::string App::shape_dump() {
     const Highlights& hl = d.syntax.highlights();
     const std::vector<std::string>& names = d.syntax.style_names();
     const Editor& ed = d.ed;
-    const u64 lines = ed.buf.line_count(), top = static_cast<u64>(std::max(0.0, pane_->scroll_y)) / static_cast<u64>(font_->cell_h());
+    const u64 lines = ed.buf.line_count(), top = static_cast<u64>(std::max(0.0, pane_->scroll_y)) / static_cast<u64>(text_ch());
     std::string out = "brackets";
     std::vector<u32> inks;  // (the inks the tree's brackets are drawn in)
     for (u64 line = top; line < lines && line < top + static_cast<u64>(visible_rows()); ++line) {
@@ -511,7 +511,7 @@ std::vector<u64> sticky_lines(const Doc& d, double scroll_y, int ch, const Wrap*
 size_t App::sticky_rows(double y) {
     const Pane& p = *pane_;
     if (!cfg_.sticky_scroll || !p.doc || p.doc->term || p.doc->trace || p.doc->image || p.doc->pdf || p.doc->table || p.doc->wave || p.doc->md || p.doc->prof || p.doc->marks) return 0;
-    return sticky_lines(*p.doc, y, font_->cell_h(), wrap_on()).size();
+    return sticky_lines(*p.doc, y, text_ch(), wrap_on()).size();
 }
 
 void App::sticky_layout(FrameDesc& fd, const TextView& v) {
@@ -520,7 +520,7 @@ void App::sticky_layout(FrameDesc& fd, const TextView& v) {
     // line they no longer show.)
     if (p.sticky) p.sticky->lines.clear();
     if (!cfg_.sticky_scroll || p.doc->term || p.doc->trace || p.doc->image || p.doc->pdf || p.doc->table || p.doc->wave || p.doc->md || p.doc->prof || p.doc->marks) return;
-    const int ch = font_->cell_h(), cw = font_->cell_w();
+    const int ch = text_ch(), cw = text_cw();
     std::vector<u64> lines = sticky_lines(*p.doc, p.scroll_y, ch, wrap_on());
     if (lines.empty() || fd.popup_count >= std::size(fd.popups)) return;
     if (!p.sticky) p.sticky = std::make_shared<Sticky>();
@@ -553,12 +553,12 @@ void App::sticky_layout(FrameDesc& fd, const TextView& v) {
         g.wrap_cols = 0;
         g.has_sel = false;
         g.edits = nullptr;
-        fill_grid(p.doc->ed.buf, *font_, g, s.cells.data() + static_cast<size_t>(r) * s.cols + s.gutter);
+        fill_grid(p.doc->ed.buf, pane_font(p), g, s.cells.data() + static_cast<size_t>(r) * s.cols + s.gutter);  // (a zoomed split's: in its font, as its text)
         if (s.gutter > 1) {
             std::ranges::fill(numbers.cells, 0u);
             const std::string n = std::to_string(s.lines[r] + 1);
             const u32 w = static_cast<u32>(n.size());
-            if (w + 1 <= s.gutter) put(numbers, *font_, 0, s.gutter - 1 - w, n, ink::kMuted);
+            if (w + 1 <= s.gutter) put(numbers, pane_font(p), 0, s.gutter - 1 - w, n, ink::kMuted);
             std::ranges::copy(numbers.cells, s.cells.begin() + static_cast<std::ptrdiff_t>(r) * s.cols);
         }
     }
@@ -574,6 +574,8 @@ void App::sticky_layout(FrameDesc& fd, const TextView& v) {
     q.cells = s.cells.data();
     q.border_px = 0;
     q.bg = theme_.bg;
+    q.font = p.font;
+    q.own_cells = true;
     const Look lk = look();
     if (lk.shadow > 0) {
         q.shadow = std::round(lk.shadow * 0.5f);
@@ -589,7 +591,7 @@ bool App::sticky_mouse_down(const SDL_MouseButtonEvent& b) {
     const Sticky& s = *pane_->sticky;
     const int px = static_cast<int>(b.x * density_), py = static_cast<int>(b.y * density_);
     if (px < s.x0 || px >= s.x1 || py < s.y0 || py >= s.y1) return false;
-    const size_t row = static_cast<size_t>((py - s.y0) / font_->cell_h());
+    const size_t row = static_cast<size_t>((py - s.y0) / text_ch());
     if (row >= s.lines.size()) return true;
     remember_place();  // (Ctrl-O comes back from it)
     Editor& ed = pane_->doc->ed;
@@ -606,7 +608,7 @@ bool App::sticky_mouse_down(const SDL_MouseButtonEvent& b) {
 
 std::string App::sticky_dump() {
     settle_syntax();
-    const std::vector<u64> lines = cfg_.sticky_scroll ? sticky_lines(*pane_->doc, pane_->scroll_y, font_->cell_h(), wrap_on()) : std::vector<u64>{};
+    const std::vector<u64> lines = cfg_.sticky_scroll ? sticky_lines(*pane_->doc, pane_->scroll_y, text_ch(), wrap_on()) : std::vector<u64>{};
     if (lines.empty()) return "none";
     std::string out;
     for (const u64 l : lines) out += (out.empty() ? "" : " ") + std::to_string(l + 1);
@@ -836,13 +838,13 @@ bool App::fold_mouse_down(const SDL_MouseButtonEvent& b) {
     if (py < pane_->text_y || py >= pane_->y1 || px < pane_->x0 || px >= pane_->x1) return false;
     const i64 doc_y = std::llround(pane_->scroll_y) + py - pane_->text_y;
     if (doc_y < 0) return false;
-    const u64 line = line_of_row(static_cast<u64>(doc_y) / static_cast<u64>(font_->cell_h()));
+    const u64 line = line_of_row(static_cast<u64>(doc_y) / static_cast<u64>(text_ch()));
     d.folds.sync(d.ed.buf, d.ed.revision());
     if (!d.folds.header(line)) return false;
     // On its mark in the line numbers, or past the end of its text (the note).
     const double tx = px - pane_->text_x + std::llround(pane_->scroll_x) - pad_x_;
     const u64 end_col = d.ed.col_between(d.ed.buf.line_start(line), d.ed.line_end(line));
-    if (px >= pane_->text_x && tx < static_cast<double>(end_col + 1) * font_->cell_w()) return false;
+    if (px >= pane_->text_x && tx < static_cast<double>(end_col + 1) * text_cw()) return false;
     d.folds.open_header(d.ed.buf, line);
     fold_listen(d);
     dirty_ = true;
@@ -885,7 +887,7 @@ void App::ruler_layout(const TextView& v) {
     Pane& p = *pane_;
     const Doc& d = *p.doc;
     if (d.term || d.image || d.pdf || d.table || d.wave || d.md || d.prof) return;
-    const int ch = font_->cell_h(), cw = font_->cell_w();
+    const int ch = text_ch(), cw = text_cw();
     const u32 rows = static_cast<u32>(std::max(0, v.h / ch));
     const u64 total = view_line_count();
     if (!rows || max_scroll_y() <= 0 || total == 0) {
