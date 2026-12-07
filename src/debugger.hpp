@@ -345,6 +345,7 @@ public:
     std::string debug_inline_dump();  // (the notes after the lines of the first view, as last drawn)
     std::string debug_changed_dump();  // (the variables and watches changed since the stop before, and the values in the code drawn so)
     std::string debug_rows_dump(const std::string& from, u32 n);  // (the Debug tab's rows from a heading, as last drawn)
+    std::string debug_rows_text() const;  // the Debug tab's rows as last drawn, a line each (threads, the stack, variables, watches)
     bool debug_pick(const std::string& section, u32 n, const std::string& name = {});
     // The exceptions the debugger stops at (its filters, chosen in the Debug
     // tab), what it says of the one it stopped at; and the debug console, a

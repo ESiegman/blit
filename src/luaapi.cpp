@@ -18,6 +18,7 @@
 #include "finder.hpp"
 #include "remote.hpp"
 #include "sample.hpp"
+#include "secret.hpp"
 #include "textbox.hpp"
 #include "utf8.hpp"
 #include "wake.hpp"
@@ -628,7 +629,8 @@ struct ScriptApi {
         const std::pair<const char*, const luaL_Reg*> tables[] = {{"ui", kUi},           {"fs", kFs},           {"build", kBuild},   {"project", kProject},
                                                                    {"tests", kTests},     {"panel", kPanel},     {"toolbar", kToolbar}, {"status", kStatus},
                                                                    {"menu", kMenu},       {"theme", kTheme},     {"plugin", kPlugin},   {"tree", kTree},       {"doc", kDoc},
-                                                                   {"complete", kComplete}, {"hover", kHover},   {"layout", kLayout}, {"quickfix", kQuickfix}};
+                                                                   {"complete", kComplete}, {"hover", kHover},   {"layout", kLayout}, {"quickfix", kQuickfix},
+                                                                   {"secret", kSecret}};
         for (const auto& [name, funcs] : tables) {
             lua_newtable(L);
             luaL_setfuncs(L, funcs, 0);
@@ -1564,6 +1566,44 @@ struct ScriptApi {
             lua_setfield(L, -2, "type");
             lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
         }
+        return 1;
+    }
+    // blit.secret.get(key) -> the secret, or nil (and why, where it could
+    // not be asked); blit.secret.set(key, value) and blit.secret.delete(key)
+    // -> true, or nil and why. Kept by the system (secret.hpp): the
+    // keychain on macOS, the Secret Service elsewhere, under "blit".
+    static int secret_get(lua_State* L) {
+        if (!is_str(L, 1)) return fail("blit.secret.get: a key is wanted");
+        std::string value, why;
+        if (!::blit::secret_get(std::string(str_at(L, 1)), &value, &why)) {
+            lua_pushnil(L);
+            if (why.empty()) return 1;
+            lua_pushstring(L, why.c_str());
+            return 2;
+        }
+        lua_pushlstring(L, value.data(), value.size());
+        return 1;
+    }
+    static int secret_set(lua_State* L) {
+        if (!is_str(L, 1) || !is_str(L, 2)) return fail("blit.secret.set: a key and its secret are wanted");
+        std::string why;
+        if (!::blit::secret_set(std::string(str_at(L, 1)), std::string(str_at(L, 2)), &why)) {
+            lua_pushnil(L);
+            lua_pushstring(L, why.c_str());
+            return 2;
+        }
+        lua_pushboolean(L, 1);
+        return 1;
+    }
+    static int secret_delete(lua_State* L) {
+        if (!is_str(L, 1)) return fail("blit.secret.delete: a key is wanted");
+        std::string why;
+        if (!::blit::secret_delete(std::string(str_at(L, 1)), &why)) {
+            lua_pushnil(L);
+            lua_pushstring(L, why.c_str());
+            return 2;
+        }
+        lua_pushboolean(L, 1);
         return 1;
     }
     // blit.fs.read(path [, most]) -> text, or nil and why; blit.fs.write(path, text) and
@@ -3323,6 +3363,7 @@ const luaL_Reg kMenu[] = {{"add", api<ScriptApi::menu_add>},         {"group", a
 const luaL_Reg kTheme[] = {{"name", api<ScriptApi::theme_name>}, {"dark", api<ScriptApi::theme_dark>}, {"colors", api<ScriptApi::theme_colors>},
                            {"list", api<ScriptApi::theme_list>}, {"add", api<ScriptApi::theme_add>},   {"use", api<ScriptApi::theme_use>},
                            {nullptr, nullptr}};
+const luaL_Reg kSecret[] = {{"get", api<ScriptApi::secret_get>}, {"set", api<ScriptApi::secret_set>}, {"delete", api<ScriptApi::secret_delete>}, {nullptr, nullptr}};
 const luaL_Reg kQuickfix[] = {{"get", api<ScriptApi::quickfix_get>}, {"set", api<ScriptApi::quickfix_set>}, {"go", api<ScriptApi::quickfix_go>}, {nullptr, nullptr}};
 const luaL_Reg kLayout[] = {{"get", api<ScriptApi::layout_get>}, {"set", api<ScriptApi::layout_set>}, {"equalize", api<ScriptApi::layout_equalize>}, {"save", api<ScriptApi::layout_save>}, {"restore", api<ScriptApi::layout_restore>}, {"names", api<ScriptApi::layout_names>}, {"delete", api<ScriptApi::layout_delete>}, {nullptr, nullptr}};
 const luaL_Reg kComplete[] = {{"add", api<ScriptApi::complete_add>}, {"remove", api<ScriptApi::complete_remove>}, {nullptr, nullptr}};

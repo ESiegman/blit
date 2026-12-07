@@ -129,6 +129,14 @@ struct NotebookTab;  // a Jupyter notebook's tab (appnotebook.cpp)
 struct NotebookCell;  // (notebook.hpp)
 struct MergeView;    // a merge tab (appgit.cpp)
 struct RebaseView;   // an interactive rebase's tab (appgit.cpp)
+// A line of a rebase tab's to-do, read: its action, the commit (an index of
+// the tab's; none for an exec or a break, kept as it is written), and a
+// reworded commit's new subject.
+struct RebaseLine {
+    std::string action;
+    size_t item = ~size_t{0};
+    std::string reword, verbatim;
+};
 struct SettingsView;  // the settings screen's tab (appsettings.cpp)
 struct ImageView;    // an image file's tab (imagetabs.cpp)
 struct InspectRemote;  // a remote kernel's array (inspect.hpp)
@@ -1776,6 +1784,36 @@ private:
     void remote_reconnect();
     void remote_log();
     void remote_settings();  // the agent's times and the host table, from the settings, for the connections
+    // A machine's own colour (remote.host_colors), as red, green and blue
+    // from 0 to 1: its settings' (remote.hosts.NAME.color), else one made
+    // from its name. false: none (this machine, or colours off).
+    bool host_rgb(const std::string& host, float rgb[3]) const;
+    static std::string doc_host(const Doc& d);  // the machine a tab is on: its file's, its terminal's ("": this one)
+    std::string host_colors_dump() const;  // (tests) each machine of the tabs, with its colour as #RRGGBB
+    // (appremote.cpp) Saves made while a machine could not be reached: kept,
+    // and made once it is back (asked first if the file changed there meanwhile).
+    bool remote_save_queued(u64 doc) const;
+    std::string remote_queue_dump() const;  // (tests) the files whose saves wait for their machine
+    // (appremotemore.cpp) More for other machines: the room left on its
+    // disk (df, quota) looked at as it connects; Slurm's interactive
+    // allocation, in a terminal; files carried between this machine and
+    // another (dropped on the tree, or "Download…").
+    void remote_room_check(const std::string& host);
+    void slurm_salloc();
+    bool remote_drop(const std::string& file, float x, float y);  // a file dropped on the tree: false if not onto another machine's folder
+    void remote_upload(const std::string& from, const std::string& dir);
+    void remote_download();
+    std::string panel_folder_at(float x, float y);  // (apppanel.cpp) the tree's folder at a point of the window ("": not on the Files tab)
+    std::vector<std::string> room_said_;  // (tests) what the room check said
+    // (appforward.cpp) The Ports tab: every port reached, and those listening
+    // on the project's machine; new ones found there offered as they come.
+    void ports_open();
+    void ports_fill();
+    bool ports_key(const SDL_KeyboardEvent& k);
+    void ports_watch();  // (the project's machine's listening ports looked at every few seconds while it is there)
+    void ports_seen(const std::string& host, std::vector<u16> ports, std::vector<std::string> programs);
+    // (appdebug.cpp) A bundle of the debug session's state for sharing.
+    void debug_bundle();
     // A copy of a file saved on another machine, or on this one from another
     // ("Save a copy on…"): read and written on a thread of its own, and said.
     // Batch jobs (appslurm.cpp): submitted, watched, and shown in the Build tab.
@@ -2989,7 +3027,7 @@ private:
     int status_px() const;
     void status_layout(int w, int h, FrameDesc& fd);
     bool status_mouse_down(const SDL_MouseButtonEvent& b);
-    std::string status_dump() const;
+    std::string status_dump(bool timing = false) const;
     bool status_click(const std::string& part);  // (tests) a click on the part of the bar that starts with this
     // What a click on the indentation (0), the line ends (1) or the language
     // (2) opens: a list that changes it for the file in front.
@@ -3007,6 +3045,24 @@ private:
     };
     GitSummary git_summary() const;
     const GitStatus* git_status_known() const;  // (appgit.cpp) what git last said of the repository worked in; null: none, or git is off
+    const std::vector<GitCommit>* git_log_known() const;  // and the commits the Git tab lists
+    void git_act(std::vector<std::string> args, const std::string& label, std::string input = {});  // a command that changes the repository, as the Git tab's
+    void git_ask(std::vector<std::string> args, const std::string& label, std::function<void(bool ok, std::string text)> then);  // a command's output, for code
+    std::map<u64, std::function<void(bool, std::string)>> git_asks_;  // (git_ask's, by the number they were asked with)
+    u64 git_asked_ = 0;
+    // (appgitmore.cpp) The reflog, undoing the last git action, fixups and
+    // autosquash, patches out and in, CI on the status bar.
+    void git_reflog();
+    void git_reflog_entry(const std::string& full, const std::string& said);
+    void git_reset_to(const std::string& target, const std::string& mode, const std::string& what, const std::string& label);
+    void git_undo();
+    void git_fixup_pick();
+    void git_fixup(const std::string& commit, bool squash);
+    void git_autosquash();
+    void git_patches_out();
+    void git_patches_in();
+    void ci_failed_logs();
+    std::string ci_status_text();  // the branch's pull request's checks, as the Git tab has them ("" none)
     void vim_marks(FrameDesc& fd);
     std::string vim_dump();
     std::string vim_line_dump() const;
@@ -3050,6 +3106,8 @@ private:
     std::string git_graph_dump();
     void git_rebase_open(const std::string& base);
     void git_rebase_lay(Doc& d);
+    void git_rebase_colour(Doc& d);
+    bool git_rebase_parse(const Doc& d, std::vector<RebaseLine>* out, std::string* why) const;
     bool git_rebase_key(const SDL_KeyboardEvent& k);
     void git_rebase_start();
     std::string git_rebase_dump();
@@ -3062,6 +3120,7 @@ private:
     std::string git_searched() const;  // what History is searched for
     std::string git_upstream() const;  // the branch the one checked out follows, if any
     void git_history(bool lines);
+    void git_permalink();  // a web link to the lines chosen, on the clipboard
     void git_compare_pick();
     void git_compare(const std::string& rev, const std::string& rel);
     // The whole project's diff (appgit.cpp): against a commit (the files as

@@ -1746,6 +1746,24 @@ void App::panel_type_ahead(std::string_view text) {
     }
 }
 
+// The folder of the Files tab's row at a point of the window (a file's: the
+// folder it is in; below the rows, the tree's own), for a file dropped
+// there; "" when the point is not on the tab.
+std::string App::panel_folder_at(float x, float y) {
+    if (!side_) return {};
+    Side& s = *side_;
+    if (!s.open || s.tab != kTabFiles || !font_) return {};
+    const int px = static_cast<int>(x * density_) - panel_x0(), py = static_cast<int>(y * density_) - panel_y0();
+    if (px < 0 || px >= panel_px() || py < 0) return {};
+    const int row = (py - look().pad_y) / font_->cell_h();
+    const std::vector<FileTree::Row>& rows = s.tree.rows();
+    const int index = row - static_cast<int>(kHeadRows) + static_cast<int>(s.top);
+    if (row < static_cast<int>(kHeadRows) || index < 0 || index >= static_cast<int>(rows.size())) return s.tree.root();
+    const FileTree::Node* n = rows[static_cast<size_t>(index)].node;
+    const std::string path = s.tree.path_of(n);
+    return n->dir ? path : parent_of(path);
+}
+
 bool App::panel_mouse_down(const SDL_MouseButtonEvent& b) {
     Side& s = *side_;
     if (!s.open) return false;

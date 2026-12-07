@@ -1191,7 +1191,7 @@ void App::request_quit() {
     std::vector<std::string> names;  // of the files with changes, in the order of their tabs
     Pane* first_pane = nullptr;
     size_t first = 0;
-    auto unsaved_doc = [&](const Doc& d) { return d.ed.modified() && !remote_saving_all(d) && !scratch_kept(d); };  // (a scratch tab is kept, not asked about)
+    auto unsaved_doc = [&](const Doc& d) { return d.ed.modified() && !remote_saving_all(d) && !scratch_kept(d) && !d.rebase; };  // (a scratch tab is kept, a rebase's to-do not saved: nothing to ask)
     for (size_t k = panes_.size(); k-- > 0;)
         for (size_t i = panes_[k]->docs.size(); i-- > 0;)
             if (unsaved_doc(*panes_[k]->docs[i])) ++unsaved, first_pane = panes_[k].get(), first = i;
@@ -1275,7 +1275,7 @@ void App::request_quit() {
         if (quit_after_ask_) return;
         for (size_t k = 0; k < panes_.size(); ++k)
             for (size_t i = 0; i < panes_[k]->docs.size(); ++i) {
-                if (!panes_[k]->docs[i]->ed.modified() || remote_saving(panes_[k]->docs[i]->id)) continue;
+                if (!panes_[k]->docs[i]->ed.modified() || remote_saving(panes_[k]->docs[i]->id) || panes_[k]->docs[i]->rebase) continue;
                 focus_pane(panes_[k].get());
                 tab_show(i);
                 quit_after_save_ = true;
@@ -2240,6 +2240,7 @@ void App::handle_event(const SDL_Event& e) {
             on_mouse_motion(e.motion);
             break;
         case SDL_EVENT_DROP_FILE:  // (and a file opened from the Finder, or with "Open With")
+            if (e.drop.data && remote_drop(e.drop.data, e.drop.x, e.drop.y)) break;  // (onto another machine's folder in the tree: copied there)
             if (e.drop.data) open_place({e.drop.data, 0, 0});
             break;
         case SDL_EVENT_USER: {
@@ -2566,6 +2567,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (json_key(k)) return;   // a JSON tree's: Enter, za zo zc zR zM, yp, f, F, t (appjson.cpp)
         if (log_key(k)) return;    // the system log's: v, f, F, Space, Enter (applog.cpp)
         if (containers_key(k)) return;  // the containers tab's: Enter, x, o, s, r, D, i, R (appcontainers.cpp)
+        if (ports_key(k)) return;       // the Ports tab's: Enter, Delete, a (appforward.cpp)
         if (machine_key(k)) return;     // the Machine tab's: K, 9K (appmachine.cpp)
         if (hexdiff_key(k)) return;     // a hex diff's: ]c, [c (apphexdiff.cpp)
         if (results_key(k)) return;  // a results tab's: ] and [, Enter, dd (appresults.cpp)

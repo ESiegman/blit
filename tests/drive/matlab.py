@@ -468,7 +468,9 @@ def test_publish_import_and_viewers(t):
     t.check("the live script, as a .m beside it", (got[-1], os.path.exists(t.path("p/live/waves.m"))), (">[waves.mlx waves.m*]", True))
     t.check("its sections, its text as comments", open(t.path("p/live/waves.m")).read() if os.path.exists(t.path("p/live/waves.m")) else "",
             "%% Waves\n% A sine, plotted & saved.\nx = linspace(0, 2*pi, 100);\nif x(1) < 1 && true\n    plot(x, sin(x));\nend\n%% Next\ndisp(\"done\")\n")
-    got = session(t, "workdir:%s;frame;matlabwait;matlabcmd:G = tf(1, [1 1]);matlabanswered;command:Plot a system's step;frame;finddump;key:Return;matlabanswered;plotswait:3;plotsdump" % P, P + "/main.m")
+    got = session(t, "workdir:%s;frame;matlabwait;matlabcmd:G = tf(1, [1 1]);matlabanswered;command:Plot a system's step;matlabanswered;frame;finddump;key:Return;matlabanswered;plotswait:3;plotsdump" % P, P + "/main.m")
+    # (The systems are picked from the workspace MATLAB is asked for: its
+    # answer waited for before the picker is looked at.)
     t.check("the systems in the workspace; each plot", got[-2:], ["pick [] 1 : >G  1x1 tf", "3 plots G: step response* G: Bode* >G: poles and zeros*"])
 
 

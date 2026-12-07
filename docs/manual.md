@@ -1282,6 +1282,22 @@ there. The same command in that tab goes back again, until the commit the
 line came in with (blit says there is nothing before it); Enter in it
 shows the commit that last changed the line there.
 
+Commits named in the repository's `.git-blame-ignore-revs` (reformatting,
+a rename across the tree) are passed over by blame, as `git blame
+--ignore-revs-file` does: a line is put down to the commit before them.
+`blit.opt.git.blame_ignore_revs = false` shows them as they are.
+
+**A link to the lines.** "Git: Copy a link to the lines on the server" (`\
+g y`) copies a link to the selected lines (or the cursor's line) as the
+server shows them, at the commit checked out, so that it still points at
+the same text after later commits: GitHub's `/blob/COMMIT/PATH#L2-L3`,
+GitLab's `/-/blob/…#L2-3`, Bitbucket's `/src/…#lines-2:3`, Gitea's and
+Forgejo's `/src/commit/…`, and sourcehut's. The remote is the branch's,
+else `origin`. The notice says when the file has changes not committed
+(the lines there may not be the same) or the commit is not pushed yet (the
+link does not work until it is). In a blame tab the link is to that
+commit's file.
+
 **The Git tab** (Ctrl+Shift+G, or click "Git" at the top of the side panel)
 is for the repository the working directory is in: the folder the Files tab
 shows. Choose another folder there and git follows. (Before the panel has
@@ -1538,6 +1554,14 @@ coverage of the project's files, shown as a run's with coverage is. Its tab
 says what was read, names the tests that failed, and lists its files, each
 a line Enter opens (a zip or tar among them opens as a folder in Files).
 
+**CI on the status bar.** On a branch with a pull request, the status bar
+shows its number and its checks as the Git tab does (`#12 ✓3 ✗1 ●1`, in
+red while one has failed), asked of `gh` once a minute; a click opens the
+pull request. "Git: Read the
+failed CI jobs' logs into Problems" (`\ g G f`) reads the log of each
+failed job of the branch's latest runs, as Enter on a job does, so that
+their compilers' errors are rows of the Problems tab together.
+
 **Diffs** open in a tab of their own, coloured, to read and copy from, with
 the cursor on the first hunk. A file's diff is staged from there a hunk or
 a line at a time: in the diff of its changes, Enter (or `s`) stages the hunk
@@ -1588,19 +1612,56 @@ between markers) and, once none is, stages it. Then commit; or **Abort
 merge**.
 
 **Rebasing interactively.** "Git: Rebase interactively onto…" (the branch
-followed, to start with) or `i` on a commit in History lists the commits
-since that base in a tab, oldest first, each with what is to be done with
-it: `p` picks it, `r` rewords it (a new subject, the rest of its message
-kept), `e` stops at it to change it, `s` squashes it into the one before
-(their messages together), `f` fixes it up into that one (its message
-dropped), `d` drops it; Alt+Up and Alt+Down move it. Cmd+S starts the
-rebase. It stops where it was told to, or at a conflict, as below.
+followed, to start with) or `i` on a commit in History opens the to-do as
+text, as git's own editor would: a line a commit, oldest first, each an
+action, the short commit and its subject (`pick 1a2b3c4 Fix the parser`).
+It is edited as any text is: the action changed by its word or its letter
+(`p` pick, `r` reword, `e` edit, `s` squash, `f` fixup, `d` drop), lines
+moved (Alt+Up and Alt+Down) or taken out (a commit whose line is gone is
+dropped), and `exec` (`x`) and `break` (`b`) lines added. A reword line
+whose subject is changed there gives the commit that subject, the rest of
+its message kept. On a line, Alt+P, Alt+R, Alt+E, Alt+S, Alt+F and Alt+D put
+that action in one key (Alt+R asks for the new subject). Lines starting
+with `#` are not read. Cmd+S (or `:w`) starts the rebase; a line that
+cannot be read is said (*line 3: "pik" is not something a rebase does*,
+*no commit 9f9f9f9 in this rebase*, a squash with nothing before it) and
+nothing is started. It stops where it was told to, or at a conflict, as
+below.
+
+**Fixups.** "Git: Fix up a commit with what is staged…" (`\ g F`) lists the
+branch's recent commits; the one chosen gets a `fixup!` commit of what is
+staged (`git commit --fixup`). "Git: Squash the fixups into their
+commits (autosquash)" (`\ g a`) then folds every `fixup!` and `squash!`
+commit into its commit, with `git rebase -i --autosquash` onto the branch
+followed (or from the first commit), without opening the to-do.
 
 A rebase or a cherry-pick that conflicts, or a rebase told to stop, stops
 with "rebasing" or "cherry-picking" beside the branch: change or settle the
 files (a merge tab settles a conflict here too) and stage them, then
 **Continue rebase** (or **Continue cherry-pick**), or give it up with
 **Abort rebase** (**Abort cherry-pick**).
+
+**Where HEAD has been.** "Git: Where HEAD has been (reflog)…" (`\ g L`)
+lists the reflog, newest first: each place HEAD was, when, and what put it
+there (a commit, a checkout, a rebase, a reset). The one chosen offers to
+show that commit, check it out (detached), move the branch back to it
+(`git reset --keep`, which keeps changes not committed, or `--hard`,
+which does not), or make a branch there. Moving the branch first says
+which commits leave it and which come back, and asks. "Git: Undo the last
+git action" (`\ g U`) undoes what the reflog's latest entry did, asking
+first, as above: a commit or an amend (`reset --soft HEAD@{1}`, its changes
+left staged), a checkout (the branch before checked out again), a rebase
+(back to before it began), and a merge, pull, cherry-pick, revert, reset or
+`am` (back to before it). Anything else is said, and left.
+
+**Patches.** "Git: Save commits as patches…" (`\ g O`) asks for the first
+commit and a folder, and writes each commit from there to HEAD as a mail
+(`git format-patch`). "Git: Apply a patch or a mailbox…" (`\ g I`) takes a
+file: a mailbox (one `git format-patch` or a mail program wrote) is
+applied as commits with `git am --3way`, keeping their authors and
+messages; a plain diff is checked first and applied to the files with `git
+apply`. A mailbox that stops at a conflict stops as a rebase does;
+"Git: Stop applying the mailbox (am --abort)" gives it up.
 
 **Files that change on disk** under an open tab (git switched branches,
 pulled, merged or discarded; or another program wrote them) are read again
@@ -2267,6 +2328,7 @@ front):
 | `blit.defer(ms, fn)`, `blit.every(ms, fn)`, `blit.schedule(fn)`, `blit.stop(id)` | timers |
 | `blit.system(argv, opts, on_exit)`, `blit.kill(id)` | a program in the background, on this machine, or with `host` (a host as `ssh://HOST/…` names it) on that one, by blit's agent there; opts: `cwd` (a folder here, or there; one that is not there is said), `stdin`, `env`, `stdout` and `stderr` (functions: output as it comes, a line at a time from a host), `timeout`; on_exit gets `code`, `stdout`, `stderr`. Without on_exit it is waited for and that is returned |
 | `blit.machine(opts)` | one look at this machine, or with `host` at another (by blit's agent there): `cpu` (percent of all its cores since the look before; the first look measures a tenth of a second), `cores` (each one's), `memory` and `swap` (`total`, `used`, and memory's `cached`, in bytes), `load` (1, 5 and 15 minutes), `procs` (how many), and `by_cpu` and `by_mem` (the `most` processes using most of each, 5 unless said: `pid`, `user`, `command`, `cpu`, `rss`) |
+| `blit.secret.get(key)`, `blit.secret.set(key, value)`, `blit.secret.delete(key)` | a secret (a token, a password) kept by the system: the login keychain on a Mac (`security`), the Secret Service elsewhere (`secret-tool`, GNOME Keyring or KWallet), under the service `blit`; get gives nil when there is none; each gives nil and why when the keychain cannot be asked |
 | `blit.notify(text, level)`, `print(...)`, `blit.messages()` | levels `info`, `warn`, `error`; `:messages` shows the last ones |
 | `blit.ui.float(text_or_lines, opts)` → id, `blit.ui.set(id, text)`, `blit.ui.close(id)` | a box; opts: `title`, `at` (`cursor`, `center`, `editor` with `row`/`col`, `top-right`, `bottom-right`), `width`, `height`, `close` (`esc`, `move`, `never`), `timeout`, `ink` |
 | `blit.ui.select(items, opts, fn)`, `blit.ui.input(opts, fn)` | the finder box as a picker (fuzzy, as Cmd+P) or a line to type; opts: `prompt`, `format`, `default` |
@@ -3631,7 +3693,9 @@ one for Linux on x86_64, on 64-bit ARM, on 32-bit ARM (a Raspberry Pi's
 32-bit system: armv7l, and armv8l) and on RISC-V (riscv64), and for the
 machine blit itself runs on. After that
 it is only started. A new build of blit brings a new agent, kept next to
-the old one. Everything blit does with those files goes through the agent,
+the old one. The agents of older builds are deleted as blit connects,
+in the background, once none has been used for a day and nothing there is
+running one (where the machine has `/proc` to tell). Everything blit does with those files goes through the agent,
 over the one ssh connection:
 
 - **Files** are read and written whole by the agent. The tab appears at
@@ -3663,6 +3727,12 @@ over the one ssh connection:
   machine) there; the tab keeps its own file. The copy is made on a
   thread, the bottom line says when it is done, and a picture, a PDF or
   any other file goes as it is, up to 4 GB.
+  Files dragged from the system's file manager onto a folder there in the
+  tree are copied into it (a folder with all it holds), on a thread,
+  said when done; dropped elsewhere they open, as ever. "Download from
+  another machine…" (`\ R u`) copies the file or folder there chosen in the
+  tree (or the file in front) into a folder here, `~/Downloads` to start
+  with.
   The end of something blit ran there (a task or run configuration, the
   tests, a debug session, a notebook cell) is looked for too: a moment
   later (once for all that end meanwhile) the tree's open folders there
@@ -3734,6 +3804,35 @@ opened (from the command line, say): connected again, it opens then
 (unless another file or folder has been opened since, which the status
 bar then shows instead).
 
+**Saved while the machine is away.** A save that cannot be made because
+the connection is down (after the ten seconds above) is kept: the bottom
+line says *box cannot be reached: notes.txt is saved there once it is back
+(its changes stay here meanwhile)*, the status bar says *saved once box is
+back*, and the tab keeps its changes. When the connection is back it is
+saved then (*box is back: saving notes.txt*), looking first, as every save
+there does, whether the file there changed since it was read: if it did,
+blit asks (save over it, or compare) rather than writing over it.
+
+**How far away it is.** While connected, blit asks the agent something
+small every three seconds, and the time the answer took is after the
+host's name on the status bar (`box 38 ms`), in the warning colour from
+300 ms.
+
+**Each machine's colour.** Each machine has a colour, made from its name
+(the same each time and on every computer), which tints its tabs' icons
+on the tab bar, a line along the foot of its tabs in the studio frame,
+and its name on the status bar, so that a file on `prod` is not taken for
+one on `dev`. `blit.opt.remote.hosts.NAME.color` gives one of your own
+(`"#d04040"`, or `"none"`), and `blit.opt.remote.host_colors = false`
+turns them off.
+
+**Room on its disk.** As each connection is made, blit looks (on a
+thread) at the disk under home, the working folder and `/tmp` there with
+`df`, and at the user's quota with `quota` where there is one, and says
+so when one has less than 1 GB free or is 95% full, or a quota is 90% used
+or past it: *box: 820 MB left on /home (97% full)*. Said once a
+connection.
+
 **The agent outlives the connection.** What ssh runs is only a go-between
 (`blit-agent --attach`): the agent itself runs apart from it, in a session
 of its own (and on Linux, where systemd would end it with the login, in a
@@ -3783,6 +3882,17 @@ localhost:3000 here* once it listens, listens again when the connection
 is made again, and says why when the port there cannot be listened on
 (*box: Cannot listen on port 9000: Address already in use*) or nothing
 answers here.
+
+**The Ports tab.** "Show the ports" (`\ R o`) opens a tab of the ports
+listening on the project's machine (with the program, where it can be
+seen) and the ports reached from here, each way. Enter on a port reached
+opens it in the browser when it serves HTTP, and on one listening there
+reaches it; Delete stops reaching one; `a` reaches another. While a
+machine is connected blit looks every five seconds (on a thread) at the
+ports listening there, and one that starts listening after it first
+looked (a dev server, Jupyter, TensorBoard just started) is said with a
+**Reach it** button: *Port 8888 (jupyter) is listening on box*.
+`blit.opt.remote.ports_detect = false` stops the looking.
 
 The box lists, as you type, what you have typed (when it is a port), the
 named ports that have it, and the ports listening on that machine, with
@@ -3858,6 +3968,12 @@ program started from then on. The remote log says what a connection was
 given (*the agent kept in /scratch/$USER/blit*, *programs started under
 apptainer exec … with 1 variable*).
 
+Two more: `color` (above) and `forward_agent = true`, which has ssh
+forward the ssh agent here (`ForwardAgent=yes`), so that git there pushes
+and pulls over ssh, and signs, with the keys on this computer, which
+never leave it. Only for machines you trust: whoever is root there can
+use the forwarded agent while the connection lasts.
+
 **On a cluster's compute node.** `via` starts blit's agent itself under
 other words there, so that everything blit does on that host happens on a
 node of a job you hold (an `salloc`, or a job that sleeps):
@@ -3893,12 +4009,24 @@ a program run with ROCm's rocr-debug-agent (`HSA_TOOLS_LIB` in the
 script) writes every wave to its log, which then opens as a *GPU dump*,
 its places problems; one without the agent ends.
 
+**An interactive allocation.** "Slurm: An interactive allocation…" (`\ R
+a`) asks for salloc's options (`blit.opt.slurm.salloc`, `--nodes=1
+--time=1:00:00`, to start with; the last ones typed after that) and opens a
+terminal on the project's machine running `salloc OPTIONS srun --pty
+$SHELL -l`: once the queue grants it, that terminal is a shell on the
+node, and the allocation ends with it.
+
 What it needs:
 
 - ssh. Without a key, what ssh asks (a password, a key's passphrase,
   whether to trust a new host) is asked in a box in blit, the typing
-  hidden for secrets; Esc cancels connecting. (A `ControlMaster` in
-  `~/.ssh/config` makes connecting again quicker.)
+  hidden for secrets; Esc cancels connecting. With
+  `blit.opt.remote.remember_passwords = true`, a password or passphrase
+  typed there is kept in the system's keychain (the login keychain on a
+  Mac, with `security`; the Secret Service elsewhere, GNOME Keyring or
+  KWallet, with `secret-tool`) and answered from it the next time without
+  asking; one that turns out wrong is taken out and asked for again.
+  (A `ControlMaster` in `~/.ssh/config` makes connecting again quicker.)
 - A Linux machine (x86-64 or ARM64) or a Mac of the same kind as this one.
   The Linux agents are built with GCC 16 in Docker by `src/agent/build.sh`
   and kept in `src/agent/bin/`; blit carries them inside itself (`#embed`).
@@ -4707,6 +4835,16 @@ it, Delete takes it away), and what the program printed.
   breakpoints as one started with F5 would, and Shift+F5 lets the process
   go on. *Debug a core file…* asks for the program, then the core: it shows
   where it stopped, the stack and the variables, as a stop would.
+- **Sharing what the debugger shows.** *Save the debug state as a bundle
+  to share…* (`\ d X`) asks where (`blit-debug-WHEN.tar.gz` in the project,
+  or in home for one on another machine, to start with) and writes one file to attach to a bug report or send to a
+  colleague: the Debug tab as text (threads, the stack, the variables as
+  they are open), the breakpoints and watches, the project's
+  `.blit/run.json`, `CMakePresets.json` and `.vscode/launch.json`, the
+  build folder and its last output, the run's output and the debug
+  console, and blit's messages, with a README that says what each is
+  and blit's version. Nothing is sent anywhere: look at it before you
+  share it, since a program's output can hold anything.
 - **Python, attached to.** *Attach to debugpy listening…* asks for
   `host:port` (nothing: `localhost:5678`) and connects to a program
   started with `python -m debugpy --listen 5678` (here, or on the

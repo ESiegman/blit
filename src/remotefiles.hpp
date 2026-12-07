@@ -64,6 +64,7 @@ public:
         i64 modified = 0;
         std::optional<std::string> was;
         bool moved = false;
+        bool offline = false;  // (not written: its machine could not be reached, or the connection went as it was written)
     };
 
     RemoteFiles();

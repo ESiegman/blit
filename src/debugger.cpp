@@ -7326,6 +7326,18 @@ std::string Debugger::debug_breaks_dump() {
 
 // The Debug tab's rows as last drawn, from the heading `from`, `n` of them
 // (those with something in them): each its mark, text and what is after it.
+std::string Debugger::debug_rows_text() const {
+    const State& u = *s_;
+    std::string out;
+    for (const State::Row& r : u.rows) {
+        const std::string& text = r.act == State::kThread && r.text.empty() && r.index < u.threads.size() ? u.threads[r.index].name : r.text;
+        const bool heading = r.ink.ink == ink::kHeading.ink && r.ink.style == ink::kHeading.style;
+        if (heading && !out.empty()) out += '\n';
+        out += std::string(heading ? "" : "  ") + (r.mark.empty() || r.mark == " " ? std::string() : r.mark + " ") + text + (r.after.empty() ? "" : "  " + r.after) + "\n";
+    }
+    return out;
+}
+
 std::string Debugger::debug_rows_dump(const std::string& from, u32 n) {
     const State& u = *s_;
     std::string out;

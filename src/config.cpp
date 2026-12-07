@@ -356,6 +356,19 @@ struct Parser {
             return;
         }
         if (key == "remote.agent_idle") return number(key, v, 1, 1440, &c.agent_idle);
+        if (key == "slurm.salloc") return text(key, v, &c.slurm_salloc);
+        if (key == "remote.remember_passwords") {
+            if (!as_bool(v, &c.remember_passwords)) warn(std::string(key) + " should be true or false");
+            return;
+        }
+        if (key == "remote.ports_detect") {
+            if (!as_bool(v, &c.ports_detect)) warn(std::string(key) + " should be true or false");
+            return;
+        }
+        if (key == "remote.host_colors") {
+            if (!as_bool(v, &c.host_colors)) warn(std::string(key) + " should be true or false");
+            return;
+        }
         if (key == "remote.poll") return number(key, v, 1, 600, &c.remote_poll);
         if (key == "remote.agent_keep") return number(key, v, 1, 720, &c.agent_keep);
         if (key.starts_with("remote.ports.")) {  // remote.ports.NAME.host, .forward
@@ -373,11 +386,25 @@ struct Parser {
             const size_t env = rest.rfind(".env.");
             std::string_view name, field;
             if (rest.ends_with(".wrap")) name = rest.substr(0, rest.size() - 5), field = "wrap";
+            else if (rest.ends_with(".color")) name = rest.substr(0, rest.size() - 6), field = "color";
+            else if (rest.ends_with(".forward_agent")) name = rest.substr(0, rest.size() - 14), field = "forward_agent";
             else if (rest.ends_with(".agent_dir")) name = rest.substr(0, rest.size() - 10), field = "agent_dir";
             else if (rest.ends_with(".via")) name = rest.substr(0, rest.size() - 4), field = "via";
             else if (env != std::string_view::npos && env > 0) name = rest.substr(0, env), field = rest.substr(env + 1);
-            if (name.empty()) return warn(std::string(key) + ": a host's settings are env, wrap, agent_dir and via");
+            if (name.empty()) return warn(std::string(key) + ": a host's settings are env, wrap, agent_dir, via, color and forward_agent");
             HostSettings& h = c.remote_hosts[std::string(name)];
+            if (field == "forward_agent") {
+                if (!as_bool(v, &h.forward_agent)) warn(std::string(key) + " should be true or false");
+                return;
+            }
+            if (field == "color") {
+                std::string col;
+                const bool hex = as_string(v, &col) && col.size() == 7 && col[0] == '#' &&
+                                 std::all_of(col.begin() + 1, col.end(), [](char ch) { return std::isxdigit(static_cast<unsigned char>(ch)) != 0; });
+                if (!hex && col != "none" && !col.empty()) return warn(std::string(key) + " should be a colour like \"#3a7bd5\", or \"none\"");
+                h.color = std::move(col);
+                return;
+            }
             if (field == "wrap") {
                 if (!as_string_array(v, &h.wrap)) warn(std::string(key) + " should be a list like [\"apptainer\", \"exec\", \"img.sif\"]");
                 return;
@@ -623,6 +650,10 @@ struct Parser {
         }
         if (key == "git.enabled") {
             if (!as_bool(v, &c.git)) warn(std::string(key) + " should be true or false");
+            return;
+        }
+        if (key == "git.blame_ignore_revs") {
+            if (!as_bool(v, &c.git_blame_ignore_revs)) warn(std::string(key) + " should be true or false");
             return;
         }
         if (key == "python.interpreter") return text(key, v, &c.python_interpreter);
@@ -1152,6 +1183,10 @@ const Getter kGetters[] = {
     BLIT_GET("editor.whitespace", flag(c.whitespace)),
     BLIT_GET("editor.ruler", num(c.ruler)),
     BLIT_GET("remote.agent_idle", num(c.agent_idle)),
+    BLIT_GET("remote.host_colors", flag(c.host_colors)),
+    BLIT_GET("remote.ports_detect", flag(c.ports_detect)),
+    BLIT_GET("remote.remember_passwords", flag(c.remember_passwords)),
+    BLIT_GET("slurm.salloc", str(c.slurm_salloc)),
     BLIT_GET("remote.poll", num(c.remote_poll)),
     BLIT_GET("remote.agent_keep", num(c.agent_keep)),
     BLIT_GET("editor.line_numbers", flag(c.line_numbers)),
@@ -1209,6 +1244,7 @@ const Getter kGetters[] = {
     BLIT_GET("lsp.reference_counts", flag(c.lsp_ref_counts)),
     BLIT_GET("lsp.code_lenses", flag(c.lsp_code_lenses)),
     BLIT_GET("git.enabled", flag(c.git)),
+    BLIT_GET("git.blame_ignore_revs", flag(c.git_blame_ignore_revs)),
     BLIT_GET("build.notify", flag(c.build_notify)),
     BLIT_GET("terminal.shell_integration", flag(c.term_integration)),
     BLIT_GET("terminal.notify", flag(c.term_notify)),

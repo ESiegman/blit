@@ -113,6 +113,41 @@ def test_blame(t):
     check(t, "blame is no setting: init.lua cannot turn it on everywhere", run(t, poem, "frame;gitdump", init="blame.lua"), 'main | branches *main origin/main | commits 1 "Start" | lines')
 
 
+def test_blame_ignore_revs(t):
+    # A reformatting commit named in .git-blame-ignore-revs is passed over:
+    # its lines are blamed on the commit before it; with
+    # git.blame_ignore_revs off they are its own.
+    setup(t)
+    fresh(t)
+    poem = t.path("ada/poem.txt")
+    t.write("ada/poem.txt", "ONE\ntwo\nthree\nfour\nfive\n")
+    git(t, "ada", "commit", "-qam", "Reformat", "--author", "bo <bo@example.invalid>")
+    t.write("ada/.git-blame-ignore-revs", "# the reformatting\n" + git(t, "ada", "rev-parse", "HEAD"))
+    blame = "frame;gitwait;key:cmd+alt+B;gitwait;gitdump"
+    check(t, "the reformatting passed over", re.sub(r".* \| blame ", "", run(t, poem, blame)), "ada: Start")
+    t.write("noignore.lua", INIT + "blit.opt.git.blame_ignore_revs = false\n")
+    check(t, "git.blame_ignore_revs off: its own", re.sub(r".* \| blame ", "", run(t, poem, blame, init="noignore.lua")), "bo: Reformat")
+
+
+def test_permalink(t):
+    # A link to the lines chosen on the server origin is on, at the commit
+    # checked out: GitHub's form, GitLab's, Bitbucket's.
+    setup(t)
+    fresh(t)
+    poem = t.path("ada/poem.txt")
+    sha = git(t, "ada", "rev-parse", "HEAD").strip()
+    copy = "frame;gitwait;key:Down;key:shift+Down;key:shift+Down;command:Git: Copy a link to the lines on the server"
+    for url, want in (("git@github.com:ada/the-poem.git", "https://github.com/ada/the-poem/blob/%s/poem.txt#L2-L3"),
+                      ("https://gitlab.example.com/group/sub/poem.git", "https://gitlab.example.com/group/sub/poem/-/blob/%s/poem.txt#L2-3"),
+                      ("ssh://git@bitbucket.org:22/ada/poem.git", "https://bitbucket.org/ada/poem/src/%s/poem.txt#lines-2:3")):
+        git(t, "ada", "remote", "set-url", "origin", url)
+        got = [l for l in lines(t, copy, poem) if "Copied" in l]
+        check(t, "a link to lines 2 and 3 on " + url, got[-1] if got else "", "blit: Copied " + want % sha)
+    git(t, "ada", "remote", "set-url", "origin", "git@codeberg.org:ada/poem.git")
+    got = [l for l in lines(t, "frame;gitwait;key:Down;command:Git: Copy a link to the lines on the server", poem) if "Copied" in l]
+    check(t, "one line, on Codeberg (Gitea's form)", got[-1] if got else "", "blit: Copied https://codeberg.org/ada/poem/src/commit/%s/poem.txt#L2" % sha)
+
+
 def test_blame_to_the_commit_and_back(t):
     # Blame to the commit: the commit that last changed the cursor's line,
     # shown (blame worked out first if it is not on); then the file as that
@@ -831,18 +866,30 @@ def test_interactive_rebase(t):
         return joined(lines(t, "frame;gitwait;command:Git: Rebase interactively onto…;key:ctrl+U;text:origin/main;key:Return;gitwait;" + script, poem))
 
     check(t, "the commits since the base, oldest first", rebase("rebasedump"), "pick C1; pick C2; pick C3; pick C4/")
-    got = rebase("key:Down;key:s;key:Down;key:r;key:ctrl+U;text:Third, better;key:Return;key:Down;key:d;rebasedump;key:cmd+s;gitwait")
+    got = rebase("key:Down;key:alt+s;key:Down;key:alt+r;key:ctrl+U;text:Third, better;key:Return;key:Down;key:alt+d;rebasedump;key:cmd+s;gitwait")
     got += " " + git(t, "ada", "log", "--format=%s|%b", "origin/main..HEAD").replace("\n", "/") + " " + "".join(f + " " for f in sorted(os.listdir(t.path("ada"))) if f != ".git")
     check(t, "squashed, reworded (its body kept) and dropped", got, "pick C1; squash C2; reword Third, better; drop C4/ Third, better|Body 3//C1|Body 1//C2//Body 2// f1.txt f2.txt f3.txt other.txt poem.txt ")
     fresh(t)
     four(t)
-    got = rebase("key:Down;key:Down;key:alt+Up;key:alt+Up;key:alt+Up;rebasedump;key:Up;key:s;rebasedump;key:cmd+s;gitwait")
+    got = rebase("key:Down;key:Down;key:alt+Up;key:alt+Up;key:alt+Up;rebasedump;key:Up;key:alt+s;rebasedump;key:cmd+s;gitwait")
     got += " " + "".join(l + " " for l in git(t, "ada", "log", "--format=%s", "origin/main..HEAD").splitlines())
     check(t, "one moved up (not past the first); a first one cannot be squashed", got, "pick C3; pick C1; pick C2; pick C4/blit: Nothing before it to fold it into/pick C3; pick C1; pick C2; pick C4/ C4 C2 C1 C3 ")
     fresh(t)
     four(t)
-    out = lines(t, "frame;gitwait;command:Git: Rebase interactively onto…;key:ctrl+U;text:origin/main;key:Return;gitwait;key:Down;key:e;key:cmd+s;gitwait;gitdump;git:continue;gitwait;gitdump", poem)
+    out = lines(t, "frame;gitwait;command:Git: Rebase interactively onto…;key:ctrl+U;text:origin/main;key:Return;gitwait;key:Down;key:alt+e;key:cmd+s;gitwait;gitdump;git:continue;gitwait;gitdump", poem)
     check(t, "an edit stops it there, as a rebase's stops are; Continue goes on", joined(re.sub(r" \| .*", "", l, count=1) for l in out), "(no branch) rebasing/main +4/")
+    # The to-do is text: a word changed, a subject rewritten on a reword
+    # line, a line taken out.
+    fresh(t)
+    four(t)
+    word = "key:Home;" + "key:shift+Right;" * 4
+    got = rebase("key:Down;" + word + "text:f;key:Down;" + word + "text:reword;key:End;text: (again);key:Down;key:Home;key:shift+End;key:BackSpace;rebasedump;key:cmd+s;gitwait")
+    got += " " + git(t, "ada", "log", "--format=%s|%b", "origin/main..HEAD").replace("\n", "/")
+    check(t, "edited as text: a fixup, a reword by its subject, one taken out", got, "pick C1; fixup C2; reword C3 (again)/ C3 (again)|Body 3//C1|Body 1//")
+    fresh(t)
+    four(t)
+    got = rebase("key:Down;key:Home;text:nonsense ;rebasedump;key:cmd+s;gitwait;tabsdump")
+    check(t, "a line that cannot be read: said, and nothing started", got, "line 2: \"nonsense\" is not something a rebase does/blit: Not started: line 2: \"nonsense\" is not something a rebase does/poem.txt | Rebase onto origin/main/")
 
 
 def test_the_status_bar(t):
@@ -1151,7 +1198,9 @@ def test_gh_for_a_repository_on_another_machine(t):
     check(t, "an origin that is not GitHub's: said", out[-1] if out else "", "blit: The repository on box has no origin on GitHub, which gh needs")
     git(t, "ada", "remote", "set-url", "origin", "git@github.com:o/r.git")
     t.once("remotewait;frame;gitwait;command:Git: Issues;luawait;frame;command:Show the CI runs;luawait;frame", there, env=env)
-    got = [l for l in read(log).split("\n") if l]
+    # (The status bar's pull request and checks, asked as well: "pr view -R
+    # o/r", when it comes; left out here, as it may come first or not yet.)
+    got = [l for l in read(log).split("\n") if l and not l.startswith("pr view ")]
     check(t, "gh pointed at it with -R", " ;; ".join(got[:2]), "issue list -R o/r --limit 50 --json number,title,author,labels,comments,updatedAt ;; run list -R o/r --limit 30 --json databaseId,number,status,conclusion,workflowName,displayTitle,headBranch,event,createdAt")
 
 
@@ -1219,3 +1268,71 @@ def test_a_commit_its_hook_stopped(t):
     hook = [l for l in out if l.startswith("files:")]
     t.check("the hook's tab, and the files kept", hook[0] if hook else "", "files: poem.txt | The commit's pre-commit hook stopped it. Fix what it says (a formatter's changes are made already), then \"Git: Re-stage the hook's fixes and commit again\" (\\ g k). |  | trim trailing whitespace.................................................Failed | - hook id: trailing-whitespace | - exit code: 1 | - files were modified by this hook |  | Fixing poem.txt")
     t.check("committed again, with the hook's fix and the message", (git(t, "ada", "log", "-1", "--format=%s").strip(), git(t, "ada", "show", "HEAD:poem.txt")), ("Trim", "one\nTWO\n"))
+
+
+def subjects(t, who, n=5):
+    return " / ".join(git(t, who, "log", "-%d" % n, "--format=%s").split("\n")[:-1])
+
+
+def test_undo_and_the_reflog(t):
+    # Undo the last git action: a commit taken back (its changes left
+    # staged); a checkout of another branch, back to the one before. The
+    # reflog: its entries listed, and the branch moved back to one.
+    setup(t)
+    fresh(t)
+    poem = t.path("ada/poem.txt")
+    t.write("ada/poem.txt", POEM.replace("two", "TWO"))
+    git(t, "ada", "commit", "-q", "-am", "Louder")
+    run(t, poem, "frame;gitwait;command:Git: Undo the last git action;gitwait;gitwait")
+    t.check("a commit undone: gone, its change staged", (subjects(t, "ada"), git(t, "ada", "diff", "--cached", "--name-only").strip()), ("Start", "poem.txt"))
+    git(t, "ada", "commit", "-q", "-m", "Louder again")
+    git(t, "ada", "checkout", "-q", "-b", "side")
+    run(t, poem, "frame;gitwait;command:Git: Undo the last git action;gitwait;gitwait")
+    t.check("a checkout undone: the branch before", git(t, "ada", "branch", "--show-current").strip(), "main")
+    got = run(t, poem, "frame;gitwait;command:Git: Where HEAD has been (reflog)…;gitwait;findwait;finddump")
+    t.check("the reflog listed, newest first: the checkout undone", "checkout: moving from side to main" in got.split(" : ", 1)[-1].split(">", 1)[-1].split("  ·")[0], True)
+    run(t, poem, "frame;gitwait;command:Git: Where HEAD has been (reflog)…;gitwait;findwait;key:Down;key:Down;key:Down;key:Return;findwait;text:keep;key:Return;gitwait;gitwait")
+    t.check("the branch moved back to an entry (reset --keep)", subjects(t, "ada"), "Start")
+
+
+def test_fixup_and_autosquash(t):
+    # A fixup commit of what is staged for the commit chosen; then the
+    # fixups folded into their commits.
+    setup(t)
+    fresh(t)
+    poem = t.path("ada/poem.txt")
+    t.write("ada/poem.txt", POEM.replace("two", "TWO"))
+    git(t, "ada", "commit", "-q", "-am", "Two")
+    t.write("ada/poem.txt", POEM.replace("two", "TWO").replace("four", "FOUR"))
+    git(t, "ada", "commit", "-q", "-am", "Four")
+    t.write("ada/poem.txt", POEM.replace("two", "TWO!").replace("four", "FOUR"))
+    git(t, "ada", "add", "poem.txt")
+    run(t, poem, "frame;gitwait;command:Git: Fix up a commit with what is staged…;findwait;key:Down;key:Return;gitwait;gitwait")
+    t.check("a fixup commit for the one chosen", subjects(t, "ada"), "fixup! Two / Four / Two / Start")
+    run(t, poem, "frame;gitwait;command:Git: Squash the fixups into their commits (autosquash);gitwait;gitwait")
+    t.check("folded in", (subjects(t, "ada"), git(t, "ada", "show", "HEAD~1:poem.txt").split("\n")[1]), ("Four / Two / Start", "TWO!"))
+
+
+def test_patches_out_and_in(t):
+    # Commits saved as patches (format-patch), and the mailbox applied in
+    # another copy as commits (am), their authors kept; a plain diff applied
+    # to the files.
+    setup(t)
+    fresh(t)
+    poem = t.path("ada/poem.txt")
+    t.write("ada/poem.txt", POEM.replace("two", "TWO"))
+    git(t, "ada", "commit", "-q", "-am", "Two")
+    t.write("ada/poem.txt", POEM.replace("two", "TWO").replace("four", "FOUR"))
+    git(t, "ada", "commit", "-q", "-am", "Four")
+    out = t.path("out")
+    run(t, poem, "frame;gitwait;command:Git: Save commits as patches…;findwait;key:Down;key:Return;findwait;key:cmd+a;text:%s;key:Return;gitwait;gitwait" % out)
+    names = sorted(os.listdir(out)) if os.path.isdir(out) else []
+    t.check("a patch a commit", names, ["0001-Two.patch", "0002-Four.patch"])
+    t.write("mbox", "".join(read(os.path.join(out, n)) for n in names))
+    run(t, t.path("bo/poem.txt"), "frame;gitwait;command:Git: Apply a patch or a mailbox…;findwait;key:cmd+a;text:%s;key:Return;gitwait;gitwait" % t.path("mbox"))
+    t.check("the mailbox applied as commits, by their author", (subjects(t, "bo"), git(t, "bo", "log", "-1", "--format=%an").strip()), ("Four / Two / Start", "ada"))
+    t.write("plain.diff", git(t, "ada", "diff", "HEAD~2", "HEAD"))
+    git(t, "bo", "reset", "-q", "--hard", "HEAD~2")
+    run(t, t.path("bo/poem.txt"), "frame;gitwait;command:Git: Apply a patch or a mailbox…;findwait;key:cmd+a;text:%s;key:Return;gitwait;gitwait" % t.path("plain.diff"))
+    t.check("a plain diff applied to the files, not committed", (subjects(t, "bo"), read(t.path("bo/poem.txt")).split("\n")[3]), ("Start", "FOUR"))
+

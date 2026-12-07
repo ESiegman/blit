@@ -99,6 +99,8 @@ struct HostSettings {
     std::vector<std::string> wrap;  // a command's words, the program's after them
     std::string agent_dir;          // ("" for ~/.cache/blit; $HOME, $USER and the like are the shell's there)
     std::vector<std::string> via;   // what the agent itself is started under there (srun --jobid=48211 --overlap)
+    std::string color;              // its tabs' and the status bar's colour ("#RRGGBB"; "": one made from its name; "none": none)
+    bool forward_agent = false;     // ssh's agent forwarded there (ssh -A), for git's pushes and signing with the keys here
     bool operator==(const HostSettings&) const = default;
 };
 
@@ -166,6 +168,10 @@ struct Config {
     // and no blit attached before it ends, and hours it keeps what is working
     // with no blit attached.
     u32 agent_idle = 10, agent_keep = 24;
+    std::string slurm_salloc = "--nodes=1 --time=1:00:00";  // what "Slurm: An interactive allocation…" offers salloc at first (slurm.salloc)
+    bool remember_passwords = false;  // what ssh asks for (a password, a key's passphrase) kept in the system's keychain once typed, and answered from it (remote.remember_passwords)
+    bool ports_detect = true;  // the project's machine's listening ports looked at every few seconds, a new one offered (remote.ports_detect)
+    bool host_colors = true;  // each machine's tabs and its name in the status bar in a colour of its own (remote.host_colors)
     std::map<std::string, HostSettings> remote_hosts;  // remote.hosts.NAME
     std::map<std::string, PortPreset> remote_ports;    // remote.ports.NAME
     u32 remote_poll = 5;  // seconds between looks at another machine's folder where its agent cannot watch it (remotewatch.hpp)
@@ -283,6 +289,7 @@ struct Config {
     std::string python_interpreter;   // the Python every project takes, a path or a command ("": each its own, apppython.cpp)
     std::vector<std::string> python_kernel_wrap;  // the words a notebook's kernel's Python is run under (srun, apptainer exec IMG)
     bool git = true;        // show git's view of the files: changed lines, the Git tab of the side panel
+    bool git_blame_ignore_revs = true;  // blame passes over the commits a repository's .git-blame-ignore-revs names
 
     // [panel]
     bool panel_open = false;  // show the side panel when blit starts

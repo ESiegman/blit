@@ -582,6 +582,10 @@ void App::commands_create() {
     // A TCP port on the project's machine reached as one here (appforward.cpp).
     own("Reach a port on the project's machine\xE2\x80\xA6", {}, [this] { forward_pick(); });
     own("Stop reaching a port on another machine\xE2\x80\xA6", {}, [this] { forward_stop_pick(); });
+    own("Show the ports", {}, [this] { ports_open(); });
+    own("Download from another machine\xE2\x80\xA6", {}, [this] { remote_download(); });
+    own("Slurm: An interactive allocation\xE2\x80\xA6", {}, [this] { slurm_salloc(); });
+    own("Save the debug state as a bundle to share\xE2\x80\xA6", {}, [this] { debug_bundle(); });
     // A board's RTT channels and semihosting output, as tabs of the same kind (apprtt.cpp).
     own("Open the board's RTT", {}, [this] { rtt_open(); });
     own("Show the SWO trace's exceptions and PC samples", {}, [this] { swo_show(); });
@@ -900,6 +904,33 @@ void App::commands_create() {
     });
     own("Git: The history of the lines chosen", {}, [this] {
         if (Commands::git_ready(*this)) git_history(true);
+    });
+    own("Git: Copy a link to the lines on the server", {}, [this] {
+        if (Commands::git_ready(*this)) git_permalink();
+    });
+    own("Git: Where HEAD has been (reflog)\xE2\x80\xA6", {}, [this] {
+        if (Commands::git_ready(*this)) git_reflog();
+    });
+    own("Git: Undo the last git action", {}, [this] {
+        if (Commands::git_ready(*this)) git_undo();
+    });
+    own("Git: Fix up a commit with what is staged\xE2\x80\xA6", {}, [this] {
+        if (Commands::git_ready(*this)) git_fixup_pick();
+    });
+    own("Git: Squash the fixups into their commits (autosquash)", {}, [this] {
+        if (Commands::git_ready(*this)) git_autosquash();
+    });
+    own("Git: Save commits as patches\xE2\x80\xA6", {}, [this] {
+        if (Commands::git_ready(*this)) git_patches_out();
+    });
+    own("Git: Apply a patch or a mailbox\xE2\x80\xA6", {}, [this] {
+        if (Commands::git_ready(*this)) git_patches_in();
+    });
+    own("Git: Stop applying the mailbox (am --abort)", {}, [this] {
+        if (Commands::git_ready(*this)) git_act({"am", "--abort"}, "Abort applying patches");
+    });
+    own("Git: Read the failed CI jobs' logs into Problems", {}, [this] {
+        if (Commands::git_ready(*this)) ci_failed_logs();
     });
 }
 

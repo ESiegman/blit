@@ -1650,3 +1650,22 @@ def test_sanitizer_report(t):
         t.skip("no AddressSanitizer here")
     got = run(t, "debug:program=%s;key:F5;debugwait:stopped;debugdump;debugrows:Call stack:6" % t.path("here/asan"), t.path("here/asan.c"), env={"ASAN_OPTIONS": "verify_asan_link_order=0"})
     t.check("stopped at the report, at the project's line", (re.search(r"stopped \(sanitizer report\)", got) is not None, "▸ main asan.c:6" in got), (True, True))
+
+
+def test_the_debug_state_saved_to_share(t):
+    # Stopped at a breakpoint, the debug state saved as one file: a tar.gz
+    # with the Debug tab as text (the stack, the variables), the breakpoints
+    # and a README saying what it is.
+    import tarfile
+    setup(t)
+    P = program(t)
+    dest = t.path("bundle.tar.gz")
+    got = run(t, P + ";break:8;key:F5;debugwait:stopped;command:Save the debug state as a bundle to share…;key:cmd+a;text:%s;key:Return;messagewait:Saved the debug state" % dest)
+    t.check("said", "Saved the debug state in @/bundle.tar.gz" in got, True)
+    with tarfile.open(dest) as tar:
+        names = sorted(n.split("/", 1)[1] for n in tar.getnames() if "/" in n)
+        tab = tar.extractfile([m for m in tar.getmembers() if m.name.endswith("/debug-tab.txt")][0]).read().decode()
+        marks = tar.extractfile([m for m in tar.getmembers() if m.name.endswith("/breakpoints-and-watches.txt")][0]).read().decode()
+    t.check("its files", [n for n in names if n in ("README.txt", "debug-tab.txt", "breakpoints-and-watches.txt", "messages.txt")], ["README.txt", "breakpoints-and-watches.txt", "debug-tab.txt", "messages.txt"])
+    t.check("the stack and the variables in the Debug tab's text", ("square" in tab, "x" in tab), (True, True))
+    t.check("the breakpoint, its line counted from 1", [os.path.basename(l) for l in marks.splitlines() if l.startswith("breakpoint ")], ["count.c:8"])

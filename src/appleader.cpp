@@ -165,6 +165,13 @@ std::vector<Leaf> leader_tree() {
     cmd("gl", "log, all branches", "Git: History of all branches");
     cmd("gh", "file history", "Git: The file's history");
     cmd("gH", "lines' history", "Git: The history of the lines chosen");
+    cmd("gy", "copy link to lines", "Git: Copy a link to the lines on the server");
+    cmd("gL", "reflog\xE2\x80\xA6", "Git: Where HEAD has been (reflog)\xE2\x80\xA6");
+    cmd("gU", "undo last git action", "Git: Undo the last git action");
+    cmd("gF", "fixup commit\xE2\x80\xA6", "Git: Fix up a commit with what is staged\xE2\x80\xA6");
+    cmd("ga", "autosquash", "Git: Squash the fixups into their commits (autosquash)");
+    cmd("gO", "patches out\xE2\x80\xA6", "Git: Save commits as patches\xE2\x80\xA6");
+    cmd("gI", "apply patch\xE2\x80\xA6", "Git: Apply a patch or a mailbox\xE2\x80\xA6");
     cmd("gd", "diff project", "Git: Show all the changes");
     cmd("gD", "diff file with\xE2\x80\xA6", "Git: Compare the file with\xE2\x80\xA6");
     cmd("gm", "merge conflicts", "Git: Merge the file's conflicts");
@@ -185,6 +192,7 @@ std::vector<Leaf> leader_tree() {
     cmd("gGp", "pull requests", "Git: Pull requests\xE2\x80\xA6");
     cmd("gGc", "create PR", "Git: Make a pull request of this branch\xE2\x80\xA6");
     cmd("gGr", "CI runs", "Show the CI runs");
+    cmd("gGf", "failed CI logs", "Git: Read the failed CI jobs' logs into Problems");
 
     group("c", "code");
     cmd("ca", "code action", "Fixes and refactorings here (code actions)");
@@ -301,6 +309,7 @@ std::vector<Leaf> leader_tree() {
     cmd("dS", "sanitizer stops", "Stop at sanitizer reports (on or off)");
     cmd("dz", "hold other threads", "Hold the other threads while stepping (on or off)");
     cmd("dV", "valgrind memcheck", "Run the program under Valgrind's memcheck");
+    cmd("dX", "share state\xE2\x80\xA6", "Save the debug state as a bundle to share\xE2\x80\xA6");
     group("dR", "rr");
     cmd("dRr", "record", "Record the program with rr");
     cmd("dRp", "replay\xE2\x80\xA6", "Replay an rr recording\xE2\x80\xA6");
@@ -488,6 +497,9 @@ std::vector<Leaf> leader_tree() {
     cmd("RP", "stop forwarding\xE2\x80\xA6", "Stop reaching a port on another machine\xE2\x80\xA6");
     cmd("Rm", "machine", "Show the machine");
     cmd("Rk", "containers", "Show the containers");
+    cmd("Ro", "ports", "Show the ports");
+    cmd("Ru", "download\xE2\x80\xA6", "Download from another machine\xE2\x80\xA6");
+    cmd("Ra", "salloc\xE2\x80\xA6", "Slurm: An interactive allocation\xE2\x80\xA6");
 
     group("u", "ui");
     cmd("uw", "wrap", "Toggle soft wrap");
