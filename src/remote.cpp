@@ -123,13 +123,19 @@ std::string agent_name(std::string_view bytes, std::string_view system) {
 // are there and it has not got them (~/.local/bin, which many shells add
 // only in an interactive shell's file, ~/.cargo/bin ...), says what the
 // machine is, takes the agent's name, and runs it,
-// first copying it from blit if it is not there.
+// first copying it from blit if it is not there. The agent used is touched,
+// so its time says when it was last used; and, in the background, the other
+// agents in the folder (older blits', a half-copied one) are deleted once
+// none has been used for a day and none is running (no process there runs
+// that file: /proc says, so this is only done where there is a /proc).
 constexpr std::string_view kBootstrap =
     "p=$(\"${SHELL:-/bin/sh}\" -lc \"printf \\\"\\\\nBLIT-PATH=%s\\\\n\\\" \\\"\\$PATH\\\"\" </dev/null 2>/dev/null | sed -n \"s/^BLIT-PATH=//p\" | tail -n 1); "
     "[ -n \"$p\" ] && PATH=\"$p\" && export PATH; "
     "for x in \"$HOME/.local/bin\" \"$HOME/.cargo/bin\" \"$HOME/go/bin\" \"$HOME/.bun/bin\" \"$HOME/.deno/bin\"; do case \":$PATH:\" in *\":$x:\"*) ;; *) [ -d \"$x\" ] && PATH=\"$PATH:$x\";; esac; done; export PATH; "
     "d=\"$HOME/.cache/blit\"; echo \"BLIT-DIR $d\"; echo \"BLIT $(uname -s) $(uname -m)\"; read f; f=\"$d/$f\"; "
-    "if [ -x \"$f\" ]; then echo BLIT-HAVE; else echo BLIT-NEED; read n; "
+    "( [ -d /proc/self ] && cd \"$d\" 2>/dev/null && for o in blit-agent-*; do [ -f \"$o\" ] && [ \"$d/$o\" != \"$f\" ] || continue; "
+    "[ -n \"$(find \"$o\" -mmin +1440 2>/dev/null)\" ] || continue; ls -l /proc/[0-9]*/exe 2>/dev/null | grep -qF \"$d/$o\" && continue; rm -f \"$o\"; done ) </dev/null >/dev/null 2>&1 & "
+    "if [ -x \"$f\" ]; then touch \"$f\" 2>/dev/null; echo BLIT-HAVE; else echo BLIT-NEED; read n; "
     "mkdir -p \"$d\" && head -c \"$n\" > \"$f.tmp.$$\" && chmod +x \"$f.tmp.$$\" && mv \"$f.tmp.$$\" \"$f\" || { rm -f \"$f.tmp.$$\"; echo BLIT-FAILED; exit 1; }; fi; "
     "echo BLIT-START; exec \"$f\" --attach";
 
@@ -502,6 +508,10 @@ u32 agent_idle_s = 600, agent_keep_s = 86400;
 constexpr int kTriesMost = 4;
 constexpr u64 kTriesNs = 30'000'000'000ull;
 constexpr u64 kBackoffMs[] = {500, 2000, 5000, 10'000, 20'000, 30'000, 60'000};
+constexpr int kPingEveryS = 3;  // (a connection's latency looked at that often)
+// A latency as the status bar shows it: a few ms as it is, then rounded more
+// the larger it is (so that it is not drawn again for each ms it wavers by).
+i64 latency_shown(i64 ms) { return ms < 0 ? -1 : ms < 20 ? ms : ms < 200 ? ms / 10 * 10 : ms / 50 * 50; }
 // A worker that wants the connection waits for it while it is being made
 // again: while a try is under way, or the next is this near (the first ones
 // after a drop, which a blip's end comes in time for). Once the next is
@@ -550,6 +560,11 @@ struct Remote::Impl {
     bool lasting = false; // the agent outlives the connection (it says so in hello)
     u32 ups = 0;          // how many times it has been up (Remote::connection)
     u32 next_id = 1;
+    // The round trip of a request that asks nothing (a look at "/"), made
+    // every few seconds while it is up: the latency the status bar shows.
+    u32 ping_id = 0;          // the one on its way (0: none)
+    u64 ping_sent_ns = 0;
+    i64 latency_ms = -1;      // the last one's (-1: none yet)
     // Making it again. The connection's own thread (live) makes it, waits for
     // it to go, and makes it again when it is asked to (get, reconnect,
     // nudge) or by itself, while it is wanted.
@@ -774,8 +789,23 @@ struct Remote::Impl {
             if (notify_fn) notify_fn();
             connect();
             {
+                // While it is up, a ping every few seconds (the first at
+                // once): its round trip is the latency shown.
                 std::unique_lock lock(mu);
-                cv.wait(lock, [&] { return gone; });
+                latency_ms = -1;
+                ping_id = 0;
+                while (!gone) {
+                    if (state == kReady && up && !ping_id) {
+                        Writer w;
+                        w.str("/");
+                        ping_id = next_id++;
+                        ping_sent_ns = now_ns();
+                        enqueue(frame_head(kStat, ping_id, w.b, 0));
+                    }
+                    cv.wait_for(lock, std::chrono::seconds(up ? kPingEveryS : 1), [&] { return gone; });
+                    if (!gone && ping_id && notify_fn) notify_fn();  // (still unanswered: the bar shows how long it has waited)
+                }
+                ping_id = 0;
             }
             let_go();
             // Again: when asked, or by itself after a wait that grows.
@@ -884,6 +914,9 @@ struct Remote::Impl {
         std::vector<std::string> words = {ssh_env && *ssh_env ? ssh_env : "ssh", "-T", "-o", asking ? "BatchMode=no" : "BatchMode=yes", "-o", "ServerAliveInterval=15",
                                           "-o", "ServerAliveCountMax=4", "-o", "ConnectTimeout=20"};
         if (!port.empty()) words.insert(words.end(), {"-p", port});
+        // (The ssh agent here forwarded: git's pushes and ssh there use the
+        // keys on this computer, which never leave it.)
+        if (hs.forward_agent) words.insert(words.end(), {"-o", "ForwardAgent=yes"});
         std::string via;  // (the agent started under these: srun into a job's node; no ' in them)
         for (const std::string& w : hs.via) via += "'" + w + "' ";
         words.insert(words.end(), {"--", ssh_host, std::format("exec {}/bin/sh -c '{}'", via, boot)});
@@ -1148,6 +1181,13 @@ struct Remote::Impl {
             const std::string_view rest = std::string_view(body).substr(5);
             if (op == kReply) {
                 std::lock_guard lock(mu);
+                if (id && id == ping_id) {  // (the ping: its round trip kept; the status bar told when it shows another number)
+                    const i64 was = latency_ms;
+                    latency_ms = static_cast<i64>((now_ns() - ping_sent_ns) / 1'000'000);
+                    ping_id = 0;
+                    if (latency_shown(was) != latency_shown(latency_ms) && notify_fn) notify_fn();
+                    continue;
+                }
                 if (auto it = pending.find(id); it != pending.end()) {
                     it->second->body = rest;
                     it->second->done = true;
@@ -2148,6 +2188,14 @@ void Remote::edited(u32 edit) {
     Writer w;
     w.u32(edit);
     impl_->send(kEdited, w.b);
+}
+
+i64 Remote::latency_ms() const {
+    std::lock_guard lock(impl_->mu);
+    if (!impl_->up) return -1;
+    i64 ms = impl_->latency_ms;
+    if (impl_->ping_id) ms = std::max(ms, static_cast<i64>((now_ns() - impl_->ping_sent_ns) / 1'000'000));  // (one long on its way: at least that)
+    return ms < 0 ? -1 : latency_shown(ms);
 }
 
 u32 Remote::connection() const {

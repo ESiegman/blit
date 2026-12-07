@@ -10,6 +10,10 @@ extern "C" {
 // to it).
 void blit_mac_activate(void);
 
+// Whether the system's accessibility settings ask for less motion
+// ("Reduce motion").
+int blit_mac_reduce_motion(void);
+
 // The blit of this program that is running is brought to the front by the
 // system, as a click in the Dock would (the side of the `blit` run in a
 // terminal; it has a say the running blit has not). Only when the program

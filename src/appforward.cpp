@@ -12,6 +12,9 @@
 #include <cctype>
 #include <cstdlib>
 #include <cstring>
+#include <algorithm>
+#include <chrono>
+#include <condition_variable>
 #include <mutex>
 #include <thread>
 
@@ -39,6 +42,23 @@ struct App::ForwardUi {
     bool live = false;                     // the picker is open, its rows to be made again when they come
     std::string typed;
     std::jthread lister;
+    // The Ports tab (0: not open) and what each of its lines is.
+    u64 tab = 0;
+    struct Line {
+        u8 kind = 0;  // 1 a port reached here, 2 one there reaching one here, 3 one listening there
+        size_t index = 0;
+        u16 port = 0;
+    };
+    std::vector<Line> lines;
+    // The project's machine's listening ports, looked at every few seconds
+    // (remote.ports_detect): those found once the first look has been taken
+    // are offered as they come.
+    std::string watch_root, watch_host;
+    std::jthread watcher;
+    std::vector<ListeningPort> there;  // (mu) the latest look
+    bool there_new = false;            // (mu) and it has not been taken in yet
+    bool looked = false;               // (main thread) the first look taken in: what was listening then is not offered
+    std::vector<u16> known;            // (main thread) the ports seen there so far
 };
 
 namespace {
@@ -46,6 +66,8 @@ namespace {
 void wake() {
     post_wake(Wake::kForward);
 }
+
+constexpr int kPortsEveryS = 5;  // (the project's machine's listening ports looked at that often)
 
 bool all_digits(std::string_view s) { return !s.empty() && s.size() <= 5 && s.find_first_not_of("0123456789") == std::string_view::npos; }
 
@@ -289,6 +311,7 @@ void App::forward_open(const std::string& host, const std::string& typed_in) {
     f->told = [] { wake(); };
     forwardui_->open.push_back(f);
     notify(f->address() + " here reaches " + target + " on " + host + busy);
+    if (forwardui_->tab && find_doc(forwardui_->tab)) ports_fill();
 }
 
 void App::forward_stop_pick() {
@@ -337,6 +360,22 @@ void App::forward_sync() {
         r->said = now;
     }
     std::erase_if(u.back, [](const std::shared_ptr<Reverse>& r) { return r->state() == "failed"; });  // (why said above)
+    // The ports listening on the project's machine, as the watcher last
+    // found them: one that has begun listening since it first looked is
+    // offered (a notebook's server, a web app run in a terminal).
+    std::vector<ListeningPort> there;
+    bool there_new = false;
+    {
+        std::lock_guard lock(u.mu);
+        if ((there_new = u.there_new)) there = u.there, u.there_new = false;
+    }
+    if (there_new) {
+        std::vector<u16> ports;
+        std::vector<std::string> programs;
+        for (const ListeningPort& p : there) ports.push_back(p.port), programs.push_back(p.program);
+        ports_seen(u.watch_host, std::move(ports), std::move(programs));
+    }
+    if (u.tab && find_doc(u.tab)) ports_fill();
     bool listed;
     {
         std::lock_guard lock(u.mu);
@@ -344,6 +383,164 @@ void App::forward_sync() {
         u.listed = false;
     }
     if (listed && u.live && find_open_) forward_rows();
+}
+
+// ---------------------------------------------------------------- ports found, the Ports tab
+
+// What the watcher found listening on `host`: ports new since its first
+// look are offered on the bottom line, with a button that reaches them.
+void App::ports_seen(const std::string& host, std::vector<u16> ports, std::vector<std::string> programs) {
+    if (!forwardui_) return;
+    ForwardUi& u = *forwardui_;
+    for (size_t i = 0; i < ports.size(); ++i) {
+        const u16 port = ports[i];
+        if (std::ranges::find(u.known, port) != u.known.end()) continue;
+        u.known.push_back(port);
+        if (!u.looked) continue;  // (listening already when it was first looked at: not news)
+        bool reached = false;
+        for (const std::shared_ptr<Forward>& f : u.open) reached |= f->host() == host && f->target() == "localhost:" + std::to_string(port);
+        if (reached) continue;
+        const std::string what = std::to_string(port) + (programs[i].empty() ? "" : " (" + programs[i] + ")");
+        notify_act("Port " + what + " is listening on " + host, 0, "Reach it", [this, host, port] { forward_open(host, std::to_string(port)); });
+    }
+    std::erase_if(u.known, [&](u16 p) { return std::ranges::find(ports, p) == ports.end(); });  // (gone: offered again if it comes back)
+    u.looked = true;
+    if (u.tab && find_doc(u.tab)) ports_fill();
+}
+
+// The watcher, for the project's machine (started again when that changes;
+// none for this machine, whose ports are reached as they are).
+void App::ports_watch() {
+    if (!cfg_.ports_detect) return;
+    const std::string root = build_root();
+    std::string host, there;
+    if (!split_remote(root, &host, &there)) return;
+    if (!forwardui_) forwardui_ = std::make_shared<ForwardUi>();
+    ForwardUi& u = *forwardui_;
+    if (u.watch_root == root && u.watcher.joinable()) return;
+    u.watcher = {};  // (the last one stopped)
+    u.watch_root = root, u.watch_host = host;
+    u.looked = false;
+    u.known.clear();
+    std::weak_ptr<ForwardUi> weak = forwardui_;
+    u.watcher = std::jthread([weak, root, host](std::stop_token stop) {
+        std::mutex m;
+        std::condition_variable_any cv;
+        while (!stop.stop_requested()) {
+            // (Only while the connection is up: a look while the machine is
+            // away would ask for it to be made again every few seconds, in
+            // place of the waits that grow, and of a try at once when the
+            // window comes to the front.)
+            bool up = false;
+            for (const std::shared_ptr<Remote>& r : Remote::all()) up |= r->host() == host && r->state() == Remote::kReady;
+            std::string out;
+            const bool ran = up && fs_run(root, "if command -v ss >/dev/null 2>&1; then ss -ltnpH 2>/dev/null; else lsof -nP -iTCP -sTCP:LISTEN 2>/dev/null; fi", &out, 15000);
+            if (ran) {
+                std::vector<ListeningPort> found = listening_ports(out);
+                const std::shared_ptr<ForwardUi> ui = weak.lock();
+                if (!ui) return;
+                {
+                    std::lock_guard lock(ui->mu);
+                    ui->there = std::move(found);
+                    ui->there_new = true;
+                }
+                wake();
+            }
+            std::unique_lock lock(m);
+            cv.wait_for(lock, stop, std::chrono::seconds(kPortsEveryS), [] { return false; });
+        }
+    });
+}
+
+// "Show the ports": a tab of every port reached (from here to there, and
+// from there to here) and of those listening on the project's machine,
+// kept as they are. Enter on one reached opens it in the browser, on one
+// listening there reaches it; Delete stops reaching one; a reaches another
+// (as "Reach a port…").
+void App::ports_open() {
+    if (!forwardui_) forwardui_ = std::make_shared<ForwardUi>();
+    debug_tab(forwardui_->tab, "Ports");
+    ports_watch();
+    ports_fill();
+}
+
+void App::ports_fill() {
+    ForwardUi& u = *forwardui_;
+    Doc* d = find_doc(u.tab);
+    if (!d) return;
+    std::string text;
+    std::vector<u32> off;
+    std::vector<u8> style;
+    u.lines.clear();
+    auto line = [&](const std::string& t, u8 st, ForwardUi::Line l) {
+        off.push_back(static_cast<u32>(text.size()));
+        style.push_back(st);
+        text += t + "\n";
+        u.lines.push_back(l);
+    };
+    line("Reached here", 3, {});
+    if (u.open.empty() && u.back.empty()) line("  none (a: reach a port)", 4, {});
+    for (size_t i = 0; i < u.open.size(); ++i) {
+        const Forward& f = *u.open[i];
+        const int n = f.connections();
+        line("  " + f.address() + "  \xE2\x86\x92 " + f.target() + " on " + f.host() + (n ? "  " + std::to_string(n) + (n == 1 ? " connection" : " connections") : ""), 0, {1, i, 0});
+    }
+    for (size_t i = 0; i < u.back.size(); ++i) {
+        const Reverse& r = *u.back[i];
+        line("  " + r.address() + "  \xE2\x86\x92 " + r.target() + " here" + (r.state() == "listening" ? "" : "  (" + r.state() + ")"), 0, {2, i, 0});
+    }
+    std::vector<ListeningPort> there;
+    {
+        std::lock_guard lock(u.mu);
+        there = u.there;
+    }
+    if (!u.watch_host.empty()) {
+        line("", 0, {});
+        line("Listening on " + u.watch_host, 3, {});
+        if (there.empty()) line("  none found yet", 4, {});
+        for (const ListeningPort& p : there) {
+            bool reached = false;
+            for (const std::shared_ptr<Forward>& f : u.open) reached |= f->host() == u.watch_host && f->target() == "localhost:" + std::to_string(p.port);
+            line("  " + std::to_string(p.port) + (p.program.empty() ? "" : "  " + p.program) + (p.where == "all" ? "  (every address)" : "") + (reached ? "  reached" : ""), reached ? 4 : 0, {3, 0, p.port});
+        }
+    }
+    line("", 0, {});
+    line("Enter: open in the browser, or reach it   Delete: stop   a: reach another", 4, {});
+    debug_tab_fill(*d, std::move(text), std::move(off), std::move(style), -1, 0);
+}
+
+bool App::ports_key(const SDL_KeyboardEvent& k) {
+    if (!forwardui_ || !forwardui_->tab || pane_->doc->id != forwardui_->tab) return false;
+    if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT)) return false;
+    ForwardUi& u = *forwardui_;
+    const u64 row = pane_->doc->ed.buf.line_of(pane_->doc->ed.cursor());
+    const ForwardUi::Line l = row < u.lines.size() ? u.lines[row] : ForwardUi::Line{};
+    switch (k.key) {
+        case SDLK_RETURN:
+        case SDLK_KP_ENTER:
+            if (l.kind == 1 && l.index < u.open.size()) open_url("http://" + u.open[l.index]->address() + "/");
+            else if (l.kind == 3) forward_open(u.watch_host, std::to_string(l.port));
+            return true;
+        case SDLK_DELETE:
+        case SDLK_BACKSPACE:
+            if (l.kind == 1 && l.index < u.open.size()) {
+                const std::shared_ptr<Forward> f = u.open[l.index];
+                notify(f->address() + " no longer reaches " + f->target() + " on " + f->host());
+                std::erase(u.open, f);
+            } else if (l.kind == 2 && l.index < u.back.size()) {
+                const std::shared_ptr<Reverse> r = u.back[l.index];
+                notify(r->address() + " no longer reaches " + r->target() + " here");
+                std::erase(u.back, r);
+            }
+            ports_fill();
+            return true;
+        case SDLK_A:
+            if (k.mod & SDL_KMOD_SHIFT) return false;
+            forward_pick();
+            term_drop_text_ = true;
+            return true;
+        default: return false;
+    }
 }
 
 // (The tests.) Every port being reached: its addresses, and its connections now.

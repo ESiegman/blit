@@ -317,7 +317,7 @@ bool App::tab_close(size_t i, bool force, bool quit_if_last) {
     }
     if (!force && pane_->docs[i]->term && !term_may_close(i)) return false;  // a program still running there (appterm.cpp)
     if (!force && remote_hold_close(i)) return false;  // a save to another machine under way: closing waits for it (appremote.cpp)
-    if (pane_->docs[i]->ed.modified() && !force) {
+    if (pane_->docs[i]->ed.modified() && !force && !pane_->docs[i]->rebase) {  // (a rebase's to-do closed: nothing done, nothing to save)
         tab_show(i);  // what the question is about
         const std::string name(pane_->doc->ed.path.empty() ? std::string_view("this new file") : base_name(pane_->doc->ed.path));
         const std::string what = "Save the changes to " + name + " before closing it?";
@@ -623,7 +623,13 @@ void App::tabs_layout(int w, int h, FrameDesc& fd, bool focused) {
         mix(static_cast<u64>(t.hover + 1));
         mix(keys);
         mix(ui_ && studio_on() ? 7 : 3);
+        mix(cfg_.host_colors);
         for (const std::shared_ptr<Doc>& d : pane_->docs) {
+            if (const std::string host = doc_host(*d); !host.empty()) {  // (its machine's colour, which the settings may change)
+                float rgb[3] = {};
+                host_rgb(host, rgb);
+                for (const float f : rgb) mix(static_cast<u64>(f * 255));
+            }
             mix(d->id);
             mix(d->ed.modified());
             mix(d->gone);
@@ -680,6 +686,24 @@ void App::tabs_layout(int w, int h, FrameDesc& fd, bool focused) {
             }
             if (c >= 0 && c < static_cast<int>(cols)) box.put(font, 0, static_cast<u32>(c), s.substr(i), ink, style);
         };
+        // The tabs on other machines: each machine's colour behind their
+        // icons (remote.host_colors), the bar's tones from 1 (seven machines
+        // in one split have one each; more share the last).
+        std::vector<std::string> hosts;
+        auto tone_of = [&](const Doc& d) -> u32 {
+            const std::string host = doc_host(d);
+            float rgb[3];
+            if (host.empty() || !host_rgb(host, rgb)) return 0;
+            auto it = std::ranges::find(hosts, host);
+            if (it == hosts.end()) {
+                if (hosts.size() < 7) hosts.push_back(host);
+                it = hosts.end() - 1;
+                const size_t k = static_cast<size_t>(it - hosts.begin()) + 1;
+                for (int c = 0; c < 3; ++c) t.tones[k][c] = theme_.bg[c] + (rgb[c] - theme_.bg[c]) * 0.55f;
+                t.tones[k][3] = 1;
+            }
+            return static_cast<u32>(it - hosts.begin()) + 1;
+        };
         for (size_t i = 0; i < pane_->docs.size() && !studio; ++i) {
             const TabBar::Span& s = t.spans[i];
             if (s.x1 <= t.scroll || s.x0 - t.scroll >= static_cast<int>(cols)) continue;
@@ -707,6 +731,9 @@ void App::tabs_layout(int w, int h, FrameDesc& fd, bool focused) {
             if (front || under)
                 for (int c = s.x0; c < s.x1; ++c)
                     if (u32* p = cell(c)) *p |= front ? kCellSelected : kCellHover;
+            if (const u32 tone = tone_of(*pane_->docs[i]))
+                for (int c = s.x0; c < s.x0 + 3; ++c)
+                    if (u32* p = cell(c)) *p = (*p & ~(kCellHover | kCellDecoMask)) | kCellSelected | (tone << kCellDecoShift);
         }
         if (!studio) text(t.plus, "+", kInkMuted, 0);
         if (!studio && t.hover == static_cast<int>(t.spans.size()))
@@ -736,6 +763,7 @@ void App::tabs_layout(int w, int h, FrameDesc& fd, bool focused) {
     p.cells = t.box.cells.data();
     p.border_px = 0;
     p.sel = theme_.bg;  // the tab in front is the colour of the text under it
+    p.tones = &t.tones[0][0];
     if (ui_ && studio_on()) {
         studio_tabs(fd, focused, keys);
         return;
@@ -799,7 +827,7 @@ void App::gutter_layout(int w, int h, FrameDesc& fd) {
     auto row_at = [&](u64 line) -> i64 { return static_cast<i64>(wrap ? wrap->row_of(line) : folds ? folds->row_of(line) : line); };
     auto shown_at = [&](u64 line) -> i64 { return static_cast<i64>(folds ? folds->row_of(line) : line); };  // (lines on show: what j and k count)
     const u64 git_key = (((((doc.id * 1000003 + doc.hunks_gen) * 1000003 + doc.blame_gen) * 4 + (shown ? 2 : 0) + (blame ? 1 : 0)) * 2 + (relative ? 1 : 0)) ^ debug_gen_ * 0x9E3779B97F4A7C15ull ^ lsp_marks_gen_ * 0xC2B2AE3D27D4EB4Full) +
-                        (folds ? (folds->generation() + doc.ed.revision()) * 0x632BE59BD9B4E019ull : 0) + test_gen_ * 0x2545F4914F6CDD1Dull + script_gutter_gen() * 0xD6E8FEB86659FD93ull +
+                        (folds ? (folds->generation() + doc.ed.revision()) * 0x632BE59BD9B4E019ull : 0) + test_gen_ * 0x2545F4914F6CDD1Dull + script_gutter_gen() * 0xD6E8FEB86659FD93ull + cubemx_gutter(doc, ~0ull) * 0xA24BAED4963EE407ull +
                         (wrap ? (wrap->rows() * 31 + wrap->width() + doc.ed.revision()) * 0x9FB21C651E98DF25ull : 0);
     const bool same_rows = first == t.g_first && lines == t.g_lines && font_->generation() == t.g_font && box.cols == cols && box.rows == rows && git_key == t.g_git;
     const FileCoverage* cov = test_coverage(doc);  // (the lines a run with coverage ran and missed: their numbers coloured)
@@ -886,6 +914,7 @@ void App::gutter_layout(int w, int h, FrameDesc& fd) {
             else if (folds && folds->header(at)) row[0] = (font.glyph(0x203A) & (Font::kWide - 1)) | (kInkAccent << kCellInkShift);  // lines folded under it
             else if (const u32 fix = lsp_gutter(doc, at)) row[0] = fix;  // a problem the language server has a fix for
             else if (const u32 sign = script_gutter(doc, at)) row[0] = sign;  // a plugin's sign (blit.mark)
+            else if (const u32 user = cubemx_gutter(doc, at)) row[0] = user;  // a line of CubeMX's USER CODE blocks (appemb.cpp)
             // Blame: who and when, on the first line of each run of lines
             // from one commit (and on the top row, whatever it is).
             if (blame && static_cast<u64>(line) < blame->lines.size() && cols > kBlameCols) {

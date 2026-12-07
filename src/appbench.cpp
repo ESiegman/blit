@@ -713,7 +713,11 @@ int App::run_bench() {
 //   coveragedump           print the lines the last run with coverage ran and missed in the file in front, and each file's share
 //   testdump               print the project's tests by group (+ passed, x failed, - skipped, . not run), once found and run
 //   matlabwait             wait for the MATLAB kept running for runs to be ready (a minute at most)
-//   matlabdump             print the MATLAB kept running for runs: matlab: none (wanted), starting or ready
+//   matlabdump             print the MATLAB kept running for runs: matlab: none (wanted), starting or ready ((blit's) once
+//                          blit's own features use it; K>> and where, stopped in its debugger; running)
+//   matlabcmd:LINE         run LINE in MATLAB's command window, as typed there
+//   matlabanswered         wait for what was asked of MATLAB to be answered (or MATLAB stopped in its debugger; 30 s at most)
+//   matlabconsole          print MATLAB's command window: its prompt, then each line (! an error, ~ MATLAB's own), > the line typed
 //   pywait                 wait for the projects' Pythons being looked for (and debugpy being fetched), and what waits
 //                          for them to go on (termwait, debugwait and nbwait wait for them first too)
 //   pydump                 print each folder asked about: the root it takes, its Python (what chose it, the words that
@@ -804,12 +808,32 @@ void App::run_script(const char* script) {
                 else break;
             }
             if (name == "semicolon") name = ";";  // (a script's items are split at semicolons)
+            // (U+0441@c: a key that types that character, where c is on a US keyboard: another layout's)
+            SDL_Scancode where = SDL_SCANCODE_UNKNOWN;
+            if (const size_t at = name.find('@'); at != std::string::npos && at > 0) {
+                where = SDL_GetScancodeFromName(name.substr(at + 1).c_str());
+                name.resize(at);
+            }
             e.type = SDL_EVENT_KEY_DOWN;
-            e.key.key = SDL_GetKeyFromName(name.c_str());
+            e.key.key = name.starts_with("U+") ? static_cast<SDL_Keycode>(std::strtoul(name.c_str() + 2, nullptr, 16)) : SDL_GetKeyFromName(name.c_str());
+            e.key.scancode = where;
             e.key.mod = mod;
             e.key.down = true;
             if (e.key.key == SDLK_UNKNOWN) std::fprintf(stderr, "script: unknown key %s\n", name.c_str());
             handle(e);
+        } else if (verb == "preedit") {  // preedit:TEXT[|START|LENGTH], what an input method is composing (empty: given up)
+            const size_t bar = arg.find('|');
+            const std::string text = arg.substr(0, bar);
+            e.type = SDL_EVENT_TEXT_EDITING;
+            e.edit.text = text.c_str();
+            Sint32 chars = 0;  // (the cursor after it, by default: in characters, as an input method counts)
+            for (const char c : text) chars += (static_cast<unsigned char>(c) & 0xC0) != 0x80;
+            e.edit.start = bar == std::string::npos ? chars : std::atoi(arg.c_str() + bar + 1);
+            const size_t bar2 = bar == std::string::npos ? std::string::npos : arg.find('|', bar + 1);
+            e.edit.length = bar2 == std::string::npos ? 0 : std::atoi(arg.c_str() + bar2 + 1);
+            handle(e);
+        } else if (verb == "imedump") {  // what is being composed, and where the system was told the cursor is
+            std::fprintf(stderr, "%s\n", ime_dump().c_str());
         } else if (verb == "keyclashes") {  // each chord two commands have, or "no clashes"
             const std::string c = command_clashes();
             std::fprintf(stderr, "%s", c.empty() ? "no clashes\n" : c.c_str());
@@ -1053,6 +1077,15 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", start_dump().c_str());
         } else if (verb == "statusdump") {
             std::fprintf(stderr, "%s\n", status_dump().c_str());
+        } else if (verb == "statustimingdump") {  // the status bar with its measures of time too (a connection's latency), which statusdump leaves out
+            std::fprintf(stderr, "%s\n", status_dump(true).c_str());
+        } else if (verb == "latencywait") {  // each connection up knows its latency (10 s at most)
+            auto known = [] {
+                for (const std::shared_ptr<Remote>& r : Remote::all())
+                    if (r->state() == Remote::kReady && r->latency_ms() < 0) return false;
+                return true;
+            };
+            if (!settle_until(known, 10'000)) std::fprintf(stderr, "latencywait: not known\n");
         } else if (verb == "tokensdump") {  // once the colours are in: the grammar's language, and the kinds of token coloured
             settle_syntax();
             const Syntax& sx = pane_->doc->syntax;
@@ -1119,6 +1152,10 @@ void App::run_script(const char* script) {
 #endif
         } else if (verb == "gitgraph") {  // History as the Git tab draws it: lanes, what points at each commit, its subject
             std::fprintf(stderr, "%s\n", git_graph_dump().c_str());
+        } else if (verb == "remotequeuedump") {  // the files whose saves wait for their machine to be back
+            std::fprintf(stderr, "%s\n", remote_queue_dump().c_str());
+        } else if (verb == "hostcolorsdump") {  // each machine the tabs are on, with its colour (remote.host_colors)
+            std::fprintf(stderr, "%s\n", host_colors_dump().c_str());
         } else if (verb == "rebasedump") {  // the rebase tab in front: each commit's action and subject
             std::fprintf(stderr, "%s\n", git_rebase_dump().c_str());
         } else if (verb == "mergedump") {  // the merge tab in front: its changes, what is taken of each conflict, and how many are open
@@ -1599,6 +1636,18 @@ void App::run_script(const char* script) {
             frame();
             const size_t sep = arg.rfind(':');
             std::fprintf(stderr, "%s\n", debug_rows_dump(arg.substr(0, sep), sep == std::string::npos ? 1000 : static_cast<u32>(std::atoi(arg.c_str() + sep + 1))).c_str());
+        } else if (verb == "pytools") {  // pytools:WHAT, apppytools.cpp's state for the tests (hook: the pre-commit hook's files and tab)
+            std::fprintf(stderr, "%s\n", pytools_dump(arg).c_str());
+        } else if (verb == "testfailure") {  // the test failure tab's lines, " | " between them
+            std::fprintf(stderr, "%s\n", test_failure_dump().c_str());
+        } else if (verb == "debugmixed") {  // the merged Python and native stack (10 s at most for the other side's), or why there is none
+            settle_until([&] { const std::string d = dbg().debug_mixed_dump(); return d.starts_with("py:") || d.starts_with("c:") || d.starts_with("("); }, 10'000);
+            std::fprintf(stderr, "%s\n", dbg().debug_mixed_dump().c_str());
+        } else if (verb == "debugsignals") {  // the signals tab's SIGINT, SIGUSR1, SIGSEGV, SIGALRM, as last read (after every request is answered)
+            settle_until([&] { return dbg().debug_signals_dump() != "none"; }, 5'000);
+            std::fprintf(stderr, "%s\n", dbg().debug_signals_dump().c_str());
+        } else if (verb == "debugchanged") {  // the variables and watches changed since the stop before, and the values in the code lit so (after a frame)
+            std::fprintf(stderr, "%s\n", dbg().debug_changed_dump().c_str());
         } else if (verb == "debuginline") {  // the notes after the lines of the first view while stopped (where, the values), as last drawn
             std::fprintf(stderr, "%s\n", debug_inline_dump().c_str());
         } else if (verb == "debugfault") {  // a board's fault: the Debug tab's line (debugfault:report, the report's lines, " | " between them), or "no fault"
@@ -1620,6 +1669,17 @@ void App::run_script(const char* script) {
                 if (const size_t bar = text.find("\xE2\x94\x82 "); bar != std::string::npos) text = text.substr(bar + 4);
                 std::fprintf(stderr, "%s\n", text.c_str());
             }
+        } else if (verb == "isanote") {  // the note beside the front ISA tab's cursor line (its instruction's doc), or "none"
+            std::string note;
+            if (Doc* d = pane_->doc; d && d->asmv) {
+                const u64 l = d->ed.buf.line_of(d->ed.cursor()), at = d->ed.buf.line_start(l);
+                note = isa_insn_note(d->ed.buf.text(at, d->ed.line_end(l) - at));
+            }
+            std::fprintf(stderr, "%s\n", note.empty() ? "none" : note.c_str());
+        } else if (verb == "gpukitdump") {  // gpukitdump:choices|clangd|sweep, the GPU tools' state (appgpukit.cpp)
+            std::fprintf(stderr, "%s\n", gpukit_dump(arg).c_str());
+        } else if (verb == "sweepwait") {  // until the sweep has ended (60 s at most)
+            settle_until([&] { return gpukit_dump("sweep") != "running"; }, 60'000);
         } else if (verb == "isalabels") {  // the front file's kernels' resource labels, "line: label" each
             std::fprintf(stderr, "%s\n", isa_labels_dump().c_str());
         } else if (verb == "isaprogram") {  // isaprogram:PATH[@ARCH], "Show a program's GPU code" on it
@@ -1663,6 +1723,14 @@ void App::run_script(const char* script) {
             dirty_ = true;
         } else if (verb == "matlabdump") {  // the MATLAB kept running for runs: none, starting or ready
             std::fprintf(stderr, "%s\n", matlab_dump().c_str());
+        } else if (verb == "matlabcmd") {  // a line run in MATLAB's command window
+            matlab_console_enter(arg);
+            dirty_ = true;
+        } else if (verb == "matlabanswered") {  // what was asked of MATLAB answered (or it has stopped in its debugger)
+            matlab_answered(30000);
+            dirty_ = true;
+        } else if (verb == "matlabconsole") {  // MATLAB's command window
+            std::fprintf(stderr, "%s\n", matlab_console_dump().c_str());
         } else if (verb == "pywait") {  // the projects' Pythons being looked for (and debugpy being fetched) have been, and what waited for them has gone on (a minute at most)
             py_settle();
             dirty_ = true;
@@ -1741,6 +1809,11 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", out.c_str());
         } else if (verb == "logwait") {  // logwait:N, until the system log's tab in front has kept N entries, or its program ended (10 s at most)
             log_wait(std::strtoull(arg.c_str(), nullptr, 10));
+        } else if (verb == "svdump") {  // the SystemVerilog view in front (appsv.cpp): its title, then each line, runs of spaces as one
+            std::fprintf(stderr, "%s\n", sv_dump().c_str());
+        } else if (verb == "svwait") {  // until the regression and a constraint preview have ended (60 s at most), drawn after
+            settle_until([&] { return !sv_busy(); }, 60'000);
+            if (svui_) sv_regress_fill();
         } else if (verb == "logdump") {  // the system log's tab in front: entries kept, then each line shown (level, process, message)
             std::fprintf(stderr, "%s\n", log_dump().c_str());
         } else if (verb == "containerswait") {  // containerswait:TEXT, until the containers tab's dump has TEXT in it; containerswait:!TEXT, until it has not (10 s at most)
@@ -1844,6 +1917,8 @@ void App::run_script(const char* script) {
             if (!settle_until([&] { return plots_dump(&d) && std::atoll(d.c_str()) >= static_cast<long long>(n); }, 20'000)) std::fprintf(stderr, "plotswait: %s\n", d.c_str());
         } else if (verb == "livedump") {  // the Live watch tab's lines, joined by |
             std::fprintf(stderr, "%s\n", debug_live_dump().c_str());
+        } else if (verb == "livescopedump") {  // the live watch's plot: its trigger, samples, captures
+            std::fprintf(stderr, "scope: %s\n", debug_live_scope_dump().c_str());
         } else if (verb == "livewait") {  // livewait:TEXT, the Live watch tab has TEXT in it; livewait:changed, it is other than it was (10 s at most)
             const std::string was = debug_live_dump();
             if (!settle_until([&] { const std::string now = debug_live_dump(); return arg == "changed" ? now != was : now.find(arg) != std::string::npos; }, 10'000))
@@ -1858,6 +1933,12 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", stack_dump().c_str());
         } else if (verb == "stackwait") {  // the stack usage files read (30 s at most)
             if (!settle_until([&] { return !stack_busy(); }, 30'000)) std::fprintf(stderr, "stackwait: still reading\n");
+        } else if (verb == "embdump") {  // embdump:WHAT, appemb.cpp's: dma, cycles, gpio, clock, perms, frames, blocks, hover
+            std::fprintf(stderr, "emb: %s\n", emb_dump(arg).c_str());
+        } else if (verb == "embwait") {  // embwait:WHAT=TEXT, embdump:WHAT has TEXT in it (10 s at most)
+            const size_t eq = arg.find('=');
+            const std::string what = arg.substr(0, eq), want = eq == std::string::npos ? std::string() : arg.substr(eq + 1);
+            if (!settle_until([&] { return emb_dump(what).find(want) != std::string::npos; }, 10'000)) std::fprintf(stderr, "embwait: %s\n", emb_dump(what).c_str());
         } else if (verb == "rtosdump") {  // the Kernel tab's lines, joined by |; rtosdump:cursor, its cursor's line (apprtos.cpp)
             std::fprintf(stderr, "%s\n", rtos_dump(arg == "cursor").c_str());
         } else if (verb == "rtoswait") {  // rtoswait:TEXT, the Kernel tab read, with TEXT in it (30 s at most)

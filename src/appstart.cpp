@@ -2178,6 +2178,7 @@ std::string App::project_lacks() {
     auto simulator = [&] {
         const std::string sim = value("sim");
         if (sim == "Icarus Verilog") need("iverilog", "Icarus Verilog");
+        if (sim == "Vivado xsim" && k->name != "FPGA") need("vivado", "Vivado (for xsim)");  // (xsim comes with Vivado, beside it)
         if (sim == "Verilator" || value("lint") == "true") need("verilator", "Verilator");
     };
     if (k->name == "FPGA") need("vivado", "Vivado"), simulator();

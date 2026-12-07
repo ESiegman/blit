@@ -1,0 +1,304 @@
+#include "svconfig.hpp"
+
+#include <algorithm>
+#include <cctype>
+
+#include "json.hpp"
+
+namespace blit {
+
+namespace {
+
+// A word as sh reads it back: bare when it can be, else in single quotes.
+std::string sh_word(std::string_view w) {
+    bool plain = !w.empty();
+    for (const char c : w)
+        plain = plain && (std::isalnum(static_cast<unsigned char>(c)) || std::string_view("+-_./=:,@%").find(c) != std::string_view::npos);
+    if (plain) return std::string(w);
+    std::string out = "'";
+    for (const char c : w) out += c == '\'' ? std::string("'\\''") : std::string(1, c);
+    return out + "'";
+}
+
+std::string lower(std::string_view s) {
+    std::string out(s);
+    for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return out;
+}
+
+void add_once(std::vector<std::string>& v, const std::string& s) {
+    if (std::find(v.begin(), v.end(), s) == v.end()) v.push_back(s);
+}
+
+std::string whole(const std::string& p, const std::string& root) {
+    if (p.empty() || p[0] == '/') return p;
+    std::string r = p;
+    while (r.starts_with("./")) r.erase(0, 2);
+    return root + "/" + r;
+}
+
+// The words, each as sh reads it back, a space before each.
+std::string words(const std::vector<std::string>& v) {
+    std::string out;
+    for (const std::string& w : v) out += " " + sh_word(w);
+    return out;
+}
+
+// The plusargs a run is given: the configuration's, then the run's, then its test's name.
+std::vector<std::string> run_plusargs(const SimConfig& c, const SimRun& run) {
+    std::vector<std::string> out = c.plusargs;
+    out.insert(out.end(), run.plusargs.begin(), run.plusargs.end());
+    if (!run.test.empty()) out.push_back("+UVM_TESTNAME=" + run.test);
+    return out;
+}
+
+std::string replaced(std::string s, std::string_view what, const std::string& with) {
+    for (size_t at = 0; (at = s.find(what, at)) != std::string::npos; at += with.size()) s.replace(at, what.size(), with);
+    return s;
+}
+
+}  // namespace
+
+std::string sim_tool_canon(std::string_view name) {
+    const std::string n = lower(name);
+    if (n == "verilator") return "verilator";
+    if (n == "icarus" || n == "iverilog" || n == "vvp") return "icarus";
+    if (n == "questa" || n == "questasim" || n == "modelsim" || n == "vsim" || n == "vlog") return "questa";
+    if (n == "xcelium" || n == "xrun" || n == "ius" || n == "incisive") return "xcelium";
+    if (n == "vcs") return "vcs";
+    if (n == "xsim" || n == "vivado") return "xsim";
+    return {};
+}
+
+std::string_view sim_tool_name(std::string_view tool) {
+    if (tool == "verilator") return "Verilator";
+    if (tool == "icarus") return "Icarus";
+    if (tool == "questa") return "Questa";
+    if (tool == "xcelium") return "Xcelium";
+    if (tool == "vcs") return "VCS";
+    if (tool == "xsim") return "xsim";
+    return "a command";
+}
+
+bool sim_configs_read(std::string_view text, SimConfigs* out, std::string* why) {
+    *out = {};
+    json::Doc doc;
+    if (!doc.parse(std::string(text))) {
+        *why = "not JSON (at " + doc.error_where() + ")";
+        return false;
+    }
+    const json::Value r = doc.root();
+    out->active = std::string(r["active"].str());
+    out->submit = std::string(r["submit"].str());
+    auto list = [](json::Value v) {
+        std::vector<std::string> o;
+        if (v.is_string()) o.emplace_back(v.str());
+        for (const json::Value x : v)
+            if (x.is_string()) o.emplace_back(x.str());
+        return o;
+    };
+    for (const json::Value j : r["configs"]) {
+        SimConfig c;
+        c.name = std::string(j["name"].str());
+        c.command = std::string(j["command"].str());
+        const std::string said(j["simulator"].str());
+        c.tool = sim_tool_canon(said);
+        if (c.name.empty()) {
+            *why = "a configuration without its \"name\"";
+            return false;
+        }
+        if (c.tool.empty() && c.command.empty()) {
+            *why = c.name + ": \"simulator\" is one of verilator, icarus, questa, xcelium, vcs, xsim (or give a \"command\")";
+            return false;
+        }
+        c.filelists = list(j["filelists"]);
+        for (const std::string& f : list(j["filelist"])) add_once(c.filelists, f);
+        c.files = list(j["files"]);
+        c.defines = list(j["defines"]);
+        c.incdirs = list(j["incdirs"]);
+        c.plusargs = list(j["plusargs"]);
+        c.options = list(j["options"]);
+        c.run_options = list(j["run_options"]);
+        c.top = std::string(j["top"].str());
+        c.bin = std::string(j["bin"].str());
+        out->configs.push_back(std::move(c));
+    }
+    if (!r["configs"].is_array()) {
+        *why = "no \"configs\" list";
+        return false;
+    }
+    return true;
+}
+
+std::string sim_configs_text(const SimConfigs& c) {
+    std::string out = "{\n";
+    auto q = [](const std::string& s) {
+        std::string o;
+        json::quote(o, s);
+        return o;
+    };
+    if (!c.active.empty()) out += "  \"active\": " + q(c.active) + ",\n";
+    if (!c.submit.empty()) out += "  \"submit\": " + q(c.submit) + ",\n";
+    out += "  \"configs\": [";
+    for (size_t i = 0; i < c.configs.size(); ++i) {
+        const SimConfig& s = c.configs[i];
+        out += i ? ",\n    {" : "\n    {";
+        std::string body = " \"name\": " + q(s.name);
+        if (!s.tool.empty()) body += ", \"simulator\": " + q(s.tool);
+        if (!s.top.empty()) body += ", \"top\": " + q(s.top);
+        if (!s.command.empty()) body += ", \"command\": " + q(s.command);
+        if (!s.bin.empty()) body += ", \"bin\": " + q(s.bin);
+        auto put = [&](const char* key, const std::vector<std::string>& v) {
+            if (v.empty()) return;
+            body += ",\n      " + q(key) + ": [";
+            for (size_t k = 0; k < v.size(); ++k) body += (k ? ", " : "") + q(v[k]);
+            body += "]";
+        };
+        put("filelists", s.filelists);
+        put("files", s.files);
+        put("defines", s.defines);
+        put("incdirs", s.incdirs);
+        put("plusargs", s.plusargs);
+        put("options", s.options);
+        put("run_options", s.run_options);
+        out += body + " }";
+    }
+    out += c.configs.empty() ? "]\n}\n" : "\n  ]\n}\n";
+    return out;
+}
+
+const SimConfig* sim_config_find(const SimConfigs& c, std::string_view name) {
+    const std::string_view want = name.empty() ? std::string_view(c.active) : name;
+    for (const SimConfig& s : c.configs)
+        if (s.name == want) return &s;
+    if (!name.empty()) return nullptr;
+    return c.configs.empty() ? nullptr : &c.configs.front();
+}
+
+FileList sim_config_list(const SimConfig& c, const std::string& root, const FileListIo& io) {
+    FileList all;
+    for (const std::string& l : c.filelists) {
+        std::string path = l;
+        if (path.starts_with("~/") && io.env) path = io.env("HOME") + path.substr(1);
+        FileList fl = filelist_read(whole(path, root), io, root);  // (its paths from the project's folder, where the simulator runs)
+        for (const std::string& f : fl.files) add_once(all.files, f);
+        for (const std::string& f : fl.incdirs) add_once(all.incdirs, f);
+        for (const std::string& f : fl.defines) add_once(all.defines, f);
+        for (const std::string& f : fl.libdirs) add_once(all.libdirs, f);
+        for (const std::string& f : fl.libfiles) add_once(all.libfiles, f);
+        for (const std::string& f : fl.libexts) add_once(all.libexts, f);
+        for (const std::string& f : fl.lists) add_once(all.lists, f);
+        all.other.insert(all.other.end(), fl.other.begin(), fl.other.end());
+        all.problems.insert(all.problems.end(), fl.problems.begin(), fl.problems.end());
+        if (all.top.empty()) all.top = fl.top;
+    }
+    for (const std::string& d : c.incdirs) add_once(all.incdirs, whole(d, root));
+    for (const std::string& d : c.defines) add_once(all.defines, d);
+    for (const std::string& f : c.files) add_once(all.files, whole(f, root));
+    if (!c.top.empty()) all.top = c.top;
+    return all;
+}
+
+std::string sim_flat_list(const FileList& fl, bool files_only) {
+    std::string out;
+    if (files_only) {
+        for (const std::string& f : fl.files) out += f + "\n";
+        return out;
+    }
+    for (const std::string& d : fl.incdirs) out += "+incdir+" + d + "\n";
+    for (const std::string& d : fl.defines) out += "+define+" + d + "\n";
+    for (const std::string& d : fl.libdirs) out += "-y " + d + "\n";
+    for (const std::string& d : fl.libfiles) out += "-v " + d + "\n";
+    if (!fl.libexts.empty()) {
+        out += "+libext";
+        for (const std::string& e : fl.libexts) out += "+" + e;
+        out += "\n";
+    }
+    for (const std::string& f : fl.files) out += f + "\n";
+    return out;
+}
+
+std::vector<std::string> sim_seed_args(std::string_view tool, std::string_view seed) {
+    if (seed.empty()) return {};
+    const std::string s(seed);
+    if (tool == "questa" || tool == "xsim") return {"-sv_seed", s};
+    if (tool == "xcelium") return {"-svseed", s};
+    if (tool == "vcs") return {"+ntb_random_seed=" + s};
+    if (tool == "verilator") return {"+verilator+seed+" + s};
+    return {"+ntb_random_seed=" + s};  // (Icarus has none of its own: the testbench may read it)
+}
+
+// Its programs' folder put ahead of the PATH, for a command.
+// (in a subshell of its own, so that what follows it is given the PATH as it was, and an && after it is its)
+static std::string with_bin(const SimConfig& c, std::string cmd) {
+    if (c.bin.empty() || cmd.empty()) return cmd;
+    return "(PATH=" + sh_word(c.bin) + ":\"$PATH\"; export PATH; " + cmd + ")";
+}
+
+std::string sim_compile_command(const SimConfig& c, const FileList& fl, const std::string& flat, const std::string& dir) {
+    return with_bin(c, sim_compile_line(c, fl, flat, dir));
+}
+
+std::string sim_compile_line(const SimConfig& c, const FileList& fl, const std::string& flat, const std::string& dir) {
+    if (!c.command.empty()) return {};
+    const std::string f = " -f " + sh_word(flat);
+    const std::string opts = words(c.options);
+    const std::string& t = c.tool;
+    const std::string top = c.top;
+    if (t == "verilator")
+        return "verilator --binary -Wno-fatal" + (top.empty() ? std::string() : " --top-module " + sh_word(top)) + " --Mdir " + sh_word(dir + "/obj_dir") + opts + f;
+    if (t == "icarus") return "iverilog -g2012" + (top.empty() ? std::string() : " -s " + sh_word(top)) + " -o " + sh_word(dir + "/sim.vvp") + opts + f;
+    if (t == "questa") return "vlib " + sh_word(dir + "/work") + " && vlog -sv -work " + sh_word(dir + "/work") + opts + f;
+    if (t == "xcelium") return "xrun -sv -elaborate -xmlibdirpath " + sh_word(dir) + (top.empty() ? std::string() : " -top " + sh_word(top)) + opts + f;
+    if (t == "vcs") return "vcs -full64 -sverilog" + (top.empty() ? std::string() : " -top " + sh_word(top)) + " -o " + sh_word(dir + "/simv") + opts + f;
+    if (t == "xsim") {  // (xvlog takes no +incdir+ in its -f: they are given as -i, the macros as -d)
+        std::string inc;
+        for (const std::string& d : fl.incdirs) inc += " -i " + sh_word(d);
+        for (const std::string& d : fl.defines) inc += " -d " + sh_word(d);
+        return "cd " + sh_word(dir) + " && xvlog -sv" + opts + inc + f + " && xelab " + (top.empty() ? std::string("tb") : sh_word(top)) + " -s blit_snapshot";
+    }
+    return {};
+}
+
+std::string sim_run_command(const SimConfig& c, const std::string& flat, const std::string& dir, const SimRun& run) {
+    return with_bin(c, sim_run_line(c, flat, dir, run));
+}
+
+std::string sim_run_line(const SimConfig& c, const std::string& flat, const std::string& dir, const SimRun& run) {
+    const std::vector<std::string> plus = run_plusargs(c, run);
+    if (!c.command.empty()) {
+        std::string cmd = c.command;
+        cmd = replaced(cmd, "{test}", sh_word(run.test));
+        cmd = replaced(cmd, "{seed}", sh_word(run.seed));
+        cmd = replaced(cmd, "{plusargs}", words(plus).empty() ? std::string() : words(plus).substr(1));
+        cmd = replaced(cmd, "{top}", sh_word(c.top));
+        cmd = replaced(cmd, "{dir}", sh_word(dir));
+        cmd = replaced(cmd, "{filelist}", sh_word(flat));
+        return cmd;
+    }
+    const std::string& t = c.tool;
+    const std::string seed = words(sim_seed_args(t, run.seed));
+    const std::string ropts = words(c.run_options);
+    if (t == "verilator") return sh_word(dir + "/obj_dir/V" + (c.top.empty() ? std::string("top") : c.top)) + seed + words(plus) + ropts;
+    if (t == "icarus") return "vvp -n " + sh_word(dir + "/sim.vvp") + seed + words(plus) + ropts;
+    if (t == "questa") return "vsim -c -lib " + sh_word(dir + "/work") + " " + sh_word(c.top.empty() ? std::string("tb") : c.top) + " -do 'run -all; quit -f'" + seed + words(plus) + ropts;
+    if (t == "xcelium") return "xrun -R -xmlibdirpath " + sh_word(dir) + seed + words(plus) + ropts;
+    if (t == "vcs") return sh_word(dir + "/simv") + seed + words(plus) + ropts;
+    if (t == "xsim") {
+        std::string tp;
+        for (const std::string& p : plus) tp += " -testplusarg " + sh_word(p.starts_with('+') ? p.substr(1) : p);
+        return "cd " + sh_word(dir) + " && xsim blit_snapshot -R" + seed + tp + ropts;
+    }
+    return {};
+}
+
+std::string sim_submit(std::string_view submit, const std::string& cmd, const std::string& name, const std::string& log) {
+    if (submit.empty()) return cmd;
+    std::string s(submit);
+    if (s.find("{cmd}") == std::string::npos) s += " {cmd}";
+    s = replaced(s, "{name}", sh_word(name));
+    s = replaced(s, "{log}", sh_word(log));
+    return replaced(s, "{cmd}", "sh -c " + sh_word(cmd));
+}
+
+}  // namespace blit

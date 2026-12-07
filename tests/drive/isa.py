@@ -148,8 +148,109 @@ def test_samples_beside_the_instructions(t):
     got = once(t, script)
     k = next(i for i, l in enumerate(got) if l.startswith("blit: s_waitcnt"))
     t.check("]s the hottest, then the next hottest; [s back", got[k - 3 : k], ["    s_waitcnt vmcnt(0)", "    global_load_b32 v2, v[2:3], off", "    s_waitcnt vmcnt(0)"])
-    t.check("K: the instruction's stalls, each reason's count and how many issued under it", got[k:], ["blit: s_waitcnt vmcnt(0): 4 samples, most stalled on waitcnt", "WAITCNT  3 (75%)", "ALU_DEPENDENCY  1 (25%)", "issued  0 of 4"])
+    t.check("K: the instruction's stalls, each reason's count and how many issued under it, then what it does", got[k:k + 4], ["blit: s_waitcnt vmcnt(0): 4 samples, most stalled on waitcnt", "WAITCNT  3 (75%)", "ALU_DEPENDENCY  1 (25%)", "issued  0 of 4"])
+    t.check("what it does", got[k + 4].startswith("s_waitcnt: Waits until few enough memory operations are still outstanding"), True)
 
+
+
+def test_instruction_docs(t):
+    # Each AMDGPU instruction's family said in plain words (gpukit.cpp's table).
+    b = isa_test(t)
+    got = run_tool(b, "insndoc", "s_waitcnt", "v_mfma_f32_32x32x8_f16", "ds_read_b128", "buffer_load_dword", "global_load_dwordx4", "v_add_f32_e32", "s_barrier", "v_mov_b32_dpp", "v_exp_f32", "s_load_b64", "zzz").splitlines()
+    t.check("each a sentence or more; the longest family wins, a _dpp form said; none for no family",
+            [l.split(": ", 1)[1][:44] for l in got],
+            ["Waits until few enough memory operations are", "A matrix fused multiply-add on CDNA's matrix",
+             "Reads LDS (__shared__ memory, the work-group", "Reads memory through a buffer resource (base",
+             "Reads global memory: each lane from its own ", "Adds, for each active lane (_f32 floats, _u3",
+             "The work-group's barrier (__syncthreads()): ", "Copies a value for each active lane (into a ",
+             "An approximate 2 to the power x, for each la", "A scalar memory load: values the same for ev", "-"])
+    t.check("a _dpp form says so", "(_dpp: one operand read from another lane" in got[7], True)
+    fake_project(t)
+    got = once(t, "workdir:%s;open:%s;command:Show the assembly beside the file;isadump;key:cmd+alt+Right;vim:gg;vim:j;isanote;key:shift+K" % (t.dir, t.path("kernels.hip")))
+    t.check("the note beside the cursor's instruction: its first sentence, cut short", got[-2], "A scalar memory load: values the same for every lane (the kernel's arguments, a uniform pointer's data) read\u2026")
+    t.check("K with no samples: what it does", got[-1].startswith("blit: s_load_b64: A scalar memory load"), True)
+    got = once(t, "workdir:%s;open:%s;command:Show the assembly beside the file;isadump;key:cmd+alt+Right;vim:gg;isanote" % (t.dir, t.path("kernels.hip")))
+    t.check("a kernel's heading has none", got[-1], "none")
+    t.init(INIT + 'blit.gpu.insns.s_load = "Our arguments, read once."\n')
+    got = once(t, "workdir:%s;open:%s;command:Show the assembly beside the file;isadump;key:cmd+alt+Right;vim:gg;vim:j;isanote" % (t.dir, t.path("kernels.hip")))
+    t.check("init.lua's own words (blit.gpu.insns) before blit's", got[-1], "Our arguments, read once.")
+
+
+def test_isa_compared(t):
+    # The ISA against its build before, against the next architecture's, and
+    # two kernels against each other: registers and labels numbered afresh.
+    b = isa_test(t)
+    t.write("a.s", "k:\n    v_add_f32 v7, v3, v[4:5]\n    s_cbranch_scc0 .LBB0_3\n.LBB0_3:\n    s_endpgm ; done\n")
+    t.check("registers numbered by first use, labels afresh, comments gone", run_tool(b, "isanorm", t.path("a.s")),
+            "k:\n    v_add_f32 v0, v1, v[2:3]\n    s_cbranch_scc0 .L0\n.L0:\n    s_endpgm\n")
+    fake_project(t)
+    script = "workdir:%s;open:%s;command:Show the assembly beside the file;isadump" % (t.dir, t.path("kernels.hip"))
+    got = once(t, script + ";key:cmd+alt+Right;command:Compare the ISA with its build before")
+    t.check("made once: nothing before", got[-1], "blit: Made once so far: save the file (or choose another architecture) and it is made again")
+    got = once(t, script + ";vim:G;vim:o// renumbered<Esc>;save;isadump;key:cmd+alt+Right;command:Compare the ISA with its build before;docdump:1")
+    t.check("other registers, the same code: the same", got[-2:], ["ISA: kernels.hip before and now", "> |(the same as now)"])
+    shutil.copy(os.path.join(t.here, "gpu", "isa", "kernels.hip"), t.path("kernels.hip"))
+    got = once(t, script + ";vim:G;vim:o// slower<Esc>;save;isadump;key:cmd+alt+Right;command:Compare the ISA with its build before;docdump:30")
+    t.check("code that changed: what changed, in each kernel", [l for l in got if "s_sleep" in l and "+" in l], ["  +    s_sleep 1", "  +    s_sleep 1"])
+    got = once(t, script + ";key:cmd+alt+Right;key:d;isadump;tabsdump")
+    t.check("d: against the next architecture's, in a tab of its own", "ISA: kernels.hip gfx90a against gfx942" in got[-1], True)
+    got = once(t, script + ";key:cmd+alt+Right;command:Compare two kernels of the ISA…;key:Return;key:Down;key:Return;docdump:2")
+    t.check("two kernels: the second's code against the first's", got[-4] if got[-4].startswith("ISA:") else got[-3], "ISA: _Z5saxpyifPKfPf against _Z4slowPfi")
+
+
+def test_occupancy_and_the_architectures(t):
+    b = isa_test(t)
+    t.check("gfx90a, 128 VGPRs: 4 waves, by its VGPRs", run_tool(b, "occupancy", "gfx90a vgpr=128 sgpr=40 lds=16k group=256"),
+            "gfx90a vgpr=128 sgpr=40 lds=16384 group=256 | fits 1 | 4 waves/SIMD | 4 groups | limit VGPRs | vgpr 4 sgpr 8 lds 4 waves 8\n")
+    t.check("gfx942, 48 KB of LDS: one work-group a CU", run_tool(b, "occupancy", "gfx942 vgpr=32 sgpr=16 lds=48 KB group=256").split(" | ")[4], "limit LDS")
+    t.check("gfx1100 (RDNA 3, a WGP's): 1536 VGPRs a lane, wave32", run_tool(b, "occupancy", "gfx1100 vgpr=96 sgpr=40 lds=0 group=128"),
+            "gfx1100 vgpr=96 sgpr=40 lds=0 group=128 | fits 1 | 16 waves/SIMD | 16 groups | limit VGPRs | vgpr 16 sgpr -1 lds -1 waves 16\n")
+    t.check("gfx908's AGPRs apart", run_tool(b, "occupancy", "gfx908 vgpr=128 agpr=256 sgpr=40 group=64").split(" | ")[2:5], ["1 waves/SIMD", "4 groups", "limit VGPRs"])
+    t.check("too much LDS: does not fit", run_tool(b, "occupancy", "gfx90a vgpr=32 lds=80k group=64").split(" | ")[1], "fits 0")
+    t.check("an architecture not known: said", run_tool(b, "occupancy", "gfx1234 vgpr=3").startswith("no: gfx1234 is not one blit knows the limits of: gfx906, gfx908"), True)
+    t.write("rocminfo.txt", "*******\nAgent 1\n*******\n  Name:                    AMD EPYC 9474F\n  Device Type:             CPU\n"
+            "*******\nAgent 2\n*******\n  Name:                    gfx942\n  Uuid:                    GPU-1234\n  Marketing Name:          AMD Instinct MI300X\n"
+            "  Device Type:             GPU\n  Compute Unit:            304\n  SIMDs per CU:            4\n  Max Clock Freq. (MHz):   2100\n  Wavefront Size:          64(0x40)\n"
+            "  Workgroup Max Size:      1024(0x400)\n  Max Waves Per CU:        32(0x20)\n  Pool Info:\n    Pool 1\n      Segment:                 GLOBAL; FLAGS: COARSE GRAINED\n      Size:                    200000000(0x0) KB\n"
+            "    Pool 2\n      Segment:                 GROUP\n      Size:                    64(0x40) KB\n")
+    t.check("rocminfo: its GPU agents", run_tool(b, "rocminfo", t.path("rocminfo.txt")),
+            "gfx942 | AMD Instinct MI300X | cus 304 simds 4 mhz 2100 wave 64 waves/cu 32 lds 64 KB group 1024\n")
+    fake_project(t)
+    got = once(t, "workdir:%s;open:%s;command:Show the assembly beside the file;isadump;key:cmd+alt+Right;vim:3G;command:Work out a kernel's occupancy…;key:Return;docdump:3" % (t.dir, t.path("kernels.hip")))
+    t.check("from the ISA tab's kernel: its registers, LDS and wave, on its architecture", got[-5:-2], ["Occupancy", "> |Occupancy on gfx90a (CDNA 2)", "    VGPRs 4 · SGPRs 18 · LDS 0 B a work-group · 256 work-items (8 waves of 32)"])
+    got = once(t, "workdir:%s;command:Work out a kernel's occupancy…;key:ctrl+U;text:gfx942 vgpr=200 sgpr=50 lds=0 group=512;key:Return;docdump:5" % t.dir)
+    t.check("one typed", [l for l in got if "waves a SIMD" in l][:1], ["    2 waves a SIMD (of 8 at most), 8 a CU: 1 work-group at once, limited by its VGPRs"])
+    t.write("bin/rocminfo", "#!/bin/sh\ncat '%s'\n" % t.path("rocminfo.txt"), 0o755)
+    got = t.once("workdir:%s;command:Show the GPU architectures' figures;settle;frame;docdump:40" % t.dir, env={"PATH": t.path("bin") + os.pathsep + t.env.get("PATH", os.environ["PATH"])})
+    rows = [l for l in got if "gfx942" in l]
+    t.check("each architecture a line, the machine's own marked", rows[0].startswith("  ▸ gfx942   CDNA 3"), True)
+    t.check("and rocminfo's view of it", [l.strip() for l in got if "MI300X" in l and "GPU 0" in l], ["GPU 0  gfx942  AMD Instinct MI300X"])
+
+
+def test_clangd_host_or_device(t):
+    # The database clangd is given: HIP's commands made for the host's
+    # compile or a GPU's, as switched.
+    b = isa_test(t)
+    t.write("db.json", '[{"directory": "/p", "command": "hipcc -x hip --offload-arch=gfx90a,gfx942 -c k.hip", "file": "k.hip"},'
+            ' {"directory": "/p", "command": "c++ -c m.cpp", "file": "m.cpp"}]\n')
+    t.check("the device's: its first architecture, the others taken out; a C++ file's left alone", run_tool(b, "hippass", t.path("db.json"), "device", ""),
+            '[{"directory":"/p","file":"k.hip","arguments":["hipcc","--cuda-device-only","--offload-arch=gfx90a","-x","hip","-c","k.hip"]},'
+            '{"directory":"/p","command":"c++ -c m.cpp","file":"m.cpp"}]\narchs: gfx90a gfx942\n')
+    t.check("the host's", run_tool(b, "hippass", t.path("db.json"), "host", "").split("\n")[0].split('"arguments":')[1].split("]")[0], '["hipcc","--cuda-host-only","-x","hip","--offload-arch=gfx90a,gfx942","-c","k.hip"')
+    t.write("proj/compile_commands.json", '[{"directory": "%s", "command": "hipcc -x hip --offload-arch=gfx942 -c k.hip", "file": "k.hip"}]\n' % t.path("proj"))
+    t.write("proj/.git/HEAD", "ref: refs/heads/main\n")
+    t.init(INIT)
+    got = once(t, "workdir:%s;gpukitdump:clangd;command:Switch clangd between the host's and the GPU's view of HIP files;gpukitdump:clangd;gpukitdump:choices;"
+                  "command:Switch clangd between the host's and the GPU's view of HIP files;gpukitdump:clangd" % t.path("proj"))
+    # (As it is, the host's view: clangd finds the database itself, or,
+    # where ROCm is not, as here and on CI, is given a copy of it with HIP's
+    # stand-in flags, clangd_db_dir; switched back, the same again.)
+    as_is = got[-6]
+    t.check("as it is: the database clangd finds, not the GPU's", as_is == "clangd" or (as_is.startswith("clangd --compile-commands-dir=") and "/cmake-hip/" in as_is), True)
+    t.check("switched: said, and a database made with the GPU's compile", got[-5], "blit: clangd reads HIP files as the GPU's compile does (--cuda-device-only --offload-arch=the command's first)")
+    t.check("its HIP command (and where ROCm is not, the stand-in's flags after)", got[-4].split(" | ")[1].split(",")[:3], ['"arguments":["hipcc"', '"--cuda-device-only"', '"--offload-arch=gfx942"'])
+    t.check("kept for the project", got[-3], "rocm  | archs  | gpus  | pass device")
+    t.check("switched back", got[-1], as_is)
 
 
 def test_thread_trace_beside_the_instructions(t):

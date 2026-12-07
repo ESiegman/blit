@@ -113,6 +113,7 @@ std::string_view sim_tool(std::string_view cmd) {
         const std::string_view b = base_of(w);
         if (b == "iverilog" || b == "vvp") return "Icarus";
         if (b == "sby") return "SymbiYosys";
+        if (b == "xsim" || b == "xelab" || b == "xvlog") return "xsim";
         if ((b == "verilator" && binary) || verilated(w, mdir)) return "Verilator";
     }
     return {};

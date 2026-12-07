@@ -11,6 +11,7 @@
 
 #include <array>
 #include <functional>
+#include <map>
 #include <memory>
 #include <span>
 #include <string>
@@ -26,6 +27,8 @@ class Renderer;
 struct FrameDesc;
 struct TextPlace;
 struct WaveView;
+struct Wave;
+struct WaveEnum;
 
 class WaveTabs {
 public:
@@ -53,6 +56,10 @@ public:
         virtual void ask_choice(u64 doc, const std::string& title, std::vector<std::string> items, std::vector<std::array<float, 4>> swatches,
                                 std::function<void(WaveView&, int)> answer) = 0;
         virtual void ask_text(u64 doc, const std::string& title, const std::string& typed, std::function<void(WaveView&, const std::string&)> answer) = 0;
+        // Names for signals' values from the design's source, by path in the
+        // dump (a signal of an enum type, a state machine's localparams);
+        // asked once the dump's signals are known, its lock held.
+        virtual std::map<std::string, std::shared_ptr<const WaveEnum>> source_names(const Wave&) { return {}; }
     };
 
     WaveTabs(Host& host, Renderer& gpu);
@@ -133,6 +140,9 @@ public:
     // WaveDrom's WaveJSON: a cell a period of the first clock among them
     // (else 32 across), each value as it is in the middle of its cell.
     static std::string wavedrom(const WaveView& v, size_t* signals);  // (its bits, most significant first: "01", "0x")
+    // Assertions' failures (appsv.cpp), drawn as lines in the errors' colour
+    // and named on the ruler: each a time as the output wrote it, and a name.
+    static void set_flags(WaveView& v, const std::vector<std::pair<std::string, std::string>>& flags);
 
     // (The tests and the benchmarks.)
     std::string dump(WaveView& v, std::string_view what);

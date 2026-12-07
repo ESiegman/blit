@@ -2,7 +2,9 @@
 // (32-bit, FreeRTOS 10's field names), a target's memory laid out as the
 // kernel keeps it, and the walk run again until it wants nothing more:
 // the tasks, their states, what they wait on, their stacks; the queues,
-// semaphores and mutexes the registry names.
+// semaphores and mutexes the registry names; FreeRTOS's heap (heap_4's
+// free list, with and without the heap protector's canary; heap_1; none);
+// Zephyr's and ThreadX's threads.
 #include <cstdio>
 #include <map>
 #include <string>
@@ -96,7 +98,7 @@ static RtosView walk(const RtosLayout& l, const Target& t, int* rounds) {
     RtosMemory m;
     RtosView v;
     for (*rounds = 1; *rounds < 100; ++*rounds) {
-        freertos_walk(l, m, &v);
+        rtos_walk(l, m, &v);
         const auto want = m.wanted();
         if (want.empty()) break;
         m.clear_wanted();
@@ -174,6 +176,147 @@ int main() {
     RtosView n;
     freertos_walk(none, m, &n);
     check("no FreeRTOS", n.why, "No FreeRTOS in this firmware (no pxReadyTasksLists)");
+
+    // ---- FreeRTOS's heap: heap_4, its free list two blocks, a block given out before them.
+    {
+        constexpr u64 kVars = 0x20006800, kHeap = 0x20007000;
+        RtosLayout h4 = l;
+        h4.read("Z block 8\nT block pxNextFreeBlock 0 4\nT block xBlockSize 4 4\n"
+                "S xStart 536897536 8\nS pxEnd 536897544 4\nS xFreeBytesRemaining 536897548 4\nS xMinimumEverFreeBytesRemaining 536897552 4\n"
+                "S xNumberOfSuccessfulAllocations 536897556 4\nS xNumberOfSuccessfulFrees 536897560 4\nS ucHeap 536899584 4096\n");
+        for (u64 a = kHeap; a < kHeap + 0x1000; ++a) t.b[a] = 0;
+        auto heap = [&](u64 canary) {
+            const u64 b1 = kHeap + 0x100, b2 = kHeap + 0x800, end = kHeap + 0xFF8;
+            t.w(kVars, b1 ^ canary), t.w(kVars + 4, 0);
+            t.w(kVars + 8, end), t.w(kVars + 12, 0x600), t.w(kVars + 16, 0x400), t.w(kVars + 20, 7), t.w(kVars + 24, 2);
+            t.w(kHeap, 0), t.w(kHeap + 4, 0x80000100);  // (given out: the top bit set)
+            t.w(b1, b2 ^ canary), t.w(b1 + 4, 0x200);
+            t.w(b2, end ^ canary), t.w(b2 + 4, 0x400);
+            t.w(end, 0), t.w(end + 4, 0);
+        };
+        auto lines = [](const RtosHeap& hp) {
+            std::string out;
+            for (const std::string& x : rtos_heap_lines(hp)) out += x + " | ";
+            return out;
+        };
+        heap(0);
+        RtosView hv = walk(h4, t, &rounds);
+        check("heap_4", lines(hv.heap),
+              "heap_4: 1536 B free of 4096 B, least ever 1024 B \xC2\xB7 7 allocations, 2 frees | 2 free blocks, largest 1024 B, 1536 B in all | "
+              "  0x20007100  512 B |   0x20007800  1024 B | ");
+        // (FreeRTOS 11's heap protector: each pointer XORed with xHeapCanary.)
+        RtosLayout hp = h4;
+        hp.read("S xHeapCanary 536897564 4\n");
+        t.w(kVars + 28, 0x5A5A0000);
+        heap(0x5A5A0000);
+        hv = walk(hp, t, &rounds);
+        check("heap_4 with its canary", lines(hv.heap),
+              "heap_4: 1536 B free of 4096 B, least ever 1024 B \xC2\xB7 7 allocations, 2 frees | 2 free blocks, largest 1024 B, 1536 B in all | "
+              "  0x20007100  512 B |   0x20007800  1024 B | ");
+        // (A list that runs into a block given out: cut, said.)
+        heap(0);
+        t.w(kHeap + 0x800 + 4, 0x80000400);
+        hv = walk(h4, t, &rounds);
+        check("a list that is not one", lines(hv.heap).substr(0, lines(hv.heap).find(" | ", 90)),
+              "heap_4: 1536 B free of 4096 B, least ever 1024 B \xC2\xB7 7 allocations, 2 frees | 1 free block, largest 512 B, 512 B in all (the list goes on past what was walked)");
+        RtosLayout h1 = l;
+        h1.read("S xNextFreeByte 536897536 4\nS ucHeap 536899584 4096\n");
+        t.w(kVars, 1096);
+        hv = walk(h1, t, &rounds);
+        check("heap_1", lines(hv.heap), "heap_1: 3000 B free of 4096 B | heap_1 never frees: what is left is all it will ever have | ");
+        hv = walk(l, t, &rounds);
+        check("heap_3, or none", lines(hv.heap), "No heap_1, 2, 4 or 5 in this build: heap_3 (the C library's malloc, whose use is its own to say), or none | ");
+    }
+
+    // ---- Zephyr: _kernel.threads through next_thread; the running one cpus[0].current.
+    {
+        RtosLayout z;
+        z.read("Z zthread 200\nT zthread base 0 32\nT zthread base.pended_on 8 4\nT zthread base.thread_state 12 1\nT zthread base.prio 14 1\n"
+               "T zthread callee_saved 40 40\nT zthread callee_saved.psp 72 4\nT zthread next_thread 100 4\nT zthread name 104 32\n"
+               "T zthread stack_info 140 12\nT zthread stack_info.start 140 4\nT zthread stack_info.size 144 4\n"
+               "Z zkernel 64\nT zkernel cpus 0 40\nT zkernel threads 48 4\nZ zcpu 40\nT zcpu current 8 4\nS _kernel 536870912 64\nP 4\n");
+        Target zt;
+        for (u64 a = kRam; a < kRam + 0x4000; ++a) zt.b[a] = 0;
+        auto thread = [&](int i, const std::string& name, int prio, u8 state, u32 used, u64 next) {
+            const u64 th = kRam + 0x1000 + i * 0x100, stack = kRam + 0x2000 + i * 0x400;
+            for (u64 a = stack; a < stack + 0x400; ++a) zt.b[a] = 0xAA;
+            for (u64 a = stack + 0x400 - used; a < stack + 0x400; ++a) zt.b[a] = 0x11;
+            zt.w(th + 12, state, 1), zt.w(th + 14, static_cast<u8>(prio), 1);
+            zt.w(th + 72, stack + 0x400 - used / 2);
+            zt.w(th + 100, next), zt.s(th + 104, name, 32);
+            zt.w(th + 140, stack), zt.w(th + 144, 0x400);
+            return th;
+        };
+        const u64 t4 = thread(4, "", 3, 8, 64, 0);
+        const u64 t3 = thread(3, "sleeper", 7, 4, 96, t4);
+        const u64 t2 = thread(2, "sysworkq", -1, 2, 128, t3);
+        zt.w(t2 + 8, 0x20000400);
+        const u64 t1 = thread(1, "idle", 15, 0, 64, t2);
+        const u64 t0 = thread(0, "main", 0, 0, 256, t1);
+        zt.w(kRam + 48, t0), zt.w(kRam + 8, t0);
+        RtosMemory zm;
+        RtosView zv;
+        for (int i = 0; i < 50; ++i) {
+            rtos_walk(z, zm, &zv);
+            const auto want = zm.wanted();
+            if (want.empty()) break;
+            zm.clear_wanted();
+            for (const auto& [ad, len] : want) zm.take(ad, zt.read(ad, len), len);
+        }
+        std::string zg = zv.kernel + ": ";
+        for (const RtosTask& k : zv.tasks) zg += k.name + ": " + rtos_task_words(k) + " | ";
+        check("Zephyr's threads", zg,
+              "Zephyr: sysworkq: blocked, priority -1, waiting for a wait queue at 0x20000400 \xC2\xB7 stack 960 B free, least 896 B of 1024 B | "
+              "main: running, priority 0 \xC2\xB7 stack least 768 B free of 1024 B | "
+              "0x20001400: dead, priority 3 \xC2\xB7 stack 992 B free, least 960 B of 1024 B | "
+              "sleeper: blocked, priority 7, waiting for a delay (or not started) \xC2\xB7 stack 976 B free, least 928 B of 1024 B | "
+              "idle: ready, priority 15 \xC2\xB7 stack 992 B free, least 960 B of 1024 B | ");
+        RtosLayout nomon = z;
+        nomon.types["zkernel"].erase("threads");
+        rtos_walk(nomon, zm, &zv);
+        check("Zephyr without CONFIG_THREAD_MONITOR", zv.why, "Zephyr keeps no list of its threads in this build: CONFIG_THREAD_MONITOR=y (or CONFIG_DEBUG_THREAD_INFO=y) keeps one");
+    }
+
+    // ---- ThreadX: the ring from _tx_thread_created_ptr; a thread waiting on a named queue.
+    {
+        RtosLayout x;
+        x.read("Z txthread 176\nT txthread tx_thread_id 0 4\nT txthread tx_thread_run_count 4 4\nT txthread tx_thread_stack_ptr 8 4\n"
+               "T txthread tx_thread_stack_start 12 4\nT txthread tx_thread_stack_end 16 4\nT txthread tx_thread_stack_size 20 4\n"
+               "T txthread tx_thread_name 52 4\nT txthread tx_thread_priority 56 4\nT txthread tx_thread_state 60 4\n"
+               "T txthread tx_thread_suspend_control_block 80 4\nT txthread tx_thread_created_next 136 4\n"
+               "S _tx_thread_created_ptr 536870912 4\nS _tx_thread_created_count 536870916 4\nS _tx_thread_current_ptr 536870920 4\nP 4\n");
+        Target xt;
+        for (u64 a = kRam; a < kRam + 0x4000; ++a) xt.b[a] = 0;
+        auto thread = [&](int i, const std::string& name, u32 prio, u32 state, u32 used) {
+            const u64 th = kRam + 0x1000 + i * 0x100, stack = kRam + 0x2000 + i * 0x400;
+            for (u64 a = stack; a < stack + 0x400; ++a) xt.b[a] = 0xEF;
+            for (u64 a = stack + 0x400 - used; a < stack + 0x400; ++a) xt.b[a] = 0x11;
+            xt.w(th + 8, stack + 0x400 - used / 2), xt.w(th + 12, stack), xt.w(th + 16, stack + 0x3FF), xt.w(th + 20, 0x400);
+            xt.s(kRam + 0x800 + i * 32, name, 32), xt.w(th + 52, kRam + 0x800 + i * 32);
+            xt.w(th + 56, prio), xt.w(th + 60, state);
+            return th;
+        };
+        const u64 a = thread(0, "main", 1, 0, 200), b = thread(1, "rx", 4, 5, 100), c = thread(2, "blinky", 8, 4, 64);
+        xt.w(a + 136, b), xt.w(b + 136, c), xt.w(c + 136, a);  // (a ring)
+        xt.w(kRam, a), xt.w(kRam + 4, 3), xt.w(kRam + 8, a);
+        xt.w(kRam + 0x600, 0x51554555), xt.w(kRam + 0x604, kRam + 0x700), xt.s(kRam + 0x700, "uart queue", 16);  // (TX_QUEUE: its id, its name)
+        xt.w(b + 80, kRam + 0x600);
+        RtosMemory xm;
+        RtosView xv;
+        for (int i = 0; i < 50; ++i) {
+            rtos_walk(x, xm, &xv);
+            const auto want = xm.wanted();
+            if (want.empty()) break;
+            xm.clear_wanted();
+            for (const auto& [ad, len] : want) xm.take(ad, xt.read(ad, len), len);
+        }
+        std::string xg = xv.kernel + ": ";
+        for (const RtosTask& k : xv.tasks) xg += k.name + ": " + rtos_task_words(k) + " | ";
+        check("ThreadX's threads", xg,
+              "ThreadX: main: running, priority 1 \xC2\xB7 stack least 824 B free of 1024 B | "
+              "rx: blocked, priority 4, waiting for queue uart queue \xC2\xB7 stack 974 B free, least 924 B of 1024 B | "
+              "blinky: blocked, priority 8, waiting for a delay \xC2\xB7 stack 992 B free, least 960 B of 1024 B | ");
+    }
 
     if (failed) std::printf("%d failed\n", failed);
     else std::printf("rtos: all passed\n");

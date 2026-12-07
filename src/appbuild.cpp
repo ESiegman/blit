@@ -274,6 +274,7 @@ void App::build_read_choose() {
 }
 
 void App::build_read(const std::string& given) { buildui_->builds.build_read(is_remote(given) ? given : full_path(given)); }
+void App::build_given(const std::string& name, const std::string& kind, std::vector<BuildProblem> found) { buildui_->builds.build_given(name, kind, std::move(found)); }
 
 // The build's problems in the text of the split with the keyboard (the
 // document in front, if it is a file's), as the language server's are.
@@ -360,6 +361,13 @@ void App::build_ended(u64 doc, int status, const std::string& missing) {
     buildui_->builds.build_ended(doc, status, missing);
     cache_stats_end(doc);
     test_junit_again();  // (a run that wrote a JUnit report: its results)
+    sv_run_ended(doc, status);  // (a simulation configuration's run: its log's assertions)
+    // (A command's run that something waits for: told how it ended.)
+    if (const auto it = ended_then_.find(doc); it != ended_then_.end()) {
+        const std::function<void(int)> then = std::move(it->second);
+        ended_then_.erase(it);
+        then(status);
+    }
 }
 void App::build_forget(u64 doc) {
     if (buildui_) buildui_->builds.build_forget(doc);
@@ -369,7 +377,11 @@ bool App::build_first_busy() const { return buildui_ && buildui_->builds.build_f
 void App::build_first_take() { buildui_->builds.build_first_take(); }
 int App::build_wait_ms() const { return buildui_ ? buildui_->builds.build_wait_ms() : -1; }
 void App::build_older(int seconds) { buildui_->builds.build_older(seconds); }
-void App::build_found(u64 doc, std::vector<BuildProblem> found) { buildui_->builds.build_found(doc, std::move(found)); }
+void App::build_found(u64 doc, std::vector<BuildProblem> found) {
+    const u32 hidden = fpga_hide(&found);  // (those the project's rules hide: appfpgamsg.cpp)
+    buildui_->builds.build_found(doc, std::move(found));
+    buildui_->builds.build_hidden(doc, hidden);
+}
 void App::build_crashes(u64 doc, const std::string& title, std::vector<BuildProblem> found) { buildui_->builds.build_crashes(doc, title, std::move(found)); }
 void App::build_outcome(u64 doc, std::vector<BuildScan::TestResult> results, const BuildScan::Outcome* outcome) {
     test_live(doc, results);  // (the Tests tab's run's: each as it ends)

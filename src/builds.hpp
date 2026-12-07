@@ -180,6 +180,7 @@ public:
 
     // What runs report.
     void build_found(u64 doc, std::vector<BuildProblem> found);
+    void build_hidden(u64 doc, u32 more);  // (problems of the run the project's rules hide: counted on its heading)
     void build_crashes(u64 doc, const std::string& title, std::vector<BuildProblem> found);
     void build_outcome(u64 doc, std::vector<BuildScan::TestResult> results, const BuildScan::Outcome* outcome);
     // What an FPGA build came to, read once it has ended (its timing and
@@ -193,6 +194,9 @@ public:
     int build_failed() const;
     std::string build_failure() const;
     void build_read(const std::string& path);  // (a full path)
+    // Problems found by blit itself (the porting lint's), as a file read is:
+    // a group of their own, named `name`, in place of a file read before.
+    void build_given(const std::string& name, const std::string& kind, std::vector<BuildProblem> found);
     void build_go(size_t i);
     bool build_step(int by);
     // Its problems underlined in the text of the document in front (`doc`,

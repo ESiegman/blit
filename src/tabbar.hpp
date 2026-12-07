@@ -24,6 +24,7 @@ struct TabBar {
     int drop = -1;       // where a tab being dragged in from elsewhere would go: before this tab (or after the last)
     int hover = -1;      // the tab the mouse is over (the number of tabs: the "+"); -1: none
     u64 drawn = 0;       // what the cells were made from (see tabs_layout)
+    float tones[8][4] = {};  // (the bar's Popup::tones: each machine's colour behind its tabs' icons, from 1)
     // A press on a tab, which becomes a drag once the mouse has moved.
     bool pressed = false, dragging = false;
     u64 held = 0;       // the document being held

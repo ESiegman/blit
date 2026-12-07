@@ -35,6 +35,7 @@ struct GitStatus {
     std::string branch;    // empty when no branch is checked out
     std::string upstream;  // the branch it follows, if any
     std::string head;      // the commit, shortened
+    std::string head_full; // and whole
     int ahead = 0, behind = 0;
     bool merging = false;  // a merge is under way (it stopped for conflicts)
     bool rebasing = false, picking = false;  // and a rebase, or a cherry-pick
@@ -62,6 +63,19 @@ struct GitStatus {
 // "" if it is not GitHub's): https://github.com/o/r(.git),
 // git@github.com:o/r(.git), ssh://git@github.com/o/r(.git).
 std::string github_repo(std::string_view url);
+
+// The kind of server a remote's URL is on, for the form of its web
+// addresses: "github" (also GitHub Enterprise's, and any host not known),
+// "gitlab", "bitbucket", "gitea" (Gitea, Forgejo, Codeberg), "sourcehut";
+// "" when the URL cannot be read.
+std::string forge_of(std::string_view url);
+// The web address of lines [first, last] (from 1; last <= first: the one
+// line) of a file (`rel`, from the top of the repository) as commit `sha`
+// has it, on the server a remote's URL names (https, ssh or scp's form):
+// GitHub's .../blob/SHA/PATH#L10-L20, GitLab's .../-/blob/SHA/PATH#L10-20,
+// Bitbucket's .../src/SHA/PATH#lines-10:20, Gitea's
+// .../src/commit/SHA/PATH#L10-L20. `forge` "" takes forge_of(url)'s.
+std::string permalink(std::string_view url, std::string_view forge, std::string_view sha, std::string_view rel, u32 first, u32 last);
 
 // What gh said when it failed, for the user: its usual complaints in words
 // that say what to do (no GitHub remote, not signed in), else its first
@@ -363,6 +377,9 @@ public:
     // Those of its commits a status lists: whose message or author has this
     // in it (any case), or that changed it, a path; empty: all.
     void log_find(const std::string& text);
+    // Whether blame passes over the commits a repository's
+    // .git-blame-ignore-revs names (git.blame_ignore_revs).
+    void set_blame_ignore_revs(bool on);
 
     // A document is about to go, or its text to be replaced: nothing asked
     // about it may still be reading that text when this returns. Git running

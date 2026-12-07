@@ -99,6 +99,8 @@ struct HostSettings {
     std::vector<std::string> wrap;  // a command's words, the program's after them
     std::string agent_dir;          // ("" for ~/.cache/blit; $HOME, $USER and the like are the shell's there)
     std::vector<std::string> via;   // what the agent itself is started under there (srun --jobid=48211 --overlap)
+    std::string color;              // its tabs' and the status bar's colour ("#RRGGBB"; "": one made from its name; "none": none)
+    bool forward_agent = false;     // ssh's agent forwarded there (ssh -A), for git's pushes and signing with the keys here
     bool operator==(const HostSettings&) const = default;
 };
 
@@ -166,6 +168,10 @@ struct Config {
     // and no blit attached before it ends, and hours it keeps what is working
     // with no blit attached.
     u32 agent_idle = 10, agent_keep = 24;
+    std::string slurm_salloc = "--nodes=1 --time=1:00:00";  // what "Slurm: An interactive allocation…" offers salloc at first (slurm.salloc)
+    bool remember_passwords = false;  // what ssh asks for (a password, a key's passphrase) kept in the system's keychain once typed, and answered from it (remote.remember_passwords)
+    bool ports_detect = true;  // the project's machine's listening ports looked at every few seconds, a new one offered (remote.ports_detect)
+    bool host_colors = true;  // each machine's tabs and its name in the status bar in a colour of its own (remote.host_colors)
     std::map<std::string, HostSettings> remote_hosts;  // remote.hosts.NAME
     std::map<std::string, PortPreset> remote_ports;    // remote.ports.NAME
     u32 remote_poll = 5;  // seconds between looks at another machine's folder where its agent cannot watch it (remotewatch.hpp)
@@ -218,6 +224,9 @@ struct Config {
     bool update_check = true;        // the latest release looked for at the start, once a day (appupdate.cpp)
     bool update_auto = true;         // and a newer one installed without asking, where blit was installed to update itself (appupdate.cpp)
     bool watch = true;               // the working folder watched for what changes on disk (apppanel.cpp)
+    std::string watch_poll = "network";  // which folders are looked at every few seconds rather than heard: "network" (NFS, SMB, sshfs), "always", "never" (watch.hpp)
+    bool state_in_repo = false;      // what blit makes for a project (profiles, sizes, waves, bench results) kept in its .blit/, not blit's state folder (fsio.hpp)
+    bool native_dialogs = false;     // Open a file, Open a folder and Save as in the system's dialogs (the desktop portal's on Linux), not blit's box
     bool build_notify = true;        // a task that ends while blit is behind another window says so in a system notification (appbuild.cpp)
     bool term_integration = true;    // a terminal's shell started with blit's shell integration: its prompts and commands marked (shellint.hpp)
     double term_split_height = 0.3;  // the terminals' split's height when it opens: a share of the space under it (below 1), or rows (appterm.cpp)
@@ -241,7 +250,11 @@ struct Config {
     u32 serial_baud = 115200;        // a serial port's speed when its board says none (appserial.cpp)
     std::string serial_line_end = "cr";  // what Return sends to a serial port: "cr", "lf" or "crlf"
     std::string rtt_line_end = "lf";     // and to an RTT channel's down-channel (apprtt.cpp)
+    std::string fpga_warm_build = "auto";  // a Vivado build in the Tcl console's warm session: "auto" (when one is running), "always" (one started), "never"
     std::string hdl_filelist;        // the design's file list, by name or path in the working folder ("": files.f, rtl.f, ... found there)
+    std::string hdl_lint = "auto";   // the lint run on a saved Verilog source: "auto" (Verilator, else verible), "verilator", "verible", "none"
+    bool hdl_checks = true;          // blit's own checks of always blocks (latches, = and <= in the wrong kind)
+    std::string hdl_simulator = "auto";  // what runs a testbench from its gutter mark: "auto" (Icarus, else Verilator, else xsim), "icarus", "verilator", "xsim"
     std::string gpu_arch;            // the GPU architecture the ISA tab compiles for ("gfx942"; "": the compile command's first, else the machine's own)
     bool gpu_status = false;         // the GPU's use in the status bar, while something of this session runs on it
     bool wave_source_values = true;  // the values at a wave tab's cursor after the lines of its design's source that name them
@@ -266,6 +279,10 @@ struct Config {
 
     // [git]
     bool debug_inline_values = true;  // while stopped, the values of the variables a line names after its end
+    bool debug_debuginfod = true;     // gdb fetches the debug info and sources a library lacks from the servers DEBUGINFOD_URLS names (where it names any)
+    int test_repeat = 100;            // "Run the test until it fails": how many runs at most
+    std::string python_pytest_args;   // more words for pytest, each run of the Tests tab's (-x, -k EXPR, -p PLUGIN, --maxfail=2...)
+    bool python_strip_outputs = false;  // a notebook saved without its cells' outputs and counts (they stay in the view until it is opened again)
     std::vector<std::string> docs_hosts;
     std::string docs_packs;  // the index of CMSIS-Packs (apppacks.cpp): empty, Arm's (www.keil.com/pack/index.pidx)
     std::vector<std::string> docs_pdfs;  // the document library's folders (doclib.hpp): each setting's added (a relative one the working folder's)
@@ -273,11 +290,13 @@ struct Config {
     std::string docs_devdocs;  // where DevDocs is (its docs.json and its sets' files under it); empty: DevDocs' own  // "package=base address" of Sphinx documentation with an objects.inv (more than the built-in ones)  // more hosts whose pages open in the Docs tab (appdocs.cpp has the built-in ones)
     bool python_plots = true;         // what Python processes blit starts show, in the Plots tab (appplots.cpp)
     bool python_activate = true;      // a terminal opened in a project with a venv has it activated (VIRTUAL_ENV, its bin first on the PATH)
+    std::string matlab_release;       // the MATLAB a project uses: a release ("R2024b") or a MATLAB's folder; "" the PATH's, else the newest found
     bool matlab_session = true;       // a MATLAB kept running while a MATLAB file or project is open, which runs of `matlab -batch` are run in (no start of their own to wait for)
     bool python_autoreload = true;    // a notebook's kernel imports again, before each cell, its folder's modules changed since (IPython's %autoreload 2)
     std::string python_interpreter;   // the Python every project takes, a path or a command ("": each its own, apppython.cpp)
     std::vector<std::string> python_kernel_wrap;  // the words a notebook's kernel's Python is run under (srun, apptainer exec IMG)
     bool git = true;        // show git's view of the files: changed lines, the Git tab of the side panel
+    bool git_blame_ignore_revs = true;  // blame passes over the commits a repository's .git-blame-ignore-revs names
 
     // [panel]
     bool panel_open = false;  // show the side panel when blit starts
@@ -310,6 +329,8 @@ struct Config {
     bool look_animations = true;      // popups fade in; the scroll thumb fades away when left alone
     float look_cursor_glide_ms = 60;  // how long the cursor takes from one place to the next; 0: it jumps
     float look_dim_inactive = 0;      // how far a split without the keyboard is dimmed toward the background (0 to 0.6)
+    std::string reduce_motion = "system";  // "system": the desktop's "reduce motion" (or animations off) turns blit's off; "on", "off"
+    bool look_colour_blind = false;   // diffs, git's marks and problems in blue and orange (Okabe and Ito's), not green and red
 
     // [window]
     int window_width = 1100, window_height = 760;
@@ -329,6 +350,7 @@ struct Config {
     std::string warnings;  // one per line; empty when every setting was right
 
     const ThemeColors& theme(bool dark) const;
+
     // The font style a token style asks for: Font::kItalic, kBold,
     // kUnderline and kStrike or-ed together, after [syntax] italic/bold had
     // their say.
@@ -340,6 +362,12 @@ struct Config {
     u32 font_styles() const;
 };
 
+// A theme's added, removed and changed colours, and its problems', as
+// Okabe and Ito's palette has them (blue for added, orange and vermilion
+// for removed and errors, yellow for warnings, reddish purple for changed):
+// told apart with the common kinds of colour blindness, as green and red
+// are not (look.colour_blind).
+void colour_blind_safe(ThemeColors* t, bool dark);
 
 // One setting: its key ("font.size"), its value as a literal ("14",
 // "\"Victor Mono\"", "true", "[\"ss01\", \"zero\"]"; the script side makes

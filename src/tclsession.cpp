@@ -80,7 +80,10 @@ void TclFrames::line(std::string_view l, std::vector<TclEvent>* out) {
     u64 id = 0;
     std::string_view before;
     if (!mark_of(l, &c, &id, &before)) {
-        if (at_ == kOutput) cur_.output += std::string(l) + "\n";
+        if (at_ == kOutput) {
+            cur_.output += std::string(l) + "\n";
+            out->push_back({TclEvent::kLine, cur_.id, false, {}, {}, std::string(l)});  // (as it comes: a build's progress)
+        }
         else if (at_ == kResult) cur_.result += std::string(l) + "\n";
         else out->push_back({TclEvent::kText, 0, false, {}, {}, std::string(l)});
         return;

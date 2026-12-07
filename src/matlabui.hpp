@@ -1,0 +1,103 @@
+#pragma once
+// The MATLAB blit keeps running (appmatlab.cpp) and what blit shows of it
+// (appmatlabui.cpp: the command window, the workspace, the path, figures):
+// shared by those, and by the notebook code that runs a script's %%
+// sections in it (appnotebook.cpp).
+#include <unistd.h>
+
+#include <cstdio>
+#include <deque>
+#include <functional>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <vector>
+
+#include "app.hpp"
+#include "job.hpp"
+#include "matlabsession.hpp"
+
+namespace blit {
+
+// The MATLAB kept running: started (on its own thread, Jobs') when a
+// MATLAB file is open in a tab, the folder worked in is a MATLAB project,
+// or blit's own MATLAB features are used, and nothing here ever waits for
+// it; ready once it has written FOLDER/ready; asked to go a minute after
+// the last is closed (unless blit's features have used it), or when blit
+// quits.
+struct App::MatlabUi {
+    struct Shared {  // (the job's thread writes it)
+        std::mutex mu;
+        bool ended = false;
+        int code = 0;
+        std::string said;  // its last words, for why it ended before it was ready
+        std::string out;   // what it wrote, not taken yet
+    };
+    Jobs jobs;
+    u64 job = 0;
+    std::shared_ptr<Shared> shared = std::make_shared<Shared>();
+    std::string dir;  // its folder (cache/matlab/session-PID)
+    std::string program;
+    std::string pinned;  // (blit.opt.matlab.release, as last pinned)
+    bool ready = false;
+    u64 started_ns = 0, unwanted_ns = 0, looked_ns = 0, ready_ns = 0;
+    bool debugging = false;  // (at K>>, or at it before what was asked last)
+    char last_sent = ' ';  // (what was written last: a question, "a", or what can move the debugger)
+    u32 failed = 0;  // starts in a row that ended before it was ready (two: no more until what is open changes)
+    u64 key = 0;     // what is open, as last looked at
+    bool want = false;
+    int in = -1;     // its input: FOLDER/in, a FIFO, held open here
+    long pid = 0;    // MATLAB's process (its ready file says)
+    MatlabStream stream;
+    // Where it is: starting; at >> (idle); running a line blit wrote (or a
+    // run's); at K>>, stopped in its debugger.
+    enum At : u8 { kStarting, kIdle, kRunning, kStopped } at = kStarting;
+    // What blit asks: a line written to its input (and code to FOLDER/ID.m
+    // first), what it says back given to `each` as it comes, its end last.
+    // `raw`: a debugger's command, unframed: done at the next prompt.
+    struct Ask {
+        std::string id, line, code;
+        std::function<void(const MatlabSaid&)> each;
+        bool raw = false;
+    };
+    std::deque<Ask> waiting;
+    std::vector<Ask> running;  // (more than one only while stopped in the debugger: what runs at K>> is inside what stopped)
+    u64 next = 0;
+    bool holding = false;      // FOLDER/busy is blit's: a run then has a MATLAB of its own
+    bool interactive = false;  // blit's own features have used it (FOLDER/interactive): its workspace is theirs
+    bool interrupting = false;
+    u64 interrupted_ns = 0;
+    bool stop_error = false, stop_warning = false, stop_naninf = false;  // dbstop if error / warning / naninf, as set
+    std::string where;  // stopped in the debugger: where ("solve (line 3)")
+
+    // The command window: what was sent and what came back, and the line typed on.
+    struct Said {
+        std::string text;
+        u8 style = 0;  // 0 plain, 2 an error, 3 the prompt's, 4 quieter (MATLAB's own)
+        std::string link;  // a figure's picture, or a file:line, Enter goes to
+    };
+    u64 doc = 0;
+    std::vector<Said> lines;
+    std::string input;
+    size_t cur = 0;
+    std::vector<std::string> history;  // oldest first (kept in blit's cache: matlab/history)
+    size_t hist = 0;
+    std::string prefix;  // what Up and Down go through history with: the line as typed before the first Up
+    bool history_read = false;
+    bool typing = true;
+
+    // The workspace's tab, asked again after each command or section.
+    u64 vars_doc = 0;
+    bool vars_due = false, vars_asked = false;
+    std::map<std::string, std::string> sizes;  // each variable's size, as last listed ("3x4x2")
+    u64 path_doc = 0, shadow_doc = 0;
+    bool figures_asked = false;  // (the Plots tab's new limits: asked of it, not answered yet)
+
+    ~MatlabUi() {
+        if (!dir.empty()) std::remove((dir + "/ready").c_str());  // (it goes on its own: Jobs ends it too, and its input closes)
+        if (in >= 0) ::close(in);
+    }
+};
+
+}  // namespace blit

@@ -1055,7 +1055,7 @@ def linux(t, gdb, lldb_dap, script, file=None):
     except OSError:
         pass
     path = L + "/bin" + os.pathsep + (hide(t, "arm-none-eabi-gdb") if lldb_dap else hide(t, "lldb-dap", "lldb-vscode", "arm-none-eabi-gdb"))
-    got = run(t, script, file or t.path("fake/proj/prog"), env={"PATH": path, "BLIT_FAKE_DAP_LOG": flog(t), "BLIT_FAKE_DAP_RAN": L + "/ran"})
+    got = run(t, script, file or t.path("fake/proj/prog"), env={"PATH": path, "BLIT_FAKE_DAP_LOG": flog(t), "BLIT_FAKE_DAP_RAN": L + "/ran", "DEBUGINFOD_URLS": ""})
     return after_first(got) + " ;; " + read(L + "/ran").replace(t.dir, "@").rstrip("\n")
 
 
@@ -1078,7 +1078,8 @@ def test_fake_linux(t):
     # debug.adapter "gdb" asks for gdb, wherever lldb-dap is. (There is no gdb
     # on this Mac: "GNU gdb (GDB) 15.1" is the first line of gdb's --version
     # as GNU's builds print it, from its documentation; the real gdb's own
-    # checks are on the Linux box's list.)
+    # checks are on the Linux box's list. gdb is told debuginfod is off,
+    # as no DEBUGINFOD_URLS names servers.)
     F, D = proj_setup(t)
     this = t.machine
     conf(t, '{ "arguments": { "env": { "MORE": "1" }, "stopAtBeginningOfMainSubprogram": true } }')
@@ -1088,7 +1089,7 @@ def test_fake_linux(t):
     # folder it was started in where that name was all it had.)
     check(t, "Linux: lldb-dap where there is one, started by its path (the environment a list, the configuration's object in its place)", got, 'stopped (breakpoint); stack: main@1; vars: df=DataFrame total=1; output: red plain ;; @/linux/bin/lldb-dap ;; {"program":"@/fake/proj/prog","args":["one"],"cwd":"@/fake/proj","env":{"MORE":"1"},"stopAtBeginningOfMainSubprogram":true}')
     got = linux(t, "15.1", False, "workdir:%s;runconfdump;key:F5;debugwait:stopped;debugdump" % D) + " ;; " + launched(t)
-    check(t, "Linux: else gdb -i dap (the environment an object, merged with the configuration's)", got, 'stopped (breakpoint); stack: main@1; vars: df=DataFrame total=1; output: red plain ;; gdb -q -i dap ;; {"program":"@/fake/proj/prog","args":["one"],"cwd":"@/fake/proj","env":{"FAKE_ENV":"yes","MORE":"1"},"stopAtBeginningOfMainSubprogram":true}')
+    check(t, "Linux: else gdb -i dap (the environment an object, merged with the configuration's)", got, 'stopped (breakpoint); stack: main@1; vars: df=DataFrame total=1; output: red plain ;; gdb -q -iex set debuginfod enabled off -i dap ;; {"program":"@/fake/proj/prog","args":["one"],"cwd":"@/fake/proj","env":{"FAKE_ENV":"yes","MORE":"1"},"stopAtBeginningOfMainSubprogram":true}')
     got = linux(t, "13.2", False, "workdir:%s;runconfdump;key:F5;debugwait:idle;debugdump" % D)
     check(t, "Linux: a gdb older than 14 is no debugger blit can use", got, "idle error: gdb 13 is too old to be a debugger blit can use: 14 or newer speaks its protocol, and there is no lldb-dap ;; ")
     if not real_debugger():
@@ -1098,9 +1099,9 @@ def test_fake_linux(t):
         print("debug: the no-debugger cases skipped (a debugger in %s, which cannot be hidden)" % real_debugger())
     conf(t, '{ "adapter": "gdb" }')
     got = linux(t, "15.1", True, "workdir:%s;runconfdump;key:F5;debugwait:stopped;debugdump" % D)
-    check(t, "debug.adapter gdb: gdb, though lldb-dap is there", got, "stopped (breakpoint); stack: main@1; vars: df=DataFrame total=1; output: red plain ;; gdb -q -i dap")
+    check(t, "debug.adapter gdb: gdb, though lldb-dap is there", got, "stopped (breakpoint); stack: main@1; vars: df=DataFrame total=1; output: red plain ;; gdb -q -iex set debuginfod enabled off -i dap")
     got = linux(t, "15.1", True, "workdir:%s;runconfdump;key:F5;debugwait:stopped;debugpanel;debugrows:Configuration:2;key:shift+F5;debugwait:idle;debugrows:Configuration:2" % D)
-    check(t, "the Debug tab names the configuration, its file and the debugger, under way and after", got, "Configuration | p (run.json) · gdb ;; Configuration | p (run.json) · gdb ;; gdb -q -i dap")
+    check(t, "the Debug tab names the configuration, its file and the debugger, under way and after", got, "Configuration | p (run.json) · gdb ;; Configuration | p (run.json) · gdb ;; gdb -q -iex set debuginfod enabled off -i dap")
     got = linux(t, "12.1", True, "workdir:%s;runconfdump;key:F5;debugwait:idle;debugdump" % D)
     check(t, "debug.adapter gdb, and it is too old", got, "idle error: gdb 12 is too old to be a debugger blit can use: 14 or newer speaks its protocol ;; ")
     if not real_debugger():
@@ -1560,3 +1561,111 @@ def test_sources_built_elsewhere(t):
     check(t, "none: where the source is asked, in the box that opens a file", got, "open [@/here/] 5 : >../ lib/ moved.dSYM/ count moved" if dsym else "open [@/here/] 4 : >../ lib/ count moved")
     got = run(t, stop + ";key:cmd+a;text:%s;key:Return;frame;statusdump" % src, src)
     check(t, "answered: the folders mapped from then on, and the stop shown in the file", got, "blit: Sources from @/away are looked for in @/here/lib (kept for this project) ;; lib/count.c | Ln 7, Col 1 Spaces: 4 LF C")
+
+
+def test_values_that_changed(t):
+    # The values that differ from the stop before, in the same frame: in
+    # the accent in the Variables and in the notes after the lines. The
+    # first stop has none to differ from.
+    setup(t)
+    # The names are in the Variables' order, which is the debugger's (gdb
+    # lists i first, lldb total), so they are compared sorted.
+    got = run(t, program(t) + ";break:16;key:F5;debugwait:stopped;frame;debugchanged;key:F5;debugwait:stopped;frame;debugchanged")
+    got = re.sub(r"changed: ([^;]*);", lambda m: "changed: %s;" % " ".join(sorted(m.group(1).split())), got)
+    check(t, "the values that changed since the stop before", got, "changed: none; in the code: none ;; changed: i total; in the code: i = 2, total = 5")
+
+
+MIXED_PY = "import ext\n\ndef helper():\n    return 1\n\ndef cb():\n    return helper()\n\ndef run():\n    return ext.call_back(cb)\n\nrun()\n"
+
+
+def test_fake_python_and_native_together(t):
+    # "Debug Python and native together": debugpy runs the program (the
+    # stand-in as the project's Python starts it), and once it says which
+    # process that is, the native debugger (the stand-in as lldb-dap) is
+    # attached to it, its stop as it attaches gone on from. At the Python
+    # stop, the native side is paused a moment for the Python thread's
+    # stack: one stack of the two, inner first, the extension's C between
+    # the Python frames it calls and is called by, debugpy's own frames and
+    # the interpreter's left out or folded.
+    F = fake_setup(t)
+    t.write("fake/py/.venv/bin/python", '#!/bin/sh\nexec "%s"\n' % fakedap(t), 0o755)
+    t.write("fake/py/a.py", MIXED_PY)
+    t.write("fake/data/blit/debugpy/1.8.22/debugpy/__init__.py", "")
+    os.makedirs(t.path("fake/data/blit/debugpy/1.8.22/debugpy/adapter"), exist_ok=True)
+    env = {"XDG_DATA_HOME": F + "/data", "BLIT_FAKE_DAP_MIXED": "1"}
+    got = fake(t, "workdir:%s/py;debug:program=%s/py/a.py;command:Debug Python and native together;debugwait:stopped;debugmixed;debugrows:Call stack (Python and native):8" % (F, F), F + "/py/a.py", env=env)
+    check(t, "one stack of the two", got,
+          "py:helper@4 py:cb@7 (1 interpreter) c:call_back@ext.c:12 (1 interpreter) py:run@10 py:<module>@12 (4 interpreter) ;; "
+          "Call stack (Python and native) 8 | ▸ helper a.py:4 · py | cb a.py:7 · py | 1 interpreter frame | call_back ext.c:12 · C | 1 interpreter frame | run a.py:10 · py | <module> a.py:12 · py")
+    t.check("the native debugger attached to debugpy's process", any('"pid":4242' in l for l in logged(t, "attach")), True)
+    t.check("paused for the thread's stack, and let go on", (len(logged(t, "pause")) >= 1, len(logged(t, "continue")) >= 2), (True, True))
+    # Without the pair, as before: "not mixed".
+    got = fake(t, "debug:program=%s/prog;key:F5;debugwait:stopped;debugmixed" % F)
+    check(t, "a session alone: no mixed stack", got, "not mixed")
+
+
+def test_fake_signals_threads_held(t):
+    # The signals tab (gdb's `info signals`): s, p, a toggle the line's
+    # stop, print, pass, sent as gdb's `handle`, and given again to the next
+    # session; "Hold the other threads while stepping": the steps sent with
+    # singleThread, and gdb's scheduler-locking on.
+    F = fake_setup(t)
+    gdb = {"BLIT_FAKE_DAP_GDB": "1"}
+    got = fake(t, "debug:program=%s/prog;key:F5;debugwait:stopped;command:Show the signals the debugger stops at;debugsignals;key:Down;key:Down;key:s;debugwait:answers;debugsignals" % F, env=gdb)
+    check(t, "the table, and SIGUSR1 not stopped at", got, "SIGINT stop print nopass; SIGUSR1 stop print pass; SIGALRM nostop noprint pass ;; SIGINT stop print nopass; SIGUSR1 nostop print pass; SIGALRM nostop noprint pass")
+    got = fake(t, "debug:program=%s/prog;key:F5;debugwait:stopped;command:Show the signals the debugger stops at;debugsignals;key:Down;key:Down;key:s;debugwait:answers;key:shift+F5;debugwait:idle;key:F5;debugwait:stopped" % F, env=gdb)
+    t.check("sent, and sent again as the next session starts", len([l for l in logged(t, "evaluate") if "handle SIGUSR1 nostop print pass" in l]), 2)
+    fake(t, "debug:program=%s/prog;key:F5;debugwait:stopped;command:Hold the other threads while stepping (on or off);key:F10;debugwait:stopped" % F, env=gdb)
+    t.check("a step with the others held", ['"singleThread":true' in l for l in logged(t, "next")], [True])
+    t.check("gdb's scheduler-locking on", any("set scheduler-locking on" in l for l in logged(t, "evaluate")), True)
+
+
+def test_debuginfod(t):
+    # gdb is told whether to fetch from debuginfod: where DEBUGINFOD_URLS
+    # names servers, on (unless debug.debuginfod is off); else off (gdb would
+    # ask, and nothing can answer it).
+    if mac() or shutil.which("lldb-dap") or shutil.which("lldb-vscode"):
+        t.skip("lldb-dap is the debugger here")
+    F = fake_setup(t)
+    t.write("g/bin/gdb", '#!/bin/sh\ncase "$1" in --version) echo "GNU gdb (GDB) 15.1" ;; *) echo "$*" >"%s/ran"; exec "%s" ;; esac\n' % (t.path("g"), fakedap(t)), 0o755)
+    path = t.path("g/bin") + os.pathsep + t.env["PATH"]
+    said = []
+    for urls, init in (("https://debuginfod.example", ""), ("https://debuginfod.example", "blit.opt.debug.debuginfod = false"), ("", "")):
+        run(t, ("lua:%s;" % init if init else "") + "debug:program=%s/prog;key:F5;debugwait:stopped" % F, F + "/prog", env={"PATH": path, "DEBUGINFOD_URLS": urls})
+        said.append(read(t.path("g/ran")).strip())
+    t.check("on where servers are named and it is on; off else", said, ["-q -iex set debuginfod enabled on -i dap", "-q -iex set debuginfod enabled off -i dap", "-q -iex set debuginfod enabled off -i dap"])
+
+
+def test_sanitizer_report(t):
+    # A program built with AddressSanitizer stops at its report (the
+    # runtime's __asan_on_error, a breakpoint of blit's), said so, the
+    # project's frame shown; "Stop at sanitizer reports" turns it off.
+    if native() != "gdb":
+        t.skip("the gdb way is tested here")
+    setup(t)
+    t.write("here/asan.c", "#include <stdlib.h>\n\nint main(void)\n{\n    int *a = malloc(4 * sizeof *a);\n    a[4] = 1;\n    free(a);\n    return 0;\n}\n")
+    try:
+        build(t.path("here"), "cc", "-g", "-O0", "-fsanitize=address", "-o", "asan", "asan.c")
+    except (subprocess.CalledProcessError, OSError):
+        t.skip("no AddressSanitizer here")
+    got = run(t, "debug:program=%s;key:F5;debugwait:stopped;debugdump;debugrows:Call stack:6" % t.path("here/asan"), t.path("here/asan.c"), env={"ASAN_OPTIONS": "verify_asan_link_order=0"})
+    t.check("stopped at the report, at the project's line", (re.search(r"stopped \(sanitizer report\)", got) is not None, "▸ main asan.c:6" in got), (True, True))
+
+
+def test_the_debug_state_saved_to_share(t):
+    # Stopped at a breakpoint, the debug state saved as one file: a tar.gz
+    # with the Debug tab as text (the stack, the variables), the breakpoints
+    # and a README saying what it is.
+    import tarfile
+    setup(t)
+    P = program(t)
+    dest = t.path("bundle.tar.gz")
+    got = run(t, P + ";break:8;key:F5;debugwait:stopped;command:Save the debug state as a bundle to share…;key:cmd+a;text:%s;key:Return;messagewait:Saved the debug state" % dest)
+    t.check("said", "Saved the debug state in @/bundle.tar.gz" in got, True)
+    with tarfile.open(dest) as tar:
+        names = sorted(n.split("/", 1)[1] for n in tar.getnames() if "/" in n)
+        tab = tar.extractfile([m for m in tar.getmembers() if m.name.endswith("/debug-tab.txt")][0]).read().decode()
+        marks = tar.extractfile([m for m in tar.getmembers() if m.name.endswith("/breakpoints-and-watches.txt")][0]).read().decode()
+    t.check("its files", [n for n in names if n in ("README.txt", "debug-tab.txt", "breakpoints-and-watches.txt", "messages.txt")], ["README.txt", "breakpoints-and-watches.txt", "debug-tab.txt", "messages.txt"])
+    t.check("the stack and the variables in the Debug tab's text", ("square" in tab, "x" in tab), (True, True))
+    t.check("the breakpoint, its line counted from 1", [os.path.basename(l) for l in marks.splitlines() if l.startswith("breakpoint ")], ["count.c:8"])

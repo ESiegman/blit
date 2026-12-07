@@ -456,8 +456,10 @@ def test_folders_the_finder_and_the_box_that_opens_files(t):
         check(t, 'text searched for there, and a line found opened', run(there, "remotewait;find:text;text:main;findwait;finddump;key:Return;remotewait;frame;statusdump", r), 'text [main] 1 of 1 : >src/main.cpp:1:5 ;; box src/main.cpp | Ln 1, Col 5 Spaces: 4 LF C++')
         check(t, 'the connection lost: a search there says so, not that no line has it', run(there, ["remotewait;find:text;text:main;findwait;key:Escape", there.drop(), "find:text;text:main;findwait:%d;finddump" % LOST], r), 'text [main] 0 of 0 : (The connection to box was lost)')
         check(t, 'and a folder there that could not be listed: why, in both', run(there, ["remotewait", there.drop(), "find:names;text:ma;findwait:%d;finddump;key:cmd+shift+F;findwait:%d;finddump" % (LOST, LOST)], r), 'names [ma] 0 of 0 : (The connection to box was lost) ;; text [ma] 0 of 0 : (The connection to box was lost)')
-        check(t, 'and Search everywhere: why, the commands still there; connected again, the files', run(there, ["remotewait", there.drop(), "key:cmd+K;text:reconn;findwait:%d;finddump;%s;key:Return;remotewait;key:cmd+K;text:main;findwait;finddump" % (LOST, there.back())], r), 'everywhere [reconn] 1 : (The connection to box was lost) Commands: >Reconnect to the servers that dropped ;; everywhere [main] 1 : Files: >src/main.cpp')
-        check(t, 'connected again while it is open: the files come', run(there, ["remotewait", there.drop(), "key:cmd+K;text:main;findwait:%d;finddump;%s;command:Reconnect to the servers that dropped;remotewait;findwait;finddump" % (LOST, there.back())], r), 'everywhere [main] 0 : (The connection to box was lost) ;; everywhere [main] 1 : Files: >src/main.cpp')
+        # (Search everywhere is given the file's whole name: "main" alone
+        # finds commands too, MATLAB's among them.)
+        check(t, 'and Search everywhere: why, the commands still there; connected again, the files', run(there, ["remotewait", there.drop(), "key:cmd+K;text:reconn;findwait:%d;finddump;%s;key:Return;remotewait;key:cmd+K;text:main.cpp;findwait;finddump" % (LOST, there.back())], r), 'everywhere [reconn] 1 : (The connection to box was lost) Commands: >Reconnect to the servers that dropped ;; everywhere [main.cpp] 1 : Files: >src/main.cpp')
+        check(t, 'connected again while it is open: the files come', run(there, ["remotewait", there.drop(), "key:cmd+K;text:main.cpp;findwait:%d;finddump;%s;command:Reconnect to the servers that dropped;remotewait;findwait;finddump" % (LOST, there.back())], r), 'everywhere [main.cpp] 0 : (The connection to box was lost) ;; everywhere [main.cpp] 1 : Files: >src/main.cpp')
         # A host that does not answer when it is connected to again (the link down:
         # ssh waits): Enter just after typing does not wait for the files there.
         # (Once blit has begun connecting again, by itself: the fake ssh's log
@@ -468,8 +470,8 @@ def test_folders_the_finder_and_the_box_that_opens_files(t):
         def hanging(b):
             drive.wait_for(lambda: len(read(log).splitlines()) >= 2)
 
-        got = " ;; ".join(lines_of(there, ["remotewait", there.drop(), hang, hanging, "key:cmd+K;text:main;clock;key:Return;within:300;%s;remotewait;findwait;finddump" % there.back()], r, env={"BLIT_FAKE_LOG": log}))
-        check(t, 'and Enter in it with no answer from there: no waiting', got, 'within 300 ms ;; everywhere [main] 1 : Files: >src/main.cpp')
+        got = " ;; ".join(lines_of(there, ["remotewait", there.drop(), hang, hanging, "key:cmd+K;text:main.cpp;clock;key:Return;within:300;%s;remotewait;findwait;finddump" % there.back()], r, env={"BLIT_FAKE_LOG": log}))
+        check(t, 'and Enter in it with no answer from there: no waiting', got, 'within 300 ms ;; everywhere [main.cpp] 1 : Files: >src/main.cpp')
         for box in ("cmd+P", "cmd+shift+F"):
             if os.path.exists(log):
                 os.remove(log)
@@ -1303,9 +1305,78 @@ def test_the_agent_copied_once(t):
     try:
         run(there, "remotewait", there.r + "/notes.txt")
         run(there, "remotewait", there.r + "/notes.txt")
-        got = " ".join(re.sub(r"-[0-9a-f]*$", "", n) for n in sorted(os.listdir(there.home + "/.cache/blit")))
+        # (Only the agents: the first program blit runs there, now on
+        # connecting as it looks for ports listening, also makes the Python
+        # plots' folders beside them.)
+        got = " ".join(re.sub(r"-[0-9a-f]*$", "", n) for n in sorted(os.listdir(there.home + "/.cache/blit")) if n.startswith("blit-agent"))
         u = os.uname()
         check(t, "the agent, copied once", got, "blit-agent-%s-%s" % (u.sysname, u.machine))
+    finally:
+        there.end()
+
+
+def test_old_agents_deleted(t):
+    # Agents of other blits in the cache there are deleted as blit connects,
+    # once they have gone unused for a day and nothing runs them: a recent
+    # one is kept, and so is an old one still running.
+    there = There(t)
+    cache = there.home + "/.cache/blit"
+    os.makedirs(cache, exist_ok=True)
+    old, recent, running = (cache + "/blit-agent-Linux-x86_64-%016x" % n for n in (1, 2, 3))
+    for f in (old, recent):
+        t.write(f, "#!/bin/sh\n", mode=0o755)
+    shutil.copy(os.path.realpath(shutil.which("sh")), running)  # (a shell, which runs as itself: sleep may be one of coreutils' many names)
+    day_ago = time.time() - 2 * 86400
+    os.utime(old, (day_ago, day_ago))
+    os.utime(running, (day_ago, day_ago))
+    if not os.path.isdir("/proc/self"):
+        t.skip("no /proc here: old agents are left alone")
+    sleeper = subprocess.Popen([running, "-c", "sleep 60; :"], start_new_session=True)
+    try:
+        run(there, "remotewait", there.r + "/notes.txt")
+        drive.wait_for(lambda: not os.path.exists(old))
+        t.check("the old one deleted; the recent one and the running one kept", [os.path.exists(f) for f in (old, recent, running)], [False, True, True])
+    finally:
+        os.killpg(sleeper.pid, signal.SIGKILL)
+        sleeper.wait()
+        there.end()
+
+
+def test_latency_and_host_colours(t):
+    # The connection's round trip, measured every few seconds, after the
+    # machine's name in the status bar (statusdump leaves it out: it is a
+    # time). Each machine's colour: one made from its name, the same each
+    # time, or the settings' own; none with remote.host_colors off.
+    there = There(t)
+    r = there.r
+    try:
+        got = run(there, "remotewait;latencywait;frame;statustimingdump;statusdump;hostcolorsdump", r + "/notes.txt")
+        parts = got.split(" ;; ")
+        t.check("the latency after the name", re.sub(r"^\S+ [0-9]+ ms ", "box N ms ", parts[0].replace("⇄ ", "")).split(" |")[0], "box N ms ~/work/notes.txt")
+        t.check("statusdump without it", parts[1].replace("⇄ ", "").split(" |")[0], "box ~/work/notes.txt")
+        t.check("its own colour, from its name", re.sub(r"#[0-9a-f]{6}", "#C", parts[2]), "box=#C")
+        t.check("the same each time", run(there, "remotewait;hostcolorsdump", r + "/notes.txt"), parts[2])
+        own = t.write("own.lua", INIT + 'blit.opt.remote.hosts.box.color = "#3a7bd5"\n')
+        check(t, "one the settings give", run(there, "remotewait;hostcolorsdump", r + "/notes.txt", init=own), "box=#3a7bd5")
+        off = t.write("off.lua", INIT + "blit.opt.remote.host_colors = false\n")
+        check(t, "none with remote.host_colors off", run(there, "remotewait;hostcolorsdump", r + "/notes.txt", init=off), "box=none")
+    finally:
+        there.end()
+
+
+def test_a_save_while_the_machine_is_away(t):
+    # Saved while the connection is down: kept, said, and made once it is
+    # back; and one whose file changed there meanwhile is asked about first.
+    there = There(t)
+    r, w = there.r, there.work
+    try:
+        got = run(there, ["remotewait", there.drop(), "text:X;save;remotewait;frame;statusdump;remotequeuedump;%s;command:Reconnect to the servers that dropped;remotewait;remotewait;frame;statusdump;remotequeuedump" % there.back()], r + "/notes.txt")
+        check(t, "kept while it is away, saved once it is back", "%s | %s" % (got, flat(w + "/notes.txt")),
+              "blit: box cannot be reached: notes.txt is saved there once it is back (its changes stay here meanwhile) ;; reconnecting to box… ~/work/notes.txt saved once box is back | Ln 1, Col 2 Spaces: 4 LF Plain text ;; notes.txt ;; blit: box is back: saving notes.txt ;; box ~/work/notes.txt | Ln 1, Col 2 Spaces: 4 LF Plain text ;; none waiting | Xhello world ")
+        t.write(w + "/notes.txt", "hello\nworld\n")
+        changed = lua_write(w + "/notes.txt", "changed\nthere\n")
+        got = run(there, ["remotewait", there.drop(), "text:Y;save;remotewait;%s;%s;command:Reconnect to the servers that dropped;remotewait;remotewait;finddump" % (changed, there.back())], r + "/notes.txt")
+        check(t, "changed there meanwhile: asked first", "%s | %s" % (got.split(" ;; ")[-1], flat(w + "/notes.txt")), "pick [] (notes.txt changed on disk since it was read here) 2 : >Save over it Compare with disk | changed there ")
     finally:
         there.end()
 
@@ -1384,3 +1455,95 @@ def test_the_agents_for_boards(t):
         ran += 1
     if not ran:
         t.skip("no board agents built here, or Docker has not the images to run them in")
+
+
+def test_forward_agent(t):
+    # remote.hosts.NAME.forward_agent: ssh given ForwardAgent=yes for that
+    # machine (the ssh agent here answers for git and ssh there); not for one
+    # without it.
+    there = There(t)
+    r = there.r
+    args = t.path("args")
+    try:
+        fwd = t.write("fwd.lua", INIT + "blit.opt.remote.hosts.box.forward_agent = true\n")
+        run(there, "remotewait", r + "/notes.txt", init=fwd, env={"BLIT_FAKE_ARGS": args})
+        run(there, "remotewait", r + "/notes.txt", env={"BLIT_FAKE_ARGS": args})
+        with open(args) as f:
+            said = f.read().strip().splitlines()
+        t.check("ForwardAgent=yes for the host that asks for it, and only for it", ["ForwardAgent=yes" in l for l in said], [True, False])
+    finally:
+        there.end()
+
+
+def test_passwords_kept_in_the_keychain(t):
+    # remote.remember_passwords: the password typed for ssh kept by the
+    # system (here a stand-in for secret-tool or security, keeping each in a
+    # file), and answered from there the next time without asking. blit.secret: the
+    # same keychain for scripts. (The password is the test's own, made up.)
+    there = There(t)
+    r = there.r
+    pw = "not-a-real-password-43"
+    kept = t.path("kept")
+    os.makedirs(kept, exist_ok=True)
+    tool = t.write("bin/secret-tool", '#!/bin/sh\n'
+                   'cmd=$1; shift; [ "$cmd" = store ] && shift\n'
+                   'f="%s/$(printf %%s "$*" | tr -c "A-Za-z0-9" _)"\n'
+                   'case $cmd in\n'
+                   '  store) cat >"$f" ;;\n'
+                   '  lookup) [ -f "$f" ] && cat "$f" ;;\n'
+                   '  clear) rm -f "$f" ;;\n'
+                   'esac\n' % kept, mode=0o755)
+    # (On a Mac, security is the tool: a stand-in for it too, so that the
+    # machine's own keychain is not written to.)
+    t.write("bin/security", '#!/bin/sh\n'
+            'cmd=$1; shift; key=; value=\n'
+            'while [ $# -gt 0 ]; do case $1 in -a) key=$2; shift ;; -w) [ $# -gt 1 ] && { value=$2; shift; } ;; esac; shift; done\n'
+            'f="%s/$(printf %%s "$key" | tr -c "A-Za-z0-9" _)"\n'
+            'case $cmd in\n'
+            '  add-generic-password) printf %%s "$value" >"$f" ;;\n'
+            '  find-generic-password) [ -f "$f" ] && { cat "$f"; echo; } ;;\n'
+            '  delete-generic-password) [ -f "$f" ] && rm -f "$f" ;;\n'
+            'esac\n' % kept, mode=0o755)
+    env = {"BLIT_FAKE_PASSWORD": pw, "PATH": os.path.dirname(tool) + ":" + os.environ["PATH"]}
+    init = t.write("keep.lua", INIT + "blit.opt.remote.remember_passwords = true\n")
+    try:
+        got = run(there, "remotewait;text:%s;key:Return;remotewait;frame;statusdump" % pw, r + "/notes.txt", init=init, env=env)
+        check(t, "asked the first time", got, "box ~/work/notes.txt | Ln 1, Col 1 Spaces: 4 LF Plain text")
+        t.check("kept", [open(os.path.join(kept, n)).read() for n in os.listdir(kept)], [pw])
+        got = run(there, "remotewait;frame;finddump;statusdump", r + "/notes.txt", init=init, env=env)
+        check(t, "answered from the keychain the next time: not asked", got, "closed ;; box ~/work/notes.txt | Ln 1, Col 1 Spaces: 4 LF Plain text")
+        got = run(there, "lua:print(blit.secret.set('token', 'abc'));lua:print(blit.secret.get('token'));lua:print(blit.secret.delete('token'));lua:print(blit.secret.get('token'))", init=init, env=env)
+        check(t, "blit.secret: set, get, delete", got, "blit: true ;; blit: abc ;; blit: true ;; blit: nil")
+    finally:
+        there.end()
+
+
+def test_room_on_the_disk_there(t):
+    # As it connects: a disk there nearly full said (df, here a stand-in's
+    # answer); one with room enough not.
+    there = There(t)
+    r = there.r
+    df = t.write("df", "Filesystem 1024-blocks Used Available Capacity Mounted on\n"
+                       "/dev/sda1 100000000 99200000 800000 99% /home\n"
+                       "tmpfs 10000000 1000 9999000 1% /tmp\n")
+    try:
+        got = run(there, "remotewait;messagewait:left on", r + "/notes.txt", env={"BLIT_FAKE_DF": df})
+        t.check("the full one said, the other not", [l for l in got.split(" ;; ") if "left on" in l], ["blit: box: 781 MB left on /home (99% full)"])
+    finally:
+        there.end()
+
+
+def test_the_ports_tab(t):
+    # "Show the ports": what is reached from here, and what listens on the
+    # project's machine (looked at with ss or lsof there).
+    there = There(t)
+    r = there.r
+    # (An ss there that finds nothing listening: the real one, or lsof, would
+    # list whatever else this machine runs, the other suites' servers among them.)
+    t.write("quiet/ss", "#!/bin/sh\nexit 0\n", mode=0o755)
+    try:
+        got = run(there, "remotewait;command:Show the ports;frame;docdump:9", r, env={"PATH": t.path("quiet") + os.pathsep + t.env.get("PATH", os.environ.get("PATH", ""))})
+        t.check("the tab: what is reached from here (nothing yet), what listens there", [l.strip(">| ") for l in got.split(" ;; ")[-8:-1]],
+                ["Ports", "Reached here", "none (a: reach a port)", "", "Listening on box", "none found yet", ""])
+    finally:
+        there.end()

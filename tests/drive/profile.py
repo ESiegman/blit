@@ -6,9 +6,11 @@ Skipped where there is no profiler to run, and on a Mac on CI.
 """
 
 import os
+import platform
 import re
 import shutil
 import subprocess
+import sys
 
 import drive
 
@@ -219,11 +221,12 @@ def test_a_graph_per_thread_kept(t):
     got = run(t, "%s;prof:program=%s/threads;prof:args=30;profpanel;profrecord;profwait;frame;profdump;profpick:threads:2;frame;profdump;profpick:threads:1;frame;profdump" % (w, here))
     head = "1 profiles; threads by %s, 2 thread, over 10%%: main_work@threads.c worker_work@threads.c; tab: " % prof
     t.check("a graph per thread, the heaviest thread's first", got, head + "zoom all ;; " + head + "zoom worker, heaviest worker_work ;; " + head + "zoom all")
-    # Profiles kept: each one made is written into .blit/profiles in the folder
-    # being worked in; the Profile tab lists them there, and opens one again.
-    kept = sorted(os.listdir(here + "/.blit/profiles")) if os.path.isdir(here + "/.blit/profiles") else []
+    # Profiles kept: each one made is written into the profiles blit keeps for
+    # the folder being worked in (in its state folder, not the project's
+    # .blit); the Profile tab lists them there, and opens one again.
+    kept = sorted(os.listdir(t.state(here, "profiles"))) if os.path.isdir(t.state(here, "profiles")) else []
     got = "\n".join(re.sub(r"-[0-9-]*\.blitprofile$", " (when).blitprofile", n) for n in kept if n.startswith("threads"))
-    t.check("the profile kept beside the project", got, "threads (when).blitprofile")
+    t.check("the profile kept for the project", got, "threads (when).blitprofile")
     got = run(t, "%s;profpanel;frame;profwait;frame;profpick:profiles:1;profwait;frame;profdump;profpick:threads:3;frame;profdump" % w)
     t.check("and opened again from the Profile tab, its threads with it", got, head + "zoom all ;; " + head + "zoom %s, heaviest main_work" % t.main)
 
@@ -254,7 +257,9 @@ def test_a_python_program(t):
     t.env["BLIT_PY_PROFILER"] = "py-spy"  # (not Python 3.15's Tachyon, where the machine has it)
     got = run(t, "workdir:%s;prof:program=%s;prof:args=out1;profrecord;profwait;frame;profdump" % (w, work))
     t.check("its time: py-spy's, read", got, "1 profiles; work.py by py-spy, 1 thread, over 10%: <module>@work.py crunch@work.py; tab: zoom all")
-    t.check("py-spy asked: the program run by the project's Python, children followed", open(t.path("work/asked")).read().split(" -o ")[0], "record --subprocesses -r 999 --format speedscope")
+    # (Its native frames too on Linux, x86-64 and ARM64; py-spy has none on a Mac.)
+    native = " --native" if sys.platform.startswith("linux") and platform.machine() in ("x86_64", "aarch64") else ""
+    t.check("py-spy asked: the program run by the project's Python, children followed, native frames where it can", open(t.path("work/asked")).read().split(" -o ")[0], "record --subprocesses%s -r 999 --format speedscope" % native)
     t.check("and the program ran", open(t.path("work/out1")).read(), "45")
     got = run(t, "workdir:%s;prof:program=%s;prof:args=out2;prof:kind=memory;profrecord;profwait;frame;profdump" % (w, work))
     t.check("its memory: memray's, transformed and read", got, "1 profiles; work.py (memory) by memray, 1 thread, over 10%: <module>@work.py crunch@work.py; tab: zoom all")

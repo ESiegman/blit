@@ -67,6 +67,23 @@ bool fs_mkdirs(const std::string& path, std::string* err);
 // blit's cache folder, here ("" if there is none): the GPU's compiled
 // pipelines, pictures fetched from the web and a notebook's pictures.
 std::string cache_dir();
+// blit's own data (grammars, fetched helpers, sessions): $XDG_DATA_HOME/blit,
+// else ~/.local/share/blit (a Mac's too, as blit has always kept it there).
+std::string blit_data_dir();
+// What blit keeps of its own state for a project: $XDG_STATE_HOME/blit (else
+// ~/.local/state/blit); on a Mac ~/Library/Application Support/blit.
+// BLIT_STATE_DIR overrides it (the tests).
+std::string blit_state_dir();
+// Where blit keeps what it makes for the project at `root` (`what`: its
+// "profiles", "sizes", "bench", "waves", "ila", "captures", "gpu-dumps"):
+// not in the project, which blit does not write into uninvited, but in
+// blit's state folder, under projects/<name>-<hash of the path>/what. A
+// project whose .blit/<what> is there already keeps it (it was put there
+// before, and is read where it is), as does every project when
+// project.state_in_repo is on (set_state_in_repo), and a folder on another
+// machine, where the programs that write it run.
+std::string project_state(const std::string& root, std::string_view what);
+void set_state_in_repo(bool on);
 // A command run by a login shell in `dir` (another machine's: run there by
 // blit's agent), its output collected; false if it could not run, failed,
 // or took longer than `ms`. (For small questions: what is installed where.)

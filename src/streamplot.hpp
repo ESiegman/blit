@@ -42,6 +42,11 @@ public:
 
     // ---- the reader's thread
     void line(std::string_view text, u64 wall_ns);
+    // Numbers already had (the live watch's scope), named.
+    void values(const std::vector<std::pair<std::string, double>>& vals, u64 wall_ns);
+    // Every row dropped and the file written again empty of them (a
+    // scope's next capture in place of the last); the names kept.
+    void restart();
 
     // ---- any thread
     const std::string& path() const { return path_; }

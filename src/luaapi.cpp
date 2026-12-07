@@ -18,8 +18,10 @@
 #include "finder.hpp"
 #include "remote.hpp"
 #include "sample.hpp"
+#include "secret.hpp"
 #include "textbox.hpp"
 #include "utf8.hpp"
+#include "vivadomsgs.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -628,7 +630,8 @@ struct ScriptApi {
         const std::pair<const char*, const luaL_Reg*> tables[] = {{"ui", kUi},           {"fs", kFs},           {"build", kBuild},   {"project", kProject},
                                                                    {"tests", kTests},     {"panel", kPanel},     {"toolbar", kToolbar}, {"status", kStatus},
                                                                    {"menu", kMenu},       {"theme", kTheme},     {"plugin", kPlugin},   {"tree", kTree},       {"doc", kDoc},
-                                                                   {"complete", kComplete}, {"hover", kHover},   {"layout", kLayout}, {"quickfix", kQuickfix}};
+                                                                   {"complete", kComplete}, {"hover", kHover},   {"layout", kLayout}, {"quickfix", kQuickfix},
+                                                                   {"secret", kSecret}, {"serial", kSerial}, {"vivado", kVivado}};
         for (const auto& [name, funcs] : tables) {
             lua_newtable(L);
             luaL_setfuncs(L, funcs, 0);
@@ -642,9 +645,13 @@ struct ScriptApi {
         lua_setfield(L, -2, "g");
         // blit.gpu.engines[host] (data only): the GPU's tools on that machine
         // ("here": this one), each the words its command starts with.
+        // blit.gpu.insns[prefix] (data only): words of your own for the ISA
+        // tab's instructions whose names start so (yours before blit's).
         lua_newtable(L);
         lua_newtable(L);
         lua_setfield(L, -2, "engines");
+        lua_newtable(L);
+        lua_setfield(L, -2, "insns");
         lua_setfield(L, -2, "gpu");
         // What is easier said in Lua: a panel's menu, the plugins' picker.
         if (luaL_loadbufferx(L, kPrelude, std::strlen(kPrelude), "=blit", "t") == LUA_OK) {
@@ -1566,6 +1573,44 @@ struct ScriptApi {
         }
         return 1;
     }
+    // blit.secret.get(key) -> the secret, or nil (and why, where it could
+    // not be asked); blit.secret.set(key, value) and blit.secret.delete(key)
+    // -> true, or nil and why. Kept by the system (secret.hpp): the
+    // keychain on macOS, the Secret Service elsewhere, under "blit".
+    static int secret_get(lua_State* L) {
+        if (!is_str(L, 1)) return fail("blit.secret.get: a key is wanted");
+        std::string value, why;
+        if (!::blit::secret_get(std::string(str_at(L, 1)), &value, &why)) {
+            lua_pushnil(L);
+            if (why.empty()) return 1;
+            lua_pushstring(L, why.c_str());
+            return 2;
+        }
+        lua_pushlstring(L, value.data(), value.size());
+        return 1;
+    }
+    static int secret_set(lua_State* L) {
+        if (!is_str(L, 1) || !is_str(L, 2)) return fail("blit.secret.set: a key and its secret are wanted");
+        std::string why;
+        if (!::blit::secret_set(std::string(str_at(L, 1)), std::string(str_at(L, 2)), &why)) {
+            lua_pushnil(L);
+            lua_pushstring(L, why.c_str());
+            return 2;
+        }
+        lua_pushboolean(L, 1);
+        return 1;
+    }
+    static int secret_delete(lua_State* L) {
+        if (!is_str(L, 1)) return fail("blit.secret.delete: a key is wanted");
+        std::string why;
+        if (!::blit::secret_delete(std::string(str_at(L, 1)), &why)) {
+            lua_pushnil(L);
+            lua_pushstring(L, why.c_str());
+            return 2;
+        }
+        lua_pushboolean(L, 1);
+        return 1;
+    }
     // blit.fs.read(path [, most]) -> text, or nil and why; blit.fs.write(path, text) and
     // blit.fs.mkdir(path) -> true, or nil and why. (Another machine's paths too: ssh://host/...)
     static int fs_read(lua_State* L) {
@@ -1710,6 +1755,25 @@ struct ScriptApi {
         app(L).tests_changed();
         return 0;
     }
+    // blit.vivado.explain(id, says, why): a Vivado message explained (vivadomsgs.hpp), or one of blit's said another way.
+    static int vivado_explain(lua_State* L) {
+        if (!is_str(L, 1) || !is_str(L, 2) || !is_str(L, 3)) return fail("blit.vivado.explain: an ID (\"Synth 8-327\"), what the message says, and what it means are wanted");
+        vivado_message_add(std::string(str_at(L, 1)), std::string(str_at(L, 2)), std::string(str_at(L, 3)));
+        return 0;
+    }
+    // blit.vivado.messages() -> {id = {says =, why =}} for every message explained.
+    static int vivado_list(lua_State* L) {
+        lua_newtable(L);
+        for (const VivadoMessage& m : vivado_messages()) {
+            lua_newtable(L);
+            lua_pushstring(L, m.says);
+            lua_setfield(L, -2, "says");
+            lua_pushstring(L, m.why);
+            lua_setfield(L, -2, "why");
+            lua_setfield(L, -2, m.id);
+        }
+        return 1;
+    }
     // blit.tests.remove(name): one of init.lua's, or a built-in runner, no longer looked for.
     static int tests_remove(lua_State* L) {
         if (!is_str(L, 1)) return fail("blit.tests.remove: a name is wanted");
@@ -1844,6 +1908,35 @@ struct ScriptApi {
         if (have != list.end()) *have = std::move(m);
         else list.push_back(std::move(m));
         return 0;
+    }
+    // blit.serial.decoder(name, fn): a decoder of a serial port's bytes,
+    // chosen with "Decode the port's frames...": fn(bytes) is given what has
+    // come and not been used yet, and gives back its frames (a list: each a
+    // string, or a table of named values) and how many bytes it used.
+    static int serial_decoder(lua_State* L) {
+        if (!is_str(L, 1) || !lua_isfunction(L, 2)) return fail("blit.serial.decoder: a name and a function are wanted");
+        App::ScriptUi& s = ui(L);
+        const std::string name(str_at(L, 1));
+        lua_pushvalue(L, 2);
+        const int fn = luaL_ref(L, LUA_REGISTRYINDEX);
+        for (App::ScriptUi::SerialDecoder& d : s.serial_decoders)
+            if (d.name == name) {
+                s.unref(d.fn);
+                d.fn = fn, d.owner = owner(L);
+                return 0;
+            }
+        s.serial_decoders.push_back({name, fn, owner(L)});
+        return 0;
+    }
+    // blit.serial.decoders(): their names.
+    static int serial_decoders(lua_State* L) {
+        lua_newtable(L);
+        lua_Integer i = 0;
+        for (const App::ScriptUi::SerialDecoder& d : ui(L).serial_decoders) {
+            lua_pushlstring(L, d.name.data(), d.name.size());
+            lua_rawseti(L, -2, ++i);
+        }
+        return 1;
     }
     // blit.build.run([name]): the task of that name ("Build", or "CMake: Build"), or the one the Run button runs.
     static int build_run(lua_State* L) {
@@ -3308,7 +3401,9 @@ const luaL_Reg kFs[] = {{"list", api<ScriptApi::fs_list>},   {"exists", api<Scri
 const luaL_Reg kBuild[] = {{"add", api<ScriptApi::build_add>},           {"remove", api<ScriptApi::build_remove>}, {"systems", api<ScriptApi::build_list_systems>},
                            {"tasks", api<ScriptApi::build_list_tasks>},  {"run", api<ScriptApi::build_run>},       {"matcher", api<ScriptApi::build_matcher>},
                            {"compile_command", api<ScriptApi::build_compile_command>}, {nullptr, nullptr}};
+const luaL_Reg kSerial[] = {{"decoder", api<ScriptApi::serial_decoder>}, {"decoders", api<ScriptApi::serial_decoders>}, {nullptr, nullptr}};
 const luaL_Reg kTests[] = {{"add", api<ScriptApi::tests_add>}, {"remove", api<ScriptApi::tests_remove>}, {"runners", api<ScriptApi::tests_runners>}, {nullptr, nullptr}};
+const luaL_Reg kVivado[] = {{"explain", api<ScriptApi::vivado_explain>}, {"messages", api<ScriptApi::vivado_list>}, {nullptr, nullptr}};
 const luaL_Reg kProject[] = {{"add", api<ScriptApi::project_add>}, {"remove", api<ScriptApi::project_remove>}, {nullptr, nullptr}};
 const luaL_Reg kPanel[] = {{"add", api<ScriptApi::panel_add>},         {"set", api<ScriptApi::panel_set>},           {"refresh", api<ScriptApi::panel_refresh>},
                            {"show", api<ScriptApi::panel_show>},       {"hide", api<ScriptApi::panel_hide>},         {"toggle", api<ScriptApi::panel_toggle>},
@@ -3323,6 +3418,7 @@ const luaL_Reg kMenu[] = {{"add", api<ScriptApi::menu_add>},         {"group", a
 const luaL_Reg kTheme[] = {{"name", api<ScriptApi::theme_name>}, {"dark", api<ScriptApi::theme_dark>}, {"colors", api<ScriptApi::theme_colors>},
                            {"list", api<ScriptApi::theme_list>}, {"add", api<ScriptApi::theme_add>},   {"use", api<ScriptApi::theme_use>},
                            {nullptr, nullptr}};
+const luaL_Reg kSecret[] = {{"get", api<ScriptApi::secret_get>}, {"set", api<ScriptApi::secret_set>}, {"delete", api<ScriptApi::secret_delete>}, {nullptr, nullptr}};
 const luaL_Reg kQuickfix[] = {{"get", api<ScriptApi::quickfix_get>}, {"set", api<ScriptApi::quickfix_set>}, {"go", api<ScriptApi::quickfix_go>}, {nullptr, nullptr}};
 const luaL_Reg kLayout[] = {{"get", api<ScriptApi::layout_get>}, {"set", api<ScriptApi::layout_set>}, {"equalize", api<ScriptApi::layout_equalize>}, {"save", api<ScriptApi::layout_save>}, {"restore", api<ScriptApi::layout_restore>}, {"names", api<ScriptApi::layout_names>}, {"delete", api<ScriptApi::layout_delete>}, {nullptr, nullptr}};
 const luaL_Reg kComplete[] = {{"add", api<ScriptApi::complete_add>}, {"remove", api<ScriptApi::complete_remove>}, {nullptr, nullptr}};
@@ -3455,8 +3551,9 @@ std::string lua_meta_text() {
     write("");
     // The functions: blit.X, and the tables of them (blit.ui.X and the rest).
     out += "---@class blit\n---@field opt blit.opt The settings (Settings shows each, with what it does)\n---@field g table Your own values, kept while blit runs\n"
-           "---@field gpu { engines: table<string, string[]> }\n";
-    const std::pair<const char*, const luaL_Reg*> tables[] = {{"ui", script::kUi}, {"fs", script::kFs}, {"build", script::kBuild}, {"project", script::kProject}, {"tests", script::kTests}};
+           "---@field gpu { engines: table<string, string[]>, insns: table<string, string> }\n";
+    const std::pair<const char*, const luaL_Reg*> tables[] = {{"ui", script::kUi}, {"fs", script::kFs}, {"build", script::kBuild}, {"project", script::kProject}, {"tests", script::kTests},
+                                                              {"serial", script::kSerial}, {"vivado", script::kVivado}};
     for (const auto& [name, funcs] : tables) out += std::string("---@field ") + name + " blit." + name + "\n";
     for (const luaL_Reg* r = script::kTop; r->name; ++r)
         if (r->name[0] != '_') out += std::string("---@field ") + r->name + " fun(...): any\n";

@@ -106,7 +106,7 @@ def test_choosing_a_theme(t):
     t.check(
         "the list, the one in use chosen; each put on as it is come to, Esc puts it back",
         run(t, "command:Choose a theme;finddump;key:Down;key:Down;lua:print(blit.opt.theme.dark);key:Escape;lua:print(blit.opt.theme.dark)"),
-        "pick [] 7 : >blit-dark blit-light graphite paper rose-pine rose-pine-dawn ; graphite ; blit-dark",
+        "pick [] 9 : >blit-dark blit-light graphite high-contrast-dark high-contrast-light paper ; graphite ; blit-dark",
     )
     fresh(t)
     init(t, '\n  blit.opt.theme.dark = "blit-light" -- for now\n')

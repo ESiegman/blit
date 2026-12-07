@@ -161,6 +161,41 @@ void add_builtin_themes(Config& c) {
     c.themes["blit-light"].guides = guide_colours(0xffffff, {0x325cc0, 0xa87b00, 0x448c27, 0xa626a4, 0xca3c2c, 0x0184bc});
     c.themes["blit-light"].brackets = {hex(0xa87b00), hex(0xa626a4), hex(0x325cc0)};
     style_all(c.themes["blit-light"], plain_styles);
+    // High contrast, dark and light: the text and the chrome at 7:1 or more
+    // against the ground (WCAG's AAA), no faint greys (comments are a
+    // light grey and italic, not a dim one), a yellow cursor, the outlines
+    // of boxes in the text's own colour.
+    //                                       background foreground selection cursor  scrollbar error     warning   info      hint      muted     accent    popup     border
+    c.themes["high-contrast-dark"] = base(0x000000, 0xffffff, 0x1d4f9e, 0xffff00, 0xd0d0d0, 0xff8080, 0xffd700, 0x7cc4ff, 0x66e0e0, 0xd0d0d0, 0x7cc4ff, 0x0a0a0a, 0xffffff);
+    set_all(c.themes["high-contrast-dark"], {
+        {"comment", 0xd0d0d0}, {"string", 0x9cff9c}, {"string.escape", 0x66e0e0}, {"string.regexp", 0x66e0e0},
+        {"character", 0x9cff9c}, {"number", 0xffc070}, {"boolean", 0xffc070}, {"constant", 0xffc070},
+        {"function", 0x7cc4ff}, {"constructor", 0xffe066}, {"keyword", 0xffa0ff}, {"keyword.operator", 0xffa0ff},
+        {"operator", 0xffffff}, {"punctuation", 0xffffff}, {"type", 0xffe066}, {"attribute", 0xffc070},
+        {"property", 0xffb0b0}, {"variable.builtin", 0xffb0b0}, {"variable.member", 0xffb0b0},
+        {"module", 0xffe066}, {"label", 0xffb0b0}, {"tag", 0xffb0b0}, {"tag.attribute", 0xffc070},
+        {"tag.delimiter", 0xffffff}, {"markup.heading", 0xffe066}, {"markup.link", 0x7cc4ff}, {"markup.raw", 0x9cff9c},
+        {"markup.list", 0xffa0ff}, {"markup.quote", 0xd0d0d0}, {"diff.plus", 0x9cff9c}, {"diff.minus", 0xff8080},
+        {"diff.delta", 0xffd700},
+    });
+    c.themes["high-contrast-dark"].guides = guide_colours(0x000000, {0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff});
+    c.themes["high-contrast-dark"].brackets = {hex(0xffe066), hex(0xffa0ff), hex(0x7cc4ff)};
+    style_all(c.themes["high-contrast-dark"], plain_styles);
+    c.themes["high-contrast-light"] = base(0xffffff, 0x000000, 0xa8c8ff, 0x000000, 0x404040, 0xa00000, 0x6b4a00, 0x003c9e, 0x005a5a, 0x3a3a3a, 0x003c9e, 0xf4f4f4, 0x000000);
+    set_all(c.themes["high-contrast-light"], {
+        {"comment", 0x3a3a3a}, {"string", 0x005c00}, {"string.escape", 0x005a5a}, {"string.regexp", 0x005a5a},
+        {"character", 0x005c00}, {"number", 0x7a3d00}, {"boolean", 0x7a3d00}, {"constant", 0x7a3d00},
+        {"function", 0x003c9e}, {"constructor", 0x5c4300}, {"keyword", 0x7a007a}, {"keyword.operator", 0x7a007a},
+        {"operator", 0x000000}, {"punctuation", 0x000000}, {"type", 0x5c4300}, {"attribute", 0x7a3d00},
+        {"property", 0x8a0000}, {"variable.builtin", 0x8a0000}, {"variable.member", 0x8a0000},
+        {"module", 0x5c4300}, {"label", 0x8a0000}, {"tag", 0x8a0000}, {"tag.attribute", 0x7a3d00},
+        {"tag.delimiter", 0x000000}, {"markup.heading", 0x8a0000}, {"markup.link", 0x003c9e}, {"markup.raw", 0x005c00},
+        {"markup.list", 0x7a007a}, {"markup.quote", 0x3a3a3a}, {"diff.plus", 0x005c00}, {"diff.minus", 0xa00000},
+        {"diff.delta", 0x6b4a00},
+    });
+    c.themes["high-contrast-light"].guides = guide_colours(0xffffff, {0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000});
+    c.themes["high-contrast-light"].brackets = {hex(0x5c4300), hex(0x7a007a), hex(0x003c9e)};
+    style_all(c.themes["high-contrast-light"], plain_styles);
     // Graphite and Paper (to pick, not the defaults). A warm graphite ground (or a paper
     // one) and its ink, the chrome a step off it, hairlines rather than
     // panels of grey; one signal colour, sodium, kept for state (a build
@@ -356,6 +391,19 @@ struct Parser {
             return;
         }
         if (key == "remote.agent_idle") return number(key, v, 1, 1440, &c.agent_idle);
+        if (key == "slurm.salloc") return text(key, v, &c.slurm_salloc);
+        if (key == "remote.remember_passwords") {
+            if (!as_bool(v, &c.remember_passwords)) warn(std::string(key) + " should be true or false");
+            return;
+        }
+        if (key == "remote.ports_detect") {
+            if (!as_bool(v, &c.ports_detect)) warn(std::string(key) + " should be true or false");
+            return;
+        }
+        if (key == "remote.host_colors") {
+            if (!as_bool(v, &c.host_colors)) warn(std::string(key) + " should be true or false");
+            return;
+        }
         if (key == "remote.poll") return number(key, v, 1, 600, &c.remote_poll);
         if (key == "remote.agent_keep") return number(key, v, 1, 720, &c.agent_keep);
         if (key.starts_with("remote.ports.")) {  // remote.ports.NAME.host, .forward
@@ -373,11 +421,25 @@ struct Parser {
             const size_t env = rest.rfind(".env.");
             std::string_view name, field;
             if (rest.ends_with(".wrap")) name = rest.substr(0, rest.size() - 5), field = "wrap";
+            else if (rest.ends_with(".color")) name = rest.substr(0, rest.size() - 6), field = "color";
+            else if (rest.ends_with(".forward_agent")) name = rest.substr(0, rest.size() - 14), field = "forward_agent";
             else if (rest.ends_with(".agent_dir")) name = rest.substr(0, rest.size() - 10), field = "agent_dir";
             else if (rest.ends_with(".via")) name = rest.substr(0, rest.size() - 4), field = "via";
             else if (env != std::string_view::npos && env > 0) name = rest.substr(0, env), field = rest.substr(env + 1);
-            if (name.empty()) return warn(std::string(key) + ": a host's settings are env, wrap, agent_dir and via");
+            if (name.empty()) return warn(std::string(key) + ": a host's settings are env, wrap, agent_dir, via, color and forward_agent");
             HostSettings& h = c.remote_hosts[std::string(name)];
+            if (field == "forward_agent") {
+                if (!as_bool(v, &h.forward_agent)) warn(std::string(key) + " should be true or false");
+                return;
+            }
+            if (field == "color") {
+                std::string col;
+                const bool hex = as_string(v, &col) && col.size() == 7 && col[0] == '#' &&
+                                 std::all_of(col.begin() + 1, col.end(), [](char ch) { return std::isxdigit(static_cast<unsigned char>(ch)) != 0; });
+                if (!hex && col != "none" && !col.empty()) return warn(std::string(key) + " should be a colour like \"#3a7bd5\", or \"none\"");
+                h.color = std::move(col);
+                return;
+            }
             if (field == "wrap") {
                 if (!as_string_array(v, &h.wrap)) warn(std::string(key) + " should be a list like [\"apptainer\", \"exec\", \"img.sif\"]");
                 return;
@@ -625,6 +687,10 @@ struct Parser {
             if (!as_bool(v, &c.git)) warn(std::string(key) + " should be true or false");
             return;
         }
+        if (key == "git.blame_ignore_revs") {
+            if (!as_bool(v, &c.git_blame_ignore_revs)) warn(std::string(key) + " should be true or false");
+            return;
+        }
         if (key == "python.interpreter") return text(key, v, &c.python_interpreter);
         if (key == "python.kernel_wrap") {
             if (!as_string_array(v, &c.python_kernel_wrap)) warn("python.kernel_wrap should be a list like [\"srun\", \"--pty\"]");
@@ -655,6 +721,7 @@ struct Parser {
             if (!as_bool(v, &c.python_activate)) warn(std::string(key) + " should be true or false");
             return;
         }
+        if (key == "matlab.release") return text(key, v, &c.matlab_release);
         if (key == "matlab.session") {
             if (!as_bool(v, &c.matlab_session)) warn(std::string(key) + " should be true or false");
             return;
@@ -664,6 +731,28 @@ struct Parser {
             return;
         }
         if (key == "hdl.filelist") return text(key, v, &c.hdl_filelist);
+        if (key == "hdl.lint") {
+            std::string w;
+            if (!as_string(v, &w) || (w != "auto" && w != "verilator" && w != "verible" && w != "none")) return warn(std::string(key) + " should be \"auto\", \"verilator\", \"verible\" or \"none\"");
+            c.hdl_lint = w;
+            return;
+        }
+        if (key == "hdl.simulator") {
+            std::string w;
+            if (!as_string(v, &w) || (w != "auto" && w != "icarus" && w != "verilator" && w != "xsim")) return warn(std::string(key) + " should be \"auto\", \"icarus\", \"verilator\" or \"xsim\"");
+            c.hdl_simulator = w;
+            return;
+        }
+        if (key == "hdl.checks") {
+            if (!as_bool(v, &c.hdl_checks)) warn("hdl.checks should be true or false");
+            return;
+        }
+        if (key == "fpga.warm_build") {
+            std::string w;
+            if (!as_string(v, &w) || (w != "auto" && w != "always" && w != "never")) return warn(std::string(key) + " should be \"auto\", \"always\" or \"never\"");
+            c.fpga_warm_build = w;
+            return;
+        }
         if (key == "gpu.arch") return text(key, v, &c.gpu_arch);
         if (key == "gpu.status") {
             if (!as_bool(v, &c.gpu_status)) warn("gpu.status should be true or false");
@@ -675,6 +764,16 @@ struct Parser {
         }
         if (key == "debug.inline_values") {
             if (!as_bool(v, &c.debug_inline_values)) warn(std::string(key) + " should be true or false");
+            return;
+        }
+        if (key == "debug.debuginfod") {
+            if (!as_bool(v, &c.debug_debuginfod)) warn(std::string(key) + " should be true or false");
+            return;
+        }
+        if (key == "test.max_runs") return number(key, v, 2, 100000, &c.test_repeat);
+        if (key == "python.pytest_args") return text(key, v, &c.python_pytest_args);
+        if (key == "python.strip_outputs") {
+            if (!as_bool(v, &c.python_strip_outputs)) warn(std::string(key) + " should be true or false");
             return;
         }
         if (key == "git.blame") return warn(std::string("git.blame is no longer a setting: blame shows in a file when ") + kBlameKeys + " or the Git tab's Blame turns it on");
@@ -718,6 +817,28 @@ struct Parser {
             return;
         }
         if (key == "look.rounding") return number(key, v, 0, 16, &c.look_rounding);
+        if (key == "look.reduce_motion") {  // "system", or on and off (true and false too)
+            std::string s;
+            bool b = false;
+            if (as_bool(v, &b)) s = b ? "on" : "off";
+            else if (!as_string(v, &s) || (s != "system" && s != "on" && s != "off")) return warn("look.reduce_motion should be \"system\", \"on\" or \"off\"");
+            c.reduce_motion = s;
+            return;
+        }
+        if (key == "look.colour_blind") {
+            if (!as_bool(v, &c.look_colour_blind)) warn("look.colour_blind should be true or false");
+            return;
+        }
+        if (key == "panel.watch_poll") {
+            std::string s;
+            if (!as_string(v, &s) || (s != "network" && s != "always" && s != "never")) return warn("panel.watch_poll should be \"network\", \"always\" or \"never\"");
+            c.watch_poll = s;
+            return;
+        }
+        if (key == "project.state_in_repo" || key == "files.native_dialogs") {
+            if (!as_bool(v, key == "project.state_in_repo" ? &c.state_in_repo : &c.native_dialogs)) warn(std::string(key) + " should be true or false");
+            return;
+        }
         if (key == "look.cursor_glide_ms") return number(key, v, 0, 1000, &c.look_cursor_glide_ms);
         if (key == "look.dim_inactive") return number(key, v, 0, 0.6, &c.look_dim_inactive);
         if (key == "window.width") return number(key, v, 200, 16000, &c.window_width);
@@ -1016,6 +1137,19 @@ u32 Config::font_styles() const {
     return mask & ~1u;
 }
 
+void colour_blind_safe(ThemeColors* t, bool dark) {
+    // (On a light background the darker of each, to be read on white.)
+    const Rgb blue = hex(dark ? 0x56b4e9 : 0x0072b2), orange = hex(dark ? 0xe69f00 : 0xb35c00), vermilion = hex(dark ? 0xff7f3f : 0xd55e00),
+              yellow = hex(dark ? 0xf0e442 : 0x8a6d00), purple = hex(dark ? 0xcc79a7 : 0xa0507c);
+    t->error = vermilion;
+    t->warning = yellow;
+    t->info = blue;
+    t->hint = purple;
+    t->set_syntax("diff.plus", blue);
+    t->set_syntax("diff.minus", orange);
+    t->set_syntax("diff.delta", purple);
+}
+
 const ThemeColors& Config::theme(bool dark) const {
     auto it = themes.find(dark ? theme_dark : theme_light);
     if (it == themes.end()) it = themes.find(dark ? "blit-dark" : "blit-light");
@@ -1141,6 +1275,10 @@ const Getter kGetters[] = {
     BLIT_GET("editor.whitespace", flag(c.whitespace)),
     BLIT_GET("editor.ruler", num(c.ruler)),
     BLIT_GET("remote.agent_idle", num(c.agent_idle)),
+    BLIT_GET("remote.host_colors", flag(c.host_colors)),
+    BLIT_GET("remote.ports_detect", flag(c.ports_detect)),
+    BLIT_GET("remote.remember_passwords", flag(c.remember_passwords)),
+    BLIT_GET("slurm.salloc", str(c.slurm_salloc)),
     BLIT_GET("remote.poll", num(c.remote_poll)),
     BLIT_GET("remote.agent_keep", num(c.agent_keep)),
     BLIT_GET("editor.line_numbers", flag(c.line_numbers)),
@@ -1168,6 +1306,9 @@ const Getter kGetters[] = {
     BLIT_GET("editor.spell_check", flag(c.spell)),
     BLIT_GET("editor.soft_wrap", flag(c.soft_wrap)),
     BLIT_GET("panel.watch", flag(c.watch)),
+    BLIT_GET("panel.watch_poll", str(c.watch_poll)),
+    BLIT_GET("project.state_in_repo", flag(c.state_in_repo)),
+    BLIT_GET("files.native_dialogs", flag(c.native_dialogs)),
     BLIT_GET("updates.check", flag(c.update_check)),
     BLIT_GET("updates.auto", flag(c.update_auto)),
     BLIT_GET("look.presentation_size", num(c.presentation_size)),
@@ -1198,6 +1339,7 @@ const Getter kGetters[] = {
     BLIT_GET("lsp.reference_counts", flag(c.lsp_ref_counts)),
     BLIT_GET("lsp.code_lenses", flag(c.lsp_code_lenses)),
     BLIT_GET("git.enabled", flag(c.git)),
+    BLIT_GET("git.blame_ignore_revs", flag(c.git_blame_ignore_revs)),
     BLIT_GET("build.notify", flag(c.build_notify)),
     BLIT_GET("terminal.shell_integration", flag(c.term_integration)),
     BLIT_GET("terminal.notify", flag(c.term_notify)),
@@ -1214,6 +1356,10 @@ const Getter kGetters[] = {
     BLIT_GET("timeline.max_mb", num(c.timeline_max_mb)),
     BLIT_GET("wave.remote_fetch_mb", num(c.wave_remote_fetch_mb)),
     BLIT_GET("debug.inline_values", flag(c.debug_inline_values)),
+    BLIT_GET("debug.debuginfod", flag(c.debug_debuginfod)),
+    BLIT_GET("test.max_runs", num(c.test_repeat)),
+    BLIT_GET("python.pytest_args", str(c.python_pytest_args)),
+    BLIT_GET("python.strip_outputs", flag(c.python_strip_outputs)),
     BLIT_GET("wave.source_values", flag(c.wave_source_values)),
     BLIT_GET("python.interpreter", str(c.python_interpreter)),
     BLIT_GET("python.kernel_wrap", list(c.python_kernel_wrap)),
@@ -1225,8 +1371,13 @@ const Getter kGetters[] = {
     BLIT_GET("python.plots", flag(c.python_plots)),
     BLIT_GET("python.autoreload", flag(c.python_autoreload)),
     BLIT_GET("matlab.session", flag(c.matlab_session)),
+    BLIT_GET("matlab.release", str(c.matlab_release)),
     BLIT_GET("python.activate", flag(c.python_activate)),
     BLIT_GET("hdl.filelist", str(c.hdl_filelist)),
+    BLIT_GET("hdl.lint", str(c.hdl_lint)),
+    BLIT_GET("hdl.checks", flag(c.hdl_checks)),
+    BLIT_GET("hdl.simulator", str(c.hdl_simulator)),
+    BLIT_GET("fpga.warm_build", str(c.fpga_warm_build)),
     BLIT_GET("gpu.arch", str(c.gpu_arch)),
     BLIT_GET("gpu.status", flag(c.gpu_status)),
     BLIT_GET("panel.open", flag(c.panel_open)),
@@ -1245,6 +1396,8 @@ const Getter kGetters[] = {
     BLIT_GET("look.rounding", num(c.look_rounding)),
     BLIT_GET("look.shadows", flag(c.look_shadows)),
     BLIT_GET("look.animations", flag(c.look_animations)),
+    BLIT_GET("look.reduce_motion", str(c.reduce_motion)),
+    BLIT_GET("look.colour_blind", flag(c.look_colour_blind)),
     BLIT_GET("look.cursor_glide_ms", num(c.look_cursor_glide_ms)),
     BLIT_GET("look.dim_inactive", num(c.look_dim_inactive)),
     BLIT_GET("window.width", num(c.window_width)),

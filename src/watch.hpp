@@ -5,6 +5,13 @@
 // moved). What changed is told as the folders it changed in, gathered on
 // the watcher's thread (set_notify says there is something) and taken with
 // take().
+//
+// On Linux some folders are looked at every few seconds instead (polled):
+// those on a network or FUSE file system (NFS, SMB, sshfs, 9p), where
+// inotify hears only what this machine does there; and, once the system's
+// limit on inotify's watches is reached (fs.inotify.max_user_watches), each
+// folder added after (warning() says so, once).
+#include <cstddef>
 #include <functional>
 #include <memory>
 #include <string>
@@ -43,6 +50,15 @@ public:
     // For the tests: fn run while what is heard is held back (inotify's
     // queue may overflow meanwhile).
     void held(const std::function<void()>& fn);
+    // Which folders are polled: kPollNever (inotify's, or none), kPollNetwork
+    // (those on a network or FUSE file system), kPollAlways; and how often.
+    // (Before watch(): it decides as each folder is added. Linux only.)
+    enum Poll : int { kPollNever = 0, kPollNetwork = 1, kPollAlways = 2 };
+    void set_poll(int mode, int ms);
+    // Why some folders are polled, once (the limit on inotify's watches
+    // reached, inotify not to be had); empty: nothing new to say.
+    std::string warning();
+    size_t polled() const;  // how many folders and files are (tests, --doctor)
 
 private:
     struct Impl;

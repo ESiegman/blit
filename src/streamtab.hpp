@@ -32,6 +32,23 @@ namespace blit {
 
 class Term;
 class StreamPlot;  // (streamplot.hpp)
+class FrameDecoder;  // (embcheck.hpp)
+struct FrameRow;
+
+// A port's binary frames (appemb.cpp): the decoder the reader feeds what
+// comes, each frame a dim line in the tab and a row kept; or, for a Lua
+// decoder (blit.serial.decoder), the bytes kept for the main thread, which
+// gives them to it.
+struct StreamFrames {
+    std::mutex mu;
+    std::string name;
+    std::unique_ptr<FrameDecoder> decoder;  // (null: Lua's)
+    std::string pending;                    // (Lua's: what came, not yet given to it)
+    std::vector<FrameRow> rows;             // the frames found, the last kKept
+    u64 total = 0;                          // (every frame found since the decoder was chosen)
+    static constexpr size_t kKept = 20000;
+    ~StreamFrames();
+};
 
 // What Return sends: CR (a terminal's own), LF, or both.
 enum class SerialReturn : u8 { kCR, kLF, kCRLF };
@@ -85,6 +102,11 @@ public:
     // The numbers in its lines plotted, from now (null: no longer); and the plot.
     void set_plot(std::shared_ptr<StreamPlot> plot);
     std::shared_ptr<StreamPlot> plot();
+    // Its binary frames decoded, from now (null: no longer); and the decoder.
+    void set_frames(std::shared_ptr<StreamFrames> frames);
+    std::shared_ptr<StreamFrames> frames();
+    // A dim line of blit's own, now (a Lua decoder's frame, a macro sent).
+    void add_note(const std::string& text);
     void clear();  // what is kept and shown goes (Cmd+K), but a gap still open
 
     // ---- the reader's thread
@@ -204,6 +226,7 @@ private:
     std::mutex scan_mu_;
     std::unique_ptr<StreamScan> scan_;
     std::shared_ptr<StreamPlot> plot_;
+    std::shared_ptr<StreamFrames> frames_;
     std::string scan_line_;
     std::vector<std::string> scan_add_;
     std::vector<std::pair<size_t, std::string>> notes_;

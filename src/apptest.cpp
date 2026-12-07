@@ -33,6 +33,7 @@
 #include "cmakeproj.hpp"
 #include "formal.hpp"
 #include "look.hpp"
+#include "matlabsession.hpp"
 #include "missing.hpp"
 #include "projenv.hpp"
 #include "remote.hpp"
@@ -234,6 +235,15 @@ struct App::TestUi {
     // twister's): each with the change time it had, read again when it changes.
     std::vector<std::pair<std::string, i64>> junit;
     i64 twister_seen = 0;  // (when blit started: twister's report from before then not taken for a run of this one's)
+    // "Run the test until it fails": the next run's count (0: once), and
+    // the file the loop writes the run it is on into (read as it ends).
+    u32 repeat = 0, repeated = 0;
+    std::string repeat_mark;
+    // Flaky: each test's failure, by the saves there had been then; one
+    // that passes with no save since is flaky.
+    u64 saves = 0;
+    std::unordered_map<std::string, u64> failed_at;
+    u64 failure_doc = 0;  // (the "Test failure" tab)
     std::jthread worker;  // (last: joined first)
 };
 
@@ -744,7 +754,8 @@ void App::test_run(const std::vector<size_t>& which, bool coverage) {
         if (u.plugins[dir]) live = "PYTHONPATH=" + here(dir) + "\"${PYTHONPATH:+:$PYTHONPATH}\" ";
     }
     u.caches.reset();
-    const std::string plugin = live.empty() ? std::string() : " -p blit_pytest";
+    // (python.pytest_args: the user's own, after blit's, before the ids.)
+    const std::string plugin = (live.empty() ? std::string() : " -p blit_pytest") + (cfg_.python_pytest_args.empty() ? std::string() : " " + cfg_.python_pytest_args);
     if (!ids.empty()) {
         if (coverage) {  // (through coverage.py, which writes what ran as JSON after)
             const std::string cov = python_module(u.python, "coverage");
@@ -805,6 +816,17 @@ void App::test_run(const std::vector<size_t>& which, bool coverage) {
     u.started = now_seconds();
     std::string cmd;
     for (const std::string& p : parts) cmd += (cmd.empty() ? "" : "; ") + p;
+    // (Until it fails: the run again, at most u.repeat times, the run it is
+    // on written down for when it ends.)
+    if (u.repeat > 1 && !cmd.empty()) {
+        const std::string n = std::to_string(u.repeat);
+        u.repeat_mark = tmp + "/blit-repeat-" + std::to_string(::getpid());
+        u.repeated = u.repeat;
+        cmd = "f=; i=0; while [ $i -lt " + n + " ]; do i=$((i+1)); echo $i > " + here(u.repeat_mark) + "; echo \"blit: run $i of " + n + "\"; { " + cmd +
+              "; } || { f=1; echo \"blit: failed on run $i of " + n + "\"; break; }; done; [ -n \"$f\" ] || echo \"blit: passed " + n + " runs\"";
+    } else {
+        u.repeat_mark.clear();
+    }
     if (cmd.empty()) {  // (all of them, and all a task's output's)
         for (const size_t i : pick)
             if (u.tests[i].runner == TestCase::kOutput) return run_task(u.tests[i].dir);
@@ -896,8 +918,13 @@ void App::test_take(std::vector<std::string> texts) {
             bool known = false;
             for (TestCase& t : u.tests)
                 if (report_is(t, of) && outcome_is(o, t)) {  // (two build folders have tests of the same name)
+                    // (Failed, then passed with nothing saved since: flaky.)
+                    if (o.result == TestCase::kFailed) u.failed_at[t.id] = u.saves;
+                    else if (const auto f = u.failed_at.find(t.id); o.result == TestCase::kPassed && f != u.failed_at.end() && f->second == u.saves) t.flaky = true;
                     t.result = o.result;
                     t.message = o.message;
+                    t.details = o.details;
+                    t.detail = o.detail;
                     t.seconds = o.seconds;
                     passed += o.result == TestCase::kPassed;
                     failed += o.result == TestCase::kFailed;
@@ -1000,10 +1027,131 @@ void App::test_take(std::vector<std::string> texts) {
         dirty_ = true;
         return;
     }
+    // A run until it fails: which run it ended on (the loop's mark). One
+    // that failed after passing the runs before it is flaky.
+    std::string repeat_said;
+    if (!u.repeat_mark.empty()) {
+        std::string n;
+        u32 runs = 0;
+        if (!remote && fs_read(u.repeat_mark, &n, 64)) runs = static_cast<u32>(std::atoi(n.c_str()));
+        std::error_code ec;
+        if (!remote) std::filesystem::remove(u.repeat_mark, ec);
+        u.repeat_mark.clear();
+        std::string names;
+        for (TestCase& t : u.tests)
+            if (t.result == TestCase::kFailed && (u.last_run.empty() || std::ranges::find(u.last_run, t.id) != u.last_run.end())) {
+                if (runs > 1) t.flaky = true;
+                names += (names.empty() ? "" : ", ") + t.name;
+            }
+        const std::string of = std::to_string(u.repeated);
+        repeat_said = !names.empty() ? names + " failed" + (runs ? " on run " + std::to_string(runs) + " of " + of + (runs > 1 ? " (flaky: it passed the runs before)" : "") : std::string())
+                                     : "Passed " + of + " runs";
+    }
     if (!uncollected.empty()) notify(uncollected);
+    else if (!repeat_said.empty()) notify(repeat_said);
     else if (passed + failed) notify(failed ? std::to_string(failed) + " failed, " + std::to_string(passed) + " passed" : "All " + std::to_string(passed) + " passed");
     ++test_gen_;
     dirty_ = true;
+}
+
+// "Run the test until it fails": the test at the cursor (or the one
+// chosen in the Tests tab) run again and again, test.max_runs times at most
+// (or `times`), until a run fails; the run it failed on said, and it is
+// marked flaky if it passed the runs before.
+void App::test_until_fails(size_t times) {
+    TestUi& u = *testui_;
+    if (!u.looked || u.looking) {
+        test_find();
+        return notify("Looking for the tests\xE2\x80\xA6 (ask again once they are found)");
+    }
+    std::vector<size_t> which = test_at_cursor();
+    if (which.empty() && u.sel < u.rows.size()) which = test_row_tests(u.sel);
+    if (which.empty()) return notify("No test here (the cursor on one, or one chosen in the Tests tab)");
+    u.repeat = static_cast<u32>(times ? times : static_cast<size_t>(cfg_.test_repeat));
+    test_run(which);
+    u.repeat = 0;
+}
+
+// "Show the test's failure": the values the assertion compared, as a diff
+// (each a line where both are short: where they differ lit; else a line
+// diff, a long list or dict a line an item), above the failure's whole
+// text, in a tab of its own.
+void App::test_failure_show(size_t i) {
+    TestUi& u = *testui_;
+    if (i >= u.tests.size()) return;
+    const TestCase& t = u.tests[i];
+    if (t.result != TestCase::kFailed) return notify(t.name + " has not failed");
+    std::string text;
+    std::vector<u32> off;
+    std::vector<u8> style;
+    auto put = [&](const std::string& s, u8 st) {
+        off.push_back(static_cast<u32>(text.size())), style.push_back(st);
+        text += s;
+    };
+    put(t.group + " \xC2\xB7 " + t.name + " failed" + (t.flaky ? " (flaky)" : "") + "\n", 3);
+    if (!t.message.empty()) put(t.message + "\n", 6);
+    FailureValues fv;
+    if (failure_values(t.details + "\n" + t.message, &fv)) {
+        put("\n", 0);
+        const std::vector<std::string> a = value_lines(fv.left), b = value_lines(fv.right);
+        if (a.size() == 1 && b.size() == 1) {
+            // (Each on a line under the other, where they differ lit.)
+            const std::string& l = a[0];
+            const std::string& r = b[0];
+            size_t pre = 0, post = 0;
+            while (pre < l.size() && pre < r.size() && l[pre] == r[pre]) ++pre;
+            while (post + pre < l.size() && post + pre < r.size() && l[l.size() - 1 - post] == r[r.size() - 1 - post]) ++post;
+            const size_t w = std::max(fv.left_name.size(), fv.right_name.size()) + 2;
+            auto value = [&](const std::string& name, const std::string& v, u8 lit) {
+                put(name + ":" + std::string(w - name.size() - 1, ' '), 4);
+                put(v.substr(0, pre), 0);
+                put(v.substr(pre, v.size() - pre - post), lit);
+                put(v.substr(v.size() - post) + "\n", 0);
+            };
+            value(fv.left_name, l, 6);
+            value(fv.right_name, r, 5);
+        } else {
+            put("- " + fv.left_name + "\n+ " + fv.right_name + "\n", 4);
+            for (const auto& [c, line] : line_diff(a, b)) put((c == '=' ? "  " : c == '-' ? "- " : "+ ") + line + "\n", c == '=' ? 0 : c == '-' ? 6 : 5);
+        }
+    }
+    if (!t.details.empty()) {
+        put("\nThe failure\n", 4);
+        put(t.details + "\n", 0);
+    }
+    Doc* d = debug_tab(u.failure_doc, "Test failure");
+    d->title = "Failure: " + t.name;
+    debug_tab_fill(*d, std::move(text), std::move(off), std::move(style), 0, 0);
+    d->style_bits[5] = kInkAdded << kCellInkShift;
+    d->style_bits[6] = kInkDiagnostic << kCellInkShift;
+    dirty_ = true;
+}
+
+// The command's: the failed test at the cursor, else the one chosen in the
+// Tests tab, else the first that failed.
+void App::test_failure_chosen() {
+    TestUi& u = *testui_;
+    for (const size_t i : test_at_cursor())
+        if (u.tests[i].result == TestCase::kFailed) return test_failure_show(i);
+    if (u.sel < u.rows.size() && u.rows[u.sel].test >= 0 && u.tests[static_cast<size_t>(u.rows[u.sel].test)].result == TestCase::kFailed)
+        return test_failure_show(static_cast<size_t>(u.rows[u.sel].test));
+    for (size_t i = 0; i < u.tests.size(); ++i)
+        if (u.tests[i].result == TestCase::kFailed) return test_failure_show(i);
+    notify("No test has failed");
+}
+
+// For the tests: the failure tab's lines, " | " between them.
+std::string App::test_failure_dump() {
+    TestUi& u = *testui_;
+    Doc* d = u.failure_doc ? find_doc(u.failure_doc) : nullptr;
+    if (!d) return "no failure shown";
+    std::string text = d->ed.buf.text(0, d->ed.buf.size()), out;
+    for (size_t at = 0; at < text.size();) {
+        const size_t nl = std::min(text.find('\n', at), text.size());
+        out += (out.empty() ? "" : " | ") + text.substr(at, nl - at);
+        at = nl + 1;
+    }
+    return out;
 }
 
 // A task's output's results (buildtests.cpp: GoogleTest's, Catch2's,
@@ -1094,6 +1242,7 @@ void App::test_on_save_toggle() {
 void App::test_saved(const std::string& path) {
     if (!testui_) return;
     TestUi& u = *testui_;
+    ++u.saves;  // (a failure before it, then a pass: not flaky, the code may have changed)
     // (A file that makes tests saved here: they are found again.)
     if (const std::string name = path.substr(path.rfind('/') + 1);
         !u.root.empty() && path.starts_with(u.root + "/") && (name.ends_with(".sby") || name.ends_with("_unit_test.sv") || (u.tests.empty() && name.starts_with("test_") && name.ends_with(".py")))) {
@@ -1210,6 +1359,7 @@ const std::vector<std::pair<u32, int>>& App::test_defs(const Doc& d) {
 // went (a tick, a cross; an open triangle, not run yet). A parametrised
 // test's: a cross if a case failed, a tick if all passed.
 u32 App::test_gutter(const Doc& d, u64 line) {
+    if (hdl_bench_at(d, line)) return (font_->glyph(0x25B7) & (Font::kWide - 1)) | (kInkMuted << kCellInkShift);  // (a Verilog testbench's: appfpgagen.cpp)
     if (!testui_ || d.ed.path.empty() || line > ~0u) return 0;
     const std::vector<std::pair<u32, int>>& at = test_defs(d);  // (in the order of their lines: a def's cases together)
     bool any = false, failed = false, passed = true;
@@ -1228,12 +1378,18 @@ u32 App::test_gutter(const Doc& d, u64 line) {
 
 // A click on that mark runs the test (debugs it, with Option held).
 bool App::test_gutter_click(const SDL_MouseButtonEvent& b) {
-    if (!testui_ || testui_->tests.empty() || b.button != SDL_BUTTON_LEFT || !cfg_.line_numbers) return false;
+    const bool hdl = pane_->doc && !hdl_benches(*pane_->doc).empty();  // (a Verilog testbench's mark: it runs, appfpgagen.cpp)
+    if ((!hdl && (!testui_ || testui_->tests.empty())) || b.button != SDL_BUTTON_LEFT || !cfg_.line_numbers) return false;
     const int px = static_cast<int>(b.x * density_), py = static_cast<int>(b.y * density_), cw = font_->cell_w(), ch = font_->cell_h();
     if (px < pane_->x0 || px >= pane_->x0 + cw + look().edge || py < pane_->text_y || py >= pane_->y1) return false;
     const i64 y = py - pane_->text_y + std::llround(pane_->scroll_y);
     if (y < 0 || static_cast<u64>(y / ch) >= view_line_count()) return false;
     const u64 line = line_of_row(static_cast<u64>(y / ch));
+    if (std::string bench; hdl && hdl_bench_at(*pane_->doc, line, &bench)) {
+        hdl_run_testbench(bench);
+        return true;
+    }
+    if (!testui_) return false;
     std::vector<size_t> which;  // (a parametrised test's: all its cases)
     for (const auto& [l, i] : test_defs(*pane_->doc))
         if (l == line && i >= 0) which.push_back(static_cast<size_t>(i));
@@ -1310,6 +1466,7 @@ u32 App::test_take_outcomes(const std::vector<TestOutcome>& outcomes) {
             if (outcome_is(o, t)) {
                 t.result = o.result;
                 t.message = o.message;
+                t.detail = o.detail;
                 t.seconds = o.seconds;
                 ++known;
                 break;
@@ -1450,7 +1607,7 @@ void App::test_panel_draw(TextBox& box, bool focused) {
     put(box, font, 1, 0, fit_text(head, cols), failed ? ink::kError : ink::kMuted);
     // A runner not installed, whose tests these are not: under it (three lines at most), the list after.
     u.list_y = u.missing.empty() || rows < 10 ? 2 : lines(u.missing, 2, 3, ink::kWarning);
-    static constexpr Hint kKeys[] = {{"Enter", "run"}, {"a", "all"}, {"f", "failed"}, {"c", "coverage"}, {"d", "debug"}, {"w", "waves"}};
+    static constexpr Hint kKeys[] = {{"Enter", "run"}, {"a", "all"}, {"f", "failed"}, {"c", "coverage"}, {"d", "debug"}, {"v", "failure"}, {"u", "until it fails"}, {"w", "waves"}};
     static constexpr Hint kFewer[] = {{"Enter", "run"}, {"a", "all"}, {"f", "failed"}, {"c", "coverage"}, {"d", "debug"}};
     if (u.sel >= u.rows.size() || (u.rows[u.sel].test < 0 && u.rows[u.sel].file < 0)) u.sel = u.rows.size() > 1 ? 1 : 0;
     u.body = rows > u.list_y + 2 ? rows - u.list_y - 2 : 0;
@@ -1484,6 +1641,7 @@ void App::test_panel_draw(TextBox& box, bool focused) {
             const std::string name = a_case ? t.name.substr(t.name.find('[')) : t.name;
             const u32 c = put(box, font, y, x + 2, fit_text(name, cols > x + 2 ? cols - x - 2 : 1), ink::kText);
             std::string after = t.result == TestCase::kFailed && !t.message.empty() ? t.message : t.seconds > 0 ? std::to_string(static_cast<int>(t.seconds * 1000 + 0.5)) + " ms" : "";
+            if (t.flaky) after = "flaky" + (after.empty() ? std::string() : " \xC2\xB7 " + after);
             if (c + 4 < cols && !after.empty()) put(box, font, y, c + 2, fit_text(after, cols - c - 2), t.result == TestCase::kFailed ? ink::kError : ink::kMuted);
         }
         if (u.top + r == u.sel) {
@@ -1552,6 +1710,16 @@ bool App::test_panel_key(const SDL_KeyboardEvent& k) {
         case SDLK_W:
             if (u.sel < n && u.rows[u.sel].test >= 0) test_waves(static_cast<size_t>(u.rows[u.sel].test));
             break;
+        case SDLK_V:  // (its failure: matlab.unittest's Actual and Expected and their differences; else the values compared, as a diff)
+            if (u.sel < n && u.rows[u.sel].test >= 0) {
+                const size_t i = static_cast<size_t>(u.rows[u.sel].test);
+                const TestCase& t = u.tests[i];
+                MatlabDiff md;
+                if (t.result == TestCase::kFailed && matlab_test_diff(t.detail.empty() ? t.message : t.detail, &md)) matlab_test_diff_show(t.name, t.detail.empty() ? t.message : t.detail);
+                else test_failure_show(i);
+            }
+            break;
+        case SDLK_U: test_until_fails(); break;
         default: return false;
     }
     ++test_gen_;

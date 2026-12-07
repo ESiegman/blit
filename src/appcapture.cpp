@@ -2,7 +2,7 @@
 // build.hpp), a frame of the program the Run button runs, taken by Apple's
 // gpucapture (`gpucapture start -p PID -o FILE`, which a program run with
 // MTL_CAPTURE_ENABLED=1 lets it do; `gpucapture list` names those that
-// can be), into the folder's .blit/captures, on a worker. (The Capture tab
+// can be), into the captures blit keeps for the folder (project_state), on a worker. (The Capture tab
 // opens what it took, when it comes.)
 #include <SDL3/SDL.h>
 
@@ -52,12 +52,12 @@ void App::capture_frame() {
     char when[32];
     const std::time_t now = std::time(nullptr);
     std::strftime(when, sizeof when, "%Y%m%d-%H%M%S", std::localtime(&now));
-    const std::string file = std::string(kCaptures) + "/" + name + "-" + when + ".gputrace";
+    const std::string dir = project_state(root, kCaptures), file = dir + "/" + name + "-" + when + ".gputrace";
     // The program: the one gpucapture can capture whose parents lead to the run's shell.
     const std::string sh = "command -v gpucapture >/dev/null 2>&1 || { echo blit-no-gpucapture; exit 1; }; "
                            "for p in $(gpucapture list 2>/dev/null | awk 'NR > 1 { print $1 }'); do q=$p; "
                            "while [ \"${q:-0}\" -gt 1 ]; do if [ \"$q\" = " + std::to_string(shell) + " ]; then "
-                           "mkdir -p " + sh_word(kCaptures) + " && exec gpucapture start -p \"$p\" -o " + sh_word(file) + " 2>&1; fi; "
+                           "mkdir -p " + sh_word(dir) + " && exec gpucapture start -p \"$p\" -o " + sh_word(file) + " 2>&1; fi; "
                            "q=$(ps -o ppid= -p \"$q\" | tr -d ' '); done; done; echo blit-no-capturable; exit 1";
     u.busy = true;
     notify("Capturing a frame\xE2\x80\xA6");

@@ -154,6 +154,7 @@
 -- push, pull, branches, history, diffs). Blame shows in a file when
 -- Cmd+Option+B or the Git tab's Blame turns it on.
 -- blit.opt.git.enabled = true
+-- blit.opt.git.blame_ignore_revs = true  -- blame passes over the commits the repository's .git-blame-ignore-revs names
 
 ---------------------------------------------------------------- snippets
 -- Tab after the trigger puts one in; Tab goes on through its stops.
@@ -178,6 +179,7 @@
 -- blit.opt.panel.open = false     -- true: show it when blit starts
 -- blit.opt.panel.width = 32       -- in characters
 -- blit.opt.panel.watch = true      -- what other programs change in the working folder shown at once
+-- blit.opt.panel.watch_poll = "network"  -- folders looked at every 2 s, not heard: "network" (on NFS, SMB, sshfs, 9p), "always", "never"
 -- blit.opt.panel.reveal = true     -- the tree's folders opened down to the file in front
 
 ---------------------------------------------------------------- editing
@@ -230,9 +232,15 @@
 -- blit.opt.look.rounding = 6          -- corner radius in points: popups, tabs, highlights and what is selected; 0 = square
 -- blit.opt.look.shadows = true        -- popups and menus cast a shadow; so do the tab bar and line numbers over text slid under them
 -- blit.opt.look.animations = true     -- popups fade in, the scroll thumb fades away when left alone
+-- blit.opt.look.reduce_motion = "system"  -- "on": nothing moves (no fades, glides or eased scrolling); "system": as the desktop's setting is
+-- blit.opt.look.colour_blind = false  -- diffs, git's marks and problems in blue and orange rather than green and red
 -- blit.opt.look.cursor_glide_ms = 60  -- how long the cursor takes from one place to the next; 0 = it jumps
 -- blit.opt.look.dim_inactive = 0      -- how far a split without the keyboard is dimmed toward the background (0 to 0.6)
 -- blit.opt.look.presentation_size = 0 -- the text's size in points in presentation mode; 0 = 1.6 times what it is
+
+---------------------------------------------------------------- files
+-- blit.opt.files.native_dialogs = false  -- Open a file, Open a folder and Save as in the system's dialogs (on Linux the desktop portal's)
+-- blit.opt.project.state_in_repo = false -- profiles, sizes, waves' views, benchmark results kept in the project's .blit/ (else blit's state folder)
 
 ---------------------------------------------------------------- the window
 -- blit.opt.window.width = 1100    -- size of a new window, in points
@@ -241,6 +249,10 @@
 ---------------------------------------------------------------- other machines
 -- blit.opt.remote.agent_idle = 10   -- minutes blit's agent there waits, with nothing working and no blit attached, before it ends
 -- blit.opt.remote.agent_keep = 24   -- hours it keeps what is working with no blit attached
+-- blit.opt.slurm.salloc = "--nodes=1 --time=1:00:00"  -- the options "Slurm: An interactive allocation" offers salloc at first
+-- blit.opt.remote.remember_passwords = false -- a password or passphrase ssh asks for kept in the system's keychain (macOS) or Secret Service once typed, and answered from it
+-- blit.opt.remote.ports_detect = true -- the project's machine's listening ports looked at every few seconds, a new one offered to be reached here
+-- blit.opt.remote.host_colors = true -- each machine's tabs and its name in the status bar in a colour of its own (remote.hosts.NAME.color sets one)
 
 ---------------------------------------------------------------- terminals
 -- blit.opt.terminal.shell_integration = true   -- zsh, bash and fish started with blit's file, which marks their prompts (your files left as they are)

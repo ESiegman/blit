@@ -25,6 +25,7 @@ blit.build.add("Flash", {detect = function() return true end, tasks = {
   {name = "openFPGALoader", cmd = "B/openFPGALoader -b basys3 top.bit"},
   {name = "picotool", cmd = "B/picotool load -v -x app.uf2"},
   {name = "Vivado", cmd = "B/vivado -mode batch -nojournal -nolog -notrace -source load.tcl"},
+  {name = "Vivado build", cmd = "B/vivado -mode batch -nojournal -source build.tcl"},
   {name = "picotool -f", cmd = "B/picotool load -v -x -f app.uf2"},
   {name = "UF2", cmd = "B/uf2copy"},
   {name = "dfu-util", cmd = "B/dfu-util -d 0483:df11 -a 0 -s 0x08000000:leave -D fw.bin"},
@@ -525,6 +526,69 @@ E vivado:1 File missing.bit not found. Check file name and file permissions.""",
 problems: 1
 E vivado:1 No matching targets found on connected servers: localhost""",
     )
+
+
+def test_vivados_build_phases(t):
+    # Vivado building a bitstream: each command a stage (Synth, Opt, Place,
+    # Route, Bitstream), its percent from the step or phase under way, the
+    # step's name on the task's row; the stages done before it.
+    setup(t)
+    t.check(
+        "Vivado's build: synthesis's step, then place's and route's phases",
+        flash(t, "Vivado build", "vivado", "vivado-build", "progresswait:Synth 15%;progressdump;go:a;progresswait:Place 20%;progressdump;go:b;progresswait:Route 30%;progressdump;go:c;buildwait;progressdump"),
+        """button: ■ Synth 15% | row: Synth 15% (Applying 'set_property' XDC Constraints)
+button: ■ Place 20% | row: Synth ✓ · Opt ✓ · Place 20% (Global Placement)
+button: ■ Route 30% | row: Synth ✓ · Opt ✓ · Place ✓ · Route 30% (Rip-up And Reroute)
+button: ▶ Vivado build | row: done""",
+    )
+
+
+WARM_INIT = """blit.opt.lsp.enabled = false
+blit.opt.git.enabled = false
+blit.build.add("Bit", {detect = function() return true end, tasks = {
+  {name = "Vivado build", cmd = "vivado -mode batch -nojournal -source build.tcl", default = true},
+}})
+"""
+
+
+def warm(t, script, build, setting=""):
+    """A project whose build.tcl is BUILD (fake-vivado.py prints a script's
+    lines as the build's log), a vivado on the PATH that is the stand-in,
+    SCRIPT run; what it printed, and the vivado runs there were."""
+    for d in ("w", "wbin", "home"):
+        os.makedirs(t.path(d), exist_ok=True)
+    t.write("wbin/vivado", '#!/bin/sh\nexec python3 "%s/fake-vivado.py" "$@"\n' % t.here, 0o755)
+    t.write("w/build.tcl", build)
+    t.init(WARM_INIT + setting)
+    runs = t.path("runs.txt")
+    if os.path.exists(runs):
+        os.remove(runs)
+    env = {"HOME": t.path("home"), "PATH": t.path("wbin") + ":" + os.environ.get("PATH", ""), "FAKE_VIVADO_RUNS": runs}
+    lines = t.once("workdir:%s;frame;%s" % (t.path("w"), script), size="3000x700", env=env)
+    got = [re.sub(r" in [0-9]*\.[0-9] s", " in N s", l.replace(t.dir, "~")) for l in lines if not l.startswith("[")]
+    return got, open(runs).read().split() if os.path.exists(runs) else []
+
+
+def test_vivado_build_in_the_warm_session(t):
+    # A task's `vivado -mode batch -source build.tcl` with Vivado's Tcl
+    # console running: the build sourced in that session (the stand-in on
+    # the task's PATH hands it over), its log in the task's terminal as it
+    # comes, its phases as a batch run's; a failure in it fails the task.
+    # With fpga.warm_build "never", a fresh vivado.
+    sample = open(os.path.join(t.here, "progress", "vivado-build.txt")).read()
+    console = "command:Open the Tcl console…;frame;text:Vivado;key:Return;frame;tclwait;"
+    got, runs = warm(t, console + "buildrun:Vivado build;buildwait;progressdump;builddump:text;tcldump", sample)
+    t.check("one vivado, the console's", runs, ["tcl"])
+    t.check("the task's row: the build's stages done", next((l for l in got if l.startswith("button:")), ""), "button: ▶ Vivado build | row: done")
+    text = next((l for l in got if "write_bitstream completed successfully" in l), "")
+    t.check("the log in the task's terminal, said to be the session's", "building in the Tcl console's Vivado session" in text, True)
+    t.check("said in the console", any("(a task's build: source build.tcl in ~/w" in l and "(the build ended)" in l for l in got), True)
+    got, runs = warm(t, console + "buildrun:Vivado build;buildwait;progressdump", "Command: synth_design -top top\nStart RTL Component Statistics\nerror [Synth 8-439] module 'foo' not found\n")
+    t.check("an error in the session's build: the task failed", got, ["button: ▶ Vivado build · failed (exit 1) · stopped in Synth at 0% | row: failed: exited with code 1 · stopped in Synth at 0%"])
+    got, runs = warm(t, console + "buildrun:Vivado build;buildwait;builddump:text", sample, 'blit.opt.fpga.warm_build = "never"\n')
+    t.check("fpga.warm_build never: a fresh vivado", runs, ["tcl", "batch"])
+    got, runs = warm(t, "buildrun:Vivado build;buildwait;builddump:text", sample)
+    t.check("no console running: a fresh vivado (auto)", runs, ["batch"])
 
 
 def test_vivado_writing_the_fpgas_flash(t):

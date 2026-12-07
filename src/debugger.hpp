@@ -132,6 +132,9 @@ public:
         virtual std::string source_mapped(const std::string&) { return {}; }
         virtual std::vector<std::pair<std::string, std::string>> source_maps() { return {}; }
         virtual void source_chosen(const std::string&, const std::string&) {}
+        virtual bool debuginfod() { return true; }  // (debug.debuginfod: gdb fetches missing debug info from DEBUGINFOD_URLS's servers)
+        virtual void plot_show(const std::string&) {}     // (a VCD the live watch's scope writes: a wave tab following it)
+        virtual void plot_changed(const std::string&) {}  // (written to since: the wave tab told)
     };
 
     Debugger(Host& host, u64& gen);
@@ -156,7 +159,7 @@ public:
     void debug_session_take(const std::vector<std::string>& lines);
     std::vector<u64> debug_break_lines(u64 doc, const Editor& ed);  // (the file's breakpoints' lines, from 0: the scroll bar's marks)
     void debug_start();
-    void debug_matlab(const BuildTask& rc);  // (a MATLAB run configuration: MATLAB's debugger, in a terminal)
+    void debug_matlab(const BuildTask& rc);  // (a MATLAB run configuration: MATLAB's debugger, through blit --matlab-dap)
     // A session's start (appdebug.cpp): the debugger started, then told to
     // launch, to attach to a process, or to open a core file.
     bool debug_open(const std::string& near, const std::string& dir, bool python, const std::string& adapter = {});
@@ -175,6 +178,19 @@ public:
     void debug_board_begin(const BuildTask& c, const BoardDebug& plan, const std::string& elf, bool attach);
     std::string debug_board_name() const;  // the run configuration a board session under way debugs ("" none)
     bool debug_board_stopped(const json::Value& body);  // a board's stop: passed over on the way to main (true)
+    // Python and native together (debug_mixed_start): the native side's own
+    // stops passed over (true), the other side's stack asked for at a stop,
+    // py-spy's dump taken in.
+    bool debug_mix_stopped(const json::Value& body);
+    void debug_mix_ask();
+    void debug_mix_sync();
+    void debug_mix_snap();
+    // The signals tab, read and filled; what was changed in it given to a
+    // session as it starts; a sanitizer's report functions as breakpoints.
+    void debug_signals_read();
+    void debug_signals_fill();
+    void debug_signals_apply();
+    bool debug_sanitized();
     // A board's stop at a fault (fault.hpp): read, named, reported.
     struct DebugVar {  // a member of a reference, as the debugger gives it (debug_variables)
         std::string name, value, type;
@@ -212,8 +228,13 @@ public:
     void debug_live_take();                  // (the poller's reads taken in)
     void debug_live_start(const BoardStreams& s);
     void debug_live_spans();
+    void debug_live_sampled(const std::vector<std::pair<u64, std::map<u64, std::string>>>& samples);
     bool debug_live_key(const SDL_KeyboardEvent& k);
     std::string debug_live_dump();  // (the tests: the tab's lines)
+    void debug_live_plot();            // "Plot the live watch" (or stop plotting it)
+    void debug_live_trigger();         // "Set the live watch's trigger..."
+    void debug_live_rearm();           // (a single capture's: armed again)
+    std::string debug_live_scope_dump();  // (the tests: the plot's state)
     // A board's memory read while its session is stopped (the flash read back: appfwimage.cpp):
     // `then` given the bytes, and how many of them were read before one could not be.
     bool debug_board_stopped() const;
@@ -244,6 +265,19 @@ public:
     void debug_py_attach(i64 pid);
     void debug_py_child(const std::string& args);
     void debug_native_too();
+    // Python and native together: the Python program under debugpy and the
+    // native debugger attached to its process, one call stack of the two
+    // (the Python frames where the interpreter's frames run them, between
+    // the C and C++ frames), the keys going to whichever side has stopped.
+    void debug_mixed_start();
+    std::string debug_mixed_dump();  // (the tests: that stack, inner first)
+    // The debugger's signals (gdb's `info signals`, lldb's `process handle`)
+    // in a tab: each stops the program, is said, is passed to it or not.
+    void debug_signals_open();
+    bool debug_signals_key(const SDL_KeyboardEvent& k);
+    std::string debug_signals_dump();
+    void debug_freeze_toggle();    // the other threads held while the one shown steps or goes on
+    void debug_sanitizer_toggle(); // a stop at a sanitizer's report (ASan, UBSan, TSan), before the program goes on or dies
     void debug_core(const std::string& program, const std::string& core);
     void debug_rr_record();  // "Record the program with rr" (Linux): in a terminal tab, into blit's cache
     void debug_rr_pick();    // "Replay an rr recording…": the cache's, the newest first
@@ -266,6 +300,9 @@ public:
     void debug_lanes_ask();
     void debug_vregs_open();  // "Show the GPU's vector registers"
     void debug_vregs_fill();
+    void debug_lanevals_open();  // "Show a value in each GPU lane…"
+    void debug_lanevals_fill();
+    void debug_lanevals_ask(u64 gen, size_t row, size_t expr);
     void debug_disp_open();   // "Show the GPU's dispatches"
     void debug_pause_overdue();
     void debug_toggle_hip_errors();
@@ -316,7 +353,9 @@ public:
     std::string debug_dump();
     std::string debug_breaks_dump();
     std::string debug_inline_dump();  // (the notes after the lines of the first view, as last drawn)
+    std::string debug_changed_dump();  // (the variables and watches changed since the stop before, and the values in the code drawn so)
     std::string debug_rows_dump(const std::string& from, u32 n);  // (the Debug tab's rows from a heading, as last drawn)
+    std::string debug_rows_text() const;  // the Debug tab's rows as last drawn, a line each (threads, the stack, variables, watches)
     bool debug_pick(const std::string& section, u32 n, const std::string& name = {});
     // The exceptions the debugger stops at (its filters, chosen in the Debug
     // tab), what it says of the one it stopped at; and the debug console, a

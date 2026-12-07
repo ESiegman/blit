@@ -1,5 +1,5 @@
 // Benchmark results in the table view (benchres.hpp): a run kept beside the
-// project (.blit/bench/, named by when, the commit and whether the tree
+// project (project_state's bench/, named by when, the commit and whether the tree
 // was dirty, with the machine's power state then: on a Mac whether it ran
 // on battery and in Low Power Mode, on Linux the CPU's governor and the
 // platform profile), and two compared: each benchmark's base, new and
@@ -95,7 +95,7 @@ std::string App::bench_power() {
 }
 
 // "Keep the benchmark results…": a results file (the one in front, else one
-// asked for) copied into .blit/bench/, with the commit, whether the tree was
+// asked for) copied into the project's bench/, with the commit, whether the tree was
 // dirty, the file it came from and the power state now beside it.
 void App::bench_keep() {
     std::string path = pane_->doc ? full_path(pane_->doc->ed.path) : std::string();
@@ -119,7 +119,7 @@ void App::bench_keep_text(const std::string& from, const std::string& text, bool
     std::string why;
     if (!bench_read(text, &runs, &names, &why)) return notify(from + ": " + why, 1);
     const std::string* root = panel_root();
-    const std::string dir = (root ? *root : default_workdir()) + "/.blit/bench";
+    const std::string dir = project_state(root ? *root : default_workdir(), "bench");
     std::string err;
     if (!fs_mkdirs(dir, &err)) return notify("Could not make " + dir + ": " + err, 1);
     std::string commit, dirty;
@@ -220,7 +220,7 @@ void App::bench_task_ended(u64 term, const std::string& dir, const std::string& 
 // two sides); their comparison in the table view.
 void App::bench_compare_pick() {
     const std::string* root = panel_root();
-    const std::string dir = (root ? *root : default_workdir()) + "/.blit/bench";
+    const std::string dir = project_state(root ? *root : default_workdir(), "bench");
     std::vector<std::string> kept;
     for (const FsEntry& e : fs_list(dir))
         if (!e.dir && (e.name.ends_with(".json") || e.name.ends_with(".jsonl"))) kept.push_back(dir + "/" + e.name);

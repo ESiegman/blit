@@ -76,9 +76,14 @@ def test_the_list_and_a_run(t):
     t.check(
         "the board's tool's actions, and the STM32's own",
         run(t, p, OPEN + ";finddump")[-1],
-        "pick [] (Not listed, as it cannot be undone: Set read-out protection to level 2 (\"actions\": {\"irreversible\": true} on blinky's board in .blit/run.json lists it)) 5 : "
-        ">Show the option bytes (STM32CubeProgrammer) Remove read-out protection, level 1 to 0 (the flash is erased) Erase the chip (probe-rs erase) Recover a locked chip (probe-rs erase --allow-erase-all) Reset the board (probe-rs reset)",
+        "pick [] (Not listed, as it cannot be undone: Set read-out protection to level 2 (\"actions\": {\"irreversible\": true} on blinky's board in .blit/run.json lists it)) 6 : "
+        ">Show the option bytes (STM32CubeProgrammer) Remove read-out protection, level 1 to 0 (the flash is erased) Erase the chip (probe-rs erase) Recover a locked chip (probe-rs erase --allow-erase-all) Reset the board (probe-rs reset) "
+        "Mass-erase a chip that will not connect, connecting under reset (probe-rs erase --allow-erase-all --connect-under-reset: everything in its flash goes)",
     )
+    t.check("mass erase: the warning, the safe answer first, the command under", run(t, p, OPEN + ";text:Mass-erase;key:Return;finddump")[-1],
+            "pick [] (Runs: probe-rs erase --chip STM32F103C8 --probe 0483:374b:066D --allow-erase-all --connect-under-reset) 2 : >Don't Erase all of it")
+    run(t, p, OPEN + ";text:Mass-erase;key:Return;key:Down;key:Return;buildwait")
+    t.check("mass erase: run under reset", logged(t), ["probe-rs erase --chip STM32F103C8 --probe 0483:374b:066D --allow-erase-all --connect-under-reset"])
     t.check("erase: asked first, the safe answer first and the command under", run(t, p, OPEN + ";text:Erase the chip;key:Return;finddump")[-1],
             "pick [] (Runs: probe-rs erase --chip STM32F103C8 --probe 0483:374b:066D) 2 : >Don't Erase it")
     run(t, p, OPEN + ";text:Erase the chip;key:Return;key:Return;frame")

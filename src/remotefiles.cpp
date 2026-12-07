@@ -200,10 +200,11 @@ RemoteFiles::RemoteFiles() : impl_(std::make_unique<Impl>()) {
             Saved d{s.doc, s.path, s.point, false, {}, 0, std::move(s.was)};
             std::string there;
             RemoteStat st;
-            if (const std::shared_ptr<Remote> r = connection(s.path, &there, stop); !r) d.error = remote_error(s.path);
+            if (const std::shared_ptr<Remote> r = connection(s.path, &there, stop); !r) d.error = remote_error(s.path), d.offline = true;
             else if (s.known && r->stat(there, &st) && st.kind == 1 && st.modified_ns != s.known && st.modified_ns != written[s.path])
                 d.moved = true, d.modified = st.modified_ns;  // (asked about first)
             else if ((d.ok = r->write(there, std::move(s.text), &d.error, &d.modified))) written[s.path] = d.modified;
+            else if (r->state() != Remote::kReady) d.offline = true;  // (the connection went as it was written)
             {
                 std::lock_guard lock(u->mu);
                 u->saved.push_back(std::move(d));

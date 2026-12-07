@@ -409,11 +409,13 @@ target_link_libraries(blit_lsp PUBLIC blit_core)
 # The editor. Shaders are compiled offline by shaders/build.sh and the results
 # are checked in under shaders/gen, so this needs no shader tools.
 add_executable(blit src/main.cpp src/app.cpp src/appstudio.cpp src/apptargets.cpp src/appleader.cpp
-    src/appright.cpp src/appplugin.cpp src/uipaint.cpp src/applsp.cpp src/apppanel.cpp src/apptabs.cpp src/appsplit.cpp src/appgit.cpp src/apparchive.cpp src/gitpanel.cpp src/appvim.cpp src/appshape.cpp src/appedit.cpp src/apptest.cpp src/folds.cpp src/snippet.cpp src/appsnippet.cpp src/appfx.cpp src/appfind.cpp src/appstatus.cpp src/appstart.cpp src/appsession.cpp src/appremote.cpp src/remotefiles.cpp src/appprofile.cpp src/appterm.cpp src/termtabs.cpp src/shellint.cpp src/apppython.cpp src/appcommands.cpp src/appdebug.cpp src/debugger.cpp src/svd.cpp src/corereg.cpp src/xmltree.cpp src/appbuild.cpp src/builds.cpp src/appmarkdown.cpp src/appdocs.cpp src/applibrary.cpp src/apppacks.cpp src/packs.cpp src/appplots.cpp src/projenv.cpp src/pathmap.cpp src/appcmake.cpp src/cmakeproj.cpp src/editorconfig.cpp src/appeditorconfig.cpp src/vscode.cpp src/trust.cpp src/htmldoc.cpp src/appdevdocs.cpp src/appasm.cpp src/appclang.cpp src/appcxxtools.cpp src/asm.cpp src/appcpp.cpp src/appnotebook.cpp src/notebook.cpp src/nbview.cpp src/kernel.cpp src/texdata.cpp src/inspect.cpp src/doclib.cpp src/apppeek.cpp src/apphistory.cpp src/wrap.cpp src/appwrap.cpp src/apppr.cpp src/appissues.cpp src/appci.cpp src/appresults.cpp src/appfocus.cpp src/appsettings.cpp src/appupdate.cpp src/appcontainer.cpp src/watch.cpp src/appminimap.cpp src/appspell.cpp src/spell.cpp src/appimage.cpp src/imagetabs.cpp src/picturestore.cpp src/apppdf.cpp src/pdftabs.cpp src/apptable.cpp src/appbenchres.cpp src/benchres.cpp src/appreport.cpp src/report.cpp src/tabletabs.cpp src/table.cpp src/remotetable.cpp src/kerneltable.cpp src/pyimports.cpp src/tfevents.cpp src/slurm.cpp src/appslurm.cpp src/dired.cpp src/appdired.cpp src/sql.cpp src/compute.cpp src/memchart.cpp src/profread.cpp src/appinstance.cpp src/instance.cpp src/loginpath.cpp src/look.cpp src/build.cpp src/engine.cpp src/filelist.cpp src/apphdl.cpp src/apphdlwave.cpp src/appschematic.cpp src/appsize.cpp src/appfwimage.cpp src/appppk2.cpp src/appkconfig.cpp src/appioc.cpp src/appstack.cpp src/appactions.cpp src/apprtos.cpp src/hdlindex.cpp src/netlist.cpp src/schematic.cpp src/fsm.cpp src/install.cpp src/appinstall.cpp src/tests.cpp src/fsio.cpp src/project.cpp src/libraries.cpp src/markdown.cpp src/dap.cpp src/applua.cpp src/luaapi.cpp src/git.cpp src/tree.cpp src/render.cpp src/raster.cpp src/diagram.cpp src/chart.cpp src/flowchart.cpp src/classdiagram.cpp src/sequence.cpp src/pie.cpp src/gantt.cpp src/mindmap.cpp src/isa.cpp src/gpuwaves.cpp src/gpusample.cpp src/hipify.cpp src/appgpu.cpp src/apptrace.cpp src/traceview.cpp src/traceindex.cpp src/tracereaders.cpp src/tracerocpd.cpp src/traceperfetto.cpp src/appisa.cpp src/wavedrom.cpp src/appundo.cpp src/appclip.cpp src/appnumber.cpp src/appencoding.cpp src/apphex.cpp src/appscratch.cpp)
+    src/appright.cpp src/appplugin.cpp src/uipaint.cpp src/applsp.cpp src/apppanel.cpp src/apptabs.cpp src/appsplit.cpp src/appgit.cpp src/appgitmore.cpp src/apparchive.cpp src/gitpanel.cpp src/appvim.cpp src/appshape.cpp src/appedit.cpp src/apptest.cpp src/folds.cpp src/snippet.cpp src/appsnippet.cpp src/appfx.cpp src/appfind.cpp src/appstatus.cpp src/appstart.cpp src/appsession.cpp src/appremote.cpp src/appremotemore.cpp src/secret.cpp src/remotefiles.cpp src/appprofile.cpp src/appterm.cpp src/termtabs.cpp src/shellint.cpp src/apppython.cpp src/appcommands.cpp src/appdebug.cpp src/debugger.cpp src/svd.cpp src/corereg.cpp src/xmltree.cpp src/appbuild.cpp src/builds.cpp src/appmarkdown.cpp src/appdocs.cpp src/applibrary.cpp src/apppacks.cpp src/packs.cpp src/appplots.cpp src/projenv.cpp src/pathmap.cpp src/appcmake.cpp src/cmakeproj.cpp src/editorconfig.cpp src/appeditorconfig.cpp src/vscode.cpp src/trust.cpp src/htmldoc.cpp src/appdevdocs.cpp src/appasm.cpp src/appclang.cpp src/appcxxtools.cpp src/asm.cpp src/appcpp.cpp src/appnotebook.cpp src/notebook.cpp src/nbview.cpp src/kernel.cpp src/texdata.cpp src/inspect.cpp src/doclib.cpp src/apppeek.cpp src/apphistory.cpp src/wrap.cpp src/appwrap.cpp src/apppr.cpp src/appissues.cpp src/appci.cpp src/appresults.cpp src/appfocus.cpp src/appsettings.cpp src/appupdate.cpp src/appcontainer.cpp src/watch.cpp src/appminimap.cpp src/appspell.cpp src/spell.cpp src/appimage.cpp src/imagetabs.cpp src/picturestore.cpp src/apppdf.cpp src/pdftabs.cpp src/apptable.cpp src/appbenchres.cpp src/benchres.cpp src/appreport.cpp src/report.cpp src/tabletabs.cpp src/table.cpp src/remotetable.cpp src/kerneltable.cpp src/pyimports.cpp src/tfevents.cpp src/slurm.cpp src/appslurm.cpp src/dired.cpp src/appdired.cpp src/sql.cpp src/compute.cpp src/memchart.cpp src/profread.cpp src/appinstance.cpp src/instance.cpp src/loginpath.cpp src/look.cpp src/build.cpp src/engine.cpp src/filelist.cpp src/apphdl.cpp src/apphdlwave.cpp src/appschematic.cpp src/appsize.cpp src/appfwimage.cpp src/appppk2.cpp src/appkconfig.cpp src/appioc.cpp src/appstack.cpp src/appactions.cpp src/apprtos.cpp src/hdlindex.cpp src/netlist.cpp src/schematic.cpp src/fsm.cpp src/install.cpp src/appinstall.cpp src/tests.cpp src/fsio.cpp src/project.cpp src/libraries.cpp src/markdown.cpp src/dap.cpp src/applua.cpp src/luaapi.cpp src/git.cpp src/tree.cpp src/render.cpp src/raster.cpp src/diagram.cpp src/chart.cpp src/flowchart.cpp src/classdiagram.cpp src/sequence.cpp src/pie.cpp src/gantt.cpp src/mindmap.cpp src/isa.cpp src/gpuwaves.cpp src/gpusample.cpp src/hipify.cpp src/appgpu.cpp src/apptrace.cpp src/traceview.cpp src/traceindex.cpp src/tracereaders.cpp src/tracerocpd.cpp src/traceperfetto.cpp src/appisa.cpp src/gpukit.cpp src/appgpukit.cpp src/wavedrom.cpp src/appundo.cpp src/appclip.cpp src/appnumber.cpp src/appencoding.cpp src/apphex.cpp src/appscratch.cpp src/apppytools.cpp)
 # The Vulkan spec's statements of the validation layers' VUIDs.
 # MATLAB's files (milestone 25): live scripts as their script, .mat files as tables.
-target_sources(blit PRIVATE src/appmatlab.cpp src/mlx.cpp src/matfile.cpp)
+target_sources(blit PRIVATE src/appmatlab.cpp src/appmatlabui.cpp src/matlabdap.cpp src/matlabsession.cpp src/mlx.cpp src/matfile.cpp)
 target_sources(blit PRIVATE src/appvalidusage.cpp)
+# Living on a desktop: saving as root, the environment report, the system's settings.
+target_sources(blit PRIVATE src/appdesktop.cpp)
 # The system's notifications (a task that ended behind another window).
 target_sources(blit PRIVATE src/notify.cpp)
 # What blit says about itself: the keys' conflicts, its own state, what it
@@ -429,6 +431,11 @@ target_sources(blit PRIVATE src/appnav.cpp)
 # A port on another machine is opened there by blit's agent, run as a pump
 # (src/pump.cpp: built into both).
 target_sources(blit PRIVATE src/serial.cpp src/streamtab.cpp src/serialtab.cpp src/appserial.cpp src/pump.cpp)
+# Embedded checks and decoders: serial frames, an STM32H7's DMA buffers, udev
+# rules, clock trees, GPIO pins (embcheck.cpp), and their commands (appemb.cpp).
+target_sources(blit PRIVATE src/appemb.cpp src/embcheck.cpp)
+# FPGA work: expressions over a design's names (a wave search, parameters' values).
+target_sources(blit PRIVATE src/hdlexpr.cpp src/apphdlcheck.cpp src/vivadomsgs.cpp src/appfpgamsg.cpp src/appfpgagen.cpp)
 # The loopback socket module (a tool's TCP port here, connected to again as
 # it comes and goes, or listened on), and a board's RTT channels,
 # semihosting output and defmt logs as tabs of the serial tab's kind.
@@ -461,6 +468,10 @@ target_sources(blit PRIVATE src/fpgaresults.cpp src/appfpgaresults.cpp)
 target_sources(blit PRIVATE src/tclsession.cpp src/apptcl.cpp src/timingpaths.cpp src/apptiming.cpp src/pins.cpp src/apppins.cpp src/formal.cpp src/ila.cpp src/appila.cpp)
 # The workbench (milestone 24): data files read natively or through engines
 # (NumPy, Parquet, spreadsheets, HDF5) into the table view.
+# SystemVerilog verification (appsv.cpp): simulation configurations,
+# regressions, logs and assertions, functional coverage, UVM's structure,
+# constraints, register maps, X traced back through the drivers.
+target_sources(blit PRIVATE src/appsv.cpp src/svconfig.cpp src/svregress.cpp src/svlog.cpp src/svcov.cpp src/svuvm.cpp src/svreg.cpp src/svxtrace.cpp)
 target_sources(blit PRIVATE src/datafile.cpp src/appsql.cpp src/appjson.cpp src/applog.cpp src/appcontainers.cpp src/appworkbench.cpp src/appmachine.cpp src/apphexdiff.cpp src/hexdiff.cpp src/appdocsets.cpp)
 set_source_files_properties(src/wavetile.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off;-fno-lto")
 # The diagrams' pictures (raster.cpp, diagram.cpp and the kinds' files) are the
@@ -572,7 +583,7 @@ if(BLIT_DEV)
   target_include_directories(blit_exr_fixture SYSTEM PRIVATE third_party/openexr/external/OpenJPH/src/core/openjph)
   add_dependencies(blit blit_exr_fixture)
   # The ISA tab's readers (src/isa.hpp), against llvm-objdump's, clang's and rocprofv3's outputs (tests/drive/isa.py).
-  add_executable(blit_isa_test tests/isa_test.cpp src/isa.cpp src/asm.cpp src/gpuwaves.cpp src/gpusample.cpp)
+  add_executable(blit_isa_test tests/isa_test.cpp src/isa.cpp src/asm.cpp src/gpuwaves.cpp src/gpusample.cpp src/gpukit.cpp src/match.cpp)
   target_link_libraries(blit_isa_test PRIVATE blit_lsp)
   add_executable(blit_trace_test tests/trace_test.cpp src/traceindex.cpp src/tracereaders.cpp src/traceperfetto.cpp src/traceview.cpp)
   target_link_libraries(blit_trace_test PRIVATE blit_lsp blit_core)
@@ -605,11 +616,17 @@ if(BLIT_DEV)
   add_executable(blit_rtos_test tests/rtos_test.cpp)
   target_link_libraries(blit_rtos_test PRIVATE blit_core)
   add_test(NAME rtos COMMAND blit_rtos_test)
+  add_executable(blit_emb_test tests/emb_test.cpp src/embcheck.cpp)
+  target_link_libraries(blit_emb_test PRIVATE blit_core blit_lsp)
+  add_test(NAME emb COMMAND blit_emb_test)
   add_test(NAME ioc COMMAND blit_ioc_test ${CMAKE_SOURCE_DIR}/tests/stm32)
   # C and C++ text: types shortened, candidates, fix-its, layouts, macros, CMake's cache and genexes (src/cxxtext.hpp).
   add_executable(blit_cxxtext_test tests/cxxtext_test.cpp)
   target_link_libraries(blit_cxxtext_test PRIVATE blit_core)
   add_test(NAME cxxtext COMMAND blit_cxxtext_test)
+  add_executable(blit_sv_test tests/sv_test.cpp src/svconfig.cpp src/svregress.cpp src/svlog.cpp src/svcov.cpp src/svuvm.cpp src/svreg.cpp src/svxtrace.cpp src/filelist.cpp src/hdlindex.cpp src/hdlexpr.cpp src/xmltree.cpp)
+  target_link_libraries(blit_sv_test PRIVATE blit_lsp)
+  add_test(NAME svparse COMMAND blit_sv_test)
 
   enable_testing()
   add_test(NAME fuzz COMMAND blit_fuzz 100 600)
@@ -646,6 +663,7 @@ if(BLIT_DEV)
     # C and C++ around the build: one file compiled, the compiler's output read closely, macros, layouts, includes, CMake, Conan and vcpkg, ELF files.
     blit_drive_test(cxx)
     blit_drive_test(look)
+    blit_drive_test(desktop)
     # The file tree and the disk: watched, rows chosen, trashed, dragged into folders.
     blit_drive_test(tree)
     # A folder as text: edited, and saving it does what the edit asks (here and through an agent).
@@ -735,6 +753,8 @@ if(BLIT_DEV)
     blit_drive_test(wavetab)
     # Simulation runs: Verilator, Icarus and SymbiYosys tasks opening the dump they wrote; the last run's waves on gW.
     blit_drive_test(simrun)
+    # SystemVerilog verification: simulation configurations, regressions, logs, assertions, coverage, UVM, constraints, register maps, X traced back (stand-in simulators).
+    blit_drive_test(sv)
     # The ELF reader and address to source against addr2line (tests/drive/elf.py),
     # and crash dumps in a run's output decoded in place (tests/drive/crash.py).
     blit_drive_test(elf)

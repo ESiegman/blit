@@ -120,3 +120,167 @@ def test_generate(t):
     got = re.sub(r"generate-\d+\.txt", "generate-N.txt", re.sub(r"in [0-9.]* s\]", "in T]", got))
     t.check("g: CubeMX in script mode, the project loaded and generated", got, "|STM32CubeMX -q (generate-N.txt)|config load ~/blinky/blinky.ioc|project generate|exit|[done in T]")
 
+
+
+MAIN_C = """#include "main.h"
+int generated_here;
+/* USER CODE BEGIN 0 */
+int mine;
+int mine_too;
+/* USER CODE END 0 */
+/* USER CODE BEGIN 1 */
+/* USER CODE END 1 */
+int main(void) { return 0; }
+"""
+
+# CubeMX standing in: the script's .ioc's folder given a main.c as it would
+# generate it (its line outside the blocks changed).
+FAKE_GENERATE = """#!/bin/sh
+ioc=$(sed -n 's/^config load //p' "$2")
+dir=$(dirname "$ioc")
+sed 's/generated_here/generated_now/' "$dir/Core/Src/main.c" > "$dir/main.tmp" && mv "$dir/main.tmp" "$dir/Core/Src/main.c"
+echo "CubeMX generated $(basename "$ioc")"
+"""
+
+
+def test_user_code_blocks_and_preview(t):
+    # A file CubeMX generates: its USER CODE blocks' lines (inside BEGIN and
+    # END) known; an edit outside them warned of, once; one inside, not.
+    # The preview: generated from a copy of the .ioc in a folder of its own,
+    # then compared with the project's (what would change shown, nothing changed).
+    p = setup(t)
+    t.write("blinky/Core/Src/main.c", MAIN_C)
+    main = p + "/Core/Src/main.c"
+    t.check("the blocks' lines", last(t, p, "open:%s;embdump:blocks" % main), "emb: 4-5 8-7 ")
+    said = "blit: main.c is CubeMX's: what is outside its USER CODE BEGIN and END lines goes when it generates the code again (\"Preview CubeMX's generation\" shows what would change)"
+    got = run(t, p, "open:%s;wait:30;vim:4Gix<Esc>;wait:30;frame" % main)
+    t.check("an edit inside a block: nothing said", [l for l in got if "CubeMX's" in l], [])
+    got = run(t, p, "open:%s;wait:30;vim:4Gix<Esc>;wait:30;vim:2Gix<Esc>;wait:30;frame;vim:9Gix<Esc>;wait:30;frame" % main)
+    t.check("an edit outside the blocks warned of, once", [l for l in got if "CubeMX's" in l], [said])
+    t.write("bin/cubemx", FAKE_GENERATE, 0o755)
+    t.env["BLIT_CUBEMX"] = t.path("bin/cubemx")
+    got = last(t, p, "command:Preview CubeMX's generation;buildwait;builddump:text")
+    import re
+
+    got = re.sub(r"preview-\d+", "preview-N", got.replace(t.path("").rstrip("/"), "~"))
+    got = re.sub(r"\t[^|]*", "", got)
+    t.check("the preview: what generating would change", "|".join(l for l in got.split("|") if l.startswith(("-int", "+int", "CubeMX", "Generated"))),
+            "CubeMX generated blinky.ioc|-int generated_here;|+int generated_now;|Generated into ~/cache/cubemx/preview-N/blinky: what differs is above")
+    with open(main) as f:
+        t.check("(the project's file as it was)", f.read(), MAIN_C)
+
+
+LD = """/* STM32H743's, cut down */
+ENTRY(Reset_Handler)
+_estack = ORIGIN(RAM_D1) + LENGTH(RAM_D1);
+MEMORY
+{
+  FLASH   (rx)  : ORIGIN = 0x08000000, LENGTH = 2048K
+  RAM_D1  (xrw) : ORIGIN = 0x24000000, LENGTH = 512K
+}
+SECTIONS
+{
+  .text : { *(.text*) } >FLASH
+  .data : { *(.data*) } >RAM_D1 AT> FLASH
+}
+"""
+
+MAP = """Memory Configuration
+
+Name             Origin             Length             Attributes
+FLASH            0x08000000         0x00200000         xr
+RAM_D1           0x24000000         0x00080000         xrw
+*default*        0x00000000         0xffffffff
+
+Linker script and memory map
+
+.text           0x08000000     0x1000
+ .text          0x08000000     0x1000 build/main.o
+.data           0x24000000      0x200 load address 0x08001000
+ .data          0x24000000      0x200 build/main.o
+"""
+
+
+def test_a_linker_script(t):
+    # A GNU ld script: its regions and sections as the outline; gd from a
+    # region's name to its line in MEMORY; the hover over a region, its
+    # origin, length and use by the newest map, and the sections in it.
+    p = setup(t)
+    t.write("blinky/STM32H743ZITX_FLASH.ld", LD)
+    t.write("blinky/build/blinky.map", MAP)
+    ld = p + "/STM32H743ZITX_FLASH.ld"
+    t.check("gd on RAM_D1 in ORIGIN(RAM_D1): its line in MEMORY", last(t, p, "open:%s;vim:3G18|;vim:gd;caretdump" % ld), "*7:3")
+    t.check("the hover over a region", last(t, p, "open:%s;vim:7G3|;embdump:hover" % ld),
+            "emb: RAM_D1 (xrw): a memory region | origin 0x24000000, length 512.0 KB, to 0x24080000 | used 512 B of 512.0 KB (0.1%) by the newest map; 511.5 KB free | sections: .data")
+    t.check("over a section", last(t, p, "open:%s;vim:12G4|;embdump:hover" % ld), "emb: .data: an output section | placed in RAM_D1, loaded from FLASH (copied at start)")
+    t.check("over a symbol", last(t, p, "open:%s;vim:3G2|;embdump:hover" % ld), "emb: _estack = ORIGIN(RAM_D1) + LENGTH(RAM_D1) | a symbol the script defines (line 3)")
+    t.check("completion: its own names first, then ld's words", last(t, p, "open:%s;vim:Go;text:  .bss : { } >RA;key:ctrl+space;frame;compdump" % ld).split(" | ")[0],
+            "RAM_D1  region 0x24000000, 512K")
+    t.check("the outline: MEMORY and SECTIONS, each's names", last(t, p, "open:%s;command:Show the file's outline;frame;finddump" % ld),
+            "pick [] 6 : >MEMORY   FLASH  0x08000000, 2048K   RAM_D1  0x24000000, 512K SECTIONS   .text  > FLASH   .data  > RAM_D1 AT> FLASH")
+
+
+def tiny_elf(path, symbols):
+    """An ARM ELF with only a symbol table: each (name, address, size) a
+    global object in a .bss section (what the DMA check reads from it)."""
+    import struct
+
+    strtab = b"\0"
+    syms = struct.pack("<IIIBBH", 0, 0, 0, 0, 0, 0)
+    for name, addr, size in symbols:
+        syms += struct.pack("<IIIBBH", len(strtab), addr, size, 0x11, 0, 4)
+        strtab += name.encode() + b"\0"
+    shstr = b"\0.symtab\0.strtab\0.shstrtab\0.bss\0"
+    body = syms + strtab + shstr
+    off_sym, off_str, off_shstr = 52, 52 + len(syms), 52 + len(syms) + len(strtab)
+    shoff = 52 + len(body)
+    shoff += (4 - shoff % 4) % 4
+    head = b"\x7fELF\x01\x01\x01" + b"\0" * 9 + struct.pack("<HHIIIIIHHHHHH", 2, 40, 1, 0, 0, shoff, 0x05000200, 52, 32, 0, 40, 5, 3)
+    sh = b"\0" * 40
+    sh += struct.pack("<IIIIIIIIII", 1, 2, 0, 0, off_sym, len(syms), 2, 1, 4, 16)
+    sh += struct.pack("<IIIIIIIIII", 9, 3, 0, 0, off_str, len(strtab), 0, 0, 1, 0)
+    sh += struct.pack("<IIIIIIIIII", 17, 3, 0, 0, off_shstr, len(shstr), 0, 0, 1, 0)
+    sh += struct.pack("<IIIIIIIIII", 27, 8, 3, 0x20000000, shoff, 0x20000000, 0, 0, 32, 0)
+    data = head + body
+    data += b"\0" * (shoff - len(data)) + sh
+    with open(path, "wb") as f:
+        f.write(data)
+
+
+DMA_C = """#include "main.h"
+static uint8_t rx[64];
+uint8_t tx[64] __attribute__((aligned(32)));
+void go(void) {
+  SCB_EnableDCache();
+  huart3.Instance = USART3;
+  hlpuart1.Instance = LPUART1;
+  HAL_UART_Receive_DMA(&huart3, rx, sizeof rx);
+  HAL_UART_Transmit_DMA(&hlpuart1, tx, 64);
+  SCB_CleanDCache_by_Addr((uint32_t *)tx, 64);
+}
+"""
+
+
+def test_dma_buffers_and_clocks(t):
+    # "Check the DMA buffers, caches and MPU": the buffers the HAL's DMA
+    # calls name, found in the newest ELF, checked against an H7's RAMs (rx
+    # in DTCM, which DMA1 and DMA2 cannot reach; tx in AXI SRAM, which
+    # LPUART1's BDMA cannot), and the problems in the Problems tab. The clock
+    # tree from the .ioc's RCC settings, with no board to read RCC from; the
+    # GPIO pins want a stopped board.
+    p = setup(t)
+    t.write("blinky/Core/Src/dma.c", DMA_C)
+    os.makedirs(t.path("blinky/build"), exist_ok=True)
+    tiny_elf(t.path("blinky/build/blinky.elf"), [("rx", 0x20000100, 64), ("tx", 0x24000000, 64)])
+    got = last(t, p, "command:Check the DMA buffers, caches and MPU (STM32H7);embwait:dma=problem;embdump:dma")
+    t.check("the problems, each with its line", [l.split(":")[0] + ":" + l.split(":")[1].split(" ")[0] for l in got.split(" | ")[1:]], ["dma.c:8", "dma.c:9"])
+    t.check("rx in DTCM; tx where LPUART1's BDMA does not reach", [l.split(" is used")[0].split(" ", 1)[1] for l in got.split(" | ")[1:]],
+            ["rx (0x20000100, 64 bytes, in DTCM)", "tx (0x24000000, 64 bytes, in AXI SRAM)"])
+    got = run(t, p, "command:Check the DMA buffers, caches and MPU (STM32H7);embwait:dma=problem;frame;problemsdump")
+    t.check("in the Problems tab", any("rx (0x20000100" in l for l in got), True)
+    got = last(t, p, "command:Show the clock tree;frame;embdump:clock")
+    t.check("the clock tree from the .ioc", got.split("|"),
+            ["emb: CubeMX's settings (blinky.ioc)", "  HSE 8 MHz (the crystal or clock in, HSE_VALUE)", "  HSI 8 MHz", "  PLL from HSE  \u00d79 \u2192 72 MHz", "  SYSCLK 72 MHz (from PLL)",
+             "    \u2514 AHB (HCLK) \u2192 72 MHz", "      \u2514 APB2 \u2192 72 MHz", "      \u2514 APB1 /2 \u2192 36 MHz  (APB1CLKDivider)",
+             "RCC's registers are read at each stop of an STM32H7 board's session"])
+    t.check("the GPIO pins: a stopped board wanted", last(t, p, "command:Show the GPIO pins;frame;embdump:gpio"), "emb: GPIO|No board is stopped: the pins are read at each stop (F5 starts a session)")

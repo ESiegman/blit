@@ -54,6 +54,7 @@ enum class Wake : Sint32 {
     kPlots = 94,        // a picture has come to the Plots tab's folder
     kProjectEnv = 95,   // a project's environment has been asked (projenv.hpp), or waited for long enough
     kHdl = 92,          // another machine's Verilog design (its file list and sources) has been read
+    kHdlLint = 173,     // a Verilog source's lint (Verilator's, verible's) has ended (apphdlcheck.cpp)
     kJobs = 96,         // a batch job has been submitted, or the queue looked at (appslurm.cpp)
     kBench = 99,        // a benchmark's timer
     kShell = 131,       // a command run from Vim's command line (:!, the ! operator) has ended
@@ -70,6 +71,7 @@ enum class Wake : Sint32 {
     kMenu = 143,        // an item of the menu bar has been clicked (appcommands.cpp)
     kLab = 144,         // the targets in the project's folder found, or the USB devices listed (apptargets.cpp)
     kUpdate = 145,      // an hour has passed: time to look for a newer release again, if a day has (appupdate.cpp)
+    kDesktop = 232,     // a file has been saved as root (or not), a system dialog answered (appdesktop.cpp)
     kCpp = 230,         // a C or C++ tool's results read on a worker (appcpp.cpp): remarks, test lists, ...
 };
 

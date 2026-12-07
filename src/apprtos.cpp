@@ -4,7 +4,8 @@
 // walk is run over memory read through the session (readMemory), again
 // for what each pass found it wanted, until it wants nothing more. Enter
 // goes from a task to what it waits on, from a mutex to its holder; r
-// reads it all again.
+// reads it all again. Zephyr's and ThreadX's threads are read the same
+// way, and FreeRTOS's heap with its tasks.
 #include <algorithm>
 
 #include "app.hpp"
@@ -68,7 +69,7 @@ void App::rtos_read() {
             // (It ran, and the kernel's structures were not there: a firmware
             // with no FreeRTOS, or one built without debug information. Its
             // first line alone, "P 4", the size of a pointer, says nothing.)
-            u.why = ok ? std::string("This firmware has no FreeRTOS kernel that gdb can see (no pxCurrentTCB, or its types built without -g)")
+            u.why = ok ? std::string("This firmware has no FreeRTOS, Zephyr or ThreadX kernel that gdb can see (or its types were built without -g)")
                        : "gdb gave no layout of the kernel's structures" + (out.empty() ? std::string() : ": " + out.substr(0, nl));
             u.reading = false, u.read_once = true;
             return rtos_fill(-1);
@@ -80,7 +81,7 @@ void App::rtos_read() {
 // One pass of the walk; what it wanted read, and another pass once it is.
 void App::rtos_round() {
     RtosUi& ui = *rtosui_;
-    freertos_walk(ui.layout, ui.memory, &ui.view);
+    rtos_walk(ui.layout, ui.memory, &ui.view);
     const std::vector<std::pair<u64, u64>> want = ui.memory.wanted();
     if (want.empty() || ++ui.rounds > 64 || !debug_board_stopped()) {
         ui.reading = false, ui.read_once = true;
@@ -123,16 +124,17 @@ void App::rtos_fill(i64 at) {
         line();
     } else if (!ui.why.empty() || !v.why.empty()) {
         add(!ui.why.empty() ? ui.why : v.why, 0), line();
-        add("FreeRTOS is read (its tasks, queues, semaphores and mutexes); Zephyr and ThreadX are not", 4), line();
+        add("FreeRTOS is read (its tasks, queues, semaphores, mutexes and heap), and Zephyr's and ThreadX's threads", 4), line();
     } else {
         std::string head = v.kernel + (ui.reading ? " (reading\xE2\x80\xA6)" : " at the last stop");
         if (v.tick >= 0) head += " \xC2\xB7 tick " + std::to_string(v.tick);
         if (v.scheduler == 0) head += " \xC2\xB7 the scheduler has not started";
-        head += " \xC2\xB7 " + std::to_string(v.tasks.size()) + (v.tasks.size() == 1 ? " task" : " tasks");
+        const bool freertos = v.kernel == "FreeRTOS";
+        head += " \xC2\xB7 " + std::to_string(v.tasks.size()) + (freertos ? v.tasks.size() == 1 ? " task" : " tasks" : v.tasks.size() == 1 ? " thread" : " threads");
         if (v.registry) head += " \xC2\xB7 " + std::to_string(v.queues.size()) + (v.queues.size() == 1 ? " queue" : " queues");
         if (!v.complete && !ui.reading) head += " \xC2\xB7 some of it could not be read";
         add(head, 0), line();
-        add("Enter goes to what a task waits on, or to a mutex's holder \xC2\xB7 r reads again", 4), line();
+        add(freertos ? "Enter goes to what a task waits on, or to a mutex's holder \xC2\xB7 r reads again" : "r reads again", 4), line();
         size_t w = 4;
         for (const RtosTask& t : v.tasks) w = std::max(w, std::min<size_t>(t.name.size(), 24));
         for (const RtosQueue& q : v.queues) w = std::max(w, std::min<size_t>(q.name.size(), 24));
@@ -141,23 +143,29 @@ void App::rtos_fill(i64 at) {
             if (s.size() < w) s.append(w - s.size(), ' ');
             return s;
         };
-        add("Tasks", 3), line();
+        add(freertos ? "Tasks" : "Threads", 3), line();
         for (size_t i = 0; i < v.tasks.size(); ++i) {
             const RtosTask& t = v.tasks[i];
             add("  " + pad(t.name) + "  ", t.state == "running" ? 3 : 0);
-            add(rtos_task_words(t), t.state == "deleted" ? 4 : 0);
+            add(rtos_task_words(t), t.state == "deleted" || t.state == "dead" || t.state == "terminated" || t.state == "completed" ? 4 : 0);
             line(1, i);
         }
         if (v.tasks.empty()) add("  (none: the scheduler has made none yet)", 4), line();
-        add("Queues, semaphores and mutexes", 3), line();
-        for (size_t i = 0; i < v.queues.size(); ++i) {
-            const RtosQueue& q = v.queues[i];
-            add("  " + pad(q.name) + "  ", 0);
-            add(rtos_queue_words(q), 0);
-            line(2, i);
+        if (freertos) {
+            add("Queues, semaphores and mutexes", 3), line();
+            for (size_t i = 0; i < v.queues.size(); ++i) {
+                const RtosQueue& q = v.queues[i];
+                add("  " + pad(q.name) + "  ", 0);
+                add(rtos_queue_words(q), 0);
+                line(2, i);
+            }
+            if (!v.registry) add("  (none named: the registry is off, configQUEUE_REGISTRY_SIZE 0)", 4), line();
+            else if (v.queues.empty()) add("  (none named: vQueueAddToRegistry names one)", 4), line();
+            // (The heap: its sums and free blocks; what its scheme does not keep, dim.)
+            add("Heap", 3), line();
+            const std::vector<std::string> heap = rtos_heap_lines(v.heap);
+            for (size_t i = 0; i < heap.size(); ++i) add("  " + heap[i], v.heap.scheme.empty() || (i + 1 == heap.size() && !v.heap.note.empty()) ? 4 : 0), line();
         }
-        if (!v.registry) add("  (none named: the registry is off, configQUEUE_REGISTRY_SIZE 0)", 4), line();
-        else if (v.queues.empty()) add("  (none named: vQueueAddToRegistry names one)", 4), line();
     }
     if (!text.empty() && text.back() == '\n') text.pop_back(), ui.lines.pop_back();
     debug_tab_fill(*d, std::move(text), std::move(off), std::move(style), std::min<i64>(at, static_cast<i64>(ui.lines.size()) - 1), 0);

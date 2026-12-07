@@ -204,6 +204,16 @@ std::string stamp(const std::string& root) {
     return out;
 }
 
+// (Function-local: set by another file's static start.)
+std::mutex& overlay_mu() {
+    static std::mutex m;
+    return m;
+}
+std::function<std::vector<std::string>(const std::string&)>& overlay_fn() {
+    static std::function<std::vector<std::string>(const std::string&)> f;
+    return f;
+}
+
 }  // namespace
 
 std::string project_env_root(const std::string& dir) {
@@ -226,7 +236,7 @@ ProjectEnv project_env(const std::string& dir, unsigned wait_ms) {
     const std::string root = project_env_root(dir);
     std::string host, there;
     const std::string now = split_remote(root, &host, &there) ? std::string() : stamp(root);
-    std::lock_guard l(g_mu);
+    std::unique_lock l(g_mu);
     auto it = g_envs.find(root);
     // Its files changed since it was asked (an .envrc edited, or allowed):
     // asked again, what was had given meanwhile, for what cannot wait.
@@ -252,7 +262,42 @@ ProjectEnv project_env(const std::string& dir, unsigned wait_ms) {
         out.ready = true;
         out.error = "still being asked";
     }
+    l.unlock();
+    // (blit's own choices for the project over what its folder sets: they need no shell.)
+    std::function<std::vector<std::string>(const std::string&)> over;
+    {
+        std::lock_guard ol(overlay_mu());
+        over = overlay_fn();
+    }
+    if (over && out.ready)
+        for (const std::string& v : over(root)) {
+            const size_t eq = v.find('=');
+            if (eq == std::string::npos || eq == 0) continue;
+            const bool before = v[eq - 1] == '^';  // ("PATH^=/a/bin": folders put first)
+            const std::string name = v.substr(0, before ? eq - 1 : eq);
+            std::string value = v.substr(eq + 1);
+            if (before) {
+                std::string prior;
+                if (!project_env_get(out.vars, name, &prior) && !project_env_get(out.all, name, &prior) && name == "PATH") {
+                    // (Not known yet: here, what starts here has blit's own; another machine's left alone.)
+                    std::string h, p;
+                    const char* own = std::getenv("PATH");
+                    if (split_remote(root, &h, &p) || !own) continue;
+                    prior = own;
+                }
+                value += prior.empty() ? std::string() : ":" + prior;
+            }
+            for (std::vector<std::string>* list : {&out.vars, &out.all}) {
+                std::erase_if(*list, [&](const std::string& had) { return had.size() > name.size() && had[name.size()] == '=' && had.starts_with(name); });
+                list->push_back(name + "=" + value);
+            }
+        }
     return out;
+}
+
+void project_env_overlay(std::function<std::vector<std::string>(const std::string& root)> fn) {
+    std::lock_guard ol(overlay_mu());
+    overlay_fn() = std::move(fn);
 }
 
 void project_env_forget(const std::string& dir) {

@@ -4,7 +4,10 @@
 // folder). It is found on a worker by a small shell script run in the
 // folder (for one on another machine, run there through blit's agent): the
 // one chosen for the project (from the status bar, kept in its session),
-// else blit.opt.python.interpreter, else its .venv's or venv's, uv's for a
+// else blit.opt.python.interpreter, else its .venv's or venv's, pixi's
+// default environment for a pixi project (.pixi/envs/default), Poetry's for a
+// Poetry project (`poetry env info -p`: its venv wherever Poetry keeps it,
+// outside the project too), Hatch's (`hatch env find`), uv's for a
 // uv project (a uv.lock, or uv named in pyproject.toml), an active conda
 // environment's, else python3 on the PATH; and that Python is asked its
 // version, its own path and whether it has debugpy. What was found is kept,
@@ -90,7 +93,7 @@ print(int(d)))py";
 constexpr const char* kFind = R"sh(d=$1 top=$2 pin=$3 known=$4 probe=$5
 shift 5
 case $d/ in "$top"/*) ;; *) top=$d ;; esac
-while [ "$d" != "$top" ] && [ ! -e "$d/pyproject.toml" ] && [ ! -e "$d/.venv" ] && [ ! -e "$d/venv" ] && [ ! -e "$d/uv.lock" ]; do d=${d%/*}; done
+while [ "$d" != "$top" ] && [ ! -e "$d/pyproject.toml" ] && [ ! -e "$d/pixi.toml" ] && [ ! -e "$d/.venv" ] && [ ! -e "$d/venv" ] && [ ! -e "$d/uv.lock" ]; do d=${d%/*}; done
 cd "$d" 2>/dev/null || exit 0
 chosen=
 while [ $# -ge 2 ]; do [ "$1" = "$d" ] && chosen=$2; shift 2; done
@@ -99,11 +102,14 @@ if [ -n "$chosen" ]; then py=$chosen from=chosen
 elif [ -n "$pin" ]; then py=$pin from=pinned
 elif [ -x .venv/bin/python ]; then py=$d/.venv/bin/python from=.venv
 elif [ -x venv/bin/python ]; then py=$d/venv/bin/python from=venv
+elif { [ -e pixi.toml ] || grep -q '\[tool\.pixi' pyproject.toml 2>/dev/null; } && [ -x .pixi/envs/default/bin/python ]; then py=$d/.pixi/envs/default/bin/python from=pixi
+elif { [ -e poetry.lock ] || grep -q '\[tool\.poetry' pyproject.toml 2>/dev/null; } && e=$(poetry env info -p 2>/dev/null </dev/null) && [ -x "$e/bin/python" ]; then py=$e/bin/python from=poetry
+elif { [ -e hatch.toml ] || grep -q '\[tool\.hatch\.envs' pyproject.toml 2>/dev/null; } && e=$(hatch env find 2>/dev/null </dev/null | sed -n 1p) && [ -x "$e/bin/python" ]; then py=$e/bin/python from=hatch
 elif [ -e uv.lock ] || grep -q -e uv_build -e '\[tool\.uv' pyproject.toml 2>/dev/null; then py='uv run python' from=uv
 elif [ -n "${CONDA_PREFIX:-}" ] && [ -x "$CONDA_PREFIX/bin/python" ]; then py=$CONDA_PREFIX/bin/python from="conda ${CONDA_DEFAULT_ENV:-${CONDA_PREFIX##*/}}"
 else py=python3 from=PATH; fi
 case $py in "~/"*) py=$HOME/${py#??} ;; /*) ;; */*) [ -x "$d/$py" ] && py=$d/$py ;; esac
-case $py in /*/bin/*) e=${py%/bin/*}; { [ "$from" = .venv ] || [ "$from" = venv ] || [ -e "$e/pyvenv.cfg" ] || [ -d "$e/conda-meta" ]; } && [ -x "$e/bin/ipython" ] && con=$e/bin/ipython ;; esac
+case $py in /*/bin/*) e=${py%/bin/*}; { [ "$from" = .venv ] || [ "$from" = venv ] || [ "$from" = poetry ] || [ "$from" = hatch ] || [ -e "$e/pyvenv.cfg" ] || [ -d "$e/conda-meta" ]; } && [ -x "$e/bin/ipython" ] && con=$e/bin/ipython ;; esac
 if [ "$from" = PATH ]; then for e in .venv venv; do [ -x "$e/bin/ipython" ] && { con=$d/$e/bin/ipython; break; }; done; fi
 sig="$d|$from|$py"
 case "
@@ -142,6 +148,14 @@ for e in */ .*/; do
 done
 if [ -e uv.lock ] || grep -q -e uv_build -e '\[tool\.uv' pyproject.toml 2>/dev/null; then
     p=$(uv python find 2>/dev/null) && [ -n "$p" ] && v=$("$p" -c "$probe" 2>/dev/null </dev/null | sed -n 1p) && [ -n "$v" ] && printf 'uv\tuv\tuv run python\t%s\t-\n' "$v"
+fi
+# (pixi's environments in the project, Poetry's and Hatch's wherever they keep them.)
+for e in .pixi/envs/*/bin/python; do n=${e%/bin/python}; say pixi "pixi ${n##*/}" "$d/$e"; done
+if [ -e poetry.lock ] || grep -q '\[tool\.poetry' pyproject.toml 2>/dev/null; then
+    e=$(poetry env info -p 2>/dev/null </dev/null) && [ -n "$e" ] && say poetry poetry "$e/bin/python"
+fi
+if [ -e hatch.toml ] || grep -q '\[tool\.hatch' pyproject.toml 2>/dev/null; then
+    e=$(hatch env find 2>/dev/null </dev/null | sed -n 1p) && [ -n "$e" ] && say hatch hatch "$e/bin/python"
 fi
 if [ -n "${CONDA_PREFIX:-}" ]; then
     base=${CONDA_PREFIX%/envs/*}

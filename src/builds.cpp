@@ -27,6 +27,7 @@
 #include "buildread.hpp"
 #include "cmakeproj.hpp"
 #include "trust.hpp"
+#include "projenv.hpp"
 #include "vscode.hpp"
 #include "crashscan.hpp"
 #include "editor.hpp"
@@ -295,6 +296,7 @@ struct Builds::State {
         u64 started_ns = 0, ended_ns = 0;
         i64 started_at = 0;  // (the clock's time, in seconds: for the files it wrote)
         bool timing = false;  // its output gave an FPGA's timing (nextpnr's, Vivado's): what it came to is read as it ends
+        u32 hidden = 0;       // its problems the project's rules hid (appfpgamsg.cpp)
     };
     std::vector<Run> runs;
     Run* run_of(u64 id) {
@@ -480,6 +482,16 @@ bool choosable(int task) { return task >= 0 || task == kTypeRow || task == kTarg
 // configure first, so that the type is the folder's), a build given
 // --target. A preset's build type is its own, and its build is given the
 // target after the preset's name.
+// The GPU architectures chosen for the project ("Choose the GPU
+// architectures to build for…", appgpukit.cpp) after the CMake options:
+// what CMake's HIP language and ROCm's libraries build for.
+std::string with_gpu_archs(const std::string& root, const std::string& options) {
+    const std::string archs = cmake_choice(project_env_root(root), "gpu archs");
+    if (archs.empty() || options.find("CMAKE_HIP_ARCHITECTURES") != std::string::npos || options.find("GPU_TARGETS") != std::string::npos) return options;
+    const std::string q = sh_word(archs);
+    return options + (options.empty() ? "" : " ") + "-DCMAKE_HIP_ARCHITECTURES=" + q + " -DGPU_TARGETS=" + q;
+}
+
 std::string with_cmake(std::string cmd, const std::string& type, const std::string& target, const std::string& options = {}) {
     auto word_end = [&](size_t from) {  // (a word sh_quote quoted ends at a space outside its quotes)
         bool quoted = false;
@@ -866,7 +878,7 @@ void Builds::build_first(const std::string& what, std::function<void()> go, cons
                 host_.notify("Built as Debug, with its debug information, for the debugger: the project names no build type (the Build tab's Build type row chooses one)");
             }
         }
-    const std::string cmd = b.system == "CMake" ? cmake_asked(b.cwd.empty() ? u.root : std::string(), with_cmake(b.cmd, type, u.cmake_target, u.cmake_options)) : b.cmd;
+    const std::string cmd = b.system == "CMake" ? cmake_asked(b.cwd.empty() ? u.root : std::string(), with_cmake(b.cmd, type, u.cmake_target, with_gpu_archs(u.root, u.cmake_options))) : b.cmd;
     const u64 doc = build_command(b.cwd.empty() ? u.root : u.root + "/" + b.cwd, with_setup(b, with_vars(cmd, host_.vars())), b.name, b.problems, &b);
     if (!doc) return host_.notify("Cannot run " + b.name + " before " + what);
     u.last_key = task_key(b);  // (how it goes shows on its row)
@@ -1208,7 +1220,7 @@ void Builds::build_run(int index, const std::string& chosen) {
                                   });
         }
     }
-    std::string cmd = !chosen.empty() ? chosen : t.system == "CMake" ? (t.config ? with_cmake(t.cmd, u.cmake_type, u.cmake_target, u.cmake_options) : cmake_asked(t.cwd.empty() ? u.root : std::string(), with_cmake(t.cmd, u.cmake_type, u.cmake_target, u.cmake_options))) : t.cmd;
+    std::string cmd = !chosen.empty() ? chosen : t.system == "CMake" ? (t.config ? with_cmake(t.cmd, u.cmake_type, u.cmake_target, with_gpu_archs(u.root, u.cmake_options)) : cmake_asked(t.cwd.empty() ? u.root : std::string(), with_cmake(t.cmd, u.cmake_type, u.cmake_target, with_gpu_archs(u.root, u.cmake_options)))) : t.cmd;
     if (!t.before.empty()) {  // a run configuration's build first: then, if it went well, the program
         const auto it = std::ranges::find_if(u.tasks, [&](const BuildTask& b) { return !b.config && (b.name == t.before || b.system + ": " + b.name == t.before); });
         if (it == u.tasks.end()) return host_.notify("No task called " + t.before + " to run before " + t.name);
@@ -1518,6 +1530,15 @@ void Builds::build_found(u64 doc, std::vector<BuildProblem> found) {
     host_.redraw();
 }
 
+void Builds::build_hidden(u64 doc, u32 more) {
+    State::Run* const run = s_->run_of(doc);
+    if (!run || !more) return;
+    run->hidden += more;
+    ++c_.prob_gen;
+    ++c_.gen;
+    host_.redraw();
+}
+
 // A serial tab's: its group made with its first, after those there are
 // (it is no run, and takes no run's place); its heading follows its title.
 void Builds::build_crashes(u64 doc, const std::string& title, std::vector<BuildProblem> found) {
@@ -1644,13 +1665,13 @@ const std::vector<BuildGroup>& Builds::build_groups() {
             g.title = *port->second;
         } else {
             const State::Run& r = static_cast<const State::Run&>(*h);
-            g.title = r.name;
+            g.title = r.name + (r.hidden ? " (" + std::to_string(r.hidden) + " hidden)" : std::string());
             g.state = State::state_of(r);
             g.failed = !r.running && !r.stopped && r.status > 0;
             if (!State::failure_of(r).empty())
                 g.why = !r.missing.empty() ? r.missing : std::string("no ") + (r.warnings ? "error" : "problem") + " found in its output";
         }
-        if (g.count || !g.why.empty()) u.group_list.push_back(std::move(g));
+        if (g.count || !g.why.empty() || (h != &u.held_read && !port_titles.contains(h) && static_cast<const State::Run&>(*h).hidden)) u.group_list.push_back(std::move(g));
     }
     return u.group_list;
 }
@@ -2007,7 +2028,7 @@ void Builds::build_panel_draw(TextBox& box, bool focused) {
         const bool cur = task_key(t) == u.current;
         if (cur) put(box, font, y, 0, "\xE2\x96\xB6", ink::kAccent);
         const u32 c = put(box, font, y, 2, fit_text(t.name, cols > 2 ? cols - 2 : 1), cur ? ink::kStrong : ink::kText);
-        std::string after = t.system == "CMake" ? with_cmake(t.cmd, u.cmake_type, u.cmake_target, u.cmake_options) : t.cmd;
+        std::string after = t.system == "CMake" ? with_cmake(t.cmd, u.cmake_type, u.cmake_target, with_gpu_archs(u.root, u.cmake_options)) : t.cmd;
         Ink in = ink::kMuted;
 
         // (A long task's run whose tab is open says how it goes here too
@@ -2356,6 +2377,18 @@ void Builds::build_read(const std::string& path) {
         }
         wake();
     }).detach();
+}
+
+void Builds::build_given(const std::string& name, const std::string& kind, std::vector<BuildProblem> found) {
+    State& u = *s_;
+    State::Read r;
+    r.path = name, r.kind = kind, r.ok = true, r.found = std::move(found);
+    {
+        std::lock_guard lock(u.mu);
+        u.read = std::move(r);
+    }
+    u.reading = true;
+    wake();
 }
 
 // ---------------------------------------------------------------- the Run button

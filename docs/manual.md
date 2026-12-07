@@ -29,6 +29,7 @@ decision with its numbers.
 - [Pictures](#pictures)
 - [PDFs](#pdfs)
 - [Waves](#waves)
+- [SystemVerilog verification](#systemverilog-verification)
 - [How it is fast](#how-it-is-fast)
 - [Layout](#layout)
 - [Shaders and GPU backends](#shaders-and-gpu-backends)
@@ -213,6 +214,99 @@ socket, which takes them only from the account blit runs as (the socket's
 mode is the user's alone, and blit checks the caller's user id too): what
 `--remote-eval` runs is no more than init.lua could. `--remote-query
 network` gives the network log (below) as JSON.
+
+### Where blit keeps things
+
+Settings are in `~/.config/blit` (`$XDG_CONFIG_HOME/blit`), data blit
+installs (grammars, local history, plugins) in `~/.local/share/blit`
+(`$XDG_DATA_HOME`), what can be made again in `~/.cache/blit`
+(`$XDG_CACHE_HOME`; `~/Library/Caches/blit` on a Mac), and what blit makes
+for a project in its state folder, `~/.local/state/blit`
+(`$XDG_STATE_HOME`; `~/Library/Application Support/blit` on a Mac):
+`projects/NAME-HASH/`, named for the project's folder and a hash of its
+whole path, holds its kept profiles, benchmark results, size maps, ILA
+captures, wave views, GPU dumps and captures. Nothing of that is written
+into the project, so there is nothing to keep out of git.
+
+Older blits kept these in the project's own `.blit/` folder. Where that
+folder is there already (`.blit/profiles`, `.blit/bench`, ...), blit goes on
+reading and writing it, so nothing kept is lost; `blit.opt.project.state_in_repo
+= true` keeps all of it there for every project, as before. A project on
+another machine keeps it in its `.blit/` there. `.blit/run.json`,
+`.blit/tasks.json`, `.blit/init.lua` and `.blit/env` are the project's own
+settings, written by you, and stay where they are. `blit --doctor` prints
+the folders and, for the folder it is started in, its state folder.
+
+### On a Linux desktop
+
+**Typing with an input method.** Chinese, Japanese and Korean input
+methods (fcitx5, IBus) work in the text and in the terminal: what is being
+composed is drawn at the cursor, underlined, its chosen part as a
+selection, and the input method's list of candidates is told where the
+cursor is, so it opens beside it, and follows the cursor as it moves. Dead
+keys and the Compose key come to blit as the letters they make. SDL picks
+the input method up from the usual variables (`XMODIFIERS`,
+`GTK_IM_MODULE`; on Wayland the text-input protocol); `blit --doctor` says
+which are set and whether fcitx5 or IBus is running.
+
+**Shortcuts on other keyboard layouts.** A shortcut is the key in its
+place: on AZERTY, QWERTZ, Dvorak or Colemak, Ctrl+Z is the key that says Z
+on that keyboard, and with a Cyrillic, Greek, Hebrew or Arabic layout it
+is the key where a US keyboard has Z, so Ctrl+С (the key of C) copies.
+Typing is not changed: the text gets the layout's letters. blit never
+takes the Super (Windows) key on Linux, so a tiling window manager
+(i3, Sway, Hyprland, GNOME's) can have all of it; no keymap of its own is
+needed for that.
+
+**Many folders, and folders on the network.** On Linux the tree and the
+open files are watched with inotify, which has a limit on the folders one
+user may watch (`fs.inotify.max_user_watches`, as low as 8192 on some
+systems). When it is reached blit says so once, with the `sysctl` line
+that raises it, and looks at the folders it could not watch every two
+seconds instead. Folders on NFS, SMB, sshfs and other FUSE mounts, 9p (a
+virtual machine's or WSL's shared folders) and the like are looked at the
+same way, since inotify does not hear what other machines change there:
+
+```lua
+blit.opt.panel.watch_poll = "network"  -- "always": every folder looked at, never heard; "never": inotify alone
+```
+
+**Saving files that are not yours.** Saving keeps the file's owner and
+group (as far as you may), its mode, extended attributes (SELinux's label,
+`user.` ones) and ACL, writes through a symbolic link to the file it names,
+and writes a file with more than one hard link in place, so every name
+still sees it. When the file cannot be written (`/etc/hosts`), the save
+asks whether to **Save with sudo** (also in the command search, `\ f R`
+in the command menu, and `blit.run("Save with sudo")` from Lua): blit writes the text to a file of
+its own and copies it over with `pkexec` (in a desktop session where there
+is one; its own dialog asks for the password), else `sudo`, whose password
+blit asks for in its own box and passes on without keeping it
+(`BLIT_SUDO` names another program that takes the same arguments as
+sudo). On a Mac it is macOS's administrator dialog. The file is copied
+with `cat`, so it keeps its owner, mode and the rest.
+
+**The system's file dialogs.** With `blit.opt.files.native_dialogs =
+true`, Open a file, Open a folder and Save as use the desktop's dialogs
+(through the XDG desktop portal, or zenity) instead of blit's box. blit's
+box completes paths as they are typed (Tab completes the folder or name,
+`~/` starts at home) and is what is used when the portal is not there or
+the file is on another machine.
+
+**When the GPU cannot be used.** blit draws with Vulkan. Where there is no
+Vulkan driver for the GPU (a virtual machine, a remote desktop, an old
+card), blit tries again with Mesa's lavapipe, which draws with the CPU,
+and says so; `blit --software` (or `BLIT_SOFTWARE=1`) uses it from the
+start. When lavapipe is not installed either, blit says which package has
+it (`mesa-vulkan-drivers` on Debian, Ubuntu and Fedora, `vulkan-swrast` on
+Arch). Drawing with the CPU is slower but everything works.
+
+**`blit --doctor`** prints what blit sees of this machine and stops: the
+video driver (Wayland or X11) and each display's size, scale and refresh
+rate, the input method, whether it draws with the GPU or the CPU, the
+monospace font fontconfig gives, the inotify limits, the folders above,
+what the login shell's PATH has that blit's lacks, whether motion is
+reduced, how Save with sudo would ask, and whether the desktop portal is
+running. Paste it into a bug report.
 
 ## Using it
 
@@ -971,8 +1065,8 @@ bar's items for kinds of target the project has none of are hidden.
 
 **The command menu.** `\` in Normal mode opens a menu of keys grouped by
 what they are for: `f` files, `b` tabs, `g` Git, `c` code, `C` C and C++, `r` run and
-build, `d` debug, `h` hardware, `s` search, `w` windows, `t` terminals and
-more. Each key runs a command or opens a group of further keys, and the
+build, `d` debug, `y` Python, `h` hardware, `s` search, `w` windows, `t`
+terminals and more. Each key runs a command or opens a group of further keys, and the
 menu shows what the next key does, so the keys are learnt by using them;
 `\ :` is the command search. Space stays Vim's: `<leader>` in your
 mappings is Space (`blit.opt.keys.leader`). `blit.opt.editor.leader` sets
@@ -1282,6 +1376,22 @@ there. The same command in that tab goes back again, until the commit the
 line came in with (blit says there is nothing before it); Enter in it
 shows the commit that last changed the line there.
 
+Commits named in the repository's `.git-blame-ignore-revs` (reformatting,
+a rename across the tree) are passed over by blame, as `git blame
+--ignore-revs-file` does: a line is put down to the commit before them.
+`blit.opt.git.blame_ignore_revs = false` shows them as they are.
+
+**A link to the lines.** "Git: Copy a link to the lines on the server" (`\
+g y`) copies a link to the selected lines (or the cursor's line) as the
+server shows them, at the commit checked out, so that it still points at
+the same text after later commits: GitHub's `/blob/COMMIT/PATH#L2-L3`,
+GitLab's `/-/blob/…#L2-3`, Bitbucket's `/src/…#lines-2:3`, Gitea's and
+Forgejo's `/src/commit/…`, and sourcehut's. The remote is the branch's,
+else `origin`. The notice says when the file has changes not committed
+(the lines there may not be the same) or the commit is not pushed yet (the
+link does not work until it is). In a blame tab the link is to that
+commit's file.
+
 **The Git tab** (Ctrl+Shift+G, or click "Git" at the top of the side panel)
 is for the repository the working directory is in: the folder the Files tab
 shows. Choose another folder there and git follows. (Before the panel has
@@ -1300,6 +1410,14 @@ from outside that repository gets no marks and no blame. From the top:
   field is given the message git wrote for its commit ("Merge branch
   'main' of …", its comment lines left out), to commit with or change;
   given up, the field is emptied again if it was not changed.
+  A commit the repository's pre-commit hook stopped (git's own hook, or
+  the pre-commit framework's, Husky's, Lefthook's) keeps its message, and
+  what the hook said opens in a tab of its own, each check's line coloured
+  as it went (pre-commit's Passed, Failed, Skipped). A hook that fixes
+  what it finds (a formatter, trailing whitespace) has changed the files
+  already: "Git: Re-stage the hook's fixes and commit again" (`\` g k)
+  stages the files the commit was of again, with those changes, and
+  commits with the same message.
 - **Commit**, which says what it will commit: "Commit 3 staged" with files
   staged, "Commit all 54 changes" with none (every change to files git
   already knows), "Stage to commit: 7 new" with only new files git does
@@ -1530,6 +1648,14 @@ coverage of the project's files, shown as a run's with coverage is. Its tab
 says what was read, names the tests that failed, and lists its files, each
 a line Enter opens (a zip or tar among them opens as a folder in Files).
 
+**CI on the status bar.** On a branch with a pull request, the status bar
+shows its number and its checks as the Git tab does (`#12 ✓3 ✗1 ●1`, in
+red while one has failed), asked of `gh` once a minute; a click opens the
+pull request. "Git: Read the
+failed CI jobs' logs into Problems" (`\ g G f`) reads the log of each
+failed job of the branch's latest runs, as Enter on a job does, so that
+their compilers' errors are rows of the Problems tab together.
+
 **Diffs** open in a tab of their own, coloured, to read and copy from, with
 the cursor on the first hunk. A file's diff is staged from there a hunk or
 a line at a time: in the diff of its changes, Enter (or `s`) stages the hunk
@@ -1580,19 +1706,56 @@ between markers) and, once none is, stages it. Then commit; or **Abort
 merge**.
 
 **Rebasing interactively.** "Git: Rebase interactively onto…" (the branch
-followed, to start with) or `i` on a commit in History lists the commits
-since that base in a tab, oldest first, each with what is to be done with
-it: `p` picks it, `r` rewords it (a new subject, the rest of its message
-kept), `e` stops at it to change it, `s` squashes it into the one before
-(their messages together), `f` fixes it up into that one (its message
-dropped), `d` drops it; Alt+Up and Alt+Down move it. Cmd+S starts the
-rebase. It stops where it was told to, or at a conflict, as below.
+followed, to start with) or `i` on a commit in History opens the to-do as
+text, as git's own editor would: a line a commit, oldest first, each an
+action, the short commit and its subject (`pick 1a2b3c4 Fix the parser`).
+It is edited as any text is: the action changed by its word or its letter
+(`p` pick, `r` reword, `e` edit, `s` squash, `f` fixup, `d` drop), lines
+moved (Alt+Up and Alt+Down) or taken out (a commit whose line is gone is
+dropped), and `exec` (`x`) and `break` (`b`) lines added. A reword line
+whose subject is changed there gives the commit that subject, the rest of
+its message kept. On a line, Alt+P, Alt+R, Alt+E, Alt+S, Alt+F and Alt+D put
+that action in one key (Alt+R asks for the new subject). Lines starting
+with `#` are not read. Cmd+S (or `:w`) starts the rebase; a line that
+cannot be read is said (*line 3: "pik" is not something a rebase does*,
+*no commit 9f9f9f9 in this rebase*, a squash with nothing before it) and
+nothing is started. It stops where it was told to, or at a conflict, as
+below.
+
+**Fixups.** "Git: Fix up a commit with what is staged…" (`\ g F`) lists the
+branch's recent commits; the one chosen gets a `fixup!` commit of what is
+staged (`git commit --fixup`). "Git: Squash the fixups into their
+commits (autosquash)" (`\ g a`) then folds every `fixup!` and `squash!`
+commit into its commit, with `git rebase -i --autosquash` onto the branch
+followed (or from the first commit), without opening the to-do.
 
 A rebase or a cherry-pick that conflicts, or a rebase told to stop, stops
 with "rebasing" or "cherry-picking" beside the branch: change or settle the
 files (a merge tab settles a conflict here too) and stage them, then
 **Continue rebase** (or **Continue cherry-pick**), or give it up with
 **Abort rebase** (**Abort cherry-pick**).
+
+**Where HEAD has been.** "Git: Where HEAD has been (reflog)…" (`\ g L`)
+lists the reflog, newest first: each place HEAD was, when, and what put it
+there (a commit, a checkout, a rebase, a reset). The one chosen offers to
+show that commit, check it out (detached), move the branch back to it
+(`git reset --keep`, which keeps changes not committed, or `--hard`,
+which does not), or make a branch there. Moving the branch first says
+which commits leave it and which come back, and asks. "Git: Undo the last
+git action" (`\ g U`) undoes what the reflog's latest entry did, asking
+first, as above: a commit or an amend (`reset --soft HEAD@{1}`, its changes
+left staged), a checkout (the branch before checked out again), a rebase
+(back to before it began), and a merge, pull, cherry-pick, revert, reset or
+`am` (back to before it). Anything else is said, and left.
+
+**Patches.** "Git: Save commits as patches…" (`\ g O`) asks for the first
+commit and a folder, and writes each commit from there to HEAD as a mail
+(`git format-patch`). "Git: Apply a patch or a mailbox…" (`\ g I`) takes a
+file: a mailbox (one `git format-patch` or a mail program wrote) is
+applied as commits with `git am --3way`, keeping their authors and
+messages; a plain diff is checked first and applied to the files with `git
+apply`. A mailbox that stops at a conflict stops as a rebase does;
+"Git: Stop applying the mailbox (am --abort)" gives it up.
 
 **Files that change on disk** under an open tab (git switched branches,
 pulled, merged or discarded; or another program wrote them) are read again
@@ -1988,6 +2151,33 @@ With `rounding = 0`, `shadows = false`, `animations = false` and
 [How it is fast](#how-it-is-fast) and BENCH.md say what each part costs
 when it is on.
 
+### High contrast, colour and motion
+
+Two themes are made for contrast: **high-contrast-dark** (white and bright
+colours on black) and **high-contrast-light** (black and deep colours on
+white), each with the text's colours at 7:1 against the background or more
+(`blit.opt.theme = "high-contrast-dark"`, or Choose a theme…).
+
+`blit.opt.look.colour_blind = true` changes, in any theme, the colours
+that would otherwise be told apart only as green and red: added lines,
+git's marks in the gutter and the tree, and problems are drawn in Okabe
+and Ito's palette (blue for added, orange for removed and errors, yellow
+for warnings, reddish purple for changed), which the common kinds of
+colour blindness keep apart.
+
+Things that move (popups fading in, the cursor's glide, eased scrolling,
+the scroll thumb fading) stop when the desktop asks for less motion:
+GNOME's "Reduce animation" (`enable-animations`), KDE's animation speed
+set to instant, or macOS's Reduce motion. `blit.opt.look.reduce_motion =
+"on"` stops them whatever the desktop says, `"off"` keeps them, and
+`BLIT_REDUCE_MOTION=1` does the same as `"on"` for one run.
+
+**Screen readers.** blit does not work with a screen reader yet. It draws
+its own text with the GPU, and SDL3, which it is built on, has no way to
+tell the system's accessibility tree (AT-SPI on Linux, NSAccessibility on a
+Mac) what is on the screen, so Orca and VoiceOver hear nothing in its
+window. `blit --doctor` says so too.
+
 ## Settings
 
 There is no settings file: settings are made in `init.lua`
@@ -2254,11 +2444,15 @@ front):
 | `blit.build.add(name, spec)`, `blit.build.remove(name)`, `blit.build.systems()`, `blit.build.tasks()`, `blit.build.run(name)` | build systems for the Build tab; see [Building](#building) |
 | `blit.build.matcher(name, spec)` | a pattern for a tool's messages, read as problems; see [Patterns of your own](#patterns-of-your-own) |
 | `blit.build.compile_command(path)` | the command a C or C++ file is compiled with (a header's through its context): its words, and `dir`, `source`, `header`; nil and why for none. See [One C or C++ file](#one-c-or-c-file) |
+| `blit.serial.decoder(name, fn)` | a decoder of a serial port's bytes into frames, chosen with "Decode the port's frames…": `fn(bytes)` gives back its frames and the bytes it used; see [Binary frames](#the-serial-monitor) |
+| `blit.serial.decoders()` | the names of the decoders given |
 | `blit.project.add(name, spec)`, `blit.project.remove(name)` | kinds of project for the New project tab; see [New projects](#new-projects) |
 | `blit.tests.add(name, spec)`, `blit.tests.remove(name)`, `blit.tests.runners()` | test runners for the Tests tab; see [HDL tests and formal runs](#hdl-tests-and-formal-runs) |
+| `blit.vivado.explain(id, says, why)`, `blit.vivado.messages()` | a Vivado message explained (or one of blit's said in your words), and those explained: `{["Synth 8-327"] = {says =, why =}}`; see [FPGA build results](#fpga-build-results) |
 | `blit.defer(ms, fn)`, `blit.every(ms, fn)`, `blit.schedule(fn)`, `blit.stop(id)` | timers |
 | `blit.system(argv, opts, on_exit)`, `blit.kill(id)` | a program in the background, on this machine, or with `host` (a host as `ssh://HOST/…` names it) on that one, by blit's agent there; opts: `cwd` (a folder here, or there; one that is not there is said), `stdin`, `env`, `stdout` and `stderr` (functions: output as it comes, a line at a time from a host), `timeout`; on_exit gets `code`, `stdout`, `stderr`. Without on_exit it is waited for and that is returned |
 | `blit.machine(opts)` | one look at this machine, or with `host` at another (by blit's agent there): `cpu` (percent of all its cores since the look before; the first look measures a tenth of a second), `cores` (each one's), `memory` and `swap` (`total`, `used`, and memory's `cached`, in bytes), `load` (1, 5 and 15 minutes), `procs` (how many), and `by_cpu` and `by_mem` (the `most` processes using most of each, 5 unless said: `pid`, `user`, `command`, `cpu`, `rss`) |
+| `blit.secret.get(key)`, `blit.secret.set(key, value)`, `blit.secret.delete(key)` | a secret (a token, a password) kept by the system: the login keychain on a Mac (`security`), the Secret Service elsewhere (`secret-tool`, GNOME Keyring or KWallet), under the service `blit`; get gives nil when there is none; each gives nil and why when the keychain cannot be asked |
 | `blit.notify(text, level)`, `print(...)`, `blit.messages()` | levels `info`, `warn`, `error`; `:messages` shows the last ones |
 | `blit.ui.float(text_or_lines, opts)` → id, `blit.ui.set(id, text)`, `blit.ui.close(id)` | a box; opts: `title`, `at` (`cursor`, `center`, `editor` with `row`/`col`, `top-right`, `bottom-right`), `width`, `height`, `close` (`esc`, `move`, `never`), `timeout`, `ink` |
 | `blit.ui.select(items, opts, fn)`, `blit.ui.input(opts, fn)` | the finder box as a picker (fuzzy, as Cmd+P) or a line to type; opts: `prompt`, `format`, `default` |
@@ -3351,6 +3545,17 @@ installed.
 
 Tcl, Metal, assembly, linker scripts and Kconfig have none.
 
+**TOML and YAML against their schemas.** taplo is told to check
+`pyproject.toml`, `Cargo.toml`, `ruff.toml` and `pixi.toml` against their
+schemas from SchemaStore (and any other TOML file its catalog knows), and
+yaml-language-server GitHub's workflows and actions, `.pre-commit-config.yaml`,
+`.gitlab-ci.yml`, `.clang-format`, `.clangd`, conda's `environment.yml`
+and rattler-build's `recipe.yaml`: a misspelt key or a value of the wrong
+kind is a problem, completion offers the keys there can be, and hovering
+over one says what it is for. The server fetches a schema the first time
+and keeps it; offline, it checks only the syntax. Settings of your own
+for the server (`lsp.servers.taplo.settings`) win.
+
 **MATLAB's server** is MathWorks' own, which runs a MATLAB (R2021b or
 later) for what it knows: the Code Analyzer's problems and fixes,
 completion, hover, signatures, go to definition and references, rename,
@@ -3450,6 +3655,97 @@ machine's list (a working folder there, `ssh://host/...`) is read there,
 with its design's sources, so that the hierarchy, the path map and the
 schematic work on its design as they do here; its servers there are not
 handed it (slang-server and verible find a list there themselves).
+A project with simulation configurations (`.blit/sim.json`) has the
+active configuration's lists as its file list instead (see
+[SystemVerilog verification](#systemverilog-verification)).
+
+**Checks of Verilog sources.** A `.sv` or `.v` file is checked as it is
+opened and each time it is saved, its problems in the Problems tab (and
+at their lines) under three headings:
+
+- **Checks** and the file's name: blit's own, of its `always` blocks. A
+  combinational block (`always @*`, `always @(*)`, `always @(a or b)`,
+  `always_comb`) that leaves a variable unassigned on some path keeps its
+  value there, a latch: said at the `if` with no `else` or the `case` with
+  no `default` that lets it through, unless the variable was given a value
+  before them. A blocking assignment (`=`) in a clocked block
+  (`always_ff`, `always @(posedge clk)`) and a non-blocking one (`<=`) in a
+  combinational block are said too; a variable the block declares itself
+  is left alone. `blit.opt.hdl.checks = false` turns them off.
+- **Instances' ports**: each instance of a module the design has, against
+  that module's ports as they are now: a port the instance leaves out
+  (one added to the module since, say), and one it connects that the
+  module has not got. An instance connected by position is only checked
+  for its count; one with `.*` for the ports it names. They are the
+  whole design's, looked at again whenever one of its sources is saved.
+- **Lint**: Verilator's `--lint-only -Wall` on the project's file list
+  (`-f`, in the list's folder), else on the file, with the modules beside
+  it found by `-y`; where Verilator is not installed, verible's
+  `verible-verilog-lint` on the file. It runs on a worker; a file saved
+  while it runs is linted once it ends. Each line is a problem with
+  Verilator's code (`UNUSEDSIGNAL`) or verible's rule.
+  `blit.opt.hdl.lint` is `"auto"` (the default: Verilator, else verible,
+  else none, quietly), `"verilator"` or `"verible"` (said when it is not
+  installed) or `"none"`.
+
+**Instances.** **Insert an instance of a module…** (`\ h v I`) lists the
+design's modules (the index the hierarchy is read from, with their ports)
+and writes the one chosen at the cursor's line (on it, when it is blank,
+indented as the line above; else after it): its parameters with their
+defaults by name (`.W(4)`), its name `u_MODULE` (with a number where the
+file has one already), and its ports by name, each connected to a signal
+of its own name, lined up. **Connect the instance's ports to same-named
+signals** (`\ h v C`), with the cursor in an instance, adds each port it
+leaves out that the module around it has a signal of the same name for
+(`.irq(irq)`), after its last connection, as that one is written (a line
+each, or on its line). **Add the instance's missing ports** (`\ h v M`)
+adds the others too, left open (`.irq()`): the fix for an Instances' ports
+problem.
+
+**Testbenches.** A module written with no ports (`module counter_tb;`,
+parameters allowed) in a file that has an `initial` block is a
+testbench: an open triangle in the gutter beside its `module` line runs
+it when clicked, as **Run this testbench** (`\ h v b`) does for the one
+the cursor is in. It is simulated in the Build tab's output terminal, in
+the working folder, with the design's sources: the file list's (and its
+include folders) where there is one, else the Verilog sources beside it
+and in the project's `rtl/`, `src/` and `hdl/`. `blit.opt.hdl.simulator`
+says by what: `"auto"` (the default: Icarus Verilog where it is
+installed, else Verilator, else Vivado's xsim), `"icarus"` (`iverilog
+-g2012 -s TB`, then `vvp`), `"verilator"` (`--binary`, its program run)
+or `"xsim"` (`xvlog`, `xelab -debug typical`, `xsim -R`). The run is a
+simulation: what it says is read for problems, and the dump it writes
+(`$dumpfile`) opens in a wave tab as it ends (see [Waves](#waves)).
+
+**Write a testbench for a module…** (`\ h v B`) lists the design's
+modules that have ports and writes `MODULE_tb` for the one chosen, in the
+project's `tb/` where it has one, else beside the module: its parameters
+as localparams (given to the instance), its ports as signals with their
+ranges as written, the instance by name, a clock input (`clk`, `clock`,
+`*_clk`) toggled every 5 ns, a reset (`rst*`, `reset*`; low when its name
+ends in `_n`) held for two clock edges then let go, its other inputs 0,
+its waves to `build/MODULE_tb.vcd`, and a place for its checks before
+`$finish`. It is added to the file list where there is one, and opened.
+
+**Clocks and IP.** **Make a clock (MMCM)…** (`\ h v k`) asks for the
+clock in and those wanted out, in MHz (`100 -> 25, 40`; up to seven out),
+and works out a 7-series MMCM's settings for them within the -1 speed
+grade's limits (the VCO 600 to 1200 MHz, the phase detector 10 to 450,
+the multiplier 2 to 64 in eighths, the first output's divider in eighths,
+the others' whole): those whose outputs come nearest, then with the
+fastest VCO. It writes them as a module of their own, `clk_mmcm.v` beside
+the file in front (an `MMCME2_BASE`, each output through a `BUFG`, and
+`locked`), its first line saying what each output gives (and what was
+asked where that differs), adds it to the file list, and puts an instance
+of it at the cursor, its clock in the module's clock input and a wire for
+each output named by its frequency (`clk_25mhz`). An FPGA project's
+`build.tcl` reads IP made in Vivado's catalog and kept as sources
+(`ip/NAME/NAME.xci`) with `read_ip`; **Regenerate the IP (.xci)** (`\ h v
+G`) makes the IP's output products again: the `.xci` in front, else every
+one under the working folder, read into an in-memory project for the part
+it names (else `build.tcl`'s), upgraded where it is an older Vivado's,
+generated and synthesized out of context, by `vivado -mode batch` in the
+output terminal (`.blit/ip.tcl`, the script, is left for a look).
 
 In init.lua a built-in server can be changed or switched off, and a server
 for any other language described. That language is named in
@@ -3612,7 +3908,9 @@ one for Linux on x86_64, on 64-bit ARM, on 32-bit ARM (a Raspberry Pi's
 32-bit system: armv7l, and armv8l) and on RISC-V (riscv64), and for the
 machine blit itself runs on. After that
 it is only started. A new build of blit brings a new agent, kept next to
-the old one. Everything blit does with those files goes through the agent,
+the old one. The agents of older builds are deleted as blit connects,
+in the background, once none has been used for a day and nothing there is
+running one (where the machine has `/proc` to tell). Everything blit does with those files goes through the agent,
 over the one ssh connection:
 
 - **Files** are read and written whole by the agent. The tab appears at
@@ -3644,6 +3942,12 @@ over the one ssh connection:
   machine) there; the tab keeps its own file. The copy is made on a
   thread, the bottom line says when it is done, and a picture, a PDF or
   any other file goes as it is, up to 4 GB.
+  Files dragged from the system's file manager onto a folder there in the
+  tree are copied into it (a folder with all it holds), on a thread,
+  said when done; dropped elsewhere they open, as ever. "Download from
+  another machine…" (`\ R u`) copies the file or folder there chosen in the
+  tree (or the file in front) into a folder here, `~/Downloads` to start
+  with.
   The end of something blit ran there (a task or run configuration, the
   tests, a debug session, a notebook cell) is looked for too: a moment
   later (once for all that end meanwhile) the tree's open folders there
@@ -3715,6 +4019,35 @@ opened (from the command line, say): connected again, it opens then
 (unless another file or folder has been opened since, which the status
 bar then shows instead).
 
+**Saved while the machine is away.** A save that cannot be made because
+the connection is down (after the ten seconds above) is kept: the bottom
+line says *box cannot be reached: notes.txt is saved there once it is back
+(its changes stay here meanwhile)*, the status bar says *saved once box is
+back*, and the tab keeps its changes. When the connection is back it is
+saved then (*box is back: saving notes.txt*), looking first, as every save
+there does, whether the file there changed since it was read: if it did,
+blit asks (save over it, or compare) rather than writing over it.
+
+**How far away it is.** While connected, blit asks the agent something
+small every three seconds, and the time the answer took is after the
+host's name on the status bar (`box 38 ms`), in the warning colour from
+300 ms.
+
+**Each machine's colour.** Each machine has a colour, made from its name
+(the same each time and on every computer), which tints its tabs' icons
+on the tab bar, a line along the foot of its tabs in the studio frame,
+and its name on the status bar, so that a file on `prod` is not taken for
+one on `dev`. `blit.opt.remote.hosts.NAME.color` gives one of your own
+(`"#d04040"`, or `"none"`), and `blit.opt.remote.host_colors = false`
+turns them off.
+
+**Room on its disk.** As each connection is made, blit looks (on a
+thread) at the disk under home, the working folder and `/tmp` there with
+`df`, and at the user's quota with `quota` where there is one, and says
+so when one has less than 1 GB free or is 95% full, or a quota is 90% used
+or past it: *box: 820 MB left on /home (97% full)*. Said once a
+connection.
+
 **The agent outlives the connection.** What ssh runs is only a go-between
 (`blit-agent --attach`): the agent itself runs apart from it, in a session
 of its own (and on Linux, where systemd would end it with the login, in a
@@ -3764,6 +4097,17 @@ localhost:3000 here* once it listens, listens again when the connection
 is made again, and says why when the port there cannot be listened on
 (*box: Cannot listen on port 9000: Address already in use*) or nothing
 answers here.
+
+**The Ports tab.** "Show the ports" (`\ R o`) opens a tab of the ports
+listening on the project's machine (with the program, where it can be
+seen) and the ports reached from here, each way. Enter on a port reached
+opens it in the browser when it serves HTTP, and on one listening there
+reaches it; Delete stops reaching one; `a` reaches another. While a
+machine is connected blit looks every five seconds (on a thread) at the
+ports listening there, and one that starts listening after it first
+looked (a dev server, Jupyter, TensorBoard just started) is said with a
+**Reach it** button: *Port 8888 (jupyter) is listening on box*.
+`blit.opt.remote.ports_detect = false` stops the looking.
 
 The box lists, as you type, what you have typed (when it is a port), the
 named ports that have it, and the ports listening on that machine, with
@@ -3839,6 +4183,12 @@ program started from then on. The remote log says what a connection was
 given (*the agent kept in /scratch/$USER/blit*, *programs started under
 apptainer exec … with 1 variable*).
 
+Two more: `color` (above) and `forward_agent = true`, which has ssh
+forward the ssh agent here (`ForwardAgent=yes`), so that git there pushes
+and pulls over ssh, and signs, with the keys on this computer, which
+never leave it. Only for machines you trust: whoever is root there can
+use the forwarded agent while the connection lasts.
+
 **On a cluster's compute node.** `via` starts blit's agent itself under
 other words there, so that everything blit does on that host happens on a
 node of a job you hold (an `salloc`, or a job that sleeps):
@@ -3874,12 +4224,24 @@ a program run with ROCm's rocr-debug-agent (`HSA_TOOLS_LIB` in the
 script) writes every wave to its log, which then opens as a *GPU dump*,
 its places problems; one without the agent ends.
 
+**An interactive allocation.** "Slurm: An interactive allocation…" (`\ R
+a`) asks for salloc's options (`blit.opt.slurm.salloc`, `--nodes=1
+--time=1:00:00`, to start with; the last ones typed after that) and opens a
+terminal on the project's machine running `salloc OPTIONS srun --pty
+$SHELL -l`: once the queue grants it, that terminal is a shell on the
+node, and the allocation ends with it.
+
 What it needs:
 
 - ssh. Without a key, what ssh asks (a password, a key's passphrase,
   whether to trust a new host) is asked in a box in blit, the typing
-  hidden for secrets; Esc cancels connecting. (A `ControlMaster` in
-  `~/.ssh/config` makes connecting again quicker.)
+  hidden for secrets; Esc cancels connecting. With
+  `blit.opt.remote.remember_passwords = true`, a password or passphrase
+  typed there is kept in the system's keychain (the login keychain on a
+  Mac, with `security`; the Secret Service elsewhere, GNOME Keyring or
+  KWallet, with `secret-tool`) and answered from it the next time without
+  asking; one that turns out wrong is taken out and asked for again.
+  (A `ControlMaster` in `~/.ssh/config` makes connecting again quicker.)
 - A Linux machine (x86-64 or ARM64) or a Mac of the same kind as this one.
   The Linux agents are built with GCC 16 in Docker by `src/agent/build.sh`
   and kept in `src/agent/bin/`; blit carries them inside itself (`#embed`).
@@ -3942,7 +4304,10 @@ where its threads waited:
   **Tachyon** (`python -m profiling.sampling run`, in Python 3.15 and
   later) where that Python has it, else by **py-spy** (`py-spy record
   --subprocesses`, so a `uv run` is followed into its Python; looked for
-  on the PATH and in `~/.local/bin`); its memory by **memray** (`python -m
+  on the PATH and in `~/.local/bin`; on Linux, x86-64 and ARM64, with
+  `--native` too, so a C extension's frames are in the flame graph between
+  the Python ones that call it and that it calls; `BLIT_PY_SPY_NATIVE=0`
+  leaves them out); its memory by **memray** (`python -m
   memray run`, then `memray transform speedscope`: the allocations that
   make up its high-water mark), installed in that Python or on the PATH.
   Where neither can, its time is recorded by the standard library's
@@ -4019,9 +4384,9 @@ where its threads waited:
       without their colours: "gfx1100 is currently NOT supported by the
       profile mode", for one.
 
-    What they make is kept on the program's machine, in the project's
-    `.blit/profiles/gpu` when the project is there (else beside the
-    working directory): the rocpd database, the CSV files, or the
+    What they make is kept on the program's machine: in the `profiles/gpu`
+    of [the folder blit keeps for the project](#where-blit-keeps-things) when the program runs on this one, else in the project's
+    `.blit/profiles/gpu` there (or beside the working directory): the rocpd database, the CSV files, or the
     analysis database with the workload folder beside it, which
     [comparing runs](#the-compute-tab) uses. blit looks for the tools on
     the PATH and then in `/opt/rocm/bin`, and says which is missing, and on
@@ -4162,16 +4527,31 @@ header, instantiating which template, which optimisation pass) as the
 flame graph; and ninja's `.ninja_log` as another, its steps (compiles,
 archives, links) on lanes as they ran at once.
 
+**Sweeping parameters.** "Sweep a command over parameters…" runs a
+command over a grid of values, for the work-group size or the problem
+size that runs fastest: the grid and the command typed as
+`BLOCK=64,128,256 N=1000..100000*10 : ./bench -n {N}` (each parameter a
+name and its values, a range as `1..8` or `1..8+2` counting, `64..1024*2`
+doubling; `{NAME}` in the command its value, and each also in the run's
+environment as `$NAME`), then a [Lua pattern](https://www.lua.org/manual/5.4/manual.html#6.4.1)
+for a number to read from each run's output (`GB/s: ([%d.]+)`, its last
+line that has it; empty for the time alone). Each point runs in turn, in
+the project's folder on its machine with the project's environment, and
+a *Sweep* tab shows each as it ends: its values, its time, the number
+read and how it exited, the fastest in the accent. At the end the table
+is written as CSV in the project's `.blit/sweeps` (another machine's in
+blit's cache) and opened as a table, where `p` plots a column against
+the rows. "Stop the sweep" stops it after the run going.
+
 **Tracy.** "Capture with Tracy…" asks how many seconds, runs
 `tracy-capture` against a program built with Tracy on this machine, and
 opens the capture.
 
-Each profile is **kept** beside the project, in `.blit/profiles` in the
-folder being worked in (or the program's folder when none is), as
+Each profile is **kept** in the `profiles` of [the folder blit keeps for the project](#where-blit-keeps-things)
+being worked in (or the program's folder when none is), as
 `program-date-time.blitprofile`. The Profile tab lists those it finds there
 under the ones made since blit started, and Enter opens one again in its
-tab, threads and source labels and all. (Add `.blit/` to a project's
-`.gitignore` to keep them out of git.)
+tab, threads and source labels and all.
 
 The profile shown also labels the code: a function that took time gets
 `◆ 52% total, 48% self` after its definition, and a line that took more
@@ -4455,6 +4835,12 @@ above its folder. The Python is, first to last:
   `uv run python`);
 - the folder's `.venv`'s (or `venv`'s), IPython for the console where it
   has it;
+- pixi's default environment (`.pixi/envs/default`) for a pixi project (a
+  `pixi.toml`, or a `pyproject.toml` with `[tool.pixi]`);
+- Poetry's for a Poetry project (a `poetry.lock`, or `[tool.poetry]` in
+  `pyproject.toml`), as `poetry env info -p` names it;
+- Hatch's default environment for a Hatch project (a `hatch.toml`, or
+  `[tool.hatch.envs]` in `pyproject.toml`), as `hatch env find` names it;
 - `uv run python` for a uv project (a `uv.lock`, or a `pyproject.toml`
   that names `uv_build` or `[tool.uv]`, as the Build tab knows one);
 - the active conda environment's (`$CONDA_PREFIX`);
@@ -4470,11 +4856,12 @@ debugging session, a kernel) starts once it is known, a moment later.
 
 For a Python file, the status bar names it, "Python 3.12 (.venv)" (with
 what chose it: `.venv`, `venv`, `uv`, `conda NAME`, `pinned`, `chosen`,
-or nothing for the PATH's), or, where what would run it is not installed,
+`pixi`, `poetry`, `hatch`, or nothing for the PATH's), or, where what would run it is not installed,
 that (`python3 is not installed on this Mac`, `uv is not installed on
 lab` for a uv project); a click on it, or "Choose the project's
 Python…", lists the Pythons there are: the project's venvs (any folder
-in it with a `pyvenv.cfg`), uv's for a uv project and those uv has
+in it with a `pyvenv.cfg`, pixi's environments in `.pixi/envs`), Poetry's
+and Hatch's for a project of theirs, uv's for a uv project and those uv has
 installed, conda's (the active environment's base and its `envs`),
 pyenv's and those on the PATH. The one chosen is the project's (or the
 subproject's) from then on, kept in its session; Automatic, the first
@@ -4488,6 +4875,36 @@ after the shell's own files have run, so a PATH they set does not hide
 it. `blit.opt.python.activate = false` leaves terminals as the shell
 makes them.
 
+### The project's packages
+
+These are in the `\` leader's **y** (python) group and the command palette:
+
+- **Show the Python packages** (`\` y p) opens a tab of what the project's
+  Python has installed (`pip list`, or `uv pip list` for a venv without
+  pip), beside the version its lock file pins (`uv.lock`, `poetry.lock`,
+  `pylock.toml`, `requirements.lock`, else `requirements.txt`'s `==`
+  pins): *differs* where they do not agree, `-` where the lock does not
+  have it, and those locked but not installed at the foot. Asked again,
+  it reads them again.
+- **Add the import's package to the project** (`\` y a) adds the package
+  of the `import` or `from` on the line to the project, the project's way:
+  `uv add` for a uv project, `poetry add`, `pixi add --pypi`, else `pip
+  install` into its Python; the name is the distribution's where it is not
+  the module's (`cv2` is `opencv-python`, `yaml` is `PyYAML`, `sklearn` is
+  `scikit-learn`, `PIL` is `pillow`). It runs as a task in the Build tab,
+  and the project's Python is looked for again after it.
+- **Build the Python package** (`\` y b) runs `uv build` for a uv project,
+  else `python -m build`, as a task; when it has built a wheel, **Show what
+  is in the wheel** (`\` y w, also for any `.whl` or `.tar.gz` chosen)
+  opens a tab of its metadata (name, version, dependencies) and each file
+  in it with its size, so a file left out or one put in by mistake shows.
+- **Go to the pytest fixture** (`\` y f) goes to where the fixture named
+  at the cursor (a test's argument, say) is defined: in the file, then in
+  each `conftest.py` from the file's folder up to the project's. pytest's
+  own (`tmp_path`, `monkeypatch`, `capsys`...) are said to be its.
+- **Strip notebook outputs in commits** (`\` y s): see
+  [Notebooks](#notebooks).
+
 ### The Python console
 
 "Open the Python console" starts the [project's
@@ -4495,6 +4912,15 @@ Python](#the-projects-python) in the terminals' split, as a tab named
 Python (IPython, where a venv has it), in the project's folder (the
 subproject's, for a Python file in front that is in one). Once started it
 is used again, until it ends.
+
+As a notebook's kernel does, the console imports again, before each
+statement you type or send, the modules from its folder (not a venv's or
+the system's) that have changed on disk since: edit a module, save, and
+call it again without restarting. Python's own prompt does it through a
+startup file of blit's (`PYTHONSTARTUP`, your own still run first) that
+listens for each statement being compiled; IPython by its `%autoreload
+2`. `blit.opt.python.autoreload = false` turns it off. A console on
+another machine does not reload.
 
 "Send the lines to the Python console" sends the lines selected (in Vim,
 Visual mode's), or, with none chosen, the whole top-level statement the
@@ -4513,7 +4939,9 @@ never leaving an empty prompt after a block IPython ran on the first. Lines sent
 wait for it. A Python that never asks for pastes is sent the lines one by
 one after five seconds, without their blank lines.
 
-Neither has a key of its own; map them in init.lua, for example
+The console is `\` y c on the command menu (and the project's Python is
+chosen with `\` y i); sending lines has no key of its own: map it in
+init.lua, for example
 `blit.map("nx", "<leader>r", function() blit.run("Send the lines to the Python console") end)`.
 
 ## Debugging
@@ -4637,6 +5065,16 @@ it, Delete takes it away), and what the program printed.
   breakpoints as one started with F5 would, and Shift+F5 lets the process
   go on. *Debug a core file…* asks for the program, then the core: it shows
   where it stopped, the stack and the variables, as a stop would.
+- **Sharing what the debugger shows.** *Save the debug state as a bundle
+  to share…* (`\ d X`) asks where (`blit-debug-WHEN.tar.gz` in the project,
+  or in home for one on another machine, to start with) and writes one file to attach to a bug report or send to a
+  colleague: the Debug tab as text (threads, the stack, the variables as
+  they are open), the breakpoints and watches, the project's
+  `.blit/run.json`, `CMakePresets.json` and `.vscode/launch.json`, the
+  build folder and its last output, the run's output and the debug
+  console, and blit's messages, with a README that says what each is
+  and blit's version. Nothing is sent anywhere: look at it before you
+  share it, since a program's output can hold anything.
 - **Python, attached to.** *Attach to debugpy listening…* asks for
   `host:port` (nothing: `localhost:5678`) and connects to a program
   started with `python -m debugpy --listen 5678` (here, or on the
@@ -4671,6 +5109,72 @@ it, Delete takes it away), and what the program printed.
   must be installed (`pip install py-spy`, or `uv tool install py-spy`;
   `~/.local/bin` is looked in), and one that may not read the process
   says why.
+- **Python and native together.** *Debug Python and native together*
+  (`\` d N) starts the Python program under debugpy as F5 would, and once
+  debugpy says which process it is, attaches lldb-dap or gdb to it too, a
+  second session beside the first (its stop as it attaches is gone on
+  from). While the Python side is stopped, the native side is paused a
+  moment to read the stack of the same thread (debugpy tells which, as
+  the system numbers it), and the Debug tab's *Call stack (Python and
+  native)* is the two as one, inner first: the Python frames where the
+  interpreter frames that run them are, the C and C++ of an extension
+  between the Python frames it calls and is called by, marked `py` and
+  `C`, and the interpreter's own frames folded into a quiet row
+  ("3 interpreter frames"; debugpy's own, as it waits, are left out).
+  Enter on a frame of the session's own chooses it, its variables shown;
+  on the other side's, its source opens. Stopped at a breakpoint in the C
+  code, the native session comes to the front, and its stack is merged
+  with the Python frames py-spy reads of the process (`py-spy dump
+  --nonblocking`, as debugpy cannot answer while the process is held; it
+  must be installed, and the Debug tab's stack is the native one alone
+  where it is not). Before Python 3.11 each Python frame has an
+  interpreter frame of its own; from 3.11 one runs the Python calls
+  Python makes itself, which are told apart by the caller's line calling
+  the callee by name. *Attach the native debugger to the Python program*,
+  with a Python session under way, makes the same pair.
+- **Values that changed.** At a stop, a variable (or a member opened)
+  whose value is not what it was at the stop before, in the same frame,
+  is in the accent colour in the Variables, as is a watched expression
+  whose value changed, and so is the value in the notes after the lines
+  of the code. The first stop in a frame has nothing to differ from.
+- **Signals.** *Show the signals the debugger stops at* (`\` d s) opens a
+  tab of gdb's `info signals` (lldb's `process handle`): each signal,
+  whether the debugger stops at it, says it, and passes it to the
+  program. On a signal's line **s**, **p** and **a** toggle stop, print
+  and pass (gdb's `handle SIGUSR1 nostop`; stopping at one says it, too),
+  **r** reads the table again. What was changed is given to each session
+  as it starts.
+- **Holding the other threads.** *Hold the other threads while stepping
+  (on or off)* (`\` d z) makes a step or a continue run the thread shown
+  alone (DAP's `singleThread`; gdb's `set scheduler-locking on` too), so
+  another thread's breakpoint does not take the stop away from the one
+  being followed. While it is on, the Debug tab's Threads say so; Enter
+  there turns it off.
+- **Sanitizer reports.** A program built with AddressSanitizer,
+  UndefinedBehaviorSanitizer or ThreadSanitizer (its runtime is looked
+  for in it) stops where the sanitizer reports, at a breakpoint blit puts
+  on the runtime's report hooks (`__asan_on_error`, `__ubsan_on_report`,
+  `__tsan_on_report`, `__sanitizer::Die`); the stop is called *sanitizer
+  report*, and the frame shown is the project's own one it is about, past
+  the runtime's. The report itself is printed as the program goes on
+  (UBSan's before the stop). The Debug tab's Exceptions have *Sanitizer
+  reports*, on or off (Enter); *Stop at sanitizer reports (on or off)*
+  (`\` d S) does the same, for a program whose runtime was not found too.
+- **Debug info from debuginfod.** Where `DEBUGINFOD_URLS` names servers
+  (as Fedora, Ubuntu, Debian and Arch set it), gdb is told to fetch the
+  debug info and source that a system library was shipped without, so a
+  stop in libc has names and lines; a fetch is said at the window's
+  foot as it happens. `blit.opt.debug.debuginfod = false` turns it off;
+  without servers, gdb is told it is off (it would otherwise ask, and
+  nothing can answer it). lldb uses debuginfod by its own settings.
+- **Valgrind.** *Run the program under Valgrind's memcheck* (`\` d V)
+  runs the program the Debug tab would start (else the build's), after
+  building it, under `valgrind --leak-check=full --track-origins=yes`, as
+  a task in the Build tab. Each error it reports (an invalid read, a use
+  of an uninitialised value, a leak) is put in the Problems tab at its
+  stack's first frame in a file of the project's, with the rest of the
+  stack under it. Valgrind runs on Linux; where it is not installed, the
+  task says so.
 - **The disassembly.** *Show the disassembly* opens a tab of the
   instructions around where it stopped, under headings of the source lines
   they are of (the function, the file and line, and its text), the
@@ -4805,8 +5309,28 @@ same. While it is stopped in a wave, the status bar says which, and its
 lane: `wave (3,0,0)/1 lane 5`. *Show memory at…* reads a GPU address
 space too, written as rocgdb writes one (`local#0x10` for the work-group's
 LDS, `private_lane#0x0` for the lane's scratch, `private_wave#`), at the
-current wave and lane; a pointer rocgdb prints in one opens there. A
-program on another machine (`ssh://host/...`) is
+current wave and lane; a pointer rocgdb prints in one opens there.
+"Show the GPU's waves" lists them in a tab of their own, grouped by
+dispatch, kernel and place (file and line) with how many are at each, the
+one that stopped first, and under the heading the current wave's lanes as
+a row of cells, lit where its exec mask has the lane; Enter on a wave
+makes it the current thread, Enter on a lane's cell the current lane (its
+variables then that work-item's), and `/` keeps only the waves whose
+work-group has what is typed. "Show the GPU's vector registers" shows the
+current wave's `v` registers as rows and its lanes as columns (`f` as
+floats, `x` hex again), the lanes exec leaves out muted. "Show the GPU's
+dispatches" lists rocgdb's dispatches, agents and queues.
+
+**A value in each lane.** "Show a value in each GPU lane…" asks for
+expressions (`i; a[i]; acc`, `;` between them) and prints each for every
+active lane of the current wave, in a *GPU lanes* tab: a lane a line,
+with its work-item (`[5,0,0]`, from rocgdb's `info lanes`) and its
+values, a value that differs from what most lanes have in the accent, so
+that the lane that went its own way stands out, and the lanes the exec
+mask leaves out muted, with no value. Each lane is chosen in turn
+(rocgdb's `lane N`) and the expressions printed there, then the lane it
+was on chosen again; at each stop while the tab is open it is asked
+again. Enter on a lane makes it the current lane. A program on another machine (`ssh://host/...`) is
 debugged there, with that machine's debugger, its source opened from
 there; F5 waits for nothing there: the Debug tab says *Starting on host…*,
 and F5 again (or Shift+F5) calls it off. Stopping never waits for the
@@ -5157,6 +5681,35 @@ code -5)`). Whose output it is
 comes from the task's command (or the command make echoes), and from the
 tool's own first lines.
 
+A Vivado build (batch or Tcl mode, `synth_design` to `write_bitstream`)
+shows its stages the same way: `Synth`, `Opt`, `Place`, `Phys opt`,
+`Route` and `Bitstream`, each begun at its `Command: ...` line and done at
+its "completed successfully". The percent is the step under way among
+the stage's (synthesis's `Start ...` steps, about 19; the other commands'
+`Phase N ...`, Place's 5, Route's about 10), and the task's row has that
+step's name after it: `Synth ✓ · Opt ✓ · Place 20% (Global Placement)`.
+A build's `ERROR:` lines are problems at their file and line (the HDL
+tools' reading), not at the program's name.
+
+**Builds in the Tcl console's Vivado.** Vivado takes half a minute or
+more to start. While the [Tcl console](#the-tcl-console) runs Vivado on
+this machine, a task's `vivado -mode batch -source build.tcl` (written
+in the task or run by its Makefile) is sourced in that session, which
+has Vivado loaded already: what it had open is closed first (as a fresh
+Vivado has nothing open), the script is sourced in the task's folder with
+its `-tclargs` as `argv`, and the session goes back to its folder after.
+The build's log comes in the task's terminal as it is printed (its first
+line says the session builds it), with its progress, problems and results
+as for any build, and an error in the script fails the task (exit 1). The
+console says that a task's build is running in it; while one does, what
+is typed there waits behind it. The task's command finds Vivado through a
+stand-in `vivado` that blit puts first on its PATH: anything other than
+a batch run with `-source` is the real vivado's, as is a build the session
+does not take within five seconds. `blit.opt.fpga.warm_build` says when:
+`"auto"` (the default) while a Vivado session runs, `"always"` also
+starting one for a task whose command or Makefile names `vivado`, and
+`"never"`. A task on another machine always runs its own Vivado.
+
 Under **CMake** the tab has two rows of its own. **Build type**: Enter goes
 from the project's own (what the build folder was configured with) to
 Debug, Release, RelWithDebInfo, MinSizeRel and round. **Target**: Enter
@@ -5313,6 +5866,151 @@ preprocessed beside it" opens what the preprocessor makes of it (`-E`, the
 same command), linked to the file line by line as the assembly is, by its
 line markers, which are taken out.
 
+### The ISA beside a HIP file
+
+"Show the assembly beside the file" on a HIP file (a `.hip` file, or one
+whose command compiles HIP: `-x hip`, an `--offload-arch`, hipcc or
+amdclang++ as its compiler) opens its **ISA tab**: the GPU's code alone,
+for one architecture, named in the tab's title (`ISA: kernels.hip
+(gfx90a)`). The file's command is made device-only for it
+(`--cuda-device-only --offload-arch=gfx90a -S -g`, its `-fgpu-rdc` left
+out) with clang's resource remarks asked for
+(`-Rpass-analysis=kernel-resource-usage`); hipcc is looked for in ROCm's
+folders too (`$ROCM_PATH/bin`, `/opt/rocm/bin`). The architecture is
+`blit.opt.gpu.arch` in init.lua where it names one, else the first of
+those chosen to build for (below), else the command's first; a command
+that names none is compiled for `native`, clang's own look at the
+machine's GPU, and on a machine with none the tab says so and what to
+set. As with the assembly, it is made again each time the file is saved,
+and its lines and the file's are linked both ways.
+
+"Show a program's GPU code (ISA)…" does the same for a built program (or
+a code object, or a library), on the machine it is on: its code objects
+listed (`clang-offload-bundler --list`, or the `.hip_fatbin` section's
+bundle), the first's (or `blit.opt.gpu.arch`'s) taken out and
+disassembled with its source lines (`llvm-objdump -d -l`), its kernels'
+counts from its AMDGPU metadata (`llvm-readelf --notes`): what actually
+ran, ROCm's LLVM programs found in `/opt/rocm/llvm/bin` when not on the
+PATH.
+
+**Each kernel's registers and memory.** A kernel's heading in the tab has
+its counts after it, and its definition in the HIP file has them as a
+label at the end of its line (the remarks of the device-only compile, or
+of a build whose output has them: a compile given
+`-Rpass-analysis=kernel-resource-usage` prints them, and the build's
+are read when it ends):
+
+```
+_Z5saxpyifPKfPf:   ; VGPR 4 · SGPR 18 · LDS 0 B · scratch 0 · occ 16
+```
+
+- **VGPR**, **AGPR** and **SGPR**: the vector registers (a lane's), the
+  accumulation registers MFMA keeps its results in, and the scalar
+  registers (the wave's) the kernel takes. Each wave is given its VGPRs
+  in steps (8 on gfx90a and later), so 65 costs as much as 72.
+- **LDS**: the bytes of `__shared__` memory a work-group takes.
+- **scratch**: bytes of a lane's private memory in VRAM: what did not fit
+  in registers (an array indexed at run time, a large local, a spill).
+- **spills**: VGPRs and SGPRs spilled (`spills 33v/0s`), each a store and
+  a load to scratch where a register would have done.
+- **occ**: the occupancy the compiler worked out: the waves a SIMD can
+  hold of this kernel, at most 8 (CDNA 2 and 3) or 10 (GCN, CDNA 1) or 16
+  (RDNA). Fewer waves hide less of each other's memory waits.
+
+A kernel that spills or uses scratch has its label in the warning's
+colour, in the tab and in the file: the **spill warning**, the one to
+look at first when a kernel is slower than its arithmetic says. Where
+the counts come from a program's metadata there is no occupancy (the
+metadata does not say it): the occupancy calculator (below) works it out.
+
+**The instructions.** Each instruction is its name and its operands, its
+comment quieter. The line the cursor is on has a note beside it saying
+what its instruction does, in a sentence (`s_waitcnt`: "Waits until few
+enough memory operations are still outstanding…"); **K** says all of it,
+with what its family has to say of its forms (`_dpp`: an operand read
+from another lane). blit has words for the families of CDNA's and RDNA's
+instructions: waits and barriers (`s_waitcnt` and its counters, RDNA 4's
+`s_wait_*`, `s_barrier`), branches and the exec mask (`s_cbranch_execz`,
+`s_and_saveexec`), scalar memory and ALU (`s_load`, `s_mov`, `s_cmp`),
+the vector ALU (`v_add`, `v_fma`, `v_cndmask`, `v_cmp`, `v_cvt`,
+`v_readfirstlane`, `v_mbcnt`, the shifts and bit operations), the
+matrix cores (`v_mfma`, `v_smfmac`, `v_wmma`, `v_accvgpr_*`), LDS
+(`ds_read`, `ds_write`, their RDNA names `ds_load` and `ds_store`, the
+atomics, `ds_bpermute` and `ds_swizzle`), and global, buffer, flat and
+scratch memory (`global_load`, `global_store`, `global_atomic`,
+`buffer_load`, `buffer_store`, `flat_load`, `scratch_load`). An
+instruction of no family it knows gets no note. `blit.gpu.insns` in
+init.lua gives words of your own, by the start of the instructions'
+names (the longest that fits wins, yours before blit's):
+
+```lua
+blit.gpu.insns.v_mfma_f32_32x32x8 = "Our GEMM's inner step: 64 cycles, 4 in flight hide it."
+blit.gpu.insns.s_sleep = "The spin-wait in our queue's back-off."
+```
+
+**Keys in the tab** (in Vim's Normal mode, or any time without it):
+
+- **t** tones each kind of instruction in a colour of its own: the
+  vector ALU, scalar memory, vector memory, LDS, the matrix cores,
+  branches and waits, so that a loop's loads and its waits stand out.
+- **a** compiles it for the next architecture the file's command names
+  (`--offload-arch=gfx90a,gfx942`); for a program, the next of its code
+  objects.
+- **d** compares it with the next architecture's: a tab of the two as a
+  diff, each with its registers numbered afresh (below).
+- **K** what the instruction does, and with a profile of PC samples
+  shown, its stalls.
+- **]s** and **[s** the next and the previous hottest instruction, by PC
+  samples.
+
+**PC samples beside the instructions.** With a profile of GPU PC samples
+open (rocprofv3's, the Profile tab's *GPU PC samples*) or a thread
+trace's instruction statistics (`rocprofv3 --att`), each instruction has
+columns before it: its share of the samples (and a bar of it), how many
+of its samples issued, and the reason most of them stalled
+(`waitcnt`, `arbiter not win`, `ALU dependency`). An instruction with a
+twentieth of them or more is in the warning's colour. K on one says each
+reason's count and how many issued; on a line of no single instruction,
+its source line's instructions together.
+
+**Comparing.** Two builds of a kernel seldom differ in their registers
+alone, and a diff of them as they are is all register names. These
+compare the code with each function's registers numbered in the order
+they are first used (`v12` becomes `v0`, `s[4:5]` becomes `s[0:1]`), its
+local labels likewise, branch offsets and comments left out, so that only
+the instructions that changed are marked:
+
+- "Compare the ISA with its build before": the ISA tab in front against
+  what it was before it was last made (the file saved since, or other
+  options given).
+- "Compare two kernels of the ISA…": two of its kernels chosen, the
+  second against the first (a template's two instances, or a kernel and
+  its rewrite).
+- **d** in the tab: against the next architecture's.
+
+**The occupancy calculator.** "Work out a kernel's occupancy…" asks for a
+line such as `gfx90a vgpr=128 agpr=0 sgpr=40 lds=16k group=256`,
+already filled in with the kernel at the cursor of an ISA tab (or of a
+HIP file with its labels) and its architecture; any of it can be changed
+to ask "what if" (fewer VGPRs, another work-group size, another GPU).
+Its answer, in an *Occupancy* tab: how many waves a SIMD and work-groups
+a CU (a WGP on RDNA) run at once, which resource limits them (VGPRs,
+SGPRs, LDS or the waves themselves), each resource's own limit and what
+it is given (VGPRs in their steps, LDS in blocks of 512 bytes), then the
+most VGPRs that allow each count of waves and the most LDS that allows
+each count of work-groups, the kernel's own place in each marked. The
+limits are those AMD documents for each architecture (and LLVM's AMDGPU
+backend uses): wave64 and 512 registers a lane, VGPRs and AGPRs
+together, from gfx90a on; gfx908's 256 AGPRs apart; RDNA's 1024 or 1536
+VGPRs a lane in wave32 (half that in wave64) with SGPRs that do not
+limit; LDS 64 KB a CU (160 KB on gfx950, 128 KB a WGP on RDNA). "Show the
+GPU architectures' figures" lists each architecture blit knows (gfx906
+to gfx950, gfx1030 to gfx1201) with its family, wave size, SIMDs,
+waves, registers, LDS and the products that have it, and under them
+rocminfo's view of the project machine's GPUs (compute units, clock,
+wave size, waves a CU, LDS, the largest work-group), their architectures
+marked in the list.
+
 "Run the static analyzer on the file" and "…on the project" (every file
 the `compile_commands.json` has) run Clang's (`--analyze`) where the
 compiler is Clang, else GCC's (`-fanalyzer`), in the output terminal: its
@@ -5406,6 +6104,85 @@ and all of them, then by API, by kind and by name, those not converted
 first. What hipify-clang could not convert it says as clang's warnings,
 which are problems at their places as any compiler's are.
 
+"Port the file from CUDA (hipify, shown first)" ports the file in front
+with hipify-perl (else hipify-clang) on its machine, and shows what it
+would make of it as a diff against the file, in a *HIPIFY* tab, before
+anything is changed; in that tab **a** applies it to the file (one change,
+which undo takes back as one) and **w** writes it beside the file as
+`NAME.hip` and opens that. Either way the result is linted. The file must
+be saved first, as hipify reads it from disk.
+
+hipify converts names; it leaves what CUDA's code assumes of the
+hardware, which on AMD's GPUs is wrong without a word: a warp is 32
+lanes, where a CDNA wavefront is 64. "Look for CUDA's assumptions in the
+file (porting lint)" finds them in the file in front, as warnings in the
+Problems tab under *Porting lint*, each with its code:
+
+| code | what | why it is wrong on a wave64 GPU |
+| --- | --- | --- |
+| `warp-32` | `__shfl*(…, 32)` with a width of 32; `WARP_SIZE 32`; `warpSize == 32` | shuffles within each half of the wave; the wave is not 32 |
+| `lane-mask` | `0xffffffff` as a `*_sync` or ballot mask | leaves lanes 32 to 63 out; HIP's masks are 64 bits |
+| `lane-math` | `threadIdx.x % 32`, `& 31`, `/ 32`, `>> 5` | the lane and the warp's number for a warp of 32 (`% warpSize`, `__lane_id()`) |
+| `mask-32bit` | `unsigned int m = __activemask()` (or `__ballot`) | the mask is 64 bits: its top half is lost |
+| `popc-32` | `__popc` or `__ffs` of a mask | count 32 bits of it (`__popcll`, `__ffsll`) |
+| `compute-capability` | `prop.major`, `prop.minor` | the GPU's own version (9.0 for gfx90a), not a CUDA compute capability (`gcnArchName`) |
+| `cuda-arch` | `__CUDA_ARCH__ >= 700` | not defined for AMD's GPUs: the branch is left out (`__HIP_DEVICE_COMPILE__`) |
+
+Comments are left out; each kind is said once a line.
+
+### The project's ROCm and GPUs
+
+blit keeps a few GPU choices for each project (in its cache, by the
+project's folder, until changed), and lays the variables they make over
+the project's environment (under [Language servers](#language-servers)): its tasks and
+builds, Run, Debug and Profile, the tests, its terminals and clangd all
+have them.
+
+- **"Choose the project's ROCm…"** lists the ROCm installs on the
+  project's machine (`$ROCM_PATH`, `/opt/rocm`, each `/opt/rocm-*`, ROCm
+  10's `/opt/rocm/core-*`), each with its version (its `.info/version`,
+  else its folder's name) and where a link really goes. The one chosen
+  is pinned: `ROCM_PATH`, `HIP_PATH`, `HIPCXX` (its
+  `llvm/bin/clang++`, CMake's HIP compiler), its folder first in
+  `CMAKE_PREFIX_PATH`, and its `bin` and `llvm/bin` first on the PATH, so
+  that its hipcc, clang, rocgdb and rocprofv3 are the ones found. clangd
+  is started again with them (clang finds ROCm's device libraries by
+  `ROCM_PATH`). *None pinned* takes them away.
+- **"Choose the GPU architectures to build for…"** offers the project
+  machine's GPUs (rocminfo's agents, else `amdgpu-arch`'s), each
+  architecture blit knows, or several typed (`gfx90a;gfx942`). They are
+  given each CMake configure the Build tab runs as
+  `-DCMAKE_HIP_ARCHITECTURES` and `-DGPU_TARGETS` (ROCm's libraries' own
+  name), after its CMake options (so a build configures again with
+  them), and builds that are not CMake's as `HIPARCHS`,
+  `HIPCC_COMPILE_FLAGS_APPEND` (`--offload-arch=` each, which hipcc adds
+  to every compile) and `PYTORCH_ROCM_ARCH`. The first is the ISA tab's
+  architecture where `blit.opt.gpu.arch` names none.
+- **"Switch clangd between the host's and the GPU's view of HIP files"**:
+  clang compiles a HIP file twice, once for the host and once for each
+  GPU, and clangd reads it as the host's compile does, so code under
+  `#if __HIP_DEVICE_COMPILE__` (or a `__gfx90a__` branch) is greyed out
+  and a device builtin's misuse goes unseen. Switched, clangd is given its
+  database with each HIP command made the GPU's compile alone
+  (`--cuda-device-only --offload-arch=`, the first architecture chosen
+  above, else `blit.opt.gpu.arch`, else the command's first), and
+  restarted; switched again, the host's. The database is the active CMake
+  configuration's, else the project's own `compile_commands.json` (or
+  `build/`'s).
+- **"Choose the GPUs the runs see…"** lists the project machine's GPUs
+  (rocminfo's), all of them, or several typed (`0,2`); in the Machine
+  tab, **Enter** on a GPU's line chooses it alone, and Enter on it again
+  all of them. The runs then have `ROCR_VISIBLE_DEVICES` (ROCm's own
+  filter, by the GPUs' numbers on the machine) and `HIP_VISIBLE_DEVICES`
+  and `CUDA_VISIBLE_DEVICES` numbering what is left from 0, so that a
+  program that asks for device 0 gets the GPU chosen; the Machine tab's
+  GPUs heading says which.
+
+`\dg` in the command menu has these: `R` ROCm, `a` the architectures,
+`p` clangd's view, `g` the GPUs, and `o` the occupancy calculator, `s`
+the architectures' figures, `c` and `k` the ISA compared, `H` hipify
+shown first, `L` the porting lint, `S` a sweep, `l` a value in each lane.
+
 ### Problems from a file
 
 **Read the problems from this file…** (in the command search) reads a
@@ -5470,8 +6247,9 @@ are the Build tab's first tasks, under **Tasks**:
   `synthesis`, `simulation` or `gpu-profile`, shown on its row before its
   command (and given to `BuildStart` and `BuildDone`). A task whose
   command runs Verilator (`verilator --binary`, or the program it built,
-  `obj_dir/Vtop`), Icarus (`iverilog`, `vvp`) or SymbiYosys (`sby`) is a
-  `simulation` without saying so; as a run of one ends, the waves it
+  `obj_dir/Vtop`), Icarus (`iverilog`, `vvp`), SymbiYosys (`sby`) or
+  Vivado's xsim (`xvlog`, `xelab`, `xsim`) is a `simulation` without
+  saying so; as a run of one ends, the waves it
   wrote open (see [Waves](#waves)).
 
 A file that is not JSON, a task without its `label` or `command`, or a
@@ -5637,7 +6415,7 @@ button runs, Debug, Profile and the tests. One kind is a capture preset,
 `"capture": "metal"`: the program runs with `MTL_CAPTURE_ENABLED=1`, and
 *Capture a frame* (Command search) takes one of it, as it runs from the
 Run button, with Xcode's `gpucapture` (`gpucapture start -p PID -o
-FILE`), into `.blit/captures/NAME-DATE-TIME.gputrace`, and says where.
+FILE`), into `captures/NAME-DATE-TIME.gputrace` in [the folder blit keeps for the project](#where-blit-keeps-things), and says where.
 The program must be using a Metal device; on a Mac only.
 
 The other, `"capture": "rocm"`, is for a HIP program on an AMD GPU: the
@@ -5646,7 +6424,8 @@ Run button runs it with ROCm's rocr-debug-agent (`HSA_TOOLS_LIB` names
 environment's own `ROCM_PATH`, if it sets one),
 `/opt/rocm*/lib` and `/opt/rocm/core-*/lib` on the machine it runs on,
 after any tools already named), which writes every wave of a GPU fault to
-`.blit/gpu-dumps/NAME.txt`. When the run fails, that dump opens as a *GPU
+`gpu-dumps/NAME.txt` in [the folder blit keeps for the project](#where-blit-keeps-things) (`.blit/gpu-dumps` of the
+project on another machine). When the run fails, that dump opens as a *GPU
 dump* tab, as *Open a GPU dump…* would: the waves grouped by kernel,
 reason and place, each group a problem at its line (F8). For a kernel
 that hangs instead, *Dump the GPU's waves* (Command search) sends the
@@ -5693,9 +6472,118 @@ random numbers from the start; what it prints, its problems, its figures
 and how it ends are what `matlab -batch` would give. A run with variables
 of its own (a run configuration's `env`), on another machine, or while
 another run is in it, has a MATLAB of its own as before. Stopping a run
-(Cmd+.) ends the MATLAB kept running, and another is started. It goes a
-minute after the last MATLAB file is closed and the folder is no MATLAB
-project, and when blit quits. `blit.opt.matlab.session = false` keeps none.
+(Cmd+.) interrupts the statement as Ctrl+C in MATLAB does (SIGINT), and
+MATLAB stays; one that has not stopped five seconds later is ended, and
+another started. Once blit's own features below have been used, the
+MATLAB kept running is theirs, its workspace kept, and runs have MATLABs
+of their own again. It goes a minute after the last MATLAB file is closed
+and the folder is no MATLAB project, and when blit quits.
+`blit.opt.matlab.session = false` keeps none.
+
+**Which MATLAB.** blit finds the MATLABs installed: the `PATH`'s, and
+each release under `/Applications` and `~/Applications` (on a Mac),
+`/usr/local/MATLAB`, `/opt/MATLAB`, `~/MATLAB` and `~/.local/MATLAB`, the
+newest first. "Choose the project's MATLAB…" (`\ m r`) lists them and
+pins the one chosen in the project's `.blit/init.lua`:
+
+```lua
+blit.opt.matlab.release = "R2024b"   -- a release's name, or the folder it is in
+```
+
+Runs, tasks, the language server's and blit's own MATLAB then use it, and
+the MATLAB kept running is started again with it. "Unpin" there takes it
+away: the `PATH`'s again, else the newest.
+
+**The command window.** "Open the MATLAB command window" (`\ m c`) opens
+a tab of MATLAB at its prompt, in the terminals' split: a line typed after
+`>>` runs when Enter is pressed, in MATLAB's workspace, which stays from
+one command to the next; what it prints comes under it, an error's report
+in red, and a figure it draws goes to the Plots tab (Enter on its line
+there shows it). Up and Down go through the lines typed before, as
+MATLAB's own window does: only those that start with what is typed (type
+`plo`, then Up, for the last line that started with `plo`). The history is
+kept in blit's cache, for the next blit too. Ctrl+C interrupts what runs
+(SIGINT: MATLAB and its workspace stay), "Interrupt MATLAB" (`\ m i`) the
+same; `clc` clears the tab; `exit` ends MATLAB, and the next line starts
+another; "Restart MATLAB" (`\ m R`) does both. "Run the lines in MATLAB"
+(`\ m l`) runs the selection, or the line, of the file in front. MATLAB
+starts at the project's folder and runs its `startup.m`, if it has one.
+
+**Sections.** A script's `%%` lines divide it into sections, run as a
+Python script's `# %%` cells are ([Notebooks](#notebooks)): Ctrl+Enter
+(Cmd+Enter on a Mac) runs the section the cursor is in, in the command
+window's MATLAB (its variables are the command window's), and Shift+Enter
+runs it and goes to the next. The first run opens the script's view
+beside it, as a notebook's is: what each section printed is shown under
+it there, a figure as its picture and an error as its report, and the
+last line of it after the section's code in the script, until the section
+is changed. "Run the MATLAB
+section" (`\ m s`) and "Run all the MATLAB sections" (`\ m S`) do the
+same from the command menu.
+
+**The workspace.** "Show MATLAB's workspace" (`\ m w`) lists its
+variables in a table tab: each one's name, size, class, a glance at its
+value, and for numbers the least, the greatest and the mean. It is listed
+again after each command or section. Enter on a variable opens it as a
+table of its own: a matrix's rows and columns; an array of more than two
+dimensions asks which slice first (`:,:,2`, as MATLAB indexes it); a
+struct's fields and a cell array's cells as a list, each opening in turn,
+Backspace going back up. `string`, `table`, `datetime` and other objects
+come as MATLAB's plain values of them (text, a struct of columns).
+
+**The path.** "Show MATLAB's path" (`\ m p`) lists its folders in a table
+tab, each said to be the project's, added (since MATLAB started) or
+MATLAB's own. Enter on one offers to take it off the path (`rmpath`), put
+it at the top (`addpath`), or save the path. "Add a folder to MATLAB's
+path…" (`\ m a`) asks for one. "Save MATLAB's path in the project's
+startup.m" (`\ m P`) writes the folders added there, between two `% blit:`
+lines (the project's own folders relative to `startup.m`), so that MATLAB
+started in the project has them; what else `startup.m` has is kept. "Find
+the project's functions that shadow MATLAB's" (`\ m h`) lists each `.m`
+of the project that has the name of another function on the path (as
+`which -all` finds it), and the one it hides.
+
+**Stopping at errors.** "MATLAB: stop on errors" (`\ m e`), "on warnings"
+(`\ m W`) and "on NaN or Inf" (`\ m n`) turn MATLAB's `dbstop if error`,
+`warning` and `naninf` on and off for the command window's MATLAB. Where
+one stops it, the prompt is `K>>`, the file opens at the line, and the
+command window says where: what is typed runs in that function's
+workspace, `dbup` and `dbdown` move to the caller's and back (and the
+lines typed after run there), `dbstep`, `dbcont` and `dbquit` are
+MATLAB's, and Ctrl+C quits the debugger.
+
+**Figures.** A figure drawn in the command window's MATLAB (or a
+section's) is drawn by MATLAB, off the screen, at the size of the Plots
+tab, and shown there live: dragging pans it, the wheel zooms it about the
+mouse, and two clicks go back to where it started, MATLAB drawing it again
+at the new limits each time; `q` lets it go, and `x` closes it in MATLAB
+too. "Export the figure…" (`\ m x`) has MATLAB draw the one shown into a
+file at one of a few sizes: PNG at 800 × 600 for the screen (96 dpi),
+1600 × 1200 for print (300 dpi) or a 3:2 slide (1920 × 1280), SVG, or PDF
+of one column (6 × 4.5 inches) or half of one. A figure from a run (no
+MATLAB keeps it) is saved as its picture.
+
+**Systems and signals.** "Plot a system's step, Bode and pole-zero…"
+(`\ m t`) lists the workspace's systems (`tf`, `ss`, `zpk`, `frd`, `pid`
+and the System Identification Toolbox's) and has MATLAB plot the one
+chosen with `step`, `bode` and `pzmap`, three figures in the Plots tab.
+"Plot a filter's response or a signal's spectrum…" (`\ m f`) takes a
+`digitalFilter`, a struct with `b` and `a`, a matrix of second-order
+sections (`freqz`), or a vector (`pspectrum`, at the workspace's `fs` or
+`Fs` if it has one). They need the Control System and Signal Processing
+Toolboxes.
+
+**Publishing.** "Publish the MATLAB script as HTML" (`\ m H`) or "as PDF"
+(`\ m D`) has MATLAB's `publish` run the saved script in front and write
+it, its sections as headings, its comments as text, its output and
+figures after the code, into an `html` folder beside it (a PDF opens in
+blit). "Import the live script as a .m" (`\ m m`) writes the `.mlx` in
+front as a plain script beside it: its code, its title and headings as
+`%%` sections, its text as `%` comments, and the outputs it was saved
+with, as text, under a last section.
+
+The command menu's `\ m` group has all of these. Each is a command, so a
+script runs it by its name (`blit.run("Open the MATLAB command window")`).
 
 What MATLAB says when a run ends in an error is read as a problem: at
 `Error using solve (line 4)` where `solve` is the project's, else at the
@@ -5712,20 +6600,26 @@ nowhere to go.
 A live script (`.mlx`) opens read only, as the script it holds: its code
 as written, a title or a heading as a `%%` section line, its text as `%`
 comment lines (equations, pictures and the outputs saved with it are left
-out). A MAT-file opens as a table ("Tables", below).
+out; "Import the live script as a .m", above, keeps those outputs' text).
+A MAT-file opens as a table ("Tables", below).
 
 **Debugging and profiling a MATLAB run configuration** are MATLAB's
 own, not a native debugger's or profiler's on its launcher:
 
-- **F5** starts MATLAB at its prompt in a terminal tab, sets the
-  breakpoints in `.m` files there (`dbstop`, with their conditions), and
-  runs the statement: it stops at them at `K>>`, where `dbstep`,
-  `dbcont`, `dbquit` and `whos` are MATLAB's (the Debug tab says the
-  debugger is "MATLAB's, in a terminal", and under it the statement in
-  place of the program's arguments). The Debug tab's own stepping
-  and variables are not for it yet: MathWorks' language server has a
-  debug adapter, whose messages go inside the language server's own,
-  which blit does not talk to yet.
+- **F5** debugs it in the Debug tab, through blit's own debug adapter for
+  MATLAB (`blit --matlab-dap`), which starts a MATLAB of its own at its
+  prompt: the breakpoints in `.m` files are set there (`dbstop`, with
+  their conditions), and the exceptions the Debug tab has on (errors, by
+  default; caught errors, warnings, NaN or Inf: `dbstop if ...`), then the
+  statement runs. Where it stops, the Debug tab has MATLAB's call stack
+  (`dbstack`), each frame's variables (a struct's fields and a cell's
+  cells under it), and its stepping: Step over is `dbstep`, Step into
+  `dbstep in`, Step out `dbstep out`, Continue `dbcont`. Choosing a frame
+  moves MATLAB there (`dbup`, `dbdown`), so that its variables and what is
+  evaluated (the watches, a value under the mouse) are that frame's.
+  Pause is not MATLAB's (Ctrl+C would end the run): a breakpoint is. The
+  run ends when MATLAB is back at `>>`; stopping the session quits its
+  debugger and ends that MATLAB.
 - **Record** (the Profile tab) runs the statement with `matlab -batch`
   under MATLAB's profiler (`profile on`, the statement, `profile off`),
   and `blit_profile` (beside `blit_figures`) writes what it timed for
@@ -5938,8 +6832,10 @@ it:
   (`"digilent"`), OpenOCD's `interface` and `target` scripts
   (`"interface/stlink.cfg"`, `"target/stm32f4x.cfg"`), J-Link's and
   pyOCD's `device` (else the `chip` is), dfu-util's `alt` (the alternate
-  setting, else 0) and pgrcmd's `xcf` (its chain file, else the newest
-  `.xcf` under the folder); `bitstream` beside it is an FPGA's.
+  setting, else 0), pgrcmd's `xcf` (its chain file, else the newest
+  `.xcf` under the folder) and the chip's erase `sectors` (see "Only the
+  sectors that changed" under Flashing the board); `bitstream` beside it
+  is an FPGA's.
 
 The Debug tab shows the board's probe, its serial number and its port
 under **Board** for a configuration that has one, each on a row of its own,
@@ -5971,6 +6867,28 @@ Enter on one writes it as the probe picker writes a probe, and its
 `flash` too: `{ "tool": "openfpgaloader", "board": "basys3" }` (an FPGA
 on a board openFPGALoader does not name: its `cable`), keeping the flash
 object's other members. A cable with no FPGA answering adds nothing.
+
+**Permissions on Linux.** A probe or a serial adapter that is not yours
+to open fails with `LIBUSB_ERROR_ACCESS`, `insufficient permissions` or
+`Permission denied`; after a flash fails that way blit points to **Check
+the probe and serial port permissions** (`\hn`). It opens a
+**Permissions** tab that lists the probes and serial adapters plugged in
+(ST-LINK, J-Link, CMSIS-DAP and the Raspberry Pi Debug Probe, FTDI,
+Espressif's USB-Serial/JTAG, WCH and Silicon Labs bridges), whether each
+is yours to open and whether a udev rule covers it; the serial ports
+(`/dev/ttyACM*`, `/dev/ttyUSB*`) and their group; whether you are in
+that group (`dialout`, or `uucp` on Arch) and in `plugdev`; and the
+commands that fix what is missing:
+
+```
+sudo cp ~/.cache/blit/60-blit-probes.rules /etc/udev/rules.d/
+sudo udevadm control --reload-rules && sudo udevadm trigger
+sudo usermod -aG dialout,plugdev $USER
+```
+
+with the rules themselves (written to that file, `MODE="0660"`,
+`GROUP="plugdev"`, `TAG+="uaccess"`). blit runs none of them: they need
+`sudo`, and a group joined counts from the next login.
 
 ### Flashing the board
 
@@ -6077,6 +6995,53 @@ not run the tool, and the row and the button say `Not flashed: unchanged
 since the last flash`. "Flash anyway" flashes it whatever was flashed
 before. A flash that failed, was stopped or whose tab was closed is never
 remembered as done, and the board's flash before it is forgotten too.
+
+**Only the sectors that changed.** Flashed once well, a board flashed
+again with a changed image (the same tool, probe and target) has only
+the flash sectors written whose contents changed. Each sector the new
+image puts bytes into is compared with the same sector as the last image
+left it (the image's bytes, 0xff where it has none, as an erased sector
+reads); those that differ are written whole as `.bin` files in the
+project's `.blit/flash/` (ignored by git), next ones joined, and the
+summary says how many: `Flashed 40.2 KB in 1.2 s, verified · 1 of 3
+sectors written, 2 unchanged`. OpenOCD is given `program FILE ADDRESS
+verify` for each run of sectors (each erases only the sectors it
+covers), probe-rs a download of each `.bin` at its base address, pyOCD
+`FILE@ADDRESS` for each, STM32CubeProgrammer `-w FILE ADDRESS -v` for
+each. When every sector changed, none did, the image has bytes outside
+the flash (an ELF that loads into RAM), or the tool is another
+(esptool, J-Link, picotool, dfu-util, OpenOCD for an ESP32), the image
+is flashed whole, as is the first flash after blit starts (what is on
+the board is not known before) and "Flash anyway".
+
+The sectors are those blit knows for the board's `chip`: an
+STM32H742/743/750/753's 128 KB sectors, eight a bank, bank 2 at
+0x08100000 (H72x/H73x one bank; H7A3/B3 8 KB), F2/F4's 16, 64 and 128
+KB, F7's, and for the families with small pages (F0, F1, F3, G0, G4,
+L0 to L5, U0, U5, WB, WL, C0, H5) 8 KB, a multiple of each of their
+pages; an RP2040's and RP2350's 4 KB from 0x10000000; an nRF5x's 4 KB
+from 0. The flash object's `sectors` gives another layout, as spans of
+COUNTxSIZE from a start, a bank after a `;`
+(`"0x08000000:4x16K,1x64K,7x128K;0x08100000:4x16K,1x64K,7x128K"`), and
+`"sectors": false` always flashes the whole image.
+
+**Connecting under reset.** Firmware that turns its SWD pins into GPIO,
+sleeps in a low-power mode, or faults as soon as it starts leaves the
+probe nothing to connect to: the tool says so (`unable to connect to the
+target`, `Error: init mode failed`, `No STM32 target found`,
+`DP initialisation failed`). When a flash fails that way, blit says that
+**Flash the board, connecting under reset** (`\hU`) holds the chip in
+reset while the probe connects, so that none of the firmware has run.
+That command flashes the whole image once, through the board's tool's own
+words for it: OpenOCD `reset_config srst_only srst_nogate
+connect_assert_srst`, probe-rs `--connect-under-reset`, pyOCD
+`--connect under-reset`, STM32CubeProgrammer `mode=UR`. The probe's
+reset line has to reach the chip's NRST (an ST-LINK on a Nucleo's does).
+For a board that always needs it, the flash object's `"under_reset":
+true` does it on every flash. A tool with no such word (esptool,
+picotool, dfu-util) says so instead of flashing. When even that cannot
+reach the chip, **Board actions…** has **Mass-erase a chip that will not
+connect** (below).
 
 **Programming an FPGA.** For a board flashed with openFPGALoader,
 "Flash the board" and "Program the FPGA (SRAM)" load the bitstream into
@@ -6292,7 +7257,39 @@ kept in the folder's session.
 The tab's keys: **a** adds an expression, **Enter** changes the one under
 the cursor (nothing typed takes it away), **d** or **Delete** takes it
 away, **h** shows values in hex or not, **+** and **-** change the rate
-(1, 2, 5, 10, 20 or 50 reads a second; 10 at first).
+(1, 2, 5, 10, 20, 50, 100, 200, 500 or 1000 reads a second; 10 at
+first; how fast the server answers is the real limit), **p** plots the
+values (or stops plotting them), **t** sets the trigger, **r** arms a
+single capture again.
+
+**The live watch as a scope.** **Plot the live watch** (**p** in its tab,
+`\hw`) writes every read's values to a VCD in blit's cache, which a wave
+tab beside it follows, each value an analog lane (an array's elements one
+each, `gains_0`, `gains_1`, ...; a struct's bytes are not plotted). While
+it is plotted, the values are read whatever tab is in front. With no
+trigger it rolls: each read is added at the end, as the serial monitor's
+plot does. **Set the live watch's trigger…** (**t**, `\hW`) takes one of
+its expressions, an edge and a level, and how many samples to keep
+before the edge and to take from it:
+
+```
+total rises 2147483648 pre 50 post 200 single
+motor.speed falls 0
+error crosses 10 pre 0 post 500
+```
+
+`rises` is a read below the level followed by one at or above it,
+`falls` the other way, `crosses` either. The plot then shows only the
+capture: the samples before the edge (as many as were read, up to
+`pre`), the one that met it and those after it, its time 0 the first of
+them, with a `trigger` lane that steps to 1 at the edge. In normal mode
+(the default) each new edge's capture takes the last one's place; with
+`single` the first is kept and the trigger waits until **r** arms it
+again. An empty trigger goes back to rolling. The tab's first line says
+the trigger, how many samples were read and how many captures made.
+Reads come no faster than the server answers each (a few hundred a
+second through OpenOCD's Tcl port at best), so an edge shorter than
+that between two reads is not seen.
 
 **Show the fault report** (that section's row, or Command search) opens
 it wide in a tab: every bit set in words, the stacked frame and the
@@ -6339,6 +7336,36 @@ come from the board's ELF, read off the main thread. On QEMU every bus
 fault is precise, a store's too (a real Cortex-M3's write buffer makes a
 store's imprecise).
 
+#### Cycles, pins and clocks
+
+**Count cycles between stops (DWT), or stop counting** (`\hy`), at a
+stop of a board's session, starts the Cortex-M's cycle counter (DEMCR's
+TRCENA, DWT_CTRL's CYCCNTENA) from zero; at the next stop (F5 on to a
+breakpoint on the second line) blit says how many cycles ran, and the
+time at the core's clock: `Since the last stop: 12345 cycles, 30.9 µs at
+400 MHz`. The counter is zeroed again at each stop, so each breakpoint
+after says the cycles since the one before, until the command is run
+again. The clock is the board's `swo.cpu_hz`, else the firmware's
+`SystemCoreClock` read at the first stop. The counter runs through
+interrupts and is 32 bits (10.7 s at 400 MHz); an M0 or M0+ has none.
+
+**Show the GPIO pins** (`\hg`) opens a **GPIO** tab that reads each
+port's registers at every stop (MODER, OTYPER, OSPEEDR, PUPDR, IDR, ODR,
+AFRL, AFRH) and lists each pin: its mode (input, output, analog, an
+alternate function by number), output type, speed and pull, and its
+input and output levels (`PA5   output push-pull, low speed  in 1  out
+1`). The addresses are those of the board's `chip` (STM32H7, F2/F4/F7,
+and the families with GPIO on AHB2); `r` reads them again.
+
+**Show the clock tree** (`\hc`) opens a **Clock tree** tab: the CubeMX
+project's RCC settings in the folder (the oscillators, PLL1's /M, ×N and
+P, Q, R, SYSCLK and its source, the AHB and APB dividers, with the
+frequencies CubeMX stored), and, at a stop of an STM32H7 board's
+session, the same worked out from RCC's registers as the firmware left
+them (CR, CFGR, D1CFGR to D3CFGR, PLLCKSELR, PLL1DIVR, read at every
+stop): what CubeMX was told and what the chip runs at, one above the
+other. HSE's frequency comes from the .ioc's `HSE_VALUE`.
+
 ### Where the bytes are
 
 **Show where the bytes are** reads the board's firmware (the run
@@ -6376,11 +7403,28 @@ section it opens the source the ELF says it is from. **Backspace** shows
 the treemap's parent, **s** sorts by name or by size, and **/** shows only
 the nodes whose names have what is typed, with those above them.
 
-Each showing keeps the map in the project's `.blit/sizes/<configuration>/`
+Each showing keeps the map in `sizes/<configuration>/` of [the folder blit keeps for the project](#where-blit-keeps-things)
 (the last ten that differ). **Compare the sizes with an earlier build…**
 lists them by when they were made; the one chosen is compared with this
 build, and each node says how much it grew or shrank (new or gone), the
 biggest movers first.
+
+### Linker scripts
+
+In a GNU ld script (`.ld`, `.lds`), the Outline lists its MEMORY
+regions, each with its origin and length, and its output sections, each
+with the region it goes to and the one it is loaded from (`.data  >
+RAM_D1 AT> FLASH`). Go to definition (F12, Vim's `gd`) goes from a
+region's name after `>` or in `ORIGIN(RAM)` to its line in MEMORY, from a
+symbol to where the script assigns it (`_estack = ...`, `PROVIDE(end =
+.)`). The hover over a region says its origin, length and end, how much
+of it the newest linker map uses (beside the board's ELF, else under the
+folder: `used 212.4 KB of 512.0 KB (41.5%)`), and the sections in it; over
+a section, where it is placed and loaded from; over a symbol, what it is
+set to. Completion offers the script's own regions, sections and symbols
+first (each with what it is: `RAM_D1  region 0x24000000, 512K`), then
+ld's commands and functions (`KEEP`, `ALIGN`, `ORIGIN`, `PROVIDE`...). No
+language server is needed.
 
 ### Board actions
 
@@ -6420,6 +7464,48 @@ erases) asks first too, the command shown. A board flashed through the
 STM32 DFU boot ROM gets its STM32 actions over USB (`-c port=usb1`), not
 through a probe it may not have.
 
+**Mass erase, connecting under reset.** For a board flashed with
+probe-rs, OpenOCD, pyOCD or STM32CubeProgrammer, Board actions… also lists
+**Mass-erase a chip that will not connect**: the whole flash erased with
+the probe connecting under reset (probe-rs `erase --allow-erase-all
+--connect-under-reset`, OpenOCD `connect_assert_srst` then `flash
+erase_sector 0 0 last`, pyOCD `erase --chip --connect under-reset`,
+STM32CubeProgrammer `mode=UR -e all`), which gets past firmware that
+locks the probe out as it starts. blit asks first: "Mass erase: the
+whole flash goes, the program and any data or keys kept in it, and
+cannot be had back", with "Don't" first and the command under it.
+STM32CubeProgrammer also gets **Reset the board, connecting under
+reset** (`mode=UR -rst`).
+
+### DMA buffers, caches and the MPU (STM32H7)
+
+**Check the DMA buffers, caches and MPU (STM32H7)** (`\hC`) finds the
+mistakes that make an H7's DMA transfers read stale or wrong bytes
+without any fault, and lists them in the Problems tab, each at the HAL
+call that uses the buffer, with why:
+
+- a buffer in DTCM (0x20000000), which DMA1, DMA2 and MDMA's AXI port
+  cannot reach (an error);
+- a buffer used by BDMA (LPUART1, SPI6, I2C4, SAI4, ADC3, DFSDM2, as the
+  handle's `Instance` says) outside SRAM4 (0x38000000), the only RAM
+  BDMA reaches (an error);
+- with the data cache on (`SCB_EnableDCache` in the sources), a buffer
+  in cacheable RAM (AXI SRAM, SRAM1 to SRAM4) that no non-cacheable MPU
+  region covers (the regions `HAL_MPU_ConfigRegion` sets, read from the
+  assignments before each call) and that is not 32-byte aligned and
+  sized, or that the sources never clean (`SCB_CleanDCache_by_Addr`,
+  before a transmit) or invalidate (`SCB_InvalidateDCache_by_Addr`,
+  after a receive) (warnings);
+- a buffer that is not a global or static in the ELF (a local's address
+  given to DMA, gone by the time the transfer ends: a warning).
+
+The buffers' addresses and sizes come from the board's ELF (else the
+newest `.elf` under the folder); the calls (`HAL_xxx_..._DMA(&h, buf,
+n)`, `HAL_DMA_Start`'s source and destination), MPU regions and cache
+calls from the project's own `.c` and `.cpp` files (ST's `Drivers/` and
+`Middlewares/` left out), read off the main thread. The check knows an
+H7's memory map; another chip is read as one, which blit says.
+
 ### Stack depth
 
 **Show the stack depth** reads the stack usage files that GCC writes
@@ -6451,7 +7537,8 @@ function's frame, largest first.
 ### RTOS tasks and queues
 
 **Show the RTOS's tasks and queues** opens the **Kernel** tab, which
-reads FreeRTOS's state each time a board's session stops. gdb is asked
+reads FreeRTOS's state (or Zephyr's or ThreadX's, below) each time a
+board's session stops. gdb is asked
 for the layouts of the kernel's structures from the firmware's debug
 information, and the kernel's lists are then read from the board's
 memory. The tab lists:
@@ -6473,7 +7560,38 @@ that holds it. **r** reads everything again. Once the session ends, the
 tab keeps what it read at the last stop. Builds with more than one core
 (ESP-IDF's FreeRTOS, FreeRTOS SMP) mark the task running on each core.
 tasks.c must be built with debug information (`-g`), and the board must
-use gdb, as all of blit's board presets do. Zephyr and ThreadX are not
+use gdb, as all of blit's board presets do.
+
+Under **Heap** it shows FreeRTOS's heap, found by the variables each
+heap_N.c keeps:
+
+- heap_4 and heap_5: the bytes free now (`xFreeBytesRemaining`), the
+  least there have ever been (`xMinimumEverFreeBytesRemaining`), the
+  allocations and frees made, and the free list walked from `xStart` to
+  `pxEnd`, each free block with its address and size, the largest and the
+  sum. heap_4's size is its `ucHeap`'s; heap_5's regions are given at run
+  time, so its size is not known. FreeRTOS 11's heap protector
+  (`configENABLE_HEAP_PROTECTOR`) is undone with the build's
+  `xHeapCanary`. A list that runs into a block that was given out, or
+  past 4096 blocks, is cut there and said to be.
+- heap_2: the bytes free and its free list (which it keeps by size and
+  never joins); it keeps no least-ever free.
+- heap_1: the bytes left of `ucHeap`; it never frees.
+- heap_3 is the C library's `malloc`, which keeps nothing FreeRTOS's own
+  that can be read: the tab says so, as for a build with no heap.
+
+The same tab lists **Zephyr**'s and **ThreadX**'s threads. For Zephyr,
+the list in `_kernel.threads` (kept only with `CONFIG_THREAD_MONITOR=y`,
+which `CONFIG_DEBUG_THREAD_INFO` turns on; without it the tab says so),
+each thread's name (`CONFIG_THREAD_NAME`; else its address), priority
+(below 0 a cooperative thread), state (running, ready, blocked on a wait
+queue, sleeping, suspended, dead) and stack (free now from its saved
+stack pointer, and the least it has had free from the 0xAA fill of
+`CONFIG_INIT_STACKS`). For ThreadX, the ring of created threads from
+`_tx_thread_created_ptr`, each with its priority, state, the queue,
+semaphore, mutex, event flags or pool it waits on by name, and its stack
+(the 0xEF fill of ThreadX's stack checking). Both are sorted with the
+most urgent first, the lowest number. Their queues and heaps are not
 read.
 
 ### Firmware images
@@ -6572,6 +7690,19 @@ assigned pins, and `f` offers to fetch the one file (15 to 150 KB) into
 before anything is fetched. CubeMX itself is found on the `PATH`, in
 those same places, or through `BLIT_CUBEMX`; ST's installer needs an
 account on st.com, so blit does not offer to install it.
+
+**USER CODE blocks.** In a C file CubeMX generates (one with
+`/* USER CODE BEGIN ... */` and `/* USER CODE END ... */` lines), the
+lines inside each block are marked in the gutter with a green bar: what
+is kept when CubeMX generates the code again. The first edit outside the
+blocks in such a file says that it will be lost, once a file.
+
+**Preview CubeMX's generation** (`\hG`) generates the code from a copy
+of the project's .ioc into a folder of its own under blit's cache (the
+project's `Core` copied in first, so that its USER CODE is kept as it
+would be), then compares it with the project's files (`diff -ru`, ST's
+`Drivers` and `Middlewares` left out) in the Build tab: what the next
+"Generate code" would change, without changing anything.
 
 ### Power traces (PPK2)
 
@@ -6783,6 +7914,89 @@ tab keeps the last 8 MB the board sent, with when each part came, which
 is what times and hex draw from; Cmd+F never sends what you type in the
 box to the board. There is no default key for any of these.
 
+**Binary frames.** **Decode the port's frames…** (`\hj`) chooses a
+decoder for the tab's bytes: one described in the project's
+`.blit/serial.json`, or one a script gives (`blit.serial.decoder`). Each
+frame found is a dim line after what brought it (`telemetry  id=3
+temp=21.5 volts=3.31`, and `(CRC wrong)` when its CRC does not match);
+**Show the port's frames** (`\hD`) opens them as a table (a CSV under
+blit's cache: the seconds since the first, each field, the CRC), the
+last 20000 kept. A decoder describes a frame's layout:
+
+```json
+{
+  "decoders": {
+    "telemetry": {
+      "start": "AA 55",
+      "fields": [
+        {"name": "len", "type": "u8", "length": true},
+        {"name": "id", "type": "u8"},
+        {"name": "temp", "type": "i16le", "scale": 0.1},
+        {"name": "volts", "type": "f32be"},
+        {"name": "rest", "type": "bytes", "size": "rest"}
+      ],
+      "crc": {"type": "crc16-ccitt", "endian": "big"}
+    }
+  }
+}
+```
+
+`start` is the bytes a frame starts with (hex); each field has a type,
+`u8`, `i8`, `u16`, `i16`, `u32`, `i32`, `u64`, `i64`, `f32` or `f64`,
+little-endian unless it ends in `be` (`le` may be written), or `bytes`
+(as hex), `text` or `skip` with a `size` in bytes or `"rest"` (what is
+left before the CRC); `scale` multiplies a number as shown. A field with
+`"length": true` counts the bytes after it up to the CRC (`"adjust"`
+added, for a count that includes itself or the CRC). `crc` is `crc8`
+(poly 0x07), `crc16-ccitt` (0x1021, from 0xFFFF), `crc16-xmodem`
+(0x1021, from 0), `crc16-modbus` or `crc32` (IEEE), over the bytes after
+the start (`"start": true` in the crc object: from the start bytes), in
+the frame little-endian unless `"endian": "big"`. Bytes before a start
+are skipped; a frame with a wrong CRC is shown, and the search goes on
+from the byte after its start; a frame longer than `most` (1024) is
+none.
+
+A script's decoder is given what has come and not yet been used, and
+gives back its frames and how many bytes it used (what is left comes
+again with the next bytes):
+
+```lua
+blit.serial.decoder("lines of key=value", function(bytes)
+  local frames, used = {}, 0
+  for line, stop in bytes:gmatch("([^\n]*)\n()") do
+    local f = {}
+    for k, v in line:gmatch("(%w+)=(%S+)") do f[k] = v end
+    frames[#frames + 1] = f
+    used = stop - 1
+  end
+  return frames, used
+end)
+```
+
+Each frame is a string (shown as it is) or a table of named values
+(shown by name, in order of name).
+
+**Macros.** `.blit/serial.json`'s `macros` names bytes to send:
+
+```json
+{
+  "macros": [
+    {"name": "status", "send": "AT+STATUS?\r\n", "key": "F2"},
+    {"name": "ping", "send": "hex: AA 55 01 00 3C", "key": "Ctrl+F3"},
+    {"name": "heartbeat", "send": "\\x02HB\\x03", "every": 500}
+  ]
+}
+```
+
+`send` is text with `\r`, `\n`, `\t`, `\0`, `\\` and `\xNN`, or
+`hex:` and hex bytes. **Send a macro to the port…** (`\hM`) lists them;
+a macro's `key` (as blit writes keys: `F2`, `Ctrl+Shift+1`, `Cmd+1` on a
+Mac) sends it while its serial tab is in front, before the key would go
+to the port. One with `every` (milliseconds) is sent again and again from
+when it is chosen until it is chosen again ("Stop sending heartbeat") or
+the tab closes. Each one-off send is a dim `sent status` line in the
+tab. The file is read again when it changes.
+
 **Settings:** `blit.opt.serial.baud` (115200: the speed when the board's
 configuration gives none) and `blit.opt.serial.line_end` (`"cr"`, `"lf"`
 or `"crlf"`: what Return sends in a new tab).
@@ -6954,10 +8168,15 @@ not installed, the tab says so (`ctest is not installed on this Mac`),
 above pytest's tests when it found some.
 
 Enter runs the test chosen, **a** all of them,
-**f** the failed ones again, **w** shows its waves (below), **d** debugs a CTest test (its own command,
+**f** the failed ones again, **v** shows its failure (below), **u** runs
+it until it fails, **w** shows its waves (below), **d** debugs a CTest test (its own command,
 as CTest has it) or a pytest test (under debugpy: see
-[Debugging](#debugging)), **c** runs them all with coverage, and Cmd+R looks for
-them again. The commands "Run the tests", "Run the failed tests again",
+[Debugging](#debugging)), **c** runs them all with coverage, **v** shows a
+failed test's values in a tab of their own (for a matlab.unittest
+comparison such as `verifyEqual`: the elements that differ, as its failure
+table lists them or as found from the Actual and Expected values, then
+those values, then what the report said; for another, what its report
+said, whole), and Cmd+R looks for them again. The commands "Run the tests", "Run the failed tests again",
 "Run the test at the cursor" and "Debug the test at the cursor" do the
 same from anywhere. A run goes to the output terminal, where its output
 shows, after the folder's build where it has one (as F5's: below), and
@@ -6985,7 +8204,29 @@ tab, with its message. In the tab a test class's tests, and a
 parametrised test's cases, are a level in under it, each case with its
 own mark. "Test on each save" (again: no longer) runs them again
 whenever a file in the project is saved: those that failed in the last
-run, else all that it ran.
+run, else all that it ran. `blit.opt.python.pytest_args` adds words of
+your own to each pytest run (`"-x --tb=short"`, `"-k 'not slow'"`, `"-p
+xdist -n 4"`), after blit's and before the tests' ids.
+
+**A failure as a diff.** **v** on a failed test, or "Show the test's
+failure" (`\` r F: the failed test at the cursor, else the one chosen,
+else the first), opens a tab with the two values its assertion compared,
+as its report says them: pytest's `assert L == R`, unittest's `X != Y`,
+GoogleTest's "Expected equality of these values" (each expression and
+what it is) and its older "Actual / Expected", Catch2's "with expansion",
+numpy.testing's `x:` and `y:`, pandas' `[left]` and `[right]`. Two short
+values are each on a line, under each other, the part where they differ
+lit; longer ones, or values over several lines (a long list or dict a line
+an item), are a line diff, `-` the first's and `+` the second's. The
+failure's whole text (the traceback, what the test printed) is below.
+
+**Until it fails.** **u**, or "Run the test until it fails" (`\` r u),
+runs the test at the cursor (or the one chosen in the tab) again and
+again, at most `blit.opt.test.max_runs` times (100), stopping at the first
+run that fails; then it says which run that was ("test_x failed on run
+37 of 100"), or that all passed. A test that fails after passing the runs
+before it is marked *flaky* in the tab, as is one that passed after
+failing with nothing saved in between.
 
 **On-target tests and other reports**: "Read test results from a JUnit
 report…" reads a JUnit XML file into the tab, listing its tests under the
@@ -7116,8 +8357,8 @@ search when it does.
 | HIP | CMake with `LANGUAGES HIP` | program or library, GPU targets (those of the machine's GPUs, from `rocm_agent_enumerator`), standard, ROCm libraries (those installed), host libraries from vcpkg, GPU tests (skipped where there is no GPU), sanitizers, a rocprofv3 script |
 | C | CMake, Meson or make | program or library, standard, libraries from vcpkg (CMake) or pkg-config, tests, warnings, sanitizers, hardening |
 | Python | uv or pip | application, library or script (PEP 723), Python version, layout, build backend, dependencies and dev dependencies from PyPI, a command, pytest or unittest, Ruff, a type checker |
-| Verilog | RTL and a testbench, no board: make | SystemVerilog or Verilog, Icarus Verilog or Verilator, waves (a VCD), Verilator's lint |
-| FPGA | the Basys 3, Vivado in non-project mode, make | SystemVerilog or Verilog, a testbench run by Icarus Verilog or Verilator, Verilator's lint |
+| Verilog | RTL and a testbench, no board: make | SystemVerilog or Verilog, Icarus Verilog, Verilator or Vivado's xsim (run in `build/`), waves (a VCD), Verilator's lint |
+| FPGA | a Digilent board, Vivado in non-project mode, make | the board (Basys 3, Nexys A7-100T or -50T, Arty A7-35T or -100T, Cmod A7-35T, Zybo Z7-20 or -10), its peripherals (switches, LEDs, buttons, the 7-segment display, the USB-UART, VGA, a Pmod port: those it has), SystemVerilog or Verilog, a testbench run by Icarus Verilog, Verilator or Vivado's xsim, Verilator's lint |
 | STM32 | STM32H743 firmware, CMake with Arm's GCC | the LED's pin, flashed through the DFU boot ROM (dfu-util) or an ST-LINK (probe-rs), clangd |
 | ESP-IDF | Espressif's IDF | the chip (ESP32-S3, ESP32, ESP32-C3, ESP32-C6), clangd |
 | MATLAB | a package, `buildtool` | tests (`functiontests`), code checks, a run configuration |
@@ -7139,15 +8380,26 @@ testbench, `make lint` Verilator's lint) and a **Simulate** task in
 `.blit/tasks.json` of kind `simulation`, so the VCD the testbench writes
 opens in a wave tab as it ends.
 
-**The boards' kinds.** An FPGA project is a top module that puts the
-switches on the LEDs and blinks the last once a second, the Basys 3's
-pins for them (`constraints/basys3.xdc`, from Digilent's master file),
-`build.tcl` (synthesis to `build/top.bit`, with the timing and
-utilization reports the Build tab reads: see FPGA build results) and a
-Makefile: `make` builds the bitstream with Vivado (`VIVADO=...` for
+**The boards' kinds.** An FPGA project is for the board chosen, and its
+top module has a port for each of the board's peripherals ticked (a
+peripheral the board has not got is not offered): the switches on the
+LEDs, the last blinking once a second (buttons flip their switches'
+LEDs, or are on the LEDs where there are no switches); the seconds
+counted in hex on the 7-segment display, a digit at a time; what comes
+in on the USB-UART sent back out; colour bars on VGA (640x480 at 60
+Hz); the seconds on a Pmod port's eight pins (JA, the Zybo's JB). The
+board's pins for them are in `constraints/BOARD.xdc`, as Digilent's
+master file has them (a 1.8 V bank's pins LVCMOS18), with its clock's
+`create_clock` (12 MHz on the Cmod A7, 125 on the Zybo, else 100) and,
+but on a Zynq, the configuration's voltage and SPI flash. Then
+`build.tcl` (synthesis for the board's part to `build/top.bit`, with
+the timing and utilization reports the Build tab reads: see FPGA build
+results), a testbench that checks the LEDs (and the UART's echo), and
+a Makefile: `make` builds the bitstream with Vivado (`VIVADO=...` for
 another), `make test` runs the testbench, `make lint` Verilator's lint.
 Its run configuration has the board, so the Run button builds, then
-programs the FPGA with openFPGALoader (`-b basys3`).
+programs the FPGA with openFPGALoader (`-b basys3`, `-b nexys_a7_100`,
+`-b arty_a7_35t`, `-b cmoda7_35t`, `-b zybo_z7_20`...).
 
 An STM32 project is firmware with no vendor library: a linker script
 for the STM32H743's flash and DTCM, a startup file (the FPU on, `.data`
@@ -7559,6 +8811,15 @@ error's name and message. A cell changed since it ran shows none.
 Outputs are saved as Jupyter saves them: a stream's text, and the text,
 SVG and JavaScript in a result's data, as lists of their lines.
 
+`blit.opt.python.strip_outputs = true` saves notebooks without their
+outputs and counts (those of this session's runs stay on show).
+To keep them in the file but out of git, "Strip notebook outputs in
+commits" (`\` y s) sets the repository up to take them out as each
+notebook is committed: by `nbstripout --install` where nbstripout is
+installed, else by a small git filter of blit's (in `.git`, named in
+`.git/info/attributes`, so nothing in the project changes). `git diff`
+then shows only the cells' sources.
+
 ### The notebook's view
 
 Opening a notebook (from the side panel, the finder, the command line or
@@ -7610,6 +8871,16 @@ cursor on that line of the script (on an output, the cell's first line)
 and gives the keyboard back to the script; the view stays where it is.
 The wheel, the arrow keys, Page Up and Page Down scroll it, as the
 preview's do.
+
+**Jupyter's command mode.** With the keyboard in the view (Escape in the
+script, where Vim's keys are off and nothing is selected, gives it the
+keyboard, as Jupyter's Escape leaves edit mode; so does a click on the
+view's tab), Jupyter's keys act on the cell the script's cursor is in,
+and the view follows: **a** and **b** put a cell above and below, **d
+d** deletes it, **m** makes it Markdown and **y** code, **j** and **k**
+go to the next cell and the one before, **Shift+Enter** runs it and goes
+to the next, **Ctrl+Enter** runs it and stays, **z** undoes, and
+**Enter** edits it (the keyboard back to the script, at the cell).
 
 The view is drawn on a thread of its own, as the preview is, so typing
 never waits for it; typing in one cell draws only that cell again, the
@@ -8120,7 +9391,7 @@ any), then all again.
 
 `b` chooses what to compare with: another workload in the database, no
 baseline, or a workload folder beside the database (the GPU counters kind
-keeps each run's, `.blit/profiles/gpu/NAME/workload`), each with its GPU's
+keeps each run's, `profiles/gpu/NAME/workload`), each with its GPU's
 arch, "(another GPU)" when it isn't this one's. A folder chosen is
 compared by rocprof-compute's `analyze -p THAT -p THIS --output-format db`
 on the database's machine, with `blit.gpu.engines`' `analyze` command
@@ -8164,7 +9435,7 @@ its folder's. Images, histograms and graphs are left out.
 ### Benchmark results
 
 **Keep the benchmark results…** keeps a run's results (the file in front,
-else one asked for) beside the project, in `.blit/bench/`, named by when,
+else one asked for) in `bench/` of [the folder blit keeps for the project](#where-blit-keeps-things), named by when,
 the commit and whether the tree was dirty, with the machine's power state
 then beside it: on a Mac whether it ran on battery and in Low Power Mode
 (`pmset`), on Linux the CPU's governor, the platform profile and whether
@@ -8262,11 +9533,15 @@ column), a struct's fields and a cell array's cells (`{2,1}`) as a list
 like the variables', a struct array's elements (`(3)`) as one of those
 each, a sparse matrix as its rows, columns and values. Backspace goes back
 up, the cursor where it was, and the bottom row says where the table is
-(`s.data{2}`). All that tables have works in each. A v7.3 file (HDF5) is
-said to be one and not read yet, and so are MATLAB 4's; MATLAB's newer
-objects (`string`, `table`, `datetime`: kept in a part of the file only
-MATLAB reads) are listed, not opened. Another machine's is fetched whole
-first, up to 64 MB.
+(`s.data{2}`). All that tables have works in each. MATLAB 4's files
+(`save -v4`: matrices, text and sparse matrices) are read the same way. A
+v7.3 file is an HDF5 file, and opens as one does ([Arrays and data files](#arrays-and-data-files), through
+Python's h5py): its variables as datasets, each matrix with its rows and
+columns the other way round (HDF5 keeps MATLAB's columns as its rows), a
+struct as a group. MATLAB's newer objects (`string`, `table`, `datetime`:
+kept in a part of the file only MATLAB reads) are listed, not opened;
+opened from the command window's workspace instead, MATLAB gives them as
+plain values. Another machine's is fetched whole first, up to 64 MB.
 
 ## The workbench
 
@@ -8334,7 +9609,9 @@ VRAM used of all, power, temperature and clock, from `amd-smi metric
 --json`, then the processes on the GPUs (pid, GPU, VRAM, CU occupancy,
 command) from `amd-smi process --json`, looked at every other second;
 `K` ends one of those as it does any process, for the forgotten kernel
-holding the GPU. Where amd-smi is not there, the driver's own files say
+holding the GPU. **Enter** on a GPU's line makes it the one the project's
+runs see ([the project's ROCm and GPUs](#the-projects-rocm-and-gpus)).
+Where amd-smi is not there, the driver's own files say
 the busy and VRAM. A machine with neither (a Mac) has no such section.
 
 "Show the GPU machine's report" looks at the project's machine once, for
@@ -8499,6 +9776,48 @@ tab of their own, as pictures that zoom and move as an image's do. blit
 keeps a copy of each in its cache, so another machine's are shown too,
 and an open tab is drawn again when the next run writes them.
 
+**Vivado's messages.** **Explain the Vivado message** (`\hve`) opens the
+problem picked in the Problems tab (or the build's at the cursor's line)
+in a tab of its own: its ID and words, what it means in plain words and
+what to do about it, then the 45 or so common messages blit explains
+(latches, unconnected ports, multi-driven nets, unplaced or
+unstandardised ports, a clock on a pin that is not clock-capable, failed
+timing, `get_ports` that matched nothing...). **Show Vivado's messages
+explained** opens that list alone. A message blit does not know is said
+to be not, with its ID to look up. init.lua adds its own, or says one of
+blit's its own way: `blit.vivado.explain("Synth 8-7137", "register has
+both set and reset", "Our flops have one or the other: ...")`.
+
+A project hides the messages it does not want to see in
+`.blit/messages.txt`, a rule a line: an ID (`Synth 8-7080`), or an ID and
+words its message must have (`Synth 8-3331: u_debug`, or as Vivado
+writes it, `[Synth 8-3331] u_debug`); `#` starts a comment. A build's
+problems are read through them: those hidden are left out, and the run's
+heading in the Problems tab says how many (`Synth (2 hidden)`). **Hide
+the picked Vivado message in the project** (`\hvH`) adds the picked
+problem's ID. **Write the hidden messages for Vivado (set_msg_config)**
+writes the rules as Vivado's own (`set_msg_config -id {Synth 8-3331}
+-string {u_debug} -suppress`) to `.blit/msg_config.tcl`, for the build's
+script to `source` first, and sends them to the Tcl console's Vivado
+where one runs, so Vivado's own log and reports leave them out too.
+
+**Importing a Vivado project.** **Import a Vivado project (.xpr)…**
+(`\ h v X`) reads the `.xpr` in front, else the one under the working
+folder (asked which where there are several): its part, its design's
+and simulation's tops, and its files by their file sets (`$PPRDIR` and
+`$PSRCDIR` as Vivado has them, a file outside the project's folder
+too). Beside it, it writes `files.f` (the Verilog sources, then the
+simulation's, and `--top`), so the hierarchy, the checks and the
+testbenches find the design; `build.tcl`, the project in non-project mode
+(its part, `read_verilog`, `read_vhdl`, `read_ip` for its IP, `read_xdc`,
+to `build/TOP.bit` with the reports the Build tab reads; block designs
+and other files it names but cannot read that way are listed in it as
+comments); and `.blit/tasks.json` with **Vivado build** (that script),
+**Vivado project's runs** (`open_project`, then `launch_runs impl_1
+-to_step write_bitstream`, the `.xpr` kept as it is and still Vivado's
+to open) and **Simulate TB** (its simulation's top in xsim). A file that
+is there already is kept, and said.
+
 ## The Tcl console
 
 **Open the Tcl console…** starts an FPGA tool's Tcl shell in the project's
@@ -8527,6 +9846,10 @@ and on which machine. Its tab is in the terminals' split:
 cursor's line, the cursor then going to the next) as one command; with no
 session yet, it asks which tool, starts it, and sends them. **End the Tcl
 session** ends it (its input closed, then ended if it lingers).
+
+While Vivado's session runs, a task's Vivado build is run in it rather than
+in a fresh Vivado (see [Building](#building): builds in the Tcl console's
+Vivado).
 
 ## The Timing tab
 
@@ -8572,9 +9895,20 @@ and `ldc_set_port`, Gowin's `IO_LOC` and `IO_PORT`, Quartus's
 `set_location_assignment` and `IO_STANDARD`.
 
 Under the ports come the checks, which are in the Problems tab too: a name
-the constraints use that no port of the top has, a port with no pin, two
-ports on one pin, a pin the package does not have or that is not a user
-I/O, and two I/O standards in one bank that need different voltages.
+the constraints use that no port of the top has, a port with no pin, a
+port an XDC file gives a pin but no I/O standard (`write_bitstream` stops
+at that, as `NSTD-1`), two ports on one pin, a pin the package does not
+have or that is not a user I/O, and two I/O standards in one bank that
+need different voltages. They are made again each time a constraint file
+in the working folder is saved, whether the Pins tab is open or not.
+
+**XDC files and the RTL.** In an `.xdc` or `.sdc` file, the top's ports
+complete first (with their direction and range), then XDC's commands
+(`set_property`, `create_clock`, `get_ports`...), properties
+(`PACKAGE_PIN`, `IOSTANDARD`, `SLEW`...) and values (`LVCMOS33`...). The
+hover (`K`, Cmd+I) on a port's name says its declaration as the source
+writes it and where; `gd`, or **Go to the port's declaration in the RTL**
+(`\ h v g`), goes there.
 
 The part is the one the project names (in a Vivado project, a Tcl script,
 a Makefile or a task). Its package is drawn under the checks: a BGA's
@@ -8596,6 +9930,21 @@ them in blit's cache, for any part.
 | `a` | on a port: choose it, and go to its ball (or the first) |
 | Enter | on a ball, with a port chosen: put the port there |
 | `h` `j` `k` `l`, arrows | over the balls |
+| a port's row dragged onto a ball or a board's element | put the port there |
+
+**The board.** Where the project is for a board blit knows (its run
+configuration's openFPGALoader board, `basys3`, `nexys_a7_100`,
+`arty_a7_35t`, `cmoda7_35t`, `zybo_z7_20`...; else a constraint file named
+as the new project's are, or the first of those boards with its part),
+the board is drawn above the package: a line for each group of its
+elements (the LEDs and switches the leftmost first, as they sit on it;
+the buttons; the 7-segment display's segments and digits; the USB-UART;
+VGA; a Pmod port's pins), each a cell with a port's initial where one is
+on its pin. The line under it says what the element at the cursor is
+(`LD3 · V19 · led[3]`); Enter on one with a port chosen (`a`) puts the
+port there, and Enter on one without goes to the line that put a port on
+it. A port's row dragged with the mouse onto an element, or onto a ball
+of the package, puts it there too.
 
 Putting a port on a ball changes the line that set its pin (or adds one
 at the end of the constraint file it is set in, else the first one) in
@@ -8604,6 +9953,21 @@ package says what the ball at the cursor is: its name, function, bank and
 port.
 
 ## The ILA tab
+
+**Marking signals.** **Mark the signal for debug** (`\ h v D`), with the
+cursor on a signal's name, puts `(* mark_debug = "true" *)` before the
+statement that declares it in the module around it (a port in the
+module's header too); on one marked, it takes it off. The other names
+that statement declares are marked with it, as Verilog has it. **Set up an
+ILA for the signals marked for debug…** (`\ h v L`) asks which clock the
+ILA samples on (the top's clock input to begin with) and writes `ila.tcl`
+in the working folder: after `synth_design` it makes an ILA (1024
+samples deep, `u_ila_0`) of every net Vivado has marked, each signal a
+probe with its bits in order, on that clock's net (`clk_IBUF_BUFG`, else
+the first global buffer's). Where `build.tcl` has a `synth_design`, it
+is made to `source ila.tcl` after it, and to `write_debug_probes` the
+probes file beside the bitstream (`build/top.ltx`), in its tab, unsaved,
+so the ILA tab finds both after the next build.
 
 **Show the ILA** opens the ILA tab: an ILA (Vivado's Integrated Logic
 Analyzer) in the FPGA on the board, through Vivado's
@@ -8629,7 +9993,7 @@ the ILA has.
 **r** arms the ILA and waits for the trigger (`run_hw_ila`, then
 `wait_on_hw_ila`; the seconds waited are shown), **t** captures at once
 (`-trigger_now`). The capture is written in Vivado's CSV form in the
-project's `.blit/ila` folder (`capture-001.csv`, the next number each
+`ila` folder of [the folder blit keeps for the project](#where-blit-keeps-things) (`capture-001.csv`, the next number each
 time) and opened in a [wave tab](#waves), the cursor at the trigger; the
 captures are listed under the form, newest first, Enter opening one.
 **p** programs the FPGA with the bitstream (its configuration memory: a
@@ -8722,7 +10086,12 @@ made yet, ▾ open), **Left** closing an open one or going to the row it
 is under. Where slang-server runs for the file in front, the levels are
 its elaborated ones (`slang.getScope`): a generate loop's blocks each a
 row (`g[0]`, `g[1]`, ...), as the text alone cannot give them. Enter goes
-to the instance. The same
+to the instance. Each row has its instance's parameters after its module:
+those the instance sets, as it sets them (`.W(16)`, by name or by
+position), and the others' defaults (`N=4`), each worked out where it can
+be from the values above it (`.W(N)` with the outer N 5 is `.W(5)`, a
+default `D = W * 2` then `D=10`; `$clog2` too); a value that is not a
+number is shown as written. The same
 index is the **path map**: in a wave tab, `gd` on a signal goes to where
 the sources declare it, whatever wrote the dump (`top.u_rx.state`,
 Verilator's `TOP.top…`, Vivado's `top/u_rx/state_reg[1]`, Quartus's
@@ -8795,6 +10164,7 @@ under the scope's name, a signal seen under another name (an alias, as
 | Move the row down / up | `J` / `K` |
 | The next / previous change of the row | `n` / `N` (a bus's next value; a bit of one opened, where that bit changes) |
 | The next / previous time the row has the value at the cursor | `*` / `#` (Shift+8 and Shift+3 too) |
+| The next / previous time where an expression becomes true | `f` / `F`, then the expression; `;` / `,` look for it again |
 | Add a signal | `/`: every signal of the dump by its path, found as Go to file finds; Enter adds it after the row chosen (one listed already is chosen) |
 | A marker at the cursor / the cursor to a marker | `m` and a letter / `'` and the letter |
 | Choose a stretch of time | `v` from the cursor, then move it (`n`, `N`, `'`, a click); Esc lets go |
@@ -8869,6 +10239,34 @@ no value to look for; nor has a row before its first change. They look
 through the row's changes from the cursor: two million in about a
 millisecond.
 
+**Looking for a value.** `f` asks for an expression of the dump's
+signals and moves the cursor to the next time it becomes true (from
+false), `F` to the last time before the cursor that it did; `;` and `,`
+look for the same again, later and earlier. It is written as Verilog
+writes one: `state == BITS`, `data > 'h10 && valid`, `count[3:0] != 0`,
+`(a | b) & !rst`, with numbers in decimal, `'h1f`, `8'b1010_0101` or
+`0x1f`, and `== != < <= > >= && || ! & | ^ ~ + - * / % << >>`, `?:` and
+bit selects. A name is a signal's path in the dump (`tb.u_rx.state`), or
+its path from the scope of the row chosen (or a scope around that), or
+else the end of a signal's path (`state`; one on the rows first). A name
+that is no signal is one of the names given to a signal's values (`BITS`,
+`S_IDLE`). Values are unsigned, a signal's lowest 64 bits; one with x or
+z in those bits makes what uses it unknown, which is not true (`a || 1`
+is true all the same). Not found, the cursor stays and blit says so; it
+looks through four million changes at most.
+
+**Names from the design.** Where the design's sources are known (the
+project's file list, else the files beside the file in front, as for the
+path map under Schematics), a signal of an enum type (`state_t state;`, a
+package's `pkg::state_t` too) has its values written as the enum's names
+from the start, its row in that radix: `IDLE`, `START`, with the values
+SystemVerilog gives them (`RUN = 2'd2` and those after it). A state
+machine written with localparams in place of an enum has its state signal
+(a `case (state)` whose items are localparams) named by them, and a signal
+given its value whole (`state <= next_state;`) too. Names given by hand
+(below) win over these, and these are not kept with the view: they come
+from the source each time the dump is opened.
+
 **Colours.** `c` gives the row (or the rows chosen with `V`) a colour,
 picked from a list of the theme's own by their names there, each with a
 swatch of it before its name: `error`, `warning`, `hint`, `accent` and
@@ -8900,7 +10298,7 @@ either side are drawn ahead). Tiles not drawn lately are let go past 128
 MB. The cursor and markers are drawn as lines over the tiles, so moving
 them draws no tile again. Nothing is drawn while nothing changes.
 
-**The view is kept** beside the project, in `.blit/waves/` of the folder
+**The view is kept** in `waves/` of [the folder blit keeps for the project](#where-blit-keeps-things)
 worked in (or, for a dump outside it, of the dump's own folder), as
 `DUMP.json` (data, not Lua): the rows by their paths, groups, radixes,
 fixed points, colours, the names given to values, markers, the cursor
@@ -8992,8 +10390,8 @@ cannot be read until its writer has closed it (libfst finds it only
 then): the tab says it is still being written, and shows it once it is
 closed; a run of it again leaves the last run on show until then.
 
-**Simulation runs.** As a task's run of Verilator, Icarus or SymbiYosys
-ends (or one of kind `simulation`, see [The folder's own
+**Simulation runs.** As a task's run of Verilator, Icarus, SymbiYosys or
+xsim ends (or one of kind `simulation`, see [The folder's own
 tasks](#the-folders-own-tasks)), the dump it wrote opens in a wave tab
 beside the run's terminal, the keyboard staying where it was, or, open
 already, is read again. Which dump, best first: the one its output names
@@ -9064,6 +10462,195 @@ Programs blit starts (a language server, a build, a terminal's shell) and
 what plugins run with `blit.system` reach the network or not as they
 would anywhere; they are not in the log. Installing a missing program goes
 through the system's package manager, which says what it fetches first.
+
+## SystemVerilog verification
+
+The commands for verifying a design with a simulator are under `\hu` in
+the command menu (simulation / uvm) and in the command search; the
+run, the regression and the log are in the Hardware menu too. What they
+show is a tab of text of its own, read-only and coloured, its keys said
+on its second line; Enter on a line that names a place in the sources
+opens it.
+
+**Simulation configurations.** A project says how it is simulated in
+`.blit/sim.json`: one or more named configurations, each for a
+simulator (`verilator`, `icarus`, `questa`, `xcelium`, `vcs` or `xsim`;
+`modelsim`, `vsim`, `xrun` and `iverilog` are taken for theirs), and
+which of them is active. "Edit the simulation configurations" (`\huC`)
+opens it, made first with one to fill in from the project's file list;
+"Choose the simulation configuration…" (`\huc`) picks the active one.
+
+```json
+{ "active": "questa",
+  "submit": "bsub -I -q normal {cmd}",
+  "configs": [
+    { "name": "questa", "simulator": "questa", "filelists": ["rtl.f", "tb/tb.f"],
+      "top": "tb_top", "defines": ["SIM"], "incdirs": ["tb/inc"],
+      "plusargs": ["+UVM_VERBOSITY=UVM_LOW"], "options": ["-timescale=1ns/1ps"],
+      "run_options": ["-voptargs=+acc"], "bin": "/opt/questa/bin" },
+    { "name": "lint", "simulator": "verilator", "filelists": ["rtl.f"], "top": "dut" } ] }
+```
+
+A configuration's `filelists` are read as simulators read them (see
+[Verilog file lists](#language-servers): nested `-f` and `-F`,
+`+incdir+`, `+define+`, `-y`, `-v`, `$VAR`), from the project's folder,
+and put together with its own `files`, `defines` and `incdirs` after
+theirs. While the project has a `.blit/sim.json`, the active
+configuration's lists so put together are the project's file list: what
+the language servers are given, and what the hierarchy, the schematic and
+the path map read. Choosing another restarts the servers with its list.
+`options` go to the compiler, `run_options` and `plusargs` to every run,
+and `bin` is put ahead of the `PATH` (another install of the same
+simulator). A configuration with a `command` of its own (`make sim
+TEST={test} SEED={seed}`) runs that instead, with `{test}`, `{seed}`,
+`{plusargs}`, `{top}`, `{dir}` and `{filelist}` put in.
+
+"Run the simulation…" (`\hur`) asks for a test and a seed (both may be
+left out) and compiles and runs the active configuration in the output
+terminal: its list is written flat to `.blit/sim/NAME/files.f` and given
+to the simulator as its `-f`, the build goes in that folder, the test is
+`+UVM_TESTNAME=` and the seed is said as that simulator takes it
+(`+verilator+seed+`, `-sv_seed`, `-svseed`, `+ntb_random_seed=`). Its
+output is kept as the run's log (`last.log` there): as it ends, its
+failed assertions are read from it, and what failed is said.
+
+**Regressions.** A regression file, JSON or YAML (the plain part of YAML:
+maps and lists, by indentation or in brackets, `#` comments), says which
+tests run with which seeds in which configurations:
+
+```yaml
+name: nightly
+workers: 4
+configs: [questa, vcs]        # none: the active configuration
+seeds: [1, 2]                 # or "count: 5": that many seeds made up
+timeout: 600                  # seconds a job may take
+submit: "bsub -I -q normal {cmd}"
+tests:
+  - uart_smoke
+  - name: uart_stress
+    seeds: [7, 11, 13]
+    plusargs: [+BURST=16]
+```
+
+"Run a regression…" (`\huR`) runs the file in front, or one picked from
+the project's (a `.yaml`, `.yml` or `.json` with "regress", "nightly" or
+"tests" in its name). Each test × seed × configuration is a job; each
+configuration is compiled once first, then the jobs run on that many
+workers at once (without `workers`, half the cores, at most 8). With `submit`
+(the file's, else `.blit/sim.json`'s) each job's command is handed to
+the farm: `{cmd}` the job's command, `{name}` its name, `{log}` its log;
+without `{cmd}` the command goes after it. The submit command must wait
+for its job (`bsub -I`, `srun`, `qsub -sync y`), since the job's log is
+read as it returns. "Stop the regression" (`\huS`, or `s` in its tab)
+stops what runs and leaves the rest.
+
+The regression's tab is its dashboard: how many passed, failed and are
+left, each job's state, time and first error as it ends, and the failures
+grouped by cause, the largest group first. A job failed if its status was
+not 0, UVM reported errors or fatals (its summary's counts, else the
+lines), or a simulator's error line, `$fatal`, "TEST FAILED" or
+"Assertion failed" is in its log; its cause is that first error with
+UVM's place, time and component left off and hex, numbers, paths and
+times masked, so the same failure in many seeds is one group. Enter on a
+job opens its log at its first error; `r` runs that job again exactly
+(its test, seed, plusargs and configuration) in the output terminal; `R`
+runs every failed job again as a regression of its own; `f` shows the
+failures only; `c` compares the run with a kept one.
+
+Each run is kept in the project's `.blit/regress/`, its jobs' logs in a
+folder named for when it started and what came of it in a `.json` beside
+it. "Show a kept regression run…" (`\huk`) opens one again; compared
+(`c`), two runs are matched job by job: what broke, what was fixed, what
+fails in both, and the jobs only one of them has. In init.lua a
+regression's end is the `User` event `RegressionDone`, with `name`,
+`file` (the kept run), `passed`, `failed`, `stopped` and `seconds`:
+
+```lua
+blit.on("User", { pattern = "RegressionDone" }, function(e)
+  if e.data.failed > 0 then blit.notify(e.data.name .. ": " .. e.data.failed .. " failed") end
+end)
+```
+
+**Logs.** "Open a simulation log…" (`\hul`) shows a log (the file in
+front, or one picked) with each line's severity in its colour: UVM's
+`UVM_INFO`, `UVM_WARNING`, `UVM_ERROR` and `UVM_FATAL`, and the
+simulators' own errors and warnings, UVM's id in the accent. `v` steps
+through what is shown (all lines; UVM's reports and worse; warnings and
+worse; errors), `c` shows one UVM component's lines, `i` one id's, `F`
+all again. Enter opens the place a line names (UVM's `file(line)`,
+Questa's `tb.sv(12)`, Verilator's `tb.sv:12`, Xcelium's `(./tb.sv,12)`,
+VCS's `"tb.sv", 12`), found beside the log, in the project, or by name
+in its file list; `t` moves the wave tab's cursor to the line's time.
+`d` compares the log with another (see [Comparing files](#comparing-files)) with
+their times, seeds, dates and run times masked, so that only what the
+runs did differently is left.
+
+**Assertions.** "Show the assertions" (`\hua`, or `a` in a log) lists the
+assertions the last run's output (or the log or terminal in front) says
+failed or passed: each with how many times it failed and passed, when it
+first failed, and its place. Enter opens its source, `t` puts the waves'
+cursor at its first failure. Each failure is also drawn over the wave
+tabs open, a line in the errors' colour at its time named `!name` on
+the ruler's second row.
+
+**Functional coverage.** "Load functional coverage…" (`\huv`) reads a
+report picked from the project's (a file with "cov" in its name):
+Verilator's `coverage.dat` (its user coverage: covergroups' bins and
+cover properties, from a build with `--coverage-user`), a text report
+(Questa's `coverage report -details`, Xcelium's and others' alike, with
+"Covergroup", "Coverpoint", "Cross" and "bin NAME HITS" lines), or an XML
+one (covergroup, coverpoint, cross and bin elements with names and
+hits). UCDB files themselves are not read: their text reports are. The
+tab lists each covergroup's coverpoints and crosses with their share of
+bins hit and their bins; ignored and illegal bins are not counted. In
+the sources, each coverpoint and cross has its coverage after its line
+("50% 1/2 · sub 0", the bins never hit after the dot). `x` on a cross
+shows it as a matrix, each cell its hits coloured by how often it was
+hit (0 in the errors' colour, a dot for a bin that is not there).
+
+**UVM.** Read from the sources' text (the file list's), with no
+elaboration: "Show the UVM class hierarchy" (`\huh`) shows the classes
+under what they extend, UVM's own at the left, dimmed; "Show the UVM
+factory overrides" (`\huf`) the `set_type_override`s and
+`set_inst_override`s in the order the sources make them, then what is
+made through the factory (`type_id::create`), with what it is made as
+once overridden; "Trace uvm_config_db's sets and gets" (`\hud`) each
+`get` with the `set`s of its field whose path could reach it (the set's
+path a glob against where the getter is made); "Show the UVM TLM
+connections" (`\hut`) each `connect()` of a `connect_phase` as a diagram
+and a table in a Markdown preview.
+
+**Constraints.** "Show the constraints of the class at the cursor"
+(`\hun`) lists its `rand` and `randc` variables and its constraint
+blocks, each with the variables it bounds, and simple bounds that
+cannot all hold ("addr: c_lo says <= 15, c_hi says >= 32"). `p` asks
+the simulator for samples: a small test that randomizes the class 20
+times is built and run with the active configuration (Verilator where it
+is Icarus, which has no solver), and the values it printed are shown, a
+row each, with how many `randomize()` calls failed. `x` in a log says
+why a `randomize()` failed, from the constraints the simulator names as
+conflicting.
+
+**Register maps.** "Open a register map…" (`\hum`) reads a SystemRDL
+file (`addrmap`, `regfile`, `reg` and `field`, defined or anonymous,
+`@` offsets, `+=` strides, arrays, `[msb:lsb]` or `[width]`, resets,
+`sw`/`hw` access, `onwrite` and `onread`, `regwidth`, `name` and `desc`)
+or an IP-XACT component (1685-2009's `spirit:` and 2014/2022's
+`ipxact:`: memory maps, address blocks, register files, registers and
+fields) into a table: each register's address, name, access and reset,
+its fields under it. Enter opens its place in the file, `s` writes a SV
+package of UVM register classes (`NAME_ral_pkg.sv`, a `uvm_reg` for
+each register and a `uvm_reg_block` for the map) and `h` a C header of
+offsets, shifts, masks and resets (`NAME_regs.h`), beside the map.
+
+**Where an X comes from.** With the signal that is X chosen in a wave
+tab, "Trace the X at the waves' cursor back" (`\hux`) follows it back
+through the sources: the lines that assign it, an instance's output
+wired to it, an input port's connection in the instance above, each
+step the signal its driver reads that is X or Z at the cursor too, until
+one whose driver reads none, where the X starts (a register never reset,
+a signal nothing assigns, an input given X from above). Each step has
+its value and its line; Enter opens it.
 
 ## How it is fast
 
@@ -9286,6 +10873,8 @@ src/appterm.cpp    terminal tabs: the shell (here or remote), drawing, keys, sel
 src/appcommands.cpp every command and its keys: the command search, the keys for what had none
 src/dap.*          the Debug Adapter Protocol: the debugger's process (here or remote) and its messages
 src/appdebug.cpp   debugging: breakpoints, the session, the Debug tab, the stopped line
+src/isa.*, src/appisa.cpp  the ISA tab: a HIP file's or a program's GPU code, its kernels' resources, PC samples beside it
+src/gpukit.*, src/appgpukit.cpp  the GPU's smaller tools: instructions in words, ISA comparing, occupancy, the project's ROCm and GPUs, hipify shown first, the porting lint, sweeps
 src/build.*        what a folder builds with: CMake, Meson, make, autotools, Ninja, uv and pip, and their tasks
 src/appbuild.cpp   the Build tab, the Run button, the output terminal; the folder looked at on a thread
 src/project.*      new projects: the kinds (C++, HIP, C, Python, Verilog, FPGA, STM32, ESP-IDF, MATLAB), their fields, the files and commands they make

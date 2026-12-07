@@ -24,8 +24,10 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <cerrno>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <condition_variable>
 #include <deque>
@@ -345,7 +347,10 @@ void App::machine_fill(Doc& d) {
     // The GPUs, each a line of figures and its busy over time, then the processes on them.
     if (!t.gpus.empty()) {
         put("", 0);
-        put(std::string("GPUs") + (t.gpu_from == "sysfs" ? "  \xC2\xB7 the driver's files (amd-smi is not there): busy and VRAM only" : "  \xC2\xB7 amd-smi"), 3);
+        const std::string chosen = gpu_devices_chosen();
+        put(std::string("GPUs") + (t.gpu_from == "sysfs" ? "  \xC2\xB7 the driver's files (amd-smi is not there): busy and VRAM only" : "  \xC2\xB7 amd-smi") +
+                (chosen.empty() ? std::string("  \xC2\xB7 Enter on one: the project's runs see it alone") : "  \xC2\xB7 the project's runs see GPU " + chosen + " (Enter on it again: all)"),
+            3);
         for (size_t i = 0; i < t.gpus.size(); ++i) {
             const GpuStat& g = t.gpus[i];
             char b[64];
@@ -405,6 +410,18 @@ bool App::machine_key(const SDL_KeyboardEvent& k) {
         t.count = t.count * 10 + static_cast<u32>(k.key - SDLK_0);
         term_drop_text_ = true;
         return true;
+    }
+    if (!shift && (k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER)) {
+        // Enter on a GPU's line: the project's runs see that GPU alone (again: all of them).
+        t.count = 0;
+        const u64 line = d->ed.buf.line_of(d->ed.cursor());
+        const std::string l = d->ed.buf.text(d->ed.buf.line_start(line), d->ed.line_end(line) - d->ed.buf.line_start(line));
+        if (!l.starts_with("GPU ") || l.size() < 5 || !std::isdigit(static_cast<unsigned char>(l[4]))) return false;
+        const std::string root = gpu_choice_root();
+        if (root.empty()) return notify("No folder open: the GPU is chosen for a project's runs"), term_drop_text_ = true;
+        const std::string gpu = std::to_string(std::atoi(l.c_str() + 4));
+        gpu_devices_set(root, gpu_devices_chosen() == gpu ? std::string() : gpu);
+        return term_drop_text_ = true;
     }
     if (!(shift && k.key == SDLK_K)) {
         t.count = 0;
@@ -466,6 +483,16 @@ std::string App::machine_dump(const std::string& arg) {
                 return "on " + std::to_string(pid);
             }
         return "no line for " + std::to_string(pid);
+    }
+    if (arg.starts_with("gpuline:")) {  // (the cursor on that GPU's line)
+        if (!d || !d->machine) return "no machine tab";
+        const std::string want = "GPU " + arg.substr(8) + " ";
+        for (u64 l = 0; l < d->ed.buf.line_count(); ++l)
+            if (d->ed.buf.text(d->ed.buf.line_start(l), want.size()) == want) {
+                d->ed.move_to(d->ed.buf.line_start(l), false);
+                return "on GPU " + arg.substr(8);
+            }
+        return "no line for GPU " + arg.substr(8);
     }
     if (arg == "killed") return "killed: " + machine_killed_;
     if (arg == "top") {  // (the cursor on its first line, which names no process)

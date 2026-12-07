@@ -154,6 +154,7 @@ u64 App::term_open(const std::string& dir_given, const std::string& command, con
     s.shell_dir = cache_dir() + "/shell";
     s.env = command.empty() && !console ? term_env(s.dir) : project_env(s.dir, 0).vars;  // (as it has come: asked now if it has not been, for the next)
     if (!command.empty() && !is_remote(s.dir)) s.path_after = known_tool_dirs();  // (a task's, a run's: the programs blit finds by itself found by it too)
+    if (!command.empty() && !console) tcl_warm(s.dir, command, &s.path_before, &s.env);  // (a Vivado build in the Tcl console's session: apptcl.cpp)
     // A shell in a project with a venv: activated once its own files have
     // been read (blit's shell integration, at its first prompt), as
     // `source .venv/bin/activate` would (python.activate).
@@ -580,6 +581,84 @@ std::string App::python_named(const std::string& python, const std::string& root
 // The Python console's tab: brought into view in the terminals' split
 // (started there, the first time, with the folder's Python); the keyboard
 // on it if `keyboard`. Its terminal, or null if it could not start.
+namespace {
+
+// python.autoreload in the Python console: a PYTHONSTARTUP file that runs
+// the user's own first, then hears each statement typed being compiled
+// (an audit hook: "<python-input-N>" at Python's own prompt from 3.13,
+// "<stdin>" before it) and, first, imports again the modules from the
+// console's folder that changed on disk since (importlib.reload, as
+// IPython's %autoreload 2 does), as a notebook's kernel does before a cell.
+constexpr std::string_view kAutoreload = R"PY(
+def _blit_autoreload():
+    import importlib, os, sys
+    base = os.getcwd() + os.sep
+    seen = {}
+    busy = [False]
+    basic = sys.version_info < (3, 13) or bool(os.environ.get("PYTHON_BASIC_REPL"))
+
+    def scan(reload):
+        for name, m in list(sys.modules.items()):
+            f = getattr(m, "__file__", None)
+            if not f or not f.endswith(".py"):
+                continue
+            f = os.path.abspath(f)
+            if not f.startswith(base) or "site-packages" in f or os.sep + ".venv" + os.sep in f:
+                continue
+            try:
+                t = os.stat(f).st_mtime_ns
+            except OSError:
+                continue
+            was = seen.get(f)
+            seen[f] = t
+            if reload and was is not None and was != t:
+                try:
+                    importlib.reload(m)
+                except Exception as e:
+                    sys.stderr.write("autoreload of %s: %s: %s\n" % (name, type(e).__name__, e))
+
+    def hook(event, args):
+        if event != "compile" or busy[0] or len(args) < 2 or not isinstance(args[1], str):
+            return
+        if not (args[1].startswith("<python-input-") or (basic and args[1] == "<stdin>")):
+            return
+        busy[0] = True
+        try:
+            scan(True)
+        finally:
+            busy[0] = False
+
+    scan(False)
+    sys.addaudithook(hook)
+
+
+_blit_autoreload()
+del _blit_autoreload
+)PY";
+
+// The console's command with python.autoreload (here, not on another
+// machine): IPython's own %autoreload 2; else the startup file above,
+// written to blit's cache with the user's PYTHONSTARTUP run first.
+std::string autoreload_console(bool on, const std::string& console, const std::string& root) {
+    if (!on || is_remote(root) || console.empty()) return console;
+    if (console.find("ipython") != std::string::npos) return console + " --ext=autoreload '--InteractiveShellApp.exec_lines=[\"%autoreload 2\"]'";
+    const std::string dir = cache_dir();
+    if (dir.empty()) return console;
+    std::string text = "# blit's Python console: python.autoreload (written by blit, again as each console starts).\n";
+    if (const char* own = SDL_getenv("PYTHONSTARTUP"); own && *own) {
+        std::string q;
+        for (const char c : std::string_view(own)) q += c == '\\' || c == '\'' ? std::string("\\") + c : std::string(1, c);
+        text += "import os as _o\nif _o.path.isfile('" + q + "'):\n    exec(compile(open('" + q + "').read(), '" + q + "', 'exec'))\ndel _o\n";
+    }
+    text += kAutoreload;
+    std::string err;
+    const std::string path = dir + "/python-console-startup.py";
+    if (!fs_mkdirs(dir, &err) || !fs_write(path, text, &err)) return console;
+    return "env PYTHONSTARTUP=" + sh_word(path) + " " + console;
+}
+
+}  // namespace
+
 TermView* App::py_console(bool keyboard) {
     Pane* const editing = pane_;
     for (size_t k = 0; k <= panes_.size(); ++k) {
@@ -620,7 +699,7 @@ TermView* App::py_console(bool keyboard) {
     Pane* into = dock_show(editing);
     if (!into) into = editing;
     pane_ = into;
-    const u64 doc = term_open(py->root, py->console, "Python", {}, true);
+    const u64 doc = term_open(py->root, autoreload_console(cfg_.python_autoreload, py->console, py->root), "Python", {}, true);
     if (!doc && into->docs.empty() && into != editing) remove_pane(into);
     pane_ = editing;
     Doc* d = doc ? find_doc(doc) : nullptr;

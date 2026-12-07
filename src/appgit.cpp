@@ -97,6 +97,7 @@ struct RebaseView {
     };
     std::vector<Item> items;
     bool asked = false;
+    u64 coloured = ~0ull;  // the text's revision its colours were made for
 };
 
 // A diff tab's own state (see Doc::gitview).
@@ -179,7 +180,7 @@ struct App::GitUi final : GitPanel::Host {
     bool confirm(const std::string& question, const char* yes) override { return app.confirm(question, yes); }
     bool open_path(const std::string& path) override { return app.open_path(path.c_str()); }
     u64 front_doc(bool* read_only) override {
-        *read_only = app.pane_->doc->read_only;
+        *read_only = app.pane_->doc->read_only || app.pane_->doc->rebase;  // (a rebase's to-do, typed in, is nobody's project either)
         return app.pane_->doc->id;
     }
     std::string folder() override {
@@ -322,6 +323,16 @@ void App::sync_git() {
                 break;
             }
             case Git::kAction: {
+                // (A commit its pre-commit hook stopped: what the hook said, in a
+                // tab, and the files it was of kept, to stage its fixes again.)
+                if (!r.ok && r.label == "Commit") {
+                    const GitStatus& st = g.m().status;
+                    const bool any_staged = std::ranges::any_of(st.entries, [](const GitEntry& e) { return e.staged(); });
+                    std::vector<std::string> files;
+                    for (const GitEntry& e : st.entries)
+                        if (any_staged ? e.staged() : e.unstaged() && e.index != '?') files.push_back(e.path);
+                    git_hook_failed(r.text, files, st.root);
+                }
                 if (const std::string tree = g.panel.take_action(r); !tree.empty()) worktree_open(tree, std::string(g.m().status.root));
                 shows = true;
                 reload_changed();  // a pull, a merge, a change of branch: files may be other files now
@@ -353,6 +364,13 @@ void App::sync_git() {
                 break;
             }
             case Git::kText: {
+                if (const auto it = git_asks_.find(r.doc); it != git_asks_.end()) {  // (asked by git_ask: for the code that asked)
+                    auto then = std::move(it->second);
+                    git_asks_.erase(it);
+                    then(r.ok, std::move(r.text));
+                    shows = true;
+                    break;
+                }
                 Pane* where = nullptr;
                 Doc* d = find_doc(r.doc, &where);
                 if (const auto it = pic_diffs_.find(r.doc); it != pic_diffs_.end()) {  // a picture's version, for its diff tab (git_picture_view)
@@ -496,6 +514,31 @@ const GitStatus* App::git_status_known() const {
     return &gitui_->m().status;
 }
 
+const std::vector<GitCommit>* App::git_log_known() const {
+    if (!cfg_.git || !gitui_ || !gitui_->m().status.repo) return nullptr;
+    return &gitui_->m().log;
+}
+
+// A command that changes the repository, run as the Git tab's are: the tab
+// says it is busy, then how it went, and the status is read again.
+void App::git_act(std::vector<std::string> args, const std::string& label, std::string input) {
+    GitUi& g = *gitui_;
+    g.m().busy = label;
+    g.m().note.clear();
+    git_.run(std::move(args), label, std::move(input));
+    ++git_gen_;
+    dirty_ = true;
+}
+
+// What a git command prints, for the main thread to do something with
+// (not shown in a tab): `then` is called with it once it has come
+// (sync_git), with whether git succeeded (else the text is what it said).
+void App::git_ask(std::vector<std::string> args, const std::string& label, std::function<void(bool ok, std::string text)> then) {
+    const u64 id = (1ull << 62) + ++git_asked_;  // (above any document's number)
+    git_asks_[id] = std::move(then);
+    git_.text(id, std::move(args), label);
+}
+
 App::GitSummary App::git_summary() const {
     GitSummary s;
     if (!cfg_.git || !gitui_) return s;
@@ -516,6 +559,10 @@ App::GitSummary App::git_summary() const {
 void App::git_want(Doc& d) {
     const GitUi& g = *gitui_;
     if (d.gitview) return git_view_want(d);
+    if (d.rebase) {  // (its colours made again for its text as it is now)
+        if (!d.rebase->items.empty() && !d.rebase->asked && d.rebase->coloured != d.ed.revision()) git_rebase_colour(d);
+        return;
+    }
     if (d.merge) {  // (laid out again for another width)
         if (d.merge->m && text_cols(*pane_, font_->cell_w(), minimap_px(*pane_)) != d.merge->cols && pane_->doc == &d) git_merge_lay(d, -1);
         return;
@@ -525,6 +572,7 @@ void App::git_want(Doc& d) {
         if (cfg_.git && g.m().status.repo && d.blame_loaded && d.blame_asked != rev && d.blame_asked == d.blame_rev) {
             d.git = &git_;
             d.blame_asked = rev;
+            git_.set_blame_ignore_revs(cfg_.git_blame_ignore_revs);
             git_.blame_at(d.id, rev, d.blame_at, d.blame_rel);
         }
         return;
@@ -553,6 +601,7 @@ void App::git_want(Doc& d) {
         d.ed.buf.snapshot(&pieces);
         d.git = &git_;
         d.blame_asked = rev;
+        git_.set_blame_ignore_revs(cfg_.git_blame_ignore_revs);
         git_.blame(d.id, rev, full_path(d.ed.path), std::move(pieces));
     }
 }
@@ -1604,12 +1653,16 @@ void App::git_view_note(FrameDesc& fd) {
 // ---------------------------------------------------------------- interactive rebase
 
 // The commits since `base` (the merges left out, as git rebase does), oldest
-// first, in a tab: p picks the commit at the cursor, r rewords it (its new
-// subject asked for), e stops at it to be changed, s squashes it into the
-// one before, f fixes it up into that one (its message dropped), d drops it;
-// Alt+Up and Alt+Down move it. Cmd+S starts the rebase: blit is git's
-// sequence editor, and writes the to-do. A stop (edit, a conflict) is
-// handled as a rebase's stops are: continued or abandoned from the Git tab.
+// first, in a tab of text as git's own to-do is: a line a commit, what is
+// done with it first (pick, reword, edit, squash, fixup, drop), its hash,
+// its subject. It is edited as any text is (cw on "pick", dd on a line, the
+// lines moved with Alt+Up and Alt+Down); Alt+P, Alt+R, Alt+E, Alt+S, Alt+F
+// and Alt+D put that word first on the cursor's line (Alt+R asking for a
+// new subject). A reword line whose subject has been changed rewords the
+// commit to it. Cmd+S or :w starts the rebase: blit is git's sequence
+// editor, and writes the to-do. A stop (edit, a conflict) is handled as a
+// rebase's stops are: continued or abandoned from the Git tab. Closing the
+// tab leaves everything as it was.
 namespace {
 
 std::string_view trimmed_view(std::string_view s) {
@@ -1618,7 +1671,58 @@ std::string_view trimmed_view(std::string_view s) {
     return s;
 }
 
+constexpr std::string_view kRebaseHelp =
+    "\n\n# p pick, r reword (to the subject written here), e edit (it stops there), s squash into the one before, f fixup (its message dropped), d drop\n"
+    "# A line taken out drops its commit; the lines are done from the top. Cmd+S or :w starts the rebase.";
+
+// The action a to-do line's first word names ("" none): git's words and their letters.
+std::string_view rebase_action(std::string_view w) {
+    static constexpr std::string_view names[] = {"pick", "reword", "edit", "squash", "fixup", "drop", "exec", "break"};
+    for (const std::string_view n : names)
+        if (w == n || (w.size() == 1 && w[0] == n[0] && n != "exec" && n != "break") || (w == "x" && n == "exec") || (w == "b" && n == "break")) return n;
+    return {};
+}
+
 }  // namespace
+
+// The tab's text read as a to-do: its commits (each a RebaseView item, its
+// action and, reworded, its new subject) in their order, with exec and
+// break lines as they are; false (and why) when a line cannot be read.
+bool App::git_rebase_parse(const Doc& d, std::vector<RebaseLine>* out, std::string* why) const {
+    const RebaseView& rv = *d.rebase;
+    const std::string text = d.ed.buf.text(0, d.ed.buf.size());
+    u64 n = 0;
+    for (size_t at = 0; at <= text.size();) {
+        size_t nl = text.find('\n', at);
+        if (nl == std::string::npos) nl = text.size();
+        const std::string_view line = trimmed_view(std::string_view(text).substr(at, nl - at));
+        at = nl + 1;
+        ++n;
+        if (line.empty() || line.starts_with('#')) continue;
+        const size_t sp = line.find_first_of(" \t");
+        const std::string_view word = line.substr(0, sp), rest = sp == std::string_view::npos ? std::string_view{} : trimmed_view(line.substr(sp));
+        const std::string_view action = rebase_action(word);
+        if (action.empty()) return *why = "line " + std::to_string(n) + ": \"" + std::string(word) + "\" is not something a rebase does", false;
+        RebaseLine l;
+        l.action = action;
+        if (action == "exec" || action == "break") {
+            l.verbatim = std::string(line);
+            out->push_back(std::move(l));
+            continue;
+        }
+        const size_t sp2 = rest.find_first_of(" \t");
+        const std::string_view hash = rest.substr(0, sp2), subject = sp2 == std::string_view::npos ? std::string_view{} : trimmed_view(rest.substr(sp2));
+        l.item = ~size_t{0};
+        for (size_t i = 0; i < rv.items.size() && hash.size() >= 4; ++i)
+            if (rv.items[i].full.starts_with(hash)) l.item = i;
+        if (l.item == ~size_t{0}) return *why = "line " + std::to_string(n) + ": no commit " + std::string(hash) + " in this rebase", false;
+        if (action == "reword" && !subject.empty() && subject != rv.items[l.item].subject) l.reword = std::string(subject);
+        if ((action == "squash" || action == "fixup") && std::ranges::none_of(*out, [](const RebaseLine& o) { return o.item != ~size_t{0}; }))
+            return *why = "line " + std::to_string(n) + ": nothing before it to fold it into", false;
+        out->push_back(std::move(l));
+    }
+    return true;
+}
 
 void App::git_rebase_open(const std::string& base) {
     GitUi& g = *gitui_;
@@ -1633,13 +1737,14 @@ void App::git_rebase_open(const std::string& base) {
                 Doc& d = *p->docs[i];
                 d.rebase->base = base;
                 d.rebase->asked = true;
+                d.read_only = true;
                 d.title = "Rebase onto " + base;
                 git_.text(d.id, {"log", "--reverse", "--format=%h%x1f%H%x1f%P%x1f%s%x1f%b%x1e", base + "..HEAD", "--"}, "Rebase");
                 return;
             }
     Doc* d = add_doc(pane_->tab + 1);
     d->title = "Rebase onto " + base;
-    d->read_only = true;
+    d->read_only = true;  // (until the commits have come)
     d->rebase = std::make_shared<RebaseView>();
     d->rebase->base = base;
     d->rebase->asked = true;
@@ -1648,62 +1753,79 @@ void App::git_rebase_open(const std::string& base) {
     panel_focus(false);
 }
 
-// The tab's text: a line a commit, what is done with it first (in the
-// accent, unless picked; a dropped one muted, and those folded into the one
-// before quieter too).
+// The tab's text, once the commits have come: a line a commit, as git's
+// to-do writes it, and a few lines of help after them.
 void App::git_rebase_lay(Doc& d) {
     const RebaseView& rv = *d.rebase;
-    const u64 row = d.ed.buf.line_of(d.ed.cursor());
     std::string text;
-    std::vector<u32> off;
-    std::vector<u8> style;
-    auto mark = [&](u8 st) {
-        const u32 at = static_cast<u32>(text.size());
-        if (!style.empty() && style.back() == st) return;
-        if (!off.empty() && off.back() == at) style.back() = st;
-        else off.push_back(at), style.push_back(st);
-    };
     for (const RebaseView::Item& it : rv.items) {
-        const bool drop = it.action == "drop", folded = it.action == "squash" || it.action == "fixup";
-        mark(drop ? 4 : it.action == "pick" ? 0 : 3);
         text += it.action;
         text.append(7 - std::min<size_t>(7, it.action.size()), ' ');
-        mark(4);
-        text += it.hash + "  ";
-        mark(drop || folded ? 4 : 0);
-        text += it.reword.empty() ? it.subject : it.reword;
-        if (!it.reword.empty()) mark(4), text += "  (was: " + it.subject + ")";
-        text += '\n';
+        text += it.hash + " " + (it.reword.empty() ? it.subject : it.reword) + "\n";
     }
     if (!text.empty()) text.pop_back();
+    text += kRebaseHelp;
     d.measurer = {};
+    d.read_only = false;
     d.ed.open_bytes({}, text);
     d.ed.mark_saved();
-    auto h = std::make_unique<Highlights>();
-    h->base = 0;
-    h->end = text.size();
-    h->off = std::move(off);
-    h->style = std::move(style);
-    h->seal();
-    d.marks = std::move(h);
+    d.ed.move_to(0, false);
+    git_rebase_colour(d);
+    Pane* where = nullptr;
+    find_doc(d.id, &where);
+    if (where) where->cache_rev = ~0ull;
+    dirty_ = true;
+}
+
+// Its colours, made again whenever its text has changed (git_want): the
+// action in the accent (unless picked), dropped lines muted, those folded
+// into the one before quieter too, the hashes and the help muted.
+void App::git_rebase_colour(Doc& d) {
+    RebaseView& rv = *d.rebase;
+    rv.coloured = d.ed.revision();
+    const std::string text = d.ed.buf.text(0, d.ed.buf.size());
+    std::vector<u32> off;
+    std::vector<u8> style;
+    auto mark = [&](size_t at, u8 st) {
+        if (!style.empty() && style.back() == st) return;
+        if (!off.empty() && off.back() == at) style.back() = st;
+        else off.push_back(static_cast<u32>(at)), style.push_back(st);
+    };
+    for (size_t at = 0; at < text.size();) {
+        size_t nl = text.find('\n', at);
+        if (nl == std::string::npos) nl = text.size();
+        const std::string_view line(text.data() + at, nl - at);
+        const size_t sp = line.find(' ');
+        const std::string_view action = rebase_action(line.substr(0, sp));
+        if (line.starts_with('#') || action.empty()) {
+            mark(at, 4);
+        } else {
+            const bool drop = action == "drop", folded = action == "squash" || action == "fixup";
+            mark(at, drop ? 4 : action == "pick" ? 0 : 3);
+            size_t h = sp == std::string_view::npos ? line.size() : line.find_first_not_of(' ', sp);
+            if (h == std::string_view::npos) h = line.size();
+            mark(at + h, 4);
+            const size_t subj = line.find(' ', h);
+            if (subj != std::string_view::npos) mark(at + subj, drop || folded ? 4 : 0);
+        }
+        at = nl + 1;
+    }
+    // (Made again in the same place: the frame being drawn may hold it.)
+    if (!d.marks) d.marks = std::make_unique<Highlights>();
+    Highlights& h = *d.marks;
+    h.base = 0;
+    h.end = text.size();
+    h.off = std::move(off);
+    h.style = std::move(style);
+    h.seal();
     d.style_bits[1] = kInkAdded << kCellInkShift;
     d.style_bits[2] = kInkDiagnostic << kCellInkShift;
     d.style_bits[3] = kInkAccent << kCellInkShift;
     d.style_bits[4] = kInkMuted << kCellInkShift;
     d.widest_rev = d.indent_rev = ~0ull;
-    d.ed.move_to(d.ed.buf.line_start(std::min<u64>(row, d.ed.buf.line_count() - 1)), false);
     Pane* where = nullptr;
     find_doc(d.id, &where);
-    if (where) {
-        where->cache_rev = ~0ull;
-        if (where->doc == &d) {
-            Pane* const keep = pane_;
-            pane_ = where;
-            scroll_to_cursor();
-            pane_ = keep;
-        }
-    }
-    dirty_ = true;
+    if (where) where->cache_rev = ~0ull;
 }
 
 bool App::git_rebase_key(const SDL_KeyboardEvent& k) {
@@ -1714,58 +1836,69 @@ bool App::git_rebase_key(const SDL_KeyboardEvent& k) {
         term_drop_text_ = true;
         return true;
     }
-    if (rv.items.empty()) return false;
-    const u64 row = std::min<u64>(d.ed.buf.line_of(d.ed.cursor()), rv.items.size() - 1);
-    if ((k.mod & SDL_KMOD_ALT) && (k.key == SDLK_UP || k.key == SDLK_DOWN)) {  // the commit moved
-        const u64 to = k.key == SDLK_UP ? (row ? row - 1 : row) : std::min<u64>(row + 1, rv.items.size() - 1);
-        if (to != row) {
-            std::swap(rv.items[row], rv.items[to]);
-            git_rebase_lay(d);
-            d.ed.move_to(d.ed.buf.line_start(to), false);
-            scroll_to_cursor();
-        }
-        term_drop_text_ = true;
-        return true;
-    }
-    if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT | SDL_KMOD_SHIFT)) return false;
-    if (cfg_.modal) {  // (not while a command or a search is typed)
-        vim_attach();
-        const Vim::Mode m = vim_.mode();
-        if (m == Vim::kCommand || m == Vim::kInsert || m == Vim::kReplace || vim_.awaiting_char() || !vim_.showcmd().empty()) return false;
-    }
+    if (rv.items.empty() || rv.asked) return false;
+    // Alt and a letter: that action first on the cursor's line.
+    if (!(k.mod & SDL_KMOD_ALT) || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_SHIFT))) return false;
     const char* action = nullptr;
     switch (k.key) {
         case SDLK_P: action = "pick"; break;
+        case SDLK_R: action = "reword"; break;
         case SDLK_E: action = "edit"; break;
         case SDLK_S: action = "squash"; break;
         case SDLK_F: action = "fixup"; break;
         case SDLK_D: action = "drop"; break;
-        case SDLK_R: {  // a new subject for it
-            const u64 at = row;
-            const std::string was = rv.items[at].reword.empty() ? rv.items[at].subject : rv.items[at].reword;
-            find_choose(kFindInput, "Subject", was, [this, id = d.id, at](const std::string& typed) {
-                Doc* doc = find_doc(id);
-                if (!doc || !doc->rebase || at >= doc->rebase->items.size() || trimmed_view(typed).empty()) return;
-                RebaseView::Item& it = doc->rebase->items[at];
-                it.action = "reword";
-                it.reword = std::string(trimmed_view(typed));
-                if (it.reword == it.subject) it.reword.clear(), it.action = "pick";
-                git_rebase_lay(*doc);
-            });
-            term_drop_text_ = true;
-            return true;
-        }
         default: return false;
     }
-    if ((std::string_view(action) == "squash" || std::string_view(action) == "fixup") && row == 0) {
-        notify("Nothing before it to fold it into");
-    } else {
-        rv.items[row].action = action;
-        rv.items[row].reword.clear();
-        git_rebase_lay(d);
+    term_drop_text_ = true;  // (Option and a letter types a character of its own on a Mac)
+    const u64 row = d.ed.buf.line_of(d.ed.cursor());
+    const u64 a = d.ed.buf.line_start(row);
+    const u64 b = row + 1 < d.ed.buf.line_count() ? d.ed.buf.line_start(row + 1) - 1 : d.ed.buf.size();
+    const std::string line = d.ed.buf.text(a, b - a);
+    const size_t sp = line.find(' ');
+    const std::string_view was = rebase_action(std::string_view(line).substr(0, sp));
+    if (was.empty() || was == "exec" || was == "break") {
+        notify("Not a commit's line");
+        return true;
     }
-    term_drop_text_ = true;
-    dirty_ = true;
+    const size_t h = line.find_first_not_of(' ', sp);
+    const size_t h_end = h == std::string::npos ? line.size() : std::min(line.size(), line.find(' ', h));
+    const std::string hash = h == std::string::npos ? std::string() : line.substr(h, h_end - h);
+    std::string subject = h_end < line.size() ? std::string(trimmed_view(std::string_view(line).substr(h_end))) : std::string();
+    auto put = [this, id = d.id, row](const std::string& act, const std::string& hash_, const std::string& subj) {
+        Doc* doc = find_doc(id);
+        if (!doc || !doc->rebase || row >= doc->ed.buf.line_count()) return;
+        const u64 a2 = doc->ed.buf.line_start(row);
+        const u64 b2 = row + 1 < doc->ed.buf.line_count() ? doc->ed.buf.line_start(row + 1) - 1 : doc->ed.buf.size();
+        std::string now = act;
+        now.append(7 - std::min<size_t>(7, act.size()), ' ');
+        now += hash_ + " " + subj;
+        doc->ed.begin_group();
+        doc->ed.replace(a2, b2, now);
+        doc->ed.end_group();
+        doc->ed.move_to(doc->ed.buf.line_start(row), false);
+        if (cfg_.modal) vim_attach();
+        git_rebase_colour(*doc);
+        dirty_ = true;
+    };
+    if (std::string_view(action) == "reword") {  // a new subject for it
+        find_choose(kFindInput, "Subject", subject, [put, hash](const std::string& typed) {
+            if (!trimmed_view(typed).empty()) put("reword", hash, std::string(trimmed_view(typed)));
+        });
+        return true;
+    }
+    if ((std::string_view(action) == "squash" || std::string_view(action) == "fixup")) {
+        bool first = true;
+        for (u64 r = 0; r < row && first; ++r) {
+            const std::string l = d.ed.buf.text(d.ed.buf.line_start(r), d.ed.buf.line_start(r + 1) - d.ed.buf.line_start(r));
+            const std::string_view w = rebase_action(std::string_view(l).substr(0, l.find_first_of(" \n")));
+            first = w.empty() || w == "exec" || w == "break" || w == "drop";
+        }
+        if (first) {
+            notify("Nothing before it to fold it into");
+            return true;
+        }
+    }
+    put(action, hash, subject);
     return true;
 }
 
@@ -1783,7 +1916,7 @@ std::string sh_quote(std::string_view s) {
 
 }  // namespace
 
-// The rebase started, with this to-do: git's sequence editor is `cat >`,
+// The rebase started, with the tab's to-do: git's sequence editor is `cat >`,
 // which writes it into git's file from what blit sends it (so that it
 // works where the repository is on another machine too). A reworded commit
 // is picked, then its message amended by an exec, the new subject over the
@@ -1792,11 +1925,20 @@ void App::git_rebase_start() {
     Doc& d = *pane_->doc;
     if (!d.rebase || d.rebase->items.empty() || d.rebase->asked) return;
     const RebaseView rv = *d.rebase;
+    std::vector<RebaseLine> lines;
+    std::string why;
+    if (!git_rebase_parse(d, &lines, &why)) return notify("Not started: " + why, 1);
     std::string todo;
-    for (const RebaseView::Item& it : rv.items) {
-        todo += (it.action == "reword" ? std::string("pick") : it.action) + " " + it.full + " " + it.subject + "\n";
-        if (it.action == "reword") {
-            std::string printf_args = sh_quote(it.reword);
+    for (const RebaseLine& l : lines) {
+        if (l.item == ~size_t{0}) {
+            todo += l.verbatim + "\n";
+            continue;
+        }
+        const RebaseView::Item& it = rv.items[l.item];
+        const bool reword = l.action == "reword" && !l.reword.empty();
+        todo += (l.action == "reword" ? std::string("pick") : l.action) + " " + it.full + " " + it.subject + "\n";
+        if (reword) {
+            std::string printf_args = sh_quote(l.reword);
             if (!it.body.empty()) {
                 printf_args += " ''";
                 size_t at = 0;
@@ -1810,6 +1952,7 @@ void App::git_rebase_start() {
             todo += "exec printf '%s\\n' " + printf_args + " | git commit --amend --only --no-verify --cleanup=verbatim -F -\n";
         }
     }
+    if (todo.empty()) todo = "noop\n";  // (every line taken out: every commit dropped, as git's own empty to-do would not)
     GitUi& g = *gitui_;
     g.m().busy = "Rebase";
     g.m().note.clear();
@@ -1820,12 +1963,17 @@ void App::git_rebase_start() {
     if (find_doc(d.id, &where, &at) && where == pane_) tab_close(at, true);
 }
 
-// The rebase tab in front, for the tests: each commit's action and subject.
+// The rebase tab in front, for the tests: each commit's action and subject,
+// as its text reads now.
 std::string App::git_rebase_dump() {
     const Doc& d = *pane_->doc;
     if (!d.rebase) return "no rebase";
+    std::vector<RebaseLine> lines;
+    std::string why;
+    if (!git_rebase_parse(d, &lines, &why)) return why;
     std::string out;
-    for (const RebaseView::Item& it : d.rebase->items) out += (out.empty() ? "" : "; ") + it.action + " " + (it.reword.empty() ? it.subject : it.reword);
+    for (const RebaseLine& l : lines)
+        out += (out.empty() ? "" : "; ") + (l.item == ~size_t{0} ? l.verbatim : l.action + " " + (l.reword.empty() ? d.rebase->items[l.item].subject : l.reword));
     return out;
 }
 
@@ -2230,6 +2378,43 @@ void App::git_history(bool lines) {
     git_open_view(std::move(args), title, kViewOther, {});
 }
 
+// A web link to the lines chosen (the cursor's, if none) as the commit
+// checked out has them, on the server origin is on (GitHub, GitLab,
+// Bitbucket, Gitea and the like: see permalink()), put on the clipboard.
+// In a blame tab, as that tab's commit has them. Said with the link, and
+// with what may make it show other lines: changes since the commit, or a
+// commit the server does not have yet.
+void App::git_permalink() {
+    GitUi& g = *gitui_;
+    if (!cfg_.git || !g.m().status.repo) return notify(g.m().status.missing.empty() ? "Not in a git repository" : g.m().status.missing, g.m().status.missing.empty() ? 0 : 1);
+    const GitStatus& st = g.m().status;
+    Doc& d = *pane_->doc;
+    std::string rel = d.blame_at.empty() ? std::string() : d.blame_rel;
+    std::string sha = d.blame_at.empty() ? st.head_full : d.blame_at;
+    if (rel.empty()) {
+        if (d.ed.path.empty() || d.gitview || d.term || d.loading) return notify("Not a file in the repository");
+        rel = in_repo(st.root, full_path(d.ed.path));
+    }
+    if (rel.empty()) return notify("Not in the repository");
+    if (sha.empty()) return notify("Nothing committed yet");
+    std::string url = st.origin;
+    if (url.empty()) return notify("No remote called origin to link to");
+    const u64 a = std::min(d.ed.cursor(), d.ed.anchor()), b = std::max(d.ed.cursor(), d.ed.anchor());
+    const u32 first = static_cast<u32>(d.ed.buf.line_of(a));
+    u32 last = static_cast<u32>(d.ed.buf.line_of(b));
+    if (last > first && b == d.ed.buf.line_start(last)) --last;  // (a selection to the start of a line ends on the line before)
+    const std::string link = permalink(url, {}, sha, rel, first + 1, last + 1);
+    if (link.empty()) return notify("Cannot make a web address of origin's URL (" + url + ")", 1);
+    if (win_) SDL_SetClipboardText(link.c_str());
+    std::string note;
+    if (d.blame_at.empty()) {
+        for (const GitHunk& h : d.hunks)
+            if (h.line <= last && h.line + std::max<u32>(h.count, 1) > first) note = " (these lines have changed since the commit: the link shows them as it has them)";
+        if (note.empty() && st.ahead > 0) note = " (the commit is not on the server until it is pushed)";
+    }
+    notify("Copied " + link + note);
+}
+
 // The commit a line of a history tab (or any log with patches) is in: the
 // last "commit <hash>" at or above it.
 std::string App::git_commit_at(const Doc& d) {
@@ -2434,7 +2619,7 @@ void App::git_bisect_pick() {
             if (i != 1) return;
             const std::string root = gitui_->m().status.root;
             if (is_remote(root)) return notify("Benchmark results decide a bisect only of a repository on this machine", 1);
-            const std::string dir = (panel_root() ? *panel_root() : default_workdir()) + "/.blit/bench";
+            const std::string dir = project_state(panel_root() ? *panel_root() : default_workdir(), "bench");
             std::vector<std::string> kept;
             for (const FsEntry& e : fs_list(dir))
                 if (!e.dir && (e.name.ends_with(".json") || e.name.ends_with(".jsonl"))) kept.push_back(dir + "/" + e.name);

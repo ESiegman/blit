@@ -70,7 +70,8 @@ GitStatus parse_status(std::string_view z) {
         if (rec.size() < 3) continue;
         if (rec.starts_with("# branch.oid ")) {
             st.head = rec.substr(13, 8);
-            if (st.head.starts_with("(")) st.head.clear();  // "(initial)": no commit yet
+            st.head_full = rec.substr(13);
+            if (st.head.starts_with("(")) st.head.clear(), st.head_full.clear();  // "(initial)": no commit yet
         } else if (rec.starts_with("# branch.head ")) {
             st.branch = rec.substr(14);
             if (st.branch == "(detached)") st.branch.clear();
@@ -409,6 +410,80 @@ std::string github_repo(std::string_view url) {
     const size_t slash = rest.find('/');
     if (slash == std::string_view::npos || slash == 0 || slash + 1 >= rest.size() || rest.find('/', slash + 1) != std::string_view::npos) return {};
     return std::string(rest);
+}
+
+// The web address of a remote: its host (with a port, for http(s)) and its
+// path, without ".git", whatever form the URL takes.
+namespace {
+
+bool web_of(std::string_view url, std::string* host, std::string* path) {
+    std::string_view rest;
+    bool http = false;
+    if (const size_t scheme = url.find("://"); scheme != std::string_view::npos) {
+        http = url.starts_with("http");
+        rest = url.substr(scheme + 3);
+        const size_t slash = rest.find('/');
+        if (slash == std::string_view::npos) return false;
+        std::string_view h = rest.substr(0, slash);
+        if (const size_t at = h.rfind('@'); at != std::string_view::npos) h.remove_prefix(at + 1);
+        if (!http)
+            if (const size_t colon = h.find(':'); colon != std::string_view::npos) h = h.substr(0, colon);  // (ssh's port is not the web's)
+        *host = std::string(h);
+        rest.remove_prefix(slash + 1);
+    } else {  // user@host:path, as scp writes it
+        const size_t colon = url.find(':');
+        if (colon == std::string_view::npos) return false;
+        std::string_view h = url.substr(0, colon);
+        if (const size_t at = h.rfind('@'); at != std::string_view::npos) h.remove_prefix(at + 1);
+        *host = std::string(h);
+        rest = url.substr(colon + 1);
+    }
+    while (rest.starts_with('/')) rest.remove_prefix(1);
+    while (rest.ends_with('/')) rest.remove_suffix(1);
+    if (rest.ends_with(".git")) rest.remove_suffix(4);
+    *path = std::string(rest);
+    return !host->empty() && !path->empty();
+}
+
+std::string url_path(std::string_view s) {
+    static const char hex[] = "0123456789ABCDEF";
+    std::string out;
+    for (const char ch : s) {
+        const unsigned char c = static_cast<unsigned char>(ch);
+        if (std::isalnum(c) || c == '/' || c == '-' || c == '_' || c == '.' || c == '~') out += ch;
+        else out += '%', out += hex[c >> 4], out += hex[c & 15];
+    }
+    return out;
+}
+
+}  // namespace
+
+std::string forge_of(std::string_view url) {
+    std::string host, path;
+    if (!web_of(url, &host, &path)) return {};
+    std::string h;
+    for (const char c : host) h += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    if (h.find("gitlab") != std::string::npos) return "gitlab";
+    if (h.find("bitbucket") != std::string::npos) return "bitbucket";
+    if (h.find("gitea") != std::string::npos || h.find("codeberg") != std::string::npos || h.find("forgejo") != std::string::npos) return "gitea";
+    if (h == "git.sr.ht") return "sourcehut";
+    return "github";  // (GitHub's own, GitHub Enterprise's, and any other host: its form is the commonest)
+}
+
+std::string permalink(std::string_view url, std::string_view forge, std::string_view sha, std::string_view rel, u32 first, u32 last) {
+    std::string host, path;
+    if (!web_of(url, &host, &path) || sha.empty() || rel.empty()) return {};
+    const std::string found = forge.empty() ? forge_of(url) : std::string();  // (kept: forge views it)
+    if (forge.empty()) forge = found;
+    const std::string a = std::to_string(first), b = std::to_string(last);
+    const bool one = last <= first;
+    std::string out = "https://" + host + "/" + url_path(path);
+    const std::string file = url_path(rel);
+    if (forge == "gitlab") return out + "/-/blob/" + std::string(sha) + "/" + file + "#L" + a + (one ? "" : "-" + b);
+    if (forge == "bitbucket") return out + "/src/" + std::string(sha) + "/" + file + "#lines-" + a + (one ? "" : ":" + b);
+    if (forge == "gitea") return out + "/src/commit/" + std::string(sha) + "/" + file + "#L" + a + (one ? "" : "-L" + b);
+    if (forge == "sourcehut") return out + "/tree/" + std::string(sha) + "/item/" + file + "#L" + a + (one ? "" : "-" + b);
+    return out + "/blob/" + std::string(sha) + "/" + file + "#L" + a + (one ? "" : "-L" + b);
 }
 
 std::string message_without_comments(std::string_view text) {
@@ -1652,6 +1727,7 @@ struct Git::Worker {
     std::thread thread;
     Child child;
     std::atomic<bool> child_is_action{false};
+    std::atomic<bool> ignore_revs{true};  // blame passes over the commits .git-blame-ignore-revs names (git.blame_ignore_revs)
 
     // The worker's own.
     std::string program, root, gitdir, head, head_message;
@@ -2006,8 +2082,26 @@ struct Git::Worker {
                     text = joined(job.pieces);
                     done_reading();
                 }
-                const Ran r = at ? git_for(job.doc, {"blame", "--porcelain", job.args[0], "--", rel}) : git_for(job.doc, {"blame", "--porcelain", "--contents", "-", "--", rel}, text);
+                // The commits the repository's .git-blame-ignore-revs names
+                // (a reformatting, a rename) passed over, the lines blamed on
+                // what came before them, as GitHub's blame does. Here the file
+                // is looked for; on another machine it is tried, and blame is
+                // run again without it when git cannot open it.
+                std::vector<std::string> args = {"blame", "--porcelain"};
+                bool ignoring = false;
+                if (ignore_revs && !is_remote(root)) ignoring = access((root + "/.git-blame-ignore-revs").c_str(), R_OK) == 0;
+                else if (ignore_revs) ignoring = true;
+                if (ignoring) args.insert(args.end(), {"--ignore-revs-file", ".git-blame-ignore-revs"});
+                const size_t plain = args.size();
+                if (at) args.insert(args.end(), {job.args[0], "--", rel});
+                else args.insert(args.end(), {"--contents", "-", "--", rel});
+                Ran r = git_for(job.doc, args, text);
                 if (let_go()) return;
+                if (ignoring && r.code != 0 && is_remote(root) && r.err.find("ignore") != std::string::npos) {
+                    args.erase(args.begin() + 2, args.begin() + static_cast<std::ptrdiff_t>(plain));
+                    r = git_for(job.doc, args, text);
+                    if (let_go()) return;
+                }
                 auto blame = std::make_shared<GitBlame>();
                 res.ok = r.code == 0 && parse_blame(r.out, blame.get());
                 if (res.ok) res.blame = std::move(blame);
@@ -2268,6 +2362,8 @@ void Git::stage(u64 doc, const std::string& path, std::vector<Piece> pieces, u32
     job.label = std::move(label);
     w_->push(std::move(job));
 }
+
+void Git::set_blame_ignore_revs(bool on) { w_->ignore_revs = on; }
 
 void Git::log_of(const std::string& branch) {
     {

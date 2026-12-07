@@ -11,7 +11,14 @@
 // field's offset and size, and the kernel's variables' addresses); their
 // contents are read through a memory cache (RtosMemory) that says what it
 // does not hold yet: the walk is run again once that has been read, until
-// nothing more is wanted. Zephyr and ThreadX are not read.
+// nothing more is wanted.
+//
+// Also FreeRTOS's heap (heap_4 and heap_5: the free list walked, the bytes
+// free and the least ever free; heap_2's list and free bytes; heap_1's
+// bytes left; heap_3 is the C library's malloc, which keeps nothing blit
+// can read), and the threads of Zephyr (_kernel.threads, a list kept only
+// with CONFIG_THREAD_MONITOR) and of ThreadX (the ring from
+// _tx_thread_created_ptr), with their states and stacks.
 #include <map>
 #include <set>
 #include <string>
@@ -66,6 +73,7 @@ struct RtosTask {
     std::string name;
     std::string state;  // "running", "ready", "blocked", "suspended", "deleted"
     i64 prio = -1, base_prio = -1;
+    bool signed_prio = false;  // (Zephyr's: below 0 is a cooperative thread's, and is a priority all the same)
     i32 core = -1;      // (running: on which core, where there are more than one)
     u64 stack = 0, top = 0, end = 0;  // pxStack, pxTopOfStack, pxEndOfStack (0: not in this build)
     i64 free_now = -1, least_free = -1, size = -1;  // bytes (-1: not known)
@@ -84,22 +92,39 @@ struct RtosQueue {
     std::vector<std::string> senders, receivers;  // (the tasks waiting, by name)
 };
 
+// FreeRTOS's heap, as its heap_N.c keeps it.
+struct RtosHeap {
+    std::string scheme;  // "heap_1", "heap_2", "heap_4", "heap_5" ("" none found: heap_3, or no heap)
+    i64 total = -1, free = -1, least_free = -1, allocs = -1, frees = -1;  // bytes, counts (-1: not kept by it)
+    std::vector<std::pair<u64, u64>> blocks;  // the free list: (address, size)
+    bool cut = false;  // (the list was longer than is walked, or ran off into memory that is not a list)
+    std::string note;  // what this scheme does not keep
+};
+
 struct RtosView {
-    std::string kernel;  // "FreeRTOS"
+    std::string kernel;  // "FreeRTOS", "Zephyr", "ThreadX"
     std::string why;     // (no kernel found: why)
     std::vector<RtosTask> tasks;
     std::vector<RtosQueue> queues;
     bool registry = false;  // (the queue registry is in this build)
     i64 tick = -1, scheduler = -1;
     bool complete = true;   // (nothing was wanted that was not read)
+    RtosHeap heap;          // (FreeRTOS's)
 };
 
 // One pass over FreeRTOS's lists. What memory does not hold yet is left
 // out and wanted (memory.wanted()); run it again once that has been read.
 void freertos_walk(const RtosLayout& layout, RtosMemory& memory, RtosView* view);
+// Zephyr's threads (CONFIG_THREAD_MONITOR's list), and ThreadX's.
+void zephyr_walk(const RtosLayout& layout, RtosMemory& memory, RtosView* view);
+void threadx_walk(const RtosLayout& layout, RtosMemory& memory, RtosView* view);
+// The walk of the kernel the layout has: FreeRTOS, Zephyr or ThreadX.
+void rtos_walk(const RtosLayout& layout, RtosMemory& memory, RtosView* view);
 
 // A task's or queue's line, as the Kernel tab shows it (the tests read these too).
 std::string rtos_task_words(const RtosTask& t);
 std::string rtos_queue_words(const RtosQueue& q);
+// The heap's lines: what it has free, then its free blocks.
+std::vector<std::string> rtos_heap_lines(const RtosHeap& h);
 
 }  // namespace blit

@@ -3,7 +3,7 @@
 // archive member, input section, symbol, each with its size and share
 // (sizemap.hpp reads the linker's map, else the ELF), and beside it the
 // node's children as a squarified treemap painted on a worker. Each time
-// it is shown the map is kept in the project's .blit/sizes/<run
+// it is shown the map is kept in the project's sizes/<run
 // configuration>/ (the last ten that differ), and "Compare the sizes with
 // an earlier build…" shows the tree with each node's growth, the biggest
 // movers first.
@@ -47,7 +47,7 @@ struct App::SizeUi {
     // The view.
     std::shared_ptr<SizeTree> tree;
     std::shared_ptr<const AddrSource> src;  // (the ELF's, for Enter's way to a symbol's source)
-    std::string map, elf, kept;              // (kept: where this map was kept, .blit/sizes/...)
+    std::string map, elf, kept;              // (kept: where this map was kept, project_state's sizes/...)
     std::string compared;                    // (the build it is compared with: "" none)
     u64 doc = 0, pic_doc = 0, gen = 0;
     std::set<u32> open;
@@ -102,7 +102,7 @@ std::string config_dir(const std::string& root, const std::string& config) {
     std::string c = config.empty() ? std::string("firmware") : config;
     for (char& ch : c)
         if (ch == '/' || ch == '\\' || ch == ' ') ch = '_';
-    return root + "/.blit/sizes/" + c;
+    return project_state(root, "sizes") + "/" + c;
 }
 
 }  // namespace

@@ -294,10 +294,11 @@ def test_connecting_again(t):
         there.settle()
 
         # Its window to the front: one being made again by itself is tried
-        # now (by itself, the next try would be seconds away yet). (3 s held
-        # first, for the tries to space out; then back within the second:
-        # how soon is what is tested.)
-        got = run(there, ["remotewait;" + there.down("refused"), there.cut(), "lua:os.execute('sleep 3');%s;focus;remoteback:1000;remotewait;frame;statusdump" % there.back()], notes)
+        # now (by itself, the next try would be seconds away yet). (4 s held
+        # first, for the tries to space out: the second, 2.5 s after the
+        # drop, over by then rather than under way as the window comes to the
+        # front; then back within the second: how soon is what is tested.)
+        got = run(there, ["remotewait;" + there.down("refused"), there.cut(), "lua:os.execute('sleep 4');%s;focus;remoteback:1000;remotewait;frame;statusdump" % there.back()], notes)
         check(t, "the window to the front: tried at once", got, "box ~/work/notes.txt | Ln 1, Col 1 Spaces: 4 LF Plain text")
         there.settle()
 

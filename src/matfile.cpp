@@ -590,19 +590,129 @@ bool is_mat_path(std::string_view path) {
     return end == ".mat";
 }
 
+bool mat_is_hdf5(std::string_view head) {
+    constexpr std::string_view kHdf5("\x89HDF\r\n\x1a\n", 8);
+    return head.starts_with(kHdf5) || head.starts_with("MATLAB 7.3 MAT-file") || (head.size() >= 520 && head.substr(512, 8) == kHdf5);
+}
+
+namespace {
+
+// MATLAB 4's: matrices one after another, each a header of five 32-bit
+// numbers (its type MOPT, rows, columns, whether it has imaginary parts,
+// its name's length), its name, its values column by column (real, then
+// imaginary). M: 0 little-endian, 1 big-endian; P: double, single, int32,
+// int16, uint16, uint8; T: 0 numbers, 1 text, 2 sparse (rows of i, j,
+// value; its last row its size).
+bool v4_header(std::string_view bytes, size_t at, bool swap, i32 h[5]) {
+    if (at + 20 > bytes.size()) return false;
+    for (int k = 0; k < 5; ++k) {
+        u32 x = 0;
+        std::memcpy(&x, bytes.data() + at + 4 * k, 4);
+        if (swap) x = __builtin_bswap32(x);
+        h[k] = static_cast<i32>(x);
+    }
+    const i32 type = h[0];
+    const int m = type / 1000, o = type / 100 % 10, p = type / 10 % 10, t = type % 10;
+    return type >= 0 && m <= 1 && o == 0 && p <= 5 && t <= 2 && h[1] >= 0 && h[2] >= 0 && (h[3] == 0 || h[3] == 1) && h[4] > 0 && h[4] < 4096;
+}
+
+bool mat_read_v4(std::string_view bytes, MatFile* out, std::string* why, u64 most) {
+    // (Its byte order from its first header: the one that reads as one.)
+    i32 h[5];
+    bool swap = false;
+    if (!v4_header(bytes, 0, false, h)) {
+        if (!v4_header(bytes, 0, true, h)) return *why = "not a MAT-file", false;
+        swap = true;
+    }
+    out->header = "MATLAB 4 MAT-file";
+    static constexpr u32 kSize[] = {8, 4, 4, 2, 2, 1};
+    for (size_t at = 0; at < bytes.size();) {
+        if (!v4_header(bytes, at, swap, h)) return *why = "a MAT-file of MATLAB 4 damaged at byte " + std::to_string(at), false;
+        const int p = h[0] / 10 % 10, t = h[0] % 10;
+        const u64 rows = static_cast<u64>(h[1]), cols = static_cast<u64>(h[2]), n = rows * cols, size = kSize[p];
+        const bool complex = h[3] == 1;
+        at += 20;
+        const u64 name_len = static_cast<u64>(h[4]);
+        if (at + name_len > bytes.size()) return *why = "a MAT-file of MATLAB 4 cut short", false;
+        MatValue v;
+        v.name = std::string(bytes.substr(at, name_len));
+        if (const size_t nul = v.name.find('\0'); nul != std::string::npos) v.name.resize(nul);
+        at += name_len;
+        const u64 parts = complex ? 2 : 1;
+        if (n > most / size / parts || at + n * size * parts > bytes.size()) return *why = "a MAT-file of MATLAB 4 cut short (" + v.name + ")", false;
+        auto read = [&](std::vector<double>* to) {
+            to->resize(n);
+            for (u64 i = 0; i < n; ++i) {
+                const char* b = bytes.data() + at + i * size;
+                u64 raw = 0;
+                std::memcpy(&raw, b, size);
+                if (swap) raw = size == 8 ? __builtin_bswap64(raw) : size == 4 ? __builtin_bswap32(static_cast<u32>(raw)) : size == 2 ? __builtin_bswap16(static_cast<u16>(raw)) : raw;
+                double x = 0;
+                switch (p) {
+                    case 0: std::memcpy(&x, &raw, 8); break;
+                    case 1: { float f; const u32 r32 = static_cast<u32>(raw); std::memcpy(&f, &r32, 4); x = f; break; }
+                    case 2: x = static_cast<i32>(static_cast<u32>(raw)); break;
+                    case 3: x = static_cast<int16_t>(static_cast<u16>(raw)); break;
+                    case 4: x = static_cast<u16>(raw); break;
+                    default: x = static_cast<u8>(raw); break;
+                }
+                (*to)[i] = x;
+            }
+            at += n * size;
+        };
+        std::vector<double> re, im;
+        read(&re);
+        if (complex) read(&im);
+        if (t == 2) {  // (sparse: i, j, value[, imaginary] columns; the last row says its size)
+            v.cls = mxSPARSE;
+            const u64 nz = rows ? rows - 1 : 0;
+            const u64 width = cols;
+            if (width < 3 || !rows) return *why = "a MAT-file of MATLAB 4 with a sparse matrix not read (" + v.name + ")", false;
+            v.dims = {static_cast<u64>(std::max(0.0, re[nz])), static_cast<u64>(std::max(0.0, re[rows + nz]))};
+            v.complex = width >= 4;
+            std::vector<u64> order(nz);
+            for (u64 k = 0; k < nz; ++k) order[k] = k;
+            std::ranges::stable_sort(order, [&](u64 a, u64 b) { return re[rows + a] < re[rows + b]; });  // (by column)
+            std::vector<i64> irs, jcs(v.dims[1] + 1, 0);
+            for (const u64 k : order) {
+                irs.push_back(static_cast<i64>(re[k]) - 1);
+                v.re.push_back(re[2 * rows + k]);
+                if (v.complex) v.im.push_back(re[3 * rows + k]);
+                const u64 c = static_cast<u64>(std::max(1.0, re[rows + k])) - 1;
+                if (c < v.dims[1]) ++jcs[c + 1];
+            }
+            for (size_t c = 1; c < jcs.size(); ++c) jcs[c] += jcs[c - 1];
+            v.ints = std::move(irs);
+            v.ints.insert(v.ints.end(), jcs.begin(), jcs.end());
+        } else {
+            v.cls = t == 1 ? mxCHAR : mxDOUBLE;
+            v.dims = {rows, cols};
+            v.complex = complex;
+            v.re = std::move(re);
+            v.im = std::move(im);
+        }
+        out->vars.push_back(std::move(v));
+    }
+    return true;
+}
+
+}  // namespace
+
 bool mat_read(std::string_view bytes, MatFile* out, std::string* why, u64 most) {
     out->vars.clear();
-    if (bytes.size() >= 8 && std::memcmp(bytes.data(), "\x89HDF\r\n\x1a\n", 8) == 0) return *why = "a MAT-file of MATLAB 7.3 (HDF5): not read yet", false;
-    if (bytes.size() < 128 || !bytes.starts_with("MATLAB")) return *why = "not a MAT-file of MATLAB 5 or later (MATLAB 4's are not read)", false;
+    if (mat_is_hdf5(bytes.substr(0, std::min<size_t>(bytes.size(), 520)))) return *why = "a MAT-file of MATLAB 7.3 (HDF5): read as HDF5 (Python's h5py)", false;
+    if (bytes.size() < 128 || !bytes.starts_with("MATLAB")) {
+        if (mat_read_v4(bytes, out, why, most)) return true;
+        return *why = "not a MAT-file", false;
+    }
     out->header = text_of(bytes.substr(0, 116));
     while (!out->header.empty() && out->header.back() == ' ') out->header.pop_back();
-    if (out->header.starts_with("MATLAB 7.3 MAT-file")) return *why = "a MAT-file of MATLAB 7.3 (HDF5): not read yet", false;
     // ("MI" written as a 16-bit number: read as "IM", the file is little-endian)
     Reader r{bytes};
     bool little = false;
     if (bytes[126] == 'I' && bytes[127] == 'M') little = true;
     else if (bytes[126] == 'M' && bytes[127] == 'I') little = false;
-    else return *why = out->header.starts_with("MATLAB") ? "a MAT-file of a kind not read (" + out->header.substr(0, 40) + ")" : "not a MAT-file of MATLAB 5 or later (MATLAB 4's are not read)", false;
+    else return *why = "a MAT-file of a kind not read (" + out->header.substr(0, 40) + ")", false;
     r.swap = little != (__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__);
     for (size_t at = 128; at + 8 <= bytes.size();) {
         Element e;

@@ -1,0 +1,394 @@
+// SystemVerilog verification aids, knowing no window: simulation
+// configurations and their commands (svconfig.hpp), regression files, jobs,
+// verdicts, failure causes and runs compared (svregress.hpp), simulation
+// logs and assertions (svlog.hpp), functional coverage reports (svcov.hpp),
+// UVM's classes, factory, config_db and TLM, and constraints (svuvm.hpp),
+// register maps (svreg.hpp), and an X traced back (svxtrace.hpp).
+#include <cstdio>
+#include <map>
+#include <string>
+
+#include "svconfig.hpp"
+#include "svcov.hpp"
+#include "svlog.hpp"
+#include "svreg.hpp"
+#include "svregress.hpp"
+#include "svuvm.hpp"
+#include "svxtrace.hpp"
+
+using namespace blit;
+
+static int failed = 0;
+
+static void check(const char* what, const std::string& got, const std::string& want) {
+    if (got == want) return;
+    std::printf("FAIL: %s\n    expected %s\n    got      %s\n", what, want.c_str(), got.c_str());
+    ++failed;
+}
+static void check(const char* what, long long got, long long want) { check(what, std::to_string(got), std::to_string(want)); }
+
+static std::string join(const std::vector<std::string>& v, const char* sep = ",") {
+    std::string o;
+    for (const std::string& s : v) o += (o.empty() ? "" : sep) + s;
+    return o;
+}
+
+static void configs() {
+    SimConfigs c;
+    std::string why;
+    check("sim.json read", sim_configs_read(R"({"active": "q", "submit": "bsub -I {cmd}", "configs": [
+        {"name": "v", "simulator": "verilator", "filelists": ["rtl.f"], "top": "tb"},
+        {"name": "q", "simulator": "vsim", "filelists": ["rtl.f", "tb/tb.f"], "defines": ["SIM"], "plusargs": ["+V=1"], "options": ["-timescale=1ns/1ps"]}]})",
+                                           &c, &why),
+          true);
+    check("its configs", static_cast<long long>(c.configs.size()), 2);
+    check("vsim is questa", c.configs[1].tool, "questa");
+    check("the active one", sim_config_find(c)->name, "q");
+    check("named", sim_config_find(c, "v")->tool, "verilator");
+    check("a bad simulator", sim_configs_read(R"({"configs": [{"name": "x", "simulator": "spice"}]})", &c, &why), false);
+    check("why", why.substr(0, 3), "x: ");
+
+    // Two lists put together, with $VAR, nested -f, +incdir+ and the config's own defines after.
+    std::map<std::string, std::string> files = {
+        {"/p/rtl.f", "+incdir+$INC\n+define+WIDTH=8\nrtl/a.sv\n-f sub.f\n"},
+        {"/p/sub.f", "rtl/b.sv\n-y lib -v lib/c.v +libext+.v\n"},
+        {"/p/tb/tb.f", "-F more.f\ntb/tb.sv\nrtl/a.sv\n"},
+        {"/p/tb/more.f", "pkg.sv\n"},
+    };
+    FileListIo io;
+    io.read = [&](const std::string& p, std::string* t) {
+        if (!files.contains(p)) return false;
+        *t = files[p];
+        return true;
+    };
+    io.exists = [](const std::string&, bool) { return true; };
+    io.env = [](const std::string& n) { return n == "INC" ? std::string("inc") : std::string(); };
+    SimConfigs two;
+    sim_configs_read(R"({"configs": [{"name": "q", "simulator": "questa", "filelists": ["rtl.f", "tb/tb.f"], "defines": ["SIM"], "incdirs": ["tb/inc"], "top": "tb"}]})", &two, &why);
+    const FileList fl = sim_config_list(two.configs[0], "/p", io);
+    check("files, each once", join(fl.files), "/p/rtl/a.sv,/p/rtl/b.sv,/p/tb/pkg.sv,/p/tb/tb.sv");
+    check("incdirs", join(fl.incdirs), "/p/inc,/p/tb/inc");
+    check("defines", join(fl.defines), "WIDTH=8,SIM");
+    check("top", fl.top, "tb");
+    check("flat", sim_flat_list(fl), "+incdir+/p/inc\n+incdir+/p/tb/inc\n+define+WIDTH=8\n+define+SIM\n-y /p/lib\n-v /p/lib/c.v\n+libext+.v\n/p/rtl/a.sv\n/p/rtl/b.sv\n/p/tb/pkg.sv\n/p/tb/tb.sv\n");
+
+    // Each simulator's seed and commands.
+    check("questa's seed", join(sim_seed_args("questa", "7"), " "), "-sv_seed 7");
+    check("xcelium's seed", join(sim_seed_args("xcelium", "7"), " "), "-svseed 7");
+    check("vcs's seed", join(sim_seed_args("vcs", "7"), " "), "+ntb_random_seed=7");
+    check("verilator's seed", join(sim_seed_args("verilator", "7"), " "), "+verilator+seed+7");
+    SimConfig v = two.configs[0];
+    v.tool = "verilator";
+    SimRun run{"smoke", "7", {"+X=1"}};
+    check("verilator compile", sim_compile_command(v, fl, "/b/f.f", "/b"), "verilator --binary -Wno-fatal --top-module tb --Mdir /b/obj_dir -f /b/f.f");
+    check("verilator run", sim_run_command(v, "/b/f.f", "/b", run), "/b/obj_dir/Vtb +verilator+seed+7 +X=1 +UVM_TESTNAME=smoke");
+    v.tool = "questa";
+    check("questa run", sim_run_command(v, "/b/f.f", "/b", run), "vsim -c -lib /b/work tb -do 'run -all; quit -f' -sv_seed 7 +X=1 +UVM_TESTNAME=smoke");
+    v.tool = "xsim";
+    check("xsim run", sim_run_command(v, "/b/f.f", "/b", run), "cd /b && xsim blit_snapshot -R -sv_seed 7 -testplusarg X=1 -testplusarg UVM_TESTNAME=smoke");
+    v.command = "make sim TEST={test} SEED={seed} ARGS='{plusargs}'";
+    check("a command of its own", sim_run_command(v, "", "/b", run), "make sim TEST=smoke SEED=7 ARGS='+X=1 +UVM_TESTNAME=smoke'");
+    v.command.clear();
+    v.tool = "vcs";
+    v.bin = "/opt/vcs bin";
+    check("its own bin", sim_run_command(v, "", "/b", SimRun{}), "(PATH='/opt/vcs bin':\"$PATH\"; export PATH; /b/simv)");
+    check("submitted", sim_submit("bsub -I -J {name} {cmd}", "a b", "j1", "/l"), "bsub -I -J j1 sh -c 'a b'");
+    check("submitted, no {cmd}", sim_submit("srun", "x", "j", "/l"), "srun sh -c x");
+}
+
+static void regress() {
+    std::string js, why;
+    check("yaml", yaml_json("name: nightly # n\nworkers: 4\nseeds: [1, 2]\ntests:\n  - smoke\n  - name: stress\n    seeds: [7]\n    plusargs: [+BURST=16]\n", &js, &why), true);
+    check("as json", js, R"({"name":"nightly","workers":4,"seeds":[1,2],"tests":["smoke",{"name":"stress","seeds":[7],"plusargs":["+BURST=16"]}]})");
+    check("a tab", yaml_json("a:\n\t- b\n", &js, &why), false);
+    RegressSpec s;
+    check("read", regress_read("name: n\nconfigs: [q, v]\nseeds: [1, 2]\ntests:\n  - smoke\n  - name: stress\n    seeds: [7]\n    configs: [q]\n", true, &s, &why), true);
+    const std::vector<RegressJob> jobs = regress_jobs(s, "q", 1);
+    std::vector<std::string> ids;
+    for (const RegressJob& j : jobs) ids.push_back(j.id);
+    check("jobs", join(ids), "smoke.1.q,smoke.2.q,smoke.1.v,smoke.2.v,stress.7.q");
+    RegressSpec c;
+    regress_read(R"({"count": 3, "tests": ["a"]})", false, &c, &why);
+    const auto j1 = regress_jobs(c, "", 5), j2 = regress_jobs(c, "", 5);
+    check("made-up seeds, three", static_cast<long long>(j1.size()), 3);
+    check("the same for the same base", j1[2].seed, j2[2].seed);
+
+    LogVerdict v = regress_judge("# UVM_INFO tb.sv(3) @ 0: reporter [RNTST] Running test\n# UVM_ERROR tb.sv(40) @ 1250: uvm_test_top.env.scb [MISMATCH] exp 0x1f got 0x2e\n"
+                                 "# --- UVM Report Summary ---\n# UVM_ERROR :    1\n# UVM_FATAL :    0\n",
+                                 0);
+    check("failed", v.passed, false);
+    check("its error", v.error, "UVM_ERROR tb.sv(40) @ 1250: uvm_test_top.env.scb [MISMATCH] exp 0x1f got 0x2e");
+    check("its line", v.line, 2);
+    check("cause", regress_cause(v.error), "UVM_ERROR [MISMATCH] exp <h> got <h>");
+    check("passed", regress_judge("UVM_ERROR :    0\nUVM_FATAL :    0\n", 0).passed, true);
+    check("a status", regress_judge("ok\n", 3).error, "exited with status 3");
+    check("verilator's", regress_judge("%Error: tb.sv:12: Assertion failed in TOP.tb.a_ok\n", 0).passed, false);
+    check("a cause with times and paths", regress_cause("** Error: /home/x/tb.sv(12): @ 50 ns: value 8'hff at 120ns"), "** Error: <path>(<n>): @ <t>: value <h> at <t>");
+
+    std::vector<RegressJob> js2(4);
+    js2[0].state = js2[1].state = js2[3].state = JobState::kFailed;
+    js2[0].error = "UVM_ERROR a.sv(1) @ 10: x [E1] bad 3";
+    js2[1].error = "UVM_ERROR a.sv(9) @ 99: y [E1] bad 4";
+    js2[3].error = "UVM_FATAL a.sv(2) @ 5: z [F] gone";
+    const auto cl = regress_clusters(js2);
+    check("clusters", static_cast<long long>(cl.size()), 2);
+    check("the largest first", cl[0].first + " " + std::to_string(cl[0].second.size()), "UVM_ERROR [E1] bad <n> 2");
+
+    auto job = [](const char* id, JobState st) {
+        RegressJob j;
+        j.id = id, j.test = "t", j.state = st;
+        return j;
+    };
+    RegressRun a, b;
+    a.jobs = {job("t.1", JobState::kPassed), job("t.2", JobState::kFailed), job("t.3", JobState::kFailed)};
+    b.jobs = {job("t.1", JobState::kFailed), job("t.2", JobState::kPassed), job("t.3", JobState::kFailed), job("t.4", JobState::kPassed)};
+    b.name = "n";
+    RegressRun back;
+    check("kept and read back", regress_run_read(regress_run_json(b), &back), true);
+    check("its jobs", static_cast<long long>(back.jobs.size()), 4);
+    const RegressDiff d = regress_compare(a, back);
+    check("broke", join(d.broke), "t.1");
+    check("fixed", join(d.fixed), "t.2");
+    check("still", join(d.still), "t.3");
+    check("added", join(d.added), "t.4");
+}
+
+static void logs() {
+    LogLine l = log_line("UVM_ERROR ../tb/scb.sv(40) @ 1250: uvm_test_top.env.scb [MISMATCH] exp 1 got 2");
+    check("sev", std::string(log_sev_name(l.sev)), "error");
+    check("place", l.file + ":" + std::to_string(l.line), "../tb/scb.sv:40");
+    check("time", l.time, "1250");
+    check("component", l.component, "uvm_test_top.env.scb");
+    check("id", l.id, "MISMATCH");
+    l = log_line("# ** Warning: (vsim-3015) tb.sv(12): [PCDPC] - Port size");
+    check("questa's warning", std::string(log_sev_name(l.sev)) + " " + l.file + ":" + std::to_string(l.line), "warning tb.sv:12");
+    l = log_line("xmsim: *E,ASRTST (./tb.sv,30): (time 50 NS) Assertion tb.a has failed");
+    check("xcelium's", std::string(log_sev_name(l.sev)) + " " + l.file + ":" + std::to_string(l.line), "error ./tb.sv:30");
+    l = log_line("\"tb.sv\", 12: tb.a_ok: started at 30ns failed at 50ns");
+    check("vcs's place", l.file + ":" + std::to_string(l.line), "tb.sv:12");
+    check("masked", log_masked("UVM_INFO @ 100: x [A] seed=12345 at 50 ns\nCPU time: 1.2 seconds\n"), "UVM_INFO @ <time>: x [A] seed=<seed> at <time>\nCPU time: <time> seconds\n");
+
+    const std::string out = "[50] %Error: tb.sv:12: Assertion failed in TOP.tb.a_valid: valid dropped\n"
+                            "[70] %Error: tb.sv:12: Assertion failed in TOP.tb.a_valid: valid dropped\n"
+                            "\"tb.sv\", 20: tb.a_ack: started at 30ns failed at 40ns\n"
+                            "\"tb.sv\", 20: tb.a_ack: started at 50ns succeeded at 60ns\n"
+                            "xmsim: *E,ASRTST (./tb.sv,30): (time 15 NS) Assertion tb.a_x has failed\n"
+                            "# ** Error: Assertion error.\n#    Time: 25 ns Started: 15 ns  Scope: tb.a_q File: tb.sv Line: 40\n";
+    const std::vector<AssertRow> rows = assert_rows(out);
+    std::string got;
+    for (const AssertRow& r : rows) got += r.name + " " + std::to_string(r.fails) + "/" + std::to_string(r.passes) + " " + (r.times.empty() ? "" : r.times[0]) + " " + r.file + ":" + std::to_string(r.line) + "|";
+    check("assertions", got, "a_valid 2/0 50 tb.sv:12|a_ack 1/1 40 ns tb.sv:20|a_x 1/0 15 NS ./tb.sv:30|a_q 1/0 25 ns tb.sv:40|");
+}
+
+static void coverage() {
+    FuncCov c;
+    std::string why;
+    const std::string text = "Covergroup type: cg_alu\n  Coverpoint op\n    bin add 4 1\n    bin sub 0 1\n    ignore_bin bad 2\n  Cross op_x_size\n    bin <add,small> 3 1\n    bin <add,big> 0 1\n    bin <sub,small> 1 1\n";
+    check("text read", cov_read(text, &c, &why), true);
+    check("groups", static_cast<long long>(c.groups.size()), 1);
+    check("group name", c.groups[0].name, "cg_alu");
+    const CovPoint& op = c.groups[0].points[0];
+    check("note", cov_note(op), "50% 1/2 \xC2\xB7 sub 0");
+    const CovMatrix m = cov_matrix(c.groups[0].points[1]);
+    check("rows", join(m.rows), "add,sub");
+    check("cols", join(m.cols), "small,big");
+    check("a hole", m.hits[1][1], -1);
+    check("a cell", m.hits[0][0], 3);
+    FuncCov x;
+    check("xml", cov_read(R"(<report><covergroup name="cg"><coverpoint name="cp"><bin name="a" hits="2"/><bin name="b" hits="0"/></coverpoint></covergroup></report>)", &x, &why), true);
+    check("xml percent", static_cast<long long>(x.groups[0].percent()), 50);
+    FuncCov vd;
+    const std::string dat = std::string("# SystemC::Coverage-3\nC '\x01t\x02user\x01page\x02v_user/cg\x01o\x02") + "cg.cp.low" + "\x01h\x02TOP.tb' 5\nC '\x01t\x02user\x01page\x02v_user/cg\x01o\x02" + "cg.cp.high" + "\x01h\x02TOP.tb' 0\n";
+    check("verilator's", cov_read(dat, &vd, &why), true);
+    check("its bins", vd.groups[0].name + "." + vd.groups[0].points[0].name + " " + std::to_string(vd.groups[0].points[0].bins.size()), "cg.cp 2");
+}
+
+static const char* kTb = R"(package env_pkg;
+class my_item extends uvm_sequence_item;
+  rand bit [7:0] addr;
+  rand int len;
+  randc bit [1:0] kind;
+  rand byte data[];
+  constraint c_addr { addr < 16; }
+  constraint c_hi { addr >= 32; }   // (conflicts with c_addr)
+  constraint c_len { len inside {[1:8]}; }
+  function new(string name = "my_item"); super.new(name); endfunction
+endclass
+class my_drv extends uvm_driver #(my_item);
+  virtual bus_if vif;
+  function void build_phase(uvm_phase phase);
+    if (!uvm_config_db#(virtual bus_if)::get(this, "", "vif", vif)) `uvm_fatal("NOVIF", "no vif")
+  endfunction
+endclass
+class fast_drv extends my_drv;
+endclass
+class my_agent extends uvm_agent;
+  my_drv drv; uvm_analysis_port #(my_item) ap;
+  function void build_phase(uvm_phase phase);
+    drv = my_drv::type_id::create("drv", this);
+  endfunction
+endclass
+class my_env extends uvm_env;
+  my_agent agent; my_scb scb;
+  function void build_phase(uvm_phase phase);
+    agent = my_agent::type_id::create("agent", this);
+    scb = my_scb::type_id::create("scb", this);
+  endfunction
+  function void connect_phase(uvm_phase phase);
+    agent.mon.ap.connect(scb.imp);
+  endfunction
+endclass
+class my_test extends uvm_test;
+  my_env env;
+  function void build_phase(uvm_phase phase);
+    my_drv::type_id::set_type_override(fast_drv::get_type());
+    set_inst_override_by_type("env.agent.*", my_drv::get_type(), fast_drv::get_type());
+    uvm_config_db#(virtual bus_if)::set(this, "env.agent.drv", "vif", tb.bus);
+    uvm_config_db#(int)::set(null, "*", "count", 3);
+    env = my_env::type_id::create("env", this);
+  endfunction
+endclass
+endpackage
+)";
+
+static void uvm() {
+    const std::vector<SvFile> files = {{"/p/tb.sv", kTb}};
+    const std::vector<SvClass> cls = sv_classes(files);
+    check("classes", static_cast<long long>(cls.size()), 6);
+    check("a base", cls[2].name + " < " + cls[2].base + " in " + cls[2].package, "fast_drv < my_drv in env_pkg");
+    std::string tree;
+    for (const SvClassRow& r : sv_class_tree(cls)) tree += std::string(r.depth * 2, ' ') + r.name + (r.outside ? "*" : "") + "|";
+    check("tree", tree, "uvm_agent*|  my_agent|uvm_driver*|  my_drv|    fast_drv|uvm_env*|  my_env|uvm_sequence_item*|  my_item|uvm_test*|  my_test|");
+    const std::vector<UvmCall> calls = uvm_calls(files);
+    std::string got;
+    for (const UvmCall& c : calls) got += std::to_string(c.kind) + ":" + c.a + ">" + c.b + "@" + c.path + "/" + c.field + "(" + c.in_class + ")|";
+    check("calls",
+          got,
+          "4:>vif@/\"vif\"(my_drv)|2:my_drv>@drv/(my_agent)|2:my_agent>@agent/(my_env)|2:my_scb>@scb/(my_env)|5:agent.mon.ap>scb.imp@/(my_env)|0:my_drv>fast_drv@/(my_test)|"
+          "1:my_drv>fast_drv@env.agent.*/(my_test)|3:>tb.bus@env.agent.drv/\"vif\"(my_test)|3:>3@*/\"count\"(my_test)|2:my_env>@env/(my_test)|");
+    const std::vector<CdbMatch> m = uvm_config_match(calls);
+    check("a get", static_cast<long long>(m.size()), 1);
+    check("its set", static_cast<long long>(m[0].sets.size()) == 1 && calls[m[0].sets[0]].path == "env.agent.drv", 1);
+    check("glob", glob_ends("*.agent.*", "drv"), true);
+    check("glob, not", glob_ends("env.scb", "drv"), false);
+    check("tlm", uvm_tlm_mermaid(calls), "flowchart LR\n  n0[\"agent.mon\"]\n  n1[\"scb\"]\n  n0 -->|\"ap to imp\"| n1\n");
+
+    SvRandClass rc;
+    check("rand class at a line", sv_rand_class(files, "/p/tb.sv", 7, {}, &rc), true);
+    check("its name", rc.name, "my_item");
+    std::string vars;
+    for (const SvRandVar& v : rc.vars) vars += v.name + ":" + v.type + (v.randc ? "c" : "") + (v.scalar ? "" : "[]") + "|";
+    check("vars", vars, "addr:bit[7:0]|len:int|kind:bit[1:0]c|data:byte[]|");
+    check("constraints", static_cast<long long>(rc.constraints.size()), 3);
+    check("its vars", join(rc.constraints[2].vars), "len");
+    check("bounds", join(sv_rand_bounds(rc), "|"), "addr: c_addr says <= 15, c_hi says >= 32");
+    const std::string t = sv_rand_test(rc, 5, "");
+    check("test prints", t.find("$display(\"BLIT_RAND %0d addr=%0d len=%0d kind=%0d\", i, obj.addr, obj.len, obj.kind)") != std::string::npos, 1);
+    check("imports", t.find("import env_pkg::*;") != std::string::npos, 1);
+    u32 fails = 0;
+    const auto samples = sv_rand_samples("BLIT_RAND 0 addr=3 len=4 kind=1\n# BLIT_RAND 1 addr=9 len=1 kind=2\nBLIT_RAND_FAIL 2\n", {"addr", "len", "kind"}, &fails);
+    check("samples", static_cast<long long>(samples.size()), 2);
+    check("a sample", join(samples[1]), "9,1,2");
+    check("failures", fails, 1);
+    const auto conf = sv_rand_conflicts("# ** Error: (vsim-7130) tb.sv(30): randomize() failed.\n# The following constraints are in conflict:\n"
+                                        "#   tb.sv(7): c_addr { (addr < 16); }\n#   tb.sv(8): c_hi { (addr >= 32); }\n\n");
+    std::string cs;
+    for (const SvConflict& c : conf) cs += c.name + "@" + c.file + ":" + std::to_string(c.line) + "|";
+    check("conflicts", cs, "c_addr@tb.sv:7|c_hi@tb.sv:8|");
+}
+
+static void regs() {
+    RegMap m;
+    std::string why;
+    const char* rdl = R"(addrmap uart {
+  name = "UART";
+  default sw = rw;
+  reg ctrl_t { field { sw = rw; } en[0:0] = 1; field {} mode[3:1] = 2; };
+  ctrl_t ctrl @ 0x0;
+  reg { regwidth = 32; field { sw = r; } level[8] = 0; field { onwrite = woclr; } irq[1] = 0; } status @ 0x4;
+  reg data_t { field { sw = w; } d[7:0]; };
+  data_t fifo[2] @ 0x10 += 0x4;
+  regfile { reg { field {} x[16]; } a; reg { field {} y[16]; } b; } rf @ 0x100;
+};
+)";
+    check("rdl", reg_read("u.rdl", rdl, &m, &why), true);
+    check("why", why, "");
+    std::string got;
+    for (const RegBlock& b : m.blocks)
+        for (const Reg& r : b.regs) {
+            got += r.name + "@" + reg_hex(r.offset, 16) + "=" + reg_hex(r.reset, 32) + " " + r.access + ":";
+            for (const RegField& f : r.fields) got += f.name + "[" + std::to_string(f.lsb) + "+" + std::to_string(f.width) + "]" + f.access + " ";
+            got += "|";
+        }
+    check("regs", got,
+          "ctrl@0x0000=0x00000005 RW:en[0+1]RW mode[1+3]RW |status@0x0004=0x00000000 RW:level[0+8]RO irq[8+1]W1C |fifo[0]@0x0010=0x00000000 WO:d[0+8]WO |"
+          "fifo[1]@0x0014=0x00000000 WO:d[0+8]WO |rf.a@0x0100=0x00000000 RW:x[0+16]RW |rf.b@0x0104=0x00000000 RW:y[0+16]RW |");
+    const std::string h = reg_c_header(m);
+    check("header", h.find("#define UART_CTRL_MODE_MASK") != std::string::npos && h.find("0x0000000eu") != std::string::npos, 1);
+    const std::string p = reg_sv_package(m);
+    check("package", p.find("mode.configure(this, 3, 1, \"RW\", 0, 3'h2, 1, 1, 0);") != std::string::npos, 1);
+    check("map", p.find("default_map.add_reg(status, 32'h4, \"RW\");") != std::string::npos, 1);
+
+    const char* xml = R"(<?xml version="1.0"?>
+<ipxact:component xmlns:ipxact="http://www.accellera.org/XMLSchema/IPXACT/1685-2014">
+  <ipxact:name>timer</ipxact:name>
+  <ipxact:memoryMaps><ipxact:memoryMap><ipxact:name>m</ipxact:name>
+    <ipxact:addressBlock><ipxact:name>regs</ipxact:name><ipxact:baseAddress>0x4000</ipxact:baseAddress><ipxact:width>32</ipxact:width>
+      <ipxact:register><ipxact:name>load</ipxact:name><ipxact:addressOffset>0x8</ipxact:addressOffset><ipxact:size>32</ipxact:size>
+        <ipxact:field><ipxact:name>value</ipxact:name><ipxact:bitOffset>0</ipxact:bitOffset><ipxact:bitWidth>16</ipxact:bitWidth>
+          <ipxact:resets><ipxact:reset><ipxact:value>0x10</ipxact:value></ipxact:reset></ipxact:resets><ipxact:access>read-write</ipxact:access></ipxact:field>
+        <ipxact:field><ipxact:name>done</ipxact:name><ipxact:bitOffset>31</ipxact:bitOffset><ipxact:bitWidth>1</ipxact:bitWidth>
+          <ipxact:access>read-write</ipxact:access><ipxact:modifiedWriteValue>oneToClear</ipxact:modifiedWriteValue></ipxact:field>
+      </ipxact:register>
+      <ipxact:register><ipxact:name>id</ipxact:name><ipxact:addressOffset>0</ipxact:addressOffset><ipxact:size>32</ipxact:size><ipxact:access>read-only</ipxact:access></ipxact:register>
+    </ipxact:addressBlock></ipxact:memoryMap></ipxact:memoryMaps>
+</ipxact:component>
+)";
+    RegMap x;
+    check("ipxact", reg_read("t.xml", xml, &x, &why), true);
+    got.clear();
+    for (const Reg& r : x.blocks[0].regs) {
+        got += r.name + "@" + reg_hex(r.offset, 8) + "=" + reg_hex(r.reset, 32) + " " + r.access + " line " + std::to_string(r.line) + ":";
+        for (const RegField& f : r.fields) got += f.name + "[" + std::to_string(f.lsb) + "+" + std::to_string(f.width) + "]" + f.access + " ";
+        got += "|";
+    }
+    check("its regs", got, "id@0x00=0x00000000 RO line 12:|load@0x08=0x00000010 RW line 6:value[0+16]RW done[31+1]W1C |");
+    check("its base", reg_hex(x.blocks[0].base, 16), "0x4000");
+}
+
+static void xtrace() {
+    const std::string top = "module tb;\n  logic clk, rst;\n  logic [3:0] a;\n  logic [3:0] y;\n  dut u(.clk(clk), .a(a), .y(y));\nendmodule\n";
+    const std::string dut = "module dut(input logic clk, input logic [3:0] a, output logic [3:0] y);\n  logic [3:0] q;\n  logic [3:0] s;\n"
+                            "  always_ff @(posedge clk) q <= a + s;\n  assign y = q;\nendmodule\n";
+    const HdlIndex ix = hdl_index({{"/p/tb.sv", top}, {"/p/dut.sv", dut}});
+    std::map<std::string, std::string> vals = {{"tb.u.y", "xxxx"}, {"tb.u.q", "xxxx"}, {"tb.u.a", "0011"}, {"tb.u.s", "xx00"}, {"tb.u.clk", "1"}, {"tb.y", "xxxx"}, {"tb.a", "0011"}};
+    auto read = [&](const std::string& f, std::string* t) {
+        *t = f == "/p/tb.sv" ? top : dut;
+        return true;
+    };
+    auto value = [&](const std::string& p, std::string* b) {
+        if (!vals.contains(p)) return false;
+        *b = vals[p];
+        return true;
+    };
+    std::string got;
+    for (const XStep& s : x_trace(ix, read, value, "tb.y")) got += s.path + "@" + std::to_string(s.at.line) + (s.why.empty() ? "" : " (" + s.why.substr(0, 20) + ")") + "|";
+    check("x chain", got, "tb.y@5|tb.u.y@5|tb.u.q@4|tb.u.s@3 (nothing in the sourc)|");
+    vals["tb.u.s"] = "0000";
+    got.clear();
+    for (const XStep& s : x_trace(ix, read, value, "tb.y")) got += s.path + "@" + std::to_string(s.at.line) + (s.why.empty() ? "" : " (" + s.why.substr(0, 20) + ")") + "|";
+    check("x starts at a register", got, "tb.y@5|tb.u.y@5|tb.u.q@4 (its driver reads not)|");
+}
+
+int main() {
+    configs();
+    regress();
+    logs();
+    coverage();
+    uvm();
+    regs();
+    xtrace();
+    if (failed) std::printf("%d failed\n", failed);
+    else std::printf("sv: all passed\n");
+    return failed ? 1 : 0;
+}

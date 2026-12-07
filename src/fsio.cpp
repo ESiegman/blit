@@ -12,6 +12,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cerrno>
 #include <cstdio>
 #include <cstdlib>
@@ -232,6 +233,49 @@ std::string cache_dir() {
     if (const char* home = std::getenv("HOME"); home && *home) return std::string(home) + "/.cache/blit";
 #endif
     return {};
+}
+
+std::string blit_data_dir() {
+    if (const char* x = std::getenv("XDG_DATA_HOME"); x && *x) return std::string(x) + "/blit";
+    if (const char* home = std::getenv("HOME"); home && *home) return std::string(home) + "/.local/share/blit";
+    return {};
+}
+
+std::string blit_state_dir() {
+    if (const char* d = std::getenv("BLIT_STATE_DIR"); d && *d) return d;
+#if defined(__APPLE__)
+    if (const char* home = std::getenv("HOME"); home && *home) return std::string(home) + "/Library/Application Support/blit";
+#else
+    if (const char* x = std::getenv("XDG_STATE_HOME"); x && *x) return std::string(x) + "/blit";
+    if (const char* home = std::getenv("HOME"); home && *home) return std::string(home) + "/.local/state/blit";
+#endif
+    return {};
+}
+
+namespace {
+
+std::atomic<bool> g_state_in_repo{false};
+
+}  // namespace
+
+void set_state_in_repo(bool on) { g_state_in_repo = on; }
+
+std::string project_state(const std::string& root, std::string_view what) {
+    std::string dir = root;
+    while (dir.size() > 1 && dir.back() == '/') dir.pop_back();
+    const std::string in_repo = dir + "/.blit/" + std::string(what);
+    if (g_state_in_repo || is_remote(dir) || fs_kind(in_repo) == 2) return in_repo;
+    const std::string state = blit_state_dir();
+    if (state.empty()) return in_repo;
+    // (Named for the folder, to be found by eye, and a hash of its whole path, FNV-1a's.)
+    u64 h = 0xcbf29ce484222325ull;
+    for (const char c : dir) h = (h ^ static_cast<u8>(c)) * 0x100000001b3ull;
+    char hex[20];
+    std::snprintf(hex, sizeof hex, "%012llx", static_cast<unsigned long long>(h & 0xffffffffffffull));
+    std::string name = dir.substr(dir.find_last_of('/') + 1);
+    for (char& c : name)
+        if (c == ' ' || c == ':' || c == '\\') c = '_';
+    return state + "/projects/" + (name.empty() ? std::string("root") : name) + "-" + hex + "/" + std::string(what);
 }
 
 namespace {

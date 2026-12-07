@@ -5,7 +5,7 @@ starts with, values at the cursor in each radix (names given to values,
 fixed point, float), the keys (pan, zoom, fit, rows, next change,
 markers with deltas, a stretch chosen and zoomed to, a bus opened into its
 bits, groups, removing and undoing), the picker that adds a signal, the
-commands in Command search, the view kept in .blit/waves and brought back
+commands in Command search, the view kept (in blit's state folder) and brought back
 (rows whose signals the dump has not got left out), the tiles painted and
 their pixels where colour matters (x, z, a busy band, a high line), a dump
 over timeline.max_mb, one that cannot be read, dumps on another
@@ -51,6 +51,7 @@ def setup(t):
 def fresh(t):
     """No view kept of any dump."""
     shutil.rmtree(t.path("work", ".blit"), ignore_errors=True)
+    shutil.rmtree(t.state(t.path("work"), "waves"), ignore_errors=True)
 
 
 def run(t, size, script, file, keep=False, env=None):
@@ -415,13 +416,14 @@ def test_commands(t):
 
 
 def test_the_view_kept(t):
-    # The view kept (.blit/waves/icarus.json, beside the dump: no project
-    # folder here) and brought back as it was.
+    # The view kept (waves/icarus.json in what blit keeps for the dump's
+    # folder, there being no project folder here; in its state folder, not
+    # the folder's .blit) and brought back as it was.
     W = setup(t)
     icarus = W + "/icarus.vcd"
-    kept = W + "/.blit/waves/icarus.json"
+    kept = t.state(W, "waves", "icarus.json")
     before = J(run(t, "1600x900", MARKS + ";key:k;key:r;key:Return;key:=;wavedump", icarus)).replace(">", " ")
-    t.check("the view kept in .blit/waves", "kept" if os.path.isfile(kept) else "not kept", "kept")
+    t.check("the view kept in blit's state folder", "kept" if os.path.isfile(kept) else "not kept", "kept")
     got = J(run(t, "1600x900", "frame;wavewait;wavedump", icarus, keep=True)).replace(">", " ")
     t.check("and brought back as it was (but for the row chosen)", got, before)
     # Rows of a kept view whose signals the dump has not: left out, and said.
@@ -433,7 +435,7 @@ def test_the_view_kept(t):
     t.check("a kept row the dump has not got", head1(lines), "icarus.vcd: read, cursor 55 ns, view 27.5 ns to 1.4135 us, 1 kept rows dropped, markers a=15 ns(-40 ns) b=45 ns(-10 ns)")
     # Not changed by hand: nothing kept.
     run(t, "1600x900", "frame;wavewait;key:j;key:k;wavedump", W + "/verilator.vcd")
-    t.check("a dump only looked at: nothing written", "kept" if os.path.isdir(W + "/.blit") else "nothing kept", "nothing kept")
+    t.check("a dump only looked at: nothing written", "kept" if os.path.isdir(W + "/.blit") or os.path.exists(t.state(W, "waves", "verilator.json")) else "nothing kept", "nothing kept")
 
 
 def test_colours(t):
@@ -443,7 +445,7 @@ def test_colours(t):
     # none clears it.
     W = setup(t)
     icarus = W + "/icarus.vcd"
-    kept = W + "/.blit/waves/icarus.json"
+    kept = t.state(W, "waves", "icarus.json")
     coloured = "frame;wavewait;key:j;key:j;key:j;key:j;%s;key:k;key:k;key:k;key:k;%s;key:j;key:shift+V;key:j;%s" % (colour("warning"), colour("keyword"), colour("hint"))
     # (A frame after the last: the view is kept as a frame draws it, and a
     # run that ends at once, on a busy machine, ended before one did.)

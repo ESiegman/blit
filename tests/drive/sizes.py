@@ -4,7 +4,8 @@ map the linker wrote beside it, and shows them as a tree, memory region,
 output section, object or archive member, input section, symbol, with a
 treemap of the open node's children beside it; Enter opens a node (a leaf:
 its source), Backspace shows the treemap's parent, s sorts by name, /
-filters. Each showing keeps the map in .blit/sizes/<configuration>/, and
+filters. Each showing keeps the map in the sizes/<configuration>/ blit
+keeps for the project (in its state folder, not the project's .blit), and
 "Compare the sizes with an earlier build..." shows each node's growth.
 
 Against a Cortex-M firmware built here by arm-none-eabi-gcc with newlib
@@ -134,7 +135,7 @@ def test_the_tree_and_treemap(t):
         t.check("Enter on it: its source", b.last("views"), "views: [main.c#1 8:0 void Reset_Handler(void) { main(); }]<")
     finally:
         b.close()
-    kept = sorted(os.listdir(t.path("fw/.blit/sizes/fw")))
+    kept = sorted(os.listdir(t.state(t.path("fw"), "sizes", "fw")))
     t.check("the map kept", len(kept) == 1 and kept[0].endswith(".map"), True)
 
 
@@ -148,7 +149,7 @@ def test_compared_with_an_earlier_build(t):
         b("command:Show where the bytes are;settle;frame")
         build(table=True)
         b("command:Show where the bytes are;settle;frame")
-        t.check("two kept", len(os.listdir(t.path("fw/.blit/sizes/fw"))), 2)
+        t.check("two kept", len(os.listdir(t.state(t.path("fw"), "sizes", "fw"))), 2)
         b("command:Compare the sizes with an earlier build…;frame;key:Return;settle;frame")
         lines = b.one("sizedump").split("|")
         t.check("compared", "compared with the build of " in lines[1], True)

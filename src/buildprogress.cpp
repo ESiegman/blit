@@ -59,6 +59,7 @@ enum Kind : u8 {
     kProgrammed,  // "..., programmed N bytes" (the number after `then`): the bytes written; none, and nothing needed writing
     kDoneBit,     // a status word in hex after the prefix, read while Load is under way: its DONE bit (8) set, Load is done, else it failed
     kLeft,        // the board has been told to run what was written, and goes: what the tool says after is not the flash's (dfu-util's leave)
+    kStep,        // a step of the build stage under way (Vivado's "Start ..." and "Phase N ..."): its name, and the percent its place makes
 };
 
 struct Shape {
@@ -293,7 +294,39 @@ constexpr Shape kShapes[] = {
     {kVivado, kTook, "program_hw_cfgmem: Time (s): ", "elapsed = ", "", true},
     {kVivado, kStage, "INFO: [Labtoolstcl 44-664] Will wait up to ", "", "Boot", true},
     {kVivado, kDone, "INFO: [Labtools 27-32] Done pin status: HIGH", "$", "Boot", true},
+    // Vivado's build (synth_design to write_bitstream), batch or Tcl mode:
+    // each command it runs is echoed "Command: NAME ..." and ends "NAME
+    // completed successfully"; synthesis's steps are "Start NAME" (and
+    // "Starting RTL Elaboration : Time ..."), the other commands' "Phase N
+    // NAME" (2023.2 to 2026.2, as their logs have them: synthesis has
+    // about 19 steps, opt_design up to 9 phases, place_design 4 or 5,
+    // phys_opt_design 3, route_design about 10). The step's place among
+    // those is the stage's percent (kStepOf below).
+    {kVivado, kStage, "Command: synth_design", "", "Synth"},
+    {kVivado, kDone, "synth_design completed successfully", "$", "Synth"},
+    {kVivado, kStage, "Command: opt_design", "", "Opt"},
+    {kVivado, kDone, "opt_design completed successfully", "$", "Opt"},
+    {kVivado, kStage, "Command: place_design", "", "Place"},
+    {kVivado, kDone, "place_design completed successfully", "$", "Place"},
+    {kVivado, kStage, "Command: phys_opt_design", "", "Phys opt"},
+    {kVivado, kDone, "phys_opt_design completed successfully", "$", "Phys opt"},
+    {kVivado, kStage, "Command: route_design", "", "Route"},
+    {kVivado, kDone, "route_design completed successfully", "$", "Route"},
+    {kVivado, kStage, "Command: write_bitstream", "", "Bitstream"},
+    {kVivado, kDone, "write_bitstream completed successfully", "$", "Bitstream"},
+    {kVivado, kStep, "Starting RTL Elaboration", "", "", true},
+    {kVivado, kStep, "Start ", "", "", true},
+    {kVivado, kStep, "Phase ", "", "", true},
+    {kVivado, kStep, "Creating bitstream...", "$", "", true},
+    {kVivado, kStep, "Writing bitstream ", "", "", true},
 };
+
+// A build stage's steps, as many as it has in all (about), for its percent.
+struct StepsOf {
+    std::string_view stage;
+    int steps;
+};
+constexpr StepsOf kStepsOf[] = {{"Synth", 19}, {"Opt", 9}, {"Place", 5}, {"Phys opt", 3}, {"Route", 10}, {"Bitstream", 3}};
 
 // The first characters the shapes start with: any other line is none of them.
 constexpr std::array<bool, 256> kFirst = [] {
@@ -440,6 +473,7 @@ std::string BuildScan::progress_words(const Progress& p, bool stages) {
         std::string now = p.stage;
         if (p.percent >= 0) now += " " + std::to_string(p.percent) + "%";
         if (p.bytes || p.total) now += " " + size_words(p.bytes, p.total);
+        if (stages && !p.step.empty()) now += " (" + p.step + ")";  // (a build's step, on the task's row: "Place 25% (Global Placement)")
         out += (out.empty() ? "" : " \xC2\xB7 ") + now;
     }
     return out;
@@ -538,12 +572,15 @@ bool BuildScan::progress_line(std::string_view text, bool unfinished) {
         progress_.stage = std::string(stage);
         progress_.percent = -1;
         progress_.bytes = progress_.total = 0;
+        progress_.step.clear();
+        prog_steps_ = 0;
+        if (std::ranges::find(kStepsOf, stage, &StepsOf::stage) != std::end(kStepsOf)) prog_build_ = true;
     };
     auto done = [&](std::string_view named) {
         const std::string stage(named.empty() ? std::string_view(progress_.stage) : named);  // (a copy: the one under way is cleared)
         if (stage.empty()) return;
         if (std::ranges::find(progress_.done, stage) == progress_.done.end()) progress_.done.push_back(stage);
-        if (progress_.stage == stage) progress_.stage.clear(), progress_.percent = -1;
+        if (progress_.stage == stage) progress_.stage.clear(), progress_.percent = -1, progress_.step.clear();
         if (stage == "Verify") prog_verified_ = true;  // (a verifying stage that ended well)
     };
     auto fail = [&](std::string_view message) {
@@ -553,6 +590,7 @@ bool BuildScan::progress_line(std::string_view text, bool unfinished) {
         message = trim(message);
         if (message.starts_with("** ") && message.ends_with(" **")) message = message.substr(3, message.size() - 6);
         const std::string m = prog_error_.empty() ? std::string(message) : std::string(message) + ": " + prog_error_;
+        if (prog_build_) return;  // (a build's ERROR: the HDL tools' reading places it, at its file and line: buildtools.cpp)
         if (!m.empty()) add(kProgram[engine_], 1, 0, 1, m);
     };
     switch (shape->kind) {
@@ -698,6 +736,31 @@ bool BuildScan::progress_line(std::string_view text, bool unfinished) {
             }
             break;
         }
+        case kStep: {
+            // (Only within a build stage under way: "Phase " and "Start " are others' words too.)
+            const auto of = std::ranges::find(kStepsOf, std::string_view(progress_.stage), &StepsOf::stage);
+            if (of == std::end(kStepsOf)) break;
+            std::string_view name = line;
+            int n = 0;
+            if (line.starts_with("Phase ")) {
+                // "Phase 2 Global Placement", "Phase 1 Build RT Design | Checksum: ..."; a sub-phase's ("Phase 2.1 ...") is its phase's.
+                size_t k = 6;
+                while (k < line.size() && digit(line[k])) n = n * 10 + (line[k++] - '0');
+                if (n == 0 || k >= line.size() || line[k] != ' ') break;
+                name = line.substr(k + 1);
+            } else if (line.starts_with("Start")) {
+                name = line.substr(line.starts_with("Starting ") ? 9 : 6);
+                n = ++prog_steps_;
+            } else {
+                name = line.starts_with("Creating") ? "Creating" : "Writing";
+                n = line.starts_with("Creating") ? 2 : 3;
+            }
+            if (const size_t bar = name.find(" | "); bar != std::string_view::npos) name = name.substr(0, bar);
+            if (const size_t colon = name.find(" : "); colon != std::string_view::npos) name = name.substr(0, colon);
+            progress_.step = std::string(trim(name));
+            progress_.percent = std::max(progress_.percent, std::min(95, (n - 1) * 100 / of->steps));
+            break;
+        }
         case kDoneBit: {
             if (progress_.stage != "Load") break;
             size_t k = after;
@@ -751,6 +814,8 @@ void BuildScan::progress_engine(u8 engine) {
     prog_seconds_ = prog_took_ = -1;
     prog_start_ = 0;
     prog_bytes_ = 0;
+    prog_build_ = false;
+    prog_steps_ = 0;
     if (had) progress_changed();
 }
 
@@ -768,6 +833,7 @@ void BuildScan::progress_end() {
         if (!progress_.stage.empty() && std::ranges::find(progress_.done, progress_.stage) == progress_.done.end()) progress_.done.push_back(progress_.stage);
         progress_.stage.clear();
         progress_.percent = -1;
+        progress_.step.clear();
         const bool wrote = prog_bytes_ > 0 || std::ranges::find(progress_.done, std::string_view("Program")) != progress_.done.end();
         const bool loaded = std::ranges::find(progress_.done, std::string_view("Load")) != progress_.done.end();
         if (prog_unchanged_ && !wrote) s = "Unchanged";
@@ -803,7 +869,7 @@ void BuildScan::progress_changed() {
     // (Told again only when what is shown changes: the stage, its whole
     // percent, the stages done, a failure, the summary.)
     u64 key = std::hash<std::string>{}(progress_.stage) ^ (static_cast<u64>(progress_.percent + 2) << 1) ^ (progress_.done.size() << 9) ^ (progress_.failed ? 1ull << 15 : 0) ^
-              (std::hash<std::string>{}(progress_.summary) << 3) ^ (progress_.total << 20);
+              (std::hash<std::string>{}(progress_.summary) << 3) ^ (progress_.total << 20) ^ (std::hash<std::string>{}(progress_.step) << 5);
     if (key == prog_key_ && progress_gen_) return;
     prog_key_ = key;
     ++progress_gen_;

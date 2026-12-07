@@ -182,7 +182,7 @@ def test_what_a_kind_lacks(t):
 
     t.check("Verilog: Icarus there, Verilator (for its lint) not", note("project:kind=Verilog"),
             "under Kind: Verilator is not installed on %s: it can be made anyway, or made where it is with a Location of ssh://host/\u2026" % t.machine)
-    t.check("and with its lint off, nothing", note("project:kind=Verilog;project:lint=false"), "under Kind: RTL and a testbench, Icarus or Verilator")
+    t.check("and with its lint off, nothing", note("project:kind=Verilog;project:lint=false"), "under Kind: RTL and a testbench, Icarus, Verilator or xsim")
     t.check("STM32: Arm's GCC where its toolchain file looks, and dfu-util", note("project:kind=STM32"), "under Kind: STM32H743 firmware, CMake, Arm's GCC")
     t.check("flashed by probe-rs, which is not there", note("project:kind=STM32;project:flash=ST-LINK (probe-rs)").split(":", 2)[1:2], [" probe-rs is not installed on %s" % t.machine])
     t.check("ESP-IDF: not installed", note("project:kind=ESP-IDF").split(": it can be made")[0],

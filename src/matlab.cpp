@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <climits>
+#include <functional>
 #include <cstdlib>
 #include <mutex>
 
@@ -87,7 +88,96 @@ std::string matlab_root_fresh(const std::string& path_env) {
 #endif
 }
 
+namespace {
+std::mutex pin_mu;
+std::string pin_said, pin_root;  // (pin_mu) the pin, and the MATLAB it is
+}  // namespace
+
+std::vector<MatlabInstall> matlab_installs(const std::string& path_env, const std::string& home) {
+    std::vector<MatlabInstall> out;
+#if !defined(_WIN32)
+    auto add = [&](const std::string& root, bool on_path) {
+        for (MatlabInstall& m : out)
+            if (m.root == root) return void(m.on_path |= on_path);
+        std::string name = root.substr(root.find_last_of('/') + 1);
+        if (name.starts_with("MATLAB_")) name.erase(0, 7);
+        if (name.ends_with(".app")) name.resize(name.size() - 4);
+        out.push_back({release_name(name) ? name : std::string("MATLAB"), root, on_path});
+    };
+    if (const std::string first = matlab_root_fresh(path_env); !first.empty()) {
+        // (only the PATH's: matlab_root_fresh looks in the usual places too when the PATH has none)
+        std::string_view rest = path_env;
+        bool found = false;
+        while (!rest.empty() && !found) {
+            const size_t colon = rest.find(':');
+            const std::string dir(rest.substr(0, colon));
+            rest = colon == std::string_view::npos ? std::string_view{} : rest.substr(colon + 1);
+            found = !dir.empty() && is_file(dir + "/matlab");
+        }
+        if (found) add(first, true);
+    }
+    auto each = [&](const std::string& dir, std::string_view prefix, std::string_view suffix) {
+        DIR* d = opendir(dir.c_str());
+        if (!d) return;
+        std::vector<std::string> names;
+        while (const dirent* e = readdir(d)) {
+            const std::string_view n = e->d_name;
+            if (!n.starts_with(prefix) || !n.ends_with(suffix) || n.size() < prefix.size() + suffix.size()) continue;
+            if (!release_name(n.substr(prefix.size(), n.size() - prefix.size() - suffix.size()))) continue;
+            if (is_file(dir + "/" + std::string(n) + "/bin/matlab")) names.emplace_back(n);
+        }
+        closedir(d);
+        std::ranges::sort(names, std::greater<>());
+        for (const std::string& n : names) add(dir + "/" + n, false);
+    };
+#if defined(__APPLE__)
+    each("/Applications", "MATLAB_", ".app");
+    if (!home.empty()) each(home + "/Applications", "MATLAB_", ".app");
+#endif
+    for (const char* dir : {"/usr/local/MATLAB", "/opt/MATLAB"}) each(dir, "", "");
+    if (!home.empty()) {
+        each(home + "/MATLAB", "", "");
+        each(home + "/.local/MATLAB", "", "");
+    }
+    // (Newest first, the PATH's first among the same release.)
+    std::ranges::stable_sort(out, [](const MatlabInstall& a, const MatlabInstall& b) { return a.release != b.release ? a.release > b.release : a.on_path > b.on_path; });
+#else
+    (void)path_env;
+    (void)home;
+#endif
+    return out;
+}
+
+bool matlab_pin(const std::string& pin) {
+    std::string root;
+    if (!pin.empty()) {
+        const char* path = std::getenv("PATH");
+        const char* home = std::getenv("HOME");
+        for (const MatlabInstall& m : matlab_installs(path ? path : "", home ? home : ""))
+            if (m.release == pin || m.root == pin) {
+                root = m.root;
+                break;
+            }
+#if !defined(_WIN32)
+        if (root.empty() && pin.find('/') != std::string::npos && is_file(pin + "/bin/matlab")) root = pin;
+#endif
+    }
+    std::lock_guard lock(pin_mu);
+    pin_said = pin;
+    pin_root = root;
+    return pin.empty() || !root.empty();
+}
+
+std::string matlab_pinned() {
+    std::lock_guard lock(pin_mu);
+    return pin_said;
+}
+
 std::string matlab_root() {
+    {
+        std::lock_guard lock(pin_mu);
+        if (!pin_root.empty()) return pin_root;
+    }
     static std::once_flag once;
     static std::string root;
     std::call_once(once, [] {

@@ -212,6 +212,7 @@ int App::run(const Options& opt) {
         std::printf("gpu         %s\n", gpu_.driver());
         const char* readers = blit_picture_readers();
         std::printf("pictures    %s\n", *readers ? readers : "none on this system yet");
+        if (opt_.doctor) doctor();
         return 0;
     }
 #if BLIT_DEV
@@ -276,7 +277,8 @@ bool App::init(std::string* err) {
 #if !defined(__APPLE__)
     // A run with no window (the tests, a benchmark) needs no display, and
     // may be where there is none (over ssh): SDL's driver without one.
-    if (offscreen) SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy");
+    // (--doctor: the display's own driver, to say what it is, else none.)
+    if (offscreen && !opt_.doctor) SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy");
 #endif
     // Its name for the desktop: Wayland's app_id and X11's WM_CLASS are
     // "blit" (blit.desktop's: a tiling window manager's rules, the dock's
@@ -291,8 +293,11 @@ bool App::init(std::string* err) {
     SDL_SetHint(SDL_HINT_APP_ID, "blit");
     SDL_SetHint(SDL_HINT_VIDEO_WAYLAND_PREFER_LIBDECOR, "0");
     if (!SDL_Init(SDL_INIT_VIDEO)) {
-        *err = std::string("SDL failed to start: ") + SDL_GetError();
-        return false;
+        if (opt_.doctor) doctor_display_ = SDL_GetError();
+        if (!opt_.doctor || !SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy") || !SDL_Init(SDL_INIT_VIDEO)) {
+            *err = std::string("SDL failed to start: ") + SDL_GetError();
+            return false;
+        }
     }
     t_sdl_ = now_ns();
     // What the Plots folder's watch heard before now (FSEvents tells of the
@@ -338,6 +343,7 @@ bool App::init(std::string* err) {
     t_window_ = now_ns();
     menu_create();  // (offscreen too: the tests' menudump)
     if (!gpu_.init(win_, opt_.frames_in_flight, opt_.debug, err)) return false;
+    if (gpu_.software() && !gpu_.gpu_failed().empty()) notify("The GPU could not be used (" + gpu_.gpu_failed() + "): drawing with the CPU, which is slower. blit --doctor says more", 1);
     t_gpu_ = now_ns();
     apply_present_mode();
     update_refresh();
@@ -407,6 +413,8 @@ bool App::init(std::string* err) {
         SDL_StartTextInput(win_);
         SDL_AddEventWatch(event_watch, this);
     }
+    desktop_sync();
+    desktop_probe();  // (whether the desktop asks for less motion: appdesktop.cpp)
     start_init();  // (shown if no file was given)
     if (file_ok && !pane_->doc->nb && !pane_->doc->mlx) {
         const u8 was = pane_->doc->encoding;
@@ -418,7 +426,7 @@ bool App::init(std::string* err) {
         undo_restore(*pane_->doc);  // (and its undo history)
     }
     if (file_ok && !pane_->doc->ed.path.empty()) recent_add(pane_->doc->ed.path, false);
-    if (file_ok && is_file_list_path(pane_->doc->ed.path)) hdl_list_check(pane_->doc->ed.path);  // (a Verilog file list given: its problems)
+    if (file_ok) hdl_list_check(pane_->doc->ed.path);  // (a Verilog file list given: its problems; a source: its checks)
     script_started(!file_ok && !folder);
     if (later_file) open_path(opt_.file);
     if (folder && !project_open(opt_.file) && !panel_px()) panel_toggle();  // (the folder, shown)
@@ -489,7 +497,9 @@ bool App::load_font(std::string* err) {
 // A cell can pick one of 32 inks, of which 24 are for syntax; themes use far
 // fewer distinct colours than that. Must run again after the font changes: the faces belong to it.
 void App::pick_theme() {
-    const ThemeColors& tc = cfg_.theme(dark());
+    ThemeColors shown = cfg_.theme(dark());
+    if (cfg_.look_colour_blind) colour_blind_safe(&shown, dark());  // (look.colour_blind: blue and orange for green and red)
+    const ThemeColors& tc = shown;
     theme_ = make_theme(tc);
     ++theme_gen_;
     script_theme_seen();
@@ -935,7 +945,7 @@ bool App::open_path(const char* p, bool must_exist) {
     if (remote) remote_load(*pane_->docs[at], false);  // (the scripts hear of it when it is here)
     else if (script_) script_opened(pane_->doc->id, pane_->doc->disk_stamp == 0);  // (BufReadPost or BufNewFile, and FileType, at the next tick)
     if (pane_->doc->nb && !restoring_) md_open();  // (a notebook: drawn beside its script)
-    if (is_file_list_path(p)) hdl_list_check(p);  // (a Verilog file list: what it names that is not there, as problems; another machine's read there)
+    hdl_list_check(p);  // (a Verilog file list: what it names that is not there, as problems, another machine's read there; a source: its checks)
     return true;
 }
 
@@ -1086,9 +1096,13 @@ bool App::save() {
     const bool saved = notebook ? nb_save(*pane_->doc, &err)  // (a notebook: written as one)
                        : pane_->doc->encoding ? encoding_write(*pane_->doc, &err)  // (in the encoding it was read in)
                        : pane_->doc->ed.save(&err);
-    if (!saved) tell(SDL_MESSAGEBOX_ERROR, err.c_str());
-    else if (lsp_.attached()) lsp_.did_save();
-    else lsp_pending_ = true;  // a new file has a name now: a server can have it
+    if (!saved) {
+        if (!save_denied(*pane_->doc)) tell(SDL_MESSAGEBOX_ERROR, err.c_str());  // (no permission to: saving as root offered)
+    } else if (lsp_.attached()) {
+        lsp_.did_save();
+    } else {
+        lsp_pending_ = true;  // a new file has a name now: a server can have it
+    }
     if (saved) lsp_saved_new(*pane_->doc);  // (one none took when it was opened, its folder not made yet: tried again)
     if (saved) {
         pane_->doc->disk_stamp = file_stamp(pane_->doc->ed.path);
@@ -1117,6 +1131,12 @@ bool App::save() {
 void App::save_as() {
     const Doc& d = *pane_->doc;
     if (d.read_only || d.term || d.prof || d.md || d.image || d.pdf || d.table) return;  // (no text of its own to write)
+    if (!is_remote(d.ed.path) && native_dialog(kFindSave)) return;  // (files.native_dialogs: the system's own dialog asks: appdesktop.cpp)
+    save_as_box();
+}
+
+void App::save_as_box() {
+    const Doc& d = *pane_->doc;
     std::string typed = d.ed.path;
     if (const char* home = SDL_getenv("HOME"); home && *home && !is_remote(typed)) {  // (shown as the box shows paths: ~ for the home folder)
         const std::string h = home;
@@ -1191,7 +1211,7 @@ void App::request_quit() {
     std::vector<std::string> names;  // of the files with changes, in the order of their tabs
     Pane* first_pane = nullptr;
     size_t first = 0;
-    auto unsaved_doc = [&](const Doc& d) { return d.ed.modified() && !remote_saving_all(d) && !scratch_kept(d); };  // (a scratch tab is kept, not asked about)
+    auto unsaved_doc = [&](const Doc& d) { return d.ed.modified() && !remote_saving_all(d) && !scratch_kept(d) && !d.rebase; };  // (a scratch tab is kept, a rebase's to-do not saved: nothing to ask)
     for (size_t k = panes_.size(); k-- > 0;)
         for (size_t i = panes_[k]->docs.size(); i-- > 0;)
             if (unsaved_doc(*panes_[k]->docs[i])) ++unsaved, first_pane = panes_[k].get(), first = i;
@@ -1275,7 +1295,7 @@ void App::request_quit() {
         if (quit_after_ask_) return;
         for (size_t k = 0; k < panes_.size(); ++k)
             for (size_t i = 0; i < panes_[k]->docs.size(); ++i) {
-                if (!panes_[k]->docs[i]->ed.modified() || remote_saving(panes_[k]->docs[i]->id)) continue;
+                if (!panes_[k]->docs[i]->ed.modified() || remote_saving(panes_[k]->docs[i]->id) || panes_[k]->docs[i]->rebase) continue;
                 focus_pane(panes_[k].get());
                 tab_show(i);
                 quit_after_save_ = true;
@@ -1643,7 +1663,7 @@ bool App::step_scroll(double dt) {
     auto ease = [&](double& pos, double target) {
         const double d = target - pos;
         if (d == 0) return;
-        const double tau = cfg_.scroll_ease_ms * 1e-3;
+        const double tau = motion_reduced() ? 0.0 : cfg_.scroll_ease_ms * 1e-3;  // (look.reduce_motion: it jumps)
         const double k = tau > 0 ? 1.0 - std::exp(-dt / tau) : 1.0;
         if (std::fabs(d) < 0.5) {
             pos = target;
@@ -1782,6 +1802,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     for (const std::unique_ptr<Pane>& p : panes_) wrap_sync(*p);  // (each split's soft wrap, for its width now)
     debug_fault_relayout();  // (the fault report's rows, for its split's width now: appdebug.cpp)
     build_measure();  // (the Run button: the tab bar under it ends before it)
+    ime_px_[0] = ime_px_[1] = -1;  // (the cursor's place, for an input method: layout_pane's)
     Pane* const focused = pane_;
     for (const std::unique_ptr<Pane>& p : panes_) {
         if (fd.view_count >= kMaxViews) break;
@@ -1814,6 +1835,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     workbench_layout();  // (the live tabs on show: containers, machines)
     wave_layout(fd);   // (and a dump's waves')
     minimap_layout(fd);  // (and each split's minimap, down its right)
+    ime_layout(fd);      // (what an input method is composing, at the cursor)
     build_layout(w, fd);  // the Run button, over the top right tab bar's end
     vim_layout(w, h, fd);
     panel_layout(w, std::max(1, h - status_px()), fd);  // (above the status bar)
@@ -1842,6 +1864,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     prof_marks(fd);  // inline performance labels (after a server's and the scripts' notes)
     isa_marks(fd);   // GPU kernels' registers and memory after their definitions
     hdl_wave_marks(fd);  // the values at a wave tab's cursor, after the design's lines that name them
+    sv_cov_marks(fd);    // a coverpoint's functional coverage after its line (appsv.cpp)
     schematic_wave_follow();
     plots_size();  // (the size a figure is drawn at: the Plots tab's)
     debug_marks(fd);  // and where the program being debugged has stopped
@@ -1963,6 +1986,7 @@ void App::layout_pane(FrameDesc& fd, bool focused) {
         const double left = static_cast<double>(p.text_x + pad_x_ - sx), top = static_cast<double>(p.text_y - sy);
         const double cx = left + at[0], cy = top + at[1];
         if (cy > p.text_y - ch && cy < p.y1 && cx >= p.text_x && cx < p.x1) {
+            ime_px_[0] = static_cast<int>(left + x), ime_px_[1] = static_cast<int>(top + y), ime_px_[2] = static_cast<int>(ch);  // (where it belongs, not where it has got to)
             v.cursor_block = on_char && !under;
             v.cursor[0] = static_cast<float>(cx);
             v.cursor[1] = static_cast<float>(cy);
@@ -2057,6 +2081,7 @@ Renderer::Result App::frame(FrameStats* st) {
     if (!st) st = &own;
 
     for_each_pane([this] { sync_syntax(); });
+    desktop_sync();
     sync_lsp();
     matlab_tick();  // (a MATLAB file or project opened or closed since: MATLAB kept running, or not)
     vim_attach();  // Vim is with whichever document is in front
@@ -2141,9 +2166,11 @@ void App::handle_event(const SDL_Event& e) {
         }
         case SDL_EVENT_SYSTEM_THEME_CHANGED:
             pick_theme();
+            desktop_probe();
             break;
         case SDL_EVENT_WINDOW_FOCUS_GAINED:
             front_ = true;
+            desktop_probe();  // (its reduced motion, changed while blit was behind)
             Remote::nudge();  // (a connection being made again by itself: tried now, the network may be back)
             panel_refresh();  // files that came or went
             find_stale();
@@ -2154,14 +2181,19 @@ void App::handle_event(const SDL_Event& e) {
             break;
         case SDL_EVENT_WINDOW_FOCUS_LOST:
             front_ = false;  // (a task that ends now says so in a notification: appbuild.cpp)
+            ime_text_.clear();
             drag_cancel();
             text_press_ = false;
             if (script_) script_focus(false);
             break;
         case SDL_EVENT_KEY_DOWN:
-            on_key(e.key);
+            on_key(latin_key(e.key));  // (a chord on a Russian or Greek layout as the key in its place on a US one: appdesktop.cpp)
+            break;
+        case SDL_EVENT_TEXT_EDITING:
+            ime_edit(e.edit);  // an input method's text being composed: shown at the cursor (appdesktop.cpp)
             break;
         case SDL_EVENT_TEXT_INPUT:
+            ime_text_.clear();  // (what was composed, committed)
             typed_text(e.text.text);  // the finder box, the side panel, a mapping, or the text (applua.cpp)
             break;
         case SDL_EVENT_MOUSE_WHEEL:
@@ -2214,6 +2246,7 @@ void App::handle_event(const SDL_Event& e) {
             pdf_mouse_up();
             wave_mouse_up();
             if (e.button.button == SDL_BUTTON_LEFT) {
+                if (text_press_ && pins_mouse_up()) text_press_ = false;  // a port dragged onto a pin in the Pins tab (apppins.cpp)
                 if (text_press_) vim_mouse();  // a click or a drag in the text, as Vim sees it
                 if (text_press_) clip_primary_note();  // (what was selected: Linux's PRIMARY)
                 text_press_ = false;
@@ -2240,6 +2273,7 @@ void App::handle_event(const SDL_Event& e) {
             on_mouse_motion(e.motion);
             break;
         case SDL_EVENT_DROP_FILE:  // (and a file opened from the Finder, or with "Open With")
+            if (e.drop.data && remote_drop(e.drop.data, e.drop.x, e.drop.y)) break;  // (onto another machine's folder in the tree: copied there)
             if (e.drop.data) open_place({e.drop.data, 0, 0});
             break;
         case SDL_EVENT_USER: {
@@ -2296,6 +2330,10 @@ void App::handle_event(const SDL_Event& e) {
                 hdl_far_done();
                 break;
             }
+            if (e.user.code == static_cast<Sint32>(Wake::kHdlLint)) {  // a Verilog source's lint run has ended
+                hdl_lint_done();
+                break;
+            }
             if (e.user.code == static_cast<Sint32>(Wake::kImage)) {  // a firmware image read, two compared, the flash read back
                 fwimage_done();
                 break;
@@ -2330,6 +2368,11 @@ void App::handle_event(const SDL_Event& e) {
             }
             if (e.user.code == static_cast<Sint32>(Wake::kCompare)) {  // workloads listed to compare with, or two compared
                 compute_compare_done();
+                break;
+            }
+            if (e.user.code == static_cast<Sint32>(Wake::kDesktop)) {  // a file saved as root (or not), a system dialog answered
+                sudo_done();
+                dialogs_done();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kInstall)) {  // an install's plan is made, or its steps have run
@@ -2501,6 +2544,7 @@ void App::on_text(const char* text) {
     if (pdf_text(text)) return;   // (a PDF's password, or what to find in it: apppdf.cpp)
     if (debug_console_text(text)) return;  // (the debug console's line: appdebug.cpp)
     if (tcl_text(text)) return;  // (the Tcl console's line: apptcl.cpp)
+    if (matlab_console_text(text)) return;  // (MATLAB's command window's line: appmatlabui.cpp)
     const Editor& ed = pane_->doc->ed;
     const u64 cursor = ed.cursor(), size = ed.buf.size(), rev = ed.revision();
     if (cfg_.modal) {  // text, or commands: Vim knows which
@@ -2564,11 +2608,14 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (sql_key(k)) return;    // a query buffer's Cmd+Enter: its statement, into its database's tab (appsql.cpp)
         if (json_key(k)) return;   // a JSON tree's: Enter, za zo zc zR zM, yp, f, F, t (appjson.cpp)
         if (log_key(k)) return;    // the system log's: v, f, F, Space, Enter (applog.cpp)
+        if (sv_key(k)) return;     // a SystemVerilog view's: a regression, a log, assertions, coverage, registers (appsv.cpp)
         if (containers_key(k)) return;  // the containers tab's: Enter, x, o, s, r, D, i, R (appcontainers.cpp)
+        if (ports_key(k)) return;       // the Ports tab's: Enter, Delete, a (appforward.cpp)
         if (machine_key(k)) return;     // the Machine tab's: K, 9K (appmachine.cpp)
         if (hexdiff_key(k)) return;     // a hex diff's: ]c, [c (apphexdiff.cpp)
         if (results_key(k)) return;  // a results tab's: ] and [, Enter, dd (appresults.cpp)
         if (isa_key(k)) return;  // an ISA tab's: ]s [s K t a d (appisa.cpp)
+        if (gpukit_key(k)) return;  // hipify's preview: a, w (appgpukit.cpp)
         if (pr_tab_key(k)) return; // a pull request's tab: Enter, a check's run, a file's diff, a comment (apppr.cpp)
         if (md_key(k)) return;     // a Markdown preview's (appmarkdown.cpp)
         if (schematic_key(k)) return;  // a schematic's (appschematic.cpp), before its picture's own keys
@@ -2591,9 +2638,11 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (pane_->doc->term && !(k.mod & SDL_KMOD_ALT) && (k.key == SDLK_F5 || k.key == SDLK_F6 || k.key == SDLK_F7 || k.key == SDLK_F10 || k.key == SDLK_F11) &&
             debug_running() && command_key(k))
             return;
+        if (serial_macro_key(k)) return;  // a serial tab's macro's key (appemb.cpp)
         if (term_key(k)) return;   // a terminal's tab is in front (appterm.cpp)
         if (debug_console_key(k)) return;  // the debug console's (appdebug.cpp)
         if (tcl_key(k)) return;            // the Tcl console's (apptcl.cpp)
+        if (matlab_console_key(k)) return; // MATLAB's command window's (appmatlabui.cpp)
         if (debug_fault_key(k)) return;    // the fault report's (appdebug.cpp)
         if (debug_waves_key(k)) return;    // the GPU's waves' (appdebug.cpp)
         if (gpu_dump_key(k)) return;       // a GPU dump's (appgpu.cpp)
@@ -2604,6 +2653,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (ioc_key(k)) return;            // a CubeMX project's pins (appioc.cpp)
         if (stack_key(k)) return;          // the stack depth (appstack.cpp)
         if (rtos_key(k)) return;           // the RTOS's kernel objects (apprtos.cpp)
+        if (emb_key(k)) return;            // the GPIO and clock tree tabs (appemb.cpp)
         if (board_table_key(k)) return;    // a board's option bytes or eFuses (appactions.cpp)
         if (fwimage_key(k)) return;        // a firmware image's (appfwimage.cpp)
     }
@@ -2965,7 +3015,7 @@ bool App::loop_once(int block_ms) {
         // until the mouse has rested long enough for a hover popup, or a
         // scroll thumb has been left alone long enough to fade.
         int wait = -1;
-        for (const int ms : {lsp_wait_ms(), git_wait_ms(), fx_wait_ms(), minimap_wait_ms(), spell_wait_ms(), watch_wait_ms(), nb_wait_ms(), build_wait_ms(), snap_wait_ms(), ila_wait_ms(), lab_wait_ms(), leader_wait_ms(), right_wait_ms(), matlab_wait_ms(), script_ ? script_wait_ms() : -1})
+        for (const int ms : {lsp_wait_ms(), git_wait_ms(), fx_wait_ms(), minimap_wait_ms(), spell_wait_ms(), watch_wait_ms(), nb_wait_ms(), build_wait_ms(), snap_wait_ms(), ila_wait_ms(), lab_wait_ms(), leader_wait_ms(), right_wait_ms(), matlab_wait_ms(), emb_wait_ms(), script_ ? script_wait_ms() : -1})
             if (ms >= 0 && (wait < 0 || ms < wait)) wait = ms;
         if (block_ms >= 0 && (wait < 0 || block_ms < wait)) wait = block_ms;
         if (wait < 0 ? SDL_WaitEvent(&e) : SDL_WaitEventTimeout(&e, wait)) {
@@ -2990,6 +3040,7 @@ bool App::loop_once(int block_ms) {
     }
     use_note();      // (a file come to the front since: counted for Go to file's ranking)
     install_sync();  // (a program found missing since: offered)
+    emb_tick();  // (a Lua decoder's bytes given to it, macros sent every so often, the DMA check's worker done: appemb.cpp)
     if (script_) {
         const u64 t0 = now_ns();
         script_tick();  // timers, events, keys of a mapping that waited long enough
@@ -3091,6 +3142,7 @@ std::vector<std::string> App::busy_now() const {
     add(serial_ports_busy(), "serial ports");
     add(serial_lines_busy(), "serial lines");
     add(capture_busy(), "capture");
+    add(sudo_busy(), "saving as root");
     add(size_busy(), "sizes");
     add(fwimage_busy(), "images");
     add(ppk2_busy(), "ppk2");

@@ -883,6 +883,28 @@ def test_new_board_projects(t):
     t.check("Verilog, no testbench", make("FPGA", "plain", ";project:hdl=Verilog;project:sim=None;project:lint=false"), "src/top.v")
     t.check("its files", files_in(p + "/plain"), "./.blit/run.json ./Makefile ./README.md ./build.tcl ./constraints/basys3.xdc ./src/top.v ")
 
+    # Another board, every peripheral it has: its part and pins, the top's
+    # ports for them, its testbench; and one with a 12 MHz clock, no
+    # switches, in Verilog.
+    t.check("Nexys A7, all of it: made", make("FPGA", "nexys", ";project:board=Nexys A7-100T;project:p_btn=true;project:p_seg=true;project:p_uart=true;project:p_vga=true;project:p_pmod=true"), "src/top.sv")
+    xdc = read(p + "/nexys/constraints/nexys_a7.xdc")
+    t.check("its pins: clock, 16 switches and LEDs, 5 buttons, 7 + 1 + 8 for the display, the UART's 2, VGA's 14, the Pmod's 8",
+            sum(1 for l in xdc.splitlines() if "PACKAGE_PIN" in l), 1 + 16 + 16 + 5 + 16 + 2 + 14 + 8)
+    t.check("a 1.8 V bank's switch as the master file has it", "set_property -dict { PACKAGE_PIN T8  IOSTANDARD LVCMOS18 } [get_ports {sw[8]}]" in xdc, True)
+    top = read(p + "/nexys/src/top.sv")
+    for port in ("input  logic [4:0]  btn", "output logic [6:0]  seg", "output logic [7:0]  an", "input  logic        uart_rx", "output logic [3:0]  vga_r", "output logic [7:0]  pmod"):
+        t.check("the top's port: " + port, port in top, True)
+    t.check("the build's part and constraints", [l for l in read(p + "/nexys/build.tcl").splitlines() if l.startswith(("set part", "read_xdc"))], ["set part xc7a100tcsg324-1", "read_xdc constraints/nexys_a7.xdc"])
+    t.check("programmed as that board", '"board": "nexys_a7_100"' in read(p + "/nexys/.blit/run.json"), True)
+    make("FPGA", "cmod", ";project:board=Cmod A7-35T;project:hdl=Verilog;project:p_btn=true;project:p_uart=true")
+    top = read(p + "/cmod/src/top.v")
+    t.check("Cmod A7: no switches; its clock's half second; the buttons on the LEDs", ("sw" in top.split(");")[0], "HALF = 6000000" in top, "assign led = {beat & btn[1], btn[0]};" in top), (False, True, True))
+    t.check("its clock's period", "create_clock -add -name sys_clk_pin -period 83.33 -waveform {0 41.6667} [get_ports clk]" in read(p + "/cmod/constraints/cmod_a7.xdc"), True)
+    if shutil.which("iverilog") and shutil.which("vvp"):
+        for d in ("nexys", "cmod"):
+            got = subprocess.run(["make", "-s", "test"], cwd=p + "/" + d, capture_output=True, text=True)
+            t.check("and its testbench passes (Icarus): " + d, (got.returncode, got.stdout.splitlines()[:1]), (0, ["PASS"]))
+
     t.check("Verilog (no board): made, its RTL open", make("Verilog", "counter"), "rtl/counter.sv")
     t.check("its files", files_in(p + "/counter"), "./.blit/tasks.json ./Makefile ./README.md ./rtl/counter.sv ./tb/counter_tb.sv ")
     t.check("the Build tab: Simulate, and make's", run(t, p + "/counter", "buildwait;builddump"), "Tasks: Simulate | Make: >make make test make lint make clean")
@@ -1006,7 +1028,8 @@ def test_run_configurations(t):
     t.check("Metal's capture preset: MTL_CAPTURE_ENABLED", run(t, r, e + ";key:Return;key:Return;frame;runconfdump"), 'hello | debug: hello one in build GREETING=hi MTL_CAPTURE_ENABLED=1 | profile: hello one in build GREETING=hi MTL_CAPTURE_ENABLED=1')
     t.check('and round to none again', run(t, r, e + ";key:Return;key:Return;key:Return;frame;runconfdump"), 'hello | debug: hello one in build GREETING=hi | profile: hello one in build GREETING=hi')
     # "Capture a frame" under Metal's preset: gpucapture takes one of the
-    # program the Run button runs, into .blit/captures; not running, said.
+    # program the Run button runs, into the captures blit keeps for the
+    # project (its state folder); not running, said.
     # (On a Mac with Xcode's gpucapture and a Metal device.)
     if t.mac and shutil.which("gpucapture"):
         m = t.path("metal")
@@ -1022,8 +1045,9 @@ def test_run_configurations(t):
             for pid in r2.stdout.split():
                 subprocess.run(["kill", pid])
         stamp = lambda s: re.sub(r"-[0-9]{8}-[0-9]{6}\.", "-TIME.", s)
-        caps = " ".join(stamp(f) for f in sorted(os.listdir(m + "/.blit/captures"))) if os.path.isdir(m + "/.blit/captures") else ""
-        t.check("Capture a frame: gpucapture's, into .blit/captures", "%s ;; %s ;; %s" % (c, stamp(got), caps), 'blit: The program is not running: Run it first, in this environment ;; blit: Captured .blit/captures/spin-TIME.gputrace ;; spin-TIME.gputrace')
+        kept = t.state(m, "captures")
+        caps = " ".join(stamp(f) for f in sorted(os.listdir(kept))) if os.path.isdir(kept) else ""
+        t.check("Capture a frame: gpucapture's, into the captures blit keeps for the project", "%s ;; %s ;; %s" % (c, stamp(got).replace(kept, "@"), caps), 'blit: The program is not running: Run it first, in this environment ;; blit: Captured @/spin-TIME.gputrace ;; spin-TIME.gputrace')
     else:
         print("build: Capture a frame skipped (Metal's gpucapture is a Mac's)")
     t.write("rc/.blit/run.json", '{ "configurations": [ { "name": "x" } ] }\n')

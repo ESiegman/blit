@@ -1,0 +1,65 @@
+# Vivado in batch mode building a Basys 3 design in non-project mode (the
+# FPGA template's build.tcl): synth_design, opt_design, place_design,
+# route_design, write_bitstream, each echoed "Command: ..." and ended
+# "... completed successfully", with their steps and phases as Vivado
+# 2025.1 prints them (trimmed: the INFO lines between them, the tables).
+@pace 2
+****** Vivado v2025.1 (64-bit)
+  **** SW Build 6140274 on Wed May 21 22:58:25 MDT 2025
+
+source build.tcl -notrace
+Command: synth_design -top top -part xc7a35tcpg236-1
+Starting synth_design
+---------------------------------------------------------------------------------
+Starting RTL Elaboration : Time (s): cpu = 00:00:03 ; elapsed = 00:00:04 . Memory (MB): peak = 1650.512 ; gain = 0.000
+---------------------------------------------------------------------------------
+INFO: [Synth 8-6157] synthesizing module 'top' [/p/src/top.sv:3]
+Finished RTL Elaboration : Time (s): cpu = 00:00:04 ; elapsed = 00:00:05 . Memory (MB): peak = 1720.000 ; gain = 69.488
+---------------------------------------------------------------------------------
+Start Handling Custom Attributes
+---------------------------------------------------------------------------------
+Start Loading Part and Timing Information
+---------------------------------------------------------------------------------
+Start Applying 'set_property' XDC Constraints
+@hold a
+Start RTL Component Statistics
+Start Part Resource Summary
+Start Cross Boundary and Area Optimization
+Start Applying XDC Timing Constraints
+Start Timing Optimization
+Start Technology Mapping
+Start IO Insertion
+Start Writing Synthesis Report
+synth_design completed successfully
+Command: opt_design
+Phase 1 Retarget
+Phase 2 Constant propagation
+Phase 3 Sweep
+Phase 4 BUFG optimization
+opt_design completed successfully
+Command: place_design
+Phase 1 Placer Initialization
+Phase 1.1 Placer Initialization Netlist Sorting
+Phase 2 Global Placement
+@hold b
+Phase 3 Detail Placement
+Phase 4 Post Placement Optimization and Clean-Up
+place_design completed successfully
+Command: route_design
+Phase 1 Build RT Design
+Phase 1 Build RT Design | Checksum: 1a2b3c4d
+Phase 2 Router Initialization
+Phase 3 Initial Routing
+Phase 4 Rip-up And Reroute
+@hold c
+Phase 5 Delay and Skew Optimization
+Phase 6 Post Hold Fix
+Phase 7 Route finalize
+Phase 8 Verifying routed nets
+Phase 9 Depositing Routes
+route_design completed successfully
+Command: write_bitstream -force build/top.bit
+Creating bitstream...
+Writing bitstream build/top.bit...
+write_bitstream completed successfully
+INFO: [Common 17-206] Exiting Vivado at Mon Nov 23 12:40:24 2026...

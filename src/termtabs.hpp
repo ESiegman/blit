@@ -114,6 +114,7 @@ public:
         u64 follow_from = 0;
         std::vector<std::string> env;  // the project's ("NAME=value", projenv.hpp): a shell has them, a command's line exports them first
         std::vector<std::string> path_after;  // (a command's: folders put after its PATH, the login shell's)
+        std::vector<std::string> path_before;  // (a command's: folders put before it: blit's warm vivado, apptcl.cpp)
         std::shared_ptr<const BuildMatchers> matchers;  // (a command's output read for problems with these,)
         const CrashOptions* crash = nullptr;            // (and for crash dumps, decoded so)
         u32 cols = 80, rows = 24;
@@ -203,6 +204,8 @@ public:
     void layout(std::span<const Placed> on_show, FrameDesc& fd);
     // The cell under a point (line counted from the oldest in the history), as last laid out.
     static bool hit(TermView& v, int px, int py, int cw, int ch, u64* line, u32* col);
+    // Where its cursor is, in pixels (its cell's top left), as last laid out: false where it is not on show.
+    static bool cursor_px(TermView& v, int cw, int ch, int* x, int* y);
 
     enum class Key {
         kNotMine,
