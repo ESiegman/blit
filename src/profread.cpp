@@ -128,6 +128,7 @@ bool parse_pyprof(std::string_view text, Profile* out, std::string* why) {
     }
     if (!p.samples) return *why = std::string(root["note"].str().empty() ? std::string_view("no time in it") : root["note"].str()), false;
     p.unit = "ns";
+    p.seconds = std::max(0.0, root["seconds"].number(0));
     p.backend = std::string(root["tool"].str());
     p.note = std::string(root["note"].str());
     if (lines) {
@@ -1444,6 +1445,12 @@ with open(path, "rb") as f:
             for line, n, t in lines:
                 hits += n
                 out["stacks"].append([[frame(file, line, name)], int(round(t * unit * 1e9)), n])
+        # (Its seconds: the longest a function profiled took, its lines'
+        # times together; one called by another is in the other's.)
+        funcs = {}
+        for (file, first, name), lines in getattr(stats, "timings", {}).items():
+            funcs[(file, first, name)] = funcs.get((file, first, name), 0) + sum(t for _, _, t in lines) * unit
+        out["seconds"] = max(funcs.values(), default=0)
         if not out["stacks"]:
             out["note"] = "no line was run while it profiled (none decorated, or none called)"
     else:
@@ -1488,6 +1495,7 @@ with open(path, "rb") as f:
             roots.append(fn)
             covered |= reach([fn])
         total = sum(raw[fn][3] for fn in roots) or 1e-9
+        out["seconds"] = total  # (what its roots took with what they called: no sample keeps a time)
         least = total * 1e-5  # (a path under a hundred-thousandth of it not followed)
         budget = [200000]
 

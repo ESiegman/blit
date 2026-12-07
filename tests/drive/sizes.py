@@ -78,6 +78,19 @@ def hashed(s):
     return s
 
 
+def test_once_the_tasks_are_read(t):
+    # (The folder's tasks read already, as they are once the build's look is
+    # in: the command goes on now, not after a read that never comes.)
+    t.init(INIT)
+    t.write("fw/main.c", "int main(void) { return 0; }\n")
+    t.write("fw/.blit/run.json", '{ "configurations": [ { "name": "fw", "program": "fw.elf", "board": { "chip": "STM32F407VG" } } ] }\n')
+    p = t.path("fw")
+    b = t.blit(p + "/main.c", cwd=p)
+    b("workdir:" + p + ";buildsettle")
+    t.check("the board's ELF named, not built yet: said", b.last("command:Show where the bytes are;frame"), "blit: fw.elf (fw's firmware) is not built yet: Build makes it")
+    t.check("nothing left waiting", b.settle(3000), [])
+
+
 def test_the_tree_and_treemap(t):
     setup(t)
     p = t.path("fw")
@@ -118,7 +131,7 @@ def test_the_tree_and_treemap(t):
         lines = b.one("sizedump").split("|")
         t.check("/Reset_Handler", [hashed(l) for l in lines[2:]],
                 ["▾ FLASH  #", "  ▾ .text  #  #%", "    ▾ main.o  #  #%", "        .text.Reset_Handler  #  #%"])
-        b("key:ctrl+End;key:Return;frame")
+        b("key:" + ("cmd+Down" if t.mac else "ctrl+End") + ";key:Return;frame")
         t.check("Enter on it: its source", b.last("views"), "views: [main.c#1 8:0 void Reset_Handler(void) { main(); }]<")
     finally:
         b.close()

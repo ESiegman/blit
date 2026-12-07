@@ -862,7 +862,7 @@ private:
     bool build_first_busy() const;  // (the tests: one is under way, or waits to run)
     void build_first_settle();      // (the tests: the build waited for, and what waited for it run)
     void build_first_take();
-    void prof_take(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env, const std::string& matlab = {});
+    void prof_take(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env, const std::string& matlab = {}, bool chosen = true);
     void debug_forget(const std::string& was, const std::string& now);
     void folder_left(const std::string& was, const std::string& now);  // what Debug and Profile ran in the last folder forgotten (appbuild.cpp)
     std::string debug_target() const;  // (the tests: what Debug and Profile would run: program, arguments, folder, environment)
@@ -1120,6 +1120,7 @@ private:
     std::string find_dump();
     std::string find_edge_dump();  // (tests: the box's lower edge against the start screen's rows)
     std::string find_heading() const;  // (the tests: what the box says it lists, "References (4)")
+    std::string find_scroll() const;   // (the tests: the box's first row on show, the chosen one, of how many)
     std::string find_inks_dump();  // (tests) the inks of the rows' secondary text
     std::string find_preview_dump();  // (tests) the preview: where, its file and first lines, whether coloured
     void find_settle(bool listing = false, u64 limit_ms = 10'000);
@@ -2059,7 +2060,7 @@ private:
     void prof_set(const std::string& what, const std::string& value);
     bool prof_busy() const;
     std::string prof_dump();
-    std::string prof_note();  // (the profile in front's note: what its heading warns of)
+    std::string prof_note(bool sum = false);  // (the profile in front's note: what its heading warns of)
     std::string prof_levels();  // (its flame graph's levels in view, of how many)
     void panel_show_profile();
 
@@ -3455,6 +3456,7 @@ private:
     void studio_chooser(int which);  // the run chooser opened: 0 the task, 1 the target
     std::string studio_dump();       // (tests) what the toolbar shows
     std::string layout_dump();       // (tests) where the frame's parts are, in window coordinates (appstudio.cpp)
+    std::string ui_cut_dump();       // (tests) the chrome's text the last frame cut short with an ellipsis (appstudio.cpp)
     bool script_at(const std::string& arg, float* x, float* y) const;  // (tests) a script's @ROW,COL point (appbench.cpp)
     bool command_by_title(std::string_view title);  // (appcommands.cpp) a command run as the command search runs it
     void studio_card_menu(size_t card, int x, int y);
@@ -3492,6 +3494,8 @@ public:  // (the leader's menu and the card painters ask these from outside the 
     void right_outline_ask();
     void right_outline_take(std::vector<LspSymbol> symbols, bool server);
     void right_tick();
+    int right_cursor_symbol() const;   // (appright.cpp) the outline's symbol the cursor is in, -1 none
+    bool right_outline_ready() const;  // (tests) the outline on show: the file in front's symbols as it is now, the cursor's marked
     int right_wait_ms() const;
     void right_layout(int w, int h, FrameDesc& fd);
     bool right_in(int px, int py) const;
@@ -3549,7 +3553,7 @@ public:  // (the leader's menu and the card painters ask these from outside the 
     bool leader_key(const SDL_KeyboardEvent& k);
     void leader_press(const std::string& keys);  // (tests, screenshots)
     void leader_buffers();
-    std::string leader_dump();
+    std::string leader_dump(bool want_box = false);
     std::string leader_check();
     int leader_wait_ms() const;
     void leader_layout(int w, int h, FrameDesc& fd);

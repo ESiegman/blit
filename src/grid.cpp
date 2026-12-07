@@ -680,11 +680,16 @@ void decorate_grid(const GridSpec& g, u32* cells) {
         u64 at = 0;
         each_row(n.line, [&](u32* row, u64 s, u64) { last = row, at = s; });
         if (!last) continue;
-        // (A note past the view's right edge, after a long line: drawn at
-        // the edge over the line's end, so that it is read; never left of
-        // the row's start.)
+        // (A note past the view's right edge, after a long line: moved
+        // back to be read, as far as a cell after the text on the row, and
+        // never over it; what still does not fit is cut at the edge, and
+        // after a line that runs past the edge it is not on show.)
         u64 from = n.col;
-        if (from + n.count > at + cols) from = std::max<u64>(at, at + cols > n.count ? at + cols - n.count : at);
+        if (from + n.count > at + cols) {
+            u64 text = cols;  // (the row's cells that hold its text)
+            while (text > 0 && (last[text - 1] & 0xFFFFu) == 0) --text;
+            from = std::min<u64>(n.col, std::max<u64>(at + text + 1, at + cols > n.count ? at + cols - n.count : at));
+        }
         for (u32 k = 0; k < n.count; ++k) {
             const u64 c = from + k;
             if (c >= at && c < at + cols) last[c - at] = (last[c - at] & kCellSelected) | n.cells[k];

@@ -156,6 +156,7 @@ void UiPaint::begin(Renderer* gpu, FrameDesc* fd, float scale, int w, int h) {
     scale_ = scale;
     w_ = w, h_ = h;
     after_ = 0;
+    cut_.clear();
     unclip();
     ++frame_;
 }
@@ -304,6 +305,7 @@ int UiPaint::text(int x, int y, int h, std::string_view s, float pt, const float
     std::string cut;
     if (most != INT_MAX && text_w(s, pt, bold) > most) {
         // Cut by whole characters, with an ellipsis.
+        if (cut_.size() < 256) cut_.emplace_back(s);
         cut.assign(s);
         while (!cut.empty()) {
             size_t back = cut.size() - 1;

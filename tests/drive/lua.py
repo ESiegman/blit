@@ -873,3 +873,25 @@ def test_a_plugin_that_never_ends(t):
     settings(t, "blit.opt.script.timeout_ms = 200")
     demo(t, 'blit.map("n", "L", function() while true do end end)\n')
     t.check("stopped, and the plugin named", run(t, "text:L;lua:print('still here')"), "mapping L: plugins/demo/plugin/demo.lua:1: stopped: the plugin demo ran for longer than script.timeout_ms ; still here")
+
+
+def test_a_note_after_a_long_line(t):
+    # A note after a line too long for the split (a mark's, as the debugger's
+    # values, a wave's and a fault's are drawn): cut at the split's edge,
+    # never moved back over the line's text; after a short line, after it.
+    t.init("blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n")
+    t.write("long.txt", "a" * 400 + "\n")
+    out = t.once("frame;rowsdump:1", t.path("long.txt"), size="700x400")
+    width = len(out[-1].split(" |")[1]) if out and " |" in out[-1] else 40  # (the gutter's and the text's cells)
+    near = "b" * (width - 1 - 4)  # (ending four cells before the edge: its note, three cells past it, does not fit)
+    t.write("long.txt", "a" * 400 + "\n" + near + "\nshort\n")
+    out = t.once(
+        "frame;lua:local ns = blit.ns('n') for l = 1, 3 do blit.mark(0, ns, l, 1, 1, { note = 'NOTE' }) end;frame;rowsdump:3",
+        t.path("long.txt"),
+        size="700x400",
+    )
+    rows = out[-1].split(" |")[1:] if out else []
+    rows += [""] * (3 - len(rows))
+    t.check("past the edge: the line's text as it is, no note over it", rows[0], " " + "a" * (width - 1))
+    t.check("near the edge: the text whole, the note a cell after it, cut at the edge", rows[1], " " + near + " " + "NOTE"[: width - 1 - len(near) - 1])
+    t.check("after a short line: three cells after it", rows[2], " short   NOTE")

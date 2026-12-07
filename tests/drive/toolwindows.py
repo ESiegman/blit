@@ -13,11 +13,11 @@ def run(t, script):
 
 
 def test_outline(t):
-    out = run(t, "right:outline;frame;settle;frame;right:?")
+    out = run(t, "right:outline;outlinewait;frame;right:?")
     t.check("a Markdown file's headings, nested", out[-4:], ["right: outline (the file)", "> Intro", "    Setup", "    Use"])
-    out = run(t, "right:outline;frame;settle;frame;key:shift+g;text:G;settle;frame;right:?")
+    out = run(t, "right:outline;outlinewait;frame;key:shift+g;text:G;outlinewait;frame;right:?")
     t.check("the cursor's section marked as it moves", out[-1], ">   Use")
-    out = run(t, "right:outline;frame;settle;frame;right:outline;right:?")
+    out = run(t, "right:outline;outlinewait;frame;right:outline;right:?")
     t.check("its button again: hidden", out[-1], "right: none")
 
 
@@ -33,7 +33,7 @@ def test_outline_nested_and_folded(t):
     # Symbols nest by depth; one with children folds (its children hidden,
     # "+" after it) and opens again.
     t.write("deep.md", DEEP)
-    once = lambda script: [l for l in t.once("frame;right:outline;frame;settle;frame;%s;right:?" % script, t.path("deep.md"), size="1400x900") if not l.startswith(("[", "blit:"))]
+    once = lambda script: [l for l in t.once("frame;right:outline;outlinewait;frame;%s;right:?" % script, t.path("deep.md"), size="1400x900") if not l.startswith(("[", "blit:"))]
     out = once("")
     t.check("nested by depth", out[-6:], ["right: outline (the file)", "> Intro", "    Setup", "      Tools", "      Board", "    Use"])
     out = once("right:fold:Setup")
