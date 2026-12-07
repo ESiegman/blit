@@ -296,6 +296,7 @@ struct Builds::State {
         u64 started_ns = 0, ended_ns = 0;
         i64 started_at = 0;  // (the clock's time, in seconds: for the files it wrote)
         bool timing = false;  // its output gave an FPGA's timing (nextpnr's, Vivado's): what it came to is read as it ends
+        u32 hidden = 0;       // its problems the project's rules hid (appfpgamsg.cpp)
     };
     std::vector<Run> runs;
     Run* run_of(u64 id) {
@@ -1527,6 +1528,15 @@ void Builds::build_found(u64 doc, std::vector<BuildProblem> found) {
     host_.redraw();
 }
 
+void Builds::build_hidden(u64 doc, u32 more) {
+    State::Run* const run = s_->run_of(doc);
+    if (!run || !more) return;
+    run->hidden += more;
+    ++c_.prob_gen;
+    ++c_.gen;
+    host_.redraw();
+}
+
 // A serial tab's: its group made with its first, after those there are
 // (it is no run, and takes no run's place); its heading follows its title.
 void Builds::build_crashes(u64 doc, const std::string& title, std::vector<BuildProblem> found) {
@@ -1653,13 +1663,13 @@ const std::vector<BuildGroup>& Builds::build_groups() {
             g.title = *port->second;
         } else {
             const State::Run& r = static_cast<const State::Run&>(*h);
-            g.title = r.name;
+            g.title = r.name + (r.hidden ? " (" + std::to_string(r.hidden) + " hidden)" : std::string());
             g.state = State::state_of(r);
             g.failed = !r.running && !r.stopped && r.status > 0;
             if (!State::failure_of(r).empty())
                 g.why = !r.missing.empty() ? r.missing : std::string("no ") + (r.warnings ? "error" : "problem") + " found in its output";
         }
-        if (g.count || !g.why.empty()) u.group_list.push_back(std::move(g));
+        if (g.count || !g.why.empty() || (h != &u.held_read && !port_titles.contains(h) && static_cast<const State::Run&>(*h).hidden)) u.group_list.push_back(std::move(g));
     }
     return u.group_list;
 }

@@ -680,6 +680,10 @@ void App::commands_create() {
     own("Open the Tcl console\xE2\x80\xA6", {}, [this] { tcl_open(); });
     own("Send the lines to the Tcl console", {}, [this] { tcl_send_lines(); });
     own("End the Tcl session", {}, [this] { tcl_end(); });
+    own("Explain the Vivado message", {}, [this] { fpga_explain(false); });
+    own("Show Vivado's messages explained", {}, [this] { fpga_explain(true); });
+    own("Hide the picked Vivado message in the project", {}, [this] { fpga_hide_picked(); });
+    own("Write the hidden messages for Vivado (set_msg_config)", {}, [this] { fpga_rules_tcl(); });
     own("Compare benchmark results\xE2\x80\xA6", {}, [this] { bench_compare_pick(); });
     in_cells("Run all the cells", {}, [this] { nb_run_all(); });
     // A script's "# %%" cells (a notebook's, or any Python file's), as Jupyter's cell commands.

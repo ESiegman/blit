@@ -9718,6 +9718,29 @@ tab of their own, as pictures that zoom and move as an image's do. blit
 keeps a copy of each in its cache, so another machine's are shown too,
 and an open tab is drawn again when the next run writes them.
 
+**Vivado's messages.** **Explain the Vivado message** (`\hve`) opens the
+problem picked in the Problems tab (or the build's at the cursor's line)
+in a tab of its own: its ID and words, what it means in plain words and
+what to do about it, then the 45 or so common messages blit explains
+(latches, unconnected ports, multi-driven nets, unplaced or
+unstandardised ports, a clock on a pin that is not clock-capable, failed
+timing, `get_ports` that matched nothing...). **Show Vivado's messages
+explained** opens that list alone. A message blit does not know is said
+to be not, with its ID to look up.
+
+A project hides the messages it does not want to see in
+`.blit/messages.txt`, a rule a line: an ID (`Synth 8-7080`), or an ID and
+words its message must have (`Synth 8-3331: u_debug`, or as Vivado
+writes it, `[Synth 8-3331] u_debug`); `#` starts a comment. A build's
+problems are read through them: those hidden are left out, and the run's
+heading in the Problems tab says how many (`Synth (2 hidden)`). **Hide
+the picked Vivado message in the project** (`\hvH`) adds the picked
+problem's ID. **Write the hidden messages for Vivado (set_msg_config)**
+writes the rules as Vivado's own (`set_msg_config -id {Synth 8-3331}
+-string {u_debug} -suppress`) to `.blit/msg_config.tcl`, for the build's
+script to `source` first, and sends them to the Tcl console's Vivado
+where one runs, so Vivado's own log and reports leave them out too.
+
 ## The Tcl console
 
 **Open the Tcl console…** starts an FPGA tool's Tcl shell in the project's

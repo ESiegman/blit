@@ -3905,6 +3905,14 @@ private:
     bool pins_busy() const;
     std::string pintab_dump();
     bool tcl_vivado();  // (apptcl.cpp) Vivado's Tcl session, started if it is not running: false if it could not be
+    bool tcl_vivado_running() const;  // (apptcl.cpp) a Vivado session runs here
+    // Vivado's messages (appfpgamsg.cpp): explained, and hidden by the project's rules.
+    u32 fpga_hide(std::vector<BuildProblem>* found);
+    const BuildProblem* fpga_problem_here();
+    void fpga_explain(bool all);
+    void fpga_hide_picked();
+    void fpga_rules_tcl();
+    u64 fpga_msg_tab_ = 0;
     // The ILA tab (appila.cpp, ila.hpp): an ILA in the FPGA on the board,
     // through Vivado's Tcl session: its probes' trigger, arm and capture.
     struct IlaUi;

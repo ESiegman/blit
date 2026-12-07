@@ -652,7 +652,7 @@ bool warm_asked(const std::string& spool) {
 // vivado). False: the task runs as it is.
 bool App::tcl_warm(const std::string& dir, const std::string& command, std::vector<std::string>* path_before, std::vector<std::string>* env) {
     if (cfg_.fpga_warm_build == "never" || is_remote(dir)) return false;
-    const bool running = tclui_ && tclui_->session && !tclui_->session->ended() && tclui_->tool == "Vivado" && !tclui_->session->remote();
+    const bool running = tcl_vivado_running();
     if (!running) {
         if (cfg_.fpga_warm_build != "always" || is_remote(build_root())) return false;
         std::string make;
@@ -741,6 +741,8 @@ void App::tcl_warm_take() {
     }
     if (took) tcl_fill(false);
 }
+
+bool App::tcl_vivado_running() const { return tclui_ && tclui_->session && !tclui_->session->ended() && tclui_->tool == "Vivado" && !tclui_->session->remote(); }
 
 bool App::tcl_busy() const { return tclui_ && !tclui_->asked.empty(); }
 

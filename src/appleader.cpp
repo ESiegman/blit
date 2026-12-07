@@ -411,6 +411,8 @@ std::vector<Leaf> leader_tree() {
     cmd("hvI", "insert instance\xE2\x80\xA6", "Insert an instance of a module\xE2\x80\xA6");
     cmd("hvC", "connect same-named", "Connect the instance's ports to same-named signals");
     cmd("hvM", "missing ports", "Add the instance's missing ports");
+    cmd("hve", "explain message", "Explain the Vivado message");
+    cmd("hvH", "hide message", "Hide the picked Vivado message in the project");
     cmd("hvT", "Tcl console\xE2\x80\xA6", "Open the Tcl console\xE2\x80\xA6");
     cmd("hvs", "send to Tcl", "Send the lines to the Tcl console");
     cmd("hvl", "placed design", "Show the placed design");

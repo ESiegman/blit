@@ -1166,3 +1166,34 @@ def test_hierarchy_parameters(t):
     picks = [l for l in got.split(" ;; ") if l.startswith("pick")]
     t.check("parameters given and defaults, worked out", picks[-1] if picks else "",
             "pick [] 4 : ▾ top >  ▾ u_mid : mid #(.N(5))       u_a : leaf #(.W(5), D=10)       u_b : leaf #(W=8, D=16)")
+
+
+def test_vivado_messages(t):
+    # Vivado's messages: those the project's .blit/messages.txt hides taken
+    # out of the run's problems and counted on its heading (an ID alone, or
+    # an ID and words its message has); the picked one explained in a tab;
+    # "Hide the picked..." adding its ID to the rules; the rules written for
+    # Vivado as set_msg_config.
+    import json
+
+    out = ("WARNING: [Synth 8-327] inferring latch for variable 'q_reg' [@/top.v:12]\n"
+           "WARNING: [Synth 8-7080] Parallel synthesis criteria is not met\n"
+           "WARNING: [Synth 8-3331] design top has unconnected port u_debug_x [@/top.v:3]\n"
+           "WARNING: [Synth 8-3331] design top has unconnected port sw[3] [@/top.v:2]\n")
+    p = t.path("v")
+    t.write("v/top.v", "module top; endmodule\n")
+    t.write("v/out.txt", out.replace("@", p))
+    t.write("v/.blit/tasks.json", json.dumps({"tasks": [{"label": "Synth", "command": "cat out.txt", "kind": "synthesis"}]}))
+    t.write("v/.blit/messages.txt", "# hidden\nSynth 8-7080\n[Synth 8-3331] u_debug\n")
+    t.init(INIT)
+    got = run(t, "workdir:%s;buildsettle;buildrun:Synth;buildwait;problemsdump" % p, cwd=p)
+    t.check("two hidden, counted on the run's heading", "Synth (2 hidden)" in got, True)
+    t.check("the others still there", "inferring latch" in got and "sw[3]" in got, True)
+    t.check("the hidden ones not", "Parallel" in got or "u_debug_x" in got, False)
+    got = run(t, "workdir:%s;buildsettle;buildrun:Synth;buildwait;command:Explain the Vivado message;frame;docdump:3" % p, cwd=p)
+    t.check("the first problem explained in a tab: its ID, and what it means", "[Synth 8-327] inferring latch" in got and "always_comb) does not assign the" in got, True)
+    run(t, "workdir:%s;buildsettle;buildrun:Synth;buildwait;command:Hide the picked Vivado message in the project;frame" % p, cwd=p)
+    t.check("its ID added to the rules", open(p + "/.blit/messages.txt").read().endswith("[Synth 8-3331] u_debug\nSynth 8-327\n"), True)
+    run(t, "workdir:%s;command:Write the hidden messages for Vivado (set_msg_config);frame" % p, cwd=p)
+    t.check("the rules as Vivado's", open(p + "/.blit/msg_config.tcl").read().split("\n")[1:],
+            ["set_msg_config -id {Synth 8-7080} -suppress", "set_msg_config -id {Synth 8-3331} -string {u_debug} -suppress", "set_msg_config -id {Synth 8-327} -suppress", ""])
