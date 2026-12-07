@@ -50,6 +50,7 @@
 #include "flash.hpp"
 #include "font.hpp"
 #include "fsio.hpp"
+#include "gpukit.hpp"
 #include "gpuwaves.hpp"
 #include "grid.hpp"
 #include "highlight.hpp"
@@ -945,6 +946,14 @@ struct Debugger::State : DebugSession {
     std::string vregs_text;  // (rocgdb's last answer)
     i64 vregs_for = 0;
     std::vector<std::string> disp_lines;
+    // "Show a value in each GPU lane…": the expressions, each lane's values
+    // as asked at the last stop (for the thread lanevals_for; gen: the
+    // asking that is current), and each of the tab's lines' lane.
+    u64 lanevals_doc = 0, lanevals_gen = 0;
+    std::string lanevals_expr;
+    i64 lanevals_for = 0;
+    std::vector<LaneRow> lanevals;
+    std::vector<int> lanevals_line;
     // The Peripherals tab (SVD): the chip's description (read from the
     // board's svd when first wanted), the peripherals opened in the tab, the
     // registers' values as read since the last stop (by address), and what
@@ -3704,6 +3713,7 @@ void Debugger::debug_lanes_ask() {
                 if (v.lane_count <= 0 && v.lane_exec_known) v.lane_count = exec.find("0x") != std::string::npos && exec.size() - exec.find("0x") > 12 ? 64 : 32;
                 if (v.waves_doc) debug_waves_fill();
                 if (v.vregs_doc) debug_vregs_fill();
+                if (v.lanevals_doc && v.lanevals_for != thread) debug_lanevals_fill();
                 host_.redraw();  // (the status bar's lane)
             });
         });
@@ -3803,6 +3813,125 @@ void Debugger::debug_vregs_fill() {
     host_.tab_fill(u.vregs_doc, std::move(text), std::move(off), std::move(style), -1, 0, false);
 }
 
+// "Show a value in each GPU lane…": expressions (a; b[i]) asked of each
+// active lane of the current wave in turn (rocgdb's `lane N`, then `print`;
+// the lane it was on chosen again after), a lane a line, the values that
+// differ from what most lanes have in the accent and the lanes not active
+// muted; asked again at each stop while the tab is open. Enter on a lane:
+// that lane (its work-item's variables).
+void Debugger::debug_lanevals_open() {
+    State& u = *s_;
+    if (!u.dap || !u.rocm) return host_.notify("Not debugging a GPU program with rocgdb");
+    host_.ask(Host::kText, "A value in each lane of (expressions, ; between)", u.lanevals_expr, [this](const std::string& typed) {
+        State& v = *s_;
+        if (lane_exprs(typed).empty()) return;
+        v.lanevals_expr = typed;
+        v.lanevals_for = 0;
+        host_.tab(v.lanevals_doc, "GPU lanes", true);
+        debug_lanevals_fill();
+    });
+}
+
+void Debugger::debug_lanevals_fill() {
+    State& u = *s_;
+    if (!u.lanevals_doc || !host_.editor_of(u.lanevals_doc)) {
+        u.lanevals_doc = 0;
+        return;
+    }
+    const auto cur = std::ranges::find_if(u.wave_list, [&](const GpuWave& g) { return g.thread == u.thread; });
+    if (u.state != State::kStopped || cur == u.wave_list.end()) {
+        u.lanevals_line.clear();
+        host_.tab_fill(u.lanevals_doc, u.state != State::kStopped ? "The program is running: each lane's values are shown when it stops" : "The current thread is not a GPU wave: choose one (Show the GPU's waves)", {0}, {4}, 0, 0, false);
+        return;
+    }
+    const std::vector<std::string> exprs = lane_exprs(u.lanevals_expr);
+    if (u.lanevals_for != u.thread) {
+        if (u.lane_for != u.thread) return debug_lanes_ask();  // (its lanes first: filled again once they come)
+        u.lanevals_for = u.thread;
+        const u64 gen = ++u.lanevals_gen;
+        u.lanevals.clear();
+        host_.tab_fill(u.lanevals_doc, "Asking each lane\xE2\x80\xA6", {0}, {4}, 0, 0, false);
+        // (Its lanes' work-items from `info lanes`, then each active lane's values.)
+        debug_repl("info lanes", [this, gen, exprs](bool ok, const std::string& said) {
+            State& v = *s_;
+            if (gen != v.lanevals_gen) return;
+            const std::vector<GpuLane> listed = ok ? read_gpu_lanes(said) : std::vector<GpuLane>{};
+            const int count = static_cast<int>(std::max<i64>(v.lane_count, 1));
+            for (int l = 0; l < count && l < 64; ++l) {
+                LaneRow r;
+                r.lane = l;
+                r.active = !v.lane_exec_known || ((v.lane_exec >> l) & 1);
+                for (const GpuLane& g : listed)
+                    if (g.lane == l) r.pos = g.pos;
+                v.lanevals.push_back(std::move(r));
+            }
+            debug_lanevals_ask(gen, 0, 0);
+        });
+        return;
+    }
+    std::vector<std::vector<std::pair<u32, u32>>> odd;
+    const std::vector<std::string> lines = lane_grid(exprs, u.lanevals, &odd);
+    std::string text;
+    std::vector<u32> off;
+    std::vector<u8> style;
+    size_t active = 0, differ = 0;
+    for (const LaneRow& r : u.lanevals) active += r.active;
+    for (const auto& o : odd) differ += !o.empty();
+    off.push_back(0), style.push_back(3);
+    text += "Each lane of wave " + cur->group + "/" + std::to_string(cur->index) + " \xC2\xB7 " + std::to_string(active) + " of " + std::to_string(u.lanevals.size()) + " lanes active \xC2\xB7 " +
+            (differ ? std::to_string(differ) + (differ == 1 ? " lane differs" : " lanes differ") + " from the most" : std::string("all alike")) + " \xC2\xB7 Enter: that lane\n";
+    u.lanevals_line.assign(1, -1);
+    for (size_t i = 0; i < lines.size(); ++i) {
+        const u32 start = static_cast<u32>(text.size());
+        const bool inactive = i > 0 && i - 1 < u.lanevals.size() && !u.lanevals[i - 1].active;
+        off.push_back(start), style.push_back(i == 0 || inactive ? 4 : 0);
+        for (const auto& [a, b] : odd[i]) {
+            off.push_back(start + a), style.push_back(3);
+            off.push_back(start + b), style.push_back(0);
+        }
+        text += lines[i] + "\n";
+        u.lanevals_line.push_back(i > 0 && i - 1 < u.lanevals.size() ? u.lanevals[i - 1].lane : -1);
+    }
+    host_.tab_fill(u.lanevals_doc, std::move(text), std::move(off), std::move(style), -1, 0, false);
+}
+
+// One lane's turn: chosen (`lane N`), then each expression printed; the
+// lane it was on chosen again after the last.
+void Debugger::debug_lanevals_ask(u64 gen, size_t row, size_t expr) {
+    State& u = *s_;
+    if (gen != u.lanevals_gen) return;
+    const std::vector<std::string> exprs = lane_exprs(u.lanevals_expr);
+    while (row < u.lanevals.size() && !u.lanevals[row].active) ++row;
+    if (row >= u.lanevals.size()) {
+        const i64 back = u.lane_cur;
+        auto done = [this, gen](bool, const std::string&) {
+            if (gen == s_->lanevals_gen) debug_lanevals_fill();
+        };
+        if (back >= 0) debug_repl("lane " + std::to_string(back), done);
+        else done(true, {});
+        return;
+    }
+    if (expr == 0) {
+        debug_repl("lane " + std::to_string(u.lanevals[row].lane), [this, gen, row](bool ok, const std::string& said) {
+            State& v = *s_;
+            if (gen != v.lanevals_gen) return;
+            if (!ok) {
+                v.lanevals[row].values.assign(lane_exprs(v.lanevals_expr).size(), "(" + gdb_value(said) + ")");
+                return debug_lanevals_ask(gen, row + 1, 0);
+            }
+            debug_lanevals_ask(gen, row, 1);
+        });
+        return;
+    }
+    if (expr > exprs.size()) return debug_lanevals_ask(gen, row + 1, 0);
+    debug_repl("print " + exprs[expr - 1], [this, gen, row, expr](bool ok, const std::string& said) {
+        State& v = *s_;
+        if (gen != v.lanevals_gen || row >= v.lanevals.size()) return;
+        v.lanevals[row].values.push_back(ok ? gdb_value(said) : "(" + gdb_value(said) + ")");
+        debug_lanevals_ask(gen, row, expr + 1);
+    });
+}
+
 // "Show the GPU's dispatches": rocgdb's dispatches, agents and queues as it
 // lists them; Enter on a dispatch shows its waves alone.
 void Debugger::debug_disp_open() {
@@ -3841,6 +3970,18 @@ bool Debugger::debug_waves_key(const SDL_KeyboardEvent& k) {
     if (u.vregs_doc && f.doc == u.vregs_doc && !(k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) && (k.key == SDLK_F || k.key == SDLK_X)) {
         u.vregs_float = k.key == SDLK_F;
         debug_vregs_fill();
+        return true;
+    }
+    if (u.lanevals_doc && f.doc == u.lanevals_doc && (k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER) && !(k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI | SDL_KMOD_SHIFT))) {
+        const u64 line = f.ed->buf.line_of(f.ed->cursor());
+        const int lane = line < u.lanevals_line.size() ? u.lanevals_line[line] : -1;
+        if (lane < 0 || u.state != State::kStopped) return true;
+        debug_repl("lane " + std::to_string(lane), [this](bool ok, const std::string& said) {
+            if (!ok) return host_.notify(said, 1);
+            s_->lane_for = 0;
+            debug_stack();  // (its variables: that work-item's)
+            if (s_->waves_doc) debug_waves_fill();
+        });
         return true;
     }
     if (u.disp_doc && f.doc == u.disp_doc && (k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER) && !(k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI | SDL_KMOD_SHIFT))) {
@@ -4646,11 +4787,12 @@ void Debugger::debug_name_waves() {
         if (!m.success || v.state != State::kStopped) return;
         const std::string text(m.body()["result"].str());
         v.wave_list = read_gpu_waves(text);
-        v.lane_for = 0, v.vregs_for = 0;  // (a stop: asked again)
+        v.lane_for = 0, v.vregs_for = 0, v.lanevals_for = 0;  // (a stop: asked again)
         // (Stopped in a wave: its lane, for the status bar's focus.)
         if (std::ranges::any_of(v.wave_list, [&](const GpuWave& g) { return g.thread == v.thread; })) debug_lanes_ask();
         if (v.waves_doc) debug_waves_fill();
         if (v.vregs_doc) debug_vregs_fill();
+        if (v.lanevals_doc) debug_lanevals_fill();
         std::map<i64, std::string> waves;
         for (size_t at = 0; at < text.size();) {
             size_t nl = text.find('\n', at);
@@ -4694,6 +4836,7 @@ void Debugger::debug_thread(u32 i) {
     debug_stack();
     if (u.waves_doc) debug_waves_fill();  // (its lanes)
     if (u.vregs_doc) debug_vregs_fill();
+    if (u.lanevals_doc) debug_lanevals_fill();
 }
 
 // A variable (or a scope) opened: its members, a level below it.
