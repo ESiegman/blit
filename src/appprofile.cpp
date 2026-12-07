@@ -226,6 +226,7 @@ Uint32 tick(void*, SDL_TimerID, Uint32 interval) {  // (while recording: the tim
 
 // A profile's tab: what it shows, and where its parts were drawn.
 struct ProfView {
+    std::string sum;                // (the tests: its heading's second line as last drawn: samples, seconds, threads)
     std::shared_ptr<Profile> p;     // the tree shown: orig, or (bottom-up) flipped
     std::shared_ptr<Profile> orig;  // the profile, top-down (whose weights the list has)
     std::shared_ptr<Profile> flipped;  // turned over (invert_profile), made when first asked for
@@ -308,6 +309,7 @@ struct App::ProfUi {
     // What the next recording is of.
     std::string program, args, cwd;
     std::vector<std::string> env;  // ("NAME=value": a run configuration's)
+    bool given = false;  // (the program, its arguments or folder set by hand: a run configuration blit chose by itself does not replace them)
     std::string matlab;            // a MATLAB run configuration's statement (program: its matlab): MATLAB's profiler records it
     u32 frequency = 999;
     bool dwarf = false;
@@ -379,9 +381,13 @@ struct App::ProfUi {
 
 void App::prof_start() { profui_ = std::make_shared<ProfUi>(); }
 
-// A run configuration chosen: what it runs is what is recorded.
-void App::prof_take(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env, const std::string& matlab) {
+// A run configuration chosen: what it runs is what is recorded. One blit
+// chose by itself (`chosen` false: the folder's default, as its tasks are
+// read) leaves a program given by hand as it is.
+void App::prof_take(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env, const std::string& matlab, bool chosen) {
     ProfUi& u = *profui_;
+    if (u.given && !chosen) return;
+    u.given = false;
     u.program = program;
     u.matlab = matlab;
     u.args = args;
@@ -1521,8 +1527,11 @@ void App::prof_layout(FrameDesc& fd) {
                 std::snprintf(sum, sizeof sum, "%s PC samples \xC2\xB7 %.2f s \xC2\xB7 %u GPU%s", with_commas(p.samples).c_str(), p.seconds, p.threads, p.threads == 1 ? "" : "s");
             else if (p.kind == "waiting")
                 std::snprintf(sum, sizeof sum, "%.2f s waited \xC2\xB7 %s waits \xC2\xB7 %u thread%s", static_cast<double>(p.weight) * 1e-9, with_commas(p.samples).c_str(), p.threads, p.threads == 1 ? "" : "s");
+            else if (p.seconds > 0 && p.seconds < 1)  // (a short one, a Python's profile of a moment: not "0.00 s")
+                std::snprintf(sum, sizeof sum, "%s samples \xC2\xB7 %.1f ms \xC2\xB7 %u thread%s", with_commas(p.samples).c_str(), p.seconds * 1e3, p.threads, p.threads == 1 ? "" : "s");
             else
                 std::snprintf(sum, sizeof sum, "%s samples \xC2\xB7 %.2f s \xC2\xB7 %u thread%s", with_commas(p.samples).c_str(), p.seconds, p.threads, p.threads == 1 ? "" : "s");
+            v.sum = sum;
             c = box.put(font, 1, 1, sum, kInkMuted);
             if (v.thread >= 0) c = box.put(font, 1, c, " \xC2\xB7 " + v.root_name() + " " + percent(v.whole, p.weight), 0);
             if (v.bottom_up) c = box.put(font, 1, c, " \xC2\xB7 bottom-up", 0);
@@ -2222,9 +2231,9 @@ const Profile* App::prof_shown() const { return profui_ && profui_->annotate ? p
 
 void App::prof_set(const std::string& what, const std::string& value) {
     ProfUi& u = *profui_;
-    if (what == "program") u.program = full_path(value), u.matlab.clear();
-    else if (what == "args") u.args = value;
-    else if (what == "cwd") u.cwd = full_path(value);
+    if (what == "program") u.program = full_path(value), u.matlab.clear(), u.given = true;
+    else if (what == "args") u.args = value, u.given = true;
+    else if (what == "cwd") u.cwd = full_path(value), u.given = true;
     else if (what == "dwarf") u.dwarf = value == "on";
     else if (what == "annotate") u.annotate = value != "off";
     else if (what == "kind") {
@@ -2370,7 +2379,8 @@ std::string App::prof_levels() {
     return "levels " + std::to_string(v.shift + 1) + "-" + std::to_string(v.shift + std::min(v.flame_rows, v.levels)) + " of " + std::to_string(v.levels);
 }
 
-std::string App::prof_note() {
+std::string App::prof_note(bool sum) {
+    if (sum) return pane_->doc->prof ? pane_->doc->prof->sum : std::string("no profile in front");
     if (pane_->doc->prof) return pane_->doc->prof->p->note;
     return profui_->shown ? profui_->shown->note : std::string();
 }

@@ -50,6 +50,8 @@ public:
     // Each frame: where the pictures go, and pixels to a point.
     void begin(Renderer* gpu, FrameDesc* fd, float scale, int w, int h);
     void end();
+    // (The tests: what text() cut short with an ellipsis since begin(), as it was given.)
+    const std::vector<std::string>& cut() const { return cut_; }
     // Later pictures are drawn over every popup added to the frame so far.
     void over_popups();
     // Later pictures are drawn after this many of the frame's popups (over them, under the rest).
@@ -75,6 +77,7 @@ public:
     void icon(UiIcon which, int x, int y, int size, const float rgba[4]);
 
 private:
+    std::vector<std::string> cut_;
     struct Face;
     struct Entry {
         u32 image = 0;

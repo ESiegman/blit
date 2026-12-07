@@ -166,6 +166,10 @@ def test_motions_views_and_comments(t):
     t.check("\\ opens the command menu by default", run(t, "frame;text:\\;leader:?")[:3], "\\: ")
     t.check("editor.leader none: \\ is Vim's again (the menu does not open)", run(t, 'lua:blit.opt.editor.leader = "none";frame;text:\\;leader:?'), "closed")
     t.check("the leader's keys are all commands the search has", run(t, "frame;leadercheck"), "leader ok")
+    # (With the side panel open, a wide one: the card in the room beside it, not off the window's right edge.)
+    box = run(t, "frame;lua:blit.opt.panel.width = 55;command:Show or hide the side panel;frame;text:\\;frame;leader:box")
+    nums = [int(n) for n in box.replace("card ", "").replace(" | room ", "-").replace(" | window ", "-").split("-")] if box.startswith("card ") else [0, 1, 1, 0, 0]
+    t.check("the menu beside a wide side panel: in the room beside it (%s)" % box, nums[0] >= nums[2] and nums[1] <= nums[3] <= nums[4], True)
     t.check("gcc in a file with no comment markers says so", run(t, "frame;text:g;text:c;text:c;vimdump"), "NORMAL | Option 'commentstring' is empty. | 1:1 | hello world")
     t.check("gcc in a C file", run(t, "frame;open:%s/c.c;text:g;text:c;text:c;vimdump" % d), "NORMAL |  | 1:1 | // int x;")
     t.check("gc with a motion: the markers line up", run(t, "frame;open:%s/c.c;text:g;text:c;text:j;text:j;vimdump" % d), "NORMAL |  | 2:1 | //     int y;")

@@ -146,12 +146,11 @@ fi
 
 # A profile of the program: its flame graph.
 if want profile; then
-    # (Without the session and the build the debugger's shot left: with the
-    # folder's build already made, the recording takes the build's program
-    # over the one named here, and without its arguments.)
-    rm -rf "$HOME/.local/share/blit/sessions" "$demo/build"
+    # (The folder's build the debugger's shot left is built first, and the
+    # program named here, with its arguments, is still what is recorded.)
     g++-16 -g -O2 -std=c++23 -Isrc src/main.cpp src/body.cpp -o "$work/orbits" &&
         shot profile "prof:program=$work/orbits;prof:args=40000000;profrecord;profwait;frame;frame"
+    rm -rf "$HOME/.local/share/blit/sessions" "$demo/build"  # (the shots after start without them)
 fi
 
 # The Markdown preview: a sequence diagram, a table, coloured code, a pie.

@@ -53,6 +53,7 @@ def setup(t):
         "nocodelens": s + "blit.opt.editor.modal = false\nblit.opt.lsp.code_lenses = false\n",
         "pull": one("fakec", fake, "--workspace"),
         "late": one("fakec", fake, "--late", "300"),
+        "slow": one("fakec", fake, "--slow", "400"),
         "hintsonce": one("fakec", fake, "--hints-once") + "blit.opt.lsp.inlay_hints = true\n",
         "closing": one("fakec", fake, "--close-input", "200"),
         # clangd (the test server under its name) indexing the project: for long,
@@ -374,6 +375,24 @@ def test_outline_and_symbols(t):
     t.check("the footer says so", "narrow by kind" in got(t, "key:cmd+alt+P;frame;text:tot;frame;lspwait;frame;finddump", app), True)
     t.check("Search everywhere has them too", got(t, "key:cmd+K;frame;text:draw;frame;lspwait;frame;finddump", app), "everywhere [draw] 1 : Symbols: >draw (method in Widget  · src/app.cpp:3)")
     t.check("and goes to one", got(t, "key:cmd+K;frame;text:draw;frame;lspwait;frame;key:Return;vimdump", app), "NORMAL |  | 3:10 |     void draw() {")
+
+
+def test_search_everywhere_turned_as_symbols_come(t):
+    # Search everywhere's list turned by the wheel while the server's
+    # symbols are on their way (a slow server's, as clangd's in a big
+    # project): it stays turned as they come, not back at the top.
+    setup(t)
+    P = fresh(t)
+    out = t.once(
+        "workdir:%s;buildsettle;frame;lspsettle;key:cmd+K;frame;text:t;findwait;frame;frame;wheel:-2;findscroll;lspwait;frame;frame;finddump;findscroll" % P,
+        P + "/src/app.cpp",
+        size="1400x420",
+        env={"BLIT_INIT": t.path("slow.lua")},
+    )
+    tops = [l for l in out if l.startswith("top ")]
+    dump = [l for l in out if l.startswith("everywhere ")]
+    t.check("the symbols came after the wheel (%s)" % (dump[-1] if dump else "none"), bool(dump) and "Symbols:" in dump[-1], True)
+    t.check("the list stays turned (%s)" % " / ".join(tops), len(tops) == 2 and int(tops[0].split()[1]) > 1 and tops[1].split()[1] == tops[0].split()[1], True)
 
 
 def test_hierarchies(t):

@@ -336,6 +336,16 @@ def test_search_everywhere(t):
     # (Not "modal": elsewhere than macOS, Move the lines down's Alt+Down has its letters.)
     t.check("the line that sets it", run(t, "key:cmd+K;text:editor.modal;key:Return;text:true;vimdump", init=tmpl), 'NORMAL |  | 4:29 | blit.opt.editor.modal = true -- "x"')
 
+    # The wheel turns the list, and it stays turned as the frames go (the
+    # chosen row's preview read, the worker's answers taken), until what is
+    # typed changes.
+    w = fresh(t)
+    got = [l for l in t.once("workdir:%s;frame;key:cmd+K;text:e;findwait;frame;frame;findscroll;wheel:-2;findscroll;frame;findwait;frame;frame;findscroll;text:x;findwait;frame;findscroll" % w, w + "/README.md", size="1400x420") if l.startswith("top ")]
+    tops = [int(l.split()[1]) for l in got] + [0] * 4
+    t.check("the wheel turns the list (%s)" % " / ".join(got), tops[0] == 0 and tops[1] > 0, True)
+    t.check("and it stays turned over the frames after", tops[2], tops[1])
+    t.check("until what is typed changes", tops[3], 0)
+
 
 OPEN_HITS = "command:Open Search in files' hits as a tab"
 

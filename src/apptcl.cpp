@@ -18,6 +18,7 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <cstring>
 #include <map>
 
 #include "app.hpp"
@@ -135,7 +136,10 @@ void App::tcl_start(size_t which) {
         u.asked_commands = false;
         std::string host, there;
         split_remote(root, &host, &there);
-        u.lines.push_back({t.name + std::string(" on ") + machine_name(host) + ", in " + (there.empty() ? root : there), 4, {}, {}});
+        // (The folder here as it is shown elsewhere: "~" for the home folder.)
+        std::string where = there.empty() ? root : there;
+        if (const char* home = SDL_getenv("HOME"); there.empty() && home && *home && (where == home || where.starts_with(std::string(home) + "/"))) where = "~" + where.substr(std::strlen(home));
+        u.lines.push_back({t.name + std::string(" on ") + machine_name(host) + ", in " + where, 4, {}, {}});
     }
     tcl_tab();
     if (!u.pending.empty()) tcl_command(std::exchange(u.pending, {}));

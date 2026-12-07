@@ -795,8 +795,10 @@ bool Builds::build_waiting() const { return !s_->when_ready.empty(); }
 
 // Something to do once the folder's tasks have been read (a command given
 // before they were: "Flash the board" as a folder on another machine is
-// still being read).
+// still being read). Done now when they have been, or when the folder is
+// here and so is read now: nothing would read them again to run it after.
 void Builds::build_when_ready(std::function<void()> go) {
+    if (build_ready_for(host_.root())) return go();
     s_->when_ready.push_back(std::move(go));
     host_.redraw();
 }

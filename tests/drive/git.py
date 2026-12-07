@@ -747,6 +747,10 @@ def test_history_as_a_graph(t):
     git(t, "ada", "tag", "v1")
     poem = t.path("ada/poem.txt")
     check(t, "History as a graph: a branch merged back, and what points at each commit", joined(lines(t, "frame;gitwait;gitgraph", poem)), "●─╮  Merge feature [main] [tag v1]/● │  Main work/│ ●  Feature work [feature]/●─╯  Start [origin/main]/")
+    # (Drawn in the Git tab: a commit's dot with a lane's line beside it, a
+    # merge's or a fork's, is the dot, not an ellipsis for it cut short.)
+    cut = run(t, poem, "frame;command:Show Git;gitwait;frame;frame;uicut", size="1400x800").split(" | ")
+    t.check("drawn: no dot cut short where a line follows it", [c for c in cut if "●" in c], [])
 
     def search(what):
         return joined(lines(t, "frame;gitwait;command:Git: Search the history…;text:%s;key:Return;gitwait;gitgraph" % what, poem))

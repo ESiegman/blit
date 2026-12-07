@@ -65,7 +65,9 @@ Never for a time. A script waits for what it means:
   `debugwait:stopped|idle|answers`, `serialstate:STATE`, `rttwait:TEXT`,
   `progresswait:TEXT`, `buildwait`, `buildsettle` (the task look blit makes
   as it starts), `flashwait`, `wavewait`, `imagewait`, `tablewait`, `remotewait`,
-  `gitwait`, `snapwait` (the unsaved snapshots written), `lspgone:NAME` (that
+  `gitwait`, `outlinewait` (the right strip's Outline filled for the file
+  in front as it is now, the cursor's symbol marked), `snapwait` (the
+  unsaved snapshots written), `lspgone:NAME` (that
   server stopped), `messagewait:TEXT` (blit has said it, a line :messages
   lists), `problemswait:TEXT` (the Problems tab shows it),
   `buildtextwait:TEXT` (the last run's output has it), `lspwait` (what

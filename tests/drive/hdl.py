@@ -862,6 +862,9 @@ def test_tcl_console(t):
     t.check("Tab: the command's name completed", parts[-1], "> twice ")
     got = run(t, "workdir:%s;command:Open the Tcl console…;text:Radiant;key:Return;frame;tclwait:has ended;frame;tcldump" % P, cwd=P)
     t.check("a tool not installed: said, and where", "!The session has ended: radiantc is not installed on " in got, True)
+    # (Its first line: the folder in the home folder as "~", as it is shown elsewhere.)
+    got = run(t, "workdir:%s;command:Open the Tcl console…;text:tclsh;key:Return;frame;tclwait;frame;tcldump" % P, cwd=P, env={"HOME": t.dir})
+    t.check("the folder it runs in: ~ for the home folder", "tclsh on %s, in ~/tcl" % t.machine in got, True)
 
 
 # Vivado's Tcl shell as the ILA tab talks to it, with a Basys 3 on its
