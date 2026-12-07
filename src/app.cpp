@@ -2633,6 +2633,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (pane_->doc->term && !(k.mod & SDL_KMOD_ALT) && (k.key == SDLK_F5 || k.key == SDLK_F6 || k.key == SDLK_F7 || k.key == SDLK_F10 || k.key == SDLK_F11) &&
             debug_running() && command_key(k))
             return;
+        if (serial_macro_key(k)) return;  // a serial tab's macro's key (appemb.cpp)
         if (term_key(k)) return;   // a terminal's tab is in front (appterm.cpp)
         if (debug_console_key(k)) return;  // the debug console's (appdebug.cpp)
         if (tcl_key(k)) return;            // the Tcl console's (apptcl.cpp)
@@ -2647,6 +2648,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (ioc_key(k)) return;            // a CubeMX project's pins (appioc.cpp)
         if (stack_key(k)) return;          // the stack depth (appstack.cpp)
         if (rtos_key(k)) return;           // the RTOS's kernel objects (apprtos.cpp)
+        if (emb_key(k)) return;            // the GPIO and clock tree tabs (appemb.cpp)
         if (board_table_key(k)) return;    // a board's option bytes or eFuses (appactions.cpp)
         if (fwimage_key(k)) return;        // a firmware image's (appfwimage.cpp)
     }
@@ -3008,7 +3010,7 @@ bool App::loop_once(int block_ms) {
         // until the mouse has rested long enough for a hover popup, or a
         // scroll thumb has been left alone long enough to fade.
         int wait = -1;
-        for (const int ms : {lsp_wait_ms(), git_wait_ms(), fx_wait_ms(), minimap_wait_ms(), spell_wait_ms(), watch_wait_ms(), nb_wait_ms(), build_wait_ms(), snap_wait_ms(), ila_wait_ms(), lab_wait_ms(), leader_wait_ms(), right_wait_ms(), matlab_wait_ms(), script_ ? script_wait_ms() : -1})
+        for (const int ms : {lsp_wait_ms(), git_wait_ms(), fx_wait_ms(), minimap_wait_ms(), spell_wait_ms(), watch_wait_ms(), nb_wait_ms(), build_wait_ms(), snap_wait_ms(), ila_wait_ms(), lab_wait_ms(), leader_wait_ms(), right_wait_ms(), matlab_wait_ms(), emb_wait_ms(), script_ ? script_wait_ms() : -1})
             if (ms >= 0 && (wait < 0 || ms < wait)) wait = ms;
         if (block_ms >= 0 && (wait < 0 || block_ms < wait)) wait = block_ms;
         if (wait < 0 ? SDL_WaitEvent(&e) : SDL_WaitEventTimeout(&e, wait)) {
@@ -3033,6 +3035,7 @@ bool App::loop_once(int block_ms) {
     }
     use_note();      // (a file come to the front since: counted for Go to file's ranking)
     install_sync();  // (a program found missing since: offered)
+    emb_tick();  // (a Lua decoder's bytes given to it, macros sent every so often, the DMA check's worker done: appemb.cpp)
     if (script_) {
         const u64 t0 = now_ns();
         script_tick();  // timers, events, keys of a mapping that waited long enough

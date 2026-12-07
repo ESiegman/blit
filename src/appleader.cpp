@@ -381,6 +381,15 @@ std::vector<Leaf> leader_tree() {
     cmd("hz", "sizes", "Show where the bytes are");
     cmd("hd", "stack depth", "Show the stack depth");
     cmd("hu", "flash under reset", "Flash the board, connecting under reset");
+    cmd("hj", "decode frames\xE2\x80\xA6", "Decode the port's frames\xE2\x80\xA6");
+    cmd("hD", "frames table", "Show the port's frames");
+    cmd("hM", "send macro\xE2\x80\xA6", "Send a macro to the port\xE2\x80\xA6");
+    cmd("hy", "count cycles", "Count cycles between stops (DWT), or stop counting");
+    cmd("hC", "check DMA buffers", "Check the DMA buffers, caches and MPU (STM32H7)");
+    cmd("hc", "clock tree", "Show the clock tree");
+    cmd("hg", "GPIO pins", "Show the GPIO pins");
+    cmd("hn", "permissions", "Check the probe and serial port permissions");
+    cmd("hG", "preview CubeMX generation", "Preview CubeMX's generation");
     cmd("ho", "RTOS tasks", "Show the RTOS's tasks and queues");
     cmd("hK", "Kconfig", "Configure the project (Kconfig)");
     cmd("hm", "CubeMX pins", "Show the CubeMX project's pins and clocks");

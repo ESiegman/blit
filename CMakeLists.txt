@@ -431,6 +431,9 @@ target_sources(blit PRIVATE src/appnav.cpp)
 # A port on another machine is opened there by blit's agent, run as a pump
 # (src/pump.cpp: built into both).
 target_sources(blit PRIVATE src/serial.cpp src/streamtab.cpp src/serialtab.cpp src/appserial.cpp src/pump.cpp)
+# Embedded checks and decoders: serial frames, an STM32H7's DMA buffers, udev
+# rules, clock trees, GPIO pins (embcheck.cpp), and their commands (appemb.cpp).
+target_sources(blit PRIVATE src/appemb.cpp src/embcheck.cpp)
 # The loopback socket module (a tool's TCP port here, connected to again as
 # it comes and goes, or listened on), and a board's RTT channels,
 # semihosting output and defmt logs as tabs of the serial tab's kind.
@@ -611,6 +614,9 @@ if(BLIT_DEV)
   add_executable(blit_rtos_test tests/rtos_test.cpp)
   target_link_libraries(blit_rtos_test PRIVATE blit_core)
   add_test(NAME rtos COMMAND blit_rtos_test)
+  add_executable(blit_emb_test tests/emb_test.cpp src/embcheck.cpp)
+  target_link_libraries(blit_emb_test PRIVATE blit_core blit_lsp)
+  add_test(NAME emb COMMAND blit_emb_test)
   add_test(NAME ioc COMMAND blit_ioc_test ${CMAKE_SOURCE_DIR}/tests/stm32)
   # C and C++ text: types shortened, candidates, fix-its, layouts, macros, CMake's cache and genexes (src/cxxtext.hpp).
   add_executable(blit_cxxtext_test tests/cxxtext_test.cpp)

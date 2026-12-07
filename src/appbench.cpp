@@ -1933,6 +1933,12 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", stack_dump().c_str());
         } else if (verb == "stackwait") {  // the stack usage files read (30 s at most)
             if (!settle_until([&] { return !stack_busy(); }, 30'000)) std::fprintf(stderr, "stackwait: still reading\n");
+        } else if (verb == "embdump") {  // embdump:WHAT, appemb.cpp's: dma, cycles, gpio, clock, perms, frames, blocks, hover
+            std::fprintf(stderr, "emb: %s\n", emb_dump(arg).c_str());
+        } else if (verb == "embwait") {  // embwait:WHAT=TEXT, embdump:WHAT has TEXT in it (10 s at most)
+            const size_t eq = arg.find('=');
+            const std::string what = arg.substr(0, eq), want = eq == std::string::npos ? std::string() : arg.substr(eq + 1);
+            if (!settle_until([&] { return emb_dump(what).find(want) != std::string::npos; }, 10'000)) std::fprintf(stderr, "embwait: %s\n", emb_dump(what).c_str());
         } else if (verb == "rtosdump") {  // the Kernel tab's lines, joined by |; rtosdump:cursor, its cursor's line (apprtos.cpp)
             std::fprintf(stderr, "%s\n", rtos_dump(arg == "cursor").c_str());
         } else if (verb == "rtoswait") {  // rtoswait:TEXT, the Kernel tab read, with TEXT in it (30 s at most)

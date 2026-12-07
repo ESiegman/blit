@@ -729,7 +729,40 @@ private:
     bool rtos_key(const SDL_KeyboardEvent& k);
     bool rtos_busy() const;
     std::string rtos_dump(bool cursor = false);
+    // Embedded tools (appemb.cpp, embcheck.hpp): a serial port's binary
+    // frames and send macros (.blit/serial.json, blit.serial.decoder); DWT's
+    // cycle count to the next stop; an STM32H7's DMA buffers checked against
+    // its RAMs, its data cache and its MPU regions; the clock tree; the GPIO
+    // pins at each stop; the udev rules and groups on Linux; CubeMX's USER
+    // CODE blocks (marked, an edit outside them warned of, a generation
+    // previewed); a linker script's outline, definitions and regions.
+    struct EmbUi;
+    std::shared_ptr<EmbUi> embui_;
+    EmbUi& emb();
     void flash_under_reset();       // "Flash the board, connecting under reset" (appflash.cpp)
+    void serial_frames_pick();      // "Decode the port's frames..."
+    void serial_frames_show();      // "Show the port's frames" (a table)
+    void serial_macro_pick();       // "Send a macro..."
+    bool serial_macro_key(const SDL_KeyboardEvent& k);  // a macro's key, in a serial tab
+    void serial_macro_send(Doc& d, const std::string& name);
+    void emb_tick();                // (Lua decoders given what came; macros sent every so often)
+    int emb_wait_ms();
+    void cycles_start();            // "Count cycles to the next stop (DWT)"
+    void cycles_stopped();          // (a board's stop: the count read)
+    void dma_check();               // "Check the DMA buffers, caches and MPU (STM32H7)"
+    void clock_tree_show();         // "Show the clock tree"
+    void gpio_show();               // "Show the GPIO pins"
+    void emb_stopped(bool stopped); // (a board's session stopped, or ended: the GPIO and clock tabs read again)
+    bool emb_key(const SDL_KeyboardEvent& k);
+    void perms_check();             // "Check the probe and serial port permissions"
+    u32 cubemx_gutter(const Doc& d, u64 line);  // a line in a USER CODE block of a generated file: its mark
+    void cubemx_edited(Doc& d, u64 start);      // (an edit: outside the blocks, warned of once)
+    void cubemx_preview();          // "Preview CubeMX's generation" (into a folder of its own, then compared)
+    bool ldscript_outline();        // a linker script's MEMORY regions and SECTIONS, as the outline
+    bool ldscript_definition();     // its symbol, region or section at the cursor: where it is defined
+    std::vector<std::string> ldscript_hover(u64 off);  // a region's origin, length and use (the newest map's): the hover's lines
+    void ldscript_completions(std::vector<CompletionItem>* out);  // its own names, and ld's keywords and functions, first in the list
+    std::string emb_dump(const std::string& what);
     // An STM32CubeMX project's pins and clocks (appioc.cpp).
     struct IocUi;
     std::shared_ptr<IocUi> iocui_;
@@ -2821,6 +2854,9 @@ private:
     void debug_live_add();   // "Watch live..."
     bool debug_live_key(const SDL_KeyboardEvent& k);
     std::string debug_live_dump();
+    void debug_live_plot();     // "Plot the live watch" (its scope: debugger.cpp)
+    void debug_live_trigger();  // "Set the live watch's trigger..."
+    std::string debug_live_scope_dump();
     bool debug_periph_hover(const std::string& periph, const std::string& reg, std::function<void(std::vector<std::string>)> then);
     void debug_fault_goto(u64 addr);
     std::string debug_fault_dump(bool report);  // (the tests: the Debug tab's line, or the report's lines)
@@ -2855,9 +2891,6 @@ private:
     void debug_disasm_open();
     void debug_log_open();  // "Show the debugger's log"
     void debug_waves_open();  // "Show the GPU's waves"
-    void debug_live_plot();     // "Plot the live watch" (its scope: debugger.cpp)
-    void debug_live_trigger();  // "Set the live watch's trigger..."
-    std::string debug_live_scope_dump();
     void debug_vregs_open();  // "Show the GPU's vector registers"
     void debug_lanevals_open();  // "Show a value in each GPU lane…"
     void debug_disp_open();   // "Show the GPU's dispatches"

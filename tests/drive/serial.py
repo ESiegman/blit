@@ -389,6 +389,67 @@ def test_a_log(t):
         dev.stop()
 
 
+def crc8(data):
+    c = 0
+    for b in data:
+        c ^= b
+        for _ in range(8):
+            c = ((c << 1) ^ 0x07) & 0xFF if c & 0x80 else (c << 1) & 0xFF
+    return c
+
+
+SERIAL_JSON = """{
+  "decoders": {
+    "telemetry": {"start": "AA 55", "fields": [{"name": "id", "type": "u8"}, {"name": "temp", "type": "i16le", "scale": 0.1}], "crc": "crc8"}
+  },
+  "macros": [
+    {"name": "status", "send": "AT\\r\\n", "key": "F2"},
+    {"name": "ping", "send": "hex: AA 01"},
+    {"name": "heartbeat", "send": "H", "every": 100}
+  ]
+}
+"""
+
+
+def test_frames_and_macros(t):
+    # .blit/serial.json's decoder: each frame found a dim line and a row
+    # (noise before one skipped, one with a wrong CRC marked); a Lua
+    # decoder's frames; the macros: by their key, from the list, and one
+    # sent every 100 ms until chosen again.
+    dev = setup(t)
+    t.write("proj/.blit/serial.json", SERIAL_JSON)
+    o = opened(dev)
+    body = bytes([3, 0xD7, 0])
+    good = "".join("\\x%02x" % b for b in [0xAA, 0x55] + list(body) + [crc8(body)])
+    bad = "".join("\\x%02x" % b for b in [0xAA, 0x55, 4, 0x10, 0, 0])
+    try:
+        got = run(t, dev, o + ";command:Decode the port's frames…;key:Return;fake:say noise" + good + bad + ";embwait:frames=telemetry 2;embdump:frames")
+        t.check("the frames, the second's CRC wrong", got, "emb: telemetry 2 | telemetry  id=3 temp=21.5 | telemetry  id=4 temp=1.6  (CRC wrong)")
+        got = run(t, dev, o + ";command:Decode the port's frames…;key:Return;fake:say " + good + ";embwait:frames=telemetry 1;termdump")
+        t.check("each a dim line after what brought it", got.split(" @")[0].split("|")[-1], "telemetry  id=3 temp=21.5")
+        init = t.path("init-kv.lua")
+        t.write(init, INIT + """blit.serial.decoder("kv", function(bytes)
+  local frames, used = {}, 0
+  for line, stop in bytes:gmatch("([^\\n]*)\\n()") do
+    local f = {}
+    for k, v in line:gmatch("(%w+)=(%S+)") do f[k] = v end
+    frames[#frames + 1] = f
+    used = stop - 1
+  end
+  return frames, used
+end)
+""")
+        got = run(t, dev, o + ";command:Decode the port's frames…;text:kv;key:Return;fake:say a=1 b=2\\nc=3\\nd=;embwait:frames=kv 2;fake:say 4\\n;embwait:frames=kv 3;embdump:frames", init=init)
+        t.check("a Lua decoder's frames (what it left given again with what comes)", got, "emb: kv 3 | kv  a=1 b=2 | kv  c=3 | kv  d=4")
+        run(t, dev, o + ";key:F2;command:Send a macro to the port…;text:ping;key:Return")
+        t.check("a macro by its key, and one from the list", dev.heard("A T \\r \\n 252 001"), "A T \\r \\n 252 001")
+        run(t, dev, o + ";command:Send a macro to the port…;text:heartbeat;key:Return", lambda: dev.heard("H H H"), "command:Send a macro to the port…;text:heartbeat;key:Return;termdump")
+        n = len(dev.heard().split())
+        t.check("one sent every 100 ms, until chosen again", "%s %s" % (n >= 3, dev.heard().split()[-1]), "True H")
+    finally:
+        dev.stop()
+
+
 # ---------------------------------------------------------------- a port on another machine
 
 

@@ -630,7 +630,7 @@ struct ScriptApi {
                                                                    {"tests", kTests},     {"panel", kPanel},     {"toolbar", kToolbar}, {"status", kStatus},
                                                                    {"menu", kMenu},       {"theme", kTheme},     {"plugin", kPlugin},   {"tree", kTree},       {"doc", kDoc},
                                                                    {"complete", kComplete}, {"hover", kHover},   {"layout", kLayout}, {"quickfix", kQuickfix},
-                                                                   {"secret", kSecret}};
+                                                                   {"secret", kSecret}, {"serial", kSerial}};
         for (const auto& [name, funcs] : tables) {
             lua_newtable(L);
             luaL_setfuncs(L, funcs, 0);
@@ -1888,6 +1888,35 @@ struct ScriptApi {
         if (have != list.end()) *have = std::move(m);
         else list.push_back(std::move(m));
         return 0;
+    }
+    // blit.serial.decoder(name, fn): a decoder of a serial port's bytes,
+    // chosen with "Decode the port's frames...": fn(bytes) is given what has
+    // come and not been used yet, and gives back its frames (a list: each a
+    // string, or a table of named values) and how many bytes it used.
+    static int serial_decoder(lua_State* L) {
+        if (!is_str(L, 1) || !lua_isfunction(L, 2)) return fail("blit.serial.decoder: a name and a function are wanted");
+        App::ScriptUi& s = ui(L);
+        const std::string name(str_at(L, 1));
+        lua_pushvalue(L, 2);
+        const int fn = luaL_ref(L, LUA_REGISTRYINDEX);
+        for (App::ScriptUi::SerialDecoder& d : s.serial_decoders)
+            if (d.name == name) {
+                s.unref(d.fn);
+                d.fn = fn, d.owner = owner(L);
+                return 0;
+            }
+        s.serial_decoders.push_back({name, fn, owner(L)});
+        return 0;
+    }
+    // blit.serial.decoders(): their names.
+    static int serial_decoders(lua_State* L) {
+        lua_newtable(L);
+        lua_Integer i = 0;
+        for (const App::ScriptUi::SerialDecoder& d : ui(L).serial_decoders) {
+            lua_pushlstring(L, d.name.data(), d.name.size());
+            lua_rawseti(L, -2, ++i);
+        }
+        return 1;
     }
     // blit.build.run([name]): the task of that name ("Build", or "CMake: Build"), or the one the Run button runs.
     static int build_run(lua_State* L) {
@@ -3352,6 +3381,7 @@ const luaL_Reg kFs[] = {{"list", api<ScriptApi::fs_list>},   {"exists", api<Scri
 const luaL_Reg kBuild[] = {{"add", api<ScriptApi::build_add>},           {"remove", api<ScriptApi::build_remove>}, {"systems", api<ScriptApi::build_list_systems>},
                            {"tasks", api<ScriptApi::build_list_tasks>},  {"run", api<ScriptApi::build_run>},       {"matcher", api<ScriptApi::build_matcher>},
                            {"compile_command", api<ScriptApi::build_compile_command>}, {nullptr, nullptr}};
+const luaL_Reg kSerial[] = {{"decoder", api<ScriptApi::serial_decoder>}, {"decoders", api<ScriptApi::serial_decoders>}, {nullptr, nullptr}};
 const luaL_Reg kTests[] = {{"add", api<ScriptApi::tests_add>}, {"remove", api<ScriptApi::tests_remove>}, {"runners", api<ScriptApi::tests_runners>}, {nullptr, nullptr}};
 const luaL_Reg kProject[] = {{"add", api<ScriptApi::project_add>}, {"remove", api<ScriptApi::project_remove>}, {nullptr, nullptr}};
 const luaL_Reg kPanel[] = {{"add", api<ScriptApi::panel_add>},         {"set", api<ScriptApi::panel_set>},           {"refresh", api<ScriptApi::panel_refresh>},
@@ -3501,7 +3531,8 @@ std::string lua_meta_text() {
     // The functions: blit.X, and the tables of them (blit.ui.X and the rest).
     out += "---@class blit\n---@field opt blit.opt The settings (Settings shows each, with what it does)\n---@field g table Your own values, kept while blit runs\n"
            "---@field gpu { engines: table<string, string[]>, insns: table<string, string> }\n";
-    const std::pair<const char*, const luaL_Reg*> tables[] = {{"ui", script::kUi}, {"fs", script::kFs}, {"build", script::kBuild}, {"project", script::kProject}, {"tests", script::kTests}};
+    const std::pair<const char*, const luaL_Reg*> tables[] = {{"ui", script::kUi}, {"fs", script::kFs}, {"build", script::kBuild}, {"project", script::kProject}, {"tests", script::kTests},
+                                                              {"serial", script::kSerial}};
     for (const auto& [name, funcs] : tables) out += std::string("---@field ") + name + " blit." + name + "\n";
     for (const luaL_Reg* r = script::kTop; r->name; ++r)
         if (r->name[0] != '_') out += std::string("---@field ") + r->name + " fun(...): any\n";

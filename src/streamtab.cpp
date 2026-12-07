@@ -8,6 +8,7 @@
 #include <ctime>
 #include <utility>
 
+#include "embcheck.hpp"
 #include "streamplot.hpp"
 #include "term.hpp"
 
@@ -193,6 +194,24 @@ void StreamTab::set_plot(std::shared_ptr<StreamPlot> plot) {
     if (!scan_) scan_line_.clear();
 }
 
+void StreamTab::set_frames(std::shared_ptr<StreamFrames> frames) {
+    std::lock_guard lock(scan_mu_);
+    frames_ = std::move(frames);
+}
+
+std::shared_ptr<StreamFrames> StreamTab::frames() {
+    std::lock_guard lock(scan_mu_);
+    return frames_;
+}
+
+StreamFrames::~StreamFrames() = default;
+
+void StreamTab::add_note(const std::string& text) {
+    std::lock_guard lock(mu_);
+    note(text, wall_ns());
+    poke();
+}
+
 std::shared_ptr<StreamPlot> StreamTab::plot() {
     std::lock_guard lock(scan_mu_);
     return plot_;
@@ -214,6 +233,22 @@ std::string StreamTab::take(const char* p, size_t n, u64 ns) {
     {
         std::lock_guard lock(scan_mu_);
         if (scan_ || plot_) scan_lines(p, n, ns);
+        // (Its frames: each found a dim line after this piece of what came.)
+        if (frames_) {
+            std::lock_guard f(frames_->mu);
+            if (frames_->decoder) {
+                std::vector<FrameRow> rows;
+                frames_->decoder->feed(std::string_view(p, n), ns, &rows);
+                for (FrameRow& r : rows) {
+                    notes_.emplace_back(n, frame_row_words(frames_->name, r));
+                    frames_->rows.push_back(std::move(r));
+                    ++frames_->total;
+                }
+                if (frames_->rows.size() > StreamFrames::kKept) frames_->rows.erase(frames_->rows.begin(), frames_->rows.begin() + static_cast<std::ptrdiff_t>(frames_->rows.size() - StreamFrames::kKept));
+            } else if (frames_->pending.size() < (4u << 20)) {
+                frames_->pending.append(p, n);
+            }
+        }
     }
     std::lock_guard lock(mu_);
     keep(p, n, ns);
