@@ -171,6 +171,9 @@ def test_instruction_docs(t):
     t.check("K with no samples: what it does", got[-1].startswith("blit: s_load_b64: A scalar memory load"), True)
     got = once(t, "workdir:%s;open:%s;command:Show the assembly beside the file;isadump;key:cmd+alt+Right;vim:gg;isanote" % (t.dir, t.path("kernels.hip")))
     t.check("a kernel's heading has none", got[-1], "none")
+    t.init(INIT + 'blit.gpu.insns.s_load = "Our arguments, read once."\n')
+    got = once(t, "workdir:%s;open:%s;command:Show the assembly beside the file;isadump;key:cmd+alt+Right;vim:gg;vim:j;isanote" % (t.dir, t.path("kernels.hip")))
+    t.check("init.lua's own words (blit.gpu.insns) before blit's", got[-1], "Our arguments, read once.")
 
 
 def test_isa_compared(t):

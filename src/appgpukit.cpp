@@ -512,16 +512,17 @@ void App::isa_compare_kernels() {
 
 // The note beside an ISA tab's cursor line: what its instruction does.
 std::string App::isa_insn_note(const std::string& line) {
-    const std::string m = mnemonic_of(line);
-    if (m.empty()) return {};
-    const std::string doc = insn_doc(m);
+    const std::string doc = isa_insn_doc(line, nullptr);
     return doc.empty() ? std::string() : first_sentence(doc);
 }
 
+// What an instruction does: init.lua's words for it (blit.gpu.insns), else blit's.
 std::string App::isa_insn_doc(const std::string& line, std::string* mnemonic) {
     const std::string m = mnemonic_of(line);
     if (mnemonic) *mnemonic = m;
-    return m.empty() ? std::string() : insn_doc(m);
+    if (m.empty()) return {};
+    if (std::string own = script_gpu_insn(m); !own.empty()) return own;
+    return insn_doc(m);
 }
 
 // ---------------------------------------------------------------- hipify and the porting lint

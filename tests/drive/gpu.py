@@ -395,3 +395,12 @@ def test_a_parameter_sweep(t):
     csv = open(done[0].split(" ", 2)[2]).read().splitlines()
     t.check("its table: the parameters, the time, the number read, the status", [l.split(",")[0:2] + l.split(",")[3:] for l in csv], [["N", "M", "metric", "status"], ["1", "x", "11", "0"], ["2", "x", "22", "0"], ["3", "x", "33", "0"]])
     t.check("kept in .blit/sweeps and opened", done[0].split(" ", 2)[2].startswith(p + "/.blit/sweeps/sweep-") and "Sweep" in got[-1], True)
+
+
+def test_a_value_in_each_lane(t):
+    # "Show a value in each GPU lane…"'s grid: a lane a line, the values
+    # that differ from most lanes' marked, the lanes not active with none.
+    b = tool(t)
+    t.write("lanes.txt", "0 A [0,0,0] $1 = 5|$2 = 1.5\n1 A [1,0,0] $3 = 5|$4 = 2.5\n2 I [2,0,0] \n3 A [3,0,0] $5 = 7|$6 = 1.5\n")
+    t.check("gdb's $N = taken off; the odd ones out marked (<>); an inactive lane's -", run_tool(b, "lanegrid", "i; x[(i; j)]", t.path("lanes.txt")),
+            "lane  work-item  i     x[(i; j)]\n0     [0,0,0]    5     1.5\n1     [1,0,0]    5     2.5 <2.5>\n2     [2,0,0]    -     -\n3     [3,0,0]    7     1.5 <7>\n")
