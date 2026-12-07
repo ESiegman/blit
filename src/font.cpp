@@ -595,7 +595,9 @@ bool Font::init(const FontSpec& spec, std::string* err, std::string* warnings) {
     shift_ = 6;
     while (shift_ > 4 && (cell_w_ << shift_) > 4096) --shift_;
     cols_ = 1u << shift_;
-    const u32 rows = std::min<u32>(8192u >> shift_, static_cast<u32>(16384 / cell_h_));
+    u32 rows = std::min<u32>(8192u >> shift_, static_cast<u32>(16384 / cell_h_));
+    if (spec.max_slots) rows = std::max<u32>(std::min(rows, spec.max_slots >> shift_), 4);  // (a zoomed split's: a smaller page)
+    colour_ok_ = spec.colour;
     atlas_w_ = static_cast<int>(cols_) * cell_w_;
     atlas_h_ = static_cast<int>(rows) * cell_h_;
     slots_ = std::min(cols_ * rows, kPict - 1);
@@ -979,10 +981,10 @@ u32 Font::lookup(u32 cp) {
     // aeroplane) is text unless only a colour font has it.
     const bool colour_first = width > 0 && cp >= 0x1F000 && cp_pictographic(cp);
     std::vector<u8> rgba;
-    bool colour = colour_first && colour_pixels(cp, cell_w_ * static_cast<int>(width), cell_h_, &rgba);
+    bool colour = colour_ok_ && colour_first && colour_pixels(cp, cell_w_ * static_cast<int>(width), cell_h_, &rgba);
     u32 gi = 0;
     FT_Face f = colour ? nullptr : face_for(cp, &gi);
-    if (!colour && !f && width && !colour_first && cp_pictographic(cp)) colour = colour_pixels(cp, cell_w_ * static_cast<int>(width), cell_h_, &rgba);
+    if (colour_ok_ && !colour && !f && width && !colour_first && cp_pictographic(cp)) colour = colour_pixels(cp, cell_w_ * static_cast<int>(width), cell_h_, &rgba);
     // A character of no width still gets a cell's slot, for where it is
     // shown on its own; in the text it is drawn over the cell before it.
     const u32 slot = colour ? alloc_colour(width) : alloc_slots(std::max(width, 1u));
@@ -1026,6 +1028,7 @@ u32 Font::sequence_glyph(const u32* cps, size_t n) {
     std::u32string key(reinterpret_cast<const char32_t*>(cps), n);
     if (const auto it = sequences_.find(key); it != sequences_.end()) return it->second;
     u32 out = 0;
+    if (!colour_ok_) return sequences_[key] = 0;
     Colour c;
     c.cells = 2;
     c.w = cell_w_ * 2;
@@ -1289,6 +1292,41 @@ u32 Font::icon(u32 id) {
     map_[h] = {key, slot};
     ++map_used_;
     return slot;
+}
+
+u32 Font::icon_at(u32 slot, bool* right) const {
+    const u32 mask = static_cast<u32>(map_.size()) - 1;
+    for (u32 id = 0; id < kIconCount; ++id) {
+        const u32 key = 0x7F000000u | id;
+        for (u32 h = hash_u32(key) & mask; map_[h].key != kEmpty; h = (h + 1) & mask)
+            if (map_[h].key == key) {
+                if (map_[h].slot == slot || map_[h].slot + 1 == slot) {
+                    *right = map_[h].slot != slot;
+                    return id;
+                }
+                break;
+            }
+    }
+    return kIconCount;
+}
+
+u32 Font::translate(const Font& from, u32 cell) {
+    const u32 slot = cell & 0xFFFF, rest = cell & ~0xFFFFu;
+    if (slot < 128 || slot == kTofu || &from == this) return cell;  // (ASCII: its own slot in every font)
+    if (slot < kAsciiSlots && from.first_slot_ >= kAsciiSlots) {  // (a style's ASCII block)
+        const u32 style = slot >> kStyleShift;
+        return rest | (has_style(style) ? slot : (slot & 127));
+    }
+    const u32 c = from.slot_char(slot);
+    if (!c) {  // (an icon of blit's own: this font's drawing of it)
+        bool right = false;
+        const u32 id = from.icon_at(slot, &right);
+        if (id == kIconCount) return rest;
+        return rest | (icon(id) + (right ? 1 : 0));
+    }
+    const u32 cp = c & 0x1FFFFF, style = (c >> 21) & (kStyles - 1);
+    const u32 g = glyph(cp, style) & 0x1FFF;
+    return rest | ((c & kRightHalf) ? g + 1 : g);
 }
 
 // Icons are solid shapes with pieces cut out, described as "is this point

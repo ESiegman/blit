@@ -72,6 +72,14 @@ struct Popup {
     bool ui = false;
     const u16* code_from = nullptr;
     u32 code_inks = 0x3FFFEu;  // (the syntax colours, 1 to 17)
+    // Drawn in another font than the frame's, at its cell size: one with a
+    // page of the atlas (Renderer::set_pages), a split zoomed to another
+    // size (its line numbers). Its cells are made in the frame's font all
+    // the same, and are put in this one's (Font::translate), unless
+    // own_cells says they were made in it (a zoomed split's sticky lines,
+    // filled as its text is). Null: the frame's.
+    Font* font = nullptr;
+    bool own_cells = false;
 };
 
 // One text view: the visible part of a document, in a rectangle of the
@@ -95,6 +103,12 @@ struct TextView {
     // Kept by the view's owner from frame to frame; null: the renderer's own.
     AnchorCache* anchors = nullptr;
     GuideCache* guides = nullptr;
+    // The font its text is drawn in, when it is not the frame's: one with a
+    // page of the atlas (Renderer::set_pages), for a split zoomed to another
+    // size. The grid, the origin and the rectangles above are in its cells.
+    // Its notes and inserts are cells of the frame's font, put in this
+    // one's as they are laid in.
+    Font* font = nullptr;
 };
 
 // (Sixteen splits: each has a tab bar and line numbers among the popups,
@@ -162,7 +176,19 @@ public:
     // win may be null for offscreen-only use (benchmarks, screenshots).
     // frames_in_flight: how many frames may be under way at once (0: 2).
     bool init(SDL_Window* win, int frames_in_flight, bool debug, std::string* err);
-    bool set_font(const Font& font, std::string* err);
+    // The frame's font: the atlas is its alone (any pages go: set them
+    // again).
+    bool set_font(Font& font, std::string* err);
+    // Fonts beside the frame's that views and boxes may be drawn in (the
+    // sizes zoomed splits have: TextView::font): each a page of the atlas,
+    // below the frame font's glyphs, in the one texture, its slots moved
+    // past the rows above it (the shader takes a view's cell size and
+    // slots per row from its uniforms, so it needs nothing else). None: the
+    // atlas is the frame font's as it always was, and a frame does no more
+    // than it did. False if they do not fit (the texture's height, a cell's
+    // 16 bits of slot): nothing changes then.
+    bool set_pages(std::span<Font* const> fonts, std::string* err);
+    bool has_page(const Font* f) const;
     bool set_present_mode(int mode);   // false if the GPU has no such mode
     // How many images of the window may be under way (2 or 3; see gpu.h).
     void set_images(int n);
@@ -221,6 +247,24 @@ private:
     bool view_colour_[kMaxViews] = {};  // (each view: colour glyphs on show, so the shader that draws them)
     void find_emoji(Font& font, const FrameDesc& fd, const u32* cells, const u32* view_base, const u32* row_base);
     std::vector<u32> insert_starts_;  // (a view scrolled sideways past inlay hints: where each row starts, see render.cpp)
+    // The atlas's pages (set_pages): each font's first row in the texture
+    // and what is added to its slots; and, while there are any, the whole
+    // texture's pixels, the frame font's and each page's rows copied in.
+    struct Page {
+        Font* font = nullptr;
+        int y0 = 0;
+        u32 add = 0;
+    };
+    Font* base_ = nullptr;
+    std::vector<Page> pages_;
+    std::vector<u8> atlas_;
+    int atlas_w_ = 0, atlas_h_ = 0;
+    bool drawing_ = false;  // (in draw(): the pages stay as they are until it is done)
+    const Page* page_of(const Font* f) const;
+    void upload_pages(bool all, bool* changed);
+    std::vector<GridNote> notes_tr_, inserts_tr_;  // (a zoomed view's notes, put in its font)
+    std::vector<u32> note_cells_tr_;
+    void translate_notes(const Font& from, Font& to, GridSpec& g);
     int keep_view_ = -1;
     std::vector<u32> kept_;
     u32 kept_cols_ = 0;

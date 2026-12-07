@@ -358,12 +358,131 @@ void Renderer::image_drop(u32 id) {
     if (gpu_ && id) blit_gpu_image_drop(gpu_, id);
 }
 
-bool Renderer::set_font(const Font& font, std::string* err) {
+bool Renderer::set_font(Font& font, std::string* err) {
     if (!blit_gpu_set_atlas(gpu_, font.atlas_w(), font.atlas_h()) || !blit_gpu_set_colours(gpu_, font.atlas_w(), font.colour_h())) {
         if (err) *err = "atlas texture creation failed";
         return false;
     }
+    base_ = &font;
+    pages_.clear();
+    atlas_ = {};
+    atlas_w_ = font.atlas_w(), atlas_h_ = font.atlas_h();
     return true;
+}
+
+// ---------------------------------------------------------------- the atlas's pages
+
+// A view drawn in a page's font: the cells of its notes and inserts (made
+// in the frame's font, as everything laid over the text is) put in that
+// font, in copies the spec points at for this frame.
+void Renderer::translate_notes(const Font& from, Font& to, GridSpec& g) {
+    size_t n = 0;
+    for (const GridNote& x : g.notes) n += x.count;
+    for (const GridNote& x : g.inserts) n += x.count;
+    if (!n) return;
+    note_cells_tr_.resize(n);
+    size_t at = 0;
+    auto copy = [&](std::span<const GridNote> in, std::vector<GridNote>& out) {
+        out.assign(in.begin(), in.end());
+        for (GridNote& x : out) {
+            u32* c = note_cells_tr_.data() + at;
+            for (u32 k = 0; k < x.count; ++k) c[k] = to.translate(from, x.cells[k]);
+            x.cells = c;
+            at += x.count;
+        }
+        return std::span<const GridNote>(out);
+    };
+    if (!g.notes.empty()) g.notes = copy(g.notes, notes_tr_);
+    if (!g.inserts.empty()) g.inserts = copy(g.inserts, inserts_tr_);
+}
+
+namespace {
+constexpr int kMaxAtlas = 16384;  // (rows of the texture: what every GPU blit runs on has)
+}
+
+const Renderer::Page* Renderer::page_of(const Font* f) const {
+    for (const Page& p : pages_)
+        if (p.font == f) return &p;
+    return nullptr;
+}
+
+bool Renderer::has_page(const Font* f) const { return f == base_ || page_of(f); }
+
+// Each font's page starts on a row of its own cells (so that its slots,
+// moved by whole rows, land on it), under the frame font's glyphs and the
+// pages before it; the texture is as wide as the widest.
+bool Renderer::set_pages(std::span<Font* const> fonts, std::string* err) {
+    if (!gpu_ || !base_) return false;
+    if (drawing_) {  // (a script's call from inside a frame's layout: the frame has the pages it began with)
+        if (err) *err = "not while a frame is being made";
+        return false;
+    }
+    std::vector<Page> next;
+    int w = base_->atlas_w(), y = base_->atlas_h();
+    for (Font* f : fonts) {
+        if (!f || f == base_ || std::ranges::any_of(next, [&](const Page& p) { return p.font == f; })) continue;
+        const int ch = f->cell_h();
+        y = (y + ch - 1) / ch * ch;
+        const u32 add = static_cast<u32>(y / ch) << f->atlas_shift();
+        const u32 end = add + (static_cast<u32>(f->atlas_h() / ch) << f->atlas_shift());  // (one past its last slot, moved)
+        if (y + f->atlas_h() > kMaxAtlas || end > 0x10000) {
+            if (err) *err = "the glyph atlas has no room for another text size";
+            return false;
+        }
+        next.push_back({f, y, add});
+        y += f->atlas_h();
+        w = std::max(w, f->atlas_w());
+    }
+    const bool same = next.size() == pages_.size() &&
+                      std::equal(next.begin(), next.end(), pages_.begin(), [](const Page& a, const Page& b) { return a.font == b.font && a.y0 == b.y0; });
+    if (same) return true;
+    if (next.empty()) {  // (the frame font's alone again: as set_font left it, with the glyphs it has)
+        if (!blit_gpu_set_atlas(gpu_, base_->atlas_w(), base_->atlas_h())) {
+            if (err) *err = "atlas texture creation failed";
+            return false;
+        }
+        pages_.clear();
+        atlas_ = {};
+        atlas_w_ = base_->atlas_w(), atlas_h_ = base_->atlas_h();
+        int y0, y1;
+        base_->take_dirty(&y0, &y1);
+        blit_gpu_atlas_rows(gpu_, base_->pixels(), 0, atlas_h_);
+        return true;
+    }
+    if (!blit_gpu_set_atlas(gpu_, w, y)) {
+        if (err) *err = "atlas texture creation failed";
+        blit_gpu_set_atlas(gpu_, atlas_w_, atlas_h_);  // (as it was; its rows sent again below)
+        upload_pages(true, nullptr);
+        return false;
+    }
+    pages_ = std::move(next);
+    atlas_w_ = w, atlas_h_ = y;
+    atlas_.assign(static_cast<size_t>(w) * static_cast<size_t>(y), 0);
+    upload_pages(true, nullptr);
+    return true;
+}
+
+// The rows of the frame font's glyphs and of each page's that changed (all
+// of them: every row), copied into the texture's pixels and sent.
+void Renderer::upload_pages(bool all, bool* changed) {
+    if (pages_.empty()) {
+        if (all && base_) blit_gpu_atlas_rows(gpu_, base_->pixels(), 0, base_->atlas_h());
+        return;
+    }
+    int lo = atlas_h_, hi = 0;
+    auto copy = [&](Font& f, int at) {
+        int y0 = 0, y1 = 0;
+        const bool dirty = f.take_dirty(&y0, &y1);
+        if (all) y0 = 0, y1 = f.atlas_h();
+        else if (!dirty) return;
+        const size_t fw = static_cast<size_t>(f.atlas_w()), tw = static_cast<size_t>(atlas_w_);
+        for (int r = y0; r < y1; ++r) std::memcpy(atlas_.data() + static_cast<size_t>(at + r) * tw, f.pixels() + static_cast<size_t>(r) * fw, fw);
+        lo = std::min(lo, at + y0), hi = std::max(hi, at + y1);
+    };
+    copy(*base_, 0);
+    for (const Page& p : pages_) copy(*p.font, p.y0);
+    if (hi > lo) blit_gpu_atlas_rows(gpu_, atlas_.data(), lo, hi);
+    if (changed) *changed = hi > lo;
 }
 
 bool Renderer::set_offscreen(int w, int h) {
@@ -427,7 +546,7 @@ void Renderer::find_emoji(Font& font, const FrameDesc& fd, const u32* cells, con
     };
     for (u32 i = 0; i < fd.view_count; ++i) {
         const TextView& v = fd.views[i];
-        if (!v.buf || !v.grid.cols) continue;
+        if (!v.buf || !v.grid.cols || (v.font && page_of(v.font))) continue;  // (a page's font has no colour glyphs)
         const int clip[4] = {v.x, v.y, v.x + v.w, v.y + v.h};
         const size_t before = emoji_.size();
         for (u32 r = 0; r < v.grid.rows; ++r)
@@ -438,7 +557,7 @@ void Renderer::find_emoji(Font& font, const FrameDesc& fd, const u32* cells, con
     }
     for (u32 i = 0; i < fd.popup_count; ++i) {
         const Popup& p = fd.popups[i];
-        if (!p.cells || p.opacity <= 0) continue;
+        if (!p.cells || p.opacity <= 0 || (p.font && page_of(p.font))) continue;
         const int clip[4] = {p.x, p.y, p.x + p.w, p.y + p.h};
         for (u32 r = 0; r < p.rows; ++r) {
             const u32* cells_row = p.cells + static_cast<size_t>(r) * p.cols;
@@ -453,6 +572,11 @@ void Renderer::find_emoji(Font& font, const FrameDesc& fd, const u32* cells, con
 Renderer::Result Renderer::draw(Font& font, LayoutFn layout, FrameStats* stats) {
     const u64 t0 = now_ns();
     if (!gpu_) return kFailed;
+    struct Drawing {
+        bool& on;
+        explicit Drawing(bool& b) : on(b) { on = true; }
+        ~Drawing() { on = false; }
+    } drawing(drawing_);
     // The memory of a frame, and the image of the window to draw into
     // (waited for here, before the layout, so that what is drawn is as
     // fresh as it can be), unless acquire() has waited for them already.
@@ -483,8 +607,20 @@ Renderer::Result Renderer::draw(Font& font, LayoutFn layout, FrameStats* stats) 
     u32 view_base[kMaxViews] = {};  // where each view's cells start in the buffer
     u32 row_base[kMaxViews] = {};   // and its rows in pict_rows_
     u64 fill_ns = 0, layout_ns = 0;
+    // (Each font with a page of the atlas likewise: a zoomed split's.)
+    u32 page_gens[16] = {};
+    const size_t paged = std::min<size_t>(pages_.size(), std::size(page_gens));
+    auto pages_moved = [&] {
+        for (size_t k = 0; k < paged; ++k)
+            if (pages_[k].font->generation() != page_gens[k]) return true;
+        return false;
+    };
     for (int attempt = 0; attempt < 2; ++attempt) {
         if (attempt > 0) font.hold_atlas(true);
+        for (size_t k = 0; k < paged; ++k) {
+            if (attempt > 0) pages_[k].font->hold_atlas(true);
+            page_gens[k] = pages_[k].font->generation();
+        }
         const u32 gen = font.generation();
         if (attempt > 0) fd = FrameDesc{};  // (made fresh just above the first time)
         const u64 l0 = now_ns();
@@ -510,6 +646,8 @@ Renderer::Result Renderer::draw(Font& font, LayoutFn layout, FrameStats* stats) 
         for (u32 i = 0; i < fd.view_count; ++i) {
             const TextView& v = fd.views[i];
             if (!v.buf || !v.grid.cols || !v.grid.rows) continue;
+            // (A zoomed split's view: its own font, if it has its page.)
+            Font& vf = v.font && page_of(v.font) ? *v.font : font;
             u32* const view_cells = cells + view_base[i];
             // (Rows left empty above the first line, while the view is pulled
             // down past the top, are no part of the text: it starts under them.)
@@ -520,16 +658,17 @@ Renderer::Result Renderer::draw(Font& font, LayoutFn layout, FrameStats* stats) 
             text.pict_rows = pict_rows_.data() + row_base[i] + blank;
             if (!text.inserts.empty() && text.first_col > 0 && !text.row_cols && insert_starts(text, insert_starts_)) text.row_cols = insert_starts_.data();
             std::memset(view_cells, 0, static_cast<size_t>(blank) * text.cols * sizeof(u32));
-            fill_grid(*v.buf, font, text, text_cells, v.anchors ? v.anchors : &anchors_);
+            if (&vf != &font) translate_notes(font, vf, text);
+            fill_grid(*v.buf, vf, text, text_cells, v.anchors ? v.anchors : &anchors_);
             if (text.guide_step) guide_grid(*v.buf, text, text_cells, v.guides ? *v.guides : guides_);
-            if (text.whitespace) whitespace_grid(*v.buf, font, text, text_cells);
+            if (text.whitespace) whitespace_grid(*v.buf, vf, text, text_cells);
             if (!text.decos.empty() || !text.notes.empty()) decorate_grid(text, text_cells);
             if (!text.inserts.empty()) insert_notes(text, text_cells);
             if (v.sel_radius > 0) round_selection(text, text_cells);
             // Flag the cells under the cursor, the scroll thumb and a tint (see the shader).
             auto mark = [&](const float* r) {
                 if (r[2] <= r[0] || r[3] <= r[1] || r[2] <= 0 || r[3] <= 0) return;
-                const float cw = static_cast<float>(font.cell_w()), ch = static_cast<float>(font.cell_h());
+                const float cw = static_cast<float>(vf.cell_w()), ch = static_cast<float>(vf.cell_h());
                 // Rectangles are in window pixels; the grid starts at the view's corner.
                 const float left = static_cast<float>(v.x), top = static_cast<float>(v.y);
                 if (r[2] <= left || r[3] <= top) return;
@@ -554,26 +693,53 @@ Renderer::Result Renderer::draw(Font& font, LayoutFn layout, FrameStats* stats) 
         u32 at = text_total;
         for (u32 i = 0; i < fd.popup_count; ++i) {
             const u32 n = fd.popups[i].cols * fd.popups[i].rows;
-            std::memcpy(cells + at, fd.popups[i].cells, static_cast<size_t>(n) * sizeof(u32));
+            if (Font* pf = fd.popups[i].font; pf && pf != &font && !fd.popups[i].own_cells && page_of(pf)) [[unlikely]] {  // (a zoomed split's line numbers: in its font)
+                for (u32 k = 0; k < n; ++k) cells[at + k] = pf->translate(font, fd.popups[i].cells[k]);
+            } else {
+                std::memcpy(cells + at, fd.popups[i].cells, static_cast<size_t>(n) * sizeof(u32));
+            }
             if (fd.popups[i].pill > 0) mark_runs(cells + at, fd.popups[i].cols, fd.popups[i].rows);
             at += n;
         }
-        if (font.generation() == gen) break;
+        if (font.generation() == gen && !pages_moved()) break;
     }
     font.hold_atlas(false);
+    for (size_t k = 0; k < paged; ++k) pages_[k].font->hold_atlas(false);
     find_emoji(font, fd, cells, view_base, row_base);
     if (keep_view_ >= 0 && static_cast<u32>(keep_view_) < fd.view_count) [[unlikely]] {  // (the tests')
         const GridSpec& g = fd.views[keep_view_].grid;
         kept_.assign(cells + view_base[keep_view_], cells + view_base[keep_view_] + static_cast<size_t>(g.cols) * g.rows);
         kept_cols_ = g.cols;
     }
+    // The cells of views and boxes in a font with a page: their slots moved
+    // onto it (blank ones left as they are, which the shader passes over).
+    if (!pages_.empty()) [[unlikely]] {
+        auto move = [](u32* c, size_t n, u32 add) {
+            for (size_t k = 0; k < n; ++k)
+                if ((c[k] & 0xFFFFu) > 32u) c[k] += add;
+        };
+        for (u32 i = 0; i < fd.view_count; ++i)
+            if (const Page* pg = fd.views[i].font ? page_of(fd.views[i].font) : nullptr)
+                move(cells + view_base[i], static_cast<size_t>(fd.views[i].grid.cols) * fd.views[i].grid.rows, pg->add);
+        u32 at = text_total;
+        for (u32 i = 0; i < fd.popup_count; ++i) {
+            const u32 n = fd.popups[i].cols * fd.popups[i].rows;
+            if (const Page* pg = fd.popups[i].font ? page_of(fd.popups[i].font) : nullptr) move(cells + at, n, pg->add);
+            at += n;
+        }
+    }
     const u64 t2 = now_ns();
 
     // The cells are where the GPU reads them already. Glyphs drawn into the
     // atlas since the last frame go with this one.
     int y0, y1;
-    const bool atlas_changed = font.take_dirty(&y0, &y1);
-    if (atlas_changed) blit_gpu_atlas_rows(gpu_, font.pixels(), y0, y1);
+    bool atlas_changed = false;
+    if (pages_.empty()) {
+        atlas_changed = font.take_dirty(&y0, &y1);
+        if (atlas_changed) blit_gpu_atlas_rows(gpu_, font.pixels(), y0, y1);
+    } else {
+        upload_pages(false, &atlas_changed);
+    }
     if (font.take_colour_dirty(&y0, &y1)) blit_gpu_colour_rows(gpu_, font.colour_atlas(), y0, y1);  // (a new emoji: rare)
     const u64 t3 = now_ns();
 
@@ -585,16 +751,24 @@ Renderer::Result Renderer::draw(Font& font, LayoutFn layout, FrameStats* stats) 
     std::memcpy(u.thumb_color, fd.theme.thumb, sizeof u.thumb_color);
     std::memcpy(u.palette, fd.theme.palette, sizeof u.palette);
     std::memcpy(u.tint_color, fd.theme.tint, sizeof u.tint_color);
-    u.cell[0] = static_cast<float>(font.cell_w());
-    u.cell[1] = static_cast<float>(font.cell_h());
-    u.inv_cell[0] = 1.0f / u.cell[0];
-    u.inv_cell[1] = 1.0f / u.cell[1];
-    u.inv_atlas[0] = 1.0f / static_cast<float>(font.atlas_w());
-    u.inv_atlas[1] = 1.0f / static_cast<float>(font.atlas_h());
-    u.atlas_shift = font.atlas_shift();
+    // A view's or a box's cell, and its font's slots per row: the frame
+    // font's, or that of the font whose page it is drawn from (which has no
+    // colour glyphs: no slot of it is taken for one).
+    const bool paged_atlas = !pages_.empty();
+    auto metrics = [&](Uniforms& b, const Font* f) {
+        const Font& m = f && page_of(f) ? *f : font;
+        b.cell[0] = static_cast<float>(m.cell_w());
+        b.cell[1] = static_cast<float>(m.cell_h());
+        b.inv_cell[0] = 1.0f / b.cell[0];
+        b.inv_cell[1] = 1.0f / b.cell[1];
+        b.atlas_shift = m.atlas_shift();
+        b.colour_at[0] = &m == &font ? font.colour_base() : 0x10000u;
+    };
+    metrics(u, nullptr);
+    u.inv_atlas[0] = 1.0f / static_cast<float>(paged_atlas ? atlas_w_ : font.atlas_w());
+    u.inv_atlas[1] = 1.0f / static_cast<float>(paged_atlas ? atlas_h_ : font.atlas_h());
     u.colour_inv[0] = 1.0f / static_cast<float>(font.atlas_w());
     u.colour_inv[1] = 1.0f / static_cast<float>(std::max(1, font.colour_h()));
-    u.colour_at[0] = font.colour_base();
     u.colour_at[1] = font.colour_row0();
     u.guide[0] = fd.guide_px;
     std::memcpy(u.squiggle, fd.squiggle, sizeof u.squiggle);
@@ -680,9 +854,11 @@ Renderer::Result Renderer::draw(Font& font, LayoutFn layout, FrameStats* stats) 
         u.cols = v.grid.cols;
         u.rows = v.grid.rows;
         u.cell_base = view_base[i];
+        if (paged_atlas) metrics(u, v.font);
         push(u);
         draw_in(left, top, right, bottom);
     }
+    if (paged_atlas) metrics(u, nullptr);
     // Each popup is the same triangle again, cut down to the popup's box,
     // with its own cells and colours, through the popup shader.
     // A plain one is written straight, as before. One with round corners
@@ -743,6 +919,7 @@ Renderer::Result Renderer::draw(Font& font, LayoutFn layout, FrameStats* stats) 
             pu.frame_rect[3] = static_cast<float>(p.y + p.h);
             std::memcpy(pu.border, fd.theme.popup_border, sizeof(float) * 3);
             pu.border[3] = p.border_px;
+            if (paged_atlas && p.font) metrics(pu, p.font);
             auto draw = draw_in;
             if (laid_over) {
                 bind(BLIT_PIPE_POPUP_BLEND);
@@ -760,7 +937,7 @@ Renderer::Result Renderer::draw(Font& font, LayoutFn layout, FrameStats* stats) 
                 lit_rows_.assign(p.rows, 0);
                 for (u32 r = 0; r < p.rows; ++r)
                     for (u32 c = 0; c < p.cols && !lit_rows_[r]; ++c) lit_rows_[r] = (box[static_cast<size_t>(r) * p.cols + c] & (kCellSelected | kCellHover)) != 0;
-                const int ch = font.cell_h();
+                const int ch = static_cast<int>(pu.cell[1]);
                 for (u32 r = 0; r < p.rows;) {
                     u32 e = r + 1;
                     while (e < p.rows && lit_rows_[e] == lit_rows_[r]) ++e;
