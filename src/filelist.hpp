@@ -56,7 +56,9 @@ struct FileListIo {
     std::function<bool(const std::string& path, bool dir)> exists;
     std::function<std::string(const std::string& name)> env;
 };
-FileList filelist_read(const std::string& path, const FileListIo& io);
+// `run_dir`: the folder the tool runs in, which its paths and -f's are from
+// ("": the list's own folder).
+FileList filelist_read(const std::string& path, const FileListIo& io, const std::string& run_dir = {});
 
 // The words of a list's text with where each starts (for gf and the
 // problems): $VAR expanded, comments gone.

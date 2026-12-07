@@ -153,10 +153,10 @@ std::vector<FileListWord> filelist_words(std::string_view text, const std::funct
     return out;
 }
 
-FileList filelist_read(const std::string& path, const FileListIo& io) {
+FileList filelist_read(const std::string& path, const FileListIo& io, const std::string& run_dir) {
     FileList fl;
     std::set<std::string> reading;  // (the lists being read now: one that includes itself is a problem)
-    const std::string top_dir = folder_of(normal(path));
+    const std::string top_dir = run_dir.empty() ? folder_of(normal(path)) : normal(run_dir);
     std::function<void(const std::string&, const std::string&, const FileListProblem*)> one = [&](const std::string& list, const std::string& base, const FileListProblem* from) {
         std::string text;
         if (!io.read || !io.read(list, &text)) {
