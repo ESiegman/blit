@@ -1239,7 +1239,8 @@ class Matlab:
             self.run_code(code)
         except MatlabError as e:
             if not caught:
-                out("%s\n" % e.message)
+                where = "Error using %s (line %d)\n" % e.where if e.where and e.where[0] != "base" else ""
+                out("%s%s\n" % (where, e.message))
                 raise Quit()  # (stopped at it and quit, or not: MATLAB is back at >> either way)
             status = 1
             where = "Error using %s (line %d)\n" % e.where if e.where and e.where[0] != "base" else ""

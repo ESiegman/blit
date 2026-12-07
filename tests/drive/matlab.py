@@ -309,19 +309,37 @@ def test_run_configuration(t):
 
 
 def test_debugged_by_matlab(t):
-    # F5 on a MATLAB run configuration: MATLAB's own debugger, not a native
-    # one's on its launcher: MATLAB at its prompt in a terminal, the
-    # breakpoints in .m files set by dbstop (a condition with its own),
-    # then the statement.
+    # F5 on a MATLAB run configuration: MATLAB's own debugger in the Debug
+    # tab, through blit's adapter (blit --matlab-dap) and a MATLAB of its
+    # own at its prompt: the breakpoints in .m files set by dbstop, the
+    # exceptions chosen by dbstop if (errors by default), then the
+    # statement. Stopped: dbstack's frames, the frame's workspace (another
+    # frame's after dbup), dbstep, and dbcont to the error it stops at; the
+    # run's end once it is back at >>.
     setup(t)
     P = project(t)
-    t.write("p/.blit/run.json", '{ "configurations": [ { "name": "solve it", "matlab": "main;" } ] }\n')
-    got = run(t, "workdir:%s;frame;buildsettle;open:%s/solve.m;break:3;breakif:2;text:x > 1;key:Return;key:Return;key:Return;debugpanel;frame;debugrows:Configuration:2;debugrows:Statement:2;command:Start or continue debugging;wait:500;frame" % (P, P), n=3)
-    t.check("the Debug tab: MATLAB's debugger, and what is said", got,
-            "Configuration | solve it (run.json) · MATLAB's, in a terminal ;; Statement | main; ;; MATLAB debugs solve it in its terminal, stopping at 2 breakpoints: at K>>, dbstep, dbcont, dbquit; whos for the workspace")
-    drive.wait_for(lambda: "dbstop" in logged(t))
-    t.check("MATLAB at its prompt: the breakpoints, then the statement", logged(t).replace(os.path.realpath(t.dir), "@"),
-            "@/p | dbstop('in', '@/p/solve.m', 'at', '2', 'if', 'x > 1'); dbstop('in', '@/p/solve.m', 'at', '3'); main; if exist(\"blit_figures\", \"file\"), blit_figures, end | @/cache/matlab")
+    t.write("p/dbg.m", "function y = dbg(x)\n  a = x * 2;\n  y = inner(a);\nend\n")
+    t.write("p/inner.m", "function z = inner(a)\n  b = a + 1;\n  error('bad value %d', b);\nend\n")
+    t.write("p/.blit/run.json", '{ "configurations": [ { "name": "solve it", "matlab": "dbg(1);" } ] }\n')
+    env = {"FAKE_MATLAB_LINES": t.path("lines.log")}
+    got = [l for l in t.once("workdir:%s;frame;buildsettle;open:%s/inner.m;break:2;debugpanel;frame;debugrows:Configuration:2;command:Start or continue debugging;debugwait:stopped;frame;debugdump;"
+                             "debugpick:stack:2;debugwait:answers;frame;debugrows:Variables:4;command:Step over;debugwait:stopped;frame;debugdump;"
+                             "command:Start or continue debugging;debugwait:stopped;frame;debugdump;command:Start or continue debugging;debugwait:idle;frame;debugdump" % (P, P),
+                             P + "/main.m", size="1400x800", env=env)]
+    t.check("the Debug tab: MATLAB's debugger; stopped at the breakpoint; the caller's frame; a step; the error; the end", [re.sub(r"^blit: ", "", l) for l in got[-8:]], [
+        "Configuration | solve it (run.json) · MATLAB's",
+        "MATLAB debugs solve it, stopping at 1 breakpoint: its stack, variables and stepping in the Debug tab",
+        "stopped (breakpoint); stack: inner@2 dbg@3; vars: a=2; output: 2   b = a + 1;",
+        "Variables | ▾ Workspace | x = 1  (double) | a = 2  (double)",
+        "stopped (step); stack: inner@3 dbg@3; vars: a=2 b=3; output: 2   b = a + 1; | 3   error('bad value %d', b);",
+        "stopped (exception: Error using inner (line 3)",
+        "bad value 3); stack: inner@3 dbg@3; vars: a=2 b=3; output: 3   error('bad value %d', b); | Error using inner (line 3) | bad value 3 | ",
+        "idle; output:  | Error using inner (line 3) | bad value 3 | [exited with code 1]"])
+    lines = [l[5:].replace(os.path.realpath(t.dir), "@").replace(t.dir, "@") for l in open(t.path("lines.log")).read().splitlines()] if os.path.exists(t.path("lines.log")) else []
+    t.check("what MATLAB was told: the breakpoints, the exceptions, the statement, then each step", [l for l in lines if not l.startswith("blit_session('ask'")], [
+        "dbclear('in', '@/p/inner.m');", "dbstop('in', '@/p/inner.m', 'at', '2');",
+        "dbstop if error", "dbclear if caught error", "dbclear if warning", "dbclear if naninf",
+        "eval(blit_session('eval', 'run')); blit_session('done', 0);", "dbup", "dbstep", "dbcont", "dbcont", "exit"])
 
 
 def test_profiled_by_matlab(t):

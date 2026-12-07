@@ -90,4 +90,8 @@ namespace blit {
 // each line blit writes, and the marks it frames the answers with.
 std::string_view matlab_session_helper();
 
+// blit --matlab-dap: MATLAB's debugger as a debug adapter on the standard
+// input and output (matlabdap.cpp), for the Debug tab.
+int matlab_dap_main();
+
 }  // namespace blit
