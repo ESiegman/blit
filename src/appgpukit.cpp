@@ -174,7 +174,6 @@ void App::gpu_rocm_choose() {
 // A choice kept for the project, and what has it (clangd, its tasks) told.
 void App::gpu_choice_set(const std::string& root, const std::string& what, const std::string& value) {
     cmake_choice_set(root, what, value);
-    build_environment_apply();
     if (what != "gpus" && cfg_.lsp) lsp_restart();  // (clangd's environment and database: read as it starts)
     dirty_ = true;
 }
