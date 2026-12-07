@@ -97,7 +97,12 @@ namespace {
 
 i64 mtime_of(const std::string& path) {
     struct stat st{};
-    return ::stat(path.c_str(), &st) == 0 ? static_cast<i64>(st.st_mtime) * 1'000'000'000 + st.st_mtim.tv_nsec : -1;
+    if (::stat(path.c_str(), &st) != 0) return -1;
+#if defined(__APPLE__)
+    return static_cast<i64>(st.st_mtimespec.tv_sec) * 1'000'000'000 + st.st_mtimespec.tv_nsec;
+#else
+    return static_cast<i64>(st.st_mtim.tv_sec) * 1'000'000'000 + st.st_mtim.tv_nsec;
+#endif
 }
 
 std::string lower_text(std::string s) {
