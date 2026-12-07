@@ -2030,6 +2030,43 @@ private:
     std::string isa_dump();
     std::string isa_labels_dump();
     std::shared_ptr<struct IsaUi> isa_;
+    const std::vector<struct KernelResources>* isa_resources_of(const std::string& file);  // (a file's kernels' resources, if known)
+    // The GPU's smaller tools (appgpukit.cpp): the project's ROCm, GPU
+    // architectures, GPUs and clangd's view of HIP files; the occupancy
+    // calculator and the architectures' figures; the ISA compared; hipify
+    // shown first and the porting lint; parameter sweeps.
+    std::shared_ptr<struct GpuKitUi> gpukit_;
+    std::string gpu_choice_root() const;
+    std::string gpu_project_arch() const;
+    std::vector<std::string> gpu_sh(const std::string& script, std::vector<std::string> args = {});
+    void gpu_rocm_choose();
+    void gpu_choice_set(const std::string& root, const std::string& what, const std::string& value);
+    void gpu_archs_choose();
+    void gpu_hip_pass_toggle();
+    std::string gpu_hip_pass(std::string* arch);
+    void gpu_devices_choose();
+    void gpu_devices_set(const std::string& root, std::string ids);
+    std::string gpu_devices_chosen() const;
+    void isa_occupancy();
+    void isa_occupancy_show(const std::string& line);
+    void gpu_specs();
+    void gpu_specs_fill();
+    void isa_made(u64 doc, const std::string& text);
+    void isa_diff_show(u64 from, const std::string& title, const std::string& was, const std::string& now);
+    void isa_compare_before();
+    void isa_compare_kernels();
+    std::string isa_insn_note(const std::string& line);
+    std::string isa_insn_doc(const std::string& line, std::string* mnemonic);
+    void hipify_preview();
+    bool gpukit_key(const SDL_KeyboardEvent& k);
+    void port_lint();
+    void port_lint_text(const std::string& path, const std::string& text, bool say_none = false);
+    void sweep_ask();
+    void sweep_start(const struct Sweep& sw, const std::string& pattern);
+    void sweep_stop();
+    void sweep_fill();
+    void sweep_done();
+    std::string gpukit_dump(const std::string& what);
     int isa_bracket_ = 0;  // (] or [ typed in an ISA tab: s next)
     const struct Profile* prof_shown() const;  // (appprofile.cpp: the profile whose times are in the code, if any)
     void gpu_run_ended(u64 term, const std::string& dir, const std::string& cmd, int status, bool stopped, i64 started_at);
@@ -2764,6 +2801,7 @@ private:
     void debug_log_open();  // "Show the debugger's log"
     void debug_waves_open();  // "Show the GPU's waves"
     void debug_vregs_open();  // "Show the GPU's vector registers"
+    void debug_lanevals_open();  // "Show a value in each GPU lane…"
     void debug_disp_open();   // "Show the GPU's dispatches"
     bool debug_waves_key(const SDL_KeyboardEvent& k);
     void debug_toggle_hip_errors();  // "Stop when a HIP call fails" (rocgdb)
@@ -2992,6 +3030,7 @@ private:
     // build's problems, in place of the last run's.
     void build_read_choose();
     void build_read(const std::string& path);
+    void build_given(const std::string& name, const std::string& kind, std::vector<BuildProblem> found);  // (blit's own problems, a group of their own)
     void build_marks(FrameDesc& fd);  // and those in the file in front, underlined in its text (the cursor's line: its first error in words)
     std::string build_marks_dump();   // (tests) what that drew
     void build_go(size_t i);    // that one's file, at its line

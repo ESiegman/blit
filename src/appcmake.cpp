@@ -20,6 +20,7 @@
 #include "build.hpp"
 #include "cmakeproj.hpp"
 #include "fsio.hpp"
+#include "gpukit.hpp"
 #include "isa.hpp"
 #include "json.hpp"
 #include "libraries.hpp"
@@ -299,8 +300,9 @@ std::string db_without_sdk_includes(const std::string& text) {
 // `db`: a copy in blit's cache where the build's is not as clangd takes it
 // (HIP's without ROCm, GCC's own flags clangd calls errors on line 1 of
 // every file, as a firmware's -fcallgraph-info, a macOS SDK's C headers
-// named), else `db` itself.
-std::string clangd_db_dir(const std::string& db, const std::string& stub) {
+// named; HIP's commands made for the host's or a GPU's view as the project
+// chose, appgpukit.cpp), else `db` itself.
+std::string clangd_db_dir(const std::string& db, const std::string& stub, const std::string& pass, const std::string& arch) {
     std::string text, had, err;
     if (!fs_read(db + "/compile_commands.json", &text, 256u << 20)) return db;
     // (HIP's flags only where it has HIP's files: a C++ project's commands as they are.)
@@ -308,6 +310,8 @@ std::string clangd_db_dir(const std::string& db, const std::string& stub) {
     std::string without = stub.empty() || !hip ? std::string() : hip_db_without_rocm(text, stub);
     if (std::string clean = db_without_gcc_flags(without.empty() ? text : without); !clean.empty()) without = std::move(clean);
     if (std::string clean = db_without_sdk_includes(without.empty() ? text : without); !clean.empty()) without = std::move(clean);
+    if (!pass.empty())
+        if (std::string passed = hip_db_with_pass(without.empty() ? text : without, pass, arch); !passed.empty()) without = std::move(passed);
     if (without.empty()) return db;
     const std::string dir = cache_dir() + "/cmake-hip/" + std::to_string(std::hash<std::string>{}(db));
     if (!fs_read(dir + "/compile_commands.json", &had, 256u << 20) || had != without)
@@ -334,6 +338,10 @@ void App::cmake_server_args(LspServer* s) {
     if (!root) return;
     std::vector<std::string> compilers;
     const std::string db = cmake_compile_db_dir(*root, &compilers);
+    // (HIP's files read as the host's compile or a GPU's, as the project
+    // chose: its database's HIP commands made so, appgpukit.cpp.)
+    std::string arch;
+    const std::string pass = gpu_hip_pass(&arch);
     const bool has_db = std::ranges::any_of(s->command, [](const std::string& w) { return w.starts_with("--compile-commands-dir"); });
     const bool has_driver = std::ranges::any_of(s->command, [](const std::string& w) { return w.starts_with("--query-driver"); });
     // (With no configuration chosen, the database clangd finds by itself:
@@ -347,7 +355,7 @@ void App::cmake_server_args(LspServer* s) {
                 break;
             }
     if (!found.empty() && !has_db)
-        if (const std::string dir = clangd_db_dir(found, stub); !db.empty() || dir != found) s->command.push_back("--compile-commands-dir=" + dir);
+        if (const std::string dir = clangd_db_dir(found, stub, pass, arch); !db.empty() || dir != found) s->command.push_back("--compile-commands-dir=" + dir);
     if (!has_driver) {
         // (From the database's commands too: the first word of each, where it
         // is a whole path. A Homebrew GCC's commands read without GCC's own

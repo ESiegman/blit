@@ -477,7 +477,8 @@ bool unified(const GpuArch& a) { return a.max_vgprs == 512 && a.agprs == 0; }
 
 std::string kb(int bytes) {
     char b[32];
-    if (bytes % 1024 == 0) std::snprintf(b, sizeof b, "%d KB", bytes / 1024);
+    if (bytes < 1024) std::snprintf(b, sizeof b, "%d B", bytes);
+    else if (bytes % 1024 == 0) std::snprintf(b, sizeof b, "%d KB", bytes / 1024);
     else if (bytes >= 1024) std::snprintf(b, sizeof b, "%.1f KB", bytes / 1024.0);
     else std::snprintf(b, sizeof b, "%d B", bytes);
     return b;

@@ -1,0 +1,805 @@
+// The GPU's smaller tools (gpukit.hpp works them out):
+//
+// - The project's ROCm, GPU architectures and GPUs, chosen and kept per
+//   project (blit's cache, cmake_choice), laid over the project's
+//   environment (projenv.hpp's overlay) so that its builds, runs, debugger,
+//   profiler, tests, terminals and language servers all have them:
+//   "Choose the project's ROCm…" (the installs under /opt), "Choose the GPU
+//   architectures to build for…" (rocminfo's, and every one blit knows;
+//   CMake's configures given them too, builds.cpp), "Choose the GPUs the
+//   runs see…" (and Enter on a GPU in the Machine tab).
+// - clangd reading HIP files as the host's compile sees them or as a GPU's
+//   does ("Switch clangd between the host's and the GPU's view of HIP
+//   files"): the database it is given (appcmake.cpp) made so.
+// - The occupancy calculator, from an ISA tab's kernel or typed, and the
+//   architectures' spec sheet with rocminfo's view of the machine's GPUs.
+// - The ISA compared with its build before, and two of its kernels
+//   compared, each with its registers numbered afresh.
+// - hipify's port of a file shown as a diff before it is applied, and the
+//   CUDA-isms it leaves (a warp of 32) as problems.
+// - A parameter sweep: a command run over a grid of variables, each run's
+//   time and a number read from its output in a table.
+#include <SDL3/SDL.h>
+
+#include <algorithm>
+#include <chrono>
+#include <ctime>
+#include <mutex>
+#include <stop_token>
+#include <thread>
+
+#include "app.hpp"
+#include "asmtab.hpp"
+#include "build.hpp"
+#include "buildscan.hpp"
+#include "cmakeproj.hpp"
+#include "datafile.hpp"
+#include "fsio.hpp"
+#include "gpukit.hpp"
+#include "isa.hpp"
+#include "config.hpp"
+#include "match.hpp"
+#include "missing.hpp"
+#include "projenv.hpp"
+#include "remote.hpp"
+#include "utf8.hpp"
+#include "wake.hpp"
+
+namespace blit {
+
+struct GpuKitUi {
+    u64 occ_doc = 0, specs_doc = 0, sweep_doc = 0, port_doc = 0;
+    // The spec sheet's machine: rocminfo's answer there ("" not asked yet).
+    std::string specs_host, specs_agents;
+    bool specs_asked = false;
+    // hipify's preview: the file it ported and what it made of it.
+    u64 port_source = 0;
+    std::string port_path, port_text;
+    std::string occ_line;  // (the calculator's last line)
+    std::string sweep_line, sweep_pattern;  // (the last sweep's, offered again)
+    // A sweep running (or the last one).
+    struct SweepRun {
+        blit::Sweep sw;
+        std::string pattern, dir, title;
+        std::vector<std::vector<std::string>> points;
+        std::vector<SweepRow> rows;
+        std::stop_source stop;
+        bool done = false;
+        std::string csv;  // (where it was written)
+    };
+    std::shared_ptr<SweepRun> sweep;
+    // ISA tabs' text as it was made before, by tab: for "Compare the ISA with its build before".
+    std::map<u64, std::pair<std::string, std::string>> made;  // (now, before)
+};
+
+namespace {
+
+GpuKitUi& kit(std::shared_ptr<GpuKitUi>& p) {
+    if (!p) p = std::make_shared<GpuKitUi>();
+    return *p;
+}
+
+// The variables of blit's own choices for a project (projenv.hpp's overlay).
+std::vector<std::string> overlay(const std::string& root) {
+    return gpu_project_vars(cmake_choice(root, "rocm"), cmake_choice(root, "gpu archs"), cmake_choice(root, "gpus"));
+}
+
+[[maybe_unused]] const bool g_overlaid = (project_env_overlay(overlay), true);
+
+std::string file_name(std::string_view path) { return std::string(path.substr(path.find_last_of('/') + 1)); }
+
+// A line's instruction's name: past the ISA tab's columns of samples (to "│ "), its first word.
+std::string mnemonic_of(std::string_view l) {
+    if (const size_t bar = l.find("\xE2\x94\x82 "); bar != std::string_view::npos) l = l.substr(bar + 4);
+    while (!l.empty() && (l.front() == ' ' || l.front() == '\t')) l.remove_prefix(1);
+    const size_t end = l.find_first_of(" \t");
+    std::string m(l.substr(0, end));
+    if (m.empty() || m.back() == ':' || m.front() == '.' || m.front() == ';') return {};
+    return m;
+}
+
+// A doc's first sentence, for the note beside the line.
+std::string first_sentence(const std::string& doc) {
+    size_t at = doc.find(". ");
+    std::string s = at == std::string::npos ? doc : doc.substr(0, at + 1);
+    if (width_of(s) > 110) {
+        size_t cut = 0;
+        for (u32 k = 0; k < 108 && cut < s.size(); ++k) cut += decode_utf8(reinterpret_cast<const u8*>(s.data()) + cut, s.size() - cut).len;
+        s = s.substr(0, cut) + "\xE2\x80\xA6";
+    }
+    return s;
+}
+
+std::string arch_list_text(const std::string& archs) {
+    std::string s = archs;
+    std::replace(s.begin(), s.end(), ';', ' ');
+    return s;
+}
+
+}  // namespace
+
+// The folder blit's GPU choices are kept for: the project's (its environment's).
+std::string App::gpu_choice_root() const {
+    const std::string root = build_root();
+    return root.empty() ? std::string() : project_env_root(root);
+}
+
+// The architecture clangd and the ISA tab compile a GPU's code for, where
+// nothing names one: the first of those chosen for the project.
+std::string App::gpu_project_arch() const {
+    const std::string root = gpu_choice_root();
+    const std::string archs = root.empty() ? std::string() : cmake_choice(root, "gpu archs");
+    return archs.substr(0, archs.find(';'));
+}
+
+// (A shell line on the project's machine, with the project's environment
+// and ROCm's programs found: rocminfo, hipify.)
+std::vector<std::string> App::gpu_sh(const std::string& script, std::vector<std::string> args) {
+    const std::string root = build_root();
+    std::string exports = root.empty() ? std::string() : project_env_exports(project_env(root, 0).vars);
+    std::vector<std::string> argv = {"sh", "-c", exports + script, "sh"};
+    for (std::string& a : args) argv.push_back(std::move(a));
+    return with_rocm_path(std::move(argv));
+}
+
+// ---------------------------------------------------------------- ROCm, architectures, GPUs
+
+// "Choose the project's ROCm…": the installs on the project's machine
+// (ROCM_PATH's, /opt/rocm, each /opt/rocm-*, ROCm 10's /opt/rocm/core-*),
+// each with its version; the one chosen pinned for the project.
+void App::gpu_rocm_choose() {
+    const std::string root = gpu_choice_root();
+    if (root.empty()) return notify("No folder open", 1);
+    std::string host, there;
+    split_remote(root, &host, &there);
+    const char* opt = SDL_getenv("BLIT_ROCM_OPT");  // (the tests' /opt)
+    host_run(host, {"sh", "-c", rocm_installs_script(opt ? opt : "")}, "/", [this, root, host](int, const std::string& out, const std::string&) {
+        const std::vector<RocmInstall> list = read_rocm_installs(out);
+        const std::string now = cmake_choice(root, "rocm");
+        if (list.empty() && now.empty()) return notify("No ROCm installed on " + machine_name(host) + " (none in /opt/rocm or /opt/rocm-*)", 1);
+        std::vector<std::string> items = {std::string("None pinned: whatever the PATH and ROCM_PATH find") + (now.empty() ? "  (chosen)" : "")};
+        for (const RocmInstall& r : list)
+            items.push_back("ROCm " + (r.version.empty() ? std::string("?") : r.version) + "  \xC2\xB7 " + r.path + (!r.real.empty() && r.real != r.path ? " \xE2\x86\x92 " + r.real : std::string()) +
+                            (r.path == now ? "  (chosen)" : ""));
+        find_choose_item("The project's ROCm", items, [this, root, list](int i) {
+            if (i < 0 || static_cast<size_t>(i) > list.size()) return;
+            const std::string path = i == 0 ? std::string() : list[static_cast<size_t>(i) - 1].path;
+            gpu_choice_set(root, "rocm", path);
+            notify(path.empty() ? std::string("ROCm: none pinned (the PATH's)")
+                                : "ROCm: " + path + " for the project's builds, runs, debugger and clangd (ROCM_PATH, HIP_PATH, HIPCXX, CMAKE_PREFIX_PATH, PATH)");
+        });
+    });
+}
+
+// A choice kept for the project, and what has it (clangd, its tasks) told.
+void App::gpu_choice_set(const std::string& root, const std::string& what, const std::string& value) {
+    cmake_choice_set(root, what, value);
+    build_environment_apply();
+    if (what != "gpus" && cfg_.lsp) lsp_restart();  // (clangd's environment and database: read as it starts)
+    dirty_ = true;
+}
+
+// "Choose the GPU architectures to build for…": those of the project
+// machine's GPUs (rocminfo's, else amdgpu-arch's), then every one blit
+// knows; or several typed. Given each CMake configure as
+// -DCMAKE_HIP_ARCHITECTURES and -DGPU_TARGETS, and other builds HIPARCHS,
+// HIPCC_COMPILE_FLAGS_APPEND and PYTORCH_ROCM_ARCH.
+void App::gpu_archs_choose() {
+    const std::string root = gpu_choice_root();
+    if (root.empty()) return notify("No folder open", 1);
+    std::string host, there;
+    split_remote(root, &host, &there);
+    find_wait("Asking rocminfo\xE2\x80\xA6");
+    host_run(host, gpu_sh("rocminfo 2>/dev/null; echo '--- amdgpu-arch'; amdgpu-arch 2>/dev/null; true"), "/", [this, root](int, const std::string& out, const std::string&) {
+        std::vector<std::string> here;
+        const size_t split = out.find("--- amdgpu-arch");
+        for (const RocmAgent& a : read_rocminfo(std::string_view(out).substr(0, split)))
+            if (std::ranges::find(here, a.name) == here.end()) here.push_back(a.name);
+        if (here.empty() && split != std::string::npos)
+            for (size_t at = split + 16; at < out.size();) {
+                size_t nl = out.find('\n', at);
+                if (nl == std::string::npos) nl = out.size();
+                const std::string a = out.substr(at, nl - at);
+                if (a.starts_with("gfx") && std::ranges::find(here, a) == here.end()) here.push_back(a);
+                at = nl + 1;
+            }
+        const std::string now = cmake_choice(root, "gpu archs");
+        auto chosen = [&](const std::string& a) { return a == now ? std::string("  (chosen)") : std::string(); };
+        std::vector<std::string> items, values;
+        items.push_back("The project's own (none given)" + std::string(now.empty() ? "  (chosen)" : "")), values.push_back("");
+        if (!here.empty()) {
+            std::string all;
+            for (const std::string& a : here) all += (all.empty() ? "" : ";") + a;
+            items.push_back("This machine's GPUs: " + arch_list_text(all) + chosen(all)), values.push_back(all);
+        }
+        for (const GpuArch& a : gpu_archs()) items.push_back(std::string(a.name) + "  \xC2\xB7 " + a.family + "  \xC2\xB7 " + a.products + chosen(a.name)), values.push_back(a.name);
+        items.push_back("Several, typed\xE2\x80\xA6"), values.push_back("\x01");
+        find_choose_item("Build for", items, [this, root, values, now](int i) {
+            if (i < 0 || static_cast<size_t>(i) >= values.size()) return;
+            auto take = [this, root](std::string archs) {
+                std::replace(archs.begin(), archs.end(), ',', ';');
+                std::replace(archs.begin(), archs.end(), ' ', ';');
+                std::string clean;
+                for (size_t at = 0; at <= archs.size();) {
+                    size_t s = archs.find(';', at);
+                    if (s == std::string::npos) s = archs.size();
+                    const std::string a = archs.substr(at, s - at);
+                    if (!a.empty()) clean += (clean.empty() ? "" : ";") + a;
+                    at = s + 1;
+                }
+                gpu_choice_set(root, "gpu archs", clean);
+                notify(clean.empty() ? std::string("GPU architectures: the project's own")
+                                     : "GPU architectures: " + arch_list_text(clean) + " (the next configure has -DCMAKE_HIP_ARCHITECTURES and -DGPU_TARGETS; other builds HIPARCHS and HIPCC_COMPILE_FLAGS_APPEND)");
+            };
+            if (values[static_cast<size_t>(i)] == "\x01")
+                return find_choose(kFindInput, "GPU architectures (gfx90a;gfx942)", now, [take](const std::string& typed) { take(typed); });
+            take(values[static_cast<size_t>(i)]);
+        });
+    });
+}
+
+// "Switch clangd between the host's and the GPU's view of HIP files": a HIP
+// file's code under `#ifdef __HIP_DEVICE_COMPILE__` (and a kernel's
+// builtins) is what clang reads for the GPU; clangd reads the host's.
+// The database clangd is given (appcmake.cpp) has HIP's commands made so.
+void App::gpu_hip_pass_toggle() {
+    const std::string root = gpu_choice_root();
+    if (root.empty()) return notify("No folder open", 1);
+    const std::string now = cmake_choice(root, "hip pass");
+    const std::string next = now == "device" ? std::string() : std::string("device");
+    gpu_choice_set(root, "hip pass", next);
+    const std::string arch = gpu_project_arch().empty() ? cfg_.gpu_arch : gpu_project_arch();
+    notify(next.empty() ? std::string("clangd reads HIP files as the host's compile does")
+                        : "clangd reads HIP files as the GPU's compile does (--cuda-device-only --offload-arch=" + (arch.empty() ? std::string("the command's first") : arch) + ")");
+}
+
+// The pass clangd's database has HIP's commands made for ("" as they are), and its GPU.
+std::string App::gpu_hip_pass(std::string* arch) {
+    const std::string root = gpu_choice_root();
+    if (root.empty()) return {};
+    if (arch) *arch = gpu_project_arch().empty() ? cfg_.gpu_arch : gpu_project_arch();
+    return cmake_choice(root, "hip pass");
+}
+
+// "Choose the GPUs the runs see…": the project machine's GPUs (rocminfo's),
+// all of them, or several typed; the runs' ROCR_VISIBLE_DEVICES (and HIP's
+// and CUDA's numbers after it) from then on.
+void App::gpu_devices_choose() {
+    const std::string root = gpu_choice_root();
+    if (root.empty()) return notify("No folder open", 1);
+    std::string host, there;
+    split_remote(root, &host, &there);
+    find_wait("Asking rocminfo\xE2\x80\xA6");
+    host_run(host, gpu_sh("rocminfo 2>/dev/null; true"), "/", [this, root](int, const std::string& out, const std::string&) {
+        const std::vector<RocmAgent> agents = read_rocminfo(out);
+        const std::string now = cmake_choice(root, "gpus");
+        std::vector<std::string> items = {std::string("All of them") + (now.empty() ? "  (chosen)" : "")}, values = {""};
+        for (size_t i = 0; i < agents.size(); ++i) {
+            const RocmAgent& a = agents[i];
+            items.push_back("GPU " + std::to_string(i) + "  \xC2\xB7 " + a.name + (a.marketing.empty() ? std::string() : "  \xC2\xB7 " + a.marketing) + (now == std::to_string(i) ? "  (chosen)" : ""));
+            values.push_back(std::to_string(i));
+        }
+        items.push_back("Several, typed (0,2)\xE2\x80\xA6"), values.push_back("\x01");
+        find_choose_item("The GPUs the runs see", items, [this, root, values, now](int i) {
+            if (i < 0 || static_cast<size_t>(i) >= values.size()) return;
+            if (values[static_cast<size_t>(i)] == "\x01")
+                return find_choose(kFindInput, "GPUs (their numbers: 0,2)", now, [this, root](const std::string& typed) { gpu_devices_set(root, typed); });
+            gpu_devices_set(root, values[static_cast<size_t>(i)]);
+        });
+    });
+}
+
+void App::gpu_devices_set(const std::string& root, std::string ids) {
+    std::erase(ids, ' ');
+    for (const char c : ids)
+        if (!std::isdigit(static_cast<unsigned char>(c)) && c != ',') return notify("\"" + ids + "\": the GPUs' numbers, with commas between", 1);
+    gpu_choice_set(root, "gpus", ids);
+    notify(ids.empty() ? std::string("The runs see every GPU") : "The runs see GPU " + ids + " alone (ROCR_VISIBLE_DEVICES=" + ids + "): Run, Debug, Profile, the tests and terminals");
+    for (const std::unique_ptr<Pane>& p : panes_)
+        for (const std::shared_ptr<Doc>& d : p->docs)
+            if (d->machine) machine_fill(*d);
+}
+
+// The GPUs the project's runs see, in words for the Machine tab ("" all).
+std::string App::gpu_devices_chosen() const {
+    const std::string root = gpu_choice_root();
+    return root.empty() ? std::string() : cmake_choice(root, "gpus");
+}
+
+// ---------------------------------------------------------------- occupancy, specs
+
+// "Work out a kernel's occupancy…": the kernel at the cursor of an ISA tab
+// (its registers and LDS, its architecture) or of a HIP file with its
+// labels, else the last asked, as a line to change; its answer in a tab.
+void App::isa_occupancy() {
+    OccupancyAsk q;
+    q.arch = gpu_project_arch().empty() ? cfg_.gpu_arch : gpu_project_arch();
+    const KernelResources* r = nullptr;
+    Doc* d = pane_->doc;
+    if (d && d->asmv && d->asmv->gpu) {
+        AsmTab& t = *d->asmv;
+        q.arch = t.arch;
+        // (The kernel whose heading is the nearest above the cursor.)
+        for (u64 row = d->ed.buf.line_of(d->ed.cursor()) + 1; row-- > 0 && !r;) {
+            std::string l = d->ed.buf.text(d->ed.buf.line_start(row), d->ed.line_end(row) - d->ed.buf.line_start(row));
+            if (const size_t bar = l.find("\xE2\x94\x82 "); bar != std::string::npos) l = l.substr(bar + 4);
+            const size_t colon = l.find(':');
+            if (l.empty() || l[0] == ' ' || l[0] == '.' || colon == std::string::npos) continue;
+            for (const KernelResources& k : t.res)
+                if (k.name == l.substr(0, colon)) r = &k;
+        }
+        if (!r && !t.res.empty()) r = &t.res.front();
+    } else if (d && !d->ed.path.empty() && isa_) {
+        const std::vector<KernelResources>* list = isa_resources_of(full_path(d->ed.path));
+        const u64 row = d->ed.buf.line_of(d->ed.cursor()) + 1;
+        if (list)
+            for (const KernelResources& k : *list)
+                if (k.line && k.line <= row && (!r || k.line > r->line)) r = &k;
+    }
+    GpuKitUi& u = kit(gpukit_);
+    std::string line;
+    if (r) {
+        q.vgprs = std::max(0, r->vgpr), q.agprs = std::max(0, r->agpr), q.sgprs = std::max(0, r->sgpr), q.lds = std::max(0, r->lds);
+        if (r->wave > 0) q.wave = r->wave;
+        if (q.arch.empty() || q.arch == "native") q.arch = "gfx942";
+        line = occupancy_ask_text(q);
+    } else {
+        line = u.occ_line.empty() ? (q.arch.empty() || q.arch == "native" ? std::string("gfx942") : q.arch) + " vgpr=64 sgpr=32 lds=0 group=256" : u.occ_line;
+    }
+    find_choose(kFindInput, "Occupancy of (arch vgpr= agpr= sgpr= lds= group= wave=)", line, [this](const std::string& typed) { isa_occupancy_show(typed); });
+}
+
+void App::isa_occupancy_show(const std::string& line) {
+    GpuKitUi& u = kit(gpukit_);
+    OccupancyAsk q;
+    std::string why;
+    if (!read_occupancy_ask(line, &q, &why)) return notify(why, 1);
+    u.occ_line = occupancy_ask_text(q);
+    const GpuArch& a = *gpu_arch(q.arch);
+    std::string text = occupancy_text(a, q.vgprs, q.agprs, q.sgprs, q.lds, q.group, q.wave);
+    text += "\n  (" + u.occ_line + ": \"Work out a kernel's occupancy\xE2\x80\xA6\" again to change it)";
+    std::vector<u32> off = {0};
+    std::vector<u8> style = {3};
+    if (const size_t nl = text.find('\n'); nl != std::string::npos) off.push_back(static_cast<u32>(nl + 1)), style.push_back(0);
+    Doc* d = debug_tab(u.occ_doc, "Occupancy");
+    debug_tab_fill(*d, std::move(text), std::move(off), std::move(style), 0, 0);
+}
+
+// "Show the GPU architectures' figures": each architecture blit knows, its
+// units, limits and products; and rocminfo's view of the project machine's
+// GPUs under them.
+void App::gpu_specs() {
+    GpuKitUi& u = kit(gpukit_);
+    const std::string root = build_root();
+    std::string host, there;
+    split_remote(root, &host, &there);
+    if (!u.specs_asked || u.specs_host != host) {
+        u.specs_asked = true;
+        u.specs_host = host;
+        u.specs_agents.clear();
+        host_run(host, gpu_sh("rocminfo 2>&1 || echo 'blit: rocminfo failed'"), "/", [this](int code, const std::string& out, const std::string&) {
+            GpuKitUi& v = kit(gpukit_);
+            v.specs_agents = out.empty() && code != 0 ? std::string("\x01") : out;
+            if (v.specs_doc && find_doc(v.specs_doc)) gpu_specs_fill();
+        });
+    }
+    debug_tab(u.specs_doc, "GPU architectures");
+    gpu_specs_fill();
+}
+
+void App::gpu_specs_fill() {
+    GpuKitUi& u = kit(gpukit_);
+    Doc* d = find_doc(u.specs_doc);
+    if (!d) return;
+    std::string text;
+    std::vector<u32> off;
+    std::vector<u8> style;
+    auto put = [&](const std::string& l, u8 st) {
+        off.push_back(static_cast<u32>(text.size())), style.push_back(st);
+        text += l + "\n";
+    };
+    char b[512];
+    put("GPU architectures  \xC2\xB7 the limits that decide occupancy, and the products of each", 3);
+    put("", 0);
+    std::snprintf(b, sizeof b, "  %-8s %-17s %-4s %-5s %-6s %-7s %-12s %-7s %-12s %s", "arch", "family", "wave", "unit", "SIMDs", "waves", "VGPRs/lane", "SGPRs", "LDS", "products");
+    put(b, 4);
+    const std::vector<RocmAgent> agents = u.specs_agents.size() > 1 ? read_rocminfo(u.specs_agents) : std::vector<RocmAgent>{};
+    for (const GpuArch& a : gpu_archs()) {
+        const std::string vg = std::to_string(a.vgprs) + (a.agprs ? "+" + std::to_string(a.agprs) + "a" : "");
+        const std::string lds = std::to_string(a.lds_kb) + " KB/" + std::to_string(a.lds_wg_kb);
+        const bool here = std::ranges::any_of(agents, [&](const RocmAgent& g) { return gpu_arch(g.name) == &a; });
+        std::snprintf(b, sizeof b, "%s %-8s %-17s %-4d %-5s %-6d %-7d %-12s %-7s %-12s %s", here ? "\xE2\x96\xB8" : " ", a.name, a.family, a.wave, a.unit, a.simds, a.max_waves, vg.c_str(),
+                      a.sgprs ? std::to_string(a.sgprs).c_str() : "-", lds.c_str(), a.products);
+        put(b, here ? 3 : 0);
+    }
+    put("", 0);
+    put("  waves: a SIMD's at most \xC2\xB7 VGPRs/lane: a SIMD's register file, a lane's share (gfx90a on: VGPRs and AGPRs together; gfx908: +256 AGPRs apart)", 4);
+    put("  SGPRs: a SIMD's (on RDNA each wave has its own) \xC2\xB7 LDS: the unit's, and a work-group's most \xC2\xB7 wave: what HIP compiles for", 4);
+    put("", 0);
+    const std::string where = machine_name(u.specs_host);
+    if (u.specs_agents.empty()) {
+        put("This machine (" + where + "): asking rocminfo\xE2\x80\xA6", 4);
+    } else if (agents.empty()) {
+        put("This machine (" + where + "): no GPU agents" + (u.specs_agents.find("not found") != std::string::npos || u.specs_agents == "\x01" ? " (rocminfo is not there)" : " (rocminfo named none)"), 4);
+    } else {
+        put("This machine (" + where + "), as rocminfo says it", 3);
+        for (size_t i = 0; i < agents.size(); ++i) {
+            const RocmAgent& g = agents[i];
+            std::snprintf(b, sizeof b, "  GPU %zu  %s  %s", i, g.name.c_str(), g.marketing.c_str());
+            put(b, 0);
+            std::snprintf(b, sizeof b, "         %d CUs, %d SIMDs a CU, %d MHz, wave%d, %d waves a CU, LDS %d KB, work-groups to %d", g.cus, g.simds, g.mhz, g.wave, g.max_waves_cu, g.lds_kb, g.group_max);
+            put(b, 4);
+            if (!gpu_arch(g.name)) put("         (an architecture blit does not know the limits of)", 4);
+        }
+    }
+    debug_tab_fill(*d, std::move(text), std::move(off), std::move(style), -1, 0);
+}
+
+// ---------------------------------------------------------------- the ISA compared
+
+// (Each time an ISA tab's code is made: what it was before, kept.)
+void App::isa_made(u64 doc, const std::string& text) {
+    GpuKitUi& u = kit(gpukit_);
+    auto& [now, before] = u.made[doc];
+    if (text == now) return;
+    before = std::move(now);
+    now = text;
+}
+
+// A comparison of two ISAs in a tab beside `from`'s, each normalized
+// (gpukit.hpp: registers and labels numbered afresh, comments left out).
+void App::isa_diff_show(u64 from, const std::string& title, const std::string& was, const std::string& now) {
+    std::string diff;
+    std::vector<u32> doff;
+    std::vector<u8> dstyle;
+    i64 first = 0;
+    diff_text(isa_normalized(was), isa_normalized(now), &diff, &doff, &dstyle, &first);
+    Pane* where = nullptr;
+    size_t at = 0;
+    if (!find_doc(from, &where, &at)) return;
+    Pane* const keep = pane_;
+    pane_ = where;
+    Doc* tab = nullptr;
+    for (size_t i = 0; i < where->docs.size() && !tab; ++i)
+        if (where->docs[i]->read_only && where->docs[i]->title == title) tab = where->docs[i].get(), at = i;
+    if (!tab) {
+        tab = add_doc(++at);
+        tab->title = title;
+        tab->read_only = true;
+    }
+    if (diff.empty()) diff = "(the same instructions, registers aside)", doff = {0}, dstyle = {0};
+    debug_tab_fill(*tab, std::move(diff), std::move(doff), std::move(dstyle), std::max<i64>(0, first), 0);
+    tab_show(at);
+    pane_ = keep;
+    pick_theme();
+}
+
+// "Compare the ISA with its build before": the ISA tab in front's code
+// against what it was before it was last made (the file saved since).
+void App::isa_compare_before() {
+    Doc* d = pane_->doc;
+    if (!d || !d->asmv || !d->asmv->gpu) return notify("Not an ISA tab: \"Show the assembly beside the file\" on a HIP file opens one", 1);
+    GpuKitUi& u = kit(gpukit_);
+    const auto it = u.made.find(d->id);
+    if (it == u.made.end() || it->second.second.empty()) return notify("Made once so far: save the file (or choose another architecture) and it is made again", 1);
+    const AsmTab& t = *d->asmv;
+    isa_diff_show(d->id, "ISA: " + file_name(t.program.empty() ? t.path : t.program) + " before and now", it->second.second, it->second.first);
+}
+
+// "Compare two kernels of the ISA…": two of the tab's functions, chosen in turn.
+void App::isa_compare_kernels() {
+    Doc* d = pane_->doc;
+    if (!d || !d->asmv || !d->asmv->gpu) return notify("Not an ISA tab: \"Show the assembly beside the file\" on a HIP file opens one", 1);
+    const std::vector<std::string> fns = isa_functions(d->asmv->made.text);
+    if (fns.size() < 2) return notify("The ISA has " + std::string(fns.empty() ? "no kernels" : "one kernel") + ": nothing to compare it with", 1);
+    const u64 id = d->id;
+    find_choose_item("The first kernel", fns, [this, id, fns](int a) {
+        if (a < 0 || static_cast<size_t>(a) >= fns.size()) return;
+        find_choose_item("Against", fns, [this, id, fns, a](int b) {
+            Doc* t = find_doc(id);
+            if (b < 0 || static_cast<size_t>(b) >= fns.size() || !t || !t->asmv) return;
+            const std::string& was = fns[static_cast<size_t>(a)];
+            const std::string& now = fns[static_cast<size_t>(b)];
+            // (Their headings named alike, so that only their code differs.)
+            auto body = [&](const std::string& name) {
+                std::string text = isa_function_text(t->asmv->made.text, name);
+                return "kernel:" + text.substr(std::min(text.size(), name.size() + 1));
+            };
+            isa_diff_show(id, "ISA: " + was.substr(0, 40) + " against " + now.substr(0, 40), body(was), body(now));
+        });
+    });
+}
+
+// The note beside an ISA tab's cursor line: what its instruction does.
+std::string App::isa_insn_note(const std::string& line) {
+    const std::string m = mnemonic_of(line);
+    if (m.empty()) return {};
+    const std::string doc = insn_doc(m);
+    return doc.empty() ? std::string() : first_sentence(doc);
+}
+
+std::string App::isa_insn_doc(const std::string& line, std::string* mnemonic) {
+    const std::string m = mnemonic_of(line);
+    if (mnemonic) *mnemonic = m;
+    return m.empty() ? std::string() : insn_doc(m);
+}
+
+// ---------------------------------------------------------------- hipify and the porting lint
+
+// "Port the file from CUDA (hipify, shown first)": hipify-perl's port of the
+// file in front (else hipify-clang's), on its machine, as a diff against
+// the file; in that tab, a applies it to the file (one change, undone as
+// one), w writes it beside the file as NAME.hip and opens that.
+void App::hipify_preview() {
+    Doc* d = pane_->doc;
+    if (!d || d->ed.path.empty() || d->asmv || d->term) return notify("No file in front to port", 1);
+    if (d->ed.modified()) return notify("Save the file first: hipify ports what is on disk", 1);
+    std::string host, there;
+    const bool far = split_remote(d->ed.path, &host, &there);
+    const std::string path = far ? there : d->ed.path;
+    static constexpr const char* kScript =
+        "f=$1; if command -v hipify-perl >/dev/null 2>&1; then exec hipify-perl \"$f\"; fi; "
+        "if command -v hipify-clang >/dev/null 2>&1; then t=$(mktemp -d) || exit 1; hipify-clang \"$f\" -o \"$t/out\" >&2; c=$?; "
+        "[ $c = 0 ] && cat \"$t/out\"; rm -rf \"$t\"; exit $c; fi; echo 'blit: no hipify' >&2; exit 127";
+    const u64 source = d->id;
+    notify("hipify: porting " + file_name(path) + "\xE2\x80\xA6");
+    host_run(host, gpu_sh(kScript, {path}), parent_of(path), [this, source, host](int code, const std::string& out, const std::string& err) {
+        Doc* src = find_doc(source);
+        if (!src) return;
+        if (code == 127 || err.find("blit: no hipify") != std::string::npos) return notify(not_installed("hipify-perl", host) + " (nor hipify-clang: ROCm's hipify package)", 1);
+        if (code != 0 || out.empty()) return notify("hipify did not port " + file_name(src->ed.path) + (err.empty() ? std::string() : ": " + err.substr(0, err.find('\n'))), 1, err);
+        GpuKitUi& u = kit(gpukit_);
+        u.port_source = source;
+        u.port_path = src->ed.path;
+        u.port_text = out;
+        const std::string was = src->ed.buf.text(0, src->ed.buf.size());
+        std::string diff;
+        std::vector<u32> off;
+        std::vector<u8> style;
+        i64 first = 0;
+        diff_text(was, out, &diff, &off, &style, &first);
+        const std::vector<PortHit> left = cuda_port_lint(out);
+        std::string head = "hipify's port of " + file_name(src->ed.path) + "  \xC2\xB7 a: apply it to the file \xC2\xB7 w: write it beside it as .hip" +
+                           (left.empty() ? std::string() : "  \xC2\xB7 " + std::to_string(left.size()) + " CUDA-isms left (the porting lint)") + "\n\n";
+        if (diff.empty()) diff = "(hipify changed nothing)", off = {0}, style = {0};
+        for (u32& o : off) o += static_cast<u32>(head.size());
+        off.insert(off.begin(), 0), style.insert(style.begin(), 3);
+        Doc* tab = debug_tab(u.port_doc, ("HIPIFY: " + file_name(src->ed.path)).c_str());
+        tab->title = "HIPIFY: " + file_name(src->ed.path);
+        debug_tab_fill(*tab, head + diff, std::move(off), std::move(style), std::max<i64>(0, first) + 2, 0);
+    });
+}
+
+// The preview's keys: a, w.
+bool App::gpukit_key(const SDL_KeyboardEvent& k) {
+    if (!gpukit_ || !pane_->doc || pane_->doc->id != gpukit_->port_doc || !gpukit_->port_source) return false;
+    if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT | SDL_KMOD_SHIFT)) return false;
+    if (k.key != SDLK_A && k.key != SDLK_W) return false;
+    GpuKitUi& u = *gpukit_;
+    term_drop_text_ = true;
+    if (k.key == SDLK_W) {
+        std::string to = u.port_path;
+        const size_t dot = to.find_last_of('.');
+        to = (dot != std::string::npos && dot > to.find_last_of('/') ? to.substr(0, dot) : to) + ".hip";
+        std::string why;
+        if (fs_kind(to) != 0 && !confirm(file_name(to) + " is there: write over it?", "Write over it")) return true;
+        if (!fs_write(to, u.port_text, &why)) return notify("Cannot write " + to + ": " + why, 1), true;
+        open_path(to.c_str());
+        port_lint_text(to, u.port_text);
+        return true;
+    }
+    Doc* src = find_doc(u.port_source);
+    if (!src) return notify("The file is no longer open"), true;
+    const u64 was = src->ed.cursor();
+    src->ed.replace(0, src->ed.buf.size(), u.port_text);
+    src->ed.move_to(std::min<u64>(was, src->ed.buf.size()), false);  // (where it was, not at the end)
+    Pane* p = nullptr;
+    size_t at = 0;
+    if (find_doc(u.port_source, &p, &at)) {
+        focus_pane(p);
+        tab_show(at);
+    }
+    notify("Applied hipify's port to " + file_name(u.port_path) + " (undo takes it back)");
+    port_lint_text(u.port_path, u.port_text);
+    u.port_source = 0;
+    return true;
+}
+
+// "Look for CUDA's assumptions in the file (the porting lint)": the front
+// file's warp-of-32 assumptions and kin, as problems.
+void App::port_lint() {
+    Doc* d = pane_->doc;
+    if (!d || d->ed.path.empty() || d->term) return notify("No file in front", 1);
+    port_lint_text(d->ed.path, d->ed.buf.text(0, d->ed.buf.size()), true);
+}
+
+void App::port_lint_text(const std::string& path, const std::string& text, bool say_none) {
+    const std::vector<PortHit> hits = cuda_port_lint(text);
+    if (hits.empty()) {
+        if (say_none) notify("No CUDA-isms in " + file_name(path) + ": no warp of 32 assumed");
+        return;
+    }
+    std::vector<BuildProblem> found;
+    for (const PortHit& h : hits) {
+        BuildProblem p;
+        p.path = path, p.line = h.line, p.col = h.col, p.severity = 2, p.code = h.code, p.message = h.message;
+        found.push_back(std::move(p));
+    }
+    build_given("Porting lint: " + file_name(path), "porting lint", std::move(found));
+}
+
+// ---------------------------------------------------------------- sweeps
+
+// "Sweep a command over parameters…": the grid and the command typed
+// ("BLOCK=64,128 N=1000,10000 : ./bench -n {N}"), then a pattern for the
+// number to read from each run's output (empty: its time alone). Each point
+// runs in turn in the project's folder on its machine, its parameters in
+// its environment and {NAME} in the command; a tab shows each as it ends,
+// and at the end the table is written as CSV and opened (p plots a column).
+void App::sweep_ask() {
+    GpuKitUi& u = kit(gpukit_);
+    if (u.sweep && !u.sweep->done) return notify("A sweep is running: \"Stop the sweep\" first", 1);
+    find_choose(kFindInput, "Sweep (NAME=a,b NAME=1..8 : command {NAME})", u.sweep_line, [this](const std::string& line) {
+        Sweep sw;
+        std::string why;
+        if (!read_sweep(line, &sw, &why)) return notify(why, 1);
+        kit(gpukit_).sweep_line = line;
+        find_choose(kFindInput, "The number to read from each run's output (a Lua pattern; empty: the time alone)", kit(gpukit_).sweep_pattern,
+                    [this, sw](const std::string& pattern) { sweep_start(sw, pattern); });
+    });
+}
+
+void App::sweep_start(const Sweep& sw, const std::string& pattern) {
+    GpuKitUi& u = kit(gpukit_);
+    std::string why;
+    if (!pattern.empty() && lua_pattern_check(pattern, &why) < 0) return notify("Not a pattern: " + why, 1);
+    u.sweep_pattern = pattern;
+    const std::string root = build_root();
+    if (root.empty()) return notify("No folder open", 1);
+    auto s = std::make_shared<GpuKitUi::SweepRun>();
+    s->sw = sw, s->pattern = pattern, s->dir = root, s->points = sweep_points(sw);
+    s->title = "Sweep: " + sw.command.substr(0, 40);
+    u.sweep = s;
+    debug_tab(u.sweep_doc, "Sweep");
+    sweep_fill();
+    std::string host, there;
+    const bool far = split_remote(root, &host, &there);
+    const std::string dir = far ? there : root;
+    const std::string exports = project_env_exports(project_env(root, 3000).vars);
+    std::thread([this, s, host, dir, exports] {
+        for (const std::vector<std::string>& pt : s->points) {
+            if (s->stop.stop_requested()) break;
+            std::string script = "cd " + sh_word(dir) + " || exit 1; " + exports;
+            for (size_t i = 0; i < pt.size() && i < s->sw.params.size(); ++i) script += "export " + s->sw.params[i].first + "=" + sh_word(pt[i]) + "; ";
+            script += sweep_command(s->sw, pt);
+            std::string out, err, refused;
+            int code = 0;
+            const auto t0 = std::chrono::steady_clock::now();
+            const bool ran = engine_capture(host, {"sh", "-c", script}, {}, 3'600'000, s->stop.get_token(), &out, &err, &code, &refused);
+            SweepRow r;
+            r.point = pt;
+            r.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+            r.status = ran ? code : -1;
+            r.metric = sweep_metric(out + err, s->pattern);
+            {
+                std::lock_guard lock(later_mu_);
+                later_.push_back([this, s, r = std::move(r)] {
+                    s->rows.push_back(r);
+                    if (gpukit_ && gpukit_->sweep == s) sweep_fill();
+                });
+            }
+            post_wake(Wake::kRemote);
+        }
+        std::lock_guard lock(later_mu_);
+        later_.push_back([this, s] {
+            if (gpukit_ && gpukit_->sweep == s) sweep_done();
+        });
+        post_wake(Wake::kRemote);
+    }).detach();
+}
+
+void App::sweep_stop() {
+    if (!gpukit_ || !gpukit_->sweep || gpukit_->sweep->done) return notify("No sweep is running");
+    gpukit_->sweep->stop.request_stop();
+    notify("Stopping the sweep after the run going now");
+}
+
+void App::sweep_fill() {
+    GpuKitUi& u = kit(gpukit_);
+    Doc* d = find_doc(u.sweep_doc);
+    if (!d || !u.sweep) return;
+    const GpuKitUi::SweepRun& s = *u.sweep;
+    std::string text;
+    std::vector<u32> off;
+    std::vector<u8> style;
+    auto put = [&](const std::string& l, u8 st) {
+        off.push_back(static_cast<u32>(text.size())), style.push_back(st);
+        text += l + "\n";
+    };
+    put(s.title + "  \xC2\xB7 " + std::to_string(s.rows.size()) + " of " + std::to_string(s.points.size()) + " points" + (s.done ? (s.csv.empty() ? "" : "  \xC2\xB7 " + s.csv) : "  \xC2\xB7 running\xE2\x80\xA6"), 3);
+    put("  " + s.sw.command, 4);
+    put("", 0);
+    std::vector<size_t> w;
+    for (const auto& p : s.sw.params) {
+        size_t m = p.first.size();
+        for (const std::string& v : p.second) m = std::max(m, v.size());
+        w.push_back(m + 2);
+    }
+    auto pad = [](std::string v, size_t n) {
+        if (v.size() < n) v.append(n - v.size(), ' ');
+        return v;
+    };
+    std::string head = "  ";
+    for (size_t i = 0; i < s.sw.params.size(); ++i) head += pad(s.sw.params[i].first, w[i]);
+    head += pad("seconds", 11) + (s.pattern.empty() ? std::string() : pad("metric", 16)) + "status";
+    put(head, 4);
+    double best = -1;
+    for (const SweepRow& r : s.rows)
+        if (r.status == 0 && (best < 0 || r.seconds < best)) best = r.seconds;
+    char b[32];
+    for (const SweepRow& r : s.rows) {
+        std::string l = "  ";
+        for (size_t i = 0; i < r.point.size() && i < w.size(); ++i) l += pad(r.point[i], w[i]);
+        std::snprintf(b, sizeof b, "%.3f", r.seconds);
+        l += pad(b, 11);
+        if (!s.pattern.empty()) l += pad(r.metric.empty() ? std::string("-") : r.metric, 16);
+        l += r.status == 0 ? std::string("ok") : r.status < 0 ? std::string("not run") : "exit " + std::to_string(r.status);
+        put(l, r.status != 0 ? 4 : r.seconds == best ? 3 : 0);
+    }
+    debug_tab_fill(*d, std::move(text), std::move(off), std::move(style), -1, 0);
+}
+
+void App::sweep_done() {
+    const std::shared_ptr<GpuKitUi::SweepRun> s = gpukit_->sweep;
+    s->done = true;
+    const std::string csv = sweep_csv(s->sw, s->rows, !s->pattern.empty());
+    std::string host, there, why;
+    const bool far = split_remote(s->dir, &host, &there);
+    char stamp[32];
+    const std::time_t now = std::time(nullptr);
+    std::strftime(stamp, sizeof stamp, "%Y%m%d-%H%M%S", std::localtime(&now));
+    const std::string dir = far ? cache_dir() + "/sweeps" : s->dir + "/.blit/sweeps";
+    const std::string file = dir + "/sweep-" + stamp + ".csv";
+    if (!fs_mkdirs(dir, &why) || !fs_write(file, csv, &why)) {
+        notify("The sweep's table could not be written: " + why, 1);
+    } else {
+        s->csv = file;
+        if (gpukit_ && gpukit_->sweep == s) sweep_fill();
+        const size_t failed = static_cast<size_t>(std::ranges::count_if(s->rows, [](const SweepRow& r) { return r.status != 0; }));
+        notify("Sweep: " + std::to_string(s->rows.size()) + " of " + std::to_string(s->points.size()) + " points run" + (failed ? ", " + std::to_string(failed) + " failed" : std::string()) + "; its table in " +
+               file_name(file) + " (p plots a column)");
+        open_path(file.c_str());
+    }
+}
+
+// ---------------------------------------------------------------- the tests'
+
+std::string App::gpukit_dump(const std::string& what) {
+    if (what == "choices") {
+        const std::string root = gpu_choice_root();
+        return "rocm " + cmake_choice(root, "rocm") + " | archs " + cmake_choice(root, "gpu archs") + " | gpus " + cmake_choice(root, "gpus") + " | pass " + cmake_choice(root, "hip pass");
+    }
+    if (what == "clangd") {  // (the clangd command cmake_server_args makes, and its database's first HIP command)
+        LspServer s;
+        s.name = "clangd";
+        s.command = {"clangd"};
+        cmake_server_args(&s);
+        std::string out;
+        for (const std::string& w : s.command) out += (out.empty() ? "" : " ") + w;
+        for (const std::string& w : s.command)
+            if (w.starts_with("--compile-commands-dir=")) {
+                std::string text;
+                fs_read(w.substr(23) + "/compile_commands.json", &text, 64u << 20);
+                const size_t a = text.find("\"arguments\"");
+                if (a != std::string::npos) out += " | " + text.substr(a, text.find(']', a) - a + 1);
+            }
+        return out;
+    }
+    if (what == "sweep") {
+        if (!gpukit_ || !gpukit_->sweep) return "no sweep";
+        return gpukit_->sweep->done ? "done " + std::to_string(gpukit_->sweep->rows.size()) + " " + gpukit_->sweep->csv : "running";
+    }
+    return "?";
+}
+
+}  // namespace blit

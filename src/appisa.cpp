@@ -44,6 +44,13 @@ struct IsaUi {
     std::map<u64, Notes> notes;
     std::vector<GridNote> view_notes[kMaxViews];
     const void* samples_seen = nullptr;  // (the profile whose samples the tabs were filled with)
+    // Each view's note beside an ISA tab's cursor line (its instruction's doc), made when the line changes.
+    struct Note {
+        std::string line;
+        u64 font = ~0ull;
+        std::vector<u32> cells;
+    };
+    Note insn_note[kMaxViews];
     // 'd': the tab's ISA as it was, to compare with the next architecture's once it is made.
     u64 compare_id = 0;
     std::string compare_text, compare_arch;
@@ -247,34 +254,12 @@ void App::isa_fill(Doc& d) {
     const u32 tones[] = {0, 0, kInkAccent, kInkDiagnostic + 2, kInkDiagnostic + 1, kInkAdded, kInkChanged, kInkMuted, kInkDiagnostic};
     for (size_t i = 0; i < std::size(tones); ++i) d.style_bits[8 + i] = tones[i] << kCellInkShift;
     asm_seen_ = {};
-    // ('d': the ISA of the architecture before, against this one's.)
+    isa_made(d.id, t.made.text);  // (what it was before, for "Compare the ISA with its build before")
+    // ('d': the ISA of the architecture before, against this one's, registers numbered afresh in each.)
     if (isa_ && isa_->compare_id == d.id) {
         IsaUi& u = *isa_;
         u.compare_id = 0;
-        std::string diff;
-        std::vector<u32> doff;
-        std::vector<u8> dstyle;
-        i64 first = 0;
-        diff_text(u.compare_text, t.made.text, &diff, &doff, &dstyle, &first);
-        const std::string title = "ISA: " + file_name(t.program.empty() ? t.path : t.program) + " " + u.compare_arch + " against " + t.arch;
-        Pane* where = nullptr;
-        size_t slot = 0;
-        if (!find_doc(d.id, &where, &slot)) return;
-        Pane* const keep = pane_;
-        pane_ = where;
-        Doc* tab = nullptr;
-        for (size_t i = 0; i < where->docs.size() && !tab; ++i)
-            if (where->docs[i]->read_only && where->docs[i]->title == title) tab = where->docs[i].get(), slot = i;
-        if (!tab) {
-            tab = add_doc(++slot);
-            tab->title = title;
-            tab->read_only = true;
-        }
-        if (diff.empty()) diff = "(the same instructions)", doff = {0}, dstyle = {0};
-        debug_tab_fill(*tab, std::move(diff), std::move(doff), std::move(dstyle), std::max<i64>(0, first), 0);
-        tab_show(slot);
-        pane_ = keep;
-        pick_theme();
+        isa_diff_show(d.id, "ISA: " + file_name(t.program.empty() ? t.path : t.program) + " " + u.compare_arch + " against " + t.arch, u.compare_text, t.made.text);
     }
 }
 
@@ -282,6 +267,36 @@ void App::isa_fill(Doc& d) {
 // label after each one's definition (one note to a line: what was there
 // first stays), and the ISA tabs refilled when the profile shown changes.
 void App::isa_marks(FrameDesc& fd) {
+    // An ISA tab's cursor line: what its instruction does, beside it.
+    Font& fnt = *font_;
+    for (u32 vi = 0; vi < fd.view_count && vi < kMaxViews; ++vi) {
+        GridSpec& g = fd.views[vi].grid;
+        Doc* d = find_doc(g.doc);
+        if (!d || !d->asmv || !d->asmv->gpu || d->asmv->asking) continue;
+        IsaUi& u = ui(isa_);
+        const u64 row = d->ed.buf.line_of(d->ed.cursor());
+        if (row < g.top_line || row >= g.bottom()) continue;
+        const u64 start = d->ed.buf.line_start(row), end = d->ed.line_end(row);
+        const std::string line = d->ed.buf.text(start, end - start);
+        IsaUi::Note& n = u.insn_note[vi];
+        if (n.line != line || n.font != fnt.generation()) {
+            n.line = line;
+            n.font = fnt.generation();
+            n.cells.clear();
+            if (const std::string said = isa_insn_note(line); !said.empty()) {
+                TextBox box;
+                box.resize(std::min<u32>(width_of(said) + 2, 160), 1);
+                box.put(fnt, 0, 0, "\xE2\x80\xA2 " + said, kInkMuted);
+                n.cells = std::move(box.cells);
+            }
+        }
+        if (n.cells.empty()) continue;
+        std::vector<GridNote>& notes = u.view_notes[vi];
+        notes.assign(g.notes.begin(), g.notes.end());
+        if (std::ranges::any_of(notes, [&](const GridNote& x) { return x.line == row; })) continue;
+        notes.push_back({row, d->ed.col_between(start, end) + 3, n.cells.data(), static_cast<u32>(n.cells.size())});
+        g.notes = notes;
+    }
     if (!isa_) return;
     IsaUi& u = *isa_;
     const Profile* p = prof_shown();
@@ -375,15 +390,21 @@ bool App::isa_key(const SDL_KeyboardEvent& k) {
     if (bracket) return false;
     if (k.mod & SDL_KMOD_SHIFT) {
         if (k.key != SDLK_K) return false;
-        // K: the stalls of the instruction at the cursor (or of its line's instructions together).
+        // K: what the instruction at the cursor does, and its stalls (or
+        // its line's instructions' together) where a profile has them.
         const u64 row = d->ed.buf.line_of(d->ed.cursor());
+        std::string mnemonic;
+        const std::string doc = isa_insn_doc(d->ed.buf.text(d->ed.buf.line_start(row), d->ed.line_end(row) - d->ed.buf.line_start(row)), &mnemonic);
         const Profile* p = prof_shown();
-        if (!p || !p->isa) return notify("No GPU PC samples shown: open a profile of them first"), true;
+        if (!p || !p->isa) {
+            if (!doc.empty()) return notify(mnemonic + ": " + doc), term_drop_text_ = true;
+            return notify(mnemonic.empty() ? std::string("No instruction on this line") : mnemonic + ": not one blit has words for"), true;
+        }
         const u32 line = row < t.line.size() ? t.line[row] : 0;
         std::string file = t.path;
         if (!t.files.empty()) file = row < t.file_of.size() && t.file_of[row] >= 0 ? t.files[static_cast<size_t>(t.file_of[row])] : std::string();
         const auto* by_insn = line_samples(p->isa.get(), file, line);
-        if (!by_insn) return notify("No samples on this line"), true;
+        if (!by_insn) return notify(doc.empty() ? std::string("No samples on this line") : mnemonic + ": " + doc), true;
         std::string l = d->ed.buf.text(d->ed.buf.line_start(row), d->ed.line_end(row) - d->ed.buf.line_start(row));
         if (const size_t bar_at = l.find("\xE2\x94\x82 "); bar_at != std::string::npos) l = l.substr(bar_at + 4);
         if (const size_t sc = l.find("  ;"); sc != std::string::npos) l = l.substr(0, sc);
@@ -405,6 +426,7 @@ bool App::isa_key(const SDL_KeyboardEvent& k) {
         if (sum.issued_known) detail += "issued  " + std::to_string(sum.issued) + " of " + std::to_string(sum.samples) + "\n";
         const bool cycles = p->unit == "cycles";  // (a thread trace's: each instruction's cycles)
         const std::string head = what + ": " + std::to_string(sum.samples) + (cycles ? " cycles" : sum.samples == 1 ? " sample" : " samples") + (by.empty() ? "" : cycles ? ", most of them " + top_stall(sum) : ", most stalled on " + top_stall(sum));
+        if (!doc.empty()) detail += mnemonic + ": " + doc + "\n";
         if (!detail.empty() && detail.back() == '\n') detail.pop_back();
         notify(head, 0, detail.empty() ? std::string() : head + "\n" + detail);
         return term_drop_text_ = true;
@@ -613,6 +635,12 @@ void App::gpu_kernel_log(u64 term, const std::string& dir, i64 started_at) {
         }
         build_found(term, {std::move(p)});
     });
+}
+
+const std::vector<KernelResources>* App::isa_resources_of(const std::string& file) {
+    if (!isa_) return nullptr;
+    const auto f = isa_->by_file.find(file);
+    return f == isa_->by_file.end() ? nullptr : &f->second;
 }
 
 // For the tests: the front file's kernel labels, "line: label" each ("none").
