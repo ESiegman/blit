@@ -604,6 +604,7 @@ void App::commands_create() {
     own("Show the stack depth", {}, [this] { stack_show(); });
     own("Show the RTOS's tasks and queues", {}, [this] { rtos_show(); });
     own("Board actions\xE2\x80\xA6", {}, [this] { board_actions(); });
+    own("Flash the board, connecting under reset", {}, [this] { flash_under_reset(); });
     own("Read test results from a JUnit report\xE2\x80\xA6", {}, [this] { test_junit_pick(); });
     own("Stop plotting the tab's numbers", {}, [this] { stream_plot_stop(); });
     own("Save the plot's numbers as CSV\xE2\x80\xA6", {}, [this] { stream_plot_save(); });

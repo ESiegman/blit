@@ -1239,3 +1239,29 @@ def test_the_tools_not_installed_there(t):
     t.write("there/fw/.blit/run.json", '{"configurations": [{"name": "fw", "program": "build/fw.elf", "board": {%s}}]}\n' % DFU)
     t.write("there/fw/build/fw.bin", "raw")
     t.check("dfu-util not installed there: said", blit_said(flash(t, "dfu-util", "remotewait;%s;buildwait" % F, "ssh://box" + T, env=bare)), "blit: dfu-util is not installed on box")
+
+
+def test_connecting_under_reset(t):
+    # A flash whose probe cannot reach the core (firmware that took the SWD
+    # pins): connecting under reset is offered; "Flash the board, connecting
+    # under reset" flashes the whole image so, in each tool's words, once; a
+    # board with flash.under_reset always does; a tool with none says so.
+    setup(t, "esp")
+    board(t, "{%s}" % V2)
+    got = flash(t, "openocd-connect-fail", F + ";buildwait")
+    t.check("the failure: connecting under reset offered", grep(got, "^blit: .*under reset"), "blit: The probe could not connect to the chip: \"Flash the board, connecting under reset\" (\\hu) holds it in reset while connecting; a locked chip: Board actions…")
+    cases = (
+        ("openocd", "openocd", "openocd -f interface/stlink.cfg -c 'adapter serial 6068C3BF286068C3BF286068C3BF28' -f target/stm32h7x.cfg -c 'reset_config srst_only srst_nogate connect_assert_srst' -c 'program build/fw.elf verify reset exit'"),
+        ("probe-rs", "probe-rs", "probe-rs download --chip STM32H743XIHx --probe 0483:3748:6068C3BF286068C3BF286068C3BF28 --non-interactive --connect-under-reset --verify --reset build/fw.elf"),
+        ("pyocd", "pyocd", "pyocd load -W --connect under-reset -t stm32h743xihx -u 6068C3BF286068C3BF286068C3BF28 build/fw.elf"),
+        ("stm32cubeprogrammer", "stm32cube", "STM32_Programmer_CLI -c port=SWD mode=UR sn=6068C3BF286068C3BF286068C3BF28 -w build/fw.elf -v -rst"),
+    )
+    for tool, sample, want in cases:
+        board(t, "{%s}" % V2.replace('"flash": "openocd"', '"flash": "%s"' % tool))
+        t.check("%s under reset" % tool, last(flash(t, sample, "command:Flash the board, connecting under reset;flashwait;" + END)), want)
+    # (Once: the next flash is as ever.)
+    board(t, "{%s}" % V2)
+    got = flash(t, "openocd", "command:Flash the board, connecting under reset;flashwait;go:a;go:b;buildwait;command:Flash anyway;flashwait;" + END)
+    t.check("only that flash", last(got), "openocd -f interface/stlink.cfg -c 'adapter serial 6068C3BF286068C3BF286068C3BF28' -f target/stm32h7x.cfg -c 'program build/fw.elf verify reset exit'")
+    board(t, "{%s}" % V2.replace('"flash": "openocd"', '"flash": {"tool": "openocd", "under_reset": true}'))
+    t.check("flash.under_reset: every flash", last(flash(t, "openocd", F + ";" + END)), cases[0][2])

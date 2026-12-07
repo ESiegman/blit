@@ -90,7 +90,7 @@ std::vector<BoardAction> actions_for(const Board& b) {
         a.id = std::move(id), a.title = std::move(title), a.tool = std::move(tool_name);
         a.command = cmd.empty() ? std::string() : pre + cmd;
         a.shown = shown_command(cmd);
-        a.erases = a.id == "erase" || a.id == "recover";
+        a.erases = a.id == "erase" || a.id == "recover" || a.id == "mass-erase";
         out.push_back(std::move(a));
     };
     if (tool == "esptool" || chip.starts_with("esp32")) {
@@ -112,6 +112,13 @@ std::vector<BoardAction> actions_for(const Board& b) {
             add("reset", "Reset the board (STM32CubeProgrammer -rst)", "STM32_Programmer_CLI", cli + c + " -rst");
         }
         add("recover", "Remove read-out protection, level 1 to 0 (the flash is erased)", "STM32_Programmer_CLI", cli + c + " -ob RDP=0xAA");
+        // (Connecting under reset: a chip whose firmware takes the debug
+        // pins, sleeps or faults at once is reached before it runs.)
+        if (tool == "stm32cubeprogrammer") {
+            add("mass-erase", "Mass-erase a chip that will not connect, connecting under reset (STM32CubeProgrammer mode=UR -e all: everything in its flash goes)", "STM32_Programmer_CLI",
+                cli + c + " mode=UR -e all");
+            add("reset-ur", "Reset the board, connecting under reset (STM32CubeProgrammer mode=UR -rst)", "STM32_Programmer_CLI", cli + c + " mode=UR -rst");
+        }
         BoardAction rdp2;
         rdp2.id = "rdp2", rdp2.title = "Set read-out protection to level 2 (cannot be undone)", rdp2.tool = "STM32_Programmer_CLI", rdp2.irreversible = true;
         rdp2.effect = option_byte_effect(b.chip, "RDP", "0xCC");
@@ -125,6 +132,8 @@ std::vector<BoardAction> actions_for(const Board& b) {
         add("erase", "Erase the chip (probe-rs erase)", "probe-rs", run_of("probe-rs", "probe-rs") + " erase" + p);
         add("recover", "Recover a locked chip (probe-rs erase --allow-erase-all)", "probe-rs", run_of("probe-rs", "probe-rs") + " erase" + p + " --allow-erase-all");
         add("reset", "Reset the board (probe-rs reset)", "probe-rs", run_of("probe-rs", "probe-rs") + " reset" + p);
+        add("mass-erase", "Mass-erase a chip that will not connect, connecting under reset (probe-rs erase --allow-erase-all --connect-under-reset: everything in its flash goes)",
+            "probe-rs", run_of("probe-rs", "probe-rs") + " erase" + p + " --allow-erase-all --connect-under-reset");
     } else if (tool == "openocd") {
         const std::string iface = openocd_interface(b), target = openocd_target(b);
         if (!iface.empty() && !target.empty()) {
@@ -133,11 +142,17 @@ std::vector<BoardAction> actions_for(const Board& b) {
             add("reset", "Reset the board (OpenOCD)", "openocd", base + " -c 'reset run' -c exit");
             add("halt", "Halt the core (OpenOCD)", "openocd", base + " -c halt -c exit");
             add("resume", "Resume the core (OpenOCD)", "openocd", base + " -c resume -c exit");
+            const std::string ur = run_of("openocd", "openocd") + " -f " + sh_word(iface) + (b.probe.empty() && b.probe_location.empty() ? std::string() : " -c " + sh_word(openocd_adapter(b))) + " -f " +
+                                   sh_word(target) + " -c 'reset_config srst_only srst_nogate connect_assert_srst' -c init";
+            add("mass-erase", "Mass-erase a chip that will not connect, connecting under reset (OpenOCD connect_assert_srst: everything in its flash goes)", "openocd",
+                ur + " -c 'reset halt' -c 'flash erase_sector 0 0 last' -c exit");
         }
     } else if (tool == "pyocd") {
         const std::string p = " -W -t " + sh_word(b.flash_device.empty() ? chip : b.flash_device) + (b.probe.empty() ? std::string() : " -u " + sh_word(b.probe));
         add("erase", "Erase the chip (pyOCD)", "pyocd", run_of("pyocd", "pyocd") + " erase --chip" + p);
         add("reset", "Reset the board (pyOCD)", "pyocd", run_of("pyocd", "pyocd") + " reset" + p);
+        add("mass-erase", "Mass-erase a chip that will not connect, connecting under reset (pyOCD erase --chip --connect under-reset: everything in its flash goes)", "pyocd",
+            run_of("pyocd", "pyocd") + " erase --chip --connect under-reset" + p);
     } else if (tool == "jlink") {
         const std::string device = b.flash_device.empty() ? b.chip : b.flash_device;
         auto jl = [&](const char* lines) {
@@ -204,7 +219,9 @@ void App::board_action(const BuildTask& config, const BoardAction& a) {
         return;
     }
     if (a.erases) {  // (the flash's program and data go: asked, the safe answer first, the command under)
-        find_choose_item(a.title, {"Don't", "Erase it"}, [this, a, root](int i) {
+        const bool mass = a.id == "mass-erase";
+        find_choose_item(mass ? "Mass erase: the whole flash goes, the program and any data or keys kept in it, and cannot be had back" : a.title,
+                         {"Don't", mass ? "Erase all of it" : "Erase it"}, [this, a, root](int i) {
             if (i == 1) build_command(root, a.command, a.title);
         });
         find_ask_footer("Runs: " + a.shown, true);

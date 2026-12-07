@@ -380,6 +380,7 @@ std::vector<Leaf> leader_tree() {
     cmd("hk", "fault report", "Show the fault report");
     cmd("hz", "sizes", "Show where the bytes are");
     cmd("hd", "stack depth", "Show the stack depth");
+    cmd("hu", "flash under reset", "Flash the board, connecting under reset");
     cmd("ho", "RTOS tasks", "Show the RTOS's tasks and queues");
     cmd("hK", "Kconfig", "Configure the project (Kconfig)");
     cmd("hm", "CubeMX pins", "Show the CubeMX project's pins and clocks");

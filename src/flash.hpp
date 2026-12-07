@@ -82,6 +82,12 @@ bool elf_loads(std::string_view bytes, std::vector<std::pair<u64, std::string_vi
 // the same image), else the bytes whole.
 u64 flash_hash(std::string_view bytes);
 
+// A flash tool's output saying the probe could not connect to the core
+// (OpenOCD's "unable to connect to the target", probe-rs's "Connecting to
+// the chip was unsuccessful", pyOCD's "No ACK", STM32CubeProgrammer's "No
+// STM32 target found", J-Link's "Cannot connect to target"...).
+bool flash_connect_failed(std::string_view output);
+
 // ---- sector-aware flashing
 // What an image puts into the target, as (address, bytes): an ELF's
 // loadable segments, a .bin at its address.

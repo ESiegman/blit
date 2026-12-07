@@ -6906,6 +6906,24 @@ and the summary is `Flashed in 54.0 s, verified` (the time
 
 ```json
 "board": {
+**Connecting under reset.** Firmware that turns its SWD pins into GPIO,
+sleeps in a low-power mode, or faults as soon as it starts leaves the
+probe nothing to connect to: the tool says so (`unable to connect to the
+target`, `Error: init mode failed`, `No STM32 target found`,
+`DP initialisation failed`). When a flash fails that way, blit says that
+**Flash the board, connecting under reset** (`\hu`) holds the chip in
+reset while the probe connects, so that none of the firmware has run.
+That command flashes the whole image once, through the board's tool's own
+words for it: OpenOCD `reset_config srst_only srst_nogate
+connect_assert_srst`, probe-rs `--connect-under-reset`, pyOCD
+`--connect under-reset`, STM32CubeProgrammer `mode=UR`. The probe's
+reset line has to reach the chip's NRST (an ST-LINK on a Nucleo's does).
+For a board that always needs it, the flash object's `"under_reset":
+true` does it on every flash. A tool with no such word (esptool,
+picotool, dfu-util) says so instead of flashing. When even that cannot
+reach the chip, **Board actions…** has **Mass-erase a chip that will not
+connect** (below).
+
   "probe": {"kind": "ftdi", "serial": "210183BF7C78", "usb": "0403:6010"},
   "chip": "xc7a35tcpg236-1",
   "flash": {"tool": "vivado", "board": "basys3", "cfgmem": "mx25l3273f-spi-x1_x2_x4"}
@@ -7327,6 +7345,19 @@ heap_N.c keeps:
 - heap_2: the bytes free and its free list (which it keeps by size and
   never joins); it keeps no least-ever free.
 - heap_1: the bytes left of `ucHeap`; it never frees.
+**Mass erase, connecting under reset.** For a board flashed with
+probe-rs, OpenOCD, pyOCD or STM32CubeProgrammer, Board actions… also lists
+**Mass-erase a chip that will not connect**: the whole flash erased with
+the probe connecting under reset (probe-rs `erase --allow-erase-all
+--connect-under-reset`, OpenOCD `connect_assert_srst` then `flash
+erase_sector 0 0 last`, pyOCD `erase --chip --connect under-reset`,
+STM32CubeProgrammer `mode=UR -e all`), which gets past firmware that
+locks the probe out as it starts. blit asks first: "Mass erase: the
+whole flash goes, the program and any data or keys kept in it, and
+cannot be had back", with "Don't" first and the command under it.
+STM32CubeProgrammer also gets **Reset the board, connecting under
+reset** (`mode=UR -rst`).
+
 - heap_3 is the C library's `malloc`, which keeps nothing FreeRTOS's own
   that can be read: the tab says so, as for a build with no heap.
 

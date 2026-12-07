@@ -560,6 +560,7 @@ void board_read(json::Value b, const std::string& config, Board* out, std::strin
         out->flash_alt = text_of(f["alt"]);
         out->flash_xcf = text_of(f["xcf"]);
         out->flash_cfgmem = text_of(f["cfgmem"]);
+        out->under_reset = f["under_reset"].type() == json::Type::Bool && f["under_reset"].boolean();
         out->flash_sectors = f["sectors"].type() == json::Type::Bool && !f["sectors"].boolean() ? std::string("off") : text_of(f["sectors"]);
     }
     out->bitstream = text_of(b["bitstream"]);

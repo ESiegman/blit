@@ -455,6 +455,24 @@ u64 flash_hash(std::string_view bytes) {
     return h;
 }
 
+bool flash_connect_failed(std::string_view out) {
+    static constexpr std::string_view kSaid[] = {
+        "unable to connect to the target",       // OpenOCD's init (src/target/target.c)
+        "Error connecting DP",                    // OpenOCD's adi_v5
+        "init mode failed",                       // OpenOCD's hla/st-link
+        "Connecting to the chip was unsuccessful", // probe-rs
+        "The debug probe could not connect",      // probe-rs
+        "No ACK received",                        // pyOCD
+        "No STM32 target found",                  // STM32CubeProgrammer
+        "Unable to get core ID",                  // STM32CubeProgrammer
+        "Cannot connect to target",               // J-Link Commander
+        "Could not connect to target",            // J-Link, pyOCD
+    };
+    for (const std::string_view s : kSaid)
+        if (out.find(s) != std::string_view::npos) return true;
+    return false;
+}
+
 // ---------------------------------------------------------------- sector-aware flashing
 
 namespace {
@@ -760,6 +778,21 @@ FlashPlan flash_plan(const Board& b, const std::string& tool_name, const std::st
                 if (!q.empty() && expand(q, vars, &part) && !part.empty()) one += " " + part;
             cmd += (cmd.empty() ? "" : " && ") + one;
         }
+    }
+    // Connecting under reset (a board whose firmware sleeps, turns the
+    // debug pins into GPIO or faults at once): the reset line held while the
+    // probe connects, each tool as it says so. J-Link Commander's and the
+    // others' have no such word here.
+    if (b.under_reset) {
+        auto put = [&](std::string_view after, std::string_view what) {
+            for (size_t at = cmd.find(after); at != std::string::npos; at = cmd.find(after, at + after.size() + what.size()))
+                cmd.insert(at + after.size(), what);
+        };
+        if (tool_name == "openocd") put(" -f " + sh_word(!b.flash_target.empty() ? b.flash_target : std::string(look_up(kTarget, chip_key(chip), true))), " -c 'reset_config srst_only srst_nogate connect_assert_srst'");
+        else if (tool_name == "probe-rs") put(" --non-interactive", " --connect-under-reset");
+        else if (tool_name == "pyocd") put(" load -W", " --connect under-reset");
+        else if (tool_name == "stm32cubeprogrammer") put(" -c port=SWD", " mode=UR");
+        else return plan.why = "Connecting under reset is had through OpenOCD, probe-rs, pyOCD and STM32CubeProgrammer, not " + tool_name, plan;
     }
     if (tool_name == "uf2") {  // (the copy is the shell's own: its lines, run as they are)
         cmd.clear();

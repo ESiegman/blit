@@ -407,6 +407,7 @@ struct App::FlashUi {
     // What waits for the flash (F5's debugging, appdebug.cpp): told once it
     // has gone well or was not needed (unchanged), or that it failed.
     std::function<void(bool)> then;
+    bool under_reset_next = false;  // ("Flash the board, connecting under reset": the next flash's board so)
     // Last, so that it is joined first, while all it uses is still there.
     std::jthread worker;
 };
@@ -440,7 +441,8 @@ void App::flash_board(FlashMode mode, bool force, std::function<void(bool)> then
         return probe_choose([this, mode, force] { flash_board(mode, force); });
     }
     flashui_->then = std::move(then);
-    const BuildTask c = config ? firmware_board(*config) : *found;
+    BuildTask c = config ? firmware_board(*config) : *found;
+    if (std::exchange(flashui_->under_reset_next, false)) c.board.under_reset = true;
     const std::string who = c.firmware.empty() ? c.name : c.firmware;
     std::string tool = flash_tool_for(c.board);
     const Board& b = c.board;
@@ -540,7 +542,31 @@ void App::flash_ended(u64 doc, bool well) {
         }
     }
     u.run = {};
+    // (The probe could not reach the core, in the tool's words: connecting
+    // under reset is offered, which gets past firmware that sleeps, turns
+    // its debug pins to GPIO, or faults at once.)
+    if (!well) {
+        const std::string out = build_dump("text");
+        if (flash_connect_failed(out))
+            notify("The probe could not connect to the chip: \"Flash the board, connecting under reset\" (\\hu) holds it in reset while connecting; a locked chip: Board actions\xE2\x80\xA6", 1);
+#ifdef __linux__
+        // (The probe's device not this user's to open: udev's rules, or a group.)
+        else if (out.find("LIBUSB_ERROR_ACCESS") != std::string::npos || out.find("insufficient permissions") != std::string::npos ||
+                 (out.find("Permission denied") != std::string::npos && (out.find("/dev/") != std::string::npos || out.find("usb") != std::string::npos)))
+            notify("The probe is not yours to open: \"Check the probe and serial port permissions\" (\\hn) says which udev rules and groups are missing", 1);
+#endif
+    }
     if (std::function<void(bool)> then = std::exchange(u.then, nullptr)) then(well);
+}
+
+// "Flash the board, connecting under reset": the next flash's board held in
+// reset as the probe connects (its tool's word for it), the whole image.
+void App::flash_under_reset() {
+    if (!flashui_) flashui_ = std::make_shared<FlashUi>();
+    if (flashui_->busy || (flashui_->run.doc)) return notify("A flash is under way");
+    flashui_->under_reset_next = true;
+    flash_board(FlashMode::kFlash, true);
+    if (flashui_ && !flashui_->busy) flashui_->under_reset_next = false;  // (nothing started: not kept for a later flash)
 }
 
 bool App::flash_busy() const { return flashui_ && (flashui_->busy || flashui_->run.doc); }

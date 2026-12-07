@@ -729,6 +729,7 @@ private:
     bool rtos_key(const SDL_KeyboardEvent& k);
     bool rtos_busy() const;
     std::string rtos_dump(bool cursor = false);
+    void flash_under_reset();       // "Flash the board, connecting under reset" (appflash.cpp)
     // An STM32CubeMX project's pins and clocks (appioc.cpp).
     struct IocUi;
     std::shared_ptr<IocUi> iocui_;
