@@ -834,8 +834,7 @@ void App::matlab_publish(const std::string& format) {
         if (!doc.parse(json)) return;
         const std::string path(doc.root()["path"].str());
         notify("Published: " + path);
-        if (format == "pdf") open_path(path.c_str());
-        else open_url("file://" + path);
+        if (format == "pdf") open_path(path.c_str());  // (blit's own view of it; the HTML's for a browser, said where)
     });
 }
 

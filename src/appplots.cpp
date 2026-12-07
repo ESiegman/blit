@@ -925,7 +925,7 @@ bool App::plots_key(const SDL_KeyboardEvent& k) {
             Plots::Fig& f = p.figs[p.at];
             if (!f.live) return false;
             plots_ask(p.dir, f.name, k.key == SDLK_Q ? "close" : "home");
-        matlab_figure_asked(f.pid);
+            matlab_figure_asked(f.pid);
             if (k.key == SDLK_Q) {
                 f.live = false;
                 p.where.clear();
@@ -1165,7 +1165,7 @@ bool App::plots_wheel(Pane& pane, float y, float mx, float my) {
                      unscaled(sy - (sy - scaled(a.lim[2], a.log_y)) * by, a.log_y), unscaled(sy + (scaled(a.lim[3], a.log_y) - sy) * by, a.log_y)};
     std::copy(std::begin(lim), std::end(lim), a.lim);  // (the next turn of the wheel from here, before the drawing comes)
     plots_ask(p.dir, f.name, lim_line(a.index, lim));
-        matlab_figure_asked(f.pid);
+    matlab_figure_asked(f.pid);
     return true;
 }
 

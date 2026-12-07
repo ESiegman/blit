@@ -431,6 +431,7 @@ void App::matlab_tick() {
     m.in = ::open(fifo.c_str(), O_RDWR | O_NONBLOCK | O_CLOEXEC);
     if (m.in < 0) return;
     m.program = program;
+    m.shared = std::make_shared<MatlabUi::Shared>();  // (each MATLAB's own: one stopped before says its end there, not here)
     JobSpec spec;
     // (At its prompt, its input the FIFO; what it writes as errors among what it prints, in order.)
     spec.argv = {"/bin/sh", "-c", "exec \"$0\" -nodesktop -nosplash -r \"$1\" <\"$2\" 2>&1", program,

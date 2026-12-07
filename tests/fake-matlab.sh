@@ -11,7 +11,9 @@
 # $FAKE_MATLAB_LOG, if set: its folder, its arguments, MATLABPATH. Under
 # MATLAB's profiler ("profile on; NAME; profile off; blit_profile('FILE')",
 # as Record runs it), NAME.profile.json is what blit_profile writes, where
-# blit put blit_profile.m on MATLABPATH.
+# blit put blit_profile.m on MATLABPATH. Under matlab.unittest's runner
+# (XMLPlugin.producingJUnitFormat('FILE')), junit.xml is the report it
+# writes.
 #
 # Kept running by blit (`-r "blit_session('FOLDER', OWNER)"`, as
 # src/appmatlab.cpp starts it): $FAKE_MATLAB_PY (tests/fake-matlab-session.py)
@@ -50,6 +52,13 @@ case "$statement" in
             cp "$name.png" "$BLIT_PLOTS/$stamp.part"
             mv "$BLIT_PLOTS/$stamp.part" "$BLIT_PLOTS/$stamp.png"
         fi
+        ;;
+esac
+# (matlab.unittest's runner asked for a JUnit report: junit.xml of the folder it runs in, if there is one, as that report.)
+case "$statement" in
+    *"producingJUnitFormat('"*)
+        report=$(printf '%s' "$statement" | sed "s/.*producingJUnitFormat('//; s/').*//")
+        [ -f junit.xml ] && cp junit.xml "$report"
         ;;
 esac
 case "$statement" in
