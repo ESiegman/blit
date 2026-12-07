@@ -23,6 +23,7 @@
 #include "buildscan.hpp"
 #include "common.hpp"
 #include "crashscan.hpp"
+#include "forward.hpp"
 #include "look.hpp"
 
 namespace blit {
@@ -189,6 +190,7 @@ public:
         bool follow = false;  // (a follow-file tab's: problems and crashes found, and its end)
         std::vector<std::pair<std::string, std::string>> notes;  // notifications its programs asked for (OSC 9, 777): title, text
         bool clipboard = false;  // its program put text on the clipboard (OSC 52): done
+        std::vector<PrintedPort> printed;  // (on another machine) ports its programs printed they listen on (forward.hpp)
     };
     News sync(TermView& v);
     // Its end written on its screen: a command's (status: as the build takes it), or a shell's that did not exit well.

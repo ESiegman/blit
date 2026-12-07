@@ -4150,6 +4150,12 @@ machine is connected blit looks every five seconds (on a thread) at the
 ports listening there, and one that starts listening after it first
 looked (a dev server, Jupyter, TensorBoard just started) is said with a
 **Reach it** button: *Port 8888 (jupyter) is listening on box*.
+What a terminal or a run there prints is read for addresses too: a local
+one (`http://localhost:PORT`, `127.0.0.1`, `0.0.0.0:PORT`, a notebook's
+URL with its token) or *listening on port N* is said at once, before the
+next look, with the same button, which reaches the port and opens the
+address in the browser here, its token kept:
+*http://0.0.0.0:8888/lab?token=… was printed on box*.
 `blit.opt.remote.ports_detect = false` stops the looking.
 
 The box lists, as you type, what you have typed (when it is a port), the
@@ -4875,7 +4881,10 @@ is guessed.
   gone to last printed, else the last command that printed, ready for Cmd+C.
 - A link a program writes (OSC 8: `ls --hyperlink`, `gcc`'s diagnostics,
   `delta`) opens with Cmd+click: a `file://` link in the editor (on the
-  terminal's machine), anything else in the browser.
+  terminal's machine), anything else in the browser. So does a web
+  address printed as plain text (`http://127.0.0.1:8000/`); on another
+  machine, a local one (`localhost`, `127.0.0.1`, `0.0.0.0`) is reached
+  from here first and opened at the port here that reaches it.
 - A program can set the clipboard (OSC 52, as tmux, vim and ssh sessions
   do): what it sets is pasted next. It cannot read it, and what it sets is
   at most 1 MB.

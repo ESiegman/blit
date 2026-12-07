@@ -2215,6 +2215,10 @@ void App::run_script(const char* script) {
             std::string bad;
             for (u32 seed = 1; seed <= 5 && bad.empty(); ++seed) bad = share_selftest(n, seed);
             std::fprintf(stderr, "%s\n", bad.empty() ? ("ot: " + std::to_string(5 * n) + " cases converged").c_str() : bad.c_str());
+        } else if (verb == "portsprinted") {  // portsprinted:TEXT, the ports a terminal's line TEXT names (each "PORT URL"), "|" between, to stderr
+            std::string said;
+            for (const PrintedPort& p : blit::ports_printed(arg)) said += (said.empty() ? "" : " | ") + std::to_string(p.port) + (p.url.empty() ? "" : " " + p.url);
+            std::fprintf(stderr, "%s\n", said.empty() ? "none" : said.c_str());
         } else if (verb == "forwarddump") {  // each port reached here: its address, what it reaches, and its connections now (what went wrong with one said first)
             forward_sync();
             std::fprintf(stderr, "%s\n", forward_dump().c_str());

@@ -9,7 +9,10 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <algorithm>
+#include <cctype>
 #include <chrono>
+#include <cstdlib>
 #include <cstring>
 #include <utility>
 
@@ -347,6 +350,85 @@ bool forward_local(const std::string& root, const std::string& target, std::shar
     *address = f->address();
     *keep = std::move(f);
     return true;
+}
+
+
+namespace {
+
+bool word_char(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; }
+
+// The port at `at` (digits, 1 to 65535; 0: none there).
+u16 port_at(std::string_view s, size_t at, size_t* end) {
+    size_t e = at;
+    while (e < s.size() && e - at < 6 && std::isdigit(static_cast<unsigned char>(s[e]))) ++e;
+    if (e == at || e - at > 5 || (e < s.size() && word_char(s[e]))) return 0;
+    const long n = std::strtol(std::string(s.substr(at, e - at)).c_str(), nullptr, 10);
+    if (end) *end = e;
+    return n > 0 && n < 65536 ? static_cast<u16>(n) : 0;
+}
+
+}  // namespace
+
+std::vector<PrintedPort> ports_printed(std::string_view line) {
+    std::vector<PrintedPort> out;
+    auto add = [&](u16 port, std::string url) {
+        if (!port) return;
+        for (PrintedPort& p : out)
+            if (p.port == port) {
+                if (p.url.empty()) p.url = std::move(url);
+                return;
+            }
+        out.push_back({port, std::move(url)});
+    };
+    static constexpr std::string_view kHosts[] = {"localhost:", "127.0.0.1:", "0.0.0.0:", "[::1]:", "[::]:"};
+    // Whole addresses, and bare host:port, in the order the line has them.
+    struct Hit {
+        size_t at;
+        std::string_view host;
+    };
+    std::vector<Hit> hits;
+    for (const std::string_view h : kHosts)
+        for (size_t at = line.find(h); at != std::string_view::npos; at = line.find(h, at + 1)) hits.push_back({at, h});
+    std::ranges::sort(hits, {}, &Hit::at);
+    for (const auto& [at, h] : hits) {
+        if (at > 0 && (word_char(line[at - 1]) || line[at - 1] == '.')) continue;  // (not my.localhost:, 10.0.0.0:)
+        size_t end = 0;
+        const u16 port = port_at(line, at + h.size(), &end);
+        if (!port) continue;
+        std::string url;
+        for (const std::string_view scheme : {std::string_view("http://"), std::string_view("https://")})
+            if (at >= scheme.size() && line.substr(at - scheme.size(), scheme.size()) == scheme) {
+                size_t stop = end;
+                while (stop < line.size() && !std::isspace(static_cast<unsigned char>(line[stop])) && line[stop] != '"' && line[stop] != '\'' && line[stop] != '>' && line[stop] != ')') ++stop;
+                url = std::string(line.substr(at - scheme.size(), stop - (at - scheme.size())));
+                while (!url.empty() && (url.back() == '.' || url.back() == ',')) url.pop_back();
+            }
+        add(port, std::move(url));
+    }
+    // "listening on port 8000", "Serving on port 5000", "running on port: 3000".
+    std::string low(line);
+    for (char& c : low) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    for (const std::string_view w : {std::string_view("listening"), std::string_view("serving"), std::string_view("running"), std::string_view("started"), std::string_view("listens")})
+        for (size_t at = low.find(w); at != std::string::npos; at = low.find(w, at + 1)) {
+            const size_t p = low.find("port", at + w.size());
+            if (p == std::string::npos || p - at > 24) continue;
+            size_t n = p + 4;
+            while (n < low.size() && (low[n] == ' ' || low[n] == ':' || low[n] == '=' || low[n] == '#')) ++n;
+            add(port_at(low, n, nullptr), {});
+        }
+    return out;
+}
+
+std::string url_reached(const std::string& url, u16 port) {
+    const size_t scheme = url.find("://");
+    if (scheme == std::string::npos) return "http://localhost:" + std::to_string(port) + "/";
+    const size_t host = scheme + 3;
+    size_t colon = url[host] == '[' ? url.find("]:", host) : url.find(':', host);
+    if (colon == std::string::npos) return url;
+    if (url[host] == '[') ++colon;
+    size_t end = colon + 1;
+    while (end < url.size() && std::isdigit(static_cast<unsigned char>(url[end]))) ++end;
+    return url.substr(0, host) + "localhost:" + std::to_string(port) + url.substr(end);
 }
 
 }  // namespace blit

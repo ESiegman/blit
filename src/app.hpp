@@ -1966,6 +1966,8 @@ private:
     bool ports_key(const SDL_KeyboardEvent& k);
     void ports_watch();  // (the project's machine's listening ports looked at every few seconds while it is there)
     void ports_seen(const std::string& host, std::vector<u16> ports, std::vector<std::string> programs);
+    void ports_printed(const std::string& host, std::vector<PrintedPort> ports);
+    void forward_browse(const std::string& host, u16 port, const std::string& url);
     // (appdebug.cpp) A bundle of the debug session's state for sharing.
     void debug_bundle();
     // A copy of a file saved on another machine, or on this one from another

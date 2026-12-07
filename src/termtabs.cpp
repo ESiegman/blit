@@ -171,6 +171,43 @@ struct TermView {
     u64 scan_progress_gen = 0;
     bool scan_progress_new = false;     // (scan_mu)
     std::atomic<bool> scan_news{false};
+    // (On another machine) the addresses its programs printed that a
+    // browser here could reach once forwarded (a notebook's token URL, "listening
+    // on port 8000"): its lines read on the reader's thread with their escape
+    // sequences left out, what they named handed over under scan_mu.
+    std::string printed_line;  // (the reader's: the line so far)
+    int printed_esc = 0;       // (the reader's: 1 after ESC, 2 in a CSI, 3 in an OSC)
+    std::vector<PrintedPort> printed;  // (scan_mu)
+    std::atomic<bool> printed_news{false};
+    void printed_feed(std::string_view got) {
+        for (const char c : got) {
+            if (printed_esc == 1) {
+                printed_esc = c == '[' ? 2 : c == ']' ? 3 : 0;
+                continue;
+            }
+            if (printed_esc == 2) {
+                if (c >= 0x40 && c <= 0x7e) printed_esc = 0;
+                continue;
+            }
+            if (printed_esc == 3) {
+                if (c == '\a' || c == '\x1b') printed_esc = c == '\x1b' ? 1 : 0;
+                continue;
+            }
+            if (c == '\x1b') {
+                printed_esc = 1;
+            } else if (c == '\n' || c == '\r') {
+                if (printed_line.empty()) continue;
+                std::vector<PrintedPort> found = ports_printed(printed_line);
+                printed_line.clear();
+                if (found.empty()) continue;
+                std::lock_guard lock(scan_mu);
+                for (PrintedPort& f : found) printed.push_back(std::move(f));
+                printed_news = true;
+            } else if (printed_line.size() < 4096) {
+                printed_line += c;
+            }
+        }
+    }
     // (scan_mu) The folder's files, listed on the reader's thread the first
     // time a bare name is in none of the folders tried: the scan's, and
     // Cmd+click's once there.
@@ -649,6 +686,7 @@ struct TermView {
                         for (u32 row = 0; row <= term.cursor_row() && row < term.rows(); ++row) shown.push_back(term.row_text(row));
                 }
                 if (!reply.empty()) send(reply);
+                if (!host.empty() && !follow) printed_feed(got);
                 if (scan) {  // (before the main thread is told: it takes what was found when it is)
                     scan->feed(follow ? got : std::string_view(buf, static_cast<size_t>(k)));
                     if (follow) scan_fed = now_ns();
@@ -1204,6 +1242,10 @@ TermTabs::News TermTabs::sync(TermView& v) {
         }
         if (n.clipboard && !host_.clipboard_set(clip)) clip_ = std::move(clip);
         for (TermNote& t : notes) n.notes.emplace_back(std::move(t.title), std::move(t.body));
+    }
+    if (v.printed_news.exchange(false)) {
+        std::lock_guard lock(v.scan_mu);
+        n.printed.swap(v.printed);
     }
     if (v.follow) {  // (a follow-file tab's: the problems tail's lines showed, and its end; its name stays)
         n.follow = true;
@@ -2738,6 +2780,25 @@ bool TermTabs::go_place(TermView& v, u64 line, u32 col) {
     if (!uri.empty()) {
         host_.open_link(uri, v.dir);
         return true;
+    }
+    // A web address printed as plain text (a server's "http://127.0.0.1:8000/"):
+    // the word clicked, from its http:// or https:// to where it ends.
+    if (at != std::string::npos && at < text.size()) {
+        auto ends = [](char c) { return c == ' ' || c == '"' || c == '\'' || c == '<' || c == '>' || c == '`'; };
+        size_t a = at, e = at;
+        while (a > 0 && !ends(text[a - 1])) --a;
+        while (e < text.size() && !ends(text[e])) ++e;
+        const std::string word = text.substr(a, e - a);
+        size_t from = word.find("http://");
+        if (const size_t s = word.find("https://"); s < from) from = s;
+        if (from != std::string::npos && a + from <= at) {
+            std::string link = word.substr(from);
+            while (!link.empty() && std::strchr(".,;:)]}", link.back())) link.pop_back();
+            if (link.size() > 8 && a + from + link.size() > at) {
+                host_.open_link(link, v.dir);
+                return true;
+            }
+        }
     }
     TextPlace place;
     if (at == std::string::npos || !place_in_text(text, at, &place, host_.waves_open())) return false;

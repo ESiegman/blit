@@ -1267,6 +1267,28 @@ def test_a_tcp_port_there(t):
         there.end()
 
 
+def test_a_port_a_terminal_there_printed(t):
+    # A server run in a terminal there prints its address: offered, and the
+    # button reaches its port and opens the address at the forward's port;
+    # Cmd+click on the address does the same.
+    there = There(t)
+    r = there.r
+    tcp = t.write("tcp.py", TCP)
+    port = subprocess.run([sys.executable, tcp, "free"], stdout=subprocess.PIPE, text=True).stdout.strip()
+    t.write("there/work/serve.sh", "printf 'Jupyter Server is running at:\\n    http://0.0.0.0:%s/lab?token=abc\\n'\n" % port)
+    sh = {"BLIT_TERM_SHELL": SHELL}
+    try:
+        got = run(there, "remotewait;key:ctrl+`;frame;termwait:$;text:x;key:BackSpace;text:sh serve.sh;key:Return;termwait:token;messagewait:printed;toastclick;forwarddump", r + "/notes.txt", env=sh)
+        got = [l for l in got.replace(port, "P").split(" ;; ") if "printed" in l or "reach" in l or "opens" in l or "on box 0" in l]
+        t.check("offered; the button reaches it and opens it here", got, [
+            "blit: http://0.0.0.0:P/lab?token=abc was printed on box", "blit: localhost:P here reaches localhost:P on box", "blit: opens http://localhost:P/lab?token=abc", "localhost:P localhost:P on box 0"])
+        got = run(there, "remotewait;key:ctrl+`;frame;termwait:$;text:x;key:BackSpace;text:sh serve.sh;key:Return;termwait:token;termclick:lab?token;forwarddump", r + "/notes.txt", env=sh)
+        got = [l for l in got.replace(port, "P").split(" ;; ") if "reach" in l or "opens" in l]
+        t.check("Cmd+click on it: the same", got, ["blit: localhost:P here reaches localhost:P on box", "blit: opens http://localhost:P/lab?token=abc"])
+    finally:
+        there.end()
+
+
 def test_a_port_here_reached_from_there(t):
     # -R: a port there (the agent listening, blit-agent --accept) whose
     # connections reach a server here; the ports listening there offered;

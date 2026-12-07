@@ -334,6 +334,29 @@ def test_on_another_machine(t):
     t.check("and it knows the tab's size too", run(t, "workdir:ssh://box%s/proj;term;frame;termwait:$;text:stty size;key:Return;termwait:15 74;termlast:$;termdump" % T), "$ stty size|15 74|$ @2,2 15x74")
 
 
+def test_addresses_printed(t):
+    # The addresses a server prints (a notebook's token URL, "listening on
+    # port N"): on another machine offered on the bottom line, to be reached
+    # from here; here, a plain one opened with Cmd+click.
+    setup(t)
+    T = t.path("there")
+    got = [l[len("blit: "):] if l.startswith("blit: ") else l for l in t.once(
+        "portsprinted:    http://0.0.0.0:8888/lab?token=ab12cd.;"
+        "portsprinted:[I 10:00] Jupyter Server is running at http://127.0.0.1:8889/tree?token=x (http://localhost:8889/tree?token=x);"
+        "portsprinted:Listening on port 5000, pid 7;portsprinted:Serving on port: 4000;portsprinted:my.localhost:80 10.0.0.0:22 host:99999;"
+        "portsprinted:INFO:     Uvicorn running on http://[::1]:8000 (Press CTRL+C to quit)", size="900x600")]
+    t.check("the ports a line names, with its address when it has one", got[-6:], [
+        "8888 http://0.0.0.0:8888/lab?token=ab12cd", "8889 http://127.0.0.1:8889/tree?token=x", "5000", "4000", "none", "8000 http://[::1]:8000"])
+    t.write("there/proj/serve.sh", "printf 'Serving at \\033[1mhttp://0.0.0.0:%s/lab?token=abc\\033[0m\\n' 8899\n")
+    out = lines(t, "workdir:ssh://box%s/proj;term;frame;termwait:$;text:sh serve.sh;key:Return;termwait:token;messagewait:printed;toastdump" % T, work=False)
+    t.check("there: offered, with a button that reaches it", [l for l in out if "printed" in l][-2:],
+            ["blit: http://0.0.0.0:8899/lab?token=abc was printed on box", "http://0.0.0.0:8899/lab?token=abc was printed on box [Reach it]"])
+    t.write("work/web.sh", "printf 'Server ready at http://127.0.0.1:8000/docs, press Ctrl+C\\n'\n")
+    out = lines(t, "term;frame;termwait:$;text:sh web.sh;key:Return;termwait:docs,;termlast:$;termclick:127.0.0.1:8000;frame")
+    t.check("here: Cmd+click on a plain address opens it", [l for l in out if "opens" in l], ["blit: opens http://127.0.0.1:8000/docs"])
+    t.check("and not one printed here: not offered", [l for l in out if "printed" in l], [])
+
+
 def py(t, script):
     """Every line a run of the Python cases printed (900x700, no folder chosen first)."""
     return t.once(script, size="900x700")

@@ -323,6 +323,7 @@ void App::term_sync() {
                 if (!front_ && cfg_.term_notify && notify_missing().empty()) system_notify(head, body, d.id);  // (a click on it: this terminal)
                 else notify(body.empty() ? head : head + ": " + body);
             }
+            if (!n.printed.empty()) ports_printed(TermTabs::host(v), std::move(n.printed));  // (there: addresses its programs printed, offered)
             if (n.follow) {  // (a follow-file tab's: the problems in its lines under its name in the Problems tab; its end said, its tab kept)
                 if (n.found_new) build_crashes(d.id, d.title, std::move(n.found));
                 if (n.ended && !d.term_closed) {
@@ -1129,6 +1130,11 @@ void App::term_open_uri(const std::string& uri, const std::string& dir) {
         go_to_place(path, 0, 0);
         return;
     }
+    // A local address on another machine (a server run in a terminal there):
+    // reached here first, then opened at the forward's port.
+    if (std::string host, there; split_remote(dir, &host, &there) && (uri.starts_with("http://") || uri.starts_with("https://")))
+        if (const std::vector<PrintedPort> ports = blit::ports_printed(uri); ports.size() == 1 && uri.find(ports[0].url) == 0 && !ports[0].url.empty())
+            return forward_browse(host, ports[0].port, uri);
     open_url(uri);
 }
 
