@@ -473,7 +473,8 @@ std::string forge_of(std::string_view url) {
 std::string permalink(std::string_view url, std::string_view forge, std::string_view sha, std::string_view rel, u32 first, u32 last) {
     std::string host, path;
     if (!web_of(url, &host, &path) || sha.empty() || rel.empty()) return {};
-    if (forge.empty()) forge = forge_of(url);
+    const std::string found = forge.empty() ? forge_of(url) : std::string();  // (kept: forge views it)
+    if (forge.empty()) forge = found;
     const std::string a = std::to_string(first), b = std::to_string(last);
     const bool one = last <= first;
     std::string out = "https://" + host + "/" + url_path(path);
