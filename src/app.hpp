@@ -1622,6 +1622,7 @@ private:
     void hex_goto();
     void hex_struct(const std::string& spec);
     void hex_unlay();  // the struct no longer drawn over the bytes
+    std::vector<std::string> lsp_imports_missing();  // (applsp.cpp: imports on the cursor's line not resolved, blit's fix offered for them)
     void hex_marks(FrameDesc& fd);
     std::string hex_overlay_dump();
     // Scratch tabs kept through a quit (appscratch.cpp).

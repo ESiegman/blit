@@ -590,6 +590,17 @@ def test_code_actions(t):
     t.check("or while one is filled in: it is not made", g + " / " + said, "int shared = 1; // ERROR / call(1,   2, 3);    / zWARN shared   /  / blit: Make it capitals: the text changed meanwhile")
 
 
+def test_an_import_not_resolved(t):
+    # A Python import the server could not resolve (pyright's
+    # reportMissingImports): "Add the import's package to the project" among
+    # the actions on its line, first, before the server's own.
+    setup(t)
+    P = fresh(t)
+    t.write("proj/imp.py", "import os\nimport nosuchmod.sub\n")
+    out = t.once("workdir:%s;buildsettle;frame;lspsettle;diagwait;key:Down;key:alt+Return;lspwait;finddump" % P, P + "/imp.py", size="1400x800", env={"BLIT_INIT": t.path("init.lua")})
+    t.check("the package offered among the actions", [l for l in out if l.startswith("pick")][-1:], ["pick [] 4 : >Add the import's package to the project (nosuchmod) Make it capitals Add a comment above Not now (it never is)"])
+
+
 LONG = "int y = 0; call(alpha, beta, gamma); then some more words to make this line long enough that it wraps a couple of times in a narrow view; call(1, 2, 3);"
 DRAWN = "int y = 0; call(first: alpha, second: beta, third: gamma); then some more words to make this line long enough that it wraps a couple of times in a narrow view; call(first: 1, second: 2, third: 3);"
 

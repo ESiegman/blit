@@ -5036,7 +5036,12 @@ These are in the `\` leader's **y** (python) group and the command palette:
   install` into its Python; the name is the distribution's where it is not
   the module's (`cv2` is `opencv-python`, `yaml` is `PyYAML`, `sklearn` is
   `scikit-learn`, `PIL` is `pillow`). It runs as a task in the Build tab,
-  and the project's Python is looked for again after it.
+  and the project's Python is looked for again after it. It is offered as
+  a fix too: on a line whose import the language server could not resolve
+  (pyright's and basedpyright's `reportMissingImports`, pylint's
+  `import-error` through pylsp, mypy's `import-not-found`), the line has
+  the fix mark in the gutter and Option+Enter's actions start with "Add
+  the import's package to the project (yaml)".
 - **Build the Python package** (`\` y b) runs `uv build` for a uv project,
   else `python -m build`, as a task; when it has built a wheel, **Show what
   is in the wheel** (`\` y w, also for any `.whl` or `.tar.gz` chosen)

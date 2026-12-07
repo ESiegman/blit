@@ -43,6 +43,26 @@ constexpr u64 kNoteAfterTyping = 1'500'000'000;  // (the cursor line's note back
 
 namespace {
 
+// The module a Python import the server could not resolve names
+// (pyright's and basedpyright's reportMissingImports and
+// reportMissingModuleSource, pylint's import-error through pylsp, mypy's
+// import-not-found), its top package ("yaml" of "yaml.loader"); "" for any
+// other problem. Its package is offered as a fix: "Add the import's package
+// to the project" (apppytools.cpp).
+std::string missing_import(const Diagnostic& x) {
+    static constexpr std::string_view kCodes[] = {"reportMissingImports", "reportMissingModuleSource", "import-error", "E0401", "import-not-found", "import-untyped"};
+    static constexpr std::string_view kSaid[] = {"could not be resolved", "Unable to import", "No module named", "Cannot find implementation or library stub"};
+    const bool code = std::ranges::find(kCodes, std::string_view(x.code)) != std::end(kCodes);
+    if (!code && std::ranges::none_of(kSaid, [&](std::string_view s) { return x.message.find(s) != std::string::npos; })) return {};
+    const size_t q = x.message.find_first_of("\"'");
+    if (q == std::string::npos) return {};
+    const size_t e = x.message.find(x.message[q], q + 1);
+    std::string m = x.message.substr(q + 1, e == std::string::npos ? std::string::npos : e - q - 1);
+    m = m.substr(0, m.find('.'));
+    if (m.empty() || std::ranges::any_of(m, [](char c) { return !(std::isalnum(static_cast<unsigned char>(c)) || c == '_'); })) return {};
+    return m;
+}
+
 // A path's last part, its name.
 std::string_view base_name(std::string_view path) {
     const size_t slash = path.rfind('/');
@@ -1046,7 +1066,7 @@ void App::sync_lsp() {
                     notify(acts[0].title);
                 }
             }
-        } else if (acts.empty() || lsp_.front() != a.actions_doc) {
+        } else if (lsp_.front() != a.actions_doc || (acts.empty() && lsp_imports_missing().empty())) {
             a.actions_only = 0;
             notify("No actions here");
         } else {
@@ -1056,6 +1076,21 @@ void App::sync_lsp() {
             for (const LspAction& x : acts) {
                 const bool include = x.title.find("#include") != std::string::npos || x.title.starts_with("Include ") || x.title.starts_with("Add include");
                 if (only == 0 || (only == 1 && x.kind.starts_with("refactor")) || (only == 2 && include)) some.push_back(x);
+            }
+            // (blit's own: an import on the cursor's line the server could
+            // not resolve, its package added to the project, first.)
+            if (only == 0) {
+                std::vector<LspAction> own;
+                for (const std::string& m : lsp_imports_missing()) {
+                    LspAction x;
+                    x.title = "Add the import's package to the project (" + m + ")";
+                    x.kind = "quickfix";
+                    x.command = R"({"command":"blit.addPackage","arguments":[)";
+                    json::quote(x.command, m);
+                    x.command += "]}";
+                    own.push_back(std::move(x));
+                }
+                some.insert(some.begin(), own.begin(), own.end());
             }
             if (some.empty()) notify(only == 1 ? "No refactorings here" : "No #include to add here (on a name the compiler does not know)");
             std::vector<std::string> items;
@@ -2009,6 +2044,20 @@ void App::lsp_actions() {
     lsp_.code_actions(lo, hi, also_lo, also_hi);
 }
 
+// The modules imported on the cursor's line of the front file that its
+// server could not resolve (missing_import), each once.
+std::vector<std::string> App::lsp_imports_missing() {
+    std::vector<std::string> out;
+    const Doc& d = *pane_->doc;
+    const std::vector<Diagnostic>* diags = lsp_.diagnostics_of(d.id);
+    if (!diags) return out;
+    const u64 line = d.ed.buf.line_of(d.ed.cursor());
+    for (const Diagnostic& x : *diags)
+        if (d.ed.buf.line_of(std::min(x.start, d.ed.buf.size())) == line)
+            if (std::string m = missing_import(x); !m.empty() && std::ranges::find(out, m) == out.end()) out.push_back(std::move(m));
+    return out;
+}
+
 // The mark in the gutter beside a line with a problem the server can fix:
 // one it said so of (clangd says it of each problem), or one where Option+Enter
 // found a fix.
@@ -2021,7 +2070,7 @@ u32 App::lsp_gutter(const Doc& d, u64 line) {
         a.marks_gen = lsp_marks_gen_;
         std::vector<u64> lines;
         for (const Diagnostic& x : *diags)
-            if (x.fixes) lines.push_back(d.ed.buf.line_of(std::min(x.start, d.ed.buf.size())));
+            if (x.fixes || !missing_import(x).empty()) lines.push_back(d.ed.buf.line_of(std::min(x.start, d.ed.buf.size())));  // (an import not resolved: blit's own fix)
         if (d.id == a.actions_doc)
             for (const u64 l : a.action_lines) lines.push_back(l);
         std::sort(lines.begin(), lines.end());
@@ -3941,6 +3990,10 @@ bool App::client_command(const std::string& command, u32 server) {
     const json::Value v = doc.root();
     const std::string name(v["command"].str());
     const json::Value args = v["arguments"];
+    if (name == "blit.addPackage") {  // (blit's own fix for an import not resolved: lsp_imports_missing)
+        py_add_dependency(std::string(args.at(0).str()));
+        return true;
+    }
     if (name == "slang.quickPick") {
         const json::Value pick = args.at(0);
         std::vector<std::string> items, values;
