@@ -253,6 +253,7 @@
 -- blit.opt.remote.remember_passwords = false -- a password or passphrase ssh asks for kept in the system's keychain (macOS) or Secret Service once typed, and answered from it
 -- blit.opt.remote.ports_detect = true -- the project's machine's listening ports looked at every few seconds, a new one offered to be reached here
 -- blit.opt.remote.host_colors = true -- each machine's tabs and its name in the status bar in a colour of its own (remote.hosts.NAME.color sets one)
+-- blit.opt.share.name = ""         -- the name the others in a shared session see you by ("": your user name)
 
 ---------------------------------------------------------------- terminals
 -- blit.opt.terminal.shell_integration = true   -- zsh, bash and fish started with blit's file, which marks their prompts (your files left as they are)

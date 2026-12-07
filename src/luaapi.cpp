@@ -631,7 +631,7 @@ struct ScriptApi {
                                                                    {"tests", kTests},     {"panel", kPanel},     {"toolbar", kToolbar}, {"status", kStatus},
                                                                    {"menu", kMenu},       {"theme", kTheme},     {"plugin", kPlugin},   {"tree", kTree},       {"doc", kDoc},
                                                                    {"complete", kComplete}, {"hover", kHover},   {"layout", kLayout}, {"quickfix", kQuickfix},
-                                                                   {"secret", kSecret}, {"serial", kSerial}, {"vivado", kVivado}, {"pane", kPane}};
+                                                                   {"secret", kSecret}, {"serial", kSerial}, {"vivado", kVivado}, {"pane", kPane}, {"share", kShare}};
         for (const auto& [name, funcs] : tables) {
             lua_newtable(L);
             luaL_setfuncs(L, funcs, 0);
@@ -1559,6 +1559,67 @@ struct ScriptApi {
         a.panel_set_workdir(dir);
         return 0;
     }
+    // Live sharing (appshare.cpp): blit.share.start([{port=, lan=, unix=, ssh=}])
+    // -> the join string ("" while an ssh host is still to listen), or nil;
+    // blit.share.join(join) -> true or false; blit.share.stop();
+    // blit.share.follow([name]); blit.share.state() -> {role, join, host, peers, files}.
+    static int share_start(lua_State* L) {
+        App& a = app(L);
+        App::ShareHow how;
+        if (lua_istable(L, 1)) {
+            lua_getfield(L, 1, "port");
+            if (lua_isinteger(L, -1) && lua_tointeger(L, -1) > 0 && lua_tointeger(L, -1) < 65536) how.port = static_cast<u16>(lua_tointeger(L, -1));
+            lua_getfield(L, 1, "lan");
+            how.lan = lua_toboolean(L, -1);
+            lua_getfield(L, 1, "unix");
+            how.unix_socket = lua_toboolean(L, -1);
+            lua_getfield(L, 1, "ssh");
+            if (is_str(L, -1)) how.ssh = std::string(str_at(L, -1));
+            lua_pop(L, 4);
+        }
+        if (!a.share_start(how)) {
+            lua_pushnil(L);
+            return 1;
+        }
+        const std::string j = a.share_join_string();
+        lua_pushlstring(L, j.data(), j.size());
+        return 1;
+    }
+    static int share_join(lua_State* L) {
+        if (!is_str(L, 1)) return fail("blit.share.join: a join string is wanted");
+        lua_pushboolean(L, app(L).share_join(std::string(str_at(L, 1))));
+        return 1;
+    }
+    static int share_stop(lua_State* L) {
+        app(L).share_stop();
+        return 0;
+    }
+    static int share_follow(lua_State* L) {
+        app(L).share_follow(is_str(L, 1) ? std::string(str_at(L, 1)) : std::string());
+        return 0;
+    }
+    static int share_state(lua_State* L) {
+        std::string role, join, host;
+        std::vector<std::string> peers, files;
+        app(L).share_state(&role, &join, &host, &peers, &files);
+        lua_newtable(L);
+        lua_pushlstring(L, role.data(), role.size());
+        lua_setfield(L, -2, "role");
+        lua_pushlstring(L, join.data(), join.size());
+        lua_setfield(L, -2, "join");
+        lua_pushlstring(L, host.data(), host.size());
+        lua_setfield(L, -2, "host");
+        for (const auto& [key, list] : {std::pair{"peers", &peers}, std::pair{"files", &files}}) {
+            lua_newtable(L);
+            for (size_t i = 0; i < list->size(); ++i) {
+                lua_pushlstring(L, (*list)[i].data(), (*list)[i].size());
+                lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+            }
+            lua_setfield(L, -2, key);
+        }
+        return 1;
+    }
+
     static int fs_list(lua_State* L) {
         if (!is_str(L, 1)) return fail("blit.fs.list: a folder is wanted");
         const std::vector<DirEntry> all = list_dir(std::string(str_at(L, 1)));
@@ -3435,6 +3496,8 @@ const luaL_Reg kBuild[] = {{"add", api<ScriptApi::build_add>},           {"remov
                            {"tasks", api<ScriptApi::build_list_tasks>},  {"run", api<ScriptApi::build_run>},       {"matcher", api<ScriptApi::build_matcher>},
                            {"compile_command", api<ScriptApi::build_compile_command>}, {nullptr, nullptr}};
 const luaL_Reg kSerial[] = {{"decoder", api<ScriptApi::serial_decoder>}, {"decoders", api<ScriptApi::serial_decoders>}, {nullptr, nullptr}};
+const luaL_Reg kShare[] = {{"start", api<ScriptApi::share_start>}, {"join", api<ScriptApi::share_join>}, {"stop", api<ScriptApi::share_stop>},
+                           {"follow", api<ScriptApi::share_follow>}, {"state", api<ScriptApi::share_state>}, {nullptr, nullptr}};
 const luaL_Reg kTests[] = {{"add", api<ScriptApi::tests_add>}, {"remove", api<ScriptApi::tests_remove>}, {"runners", api<ScriptApi::tests_runners>}, {nullptr, nullptr}};
 const luaL_Reg kVivado[] = {{"explain", api<ScriptApi::vivado_explain>}, {"messages", api<ScriptApi::vivado_list>}, {nullptr, nullptr}};
 const luaL_Reg kPane[] = {{"zoom", api<ScriptApi::pane_zoom>}, {"get", api<ScriptApi::pane_get>}, {nullptr, nullptr}};
@@ -3587,7 +3650,7 @@ std::string lua_meta_text() {
     out += "---@class blit\n---@field opt blit.opt The settings (Settings shows each, with what it does)\n---@field g table Your own values, kept while blit runs\n"
            "---@field gpu { engines: table<string, string[]>, insns: table<string, string> }\n";
     const std::pair<const char*, const luaL_Reg*> tables[] = {{"ui", script::kUi}, {"fs", script::kFs}, {"build", script::kBuild}, {"project", script::kProject}, {"tests", script::kTests},
-                                                              {"serial", script::kSerial}, {"vivado", script::kVivado}, {"pane", script::kPane}};
+                                                              {"serial", script::kSerial}, {"vivado", script::kVivado}, {"pane", script::kPane}, {"share", script::kShare}};
     for (const auto& [name, funcs] : tables) out += std::string("---@field ") + name + " blit." + name + "\n";
     for (const luaL_Reg* r = script::kTop; r->name; ++r)
         if (r->name[0] != '_') out += std::string("---@field ") + r->name + " fun(...): any\n";

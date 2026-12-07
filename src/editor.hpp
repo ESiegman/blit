@@ -271,6 +271,16 @@ public:
     // Replaces [start, end) with text, as one undo step. (Undone, the
     // cursor goes back to where it was before, not to the range.)
     void replace(u64 start, u64 end, std::string_view text);
+    // An edit someone else made (a shared session's, appshare.cpp): the
+    // text changes and every listener hears of it as of any edit, the
+    // cursors and marks move with it, but it is no step of this editor's
+    // undo: undo goes back through the edits made here, and stops at one
+    // the other's edit has overlapped (what came before it is let go of).
+    // The text counts as changed since it was saved.
+    void apply_remote(u64 off, u64 remove_len, std::string_view text);
+    // The text counts as it is saved, the undo history left as it is (a
+    // shared file's copy at a guest, whose saving is the host's).
+    void mark_clean() { saved_id_ = state_id(); }
     void newline();
     void backspace();
     // In the spaces that start a line: back to the indent level before

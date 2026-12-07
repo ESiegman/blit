@@ -643,6 +643,13 @@ void App::commands_create() {
     own("Reach a port on the project's machine\xE2\x80\xA6", {}, [this] { forward_pick(); });
     own("Stop reaching a port on another machine\xE2\x80\xA6", {}, [this] { forward_stop_pick(); });
     own("Show the ports", {}, [this] { ports_open(); });
+    // Two blits editing the same files (appshare.cpp).
+    own("Share this session\xE2\x80\xA6", {}, [this] { share_pick(); });
+    own("Join a shared session\xE2\x80\xA6", {}, [this] { share_join_pick(); });
+    own("Stop sharing, or leave the shared session", {}, [this] { share_stop(); });
+    own("Follow someone in the session\xE2\x80\xA6", {}, [this] { share_follow_pick(); });
+    own("Show the terminal to the session's guests, or stop", {}, [this] { share_term(); });
+    own("Copy the join string", {}, [this] { share_copy_join(); });
     own("Download from another machine\xE2\x80\xA6", {}, [this] { remote_download(); });
     own("Slurm: An interactive allocation\xE2\x80\xA6", {}, [this] { slurm_salloc(); });
     own("Save the debug state as a bundle to share\xE2\x80\xA6", {}, [this] { debug_bundle(); });

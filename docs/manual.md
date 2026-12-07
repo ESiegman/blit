@@ -2474,6 +2474,7 @@ front):
 | `blit.serial.decoders()` | the names of the decoders given |
 | `blit.project.add(name, spec)`, `blit.project.remove(name)` | kinds of project for the New project tab; see [New projects](#new-projects) |
 | `blit.tests.add(name, spec)`, `blit.tests.remove(name)`, `blit.tests.runners()` | test runners for the Tests tab; see [HDL tests and formal runs](#hdl-tests-and-formal-runs) |
+| `blit.share.start(opts)`, `blit.share.join(join)`, `blit.share.stop()`, `blit.share.follow(name)`, `blit.share.state()` | a shared session (see [Sharing a session](#sharing-a-session)): start takes `port`, `lan`, `unix` or `ssh` (a host) and gives the join string (`""` while the ssh host is still to listen; nil when it could not); state gives `role` (`host`, `guest` or `none`), `join`, `host`, `peers` and `files` (names) |
 | `blit.vivado.explain(id, says, why)`, `blit.vivado.messages()` | a Vivado message explained (or one of blit's said in your words), and those explained: `{["Synth 8-327"] = {says =, why =}}`; see [FPGA build results](#fpga-build-results) |
 | `blit.defer(ms, fn)`, `blit.every(ms, fn)`, `blit.schedule(fn)`, `blit.stop(id)` | timers |
 | `blit.system(argv, opts, on_exit)`, `blit.kill(id)` | a program in the background, on this machine, or with `host` (a host as `ssh://HOST/…` names it) on that one, by blit's agent there; opts: `cwd` (a folder here, or there; one that is not there is said), `stdin`, `env`, `stdout` and `stderr` (functions: output as it comes, a line at a time from a host), `timeout`; on_exit gets `code`, `stdout`, `stderr`. Without on_exit it is waited for and that is returned |
@@ -2510,7 +2511,9 @@ front):
 `ModeChanged` (`match` is `"n:i"`), `InsertEnter`, `InsertLeave`,
 `TextChanged`, `TextChangedI`, `CursorMoved`, `CursorMovedI`, `VimEnter`,
 `VimLeavePre`, `FocusGained`, `FocusLost`, `DirChanged`, `User` (from
-`blit.emit`), and blit's own `BuildStart` and `BuildDone` (a task of the
+`blit.emit`, and blit's own `ShareJoined`, `ShareLeft` and `ShareEnded`
+from a shared session, `data.name` being who joined or left, or why it
+ended; see [Sharing a session](#sharing-a-session)), and blit's own `BuildStart` and `BuildDone` (a task of the
 Build tab's; see [The folder's own tasks](#the-folders-own-tasks)),
 `ColorScheme` (the theme in use changed; `match` is its name),
 `PanelShow` and `PanelHide` (a plugin's panel; `match` is its id),
@@ -4314,6 +4317,74 @@ blit's agent's there, and so every program blit starts in it;
 when it is opened. When docker's daemon is not running, opening says
 *docker is not running* (and docker's own words), not that the image did
 not build. Comments and trailing commas in devcontainer.json are fine.
+
+### Sharing a session
+
+Two blits can edit the same files at once: one shares its session (the
+host), the other joins it (a guest). There is no account and no server in
+between: the guest connects to the host's blit. The commands are under
+`\RS` in the command menu (share / pair) and in the command search.
+
+**Sharing.** "Share this session…" (`\RSs`) asks how it is reached:
+
+- on this machine, at 127.0.0.1 on a port the system gives, or on one you
+  choose (for a guest on the same machine, or one that comes in through
+  its own ssh tunnel: `ssh -L 4000:127.0.0.1:PORT you@here`);
+- on a Unix socket, in a folder of its own that only your user can enter;
+- over ssh to a host: a port on that machine's loopback reaches the
+  listener here, through blit's agent there (as "Reach a port…" with `-R`
+  does), for a colleague logged in on that machine;
+- on the local network: every address of this machine, after asking. The
+  connection is not encrypted; use it only on a network you trust.
+
+blit then listens, and says the join string, which it also copies:
+`127.0.0.1:41234#9f3c…` (the address, and a token made for this sharing
+alone), `unix:/tmp/blit-share-x1Yz/socket#…`, or for ssh the address as
+that machine names it. "Copy the join string" (`\RSc`) copies it again.
+The status bar says *Sharing*, and how many guests have joined.
+
+**Joining.** "Join a shared session…" (`\RSj`) takes the join string
+(one just copied is offered). `ssh://HOST/PORT#TOKEN` joins a host's
+session that listens on HOST's loopback, through ssh from here. The host's
+open files come over the connection as tabs of their own (`main.c · ada`),
+not from the guest's disk; files the host opens later come too, and one it
+closes is left read only, *(closed)*. Typing in a copy goes to the host,
+which applies it and sends it on to everyone; saving a copy (Cmd+S) asks
+the host to save its file, and says so when it has. Undo takes back your
+own edits, not the others': it stops at an edit someone else made over
+yours.
+
+**How edits meet.** The host's file is the true one. Each edit is sent
+as what it puts in and takes out at byte offsets, with the version of the
+file it was made on. An edit made on an older version is moved over the
+edits the host has applied since (two pieces of text put in at one place:
+the host's first; text typed inside what someone else took out is kept),
+then numbered and sent to the others, who move it over what they have
+typed meanwhile. A guest has one edit at a time on its way; what it types
+meanwhile follows when that one is answered. An edit the host cannot place
+(older than the last few thousand it keeps), or a file read again from
+disk at the host, is not guessed at: the file is sent whole again, and
+what a guest had typed that was not yet taken is lost.
+
+**Seeing each other.** Each one's cursor and selection is drawn in the
+others' views of the same file, with their name after the line their
+cursor is on, in their own colour. "Follow someone in the session…"
+(`\RSf`) makes your view go to the file they are in and keep their
+scroll; typing, or choosing "Stop following" there, ends it.
+
+**The terminal.** "Show the terminal to the session's guests, or stop"
+(`\RSt`), with a terminal in front at the host, shows it to the guests as
+a read-only tab (`Terminal · ada`): what it prints, sent again whenever it
+changes. Nothing a guest types reaches it.
+
+**Ending.** "Stop sharing, or leave the shared session" (`\RSx`): at the
+host, every guest is told and nothing listens any more; at a guest, the
+session is left. When a guest's connection goes for any reason (the host
+stopped, quit, or the network went), its copies stay as they were, read
+only, *(disconnected)*, and it is said why. `blit.opt.share.name` is the
+name the others see you by (your user name unless set). The listener and
+its token are described under [The network](#the-network); the Lua side
+is `blit.share` (see [Scripts and plugins](#scripts-and-plugins)).
 
 ## Profiling
 
@@ -10484,6 +10555,22 @@ the network log**, `\ xN`; kept across runs in blit's cache as
 - GitHub through `gh` (issues, pull requests, CI runs) and git's own pull,
   push and fetch from the Git tab;
 - connections to other machines with ssh, and blit's agent copied there.
+
+**Sharing a session is the one thing that listens.** Nothing in blit
+accepts a connection until "Share this session…" is chosen
+([Sharing a session](#sharing-a-session)), and the listener closes when
+sharing stops (or blit quits). By default it listens on 127.0.0.1 alone,
+or on a Unix socket in a folder only your user can enter; every address of
+the machine only when asked for, after a warning. Each connection must
+send the token in the join string within three seconds: a random 128-bit
+one from the system's random source, made anew for each sharing, compared
+in a time that does not depend on how much of a guess was right. After
+five wrong tokens the listener closes for good (those joined stay; share
+again for a new token). The connection itself is not encrypted: on a
+network, share over ssh (the session then goes through ssh's connection).
+What goes over it is the shared files' text, the edits, where each one's
+cursor is, and the terminal shown, if one is; nothing is kept anywhere
+but in the two blits.
 
 Programs blit starts (a language server, a build, a terminal's shell) and
 what plugins run with `blit.system` reach the network or not as they
