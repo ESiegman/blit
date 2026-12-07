@@ -219,6 +219,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
     mix(d.id);
     mix(ed.modified() ? 1 : 0);
     mix(d.read_only ? 1 : 0);
+    mix(d.vendor_locked() ? 1 : 0);
     mix(d.loading ? 1 : 0);
     mix(remote_gen_);
     mix(path_hash);
@@ -477,6 +478,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
                 else if (remote_saving(d.id)) u.left.push_back({"saving\xE2\x80\xA6", ink::kMuted, kNone, 2});  // (remote_gen_ says when this changes)
                 else if (d.merge) u.left.push_back({"t theirs  y yours  b both  e each  x undo  a all simple  ] [ conflicts  " + key_symbols("Cmd+S", font) + " save", ink::kMuted, kNone, 2});  // (a merge's keys: read only, but for these)
                 else if (d.read_only && !d.term && !d.prof && !d.image && !d.pdf && !d.table && !d.wave && !d.settings) u.left.push_back({"read only", ink::kMuted, kNone, 2});  // (the settings' page: changed with Enter, not typed into)
+                else if (d.vendor_locked()) u.left.push_back({d.vendored == "generated" ? "generated, read only" : "vendored, read only", ink::kMuted, kNone, 2});
                 else if (ed.modified()) u.left.push_back({font.has(0x25CF) ? "\xE2\x97\x8F" : "*", ink::kAccent, kNone, 1});
                 if (coming && !mine) u.left.push_back({"fetching " + coming->path.substr(coming->path.find_last_of('/') + 1) + " " + how, ink::kMuted, kStopFetch, 2});
             }

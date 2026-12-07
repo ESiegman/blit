@@ -1228,6 +1228,7 @@ void App::script_closed(const Doc& d) {
 // (and how it went) as their data.
 void App::script_build_event(bool done, const std::string& name, const std::string& kind, const std::string& command, int status, u32 errors, u32 warnings,
                              bool stopped, double seconds) {
+    if (done && errors + warnings > 0) qf_from_problems();  // (the build's problems: the quickfix list, for ]q and :cnext)
     const u32 ev = done ? kEvBuildDone : kEvBuildStart;
     if (!script_ || !(script_->mask & bit(ev))) return;
     using Field = ScriptUi::Queued::Field;

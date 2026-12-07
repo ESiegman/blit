@@ -418,6 +418,8 @@ target_sources(blit PRIVATE src/appvalidusage.cpp)
 target_sources(blit PRIVATE src/notify.cpp)
 # The probe and port picker, and the board object on a run configuration.
 target_sources(blit PRIVATE src/probes.cpp src/appprobe.cpp)
+# The quickfix list, history search, structural search, and the test and binding files of a file.
+target_sources(blit PRIVATE src/appnav.cpp)
 # Serial monitors: a terminal tab whose program is the device on a port,
 # through termios (serial.cpp: plain POSIX, for the agent too).
 # A port on another machine is opened there by blit's agent, run as a pump
@@ -651,6 +653,8 @@ if(BLIT_DEV)
     blit_drive_test(find)
     # Go to file's preview and ranking, pinned files, the tree's marks, reveal and type-ahead.
     blit_drive_test(finding)
+    # Search in files' toggles and scopes, vendored code, the quickfix list, pickaxe, ast-grep, test and binding files.
+    blit_drive_test(search)
     blit_drive_test(shape)
     blit_drive_test(edit)
     blit_drive_test(testing)

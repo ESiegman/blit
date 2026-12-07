@@ -841,6 +841,7 @@ bool App::open_path(const char* p, bool must_exist) {
     } else if (fresh->ed.open(p, &err)) {
         if (is_notebook_path(full)) nb_load(*fresh);  // (a notebook: the script of its cells)
         if (is_mlx_path(full)) mlx_load(*fresh);      // (a live script: its script, read-only)
+        vendor_note(*fresh);  // (vendored or generated code: not typed in until allowed)
     } else {
         SDL_PathInfo info;
         if (SDL_GetPathInfo(p, &info)) {  // it is there, and cannot be read
@@ -2449,6 +2450,7 @@ void App::on_text(const char* text) {
         return;
     }
     if (pane_->doc->read_only) return;  // a diff is for reading
+    if (vendor_refuse(*pane_->doc)) return;  // (vendored code: said why)
     // (A closer typed at the start of a line takes it a level out, in the same undo step: appedit.cpp.)
     if (ed.multi()) {  // (at every caret; brackets are not closed for them)
         pane_->doc->ed.each_caret([&] {
@@ -2622,9 +2624,10 @@ void App::on_key(const SDL_KeyboardEvent& k) {
             return;  // (a chord Vim did not take: not the plain editor's either)
     }
     // A tab that shows a diff can be read, searched with the eyes and copied from.
-    const bool fixed = pane_->doc->read_only;
-    if (fixed && cmd && (k.key == SDLK_V || k.key == SDLK_X || k.key == SDLK_Z || k.key == SDLK_Y)) return;
-    if (fixed && (k.key == SDLK_BACKSPACE || k.key == SDLK_DELETE || k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER || k.key == SDLK_TAB)) return;
+    // (Vendored code too, until allowed: the key is refused, and why said.)
+    const bool fixed = pane_->doc->read_only || pane_->doc->vendor_locked();
+    if (fixed && cmd && (k.key == SDLK_V || k.key == SDLK_X || k.key == SDLK_Z || k.key == SDLK_Y)) return (void)vendor_refuse(*pane_->doc);
+    if (fixed && (k.key == SDLK_BACKSPACE || k.key == SDLK_DELETE || k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER || k.key == SDLK_TAB)) return (void)vendor_refuse(*pane_->doc);
     if (cmd) {
         // Whatever these do, the popups were about the text as it was.
         if (k.key == SDLK_V || k.key == SDLK_X || k.key == SDLK_Z || k.key == SDLK_Y || k.key == SDLK_A) lsp_close(kPopAll);

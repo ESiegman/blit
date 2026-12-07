@@ -283,7 +283,10 @@ void App::vim_attach() {
         pane_->cache_rev = ~0ull;
     }
     vim_.buffer_id = d.id;
-    vim_.read_only = d.read_only;
+    vim_.read_only = d.read_only || d.vendor_locked();
+    vim_.read_only_why = d.vendor_locked() ? std::string(d.vendored == "generated" ? "This file says it was generated" : "Vendored code (" + d.vendored + ")") +
+                                                 ": not changed here (\"Allow editing this vendored file\" lets you change it)"
+                                           : std::string();
     const u64 ch = static_cast<u64>(font_->cell_h());
     vim_.view_top = static_cast<u64>(std::max(0.0, pane_->target_y)) / ch;
     vim_.view_rows = static_cast<u32>(std::max(1, visible_rows()));
@@ -727,7 +730,7 @@ void App::vim_after(u32 result) {
             }
             case VimRequest::kFind: find_open(q.n == 0 ? kFindNames : kFindText, q.arg); break;
             case VimRequest::kEx:
-                if (!vim_list(q)) script_ex(q);  // :lua, :set, :map, a script's command (applua.cpp)
+                if (!qf_ex(q) && !vim_list(q)) script_ex(q);  // :lua, :set, :map, a script's command (applua.cpp)
                 break;
             case VimRequest::kAlternate: vim_alternate(q.n); break;
             case VimRequest::kShell: vim_shell(q); break;

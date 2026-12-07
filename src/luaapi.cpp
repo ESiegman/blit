@@ -576,7 +576,7 @@ struct ScriptApi {
         const std::pair<const char*, const luaL_Reg*> tables[] = {{"ui", kUi},           {"fs", kFs},           {"build", kBuild},   {"project", kProject},
                                                                    {"tests", kTests},     {"panel", kPanel},     {"toolbar", kToolbar}, {"status", kStatus},
                                                                    {"menu", kMenu},       {"theme", kTheme},     {"plugin", kPlugin},   {"tree", kTree},       {"doc", kDoc},
-                                                                   {"complete", kComplete}, {"hover", kHover},   {"layout", kLayout}};
+                                                                   {"complete", kComplete}, {"hover", kHover},   {"layout", kLayout}, {"quickfix", kQuickfix}};
         for (const auto& [name, funcs] : tables) {
             lua_newtable(L);
             luaL_setfuncs(L, funcs, 0);
@@ -2752,6 +2752,72 @@ struct ScriptApi {
         lua_setfield(L, -2, "splits");
         return 1;
     }
+    // blit.quickfix.get() -> {title =, index = the entry gone to last (from 1; 0: none), items = {{path =, line =, col =, text =}, ...}}
+    static int quickfix_get(lua_State* L) {
+        const App& a = app(L);
+        lua_createtable(L, 0, 3);
+        lua_pushlstring(L, a.qf_.title.data(), a.qf_.title.size());
+        lua_setfield(L, -2, "title");
+        lua_pushinteger(L, static_cast<lua_Integer>(a.qf_.at + 1));
+        lua_setfield(L, -2, "index");
+        lua_createtable(L, static_cast<int>(a.qf_.items.size()), 0);
+        lua_Integer i = 0;
+        for (const ResultHit& h : a.qf_.items) {
+            lua_createtable(L, 0, 4);
+            lua_pushlstring(L, h.path.data(), h.path.size());
+            lua_setfield(L, -2, "path");
+            lua_pushinteger(L, static_cast<lua_Integer>(h.line) + 1);
+            lua_setfield(L, -2, "line");
+            lua_pushinteger(L, static_cast<lua_Integer>(h.col) + 1);
+            lua_setfield(L, -2, "col");
+            const std::string& text = h.label.empty() ? h.text : h.label;
+            lua_pushlstring(L, text.data(), text.size());
+            lua_setfield(L, -2, "text");
+            lua_rawseti(L, -2, ++i);
+        }
+        lua_setfield(L, -2, "items");
+        return 1;
+    }
+    // blit.quickfix.set({{path =, line =, col =, text =}, ...}, title): the list, for ]q [q and :cnext (its line and col from 1)
+    static int quickfix_set(lua_State* L) {
+        if (!lua_istable(L, 1)) return fail("blit.quickfix.set: a list of {path =, line =, col =, text =} is wanted");
+        std::vector<ResultHit> items;
+        const lua_Integer n = static_cast<lua_Integer>(lua_rawlen(L, 1));
+        for (lua_Integer i = 1; i <= n; ++i) {
+            lua_rawgeti(L, 1, i);
+            if (lua_istable(L, -1)) {
+                ResultHit h;
+                lua_getfield(L, -1, "path");
+                if (lua_type(L, -1) == LUA_TSTRING) {  // (a path from the project folder, or a full one)
+                    std::string path = lua_tostring(L, -1);
+                    if (!path.empty() && path[0] != '/' && !is_remote(path)) {
+                        const std::string* root = app(L).panel_root();
+                        path = (root ? *root : app(L).default_workdir()) + "/" + path;
+                    }
+                    h.path = path;
+                }
+                lua_pop(L, 1);
+                lua_getfield(L, -1, "line");
+                h.line = static_cast<u32>(std::max<lua_Integer>(lua_tointeger(L, -1), 1) - 1);
+                lua_pop(L, 1);
+                lua_getfield(L, -1, "col");
+                h.col = static_cast<u32>(std::max<lua_Integer>(lua_tointeger(L, -1), 1) - 1);
+                lua_pop(L, 1);
+                lua_getfield(L, -1, "text");
+                if (lua_type(L, -1) == LUA_TSTRING) h.label = lua_tostring(L, -1);
+                lua_pop(L, 1);
+                if (!h.path.empty()) items.push_back(std::move(h));
+            }
+            lua_pop(L, 1);
+        }
+        app(L).qf_set(is_str(L, 2) ? std::string(str_at(L, 2)) : std::string("Script"), std::move(items));
+        return 0;
+    }
+    // blit.quickfix.go(n): to entry n (from 1), as :cc n
+    static int quickfix_go(lua_State* L) {
+        lua_pushboolean(L, app(L).qf_go(static_cast<i64>(luaL_checkinteger(L, 1)) - 1));
+        return 1;
+    }
     // blit.layout.set({panel = true, false or a tab ("files", "git", a plugin's panel), width = columns,
     //                  right = "outline", "history", "messages", a plugin's panel or false, dock = true or false})
     static int layout_set(lua_State* L) {
@@ -3144,6 +3210,7 @@ const luaL_Reg kMenu[] = {{"add", api<ScriptApi::menu_add>},         {"group", a
 const luaL_Reg kTheme[] = {{"name", api<ScriptApi::theme_name>}, {"dark", api<ScriptApi::theme_dark>}, {"colors", api<ScriptApi::theme_colors>},
                            {"list", api<ScriptApi::theme_list>}, {"add", api<ScriptApi::theme_add>},   {"use", api<ScriptApi::theme_use>},
                            {nullptr, nullptr}};
+const luaL_Reg kQuickfix[] = {{"get", api<ScriptApi::quickfix_get>}, {"set", api<ScriptApi::quickfix_set>}, {"go", api<ScriptApi::quickfix_go>}, {nullptr, nullptr}};
 const luaL_Reg kLayout[] = {{"get", api<ScriptApi::layout_get>}, {"set", api<ScriptApi::layout_set>}, {"equalize", api<ScriptApi::layout_equalize>}, {nullptr, nullptr}};
 const luaL_Reg kComplete[] = {{"add", api<ScriptApi::complete_add>}, {"remove", api<ScriptApi::complete_remove>}, {nullptr, nullptr}};
 const luaL_Reg kHover[] = {{"add", api<ScriptApi::hover_add>}, {"remove", api<ScriptApi::hover_remove>}, {nullptr, nullptr}};

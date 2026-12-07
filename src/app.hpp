@@ -259,6 +259,13 @@ struct Doc {
     // what it is called, that it is not to be typed in, and its colours.
     std::string title;
     bool read_only = false;
+    // Vendored or generated code (search.vendor, or its first lines say it
+    // was generated): why ("third_party/", "generated"), and whether the
+    // person has said it may be changed (Allow editing this vendored file). Until
+    // then typing in it is refused, with a word on why.
+    std::string vendored;
+    bool vendor_allowed = false;
+    bool vendor_locked() const { return !vendored.empty() && !vendor_allowed; }
     bool no_numbers = false;  // drawn with no line numbers (the debug console: its lines are not a file's)
     bool loading = false;  // a file on another machine, on its way (read only until it is here: see appremote.cpp)
     bool must_exist = false;  // (and asked for as one that is there, by gf or a click: if it is not, its tab goes)
@@ -998,6 +1005,13 @@ private:
     // (`moved` hears each, from 0), starting on `at`: Enter is `chose`, Esc
     // `cancelled` (appfind.cpp; the theme picker's).
     void find_on_side(std::function<bool(int, bool)> fn);
+    // A list of blit's own: which of its items are headings (not chosen,
+    // left out once something is typed); Option and a key, for the list
+    // (true: it was its); and what of the typed its rows are matched with
+    // (the rest is the list's own: a kind of symbol, "fn:").
+    void find_headings(std::vector<bool> heads);
+    void find_on_alt(std::function<bool(SDL_Keycode)> fn);
+    void find_filter_by(std::function<std::string(const std::string&)> fn);
     // Reference counts and the servers' code lenses after their lines (applsp.cpp).
     void lens_marks(FrameDesc& fd);
     void lens_saved();
@@ -1211,6 +1225,63 @@ private:
     bool find_results(std::vector<ResultHit>* out, std::string* what, ResultReplace* replace);  // (appfind.cpp) Search in files' hits on show, else the last
     bool lsp_results(int kind, std::vector<ResultHit>* out, std::string* what);  // (applsp.cpp) the references, or the hierarchy on show
     std::map<std::string, u64> results_tabs_;  // (each results tab, by its title)
+    // The quickfix list (appnav.cpp): Search in files' hits once they are
+    // kept (the box shut, or a hit opened), the build's problems as a build
+    // with any ends, or a script's (blit.quickfix.set). ]q [q ]Q [Q and
+    // :cnext :cprev :cfirst :clast :cc go through it; :copen shows it as a
+    // results tab, :cclose closes that; :cdo and :cfdo run an ex command at
+    // each entry or in each file; :cfilter /pat/ keeps the entries that
+    // match (:cfilter! those that do not); :clist lists it.
+    struct Quickfix {
+        std::string title;
+        std::vector<ResultHit> items;
+        i64 at = -1;               // the entry last gone to (-1: none yet)
+        const void* from = nullptr;  // (what it was made from, not to be made again from the same)
+    };
+    Quickfix qf_;
+    void qf_set(std::string title, std::vector<ResultHit> items, const void* from = nullptr);
+    bool qf_go(i64 index);           // to that entry (from 0), said on the bottom line
+    void qf_step(i64 by, bool ends = false);  // by entries on (or back); ends: the first (by < 0) or the last
+    void qf_open();
+    void qf_close();
+    void qf_do(const std::string& cmd, bool per_file);
+    void qf_filter(const std::string& arg, bool invert);
+    void qf_say(const std::string& text, bool error = false);
+    bool qf_ex(const VimRequest& q);  // :cnext and the rest (false: not one of them)
+    void qf_from_search();           // (appfind.cpp)
+    void qf_from_problems();
+    std::string qf_dump() const;
+    // History and other revisions (appnav.cpp): the commits that added or
+    // took away a piece of text (git log -S; with regex, -G: changed a line
+    // that matches), each with its diff; and git grep at a revision, its
+    // hits opened as the file was then (read only).
+    void git_pickaxe(bool regex);
+    void git_grep_rev();
+    // Structural search (appnav.cpp): ast-grep's pattern over the project,
+    // its matches as a results tab; with replace, its rewrite applied.
+    void structural_search(bool replace);
+    void structural_run(const std::string& dir, const std::string& pat, const std::string& rewrite, bool apply);
+    // The test and binding files of the one in front (appnav.cpp): a list
+    // of those there are (foo.cpp: foo_test.cpp, test_foo.py, tests/...;
+    // a Python module's C++ bindings), one opened at once, several picked.
+    void other_file_open();
+    std::vector<std::string> related_files(const std::string& full, std::vector<std::string>* why = nullptr);
+    // pybind11 and nanobind (appnav.cpp): the names the project's C++
+    // gives Python (m.def("foo", &cpp_foo), .def("bar", &Class::bar),
+    // py::class_<T>(m, "Name")), read from its .cpp, .cc and .cxx files on a
+    // thread. Go to the definition in a Python file offers the C++ a name is
+    // bound to (gone to at once where the server finds nothing); in C++,
+    // "Find the Python name of this function" lists where it is bound.
+public:
+    struct Bindings;  // (public: appnav.cpp's readers fill it)
+
+private:
+    std::shared_ptr<Bindings> bindings_;
+    void bindings_index(bool again);
+    bool bindings_definition(const LspLocation* server);  // (true: it went somewhere, or offered a choice)
+    void bindings_python_name();
+    std::string bindings_dump();
+    bool bindings_busy() const;  // (the index being made)
     void results_fill(Doc& d, i64 near_row);  // its text made again from the hits left, the cursor on the hit nearest that row
     bool results_lines(const std::string& path, std::vector<std::string>* lines);  // a file's lines: its tab's, else as on disk
     void pr_list();
@@ -1424,8 +1495,26 @@ private:
     void find_replace_in_files();                // appfind.cpp
     void find_file_step(int by);                 // appfind.cpp
     const Vim::Pattern* find_highlight() const;  // appfind.cpp
-    // The box's toggles: regular expressions (Option+R) and exact case (Option+C).
-    void find_toggle(bool regex);                // appfind.cpp
+    // The box's toggles: regular expressions (Option+R), exact case
+    // (Option+C), whole words (Option+W), the case of each match kept when
+    // replacing (Option+P), and in Search in files vendored code left out
+    // (Option+V).
+    enum : int { kToggleRegex, kToggleCase, kToggleWord, kToggleKeepCase, kToggleVendor };
+    void find_toggle(int which);                 // appfind.cpp
+    // Search in files' scope (every file, the changed ones, the open ones,
+    // a folder: the box opens with it), the next one (Option+S), and its In
+    // files field of globs (Option+G).
+    enum : int { kScopeAll, kScopeChanged, kScopeOpen, kScopeFolder };
+    void find_scope(int scope, const std::string& folder = {});  // appfind.cpp
+    void find_scope_next();                      // appfind.cpp
+    void find_globs();                           // appfind.cpp
+    // Vendored and generated code (appfind.cpp): why a file is that (""
+    // if it is not), noted on a document as it opens, a word on why an edit
+    // is refused (true: it was), and the person's leave to change it.
+    std::string vendor_reason(const std::string& full, std::string_view head) const;
+    void vendor_note(Doc& d);
+    bool vendor_refuse(Doc& d);
+    void vendor_allow();
     std::shared_ptr<Find> find_;
     // Files used lately in the project folder, for Go to file's ranking
     // (frecency): how many times each has come to the front, and when it
@@ -2696,7 +2785,7 @@ private:
     void git_blame_commit();
     void git_blame_back();
     void git_blame_then(Doc& d);
-    void git_blame_open(const std::string& rev, const std::string& rel, u32 line);
+    void git_blame_open(const std::string& rev, const std::string& rel, u32 line, bool blame = true);  // (blame false: the file as it was, read only, with no blame column)
     // What git bisect run runs (appgit.cpp): a task of the folder's or a
     // command typed, decided by its exit status or by the benchmark results
     // it writes compared with a run kept (blit --bisect-bench).

@@ -2307,13 +2307,14 @@ void App::git_blame_then(Doc& d) {
 // the cursor on `line` (from 0). One already open of the same is shown.
 // Enter shows the commit that last changed the line there; "Git: Blame
 // the line's commit's parent" goes back again.
-void App::git_blame_open(const std::string& rev, const std::string& rel, u32 line) {
+void App::git_blame_open(const std::string& rev, const std::string& rel, u32 line, bool blame) {
     const std::string shown = rev.size() == 40 ? rev.substr(0, 10) : rev;
-    const std::string title = std::string(name_of(rel)) + " at " + shown + " (blame)";
+    const std::string title = std::string(name_of(rel)) + " at " + shown + (blame ? " (blame)" : "");
     for (const std::unique_ptr<Pane>& p : panes_)
         for (size_t i = 0; i < p->docs.size(); ++i) {
             Doc& d = *p->docs[i];
             if (d.blame_at != rev || d.blame_rel != rel) continue;
+            if (blame) d.blame_on = true;
             focus_pane(p.get());
             tab_show(i);
             panel_focus(false);
@@ -2326,7 +2327,7 @@ void App::git_blame_open(const std::string& rev, const std::string& rel, u32 lin
     d->read_only = true;
     d->blame_at = rev;
     d->blame_rel = rel;
-    d->blame_on = true;
+    d->blame_on = blame;
     d->goto_line = line;
     tab_show(pane_->tab + 1);
     panel_focus(false);

@@ -228,6 +228,7 @@ public:
     u32 view_rows = 24;  // how many lines fit
     u64 buffer_id = 0;   // marks belong to a document
     bool read_only = false;
+    std::string read_only_why;  // (what a refused change says, in place of E21: vendored code)
     std::string shift = "    ";  // what > puts before a line and < takes away
     // Vim's 'ignorecase' and 'smartcase': a search typed finds either case,
     // unless (with smart_case) it has a capital in it. \c and \C still decide.
@@ -270,6 +271,7 @@ public:
         bool ignore_case = false, word = false;
         std::shared_ptr<const VimRegex> re;
         std::string error;  // it is no pattern: Vim's message saying why
+        bool keep_case = false;  // (replacing: what replaces a match takes its case, see match_case)
         bool empty() const { return text.empty() && !re; }
         bool bad() const { return !error.empty(); }
     };
@@ -295,12 +297,16 @@ public:
     // What a box that finds things reads: a regular expression (`regex`) or
     // text as it stands; with smart case, as typed when it has a capital,
     // else in either case; or exactly as typed.
-    static Pattern make_pattern(std::string_view typed, bool regex, bool exact_case);
+    static Pattern make_pattern(std::string_view typed, bool regex, bool exact_case, bool whole_word = false);
     // Where the pattern is in a piece of text, at or after `from`; npos if nowhere.
     static size_t match_in(std::string_view hay, const Pattern& p, size_t from, RegexMatch* m = nullptr);
     // What a match becomes: by :s's rules (& \1 \r ...), or as it stands.
     // `nl` is what \r puts in: the line break of the text.
     static void replacement(const RegexMatch& m, std::string_view with, bool rules, const std::function<std::string(u64, u64)>& text, std::string* out, std::string_view nl = "\n");
+    // What replaces a match given the match's case: all capitals (two
+    // letters or more) all capitals, all small letters all small, a capital
+    // first a capital first; any other mix left as it is. (Letters A to Z.)
+    static void match_case(std::string_view matched, std::string* made);
     // Every match in [lo, hi) of the document replaced (by :s's rules, or
     // as it stands), all in one undo step; how many. *lines gets how many
     // lines had one, *last where the last one's replacement starts now.

@@ -19,6 +19,7 @@ namespace blit {
 struct FuzzyTerm {
     std::string text;  // in lower case unless exact_case
     bool exact_case = false;
+    bool word = false;  // (find_term: only where it is a whole word, no letter, digit or underscore on either side)
 };
 
 std::vector<FuzzyTerm> fuzzy_terms(std::string_view typed);

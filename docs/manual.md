@@ -775,8 +775,9 @@ Insert mode (completion is the language server's); Select mode and
 on a selection; some seldom used `g` and `z` commands (`gI`, `ga`, `g,`,
 `gx`, `zh`, `zl`); Ctrl-W beyond the keys named above. Of the keys newer
 versions of Neovim set up by default, those that need something blit does
-not have are missing: `[q ]q [l ]l [t ]t [a ]a` (there are no quickfix, location, tag or
-argument lists), and Ctrl-W `d`. `gd`
+not have are missing: `[l ]l [t ]t [a ]a` (there are no location, tag or
+argument lists), and Ctrl-W `d`. (`[q ]q` go through the quickfix list:
+see [Finding files and text](#finding-files-and-text).) `gd`
 and `gD` ask the language server; Neovim's look for a declaration in the file.
 On the command line the cursor stays at the end (no moving back into what
 was typed). A block that cuts through a tab or a wide character takes
@@ -1224,6 +1225,20 @@ from outside that repository gets no marks and no blame. From the top:
   Search the history…" lists those whose message or author has the text
   in it, any case, or that changed it as a path, newest first and without
   lanes (nothing searched for: all of them again).
+- **Searching the changes.** "Git: Commits that added or removed text…"
+  (`\ g S`, git's pickaxe, `git log -S`) asks for the text (what is
+  selected is there to start with) and lists the commits that changed how
+  many times it appears: added it, took it out, or moved it between files.
+  "Git: Commits whose changes match a regular expression…" (`\ g X`,
+  `git log -G`) lists those with a changed line that matches. Each row has
+  the commit's short hash, date, subject and author; Enter shows the
+  commit with its diff.
+- **Searching another revision.** "Git: Search in files at a revision…"
+  (`\ g x`, `git grep`) asks for the revision (`HEAD~1` to start with; a
+  branch, a tag or a hash), then the text, looked for as it stands (small
+  letters match either case). The lines found are listed with their files
+  and numbers; Enter opens the file as it was at that revision, read only,
+  at the line.
 
 From the keyboard: Up and Down (or `j` and `k`) pick, Enter does the usual
 thing with what is picked (a file's diff, switch to a branch, show a
@@ -1537,6 +1552,15 @@ when on, and stays on until turned off. With regular expressions on, what a
 match becomes is read by `:s`'s rules: `&` and `\0` the match, `\1` to `\9`
 its groups, `\n` a new line, `\u` and `\U` upper case; without, it is put
 in as it stands. A pattern that is not one says why, in the footer.
+**Option+W** (or `W`) finds whole words only: `count` then finds `count`
+and `count()` but not `counter` or `recount` (a letter, a digit, `_` or a
+letter beyond ASCII on either side is part of a word). With Replace with
+open, **Option+P** (or `Ab` at the right of that field) keeps each match's
+case: a match all in capitals is replaced in capitals, one all in small
+letters in small letters, one with a capital first with a capital first
+(`foo` to `bar` replaces `Foo` with `Bar` and `FOO` with `BAR`); any other
+mix is replaced as typed. Each is in the command search too (**Find: whole
+words on or off**, **Replace: keep each match's case, or not**).
 
 **Cmd+Shift+F**, Search in files, finds text in files: the lines that have
 every word typed on them, in any order, with the file and line number of
@@ -1548,7 +1572,64 @@ are looked for as they stand, not as patterns; small letters match either
 case, and one letter alone is not searched for. Enter opens the file at
 that line with the cursor on the first of the words, and Ctrl-O (or
 Option+Left) comes back. The search runs on several threads and shows what
-it has found so far while it goes on; it stops at 3,000 lines.
+it has found so far while it goes on; it stops at 100,000 lines (the list
+is filled less often once it is long, so the box keeps up).
+
+**Which files.** **Option+G** shows a third field, In files, under what is
+typed (Tab goes round the fields): globs, separated by spaces, that a file
+must match, each with `!` (or `-`) in front for those it must not
+(`*.cpp *.hpp !test/`). A name with no slash matches the file's name or any
+folder's anywhere (`*.py`, `docs`); one with a slash is from the project
+folder (`src/net/*.cpp`); a trailing slash means a folder and all in it
+(`third_party/`). Option+G again goes back to what is typed, and the field
+stays while it has something in it. **Option+S** goes round where to look:
+every file, **the changed files** (those git says are changed, staged or
+new), **the open files** (their text as it is in the tabs, changes not yet
+saved included) and, after the file tree's **Search in this folder** (its
+menu on a folder or a file), that folder. **Option+V** leaves vendored
+code out (`search.vendor`, below) and files that say they were generated
+(`@generated`, `DO NOT EDIT`, `Code generated ... DO NOT EDIT` in their
+first lines). The footer says where it looks ("Changed files in ~/proj,
+vendored code left out"), and the command search has each: **Search in
+files: only some files (globs)**, **in the changed files**, **in the open
+files**, **in every file**, **in a folder…**, **leave vendored code out,
+or not**.
+
+**Vendored and generated code.** A file under one of `search.vendor`'s
+folders (`third_party/`, `vendor/`, `external/`, `_deps/` and the like), or
+one whose first lines say it was generated, opens read only: the status bar
+says "vendored, read only" (or "generated, read only"), and typing in it
+says why and changes nothing. The language server, git and saving work as
+in any file. **Allow editing this vendored file** lets you change it until
+it is closed (again: read only again).
+`blit.opt.search.vendor_read_only = false` opens them as any other file.
+
+**The quickfix list.** Search in files' hits, once the box shuts or a hit
+is opened, are the quickfix list, as Vim's `:grep` makes it; so are a
+build's problems when it ends with any, and a structural search's matches
+(below). With Vim's modes on, `]q` and `[q` go to the next entry and the
+one before (with a count, that many), `]Q` and `[Q` to the last and the
+first, and the bottom line says which ("(4 of 37) main.cpp: ..."); `:cnext`,
+`:cprev`, `:cfirst`, `:clast` and `:cc N` do the same. `:copen` opens the
+list as a results tab (as **Open Search in files' hits as a tab** does) and
+`:cclose` closes it; `:clist` lists it in a float. `:cdo CMD` runs an ex
+command at each entry (`:cdo s/old/new/`), and `:cfdo CMD` once in each
+file (`:cfdo %s/old/new/g`), each file's entries from the last up so that
+a change does not move the ones still to come; a command that fails stops
+there and says where. `:cfilter /pat/` keeps the entries whose text (or
+file) matches the pattern, `:cfilter! /pat/` those that do not. Without
+modes, the command search has **Quickfix: next entry**, **previous**,
+**first**, **last**, **open the list**, **close the list** and **the
+build's problems**.
+
+**Structural search.** **Structural search…** (`\ s a`) asks for an
+[ast-grep](https://ast-grep.github.io) pattern (`foo($A, $B)`,
+`if ($C) { return $R; }`) and runs `ast-grep` (or `sg`, its other name)
+over the project: its matches are a results tab and the quickfix list.
+**Structural replace…** (`\ s A`) asks for the pattern and a rewrite
+(`bar($B, $A)`), shows the matches, asks "Rewrite 12 matches in 4 files?"
+and then lets ast-grep rewrite them; open files are read again. Without
+ast-grep on the PATH it says so, and how to get it.
 
 Both look under the working directory (the folder the [side
 panel](#side-panel) shows). Files a `.gitignore` leaves out are left out,
@@ -1575,7 +1656,7 @@ that a build straight after sees the whole change. An open file that had
 changes of its own is changed but not saved (they are yours to save),
 and the bottom line names it. It says how it went: "Replaced 37 hits in
 5 files", or "...; main.cpp changed, not saved (it has changes of its
-own)". (When a search has stopped at 3,000 lines, it asks for
+own)". (When a search has stopped at 100,000 lines, it asks for
 a narrower one first.)
 
 **Results as a tab.** **Open Search in files' hits as a tab** (in the
@@ -1630,6 +1711,8 @@ blit.opt.search.ignore = { "*.log", "/dist/" }  -- more to leave out, as in a .g
 blit.opt.search.gitignore = true                -- false: .gitignore files are not heeded
 blit.opt.search.hidden = true                   -- false: names that start with a dot are left out
 blit.opt.search.preview = true                  -- false: no preview of the file chosen
+blit.opt.search.vendor = { "third_party/", "vendor/", "external/", "_deps/" }  -- vendored code: read only, and Option+V leaves it out
+blit.opt.search.vendor_read_only = true         -- false: vendored and generated files open as any other
 ```
 
 ## Scrolling
@@ -1996,6 +2079,7 @@ front):
 | `blit.hover.add(id, fn_or_spec)`, `blit.hover.remove(id)` | lines for the hover box (Cmd+I, `K`, the mouse resting on a word) |
 | `blit.tree.decorate(path, spec)`, `blit.tree.clear()`, `blit.tree.root()`, `blit.tree.selected()`, `blit.tree.refresh()` | words beside a file in the tree; spec: `text`, `ink`, `name_ink`; nil takes it away |
 | `blit.layout.get()`, `blit.layout.set(spec)`, `blit.layout.equalize()` | what is on show: `panel` (`open`, `tab`, `width`), `right`, `dock`, `splits`; set takes `panel` (true, false or a tab: `files`, `git`, a plugin's panel), `width`, `right` (`outline`, `history`, `messages`, a plugin's panel, or false), `dock` |
+| `blit.quickfix.get()`, `blit.quickfix.set(items, title)`, `blit.quickfix.go(n)` | the quickfix list (`]q`, `:cnext`): get gives `title`, `index` (the entry gone to last, from 1; 0 none) and `items`, each `{path, line, col, text}` (from 1); set makes the list from such items (a linter's output, a script's search); go goes to entry n |
 | `blit.theme.name()`, `blit.theme.dark()`, `blit.theme.colors(name)`, `blit.theme.list()` | the theme in use, whether the system is dark, a theme's colours as `#rrggbb` (`background`, `foreground`, `accent`, `muted`, `error`, …, and `syntax` by capture) |
 | `blit.theme.add(name, colours)`, `blit.theme.use(name, mode)` | a theme of one's own (the fields of `[themes.NAME]`; what it leaves out is blit-dark's), and the theme used (`mode` `dark` or `light`; none: both) |
 | `blit.plugin.name()`, `blit.plugin.dir(name)`, `blit.plugin.list()` | the plugin calling (nil from init.lua), a plugin's folder, every plugin (`name`, `dir`, `loaded`, `by_path`) |
@@ -2820,7 +2904,11 @@ made); on a Mac, every folder under it.
   it was asked from, so that nothing typed is lost.
 - **Find references** with Shift+F12 (Vim's `grr`): a list of every place
   the name is used, each with its file, line and text, as Search in files
-  shows them. Enter goes to one; afterwards F4 and Shift+F4 go to the next
+  shows them. When they are of more than one kind they are grouped, each
+  group under a heading with its count: **Writes** (the name assigned to,
+  `x = `, `x += `, `++x`, or declared with a value), **Calls** (the name
+  followed by `(`) and **Reads** (the rest); the kind is read from the
+  line's text. Enter goes to one; afterwards F4 and Shift+F4 go to the next
   and the previous, until another list is made. While clangd knows only
   the open files (its index not built yet, or turned off: see below),
   the list's heading says so: `References (3, open files only)`.
@@ -2849,7 +2937,42 @@ made); on a Mac, every folder under it.
   function or type is. clangd gives both hierarchies (its calls going out
   from version 20).
 - **A symbol in the project** with Cmd+Option+P: the server is asked again
-  as the name is typed.
+  as the name is typed. A kind and a colon first narrow it to that kind:
+  `fn:` (or `function:`, `method:`) functions and methods, `type:`
+  (`class:`, `struct:`) types, `var:` (`field:`, `constant:`) variables,
+  `macro:` macros, `ns:` (`module:`) namespaces and modules (`type: Widget`).
+  **Option+D** (Alt+D elsewhere) leaves out symbols from outside the
+  project folder (the standard library, dependencies) or brings them back;
+  the footer says which.
+- **The test, header or binding file** with "Go to the test, header or
+  binding file…" (`\ c T`): the files that go with the one in front. For
+  `foo.cpp`, its tests (`foo_test.cpp`, `foo_tests.cpp`, `test_foo.cpp`,
+  `foo.test.cpp`, `foo_unittest.cpp`, `fooTest.cpp`; for `foo.py`,
+  `test_foo.py` and `foo_test.py`) beside it, or in a `tests`, `test`,
+  `unittests` or `testing` folder beside it or above it, as deep as it is
+  (`src/net/foo.cpp`: `tests/net/test_foo.cpp`); from a test, the file it
+  tests; its header or source; and its pybind11 or nanobind bindings (a C++
+  file: the binding files that include its header; a Python module: the
+  binding files that make a module of its name; a binding file: those
+  Python modules). One is opened at once; several are listed, each with
+  what it is.
+- **pybind11 and nanobind.** The project's C++ files that bind C++ to
+  Python are read (on a thread, again when a definition is asked for more
+  than half a minute later) for what they give Python:
+  `PYBIND11_MODULE(name, m)` and `NB_MODULE`, `m.def("foo", &cpp_foo)`,
+  `py::class_<Widget>(m, "Widget")` (and `enum_`, `exception`) with its
+  `.def("draw", &Widget::draw)`, `.def_static`, `.def_readwrite`,
+  `.def_property`, nanobind's `.def_rw` and `.def_prop_ro`; then the C and
+  C++ files for where the C++ named is defined. In a Python file, Go to
+  definition on a bound name goes to that C++ when the server finds
+  nothing (or there is no server); when the server finds only a stub
+  (`.pyi`) or a library's file, its place and the C++ are listed together.
+  The project's own Python is gone to as ever. From C++, "Find the Python
+  name of this C++" (`\ c P`) lists where the function, class or member
+  at the cursor is bound, and under what name in which module. These are
+  read from the text, not compiled: a name bound through a macro, or a
+  lambda (`m.def("f", [](int x) { ... })`, which has no C++ to go to but
+  the binding's line), is found only as far as its text says.
 - **The other uses** of the name under the cursor are marked in the file
   once the cursor has stopped on it for a moment (not while there is a
   selection, nor for a name used once).
@@ -8920,7 +9043,7 @@ does not finish and takes all the memory the machine has.
   on another machine is asked of it by the plain text every match must
   have (two letters or more; a pattern without such text is not looked for
   there), and its lines are looked through here, so a match that runs
-  across lines is not found there. Replacing in files stops at the 3,000
+  across lines is not found there. Replacing in files stops at the 100,000
   lines a search keeps, and passes over a file over 8 MB. The count in the
   in-file box ("3 of 12") is left out in a file over 64 MB (8 MB with
   regular expressions on).

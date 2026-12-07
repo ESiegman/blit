@@ -259,8 +259,22 @@ void App::commands_create() {
     for (u32 n = 1; n <= 4; ++n) own("Go to pinned file " + std::to_string(n), {key(static_cast<SDL_Keycode>(SDLK_0 + n), kA)}, [this, n] { pin_go(n - 1); });
     // (Their keys work while a find box is open, and are its own then: Option
     // and a letter types a character everywhere else.)
-    c.push_back({"Find: regular expressions on or off", {key(SDLK_R, kA)}, false, [this] { find_toggle(true); }});
-    c.push_back({"Find: match case on or off", {key(SDLK_C, kA)}, false, [this] { find_toggle(false); }});
+    c.push_back({"Find: regular expressions on or off", {key(SDLK_R, kA)}, false, [this] { find_toggle(kToggleRegex); }});
+    c.push_back({"Find: match case on or off", {key(SDLK_C, kA)}, false, [this] { find_toggle(kToggleCase); }});
+    c.push_back({"Find: whole words on or off", {key(SDLK_W, kA)}, false, [this] { find_toggle(kToggleWord); }});
+    // (These keys only in the box: Option and the letter types a character elsewhere.)
+    own("Replace: keep each match's case, or not", {}, [this] { find_toggle(kToggleKeepCase); });
+    own("Search in files: leave vendored code out, or not", {}, [this] { find_toggle(kToggleVendor); });
+    own("Search in files: only some files (globs)", {}, [this] { find_globs(); });
+    own("Search in files: in the changed files", {}, [this] { find_scope(kScopeChanged); });
+    own("Search in files: in the open files", {}, [this] { find_scope(kScopeOpen); });
+    own("Search in files: in every file", {}, [this] { find_scope(kScopeAll); });
+    own("Search in files: in a folder\xE2\x80\xA6", {}, [this] {
+        const std::string* root = panel_root();
+        find_choose(kFindFolder, "Search in", (root ? *root : default_workdir()) + "/", [this](const std::string& path) {
+            if (!path.empty()) find_scope(kScopeFolder, path);
+        });
+    });
     own("Find the next match", {mac ? key(SDLK_G, kP) : key(SDLK_F3)}, [this] { Commands::find_next(*this, true); });
     own("Find the previous match", {mac ? key(SDLK_G, kP | kS) : key(SDLK_F3, kS)}, [this] { Commands::find_next(*this, false); });
     // (Or of the references found, while their list is the last one made.)
@@ -269,6 +283,25 @@ void App::commands_create() {
     // Results as a tab (appresults.cpp): ] [ Enter and dd there; a search's replace in the hits left; the lines edited in place.
     own("Open Search in files' hits as a tab", {}, [this] { results_open(0); });
     own("Open the references as a tab", {}, [this] { results_open(1); });
+    // The quickfix list (appnav.cpp): Search in files' hits, the build's problems or a structural search's matches, gone through as Vim's ]q [q.
+    own("Quickfix: next entry", {}, [this] { qf_step(1); });
+    own("Quickfix: previous entry", {}, [this] { qf_step(-1); });
+    own("Quickfix: first entry", {}, [this] { qf_step(-1, true); });
+    own("Quickfix: last entry", {}, [this] { qf_step(1, true); });
+    own("Quickfix: open the list", {}, [this] { qf_open(); });
+    own("Quickfix: close the list", {}, [this] { qf_close(); });
+    own("Quickfix: the build's problems", {}, [this] {
+        qf_from_problems();
+        if (qf_.title != "Problems") notify("The build found no problems in files");
+        else qf_open();
+    });
+    // Structural search (ast-grep, or its other name sg) and git's history.
+    own("Structural search\xE2\x80\xA6", {}, [this] { structural_search(false); });
+    own("Structural replace\xE2\x80\xA6", {}, [this] { structural_search(true); });
+    own("Git: Commits that added or removed text\xE2\x80\xA6", {}, [this] { git_pickaxe(false); });
+    own("Git: Commits whose changes match a regular expression\xE2\x80\xA6", {}, [this] { git_pickaxe(true); });
+    own("Git: Search in files at a revision\xE2\x80\xA6", {}, [this] { git_grep_rev(); });
+    own("Allow editing this vendored file", {}, [this] { vendor_allow(); });
     own("Open the call hierarchy as a tab", {}, [this] { results_open(2); });
     own("Open the problems as a tab", {}, [this] { results_open(3); });
     own("Replace in the hits left", {}, [this] { results_replace(); });
@@ -333,6 +366,8 @@ void App::commands_create() {
     own("Peek the definition", {key(SDLK_F12, kA | kS)}, [this] { peek_open(); });
     own("Go to the declaration", {}, [this] { lsp_places(Lsp::kDeclaration); });
     own("Switch between header and source", {key(SDLK_F12, kA)}, [this] { lsp_switch_header(); });
+    own("Go to the test, header or binding file\xE2\x80\xA6", {}, [this] { other_file_open(); });
+    own("Find the Python name of this C++", {}, [this] { bindings_python_name(); });
     own("Show the file's outline", {key(SDLK_O, kP | kA)}, [this] { lsp_outline(); });
     own("Go to a symbol in the project", {key(SDLK_P, kP | kA)}, [this] { lsp_find_symbols(); });
     own("Search everywhere", also({key(SDLK_K, kP)}, {key(SDLK_K, kP | kS)}), [this] { find_everywhere(); });  // (Ctrl+K is Vim's in Normal mode)

@@ -164,6 +164,9 @@ std::vector<Leaf> leader_tree() {
     cmd("gZ", "pop stash", "Git: Pop the latest stash");
     cmd("gR", "rebase -i onto\xE2\x80\xA6", "Git: Rebase interactively onto\xE2\x80\xA6");
     cmd("g/", "search history\xE2\x80\xA6", "Git: Search the history\xE2\x80\xA6");
+    cmd("gS", "pickaxe (added / removed)\xE2\x80\xA6", "Git: Commits that added or removed text\xE2\x80\xA6");
+    cmd("gX", "pickaxe (regex)\xE2\x80\xA6", "Git: Commits whose changes match a regular expression\xE2\x80\xA6");
+    cmd("gx", "grep at revision\xE2\x80\xA6", "Git: Search in files at a revision\xE2\x80\xA6");
     cmd("gt", "tag\xE2\x80\xA6", "Git: New tag\xE2\x80\xA6");
     cmd("gw", "worktree\xE2\x80\xA6", "Git: New worktree\xE2\x80\xA6");
     group("gG", "github");
@@ -185,6 +188,8 @@ std::vector<Leaf> leader_tree() {
     cmd("cR", "references", "Find references");
     cmd("cp", "peek definition", "Peek the definition");
     cmd("ch", "header \xE2\x86\x94 source", "Switch between header and source");
+    cmd("cT", "test / binding file\xE2\x80\xA6", "Go to the test, header or binding file\xE2\x80\xA6");
+    cmd("cP", "Python name (bindings)", "Find the Python name of this C++");
     cmd("ck", "hover", "Show what this is");
     cmd("co", "outline", "Show the file's outline");
     cmd("cs", "project symbols", "Go to a symbol in the project");
@@ -311,6 +316,13 @@ std::vector<Leaf> leader_tree() {
     cmd("sm", "man page\xE2\x80\xA6", "Open a man page\xE2\x80\xA6");
     cmd("sp", "chip pack\xE2\x80\xA6", "Find the pack for this chip\xE2\x80\xA6");
     cmd("st", "hits as a buffer", "Open Search in files' hits as a tab");
+    cmd("si", "in some files (globs)", "Search in files: only some files (globs)");
+    cmd("so", "in open files", "Search in files: in the open files");
+    cmd("sC", "in changed files", "Search in files: in the changed files");
+    cmd("sF", "in a folder\xE2\x80\xA6", "Search in files: in a folder\xE2\x80\xA6");
+    cmd("sa", "structural (ast-grep)\xE2\x80\xA6", "Structural search\xE2\x80\xA6");
+    cmd("sA", "structural replace\xE2\x80\xA6", "Structural replace\xE2\x80\xA6");
+    cmd("sq", "quickfix list", "Quickfix: open the list");
 
     group("w", "window");
     vim("wv", "split right", "<C-w>v");
@@ -349,6 +361,7 @@ std::vector<Leaf> leader_tree() {
     cmd("xp", "previous problem", "Go to the previous problem");
     cmd("xt", "as a buffer", "Open the problems as a tab");
     cmd("xr", "read from file\xE2\x80\xA6", "Read the problems from this file\xE2\x80\xA6");
+    cmd("xq", "as quickfix list", "Quickfix: the build's problems");
     cmd("xm", "messages", "Show the messages");
 
     group("p", "profile");
