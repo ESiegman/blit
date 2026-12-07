@@ -372,5 +372,5 @@ def test_folds_and_terminals(t):
         t,
         "and a shell in the folder it was in, the keyboard in the file",
         run(t, "frame;dump;key:ctrl+`;frame;termwait:$;key:space;text:%s;key:Return;termwait:sub;termlast:$;termdump" % pwd, W),
-        "V(>[f.py*] / [Terminal*])0.70 ;; Ctrl+` back to the file|$ %s|work/sub|$ @3,2 4x61" % pwd,
+        "V(>[f.py*] / [Terminal*])0.70 ;; %s|$ %s|work/sub|$ @3,2 4x61" % ("\u2303` back to the file" if t.mac else "Ctrl+` back to the file", pwd),
     )
