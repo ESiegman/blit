@@ -657,6 +657,7 @@ struct Syntax::Engine {
     const SyntaxOptions* opt = nullptr;
     std::string lang;
     std::vector<std::string> extra_names;
+    std::shared_ptr<Bundle> inject_waiting;  // (a grammar inside this one still compiling: painted again once it is ready)
     void inject(u32 lo, u32 hi);
     u8 style_for(const std::string& name);
 };
@@ -928,6 +929,7 @@ u8 Syntax::Engine::style_for(const std::string& name) {
 }
 
 void Syntax::Engine::inject(u32 lo, u32 hi) {
+    inject_waiting.reset();
     if (!opt || !tree || hi <= lo) return;
     const bool markdown = lang == "markdown";
     u32 done = 0, bytes = 0;
@@ -986,7 +988,10 @@ void Syntax::Engine::inject(u32 lo, u32 hi) {
             const std::shared_ptr<Bundle> other = get_bundle(parser_of(target, *opt), *opt, &err);
             if (!other) continue;
             std::lock_guard lk(other->mu);
-            if (!(other->whole_done && !other->whole.empty()) && !(other->parts_done && other->parts_usable && !other->parts.empty())) continue;
+            if (!(other->whole_done && !other->whole.empty()) && !(other->parts_done && other->parts_usable && !other->parts.empty())) {
+                if (!(other->whole_done && other->parts_done)) inject_waiting = other;
+                continue;
+            }
         }
         std::string inner;
         snap.copy(cs, ce - cs, &inner);
@@ -2078,8 +2083,24 @@ void Syntax::work(Job& job) {
     const u64 t0 = now_ns();
     if (!full_pass(lo, hi, superseded)) return;
     send();
-    std::lock_guard lk(mu_);
-    stats_.query_ms = since(t0);
+    {
+        std::lock_guard lk(mu_);
+        stats_.query_ms = since(t0);
+    }
+    // A language inside this one whose grammar was still compiling (the
+    // first Markdown file with a Python block, say): the host's colours are
+    // sent without it, and once it is ready the range is painted again.
+    if (const std::shared_ptr<Bundle> other = std::move(e.inject_waiting)) {
+        {
+            std::unique_lock lk(other->mu);
+            const u64 until = now_ns() + 10'000'000'000ull;
+            while (!(other->whole_done && !other->whole.empty()) && !(other->parts_done && other->parts_usable && !other->parts.empty()) && !(other->whole_done && other->parts_done)) {
+                other->cv.wait_for(lk, std::chrono::milliseconds(5));
+                if (superseded() || now_ns() > until) return;
+            }
+        }
+        if (full_pass(lo, hi, superseded)) send();
+    }
 }
 
 }  // namespace blit
