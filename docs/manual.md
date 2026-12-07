@@ -1359,7 +1359,14 @@ everyday things from the side panel. It runs the `git` program for all of
 it, so whatever your git does in a terminal (credential helpers, ssh keys,
 hooks, your settings) it does here. Nothing git does ever holds up the
 editor: a push that takes ten seconds takes them on a thread of its own.
-Where git is not installed on the folder's machine, the Git tab says so
+What git would ask at a terminal (an HTTPS server's name and password, a
+key's passphrase for the ssh it runs, whether to trust a new host) is
+asked in blit's box instead: blit is git's `GIT_ASKPASS` and
+`SSH_ASKPASS`, unless you have set your own, here and on another machine
+(see *Passwords asked there* under Working on another machine, which says
+how Tab keeps a key's passphrase in the keychain, how long a question
+waits, and `blit.opt.remote.askpass = false`). Esc tells git nobody
+answered. Where git is not installed on the folder's machine, the Git tab says so
 ("git is not installed on lab") in place of "Not a git repository", and
 so does what needs a repository.
 
@@ -4218,6 +4225,39 @@ forward the ssh agent here (`ForwardAgent=yes`), so that git there pushes
 and pulls over ssh, and signs, with the keys on this computer, which
 never leave it. Only for machines you trust: whoever is root there can
 use the forwarded agent while the connection lasts.
+
+**Passwords asked there.** What blit starts on another machine (git,
+tasks and builds, run configurations, `blit.system`, language servers) is
+given blit's agent as its askpass: `GIT_ASKPASS`, `SSH_ASKPASS` (with
+`SSH_ASKPASS_REQUIRE=force`, so that ssh asks through it with or without a
+terminal) and `SUDO_ASKPASS`. What such a program asks, git's password for
+an HTTPS server, a key's passphrase when git there pushes over ssh,
+whether to trust a host ssh there has not seen, `sudo -A`'s password,
+comes to blit's own box (the one ssh's questions come to when connecting),
+with the host in its footer and the program that asks before the
+question; the typing is hidden but for a yes or no, or a name. Enter sends
+it to the program there, over the connection; Esc tells it nobody
+answered, and it fails as it would at a terminal left alone. A question
+left unanswered for `blit.opt.remote.askpass_timeout` seconds (120) is
+given up, and one whose program went meanwhile (ssh gave up, a task was
+stopped) closes its box. A key's passphrase can be kept in the system's
+keychain, as `remote.remember_passwords` keeps ssh's own: Tab in the box
+says so before Enter (with `remember_passwords` on, it starts that way),
+and the next time it is asked it is answered from there; a wrong one is
+taken out and asked for again. Interactive terminals there keep their own
+prompts unless `blit.opt.remote.askpass_terminals = true`;
+`blit.opt.remote.askpass = false` gives no program an askpass, here or
+there. A program's own askpass, set in its environment, is kept. ssh
+there must be OpenSSH 8.4 or later for `SSH_ASKPASS_REQUIRE`; an older one
+asks through the askpass only when `DISPLAY` is set.
+
+gpg's passphrase for signing commits there can come to the box too: in
+`~/.gnupg/gpg-agent.conf` there, `pinentry-program
+/home/me/.cache/blit/blit-pinentry` (the agent's folder there, `agent_dir`
+if the host has one), then `gpgconf --kill gpg-agent`. That pinentry is a
+link to the agent, kept pointing at the newest one; it asks the blit
+attached there that connected last. With no blit attached it answers
+"cancelled", and gpg fails: it is for a machine you work on through blit.
 
 **On a cluster's compute node.** `via` starts blit's agent itself under
 other words there, so that everything blit does on that host happens on a
