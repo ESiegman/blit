@@ -365,9 +365,12 @@ def test_folds_and_terminals(t):
     got = [l for l in kept_lines(t, W) if l.startswith("fold\t") or l.startswith("term\t")]
     check(t, "kept: the folds closed, the terminal's folder", " ;; ".join(got), "fold\t0-2,5-6\t~/work/f.py ;; term\t~/work/sub")
     check(t, "brought back: the folds", run(t, "frame;folddump", W).split(" ;; ")[-1], "folds 1-3 6-7 | rows 1 4 5 6 8")
+    # (The folder said from the test's own folder down: a Mac's temporary
+    # folder is too long for the terminal's line.)
+    pwd = "echo ${PWD#*%s/}" % os.path.basename(t.dir)
     check(
         t,
         "and a shell in the folder it was in, the keyboard in the file",
-        run(t, "frame;dump;key:ctrl+`;frame;termwait:$;key:space;text:pwd;key:Return;termwait:sub;termlast:$;termdump", W),
-        "V(>[f.py*] / [Terminal*])0.70 ;; Ctrl+` back to the file|$ pwd|~/work/sub|$ @3,2 4x61",
+        run(t, "frame;dump;key:ctrl+`;frame;termwait:$;key:space;text:%s;key:Return;termwait:sub;termlast:$;termdump" % pwd, W),
+        "V(>[f.py*] / [Terminal*])0.70 ;; Ctrl+` back to the file|$ %s|work/sub|$ @3,2 4x61" % pwd,
     )

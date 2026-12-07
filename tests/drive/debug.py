@@ -1540,6 +1540,13 @@ def test_sources_built_elsewhere(t):
     build(t.path("away"), "cc", "-g", "-O0", "-o", "count", "count.c")
     os.makedirs(t.path("here/lib"), exist_ok=True)
     shutil.move(t.path("away/count"), t.path("here/moved"))
+    # (A Mac's debug information is in the .dSYM beside the program: it goes
+    # with it, named for it, as a program built elsewhere is handed over.)
+    dsym = os.path.isdir(t.path("away/count.dSYM"))
+    if dsym:
+        shutil.move(t.path("away/count.dSYM"), t.path("here/moved.dSYM"))
+        os.rename(t.path("here/moved.dSYM/Contents/Resources/DWARF/count"), t.path("here/moved.dSYM/Contents/Resources/DWARF/moved"))
+    shutil.rmtree(t.path("here/count.dSYM"), ignore_errors=True)
     shutil.move(t.path("away/count.c"), t.path("here/lib/count.c"))
     os.remove(t.path("here/count.c"))
     shutil.rmtree(t.path("away"))
@@ -1550,6 +1557,6 @@ def test_sources_built_elsewhere(t):
     check(t, "paths.map: the breakpoint in the file here found, and the stop shown in it", sub(r"; vars: [^;]*", "", got), "stopped (breakpoint); stack: square@8 main@15;; lib/count.c | Ln 8, Col 1 Spaces: 4 LF C")
     stop = P + ";command:Break at a function…;frame;text:square;key:Return;key:F5;debugwait:stopped;frame"
     got = run(t, stop + ";finddump", src)
-    check(t, "none: where the source is asked, in the box that opens a file", got, "open [@/here/] 4 : >../ lib/ count moved")
+    check(t, "none: where the source is asked, in the box that opens a file", got, "open [@/here/] 5 : >../ lib/ moved.dSYM/ count moved" if dsym else "open [@/here/] 4 : >../ lib/ count moved")
     got = run(t, stop + ";key:cmd+a;text:%s;key:Return;frame;statusdump" % src, src)
     check(t, "answered: the folders mapped from then on, and the stop shown in the file", got, "blit: Sources from @/away are looked for in @/here/lib (kept for this project) ;; lib/count.c | Ln 7, Col 1 Spaces: 4 LF C")
