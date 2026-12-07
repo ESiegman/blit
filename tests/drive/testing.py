@@ -196,6 +196,24 @@ def test_the_projects_pytest(t):
         t.check("with no pytest: why none were found", got, "said")
 
 
+def test_found_before_the_project_was_chosen(t):
+    # The file opened first: its own folder is the one worked in, and the
+    # tests there are found with the PATH's python3 (nothing above it says
+    # otherwise) before the project's folder is chosen. Run after it is:
+    # looked for again there, with its .venv's Python, not run with that
+    # list and that Python. (That look may end before a slow driver's
+    # script comes. As macOS's CI met it: "No tests
+    # found: .../python3.15: No module named pytest" said, none run.) The
+    # first testdump: that look ended before the folder is chosen.
+    V = venv_project(t)
+    f = V + "/tests/test_v.py"
+    t.env["BLIT_TRACE_TESTS"] = "1"
+    got = last(out(t, "testdump;workdir:%s;frame;command:Run the tests;testdump" % V, f))
+    t.check("found again in the project's folder, and run with its .venv's Python", got, "tests/test_v.py: +test_one xtest_two +test_p[1] +test_p[2] | here: 1+ 5x 10+ 10+")
+    got = last(out(t, "testdump;workdir:%s;frame;vim:11G;command:Run the test at the cursor;testdump" % V, f))
+    t.check("and the test at the cursor", got, "tests/test_v.py: .test_one .test_two +test_p[1] +test_p[2] | here: 1. 5. 10+ 10+")
+
+
 def test_one_name_twice(t):
     # One name at a module's level and in its Test class: each def is its own
     # test, and the cursor on one runs that one alone.

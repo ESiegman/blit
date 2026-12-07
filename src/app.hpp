@@ -3064,6 +3064,7 @@ private:
     void test_create();
     void test_find();
     bool tests_stale();  // never looked for, or looked for in another folder than the one worked in
+    bool tests_unready();  // being looked for, never looked for, or looked for in another folder: a run waits for them (looked for again)
     void test_sync();
     void test_run(const std::vector<size_t>& which, bool coverage = false);  // (none: all of them; coverage: and what lines they ran)
     void test_run_failed();
