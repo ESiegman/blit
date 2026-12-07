@@ -1,0 +1,93 @@
+#pragma once
+// What a MATLAB kept at its prompt says back (appmatlab.cpp's session, and
+// the debug adapter's own MATLAB, matlabdap.cpp): blit writes a line to its
+// input for each thing it asks, and blit_session (the helper blit writes
+// beside blit_figures) frames what blit asked for with marks on lines of
+// their own, each starting with the byte 1:
+//
+//   \1B ID            the request ID has started
+//   \1X ID            the lines after it, to the next mark, are its error's report
+//   \1F ID PATH       a figure it drew (or changed), as a picture at PATH
+//   \1E ID STATUS     it has ended: 0 ran, 1 an error, 130 interrupted
+//
+// What comes between B and E is what the request printed; anything else is
+// MATLAB's own (its banner, a debugger's line after dbstep). MATLAB's
+// prompt, ">> ", or "K>> " when it has stopped in its debugger, is written
+// with no newline after it, as the last thing before it reads its next
+// line: seen at the end of what has come, it says where MATLAB is.
+//
+// Nothing here knows about windows or processes: bytes in, events out.
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "common.hpp"
+
+namespace blit {
+
+struct MatlabSaid {
+    enum Kind : u8 { kText, kBegin, kError, kFigure, kEnd, kPrompt } kind = kText;
+    std::string id;     // kBegin, kError, kFigure, kEnd: the request's; kText: the request it is of ("" between requests)
+    std::string text;   // kText: what was printed (lines, with their newlines); kError: the report; kFigure: the picture's path
+    int status = 0;     // kEnd: 0 ran, 1 an error, 130 interrupted
+    bool stopped = false;  // kPrompt: K>> (in the debugger), else >>
+};
+
+class MatlabStream {
+public:
+    // What MATLAB wrote, as it came; the events it makes, appended to `out`.
+    void feed(std::string_view bytes, std::vector<MatlabSaid>* out);
+    // The request being answered ("" none).
+    const std::string& current() const { return id_; }
+
+private:
+    void line(std::string_view l, std::vector<MatlabSaid>* out);
+    std::string part_;   // a line not ended yet
+    std::string id_;     // between B and E
+    bool error_ = false;  // after X
+    std::string report_;
+};
+
+// A MATLAB string literal: 'text', a ' doubled.
+std::string matlab_quote(std::string_view s);
+
+// The line written to a MATLAB at its prompt to run the code in
+// FOLDER/ID.m where the prompt is (the base workspace, or the frame the
+// debugger is in), framed: under try, so that an error is its report
+// (unless `stop_on_error`: then MATLAB's own debugger stops at it).
+std::string matlab_eval_line(std::string_view id, bool stop_on_error);
+// The line for one of blit_session's own questions: blit_session('ask', ID, WHAT, ARGS...).
+std::string matlab_ask_line(std::string_view id, std::string_view what, const std::vector<std::string>& args = {});
+
+// A debugger's command, said at K>>, that MATLAB must be given at its
+// prompt as it is (not inside blit's eval): dbstep, dbcont, dbquit, dbup,
+// dbdown and their words after them.
+bool matlab_debug_command(std::string_view line);
+
+// A failed verifyEqual's (or assertEqual's) diagnostic, as matlab.unittest
+// prints it, read into its expected and actual values and what differs:
+// "Actual Value:" and "Expected Value:" blocks (each a value as MATLAB
+// displays it), and for numbers the elements that differ, with the
+// difference and the tolerance's words. False: not one of those.
+struct MatlabDiff {
+    std::string actual, expected;     // as printed, the lines under each heading
+    std::vector<std::string> rows;    // "index  actual  expected  difference" a line each, for numbers that differ
+    std::string tolerance;            // "Absolute tolerance: 1e-06" and the like, if it said
+};
+bool matlab_test_diff(std::string_view diagnostic, MatlabDiff* out);
+
+// The text of what MATLAB prints for a test run (runtests' table of
+// failures, its "Failure Summary") cut into each failed test's diagnostic:
+// the test's name ("tMath/testAdd") and the lines of its failure.
+std::vector<std::pair<std::string, std::string>> matlab_test_failures(std::string_view output);
+
+}  // namespace blit
+
+namespace blit {
+
+// blit_session.m: the helper a MATLAB blit keeps at its prompt runs (written
+// to blit's cache beside blit_figures, on MATLABPATH): what it does with
+// each line blit writes, and the marks it frames the answers with.
+std::string_view matlab_session_helper();
+
+}  // namespace blit

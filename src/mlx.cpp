@@ -3,6 +3,7 @@
 #include <cstdint>
 
 #include "archive.hpp"
+#include "json.hpp"
 
 namespace blit {
 
@@ -185,6 +186,63 @@ bool mlx_script(std::string bytes, std::string* out, std::string* why) {
     }
     *why = "not a live script (no matlab/document.xml in it)";
     return false;
+}
+
+std::vector<std::string> mlx_outputs(std::string_view xml) {
+    std::vector<std::string> out;
+    // (Each output's <data>: JSON, in CDATA or escaped.)
+    for (size_t at = 0; (at = xml.find("<data", at)) != std::string_view::npos;) {
+        const size_t gt = xml.find('>', at);
+        if (gt == std::string_view::npos) break;
+        const size_t end = xml.find("</data>", gt);
+        if (end == std::string_view::npos) break;
+        std::string_view body = xml.substr(gt + 1, end - gt - 1);
+        at = end + 7;
+        std::string text;
+        if (body.starts_with("<![CDATA[")) text = std::string(body.substr(9, body.size() >= 12 ? body.size() - 12 : 0));
+        else unescape_into(text, body);
+        json::Doc doc;
+        if (!doc.parse(text)) continue;
+        const json::Value o = doc.root()["outputData"];
+        std::string said(o["text"].str());
+        if (said.empty() && !o["name"].str().empty()) said = std::string(o["name"].str()) + " = " + std::string(o["value"].str());
+        while (!said.empty() && (said.back() == '\n' || said.back() == ' ')) said.pop_back();
+        if (!said.empty()) out.push_back(std::move(said));
+    }
+    return out;
+}
+
+bool mlx_import(std::string bytes, std::string* out, std::string* why) {
+    Archive a;
+    if (!archive_read(std::move(bytes), "live.zip", &a, why)) {
+        *why = "not a live script (" + *why + ")";
+        return false;
+    }
+    std::string document, outputs;
+    for (const ArchiveEntry& e : a.entries) {
+        if (e.dir) continue;
+        if (e.path == "matlab/document.xml" && !archive_take(a, e, &document, why)) return false;
+        if (e.path == "matlab/output.xml" && !archive_take(a, e, &outputs, why)) return false;
+    }
+    if (document.empty()) {
+        *why = "not a live script (no matlab/document.xml in it)";
+        return false;
+    }
+    *out = mlx_document_script(document);
+    const std::vector<std::string> said = mlx_outputs(outputs);
+    if (!said.empty()) {
+        *out += "\n%% Outputs saved with the live script\n";
+        for (const std::string& s : said) {
+            for (size_t at = 0; at <= s.size();) {
+                size_t nl = s.find('\n', at);
+                if (nl == std::string::npos) nl = s.size();
+                *out += "% " + s.substr(at, nl - at) + "\n";
+                at = nl + 1;
+            }
+            *out += "%\n";
+        }
+    }
+    return true;
 }
 
 }  // namespace blit

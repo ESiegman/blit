@@ -1,0 +1,813 @@
+#include "matlabsession.hpp"
+
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+
+namespace blit {
+
+namespace {
+
+std::string_view trim(std::string_view s) {
+    while (!s.empty() && (s.front() == ' ' || s.front() == '\t' || s.front() == '\r')) s.remove_prefix(1);
+    while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r')) s.remove_suffix(1);
+    return s;
+}
+
+// A prompt, as MATLAB writes it before it reads a line: ">> " or "K>> " (with
+// no newline: what is left of the last line when the bytes stop).
+bool prompt_of(std::string_view s, bool* stopped) {
+    if (s == ">> " || s == ">>") return *stopped = false, true;
+    if (s == "K>> " || s == "K>>") return *stopped = true, true;
+    return false;
+}
+
+}  // namespace
+
+void MatlabStream::line(std::string_view l, std::vector<MatlabSaid>* out) {
+    if (!l.empty() && l.front() == '\x01' && l.size() >= 2) {
+        const char k = l[1];
+        std::string_view rest = trim(l.substr(2));
+        const size_t sp = rest.find(' ');
+        const std::string id(rest.substr(0, sp));
+        const std::string_view more = sp == std::string_view::npos ? std::string_view{} : trim(rest.substr(sp + 1));
+        auto flush_report = [&] {
+            if (!error_) return;
+            error_ = false;
+            while (!report_.empty() && (report_.back() == '\n' || report_.back() == ' ')) report_.pop_back();
+            out->push_back({MatlabSaid::kError, id_, std::move(report_), 0, false});
+            report_.clear();
+        };
+        switch (k) {
+            case 'B':
+                flush_report();
+                id_ = id;
+                out->push_back({MatlabSaid::kBegin, id, {}, 0, false});
+                return;
+            case 'X':
+                flush_report();
+                error_ = true;
+                return;
+            case 'F':
+                flush_report();
+                out->push_back({MatlabSaid::kFigure, id, std::string(more), 0, false});
+                return;
+            case 'E':
+                flush_report();
+                out->push_back({MatlabSaid::kEnd, id, {}, more.empty() ? 0 : std::atoi(std::string(more).c_str()), false});
+                if (id == id_) id_.clear();
+                return;
+            default: break;
+        }
+    }
+    if (error_) {
+        report_ += l;
+        report_ += '\n';
+        return;
+    }
+    std::string text(l);
+    text += '\n';
+    if (!out->empty() && out->back().kind == MatlabSaid::kText && out->back().id == id_) out->back().text += text;
+    else out->push_back({MatlabSaid::kText, id_, std::move(text), 0, false});
+}
+
+void MatlabStream::feed(std::string_view bytes, std::vector<MatlabSaid>* out) {
+    part_ += bytes;
+    size_t at = 0;
+    for (;;) {
+        const size_t nl = part_.find('\n', at);
+        if (nl == std::string::npos) break;
+        std::string_view l(part_.data() + at, nl - at);
+        if (!l.empty() && l.back() == '\r') l.remove_suffix(1);
+        // (A prompt and then what the next command printed, on one line:
+        // MATLAB wrote ">> " and then, the line read, its output.)
+        for (;;) {
+            bool stopped = false;
+            if (l.starts_with("K>> ")) stopped = true;
+            else if (!l.starts_with(">> ")) break;
+            out->push_back({MatlabSaid::kPrompt, {}, {}, 0, stopped});
+            l.remove_prefix(stopped ? 4 : 3);
+        }
+        line(l, out);
+        at = nl + 1;
+    }
+    part_.erase(0, at);
+    // What is left: a prompt (MATLAB is waiting), or a line not ended yet.
+    bool stopped = false;
+    if (prompt_of(part_, &stopped)) {
+        out->push_back({MatlabSaid::kPrompt, {}, {}, 0, stopped});
+        part_.clear();
+    }
+}
+
+std::string matlab_quote(std::string_view s) {
+    std::string out = "'";
+    for (const char c : s) {
+        if (c == '\'') out += "''";
+        else if (c == '\n') out += "' newline '";  // (never in what blit sends: a path, a name)
+        else out += c;
+    }
+    return out + "'";
+}
+
+std::string matlab_eval_line(std::string_view id, bool stop_on_error) {
+    const std::string q = matlab_quote(id);
+    if (stop_on_error) return "eval(blit_session('eval', " + q + ")); blit_session('done', 0);\n";
+    return "try, eval(blit_session('eval', " + q + ")); blit_session('done', 0); catch blit_err_, blit_session('done', blit_err_); clear blit_err_, end\n";
+}
+
+std::string matlab_ask_line(std::string_view id, std::string_view what, const std::vector<std::string>& args) {
+    std::string out = "blit_session('ask', " + matlab_quote(id) + ", " + matlab_quote(what);
+    for (const std::string& a : args) out += ", " + matlab_quote(a);
+    return out + ");\n";
+}
+
+bool matlab_debug_command(std::string_view line) {
+    line = trim(line);
+    while (!line.empty() && line.back() == ';') line.remove_suffix(1);
+    line = trim(line);
+    const std::string_view word = line.substr(0, line.find_first_of(" \t("));
+    for (const std::string_view w : {"dbstep", "dbcont", "dbquit", "dbup", "dbdown", "return"})
+        if (word == w) return true;
+    return false;
+}
+
+// ---------------------------------------------------------------- matlab.unittest's diagnostics
+
+namespace {
+
+std::vector<std::string_view> lines_of(std::string_view text) {
+    std::vector<std::string_view> out;
+    for (size_t at = 0; at <= text.size();) {
+        size_t nl = text.find('\n', at);
+        if (nl == std::string_view::npos) nl = text.size();
+        std::string_view l = text.substr(at, nl - at);
+        if (!l.empty() && l.back() == '\r') l.remove_suffix(1);
+        out.push_back(l);
+        at = nl + 1;
+    }
+    return out;
+}
+
+bool rule(std::string_view l) {
+    l = trim(l);
+    return l.size() >= 3 && l.find_first_not_of('-') == std::string_view::npos;
+}
+
+// The numbers in a value as MATLAB displays it ("     1     5     3", a
+// "Columns 1 through 8" heading left out); false if anything else is in it.
+bool numbers_of(const std::vector<std::string>& block, std::vector<double>* out) {
+    for (const std::string& l : block) {
+        const std::string_view t = trim(l);
+        if (t.empty() || t.starts_with("Columns ") || t.starts_with("Column ")) continue;
+        const char* p = l.c_str();
+        while (*p) {
+            while (*p == ' ' || *p == '\t') ++p;
+            if (!*p) break;
+            char* end = nullptr;
+            const double v = std::strtod(p, &end);
+            if (end == p) return false;
+            out->push_back(v);
+            p = end;
+        }
+    }
+    return !out->empty();
+}
+
+std::string num(double v) {
+    char b[48];
+    std::snprintf(b, sizeof b, "%.10g", v);
+    return b;
+}
+
+}  // namespace
+
+bool matlab_test_diff(std::string_view diagnostic, MatlabDiff* out) {
+    const std::vector<std::string_view> ls = lines_of(diagnostic);
+    std::vector<std::string> actual, expected, table;
+    int in = 0;  // 1 actual, 2 expected, 3 the failure table
+    size_t indent = 0;
+    for (const std::string_view raw : ls) {
+        const std::string_view t = trim(raw);
+        if (t == "Actual Value:" || t == "Actual Value :") {
+            in = 1, indent = raw.find_first_not_of(" \t");
+            continue;
+        }
+        if (t == "Expected Value:" || t == "Expected Value :") {
+            in = 2, indent = raw.find_first_not_of(" \t");
+            continue;
+        }
+        if (t.starts_with("--> Failure table:")) {
+            in = 3, indent = raw.find_first_not_of(" \t");
+            continue;
+        }
+        if (t.starts_with("-->") && t.find("olerance") != std::string_view::npos && out->tolerance.empty()) {
+            out->tolerance = std::string(trim(t.substr(3)));
+            continue;
+        }
+        if (in == 0) continue;
+        // (A block ends at a rule, a heading, or a line no further in than the heading's.)
+        const size_t at = raw.find_first_not_of(" \t");
+        if (rule(raw) || t.starts_with("-->") || t == "Stack Information:" || (at != std::string_view::npos && at <= indent && !t.empty() && in != 3)) {
+            in = 0;
+            continue;
+        }
+        if (in == 3 && at != std::string_view::npos && at <= indent) {
+            in = 0;
+            continue;
+        }
+        std::string l(raw.size() > indent ? raw.substr(indent) : std::string_view{});
+        (in == 1 ? actual : in == 2 ? expected : table).push_back(std::move(l));
+    }
+    auto block = [](std::vector<std::string> b) {
+        while (!b.empty() && trim(b.back()).empty()) b.pop_back();
+        while (!b.empty() && trim(b.front()).empty()) b.erase(b.begin());
+        std::string s;
+        for (const std::string& l : b) s += l + "\n";
+        if (!s.empty()) s.pop_back();
+        return s;
+    };
+    if (actual.empty() && expected.empty()) return false;
+    out->actual = block(actual);
+    out->expected = block(expected);
+    // The failure table's rows (its heading and its rule left out), else the
+    // numbers that differ worked out from the two values.
+    bool head = false;
+    for (const std::string& l : table) {
+        const std::string_view t = trim(l);
+        if (t.empty()) continue;
+        if (!head) {
+            if (t.find("Actual") != std::string_view::npos) head = true, out->rows.push_back("index  actual  expected  difference");
+            continue;
+        }
+        if (t.find_first_not_of("_ ") == std::string_view::npos) continue;
+        // (Its columns as words: Index Actual Expected Error RelativeError ...; a row without an index: one value)
+        std::vector<std::string> w;
+        for (size_t a = 0; a < t.size();) {
+            while (a < t.size() && t[a] == ' ') ++a;
+            const size_t b = t.find(' ', a);
+            if (a < t.size()) w.emplace_back(t.substr(a, (b == std::string_view::npos ? t.size() : b) - a));
+            a = b == std::string_view::npos ? t.size() : b;
+        }
+        if (w.size() >= 4) out->rows.push_back(w[0] + "  " + w[1] + "  " + w[2] + "  " + w[3]);
+        else if (w.size() == 3) out->rows.push_back("1  " + w[0] + "  " + w[1] + "  " + w[2]);
+    }
+    if (out->rows.empty()) {
+        std::vector<double> a, e;
+        if (numbers_of(actual, &a) && numbers_of(expected, &e) && a.size() == e.size()) {
+            for (size_t i = 0; i < a.size(); ++i)
+                if (!(a[i] == e[i] || (std::isnan(a[i]) && std::isnan(e[i])))) {
+                    if (out->rows.empty()) out->rows.push_back("index  actual  expected  difference");
+                    out->rows.push_back(std::to_string(i + 1) + "  " + num(a[i]) + "  " + num(e[i]) + "  " + num(a[i] - e[i]));
+                }
+        }
+    }
+    return true;
+}
+
+std::vector<std::pair<std::string, std::string>> matlab_test_failures(std::string_view output) {
+    std::vector<std::pair<std::string, std::string>> out;
+    const std::vector<std::string_view> ls = lines_of(output);
+    // "Verification failed in tMath/testAdd." (or Assertion, Assumption, Fatal assertion) starts one; it runs to the next, or to "Done tMath" / "====".
+    for (size_t i = 0; i < ls.size(); ++i) {
+        const std::string_view t = trim(ls[i]);
+        size_t in = t.find(" failed in ");
+        if (in == std::string_view::npos || !(t.starts_with("Verification") || t.starts_with("Assertion") || t.starts_with("Fatal assertion") || t.starts_with("Assumption"))) continue;
+        std::string name(t.substr(in + 11));
+        while (!name.empty() && name.back() == '.') name.pop_back();
+        std::string text;
+        size_t j = i + 1;
+        for (; j < ls.size(); ++j) {
+            const std::string_view u = trim(ls[j]);
+            if (u.find(" failed in ") != std::string_view::npos && (u.starts_with("Verification") || u.starts_with("Assertion") || u.starts_with("Fatal assertion") || u.starts_with("Assumption"))) break;
+            if (u.starts_with("=====") || u.starts_with("Done ") || u.starts_with("Failure Summary")) break;
+            text += std::string(ls[j]) + "\n";
+        }
+        out.emplace_back(std::move(name), std::move(text));
+        i = j - 1;
+    }
+    return out;
+}
+
+}  // namespace blit
+
+// ---------------------------------------------------------------- blit_session.m
+
+namespace blit {
+
+namespace {
+
+// What a MATLAB blit keeps at its prompt runs. Each line blit (or a run of
+// blit_matlab_run.sh) writes to its input is run at the prompt:
+//   blit_run_ = blit_session('run', JOB); try, eval(blit_run_); blit_session('ran', 0);
+//     catch blit_err_, blit_session('ran', blit_err_); end
+//   (a run of `matlab -batch`: as a MATLAB of its own would run it; its
+//   output to JOB's .out, how it ended to its .done; then the workspace,
+//   the globals, the figures cleared and the path, the warnings and the
+//   folder as they were)
+//   try, eval(blit_session('eval', ID)); blit_session('done', 0); catch ...
+//   (the console's line or a section: FOLDER/ID.m's code run where the
+//   prompt is, the base workspace or the frame the debugger is in; each
+//   figure it drew or changed exported, as a picture)
+//   blit_session('ask', ID, WHAT, ...)
+//   (the workspace's variables, a value as a MAT-file, the path, the
+//   functions that shadow MATLAB's, the call stack, figures' new limits,
+//   an export, publish)
+// Each of blit's framed by marks (char(1) and B, X, F or E, and its ID).
+constexpr const char* kBlitSession = R"M(function out = blit_session(varargin)
+%BLIT_SESSION blit's MATLAB, kept at its prompt for runs and blit's console (written by blit).
+out = '';
+s = getappdata(groot, 'blit_session');  % (where clear all does not reach)
+if nargin == 2 && isnumeric(varargin{2})
+    s = struct('folder', varargin{1}, 'owner', varargin{2}, 'home', pwd, 'path', path, 'warnings', warning, 'run', '', 'id', '', 'marks', {{}});
+    set(groot, 'DefaultFigureVisible', 'off');
+    setappdata(groot, 'blit_session', s);
+    part = fullfile(s.folder, 'ready.part');
+    fid = fopen(part, 'w');
+    fprintf(fid, '%d\n', feature('getpid'));
+    fclose(fid);
+    movefile(part, fullfile(s.folder, 'ready'));
+    return
+end
+switch varargin{1}
+    case 'run'
+        job = varargin{2};
+        lines = splitlines(fileread(job));
+        delete(job);
+        s.run = job(1:end - 4);
+        setappdata(groot, 'blit_session', s);
+        if numel(lines) < 3
+            lines{3} = '';
+        end
+        setenv('BLIT_PLOTS', lines{2});
+        cd(lines{1});
+        rehash;
+        rng('default');
+        diary([s.run '.out']);
+        out = strjoin(lines(3:end), newline);
+    case {'ran', 'interrupted'}
+        if isempty(s.run)
+            return
+        end
+        failed = 130;
+        if strcmp(varargin{1}, 'ran')
+            failed = double(isa(varargin{2}, 'MException'));
+            if failed
+                fprintf(2, '%s\n', getReport(varargin{2}, 'extended', 'hyperlinks', 'off'));
+            end
+        end
+        diary off
+        evalin('base', 'clear');
+        clear global
+        clear functions
+        close all force
+        path(s.path);
+        warning(s.warnings);
+        cd(s.home);
+        done = s.run;
+        s.run = '';
+        setappdata(groot, 'blit_session', s);
+        fid = fopen([done '.part'], 'w');
+        fprintf(fid, '%d\n', failed);
+        fclose(fid);
+        movefile([done '.part'], [done '.done']);
+    case 'eval'
+        s.id = varargin{2};
+        s.marks = figure_marks();
+        setappdata(groot, 'blit_session', s);
+        fprintf('\001B%s\n', s.id);
+        file = fullfile(s.folder, [s.id '.m']);
+        out = fileread(file);
+        delete(file);
+    case 'done'
+        status = 0;
+        if isa(varargin{2}, 'MException')
+            status = 1;
+            fprintf('\001X%s\n%s\n', s.id, getReport(varargin{2}, 'extended', 'hyperlinks', 'off'));
+        end
+        export_figures(s, s.id, s.marks);
+        fprintf('\001E%s %d\n', s.id, status);
+    case 'ask'
+        id = varargin{2};
+        what = varargin{3};
+        args = varargin(4:end);
+        fprintf('\001B%s\n', id);
+        status = 0;
+        try
+            % (What is where the prompt is, the caller's: read here, not in a function below.)
+            here = struct('names', {{}}, 'values', {{}});
+            if any(strcmp(what, {'vars', 'value', 'children'}))
+                if strcmp(what, 'vars')
+                    here.names = evalin('caller', 'who');
+                else
+                    here.names = args(1);
+                end
+                here.values = cell(size(here.names));
+                for k = 1:numel(here.names)
+                    here.values{k} = evalin('caller', here.names{k});
+                end
+            end
+            ask(s, id, what, args, here);
+        catch err
+            status = 1;
+            fprintf('\001X%s\n%s\n', id, err.message);
+        end
+        fprintf('\001E%s %d\n', id, status);
+end
+end
+
+function ask(s, id, what, args, here)
+answer = fullfile(s.folder, [id '.json']);
+switch what
+    case 'vars'
+        rows = cell(1, numel(here.names));
+        for k = 1:numel(here.names)
+            v = here.values{k};
+            r = struct('name', here.names{k}, 'size', size_text(v), 'class', class(v), 'min', '', 'max', '', 'mean', '', 'value', glance(v));
+            if (isnumeric(v) || islogical(v)) && ~isempty(v) && isreal(v) && numel(v) <= 5e7
+                d = double(full(v(:)));
+                r.min = num2str(min(d), 6);
+                r.max = num2str(max(d), 6);
+                r.mean = num2str(mean(d, 'omitnan'), 6);
+            end
+            rows{k} = r;
+        end
+        write_text(answer, jsonencode(rows));
+    case 'value'
+        v = here.values{1};
+        if numel(args) > 1 && ~isempty(args{2})
+            parts = strsplit(args{2}, ',');
+            subs = cell(1, numel(parts));
+            for k = 1:numel(parts)
+                p = strtrim(parts{k});
+                if strcmp(p, ':')
+                    subs{k} = ':';
+                else
+                    subs{k} = str2num(p); %#ok<ST2NM>
+                end
+            end
+            v = v(subs{:});
+        end
+        name = matlab.lang.makeValidName(args{1});
+        folder = fullfile(s.folder, 'values', id);
+        mkdir(folder);
+        S.(name) = plain(v, 0);
+        file = fullfile(folder, [name '.mat']);
+        save(file, '-struct', 'S', '-v7');
+        write_text(answer, jsonencode(struct('path', file, 'size', size_text(v), 'class', class(here.values{1}), 'dims', size(here.values{1}))));
+    case 'children'
+        v = here.values{1};
+        e = args{1};
+        rows = {};
+        if isstruct(v) && isscalar(v)
+            f = fieldnames(v);
+            for k = 1:numel(f)
+                rows{end + 1} = kid(f{k}, [e '.' f{k}], v.(f{k})); %#ok<AGROW>
+            end
+        elseif isstruct(v)
+            for k = 1:min(numel(v), 100)
+                rows{end + 1} = kid(sprintf('(%d)', k), sprintf('%s(%d)', e, k), v(k)); %#ok<AGROW>
+            end
+        elseif iscell(v)
+            for k = 1:min(numel(v), 100)
+                rows{end + 1} = kid(sprintf('{%d}', k), sprintf('%s{%d}', e, k), v{k}); %#ok<AGROW>
+            end
+        elseif isobject(v) && isscalar(v)
+            p = properties(v);
+            for k = 1:numel(p)
+                rows{end + 1} = kid(p{k}, [e '.' p{k}], v.(p{k})); %#ok<AGROW>
+            end
+        end
+        write_text(answer, jsonencode(rows));
+    case 'stack'
+        [st, at] = dbstack('-completenames');
+        me = [mfilename('fullpath') '.m'];
+        keep = ~strcmp({st.file}, me);
+        at = at - sum(~keep(1:min(at, end)));
+        st = st(keep);
+        frames = cell(1, numel(st));
+        for k = 1:numel(st)
+            frames{k} = struct('name', st(k).name, 'file', st(k).file, 'line', st(k).line);
+        end
+        write_text(answer, jsonencode(struct('frames', {frames}, 'current', max(at, 1))));
+    case 'path'
+        write_text(answer, jsonencode(struct('path', {strsplit(path, pathsep)}, 'initial', {strsplit(s.path, pathsep)}, 'pwd', pwd)));
+    case 'shadows'
+        root = args{1};
+        files = dir(fullfile(root, '**', '*.m'));
+        rows = {};
+        for k = 1:numel(files)
+            [~, n] = fileparts(files(k).name);
+            mine = fullfile(files(k).folder, files(k).name);
+            w = which('-all', n);
+            if numel(w) < 2
+                continue
+            end
+            others = w(~startsWith(w, root) & ~strcmp(w, mine));
+            if ~isempty(others)
+                rows{end + 1} = struct('name', n, 'file', mine, 'shadows', {others(:)'}); %#ok<AGROW>
+            end
+        end
+        write_text(answer, jsonencode(rows));
+    case 'figures'
+        figs = findall(groot, 'Type', 'figure');
+        for k = 1:numel(figs)
+            f = figs(k);
+            name = getappdata(f, 'blit_name');
+            if isempty(name)
+                continue
+            end
+            folder = getappdata(f, 'blit_folder');
+            in = fullfile(folder, [name '.in']);
+            if ~isfile(in)
+                continue
+            end
+            said = splitlines(fileread(in));
+            from = getappdata(f, 'blit_in');
+            if isempty(from)
+                from = 0;
+            end
+            setappdata(f, 'blit_in', numel(said));
+            ax = axes_of(f);
+            gone = false;
+            for j = from + 1:numel(said)
+                w = strsplit(strtrim(said{j}));
+                if strcmp(w{1}, 'lim') && numel(w) == 6
+                    i = str2double(w{2}) + 1;
+                    if i >= 1 && i <= numel(ax)
+                        ax(i).XLim = [str2double(w{3}) str2double(w{4})];
+                        ax(i).YLim = [str2double(w{5}) str2double(w{6})];
+                    end
+                elseif strcmp(w{1}, 'home')
+                    home = getappdata(f, 'blit_home');
+                    for i = 1:min(numel(ax), size(home, 1))
+                        ax(i).XLim = home(i, 1:2);
+                        ax(i).YLim = home(i, 3:4);
+                    end
+                elseif strcmp(w{1}, 'close')
+                    close(f);
+                    gone = true;
+                    break
+                end
+            end
+            if ~gone
+                export_one(s, f);
+            end
+        end
+    case 'export'
+        % ('NAME' or 'gcf', PATH, png|svg|pdf, width and height in pixels, dots per inch)
+        f = [];
+        if strcmp(args{1}, 'gcf')
+            f = get(groot, 'CurrentFigure');
+        else
+            figs = findall(groot, 'Type', 'figure');
+            for k = 1:numel(figs)
+                if strcmp(getappdata(figs(k), 'blit_name'), args{1})
+                    f = figs(k);
+                end
+            end
+        end
+        if isempty(f)
+            error('That figure is not open in this MATLAB any more');
+        end
+        w = str2double(args{4});
+        h = str2double(args{5});
+        dpi = str2double(args{6});
+        f.PaperUnits = 'inches';
+        f.PaperPositionMode = 'manual';
+        f.PaperPosition = [0 0 w h] / dpi;
+        f.PaperSize = [w h] / dpi;
+        print(f, args{2}, ['-d' args{3}], sprintf('-r%d', round(dpi)));
+        write_text(answer, jsonencode(struct('path', args{2})));
+    case 'publish'
+        p = publish(args{1}, 'format', args{2}, 'outputDir', args{3});
+        write_text(answer, jsonencode(struct('path', p)));
+    otherwise
+        error('blit_session: no such question: %s', what);
+end
+end
+
+function r = kid(name, e, v)
+r = struct('name', name, 'expr', e, 'class', class(v), 'size', size_text(v), 'value', glance(v), ...
+    'kids', (isstruct(v) || iscell(v) || (isobject(v) && isscalar(v))) && ~isempty(v));
+end
+
+function t = size_text(v)
+t = strjoin(arrayfun(@num2str, size(v), 'UniformOutput', false), 'x');
+end
+
+function g = glance(v)
+g = '';
+try
+    if ischar(v) && (isrow(v) || isempty(v)) && numel(v) <= 80
+        g = ['''' v ''''];
+    elseif isstring(v) && isscalar(v)
+        g = ['"' char(v) '"'];
+    elseif (isnumeric(v) || islogical(v)) && isscalar(v)
+        g = num2str(v, 6);
+    elseif (isnumeric(v) || islogical(v)) && isvector(v) && numel(v) <= 10 && ~issparse(v)
+        g = mat2str(v, 5);
+    elseif isstruct(v) && isscalar(v)
+        g = strjoin(fieldnames(v)', ', ');
+    elseif isa(v, 'datetime') || isa(v, 'duration') || isa(v, 'categorical')
+        if isscalar(v)
+            g = char(string(v));
+        end
+    end
+catch
+    g = '';
+end
+end
+
+% A value as the MAT-file blit reads can hold it: a string array as a
+% cell of character rows, a table (or timetable) as a struct of its
+% columns, a datetime, duration or categorical as text, another object as
+% its properties; inside structs and cells too.
+function v = plain(v, depth)
+if depth > 4
+    return
+end
+if isstring(v)
+    v = cellstr(v);
+elseif istimetable(v)
+    v = plain(timetable2table(v), depth);
+elseif istable(v)
+    cols = v.Properties.VariableNames;
+    t = struct();
+    for k = 1:numel(cols)
+        t.(matlab.lang.makeValidName(cols{k})) = plain(v.(cols{k}), depth + 1);
+    end
+    if ~isempty(v.Properties.RowNames)
+        t.RowNames = v.Properties.RowNames;
+    end
+    v = t;
+elseif isa(v, 'datetime') || isa(v, 'duration') || isa(v, 'calendarDuration') || isa(v, 'categorical')
+    v = cellstr(string(v));
+elseif isstruct(v)
+    f = fieldnames(v);
+    for k = 1:numel(v)
+        for j = 1:numel(f)
+            v(k).(f{j}) = plain(v(k).(f{j}), depth + 1);
+        end
+    end
+elseif iscell(v)
+    for k = 1:numel(v)
+        v{k} = plain(v{k}, depth + 1);
+    end
+elseif isobject(v) && ~isa(v, 'function_handle')
+    w = warning('off', 'MATLAB:structOnObject');
+    v = plain(struct(v), depth + 1);
+    warning(w);
+end
+end
+
+function m = figure_marks()
+figs = findall(groot, 'Type', 'figure');
+m = cell(numel(figs), 2);
+for k = 1:numel(figs)
+    m{k, 1} = figs(k);
+    m{k, 2} = figure_sig(figs(k));
+end
+end
+
+% What a figure shows, in numbers: changed, they say it was drawn on.
+function g = figure_sig(f)
+objs = findall(f);
+g = numel(objs);
+for k = 1:numel(objs)
+    h = objs(k);
+    try
+        for p = {'XData', 'YData', 'ZData', 'CData'}
+            if isprop(h, p{1})
+                d = double(h.(p{1})(:));
+                g = [g, numel(d), sum(d(isfinite(d)))]; %#ok<AGROW>
+            end
+        end
+        if isprop(h, 'XLim')
+            g = [g, h.XLim, h.YLim]; %#ok<AGROW>
+        end
+        if isprop(h, 'String') && ischar(h.String)
+            g = [g, sum(double(h.String))]; %#ok<AGROW>
+        end
+    catch
+    end
+end
+end
+
+% Each figure drawn on or made since `marks`, exported (in place of what it was).
+function export_figures(s, id, marks)
+figs = findall(groot, 'Type', 'figure');
+for k = 1:numel(figs)
+    f = figs(k);
+    was = [];
+    for j = 1:size(marks, 1)
+        if isvalid(marks{j, 1}) && marks{j, 1} == f
+            was = marks{j, 2};
+        end
+    end
+    if ~isempty(was) && isequal(was, figure_sig(f))
+        continue
+    end
+    png = export_one(s, f);
+    if ~isempty(png)
+        fprintf('\001F%s %s\n', id, png);
+    end
+end
+end
+
+function ax = axes_of(f)
+ax = findobj(f, 'Type', 'axes');
+ax = flipud(ax(:));  % (the first made first: findobj lists the newest first)
+end
+
+% A figure as a picture at the Plots tab's size, into its folder (BLIT_PLOTS,
+% else the session's), by a name it keeps: drawn again, it is the same
+% picture, changed; with its axes beside it (NAME.axes), so that blit can
+% pan and zoom them (NAME.in, read by blit_session('ask', ID, 'figures')).
+function png = export_one(s, f)
+png = '';
+folder = getenv('BLIT_PLOTS');
+if isempty(folder) || exist(folder, 'dir') ~= 7
+    folder = fullfile(s.folder, 'figures');
+    if exist(folder, 'dir') ~= 7
+        mkdir(folder);
+    end
+end
+w = 800; h = 600; scale = 1;
+try
+    said = strsplit(strtrim(fileread(fullfile(folder, 'size'))));
+    w = str2double(said{1}); h = str2double(said{2}); scale = str2double(said{3});
+catch
+end
+name = getappdata(f, 'blit_name');
+if isempty(name) || ~strcmp(getappdata(f, 'blit_folder'), folder)
+    name = sprintf('%d-%d-%d', round(posixtime(datetime('now', 'TimeZone', 'UTC')) * 1000), feature('getpid'), double(f.Number));
+    setappdata(f, 'blit_name', name);
+    setappdata(f, 'blit_folder', folder);
+    setappdata(f, 'blit_in', 0);
+end
+ax = axes_of(f);
+home = zeros(numel(ax), 4);
+for i = 1:numel(ax)
+    home(i, :) = [ax(i).XLim ax(i).YLim];
+end
+if isempty(getappdata(f, 'blit_home'))
+    setappdata(f, 'blit_home', home);
+end
+ppi = get(groot, 'ScreenPixelsPerInch');
+f.PaperUnits = 'inches';
+f.PaperPositionMode = 'manual';
+f.PaperPosition = [0 0 w h] / scale / ppi;
+part = fullfile(folder, 'matlab-part');
+if exist(part, 'dir') ~= 7
+    mkdir(part);
+end
+tmp = fullfile(part, [name '.png']);
+print(f, tmp, '-dpng', sprintf('-r%d', round(ppi * scale)));
+% (Its axes: each one's box in the picture's pixels, from the top left, its
+% limits and scales; a 3-D one's is not panned.)
+lines = '';
+for i = 1:numel(ax)
+    u = ax(i).Units;
+    ax(i).Units = 'normalized';
+    p = ax(i).Position;
+    ax(i).Units = u;
+    xs = ax(i).XScale;
+    ys = ax(i).YScale;
+    [~, el] = view(ax(i));
+    if el ~= 90
+        xs = 'none';
+        ys = 'none';
+    end
+    lines = [lines sprintf('%d %g %g %g %g %.17g %.17g %.17g %.17g %s %s\n', i - 1, p(1) * w, (1 - p(2) - p(4)) * h, ...
+        (p(1) + p(3)) * w, (1 - p(2)) * h, ax(i).XLim, ax(i).YLim, xs, ys)]; %#ok<AGROW>
+end
+write_text(fullfile(folder, [name '.axes']), lines);
+called = f.Name;
+if isempty(called) && ~isempty(ax)
+    t = ax(1).Title.String;
+    if iscell(t)
+        t = strjoin(t, ' ');
+    end
+    called = strtrim(char(t));
+end
+if isempty(called)
+    called = sprintf('Figure %d', double(f.Number));
+end
+write_text(fullfile(folder, [name '.title']), called);
+png = fullfile(folder, [name '.png']);
+movefile(tmp, png);
+end
+
+function write_text(file, text)
+fid = fopen(file, 'w', 'n', 'UTF-8');
+fprintf(fid, '%s', text);
+fclose(fid);
+end
+)M";
+
+}  // namespace
+
+std::string_view matlab_session_helper() { return kBlitSession; }
+
+}  // namespace blit

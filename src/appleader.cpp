@@ -317,6 +317,29 @@ std::vector<Leaf> leader_tree() {
     cmd("dgm", "machine report", "Show the GPU machine's report");
     cmd("dgD", "dump waves", "Dump the GPU's waves");
 
+    group("m", "matlab");
+    cmd("mc", "command window", "Open the MATLAB command window");
+    cmd("ml", "run lines", "Run the lines in MATLAB");
+    cmd("ms", "run section", "Run the MATLAB section");
+    cmd("mS", "run all sections", "Run all the MATLAB sections");
+    cmd("mi", "interrupt", "Interrupt MATLAB");
+    cmd("mR", "restart", "Restart MATLAB");
+    cmd("mw", "workspace", "Show MATLAB's workspace");
+    cmd("mp", "path", "Show MATLAB's path");
+    cmd("ma", "add to path\xE2\x80\xA6", "Add a folder to MATLAB's path\xE2\x80\xA6");
+    cmd("mP", "save path", "Save MATLAB's path in the project's startup.m");
+    cmd("mh", "shadowed functions", "Find the project's functions that shadow MATLAB's");
+    cmd("me", "stop on error", "MATLAB: stop on errors (on or off)");
+    cmd("mW", "stop on warning", "MATLAB: stop on warnings (on or off)");
+    cmd("mn", "stop on NaN/Inf", "MATLAB: stop on NaN or Inf (on or off)");
+    cmd("mr", "release\xE2\x80\xA6", "Choose the project's MATLAB\xE2\x80\xA6");
+    cmd("mx", "export figure\xE2\x80\xA6", "Export the figure\xE2\x80\xA6");
+    cmd("mH", "publish HTML", "Publish the MATLAB script as HTML");
+    cmd("mD", "publish PDF", "Publish the MATLAB script as PDF");
+    cmd("mm", "import .mlx", "Import the live script as a .m");
+    cmd("mt", "system plots\xE2\x80\xA6", "Plot a system's step, Bode and pole-zero\xE2\x80\xA6");
+    cmd("mf", "filter / spectrum\xE2\x80\xA6", "Plot a filter's response or a signal's spectrum\xE2\x80\xA6");
+
     group("h", "hardware");
     cmd("hf", "flash board", "Flash the board");
     cmd("hF", "flash anyway", "Flash anyway");

@@ -72,7 +72,8 @@ def setup(t):
     shutil.copy(os.path.join(t.here, "fake-matlab.sh"), t.path("MATLAB/R2099a/bin/matlab"))
     os.chmod(t.path("MATLAB/R2099a/bin/matlab"), 0o755)
     os.symlink(t.path("MATLAB/R2099a/bin/matlab"), t.path("bin/matlab"))
-    t.env.update({"HOME": t.path("home"), "XDG_DATA_HOME": t.path("data"), "PATH": t.path("bin") + ":/usr/bin:/bin", "FAKE_MATLAB_LOG": t.path("matlab.log")})
+    t.env.update({"HOME": t.path("home"), "XDG_DATA_HOME": t.path("data"), "PATH": t.path("bin") + ":/usr/bin:/bin", "FAKE_MATLAB_LOG": t.path("matlab.log"),
+                  "FAKE_MATLAB_PY": os.path.join(t.here, "fake-matlab-session.py")})
 
 
 def project(t):
@@ -272,7 +273,7 @@ def test_kept_running(t):
     setup(t)
     P = project(t)
     os.makedirs(t.path("none"), exist_ok=True)
-    kept = {"BLIT_MATLAB_SESSION": None, "BLIT_MATLAB_IDLE_MS": "300", "FAKE_MATLAB_START": "1"}
+    kept = {"BLIT_MATLAB_SESSION": None, "BLIT_MATLAB_IDLE_MS": "300", "FAKE_MATLAB_START": "3"}
     def go(script, *files, init=None, n=1):
         e = dict(kept, **({"BLIT_INIT": init} if init else {}))
         out = [re.sub(r"^blit: ", "", l.replace(os.path.realpath(t.dir), "@").replace(t.dir, "@")) for l in t.once(script, *files, size="1400x800", env=e)]

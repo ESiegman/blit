@@ -34,6 +34,22 @@ std::string matlab_root_fresh(const std::string& path_env);
 // Its matlab program ("" with none).
 std::string matlab_program();
 
+// Every MATLAB installed here: the PATH's, then each release in the usual
+// places (/Applications/MATLAB_R*.app and ~/Applications on a Mac;
+// /usr/local/MATLAB/R*, /opt/MATLAB/R*, ~/MATLAB/R* and ~/.local/MATLAB/R*
+// elsewhere), newest first, each once.
+struct MatlabInstall {
+    std::string release;  // "R2025b" (the folder's name says), else "MATLAB"
+    std::string root;     // its folder (matlabroot)
+    bool on_path = false; // the `matlab` on the PATH is this one
+};
+std::vector<MatlabInstall> matlab_installs(const std::string& path_env, const std::string& home);
+// The MATLAB pinned (a project's blit.opt.matlab.release: a release's name,
+// "R2024b", or a MATLAB's folder): matlab_root() is that one from now on,
+// when it is installed; "" unpins. False: it is not installed here.
+bool matlab_pin(const std::string& pin);
+std::string matlab_pinned();
+
 // What a run of blit's gives `matlab -batch`: the statement, and with
 // `figures` blit_figures after it (a function blit writes and puts on
 // MATLABPATH for what it starts: the figures the run left open into the

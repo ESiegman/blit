@@ -2501,6 +2501,7 @@ void App::on_text(const char* text) {
     if (pdf_text(text)) return;   // (a PDF's password, or what to find in it: apppdf.cpp)
     if (debug_console_text(text)) return;  // (the debug console's line: appdebug.cpp)
     if (tcl_text(text)) return;  // (the Tcl console's line: apptcl.cpp)
+    if (matlab_console_text(text)) return;  // (MATLAB's command window's line: appmatlabui.cpp)
     const Editor& ed = pane_->doc->ed;
     const u64 cursor = ed.cursor(), size = ed.buf.size(), rev = ed.revision();
     if (cfg_.modal) {  // text, or commands: Vim knows which
@@ -2594,6 +2595,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (term_key(k)) return;   // a terminal's tab is in front (appterm.cpp)
         if (debug_console_key(k)) return;  // the debug console's (appdebug.cpp)
         if (tcl_key(k)) return;            // the Tcl console's (apptcl.cpp)
+        if (matlab_console_key(k)) return; // MATLAB's command window's (appmatlabui.cpp)
         if (debug_fault_key(k)) return;    // the fault report's (appdebug.cpp)
         if (debug_waves_key(k)) return;    // the GPU's waves' (appdebug.cpp)
         if (gpu_dump_key(k)) return;       // a GPU dump's (appgpu.cpp)

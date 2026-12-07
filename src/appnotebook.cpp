@@ -28,7 +28,10 @@
 #include "fsio.hpp"
 #include "inspect.hpp"
 #include "kernel.hpp"
+#include "base64.hpp"
 #include "kerneltable.hpp"
+#include "matlabsession.hpp"
+#include "matlabui.hpp"
 #include "look.hpp"
 #include "missing.hpp"
 #include "notebook.hpp"
@@ -314,6 +317,7 @@ bool App::nb_run_cell() {
     while (k + 1 < cells.size() && cells[k + 1].head <= line) ++k;
     const CellLines& c = cells[k];
     if (c.code && c.end > c.first) {
+        if (!d.nb) nb_matlab_begin(d);  // (a MATLAB script's sections: run in MATLAB)
         if (d.nb) nb_queue(d, {k});  // (a notebook's: in its kernel)
         else py_send(ed.buf.text(ed.buf.line_start(c.first), ed.line_end(c.end - 1) - ed.buf.line_start(c.first)));
     }
@@ -360,6 +364,9 @@ bool App::nb_cell(CellOp op) {
     Doc& d = *pane_->doc;
     if (d.term || d.read_only || d.loading) return false;
     Editor& ed = d.ed;
+    if (!d.nb && (op == CellOp::kRunStay || op == CellOp::kRunAbove || op == CellOp::kRunBelow || op == CellOp::kRunInsert)) nb_matlab_begin(d);  // (a MATLAB script's sections: in MATLAB)
+    const bool matlab = d.nb ? d.nb->lang == "matlab" : doc_language(d) == "matlab";
+    const std::string head = matlab ? "%%" : "# %%";  // (a new cell's head)
     auto cells_now = [&] { return notebook_cell_lines(ed.buf.text(0, ed.buf.size())); };
     std::vector<CellLines> cells = cells_now();
     if (cells.empty() || (cells.size() == 1 && cells[0].head == cells[0].first)) {
@@ -386,7 +393,7 @@ bool App::nb_cell(CellOp op) {
     // before it is moved or another put above it.)
     auto headed = [&] {
         if (cells[0].head != cells[0].first) return;
-        ed.replace(0, 0, "# %%\n");
+        ed.replace(0, 0, head + "\n");
         cells = cells_now();
     };
     // A cell's text, its head to its last line, ending in a newline.
@@ -454,11 +461,11 @@ bool App::nb_cell(CellOp op) {
             headed();
             if (k + 1 < cells.size()) {
                 const u64 at = start(cells[k + 1].head);
-                ed.replace(at, at, "# %%\n\n\n");
+                ed.replace(at, at, head + "\n\n\n");
                 go(cells[k + 1].head + 1);
             } else {
                 const std::string text = ed.buf.text(0, ed.buf.size());
-                const std::string add = std::string(text.empty() || text.back() == '\n' ? "" : "\n") + (text.ends_with("\n\n") ? "" : "\n") + "# %%\n";
+                const std::string add = std::string(text.empty() || text.back() == '\n' ? "" : "\n") + (text.ends_with("\n\n") ? "" : "\n") + head + "\n";
                 ed.replace(ed.buf.size(), ed.buf.size(), add);
                 ed.replace(ed.buf.size(), ed.buf.size(), "\n");
                 go(ed.buf.line_count() - 2);
@@ -468,7 +475,7 @@ bool App::nb_cell(CellOp op) {
         case CellOp::kInsertAbove: {
             headed();
             const u64 at = start(cells[k].head);
-            ed.replace(at, at, "# %%\n\n\n");
+            ed.replace(at, at, head + "\n\n\n");
             go(cells[k].head + 1);
             break;
         }
@@ -508,7 +515,7 @@ bool App::nb_cell(CellOp op) {
             const std::string kind = kind_of(k);
             const u64 at = ed.cursor();
             if (line < cells[k].first) break;  // (on its head: nothing to split)
-            ed.replace(at, at, std::string("\n\n") + head_of(kind) + "\n" + (kind == "markdown" && at != start(line) ? "# " : ""));
+            ed.replace(at, at, std::string("\n\n") + (matlab ? head.c_str() : head_of(kind)) + "\n" + (kind == "markdown" && at != start(line) ? "# " : ""));
             go(ed.buf.line_of(at) + 3);
             break;
         }
@@ -709,6 +716,7 @@ void App::nb_value_at_cursor(bool picture) {
 // value at the cursor" shows it.
 void App::nb_variables() {
     Doc& d = *pane_->doc;
+    if ((d.nb && d.nb->lang == "matlab") || (!d.nb && doc_language(d) == "matlab")) return matlab_workspace();
     if (!d.nb) return notify("Not a notebook", 1);
     NotebookTab& nb = *d.nb;
     if (!nb.kernel && !nb_start(d)) return;
@@ -842,7 +850,7 @@ bool App::nb_key(const SDL_KeyboardEvent& k) {
         !(k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI | SDL_KMOD_SHIFT)))
         return nb_command_mode();
     if (k.key != SDLK_RETURN && k.key != SDLK_KP_ENTER) return false;
-    if (!pane_->doc->nb || find_open_ || panel_has_keyboard()) return false;
+    if ((!pane_->doc->nb && !nb_matlab_here(*pane_->doc)) || find_open_ || panel_has_keyboard()) return false;
     if (cfg_.modal && vim_.mode() == Vim::kCommand) return false;
     const SDL_Keymod mods = k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI | SDL_KMOD_SHIFT);
     if (mods && !(mods & ~SDL_KMOD_CTRL)) return nb_cell(CellOp::kRunStay);
@@ -905,6 +913,15 @@ bool App::nb_start(Doc& d) {
 void App::nb_next(Doc& d) {
     NotebookTab& nb = *d.nb;
     if (nb.running.key || nb.waiting.empty()) return;
+    if (nb.lang == "matlab") {  // (a MATLAB script's section: in the MATLAB blit keeps running)
+        nb.running = std::move(nb.waiting.front());
+        nb.waiting.pop_front();
+        nb.started = false;
+        nb.outs.clear();
+        nb.clear_next = false;
+        matlab_eval(nb.running.code, [this, doc = d.id, key = nb.running.key](const MatlabSaid& e) { nb_matlab_said(doc, key, e); });
+        return;
+    }
     if (!nb.kernel) {
         // (The project's Python first: the cells wait, said to be busy, until it is known.)
         if (const std::string folder = nb_folder(d, default_workdir()); !py_known(folder)) {
@@ -1076,6 +1093,7 @@ void App::nb_run_all() {
 void App::nb_interrupt() {
     Doc* d = nb_of(*pane_->doc);
     if (!d) return notify("Not a notebook");
+    if (d->nb->lang == "matlab") return matlab_interrupt();
     if (d->nb->kernel && d->nb->running.key) d->nb->kernel->interrupt();
 }
 
@@ -1085,6 +1103,12 @@ void App::nb_restart() {
     Doc* d = nb_of(*pane_->doc);
     if (!d) return notify("Not a notebook");
     NotebookTab& nb = *d->nb;
+    if (nb.lang == "matlab") {  // (MATLAB's: started again; what it was running ends with it)
+        drop_waiting(*d);
+        matlab_restart();
+        nb.count = -1;
+        return;
+    }
     if (nb.kernel) nb.kernel->stop();
     nb.kernel.reset();
     if (nb.running.key) put_running(*d, false);
@@ -1144,6 +1168,14 @@ std::string App::nb_kernel_status(Doc& d, bool* lost) {
     Doc* src = nb_of(d);
     if (!src) return {};
     const NotebookTab& nb = *src->nb;
+    if (nb.lang == "matlab") {
+        const std::string m = matlab_dump();
+        const bool busy = nb.running.key || !nb.waiting.empty();
+        if (m.starts_with("matlab: none")) return busy ? "MATLAB starting\xE2\x80\xA6" : "MATLAB not running";
+        if (m.starts_with("matlab: starting")) return "MATLAB starting\xE2\x80\xA6";
+        if (m.find(" K>>") != std::string::npos) return "MATLAB \xC2\xB7 stopped at K>>";
+        return std::string("MATLAB") + (busy ? " \xC2\xB7 busy" : " \xC2\xB7 idle");
+    }
     if (!nb.lost.empty()) {  // (gone with its connection: red, until a kernel starts again)
         *lost = true;
         return "kernel lost with " + nb.lost;
@@ -1268,6 +1300,101 @@ std::string App::nb_cells_dump() {
         out += "\n";
     }
     return out;
+}
+
+// ---------------------------------------------------------------- MATLAB's sections
+
+// A MATLAB script with %% sections: Ctrl+Return and Shift+Return run them
+// (in the MATLAB blit keeps running, appmatlab.cpp), as a notebook's cells.
+bool App::nb_matlab_here(const Doc& d) {
+    if (d.nb || d.term || d.read_only || d.table || d.md || d.prof) return false;
+    if (doc_language(d) != "matlab" && !d.ed.path.ends_with(".m")) return false;
+    const std::vector<CellLines> lines = notebook_cell_lines(d.ed.buf.text(0, std::min<u64>(d.ed.buf.size(), 8u << 20)));
+    return !lines.empty() && !(lines.size() == 1 && lines[0].head == lines[0].first);
+}
+
+// Its sections made a notebook's cells, run in MATLAB, their outputs (what
+// each printed, its figures as pictures, its error) in the notebook's view
+// beside it and after each section, a line; the file saved as its text.
+bool App::nb_matlab_begin(Doc& d) {
+    if (!nb_matlab_here(d)) return false;
+    auto nb = std::make_shared<NotebookTab>();
+    nb->script = true;
+    nb->lang = "matlab";
+    nb->cells = std::make_shared<const std::vector<NotebookCell>>(notebook_cells(d.ed.buf.text(0, d.ed.buf.size())));
+    d.nb = std::move(nb);
+    Pane* const keep = pane_;
+    md_open();  // (its view beside it, the keyboard staying here)
+    pane_ = keep;
+    return true;
+}
+
+// What MATLAB said of a section it runs: into the model as a kernel's
+// outputs are (Jupyter's JSON): its text as a stream, its error, each
+// figure it drew as a PNG; at its end the next section waiting sent.
+void App::nb_matlab_said(u64 doc, u64 key, const MatlabSaid& e) {
+    Doc* d = find_doc(doc);
+    if (!d || !d->nb || d->nb->running.key != key) return;
+    NotebookTab& nb = *d->nb;
+    std::string out;
+    switch (e.kind) {
+        case MatlabSaid::kBegin:
+            nb.started = true;
+            nb.count = nb.count < 0 ? 1 : nb.count + 1;
+            nb.outs.clear();
+            nb.put_due = true;
+            break;
+        case MatlabSaid::kText:
+            out = "{\"output_type\": \"stream\", \"name\": \"stdout\", \"text\": ";
+            json::quote(out, e.text);
+            out += "}";
+            nb.outs.add(out);
+            nb.put_due = true;
+            break;
+        case MatlabSaid::kError: {
+            const std::string first = e.text.substr(0, e.text.find('\n'));
+            out = "{\"output_type\": \"error\", \"ename\": \"MATLAB\", \"evalue\": ";
+            json::quote(out, first);
+            out += ", \"traceback\": [";
+            bool any = false;
+            for (size_t at = 0; at <= e.text.size();) {
+                size_t nl = e.text.find('\n', at);
+                if (nl == std::string::npos) nl = e.text.size();
+                if (any) out += ", ";
+                json::quote(out, e.text.substr(at, nl - at));
+                any = true;
+                at = nl + 1;
+            }
+            out += "]}";
+            nb.outs.add(out);
+            nb.put_due = true;
+            break;
+        }
+        case MatlabSaid::kFigure: {
+            std::string png, title;
+            if (!fs_read(e.text, &png, 64u << 20)) break;
+            fs_read(e.text.substr(0, e.text.size() - 4) + ".title", &title);
+            out = "{\"output_type\": \"display_data\", \"data\": {\"image/png\": ";
+            json::quote(out, to_base64(png));
+            out += ", \"text/plain\": ";
+            json::quote(out, title.empty() ? std::string("<Figure>") : "<Figure: " + title + ">");
+            out += "}, \"metadata\": {}}";
+            nb.outs.add(out);
+            nb.put_due = true;
+            break;
+        }
+        case MatlabSaid::kEnd:
+            if (e.status == 130) nb.outs.add(R"J({"output_type": "error", "ename": "MATLAB", "evalue": "Interrupted", "traceback": ["Interrupted (Ctrl+C)"]})J");
+            put_running(*d, false);
+            nb.running = {};
+            if (e.status != 0) drop_waiting(*d);  // (as Jupyter: after an error, nothing more)
+            if (matlabui_) matlabui_->vars_due = true;
+            nb_next(*d);
+            break;
+        case MatlabSaid::kPrompt: break;
+    }
+    if (nb.put_due && nb.running.key && now_ns() >= nb.put_ns + kPutNs) put_running(*d, true, true);
+    dirty_ = true;
 }
 
 }  // namespace blit
