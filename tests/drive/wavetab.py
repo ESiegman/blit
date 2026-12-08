@@ -785,7 +785,7 @@ def test_live(t):
     lines = run(
         t,
         "1600x900",
-        "%s;frame;waveframes:300;waveframes:500;lua:os.execute('sh %s %s %s/grow.vcd %s &');waveframes:2500;waveuntil:%s;waveframes:1000;wavedump" % (watched(W), writer, rest, W, written, written),
+        "%s;frame;waveframes:300;waveframes:500;lua:os.execute('sh %s %s %s/grow.vcd %s >/dev/null 2>&1 &');waveframes:2500;waveuntil:%s;waveframes:1000;wavedump" % (watched(W), writer, rest, W, written, written),
         W + "/grow.vcd",
     )
 

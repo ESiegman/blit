@@ -396,6 +396,12 @@ void App::matlab_tick() {
                 m.pid = std::atol(pid.c_str());
                 m.ready_ns = now;
                 dirty_ = true;
+                // (The command window's first line no longer says it is starting.)
+                for (MatlabUi::Said& l : m.lines)
+                    if (l.style == 4 && l.text.ends_with(MatlabUi::kStartingNote)) {
+                        l.text.resize(l.text.size() - MatlabUi::kStartingNote.size());
+                        break;
+                    }
                 matlab_console_state();
             }
         }

@@ -326,6 +326,11 @@ def test_command_window(t):
         "matlab: ready (blit's)"])
     got = session(t, "workdir:%s;frame;command:Open the MATLAB command window;key:Up;frame;matlabconsole;key:Up;key:Up;frame;matlabconsole" % P, P + "/main.m")
     t.check("the next blit: the lines typed before, the last first", [l.split(" | ")[-1] for l in got[-2:]], ["> plx = 2", "> error('bad')"])
+    # (Opened while MATLAB starts, the first line says so, until it is ready.)
+    out = t.once("workdir:%s;frame;command:Open the MATLAB command window;frame;matlabconsole;matlabwait;matlabcmd:y = 2;matlabanswered;frame;matlabconsole" % P, P + "/main.m", size="1400x800", env=dict(SESSION))
+    heads = [l.split(" | ")[1].replace(t.dir, "@") for l in out if l.startswith(">")][-2:]
+    t.check("the first line: starting, then not once it is ready", heads, [
+        "~MATLAB R2099a, in @/MATLAB/R2099a (starting: what is typed runs once it is ready)", "~MATLAB R2099a, in @/MATLAB/R2099a"])
 
 
 def test_sections_in_place(t):
