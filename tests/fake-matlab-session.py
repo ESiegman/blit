@@ -1,5 +1,5 @@
 """A stand-in for MATLAB kept at its prompt (tests/fake-matlab.sh runs it for
-`matlab -nodesktop -nosplash -r "blit_session('FOLDER', OWNER)"`, as blit's
+`matlab -nodesktop -nosplash -r "blit_session('start', 'FOLDER', OWNER)"`, as blit's
 session and its debug adapter start MATLAB): no MATLAB runs. It writes
 FOLDER/ready (its pid) after FAKE_MATLAB_START seconds, then reads lines at
 its prompt (">> ", "K>> " when stopped in its debugger) as MATLAB would:
@@ -1416,7 +1416,7 @@ def main():
     signal.signal(signal.SIGINT, signal.default_int_handler)
     statement = sys.argv[1]
     SH = sys.argv[2]
-    m = re.match(r"blit_session\('(.*)', *(\d+)\)", statement)
+    m = re.match(r"blit_session\('start', '(.*)', *(\d+)\)", statement)  # (as MATLAB's blit_session.m reads it: a verb's ('done', 0) is not a start)
     folder = m.group(1).replace("''", "'")
     time.sleep(float(os.environ.get("FAKE_MATLAB_START", "0") or 0))
     with open(os.path.join(folder, "ready.part"), "w") as f:

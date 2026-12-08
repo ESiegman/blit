@@ -435,7 +435,7 @@ void App::matlab_tick() {
     JobSpec spec;
     // (At its prompt, its input the FIFO; what it writes as errors among what it prints, in order.)
     spec.argv = {"/bin/sh", "-c", "exec \"$0\" -nodesktop -nosplash -r \"$1\" <\"$2\" 2>&1", program,
-                 "blit_session(" + matlab_quote(m.dir) + ", " + std::to_string(::getpid()) + ")", fifo};
+                 "blit_session('start', " + matlab_quote(m.dir) + ", " + std::to_string(::getpid()) + ")", fifo};
     spec.cwd = m.dir;
     spec.stream_out = spec.stream_err = true;
     spec.sink = [shared = m.shared](JobEvent&& e) {

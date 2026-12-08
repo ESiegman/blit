@@ -123,7 +123,10 @@ void App::matlab_console() {
             u.lines.push_back({"No MATLAB on this machine (blit looks on the PATH, in /Applications, /usr/local/MATLAB, /opt/MATLAB and ~/MATLAB)", 2, {}});
         } else {
             const std::string root = program.substr(0, program.size() - 11);
-            u.lines.push_back({"MATLAB " + root.substr(root.find_last_of('/') + 1) + ", in " + root + (u.ready ? "" : " (starting: what is typed runs once it is ready)"), 4, {}});
+            std::string name = root.substr(root.find_last_of('/') + 1);  // ("MATLAB_R2026b.app" on a Mac: R2026b)
+            if (name.starts_with("MATLAB_")) name.erase(0, 7);
+            if (name.ends_with(".app")) name.resize(name.size() - 4);
+            u.lines.push_back({"MATLAB " + name + ", in " + root + (u.ready ? "" : " (starting: what is typed runs once it is ready)"), 4, {}});
         }
     }
     d->title = "MATLAB";

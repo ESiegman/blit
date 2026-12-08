@@ -325,7 +325,7 @@ bool Adapter::start(const json::Value& args, std::string* why) {
     posix_spawn_file_actions_adddup2(&fa, out[1], 2);
     posix_spawn_file_actions_addclose(&fa, in[1]);
     posix_spawn_file_actions_addclose(&fa, out[0]);
-    const std::string session = "blit_session(" + matlab_quote(dir_) + ", " + std::to_string(::getpid()) + ")";
+    const std::string session = "blit_session('start', " + matlab_quote(dir_) + ", " + std::to_string(::getpid()) + ")";
     std::string sh = "cd \"$2\" && exec \"$0\" -nodesktop -nosplash -r \"$1\"";
     std::vector<std::string> argv = {"/bin/sh", "-c", sh, program, session, cwd};
     std::vector<char*> av;

@@ -318,8 +318,8 @@ constexpr const char* kBlitSession = R"M(function out = blit_session(varargin)
 %BLIT_SESSION blit's MATLAB, kept at its prompt for runs and blit's console (written by blit).
 out = '';
 s = getappdata(groot, 'blit_session');  % (where clear all does not reach)
-if nargin == 2 && isnumeric(varargin{2})
-    s = struct('folder', varargin{1}, 'owner', varargin{2}, 'home', pwd, 'path', path, 'warnings', warning, 'run', '', 'id', '', 'marks', {{}});
+if nargin == 3 && strcmp(varargin{1}, 'start')  % (blit_session('start', FOLDER, OWNER): not a verb's ('done', 0) taken for it)
+    s = struct('folder', varargin{2}, 'owner', varargin{3}, 'home', pwd, 'path', path, 'warnings', warning, 'run', '', 'id', '', 'marks', {{}});
     set(groot, 'DefaultFigureVisible', 'off');
     setappdata(groot, 'blit_session', s);
     part = fullfile(s.folder, 'ready.part');
