@@ -6,7 +6,7 @@
 #   docker run --rm -v "$PWD:/src" -w /src blit-ci .github/ci/linux.sh test 1 4
 #
 # Ubuntu 26.04 for the libraries and the tools the suites drive (Arm's GNU
-# toolchain, QEMU, gdb-multiarch, Icarus, Verilator, Yosys, poppler), with
+# toolchain, QEMU, gdb-multiarch, Icarus, Verilator, Yosys, poppler, C-Vise), with
 # GCC 16 from the GCC project's own image: Ubuntu's g++-16 is a snapshot
 # from before the release, without all of C++26's library that blit uses.
 # Mesa's lavapipe is the Vulkan device (no GPU on CI): what --software
@@ -25,7 +25,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       gdb gdb-multiarch gcc-arm-none-eabi libnewlib-arm-none-eabi binutils-arm-none-eabi \
       gcc-riscv64-unknown-elf qemu-system-arm qemu-system-misc qemu-utils \
       iverilog verilator yosys tcl \
-      clang lld llvm lldb libclang-rt-dev zsh poppler-utils \
+      clang lld llvm lldb libclang-rt-dev zsh poppler-utils cvise \
     && rm -rf /var/lib/apt/lists/* \
     && sed -i 's/^# *en_US.UTF-8/en_US.UTF-8/' /etc/locale.gen && locale-gen
 # cocotb, for the Tests tab's cocotb runner (tests/drive/testing.py's
@@ -36,6 +36,14 @@ COPY --from=gcc /usr/local/ /usr/local/
 # in: /usr/local/lib64 is not where Ubuntu's loader looks.)
 RUN echo /usr/local/lib64 > /etc/ld.so.conf.d/gcc-16.conf && ldconfig \
     && g++ --version | head -1 && test "$(command -v g++)" = /usr/local/bin/g++
+# sv-bugpoint, for "Reduce this failure" on SystemVerilog (tests/drive/locate.py's
+# test_reduce_with_sv_bugpoint; C-Vise, its C test, is Ubuntu's): not
+# packaged, so built at a fixed commit, Slang with it.
+ARG SV_BUGPOINT=1712fd15b5b90ced6988e2ae76d21339d32a1239
+RUN mkdir /tmp/svb && cd /tmp/svb && git init -q && git remote add origin https://github.com/antmicro/sv-bugpoint \
+    && git fetch -q --depth 1 origin "$SV_BUGPOINT" && git checkout -q FETCH_HEAD \
+    && cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release >/dev/null && cmake --build build --target sv-bugpoint \
+    && install -m 755 build/sv-bugpoint /usr/local/bin/ && cd / && rm -rf /tmp/svb && sv-bugpoint --help | head -1
 # (Git asks who is committing, and refuses a folder another user owns: the
 # checkout is the runner's, mounted.)
 RUN git config --system user.name blit-ci && git config --system user.email ci@blit.invalid \

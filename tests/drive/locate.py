@@ -210,3 +210,36 @@ def test_reduce_with_cvise(t):
     with open(f) as r:
         t.check("the file put back as it was", r.read() == BAD_C, True)
     t.check("what it said", re.sub(r"\d+ lines to \d+", "N lines to M", said(out)), "blit: Reduced from N lines to M: bad.c.reduced (the file itself is as it was)")
+
+
+BAD_SV = """module top(input logic a, output logic y);
+  logic b, c, d;
+  assign b = a;
+  assign c = b;
+  assign d = c;
+  assign y = d & nope;
+endmodule
+
+module other(input logic x, output logic z);
+  assign z = ~x;
+endmodule
+"""
+
+
+def test_reduce_with_sv_bugpoint(t):
+    # A SystemVerilog file, where sv-bugpoint is installed: it reduces with
+    # it (not the lines), the file is put back.
+    setup(t)
+    if not shutil.which("sv-bugpoint") or not shutil.which("iverilog"):
+        t.skip("no sv-bugpoint or Icarus on %s" % t.machine)
+    f = t.write("svb/bad.sv", BAD_SV)
+    P = t.path("svb")
+    out = t.once("workdir:%s;frame;command:Reduce this failure…;frame;text:iverilog -g2012 -o /dev/null bad.sv;key:Return;frame;text:nope;key:Return;buildwait;frame" % P, f, timeout=300)
+    with open(P + "/bad.sv.reduced") as r:
+        left = r.read()
+    t.check("what is left: the name it cannot find, the other module gone", ("nope" in left, "module other" in left, len(left) < len(BAD_SV) // 2), (True, False, True))
+    with open(f) as r:
+        t.check("the file put back as it was", r.read() == BAD_SV, True)
+    t.check("what it said", re.sub(r"\d+ lines to \d+", "N lines to M", said(out)), "blit: Reduced from N lines to M: bad.sv.reduced (the file itself is as it was)")
+    out = t.once("workdir:%s;frame;command:Reduce this failure…;frame;text:iverilog -g2012 -o /dev/null bad.sv;key:Return;frame;text:no such words;key:Return;buildwait;frame" % P, f, timeout=60)
+    t.check("not failing that way: nothing reduced", said(out), "blit: Nothing was reduced: its terminal says why")

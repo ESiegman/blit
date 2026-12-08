@@ -2420,8 +2420,9 @@ void App::test_reduce() {
                 run += "if command -v cvise >/dev/null 2>&1; then echo 'blit: reducing with C-Vise'; (" + guard + "cp " + f + " " + work + "/ && cd " + work + " && sh " + sh_word(interesting) +
                        " && cvise --n 1 " + sh_word(copied) + " " + sh_word(leaf_of(path)) + " && cp " + sh_word(leaf_of(path)) + " " + out + ") || echo 'blit: the file as it is does not fail that way: nothing to reduce'; else " + py + "; fi";
             else if (sv)
-                run += "if command -v sv-bugpoint >/dev/null 2>&1; then echo 'blit: reducing with sv-bugpoint'; (" + guard + "sv-bugpoint " + work + " " + sh_word(copied) + " " + f + " && cp " + work +
-                       "/sv-bugpoint-minimized.sv " + out + "); else " + py + "; fi";
+                // (Its check script named from where it runs: it is started as ./NAME.)
+                run += "if command -v sv-bugpoint >/dev/null 2>&1; then echo 'blit: reducing with sv-bugpoint'; (" + guard + "sh " + sh_word(interesting) + " && cd " + sh_word(dir) + " && sv-bugpoint --force " + work + " candidate.sh " + f + " && cp " + work + "/minimized/" +
+                       sh_word(leaf_of(path)) + " " + out + ") || echo 'blit: the file as it is does not fail that way: nothing to reduce'; else " + py + "; fi";
             else
                 run += py;
             const u64 doc = build_command(root, run, "Reduce " + leaf_of(path));
