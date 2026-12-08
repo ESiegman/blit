@@ -392,12 +392,29 @@ def test_add_from_the_source(t):
 
 
 def test_drivers_and_loads(t):
+    # Through the design (hdl.drivers = "design", yosys elaborating it): the
+    # signal's own module's lines, and from the rest of the design what drives
+    # it (the counter's flip-flops, through its port q), the names its bits
+    # have elsewhere, and the design's ports that read it.
     p = waves(t)
-    got = wrun(t, p, "key:cmd+alt+Left;vim:7G0f[h;command:Show the drivers and loads of the signal at the cursor;frame;finddump;key:Return;frame;statusdump")
-    t.check("n in top: driven by the counter's output q, read by the assign", "pick [] 2 : >drives  6: counter #(.W(4)) u_cnt (.clk(clk), .rst(rst), .en(go), .q(n)); reads   7: assign odd = n[0];" in got, True)
+    got = wrun(t, p, "key:cmd+alt+Left;vim:7G0f[h;command:Show the drivers and loads of the signal at the cursor;settle;frame;finddump;key:Return;frame;statusdump")
+    pick = [l for l in got.split(" ;; ") if l.startswith("pick")]
+    pick = pick[0] if pick else got
+    t.check("n in top: its own lines first, the driver of .q(n) and the assign that reads it", pick.startswith("pick [] 9 : >drives  6: counter #(.W(4)) u_cnt (.clk(clk), .rst(rst), .en(go), .q(n)); drives  top.u_cnt  top.sv:2: always_ff @(posedge clk)"), True)
+    t.check("(through the design: wired to the counter's q and to odd's bit, read by the assign and the design's output)",
+            ["wired   top.odd n[0]  top.sv:5:" in pick, "wired   top.u_cnt.q  top.sv:1:" in pick, "reads   7: assign odd = n[0];" in pick, "reads   top (output n of the design)  top.sv:5:" in pick], [True] * 4)
     t.check("Enter: to the driver, n in .q(n)", "Ln 6, Col 63" in got.split(" ;; ")[-1], True)
-    got = wrun(t, p, "key:j;key:j;key:j;key:g;key:shift+D;frame;finddump")
-    t.check("gD on top.n in the waves: the same", got.endswith("pick [] 2 : >drives  6: counter #(.W(4)) u_cnt (.clk(clk), .rst(rst), .en(go), .q(n)); reads   7: assign odd = n[0];"), True)
+    got = wrun(t, p, "key:j;key:j;key:j;key:g;key:shift+D;settle;frame;finddump")
+    t.check("gD on top.n in the waves: the same", got.split(" ;; ")[-1] == pick, True)
+    # From inside the counter: q is n in top, and odd's bit.
+    got = wrun(t, p, "key:cmd+alt+Left;vim:2G0fqfq;command:Show the drivers and loads of the signal at the cursor;settle;frame;finddump")
+    pick = [l for l in got.split(" ;; ") if l.startswith("pick")]
+    pick = pick[0] if pick else got
+    t.check("q in the counter: its always_ff, and the names its bits have in top", (pick.startswith("pick ") and "drives  2: always_ff" in pick, "wired   top.n  top.sv:5:" in pick, "wired   top.odd q[0]  top.sv:5:" in pick), (True, True, True))
+    # hdl.drivers = "text": the lines of its own module alone, at once.
+    t.init(INIT + 'blit.opt.hdl.drivers = "text"\n')
+    got = wrun(t, p, "key:cmd+alt+Left;vim:7G0f[h;command:Show the drivers and loads of the signal at the cursor;frame;finddump")
+    t.check("hdl.drivers = \"text\": driven by the counter's output q, read by the assign", "pick [] 2 : >drives  6: counter #(.W(4)) u_cnt (.clk(clk), .rst(rst), .en(go), .q(n)); reads   7: assign odd = n[0];" in got, True)
 
 
 def test_schematic_to_the_waves(t):
@@ -484,7 +501,7 @@ def test_another_machines_design(t):
     t.check("the hierarchy, from the list there", got.split(" ;; ")[-1], "pick [] 2 : >\u25be top     u_cnt : counter #(.W(4))")
     t.check("said while it is read", "blit: Reading the design on box\u2026" in got, True)
     got = far("vim:7G0f[h;command:Show the drivers and loads of the signal at the cursor;settle;frame;finddump;key:Return;frame;statusdump")
-    t.check("drivers and loads of n there", "pick [] 2 : >drives  6: counter #(.W(4)) u_cnt (.clk(clk), .rst(rst), .en(go), .q(n)); reads   7: assign odd = n[0];" in got, True)
+    t.check("drivers and loads of n there, through the design as yosys there elaborates it", ("pick [] 9 : >drives  6: counter #(.W(4)) u_cnt (.clk(clk), .rst(rst), .en(go), .q(n)); drives  top.u_cnt  top.sv:2: always_ff" in got, "wired   top.u_cnt.q  top.sv:1:" in got), (True, True))
     t.check("Enter: there, at the driver", "box top.sv" in got.split(" ;; ")[-1] and "Ln 6, Col 63" in got.split(" ;; ")[-1], True)
     got = far("key:cmd+\\;open:%s/sim.vcd;frame;wavewait;remotewait;wavewait;key:j;key:n;key:cmd+alt+Left;settle;frame;frame;hdlvalues" % p)
     t.check("its dump's values after its lines", got.split(" ;; ")[-1].endswith("7: odd = 0, n = 0"), True)
@@ -520,7 +537,7 @@ def test_drivers_in_a_state_machine(t):
     t.write("u/files.f", "uart_rx.sv\n")
     t.init(INIT)
     p = t.path("u")
-    got = run(t, "workdir:%s;vim:3G0f,b;command:Show the drivers and loads of the signal at the cursor;frame;finddump;key:Escape;vim:3G$b;command:Show the drivers and loads of the signal at the cursor;frame;finddump" % p, p + "/uart_rx.sv", cwd=p)
+    got = run(t, "workdir:%s;vim:3G0f,b;command:Show the drivers and loads of the signal at the cursor;settle;frame;finddump;key:Escape;vim:3G$b;command:Show the drivers and loads of the signal at the cursor;settle;frame;finddump" % p, p + "/uart_rx.sv", cwd=p)
     picks = [l for l in got.split(" ;; ") if l.startswith("pick")]
     t.check("state: driven where it is assigned with <= at a statement's start, read in a case, an if, an assign (== and a right-hand side)", picks[0],
             "pick [] 6 : >drives  7: if (rst) state <= IDLE; drives  8: else state <= next; reads   11: next = state; reads   12: case (state) reads   20: if (state == BITS) begin reads   26: assign valid = state == STOP;")

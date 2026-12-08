@@ -10372,11 +10372,27 @@ on show, else the first open):
   several instances of the module, a list asks which. A schematic's `g w`
   does the same for its chosen port's net, or a cell's output net.
 - **Show the drivers and loads of the signal at the cursor**, and `gD` on
-  a signal in a wave tab, list each line of its module that names it:
-  first the lines that drive it (`q <=`, `q =`, `assign q`, a part of it,
-  an instance's output wired to it), then those that read it. Enter goes
-  to the line. A type's name (`state_t`) or an enum's value (`IDLE`) is
-  said to be one, not taken for a signal.
+  a signal in a wave tab, follow the signal through the elaborated
+  design. yosys reads the design's sources (through slang, where the
+  yosys there has `read_slang`; else its own reader), elaborates and
+  flattens it, and the list has, for each instance of the signal's
+  module:
+  - its own module's lines that drive it (`q <=`, `q =`, `assign q`, a
+    part of it, an instance's output wired to it);
+  - what drives it from elsewhere in the design, through ports however
+    deep (`drives  top.u_cnt  counter.sv:2: always_ff …`);
+  - the names its bits have in other instances (`wired   top.u_cnt.q`,
+    `wired   top.odd n[0]` for a part of it);
+  - its module's lines that read it, then what reads it elsewhere, the
+    design's own outputs among them.
+
+  It comes in a moment, once yosys has run (on the design's machine, for
+  another machine's). Enter goes to the line. Where yosys is not
+  installed, cannot read the design, or the signal is not in what it
+  made (an instance never made, optimised away), the list has the
+  module's own lines, and says why. `blit.opt.hdl.drivers = "text"` asks
+  for the module's own lines alone, at once. A type's name (`state_t`)
+  or an enum's value (`IDLE`) is said to be one, not taken for a signal.
 - After each line on show of a module's source, the values at the wave
   cursor of the signals the line names, muted (`odd = 1, n = 1`), for
   the instance the row chosen in the waves is of (else the module's first
@@ -10449,7 +10465,7 @@ under the scope's name, a signal seen under another name (an alias, as
 | Choose rows / group them | `V`, then `j` `k`; `g` `G` makes a group of their signals (or of the row) |
 | Remove the row / undo a change to the rows | `d` `d` / `u` |
 | Copy the signal's path / its value at the cursor | `y` `y` / `y` `v` |
-| The signal's declaration / its drivers and loads in the source | `g` `d` / `g` `D` (the path map, under Schematics) |
+| The signal's declaration / its drivers and loads through the design | `g` `d` / `g` `D` (the path map, under Schematics) |
 | The cursor | a click on the waves (which chooses its row too); drag to move it |
 | Zoom to a stretch | drag along the ruler |
 

@@ -260,6 +260,7 @@ struct Config {
     std::string fpga_warm_build = "auto";  // a Vivado build in the Tcl console's warm session: "auto" (when one is running), "always" (one started), "never"
     std::string hdl_filelist;        // the design's file list, by name or path in the working folder ("": files.f, rtl.f, ... found there)
     std::string hdl_lint = "auto";   // the lint run on a saved Verilog source: "auto" (Verilator, else verible), "verilator", "verible", "none"
+    std::string hdl_drivers = "design";  // gD's drivers and loads: "design" through the elaborated design (yosys), "text" the lines of its module that name it
     bool hdl_checks = true;          // blit's own checks of always blocks (latches, = and <= in the wrong kind)
     std::string hdl_simulator = "auto";  // what runs a testbench from its gutter mark: "auto" (Icarus, else Verilator, else xsim), "icarus", "verilator", "xsim"
     std::string gpu_arch;            // the GPU architecture the ISA tab compiles for ("gfx942"; "": the compile command's first, else the machine's own)

@@ -233,7 +233,7 @@ void App::hdl_wave_add_here() {
 // A signal's drivers and loads in its module's source: each line that names
 // it, a driver where it is assigned (`name <=`, `name =`, `assign name`, a
 // part of it too) or an instance's output is wired to it, a load where else.
-void App::hdl_drivers(const std::string& module, const std::string& name) {
+void App::hdl_drivers_text(const std::string& module, const std::string& name, const std::string& note, const std::vector<HdlDriverRow>* more) {
     const std::shared_ptr<const HdlIndex> ix = hdl_index_now();
     const auto mit = ix ? ix->modules.find(module) : decltype(ix->modules.end()){};
     if (!ix || mit == ix->modules.end()) return notify("No module " + module + " in the sources", 1);
@@ -331,13 +331,23 @@ void App::hdl_drivers(const std::string& module, const std::string& name) {
             break;  // (a line once)
         }
     }
-    if (rows.empty()) return notify("Nothing in " + module + " names " + name, 1);
+    if (rows.empty() && (!more || more->empty())) return notify("Nothing in " + module + " names " + name, 1);
     std::ranges::stable_sort(rows, [](const Row& a, const Row& b) { return a.driver > b.driver; });
+    // (Its own lines, each kind first; through the design, the rest of the design's after them.)
+    std::vector<HdlDriverRow> all;
+    for (const u8 kind : {u8{0}, u8{1}, u8{2}}) {
+        for (const Row& r : rows)
+            if ((r.driver ? 0 : 2) == kind) all.push_back({kind, std::string(r.driver ? "drives  " : "reads   ") + std::to_string(r.line) + ": " + r.text, m.at.file, r.line, r.col});
+        if (more)
+            for (const HdlDriverRow& r : *more)
+                if (r.kind == kind) all.push_back(r);
+    }
     std::vector<std::string> items;
-    for (const Row& r : rows) items.push_back(std::string(r.driver ? "drives  " : "reads   ") + std::to_string(r.line) + ": " + r.text);
-    const std::string file = m.at.file;
-    find_choose_item(name + " in " + module + ": drivers and loads", std::move(items), [this, rows, file](int i) {
-        if (i >= 0 && static_cast<size_t>(i) < rows.size()) go_to_place(file, rows[static_cast<size_t>(i)].line, rows[static_cast<size_t>(i)].col);
+    for (const HdlDriverRow& r : all) items.push_back(r.item);
+    if (!note.empty()) notify(note, 1);
+    find_choose_item(name + " in " + module + ": drivers and loads" + (more ? " through the design" : ""), std::move(items), [this, all](int i) {
+        if (i >= 0 && static_cast<size_t>(i) < all.size() && !all[static_cast<size_t>(i)].file.empty())
+            go_to_place(all[static_cast<size_t>(i)].file, all[static_cast<size_t>(i)].line, std::max<u32>(1, all[static_cast<size_t>(i)].col));
     });
 }
 

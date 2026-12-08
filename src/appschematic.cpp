@@ -104,6 +104,45 @@ std::string module_of_text(const std::string& text) {
 
 }  // namespace
 
+// The design's sources, as yosys is to read them: the project's file list,
+// else another machine's sources as read there, else the file in front's
+// folder's; its top the list's, else the module of the file in front that
+// nothing instantiates, else that file's first. False (and said) if none.
+bool App::hdl_sources(HdlSources* out) {
+    std::string list;
+    const std::shared_ptr<const FileList> fl = hdl_project_list(&list);
+    const std::string here = full_path(pane_->doc->ed.path);
+    out->listed = fl && !fl->files.empty();
+    const std::string* proot = panel_root();
+    if (fl && !fl->files.empty()) {
+        out->root = list.substr(0, list.rfind('/'));
+        out->files = fl->files, out->incdirs = fl->incdirs, out->defines = fl->defines, out->top = fl->top;
+    } else if (is_remote(here) || (proot && is_remote(*proot))) {  // (another machine's, with no list: the sources read there)
+        out->files = hdl_far_files();
+        out->root = is_remote(here) ? here.substr(0, here.rfind('/')) : *proot;
+        if (out->files.empty()) return notify("No Verilog or SystemVerilog files in " + out->root + ", and no file list (files.f) in the working folder", 1), false;
+    } else {
+        const std::string dir = here.empty() ? (panel_root() ? *panel_root() : default_workdir()) : here.substr(0, here.rfind('/'));
+        out->root = dir;
+        for (const FsEntry& e : fs_list(dir))
+            if (!e.dir && (e.name.ends_with(".sv") || e.name.ends_with(".v"))) out->files.push_back(dir + "/" + e.name);
+        if (out->files.empty()) return notify("No Verilog or SystemVerilog files in " + dir + ", and no file list (files.f) in the working folder", 1), false;
+    }
+    // (the top: the list's, else the module of the file in front that no
+    // other module instantiates, else the file's first module)
+    if (out->top.empty() && (here.ends_with(".sv") || here.ends_with(".v")) && std::ranges::find(out->files, here) != out->files.end()) {
+        const std::string text = pane_->doc->ed.buf.text(0, std::min<u64>(pane_->doc->ed.buf.size(), 1u << 20));
+        if (const std::shared_ptr<const HdlIndex> ix = hdl_index_now())
+            for (const std::string& t : ix->tops)
+                if (const auto it = ix->modules.find(t); it != ix->modules.end() && it->second.at.file == here) {
+                    out->top = t;
+                    break;
+                }
+        if (out->top.empty()) out->top = module_of_text(text);
+    }
+    return true;
+}
+
 void App::schematic_open(bool fsm, std::string cone, std::string module, std::string name) {
     if (!schui_) schui_ = std::make_shared<SchUi>();
     // The sources: the project's file list, else this file's folder's.
@@ -111,36 +150,9 @@ void App::schematic_open(bool fsm, std::string cone, std::string module, std::st
     auto v = std::make_shared<SchView>();
     v->cone_at = std::move(cone);
     v->choose_module = std::move(module), v->choose_name = std::move(name);
-    std::string list;
-    const std::shared_ptr<const FileList> fl = hdl_project_list(&list);
-    const std::string here = full_path(pane_->doc->ed.path);
-    const std::string* proot = panel_root();
-    if (fl && !fl->files.empty()) {
-        v->root = list.substr(0, list.rfind('/'));
-        v->files = fl->files, v->incdirs = fl->incdirs, v->defines = fl->defines, v->top = fl->top;
-    } else if (is_remote(here) || (proot && is_remote(*proot))) {  // (another machine's, with no list: the sources read there)
-        v->files = hdl_far_files();
-        v->root = is_remote(here) ? here.substr(0, here.rfind('/')) : *proot;
-        if (v->files.empty()) return notify("No Verilog or SystemVerilog files in " + v->root + ", and no file list (files.f) in the working folder", 1);
-    } else {
-        const std::string dir = here.empty() ? (panel_root() ? *panel_root() : default_workdir()) : here.substr(0, here.rfind('/'));
-        v->root = dir;
-        for (const FsEntry& e : fs_list(dir))
-            if (!e.dir && (e.name.ends_with(".sv") || e.name.ends_with(".v"))) v->files.push_back(dir + "/" + e.name);
-        if (v->files.empty()) return notify("No Verilog or SystemVerilog files in " + dir + ", and no file list (files.f) in the working folder", 1);
-    }
-    // (the top: the list's, else the module of the file in front that no
-    // other module instantiates, else the file's first module)
-    if (v->top.empty() && (here.ends_with(".sv") || here.ends_with(".v")) && std::ranges::find(v->files, here) != v->files.end()) {
-        const std::string text = pane_->doc->ed.buf.text(0, std::min<u64>(pane_->doc->ed.buf.size(), 1u << 20));
-        if (const std::shared_ptr<const HdlIndex> ix = hdl_index_now())
-            for (const std::string& t : ix->tops)
-                if (const auto it = ix->modules.find(t); it != ix->modules.end() && it->second.at.file == here) {
-                    v->top = t;
-                    break;
-                }
-        if (v->top.empty()) v->top = module_of_text(text);
-    }
+    HdlSources src;
+    if (!hdl_sources(&src)) return;
+    v->root = std::move(src.root), v->files = std::move(src.files), v->incdirs = std::move(src.incdirs), v->defines = std::move(src.defines), v->top = std::move(src.top);
     v->message = "Making the netlist with yosys\xE2\x80\xA6";
     v->making = true;
     v->fsm_mode = fsm;

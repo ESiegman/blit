@@ -70,6 +70,22 @@ bool is_file_list_path(std::string_view path);  // a Verilog file list (.f, veri
 // The Markdown preview's inks for a theme (appmarkdown.cpp).
 void md_ink_colours(const ThemeColors& tc, const float* bg, float (*ink)[3]);
 
+// A row of a signal's drivers and loads from beyond its module's own lines
+// (App::hdl_drivers_text's `more`): 0 drives, 1 wired, 2 reads.
+struct HdlDriverRow {
+    u8 kind = 0;
+    std::string item, file;
+    u32 line = 0, col = 0;
+};
+
+// The design's sources, as yosys reads them (App::hdl_sources).
+struct HdlSources {
+    std::string root;  // where yosys runs, and the sources' paths are from
+    std::vector<std::string> files, incdirs, defines;
+    std::string top;   // (empty: the one yosys finds)
+    bool listed = false;  // (from the project's file list)
+};
+
 struct Options {
     const char* file = nullptr;
     std::vector<OpenAsk> more;     // the other files named after it (instance.hpp)
@@ -690,7 +706,12 @@ private:
     void wave_add_var(struct WaveView& v, u32 var);  // (appwave.cpp)
     void hdl_wave_add_here();
     bool hdl_name_here(std::string* module, std::string* name, bool instances = false);  // (instances: an instance's name too)
-    void hdl_drivers(const std::string& module, const std::string& name);
+    void hdl_drivers(const std::string& module, const std::string& name);       // through the design (apphdlnet.cpp), else as hdl_drivers_text
+    // The lines of its module that name it; with `more` (through the design): those rows too, among them.
+    void hdl_drivers_text(const std::string& module, const std::string& name, const std::string& note = {}, const std::vector<HdlDriverRow>* more = nullptr);
+    void hdl_net_done();  // (yosys's netlist for hdl_drivers come)
+    bool hdl_net_busy() const;
+    bool hdl_sources(HdlSources* out);
     void hdl_drivers_here();
     void hdl_drivers_path(const std::string& path);
     void hdl_wave_marks(FrameDesc& fd);
@@ -718,6 +739,7 @@ private:
     std::shared_ptr<ImageView> picture_compare_view(const std::string& a, const std::string& b, const std::string& name_a, const std::string& name_b);  // (ImageTabs::open_compare)  // a picture tab's view of a picture made in memory
     struct SchUi;
     std::shared_ptr<SchUi> schui_;
+    std::shared_ptr<struct HdlNetUi> hdlnet_;  // gD through the design: yosys's runs (apphdlnet.cpp)
     // "Show where the bytes are" (appsize.cpp): a firmware's sizes as a tree and a treemap.
     // Firmware images (appfwimage.cpp): an ELF, HEX, S-records, UF2, an ESP image as its ranges; compared; the flash read back.
     struct FwUi;
