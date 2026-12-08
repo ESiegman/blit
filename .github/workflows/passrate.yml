@@ -1,0 +1,28 @@
+name: pass rates
+
+# Each test's pass rate over main's last 30 runs of the tests workflow, on
+# the Mac and on Linux (.github/ci/passrate.py): which suites are flaky, and
+# how often, in the run's summary. Every morning, and by hand.
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+    inputs:
+      runs:
+        description: How many of main's runs to count
+        default: '30'
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  passrate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pass rates
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/ci/passrate.py ${{ github.event.inputs.runs || '30' }}

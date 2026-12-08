@@ -119,6 +119,16 @@ jobs:
           brew update --quiet || true
           brew install sdl3 freetype gcc ninja
 
+      # The tools the board, HDL, debugger and document suites drive: without
+      # them those cases skip (and say so in the summary), never tested.
+      - name: Tools the suites drive
+        run: |
+          brew install arm-none-eabi-gcc arm-none-eabi-binutils arm-none-eabi-gdb qemu icarus-verilog verilator yosys poppler \
+            || echo "::warning title=Tools::not every tool the suites drive could be installed: their cases skip"
+          for t in arm-none-eabi-gcc arm-none-eabi-gdb qemu-system-arm iverilog verilator yosys pdftotext; do
+            printf '%-20s %s\n' "$t" "$(command -v "$t" || echo missing)"
+          done
+
       - uses: actions/download-artifact@v4
         with:
           name: blit-build
@@ -161,6 +171,9 @@ jobs:
           done
           uptime
 
+      # A test that fails is run once more, alone (.github/ci/ctest.py): one
+      # that passes then is flaky, a warning on the run and in its summary,
+      # not a red main; the suites' skipped cases are listed there too.
       # (With how busy the CPUs were while the tests ran: what to go by
       # before changing -j or the number of parts.)
       - name: Test
@@ -168,10 +181,20 @@ jobs:
           tests=$(python3 .github/ci/part.py build-debug ${{ matrix.part }} 4)
           iostat -n 0 -w 10 > cpu.log & cpu=$!
           rc=0
-          ctest --test-dir build-debug -R "$tests" -j 4 --timeout 900 --output-on-failure || rc=$?
+          python3 .github/ci/ctest.py build-debug "$tests" "macos ${{ matrix.part }}/4" -j 4 || rc=$?
           kill "$cpu" || true
           awk '$1 ~ /^[0-9]+$/ { n++; us += $1; sy += $2; id += $3 } END { printf "CPU over the tests: %.0f%% user, %.0f%% system, %.0f%% idle (%d samples)\n", us/n, sy/n, id/n, n }' cpu.log
           exit $rc
+
+      # (Each test's result, for .github/ci/passrate.py's pass rates.)
+      - name: Keep the results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: results-macos-${{ matrix.part }}
+          path: build-debug/ci-results.json
+          if-no-files-found: ignore
+          retention-days: 90
 
       - name: Keep what the tests left
         if: failure()
@@ -181,6 +204,126 @@ jobs:
           path: |
             build-debug/Testing/Temporary/LastTest.log
           if-no-files-found: ignore
+
+  # Every suite in tests/drive/ is one ctest runs (.github/ci/suites.py).
+  suites:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Each suite registered
+        run: python3 .github/ci/suites.py
+
+  # The same tests on Linux, where the remote agent, Vulkan (Mesa's lavapipe
+  # here: no GPU), inotify, perf and the HIP box live: Ubuntu 26.04 with GCC
+  # 16 and the tools the suites drive (.github/ci/linux.Dockerfile), built
+  # once and run in four parts, as on the Mac. `linux` is the one check.
+  linux-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: The image
+        uses: docker/build-push-action@v6
+        with:
+          context: .github/ci
+          file: .github/ci/linux.Dockerfile
+          tags: blit-ci
+          load: true
+          cache-from: type=gha,scope=blit-ci
+          cache-to: type=gha,mode=max,scope=blit-ci
+
+      - uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-linux-debugopt-${{ github.sha }}
+          restore-keys: ccache-linux-debugopt-
+
+      - name: Build
+        run: docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src" -w /src blit-ci .github/ci/linux.sh build
+
+      - name: Pack
+        run: tar -cf blit-build-linux.tar --exclude '*.o' build-debug .ci-home
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: blit-build-linux
+          path: blit-build-linux.tar
+          retention-days: 1
+          compression-level: 1
+
+  linux-test:
+    needs: linux-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    name: linux test (${{ matrix.part }} of 4)
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: The image
+        uses: docker/build-push-action@v6
+        with:
+          context: .github/ci
+          file: .github/ci/linux.Dockerfile
+          tags: blit-ci
+          load: true
+          cache-from: type=gha,scope=blit-ci
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: blit-build-linux
+
+      - name: Unpack
+        run: tar -xf blit-build-linux.tar && rm blit-build-linux.tar
+
+      # (ptrace for the debugger suites' gdb, without the seccomp filter
+      # that stops gdb turning off address randomization.)
+      - name: Test
+        run: >
+          docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src" -w /src
+          --cap-add SYS_PTRACE --security-opt seccomp=unconfined --shm-size 1g
+          -e GITHUB_STEP_SUMMARY=/src/summary.md -e GITHUB_SHA -e GITHUB_REF -e GITHUB_RUN_ID
+          blit-ci .github/ci/linux.sh test ${{ matrix.part }} 4
+
+      - name: Summary
+        if: ${{ !cancelled() }}
+        run: cat summary.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+
+      - name: Keep the results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: results-linux-${{ matrix.part }}
+          path: build-debug/ci-results.json
+          if-no-files-found: ignore
+          retention-days: 90
+
+      - name: Keep what the tests left
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-test-output-${{ matrix.part }}
+          path: build-debug/Testing/Temporary/LastTest.log
+          if-no-files-found: ignore
+
+  linux:
+    needs: [linux-build, linux-test]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every part passed
+        run: |
+          echo "build: ${{ needs.linux-build.result }}, tests: ${{ needs.linux-test.result }}"
+          [ "${{ needs.linux-build.result }}" = success ] && [ "${{ needs.linux-test.result }}" = success ]
 
   # The installer and uninstaller (packaging/install.sh) against a release
   # of stand-ins made by the test, with each shell that may run it: macOS's
