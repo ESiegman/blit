@@ -434,6 +434,7 @@ bool App::init(std::string* err) {
     if (folder && !project_open(opt_.file) && !panel_px()) panel_toggle();  // (the folder, shown)
     for (const OpenAsk& f : opt_.more) open_place(f);
     if (opt_.has_stdin) text_new(opt_.stdin_text);  // (`cmd | blit -`: what came on stdin, in a tab of its own)
+    if (!opt_.compare.empty()) compare_open(opt_.compare, opt_.compare_files);  // (blit --diff, --merge with none running to hand them to)
     scratch_restore();  // (the scratch tabs kept at the last quit)
     instance_remote_edits();  // (and those of EDITOR in a terminal on another machine)
     instance_start();  // (files from a later `blit` come here)
@@ -2667,6 +2668,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (docs_key(k)) return;   // the Docs tab's pages, back and forth (appdocs.cpp)
         if (plots_key(k)) return;  // the Plots tab: [ and ], x, y (appplots.cpp)
         if (pins_key(k)) return;   // the Pins tab: Enter, a, h j k l over the balls (apppins.cpp)
+        if (folder_compare_key(k)) return;  // a folder compare's: Enter, r (appcompare.cpp)
         if (ila_key(k)) return;    // the ILA tab: a probe's trigger, r, t, p, R (appila.cpp)
         if (timing_key(k)) return; // the Timing tab: Enter, gd, g w, g s (apptiming.cpp)
         if (report_key(k)) return; // a report: Enter, a table, or the word's place in the design (appreport.cpp)

@@ -10627,6 +10627,32 @@ first, new and gone ones too) and their build ids, and each change says
 the section it is in and the function at it (`.text · in main+0x10`).
 `]c` and `[c` go to the next change and the one before.
 
+**Two folders.** "Compare two folders…" (`Space f F`) asks for one folder,
+then the other, and lists in a tab of its own (from `diff -rq`, where the
+folders are, another machine too, leaving `.git` out) the files that differ,
+those only in A, those only in B, and any name that is a file on one side
+and a folder on the other. Enter on a file that differs compares the two as
+above; on one that is only on one side, opens it. r compares them again.
+
+**blit as git's difftool and mergetool.** `blit --diff A B` compares two
+files as "Compare with another file…" does (two folders as "Compare two
+folders…" does) in the blit running, and waits until that tab is closed;
+a third name, the file's own, is shown in place of git's temporary names.
+`blit --merge LOCAL REMOTE BASE MERGED` opens the three in a merge tab, as
+a conflicted file's (theirs, the result, yours, with the same keys: t, y,
+b, e, a, ] and [), and Cmd+S writes the result to MERGED; closing the tab
+hands it back to git. Nothing is staged: `git mergetool` does that.
+
+```sh
+git config --global diff.tool blit
+git config --global difftool.blit.cmd 'blit --diff "$LOCAL" "$REMOTE" "$MERGED"'
+git config --global merge.tool blit
+git config --global mergetool.blit.cmd 'blit --merge "$LOCAL" "$REMOTE" "$BASE" "$MERGED"'
+git config --global mergetool.blit.trustExitCode false
+```
+
+`git difftool -d` hands it two folders, compared as above.
+
 ### The hex view
 
 "Open the file as hex" (`\fX`, `:Hex`, `:Hex PATH`) shows a file's bytes

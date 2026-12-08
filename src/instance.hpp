@@ -38,6 +38,11 @@ struct InstanceAsk {
     bool has_text = false;
     std::string text;
     u64 focus_doc = 0;    // (a notification of the system's clicked: this tab brought to the front)
+    // blit --diff A B [NAME], blit --merge LOCAL REMOTE BASE MERGED (git's
+    // difftool and mergetool): "diff" or "merge", the files being `files`'
+    // paths; the asker waits until the tab it makes is closed.
+    std::string compare;
+    u64 wait_doc = 0;     // (the server's side: that tab)
 };
 
 // Where a running blit of this program listens.

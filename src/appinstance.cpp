@@ -115,6 +115,14 @@ void App::instance_take() {
             }
         }
         ask.term = term;
+        if (!ask.compare.empty()) {  // (git's difftool or mergetool: the tab it makes, waited on)
+            std::vector<std::string> paths;
+            for (const OpenAsk& f : ask.files) paths.push_back(f.path);
+            ask.wait_doc = compare_open(ask.compare, paths);
+            if (ask.wait && ask.wait_doc) instance_waits_.push_back(std::move(ask));
+            else instance_answer(ask);
+            continue;
+        }
         bool any = false;
         for (const OpenAsk& f : ask.files) any = open_place(f) || any;
         if (ask.has_text) text_new(ask.text), any = true;
@@ -135,7 +143,8 @@ void App::instance_take() {
 // An asker waits until none of its files is open in a tab any more.
 void App::instance_check_waits() {
     std::erase_if(instance_waits_, [&](InstanceAsk& ask) {
-        for (const OpenAsk& f : ask.files) {
+        if (ask.wait_doc && find_doc(ask.wait_doc)) return false;
+        for (const OpenAsk& f : ask.wait_doc ? std::vector<OpenAsk>{} : ask.files) {
             Pane* where = nullptr;
             size_t at = 0;
             if (find_open(is_remote(f.path) ? f.path : full_path(f.path), &where, &at)) return false;

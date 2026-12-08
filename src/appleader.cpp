@@ -136,6 +136,7 @@ std::vector<Leaf> leader_tree() {
     cmd("f,", "settings", "Settings");
     cmd("ft", "theme\xE2\x80\xA6", "Choose a theme\xE2\x80\xA6");
     cmd("fx", "hex compare\xE2\x80\xA6", "Compare the bytes with another file\xE2\x80\xA6");
+    cmd("fF", "compare folders\xE2\x80\xA6", "Compare two folders\xE2\x80\xA6");
     cmd("fr", "reveal in file manager", "Reveal in the file manager");
     cmd("fL", "private settings", "Open the project's private settings (.blit/local.lua)");
     cmd("fT", "trust folder", "Trust this folder");

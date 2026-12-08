@@ -114,6 +114,8 @@ struct Options {
     double launch_wall = 0;        // wall clock (s) just before exec, from the bench launcher
     float fps_cap = 0;             // frames per second to hold to without a window (tests of the cap)
     bool has_stdin = false;        // `blit -`: stdin's text, in a new tab of its own
+    std::string compare;           // blit --diff, --merge: "diff" or "merge", of compare_files
+    std::vector<std::string> compare_files;
     std::string stdin_text;
 };
 
@@ -151,6 +153,7 @@ void diff_text(std::string_view was, std::string_view now, std::string* text, st
 struct NotebookTab;  // a Jupyter notebook's tab (appnotebook.cpp)
 struct NotebookCell;  // (notebook.hpp)
 struct MergeView;    // a merge tab (appgit.cpp)
+struct FolderCompare;  // a folder compare's tab (appcompare.cpp)
 struct RebaseView;   // an interactive rebase's tab (appgit.cpp)
 // A line of a rebase tab's to-do, read: its action, the commit (an index of
 // the tab's; none for an exec or a break, kept as it is written), and a
@@ -1454,6 +1457,16 @@ private:
     };
     std::map<u64, HexWait> hex_waits_;  // (a binary file's diff tab, by its document: what git show is still to give it)
     void hexdiff_pick(bool bytes);
+    // Comparing outside git (appcompare.cpp): folders, and blit as git's difftool and mergetool.
+    void folder_compare_ask();
+    u64 folder_compare(const std::string& a, const std::string& b);
+    void folder_compare_fill(Doc& d);
+    bool folder_compare_key(const SDL_KeyboardEvent& k);
+    std::string folder_compare_dump();
+    std::map<u64, std::shared_ptr<FolderCompare>> folder_cmps_;
+    u64 compare_open(const std::string& how, const std::vector<std::string>& files);
+    u64 merge_files(const std::string& local, const std::string& remote, const std::string& base, const std::string& merged);
+    u64 hexdiff_files(const std::string& a, const std::string& b, std::string name_a = {}, std::string name_b = {});
     Doc& hexdiff_tab(const std::string& title);
     void hexdiff_run(Doc& d, HexSide a, HexSide b, u8 kind);
     bool hexdiff_busy() const;
