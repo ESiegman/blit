@@ -7526,9 +7526,13 @@ between two lines without placing breakpoints by hand: it puts
 breakpoints of its own (hollow until the debugger takes them, and never
 saved with the folder's session) on the first and the last line selected.
 At the stop on the first it starts the counter and goes on by itself; at
-the stop on the second it says the count after that line, *from line 12:
-4210 cycles, 10.5 µs at 400 MHz*, and takes its breakpoints away. A line
-that already had a breakpoint keeps it. **Measure cycles from this line**
+the stop on the second it says the count after that line, *4210 cycles,
+10.5 µs at 400 MHz from line 12*, and takes its breakpoints away. A line
+that already had a breakpoint keeps it. The first line hit again before
+the second (inside a loop) goes on counting. The count includes the few
+cycles the core takes to leave the first line's breakpoint: on an H743,
+26042 for a loop the chip itself timed at 25997, the 45 before the
+loop's first instruction. **Measure cycles from this line**
 (`\hA`) and **Measure cycles to this line** (`\hE`) choose the two
 lines one at a time, from the cursor, for lines too far apart to select.
 If the session is already stopped on the first line, counting starts at
