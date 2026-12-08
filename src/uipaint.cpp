@@ -586,6 +586,9 @@ void draw_icon(UiIcon which, IconDraw& d) {
             for (float x : {4.0f, 6.7f, 9.3f, 12.0f}) d.circle(x, 7, 0.75f, true);
             d.line(5, 10.3f, 11, 10.3f);
             break;
+        case UiIcon::kMenu:  // (three bars: every command)
+            for (float y : {3.5f, 8.0f, 12.5f}) d.line(2, y, 14, y);
+            break;
         case UiIcon::kCount: break;
     }
 }

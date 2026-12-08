@@ -30,7 +30,7 @@ enum class UiIcon : u8 {
     kFolder, kFolderOpen, kFile, kBranch, kWarning, kError, kHammer, kPlay, kBug, kBolt, kStop, kTerminal, kPlug,
     kFlask, kChart, kSearch, kGear, kChevronDown, kChevronRight, kChevronUp, kList, kBell, kClose, kPlus, kMinus, kMore,
     kRefresh, kChip, kCube, kGpu, kMonitor, kCheck, kSidebar, kCollapse, kDownload, kServer, kDot, kLogo, kBook, kPanelBottom,
-    kWave, kHistory, kPanelRight, kInspect, kKeyboard, kCount
+    kWave, kHistory, kPanelRight, kInspect, kKeyboard, kMenu, kCount
 };
 // One of them by its name ("server", "chart", "refresh"), for a plugin's button: -1 for none (appplugin.cpp).
 int ui_icon_named(std::string_view name);

@@ -1050,7 +1050,8 @@ is chosen, and its own hues tell kinds of thing apart (targets, templates,
 tabs). Its lists, menus and boxes are written in the system's typeface;
 code, what is typed, commands and paths stay in the editor's font.
 
-**The toolbar**, left to right: the project's folder (a click chooses
+**The toolbar**, left to right: the menu button (three bars: the command
+menu, every command a click at a time); the project's folder (a click chooses
 another) and Git branch (a click switches it); the activity field, which
 says what the Build tab's chosen task is doing (Ready, its stage and
 percent while it runs, its errors after), and opens the Build tool on a
@@ -1101,11 +1102,19 @@ connected) says "Not set up" and offers to set them up. On macOS the menu
 bar's items for kinds of target the project has none of are hidden.
 
 **The command menu.** `\` in Normal mode opens a menu of keys grouped by
-what they are for: `f` files, `b` tabs, `g` Git, `c` code, `C` C and C++, `r` run and
-build, `d` debug, `y` Python, `h` hardware, `s` search, `w` windows, `t`
-terminals and more. Each key runs a command or opens a group of further keys, and the
+what they are for: `f` files, `E` editing, `b` tabs, `g` Git, `c` code, `C` C and C++, `r` run and
+build, `d` debug, `y` Python, `n` notebook cells, `h` hardware, `s` search, `w` windows, `t`
+terminals, `W` waves and more. Every command blit has is in it (the tests
+fail for one that is not), and only what can be used where the keyboard
+is: the waves' keys with waves in front, an FPGA's with an FPGA project.
+Each key runs a command or opens a group of further keys, and the
 menu shows what the next key does, so the keys are learnt by using them;
-`\ :` is the command search. Space stays Vim's: `<leader>` in your
+`\ :` is the command search. Cmd+; (Ctrl+; off a Mac) opens it in any mode,
+with Vim's modes off too (Vim's own keys are left out of it then), and
+shuts it again; so do the toolbar's menu button and View ▸ Open the
+command menu. Each row is a button as well: a click takes its key, a
+click on a key in its heading goes back up to it, and a click outside it
+shuts it. Space stays Vim's: `<leader>` in your
 mappings is Space (`blit.opt.keys.leader`). `blit.opt.editor.leader` sets
 another key for the menu, or `"none"`; set to the same key as
 `keys.leader`, the menu does not open and the mappings have the key.
@@ -1189,8 +1198,12 @@ unsaved changes (on a Mac the dot is the system's, in the close button,
 and Cmd-click on the title shows where the file is). Before the side panel
 has a folder, it is the one the panel would open at for that file.
 
-On a Mac the menu bar has blit's main commands, by what they are for:
-File, Edit, View, Go, Run and Help, each with its keys beside it. A click
+On a Mac the menu bar has every command of the command menu, by what they
+are for: File, Edit, View, Search, Go, Code, Git, Run, Debug, Terminal,
+Hardware and Help, each with its keys beside it. The command menu's groups
+inside them are submenus (Code ▸ C and C++, Git ▸ GitHub, Hardware ▸ FPGA
+and Vivado), and what cannot be used where the keyboard is, or in this
+project, is hidden, as it is in the command menu. A click
 runs the command as the command search would; the keys themselves stay
 the window's, so Cmd+C in a terminal or a box still does what it does
 there. Settings… and Quit in the blit menu are blit's own (Quit asks about

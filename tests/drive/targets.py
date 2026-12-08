@@ -128,8 +128,9 @@ def test_chooser_rows_take_a_click(t):
 
 def test_menu_bar_follows_the_targets(t):
     # macOS: the menu bar's Hardware menu has only what the project's
-    # targets offer (nothing for a plain C++ project; the FPGA's views for
-    # HDL with constraints).
+    # targets offer (no board's or FPGA's items for a plain C++ project,
+    # only what any project has, such as a serial port; the FPGA's views
+    # for HDL with constraints).
     import sys
 
     if sys.platform != "darwin":
@@ -137,7 +138,7 @@ def test_menu_bar_follows_the_targets(t):
     t.write("plain/CMakeLists.txt", CMAKE)
     t.write("plain/main.cpp", "int main() {}\n")
     out = scan(t, t.path("plain"), "menudump:Hardware")
-    t.check("a C++ project: no Hardware items", out[-1], "Hardware: none")
+    t.check("a C++ project: no board's or FPGA's items", any(x in out[-1] for x in ("Flash the board", "Show the pins", "FPGA and Vivado", "Program the FPGA")), False)
     t.write("hdl/rtl/top.sv", SV)
     t.write("hdl/constraints/basys3.xdc", XDC)
     out = scan(t, t.path("hdl"), "menudump:Hardware")

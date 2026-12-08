@@ -18,6 +18,8 @@
 #include <span>
 #include <tuple>
 #include <string>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "app.hpp"
@@ -104,15 +106,15 @@ std::vector<Leaf> leader_tree() {
     cmd("?", "keys \xE2\x86\x92 command", "Command search: find by keys");
     cmd(".", "scratch buffer", "New file");
     cmd("e", "explorer", "Show Files");
-    vim("-", "split below", "<C-w>s");
-    vim("|", "split right", "<C-w>v");
+    cmd("-", "split below", "Split below");
+    cmd("|", "split right", "Split to the right");
     for (char n = '1'; n <= '4'; ++n) cmd(std::string(1, n), std::string("pinned file ") + n, std::string("Go to pinned file ") + n);
 
     group("f", "file");
-    cmd("ff", "find file", "Go to file");
     cmd("fn", "new file", "New file");
     cmd("fo", "open file\xE2\x80\xA6", "Open a file\xE2\x80\xA6");
     cmd("fO", "open folder\xE2\x80\xA6", "Open a folder\xE2\x80\xA6");
+    cmd("ff", "find file", "Go to file");
     cmd("fs", "save", "Save");
     cmd("fS", "save as\xE2\x80\xA6", "Save as\xE2\x80\xA6");
     cmd("fR", "save as root", "Save with sudo");
@@ -134,6 +136,51 @@ std::vector<Leaf> leader_tree() {
     cmd("fr", "reveal in file manager", "Reveal in the file manager");
     cmd("fL", "private settings", "Open the project's private settings (.blit/local.lua)");
     cmd("fT", "trust folder", "Trust this folder");
+    cmd("fa", "extract archive to\xE2\x80\xA6", "Extract the archive chosen in Files to\xE2\x80\xA6");
+    cmd("fU", "check for updates", "Check for updates");
+    cmd("fv", "allow editing vendored", "Allow editing this vendored file");
+    cmd("fg", "install grammar", "Install the grammar for this file's language");
+    cmd("fi", "install a program\xE2\x80\xA6", "Install a missing program\xE2\x80\xA6");
+    cmd("fN", "PDF: go to page\xE2\x80\xA6", "Go to page\xE2\x80\xA6");
+    cmd("fq", "query database", "Query this database in a buffer");
+    cmd("fj", "JSON as a tree", "Show as a tree");
+    cmd("fC", "compare with file\xE2\x80\xA6", "Compare with another file\xE2\x80\xA6");
+    cmd("fH", "hex: go to offset\xE2\x80\xA6", "Go to an offset in the hex view\xE2\x80\xA6");
+    cmd("fV", "CSV as table / text", "Show the CSV or TSV file as a table, or as text");
+    cmd("fI", "compare picture\xE2\x80\xA6", "Compare the picture with another\xE2\x80\xA6");
+    cmd("fM", "compare image\xE2\x80\xA6", "Compare with another image\xE2\x80\xA6");
+    cmd("fB", "blit on the PATH", "Put the blit command on the PATH");
+    cmd("fk", "copy here\xE2\x80\xA6", "Save a copy on this machine\xE2\x80\xA6");
+    cmd("fK", "copy elsewhere\xE2\x80\xA6", "Save a copy on another machine\xE2\x80\xA6");
+
+    group("E", "edit");
+    cmd("Eu", "undo", "Undo");
+    cmd("Er", "redo", "Redo");
+    cmd("Ex", "cut", "Cut");
+    cmd("Ec", "copy", "Copy");
+    cmd("Ep", "paste", "Paste");
+    cmd("Ea", "select all", "Select all");
+    cmd("Ee", "expand selection", "Expand the selection");
+    cmd("EE", "shrink selection", "Shrink the selection");
+    cmd("Ek", "move lines up", "Move the lines up");
+    cmd("Ej", "move lines down", "Move the lines down");
+    cmd("EK", "copy lines up", "Copy the lines up");
+    cmd("EJ", "copy lines down", "Copy the lines down");
+    cmd("En", "caret on next match", "Add the next match to the carets");
+    cmd("EN", "skip this match", "Skip this match for the next");
+    cmd("EA", "carets on every match", "Add carets to every match");
+    cmd("Eb", "take back last caret", "Take back the last caret added");
+    cmd("E$", "caret at each line end", "Add a caret at the end of each line selected");
+    cmd("EO", "caret on line above", "Add a caret on the line above");
+    cmd("Eo", "caret on line below", "Add a caret on the line below");
+    cmd("E/", "select pattern matches\xE2\x80\xA6", "Select each match of a pattern\xE2\x80\xA6");
+    cmd("ES", "split selection\xE2\x80\xA6", "Split the selection by a pattern\xE2\x80\xA6");
+    cmd("E=", "line carets up", "Line the carets up");
+    cmd("E1", "leave one caret", "Leave one caret");
+    cmd("E[", "fold block", "Fold the block at the cursor");
+    cmd("E]", "unfold block", "Unfold the block at the cursor");
+    cmd("EM", "fold every block", "Fold every block");
+    cmd("ER", "unfold every block", "Unfold every block");
 
     group("b", "buffer");
     fn("bb", "pick buffer", [](App& a) { a.leader_buffers(); });
@@ -141,10 +188,13 @@ std::vector<Leaf> leader_tree() {
     cmd("bn", "next", "Go to the next tab");
     cmd("bp", "previous", "Go to the previous tab");
     cmd("bl", "last", "Go to the last tab");
+    for (char n = '1'; n <= '8'; ++n) cmd(std::string("b") + n, std::string("tab ") + n, std::string("Go to tab ") + n);
     vim("ba", "alternate", "<C-^>");
     cmd("bH", "move left", "Move the tab left");
     cmd("bL", "move right", "Move the tab right");
     cmd("bw", "wrap on/off", "Toggle soft wrap");
+    cmd("bo", "go back", "Go back");
+    cmd("bi", "go forward", "Go forward");
 
     group("g", "git");
     cmd("gg", "status", "Show Git");
@@ -188,12 +238,41 @@ std::vector<Leaf> leader_tree() {
     cmd("gw", "worktree\xE2\x80\xA6", "Git: New worktree\xE2\x80\xA6");
     cmd("gk", "hook's fixes, commit", "Git: Re-stage the hook's fixes and commit again");
     group("gG", "github");
+    cmd("gi", "cherry-pick\xE2\x80\xA6", "Git: Cherry-pick a commit\xE2\x80\xA6");
+    cmd("gE", "rebase onto branch\xE2\x80\xA6", "Git: Rebase onto branch\xE2\x80\xA6");
+    cmd("ge", "continue rebase / pick", "Git: Continue the rebase or cherry-pick");
+    cmd("gT", "update submodules", "Git: Update the submodules");
+    cmd("gj", "compare project with\xE2\x80\xA6", "Git: Compare the project with\xE2\x80\xA6");
+    cmd("gJ", "compare branch with\xE2\x80\xA6", "Git: Compare the branch with\xE2\x80\xA6");
+    cmd("gW", "line's commit", "Git: Show the commit of the line");
+    cmd("gN", "blame line's parent", "Git: Blame the line's commit's parent");
+    cmd("gV", "diffs: two columns / one", "Git: Diffs in two columns or one");
+    cmd("gQ", "resolve simple conflicts", "Git: Resolve the simple conflicts");
+    cmd("gY", "stop applying mailbox", "Git: Stop applying the mailbox (am --abort)");
+    group("gv", "bisect");
+    cmd("gvs", "start", "Git: Bisect: start");
+    cmd("gvg", "good", "Git: Bisect: the commit checked out is good");
+    cmd("gvb", "bad", "Git: Bisect: the commit checked out is bad");
+    cmd("gvk", "skip", "Git: Bisect: skip the commit checked out");
+    cmd("gvr", "run\xE2\x80\xA6", "Git: Bisect: run a task or a command\xE2\x80\xA6");
+    cmd("gve", "end", "Git: Bisect: end");
     cmd("gGi", "issues", "Git: Issues\xE2\x80\xA6");
     cmd("gGn", "new issue", "Git: New issue\xE2\x80\xA6");
     cmd("gGp", "pull requests", "Git: Pull requests\xE2\x80\xA6");
     cmd("gGc", "create PR", "Git: Make a pull request of this branch\xE2\x80\xA6");
     cmd("gGr", "CI runs", "Show the CI runs");
     cmd("gGf", "failed CI logs", "Git: Read the failed CI jobs' logs into Problems");
+    cmd("gGC", "comment on issue\xE2\x80\xA6", "Git: Comment on the issue\xE2\x80\xA6");
+    cmd("gGx", "close issue\xE2\x80\xA6", "Git: Close the issue\xE2\x80\xA6");
+    cmd("gGo", "reopen issue", "Git: Open the issue again");
+    cmd("gGm", "comment on PR\xE2\x80\xA6", "Git: Comment on the pull request\xE2\x80\xA6");
+    cmd("gGa", "approve PR", "Git: Approve the pull request");
+    cmd("gGq", "ask for changes\xE2\x80\xA6", "Git: Ask for changes to the pull request\xE2\x80\xA6");
+    cmd("gGM", "merge PR\xE2\x80\xA6", "Git: Merge the pull request\xE2\x80\xA6");
+    cmd("gGl", "line comment (review)\xE2\x80\xA6", "Git: Add a line comment to the pending review\xE2\x80\xA6");
+    cmd("gGs", "send review\xE2\x80\xA6", "Git: Send the pending review\xE2\x80\xA6");
+    cmd("gGR", "re-run failed CI jobs", "Run the CI run's failed jobs again");
+    cmd("gGX", "cancel CI run", "Cancel the CI run");
 
     group("c", "code");
     cmd("ca", "code action", "Fixes and refactorings here (code actions)");
@@ -225,6 +304,13 @@ std::vector<Leaf> leader_tree() {
     cmd("cl", "LSP log", "Show the language server's log");
     cmd("cv", "rename, each edit shown", "Rename the symbol, showing each edit\xE2\x80\xA6");
     cmd("cx", "refactor\xE2\x80\xA6", "Refactor\xE2\x80\xA6");
+    cmd("cw", "completions", "Show completions");
+    cmd("cW", "parameters", "Show the function's parameters");
+    cmd("cU", "supertypes", "Show the supertypes of this type");
+    cmd("cJ", "subtypes", "Show the subtypes of this type");
+    cmd("cG", "a server's log\xE2\x80\xA6", "Show a language server's log\xE2\x80\xA6");
+    cmd("cK", "hover in Docs tab", "Show the hover in the Docs tab");
+    cmd("cX", "server command\xE2\x80\xA6", "Run a language server command\xE2\x80\xA6");
     group("cq", "project shape");
     cmd("cqc", "change together", "Show the files that change together");
     cmd("cqm", "dependency matrix", "Show the dependency structure matrix");
@@ -260,6 +346,15 @@ std::vector<Leaf> leader_tree() {
     cmd("CT", "CMake targets", "Show the CMake targets and their sources");
     cmd("CA", "add to target\xE2\x80\xA6", "Add this file to a CMake target\xE2\x80\xA6");
     cmd("Cn", "Conan install", "Install the Conan dependencies");
+    cmd("Cb", "struct over bytes\xE2\x80\xA6", "Lay a C struct over the bytes\xE2\x80\xA6");
+    cmd("CB", "take struct off", "Take the struct off the bytes");
+    cmd("Cq", "assembly options\xE2\x80\xA6", "Change the compiler's options for the assembly\xE2\x80\xA6");
+    cmd("Cz", "mangled / demangled", "Show the assembly's names mangled or demangled");
+    cmd("CS", "analyzer, project", "Run the static analyzer on the project");
+    cmd("CC", "sizes vs earlier build\xE2\x80\xA6", "Compare the sizes with an earlier build\xE2\x80\xA6");
+    cmd("CV", "vcpkg state", "Show vcpkg's state");
+    cmd("CL", "vcpkg toolchain\xE2\x80\xA6", "Chain-load a preset's toolchain through vcpkg\xE2\x80\xA6");
+    cmd("Cp", "optimisation remarks\xE2\x80\xA6", "Read the optimisation remarks\xE2\x80\xA6");
 
     group("r", "run / build");
     cmd("rb", "build", "Run the build task");
@@ -281,6 +376,11 @@ std::vector<Leaf> leader_tree() {
     cmd("rj", "submit Slurm job", "Submit the file as a Slurm job");
     cmd("rn", "run cell (# %%)", "Run the cell (# %%)");
     cmd("rN", "run all cells", "Run all the cells");
+    cmd("rJ", "JUnit report\xE2\x80\xA6", "Read test results from a JUnit report\xE2\x80\xA6");
+    cmd("rS", "test on each save", "Test on each save");
+    cmd("rC", "coverage from file\xE2\x80\xA6", "Load coverage from a file\xE2\x80\xA6");
+    cmd("rR", "look for tests again", "Look for the tests again");
+    cmd("rW", "test's waves", "Show the test's waves");
 
     group("y", "python");
     cmd("yp", "packages", "Show the Python packages");
@@ -291,6 +391,35 @@ std::vector<Leaf> leader_tree() {
     cmd("ys", "strip nb outputs in git", "Strip notebook outputs in commits");
     cmd("yc", "console", "Open the Python console");
     cmd("yi", "interpreter\xE2\x80\xA6", "Choose the project's Python\xE2\x80\xA6");
+    cmd("yr", "find Python again", "Find the project's Python again");
+
+    group("n", "notebook / cells");
+    cmd("nn", "run cell", "Run the cell (# %%)");
+    cmd("nN", "run all cells", "Run all the cells");
+    cmd("ns", "run, stay", "Run the cell and stay");
+    cmd("nI", "run, insert below", "Run the cell and insert one below");
+    cmd("na", "run cells above", "Run the cells above");
+    cmd("nb", "run cell and below", "Run the cell and those below");
+    cmd("nr", "run in a kernel", "Run the cell in a kernel (# %%)");
+    cmd("nO", "insert above", "Insert a cell above");
+    cmd("no", "insert below", "Insert a cell below");
+    cmd("nd", "delete cell", "Delete the cell");
+    cmd("nK", "move cell up", "Move the cell up");
+    cmd("nJ", "move cell down", "Move the cell down");
+    cmd("nS", "split cell", "Split the cell at the cursor");
+    cmd("nm", "merge with next", "Merge the cell with the next");
+    cmd("ny", "make it code", "Make the cell code");
+    cmd("nM", "make it Markdown", "Make the cell Markdown");
+    cmd("nj", "next cell", "Go to the next cell");
+    cmd("nk", "previous cell", "Go to the previous cell");
+    cmd("nc", "clear outputs", "Clear the cell's outputs");
+    cmd("nC", "clear all outputs", "Clear all the outputs");
+    cmd("nw", "outputs in browser", "Open the cell's outputs in the browser");
+    cmd("ni", "interrupt kernel", "Interrupt the kernel");
+    cmd("nR", "restart kernel", "Restart the kernel");
+    cmd("nv", "value at cursor", "Show the value at the cursor");
+    cmd("nV", "variables", "Show the notebook's variables");
+    cmd("nt", "TensorBoard logs\xE2\x80\xA6", "Open TensorBoard's logs\xE2\x80\xA6");
 
     group("d", "debug");
     cmd("dd", "start / continue", "Start or continue debugging");
@@ -336,6 +465,25 @@ std::vector<Leaf> leader_tree() {
     cmd("dRf", "record until it fails", "Record the program until it fails (rr chaos mode)");
     cmd("dRF", "record test until it fails", "Record the test until it fails (rr chaos mode)");
     group("dg", "gpu");
+    cmd("dy", "attach debugpy\xE2\x80\xA6", "Attach debugpy to a Python process\xE2\x80\xA6");
+    cmd("dY", "debugpy listening\xE2\x80\xA6", "Attach to debugpy listening\xE2\x80\xA6");
+    cmd("dP", "native, Python program", "Attach the native debugger to the Python program");
+    cmd("dD", "disassembly at\xE2\x80\xA6", "Show the disassembly at\xE2\x80\xA6");
+    cmd("dK", "open a crash\xE2\x80\xA6", "Open a crash\xE2\x80\xA6");
+    cmd("dI", "array as picture", "Show the array at the cursor as a picture");
+    cmd("dW", "what is it doing\xE2\x80\xA6", "Show what this process is doing\xE2\x80\xA6");
+    cmd("dU", "each MPI rank", "Debug each MPI rank");
+    cmd("dO", "another session", "Start another debugging session");
+    cmd("dL", "debugger's log", "Show the debugger's log");
+    group("dM", "memory");
+    cmd("dMn", "next page", "Next page of memory");
+    cmd("dMp", "previous page", "Previous page of memory");
+    cmd("dMw", "write at cursor\xE2\x80\xA6", "Write to memory at the cursor\xE2\x80\xA6");
+    cmd("dMa", "show as\xE2\x80\xA6", "Show the memory as\xE2\x80\xA6");
+    cmd("dMi", "as a picture\xE2\x80\xA6", "Show memory as a picture\xE2\x80\xA6");
+    cmd("dMt", "as a table\xE2\x80\xA6", "Show memory as a table\xE2\x80\xA6");
+    cmd("dMb", "bytes or words\xE2\x80\xA6", "Show memory as bytes or words\xE2\x80\xA6");
+    cmd("dMs", "save shown\xE2\x80\xA6", "Save the memory shown\xE2\x80\xA6");
     cmd("dgw", "waves", "Show the GPU's waves");
     cmd("dgr", "vector registers", "Show the GPU's vector registers");
     cmd("dgd", "dispatches", "Show the GPU's dispatches");
@@ -355,6 +503,11 @@ std::vector<Leaf> leader_tree() {
     cmd("dgH", "hipify, shown first", "Port the file from CUDA (hipify, shown first)");
     cmd("dgL", "porting lint", "Look for CUDA's assumptions in the file (porting lint)");
     cmd("dgS", "sweep\xE2\x80\xA6", "Sweep a command over parameters\xE2\x80\xA6");
+    cmd("dgv", "VUID statement", "Show the Vulkan spec's statement of the picked problem's VUID");
+    cmd("dgx", "stop sweep", "Stop the sweep");
+    cmd("dgf", "capture a frame", "Capture a frame");
+    cmd("dgu", "open GPU dump\xE2\x80\xA6", "Open a GPU dump\xE2\x80\xA6");
+    cmd("dgb", "batch job's waves", "Dump a batch job's GPU waves");
 
     group("m", "matlab");
     cmd("mc", "command window", "Open the MATLAB command window");
@@ -445,7 +598,33 @@ std::vector<Leaf> leader_tree() {
     cmd("hvs", "send to Tcl", "Send the lines to the Tcl console");
     cmd("hvl", "placed design", "Show the placed design");
     cmd("hvR", "routed design", "Show the routed design");
+    cmd("hvN", "name in schematic", "Show the name at the cursor in the schematic");
+    cmd("hvW", "copy as WaveDrom", "Copy as WaveDrom");
+    cmd("hvo", "report's tables", "Show the report's tables");
+    cmd("hvV", "pins from Vivado", "Read the part's pins from Vivado");
+    cmd("hvE", "end Tcl session", "End the Tcl session");
+    cmd("hvA", "messages explained", "Show Vivado's messages explained");
+    cmd("hvQ", "hidden msgs for Vivado", "Write the hidden messages for Vivado (set_msg_config)");
     group("hu", "simulation / uvm");
+    cmd("hT", "targets panel", "Show Targets");
+    cmd("hN", "look for targets again", "Look for targets again");
+    cmd("hX", "stop plotting", "Stop plotting the tab's numbers");
+    cmd("hZ", "plot as CSV\xE2\x80\xA6", "Save the plot's numbers as CSV\xE2\x80\xA6");
+    cmd("hI", "stop RTT server", "Stop the board's RTT server");
+    cmd("hO", "live watch", "Show the live watch");
+    cmd("hJ", "stop PPK2", "Stop recording the PPK2");
+    group("hi", "serial port");
+    cmd("hir", "Return sends\xE2\x80\xA6", "Change what Return sends to the port\xE2\x80\xA6");
+    cmd("hit", "times on / off", "Show or hide the serial port's times");
+    cmd("hix", "hex / text", "Show the serial port's bytes as hex, or as text");
+    cmd("hil", "log to file\xE2\x80\xA6", "Log the serial port to a file\xE2\x80\xA6");
+    cmd("hiL", "stop logging", "Stop logging the serial port");
+    cmd("hif", "send a file\xE2\x80\xA6", "Send a file to the serial port\xE2\x80\xA6");
+    cmd("hid", "DTR on / off", "Turn the port's DTR on or off");
+    cmd("hiR", "RTS on / off", "Turn the port's RTS on or off");
+    cmd("hie", "reset (ESP32)", "Reset the board through DTR/RTS (ESP32)");
+    cmd("hia", "reset (Arduino)", "Reset the board through DTR (Arduino)");
+    cmd("hib", "send break", "Send a break to the serial port");
     cmd("huc", "configuration\xE2\x80\xA6", "Choose the simulation configuration\xE2\x80\xA6");
     cmd("huC", "edit configurations", "Edit the simulation configurations");
     cmd("hur", "run\xE2\x80\xA6", "Run the simulation\xE2\x80\xA6");
@@ -462,6 +641,8 @@ std::vector<Leaf> leader_tree() {
     cmd("hun", "constraints", "Show the constraints of the class at the cursor");
     cmd("hum", "register map\xE2\x80\xA6", "Open a register map\xE2\x80\xA6");
     cmd("hux", "X back", "Trace the X at the waves' cursor back");
+    cmd("hup", "regs as UVM package", "Write the register map as a UVM package");
+    cmd("huP", "regs as C header", "Write the register map as a C header");
     cmd("huw", "why this value", "Why does the signal have this value at the waves' cursor?");
     cmd("huy", "valid/ready throughput", "Show the valid/ready throughput of the handshakes in the waves");
     cmd("hui", "pipeline diagram", "Show the pipeline diagram from the waves");
@@ -493,14 +674,37 @@ std::vector<Leaf> leader_tree() {
     cmd("sA", "structural replace\xE2\x80\xA6", "Structural replace\xE2\x80\xA6");
     cmd("sq", "quickfix list", "Quickfix: open the list");
     cmd("sy", "clipboard history", "Show the clipboard history");
+    cmd("sn", "next match", "Find the next match");
+    cmd("sN", "previous match", "Find the previous match");
+    cmd("sj", "next hit", "Go to the next hit of Search in files");
+    cmd("sJ", "previous hit", "Go to the previous hit of Search in files");
+    cmd("sX", "regex on / off", "Find: regular expressions on or off");
+    cmd("sU", "match case on / off", "Find: match case on or off");
+    cmd("sW", "whole words on / off", "Find: whole words on or off");
+    cmd("sP", "replace keeps case", "Replace: keep each match's case, or not");
+    cmd("sv", "vendored code in / out", "Search in files: leave vendored code out, or not");
+    cmd("sL", "in every file", "Search in files: in every file");
+    cmd("sT", "references as a buffer", "Open the references as a tab");
+    cmd("sH", "call hierarchy as buffer", "Open the call hierarchy as a tab");
+    cmd("sM", "replace in hits left", "Replace in the hits left");
+    cmd("sE", "edit results in place", "Edit the results in place");
+    cmd("sO", "docs at an address\xE2\x80\xA6", "Open documentation at an address\xE2\x80\xA6");
+    cmd("sG", "get a DevDocs set\xE2\x80\xA6", "Download a DevDocs set\xE2\x80\xA6");
+    group("sQ", "quickfix");
+    cmd("sQo", "open", "Quickfix: open the list");
+    cmd("sQn", "next", "Quickfix: next entry");
+    cmd("sQp", "previous", "Quickfix: previous entry");
+    cmd("sQf", "first", "Quickfix: first entry");
+    cmd("sQl", "last", "Quickfix: last entry");
+    cmd("sQc", "close", "Quickfix: close the list");
 
     group("w", "window");
-    vim("wv", "split right", "<C-w>v");
-    vim("ws", "split below", "<C-w>s");
-    vim("wh", "go left", "<C-w>h");
-    vim("wj", "go down", "<C-w>j");
-    vim("wk", "go up", "<C-w>k");
-    vim("wl", "go right", "<C-w>l");
+    cmd("wv", "split right", "Split to the right");
+    cmd("ws", "split below", "Split below");
+    cmd("wh", "go left", "Go to the split on the left");
+    cmd("wj", "go down", "Go to the split below");
+    cmd("wk", "go up", "Go to the split above");
+    cmd("wl", "go right", "Go to the split on the right");
     vim("ww", "next window", "<C-w>w");
     cmd("wc", "close", "Close the split");
     cmd("wq", "close", "Close the split");
@@ -516,6 +720,11 @@ std::vector<Leaf> leader_tree() {
     cmd("wS", "keep layout as\xE2\x80\xA6", "Keep the layout as\xE2\x80\xA6");
     cmd("wr", "switch layout\xE2\x80\xA6", "Switch to a layout\xE2\x80\xA6");
     cmd("wD", "forget layout\xE2\x80\xA6", "Forget a layout\xE2\x80\xA6");
+    cmd("w=", "same size", "Make the splits the same size");
+    cmd("wf", "whole window / back", "Give the split the whole window, or not");
+    cmd("wo", "close the others", "Close the other splits");
+    cmd("wn", "tab to new window", "Move the tab to a new window");
+    cmd("wb", "tab to first window", "Move the tab to the first window");
 
     group("t", "terminal");
     cmd("tt", "toggle", "Show or hide the terminal");
@@ -532,6 +741,9 @@ std::vector<Leaf> leader_tree() {
     cmd("tl", "lines as text", "Open the terminal's lines as text");
     cmd("tf", "follow file", "Follow the file as it grows");
     cmd("tT", "Tcl console\xE2\x80\xA6", "Open the Tcl console\xE2\x80\xA6");
+    cmd("tk", "previous prompt", "Go to the previous prompt");
+    cmd("tj", "next prompt", "Go to the next prompt");
+    cmd("to", "select output", "Select the command's output");
 
     group("x", "diagnostics");
     cmd("xx", "problems", "Show Problems");
@@ -548,6 +760,8 @@ std::vector<Leaf> leader_tree() {
     cmd("xl", "language servers", "Show the language servers");
     cmd("xf", "files not read", "Show the files the language servers could not read");
     cmd("xb", "merge build + LSP", "Merge the build's and the language servers' problems, or keep them apart");
+    cmd("xg", "system log", "Show the system log");
+    cmd("xu", "unmute messages\xE2\x80\xA6", "Unmute messages\xE2\x80\xA6");
 
     group("p", "profile");
     cmd("pr", "record", "Record a profile of the Profile tab's program");
@@ -564,6 +778,62 @@ std::vector<Leaf> leader_tree() {
     cmd("pt", "trace\xE2\x80\xA6", "Open a trace\xE2\x80\xA6");
     cmd("py", "Tracy\xE2\x80\xA6", "Capture with Tracy\xE2\x80\xA6");
     cmd("pb", "build times\xE2\x80\xA6", "Read the build's times\xE2\x80\xA6");
+    cmd("pk", "keep bench results\xE2\x80\xA6", "Keep the benchmark results\xE2\x80\xA6");
+    cmd("pK", "compare bench results\xE2\x80\xA6", "Compare benchmark results\xE2\x80\xA6");
+    cmd("pz", "flame: zoom in", "Zoom the flame graph into the chosen function");
+    cmd("pZ", "flame: zoom out", "Zoom the flame graph out");
+
+    group("W", "waves");
+    cmd("Wh", "pan left", "Waves: pan left");
+    cmd("Wl", "pan right", "Waves: pan right");
+    cmd("WH", "pan left a screen", "Waves: pan left a screen");
+    cmd("WL", "pan right a screen", "Waves: pan right a screen");
+    cmd("W=", "zoom in", "Waves: zoom in about the cursor");
+    cmd("W-", "zoom out", "Waves: zoom out about the cursor");
+    cmd("W0", "whole run", "Waves: show the whole run");
+    cmd("Wj", "next row", "Waves: next row");
+    cmd("Wk", "previous row", "Waves: previous row");
+    cmd("WJ", "move row down", "Waves: move the row down");
+    cmd("WK", "move row up", "Waves: move the row up");
+    cmd("Wn", "next change", "Waves: next change of the row");
+    cmd("WN", "previous change", "Waves: previous change of the row");
+    cmd("W*", "next same value", "Waves: next time the row has the value at the cursor");
+    cmd("W#", "previous same value", "Waves: previous time the row had the value at the cursor");
+    cmd("W/", "add signal\xE2\x80\xA6", "Waves: add a signal\xE2\x80\xA6");
+    cmd("Wm", "set marker\xE2\x80\xA6", "Waves: set a marker at the cursor\xE2\x80\xA6");
+    cmd("W'", "go to marker\xE2\x80\xA6", "Waves: go to a marker\xE2\x80\xA6");
+    cmd("Wv", "choose a stretch", "Waves: choose a stretch of time from the cursor");
+    cmd("Wz", "zoom to stretch", "Waves: zoom to the stretch chosen, or from the cursor to the last marker");
+    cmd("Wr", "next radix", "Waves: the row's next radix");
+    cmd("Wa", "plot / values", "Waves: the row as a plot, or as its values");
+    cmd("Wo", "open / close bus", "Waves: open or close the bus or the group");
+    cmd("WV", "choose rows", "Waves: choose rows");
+    cmd("Wg", "group rows", "Waves: group the rows chosen");
+    cmd("Wd", "remove row", "Waves: remove the row");
+    cmd("Wu", "undo rows", "Waves: undo the last change to the rows");
+    cmd("Wy", "copy signal path", "Waves: copy the signal's path");
+    cmd("WY", "copy value", "Waves: copy the value at the cursor");
+    cmd("Ws", "declaration", "Waves: go to the signal's declaration");
+    cmd("WD", "drivers & loads", "Waves: the signal's drivers and loads in the source");
+    cmd("We", "name values\xE2\x80\xA6", "Waves: name the row's values\xE2\x80\xA6");
+    cmd("Wx", "fixed point\xE2\x80\xA6", "Waves: the row in fixed point\xE2\x80\xA6");
+    cmd("WR", "rename group\xE2\x80\xA6", "Waves: rename the group\xE2\x80\xA6");
+    cmd("Wc", "colour rows\xE2\x80\xA6", "Waves: colour the rows\xE2\x80\xA6");
+    cmd("Wp", "keep run to compare", "Waves: keep this run to compare");
+    cmd("WP", "stop comparing", "Waves: stop comparing");
+    cmd("WC", "compare with tab\xE2\x80\xA6", "Waves: compare with another wave tab\xE2\x80\xA6");
+    cmd("W]", "next difference", "Waves: next difference from the run kept");
+    cmd("W[", "previous difference", "Waves: previous difference from the run kept");
+    cmd("Wf", "find next time\xE2\x80\xA6", "Waves: find the next time where\xE2\x80\xA6");
+    cmd("WF", "find previous time\xE2\x80\xA6", "Waves: find the previous time where\xE2\x80\xA6");
+    cmd("W;", "holds again", "Waves: the next time where it holds again");
+    cmd("W,", "held before", "Waves: the previous time where it held");
+    cmd("Wt", "next failed assertion", "Waves: next failed assertion");
+    cmd("WT", "previous failed assertion", "Waves: previous failed assertion");
+    cmd("WS", "spectrum", "Waves: spectrum of the row");
+    cmd("Wb", "decode a protocol\xE2\x80\xA6", "Waves: decode a protocol\xE2\x80\xA6");
+    cmd("WE", "signal from expression\xE2\x80\xA6", "Waves: add a signal from an expression\xE2\x80\xA6");
+    cmd("Ww", "why this value", "Waves: why the signal has its value at the cursor");
 
     group("R", "remote");
     cmd("Rc", "connect\xE2\x80\xA6", "Connect to a server\xE2\x80\xA6");
@@ -602,6 +872,7 @@ std::vector<Leaf> leader_tree() {
     cmd("u<", "split's text smaller", "Make this split's text smaller");
     cmd("u=", "split's text size reset", "Reset this split's text size");
     cmd("uh", "highlight large file", "Highlight this large file anyway");
+    cmd("ui", "inspector", "Show or hide the Inspector");
 
     group("q", "quit / session");
     cmd("qq", "quit", "Quit");
@@ -657,6 +928,7 @@ std::string key_name(std::string_view k) {
 struct Row {
     std::string key, label;
     bool group = false;
+    std::string raw;  // the key as typed (the menu's own rows: a click takes it)
 };
 bool row_before(const Row& a, const Row& b) {
     auto rank = [](const std::string& k) {
@@ -677,6 +949,14 @@ struct App::LeaderUi {
     u64 prefix_ns = 0;
     bool prefix_shown = false;
     int box[4] = {};  // (the tests: where the card was last drawn, x y w h in px)
+    // Where each key's row and the heading's caps were drawn (px), for a
+    // click: a row takes its key, a cap goes back up to it.
+    struct Spot {
+        int x, y, w, h;
+        std::string keys;  // a row's key, or the path a cap stands for
+    };
+    std::vector<Spot> rows, caps;
+    std::string hover;  // the row's key under the pointer
 };
 
 namespace {
@@ -697,14 +977,35 @@ std::string leader_char(const std::string& set) {
 bool App::leader_open() const { return leader_ && leader_->open; }
 
 // Whether a leaf is offered here: its command one of the project's kinds of
-// target has (an FPGA's only with an FPGA project...); a group, while
-// anything under it is.
-static bool offered(const App& a, const Leaf& l) {
-    if (!l.command.empty()) return a.lab_allows(l.command);
-    if (!l.group()) return true;
+// target has (an FPGA's only with an FPGA project...) and one for where the
+// keyboard is (the wave tab's with one in front); Vim's keys with modes on;
+// a group, while anything under it is.
+static bool leaf_offered(const App& a, const Leaf& l, bool modal) {
+    if (!l.command.empty()) return a.lab_allows(l.command) && a.command_here(l.command);
+    if (!l.vim.empty()) return modal;
+    return true;
+}
+static bool offered(const App& a, const Leaf& l, bool modal) {
+    if (!l.group()) return leaf_offered(a, l, modal);
     for (const Leaf& x : tree())
-        if (x.keys.size() > l.keys.size() && x.keys.starts_with(l.keys) && !x.group() && (x.command.empty() || a.lab_allows(x.command))) return true;
+        if (x.keys.size() > l.keys.size() && x.keys.starts_with(l.keys) && !x.group() && leaf_offered(a, x, modal)) return true;
     return false;
+}
+// The same for every leaf of the tree at once (by its place in it): each
+// asked once, a group offered when anything under it is.
+static std::vector<char> offered_all(const App& a, bool modal) {
+    const std::vector<Leaf>& t = tree();
+    std::vector<char> ok(t.size(), 0);
+    std::unordered_map<std::string_view, size_t> groups;
+    for (size_t i = 0; i < t.size(); ++i)
+        if (t[i].group()) groups.emplace(t[i].keys, i);
+    for (size_t i = 0; i < t.size(); ++i) {
+        if (t[i].group() || !leaf_offered(a, t[i], modal)) continue;
+        ok[i] = 1;
+        for (size_t n = 1; n < t[i].keys.size(); ++n)
+            if (const auto g = groups.find(std::string_view(t[i].keys).substr(0, n)); g != groups.end()) ok[g->second] = 1;
+    }
+    return ok;
 }
 
 // Whether the leader key would open the menu now: modes on, nothing
@@ -729,6 +1030,30 @@ void App::leader_begin() {
 void App::leader_end() {
     if (leader_) leader_->open = false;
     dirty_ = true;
+}
+
+// The command menu's chord, the toolbar's button and the menu bar's item:
+// it opens in any mode (and from anywhere), or shuts.
+void App::leader_toggle() {
+    if (leader_open()) return leader_end();
+    if (context_) context_close();
+    leader_begin();
+}
+
+// Every command that has a key in the menu: its name and the keys after
+// the menu's own, with its groups (blit's own tree, the plugins' left out).
+std::vector<App::CommandLeaf> App::command_tree() {
+    std::vector<CommandLeaf> out;
+    for (const Leaf& l : leader_tree()) {
+        if (l.group()) out.push_back({l.keys, l.label, {}, true});
+        else if (!l.command.empty()) out.push_back({l.keys, l.label, l.command, false});
+    }
+    return out;
+}
+
+bool App::command_has_leaf(std::string_view title) const {
+    tree_sync(*this);
+    return std::ranges::any_of(tree(), [&](const Leaf& l) { return l.command == title; });
 }
 
 void App::leader_buffers() {
@@ -769,7 +1094,7 @@ void App::leader_take(const std::string& key) {
     LeaderUi& u = *leader_;
     const std::string keys = u.path + key;
     const Leaf* l = find_leaf(keys);
-    if (l && !offered(*this, *l)) l = nullptr;
+    if (l && !offered(*this, *l, cfg_.modal)) l = nullptr;
     if (!l) {
         leader_end();
         std::string s;
@@ -845,10 +1170,11 @@ bool App::leader_key(const SDL_KeyboardEvent& k) {
         return true;
     }
     if (k.key == SDLK_RETURN && !mods) return true;
-    // Keys with text come as text; chords close it, and go where they would have.
+    // Keys with text come as text; chords close it, and go where they would
+    // have (but the menu's own chord only closes it).
     if (mods) {
         leader_end();
-        return false;
+        return std::ranges::contains(commands_with_key(k), std::string("Open the command menu"));
     }
     return true;
 }
@@ -873,9 +1199,12 @@ std::string App::leader_dump(bool want_box) {
     tree_sync(*this);
     const std::string lc = leader_char(cfg_.leader);
     out = key_name(lc.empty() ? std::string("\\") : lc) + leader_->path + ":";
-    for (const Leaf& l : tree())
-        if (l.keys.size() == leader_->path.size() + 1 && l.keys.starts_with(leader_->path) && offered(*this, l))
+    const std::vector<char> ok = offered_all(*this, cfg_.modal);
+    for (size_t i = 0; i < tree().size(); ++i) {
+        const Leaf& l = tree()[i];
+        if (ok[i] && l.keys.size() == leader_->path.size() + 1 && l.keys.starts_with(leader_->path))
             out += " " + l.keys.substr(leader_->path.size()) + "=" + (l.group() ? "+" : "") + l.label;
+    }
     return out;
 }
 
@@ -885,6 +1214,15 @@ std::string App::leader_check() {
     tree_sync(*this);
     for (const Leaf& l : tree())
         if (!l.command.empty() && !command_exists(l.command)) out += l.keys + ": " + l.command + "\n";
+    // ...and every command that the menu leaves out: none (the menu's own
+    // chord and the menu bar open it, so it needs no key in it).
+    std::unordered_set<std::string_view> have;
+    for (const Leaf& l : tree())
+        if (!l.command.empty()) have.insert(l.command);
+    for (size_t i = 0; i < command_count(); ++i) {
+        const std::string& t = command_title(i);
+        if (t != "Open the command menu" && !have.contains(t)) out += "not in the menu: " + t + "\n";
+    }
     return out;
 }
 
@@ -937,8 +1275,12 @@ void App::leader_layout(int w, int h, FrameDesc& fd) {
     std::string title;
     const std::string lead = key_name(leader_char(cfg_.leader).empty() ? std::string("\\") : leader_char(cfg_.leader));
     if (u.open) {
-        for (const Leaf& lf : tree())
-            if (lf.keys.size() == u.path.size() + 1 && lf.keys.starts_with(u.path) && offered(*this, lf)) rows.push_back({key_name(lf.keys.substr(u.path.size())), lf.label, lf.group()});
+        const std::vector<char> ok = offered_all(*this, cfg_.modal);
+        for (size_t i = 0; i < tree().size(); ++i) {
+            const Leaf& lf = tree()[i];
+            if (ok[i] && lf.keys.size() == u.path.size() + 1 && lf.keys.starts_with(u.path))
+                rows.push_back({key_name(lf.keys.substr(u.path.size())), lf.label, lf.group(), lf.keys.substr(u.path.size())});
+        }
         trail.push_back(lead);
         for (char ch : u.path) trail.push_back(key_name(std::string(1, ch)));
         const Leaf* here = u.path.empty() ? nullptr : find_leaf(u.path);
@@ -983,6 +1325,8 @@ void App::leader_layout(int w, int h, FrameDesc& fd) {
     const int card_h = pad + head_h + pt(12) + nrow * row_h + pt(10) + foot_h + pt(12);
     const int x0 = std::clamp(left + (right - left - card_w) / 2, 0, std::max(0, w - card_w)), y0 = std::max(toolbar_px(), h - status_px() - vim_px() - card_h - pt(14));
     u.box[0] = x0, u.box[1] = y0, u.box[2] = card_w, u.box[3] = card_h;
+    u.rows.clear();
+    u.caps.clear();
 
     static constexpr u32 kNone = 0;
     Popup& p = fd.popups[fd.popup_count++];
@@ -1011,7 +1355,9 @@ void App::leader_layout(int w, int h, FrameDesc& fd) {
         ui.icon(UiIcon::kKeyboard, x, y + (head_h - pt(18)) / 2, pt(18), c.accent);
         x += pt(28);
         for (size_t i = 0; i < trail.size(); ++i) {
-            x += cap(x, y + (head_h - row_h) / 2, trail[i], i + 1 == trail.size()) + pt(5);
+            const int cw2 = cap(x, y + (head_h - row_h) / 2, trail[i], i + 1 == trail.size());
+            if (u.open) u.caps.push_back({x, y + (head_h - row_h) / 2, cw2, row_h, u.path.substr(0, i)});
+            x += cw2 + pt(5);
         }
         ui.text(x + pt(6), y, head_h, title, 15, c.text, true, card_w / 2);
         const std::string n = std::to_string(rows.size()) + (rows.size() == 1 ? " key" : " keys");
@@ -1024,6 +1370,10 @@ void App::leader_layout(int w, int h, FrameDesc& fd) {
         const Row& r = rows[i];
         const int col = static_cast<int>(i) / nrow, rr = static_cast<int>(i) % nrow;
         const int x = x0 + pad + col * col_w, y = top + rr * row_h;
+        if (u.open) {
+            u.rows.push_back({x - pt(6), y, col_w - pt(10), row_h, r.raw});
+            if (r.raw == u.hover) ui.rect(x - pt(6), y, col_w - pt(10), row_h, c.active, static_cast<float>(pt(4)));
+        }
         const int kw = std::max(pt(22), ui.text_w(r.key, key_pt, true) + pt(12));
         cap(x + cap_w - kw, y, r.key, false);
         const int lx = x + cap_w + pt(10);
@@ -1038,7 +1388,7 @@ void App::leader_layout(int w, int h, FrameDesc& fd) {
     {
         const int y = y0 + card_h - pt(12) - foot_h;
         ui.rect(x0 + pad, y - pt(5), card_w - 2 * pad, std::max(1, pt(1)), c.line);
-        const std::string say = u.open ? (u.path.empty() ? "Every command is under " + lead + ", by its first letter" : "Backspace goes up a level") : "Vim is waiting for the next key";
+        const std::string say = u.open ? (u.path.empty() ? "Every command, by its first letter: type it or click it" : "Backspace or the key above goes up a level") : "Vim is waiting for the next key";
         ui.text(x0 + pad, y, foot_h, say, 11.5f, c.muted, false, card_w / 2);
         int x = x0 + card_w - pad;
         const std::vector<std::pair<std::string, std::string>> keys =
@@ -1056,6 +1406,69 @@ void App::leader_layout(int w, int h, FrameDesc& fd) {
         }
     }
     ui.unclip();
+}
+
+// A click on the open menu: a row takes its key (deeper, or what it does),
+// a cap of the heading goes back up to it; one outside the card shuts it
+// (and is the menu's: the click that shut it does nothing else).
+bool App::leader_mouse_down(const SDL_MouseButtonEvent& b) {
+    if (!leader_open()) return false;
+    LeaderUi& u = *leader_;
+    const int wx = static_cast<int>(b.x * density_), wy = static_cast<int>(b.y * density_);
+    auto in = [&](const LeaderUi::Spot& s) { return wx >= s.x && wx < s.x + s.w && wy >= s.y && wy < s.y + s.h; };
+    if (wx < u.box[0] || wx >= u.box[0] + u.box[2] || wy < u.box[1] || wy >= u.box[1] + u.box[3]) {
+        leader_end();
+        return true;
+    }
+    if (b.button != SDL_BUTTON_LEFT) return true;
+    for (const LeaderUi::Spot& s : u.caps)
+        if (in(s)) {
+            u.path = s.keys;
+            u.hover.clear();
+            dirty_ = true;
+            return true;
+        }
+    for (const LeaderUi::Spot& s : u.rows)
+        if (in(s)) {
+            const std::string key = s.keys;
+            u.hover.clear();
+            leader_take(key);
+            return true;
+        }
+    return true;
+}
+
+bool App::leader_mouse_motion(const SDL_MouseMotionEvent& m) {
+    if (!leader_open()) return false;
+    LeaderUi& u = *leader_;
+    const int wx = static_cast<int>(m.x * density_), wy = static_cast<int>(m.y * density_);
+    std::string hover;
+    for (const LeaderUi::Spot& s : u.rows)
+        if (wx >= s.x && wx < s.x + s.w && wy >= s.y && wy < s.y + s.h) hover = s.keys;
+    if (hover != u.hover) {
+        u.hover = hover;
+        dirty_ = true;
+    }
+    return wx >= u.box[0] && wx < u.box[0] + u.box[2] && wy >= u.box[1] && wy < u.box[1] + u.box[3];
+}
+
+// For the tests: a click on the row of a key of the open menu ("" for the
+// heading's first cap, the top), as the pointer would make it where it was
+// drawn. False if no row (or cap) is there.
+bool App::leader_click(const std::string& key) {
+    if (!leader_open()) return false;
+    const LeaderUi& u = *leader_;
+    const std::vector<LeaderUi::Spot>& list = key.empty() ? u.caps : u.rows;
+    for (const LeaderUi::Spot& s : list)
+        if (s.keys == key) {
+            SDL_MouseButtonEvent b{};
+            b.button = SDL_BUTTON_LEFT;
+            b.x = static_cast<float>(s.x + s.w / 2) / density_;
+            b.y = static_cast<float>(s.y + s.h / 2) / density_;
+            leader_mouse_down(b);
+            return true;
+        }
+    return false;
 }
 
 }  // namespace blit

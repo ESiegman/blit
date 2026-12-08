@@ -2253,6 +2253,7 @@ void App::handle_event(const SDL_Event& e) {
             mouse_x_ = e.button.x;
             mouse_y_ = e.button.y;
             if (context_mouse_down(e.button)) break;  // a right click's menu (a click elsewhere shuts it, and goes on)
+            if (leader_mouse_down(e.button)) break;  // the command menu (a click elsewhere shuts it) (appleader.cpp)
             if (find_open_ && find_mouse_down(e.button)) break;  // on the box that finds things, or beside it (which shuts it)
             if (chrome_here()) {  // (the first window's own: appwindows.cpp)
                 if (toast_menu(e.button)) break;  // a right click on a message: mute its kind (appdiag.cpp)
@@ -2307,6 +2308,7 @@ void App::handle_event(const SDL_Event& e) {
             mouse_x_ = e.motion.x;
             mouse_y_ = e.motion.y;
             if (context_mouse_motion(e.motion)) break;
+            if (leader_mouse_motion(e.motion)) break;
             if (find_open_ && find_mouse_motion(e.motion)) break;
             if (term_mouse_motion(e.motion)) break;  // choosing text in a terminal
             if (image_mouse_motion(e.motion) || pdf_mouse_motion(e.motion)) break;  // a picture or a PDF's pages being dragged

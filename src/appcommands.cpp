@@ -10,7 +10,9 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
 #include <cstring>
+#include <unordered_map>
 
 #include "app.hpp"
 #include "applua.hpp"
@@ -113,6 +115,7 @@ struct App::Commands {
         bool cells = false;             // a "# %%" cell's: listed only for a notebook or a file of a language with cells (Python, Julia, R, MATLAB)
     };
     std::vector<Command> all;
+    std::unordered_map<std::string_view, u32> by_title;  // (each title's place in `all`, made once the list is)
     // The side panel's tabs a command shows (the panel's own numbers are one
     // more: its first tab, Files, has a command of its own).
     enum : int { kNone = -1, kProblems, kGit, kProfile, kDebug, kBuild };
@@ -413,6 +416,7 @@ void App::commands_create() {
     own("Show the name at the cursor in the schematic", {}, [this] { schematic_here(); });
     own("Copy as WaveDrom", {}, [this] { wave_copy_wavedrom(); });
     own("Waves: compare with another wave tab\xE2\x80\xA6", {}, [this] { wave_compare_pick(); });
+    c.back().waves = true;  // (only with waves in front, as the wave tab's own)
     own("Show the design hierarchy", {}, [this] { hdl_hierarchy(); });
     own("Add the signal at the cursor to the waves", {}, [this] { hdl_wave_add_here(); });
     own("Show the drivers and loads of the signal at the cursor", {}, [this] { hdl_drivers_here(); });
@@ -1040,6 +1044,33 @@ void App::commands_create() {
     own("Git: Read the failed CI jobs' logs into Problems", {}, [this] {
         if (Commands::git_ready(*this)) ci_failed_logs();
     });
+    // The command menu, opened in any mode (Vim's \ opens it in Normal mode too).
+    own("Open the command menu", {key(SDLK_SEMICOLON, kP)}, [this] { leader_toggle(); });
+    for (u32 i = 0; i < c.size(); ++i) commands_->by_title.emplace(c[i].title, i);  // (the first of a title, as the search finds it)
+}
+
+u32 App::command_id(std::string_view title) const {
+    if (!commands_) return ~0u;
+    const auto it = commands_->by_title.find(title);
+    return it == commands_->by_title.end() ? ~0u : it->second;
+}
+
+size_t App::command_count() const { return commands_ ? commands_->all.size() : 0; }
+
+const std::string& App::command_title(size_t id) const { return commands_->all[id].title; }
+
+bool App::command_here(std::string_view title) const {
+    const u32 id = command_id(title);
+    if (id == ~0u) return true;  // (a plugin's: wherever it is)
+    const Commands::Command& c = commands_->all[id];
+    const Doc& front = *pane_->doc;
+    if (c.waves && !front.wave) return false;
+    if (c.term && !front.term) return false;
+    if (c.cells) {
+        const std::string lang = front.term ? std::string() : file_language();
+        if (!(front.nb || lang == "python" || lang == "julia" || lang == "r" || lang == "matlab")) return false;
+    }
+    return true;
 }
 
 // Cmd+F: a search in the file in front, starting from the selection (its
@@ -1473,6 +1504,10 @@ std::string& menu_shown() {
     static std::string s;
     return s;
 }
+std::string& menu_stamp() {  // (what the shown ones were said for)
+    static std::string s;
+    return s;
+}
 
 void menu_click(int id) {
     menu_clicked().push_back(static_cast<u32>(id));
@@ -1507,177 +1542,159 @@ unsigned menu_key(const Chord& c, unsigned* mods) {
 
 }  // namespace
 
-// blit's commands in the system's menu bar, as a Mac app has them: what it
-// can do found by looking, each with its keys. The keys stay the window's
-// (blit runs a key as where it was pressed has it); a click runs the
-// command as the command search would.
+// blit's commands in the system's menu bar, as a Mac app has them: every
+// command of the command menu's (\), each menu one or more of its groups
+// (their own groups submenus), the ones a Mac app puts first first, each
+// with its keys. The keys stay the window's (blit runs a key as where it
+// was pressed has it); a click runs the command as the command search
+// would. Each command is in one place (Help's few aside).
 void App::menu_create() {
     if (!commands_) return;
-    static const struct {
-        const char* menu;
-        const char* title;  // a command's whole title; "-": a line between
-    } kItems[] = {
-        {"File", "New file"},
-        {"File", "Open a file\xE2\x80\xA6"},
-        {"File", "Open a folder\xE2\x80\xA6"},
-        {"File", "New project\xE2\x80\xA6"},
-        {"File", "Connect to a server\xE2\x80\xA6"},
-        {"File", "-"},
-        {"File", "Save"},
-        {"File", "Save as\xE2\x80\xA6"},
-        {"File", "Save with sudo"},
-        {"File", "Save all"},
-        {"File", "-"},
-        {"File", "Close the tab"},
-        {"Edit", "Undo"},
-        {"Edit", "Redo"},
-        {"Edit", "-"},
-        {"Edit", "Cut"},
-        {"Edit", "Copy"},
-        {"Edit", "Paste"},
-        {"Edit", "Select all"},
-        {"Edit", "-"},
-        {"Edit", "Find in this file"},
-        {"Edit", "Replace in this file"},
-        {"Edit", "Search in files"},
-        {"Edit", "Replace in files"},
-        {"View", "Command search"},
-        {"View", "-"},
-        {"View", "Show or hide the side panel"},
-        {"View", "Show Files"},
-        {"View", "Show Problems"},
-        {"View", "Show Git"},
-        {"View", "Show Build"},
-        {"View", "Show Tests"},
-        {"View", "Show Targets"},
-        {"View", "Show or hide the Inspector"},
-        {"View", "Show Debug"},
-        {"View", "Show Profile"},
-        {"View", "Show or hide the terminal"},
-        {"View", "-"},
-        {"View", "Make the text bigger"},
-        {"View", "Make the text smaller"},
-        {"View", "Reset text size"},
-        {"View", "Make this split's text bigger"},
-        {"View", "Make this split's text smaller"},
-        {"View", "Reset this split's text size"},
-        {"View", "Toggle soft wrap"},
-        {"View", "Toggle distraction-free mode"},
-        {"View", "Choose a theme\xE2\x80\xA6"},
-        {"Go", "Go to file"},
-        {"Go", "Search everywhere"},
-        {"Go", "Show the file's outline"},
-        {"Go", "-"},
-        {"Go", "Go to the definition"},
-        {"Go", "Find references"},
-        {"Go", "Go back"},
-        {"Go", "Go forward"},
-        {"Go", "-"},
-        {"Go", "Go to the next problem"},
-        {"Go", "Go to the previous problem"},
-        {"Go", "-"},
-        {"Go", "Go to the next tab"},
-        {"Go", "Go to the previous tab"},
-        {"Run", "Run the build task"},
-        {"Run", "Stop the build"},
-        {"Run", "Edit the run configurations"},
-        {"Run", "-"},
-        {"Run", "Start or continue debugging"},
-        {"Run", "Stop debugging"},
-        {"Run", "Restart debugging"},
-        {"Run", "Pause the program being debugged"},
-        {"Run", "Add or remove a breakpoint"},
-        {"Run", "Step over"},
-        {"Run", "Step into"},
-        {"Run", "Step out"},
-        {"Run", "-"},
-        {"Run", "Run the tests"},
-        {"Run", "Run the test at the cursor"},
-        {"Run", "Debug the test at the cursor"},
-        {"Run", "-"},
-        {"Run", "Record a profile of the Profile tab's program"},
-        // (Each shown only while the project has its kind of target: menu_filter.)
-        {"Hardware", "Flash the board"},
-        {"Hardware", "Attach to the running board"},
-        {"Hardware", "Read the flash back and compare"},
-        {"Hardware", "Choose the probe\xE2\x80\xA6"},
-        {"Hardware", "-"},
-        {"Hardware", "Open the board's serial monitor"},
-        {"Hardware", "Open the board's RTT"},
-        {"Hardware", "Show the peripherals"},
-        {"Hardware", "Show the fault report"},
-        {"Hardware", "Show the RTOS's tasks and queues"},
-        {"Hardware", "Show the stack depth"},
-        {"Hardware", "-"},
-        {"Hardware", "Show the CubeMX project's pins and clocks"},
-        {"Hardware", "Show the SWO trace's exceptions and PC samples"},
-        {"Hardware", "Configure the project (Kconfig)"},
-        {"Hardware", "-"},
-        {"Hardware", "Program the FPGA (SRAM)"},
-        {"Hardware", "Program the FPGA's flash"},
-        {"Hardware", "Show the timing paths"},
-        {"Hardware", "Show the pins"},
-        {"Hardware", "Open the last run's waves"},
-        {"Hardware", "Run the simulation\xE2\x80\xA6"},
-        {"Hardware", "Run a regression\xE2\x80\xA6"},
-        {"Hardware", "Open a simulation log\xE2\x80\xA6"},
-        {"Hardware", "-"},
-        {"Hardware", "Show a program's GPU code (ISA)\xE2\x80\xA6"},
-        {"Hardware", "Show the GPU's dispatches"},
-        {"Hardware", "Open a GPU dump\xE2\x80\xA6"},
-        {"Help", "Command search"},
-        {"Help", "Search the documentation\xE2\x80\xA6"},
-        {"Help", "Open a man page\xE2\x80\xA6"},
-        {"Help", "Show the messages"},
-        {"Help", "-"},
-        {"Help", "Check for updates"},
+    static const struct Top {
+        const char* name;
+        const char* groups;  // the command menu's groups, by their keys: "f" its items here, ">R" a submenu; "^" the top's own
+        std::vector<const char*> head;  // first, in this order ("-": a line between)
+    } kTops[] = {
+        {"File", "f q >R",
+         {"New file", "Open a file\xE2\x80\xA6", "Open a folder\xE2\x80\xA6", "New project\xE2\x80\xA6", "Connect to a server\xE2\x80\xA6", "-", "Save", "Save as\xE2\x80\xA6", "Save with sudo",
+          "Save all", "-", "Close the tab"}},
+        {"Edit", "E", {"Undo", "Redo", "-", "Cut", "Copy", "Paste", "Select all", "-", "Find in this file", "Replace in this file"}},
+        {"View", "u >x >w >W",
+         {"Open the command menu", "Command search", "-", "Show or hide the side panel", "Show Files", "Show Problems", "Show Git", "Show Build", "Show Tests", "Show Targets",
+          "Show or hide the Inspector", "Show Debug", "Show Profile", "Show or hide the terminal", "-", "Make the text bigger", "Make the text smaller", "Reset text size",
+          "Make this split's text bigger", "Make this split's text smaller", "Reset this split's text size", "Toggle soft wrap", "Toggle distraction-free mode",
+          "Choose a theme\xE2\x80\xA6"}},
+        {"Search", "s", {"Search in files", "Replace in files", "Search everywhere"}},
+        {"Go", "^ b",
+         {"Go to file", "Show the file's outline", "-", "Go to the definition", "Find references", "Go back", "Go forward", "-", "Go to the next problem",
+          "Go to the previous problem", "-", "Go to the next tab", "Go to the previous tab"}},
+        {"Code", "c >C >y >n >m", {}},
+        {"Git", "g", {}},
+        {"Run", "r >p",
+         {"Run the build task", "Stop the build", "Edit the run configurations", "-", "Run the tests", "Run the test at the cursor", "Debug the test at the cursor", "-",
+          "Record a profile of the Profile tab's program"}},
+        {"Debug", "d",
+         {"Start or continue debugging", "Stop debugging", "Restart debugging", "Pause the program being debugged", "Add or remove a breakpoint", "Step over", "Step into",
+          "Step out"}},
+        {"Terminal", "t", {}},
+        {"Hardware", "h",
+         {"Flash the board", "Attach to the running board", "Read the flash back and compare", "Choose the probe\xE2\x80\xA6", "-", "Open the board's serial monitor",
+          "Open the board's RTT", "Show the peripherals", "Show the fault report", "Show the RTOS's tasks and queues", "Show the stack depth", "-",
+          "Program the FPGA (SRAM)", "Program the FPGA's flash", "Show the timing paths", "Show the pins", "Open the last run's waves", "Run the simulation\xE2\x80\xA6",
+          "Run a regression\xE2\x80\xA6", "Open a simulation log\xE2\x80\xA6"}},
     };
+    // A group's submenu: its name as a Mac menu says it (none of them "Window", the system's).
+    static const std::pair<const char*, const char*> kNames[] = {
+        {"R", "Remote"}, {"RS", "Share and pair"}, {"x", "Problems"}, {"w", "Splits"}, {"W", "Waves"}, {"C", "C and C++"}, {"y", "Python"},
+        {"n", "Notebook cells"}, {"m", "MATLAB"}, {"p", "Profile"}, {"gG", "GitHub"}, {"gv", "Bisect"}, {"dR", "rr"}, {"dg", "GPU"},
+        {"dM", "Memory"}, {"hv", "FPGA and Vivado"}, {"hu", "Simulation and UVM"}, {"hi", "Serial port"}, {"sQ", "Quickfix"},
+    };
+    const std::vector<CommandLeaf> tree = command_tree();
+    auto group_name = [&](const std::string& keys) {
+        for (const auto& [k, n] : kNames)
+            if (keys == k) return std::string(n);
+        for (const CommandLeaf& l : tree)
+            if (l.group && l.keys == keys) {
+                std::string n = l.label;
+                for (char& ch : n)
+                    if (ch == '/') ch = ',';
+                if (!n.empty()) n[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(n[0])));
+                return n;
+            }
+        return keys;
+    };
+    auto is_group = [&](const std::string& keys) { return std::ranges::any_of(tree, [&](const CommandLeaf& l) { return l.group && l.keys == keys; }); };
+
     const auto& all = commands_->all;
-    auto find = [&](std::string_view title) -> int {
-        for (size_t i = 0; i < all.size(); ++i)
-            if (all[i].title == title) return static_cast<int>(i);
-        return -1;
-    };
+    std::vector<char> used(all.size(), 0);
+    for (const char* t : {"Settings", "Quit"})
+        if (const u32 id = command_id(t); id != ~0u) used[id] = 1;  // (the application menu's)
     blit_mac_menu_handler(menu_click);
+    menu_ids().clear();
+    menu_shown().clear();
+    menu_stamp().clear();
     bool line = false;  // (a line waits for the next item, so none ends a menu or comes twice)
-    const char* menu = "";
-    for (const auto& it : kItems) {
-        if (std::strcmp(it.menu, menu) != 0) {
-            menu = it.menu;
-            line = false;
-        }
-        if (std::strcmp(it.title, "-") == 0) {
-            line = true;
-            continue;
-        }
-        const int id = find(it.title);
-        if (id < 0) continue;
-        if (line) blit_mac_menu_add(menu, "-", 0, 0, 0);
+    std::string at;     // (the menu the last item went in)
+    auto add = [&](const std::string& menu, const std::string& title, bool again) {
+        const u32 id = command_id(title);
+        if (id == ~0u || (used[id] && !again)) return;
+        used[id] = 1;
+        if (menu != at) line = false, at = menu;
+        if (line) blit_mac_menu_add(menu.c_str(), "-", 0, 0, 0);
         line = false;
         unsigned key = 0, mods = 0;
         if (!all[id].keys.empty()) key = menu_key(all[id].keys.front(), &mods);
         if (!key) mods = 0;
-        blit_mac_menu_add(menu, it.title, id, key, mods);
-        menu_ids().push_back(id);
+        blit_mac_menu_add(menu.c_str(), title.c_str(), static_cast<int>(id), key, mods);
+        menu_ids().push_back(static_cast<int>(id));
+    };
+    auto rule = [&](const std::string& menu) {
+        if (at == menu) line = true;
+    };
+    for (const Top& top : kTops) {
+        const std::string name = top.name;
+        for (const char* t : top.head) {
+            if (std::strcmp(t, "-") == 0) rule(name);
+            else add(name, t, false);
+        }
+        rule(name);
+        // Its groups: each one's own items here (or in its submenu), its groups' in theirs.
+        std::string_view gs = top.groups;
+        while (!gs.empty()) {
+            const size_t sp = gs.find(' ');
+            std::string g(gs.substr(0, sp));
+            gs = sp == std::string_view::npos ? std::string_view() : gs.substr(sp + 1);
+            const bool sub = g.starts_with('>');
+            if (sub) g.erase(0, 1);
+            const bool root = g == "^";
+            const std::string base = sub ? name + "/" + group_name(g) : name;
+            for (const CommandLeaf& l : tree) {
+                if (l.group) continue;
+                if (root ? l.keys.size() != 1 : (l.keys.size() <= g.size() || !l.keys.starts_with(g))) continue;
+                std::string menu = base;
+                for (size_t n = g.size() + 1; !root && n < l.keys.size(); ++n)
+                    if (const std::string pre = l.keys.substr(0, n); is_group(pre)) menu += "/" + group_name(pre);
+                add(menu, l.command, false);
+            }
+            rule(name);
+        }
     }
-    if (const int id = find("Settings"); id >= 0) blit_mac_menu_app_item("Settings", id);
-    if (const int id = find("Quit"); id >= 0) blit_mac_menu_app_item("Quit", id);
+    for (const char* t : {"Open the command menu", "Command search", "Command search: find by keys", "Search the documentation\xE2\x80\xA6", "Open a man page\xE2\x80\xA6", "Show the messages", "-",
+                          "Check for updates"}) {
+        if (std::strcmp(t, "-") == 0) rule("Help");
+        else add("Help", t, true);
+    }
+    if (const u32 id = command_id("Settings"); id != ~0u) blit_mac_menu_app_item("Settings", static_cast<int>(id));
+    if (const u32 id = command_id("Quit"); id != ~0u) blit_mac_menu_app_item("Quit", static_cast<int>(id));
     blit_mac_menu_done();
     menu_filter();
 }
 
 // The menu bar's items as the command search has them: one for a kind of
 // target the project does not have (an FPGA's without HDL and its
-// constraints, a board's without firmware, a GPU's without kernels) is
-// hidden, as it is left out everywhere else. Said again when that changes.
+// constraints, a board's without firmware, a GPU's without kernels), or
+// for a place the keyboard is not (the waves' without waves in front, a
+// terminal's without one), is hidden, as it is left out everywhere else.
+// Said again when what that turns on changes (looked at every tick, so
+// only what is cheap to look at).
 void App::menu_filter() {
-    std::string now;
-    for (const int id : menu_ids()) now += lab_allows(commands_->all[static_cast<size_t>(id)].title) ? '1' : '0';
+    std::string stamp = lab_scanned() ? (lab_busy() ? "b" : "s") : "-";
+    for (int k = 0; k < 16; ++k) stamp += lab_has(k) ? '1' : '0';
+    const Doc& front = *pane_->doc;
+    stamp += std::to_string(reinterpret_cast<uintptr_t>(&front)) + (front.wave ? "w" : "") + (front.term ? "t" : "") + (front.nb ? "n" : "") + front.ed.path;
+    for (const std::unique_ptr<Pane>& p : panes_)
+        for (const auto& d : p->docs) stamp += "|" + std::to_string(reinterpret_cast<uintptr_t>(d.get()));
+    if (stamp == menu_stamp()) return;
+    menu_stamp() = stamp;
+    std::string now(commands_->all.size(), '0');
+    for (const int id : menu_ids()) {
+        const std::string& t = commands_->all[static_cast<size_t>(id)].title;
+        now[static_cast<size_t>(id)] = lab_allows(t) && command_here(t) ? '1' : '0';
+    }
     std::string& was = menu_shown();
     if (now == was) return;
     was = now;
-    for (size_t i = 0; i < menu_ids().size(); ++i) blit_mac_menu_show(menu_ids()[i], now[i] == '1');
-    blit_mac_menu_tidy();
+    blit_mac_menu_show_all(now.c_str());
 }
 
 void App::menu_take() {
