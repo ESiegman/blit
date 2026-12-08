@@ -73,6 +73,7 @@ struct App::EmbUi {
     i64 measure_from = -1, measure_to = -1;  // its lines, from 0 (-1: not chosen yet)
     bool temp_from = false, temp_to = false;  // (each a breakpoint of blit's own, not one the user had)
     int measure_phase = 0;                   // 0 not armed, 1 on the way to the first line, 2 counting to the second
+    u32 measure_again = 0;                   // stops at the first line again while counting (the user's breakpoint there: each one's halt and resume counted)
     u64 measure_gen = 0;
     // What it came to, after the second line while the file is open.
     std::string note_path, note_text;
@@ -593,6 +594,13 @@ void App::cycles_measure(int which) {
 void App::cycles_measure_begin() {
     EmbUi& ui = emb();
     const u64 gen = ui.measure_gen;
+    // (blit's breakpoint on the first line taken away before going on: the
+    // line may have other places that run again, such as a for loop's
+    // back edge, and each stop there would add its halt and resume, some 35
+    // to 45 cycles, to the count. Only the second line stops it now. The
+    // user's own breakpoint there is left as it is.)
+    if (ui.temp_from) debug_temp_drop(ui.measure_path, static_cast<u32>(ui.measure_from));
+    ui.measure_again = 0;
     cycles_zero([this, gen](bool ok, std::string out) {
         if (!embui_ || embui_->measure_gen != gen || embui_->measure_phase != 1) return;
         if (!ok) {
@@ -636,12 +644,16 @@ void App::cycles_measure_stop() {
     // (The first line again before the second, as in a loop around both or
     // a first line inside one: on, counting, rather than left stopped there.
     // The core's halts do not count: DWT's counter stands still while it is.)
-    if (ui.measure_phase == 2 && l == ui.measure_from) return debug_command("continue");
+    if (ui.measure_phase == 2 && l == ui.measure_from) {
+        ++ui.measure_again;
+        return debug_command("continue");
+    }
     if (ui.measure_phase != 2 || l != ui.measure_to) return;
     const u64 gen = ui.measure_gen;
     const i64 from = ui.measure_from, to = ui.measure_to;
     const std::string path = ui.measure_path;
-    debug_read_bytes(kDwtCyccnt, 4, [this, gen, from, to, path](std::string bytes, u64) {
+    const u32 again = ui.measure_again;
+    debug_read_bytes(kDwtCyccnt, 4, [this, gen, from, to, path, again](std::string bytes, u64) {
         if (!embui_ || embui_->measure_gen != gen) return;
         cycles_measure_end();
         if (bytes.size() < 4) return notify("DWT's cycle count could not be read", 1);
@@ -652,7 +664,10 @@ void App::cycles_measure_stop() {
         e.note_line = to;
         e.note_text = cycles_words(n, e.hz) + " from line " + std::to_string(from + 1);  // (the count first: a long line's end leaves little room)
         e.note_font = ~0ull;
-        notify("Line " + std::to_string(from + 1) + " to line " + std::to_string(to + 1) + ": " + cycles_words(n, e.hz));
+        // (Stops at the user's own breakpoint on the first line, while
+        // counting: said, as each one's halt and resume is in the count.)
+        const std::string stops = again ? ", with " + std::to_string(again) + (again == 1 ? " stop" : " stops") + " at your breakpoint on line " + std::to_string(from + 1) + " counted" : "";
+        notify("Line " + std::to_string(from + 1) + " to line " + std::to_string(to + 1) + ": " + cycles_words(n, e.hz) + stops);
         dirty_ = true;
     });
 }

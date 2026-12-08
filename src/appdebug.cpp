@@ -354,6 +354,7 @@ bool App::debug_chosen_break(i64 at, std::string* path, u32* line) { return debu
 void App::debug_enable_break(i64 line) { debugui_->dbg.debug_enable_break(line); }
 bool App::debug_temp_break(u32 line) { return debugui_->dbg.debug_temp_break(line); }
 void App::debug_temp_clear() { debugui_->dbg.debug_temp_clear(); }
+void App::debug_temp_drop(const std::string& path, u32 line) { debugui_->dbg.debug_temp_drop(path, line); }
 std::vector<u32> App::debug_temp_lines(const std::string& path) const { return debugui_ ? debugui_->dbg.debug_temp_lines(path) : std::vector<u32>{}; }
 bool App::debug_stop_place(std::string* path, u32* line) const { return debugui_ && debugui_->dbg.debug_stop_place(path, line); }
 void App::debug_breaks_said(const std::string& path, const std::vector<u32>& asked, bool ok, const json::Value& answers, const std::string& message) { debugui_->dbg.debug_breaks_said(path, asked, ok, answers, message); }
