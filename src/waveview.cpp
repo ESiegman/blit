@@ -553,6 +553,11 @@ std::string wave_view_json(const Wave& w, const WaveSaved& s) {
             if (s.marked & (1u << k)) j.member(std::string(1, static_cast<char>('a' + k)), s.marks[k]);
         j.end_object();
     }
+    if (!s.decoders.empty()) {
+        j.key("decoders").begin_array();
+        for (const std::string& d : s.decoders) j.value(d);
+        j.end_array();
+    }
     if (s.has_cursor) j.member("cursor", s.cursor);
     if (s.to > s.from) {
         j.member("from", s.from);
@@ -596,6 +601,8 @@ bool wave_view_parse(const Wave& w, std::string_view text, WaveSaved* out, u32* 
         }
         out->items.push_back(std::move(it));
     }
+    for (const json::Value d : root["decoders"])
+        if (d.is_string() && !d.str().empty()) out->decoders.emplace_back(d.str());
     for (const json::Value m : root["markers"]) {
         const std::string_view k = m.key();
         if (k.size() == 1 && k[0] >= 'a' && k[0] <= 'z' && m.is_number()) {

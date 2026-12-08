@@ -1079,3 +1079,72 @@ def test_times_in_a_terminal(t):
     lines = run(t, "1600x900", "%s;text:echo @ 300 and 5 ns;key:Return;termwait:and 5;termclick:@ 300;frame;wavedump;termclick:5 ns;frame;wavedump" % below, W + "/ila_one.vcd")
     got = J(re.sub(r", view .*", "", l) for l in lines if l.startswith("ila_one.vcd"))
     t.check("an ILA capture: @ 300 is sample 300, 5 ns nothing", got, "ila_one.vcd: read, cursor 300 ;; ila_one.vcd: read, cursor 300")
+
+
+def uart_vcd(text, baud_ns=1000):
+    """A dump of tb.tx carrying `text` as UART (8N1, a bit each baud_ns ns), and a clock beside it."""
+    out = ["$timescale 1ns $end", "$scope module tb $end", "$var wire 1 ! tx $end", "$var wire 1 \" clk $end", "$upscope $end", "$enddefinitions $end", "#0", "1!", "0\""]
+    t = 2000
+    for ch in text.encode():
+        bits = [0] + [(ch >> k) & 1 for k in range(8)] + [1]
+        for b in bits:
+            out += ["#%d" % t, "%d!" % b]
+            t += baud_ns
+        t += 2 * baud_ns
+    out += ["#%d" % t, "1\""]
+    return "\n".join(out) + "\n"
+
+
+def test_decoders(t):
+    # Protocol decoders (src/wavedecode.hpp; tests/wavedecode_test.cpp has
+    # each protocol's bits): "Waves: decode a protocol…" picks one, offers a
+    # line with the signals guessed (the row chosen's), and adds a row of
+    # its transactions (a box a byte, a line while idle) at the end, in a
+    # scope "decoded". The decoder is kept with the view and decodes again
+    # when the dump is opened again; dd on its row removes it.
+    W = setup(t)
+    t.write("work/uart.vcd", uart_vcd("Hi"))
+    vcd = W + "/uart.vcd"
+    decode = "frame;wavewait;command:Waves: decode a protocol…;findwait;text:UART;findwait;key:Return;text:uart rx=tb.tx baud=1M;key:Return;settle"
+    lines = run(t, "1600x900", decode + ";wavedump;key:j;key:j;key:n;wavedump;key:n;key:n;wavedump", vcd)
+    rows = [l for l in lines if "decoded." in l]
+    t.check("the decoded row, idle at the start", rows[0] if rows else "", " decoded.uart:tx = ")
+    t.check("its first byte", rows[1] if len(rows) > 1 else "", ">decoded.uart:tx = 0x48 'H'")
+    t.check("its second", rows[2] if len(rows) > 2 else "", ">decoded.uart:tx = 0x69 'i'")
+    kept = t.state(W, "waves", "uart.json")
+    with open(kept) as f:
+        t.check("kept with the view", "kept" if '"uart rx=tb.tx baud=1M"' in f.read() else "not kept", "kept")
+    lines = run(t, "1600x900", "frame;wavewait;settle;wavedump", vcd, keep=True)
+    t.check("decoded again when opened again", re.sub(r" = .*", "", row(lines, r"decoded\.")), " decoded.uart:tx")
+    lines = run(t, "1600x900", "frame;wavewait;settle;key:j;key:j;key:d;key:d;wavedump", vcd, keep=True)
+    t.check("dd on its row: gone", row(lines, r"decoded\."), "")
+    with open(kept) as f:
+        t.check("and the decoder with it", "kept" if "decoders" in f.read() else "gone", "gone")
+    # A line that cannot be decoded: said, and no row.
+    lines = run(t, "1600x900", decode.replace("baud=1M", "baud=1000M"), vcd)
+    t.check("a baud rate too fast for the dump: said", "said" if any("shorter than two of the dump's time units" in l for l in lines) else J(lines), "said")
+
+
+def test_spectrum(t):
+    # "Waves: spectrum of the row": the FFT of a real (or a bus) over the
+    # view, in a table tab of its own, plotted (levels in dB against Hz),
+    # its peak said.
+    import math
+
+    out = ["$timescale 1us $end", "$scope module tb $end", "$var real 64 ! adc $end", "$upscope $end", "$enddefinitions $end"]
+    for i in range(4000):
+        out += ["#%d" % (i * 10), "r%.6f !" % math.sin(2 * math.pi * 2500 * i * 10e-6)]
+    p = t.write("adc.vcd", "\n".join(out) + "\n")
+    lines = [l for l in t.once("frame;wavewait;command:Waves: spectrum of the row;tablewait;frame;dump", p, size="1600x900") if not l.startswith("[")]
+    said = [l for l in lines if "Spectrum of" in l]
+    t.check("its peak said", re.sub(r"(\d+)\.\d+ Hz", r"\1 Hz", re.sub(r" at .*", "", said[0])) if said else J(lines), "blit: Spectrum of tb.adc: peak 2500 Hz")
+    t.check("in a table tab of its own", "tab" if any("Spectrum: adc" in l for l in lines) else J(lines), "tab")
+
+
+def test_logic_captures(t):
+    # A logic analyser's capture opened as waves: a Saleae export (its
+    # channels, times in seconds from the first) and a sigrok session
+    # (tests/wavedecode_test.cpp reads one made by hand).
+    p = t.write("logic.csv", "Time [s],Channel 0,Channel 1\n0.000000,1,0\n0.000001,0,0\n0.000002,0,1\n0.000003,1,1\n")
+    lines = [l for l in t.once("frame;wavewait;wavedump", p, size="1600x900") if not l.startswith("[")]
+    t.check("a Saleae export: its waves", J(lines[:3]), "logic.csv: read, cursor 0 ps, view 0 ps to 3 us ;; >capture.Channel_0 = 1 ;;  capture.Channel_1 = 0")

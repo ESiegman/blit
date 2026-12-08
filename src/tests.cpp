@@ -125,6 +125,25 @@ const std::vector<TestRunner>& builtin_test_runners() {
          "runSVUnit",
          "runSVUnit --filter {tests::}",
          "tests.xml"},
+        // (cocotb's: a Makefile that includes cocotb's makefiles, its test
+        // modules (COCOTB_TEST_MODULES, or MODULE before cocotb 2.0) each
+        // a Python file beside it, each @cocotb.test function a test,
+        // "module.name" as cocotb's results.xml names them (classname the
+        // module); run by make with waves on (WAVES=1: Icarus, Verilator,
+        // Questa, Riviera), those chosen each by a run of its own with
+        // COCOTB_TEST_FILTER (cocotb's makefiles put it in a shell command
+        // unquoted: one name, no alternatives), their reports one after
+        // the other; or all at once by TESTCASE before 2.0.)
+        {"cocotb",
+         {"Makefile"},
+         "cocotb",
+         R"(for m in $(sed -nE 's/^[[:space:]]*(export[[:space:]]+)?(COCOTB_TEST_MODULES|MODULE)[[:space:]]*[?:+]?=[[:space:]]*//p' Makefile | sed 's/#.*//' | head -1 | tr ',' ' '); do f=$(echo "$m" | tr . /).py; [ -f "$f" ] || continue; awk -v m="$m" '
+/^[ 	]*@cocotb\.test/ { t = 1; next }
+t && /^[ 	]*(async[ 	]+)?def[ 	]/ { s = $0; sub(/^[ 	]*(async[ 	]+)?def[ 	]+/, "", s); sub(/[^A-Za-z0-9_].*$/, "", s); print m "." s; t = 0 }
+' "$f"; done)",
+         "make WAVES=1 COCOTB_RESULTS_FILE={junit}",
+         R"c(case "$(cocotb-config --version 2>/dev/null)" in 1.*) make WAVES=1 COCOTB_RESULTS_FILE={junit} TESTCASE="$(printf %s {tests:,} | sed -E 's/[^,]*\.//g')" ;; *) r={junit}; rm -f "$r"; n=0; f=; for t in {tests}; do n=$((n+1)); make WAVES=1 COCOTB_RESULTS_FILE="$r.$n" COCOTB_TEST_FILTER="^$t\$" || f=1; cat "$r.$n" >> "$r" 2>/dev/null; rm -f "$r.$n"; done; [ -z "$f" ] ;; esac)c",
+         ""},
         // (MATLAB's: runtests' test files (test*.m, *Test.m, *_test.m), each
         // script one test, a function-based file's test functions and a test
         // class's Test methods each one, "file.test" as its JUnit report

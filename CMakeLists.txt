@@ -502,7 +502,7 @@ target_sources(blit PRIVATE src/appcrash.cpp)
 # rows and their values (waveview.cpp), and its lanes in tiles and the
 # workers that paint them (wavetile.cpp: the same pixels on every system, as
 # the diagrams' below).
-target_sources(blit PRIVATE src/appwave.cpp src/wavetabs.cpp src/waveview.cpp src/wavecompare.cpp src/wavetile.cpp)
+target_sources(blit PRIVATE src/appwave.cpp src/wavetabs.cpp src/waveview.cpp src/wavecompare.cpp src/wavetile.cpp src/wavedecode.cpp src/wavecapture.cpp)
 # Simulation runs: which simulator a task runs, and the dump a run wrote,
 # opened in the wave tab as it ends.
 target_sources(blit PRIVATE src/simrun.cpp src/appsim.cpp)
@@ -649,6 +649,10 @@ if(BLIT_DEV)
   add_executable(blit_sign_test tests/sign_test.cpp)
   target_link_libraries(blit_sign_test PRIVATE blit_sign)
   add_test(NAME sign COMMAND blit_sign_test)
+  # The wave tab's protocol decoders, spectrum and logic analysers' captures (tests/wavedecode_test.cpp).
+  add_executable(blit_wavedecode_test tests/wavedecode_test.cpp src/wavedecode.cpp src/wavecapture.cpp)
+  target_link_libraries(blit_wavedecode_test PRIVATE blit_archive blit_lsp blit_core)
+  add_test(NAME wavedecode COMMAND blit_wavedecode_test)
   add_executable(blit_streamplot_test tests/streamplot_test.cpp)
   target_link_libraries(blit_streamplot_test PRIVATE blit_core)
   add_test(NAME streamplot COMMAND blit_streamplot_test)

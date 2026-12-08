@@ -319,6 +319,11 @@ void wave_paint_tile(const WaveTileJob& j, const DiagramFont* font, RasterImage*
                 continue;
             }
             if (!shown(u)) continue;
+            // (A decoder's row while the bus is idle, an empty string: a line along the middle, no box.)
+            if (lane.kind() == LaneKind::kText && lane.text(u.v).empty()) {
+                p.rect(u.x0, mid, u.x1, mid + p.lw, line, 0.5f);
+                continue;
+            }
             // How far in from each end the slants reach: half the run at most.
             const int half = std::max(0, (u.x1 - u.x0) / 2);
             const int s0 = u.edge0 ? std::min(slant, half) : 0;

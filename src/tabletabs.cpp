@@ -383,6 +383,7 @@ struct TableView {
     // the theme, the rows, what is plotted), and as drawn.
     bool plot = false;
     i64 plot_x = -1;  // the column along x; -1: the rows' places
+    std::vector<i64> plot_wanted;  // (a plot asked for before the columns are known: x, then the ys; made once they are)
     std::vector<u32> plot_ys;
     bool plot_counts = false;  // a text column: its commonest values counted
     u64 plot_r0 = 0, plot_r1 = ~0ull;  // (the rows on show plotted, from and to)
@@ -1172,6 +1173,18 @@ struct TableTabs::Impl {
             for (u32 c = 0; c < v.cols.size() && c < cells.size(); ++c) v.cols[c].width = std::max(v.cols[c].width, width_of(cells[c]));
         }
         for (TableColumn& c : v.cols) c.width = std::clamp(c.width, kWidthLeast, kWidthMost);
+        if (v.plot_wanted.size() >= 2) {
+            v.plot_x = v.plot_wanted[0] < static_cast<i64>(v.cols.size()) ? v.plot_wanted[0] : -1;
+            v.plot_ys.clear();
+            for (size_t k = 1; k < v.plot_wanted.size(); ++k)
+                if (v.plot_wanted[k] >= 0 && v.plot_wanted[k] < static_cast<i64>(v.cols.size())) v.plot_ys.push_back(static_cast<u32>(v.plot_wanted[k]));
+            v.plot_counts = false;
+            v.plot_r0 = 0, v.plot_r1 = ~0ull;
+            v.plot = !v.plot_ys.empty();
+            v.plot_asked = 0;
+            v.pointer = -1;
+            v.plot_wanted.clear();
+        }
     }
 
     // The cursor's column on show, the columns before it scrolled away as needed.
@@ -1465,6 +1478,11 @@ std::shared_ptr<TableView> TableTabs::open_source(const std::string& name, std::
     auto held = std::make_shared<std::unique_ptr<TableSource>>(std::move(src));
     impl_->read(*v, [held](std::stop_token, TableDone& d) { d.src = std::move(*held); });
     return v;
+}
+
+void TableTabs::plot_when_read(TableView& v, i64 x, std::vector<u32> ys) {
+    v.plot_wanted.assign(1, x);
+    for (const u32 y : ys) v.plot_wanted.push_back(y);
 }
 
 void TableTabs::sync(std::span<TableView* const> all) {

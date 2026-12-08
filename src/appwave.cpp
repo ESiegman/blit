@@ -12,6 +12,8 @@
 #include "app.hpp"
 #include "hdlindex.hpp"
 #include "remote.hpp"
+#include "table.hpp"
+#include "tabletabs.hpp"
 #include "wave.hpp"
 #include "wavetabs.hpp"
 #include "waveview.hpp"
@@ -78,6 +80,13 @@ struct App::Waves final : WaveTabs::Host {
             out.emplace(path, e);
         }
         return out;
+    }
+    void open_rows(const std::string& name, std::string tsv) override {
+        auto bytes = std::make_shared<std::string>(std::move(tsv));
+        app.table_open_source(name, [bytes](std::stop_token stop, std::function<void()>, std::string* no) -> std::unique_ptr<TableSource> {
+            return CsvSource::from_bytes(*bytes, "rows.tsv", stop, [](u64, u64) {}, no);
+        });
+        if (app.pane_ && app.pane_->doc && app.pane_->doc->table) TableTabs::plot_when_read(*app.pane_->doc->table, 0, {1});
     }
     void ask_text(u64 doc, const std::string& title, const std::string& typed, std::function<void(WaveView&, const std::string&)> answer) override {
         app.find_choose(kFindInput, title, typed, [this, doc, answer = std::move(answer)](const std::string& s) {
