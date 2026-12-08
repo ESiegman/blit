@@ -639,6 +639,7 @@ std::vector<Leaf> leader_tree() {
     cmd("hI", "stop RTT server", "Stop the board's RTT server");
     cmd("hO", "live watch", "Show the live watch");
     cmd("hJ", "stop PPK2", "Stop recording the PPK2");
+    cmd("he", "energy per region", "Show the energy per region (the PPK2's logic inputs)");
     group("hi", "serial port");
     cmd("hir", "Return sends\xE2\x80\xA6", "Change what Return sends to the port\xE2\x80\xA6");
     cmd("hit", "times on / off", "Show or hide the serial port's times");

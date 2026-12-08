@@ -8422,6 +8422,30 @@ nor ships it. The first time, blit offers to install it and pyserial
 of its own (`~/.local/share/blit/venvs/blit-ppk2`), saying so before
 anything is fetched. The first PPK2 plugged in is used.
 
+**Energy per region.** To measure what a piece of code costs, drive a
+GPIO high around it and wire the GPIO to one of the PPK2's logic inputs:
+
+```c
+HAL_GPIO_WritePin(GPIOA, GPIO_PIN_5, GPIO_PIN_SET);    // STM32 HAL
+radio_send(packet);
+HAL_GPIO_WritePin(GPIOA, GPIO_PIN_5, GPIO_PIN_RESET);
+// ESP-IDF: gpio_set_level(GPIO_NUM_5, 1) ... 0; Pico SDK: gpio_put(5, 1) ... 0
+```
+
+The board can name the inputs in its run configuration, `"board": { ...,
+"ppk2": { "D0": "radio send", "D3": "sensor read" } }`. **Show the
+energy per region** (`\he`) reads the last recording (this session's, or
+the newest in blit's cache) and writes a table. For each input that went
+high it gives the passes, the energy of each on average, the time high,
+the energy in all, its share and the mean current. A last row covers the
+time in no region. The voltage is the one the recording was made at,
+and energy is current times that voltage over time, from the samples
+averaged to 0.1 ms, so a region shorter than that is measured only as
+well as its share of a 0.1 ms bin. This works the same on ESP32, RP2040
+and STM32, since it needs only a GPIO. Energy per function, from the
+SWO's PC samples lined up against the current, isn't done yet: blit's
+SWO reader hasn't been tried on a board.
+
 ### Crash dumps decoded
 
 When a firmware crashes and its dump comes out in a task's or a run's

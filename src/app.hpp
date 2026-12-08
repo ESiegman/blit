@@ -2513,6 +2513,7 @@ private:
     void ppk2_start(bool source, int mv);
     void ppk2_stop();
     void ppk2_done();
+    void ppk2_energy();  // "Show the energy per region" (energy.hpp)
     bool ppk2_busy() const;  // (its helper starting, or a dump written to: its tab reads on, once it is on show)
     std::string wave_frames(int ms);  // (the tests: frames drawn while the main loop runs)
     bool wave_until(const std::string& path);  // (the tests: the main loop run until a writer is done, and settled)

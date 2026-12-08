@@ -21,10 +21,12 @@
 #include <cctype>
 #include <cmath>
 #include <cstdlib>
+#include <filesystem>
 #include <memory>
 #include <mutex>
 
 #include "app.hpp"
+#include "energy.hpp"
 #include "fsio.hpp"
 #include "job.hpp"
 #include "missing.hpp"
@@ -89,7 +91,7 @@ def main():
     per = max(1, KHZ * 1000 // max(1, a.rate))  # samples a bin
     us_per = 1000 // KHZ  # us a sample
     out = open(a.out, "w")
-    out.write("$version blit plot $end\n$timescale 1us $end\n$scope module ppk2 $end\n")
+    out.write("$version blit plot $end\n$comment blit ppk2 mode=%s mv=%d $end\n$timescale 1us $end\n$scope module ppk2 $end\n" % (a.mode, a.mv))
     out.write("$var real 64 a current_uA $end\n$var real 64 b lowest_uA $end\n$var real 64 c highest_uA $end\n")
     for k in range(8):
         out.write("$var wire 1 %s D%d $end\n" % (chr(ord("d") + k), k))
@@ -310,6 +312,36 @@ void App::ppk2_done() {
     } else if (code != 0 && code != 128 + 15) {
         notify("The PPK2 stopped" + (err.empty() ? std::string(" (status ") + std::to_string(code) + ")" : ": " + err), 1);
     }
+}
+
+// "Show the energy per region": the last PPK2 recording (this session's,
+// else the newest in blit's cache) joined with its logic inputs, the run
+// configuration's board naming them.
+void App::ppk2_energy() {
+    if (!build_root().empty() && !build_ready_for(build_root())) return build_when_ready([this] { ppk2_energy(); });  // (the board's names for its inputs read first)
+    std::string path = ppk2_ ? ppk2_->path : std::string();
+    if (path.empty()) {
+        std::error_code ec;
+        std::filesystem::file_time_type newest{};
+        for (const auto& e : std::filesystem::directory_iterator(cache_dir() + "/numbers", ec)) {
+            const std::string n = e.path().filename().string();
+            std::error_code e2;
+            if (n.starts_with("ppk2-") && n.ends_with(".vcd") && e.last_write_time(e2) > newest) newest = e.last_write_time(e2), path = e.path().string();
+        }
+    }
+    if (path.empty()) return notify("No PPK2 recording yet: \"Record the board's current with a PPK2\u2026\" makes one");
+    std::string text, why;
+    if (!fs_read(path, &text, 1ull << 30)) return notify("Cannot read " + path, 1);
+    std::array<std::string, 8> names;
+    if (const BuildTask* c = run_config(); c && c->board.set) names = c->board.ppk2_inputs;
+    const EnergyReport r = energy_regions(text, 3300, names);
+    const std::string md = energy_markdown(r, std::string("From `") + path.substr(path.rfind('/') + 1) + "`" + (ppk2_ && ppk2_->running ? " (still recording: to now)" : "") + ".");
+    const std::string out = cache_dir() + "/numbers/energy.md";
+    if (!fs_write(out, md, &why)) return notify("Could not write " + out + ": " + why, 1);
+    reload_changed();
+    if (!open_path(out.c_str())) return;
+    if (pane_->doc) pane_->doc->read_only = true;
+    md_open();
 }
 
 bool App::ppk2_busy() const { return ppk2_ && ppk2_->jobs && (ppk2_->starting || ppk2_->jobs->waiting()); }

@@ -5,6 +5,7 @@
 // the tasks each offers (configure, build, test, run, flash, its own
 // targets). The Build tab shows them (appbuild.cpp); any other is
 // init.lua's to add, with blit.build.add.
+#include <array>
 #include <string>
 #include <vector>
 
@@ -58,6 +59,9 @@ struct Board {
     // the TPIU divides: needed), "baud" (the pin's, 2000000), "port" (where
     // OpenOCD serves it, else a free port), "pc_sampling", "exceptions"
     // (true unless false) }.
+    // What its PPK2's logic inputs are wired to (energy.hpp's regions):
+    // "ppk2": { "D0": "radio send", "D3": "sensor read" }.
+    std::array<std::string, 8> ppk2_inputs;
     bool swo = false, swo_pc = true, swo_exceptions = true;
     u64 swo_cpu_hz = 0;
     int swo_baud = 0, swo_port = 0;
