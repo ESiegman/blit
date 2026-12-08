@@ -2840,6 +2840,13 @@ private:
     bool nb_start(Doc& d);
     void nb_next(Doc& d);
     void nb_run_all();
+    // Stale cells: a cell that read a name another cell has written since it
+    // ran (the kernel says each statement's names); "Run the stale cells"
+    // runs them and those that read what they write; the code behind a
+    // cell's result gathered into a new script (appnotebook.cpp).
+    std::vector<size_t> nb_stale_cells(Doc& d, size_t after = ~size_t{0});
+    void nb_run_stale();
+    void nb_gather();
     void nb_interrupt();
     void nb_restart();
     void nb_choose_kernel();  // "Choose the notebook's kernel…": blit's own, a Jupyter kernelspec, a Jupyter server's
@@ -2863,6 +2870,29 @@ private:
     std::string nb_view_dump();
     bool nb_view_point(u32 row, float* x, float* y);
     std::vector<GridNote> nb_notes_[kMaxViews];
+    // Projection boxes (appproj.cpp): a Python function's example call run
+    // as typing pauses, the values each line set beside it.
+    struct ProjUi;
+    std::shared_ptr<ProjUi> proj_;
+    ProjUi& proj();
+    void proj_toggle();
+    void proj_run();
+    void proj_tick();
+    int proj_wait_ms() const;
+    void proj_marks(FrameDesc& fd);
+    std::string proj_dump();
+    std::vector<GridNote> proj_notes_[kMaxViews];
+    // Code variants (appvariant.cpp, variants.hpp), and where a file came
+    // from: each run kept with what it read and wrote (appprov.cpp).
+    void variant_wrap_lines();
+    void variant_switch_pick();
+    std::string variants_active(const std::string& path);
+    void prov_ended(const std::string& dir, const std::string& cmd, const std::string& name, int status, i64 started);
+    void prov_where();
+    std::string bench_variants_;
+    // Firmware under QEMU recorded, and replayed stepping back (appqemu.cpp).
+    void qemu_record();
+    void qemu_replay_pick();  // (a task's run's benchmark results being kept: its scripts' variants)
     u64 nb_spent_ns_ = 0;  // (for the tests: the main thread's time taking in what kernels said)
     // The terminals' split along the bottom, the one the build's output
     // uses too: Ctrl+` shows it with the keyboard on its terminal, and
@@ -3212,6 +3242,21 @@ private:
     void test_debug_here();
     void test_ended(u64 doc);
     void test_take(std::vector<std::string> texts);  // (the run's reports, as read)
+    void test_take_run(std::vector<std::string> texts);
+    // A fault located (spectrum-based, Ochiai): each test run alone with
+    // coverage, and the lines the failing ones ran and the passing ones did
+    // not, most suspect first, as a heat on the line numbers; a test's
+    // feature: the lines it runs that another test, or none of the others,
+    // does; a property-based test's cases (Hypothesis's observability),
+    // counted (apptest.cpp).
+    void test_each(std::vector<size_t> which, std::function<void(App&)> done);  // (done: with what each ran, until it returns)
+    void test_each_next();
+    void test_locate_fault();
+    void test_feature_lines();
+    void test_take_hypothesis(const std::string& jsonl);
+    void test_hypothesis_show();
+    std::string test_located_dump();
+    void test_reduce();  // "Reduce this failure…": the file in front made smaller while a command still fails the same way
     void tests_changed();  // looked for again (init.lua's runners changed)
     std::vector<struct TestRunner> test_runners();  // the runners looked for: the built-in ones init.lua left, then its own
     void test_waves(size_t i);  // a test's waves: its counterexample's trace, else the dump its last run wrote

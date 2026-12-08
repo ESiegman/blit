@@ -1878,6 +1878,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     hex_marks(fd);      // a struct's fields over a hex view's bytes
     cycles_marks(fd);   // the cycles a measurement between two lines came to, after the second
     nb_marks(fd);       // a notebook's saved outputs
+    proj_marks(fd);     // a Python function's values as its example ran
     lens_marks(fd);     // how many references each definition on show has
     pr_marks(fd);       // a pull request's comments, after their lines
     if (first) {
@@ -3074,7 +3075,7 @@ bool App::loop_once(int block_ms) {
         // until the mouse has rested long enough for a hover popup, or a
         // scroll thumb has been left alone long enough to fade.
         int wait = -1;
-        for (const int ms : {lsp_wait_ms(), git_wait_ms(), fx_wait_ms(), minimap_wait_ms(), spell_wait_ms(), watch_wait_ms(), nb_wait_ms(), build_wait_ms(), snap_wait_ms(), ila_wait_ms(), lab_wait_ms(), leader_wait_ms(), right_wait_ms(), matlab_wait_ms(), emb_wait_ms(), script_ ? script_wait_ms() : -1})
+        for (const int ms : {lsp_wait_ms(), git_wait_ms(), fx_wait_ms(), minimap_wait_ms(), spell_wait_ms(), watch_wait_ms(), nb_wait_ms(), proj_wait_ms(), build_wait_ms(), snap_wait_ms(), ila_wait_ms(), lab_wait_ms(), leader_wait_ms(), right_wait_ms(), matlab_wait_ms(), emb_wait_ms(), script_ ? script_wait_ms() : -1})
             if (ms >= 0 && (wait < 0 || ms < wait)) wait = ms;
         if (block_ms >= 0 && (wait < 0 || block_ms < wait)) wait = block_ms;
         if (wait < 0 ? SDL_WaitEvent(&e) : SDL_WaitEventTimeout(&e, wait)) {
@@ -3090,6 +3091,7 @@ bool App::loop_once(int block_ms) {
         watch_tick();  // (what changed on disk has settled: the open files and git looked at)
         snap_tick();   // (typed into a while ago: the unsaved text kept)
         nb_tick();     // (a running cell's outputs since the model was last given them)
+        proj_tick();   // (typing paused in a function with projection boxes: its example run again)
         if (build_wait_ms() == 0) dirty_ = true;  // (a long task's time on show: drawn with its next second)
         ila_tick();    // (the wait for an ILA's trigger: its next second on show)
         lab_tick();    // (the USB devices looked at again; the cursor's symbol asked about)

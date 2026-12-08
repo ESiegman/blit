@@ -1094,6 +1094,55 @@ def test_command_mode(t):
         "markdown:# Orbits | code:print('hello') | code:df | code:plot()" + rest])
 
 
+STALE = "# %%\nx = 1\ny = 10\n\n# %%\nz = x * 2\nz\n\n# %%\nw = y + 1\nw\n\n# %%\nx = 5\n"
+
+
+def test_stale_cells_and_gathering(t):
+    # Each cell's names, as it ran: a cell that read x is stale once a later
+    # one has set x again (its first line says so), and "Run the stale
+    # cells" runs it; the code behind a cell's result gathered into a new
+    # script, only the statements it needs, in the order they ran.
+    setup(t)
+    plain(t)
+    s = t.write("plain/st.py", STALE)
+    go = "open:%s;vim:2G;command:Run the cell in a kernel (# %%%%);nbwait;command:Run all the cells;nbwait;mdwait" % s
+    out = once(t, go + ";nbdump")
+    t.check("cell 2 stale: x set again by cell 4", [l for l in out[-1].split(" | ") if "stale" in l], ["5: stale: x changed since it ran"])
+    out = once(t, go + ";command:Run the stale cells;nbwait;mdwait;nbdump;nbview")
+    t.check("run: which", [l for l in out if l.startswith("blit: Running the stale")], ["blit: Running the stale cells: 2"])
+    t.check("none stale after", [l for l in out if "stale:" in l], [])
+    t.check("and its result is x's new one", [l for l in out if "Out[" in l], ["6: Out[6]: 10", "10: Out[4]: 11"])
+    out = once(t, go + ";vim:11G;command:Gather the code for this output;lsptext")
+    t.check("gathered: what w needs, not x", out[-1] if out else "", "# Gathered by blit from st.py: the code behind cell 3, in the order it ran. / # (By the names each statement read and wrote: what a call changed out of sight is not seen.) /  / # %% cell 1 / y = 10 /  / # %% cell 3 / w = y + 1 / w / ")
+    with open(t.path("plain", "st-gathered.py")) as f:
+        t.check("written beside it", f.read().startswith("# Gathered by blit from st.py"), True)
+    init = t.write("reactive.lua", INIT + "blit.opt.notebook.reactive = true\n")
+    out = once(t, go + ";vim:2G;key:shift+Return;nbwait;wait:300;nbwait;mdwait;nbdump;nbview", env={"BLIT_INIT": init})
+    t.check("reactive: cell 1 run again, the cells below that read it after it by themselves", ([l for l in out if "stale:" in l], [l for l in out if "Out[" in l]), ([], ["6: Out[7]: 2", "10: Out[8]: 11"]))
+
+
+TOTAL = "def total(xs):\n    # example: total([1, 2, 3])\n    s = 0\n    for x in xs:\n        s += x\n    return s\n\n\nif __name__ == \"__main__\":\n    print(total([5]))\n"
+
+
+def test_projection_boxes(t):
+    # A function's example run: beside each line, what it set on each pass
+    # through it, and what it returned; run again as typing pauses; an
+    # error said on its line.
+    setup(t)
+    f = t.write("pj/fit.py", TOTAL)
+    out = once(t, "open:%s;vim:3G;command:Show the values beside the function (projection boxes);projdump" % f)
+    t.check("each line's values, a column a pass", out[-1] if out else "", "1: xs=[1, 2, 3] | 3: s=0 | 4: x=1 │ x=2 │ x=3 │ · | 5: s=1 │ s=3 │ s=6 | 6: ↦ 6")
+    out = once(t, "open:%s;vim:3G;command:Show the values beside the function (projection boxes);projdump;vim:3G$i1<Esc>;projdump" % f)
+    t.check("typed: run again", out[-1] if out else "", "1: xs=[1, 2, 3] | 3: s=10 | 4: x=1 │ x=2 │ x=3 │ · | 5: s=11 │ s=13 │ s=16 | 6: ↦ 16")
+    out = once(t, "open:%s;vim:3G;command:Show the values beside the function (projection boxes);projdump;vim:5G$a / 0<Esc>;projdump" % f)
+    t.check("an error, on its line", out[-1] if out else "", "1: xs=[1, 2, 3] | 3: s=0 | 4: x=1 | 5: x ZeroDivisionError: division by zero")
+    out = once(t, "open:%s;vim:3G;command:Show the values beside the function (projection boxes);command:Show the values beside the function (projection boxes);projdump" % f)
+    t.check("and off again", out[-1] if out else "", "off")
+    g = t.write("pj/noex.py", "def double(n):\n    return 2 * n\n")
+    out = once(t, "open:%s;vim:2G;command:Show the values beside the function (projection boxes);frame;key:ctrl+a;text:double(21);key:Return;projdump" % g)
+    t.check("no example: asked for, and kept", (out[-1] if out else "", open(t.path("pj/.blit/examples.json")).read().strip()), ("1: n=21 | 2: ↦ 42", '{"noex.py:double":"double(21)"}'))
+
+
 def jupyter_python():
     """A Python with jupyter_client and ipykernel (BLIT_TEST_JUPYTER_PYTHON's, else python3's), or None."""
     py = os.environ.get("BLIT_TEST_JUPYTER_PYTHON") or shutil.which("python3")

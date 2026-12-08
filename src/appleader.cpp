@@ -386,6 +386,10 @@ std::vector<Leaf> leader_tree() {
     cmd("rC", "coverage from file\xE2\x80\xA6", "Load coverage from a file\xE2\x80\xA6");
     cmd("rR", "look for tests again", "Look for the tests again");
     cmd("rW", "test's waves", "Show the test's waves");
+    cmd("rL", "locate the fault", "Locate the fault (each test alone, with coverage)");
+    cmd("ro", "lines only this test runs\xE2\x80\xA6", "Show the lines only this test runs\xE2\x80\xA6");
+    cmd("rh", "property test stats", "Show the property-based tests' statistics");
+    cmd("rz", "reduce failure\xE2\x80\xA6", "Reduce this failure\xE2\x80\xA6");
 
     group("y", "python");
     cmd("yp", "packages", "Show the Python packages");
@@ -425,6 +429,12 @@ std::vector<Leaf> leader_tree() {
     cmd("nR", "restart kernel", "Restart the kernel");
     cmd("nv", "value at cursor", "Show the value at the cursor");
     cmd("nV", "variables", "Show the notebook's variables");
+    cmd("nx", "run stale cells", "Run the stale cells");
+    cmd("ng", "gather code for output", "Gather the code for this output");
+    cmd("np", "projection boxes", "Show the values beside the function (projection boxes)");
+    cmd("nu", "wrap in variants", "Wrap the lines in variants");
+    cmd("nU", "switch variant\xE2\x80\xA6", "Switch the variant\xE2\x80\xA6");
+    cmd("nW", "where file came from", "Where did this file come from?");
     cmd("nP", "plot array at cursor", "Plot the array at the cursor");
     cmd("nE", "choose kernel\xE2\x80\xA6", "Choose the notebook's kernel\xE2\x80\xA6");
     cmd("nt", "TensorBoard logs\xE2\x80\xA6", "Open TensorBoard's logs\xE2\x80\xA6");
@@ -462,6 +472,8 @@ std::vector<Leaf> leader_tree() {
     group("dR", "rr");
     cmd("dRr", "record", "Record the program with rr");
     cmd("dRp", "replay\xE2\x80\xA6", "Replay an rr recording\xE2\x80\xA6");
+    cmd("dRq", "record firmware (QEMU)", "Record the firmware under QEMU");
+    cmd("dRQ", "replay QEMU recording\xE2\x80\xA6", "Replay a QEMU recording\xE2\x80\xA6");
     cmd("dRn", "step back", "Step back (rr)");
     cmd("dRi", "step back into", "Step back into (rr)");
     cmd("dRo", "step back out", "Step back out of the function (rr)");
