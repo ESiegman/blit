@@ -1089,20 +1089,21 @@ bool App::lab_allows(std::string_view title) const {
     enum { kAny, kFpgaOnly, kHdl, kMcu, kEspOnly, kStmOnly, kGpuOnly } need = kAny;
     if (has("FPGA") || has("Vivado") || has("timing paths") || has("Show the pins") || has("the ILA") || has("Tcl console") || has("send the lines to the Tcl") ||
         has("Send the lines to the Tcl") || has("schematic") || has("placed design") || has("routed design") || has("design hierarchy") || has("state machines") ||
-        has("run's results") || has("bitstream") || has("Synthesize"))
+        has("run's results") || has("bitstream") || has("Synthesize") || has("(MMCM)") || has("the IP (.xci)") || has("an ILA") || has("signal for debug") || has("Tcl session"))
         need = kFpgaOnly;
     else if (has("GPU") || has("HIP") || has("(ISA)"))
         need = kGpuOnly;
     else if (has("waves") || has("signal at the cursor") || has("drivers and loads") || has("testbench") || has("Verilog") || has("simulation") || has("regression") ||
-             has("UVM") || has("uvm_config_db") || has("assertions") || has("functional coverage") || has("register map") || has("constraints of the class"))
+             has("UVM") || has("uvm_config_db") || has("assertions") || has("functional coverage") || has("register map") || has("constraints of the class") ||
+             has("instance of a module") || has("the instance's") || has("declaration in the RTL") || has("WaveDrom") || has("report's tables"))
         need = kHdl;
     else if (has("Kconfig") || has("eFuse"))
         need = kEspOnly;
-    else if (has("CubeMX") || has("SWO") || has("option bytes"))
+    else if (has("CubeMX") || has("SWO") || has("option bytes") || has("(STM32H7)"))
         need = kStmOnly;
     else if (has("Flash the board") || has("Flash anyway") || has("the probe") || has("board's serial monitor") || has("board's RTT") || has("peripherals") ||
              has("fault report") || has("Attach to the running board") || has("Board actions") || has("Read the flash back") || has("PPK2") || has("RTOS") ||
-             has("stack depth") || has("where the bytes are"))
+             has("stack depth") || has("where the bytes are") || has("(DWT)") || has("clock tree") || has("GPIO pins"))
         need = kMcu;
     else if (has("GPU") || has("HIP") || has("(ISA)"))
         need = kGpuOnly;
