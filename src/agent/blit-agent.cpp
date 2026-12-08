@@ -142,6 +142,23 @@ struct Client {
     std::mutex tables_mu;
     std::map<uint32_t, std::shared_ptr<Table>> tables;
     uint32_t next_table = 1;
+    // Dumps opened for it (kWaveOpen), by their numbers: each read here on
+    // its load's thread, followed as it grows, and sent a few lanes at a
+    // time as blit asks for them (kWaveLanes). At most kWavesOpen; past that
+    // the oldest is closed.
+    struct WaveOpen {
+        std::shared_ptr<blit::Wave> wave = std::make_shared<blit::Wave>();
+        struct Told {  // the load has read further (its own, shared with the load's thread)
+            std::mutex mu;
+            std::condition_variable cv;
+            bool heard = false;
+        };
+        std::shared_ptr<Told> told = std::make_shared<Told>();
+        std::unique_ptr<blit::WaveLoad> load;
+    };
+    std::mutex waves_mu;
+    std::map<uint32_t, std::shared_ptr<WaveOpen>> waves;
+    uint32_t next_wave = 1;
     // What is to go to it, from any thread: a frame goes out whole. What
     // cannot go now waits here, for the main loop to send as it can.
     std::mutex mu;
@@ -302,6 +319,106 @@ void wave_read(const std::string& path, uint64_t most, Writer& out) {
 void wave_done(const std::string& file) {
     std::lock_guard lock(wave_files_mu);
     if (wave_files.erase(file)) ::unlink(file.c_str());
+}
+
+// kWaveOpen, kWaveLanes, kWaveClose (from agent 12): a dump read here and
+// kept open, its header sent first and then only the lanes blit asks for,
+// each from the change it has them up to, so that a dump of gigabytes is
+// shown without all of it crossing, and one still being written is
+// followed (each ask looks at the file again).
+constexpr size_t kWavesOpen = 16;
+
+void wave_op(const std::shared_ptr<Client>& cl, uint8_t what, Reader& r, Writer& out) {
+    using WaveOpen = Client::WaveOpen;
+    if (what == kWaveOpen) {
+        const std::string path = r.str();
+        const uint64_t most = r.u64();
+        auto fail = [&](const std::string& why) { out.u8(0).str(why).u32(0).str(std::string()); };
+        auto o = std::make_shared<WaveOpen>();
+        int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+        if (fd < 0) return fail(std::strerror(errno));
+        char head[blit::kDumpHead] = {};
+        const ssize_t got = ::pread(fd, head, sizeof head, 0);
+        ::close(fd);
+        auto told = [t = o->told] {
+            {
+                std::lock_guard l(t->mu);
+                t->heard = true;
+            }
+            t->cv.notify_all();
+        };
+        if (got > 0 && blit::dump_kind(std::string_view(head, static_cast<size_t>(got))) == blit::DumpKind::kFst) {
+            o->load = std::make_unique<blit::WaveLoad>(o->wave, path, most, told);
+        } else {
+            blit::WaveLoad::ReadAt read_at;
+            uint64_t size = 0;
+            std::string why;
+            if (!blit::WaveLoad::local_file(path, &read_at, &size, &why)) return fail(why);
+            const auto follow = size == 0 ? blit::WaveLoad::Follow::kAlways : blit::WaveLoad::Follow::kAfterHeader;
+            o->load = std::make_unique<blit::WaveLoad>(o->wave, std::move(read_at), size, most, told, follow);
+        }
+        // (Until its definitions are read. The wave's lock is never taken
+        // holding told's: the load may tell, holding the wave's.)
+        // (And a moment more for the rest of it: a small dump is answered read
+        // to its end, its times as they will be, as one read whole was.)
+        const auto began = Clock::now();
+        for (const auto until = began + std::chrono::seconds(30);;) {
+            {
+                std::shared_lock w(o->wave->mu);
+                const bool all = o->wave->done || o->wave->settled || o->load->finished();
+                if (all || (o->wave->header && Clock::now() - began >= std::chrono::milliseconds(500))) break;
+            }
+            std::unique_lock l(o->told->mu);
+            if (!o->told->cv.wait_until(l, std::min(until, Clock::now() + std::chrono::milliseconds(100)), [&] { return o->told->heard; }) && Clock::now() >= until) break;
+            o->told->heard = false;
+        }
+        std::string header;
+        {
+            std::shared_lock w(o->wave->mu);
+            if (o->wave->vars.empty() && !o->wave->error.empty()) return fail(o->wave->error);
+            if (!o->wave->header) return fail("it has no definitions yet (nothing has written its header)");
+            blit::wave_encode_header(*o->wave, &header);
+        }
+        uint32_t number;
+        std::shared_ptr<WaveOpen> gone;  // (closed outside the lock: its load's thread is waited for)
+        {
+            std::lock_guard lock(cl->waves_mu);
+            number = cl->next_wave++;
+            cl->waves[number] = o;
+            if (cl->waves.size() > kWavesOpen) {
+                gone = std::move(cl->waves.begin()->second);
+                cl->waves.erase(cl->waves.begin());
+            }
+        }
+        out.u8(1).str(std::string()).u32(number).str(header);
+        return;
+    }
+    const uint32_t number = r.u32();
+    std::shared_ptr<WaveOpen> o;
+    {
+        std::lock_guard lock(cl->waves_mu);
+        const auto it = cl->waves.find(number);
+        if (it != cl->waves.end()) o = it->second;
+        if (what == kWaveClose && it != cl->waves.end()) cl->waves.erase(it);
+    }
+    if (what == kWaveClose) return;
+    if (!o) return void(out.u8(0).str("it is no longer open there").str(std::string()));
+    const uint32_t n = r.u32();
+    std::vector<std::pair<uint32_t, uint64_t>> ask;
+    for (uint32_t k = 0; k < n && r.ok; ++k) {
+        const uint32_t lane = r.u32();
+        ask.emplace_back(lane, r.u64());
+    }
+    const uint64_t most = r.u64();
+    if (!r.ok) return void(out.u8(0).str("blit asked what the agent cannot read").str(std::string()));
+    o->load->more();  // (followed: the file looked at again)
+    if (o->load->rewritten()) return void(out.u8(2).str("it was written again from its start").str(std::string()));
+    std::string bytes;
+    {
+        std::shared_lock w(o->wave->mu);
+        blit::wave_encode_lanes(*o->wave, ask, static_cast<size_t>(std::min<uint64_t>(most, 64u << 20)), &bytes);
+    }
+    out.u8(1).str(std::string()).str(bytes);
 }
 
 // ---------------------------------------------------------------- tables
@@ -1871,6 +1988,15 @@ void handle(const std::shared_ptr<Client>& cl, uint8_t op, uint32_t id, std::str
         }
         case kWave: {
             const uint8_t what = r.u8();
+            if (what == kWaveOpen || what == kWaveLanes || what == kWaveClose) {
+                std::string rest(r.p, r.n);
+                return on_its_own([cl, id, what, rest = std::move(rest)] {
+                    Reader rr(rest.data(), rest.size());
+                    Writer out;
+                    wave_op(cl, what, rr, out);
+                    if (what != kWaveClose) reply(*cl, id, out, true);
+                });
+            }
             std::string path = r.str();
             if (what == kWaveDone) return wave_done(path);
             const uint64_t most = r.u64();

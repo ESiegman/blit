@@ -272,7 +272,7 @@
 
 ---------------------------------------------------------------- waves and timelines
 -- blit.opt.timeline.max_mb = 2048  -- the memory a dump's waves may take: reading one stops there, and says how far it got
--- blit.opt.wave.remote_fetch_mb = 512  -- a dump on another machine up to this is fetched in parts and read here; a larger one is not shown
+-- blit.opt.wave.remote_fetch_mb = 512  -- a dump on another machine: its rows fetched before they are on show, up to this (past it, as they come on show)
 
 ---------------------------------------------------------------- updates
 -- blit.opt.updates.check = true   -- at the start, and once a day while open: a newer release looked for on GitHub

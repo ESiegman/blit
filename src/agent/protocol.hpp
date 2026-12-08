@@ -102,6 +102,14 @@ enum Op : uint8_t {
                  //   kWaveRead: str path, u64 most bytes of memory -> u8 ok, str error, str lanes (a file there,
                  //     fetched as any file is, kReadAt), u64 its size
                  //   kWaveDone: str lanes -> nothing (that file removed, once fetched; those it made only)
+                 //   kWaveOpen (from agent 12): str path, u64 most bytes of memory -> u8 ok, str error, u32 wave,
+                 //     str header (wave_encode_header: the scopes and variables, the lanes empty), once its
+                 //     definitions are read; it is read on, and followed as it grows, while it is open
+                 //   kWaveLanes: u32 wave, u32 n, n * (u32 lane, u64 from), u64 most bytes -> u8 ok (2: the file was
+                 //     written again from its start, and is to be read again), str error,
+                 //     str lanes (wave_encode_lanes: each lane's changes from `from`, as many lanes as fit in
+                 //     `most`, and how far it is read)
+                 //   kWaveClose: u32 wave -> nothing
     kAnswer,     // u32 ask, u8 how (kAnswered, kCancelled, kTimedOut), str text -> nothing (from agent 11: what was
                  //   typed in blit's box for a question kAsk brought, or why nothing was; the askpass waiting prints it)
     kProxyEnv = 90,  // u32 n, n * str "NAME=value" (from blit-agent --attach, before blit's first: the environment of
@@ -145,7 +153,7 @@ enum : uint8_t { kCancelled = 0, kAnswered = 1, kTimedOut = 2 };
 // kTable's what.
 enum : uint8_t { kTableOpen = 1, kTableRows, kTableOrder, kTableFind, kTableStats, kTableClose };
 // kWave's what.
-enum : uint8_t { kWaveRead = 1, kWaveDone };
+enum : uint8_t { kWaveRead = 1, kWaveDone, kWaveOpen, kWaveLanes, kWaveClose };
 
 // kWatch's what, and kChanged's flags.
 enum : uint8_t { kWatchStop = 0, kWatchRoot = 1, kWatchDir = 2, kWatchFile = 3 };
@@ -170,13 +178,15 @@ constexpr size_t kQueryMost = 256u << 20;
 // kQuery, SQLite linked in; 8: kWatch and kChanged; 9: `--accept`, a port
 // there listened on for one on blit's machine, kSample and kTable; 10:
 // kWave, the waves read there; 11: kAsk, kAnswer, the askpass and
-// pinentry it gives what it starts, `--askpass` and `--pinentry`), so that
+// pinentry it gives what it starts, `--askpass` and `--pinentry`; 12:
+// kWaveOpen, kWaveLanes, kWaveClose, a dump's lanes sent as they are
+// asked for), so that
 // blit asks an older one only for what it knows. (A blit always brings its own agent; an older one is
 // met only when the agents kept in agent/bin were built from older
 // sources.) blit says its own level the same way, in kHello (5: it puts
 // kPart frames together; 6: it opens what kEdit asks, and says kEdited;
 // 7: it answers kAsk with kAnswer).
-constexpr uint32_t kAgentLevel = 11;
+constexpr uint32_t kAgentLevel = 12;
 constexpr uint32_t kBlitLevel = 7;
 
 // A message being put together.

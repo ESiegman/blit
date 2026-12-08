@@ -90,6 +90,10 @@ public:
     // here: a first value this lane already has is no change. Taken whole
     // where this lane has none. Returns the bytes taken on, as the adds do.
     size_t append(Lane&& more);
+    // Changes [from, to) as a lane of their own (to: at most size()): what
+    // another machine is sent of a lane it has up to `from` (append puts
+    // them after it there).
+    Lane slice(u64 from, u64 to) const;
     // As bytes, the same on every machine (the waves read by blit's agent
     // where they are, sent here), and back: decode checks what it is given
     // (false if it is not a lane, or is damaged) and takes it off `in`.

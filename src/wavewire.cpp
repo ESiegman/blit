@@ -79,7 +79,9 @@ struct In {
 
 }  // namespace
 
-bool wave_encode(const Wave& w, const std::function<bool(std::string_view)>& put) {
+namespace {
+
+bool encode(const Wave& w, const std::function<bool(std::string_view)>& put, bool lanes_empty) {
     Out o;
     o.b.append(kWaveWireMagic);
     o.u32(static_cast<u32>(w.scopes.size()));
@@ -112,7 +114,8 @@ bool wave_encode(const Wave& w, const std::function<bool(std::string_view)>& put
     o.u64(w.changes);
     o.u64(w.lanes.size());
     for (const Lane& l : w.lanes) {
-        l.encode(&o.b);
+        if (lanes_empty) Lane(l.kind(), l.width()).encode(&o.b);
+        else l.encode(&o.b);
         if (o.b.size() >= (1u << 20)) {
             if (!put(o.b)) return false;
             o.b.clear();
@@ -121,9 +124,51 @@ bool wave_encode(const Wave& w, const std::function<bool(std::string_view)>& put
     return o.b.empty() || put(o.b);
 }
 
-bool wave_decode(std::string_view bytes, Wave* into, std::string* why) {
-    if (!is_wave_wire(bytes)) return *why = "not the waves blit's agent sends", false;
-    In in{bytes.substr(kWaveWireMagic.size())};
+// How far a dump is read: after the header, and with each answer of lanes.
+void encode_state(const Wave& w, Out& o) {
+    o.u64(w.start), o.u64(w.end), o.u64(w.reached), o.u64(w.changes);
+    o.u8(w.header), o.u8(w.done), o.u8(w.settled), o.u8(w.writing);
+    o.str(w.error);
+    o.u32(static_cast<u32>(w.notes.size()));
+    for (const std::string& n : w.notes) o.str(n);
+    o.list(w.triggers), o.list(w.windows);
+    o.u64(w.off.size());
+    for (const auto& [a, b] : w.off) o.u64(a), o.u64(b);
+}
+
+bool decode_state(In& in, Wave* w) {
+    const u64 start = in.u64(), end = in.u64(), reached = in.u64(), changes = in.u64();
+    const bool header = in.u8(), done = in.u8(), settled = in.u8(), writing = in.u8();
+    std::string error = in.str();
+    std::vector<std::string> notes(static_cast<size_t>(in.count(in.u32(), 4)));
+    for (std::string& n : notes) n = in.str();
+    std::vector<u64> triggers = in.list(), windows = in.list();
+    std::vector<std::pair<u64, u64>> off(static_cast<size_t>(in.count(in.u64(), 16)));
+    for (auto& [a, b] : off) a = in.u64(), b = in.u64();
+    if (!in.ok) return false;
+    w->start = start, w->end = end, w->reached = reached, w->changes = changes;
+    w->header = header, w->done = done, w->settled = settled, w->writing = writing;
+    w->error = std::move(error), w->notes = std::move(notes);
+    w->triggers = std::move(triggers), w->windows = std::move(windows), w->off = std::move(off);
+    return true;
+}
+
+}  // namespace
+
+bool wave_encode(const Wave& w, const std::function<bool(std::string_view)>& put) { return encode(w, put, false); }
+
+bool wave_encode_header(const Wave& w, std::string* out) {
+    out->clear();
+    if (!encode(w, [&](std::string_view piece) { return out->append(piece), true; }, true)) return false;
+    Out o;
+    encode_state(w, o);
+    out->append(o.b);
+    return true;
+}
+
+namespace {
+
+bool decode_wave(In& in, Wave* into, std::string* why) {
     Wave w;
     w.scopes.resize(static_cast<size_t>(in.count(in.u32(), 13)));
     for (WaveScope& s : w.scopes) {
@@ -185,6 +230,72 @@ bool wave_decode(std::string_view bytes, Wave* into, std::string* why) {
     into->reached = into->end;
     into->header = into->done = true;
     into->settled = into->writing = false;
+    return true;
+}
+
+}  // namespace
+
+bool wave_decode(std::string_view bytes, Wave* into, std::string* why) {
+    if (!is_wave_wire(bytes)) return *why = "not the waves blit's agent sends", false;
+    In in{bytes.substr(kWaveWireMagic.size())};
+    return decode_wave(in, into, why);
+}
+
+bool wave_decode_header(std::string_view bytes, Wave* into, std::string* why) {
+    if (!is_wave_wire(bytes)) return *why = "not the waves blit's agent sends", false;
+    In in{bytes.substr(kWaveWireMagic.size())};
+    if (!decode_wave(in, into, why)) return false;
+    if (!decode_state(in, into)) return *why = "the waves blit's agent sent are cut short or damaged", false;
+    into->absent.assign(into->lanes.size(), 1);
+    return true;
+}
+
+void wave_encode_lanes(const Wave& w, const std::vector<std::pair<u32, u64>>& ask, size_t most, std::string* out) {
+    Out o;
+    o.b.append(kWaveLanesMagic);
+    encode_state(w, o);
+    const u64 at = o.b.size();
+    o.u32(0);  // (how many: filled in below)
+    u32 n = 0;
+    for (const auto& [lane, from] : ask) {
+        if (lane >= w.lanes.size()) continue;
+        if (n && o.b.size() >= most) break;
+        const Lane& l = w.lanes[lane];
+        // (Changes before `reached` are settled; those at it may still be
+        // put back or changed, unless the dump is read to its end.)
+        const u64 to = w.done ? l.size() : l.count_before(w.reached);
+        o.u32(lane), o.u64(from);
+        l.slice(from, std::max(from, to)).encode(&o.b);
+        ++n;
+    }
+    for (int k = 0; k < 4; ++k) o.b[at + static_cast<size_t>(k)] = static_cast<char>(n >> (8 * k));
+    *out = std::move(o.b);
+}
+
+bool wave_decode_lanes(std::string_view bytes, Wave* into, std::vector<u32>* got, Wave* there, std::string* why) {
+    if (!bytes.starts_with(kWaveLanesMagic)) return *why = "not the lanes blit's agent sends", false;
+    In in{bytes.substr(kWaveLanesMagic.size())};
+    if (!decode_state(in, there)) return *why = "the lanes blit's agent sent are cut short or damaged", false;
+    const u32 n = static_cast<u32>(in.count(in.u32(), 12));
+    for (u32 k = 0; k < n && in.ok; ++k) {
+        const u32 lane = in.u32();
+        const u64 from = in.u64();
+        Lane l;
+        if (!in.ok || !l.decode(&in.s)) return *why = "the lanes blit's agent sent are cut short or damaged", false;
+        if (lane >= into->lanes.size()) return *why = "the lanes blit's agent sent are damaged", false;
+        Lane& mine = into->lanes[lane];
+        const bool absent = lane < into->absent.size() && into->absent[lane];
+        if (l.kind() != mine.kind() || l.width() != mine.width()) return *why = "the lanes blit's agent sent are damaged", false;
+        if (absent ? from != 0 : from != mine.size()) continue;  // (not after what is here: asked again)
+        if (absent) {
+            mine = std::move(l);
+            into->absent[lane] = 0;
+        } else {
+            mine.append(std::move(l));
+        }
+        got->push_back(lane);
+    }
+    if (!in.ok) return *why = "the lanes blit's agent sent are cut short or damaged", false;
     return true;
 }
 

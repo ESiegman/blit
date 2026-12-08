@@ -10631,12 +10631,21 @@ a time is not a target.
 
 A dump on **another machine** is read there, by blit's agent, as blit
 reads one here (a large VCD in parts at once, an FST with libfst, under
-`blit.opt.timeline.max_mb`), and only what it read crosses: its lanes, a
-third to a fifth of a VCD's size, fetched in parts with their progress on
-the bottom row (where a click stops it), up to
-`blit.opt.wave.remote_fetch_mb` (512 MB); larger ones are not shown, and
-the tab says so. (From an agent too old to read dumps, the dump itself is
-fetched, under the same limit.) A `.csv` there is asked for its first bytes alone
+`blit.opt.timeline.max_mb`), and kept open there while its tab is open.
+Its scopes and signals come first, and the tab opens with them; then only
+the signals' changes cross, a third to a fifth of a VCD's size, and the
+rows on show first: as you scroll, the rows that come on show are
+fetched next (a row not here yet says `…` for its value, and its trace is
+drawn once it comes). Once it is read there, the rest of its rows are
+fetched in order, up to `blit.opt.wave.remote_fetch_mb` (512 MB) in all;
+past that a row's changes cross only once it is on show, so a dump of
+gigabytes opens in about the time its definitions take to read. One still
+being written there is followed as it grows, as one here is: its rows
+here are brought up to how far it is written, the rows on show first.
+(From an agent before blit's level 12 the dump's lanes are fetched whole
+with their progress on the bottom row, where a click stops it, up to
+`blit.opt.wave.remote_fetch_mb`, and larger ones are not shown; from one
+too old to read dumps, the dump itself is fetched, under the same limit.) A `.csv` there is asked for its first bytes alone
 as its tab opens: an ILA capture's then opens as its waves, fetched as
 any dump there is, and any other as text.
 
@@ -11504,10 +11513,11 @@ does not finish and takes all the memory the machine has.
   dump written again is read again
   (and one still being written followed) only while it is in the project
   folder, on a Mac, or a task's run ends; one on another machine is read
-  there and its lanes fetched whole, up to
-  `blit.opt.wave.remote_fetch_mb` (512 MB) of them, and read again whole
-  when its time stamp changes, not followed as it grows; one whose lanes
-  are larger is not shown; a bus wider than 64 bits has no fixed point,
+  there and its rows fetched as they come on show (the rest in order up to
+  `blit.opt.wave.remote_fetch_mb`, 512 MB), followed there as it grows,
+  and read again whole when its time stamp changes; finding a value with
+  `*` and `#`, comparing runs and copying values see only the rows that
+  have come; a bus wider than 64 bits has no fixed point,
   float or names of values (hex). `*` and `#` take no count.
 - Terminal: no ligatures. A screen with more than 32 text colours or 6
   background colours at once draws the rest in the nearest of those (5

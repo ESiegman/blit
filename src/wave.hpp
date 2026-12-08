@@ -24,6 +24,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "timeline.hpp"
@@ -109,6 +110,10 @@ struct Wave {
     // What was wrong but did not stop it, said once each ("line 12: ...").
     std::vector<std::string> notes;
     u64 changes = 0;  // in all the lanes (once done)
+    // Another machine's dump, read there and its lanes fetched as they are
+    // wanted (WaveSource): a lane not here yet (empty until it comes) is
+    // marked here. Empty for every other dump: all its lanes are here.
+    std::vector<u8> absent;
     // A load (WaveLoad) holds this exclusively while it adds a piece of the
     // file (at most 1 MB of it, a few milliseconds); hold it shared around
     // any reading while one may be running.
@@ -319,6 +324,18 @@ u64 read_fst(Wave* into, const std::string& path, u64 max_bytes = 0, std::stop_t
 // from its start (its first bytes, or those just before where the load got
 // to, are not as they were; or it is shorter) is not read on: rewritten()
 // says so and the load ends, for its tab to read it again whole.
+// Another machine's dump read there and kept open (Remote::wave_open), its
+// lanes had as they are wanted: open() has its header (wavewire.hpp's
+// wave_encode_header) or, from an agent too old to keep it open, the whole
+// of it as WaveLoad::Fetch has one (`whole`); lanes() has the lanes asked
+// for, each from the change given (wave_encode_lanes: 0; 1 if the file was
+// written again from its start, 2 and why if it failed); close() lets it go.
+struct WaveSource {
+    std::function<bool(std::stop_token stop, std::string* bytes, bool* whole, std::string* why)> open;
+    std::function<int(std::stop_token stop, const std::vector<std::pair<u32, u64>>& ask, std::string* bytes, std::string* why)> lanes;
+    std::function<void()> close;
+};
+
 class WaveLoad {
 public:
     // Reads at most len bytes at offset; returns how many (0: the end), or -1 on an error.
@@ -345,6 +362,13 @@ public:
     // VCD or an ILA capture's CSV, read from the bytes (not followed).
     using Fetch = std::function<bool(std::stop_token stop, std::string* bytes, std::string* why)>;
     WaveLoad(std::shared_ptr<Wave> into, Fetch fetch, std::string scratch, u64 max_bytes, std::function<void()> notify = {});
+    // A dump read on another machine (WaveSource): its header first, then
+    // the lanes want() names, then the rest of them in order until
+    // eager_bytes have come (the others come only once they are wanted),
+    // and while it is read there, or followed there, what more there is
+    // of the lanes here. A Wave's `reached` is as far as all the lanes
+    // here are; `done` once they are all as read there as they will be.
+    WaveLoad(std::shared_ptr<Wave> into, WaveSource source, std::string scratch, u64 max_bytes, u64 eager_bytes, std::function<void()> notify = {});
     ~WaveLoad();  // stops it, and waits for it
     WaveLoad(const WaveLoad&) = delete;
     WaveLoad& operator=(const WaveLoad&) = delete;
@@ -372,6 +396,9 @@ public:
     // on past an end it waited at (the file grew while it was followed),
     // and whether the file turned out to be written again.
     void more();
+    // The lanes on show (any thread; only a WaveSource's load takes note):
+    // those not here yet are had before any other.
+    void want(std::vector<u32> lanes);
     bool waiting() const;  // (not once more() has been called: until the load has looked)
     u64 grown() const { return grown_.load(std::memory_order_relaxed); }
     bool rewritten() const { return rewritten_.load(std::memory_order_acquire); }
@@ -380,6 +407,8 @@ private:
     void run(std::stop_token stop, ReadAt read_at, u64 max_bytes, Follow follow);
     void run_fst(std::stop_token stop, const std::string& path, u64 max_bytes);
     bool wait_more(std::stop_token stop);
+    void run_fetched(std::stop_token stop, std::string bytes, const std::string& scratch, u64 max_bytes);
+    void run_source(std::stop_token stop, WaveSource& source, const std::string& scratch, u64 max_bytes, u64 eager_bytes);
     u64 read_parts(std::stop_token stop, const ReadAt& read_at, u64 from, u64 size, VcdReader& vcd, u64 max_bytes);
 
     std::shared_ptr<Wave> wave_;
@@ -394,6 +423,8 @@ private:
     mutable std::mutex more_mu_;
     std::condition_variable_any more_cv_;
     u64 asked_ = 0;  // (more_mu_) more() calls
+    std::vector<u32> wanted_;  // (more_mu_) want()'s, not yet looked at
+    bool wanted_new_ = false;  // (more_mu_)
     std::jthread thread_;  // (last: it stops before what it uses goes)
 };
 
