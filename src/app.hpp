@@ -474,6 +474,7 @@ struct AppWindow {
     std::unique_ptr<SplitNode> split;
     int px_w = 0, px_h = 0;      // its size in pixels, as last drawn
     float density = 1;           // pixels per window coordinate
+    std::string title;           // as last set (its file in front)
 };
 
 // A hit a results tab shows (appresults.cpp), and what a search's hits are
@@ -3515,6 +3516,7 @@ private:
     u32 next_window_ = 1;
     u32 drive_window_ = 0;   // (the tests': the window a script's events and frames are for)
     std::vector<u32> windows_closing_;  // (to close once no event is being handled)
+    bool windows_ticking_ = false;      // (windows_tick under way: SDL_DestroyWindow's events draw a frame, which would run it again)
     struct WindowAsk {
         u64 pane = 0, doc = 0;
         bool group = false, placed = false;
@@ -4317,6 +4319,7 @@ private:
     std::string title_path_ = "\x01";
     std::string title_root_, title_base_;  // the project folder it was set with; the one found for a file while the side panel has none
     std::string window_title();  // "render.cpp — blit (~/Dev/blit)"
+    std::string window_title_of(const Pane& p);  // another window's: "render.cpp — blit"
 
     // Startup timeline (steady clock ns), for --bench startup.
     u64 t_sdl_ = 0, t_window_ = 0, t_gpu_ = 0, t_font_ = 0, t_file_ = 0;

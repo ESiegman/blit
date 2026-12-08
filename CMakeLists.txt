@@ -712,6 +712,10 @@ if(BLIT_DEV)
     # the default font's cell size is not the one its positions assume).
     blit_drive_test(splits)
     blit_drive_test(windows)
+    # More windows as real windows of an X server (Xvfb), not --offscreen:
+    # closing one destroys it (tests/xwindows.py; skipped with no Xvfb).
+    add_test(NAME xwindows COMMAND ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/tests/xwindows.py $<TARGET_FILE:blit>)
+    set_tests_properties(xwindows PROPERTIES SKIP_RETURN_CODE 77 LABELS drive)
     blit_drive_test(zoom)
     # Git, end to end, in scratch repositories with a server that is a
     # folder beside them (skipped where there is no git).

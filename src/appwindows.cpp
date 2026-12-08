@@ -341,16 +341,21 @@ void App::window_close(u32 id) {
             }
         }
     }
-    w = window_of(id);
-    if (!w) return;
+    if (!window_of(id)) return;
     for (const std::unique_ptr<Pane>& p : panes_)  // (whatever is left of it: there was nowhere to put it)
         if (p->win == id) p->win = 0;
-    if (w->sdl) {
-        gpu_.drop_window(w->gpu);
-        SDL_DestroyWindow(w->sdl);
-    }
+    // Out of windows_ before it is destroyed: SDL_DestroyWindow sends
+    // events, and blit draws a frame as they come (event_watch), which
+    // must not find it to close it again, nor draw into it.
+    std::unique_ptr<AppWindow> gone;
+    for (std::unique_ptr<AppWindow>& x : windows_)
+        if (x->id == id) gone = std::move(x);
+    std::erase_if(windows_, [](const std::unique_ptr<AppWindow>& x) { return !x; });
     if (drive_window_ == id) drive_window_ = 0;
-    std::erase_if(windows_, [&](const std::unique_ptr<AppWindow>& x) { return x->id == id; });
+    if (gone->sdl) {
+        gpu_.drop_window(gone->gpu);
+        SDL_DestroyWindow(gone->sdl);
+    }
     if (pane_ && pane_->win == 0 && win_) SDL_RaiseWindow(win_);
     dirty_ = true;
 }
@@ -367,7 +372,8 @@ void App::windows_fold() {
 // Between events: the moves asked for from a key, the windows asked to
 // close, and those left with no splits.
 void App::windows_tick() {
-    if (scoped_) return;
+    if (scoped_ || windows_ticking_) return;
+    windows_ticking_ = true;
     std::vector<WindowAsk> later;
     later.swap(windows_later_);
     for (const WindowAsk& ask : later) {
@@ -377,8 +383,12 @@ void App::windows_tick() {
     std::vector<u32> closing;
     closing.swap(windows_closing_);
     for (const u32 id : closing) window_close(id);
-    for (size_t i = windows_.size(); i-- > 0;)
-        if (!windows_[i]->split) window_close(windows_[i]->id);
+    std::vector<u32> empty;
+    for (const std::unique_ptr<AppWindow>& w : windows_)
+        if (!w->split) empty.push_back(w->id);
+    for (const u32 id : empty)
+        if (AppWindow* w = window_of(id); w && !w->split) window_close(id);
+    windows_ticking_ = false;
 }
 
 // The windows besides the first, each drawn (off a display, only the one a
@@ -391,8 +401,26 @@ void App::windows_draw() {
         if (!s.on) continue;
         FrameStats st;
         gpu_.draw(*font_, [this](int pw, int ph, FrameDesc& fd) { layout(pw, ph, fd); }, &st);
+        // Its title: its own file in front (the first window's is its own, update_title).
+        if (pane_ && pane_->doc && pane_->win == w.id) {
+            std::string title = window_title_of(*pane_);
+            if (title != w.title) SDL_SetWindowTitle(w.sdl, title.c_str()), w.title = std::move(title);
+        }
     }
     gpu_.use_window(0);
+}
+
+std::string App::window_title_of(const Pane& p) {
+    const Doc& d = *p.doc;
+    const std::string& shown = d.title.empty() ? d.ed.path : d.title;
+    const size_t cut = shown.find_last_of("/\\");
+    const std::string name = shown.empty() ? std::string("untitled") : shown.substr(cut == std::string::npos ? 0 : cut + 1);
+#if defined(__APPLE__)
+    const bool dot = false;  // (a Mac shows unsaved changes in the close button)
+#else
+    const bool dot = d.ed.modified();
+#endif
+    return (dot ? "\xE2\x97\x8F " : "") + name + " \xE2\x80\x94 blit";
 }
 
 // The tests': each window (the first is 0), its splits and their tabs, the
