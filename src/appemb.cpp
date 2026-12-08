@@ -21,7 +21,10 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <climits>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <regex>
 #include <thread>
 
@@ -529,6 +532,16 @@ void App::cycles_zero(std::function<void(bool, std::string)> done) {
     debug_repl(cmd, std::move(done));
 }
 
+// Whether two paths of this machine name the same file: the debugger's is
+// the one the compiler saw, symbolic links resolved (on a Mac /tmp is
+// /private/tmp), the editor's the one it was opened by.
+static bool same_file(const std::string& a, const std::string& b) {
+    if (a == b) return true;
+    if (a.empty() || b.empty()) return false;
+    char ra[PATH_MAX], rb[PATH_MAX];
+    return ::realpath(a.c_str(), ra) && ::realpath(b.c_str(), rb) && std::strcmp(ra, rb) == 0;
+}
+
 // "Measure cycles over the selected lines", "…from this line", "…to this
 // line" (which: 0, 1, 2): the lines chosen, and once both are, blit's own
 // breakpoints put on them. At the stop at the first the counter starts
@@ -572,7 +585,7 @@ void App::cycles_measure(int which) {
     const std::string lines = "line " + std::to_string(ui.measure_from + 1) + " to line " + std::to_string(ui.measure_to + 1);
     std::string at;
     u32 l = 0;
-    if (debug_board_stopped() && debug_stop_place(&at, &l) && at == path && static_cast<i64>(l) == ui.measure_from + 1) return cycles_measure_begin();
+    if (debug_board_stopped() && debug_stop_place(&at, &l) && same_file(at, path) && static_cast<i64>(l) == ui.measure_from + 1) return cycles_measure_begin();
     notify("Measuring cycles from " + lines + ": counted from the stop at the first (F5 on to it), said at the second");
 }
 
@@ -612,7 +625,7 @@ void App::cycles_measure_stop() {
     EmbUi& ui = *embui_;
     std::string at;
     u32 line = 0;
-    if (!debug_stop_place(&at, &line) || at != ui.measure_path) return;
+    if (!debug_stop_place(&at, &line) || !same_file(at, ui.measure_path)) return;
     // (Where blit's breakpoints are now: moved with the text, or by gdb to a line with code.)
     if (const std::vector<u32> temp = debug_temp_lines(ui.measure_path); ui.temp_from && ui.temp_to && temp.size() == 2) {
         const bool down = ui.measure_from < ui.measure_to;
@@ -637,7 +650,7 @@ void App::cycles_measure_stop() {
         EmbUi& e = *embui_;
         e.note_path = path;
         e.note_line = to;
-        e.note_text = "from line " + std::to_string(from + 1) + ": " + cycles_words(n, e.hz);
+        e.note_text = cycles_words(n, e.hz) + " from line " + std::to_string(from + 1);  // (the count first: a long line's end leaves little room)
         e.note_font = ~0ull;
         notify("Line " + std::to_string(from + 1) + " to line " + std::to_string(to + 1) + ": " + cycles_words(n, e.hz));
         dirty_ = true;

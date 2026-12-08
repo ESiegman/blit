@@ -142,3 +142,15 @@ def test_menu_bar_follows_the_targets(t):
     t.write("hdl/constraints/basys3.xdc", XDC)
     out = scan(t, t.path("hdl"), "menudump:Hardware")
     t.check("HDL with constraints: the FPGA's views", "Show the pins" in out[-1] and "Show the peripherals" not in out[-1] and "GPU" not in out[-1], True)
+
+
+def test_a_board_named_by_the_run_configuration(t):
+    # Firmware with no device header (registers by address) whose run
+    # configuration names its board: that chip a target, and picked, the
+    # toolbar saying the board rather than this machine.
+    d = t.path("bare")
+    t.write("bare/main.c", "#define DWT_CYCCNT (*(volatile unsigned *)0xE0001004)\nint main(void) { for (;;) {} }\n")
+    t.write("bare/.blit/run.json", '{"configurations": [{"name": "fw", "program": "fw.elf", "board": {"probe": {"kind": "stlink", "usb": "0483:3748"}, "chip": "STM32H743ZITx", "debug": {"preset": "openocd"}}}]}\n')
+    out = scan(t, d, "studiodump")
+    t.check("the run configuration's chip: a target", "STM32H743" in names(out), True)
+    t.check("and the one picked", [l[2:].split(" | ")[0] for l in out if l.startswith("* ")], ["STM32H743"])
