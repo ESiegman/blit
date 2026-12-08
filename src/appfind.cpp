@@ -9,6 +9,7 @@
 #include <sys/stat.h>
 
 #include <algorithm>
+#include <set>
 #include <cctype>
 #include <cerrno>
 #include <cmath>
@@ -1803,6 +1804,23 @@ void App::Find::build_all(App& a) {
                 f.near.push_back(std::move(e));
             }
         }
+        // (Open files outside the folder, which its search cannot list:
+        // init.lua, a plugin's file, another project's.)
+        std::set<std::string> outside_seen;
+        for (const std::unique_ptr<Pane>& p : a.panes_)
+            for (const std::shared_ptr<Doc>& d : p->docs) {
+                if (d->ed.path.empty() || !d->title.empty() || f.near.size() - from >= kAllFiles) continue;
+                std::string full = is_remote(d->ed.path) ? d->ed.path : full_path(d->ed.path);
+                if (!f.root.empty() && full.starts_with(f.root + "/")) continue;
+                const size_t slash = full.rfind('/');
+                const std::string name = slash == std::string::npos ? full : full.substr(slash + 1);
+                if (fuzzy_path_score(terms, name) < 0 || !outside_seen.insert(full).second) continue;
+                Near e;
+                e.full = full;
+                e.name = name;
+                e.folder = slash == std::string::npos ? std::string() : full.substr(0, slash);
+                f.near.push_back(std::move(e));
+            }
         close(from);
         auto matches = [&](std::string_view s) {
             return std::ranges::all_of(terms, [&](const FuzzyTerm& t) { return fuzzy_score(t, s) >= 0; });
