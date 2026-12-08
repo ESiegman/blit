@@ -2311,11 +2311,20 @@ signal.signal(signal.SIGTERM, stop)
 signal.signal(signal.SIGHUP, stop)
 
 
+def put(data):
+    # (A new file in its place, not the file written where it is: an
+    # editor that has it open keeps the text it read.)
+    tmp = path + ".blit-try"
+    with open(tmp, "wb") as f:
+        f.write(data)
+    shutil.copymode(backup, tmp)
+    os.replace(tmp, path)
+
+
 def interesting(ls):
     global tests
     tests += 1
-    with open(path, "wb") as f:
-        f.write(b"".join(ls))
+    put(b"".join(ls))
     return subprocess.run(["sh", script], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
 
 
@@ -2342,7 +2351,8 @@ try:
         f.write(b"".join(lines))
     print("blit: reduced from %d lines to %d, in %d tests: %s.reduced" % (first, len(lines), tests, os.path.basename(path)))
 finally:
-    shutil.copyfile(backup, path)
+    with open(backup, "rb") as f:
+        put(f.read())
     os.remove(backup)
 )PY";
 }  // namespace
@@ -2392,7 +2402,9 @@ void App::test_reduce() {
             const std::string interesting = dir + "/interesting.sh", ddmin = dir + "/ddmin.py";
             // (Those tools try each candidate where they keep it: copied over the file first.)
             const std::string copied = dir + "/candidate.sh";
-            const std::string cand = "#!/bin/sh\ncp \"${1:-$PWD/" + leaf_of(path) + "}\" " + sh_word(path) + " && exec sh " + sh_word(interesting) + "\n";
+            // (Each put in a new file moved into the file's place, never written where it is.)
+            const std::string tmp = sh_word(path + ".blit-try");
+            const std::string cand = "#!/bin/sh\ncp -p \"${1:-$PWD/" + leaf_of(path) + "}\" " + tmp + " && mv -f " + tmp + " " + sh_word(path) + " && exec sh " + sh_word(interesting) + "\n";
             if (!fs_write(interesting, check, &err) || !fs_write(ddmin, kDdmin, &err) || !fs_write(copied, cand, &err)) return notify("Could not write the reduction's scripts: " + err, 1);
             ::chmod(interesting.c_str(), 0755);
             ::chmod(copied.c_str(), 0755);
@@ -2403,7 +2415,7 @@ void App::test_reduce() {
             const std::string py = "python3 " + sh_word(ddmin) + " " + f + " " + sh_word(interesting);
             std::string run = "rm -f " + out + "; ";
             // (The tool's, where it is installed; the file put back however it ends.)
-            const std::string guard = "cp " + f + " " + back + "; trap 'cp " + back + " " + f + "' EXIT INT TERM HUP; rm -rf " + work + "; mkdir -p " + work + "; ";
+            const std::string guard = "cp -p " + f + " " + back + "; trap " + sh_word("cp -p " + back + " " + tmp + " && mv -f " + tmp + " " + f) + " EXIT INT TERM HUP; rm -rf " + work + "; mkdir -p " + work + "; ";
             if (c_like)
                 run += "if command -v cvise >/dev/null 2>&1; then echo 'blit: reducing with C-Vise'; (" + guard + "cp " + f + " " + work + "/ && cd " + work + " && sh " + sh_word(interesting) +
                        " && cvise --n 1 " + sh_word(copied) + " " + sh_word(leaf_of(path)) + " && cp " + sh_word(leaf_of(path)) + " " + out + ") || echo 'blit: the file as it is does not fail that way: nothing to reduce'; else " + py + "; fi";
