@@ -85,6 +85,9 @@ public:
     std::shared_ptr<TableView> open_source(const std::string& name, u64 doc, MakeSource make, std::function<void(const std::string&)> enter = {});
     // A view of rows made elsewhere (a JSON array's, a listing's), named `name`.
     std::shared_ptr<TableView> open_source(const std::string& name, std::unique_ptr<TableSource> src, u64 doc);
+    // Plotted once its columns are read: column x along x (-1: the rows'
+    // places), the ys up (a spectrum's levels against its frequencies).
+    static void plot_when_read(TableView& v, i64 x, std::vector<u32> ys);
     // What the workers have done: a file read, rows sorted, filtered, found, counted.
     void sync(std::span<TableView* const> all);
     struct Placed {

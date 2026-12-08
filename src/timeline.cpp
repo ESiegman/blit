@@ -412,6 +412,24 @@ u64 Lane::time(u64 i) const {
     return t;
 }
 
+u64 Lane::times(u64 from, std::span<u64> out) const {
+    u64 i = from, k = 0;
+    while (k < out.size() && i < count_) {
+        const Block& b = blocks_[i / kBlock];
+        u64 t = b.t0;
+        const u8* p = times_.data() + b.at;
+        for (u64 j = i % kBlock; j > 0; --j) t += read_varint(p);
+        out[k++] = t;
+        ++i;
+        while (k < out.size() && i < count_ && i % kBlock != 0) {
+            t += read_varint(p);
+            out[k++] = t;
+            ++i;
+        }
+    }
+    return k;
+}
+
 bool Lane::next_change(u64 t, u64* out) const {
     const u64 i = count_through(t);
     if (i >= count_) return false;

@@ -8575,6 +8575,31 @@ each test under `vunit_out/test_output`), else the newest; one that
 wrote none says so. Dumps are written as the testbench or the simulator
 is told to (VUnit with GHDL's `--wave` in `ghdl.sim_flags`, say).
 
+**cocotb**: a folder whose `Makefile` includes cocotb's makefiles
+(`include $(shell cocotb-config --makefiles)/Makefile.sim`) has its
+test modules' tests listed under "cocotb": the modules its
+`COCOTB_TEST_MODULES` names (`MODULE` before cocotb 2.0), each a Python
+file beside it, each `@cocotb.test()` function in them a test, named
+`module.test` as cocotb's `results.xml` names it. All of them run with
+`make WAVES=1` (so Icarus, Verilator, Questa and Riviera write waves;
+**w** opens the newest dump the run wrote, `sim_build/counter.fst`), and
+each is marked as `results.xml` says, a failure with its assertion's
+message and traceback (**v**). Those chosen run one at a time, each by a
+make run of its own with `COCOTB_TEST_FILTER` (cocotb's makefiles put it
+in a shell command unquoted, so it can hold one name and no
+alternatives); before cocotb 2.0, all at once with `TESTCASE`. **d**
+debugs one: blit runs it as Enter does, its simulator's Python given a
+`sitecustomize.py` of blit's (on `PYTHONPATH`) that has debugpy listen
+on a port of its own and wait, in the simulator only (not in the
+`cocotb-config` runs make starts), and the debugger attaches as soon as
+it listens (waiting up to two minutes for the design to be built and
+the simulation to start). Breakpoints in the testbench then stop it, its
+coroutine's frames and variables (`dut`, the values read from it) in the
+Debug tab. debugpy must be installed in the Python cocotb uses (`pip
+install debugpy`); without it the terminal says so. A cocotb test run
+through pytest (cocotb's Python runner, `cocotb_tools.runner`) is a
+pytest test, listed and debugged as pytest's are.
+
 Other runners are added in init.lua, as shell commands blit runs:
 
 ```lua
@@ -10662,6 +10687,60 @@ value). A CSV capture shows once it is read to its end, as a probe is
 known to have names only once one comes. Lattice Reveal's captures are VCD and
 open as any VCD does (not checked with one: their times are in the unit
 their VCD gives).
+
+**Protocol decoders.** "Waves: decode a protocol…" reads signals as the
+transactions they carry and adds a row of them at the end of the list,
+in a scope `decoded` (`decoded.uart:tx`): a box for each byte, beat or
+transfer, labelled, and a line along the middle while the bus is idle.
+It asks which protocol (UART, SPI, I2C, AXI4-Stream, AXI4 or
+AXI4-Lite), then offers a line to change, its signals guessed from the
+dump's names (the row chosen's scope first; the row chosen itself for
+UART's line, if it is one bit). The line is the protocol, then
+`key=value` words, a signal by its path in the dump or by the end of
+one, if only one signal's path ends so (`tb.bus[3]` is one bit of a
+bus):
+
+| Protocol | The line, and what each row shows |
+|---|---|
+| UART | `uart rx=tb.tx baud=115200` (and `bits=8 parity=none\|even\|odd stop=1 invert=1`; a capture that counts samples needs `rate=`, samples a second): each byte in hex, its character if printable, `parity!` and `frame!` where they are wrong |
+| SPI | `spi sclk=tb.sck mosi=tb.mosi miso=tb.miso cs=tb.cs_n mode=0` (`bits=8 order=msb\|lsb cs_active=0`; `cs` may be left out): a row for MOSI and one for MISO, each word in hex, a word cut short by the chip select let go dropped |
+| I2C | `i2c scl=tb.scl sda=tb.sda`: `S` and `Sr` (a repeated start), the address with `R` or `W`, each data byte, `ACK` or `NACK`, `P` |
+| AXI4-Stream | `axis prefix=tb.dut.m_axis_` (its `tvalid`, `tready`, `tdata`, `tlast`; or each given, `clk=`, `tvalid=`, ...): each beat's data, `last` on the last |
+| AXI4, AXI4-Lite | `axi prefix=tb.dut.s_axi_` (`awaddr` to `rresp`, each found by the prefix or given): a write row (`W 0x010 0xdeadbeef`, a burst's later beats `..`, a response other than OKAY) and a read row (`R 0x020 0x12345678`, with `SLVERR` or `DECERR`), each address paired with its data in order |
+
+Signals are sampled as a flop clocked at the edge sees them (their
+values just before it), so data changed at the same time as the clock
+is read as it was. A decoder whose line cannot be read, or names a
+signal the dump has not got, says why and adds no row. Two transactions
+the same, one after the other, are two boxes. The decoders are kept
+with the view (their lines, in its `decoders`), and decode again when
+the dump is opened again, read again (a rerun), or grows as it is
+followed; `d` `d` on a decoder's row removes it, and the decoder with
+its last row. They work on any dump: a simulation's, an ILA capture's,
+and a logic analyser's (below).
+
+**Spectrum.** "Waves: spectrum of the row" takes the FFT of the row
+chosen (a real, or a bus of 64 bits or fewer, read as its radix reads
+it) over the stretch chosen with `v`, else the stretch on show: sampled
+evenly at a power of two of points (up to 65,536, as many as twice its
+changes), less its mean, under a Hann window. It opens in a table tab of
+its own, frequency (Hz; for a capture that counts samples, cycles a
+sample) against level in dB, with a plot of the two drawn under it, and
+blit says the peak ("Spectrum of tb.adc: peak 2500 Hz at -0.1 dB").
+A sine of amplitude 1 is 0 dB. A board's numbers plotted from a serial
+port or RTT ("Plots of its numbers" under [The serial
+monitor](#the-serial-monitor)), and the live watch plotted as a scope,
+are dumps in a wave tab too, so their spectrum is taken the same way.
+
+**Logic analysers' captures.** sigrok's session files (`.sr`, as
+PulseView and `sigrok-cli -o` save them) and Saleae Logic's CSV exports
+(Logic 2's `Time [s],Channel 0,...` and Logic 1's `Time[s], Channel 0`)
+open as waves, here or on another machine: each channel a row under
+`capture`, times from the first sample in picoseconds (a sigrok
+capture's sample at its samplerate, rounded to the picosecond; a Saleae
+export's times in seconds), an analog channel (sigrok's, or a Saleae
+column with values other than 0 and 1) a real, which `a` draws as a
+plot. The decoders above read them as they read a simulation's.
 
 **Times in a terminal.** While a wave tab is open, **Cmd+click** on a
 time in a terminal tab (a simulation's output, say) sets that tab's

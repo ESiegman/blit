@@ -3036,6 +3036,7 @@ private:
     void debug_core_pick();
     void debug_pyspy_pick();
     void debug_py_listen_pick();
+    void debug_py_listen_wait(const std::string& host, i64 port, int wait_s);  // (debugpy not listening yet: tried for up to wait_s seconds)
     void debug_py_attach_pick();
     void debug_native_too();
     void debug_core(const std::string& program, const std::string& core);
@@ -3138,6 +3139,7 @@ private:
     void test_run_failed();
     void test_run_here();
     void test_debug(size_t i);
+    void test_debug_cocotb(size_t i);
     void test_debug_here();
     void test_ended(u64 doc);
     void test_take(std::vector<std::string> texts);  // (the run's reports, as read)

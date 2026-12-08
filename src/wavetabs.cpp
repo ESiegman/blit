@@ -60,7 +60,9 @@
 #include "render.hpp"
 #include "textbox.hpp"
 #include "wake.hpp"
+#include "wavecapture.hpp"
 #include "wavecompare.hpp"
+#include "wavedecode.hpp"
 #include "wavetile.hpp"
 #include "waveview.hpp"
 
@@ -124,7 +126,7 @@ enum WaveAct : u8 {
     kWaveRange, kWaveZoomRange, kWaveRadix, kWaveOpen, kWaveRows, kWaveGroup, kWaveRemove, kWaveUndo,
     kWaveCopyPath, kWaveCopyValue, kWaveSource, kWaveNames, kWaveFixed, kWaveRename, kWaveColour, kWaveDrivers, kWavePlot,
     kWaveKeep, kWaveUnkeep, kWaveDiffNext, kWaveDiffPrev, kWaveFindNext, kWaveFindPrev, kWaveFindAgain, kWaveFindBack,
-    kWaveFailNext, kWaveFailPrev,
+    kWaveFailNext, kWaveFailPrev, kWaveDecode, kWaveSpectrum,
 };
 
 namespace {
@@ -184,6 +186,8 @@ constexpr WaveKey kWaveKeys[] = {
     {{"Waves: the previous time where it held", SDLK_COMMA, false}, kWaveFindBack},
     {{"Waves: next failed assertion", 0, false}, kWaveFailNext},      // ]a
     {{"Waves: previous failed assertion", 0, false}, kWaveFailPrev},  // [a
+    {{"Waves: decode a protocol\xE2\x80\xA6", 0, false}, kWaveDecode},
+    {{"Waves: spectrum of the row", 0, false}, kWaveSpectrum},
 };
 
 // One-pixel pictures of a colour, stretched for the cursor, markers, ticks and what is chosen.
@@ -261,6 +265,22 @@ struct WaveView {
     std::map<std::string, std::shared_ptr<const WaveEnum>> enums;  // by path
     std::set<std::string> source_named;  // (of those, the ones named from the design's source: not kept with the view)
     std::string find;                    // the expression last looked for (f)
+    // Protocol decoders (wavedecode.hpp): each its line, kept with the view,
+    // and what it added to this reading of the dump: a variable a row it
+    // decoded, in a scope "decoded" (decoded again as a followed dump grows,
+    // and when it is read again); its rows put at the end of the list the
+    // first time.
+    struct Decoder {
+        std::string text;
+        const Wave* on = nullptr;  // (the reading its variables are in: null, none yet)
+        u64 upto = ~0ull;          // (how far that reading was read when it was decoded)
+        size_t here = 0;           // (and how many of its lanes were here: another machine's come as they are wanted)
+        std::vector<u32> vars;
+        bool rows = false;         // (its rows in the list)
+        std::string error;
+    };
+    std::vector<Decoder> decoders;
+    std::string decoded;  // (what the last decoding said, for the tests)
     std::vector<WaveRow> rows;
     // The scales of rows drawn as plots: each lane's (in each format) lowest
     // and highest, of the changes read so far.
@@ -514,8 +534,28 @@ std::string ext4(std::string_view path) {
 
 bool WaveTabs::is_csv_path(std::string_view path) { return ext4(path) == ".csv"; }
 
+namespace {
+
+bool is_sr(std::string_view path) {
+    const std::string ext = ext4(path);
+    return ext.size() == 4 && ext.substr(1) == ".sr";
+}
+
+// A local CSV's first line: a Saleae export's?
+bool saleae_file(std::string_view path) {
+    char head[256];
+    FILE* f = std::fopen(std::string(path).c_str(), "rb");
+    if (!f) return false;
+    const size_t n = std::fread(head, 1, sizeof head, f);
+    std::fclose(f);
+    return is_saleae_csv(std::string_view(head, n));
+}
+
+}  // namespace
+
 bool WaveTabs::is_wave_path(std::string_view path) {
     const std::string ext = ext4(path);
+    if (is_sr(path)) return true;  // (sigrok's session: a logic analyser's capture, wavecapture.hpp)
     // (Questa's WLF, read through its wlf2vcd; Vivado's WDB, which nothing
     // outside Vivado reads, opened to say so and what to do instead.)
     if (ext == ".vcd" || ext == ".fst" || ext == ".wlf" || ext == ".wdb") return true;
@@ -523,6 +563,7 @@ bool WaveTabs::is_wave_path(std::string_view path) {
     // text, and the worker reading it asks for its first bytes first: a
     // capture's wave tab then takes the text's place, appremote.cpp.)
     if (ext != ".csv" || is_remote(path)) return false;
+    if (saleae_file(path)) return true;  // (a Saleae Logic export)
     char head[kDumpHead];
     FILE* f = std::fopen(std::string(path).c_str(), "rb");
     if (!f) return false;
@@ -631,6 +672,23 @@ WaveLoad::Fetch wlf_dump(const std::string& path, u64 fetch_most) {
 
 bool ext_is(const std::string& path, std::string_view ext) { return ext4(path) == ext; }
 
+// A logic analyser's capture (sigrok's .sr, a Saleae export), here or
+// there: its bytes fetched (up to fetch_most) and made a VCD
+// (wavecapture.hpp), which is then read as one is.
+WaveLoad::Fetch capture_dump(const std::string& path, u64 fetch_most, bool sr) {
+    return [path, fetch_most, sr](std::stop_token stop, std::string* bytes, std::string* why) {
+        std::string raw, err;
+        if (!fs_read_range(path, 0, ~0ull, fetch_most, &raw, &err, stop)) {
+            *why = err.starts_with("the file is too big") ? "captures larger than " + std::to_string(fetch_most >> 20) + " MB are not shown" : err;
+            return false;
+        }
+        std::string no;
+        const bool ok = sr ? sigrok_to_vcd(std::move(raw), bytes, &no) : saleae_to_vcd(raw, bytes, &no);
+        if (!ok) *why = (sr ? "not a sigrok session: " : "not a Saleae export: ") + no;
+        return ok;
+    };
+}
+
 // The reading of a dump into `into`: another machine's read there and its
 // lanes fetched (or, from an older agent, the dump itself), an FST here by its path (libfst
 // reads it so), a VCD here from the file, followed as it is written while
@@ -642,6 +700,8 @@ std::unique_ptr<WaveLoad> load_of(const std::string& full, const std::shared_ptr
         return nullptr;
     }
     if (ext_is(full, ".wlf")) return std::make_unique<WaveLoad>(into, wlf_dump(full, std::max(fetch_most, most)), scratch_dir(), most, wake);
+    if (is_sr(full)) return std::make_unique<WaveLoad>(into, capture_dump(full, std::max(fetch_most, most), true), scratch_dir(), most, wake);
+    if (ext_is(full, ".csv") && !is_remote(full) && saleae_file(full)) return std::make_unique<WaveLoad>(into, capture_dump(full, std::max(fetch_most, most), false), scratch_dir(), most, wake);
     if (is_remote(full)) return std::make_unique<WaveLoad>(into, remote_source(full, most, fetch_most, fetch_stop, std::move(fetch_error)), scratch_dir(), most, fetch_most, wake);
     if (is_fst(full)) {
         if (fs_kind(full) == 1) return std::make_unique<WaveLoad>(into, full, most, wake);
@@ -743,6 +803,12 @@ void start(WaveView& v, WaveTabs::Host& host) {
         v.marked = saved.marked;
         if (saved.has_cursor) v.cursor = saved.cursor;
         if (saved.to > saved.from) v.want_from = saved.from, v.want_to = saved.to, v.fit = false;
+        v.decoders.clear();
+        for (std::string& d : saved.decoders) {
+            WaveView::Decoder dec;
+            dec.text = std::move(d);
+            v.decoders.push_back(std::move(dec));
+        }
         v.written = v.view_text;
     } else {
         v.items = wave_default_items(w);
@@ -830,7 +896,103 @@ WaveSaved saved_of(const WaveView& v) {
     s.cursor = v.cursor, s.has_cursor = true;
     s.from = v.left, s.to = v.left + v.trace_w() * v.tpp;
     if (v.fit) s.from = s.to = 0;
+    // (Decoders' rows are made again from their lines, the rows put back as they were then.)
+    std::set<u32> decoded;
+    for (const WaveView::Decoder& d : v.decoders) {
+        s.decoders.push_back(d.text);
+        if (d.on == v.wave.get()) decoded.insert(d.vars.begin(), d.vars.end());
+    }
+    if (!decoded.empty()) {
+        std::erase_if(s.items, [&](const WaveItem& it) { return !it.group && decoded.contains(it.sig.var); });
+        for (WaveItem& it : s.items) std::erase_if(it.members, [&](const WaveSignal& m) { return decoded.contains(m.var); });
+    }
     return s;
+}
+
+void rows_again(WaveView& v);
+
+// The decoders run, where the dump is read to its end (or as far as it is
+// written, followed) and they have not been on it as it is now: their
+// rows' lanes made (or made again) under the dump's lock, their rows added
+// to the list the first time. What could not be decoded is said once.
+void decode(WaveView& v, WaveTabs::Host& host) {
+    if (!v.started || v.decoders.empty() || !(v.now.done || v.now.settled)) return;
+    const size_t here = v.wave->lanes.size() - static_cast<size_t>(std::count(v.absent.begin(), v.absent.end(), u8{1}));
+    bool due = false;
+    for (const WaveView::Decoder& d : v.decoders) due |= d.on != v.wave.get() || d.upto != v.now.reached || d.here != here;
+    if (!due) return;
+    std::unique_lock lock(v.wave->mu, std::try_to_lock);
+    if (!lock.owns_lock()) return;
+    Wave& w = *v.wave;
+    bool added = false;
+    for (WaveView::Decoder& d : v.decoders) {
+        if (d.on == &w && d.upto == v.now.reached && d.here == here) continue;
+        if (d.on != &w) d.vars.clear(), d.rows = false;
+        d.on = &w;
+        d.upto = v.now.reached;
+        d.here = here;
+        WaveDecode spec;
+        std::vector<WaveDecoded> got;
+        std::string why;
+        if (!wave_decode_parse(d.text, &spec, &why) || !wave_decode_run(w, spec, &got, &why)) {
+            if (why != d.error) host.notify("Not decoded: " + why, 1);
+            d.error = v.decoded = why;
+            continue;
+        }
+        d.error.clear();
+        // The scope they go in: "decoded", at the top.
+        u32 scope = 0;
+        for (const u32 sc : w.scopes[0].scopes)
+            if (w.scopes[sc].name == "decoded") scope = sc;
+        if (!scope) {
+            scope = static_cast<u32>(w.scopes.size());
+            w.scopes.push_back({"decoded", ScopeKind::kModule, 0, {}, {}});
+            w.scopes[0].scopes.push_back(scope);
+        }
+        u64 count = 0;
+        for (size_t k = 0; k < got.size(); ++k) {
+            count += got[k].count;
+            got[k].lane.shrink();
+            if (k < d.vars.size()) {
+                w.lanes[w.vars[d.vars[k]].lane] = std::move(got[k].lane);
+                continue;
+            }
+            // (A name of its own: a second decoder of the same signal is "uart:tx#2".)
+            std::string name = got[k].name;
+            for (int n = 2;; ++n) {
+                bool taken = false;
+                for (const u32 o : w.scopes[scope].vars) taken |= w.vars[o].name == name;
+                if (!taken) break;
+                name = got[k].name + "#" + std::to_string(n);
+            }
+            WaveVar var;
+            var.name = name;
+            var.code = "decoded:" + name;
+            var.scope = scope;
+            var.lane = static_cast<u32>(w.lanes.size());
+            var.kind = VarKind::kString;
+            var.width = 0;
+            w.lanes.push_back(std::move(got[k].lane));
+            d.vars.push_back(static_cast<u32>(w.vars.size()));
+            w.scopes[scope].vars.push_back(static_cast<u32>(w.vars.size()));
+            w.vars.push_back(std::move(var));
+        }
+        v.decoded = d.text + ": " + std::to_string(count) + (count == 1 ? " transaction" : " transactions");
+        if (!d.rows) {
+            for (const u32 var : d.vars) {
+                WaveItem it;
+                it.sig.var = var;
+                it.sig.fmt.radix = WaveRadix::kHex;
+                v.items.push_back(std::move(it));
+            }
+            d.rows = added = true;
+        }
+    }
+    for (auto& [k, t] : v.tiles) t.upto = 0;  // (painted again: a decoded lane may have changed)
+    lock.unlock();
+    if (added) rows_again(v);
+    ++v.gen;
+    host.redraw();
 }
 
 // The rows again, after the list changed.
@@ -1119,6 +1281,7 @@ void WaveTabs::sync(std::span<WaveView* const> all) {
         if (!v.again && v.load && v.load->rewritten()) m.again(v, true);
         peek(v);
         start(v, m.host);
+        decode(v, m.host);
         to_trigger(v);
     }
     if (m.painter)
@@ -1926,6 +2089,70 @@ void WaveTabs::Impl::act(WaveView& v, int act) {
                             [this](WaveView& d, int i) { colour(d, i < kWaveColours ? static_cast<u8>(i + 1) : 0); });
             return;
         }
+        case kWaveDecode: {
+            std::vector<std::string> names;
+            for (const WaveProtocol& p : kWaveProtocols) names.emplace_back(p.title);
+            const i64 var = sig ? static_cast<i64>(sig->var) : -1;
+            host.ask_choice(v.doc, "Decode a protocol", std::move(names), {}, [this, var](WaveView& d, int i) {
+                if (i < 0 || static_cast<size_t>(i) >= std::size(kWaveProtocols)) return;
+                std::string guess;
+                {
+                    std::shared_lock lock(d.wave->mu);
+                    guess = wave_decode_guess(*d.wave, kWaveProtocols[i].word, var < static_cast<i64>(d.wave->vars.size()) ? var : -1);
+                }
+                host.ask_text(d.doc, "Decode (the protocol, then key=value: signals by their paths)", guess, [this](WaveView& e, const std::string& text) {
+                    WaveDecode spec;
+                    std::string why;
+                    if (!wave_decode_parse(text, &spec, &why)) {
+                        e.decoded = why;
+                        host.notify("Not decoded: " + why, 1);
+                        return;
+                    }
+                    WaveView::Decoder dec;
+                    dec.text = wave_decode_text(spec);
+                    e.decoders.push_back(std::move(dec));
+                    e.touched = true;
+                    ++e.gen;
+                    wake();  // (run on the main loop's next look at the tabs: sync)
+                    host.redraw();
+                });
+            });
+            return;
+        }
+        case kWaveSpectrum: {
+            if (!sig || row->kind == WaveRow::kBit) break;
+            const Lane& lane = w.lanes[w.vars[sig->var].lane];
+            if (!wave_plottable(lane)) {
+                host.notify("A spectrum is of a real, or a bus of 64 bits or fewer", 1);
+                break;
+            }
+            // The stretch chosen (v), else the view's.
+            u64 t0 = static_cast<u64>(std::max(0.0, v.left)), t1 = static_cast<u64>(std::max(0.0, v.left + view));
+            if (v.ranging) t0 = std::min(v.range_from, v.cursor), t1 = std::max(v.range_from, v.cursor);
+            t0 = std::max(t0, w.start), t1 = std::min(t1, w.end);
+            const WaveFormat fmt = wave_row_format(v.items, *row);
+            WaveSpectrum sp;
+            std::string why;
+            const bool ok = wave_spectrum(
+                w, lane, [](const Lane& l, u64 i, const void* f, double* out) { return wave_number(l, i, *static_cast<const WaveFormat*>(f), out); }, &fmt, t0, t1, &sp, &why);
+            if (!ok) {
+                v.decoded = why;
+                host.notify("No spectrum: " + why, 1);
+                break;
+            }
+            const std::string unit = sp.per_sample ? "cycles a sample" : "Hz";
+            std::string tsv = std::string(sp.per_sample ? "cycles/sample" : "Hz") + "\tdB\n";
+            char buf[96];
+            for (size_t k = 0; k < sp.hz.size(); ++k) {
+                std::snprintf(buf, sizeof buf, "%.6g\t%.2f\n", sp.hz[k], sp.db[k]);
+                tsv += buf;
+            }
+            std::snprintf(buf, sizeof buf, "%.6g %s at %.1f dB, %llu points", sp.peak_hz, unit.c_str(), sp.peak_db, static_cast<unsigned long long>(sp.points));
+            v.decoded = std::string("Spectrum of ") + wave_var_name(w, sig->var) + ": peak " + buf;
+            host.open_rows("Spectrum: " + w.vars[sig->var].name, std::move(tsv));
+            host.notify(v.decoded);
+            return;
+        }
         case kWaveAdd: {
             std::vector<std::string> paths;
             paths.reserve(w.vars.size());
@@ -2070,6 +2297,16 @@ void WaveTabs::Impl::act(WaveView& v, int act) {
             } else {
                 v.items.erase(v.items.begin() + row->item);
             }
+            // (A decoder none of whose rows are left goes with its last.)
+            std::erase_if(v.decoders, [&](const WaveView::Decoder& d) {
+                if (d.on != v.wave.get() || !d.rows || d.vars.empty()) return false;
+                for (const WaveItem& it : v.items) {
+                    if (!it.group && std::ranges::find(d.vars, it.sig.var) != d.vars.end()) return false;
+                    for (const WaveSignal& m : it.members)
+                        if (std::ranges::find(d.vars, m.var) != d.vars.end()) return false;
+                }
+                return true;
+            });
             edited();
             break;
         }
@@ -2442,6 +2679,10 @@ bool WaveTabs::busy(std::span<WaveView* const> all, std::span<WaveView* const> o
             std::shared_lock lock(v.again->wave->mu, std::try_to_lock);
             if (!lock.owns_lock() || v.again->wave->header) return true;
         }
+        // (A decoder not yet run on the dump as it is read now.)
+        if (v.started && (v.now.done || v.now.settled))
+            for (const WaveView::Decoder& d : v.decoders)
+                if (d.on != v.wave.get() || d.upto != v.now.reached) return true;
     }
     for (const WaveView* const v : on_show)
         if (v->changed || (v->started && v->missing)) return true;

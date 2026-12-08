@@ -266,7 +266,7 @@ public:
     // process attached to; a child process's own session; the native
     // debugger attached to the Python session's process too.
     void debug_py_listen_pick();
-    void debug_py_listen(const std::string& host, i64 port);
+    void debug_py_listen(const std::string& host, i64 port, int wait_s = 0);  // (wait_s: tried again until it listens, that long)
     void debug_py_attach_pick();
     void debug_py_attach(i64 pid);
     void debug_py_child(const std::string& args);

@@ -28,6 +28,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       clang lld llvm lldb libclang-rt-dev zsh poppler-utils \
     && rm -rf /var/lib/apt/lists/* \
     && sed -i 's/^# *en_US.UTF-8/en_US.UTF-8/' /etc/locale.gen && locale-gen
+# cocotb, for the Tests tab's cocotb runner (tests/drive/testing.py's
+# test_cocotb runs a real testbench under Icarus, and debugs it).
+RUN pip install --break-system-packages --no-cache-dir cocotb
 COPY --from=gcc /usr/local/ /usr/local/
 # (Its libstdc++ found by the programs the tests build that do not link it
 # in: /usr/local/lib64 is not where Ubuntu's loader looks.)

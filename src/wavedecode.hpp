@@ -1,0 +1,99 @@
+#pragma once
+// Protocol decoders: a dump's signals read as the transactions they carry,
+// each decoded into a row of its own (a string lane: a box a byte, a beat,
+// a transfer, labelled, and nothing drawn while the bus is idle), as
+// Surfer's translators and sigrok's decoders show them. UART (by its baud
+// rate), SPI (any mode, chip select or not), I2C (start, address and
+// direction, each byte's ACK, stop), AXI4-Stream beats and AXI4 or
+// AXI4-Lite reads and writes (address paired with data). The same for a
+// simulation, an ILA capture and a logic analyser's (sigrok's .sr, a Saleae
+// export: wavecapture.hpp), since all three are a Wave.
+//
+// A decoder is said in a line of text, as it is kept with the view and
+// typed: the protocol, then key=value words, a signal by its path in the
+// dump (or the end of one, if only one path ends so; a bit of a bus as
+// `tb.bus[3]`):
+//
+//   uart rx=tb.tx baud=115200 bits=8 parity=none stop=1
+//   spi sclk=tb.sck mosi=tb.mosi miso=tb.miso cs=tb.cs_n mode=0 bits=8
+//   i2c scl=tb.scl sda=tb.sda
+//   axis clk=tb.clk prefix=tb.dut.m_axis_
+//   axi clk=tb.clk prefix=tb.dut.s_axi_
+//
+// Knows no window and nothing of the app, as wave.hpp.
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "common.hpp"
+#include "timeline.hpp"
+
+namespace blit {
+
+struct Wave;
+
+// The protocols, as a decoder's first word names them, with what a person
+// is shown for each (the picker's list).
+struct WaveProtocol {
+    std::string_view word;
+    std::string_view title;
+};
+inline constexpr WaveProtocol kWaveProtocols[] = {
+    {"uart", "UART"},
+    {"spi", "SPI"},
+    {"i2c", "I2C"},
+    {"axis", "AXI4-Stream"},
+    {"axi", "AXI4 / AXI4-Lite"},
+};
+
+struct WaveDecode {
+    std::string protocol;
+    std::vector<std::pair<std::string, std::string>> args;  // as written, in order
+    // A word's value ("" when it is not given), and as a number (`dflt` when
+    // it is not given; false when it is given and not a number).
+    std::string get(std::string_view key) const;
+    bool num(std::string_view key, double dflt, double* out) const;
+    void set(std::string_view key, std::string value);
+};
+
+// A decoder's line read: false, and why, if its protocol is not one of
+// kWaveProtocols or a word is not key=value.
+bool wave_decode_parse(std::string_view text, WaveDecode* out, std::string* why);
+std::string wave_decode_text(const WaveDecode& d);
+
+// A first line for a protocol, its signals guessed from the dump's names
+// (the row chosen's scope first: `var`, -1 for none): what the picker
+// offers to be changed. The dump's lock held, shared.
+std::string wave_decode_guess(const Wave& w, std::string_view protocol, i64 var);
+
+// What a decoder gave: rows' names ("uart:tx", "axi:write") and their lanes,
+// each a string lane ("" where the bus is idle), and how many transactions
+// it found.
+struct WaveDecoded {
+    std::string name;
+    Lane lane{LaneKind::kText, 0};
+    u64 count = 0;
+};
+
+// The dump decoded (read to its end, or as far as it is): false, and why,
+// if a signal is missing or of the wrong kind, or a number is wrong. The
+// dump's lock held, shared.
+bool wave_decode_run(const Wave& w, const WaveDecode& d, std::vector<WaveDecoded>* out, std::string* why);
+
+// The spectrum of a row's values over [t0, t1] (the dump's time): sampled
+// evenly (a power of two of points, at most 65536, the value held between
+// changes), less its mean, under a Hann window, through an FFT: each bin's
+// frequency (Hz; for a dump of samples, cycles a sample) and its level in
+// dB of full scale. `values` gives the row's value at a change (false for
+// one that has none: x, z). False, and why, with fewer than 8 points.
+struct WaveSpectrum {
+    std::vector<double> hz, db;
+    bool per_sample = false;  // (a capture's: frequencies in cycles a sample)
+    double peak_hz = 0, peak_db = 0;
+    u64 points = 0;
+};
+bool wave_spectrum(const Wave& w, const Lane& lane, bool (*values)(const Lane&, u64, const void*, double*), const void* ctx, u64 t0, u64 t1,
+                   WaveSpectrum* out, std::string* why);
+
+}  // namespace blit

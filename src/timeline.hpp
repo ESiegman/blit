@@ -106,6 +106,10 @@ public:
     u64 count_through(u64 t) const { return search(t, true); }
     // Change i's time: O(256).
     u64 time(u64 i) const;
+    // The times of changes [from, from + out.size()) in order, as far as
+    // there are any (the count of them returned): O(n + 256), each varint
+    // read once (a decoder's walk through a lane's every change).
+    u64 times(u64 from, std::span<u64> out) const;
     // The change in force at t (the last at or before it), or ~0 if t comes
     // before the first: O(log n + 256).
     u64 at(u64 t) const { return count_through(t) - 1; }

@@ -2282,10 +2282,18 @@ void Debugger::debug_py_listen_pick() {
 // debugpy listening (`--listen`, and its adapter's port a child process's
 // session is had on) is its own adapter: what blit says to it goes over TCP,
 // through Python on that machine, its standard input and output carried.
-static std::string tcp_relay(const std::string& host, i64 port) {
+static std::string tcp_relay(const std::string& host, i64 port, int wait_s = 0) {
     static constexpr std::string_view kRelay =
-        "import os, socket, sys, threading\n"
-        "s = socket.create_connection((sys.argv[1], int(sys.argv[2])))\n"
+        "import os, socket, sys, threading, time\n"
+        "end = time.time() + float(sys.argv[3])\n"
+        "while True:\n"
+        "    try:\n"
+        "        s = socket.create_connection((sys.argv[1], int(sys.argv[2])))\n"
+        "        break\n"
+        "    except OSError:\n"
+        "        if time.time() >= end:\n"
+        "            raise\n"
+        "        time.sleep(0.2)\n"
         "def up():\n"
         "    while True:\n"
         "        b = os.read(0, 65536)\n"
@@ -2299,7 +2307,7 @@ static std::string tcp_relay(const std::string& host, i64 port) {
         "    if not b:\n"
         "        break\n"
         "    os.write(1, b)\n";
-    return "exec python3 -c " + sh_word(std::string(kRelay)) + " " + sh_word(host) + " " + std::to_string(port);
+    return "exec python3 -c " + sh_word(std::string(kRelay)) + " " + sh_word(host) + " " + std::to_string(port) + " " + std::to_string(wait_s);
 }
 
 // Why F5 cannot debug a run configuration's board: it has no debugger to
@@ -2373,11 +2381,11 @@ static std::string py_over(const BuildTask* c) {
     return {};
 }
 
-void Debugger::debug_py_listen(const std::string& host, i64 port) {
+void Debugger::debug_py_listen(const std::string& host, i64 port, int wait_s) {
     State& u = *s_;
     const std::string dir = !host_.folder().empty() ? host_.folder() : host_.default_workdir();
     if (u.state != State::kIdle) debug_park();  // (beside the session under way)
-    if (!debug_open({}, dir, false, tcp_relay(host, port))) return;
+    if (!debug_open({}, dir, false, tcp_relay(host, port, wait_s))) return;
     u.python = "python3";  // (debugpy's, as Python's sessions are)
     u.again = [this, host, port] { debug_py_listen(host, port); };
     u.name = "debugpy at " + host + ":" + std::to_string(port);
