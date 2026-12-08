@@ -568,9 +568,10 @@ void App::header_context_tell(const std::string& header) {
 // cache; with none, its fallbackFlags).
 void App::clangd_overrides(LspServer* s) {
     if (s->name != "clangd" || s->command.empty()) return;
-    const std::string* rootp = panel_root();
-    if (!rootp || is_remote(*rootp)) return;
-    const std::string root = *rootp;
+    // (build_root: the folder open, else the project of the file in front:
+    // clangd can start before a folder is chosen, and isn't told again.)
+    const std::string root = build_root();
+    if (root.empty() || is_remote(root)) return;
     if (const auto m = header_contexts(root); !m.empty()) {
         const std::string changes = database_changes(root, m);
         if (changes != "{}") with_member(&s->init_options, "compilationDatabaseChanges", changes);
