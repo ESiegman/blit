@@ -400,7 +400,7 @@ def test_arduino(t):
         return
     t.check("from ~/bin", run(t, f, "buildrun:Build;buildwait;builddump:text"), "|arduino-cli compile --build-path build .|[done in T]")
     os.remove(t.path("home/bin/arduino-cli"))
-    t.check("none: said on running", run(t, f, "buildrun:Build;buildwait;builddump:text", lines=2), "blit: arduino-cli is not installed on this machine (not on the PATH, nor in ~/bin or ~/.local/bin) ~ no output")
+    t.check("none: said on running", run(t, f, "buildrun:Build;buildwait;builddump:text", lines=2), "blit: arduino-cli is not installed on %s (not on the PATH, nor in ~/bin or ~/.local/bin) ~ no output" % t.machine)
 
 
 def test_micropython(t):
