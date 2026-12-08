@@ -646,6 +646,16 @@ def test_mex(t):
     # stand-in MATLAB is a Python process: the MEX file a library it loads.)
     if not shutil.which("cc") or not (shutil.which("gdb") or shutil.which("lldb-dap")):
         t.skip("no cc, or no gdb or lldb-dap")
+    # (Attaching, as debug.py's test_attaching: not where Linux lets a
+    # debugger attach only to what it started, Yama's ptrace_scope above 0,
+    # unless the tests are root.)
+    try:
+        with open("/proc/sys/kernel/yama/ptrace_scope") as f:
+            scope = f.read().strip()
+    except OSError:
+        scope = "0"
+    if scope != "0" and os.getuid() != 0:
+        t.skip("Yama's ptrace_scope is %s" % scope)
     setup(t)
     P = project(t)
     t.write("p/twice.c", MEX_C)
