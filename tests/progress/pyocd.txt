@@ -7,13 +7,14 @@
 # terminal's) written as lines. fw.elf: 12 bytes, the board running
 # another image before. Its bar has no step between 0 and 100% for an
 # image this small: one "\r[...] 100%", then a newline, for each stage.
+# (The home folder in the "Loading" line is written as /Users/me.)
 # Its real waits: 1680 ms after "Erasing..." (a 128 KB sector),
 # 64 ms after the erase's bar, 130 ms after the summary; the rest under
 # 15 ms. -u: the clone's serial number as pyOCD lists it; blit's own form
 # of it (6068C3BF..., probe-rs's) pyOCD does not know (pyocd-v2serial.txt).
 # The @hold line is not its: where the tests wait.
 @pace 5
-\e[34m0001401\e[0m \e[36mI\e[0m Loading /Users/erensiegman/blit-captures/fw/fw.elf \e[2m[load_cmd]\e[0m
+\e[34m0001401\e[0m \e[36mI\e[0m Loading /Users/me/blit-captures/fw/fw.elf \e[2m[load_cmd]\e[0m
 \e[34m0001402\e[0m \e[36mI\e[0m Erasing... \e[2m[loader]\e[0m
 \r[==================================================] 100%\c
 
