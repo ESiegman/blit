@@ -543,9 +543,19 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
         float idle[4];
         mix(idle, c.toolbar, c.accent, 0.55f);
         ui.rect(cx, (tb - ch) / 2 + pt(1), pt(6), ch, build_live() || debug_running() ? c.accent : idle);
-        x = cx + pt(6) + pt(12);
+        x = cx + pt(6) + pt(8);
         ui.rect(x, pt(10), std::max(1, pt(1)), tb - pt(20), c.line);
-        x += pt(6);
+        x += pt(4);
+    }
+    // Every command: the command menu, a click at a time (its chord, or \ in Normal mode, by key).
+    // (Narrow, and the gaps beside it taken from the wordmark's: the run chooser keeps its room.)
+    {
+        const int bw = pt(24);
+        if (leader_open()) ui.rect(x, by, bw, bh, c.wash, pt(6));
+        else if (hovered(kHCommands)) ui.rect(x, by, bw, bh, c.hover, pt(6));
+        ui.icon(UiIcon::kMenu, x + (bw - pt(16)) / 2, by + (bh - pt(16)) / 2, pt(16), leader_open() ? c.accent : c.muted);
+        spot(x, by, x + bw, by + bh, kHCommands, 0, "Every command  " + command_keys("Open the command menu"));
+        x += bw;
     }
     // What the right side takes (its buttons, the search field), so the
     // project and its branch are cut to what is left rather than drawn under
@@ -555,7 +565,7 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
     const Target tk = s.target < s.targets.size() ? s.targets[s.target].kind : kHost;
     const bool board = tk == kStm32 || tk == kEsp32 || tk == kFpga;
     const bool flash_button = board && (!lab_scanned() || lab_ready(static_cast<int>(tk)));
-    const int right_fixed = pt(10) + (8 + (flash_button ? 1 : 0)) * pt(30) + pt(8) + pt(14) + pt(6);
+    const int right_fixed = pt(10) + (7 + (flash_button ? 1 : 0)) * pt(30) + pt(8) + pt(14) + pt(6);
     int search_w = std::clamp(w / 6, pt(150), pt(250));
     int left_room = w - right_fixed - search_w - x - pt(10);
     if (left_room < pt(200)) search_w = 0, left_room = w - right_fixed - pt(28) - x - pt(10);
@@ -607,7 +617,6 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
         if (enabled) spot(r, by, r + bw, by + bh, hit, 0, tip);
         r -= pt(2);
     };
-    button(UiIcon::kMenu, kHCommands, c.muted, leader_open(), true, "Every command  " + command_keys("Open the command menu"));
     button(UiIcon::kGear, kHSettings, c.muted, false, true, "Settings  " + command_keys("Settings"));
     button(UiIcon::kPanelBottom, kHBottom, c.muted, dock_pane() != nullptr, true, "Show or hide the bottom panel  " + command_keys("Show or hide the terminal"));
     button(UiIcon::kSidebar, kHPanel, c.muted, panel_px() > 0, true, "Show or hide the side panel  " + command_keys("Show or hide the side panel"));

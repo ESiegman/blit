@@ -1050,7 +1050,8 @@ is chosen, and its own hues tell kinds of thing apart (targets, templates,
 tabs). Its lists, menus and boxes are written in the system's typeface;
 code, what is typed, commands and paths stay in the editor's font.
 
-**The toolbar**, left to right: the project's folder (a click chooses
+**The toolbar**, left to right: the menu button (three bars: the command
+menu, every command a click at a time); the project's folder (a click chooses
 another) and Git branch (a click switches it); the activity field, which
 says what the Build tab's chosen task is doing (Ready, its stage and
 percent while it runs, its errors after), and opens the Build tool on a
@@ -1058,8 +1059,7 @@ click (Problems after a failure); the task and
 the target it runs on, each a menu; Build, Run, Debug and Stop (Run is the
 **Run button** the rest of this manual means; Flash for a board, when the
 project has one that is set up); Search everywhere (Cmd+K); and buttons that
-show or hide the side panel and the bottom panel, open Settings, and open
-the command menu (the three bars: every command, a click at a time).
+show or hide the side panel and the bottom panel, and open Settings.
 
 On Linux the window's Wayland app_id and X11 class are `blit` (as
 `blit.desktop` names it, for a window manager's rules and the dock's icon),

@@ -188,6 +188,7 @@ std::vector<Leaf> leader_tree() {
     cmd("bn", "next", "Go to the next tab");
     cmd("bp", "previous", "Go to the previous tab");
     cmd("bl", "last", "Go to the last tab");
+    for (char n = '1'; n <= '8'; ++n) cmd(std::string("b") + n, std::string("tab ") + n, std::string("Go to tab ") + n);
     vim("ba", "alternate", "<C-^>");
     cmd("bH", "move left", "Move the tab left");
     cmd("bL", "move right", "Move the tab right");
