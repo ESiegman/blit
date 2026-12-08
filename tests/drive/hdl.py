@@ -7,6 +7,7 @@ a schematic's `g w`, drivers and loads (`gD`), the values at the wave
 cursor after the source's lines.
 """
 
+import glob
 import os
 import re
 
@@ -1432,3 +1433,71 @@ def test_board_view(t):
     # (rows on the screen: the heading 0, then clk, btn, sw[1], sw[0], led[3])
     got = run(t, show + "click:@5,1;drag:@%d,37;release;frame;pintabdump;toastdump" % (leds - 1), p + "/top.sv", cwd=p)
     t.check("led[3] dragged onto LD3: on its pin, V19", "led[3] on V19 in top.xdc" in got, True)
+
+
+BLOCKS = """module src(input logic clk, input logic rst_n,
+           output logic [7:0] m_axis_tdata, output logic m_axis_tvalid, input logic m_axis_tready);
+endmodule
+
+module fifo(input logic clk, input logic rst_n,
+            input logic [7:0] s_axis_tdata, input logic s_axis_tvalid, output logic s_axis_tready,
+            output logic [7:0] m_axis_tdata, output logic m_axis_tvalid, input logic m_axis_tready);
+endmodule
+
+module sink(input logic aclk, input logic [7:0] s_axis_tdata, input logic s_axis_tvalid, output logic s_axis_tready,
+            output logic led);
+endmodule
+
+module top(input logic clk, input logic clk2, input logic rst_n, output logic led);
+  logic [7:0] a_data, b_data;
+  logic a_valid, a_ready, b_valid, b_ready;
+  src u_src(.clk(clk), .rst_n(rst_n), .m_axis_tdata(a_data), .m_axis_tvalid(a_valid), .m_axis_tready(a_ready));
+  fifo u_fifo(.clk(clk), .rst_n(rst_n),
+              .s_axis_tdata(a_data), .s_axis_tvalid(a_valid), .s_axis_tready(a_ready),
+              .m_axis_tdata(b_data), .m_axis_tvalid(b_valid), .m_axis_tready(b_ready));
+  sink u_sink(.aclk(clk2), .s_axis_tdata(b_data), .s_axis_tvalid(b_valid), .s_axis_tready(b_ready), .led(led));
+endmodule
+"""
+
+
+def test_block_diagram(t):
+    # The block diagram: top's instances, AXI-Stream bundles between them
+    # (three ports each, 10 bits, drawn thick from the side whose data goes
+    # out), led to top's own ports, each box bordered by its clock.
+    t.init(INIT)
+    t.write("b/top.sv", BLOCKS)
+    t.write("b/files.f", "top.sv\n")
+    p = t.path("b")
+    run(t, "workdir:%s;command:Show the block diagram (instances and the bundles between them);frame;mdwait" % p, p + "/top.sv", cwd=p)
+    found = glob.glob(t.dir + "/**/block-top.md", recursive=True)
+    md = open(found[0]).read() if found else ""
+    mermaid = md.split("```mermaid\n")[-1].split("```")[0].strip().split("\n")
+    t.check(
+        "the boxes, the bundles thick with protocol and width, led to top's ports, the borders by clock",
+        mermaid,
+        [
+            "flowchart LR",
+            '    P[["top (its ports)"]]',
+            '    B1["u_src<br/>src"]',
+            '    B2["u_fifo<br/>fifo"]',
+            '    B3["u_sink<br/>sink"]',
+            '    B1 ==>|"m_axis \u00b7 AXI-Stream \u00b7 10 bits"| B2',
+            '    B2 ==>|"m_axis \u00b7 AXI-Stream \u00b7 10 bits"| B3',
+            '    B3 -->|"led"| P',
+            "    style P stroke:#e5484d,stroke-width:3px",
+            "    style B1 stroke:#e5484d,stroke-width:3px",
+            "    style B2 stroke:#e5484d,stroke-width:3px",
+            "    style B3 stroke:#3e63dd,stroke-width:3px",
+        ],
+    )
+    t.check("the clocks named", "Clocks: clk (red), clk2 (blue)." in md, True)
+    conns = [re.sub(r"\]\([^)]*\)", "]", l) for l in md.split("## Connections")[-1].strip().split("\n")]
+    t.check(
+        "the connections, each at its place",
+        conns,
+        [
+            "- u\\_src \u2192 u\\_fifo: **m\\_axis** (AXI-Stream), 10 bits on a\\_data, a\\_ready, a\\_valid. [top.sv:17]",
+            "- u\\_fifo \u2192 u\\_sink: **m\\_axis** (AXI-Stream), 10 bits on b\\_data, b\\_ready, b\\_valid. [top.sv:20]",
+            "- u\\_sink \u2192 top's ports: **led**, 1 bit on led. [top.sv:21]",
+        ],
+    )

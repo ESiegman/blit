@@ -2514,7 +2514,8 @@ private:
     void ppk2_stop();
     void ppk2_done();
     void ppk2_energy();
-    void irq_share_show();  // "Show which interrupts and tasks share which globals" (irqshare.hpp)  // "Show the energy per region" (energy.hpp)
+    void irq_share_show();
+    void hdl_blocks_show(const std::string& module = {});  // "Show the block diagram" (hdlblocks.hpp): the module the cursor is in, else the top  // "Show which interrupts and tasks share which globals" (irqshare.hpp)  // "Show the energy per region" (energy.hpp)
     bool ppk2_busy() const;  // (its helper starting, or a dump written to: its tab reads on, once it is on show)
     std::string wave_frames(int ms);  // (the tests: frames drawn while the main loop runs)
     bool wave_until(const std::string& path);  // (the tests: the main loop run until a writer is done, and settled)

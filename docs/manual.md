@@ -11085,6 +11085,21 @@ on show, else the first open):
   in the dump). They follow the cursor. `blit.opt.wave.source_values =
   false` leaves them out.
 
+**Show the block diagram** (`\hvf`) draws the module the cursor is in
+(else the design's top) one level deep: a box per instance, and the
+module's own ports as one box. Ports that share a prefix (`s_axis_*`,
+`m_axi_*`, `rx_*`) are a bundle, and so is an interface's port. A bundle
+between two instances is one thick edge, labelled with its protocol
+(AXI-Stream, AXI, AXI-Lite, APB, Wishbone, valid/ready, req/ack, or the
+interface's name, from the ports' last words) and its width, pointing
+the way most of its bits go. Each box's border is its clock's colour,
+named under the diagram. Clocks and resets (`clk`, `aclk`, `*_clk`,
+`rst_n`, `aresetn`, ...) aren't drawn as edges. The lists below the
+diagram link each instance and each connection to its place in the
+source, and an instance whose module has instances of its own has a link
+a level down. It is read from the sources, not elaborated, so a width
+written with a parameter (`[W-1:0]`) counts as `?`.
+
 **Show the state machines** runs yosys's `fsm_detect` and `fsm_extract`
 on the same sources and draws each state machine it finds as a state
 diagram (a list to choose from when there are several). States are
