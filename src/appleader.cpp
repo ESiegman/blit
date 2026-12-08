@@ -811,6 +811,8 @@ std::vector<Leaf> leader_tree() {
     cmd("W,", "held before", "Waves: the previous time where it held");
     cmd("Wt", "next failed assertion", "Waves: next failed assertion");
     cmd("WT", "previous failed assertion", "Waves: previous failed assertion");
+    cmd("WS", "spectrum", "Waves: spectrum of the row");
+    cmd("Wb", "decode a protocol\xE2\x80\xA6", "Waves: decode a protocol\xE2\x80\xA6");
 
     group("R", "remote");
     cmd("Rc", "connect\xE2\x80\xA6", "Connect to a server\xE2\x80\xA6");
