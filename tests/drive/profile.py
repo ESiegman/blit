@@ -84,7 +84,7 @@ def test_cpu_topology(t):
     out = t.once("command:Show the CPU topology;cppwait;frame;dump:tabs", size="1600x900")
     said = next((l for l in out if l.startswith("blit: this machine: ")), "")
     if t.mac:
-        t.check("a Mac: its kinds of core", bool(re.search(r"[0-9]+ (Performance|Cores) cores", said)), True)
+        t.check("a Mac: its kinds of core (Performance and Efficiency; a virtual Mac says Standard)", bool(re.search(r"[0-9]+ [A-Za-z]+ cores", said)), True)
     else:
         m = re.match(r"blit: this machine: ([0-9]+) cores, ([0-9]+) threads", said)
         cpus = len([d for d in os.listdir("/sys/devices/system/cpu") if re.fullmatch(r"cpu[0-9]+", d) and os.path.exists("/sys/devices/system/cpu/%s/topology" % d)])
