@@ -808,7 +808,7 @@ void App::vim_mouse() {
 // ---------------------------------------------------------------- drawing
 
 int App::vim_px() const {
-    if (!cfg_.modal || !font_) return 0;
+    if (!cfg_.modal || !font_ || !chrome_here()) return 0;
     return font_->cell_h() + font_->cell_h() / 4;
 }
 

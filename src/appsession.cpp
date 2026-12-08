@@ -538,7 +538,11 @@ std::string App::session_text(const std::string& extra) {
         // (A split zoomed to a size of its own: the points more or fewer than the window's.)
         return "pane\t" + std::to_string(front) + "\t" + (n->pane == pane_ ? "1" : "0") + (p.zoom ? "\t" + std::to_string(p.zoom) : std::string()) + "\n" + files;
     };
-    const std::string splits = emit(emit, split_.get());
+    std::string splits = emit(emit, split_.get());
+    for (const std::unique_ptr<AppWindow>& w : windows_) {  // (another window's splits come back beside the first window's: appwindows.cpp)
+        const std::string more = w->split ? emit(emit, w->split.get()) : std::string();
+        if (!more.empty()) splits = splits.empty() ? more : "H\t0.5000\n" + splits + more;
+    }
     bool open = false;
     std::string tab;
     int cols = 0;
@@ -824,6 +828,7 @@ void App::session_apply(Session& st) {
     std::set<std::string> seen;
     const size_t files = Session::prune(st.root, seen);
     if (files > 0) {
+        windows_fold();  // (other windows' tabs back in the first window, which the session then arranges: appwindows.cpp)
         stop_lsp();
         lsp_close(kPopAll);
         drag_cancel();

@@ -441,7 +441,7 @@ void App::panel_create() {
 // The panel's width in pixels; 0 while it is closed.
 int App::panel_px() const {
     const Side& s = *side_;
-    if (!s.open || !font_ || focus_mode_) return 0;
+    if (!s.open || !font_ || focus_mode_ || !chrome_here()) return 0;
     const int cw = font_->cell_w();
     const int room = px_w_ - strip_px() - rstrip_px();  // (the window inside the frame's strips)
     int most = room - 8 * cw;

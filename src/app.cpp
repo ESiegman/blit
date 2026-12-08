@@ -1803,14 +1803,20 @@ void App::point_line_col(float x, float y, u64* line_out, u32* col_out) const {
 void App::layout(int w, int h, FrameDesc& fd) {
     px_w_ = w;
     px_h_ = h;
+    // (Another window, appwindows.cpp: its splits alone, without the first
+    // window's side panel, toolbar, strips and status bar; and what
+    // follows the cursor, only where the keyboard is.)
+    const bool first = chrome_here(), keys = !keys_;
     studio_begin(w, h, fd);  // (the frame's painter, for this frame: appstudio.cpp)
-    lab_follow();   // (the project's targets, looked for again when the folder changes: apptargets.cpp)
-    events_tick();  // (a build that failed, the debugger stopping: the tool windows brought forward)
+    if (first) {
+        lab_follow();   // (the project's targets, looked for again when the folder changes: apptargets.cpp)
+        events_tick();  // (a build that failed, the debugger stopping: the tool windows brought forward)
+    }
     place_panes(w, h);
     peek_layout();  // (a peek's box: placed over its split, laid out last)
     for (const std::unique_ptr<Pane>& p : panes_) wrap_sync(*p);  // (each split's soft wrap, for its width now)
     debug_fault_relayout();  // (the fault report's rows, for its split's width now: appdebug.cpp)
-    build_measure();  // (the Run button: the tab bar under it ends before it)
+    if (first) build_measure();  // (the Run button: the tab bar under it ends before it)
     ime_px_[0] = ime_px_[1] = -1;  // (the cursor's place, for an input method: layout_pane's)
     Pane* const focused = pane_;
     for (const std::unique_ptr<Pane>& p : panes_) {
@@ -1819,8 +1825,8 @@ void App::layout(int w, int h, FrameDesc& fd) {
         pane_ = p.get();
         place_view(pane_);  // (a file two splits show: this one's cursor and selection)
         pane_->view = fd.view_count;
-        if (pane_ == focused) focus_view_ = fd.view_count;
-        layout_pane(fd, pane_ == focused);
+        if (pane_ == focused && keys) focus_view_ = fd.view_count;
+        layout_pane(fd, pane_ == focused && keys);
     }
     pane_ = focused;
     place_view(pane_);
@@ -1830,10 +1836,10 @@ void App::layout(int w, int h, FrameDesc& fd) {
     // Later ones are drawn over earlier ones (and a shadow falls on what
     // was drawn before the box that casts it: the side panel's on the
     // bottom line, a menu's on everything).
-    fx_begin_layout();
-    fold_reveal();  // (the cursor gone into folded lines: they open)
+    if (first) fx_begin_layout();
+    if (keys) fold_reveal();  // (the cursor gone into folded lines: they open)
     splits_layout(w, h, fd);
-    start_layout(fd);
+    if (first) start_layout(fd);
     prof_layout(fd);  // (a profile's tab, over its pane's text area)
     trace_layout(fd);  // (a trace's, likewise: apptrace.cpp)
     term_layout(fd);  // (and a terminal's)
@@ -1841,19 +1847,21 @@ void App::layout(int w, int h, FrameDesc& fd) {
     image_layout(fd);  // (and an image file's)
     pdf_layout(fd);    // (and a PDF's)
     table_layout(fd);  // (and a table's)
-    workbench_layout();  // (the live tabs on show: containers, machines)
+    if (first) workbench_layout();  // (the live tabs on show: containers, machines)
     wave_layout(fd);   // (and a dump's waves')
     minimap_layout(fd);  // (and each split's minimap, down its right)
-    ime_layout(fd);      // (what an input method is composing, at the cursor)
-    build_layout(w, fd);  // the Run button, over the top right tab bar's end
-    vim_layout(w, h, fd);
-    panel_layout(w, std::max(1, h - status_px()), fd);  // (above the status bar)
-    lab_inspector_layout(w, h, fd);  // the Inspector, docked left of the right strip
-    right_layout(w, h, fd);          // or the Outline, History or Messages there (appright.cpp)
-    serial_dock_layout(w, h, fd);    // the serial picker docked along the bottom (appserial.cpp)
-    status_layout(w, h, fd);
-    studio_layout(w, h, fd);  // the toolbar, the strips, the tool windows' headers
-    lsp_layout(w, std::max(1, h - status_px()), fd);  // (its boxes above the status bar: one near the bottom opens upward)
+    if (keys) ime_layout(fd);      // (what an input method is composing, at the cursor)
+    if (first) {
+        build_layout(w, fd);  // the Run button, over the top right tab bar's end
+        vim_layout(w, h, fd);
+        panel_layout(w, std::max(1, h - status_px()), fd);  // (above the status bar)
+        lab_inspector_layout(w, h, fd);  // the Inspector, docked left of the right strip
+        right_layout(w, h, fd);          // or the Outline, History or Messages there (appright.cpp)
+        serial_dock_layout(w, h, fd);    // the serial picker docked along the bottom (appserial.cpp)
+        status_layout(w, h, fd);
+        studio_layout(w, h, fd);  // the toolbar, the strips, the tool windows' headers
+    }
+    if (keys) lsp_layout(w, std::max(1, h - status_px()), fd);  // (its boxes above the status bar: one near the bottom opens upward)
     build_marks(fd);  // (the build's problems, after the server's)
     shape_marks(fd);  // (the bracket that pairs with the cursor's)
     fold_notes(fd);   // (how many lines each folded one has under it)
@@ -1869,24 +1877,30 @@ void App::layout(int w, int h, FrameDesc& fd) {
     nb_marks(fd);       // a notebook's saved outputs
     lens_marks(fd);     // how many references each definition on show has
     pr_marks(fd);       // a pull request's comments, after their lines
-    history_tick();     // (typed in for a while: a version of it kept)
-    snap_note();        // (and its unsaved text, a while from now)
+    if (first) {
+        history_tick();     // (typed in for a while: a version of it kept)
+        snap_note();        // (and its unsaved text, a while from now)
+    }
     spell_marks(fd);    // words not known, underlined
-    if (script_) script_layout(w, h, fd);  // marks, boxes and messages of the scripts'
+    if (script_ && first) script_layout(w, h, fd);  // marks, boxes and messages of the scripts'
     prof_marks(fd);  // inline performance labels (after a server's and the scripts' notes)
     isa_marks(fd);   // GPU kernels' registers and memory after their definitions
     hdl_wave_marks(fd);  // the values at a wave tab's cursor, after the design's lines that name them
     sv_cov_marks(fd);    // a coverpoint's functional coverage after its line (appsv.cpp)
-    schematic_wave_follow();
-    plots_size();  // (the size a figure is drawn at: the Plots tab's)
+    if (first) {
+        schematic_wave_follow();
+        plots_size();  // (the size a figure is drawn at: the Plots tab's)
+    }
     debug_marks(fd);  // and where the program being debugged has stopped
-    context_layout(w, h, fd);
-    leader_layout(w, h, fd);  // the leader's menu, or what can follow a prefix of Vim's
-    if (find_open_) find_layout(w, h, fd);
+    if (keys) {
+        context_layout(w, h, fd);
+        leader_layout(w, h, fd);  // the leader's menu, or what can follow a prefix of Vim's
+        if (find_open_) find_layout(w, h, fd);
+    }
     splits_carry_layout(w, h, fd);
-    studio_end_layout(w, h, fd);  // the run chooser and a tooltip, over everything
+    if (first) studio_end_layout(w, h, fd);  // the run chooser and a tooltip, over everything
     studio_end(w, h, fd);
-    fx_end_layout();
+    if (first) fx_end_layout();
 }
 
 // One split (the one pane_ points at for now): its text view, and its tab
@@ -2086,6 +2100,10 @@ void App::choose_images() {
 }
 
 Renderer::Result App::frame(FrameStats* st) {
+    if (scoped_ && win_on_ != (win_ ? 0 : drive_window_)) {  // (asked for while another window's event is handled: drawn after it)
+        dirty_ = true;
+        return Renderer::kSkipped;
+    }
     if (!gpu_.acquired()) {
         choose_images();
         pace();  // (else these were done before the frame was acquired)
@@ -2099,9 +2117,17 @@ Renderer::Result App::frame(FrameStats* st) {
     matlab_tick();  // (a MATLAB file or project opened or closed since: MATLAB kept running, or not)
     vim_attach();  // Vim is with whichever document is in front
     zoom_tick();   // (a text size no split has had for a while let go: before the frame, which its atlas page is in)
+    windows_tick();  // (windows asked to close, tabs asked to move to one: appwindows.cpp)
     dirty_ = false;
     ++frames_;
-    Renderer::Result r = gpu_.draw(*font_, [this](int w, int h, FrameDesc& fd) { layout(w, h, fd); }, st);
+    Renderer::Result r;
+    {
+        // The first window with its own splits alone (if there are others:
+        // appwindows.cpp); off a display, the window a script has chosen.
+        WindowScope scope(*this, win_ ? 0 : static_cast<int>(drive_window_));
+        r = gpu_.draw(*font_, [this](int w, int h, FrameDesc& fd) { layout(w, h, fd); }, st);
+    }
+    if (win_ && !windows_.empty() && !scoped_) windows_draw();
     if (r == Renderer::kDrawn) picture_drawn();
     last_frame_paced_ = st->wait_ns > frame_period_ns_ / 4;
     pane_->doc->syntax.release();  // the window is up: a big file's full parse may start
@@ -2139,7 +2165,11 @@ bool App::event_watch(void* self, SDL_Event* e) {
 }
 
 void App::handle(const SDL_Event& e) {
-    handle_event(e);
+    if (!window_event(e)) {  // (another window's own, closed or focused: appwindows.cpp)
+        WindowScope scope(*this, event_window(e));  // (an event in a window: with its splits alone)
+        handle_event(e);
+    }
+    windows_tick();
     if (!save_waiting_.empty()) save_ask_next();  // (a save's question waiting for the box: asked once it is free)
 }
 
@@ -2222,16 +2252,18 @@ void App::handle_event(const SDL_Event& e) {
             mouse_y_ = e.button.y;
             if (context_mouse_down(e.button)) break;  // a right click's menu (a click elsewhere shuts it, and goes on)
             if (find_open_ && find_mouse_down(e.button)) break;  // on the box that finds things, or beside it (which shuts it)
-            if (toast_menu(e.button)) break;  // a right click on a message: mute its kind (appdiag.cpp)
-            if (toast_mouse_down(e.button)) break;  // a message's button (Install)
-            if (status_mouse_down(e.button)) break;
-            if (studio_mouse_down(e.button)) break;  // the toolbar, the strips, a tool window's header (appstudio.cpp)
-            if (const JumpFrom from = jump_from(); panel_mouse_down(e.button)) {  // (a problem, a file: Ctrl+- comes back from it)
-                jump_if_moved(from);
-                break;
+            if (chrome_here()) {  // (the first window's own: appwindows.cpp)
+                if (toast_menu(e.button)) break;  // a right click on a message: mute its kind (appdiag.cpp)
+                if (toast_mouse_down(e.button)) break;  // a message's button (Install)
+                if (status_mouse_down(e.button)) break;
+                if (studio_mouse_down(e.button)) break;  // the toolbar, the strips, a tool window's header (appstudio.cpp)
+                if (const JumpFrom from = jump_from(); panel_mouse_down(e.button)) {  // (a problem, a file: Ctrl+- comes back from it)
+                    jump_if_moved(from);
+                    break;
+                }
+                if (start_mouse_down(e.button)) break;
+                if (build_mouse_down(e.button)) break;  // the Run button
             }
-            if (start_mouse_down(e.button)) break;
-            if (build_mouse_down(e.button)) break;  // the Run button
             if (prof_mouse_down(e.button)) break;  // a profile's tab
             if (trace_mouse_down(e.button)) break;  // a trace's
             if (md_mouse_down(e.button)) break;    // a Markdown preview
@@ -2279,9 +2311,9 @@ void App::handle_event(const SDL_Event& e) {
             if (wave_mouse_motion(e.motion)) break;  // the waves' cursor, or a stretch of their ruler
             table_mouse_motion(e.motion);            // a plot's point under the pointer, read out
             hover_update(static_cast<int>(e.motion.x * density_), static_cast<int>(e.motion.y * density_));
-            if (!dragging_ && !dragging_thumb_ && studio_mouse_motion(e.motion)) break;
+            if (!dragging_ && !dragging_thumb_ && chrome_here() && studio_mouse_motion(e.motion)) break;
             if (!dragging_ && !dragging_thumb_ &&
-                (splits_mouse_motion(e.motion) || tabs_mouse_motion(e.motion) || panel_mouse_motion(e.motion) || start_mouse_motion(e.motion) ||
+                (splits_mouse_motion(e.motion) || tabs_mouse_motion(e.motion) || (chrome_here() && (panel_mouse_motion(e.motion) || start_mouse_motion(e.motion))) ||
                  prof_mouse_motion(e.motion)))
                 break;
             on_mouse_motion(e.motion);
@@ -2900,8 +2932,8 @@ void App::edit_key(const SDL_KeyboardEvent& k, i64 page) {
 // The wheel scrolls what the mouse is over, whichever split has the keyboard.
 void App::on_wheel(const SDL_MouseWheelEvent& w) {
     if (find_open_ && find_wheel(w)) return;   // the box that finds things is open: its list turns
-    if (panel_wheel(w)) return;  // the mouse is over the side panel
-    if (right_wheel(w)) return;  // or the right strip's tool window
+    if (chrome_here() && panel_wheel(w)) return;  // the mouse is over the side panel
+    if (chrome_here() && right_wheel(w)) return;  // or the right strip's tool window
     if (prof_wheel(w)) return;   // or over a profile's tab
     if (trace_wheel(w)) return;  // or a trace's
     if (md_wheel(w)) return;     // or a Markdown preview

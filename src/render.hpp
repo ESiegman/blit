@@ -193,6 +193,14 @@ public:
     // How many images of the window may be under way (2 or 3; see gpu.h).
     void set_images(int n);
     bool set_offscreen(int w, int h);  // 0,0 switches back to the window
+    // More windows than init()'s, drawn with the same atlas and pictures:
+    // the id draw() and acquire() are pointed at with use_window() (0:
+    // init()'s), or 0 if it cannot be made. A frame acquired in one is given
+    // up when another is chosen.
+    int add_window(SDL_Window* win, std::string* err);
+    void drop_window(int id);
+    bool use_window(int id);
+    int window_in_use() const { return using_; }
 
     Result draw(Font& font, LayoutFn layout, FrameStats* stats = nullptr);
     // What a frame waits for (its memory, an image of the window to draw
@@ -268,8 +276,16 @@ private:
     int keep_view_ = -1;
     std::vector<u32> kept_;
     u32 kept_cols_ = 0;
-    SDL_Window* win_ = nullptr;
+    SDL_Window* win_ = nullptr;  // the window drawn into now
     void* view_ = nullptr;  // the window's Metal view (Apple), made by SDL; Vulkan has none
+    SDL_Window* first_ = nullptr;  // init()'s
+    struct Extra {
+        int id = 0;
+        SDL_Window* win = nullptr;
+        void* view = nullptr;
+    };
+    std::vector<Extra> extra_;
+    int using_ = 0;
     BlitGpu* gpu_ = nullptr;
     bool software_ = false;
     std::string gpu_failed_;

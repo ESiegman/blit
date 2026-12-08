@@ -41,7 +41,10 @@ static void say(char* err, size_t size, NSString* what, NSError* why) {
 @public
     id<MTLDevice> device;
     id<MTLCommandQueue> queue;
-    CAMetalLayer* layer;
+    CAMetalLayer* layer;  // the window frames are drawn into now
+    CAMetalLayer* first;  // the window it was made with
+    NSMutableDictionary<NSNumber*, CAMetalLayer*>* layers;  // the others (blit_gpu_window_add), by id
+    int next_layer;
     MTLPixelFormat format;
     id<MTLRenderPipelineState> pipes[BLIT_PIPE_COUNT];
     id<MTLSamplerState> sampler;
@@ -96,6 +99,19 @@ static uint64_t mix(uint64_t h, const void* p, size_t n) {
     return h;
 }
 
+static void layer_setup(BlitMetal* m, CAMetalLayer* layer) {
+    layer.device = m->device;
+    layer.pixelFormat = m->format;
+    layer.framebufferOnly = YES;
+    layer.opaque = YES;
+    CGColorSpaceRef srgb = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    layer.colorspace = srgb;
+    CGColorSpaceRelease(srgb);
+    layer.maximumDrawableCount = 3;
+    layer.displaySyncEnabled = YES;
+    layer.allowsNextDrawableTimeout = YES;
+}
+
 BlitGpu* blit_gpu_create(void* view, const BlitGpuShaders* shaders, int frames, int debug, const char* cache_dir, char* err, size_t err_size) {
     @autoreleasepool {
         if (debug) setenv("MTL_DEBUG_LAYER", "1", 1);
@@ -110,18 +126,9 @@ BlitGpu* blit_gpu_create(void* view, const BlitGpuShaders* shaders, int frames, 
         // What SDL_GPU set, which is what the system's own windows use: 8-bit
         // BGRA in sRGB, three images, drawn only by rendering into them.
         m->format = view ? MTLPixelFormatBGRA8Unorm : MTLPixelFormatRGBA8Unorm;
-        if (m->layer) {
-            m->layer.device = m->device;
-            m->layer.pixelFormat = m->format;
-            m->layer.framebufferOnly = YES;
-            m->layer.opaque = YES;
-            CGColorSpaceRef srgb = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-            m->layer.colorspace = srgb;
-            CGColorSpaceRelease(srgb);
-            m->layer.maximumDrawableCount = 3;
-            m->layer.displaySyncEnabled = YES;
-            m->layer.allowsNextDrawableTimeout = YES;
-        }
+        if (m->layer) layer_setup(m, m->layer);
+        m->first = m->layer;
+        m->layers = [NSMutableDictionary new];
         m->frames = frames < 1 ? 2 : frames > kMaxFrames ? kMaxFrames : frames;
         m->free_frames = dispatch_semaphore_create(m->frames);
         snprintf(m->name, sizeof m->name, "metal (%s)", m->device.name.UTF8String);
@@ -249,15 +256,53 @@ void blit_gpu_setup_times(const BlitGpu* g, uint64_t* library_ns, uint64_t* pipe
 
 int blit_gpu_set_present(BlitGpu* g, int mode) {
     BlitMetal* m = M(g);
-    if (!m->layer || mode == BLIT_PRESENT_MAILBOX) return 0;
-    m->layer.displaySyncEnabled = mode == BLIT_PRESENT_VSYNC;
+    if (!m->first || mode == BLIT_PRESENT_MAILBOX) return 0;
+    m->first.displaySyncEnabled = mode == BLIT_PRESENT_VSYNC;
+    for (CAMetalLayer* l in m->layers.allValues) l.displaySyncEnabled = mode == BLIT_PRESENT_VSYNC;
     return 1;
 }
 
 int blit_gpu_set_images(BlitGpu* g, int n) {
     BlitMetal* m = M(g);
-    if (!m->layer || n < 2 || n > 3) return 0;
-    if (m->layer.maximumDrawableCount != (NSUInteger)n) m->layer.maximumDrawableCount = (NSUInteger)n;
+    if (!m->first || n < 2 || n > 3) return 0;
+    if (m->first.maximumDrawableCount != (NSUInteger)n) m->first.maximumDrawableCount = (NSUInteger)n;
+    for (CAMetalLayer* l in m->layers.allValues)
+        if (l.maximumDrawableCount != (NSUInteger)n) l.maximumDrawableCount = (NSUInteger)n;
+    return 1;
+}
+
+int blit_gpu_window_add(BlitGpu* g, void* view) {
+    BlitMetal* m = M(g);
+    if (!view || !m->first) return 0;
+    CAMetalLayer* layer = (__bridge CAMetalLayer*)view;
+    layer_setup(m, layer);
+    layer.displaySyncEnabled = m->first.displaySyncEnabled;
+    layer.maximumDrawableCount = m->first.maximumDrawableCount;
+    const int id = ++m->next_layer;
+    m->layers[@(id)] = layer;
+    return id;
+}
+
+void blit_gpu_window_drop(BlitGpu* g, int id) {
+    BlitMetal* m = M(g);
+    CAMetalLayer* layer = m->layers[@(id)];
+    if (!layer) return;
+    if (m->layer == layer) {
+        blit_gpu_cancel(g);
+        m->layer = m->first;
+    }
+    blit_gpu_wait_idle(g);
+    [m->layers removeObjectForKey:@(id)];
+}
+
+int blit_gpu_window_use(BlitGpu* g, int id) {
+    BlitMetal* m = M(g);
+    CAMetalLayer* layer = id == 0 ? m->first : m->layers[@(id)];
+    if (!layer) return 0;
+    if (m->layer != layer) {
+        blit_gpu_cancel(g);
+        m->layer = layer;
+    }
     return 1;
 }
 

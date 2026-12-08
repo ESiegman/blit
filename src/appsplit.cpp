@@ -124,8 +124,8 @@ void App::for_each_pane(std::function_ref<void()> fn) {
 // Gives every pane its rectangle: the window right of the side panel,
 // divided the way the tree says.
 void App::place_panes(int w, int h) {
-    if (!split_ || !font_) return;
-    place_node(*split_, std::min(chrome_left(), w), toolbar_px(), std::max(std::min(chrome_left(), w) + 1, w - right_px()), std::max(toolbar_px() + 1, h - vim_px() - status_px() - serial_dock_px()));  // (the bottom lines are the command line's and the status bar's; above them, the serial picker when it is docked)
+    if (!tree_on() || !font_) return;
+    place_node(*tree_on(), std::min(chrome_left(), w), toolbar_px(), std::max(std::min(chrome_left(), w) + 1, w - right_px()), std::max(toolbar_px() + 1, h - vim_px() - status_px() - serial_dock_px()));  // (the bottom lines are the command line's and the status bar's; above them, the serial picker when it is docked)
     for_each_pane([this] {  // (never past the pane's own edges, however little room it has)
         pane_->text_y = std::min(pane_->y0 + tabs_px() + crumbs_px(*pane_), pane_->y1);
         pane_->text_x = std::min(pane_->x0 + gutter_px(), pane_->x1);
@@ -167,7 +167,13 @@ Pane* App::pane_at(int px, int py) const {
 // Gives a pane the keyboard. The language server goes with it, to the file
 // in front there.
 void App::focus_pane(Pane* p) {
-    if (!p || p == pane_) return;
+    if (!p) return;
+    if (keys_) {  // (pane_ only stood in for the split with the keyboard, in another window: that one gives it up)
+        pane_ = keys_;
+        keys_ = nullptr;
+    }
+    p->focused_ns = now_ns();
+    if (p == pane_) return;
     stop_lsp(true);
     // The same file in both: Vim leaves the view it was in (Insert mode
     // ends there, at that view's cursor) and takes up the other's.
@@ -202,10 +208,11 @@ void App::forget_doc(const Doc* d) {
 
 Pane* App::split_pane(Pane* target, Edge edge) {
     if (!target || edge == kEdgeNone || panes_.size() >= kMaxViews) return nullptr;
-    SplitNode* leaf = find_leaf(split_.get(), target);
+    SplitNode* leaf = find_leaf(tree_of(target).get(), target);
     if (!leaf) return nullptr;
     if (drag_->kind == kDragDivider) drag_->kind = kDragNone;  // the tree is about to change under it
     Pane* fresh = add_pane();
+    fresh->win = target->win;
     attach(leaf, fresh, edge == kEdgeLeft || edge == kEdgeRight, edge == kEdgeLeft || edge == kEdgeTop);
     place_panes(px_w_, px_h_);
     dirty_ = true;
@@ -214,7 +221,7 @@ Pane* App::split_pane(Pane* target, Edge edge) {
 
 void App::split_share(Pane* p, float first) {
     SplitNode* parent = nullptr;
-    if (!find_leaf(split_.get(), p, &parent) || !parent) return;
+    if (!find_leaf(tree_of(p).get(), p, &parent) || !parent) return;
     parent->share = std::clamp(first, 0.1f, 0.9f);
     place_panes(px_w_, px_h_);
     dirty_ = true;
@@ -225,8 +232,10 @@ void App::pane_beside(Pane* p, Pane* target, Edge edge) {
     if (drag_->kind == kDragDivider) drag_->kind = kDragNone;  // the tree is about to change under it
     stop_lsp(true);
     lsp_pending_ = true;
-    detach(split_.get(), p);
-    attach(find_leaf(split_.get(), target), p, edge == kEdgeLeft || edge == kEdgeRight, edge == kEdgeLeft || edge == kEdgeTop);
+    if (!tree_of(p) || tree_of(p)->pane == p) return;  // (a window's only split stays where it is)
+    detach(tree_of(p).get(), p);
+    p->win = target->win;
+    attach(find_leaf(tree_of(target).get(), target), p, edge == kEdgeLeft || edge == kEdgeRight, edge == kEdgeLeft || edge == kEdgeTop);
     place_panes(px_w_, px_h_);
     dirty_ = true;
 }
@@ -259,6 +268,10 @@ void App::split_close() {
     Pane* const p = pane_;
     if (p->floating) return peek_close();
     if (p == dock_pane()) return dock_hide();
+    if (p->win && tree_of(p) && tree_of(p)->pane == p) {  // another window's only split: the window closes, its tabs to the first
+        windows_closing_.push_back(p->win);
+        return;
+    }
     auto blank = [](const Doc& d) { return d.ed.path.empty() && !d.ed.modified() && d.ed.buf.size() == 0 && !d.term && !d.prof && !d.md && !d.image && !d.pdf && !d.table && d.title.empty(); };
     const bool last = std::ranges::none_of(panes_, [&](const std::unique_ptr<Pane>& q) { return q.get() != p && q.get() != dock_pane(); });
     if (last) {  // (beside the terminals' split, if that is on show, there is no other)
@@ -269,7 +282,7 @@ void App::split_close() {
         return;
     }
     SplitNode* parent = nullptr;
-    SplitNode* leaf = find_leaf(split_.get(), p, &parent);
+    SplitNode* leaf = find_leaf(tree_of(p).get(), p, &parent);
     if (!leaf || !parent) return;
     Pane* heir = first_pane(parent->a.get() == leaf ? parent->b.get() : parent->a.get());
     if (heir && heir == dock_pane())  // (not into the terminals)
@@ -301,17 +314,50 @@ void App::split_close() {
 }
 
 void App::remove_pane(Pane* p) {
-    if (!p || panes_.size() < 2) return;
+    const bool window_goes = p && p->win && tree_of(p) && tree_of(p)->pane == p;  // (another window's only split: the window goes with it)
+    if (!p || (panes_.size() < 2 && !window_goes)) return;
     if (drag_->kind == kDragDivider) drag_->kind = kDragNone;
     for (const std::shared_ptr<Doc>& d : p->docs) {
         if (views_of(d.get()) == 1) forget_doc(d.get());  // (one another split shows stays, with its place there)
         else if (d->placed == p->id) d->placed = 0;
     }
+    if (window_goes) {
+        tree_of(p).reset();  // (windows_tick lets go of the window)
+        const u32 gone = p->win;
+        const bool focused = p == pane_;
+        std::erase_if(panes_, [p](const std::unique_ptr<Pane>& x) { return x.get() == p; });
+        if (focused) {
+            // The keyboard to the split that had it before (put aside, if
+            // this was its window's event), else any.
+            Pane* heir = keys_;
+            keys_ = nullptr;
+            auto better = [&](Pane* q) {
+                if (q->doc && !q->floating && (!heir || q->focused_ns > heir->focused_ns)) heir = q;
+            };
+            if (!heir) {
+                for (const std::unique_ptr<Pane>& q : panes_) better(q.get());
+                if (scope_)
+                    for (const auto& [i, q] : scope_->aside) better(q.get());
+            }
+            pane_ = heir;
+            if (pane_) {
+                place_view(pane_);
+                lsp_pending_ = true;
+                grammars_pending_ = true;
+                if (pane_->doc) vim_attach();
+            }
+            dragging_ = dragging_thumb_ = false;
+        }
+        windows_closing_.push_back(gone);
+        pick_theme();
+        dirty_ = true;
+        return;
+    }
     // Its neighbour takes the room, and the keyboard if this pane had it.
     SplitNode* parent = nullptr;
-    SplitNode* leaf = find_leaf(split_.get(), p, &parent);
+    SplitNode* leaf = find_leaf(tree_of(p).get(), p, &parent);
     Pane* heir = leaf && parent ? first_pane(parent->a.get() == leaf ? parent->b.get() : parent->a.get()) : nullptr;
-    detach(split_.get(), p);
+    detach(tree_of(p).get(), p);
     const bool focused = p == pane_;
     std::erase_if(panes_, [p](const std::unique_ptr<Pane>& x) { return x.get() == p; });
     if (!heir || std::none_of(panes_.begin(), panes_.end(), [heir](const auto& x) { return x.get() == heir; })) heir = panes_.front().get();
@@ -333,13 +379,13 @@ void App::remove_pane(Pane* p) {
 std::unique_ptr<Pane> App::take_pane(Pane* p, float* room) {
     if (!p || panes_.size() < 2) return nullptr;
     SplitNode* parent = nullptr;
-    SplitNode* leaf = find_leaf(split_.get(), p, &parent);
+    SplitNode* leaf = find_leaf(tree_of(p).get(), p, &parent);
     if (!leaf || !parent) return nullptr;
     if (drag_->kind == kDragDivider) drag_->kind = kDragNone;
     const bool first = parent->a.get() == leaf;
     if (room) *room = first ? parent->share : 1 - parent->share;
     Pane* heir = first_pane(first ? parent->b.get() : parent->a.get());
-    detach(split_.get(), p);
+    detach(tree_of(p).get(), p);
     std::unique_ptr<Pane> out;
     for (std::unique_ptr<Pane>& x : panes_)
         if (x.get() == p) out = std::move(x);
@@ -364,10 +410,11 @@ std::unique_ptr<Pane> App::take_pane(Pane* p, float* room) {
 // split (it stays out).
 bool App::put_pane(std::unique_ptr<Pane>& p, Pane* target, Edge edge, float room) {
     if (!p || !target || edge == kEdgeNone || panes_.size() >= kMaxViews) return false;
-    SplitNode* leaf = find_leaf(split_.get(), target);
+    SplitNode* leaf = find_leaf(tree_of(target).get(), target);
     if (!leaf) return false;
     if (drag_->kind == kDragDivider) drag_->kind = kDragNone;
     Pane* raw = p.get();
+    raw->win = target->win;
     panes_.push_back(std::move(p));
     attach(leaf, raw, edge == kEdgeLeft || edge == kEdgeRight, edge == kEdgeLeft || edge == kEdgeTop);
     raw->cache_rev = ~0ull;
@@ -386,6 +433,7 @@ Pane* App::pane_under_all(std::unique_ptr<Pane>* away) {
     } else {
         raw = add_pane();
     }
+    raw->win = 0;  // (the first window's bottom)
     auto old = std::make_unique<SplitNode>();
     old->side_by_side = split_->side_by_side;
     old->share = split_->share;
@@ -406,7 +454,7 @@ Pane* App::pane_under_all(std::unique_ptr<Pane>* away) {
 
 void App::split_room(Pane* p, float room) {
     SplitNode* parent = nullptr;
-    SplitNode* leaf = find_leaf(split_.get(), p, &parent);
+    SplitNode* leaf = find_leaf(tree_of(p).get(), p, &parent);
     if (!leaf || !parent) return;
     parent->share = std::clamp(parent->a.get() == leaf ? room : 1 - room, 0.1f, 0.9f);
     place_panes(px_w_, px_h_);
@@ -561,7 +609,7 @@ void App::drag_arm(DragKind kind, u64 doc, const std::string& path, float x, flo
 bool App::splits_mouse_down(const SDL_MouseButtonEvent& b) {
     if (b.button != SDL_BUTTON_LEFT) return false;
     const int px = static_cast<int>(b.x * density_), py = static_cast<int>(b.y * density_);
-    SplitNode* n = divider_at(split_.get(), px, py, std::max(3, static_cast<int>(3 * scale_)));
+    SplitNode* n = divider_at(tree_on().get(), px, py, std::max(3, static_cast<int>(3 * scale_)));
     if (!n) return false;
     Drag& d = *drag_;
     d.kind = kDragDivider;
@@ -578,7 +626,7 @@ bool App::splits_mouse_motion(const SDL_MouseMotionEvent& m) {
     if (d.kind == kDragNone) {
         // Over a divider the pointer says which way it moves.
         if (win_ && !dragging_ && !dragging_thumb_) {
-            const SplitNode* n = divider_at(split_.get(), px, py, std::max(3, static_cast<int>(3 * scale_)));
+            const SplitNode* n = divider_at(tree_on().get(), px, py, std::max(3, static_cast<int>(3 * scale_)));
             const int want = !n ? 0 : n->side_by_side ? 1 : 2;
             if (want != d.cursor) {
                 if (!d.across) d.across = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_EW_RESIZE);
@@ -826,7 +874,7 @@ void App::splits_layout(int w, int h, FrameDesc& fd) {
         self(self, n->a.get());
         self(self, n->b.get());
     };
-    divider(divider, split_.get());
+    divider(divider, tree_on().get());
 
     if (d.kind == kDragNone || d.kind == kDragDivider || !d.moving || !d.away) return;
     for (const std::unique_ptr<Pane>& p : panes_) {

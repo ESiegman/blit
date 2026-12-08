@@ -49,6 +49,7 @@ void App::tabs_create() {
 Pane* App::add_pane() {
     auto p = std::make_unique<Pane>();
     p->id = next_pane_id_++;
+    p->win = pane_ ? pane_->win : 0;  // (a split made from the one with the keyboard is in its window)
     p->bar = std::make_shared<TabBar>();
     panes_.push_back(std::move(p));
     return panes_.back().get();
@@ -294,7 +295,7 @@ bool App::tab_close(size_t i, bool force, bool quit_if_last) {
         Doc* d = pane_->docs[i].get();
         pane_->places.erase(d->id);
         if (d->placed == pane_->id) d->placed = 0;  // (whichever split shows it next takes its own place)
-        if (pane_->docs.size() == 1 && panes_.size() > 1) {
+        if (pane_->docs.size() == 1 && (panes_.size() > 1 || pane_->win)) {  // (another window's last: it closes)
             stop_lsp();
             remove_pane(pane_);
             return true;
@@ -358,7 +359,7 @@ bool App::tab_close(size_t i, bool force, bool quit_if_last) {
     }
     const bool front = pane_->docs[i].get() == pane_->doc;
     const u64 notebook = pane_->docs[i]->nb ? pane_->docs[i]->id : 0;  // (a notebook's view goes with it)
-    if (pane_->docs.size() == 1 && panes_.size() > 1) {  // its last tab: the split goes with it
+    if (pane_->docs.size() == 1 && (panes_.size() > 1 || pane_->win)) {  // its last tab (another window's last: the window goes): the split goes with it
         stop_lsp();
         remove_pane(pane_);
         if (notebook) nb_view_close(notebook);

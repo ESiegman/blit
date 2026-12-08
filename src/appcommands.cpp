@@ -362,6 +362,9 @@ void App::commands_create() {
     own("Make the splits the same size", {}, [this] { splits_equal(); });
     own("Give the split the whole window, or not", {}, [this] { split_fill(); });
     own("Close the other splits", {}, [this] { split_only(); });
+    // Windows (appwindows.cpp).
+    own("Move the tab to a new window", {}, [this] { window_new(); });
+    own("Move the tab to the first window", {}, [this] { window_tab_home(); });
     // Code.
     sent("Show completions", {key(SDLK_SPACE, kC)});
     sent("Show the function's parameters", {key(SDLK_SPACE, kC | kS)});
@@ -1346,7 +1349,7 @@ void App::split_grow(bool across, int by) {
         path.pop_back();
         return false;
     };
-    if (!find(split_.get())) return;
+    if (!find(tree_of(pane_).get())) return;
     for (size_t i = path.size() - 1; i-- > 0;) {
         SplitNode* n = path[i];
         if (!n->a || !n->b || n->side_by_side != across) continue;
@@ -1384,7 +1387,7 @@ void App::splits_equal() {
         }
         even(n->a.get()), even(n->b.get());
     };
-    even(split_.get());
+    even(tree_of(pane_).get());
     place_panes(px_w_, px_h_);
     for (const std::unique_ptr<Pane>& p : panes_) p->cache_rev = ~0ull;
     dirty_ = true;
@@ -1406,10 +1409,10 @@ void App::split_fill() {
     if (!split_filled_.empty()) {
         std::function<bool(const SplitNode*, const SplitNode*)> holds = [&](const SplitNode* n, const SplitNode* x) { return n && (n == x || holds(n->a.get(), x) || holds(n->b.get(), x)); };
         for (const auto& [n, share] : split_filled_)
-            if (holds(split_.get(), n)) n->share = share;
+            if (holds(tree_of(pane_).get(), n)) n->share = share;
         split_filled_.clear();
     } else {
-        if (!find(split_.get()) || path.size() < 2) return notify("The only split: it has the whole window", 1);
+        if (!find(tree_of(pane_).get()) || path.size() < 2) return notify("The only split: it has the whole window", 1);
         for (size_t i = 0; i + 1 < path.size(); ++i) {
             SplitNode* n = path[i];
             if (!n->a || !n->b) continue;

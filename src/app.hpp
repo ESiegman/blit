@@ -385,6 +385,10 @@ struct ScriptKey;  // a key held back for the mappings (applua.cpp)
 // front. A window that is not split has one.
 struct Pane {
     u64 id = 0;
+    // The window it is in: 0 the first, else an AppWindow's id
+    // (appwindows.cpp); and when it last had the keyboard.
+    u32 win = 0;
+    u64 focused_ns = 0;
     // A peek's box (apppeek.cpp): not one of the window's splits but over
     // one (host), placed under the line it was asked from (peek_line, the
     // host's).
@@ -459,6 +463,17 @@ struct SplitNode {
     float share = 0.5f;  // of the first half
     std::unique_ptr<SplitNode> a, b;
     int x0 = 0, y0 = 0, x1 = 0, y1 = 0;  // where it was last placed
+};
+
+// A window besides the first (appwindows.cpp): its splits, a tree of its
+// own as the first window's is, and what it is drawn in.
+struct AppWindow {
+    u32 id = 0;                  // (Pane::win)
+    SDL_Window* sdl = nullptr;   // null off a display (the tests'), drawn into the offscreen target
+    int gpu = 0;                 // the renderer's id for it
+    std::unique_ptr<SplitNode> split;
+    int px_w = 0, px_h = 0;      // its size in pixels, as last drawn
+    float density = 1;           // pixels per window coordinate
 };
 
 // A hit a results tab shows (appresults.cpp), and what a search's hits are
@@ -3462,6 +3477,45 @@ private:
     void splits_create();
     Pane* add_pane();
     void place_panes(int w, int h);
+    // More windows (appwindows.cpp). A window's events and its frame's
+    // layout run with only its own splits in panes_ (WindowScope: the
+    // others put aside and back), the window's tree as tree_on(), and, if
+    // the split with the keyboard is in another window, its last focused
+    // split as pane_ while keys_ holds the one that has it.
+    struct WindowScope {
+        App& a;
+        bool on = false;
+        u32 was_on = 0;
+        int px_w = 0, px_h = 0;
+        float density = 1;
+        std::vector<std::pair<size_t, std::unique_ptr<Pane>>> aside;
+        WindowScope(App& app, int win);  // win: -1 none (every split)
+        ~WindowScope() { end(); }
+        void end();  // (every split back in panes_, before the event is over)
+    };
+    std::unique_ptr<SplitNode>& tree_of(const Pane* p);  // the tree of the window p is in
+    std::unique_ptr<SplitNode>& tree_on() { return win_on_ ? tree_of_window(win_on_) : split_; }
+    std::unique_ptr<SplitNode>& tree_of_window(u32 id);
+    AppWindow* window_of(u32 id);
+    int event_window(const SDL_Event& e) const;  // the window an event is for (0 the first), -1 none
+    bool window_event(const SDL_Event& e);       // another window's own (closed, focused): handled
+    void window_new();          // the tab in front, moved to a window of its own
+    void window_tab_home();     // the tab in front, moved to the first window
+    void window_close(u32 id);  // its tabs to the first window, and it goes
+    void windows_fold();        // every window's tabs to the first, and they go (the scope on ended first)
+    void windows_draw();
+    void windows_tick();        // (windows left with no splits closed; asked-for moves done)
+    std::string window_dump();
+    std::vector<std::unique_ptr<AppWindow>> windows_;
+    u32 win_on_ = 0;         // the window being laid out or handled (0 the first)
+    bool scoped_ = false;    // (a WindowScope is on)
+    WindowScope* scope_ = nullptr;
+    Pane* keys_ = nullptr;   // while pane_ stands in for it: the split with the keyboard, in another window
+    u32 next_window_ = 1;
+    u32 drive_window_ = 0;   // (the tests': the window a script's events and frames are for)
+    std::vector<u32> windows_closing_;  // (to close once no event is being handled)
+    std::vector<int> windows_later_;    // (moves asked for from a key, made once it has been taken: 0 new window, 1 home)
+    bool chrome_here() const { return win_on_ == 0; }  // the side panel, toolbar, strips, status bar, command line: the first window's
     void place_node(SplitNode& n, int x0, int y0, int x1, int y1);
     void for_each_pane(std::function_ref<void()> fn);  // runs fn with each pane as the focused one in turn
     Pane* pane_at(int px, int py) const;

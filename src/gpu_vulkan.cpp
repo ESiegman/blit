@@ -37,6 +37,7 @@
 #include <cstring>
 #include <ctime>
 #include <string>
+#include <memory>
 #include <thread>
 #include <unordered_map>
 #include <vector>
@@ -117,13 +118,40 @@ struct Frame {
     bool text_stale = true, uniform_stale = true;
 };
 
+// A window drawn into: its surface and its images (a swapchain), made
+// again when its size, the present mode or the number of images changes.
+struct Target {
+    int id = 0;  // (blit_gpu_window_add's)
+    SDL_Window* window = nullptr;
+    VkSurfaceKHR surface = VK_NULL_HANDLE;
+    VkSwapchainKHR swapchain = VK_NULL_HANDLE;
+    std::vector<VkImage> images;
+    std::vector<VkImageView> views;
+    std::vector<VkFramebuffer> framebuffers;
+    std::vector<VkSemaphore> drawn;  // per image: signalled when it is drawn, waited for by its present
+    std::vector<uint8_t> shown;      // per image: drawn and presented before, on this swapchain
+    int sc_w = 0, sc_h = 0;
+    bool stale = true;                // the swapchain is to be made again before the next frame
+    VkPresentModeKHR present = VK_PRESENT_MODE_FIFO_KHR;
+    std::vector<VkPresentModeKHR> modes;  // what the surface offers
+    uint64_t present_id = 0;          // the last frame presented, on this swapchain
+    // An image acquired for a frame that was not drawn after all: the next
+    // frame draws into it (Vulkan has no giving one back).
+    bool held = false;
+    uint32_t held_index = 0;
+    VkSemaphore held_sem = VK_NULL_HANDLE;
+};
+
 }  // namespace
 
 struct BlitGpu {
     VkInstance instance = VK_NULL_HANDLE;
     VkDebugUtilsMessengerEXT messenger = VK_NULL_HANDLE;
-    SDL_Window* window = nullptr;
-    VkSurfaceKHR surface = VK_NULL_HANDLE;
+    // The windows drawn into (the first is the one it was made with; null
+    // offscreen), and the one frames are drawn into now.
+    std::vector<std::unique_ptr<Target>> targets;
+    Target* t = nullptr;
+    int next_target = 0;
     VkPhysicalDevice phys = VK_NULL_HANDLE;
     VkDevice dev = VK_NULL_HANDLE;
     uint32_t family = 0;
@@ -144,26 +172,10 @@ struct BlitGpu {
     std::vector<VkDescriptorPool> picture_pools;
     VkCommandPool commands = VK_NULL_HANDLE;
 
-    // The window's images.
-    VkSwapchainKHR swapchain = VK_NULL_HANDLE;
-    std::vector<VkImage> images;
-    std::vector<VkImageView> views;
-    std::vector<VkFramebuffer> framebuffers;
-    std::vector<VkSemaphore> drawn;  // per image: signalled when it is drawn, waited for by its present
-    std::vector<uint8_t> shown;      // per image: drawn and presented before, on this swapchain
-    int sc_w = 0, sc_h = 0;
-    bool stale = true;                // the swapchain is to be made again before the next frame
-    VkPresentModeKHR present = VK_PRESENT_MODE_FIFO_KHR;
-    std::vector<VkPresentModeKHR> modes;  // what the surface offers
-    int max_images = 3;               // of the window's, drawn or waiting to be shown
+    VkPresentModeKHR present = VK_PRESENT_MODE_FIFO_KHR;  // (each window's swapchain is made with it)
+    int max_images = 3;               // of a window's, drawn or waiting to be shown
     bool present_wait = false;
     PFN_vkWaitForPresentKHR wait_for_present = nullptr;  // (an extension's: the loader does not export it)
-    uint64_t present_id = 0;          // the last frame presented, on this swapchain
-    // An image acquired for a frame that was not drawn after all: the next
-    // frame draws into it (Vulkan has no giving one back).
-    bool held = false;
-    uint32_t held_index = 0;
-    VkSemaphore held_sem = VK_NULL_HANDLE;
     std::vector<VkSemaphore> free_sems;  // for acquiring images
 
     Image offscreen;
@@ -450,25 +462,37 @@ void idle(BlitGpu* g) {
 // An image held from a frame not drawn: its acquire is waited out, and it
 // goes back with the swapchain it belongs to.
 void drop_held(BlitGpu* g) {
-    if (!g->held) return;
-    g->held = false;
+    if (!g->t->held) return;
+    g->t->held = false;
     VkPipelineStageFlags stage = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
     VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
     si.waitSemaphoreCount = 1;
-    si.pWaitSemaphores = &g->held_sem;
+    si.pWaitSemaphores = &g->t->held_sem;
     si.pWaitDstStageMask = &stage;
     vkQueueSubmit(g->queue, 1, &si, VK_NULL_HANDLE);
     vkQueueWaitIdle(g->queue);
-    g->free_sems.push_back(g->held_sem);
-    g->held_sem = VK_NULL_HANDLE;
+    g->free_sems.push_back(g->t->held_sem);
+    g->t->held_sem = VK_NULL_HANDLE;
 }
 
 void swapchain_free_views(BlitGpu* g) {
-    for (VkFramebuffer fb : g->framebuffers) vkDestroyFramebuffer(g->dev, fb, nullptr);
-    for (VkImageView v : g->views) vkDestroyImageView(g->dev, v, nullptr);
-    g->framebuffers.clear();
-    g->views.clear();
-    g->images.clear();
+    for (VkFramebuffer fb : g->t->framebuffers) vkDestroyFramebuffer(g->dev, fb, nullptr);
+    for (VkImageView v : g->t->views) vkDestroyImageView(g->dev, v, nullptr);
+    g->t->framebuffers.clear();
+    g->t->views.clear();
+    g->t->images.clear();
+}
+
+// A window's swapchain let go of, and what goes with it (the device idle).
+void swapchain_free(BlitGpu* g, Target* t) {
+    Target* const was = g->t;
+    g->t = t;
+    swapchain_free_views(g);
+    if (t->swapchain) vkDestroySwapchainKHR(g->dev, t->swapchain, nullptr);
+    t->swapchain = VK_NULL_HANDLE;
+    for (VkSemaphore s : t->drawn) vkDestroySemaphore(g->dev, s, nullptr);
+    t->drawn.clear();
+    g->t = was;
 }
 
 VkFramebuffer framebuffer(BlitGpu* g, VkRenderPass pass, VkImageView view, int w, int h) {
@@ -490,7 +514,7 @@ int swapchain_make(BlitGpu* g, int want_w, int want_h) {
     drop_held(g);
     idle(g);
     VkSurfaceCapabilitiesKHR caps;
-    if (vkGetPhysicalDeviceSurfaceCapabilitiesKHR(g->phys, g->surface, &caps) != VK_SUCCESS) return 0;
+    if (vkGetPhysicalDeviceSurfaceCapabilitiesKHR(g->phys, g->t->surface, &caps) != VK_SUCCESS) return 0;
     VkExtent2D extent = caps.currentExtent;
     if (extent.width == 0xFFFFFFFFu) {  // (the window takes the size it is given: Wayland)
         extent.width = static_cast<uint32_t>(std::max(want_w, 1));
@@ -503,7 +527,7 @@ int swapchain_make(BlitGpu* g, int want_w, int want_h) {
     uint32_t count = std::max(3u, caps.minImageCount);
     if (caps.maxImageCount) count = std::min(count, caps.maxImageCount);
     VkSwapchainCreateInfoKHR si{VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR};
-    si.surface = g->surface;
+    si.surface = g->t->surface;
     si.minImageCount = count;
     si.imageFormat = g->format;
     si.imageColorSpace = g->color_space;
@@ -518,22 +542,22 @@ int swapchain_make(BlitGpu* g, int want_w, int want_h) {
             si.compositeAlpha = a;
             break;
         }
-    si.presentMode = g->present;
+    si.presentMode = std::find(g->t->modes.begin(), g->t->modes.end(), g->present) != g->t->modes.end() ? g->present : VK_PRESENT_MODE_FIFO_KHR;
     si.clipped = VK_TRUE;
-    si.oldSwapchain = g->swapchain;
+    si.oldSwapchain = g->t->swapchain;
     VkSwapchainKHR made = VK_NULL_HANDLE;
     const VkResult r = vkCreateSwapchainKHR(g->dev, &si, nullptr, &made);
     swapchain_free_views(g);
-    if (g->swapchain) vkDestroySwapchainKHR(g->dev, g->swapchain, nullptr);
-    g->swapchain = made;
-    g->present_id = 0;
+    if (g->t->swapchain) vkDestroySwapchainKHR(g->dev, g->t->swapchain, nullptr);
+    g->t->swapchain = made;
+    g->t->present_id = 0;
     if (r != VK_SUCCESS) return 0;
     uint32_t n = 0;
     vkGetSwapchainImagesKHR(g->dev, made, &n, nullptr);
-    g->images.resize(n);
-    vkGetSwapchainImagesKHR(g->dev, made, &n, g->images.data());
-    g->shown.assign(n, 0);
-    for (VkImage img : g->images) {
+    g->t->images.resize(n);
+    vkGetSwapchainImagesKHR(g->dev, made, &n, g->t->images.data());
+    g->t->shown.assign(n, 0);
+    for (VkImage img : g->t->images) {
         VkImageViewCreateInfo vi{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
         vi.image = img;
         vi.viewType = VK_IMAGE_VIEW_TYPE_2D;
@@ -541,20 +565,20 @@ int swapchain_make(BlitGpu* g, int want_w, int want_h) {
         vi.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
         VkImageView v = VK_NULL_HANDLE;
         if (vkCreateImageView(g->dev, &vi, nullptr, &v) != VK_SUCCESS) return 0;
-        g->views.push_back(v);
-        g->framebuffers.push_back(framebuffer(g, g->pass_window, v, static_cast<int>(extent.width), static_cast<int>(extent.height)));
+        g->t->views.push_back(v);
+        g->t->framebuffers.push_back(framebuffer(g, g->pass_window, v, static_cast<int>(extent.width), static_cast<int>(extent.height)));
     }
     // (Kept from one swapchain to the next: a present may still be waiting
     // on one when the swapchain it was for goes.)
-    while (g->drawn.size() < n) {
+    while (g->t->drawn.size() < n) {
         VkSemaphoreCreateInfo sci{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
         VkSemaphore s = VK_NULL_HANDLE;
         vkCreateSemaphore(g->dev, &sci, nullptr, &s);
-        g->drawn.push_back(s);
+        g->t->drawn.push_back(s);
     }
-    g->sc_w = static_cast<int>(extent.width);
-    g->sc_h = static_cast<int>(extent.height);
-    g->stale = false;
+    g->t->sc_w = static_cast<int>(extent.width);
+    g->t->sc_h = static_cast<int>(extent.height);
+    g->t->stale = false;
     return 1;
 }
 
@@ -632,7 +656,7 @@ bool pick_device(BlitGpu* g) {
         for (uint32_t i = 0; i < qn && family < 0; ++i) {
             if (!(qs[i].queueFlags & VK_QUEUE_GRAPHICS_BIT)) continue;
             VkBool32 shows = VK_TRUE;
-            if (g->surface) vkGetPhysicalDeviceSurfaceSupportKHR(pd, i, g->surface, &shows);
+            if (g->t->surface) vkGetPhysicalDeviceSurfaceSupportKHR(pd, i, g->t->surface, &shows);
             if (shows) family = static_cast<int>(i);
         }
         if (family < 0) continue;
@@ -748,7 +772,9 @@ extern "C" {
 
 BlitGpu* blit_gpu_create(void* view, const BlitGpuShaders* shaders, int frames, int debug, const char* cache_dir, char* err, size_t err_size) {
     BlitGpu* g = new BlitGpu;
-    g->window = static_cast<SDL_Window*>(view);
+    g->targets.push_back(std::make_unique<Target>());
+    g->t = g->targets[0].get();
+    g->t->window = static_cast<SDL_Window*>(view);
     g->nframes = frames < 1 ? 2 : frames > kMaxFrames ? kMaxFrames : frames;
     auto fail = [&](const char* what, VkResult why = VK_SUCCESS) -> BlitGpu* {
         say(err, err_size, what, why);
@@ -759,7 +785,7 @@ BlitGpu* blit_gpu_create(void* view, const BlitGpuShaders* shaders, int frames, 
     // The instance: what the window's surface needs, and the validation
     // layer when asked for (--debug-gpu) and installed.
     std::vector<const char*> exts;
-    if (g->window) {
+    if (g->t->window) {
         Uint32 n = 0;
         const char* const* want = SDL_Vulkan_GetInstanceExtensions(&n);
         if (!want) return fail("the window system has no Vulkan surfaces");
@@ -801,7 +827,7 @@ BlitGpu* blit_gpu_create(void* view, const BlitGpuShaders* shaders, int frames, 
         auto make = reinterpret_cast<PFN_vkCreateDebugUtilsMessengerEXT>(vkGetInstanceProcAddr(g->instance, "vkCreateDebugUtilsMessengerEXT"));
         if (make) make(g->instance, &mi, nullptr, &g->messenger);
     }
-    if (g->window && !SDL_Vulkan_CreateSurface(g->window, g->instance, nullptr, &g->surface)) return fail("cannot make a Vulkan surface for the window");
+    if (g->t->window && !SDL_Vulkan_CreateSurface(g->t->window, g->instance, nullptr, &g->t->surface)) return fail("cannot make a Vulkan surface for the window");
     if (!pick_device(g)) return fail("no Vulkan device that can draw (and show in the window)");
 
     VkPhysicalDeviceProperties props;
@@ -818,12 +844,12 @@ BlitGpu* blit_gpu_create(void* view, const BlitGpuShaders* shaders, int frames, 
     std::vector<VkExtensionProperties> dev_exts(en);
     vkEnumerateDeviceExtensionProperties(g->phys, nullptr, &en, dev_exts.data());
     std::vector<const char*> want_exts;
-    if (g->surface) want_exts.push_back(VK_KHR_SWAPCHAIN_EXTENSION_NAME);
+    if (g->t->surface) want_exts.push_back(VK_KHR_SWAPCHAIN_EXTENSION_NAME);
     const bool feedback = props.apiVersion >= VK_API_VERSION_1_3 || has_extension(dev_exts, VK_EXT_PIPELINE_CREATION_FEEDBACK_EXTENSION_NAME);
     if (feedback && props.apiVersion < VK_API_VERSION_1_3) want_exts.push_back(VK_EXT_PIPELINE_CREATION_FEEDBACK_EXTENSION_NAME);
     VkPhysicalDevicePresentIdFeaturesKHR id_features{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_FEATURES_KHR};
     VkPhysicalDevicePresentWaitFeaturesKHR wait_features{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_WAIT_FEATURES_KHR};
-    if (g->surface && has_extension(dev_exts, VK_KHR_PRESENT_ID_EXTENSION_NAME) && has_extension(dev_exts, VK_KHR_PRESENT_WAIT_EXTENSION_NAME)) {
+    if (g->t->surface && has_extension(dev_exts, VK_KHR_PRESENT_ID_EXTENSION_NAME) && has_extension(dev_exts, VK_KHR_PRESENT_WAIT_EXTENSION_NAME)) {
         id_features.pNext = &wait_features;
         VkPhysicalDeviceFeatures2 f2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
         f2.pNext = &id_features;
@@ -856,11 +882,11 @@ BlitGpu* blit_gpu_create(void* view, const BlitGpuShaders* shaders, int frames, 
 
     // The window's format: 8-bit BGRA (as Metal's), written as the shaders
     // give it; offscreen RGBA.
-    if (g->surface) {
+    if (g->t->surface) {
         uint32_t n = 0;
-        vkGetPhysicalDeviceSurfaceFormatsKHR(g->phys, g->surface, &n, nullptr);
+        vkGetPhysicalDeviceSurfaceFormatsKHR(g->phys, g->t->surface, &n, nullptr);
         std::vector<VkSurfaceFormatKHR> formats(n);
-        vkGetPhysicalDeviceSurfaceFormatsKHR(g->phys, g->surface, &n, formats.data());
+        vkGetPhysicalDeviceSurfaceFormatsKHR(g->phys, g->t->surface, &n, formats.data());
         if (formats.empty()) return fail("the window's surface has no formats");
         g->format = formats[0].format;
         g->color_space = formats[0].colorSpace;
@@ -874,12 +900,12 @@ BlitGpu* blit_gpu_create(void* view, const BlitGpuShaders* shaders, int frames, 
                 break;
             }
         }
-        vkGetPhysicalDeviceSurfacePresentModesKHR(g->phys, g->surface, &n, nullptr);
-        g->modes.resize(n);
-        vkGetPhysicalDeviceSurfacePresentModesKHR(g->phys, g->surface, &n, g->modes.data());
+        vkGetPhysicalDeviceSurfacePresentModesKHR(g->phys, g->t->surface, &n, nullptr);
+        g->t->modes.resize(n);
+        vkGetPhysicalDeviceSurfacePresentModesKHR(g->phys, g->t->surface, &n, g->t->modes.data());
     }
-    g->pass_window = g->surface ? render_pass(g, true) : VK_NULL_HANDLE;
-    g->pass_shown = g->surface ? render_pass(g, true, true) : VK_NULL_HANDLE;
+    g->pass_window = g->t->surface ? render_pass(g, true) : VK_NULL_HANDLE;
+    g->pass_shown = g->t->surface ? render_pass(g, true, true) : VK_NULL_HANDLE;
     g->pass_offscreen = render_pass(g, false);
 
     VkCommandPoolCreateInfo pi{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
@@ -1095,7 +1121,10 @@ void blit_gpu_destroy(BlitGpu* g) {
     if (g->dev) {
         blit_gpu_cancel(g);
         if (g->queue) {
-            drop_held(g);
+            for (auto& t : g->targets) {
+                g->t = t.get();
+                drop_held(g);
+            }
             idle(g);
         }
         vkDeviceWaitIdle(g->dev);
@@ -1110,9 +1139,7 @@ void blit_gpu_destroy(BlitGpu* g) {
             if (f.done) vkDestroyFence(g->dev, f.done, nullptr);
             if (f.acquired) vkDestroySemaphore(g->dev, f.acquired, nullptr);
         }
-        swapchain_free_views(g);
-        if (g->swapchain) vkDestroySwapchainKHR(g->dev, g->swapchain, nullptr);
-        for (VkSemaphore s : g->drawn) vkDestroySemaphore(g->dev, s, nullptr);
+        for (auto& t : g->targets) swapchain_free(g, t.get());
         for (VkSemaphore s : g->free_sems) vkDestroySemaphore(g->dev, s, nullptr);
         if (g->off_fb) vkDestroyFramebuffer(g->dev, g->off_fb, nullptr);
         image_free(g, g->offscreen);
@@ -1133,7 +1160,8 @@ void blit_gpu_destroy(BlitGpu* g) {
         vkDestroyDevice(g->dev, nullptr);
     }
     if (g->caching.joinable()) g->caching.join();  // (the cache, written)
-    if (g->surface) vkDestroySurfaceKHR(g->instance, g->surface, nullptr);
+    for (auto& t : g->targets)
+        if (t->surface) vkDestroySurfaceKHR(g->instance, t->surface, nullptr);
     if (g->messenger) {
         auto drop = reinterpret_cast<PFN_vkDestroyDebugUtilsMessengerEXT>(vkGetInstanceProcAddr(g->instance, "vkDestroyDebugUtilsMessengerEXT"));
         if (drop) drop(g->instance, g->messenger, nullptr);
@@ -1151,21 +1179,74 @@ void blit_gpu_setup_times(const BlitGpu* g, uint64_t* library_ns, uint64_t* pipe
 }
 
 int blit_gpu_set_present(BlitGpu* g, int mode) {
-    if (!g->surface) return 0;
+    const Target* first = g->targets[0].get();
+    if (!first->surface) return 0;
     VkPresentModeKHR want = VK_PRESENT_MODE_FIFO_KHR;
     if (mode == BLIT_PRESENT_IMMEDIATE) want = VK_PRESENT_MODE_IMMEDIATE_KHR;
     else if (mode == BLIT_PRESENT_MAILBOX) want = VK_PRESENT_MODE_MAILBOX_KHR;
-    if (std::find(g->modes.begin(), g->modes.end(), want) == g->modes.end()) return want == VK_PRESENT_MODE_FIFO_KHR;  // (FIFO is always there)
+    if (std::find(first->modes.begin(), first->modes.end(), want) == first->modes.end()) return want == VK_PRESENT_MODE_FIFO_KHR;  // (FIFO is always there)
     if (want != g->present) {
         g->present = want;
-        g->stale = true;
+        for (auto& t : g->targets) t->stale = true;  // (every window's, as each has the mode or FIFO)
     }
     return 1;
 }
 
 int blit_gpu_set_images(BlitGpu* g, int n) {
-    if (!g->surface || !g->present_wait || n < 2 || n > 3) return 0;
+    if (!g->targets[0]->surface || !g->present_wait || n < 2 || n > 3) return 0;
     g->max_images = n;
+    return 1;
+}
+
+int blit_gpu_window_add(BlitGpu* g, void* view) {
+    if (!view || !g->targets[0]->surface) return 0;  // (no swapchains without a first window)
+    auto t = std::make_unique<Target>();
+    t->window = static_cast<SDL_Window*>(view);
+    if (!SDL_Vulkan_CreateSurface(t->window, g->instance, nullptr, &t->surface)) return 0;
+    // Shown by the device's queue, in the format the pipelines were made for.
+    VkBool32 shows = VK_FALSE;
+    vkGetPhysicalDeviceSurfaceSupportKHR(g->phys, g->family, t->surface, &shows);
+    uint32_t n = 0;
+    vkGetPhysicalDeviceSurfaceFormatsKHR(g->phys, t->surface, &n, nullptr);
+    std::vector<VkSurfaceFormatKHR> formats(n);
+    vkGetPhysicalDeviceSurfaceFormatsKHR(g->phys, t->surface, &n, formats.data());
+    const bool fits = std::any_of(formats.begin(), formats.end(), [&](const VkSurfaceFormatKHR& f) { return f.format == g->format && f.colorSpace == g->color_space; });
+    if (!shows || !fits) {
+        vkDestroySurfaceKHR(g->instance, t->surface, nullptr);
+        return 0;
+    }
+    vkGetPhysicalDeviceSurfacePresentModesKHR(g->phys, t->surface, &n, nullptr);
+    t->modes.resize(n);
+    vkGetPhysicalDeviceSurfacePresentModesKHR(g->phys, t->surface, &n, t->modes.data());
+    t->id = ++g->next_target;
+    g->targets.push_back(std::move(t));
+    return g->targets.back()->id;
+}
+
+void blit_gpu_window_drop(BlitGpu* g, int id) {
+    if (id <= 0) return;
+    const auto it = std::find_if(g->targets.begin(), g->targets.end(), [&](const std::unique_ptr<Target>& t) { return t->id == id; });
+    if (it == g->targets.end()) return;
+    Target* const t = it->get();
+    if (g->t == t) blit_gpu_cancel(g);
+    Target* const was = g->t == t ? g->targets[0].get() : g->t;
+    g->t = t;
+    drop_held(g);
+    idle(g);
+    vkDeviceWaitIdle(g->dev);  // (its presents too)
+    swapchain_free(g, t);
+    if (t->surface) vkDestroySurfaceKHR(g->instance, t->surface, nullptr);
+    g->t = was;
+    g->targets.erase(it);
+}
+
+int blit_gpu_window_use(BlitGpu* g, int id) {
+    const auto it = std::find_if(g->targets.begin(), g->targets.end(), [&](const std::unique_ptr<Target>& t) { return t->id == id; });
+    if (it == g->targets.end()) return 0;
+    if (g->t != it->get()) {
+        blit_gpu_cancel(g);  // (a frame begun in the other: its image held for its next)
+        g->t = it->get();
+    }
     return 1;
 }
 
@@ -1486,35 +1567,35 @@ int blit_gpu_begin(BlitGpu* g, int want_w, int want_h, int* w, int* h, BlitGpuTi
         g->target_w = g->off_w;
         g->target_h = g->off_h;
         g->acquired = false;
-    } else if (g->surface) {
+    } else if (g->t->surface) {
         if (want_w <= 0 || want_h <= 0) {  // minimized
             if (t) t->free_ns = t1 - t0, t->target_ns = 0;
             return BLIT_FRAME_SKIPPED;
         }
-        if (g->stale || (want_w != g->sc_w || want_h != g->sc_h)) {
+        if (g->t->stale || (want_w != g->t->sc_w || want_h != g->t->sc_h)) {
             const int made = swapchain_make(g, want_w, want_h);
             if (made <= 0) {
                 if (t) t->free_ns = t1 - t0, t->target_ns = now_ns() - t1;
                 return made < 0 ? BLIT_FRAME_SKIPPED : BLIT_FRAME_FAILED;
             }
         }
-        if (g->held) {
-            g->held = false;
-            g->index = g->held_index;
-            f.acquired = g->held_sem;
-            g->held_sem = VK_NULL_HANDLE;
+        if (g->t->held) {
+            g->t->held = false;
+            g->index = g->t->held_index;
+            f.acquired = g->t->held_sem;
+            g->t->held_sem = VK_NULL_HANDLE;
         } else {
             // No more images under way than asked for: the frame one or two
             // before this one has reached the screen (a window left hidden
             // never shows it, hence the limit on the wait).
             const uint64_t ahead = static_cast<uint64_t>(g->max_images - 1);
-            if (g->present_wait && g->present_id >= ahead)
-                g->wait_for_present(g->dev, g->swapchain, g->present_id + 1 - ahead, 100'000'000);
+            if (g->present_wait && g->t->present_id >= ahead)
+                g->wait_for_present(g->dev, g->t->swapchain, g->t->present_id + 1 - ahead, 100'000'000);
             VkSemaphore sem = semaphore(g);
-            VkResult r = vkAcquireNextImageKHR(g->dev, g->swapchain, 1'000'000'000, sem, VK_NULL_HANDLE, &g->index);
+            VkResult r = vkAcquireNextImageKHR(g->dev, g->t->swapchain, 1'000'000'000, sem, VK_NULL_HANDLE, &g->index);
             if (r == VK_ERROR_OUT_OF_DATE_KHR && swapchain_make(g, want_w, want_h) > 0)
-                r = vkAcquireNextImageKHR(g->dev, g->swapchain, 1'000'000'000, sem, VK_NULL_HANDLE, &g->index);
-            if (r == VK_SUBOPTIMAL_KHR) g->stale = true;  // (drawn and shown, and made again for the next)
+                r = vkAcquireNextImageKHR(g->dev, g->t->swapchain, 1'000'000'000, sem, VK_NULL_HANDLE, &g->index);
+            if (r == VK_SUBOPTIMAL_KHR) g->t->stale = true;  // (drawn and shown, and made again for the next)
             else if (r != VK_SUCCESS) {
                 g->free_sems.push_back(sem);  // (not signalled: nothing was acquired)
                 t2 = now_ns();
@@ -1525,9 +1606,9 @@ int blit_gpu_begin(BlitGpu* g, int want_w, int want_h, int* w, int* h, BlitGpuTi
         }
         t2 = now_ns();
         g->acquired = true;
-        g->target = g->framebuffers[g->index];
-        g->target_w = g->sc_w;
-        g->target_h = g->sc_h;
+        g->target = g->t->framebuffers[g->index];
+        g->target_w = g->t->sc_w;
+        g->target_h = g->t->sc_h;
     } else {
         return BLIT_FRAME_FAILED;
     }
@@ -1551,9 +1632,9 @@ void blit_gpu_cancel(BlitGpu* g) {
     g->begun = false;
     Frame& f = g->frames[g->slot];
     if (g->acquired) {  // (the image is drawn into by the next frame)
-        g->held = true;
-        g->held_index = g->index;
-        g->held_sem = f.acquired;
+        g->t->held = true;
+        g->t->held_index = g->index;
+        g->t->held_sem = f.acquired;
         f.acquired = VK_NULL_HANDLE;
         g->acquired = false;
     }
@@ -1606,7 +1687,7 @@ int blit_gpu_end(BlitGpu* g, const void* uniforms, size_t stride, size_t blocks,
     if (g->atlas_pending) record_atlas(g, cmd, f.staging);
 
     VkRenderPassBeginInfo rp{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
-    rp.renderPass = !g->acquired ? g->pass_offscreen : g->shown[g->index] ? g->pass_shown : g->pass_window;
+    rp.renderPass = !g->acquired ? g->pass_offscreen : g->t->shown[g->index] ? g->pass_shown : g->pass_window;
     rp.framebuffer = g->target;
     rp.renderArea.extent = {static_cast<uint32_t>(g->target_w), static_cast<uint32_t>(g->target_h)};
     vkCmdBeginRenderPass(cmd, &rp, VK_SUBPASS_CONTENTS_INLINE);
@@ -1663,7 +1744,7 @@ int blit_gpu_end(BlitGpu* g, const void* uniforms, size_t stride, size_t blocks,
         si.pWaitSemaphores = &f.acquired;
         si.pWaitDstStageMask = &wait_stage;
         si.signalSemaphoreCount = 1;
-        si.pSignalSemaphores = &g->drawn[g->index];
+        si.pSignalSemaphores = &g->t->drawn[g->index];
     }
     const VkResult r = vkQueueSubmit(g->queue, 1, &si, f.done);
     if (r != VK_SUCCESS) {
@@ -1674,19 +1755,19 @@ int blit_gpu_end(BlitGpu* g, const void* uniforms, size_t stride, size_t blocks,
     f.serial = ++g->serial;
     if (g->acquired) {
         VkPresentInfoKHR pi{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
-        const uint64_t id = g->present_id + 1;
+        const uint64_t id = g->t->present_id + 1;
         VkPresentIdKHR ids{VK_STRUCTURE_TYPE_PRESENT_ID_KHR};
         ids.swapchainCount = 1;
         ids.pPresentIds = &id;
         pi.pNext = g->present_wait ? &ids : nullptr;
         pi.waitSemaphoreCount = 1;
-        pi.pWaitSemaphores = &g->drawn[g->index];
+        pi.pWaitSemaphores = &g->t->drawn[g->index];
         pi.swapchainCount = 1;
-        pi.pSwapchains = &g->swapchain;
+        pi.pSwapchains = &g->t->swapchain;
         pi.pImageIndices = &g->index;
         const VkResult shown = vkQueuePresentKHR(g->queue, &pi);
-        if (shown == VK_SUCCESS || shown == VK_SUBOPTIMAL_KHR) g->present_id = id, g->shown[g->index] = 1;
-        if (shown != VK_SUCCESS) g->stale = true;  // (out of date, or no longer the best fit: made again before the next frame)
+        if (shown == VK_SUCCESS || shown == VK_SUBOPTIMAL_KHR) g->t->present_id = id, g->t->shown[g->index] = 1;
+        if (shown != VK_SUCCESS) g->t->stale = true;  // (out of date, or no longer the best fit: made again before the next frame)
     }
     if (t) t->encode_ns = t1 - t0, t->submit_ns = now_ns() - t1;
     g->target = VK_NULL_HANDLE;
