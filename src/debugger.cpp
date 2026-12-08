@@ -1023,8 +1023,15 @@ struct Debugger::State : DebugSession {
         LiveType type;
         std::string bytes;
         bool changed = false;
+        // "Probe this" (in the source): also drawn at the end of each line
+        // that names it while the board runs, with the least and most it
+        // has been since the session began, and its last values.
+        bool probe = false, seen = false;
+        double lo = 0, hi = 0;
+        std::vector<double> hist;
     };
     std::vector<LiveVar> live;
+    u64 probe_reads = 0, probe_gen = 0;
     std::vector<i32> live_lines;
     u64 live_doc = 0, live_gen = 0;
     bool live_hex = false;
@@ -1107,6 +1114,7 @@ struct Debugger::State : DebugSession {
     Inline inline_[kMaxViews];
     std::string inline_lit;  // (the values the first view's notes have in the accent, as last drawn: the tests)
     std::vector<GridNote> notes_all[kMaxViews];  // (a view's notes, those that were there with these)
+    Inline probe_inline[kMaxViews];  // (the probes' notes, while the board runs)
     // The exception filters chosen in the Debug tab, by the filter's id: on
     // or off, and the condition it stops on (where the debugger takes one).
     // Those not chosen are as the debugger has them.
@@ -7695,6 +7703,7 @@ bool Debugger::debug_panel_key(const SDL_KeyboardEvent& k) {
 // a string, as the colours have them, and not a member's, after . -> or ::).
 // Made again only when something they are of changes.
 void Debugger::debug_marks(std::span<const View> views) {
+    if (s_->state == State::kRunning) return debug_probe_marks(views);
     if (s_->state != State::kStopped) return;
     State& u = *s_;
     if (u.frame >= u.frames.size()) return;
@@ -8940,7 +8949,7 @@ void Debugger::debug_live_start(const BoardStreams& s) {
     State& u = *s_;
     u.live_poller.reset();
     u.live_kind = s.live_kind, u.live_port = s.live_port;
-    for (State::LiveVar& l : u.live) l.resolved = l.asked = false, l.changed = false, l.bytes.clear();
+    for (State::LiveVar& l : u.live) l.resolved = l.asked = false, l.changed = false, l.bytes.clear(), l.seen = false, l.hist.clear();
     if (!u.live_kind.empty() && u.live_port) {
         auto p = std::make_shared<LivePoller>();
         p->hz = u.live_hz;
@@ -8974,6 +8983,13 @@ void Debugger::debug_live_add(const std::string& typed) {
     });
 }
 
+namespace {
+bool is_identifier(const std::string& e) {
+    if (e.empty() || std::isdigit(static_cast<unsigned char>(e[0]))) return false;
+    return std::ranges::all_of(e, [](char ch) { return std::isalnum(static_cast<unsigned char>(ch)) || ch == '_'; });
+}
+}  // namespace
+
 // At a stop: each expression not known yet asked of the debugger, its
 // address, its size and its type (gdb's ptype, typedefs resolved).
 void Debugger::debug_live_resolve() {
@@ -8985,8 +9001,11 @@ void Debugger::debug_live_resolve() {
         if (l.resolved || l.asked) continue;
         l.asked = true;
         l.why.clear();
-        auto parts = std::make_shared<std::array<std::string, 3>>();
-        auto left = std::make_shared<int>(3);
+        // (A probe's name: where gdb says it lives, as a local's address
+        // is only its frame's, and one in a register has none.)
+        const bool ask_where = l.probe && is_identifier(l.expr);
+        auto parts = std::make_shared<std::array<std::string, 4>>();
+        auto left = std::make_shared<int>(ask_where ? 4 : 3);
         auto failed = std::make_shared<std::string>();
         const std::string expr = l.expr;
         auto done = [this, i, expr, gen, parts, left, failed](int k, const Dap::Message& m) {
@@ -8998,7 +9017,12 @@ void Debugger::debug_live_resolve() {
             w.asked = false;
             const u64 addr = std::strtoull((*parts)[0].c_str(), nullptr, 0);
             const u32 size = static_cast<u32>(std::strtoul((*parts)[1].c_str(), nullptr, 0));
-            if (!failed->empty() || !size) {
+            const std::string& where = (*parts)[3];
+            if (w.probe && !where.empty() && where.find("static storage") == std::string::npos && where.find("No symbol") == std::string::npos) {
+                w.why = "a local: only globals and statics can be read while the board runs";
+            } else if (w.probe && failed->starts_with("No symbol")) {
+                w.why = "not a global or a static here: probes read those alone";
+            } else if (!failed->empty() || !size) {
                 w.why = !failed->empty() ? *failed : "its size is not known";
             } else if (size > 256) {
                 w.why = "too big to watch live (" + std::to_string(size) + " bytes): a member of it, or an element";
@@ -9025,7 +9049,182 @@ void Debugger::debug_live_resolve() {
             if (s_->asking) --s_->asking;
             done(2, m);
         });
+        if (ask_where) {
+            ++u.asking;
+            u.dap->request("evaluate", "{\"expression\":" + quoted("info address " + expr) + ",\"context\":\"repl\"}", [this, done](const Dap::Message& m) {
+                if (s_->asking) --s_->asking;
+                Dap::Message ok = m;
+                if (!ok.success) ok.success = true;  // (its words are the answer: "No symbol" said by the evaluation of the address)
+                done(3, ok);
+            });
+        }
     }
+}
+
+// "Probe this": the name at the cursor watched live, and drawn at the
+// lines that name it while the board runs.
+void Debugger::debug_probe(const std::string& expr) {
+    State& u = *s_;
+    const std::string e = trimmed(expr);
+    if (e.empty()) return host_.notify("Probe this: put the cursor on a global or a static");
+    auto it = std::ranges::find_if(u.live, [&](const State::LiveVar& l) { return l.expr == e; });
+    if (it != u.live.end() && it->probe) {
+        u.live.erase(it);
+        ++u.live_gen, ++u.probe_gen;
+        debug_live_spans();
+        debug_live_refill();
+        host_.redraw();
+        return host_.notify("Probe on " + e + " removed");
+    }
+    if (it == u.live.end()) {
+        u.live.push_back({});
+        it = u.live.end() - 1;
+        it->expr = e;
+    }
+    it->probe = true;
+    it->resolved = it->asked = false;  // (asked again: where it lives)
+    ++u.probe_gen;
+    debug_live_resolve();
+    debug_live_refill();
+    host_.notify(u.state == State::kIdle ? "Probing " + e + " from the next session (F5)" : u.state == State::kStopped ? "Probing " + e : "Probing " + e + " from the next stop (its address is asked of the debugger)");
+    host_.redraw();
+}
+
+void Debugger::debug_probes_clear() {
+    State& u = *s_;
+    const auto n = std::erase_if(u.live, [](const State::LiveVar& l) { return l.probe; });
+    ++u.live_gen, ++u.probe_gen;
+    debug_live_spans();
+    debug_live_refill();
+    host_.redraw();
+    host_.notify(n ? "Removed " + std::to_string(n) + (n == 1 ? " probe" : " probes") : "No probes");
+}
+
+// The probes' values taken each time the reader has read again (at its
+// rate, changed or not), while the board runs: their range and last values.
+void Debugger::debug_probe_sample(u64 reads) {
+    State& u = *s_;
+    if (reads == u.probe_reads || u.state != State::kRunning) return;
+    u.probe_reads = reads;
+    bool any = false;
+    for (State::LiveVar& l : u.live) {
+        if (!l.probe || !l.resolved || l.bytes.empty()) continue;
+        const std::vector<double> n = live_numbers(l.type, l.bytes);
+        if (n.size() != 1 || !std::isfinite(n[0])) continue;  // (an array's, a struct's: its value alone)
+        const double v = n[0];
+        if (!l.seen) l.lo = l.hi = v, l.seen = true;
+        l.lo = std::min(l.lo, v), l.hi = std::max(l.hi, v);
+        l.hist.push_back(v);
+        if (l.hist.size() > 24) l.hist.erase(l.hist.begin());
+        any = true;
+    }
+    if (any) ++u.probe_gen, host_.redraw();
+}
+
+namespace {
+std::string probe_number(double v) {
+    char b[48];
+    if (v == std::floor(v) && std::fabs(v) < 1e15) std::snprintf(b, sizeof b, "%.0f", v);
+    else std::snprintf(b, sizeof b, "%.4g", v);
+    return b;
+}
+// Each value as a block from ▁ to █, by where it is between the least and most of them.
+std::string sparkline(const std::vector<double>& v) {
+    if (v.size() < 2) return {};
+    const auto [a, b] = std::ranges::minmax(v);
+    std::string out;
+    for (const double x : v) {
+        const int k = b > a ? std::clamp(static_cast<int>((x - a) / (b - a) * 7.0 + 0.5), 0, 7) : 0;
+        out += "\xE2\x96";
+        out += static_cast<char>(0x81 + k);
+    }
+    return out;
+}
+}  // namespace
+
+std::string Debugger::debug_probe_words(size_t i) const {
+    const State::LiveVar& l = s_->live[i];
+    if (!l.why.empty()) return l.expr + ": can't probe (" + l.why + ")";
+    if (!l.resolved) return l.expr + " = (its address at the next stop)";
+    if (l.bytes.empty()) return l.expr + " = \xE2\x80\xA6";
+    std::string said = l.expr + " = " + live_format(l.type, l.bytes, s_->live_hex);
+    if (width_of(said) > 48) said = said.substr(0, 47) + "\xE2\x80\xA6";
+    if (l.seen) said += "  [" + probe_number(l.lo) + " \xE2\x80\xA6 " + probe_number(l.hi) + "]  " + sparkline(l.hist);
+    return said;
+}
+
+// While the board runs: each probe at the end of the lines in view that
+// name it (outside comments and strings), its value, its range and its
+// last values. At a stop the inline values take their place.
+void Debugger::debug_probe_marks(std::span<const View> views) {
+    State& u = *s_;
+    if (!u.board || std::ranges::none_of(u.live, [](const State::LiveVar& l) { return l.probe; })) return;
+    for (u32 vi = 0; vi < views.size() && vi < kMaxViews; ++vi) {
+        if (!views[vi].ed || !views[vi].grid || views[vi].ed->path.empty()) continue;
+        GridSpec& g = *views[vi].grid;
+        Editor* const d = views[vi].ed;
+        const Buffer& buf = d->buf;
+        const Syntax& syntax = *views[vi].syntax;
+        const Highlights& hl = syntax.highlights();
+        State::Inline& c = u.probe_inline[vi];
+        const u64 key[] = {u.probe_gen, views[vi].doc, d->revision(), g.top_line, g.bottom(), hl.size(), hl.base, u.live_hex, host_.looks().font->generation()};
+        if (!std::equal(std::begin(key), std::end(key), std::begin(c.key))) {
+            std::copy(std::begin(key), std::end(key), std::begin(c.key));
+            c.notes.clear();
+            c.cells.clear();
+            c.texts.clear();
+            const std::vector<std::string>& names = syntax.style_names();
+            auto quiet = [&](u64 pos) {
+                if (hl.empty() || pos < hl.base || pos >= hl.end) return false;
+                const size_t k = hl.upper(pos);
+                const u8 st = k ? hl.style[k - 1] : 0;
+                return st < names.size() && (names[st].starts_with("comment") || names[st].starts_with("string"));
+            };
+            Font& font = *host_.looks().font;
+            const u64 end = std::min<u64>(g.bottom(), buf.line_count());
+            for (u64 line = g.top_line; line < end; ++line) {
+                const u64 start = buf.line_start(line);
+                const std::string text = buf.text(start, d->line_end(line) - start);
+                std::string said;
+                for (size_t i = 0; i < u.live.size(); ++i) {
+                    const State::LiveVar& l = u.live[i];
+                    if (!l.probe) continue;
+                    bool named = false;
+                    for (size_t at = text.find(l.expr); at != std::string::npos && !named; at = text.find(l.expr, at + 1)) {
+                        const auto word = [](char ch) { return std::isalnum(static_cast<unsigned char>(ch)) || ch == '_'; };
+                        const bool before = at > 0 && word(text[at - 1]) && word(l.expr.front());
+                        const bool after = at + l.expr.size() < text.size() && word(text[at + l.expr.size()]) && word(l.expr.back());
+                        const bool member = at > 0 && (text[at - 1] == '.' || (at > 1 && text.compare(at - 2, 2, "->") == 0));
+                        named = !before && !after && !member && !quiet(start + at);
+                    }
+                    if (named) said += (said.empty() ? "" : "   ") + debug_probe_words(i);
+                }
+                if (said.empty()) continue;
+                TextBox box;
+                box.resize(std::min<u32>(width_of(said) + 2, 160), 1);
+                put(box, font, 0, put(box, font, 0, 0, "\xE2\x97\x8F ", ink::kAccent), said, ink::kMuted);
+                c.cells.push_back(std::move(box.cells));
+                c.texts.push_back(std::to_string(line + 1) + ": " + said);
+                c.notes.push_back({line, d->col_between(start, d->line_end(line)) + 3, nullptr, static_cast<u32>(c.cells.back().size())});
+            }
+            for (size_t k = 0; k < c.notes.size(); ++k) c.notes[k].cells = c.cells[k].data();
+        }
+        if (c.notes.empty()) continue;
+        std::vector<GridNote>& notes = u.notes_all[vi];
+        notes.assign(g.notes.begin(), g.notes.end());
+        for (const GridNote& n : c.notes)
+            if (std::ranges::none_of(g.notes, [&](const GridNote& o) { return o.line == n.line; })) notes.push_back(n);
+        g.notes = notes;
+    }
+}
+
+// (The tests: the probes' notes in the first view, as last drawn; or why none.)
+std::string Debugger::debug_probe_dump() {
+    State& u = *s_;
+    std::string out;
+    for (const std::string& t : u.probe_inline[0].texts) out += (out.empty() ? "" : " | ") + t;
+    if (u.state != State::kRunning) return "not running" + (out.empty() ? std::string() : ": " + out);
+    return out.empty() ? "no probe notes" : out;
 }
 
 // The reader told what to read: the known expressions' spans.
@@ -9046,7 +9245,8 @@ void Debugger::debug_live_take() {
     if (!u.live_poller) return;
     LivePoller& p = *u.live_poller;
     const bool front = u.live_doc && host_.tab_width(u.live_doc) > 0;
-    p.want = front || u.live_plot;  // (plotted: read whatever is in front, the plot most likely)
+    p.want = front || u.live_plot || std::ranges::any_of(u.live, [](const State::LiveVar& l) { return l.probe; });  // (plotted: read whatever is in front, the plot most likely; probed: drawn in the source)
+    debug_probe_sample(p.reads.load());
     std::map<u64, std::string> got;
     std::string why;
     std::vector<std::pair<u64, std::map<u64, std::string>>> samples;

@@ -3118,6 +3118,9 @@ private:
     void debug_live_add();   // "Watch live..."
     bool debug_live_key(const SDL_KeyboardEvent& k);
     std::string debug_live_dump();
+    void debug_probe_here();   // "Probe this": the name at the cursor (or the selection), drawn in the source while the board runs
+    void debug_probes_clear();
+    std::string debug_probe_dump();
     void debug_live_plot();     // "Plot the live watch" (its scope: debugger.cpp)
     void debug_live_trigger();  // "Set the live watch's trigger..."
     std::string debug_live_scope_dump();

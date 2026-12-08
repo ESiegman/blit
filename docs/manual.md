@@ -7841,6 +7841,19 @@ first; how fast the server answers is the real limit), **p** plots the
 values (or stops plotting them), **t** sets the trigger, **r** arms a
 single capture again.
 
+**Probes in the source.** **Probe this** (`\dl`) on a global or a
+static in the editor (the name the cursor is in, a member's path with
+it, or the selection) adds it to the live watch and draws it in the
+source: while the board runs, each line in view that names it ends with
+its value, the least and most it has been since the session began, and a
+sparkline of its last 24 reads, taken at the live watch's rate. At a
+stop the inline values take their place. Probes are read whatever tab is
+in front. A local can't be probed, since its address is only its frame's
+or it lives in a register: blit asks gdb where the name lives and says
+so on its lines instead of showing a stale value. **Probe this** on a
+probed name removes it; **Remove the probes** (`\du`) removes them all.
+Probes last as long as blit runs, as the live watch's expressions do.
+
 **The live watch as a scope.** **Plot the live watch** (**p** in its tab,
 `\hw`) writes every read's values to a VCD in blit's cache, which a wave
 tab beside it follows, each value an analog lane (an array's elements one

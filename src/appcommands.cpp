@@ -874,6 +874,8 @@ void App::commands_create() {
     own("Show the fault report", {}, [this] { debug_fault_open(); });
     own("Show the peripherals", {}, [this] { debug_periph_open(); });
     own("Watch live\xE2\x80\xA6", {}, [this] { debug_live_add(); });
+    own("Probe this (its value beside the code while the board runs)", {}, [this] { debug_probe_here(); });
+    own("Remove the probes", {}, [this] { debug_probes_clear(); });
     own("Show the live watch", {}, [this] { debug_live_open(); });
     own("Plot the live watch (or stop plotting it)", {}, [this] { debug_live_plot(); });
     own("Set the live watch's trigger\xE2\x80\xA6", {}, [this] { debug_live_trigger(); });

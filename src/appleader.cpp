@@ -459,6 +459,8 @@ std::vector<Leaf> leader_tree() {
     cmd("da", "disassembly", "Show the disassembly");
     cmd("dm", "memory at\xE2\x80\xA6", "Show memory at\xE2\x80\xA6");
     cmd("dw", "watch live\xE2\x80\xA6", "Watch live\xE2\x80\xA6");
+    cmd("dl", "probe this (live)", "Probe this (its value beside the code while the board runs)");
+    cmd("du", "remove the probes", "Remove the probes");
     cmd("dA", "attach to process", "Attach the debugger to a process\xE2\x80\xA6");
     cmd("dk", "core file\xE2\x80\xA6", "Debug a core file\xE2\x80\xA6");
     cmd("dt", "test at cursor", "Debug the test at the cursor");
