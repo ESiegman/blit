@@ -2378,6 +2378,7 @@ void App::handle_event(const SDL_Event& e) {
             }
             if (e.user.code == static_cast<Sint32>(Wake::kSchematic)) {  // a netlist made, or a schematic painted
                 schematic_done();
+                hdl_net_done();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kCompare)) {  // workloads listed to compare with, or two compared
@@ -3170,6 +3171,7 @@ std::vector<std::string> App::busy_now() const {
     add(workbench_busy(), "workbench");
     add(minimap_due_ns_ != 0, "minimap");  // (its tiles made again once typing or the colours pause)
     add(cpp_busy(), "c and c++ tools");
+    add(hdl_net_busy(), "the design's nets");
     return out;
 }
 

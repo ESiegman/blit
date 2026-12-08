@@ -1,0 +1,229 @@
+// gD, and "Show the drivers and loads of the signal at the cursor", through
+// the elaborated design: yosys reads the design's sources (with slang as its
+// front end where the yosys there has read_slang, else its own reader),
+// elaborates and flattens it (`proc; flatten; opt_clean`), and hdlnet.hpp
+// follows the signal's bits through it: what drives them wherever in the
+// design, what reads them, and the names they have in other instances
+// (through ports and assigns). On a thread; the answer comes back as
+// Wake::kSchematic (hdl_net_done). Where yosys is not there, or cannot
+// read the design, or the signal is not in what it made: the lines of the
+// signal's own module that name it (hdl_drivers_text), and why.
+// blit.opt.hdl.drivers = "text" asks for those alone.
+#include <map>
+#include <mutex>
+#include <thread>
+
+#include "app.hpp"
+#include "engine.hpp"
+#include "fsio.hpp"
+#include "hdlindex.hpp"
+#include "hdlnet.hpp"
+#include "missing.hpp"
+#include "netlist.hpp"
+#include "wake.hpp"
+
+namespace blit {
+
+struct HdlNetUi {
+    struct Done {
+        std::string module, name;  // (what was asked)
+        std::string root;          // (the sources' paths are from here: yosys's src is as it was handed them)
+        std::vector<HdlNetRow> rows;
+        std::string why;           // (no rows: why not)
+        std::string said;          // (rows, and a word about them)
+    };
+    std::mutex mu;
+    std::vector<Done> done;
+    std::map<std::string, int> slang;  // (under mu) whether the yosys on a host has read_slang
+    std::vector<std::jthread> threads;
+    int busy = 0;  // (asked, and not yet come)
+};
+
+namespace {
+
+std::string leaf_of(const std::string& path) { return path.substr(path.rfind('/') + 1); }
+
+std::string yq(const std::string& s) { return s.find_first_of(" \t;\"") == std::string::npos ? s : "\"" + s + "\""; }
+
+}  // namespace
+
+void App::hdl_drivers(const std::string& module, const std::string& name) {
+    if (cfg_.hdl_drivers != "design") return hdl_drivers_text(module, name);
+    const std::shared_ptr<const HdlIndex> ix = hdl_index_now();
+    const auto mit = ix ? ix->modules.find(module) : decltype(ix->modules.end()){};
+    if (!ix || mit == ix->modules.end()) return notify("No module " + module + " in the sources", 1);
+    const auto sit = mit->second.signals.find(name);
+    if (sit == mit->second.signals.end()) return hdl_drivers_text(module, name);  // (an instance's name: its lines)
+    HdlSources src;
+    if (!hdl_sources(&src)) return;
+    // (The design's top: the list's, else the one module nothing instantiates,
+    // else as yosys finds it; never the module of the file in front for its
+    // own sake, which would leave out where its signals go.)
+    if (!src.listed) src.top = ix->tops.size() == 1 ? ix->tops.front() : std::string();
+    if (!hdlnet_) hdlnet_ = std::make_shared<HdlNetUi>();
+    std::shared_ptr<HdlNetUi> keep = hdlnet_;
+    std::string host, root = src.root;
+    std::vector<std::string> files = src.files, incdirs = src.incdirs;
+    if (split_remote(src.root, &host, &root))
+        for (std::vector<std::string>* list : {&files, &incdirs})
+            for (std::string& f : *list)
+                if (std::string h, t; split_remote(f, &h, &t)) f = t;
+    // (Where the signal is declared, as yosys's src names it: from where it runs.)
+    std::string decl = sit->second.file;
+    if (std::string h, t; split_remote(decl, &h, &t)) decl = t;
+    notify("Following " + name + " through the design with yosys\xE2\x80\xA6");
+    ++keep->busy;
+    keep->threads.emplace_back([keep, module, name, decl, line = sit->second.line, col = sit->second.col, host, root, show_root = src.root, files, incdirs,
+                                defines = src.defines, top = src.top](std::stop_token stop) {
+        HdlNetUi::Done r;
+        r.module = module, r.name = name, r.root = show_root;
+        auto run = [&](const std::vector<std::string>& argv, std::string* out, std::string* err) {
+            EngineSpec spec;
+            spec.host = host;
+            spec.argv = argv;
+            spec.cwd = root;
+            spec.timeout_ms = 300'000;
+            std::mutex m;
+            EngineExit ex;
+            auto e = Engine::run(
+                std::move(spec),
+                [&](std::string_view l, Engine::Stream st) {
+                    std::lock_guard g(m);
+                    (st == Engine::kErr ? *err : *out).append(l).push_back('\n');
+                },
+                [&](const EngineExit& x) {
+                    std::lock_guard g(m);
+                    ex = x;
+                });
+            while (!e->wait(100))
+                if (stop.stop_requested()) e->cancel();
+            return ex;
+        };
+        int slang = -1;
+        {
+            std::lock_guard l(keep->mu);
+            if (const auto it = keep->slang.find(host); it != keep->slang.end()) slang = it->second;
+        }
+        if (slang < 0) {
+            std::string out, err;
+            const EngineExit ex = run({"yosys", "-p", "help read_slang"}, &out, &err);
+            if (!ex.started || ex.code == 127) {
+                r.why = not_installed("yosys", host);
+            } else {
+                slang = ex.code == 0 && (out + err).find("No such command") == std::string::npos ? 1 : 0;
+                std::lock_guard l(keep->mu);
+                keep->slang[host] = slang;
+            }
+        }
+        if (r.why.empty()) {
+            std::string script;
+            if (slang == 1) {
+                script = "read_slang --keep-hierarchy";
+                for (const std::string& i : incdirs) script += " -I " + yq(i);
+                for (const std::string& d : defines) script += " -D " + yq(d);
+                if (!top.empty()) script += " --top " + yq(top);
+            } else {
+                script = "read_verilog -sv";
+                for (const std::string& i : incdirs) script += " -I" + yq(i);
+                for (const std::string& d : defines) script += " -D" + yq(d);
+            }
+            for (const std::string& f : files) script += " " + yq(f);
+            script += "; ";
+            script += top.empty() ? "hierarchy -check -auto-top; " : "hierarchy -check -top " + yq(top) + "; ";
+            script += "proc; flatten; opt_clean; write_json -compat-int";
+            std::string out, err;
+            const EngineExit ex = run({"yosys", "-q", "-p", script}, &out, &err);
+            if (!ex.started) {
+                r.why = !ex.error.empty() ? ex.error : not_installed("yosys", host);
+            } else if (ex.code != 0) {
+                const std::string all = err + out;
+                const size_t at = all.find("ERROR:");
+                r.why = "yosys could not elaborate the design" + (at == std::string::npos ? std::string() : ": " + all.substr(at + 7, all.find('\n', at) - at - 7));
+            } else {
+                Netlist nl;
+                std::string why;
+                if (!netlist_parse(std::move(out), &nl, &why)) r.why = "yosys's netlist could not be read: " + why;
+                else if (!hdl_net_rows(nl, name, decl, line, col, &r.rows, &why)) r.why = why;
+            }
+            if (slang == 0 && r.why.empty()) r.said = "read by yosys's own SystemVerilog reader (no read_slang in the yosys here)";
+        }
+        {
+            std::lock_guard l(keep->mu);
+            keep->done.push_back(std::move(r));
+        }
+        post_wake(Wake::kSchematic);
+    });
+}
+
+bool App::hdl_net_busy() const { return hdlnet_ && hdlnet_->busy > 0; }
+
+void App::hdl_net_done() {
+    if (!hdlnet_) return;
+    std::vector<HdlNetUi::Done> done;
+    {
+        std::lock_guard l(hdlnet_->mu);
+        done.swap(hdlnet_->done);
+    }
+    hdlnet_->busy -= static_cast<int>(done.size());
+    for (HdlNetUi::Done& r : done) {
+        if (r.rows.empty()) {
+            hdl_drivers_text(r.module, r.name, "Within " + r.module + " only: " + r.why);
+            continue;
+        }
+        // (A place yosys names as it was handed the file: from where it ran.)
+        std::string host, there;
+        const bool far = split_remote(r.root, &host, &there);
+        auto place_of = [&](const std::string& f) {
+            if (f.empty()) return f;
+            if (f[0] != '/') return r.root + "/" + f;
+            return far ? remote_prefix(host) + f : f;
+        };
+        std::map<std::string, std::string> texts;
+        // (A line of a source as shown: a long one, as a port list in a
+        // module's header is, cut to what is around the column.)
+        auto line_of = [&](const std::string& file, u32 line, u32 col) {
+            auto it = texts.find(file);
+            if (it == texts.end()) {
+                std::string t;
+                hdl_text(file, &t);
+                it = texts.emplace(file, std::move(t)).first;
+            }
+            const std::string& t = it->second;
+            size_t at = 0;
+            for (u32 l = 1; l < line && at != std::string::npos; ++l) at = t.find('\n', at) == std::string::npos ? std::string::npos : t.find('\n', at) + 1;
+            if (at == std::string::npos) return std::string();
+            std::string s = t.substr(at, t.find('\n', at) - at);
+            const size_t lead = s.find_first_not_of(" \t");
+            if (lead == std::string::npos) return std::string();
+            if (s.size() - lead <= 72 || !col) return s.substr(lead);
+            const size_t c = std::min<size_t>(col - 1, s.size());
+            size_t from = std::max(lead, c > 24 ? c - 24 : 0);
+            if (from > lead)  // (from a word's start)
+                if (const size_t sp = s.find(' ', from); sp != std::string::npos && sp < c) from = sp + 1;
+            const size_t n = std::min<size_t>(s.size() - from, 48);
+            return std::string(from > lead ? "\xE2\x80\xA6" : "") + s.substr(from, n) + (from + n < s.size() ? "\xE2\x80\xA6" : "");
+        };
+        std::vector<HdlDriverRow> more;
+        for (const HdlNetRow& row : r.rows) {
+            const bool port = row.what.starts_with("input ") || row.what.starts_with("output ") || row.what.starts_with("inout ");
+            // (Cells of its own instance: its module's own lines say where, better than yosys's cells do.
+            // Places yosys keeps none of: yosys's own, nothing to go to.)
+            if (row.own || row.file.empty() || !row.line) continue;
+            const std::string file = place_of(row.file);
+            const std::string text = line_of(file, row.line, row.col);
+            HdlDriverRow d;
+            d.kind = row.kind == HdlNetRow::kDrives ? 0 : row.kind == HdlNetRow::kWired ? 1 : 2;
+            d.item = std::string(d.kind == 0 ? "drives  " : d.kind == 1 ? "wired   " : "reads   ") + row.instance;
+            if (row.kind == HdlNetRow::kWired) d.item += "." + row.what;
+            else if (port) d.item += " (" + row.what + " of the design)";
+            if (!row.bits.empty()) d.item += " " + r.name + row.bits;
+            d.item += "  " + leaf_of(file) + ":" + std::to_string(row.line) + (text.empty() ? "" : ": " + text);
+            d.file = file, d.line = row.line, d.col = row.col;
+            more.push_back(std::move(d));
+        }
+        if (!r.said.empty()) notify(r.name + ": " + r.said, 1);
+        hdl_drivers_text(r.module, r.name, {}, &more);
+    }
+}
+
+}  // namespace blit
