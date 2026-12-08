@@ -554,6 +554,8 @@ std::vector<Leaf> leader_tree() {
     cmd("hw", "plot live watch", "Plot the live watch (or stop plotting it)");
     cmd("hW", "live trigger\xE2\x80\xA6", "Set the live watch's trigger\xE2\x80\xA6");
     cmd("hr", "RTT", "Open the board's RTT");
+    cmd("hL", "RTOS timeline", "Show the RTOS timeline (SystemView)");
+    cmd("hQ", "restart SystemView", "Restart the SystemView recording");
     cmd("ht", "SWO trace", "Show the SWO trace's exceptions and PC samples");
     cmd("hx", "peripherals", "Show the peripherals");
     cmd("hk", "fault report", "Show the fault report");

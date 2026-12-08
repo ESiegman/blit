@@ -8154,6 +8154,53 @@ semaphore, mutex, event flags or pool it waits on by name, and its stack
 most urgent first, the lowest number. Their queues and heaps are not
 read.
 
+### RTOS timeline (SystemView)
+
+The Kernel tab shows the tasks as they are when the board stops. To see
+them over time, as the program runs, blit reads SEGGER SystemView's
+recordings. The program records with SEGGER's SystemView target code
+(FreeRTOS, Zephyr, embOS and ThreadX all have its hooks; ESP-IDF's
+`apptrace` writes the same format) and sends its packets over RTT, on a
+channel named `SysView`.
+
+- **Live, over RTT.** "Open the board's RTT" opens the `SysView` channel
+  as a tab like the others, but sends it SystemView's start command (and
+  asks for the task list and the system's description, as SEGGER's own
+  host does) and keeps the packets instead of printing them. The tab
+  shows one line that counts what has come: `SystemView: 1,834 events, 5
+  tasks, 2.40 s`. It keeps 256 MB at most. With probe-rs, whose RTT
+  cannot send down a channel before it is open, the program must call
+  `SEGGER_SYSVIEW_Start()` itself.
+- **Show the RTOS timeline (SystemView)** (Space h L) writes what the
+  channel has sent so far to blit's cache, as a `.SVDat` file that
+  SystemView itself opens too, and opens it in the **Trace** tab. With no
+  SysView channel open, it asks for a recording to open. Opening a
+  `.SVDat` file (from the tree, Go to file, or the command line) does the
+  same.
+- **Restart the SystemView recording** (Space h Q) stops the recording on
+  the target, drops what was kept, and starts it again: a timeline from
+  now.
+
+In the Trace tab, the system (from the description's `N=`) is a group
+with a track for each task, in the order they were created, named from
+the task list. A task's track has two rows: the times it was ready, and
+inside them the times it ran. A ready span says why the task stopped
+being ready (`blocked, cause N`, SystemView's cause code). Interrupts
+have a track of their own, named from the description (`I#15=SysTick`)
+or by number. There are tracks for the timers (when there are any),
+idle time, the program's marks (`SEGGER_SYSVIEW_MarkStart`/`Stop`, and
+`SEGGER_SYSVIEW_Mark` as instants), and a **CPU load %** counter: the
+time not idle in each millisecond. What a task printed with
+`SEGGER_SYSVIEW_Print*` is an instant on its track, and the target's
+overflow (packets it dropped) is an instant on the group, with the
+count in the tab's line.
+
+The reader was written from SEGGER's published target source (the
+packet IDs, the variable-length numbers, the timestamp deltas). The
+tests feed it recordings encoded by blit's own test code from that
+source, not ones made by SystemView on a board, so a recording that
+reads wrongly is worth a report with the `.SVDat`.
+
 ### Firmware images
 
 An ELF (`.elf`, `.axf`), Intel HEX (`.hex`), S-records (`.srec`, `.s19`,

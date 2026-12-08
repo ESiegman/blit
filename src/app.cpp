@@ -888,6 +888,7 @@ bool App::open_path(const char* p, bool must_exist) {
     if (ImageTabs::is_picture_path(full)) return image_open(full);   // a picture: in a tab of its own (appimage.cpp)
     if (PdfTabs::is_pdf_path(full)) return pdf_open(full);        // a PDF too (apppdf.cpp)
     if (WaveTabs::is_wave_path(full)) return wave_open(full);      // and a dump's waves (appwave.cpp)
+    if (!text_open_ && (full.ends_with(".SVDat") || full.ends_with(".svdat") || full.ends_with(".SVdat"))) return trace_open(full), true;  // a SystemView recording: its timeline (sysview.hpp)
     if (!text_open_ && !is_remote(full) && full.substr(full.find_last_of('/') + 1).starts_with("events.out.tfevents.")) return tensorboard_open(parent_of(full)), true;  // TensorBoard's: its run's scalars, as a table
     if (TableTabs::is_db_path(full)) return table_open(full);  // a SQLite database: its tables (here or there)
     if (TableTabs::is_mat_path(full)) return table_open(full);  // a MAT-file: its variables (here or there)

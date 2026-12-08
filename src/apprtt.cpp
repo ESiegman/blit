@@ -775,6 +775,8 @@ void App::rtt_sync() {
             p.port = ports[i];
             const std::string_view mode = c->board.rtt_defmt;
             p.defmt = mode == "off" ? false : mode == "on" ? ch.name == "defmt" || (ch.name.empty() && ch.number == 0) : re.defmt && ch.name == "defmt";
+            p.sysview = ch.name == "SysView";  // (SEGGER SystemView's own: its packets for the RTOS timeline)
+            if (p.sysview) p.defmt = false;
             p.input = !p.defmt;
             p.name = "RTT " + std::to_string(ch.number) + (ch.name.empty() ? std::string() : ": " + ch.name);
             rtt_tab(*c, elf, p);
@@ -824,6 +826,7 @@ void App::rtt_sync() {
                 p.channel = semi ? -1 : static_cast<int>(ch);
                 p.name = semi ? std::string("Board output") : "RTT " + std::to_string(ch) + (name.empty() ? std::string() : ": " + name);
                 p.input = false;  // (probe-rs 0.32's DAP server takes nothing for a down-channel)
+                p.sysview = name == "SysView";  // (the target starts it itself here: SEGGER_SYSVIEW_Start())
                 u64 doc = 0;
                 for (const auto& [d, t] : term_links())
                     if (t->is(c->name, p.kind, p.channel)) doc = d->id, t->rename(p.name), t->push_back();

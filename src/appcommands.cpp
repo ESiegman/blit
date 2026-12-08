@@ -685,6 +685,8 @@ void App::commands_create() {
     own("Save the debug state as a bundle to share\xE2\x80\xA6", {}, [this] { debug_bundle(); });
     // A board's RTT channels and semihosting output, as tabs of the same kind (apprtt.cpp).
     own("Open the board's RTT", {}, [this] { rtt_open(); });
+    own("Show the RTOS timeline (SystemView)", {}, [this] { sysview_show(); });
+    own("Restart the SystemView recording", {}, [this] { sysview_restart(); });
     own("Show the SWO trace's exceptions and PC samples", {}, [this] { swo_show(); });
     own("Stop the board's RTT server", {}, [this] { rtt_stop(); });
     in_cells("Run the cell (# %%)", {}, [this] { if (!nb_run_cell()) notify("The file has no # %% cells"); });

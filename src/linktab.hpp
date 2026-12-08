@@ -28,6 +28,7 @@
 
 #include "itm.hpp"
 #include "loopback.hpp"
+#include "sysview.hpp"
 #include "rtt.hpp"
 #include "streamtab.hpp"
 
@@ -76,6 +77,13 @@ public:
     bool swo() const { return spec_.plan.kind == "swo"; }
     std::string swo_report(const std::function<std::string(u32)>& function_of);
     void swo_clear();
+    // SystemView's channel: its packets kept (the tab shows how many have
+    // come); what has come so far (to open as a timeline), and recording
+    // started again (the target told to stop and start: what was kept goes).
+    bool sysview() const { return spec_.plan.sysview; }
+    std::string sysview_bytes();
+    std::string sysview_summary();
+    void sysview_restart();
     // defmt's: the lowest level shown (1 trace .. 5 error), drawn again.
     bool defmt() const { return spec_.plan.defmt; }
     void set_level(int lowest);
@@ -108,6 +116,13 @@ private:
     int lowest_ = 1;                   // (mu_)
     int schema_ = 0;
     std::string defmt_err_;  // its last error lines
+
+    // SystemView: the packets as they came, and as decoded (for the tab's line).
+    std::mutex sv_mu_;
+    std::string sv_bytes_;
+    SysviewDecoder sv_dec_{false};
+    bool sv_full_ = false;  // (256 MB kept: no more)
+    void sysview_start();  // (the target told to start recording, and asked for its tasks and its description)
 
     // SWO: its packets decoded on the link's thread; the stimulus ports' text to the tab.
     std::mutex swo_mu_;

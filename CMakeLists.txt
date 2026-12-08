@@ -480,7 +480,7 @@ target_sources(blit PRIVATE src/appnav.cpp)
 target_sources(blit PRIVATE src/serial.cpp src/streamtab.cpp src/serialtab.cpp src/appserial.cpp src/pump.cpp)
 # Embedded checks and decoders: serial frames, an STM32H7's DMA buffers, udev
 # rules, clock trees, GPIO pins (embcheck.cpp), and their commands (appemb.cpp).
-target_sources(blit PRIVATE src/appemb.cpp src/embcheck.cpp src/apppio.cpp src/appmca.cpp src/appmex.cpp src/apppyconsole.cpp src/topdown.cpp src/appprojects.cpp)
+target_sources(blit PRIVATE src/appemb.cpp src/embcheck.cpp src/apppio.cpp src/appmca.cpp src/appmex.cpp src/apppyconsole.cpp src/topdown.cpp src/appprojects.cpp src/sysview.cpp src/appsysview.cpp)
 # FPGA work: expressions over a design's names (a wave search, parameters' values).
 target_sources(blit PRIVATE src/hdlexpr.cpp src/apphdlcheck.cpp src/vivadomsgs.cpp src/appfpgamsg.cpp src/appfpgagen.cpp)
 # The loopback socket module (a tool's TCP port here, connected to again as
@@ -636,7 +636,7 @@ if(BLIT_DEV)
   # The ISA tab's readers (src/isa.hpp), against llvm-objdump's, clang's and rocprofv3's outputs (tests/drive/isa.py).
   add_executable(blit_isa_test tests/isa_test.cpp src/isa.cpp src/asm.cpp src/gpuwaves.cpp src/gpusample.cpp src/gpukit.cpp src/match.cpp)
   target_link_libraries(blit_isa_test PRIVATE blit_lsp)
-  add_executable(blit_trace_test tests/trace_test.cpp src/traceindex.cpp src/tracereaders.cpp src/traceperfetto.cpp src/traceview.cpp)
+  add_executable(blit_trace_test tests/trace_test.cpp src/traceindex.cpp src/tracereaders.cpp src/traceperfetto.cpp src/traceview.cpp src/sysview.cpp)
   target_link_libraries(blit_trace_test PRIVATE blit_lsp blit_core)
   # The fault report's tables, for what QEMU cannot make (tests/drive/faults.py).
   add_executable(blit_fault_test tests/fault_test.cpp)

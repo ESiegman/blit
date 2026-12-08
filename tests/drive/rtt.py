@@ -494,6 +494,43 @@ def test_defmt_over_rtt(t):
         s.end()
 
 
+def trace_suite():
+    """tests/drive/trace.py, for its SystemView recording's encoder."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("drive_trace", os.path.join(os.path.dirname(os.path.abspath(__file__)), "trace.py"))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+def test_systemview_over_rtt(t):
+    # SEGGER SystemView over RTT: the channel named "SysView" (as SystemView
+    # names it) kept and read as its packets come, once blit has sent it
+    # the start command as SystemView's own host does; the tab's line says
+    # what it has; "Show the RTOS timeline" writes what came to a .SVDat
+    # and opens it in the Trace tab. (The stand-in's bytes are
+    # tests/drive/trace.py's recording, encoded from SEGGER's source.)
+    s = Suite(t)
+    try:
+        firmware(s)
+        p = BASE + 12
+        board(s, STLINK + ', "debug": "openocd", "rtt": { "port": %d }' % p)
+        svdat = t.path("blinky.SVDat")
+        with open(svdat, "wb") as f:
+            f.write(trace_suite().sysview_bytes())
+        got = s.run("command:Open the board's RTT;rttwait:RTT 1: SysView: open;rttwait:183 events;rttdump;command:Show the RTOS timeline (SystemView);tracewait;frame;tracedump",
+                    path=s.path, lines=40, env={"FAKE_RTT_SYSVIEW": svdat})
+        got = re.sub(r"-[0-9]{8}-[0-9]{6}\.SVDat", "-TIME.SVDat", re.sub(r" kept [0-9]+", " kept N", got)).split(" ~ ")
+        t.check("the SysView channel's tab: what came, decoded", next((l for l in got if "SysView" in l), "").split(" | ")[1],
+                "RTT 1: SysView: open rtt 1 port %d of fw kept N gaps 0 opens 1 sysview SystemView: 183 events, 3 tasks, 11.0 ms" % (p + 1))
+        t.check("what was sent down it: start, the task list, the system's description", s.logged("sysview"), "sysview commands 1 4 5")
+        at = next((i for i, l in enumerate(got) if l.startswith("blit: SystemView:")), 0)
+        t.check("shown: kept in blit's cache as a .SVDat, opened as a trace",
+                got[at:at + 3], ["blit: SystemView: 183 events, 3 tasks, 11.0 ms: kept as @/home/.cache/blit/sysview/fw-TIME.SVDat", "Trace: fw-TIME.SVDat", " Blinky  SystemView · 11.0 ms · 120 spans"])
+    finally:
+        s.end()
+
+
 def test_two_boards_at_once(t):
     # Two boards' RTT at once (two blits, each its own board and its own
     # OpenOCD), neither naming a port: each channel's server on a free

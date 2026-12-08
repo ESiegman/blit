@@ -2551,6 +2551,8 @@ private:
     u64 term_open_link(LinkSpec spec, const CrashOptions& crash, bool focus);
     std::shared_ptr<LinkTab> term_link(const Doc& d);
     std::vector<std::pair<Doc*, std::shared_ptr<LinkTab>>> term_links();
+    void sysview_show();     // "Show the RTOS timeline (SystemView)" (appsysview.cpp)
+    void sysview_restart();  // "Restart the SystemView recording"
     std::shared_ptr<StreamTab> term_stream(const Doc& d);
     // Serial monitors (appserial.cpp): "Open a serial port…" over the USB
     // devices' ports (listed on a worker), the board's monitor in one step,

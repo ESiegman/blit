@@ -1,6 +1,7 @@
 // The trace index and its readers (src/traceindex.hpp, src/tracereaders.hpp),
 // for tests/drive/trace.py:
 //   trace_test chrome FILE COLUMNS   its tracks, rows and a window of each row
+//   trace_test sysview FILE COLUMNS  a SystemView recording's tracks, as chrome's
 //   trace_test brute N SEED          N random spans on rows: each window's
 //                                    cells against a count made span by span
 #include <cstdio>
@@ -11,6 +12,7 @@
 #include <string>
 
 #include "traceindex.hpp"
+#include "sysview.hpp"
 #include "tracereaders.hpp"
 
 using namespace blit;
@@ -67,6 +69,18 @@ void print_tracks(const TraceIndex& x, u32 columns) {
 int main(int argc, char** argv) {
     if (argc < 2) return 2;
     const std::string what = argv[1];
+    if (what == "sysview") {  // (sysview FILE COLUMNS)
+        TraceIndex x;
+        TraceAbout about;
+        std::string why;
+        const std::string bytes = slurp(argv[2]);
+        if (!read_sysview_trace(bytes, &x, &about, &why)) return std::printf("no: %s\n", why.c_str()), 1;
+        SysviewDecoder dec;
+        dec.feed(bytes);
+        std::printf("%s\n%s %s: %zu spans, %llu ns\n", dec.summary().c_str(), about.kind.c_str(), about.program.c_str(), x.spans().size(), static_cast<unsigned long long>(x.length()));
+        print_tracks(x, static_cast<u32>(std::atoi(argv[3])));
+        return 0;
+    }
     if (what == "chrome" || what == "perfetto") {  // (chrome|perfetto FILE ROWS [FIND])
         TraceIndex x;
         TraceAbout about;
