@@ -677,4 +677,219 @@ std::string esp_idf_missing(const std::string& where) {
     return idf_kept().get(m.host, [&] { return idf_look(m, where); }).missing;
 }
 
+// ---------------------------------------------------------------- Arduino sketches
+
+// A sketch is a folder holding NAME.ino, NAME the folder's own name (as
+// arduino-cli and the Arduino IDE have it); its board is sketch.yaml's
+// default_fqbn and default_port (`arduino-cli board attach` writes them),
+// or a profile's fqbn and port (`profiles:`, each built with --profile).
+// The build goes to build/ in the sketch (its compile_commands.json there,
+// where clangd looks). Uploading: blit's own picotool for an RP2040's or
+// RP2350's (Earle Philhower's core resets it into BOOTSEL by a 1200 baud
+// touch); arduino-cli's upload for the rest, through the port.
+
+std::string arduino_chip(std::string_view fqbn) {
+    std::vector<std::string_view> part;
+    while (true) {
+        const size_t c = fqbn.find(':');
+        part.push_back(fqbn.substr(0, c));
+        if (c == std::string_view::npos) break;
+        fqbn.remove_prefix(c + 1);
+    }
+    if (part.size() < 3) return {};
+    std::string board(part[2]);
+    for (char& ch : board) ch = static_cast<char>(std::tolower(static_cast<u8>(ch)));
+    if (part[1] == "esp32") return board.starts_with("esp32") ? board.substr(0, board.find_first_of("_-")) : std::string("esp32");
+    if (part[1] == "rp2040" || part[1] == "mbed_rp2040" || part[1] == "mbed_nano") return board.find("pico2") != std::string::npos || board.find("2350") != std::string::npos ? "rp2350" : "rp2040";
+    if (part[1] == "stm32") return "stm32";
+    return {};
+}
+
+namespace {
+
+// The cores' package index for a vendor's FQBN (arduino-cli knows only
+// Arduino's own without one).
+std::string arduino_index(std::string_view vendor) {
+    if (vendor == "esp32") return "https://espressif.github.io/arduino-esp32/package_esp32_index.json";
+    if (vendor == "rp2040") return "https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json";
+    if (vendor == "STMicroelectronics") return "https://github.com/stm32duino/BoardManagerFiles/raw/main/package_stmicroelectronics_index.json";
+    return {};
+}
+
+// sketch.yaml's keys, as arduino-cli writes them: default_fqbn,
+// default_port, default_profile, and each profile's fqbn and port.
+struct SketchYaml {
+    std::string fqbn, port, profile;
+    int baud = 0;
+    std::vector<std::pair<std::string, std::pair<std::string, std::string>>> profiles;  // name → fqbn, port
+};
+
+SketchYaml sketch_yaml(std::string_view text) {
+    SketchYaml y;
+    std::string in_profile;
+    bool profiles = false;
+    auto value = [](std::string_view l) {
+        std::string_view v = trim(l.substr(l.find(':') + 1));
+        if (const size_t hash = v.find(" #"); hash != std::string_view::npos) v = trim(v.substr(0, hash));
+        if (v.size() >= 2 && (v.front() == '"' || v.front() == '\'') && v.back() == v.front()) v = v.substr(1, v.size() - 2);
+        return std::string(v);
+    };
+    each_line(text, [&](std::string_view l) {
+        const size_t indent = l.find_first_not_of(' ');
+        if (indent == std::string_view::npos || l[indent] == '#') return;
+        const std::string_view t = trim(l);
+        if (indent == 0) {
+            profiles = t.starts_with("profiles:");
+            in_profile.clear();
+            if (t.starts_with("default_fqbn:")) y.fqbn = value(t);
+            else if (t.starts_with("default_port:")) y.port = value(t);
+            else if (t.starts_with("default_profile:")) y.profile = value(t);
+            return;
+        }
+        if (t.starts_with("baudrate:")) y.baud = std::atoi(value(t).c_str());
+        if (!profiles) return;
+        if (indent <= 4 && t.ends_with(":") && t.find(' ') == std::string_view::npos) {
+            in_profile = std::string(t.substr(0, t.size() - 1));
+            y.profiles.push_back({in_profile, {}});
+            return;
+        }
+        if (in_profile.empty() || y.profiles.empty()) return;
+        if (t.starts_with("fqbn:")) y.profiles.back().second.first = value(t);
+        else if (t.starts_with("port:")) y.profiles.back().second.second = value(t);
+    });
+    return y;
+}
+
+}  // namespace
+
+bool find_arduino(const std::string& root, const std::vector<FsEntry>& files, std::vector<BuildTask>& out) {
+    auto file = [&](std::string_view name) { return std::ranges::any_of(files, [&](const FsEntry& e) { return !e.dir && e.name == name; }); };
+    if (file("platformio.ini")) return false;  // (PlatformIO's: its src/ may hold an .ino)
+    std::string there = root;
+    std::string host;
+    split_remote(root, &host, &there);
+    while (there.size() > 1 && there.back() == '/') there.pop_back();
+    const std::string sketch = there.substr(there.rfind('/') + 1);
+    if (sketch.empty() || !file(sketch + ".ino")) return false;
+    const Machine m = machine_of(root);
+    std::string missing;
+    std::string setup;
+    if (Engine::which(m.host, "arduino-cli").empty()) {
+        // (Its install script puts it in ./bin, where run; often ~/bin or ~/.local/bin, which a
+        // login shell's PATH has and blit's may not.)
+        for (const std::string& dir : {m.home + "/bin", m.home + "/.local/bin", std::string("/opt/homebrew/bin")})
+            if (is_file(m, dir + "/arduino-cli")) {
+                setup = "export PATH=" + sh_word(dir) + ":\"$PATH\"";
+                break;
+            }
+        if (setup.empty()) missing = "arduino-cli is not installed on " + machine_name(m.host) + " (not on the PATH, nor in ~/bin or ~/.local/bin)";
+    }
+    SketchYaml y;
+    std::string text;
+    if (fs_read(root + "/sketch.yaml", &text, 1u << 20) || fs_read(root + "/sketch.yml", &text, 1u << 20)) y = sketch_yaml(text);
+    Adder a{out, "Arduino", setup, missing};
+    // Each profile's tasks (the default first), else the default board's.
+    struct Target {
+        std::string tag, fqbn, port, flag;
+    };
+    std::vector<Target> targets;
+    for (const auto& [name, fp] : y.profiles) {
+        Target t{y.profiles.size() > 1 ? " (" + name + ")" : std::string(), fp.first, fp.second.empty() ? y.port : fp.second, "--profile " + sh_word(name)};
+        if (name == y.profile) targets.insert(targets.begin(), t);
+        else targets.push_back(t);
+    }
+    if (targets.empty()) targets.push_back({{}, y.fqbn, y.port, y.fqbn.empty() ? std::string() : "--fqbn " + sh_word(y.fqbn)});
+    const std::string elf = "build/" + sketch + ".ino.elf";
+    for (size_t i = 0; i < targets.size(); ++i) {
+        const Target& t = targets[i];
+        const std::string flag = t.flag.empty() ? std::string() : " " + t.flag;
+        a.add("Build" + t.tag, "arduino-cli compile --build-path build" + flag + " .", i == 0);
+        Board board;
+        board.set = true;
+        board.chip = arduino_chip(t.fqbn);
+        board.port = t.port;
+        board.baud = y.baud > 0 ? y.baud : 115200;
+        board.elf = elf;
+        const std::string vendor = t.fqbn.substr(0, t.fqbn.find(':'));
+        if (vendor == "rp2040" || board.chip.starts_with("rp2") ) {
+            board.flash = "picotool";
+            board.touch = vendor == "rp2040";
+            a.own("Upload" + t.tag, "picotool " + elf, "flash", board, root + "/" + elf, sketch, "Arduino: Build" + t.tag);
+        } else {
+            BuildTask& up = a.add("Upload" + t.tag, "arduino-cli upload --input-dir build" + flag + (t.port.empty() ? std::string() : " -p " + sh_word(t.port)) + " .");
+            up.kind = "flash";
+            up.board = board;
+            up.firmware = sketch;
+        }
+        a.own("Monitor" + t.tag, serial_words(board), "monitor", board, root + "/" + elf, sketch, {});
+        a.add("Compile database" + t.tag, "arduino-cli compile --only-compilation-database --build-path build" + flag + " .");
+        if (!t.fqbn.empty()) {
+            const std::string core = t.fqbn.substr(0, t.fqbn.find(':', t.fqbn.find(':') + 1));
+            const std::string url = arduino_index(vendor);
+            const std::string urls = url.empty() ? std::string() : " --additional-urls " + url;
+            a.add("Install the core" + t.tag, "arduino-cli core update-index" + urls + " && arduino-cli core install " + sh_word(core) + urls);
+        }
+    }
+    // No board named: one chosen, written to sketch.yaml (board attach).
+    if (y.fqbn.empty() && y.profiles.empty()) {
+        BuildTask& choose = a.add("Choose the board", "arduino-cli board attach -b \xE2\x80\xA6 .");
+        for (const auto& [name, fqbn] : std::initializer_list<std::pair<const char*, const char*>>{
+                 {"ESP32 Dev Module", "esp32:esp32:esp32"}, {"ESP32-S3 Dev Module", "esp32:esp32:esp32s3"}, {"ESP32-C3 Dev Module", "esp32:esp32:esp32c3"},
+                 {"ESP32-C6 Dev Module", "esp32:esp32:esp32c6"}, {"Raspberry Pi Pico", "rp2040:rp2040:rpipico"}, {"Raspberry Pi Pico W", "rp2040:rp2040:rpipicow"},
+                 {"Raspberry Pi Pico 2", "rp2040:rp2040:rpipico2"}, {"STM32 Nucleo-64", "STMicroelectronics:stm32:Nucleo_64"}, {"STM32 generic F1", "STMicroelectronics:stm32:GenF1"}})
+            choose.choices.emplace_back(std::string(name) + " (" + fqbn + ")", "arduino-cli board attach -b " + std::string(fqbn) + " .");
+    }
+    a.add("Clean", "rm -rf build");
+    return true;
+}
+
+// ---------------------------------------------------------------- MicroPython
+
+// A board's files: main.py or boot.py that import machine (or a MicroPico
+// project's .micropico, Pymakr's pymakr.conf). mpremote runs main.py and
+// the file in front on the board, copies the folder's .py files and lib/
+// to it, lists its files and resets it; the REPL is blit's serial tab.
+bool find_micropython(const std::string& root, const std::vector<FsEntry>& files, std::vector<BuildTask>& out) {
+    auto file = [&](std::string_view name) { return std::ranges::any_of(files, [&](const FsEntry& e) { return !e.dir && e.name == name; }); };
+    bool board = file(".micropico") || file("pymakr.conf") || file("pymakr.json");
+    for (const char* name : {"main.py", "boot.py", "code.py"}) {
+        if (board || !file(name)) continue;
+        std::string text;
+        if (!fs_read(root + "/" + name, &text, 1u << 20)) continue;
+        board = text.find("import machine") != std::string::npos || text.find("from machine ") != std::string::npos || text.find("import micropython") != std::string::npos ||
+                text.find("import board") != std::string::npos;  // (CircuitPython's)
+    }
+    if (!board) return false;
+    const Machine m = machine_of(root);
+    std::string missing, setup;
+    if (Engine::which(m.host, "mpremote").empty()) {
+        if (is_file(m, m.home + "/.local/bin/mpremote")) setup = "export PATH=" + sh_word(m.home + "/.local/bin") + ":\"$PATH\"";
+        else missing = "mpremote is not installed on " + machine_name(m.host) + " (pip install mpremote, or pipx or uv tool install mpremote)";
+    }
+    Adder a{out, "MicroPython", setup, missing};
+    Board b;
+    b.set = true;
+    b.baud = 115200;
+    std::vector<std::string> sources;
+    for (const FsEntry& e : files)
+        if ((!e.dir && (e.name.ends_with(".py") || e.name.ends_with(".mpy") || e.name.ends_with(".json"))) || (e.dir && e.name == "lib"))
+            if (!e.name.starts_with(".") && e.name != "pymakr.json") sources.push_back(sh_word(e.name));
+    std::ranges::sort(sources);
+    std::string list;
+    for (const std::string& s : sources) list += " " + s;
+    auto board_task = [&](std::string name, std::string cmd, bool def = false) -> BuildTask& {
+        BuildTask& t = a.add(std::move(name), std::move(cmd), def);
+        t.board = b;  // (the serial tab lets go of the port while it runs)
+        return t;
+    };
+    const std::string main = file("main.py") ? "main.py" : file("code.py") ? "code.py" : "boot.py";
+    board_task("Run " + main + " on the board", "mpremote run " + main, true);
+    board_task("Run the file on the board", "mpremote run ${file}");
+    if (!list.empty()) board_task("Copy to the board", "mpremote cp -r" + list + " :");
+    board_task("Files on the board", "mpremote fs ls :");
+    board_task("Reset the board", "mpremote reset");
+    a.own("REPL", serial_words(b), "monitor", b, {}, "micropython", {});
+    return true;
+}
+
 }  // namespace blit

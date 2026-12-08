@@ -834,6 +834,17 @@ private:
     void dma_check();               // "Check the DMA buffers, caches and MPU (STM32H7)"
     void clock_tree_show();         // "Show the clock tree"
     void gpio_show();               // "Show the GPIO pins"
+    struct PioUi;                   // the RP2040's and RP2350's PIO (apppio.cpp)
+    std::shared_ptr<PioUi> pioui_;
+    void pio_show();                // "Show the PIO state machines"
+    void pio_stopped(bool stopped); // (a board's stop: the PIO tab read again)
+    void pio_read();
+    void pio_fill(i64 at);
+    bool pio_key(const SDL_KeyboardEvent& k);
+    std::string pio_dump();
+    void pio_source_check(const std::string& path);  // a .pio opened or saved: pioasm's errors as problems
+    void pio_check_done();          // (Wake::kHdlLint: pioasm has ended)
+    const struct Svd* debug_svd_now();  // the board's SVD, if it has one (appdebug.cpp)
     void emb_stopped(bool stopped); // (a board's session stopped, or ended: the GPIO and clock tabs read again)
     bool emb_key(const SDL_KeyboardEvent& k);
     void perms_check();             // "Check the probe and serial port permissions"

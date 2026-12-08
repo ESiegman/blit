@@ -147,7 +147,7 @@ def test_cortex_m3(t):
     t.check(
         "Cortex-M3, UDF: a UsageFault, UNDEFINSTR, on the main stack; the report",
         run(t, "cm.c", go, *REPORT),
-        "UsageFault: UNDEFINSTR, undefined instruction; main stack (MSP); no FPU frame; stacked PC # in cm.c:32 ;; UsageFault: UNDEFINSTR, undefined instruction  (Cortex-M3 r0p1) | Fault status | CFSR        0x00010000 | UNDEFINSTR (UsageFault): undefined instruction | HFSR        0x00000000  none set | MMFAR       0x00000000  not valid (MMARVALID is clear) | BFAR        0x00000000  not valid (BFARVALID is clear) | AFSR        0x00000000  the implementation's own | Exception return | EXC_RETURN  0xfffffff9  thread mode, main stack (MSP), no FPU frame (8 words) | stacked at # (MSP at the exception's entry) | Stacked frame | R0          # | R1          # | R2          # | R3          # | R12         # | LR          #  main, cm.c:67 | PC          #  motor_step, cm.c:32 | xPSR        #  thread mode | SP before   #  the stack pointer before the exception",
+        "UsageFault: UNDEFINSTR, undefined instruction; main stack (MSP); no FPU frame; stacked PC # in cm.c:32 ;; UsageFault: UNDEFINSTR, undefined instruction  (Cortex-M3 r0p1) | Fault status | CFSR        0x00010000 | UNDEFINSTR (UsageFault): undefined instruction | HFSR        0x00000000  none set | MMFAR       0x00000000  not valid (MMARVALID is clear) | BFAR        0x00000000  not valid (BFARVALID is clear) | AFSR        0x00000000  the implementation's own | Exception return | EXC_RETURN  0xfffffff9  thread mode, main stack (MSP), no FPU frame (8 words) | stacked at # (MSP at the exception's entry) | Stacked frame | R0          # | R1          # | R2          # | R3          # | R12         # | LR          #  main, cm.c:81 | PC          #  motor_step, cm.c:32 | xPSR        #  thread mode | SP before   #  the stack pointer before the exception",
     )
     # (The Debug tab's section; "Show the fault report"; Enter on its stacked
     # PC: the faulting frame chosen, its source in front, its instruction in
@@ -170,7 +170,7 @@ def test_cortex_m3(t):
     t.check(
         "UDF in thread mode on the process stack",
         run(t, "cm.c", go, *REPORT),
-        "UsageFault: UNDEFINSTR, undefined instruction; thread stack (PSP); no FPU frame; stacked PC # in cm.c:32 ;; UsageFault: UNDEFINSTR, undefined instruction  (Cortex-M3 r0p1) | Fault status | CFSR        0x00010000 | UNDEFINSTR (UsageFault): undefined instruction | HFSR        0x00000000  none set | MMFAR       0x00000000  not valid (MMARVALID is clear) | BFAR        0x00000000  not valid (BFARVALID is clear) | AFSR        0x00000000  the implementation's own | Exception return | EXC_RETURN  0xfffffffd  thread mode, process stack (PSP), no FPU frame (8 words) | stacked at # (PSP) | Stacked frame | R0          # | R1          # | R2          # | R3          # | R12         # | LR          #  main, cm.c:67 | PC          #  motor_step, cm.c:32 | xPSR        #  thread mode | SP before   #  the stack pointer before the exception",
+        "UsageFault: UNDEFINSTR, undefined instruction; thread stack (PSP); no FPU frame; stacked PC # in cm.c:32 ;; UsageFault: UNDEFINSTR, undefined instruction  (Cortex-M3 r0p1) | Fault status | CFSR        0x00010000 | UNDEFINSTR (UsageFault): undefined instruction | HFSR        0x00000000  none set | MMFAR       0x00000000  not valid (MMARVALID is clear) | BFAR        0x00000000  not valid (BFARVALID is clear) | AFSR        0x00000000  the implementation's own | Exception return | EXC_RETURN  0xfffffffd  thread mode, process stack (PSP), no FPU frame (8 words) | stacked at # (PSP) | Stacked frame | R0          # | R1          # | R2          # | R3          # | R12         # | LR          #  main, cm.c:81 | PC          #  motor_step, cm.c:32 | xPSR        #  thread mode | SP before   #  the stack pointer before the exception",
     )
     fw(2, "cortex-m3", "boards/cm.ld")
     t.check("divide by zero (CCR.DIV_0_TRP): DIVBYZERO", run(t, "cm.c", go, *FAULT), "UsageFault: DIVBYZERO, divide by zero; main stack (MSP); no FPU frame; stacked PC # in cm.c:34")
@@ -178,7 +178,7 @@ def test_cortex_m3(t):
     t.check(
         "a load from an unmapped address: a precise BusFault, BFAR valid",
         run(t, "cm.c", go, *REPORT),
-        "BusFault: PRECISERR, precise data bus error at 0x5ff00000; main stack (MSP); no FPU frame; stacked PC # in cm.c:36 ;; BusFault: PRECISERR, precise data bus error at 0x5ff00000  (Cortex-M3 r0p1) | Fault status | CFSR        0x00008200 | PRECISERR (BusFault): precise data bus error: the stacked PC is the instruction that faulted | BFARVALID: BFAR holds the address that faulted | HFSR        0x00000000  none set | MMFAR       0x00000000  not valid (MMARVALID is clear) | BFAR        0x5ff00000  the address of the bus fault | AFSR        0x00000000  the implementation's own | Exception return | EXC_RETURN  0xfffffff9  thread mode, main stack (MSP), no FPU frame (8 words) | stacked at # (MSP at the exception's entry) | Stacked frame | R0          # | R1          # | R2          # | R3          # | R12         # | LR          #  main, cm.c:67 | PC          #  motor_step, cm.c:36 | xPSR        #  thread mode | SP before   #  the stack pointer before the exception",
+        "BusFault: PRECISERR, precise data bus error at 0x5ff00000; main stack (MSP); no FPU frame; stacked PC # in cm.c:36 ;; BusFault: PRECISERR, precise data bus error at 0x5ff00000  (Cortex-M3 r0p1) | Fault status | CFSR        0x00008200 | PRECISERR (BusFault): precise data bus error: the stacked PC is the instruction that faulted | BFARVALID: BFAR holds the address that faulted | HFSR        0x00000000  none set | MMFAR       0x00000000  not valid (MMARVALID is clear) | BFAR        0x5ff00000  the address of the bus fault | AFSR        0x00000000  the implementation's own | Exception return | EXC_RETURN  0xfffffff9  thread mode, main stack (MSP), no FPU frame (8 words) | stacked at # (MSP at the exception's entry) | Stacked frame | R0          # | R1          # | R2          # | R3          # | R12         # | LR          #  main, cm.c:81 | PC          #  motor_step, cm.c:36 | xPSR        #  thread mode | SP before   #  the stack pointer before the exception",
     )
     # (The report's tab laid out for its split: its long lines broken between
     # words, a register's under its words; laid out again, wider, when the
@@ -186,7 +186,7 @@ def test_cortex_m3(t):
     t.check(
         "the report's lines fit its split, and fit it again when it widens",
         run(t, "cm.c", go, "debugpick:fault;frame;lsptext;command:Show or hide the side panel;frame;lsptext;key:shift+F5;debugwait:idle"),
-        "BusFault: PRECISERR, precise data bus error at 0x5ff00000 /   (Cortex-M3 r0p1) /  / Fault status /   CFSR        0x00008200 /       PRECISERR (BusFault): precise data bus error: the stacked /         PC is the instruction that faulted /       BFARVALID: BFAR holds the address that faulted /   HFSR        0x00000000  none set /   MMFAR       0x00000000  not valid (MMARVALID is clear) /   BFAR        0x5ff00000  the address of the bus fault /   AFSR        0x00000000  the implementation's own /  / Exception return /   EXC_RETURN  0xfffffff9  thread mode, main stack (MSP), no FPU /                           frame (8 words) /   stacked at # (MSP at the exception's entry) /  / Stacked frame /   R0          # /   R1          # /   R2          # /   R3          # /   R12         # /   LR          #  main, cm.c:67 /   PC          #  motor_step, cm.c:36 /   xPSR        #  thread mode /   SP before   #  the stack pointer before the /                           exception ;; BusFault: PRECISERR, precise data bus error at 0x5ff00000  (Cortex-M3 r0p1) /  / Fault status /   CFSR        0x00008200 /       PRECISERR (BusFault): precise data bus error: the stacked PC is the instruction that /         faulted /       BFARVALID: BFAR holds the address that faulted /   HFSR        0x00000000  none set /   MMFAR       0x00000000  not valid (MMARVALID is clear) /   BFAR        0x5ff00000  the address of the bus fault /   AFSR        0x00000000  the implementation's own /  / Exception return /   EXC_RETURN  0xfffffff9  thread mode, main stack (MSP), no FPU frame (8 words) /   stacked at # (MSP at the exception's entry) /  / Stacked frame /   R0          # /   R1          # /   R2          # /   R3          # /   R12         # /   LR          #  main, cm.c:67 /   PC          #  motor_step, cm.c:36 /   xPSR        #  thread mode /   SP before   #  the stack pointer before the exception",
+        "BusFault: PRECISERR, precise data bus error at 0x5ff00000 /   (Cortex-M3 r0p1) /  / Fault status /   CFSR        0x00008200 /       PRECISERR (BusFault): precise data bus error: the stacked /         PC is the instruction that faulted /       BFARVALID: BFAR holds the address that faulted /   HFSR        0x00000000  none set /   MMFAR       0x00000000  not valid (MMARVALID is clear) /   BFAR        0x5ff00000  the address of the bus fault /   AFSR        0x00000000  the implementation's own /  / Exception return /   EXC_RETURN  0xfffffff9  thread mode, main stack (MSP), no FPU /                           frame (8 words) /   stacked at # (MSP at the exception's entry) /  / Stacked frame /   R0          # /   R1          # /   R2          # /   R3          # /   R12         # /   LR          #  main, cm.c:81 /   PC          #  motor_step, cm.c:36 /   xPSR        #  thread mode /   SP before   #  the stack pointer before the /                           exception ;; BusFault: PRECISERR, precise data bus error at 0x5ff00000  (Cortex-M3 r0p1) /  / Fault status /   CFSR        0x00008200 /       PRECISERR (BusFault): precise data bus error: the stacked PC is the instruction that /         faulted /       BFARVALID: BFAR holds the address that faulted /   HFSR        0x00000000  none set /   MMFAR       0x00000000  not valid (MMARVALID is clear) /   BFAR        0x5ff00000  the address of the bus fault /   AFSR        0x00000000  the implementation's own /  / Exception return /   EXC_RETURN  0xfffffff9  thread mode, main stack (MSP), no FPU frame (8 words) /   stacked at # (MSP at the exception's entry) /  / Stacked frame /   R0          # /   R1          # /   R2          # /   R3          # /   R12         # /   LR          #  main, cm.c:81 /   PC          #  motor_step, cm.c:36 /   xPSR        #  thread mode /   SP before   #  the stack pointer before the exception",
     )
     fw(4, "cortex-m3", "boards/cm.ld")
     t.check(
@@ -200,7 +200,7 @@ def test_cortex_m3(t):
     t.check(
         "UDF with the fault handlers off: a HardFault, forced from the UsageFault",
         run(t, "cm.c", go, *REPORT),
-        "HardFault, forced from UsageFault: UNDEFINSTR, undefined instruction; main stack (MSP); no FPU frame; stacked PC # in cm.c:32 ;; HardFault, forced from UsageFault: UNDEFINSTR, undefined instruction  (Cortex-M3 r0p1) | Fault status | CFSR        0x00010000 | UNDEFINSTR (UsageFault): undefined instruction | HFSR        0x40000000 | FORCED (HardFault): forced: a configurable fault escalated to HardFault (its handler disabled, or no higher in priority than what ran) | MMFAR       0x00000000  not valid (MMARVALID is clear) | BFAR        0x00000000  not valid (BFARVALID is clear) | AFSR        0x00000000  the implementation's own | Exception return | EXC_RETURN  0xfffffff9  thread mode, main stack (MSP), no FPU frame (8 words) | stacked at # (MSP at the exception's entry) | Stacked frame | R0          # | R1          # | R2          # | R3          # | R12         # | LR          #  main, cm.c:67 | PC          #  motor_step, cm.c:32 | xPSR        #  thread mode | SP before   #  the stack pointer before the exception",
+        "HardFault, forced from UsageFault: UNDEFINSTR, undefined instruction; main stack (MSP); no FPU frame; stacked PC # in cm.c:32 ;; HardFault, forced from UsageFault: UNDEFINSTR, undefined instruction  (Cortex-M3 r0p1) | Fault status | CFSR        0x00010000 | UNDEFINSTR (UsageFault): undefined instruction | HFSR        0x40000000 | FORCED (HardFault): forced: a configurable fault escalated to HardFault (its handler disabled, or no higher in priority than what ran) | MMFAR       0x00000000  not valid (MMARVALID is clear) | BFAR        0x00000000  not valid (BFARVALID is clear) | AFSR        0x00000000  the implementation's own | Exception return | EXC_RETURN  0xfffffff9  thread mode, main stack (MSP), no FPU frame (8 words) | stacked at # (MSP at the exception's entry) | Stacked frame | R0          # | R1          # | R2          # | R3          # | R12         # | LR          #  main, cm.c:81 | PC          #  motor_step, cm.c:32 | xPSR        #  thread mode | SP before   #  the stack pointer before the exception",
     )
 
 
@@ -211,7 +211,7 @@ def test_cortex_m4(t):
     t.check(
         "Cortex-M4 with its FPU on: the FP state stacked (26 words)",
         run(t, "cm.c", go, *REPORT),
-        "UsageFault: UNDEFINSTR, undefined instruction; main stack (MSP); FPU frame; stacked PC # in cm.c:32 ;; UsageFault: UNDEFINSTR, undefined instruction  (Cortex-M4 r0p0) | Fault status | CFSR        0x00010000 | UNDEFINSTR (UsageFault): undefined instruction | HFSR        0x00000000  none set | MMFAR       0x00000000  not valid (MMARVALID is clear) | BFAR        0x00000000  not valid (BFARVALID is clear) | AFSR        0x00000000  the implementation's own | Exception return | EXC_RETURN  0xffffffe9  thread mode, main stack (MSP), FPU frame (26 words) | stacked at # (MSP at the exception's entry) | Stacked frame | R0          # | R1          # | R2          # | R3          # | R12         # | LR          #  main, cm.c:67 | PC          #  motor_step, cm.c:32 | xPSR        #  thread mode | SP before   #  the stack pointer before the exception",
+        "UsageFault: UNDEFINSTR, undefined instruction; main stack (MSP); FPU frame; stacked PC # in cm.c:32 ;; UsageFault: UNDEFINSTR, undefined instruction  (Cortex-M4 r0p0) | Fault status | CFSR        0x00010000 | UNDEFINSTR (UsageFault): undefined instruction | HFSR        0x00000000  none set | MMFAR       0x00000000  not valid (MMARVALID is clear) | BFAR        0x00000000  not valid (BFARVALID is clear) | AFSR        0x00000000  the implementation's own | Exception return | EXC_RETURN  0xffffffe9  thread mode, main stack (MSP), FPU frame (26 words) | stacked at # (MSP at the exception's entry) | Stacked frame | R0          # | R1          # | R2          # | R3          # | R12         # | LR          #  main, cm.c:81 | PC          #  motor_step, cm.c:32 | xPSR        #  thread mode | SP before   #  the stack pointer before the exception",
     )
 
 
@@ -222,7 +222,7 @@ def test_cortex_m33(t):
     t.check(
         "Cortex-M33 (ARMv8-M, secure): EXC_RETURN's secure stack, SFSR read",
         run(t, "cm.c", go, *REPORT),
-        "UsageFault: UNDEFINSTR, undefined instruction; main stack (MSP); no FPU frame; stacked PC # in cm.c:32 ;; UsageFault: UNDEFINSTR, undefined instruction  (Cortex-M33 r0p3) | Fault status | CFSR        0x00010000 | UNDEFINSTR (UsageFault): undefined instruction | HFSR        0x00000000  none set | MMFAR       0x00000000  not valid (MMARVALID is clear) | BFAR        0x00000000  not valid (BFARVALID is clear) | AFSR        0x00000000  the implementation's own | SFSR        0x00000000  none set | SFAR        0x00000000  not valid (SFARVALID is clear) | Exception return | EXC_RETURN  0xfffffff9  thread mode, main stack (MSP), no FPU frame (8 words); secure stack, secure exception | stacked at # (MSP at the exception's entry) | Stacked frame | R0          # | R1          # | R2          # | R3          # | R12         # | LR          #  main, cm.c:67 | PC          #  motor_step, cm.c:32 | xPSR        #  thread mode | SP before   #  the stack pointer before the exception",
+        "UsageFault: UNDEFINSTR, undefined instruction; main stack (MSP); no FPU frame; stacked PC # in cm.c:32 ;; UsageFault: UNDEFINSTR, undefined instruction  (Cortex-M33 r0p3) | Fault status | CFSR        0x00010000 | UNDEFINSTR (UsageFault): undefined instruction | HFSR        0x00000000  none set | MMFAR       0x00000000  not valid (MMARVALID is clear) | BFAR        0x00000000  not valid (BFARVALID is clear) | AFSR        0x00000000  the implementation's own | SFSR        0x00000000  none set | SFAR        0x00000000  not valid (SFARVALID is clear) | Exception return | EXC_RETURN  0xfffffff9  thread mode, main stack (MSP), no FPU frame (8 words); secure stack, secure exception | stacked at # (MSP at the exception's entry) | Stacked frame | R0          # | R1          # | R2          # | R3          # | R12         # | LR          #  main, cm.c:81 | PC          #  motor_step, cm.c:32 | xPSR        #  thread mode | SP before   #  the stack pointer before the exception",
     )
 
 
@@ -233,7 +233,7 @@ def test_cortex_m0(t):
     t.check(
         "Cortex-M0: a HardFault, no fault status registers, the stacked frame",
         run(t, "cm.c", go, *REPORT),
-        "HardFault (Cortex-M0: no fault status registers); main stack (MSP); no FPU frame; stacked PC # in cm.c:32 ;; HardFault  (Cortex-M0 r0p0: no fault status registers) | Fault status | ARMv6-M and v8-M Baseline have no CFSR, HFSR or fault address registers: every fault is a HardFault, and the stacked frame is all there is. | Exception return | EXC_RETURN  0xfffffff9  thread mode, main stack (MSP), no FPU frame (8 words) | stacked at # (MSP at the exception's entry) | Stacked frame | R0          # | R1          # | R2          # | R3          # | R12         # | LR          #  main, cm.c:67 | PC          #  motor_step, cm.c:32 | xPSR        #  thread mode | SP before   #  the stack pointer before the exception",
+        "HardFault (Cortex-M0: no fault status registers); main stack (MSP); no FPU frame; stacked PC # in cm.c:32 ;; HardFault  (Cortex-M0 r0p0: no fault status registers) | Fault status | ARMv6-M and v8-M Baseline have no CFSR, HFSR or fault address registers: every fault is a HardFault, and the stacked frame is all there is. | Exception return | EXC_RETURN  0xfffffff9  thread mode, main stack (MSP), no FPU frame (8 words) | stacked at # (MSP at the exception's entry) | Stacked frame | R0          # | R1          # | R2          # | R3          # | R12         # | LR          #  main, cm.c:81 | PC          #  motor_step, cm.c:32 | xPSR        #  thread mode | SP before   #  the stack pointer before the exception",
     )
 
 
@@ -405,6 +405,96 @@ def test_peripherals_written(t):
     t.check("h again: decimal", "    SR  0x20200004  = 32  Status register|        MODE [5:4] = 2|" in part(8) and "decimal" in part(8), True)
     t.check("p: MPU pinned to the top", part(9).startswith("RAM_TEST \u00b7 6 peripherals|\u25b8 \u2022 MPU  0xe000ed90  Memory Protection Unit (the core's; RNR chooses the region RBAR and the rest show)|\u25be GPIOA"), True)
     t.check("NVIC's priorities named from the SVD's interrupts, 3 bits each (its address hidden as run() hides R0's)", "    IPR0  #  = 0x00000000  Interrupt Priority Register: each line's priority (0 the most urgent)|        GPIOA_IRQ [31:29] = 0x0" in part(10), True)
+
+
+PIO_SOURCE = """; WS2812 LEDs (pico-examples)
+.program ws2812
+.side_set 1
+
+.define public T1 3
+.define public T2 3
+.define public T3 4
+
+.wrap_target
+bitloop:
+    out x, 1       side 0 [T3 - 1] ; Side-set still takes place when instruction stalls
+    jmp !x do_zero side 1 [T1 - 1] ; Branch on the bit we shifted out. Positive pulse
+do_one:
+    jmp  bitloop   side 1 [T2 - 1] ; Continue driving high, for a long pulse
+do_zero:
+    nop            side 0 [T2 - 1] ; Or drive low, for a short pulse
+.wrap
+"""
+
+PIO_HEADER = """// This file is autogenerated by pioasm; do not edit! //
+#pragma once
+
+#define ws2812_wrap_target 0
+#define ws2812_wrap 3
+#define ws2812_pio_version 0
+
+static const uint16_t ws2812_program_instructions[] = {
+            //     .wrap_target
+    0x6221, //  0: out    x, 1            side 0 [2]
+    0x1123, //  1: jmp    !x, 3           side 1 [1]
+    0x1400, //  2: jmp    0               side 1 [4]
+    0xa442, //  3: nop                    side 0 [4]
+            //     .wrap
+};
+
+#if !PICO_NO_HARDWARE
+static const struct pio_program ws2812_program = {
+    .instructions = ws2812_program_instructions,
+    .length = 4,
+    .origin = -1,
+};
+#endif
+"""
+
+
+def test_pio(t):
+    # The PIO tab: a block's state machines read at a stop (cm.c built with
+    # PIO_FAKE writes PIO0's registers into RAM, where tests/faults/pio.svd
+    # puts it, as an RP2040's would be left running ws2812 loaded at 8):
+    # SM0's instruction disassembled with its side-set and delay, its
+    # FIFOs, divider, wrap and autopush/autopull, FDEBUG's stall; the
+    # program found from pioasm's header in the build folder (its jmp moved
+    # by where it was loaded) and its line in the .pio; the other machines
+    # as reset leaves them. Enter goes to that line.
+    gdb, fw = arm(t)
+    fw(1, "cortex-m3", "boards/cm.ld", ["-DPIO_FAKE"])
+    shutil.copy(os.path.join(t.here, "faults/pio.svd"), t.path("fw"))
+    t.write("fw/.blit/run.json", '{ "configurations": [ { "name": "fw", "program": "fw.elf", "board": { "chip": "mps2-an385", "svd": "pio.svd", "debug": { "preset": "qemu", "gdb": "%s" } } } ] }\n' % gdb)
+    t.write("fw/ws2812.pio", PIO_SOURCE)
+    t.write("fw/build/ws2812.pio.h", PIO_HEADER)
+    got = run(t, "cm.c", "break:80;command:Show the PIO state machines;frame;embdump:pio;key:F5;debugwait:stopped;key:F5;embwait:pio=running;"
+              "command:Show the PIO state machines;embwait:pio=running;frame;embdump:pio;key:Down;key:Down;key:Down;key:Return;frame;statusdump;key:shift+F5;debugwait:idle")
+    parts = got.split(" ;; ")
+    part = lambda i: parts[i] if len(parts) > i else ""
+    t.check("no board stopped: said", part(0), "emb: No board is stopped: the PIO's state machines are read at each stop (F5 starts a session)")
+    t.check("read at the stop", part(1),
+            "emb: PIO state machines at the last stop \u00b7 1 program known|Enter goes to a machine's instruction in its .pio \u00b7 r reads again|"
+            "PIO0  0x20300000  IRQ flags 0x05|"
+            "  SM0  running  pc  9  jmp !x, 11 side 1 [1]  \u00b7 ws2812 +1 (ws2812.pio:12)|"
+            "        TX 3/4  RX 0/4  clock \u00f7 15.5  wrap 8..11  autopush 32  autopull 24|"
+            "        since last cleared (FDEBUG):  pulled from an empty TX FIFO|"
+            "  SM1  off      pc  0  jmp 0|  SM2  off      pc  0  jmp 0|  SM3  off      pc  0  jmp 0")
+    t.check("Enter: the .pio at SM0's instruction", part(2).startswith("NORMAL ws2812.pio | Ln 12,") or part(2).startswith("ws2812.pio | Ln 12,"), True)
+
+
+def test_pioasm_check(t):
+    # A .pio checked by pioasm as it is opened (a stand-in pioasm on the
+    # PATH, printing an error as bison's location writes it): the error
+    # under "PIO (pioasm)" in the Problems tab, at its line and column.
+    p = setup(t)
+    t.write("fw/blink.pio", ".program blink\n    set pins, 1\n    blorp pins, 0\n")
+    t.write("bin/pioasm", "#!/bin/sh\n# pioasm -o c-sdk FILE OUT\necho \"$3:3.5-9: syntax error, unexpected identifier\" >&2\nexit 1\n", 0o755)
+    b = t.blit(p + "/blink.pio", size="1200x800", cwd=p, env={"PATH": t.path("bin") + ":" + os.environ.get("PATH", "")})
+    try:
+        got = said(b, "workdir:" + p + ";problemswait:PIO (pioasm);scandump")
+    finally:
+        b.close()
+    t.check("pioasm's error a problem", "E blink.pio:3:5 syntax error, unexpected identifier" in " ".join(got), True)
 
 
 def test_the_core_without_an_svd(t):

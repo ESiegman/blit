@@ -240,6 +240,14 @@ std::vector<BuildTask> detect_builds(const std::string& root, const std::vector<
 // looked for on the folder's machine (once there, then kept).
 bool find_esp_idf(const std::string& root, const std::vector<FsEntry>& files, std::vector<BuildTask>& out);
 bool find_platformio(const std::string& root, const std::vector<FsEntry>& files, std::vector<BuildTask>& out);
+// An Arduino sketch's (a folder with its own NAME.ino: arduino-cli's) and a
+// MicroPython board's files (main.py or boot.py that use machine, or a
+// MicroPico or Pymakr project: mpremote's).
+bool find_arduino(const std::string& root, const std::vector<FsEntry>& files, std::vector<BuildTask>& out);
+bool find_micropython(const std::string& root, const std::vector<FsEntry>& files, std::vector<BuildTask>& out);
+// An Arduino board's FQBN as blit's board's chip: "esp32s3", "rp2040",
+// "rp2350", "stm32" ("" for one it does not know).
+std::string arduino_chip(std::string_view fqbn);
 // Why ESP-IDF cannot be used on the machine of `where` (a folder, here or
 // "ssh://host/..."): "ESP-IDF is not installed on lab (not in IDF_PATH, ~/esp
 // or ~/.espressif)"; "" where it is. (A worker's call, kept as find_esp_idf's.)

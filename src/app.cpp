@@ -2380,8 +2380,9 @@ void App::handle_event(const SDL_Event& e) {
                 hdl_far_done();
                 break;
             }
-            if (e.user.code == static_cast<Sint32>(Wake::kHdlLint)) {  // a Verilog source's lint run has ended
+            if (e.user.code == static_cast<Sint32>(Wake::kHdlLint)) {  // a Verilog source's lint run, or pioasm's check of a .pio, has ended
                 hdl_lint_done();
+                pio_check_done();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kImage)) {  // a firmware image read, two compared, the flash read back
@@ -2710,6 +2711,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (stack_key(k)) return;          // the stack depth (appstack.cpp)
         if (rtos_key(k)) return;           // the RTOS's kernel objects (apprtos.cpp)
         if (emb_key(k)) return;            // the GPIO and clock tree tabs (appemb.cpp)
+        if (pio_key(k)) return;            // the PIO tab (apppio.cpp)
         if (board_table_key(k)) return;    // a board's option bytes or eFuses (appactions.cpp)
         if (fwimage_key(k)) return;        // a firmware image's (appfwimage.cpp)
     }

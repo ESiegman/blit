@@ -364,6 +364,65 @@ def test_platformio(t):
     t.check("pio run, from ~/.platformio/penv/bin (or the stand-in on the PATH)", run(t, f, "buildrun:Build (pico);buildwait;builddump:text"), "|pio run -e pico|[done in T]")
 
 
+def test_arduino(t):
+    """An Arduino sketch (blinky/blinky.ino): arduino-cli's tasks, its board
+    from sketch.yaml (default_fqbn, default_port and the port's baud rate),
+    an ESP32-S3's upload arduino-cli's own through that port and its core's
+    install with Espressif's index; a Pico's profile uploaded by blit's
+    picotool; a sketch naming no board offered the boards to attach; and
+    arduino-cli from ~/bin when it is not on the PATH, else said missing."""
+    setup(t)
+    t.write("bin/arduino-cli", '#!/bin/sh\necho "arduino-cli $*"\n', 0o755)
+    t.write("blinky/blinky.ino", "void setup() { pinMode(LED_BUILTIN, OUTPUT); }\nvoid loop() { digitalWrite(LED_BUILTIN, millis() / 500 % 2); }\n")
+    t.write("blinky/sketch.yaml", "default_fqbn: esp32:esp32:esp32s3\ndefault_port: /dev/ttyACM3\ndefault_port_config:\n  baudrate: 921600\n")
+    f = t.path("blinky")
+    t.check("the sketch's tasks, Build the Run button's", run(t, f, "builddump"),
+            "Arduino: >Build Upload Monitor Compile database Install the core Clean")
+    t.check("rows: the board's FQBN and port, its baud rate, Espressif's index for its core", run(t, f, "buildpanel;builddump:rows"),
+            "Build: arduino-cli compile --build-path build --fqbn esp32:esp32:esp32s3 . | Upload: flash \u00b7 arduino-cli upload --input-dir build --fqbn esp32:esp32:esp32s3 -p /dev/ttyACM3 . | "
+            "Monitor: /dev/ttyACM3 at 921600 baud | Compile database: arduino-cli compile --only-compilation-database --build-path build --fqbn esp32:esp32:esp32s3 . | "
+            "Install the core: arduino-cli core update-index --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json && arduino-cli core install esp32:esp32 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json | Clean: rm -rf build")
+    t.check("arduino-cli run", run(t, f, "buildrun:Build;buildwait;builddump:text"), "|arduino-cli compile --build-path build --fqbn esp32:esp32:esp32s3 .|[done in T]")
+    # Profiles: the default first, a Pico's upload blit's own picotool.
+    t.write("blinky/sketch.yaml", "default_profile: pico\nprofiles:\n  s3:\n    fqbn: esp32:esp32:esp32s3\n  pico:\n    fqbn: rp2040:rp2040:rpipico\n    port: /dev/ttyACM0\n")
+    got = run(t, f, "buildpanel;builddump:rows")
+    t.check("profiles: the default's first, built with --profile; a Pico's upload picotool's", got.startswith(
+            "Build (pico): arduino-cli compile --build-path build --profile pico . | Upload (pico): flash \u00b7 picotool build/blinky.ino.elf | Monitor (pico): /dev/ttyACM0 at 115200 baud"), True)
+    # No board: one to choose.
+    os.remove(t.path("blinky/sketch.yaml"))
+    t.check("no board named: Choose the board", run(t, f, "builddump"), "Arduino: >Build Upload Monitor Compile database Choose the board Clean")
+    # arduino-cli in ~/bin, not on the PATH; then nowhere.
+    os.makedirs(t.path("home/bin"), exist_ok=True)
+    os.rename(t.path("bin/arduino-cli"), t.path("home/bin/arduino-cli"))
+    real = shutil.which("arduino-cli", path=t.real_path)
+    if real:
+        print("SKIP: arduino-cli's cases of ~/bin and of none need no arduino-cli on the PATH (%s is)" % real)
+        return
+    t.check("from ~/bin", run(t, f, "buildrun:Build;buildwait;builddump:text"), "|arduino-cli compile --build-path build .|[done in T]")
+    os.remove(t.path("home/bin/arduino-cli"))
+    t.check("none: said on running", run(t, f, "buildrun:Build;buildwait;builddump:text", lines=2), "blit: arduino-cli is not installed on %s (not on the PATH, nor in ~/bin or ~/.local/bin) ~ no output" % t.machine)
+
+
+def test_micropython(t):
+    """A MicroPython board's files (main.py importing machine, lib/):
+    mpremote's tasks (main.py run, the file in front run, the files copied
+    with lib/, listed, the board reset) and the REPL in a serial tab; a
+    folder of Python that uses no board's modules is not one."""
+    setup(t)
+    t.write("bin/mpremote", '#!/bin/sh\necho "mpremote $*"\n', 0o755)
+    t.write("mp/main.py", "import machine\nled = machine.Pin(25, machine.Pin.OUT)\nled.toggle()\n")
+    t.write("mp/sensors.py", "def read():\n    return 21.5\n")
+    t.write("mp/lib/ssd1306.py", "# driver\n")
+    f = t.path("mp")
+    t.check("tasks, main.py's run the Run button's", [l for l in run(t, f, "builddump").split(" | ") if l.startswith("MicroPython")][0],
+            "MicroPython: >Run main.py on the board Run the file on the board Copy to the board Files on the board Reset the board REPL")
+    got = run(t, f, "buildpanel;builddump:rows")
+    t.check("rows: the folder's .py files and lib/ copied", "Copy to the board: mpremote cp -r lib main.py sensors.py : | Files on the board: mpremote fs ls : | Reset the board: mpremote reset | REPL: serial port at 115200 baud" in got, True)
+    t.check("the file in front run on the board", run(t, f, "open:%s/sensors.py;buildrun:Run the file on the board;buildwait;builddump:text" % f), "|mpremote run %s/sensors.py|[done in T]" % f.replace(t.dir, "~"))
+    t.write("py/main.py", "print('hello')\n")
+    t.check("plain Python: not a board's", "MicroPython" in run(t, t.path("py"), "builddump"), False)
+
+
 class Board:
     """The Pico, plugged in (a stand-in, tests/fake-serial.py): its USB
     device in a stand-in sysfs (vendor and product as given), its port
