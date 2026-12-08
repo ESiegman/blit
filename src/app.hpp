@@ -3500,6 +3500,7 @@ private:
     int event_window(const SDL_Event& e) const;  // the window an event is for (0 the first), -1 none
     bool window_event(const SDL_Event& e);       // another window's own (closed, focused): handled
     void window_new();          // the tab in front, moved to a window of its own
+    void window_tear(u64 pane, u64 doc, bool group, bool placed, int x, int y);  // a tab (or all a split's) to a window of its own, or let go over another window: into it
     void window_tab_home();     // the tab in front, moved to the first window
     void window_close(u32 id);  // its tabs to the first window, and it goes
     void windows_fold();        // every window's tabs to the first, and they go (the scope on ended first)
@@ -3514,7 +3515,13 @@ private:
     u32 next_window_ = 1;
     u32 drive_window_ = 0;   // (the tests': the window a script's events and frames are for)
     std::vector<u32> windows_closing_;  // (to close once no event is being handled)
-    std::vector<int> windows_later_;    // (moves asked for from a key, made once it has been taken: 0 new window, 1 home)
+    struct WindowAsk {
+        u64 pane = 0, doc = 0;
+        bool group = false, placed = false;
+        int x = 0, y = 0;
+        bool home = false;  // (the tab in front to the first window)
+    };
+    std::vector<WindowAsk> windows_later_;  // (moves asked for from a key or a click, made once it has been taken)
     bool chrome_here() const { return win_on_ == 0; }  // the side panel, toolbar, strips, status bar, command line: the first window's
     void place_node(SplitNode& n, int x0, int y0, int x1, int y1);
     void for_each_pane(std::function_ref<void()> fn);  // runs fn with each pane as the focused one in turn

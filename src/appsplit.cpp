@@ -97,6 +97,7 @@ struct App::Drag {
     Edge edge = kEdgeNone;
     bool on_bar = false;
     size_t bar_index = 0;
+    bool outside = false;  // a tab or a group carried out of the window: let go, it gets a window of its own
     // What is carried along under the mouse.
     TextBox ghost;
     std::string label;
@@ -652,6 +653,18 @@ bool App::splits_mouse_motion(const SDL_MouseMotionEvent& m) {
         if (std::hypot(m.x - d.press_x, m.y - d.press_y) < 5) return false;
         d.moving = true;
     }
+    // Out of the window altogether: a tab or a group let go there gets a
+    // window of its own, or goes into another of blit's windows there
+    // (appwindows.cpp). (The window keeps the mouse while its button is
+    // down, so it hears where it goes.)
+    d.outside = (d.kind == kDragTab || d.kind == kDragGroup) && (px < 0 || py < 0 || px >= px_w_ || py >= px_h_);
+    if (d.outside) {
+        d.away = true;
+        d.over = 0;
+        for (const std::unique_ptr<Pane>& p : panes_) p->bar->drop = -1;
+        dirty_ = true;
+        return true;
+    }
     // Still where it was picked up? A tab inside its own bar is being put
     // in order there (see tabs_mouse_motion); a file over the side panel is
     // going nowhere yet.
@@ -734,7 +747,15 @@ bool App::splits_mouse_up(const SDL_MouseButtonEvent& b) {
         d.over = 0;
         return true;
     }
-    if (d.kind != kDragDivider && d.moving && d.away && d.over) drag_drop();
+    const int bx = static_cast<int>(b.x * density_), by = static_cast<int>(b.y * density_);
+    if ((d.kind == kDragTab || d.kind == kDragGroup) && d.moving && (d.outside || bx < 0 || by < 0 || bx >= px_w_ || by >= px_h_)) {
+        float gx = b.x, gy = b.y;  // (where on the screen it was let go)
+        if (win_) SDL_GetGlobalMouseState(&gx, &gy);
+        window_tear(d.pane, d.doc, d.kind == kDragGroup, true, static_cast<int>(std::lround(gx)), static_cast<int>(std::lround(gy)));
+    } else if (d.kind != kDragDivider && d.moving && d.away && d.over) {
+        drag_drop();
+    }
+    d.outside = false;
     d.kind = kDragNone;
     d.moving = d.away = false;
     d.over = 0;
@@ -749,7 +770,7 @@ void App::drag_cancel() {
     Drag& d = *drag_;
     if (d.kind != kDragNone) {
         d.kind = kDragNone;
-        d.moving = d.away = false;
+        d.moving = d.away = d.outside = false;
         d.over = 0;
         for (const std::unique_ptr<Pane>& p : panes_) p->bar->drop = -1;
     }

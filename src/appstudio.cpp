@@ -44,6 +44,7 @@ namespace {
 enum Hit : u16 {
     kHNone, kHProject, kHBranch, kHActivity, kHTask, kHTarget, kHBuild, kHRun, kHDebug, kHFlash, kHStop, kHSearch, kHPanel,
     kHBottom, kHSettings, kHStrip, kHHeadNew, kHHeadRefresh, kHHeadHide, kHMenuRow, kHMenuFoot, kHMenuBack, kHDockHide, kHDockNew, kHStripMore,
+    kHNewWindow,  // the tab in front to a window of its own (appwindows.cpp)
     kHScriptStrip, kHScriptAct, kHScriptButton  // a plugin's panel's button on a strip (arg: left i, or kRightPanels + i), its header's buttons, its toolbar button
 };
 constexpr int kRightPanels = 1000;  // (kHScriptStrip's arg for the right strip's: from here)
@@ -608,6 +609,7 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
     button(UiIcon::kGear, kHSettings, c.muted, false, true, "Settings  " + command_keys("Settings"));
     button(UiIcon::kPanelBottom, kHBottom, c.muted, dock_pane() != nullptr, true, "Show or hide the bottom panel  " + command_keys("Show or hide the terminal"));
     button(UiIcon::kSidebar, kHPanel, c.muted, panel_px() > 0, true, "Show or hide the side panel  " + command_keys("Show or hide the side panel"));
+    button(UiIcon::kMonitor, kHNewWindow, c.muted, false, pane_ && pane_->doc, "Move the tab to a new window (or drag it out of the window)");
     // The plugins' buttons (blit.toolbar): an icon of blit's, or a glyph, or words; lit, or not to be clicked, as they say.
     {
         const std::vector<ScriptButton> own = script_buttons();
@@ -1254,6 +1256,7 @@ bool App::studio_mouse_down(const SDL_MouseButtonEvent& b) {
         case kHPanel: panel_toggle(); break;
         case kHBottom: command_by_title("Show or hide the terminal"); break;
         case kHSettings: settings_open(); break;
+        case kHNewWindow: window_new(); break;
         case kHStrip: studio_tool(arg); break;
         case kHStripMore: {
             s.rows.clear();
