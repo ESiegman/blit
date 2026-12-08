@@ -260,7 +260,7 @@ jobs:
           draft=
           if [ -f packaging/release-key.pub ]; then
             draft=--draft
-            printf '\nSigned with minisign: each file has its .minisig beside it, by the key in packaging/release-key.pub.\n' >> notes.md
+            printf '\nSigned with minisign 2.0 (SLH-DSA, post-quantum): each file has its .minisig2 beside it, by the key in packaging/release-key.pub (minisign -V -p release-key.pub -m FILE checks one).\n' >> notes.md
           fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             [ -n "$draft" ] && gh release edit "$TAG" --draft=true

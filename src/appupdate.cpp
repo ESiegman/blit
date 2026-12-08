@@ -2,7 +2,8 @@
 // hourly, once a day at most, with updates.check; or with "Check for
 // updates"), and, if it is newer than this blit, fetched, its SHA-256
 // checked against the .sha256 published beside it, its minisign signature
-// (.minisig, beside it too) checked against the release key built into
+// (.minisig2, minisign 2.0's SLH-DSA, or .minisig, its Ed25519: beside it
+// too) checked against the release key built into
 // this blit (sign.hpp; a build without one, as a build from the sources
 // is, goes by the SHA-256 alone), and put in place of this
 // one: blit.app in its folder (the new one unpacked beside it, then the two
@@ -266,13 +267,19 @@ void App::update_check(bool asked) {
                    const std::string& where = t.path;
                    if (where.empty()) return notify("blit " + version + " is out (this one is " + running() + ")");
                    const std::string want = asset_for(where, version);
-                   std::string url, sum, sig;
+                   std::string url, sum, sig, sig_other;
+                   // (The signature of the built-in key's kind, .minisig2 or .minisig; the other name if that is all there is.)
+                   SignKey key;
+                   std::string why;
+                   const std::string suffix = sign_key_read(release_key(), &key, &why) ? sign_suffix(key) : ".minisig2";
                    for (const json::Value a : doc.root()["assets"]) {
                        const std::string name(a["name"].str());
                        if (name == want) url = std::string(a["browser_download_url"].str());
                        if (name == want + ".sha256") sum = std::string(a["browser_download_url"].str());
-                       if (name == want + ".minisig") sig = std::string(a["browser_download_url"].str());
+                       if (name == want + suffix) sig = std::string(a["browser_download_url"].str());
+                       else if (name == want + ".minisig" || name == want + ".minisig2") sig_other = std::string(a["browser_download_url"].str());
                    }
+                   if (sig.empty()) sig = sig_other;
                    if (url.empty() || sum.empty()) return notify("blit " + version + " is out, with no " + want + " (and its .sha256) to install", 1);
                    // (A blit with the release key takes only a signed release: one
                    // without a signature is not even fetched.)
@@ -300,11 +307,14 @@ void App::update_fetch(const std::string& version, const std::string& where, con
     const std::string dir = grammar_dir() + "/update";
     SDL_CreateDirectory(dir.c_str());
     const std::string file = dir + "/" + url.substr(url.find_last_of('/') + 1);
-    SDL_RemovePath((file + ".minisig").c_str());  // (an earlier fetch's is never taken for this one's)
+    // (An earlier fetch's signature is never taken for this one's; this one's keeps its name's suffix.)
+    SDL_RemovePath((file + ".minisig").c_str());
+    SDL_RemovePath((file + ".minisig2").c_str());
+    const std::string sig_file = file + (sig.ends_with(".minisig2") ? ".minisig2" : ".minisig");
     update_busy_ = true;
     notify("Fetching blit " + version + "\xE2\x80\xA6");
     std::vector<std::string> argv = {"curl", "-fsSL", "--proto", "=https,file", "--max-time", "600", "-o", file, url, "-o", file + ".sha256", sum};
-    if (!sig.empty()) argv.insert(argv.end(), {"-o", file + ".minisig", sig});
+    if (!sig.empty()) argv.insert(argv.end(), {"-o", sig_file, sig});
     script_run(std::move(argv), dir,
                [this, version, where, file](int code, const std::string& out, const std::string& err) {
                    if (code != 0) {
