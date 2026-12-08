@@ -44,7 +44,7 @@ std::string_view base_name(std::string_view path) {
 
 }  // namespace
 
-void Profile::add(std::span<const Frame> frames, u64 w, u64 thread, std::string_view thread_name, double time) {
+void Profile::add(std::span<const Frame> frames, u64 w, u64 thread, std::string_view thread_name, double time, int cpu) {
     if (nodes.empty()) {
         nodes.push_back({});
         funcs.push_back({std::string(base_name(program)), program, {}, 0, 0, 0, true});  // [0]: the program, all of it
@@ -72,6 +72,7 @@ void Profile::add(std::span<const Frame> frames, u64 w, u64 thread, std::string_
     nodes[t.root].total += w;
     const u32 thread_leaf = add_path(t.root, frames, w, false);
     if (time >= 0) timeline.push_back({time, leaf, thread_leaf, thread, w});
+    if (cpu >= 0) cpus[thread][static_cast<u32>(cpu)] += w;
 }
 
 // A sample's frames into the tree under `root` (counts: and into the
@@ -167,7 +168,7 @@ Profile invert_profile(const Profile& p) {
     q.program = p.program, q.args = p.args, q.backend = p.backend, q.host = p.host, q.when = p.when;
     q.weight = p.weight, q.samples = p.samples, q.seconds = p.seconds, q.threads = p.threads;
     q.unit = p.unit, q.kind = p.kind, q.funcs = p.funcs, q.lines = p.lines, q.output = p.output, q.note = p.note;
-    q.insns = p.insns, q.insn_base = p.insn_base;
+    q.insns = p.insns, q.insn_base = p.insn_base, q.cpus = p.cpus;
     if (p.nodes.empty()) return q;
     q.nodes.push_back({p.nodes[0].func, 0, p.nodes[0].total, 0, {}});
     std::vector<bool> is_root(p.nodes.size(), false);
@@ -369,6 +370,14 @@ std::string Profile::to_json() const {
         o += "]";
     }
     o += "}";
+    o += ",\"cpus\":{";
+    for (bool one = true; const auto& [t, by] : cpus) {
+        o += std::format("{}\"{}\":[", one ? "" : ",", t);
+        one = false;
+        for (bool o1 = true; const auto& [c, w] : by) o += std::format("{}[{},{}]", o1 ? "" : ",", c, w), o1 = false;
+        o += "]";
+    }
+    o += "}";
     o += ",\"lines\":{";
     bool first = true;
     for (const auto& [file, by_line] : lines) {
@@ -426,6 +435,10 @@ bool Profile::from_json(std::string_view text, Profile* out, std::string* err) {
     for (json::Value h : r["heap"]) p.heap.push_back({h.at(0).number(), static_cast<u64>(h.at(1).integer())});
     p.heap_unit = r["heap_unit"].str();
     p.insn_base = r["insn_base"].str();
+    for (json::Value t : r["cpus"]) {
+        const u64 tid = std::strtoull(std::string(t.key()).c_str(), nullptr, 10);
+        for (json::Value c : t) p.cpus[tid][static_cast<u32>(c.at(0).integer())] += static_cast<u64>(c.at(1).integer());
+    }
     for (json::Value f : r["insns"]) {
         const u32 fid = static_cast<u32>(std::strtoul(std::string(f.key()).c_str(), nullptr, 10));
         for (json::Value a : f) p.insns[fid][static_cast<u64>(a.at(0).number())] = static_cast<u64>(a.at(1).integer());
@@ -491,6 +504,7 @@ bool parse_perf_script(std::string_view text, const std::string& prefix, Profile
     std::vector<F> frames;
     std::deque<std::string> files;  // (prefixed paths, which the sample's frames point into: a deque does not move them)
     u64 period = 0, tid = 0;
+    int cpu = -1;           // (the CPU it was taken on: "[003]", where perf recorded it)
     double when = -1;       // (the sample's time)
     std::string_view comm;  // (the sample's thread's name)
     bool in_sample = false, any_line = false;
@@ -511,7 +525,7 @@ bool parse_perf_script(std::string_view text, const std::string& prefix, Profile
             }
         pf.clear();
         for (const F& f : frames) pf.push_back({f.name, f.module, f.file, f.line, f.addr});
-        out->add(pf, period * scale, tid, comm, when);
+        out->add(pf, period * scale, tid, comm, when, cpu);
         frames.clear();
         files.clear();
     };
@@ -529,6 +543,7 @@ bool parse_perf_script(std::string_view text, const std::string& prefix, Profile
             in_sample = true;
             period = 1;
             tid = 0;
+            cpu = -1;
             when = -1;
             comm = {};
             std::string_view s = trim(line);
@@ -547,6 +562,14 @@ bool parse_perf_script(std::string_view text, const std::string& prefix, Profile
                 if (first < 0) first = t;
                 last = std::max(last, t);
                 s = t0 == std::string_view::npos ? std::string_view{} : trim(s.substr(0, t0));
+                if (s.ends_with(']')) {  // (the CPU: "[003]")
+                    const size_t ob = s.find_last_of('[');
+                    if (ob != std::string_view::npos && (ob == 0 || s[ob - 1] == ' ' || s[ob - 1] == '\t')) {
+                        u32 c = 0;
+                        if (std::from_chars(s.data() + ob + 1, s.data() + s.size() - 1, c).ec == std::errc()) cpu = static_cast<int>(c);
+                        s = trim(s.substr(0, ob));
+                    }
+                }
                 const size_t t1 = s.find_last_of(" \t");  // the thread, and its name before it
                 const std::string_view tt = s.substr(t1 == std::string_view::npos ? 0 : t1 + 1);
                 if (std::from_chars(tt.data(), tt.data() + tt.size(), tid).ec == std::errc() && std::ranges::find(tids, tid) == tids.end()) tids.push_back(tid);
@@ -2160,7 +2183,7 @@ struct ProfileJob::Impl {
             // all that a user may record at kernel.perf_event_paranoid 2.
             if (req.kind == ProfileRequest::kMemory) argv = {"perf", "record", "-e", "page-faults", "-c", "1", "--all-user", "-g", "--user-callchains", "-o", dir + "/perf.data"};
             else if (req.kind == ProfileRequest::kWaiting) argv = {"perf", "record", "-e", "context-switches", "-c", "1", "--switch-events", "-g", "--user-callchains", "-o", dir + "/perf.data"};
-            else argv = {"perf", "record", "-F", freq, "--all-user", "-g", "--user-callchains", "-o", dir + "/perf.data"};
+            else argv = {"perf", "record", "-F", freq, "--all-user", "--sample-cpu", "-g", "--user-callchains", "-o", dir + "/perf.data"};
             if (req.dwarf) argv.insert(std::ranges::find(argv, std::string("-g")), {"--call-graph", "dwarf"});
 
         } else {
@@ -2249,7 +2272,8 @@ struct ProfileJob::Impl {
         u64 page = 4096;  // (perf's page faults: a page's bytes each, as the machine has them)
         bool huge = false;  // (another machine's program had transparent huge pages: a fault of one counted as a page)
         if (tool == "perf") {
-            read = {"perf", "script", "-i", dir + "/perf.data", "-F", "comm,tid,time,period,ip,sym,symoff,dso,srcline", "--full-source-path"};
+            // (Time: where each thread ran too, the CPU each sample was on.)
+            read = {"perf", "script", "-i", dir + "/perf.data", "-F", req.kind == ProfileRequest::kTime ? "comm,tid,cpu,time,period,ip,sym,symoff,dso,srcline" : "comm,tid,time,period,ip,sym,symoff,dso,srcline", "--full-source-path"};
             if (req.kind == ProfileRequest::kWaiting) read.push_back("--show-switch-events");
             if (req.kind == ProfileRequest::kMemory) {
                 Run pg;
@@ -2505,6 +2529,9 @@ bool read_recording(const std::string& path, std::stop_token stop, Profile* out,
             reads.push_back(std::move(read));
         }
     } else {
+        // (With the CPU each sample was on, where it was recorded
+        // (--sample-cpu, or -a); else, as perf refuses that field, without.)
+        reads.push_back({"perf", "script", "-i", there, "-F", "comm,tid,cpu,time,period,ip,sym,symoff,dso,srcline", "--full-source-path"});
         reads.push_back({"perf", "script", "-i", there, "-F", "comm,tid,time,period,ip,sym,symoff,dso,srcline", "--full-source-path"});
     }
     std::string last_why;

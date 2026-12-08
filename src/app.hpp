@@ -2270,6 +2270,8 @@ private:
     void asm_options();
     void asm_mangled();
     void cmake_debug();  // "Debug the CMake configure" (appdebug.cpp)
+    void cpu_topology();  // "Show the CPU topology" (appprofile.cpp)
+    void prof_openmp();   // "Show the profile's OpenMP regions" (appprofile.cpp)
     void prof_topdown();  // "Show where the Profile tab's program's pipeline slots go (top-down)" (appprofile.cpp)
     void mca_analyze();  // "Analyze the throughput of the selected instructions (llvm-mca)" (appmca.cpp)
     std::string mca_said_;  // (what its last report came to)

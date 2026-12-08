@@ -4819,6 +4819,41 @@ table, each with its share and a bar, the second level under the first,
 and says which first-level one is largest. A CPU perf has neither for is
 said to have none.
 
+**OpenMP.** "Show the profile's OpenMP regions" (`\pO`) reads the CPU
+profile in front for OpenMP: its parallel regions (the functions the
+compiler outlines for each, GCC's `main._omp_fn.0` and Clang's
+`.omp_outlined.`) and the OpenMP runtime (GCC's libgomp, LLVM's libomp,
+Intel's libiomp5, known by the library each sample was in, so a runtime
+without symbols is still found). It opens a report with a row for each
+region: its time, the work done in its own code, the time spent waiting
+in the runtime (spinning at a barrier or a lock, or the runtime's own
+work), and its imbalance, (most − mean) / most of the threads' work, so
+0% is an even share. Below that, each region's threads are drawn as bars
+of work and waiting. A worker that waits at the barrier that ends a
+region, after the region's function has returned, is counted to the
+region it was last in. A CPU profile sees a thread only while it runs:
+with `OMP_WAIT_POLICY=passive`, or once a thread's spin has run out and
+it sleeps, its waiting is not counted. Kernels offloaded with `omp
+target` run on the GPU, and the GPU's trace shows them (their names start
+with `__omp_offloading_`).
+
+**The CPU's layout, and where threads ran.** "Show the CPU topology"
+(`\pU`) opens a tab that describes the machine's CPUs, read from Linux's
+`/sys/devices/system/cpu`. The cores are grouped by the last-level cache
+they share (on AMD's Ryzen and EPYC, each CCD's L3). Each core is listed
+with its hardware threads (the CPU numbers the system gives them) and
+its L2 and L1 caches, followed by the NUMA nodes. When the groups' caches
+differ, as on a 9950X3D, where one CCD has 96 MB of L3 and the other 32
+MB, the tab says so and gives the `taskset -c` CPU list that keeps a
+program on the larger. With a CPU profile in front, the tab is about the
+machine the profile was recorded on (another machine's, over its
+connection), and adds where each of the profile's threads ran: its share
+in each group and the CPUs it ran on most. blit's perf recordings keep
+each sample's CPU (`--sample-cpu`); a `perf.data` recorded elsewhere
+without it says so. On a Mac the tab lists the kinds of core (performance
+and efficiency) and their caches from `sysctl`. macOS chooses where each
+thread runs and has no CPU numbers to pin to.
+
 **What each instruction cost.** perf records where in its function each
 sample was (`symoff`), and xctrace where in its image; **I** in a
 profile's tab (or "Show the profiled function's instructions by cost")
