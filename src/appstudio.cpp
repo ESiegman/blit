@@ -45,6 +45,7 @@ enum Hit : u16 {
     kHNone, kHProject, kHBranch, kHActivity, kHTask, kHTarget, kHBuild, kHRun, kHDebug, kHFlash, kHStop, kHSearch, kHPanel,
     kHBottom, kHSettings, kHStrip, kHHeadNew, kHHeadRefresh, kHHeadHide, kHMenuRow, kHMenuFoot, kHMenuBack, kHDockHide, kHDockNew, kHStripMore,
     kHNewWindow,  // the tab in front to a window of its own (appwindows.cpp)
+    kHCommands,  // every command: the command menu, as a click opens it (appleader.cpp)
     kHScriptStrip, kHScriptAct, kHScriptButton  // a plugin's panel's button on a strip (arg: left i, or kRightPanels + i), its header's buttons, its toolbar button
 };
 constexpr int kRightPanels = 1000;  // (kHScriptStrip's arg for the right strip's: from here)
@@ -542,9 +543,19 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
         float idle[4];
         mix(idle, c.toolbar, c.accent, 0.55f);
         ui.rect(cx, (tb - ch) / 2 + pt(1), pt(6), ch, build_live() || debug_running() ? c.accent : idle);
-        x = cx + pt(6) + pt(12);
+        x = cx + pt(6) + pt(8);
         ui.rect(x, pt(10), std::max(1, pt(1)), tb - pt(20), c.line);
-        x += pt(6);
+        x += pt(4);
+    }
+    // Every command: the command menu, a click at a time (its chord, or \ in Normal mode, by key).
+    // (Narrow, and the gaps beside it taken from the wordmark's: the run chooser keeps its room.)
+    {
+        const int bw = pt(24);
+        if (leader_open()) ui.rect(x, by, bw, bh, c.wash, pt(6));
+        else if (hovered(kHCommands)) ui.rect(x, by, bw, bh, c.hover, pt(6));
+        ui.icon(UiIcon::kMenu, x + (bw - pt(16)) / 2, by + (bh - pt(16)) / 2, pt(16), leader_open() ? c.accent : c.muted);
+        spot(x, by, x + bw, by + bh, kHCommands, 0, "Every command  " + command_keys("Open the command menu"));
+        x += bw;
     }
     // What the right side takes (its buttons, the search field), so the
     // project and its branch are cut to what is left rather than drawn under
@@ -1256,6 +1267,7 @@ bool App::studio_mouse_down(const SDL_MouseButtonEvent& b) {
         case kHPanel: panel_toggle(); break;
         case kHBottom: command_by_title("Show or hide the terminal"); break;
         case kHSettings: settings_open(); break;
+        case kHCommands: leader_toggle(); break;
         case kHNewWindow: window_new(); break;
         case kHStrip: studio_tool(arg); break;
         case kHStripMore: {
@@ -1383,6 +1395,7 @@ std::string App::studio_dump() {
     for (const Studio::Spot& sp : s.spots) {
         if (sp.hit == kHTask) out += " | task@" + mid(sp);
         if (sp.hit == kHTarget) out += " | target@" + mid(sp);
+        if (sp.hit == kHCommands) out += " | commands@" + mid(sp);
     }
     if (s.menu) {
         out += " | menu " + std::to_string(s.menu) + ":";

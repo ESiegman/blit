@@ -30,8 +30,9 @@ int blit_mac_notify(const char* title, const char* body);
 // blit_mac_notification_clicked(focus) (notify.cpp), on the main thread.
 int blit_mac_notify_for(const char* title, const char* body, unsigned long long focus);
 
-// The menu bar: blit's commands in File, Edit, View, Go, Run and Help
-// menus (made as the first item goes in each), the keys each has shown
+// The menu bar: blit's commands in File, Edit, View, Go, Run... and Help
+// menus (made as the first item goes in each; "Code/C and C++" a
+// submenu of Code, made as its first item goes in), the keys each has shown
 // beside it but left to the window. A click calls the handler with the
 // item's id (on the main thread, while events are being read). key: the
 // character Cocoa shows (a letter, or NSF5FunctionKey and the like), 0
@@ -49,11 +50,11 @@ void blit_mac_menu_done(void);
 // keys shown after a tab ("Save\t⌘S"; menu "": the application's menu); malloc'd. And an item clicked:
 // false if there is no such item.
 char* blit_mac_menu_text(const char* menu);
-// blit's item `id` shown or hidden (a command for a kind of target the
-// project has not); then, once each has been said, the lines tidied (none
-// first, last or twice) and a menu with nothing left in it hidden.
-void blit_mac_menu_show(int id, int shown);
-void blit_mac_menu_tidy(void);
+// blit's items shown or hidden, each as bits[its id] says ('1' shown: a
+// command for a kind of target the project has not, or for a place the
+// keyboard is not, hidden); the lines tidied (none first, last or twice)
+// and a menu (or submenu) with nothing left in it hidden.
+void blit_mac_menu_show_all(const char* bits);
 int blit_mac_menu_press(const char* menu, const char* title);
 
 // The window (its NSWindow) shown as having unsaved changes or not, the

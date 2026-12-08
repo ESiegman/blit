@@ -1139,7 +1139,7 @@ void App::run_script(const char* script) {
                 settle();
             }
             if (verb == "gitdump") std::fprintf(stderr, "%s%s\n", arg.empty() ? "" : (arg + ": ").c_str(), git_dump().c_str());
-        } else if (verb == "menudump") {  // a menu of the menu bar (macOS): its items and their keys, " | " between
+        } else if (verb == "menudump") {  // a menu of the menu bar (macOS): its items and their keys, " | " between (Menu/Submenu a submenu; a submenu's own item ends " >")
 #if defined(__APPLE__)
             char* text = blit_mac_menu_text(arg.c_str());
             std::string out = text ? text : "";
@@ -1150,9 +1150,9 @@ void App::run_script(const char* script) {
 #else
             std::fprintf(stderr, "%s: none\n", arg.c_str());
 #endif
-        } else if (verb == "menu") {  // menu:Menu/Item: the item clicked (macOS), as a click would run it
+        } else if (verb == "menu") {  // menu:Menu/Item: the item clicked (macOS), as a click would run it (Menu/Submenu/Item one in a submenu)
 #if defined(__APPLE__)
-            const size_t slash = arg.find('/');
+            const size_t slash = arg.rfind('/');  // (menu:Code/C and C++/Item: a submenu's)
             if (slash == std::string::npos || !blit_mac_menu_press(arg.substr(0, slash).c_str(), arg.substr(slash + 1).c_str()))
                 std::fprintf(stderr, "no menu item %s\n", arg.c_str());
             menu_take();  // (now, as the wake the click posted would)
@@ -2390,6 +2390,10 @@ void App::run_script(const char* script) {
             if (arg == "?") std::fprintf(stderr, "%s\n", leader_dump().c_str());
             else if (arg == "box") std::fprintf(stderr, "%s\n", leader_dump(true).c_str());  // leader:box, where its card was last drawn, and the room beside the side panel
             else leader_press(arg == "SPC" ? std::string(" ") : arg);
+        } else if (verb == "leaderclick") {  // leaderclick:KEY, a click on that key's row of the open menu where it was drawn (leaderclick: the heading's first cap, the top)
+            frame();
+            if (!leader_click(arg == "SPC" ? std::string(" ") : arg)) std::fprintf(stderr, "leaderclick: no row %s\n", arg.c_str());
+            frame();
         } else if (verb == "leadercheck") {  // the leader's commands the command search does not have
             const std::string bad = leader_check();
             std::fprintf(stderr, "%s", bad.empty() ? "leader ok\n" : bad.c_str());
