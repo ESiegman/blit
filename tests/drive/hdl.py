@@ -10,6 +10,7 @@ cursor after the source's lines.
 import glob
 import os
 import re
+import shutil
 
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\n"
 
@@ -1501,3 +1502,77 @@ def test_block_diagram(t):
             "- u\\_sink \u2192 top's ports: **led**, 1 bit on led. [top.sv:21]",
         ],
     )
+
+
+CDC = """module sync2(input logic clk, input logic d, output logic q);
+  logic meta;
+  always_ff @(posedge clk) begin
+    meta <= d;
+    q <= meta;
+  end
+endmodule
+
+module top(input logic clk_a, input logic clk_b, input logic rst_n, input logic [7:0] din,
+           output logic [7:0] dout, output logic flag_b, output logic [3:0] cnt_b);
+  logic flag_a, req_a;
+  logic [7:0] data_a;
+  logic [3:0] cnt_gray_a, cnt_raw_a;
+  always_ff @(posedge clk_a or negedge rst_n)
+    if (!rst_n) begin
+      flag_a <= 0; data_a <= 0; req_a <= 0; cnt_gray_a <= 0; cnt_raw_a <= 0;
+    end else begin
+      flag_a <= din[0]; data_a <= din; req_a <= ~req_a; cnt_gray_a <= cnt_gray_a + 1; cnt_raw_a <= cnt_raw_a + din[3:0];
+    end
+  sync2 u_flag(.clk(clk_b), .d(flag_a), .q(flag_b));
+  logic req_s1, req_s2, req_s3;
+  always_ff @(posedge clk_b) begin
+    req_s1 <= req_a;
+    req_s2 <= req_s1;
+    req_s3 <= req_s2;
+  end
+  always_ff @(posedge clk_b)
+    if (req_s2 ^ req_s3) dout <= data_a;
+  logic [3:0] g1, g2;
+  always_ff @(posedge clk_b) begin
+    g1 <= cnt_gray_a;
+    g2 <= g1;
+  end
+  always_ff @(posedge clk_b) cnt_b <= cnt_raw_a ^ g2;
+endmodule
+"""
+
+
+def test_clock_domain_crossings(t):
+    # Clock domains from yosys's flattened design: clk_a's registers and
+    # clk_b's; a bit through a two-flop synchronizer (in an instance), req
+    # through one, the data taken in under its synchronized toggle (an
+    # enable), a Gray-coded count through two flops a bit, and a raw count
+    # XORed straight into clk_b: flagged. rst_n resets clk_a's flip-flops
+    # with no reset synchronizer: flagged.
+    if not shutil.which("yosys"):
+        t.skip("no yosys")
+    t.init(INIT)
+    t.write("c/top.sv", CDC)
+    t.write("c/files.f", "top.sv\n")
+    p = t.path("c")
+    got = run(t, "workdir:%s;command:Show the clock domains and their crossings;messagewait:crossing;frame;mdwait" % p, p + "/top.sv", cwd=p)
+    found = glob.glob(t.dir + "/**/clock-domains.md", recursive=True)
+    md = open(found[0]).read() if found else ""
+    t.check("the domains, by clock", [re.sub(r" \| [^|]*\|$", "", l) for l in md.split("## Domains")[-1].split("## Crossings")[0].strip().split("\n")[2:]],
+            ["| clk\\_a | 18", "| clk\\_b | 25"])
+    cross = [re.sub(r" \[[^]]*\]\([^)]*\)", "", l) for l in md.split("## Crossings")[-1].split("## Resets")[0].strip().split("\n")]
+    t.check(
+        "the crossings: the raw count flagged first; the synchronizers recognized",
+        cross,
+        [
+            "- \u2717 cnt\\_raw\\_a (clk\\_a) \u2192 cnt\\_b (clk\\_b), 4 bits: no synchronizer recognized, and logic between the domains.",
+            "- \u2713 data\\_a (clk\\_a) \u2192 dout (clk\\_b), 8 bits: taken in under an enable synchronized into this domain (req\\_s2): a handshake, or a mux that holds it.",
+            "- \u2713 cnt\\_gray\\_a (clk\\_a) \u2192 g1 (clk\\_b), 4 bits: Gray-coded (by its name), through 2-flop synchronizers.",
+            "- \u2713 req\\_a (clk\\_a) \u2192 req\\_s1 (clk\\_b), 1 bit: 2-flop synchronizer.",
+            "- \u2713 flag\\_a (clk\\_a) \u2192 u\\_flag.meta (clk\\_b), 1 bit: 2-flop synchronizer.",
+        ],
+    )
+    t.check("the crossing's place: the receiving register's", "[top.sv:34](" in md, True)
+    t.check("the reset: released asynchronously", md.split("## Resets")[-1].strip(),
+            "- \u2717 **rst\\_n**, used asynchronously in clk\\_a: an input of the design; released asynchronously in clk\\_a (no reset synchronizer there): flip-flops can leave reset on different cycles.")
+    t.check("said", [l for l in got.split(" ;; ") if "crossing" in l], ["blit: 2 clock domains, 5 crossings, 1 with no synchronizer recognized"])

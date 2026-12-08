@@ -11100,6 +11100,28 @@ source, and an instance whose module has instances of its own has a link
 a level down. It is read from the sources, not elaborated, so a width
 written with a parameter (`[W-1:0]`) counts as `?`.
 
+**Show the clock domains and their crossings** (`\hvx`) has yosys
+elaborate and flatten the design (as for the drivers and loads above),
+then sorts every flip-flop by its clock. A flip-flop fed, through logic,
+from one on another clock is a crossing, and each crossing is listed
+with the synchronizer recognized there:
+
+- flip-flops in a row in the receiving domain, the first fed straight
+  from the other domain and feeding only the next (one bit);
+- the same for a bus whose name says it is Gray-coded (`gray`, `gry`);
+- a bus taken in under an enable that comes through such a synchronizer
+  (a handshake, or a mux that holds the data).
+
+Anything else is flagged with a ✗: no synchronizer, logic between the
+domains before the first flip-flop (it can catch a glitch), or a bus
+through two-flop synchronizers that isn't Gray-coded. Each crossing
+links to the receiving register's place. The asynchronous resets follow:
+the domains each one resets, and whether its release goes through a
+reset synchronizer there (flip-flops it resets that are fed a constant,
+whose output resets the rest). The shapes are recognized, not proved,
+and run from source before synthesis, so Vivado's `report_cdc` (see
+*Vivado's reports*) is still the word after it.
+
 **Show the state machines** runs yosys's `fsm_detect` and `fsm_extract`
 on the same sources and draws each state machine it finds as a state
 diagram (a list to choose from when there are several). States are

@@ -422,6 +422,7 @@ void App::commands_create() {
     c.back().waves = true;  // (only with waves in front, as the wave tab's own)
     own("Show the design hierarchy", {}, [this] { hdl_hierarchy(); });
     own("Show the block diagram (instances and the bundles between them)", {}, [this] { hdl_blocks_show(); });
+    own("Show the clock domains and their crossings", {}, [this] { hdl_cdc_show(); });
     own("Add the signal at the cursor to the waves", {}, [this] { hdl_wave_add_here(); });
     own("Show the drivers and loads of the signal at the cursor", {}, [this] { hdl_drivers_here(); });
     // SystemVerilog verification (appsv.cpp).

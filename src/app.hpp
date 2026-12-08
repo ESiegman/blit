@@ -55,6 +55,7 @@ struct RemoteAsk;  // remote.hpp
 struct HistoryEntry;  // history.hpp
 struct FileList;
 struct HdlIndex;
+struct Netlist;  // netlist.hpp
 struct HdlModule;
 struct HdlPlace;
 struct PinCell;
@@ -740,6 +741,8 @@ private:
     void hdl_drivers_text(const std::string& module, const std::string& name, const std::string& note = {}, const std::vector<HdlDriverRow>* more = nullptr);
     void hdl_net_done();  // (yosys's netlist for hdl_drivers come)
     bool hdl_net_busy() const;
+    void hdl_flat_netlist(std::function<void(App&, std::shared_ptr<const Netlist>, const std::string& why, const std::string& root)> then);
+    void hdl_cdc_show();  // "Show the clock domains and their crossings" (cdc.hpp)
     bool hdl_sources(HdlSources* out);
     void hdl_drivers_here();
     void hdl_drivers_path(const std::string& path);

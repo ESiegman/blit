@@ -45,6 +45,26 @@ std::string leaf_of(const std::string& path) { return path.substr(path.rfind('/'
 
 std::string yq(const std::string& s) { return s.find_first_of(" \t;\"") == std::string::npos ? s : "\"" + s + "\""; }
 
+// yosys's script that reads the design and writes it elaborated and flattened as JSON.
+std::string flat_script(bool slang, const std::vector<std::string>& files, const std::vector<std::string>& incdirs, const std::vector<std::string>& defines, const std::string& top) {
+    std::string script;
+    if (slang) {
+        script = "read_slang --keep-hierarchy";
+        for (const std::string& i : incdirs) script += " -I " + yq(i);
+        for (const std::string& d : defines) script += " -D " + yq(d);
+        if (!top.empty()) script += " --top " + yq(top);
+    } else {
+        script = "read_verilog -sv";
+        for (const std::string& i : incdirs) script += " -I" + yq(i);
+        for (const std::string& d : defines) script += " -D" + yq(d);
+    }
+    for (const std::string& f : files) script += " " + yq(f);
+    script += "; ";
+    script += top.empty() ? "hierarchy -check -auto-top; " : "hierarchy -check -top " + yq(top) + "; ";
+    script += "proc; flatten; opt_clean; write_json -compat-int";
+    return script;
+}
+
 }  // namespace
 
 void App::hdl_drivers(const std::string& module, const std::string& name) {
@@ -116,21 +136,7 @@ void App::hdl_drivers(const std::string& module, const std::string& name) {
             }
         }
         if (r.why.empty()) {
-            std::string script;
-            if (slang == 1) {
-                script = "read_slang --keep-hierarchy";
-                for (const std::string& i : incdirs) script += " -I " + yq(i);
-                for (const std::string& d : defines) script += " -D " + yq(d);
-                if (!top.empty()) script += " --top " + yq(top);
-            } else {
-                script = "read_verilog -sv";
-                for (const std::string& i : incdirs) script += " -I" + yq(i);
-                for (const std::string& d : defines) script += " -D" + yq(d);
-            }
-            for (const std::string& f : files) script += " " + yq(f);
-            script += "; ";
-            script += top.empty() ? "hierarchy -check -auto-top; " : "hierarchy -check -top " + yq(top) + "; ";
-            script += "proc; flatten; opt_clean; write_json -compat-int";
+            const std::string script = flat_script(slang == 1, files, incdirs, defines, top);
             std::string out, err;
             const EngineExit ex = run({"yosys", "-q", "-p", script}, &out, &err);
             if (!ex.started) {
@@ -152,6 +158,62 @@ void App::hdl_drivers(const std::string& module, const std::string& name) {
             keep->done.push_back(std::move(r));
         }
         post_wake(Wake::kSchematic);
+    });
+}
+
+// The design elaborated and flattened by yosys, on a worker (this machine's
+// folder only), then `then` on the UI thread with it (or why not).
+void App::hdl_flat_netlist(std::function<void(App&, std::shared_ptr<const Netlist>, const std::string& why, const std::string& root)> then) {
+    HdlSources src;
+    if (!hdl_sources(&src)) return;
+    if (is_remote(src.root)) return notify("This reads the design with yosys on this machine: a folder here", 1);
+    if (!src.listed) {
+        const std::shared_ptr<const HdlIndex> ix = hdl_index_now();
+        src.top = ix && ix->tops.size() == 1 ? ix->tops.front() : std::string();
+    }
+    cpp_job([src, then](std::stop_token stop) -> std::function<void(App&)> {
+        auto run = [&](const std::vector<std::string>& argv, std::string* out, std::string* err) {
+            EngineSpec spec;
+            spec.argv = argv;
+            spec.cwd = src.root;
+            spec.timeout_ms = 300'000;
+            std::mutex m;
+            EngineExit ex;
+            auto e = Engine::run(
+                std::move(spec),
+                [&](std::string_view l, Engine::Stream st) {
+                    std::lock_guard g(m);
+                    (st == Engine::kErr ? *err : *out).append(l).push_back('\n');
+                },
+                [&](const EngineExit& x) {
+                    std::lock_guard g(m);
+                    ex = x;
+                });
+            while (!e->wait(100))
+                if (stop.stop_requested()) e->cancel();
+            return ex;
+        };
+        std::string why;
+        auto nl = std::make_shared<Netlist>();
+        std::string out, err;
+        EngineExit ex = run({"yosys", "-p", "help read_slang"}, &out, &err);
+        if (!ex.started || ex.code == 127) {
+            why = not_installed("yosys", "");
+        } else {
+            const bool slang = ex.code == 0 && (out + err).find("No such command") == std::string::npos;
+            out.clear(), err.clear();
+            ex = run({"yosys", "-q", "-p", flat_script(slang, src.files, src.incdirs, src.defines, src.top)}, &out, &err);
+            if (!ex.started) {
+                why = !ex.error.empty() ? ex.error : not_installed("yosys", "");
+            } else if (ex.code != 0) {
+                const std::string all = err + out;
+                const size_t at = all.find("ERROR:");
+                why = "yosys could not elaborate the design" + (at == std::string::npos ? std::string() : ": " + all.substr(at + 7, all.find('\n', at) - at - 7));
+            } else if (std::string w; !netlist_parse(std::move(out), nl.get(), &w)) {
+                why = "yosys's netlist could not be read: " + w;
+            }
+        }
+        return [then, nl, why, root = src.root](App& app) { then(app, why.empty() ? nl : nullptr, why, root); };
     });
 }
 
