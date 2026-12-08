@@ -1,0 +1,266 @@
+name: nightly
+
+# What is too slow for every push, each night on main, on Linux (the image
+# .github/ci/linux.Dockerfile makes, as tests.yml's linux jobs):
+#
+# - sanitize: every test against a build with AddressSanitizer and
+#   UndefinedBehaviorSanitizer (BLIT_SANITIZE), in four parts.
+# - threads: the tests that are programs of their own against a
+#   ThreadSanitizer build (BLIT_TSAN): races, locks taken in two orders.
+# - fuzz: each libFuzzer target (fuzz/) for a few minutes, from the corpus
+#   the nights before grew; an input that crashes one is kept with the run.
+# - speed: bench/compare's "ci" scenarios, tonight's main against the last
+#   night's, turn about; red past the noise and 5% (--fail-worse).
+# - coverage (Sundays, or asked for): every test against a gcov build, the
+#   lines each file ran, as a report kept with the run and a table in its
+#   summary (debugger.cpp and vim.cpp first among the files it lists).
+#
+# Nothing here gates a merge: a red night is something to look at.
+on:
+  schedule:
+    - cron: '23 7 * * *'   # (each night)
+    - cron: '41 9 * * 0'   # (Sundays: the coverage report, alone)
+  workflow_dispatch:
+    inputs:
+      coverage:
+        description: The coverage report too
+        type: boolean
+        default: false
+
+permissions:
+  actions: read
+  contents: read
+
+env:
+  IMAGE_CACHE: type=gha,scope=blit-ci
+
+jobs:
+  sanitize-build:
+    if: github.event.schedule != '41 9 * * 0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .github/ci
+          file: .github/ci/linux.Dockerfile
+          tags: blit-ci
+          load: true
+          cache-from: ${{ env.IMAGE_CACHE }}
+      - uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-linux-asan-${{ github.sha }}
+          restore-keys: ccache-linux-asan-
+      - name: Build (ASan, UBSan)
+        run: >
+          docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src" -w /src -e BLIT_CI_BUILD=build-debug blit-ci
+          .github/ci/linux.sh build -DBLIT_SANITIZE=ON -DBLIT_STATIC_RUNTIME=OFF
+      - name: Pack
+        run: tar -cf build.tar --exclude '*.o' build-debug .ci-home
+      - uses: actions/upload-artifact@v4
+        with:
+          name: build-asan
+          path: build.tar
+          retention-days: 1
+          compression-level: 1
+
+  sanitize:
+    needs: sanitize-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    name: sanitize (${{ matrix.part }} of 4)
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .github/ci
+          file: .github/ci/linux.Dockerfile
+          tags: blit-ci
+          load: true
+          cache-from: ${{ env.IMAGE_CACHE }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: build-asan
+      - run: tar -xf build.tar && rm build.tar
+      # (Leaks are not counted: a program the tests stop leaves what it held.
+      # The time limit is twice tests.yml's: a checked build is slower.)
+      - name: Test
+        run: >
+          docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src" -w /src
+          --cap-add SYS_PTRACE --security-opt seccomp=unconfined --shm-size 1g
+          -e GITHUB_STEP_SUMMARY=/src/summary.md -e GITHUB_SHA -e GITHUB_REF -e GITHUB_RUN_ID
+          -e ASAN_OPTIONS=detect_leaks=0:abort_on_error=1 -e UBSAN_OPTIONS=print_stacktrace=1
+          blit-ci .github/ci/linux.sh test ${{ matrix.part }} 4 asan --timeout 1800
+      - name: Summary
+        if: ${{ !cancelled() }}
+        run: cat summary.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+      - name: Keep what the tests left
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: asan-output-${{ matrix.part }}
+          path: build-debug/Testing/Temporary/LastTest.log
+          if-no-files-found: ignore
+
+  threads:
+    if: github.event.schedule != '41 9 * * 0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .github/ci
+          file: .github/ci/linux.Dockerfile
+          tags: blit-ci
+          load: true
+          cache-from: ${{ env.IMAGE_CACHE }}
+      - uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-linux-tsan-${{ github.sha }}
+          restore-keys: ccache-linux-tsan-
+      # (Only what the tests that are programs of their own need: not the
+      # editor, whose driven suites a TSan build is too slow for.)
+      - name: Build (TSan)
+        run: >
+          docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src" -w /src blit-ci sh -c '
+          export CCACHE_DIR=/src/.ccache CCACHE_BASEDIR=/src;
+          cmake -S . -B build-tsan -G Ninja -DCMAKE_BUILD_TYPE=Debug -DBLIT_TSAN=ON -DBLIT_STATIC_RUNTIME=OFF -DBLIT_LTO=OFF -DBLIT_NATIVE=OFF
+          -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache &&
+          cmake --build build-tsan -j "$(nproc)"'
+      - name: Test
+        run: >
+          docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src" -w /src -e HOME=/src/.ci-home
+          -e GITHUB_STEP_SUMMARY=/src/summary.md -e TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1
+          blit-ci sh -c 'mkdir -p "$HOME" && python3 .github/ci/ctest.py build-tsan "." "tsan" -j "$(nproc)" --timeout 1800 -LE drive'
+      - name: Summary
+        if: ${{ !cancelled() }}
+        run: cat summary.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+
+  fuzz:
+    if: github.event.schedule != '41 9 * * 0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .github/ci
+          file: .github/ci/linux.Dockerfile
+          tags: blit-ci
+          load: true
+          cache-from: ${{ env.IMAGE_CACHE }}
+      # (The corpus the nights before grew: each night starts where the last ended.)
+      - uses: actions/cache@v4
+        with:
+          path: build-fuzz-out/corpus
+          key: fuzz-corpus-${{ github.run_id }}
+          restore-keys: fuzz-corpus-
+      - name: Build and fuzz
+        run: >
+          docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src" -w /src blit-ci sh -c '
+          T=$(ls -d /usr/local/include/c++/*/*linux*); I=$(dirname "$T");
+          CXXFLAGS="-nostdinc++ -isystem $I -isystem $T" LDFLAGS="-L/usr/local/lib64 -Wl,-rpath,/usr/local/lib64"
+          cmake -S fuzz -B build-fuzz -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_COMPILER=clang &&
+          cmake --build build-fuzz -j "$(nproc)" &&
+          fuzz/run.sh build-fuzz 300 build-fuzz-out'
+      - name: Keep what crashed
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-crashes
+          path: |
+            build-fuzz-out/crashes
+            build-fuzz-out/*.log
+          if-no-files-found: ignore
+
+  speed:
+    if: github.event.schedule != '41 9 * * 0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Last night's main
+        id: last
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          before=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/nightly.yml/runs?branch=main&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // empty')
+          [ -n "$before" ] || before=$(git rev-parse HEAD~1)
+          echo "before=$before" >> "$GITHUB_OUTPUT"
+          echo "measuring $GITHUB_SHA against $before"
+          [ "$before" != "$GITHUB_SHA" ] || echo "same=1" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+        if: ${{ !steps.last.outputs.same }}
+      - uses: docker/build-push-action@v6
+        if: ${{ !steps.last.outputs.same }}
+        with:
+          context: .github/ci
+          file: .github/ci/linux.Dockerfile
+          tags: blit-ci
+          load: true
+          cache-from: ${{ env.IMAGE_CACHE }}
+      - name: bench/compare, the ci scenarios
+        if: ${{ !steps.last.outputs.same }}
+        run: >
+          docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src" -w /src -e HOME=/src/.ci-home -e XDG_CACHE_HOME=/src/.ci-home/cache
+          blit-ci sh -c 'mkdir -p "$HOME" && bench/compare ${{ steps.last.outputs.before }} ${{ github.sha }} ci
+          --rounds 6 --force --cxx g++ --fail-worse 5 --out /src/round.md'
+      - name: Summary
+        if: ${{ !cancelled() && !steps.last.outputs.same }}
+        run: cat round.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+
+  coverage:
+    if: github.event.schedule == '41 9 * * 0' || github.event.inputs.coverage == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .github/ci
+          file: .github/ci/linux.Dockerfile
+          tags: blit-ci
+          load: true
+          cache-from: ${{ env.IMAGE_CACHE }}
+      - name: Build (gcov)
+        run: >
+          docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src" -w /src -e BLIT_CI_BUILD=build-cov blit-ci
+          .github/ci/linux.sh build -DBLIT_COVERAGE=ON -DBLIT_OPTIMIZE_DEBUG=OFF
+      # (A failing test still counts what it ran: the report is the point.)
+      - name: Test
+        continue-on-error: true
+        run: >
+          docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src" -w /src
+          --cap-add SYS_PTRACE --security-opt seccomp=unconfined --shm-size 1g -e BLIT_CI_BUILD=build-cov
+          -e GITHUB_STEP_SUMMARY=/src/summary.md
+          blit-ci .github/ci/linux.sh test 1 1 coverage --timeout 1800
+      - name: Report
+        run: >
+          docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src" -w /src -e HOME=/src/.ci-home blit-ci sh -c '
+          python3 -m venv /tmp/v && /tmp/v/bin/pip install -q gcovr &&
+          mkdir -p coverage && /tmp/v/bin/gcovr -r . --object-directory build-cov --filter "src/" --gcov-executable gcov
+          --html-details coverage/index.html --json-summary coverage/summary.json --print-summary -j "$(nproc)" &&
+          python3 .github/ci/coverage.py coverage/summary.json >> summary.md'
+      - name: Summary
+        if: ${{ !cancelled() }}
+        run: cat summary.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: coverage
+          retention-days: 30
