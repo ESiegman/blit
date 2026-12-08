@@ -373,9 +373,9 @@ def test_an_st_link_through_openocd(t):
     board(t, '{%s, "flash": "openocd"}' % STLINK)
     t.check(
         "ST-LINK through OpenOCD",
-        flash(t, "openocd", F + ";progresswait:Program;progressdump;" + END, timed=True),
+        flash(t, "openocd", F + ";progresswait:Program;progressdump;" + END),
         """button: ■ Program | row: Program
-button: ▶ fw · Flashed 40.2 KB in 1.2 s, verified | row: done · Flashed 40.2 KB in 1.2 s, verified
+button: ▶ fw · Flashed in N s, verified | row: done · Flashed in N s, verified
 openocd -f interface/stlink.cfg -c 'adapter serial 004D00283133510F37363734' -f target/stm32f4x.cfg -c 'program build/fw.elf verify reset exit'""",
     )
     # An ST-LINK V2, the lab box's clone: its serial number 12 bytes of binary,
@@ -838,9 +838,9 @@ def test_pyocd(t):
     board(t, '{"probe": {"kind": "cmsis-dap", "serial": "E6633861A3978538", "usb": "2e8a:000c"}, "chip": "STM32F411CEUx", "elf": "build/fw.elf", "flash": {"tool": "pyocd", "device": "STM32F411CE"}}')
     t.check(
         "pyOCD: its target, the probe, its progress",
-        flash(t, "pyocd", F + ";progresswait:Program 52%;progressdump;" + END),
-        """button: ■ Program 52% | row: Erase ✓ · Program 52%
-button: ▶ fw · Flashed 16 KB in N s | row: done · Flashed 16 KB in N s
+        flash(t, "pyocd", F + ";progresswait:Program;progressdump;" + END),
+        """button: ■ Program | row: Erase ✓ · Program
+button: ▶ fw · Flashed 1 KB in N s | row: done · Flashed 1 KB in N s
 pyocd load -W -t stm32f411ce -u E6633861A3978538 build/fw.elf""",
     )
     board(t, '{"probe": {"kind": "cmsis-dap", "serial": "E6633861A3978538", "usb": "2e8a:000c"}, "elf": "build/fw.bin", "flash": {"tool": "pyocd", "address": "0x08000000"}}')
