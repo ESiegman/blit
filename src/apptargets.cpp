@@ -1089,7 +1089,8 @@ bool App::lab_allows(std::string_view title) const {
     enum { kAny, kFpgaOnly, kHdl, kMcu, kEspOnly, kStmOnly, kGpuOnly } need = kAny;
     if (has("FPGA") || has("Vivado") || has("timing paths") || has("Show the pins") || has("the ILA") || has("Tcl console") || has("send the lines to the Tcl") ||
         has("Send the lines to the Tcl") || has("schematic") || has("placed design") || has("routed design") || has("design hierarchy") || has("state machines") ||
-        has("run's results") || has("bitstream") || has("Synthesize") || has("(MMCM)") || has("the IP (.xci)") || has("an ILA") || has("signal for debug") || has("Tcl session"))
+        has("run's results") || has("bitstream") || has("Synthesize") || has("(MMCM)") || has("the IP (.xci)") || has("an ILA") || has("signal for debug") || has("Tcl session") ||
+        has("VIO") || has("HLS") || has("block design"))
         need = kFpgaOnly;
     else if (has("GPU") || has("HIP") || has("(ISA)"))
         need = kGpuOnly;
