@@ -641,6 +641,7 @@ void App::commands_create() {
     own("Record the board's current with a PPK2\xE2\x80\xA6", {}, [this] { ppk2_record(); });
     own("Stop recording the PPK2", {}, [this] { ppk2_stop(); });
     own("Show the energy per region (the PPK2's logic inputs)", {}, [this] { ppk2_energy(); });
+    own("Show which interrupts and tasks share which globals", {}, [this] { irq_share_show(); });
     own("Configure the project (Kconfig)", {}, [this] { kconfig_open(); });
     own("Show the CubeMX project's pins and clocks", {}, [this] { ioc_show(); });
     own("Show the stack depth", {}, [this] { stack_show(); });

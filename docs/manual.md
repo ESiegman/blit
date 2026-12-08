@@ -8177,6 +8177,39 @@ calls. `/` filters by name and also lists matching functions that are
 called from elsewhere. With only `.su` files, the tab lists each
 function's frame, largest first.
 
+### Which interrupts and tasks share which globals
+
+**Show which interrupts and tasks share which globals** (`\hh`) reads the
+project's C and C++ and finds its entry points:
+
+- `main`, `app_main`, and Arduino's `setup` and `loop`.
+- Interrupt handlers by name (`*_IRQHandler`, `*_Handler`, `*_isr`), by
+  an interrupt attribute, or by registration (`irq_set_exclusive_handler`,
+  `gpio_set_irq_enabled_with_callback`, `add_repeating_timer_ms`,
+  `gpio_isr_handler_add`, `esp_intr_alloc`, `attachInterrupt`, ...).
+  STM32 HAL callbacks (`HAL_*Callback`) count too, since they run in the
+  interrupt that calls them.
+- Tasks: `xTaskCreate` and its forms, `osThreadNew`, `k_thread_create`,
+  `multicore_launch_core1`, and a FreeRTOS timer's callback.
+
+From each entry point it follows the calls to the project's functions
+and notes every global read and written on the way, and whether
+interrupts were off (a critical section) or a mutex was held. The report
+lists the candidate races first: a global an interrupt writes and a task
+reads or writes with interrupts on, one that isn't `volatile` though an
+interrupt writes it, two tasks using one with no critical section or
+mutex, and, as worth a look, a task writing one an interrupt reads (a
+problem for anything wider than one word). Then comes a grid of entry
+points against the globals two or more of them use, with R and W, `!`
+where some use is with interrupts on and `·` where all of it is
+protected. Each line links to its place in the source. `_Atomic`
+globals are left out of the candidates.
+
+These are candidates, not proof. The sources are read by their words,
+with no preprocessor and no types, so code under `#if` counts whichever
+branch it's in, calls through function pointers aren't followed, and a
+local is told from a global only by being declared in the function.
+
 ### RTOS tasks and queues
 
 **Show the RTOS's tasks and queues** opens the **Kernel** tab, which

@@ -575,6 +575,7 @@ std::vector<Leaf> leader_tree() {
     cmd("hk", "fault report", "Show the fault report");
     cmd("hz", "sizes", "Show where the bytes are");
     cmd("hd", "stack depth", "Show the stack depth");
+    cmd("hh", "shared globals (irq, tasks)", "Show which interrupts and tasks share which globals");
     cmd("hU", "flash under reset", "Flash the board, connecting under reset");
     cmd("hj", "decode frames\xE2\x80\xA6", "Decode the port's frames\xE2\x80\xA6");
     cmd("hD", "frames table", "Show the port's frames");
