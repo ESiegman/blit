@@ -1963,10 +1963,10 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", debug_live_dump().c_str());
         } else if (verb == "paretodump") {  // the last sweep's FPGA trade-offs: what it counted, and its front's points
             std::fprintf(stderr, "pareto: %s\n", sweep_pareto_dump().c_str());
-        } else if (verb == "probedump") {  // the probes' notes in the first view, as last drawn
+        } else if (verb == "livepdump") {  // the probes' notes in the first view, as last drawn
             std::fprintf(stderr, "probes: %s\n", debug_probe_dump().c_str());
-        } else if (verb == "probewait") {  // probewait:TEXT, the probes' notes have TEXT in them (10 s at most)
-            if (!settle_until([&] { return debug_probe_dump().find(arg) != std::string::npos; }, 10'000)) std::fprintf(stderr, "probewait: %s\n", debug_probe_dump().c_str());
+        } else if (verb == "livepwait") {  // livepwait:TEXT, the probes' notes have TEXT in them (10 s at most)
+            if (!settle_until([&] { return debug_probe_dump().find(arg) != std::string::npos; }, 10'000)) std::fprintf(stderr, "livepwait: %s\n", debug_probe_dump().c_str());
         } else if (verb == "livescopedump") {  // the live watch's plot: its trigger, samples, captures
             std::fprintf(stderr, "scope: %s\n", debug_live_scope_dump().c_str());
         } else if (verb == "livewait") {  // livewait:TEXT, the Live watch tab has TEXT in it; livewait:changed, it is other than it was (10 s at most)
@@ -2091,8 +2091,6 @@ void App::run_script(const char* script) {
         } else if (verb == "buildpanel") {  // the side panel's Build tab
             if (!panel_px()) panel_toggle();
             panel_show_build();
-        } else if (verb == "cppwait") {  // the jobs on threads of blit's own (a run kept, a history read) have ended, 20 s at most
-            settle_until([&] { return !cpp_busy(); }, 20'000);
         } else if (verb == "projdump") {  // the projection boxes' values beside their lines, once the run under way has ended
             std::fprintf(stderr, "%s\n", proj_dump().c_str());
         } else if (verb == "locatedump") {  // the fault last located: its five most suspect lines (file:line score (failing passing))

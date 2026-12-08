@@ -205,7 +205,7 @@ def test_probes(t):
         got = run(t, "key:cmd+f;text:volatile u32 total;key:Return;key:Escape;key:End;key:Left;command:Probe this (its value beside the code while the board runs);"
                      "key:F5;debugwait:stopped;debugwait:answers;break:19;key:F5;debugwait:stopped;debugwait:answers;break:19;"
                      "key:cmd+f;text:for (u32 i;key:Return;key:Escape;key:End;" + L + "command:Probe this (its value beside the code while the board runs);debugwait:answers;"
-                     "key:F5;probewait:\u2581;wait:1500;probedump;key:F6;debugwait:stopped;probedump;key:shift+F5;debugwait:idle")
+                     "key:F5;livepwait:\u2581;wait:1500;livepdump;key:F6;debugwait:stopped;livepdump;key:shift+F5;debugwait:idle")
         parts = got.split(" ;; ")
         m = re.search(r"9: total = (\d+)  \[(\d+) \u2026 (\d+)\]  ([\u2581-\u2588]+) \|", parts[2])
         t.check("its value within its range, a sparkline of more than one value", bool(m) and int(m.group(2)) <= int(m.group(1)) <= int(m.group(3)) and int(m.group(2)) < int(m.group(3)) and len(m.group(4)) > 1, True)
