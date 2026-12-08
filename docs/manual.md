@@ -5100,6 +5100,17 @@ lines).
   screen. Ctrl+\ typed twice sends one Ctrl+\; Ctrl+\ then another key
   sends both.
 
+### Typing over a slow connection
+
+In a terminal on another machine, once an echo has been seen to take 30
+ms or more, what you type shows at once, underlined, where its echo will
+be, and loses the underline as the echo comes (as Mosh does). A guess the
+echo contradicts, or one with no echo in time (a password's prompt),
+stops the guessing until Return; Backspace takes back the last guess, and
+any other key leaves the screen to the program. Nothing is guessed in a
+full-screen program. `terminal.predict = "on"` guesses from the first
+key, `"off"` never.
+
 ### Pasting, sending and broadcasting
 
 - Pasting several lines into a shell that does not ask for pastes
@@ -8263,6 +8274,24 @@ Enter goes to the function in its source, and Tab opens or shuts its
 calls. `/` filters by name and also lists matching functions that are
 called from elsewhere. With only `.su` files, the tab lists each
 function's frame, largest first.
+
+### A register's number as its fields
+
+**Show the bit fields of the number at the cursor** (`\cB`) splits a
+number written to a peripheral's register (`USART1->CR1 = 0x200C;`,
+`WRITE_REG(USART1->CR1, 0x200C)`, `SET_BIT`, `CLEAR_BIT`, `MODIFY_REG`)
+into the register's fields from the board's SVD (the session's, else
+the run configuration's `board.svd`): each field's bits, its value, the
+SVD's name for it and its description, the highest bits first. Choosing
+a field flips a one-bit field, offers a field's named values, or asks
+for a wider field's number; the number is written again as it was (`0x`
+and its digits, more where needed, `u` or `UL`; C++'s `'` groups), as
+one step to undo, and the list comes back for the next field.
+
+The same works in SystemVerilog for a constant of a packed struct's type
+(`localparam cfg_t CFG = 7'h2D;`, `cfg_t c = ...`, `cfg_t'(...)`): its
+fields from the typedef in the files open, an enum's names for a field of
+that enum type, the number written again as `7'h..`.
 
 ### Which interrupts and tasks share which globals
 

@@ -1635,3 +1635,52 @@ def test_the_ports_tab(t):
                 ["Ports", "Reached here", "none (a: reach a port)", "", "Listening on box", "none found yet", ""])
     finally:
         there.end()
+
+
+SLOW_ECHO = r'''import os, sys, termios, time, tty
+old = termios.tcgetattr(0)
+tty.setraw(0)
+os.write(1, b"ready\r\n")
+try:
+    while True:
+        c = os.read(0, 1)
+        if c in (b"\r", b"\x03", b""):
+            break
+        time.sleep(0.4)
+        if sys.argv[1] == "echo":
+            os.write(1, c)
+        elif sys.argv[1] == "upper":
+            os.write(1, c.upper())
+finally:
+    termios.tcsetattr(0, termios.TCSADRAIN, old)
+    os.write(1, b"\r\nbye\r\n")
+'''
+
+
+def test_predictive_echo(t):
+    # A terminal there whose echo is slow (a program that echoes each key
+    # 0.4 s late, one after another): once an echo has been seen to take
+    # that long, what is typed is shown at once, and goes as its echo comes. An echo that says
+    # otherwise stops the guessing until Return; so does none (a password).
+    there = There(t)
+    r = there.r
+    t.write("there/work/slow.py", SLOW_ECHO)
+    got = run(
+        there,
+        "remotewait;key:ctrl+`;frame;termwait:$;key:space;text:python3 slow.py echo;key:Return;termwait:ready;text:a;termpredict;wait:900;text:bc;termpredict;wait:1500;termpredict;termwait:abc;"
+        "key:Return;termwait:bye;text:python3 slow.py upper;key:Return;termwait:ready;text:x;wait:900;termpredict;text:y;termpredict;"
+        "key:Return;termwait:bye;text:python3 slow.py none;key:Return;termwait:ready;text:pw;termpredict;wait:3000;termpredict",
+        r + "/notes.txt",
+        env={"BLIT_TERM_SHELL": SHELL},
+        init=there.init,
+    )
+    said = [p for p in got.split(" ;; ") if p.startswith("predict:")]
+    t.check("guessed (shown once an echo was slow) before the echo; gone as it came; a wrong echo stops it until Return; no echo too", said, [
+        "predict:a echo unknown",
+        "predict:bc (shown) echo 400+ ms",
+        "predict: none echo 800+ ms",
+        "predict: none (off until Return) echo 800+ ms",
+        "predict: none (off until Return) echo 800+ ms",
+        "predict:pw (shown) echo 800+ ms",
+        "predict: none (off until Return) echo 800+ ms",
+    ])

@@ -3077,7 +3077,7 @@ bool App::loop_once(int block_ms) {
         // until the mouse has rested long enough for a hover popup, or a
         // scroll thumb has been left alone long enough to fade.
         int wait = -1;
-        for (const int ms : {lsp_wait_ms(), git_wait_ms(), fx_wait_ms(), minimap_wait_ms(), spell_wait_ms(), watch_wait_ms(), nb_wait_ms(), proj_wait_ms(), build_wait_ms(), snap_wait_ms(), ila_wait_ms(), lab_wait_ms(), leader_wait_ms(), right_wait_ms(), matlab_wait_ms(), emb_wait_ms(), script_ ? script_wait_ms() : -1})
+        for (const int ms : {lsp_wait_ms(), git_wait_ms(), fx_wait_ms(), minimap_wait_ms(), spell_wait_ms(), watch_wait_ms(), nb_wait_ms(), proj_wait_ms(), build_wait_ms(), snap_wait_ms(), term_guess_wait_ms(), ila_wait_ms(), lab_wait_ms(), leader_wait_ms(), right_wait_ms(), matlab_wait_ms(), emb_wait_ms(), script_ ? script_wait_ms() : -1})
             if (ms >= 0 && (wait < 0 || ms < wait)) wait = ms;
         if (block_ms >= 0 && (wait < 0 || block_ms < wait)) wait = block_ms;
         if (wait < 0 ? SDL_WaitEvent(&e) : SDL_WaitEventTimeout(&e, wait)) {
@@ -3088,7 +3088,8 @@ bool App::loop_once(int block_ms) {
         lsp_tick();
         git_tick();
         fx_tick();
-        if (minimap_due_ns_ && now_ns() >= minimap_due_ns_) dirty_ = true;  // (typing has paused: the minimap made again)
+        if (minimap_due_ns_ && now_ns() >= minimap_due_ns_) dirty_ = true;
+        if (term_guess_due_ns_ && now_ns() >= term_guess_due_ns_) term_guess_due_ns_ = 0, dirty_ = true;  // (guesses whose echo has not come: gone)  // (typing has paused: the minimap made again)
         if (spell_wait_ms() == 0) dirty_ = true;  // (and the words on show checked)
         watch_tick();  // (what changed on disk has settled: the open files and git looked at)
         snap_tick();   // (typed into a while ago: the unsaved text kept)

@@ -250,6 +250,11 @@ struct Config {
     // names a file in the project (pathmap.hpp).
     std::vector<std::pair<std::string, std::string>> path_map;
     bool path_auto = true;
+    // Predictive echo (after Mosh: Winstein and Balakrishnan, USENIX ATC
+    // 2012) in a terminal on another machine: what is typed shown at once,
+    // underlined until the machine's echo says it; "auto" once an echo has
+    // taken 30 ms or more, "on", "off". Never for a full-screen program.
+    std::string term_predict = "auto";
     bool term_paste_confirm = true;  // a paste of several lines into a shell that has not asked for bracketed paste is asked about first
     // What a new terminal's shell is given besides the login shell's own: the
     // project's environment (.blit/env, direnv, mise), the CMake preset's,

@@ -318,6 +318,7 @@ std::vector<Leaf> leader_tree() {
     cmd("cG", "a server's log\xE2\x80\xA6", "Show a language server's log\xE2\x80\xA6");
     cmd("cK", "hover in Docs tab", "Show the hover in the Docs tab");
     cmd("cX", "server command\xE2\x80\xA6", "Run a language server command\xE2\x80\xA6");
+    cmd("cB", "bit fields of the number", "Show the bit fields of the number at the cursor");
     group("cq", "project shape");
     cmd("cqc", "change together", "Show the files that change together");
     cmd("cqm", "dependency matrix", "Show the dependency structure matrix");

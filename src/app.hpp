@@ -1990,6 +1990,8 @@ private:
     void snap_note();          // a frame drawn: a snapshot due in a while, if none is
     void snap_tick();          // (the main loop's: one due, taken)
     int snap_wait_ms() const;
+    u64 term_guess_due_ns_ = 0;  // (a terminal's predictive echo: a frame then, for the guesses whose echo has not come)
+    int term_guess_wait_ms() const;
     bool snap_settled() const;  // (tests: no snapshot due, and the session writer idle)
     void snap_restore(const Session& st);
     u64 snap_due_ns_ = 0;
@@ -2533,6 +2535,7 @@ private:
     void ppk2_done();
     void ppk2_energy();
     void irq_share_show();
+    void bitfields_show();  // (appbitfields.cpp) the number at the cursor split into the fields of what it is written to
     // (appworkset.cpp) A working set per branch: the files and places
     // visited while each branch was checked out; the tree and Go to file
     // narrowed to them; brought back when the branch is.

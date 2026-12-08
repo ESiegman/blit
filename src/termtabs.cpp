@@ -178,6 +178,44 @@ struct TermView {
     std::string printed_line;  // (the reader's: the line so far)
     int printed_esc = 0;       // (the reader's: 1 after ESC, 2 in a CSI, 3 in an OSC)
     std::vector<PrintedPort> printed;  // (scan_mu)
+    // Predictive echo (terminal.predict; a terminal on another machine,
+    // after Mosh): each character typed and where it will show, drawn
+    // there underlined until the screen has it; one the screen has
+    // otherwise, or no echo in time (a password), and none are guessed
+    // until Return. (mu)
+    struct Guess {
+        u32 row, col, cp;
+        u64 at;
+    };
+    std::vector<Guess> guesses;
+    bool guess_off = false;
+    u64 echo_ns = 0;    // the last echo's time (0: none seen yet)
+    u64 guess_gen = 0;  // (drawn again when it changes)
+    bool guess_shown = false;  // (the last frame drew them)
+    // (mu held) After output: the guesses the screen now has go (their
+    // echo's time kept); one the cursor has passed that it has otherwise
+    // stops the guessing.
+    void guess_check() {
+        if (guesses.empty()) return;
+        if (term.alt_screen()) return guess_stop(false);
+        const u64 now = now_ns();
+        while (!guesses.empty()) {
+            const Guess& g = guesses.front();
+            if (g.row >= term.rows() || g.col >= term.cols()) return guess_stop(true);
+            const u32 r = term.cursor_row();
+            const bool passed = r > g.row || (r == g.row && (term.cursor_col() > g.col || (term.cursor_col() == g.col && term.at(g.row, g.col).cp == g.cp && g.col + 1 == term.cols())));
+            if (!passed) return;
+            if (term.at(g.row, g.col).cp != g.cp) return guess_stop(true);
+            echo_ns = now - g.at;
+            guesses.erase(guesses.begin());
+            ++guess_gen;
+        }
+    }
+    void guess_stop(bool off) {
+        guesses.clear();
+        guess_off |= off;
+        ++guess_gen;
+    }
     std::atomic<bool> printed_news{false};
     void printed_feed(std::string_view got) {
         for (const char c : got) {
@@ -681,6 +719,7 @@ struct TermView {
                         at = c.at;
                     }
                     term.feed(got.substr(at));
+                    guess_check();
                     reply = term.take_reply();
                     if (in_place)
                         for (u32 row = 0; row <= term.cursor_row() && row < term.rows(); ++row) shown.push_back(term.row_text(row));
@@ -2235,7 +2274,14 @@ void TermTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
         v.scroll = std::min<u64>(v.scroll, t.history());
         if (v.vi.on) v.scroll = t.history() - std::min<u64>(vi_index(t, v.vi.top), t.history());  // (copy mode's view stays on its lines as the program writes)
         const u64 lit = host_.find_key(v.doc);  // (a search's matches)
-        u64 key = lit * 0x9E3779B97F4A7C15ull ^ t.generation() * 1000003ull ^ v.scroll * 7919 ^ font.generation() * 31 ^ (focused ? 1 : 0) ^ static_cast<u64>(cols) << 40 ^
+        // Predictive echo: guesses not echoed in time (a password's prompt)
+        // go, and none are made until Return; those left shown once echoes
+        // are slow (terminal.predict "auto": 30 ms), or always ("on").
+        if (!v.guesses.empty() && now_ns() - v.guesses.front().at > std::max<u64>(1'500'000'000ull, 3 * v.echo_ns)) v.guess_stop(true);
+        const int predict = v.conn ? host_.predict() : 0;
+        const bool guesses = !v.guesses.empty() && v.scroll == 0 && !t.alt_screen() && (predict == 2 || (predict == 1 && v.echo_ns >= 30'000'000ull));
+        v.guess_shown = guesses;
+        u64 key = (guesses ? (v.guess_gen + 1) * 0xD6E8FEB86659FD93ull : 0) ^ lit * 0x9E3779B97F4A7C15ull ^ t.generation() * 1000003ull ^ v.scroll * 7919 ^ font.generation() * 31 ^ (focused ? 1 : 0) ^ static_cast<u64>(cols) << 40 ^
                   (v.selected ? v.sel_line0 * 131 + v.sel_line1 * 137 + v.sel_col0 * 139 + v.sel_col1 * 149 + 1 : 0) ^ static_cast<u64>(pack(theme.fg)) << 8 ^
                   static_cast<u64>(pack(theme.bg)) << 20 ^ tl.theme_gen * 0x100000001B3ull ^ (v.vi.on ? (v.vi.gen + 1) * 0xC2B2AE3D27D4EB4Full : 0) ^ (v.broadcast ? 0x5bd1e995ull : 0);
         if (key != v.drawn || v.cols != cols || v.rows != rows) {
@@ -2295,6 +2341,13 @@ void TermTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
                 // The rest of a line from the history that is shorter than the view.
                 for (u32 c = n; c < cols; ++c) out[c] = font.glyph(' ') & (Font::kWide - 1);
             }
+            // The guesses, underlined, where their echo will be.
+            if (guesses)
+                for (const TermView::Guess& g : v.guesses) {
+                    if (g.row >= rows || g.col >= cols) continue;
+                    const u32 style = font.ensure_style(Font::kUnderline) ? Font::kUnderline : 0;
+                    v.box.cells[static_cast<size_t>(g.row) * cols + g.col] = (font.glyph(g.cp, style) & (Font::kWide - 1)) | pal.ink(fg0) << kCellInkShift;
+                }
             // A search's matches, the one chosen as what is selected.
             if (lit) {
                 std::vector<TermLit> found;
@@ -2609,6 +2662,12 @@ TermTabs::Key TermTabs::key(TermView& v, const SDL_KeyboardEvent& k, bool comman
     if (s.empty()) return ctrl && k.key == SDLK_TAB ? Key::kNotMine : Key::kTook;
     v.scroll = 0;
     v.selected = false;
+    if (v.conn) {  // (the guesses: Return starts again; Backspace takes back the last; any other key leaves the screen to say)
+        std::lock_guard lock(v.mu);
+        if (k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER) v.guess_stop(false), v.guess_off = false;
+        else if (k.key == SDLK_BACKSPACE && !ctrl && !alt && !v.guesses.empty()) v.guesses.pop_back(), ++v.guess_gen;
+        else if (!v.guesses.empty()) v.guess_stop(false);
+    }
     type(v, s);
     return took;
 }
@@ -2626,8 +2685,48 @@ bool TermTabs::text(TermView& v, const char* text) {
     }
     v.scroll = 0;
     v.selected = false;
+    const bool guessed = guess(v, text);  // (before it is sent: its echo may come at once)
     type(v, text);
-    return false;
+    return guessed;
+}
+
+// What is typed into a terminal on another machine, guessed where it will
+// show (terminal.predict): printable characters, at the cursor or after the
+// last guess, on its row; none in a full-screen program, past the row's
+// end, or after a wrong guess until Return.
+bool TermTabs::guess(TermView& v, const char* text) {
+    if (!v.conn || v.keep || v.stream() || !host_.predict()) return false;
+    std::lock_guard lock(v.mu);
+    Term& t = v.term;
+    if (t.alt_screen() || v.guess_off) return false;
+    u32 row = t.cursor_row(), col = t.cursor_col();
+    if (!v.guesses.empty()) row = v.guesses.back().row, col = v.guesses.back().col + 1;
+    const u64 now = now_ns();
+    bool any = false;
+    const std::string_view typed(text);
+    for (size_t i = 0; i < typed.size();) {
+        const Decoded d = decode_utf8(reinterpret_cast<const u8*>(typed.data()) + i, typed.size() - i);
+        i += d.len;
+        const u32 cp = d.cp;
+        if (cp < 0x20 || cp == 0x7F || col + 1 >= t.cols()) return v.guess_stop(false), true;  // (not a printable character, or the row's end: the screen's own)
+        v.guesses.push_back({row, col++, cp, now});
+        any = true;
+    }
+    if (any) ++v.guess_gen;
+    return any;
+}
+
+bool TermTabs::guessing(const TermView& v) { return !v.guesses.empty(); }
+
+std::string TermTabs::predict_dump(TermView& v) {
+    std::lock_guard lock(v.mu);
+    std::string out = "predict:";
+    for (const TermView::Guess& g : v.guesses) append_utf8(&out, g.cp);
+    if (v.guesses.empty()) out += " none";
+    else if (v.guess_shown) out += " (shown)";
+    if (v.guess_off) out += " (off until Return)";
+    out += " echo " + (v.echo_ns ? std::to_string(v.echo_ns / 1'000'000 / 100 * 100) + "+ ms" : std::string("unknown"));
+    return out;
 }
 
 namespace {

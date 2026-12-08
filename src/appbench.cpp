@@ -1623,6 +1623,9 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", prof_note(arg == "sum").c_str());
         } else if (verb == "term") {  // a terminal (term:folder, or in the folder being worked in)
             term_open(arg);
+        } else if (verb == "termpredict") {  // the terminal in front's predictive echo: what is guessed, not yet echoed, and the last echo's time
+            frame();
+            if (pane_->doc->term) std::fprintf(stderr, "%s\n", TermTabs::predict_dump(*pane_->doc->term).c_str());
         } else if (verb == "termwait") {  // the terminal in front shows this text (10 s at most)
             py_settle();  // (the Python console starts once its Python is known)
             if (!term_wait(arg)) std::fprintf(stderr, "termwait: no \"%s\" on the screen\n", arg.c_str());
