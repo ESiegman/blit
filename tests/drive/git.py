@@ -1419,7 +1419,7 @@ def test_a_working_set_per_branch(t):
     t.check("on feature: two files, two places in c.txt", [l for l in out if l.startswith("workset feature")], ["workset feature: src/deep/c.txt@5,60 other.txt@1"])
     t.check("back on main: its own", [l for l in out if l.startswith("blit: On ")], ["blit: On feature (from main): nothing visited on it yet", "blit: On main (from feature): its working set back, 1 file"])
     t.check("main's: poem.txt", [l for l in out if l.startswith("workset main")], ["workset main: poem.txt@1"])
-    out = lines(t, "frame;gitwait;git:switch:feature;frame;tabsdump;worksetdump;key:ctrl+F4;frame;key:%s+P;finddump;key:Escape;command:Git: Narrow the tree to this branch's working set (or not);treewait;panel;frame;treedump" % ("cmd" if sys.platform == "darwin" else "ctrl"), poem)
+    out = lines(t, "frame;gitwait;git:switch:feature;frame;tabsdump;worksetdump;key:cmd+W;frame;key:cmd+P;finddump;key:Escape;command:Git: Narrow the tree to this branch's working set (or not);treewait;panel;frame;treedump", poem)
     t.check("feature again, in a new run: its files opened", [l for l in out if l.startswith("blit: On ")], ["blit: On feature (from main): its working set back, 2 files (2 opened)"])
     t.check("the latest in front, at its place", [l for l in out if l.startswith("workset feature")], ["workset feature: src/deep/c.txt@5,60 other.txt@1"])
     t.check("all three open", [l for l in out if "|" in l and "poem.txt" in l], ["poem.txt | other.txt | c.txt"])
