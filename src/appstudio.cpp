@@ -24,6 +24,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <regex>
 #include <set>
 #include <tuple>
 
@@ -220,6 +221,15 @@ std::vector<FoundTarget> find_targets(const std::string& root) {
         } else if (ext == ".hip") {
             hip = true;
             if (hip_file.empty()) hip_file = p.filename().string();
+        }
+    }
+    // (A board the project's run configurations name: .blit/run.json's "chip", when no file said one.)
+    if (std::string run; !stm && !esp && fs_read(root + "/.blit/run.json", &run)) {
+        std::smatch m;
+        if (std::regex_search(run, m, std::regex(R"re("chip"\s*:\s*"([^"]+)")re"))) {
+            const std::string chip = lower(m[1].str());
+            if (chip.starts_with("stm32")) stm = true, stm_chip = chip.substr(0, 9);
+            else if (chip.starts_with("esp32")) esp = true, esp_chip = chip;
         }
     }
     for (char& c : stm_chip) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
@@ -505,6 +515,13 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
         const std::string was = s.target < s.targets.size() ? s.targets[s.target].name : std::string();
         s.targets = find_targets(root_dir);
         s.target = 0;
+        // (A run configuration that flashes and debugs a board: that board, not this machine.)
+        if (const BuildTask* rc = run_config(); rc && rc->board.set && s.targets.size() > 1)
+            for (size_t i = 1; i < s.targets.size(); ++i)
+                if (s.targets[i].kind == kStm32 || s.targets[i].kind == kEsp32) {
+                    s.target = i;
+                    break;
+                }
         for (size_t i = 0; i < s.targets.size(); ++i)
             if (s.targets[i].name == was) s.target = i;
     }

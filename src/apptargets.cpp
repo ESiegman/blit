@@ -412,6 +412,27 @@ std::vector<LabTarget> lab_scan(const std::string& root_s, bool* hdl, const std:
         if (!t.tool) t.missing = "arm-none-eabi-gcc";
         stm.emplace(dir, std::move(t));
     }
+    // (No source said which: a chip the project's run configurations name, .blit/run.json's "chip".)
+    if (const std::string run = stm.empty() ? read_head(root / ".blit" / "run.json", 1 << 16) : std::string(); !run.empty()) {
+        std::smatch m;
+        if (std::regex_search(run, m, std::regex(R"re("chip"\s*:\s*"(STM32[A-Za-z0-9]+)")re", std::regex::icase))) {
+            LabTarget t;
+            t.kind = LabTarget::kStm32;
+            std::string chip = m[1];
+            for (char& c : chip) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+            if (chip.size() > 9) chip = chip.substr(0, 9);
+            t.name = chip;
+            const char core = chip.size() > 5 ? chip[5] : 'F';
+            t.sub = core == 'H' ? "Cortex-M7 \xC2\xB7 480 MHz" : core == 'G' ? "Cortex-M4 \xC2\xB7 170 MHz" : core == 'L' ? "Cortex-M4 \xC2\xB7 80 MHz" : "Cortex-M4 \xC2\xB7 168 MHz";
+            t.file = (root / ".blit" / "run.json").string();
+            if (chip == "STM32H743") t.facts.push_back({"memory", "2 MB flash \xC2\xB7 1 MB RAM"});
+            t.facts.push_back({"source", ".blit/run.json"});
+            made(root, {".elf", ".hex"}, t);
+            t.tool = program_here("arm-none-eabi-gcc", {"$ARM_TOOLCHAIN/bin", "~/.local/opt/arm-gnu-toolchain*/bin", "/Applications/ArmGNUToolchain/*/arm-none-eabi/bin", "/opt/arm-gnu-toolchain*/bin"});
+            if (!t.tool) t.missing = "arm-none-eabi-gcc";
+            stm.emplace("", std::move(t));
+        }
+    }
     for (auto& [dir, t] : stm) out.push_back(std::move(t));
     for (const fs::path& f : files) {
         if (f.filename() != "sdkconfig") continue;
@@ -704,6 +725,7 @@ struct App::LabUi {
     bool built_failed = false;
     u32 failed_errors = 0;
     size_t sel = 0;  // the card picked (and the toolbar's target)
+    bool board_looked = false;  // (whether the run configuration's board has been picked for it, once its configurations are read)
     // The cards' and the Inspector's places that a click does something at.
     struct Spot {
         int x0, y0, x1, y1;
@@ -775,6 +797,19 @@ void App::lab_rescan() {
 void App::lab_follow() {
     lab_ensure();
     LabUi& u = *lab_;
+    // (A run configuration that flashes and debugs a board: that board's
+    // card picked, not this machine's, once the configurations are read;
+    // once, so that picking this machine after stays.)
+    if (u.scanned && !u.board_looked && u.sel == 0)
+        if (const BuildTask* rc = run_config()) {
+            u.board_looked = true;
+            if (rc->board.set)
+                for (size_t i = 0; i < u.targets.size(); ++i)
+                    if (u.targets[i].kind == LabTarget::kStm32 || u.targets[i].kind == LabTarget::kEsp32) {
+                        u.sel = i, ++u.gen, dirty_ = true;
+                        break;
+                    }
+        }
     // (The folder worked in; with none chosen yet, the project of the file in
     // front, as the toolbar names it; with no file, none. A new file with no
     // name yet in front keeps the project there was: nothing looked for again.)
@@ -853,8 +888,9 @@ void App::lab_sync() {
                 u.scanning = false;
                 u.scanned = true;
                 u.sel = 0;
+                u.board_looked = false;
                 for (size_t i = 0; i < u.targets.size(); ++i)
-                    if (u.targets[i].name == was) u.sel = i;
+                    if (u.targets[i].name == was) u.sel = i, u.board_looked = true;
             }
         }
         if (sh.usb_done) {
