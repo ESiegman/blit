@@ -63,6 +63,7 @@ def check(t, what, got, want):
     short = t.real.rsplit(".", 1)[0]
     got = re.sub(r"Python %s([ |])" % re.escape(short), r"Python V\1", got)
     got = re.sub(r" %s( |$)" % re.escape(t.real), r" V\1", got)
+    got = got.replace(" python3 V debugpy |", " python3 V |")  # (where this machine's python3 has debugpy)
     t.check(what, got, want)
 
 
@@ -417,7 +418,14 @@ def test_a_live_figure(t):
         zoomed = after("mouse:%d,%d;wheel:1" % (cx, cy), panned)
         t.check("the wheel: closer by a tenth, about the mouse", (round(zoomed[1] - zoomed[0], 2), panned[0] < zoomed[0] < zoomed[1] < panned[1]),
                 (round((panned[1] - panned[0]) / 1.1, 2), True))
-        t.check("two clicks: home", after("click:%d,%d,2" % (cx, cy), zoomed), [0, 10, 0, 100])
+        # (The first click may draw the figure again before the two are
+        # taken as one: home is waited for, not the first change.)
+        home = after("click:%d,%d,2" % (cx, cy), zoomed)
+        for _ in range(50):
+            if home == [0, 10, 0, 100]:
+                break
+            home = lims(b.last("wait:100;frame;plotsaxes"))
+        t.check("two clicks: home", home, [0, 10, 0, 100])
         out = b("key:q;wait:300;plotsdump")
         t.check("q: let go", [re.sub(r"@\d+", "", l) for l in out], ["blit: The figure is let go", "1 plots >line"])
         for _ in range(100):

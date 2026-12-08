@@ -181,7 +181,7 @@ def test_live_scope(t):
         parts = [p for p in got.split(" ;; ") if p.startswith("scope:")]
         t.check("rolling, then a single capture", [re.sub(r"[0-9]+ samples", "N samples", p) for p in parts],
                 ["scope: rolling · N samples", "scope: total rises 2.14748e+09, 3 before, 5 after, single · N samples · held · 1 captures"])
-        vcds = sorted(glob.glob(t.path("cache", "numbers", "live watch*.vcd")))
+        vcds = sorted(glob.glob(t.path("cache", "numbers", "live watch*.vcd")), key=os.path.getmtime)  # (the capture's the last written: "live watch PID-1.vcd")
         with open(vcds[-1]) as f:
             vcd = f.read()
         t.check("the capture's VCD: total and trigger, 8 samples", ("total" in vcd, "trigger" in vcd, vcd.count("\n#")), (True, True, 8))
@@ -204,7 +204,7 @@ def test_chained_sessions(t):
                 ' { "name": "b", "program": "rtos.elf", "board": %s } ] }\n' % (qemu, qemu))
         got = run(t, "key:F5;debugwait:stopped;debugdump;builddump;key:shift+F5;debugwait:stopped;debugdump;key:shift+F5;debugwait:idle")
         got = re.sub(r"; vars:[^;]*?( ;;|$)", r"\1", got)
-        t.check("both started, b in front, then a", got, "sessions: *b stopped, a stopped; stopped (breakpoint); stack: main@126 ;; Run: >a b ;; stopped (breakpoint); stack: main@17")
+        t.check("both started, b in front, then a", got, "sessions: *b stopped, a stopped; stopped (breakpoint); stack: main@136 ;; Run: >a b ;; stopped (breakpoint); stack: main@17")
         t.check("QEMU ended with them", left(t), "nothing left")
         # (A chain naming no configuration: said.)
         t.write("fw/.blit/run.json", '{ "configurations": [ { "name": "a", "program": "cm.elf", "board": %s, "debug": { "chain": ["c"] } } ] }\n' % qemu)

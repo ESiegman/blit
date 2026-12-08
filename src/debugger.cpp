@@ -6257,7 +6257,7 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
         if (u.rr) {  // (a replay's: backwards too)
             control(State::kBackOver, "\xE2\x86\xB6", "Step back", "Shift+F10");
             control(State::kBackOut, "\xE2\x86\x9F", "Step back out", host_.chord_text(SDLK_F11, static_cast<SDL_Keymod>(SDL_KMOD_CTRL | SDL_KMOD_SHIFT)).c_str());
-            control(State::kBackContinue, "\xE2\x97\x80", "Continue backwards", host_.chord_text(SDLK_F5, static_cast<SDL_Keymod>(SDL_KMOD_CTRL | SDL_KMOD_SHIFT)).c_str());
+            control(State::kBackContinue, "\xE2\x97\x80", "Continue backwards", host_.chord_text(SDLK_F5, static_cast<SDL_Keymod>(kCtrlShared ? SDL_KMOD_CTRL : SDL_KMOD_CTRL | SDL_KMOD_SHIFT)).c_str());
         }
         control(State::kRestart, "\xE2\x86\xBB", "Restart", host_.chord_text(SDLK_F5, static_cast<SDL_Keymod>(kPrimaryMod | SDL_KMOD_SHIFT)).c_str());
         control(State::kStop, "\xE2\x96\xA0", "Stop", "Shift+F5");

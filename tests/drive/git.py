@@ -959,7 +959,9 @@ def test_the_status_bar(t):
         t.once("frame;gitwait;%s;frame;gitwait;frame;settle;shotnow:%s" % (script, t.path(name + ".bmp")), poem, args=("--scale", "1"))
         return t.path(name + ".bmp")
 
-    none, branch, middle = shot("none", "frame"), shot("branch", "click:20,690;release"), shot("middle", "click:600,690;release")
+    # (300: between the file's name and "Ln 1, Col 1" with either system's
+    # font; 600 is on LF where the font is wider, as Linux's DejaVu is.)
+    none, branch, middle = shot("none", "frame"), shot("branch", "click:20,690;release"), shot("middle", "click:300,690;release")
     got = "%s %s" % ("same" if filecmp.cmp(none, branch, shallow=False) else "different", "same" if filecmp.cmp(none, middle, shallow=False) else "different")
     check(t, "a click on the branch opens the Git tab; one on nothing in the bar does nothing", got, "different same")
 

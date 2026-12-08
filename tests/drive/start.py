@@ -144,7 +144,9 @@ def test_arrows_on_the_welcome_page(t):
     t.check("and Up back the way it came", c("key:Down;key:Down;key:Up;key:Up"), "p")
     t.check("along the small buttons", c("key:Down;key:Right;key:Right;key:Right;key:Right"), "q")
     t.check("Up and Down keep to the column they began in", c("key:Down;key:Right;key:Right;key:Right;key:Down;key:Up"), "c")
-    t.check("Down from Connect to Server: the template under it", c("key:Right;key:Right;key:Right;key:Down"), "template:HIP")
+    # (Where the keys are spelled out, "Ctrl+Shift+F" and not "⇧⌘F", the
+    # small buttons reach under Connect to Server: Down goes to the last.)
+    t.check("Down from Connect to Server: what is under it", c("key:Right;key:Right;key:Right;key:Down"), "template:HIP" if t.mac else "q")
     t.check("and Up from there, back", c("key:Right;key:Right;key:Right;key:Down;key:Up"), "r")
     t.check("Right from Recent Projects: the template beside it", c("key:Down;key:Down;key:Right"), "template:C++")
     t.check("and Left, back", c("key:Down;key:Down;key:Right;key:Left"), "1")

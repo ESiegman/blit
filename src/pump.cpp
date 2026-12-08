@@ -375,11 +375,16 @@ int connect_to(const std::string& host, const std::string& port, std::string* wh
         return -1;
     }
     int fd = -1, err = 0;
+    // (Why the first address failed, unless it was only that this machine
+    // has no IPv6: ::1's EAFNOSUPPORT is not why 127.0.0.1 was refused.)
+    auto failed = [&](int e) {
+        if (!err || err == EAFNOSUPPORT || err == EADDRNOTAVAIL || err == ENETUNREACH) err = e;
+    };
     for (const addrinfo* list : found)
         for (const addrinfo* a = list; a && fd < 0; a = a->ai_next) {
             const int s = ::socket(a->ai_family, a->ai_socktype, a->ai_protocol);
             if (s < 0) {
-                err = errno;
+                failed(errno);
                 continue;
             }
             ::fcntl(s, F_SETFD, FD_CLOEXEC);
@@ -389,7 +394,7 @@ int connect_to(const std::string& host, const std::string& port, std::string* wh
                 break;
             }
             if (errno != EINPROGRESS) {
-                err = errno;
+                failed(errno);
                 ::close(s);
                 continue;
             }
@@ -403,7 +408,7 @@ int connect_to(const std::string& host, const std::string& port, std::string* wh
             if (e == 0) {
                 fd = s;
             } else {
-                err = e;
+                failed(e);
                 ::close(s);
             }
         }

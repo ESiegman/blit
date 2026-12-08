@@ -78,7 +78,7 @@ def system_frames(s):
     """What called main is the system's, where the debugger shows it: macOS's
     loader's start; on Linux, glibc's start code, which lldb names
     ___lldb_unnamed_symbol_N, glibc having no symbol for it."""
-    return re.sub(r"(main@[0-9]+) (start|___lldb_unnamed_symbol_[0-9]+)(@[0-9]+)?", r"\1", s)
+    return re.sub(r"(main@[0-9]+) (start|___lldb_unnamed_symbol_[0-9a-f]+)(@[0-9]+)?", r"\1", s)
 
 
 def rows_unplaced(s):
@@ -1514,7 +1514,10 @@ def test_fake_each_mpi_rank(t):
         return t.skip("MPI ranks are looked for in Linux's /proc")
     F = fake_setup(t)
     ranker = F + "/ranker"
-    shutil.copy(shutil.which("sleep"), ranker)
+    # (A program of its own: sleep copied, where it is one of uutils' many
+    # in one, as Ubuntu's, would be asked to be "ranker" and say no such.)
+    t.write(F + "/ranker.c", "#include <unistd.h>\nint main(void) { sleep(60); return 0; }\n")
+    subprocess.run(["cc", "-o", ranker, F + "/ranker.c"], check=True)
     procs = []
     try:
         for r, var in ((1, "OMPI_COMM_WORLD_RANK"), (0, "OMPI_COMM_WORLD_RANK"), (2, "PMIX_RANK")):
