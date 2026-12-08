@@ -1862,6 +1862,57 @@ or Esc keeps the tab open with its changes, and nothing closes or quits.
 blit.opt.git.enabled = false   -- no git at all
 ```
 
+### The project's shape
+
+Questions about how the project hangs together, answered from its files
+and its git history (`\cq`). Each answer is a Markdown report in the
+project's state folder, shown in the preview: a link to a line opens it
+there.
+
+**What a file changes with.** The status bar says what the file in front
+usually changes with, by the history: "usually changes with regs.sv (14
+of 17 commits)" (a file changed with it in at least three commits and a
+third of its own; commits of more than 40 files, sweeping renames, left
+out). `blit.opt.git.change_coupling = false` leaves it out. "Show the
+files that change together" (`\cqc`) lists every such pair, those with
+no `#include`, import, call or instance between them first: the coupling
+only the history shows (a firmware header and the RTL behind its
+registers, a MATLAB model and its C port).
+
+**The dependency structure matrix.** "Show the dependency structure
+matrix" (`\cqm`) counts the dependencies between folders: C and C++
+`#include`s of the project's own files, Python imports of its modules,
+MATLAB calls of its functions, and Verilog instances of its modules. The
+folders are ordered so that what is depended on comes after what depends
+on it, so dependencies fall below the diagonal; one above it is part of
+a cycle, marked `↻`. A number links to the lines behind it.
+
+**The architecture against its sketch.** "Check the architecture
+against its sketch" (`\cqa`) reads `docs/architecture.md` (or
+`ARCHITECTURE.md`): a Mermaid flowchart of the parts and the arrows
+allowed between them, and a ` ```map ` block that says which files are
+in which part, `glob -> Part` a line (`src/hal/** -> HAL`; the first
+that matches wins). It draws the sketch again from the code (a reflexion
+model): an arrow as it was where the code has it, a red arrow where the
+code has a dependency the sketch does not allow (its lines listed, and
+in Problems), a dotted one where the sketch allows one the code never
+uses. With no sketch it writes one to start from, a part for each top
+folder.
+
+**The hotspot map.** "Show the hotspot map" (`\cqh`) lists the files by
+their lines and their commits in the last 12 months, the big ones that
+change often first, and draws a treemap of the project in a tab beside
+it: area is lines, red is commits.
+
+**Docs that stay true.** "Check the docs' code references" (`\cqd`)
+reads the project's Markdown for references in backticks that no longer
+resolve: a path that is not a file beside the document or under the
+project, and a `function()` or `Type::name` that no source file has.
+Each is a warning in Problems. "Go to the decision record named here"
+(`\cqg`) opens the decision record that `ADR-7` at the cursor names
+(`docs/adr/0007-….md`), and "Show the code that cites this decision"
+(`\cqC`), in a decision record, lists the lines that name it.
+
 ## Finding files and text
 
 ![Cmd+P narrowing the files as letters are typed](media/find.gif)

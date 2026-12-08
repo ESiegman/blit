@@ -2163,6 +2163,27 @@ private:
     // The Markdown preview (appmarkdown.cpp, markdown.cpp, diagram.cpp): a tab
     // beside a Markdown file that shows it drawn, Mermaid diagrams and all.
     void md_open();
+    // The project's shape (apparch.cpp, archmodel.hpp): what changes with
+    // the file in front, files that change together with no link, the
+    // folders' dependency matrix, the code against a sketch of its
+    // architecture, the hotspot map, docs' code references that went stale,
+    // and decision records with the code that cites them.
+    struct ArchUi;
+    ArchUi& arch_ui();
+    std::shared_ptr<ArchUi> arch_;
+    u64 arch_gen_ = 0;
+    void arch_history(std::function<void(App&)> then);
+    std::string arch_note(const std::string& path);
+    void arch_report(const std::string& name, const std::string& text);
+    void arch_coupling_show();
+    void arch_dsm_show();
+    void arch_reflexion_show();
+    void arch_link(const std::string& link);
+    void arch_hotspots_show();
+    void arch_hotspots_draw(const std::string& root, const std::vector<struct ArchFile>& files, const std::map<std::string, u32>& churn);
+    void arch_docs_check();
+    void arch_adr_go();
+    void arch_adr_cited();
     // C and C++: a file compiled on its own, its command, a header's context,
     // define sets, a macro expanded, a struct's layout, the include graph,
     // the build's problems taken apart (appclang.cpp).

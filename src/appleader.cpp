@@ -225,6 +225,14 @@ std::vector<Leaf> leader_tree() {
     cmd("cl", "LSP log", "Show the language server's log");
     cmd("cv", "rename, each edit shown", "Rename the symbol, showing each edit\xE2\x80\xA6");
     cmd("cx", "refactor\xE2\x80\xA6", "Refactor\xE2\x80\xA6");
+    group("cq", "project shape");
+    cmd("cqc", "change together", "Show the files that change together");
+    cmd("cqm", "dependency matrix", "Show the dependency structure matrix");
+    cmd("cqa", "check architecture", "Check the architecture against its sketch");
+    cmd("cqh", "hotspot map", "Show the hotspot map");
+    cmd("cqd", "check docs' references", "Check the docs' code references");
+    cmd("cqg", "go to decision", "Go to the decision record named here");
+    cmd("cqC", "code citing decision", "Show the code that cites this decision");
 
     group("C", "c / c++");
     cmd("Cc", "compile this file", "Compile this file");

@@ -1109,10 +1109,15 @@ bool App::md_mouse_down(const SDL_MouseButtonEvent& b) {
             if (to != ~0u) v.top = to;
         } else if (link.starts_with("trace:") || link.starts_with("cell:")) {
             nb_trace_go(v.source, link);  // (a notebook's traceback: the place it names)
+        } else if (link.starts_with("blit-arch:")) {
+            arch_link(link);  // (an architecture report's: what is behind a cell or an edge)
         } else if (Doc* src = find_doc(v.source); src && !src->ed.path.empty()) {
             std::string path = link.substr(0, link.find('#'));
             if (!path.starts_with('/')) path = std::string(parent_of(full_path(src->ed.path))) + "/" + path;
-            open_path(path.c_str());
+            // (file#L12: at its line 12)
+            const size_t hash = link.find("#L");
+            if (hash != std::string::npos && hash + 2 < link.size() && std::isdigit(static_cast<unsigned char>(link[hash + 2]))) go_to_place(path, static_cast<u32>(std::atoi(link.c_str() + hash + 2)), 0);
+            else open_path(path.c_str());
         }
         break;
     }
