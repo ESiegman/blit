@@ -1843,6 +1843,11 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", out.c_str());
         } else if (verb == "logwait") {  // logwait:N, until the system log's tab in front has kept N entries, or its program ended (10 s at most)
             log_wait(std::strtoull(arg.c_str(), nullptr, 10));
+        } else if (verb == "why") {  // why:PATH@TIME, "Why does the signal have this value…" of that signal at that time
+            const size_t at = arg.rfind('@');
+            sv_why(arg.substr(0, at), at == std::string::npos ? -1 : std::atoll(arg.c_str() + at + 1));
+        } else if (verb == "explain") {  // explain:FILE:LINE or explain:PROPERTY, "Explain the failed assertion in the waves" of it
+            sv_explain(arg);
         } else if (verb == "svdump") {  // the SystemVerilog view in front (appsv.cpp): its title, then each line, runs of spaces as one
             std::fprintf(stderr, "%s\n", sv_dump().c_str());
         } else if (verb == "svwait") {  // until the regression and a constraint preview have ended (60 s at most), drawn after

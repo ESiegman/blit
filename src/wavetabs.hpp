@@ -50,6 +50,7 @@ public:
         virtual void copy(const std::string& text) = 0;  // into the system's clipboard
         virtual void source_of(const std::string& path) = 0;  // gd: a signal's place in the source, by its path in the dump (the HDL path map)
         virtual void drivers_of(const std::string& path) = 0;  // gD: what drives and reads it there
+        virtual void why_of(const std::string& path) { (void)path; }  // w: why it has its value at the cursor
         // A question about tab `doc` (its view given to the answer, if the
         // tab is still there): one of `items` chosen (with `swatches`, the
         // colours drawn beside them, if any), or text typed.
@@ -139,6 +140,16 @@ public:
     void read_if_changed(WaveView& v);  // a dump changed on disk read again, its tab on show or not (the source's values are of it)
     static bool value_at_cursor(const WaveView& v, u32 var, std::string* out);
     static bool bits_at_cursor(const WaveView& v, u32 var, std::string* out);
+    // A variable's bits at time t, and since when it has had them (false
+    // while the reading has the dump, or before its first value); the
+    // cursor's time (none: the dump's end).
+    static bool bits_at(const WaveView& v, u32 var, u64 t, std::string* out, u64* since);
+    static u64 cursor_time(const WaveView& v);
+    // The dump itself (hold its mu shared while reading it), and the
+    // stretch of time a question is asked over: the one chosen with v,
+    // else the whole run.
+    static std::shared_ptr<const Wave> dump(const WaveView& v);
+    static std::pair<u64, u64> stretch(const WaveView& v);
     // The rows on show over the view (or the stretch chosen with v) as
     // WaveDrom's WaveJSON: a cell a period of the first clock among them
     // (else 32 across), each value as it is in the middle of its cell.

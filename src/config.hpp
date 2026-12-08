@@ -304,6 +304,7 @@ struct Config {
     std::string python_interpreter;   // the Python every project takes, a path or a command ("": each its own, apppython.cpp)
     std::vector<std::string> python_kernel_wrap;  // the words a notebook's kernel's Python is run under (srun, apptainer exec IMG)
     bool git = true;        // show git's view of the files: changed lines, the Git tab of the side panel
+    bool change_coupling = true;  // the status bar says what the file in front usually changes with, by git's history
     bool git_blame_ignore_revs = true;  // blame passes over the commits a repository's .git-blame-ignore-revs names
 
     // [panel]

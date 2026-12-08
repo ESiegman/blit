@@ -1875,6 +1875,57 @@ or Esc keeps the tab open with its changes, and nothing closes or quits.
 blit.opt.git.enabled = false   -- no git at all
 ```
 
+### The project's shape
+
+Questions about how the project hangs together, answered from its files
+and its git history (`\cq`). Each answer is a Markdown report in the
+project's state folder, shown in the preview: a link to a line opens it
+there.
+
+**What a file changes with.** The status bar says what the file in front
+usually changes with, by the history: "usually changes with regs.sv (14
+of 17 commits)" (a file changed with it in at least three commits and a
+third of its own; commits of more than 40 files, sweeping renames, left
+out). `blit.opt.git.change_coupling = false` leaves it out. "Show the
+files that change together" (`\cqc`) lists every such pair, those with
+no `#include`, import, call or instance between them first: the coupling
+only the history shows (a firmware header and the RTL behind its
+registers, a MATLAB model and its C port).
+
+**The dependency structure matrix.** "Show the dependency structure
+matrix" (`\cqm`) counts the dependencies between folders: C and C++
+`#include`s of the project's own files, Python imports of its modules,
+MATLAB calls of its functions, and Verilog instances of its modules. The
+folders are ordered so that what is depended on comes after what depends
+on it, so dependencies fall below the diagonal; one above it is part of
+a cycle, marked `↻`. A number links to the lines behind it.
+
+**The architecture against its sketch.** "Check the architecture
+against its sketch" (`\cqa`) reads `docs/architecture.md` (or
+`ARCHITECTURE.md`): a Mermaid flowchart of the parts and the arrows
+allowed between them, and a ` ```map ` block that says which files are
+in which part, `glob -> Part` a line (`src/hal/** -> HAL`; the first
+that matches wins). It draws the sketch again from the code (a reflexion
+model): an arrow as it was where the code has it, a red arrow where the
+code has a dependency the sketch does not allow (its lines listed, and
+in Problems), a dotted one where the sketch allows one the code never
+uses. With no sketch it writes one to start from, a part for each top
+folder.
+
+**The hotspot map.** "Show the hotspot map" (`\cqh`) lists the files by
+their lines and their commits in the last 12 months, the big ones that
+change often first, and draws a treemap of the project in a tab beside
+it: area is lines, red is commits.
+
+**Docs that stay true.** "Check the docs' code references" (`\cqd`)
+reads the project's Markdown for references in backticks that no longer
+resolve: a path that is not a file beside the document or under the
+project, and a `function()` or `Type::name` that no source file has.
+Each is a warning in Problems. "Go to the decision record named here"
+(`\cqg`) opens the decision record that `ADR-7` at the cursor names
+(`docs/adr/0007-….md`), and "Show the code that cites this decision"
+(`\cqC`), in a decision record, lists the lines that name it.
+
 ## Finding files and text
 
 ![Cmd+P narrowing the files as letters are typed](media/find.gif)
@@ -11239,6 +11290,65 @@ step the signal its driver reads that is X or Z at the cursor too, until
 one whose driver reads none, where the X starts (a register never reset,
 a signal nothing assigns, an input given X from above). Each step has
 its value and its line; Enter opens it.
+
+**Why a signal has its value.** "Why does the signal have this value at
+the waves' cursor?" (`\huw`, or `w` in a wave tab) reads the sources for
+the assignment that gave the chosen signal the value it has: the line,
+each `if`, `else` and `case` item on the way to it with whether it held,
+its right side worked out, and the values it read. A register's inputs
+are read as they were just before the clock edge that set it (an
+asynchronous reset's at its own edge); a combinational signal's as they
+are at the cursor. Conditions are worked out with the dump's values,
+the module's parameters and its enums' names. A register that kept its
+value since says what its clock's last edge did ("no assignment's
+conditions held (if (en) did not hold)"). Enter on a value it read asks
+the same of that signal at that time, and `b` goes back. An input asks
+of the signal the instance above connects to it.
+
+**Virtual signals.** "Waves: add a signal from an expression…" (`e` in
+a wave tab) adds a row made from an expression over the dump's signals,
+in a scope named `virtual`: `fwd = ex_rd == id_rs1 && ex_we && ex_rd != 0`
+is evaluated wherever what it reads changes; `rose = a && !prev(a) @
+posedge clk` is sampled at the clock's edges as a register would, with
+`prev(x)` the sample before. An X in what it reads makes it X. It is one
+bit wide if it is only ever 0 or 1, else as wide as the widest signal it
+reads. It is kept with the view (its names written whole) and made again
+when the dump is opened again; `dd` on its row removes it. This lets a
+fix be tried against the waves without simulating again.
+
+**Valid/ready throughput.** "Show the valid/ready throughput of the
+handshakes in the waves" (`\huy`) finds each `*valid` with a `*ready`
+beside it (`tvalid`/`tready`, `in_valid`/`in_ready`) and counts, at
+each edge of the nearest clock over the stretch chosen with `v` (else
+the whole run), the cycles it transferred, stalled (valid without
+ready), starved (ready without valid) and idled, with its longest stall
+(Enter goes there). A scope with one handshake held back while another
+starves is named as the one that limits the flow.
+
+**A pipeline diagram.** "Show the pipeline diagram from the waves"
+(`\hui`) draws an instruction a row and a cycle a column, each cell the
+stage it was in: a capital where it entered the stage, lower case where
+it stayed (a stall), "flushed" if it left from any stage but the last.
+`.blit/pipeline.txt` (beside the dump, else in the project) names the
+stages in order, `stage NAME VALID ID` a line (ID the PC or tag the
+stage holds) and `clock PATH`; the first time, one guessed from the dump
+is written and opened to edit. Enter moves the wave cursor to the cycle
+under it, and `k` writes the run as Kanata's log (`NAME.kanata.log`
+beside the dump) for Konata.
+
+**Why an assertion failed.** "Explain the failed assertion in the waves"
+(`\hue`) finds the last attempt of the assertion that failed at or
+before the wave cursor and marks each value whose flip alone would make
+it pass (as IBM's RuleBase did): "req was 1 at cycle 1, ack was 0 at
+cycle 3". The marks are drawn on the wave tab's ruler; Enter moves the
+cursor to one and `w` asks why that signal had that value. For a
+formal run's counterexample it explains the property the run says
+failed; otherwise it asks for one, as `file:line` or written out. It
+reads `assert property (@(posedge clk) disable iff (rst) a |-> ##N b)`,
+`|=>`, a plain boolean, and an immediate `if (c) assert (x)` in an
+`always @(posedge clk)` (its clock the block's) or an `always @*`, with
+`$past`, `$rose`, `$fell`, `$stable` and `$changed`. Sequences beyond a
+single `##N` delay are not explained yet.
 
 ## How it is fast
 

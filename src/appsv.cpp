@@ -55,13 +55,15 @@
 #include "svxtrace.hpp"
 #include "textbox.hpp"
 #include "wake.hpp"
+#include "waveflow.hpp"
 #include "wavetabs.hpp"
+#include "wave.hpp"
 
 namespace blit {
 
 namespace {
 
-enum SvKind : u8 { kSvRegress, kSvLog, kSvAsserts, kSvClasses, kSvFactory, kSvConfigDb, kSvRand, kSvRegs, kSvCov, kSvCross, kSvXTrace, kSvCompare, kSvConflicts };
+enum SvKind : u8 { kSvRegress, kSvLog, kSvAsserts, kSvClasses, kSvFactory, kSvConfigDb, kSvRand, kSvRegs, kSvCov, kSvCross, kSvXTrace, kSvCompare, kSvConflicts, kSvWhy, kSvFlow, kSvPipe, kSvExplain };
 
 // The tab's styles: 3 the accent and 4 quieter (debug_tab_fill's), and these.
 constexpr u8 kStPlain = 0, kStAccent = 3, kStMuted = 4, kStError = 5, kStWarn = 6, kStOk = 7;
@@ -148,10 +150,20 @@ struct SvAct {
     i64 job = -1;
     std::string time;
     i64 group = -1, point = -1;
+    std::string path;  // (a why's line) the signal to ask why of next
+    i64 at = -1;       // and at what time
 };
 
 struct SvTab {
     u8 kind = 0;
+    // A why's: the signal and time shown, and those shown before it (b goes back).
+    std::string why_path;
+    i64 why_at = -1;
+    std::vector<std::pair<std::string, i64>> trail;
+    // A pipeline's: each cycle's time, the column its cells start at (two a cycle), and its Kanata log.
+    std::vector<u64> col_times;
+    u32 col0 = 0;
+    std::string kanata, kanata_path;
     std::vector<SvAct> acts;  // (each line's, from the first)
     // A log's: its lines, each read, and what is shown of them.
     std::string path;
@@ -256,7 +268,7 @@ struct App::SvUi {
     // taken in (its engine has ended a moment before that happens here).
     std::shared_ptr<Engine> rand_engine;
     bool rand_pending = false;
-    u64 tab_ids[16] = {};
+    u64 tab_ids[24] = {};
 };
 
 App::SvUi& App::sv_ui() {
@@ -1697,6 +1709,381 @@ void App::sv_xtrace() {
     sv_fill(*d, o, static_cast<i64>(std::max<size_t>(2, o.acts.size()) - 1));
 }
 
+// ---------------------------------------------------------------- why a value
+
+namespace {
+
+// Bits as a number and the bits: "5 (101)", "200 ('hc8)", "xx01".
+std::string why_shown(const std::string& bits) {
+    if (bits.empty() || x_unknown(bits) || bits.size() > 64) return bits;
+    u64 v = 0;
+    for (const char c : bits) v = (v << 1) | (c == '1' ? 1 : 0);
+    if (bits.size() == 1) return bits;
+    char hex[24];
+    std::snprintf(hex, sizeof hex, "'h%llx", static_cast<unsigned long long>(v));
+    return std::to_string(v) + " (" + (bits.size() <= 8 ? bits : std::string(hex)) + ")";
+}
+
+}  // namespace
+
+void App::sv_why(const std::string& path_in, i64 at) {
+    Pane* wp = nullptr;
+    size_t wt = 0;
+    WaveView* v = hdl_wave(&wp, &wt);
+    if (!v) return notify("No wave tab open", 1);
+    const std::vector<std::string> paths = WaveTabs::var_paths(*v);
+    std::string path = path_in;
+    if (path.empty()) {
+        const i64 chosen = WaveTabs::chosen_var(*v);
+        if (chosen < 0 || static_cast<size_t>(chosen) >= paths.size()) return notify("Choose the signal in the wave tab first", 1);
+        path = paths[static_cast<size_t>(chosen)];
+    }
+    const std::shared_ptr<const HdlIndex> ix = hdl_index_now();
+    if (!ix) return notify("No Verilog sources found (a file list, files.f, in the working folder)", 1);
+    std::map<std::string, u32> by_path;
+    for (size_t i = 0; i < paths.size(); ++i) {
+        by_path.emplace(paths[i], static_cast<u32>(i));
+        if (const size_t b = paths[i].find('['); b != std::string::npos) by_path.emplace(paths[i].substr(0, b), static_cast<u32>(i));  // (count[7:0] as count)
+    }
+    auto value = [&](const std::string& p, u64 t, std::string* bits, u64* since) {
+        auto it = by_path.find(p);
+        if (it == by_path.end() && p.find('.') != std::string::npos) it = by_path.find("TOP." + p);
+        if (it == by_path.end()) return false;
+        return WaveTabs::bits_at(*v, it->second, t, bits, since);
+    };
+    auto read = [this](const std::string& f, std::string* t) { return hdl_text(f, t); };
+    if (path.starts_with("TOP.")) path.erase(0, 4);
+    if (const size_t b = path.find('['); b != std::string::npos && path.back() == ']') path.resize(b);
+    const u64 t = at >= 0 ? static_cast<u64>(at) : WaveTabs::cursor_time(*v);
+    const WhyValue y = why_value(*ix, read, value, path, t);
+    Doc* d = sv_tab("Why " + path.substr(path.rfind('.') + 1), kSvWhy);
+    SvTab& tab = *d->sv;
+    tab.why_path = path, tab.why_at = static_cast<i64>(t);
+    SvOut o;
+    o.put("Why " + path + " is " + why_shown(y.value), kStAccent);
+    o.put("  \xC2\xB7 at " + std::to_string(t), kStMuted);
+    o.end();
+    std::string when = "  it took this value at " + std::to_string(y.since);
+    if (y.sequential) when += ", at an edge of " + y.clock + (y.sampled + 1 == y.since ? ": its inputs as they were just before it" : ": its inputs as they were then");
+    else if (!y.line.empty() && y.why.empty()) when += ": combinational, so as its inputs are now";
+    {
+        SvAct a;
+        a.time = std::to_string(y.since);
+        o.put(when, kStMuted);
+        o.end(a);
+    }
+    o.put("  Enter: the line, or why of the signal on it \xC2\xB7 t: go to its time \xC2\xB7 b: back", kStMuted);
+    o.end();
+    o.end();
+    for (const WhyCond& c : y.conds) {
+        SvAct a;
+        a.file = c.at.file, a.line = c.at.line;
+        o.put(!c.known ? "  ? " : c.held ? "  \xE2\x9C\x93 " : "  \xE2\x9C\x97 ", !c.known ? kStWarn : c.held ? kStOk : kStError);
+        o.put(c.shown);
+        o.put(!c.known ? "   could not be worked out" : c.held ? (c.want ? "   held" : "   did not hold, so the else") : (c.want ? "   did not hold" : "   held, so not the else"), kStMuted);
+        o.end(a);
+    }
+    if (!y.line.empty()) {
+        SvAct a;
+        a.file = y.at.file, a.line = y.at.line;
+        o.put("  \xE2\x96\xB6 ", kStAccent);
+        if (!y.at.file.empty()) o.put(leaf(y.at.file) + ":" + std::to_string(y.at.line) + "  ", kStMuted);
+        o.put(y.line);
+        if (!y.rhs_value.empty()) o.put("   = " + y.rhs_value, kStOk);
+        o.end(a);
+    }
+    if (!y.why.empty()) o.put("  " + y.why, y.line.empty() ? kStError : kStWarn), o.end();
+    if (!y.sure && y.why.empty()) o.put("  (not certain: another assignment could have set it, or a condition could not be worked out)", kStWarn), o.end();
+    if (!y.held.empty()) {
+        SvAct a;
+        o.put("  " + y.held, kStMuted);
+        o.end(a);
+    }
+    if (!y.reads.empty() || !y.follow.empty()) {
+        o.end();
+        o.put(y.reads.empty() ? "Ask why of" : "What it read" + std::string(y.sequential ? " (at " + std::to_string(y.sampled) + ")" : ""), kStAccent);
+        o.end();
+        std::set<std::string> listed;
+        for (const WhyRead& r : y.reads) {
+            SvAct a;
+            a.path = r.path, a.at = static_cast<i64>(y.sequential ? y.sampled : t);
+            o.put("  " + pad(r.name, 20));
+            o.put(r.path.empty() ? std::string("(not in the dump)") : why_shown(r.value), r.path.empty() ? kStMuted : x_unknown(r.value) ? kStWarn : kStOk);
+            o.end(a);
+            listed.insert(r.path);
+        }
+        for (const std::string& f : y.follow) {
+            if (listed.contains(f)) continue;
+            SvAct a;
+            a.path = f, a.at = static_cast<i64>(t);
+            std::string bits;
+            u64 since = 0;
+            value(f, t, &bits, &since);
+            o.put("  \xE2\x86\xB3 " + pad(f, 30));
+            o.put(why_shown(bits), x_unknown(bits) ? kStWarn : kStOk);
+            o.end(a);
+        }
+    }
+    sv_fill(*d, o, -1);
+}
+
+// ---------------------------------------------------------------- valid/ready, a pipeline, a counterexample
+
+namespace {
+
+std::string percent(u64 n, u64 of) {
+    char b[16];
+    std::snprintf(b, sizeof b, "%3.0f%%", of ? 100.0 * static_cast<double>(n) / static_cast<double>(of) : 0.0);
+    return b;
+}
+
+}  // namespace
+
+void App::sv_flow() {
+    Pane* wp = nullptr;
+    size_t wt = 0;
+    WaveView* v = hdl_wave(&wp, &wt);
+    if (!v) return notify("No wave tab open", 1);
+    const std::shared_ptr<const Wave> w = WaveTabs::dump(*v);
+    std::shared_lock lock(w->mu);
+    const std::vector<WaveHandshake> hs = wave_handshakes(*w);
+    if (hs.empty()) return notify("No handshakes in the dump: no *valid with a *ready beside it", 1);
+    const auto [t0, t1] = WaveTabs::stretch(*v);
+    struct Row {
+        const WaveHandshake* h;
+        WaveFlow f;
+        std::string clock;
+    };
+    std::vector<Row> rows;
+    std::map<i64, std::vector<u64>> edges;
+    for (const WaveHandshake& h : hs) {
+        const std::string scope = h.name.substr(0, h.name.rfind('.') == std::string::npos ? 0 : h.name.rfind('.'));
+        const i64 c = wave_clock_near(*w, scope);
+        if (c < 0) continue;
+        if (!edges.contains(c)) edges[c] = wave_edges(*w, static_cast<u32>(c));
+        rows.push_back({&h, wave_flow(*w, h, edges[c], t0, t1), w->path(static_cast<u32>(c))});
+    }
+    if (rows.empty()) return notify("No clock in the dump for its handshakes (a signal named clk)", 1);
+    Doc* d = sv_tab("Valid/ready throughput", kSvFlow);
+    SvOut o;
+    o.put("Valid/ready throughput", kStAccent);
+    o.put("  \xC2\xB7 " + std::to_string(rows.size()) + (rows.size() == 1 ? " handshake" : " handshakes") + ", " + w->time_text(t0) + " to " + w->time_text(t1), kStMuted);
+    o.end();
+    o.put("  each cycle a transfer (valid and ready), a stall (valid, not ready: back-pressure), starved (ready, not valid) or idle \xC2\xB7 Enter: the longest stall", kStMuted);
+    o.end();
+    o.end();
+    size_t wide = 12;
+    for (const Row& r : rows) wide = std::max(wide, r.h->name.size() + 2);
+    o.put("  " + pad("handshake", wide) + pad("cycles", 8) + pad("transfers", 11) + pad("stalled", 9) + pad("starved", 9) + pad("idle", 7) + "longest stall", kStMuted);
+    o.end();
+    for (const Row& r : rows) {
+        SvAct a;
+        if (r.f.longest) a.time = std::to_string(r.f.longest_at);
+        o.put("  " + pad(r.h->name, wide));
+        o.put(pad(std::to_string(r.f.cycles), 8), kStMuted);
+        o.put(pad(percent(r.f.transfers, r.f.cycles), 11), kStOk);
+        o.put(pad(percent(r.f.stalls, r.f.cycles), 9), r.f.stalls * 4 > r.f.cycles ? kStError : kStPlain);
+        o.put(pad(percent(r.f.starves, r.f.cycles), 9), r.f.starves * 4 > r.f.cycles ? kStWarn : kStPlain);
+        o.put(pad(percent(r.f.idles, r.f.cycles), 7), kStMuted);
+        o.put(r.f.longest ? std::to_string(r.f.longest) + (r.f.longest == 1 ? " cycle at " : " cycles at ") + w->time_text(r.f.longest_at) : std::string("none"), kStMuted);
+        o.end(a);
+    }
+    // The stage that limits: in a scope, one handshake back-pressured (its input) while another starves (its output).
+    std::map<std::string, std::vector<const Row*>> by_scope;
+    for (const Row& r : rows) by_scope[r.h->name.substr(0, r.h->name.rfind('.') == std::string::npos ? 0 : r.h->name.rfind('.'))].push_back(&r);
+    bool said = false;
+    for (const auto& [scope, rs] : by_scope) {
+        const Row* in = nullptr;
+        const Row* out = nullptr;
+        for (const Row* r : rs) {
+            if (r->f.stalls * 5 >= r->f.cycles && (!in || r->f.stalls > in->f.stalls)) in = r;
+            if (r->f.starves * 5 >= r->f.cycles && (!out || r->f.starves > out->f.starves)) out = r;
+        }
+        if (!in || !out || in == out) continue;
+        if (!said) o.end(), said = true;
+        o.put("  \xE2\x96\xB6 " + (scope.empty() ? std::string("the top") : scope), kStError);
+        o.put(" limits the flow: " + in->h->name + " is held back " + percent(in->f.stalls, in->f.cycles) + " of cycles while " + out->h->name + " starves " +
+                  percent(out->f.starves, out->f.cycles),
+              kStMuted);
+        o.end();
+    }
+    sv_fill(*d, o, -1);
+}
+
+void App::sv_pipeline() {
+    Pane* wp = nullptr;
+    size_t wt = 0;
+    WaveView* v = hdl_wave(&wp, &wt);
+    if (!v) return notify("No wave tab open", 1);
+    const std::shared_ptr<const Wave> w = WaveTabs::dump(*v);
+    // The stages, as .blit/pipeline.txt names them (beside the dump, else in the project).
+    const std::string dump = WaveTabs::path(*v);
+    const std::string here = dump.substr(0, dump.rfind('/') == std::string::npos ? 0 : dump.rfind('/'));
+    const std::string* root = panel_root();
+    std::string spec_path = here + "/.blit/pipeline.txt", text;
+    if (!fs_read(spec_path, &text) && root) {
+        spec_path = *root + "/.blit/pipeline.txt";
+        fs_read(spec_path, &text);
+    }
+    if (text.empty()) {
+        // (none: one written from the dump's *valid signals that have a pc, id or tag beside them, to edit)
+        std::string guess = "# The pipeline's stages for \"Show the pipeline diagram from the waves\", in order:\n# stage NAME VALID ID   (ID: the PC, or a tag, the stage holds)\n# clock PATH\n";
+        {
+            std::shared_lock lock(w->mu);
+            for (u32 x = 0; x < w->vars.size(); ++x) {
+                const std::string n = w->vars[x].name;
+                if (!n.ends_with("valid") || w->vars[x].width != 1) continue;
+                const std::string start = n.substr(0, n.size() - 5);
+                for (const u32 y : w->scopes[w->vars[x].scope].vars)
+                    for (const std::string_view id : {"pc", "id", "tag"})
+                        if (w->vars[y].name == start + std::string(id)) {
+                            std::string stage = start;
+                            while (!stage.empty() && stage.back() == '_') stage.pop_back();
+                            guess += "stage " + (stage.empty() ? std::string("S") : stage) + " " + w->path(x) + " " + w->path(y) + "\n";
+                        }
+            }
+            if (const i64 c = wave_clock_near(*w, {}); c >= 0) guess += "clock " + w->path(static_cast<u32>(c)) + "\n";
+        }
+        std::string err;
+        if (!fs_mkdirs(spec_path.substr(0, spec_path.rfind('/')), &err) || !fs_write(spec_path, guess, &err)) return notify("Could not write " + spec_path + ": " + err, 1);
+        open_path(spec_path.c_str());
+        return notify("Name the pipeline's stages in .blit/pipeline.txt (one guessed from the dump), then show the diagram again");
+    }
+    WavePipeSpec spec;
+    std::string why;
+    WavePipe p;
+    {
+        std::shared_lock lock(w->mu);
+        if (!wave_pipe_spec(*w, text, &spec, &why)) return notify(".blit/pipeline.txt: " + why, 1);
+        const auto [t0, t1] = WaveTabs::stretch(*v);
+        p = wave_pipe(*w, spec, t0, t1);
+    }
+    if (p.insns.empty()) return notify("No stage was ever valid at a clock edge", 1);
+    Doc* d = sv_tab("Pipeline", kSvPipe);
+    SvTab& tab = *d->sv;
+    tab.col_times = p.times;
+    tab.kanata = wave_pipe_kanata(p, spec);
+    tab.kanata_path = dump.substr(0, dump.rfind('.')) + ".kanata.log";
+    SvOut o;
+    std::string names;
+    for (const WavePipeStage& s : spec.stages) names += (names.empty() ? "" : " ") + s.name;
+    o.put("Pipeline", kStAccent);
+    o.put("  \xC2\xB7 " + std::to_string(spec.stages.size()) + " stages (" + names + "), " + std::to_string(p.insns.size()) + " instructions over " +
+              std::to_string(p.times.size()) + " cycles of " + w->path(spec.clock),
+          kStMuted);
+    o.end();
+    o.put("  Enter: the wave cursor to the cycle under it \xC2\xB7 k: write it as Kanata's log, for Konata", kStMuted);
+    o.end();
+    o.end();
+    // (a stage a letter: its name's first, else its number)
+    std::vector<char> mark;
+    for (size_t k = 0; k < spec.stages.size(); ++k) {
+        char c = spec.stages[k].name.empty() ? static_cast<char>('0' + k % 10) : spec.stages[k].name[0];
+        if (std::ranges::find(mark, c) != mark.end()) c = static_cast<char>('0' + k % 10);
+        mark.push_back(c);
+    }
+    const u32 idw = 12;
+    tab.col0 = 2 + idw;
+    std::string ruler(tab.col0, ' ');
+    for (size_t c = 0; c < p.times.size(); c += 5) {
+        const std::string n = std::to_string(c);
+        ruler.resize(tab.col0 + 2 * c, ' ');
+        ruler += n;
+    }
+    o.put(ruler, kStMuted);
+    o.end();
+    char idb[32];
+    for (const WavePipeInsn& in : p.insns) {
+        std::snprintf(idb, sizeof idb, "0x%llx", static_cast<unsigned long long>(in.id));
+        o.put("  " + pad(idb, idw), in.retired ? kStPlain : kStMuted);
+        std::string cells(2 * in.first, ' ');
+        i32 was = -1;
+        for (const i32 s : in.stage) {
+            cells += s < 0 ? '-' : (s == was ? static_cast<char>(std::tolower(static_cast<unsigned char>(mark[static_cast<size_t>(s)]))) : mark[static_cast<size_t>(s)]);
+            cells += ' ';
+            was = s;
+        }
+        o.put(cells, in.retired ? kStOk : kStWarn);
+        if (!in.retired && in.first + in.stage.size() < p.times.size()) o.put(" flushed", kStError);
+        SvAct a;
+        a.time = std::to_string(p.times[in.first]);
+        o.end(a);
+    }
+    o.end();
+    o.put("  a capital: the cycle it entered the stage; lower case: it stayed (a stall)", kStMuted);
+    o.end();
+    sv_fill(*d, o, -1);
+}
+
+void App::sv_explain(const std::string& given) {
+    Pane* wp = nullptr;
+    size_t wt = 0;
+    WaveView* v = hdl_wave(&wp, &wt);
+    if (!v) return notify("No wave tab open", 1);
+    const std::string dump = WaveTabs::path(*v);
+    std::string text = given, block_clock, where;
+    bool comb = false;
+    if (text.empty()) {
+        const auto it = cex_props_.find(dump);
+        if (it == cex_props_.end()) {
+            find_choose(kFindInput, "The failed assertion: file:line, or the property (req |-> ##2 ack)", {}, [this](const std::string& s) {
+                if (!s.empty()) sv_explain(s);
+            });
+            return;
+        }
+        text = it->second.first + ":" + std::to_string(it->second.second);
+    }
+    // file:line: the assertion's statement there.
+    if (const size_t c = text.rfind(':'); c != std::string::npos && c + 1 < text.size() && std::all_of(text.begin() + static_cast<std::ptrdiff_t>(c) + 1, text.end(), [](char x) { return std::isdigit(static_cast<unsigned char>(x)); })) {
+        std::string src;
+        const std::string file = text.substr(0, c);
+        if (!hdl_text(file, &src) && !fs_read(file, &src)) return notify("Could not read " + file, 1);
+        where = file.substr(file.rfind('/') + 1) + ":" + text.substr(c + 1);
+        text = wave_property_at(src, static_cast<u32>(std::atoi(text.c_str() + c + 1)), &block_clock, &comb);
+        if (text.empty()) return notify("No assertion at " + where, 1);
+    }
+    WaveProperty prop;
+    std::string why;
+    if (!wave_property(text, &prop, &why)) return notify(why, 1);
+    if (prop.clock.empty() && !block_clock.empty()) {
+        prop.edge = block_clock.starts_with("negedge") ? -1 : 1;
+        prop.clock = block_clock.substr(8);
+    }
+    prop.comb = comb;
+    const std::shared_ptr<const Wave> w = WaveTabs::dump(*v);
+    WaveExplained ex;
+    {
+        std::shared_lock lock(w->mu);
+        const u64 cursor = WaveTabs::cursor_time(*v);
+        ex = wave_explain(*w, prop, {}, cursor ? cursor : w->end);  // (no cursor placed: the whole run)
+    }
+    Doc* d = sv_tab("Why the assertion failed", kSvExplain);
+    SvOut o;
+    o.put("Why it failed", kStAccent);
+    o.put("  \xC2\xB7 " + (where.empty() ? std::string("the property given") : where) + (ex.failed ? ", its attempt from cycle " + std::to_string(ex.from) + " (" + w->time_text(ex.from_time) + ") to cycle " + std::to_string(ex.to) + " (" + w->time_text(ex.to_time) + ")" : std::string()), kStMuted);
+    o.end();
+    o.put("  " + (prop.ante.empty() ? prop.cons : prop.ante + " |-> " + (prop.delay ? "##" + std::to_string(prop.delay) + " " : std::string()) + prop.cons), kStPlain);
+    o.end();
+    o.put("  each value marked is one whose flip alone would make it pass \xC2\xB7 Enter: the wave cursor there \xC2\xB7 w: why that signal had that value", kStMuted);
+    o.end();
+    o.end();
+    std::vector<std::pair<std::string, std::string>> flags;
+    for (const WaveCause& c : ex.causes) {
+        SvAct a;
+        a.time = std::to_string(c.time);
+        a.path = c.path;
+        a.at = static_cast<i64>(prop.comb || !c.time ? c.time : c.time - 1);  // (its value as the edge read it)
+        o.put("  \xE2\x97\x8F ", kStError);
+        o.put(c.path.substr(c.path.rfind('.') + 1) + " was " + c.value, kStPlain);
+        o.put("  at cycle " + std::to_string(c.cycle) + " (" + w->time_text(c.time) + ")", kStMuted);
+        o.end(a);
+        flags.emplace_back(std::to_string(c.time), "\xE2\x97\x8F " + c.path.substr(c.path.rfind('.') + 1) + "=" + c.value);
+    }
+    if (!ex.why.empty()) o.put("  " + ex.why, ex.failed ? kStWarn : kStError), o.end();
+    if (!flags.empty()) WaveTabs::set_flags(*v, flags);
+    sv_fill(*d, o, -1);
+}
+
 // ---------------------------------------------------------------- keys
 
 bool App::sv_key(const SDL_KeyboardEvent& k) {
@@ -1871,6 +2258,58 @@ bool App::sv_key(const SDL_KeyboardEvent& k) {
         case kSvRand:
             if (enter) return a ? (go_source(*a), took()) : took();
             if (k.key == SDLK_P && !shift) return sv_rand_preview(d->id), took();
+            return false;
+        case kSvWhy:
+            if (enter) {
+                if (!a) return took();
+                if (!a->path.empty()) {
+                    t.trail.emplace_back(t.why_path, t.why_at);
+                    const std::vector<std::pair<std::string, i64>> trail = t.trail;
+                    sv_why(a->path, a->at);
+                    if (Doc* dd = svui_ && svui_->tab_ids[kSvWhy] ? find_doc(svui_->tab_ids[kSvWhy]) : nullptr; dd && dd->sv) dd->sv->trail = trail;
+                    return took();
+                }
+                return go_source(*a), took();
+            }
+            if (k.key == SDLK_T && !shift) return a ? (go_time(*a), took()) : took();
+            if (k.key == SDLK_B && !shift) {
+                if (t.trail.empty()) return notify("Nothing before this"), took();
+                std::vector<std::pair<std::string, i64>> trail = t.trail;
+                const auto back = trail.back();
+                trail.pop_back();
+                sv_why(back.first, back.second);
+                if (Doc* dd = svui_ && svui_->tab_ids[kSvWhy] ? find_doc(svui_->tab_ids[kSvWhy]) : nullptr; dd && dd->sv) dd->sv->trail = trail;
+                return took();
+            }
+            return false;
+        case kSvFlow:
+            if (enter) return a ? (go_time(*a), took()) : took();
+            return false;
+        case kSvPipe:
+            if (enter) {
+                const u64 at = d->ed.cursor() - d->ed.buf.line_start(line);
+                if (at >= t.col0 && (at - t.col0) / 2 < t.col_times.size()) {
+                    SvAct x;
+                    x.time = std::to_string(t.col_times[(at - t.col0) / 2]);
+                    go_time(x);
+                } else if (a) {
+                    go_time(*a);
+                }
+                return took();
+            }
+            if (k.key == SDLK_K && !shift) {
+                std::string err;
+                if (!fs_write(t.kanata_path, t.kanata, &err)) return notify("Could not write " + t.kanata_path + ": " + err, 1), took();
+                notify("Wrote " + leaf(t.kanata_path) + ": open it in Konata");
+                return took();
+            }
+            return false;
+        case kSvExplain:
+            if (enter) return a ? (go_time(*a), took()) : took();
+            if (k.key == SDLK_W && !shift) {
+                if (a && !a->path.empty()) sv_why(a->path, a->at);
+                return took();
+            }
             return false;
         case kSvRegs:
             if (enter) return a ? (go_source(*a), took()) : took();

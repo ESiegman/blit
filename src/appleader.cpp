@@ -311,6 +311,14 @@ std::vector<Leaf> leader_tree() {
     cmd("cG", "a server's log\xE2\x80\xA6", "Show a language server's log\xE2\x80\xA6");
     cmd("cK", "hover in Docs tab", "Show the hover in the Docs tab");
     cmd("cX", "server command\xE2\x80\xA6", "Run a language server command\xE2\x80\xA6");
+    group("cq", "project shape");
+    cmd("cqc", "change together", "Show the files that change together");
+    cmd("cqm", "dependency matrix", "Show the dependency structure matrix");
+    cmd("cqa", "check architecture", "Check the architecture against its sketch");
+    cmd("cqh", "hotspot map", "Show the hotspot map");
+    cmd("cqd", "check docs' references", "Check the docs' code references");
+    cmd("cqg", "go to decision", "Go to the decision record named here");
+    cmd("cqC", "code citing decision", "Show the code that cites this decision");
 
     group("C", "c / c++");
     cmd("Cc", "compile this file", "Compile this file");
@@ -636,6 +644,10 @@ std::vector<Leaf> leader_tree() {
     cmd("hux", "X back", "Trace the X at the waves' cursor back");
     cmd("hup", "regs as UVM package", "Write the register map as a UVM package");
     cmd("huP", "regs as C header", "Write the register map as a C header");
+    cmd("huw", "why this value", "Why does the signal have this value at the waves' cursor?");
+    cmd("huy", "valid/ready throughput", "Show the valid/ready throughput of the handshakes in the waves");
+    cmd("hui", "pipeline diagram", "Show the pipeline diagram from the waves");
+    cmd("hue", "explain failed assertion", "Explain the failed assertion in the waves");
 
     group("s", "search");
     cmd("sf", "files", "Go to file");
@@ -821,6 +833,8 @@ std::vector<Leaf> leader_tree() {
     cmd("WT", "previous failed assertion", "Waves: previous failed assertion");
     cmd("WS", "spectrum", "Waves: spectrum of the row");
     cmd("Wb", "decode a protocol\xE2\x80\xA6", "Waves: decode a protocol\xE2\x80\xA6");
+    cmd("WE", "signal from expression\xE2\x80\xA6", "Waves: add a signal from an expression\xE2\x80\xA6");
+    cmd("Ww", "why this value", "Waves: why the signal has its value at the cursor");
 
     group("R", "remote");
     cmd("Rc", "connect\xE2\x80\xA6", "Connect to a server\xE2\x80\xA6");

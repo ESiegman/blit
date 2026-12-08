@@ -96,9 +96,13 @@ def test_the_daily_commands_keys(t):
     d = t.dir
     # (Once the project has been looked through: until then no command is
     # kept from the search for want of a target, and a GPU's would be here.)
-    t.check("gS: stage the change at the cursor", run(t, "frame;buildsettle;key:cmd+shift+p;text:stage the change at;finddump"), "commands [stage the change at] 6 : >Git: Stage the change at the cursor (gS) Git: Unstage the change at the cursor Git: Show all the changes Git: Show the old text of the change at the cursor Search in files: in the changed files Git: Commits whose changes match a regular expression\u2026")
-    t.check("gL: the file's history", run(t, "frame;key:cmd+shift+p;text:the file's history;finddump"), "commands [the file's history] 2 : >Git: The file's history (gL) Show the file's local history")
     import re
+
+    # (The first few: others that match the words come and go with new commands.)
+    got = run(t, "frame;buildsettle;key:cmd+shift+p;text:stage the change at;finddump")
+    got = re.sub(r" Git: Show the old text.*", "", re.sub(r" [0-9]* : >", " : >", got, count=1), count=1)
+    t.check("gS: stage the change at the cursor", got, "commands [stage the change at] : >Git: Stage the change at the cursor (gS) Git: Unstage the change at the cursor Git: Show all the changes")
+    t.check("gL: the file's history", run(t, "frame;key:cmd+shift+p;text:the file's history;finddump"), "commands [the file's history] 2 : >Git: The file's history (gL) Show the file's local history")
 
     got = run(t, "frame;key:cmd+shift+p;text:run the tests;finddump")
     got = re.sub(r" Run the (failed|tests with).*", "", re.sub(r" [0-9]* : >", " : >", got, count=1), count=1)  # (the first: the others after it, as they come)

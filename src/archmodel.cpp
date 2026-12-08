@@ -1,0 +1,712 @@
+#include "archmodel.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <functional>
+
+#include "fsio.hpp"
+
+namespace blit {
+
+namespace {
+
+bool word_char(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; }
+
+std::string trim(std::string_view s) {
+    size_t a = 0, b = s.size();
+    while (a < b && std::isspace(static_cast<unsigned char>(s[a]))) ++a;
+    while (b > a && std::isspace(static_cast<unsigned char>(s[b - 1]))) --b;
+    return std::string(s.substr(a, b - a));
+}
+
+std::string ext_of(std::string_view p) {
+    const size_t dot = p.find_last_of('.'), slash = p.find_last_of('/');
+    if (dot == std::string_view::npos || (slash != std::string_view::npos && dot < slash)) return {};
+    std::string e(p.substr(dot + 1));
+    for (char& c : e) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return e;
+}
+
+enum Lang { kNone, kC, kPy, kM, kHdl };
+
+Lang lang_of(std::string_view p) {
+    const std::string e = ext_of(p);
+    if (e == "c" || e == "h" || e == "cc" || e == "cpp" || e == "cxx" || e == "hpp" || e == "hh" || e == "hxx" || e == "inl" || e == "cu" || e == "hip" || e == "ino") return kC;
+    if (e == "py") return kPy;
+    if (e == "m") return kM;
+    if (e == "v" || e == "sv" || e == "svh" || e == "vh") return kHdl;
+    return kNone;
+}
+
+std::string dir_of(const std::string& p) {
+    const size_t s = p.rfind('/');
+    return s == std::string::npos ? std::string() : p.substr(0, s);
+}
+
+std::string stem_of(const std::string& p) {
+    const size_t s = p.rfind('/');
+    std::string n = s == std::string::npos ? p : p.substr(s + 1);
+    return n.substr(0, n.rfind('.'));
+}
+
+// "a/./b/../c" as "a/c".
+std::string normal(const std::string& p) {
+    std::vector<std::string> parts;
+    for (size_t at = 0; at <= p.size();) {
+        size_t e = p.find('/', at);
+        if (e == std::string::npos) e = p.size();
+        const std::string part = p.substr(at, e - at);
+        if (part == "..") {
+            if (!parts.empty()) parts.pop_back();
+        } else if (!part.empty() && part != ".") {
+            parts.push_back(part);
+        }
+        at = e + 1;
+    }
+    std::string out;
+    for (const std::string& s : parts) out += (out.empty() ? "" : "/") + s;
+    return out;
+}
+
+// The text with comments blanked (C's and SystemVerilog's // and /* */, Python's and MATLAB's # and %).
+std::string uncommented(std::string_view s, Lang l) {
+    std::string out(s);
+    for (size_t i = 0; i < out.size(); ++i) {
+        const char c = out[i];
+        if (c == '"' && l != kM) {  // (a string: kept, it may be an #include's)
+            for (++i; i < out.size() && out[i] != '"' && out[i] != '\n'; ++i)
+                if (out[i] == '\\') ++i;
+            continue;
+        }
+        if ((l == kC || l == kHdl) && out.compare(i, 2, "//") == 0) {
+            while (i < out.size() && out[i] != '\n') out[i++] = ' ';
+        } else if ((l == kC || l == kHdl) && out.compare(i, 2, "/*") == 0) {
+            for (; i < out.size() && out.compare(i, 2, "*/") != 0; ++i)
+                if (out[i] != '\n') out[i] = ' ';
+            if (i + 1 < out.size()) out[i] = out[i + 1] = ' ', ++i;
+        } else if ((l == kPy && c == '#') || (l == kM && c == '%')) {
+            while (i < out.size() && out[i] != '\n') out[i++] = ' ';
+        }
+    }
+    return out;
+}
+
+u32 line_at(std::string_view s, size_t off) { return static_cast<u32>(std::count(s.begin(), s.begin() + static_cast<std::ptrdiff_t>(std::min(off, s.size())), '\n') + 1); }
+
+std::string line_text(std::string_view s, size_t off) {
+    const size_t a = s.rfind('\n', off == 0 ? 0 : off - 1);
+    const size_t from = a == std::string_view::npos || off == 0 ? 0 : a + 1;
+    const size_t e = s.find('\n', off);
+    return trim(s.substr(from, e == std::string_view::npos ? std::string_view::npos : e - from));
+}
+
+bool skipped_dir(const std::string& n) {
+    static const std::set<std::string> k = {".git", ".blit", ".cache", "node_modules", "__pycache__", ".venv", "venv", ".tox", "dist", "out", "obj_dir", ".pytest_cache",
+                                            ".mypy_cache", ".idea", ".vscode", "target"};
+    return k.contains(n) || n.starts_with("build") || n.starts_with("cmake-build") || n.starts_with(".") || n.ends_with(".app");
+}
+
+}  // namespace
+
+std::vector<ArchFile> arch_files(const std::string& root, size_t most) {
+    std::vector<ArchFile> out;
+    std::function<void(const std::string&)> walk = [&](const std::string& rel) {
+        if (out.size() >= most) return;
+        std::vector<FsEntry> es = fs_list(rel.empty() ? root : root + "/" + rel);
+        std::ranges::sort(es, [](const FsEntry& a, const FsEntry& b) { return a.name < b.name; });
+        for (const FsEntry& e : es) {
+            const std::string p = rel.empty() ? e.name : rel + "/" + e.name;
+            if (e.dir) {
+                if (!skipped_dir(e.name)) walk(p);
+                continue;
+            }
+            if (lang_of(p) == kNone) continue;
+            ArchFile f;
+            f.path = p;
+            if (!fs_read(root + "/" + p, &f.text, 1u << 20)) continue;
+            f.lines = static_cast<u32>(std::count(f.text.begin(), f.text.end(), '\n') + (f.text.empty() || f.text.back() == '\n' ? 0 : 1));
+            out.push_back(std::move(f));
+            if (out.size() >= most) return;
+        }
+    };
+    walk({});
+    return out;
+}
+
+std::vector<ArchDep> arch_deps(const std::vector<ArchFile>& files) {
+    std::vector<ArchDep> out;
+    std::set<std::string> all;
+    std::map<std::string, std::vector<std::string>> by_name;  // a file's name (and its stem, for .m and .py) to its paths
+    for (const ArchFile& f : files) {
+        all.insert(f.path);
+        by_name[f.path.substr(f.path.rfind('/') + 1)].push_back(f.path);
+    }
+    // (an #include's file: beside it, else the one file whose path ends in what it says)
+    auto resolve = [&](const std::string& from, const std::string& said) -> std::string {
+        const std::string beside = normal((dir_of(from).empty() ? "" : dir_of(from) + "/") + said);
+        if (all.contains(beside)) return beside;
+        if (all.contains(normal(said))) return normal(said);
+        const auto it = by_name.find(said.substr(said.rfind('/') + 1));
+        if (it == by_name.end()) return {};
+        std::string best;
+        for (const std::string& p : it->second)
+            if (p == said || p.ends_with("/" + said)) {
+                if (!best.empty()) return best;  // (more than one: the first, by name)
+                best = p;
+            }
+        return best;
+    };
+    // Python's modules: a.b as a/b.py or a/b/__init__.py, from the root or from a folder named src.
+    std::map<std::string, std::string> modules;
+    std::map<std::string, std::string> m_funcs;  // MATLAB: a function's name to its .m
+    std::map<std::string, std::string> hdl_mods;  // a Verilog module's name to the file that defines it
+    for (const ArchFile& f : files) {
+        const Lang l = lang_of(f.path);
+        if (l == kPy) {
+            std::string m = f.path.substr(0, f.path.size() - 3);
+            if (m.ends_with("/__init__")) m.resize(m.size() - 9);
+            for (char& c : m)
+                if (c == '/') c = '.';
+            modules[m] = f.path;
+            for (size_t d = m.find('.'); d != std::string::npos; d = m.find('.', d + 1)) modules.emplace(m.substr(d + 1), f.path);  // (src.pkg.mod as pkg.mod too)
+        } else if (l == kM) {
+            m_funcs.emplace(stem_of(f.path), f.path);
+        } else if (l == kHdl) {
+            const std::string t = uncommented(f.text, kHdl);
+            for (size_t at = t.find("module"); at != std::string::npos; at = t.find("module", at + 6)) {
+                if ((at > 0 && word_char(t[at - 1])) || (at + 6 < t.size() && word_char(t[at + 6]))) continue;
+                size_t i = at + 6;
+                while (i < t.size() && std::isspace(static_cast<unsigned char>(t[i]))) ++i;
+                size_t j = i;
+                while (j < t.size() && word_char(t[j])) ++j;
+                if (j > i) hdl_mods.emplace(t.substr(i, j - i), f.path);
+            }
+        }
+    }
+    for (const ArchFile& f : files) {
+        const Lang l = lang_of(f.path);
+        const std::string t = uncommented(f.text, l);
+        std::set<std::string> seen;
+        auto add = [&](const std::string& to, size_t off) {
+            if (to.empty() || to == f.path || !seen.insert(to).second) return;
+            out.push_back({f.path, to, line_at(t, off), line_text(f.text, off)});
+        };
+        if (l == kC) {
+            for (size_t at = t.find("#"); at != std::string::npos; at = t.find('#', at + 1)) {
+                size_t i = at + 1;
+                while (i < t.size() && (t[i] == ' ' || t[i] == '\t')) ++i;
+                if (t.compare(i, 7, "include") != 0) continue;
+                i += 7;
+                while (i < t.size() && (t[i] == ' ' || t[i] == '\t')) ++i;
+                if (i >= t.size() || (t[i] != '"' && t[i] != '<')) continue;
+                const char close = t[i] == '"' ? '"' : '>';
+                const size_t e = t.find(close, i + 1);
+                if (e == std::string::npos || t.find('\n', i) < e) continue;
+                add(resolve(f.path, t.substr(i + 1, e - i - 1)), at);
+            }
+        } else if (l == kPy) {
+            // import a.b[, c] / from a.b import c / from . import c / from .x import y
+            for (size_t at = 0; at < t.size();) {
+                size_t e = t.find('\n', at);
+                if (e == std::string::npos) e = t.size();
+                const std::string ln = trim(std::string_view(t).substr(at, e - at));
+                std::vector<std::string> mods;
+                if (ln.starts_with("import ")) {
+                    std::string rest = ln.substr(7);
+                    for (size_t s = 0; s <= rest.size();) {
+                        size_t c = rest.find(',', s);
+                        if (c == std::string::npos) c = rest.size();
+                        std::string m = trim(std::string_view(rest).substr(s, c - s));
+                        if (const size_t as = m.find(" as "); as != std::string::npos) m.resize(as);
+                        mods.push_back(trim(m));
+                        s = c + 1;
+                    }
+                } else if (ln.starts_with("from ")) {
+                    const size_t imp = ln.find(" import ");
+                    if (imp != std::string::npos) {
+                        std::string m = trim(std::string_view(ln).substr(5, imp - 5));
+                        const std::string names = trim(std::string_view(ln).substr(imp + 8));
+                        if (m.starts_with('.')) {  // (relative: from the file's package)
+                            size_t dots = 0;
+                            while (dots < m.size() && m[dots] == '.') ++dots;
+                            std::string pkg = dir_of(f.path);
+                            for (size_t d = 1; d < dots; ++d) pkg = dir_of(pkg);
+                            for (char& c : pkg)
+                                if (c == '/') c = '.';
+                            m = pkg + (pkg.empty() || dots == m.size() ? "" : ".") + m.substr(dots);
+                        }
+                        mods.push_back(m);
+                        for (size_t s = 0; s <= names.size();) {  // (from pkg import mod: pkg.mod where it is a module)
+                            size_t c = names.find(',', s);
+                            if (c == std::string::npos) c = names.size();
+                            std::string n = trim(std::string_view(names).substr(s, c - s));
+                            if (const size_t as = n.find(" as "); as != std::string::npos) n.resize(as);
+                            n = trim(n);
+                            if (!n.empty() && n != "(" && n != "*") mods.push_back(m.empty() ? n : m + "." + n);
+                            s = c + 1;
+                        }
+                    }
+                }
+                for (std::string m : mods) {
+                    while (!m.empty()) {
+                        if (const auto it = modules.find(m); it != modules.end()) {
+                            add(it->second, at);
+                            break;
+                        }
+                        const size_t d = m.rfind('.');
+                        if (d == std::string::npos) break;
+                        m.resize(d);
+                    }
+                }
+                at = e + 1;
+            }
+        } else if (l == kM) {
+            for (size_t i = 0; i < t.size();) {
+                if (!std::isalpha(static_cast<unsigned char>(t[i])) || (i > 0 && (word_char(t[i - 1]) || t[i - 1] == '.'))) {
+                    ++i;
+                    continue;
+                }
+                size_t j = i;
+                while (j < t.size() && word_char(t[j])) ++j;
+                if (const auto it = m_funcs.find(t.substr(i, j - i)); it != m_funcs.end()) add(it->second, i);
+                i = j;
+            }
+        } else if (l == kHdl) {
+            // (a module's name, then maybe #( … ), then an instance's name and its ()
+            for (size_t i = 0; i < t.size();) {
+                if (!(std::isalpha(static_cast<unsigned char>(t[i])) || t[i] == '_') || (i > 0 && (word_char(t[i - 1]) || t[i - 1] == '.' || t[i - 1] == '$' || t[i - 1] == '`'))) {
+                    ++i;
+                    continue;
+                }
+                size_t j = i;
+                while (j < t.size() && word_char(t[j])) ++j;
+                const std::string w = t.substr(i, j - i);
+                const auto it = hdl_mods.find(w);
+                if (it != hdl_mods.end()) {
+                    size_t k = j;
+                    while (k < t.size() && std::isspace(static_cast<unsigned char>(t[k]))) ++k;
+                    if (k < t.size() && t[k] == '#') {
+                        k = t.find('(', k);
+                        int depth = 0;
+                        for (; k != std::string::npos && k < t.size(); ++k) {
+                            if (t[k] == '(') ++depth;
+                            else if (t[k] == ')' && --depth == 0) break;
+                        }
+                        if (k == std::string::npos || k >= t.size()) break;
+                        ++k;
+                        while (k < t.size() && std::isspace(static_cast<unsigned char>(t[k]))) ++k;
+                    }
+                    size_t n = k;
+                    while (n < t.size() && word_char(t[n])) ++n;
+                    size_t p = n;
+                    while (p < t.size() && (std::isspace(static_cast<unsigned char>(t[p])) || t[p] == '[' || t[p] == ']' || t[p] == ':' || std::isdigit(static_cast<unsigned char>(t[p])))) ++p;
+                    // (not "module name (" itself: the word before is not module)
+                    const bool decl = i >= 7 && t.compare(i - 7, 6, "module") == 0;
+                    if (n > k && p < t.size() && t[p] == '(' && !decl) add(it->second, i);
+                }
+                i = j;
+            }
+        }
+    }
+    return out;
+}
+
+// ---------------------------------------------------------------- history
+
+std::vector<std::vector<std::string>> arch_commits(std::string_view log, size_t widest) {
+    std::vector<std::vector<std::string>> out;
+    std::vector<std::string> cur;
+    bool in = false;
+    auto flush = [&] {
+        if (in && !cur.empty() && cur.size() <= widest) {
+            std::ranges::sort(cur);
+            cur.erase(std::ranges::unique(cur).begin(), cur.end());
+            out.push_back(std::move(cur));
+        }
+        cur.clear();
+    };
+    for (size_t at = 0; at <= log.size();) {
+        size_t e = log.find('\n', at);
+        if (e == std::string_view::npos) e = log.size();
+        const std::string ln = trim(log.substr(at, e - at));
+        at = e + 1;
+        if (ln.starts_with("@@")) {
+            flush();
+            in = true;
+            continue;
+        }
+        if (!ln.empty() && in) cur.push_back(ln);
+    }
+    flush();
+    return out;
+}
+
+std::map<std::string, u32> arch_churn(const std::vector<std::vector<std::string>>& commits) {
+    std::map<std::string, u32> out;
+    for (const auto& c : commits)
+        for (const std::string& f : c) ++out[f];
+    return out;
+}
+
+std::vector<ArchCoupling> arch_coupled(const std::vector<std::vector<std::string>>& commits, const std::string& file, u32 least) {
+    std::map<std::string, u32> with;
+    u32 of = 0;
+    for (const auto& c : commits) {
+        if (!std::ranges::binary_search(c, file)) continue;
+        ++of;
+        for (const std::string& f : c)
+            if (f != file) ++with[f];
+    }
+    std::vector<ArchCoupling> out;
+    for (const auto& [f, n] : with)
+        if (n >= least && n * 3 >= of) out.push_back({f, n, of});
+    std::ranges::sort(out, [](const ArchCoupling& a, const ArchCoupling& b) { return a.together != b.together ? a.together > b.together : a.other < b.other; });
+    return out;
+}
+
+std::vector<ArchPair> arch_pairs(const std::vector<std::vector<std::string>>& commits, u32 least) {
+    std::map<std::pair<std::string, std::string>, u32> together;
+    const std::map<std::string, u32> churn = arch_churn(commits);
+    for (const auto& c : commits)
+        for (size_t i = 0; i < c.size(); ++i)
+            for (size_t j = i + 1; j < c.size(); ++j) ++together[{c[i], c[j]}];
+    std::vector<ArchPair> out;
+    for (const auto& [ab, n] : together) {
+        if (n < least) continue;
+        const u32 oa = churn.at(ab.first), ob = churn.at(ab.second);
+        if (n * 3 < std::min(oa, ob)) continue;
+        out.push_back({ab.first, ab.second, n, oa, ob});
+    }
+    std::ranges::sort(out, [](const ArchPair& a, const ArchPair& b) { return a.together != b.together ? a.together > b.together : std::tie(a.a, a.b) < std::tie(b.a, b.b); });
+    return out;
+}
+
+// ---------------------------------------------------------------- the matrix
+
+std::string arch_module(const std::string& path, int depth) {
+    std::string out;
+    size_t at = 0;
+    for (int d = 0; d < depth; ++d) {
+        const size_t s = path.find('/', at);
+        if (s == std::string::npos) break;
+        out = path.substr(0, s);
+        at = s + 1;
+    }
+    return out.empty() ? std::string(".") : out;
+}
+
+ArchDsm arch_dsm(const std::vector<ArchDep>& deps, int depth) {
+    ArchDsm m;
+    std::set<std::string> names;
+    std::map<std::pair<std::string, std::string>, std::vector<ArchDep>> by;
+    for (const ArchDep& d : deps) {
+        const std::string a = arch_module(d.from, depth), b = arch_module(d.to, depth);
+        names.insert(a), names.insert(b);
+        if (a != b) by[{a, b}].push_back(d);
+    }
+    std::vector<std::string> all(names.begin(), names.end());
+    const size_t n = all.size();
+    std::map<std::string, size_t> ix;
+    for (size_t i = 0; i < n; ++i) ix[all[i]] = i;
+    std::vector<std::vector<size_t>> out(n);
+    for (const auto& [ab, ds] : by) out[ix[ab.first]].push_back(ix[ab.second]);
+    // Strongly connected components (Tarjan's): a ring of modules is a cycle.
+    std::vector<int> index(n, -1), low(n, 0), comp(n, -1);
+    std::vector<bool> on(n, false);
+    std::vector<size_t> stack;
+    int counter = 0, comps = 0;
+    std::function<void(size_t)> visit = [&](size_t v) {
+        index[v] = low[v] = counter++;
+        stack.push_back(v), on[v] = true;
+        for (const size_t w : out[v]) {
+            if (index[w] < 0) visit(w), low[v] = std::min(low[v], low[w]);
+            else if (on[w]) low[v] = std::min(low[v], index[w]);
+        }
+        if (low[v] == index[v]) {
+            for (;;) {
+                const size_t w = stack.back();
+                stack.pop_back(), on[w] = false;
+                comp[w] = comps;
+                if (w == v) break;
+            }
+            ++comps;
+        }
+    };
+    for (size_t v = 0; v < n; ++v)
+        if (index[v] < 0) visit(v);
+    // (Tarjan's numbers a component after those it depends on: higher first is what depends before what it depends on.)
+    std::vector<size_t> order(n);
+    for (size_t i = 0; i < n; ++i) order[i] = i;
+    std::ranges::stable_sort(order, [&](size_t a, size_t b) { return comp[a] != comp[b] ? comp[a] > comp[b] : all[a] < all[b]; });
+    std::vector<int> size(static_cast<size_t>(comps), 0);
+    for (size_t i = 0; i < n; ++i) ++size[static_cast<size_t>(comp[i])];
+    m.names.resize(n), m.cycle.assign(n, -1), m.cells.assign(n, std::vector<u32>(n, 0)), m.why.resize(n * n);
+    std::vector<size_t> pos(n);
+    for (size_t k = 0; k < n; ++k) pos[order[k]] = k, m.names[k] = all[order[k]];
+    for (size_t k = 0; k < n; ++k)
+        if (size[static_cast<size_t>(comp[order[k]])] > 1) m.cycle[k] = comp[order[k]];
+    for (const auto& [ab, ds] : by) {
+        const size_t r = pos[ix[ab.first]], c = pos[ix[ab.second]];
+        m.cells[r][c] = static_cast<u32>(ds.size());
+        m.why[r * n + c] = ds;
+    }
+    return m;
+}
+
+// ---------------------------------------------------------------- reflexion
+
+bool arch_glob(std::string_view g, std::string_view p) {
+    // (** any folders, * any name's characters, ? one)
+    if (g.empty()) return p.empty();
+    if (g.starts_with("**")) {
+        std::string_view rest = g.substr(2);
+        if (rest.starts_with("/")) rest.remove_prefix(1);
+        for (size_t i = 0; i <= p.size(); ++i)
+            if ((i == 0 || p[i - 1] == '/') && arch_glob(rest, p.substr(i))) return true;
+        return rest.empty();
+    }
+    if (g[0] == '*') {
+        for (size_t i = 0; i <= p.size(); ++i) {
+            if (arch_glob(g.substr(1), p.substr(i))) return true;
+            if (i < p.size() && p[i] == '/') break;
+        }
+        return false;
+    }
+    if (p.empty()) return false;
+    if (g[0] == '?' ? p[0] != '/' : g[0] == p[0]) return arch_glob(g.substr(1), p.substr(1));
+    return false;
+}
+
+bool arch_sketch(std::string_view md, ArchSketch* out, std::string* why) {
+    *out = {};
+    bool chart = false, map = false;
+    std::string fence;
+    auto box = [&](const std::string& b) {
+        if (std::ranges::find(out->boxes, b) == out->boxes.end()) out->boxes.push_back(b);
+    };
+    // (a node's id: before its [label], (label) or {label})
+    auto node = [](std::string s) {
+        s = trim(s);
+        const size_t open = s.find_first_of("[({>");
+        return trim(std::string_view(s).substr(0, open));
+    };
+    for (size_t at = 0; at <= md.size();) {
+        size_t e = md.find('\n', at);
+        if (e == std::string_view::npos) e = md.size();
+        const std::string ln = trim(md.substr(at, e - at));
+        at = e + 1;
+        if (ln.starts_with("```")) {
+            if (!fence.empty()) {
+                fence.clear();
+                continue;
+            }
+            fence = trim(std::string_view(ln).substr(3));
+            if (fence.empty()) fence = "-";
+            continue;
+        }
+        if (fence == "mermaid" && !chart) {
+            if (ln.starts_with("flowchart") || ln.starts_with("graph")) {
+                chart = true;
+                continue;
+            }
+        }
+        if (fence == "mermaid" && chart) {
+            if (ln.empty() || ln.starts_with("%%") || ln.starts_with("style") || ln.starts_with("classDef") || ln.starts_with("linkStyle") || ln.starts_with("class ") ||
+                ln.starts_with("subgraph") || ln == "end" || ln.starts_with("direction"))
+                continue;
+            // A --> B, A -->|text| B, A -- text --> B, A --> B --> C
+            std::string rest = ln;
+            std::string last;
+            for (;;) {
+                const size_t arrow = rest.find("-->");
+                const size_t dotted = rest.find("-.->");
+                const size_t thick = rest.find("==>");
+                const size_t a = std::min({arrow, dotted, thick});
+                if (a == std::string::npos) {
+                    const std::string n = node(rest);
+                    if (!n.empty()) {
+                        box(n);
+                        if (!last.empty()) out->edges.insert({last, n});
+                    }
+                    break;
+                }
+                std::string left = rest.substr(0, a);
+                if (const size_t t = left.find(" -- "); t != std::string::npos) left.resize(t);  // (A -- text --> B)
+                const std::string from = node(left);
+                if (!from.empty()) {
+                    box(from);
+                    if (!last.empty()) out->edges.insert({last, from});
+                }
+                rest = rest.substr(a + (a == dotted ? 4 : 3));
+                rest = trim(rest);
+                if (rest.starts_with('|')) {
+                    const size_t c = rest.find('|', 1);
+                    rest = c == std::string::npos ? std::string() : trim(std::string_view(rest).substr(c + 1));
+                }
+                // (the next node is last's target)
+                size_t n_end = 0;
+                while (n_end < rest.size() && (word_char(rest[n_end]) || rest[n_end] == '-' || rest[n_end] == '.')) {
+                    if (rest.compare(n_end, 3, "-->") == 0 || rest.compare(n_end, 4, "-.->") == 0) break;
+                    ++n_end;
+                }
+                const std::string to = trim(std::string_view(rest).substr(0, n_end));
+                if (!from.empty() && !to.empty()) out->edges.insert({from, to}), box(to);
+                last = to;
+                rest = rest.substr(n_end);
+                // (a label after it: skip to the next arrow)
+                if (!rest.empty() && (rest[0] == '[' || rest[0] == '(' || rest[0] == '{')) {
+                    const char close = rest[0] == '[' ? ']' : rest[0] == '(' ? ')' : '}';
+                    const size_t c = rest.find(close);
+                    rest = c == std::string::npos ? std::string() : rest.substr(c + 1);
+                }
+                if (rest.find("-->") == std::string::npos && rest.find("-.->") == std::string::npos && rest.find("==>") == std::string::npos) break;
+                // (A --> B --> C: B is the next edge's start)
+                rest = last + " " + trim(rest);
+                last.clear();
+            }
+            continue;
+        }
+        if (fence == "map" || fence == "blit-map") {
+            map = true;
+            if (ln.empty() || ln.starts_with('#')) continue;
+            const size_t arrow = ln.find("->");
+            if (arrow == std::string::npos) continue;
+            const std::string g = trim(std::string_view(ln).substr(0, arrow)), b = trim(std::string_view(ln).substr(arrow + 2));
+            if (!g.empty() && !b.empty()) out->map.emplace_back(g, b), box(b);
+        }
+    }
+    if (!chart) return *why = "No ```mermaid flowchart in it: the architecture as boxes and the arrows allowed between them", false;
+    if (!map) return *why = "No ```map block in it: a line \"glob -> Box\" for each part of the project (src/hal/** -> HAL)", false;
+    return true;
+}
+
+ArchReflexion arch_reflexion(const ArchSketch& s, const std::vector<ArchDep>& deps) {
+    ArchReflexion r;
+    std::map<std::string, std::string> box_of;
+    std::set<std::string> unmapped;
+    auto find = [&](const std::string& f) -> std::string {
+        if (const auto it = box_of.find(f); it != box_of.end()) return it->second;
+        std::string b;
+        for (const auto& [g, box] : s.map)
+            if (arch_glob(g, f)) {
+                b = box;
+                break;
+            }
+        box_of[f] = b;
+        if (b.empty()) unmapped.insert(f);
+        return b;
+    };
+    std::set<std::pair<std::string, std::string>> seen;
+    for (const ArchDep& d : deps) {
+        const std::string a = find(d.from), b = find(d.to);
+        if (a.empty() || b.empty() || a == b) continue;
+        seen.insert({a, b});
+        if (s.edges.contains({a, b})) r.convergent.insert({a, b});
+        else r.divergent[{a, b}].push_back(d);
+    }
+    for (const auto& e : s.edges)
+        if (!seen.contains(e)) r.absent.insert(e);
+    r.unmapped.assign(unmapped.begin(), unmapped.end());
+    return r;
+}
+
+std::string arch_reflexion_mermaid(const ArchSketch& s, const ArchReflexion& r) {
+    std::string out = "flowchart TD\n";
+    int n = 0;
+    std::vector<int> red, dotted;
+    for (const std::string& b : s.boxes) out += "    " + b + "\n";
+    for (const auto& e : s.edges) {
+        if (r.absent.contains(e)) {
+            out += "    " + e.first + " -.->|absent| " + e.second + "\n";
+            dotted.push_back(n++);
+        } else {
+            out += "    " + e.first + " --> " + e.second + "\n";
+            ++n;
+        }
+    }
+    for (const auto& [e, ds] : r.divergent) {
+        out += "    " + e.first + " -->|" + std::to_string(ds.size()) + (ds.size() == 1 ? " dependency" : " dependencies") + " not in the sketch| " + e.second + "\n";
+        red.push_back(n++);
+    }
+    auto list = [](const std::vector<int>& v) {
+        std::string t;
+        for (const int i : v) t += (t.empty() ? "" : ",") + std::to_string(i);
+        return t;
+    };
+    if (!red.empty()) out += "    linkStyle " + list(red) + " stroke:#e5534b,stroke-width:2px,color:#e5534b\n";
+    if (!dotted.empty()) out += "    linkStyle " + list(dotted) + " stroke:#8b949e\n";
+    return out;
+}
+
+// ---------------------------------------------------------------- Markdown's references
+
+std::set<std::string> arch_words(const std::vector<ArchFile>& files) {
+    std::set<std::string> out;
+    for (const ArchFile& f : files)
+        for (size_t i = 0; i < f.text.size();) {
+            if (!(std::isalpha(static_cast<unsigned char>(f.text[i])) || f.text[i] == '_')) {
+                ++i;
+                continue;
+            }
+            size_t j = i;
+            while (j < f.text.size() && word_char(f.text[j])) ++j;
+            if (j - i >= 2) out.insert(f.text.substr(i, j - i));
+            i = j;
+        }
+    return out;
+}
+
+std::vector<ArchStale> arch_stale_refs(std::string_view md, const std::string& md_dir, const std::string& root, const std::set<std::string>& known) {
+    std::vector<ArchStale> out;
+    bool fenced = false;
+    u32 line = 0;
+    for (size_t at = 0; at <= md.size();) {
+        size_t e = md.find('\n', at);
+        if (e == std::string_view::npos) e = md.size();
+        const std::string_view ln = md.substr(at, e - at);
+        at = e + 1;
+        ++line;
+        if (trim(ln).starts_with("```")) {
+            fenced = !fenced;
+            continue;
+        }
+        if (fenced) continue;
+        for (size_t i = 0; i < ln.size(); ++i) {
+            if (ln[i] != '`') continue;
+            const size_t close = ln.find('`', i + 1);
+            if (close == std::string_view::npos) break;
+            const std::string ref = trim(ln.substr(i + 1, close - i - 1));
+            i = close;
+            if (ref.empty() || ref.find(' ') != std::string::npos || ref.size() > 120) continue;
+            const std::string e2 = ext_of(ref);
+            const bool pathy = (ref.find('/') != std::string::npos && ref.find("://") == std::string::npos && !ref.starts_with("/") && !ref.starts_with("~") && !ref.starts_with("-")) ||
+                               (lang_of(ref) != kNone || e2 == "md" || e2 == "json" || e2 == "toml" || e2 == "yaml" || e2 == "yml" || e2 == "txt" || e2 == "cmake" || e2 == "xdc" ||
+                                e2 == "ld" || e2 == "ioc");
+            if (pathy) {
+                std::string p = ref;
+                if (const size_t c = p.find(':'); c != std::string::npos) p.resize(c);  // (src/a.c:12)
+                if (p.find('*') != std::string::npos || p.find('<') != std::string::npos || p.find('$') != std::string::npos || p.find('{') != std::string::npos) continue;
+                if (p.find('/') == std::string::npos && lang_of(p) == kNone) continue;  // (a bare "config.json": too often a name, not a path here)
+                if (fs_kind(md_dir + "/" + p) == 0 && fs_kind(root + "/" + p) == 0) {
+                    // (a file's name alone: anywhere in the project is enough)
+                    if (p.find('/') == std::string::npos && known.contains("\x01" + p)) continue;
+                    out.push_back({line, ref, "no such file"});
+                }
+                continue;
+            }
+            // A name: foo(), Foo::bar, pkg.mod.func (its last part), a CONSTANT.
+            std::string name = ref;
+            const bool call = name.ends_with("()");
+            if (call) name.resize(name.size() - 2);
+            const bool scoped = name.find("::") != std::string::npos;
+            if (!call && !scoped) continue;
+            if (const size_t s = name.rfind("::"); s != std::string::npos) name = name.substr(s + 2);
+            if (const size_t s = name.rfind('.'); s != std::string::npos) name = name.substr(s + 1);
+            if (name.empty() || !std::ranges::all_of(name, word_char) || std::isdigit(static_cast<unsigned char>(name[0]))) continue;
+            if (!known.contains(name)) out.push_back({line, ref, "no source file has " + name});
+        }
+    }
+    return out;
+}
+
+}  // namespace blit

@@ -30,6 +30,7 @@
 // The tabs, their splits and the main loop are the app's (appwave.cpp);
 // what is asked of it is WaveTabs::Host (wavetabs.hpp).
 #include "wavetabs.hpp"
+#include "wavevirtual.hpp"
 
 #include <SDL3/SDL.h>
 #include <sys/stat.h>
@@ -119,6 +120,9 @@ u64 plot_key(u32 lane, const WaveFormat& f) {
 
 }  // namespace
 
+// A virtual signal's line among the decoders' (wavevirtual.hpp).
+constexpr std::string_view kVirtual = "virtual ";
+
 // The actions of the tab's keys and commands.
 enum WaveAct : u8 {
     kWavePanLeft, kWavePanRight, kWavePageLeft, kWavePageRight, kWaveZoomIn, kWaveZoomOut, kWaveFit,
@@ -126,7 +130,7 @@ enum WaveAct : u8 {
     kWaveRange, kWaveZoomRange, kWaveRadix, kWaveOpen, kWaveRows, kWaveGroup, kWaveRemove, kWaveUndo,
     kWaveCopyPath, kWaveCopyValue, kWaveSource, kWaveNames, kWaveFixed, kWaveRename, kWaveColour, kWaveDrivers, kWavePlot,
     kWaveKeep, kWaveUnkeep, kWaveDiffNext, kWaveDiffPrev, kWaveFindNext, kWaveFindPrev, kWaveFindAgain, kWaveFindBack,
-    kWaveFailNext, kWaveFailPrev, kWaveDecode, kWaveSpectrum,
+    kWaveFailNext, kWaveFailPrev, kWaveDecode, kWaveSpectrum, kWaveVirtual, kWaveWhy,
 };
 
 namespace {
@@ -188,6 +192,8 @@ constexpr WaveKey kWaveKeys[] = {
     {{"Waves: previous failed assertion", 0, false}, kWaveFailPrev},  // [a
     {{"Waves: decode a protocol\xE2\x80\xA6", 0, false}, kWaveDecode},
     {{"Waves: spectrum of the row", 0, false}, kWaveSpectrum},
+    {{"Waves: add a signal from an expression\xE2\x80\xA6", SDLK_E, false}, kWaveVirtual},
+    {{"Waves: why the signal has its value at the cursor", SDLK_W, false}, kWaveWhy},
 };
 
 // One-pixel pictures of a colour, stretched for the cursor, markers, ticks and what is chosen.
@@ -934,26 +940,36 @@ void decode(WaveView& v, WaveTabs::Host& host) {
         WaveDecode spec;
         std::vector<WaveDecoded> got;
         std::string why;
-        if (!wave_decode_parse(d.text, &spec, &why) || !wave_decode_run(w, spec, &got, &why)) {
-            if (why != d.error) host.notify("Not decoded: " + why, 1);
+        // (A virtual signal's line, "virtual name = expression": made from the dump's signals, wavevirtual.hpp.)
+        const bool virt = d.text.starts_with(kVirtual);
+        WaveVirtual vs;
+        if (virt) {
+            got.emplace_back();
+            if (!wave_virtual_parse(std::string_view(d.text).substr(kVirtual.size()), &vs, &why) || !wave_virtual_run(w, vs, {}, &got.back(), &why)) got.clear();
+        }
+        if (virt ? got.empty() : !wave_decode_parse(d.text, &spec, &why) || !wave_decode_run(w, spec, &got, &why)) {
+            if (why != d.error) host.notify((virt ? "Not made: " : "Not decoded: ") + why, 1);
             d.error = v.decoded = why;
             continue;
         }
         d.error.clear();
-        // The scope they go in: "decoded", at the top.
+        // The scope they go in: "decoded" (or "virtual"), at the top.
+        const char* scope_name = virt ? "virtual" : "decoded";
         u32 scope = 0;
         for (const u32 sc : w.scopes[0].scopes)
-            if (w.scopes[sc].name == "decoded") scope = sc;
+            if (w.scopes[sc].name == scope_name) scope = sc;
         if (!scope) {
             scope = static_cast<u32>(w.scopes.size());
-            w.scopes.push_back({"decoded", ScopeKind::kModule, 0, {}, {}});
+            w.scopes.push_back({scope_name, ScopeKind::kModule, 0, {}, {}});
             w.scopes[0].scopes.push_back(scope);
         }
         u64 count = 0;
         for (size_t k = 0; k < got.size(); ++k) {
             count += got[k].count;
             got[k].lane.shrink();
+            const bool bits = got[k].lane.kind() == LaneKind::kBits;
             if (k < d.vars.size()) {
+                if (bits) w.vars[d.vars[k]].width = got[k].lane.width(), w.vars[d.vars[k]].ranged = got[k].lane.width() > 1, w.vars[d.vars[k]].msb = static_cast<i32>(got[k].lane.width()) - 1;
                 w.lanes[w.vars[d.vars[k]].lane] = std::move(got[k].lane);
                 continue;
             }
@@ -967,22 +983,25 @@ void decode(WaveView& v, WaveTabs::Host& host) {
             }
             WaveVar var;
             var.name = name;
-            var.code = "decoded:" + name;
+            var.code = std::string(scope_name) + ":" + name;
             var.scope = scope;
             var.lane = static_cast<u32>(w.lanes.size());
-            var.kind = VarKind::kString;
-            var.width = 0;
+            var.kind = bits ? VarKind::kLogic : VarKind::kString;
+            var.width = bits ? got[k].lane.width() : 0;
+            var.ranged = bits && var.width > 1;
+            var.msb = bits ? static_cast<i32>(var.width) - 1 : 0;
             w.lanes.push_back(std::move(got[k].lane));
             d.vars.push_back(static_cast<u32>(w.vars.size()));
             w.scopes[scope].vars.push_back(static_cast<u32>(w.vars.size()));
             w.vars.push_back(std::move(var));
         }
-        v.decoded = d.text + ": " + std::to_string(count) + (count == 1 ? " transaction" : " transactions");
+        v.decoded = d.text + ": " + std::to_string(count) + (virt ? (count == 1 ? " change" : " changes") : count == 1 ? " transaction" : " transactions");
         if (!d.rows) {
             for (const u32 var : d.vars) {
                 WaveItem it;
                 it.sig.var = var;
-                it.sig.fmt.radix = WaveRadix::kHex;
+                it.sig.fmt.radix = virt && w.vars[var].width == 1 ? WaveRadix::kBinary : WaveRadix::kHex;
+                it.sig.colour = virt ? 4 : 0;  // (a virtual signal in a colour of its own: the theme's accent)
                 v.items.push_back(std::move(it));
             }
             d.rows = added = true;
@@ -2119,6 +2138,42 @@ void WaveTabs::Impl::act(WaveView& v, int act) {
             });
             return;
         }
+        case kWaveVirtual: {
+            // (Its scope, for names written short: the row chosen's.)
+            std::string at;
+            if (sig && sig->var < w.vars.size()) {
+                at = w.path(sig->var);
+                at.resize(at.rfind('.') == std::string::npos ? 0 : at.rfind('.'));
+            }
+            host.ask_text(v.doc, "A signal from an expression (name = expression, @ posedge clk to sample; prev(sig) a sample before)", {}, [this, at](WaveView& d, const std::string& text) {
+                WaveVirtual vs;
+                std::string why;
+                if (!wave_virtual_parse(text, &vs, &why)) {
+                    d.decoded = why;
+                    host.notify("Not made: " + why, 1);
+                    return;
+                }
+                // (Names written short made whole, so that the line means the same wherever it is read again.)
+                {
+                    std::shared_lock lock(d.wave->mu);
+                    WaveDecoded probe;
+                    if (!wave_virtual_run(*d.wave, vs, at, &probe, &why)) {
+                        d.decoded = why;
+                        host.notify("Not made: " + why, 1);
+                        return;
+                    }
+                    wave_virtual_whole(*d.wave, &vs, at);
+                }
+                WaveView::Decoder dec;
+                dec.text = std::string(kVirtual) + wave_virtual_text(vs);
+                d.decoders.push_back(std::move(dec));
+                d.touched = true;
+                ++d.gen;
+                wake();
+                host.redraw();
+            });
+            return;
+        }
         case kWaveSpectrum: {
             if (!sig || row->kind == WaveRow::kBit) break;
             const Lane& lane = w.lanes[w.vars[sig->var].lane];
@@ -2321,6 +2376,9 @@ void WaveTabs::Impl::act(WaveView& v, int act) {
             break;
         case kWaveDrivers:
             if (sig) host.drivers_of(w.path(sig->var));
+            break;
+        case kWaveWhy:
+            if (sig) host.why_of(w.path(sig->var));
             break;
         case kWaveCopyPath: case kWaveCopyValue: {
             if (!sig) break;
@@ -2759,6 +2817,30 @@ bool WaveTabs::bits_at_cursor(const WaveView& v, u32 var, std::string* out) {
     out->clear();
     wave_value(lane, lane.at(v.cursor), f, out);
     return true;
+}
+
+bool WaveTabs::bits_at(const WaveView& v, u32 var, u64 t, std::string* out, u64* since) {
+    std::shared_lock lock(v.wave->mu, std::try_to_lock);
+    if (!lock.owns_lock() || var >= v.wave->vars.size()) return false;
+    const Lane& lane = v.wave->lanes[v.wave->vars[var].lane];
+    if (!lane.size()) return false;
+    const u64 i = lane.at(t);
+    if (i >= lane.size()) return false;  // (before its first change)
+    WaveFormat f;
+    f.radix = WaveRadix::kBinary;
+    out->clear();
+    wave_value(lane, i, f, out);
+    if (since) *since = lane.time(i);
+    return true;
+}
+
+u64 WaveTabs::cursor_time(const WaveView& v) { return v.cursor; }
+
+std::shared_ptr<const Wave> WaveTabs::dump(const WaveView& v) { return v.wave; }
+
+std::pair<u64, u64> WaveTabs::stretch(const WaveView& v) {
+    if (v.vrow < 0 && v.ranging && v.range_from != v.cursor) return {std::min(v.range_from, v.cursor), std::max(v.range_from, v.cursor)};
+    return {v.wave->start, v.wave->end};
 }
 
 std::string WaveTabs::wavedrom(const WaveView& v, size_t* signals) {

@@ -10,7 +10,10 @@ their times and seeds masked), assertions (listed, and their failures over
 the waves), functional coverage (a report read, a coverpoint's coverage
 after its line, a cross as a matrix), UVM's classes, factory and
 config_db, a class's constraints (and their preview), register maps, and
-an X in the waves traced back to where it starts.
+an X in the waves traced back to where it starts, why a signal has its
+value (the assignment, its conditions, what it read), valid/ready
+throughput, a pipeline diagram (and Kanata's log), and a failed
+assertion explained by the values whose flip makes it pass.
 
 The simulators are stand-ins (tests/fake-sim.sh): `verilator` writes the
 program a real one would build, and that program writes the output the
@@ -384,3 +387,225 @@ def test_x_traced_back(t):
     t.check("the chain to s, which nothing assigns",
             re.sub(r"\s+", " ", got[-1]),
             "Where the X comes from | From tb.y · at the waves' cursor, each step the signal its driver reads that is X or Z too | | tb.y xxxx tb.sv:4 dut u(.a(a), .y(y)); | tb.u.y xxxx dut.sv:5 assign y = q; | tb.u.q xxxx dut.sv:4 always_comb q = a + s; | ▶ tb.u.s xx00 dut.sv:3 logic [3:0] s; | nothing in the sources assigns it")
+
+
+# ---------------------------------------------------------------- why a value
+
+WHY_CTR = """module ctr(input logic clk, input logic rst, input logic en, output logic [3:0] q);
+  localparam STEP = 1;
+  always_ff @(posedge clk) begin
+    if (rst) q <= 0;
+    else if (en) q <= q + STEP;
+  end
+endmodule
+"""
+
+WHY_FSM = """module fsm(input logic clk, input logic go, output logic busy);
+  localparam IDLE = 2'd0;
+  localparam RUN = 2'd1;
+  logic [1:0] state, next;
+  always_comb begin
+    next = state;
+    case (state)
+      IDLE: if (go) next = RUN;
+      RUN: next = IDLE;
+      default: next = IDLE;
+    endcase
+  end
+  always_ff @(posedge clk) state <= next;
+  assign busy = state == RUN;
+endmodule
+"""
+
+WHY_TB = """module tb;
+  logic clk, rst, en, go, busy;
+  logic [3:0] q;
+  ctr u(.clk(clk), .rst(rst), .en(en), .q(q));
+  fsm f(.clk(clk), .go(go), .busy(busy));
+endmodule
+"""
+
+
+def why_vcd():
+    """clk a period of 10 (rising at 5, 15, 25, 35); rst until 12; en from 12 to 22; go at 13 to 17."""
+    sigs = [("tb", [("clk", 1, "!"), ("rst", 1, '"'), ("en", 1, "#"), ("go", 1, "$"), ("busy", 1, "%"), ("q", 4, "&")]),
+            ("u", [("clk", 1, "!"), ("rst", 1, '"'), ("en", 1, "#"), ("q", 4, "&")]),
+            ("f", [("clk", 1, "!"), ("go", 1, "$"), ("busy", 1, "%"), ("state", 2, "'"), ("next", 2, "(")])]
+    out = ["$timescale 1ns $end", "$scope module tb $end"]
+    for scope, vs in sigs:
+        if scope != "tb":
+            out.append("$scope module %s $end" % scope)
+        for name, w, code in vs:
+            out.append("$var wire %d %s %s%s $end" % (w, code, name, "" if w == 1 else " [%d:0]" % (w - 1)))
+        if scope != "tb":
+            out.append("$upscope $end")
+    out += ["$upscope $end", "$enddefinitions $end"]
+    changes = {
+        0: ["0!", '1"', "0#", "0$", "0%", "bxxxx &", "b00 '", "b00 ("],
+        5: ["1!", "b0000 &"],
+        10: ["0!"],
+        12: ['0"', "1#"],
+        13: ["0$", "1$", "b01 ("],
+        15: ["1!", "b0001 &", "b01 '", "b00 (", "1%"],
+        17: ["0$"],
+        20: ["0!"],
+        22: ["0#"],
+        25: ["1!", "b00 '", "0%"],
+        30: ["0!"],
+        35: ["1!"],
+        40: ["0!"],
+    }
+    for at in sorted(changes):
+        out.append("#%d" % at)
+        out += [c for c in changes[at] if not (at == 13 and c == "0$")]
+    return "\n".join(out) + "\n"
+
+
+def why_setup(t):
+    setup(t)
+    t.write("p/files.f", "tb.sv\nctr.sv\nfsm.sv\n")
+    t.write("p/tb.sv", WHY_TB)
+    t.write("p/ctr.sv", WHY_CTR)
+    t.write("p/fsm.sv", WHY_FSM)
+    t.write("p/why.vcd", why_vcd())
+
+
+def test_why_a_signal_has_its_value(t):
+    why_setup(t)
+    got = run(t, "wavewait;why:tb.u.q@18;frame;svdump", t.path("p/why.vcd"))
+    t.check("a register: the edge that set it, its if and else, its right side worked out, and what it read just before the edge",
+            re.sub(r"\s+", " ", got[-1]),
+            "Why q | Why tb.u.q is 1 (0001) · at 18 | it took this value at 15, at an edge of tb.u.clk: its inputs as they were just before it"
+            " | Enter: the line, or why of the signal on it · t: go to its time · b: back | |"
+            " ✓ else of if (rst) did not hold, so the else | ✓ if (en) held | ▶ ctr.sv:5 else if (en) q <= q + STEP; = 1"
+            " | | What it read (at 14) | rst 0 | en 1")
+    got = run(t, "wavewait;why:tb.u.q@30;frame;svdump", t.path("p/why.vcd"))
+    t.check("kept since: the clock's last edge set nothing, and the condition that failed is named",
+            "kept since 15: at the clock's last edge, 25, no assignment's conditions held (if (en) did not hold)" in got[-1], True)
+    got = run(t, "wavewait;why:tb.u.q@8;frame;svdump", t.path("p/why.vcd"))
+    t.check("the reset's branch", re.sub(r"\s+", " ", got[-1]).split(" | | ")[1].split(" | | ")[0],
+            "✓ if (rst) held | ▶ ctr.sv:4 if (rst) q <= 0; = 0")
+
+
+def test_why_through_a_case_and_back(t):
+    why_setup(t)
+    got = run(t, "wavewait;why:tb.f.next@14;frame;svdump", t.path("p/why.vcd"))
+    flat = re.sub(r"\s+", " ", got[-1])
+    t.check("combinational: a case's item named by a localparam, an if in it, the right side as the enum's value",
+            flat.split(" | | ")[1],
+            "✓ case (state) IDLE: held | ✓ if (go) held | ▶ fsm.sv:8 IDLE: if (go) next = RUN; = 1")
+    t.check("what it read, as it is now", flat.split(" | | ")[2], "What it read | state 0 (00) | go 1")
+    # (Enter on state: why of it at that time; b: back)
+    got = run(t, "wavewait;why:tb.f.next@14;frame;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Return;frame;svdump;key:b;frame;svdump", t.path("p/why.vcd"))
+    t.check("Enter on what it read: why of that one", "Why tb.f.state is 0 (00) · at 14" in got[-2], True)
+    t.check("b: back", "Why tb.f.next is 1 (01) · at 14" in got[-1], True)
+    got = run(t, "wavewait;why:tb.u.en@14;frame;svdump", t.path("p/why.vcd"))
+    t.check("an input: where the instance above connects it, and that signal to ask of next",
+            re.sub(r"\s+", " ", got[-1]).split(" | | ", 1)[1],
+            "▶ tb.sv:4 ctr u(.clk(clk), .rst(rst), .en(en), .q(q)); | an input: the instance above gives it en | | Ask why of | ↳ tb.en 1")
+
+
+def test_why_from_the_wave_tab(t):
+    why_setup(t)
+    got = run(t, "wavewait;key:j;key:j;frame;key:w;frame;svdump", t.path("p/why.vcd"))
+    t.check("w in the wave tab: why of the row chosen, at the cursor", got[-1].startswith("Why rst"), True)
+
+
+# ---------------------------------------------------------------- cycles: valid/ready, a pipeline, a counterexample
+
+def cycles_vcd(scope, sigs, rows):
+    """A dump of `scope` (dotted) clocked by its clk (rising at 5, 15, …): sigs
+    [(name, width)], rows a cycle each, a value for each signal (set at the
+    falling edge before the cycle's rising one), then one cycle of nothing."""
+    codes = [chr(34 + i) for i in range(len(sigs) + 1)]
+    parts = scope.split(".")
+    out = ["$timescale 1ns $end"] + ["$scope module %s $end" % p for p in parts]
+    out.append("$var wire 1 ! clk $end")
+    for (name, w), c in zip(sigs, codes[1:]):
+        out.append("$var wire %d %s %s%s $end" % (w, c, name, "" if w == 1 else " [%d:0]" % (w - 1)))
+    out += ["$upscope $end"] * len(parts) + ["$enddefinitions $end"]
+    def val(w, v, c):
+        return ("%d%s" % (v, c)) if w == 1 else ("b{0:b} {1}".format(v, c))
+    rows = rows + [[0] * len(sigs)]
+    for k, row in enumerate(rows):
+        out.append("#%d" % (10 * k))
+        out.append("0!")
+        out += [val(w, v, c) for (name, w), v, c in zip(sigs, row, codes[1:])]
+        out.append("#%d" % (10 * k + 5))
+        out.append("1!")
+    return "\n".join(out) + "\n"
+
+
+def test_valid_ready_throughput(t):
+    setup(t)
+    # (in: valid always, ready the first 4 cycles; out: valid the first 2, ready always)
+    rows = [[1, 1 if k < 4 else 0, 1 if k < 2 else 0, 1] for k in range(10)]
+    t.write("p/flow.vcd", cycles_vcd("tb.u", [("in_valid", 1), ("in_ready", 1), ("out_valid", 1), ("out_ready", 1)], rows))
+    got = run(t, "wavewait;command:Show the valid/ready throughput of the handshakes in the waves;frame;svdump", t.path("p/flow.vcd"))
+    flat = re.sub(r"\s+", " ", got[-1])
+    t.check("each handshake's transfers, stalls and starved cycles; the longest stall; the stage that limits",
+            flat.split(" | | ", 1)[1],
+            "handshake cycles transfers stalled starved idle longest stall | tb.u.in 11 36% 55% 0% 9% 6 cycles at 45 ns | tb.u.out 11 18% 0% 73% 9% none"
+            " | | ▶ tb.u limits the flow: tb.u.in is held back 55% of cycles while tb.u.out starves 73%")
+
+
+PIPE = [  # (a cycle each: F's valid and pc, D's, E's)
+    [1, 0x0, 0, 0, 0, 0],
+    [1, 0x4, 1, 0x0, 0, 0],
+    [1, 0x8, 1, 0x4, 1, 0x0],
+    [1, 0x8, 1, 0x4, 0, 0],
+    [1, 0xC, 1, 0x8, 1, 0x4],
+    [1, 0x10, 1, 0xC, 1, 0x8],
+    [1, 0x20, 0, 0, 1, 0xC],
+    [1, 0x24, 1, 0x20, 0, 0],
+]
+
+
+def test_pipeline_diagram(t):
+    setup(t)
+    t.write("p/pipe.vcd", cycles_vcd("tb.cpu", [("f_valid", 1), ("f_pc", 8), ("d_valid", 1), ("d_pc", 8), ("e_valid", 1), ("e_pc", 8)], PIPE))
+    got = run(t, "wavewait;command:Show the pipeline diagram from the waves;frame;statusdump", t.path("p/pipe.vcd"))
+    t.check("no .blit/pipeline.txt: one guessed from the dump, to edit",
+            open(t.path("p/.blit/pipeline.txt")).read().split("\n")[3:7],
+            ["stage f tb.cpu.f_valid tb.cpu.f_pc", "stage d tb.cpu.d_valid tb.cpu.d_pc", "stage e tb.cpu.e_valid tb.cpu.e_pc", "clock tb.cpu.clk"])
+    t.write("p/.blit/pipeline.txt", "clock tb.cpu.clk\nstage F f_valid f_pc\nstage D d_valid d_pc\nstage E e_valid e_pc\n")
+    got = run(t, "wavewait;command:Show the pipeline diagram from the waves;frame;svdump;key:Down;key:Down;key:Down;key:End;key:k;frame;statusdump", t.path("p/pipe.vcd"))
+    lines = [l.strip() for l in got[-3].split(" | ")]
+    t.check("an instruction a row, a cycle a column: a stall in lower case, a flush said",
+            lines[5:12],
+            ["0x0 F D E", "0x4 F D d E", "0x8 F f D E", "0xc F D E", "0x10 F flushed", "0x20 F D flushed", "0x24 F flushed"])
+    t.check("k: written, said", got[-2], "blit: Wrote pipe.kanata.log: open it in Konata")
+    kanata = open(t.path("p/pipe.kanata.log")).read().split("\n")
+    t.check("k: written as Kanata's log", kanata[:6], ["Kanata\t0004", "C=\t0", "I\t0\t0\t0", "L\t0\t0\t0", "S\t0\t0\tF", "C\t1"])
+    t.check("its stages and retirements", "R\t0\t0\t0" in kanata and "R\t4\t0\t1" in kanata, True)
+
+
+HS = """module hs(input logic clk, input logic req, input logic gnt, output logic ack);
+  always_ff @(posedge clk) ack <= req && gnt;
+  p_ack: assert property (@(posedge clk) req |-> ##2 ack);
+  always @(posedge clk) if ($past(req)) assert (gnt);
+endmodule
+"""
+
+
+def test_counterexample_explained(t):
+    setup(t)
+    t.write("p/files.f", "hs.sv\n")
+    t.write("p/hs.sv", HS)
+    # (req in cycle 1 only; gnt never; ack never)
+    rows = [[1 if k == 1 else 0, 0, 0] for k in range(5)]
+    t.write("p/cex.vcd", cycles_vcd("hs", [("req", 1), ("gnt", 1), ("ack", 1)], rows))
+    got = run(t, "wavewait;explain:%s:3;frame;svdump;key:w;frame;svdump" % t.path("p/hs.sv"), t.path("p/cex.vcd"))
+    flat = re.sub(r"\s+", " ", got[-2])
+    t.check("a concurrent assertion: its failed attempt, and the two values whose flip makes it pass",
+            flat,
+            "Why the assertion failed | Why it failed · hs.sv:3, its attempt from cycle 1 (15 ns) to cycle 3 (35 ns) | req |-> ##2 ack"
+            " | each value marked is one whose flip alone would make it pass · Enter: the wave cursor there · w: why that signal had that value | |"
+            " ● req was 1 at cycle 1 (15 ns) | ● ack was 0 at cycle 3 (35 ns)")
+    t.check("w on one: why that signal had that value, as the edge read it", "Why hs.req is 1 · at 14" in got[-1], True)
+    got = run(t, "wavewait;explain:%s:4;frame;svdump" % t.path("p/hs.sv"), t.path("p/cex.vcd"))
+    flat = re.sub(r"\s+", " ", got[-1])
+    t.check("an immediate assertion in a clocked block, with $past: the block's clock",
+            flat.split(" | | ")[1], "● req was 1 at cycle 1 (15 ns) | ● gnt was 0 at cycle 2 (25 ns)")
+    got = run(t, "wavewait;explain:req |=> ##1 gnt;frame;svdump", t.path("p/cex.vcd"))
+    t.check("a property typed: the dump's clock", "● gnt was 0 at cycle 3 (35 ns)" in got[-1], True)

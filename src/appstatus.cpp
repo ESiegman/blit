@@ -238,6 +238,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
     mix(colours);
     mix(ed.crlf() ? 1 : 0);
     mix(git_gen_);
+    mix(arch_gen_);
     mix(d.hunks_gen);
     mix(lsp_.diagnostics_generation() * 1000003 + lsp_.state_generation());
     mix(build_counts_.prob_gen);
@@ -506,6 +507,9 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
                 else if (d.vendor_locked()) u.left.push_back({d.vendored == "generated" ? "generated, read only" : "vendored, read only", ink::kMuted, kNone, 2});
                 else if (ed.modified()) u.left.push_back({font.has(0x25CF) ? "\xE2\x97\x8F" : "*", ink::kAccent, kNone, 1});
                 if (coming && !mine) u.left.push_back({"fetching " + coming->path.substr(coming->path.find_last_of('/') + 1) + " " + how, ink::kMuted, kStopFetch, 2});
+                // (what it usually changes with, by the history: quiet)
+                if (cfg_.git && cfg_.change_coupling && !ed.path.empty() && !d.table && !d.wave)
+                    if (const std::string n = arch_note(full_path(ed.path)); !n.empty()) u.left.push_back({n, ink::kMuted, kNone, 3});
             }
 
             // On the right, what is least needed first to go.

@@ -1148,3 +1148,65 @@ def test_logic_captures(t):
     p = t.write("logic.csv", "Time [s],Channel 0,Channel 1\n0.000000,1,0\n0.000001,0,0\n0.000002,0,1\n0.000003,1,1\n")
     lines = [l for l in t.once("frame;wavewait;wavedump", p, size="1600x900") if not l.startswith("[")]
     t.check("a Saleae export: its waves", J(lines[:3]), "logic.csv: read, cursor 0 ps, view 0 ps to 3 us ;; >capture.Channel_0 = 1 ;;  capture.Channel_1 = 0")
+
+
+def virtual_vcd():
+    """clk rising at 5, 15, 25, 35; a high from 12 to 32; b high from 20; n counting at each rising edge."""
+    out = ["$timescale 1ns $end", "$scope module tb $end", "$var wire 1 ! clk $end", "$var wire 1 \" a $end", "$var wire 1 # b $end",
+           "$var wire 4 $ n [3:0] $end", "$upscope $end", "$enddefinitions $end", "#0", "0!", "0\"", "0#", "b0000 $"]
+    n = 0
+    for at in range(5, 45, 5):
+        out.append("#%d" % at)
+        rising = at % 10 == 5
+        out.append(("1" if rising else "0") + "!")
+        if rising:
+            n += 1
+            out.append("b{0:04b} $".format(n))
+    for at, c in ((12, "1\""), (20, "1#"), (32, "0\"")):
+        out.append("#%d" % at)
+        out.append(c)
+    # (in time order: a VCD's times only go forwards)
+    times, cur = {}, None
+    body = out[8:]
+    for l in body:
+        if l.startswith("#"):
+            cur = int(l[1:])
+            times.setdefault(cur, [])
+        else:
+            times[cur].append(l)
+    head = out[:8]
+    for at in sorted(times):
+        head.append("#%d" % at)
+        head += times[at]
+    return "\n".join(head) + "\n"
+
+
+def test_virtual_signals(t):
+    # "Waves: add a signal from an expression…" (e): a row made from an
+    # expression over the dump's signals, in a scope "virtual": evaluated
+    # wherever what it reads changes, or sampled at a clock's edges with
+    # prev() the sample before; kept with the view, made again when the
+    # dump is opened again.
+    W = setup(t)
+    t.write("work/virt.vcd", virtual_vcd())
+    vcd = W + "/virt.vcd"
+    add = "frame;wavewait;key:j;key:e;text:%s;key:Return;settle"
+    step = ";key:j;key:j;key:j;wavedump;key:n;wavedump;key:n;wavedump"
+    def values(lines):
+        return [re.sub(r" in accent$", "", row(lines[i:], r"virtual\.")) + " @" + re.search(r"cursor (\d+)", l).group(1)
+                for i, l in enumerate(lines) if l.startswith("virt.vcd: read")]
+    lines = run(t, "1600x900", add % "both = a && b" + step, vcd)
+    t.check("combinational: wherever a or b changes", values(lines), [">virtual.both = 0 @0", ">virtual.both = 1 @20", ">virtual.both = 0 @32"])
+    lines = run(t, "1600x900", add % "rose = a && !prev(a) @ posedge clk" + step + ";key:n;wavedump", vcd)
+    t.check("sampled at the clock's rising edges, prev() the sample before: a's rise, one cycle long",
+            values(lines), [">virtual.rose =  @0", ">virtual.rose = 0 @5", ">virtual.rose = 1 @15", ">virtual.rose = 0 @25"])
+    kept = t.state(W, "waves", "virt.json")
+    with open(kept) as f:
+        text = f.read()
+    t.check("kept with the view, its names written whole", "kept" if "virtual rose = tb.a && !prev(tb.a) @ posedge tb.clk" in text else text, "kept")
+    lines = run(t, "1600x900", "frame;wavewait;settle;wavedump", vcd, keep=True)
+    t.check("made again when the dump is opened again", re.sub(r" = .*", "", row(lines, r"virtual\.")), " virtual.rose")
+    lines = run(t, "1600x900", add % "wide = n + 1" + ";key:j;key:j;key:j;key:n;key:n;wavedump", vcd)
+    t.check("a bus: as wide as what it reads", row(lines, r"virtual\."), ">virtual.wide[3:0] = 3 hex in accent")
+    lines = run(t, "1600x900", add % "bad = nosuch + 1", vcd)
+    t.check("a name the dump has not: said, and no row", ("said" if any("Not made" in l and "nosuch" in l for l in lines) else J(lines)), "said")

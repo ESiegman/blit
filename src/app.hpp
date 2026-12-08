@@ -680,6 +680,11 @@ private:
     void sv_regs_open(const std::string& path);
     void sv_regs_write(bool header);
     void sv_xtrace();
+    void sv_why(const std::string& path = {}, i64 at = -1);  // why a signal has its value at the waves' cursor (or at a time)
+    void sv_flow();                                       // the handshakes' valid/ready throughput over the waves
+    void sv_pipeline();                                   // the pipeline diagram (.blit/pipeline.txt names its stages)
+    void sv_explain(const std::string& property = {});    // why the failed assertion failed: the values whose flip makes it pass
+    std::map<std::string, std::pair<std::string, u32>> cex_props_;  // a counterexample's dump: the failed property's place (apptest.cpp)
     bool sv_key(const SDL_KeyboardEvent& k);
     void sv_tab_fill(Doc& d, std::string text, std::vector<u32> off, std::vector<u8> style, i64 line);
     void sv_fill(Doc& d, struct SvOut& o, i64 line = -1);
@@ -2169,6 +2174,27 @@ private:
     // The Markdown preview (appmarkdown.cpp, markdown.cpp, diagram.cpp): a tab
     // beside a Markdown file that shows it drawn, Mermaid diagrams and all.
     void md_open();
+    // The project's shape (apparch.cpp, archmodel.hpp): what changes with
+    // the file in front, files that change together with no link, the
+    // folders' dependency matrix, the code against a sketch of its
+    // architecture, the hotspot map, docs' code references that went stale,
+    // and decision records with the code that cites them.
+    struct ArchUi;
+    ArchUi& arch_ui();
+    std::shared_ptr<ArchUi> arch_;
+    u64 arch_gen_ = 0;
+    void arch_history(std::function<void(App&)> then);
+    std::string arch_note(const std::string& path);
+    void arch_report(const std::string& name, const std::string& text);
+    void arch_coupling_show();
+    void arch_dsm_show();
+    void arch_reflexion_show();
+    void arch_link(const std::string& link);
+    void arch_hotspots_show();
+    void arch_hotspots_draw(const std::string& root, const std::vector<struct ArchFile>& files, const std::map<std::string, u32>& churn);
+    void arch_docs_check();
+    void arch_adr_go();
+    void arch_adr_cited();
     // C and C++: a file compiled on its own, its command, a header's context,
     // define sets, a macro expanded, a struct's layout, the include graph,
     // the build's problems taken apart (appclang.cpp).
