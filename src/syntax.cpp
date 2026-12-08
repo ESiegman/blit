@@ -1457,7 +1457,7 @@ std::string Syntax::language_for(std::string_view path, std::string_view first_l
         const char* ext;
         const char* lang;
     } by_ext[] = {
-        {"c", "c"}, {"h", "cpp"}, {"cc", "cpp"}, {"cpp", "cpp"}, {"cxx", "cpp"}, {"hpp", "cpp"}, {"hh", "cpp"},
+        {"c", "c"}, {"h", "cpp"}, {"ino", "cpp"}, {"pde", "cpp"}, {"cc", "cpp"}, {"cpp", "cpp"}, {"cxx", "cpp"}, {"hpp", "cpp"}, {"hh", "cpp"},
         {"hxx", "cpp"}, {"ipp", "cpp"}, {"inl", "cpp"}, {"hip", "cpp"}, {"mm", "cpp"},  // (Objective-C++ to clangd; .m below)
         {"py", "python"}, {"pyi", "python"}, {"ipynb", "python"},
         {"cmake", "cmake"}, {"mk", "make"}, {"json", "json"}, {"jsonc", "json"}, {"toml", "toml"},
@@ -1470,7 +1470,7 @@ std::string Syntax::language_for(std::string_view path, std::string_view first_l
         {"rcall", "glsl"}, {"vsh", "glsl"}, {"fsh", "glsl"},
         {"hlsl", "hlsl"}, {"hlsli", "hlsl"}, {"fx", "hlsl"}, {"fxh", "hlsl"}, {"wgsl", "wgsl"}, {"slang", "slang"}, {"metal", "metal"},
         {"cu", "cuda"}, {"cuh", "cuda"},
-        {"s", "asm"}, {"asm", "asm"}, {"ld", "linkerscript"}, {"lds", "linkerscript"},
+        {"s", "asm"}, {"asm", "asm"}, {"pio", "pio"}, {"ld", "linkerscript"}, {"lds", "linkerscript"},
         {"dts", "devicetree"}, {"dtsi", "devicetree"}, {"dtso", "devicetree"}, {"overlay", "devicetree"},
         {"mlx", "matlab"},  // (a live script: shown as its code, read-only)
     };

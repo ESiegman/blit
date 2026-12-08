@@ -74,6 +74,10 @@ const std::vector<GrammarSource>& builtin_grammars() {
          .display = "CUDA"},                                                                                                           // v0.21.2
         // Firmware: assembly (GNU as and the like), linker scripts, devicetree and Kconfig.
         {.name = "asm", .repo = "RubixDev/tree-sitter-asm", .rev = "5bb5b03e3c1ce5853b5282b9fba060f7c7bbf11e", .display = "Assembly"},  // v0.24.0
+        // The RP2040's and RP2350's PIO programs (.pio): no grammar of their
+        // own anywhere; the assembly one reads their directives, labels,
+        // instructions and `;` comments.
+        {.name = "pio", .parser = "asm", .comment = ";", .display = "PIO"},
         {.name = "linkerscript", .repo = "tree-sitter-grammars/tree-sitter-linkerscript", .rev = "f99011a3554213b654985a4b0a65b3b032ec4621",
          .display = "Linker script"},                                                                                                  // v1.0.0
         {.name = "devicetree", .repo = "joelspadin/tree-sitter-devicetree", .rev = "e685f1f6ac1702b046415efb476444167d63e41a",

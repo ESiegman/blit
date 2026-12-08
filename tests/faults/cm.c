@@ -42,6 +42,20 @@ __attribute__((noinline)) void motor_step(void) {
 }
 
 int main(void) {
+#ifdef PIO_FAKE
+    // A PIO block in RAM (tests/faults/pio.svd: PIO0 at 0x20300000) as an
+    // RP2040's is left running ws2812 loaded at 8: CTRL (SM0 on), FSTAT,
+    // FDEBUG (SM0's TXSTALL), FLEVEL (SM0's TX 3), IRQ; SM0's CLKDIV 15.5,
+    // EXECCTRL (wrap 8..11), SHIFTCTRL, ADDR 9, INSTR (its jmp, moved by
+    // 8) and PINCTRL (one side-set bit); SM1 to SM3 as reset leaves them.
+    REG(0x20300000) = 1, REG(0x20300004) = 0x0E000F00, REG(0x20300008) = 0x01000000, REG(0x2030000C) = 3, REG(0x20300030) = 5;
+    for (u32 sm = 0; sm < 4; ++sm) {
+        const u32 b = 0x203000C8 + sm * 0x18;
+        REG(b) = 0x10000, REG(b + 4) = 0x1F000, REG(b + 8) = 0xC0000, REG(b + 12) = 0, REG(b + 16) = 0, REG(b + 20) = 0x14000000;
+    }
+    REG(0x203000C8) = 0x000F8000, REG(0x203000CC) = (11u << 12) | (8u << 7), REG(0x203000D0) = 0x00030000 | (24u << 25), REG(0x203000D4) = 9, REG(0x203000D8) = 0x112B,
+    REG(0x203000DC) = 1u << 29;
+#endif
 #ifdef FPU
     REG(0xE000ED88) |= 0xFu << 20;  // CPACR: CP10 and CP11, full access
     __asm volatile("dsb; isb");

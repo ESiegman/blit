@@ -637,6 +637,7 @@ void App::commands_create() {
     own("Check the DMA buffers, caches and MPU (STM32H7)", {}, [this] { dma_check(); });
     own("Show the clock tree", {}, [this] { clock_tree_show(); });
     own("Show the GPIO pins", {}, [this] { gpio_show(); });
+    own("Show the PIO state machines", {}, [this] { pio_show(); });
     own("Check the probe and serial port permissions", {}, [this] { perms_check(); });
     own("Preview CubeMX's generation", {}, [this] { cubemx_preview(); });
     own("Read test results from a JUnit report\xE2\x80\xA6", {}, [this] { test_junit_pick(); });

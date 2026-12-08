@@ -6884,7 +6884,7 @@ asking.
 
 ### ESP-IDF and PlatformIO
 
-A folder that is an ESP-IDF project or a PlatformIO one has its tasks
+A folder that is an ESP-IDF project, a PlatformIO one, an Arduino sketch or a MicroPython board's files has its tasks
 in the Build tab with nothing to set up: blit reads the project's own
 files, and finds the SDK on the folder's machine (here, or the host of
 an ssh project) without its export script being sourced first.
@@ -6983,6 +6983,53 @@ board's port lets go of it while a flash runs, and has it back after; so
 it does while PlatformIO's own upload (`pio run -t upload`) or its tests
 on the board (`pio test`, any env but a `native` one) run, the port being
 the board's as Monitor finds it.
+
+**Arduino sketches.** A folder holding `NAME.ino`, `NAME` the folder's
+own name, as arduino-cli and the Arduino IDE make a sketch (and with no
+`platformio.ini`, whose `src` may hold one), is built by arduino-cli.
+`.ino` files are C++ to the editor and to clangd. Its board is
+`sketch.yaml`'s (`default_fqbn`, `default_port`, and
+`default_port_config`'s `baudrate`), as `arduino-cli board attach`
+writes it; or each of its `profiles`, the `default_profile`'s first,
+built with `--profile NAME` and named after its task (`Build (pico)`).
+The build goes to `build/` in the sketch, its `compile_commands.json`
+there, where clangd looks for it. Its tasks, under **Arduino**:
+
+| Task | What runs |
+|---|---|
+| Build (the Run button's) | `arduino-cli compile --build-path build --fqbn FQBN .` |
+| Upload | an RP2040's or RP2350's (Earle Philhower's `rp2040` core, Arduino's `mbed_rp2040`): "Flash the board", picotool with `build/NAME.ino.elf`, built first (its core's firmware reset into BOOTSEL by a 1200 baud touch); any other: `arduino-cli upload --input-dir build --fqbn FQBN -p PORT .` |
+| Monitor | the board's serial port in a serial tab, at `sketch.yaml`'s baud rate, else 115200 |
+| Compile database | `arduino-cli compile --only-compilation-database --build-path build ...` |
+| Install the core | `arduino-cli core update-index` and `core install VENDOR:ARCH`, with the core's package index where it is not Arduino's own (Espressif's for `esp32`, Earle Philhower's for `rp2040`, STMicroelectronics' for `STMicroelectronics`) |
+| Choose the board | (when `sketch.yaml` names none) `arduino-cli board attach -b FQBN .`, the board chosen from an ESP32's, an ESP32-S3's, -C3's and -C6's, the Pico's, Pico W's and Pico 2's, and STM32 ones, written to `sketch.yaml` |
+| Clean | `rm -rf build` |
+
+The board's chip, for debugging and the serial port's choice, is its
+FQBN's (`esp32:esp32:esp32s3` an ESP32-S3; `rp2040:rp2040:rpipico2` an
+RP2350), its ELF `build/NAME.ino.elf`. arduino-cli is the PATH's, else
+`~/bin`'s or `~/.local/bin`'s (where its install script leaves it, and a
+login shell finds it but blit may not); where there is none, its heading
+says so.
+
+**MicroPython.** A folder whose `main.py`, `boot.py` or `code.py` imports
+`machine` (or `micropython`, or CircuitPython's `board`), or a MicroPico
+or Pymakr project (`.micropico`, `pymakr.conf`), is a board's files,
+run on it by mpremote. Its tasks, under **MicroPython**, each letting go
+of the board's port while it runs (a serial tab on it has it back
+after):
+
+| Task | What runs |
+|---|---|
+| Run main.py on the board (the Run button's) | `mpremote run main.py`: the board runs it from here, its output in the task's tab, nothing written to its flash |
+| Run the file on the board | `mpremote run FILE`, the file in front |
+| Copy to the board | `mpremote cp -r FILES :`: the folder's `.py`, `.mpy` and `.json` files and its `lib` folder, onto the board's filesystem |
+| Files on the board | `mpremote fs ls :` |
+| Reset the board | `mpremote reset` |
+| REPL | the board's serial port in a serial tab, at 115200 baud: its `>>>` prompt, what is typed going to the board as it is |
+
+mpremote finds the board itself (the first USB serial port that answers
+as one); it is the PATH's, else `~/.local/bin`'s (pipx's, uv tool's).
 
 These replace the `blit.build.add` systems the embedded trial wrote for
 PlatformIO in init.lua; `blit.build.remove("ESP-IDF")` or
@@ -7608,6 +7655,35 @@ alternate function by number), output type, speed and pull, and its
 input and output levels (`PA5   output push-pull, low speed  in 1  out
 1`). The addresses are those of the board's `chip` (STM32H7, F2/F4/F7,
 and the families with GPIO on AHB2); `r` reads them again.
+
+**Show the PIO state machines** (`\hI`) opens a **PIO** tab for an
+RP2040 or RP2350 (the board's `chip`; or any chip whose SVD names PIO0,
+PIO1 and PIO2), read at every stop: for each block its IRQ flags, and for
+each of its four state machines whether it runs (or is stalled), its
+program counter and the instruction there, disassembled as pioasm's
+disassembler writes it with the side-set and delay the machine is set up
+for (`jmp !x, 11 side 1 [1]`), its FIFOs' levels against their depth (8
+when joined), its clock divider, wrap and autopush or autopull
+thresholds, and what FDEBUG says has gone wrong since it was cleared (a
+pull from an empty TX FIFO, a push to a full RX one). The RX FIFOs are
+never read (a read pops one), nor the instruction memory (it cannot be
+read). The program a machine runs is found among the project's: pioasm's
+headers (`ws2812.pio.h`, which the Pico SDK's `pico_generate_pio_header`
+writes in the build folder, or one kept beside the source), and a `.pio`
+with none, assembled by pioasm for this; the one whose wrap the
+machine's lies at, holding the machine's instruction where the machine is
+(a jump's target moved by where it was loaded). Its name and its
+instruction's line in the `.pio` follow (`· ws2812 +1 (ws2812.pio:12)`);
+Enter goes there. `r` reads it all again.
+
+**PIO programs.** A `.pio` file is coloured by the assembly grammar (its
+directives, labels, instructions, `;` comments), and checked by pioasm
+as it is opened and saved: its errors in the Problems tab, under
+"PIO (pioasm)", at their line and column. pioasm is the PATH's, else the
+one the Pico SDK's CMake built in the build folder (`build/pioasm`), the
+Pico extension for VS Code's (`~/.pico-sdk/tools/VERSION/pioasm`), or
+PlatformIO's (`tool-pioasm-rp2040-earlephilhower`); with none, nothing is
+said.
 
 **Show the clock tree** (`\hc`) opens a **Clock tree** tab: the CubeMX
 project's RCC settings in the folder (the oscillators, PLL1's /M, ×N and

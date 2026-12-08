@@ -393,6 +393,7 @@ std::vector<Leaf> leader_tree() {
     cmd("hC", "check DMA buffers", "Check the DMA buffers, caches and MPU (STM32H7)");
     cmd("hc", "clock tree", "Show the clock tree");
     cmd("hg", "GPIO pins", "Show the GPIO pins");
+    cmd("hI", "PIO state machines", "Show the PIO state machines");
     cmd("hn", "permissions", "Check the probe and serial port permissions");
     cmd("hG", "preview CubeMX generation", "Preview CubeMX's generation");
     cmd("ho", "RTOS tasks", "Show the RTOS's tasks and queues");

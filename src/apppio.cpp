@@ -1,0 +1,390 @@
+// The RP2040's and RP2350's PIO (pio.hpp):
+//   - "Show the PIO state machines": the PIO tab, read at each stop of a
+//     board's session: each block's machines, the instruction each is on
+//     (disassembled from its INSTR), its FIFOs, divider, wrap and what
+//     FDEBUG says went wrong, and the program it runs, found among the
+//     project's assembled programs (pioasm's .pio.h headers; a .pio with
+//     none assembled here by pioasm), with its line in the .pio; Enter goes
+//     there, r reads again. The blocks' addresses are the chip's (RP2040:
+//     PIO0 and PIO1; RP2350: and PIO2), or the board's SVD's PIO0 to PIO2.
+//   - A .pio file checked by pioasm as it is opened and saved: its errors
+//     under "PIO (pioasm)" in the Problems tab.
+#include <algorithm>
+#include <map>
+#include <mutex>
+#include <set>
+#include <thread>
+
+#include "app.hpp"
+#include "build.hpp"
+#include "buildscan.hpp"
+#include "datafile.hpp"
+#include "engine.hpp"
+#include "fsio.hpp"
+#include "pio.hpp"
+#include "remote.hpp"
+#include "svd.hpp"
+#include "wake.hpp"
+
+namespace blit {
+
+struct App::PioUi {
+    u64 doc = 0;
+    u64 gen = 0;
+    bool reading = false, read_once = false;
+    std::vector<PioBlock> blocks;
+    std::vector<PioProgram> programs;
+    bool rp2350 = false;
+    std::string why, note;
+    std::vector<PioLine> lines;
+    // pioasm's check of a .pio, on a worker
+    u64 heading = 0;
+    std::mutex mu;
+    bool busy = false, ended = false;
+    std::string again, check_why;
+    std::vector<BuildProblem> found;
+    std::jthread worker;
+};
+
+namespace {
+
+std::string base_of(const std::string& p) {
+    const size_t slash = p.rfind('/');
+    return slash == std::string::npos ? p : p.substr(slash + 1);
+}
+
+// pioasm on the folder's machine: on the PATH; else built by the Pico
+// SDK's CMake in the build folder; else where the Pico extension for VS
+// Code (~/.pico-sdk/tools/VERSION/pioasm) or Arduino's RP2040 core for
+// PlatformIO put it. "" if none.
+std::string pioasm_find(const std::string& root) {
+    std::string host, there;
+    const bool far = split_remote(root, &host, &there);
+    if (!Engine::which(host, "pioasm").empty()) return "pioasm";
+    const std::string at = far ? remote_prefix(host) : std::string();
+    const std::string dir = far ? there : root;
+    for (const char* rel : {"/build/pioasm/pioasm", "/build/pioasm-install/pioasm/pioasm", "/build/_deps/pioasm-build/pioasm"})
+        if (fs_kind(at + dir + rel) == 1) return dir + rel;
+    std::string home;
+    if (far) {
+        if (const std::shared_ptr<Remote> c = Remote::get(host); c && c->wait_ready(kRemoteWaitMs)) home = c->home();
+    } else if (const char* h = std::getenv("HOME")) {
+        home = h;
+    }
+    if (home.empty()) return {};
+    std::vector<std::string> versions;
+    for (const FsEntry& e : fs_list(at + home + "/.pico-sdk/tools"))
+        if (e.dir && fs_kind(at + home + "/.pico-sdk/tools/" + e.name + "/pioasm/pioasm") == 1) versions.push_back(e.name);
+    std::ranges::sort(versions);
+    if (!versions.empty()) return home + "/.pico-sdk/tools/" + versions.back() + "/pioasm/pioasm";
+    const std::string pio = home + "/.platformio/packages/tool-pioasm-rp2040-earlephilhower/pioasm";
+    if (fs_kind(at + pio) == 1) return pio;
+    return {};
+}
+
+// The project's .pio files and pioasm's headers (.pio.h), through its
+// folders (not .git's, nor a virtual environment's or node's).
+void pio_files(const std::string& dir, int depth, size_t* seen, std::vector<std::string>* pio, std::vector<std::string>* headers) {
+    if (depth > 8) return;
+    for (const FsEntry& e : fs_list(dir)) {
+        if (++*seen > 20000) return;
+        if (e.dir) {
+            if (e.name == ".git" || e.name == "node_modules" || e.name == ".venv" || e.name == "venv" || e.name == "__pycache__") continue;
+            pio_files(dir + "/" + e.name, depth + 1, seen, pio, headers);
+        } else if (e.name.ends_with(".pio.h")) {
+            headers->push_back(dir + "/" + e.name);
+        } else if (e.name.ends_with(".pio")) {
+            pio->push_back(dir + "/" + e.name);
+        }
+    }
+}
+
+// pioasm's lines: bison's location, then the message
+// (file:LINE.COL[-COL|-LINE.COL]: message).
+std::vector<BuildProblem> pioasm_problems(const std::string& err, const std::string& path) {
+    std::vector<BuildProblem> out;
+    size_t at = 0;
+    const std::string name = base_of(path);
+    while (at < err.size()) {
+        const size_t nl = std::min(err.find('\n', at), err.size());
+        std::string_view l(err.data() + at, nl - at);
+        at = nl + 1;
+        const size_t sep = l.find(": ");
+        if (sep == std::string_view::npos) continue;
+        std::string_view loc = l.substr(0, sep);
+        // (The file as pioasm was given it: its full path.)
+        const size_t colon = loc.rfind(':');
+        if (colon == std::string_view::npos || colon + 1 >= loc.size() || !std::isdigit(static_cast<u8>(loc[colon + 1]))) continue;
+        const std::string_view file = loc.substr(0, colon);
+        if (file != path && !file.ends_with("/" + name) && file != name) continue;
+        BuildProblem p;
+        p.path = path;
+        p.line = static_cast<u32>(std::atoi(std::string(loc.substr(colon + 1)).c_str()));
+        const size_t dot = loc.find('.', colon);
+        if (dot != std::string_view::npos) p.col = static_cast<u32>(std::atoi(std::string(loc.substr(dot + 1)).c_str()));
+        std::string_view msg = l.substr(sep + 2);
+        if (msg.starts_with("warning, ")) p.severity = 2, msg.remove_prefix(9);
+        p.message = std::string(msg);
+        if (p.line > 0) out.push_back(std::move(p));
+    }
+    return out;
+}
+
+}  // namespace
+
+void App::pio_show() {
+    if (!pioui_) pioui_ = std::make_shared<PioUi>();
+    debug_tab(pioui_->doc, "PIO");
+    if (debug_board_stopped()) pio_read();
+    else pio_fill(-1);
+}
+
+void App::pio_stopped(bool stopped) {
+    if (!pioui_ || !pioui_->doc || !find_doc(pioui_->doc)) return;
+    if (stopped) return pio_read();
+    if (pioui_->reading) ++pioui_->gen, pioui_->reading = false, pio_fill(-1);
+}
+
+void App::pio_read() {
+    PioUi& ui = *pioui_;
+    const BuildTask* c = debug_board_config();
+    if (!c) c = board_config();
+    const std::string chip = c ? c->board.chip : std::string();
+    std::vector<u64> bases = pio_bases(chip);
+    ui.rp2350 = bases.size() == 3;
+    // (The SVD's PIO0 to PIO2 where it names them: a chip blit does not know by name.)
+    if (const Svd* svd = debug_svd_now()) {
+        std::vector<u64> named;
+        for (const char* n : {"PIO0", "PIO1", "PIO2"})
+            if (const SvdPeripheral* p = svd->peripheral(n)) named.push_back(p->base);
+        if (!named.empty()) bases = named, ui.rp2350 = named.size() == 3;
+    }
+    ui.why.clear();
+    if (bases.empty()) {
+        ui.why = chip.empty() ? "The board's chip is not known (its run configuration's chip): the PIO blocks are the RP2040's and RP2350's"
+                              : chip + " has no PIO: the PIO blocks are the RP2040's and RP2350's (or an SVD's PIO0)";
+        ui.read_once = true, ui.reading = false;
+        return pio_fill(-1);
+    }
+    // The project's programs: pioasm's headers, and a .pio with none
+    // assembled here (pioasm's C output on its standard output).
+    ui.programs.clear();
+    ui.note.clear();
+    const std::string root = build_root();
+    std::vector<std::string> pios, headers;
+    size_t seen = 0;
+    if (!root.empty()) pio_files(root, 0, &seen, &pios, &headers);
+    std::map<std::string, std::string> source_by_name;  // ("ws2812.pio" → its path)
+    for (const std::string& p : pios) source_by_name.emplace(base_of(p), p);
+    std::set<std::string> assembled;
+    for (const std::string& h : headers) {
+        std::string text;
+        if (!fs_read(h, &text, 1u << 20)) continue;
+        std::vector<PioProgram> got = pio_header_programs(text, h);
+        const std::string src = base_of(h).substr(0, base_of(h).size() - 2);  // (ws2812.pio.h → ws2812.pio)
+        for (PioProgram& p : got)
+            if (const auto it = source_by_name.find(src); it != source_by_name.end()) p.source = it->second;
+        if (!got.empty()) assembled.insert(src);
+        for (PioProgram& p : got) ui.programs.push_back(std::move(p));
+    }
+    std::string pioasm;
+    for (const std::string& p : pios) {
+        if (assembled.contains(base_of(p)) || is_remote(p)) continue;
+        if (pioasm.empty()) pioasm = pioasm_find(root);
+        if (pioasm.empty()) {
+            ui.note = base_of(p) + " has no header here (.pio.h) and pioasm is not installed: its machines' programs are not named";
+            break;
+        }
+        std::string out, err, why;
+        int code = 0;
+        if (!engine_capture("", {pioasm, "-o", "c-sdk", p}, "", 10'000, std::stop_token(), &out, &err, &code, &why) || code != 0) continue;
+        for (PioProgram& prog : pio_header_programs(out, p)) {
+            prog.source = p;
+            ui.programs.push_back(std::move(prog));
+        }
+    }
+    // Each program's lines in its .pio.
+    std::map<std::string, std::vector<std::pair<std::string, std::vector<i64>>>> lines_of;
+    for (PioProgram& p : ui.programs) {
+        if (p.source.empty()) continue;
+        if (!lines_of.contains(p.source)) {
+            std::string text;
+            fs_read(p.source, &text, 1u << 20);
+            lines_of[p.source] = pio_source_lines(text);
+        }
+        for (const auto& [name, lines] : lines_of[p.source])
+            if (name == p.name && lines.size() == p.words.size()) p.lines = lines;
+    }
+
+    // The registers: each block's CTRL to FLEVEL, IRQ, the pads, and the
+    // machines' (never its RX FIFOs, which a read pops).
+    const u64 gen = ++ui.gen;
+    ui.reading = true;
+    ui.blocks.assign(bases.size(), {});
+    for (size_t i = 0; i < bases.size(); ++i) ui.blocks[i].index = static_cast<int>(i), ui.blocks[i].base = bases[i];
+    pio_fill(-1);
+    debug_repl("set mem inaccessible-by-default off", [](bool, std::string) {});
+    struct Parts {
+        std::string head, irq, pads, sms;
+        int left = 4;
+    };
+    auto pending = std::make_shared<size_t>(bases.size());
+    for (size_t i = 0; i < bases.size(); ++i) {
+        auto parts = std::make_shared<Parts>();
+        auto one = [this, gen, i, parts, pending](std::string Parts::* which, std::string bytes) {
+            if (!pioui_ || pioui_->gen != gen) return;
+            (*parts).*which = std::move(bytes);
+            if (--parts->left) return;
+            PioBlock& b = pioui_->blocks[i];
+            pio_block_take(parts->head, parts->irq, parts->pads, parts->sms, &b);
+            if (--*pending == 0) pioui_->reading = false, pioui_->read_once = true;
+            pio_fill(-1);
+        };
+        const u64 base = bases[i];
+        debug_read_bytes(base, 16, [one](std::string b, u64) { one(&Parts::head, std::move(b)); });
+        debug_read_bytes(base + 0x30, 4, [one](std::string b, u64) { one(&Parts::irq, std::move(b)); });
+        debug_read_bytes(base + 0x3C, 8, [one](std::string b, u64) { one(&Parts::pads, std::move(b)); });
+        debug_read_bytes(base + 0xC8, 0x60, [one](std::string b, u64) { one(&Parts::sms, std::move(b)); });
+    }
+}
+
+void App::pio_fill(i64 at) {
+    PioUi& ui = *pioui_;
+    Doc* d = ui.doc ? find_doc(ui.doc) : nullptr;
+    if (!d) return;
+    if (at < 0) at = static_cast<i64>(d->ed.buf.line_of(d->ed.cursor()));
+    std::string text;
+    std::vector<u32> off;
+    std::vector<u8> style;
+    ui.lines.clear();
+    auto add = [&](std::string_view s, u8 st) {
+        if (s.empty()) return;
+        if (style.empty() ? st != 0 : style.back() != st) off.push_back(static_cast<u32>(text.size())), style.push_back(st);
+        text += s;
+    };
+    auto line = [&](std::string s, u8 st = 0, i64 prog = -1, i64 idx = -1) {
+        add(s, st), add("\n", 0);
+        ui.lines.push_back({std::move(s), st, prog, idx});
+    };
+    if (!ui.why.empty()) {
+        line(ui.why);
+    } else if (!ui.read_once && !ui.reading) {
+        line("No board is stopped: the PIO's state machines are read at each stop (F5 starts a session)", 4);
+    } else {
+        std::string head = std::string("PIO state machines") + (ui.reading ? " (reading\xE2\x80\xA6)" : " at the last stop");
+        head += " \xC2\xB7 " + std::to_string(ui.programs.size()) + (ui.programs.size() == 1 ? " program known" : " programs known");
+        line(head, 0);
+        line("Enter goes to a machine's instruction in its .pio \xC2\xB7 r reads again", 4);
+        for (const PioBlock& b : ui.blocks) {
+            if (!b.read && ui.reading) continue;
+            for (PioLine& l : pio_lines(b, ui.programs, ui.rp2350)) line(std::move(l.text), l.style, l.program, l.index);
+        }
+        if (!ui.note.empty()) line(ui.note, 4);
+    }
+    if (!text.empty() && text.back() == '\n') text.pop_back(), ui.lines.pop_back();
+    debug_tab_fill(*d, std::move(text), std::move(off), std::move(style), std::min<i64>(at, static_cast<i64>(ui.lines.size()) - 1), 0);
+}
+
+bool App::pio_key(const SDL_KeyboardEvent& k) {
+    if (!pioui_ || !pioui_->doc || pane_->doc->id != pioui_->doc) return false;
+    if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI | SDL_KMOD_SHIFT)) return false;
+    if (cfg_.modal && vim_.mode() != Vim::kNormal) return false;
+    PioUi& ui = *pioui_;
+    if (k.key == SDLK_R) {
+        term_drop_text_ = true;
+        if (!debug_board_stopped()) return notify("The PIO's state machines are read while a board's session is stopped", 1), true;
+        pio_read();
+        return true;
+    }
+    if (k.key != SDLK_RETURN && k.key != SDLK_KP_ENTER) return false;
+    term_drop_text_ = true;
+    const u64 at = pane_->doc->ed.buf.line_of(pane_->doc->ed.cursor());
+    if (at >= ui.lines.size()) return true;
+    const PioLine& l = ui.lines[at];
+    if (l.program < 0 || static_cast<size_t>(l.program) >= ui.programs.size()) return notify("No program of the project's is known to be on this machine (its .pio.h, or a .pio pioasm assembles)"), true;
+    const PioProgram& p = ui.programs[static_cast<size_t>(l.program)];
+    const i64 src = static_cast<size_t>(l.index) < p.lines.size() ? p.lines[static_cast<size_t>(l.index)] : -1;
+    if (!p.source.empty() && src >= 0) return go_to_place(p.source, static_cast<u32>(src + 1), 0), true;
+    // (No .pio found for its header: the header's line of that word.)
+    std::string text;
+    if (fs_read(p.header, &text, 1u << 20)) {
+        const std::string want = "// " + std::string(l.index < 10 ? " " : "") + std::to_string(l.index) + ":";
+        u32 n = 1;
+        bool in = false;
+        for (size_t s = 0; s < text.size();) {
+            const size_t nl = std::min(text.find('\n', s), text.size());
+            const std::string_view ln(text.data() + s, nl - s);
+            if (ln.find(p.name + "_program_instructions[]") != std::string_view::npos) in = true;
+            if (in && ln.find(want) != std::string_view::npos) return go_to_place(p.header, n, 0), true;
+            s = nl + 1, ++n;
+        }
+    }
+    notify(p.name + "'s .pio was not found in the project");
+    return true;
+}
+
+std::string App::pio_dump() {
+    if (!pioui_ || !pioui_->doc) return "no pio tab";
+    Doc* d = find_doc(pioui_->doc);
+    if (!d) return "no pio tab";
+    std::string out = d->ed.buf.text(0, d->ed.buf.size());
+    for (char& c : out)
+        if (c == '\n') c = '|';
+    return out;
+}
+
+// ---------------------------------------------------------------- pioasm's check
+
+void App::pio_source_check(const std::string& path) {
+    if (!pioui_) pioui_ = std::make_shared<PioUi>();
+    PioUi& u = *pioui_;
+    const std::string full = full_path(path);
+    if (is_remote(full)) return;  // (another machine's: its build checks it)
+    {
+        std::lock_guard l(u.mu);
+        if (u.busy) {
+            u.again = full;
+            return;
+        }
+        u.busy = true, u.ended = false;
+    }
+    if (u.worker.joinable()) u.worker.join();
+    const std::string root = build_root().empty() ? parent_of(full) : build_root();
+    u.worker = std::jthread([&u, full, root](std::stop_token stop) {
+        const std::string pioasm = pioasm_find(root);
+        std::vector<BuildProblem> found;
+        std::string why;
+        if (!pioasm.empty()) {
+            std::string out, err;
+            int code = 0;
+            if (engine_capture("", {pioasm, "-o", "c-sdk", full, "/dev/null"}, "", 20'000, stop, &out, &err, &code, &why)) found = pioasm_problems(err, full);
+        }
+        std::lock_guard l(u.mu);
+        u.found = std::move(found), u.check_why = why;
+        u.ended = true;
+        post_wake(Wake::kHdlLint);
+    });
+}
+
+void App::pio_check_done() {
+    if (!pioui_) return;
+    PioUi& u = *pioui_;
+    std::vector<BuildProblem> found;
+    std::string again;
+    {
+        std::lock_guard l(u.mu);
+        if (!u.ended) return;
+        u.ended = false, u.busy = false;
+        found = std::move(u.found);
+        again = std::exchange(u.again, {});
+    }
+    if (u.worker.joinable()) u.worker.join();
+    if (!u.heading) u.heading = next_doc_id_++;
+    build_forget(u.heading);
+    if (!found.empty()) build_crashes(u.heading, "PIO (pioasm)", std::move(found));
+    if (!again.empty()) pio_source_check(again);
+    dirty_ = true;
+}
+
+
+}  // namespace blit

@@ -497,13 +497,15 @@ void matlab(Look& c) {
 // ESP-IDF's to build: not CMake's too.
 void esp_idf(Look& c) { find_esp_idf(c.root, c.files, c.out); }
 void platformio(Look& c) { find_platformio(c.root, c.files, c.out); }
+void arduino(Look& c) { find_arduino(c.root, c.files, c.out); }
+void micropython(Look& c) { find_micropython(c.root, c.files, c.out); }
 
 struct System {
     const char* name;
     void (*find)(Look&);
 };
 // (C, C++ and HIP's, firmware's, Python's and MATLAB's: others are init.lua's to add, with blit.build.add.)
-const System kSystems[] = {{"ESP-IDF", esp_idf}, {"PlatformIO", platformio}, {"CMake", cmake}, {"Meson", meson}, {"Make", make}, {"Autotools", autotools}, {"Ninja", ninja}, {"Python", python}, {"MATLAB", matlab}};
+const System kSystems[] = {{"ESP-IDF", esp_idf}, {"PlatformIO", platformio}, {"Arduino", arduino}, {"MicroPython", micropython}, {"CMake", cmake}, {"Meson", meson}, {"Make", make}, {"Autotools", autotools}, {"Ninja", ninja}, {"Python", python}, {"MATLAB", matlab}};
 
 }  // namespace
 

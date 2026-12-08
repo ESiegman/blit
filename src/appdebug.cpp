@@ -169,6 +169,7 @@ struct App::DebugUi final : Debugger::Host {
     void board_stopped(bool stopped) override {
         app.rtos_stopped(stopped);
         app.emb_stopped(stopped);
+        app.pio_stopped(stopped);
     }
     void plot_show(const std::string& path) override { app.wave_show(path, false, false); }
     void plot_changed(const std::string& path) override { app.wave_changed(path); }
@@ -417,6 +418,7 @@ bool App::debug_periph_key(const SDL_KeyboardEvent& k) {
 }
 std::string App::debug_periph_dump() { return debugui_->dbg.debug_periph_dump(); }
 bool App::debug_board_stopped() { return debugui_ && debugui_->dbg.debug_board_stopped(); }
+const Svd* App::debug_svd_now() { return debugui_ && debugui_->dbg.debug_board_stopped() ? debugui_->dbg.debug_svd() : nullptr; }
 void App::debug_read_bytes(u64 addr, u64 len, std::function<void(std::string, u64)> then) { debugui_->dbg.debug_read_bytes(addr, len, std::move(then)); }
 void App::debug_repl(const std::string& line, std::function<void(bool, std::string)> then) { debugui_->dbg.debug_repl(line, std::move(then)); }
 void App::debug_live_open() { debugui_->dbg.debug_live_open(); }
