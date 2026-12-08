@@ -242,7 +242,7 @@ std::vector<Leaf> leader_tree() {
     cmd("gt", "tag\xE2\x80\xA6", "Git: New tag\xE2\x80\xA6");
     cmd("gw", "worktree\xE2\x80\xA6", "Git: New worktree\xE2\x80\xA6");
     cmd("gk", "hook's fixes, commit", "Git: Re-stage the hook's fixes and commit again");
-    group("gG", "github");
+    group("gG", "github / gitlab");
     cmd("gi", "cherry-pick\xE2\x80\xA6", "Git: Cherry-pick a commit\xE2\x80\xA6");
     cmd("gE", "rebase onto branch\xE2\x80\xA6", "Git: Rebase onto branch\xE2\x80\xA6");
     cmd("ge", "continue rebase / pick", "Git: Continue the rebase or cherry-pick");
@@ -255,6 +255,8 @@ std::vector<Leaf> leader_tree() {
     cmd("gQ", "resolve simple conflicts", "Git: Resolve the simple conflicts");
     cmd("gY", "stop applying mailbox", "Git: Stop applying the mailbox (am --abort)");
     cmd("gK", "LFS files and locks", "Show the Git LFS files and locks");
+    cmd("gGg", "GitLab merge requests", "Show the merge requests (GitLab)");
+    cmd("gGP", "GitLab pipelines", "Show the pipelines (GitLab)");
     group("gv", "bisect");
     cmd("gvs", "start", "Git: Bisect: start");
     cmd("gvg", "good", "Git: Bisect: the commit checked out is good");

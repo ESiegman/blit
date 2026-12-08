@@ -1870,6 +1870,8 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", machine_dump(arg).c_str());
         } else if (verb == "hexdiffwait") {  // until the hex diff in front has compared its files (20 s at most)
             if (!settle_until([&] { return hexdiff_dump() != "comparing"; }, 20'000)) std::fprintf(stderr, "hexdiffwait: still comparing\n");
+        } else if (verb == "gitlabdump") {  // the GitLab pipeline tab in front: each job's id and name
+            std::fprintf(stderr, "%s\n", gitlab_dump().c_str());
         } else if (verb == "foldercmpwait") {  // until the folder compare in front has its rows (20 s at most)
             if (!settle_until([&] { return folder_compare_dump() != "running"; }, 20'000)) std::fprintf(stderr, "foldercmpwait: still comparing\n");
         } else if (verb == "foldercmpdump") {  // the folder compare in front: each row's kind and path

@@ -1770,6 +1770,22 @@ coverage of the project's files, shown as a run's with coverage is. Its tab
 says what was read, names the tests that failed, and lists its files, each
 a line Enter opens (a zip or tar among them opens as a folder in Files).
 
+**GitLab** goes through its own command, `glab` (its sign-in, and the
+GitLab it is set up for, a school's or a company's own too). **Show the
+merge requests (GitLab)** (`Space g G g`) lists the open ones; for the one
+chosen: check it out, its changes in a tab, its comments (those on lines
+in the quickfix list, gone to with Enter, `]q` and `[q`; every one, as
+threads, on a page in the Docs tab), approve it or comment on it (each
+asked first), its pipelines, or its page in the browser. **Show the
+pipelines (GitLab)** (`Space g G P`) lists the latest; the one chosen opens
+a tab of its jobs by stage, the cursor on the first that failed. Enter on
+a job opens its log in a tab of its own, read as a build's output is, its
+runner's paths (`/builds/GROUP/PROJECT/...`) taken as the repository's
+here, so a compiler's error on CI is a problem in the file here; r runs
+its failed jobs again and x cancels it, each asked first. Where origin is
+on a host named `gitlab` (gitlab.com, gitlab.example.edu), "Git: Pull
+requests" and "Show the CI runs" come here by themselves.
+
 **CI on the status bar.** On a branch with a pull request, the status bar
 shows its number and its checks as the Git tab does (`#12 ✓3 ✗1 ●1`, in
 red while one has failed), asked of `gh` once a minute; a click opens the

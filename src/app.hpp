@@ -154,6 +154,7 @@ struct NotebookTab;  // a Jupyter notebook's tab (appnotebook.cpp)
 struct NotebookCell;  // (notebook.hpp)
 struct MergeView;    // a merge tab (appgit.cpp)
 struct FolderCompare;  // a folder compare's tab (appcompare.cpp)
+struct GitlabPipeline;  // a GitLab pipeline's tab (appgitlab.cpp)
 struct RebaseView;   // an interactive rebase's tab (appgit.cpp)
 // A line of a rebase tab's to-do, read: its action, the commit (an index of
 // the tab's; none for an exec or a break, kept as it is written), and a
@@ -1457,6 +1458,20 @@ private:
     };
     std::map<u64, HexWait> hex_waits_;  // (a binary file's diff tab, by its document: what git show is still to give it)
     void hexdiff_pick(bool bytes);
+    // GitLab through glab (appgitlab.cpp): merge requests and pipelines.
+    bool gitlab_origin() const;
+    void glab_run(std::vector<std::string> args, std::function<void(int, const std::string&, const std::string&)> done);
+    void gitlab_mrs();
+    void gitlab_mr_diff(i64 iid, const std::string& title);
+    void gitlab_mr_comments(i64 iid);
+    void gitlab_pipelines(i64 mr = 0);
+    void gitlab_pipeline(i64 id, const std::string& title);
+    bool gitlab_key(const SDL_KeyboardEvent& k);
+    void gitlab_log(i64 job, const std::string& title);
+    std::string gitlab_dump();
+    std::map<i64, u64> gitlab_tabs_;                          // (a pipeline's tab, by its id)
+    std::map<u64, std::shared_ptr<GitlabPipeline>> gitlab_pipes_;  // (by the tab's document)
+    std::map<std::string, u64> gitlab_logs_;
     // LaTeX and Typst (apptex.cpp).
     std::string tex_root_of(const std::string& full, std::string* program);
     void tex_build();

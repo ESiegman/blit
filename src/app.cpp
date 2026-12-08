@@ -2670,6 +2670,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (plots_key(k)) return;  // the Plots tab: [ and ], x, y (appplots.cpp)
         if (pins_key(k)) return;   // the Pins tab: Enter, a, h j k l over the balls (apppins.cpp)
         if (folder_compare_key(k)) return;  // a folder compare's: Enter, r (appcompare.cpp)
+        if (gitlab_key(k)) return;  // a GitLab pipeline's: Enter, r, x (appgitlab.cpp)
         if (ila_key(k)) return;    // the ILA tab: a probe's trigger, r, t, p, R (appila.cpp)
         if (timing_key(k)) return; // the Timing tab: Enter, gd, g w, g s (apptiming.cpp)
         if (report_key(k)) return; // a report: Enter, a table, or the word's place in the design (appreport.cpp)

@@ -1192,6 +1192,42 @@ def test_ci_runs(t):
     t.check("an expired one: said, not asked", "has expired on GitHub" in got and "nothing asked" in got, True)
 
 
+def test_gitlab(t):
+    # GitLab, through a stand-in for glab: origin on a GitLab, so "Git: Pull
+    # requests" lists the merge requests; one's comments (those on lines in
+    # the quickfix list), its changes, approved (asked first). "Show the CI
+    # runs" lists the pipelines; one's jobs by stage in a tab, Enter on the
+    # failed one its log, read as a build's output, its runner's paths
+    # (/builds/group/ada/) the repository's here; run again, asked first.
+    setup(t)
+    fresh(t)
+    git(t, "ada", "remote", "set-url", "origin", "git@gitlab.example:group/ada.git")
+    log = t.path("glab.log")
+    t.env.update({"BLIT_GLAB": os.path.join(t.here, "fake-glab.sh"), "GLAB_LOG": log})
+    t.write("glab.log", "")
+    poem = t.path("ada/poem.txt")
+    mrs = "frame;gitwait;command:Git: Pull requests;wait:1500;frame"
+    check(t, "the open merge requests", run(t, poem, mrs + ";finddump"), "pick [] 2 : >!7  Louder poem  \u00b7 bo, loud \u2192 main !5  Draft idea  \u00b7 cy, idea \u2192 main  \u00b7 draft")
+    got = " ;; ".join(lines(t, mrs + ";key:Return;frame;key:Down;key:Down;key:Return;wait:1500;frame;qfdump;tabsdump", poem))
+    t.check("its comments on lines, in the quickfix list", "quickfix [!7: 2 comments on lines] 2 at 0 : poem.txt:2 poem.txt:2" in got, True)
+    t.check("and all of them on a page", "!7 comments" in got, True)
+    got = run(t, poem, mrs + ";key:Return;frame;key:Down;key:Return;wait:1500;frame;lsptext")
+    check(t, "its changes in a tab", got, "diff --git a/poem.txt b/poem.txt / --- a/poem.txt / +++ b/poem.txt / @@ -1,3 +1,3 @@ /  one / -two / +TWO /  three")
+    t.write("glab.log", "")
+    check(t, "approved, asked first", run(t, poem, mrs + ";key:Return;frame;key:Down;key:Down;key:Down;key:Return;wait:1500;asked"), "Approve !7 on GitLab?")
+    t.check("(glab approved it)", read(log).splitlines()[-1], "mr approve 7")
+    runs = "frame;gitwait;command:Show the CI runs;wait:1500;frame"
+    got = run(t, poem, runs + ";finddump")
+    check(t, "the pipelines", re.sub(r", [0-9]+ [a-z]+ ago", "", got), "pick [] 2 : >\u2717 pipeline #901  \u00b7 main, push \u2713 pipeline #900  \u00b7 main, push")
+    got = lines(t, runs + ";key:Return;wait:1500;frame;gitlabdump;statusdump", poem)
+    t.check("its jobs by stage, the cursor on the failed one", (got[-2] if len(got) > 1 else "", "Ln 5," in (got[-1] if got else "")), ("5001 lint | 5002 build | 5003 deploy", True))
+    got = " ;; ".join(lines(t, runs + ";key:Return;wait:1500;frame;key:Return;wait:1500;frame;tabsdump;problemsdump", poem))
+    t.check("Enter: the job's log, its error a problem in the file here", "GitLab log: pipeline #901 build" in got and "poem.txt | >E 2:1 the poem is too loud" in got, True)
+    t.write("glab.log", "")
+    check(t, "its failed jobs run again, asked first", run(t, poem, runs + ";key:Return;wait:1500;frame;key:r;wait:1500;asked"), "Run the failed jobs of pipeline #901 again?")
+    t.check("(glab told to)", read(log).splitlines()[-1], "api -X POST projects/:id/pipelines/901/retry")
+
+
 def test_issues(t):
     # Issues, through the stand-in for gh: listed; one's tab (what it is,
     # its labels, who it is for, its description and conversation); a

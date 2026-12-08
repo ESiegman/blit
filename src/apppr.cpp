@@ -102,6 +102,7 @@ bool App::gh_there(std::vector<std::string>& args, std::string* cwd) {
 
 // "Git: Pull requests…": the open ones, then what to do with the one chosen.
 void App::pr_list() {
+    if (gitlab_origin()) return gitlab_mrs();  // (GitLab's merge requests: through glab, appgitlab.cpp)
     if (!pr_) pr_ = std::make_shared<PrUi>();
     pr_run({"pr", "list", "--limit", "50", "--json", "number,title,author,headRefName,baseRefName,isDraft,reviewDecision"},
            [this](int code, const std::string& out, const std::string& err) {
