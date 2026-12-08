@@ -7536,8 +7536,8 @@ count. A line that already had a breakpoint of yours keeps it; its stops
 before the second line go on counting, and the count says how many there
 were. The count includes the few
 cycles the core takes to leave the first line's breakpoint: on an H743,
-26042 for a loop the chip itself timed at 25997, the 45 before the
-loop's first instruction. **Measure cycles from this line**
+26005 from the `for` line of a loop the chip itself timed at 25997, and
+26012 from the line before it. **Measure cycles from this line**
 (`\hA`) and **Measure cycles to this line** (`\hE`) choose the two
 lines one at a time, from the cursor, for lines too far apart to select.
 If the session is already stopped on the first line, counting starts at

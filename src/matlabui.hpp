@@ -79,6 +79,7 @@ struct App::MatlabUi {
     };
     u64 doc = 0;
     std::vector<Said> lines;
+    static constexpr std::string_view kStartingNote = " (starting: what is typed runs once it is ready)";  // (after the first line's name while it starts; gone once it is ready)
     std::string input;
     size_t cur = 0;
     std::vector<std::string> history;  // oldest first (kept in blit's cache: matlab/history)

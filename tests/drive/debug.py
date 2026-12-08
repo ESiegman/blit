@@ -1680,7 +1680,8 @@ def test_cycles_measured_between_lines(t):
     # own breakpoints on the first and the last line (one the user had kept
     # as it is); the two lines chosen one at a time too. (Counting itself
     # needs a board's session; it was checked on a real H743 through
-    # openocd: 26042 cycles to the chip's own 25997.)
+    # openocd: 26005 cycles to the chip's own 25997; tests/drive/boards.py's
+    # cycles_from_a_for_line runs a session on QEMU.)
     t.init(INIT)
     src = t.write("m.c", "int main(void) {\n    int a = 1;\n    a += 2;\n    a *= 3;\n    return a;\n}\n")
     got = t.once("open:%s;key:Down;key:shift+Down;key:shift+Down;command:Measure cycles over the selected lines (DWT);embdump:measure" % src, size="900x600")
