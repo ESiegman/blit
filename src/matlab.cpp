@@ -240,4 +240,18 @@ std::vector<std::string> matlab_name_files(std::string_view name) {
     return out;
 }
 
+std::string mex_statement(std::string_view source, std::string_view outdir) {
+    auto q = [](std::string_view v) {
+        std::string out = "'";
+        for (const char c : v) out += c == '\'' ? std::string("''") : std::string(1, c);
+        return out + "'";
+    };
+    std::string dir(outdir);
+    if (dir.empty()) {
+        const size_t slash = source.rfind('/');
+        dir = slash == std::string_view::npos ? std::string(".") : std::string(source.substr(0, slash ? slash : 1));
+    }
+    return "mex -g -outdir " + q(dir) + " " + q(source);
+}
+
 }  // namespace blit

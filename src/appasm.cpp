@@ -318,6 +318,7 @@ void App::asm_run(Doc& d, bool found, std::vector<std::string> argv, std::string
         d.title = "ISA: " + t.path.substr(t.path.find_last_of('/') + 1) + " (" + t.arch + ")";
         dirty_ = true;
     }
+    t.argv = argv;
     const u64 id = d.id;
     host_run(host, std::move(argv), dir, [this, id, host, dir](int code, const std::string& out, const std::string& err) {
         Doc* const tab = find_doc(id);

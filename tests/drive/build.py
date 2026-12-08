@@ -1114,6 +1114,46 @@ def test_a_files_assembly(t):
             "4: 4|    for (int i = 0; i < n; ++i) s += a[i];")
 
 
+def test_throughput(t):
+    # llvm-mca on a file's assembly (skipped without it): the loop's line
+    # in the file, its instructions given llvm-mca for the CPU the file's
+    # command builds for (-march=znver4), its report in a tab and what it
+    # comes to said; in the assembly tab, the block the cursor is in (from
+    # its label to the next). An ESP32's (Xtensa) said not to be modelled.
+    if not shutil.which("llvm-mca"):
+        t.skip("no llvm-mca (LLVM's)")
+    setup(t)
+    a = t.path("mca")
+    t.write("mca/sum.c", SUM_C.replace("#ifndef STEP\n#error no STEP\n#endif\n", ""))
+    t.write("mca/build/compile_commands.json", '[{"directory": "%s", "command": "cc -O2 -march=znver4 -c sum.c -o build/sum.o", "file": "sum.c"}]\n' % a)
+    got = run(t, a, "open:%s/sum.c;command:Show the assembly beside the file;asmdump;key:Down;key:Down;key:Down;command:Analyze the throughput of the selected instructions (llvm-mca);wait:1500;frame;dump" % a, n=3)
+    said = [l for l in got.split("|") if l.startswith("blit: sum.c, line 4:")]
+    t.check("the loop's line: what llvm-mca comes to", bool(said) and re.match(r"blit: sum\.c, line 4: [0-9.]+ cycles an iteration \(at best [0-9.]+\) \u00b7 IPC [0-9.]+", said[0]) is not None, True)
+    report = open(t.path("cache/mca/sum.c throughput.txt")).read() if os.path.exists(t.path("cache/mca/sum.c throughput.txt")) else ""
+    t.check("its report: the CPU the command builds for, the timeline", ("-mcpu=znver4" in report.split("\n")[0], "Timeline view:" in report, "Iterations:        100" in report), (True, True, True))
+    t.write("mca/build/compile_commands.json", '[{"directory": "%s", "command": "xtensa-esp32-elf-gcc -O2 -c sum.c -o build/sum.o", "file": "sum.c"}]\n' % a)
+    t.write("bin/xtensa-esp32-elf-gcc", "#!/bin/sh\nexec cc \"$@\"\n", 0o755)
+    got = run(t, a, "open:%s/sum.c;command:Show the assembly beside the file;asmdump;key:Down;key:Down;key:Down;command:Analyze the throughput of the selected instructions (llvm-mca)" % a, env={"PATH": t.path("bin") + ":" + os.environ["PATH"]})
+    t.check("Xtensa: not modelled", got, "blit: llvm-mca has no model of Xtensa (an ESP32's or ESP32-S3's core)")
+
+
+def test_cmake_debugger(t):
+    # CMake's configure under its debugger (3.27 and later; skipped
+    # before): a breakpoint in CMakeLists.txt stops it there, its
+    # variables read; going on, it configures, cmake's output in the
+    # Debug console.
+    if not shutil.which("cmake"):
+        t.skip("no cmake")
+    v = subprocess.run(["cmake", "--version"], capture_output=True, text=True).stdout.split()[2]
+    if tuple(int(x) for x in v.split(".")[:2]) < (3, 27):
+        t.skip("cmake %s has no --debugger (3.27 and later)" % v)
+    setup(t)
+    c = t.path("cm")
+    t.write("cm/CMakeLists.txt", "cmake_minimum_required(VERSION 3.20)\nproject(dbg NONE)\nset(GREETING \"hello\")\nmessage(STATUS \"greeting is ${GREETING}\")\n")
+    got = run(t, c, "open:%s/CMakeLists.txt;break:4;command:Debug the CMake configure;debugwait:stopped;debugdump;key:F5;debugwait:idle;debugdump" % c, n=2)
+    t.check("stopped at the breakpoint, then configured", (re.sub(r"vars: .*", "vars", got.split("|")[0]) if got else got).startswith("stopped (breakpoint)"), True)
+
+
 NULL_C = "int deref(int c) {\n    int* p = 0;\n    if (c) p = &c;\n    return *p;\n}\n"
 
 

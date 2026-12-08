@@ -548,6 +548,7 @@ void App::commands_create() {
     own("Show the assembly beside the file", {}, [this] { asm_open(); });
     own("Compile this file", {}, [this] { compile_this_file(); });
     own("Show CMake's cache", {}, [this] { cmake_cache_show(); });
+    own("Debug the CMake configure", {}, [this] { cmake_debug(); });
     own("Show the CMake variable's value", {}, [this] { cmake_variable_show(); });
     own("Work out the generator expression", {}, [this] { genex_eval_here(); });
     own("Show the CMake targets and their sources", {}, [this] { cmake_targets_show(); });
@@ -577,6 +578,7 @@ void App::commands_create() {
     own("Show the file preprocessed beside it", {}, [this] { asm_open(true); });
     own("Change the compiler's options for the assembly\xE2\x80\xA6", {}, [this] { asm_options(); });
     own("Show the assembly's names mangled or demangled", {}, [this] { asm_mangled(); });
+    own("Analyze the throughput of the selected instructions (llvm-mca)", {}, [this] { mca_analyze(); });
     own("Run the static analyzer on the file", {}, [this] { analyze(false); });
     own("Run the static analyzer on the project", {}, [this] { analyze(true); });
     own("Read the optimisation remarks\xE2\x80\xA6", {}, [this] { remarks_pick(); });
@@ -684,7 +686,9 @@ void App::commands_create() {
     own("Stop the board's RTT server", {}, [this] { rtt_stop(); });
     in_cells("Run the cell (# %%)", {}, [this] { if (!nb_run_cell()) notify("The file has no # %% cells"); });
     in_cells("Run the cell in a kernel (# %%)", {}, [this] { nb_script_kernel(); });
-    own("Show the value at the cursor", {}, [this] { nb_value_at_cursor(); });
+    own("Show the value at the cursor", {}, [this] { value_at_cursor(); });
+    own("Plot the array at the cursor", {}, [this] { value_plot(); });
+    own("Show the Python console's variables", {}, [this] { py_console_vars(); });
     own("Show the notebook's variables", {}, [this] { nb_variables(); });
     own("Open TensorBoard's logs\xE2\x80\xA6", {}, [this] { tensorboard_pick(); });
     own("Show the array at the cursor as a picture", {}, [this] { array_picture(); });
@@ -701,6 +705,7 @@ void App::commands_create() {
     // An FPGA tool's Tcl shell, kept running (apptcl.cpp).
     // MATLAB: the MATLAB blit keeps running, at its prompt (appmatlabui.cpp).
     own("Open the MATLAB command window", {}, [this] { matlab_console(); });
+    own("Debug the MEX file in MATLAB", {}, [this] { mex_debug(); });
     own("Run the lines in MATLAB", {}, [this] { matlab_send_lines(); });
     own("Run the MATLAB section", {}, [this] { if (!nb_run_cell()) notify("The file has no %% sections"); });
     own("Run all the MATLAB sections", {}, [this] { nb_run_all(); });
@@ -757,6 +762,7 @@ void App::commands_create() {
     own("Clear all the outputs", {}, [this] { nb_cell(CellOp::kClearAll); });
     own("Interrupt the kernel", {}, [this] { nb_interrupt(); });
     own("Restart the kernel", {}, [this] { nb_restart(); });
+    own("Choose the notebook's kernel\xE2\x80\xA6", {}, [this] { nb_choose_kernel(); });
     // Debugging.
     own("Start or continue debugging", {key(SDLK_F5)}, [this] { debug_start(); });
     own("Stop debugging", {key(SDLK_F5, kS)}, [this] { debug_command("stop"); });
@@ -920,6 +926,7 @@ void App::commands_create() {
     });
     own("Attach the profiler to a running program\xE2\x80\xA6", {}, [this] { prof_attach_pick(); });
     own("Count the Profile tab's program's events (perf stat)", {}, [this] { prof_stat(); });
+    own("Show where the Profile tab's program's pipeline slots go (top-down)", {}, [this] { prof_topdown(); });
     own("Show the profiled function's instructions by cost", {}, [this] { prof_insns(); });
     own("Read the build's times\xE2\x80\xA6", {}, [this] { build_times_pick(); });
     own("Capture with Tracy\xE2\x80\xA6", {}, [this] { tracy_capture_ask(); });

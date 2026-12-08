@@ -112,6 +112,12 @@ struct NotebookTab {
     // so far (its count, its outputs, and that they are to go when the next
     // comes: clear_output(wait=True)).
     std::unique_ptr<Kernel> kernel;
+    // A Jupyter kernel's, in place of blit's own (the helper a bridge to it):
+    // a kernelspec's name, or a Jupyter server's URL and the kernelspec
+    // there (empty: its default). Kept in blit's cache by the notebook's
+    // path, not in the notebook (a server's token is no file's business).
+    std::string jupyter, jupyter_kernel;
+    bool jupyter_read = false;
     std::string lost;  // the machine whose connection its kernel went with (until one starts again)
     bool ipython = false;
     std::string version, python;  // (and the program it runs in)
@@ -985,6 +991,107 @@ void App::nb_queue(Doc& d, const std::vector<size_t>& cells) {
 // if the notebook is in one), in the folder being worked in if the notebook
 // is in it, else the notebook's own; working in the notebook's folder.
 // False: it could not be (said).
+namespace {
+
+// blit's cache's record of the notebooks given a Jupyter kernel: by each
+// one's path, {"jupyter": kernelspec or server URL, "kernel": the server's kernelspec}.
+std::string jupyter_choices_path() { return cache_dir().empty() ? std::string() : cache_dir() + "/notebook-kernels.json"; }
+
+}  // namespace
+
+void App::nb_jupyter_read(Doc& d) {
+    NotebookTab& nb = *d.nb;
+    if (nb.jupyter_read) return;
+    nb.jupyter_read = true;
+    std::string text;
+    json::Doc doc;
+    if (d.ed.path.empty() || !fs_read(jupyter_choices_path(), &text) || !doc.parse(text)) return;
+    const json::Value v = doc.root()[full_path(d.ed.path)];
+    nb.jupyter = std::string(v["jupyter"].str());
+    nb.jupyter_kernel = std::string(v["kernel"].str());
+}
+
+void App::nb_jupyter_keep(Doc& d) {
+    NotebookTab& nb = *d.nb;
+    const std::string path = jupyter_choices_path();
+    if (path.empty() || d.ed.path.empty()) return;
+    std::string text;
+    json::Doc doc;
+    std::map<std::string, std::pair<std::string, std::string>> all;
+    if (fs_read(path, &text) && doc.parse(text))
+        for (json::Value v : doc.root()) all[std::string(v.key())] = {std::string(v["jupyter"].str()), std::string(v["kernel"].str())};
+    if (nb.jupyter.empty()) all.erase(full_path(d.ed.path));
+    else all[full_path(d.ed.path)] = {nb.jupyter, nb.jupyter_kernel};
+    json::Writer w;
+    w.begin_object();
+    for (const auto& [k, v] : all) w.key(k).begin_object().key("jupyter").value(v.first).key("kernel").value(v.second).end_object();
+    w.end_object();
+    std::string err;
+    fs_mkdirs(cache_dir(), &err);
+    fs_write(path, w.out + "\n", &err);
+}
+
+// "Choose the notebook's kernel…": blit's own (the project's Python), a
+// Jupyter kernelspec of the project's Python's (jupyter_client's list), or
+// a Jupyter server (its URL and token, then the kernelspec there). The
+// kernel running ends; the next cell starts the one chosen.
+void App::nb_choose_kernel() {
+    Doc* d = nb_of(*pane_->doc);
+    if (!d || d->nb->lang == "matlab") return notify("Not a Python or Jupyter notebook", 1);
+    const std::string folder = nb_folder(*d, default_workdir());
+    const std::optional<PyFound> py = py_known(folder);
+    const std::string python = py ? py->command : std::string("python3");
+    notify("Looking for the Jupyter kernels\xE2\x80\xA6");
+    const u64 id = d->id;
+    cpp_job([python, folder, id](std::stop_token) -> std::function<void(App&)> {
+        std::string out;
+        fs_run(folder, python + " -c " + sh_word("import json\ntry:\n    from jupyter_client.kernelspec import KernelSpecManager\n    s = KernelSpecManager().get_all_specs()\nexcept Exception:\n    s = {}\nprint(json.dumps({k: [v['spec'].get('display_name', k), v['spec'].get('language', '')] for k, v in s.items()}))") + " 2>/dev/null", &out, 30000);
+        return [out, id](App& a) {
+            a.unnotify("Looking for the Jupyter kernels\xE2\x80\xA6");
+            Doc* nd = a.find_doc(id);
+            if (!nd || !nd->nb) return;
+            std::vector<std::string> items = {"blit's kernel \xC2\xB7 the project's Python"}, names = {""};
+            json::Doc doc;
+            if (doc.parse(out))
+                for (json::Value v : doc.root()) {
+                    items.push_back(std::string(v.key()) + " \xC2\xB7 " + std::string(v.at(0).str()) + (v.at(1).str().empty() ? "" : " (" + std::string(v.at(1).str()) + ")"));
+                    names.emplace_back(v.key());
+                }
+            items.emplace_back("A Jupyter server\xE2\x80\xA6");
+            a.find_choose_item("Kernel for " + nd->title, std::move(items), [&a, id, names](int i) {
+                Doc* x = a.find_doc(id);
+                if (!x || !x->nb || i < 0) return;
+                if (static_cast<size_t>(i) < names.size()) return a.nb_use_kernel(*x, names[static_cast<size_t>(i)], {});
+                a.find_choose(kFindInput, "Jupyter server (its URL with its token: http://host:8888/?token=\xE2\x80\xA6)", x->nb->jupyter.starts_with("http") ? x->nb->jupyter : std::string(),
+                              [&a, id](const std::string& url) {
+                                  if (url.empty()) return;
+                                  a.find_choose(kFindInput, "Its kernel (a kernelspec's name there; empty: the server's default)", {}, [&a, id, url](const std::string& kernel) {
+                                      if (Doc* y = a.find_doc(id); y && y->nb) a.nb_use_kernel(*y, url, kernel);
+                                  });
+                              });
+            });
+        };
+    });
+}
+
+void App::nb_use_kernel(Doc& d, const std::string& jupyter, const std::string& kernel) {
+    NotebookTab& nb = *d.nb;
+    nb.jupyter_read = true;
+    nb.jupyter = jupyter;
+    nb.jupyter_kernel = kernel;
+    nb_jupyter_keep(d);
+    if (nb.kernel) nb.kernel->stop();
+    nb.kernel.reset();
+    if (nb.running.key) put_running(d, false);
+    nb.running = {};
+    drop_waiting(d);
+    nb.count = -1;
+    notify(jupyter.empty() ? std::string("The notebook runs in blit's kernel, with the project's Python")
+           : jupyter.starts_with("http") ? "The notebook runs in a kernel on the Jupyter server" + (kernel.empty() ? std::string() : " (" + kernel + ")")
+                                         : "The notebook runs in Jupyter's " + jupyter + " kernel");
+    dirty_ = true;
+}
+
 bool App::nb_start(Doc& d) {
     NotebookTab& nb = *d.nb;
     const std::string folder = nb_folder(d, default_workdir());
@@ -993,7 +1100,11 @@ bool App::nb_start(Doc& d) {
     const std::optional<PyFound> py = py_known(folder);
     auto k = std::make_unique<Kernel>();
     std::string err;
-    if (!k->start(py ? py->command : std::string("python3"), dir, folder, kernel_wake, &err, project_env_exports(project_env(folder, 0).vars), cfg_.python_kernel_wrap)) {
+    nb_jupyter_read(d);
+    std::string exports = project_env_exports(project_env(folder, 0).vars);
+    if (!nb.jupyter.empty())  // (a Jupyter kernel's: the helper a bridge to it)
+        exports += "export BLIT_JUPYTER=" + sh_word(nb.jupyter) + "; " + (nb.jupyter_kernel.empty() ? std::string() : "export BLIT_JUPYTER_KERNEL=" + sh_word(nb.jupyter_kernel) + "; ");
+    if (!k->start(py ? py->command : std::string("python3"), dir, folder, kernel_wake, &err, exports, cfg_.python_kernel_wrap)) {
         notify("The kernel could not start: " + err, 2);
         return false;
     }
@@ -1296,6 +1407,8 @@ std::string App::nb_kernel_status(Doc& d, bool* lost) {
     if (!nb.kernel) return "no kernel";
     if (nb.kernel->pid() < 0) return "kernel starting\xE2\x80\xA6";
     if (const std::string down = nb_host_down(*src); !down.empty()) return "kernel waiting for " + down;  // (kept running there meanwhile)
+    if (!nb.jupyter.empty())  // (Jupyter's: its kernelspec and language, on the server, if one)
+        return "Jupyter " + nb.version + (nb.jupyter.starts_with("http") ? " on the server" : "") + (nb.running.key || !nb.waiting.empty() ? " \xC2\xB7 busy" : " \xC2\xB7 idle");
     std::string where = nb.python;
     if (const size_t venv = where.find("/.venv/"); venv != std::string::npos) where = ".venv";
     else where = where.substr(where.find_last_of('/') + 1);

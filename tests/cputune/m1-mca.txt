@@ -1,0 +1,22 @@
+Iterations:        100
+Instructions:      300
+Total Cycles:      107
+Total uOps:        300
+
+Dispatch Width:    6
+uOps Per Cycle:    2.80
+IPC:               2.80
+Block RThroughput: 1.0
+
+
+Cycles with backend pressure increase [ 70.09% ]
+Throughput Bottlenecks: 
+  Resource Pressure       [ 70.09% ]
+  - CyUnitBR  [ 70.09% ]
+  - CyUnitIM  [ 70.09% ]
+  - CyUnitIS  [ 69.16% ]
+  Data Dependencies:      [ 0.00% ]
+  - Register Dependencies [ 0.00% ]
+  - Memory Dependencies   [ 0.00% ]
+
+Critical sequence based on the simulation:

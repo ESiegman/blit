@@ -1141,3 +1141,80 @@ def test_projection_boxes(t):
     g = t.write("pj/noex.py", "def double(n):\n    return 2 * n\n")
     out = once(t, "open:%s;vim:2G;command:Show the values beside the function (projection boxes);frame;key:ctrl+a;text:double(21);key:Return;projdump" % g)
     t.check("no example: asked for, and kept", (out[-1] if out else "", open(t.path("pj/.blit/examples.json")).read().strip()), ("1: n=21 | 2: ↦ 42", '{"noex.py:double":"double(21)"}'))
+
+
+def jupyter_python():
+    """A Python with jupyter_client and ipykernel (BLIT_TEST_JUPYTER_PYTHON's, else python3's), or None."""
+    py = os.environ.get("BLIT_TEST_JUPYTER_PYTHON") or shutil.which("python3")
+    ok = py and subprocess.run([py, "-c", "import jupyter_client, ipykernel"], capture_output=True).returncode == 0
+    return py if ok else None
+
+
+def test_a_jupyter_kernel(t):
+    # The notebook's kernel chosen as a Jupyter kernelspec's (kept in blit's
+    # cache by the notebook's path): blit's helper a bridge to it through
+    # jupyter_client; its outputs, its error, the status bar's word of it.
+    # Then a Jupyter server's (its URL, with its token): the same, over its
+    # REST API and websocket. (Where a Python has jupyter_client and ipykernel,
+    # and jupyter_server for the second.)
+    setup(t)
+    py = jupyter_python()
+    if not py:
+        t.skip("no Python with jupyter_client and ipykernel")
+    t.write("j/.venv/bin/python", '#!/bin/sh\nexec %s "$@"\n' % py, 0o755)
+    nbpath = t.path("j", "r.ipynb")
+    make_run(nbpath)
+
+    def choose(jupyter, kernel=""):
+        os.makedirs(t.path("cache"), exist_ok=True)
+        with open(t.path("cache", "notebook-kernels.json"), "w") as f:
+            json.dump({os.path.realpath(nbpath): {"jupyter": jupyter, "kernel": kernel}}, f)
+
+    script = "open:%s;mdwait;command:Run all the cells;nbwait;nbkernel;mdwait;nbview;statusdump" % nbpath
+    choose("python3")
+    out = rs(once(t, script))
+    t.check("a kernelspec's: the first cell's outputs", any(l.strip().endswith("half of 42") for l in out) and any("Out[1]: 42" in l for l in out), True)
+    t.check("a kernelspec's: the error, its name and message", any("ZeroDivisionError" in l for l in out), True)
+    t.check("a kernelspec's: the status bar says it is Jupyter's", any("Jupyter python3 (python)" in l for l in out), True)
+    left = []
+    for _ in range(40):  # (its kernel ended a moment after blit has gone)
+        left = [l for l in subprocess.run(["ps", "-eo", "args"], capture_output=True, text=True).stdout.splitlines() if "ipykernel_launcher" in l]
+        if not left:
+            break
+        time.sleep(0.25)
+    t.check("a kernelspec's: its kernel ended with blit", left, [])
+    out = rs(once(t, "open:%s;mdwait;command:Run all the cells;nbwait;command:Show the notebook's variables;nbwait;tablewait;frame;tabledump" % nbpath))
+    t.check("a kernelspec's: the notebook's variables, asked of it", [l for l in out if l.startswith("Variables")], ["Variables: r.ipynb (1) 1 rows 4 cols ',' | cursor 1,1 | cols nameT typeT shapeT value# | rows 1:x,int,,21"])
+    if subprocess.run([py, "-c", "import jupyter_server"], capture_output=True).returncode != 0:
+        return
+    import socket
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    server = subprocess.Popen([py, "-m", "jupyter_server", "--no-browser", "--port=%d" % port, "--allow-root", "--ServerApp.token=sesame", "--ServerApp.root_dir=" + t.path("j")],
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    try:
+        for _ in range(100):
+            try:
+                socket.create_connection(("127.0.0.1", port), 0.2).close()
+                break
+            except OSError:
+                time.sleep(0.2)
+        choose("http://127.0.0.1:%d/?token=sesame" % port)
+        out = rs(once(t, script))
+        t.check("a server's: the first cell's outputs", any(l.strip().endswith("half of 42") for l in out) and any("Out[1]: 42" in l for l in out), True)
+        t.check("a server's: the error", any("ZeroDivisionError" in l for l in out), True)
+        t.check("a server's: the status bar says so", any("on the server" in l for l in out), True)
+        import urllib.request
+        kernels = None
+        for _ in range(40):  # (shut down a moment after blit has gone)
+            with urllib.request.urlopen("http://127.0.0.1:%d/api/kernels?token=sesame" % port) as r:
+                kernels = json.load(r)
+            if not kernels:
+                break
+            time.sleep(0.25)
+        t.check("a server's: its kernel shut down with blit", kernels, [])
+    finally:
+        os.killpg(server.pid, signal.SIGTERM)
+        server.wait()

@@ -4787,6 +4787,16 @@ stat)" (Linux) runs the program under `perf stat` and opens its counters
 (cycles, instructions, branch and cache misses, each with its rate) as a
 table.
 
+**Where the pipeline's slots go.** "Show where the Profile tab's
+program's pipeline slots go (top-down)" (`\pT`, Linux) runs the program
+under `perf stat -M` with the CPU's top-down metrics, two levels of them:
+on AMD's Zen, perf's `PipelineL1` and `PipelineL2` groups (frontend
+bound, bad speculation, backend bound, retiring, then what each of those
+comes to); on Intel's, `TopdownL1` and `TopdownL2`. It opens them as a
+table, each with its share and a bar, the second level under the first,
+and says which first-level one is largest. A CPU perf has neither for is
+said to have none.
+
 **What each instruction cost.** perf records where in its function each
 sample was (`symoff`), and xctrace where in its image; **I** in a
 profile's tab (or "Show the profiled function's instructions by cost")
@@ -5096,6 +5106,15 @@ interactive session (IPython, `python -i`, `plt.ion()`) and pytest do not
 wait. A figure whose process has ended is a picture. `BLIT_PLOTS_LIVE=0`
 in a process's environment leaves its figures pictures from the start.
 
+**Data tips.** blit_mpl writes what each figure's axes draw beside it
+(its lines' data, its scatters' points, 200,000 a series at most). A click
+by a point (within 12 pixels) shows its data tip after the figure's
+title: the line's label (else "Line 1"), x and y, and which point it is,
+on a live figure or one whose process has ended. Dragging with Shift
+held brushes the points in the rectangle drawn out: they are copied, x
+and y a line each, separated by a tab (a MATLAB figure's go to MATLAB's
+workspace: see [MATLAB](#matlab)).
+
 ### The project's Python
 
 Each project has one Python, which everything that runs Python takes: the
@@ -5223,6 +5242,15 @@ never leaving an empty prompt after a block IPython ran on the first. Lines sent
 wait for it. A Python that never asks for pastes is sent the lines one by
 one after five seconds, without their blank lines.
 
+"Show the Python console's variables" (`\` y v) lists the names the
+console has made, as "Show the notebook's variables" lists a notebook's
+(what each is, its shape or length, the start of its value), in a table
+tab named `Variables: Python console (N)`; Enter on one shows its value
+as a table (a DataFrame, an array, a dict of columns, a list of rows),
+written to a CSV by the console itself. The console is asked by a line
+sent to it, so it must be at its prompt, not running something; the
+answer is not printed.
+
 The console is `\` y c on the command menu (and the project's Python is
 chosen with `\` y i); sending lines has no key of its own: map it in
 init.lua, for example
@@ -5262,7 +5290,7 @@ debugs only if it went well (one that fails says so, and nothing starts).
 | Evaluate an expression where it stopped (Tab completes what is typed) | Cmd+Shift+Y |
 | The Debug tab | Cmd+Shift+D |
 | The debug console (and from there, back to the file) | Cmd+Option+Y |
-| In the Debug tab, on a variable: set its value / watch its writes / its memory | F2 / W / M |
+| In the Debug tab, on a variable: set its value / watch its writes / its memory / as a table | F2 / W / M / T |
 
 The Debug tab's top says what F5 debugs and with what: under
 **Configuration**, the run configuration it is from and the file it is
@@ -5340,6 +5368,15 @@ it, Delete takes it away), and what the program printed.
 - **Watching a variable's writes.** W on a variable stops the program where
   it is next written, wherever that is (W again, or Delete under *Writes
   watched*, no longer). The machine has only a few of these (four on most).
+- **A Python value as a table.** T on a variable of a Python program
+  stopped under debugpy (one of the frame's, not a member of one) opens it
+  in the table view, as a notebook's value at the cursor opens: a pandas or
+  polars DataFrame, a Series, a NumPy array or a tensor of one or two
+  dimensions, a dict of columns, a list of rows or of values. The program
+  writes it, in the frame it stopped in, to a CSV in the temporary folder.
+  "Show the value at the cursor" does the same for the expression chosen
+  (else the name under the cursor) while the program is stopped, and "Plot
+  the array at the cursor" plots it.
 - **Run to the cursor** (Ctrl+F10) goes on to the cursor's line and stops
   there, the breakpoints as they were. *Jump to the cursor's line* moves
   the program there without running what is between, where the debugger
@@ -6200,6 +6237,15 @@ dependencies" (`\Cn`); with Conan's CMake toolchain, the presets it writes
 are offered as the other presets are. A project with `vcpkg.json` has each
 configure given vcpkg's toolchain file when `VCPKG_ROOT` is set.
 
+**Debugging the configure.** "Debug the CMake configure" (`\` C D) runs the
+active build folder's configure (else `build`) under CMake's own
+debugger (`cmake --debugger`, CMake 3.27 and later) as a debug session:
+breakpoints in `CMakeLists.txt` and `.cmake` files stop it, its call
+stack is the files and functions it is in, its variables (the cache's,
+the directory's, a target's properties) are read as a program's are, and
+it is stepped and continued as one is. cmake's own output goes to the
+Debug console as it configures.
+
 ### The assembly beside the file
 
 "Show the assembly beside the file" opens a read-only tab in a split to
@@ -6231,6 +6277,23 @@ options for the assembly…" adds options of your own after the file's
 preprocessed beside it" opens what the preprocessor makes of it (`-E`, the
 same command), linked to the file line by line as the assembly is, by its
 line markers, which are taken out.
+
+**Throughput.** "Analyze the throughput of the selected instructions
+(llvm-mca)" (`\` C M) gives LLVM's machine-code analyzer the instructions selected
+in the assembly tab (with none selected, the block the cursor is in, from
+its label to the next), or, from the file, the instructions of its
+selected lines (with none selected, the cursor's line), once the assembly
+is shown beside it. They are modelled
+for the CPU the file's command builds for (its `-mcpu`, `-march` or
+`-mtune`; `native` where it builds for this machine; for an Arm
+Cortex-M's, an AArch64's or a RISC-V's command, that target), a hundred
+iterations of them. What it comes to is said (cycles an iteration, the
+best it could be, instructions a cycle, and what holds it back most: a
+dependency on a register or memory, or a busy unit), and its whole
+report opens in a tab: the resources each instruction uses, its
+bottlenecks, and a timeline of the first iterations. llvm-mca is looked
+for on the PATH, with its version after its name too (`llvm-mca-21`).
+An ESP32's Xtensa is not one llvm-mca models, and is said so.
 
 ### The ISA beside a HIP file
 
@@ -6928,6 +6991,35 @@ file at one of a few sizes: PNG at 800 × 600 for the screen (96 dpi),
 1600 × 1200 for print (300 dpi) or a 3:2 slide (1920 × 1280), SVG, or PDF
 of one column (6 × 4.5 inches) or half of one. A figure from a run (no
 MATLAB keeps it) is saved as its picture.
+
+**Data tips and brushing.** MATLAB writes what each figure's axes draw
+(its lines', scatters' and bars' data) beside the picture, as matplotlib's
+figures do too (see [The Plots tab](#the-plots-tab)). A click by a point
+(within 12 pixels of it) shows its data tip after the figure's title:
+its line's name (its `DisplayName`, else "Line 1"), x and y, and which
+point it is. Dragging with Shift held brushes the points of that axes
+in the rectangle drawn out, counted as it grows; let go, they are put
+into the workspace of the MATLAB that drew the figure (the command
+window's) as `brushed`, a row each, x then y. A figure from another
+process has them copied instead, a line each. A figure whose process has
+ended still has its data tips.
+
+**MEX files.** A MATLAB project with a MEX function's C or C++ (a file
+with a `mexFunction`, or `mex.hpp`'s `MexFunction`) at its top or in a
+`mex` or `src` folder has two more tasks in the Build tab: "Build the MEX
+files" (each one, `mex -g` beside its source) and "Build the MEX file"
+(the file in front). "Debug the MEX file in MATLAB" (`\ m M`) builds the
+one in front (else the project's first) in the command window's MATLAB
+(`clear mex`, so that the one loaded lets go of its file, then `mex -g`,
+its folder put on the path), then attaches the native debugger to that
+MATLAB (lldb-dap, or gdb), a session beside any under way. A breakpoint
+in the C or C++ stops MATLAB when the command window calls the function,
+with its stack and variables read as a program's are; F5 lets MATLAB go
+on, and the command window has its prompt again. MATLAB's own `SIGSEGV`
+and `SIGBUS` (its Java's, which it handles) pass without a stop. Built
+again after a change, it is used at once by the MATLAB already attached
+to. On a Mac, `mex -g` leaves the debug information in the `.o` files
+beside the MEX file, so keep them.
 
 **Systems and signals.** "Plot a system's step, Bode and pole-zero…"
 (`\ m t`) lists the workspace's systems (`tf`, `ss`, `zpk`, `frd`, `pid`
@@ -8738,10 +8830,16 @@ coverage" switches it. On another machine the build folder's compiler is
 read there first, and a run asked for while that is on its way is not
 started again.
 
+MATLAB's tests run with coverage through matlab.unittest's
+`CodeCoveragePlugin`, over the folder the tests are in (or the one above
+it, where that is `tests` or `test`), written as Cobertura's XML; the test
+files themselves, which it counts as code, are left out.
+
 "Load coverage from a file…" shows coverage made elsewhere (in CI, by
-another tool) as a run's is: an lcov tracefile, gcov's JSON or its text
-(`.gcov`), or coverage.py's JSON, here or on another machine, the
-project's own files of it.
+another tool) as a run's is: an lcov tracefile, Cobertura's XML
+(coverage.py's `coverage xml`, gcovr's `--cobertura`, MATLAB's), gcov's
+JSON or its text (`.gcov`), or coverage.py's JSON, here or on another
+machine, the project's own files of it.
 
 **Locate the fault.** "Locate the fault (each test alone, with coverage)"
 (`\` r L) runs each test that coverage can be read for, one at a time:
@@ -9481,6 +9579,11 @@ kernel too, so a frame of millions of rows opens at once and only what
 is drawn crosses (from a kernel on another machine as well). The tab
 lasts while the kernel does.
 
+"Plot the array at the cursor" (`\` n P) works the value out the same way and
+plots it, as the table view's plot does (the first column across, the
+rest each a line): a NumPy array, a list of numbers, a Series, a
+DataFrame's columns.
+
 "Show the notebook's variables" lists, in a table tab named
 `Variables: NAME (N)`, each name the cells have made (not a module, a
 function or a class, nor one starting with `_`): what it is, its shape
@@ -9648,6 +9751,27 @@ PNG under its cell. Without IPython the cell is run by plain Python: the
 last line's value is its result (and what it says of itself, an object
 with a `_repr_html_`, say), what it prints is caught, and an error is its
 traceback, the cell's own lines in it. A cell cannot read input.
+
+**A Jupyter kernel.** "Choose the notebook's kernel…" (`\` n E)
+lists blit's own kernel, the Jupyter kernels the project's Python knows
+(`jupyter_client`'s kernelspecs: an IPython of another venv, R's IRkernel,
+Julia's IJulia), and "A Jupyter server…", which asks for the server's URL
+(with its token, as `jupyter server list` prints it; else
+`JUPYTER_TOKEN` is used) and the name of a kernel there (empty: the
+server's default). The kernel running ends, and the next cell starts the
+one chosen. blit's kernel program still runs, with the project's Python,
+as a bridge: it starts the kernelspec through `jupyter_client`, or a
+kernel on the server through its REST API and talks to it over its
+websocket (Python's own library alone: nothing to install for a server),
+and the notebook runs as it does in blit's kernel: outputs, pictures,
+errors, interrupting, restarting. Completion and `K` ask that kernel; the
+value at the cursor and the notebook's variables are asked of a Python
+kernel only. The choice is kept in blit's cache by the notebook's path,
+not in the notebook (a server's token stays out of the file), and the
+status bar reads `Jupyter NAME (LANGUAGE)`, with `on the server` for a
+server's. A kernel on a server is shut down when the notebook's tab
+closes; one blit did not start (a server's other sessions) is not
+touched.
 
 The status bar of the notebook (or its view) says which kernel it has:
 `no kernel` before a cell has run, then IPython or Python, the Python's
