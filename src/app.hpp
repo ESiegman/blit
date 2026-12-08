@@ -2926,6 +2926,7 @@ private:
     void debug_enable_break(i64 line = -1);  // (-1: the cursor's, or the Debug tab's chosen)
     bool debug_temp_break(u32 line);  // (debugger.hpp: breakpoints of blit's own, for a measurement)
     void debug_temp_clear();
+    void debug_temp_drop(const std::string& path, u32 line);
     std::vector<u32> debug_temp_lines(const std::string& path) const;
     bool debug_stop_place(std::string* path, u32* line) const;
     void debug_breaks_said(const std::string& path, const std::vector<u32>& asked, bool ok, const json::Value& answers, const std::string& message);

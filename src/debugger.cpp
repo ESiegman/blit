@@ -1310,6 +1310,26 @@ void Debugger::debug_temp_clear() {
     host_.redraw();
 }
 
+// One of blit's own breakpoints taken away: the first line of a measurement
+// once counting has started, so that the line's other places (a for
+// loop's back edge, at -O1 the same line as its start) do not stop it
+// again on every pass, each stop's halt and resume in the count.
+void Debugger::debug_temp_drop(const std::string& path, u32 line) {
+    State& u = *s_;
+    auto it = u.breaks.find(path);
+    if (it == u.breaks.end()) return;
+    auto b = it->second.find(line);
+    if (b == it->second.end() || !b->second.temp) return;
+    it->second.erase(b);
+    if (it->second.empty()) {
+        u.breaks.erase(it);
+        u.unfollow(host_, path);
+    }
+    debug_send_breaks(path);
+    ++gen_;
+    host_.redraw();
+}
+
 // The lines (from 0) of a file's breakpoints of blit's own, where they are
 // now (moved with the text, or by the debugger to a line with code).
 std::vector<u32> Debugger::debug_temp_lines(const std::string& path) const {

@@ -432,7 +432,7 @@ def test_what_each_preset_starts(t):
     # ("probe": "stlink", the kind alone: its interface; OpenOCD takes the ST-LINK it finds.)
     got = first(plan(t, '{ "probe": "stlink", "chip": "STM32H743XIHx", "debug": "openocd" }'))
     t.check("\"probe\": \"stlink\": the kind", " ".join(sorted(set(re.findall(r"-f interface/[a-z0-9_-]*\.cfg|adapter [a-z ]*[^']*", got)))), "-f interface/stlink.cfg")
-    del t.env["BLIT_USB_ROOT"]
+    t.env["BLIT_USB_ROOT"] = t.path("nousb")
     t.check(
         "jlink: SEGGER's GDB server",
         first(plan(t, '{ "probe": {"kind": "jlink", "serial": "000801234567", "usb": "1366:0105"}, "chip": "STM32H743ZI" }')),
@@ -509,5 +509,43 @@ def test_what_is_missing(t):
         t.check("a gdb built without Python: said", run(t, "key:F5;debugwait:idle;debugdump"), "idle error: @/bin/nopython on %s was built without Python, which gdb -i dap needs" % t.machine)
         board(t, '{ "chip": "mps2-an385", "debug": { "preset": "qemu", "gdb": "no-such-gdb" } }')
         t.check("the board's own gdb, not installed: said", run(t, "key:F5;debugwait:idle;debugdump"), "idle error: no-such-gdb is not installed on %s" % t.machine)
+    finally:
+        end_qemus(t)
+
+
+def test_cycles_from_a_for_line(t):
+    # Cycles measured from a for line (tests/boards/loop.c, built at -O1):
+    # gdb puts the line's breakpoint at the loop's start and at its back
+    # edge; blit's own one goes once counting starts, so the back edge does
+    # not stop the program on each pass (on a real H743 those 1000 stops put
+    # 35000 cycles of halts and resumes into the count). The next stop is
+    # the second line's, and the count is said there. (QEMU has no DWT
+    # cycle counter: what it comes to is not checked here.)
+    P = setup(t)
+    try:
+        shutil.copy(os.path.join(t.here, "boards", "loop.c"), P)
+        r = subprocess.run([tools(t)["cc"], "-mcpu=cortex-m3", "-mthumb", "-g", "-O1", "-nostdlib", "-T", "cm.ld", "-o", "loop.elf", "loop.c"], cwd=P)
+        if r.returncode:
+            raise drive.Failed("loop.c did not build")
+        with open(P + "/loop.c") as f:
+            lines = f.read().split("\n")
+        start = [i for i, l in enumerate(lines) if "from here" in l][0]
+        end = [i for i, l in enumerate(lines) if "to here" in l][0]
+        t.write("fw/.blit/run.json", '{ "configurations": [ { "name": "fw", "program": "loop.elf", "board": { "chip": "mps2-an385", "debug": { "preset": "qemu", %s } } } ] }\n' % gdb(t))
+        to = ";".join(["key:Down"] * end) + ";command:Measure cycles to this line (DWT)"
+        frm = ";".join(["key:Up"] * (end - start)) + ";command:Measure cycles from this line (DWT)"
+        out = t.once("workdir:%s;%s;%s;key:F5;debugwait:stopped;key:F5;messagewait:Line %d to line %d;embdump:measure;debugdump;key:shift+F5;debugwait:idle"
+                     % (P, to, frm, start + 1, end + 1), P + "/loop.c", cwd=P)
+        got = [l.replace(t.dir, "@") for l in out]
+        t.check("from the for line to the second line: said, with no stops between counted", [l for l in got if l.startswith("blit: Line")], ["blit: Line %d to line %d: 0 cycles" % (start + 1, end + 1)])
+        t.check("stopped at the second line", [l.split("; vars")[0] for l in got if l.startswith("stopped")], ["stopped (breakpoint); stack: measured@%d main@22" % (end + 1)])
+        t.check("over: no breakpoints of blit's left", [l for l in got if l.startswith("emb:")], ["emb: phase 0 from 0 to 0 | breaks | note %d: 0 cycles from line %d" % (end + 1, start + 1)])
+        # (The user's own breakpoint on the for line stays, and stops it on
+        # each pass: said, as each stop's halt and resume is counted.)
+        # (break: leaves the cursor on its line.)
+        to = ";".join(["key:Down"] * (end - start)) + ";command:Measure cycles to this line (DWT)"
+        out = t.once("workdir:%s;break:%d;%s;%s;key:F5;debugwait:stopped;key:F5;messagewait:Line %d to line %d;key:shift+F5;debugwait:idle"
+                     % (P, start + 1, to, frm, start + 1, end + 1), P + "/loop.c", cwd=P)
+        t.check("the user's breakpoint on the for line: its stops said", [l for l in out if l.startswith("blit: Line")], ["blit: Line %d to line %d: 0 cycles, with 50 stops at your breakpoint on line %d counted" % (start + 1, end + 1, start + 1)])
     finally:
         end_qemus(t)

@@ -7527,12 +7527,17 @@ breakpoints of its own (hollow until the debugger takes them, and never
 saved with the folder's session) on the first and the last line selected.
 At the stop on the first it starts the counter and goes on by itself; at
 the stop on the second it says the count after that line, *4210 cycles,
-10.5 µs at 400 MHz from line 12*, and takes its breakpoints away. A line
-that already had a breakpoint keeps it. The first line hit again before
-the second (inside a loop) goes on counting. The count includes the few
+10.5 µs at 400 MHz from line 12*, and takes its breakpoints away. Its breakpoint on the first line goes as
+soon as counting starts, so a line that runs again before the second,
+such as a `for` line whose loop test is at the bottom (at `-O1` gdb puts
+that line at the loop's start and at its back edge), does not stop on
+each pass: every stop's halt and resume would add some 35 cycles to the
+count. A line that already had a breakpoint of yours keeps it; its stops
+before the second line go on counting, and the count says how many there
+were. The count includes the few
 cycles the core takes to leave the first line's breakpoint: on an H743,
-26042 for a loop the chip itself timed at 25997, the 45 before the
-loop's first instruction. **Measure cycles from this line**
+26005 from the `for` line of a loop the chip itself timed at 25997, and
+26012 from the line before it. **Measure cycles from this line**
 (`\hA`) and **Measure cycles to this line** (`\hE`) choose the two
 lines one at a time, from the cursor, for lines too far apart to select.
 If the session is already stopped on the first line, counting starts at
