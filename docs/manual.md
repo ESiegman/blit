@@ -161,7 +161,7 @@ at any time. None of it holds up the start or the typing: curl, the
 checksum and the swap are programs run apart. If there is a newer
 release, blit fetches the file for this blit, checks its SHA-256 against
 the `.sha256` published beside it, checks its minisign signature (the
-`.minisig` beside it) against the release key built into this blit, and
+`.minisig2` beside it) against the release key built into this blit, and
 puts it in place: blit.app is
 unpacked beside the one there and the two swapped, the installer's
 `~/.local/opt/blit` the same from the tarball, the AppImage written
@@ -176,15 +176,17 @@ new release is out; a build of your own never looks by itself.
 
 The signature is what makes an update safe: the `.sha256` comes from the
 same release as the file, so anyone who could publish a release could
-match it, but the release key's secret half is kept off GitHub. A blit
-built with the key (`packaging/release-key.pub`, built in when it is in
-the sources) installs only a file signed by it, and signed as that very
+match it, but the release key's secret half is kept off GitHub. The key
+is minisign 2.0's default kind, SLH-DSA (post-quantum: a `.minisig2`
+signature), and blit takes minisign's older Ed25519 keys and `.minisig`
+signatures too. A blit built with the key (`packaging/release-key.pub`,
+built in when it is in the sources) installs only a file signed by it, and signed as that very
 file (its name, with its version, in the signature's trusted comment, so
 an older release's file cannot pass for a newer one); a release without a
 signature is not even fetched, and one whose signature is not good is
 deleted, each said. `blit --verify-release FILE NAME` makes the same
-check by hand. A build without the key (one from the sources) goes by the
-SHA-256 alone. How a release is signed: `packaging/sign.sh` (the release
+check by hand. A build without the key (`packaging/release-key.pub`
+taken out) goes by the SHA-256 alone. How a release is signed: `packaging/sign.sh` (the release
 workflow leaves the release a draft until it is). The release builds take their version from the tag
 (`-DBLIT_VERSION`); other builds say they are `project()`'s version in
 CMakeLists.txt.

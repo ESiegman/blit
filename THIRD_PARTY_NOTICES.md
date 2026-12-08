@@ -36,6 +36,7 @@ the system has them, and are not carried either.
 | [Hunspell](https://hunspell.github.io) | 1.7.6 (26 Oct 2026) | Linux (compiled in) |  | MPL 1.1, GPL 2.0 or later, or LGPL 2.1 or later (used here under the GPL) |
 | [SCOWL](https://wordlist.aspell.net)'s en_US Hunspell dictionary | 2026.02.25 | Linux | `en_US.aff`, `en_US.dic` | SCOWL's license (permissive, below) |
 | [Monocypher](https://monocypher.org) | 4.0.3 | macOS and Linux (compiled in) |  | BSD 2-Clause License or CC0 1.0 (used here under the BSD 2-Clause License) |
+| [slh-dsa.h](https://github.com/jedisct1/slh-dsa.h) | as in minisign 2.0 (jedisct1/minisign 3bbc582) | macOS and Linux (compiled in) |  | ISC License |
 | [zlib](https://zlib.net) | 1.3.1 | the Linux agents (linked in, from Debian's in Docker's gcc:16) |  | zlib License |
 
 ## SDL3
@@ -1287,4 +1288,28 @@ DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
 THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+## slh-dsa.h
+
+https://github.com/jedisct1/slh-dsa.h, the ISC License (its header, third_party/slh-dsa/slh-dsa.h). It checks the post-quantum (SLH-DSA) signatures on blit's updates.
+
+```text
+ISC License
+
+Copyright (c) 2026
+Frank Denis <github [at] pureftpd.org>
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE. IN NO EVENT SHALL THE
+AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL
+DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR
+PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS
+ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
+THIS SOFTWARE.
 ```

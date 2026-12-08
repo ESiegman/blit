@@ -1,7 +1,9 @@
-// Release signatures (sign.hpp): SHA-512 against FIPS's and Python's
-// answers, and minisign's files (prehashed and legacy), against signatures
-// Python's cryptography made with a fixed key (seed 00 01 .. 1f): good ones
-// taken, and each way of being wrong refused.
+// Release signatures (sign.hpp): SHA-512 and SHA-256 against FIPS's and
+// Python's answers, and minisign's files: Ed25519 (prehashed and legacy),
+// against signatures Python's cryptography made with a fixed key (seed
+// 00 01 .. 1f), and SLH-DSA (minisign 2.0's), against signatures OpenSSL
+// made (sign_test_slhdsa.inc): good ones taken, and each way of being
+// wrong refused.
 #include <unistd.h>
 
 #include <algorithm>
@@ -37,6 +39,18 @@ static std::string sha512(const std::string& m, size_t piece = 0) {
     return hex(out, 64);
 }
 
+static std::string sha256(const std::string& m, size_t piece = 0) {
+    Sha256 h;
+    if (!piece) h.add(m.data(), m.size());
+    else
+        for (size_t at = 0; at < m.size(); at += piece) h.add(m.data() + at, std::min(piece, m.size() - at));
+    uint8_t out[32];
+    h.done(out);
+    return hex(out, 32);
+}
+
+#include "sign_test_slhdsa.inc"
+
 static const char* kPub = "untrusted comment: minisign public key 1\nRWTvzauJZ0UjAQOhB7/zzhC+HXDdGOdLwJln5NYwm6UNXx3chmQSVTG4\n";
 static const char* kSigPre = "untrusted comment: signature from minisign secret key\nRUTvzauJZ0UjAZHNmfxAm9h16gttDzxIkmAwvH854cwXvoqvYb2evV14oXMPNmgAptcyM15WRXhmKdmOVY2T+whoLIyVy8F9gQI=\ntrusted comment: timestamp:1765000000\tfile:blit-1.0.0.zip\thashed\nuUqDsScK2x0lGHHJak1PIb6Fab9UGVXRwDGX9x7bjnuqXBWGzXVylGYlpOLkCowmugooPvvTGRpczpxlOnJUBw==\n";
 static const char* kSigLegacy = "untrusted comment: signature from minisign secret key\nRWTvzauJZ0UjAc3wyenKjn+AbSd/+c3PtOieZAsIulO75oDqlRi9g3/mx5dce7ylWdSR1HYZZoaruwfNWbz/JpdO2KwwyTpujAY=\ntrusted comment: timestamp:1765000000\tfile:blit-1.0.0.zip\thashed\nEJWmUYuGTlwYdyYmYkrfTnw61DYAjcIpndgfQ+iiRGqSeIUUnvIYRyIc3Q3bT1uRpXxdWskruvWK3mzep2/mDg==\n";
@@ -57,6 +71,11 @@ int main() {
     check("of 1000 bytes, given 7 at a time", sha512(std::string(1000, 'a'), 7), kSha512Long);
     check("of 111 bytes (the length fits the last block)", sha512(std::string(111, 'b')), kSha512_111);
     check("of 112 bytes (a block more for it)", sha512(std::string(112, 'b')), kSha512_112);
+
+    check("SHA-256 of abc", sha256("abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    check("of 1000 bytes, given 7 at a time", sha256(std::string(1000, 'a'), 7), "41edece42d63e8d9bf515a9ba6932e1c20cbc9f5a5d134645adb5db1b9737ea3");
+    check("of 55 bytes (the length fits the last block)", sha256(std::string(55, 'b')), "eb2c86e932179f4ba13fe8715a26124b77d6bad290b9b4c1cc140cf633300c19");
+    check("of 56 bytes (a block more for it)", sha256(std::string(56, 'b')), "a5fc6e203a4c2b657d0d153885932414b2ffc6a93f0f8bf8b3183315e5a7212c");
 
     SignKey k;
     std::string why;
@@ -88,6 +107,30 @@ int main() {
     check("none named", sign_trusted_file("timestamp:1"), "");
     check("not a word ending in file:", sign_trusted_file("profile:x"), "");
 
+    // SLH-DSA (minisign 2.0's default): one signature, over the file's SHA-256 and the trusted comment.
+    SignKey sl;
+    check("an SLH-DSA public key read", sign_key_read(kPubSl, &sl, &why) ? "yes" : why, "yes");
+    check("as SLH-DSA", sl.slhdsa ? "yes" : "no", "yes");
+    check("an Ed25519 key's kind", k.slhdsa ? "yes" : "no", "no");
+    check("their signature files", std::string(sign_suffix(sl)) + " " + sign_suffix(k), ".minisig2 .minisig");
+    check("an SLH-DSA signature", verdict(sl, kSigSl, msg), "good: " + trusted);
+    check("a changed file (SLH-DSA)", verdict(sl, kSigSl, changed), "refused: the signature does not match the file and its trusted comment");
+    std::string sl_comment = kSigSl;
+    sl_comment.replace(sl_comment.find("1765000000"), 10, "1765000001");
+    check("a changed trusted comment (SLH-DSA)", verdict(sl, sl_comment, msg), "refused: the signature does not match the file and its trusted comment");
+    check("another SLH-DSA key's signature, its id made this key's", verdict(sl, kSigSlOther, msg), "refused: the signature does not match the file and its trusted comment");
+    std::string sl_cut = kSigSl;
+    sl_cut.erase(sl_cut.find("U0w") + 100, 8);
+    check("a signature cut short", verdict(sl, sl_cut, msg), "refused: the signature is cut short or damaged");
+    std::string sl_id = kSigSl;
+    sl_id[sl_id.find("U0w") + 4] ^= 1;
+    check("a signature by another key's id (SLH-DSA)", verdict(sl, sl_id, msg), "refused: signed with another key than this blit's");
+    check("an SLH-DSA signature, an Ed25519 key", verdict(k, kSigSl, msg), "refused: an SLH-DSA signature, but this blit's key is an Ed25519 one");
+    check("an Ed25519 signature, an SLH-DSA key", verdict(sl, kSigPre, msg), "refused: an Ed25519 signature, but this blit's key is an SLH-DSA one");
+    std::string sl_bad = kSigSl;
+    sl_bad.replace(sl_bad.find("file:"), 0, "\x01");
+    check("a trusted comment of what is not text", verdict(sl, sl_bad, msg), "refused: its trusted comment holds what is not text");
+
     // The file read in pieces, as the updater reads a release's.
     char path[] = "/tmp/blit-sign-XXXXXX";
     const int fd = mkstemp(path);
@@ -98,6 +141,8 @@ int main() {
     check("a file, prehashed", sign_verify_file(k, kSigPre, path, &t, &why) ? "good" : why, "good");
     check("a file, legacy", sign_verify_file(k, kSigLegacy, path, &t, &why) ? "good" : why, "good");
     check("no such file", sign_verify_file(k, kSigPre, "/nonexistent/blit", &t, &why) ? "good" : why, "the file could not be read");
+    check("a file, SLH-DSA", sign_verify_file(sl, kSigSl, path, &t, &why) ? "good: " + t : why, "good: " + trusted);
+    check("no such file (SLH-DSA)", sign_verify_file(sl, kSigSl, "/nonexistent/blit", &t, &why) ? "good" : why, "the file could not be read");
     unlink(path);
 
     if (!failed) std::printf("sign: all passed\n");

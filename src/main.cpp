@@ -52,7 +52,7 @@ void usage() {
         "  --software         draw with the CPU (Vulkan's lavapipe), not the GPU; as BLIT_SOFTWARE=1\n"
         "  --grammars         list the tree-sitter grammars blit can install\n"
         "  --install-grammar NAME[,NAME...]   fetch and build grammars (\"all\" for every one)\n"
-        "  --verify-release FILE NAME   check FILE against FILE.minisig with the release key built in, signed as NAME\n"
+        "  --verify-release FILE NAME   check FILE against FILE.minisig2 (or .minisig) with the release key built in, signed as NAME\n"
         "  --uninstall [--purge]   take out the blit the installer put in (--purge: its settings and data too)"
 #if BLIT_DEV
         "\n"

@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "monocypher.h"
+#include "slh-dsa.h"
 
 namespace blit {
 
@@ -84,6 +85,70 @@ void Sha512::done(uint8_t out[64]) {
         for (int k = 0; k < 8; ++k) out[i * 8 + k] = static_cast<uint8_t>(h[i] >> (56 - 8 * k));
 }
 
+// ---------------------------------------------------------------- SHA-256 (FIPS 180-4)
+
+namespace {
+
+constexpr uint32_t kK256[64] = {
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74,
+    0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d,
+    0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e,
+    0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5,
+    0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+};
+
+uint32_t rotr32(uint32_t x, int n) { return (x >> n) | (x << (32 - n)); }
+
+void block256(uint32_t h[8], const uint8_t* p) {
+    uint32_t w[64];
+    for (int i = 0; i < 16; ++i) w[i] = uint32_t(p[i * 4]) << 24 | uint32_t(p[i * 4 + 1]) << 16 | uint32_t(p[i * 4 + 2]) << 8 | p[i * 4 + 3];
+    for (int i = 16; i < 64; ++i) {
+        const uint32_t s0 = rotr32(w[i - 15], 7) ^ rotr32(w[i - 15], 18) ^ (w[i - 15] >> 3);
+        const uint32_t s1 = rotr32(w[i - 2], 17) ^ rotr32(w[i - 2], 19) ^ (w[i - 2] >> 10);
+        w[i] = w[i - 16] + s0 + w[i - 7] + s1;
+    }
+    uint32_t a = h[0], b = h[1], c = h[2], d = h[3], e = h[4], f = h[5], g = h[6], hh = h[7];
+    for (int i = 0; i < 64; ++i) {
+        const uint32_t t1 = hh + (rotr32(e, 6) ^ rotr32(e, 11) ^ rotr32(e, 25)) + ((e & f) ^ (~e & g)) + kK256[i] + w[i];
+        const uint32_t t2 = (rotr32(a, 2) ^ rotr32(a, 13) ^ rotr32(a, 22)) + ((a & b) ^ (a & c) ^ (b & c));
+        hh = g, g = f, f = e, e = d + t1, d = c, c = b, b = a, a = t1 + t2;
+    }
+    h[0] += a, h[1] += b, h[2] += c, h[3] += d, h[4] += e, h[5] += f, h[6] += g, h[7] += hh;
+}
+
+}  // namespace
+
+Sha256::Sha256() {
+    static constexpr uint32_t kInit[8] = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
+    std::memcpy(h, kInit, sizeof h);
+}
+
+void Sha256::add(const void* data, size_t n) {
+    const auto* p = static_cast<const uint8_t*>(data);
+    total += n;
+    while (n > 0) {
+        const size_t take = std::min(n, sizeof buf - used);
+        std::memcpy(buf + used, p, take);
+        used += take, p += take, n -= take;
+        if (used == sizeof buf) block256(h, buf), used = 0;
+    }
+}
+
+void Sha256::done(uint8_t out[32]) {
+    const uint64_t bits = total * 8;
+    buf[used++] = 0x80;
+    if (used > 56) {
+        std::memset(buf + used, 0, sizeof buf - used);
+        block256(h, buf);
+        used = 0;
+    }
+    std::memset(buf + used, 0, 56 - used);
+    for (int k = 0; k < 8; ++k) buf[56 + k] = static_cast<uint8_t>(bits >> (56 - 8 * k));
+    block256(h, buf);
+    for (int i = 0; i < 8; ++i)
+        for (int k = 0; k < 4; ++k) out[i * 4 + k] = static_cast<uint8_t>(h[i] >> (24 - 8 * k));
+}
+
 // ---------------------------------------------------------------- minisign
 
 namespace {
@@ -127,25 +192,32 @@ std::vector<std::string_view> lines_of(std::string_view text) {
 }
 
 struct Sig {
-    bool prehashed = false;
+    bool slhdsa = false;     // ("SL": the signature slhdsa_BYTES, no global one)
+    bool prehashed = false;  // ("ED")
     uint8_t id[8];
-    uint8_t sig[64];
+    std::vector<uint8_t> sig;
     std::string trusted;
     uint8_t global[64];
 };
 
 bool sig_read(std::string_view text, Sig* s, std::string* why) {
     const std::vector<std::string_view> l = lines_of(text);
-    if (l.size() < 4 || !l[0].starts_with("untrusted comment:") || !l[2].starts_with("trusted comment: ")) return *why = "not a minisign signature", false;
+    if (l.size() < 3 || !l[0].starts_with("untrusted comment:") || !l[2].starts_with("trusted comment: ")) return *why = "not a minisign signature", false;
     std::vector<uint8_t> b;
-    if (!base64(l[1], &b) || b.size() != 74) return *why = "not a minisign signature (its first line of base64)", false;
-    if (b[0] == 'E' && b[1] == 'd') s->prehashed = false;
+    if (!base64(l[1], &b) || b.size() < 10) return *why = "not a minisign signature (its first line of base64)", false;
+    s->slhdsa = b[0] == 'S' && b[1] == 'L';
+    if (s->slhdsa) s->prehashed = true;
+    else if (b[0] == 'E' && b[1] == 'd') s->prehashed = false;
     else if (b[0] == 'E' && b[1] == 'D') s->prehashed = true;
     else return *why = "a signature of a kind minisign does not make", false;
+    if (b.size() != 10 + (s->slhdsa ? slhdsa_BYTES : 64)) return *why = "the signature is cut short or damaged", false;
     std::memcpy(s->id, b.data() + 2, 8);
-    std::memcpy(s->sig, b.data() + 10, 64);
+    s->sig.assign(b.begin() + 10, b.end());
     s->trusted = std::string(l[2].substr(17));
-    if (!base64(l[3], &b) || b.size() != 64) return *why = "not a minisign signature (its global signature)", false;
+    for (const char c : s->trusted)
+        if ((static_cast<unsigned char>(c) < 0x20 && c != '\t') || c == 0x7f) return *why = "its trusted comment holds what is not text", false;
+    if (s->slhdsa) return true;  // (its one signature has the trusted comment in it)
+    if (l.size() < 4 || !base64(l[3], &b) || b.size() != 64) return *why = "not a minisign signature (its global signature)", false;
     std::memcpy(s->global, b.data(), 64);
     return true;
 }
@@ -165,25 +237,38 @@ bool ed25519_check(const uint8_t sig[64], const uint8_t pk[32], Feed feed) {
 }
 
 // The signature (and its global one) checked, the message given by
-// `whole` (for "Ed": the message itself into the hash) or its BLAKE2b-512
-// by `blake` (for "ED").
-template <typename Whole, typename Blake>
-bool check(const SignKey& key, std::string_view sig_text, Whole whole, Blake blake, std::string* trusted, std::string* why) {
+// `whole` (for "Ed": the message itself into the hash), its BLAKE2b-512
+// by `blake` (for "ED") or its SHA-256 by `sha256` (for "SL").
+template <typename Whole, typename Blake, typename Sha>
+bool check(const SignKey& key, std::string_view sig_text, Whole whole, Blake blake, Sha sha256, std::string* trusted, std::string* why) {
     Sig s;
     if (!sig_read(sig_text, &s, why)) return false;
+    if (s.slhdsa != key.slhdsa)
+        return *why = s.slhdsa ? "an SLH-DSA signature, but this blit's key is an Ed25519 one" : "an Ed25519 signature, but this blit's key is an SLH-DSA one", false;
     if (std::memcmp(s.id, key.id, 8) != 0) return *why = "signed with another key than this blit's", false;
+    if (s.slhdsa) {
+        // (minisign 2.0: SLH-DSA over SHA-256(file) || trusted comment, its context "minisign")
+        std::vector<uint8_t> message(32);
+        if (!sha256(message.data())) return *why = "the file could not be read", false;
+        message.insert(message.end(), s.trusted.begin(), s.trusted.end());
+        static constexpr char kCtx[] = "minisign";
+        if (slhdsa_verify_detached_ctx(s.sig.data(), s.sig.size(), message.data(), message.size(), reinterpret_cast<const uint8_t*>(kCtx), sizeof kCtx - 1, key.pk) != 0)
+            return *why = "the signature does not match the file and its trusted comment", false;
+        *trusted = s.trusted;
+        return true;
+    }
     bool good;
     if (s.prehashed) {
         uint8_t digest[64];
         if (!blake(digest)) return *why = "the file could not be read", false;
-        good = ed25519_check(s.sig, key.pk, [&](Sha512& h) { h.add(digest, 64); });
+        good = ed25519_check(s.sig.data(), key.pk, [&](Sha512& h) { h.add(digest, 64); });
     } else {
         bool read = true;
-        good = ed25519_check(s.sig, key.pk, [&](Sha512& h) { read = whole(h); });
+        good = ed25519_check(s.sig.data(), key.pk, [&](Sha512& h) { read = whole(h); });
         if (!read) return *why = "the file could not be read", false;
     }
     if (!good) return *why = "the signature does not match the file", false;
-    std::string both(reinterpret_cast<const char*>(s.sig), 64);
+    std::string both(reinterpret_cast<const char*>(s.sig.data()), 64);
     both += s.trusted;
     if (!ed25519_check(s.global, key.pk, [&](Sha512& h) { h.add(both.data(), both.size()); })) return *why = "the trusted comment's signature does not match", false;
     *trusted = s.trusted;
@@ -200,7 +285,10 @@ bool sign_key_read(std::string_view text, SignKey* out, std::string* why) {
             break;
         }
     std::vector<uint8_t> b;
-    if (line.empty() || !base64(line, &b) || b.size() != 42 || b[0] != 'E' || b[1] != 'd') return *why = "not a minisign public key", false;
+    if (line.empty() || !base64(line, &b) || b.size() != 42) return *why = "not a minisign public key", false;
+    if (b[0] == 'S' && b[1] == 'L') out->slhdsa = true;  // (minisign 2.0's default)
+    else if (b[0] == 'E' && b[1] == 'd') out->slhdsa = false;
+    else return *why = "not a minisign public key (of a kind it does not make)", false;
     std::memcpy(out->id, b.data() + 2, 8);
     std::memcpy(out->pk, b.data() + 10, 32);
     return true;
@@ -215,6 +303,12 @@ bool sign_verify(const SignKey& key, std::string_view sig_text, std::string_view
         },
         [&](uint8_t digest[64]) {
             crypto_blake2b(digest, 64, reinterpret_cast<const uint8_t*>(message.data()), message.size());
+            return true;
+        },
+        [&](uint8_t digest[32]) {
+            Sha256 h;
+            h.add(message.data(), message.size());
+            h.done(digest);
             return true;
         },
         trusted, why);
@@ -237,6 +331,12 @@ bool sign_verify_file(const SignKey& key, std::string_view sig_text, const std::
             crypto_blake2b_init(&c, 64);
             const bool ok = each([&](const char* p, size_t n) { crypto_blake2b_update(&c, reinterpret_cast<const uint8_t*>(p), n); });
             crypto_blake2b_final(&c, digest);
+            return ok;
+        },
+        [&](uint8_t digest[32]) {
+            Sha256 h;
+            const bool ok = each([&](const char* p, size_t n) { h.add(p, n); });
+            h.done(digest);
             return ok;
         },
         trusted, why);
@@ -264,14 +364,17 @@ int sign_verify_release(const std::string& file, const std::string& name) {
         std::fprintf(stderr, "the release key built in: %s\n", why.c_str());
         return 1;
     }
-    if (FILE* f = std::fopen((file + ".minisig").c_str(), "rb")) {
-        char buf[4096];
-        for (size_t n; (n = std::fread(buf, 1, sizeof buf, f)) > 0 && sig.size() < 65536;) sig.append(buf, n);
-        std::fclose(f);
-    } else {
-        std::fprintf(stderr, "no signature (%s.minisig)\n", file.c_str());
+    // (The key's own kind's file first; a signature's own kind is in it, so the other name is taken too.)
+    const std::string mine = file + sign_suffix(key), other = file + (key.slhdsa ? ".minisig" : ".minisig2");
+    FILE* f = std::fopen(mine.c_str(), "rb");
+    if (!f) f = std::fopen(other.c_str(), "rb");
+    if (!f) {
+        std::fprintf(stderr, "no signature (%s)\n", mine.c_str());
         return 1;
     }
+    char buf[4096];
+    for (size_t n; (n = std::fread(buf, 1, sizeof buf, f)) > 0 && sig.size() < 65536;) sig.append(buf, n);
+    std::fclose(f);
     if (!sign_verify_file(key, sig, file, &trusted, &why)) {
         std::fprintf(stderr, "%s\n", why.c_str());
         return 1;
@@ -283,6 +386,8 @@ int sign_verify_release(const std::string& file, const std::string& name) {
     std::printf("good: %s\n", trusted.c_str());
     return 0;
 }
+
+const char* sign_suffix(const SignKey& key) { return key.slhdsa ? ".minisig2" : ".minisig"; }
 
 #ifndef BLIT_RELEASE_KEY
 #define BLIT_RELEASE_KEY ""

@@ -262,12 +262,18 @@ target_sources(blit_core PRIVATE src/wavefst.cpp)
 add_library(blit_monocypher STATIC third_party/monocypher/monocypher.c)
 target_include_directories(blit_monocypher SYSTEM PUBLIC third_party/monocypher)
 target_compile_options(blit_monocypher PRIVATE -O2 -w)
+# slh-dsa.h (third_party/slh-dsa: Frank Denis's, ISC, as minisign 2.0 has
+# it): SLH-DSA-SHA2-128s (FIPS 205), the post-quantum signatures minisign
+# 2.0 makes by default, which the release key's are (src/sign.cpp).
+add_library(blit_slhdsa STATIC third_party/slh-dsa/slh-dsa.c)
+target_include_directories(blit_slhdsa SYSTEM PUBLIC third_party/slh-dsa)
+target_compile_options(blit_slhdsa PRIVATE -O2 -w)
 
 # Release signatures (src/sign.hpp): packaging/release-key.pub, the
 # release key's public half, built in when it is there. A build without it
 # checks updates by their SHA-256 alone, as before there were signatures.
 add_library(blit_sign STATIC src/sign.cpp)
-target_link_libraries(blit_sign PUBLIC blit_monocypher)
+target_link_libraries(blit_sign PUBLIC blit_monocypher blit_slhdsa)
 target_include_directories(blit_sign PUBLIC src)
 target_compile_definitions(blit_sign PRIVATE BLIT_DEV=$<BOOL:${BLIT_DEV}>)
 set(BLIT_RELEASE_KEY_FILE ${CMAKE_SOURCE_DIR}/packaging/release-key.pub)
@@ -645,7 +651,7 @@ if(BLIT_DEV)
   add_executable(blit_share_test tests/share_test.cpp src/share.cpp src/loopback.cpp)
   target_link_libraries(blit_share_test PRIVATE blit_core blit_lsp blit_monocypher)
   add_test(NAME share_ot COMMAND blit_share_test)
-  # Release signatures: SHA-512, Ed25519, minisign's files, against signatures Python made (tests/sign_test.cpp).
+  # Release signatures: SHA-512, SHA-256, Ed25519, SLH-DSA, minisign's files, against signatures Python and OpenSSL made (tests/sign_test.cpp).
   add_executable(blit_sign_test tests/sign_test.cpp)
   target_link_libraries(blit_sign_test PRIVATE blit_sign)
   add_test(NAME sign COMMAND blit_sign_test)
