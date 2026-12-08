@@ -22,6 +22,9 @@
 #include "applua.hpp"
 #include "netlog.hpp"
 #include <ctime>
+#include "fsio.hpp"
+#include "json.hpp"
+#include <map>
 
 #include <algorithm>
 #include <cmath>
@@ -98,8 +101,9 @@ bool App::script_ensure() {
         s.commands.push_back(std::move(c));
     };
     own("PlugInstall", "Fetch the plugins named with blit.plug() that are not there yet", [this](const std::string&) { plug_install(); });
-    own("PlugUpdate", "Bring every plugin up to date (git pull); :Reload then uses them", [this](const std::string&) { plug_update(); });
+    own("PlugUpdate", "Bring every plugin up to date (git pull), and lock the commits they come to; :Reload then uses them", [this](const std::string&) { plug_update(); });
     own("PlugList", "The plugins, and which are installed", [this](const std::string&) { plug_list(); });
+    own("PlugRestore", "Every plugin back at the commit plugins.lock has", [this](const std::string&) { plug_restore(); });
     own("Reload", "Run init.lua and the plugins again from the start", [this](const std::string&) {
         if (script_) script_->reload = true;
     });
@@ -180,32 +184,102 @@ std::string said_of(const std::string& out, const std::string& err, int code) {
 
 }  // namespace
 
-// :PlugInstall: each plugin blit.plug() named that is not there yet, fetched with git (at its rev, if it has one).
+// plugins.lock, beside init.lua: each plugin's commit, as :PlugInstall and
+// :PlugUpdate leave it, so a new machine (or :PlugRestore) gets the very
+// same code, not whatever the plugin's branch has by then. JSON, a member
+// each: { "name": { "url": "...", "commit": "40 hex digits" } }, sorted, one
+// a line, to be kept in git with init.lua.
+namespace {
+struct Locked {
+    std::string url, commit;
+};
+
+std::map<std::string, Locked> lock_read(const std::string& path) {
+    std::map<std::string, Locked> out;
+    std::string text;
+    json::Doc doc;
+    if (!fs_read(path, &text) || !doc.parse(text) || !doc.root().is_object()) return out;
+    for (json::Value m : doc.root())
+        if (m.is_object() && m["commit"].is_string()) out[std::string(m.key())] = {std::string(m["url"].str()), std::string(m["commit"].str())};
+    return out;
+}
+
+bool lock_write(const std::string& path, const std::map<std::string, Locked>& all, std::string* why) {
+    std::string t = "{\n";
+    size_t k = 0;
+    for (const auto& [name, l] : all) {
+        t += "  ";
+        json::quote(t, name);
+        t += ": { \"url\": ";
+        json::quote(t, l.url);
+        t += ", \"commit\": ";
+        json::quote(t, l.commit);
+        t += ++k < all.size() ? " },\n" : " }\n";
+    }
+    t += "}\n";
+    return fs_write(path, t, why);
+}
+
+std::string short_commit(const std::string& c) { return c.substr(0, 7); }
+}  // namespace
+
+std::string App::plug_lock_path() const {
+    const size_t slash = init_path_.rfind('/');
+    return (slash == std::string::npos ? std::string(".") : init_path_.substr(0, slash)) + "/plugins.lock";
+}
+
+// A plugin's commit now, into plugins.lock (then `then`, with it: "" if git could not say).
+void App::plug_lock(const std::string& name, const std::string& url, const std::string& dir, std::function<void(const std::string&)> then) {
+    script_run({"git", "rev-parse", "HEAD"}, dir, [this, name, url, then](int code, const std::string& out, const std::string&) {
+        std::string commit = code == 0 ? out : std::string();
+        while (!commit.empty() && (commit.back() == '\n' || commit.back() == '\r' || commit.back() == ' ')) commit.pop_back();
+        if (!commit.empty()) {
+            const std::string path = plug_lock_path();
+            std::map<std::string, Locked> all = lock_read(path);
+            Locked& l = all[name];
+            if (!url.empty()) l.url = url;
+            l.commit = commit;
+            if (std::string why; !lock_write(path, all, &why)) notify("Cannot write " + path + ": " + why, kError);
+        }
+        if (then) then(commit);
+    });
+}
+
+// :PlugInstall: each plugin blit.plug() named that is not there yet, fetched
+// with git: at its rev if it names one, else at the commit plugins.lock
+// has for it (from the same place), else as its default branch is now; then
+// the commit it is at, locked.
 void App::plug_install() {
     if (!script_) return;
     const std::string plugdir = plugins_dir(script_->data_dir);
+    const std::map<std::string, Locked> locked = lock_read(plug_lock_path());
     int wanted = 0;
     for (const ScriptUi::Plugin& p : script_->declared) {
         const std::string dir = plugdir + "/" + p.name;
         if (kind_of(dir)) continue;
         ++wanted;
-        script_run({"git", "clone", "--quiet", p.url, dir}, {}, [this, p, dir](int code, const std::string& out, const std::string& err) {
+        std::string at = p.rev;
+        if (auto it = locked.find(p.name); at.empty() && it != locked.end() && (it->second.url.empty() || it->second.url == p.url)) at = it->second.commit;
+        script_run({"git", "clone", "--quiet", p.url, dir}, {}, [this, p, dir, at](int code, const std::string& out, const std::string& err) {
             if (code != 0) return notify(p.name + ": " + said_of(out, err, code), kError);
-            if (p.rev.empty()) {
-                plugin_load(p.name);
-                return notify("Installed " + p.name);
-            }
-            script_run({"git", "checkout", "--quiet", p.rev}, dir, [this, p](int code2, const std::string& out2, const std::string& err2) {
+            auto done = [this, p, dir](const std::string& how) {
+                plug_lock(p.name, p.url, dir, [this, p, how](const std::string& commit) {
+                    plugin_load(p.name);
+                    notify("Installed " + p.name + how + (commit.empty() ? "" : " (" + short_commit(commit) + ", locked)"));
+                });
+            };
+            if (at.empty()) return done("");
+            script_run({"git", "checkout", "--quiet", at}, dir, [this, p, at, done](int code2, const std::string& out2, const std::string& err2) {
                 if (code2 != 0) return notify(p.name + ": " + said_of(out2, err2, code2), kError);
-                plugin_load(p.name);
-                notify("Installed " + p.name + " at " + p.rev);
+                done(" at " + (at == p.rev ? at : short_commit(at) + ", as plugins.lock has it"));
             });
         });
     }
     if (wanted == 0) notify("Every plugin named with blit.plug() is installed");
 }
 
-// :PlugUpdate: git pull in each plugin's folder.
+// :PlugUpdate: git pull in each plugin's folder, and the commit it comes to
+// locked; what changed said (the commits from, to).
 void App::plug_update() {
     if (!script_) return;
     const std::string plugdir = plugins_dir(script_->data_dir);
@@ -215,11 +289,52 @@ void App::plug_update() {
         if (!e.dir || !kind_of(dir + "/.git")) continue;
         any = true;
         const std::string name = e.name;
-        script_run({"git", "pull", "--ff-only", "--quiet"}, dir, [this, name](int code, const std::string& out, const std::string& err) {
-            notify(name + (code == 0 ? ": up to date" : ": " + said_of(out, err, code)), code == 0 ? kInfo : kError);
+        script_run({"git", "rev-parse", "HEAD"}, dir, [this, name, dir](int, const std::string& before, const std::string&) {
+            const std::string was = short_commit(before);
+            script_run({"git", "pull", "--ff-only", "--quiet"}, dir, [this, name, dir, was](int code, const std::string& out, const std::string& err) {
+                if (code != 0) return notify(name + ": " + said_of(out, err, code), kError);
+                plug_lock(name, {}, dir, [this, name, was](const std::string& now) {
+                    const std::string is = short_commit(now);
+                    notify(name + (is.empty() || is == was ? ": up to date" : ": " + was + " to " + is + " (locked)"));
+                });
+            });
         });
     }
     if (!any) notify("No plugins to update");
+}
+
+// :PlugRestore: each plugin back at the commit plugins.lock has (fetched
+// first where the folder does not have it); one not there is for
+// :PlugInstall, which fetches it at that commit.
+void App::plug_restore() {
+    if (!script_) return;
+    const std::string path = plug_lock_path();
+    const std::map<std::string, Locked> locked = lock_read(path);
+    if (locked.empty()) return notify("No plugins.lock (" + path + "): :PlugInstall and :PlugUpdate write it");
+    const std::string plugdir = plugins_dir(script_->data_dir);
+    int missing = 0;
+    for (const auto& [name, l] : locked) {
+        const std::string dir = plugdir + "/" + name;
+        if (!kind_of(dir + "/.git")) {
+            ++missing;
+            continue;
+        }
+        const std::string n = name, commit = l.commit;
+        auto checkout = [this, n, dir, commit] {
+            script_run({"git", "checkout", "--quiet", commit}, dir, [this, n, commit](int code, const std::string& out, const std::string& err) {
+                if (code != 0) return notify(n + ": " + said_of(out, err, code), kError);
+                notify(n + ": at " + short_commit(commit) + ", as plugins.lock has it (:Reload uses it)");
+            });
+        };
+        script_run({"git", "cat-file", "-e", commit + "^{commit}"}, dir, [this, dir, checkout, n](int code, const std::string&, const std::string&) {
+            if (code == 0) return checkout();
+            script_run({"git", "fetch", "--quiet"}, dir, [this, checkout, n](int code2, const std::string& out2, const std::string& err2) {
+                if (code2 != 0) return notify(n + ": " + said_of(out2, err2, code2), kError);
+                checkout();
+            });
+        });
+    }
+    if (missing) notify(std::to_string(missing) + (missing == 1 ? " plugin" : " plugins") + " in plugins.lock not installed: :PlugInstall fetches them at its commits");
 }
 
 // :PlugList: those named, and whether each is there (- if not), and the others there.
@@ -230,9 +345,11 @@ void App::plug_list() {
     ScriptUi::Float f;
     f.id = s.next_float++;
     std::vector<std::string> seen;
+    const std::map<std::string, Locked> locked = lock_read(plug_lock_path());
     for (const ScriptUi::Plugin& p : s.declared) {
         seen.push_back(p.name);
-        f.lines.push_back(std::string(kind_of(plugdir + "/" + p.name) ? "  " : "- ") + p.name + "  " + p.url);
+        const auto l = locked.find(p.name);
+        f.lines.push_back(std::string(kind_of(plugdir + "/" + p.name) ? "  " : "- ") + p.name + "  " + p.url + (l != locked.end() ? "  locked at " + short_commit(l->second.commit) : ""));
     }
     for (const DirEntry& e : list_dir(plugdir))
         if (e.dir && std::find(seen.begin(), seen.end(), e.name) == seen.end()) f.lines.push_back("  " + e.name);

@@ -196,6 +196,26 @@ add("wave_pan", 1, "The wave tab panning, a step a frame", off("--bench", "wavep
     frame_cpu() + [Measure(r"stderr:every tile sharp, ms: p50 ([\d.]+)", "a page's pan to every tile sharp, p50", "ms")],
     suite=False, needs=("wave",))
 
+# Memory for a working session (BENCH.md had none): 30 of blit's own
+# sources open as tabs, coloured, the test language server attached to
+# them, the 1 GB log, and the wave tab on a million cycles; after a
+# second's rest, blit's own memory (resident, without the files' pages it
+# maps, which the system takes back as it needs: a Mac's "footprint"),
+# all it has resident, and the most that reached. (The language servers
+# are programs of their own: not counted.)
+SESSION_FILES = ["debugger", "vim", "lsp", "applsp", "appfind", "luaapi", "appbench", "app", "termtabs", "wavetabs",
+                 "apppanel", "builds", "appgit", "flowchart", "profile", "markdown", "applua", "appprofile", "tabletabs",
+                 "appstart", "regex", "project", "git", "remote", "apptest", "appcommands", "syntax", "apptargets",
+                 "font", "config"]
+add("session_memory", 1, "A working session's memory: 30 tabs, a language server, the 1 GB log, a wave",
+    off("--shot", "{tmp}/session.bmp", "--script",
+        "".join("open:src/%s.cpp;" % f for f in SESSION_FILES) + "ready;diag;open:{data}/log-1g.txt;"
+        "open:{data}/wave-1m.vcd;wavewait;wait:1000;memdump", "{data}/real-200k.cpp"),
+    [Measure(r"stderr:memory: own ([\d.]+) MB", "its own (no file's pages)", "MB"),
+     Measure(r"stderr:memory: own [\d.]+ MB, resident ([\d.]+) MB", "resident", "MB"),
+     Measure(r"stderr:memory: own [\d.]+ MB, resident [\d.]+ MB, peak ([\d.]+) MB", "resident at most", "MB")],
+    init="everything", suite=False, needs=("real", "wave"))
+
 # A real window, for a few seconds each (bench/run.sh's --no-window leaves
 # them out; bench/compare runs them only when named; never over ssh).
 add("startup_window", 1, "Starting on the 1 MB C file, in a window", ["--bench", "startup", "{data}/code-1m.txt"],

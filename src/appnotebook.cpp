@@ -20,6 +20,7 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <cctype>
 #include <atomic>
 #include <deque>
 
@@ -432,6 +433,24 @@ bool App::nb_cell(CellOp op) {
         case CellOp::kPrevious:
             if (k > 0) go(cells[k - 1].first);
             return true;
+        case CellOp::kBrowser: {  // the cell's outputs as a page, in the browser (what blit cannot draw: scripts, widgets' own pages, a plot made to be moved)
+            Doc* nd = nb_of(d);
+            if (!nd || nd != &d) return notify("Not a notebook"), false;
+            const std::vector<NotebookCell> model = aligned(notebook_cells(ed.buf.text(0, ed.buf.size())), *d.nb->cells);
+            const std::string name = d.ed.path.empty() ? std::string("notebook") : d.ed.path.substr(d.ed.path.find_last_of("/\\") + 1);
+            const std::string page = k < model.size() && model[k].outputs ? notebook_outputs_html(*model[k].outputs, name + ", cell " + std::to_string(k + 1)) : std::string();
+            if (page.empty()) return notify("The cell has no outputs"), false;
+            const std::string dir = cache_dir() + "/outputs";
+            std::string stem = name.substr(0, name.rfind('.'));
+            for (char& c : stem)
+                if (!std::isalnum(static_cast<unsigned char>(c)) && c != '-' && c != '_') c = '_';
+            const std::string file = dir + "/" + stem + "-cell" + std::to_string(k + 1) + ".html";
+            std::string why;
+            if (!fs_mkdirs(dir, &why) || !fs_write(file, page, &why)) return notify("Could not write " + file + ": " + why, 1), false;
+            open_url("file://" + file);
+            notify("The cell's outputs, in the browser: " + file);
+            return true;
+        }
         case CellOp::kClear:
         case CellOp::kClearAll: {
             Doc* nd = nb_of(d);

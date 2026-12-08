@@ -728,6 +728,7 @@ void App::commands_create() {
     in_cells("Go to the next cell", {}, [this] { nb_cell(CellOp::kNext); });
     in_cells("Go to the previous cell", {}, [this] { nb_cell(CellOp::kPrevious); });
     in_cells("Clear the cell's outputs", {}, [this] { nb_cell(CellOp::kClear); });
+    in_cells("Open the cell's outputs in the browser", {}, [this] { nb_cell(CellOp::kBrowser); });
     own("Clear all the outputs", {}, [this] { nb_cell(CellOp::kClearAll); });
     own("Interrupt the kernel", {}, [this] { nb_interrupt(); });
     own("Restart the kernel", {}, [this] { nb_restart(); });

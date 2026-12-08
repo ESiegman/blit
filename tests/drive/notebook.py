@@ -248,6 +248,28 @@ def test_what_it_draws(t):
     t.check("a traceback's colours turned into the theme's", coloured(out, r".*\[#([0-9a-f]*)\]ZeroDivisionError\[#([0-9a-f]*)\]: division.*"), "coloured")
 
 
+def test_outputs_in_the_browser(t):
+    # A cell's outputs as a page in the browser: its HTML as it is (a
+    # table, with its style), streams as text (stderr set apart), a
+    # picture inline; a cell with none says so.
+    setup(t)
+    make(t.path("n.ipynb"))
+    nxt = "command:Go to the next cell;"
+    out = once(t, "open:%s;mdwait;%scommand:Open the cell's outputs in the browser;%scommand:Open the cell's outputs in the browser;%scommand:Open the cell's outputs in the browser" % (t.path("n.ipynb"), nxt, nxt, nxt))
+    pages = [l.split("file://", 1)[1] for l in out if l.startswith("blit: opens file://")]
+    t.check("opened: a page for each cell, kept in blit's cache", " ".join(re.sub(r".*/", "", p) for p in pages), "n-cell2.html n-cell3.html n-cell4.html")
+    text = [open(p).read() if os.path.exists(p) else "" for p in pages] + ["", "", ""]
+    t.check(
+        "the streams: as text, stderr set apart",
+        re.findall(r"<pre class=\"[a-z]+\">[^<]*</pre>", text[0]),
+        ['<pre class="stdout">hello\n</pre>', '<pre class="stderr">careful\n</pre>'],
+    )
+    t.check("the table: its HTML as it is", ("<title>n.ipynb, cell 3</title>" in text[1], '<table border="1" class="dataframe">' in text[1], "Earth &amp; Moon" in text[1]), (True, True, True))
+    t.check("the picture: inline", bool(re.search(r'<img src="data:image/png;base64,iVBOR[A-Za-z0-9+/=]+">', text[2])), True)
+    out = once(t, "open:%s;mdwait;key:%s;command:Open the cell's outputs in the browser;toastdump" % (t.path("n.ipynb"), "cmd+Down" if t.mac else "ctrl+End"))
+    t.check("a cell with none: said", [l for l in out if "outputs" in l][-1:], ["The cell has no outputs"])
+
+
 def test_following_the_cursor(t):
     # Following the script's cursor to its cell (from the blank row above it),
     # and a click on a cell taking the cursor there, the keyboard back on the script.

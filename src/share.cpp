@@ -22,6 +22,7 @@
 
 #include "json.hpp"
 #include "loopback.hpp"
+#include "monocypher.h"
 
 namespace blit {
 
@@ -376,6 +377,149 @@ bool share_token_equal(std::string_view a, std::string_view b) {
     return diff == 0 && n > 0;
 }
 
+// ---------------------------------------------------------------- keys and sealed lines
+
+namespace {
+
+void random_bytes(unsigned char* out, size_t n) {
+    bool got = false;
+    if (const int fd = ::open("/dev/urandom", O_RDONLY | O_CLOEXEC); fd >= 0) {
+        got = ::read(fd, out, n) == static_cast<ssize_t>(n);
+        ::close(fd);
+    }
+    if (!got) {
+        std::random_device rd;
+        for (size_t i = 0; i < n; ++i) out[i] = static_cast<unsigned char>(rd());
+    }
+}
+
+std::string hex(const unsigned char* b, size_t n) {
+    static const char d[] = "0123456789abcdef";
+    std::string out;
+    for (size_t i = 0; i < n; ++i) out += d[b[i] >> 4], out += d[b[i] & 15];
+    return out;
+}
+
+bool unhex32(std::string_view h, unsigned char out[32]) {
+    if (h.size() != 64) return false;
+    auto v = [](char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1; };
+    for (size_t i = 0; i < 32; ++i) {
+        const int hi = v(h[2 * i]), lo = v(h[2 * i + 1]);
+        if (hi < 0 || lo < 0) return false;
+        out[i] = static_cast<unsigned char>(hi << 4 | lo);
+    }
+    return true;
+}
+
+// BLAKE2b keyed by the token, over a label and the parts given.
+void keyed(std::string_view token, const char* label, std::initializer_list<const unsigned char*> parts, unsigned char out[32]) {
+    crypto_blake2b_ctx c;
+    crypto_blake2b_keyed_init(&c, 32, reinterpret_cast<const uint8_t*>(token.data()), std::min<size_t>(token.size(), 64));
+    crypto_blake2b_update(&c, reinterpret_cast<const uint8_t*>(label), std::strlen(label));
+    for (const unsigned char* p : parts) crypto_blake2b_update(&c, p, 32);
+    crypto_blake2b_final(&c, out);
+}
+
+constexpr int kVersion = 2;  // (1: the token sent as it is, nothing sealed)
+
+}  // namespace
+
+std::string share_hello(std::string_view token, ShareGreeting* g) {
+    random_bytes(g->secret, 32);
+    crypto_x25519_public_key(g->pub, g->secret);
+    unsigned char proof[32];
+    keyed(token, "blit-share guest", {g->pub}, proof);
+    json::Writer w;
+    w.begin_object().member("t", "hello").member("v", kVersion).member("key", hex(g->pub, 32)).member("proof", hex(proof, 32)).end_object();
+    return w.out;
+}
+
+bool share_answer(std::string_view token, std::string_view hello, std::string* answer, ShareKeys* keys, std::string* why) {
+    json::Doc d;
+    if (!d.parse(std::string(hello))) return *why = "not a hello", false;
+    const json::Value m = d.root();
+    if (m["t"].str() != "hello") return *why = "not a hello", false;
+    if (m["v"].integer() != kVersion) return *why = "another version of blit's sharing", false;
+    unsigned char theirs[32], proof[32], want[32];
+    if (!unhex32(m["key"].str(), theirs) || !unhex32(m["proof"].str(), proof)) return *why = "not a hello", false;
+    keyed(token, "blit-share guest", {theirs}, want);
+    if (crypto_verify32(proof, want) != 0) return *why = "wrong token", false;
+    unsigned char secret[32], pub[32], shared[32];
+    random_bytes(secret, 32);
+    crypto_x25519_public_key(pub, secret);
+    crypto_x25519(shared, secret, theirs);
+    keyed(token, "blit-share host", {theirs, pub, shared}, proof);
+    keyed(token, "blit-share guest to host", {shared, theirs, pub}, keys->recv);
+    keyed(token, "blit-share host to guest", {shared, theirs, pub}, keys->send);
+    keys->sent = keys->got = 0;
+    crypto_wipe(secret, 32);
+    crypto_wipe(shared, 32);
+    json::Writer w;
+    w.begin_object().member("t", "keys").member("key", hex(pub, 32)).member("proof", hex(proof, 32)).end_object();
+    *answer = w.out;
+    return true;
+}
+
+bool share_keys(std::string_view token, const ShareGreeting& g, std::string_view answer, ShareKeys* keys, std::string* why) {
+    json::Doc d;
+    if (!d.parse(std::string(answer)) || d.root()["t"].str() != "keys") return *why = "the host did not answer the hello", false;
+    const json::Value m = d.root();
+    unsigned char theirs[32], proof[32], want[32], shared[32];
+    if (!unhex32(m["key"].str(), theirs) || !unhex32(m["proof"].str(), proof)) return *why = "the host did not answer the hello", false;
+    crypto_x25519(shared, g.secret, theirs);
+    keyed(token, "blit-share host", {g.pub, theirs, shared}, want);
+    if (crypto_verify32(proof, want) != 0) {
+        crypto_wipe(shared, 32);
+        return *why = "the other end does not know the token", false;
+    }
+    keyed(token, "blit-share guest to host", {shared, g.pub, theirs}, keys->send);
+    keyed(token, "blit-share host to guest", {shared, g.pub, theirs}, keys->recv);
+    keys->sent = keys->got = 0;
+    crypto_wipe(shared, 32);
+    return true;
+}
+
+namespace {
+constexpr size_t kSealHead = 4 + 16;  // a sealed line's length (big-endian) and its tag
+void nonce_of(u64 n, unsigned char out[24]) {
+    std::memset(out, 0, 24);
+    for (int i = 0; i < 8; ++i) out[i] = static_cast<unsigned char>(n >> (8 * i));
+}
+}  // namespace
+
+void share_seal(ShareKeys& k, std::string_view line, std::string* out) {
+    const size_t at = out->size();
+    const u32 n = static_cast<u32>(line.size());
+    out->resize(at + kSealHead + line.size());
+    unsigned char* p = reinterpret_cast<unsigned char*>(out->data()) + at;
+    p[0] = static_cast<unsigned char>(n >> 24), p[1] = static_cast<unsigned char>(n >> 16), p[2] = static_cast<unsigned char>(n >> 8), p[3] = static_cast<unsigned char>(n);
+    unsigned char nonce[24];
+    nonce_of(k.sent++, nonce);
+    crypto_aead_lock(p + kSealHead, p + 4, k.send, nonce, p, 4, reinterpret_cast<const uint8_t*>(line.data()), line.size());
+}
+
+bool share_open(ShareKeys& k, std::string* in, std::vector<std::string>* lines, size_t most) {
+    size_t from = 0;
+    bool ok = true;
+    for (size_t taken = 0; taken < most && in->size() - from >= kSealHead; ++taken) {
+        const unsigned char* p = reinterpret_cast<const unsigned char*>(in->data()) + from;
+        const size_t n = size_t{p[0]} << 24 | size_t{p[1]} << 16 | size_t{p[2]} << 8 | size_t{p[3]};
+        if (in->size() - from - kSealHead < n) break;
+        std::string line(n, '\0');
+        unsigned char nonce[24];
+        nonce_of(k.got, nonce);
+        if (crypto_aead_unlock(reinterpret_cast<uint8_t*>(line.data()), p + 4, k.recv, nonce, p, 4, p + kSealHead, n) != 0) {
+            ok = false;
+            break;
+        }
+        ++k.got;
+        lines->push_back(std::move(line));
+        from += kSealHead + n;
+    }
+    in->erase(0, from);
+    return ok;
+}
+
 namespace {
 
 void nonblocking(int fd) {
@@ -459,7 +603,14 @@ constexpr size_t kMaxLine = 512u << 20;  // (a file of a few hundred MB, in base
 constexpr size_t kMaxBehind = 256u << 20;  // written to a guest that reads none of it: it is dropped
 }  // namespace
 
-ShareLink::ShareLink(int fd, std::string already, std::function<void()> wake) : fd_(fd), wake_(std::move(wake)), in_(std::move(already)) {
+ShareLink::ShareLink(int fd, ShareKeys keys, std::string already, std::function<void()> wake)
+    : fd_(fd), wake_(std::move(wake)), in_(std::move(already)), keys_(keys), keyed_(true) {
+    if (!make_pipe(&wake_r_, &wake_w_)) wake_r_ = wake_w_ = -1;
+    thread_ = std::jthread([this](std::stop_token stop) { run(stop); });
+}
+
+ShareLink::ShareLink(int fd, std::string token, std::function<void()> wake) : fd_(fd), wake_(std::move(wake)), token_(std::move(token)) {
+    out_ = share_hello(token_, &greeting_) + "\n";
     if (!make_pipe(&wake_r_, &wake_w_)) wake_r_ = wake_w_ = -1;
     thread_ = std::jthread([this](std::stop_token stop) { run(stop); });
 }
@@ -477,6 +628,8 @@ ShareLink::~ShareLink() {
     if (fd_ >= 0) ::close(fd_);
     if (wake_r_ >= 0) ::close(wake_r_);
     if (wake_w_ >= 0) ::close(wake_w_);
+    crypto_wipe(&keys_, sizeof keys_);
+    crypto_wipe(&greeting_, sizeof greeting_);
 }
 
 void ShareLink::poke() {
@@ -491,8 +644,8 @@ bool ShareLink::send(std::string_view line) {
     {
         std::lock_guard lock(mu_);
         if (closing_) return false;
-        out_.append(line);
-        out_ += '\n';
+        lines_.emplace_back(line);
+        lines_bytes_ += line.size();
     }
     poke();
     return true;
@@ -527,30 +680,70 @@ void ShareLink::fail(const std::string& why) {
 }
 
 void ShareLink::run(std::stop_token stop) {
-    // Lines that came with the hello, before this link was made.
-    auto split = [&] {
-        std::vector<std::string> lines;
-        size_t from = 0;
-        for (size_t nl; (nl = in_.find('\n', from)) != std::string::npos; from = nl + 1) lines.emplace_back(in_, from, nl - from);
-        in_.erase(0, from);
+    auto deliver = [&](std::vector<std::string>& lines) {
         if (lines.empty()) return;
         {
             std::lock_guard lock(mu_);
             for (std::string& l : lines) got_.push_back(std::move(l));
         }
+        lines.clear();
         if (wake_) wake_();
     };
-    split();
+    // What has come: a guest's answer to its hello first (the keys, or a
+    // refusal passed on as a line), then sealed lines.
+    auto split = [&]() -> bool {
+        std::vector<std::string> lines;
+        if (!keyed_) {
+            const size_t nl = in_.find('\n');
+            if (nl == std::string::npos) return in_.size() <= 4096 || (fail("the host did not answer the hello"), false);
+            const std::string first = in_.substr(0, nl);
+            in_.erase(0, nl + 1);
+            std::string why;
+            if (!share_keys(token_, greeting_, first, &keys_, &why)) {
+                json::Doc d;
+                if (d.parse(first) && d.root()["t"].str() == "bye") {  // (refused: said as the host said it)
+                    lines.push_back(first);
+                    deliver(lines);
+                    return true;
+                }
+                fail(why);
+                return false;
+            }
+            keyed_ = true;
+            crypto_wipe(&greeting_, sizeof greeting_);
+            token_.clear();
+            poke();  // (the lines waiting for the keys)
+        }
+        if (in_.size() >= 4) {
+            const unsigned char* p = reinterpret_cast<const unsigned char*>(in_.data());
+            if ((size_t{p[0]} << 24 | size_t{p[1]} << 16 | size_t{p[2]} << 8 | size_t{p[3]}) > kMaxLine) return fail("a message too large"), false;
+        }
+        const bool ok = share_open(keys_, &in_, &lines);
+        deliver(lines);
+        if (!ok) fail("a message that the other end did not seal (garbled, or not from it)");
+        return ok;
+    };
+    if (keyed_ && !split()) {
+        gone_ = true;
+        return;
+    }
     int closing_waits = 0;  // (polls that timed out while closing, what is left still unwritten)
     char buf[65536];
     while (!stop.stop_requested() && !gone_) {
         bool want_out = false, closing = false;
         {
             std::lock_guard lock(mu_);
+            if (keyed_ && !lines_.empty()) {
+                for (const std::string& l : lines_) share_seal(keys_, l, &out_);
+                lines_.clear();
+                lines_bytes_ = 0;
+            }
             want_out = !out_.empty();
-            closing = closing_;
-            if (out_.size() > kMaxBehind) {
+            closing = closing_ && lines_.empty();
+            if (out_.size() + lines_bytes_ > kMaxBehind) {
                 out_.clear();
+                lines_.clear();
+                lines_bytes_ = 0;
                 want_out = false;
                 why_ = "it fell too far behind";
                 closing = true;
@@ -585,11 +778,7 @@ void ShareLink::run(std::stop_token stop) {
                 }
             } else {
                 in_.append(buf, static_cast<size_t>(k));
-                if (in_.size() > kMaxLine) {
-                    fail("a message too large");
-                    break;
-                }
-                split();
+                if (!split()) break;
             }
         }
         if (p[0].revents & POLLOUT) {
@@ -686,12 +875,13 @@ std::vector<ShareListener::Guest> ShareListener::take() {
     return std::exchange(ready_, {});
 }
 
-// The first line from a connection, within three seconds: a hello with
-// the token, the version of the messages and a name. Answered only with a
-// refusal (the welcome is the app's).
+// The first line from a connection, within three seconds: a hello that
+// proves the token (answered with the keys, or a refusal), then the first
+// line sealed, with the guest's name.
 bool ShareListener::hello(int fd, std::stop_token stop, Guest* g) {
     std::string in;
-    char buf[1024];
+    char buf[4096];
+    bool answered = false;
     for (int waited = 0; waited < 3000 && !stop.stop_requested();) {
         pollfd p{fd, POLLIN, 0};
         const int r = ::poll(&p, 1, 100);
@@ -703,28 +893,33 @@ bool ShareListener::hello(int fd, std::stop_token stop, Guest* g) {
             return false;
         }
         in.append(buf, static_cast<size_t>(k));
-        if (in.size() > 4096) return false;
-        const size_t nl = in.find('\n');
-        if (nl == std::string::npos) continue;
-        json::Doc d;
-        if (!d.parse(in.substr(0, nl))) return false;
-        const json::Value m = d.root();
-        auto refuse = [&](const char* why) {
-            json::Writer w;
-            w.begin_object().member("t", "bye").member("why", why).end_object();
-            w.out += '\n';
-            [[maybe_unused]] const ssize_t s = ::send(fd, w.out.data(), w.out.size(), kSendFlags);
-            return false;
-        };
-        if (m["t"].str() != "hello") return false;
-        if (!share_token_equal(m["token"].str(), o_.token)) {
-            bad_.fetch_add(1);
-            return refuse("wrong token");
+        if (in.size() > (answered ? size_t{1} << 20 : size_t{4096})) return false;
+        if (!answered) {
+            const size_t nl = in.find('\n');
+            if (nl == std::string::npos) continue;
+            std::string answer, why;
+            if (!share_answer(o_.token, std::string_view(in).substr(0, nl), &answer, &g->keys, &why)) {
+                if (why == "not a hello") return false;
+                if (why == "wrong token") bad_.fetch_add(1);
+                json::Writer w;
+                w.begin_object().member("t", "bye").member("why", why).end_object();
+                w.out += '\n';
+                [[maybe_unused]] const ssize_t s = ::send(fd, w.out.data(), w.out.size(), kSendFlags);
+                return false;
+            }
+            answer += '\n';
+            if (::send(fd, answer.data(), answer.size(), kSendFlags) != static_cast<ssize_t>(answer.size())) return false;
+            answered = true;
+            in.erase(0, nl + 1);
         }
-        if (m["v"].integer() != 1) return refuse("another version of blit's sharing");
+        std::vector<std::string> lines;
+        if (!share_open(g->keys, &in, &lines, 1)) return false;
+        if (lines.empty()) continue;
+        json::Doc d;
+        if (!d.parse(lines[0]) || d.root()["t"].str() != "hello") return false;
         g->fd = fd;
-        g->name = std::string(m["name"].str());
-        g->rest = in.substr(nl + 1);
+        g->name = std::string(d.root()["name"].str());
+        g->rest = std::move(in);
         return true;
     }
     return false;

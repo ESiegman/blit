@@ -7,6 +7,16 @@
 // or "unix:/path#token"). Lines of JSON go both ways (json.hpp), a message
 // each; text in them is base64, so that any byte of a file goes as it is.
 //
+// The token itself never goes over the connection. A guest's first line
+// gives a key of its own made for this connection (X25519) and a proof
+// that it knows the token (BLAKE2b keyed by it); the host answers with
+// its own key and proof; after that every line goes sealed
+// (XChaCha20-Poly1305), with keys for each way made from the two keys and
+// the token. One who listens on the network learns nothing of what goes
+// over it, one who does not know the token can neither read it nor put
+// anything in, and keys gone with the connection keep it unread even if
+// the token is known afterwards.
+//
 // The host's copy of each file is the true one. Every edit is a list of
 // primitive operations on byte offsets (put text in at a place, take some
 // bytes out from a place) made against a version of the host's file; the
@@ -17,6 +27,7 @@
 // over both before it is applied there. An edit too old for the host's
 // history is not guessed at: the guest's copy is sent whole again.
 #include <atomic>
+#include <cstdint>
 #include <deque>
 #include <functional>
 #include <memory>
@@ -104,11 +115,40 @@ int share_dial(const ShareAddr& a, std::string* why);
 // (for a join string given out on the LAN); "" when it has none.
 std::string share_lan_address();
 
-// One connection: lines in, lines out, on a thread of its own that calls
+// The keys of one connection, a way each, and how many lines each way
+// have gone (a line's nonce).
+struct ShareKeys {
+    unsigned char send[32] = {}, recv[32] = {};
+    u64 sent = 0, got = 0;
+};
+// The two first lines: the guest's hello, with its key and proof
+// (`secret` kept for share_keys), and the host's answer to one (its keys,
+// or false and why: "wrong token", or "another version of blit's
+// sharing"). share_keys: the guest's keys from the host's answer.
+struct ShareGreeting {
+    unsigned char secret[32] = {}, pub[32] = {};
+};
+std::string share_hello(std::string_view token, ShareGreeting* g);
+bool share_answer(std::string_view token, std::string_view hello, std::string* answer, ShareKeys* keys, std::string* why);
+bool share_keys(std::string_view token, const ShareGreeting& g, std::string_view answer, ShareKeys* keys, std::string* why);
+// A line sealed (appended to `out`: its length, its tag, the line
+// encrypted), and the sealed lines at the front of `in` opened (taken out
+// of it, `most` of them at most); false when one is not what the other
+// end sealed.
+void share_seal(ShareKeys& k, std::string_view line, std::string* out);
+bool share_open(ShareKeys& k, std::string* in, std::vector<std::string>* lines, size_t most = SIZE_MAX);
+
+// One connection: lines in, lines out (sealed), on a thread of its own that calls
 // `wake` (from that thread) when lines have come or the connection went.
 class ShareLink {
 public:
-    ShareLink(int fd, std::string already, std::function<void()> wake);
+    // The host's end, its keys made (`already`: sealed bytes that came
+    // after the hello).
+    ShareLink(int fd, ShareKeys keys, std::string already, std::function<void()> wake);
+    // A guest's: the hello sent and the keys made from the answer on its
+    // own thread; lines sent meanwhile wait for them. An answer that is
+    // not the keys (a refusal) comes as a line.
+    ShareLink(int fd, std::string token, std::function<void()> wake);
     ~ShareLink();  // (closed, its thread joined)
     ShareLink(const ShareLink&) = delete;
     ShareLink& operator=(const ShareLink&) = delete;
@@ -131,8 +171,14 @@ private:
     int wake_r_ = -1, wake_w_ = -1;
     std::function<void()> wake_;
     mutable std::mutex mu_;
-    std::string in_;                // (the thread's) bytes of a line not yet ended
+    std::string in_;                // (the thread's) bytes not yet a whole line
+    ShareKeys keys_;                // (the thread's)
+    std::string token_;             // (a guest's, until it has its keys)
+    ShareGreeting greeting_;
+    bool keyed_ = false;            // (the thread's)
     std::vector<std::string> got_;  // (mu_)
+    std::vector<std::string> lines_;  // (mu_) lines sent, not yet sealed
+    size_t lines_bytes_ = 0;          // (mu_)
     std::string out_;               // (mu_) waiting to be written
     std::string why_;               // (mu_)
     bool closing_ = false;          // (mu_)
@@ -141,8 +187,8 @@ private:
 };
 
 // The host's listener: a socket that takes connections only while the
-// person shares, each held to a hello with the right token within a few
-// seconds. After kShareMaxBad wrong tokens it stops listening for good
+// person shares, each held to a hello that proves the token, and a first
+// sealed line with the guest's name, within a few seconds. After kShareMaxBad wrong tokens it stops listening for good
 // (said by `refused`). Those that pass are handed over, with what they
 // said, through take().
 inline constexpr int kShareMaxBad = 5;
@@ -157,7 +203,8 @@ public:
     struct Guest {
         int fd = -1;
         std::string name;
-        std::string rest;  // bytes that came after the hello
+        ShareKeys keys;
+        std::string rest;  // (sealed) bytes that came after the first line sealed, the guest's name
     };
     static std::unique_ptr<ShareListener> open(Options o, std::function<void()> wake, std::string* why);
     ~ShareListener();  // no longer listening (the socket's file taken away), its thread joined

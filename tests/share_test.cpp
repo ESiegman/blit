@@ -1,15 +1,20 @@
 // share.hpp's parts that know nothing of windows (ctest: share): the
 // transforms of concurrent edits (two of them both ways round, and
 // sessions of a host and three guests with their messages held back at
-// random), join strings, the token's comparison, and the listener: a
-// guest with the right token let in, one with a wrong one refused, and the
+// random), join strings, the token's comparison, the hello and its
+// answer (keys both ends agree on, a wrong token's proof refused, sealed
+// lines that open only with the right keys), and the listener: a guest
+// with the right token let in, one with a wrong one refused, and the
 // listening stopped for good after five wrong ones; a Unix socket's too.
 #include <poll.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 #include <chrono>
 #include <cstdio>
+#include <cstring>
+#include <memory>
 #include <string>
 #include <thread>
 
@@ -109,6 +114,48 @@ int main() {
     check("a prefix is not", share_token_equal(t1, t1.substr(0, 31)) ? "yes" : "no", "no");
     check("nothing is not", share_token_equal("", "") ? "yes" : "no", "no");
 
+    // The hello and its answer: the same keys at both ends, the token
+    // nowhere in what is sent, a wrong one refused, sealed lines opened.
+    {
+        ShareGreeting g;
+        const std::string hello = share_hello(t1, &g);
+        check("the token is not in the hello", hello.find(t1) == std::string::npos ? "not in it" : "in it", "not in it");
+        std::string answer;
+        ShareKeys host, guest;
+        check("the right token: answered", share_answer(t1, hello, &answer, &host, &why) ? "answered" : why, "answered");
+        check("the guest's keys from the answer", share_keys(t1, g, answer, &guest, &why) ? "keys" : why, "keys");
+        check("the same keys both ways", std::memcmp(host.send, guest.recv, 32) == 0 && std::memcmp(host.recv, guest.send, 32) == 0 && std::memcmp(host.send, host.recv, 32) != 0 ? "same" : "differ", "same");
+        check("a wrong token: refused", share_answer(t2, hello, &answer, &host, &why) ? "answered" : why, "wrong token");
+        ShareKeys other;
+        std::string a2;
+        share_answer(t1, hello, &a2, &other, &why);
+        check("an answer from one without the token: not taken", share_keys(t2, g, a2, &guest, &why) ? "keys" : why, "the other end does not know the token");
+        check("a hello of version 1: refused", share_answer(t1, "{\"t\":\"hello\",\"v\":1,\"token\":\"" + t1 + "\"}", &answer, &host, &why) ? "answered" : why, "another version of blit's sharing");
+        // Lines sealed, in pieces, and one changed on the way.
+        share_answer(t1, hello, &answer, &host, &why);
+        share_keys(t1, g, answer, &guest, &why);
+        std::string wire;
+        share_seal(guest, "{\"t\":\"hello\"}", &wire);
+        share_seal(guest, "secret text", &wire);
+        check("the line not in what is sent", wire.find("secret") == std::string::npos ? "not in it" : "in it", "not in it");
+        std::string in = wire.substr(0, 25);
+        std::vector<std::string> lines;
+        check("half a sealed line: nothing yet", share_open(host, &in, &lines) && lines.empty() ? "nothing" : "something", "nothing");
+        in += wire.substr(25);
+        check("sealed lines opened", share_open(host, &in, &lines) && lines.size() == 2 && in.empty() ? lines[0] + " " + lines[1] : "not opened", "{\"t\":\"hello\"} secret text");
+        wire.clear();
+        share_seal(guest, "abc", &wire);
+        wire[wire.size() - 1] ^= 1;
+        lines.clear();
+        check("a byte changed: not opened", share_open(host, &wire, &lines) ? "opened" : "refused", "refused");
+        wire.clear();
+        share_seal(host, "one", &wire);
+        std::string copy = wire;
+        lines.clear();
+        share_open(guest, &wire, &lines);
+        check("the same line again: not opened", share_open(guest, &copy, &lines) ? "opened" : "refused", "refused");
+    }
+
     // The listener: the right token let in (and what came after the hello
     // kept for the link), a wrong one refused, five and it listens no more.
     {
@@ -124,28 +171,54 @@ int main() {
         to.port = l->port();
         to.token = t1;
         int fd = share_dial(to, &why);
-        say(fd, "{\"t\":\"hello\",\"v\":1,\"token\":\"" + t1 + "\",\"name\":\"ada\"}\n{\"t\":\"at\"}");
+        auto guest = std::make_unique<ShareLink>(fd, t1, [] {});
+        guest->send("{\"t\":\"hello\",\"name\":\"ada\"}");
+        guest->send("{\"t\":\"at\"}");
         std::vector<ShareListener::Guest> got;
         wait_for([&] {
             auto more = l->take();
             got.insert(got.end(), more.begin(), more.end());
             return !got.empty();
         });
-        check("the right token: let in", got.empty() ? "no one" : got[0].name + " " + got[0].rest, "ada {\"t\":\"at\"}\n");
+        check("the right token: let in", got.empty() ? "no one" : got[0].name, "ada");
         if (!got.empty()) {
-            // The link: lines both ways.
-            ShareLink host(got[0].fd, got[0].rest, [] {});
+            // The link: lines both ways, sealed.
+            ShareLink host(got[0].fd, got[0].keys, got[0].rest, [] {});
             std::vector<std::string> lines;
             wait_for([&] {
                 auto more = host.take();
                 lines.insert(lines.end(), more.begin(), more.end());
                 return !lines.empty();
             });
-            check("the link: what came with the hello", lines.empty() ? "none" : lines[0], "{\"t\":\"at\"}");
+            check("the link: what came after the hello", lines.empty() ? "none" : lines[0], "{\"t\":\"at\"}");
             host.send("{\"t\":\"welcome\"}");
-            check("the link: a line sent", first_line(fd), "{\"t\":\"welcome\"}");
-            ::close(fd);
+            lines.clear();
+            wait_for([&] {
+                auto more = guest->take();
+                lines.insert(lines.end(), more.begin(), more.end());
+                return !lines.empty();
+            });
+            check("the link: a line sent", lines.empty() ? "none" : lines[0], "{\"t\":\"welcome\"}");
+            guest.reset();
             check("the link: gone when the other end goes", wait_for([&] { return host.gone(); }) ? host.why() : "still there", "closed by the other end");
+        }
+        // One that does not know the token, playing host: the guest takes nothing from it.
+        {
+            int pair[2];
+            ::socketpair(AF_UNIX, SOCK_STREAM, 0, pair);
+            ShareLink g2(pair[0], t1, [] {});
+            const std::string hello = first_line(pair[1]);
+            std::string answer;
+            ShareKeys k;
+            share_answer(t2, hello, &answer, &k, &why);
+            check("a host without the token: the hello it got was refused by it", why, "wrong token");
+            ShareGreeting fake;
+            ShareKeys fk;
+            const std::string own = share_hello(t2, &fake);
+            share_answer(t2, own, &answer, &fk, &why);
+            say(pair[1], answer);
+            check("a host without the token: the guest leaves", wait_for([&] { return g2.gone(); }) ? g2.why() : "still there", "the other end does not know the token");
+            ::close(pair[1]);
         }
         for (int i = 0; i < kShareMaxBad; ++i) {
             fd = share_dial(to, &why);
@@ -153,7 +226,8 @@ int main() {
                 check("connecting to guess", why, "connected");
                 break;
             }
-            say(fd, "{\"t\":\"hello\",\"v\":1,\"token\":\"guess" + std::to_string(i) + "\",\"name\":\"eve\"}");
+            ShareGreeting g;
+            say(fd, share_hello("guess" + std::to_string(i), &g));
             const std::string answer = first_line(fd);
             if (i == 0) check("a wrong token: refused", answer, "{\"t\":\"bye\",\"why\":\"wrong token\"}");
             ::close(fd);
@@ -187,7 +261,8 @@ int main() {
             to.path = path;
             to.token = t2;
             const int fd = share_dial(to, &why);
-            say(fd, "{\"t\":\"hello\",\"v\":1,\"token\":\"" + t2 + "\",\"name\":\"bob\"}");
+            ShareLink bob(fd, t2, [] {});
+            bob.send("{\"t\":\"hello\",\"name\":\"bob\"}");
             std::vector<ShareListener::Guest> got;
             wait_for([&] {
                 got = l->take();
@@ -195,7 +270,6 @@ int main() {
             });
             check("a guest on the socket", got.empty() ? "no one" : got[0].name, "bob");
             for (const ShareListener::Guest& g : got) ::close(g.fd);
-            if (fd >= 0) ::close(fd);
         }
         check("the socket gone with the listener", ::access(path.c_str(), F_OK) == 0 ? "there" : "gone", "gone");
         check("and its folder", ::access(dir.c_str(), F_OK) == 0 ? "there" : "gone", "gone");

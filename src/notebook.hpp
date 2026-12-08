@@ -91,6 +91,12 @@ std::vector<CellMatch> notebook_match(const std::vector<NotebookCell>& now, cons
 // each with the outputs and count of its cell in `model`, its text the one
 // they are of or changed since (no model: the cells of `original`).
 std::string notebook_write(std::string_view original, std::string_view script, const std::vector<NotebookCell>* model = nullptr);
+
+// A code cell's outputs (Jupyter's JSON list of them) as a page for a
+// browser, titled `title`: each output by the richest kind it has, as
+// Jupyter would show it (its HTML as it is, scripts and all; a picture;
+// SVG; else its text), streams and errors as text. "" when it has none.
+std::string notebook_outputs_html(std::string_view outputs, std::string_view title);
 // The line (from 0) of each cell's "# %%" in a script, and where each ends
 // (the line after its last), for the cells notebook_cells finds; and so the
 // cell a line is in.

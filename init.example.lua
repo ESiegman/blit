@@ -278,6 +278,9 @@
 -- blit.opt.updates.check = true   -- at the start, and once a day while open: a newer release looked for on GitHub
 -- blit.opt.updates.auto = true    -- and installed without asking (it starts next time) where the installer, an AppImage or Applications put blit; false: asked first
 
+---------------------------------------------------------------- crashes
+-- blit.opt.crash.reports = false  -- true: a crash of blit's own written into its cache (crashes/) and offered at the next start; nothing is sent anywhere
+
 ---------------------------------------------------------------- keys and scripts
 -- blit.opt.keys.leader = " "          -- what <leader> in a mapping stands for (Space; the command menu does not open on this key)
 -- blit.opt.keys.timeout_ms = 1000     -- how long the first keys of a mapping wait for the rest
