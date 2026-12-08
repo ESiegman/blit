@@ -184,7 +184,11 @@ def test_live_scope(t):
         vcds = sorted(glob.glob(t.path("cache", "numbers", "live watch*.vcd")), key=os.path.getmtime)  # (the capture's the last written: "live watch PID-1.vcd")
         with open(vcds[-1]) as f:
             vcd = f.read()
-        t.check("the capture's VCD: total and trigger, 8 samples", ("total" in vcd, "trigger" in vcd, vcd.count("\n#")), (True, True, 8))
+        # (The one it rose at and the 5 after it; the 3 before, as many as
+        # had come since it was armed: on a slow machine the rise can come
+        # first. GitHub's Linux runner, 2026-12-08: 6 and 7.)
+        n = vcd.count("\n#")
+        t.check("the capture's VCD: total and trigger, the samples from the rise and up to 3 before", ("total" in vcd, "trigger" in vcd, 6 <= n <= 8), (True, True, True))
     finally:
         end_qemus(t)
 
