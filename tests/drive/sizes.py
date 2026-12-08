@@ -51,6 +51,9 @@ def setup(t):
     cc = shutil.which("arm-none-eabi-gcc")
     if not cc:
         t.skip("no arm-none-eabi-gcc (Arm's GNU toolchain)")
+    specs = subprocess.run([cc, "-print-file-name=nano.specs"], capture_output=True, text=True).stdout.strip()
+    if not os.path.isabs(specs):  # (Homebrew's arm-none-eabi-gcc comes without newlib)
+        t.skip("arm-none-eabi-gcc here has no C library (newlib's nano.specs)")
     t.init(INIT)
     t.env["HOME"] = t.path("home")
     os.makedirs(t.path("home"), exist_ok=True)
