@@ -212,7 +212,7 @@ def test_shared_globals(t):
     os.makedirs(t.path("p"), exist_ok=True)
     for name, text in FIRMWARE.items():
         t.write("p/" + name, text)
-    got = run(t, "command:Show which interrupts and tasks share which globals;jobswait;frame;mdwait;mddump", t.path("p/main.c"))
+    got = run(t, "command:Show which interrupts and tasks share which globals;cppwait;frame;mdwait;mddump", t.path("p/main.c"))
     found = glob.glob(t.dir + "/**/shared-globals.md", recursive=True)
     md = open(found[0]).read() if found else ""
     cands = [re.sub(r"\]\([^)]*\)", "]", l) for l in md.split("## Candidates")[-1].split("## The grid")[0].strip().split("\n")]
