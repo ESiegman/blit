@@ -18,6 +18,7 @@
 #include "applua.hpp"
 #include "debugger.hpp"
 #include "flash.hpp"
+#include "gpukit.hpp"
 #include "fsio.hpp"
 #include "build.hpp"
 #include "highlight.hpp"
@@ -162,6 +163,7 @@ struct App::DebugUi final : Debugger::Host {
         const std::optional<PyFound> py = app.py_known(root);
         return py && !py->exe.empty() && py->from != "uv" ? py->exe : std::string();
     }
+    std::vector<std::string> pytest_args() override { return command_words(app.cfg_.python_pytest_args); }
     std::string python_named(const std::string& python, const std::string& root) override { return App::python_named(python, root); }
     bool ran_there(const std::string& dir) override { return app.ran_there(dir); }
     void board_stopped(bool stopped) override {
@@ -350,6 +352,10 @@ void App::debug_edit_break() { debugui_->dbg.debug_edit_break(); }
 void App::debug_send_breaks(const std::string& path) { debugui_->dbg.debug_send_breaks(path); }
 bool App::debug_chosen_break(i64 at, std::string* path, u32* line) { return debugui_->dbg.debug_chosen_break(at, path, line); }
 void App::debug_enable_break(i64 line) { debugui_->dbg.debug_enable_break(line); }
+bool App::debug_temp_break(u32 line) { return debugui_->dbg.debug_temp_break(line); }
+void App::debug_temp_clear() { debugui_->dbg.debug_temp_clear(); }
+std::vector<u32> App::debug_temp_lines(const std::string& path) const { return debugui_ ? debugui_->dbg.debug_temp_lines(path) : std::vector<u32>{}; }
+bool App::debug_stop_place(std::string* path, u32* line) const { return debugui_ && debugui_->dbg.debug_stop_place(path, line); }
 void App::debug_breaks_said(const std::string& path, const std::vector<u32>& asked, bool ok, const json::Value& answers, const std::string& message) { debugui_->dbg.debug_breaks_said(path, asked, ok, answers, message); }
 void App::debug_breaks_moved(const std::string& path, const std::vector<std::pair<u32, u32>>& moves) { debugui_->dbg.debug_breaks_moved(path, moves); }
 void App::debug_break_event(const json::Value& body) { debugui_->dbg.debug_break_event(body); }

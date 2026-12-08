@@ -52,6 +52,7 @@ struct App::DesktopUi {
         int mode = 0;  // kFindOpen, kFindFolder, kFindSave
         u64 doc = 0;   // (kFindSave: the document)
         bool failed = false;  // (no dialog could be shown: blit's box instead)
+        std::string why;      // (and why not, as SDL said on the thread that tried)
         std::vector<std::string> paths;
     };
     std::vector<Answer> answers;  // (mu)
@@ -285,9 +286,16 @@ struct Asked {
 // portal's (xdg-desktop-portal, through SDL: GNOME's, KDE's, the
 // compositor's), else zenity's; the answer comes back on a thread and is
 // acted on in the event loop (dialogs_done). Where none can be shown, blit's
-// own box asks, as it does with the setting off.
+// own box asks, as it does with the setting off. With no window (a scripted
+// run) none is shown, unless SDL_FILE_DIALOG_DRIVER names the way to show
+// one (the tests: zenity, a stand-in on PATH).
 bool App::native_dialog(int mode) {
-    if (!cfg_.native_dialogs || !win_) return false;
+    if (!cfg_.native_dialogs) return false;
+#if defined(__APPLE__)
+    if (!win_) return false;  // (SDL_FILE_DIALOG_DRIVER names a Unix desktop's way: the Mac has only its own panel)
+#else
+    if (!win_ && !SDL_GetHint(SDL_HINT_FILE_DIALOG_DRIVER)) return false;
+#endif
     if (!desktop_) desktop_ = std::make_shared<DesktopUi>();
     // (Where it starts: the file in front's folder, else the folder worked in.)
     std::string start;
@@ -300,6 +308,7 @@ bool App::native_dialog(int mode) {
         ans.mode = a->mode;
         ans.doc = a->doc;
         ans.failed = list == nullptr;
+        if (ans.failed) ans.why = SDL_GetError();  // (SDL's error is the thread's own: read here, not in the event loop)
         for (const char* const* p = list; p && *p; ++p) ans.paths.emplace_back(*p);
         {
             std::lock_guard lock(a->ui->mu);
@@ -326,7 +335,7 @@ void App::dialogs_done() {
     for (DesktopUi::Answer& a : answers) {
         --desktop_->dialogs;
         if (a.failed) {  // (no portal, no zenity: blit's box, and why not the system's)
-            notify(std::string("The system's file dialog could not be shown (") + SDL_GetError() + "): blit's own instead", 1);
+            notify("The system's file dialog could not be shown" + (a.why.empty() ? std::string() : " (" + a.why + ")") + ": blit's own instead", 1);
             if (a.mode == kFindSave) save_as_box();
             else find_open(a.mode);
             continue;

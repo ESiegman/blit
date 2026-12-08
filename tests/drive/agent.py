@@ -264,7 +264,7 @@ def test_connecting_again(t):
         # At once, then waiting longer each time, and no more than four
         # connections begun in 30 s (the first one counts: a firewall counts
         # it). (12 s with the main thread held: time itself is what is tested.)
-        got = run(there, ["remotewait;" + there.down("refused"), there.cut(), "lua:os.execute('sleep 12');frame;statusdump;%s;remoteback;frame;statusdump" % there.back()], notes)
+        got = run(there, ["remotewait;" + there.down("refused"), there.cut(), "lua:blit.opt.script.timeout_ms = 60000;lua:os.execute('sleep 12');frame;statusdump;%s;remoteback;frame;statusdump" % there.back()], notes)
         check(
             t,
             "down: made again by itself, but no more than four in 30 s",
@@ -280,7 +280,7 @@ def test_connecting_again(t):
             [
                 "remotewait;" + there.down("tester@box: Permission denied (publickey)."),
                 there.cut(),
-                "lua:os.execute('sleep 4');frame;statusdump;lua:os.execute('wc -l < %s > %s');%s;command:Reconnect to the servers that dropped;remotewait;frame;statusdump"
+                "lua:blit.opt.script.timeout_ms = 60000;lua:os.execute('sleep 4');frame;statusdump;lua:os.execute('wc -l < %s > %s');%s;command:Reconnect to the servers that dropped;remotewait;frame;statusdump"
                 % (t.path("tries"), there.k(5), there.back()),
             ],
             notes,
@@ -298,7 +298,7 @@ def test_connecting_again(t):
         # first, for the tries to space out: the second, 2.5 s after the
         # drop, over by then rather than under way as the window comes to the
         # front; then back within the second: how soon is what is tested.)
-        got = run(there, ["remotewait;" + there.down("refused"), there.cut(), "lua:os.execute('sleep 4');%s;focus;remoteback:1000;remotewait;frame;statusdump" % there.back()], notes)
+        got = run(there, ["remotewait;" + there.down("refused"), there.cut(), "lua:blit.opt.script.timeout_ms = 60000;lua:os.execute('sleep 4');%s;focus;remoteback:1000;remotewait;frame;statusdump" % there.back()], notes)
         check(t, "the window to the front: tried at once", got, "box ~/work/notes.txt | Ln 1, Col 1 Spaces: 4 LF Plain text")
         there.settle()
 
@@ -380,7 +380,7 @@ def test_when_the_agent_ends(t):
 
         # Stopped by hand: everything it runs ends, and it is not made again
         # by itself. (2 s of nothing made again: time is what is tested.)
-        got = run(there, [TERM + ";command:Stop the agent on the server;asked;termend;lua:os.execute('sleep 2');settle;termdump;statusdump"], notes)
+        got = run(there, [TERM + ";command:Stop the agent on the server;asked;termend;lua:blit.opt.script.timeout_ms = 60000;lua:os.execute('sleep 2');settle;termdump;statusdump"], notes)
         got = "%s | %s | %s begun" % (got, there.serving(), there.tries())
         check(
             t,

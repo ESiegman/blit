@@ -458,7 +458,7 @@ def test_colours(t):
     before = J(lines).replace(">", " ")
     got = J(run(t, "1600x900", "frame;wavewait;wavedump", icarus, keep=True)).replace(">", " ")
     t.check("and brought back", got, before)
-    lines = run(t, "1600x900", "%s;key:k;key:k;%s;wavedump;key:u;wavedump;key:j;key:j;key:j;key:j;%s;wavedump" % (coloured, colour("none"), colour("none")), icarus)
+    lines = run(t, "1600x900", "%s;key:k;key:k;%s;wavedump;key:u;wavedump;key:j;key:j;key:j;key:j;%s;frame;wavedump" % (coloured, colour("none"), colour("none")), icarus)
     got = J(re.sub(r" = [^ ]*", "", l) for l in lines if re.match(r"^ ?>? *(tb \(|tb.count)", l))
     t.check(
         "cleared (none), undone (u); a signal's own cleared, its group's",

@@ -424,6 +424,67 @@ elif op in ("h5list", "h5read", "h5npy"):
             if isinstance(v, np.ndarray) and v.size > 8: v = "%s %s" % (v.dtype, v.shape)
             out.append("%s=%s" % (k, text(v.tolist() if hasattr(v, "tolist") else v)))
         return "; ".join(out)
+    # A MAT-file of MATLAB 7.3 is HDF5 with MATLAB's ways: its arrays kept
+    # column by column (HDF5's shape is MATLAB's size reversed: shown as
+    # MATLAB has them), its class in an attribute, a cell's items and a
+    # string's text behind references in #refs#, and its newer objects
+    # (string, table, datetime, categorical) in #subsystem#, which is not read.
+    try:
+        with open(path, "rb") as h: mat = h.read(19) == b"MATLAB 7.3 MAT-file"
+    except Exception: mat = False
+    def mclass(o):
+        c = o.attrs.get("MATLAB_class")
+        if c is None: return ""
+        return c.decode() if isinstance(c, bytes) else str(c)
+    def msize(shape): return "x".join(str(s) for s in reversed(shape)) if len(shape) else "1x1"
+    def mobject(o):
+        if not isinstance(o, h5py.Dataset) or "MATLAB_object_decode" not in o.attrs: return None
+        size = ""
+        try:
+            d = np.asarray(o[()]).ravel()
+            if d.size >= 4 and int(d[0]) == 0xDD000000 and 2 <= int(d[1]) <= 8 and d.size >= 2 + int(d[1]):
+                size = "x".join(str(int(x)) for x in d[2:2 + int(d[1])])
+        except Exception: pass
+        return (mclass(o) or "object"), size
+    def mempty(o): return isinstance(o, h5py.Dataset) and bool(o.attrs.get("MATLAB_empty", 0))
+    def mchars(a):
+        try: return "".join(chr(int(c)) for c in np.asarray(a).ravel(order="F"))
+        except Exception: return text(a)
+    def mvalue(v, c):
+        # One element as MATLAB would write it: a cell's item from where its reference points.
+        if isinstance(v, h5py.Reference):
+            if not v: return ""
+            o = f[v]
+            k = mclass(o)
+            ob = mobject(o)
+            if ob is not None: return "MATLAB object: " + ob[0] + (" " + ob[1] if ob[1] else "")
+            if isinstance(o, h5py.Group): return "<" + (k or "group") + ">"
+            if mempty(o): return "[]" if k != "char" else "''"
+            if k == "char": return mchars(np.transpose(o[()]))
+            if o.size == 1: return mvalue(np.asarray(o[()]).ravel()[0], k)
+            return "<" + msize(o.shape) + " " + (k or str(o.dtype)) + ">"
+        if c == "logical": return "true" if v else "false"
+        if isinstance(v, np.void) and v.dtype.names and len(v.dtype.names) == 2:
+            re_, im = v[v.dtype.names[0]], v[v.dtype.names[1]]
+            return "%s%s%si" % (text(re_.item()), "-" if im < 0 else "+", text(abs(im).item()))
+        return text(v.item() if hasattr(v, "item") else v)
+    if op == "h5list" and mat:
+        print("blit-listing"); w.writerow(["name", "kind", "shape", "type", "attributes"])
+        def each(name, o):
+            if name.split("/")[0] in ("#refs#", "#subsystem#"): return
+            c = mclass(o)
+            if isinstance(o, h5py.Group):
+                w.writerow(["/" + name, "group", "", c or "group", attrs(o)]); return
+            ob = mobject(o)
+            if ob is not None:
+                w.writerow(["/" + name, "MATLAB object: " + ob[0], ob[1], ob[0], "its values are in the file's MATLAB-only part, which is not read"]); return
+            size = msize(o.shape)
+            if mempty(o):
+                try: size = "x".join(str(int(x)) for x in np.asarray(o[()]).ravel())
+                except Exception: size = "0x0"
+            w.writerow(["/" + name, "dataset", size, c or str(o.dtype), attrs(o)])
+        f.visititems(each)
+        sys.exit(0)
     if op == "h5list":
         print("blit-listing"); w.writerow(["name", "kind", "shape", "type", "attributes"])
         w.writerow(["/", "group", "", "", attrs(f)])
@@ -435,11 +496,49 @@ elif op in ("h5list", "h5read", "h5npy"):
     ds = f[sys.argv[3]]
     if not isinstance(ds, h5py.Dataset):
         print("blit-why a group: its datasets are listed under it", file=sys.stderr); sys.exit(4)
+    ob = mobject(ds) if mat else None
     if op == "h5npy":
+        if ob is not None:
+            print("blit-why a MATLAB object (%s): its values are in the file's MATLAB-only part, which is not read" % ob[0], file=sys.stderr); sys.exit(4)
         if ds.size * ds.dtype.itemsize > (512 << 20):
             print("blit-why larger than 512 MB", file=sys.stderr); sys.exit(4)
-        np.save(sys.argv[4], ds[()]); sys.exit(0)
+        np.save(sys.argv[4], np.transpose(ds[()]) if mat else ds[()]); sys.exit(0)
     page, most = int(sys.argv[4]), int(sys.argv[5])
+    if mat:
+        c = mclass(ds)
+        if ob is not None:
+            print("blit-pages 1"); print("blit-total 1")
+            w.writerow(["MATLAB object", "size", "what is read"])
+            w.writerow([ob[0], ob[1], "its class and size: its values are in the file's MATLAB-only part (#subsystem#), which is not read. In MATLAB, convert it (string to cellstr, table to struct, datetime to datenum, categorical to cellstr) and save it again to read it here"])
+            sys.exit(0)
+        if mempty(ds):
+            print("blit-pages 1"); print("blit-total 0"); w.writerow(["value"]); sys.exit(0)
+        shape = ds.shape; nd = len(shape)
+        if nd < 2:
+            print("blit-pages 1"); print("blit-total 1"); w.writerow(["value"]); w.writerow([mvalue(np.asarray(ds[()]).ravel()[0], c)]); sys.exit(0)
+        # (MATLAB's rows are HDF5's last dimension, its columns the one before; its pages the ones before that.)
+        pages = 1
+        for s_ in shape[:-2]: pages *= s_
+        page = min(page, max(pages - 1, 0))
+        print("blit-pages %d" % pages)
+        idx = []
+        rest = page
+        for s_ in reversed(shape[:-2]):
+            idx.insert(0, rest % s_); rest //= s_
+        rows, cols = shape[-1], shape[-2]
+        if c == "char":  # (a row of text each)
+            print("blit-total %d" % rows); w.writerow(["Text"])
+            for r in np.transpose(ds[tuple(idx) + (slice(None), slice(0, most))]): w.writerow([mchars(r)])
+            sys.exit(0)
+        if nd == 2 and rows == 1 and cols > 1:  # (a row vector as a column: one row per element is easier to read)
+            print("blit-total %d" % cols); w.writerow(["Value"])
+            for v in ds[0:most, 0]: w.writerow([mvalue(v, c)])
+            sys.exit(0)
+        print("blit-total %d" % rows)
+        shown = min(cols, 4096)
+        w.writerow([str(k + 1) for k in range(shown)])
+        for r in np.transpose(ds[tuple(idx) + (slice(0, shown), slice(0, most))]): w.writerow([mvalue(v, c) for v in r])
+        sys.exit(0)
     shape = ds.shape; nd = len(shape)
     pages = 1
     for s in shape[:-2]: pages *= s

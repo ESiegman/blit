@@ -37,6 +37,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <chrono>
 #include <condition_variable>
 #include <cstdio>
 #include <cstring>
@@ -584,14 +585,21 @@ std::string App::py_wait(const std::shared_ptr<PyUi>& py, const std::string& dir
         return f == u.found.end() ? nullptr : &f->second;
     };
     auto failed = [&] { return u.failed.contains(dir) && u.tops.contains(dir) && u.tops[dir] == top; };
-    // (Twice: a look for the folder under way already, for another top,
-    // ends without one for this top, which is then asked for.)
-    for (int round = 0; round < 2 && !known() && !failed(); ++round) {
+    // (Until this top's answer: a look for the folder under way already for
+    // another top (the main thread's, the project's folder chosen since, or
+    // not yet) ends without one for this top, which is then asked for; and
+    // again if another such look took the folder's place meanwhile. Never
+    // the PATH's python3 only because another top's look ended first.)
+    const bool trace = std::getenv("BLIT_TRACE_TESTS") != nullptr;
+    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(90);
+    for (int round = 0; !known() && !failed() && std::chrono::steady_clock::now() < until; ++round) {
         if (u.asked.insert(dir).second) u.queue({PyUi::Job::kFind, dir, top, false});
-        else if (std::getenv("BLIT_TRACE_TESTS")) std::fprintf(stderr, "trace: python for %s (top %s) asked already, round %d\n", dir.c_str(), top.c_str(), round);
-        u.cv.wait_for(lock, std::chrono::seconds(90), [&] { return known() || failed() || !u.asked.contains(dir); });
+        else if (trace) std::fprintf(stderr, "trace: python for %s (top %s) asked already, round %d\n", dir.c_str(), top.c_str(), round);
+        u.cv.wait_until(lock, until, [&] { return known() || failed() || !u.asked.contains(dir); });
+        if (const auto t = u.tops.find(dir); trace && !known() && !failed() && t != u.tops.end())
+            std::fprintf(stderr, "trace: python for %s (top %s): a look for top %s ended, round %d\n", dir.c_str(), top.c_str(), t->second.c_str(), round);
     }
-    if (std::getenv("BLIT_TRACE_TESTS")) std::fprintf(stderr, "trace: python for %s (top %s): %s%s\n", dir.c_str(), top.c_str(), known() ? known()->command.c_str() : "none", failed() ? " (failed)" : "");
+    if (trace) std::fprintf(stderr, "trace: python for %s (top %s): %s%s\n", dir.c_str(), top.c_str(), known() ? known()->command.c_str() : "none", failed() ? " (failed)" : "");
     const PyFound* f = known();
     if (found && f) *found = *f;
     return f ? f->command : "python3";

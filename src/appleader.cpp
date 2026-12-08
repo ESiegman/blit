@@ -240,7 +240,9 @@ std::vector<Leaf> leader_tree() {
     cmd("Co", "overload candidates", "Show the overload's candidates");
     cmd("Cf", "compiler's fix", "Apply the compiler's fix");
     cmd("Cr", "raw output line", "Show the problem's line in the build output");
-    cmd("Cx", "two compilers' asm\xE2\x80\xA6", "Compare two compilers' assembly\xE2\x80\xA6");
+    cmd("Cx", "compilers' asm\xE2\x80\xA6", "Compare compilers' assembly\xE2\x80\xA6");
+    cmd("CX", "add a compiler\xE2\x80\xA6", "Add a compiler to the comparison\xE2\x80\xA6");
+    cmd("CR", "remove the compiler", "Remove the compiler from the comparison");
     cmd("Cs", "undefined symbol's library", "Find the library that defines the undefined symbol");
     cmd("Ci", "inspect ELF", "Inspect an ELF file");
     cmd("CI", "compare sizes\xE2\x80\xA6", "Compare two builds' sizes\xE2\x80\xA6");
@@ -385,6 +387,9 @@ std::vector<Leaf> leader_tree() {
     cmd("hD", "frames table", "Show the port's frames");
     cmd("hM", "send macro\xE2\x80\xA6", "Send a macro to the port\xE2\x80\xA6");
     cmd("hy", "count cycles", "Count cycles between stops (DWT), or stop counting");
+    cmd("hY", "measure cycles over lines", "Measure cycles over the selected lines (DWT)");
+    cmd("hA", "measure cycles from here", "Measure cycles from this line (DWT)");
+    cmd("hE", "measure cycles to here", "Measure cycles to this line (DWT)");
     cmd("hC", "check DMA buffers", "Check the DMA buffers, caches and MPU (STM32H7)");
     cmd("hc", "clock tree", "Show the clock tree");
     cmd("hg", "GPIO pins", "Show the GPIO pins");

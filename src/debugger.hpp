@@ -121,6 +121,7 @@ public:
         virtual bool py_debug_ready(const std::string& dir, std::function<void()> then) = 0;
         virtual std::string py_debugpy_why(const std::string& remote) = 0;
         virtual std::string python_exe(const std::string& root) = 0;  // (the project's interpreter, but for uv's: "")
+        virtual std::vector<std::string> pytest_args() { return {}; }  // (python.pytest_args, as words)
         virtual std::string python_named(const std::string& python, const std::string& root) = 0;
         virtual bool ran_there(const std::string& dir) = 0;
         virtual bool run_config_choose(const std::string&) { return false; }  // (debug.chain's next)
@@ -151,6 +152,10 @@ public:
     void debug_send_breaks(const std::string& path);
     bool debug_chosen_break(i64 at, std::string* path, u32* line);
     void debug_enable_break(i64 line = -1);  // (-1: the cursor's, or the Debug tab's chosen)
+    bool debug_temp_break(u32 line);  // a breakpoint of blit's own on a line (from 0) of the file in front (false: one is there already)
+    void debug_temp_clear();          // and those taken away
+    std::vector<u32> debug_temp_lines(const std::string& path) const;
+    bool debug_stop_place(std::string* path, u32* line) const;  // where it stopped: the top frame's file and line (from 1)
     void debug_breaks_said(const std::string& path, const std::vector<u32>& asked, bool ok, const json::Value& answers, const std::string& message);
     void debug_breaks_moved(const std::string& path, const std::vector<std::pair<u32, u32>>& moves);
     void debug_break_event(const json::Value& body);

@@ -784,6 +784,12 @@ private:
     int emb_wait_ms();
     void cycles_start();            // "Count cycles to the next stop (DWT)"
     void cycles_stopped();          // (a board's stop: the count read)
+    void cycles_zero(std::function<void(bool, std::string)> done);  // (the counter started from zero)
+    void cycles_measure(int which);  // "Measure cycles over the selected lines" (0), "…from this line" (1), "…to this line" (2)
+    void cycles_measure_begin();
+    void cycles_measure_end();
+    void cycles_measure_stop();
+    void cycles_marks(FrameDesc& fd);  // (the count said after the second line)
     void dma_check();               // "Check the DMA buffers, caches and MPU (STM32H7)"
     void clock_tree_show();         // "Show the clock tree"
     void gpio_show();               // "Show the GPIO pins"
@@ -1621,6 +1627,10 @@ private:
     bool hex_save(Doc& d, std::string* err);
     void hex_goto();
     void hex_struct(const std::string& spec);
+    void hex_unlay();  // the struct no longer drawn over the bytes
+    std::vector<std::string> lsp_imports_missing();  // (applsp.cpp: imports on the cursor's line not resolved, blit's fix offered for them)
+    void hex_marks(FrameDesc& fd);
+    std::string hex_overlay_dump();
     // Scratch tabs kept through a quit (appscratch.cpp).
     std::string scratch_dir() const;
     bool scratch_kept(const Doc& d) const;  // (an untitled tab with text: kept at quit, not asked about)
@@ -1962,6 +1972,8 @@ private:
     bool ports_key(const SDL_KeyboardEvent& k);
     void ports_watch();  // (the project's machine's listening ports looked at every few seconds while it is there)
     void ports_seen(const std::string& host, std::vector<u16> ports, std::vector<std::string> programs);
+    void ports_printed(const std::string& host, std::vector<PrintedPort> ports);
+    void forward_browse(const std::string& host, u16 port, const std::string& url);
     // (appdebug.cpp) A bundle of the debug session's state for sharing.
     void debug_bundle();
     // A copy of a file saved on another machine, or on this one from another
@@ -2151,6 +2163,10 @@ private:
     void link_symbol_find();
     void compilers_compare();
     void compilers_compare_with(const std::vector<std::string>& compilers);
+    void compilers_add(const std::string& cc = {}, const std::string& options = {});  // a column more: a compiler, or one again with other options
+    void compilers_remove();  // the column in front (or one chosen) taken out
+    std::vector<std::string> compilers_found();
+    Doc* compilers_column(Doc& src, const std::string& cc, const std::vector<std::string>& extra, Pane* left);
     std::string cxxtools_dump();
     void problems_merge_toggle();  // the Problems tab: the build's and the language servers' in one list, or apart (apppanel.cpp)
     // A file's assembly beside it (appasm.cpp).
@@ -2908,6 +2924,10 @@ private:
     void debug_send_breaks(const std::string& path);
     bool debug_chosen_break(i64 at, std::string* path, u32* line);
     void debug_enable_break(i64 line = -1);  // (-1: the cursor's, or the Debug tab's chosen)
+    bool debug_temp_break(u32 line);  // (debugger.hpp: breakpoints of blit's own, for a measurement)
+    void debug_temp_clear();
+    std::vector<u32> debug_temp_lines(const std::string& path) const;
+    bool debug_stop_place(std::string* path, u32* line) const;
     void debug_breaks_said(const std::string& path, const std::vector<u32>& asked, bool ok, const json::Value& answers, const std::string& message);
     void debug_breaks_moved(const std::string& path, const std::vector<std::pair<u32, u32>>& moves);
     void debug_break_event(const json::Value& body);
@@ -3064,6 +3084,7 @@ private:
     void test_create();
     void test_find();
     bool tests_stale();  // never looked for, or looked for in another folder than the one worked in
+    bool tests_unready();  // being looked for, never looked for, or looked for in another folder: a run waits for them (looked for again)
     void test_sync();
     void test_run(const std::vector<size_t>& which, bool coverage = false);  // (none: all of them; coverage: and what lines they ran)
     void test_run_failed();

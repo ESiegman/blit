@@ -139,7 +139,7 @@ def test_looked_for_late(t):
     fresh(t)
     sim(t, "iverilog", "")
     sim(t, "vvp", "vvp", W(t, "icarus.vcd") + " icarus.vcd")
-    lines = run(t, "buildrun:Icarus;buildwait;lua:os.execute('sleep 4');simwait;wavewait;wavedump")
+    lines = run(t, "buildrun:Icarus;buildwait;lua:blit.opt.script.timeout_ms = 60000;lua:os.execute('sleep 4');simwait;wavewait;wavedump")
     t.check("a dump looked for late: found", heads(lines), "icarus.vcd: read, cursor 0 ps, view 0 ps to 2.772 us")
 
 

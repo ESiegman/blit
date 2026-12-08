@@ -356,6 +356,16 @@ std::string diagnostics_of(const std::string& t, const std::string& u) {
         }
         m += "}";
     }
+    // (An import not resolved, as pyright says it: "import nosuchmod".)
+    for (size_t at = t.find("import nosuch"); at != std::string::npos; at = t.find("import nosuch", at + 13)) {
+        size_t e = at + 7;
+        while (e < t.size() && (std::isalnum(static_cast<unsigned char>(t[e])) || t[e] == '_' || t[e] == '.')) ++e;
+        m += ",{\"range\":";
+        range_json(m, at + 7, e, t);
+        m += R"(,"severity":1,"source":)";
+        json::quote(m, source);
+        m += R"(,"code":"reportMissingImports","message":"Import \")" + t.substr(at + 7, e - at - 7) + R"(\" could not be resolved"})";
+    }
     // (And a value left unused, as basedpyright says of a bare name.)
     for (size_t at = t.find("UNUSED"); at != std::string::npos; at = t.find("UNUSED", at + 6)) {
         m += ",{\"range\":";

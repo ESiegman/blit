@@ -59,6 +59,7 @@ struct App::ForwardUi {
     bool there_new = false;            // (mu) and it has not been taken in yet
     bool looked = false;               // (main thread) the first look taken in: what was listening then is not offered
     std::vector<u16> known;            // (main thread) the ports seen there so far
+    std::vector<std::pair<std::string, u16>> printed;  // (main thread) the ports a terminal there printed that were offered: machine, port
 };
 
 namespace {
@@ -406,6 +407,45 @@ void App::ports_seen(const std::string& host, std::vector<u16> ports, std::vecto
     std::erase_if(u.known, [&](u16 p) { return std::ranges::find(ports, p) == ports.end(); });  // (gone: offered again if it comes back)
     u.looked = true;
     if (u.tab && find_doc(u.tab)) ports_fill();
+}
+
+// Ports a terminal's programs on `host` printed that they listen on (a
+// notebook's token URL, "listening on port 8000"): each offered once on
+// the bottom line, with a button that reaches it and opens its address
+// here, unless it is reached already. The poller does not offer it again.
+void App::ports_printed(const std::string& host, std::vector<PrintedPort> ports) {
+    if (host.empty() || !cfg_.ports_detect) return;
+    if (!forwardui_) forwardui_ = std::make_shared<ForwardUi>();
+    ForwardUi& u = *forwardui_;
+    for (PrintedPort& p : ports) {
+        const std::pair<std::string, u16> key{host, p.port};
+        if (std::ranges::find(u.printed, key) != u.printed.end()) continue;
+        u.printed.push_back(key);
+        if (std::ranges::find(u.known, p.port) == u.known.end()) u.known.push_back(p.port);
+        bool reached = false;
+        for (const std::shared_ptr<Forward>& f : u.open) reached |= f->host() == host && f->target() == "localhost:" + std::to_string(p.port);
+        if (reached) continue;
+        const std::string what = p.url.empty() ? "Port " + std::to_string(p.port) : p.url;
+        notify_act(what + " was printed on " + host, 0, "Reach it", [this, host, port = p.port, url = p.url] { forward_browse(host, port, url); });
+    }
+}
+
+// A port on `host` reached here (a forward of its own, unless one reaches
+// it already), and its address opened in the browser here: `url` (as that
+// machine printed it) with the host and port made the forward's.
+void App::forward_browse(const std::string& host, u16 port, const std::string& url) {
+    auto reaching = [&]() -> std::shared_ptr<Forward> {
+        if (!forwardui_) return nullptr;
+        for (const std::shared_ptr<Forward>& f : forwardui_->open)
+            if (f->host() == host && f->target() == "localhost:" + std::to_string(port)) return f;
+        return nullptr;
+    };
+    std::shared_ptr<Forward> f = reaching();
+    if (!f) {
+        forward_open(host, std::to_string(port));
+        f = reaching();
+    }
+    if (f) open_url(url_reached(url, f->port()));
 }
 
 // The watcher, for the project's machine (started again when that changes;

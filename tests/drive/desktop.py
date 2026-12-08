@@ -14,7 +14,9 @@ themes, look.colour_blind and look.reduce_motion; blit --doctor and
 
 What needs a real desktop is not here: a real input method's preedit and
 candidate window (fcitx5, IBus), pkexec's own prompt, the desktop portal's
-file dialogs, GNOME's reduce-motion setting itself, a GPU whose driver fails.
+file dialogs (zenity's way, which SDL takes when there is no portal, is
+tried with a stand-in), GNOME's reduce-motion setting itself, a GPU whose
+driver fails.
 """
 
 import json
@@ -196,3 +198,32 @@ def test_doctor_and_software(t):
     r = subprocess.run([t.binary, "--software", "--doctor"], env=t.env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=120, cwd=t.dir)
     line = [l for l in r.stdout.splitlines() if l.startswith("drawing ")]
     t.check("--software: drawn with the CPU", line[-1:], ["drawing     with the CPU (lavapipe), as asked"])
+
+
+def test_the_systems_file_dialog(t):
+    # files.native_dialogs: Cmd+O asks in the system's dialog, through SDL;
+    # here its zenity way (SDL_FILE_DIALOG_DRIVER), with a stand-in zenity
+    # that answers with the file it is given. With none to be had, blit's
+    # own box asks, and says why.
+    t.init(INIT + "blit.opt.files.native_dialogs = true\n")
+    a = t.write("p/a.txt", "picked\n")
+    asked = t.path("asked")
+    path = t.path("bin") + os.pathsep + os.environ.get("PATH", "")
+    if sys.platform != "darwin":  # (zenity's way is the Unix desktops'; the Mac has only its own panel, never shown with no window)
+        unix_dialogs(t, a, asked, path)
+    before = open(asked).read() if os.path.exists(asked) else ""
+    out = t.once("frame;key:cmd+o;frame;finddump", t.path("p/b.txt"), env={"PATH": path})
+    t.check("no window and no driver named (a scripted run): blit's own box, no dialog", (out[-1].startswith("open [") if out else False, (open(asked).read() if os.path.exists(asked) else "") == before), (True, True))
+
+
+def unix_dialogs(t, a, asked, path):
+    """The zenity way, with the stand-in: the file it gives opened; with no
+    zenity, blit's own box, and why."""
+    t.write("bin/zenity", '#!/bin/sh\nif [ "$1" = "--version" ]; then echo 4.0.1; exit 0; fi\necho "$@" >> "%s"\nprintf "%%s\\n" "%s"\n' % (asked, a), 0o755)
+    out = t.once("frame;key:cmd+o;wait:1500;frame;tabsdump", t.path("p/b.txt"), env={"PATH": path, "SDL_FILE_DIALOG_DRIVER": "zenity"})
+    t.check("the system's dialog asked, and the file it gave opened", "a.txt" in (out[-1] if out else ""), True)
+    t.check("asked for a file", "--file-selection" in (open(asked).read() if os.path.exists(asked) else ""), True)
+    os.makedirs(t.path("nobin"), exist_ok=True)
+    out = t.once("frame;key:cmd+o;messagewait:file dialog;frame;finddump", t.path("p/b.txt"), env={"PATH": t.path("nobin") + os.pathsep + "/usr/bin:/bin", "SDL_FILE_DIALOG_DRIVER": "zenity"})
+    said = [l for l in out if "file dialog" in l]
+    t.check("none to be had: blit's own box, and why", (said[-1:] and said[-1].startswith("blit: The system's file dialog could not be shown") and said[-1].endswith(": blit's own instead"), out[-1].startswith("open [") if out else False), (True, True))

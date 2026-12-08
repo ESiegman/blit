@@ -272,6 +272,21 @@ bool App::tests_stale() {
     return !u.looking && (!u.looked || u.root != build_root());
 }
 
+// What a run asks before it runs: the tests (and the Python they were
+// found with) are the folder's worked in now. Found for another folder
+// (the file's own, before the project's was chosen: its Python the PATH's
+// python3, as nothing above it says otherwise), they are looked for again
+// there and the run waits for them, rather than running with that list
+// and that Python.
+bool App::tests_unready() {
+    const TestUi& u = *testui_;
+    if (!u.looked || u.looking) return true;
+    const std::string root = build_root();
+    if (root.empty() || u.root == root) return false;
+    if (std::getenv("BLIT_TRACE_TESTS")) std::fprintf(stderr, "trace: tests were found in %s by %s, the folder is %s now: looked for again\n", u.root.c_str(), u.python.c_str(), root.c_str());
+    return true;
+}
+
 // The folder's tests found again, on a thread: CTest's in every build
 // folder that has been configured, pytest's where there is Python to test.
 void App::test_find() {
@@ -500,6 +515,7 @@ void App::test_sync() {
     // first, its project chosen while they were being looked for. Looked
     // for again there; a run asked for meanwhile waits for those.)
     if (const std::string root = build_root(); !root.empty() && f->root != root) {
+        if (std::getenv("BLIT_TRACE_TESTS")) std::fprintf(stderr, "trace: tests found in %s by %s dropped: the folder is %s now\n", f->root.c_str(), f->python.c_str(), root.c_str());
         test_find();
         return;
     }
@@ -559,7 +575,7 @@ void App::test_run(const std::vector<size_t>& which, bool coverage) {
         return run_task(u.tests[which[0]].dir);
     if (which.empty() && u.looked && !u.looking && !u.tests.empty() && std::ranges::all_of(u.tests, [](const TestCase& t) { return t.runner == TestCase::kOutput; }))
         return run_task(u.tests[0].dir);  // (all of them a task's: that task, `make test`)
-    if (!u.looked || u.looking) {  // (found first; then it runs)
+    if (tests_unready()) {  // (found first, in the folder worked in now; then it runs)
         std::vector<std::string> ids;
         for (const size_t i : which)
             if (i < u.tests.size()) ids.push_back(u.tests[i].id);
@@ -1060,7 +1076,7 @@ void App::test_take(std::vector<std::string> texts) {
 // marked flaky if it passed the runs before.
 void App::test_until_fails(size_t times) {
     TestUi& u = *testui_;
-    if (!u.looked || u.looking) {
+    if (tests_unready()) {
         test_find();
         return notify("Looking for the tests\xE2\x80\xA6 (ask again once they are found)");
     }
@@ -1331,7 +1347,9 @@ const std::vector<std::pair<u32, int>>& App::test_defs(const Doc& d) {
     const bool py = python_path(path);
     // (Test files are small: a larger file is not looked through, nor any
     // once the project is known to have no tests.)
-    if ((!py && !cpp_path(path)) || d.ed.buf.size() > (256u << 10) || (u.looked && u.tests.empty())) return x.at;
+    // (A project with none found, found for the folder worked in: a file's
+    // own folder's, before the project's was chosen, is looked at again.)
+    if ((!py && !cpp_path(path)) || d.ed.buf.size() > (256u << 10) || (u.looked && u.tests.empty() && u.root == build_root())) return x.at;
     const std::string text = d.ed.buf.text(0, d.ed.buf.size());
     const std::string full = full_path(path);
     const std::vector<std::pair<u32, std::string>> defs = find_test_defs(text, py);
@@ -1417,7 +1435,7 @@ std::vector<size_t> App::test_at_cursor() {
 
 void App::test_run_here() {
     TestUi& u = *testui_;
-    if (!u.looked || u.looking) {  // (found first; then it runs)
+    if (tests_unready()) {  // (found first; then it runs)
         u.pending_here = true;
         test_find();
         return notify("Looking for the tests\xE2\x80\xA6");
@@ -1443,7 +1461,7 @@ void App::test_debug(size_t i) {
 
 void App::test_debug_here() {
     TestUi& u = *testui_;
-    if (!u.looked || u.looking) {  // (found first; then it is debugged)
+    if (tests_unready()) {  // (found first; then it is debugged)
         u.pending_debug = true;
         test_find();
         return notify("Looking for the tests\xE2\x80\xA6");

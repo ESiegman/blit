@@ -109,6 +109,41 @@ bool command_for(const std::string& file, const std::string& root, std::vector<s
     return true;
 }
 
+// A comparison's column's command: the file's own options that say what
+// its code is (-I, -D, -std, -O, -m, -f; from its database, else the plain
+// compiler's), the column's compiler in place of its own, the column's
+// options after them (so its -O3 is the one that counts), compiling the
+// copy of the file's text. Run in the database's folder (its -I are from
+// there), the file's own folder searched for its "" headers.
+bool column_command(const AsmTab& t, const std::string& root, std::vector<std::string>* argv, std::string* dir) {
+    std::vector<std::string> own, flags;
+    std::string at;
+    *dir = parent_of(t.path);
+    if (!t.of.empty() && !is_remote(t.of) && command_for(t.of, root, &own, &at)) {
+        *dir = at;
+        for (size_t i = 1; i < own.size(); ++i) {
+            const std::string& w = own[i];
+            if ((w == "-I" || w == "-isystem" || w == "-D") && i + 1 < own.size()) {
+                flags.push_back(w);
+                flags.push_back(own[++i]);
+            } else if (w.starts_with("-I") || w.starts_with("-D") || w.starts_with("-std=") || w.starts_with("-O") || w.starts_with("-m") || w.starts_with("-f")) {
+                flags.push_back(w);
+            }
+        }
+    }
+    const bool clang = t.cc.find("clang") != std::string::npos;
+    argv->assign({t.cc});
+    for (const std::string& f : flags)
+        if (!(clang && (f.starts_with("-fconcepts-diagnostics") || f == "-fno-fat-lto-objects"))) argv->push_back(f);
+    if (std::ranges::none_of(flags, [](const std::string& f) { return f.starts_with("-O"); })) argv->emplace_back("-O2");
+    if (!t.of.empty()) argv->push_back("-iquote"), argv->push_back(parent_of(t.of));
+    argv->insert(argv->end(), t.extra.begin(), t.extra.end());
+    for (const char* w : {"-S", "-g", "-o", "-", "-fno-asynchronous-unwind-tables", "-w"}) argv->emplace_back(w);
+    if (!clang) argv->emplace_back("-fno-dwarf2-cfi-asm");
+    argv->push_back(t.path);
+    return true;
+}
+
 // The compile_commands.json clangd would find for a file (as command_for
 // looks), and its text; empty: none has it.
 std::string database_for(const std::string& file, const std::string& root, std::string* text) {
@@ -142,10 +177,6 @@ std::string compile_database_path(const std::string& file, const std::string& ro
     return seen;
 }
 
-// The command that makes a file's assembly (to standard output), as the
-// assembly tab has it: from its database, else the plain compiler's (appcxxtools.cpp).
-bool asm_argv_for(const std::string& file, const std::string& root, std::vector<std::string>* argv, std::string* dir) { return command_for(file, root, argv, dir); }
-
 // The front file's assembly, in a tab in a split to its right (or that tab
 // brought to the front, if there is one); from the assembly, back to its file.
 void App::asm_open(bool preprocessed) {
@@ -165,7 +196,7 @@ void App::asm_open(bool preprocessed) {
     const std::string path = full_path(src.ed.path);
     for (const std::unique_ptr<Pane>& p : panes_)
         for (size_t i = 0; i < p->docs.size(); ++i)
-            if (p->docs[i]->asmv && p->docs[i]->asmv->source == src.id && p->docs[i]->asmv->kind == kind) {
+            if (p->docs[i]->asmv && p->docs[i]->asmv->source == src.id && p->docs[i]->asmv->kind == kind && p->docs[i]->asmv->cc.empty()) {
                 Pane* const editing = pane_;
                 pane_ = p.get();
                 tab_show(i);
@@ -204,6 +235,19 @@ void App::asm_ask(Doc& d) {
     if (d.ed.buf.size() == 0)  // (its tab empty until the compiler is done: said what it waits for)
         notify("Compiling " + t.path.substr(t.path.find_last_of('/') + 1) + (t.kind == AsmKind::kAssembly ? " for its assembly\xE2\x80\xA6" : "\xE2\x80\xA6"));
     const u64 id = d.id;
+    if (!t.cc.empty()) {  // (a comparison's column: the file's text as it is now, by its compiler)
+        std::string err;
+        const Doc* src = find_doc(t.source);
+        if (!src || !fs_write(t.path, src->ed.buf.text(0, src->ed.buf.size()), &err)) {
+            t.asking = false;
+            debug_tab_fill(d, src ? "Cannot write " + t.path + ": " + err : std::string("Its file is no longer open."), {0}, {4}, 0, 0);
+            return;
+        }
+        std::vector<std::string> argv;
+        std::string dir;
+        const bool ok = column_command(t, build_root(), &argv, &dir);
+        return asm_run(d, ok, std::move(argv), std::move(dir));
+    }
     std::string host, there;
     if (split_remote(t.path, &host, &there)) {
         // Another machine's: its compile_commands.json read there, on a worker (the main thread waits on no machine).
@@ -261,6 +305,10 @@ void App::asm_run(Doc& d, bool found, std::vector<std::string> argv, std::string
         }
         const std::string head = t.kind == AsmKind::kPreprocessed ? "Preprocessed: " : "Assembly: ";
         if (!t.gpu && !t.path.ends_with(".hip")) d.title = head + file + (whose.empty() ? std::string() : " (" + whose + ")");
+        if (!t.cc.empty()) {  // (a comparison's column: its compiler and its options)
+            d.title = t.cc;
+            for (const std::string& w : t.extra) d.title += " " + w;
+        }
     }
     t.gpu = t.kind == AsmKind::kAssembly && hip_command(argv, far ? there : t.path);  // (a HIP file preprocessed: as C++ is)
     if (t.gpu) {
@@ -362,37 +410,44 @@ void App::asm_saved(const std::string& path) {
     const std::string full = full_path(path);
     for (const std::unique_ptr<Pane>& p : panes_)
         for (const std::shared_ptr<Doc>& d : p->docs)
-            if (d->asmv && d->asmv->path == full) asm_ask(*d);
+            if (d->asmv && (d->asmv->path == full || d->asmv->of == full)) asm_ask(*d);
 }
 
-// The lines that go with the cursor's: in an assembly tab on show, those of
-// its file's cursor line (when the file is the front tab); in the file,
-// the line of the assembly's cursor line (when the assembly is). The first
-// of them brought into view when the cursor goes to another line.
+// The lines that go with the cursor's: in each assembly tab on show, those
+// of its file's cursor line (when the file is the front tab); with an
+// assembly tab in front, the line of its cursor line in the file and those
+// of that line in the file's other assembly tabs (a comparison's columns,
+// each compiler's code for that line). The first of them brought into view
+// when the cursor goes to another line.
 void App::asm_marks(FrameDesc& fd) {
     if (!pane_ || !pane_->doc || focus_view_ >= fd.view_count) return;
     Doc& front = *pane_->doc;
     const u64 cur = front.ed.buf.line_of(front.ed.cursor());
-    Doc* tab = nullptr;  // the assembly tab, and the line it is about (from 1)
+    u64 source = 0;  // the file, and its line (from 1) the marks are of
     u32 line = 0;
     if (front.asmv) {
-        tab = &front;
+        source = front.asmv->source;
         if (cur < front.asmv->line.size()) line = front.asmv->line[cur];
-    } else if (!front.ed.path.empty()) {
-        for (const std::unique_ptr<Pane>& p : panes_)
-            if (p->doc && p->doc->asmv && p->doc->asmv->source == front.id) tab = p->doc;
+    } else {
+        source = front.id;
         line = static_cast<u32>(cur + 1);
     }
-    if (!tab) return;
-    const AsmTab& t = *tab->asmv;
-    const std::array<u64, 4> seen{front.id, cur, tab->ed.revision(), t.line.size()};
+    std::vector<Doc*> tabs;  // (the file's assembly tabs on show)
+    u64 revs = 0;
+    for (const std::unique_ptr<Pane>& p : panes_)
+        if (p->doc && p->doc->asmv && source && p->doc->asmv->source == source && std::ranges::find(tabs, p->doc) == tabs.end()) {
+            tabs.push_back(p->doc);
+            revs = revs * 1000003 + p->doc->ed.revision() * 31 + p->doc->asmv->line.size();
+        }
+    if (tabs.empty()) return;
+    const std::array<u64, 4> seen{front.id, cur, revs, tabs.size()};
     const bool moved = seen != asm_seen_;
     // (Seen once both are in view: a tab just made and filled is not drawn
     // in a split yet on the frame its text comes, and would not be brought
     // to the cursor's lines when it is.)
     bool both = false;
     for (u32 vi = 0; vi < fd.view_count && vi < kMaxViews; ++vi)
-        if (const Doc* d = find_doc(fd.views[vi].grid.doc); d == tab && vi != focus_view_) both = true;
+        if (const Doc* d = find_doc(fd.views[vi].grid.doc); d && std::ranges::find(tabs, d) != tabs.end() && vi != focus_view_) both = true;
     if (both || front.asmv) asm_seen_ = seen;
     for (u32 vi = 0; vi < fd.view_count && vi < kMaxViews; ++vi) {
         GridSpec& g = fd.views[vi].grid;
@@ -401,13 +456,14 @@ void App::asm_marks(FrameDesc& fd) {
         std::vector<GridDeco>& out = asm_decos_[vi];
         out.assign(g.decos.begin(), g.decos.end());
         u64 first = ~0ull;
-        if (d == tab) {
+        if (std::ranges::find(tabs, d) != tabs.end()) {
+            const AsmTab& t = *d->asmv;
             for (size_t k = 0; k < t.line.size() && k < d->ed.buf.line_count(); ++k)
                 if (t.line[k] == line) {
                     if (first == ~0ull) first = k;
                     if (k >= g.top_line && k < g.bottom()) out.push_back({k, 0, std::max<u32>(1, d->ed.col_between(d->ed.buf.line_start(k), d->ed.line_end(k))), kDecoMatch});
                 }
-        } else if (d->id == t.source && front.asmv) {
+        } else if (d->id == source && front.asmv) {
             const u64 k = line - 1;
             if (k < d->ed.buf.line_count()) {
                 first = k;
@@ -418,7 +474,7 @@ void App::asm_marks(FrameDesc& fd) {
         }
         g.decos = out;
         fd.views[vi].match_radius = look().sel;
-        // (Brought into view in the other split, a third of the way down.)
+        // (Brought into view in the other splits, a third of the way down.)
         if (!moved || first == ~0ull || vi == focus_view_ || (first >= g.top_line && first < g.bottom())) continue;
         for (const std::unique_ptr<Pane>& p : panes_) {
             if (p->doc != d || p.get() == pane_) continue;
@@ -440,6 +496,21 @@ void App::asm_marks(FrameDesc& fd) {
 // as "file line: assembly lines (from 1)", or (none made) what the tab says;
 // grep:TEXT, the tab's first line with TEXT in it.
 std::string App::asm_dump(const std::string& arg) {
+    if (arg == "columns") {  // (a comparison's: each column's title, and its lines of the file's cursor line; "asking" while one is made)
+        std::string out;
+        for (const std::unique_ptr<Pane>& p : panes_)
+            for (const std::shared_ptr<Doc>& d : p->docs) {
+                if (!d->asmv || d->asmv->cc.empty()) continue;
+                const AsmTab& t = *d->asmv;
+                if (t.asking) return "asking";
+                const Doc* src = find_doc(t.source);
+                const u32 line = src ? static_cast<u32>(src->ed.buf.line_of(src->ed.cursor()) + 1) : 0;
+                u32 n = 0;
+                for (const u32 l : t.line) n += l == line;
+                out += (out.empty() ? "" : " | ") + d->title + ": " + (t.line.empty() ? d->ed.buf.text(0, d->ed.line_end(0)) : std::to_string(n) + (n == 1 ? " line" : " lines"));
+            }
+        return out.empty() ? "no columns" : out;
+    }
     for (const std::unique_ptr<Pane>& p : panes_)
         for (const std::shared_ptr<Doc>& d : p->docs) {
             if (!d->asmv) continue;
@@ -501,10 +572,14 @@ void App::asm_mangled() {
 Doc* App::asm_tab_of(Doc* d) {
     if (!d) return nullptr;
     if (d->asmv) return d;
+    Doc* column = nullptr;  // (a comparison's, where the file has no assembly tab of its own)
     for (const std::unique_ptr<Pane>& p : panes_)
         for (const std::shared_ptr<Doc>& x : p->docs)
-            if (x->asmv && x->asmv->source == d->id) return x.get();
-    return nullptr;
+            if (x->asmv && x->asmv->source == d->id) {
+                if (x->asmv->cc.empty()) return x.get();
+                if (!column) column = x.get();
+            }
+    return column;
 }
 
 // Clang's static analyzer (or GCC's, the database's compiler being GCC)

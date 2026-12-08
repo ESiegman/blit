@@ -142,6 +142,55 @@ def test_hdf5(t):
             " ;; f.h5 2 rows 3 cols ',' | cursor 1,1 | cols 0# 1# 2# | rows 1:6,7,8 2:9,10,11")
 
 
+MAT73 = r"""import sys
+import h5py, numpy as np
+p = sys.argv[1]
+f = h5py.File(p, "w", userblock_size=512)
+A = np.array([[1, 2, 3], [4, 5, 6]], dtype=float)  # MATLAB 2x3
+d = f.create_dataset("A", data=A.T); d.attrs["MATLAB_class"] = np.bytes_("double")
+d = f.create_dataset("s", data=np.array([[ord(c) for c in "hello"]], dtype=np.uint16).T); d.attrs["MATLAB_class"] = np.bytes_("char")
+d = f.create_dataset("v", data=np.array([[1.5, 2.5, 3.5, 4.5]]).T); d.attrs["MATLAB_class"] = np.bytes_("double")
+d = f.create_dataset("L", data=np.array([[1, 0]], dtype=np.uint8).T); d.attrs["MATLAB_class"] = np.bytes_("logical")
+r = f.create_group("#refs#")
+a_ = r.create_dataset("a", data=np.array([[ord(c) for c in "hi"]], dtype=np.uint16).T); a_.attrs["MATLAB_class"] = np.bytes_("char")
+b_ = r.create_dataset("b", data=np.array([[5.0]])); b_.attrs["MATLAB_class"] = np.bytes_("double")
+c = f.create_dataset("c", (2, 1), dtype=h5py.ref_dtype); c[0, 0] = a_.ref; c[1, 0] = b_.ref; c.attrs["MATLAB_class"] = np.bytes_("cell")
+d = f.create_dataset("str", data=np.array([[0xDD000000, 2, 1, 3, 1, 1]], dtype=np.uint32).T); d.attrs["MATLAB_class"] = np.bytes_("string"); d.attrs["MATLAB_object_decode"] = np.int32(3)
+f.create_group("#subsystem#")
+d = f.create_dataset("E", data=np.array([0, 3], dtype=np.uint64)); d.attrs["MATLAB_class"] = np.bytes_("double"); d.attrs["MATLAB_empty"] = np.uint8(1)
+d = f.create_dataset("P", data=np.arange(24, dtype=float).reshape(4, 3, 2)); d.attrs["MATLAB_class"] = np.bytes_("double")  # MATLAB 2x3x4
+g = f.create_group("st"); g.attrs["MATLAB_class"] = np.bytes_("struct")
+d = g.create_dataset("x", data=np.array([[7.0]])); d.attrs["MATLAB_class"] = np.bytes_("double")
+f.close()
+with open(p, "r+b") as h:
+    h.write(b"MATLAB 7.3 MAT-file, Platform: GLNXA64, Created on: Mon Dec  7 12:00:00 2026 HDF5 schema 1.00 .".ljust(116) + b"\0" * 8 + b"\x00\x02IM")
+"""
+
+
+def test_mat_73(t):
+    # A MAT-file of MATLAB 7.3 (HDF5): its variables listed as MATLAB has
+    # them (sizes not reversed, #refs# and #subsystem# left out), a matrix
+    # the right way round, text as text, a row vector as a column, a cell's
+    # items through their references, and a string array (MCOS) said for
+    # what it is.
+    t.init(INIT)
+    if not has_module("h5py"):
+        t.skip("h5py not installed on " + t.machine)
+    p = t.path("t.mat")
+    subprocess.run([shutil.which("python3"), t.write("make.py", MAT73), p], check=True)
+    got = run(t, "tablewait;frame;tabledump", p)
+    t.check("listed as MATLAB has them", ("1:/A,dataset,2x3,double," in got, "/P,dataset,2x3x4,double" in got, "/str,MATLAB object: string,1x3,string" in got, "#refs#" in got, "#subsystem#" in got), (True, True, True, False, False))
+    row = lambda name: "key:j;" * ["/A", "/E", "/L", "/P", "/c", "/s", "/st", "/st/x", "/str", "/v"].index(name) + "key:Return;tablewait;frame;tabledump"
+    t.check("a matrix the right way round", run(t, "tablewait;" + row("/A"), p).split(" | rows ")[-1], "1:1.0,2.0,3.0 2:4.0,5.0,6.0")
+    t.check("its pages: (:,:,1)", run(t, "tablewait;" + row("/P"), p).split(" | rows ")[-1], "1:0.0,2.0,4.0 2:1.0,3.0,5.0")
+    t.check("text", run(t, "tablewait;" + row("/s"), p).split(" | rows ")[-1], "1:hello")
+    t.check("a row vector as a column", run(t, "tablewait;" + row("/v"), p).split(" | rows ")[-1], "1:1.5 2:2.5 3:3.5 4:4.5")
+    t.check("a cell's items", run(t, "tablewait;" + row("/c"), p).split(" | rows ")[-1], "1:hi 2:5.0")
+    t.check("logical", run(t, "tablewait;" + row("/L"), p).split(" | rows ")[-1], "1:true 2:false")
+    got = run(t, "tablewait;" + row("/str"), p)
+    t.check("a string array: its class and size, and why not its values", got.split(" | rows ")[-1].startswith("1:string,1x3,its class and size: its values are in the file's MATLAB-only part"), True)
+
+
 def make_db(path):
     import sqlite3
     db = sqlite3.connect(path)

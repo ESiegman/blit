@@ -19,6 +19,11 @@ struct AsmTab {
     std::vector<std::string> extra;  // the compiler's options asked for besides its own
     std::string from;                // the build folder whose database gave its command (none: the plain compiler's)
     bool mangled = false;    // (names as the compiler wrote them)
+    // A column of a comparison of compilers ("Compare compilers' assembly…",
+    // appcxxtools.cpp): the compiler put in place of the file's own, and the
+    // file it is of (`path` a copy of its text as it is, unsaved or not,
+    // written again each time it is made). Its options are `extra`.
+    std::string cc, of;
     // The GPU's code (an ISA tab): the architecture it is for, those the
     // file's command names, and each kernel's registers and memory.
     bool gpu = false;

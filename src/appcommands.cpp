@@ -520,6 +520,7 @@ void App::commands_create() {
     own("Open the file as hex", {}, [this] { hex_open({}); });
     own("Go to an offset in the hex view\xE2\x80\xA6", {}, [this] { hex_goto(); });
     own("Lay a C struct over the bytes\xE2\x80\xA6", {}, [this] { hex_struct({}); });
+    own("Take the struct off the bytes", {}, [this] { hex_unlay(); });
     own("Change the encoding\xE2\x80\xA6", {}, [this] { encoding_pick(); });
     own("Change the line endings\xE2\x80\xA6", {}, [this] { status_pick(1); });
     own("New scratch tab", {}, [this] { tab_new(); });
@@ -537,7 +538,9 @@ void App::commands_create() {
     own("Inspect an ELF file", {}, [this] { elf_inspect(); });
     own("Compare two builds' sizes\xE2\x80\xA6", {}, [this] { elf_compare(); });
     own("Find the library that defines the undefined symbol", {}, [this] { link_symbol_find(); });
-    own("Compare two compilers' assembly\xE2\x80\xA6", {}, [this] { compilers_compare(); });
+    own("Compare compilers' assembly\xE2\x80\xA6", {}, [this] { compilers_compare(); });
+    own("Add a compiler to the comparison\xE2\x80\xA6", {}, [this] { compilers_add(); });
+    own("Remove the compiler from the comparison", {}, [this] { compilers_remove(); });
     own("Merge the build's and the language servers' problems, or keep them apart", {}, [this] { problems_merge_toggle(); });
     own("Show this file's compile command", {}, [this] { compile_command_show(); });
     own("Choose the header's context\xE2\x80\xA6", {}, [this] { header_context_pick(); });
@@ -625,6 +628,9 @@ void App::commands_create() {
     own("Show the port's frames", {}, [this] { serial_frames_show(); });
     own("Send a macro to the port\xE2\x80\xA6", {}, [this] { serial_macro_pick(); });
     own("Count cycles between stops (DWT), or stop counting", {}, [this] { cycles_start(); });
+    own("Measure cycles over the selected lines (DWT)", {}, [this] { cycles_measure(0); });
+    own("Measure cycles from this line (DWT)", {}, [this] { cycles_measure(1); });
+    own("Measure cycles to this line (DWT)", {}, [this] { cycles_measure(2); });
     own("Check the DMA buffers, caches and MPU (STM32H7)", {}, [this] { dma_check(); });
     own("Show the clock tree", {}, [this] { clock_tree_show(); });
     own("Show the GPIO pins", {}, [this] { gpio_show(); });

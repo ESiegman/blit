@@ -832,6 +832,7 @@ struct Debugger::State : DebugSession {
         std::string hits;  // and only at this hit (a number: the Nth time it is reached)
         std::string log;   // a logpoint: this said (its {expressions} filled in) where it would stop, and no stop
         bool off = false;  // disabled: kept (and drawn so), not given to the debugger
+        bool temp = false;  // blit's own, for a measurement (the DWT's cycles between two lines): taken away after, never kept with the folder's session
         // What the debugger has said of it, while a session has it: whether
         // it is verified (there is code there it can stop at; not yet, in a
         // library not loaded, or never, on a line with none), and if not why;
@@ -1267,6 +1268,65 @@ void Debugger::debug_toggle_break(i64 at) {
     debug_send_breaks(path);
     ++gen_;
     host_.redraw();
+}
+
+// A breakpoint of blit's own on a line (from 0) of the file in front, for a
+// measurement; false when the line has one already (the user's, left as it
+// is) or the front is not a file.
+bool Debugger::debug_temp_break(u32 line) {
+    State& u = *s_;
+    const Front d = host_.front();
+    if (!d.ed || d.ed->path.empty() || !d.file) return false;
+    const std::string path = full_path(d.ed->path);
+    State::Lines& lines = u.breaks[path];
+    if (lines.contains(line)) return false;
+    State::Break b;
+    b.temp = true;
+    lines.emplace(line, std::move(b));
+    u.follow(this, d.doc, *d.ed);
+    debug_send_breaks(path);
+    ++gen_;
+    host_.redraw();
+    return true;
+}
+
+// blit's own breakpoints taken away, in every file.
+void Debugger::debug_temp_clear() {
+    State& u = *s_;
+    std::vector<std::string> changed;
+    for (auto it = u.breaks.begin(); it != u.breaks.end();) {
+        if (std::erase_if(it->second, [](const auto& kv) { return kv.second.temp; })) changed.push_back(it->first);
+        if (it->second.empty()) {
+            const std::string path = it->first;
+            it = u.breaks.erase(it);
+            u.unfollow(host_, path);
+        } else {
+            ++it;
+        }
+    }
+    for (const std::string& path : changed) debug_send_breaks(path);
+    if (changed.empty()) return;
+    ++gen_;
+    host_.redraw();
+}
+
+// The lines (from 0) of a file's breakpoints of blit's own, where they are
+// now (moved with the text, or by the debugger to a line with code).
+std::vector<u32> Debugger::debug_temp_lines(const std::string& path) const {
+    std::vector<u32> out;
+    if (!s_) return out;
+    if (auto it = s_->breaks.find(path); it != s_->breaks.end())
+        for (const auto& [l, b] : it->second)
+            if (b.temp) out.push_back(l);
+    return out;
+}
+
+// Where it stopped: the top frame's file and line (from 1).
+bool Debugger::debug_stop_place(std::string* path, u32* line) const {
+    if (!s_ || s_->state != State::kStopped || s_->frames.empty() || s_->frames[0].path.empty()) return false;
+    *path = full_path(s_->frames[0].path);
+    *line = s_->frames[0].line;
+    return true;
 }
 
 // Shift+F9: a breakpoint's condition and hit count, asked for in turn (each
@@ -1793,7 +1853,7 @@ std::string Debugger::debug_session_text() const {
     for (const auto& [path, lines] : u.breaks) {
         if (path.find('\n') != std::string::npos) continue;
         for (const auto& [l, b] : lines)
-            out += (b.off ? "breakoff\t" : "break\t") + std::to_string(l) + "\t" + session_field(b.cond) + "\t" + session_field(b.hits) + "\t" + session_field(b.log) + "\t" + path + "\n";
+            if (!b.temp) out += (b.off ? "breakoff\t" : "break\t") + std::to_string(l) + "\t" + session_field(b.cond) + "\t" + session_field(b.hits) + "\t" + session_field(b.log) + "\t" + path + "\n";
     }
     for (const std::string& f : u.functions) out += "function\t" + session_field(f) + "\n";
     for (const State::Watch& w : u.watches) out += "watch\t" + session_field(w.expr) + "\n";
@@ -1974,6 +2034,7 @@ bool Debugger::debug_open(const std::string& near, const std::string& dir, bool 
 // A pytest test debugged (`id` as pytest names it, from the project's folder
 // `root`): debugpy runs pytest on it there, with the project's Python,
 // stopping at the first failure; once debugpy is there for that Python.
+// python.pytest_args go after blit's own words, as in the Tests tab's runs.
 void Debugger::debug_pytest(const std::string& root, const std::string& id) {
     if (!host_.py_debug_ready(root, [this, root, id] { debug_pytest(root, id); })) return;
     State& u = *s_;
@@ -1983,7 +2044,9 @@ void Debugger::debug_pytest(const std::string& root, const std::string& id) {
     // (The program's Python said too, but for uv's, which is whatever `uv run` runs: the adapter's.)
     const std::string python_exe = host_.python_exe(root);
     const bool exe = !python_exe.empty();
-    debug_begin("launch", "{\"module\":\"pytest\",\"args\":[" + quoted(id) + ",\"-x\",\"-q\"],\"cwd\":" + quoted(u.there(root)) +
+    std::string args = quoted(id) + ",\"-x\",\"-q\"";
+    for (const std::string& a : host_.pytest_args()) args += "," + quoted(a);
+    debug_begin("launch", "{\"module\":\"pytest\",\"args\":[" + args + "],\"cwd\":" + quoted(u.there(root)) +
                               (exe ? ",\"python\":" + quoted(python_exe) : std::string()) +
                               ",\"type\":\"python\",\"request\":\"launch\",\"console\":\"internalConsole\",\"justMyCode\":true}");
 }

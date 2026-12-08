@@ -216,6 +216,19 @@ def test_assertions_over_the_waves(t):
     t.check("t: its first failure", got[-2].split(",")[1], " cursor 50 ns")
     got = run(t, "wavewait;command:Open a simulation log…;frame;text:run.log;key:return;frame;key:a;frame;key:cmd+1;frame;wavedump", t.path("p/w.vcd"))
     t.check("over the waves", "assertions failed a_q@50 ns a_q@100 ns" in J(got), True)
+    # Their row under the ruler: a mark each, a click going to the nearest, ]a and [a.
+    shown = "wavewait;command:Open a simulation log…;frame;text:run.log;key:return;frame;key:a;frame;key:cmd+1;frame;wavewait"
+    got = run(t, shown + ";wavedump:fails", t.path("p/w.vcd"))
+    row = next(l for l in got if l.startswith("fails:"))
+    t.check("a row of their own, a mark for each", re.sub(r" x \d+", " x X", re.sub(r"y \d+", "y Y", row)), "fails: row at y Y | a_q@50 ns x X | a_q@100 ns x X")
+    y = int(re.search(r"y (\d+)", row).group(1))
+    x = int(row.rsplit(" x ", 1)[1])
+    got = run(t, shown + ";click:%d,%d;release;frame;wavedump" % (x // 2 + 3, y // 2), t.path("p/w.vcd"))
+    t.check("a click on the row: the cursor to the failure nearest it, named", [l for l in got if "Assertion failed: a_q" in l] + [next(l for l in got if l.startswith("w.vcd:")).split(",")[1]], ["blit: Assertion failed: a_q at 100 ns", " cursor 100 ns"])
+    x0 = int(row.split(" x ")[1].split(" ")[0])
+    got = run(t, shown + ";click:%d,%d;release;frame;key:];key:a;frame;key:];key:a;frame;key:[;key:a;frame;key:[;key:a;frame;wavedump" % (x0 // 2, y // 2), t.path("p/w.vcd"))
+    t.check("]a and [a (from the first failure): the next and the previous", [l for l in got if "ssertion" in l and l.startswith("blit:")] + [next(l for l in got if l.startswith("w.vcd:")).split(",")[1]],
+            ["blit: Assertion failed: a_q at 50 ns", "blit: Assertion failed: a_q at 100 ns", "blit: No failed assertion after the cursor", "blit: Assertion failed: a_q at 50 ns", "blit: No failed assertion before the cursor", " cursor 50 ns"])
 
 
 COV_SV = """class cov_c;

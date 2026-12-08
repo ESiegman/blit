@@ -290,7 +290,11 @@ true`, Open a file, Open a folder and Save as use the desktop's dialogs
 (through the XDG desktop portal, or zenity) instead of blit's box. blit's
 box completes paths as they are typed (Tab completes the folder or name,
 `~/` starts at home) and is what is used when the portal is not there or
-the file is on another machine.
+the file is on another machine. When neither the portal nor zenity can
+show one, blit says why on the bottom line and asks in its own box.
+SDL chooses the way (the portal, else zenity); `SDL_FILE_DIALOG_DRIVER=zenity`
+(or `portal`) in the environment makes it use that one. A run with no
+window (`blit --script`) shows none unless that variable is set.
 
 **When the GPU cannot be used.** blit draws with Vulkan. Where there is no
 Vulkan driver for the GPU (a virtual machine, a remote desktop, an old
@@ -2742,7 +2746,13 @@ in place of the function, for some languages only.
 the bottom right with where it happened, and the traceback is in
 `:messages`. A script that runs longer than `script.timeout_ms` (3 s) in
 one go is stopped, and the message names the plugin it was ("stopped: the
-plugin demo ran for longer than script.timeout_ms"). A script that took
+plugin demo ran for longer than script.timeout_ms"). That holds for a
+command it waits for too: `blit.system` without a callback, and Lua's own
+`os.execute` and `io.popen`, which blit runs the same way (the command
+stopped at that limit, an error saying so; `io.popen`'s handle has the
+command's whole output, and one opened with `"w"` runs it when it is
+closed, with what was written as its input). `io.read` reads nothing:
+blit's own input is not a script's. A script that took
 long enough to hold up typing (`diag.slow_ms`) is in "Show blit's own
 state". A mapping that types itself is stopped 20 deep. Things
 `init.lua` asks for that need the window (`blit.open`, `blit.cmd`) happen
@@ -4144,6 +4154,12 @@ machine is connected blit looks every five seconds (on a thread) at the
 ports listening there, and one that starts listening after it first
 looked (a dev server, Jupyter, TensorBoard just started) is said with a
 **Reach it** button: *Port 8888 (jupyter) is listening on box*.
+What a terminal or a run there prints is read for addresses too: a local
+one (`http://localhost:PORT`, `127.0.0.1`, `0.0.0.0:PORT`, a notebook's
+URL with its token) or *listening on port N* is said at once, before the
+next look, with the same button, which reaches the port and opens the
+address in the browser here, its token kept:
+*http://0.0.0.0:8888/lab?token=… was printed on box*.
 `blit.opt.remote.ports_detect = false` stops the looking.
 
 The box lists, as you type, what you have typed (when it is a port), the
@@ -4869,7 +4885,10 @@ is guessed.
   gone to last printed, else the last command that printed, ready for Cmd+C.
 - A link a program writes (OSC 8: `ls --hyperlink`, `gcc`'s diagnostics,
   `delta`) opens with Cmd+click: a `file://` link in the editor (on the
-  terminal's machine), anything else in the browser.
+  terminal's machine), anything else in the browser. So does a web
+  address printed as plain text (`http://127.0.0.1:8000/`); on another
+  machine, a local one (`localhost`, `127.0.0.1`, `0.0.0.0`) is reached
+  from here first and opened at the port here that reaches it.
 - A program can set the clipboard (OSC 52, as tmux, vim and ssh sessions
   do): what it sets is pasted next. It cannot read it, and what it sets is
   at most 1 MB.
@@ -5030,7 +5049,12 @@ These are in the `\` leader's **y** (python) group and the command palette:
   install` into its Python; the name is the distribution's where it is not
   the module's (`cv2` is `opencv-python`, `yaml` is `PyYAML`, `sklearn` is
   `scikit-learn`, `PIL` is `pillow`). It runs as a task in the Build tab,
-  and the project's Python is looked for again after it.
+  and the project's Python is looked for again after it. It is offered as
+  a fix too: on a line whose import the language server could not resolve
+  (pyright's and basedpyright's `reportMissingImports`, pylint's
+  `import-error` through pylsp, mypy's `import-not-found`), the line has
+  the fix mark in the gutter and Option+Enter's actions start with "Add
+  the import's package to the project (yaml)".
 - **Build the Python package** (`\` y b) runs `uv build` for a uv project,
   else `python -m build`, as a task; when it has built a wheel, **Show what
   is in the wheel** (`\` y w, also for any `.whl` or `.tar.gz` chosen)
@@ -5939,11 +5963,21 @@ builds' sizes…" (`\CI`) asks for two ELF files (the older first) and
 lists each allocated section and each symbol whose size changed, the
 largest change first; the notice says the change in all.
 
-"Compare two compilers' assembly…" (`\Cx`) asks for two compilers from
+"Compare compilers' assembly…" (`\Cx`) asks for two compilers from
 those on the PATH (`g++`, `clang++`, `gcc-14`, ...) and shows the
 assembly each makes of the text in front (saved or not, a scratch buffer
 too), side by side in splits to its right, with the file's own `-I`, `-D`,
-`-std`, `-O` and `-f` flags (`-O2` without one).
+`-std`, `-O`, `-m` and `-f` flags (`-O2` without one). "Add a compiler to
+the comparison…" (`\CX`) adds a column: a compiler, then options of its
+own after the file's (`-O3 -march=native`); the same compiler again with
+other options compares those (`g++ -O0` beside `g++ -O3`). "Change the
+compiler's options for the assembly…" in a column changes its options,
+and "Remove the compiler from the comparison" (`\CR`) takes the column in
+front out (with the file in front, one chosen). Each column is an
+assembly tab of the file, as "Show the assembly" makes: made again when
+the file is saved, and linked to it line by line; the cursor on a line of
+one column marks the file's line and that line's code in every other
+column.
 
 ### CMake's cache, variables and targets
 
@@ -7487,6 +7521,19 @@ again. The clock is the board's `swo.cpu_hz`, else the firmware's
 `SystemCoreClock` read at the first stop. The counter runs through
 interrupts and is 32 bits (10.7 s at 400 MHz); an M0 or M0+ has none.
 
+**Measure cycles over the selected lines (DWT)** (`\hY`) does the same
+between two lines without placing breakpoints by hand: it puts
+breakpoints of its own (hollow until the debugger takes them, and never
+saved with the folder's session) on the first and the last line selected.
+At the stop on the first it starts the counter and goes on by itself; at
+the stop on the second it says the count after that line, *from line 12:
+4210 cycles, 10.5 µs at 400 MHz*, and takes its breakpoints away. A line
+that already had a breakpoint keeps it. **Measure cycles from this line**
+(`\hA`) and **Measure cycles to this line** (`\hE`) choose the two
+lines one at a time, from the cursor, for lines too far apart to select.
+If the session is already stopped on the first line, counting starts at
+once. Ending the session takes the breakpoints away too.
+
 **Show the GPIO pins** (`\hg`) opens a **GPIO** tab that reads each
 port's registers at every stop (MODER, OTYPER, OSPEEDR, PUPDR, IDR, ODR,
 AFRL, AFRH) and lists each pin: its mode (input, output, analog, an
@@ -8344,7 +8391,9 @@ own mark. "Test on each save" (again: no longer) runs them again
 whenever a file in the project is saved: those that failed in the last
 run, else all that it ran. `blit.opt.python.pytest_args` adds words of
 your own to each pytest run (`"-x --tb=short"`, `"-k 'not slow'"`, `"-p
-xdist -n 4"`), after blit's and before the tests' ids.
+xdist -n 4"`), after blit's and before the tests' ids; a test debugged
+(**d** in the tab, "Debug the test at the cursor") gets them too, after
+blit's `-x -q`.
 
 **A failure as a diff.** **v** on a failed test, or "Show the test's
 failure" (`\` r F: the failed test at the cursor, else the one chosen,
@@ -9674,12 +9723,19 @@ up, the cursor where it was, and the bottom row says where the table is
 (`s.data{2}`). All that tables have works in each. MATLAB 4's files
 (`save -v4`: matrices, text and sparse matrices) are read the same way. A
 v7.3 file is an HDF5 file, and opens as one does ([Arrays and data files](#arrays-and-data-files), through
-Python's h5py): its variables as datasets, each matrix with its rows and
-columns the other way round (HDF5 keeps MATLAB's columns as its rows), a
-struct as a group. MATLAB's newer objects (`string`, `table`, `datetime`:
-kept in a part of the file only MATLAB reads) are listed, not opened;
-opened from the command window's workspace instead, MATLAB gives them as
-plain values. Another machine's is fetched whole first, up to 64 MB.
+Python's h5py), read as MATLAB has it: its variables listed with their
+MATLAB class and size (`2x3`, not HDF5's reversed shape; MATLAB's own
+`#refs#` and `#subsystem#` left out), each matrix the right way round, its
+pages one at a time (`]` and `[`), text as rows of text, a logical as
+`true` and `false`, a row vector as a column, a cell array's items read
+through their references (text as text, a number as itself, anything
+larger as `<3x3 double>`), and a struct as a group. MATLAB's newer objects
+(`string`, `table`, `datetime`, `categorical`) are kept in a part of the
+file only MATLAB reads: each is listed as *MATLAB object: string*, with
+its size, and Enter on it says so and how to save it in a form that can
+be read (in a v7 file the same object is listed the same way); opened
+from the command window's workspace instead, MATLAB gives them as plain
+values. Another machine's is fetched whole first, up to 64 MB.
 
 ## The workbench
 
@@ -9802,8 +9858,14 @@ from the byte at the cursor on; `packed` and `big` before the brace
 lay it out without padding or read it big-endian. The fields' types are
 C's and `<stdint.h>`'s (`uint32_t`, `u32`, `int16_t`, `float`, `double`,
 `char`, arrays of them, pointers as 8 bytes); a struct with a field of
-another struct's type, or an enum's, is refused, naming the type. The list
-is in a tab of its own rather than over the bytes.
+another struct's type, or an enum's, is refused, naming the type. The
+fields are drawn over the bytes too: each field's hex digits and its
+characters in the text column in an ink of their own, the fields taking
+turns, every other one on a tint, so where one ends and the next starts
+is seen; and after each row, beside it, the fields that start on that row
+with their values (`magic=0x7f454c46  version=2`), in the same inks. They
+follow the bytes as they are typed over. "Take the struct off the bytes"
+stops drawing it; laying another moves it to the cursor's byte.
 
 ### Numbers and the calculator
 
@@ -10745,7 +10807,13 @@ failed or passed: each with how many times it failed and passed, when it
 first failed, and its place. Enter opens its source, `t` puts the waves'
 cursor at its first failure. Each failure is also drawn over the wave
 tabs open, a line in the errors' colour at its time named `!name` on
-the ruler's second row.
+the ruler's second row. Under the ruler they get a row of their own,
+**Assertions (N failed)**, which stays in place as the signals scroll:
+a mark at each failure with its name where there is room, and in the
+values column the last one to fail at or before the cursor. A click on
+the row moves the cursor to the failure nearest the click and says its
+name and time; `]a` and `[a` (or "Waves: next failed assertion" and
+"Waves: previous failed assertion") go to the next and the previous.
 
 **Functional coverage.** "Load functional coverage…" (`\huv`) reads a
 report picked from the project's (a file with "cov" in its name):
