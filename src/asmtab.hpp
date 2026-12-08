@@ -18,6 +18,7 @@ struct AsmTab {
     AsmKind kind = AsmKind::kAssembly;  // (or the file preprocessed)
     std::vector<std::string> extra;  // the compiler's options asked for besides its own
     std::string from;                // the build folder whose database gave its command (none: the plain compiler's)
+    std::vector<std::string> argv;   // the command it was made with (llvm-mca's target and CPU are read from it)
     bool mangled = false;    // (names as the compiler wrote them)
     // A column of a comparison of compilers ("Compare compilers' assembly…",
     // appcxxtools.cpp): the compiler put in place of the file's own, and the

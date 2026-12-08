@@ -596,6 +596,7 @@ class Figure:
         self.blit = None  # (its picture's name, once exported)
         self.folder = None
         self.read_in = 0
+        self.series = []  # (what plot drew: each line's name, x and y)
 
 
 # ---------------------------------------------------------------- MAT-files (what 'value' writes)
@@ -657,6 +658,7 @@ class Matlab:
         self.rand = 12345
         self.run = None  # (a run's job, while it runs)
         self.printed = ""
+        self.mexes = {}  # (the MEX files loaded: path -> the library)
 
     # -- the frame commands run in
     def frame(self):
@@ -712,6 +714,10 @@ class Matlab:
             f.home = list(f.lim)
         with open(os.path.join(folder, f.blit + ".axes"), "w") as o:
             o.write("0 %g %g %g %g %.17g %.17g %.17g %.17g linear linear\n" % (w * 0.13, h * 0.11, w * 0.9, h * 0.89, f.lim[0], f.lim[1], f.lim[2], f.lim[3]))
+        # (what each axes draws, as blit_session.m writes it: NAME.data)
+        with open(os.path.join(folder, f.blit + ".data"), "w") as o:
+            for label, xs, ys in f.series:
+                o.write("0\t%s\t%s\t%s\n" % (label, ",".join("%.17g" % v for v in xs), ",".join("%.17g" % v for v in ys)))
         with open(os.path.join(folder, f.blit + ".title"), "w") as o:
             o.write(f.name or f.title or "Figure %d" % f.number)
         part = os.path.join(folder, "matlab-part")
@@ -846,6 +852,7 @@ class Matlab:
                 x, y = as_mat(a[0]).data, as_mat(a[1]).data
                 if x and y:
                     self.fig().lim = [min(x), max(x), min(y), max(y)] if min(x) < max(x) and min(y) < max(y) else self.fig().lim
+                    self.fig().series.append(("Line %d" % (len(self.fig().series) + 1), list(x), list(y)))
             return None
         if name == "title":
             self.drawn(to_str(a[0]))
@@ -909,7 +916,45 @@ class Matlab:
         f = self.find_file(name)
         if f:
             return self.run_file(f, a)
+        for d in [os.getcwd()] + [p for p in self.path if os.path.isdir(p)]:
+            mexf = os.path.join(d, name + ".mexa64")
+            if os.path.isfile(mexf):
+                # (a MEX file: loaded into this process, as MATLAB does, its mexFunction called with no arguments)
+                import ctypes
+                lib = self.mexes.get(mexf) or ctypes.CDLL(mexf)
+                self.mexes[mexf] = lib
+                lib.mexFunction(0, None, 0, None)
+                return None
         raise MatlabError("Unrecognized function or variable '%s'." % name)
+
+    def mex(self, args):
+        """mex [-g] [-outdir DIR] FILE: built by cc, against tests/matlab/mex's
+        mex.h, as NAME.mexa64 (MATLAB's own is cached in this process until
+        `clear mex`)."""
+        words = re.findall(r"'((?:[^']|'')*)'|(\S+)", args)
+        words = [q.replace("''", "'") if q else w for q, w in words]
+        outdir, files, debug = os.getcwd(), [], False
+        k = 0
+        while k < len(words):
+            if words[k] == "-outdir":
+                outdir = words[k + 1]
+                k += 2
+                continue
+            if words[k] == "-g":
+                debug = True
+            elif not words[k].startswith("-"):
+                files.append(words[k])
+            k += 1
+        log("mex %s%s -> %s" % ("-g " if debug else "", " ".join(files), outdir))
+        inc = os.path.join(os.path.dirname(os.path.abspath(__file__)), "matlab", "mex")
+        for f in files:
+            name = os.path.splitext(os.path.basename(f))[0]
+            target = os.path.join(outdir, name + ".mexa64")
+            r = subprocess.run(["cc", "-shared", "-fPIC", "-O0"] + (["-g"] if debug else []) + ["-I", inc, f, "-o", target], capture_output=True, text=True)
+            if r.returncode != 0:
+                out(r.stderr)
+                raise MatlabError("Error using mex\n%s" % r.stderr.strip())
+            out("Building with 'gcc'.\nMEX completed successfully.\n")
 
     def format(self, a):
         fmt = to_str(a[0]).replace("\\n", "\n").replace("\\t", "\t")
@@ -1149,6 +1194,12 @@ class Matlab:
                 self.stopped()
             if not quiet:
                 out(display(name if not fields else name, ws[name]))
+            return
+        mx = re.match(r"^mex\s+(.*)$", text)
+        if mx:
+            return self.mex(mx.group(1))
+        if text in ("clear mex", "clear functions", "clear all"):
+            self.mexes = {}
             return
         # (command syntax: hold on, close all, format long)
         cm = re.match(r"^([A-Za-z_]\w*)\s+([A-Za-z_][\w.-]*(?:\s+[\w.-]+)*)$", text)

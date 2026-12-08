@@ -290,6 +290,12 @@ jobs:
       - name: Let perf record
         run: sudo sysctl -w kernel.perf_event_paranoid=1
 
+      # (The debugger suites' attaching, to a process that is running and to
+      # MATLAB for its MEX files: Yama's ptrace_scope 1 lets gdb trace only
+      # what it started.)
+      - name: Let a debugger attach
+        run: sudo sysctl -w kernel.yama.ptrace_scope=0
+
       # (ptrace for the debugger suites' gdb, without the seccomp filter
       # that stops gdb turning off address randomization.)
       - name: Test

@@ -114,7 +114,7 @@ std::vector<TestCase> parse_pytest_collect(std::string_view text) {
 
 const std::vector<TestRunner>& builtin_test_runners() {
     static const std::vector<TestRunner> runners = {
-        {"VUnit", {"run.py"}, "vunit", "{python} run.py --list", "{python} run.py --xunit-xml {junit}", "{python} run.py --xunit-xml {junit} {tests}", ""},
+        {"VUnit", {"run.py"}, "vunit", "{python} run.py --list", "{python} run.py --xunit-xml {junit}", "{python} run.py --xunit-xml {junit} {tests}", "", ""},
         // (SVUnit's tests: each *_unit_test.sv's `SVTEST(name)s, under its
         // module's name less _unit_test, with _ut, as its report names them.)
         {"SVUnit",
@@ -124,7 +124,8 @@ const std::vector<TestRunner>& builtin_test_runners() {
          "sed -n 's/.*`SVTEST(\\([A-Za-z0-9_]*\\)).*/\\1/p' \"$f\" | sed \"s/^/${m}_ut./\"; done",
          "runSVUnit",
          "runSVUnit --filter {tests::}",
-         "tests.xml"},
+         "tests.xml",
+         ""},
         // (cocotb's: a Makefile that includes cocotb's makefiles, its test
         // modules (COCOTB_TEST_MODULES, or MODULE before cocotb 2.0) each
         // a Python file beside it, each @cocotb.test function a test,
@@ -143,6 +144,7 @@ t && /^[ 	]*(async[ 	]+)?def[ 	]/ { s = $0; sub(/^[ 	]*(async[ 	]+)?def[ 	]+/, "
 ' "$f"; done)",
          "make WAVES=1 COCOTB_RESULTS_FILE={junit}",
          R"c(case "$(cocotb-config --version 2>/dev/null)" in 1.*) make WAVES=1 COCOTB_RESULTS_FILE={junit} TESTCASE="$(printf %s {tests:,} | sed -E 's/[^,]*\.//g')" ;; *) r={junit}; rm -f "$r"; n=0; f=; for t in {tests}; do n=$((n+1)); make WAVES=1 COCOTB_RESULTS_FILE="$r.$n" COCOTB_TEST_FILTER="^$t\$" || f=1; cat "$r.$n" >> "$r" 2>/dev/null; rm -f "$r.$n"; done; [ -z "$f" ] ;; esac)c",
+         "",
          ""},
         // (MATLAB's: runtests' test files (test*.m, *Test.m, *_test.m), each
         // script one test, a function-based file's test functions and a test
@@ -160,9 +162,13 @@ kind == "c" && $1 ~ /^methods/ { t = $0 ~ /Test/ && $0 !~ /Setup|Teardown|Parame
 kind == "c" && t && $1 == "function" { print n "." nm($0) }
 kind == "f" && $1 == "function" { g = nm($0); if (g != n && tolower(g) ~ /^test|test$/) print n "." g }
 ' "$f"; done)",
-         R"m(matlab -batch "addpath(fileparts(pwd)); s = testsuite(pwd); r = matlab.unittest.TestRunner.withTextOutput; r.addPlugin(matlab.unittest.plugins.XMLPlugin.producingJUnitFormat({junit})); res = r.run(s); if isempty(res), disp('No tests ran'), end, exit(isempty(res) || any([res.Failed]))")m",
-         R"m(matlab -batch "addpath(fileparts(pwd)); s = testsuite(pwd); n = strrep(regexprep({s.Name}, '\(.*', ''), '/', '.'); t = strsplit({tests:,}, ','); s = s(ismember(n, t) | ismember(regexprep(n, '\..*', ''), t)); r = matlab.unittest.TestRunner.withTextOutput; r.addPlugin(matlab.unittest.plugins.XMLPlugin.producingJUnitFormat({junit})); res = r.run(s); exit(isempty(res) || any([res.Failed]))")m",
-         ""},
+         R"m(matlab -batch "addpath(fileparts(pwd)); s = testsuite(pwd); r = matlab.unittest.TestRunner.withTextOutput; r.addPlugin(matlab.unittest.plugins.XMLPlugin.producingJUnitFormat({junit})); {coverage}res = r.run(s); if isempty(res), disp('No tests ran'), end, exit(isempty(res) || any([res.Failed]))")m",
+         R"m(matlab -batch "addpath(fileparts(pwd)); s = testsuite(pwd); n = strrep(regexprep({s.Name}, '\(.*', ''), '/', '.'); t = strsplit({tests:,}, ','); s = s(ismember(n, t) | ismember(regexprep(n, '\..*', ''), t)); r = matlab.unittest.TestRunner.withTextOutput; r.addPlugin(matlab.unittest.plugins.XMLPlugin.producingJUnitFormat({junit})); {coverage}res = r.run(s); exit(isempty(res) || any([res.Failed]))")m",
+         "",
+         // (With coverage: matlab.unittest's coverage of the code's folder,
+         // the one above a tests/ folder, as Cobertura's XML.)
+         "c = pwd; [p, f] = fileparts(c); if any(strcmpi(f, {'tests', 'test'})), c = p; end, "
+         "r.addPlugin(matlab.unittest.plugins.CodeCoveragePlugin.forFolder(c, 'IncludingSubfolders', true, 'Producing', matlab.unittest.plugins.codecoverage.CoberturaFormat({cobertura}))); "},
     };
     return runners;
 }
@@ -190,7 +196,7 @@ std::string sh_quoted(std::string_view w) {
 }
 }  // namespace
 
-std::string test_runner_command(const TestRunner& r, const std::vector<std::string>& ids, const std::string& junit, const std::string& python) {
+std::string test_runner_command(const TestRunner& r, const std::vector<std::string>& ids, const std::string& junit, const std::string& python, const std::string& cobertura) {
     std::string cmd = ids.empty() || r.some.empty() ? r.run : r.some;
     std::string out;
     for (size_t at = 0; at < cmd.size();) {
@@ -207,6 +213,16 @@ std::string test_runner_command(const TestRunner& r, const std::vector<std::stri
         }
         const std::string what = cmd.substr(open + 1, close - open - 1);
         if (what == "junit") out += sh_quoted(junit);
+        else if (what == "coverage") {  // (its coverage's part, with coverage: {cobertura} in it the report's path)
+            if (!cobertura.empty())
+                for (std::string c = r.cover; !c.empty();) {
+                    const size_t k = c.find("{cobertura}");
+                    out += c.substr(0, k);
+                    if (k == std::string::npos) break;
+                    out += sh_quoted(cobertura);
+                    c.erase(0, k + 11);
+                }
+        }
         else if (what == "python") out += python.empty() ? std::string("python3") : python;
         else if (what == "tests") {
             for (size_t i = 0; i < ids.size(); ++i) out += (i ? " " : "") + sh_quoted(ids[i]);
@@ -607,6 +623,53 @@ std::vector<std::pair<std::string, FileCoverage>> parse_lcov(std::string_view te
     return out;
 }
 
+std::vector<std::pair<std::string, FileCoverage>> parse_cobertura(std::string_view text, const std::string& dir) {
+    // (Its files are from its first <source>, else `dir`; a file's lines
+    // are under its <class>, its <methods>' lines again: a line is run if
+    // any says so.)
+    std::string base = dir;
+    if (const size_t s = text.find("<source>"); s != std::string_view::npos)
+        if (const size_t e = text.find("</source>", s); e != std::string_view::npos) {
+            std::string src = unescape(text.substr(s + 8, e - s - 8));
+            while (!src.empty() && (src.back() == ' ' || src.back() == '\n' || src.back() == '\r')) src.pop_back();
+            while (!src.empty() && (src.front() == ' ' || src.front() == '\n')) src.erase(0, 1);
+            while (src.size() > 1 && src.back() == '/') src.pop_back();  // (MATLAB's ends with one)
+            if (!src.empty() && src != ".") base = whole(src, dir);
+        }
+    std::vector<std::string> order;
+    std::map<std::string, std::map<u32, u64>> files;
+    for (size_t at = 0; (at = text.find("<class ", at)) != std::string_view::npos;) {
+        const size_t close = text.find('>', at);
+        if (close == std::string_view::npos) break;
+        const std::string name = attribute(text.substr(at, close - at), "filename");
+        size_t end = text.find("</class>", close);
+        if (end == std::string_view::npos) end = text.size();
+        at = close + 1;
+        if (name.empty() || text[close - 1] == '/') continue;
+        if (!files.contains(name)) order.push_back(name);
+        std::map<u32, u64>& lines = files[name];
+        for (size_t l = close; (l = text.find("<line ", l)) != std::string_view::npos && l < end;) {
+            const size_t lc = text.find('>', l);
+            if (lc == std::string_view::npos) break;
+            const std::string_view tag = text.substr(l, lc - l);
+            l = lc;
+            const u32 n = static_cast<u32>(std::strtoul(attribute(tag, "number").c_str(), nullptr, 10));
+            if (!n) continue;
+            const u64 hits = std::strtoull(attribute(tag, "hits").c_str(), nullptr, 10);
+            lines[n] = std::max(lines[n], hits);
+        }
+        at = end;
+    }
+    std::vector<std::pair<std::string, FileCoverage>> out;
+    for (const std::string& name : order) {
+        FileCoverage c;
+        for (const auto& [n, count] : files[name]) (count ? c.hit : c.missed).push_back(n);
+        finish(c);
+        out.emplace_back(whole(name, base), std::move(c));
+    }
+    return out;
+}
+
 std::vector<std::pair<std::string, FileCoverage>> parse_gcov_text(std::string_view text, const std::string& dir) {
     std::vector<std::pair<std::string, FileCoverage>> out;
     FileCoverage* c = nullptr;
@@ -660,6 +723,7 @@ std::vector<std::pair<std::string, FileCoverage>> parse_coverage_file(std::strin
         if (t.find("\"gcc_version\"") != std::string_view::npos || t.find("\"format_version\"") != std::string_view::npos) return *kind = "gcov's JSON", parse_gcov_json(text, dir);
         if (t.find("\"executed_lines\"") != std::string_view::npos) return *kind = "coverage.py's JSON", parse_coverage_py(text, dir);
     }
+    if (t.starts_with('<') && t.find("<coverage") != std::string_view::npos && t.find("<class ") != std::string_view::npos) return *kind = "Cobertura", parse_cobertura(text, dir);
     if (t.find(":    0:Source:") != std::string_view::npos || t.find(":0:Source:") != std::string_view::npos) return *kind = "gcov's text", parse_gcov_text(text, dir);
     *kind = {};
     return {};

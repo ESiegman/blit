@@ -117,7 +117,7 @@ void App::remarks_open(const std::string& given) {
 
 void App::coverage_pick() {
     const std::string root = build_root();
-    find_choose(kFindOpen, "Coverage (lcov, gcov's, coverage.py's)", root.empty() ? std::string() : root + "/", [this](const std::string& path) {
+    find_choose(kFindOpen, "Coverage (lcov, Cobertura, gcov's, coverage.py's)", root.empty() ? std::string() : root + "/", [this](const std::string& path) {
         if (!path.empty()) coverage_open(path);
     });
 }
@@ -138,7 +138,7 @@ void App::coverage_open(const std::string& given) {
             for (auto& [p, c] : files)
                 if (p.starts_with('/')) p = remote_path(host, p);
         const std::string name = path.substr(path.find_last_of('/') + 1);
-        if (kind.empty()) return [name](App& a) { a.notify(name + " is not coverage blit reads (lcov, gcov's JSON or text, coverage.py's JSON)", 1); };
+        if (kind.empty()) return [name](App& a) { a.notify(name + " is not coverage blit reads (lcov, Cobertura's XML, gcov's JSON or text, coverage.py's JSON)", 1); };
         return [files = std::move(files), root, name, kind](App& a) mutable {
             size_t hit = 0, all = 0;
             for (const auto& [p, c] : files)

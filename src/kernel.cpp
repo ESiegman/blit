@@ -571,6 +571,420 @@ def quiet():  # (threads of the helper's own take no Ctrl+C: it goes to the cell
         pass
 
 
+# ------------------------------------------------------------ a Jupyter kernel's
+
+# With BLIT_JUPYTER set, this helper runs no cells itself: it is a bridge to
+# a Jupyter kernel, as blit's protocol in and Jupyter's out. BLIT_JUPYTER
+# is a kernelspec's name (a kernel started here with jupyter_client, in
+# the notebook's folder) or a Jupyter server's URL with its token
+# (http://host:8888/?token=..., a kernel started there, BLIT_JUPYTER_KERNEL's
+# kernelspec or the server's default, over its REST API and a websocket of
+# the standard library's own). Cells run, their outputs come as the kernel
+# sends them; Ctrl+C interrupts; completion and K are the kernel's. A
+# Python kernel's variables and values are its own code's, run silently,
+# its CSV printed and caught.
+
+def jupyter_bridge(target):
+    import queue, socket, ssl, struct, urllib.parse, urllib.request, uuid
+
+    class Ws:
+        """A websocket's client (RFC 6455): text frames out, masked; frames in,
+        put together; pings answered."""
+        def __init__(self, url, headers):
+            u = urllib.parse.urlsplit(url)
+            secure = u.scheme == "wss"
+            port = u.port or (443 if secure else 80)
+            s = socket.create_connection((u.hostname, port), timeout=30)
+            if secure:
+                s = ssl.create_default_context().wrap_socket(s, server_hostname=u.hostname)
+            key = base64.b64encode(os.urandom(16)).decode()
+            lines = ["GET %s HTTP/1.1" % ((u.path or "/") + ("?" + u.query if u.query else "")), "Host: %s:%d" % (u.hostname, port), "Upgrade: websocket",
+                     "Connection: Upgrade", "Sec-WebSocket-Key: " + key, "Sec-WebSocket-Version: 13"] + ["%s: %s" % kv for kv in headers.items()]
+            s.sendall(("\r\n".join(lines) + "\r\n\r\n").encode())
+            buf = b""
+            while b"\r\n\r\n" not in buf:
+                got = s.recv(4096)
+                if not got:
+                    raise OSError("the server closed the connection")
+                buf += got
+            head, self.rest = buf.split(b"\r\n\r\n", 1)
+            first = head.split(b"\r\n")[0].decode("latin-1")
+            if " 101 " not in first + " ":
+                raise OSError("the server would not open the kernel's websocket: " + first)
+            s.settimeout(None)
+            self.s, self.lock = s, threading.Lock()
+
+        @staticmethod
+        def xor(data, mask):
+            n = len(data)
+            if not n:
+                return data
+            m = (mask * (n // 4 + 1))[:n]
+            return (int.from_bytes(data, "big") ^ int.from_bytes(m, "big")).to_bytes(n, "big")
+
+        def take(self, n):
+            while len(self.rest) < n:
+                got = self.s.recv(1 << 16)
+                if not got:
+                    raise EOFError
+                self.rest += got
+            out, self.rest = self.rest[:n], self.rest[n:]
+            return out
+
+        def send(self, data, op=1):
+            data = data.encode() if isinstance(data, str) else data
+            n = len(data)
+            head = bytes([0x80 | op]) + (bytes([0x80 | n]) if n < 126 else bytes([0x80 | 126]) + struct.pack(">H", n) if n < 65536 else bytes([0x80 | 127]) + struct.pack(">Q", n))
+            mask = os.urandom(4)
+            with self.lock:
+                self.s.sendall(head + mask + self.xor(data, mask))
+
+        def recv(self):
+            parts = []
+            while True:
+                b0, b1 = self.take(2)
+                op, n = b0 & 15, b1 & 127
+                if n == 126:
+                    n = struct.unpack(">H", self.take(2))[0]
+                elif n == 127:
+                    n = struct.unpack(">Q", self.take(8))[0]
+                mask = self.take(4) if b1 & 128 else None
+                data = self.take(n)
+                if mask:
+                    data = self.xor(data, mask)
+                if op == 9:
+                    self.send(data, 10)
+                    continue
+                if op == 10:
+                    continue
+                if op == 8:
+                    raise EOFError
+                parts.append((op, data))
+                if b0 & 128:
+                    return parts[0][0], b"".join(d for _, d in parts)
+
+    def after_me(code, *args):
+        # (blit ends the helper's group at once, with SIGKILL: a process of
+        # its own session waits for the helper to go, then does what
+        # close() would have, so the kernel does not outlive it.)
+        watch = "import os, sys, time\nwhile True:\n    try:\n        os.kill(%d, 0)\n    except OSError:\n        break\n    try:\n        if open('/proc/%d/stat').read().rsplit(')', 1)[1].split()[0] == 'Z':\n            break\n    except OSError:\n        pass\n    time.sleep(0.5)\n" % (os.getpid(), os.getpid())
+        try:
+            import subprocess
+            subprocess.Popen([sys.executable, "-c", watch + code] + [str(a) for a in args], start_new_session=True,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
+        except Exception:
+            pass
+
+    class Server:
+        """A kernel started on a Jupyter server, talked to over its websocket."""
+        def __init__(self, url, name):
+            u = urllib.parse.urlsplit(url)
+            q = urllib.parse.parse_qs(u.query)
+            self.token = (q.get("token") or [os.environ.get("JUPYTER_TOKEN", "")])[0]
+            self.base = "%s://%s%s" % (u.scheme, u.netloc, u.path.rstrip("/").removesuffix("/tree").removesuffix("/lab"))
+            self.headers = {"Authorization": "token " + self.token} if self.token else {}
+            if not name:
+                name = self.http("GET", "/api/kernelspecs").get("default", "python3")
+            self.kernel = self.http("POST", "/api/kernels", {"name": name})["id"]
+            self.name = name
+            after_me("import urllib.request\ntry:\n    urllib.request.urlopen(urllib.request.Request(sys.argv[1], method='DELETE', headers={'Authorization': 'token ' + sys.argv[2]} if sys.argv[2] else {}), timeout=10)\nexcept Exception:\n    pass\n",
+                     self.base + "/api/kernels/" + self.kernel, self.token)
+            self.session = uuid.uuid4().hex
+            ws = ("wss" if u.scheme == "https" else "ws") + "://%s%s/api/kernels/%s/channels?session_id=%s" % (u.netloc, self.base[len(u.scheme) + 3 + len(u.netloc):], self.kernel, self.session)
+            self.ws = Ws(ws, self.headers)
+            self.iopub, self.shell = queue.Queue(), queue.Queue()
+            threading.Thread(target=self.read, daemon=True).start()
+
+        def http(self, method, path, body=None):
+            req = urllib.request.Request(self.base + path, method=method, headers=dict(self.headers, **({"Content-Type": "application/json"} if body is not None else {})),
+                                         data=json.dumps(body).encode() if body is not None else None)
+            with urllib.request.urlopen(req, timeout=60) as r:
+                text = r.read()
+            return json.loads(text) if text else {}
+
+        def read(self):
+            quiet()
+            try:
+                while True:
+                    op, data = self.ws.recv()
+                    if op == 2:  # (a message with buffers: its JSON is the first of its parts)
+                        n = struct.unpack("!I", data[:4])[0]
+                        offs = struct.unpack("!%dI" % n, data[4:4 + 4 * n])
+                        data = data[offs[0]:offs[1] if n > 1 else len(data)]
+                    m = json.loads(data)
+                    (self.iopub if m.get("channel") == "iopub" else self.shell).put(m)
+            except Exception:
+                self.iopub.put(None)
+                self.shell.put(None)
+
+        def request(self, kind, content, channel="shell"):
+            mid = uuid.uuid4().hex
+            self.ws.send(json.dumps({"header": {"msg_id": mid, "username": "blit", "session": self.session, "msg_type": kind, "version": "5.3",
+                                                "date": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())},
+                                     "parent_header": {}, "metadata": {}, "content": content, "channel": channel, "buffers": []}))
+            return mid
+
+        def interrupt(self):
+            self.http("POST", "/api/kernels/%s/interrupt" % self.kernel)
+
+        def close(self):
+            try:
+                self.http("DELETE", "/api/kernels/" + self.kernel)
+            except Exception:
+                pass
+
+    class Local:
+        """A kernel started here by jupyter_client, from its kernelspec."""
+        def __init__(self, name, folder):
+            from jupyter_client.manager import start_new_kernel
+            self.km, self.kc = start_new_kernel(kernel_name=name, cwd=folder)
+            self.name = name
+            pid = getattr(getattr(self.km, "provisioner", None), "pid", None) or getattr(getattr(self.km, "kernel", None), "pid", None)
+            if pid:  # (its own session, as jupyter_client starts it: its group ended after the helper)
+                after_me("import signal\ntry:\n    os.killpg(int(sys.argv[1]), signal.SIGKILL)\nexcept Exception:\n    try:\n        os.kill(int(sys.argv[1]), signal.SIGKILL)\n    except Exception:\n        pass\n", pid)
+            self.iopub, self.shell = queue.Queue(), queue.Queue()
+            for get, into in ((self.kc.get_iopub_msg, self.iopub), (self.kc.get_shell_msg, self.shell)):
+                threading.Thread(target=self.pump, args=(get, into), daemon=True).start()
+
+        def pump(self, get, into):
+            quiet()
+            while True:
+                try:
+                    into.put(get(timeout=3600))
+                except queue.Empty:
+                    continue
+                except Exception:
+                    into.put(None)
+                    return
+
+        def request(self, kind, content, channel="shell"):
+            msg = self.kc.session.msg(kind, content)
+            self.kc.shell_channel.send(msg)
+            return msg["header"]["msg_id"]
+
+        def interrupt(self):
+            self.km.interrupt_kernel()
+
+        def close(self):
+            try:
+                self.km.shutdown_kernel(now=True)
+            except Exception:
+                pass
+
+    def reply(k, mid, timeout=None):  # (the shell's answer to a request; others' dropped)
+        while True:
+            m = k.shell.get(timeout=timeout)
+            if m is None:
+                raise EOFError("the kernel's connection ended")
+            if m.get("parent_header", {}).get("msg_id") == mid:
+                return m["content"]
+
+    try:
+        k = Server(target, os.environ.get("BLIT_JUPYTER_KERNEL", "")) if target.startswith(("http://", "https://")) else Local(target, sys.argv[1] if len(sys.argv) > 1 else os.getcwd())
+        info = reply(k, k.request("kernel_info_request", {}), 120)
+    except BaseException as e:
+        sys.stderr.write("the Jupyter kernel did not start: %s: %s\n" % (type(e).__name__, e))
+        sys.stderr.flush()
+        os._exit(1)
+    lang = info.get("language_info", {}).get("name", "")
+    send({"type": "ready", "pid": os.getpid(), "ipython": False, "jupyter": True, "version": "%s (%s)" % (k.name, lang or "?"), "python": info.get("implementation", k.name)})
+    todo = queue.Queue()
+    running = [False]
+
+    def reader():
+        quiet()
+        for line in listen:
+            try:
+                msg = json.loads(line)
+            except ValueError:
+                continue
+            if msg.get("op") == "interrupt":
+                if running[0]:
+                    try:
+                        k.interrupt()
+                    except Exception:
+                        pass
+            else:
+                todo.put(msg)
+        k.close()
+        os._exit(0)
+
+    threading.Thread(target=reader, daemon=True).start()
+
+    def execute(code, silent=False, each=None):
+        """A cell run: each iopub message of it given to `each`, until the
+        kernel is idle again; its reply's content."""
+        mid = k.request("execute_request", {"code": code, "silent": silent, "store_history": not silent, "user_expressions": {}, "allow_stdin": False, "stop_on_error": True})
+        while True:
+            m = k.iopub.get()
+            if m is None:
+                raise EOFError("the kernel's connection ended")
+            if m.get("parent_header", {}).get("msg_id") != mid:
+                continue
+            kind, c = m.get("msg_type") or m["header"]["msg_type"], m.get("content", {})
+            if kind == "status" and c.get("execution_state") == "idle":
+                break
+            if each:
+                each(kind, c)
+        return reply(k, mid)
+
+    def caught(code):  # (what a silent run printed: a Python kernel's answer to blit)
+        out, err = [], []
+
+        def each(kind, c):
+            if kind == "stream":
+                (out if c.get("name") == "stdout" else err).append(c.get("text", ""))
+            elif kind == "error":
+                err.append("%s: %s" % (c.get("ename", ""), c.get("evalue", "")))
+        execute(code, True, each)
+        if err and not out:
+            raise RuntimeError("".join(err).strip().splitlines()[-1])
+        return "".join(out)
+
+    count = 0
+    while True:
+        msg = todo.get()
+        op, cell = msg.get("op"), msg.get("id", 0)
+        try:
+            if op == "run":
+                running[0] = True
+                started = [False]
+
+                def each(kind, c):
+                    if kind == "execute_input" and not started[0]:
+                        started[0] = True
+                        send({"type": "start", "id": cell, "count": c.get("execution_count", count)})
+                    elif kind == "stream":
+                        send({"type": "output", "id": cell, "output": {"output_type": "stream", "name": c.get("name", "stdout"), "text": c.get("text", "")}})
+                    elif kind in ("display_data", "update_display_data"):
+                        send({"type": "output", "id": cell, "output": {"output_type": "display_data", "data": c.get("data", {}), "metadata": c.get("metadata", {})}})
+                    elif kind == "execute_result":
+                        send({"type": "output", "id": cell, "output": {"output_type": "execute_result", "execution_count": c.get("execution_count"), "data": c.get("data", {}),
+                                                                       "metadata": c.get("metadata", {})}})
+                    elif kind == "error":
+                        send({"type": "output", "id": cell, "output": {"output_type": "error", "ename": c.get("ename", ""), "evalue": c.get("evalue", ""), "traceback": c.get("traceback", [])}})
+                    elif kind == "clear_output":
+                        send({"type": "clear", "id": cell, "wait": bool(c.get("wait"))})
+                try:
+                    r = execute(msg.get("code", ""), False, each)
+                finally:
+                    running[0] = False
+                count = r.get("execution_count", count) or count
+                if not started[0]:
+                    send({"type": "start", "id": cell, "count": count})
+                send({"type": "done", "id": cell, "ok": r.get("status") == "ok", "count": count})
+            elif op == "complete":
+                code, pos = msg.get("code", ""), int(msg.get("pos", 0))
+                c = reply(k, k.request("complete_request", {"code": code, "cursor_pos": pos}), 30)
+                types = {t.get("text"): t.get("type", "") for t in c.get("metadata", {}).get("_jupyter_types_experimental", [])}
+                send({"type": "value", "id": cell, "complete": True, "items": [[c.get("cursor_start", pos), t, types.get(t, "")] for t in c.get("matches", [])[:500]]})
+            elif op == "doc":
+                expr = msg.get("expr", "")
+                c = reply(k, k.request("inspect_request", {"code": expr, "cursor_pos": len(expr), "detail_level": 0}), 30)
+                import re
+                text = re.sub(r"\x1b\[[0-9;]*m", "", c.get("data", {}).get("text/plain", ""))
+                send({"type": "value", "id": cell, "expr": expr, "doc": True, "ok": bool(c.get("found")), "text": text, "error": "the kernel knows nothing of " + expr})
+            elif op in ("vars", "value") and lang == "python":
+                if op == "vars":
+                    csv_text = caught(JUPYTER_VARS)
+                    send({"type": "value", "id": cell, "ok": True, "vars": True, "count": max(0, csv_text.count("\n") - 1), "csv": csv_text})
+                else:
+                    expr = msg.get("expr", "")
+                    csv_text = caught(JUPYTER_VALUE.replace("BLIT_EXPR", json.dumps(expr)))
+                    path = os.path.join(tempfile.gettempdir(), "blit-value-%d-%d.csv" % (os.getpid(), cell))
+                    with open(path, "w", encoding="utf-8") as f:
+                        f.write(csv_text)
+                    rows = max(0, csv_text.count("\n") - 1)
+                    send({"type": "value", "id": cell, "expr": expr, "ok": True, "path": path, "rows": rows, "cols": csv_text.split("\n", 1)[0].count(",") + 1, "cut": rows >= 100000})
+            else:
+                send({"type": "value", "id": cell, "ok": False, "expr": msg.get("expr", ""), "error": "not with a Jupyter kernel of %s's: blit asks that only of a Python kernel" % (lang or "another language")})
+        except BaseException as e:
+            if op == "run":
+                send({"type": "output", "id": cell, "output": {"output_type": "error", "ename": type(e).__name__, "evalue": str(e), "traceback": ["%s: %s" % (type(e).__name__, e)]}})
+                send({"type": "done", "id": cell, "ok": False, "count": count})
+                if isinstance(e, EOFError):
+                    os._exit(1)
+            else:
+                send({"type": "value", "id": cell, "ok": False, "expr": msg.get("expr", ""), "error": "%s: %s" % (type(e).__name__, e)})
+
+
+# (What a Python kernel runs, silently, for blit's Variables and values:
+# CSV printed, which the bridge catches.)
+JUPYTER_VARS = r"""
+def _blit_vars():
+    import csv, sys, types
+    ns = get_ipython().user_ns if 'get_ipython' in globals() else globals()
+    hidden = set(getattr(get_ipython(), 'user_ns_hidden', {}) or {}) if 'get_ipython' in globals() else set()
+    w = csv.writer(sys.stdout, lineterminator='\n')
+    w.writerow(['name', 'type', 'shape', 'value'])
+    rows = []
+    for k, v in list(ns.items()):
+        if k.startswith('_') or k in hidden or k in ('In', 'Out', 'exit', 'quit', 'get_ipython') or isinstance(v, (types.ModuleType, types.FunctionType, types.BuiltinFunctionType, type)):
+            continue
+        s = getattr(v, 'shape', None)
+        shape = ' x '.join(str(n) for n in s) if isinstance(s, tuple) else str(len(v)) if hasattr(v, '__len__') and not isinstance(v, (str, bytes)) else ''
+        try:
+            text = ' '.join(repr(v).split())[:120]
+        except Exception as e:
+            text = '(%s)' % type(e).__name__
+        rows.append([k, type(v).__name__, shape, text])
+    w.writerows(sorted(rows, key=lambda r: r[0].lower()))
+_blit_vars()
+del _blit_vars
+"""
+JUPYTER_VALUE = r"""
+def _blit_value(expr):
+    import csv, sys
+    x = eval(expr, get_ipython().user_ns if 'get_ipython' in globals() else globals())
+    if hasattr(x, 'to_csv') and not hasattr(x, 'columns') and hasattr(x, 'to_frame'):
+        x = x.to_frame()
+    if hasattr(x, 'to_csv'):
+        sys.stdout.write(x.head(100000).to_csv())
+        return
+    if hasattr(x, 'write_csv'):
+        sys.stdout.write(x.head(100000).write_csv())
+        return
+    w = csv.writer(sys.stdout, lineterminator='\n')
+    if hasattr(x, '__array__') and not isinstance(x, (list, tuple, dict, str)):
+        import numpy as np
+        a = np.asarray(x)
+        if a.ndim > 2:
+            raise TypeError('an array of %d dimensions: a table takes one or two' % a.ndim)
+        a = a.reshape(-1, 1) if a.ndim < 2 else a
+        w.writerow([''] + [str(j) for j in range(a.shape[1])])
+        for i, r in enumerate(a[:100000]):
+            w.writerow([i] + r.tolist())
+        return
+    if isinstance(x, (list, tuple)) and x and all(isinstance(r, dict) for r in x):
+        cols = []
+        for r in x:
+            cols += [k for k in r if k not in cols]
+        w.writerow([str(c) for c in cols])
+        for r in x[:100000]:
+            w.writerow([r.get(c, '') for c in cols])
+        return
+    if isinstance(x, (list, tuple)) and x and all(isinstance(r, (list, tuple)) for r in x):
+        n = max(len(r) for r in x)
+        w.writerow([str(j) for j in range(n)])
+        for r in x[:100000]:
+            w.writerow(list(r) + [''] * (n - len(r)))
+        return
+    if isinstance(x, (list, tuple)):
+        w.writerow(['value'])
+        for v in x[:100000]:
+            w.writerow([v])
+        return
+    raise TypeError('not a table: ' + type(x).__module__.split('.')[0] + '.' + type(x).__name__)
+_blit_value(BLIT_EXPR)
+del _blit_value
+"""
+
+
+if os.environ.get("BLIT_JUPYTER"):
+    jupyter_bridge(os.environ["BLIT_JUPYTER"])
+    os._exit(0)
+
+
 # ------------------------------------------------------------ output
 
 cell = 0  # the cell running (blit's number for it)

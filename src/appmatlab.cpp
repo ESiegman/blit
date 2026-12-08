@@ -541,6 +541,8 @@ void App::matlab_interrupt() {
     m.interrupted_ns = now_ns();
 }
 
+long App::matlab_pid() const { return matlabui_ && matlabui_->job ? matlabui_->pid : 0; }
+
 bool App::matlab_busy() const {
     return matlabui_ && matlabui_->job && (!matlabui_->running.empty() || !matlabui_->waiting.empty()) && matlabui_->at != MatlabUi::kStopped;
 }

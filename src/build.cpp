@@ -486,6 +486,33 @@ void matlab(Look& c) {
         fs_read(c.root + "/" + e.name, &text, 512);
         any = m_file_is_matlab(std::string_view(text).substr(0, text.find('\n')));
     }
+    // (MEX functions' sources at the top, or in a mex/ or src/ folder: each
+    // built with mex -g beside its source, by a MATLAB of its own.)
+    std::vector<std::string> mex;
+    auto look_in = [&](const std::string& rel, const std::vector<FsEntry>& files) {
+        int read = 0;
+        for (const FsEntry& e : files) {
+            if (e.dir || read >= 40) continue;
+            const std::string_view n = e.name;
+            if (!n.ends_with(".c") && !n.ends_with(".cpp") && !n.ends_with(".cc") && !n.ends_with(".cxx")) continue;
+            ++read;
+            std::string text;
+            fs_read(c.root + "/" + rel + e.name, &text, 64 * 1024);
+            if (mex_source(text)) mex.push_back(rel + e.name);
+        }
+    };
+    look_in("", c.files);
+    for (const char* sub : {"mex", "src"})
+        if (c.dir(sub)) {
+            look_in(std::string(sub) + "/", fs_list(c.root + "/" + sub));
+        }
+    if (!any && mex.empty()) return;
+    if (!mex.empty()) {
+        std::string all;
+        for (const std::string& m : mex) all += (all.empty() ? "" : "; ") + mex_statement(m, {});
+        c.add("Build the MEX files", "matlab -batch " + sh_quote(all), !buildfile && !any);
+        c.add("Build the MEX file", "cd ${fileDirname} && matlab -batch " + sh_quote(mex_statement("${fileBasename}", ".")));
+    }
     if (!any) return;
     if (buildfile) c.add("Build", "matlab -batch buildtool", true);
     c.add("Run the file", "cd ${fileDirname} && matlab -batch " + sh_quote(matlab_statement("${fileBasenameNoExtension}", true)), !buildfile);

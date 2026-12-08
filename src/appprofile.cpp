@@ -22,6 +22,7 @@
 #include <unistd.h>
 
 #include "app.hpp"
+#include "topdown.hpp"
 #include "build.hpp"
 #include "fsio.hpp"
 #include "look.hpp"
@@ -609,6 +610,60 @@ void App::prof_stat() {
         const std::string path = folder + "/" + name + " perf stat.tsv";
         if (!fs_write(path, tsv, &err)) return [err](App& a) { a.notify("perf stat: " + err); };
         return [path](App& a) { a.table_open(path); };
+    });
+}
+
+// "Show where the Profile tab's program's pipeline slots go (top-down)":
+// the program run once under `perf stat -M` with the CPU's own top-down
+// groups (AMD's PipelineL1 and PipelineL2 on Zen 4 and 5; Intel's
+// TopdownL1 and TopdownL2), its shares a tree in a tab (topdown.hpp).
+void App::prof_topdown() {
+    ProfUi& u = *profui_;
+    const std::string program = prof_program();
+    if (program.empty()) return notify("Choose what the Profile tab runs first");
+    std::string host, there = program;
+    const bool remote = split_remote(program, &host, &there);
+#if defined(__APPLE__)
+    if (!remote) return notify("The top-down breakdown is perf's, Linux's: a Mac has no perf (Instruments' CPU Counters template is its own)");
+#endif
+    // (The groups this CPU's perf knows, AMD's first; none: said.)
+    std::string cmd = "g=; l=$(perf list metricgroups 2>/dev/null); case \"$l\" in *PipelineL1*) g=PipelineL1,PipelineL2 ;; *TopdownL1*) g=TopdownL1,TopdownL2 ;; esac; "
+                      "if [ -z \"$g\" ]; then echo 'blit: no top-down metrics'; exit 0; fi; f=$(mktemp) && perf stat -j -M \"$g\" -o \"$f\" -- " + sh_word(there);
+    if (!u.args.empty()) cmd += " " + u.args;
+    cmd += " >/dev/null 2>&1; echo \"blit: groups $g\"; cat \"$f\"; rm -f \"$f\"";
+    std::string dir = u.cwd.empty() ? (remote ? std::string() : parent_of(program)) : u.cwd;
+    if (remote && !dir.starts_with("ssh://")) dir = "ssh://" + host + (dir.empty() ? parent_of(there) : dir);
+    const std::string name = there.substr(there.find_last_of('/') + 1);
+    notify("Running " + name + " under perf stat for its top-down breakdown\xE2\x80\xA6");
+    cpp_job([cmd, dir, name, host](std::stop_token) -> std::function<void(App&)> {
+        std::string out;
+        fs_run(dir, cmd, &out, 600'000);
+        const std::string where = host.empty() ? std::string("this machine") : host;
+        if (out.find("blit: no top-down metrics") != std::string::npos)
+            return [where](App& a) { a.notify("perf on " + where + " has no top-down metrics for its CPU (PipelineL1 on AMD Zen 4 and later, TopdownL1 on Intel)", 1); };
+        const std::vector<TopdownShare> shares = topdown_read(out);
+        if (shares.empty()) {
+            const std::string why = out.find("not found") != std::string::npos || out.empty() ? "perf is not installed on " + where : out.substr(0, out.find('\n'));
+            return [why](App& a) { a.notify("Top-down: " + why, 1); };
+        }
+        std::string groups;
+        if (const size_t g = out.find("blit: groups "); g != std::string::npos) groups = out.substr(g + 13, out.find('\n', g) - g - 13);
+        std::string text = name + ": where its pipeline slots went (perf stat -M " + groups + ")\n\n";
+        for (const std::string& l : topdown_lines(shares)) text += l + "\n";
+        text += "\nBackend bound: slots that could not issue because the core was waiting, on memory (loads, caches) or on its own units.\n"
+                "Frontend bound: slots with no instruction to issue (instruction fetch, decode). Bad speculation: work thrown away\n"
+                "(mispredicted branches, pipeline restarts). Retiring: useful work. The counters are shared between groups in turns,\n"
+                "so each share is a sample of the run.\n";
+        const std::string summary = topdown_summary(shares);
+        const std::string folder = cache_dir() + "/topdown";
+        std::string err;
+        fs_mkdirs(folder, &err);
+        const std::string path = folder + "/" + name + " top-down.txt";
+        if (!fs_write(path, text, &err)) return [err](App& a) { a.notify("Top-down: " + err, 1); };
+        return [path, name, summary](App& a) {
+            a.open_path(path.c_str());
+            a.notify(name + ": " + summary);
+        };
     });
 }
 

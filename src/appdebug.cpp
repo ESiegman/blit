@@ -15,6 +15,8 @@
 #include <unistd.h>
 
 #include "app.hpp"
+#include "tabletabs.hpp"
+#include "cmakeproj.hpp"
 #include "applua.hpp"
 #include "debugger.hpp"
 #include "flash.hpp"
@@ -73,6 +75,7 @@ struct App::DebugUi final : Debugger::Host {
             for (const std::shared_ptr<Doc>& d : p->docs) fn(d->id, d->ed);
     }
     bool open_path(const std::string& path) override { return app.open_path(path.c_str()); }
+    void show_value_table(const std::string& expr) override { app.value_table(expr); }
     std::string source_mapped(const std::string& path) override { return app.path_mapped(path); }
     std::vector<std::pair<std::string, std::string>> source_maps() override {
         // (paths.map's, whole: a folder given from the project's made so; then those learnt.)
@@ -447,6 +450,14 @@ void App::debug_core_pick() { debugui_->dbg.debug_core_pick(); }
 void App::debug_pyspy_pick() { debugui_->dbg.debug_pyspy_pick(); }
 void App::debug_py_listen_pick() { debugui_->dbg.debug_py_listen_pick(); }
 void App::debug_py_listen_wait(const std::string& host, i64 port, int wait_s) { debugui_->dbg.debug_py_listen(host, port, wait_s); }
+// "Debug the CMake configure": the active build folder's (else build/) configured under CMake's debugger.
+void App::cmake_debug() {
+    const std::string root = build_root();
+    if (root.empty() || fs_kind(root + "/CMakeLists.txt") != 1) return notify("Debugging the configure is CMake's: open a folder with a CMakeLists.txt", 1);
+    std::string build = cmake_active_build(root);
+    if (build.empty()) build = root + "/build";
+    debugui_->dbg.debug_cmake(root, build);
+}
 void App::debug_py_attach_pick() { debugui_->dbg.debug_py_attach_pick(); }
 void App::debug_native_too() { debugui_->dbg.debug_native_too(); }
 void App::debug_rr_record() { debugui_->dbg.debug_rr_record(); }
@@ -520,6 +531,42 @@ void App::array_picture() {
         dirty_ = true;
     });
 }
+// A paused Python program's value (an expression in the frame shown) as a
+// table: written as CSV by the program, opened in the table view.
+void App::value_table(const std::string& expr, bool plot) {
+    if (!debugui_ || !debugui_->dbg.debug_python_paused()) return notify("No Python program paused in the debugger", 1);
+    notify("Working out " + expr + "\xE2\x80\xA6");
+    debugui_->dbg.debug_table(expr, [this, expr, plot](const std::string& path, const std::string& why) {
+        unnotify("Working out " + expr + "\xE2\x80\xA6");
+        if (path.empty()) return notify(expr + ": " + why, 1);
+        if (!open_path(path.c_str())) return;
+        pane_->doc->title = "Value: " + expr;
+        // (Plotted: its first column of values, against its index, as p in the table would.)
+        if (plot && pane_->doc->table) TableTabs::plot_when_read(*pane_->doc->table, -1, {1});
+        dirty_ = true;
+    });
+}
+
+// "Plot the array at the cursor": a paused Python program's vector (or a
+// list, a Series) as a table, its values plotted under it.
+void App::value_plot() {
+    if (!debugui_ || !debugui_->dbg.debug_python_paused()) return notify("No Python program paused in the debugger", 1);
+    const std::string expr = expr_at_cursor();
+    if (expr.empty()) return notify("No name at the cursor", 1);
+    value_table(expr, true);
+}
+
+// "Show the value at the cursor": a paused Python program's (as a table),
+// else a notebook's kernel's.
+void App::value_at_cursor() {
+    if (debugui_ && debugui_->dbg.debug_python_paused() && !pane_->doc->nb) {
+        const std::string expr = expr_at_cursor();
+        if (expr.empty()) return notify("No name at the cursor", 1);
+        return value_table(expr);
+    }
+    nb_value_at_cursor();
+}
+
 void App::debug_complete(const std::string& typed) { debugui_->dbg.debug_complete(typed); }
 void App::debug_panel_draw(struct TextBox& box, bool focused) { debugui_->dbg.debug_panel_draw(box, focused); }
 void App::debug_do(u32 i) { debugui_->dbg.debug_do(i); }

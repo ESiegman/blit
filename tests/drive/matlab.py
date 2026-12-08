@@ -448,6 +448,32 @@ def test_session_figures(t):
         b.close()
 
 
+def test_data_tips(t):
+    # A figure's data in the Plots tab (what its axes draw, NAME.data): a
+    # click by a point says its data tip, after the figure's title; a
+    # Shift-drag brushes the points in its rectangle into the workspace of
+    # the MATLAB that drew it, as `brushed`.
+    setup(t)
+    P = project(t)
+    b = t.blit(P + "/main.m", size="1400x800", env=dict(SESSION))
+    try:
+        b("workdir:%s;frame;command:Open the MATLAB command window;matlabwait;matlabcmd:plot([0 5 10], [0 50 100]);matlabanswered;plotswait:1;frame;frame" % P)
+        axes = b.last("plotsaxes")
+        m = re.match(r"axes 0 at (\d+),(\d+),(\d+),(\d+) x 0\.\.10 y 0\.\.100$", axes)
+        t.check("its axes", (bool(m), axes if not m else ""), (True, ""))
+        if m:
+            x0, y0, x1, y1 = (int(g) for g in m.groups())
+            cx, cy = (x0 + x1) // 2, (y0 + y1) // 2
+            t.check("a click by the middle point: its data tip", b.last("click:%d,%d;release;frame" % (cx + 3, cy - 2)), "blit: Line 1: x=5, y=50 (point 2)")
+            t.check("a click far from any: none", b.last("click:%d,%d;release;frame;plotsdump" % (x0 + (x1 - x0) // 4, y0 + (y1 - y0) // 4)).startswith("1 plots"), True)
+            got = b.last("click:%d,%d,1,shift;drag:%d,%d;drag:%d,%d;release;matlabanswered" % (x0 + 2, y0 + 2, cx, cy, cx + 8, cy + 8))
+            t.check("Shift-dragged over it: brushed into MATLAB's workspace", got, "blit: 1 point brushed: in MATLAB's workspace as brushed (x and y a row each)")
+            got = b.last("matlabcmd:disp(brushed);matlabanswered;matlabconsole")
+            t.check("there", got.split(" | ")[-4:], [">> disp(brushed)", "     5    50", "", "> "])
+    finally:
+        b.close()
+
+
 def test_publish_import_and_viewers(t):
     # A script with %% sections published by MATLAB (publish) as HTML; a
     # live script imported as a .m (its sections, its text as comments); a
@@ -548,6 +574,104 @@ def test_a_test_that_errored(t):
     got = run(t, "workdir:%s;frame;buildsettle;command:Run the tests;testdump;command:Show Tests;frame;key:Down;key:v;frame;dump" % P, P + "/main.m", n=2)
     t.check("errored: failed; v: what MATLAB said of it, in a tab (no values to compare)", got.split(" ;; ")[:2],
             ["MATLAB in tests: xtestMain", "V(>[main.m Failure: testMain*] / [testMain*])0.70"])
+
+
+COBERTURA = """<?xml version="1.0" encoding="UTF-8" standalone="no" ?>
+<coverage branch-rate="NaN" branches-covered="NaN" branches-valid="NaN" complexity="NaN" line-rate="0.5" lines-covered="2" lines-valid="4" timestamp="1796737160.3783" version="">
+  <sources>
+    <source>%s/</source>
+  </sources>
+  <packages>
+    <package branch-rate="NaN" complexity="NaN" line-rate="0.5" name="">
+      <classes>
+        <class branch-rate="NaN" complexity="NaN" filename="solve.m" line-rate="0.66667" name="solve">
+          <methods/>
+          <lines>
+            <line hits="1" number="2"/>
+            <line hits="0" number="3"/>
+          </lines>
+        </class>
+        <class branch-rate="NaN" complexity="NaN" filename="main.m" line-rate="1" name="main">
+          <methods/>
+          <lines>
+            <line hits="1" number="2"/>
+          </lines>
+        </class>
+        <class branch-rate="NaN" complexity="NaN" filename="tests/testMain.m" line-rate="0" name="testMain">
+          <methods/>
+          <lines>
+            <line hits="0" number="2"/>
+          </lines>
+        </class>
+      </classes>
+    </package>
+  </packages>
+</coverage>
+"""
+
+
+def test_coverage(t):
+    # Run the tests with coverage: matlab.unittest's CodeCoveragePlugin
+    # over the code (the folder above tests/), as Cobertura's XML (as
+    # MATLAB R2026b writes it), its lines in the gutters as a run's with
+    # coverage are; the test files, which it counts, left out.
+    setup(t)
+    P = project(t)
+    t.write("p/tests/testMain.m", "% A test.\nassert(solve(1) == 1)\n")
+    t.write("p/tests/junit.xml", '<?xml version="1.0"?><testsuites><testsuite name="testMain"><testcase classname="testMain" name="testMain" time="0.1"/></testsuite></testsuites>\n')
+    t.write("p/tests/cobertura.xml", COBERTURA % P)
+    got = run(t, "workdir:%s;frame;buildsettle;command:Run the tests with coverage;testdump;coveragedump" % P, P + "/solve.m", n=2)
+    t.check("the test passed; solve.m's lines ran and missed, each file's share", got, "MATLAB in tests: +testMain ;; here: ran 2, missed 3 | files: main.m=100% solve.m=50%")
+    said = [l for l in open(t.path("matlab.log")).read().split("\n") if "CoberturaFormat(" in l] if os.path.exists(t.path("matlab.log")) else []
+    t.check("the plugin: the folder above tests/", bool(said) and "CodeCoveragePlugin.forFolder(c, 'IncludingSubfolders', true" in said[0] and "if any(strcmpi(f, {'tests', 'test'})), c = p; end" in said[0], True)
+
+
+MEX_C = """#include "mex.h"
+
+int twice_calls;
+
+void mexFunction(int nlhs, mxArray* plhs[], int nrhs, const mxArray* prhs[]) {
+    int k = 21;
+    k = k * 2;
+    twice_calls += k;
+}
+"""
+
+
+def test_mex(t):
+    # A MEX function's C: the Build tab's tasks build it with mex -g; "Debug
+    # the MEX file in MATLAB" builds it in the command window's MATLAB and
+    # attaches the native debugger to that MATLAB, where a breakpoint in
+    # the C stops it as the command window calls the function. (The
+    # stand-in MATLAB is a Python process: the MEX file a library it loads.)
+    if not shutil.which("cc") or not (shutil.which("gdb") or shutil.which("lldb-dap")):
+        t.skip("no cc, or no gdb or lldb-dap")
+    # (Attaching, as debug.py's test_attaching: not where Linux lets a
+    # debugger attach only to what it started, Yama's ptrace_scope above 0,
+    # unless the tests are root.)
+    try:
+        with open("/proc/sys/kernel/yama/ptrace_scope") as f:
+            scope = f.read().strip()
+    except OSError:
+        scope = "0"
+    if scope != "0" and os.getuid() != 0:
+        t.skip("Yama's ptrace_scope is %s" % scope)
+    setup(t)
+    P = project(t)
+    t.write("p/twice.c", MEX_C)
+    tasks = "lua:for _, k in ipairs(blit.build.tasks()) do if k.system == 'MATLAB' and k.name:find('MEX') then print(k.name .. ' = ' .. k.cmd) end end"
+    t.check("its tasks", run(t, "workdir:%s;frame;buildsettle;%s" % (P, tasks), n=2),
+            "Build the MEX files = matlab -batch 'mex -g -outdir '\\''.'\\'' '\\''twice.c'\\''' ;; "
+            "Build the MEX file = cd ${fileDirname} && matlab -batch 'mex -g -outdir '\\''.'\\'' '\\''${fileBasename}'\\'''")
+    got = session(t, "workdir:%s;frame;open:%s/twice.c;break:7;command:Debug the MEX file in MATLAB;matlabanswered;debugwait:running;wait:500;"
+                  "matlabcmd:twice;debugwait:stopped;debugdump;key:F5;matlabanswered;matlabcmd:disp(7);matlabanswered;matlabconsole" % (P, P), P + "/main.m")
+    stop = next((l for l in got if l.startswith("stopped")), "")
+    pid = got[1].split("process ")[-1].split(")")[0] if len(got) > 1 else ""
+    t.check("built with -g in MATLAB, attached; stopped in the C as MATLAB called it, its variables read; on, MATLAB at its prompt again",
+            (got[:2], stop.split(" ")[:4], "k=21" in stop, got[-1].split(" | ")[2:]),
+            (["Building twice with mex -g in MATLAB…", "The native debugger is attached to MATLAB (process %s): call twice in the command window, and its breakpoints stop there" % pid],
+             ["stopped", "(breakpoint);", "stack:", "mexFunction@7"], True,
+             [">> clear mex; mex -g -outdir '@/p' '@/p/twice.c'; addpath('@/p')", "Building with 'gcc'.", "MEX completed successfully.", ">> twice", ">> disp(7)", "7", "> "]))
 
 
 def test_profiled_by_matlab(t):
