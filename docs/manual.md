@@ -160,7 +160,9 @@ GitHub when it starts, and again each day it is left open
 at any time. None of it holds up the start or the typing: curl, the
 checksum and the swap are programs run apart. If there is a newer
 release, blit fetches the file for this blit, checks its SHA-256 against
-the `.sha256` published beside it, and puts it in place: blit.app is
+the `.sha256` published beside it, checks its minisign signature (the
+`.minisig` beside it) against the release key built into this blit, and
+puts it in place: blit.app is
 unpacked beside the one there and the two swapped, the installer's
 `~/.local/opt/blit` the same from the tarball, the AppImage written
 beside it and renamed over it. The new version is the one that starts
@@ -170,7 +172,20 @@ in an Applications folder is updated without asking
 message whose Install button installs it); any other blit.app (one built
 here) is asked about first. A blit installed some other way (Homebrew,
 the tarball unpacked by hand, a build of your own) is only told that a
-new release is out; a build of your own never looks by itself. The release builds take their version from the tag
+new release is out; a build of your own never looks by itself.
+
+The signature is what makes an update safe: the `.sha256` comes from the
+same release as the file, so anyone who could publish a release could
+match it, but the release key's secret half is kept off GitHub. A blit
+built with the key (`packaging/release-key.pub`, built in when it is in
+the sources) installs only a file signed by it, and signed as that very
+file (its name, with its version, in the signature's trusted comment, so
+an older release's file cannot pass for a newer one); a release without a
+signature is not even fetched, and one whose signature is not good is
+deleted, each said. `blit --verify-release FILE NAME` makes the same
+check by hand. A build without the key (one from the sources) goes by the
+SHA-256 alone. How a release is signed: `packaging/sign.sh` (the release
+workflow leaves the release a draft until it is). The release builds take their version from the tag
 (`-DBLIT_VERSION`); other builds say they are `project()`'s version in
 CMakeLists.txt.
 
@@ -3760,9 +3775,11 @@ and in the project's `rtl/`, `src/` and `hdl/`. `blit.opt.hdl.simulator`
 says by what: `"auto"` (the default: Icarus Verilog where it is
 installed, else Verilator, else Vivado's xsim), `"icarus"` (`iverilog
 -g2012 -s TB`, then `vvp`), `"verilator"` (`--binary`, its program run)
-or `"xsim"` (`xvlog`, `xelab -debug typical`, `xsim -R`). The run is a
+or `"xsim"` (`xvlog`, `xelab -debug typical`, then `xsim -tclbatch` with
+a script of blit's that logs every signal into `build/TB.vcd`, runs it to
+the end and quits). The run is a
 simulation: what it says is read for problems, and the dump it writes
-(`$dumpfile`) opens in a wave tab as it ends (see [Waves](#waves)).
+(`$dumpfile`, or xsim's VCD) opens in a wave tab as it ends (see [Waves](#waves)).
 
 **Write a testbench for a module…** (`\ h v B`) lists the design's
 modules that have ports and writes `MODULE_tb` for the one chosen, in the
@@ -10361,6 +10378,13 @@ grow from the start of the run as it reads (the bottom row says
 either side of a cut, `$dumpoff` stretches across one, and notes on the
 lines they were on. It takes more memory while it reads (about a part a
 thread more).
+
+Questa's `.wlf` opens too, made a VCD first by Questa's own `wlf2vcd`
+where the file is (on this machine, or on the machine it is on, through
+the agent): Questa must be on the `PATH` there, and the bottom row says
+so if it is not. Vivado's `.wdb` is a format nothing outside Vivado
+reads; opened, its tab says so and what to do instead (have xsim write a
+VCD: `open_vcd waves.vcd; log_vcd /*`, as blit's own xsim runs do).
 Opened for the first time, the list is each scope's signals (up to 64)
 under the scope's name, a signal seen under another name (an alias, as
 `tb.clk` and `tb.u_cnt.clk`) once; a dump of one scope has no headings.
@@ -10713,7 +10737,7 @@ opens it, made first with one to fill in from the project's file list;
     { "name": "questa", "simulator": "questa", "filelists": ["rtl.f", "tb/tb.f"],
       "top": "tb_top", "defines": ["SIM"], "incdirs": ["tb/inc"],
       "plusargs": ["+UVM_VERBOSITY=UVM_LOW"], "options": ["-timescale=1ns/1ps"],
-      "run_options": ["-voptargs=+acc"], "bin": "/opt/questa/bin" },
+      "run_options": ["-voptargs=+acc"], "bin": "/opt/questa/bin", "waves": true },
     { "name": "lint", "simulator": "verilator", "filelists": ["rtl.f"], "top": "dut" } ] }
 ```
 
@@ -10739,6 +10763,20 @@ to the simulator as its `-f`, the build goes in that folder, the test is
 (`+verilator+seed+`, `-sv_seed`, `-svseed`, `+ntb_random_seed=`). Its
 output is kept as the run's log (`last.log` there): as it ends, its
 failed assertions are read from it, and what failed is said.
+
+Questa and xsim write no waves unless told, so blit's run line tells
+them: Questa's runs `vcd file .blit/sim/NAME/waves.vcd; vcd add -r /*`
+before `run -all` (with `-voptargs=+acc`, so the optimizer keeps the
+signals, unless `run_options` say a `+acc` or `-voptargs` of their own),
+and xsim's is elaborated with `-debug typical` (unless `options` say a
+`-debug`) and run with a Tcl script of blit's that does `open_vcd
+waves.vcd; log_vcd /*`. The VCD opens in a wave tab as the run ends, as
+a Verilator or Icarus task's does. A large design's every signal makes a
+large VCD: `"waves": false` in the configuration leaves them out (and its
+own `$dumpvars` are still found). Verilator, Icarus, Xcelium and VCS dump
+what the testbench's `$dumpfile` and `$dumpvars` say. A regression's jobs
+write none (they run at once in the configuration's one folder); a job
+run again by itself from the regression's tab does.
 
 **Regressions.** A regression file, JSON or YAML (the plain part of YAML:
 maps and lists, by indentation or in brackets, `#` comments), says which
@@ -11382,7 +11420,8 @@ does not finish and takes all the memory the machine has.
   finder lists the whole folder again when it opens (as above), across the
   connection. A language server's own output there is not kept
   (`BLIT_LSP_LOG` is for local ones). Programs a script starts run on this
-  machine, not that one. The project folder for a file opened there on its
+  machine unless it asks for that one (`blit.system(cmd, { host = ... })`).
+  The project folder for a file opened there on its
   own is its own folder (opening the project's folder sets it).
 - Debugging: with gdb the program's output reaches the Debug tab a line at
   a time where `stdbuf` (coreutils) is there, and when it flushes it where
@@ -11462,16 +11501,45 @@ does not finish and takes all the memory the machine has.
   Marks stay on their line and column when the text around them changes:
   a script that marks things marks them again (on `TextChanged`). Floating
   boxes show text and never take the keyboard. There is no API for the
-  language server, the side panel or git yet (a script can run git with
-  `blit.system`). `blit.system` is not on Windows yet.
+  language server or git yet (a script can run git with `blit.system`);
+  the side panel has one (`blit.panel`, see [Panels, buttons and the
+  menu](#panels-buttons-and-the-menu)). `blit.system` is not on Windows yet.
 - Momentum after a touchpad flick comes from the system and is macOS only;
   elsewhere a touchpad stops when the fingers do, unless the system adds a
   glide of its own.
 - The side panel: names too long for it are cut short (ending in "…");
-  a folder on another machine is not watched (it is read again when the
-  window gets focus, on Cmd+R, after the tree's own changes, and when a
-  task, debug session or notebook cell run there ends); hidden
-  files other than `.git` and `.DS_Store` are always shown.
+  a folder on another machine is watched by blit's agent there (inotify on
+  Linux; where the agent cannot watch, it is looked at every
+  `blit.opt.remote.poll` seconds, and read again when the window gets
+  focus, on Cmd+R, and when a task, debug session or notebook cell run
+  there ends); hidden files other than `.git` and `.DS_Store` are always
+  shown.
+- MATLAB: a live script (`.mlx`) opens read only, as the script it holds
+  ("Import the live script as a .m" makes one to edit); Simulink models
+  (`.slx`, `.mdl`) are not understood (there is no Simulink support at
+  all).
 - A line longer than 4 billion columns will not display correctly.
 - If another program truncates the open file, the missing part reads as
   blanks instead of crashing the editor.
+
+## Tried against the real thing
+
+The tests run blit against stand-ins: small programs shaped as each tool
+answers (OpenOCD, gdb servers, Vivado, Questa, sbatch, MATLAB and the rest)
+and simulated boards (QEMU). What is below was also tried with the real
+tool or board; anything not in this table has met only its stand-in, and
+may differ from it in a way the stand-in does not show.
+
+| What | Tried with | When | What was checked |
+|---|---|---|---|
+| MATLAB console and runs | MATLAB R2026b on macOS | Dec 2026 | The console's session (`blit_session.m`), errors with their file and line, figures in tabs |
+| MATLAB new project | MATLAB R2026b | Dec 2026 | `buildtool test` finds the template's package |
+| MAT-files | Files MATLAB R2026b wrote | Dec 2026 | string, datetime, duration, categorical and table values (v7 and v7.3) |
+| Measuring cycles | STM32H743 (FK743M5) over ST-LINK | Dec 2026 | blit's count against the chip's own DWT count (26042 against 25997, the 45 being the first line's breakpoint) |
+| FPGA flash progress | Digilent Basys 3, openFPGALoader | Dec 2026 | A flash's progress and time |
+| ESP-IDF flash progress | ESP32-S3, ESP-IDF 6.1 (`idf.py flash`) | Dec 2026 | Progress, and esptool's fast reflash of only the changed sectors |
+| QEMU boards, gdb, Icarus, Verilator, Yosys | The real programs, in CI on Linux and macOS | Each change | The suites that drive them (they skip where a program is missing) |
+
+Not yet tried with the real tool: Vivado and xsim, Questa and its WLF
+files, Quartus, Slurm, J-Link, pyOCD, probe-rs, Black Magic Probe, ITM and
+RTT on a board, Zephyr's `west`, Lauterbach, Keil and IAR, and Windows.
