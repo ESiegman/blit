@@ -423,6 +423,12 @@ std::vector<Leaf> leader_tree() {
     cmd("nR", "restart kernel", "Restart the kernel");
     cmd("nv", "value at cursor", "Show the value at the cursor");
     cmd("nV", "variables", "Show the notebook's variables");
+    cmd("nx", "run stale cells", "Run the stale cells");
+    cmd("ng", "gather code for output", "Gather the code for this output");
+    cmd("np", "projection boxes", "Show the values beside the function (projection boxes)");
+    cmd("nu", "wrap in variants", "Wrap the lines in variants");
+    cmd("nU", "switch variant\xE2\x80\xA6", "Switch the variant\xE2\x80\xA6");
+    cmd("nW", "where file came from", "Where did this file come from?");
     cmd("nt", "TensorBoard logs\xE2\x80\xA6", "Open TensorBoard's logs\xE2\x80\xA6");
 
     group("d", "debug");

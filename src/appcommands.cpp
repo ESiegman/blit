@@ -730,6 +730,12 @@ void App::commands_create() {
     own("Write the hidden messages for Vivado (set_msg_config)", {}, [this] { fpga_rules_tcl(); });
     own("Compare benchmark results\xE2\x80\xA6", {}, [this] { bench_compare_pick(); });
     in_cells("Run all the cells", {}, [this] { nb_run_all(); });
+    own("Run the stale cells", {}, [this] { nb_run_stale(); });
+    own("Gather the code for this output", {}, [this] { nb_gather(); });
+    own("Show the values beside the function (projection boxes)", {}, [this] { proj_toggle(); });
+    own("Wrap the lines in variants", {}, [this] { variant_wrap_lines(); });
+    own("Switch the variant\xE2\x80\xA6", {}, [this] { variant_switch_pick(); });
+    own("Where did this file come from?", {}, [this] { prov_where(); });
     // A script's "# %%" cells (a notebook's, or any Python file's), as Jupyter's cell commands.
     in_cells("Run the cell and stay", {}, [this] { nb_cell(CellOp::kRunStay); });
     in_cells("Run the cell and insert one below", {}, [this] { nb_cell(CellOp::kRunInsert); });

@@ -23,6 +23,9 @@
 #include <cctype>
 #include <atomic>
 #include <deque>
+#include <filesystem>
+#include <map>
+#include <set>
 
 #include "app.hpp"
 #include "projenv.hpp"
@@ -36,6 +39,7 @@
 #include "look.hpp"
 #include "missing.hpp"
 #include "notebook.hpp"
+#include "variants.hpp"
 #include "json.hpp"
 #include "remote.hpp"
 #include "table.hpp"
@@ -126,7 +130,81 @@ struct NotebookTab {
     // when they last were, and that more have come since.)
     u64 put_ns = 0;
     bool put_due = false;
+    // Each run of a cell, in order, with the names each of its statements
+    // read, bound and changed in place (the kernel's, from its text) and
+    // those it changed that its text did not say; each name's last run to
+    // write it. A cell that reads a name written since it ran is stale; the
+    // code behind a result is gathered back from it.
+    struct Stmt {
+        u32 first = 0, last = 0;  // (its lines in the code run, from 1)
+        std::vector<std::string> reads, defs, mods;
+    };
+    struct Ran {
+        u64 key = 0, seq = 0;
+        std::string code;
+        std::vector<Stmt> stmts;
+        std::vector<std::string> changed;
+    };
+    std::vector<Ran> history;
+    std::map<std::string, std::pair<u64, u64>> wrote;  // name: (the run's seq, its cell's key)
+    u64 seq = 0;
+    bool reacting = false;  // (notebook.reactive: the stale cells below one that ran, being run)
 };
+
+// ---------------------------------------------------------------- stale cells
+
+namespace {
+// What a run of a cell read before binding it itself, and all it wrote.
+std::set<std::string> run_reads(const NotebookTab::Ran& r) {
+    std::set<std::string> reads, bound;
+    for (const NotebookTab::Stmt& s : r.stmts) {
+        for (const std::string& n : s.reads)
+            if (!bound.contains(n)) reads.insert(n);
+        bound.insert(s.defs.begin(), s.defs.end());
+    }
+    return reads;
+}
+std::set<std::string> run_writes(const NotebookTab::Ran& r) {
+    std::set<std::string> w(r.changed.begin(), r.changed.end());
+    for (const NotebookTab::Stmt& s : r.stmts) w.insert(s.defs.begin(), s.defs.end()), w.insert(s.mods.begin(), s.mods.end());
+    return w;
+}
+const NotebookTab::Ran* last_run(const NotebookTab& nb, u64 key) {
+    if (!key) return nullptr;
+    for (size_t i = nb.history.size(); i-- > 0;)
+        if (nb.history[i].key == key) return &nb.history[i];
+    return nullptr;
+}
+// The names a cell read that another cell has written since it ran.
+std::vector<std::string> stale_names(const NotebookTab& nb, u64 key) {
+    std::vector<std::string> out;
+    const NotebookTab::Ran* r = last_run(nb, key);
+    if (!r) return out;
+    for (const std::string& n : run_reads(*r))
+        if (const auto w = nb.wrote.find(n); w != nb.wrote.end() && w->second.first > r->seq && w->second.second != key) out.push_back(n);
+    return out;
+}
+// The kernel's done line taken in: the run kept, the names it wrote marked.
+void took_run(NotebookTab& nb, u64 key, const std::string& code, const std::string& line) {
+    json::Doc doc;
+    if (!doc.parse(line)) return;
+    NotebookTab::Ran r;
+    r.key = key;
+    r.seq = ++nb.seq;
+    r.code = code;
+    auto names = [](const json::Value& v) {
+        std::vector<std::string> out;
+        for (const json::Value n : v) out.emplace_back(n.str());
+        return out;
+    };
+    for (const json::Value s : doc.root()["stmts"])
+        r.stmts.push_back({static_cast<u32>(s.at(0).integer()), static_cast<u32>(s.at(1).integer()), names(s.at(2)), names(s.at(3)), names(s.at(4))});
+    r.changed = names(doc.root()["changed"]);
+    for (const std::string& n : run_writes(r)) nb.wrote[n] = {r.seq, key};
+    nb.history.push_back(std::move(r));
+    if (nb.history.size() > 4000) nb.history.erase(nb.history.begin(), nb.history.begin() + 1000);  // (the oldest let go of)
+}
+}  // namespace
 
 namespace {
 
@@ -1019,6 +1097,7 @@ void App::nb_sync() {
                     break;
                 case Kernel::Event::kDone:
                     if (!its) break;
+                    took_run(nb, nb.running.key, nb.running.code, e.text);
                     nb.count = e.count;
                     put_running(d, false);
                     touched = false;
@@ -1027,6 +1106,17 @@ void App::nb_sync() {
                     if (!e.flag) drop_waiting(d);  // (as Jupyter: after an error, nothing more)
                     if (nb.vars_doc && find_doc(nb.vars_doc)) nb.kernel->variables(++nb.values), ++nb.values_due;  // (its variables' tab, as they are now)
                     else nb.vars_doc = 0;
+                    // (notebook.reactive: the cells below it that are stale now, run; not again for those.)
+                    if (nb.waiting.empty() && nb.reacting) nb.reacting = false;
+                    else if (nb.waiting.empty() && e.flag && cfg_.notebook_reactive && !nb.history.empty()) {
+                        const std::vector<NotebookCell> cells_now = notebook_cells(d.ed.buf.text(0, d.ed.buf.size()));
+                        const std::vector<CellMatch> m = notebook_match(cells_now, *nb.cells);
+                        size_t ran = ~size_t{0};
+                        for (size_t i = 0; i < cells_now.size(); ++i)
+                            if (m[i].at >= 0 && (*nb.cells)[static_cast<size_t>(m[i].at)].key == nb.history.back().key) ran = i;
+                        if (ran != ~size_t{0})
+                            if (const std::vector<size_t> below = nb_stale_cells(d, ran); !below.empty()) nb.reacting = true, nb_queue(d, below);
+                    }
                     break;
                 case Kernel::Event::kEnded: {
                     nb.values_due = 0;  // (what was asked of it will not come)
@@ -1133,6 +1223,10 @@ void App::nb_restart() {
     if (nb.running.key) put_running(*d, false);
     nb.running = {};
     drop_waiting(*d);
+    nb.history.clear();  // (what the cells read and wrote: of the kernel that has gone)
+    nb.wrote.clear();
+    nb.reacting = false;
+    ++nb.gen;
     nb_start(*d);
     dirty_ = true;
 }
@@ -1263,11 +1357,31 @@ void App::nb_marks(FrameDesc& fd) {
             const std::vector<CellMatch> match = notebook_match(now, *nb.cells);
             Font& font = *font_;
             for (size_t i = 0; i < now.size() && i < lines.size(); ++i) {
-                if (now[i].kind != "code" || !match[i].same) continue;
+                if (now[i].kind != "code" || match[i].at < 0) continue;
+                // (Stale: a name it read written by another cell since it ran, said on its first line.)
+                std::string stale;
+                for (const std::string& n : stale_names(nb, (*nb.cells)[static_cast<size_t>(match[i].at)].key)) stale += (stale.empty() ? "" : ", ") + n;
+                if (!stale.empty()) {
+                    const u64 at = lines[i].head;
+                    const std::string said = "\xE2\x9F\xB3 stale: " + stale + " changed since it ran";  // ⟳
+                    TextBox box;
+                    box.resize(std::min<u32>(width_of(said), 120), 1);
+                    put(box, font, 0, 0, said, ink::kWarning);
+                    nb.cells_of_notes.push_back(std::move(box.cells));
+                    nb.texts.push_back(std::to_string(at + 1) + ": " + said.substr(4));
+                    const u64 start = d->ed.buf.line_start(at);
+                    nb.notes.push_back({at, d->ed.col_between(start, d->ed.line_end(at)) + 3, nullptr, static_cast<u32>(nb.cells_of_notes.back().size())});
+                }
+                if (!match[i].same) continue;
                 std::string said = (*nb.cells)[static_cast<size_t>(match[i].at)].output;
                 if (said.empty()) continue;
                 const u64 at = lines[i].end > lines[i].first ? lines[i].end - 1 : lines[i].head;
+                if (!stale.empty() && at == lines[i].head) continue;  // (its one line has the stale note)
                 said = "\xE2\x86\x92 " + said;  // →
+                if (const std::vector<std::string> v = active_variants((*nb.cells)[static_cast<size_t>(match[i].at)].source, nb.lang == "matlab" ? "%" : "#"); !v.empty()) {
+                    said += " \xC2\xB7 variant";  // (the variants it ran with)
+                    for (size_t k = 0; k < v.size(); ++k) said += (k ? ", " : " ") + v[k];
+                }
                 TextBox box;
                 box.resize(std::min<u32>(width_of(said), 120), 1);
                 put(box, font, 0, 0, said, ink::kMuted);
@@ -1319,6 +1433,116 @@ std::string App::nb_cells_dump() {
         out += "\n";
     }
     return out;
+}
+
+
+// The cells (their places in the script, in order) to run so that none is
+// stale: those that are, and after them those that read what they write.
+// `after`: only those below that cell.
+std::vector<size_t> App::nb_stale_cells(Doc& d, size_t after) {
+    NotebookTab& nb = *d.nb;
+    const std::vector<NotebookCell> now = notebook_cells(d.ed.buf.text(0, d.ed.buf.size()));
+    const std::vector<CellMatch> match = notebook_match(now, *nb.cells);
+    std::vector<size_t> out;
+    std::set<std::string> dirty;
+    for (size_t i = after == ~size_t{0} ? 0 : after + 1; i < now.size(); ++i) {
+        if (now[i].kind != "code" || match[i].at < 0) continue;
+        const u64 key = (*nb.cells)[static_cast<size_t>(match[i].at)].key;
+        const NotebookTab::Ran* r = last_run(nb, key);
+        if (!r) continue;
+        const std::set<std::string> reads = run_reads(*r);
+        const bool stale = !stale_names(nb, key).empty() || std::ranges::any_of(reads, [&](const std::string& n) { return dirty.contains(n); });
+        if (!stale) continue;
+        out.push_back(i);
+        for (const std::string& n : run_writes(*r)) dirty.insert(n);
+    }
+    return out;
+}
+
+// "Run the stale cells": those whose inputs another cell has changed since
+// they ran, and those that read what they write, in order.
+void App::nb_run_stale() {
+    Doc* d = nb_of(*pane_->doc);
+    if (!d || d->nb->lang != "python") return notify("Not a Python notebook");
+    const std::vector<size_t> which = nb_stale_cells(*d);
+    if (which.empty()) return notify("No cell is stale");
+    nb_queue(*d, which);
+    std::string names;
+    for (const size_t i : which) names += (names.empty() ? "" : ", ") + std::to_string(i + 1);
+    notify("Running the stale cells: " + names);
+}
+
+// "Gather the code for this output": from the cell at the cursor's last
+// run back through the runs before it, the statements that bound or changed
+// what it read (and what they read, and so on), in the order they ran, as a
+// new script beside the notebook.
+void App::nb_gather() {
+    Doc* d = nb_of(*pane_->doc);
+    if (!d || d->nb->lang != "python") return notify("Not a Python notebook");
+    NotebookTab& nb = *d->nb;
+    const std::string text = d->ed.buf.text(0, d->ed.buf.size());
+    const std::vector<CellLines> lines = notebook_cell_lines(text);
+    const std::vector<NotebookCell> now = notebook_cells(text);
+    const std::vector<CellMatch> match = notebook_match(now, *nb.cells);
+    const u64 line = d == pane_->doc ? d->ed.buf.line_of(d->ed.cursor()) : 0;
+    size_t k = 0;
+    while (k + 1 < lines.size() && lines[k + 1].head <= line) ++k;
+    if (k >= now.size() || now[k].kind != "code" || match[k].at < 0) return notify("Put the cursor in a code cell that has run");
+    const NotebookTab::Ran* target = last_run(nb, (*nb.cells)[static_cast<size_t>(match[k].at)].key);
+    if (!target) return notify("That cell has not run in this kernel: run it first");
+    const size_t ti = static_cast<size_t>(target - nb.history.data());
+    std::map<size_t, std::set<size_t>> keep;  // (run: its statements kept)
+    for (size_t s = 0; s < target->stmts.size(); ++s) keep[ti].insert(s);
+    std::set<std::string> needed = run_reads(*target);
+    for (size_t h = ti; h-- > 0 && !needed.empty();) {
+        const NotebookTab::Ran& r = nb.history[h];
+        std::set<std::string> said;  // (what its statements say they write: the rest it changed out of sight)
+        for (const NotebookTab::Stmt& st : r.stmts) said.insert(st.defs.begin(), st.defs.end()), said.insert(st.mods.begin(), st.mods.end());
+        if (std::ranges::any_of(r.changed, [&](const std::string& n) { return needed.contains(n) && !said.contains(n); })) {  // (all of it)
+            for (size_t s = 0; s < r.stmts.size(); ++s) keep[h].insert(s);
+            for (const std::string& n : run_reads(r)) needed.insert(n);
+            continue;
+        }
+        for (size_t s = r.stmts.size(); s-- > 0;) {
+            const NotebookTab::Stmt& st = r.stmts[s];
+            const bool binds = std::ranges::any_of(st.defs, [&](const std::string& n) { return needed.contains(n); });
+            const bool changes = std::ranges::any_of(st.mods, [&](const std::string& n) { return needed.contains(n); });
+            if (!binds && !changes) continue;
+            keep[h].insert(s);
+            for (const std::string& n : st.defs)
+                if (std::ranges::find(st.mods, n) == st.mods.end()) needed.erase(n);  // (bound here: nothing before it needed for it)
+            for (const std::string& n : st.reads) needed.insert(n);
+        }
+    }
+    std::string out = "# Gathered by blit from " + d->ed.path.substr(d->ed.path.rfind('/') + 1) + ": the code behind cell " + std::to_string(k + 1) +
+                      ", in the order it ran.\n# (By the names each statement read and wrote: what a call changed out of sight is not seen.)\n";
+    size_t statements = 0;
+    for (const auto& [h, stmts] : keep) {
+        const NotebookTab::Ran& r = nb.history[h];
+        int cell = -1;  // (where that cell is now)
+        for (size_t i = 0; i < now.size(); ++i)
+            if (match[i].at >= 0 && (*nb.cells)[static_cast<size_t>(match[i].at)].key == r.key) cell = static_cast<int>(i);
+        out += "\n# %%" + (cell >= 0 ? " cell " + std::to_string(cell + 1) : std::string(" a cell since deleted")) + "\n";
+        std::vector<std::string> code_lines;
+        for (size_t at = 0; at <= r.code.size();) {
+            const size_t nl = std::min(r.code.find('\n', at), r.code.size());
+            code_lines.push_back(r.code.substr(at, nl - at));
+            at = nl + 1;
+        }
+        for (const size_t s : stmts) {
+            for (u32 l = r.stmts[s].first; l <= r.stmts[s].last && l >= 1 && l <= code_lines.size(); ++l) out += code_lines[l - 1] + "\n";
+            ++statements;
+        }
+    }
+    if (is_remote(d->ed.path)) return notify("Gathering works on a notebook on this machine");
+    const std::string base = d->ed.path.substr(0, d->ed.path.rfind('.'));
+    std::string path = base + "-gathered.py";
+    for (int n = 2; std::filesystem::exists(path); ++n) path = base + "-gathered-" + std::to_string(n) + ".py";
+    std::string err;
+    if (!fs_write(path, out, &err)) return notify("Could not write " + path + ": " + err, 1);
+    if (!open_path(path.c_str())) return;
+    notify("Gathered " + std::to_string(statements) + (statements == 1 ? " statement" : " statements") + " from " + std::to_string(keep.size()) + (keep.size() == 1 ? " run" : " runs") + " into " +
+           path.substr(path.rfind('/') + 1));
 }
 
 // ---------------------------------------------------------------- MATLAB's sections

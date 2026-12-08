@@ -1392,6 +1392,7 @@ void Builds::build_ended(u64 doc, int status, const std::string& missing) {
         // (A simulation: the dump it wrote opened in the wave tab, or read again, as its output and command say which: appsim.cpp.)
         if (r->kind == "simulation") host_.sim_ended(doc, r->dir, r->cmd, r->started_at);
         else if (status == 0 && !r->stopped) host_.bench_ended(doc, r->dir, r->cmd, r->name, r->started_at);
+        if (!r->stopped) host_.run_ended(r->dir, r->cmd, r->name, status, r->started_at);
         // (An FPGA build, said or seen: its reports read, appfpgaresults.cpp.)
         if (!r->key.empty() && !r->stopped && (r->kind == "synthesis" || (r->kind.empty() && (!fpga_tool(r->cmd).empty() || r->timing))))
             host_.fpga_ended(doc, r->key, r->name, r->dir, r->started_at, r->errors, r->warnings);

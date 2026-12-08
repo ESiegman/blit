@@ -137,7 +137,7 @@ void App::bench_keep_text(const std::string& from, const std::string& text, bool
     const std::string ext = lines || from.ends_with(".jsonl") ? ".jsonl" : ".json";
     if (!fs_write(dir + "/" + name + ext, text, &err)) return notify("Could not write " + dir + "/" + name + ext + ": " + err, 1);
     const std::string power = bench_power();
-    fs_write(dir + "/" + name + ".meta", "from " + from + "\ncommit " + (commit.empty() ? "none" : commit) + (trim_nl(dirty).empty() ? "" : " dirty") + "\npower " + power + "\n", &err);
+    fs_write(dir + "/" + name + ".meta", "from " + from + "\ncommit " + (commit.empty() ? "none" : commit) + (trim_nl(dirty).empty() ? "" : " dirty") + "\npower " + power + "\n" + (bench_variants_.empty() ? std::string() : "variants " + bench_variants_ + "\n"), &err);
     notify("Kept as " + name + " (" + runs.front().tool + ", " + std::to_string(runs.front().rows.size()) + " benchmarks; " + power + ")");
 }
 
@@ -169,6 +169,14 @@ void App::bench_task_ended(u64 term, const std::string& dir, const std::string& 
         }
     }
     if (in_word) words.push_back(w);
+    // (The variants its scripts have active, noted with what it keeps.)
+    struct Noted {
+        std::string& v;
+        ~Noted() { v.clear(); }
+    } noted{bench_variants_};
+    for (const std::string& word : words)
+        if (!word.empty() && word[0] != '-')
+            if (const std::string v = variants_active(word[0] == '/' ? word : dir + "/" + word); !v.empty()) bench_variants_ += (bench_variants_.empty() ? "" : "; ") + v;
     bool kept = false;
     for (size_t i = 0; i < words.size(); ++i)
         for (const std::string_view flag : {"--benchmark_out", "--export-json", "--benchmark-json"}) {

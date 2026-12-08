@@ -716,6 +716,8 @@ int App::run_bench() {
 //                          sharetextwait:NAME|TEXT; sharefollow[:NAME]; shareterm; sharehold:1/0; sharejoinstr; shareot:N
 //                          (the transforms checked at random)
 //   crumbsdump             print the breadcrumbs under the split in front's tabs, " > " between them
+//   jobswait               wait for the jobs on blit's own threads to end (a run being kept, a history read): 20 s at most
+//   projdump               print the projection boxes' values, line: what it set, once the run under way has ended
 //   locatedump             print the fault last located: its five most suspect lines, each with its score and the failing and passing tests that ran it
 //   coveragedump           print the lines the last run with coverage ran and missed in the file in front, and each file's share
 //   testdump               print the project's tests by group (+ passed, x failed, - skipped, . not run), once found and run
@@ -2081,6 +2083,10 @@ void App::run_script(const char* script) {
         } else if (verb == "buildpanel") {  // the side panel's Build tab
             if (!panel_px()) panel_toggle();
             panel_show_build();
+        } else if (verb == "jobswait") {  // the jobs on threads of blit's own (a run kept, a history read) have ended, 20 s at most
+            settle_until([&] { return !cpp_busy(); }, 20'000);
+        } else if (verb == "projdump") {  // the projection boxes' values beside their lines, once the run under way has ended
+            std::fprintf(stderr, "%s\n", proj_dump().c_str());
         } else if (verb == "locatedump") {  // the fault last located: its five most suspect lines (file:line score (failing passing))
             test_dump();
             std::fprintf(stderr, "%s\n", test_located_dump().c_str());
