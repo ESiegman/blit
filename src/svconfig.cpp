@@ -72,6 +72,8 @@ std::string sim_tool_canon(std::string_view name) {
     if (n == "xcelium" || n == "xrun" || n == "ius" || n == "incisive") return "xcelium";
     if (n == "vcs") return "vcs";
     if (n == "xsim" || n == "vivado") return "xsim";
+    if (n == "ghdl") return "ghdl";
+    if (n == "nvc") return "nvc";
     return {};
 }
 
@@ -82,6 +84,8 @@ std::string_view sim_tool_name(std::string_view tool) {
     if (tool == "xcelium") return "Xcelium";
     if (tool == "vcs") return "VCS";
     if (tool == "xsim") return "xsim";
+    if (tool == "ghdl") return "GHDL";
+    if (tool == "nvc") return "nvc";
     return "a command";
 }
 
@@ -113,7 +117,7 @@ bool sim_configs_read(std::string_view text, SimConfigs* out, std::string* why) 
             return false;
         }
         if (c.tool.empty() && c.command.empty()) {
-            *why = c.name + ": \"simulator\" is one of verilator, icarus, questa, xcelium, vcs, xsim (or give a \"command\")";
+            *why = c.name + ": \"simulator\" is one of verilator, icarus, questa, xcelium, vcs, xsim, ghdl, nvc (or give a \"command\")";
             return false;
         }
         c.filelists = list(j["filelists"]);
@@ -258,6 +262,15 @@ std::string sim_compile_line(const SimConfig& c, const FileList& fl, const std::
     if (t == "questa") return "vlib " + sh_word(dir + "/work") + " && vlog -sv -work " + sh_word(dir + "/work") + opts + f;
     if (t == "xcelium") return "xrun -sv -elaborate -xmlibdirpath " + sh_word(dir) + (top.empty() ? std::string() : " -top " + sh_word(top)) + opts + f;
     if (t == "vcs") return "vcs -full64 -sverilog" + (top.empty() ? std::string() : " -top " + sh_word(top)) + " -o " + sh_word(dir + "/simv") + opts + f;
+    // VHDL's: the list's .vhd and .vhdl files (in its order, which is
+    // analysis order) as VHDL-2008, analysed into a work library of blit's
+    // and the top elaborated. (A path with a space in it is not read.)
+    const std::string vhdl = "$(grep -iE '\\.(vhd|vhdl)$' " + sh_word(flat) + ")";
+    if (t == "ghdl")
+        return "ghdl -i --std=08 --workdir=" + sh_word(dir) + opts + " " + vhdl + " && ghdl -m --std=08 --workdir=" + sh_word(dir) + opts + " " +
+               sh_word(top.empty() ? std::string("tb") : top);
+    if (t == "nvc")
+        return "nvc --std=2008 --work=" + sh_word("work:" + dir + "/work") + " -a" + opts + " " + vhdl + " -e " + sh_word(top.empty() ? std::string("tb") : top);
     if (t == "xsim") {  // (xvlog takes no +incdir+ in its -f: they are given as -i, the macros as -d)
         std::string inc;
         for (const std::string& d : fl.incdirs) inc += " -i " + sh_word(d);
@@ -300,6 +313,16 @@ std::string sim_run_line(const SimConfig& c, const std::string& flat, const std:
         return "vsim -c -lib " + sh_word(dir + "/work") + " " + sh_word(c.top.empty() ? std::string("tb") : c.top) + acc + " -do " + sh_word(script) + seed + words(plus) + ropts;
     }
     if (t == "xcelium") return "xrun -R -xmlibdirpath " + sh_word(dir) + seed + words(plus) + ropts;
+    // (VHDL's: no plusargs nor seed of their own; the waves an FST, every signal.)
+    if (t == "ghdl") {
+        const std::string w = sim_waves_file(c, dir);
+        return "ghdl -r --std=08 --workdir=" + sh_word(dir) + " " + sh_word(c.top.empty() ? std::string("tb") : c.top) + (w.empty() ? std::string() : " --fst=" + sh_word(w)) + ropts;
+    }
+    if (t == "nvc") {
+        const std::string w = sim_waves_file(c, dir);
+        return "nvc --std=2008 --work=" + sh_word("work:" + dir + "/work") + " -r " + sh_word(c.top.empty() ? std::string("tb") : c.top) +
+               (w.empty() ? std::string() : " --format=fst --wave=" + sh_word(w)) + ropts;
+    }
     if (t == "vcs") return sh_word(dir + "/simv") + seed + words(plus) + ropts;
     if (t == "xsim") {
         std::string tp;
@@ -318,7 +341,9 @@ std::string xsim_waves_script(const std::string& vcd, const std::string& tcl) {
 }
 
 std::string sim_waves_file(const SimConfig& c, const std::string& dir) {
-    if (!c.waves || !c.command.empty() || (c.tool != "questa" && c.tool != "xsim")) return {};
+    if (!c.waves || !c.command.empty()) return {};
+    if (c.tool == "ghdl" || c.tool == "nvc") return dir + "/waves.fst";
+    if (c.tool != "questa" && c.tool != "xsim") return {};
     return dir + "/waves.vcd";
 }
 

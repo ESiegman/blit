@@ -17,6 +17,11 @@
 //     prints them ("Device utilisation:", "Max frequency for clock");
 //   - yosys's stat, text or -json: the cells by type, counted (no device:
 //     nothing available to set them against);
+//   - Vivado's report_power (its summary: on-chip power, dynamic and
+//     static, junction temperature, confidence), report_cdc (each rule's
+//     severity and count: "Critical  CDC-1  4  1-bit unknown CDC
+//     circuitry"), and report_methodology and report_drc (the rules broken,
+//     their severity and how many times, from the summary's table);
 //   - Lattice's map report (.mrp, Radiant's and Diamond's): "Number of
 //     LUT4s: 41 out of 32256 (0%)" and the like; and Diamond's timing report
 //     (.twr): each FREQUENCY preference's maximum, its errors and score.
@@ -41,6 +46,14 @@ struct FpgaUse {
     double used = 0, available = 0;  // (available 0: not said, yosys's)
 };
 
+// A rule a check found broken: report_methodology's, report_drc's ("TIMING-18",
+// "Warning", "Missing input or output delay", 1), report_cdc's ("CDC-1",
+// "Critical", "1-bit unknown CDC circuitry", 4).
+struct FpgaCheck {
+    std::string id, severity, what;
+    u32 count = 0;
+};
+
 struct FpgaResults {
     std::string tool;    // "Vivado", "nextpnr", "yosys", "Lattice"
     std::string device;  // as the report names it
@@ -51,12 +64,21 @@ struct FpgaResults {
     std::vector<FpgaClock> clocks;
     std::vector<FpgaUse> use;
     u32 errors = 0, warnings = 0;  // the run's problems (critical warnings among the warnings)
+    // Vivado's report_power: on-chip, dynamic and static (W), the junction (C), its confidence ("Low").
+    bool power = false;
+    double watts = 0, dynamic = 0, device_static = 0, junction = 0;
+    std::string confidence;
+    // The checks' rules broken (report_methodology's, report_drc's,
+    // report_cdc's), each read when its report was (the flag: read, even
+    // with none broken).
+    std::vector<FpgaCheck> methodology, drc, cdc;
+    bool has_methodology = false, has_drc = false, has_cdc = false;
     std::vector<std::string> from;  // the files read, as given
     i64 when = 0;  // when the run ended (seconds since 1970)
     // (how late a stage the timing and the use were read from, so that a
     // routed report is not replaced by a synthesised one: 0 none)
     u8 timing_rank = 0, use_rank = 0;
-    bool empty() const { return !timing && clocks.empty() && use.empty(); }
+    bool empty() const { return !timing && clocks.empty() && use.empty() && !power && !has_methodology && !has_drc && !has_cdc; }
 };
 
 // One file's text (or a run's output, `name` empty) read into `r`, over

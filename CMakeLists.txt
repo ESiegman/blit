@@ -480,7 +480,7 @@ target_sources(blit PRIVATE src/appnav.cpp)
 target_sources(blit PRIVATE src/serial.cpp src/streamtab.cpp src/serialtab.cpp src/appserial.cpp src/pump.cpp)
 # Embedded checks and decoders: serial frames, an STM32H7's DMA buffers, udev
 # rules, clock trees, GPIO pins (embcheck.cpp), and their commands (appemb.cpp).
-target_sources(blit PRIVATE src/appemb.cpp src/embcheck.cpp src/apppio.cpp src/appmca.cpp src/appmex.cpp src/apppyconsole.cpp src/topdown.cpp src/appprojects.cpp src/sysview.cpp src/appsysview.cpp)
+target_sources(blit PRIVATE src/appemb.cpp src/embcheck.cpp src/apppio.cpp src/appmca.cpp src/appmex.cpp src/apppyconsole.cpp src/topdown.cpp src/appprojects.cpp src/sysview.cpp src/appsysview.cpp src/blockdesign.cpp)
 # FPGA work: expressions over a design's names (a wave search, parameters' values).
 target_sources(blit PRIVATE src/hdlexpr.cpp src/apphdlcheck.cpp src/vivadomsgs.cpp src/appfpgamsg.cpp src/appfpgagen.cpp)
 # The loopback socket module (a tool's TCP port here, connected to again as
@@ -691,6 +691,10 @@ if(BLIT_DEV)
   add_executable(blit_openmp_test tests/openmp_test.cpp src/fsio.cpp)
   target_link_libraries(blit_openmp_test PRIVATE blit_core blit_lsp SDL3::SDL3)
   add_test(NAME openmp COMMAND blit_openmp_test)
+  # A Vivado block design as Markdown and a Mermaid chart (tests/blockdesign_test.cpp).
+  add_executable(blit_blockdesign_test tests/blockdesign_test.cpp src/blockdesign.cpp)
+  target_link_libraries(blit_blockdesign_test PRIVATE blit_core blit_lsp)
+  add_test(NAME blockdesign COMMAND blit_blockdesign_test ${CMAKE_SOURCE_DIR}/tests/blockdesign)
   # A machine's CPUs, caches and NUMA nodes, and where a profile's threads ran (tests/topology_test.cpp).
   add_executable(blit_topology_test tests/topology_test.cpp src/fsio.cpp)
   target_link_libraries(blit_topology_test PRIVATE blit_core blit_lsp SDL3::SDL3)

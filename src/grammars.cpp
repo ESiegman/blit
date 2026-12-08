@@ -54,6 +54,9 @@ const std::vector<GrammarSource>& builtin_grammars() {
         {.name = "systemverilog", .repo = "gmlarumbe/tree-sitter-systemverilog", .rev = "306458a919c0409e0ee53d5bf8731eb69915d7d1",
          .display = "SystemVerilog"},                                                                                                  // v0.5.0
         {.name = "verilog", .parser = "systemverilog", .display = "Verilog"},
+        // VHDL: its highlight query Neovim's, from the grammar's own repository.
+        {.name = "vhdl", .repo = "jpt13653903/tree-sitter-vhdl", .rev = "9227191efb27264fd10544936126a26cb21522da", .comment = "--", .display = "VHDL",
+         .queries = "jpt13653903/tree-sitter-vhdl@9227191efb27264fd10544936126a26cb21522da:queries/Neovim"},  // v2.1.0
         // (No release yet: the commit is main's latest when this was written, 2026-11-09.)
         {.name = "tcl", .repo = "tree-sitter-grammars/tree-sitter-tcl", .rev = "90e87ed495a04fd0bf18db4be12b7033cd7402f6", .display = "Tcl"},
         // Shaders. Metal's language is C++ with more to it: C++'s grammar

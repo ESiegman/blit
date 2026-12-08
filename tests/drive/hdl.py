@@ -606,6 +606,7 @@ def test_results(t):
         {"label": "Place", "command": "./nextpnr-ice40 --hx1k --package tq144 --json blink.json --pcf blink.pcf --report report.json"},
         {"label": "Map", "command": 'cp "%s/blink.mrp" .' % rep, "kind": "synthesis"},
         {"label": "Synth", "command": 'cat "%s/yosys.rpt"' % rep, "kind": "synthesis"},
+        {"label": "Checks", "command": 'cp "%s/power.rpt" "%s/methodology.rpt" "%s/cdc.rpt" runs/impl_1/' % (rep, rep, rep), "kind": "synthesis"},
     ]
     import json
 
@@ -647,6 +648,19 @@ def test_results(t):
     t.check("nextpnr's --routed-svg: shown as a picture, in a tab of its own", "ready SVG 40x30" in got[-2] and "Routed: Place" in got[-1], True)
     t.check("a Lattice map report", row("Map"), "(last: 0) (LUT 0.13%, FF 0.09%)")
     t.check("yosys's stat in the run's output: its cells, counted", row("Synth"), "(last: 0) (LUT 2, FF 28)")
+    # Vivado's report_power, report_methodology and report_cdc (written by
+    # hand in their documented shape: tests/reports/README.md): the power,
+    # and the rules each check found broken, on the row and the page.
+    t.check("power, crossings and methodology on the row", row("Checks"), "(last: 0) (0.072 W · CDC 1 critical, 2 warnings, methodology 1 critical, 2 warnings)")
+    got = run(t, "workdir:%s;buildsettle;buildrun:Checks;buildwait;resultswait;command:Show the run's results;frame;vim:gg;frame;docdump:80" % P, cwd=P)
+    page = "\n".join(re.sub(r" +", " ", got[got.find("Docs: Results"):]).split(" ;; "))
+    for what, line in (
+        ("the power", "| Now | 0.072 | 0.001 | 0.071 | 25.4 |"),
+        ("how far to trust it", "Vivado's confidence in it: Low"),
+        ("a crossing's rule", "| CDC-1 | Critical | 1-bit unknown CDC circuitry | 1 | |"),
+        ("a methodology rule", "| TIMING-18 | Warning | Missing input or output delay | 2 | |"),
+    ):
+        t.check("the Results page: " + what, line in page, True)
     got = run(t, "workdir:%s;buildsettle;command:Show the run's results;frame;toastdump" % P, cwd=P)
     t.check("none yet in this session: said", "No FPGA build's results yet" in got, True)
 

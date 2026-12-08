@@ -866,6 +866,7 @@ void App::fpga_import_xpr() {
         for (const std::string& f : x.constraints) tcl += "read_xdc " + brace(rel(f)) + "\n";
         for (const std::string& f : x.other) tcl += "# (not read here: " + rel(f) + "; the project's own runs build it)\n";
         tcl += "synth_design -top " + top + " -part $part\nopt_design\nplace_design\nroute_design\nreport_timing_summary -file build/timing.rpt\nreport_utilization -file build/utilization.rpt\n"
+               "report_power -file build/power.rpt\nreport_methodology -file build/methodology.rpt\nreport_cdc -file build/cdc.rpt\n"
                "write_bitstream -force build/" + top + ".bit\n";
         put("build.tcl", tcl);
         std::string tasks = "{ \"tasks\": [\n  { \"label\": \"Vivado build\", \"command\": \"vivado -mode batch -nojournal -log build/vivado.log -source build.tcl\", \"kind\": \"synthesis\" },\n"

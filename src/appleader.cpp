@@ -590,6 +590,7 @@ std::vector<Leaf> leader_tree() {
     cmd("hvc", "schematic", "Show the schematic");
     cmd("hvm", "state machines", "Show the state machines");
     cmd("hvh", "hierarchy", "Show the design hierarchy");
+    cmd("hvu", "block design", "Show the block design\xE2\x80\xA6");
     cmd("hvw", "waves", "Open the last run's waves");
     cmd("hva", "signal \xE2\x86\x92 waves", "Add the signal at the cursor to the waves");
     cmd("hvd", "drivers & loads", "Show the drivers and loads of the signal at the cursor");

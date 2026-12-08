@@ -114,6 +114,9 @@ std::string_view sim_tool(std::string_view cmd) {
         if (b == "iverilog" || b == "vvp") return "Icarus";
         if (b == "sby") return "SymbiYosys";
         if (b == "xsim" || b == "xelab" || b == "xvlog") return "xsim";
+        // (VHDL's: GHDL running a design, -r or --elab-run; nvc's -r.)
+        if (b == "ghdl" && std::ranges::any_of(words, [](const std::string& x) { return x == "-r" || x == "--elab-run" || x == "run" || x == "elab-run"; })) return "GHDL";
+        if (b == "nvc" && std::ranges::any_of(words, [](const std::string& x) { return x == "-r" || x == "--run"; })) return "nvc";
         if ((b == "verilator" && binary) || verilated(w, mdir)) return "Verilator";
     }
     return {};

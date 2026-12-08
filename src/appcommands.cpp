@@ -421,6 +421,7 @@ void App::commands_create() {
     own("Waves: compare with another wave tab\xE2\x80\xA6", {}, [this] { wave_compare_pick(); });
     c.back().waves = true;  // (only with waves in front, as the wave tab's own)
     own("Show the design hierarchy", {}, [this] { hdl_hierarchy(); });
+    own("Show the block design\xE2\x80\xA6", {}, [this] { bd_show(); });
     own("Add the signal at the cursor to the waves", {}, [this] { hdl_wave_add_here(); });
     own("Show the drivers and loads of the signal at the cursor", {}, [this] { hdl_drivers_here(); });
     // SystemVerilog verification (appsv.cpp).

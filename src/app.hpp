@@ -642,6 +642,7 @@ private:
     void hdl_hier_tops();
     void hdl_go_path(const std::string& path);
     void hdl_server_args(LspServer* s);
+    void bd_show();  // "Show the block design…" (apphdl.cpp)
     // SystemVerilog verification (appsv.cpp): the project's simulation
     // configurations (.blit/sim.json) and the active one's file lists, runs
     // and regressions, a run's log, assertions and functional coverage,

@@ -1306,6 +1306,9 @@ place_design
 route_design
 report_timing_summary -file build/timing.rpt
 report_utilization -file build/utilization.rpt
+report_power -file build/power.rpt
+report_methodology -file build/methodology.rpt
+report_cdc -file build/cdc.rpt
 write_bitstream -force build/top.bit
 )",
                                            {{"NAME", name}, {"PART", b.part}, {"READ", sv ? "read_verilog -sv" : "read_verilog"}, {"EXT", ext}, {"XDC", xdc}})});

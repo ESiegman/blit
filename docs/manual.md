@@ -3726,6 +3726,7 @@ installed.
 | Shell | `bash-language-server` |
 | Lua | `lua-language-server` |
 | SystemVerilog, Verilog | `slang-server`; `verible-verilog-ls` (verible) beside |
+| VHDL | `vhdl_ls` (rust_hdl) |
 | GLSL | `glsl_analyzer`, `shader-language-server` |
 | WGSL | `wgsl-analyzer`, `shader-language-server` |
 | HLSL | `shader-language-server` |
@@ -3891,6 +3892,17 @@ leaves out that the module around it has a signal of the same name for
 each, or on its line). **Add the instance's missing ports** (`\ h v M`)
 adds the others too, left open (`.irq()`): the fix for an Instances' ports
 problem.
+
+**VHDL.** `.vhd`, `.vhdl` and `.vho` files are VHDL: coloured by the
+tree-sitter grammar (`blit --install-grammar vhdl`), `--` the comment for
+`gc`, and given to `vhdl_ls` (rust_hdl) where it is installed. blit
+writes `vhdl_ls` a configuration of its own (in its cache, as
+`VHDL_LS_CONFIG`) unless the project has a `vhdl_ls.toml`: the
+project's VHDL files as the `work` library and, where Vivado is
+installed, its `unisim` library as a third party's, so `BUFG` and
+`MMCME2_ADV` are found. A VHDL design is simulated through a simulation
+configuration whose simulator is `ghdl` or `nvc` (see [SystemVerilog
+verification](#systemverilog-verification)).
 
 **Testbenches.** A module written with no ports (`module counter_tb;`,
 parameters allowed) in a file that has an `initial` block is a
@@ -10488,18 +10500,31 @@ wrote during the run (under the folder it ran in, six folders deep:
 Of reports from several stages of one run (Vivado's after synthesis,
 placing and routing), the latest stage's is taken, by its Design State.
 
+Vivado's checks are read too, where the run wrote them: `report_power`
+(the total on-chip power, its dynamic and the device's static part, the
+junction temperature and how confident Vivado is in the figure),
+`report_methodology` and `report_drc` (each rule's ID, severity, what it
+checks and how many times it was broken) and `report_cdc` (the clock
+domain crossings found, by ID and severity). The project template and
+the generated `build.tcl` write all three to `build/`. (The readers were
+written from Vivado 2026.2's documented layout; the test reports are
+written by hand in it, not saved by Vivado.)
+
 The task's row (and the Run button, where it has room) then reads, for
 example, `WNS +6.900 ns (-0.516), TNS +0.000 ns, WHS +0.280 ns · LUT 0.04%
 (+2), FF 0.07%`: the design's slacks (nextpnr's: each clock's fastest and
 its slack), then the use of LUTs, registers, block RAM, URAM and DSPs
 (those with none used left out), each with its change since the task's
-run before. What each task's last run came to is kept in blit's cache, so
+run before, then the power (`0.072 W`) and how many critical and other
+CDC and methodology findings there were. What each task's last run came to is kept in blit's cache, so
 the first run after blit starts is set against the last one before.
 
 **Show the run's results** opens them whole in the Docs tab (the Run
 button's task's, else the last FPGA build's): the tool, part and stage;
 timing for the design and per clock; every resource used, with what is
-available, its percent, the run before's figure and the change; the run's
+available, its percent, the run before's figure and the change; the power
+(now, and its change); the clock domain crossings, methodology and DRC
+findings, each rule with its count and change; the run's
 errors and warnings; and the files read. `gO` lists its headings.
 
 **Show the placed design** and **Show the routed design** show nextpnr's
@@ -10878,6 +10903,23 @@ isn't drawn. `j` and `k` choose a state, and Enter or `gd` goes to its
 signal, the state the machine is in at the wave cursor is the one lit,
 following the cursor (for the instance the row chosen there is of, else
 the first). `g w` adds the state signal to the waves and chooses it.
+
+### Block designs
+
+A Vivado block design (`.bd`, the JSON Vivado has written since 2017)
+opens in the Markdown preview as a picture and tables. **Show the block
+design…** (`\hvu`) opens the one in front, else the project's (a list to
+choose from when there are several). The picture is a flowchart: each
+block with its IP (`axi_gpio_0 · axi_gpio`; a hierarchy said so), the
+design's own ports in round boxes, its interface connections (AXI, GPIO,
+DDR) as thick arrows and its single nets to three pins or fewer as thin
+ones, labelled with the pin. Under it: the blocks with their IP and
+version, the address map (each master's address space, what is in it,
+its offset and range, by offset) and the nets to more pins (clocks and
+resets), each with its driver and where it goes. An XML block design
+(Vivado before 2017) is said to be one, to open in Vivado and save again.
+(The test design is written by hand in Vivado 2026.2's layout, not saved
+by Vivado.)
 
 ## Waves
 
@@ -11321,7 +11363,8 @@ opens it.
 
 **Simulation configurations.** A project says how it is simulated in
 `.blit/sim.json`: one or more named configurations, each for a
-simulator (`verilator`, `icarus`, `questa`, `xcelium`, `vcs` or `xsim`;
+simulator (`verilator`, `icarus`, `questa`, `xcelium`, `vcs`, `xsim`,
+or for VHDL `ghdl` or `nvc`;
 `modelsim`, `vsim`, `xrun` and `iverilog` are taken for theirs), and
 which of them is active. "Edit the simulation configurations" (`\huC`)
 opens it, made first with one to fill in from the project's file list;
@@ -11374,6 +11417,14 @@ own `$dumpvars` are still found). Verilator, Icarus, Xcelium and VCS dump
 what the testbench's `$dumpfile` and `$dumpvars` say. A regression's jobs
 write none (they run at once in the configuration's one folder); a job
 run again by itself from the regression's tab does.
+
+GHDL and nvc are given the list's VHDL files (`.vhd`, `.vhdl`) in VHDL-2008:
+GHDL imports them (`ghdl -i --std=08`) and makes the top (`ghdl -m`), then
+runs it with `--fst=waves.fst`; nvc analyses and elaborates them
+(`nvc --std=2008 -a ... -e TOP`) and runs it with `--format=fst --wave`.
+Their FST opens in a wave tab as the run ends. (GHDL's run is tested with
+GHDL 5; nvc's command line is written from its manual and has not been
+run.)
 
 **Regressions.** A regression file, JSON or YAML (the plain part of YAML:
 maps and lists, by indentation or in brackets, `#` comments), says which
