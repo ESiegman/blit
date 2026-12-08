@@ -1,0 +1,43 @@
+// blit's own crashes (crash.cpp): written down while crash.reports is on,
+// and the last run's said at the start with a button that opens it, its
+// frames named. Nothing leaves this machine.
+
+#include "app.hpp"
+#include "crash.hpp"
+#include "fsio.hpp"
+
+namespace blit {
+
+namespace {
+std::string crashes_dir() {
+    const std::string c = cache_dir();
+    return c.empty() ? std::string() : c + "/crashes";
+}
+}  // namespace
+
+void App::crash_start() { crash_watch(cfg_.crash_reports ? crashes_dir() : std::string(), version()); }
+
+void App::crash_offer() {
+    if (!cfg_.crash_reports) return;
+    const std::string dir = crashes_dir();
+    if (dir.empty()) return;
+    const std::vector<std::string> found = crash_reports_new(dir);
+    if (found.empty()) return;
+    const std::string last = found.back();
+    std::string text;
+    (void)fs_read(last, &text, 64u << 10);
+    const std::string why = crash_report_why(text);
+    const std::string more = found.size() > 1 ? " (and " + std::to_string(found.size() - 1) + " before)" : std::string();
+    notify_act("blit crashed the last time it ran" + std::string(why.empty() ? "" : " (" + why + ")") + more + ": its report is kept in " + dir +
+                   ", on this machine only",
+               1, "Open", [this, last] { crash_open(last); });
+}
+
+void App::crash_open(const std::string& path) {
+    std::string why;
+    const std::string readable = crash_report_readable(path, &why);
+    if (readable.empty()) return notify("Cannot open the crash report: " + why, 1);
+    open_path(readable.c_str(), true);
+}
+
+}  // namespace blit

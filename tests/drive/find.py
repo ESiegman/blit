@@ -323,6 +323,10 @@ def test_search_everywhere(t):
         "everywhere [tot] 6 : Commands: >Reconnect to the servers that dropped Go to the next hit of Search in files Go to the previous hit of Search in files Go to the next tab Go to the previous tab Go to the last tab",
     )
     t.check("nothing", run(t, "key:cmd+K;text:qqqzzz;findwait;frame;finddump"), "everywhere [qqqzzz] 0 :")
+    # A file open from outside the folder (init.lua, a plugin's) by its name
+    # too, which the folder's search cannot list (UX round 2, report 11 N5).
+    elsewhere = t.write("elsewhere/plugin_xq.lua", "return 1\n")
+    t.check("an open file outside the folder", run(t, "open:%s;key:cmd+K;text:plugin_xq;findwait;frame;finddump" % elsewhere), "everywhere [plugin_xq] 1 : Files: >" + elsewhere)
     t.check(
         "Tab goes to the next kind",
         run(t, "key:cmd+K;text:wid;findwait;frame;key:Tab;finddump"),

@@ -673,4 +673,86 @@ std::string notebook_write(std::string_view original, std::string_view script, c
     return out;
 }
 
+namespace {
+
+std::string html_escaped(std::string_view s) {
+    std::string out;
+    for (const char c : s) {
+        switch (c) {
+            case '&': out += "&amp;"; break;
+            case '<': out += "&lt;"; break;
+            case '>': out += "&gt;"; break;
+            case '"': out += "&quot;"; break;
+            default: out += c;
+        }
+    }
+    return out;
+}
+
+// A terminal's text without the escapes that colour it.
+std::string without_escapes(std::string s) {
+    for (size_t esc; (esc = s.find('\x1b')) != std::string::npos;) {
+        size_t end = esc + 1;
+        if (end < s.size() && s[end] == '[') {
+            for (++end; end < s.size() && !(s[end] >= '@' && s[end] <= '~');) ++end;
+        } else if (end < s.size() && s[end] == ']') {
+            for (++end; end < s.size() && s[end] != '\a' && !(s[end] == '\\' && s[end - 1] == '\x1b');) ++end;
+        }
+        s.erase(esc, std::min(end + 1, s.size()) - esc);
+    }
+    return s;
+}
+
+}  // namespace
+
+std::string notebook_outputs_html(std::string_view outputs, std::string_view title) {
+    json::Doc d;
+    if (!d.parse(std::string(outputs))) return {};
+    std::string body;
+    for (const json::Value o : d.root()) {
+        const std::string_view type = o["output_type"].str();
+        if (type == "stream") {
+            const bool err = o["name"].str() == "stderr";
+            body += std::string("<pre class=\"") + (err ? "stderr" : "stdout") + "\">" + html_escaped(without_escapes(source_of_text(o["text"]))) + "</pre>\n";
+        } else if (type == "error") {
+            std::string tb;
+            for (const json::Value l : o["traceback"]) tb += std::string(l.str()) + "\n";
+            if (tb.empty()) tb = std::string(o["ename"].str()) + ": " + std::string(o["evalue"].str());
+            body += "<pre class=\"error\">" + html_escaped(without_escapes(tb)) + "</pre>\n";
+        } else if (type == "execute_result" || type == "display_data") {
+            const json::Value data = o["data"];
+            std::string one;
+            if (const json::Value h = data["text/html"]; h.exists()) {
+                one = source_of_text(h);
+            } else if (const json::Value svg = data["image/svg+xml"]; svg.exists()) {
+                one = source_of_text(svg);
+            } else if (data["image/png"].exists() || data["image/jpeg"].exists() || data["image/gif"].exists()) {
+                const char* mime = data["image/png"].exists() ? "image/png" : data["image/jpeg"].exists() ? "image/jpeg" : "image/gif";
+                std::string b64 = source_of_text(data[mime]);
+                std::erase(b64, '\n');
+                one = std::string("<img src=\"data:") + mime + ";base64," + b64 + "\">";
+            } else if (const json::Value md = data["text/markdown"]; md.exists()) {
+                one = "<pre class=\"markdown\">" + html_escaped(source_of_text(md)) + "</pre>";
+            } else if (const json::Value tex = data["text/latex"]; tex.exists()) {
+                one = "<pre class=\"latex\">" + html_escaped(source_of_text(tex)) + "</pre>";
+            } else if (const json::Value t = data["text/plain"]; t.exists()) {
+                one = "<pre>" + html_escaped(without_escapes(source_of_text(t))) + "</pre>";
+            } else {
+                std::string kinds;
+                for (const json::Value m : data) kinds += (kinds.empty() ? "" : ", ") + std::string(m.key());
+                one = "<p class=\"none\">(" + html_escaped(kinds.empty() ? "nothing" : kinds) + ")</p>";
+            }
+            if (const json::Value js = data["application/javascript"]; js.exists()) one += "<script>" + source_of_text(js) + "</script>";
+            body += "<div class=\"output\">" + one + "</div>\n";
+        }
+    }
+    if (body.empty()) return {};
+    return "<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\"><title>" + html_escaped(title) +
+           "</title>\n<style>body{font:14px system-ui,sans-serif;margin:1.5em;color:#222}pre{font:13px ui-monospace,Menlo,monospace;white-space:pre-wrap}"
+           ".stderr{background:#fdd;padding:.3em}.error{color:#a00}.output{margin:.6em 0}table{border-collapse:collapse}"
+           "th,td{padding:.2em .6em;border-bottom:1px solid #ddd;text-align:right}.none{color:#888}"
+           "@media(prefers-color-scheme:dark){body{background:#1e1e1e;color:#ddd}.stderr{background:#422}.error{color:#f88}th,td{border-color:#444}}</style>\n"
+           "</head><body>\n" + body + "</body></html>\n";
+}
+
 }  // namespace blit

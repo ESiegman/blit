@@ -189,6 +189,9 @@ struct ContainerPlan {
 // What a new init.lua starts as: every setting, commented out (init.example.lua).
 std::string_view init_template();
 std::string lua_meta_text();  // blit's Lua API as lua-language-server's library (luaapi.cpp)
+u64 resident_bytes();       // this process's resident memory now, and the most it has been (appdiag.cpp; 0: not known here)
+u64 peak_resident_bytes();
+u64 own_memory_bytes();     // resident, without files' pages mapped (a Mac's footprint)
 struct Doc;
 
 // Moves the places the other splits keep in a document two or more of them
@@ -1509,6 +1512,11 @@ private:
     // Updates (appupdate.cpp).
     static std::string version();
     void update_check(bool asked);
+    // blit's own crashes (crash.reports, appblitcrash.cpp): the handler on or
+    // off as the setting is; at the start, a crash since the last offered.
+    void crash_start();
+    void crash_offer();
+    void crash_open(const std::string& path);
     void update_fetch(const std::string& version, const std::string& where, const std::string& url, const std::string& sum, const std::string& sig);
     void update_verified(const std::string& version, const std::string& where, const std::string& file);
     void update_install(const std::string& version, const std::string& where, const std::string& file);
@@ -2689,7 +2697,7 @@ private:
     // stay, run those above or from here down, insert, delete, move, split,
     // merge, make code or Markdown, go to the next or the one before, and
     // clear a notebook's outputs (appnotebook.cpp; nb_cell_dump for the tests).
-    enum class CellOp : u8 { kRunStay, kRunInsert, kRunAbove, kRunBelow, kInsertAbove, kInsertBelow, kDelete, kMoveUp, kMoveDown, kSplit, kMerge, kCode, kMarkdown, kNext, kPrevious, kClear, kClearAll };
+    enum class CellOp : u8 { kRunStay, kRunInsert, kRunAbove, kRunBelow, kInsertAbove, kInsertBelow, kDelete, kMoveUp, kMoveDown, kSplit, kMerge, kCode, kMarkdown, kNext, kPrevious, kClear, kClearAll, kBrowser };
     bool nb_cell(CellOp op);
     std::string nb_cell_dump();
     void nb_trace_go(u64 source, const std::string& link);  // a traceback's place in a notebook's output: "trace:path:N", "cell:COUNT:N"
@@ -3796,6 +3804,9 @@ private:
     void plug_install();
     void plug_update();
     void plug_list();
+    void plug_restore();
+    std::string plug_lock_path() const;  // plugins.lock, beside init.lua
+    void plug_lock(const std::string& name, const std::string& url, const std::string& dir, std::function<void(const std::string&)> then);
     std::string script_set(const std::string& key, const std::string& value, const std::string& from);
     void script_set_command(const std::string& arg, bool local = false);
     bool set_complete(int by);  // Tab (1) or Shift+Tab (-1) on a ":set" command line

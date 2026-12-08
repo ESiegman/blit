@@ -235,6 +235,7 @@ bool App::init(std::string* err) {
     const u64 t_script = now_ns();
     script_start();  // init.lua and the plugins, if there are any: settings, keys, commands (applua.cpp)
     if (script_) t_script_ns_ = now_ns() - t_script;
+    crash_start();  // (crash.reports on: blit's own crashes written down, from now: appblitcrash.cpp)
     plots_start();  // (blit_mpl for the Python processes started from here on: appplots.cpp)
     matlab_helpers();  // (blit_figures for MATLAB's: appplots.cpp)
     session_create();  // (the start screen's Recent: how many tabs each folder brings back, read meanwhile)
@@ -436,6 +437,7 @@ bool App::init(std::string* err) {
     instance_remote_edits();  // (and those of EDITOR in a terminal on another machine)
     instance_start();  // (files from a later `blit` come here)
     update_check(false);  // (a newer release, once a day: appupdate.cpp)
+    crash_offer();  // (and a crash of the last run's, said)
     return true;
 }
 
@@ -751,7 +753,9 @@ void App::apply_config(Config next) {
     const bool lsp_changed =
         next.lsp != cfg_.lsp || next.lsp_max_mb != cfg_.lsp_max_mb || next.lsp_servers != cfg_.lsp_servers || types_changed;
     const bool python_changed = next.python_interpreter != cfg_.python_interpreter;
+    const bool crash_changed = next.crash_reports != cfg_.crash_reports;
     cfg_ = std::move(next);
+    if (crash_changed) crash_start();
     if (python_changed) py_pin();  // (every folder's Python looked for again)
     remote_settings();  // (the next connection's hello says the times)
     for (const std::unique_ptr<Pane>& p : panes_) {

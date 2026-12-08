@@ -9,7 +9,8 @@
 // forward.hpp's Reverse). Nothing listens before that, and the listener
 // goes when sharing stops. The join string it prints (and copies) holds
 // the address and a token made for this sharing alone; five wrong tokens
-// and it listens no more.
+// and it listens no more. The token is never sent: a guest proves it, and
+// everything after is sealed with keys made from it (share.hpp).
 //
 // A guest: "Join a shared session…" with that string. The host's open
 // files come over the connection as tabs ("main.c · ada"); typing in one
@@ -282,7 +283,7 @@ void App::share_pick() {
                 share_start(h);
             });
         } else if (i == 4) {
-            if (!confirm("Listen on every address of this machine?\n\nAnyone who can reach it on the network can try to join. The token keeps them out, and five wrong ones stop the listening; the connection is not encrypted, so use it only on a network you trust (ssh is the safer way).", "Listen"))
+            if (!confirm("Listen on every address of this machine?\n\nAnyone who can reach it on the network can try to join. The token keeps them out, and five wrong ones stop the listening; what goes over the connection is encrypted with keys made from the token.", "Listen"))
                 return;
             how.lan = true;
             share_start(how);
@@ -400,9 +401,9 @@ bool App::share_join(const std::string& join) {
     s.role = ShareUi::kGuest;
     s.me = my_name(cfg_.share_name);
     s.forward = std::move(fwd);
-    s.link = std::make_unique<ShareLink>(fd, std::string(), [] { wake(); });
+    s.link = std::make_unique<ShareLink>(fd, a.token, [] { wake(); });
     json::Writer w;
-    w.begin_object().member("t", "hello").member("v", 1).member("token", a.token).member("name", s.me).end_object();
+    w.begin_object().member("t", "hello").member("name", s.me).end_object();
     s.link->send(w.out);
     notify("Joining\xE2\x80\xA6");
     dirty_ = true;
@@ -624,7 +625,7 @@ void App::share_sync() {
                 p.id = s.next_peer++;
                 p.name = g.name.empty() ? "guest " + std::to_string(p.id) : g.name;
                 while (p.name == s.me || s.peer_named(p.name)) p.name += "'";  // (two of one name told apart)
-                p.link = std::make_unique<ShareLink>(g.fd, std::move(g.rest), [] { wake(); });
+                p.link = std::make_unique<ShareLink>(g.fd, g.keys, std::move(g.rest), [] { wake(); });
                 json::Writer w;
                 w.begin_object().member("t", "welcome").member("you", p.id).member("name", p.name).member("host", s.me).end_object();
                 p.link->send(w.out);

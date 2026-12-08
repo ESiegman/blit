@@ -394,6 +394,10 @@ def test_a_live_figure(t):
         b("workdir:%s;term:%s;termlast:$;text:%s fig.py;key:Return;plotswait:1;termwait:live;frame;frame" % (p, p, py))
         t.check("shown, and live", b.last("plotsdump"), "1 plots >line*")
         axes = b.last("plotsaxes")
+        for _ in range(50):  # (where its axes are drawn: once the figure has been laid out, a frame or two on)
+            if not axes.startswith("axes 0 at 0,0,0,0"):
+                break
+            axes = b.last("wait:100;frame;plotsaxes")
         m = re.match(r"axes 0 at (\d+),(\d+),(\d+),(\d+) x 0\.\.10 y 0\.\.100$", axes)
         t.check("its axes, where drawn, and their limits", bool(m), True)
         if not m:

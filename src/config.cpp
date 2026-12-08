@@ -517,6 +517,10 @@ struct Parser {
             if (!as_bool(v, &c.build_notify)) warn("build.notify should be true or false");
             return;
         }
+        if (key == "crash.reports") {
+            if (!as_bool(v, &c.crash_reports)) warn("crash.reports should be true or false");
+            return;
+        }
         if (key == "terminal.shell_integration") {
             if (!as_bool(v, &c.term_integration)) warn("terminal.shell_integration should be true or false");
             return;
@@ -1321,6 +1325,7 @@ const Getter kGetters[] = {
     BLIT_GET("files.native_dialogs", flag(c.native_dialogs)),
     BLIT_GET("updates.check", flag(c.update_check)),
     BLIT_GET("updates.auto", flag(c.update_auto)),
+    BLIT_GET("crash.reports", flag(c.crash_reports)),
     BLIT_GET("look.presentation_size", num(c.presentation_size)),
     BLIT_GET("editor.soft_wrap_languages", list(c.soft_wrap_languages)),
     BLIT_GET("editor.modal", flag(c.modal)),

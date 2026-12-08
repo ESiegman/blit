@@ -194,6 +194,11 @@ struct AllocPlace {
     std::string image, symbol;
 };
 std::unordered_map<u64, AllocPlace> alloc_places(std::string_view text);
+// Those lines' addresses named, with their source lines: by atos on a Mac,
+// by addr2line elsewhere (each taken as a return address: the call before
+// it named); the system's own images left out. (missing: that the one to
+// name them with is not installed.)
+std::unordered_map<u64, AllocName> addresses_named(std::string_view text, std::string* missing);
 
 // The two profilers' output read into a profile (prefix: put before every
 // source path, "ssh://host" for one recorded on another machine).

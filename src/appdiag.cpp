@@ -6,6 +6,7 @@
 #include <fcntl.h>
 #include <spawn.h>
 #include <sys/wait.h>
+#include <sys/resource.h>
 #include <unistd.h>
 #if defined(__APPLE__)
 #include <mach/mach.h>
@@ -15,6 +16,7 @@
 #include <cerrno>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <ctime>
 #include <set>
@@ -622,8 +624,6 @@ void App::handle_timed(const SDL_Event& e) {
 
 // ---------------------------------------------------------------- the self-diagnostics view
 
-namespace {
-
 // This process's resident memory, in bytes (0: not known here).
 u64 resident_bytes() {
 #if defined(__APPLE__)
@@ -639,6 +639,38 @@ u64 resident_bytes() {
     return rss * static_cast<u64>(::sysconf(_SC_PAGESIZE));
 #endif
 }
+
+// Its own memory: resident and not a file's pages mapped (which the system
+// takes back as it needs; a large file opened is mostly those): the
+// footprint Activity Monitor shows on a Mac, RssAnon + RssShmem on Linux.
+u64 own_memory_bytes() {
+#if defined(__APPLE__)
+    task_vm_info_data_t info{};
+    mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+    if (task_info(mach_task_self(), TASK_VM_INFO, reinterpret_cast<task_info_t>(&info), &count) == KERN_SUCCESS) return info.phys_footprint;
+    return 0;
+#else
+    std::string text;
+    if (!fs_read("/proc/self/status", &text, 65536)) return 0;
+    u64 kb = 0;
+    for (const char* key : {"RssAnon:", "RssShmem:"})
+        if (const size_t at = text.find(key); at != std::string::npos) kb += std::strtoull(text.c_str() + at + std::strlen(key), nullptr, 10);
+    return kb * 1024;
+#endif
+}
+
+// The most it has been resident since it started (getrusage's).
+u64 peak_resident_bytes() {
+    rusage u{};
+    if (::getrusage(RUSAGE_SELF, &u) != 0) return 0;
+#if defined(__APPLE__)
+    return static_cast<u64>(u.ru_maxrss);  // (bytes there)
+#else
+    return static_cast<u64>(u.ru_maxrss) * 1024;  // (KB here)
+#endif
+}
+
+namespace {
 
 std::string mb(u64 bytes) {
     char b[32];
@@ -659,7 +691,8 @@ std::string clock_of(i64 ms) {
 std::string App::diag_text() {
     std::string out = "blit's own state\n\n";
     const u64 rss = resident_bytes();
-    out += "Memory in use (resident): " + (rss ? mb(rss) : std::string("not known here")) + "\n";
+    const u64 own = own_memory_bytes();
+    out += "Memory in use (resident): " + (rss ? mb(rss) : std::string("not known here")) + (own ? ", its own " + mb(own) + " (the rest is files' pages, mapped)" : std::string()) + "\n";
     // (Each part's share, where it is cheap to know: estimates.)
     u64 text_bytes = 0;
     size_t docs = 0, terms = 0, pictures = 0, tables = 0, waves = 0, pdfs = 0, profiles = 0;

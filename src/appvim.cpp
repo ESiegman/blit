@@ -202,7 +202,7 @@ void App::vim_create() {
 #endif
     // (Commands with a capital: the scripts', and blit's own for plugins, which make a Lua state when there is none.)
     vim_.has_user_command = [this](std::string_view name) {
-        static constexpr std::string_view kPlug[] = {"PlugInstall", "PlugUpdate", "PlugList", "PlugLoad", "PlugReload", "PlugUnload", "Calc", "Undotree", "Hex", "Scratch", "Clipboard"};
+        static constexpr std::string_view kPlug[] = {"PlugInstall", "PlugUpdate", "PlugList", "PlugRestore", "PlugLoad", "PlugReload", "PlugUnload", "Calc", "Undotree", "Hex", "Scratch", "Clipboard"};
         if (std::ranges::find(kPlug, name) != std::end(kPlug)) return true;
         return script_has_command(name);
     };

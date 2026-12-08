@@ -193,6 +193,25 @@ Startup is at the floor. Of the 125 ms, about 8 ms passes before `main`
 up the application) and 31 ms is creating the window. blit's own work after
 the window exists is 9 ms, and that includes waiting for the first vsync.
 
+### Memory for a working session (December 2026; there was no figure before)
+
+`bench/compare … session_memory`: 30 of blit's own sources open as tabs,
+coloured, the test language server attached, the 1 GB log and the wave tab
+on a million cycles (33 tabs), offscreen, then a second's rest.
+
+| What | Linux x86-64, software rendering |
+|---|---:|
+| blit's own memory (resident, no file's pages: a Mac's "footprint") | 118 to 121 MB |
+| All it has resident, the 1 GB log's pages mapped included | 1,255 to 1,259 MB |
+
+Three runs in the CI image (Ubuntu 26.04, GCC 16.2, the Debug build that
+is compiled like a release), on a cloud VM. The resident figure is mostly
+the log: its pages stay mapped after the first read, and the system takes
+them back when it needs to. The language servers are programs of their
+own and not counted; with clangd, basedpyright and slang-server on a real
+project, they are most of a session's memory. "blit's own state"
+(`\ xs`) shows both figures live. Not yet measured on the M5 Pro.
+
 ## What was done, round by round
 
 ### Round 0: baseline

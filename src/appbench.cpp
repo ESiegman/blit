@@ -15,6 +15,7 @@
 #include <unistd.h>
 
 #include "app.hpp"
+#include "crash.hpp"
 #include "imagetabs.hpp"
 #include "inspect.hpp"
 #include "projenv.hpp"
@@ -1233,6 +1234,9 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "words %s\n", out.empty() ? "none" : out.c_str());
         } else if (verb == "shapedump") {  // the brackets on show by depth, and the pair at the cursor
             std::fprintf(stderr, "%s\n", shape_dump().c_str());
+        } else if (verb == "crashnow") {  // crashnow:segv|abort|throw: blit crashes here, as asked (the crash reports' tests)
+            std::fflush(stderr);
+            crash_now(arg);
         } else if (verb == "usesdump") {  // the uses of the symbol at the cursor, as they are marked
             std::fprintf(stderr, "%s\n", lsp_uses_dump().c_str());
         } else if (verb == "emojidump") {
@@ -1548,6 +1552,10 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", install_plan_dump(arg.substr(0, at), at == std::string::npos ? std::string() : arg.substr(at + 1)).c_str());
         } else if (verb == "installdump") {  // what has been offered, each one's state
             std::fprintf(stderr, "%s\n", install_dump().c_str());
+        } else if (verb == "memdump") {  // this process's memory, MB: its own (no file's pages), resident, resident at most (bench/scenarios.py's session_memory)
+            size_t docs = 0;
+            for (const std::unique_ptr<Pane>& p : panes_) docs += p->docs.size();
+            std::fprintf(stderr, "memory: own %.1f MB, resident %.1f MB, peak %.1f MB, %zu tabs\n", static_cast<double>(own_memory_bytes()) / (1 << 20), static_cast<double>(resident_bytes()) / (1 << 20), static_cast<double>(peak_resident_bytes()) / (1 << 20), docs);
         } else if (verb == "toastdump") {  // the messages on show, a button's word in brackets
             std::fprintf(stderr, "%s\n", toast_dump().c_str());
         } else if (verb == "toastclick") {  // the newest message with a button: its button

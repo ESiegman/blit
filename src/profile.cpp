@@ -1477,6 +1477,8 @@ bool parse_xctrace_named(const std::shared_ptr<Remote>& remote, std::string_view
 
 }  // namespace
 
+std::unordered_map<u64, AllocName> addresses_named(std::string_view text, std::string* missing) { return alloc_names(text, missing); }
+
 struct ProfileJob::Impl {
     mutable std::mutex mu;
     State state = kStarting;

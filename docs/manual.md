@@ -252,6 +252,21 @@ another machine keeps it in its `.blit/` there. `.blit/run.json`,
 settings, written by you, and stay where they are. `blit --doctor` prints
 the folders and, for the folder it is started in, its state folder.
 
+### When blit crashes
+
+`blit.opt.crash.reports = true` keeps a report of each crash of blit's
+own (a bad address, an abort, an exception nobody caught): what ended it
+and what was running, written into `crashes/` in blit's cache
+(`~/.cache/blit/crashes`, `~/Library/Caches/blit/crashes` on a Mac) as
+it ends. The next start says so once ("blit crashed the last time it
+ran (SIGSEGV)") with **Open**, which shows the report with its frames
+named by atos or addr2line (and their files and lines where blit was
+built with debug information), written beside it as a `.txt`. It is off
+unless turned on. Nothing is sent anywhere: the report stays on this
+machine until you attach it to a bug report yourself. The system's own
+report is made as before (macOS's `.ips` in Console, a core where the
+system keeps them). Not on Windows yet.
+
 ### On a Linux desktop
 
 **Typing with an input method.** Chinese, Japanese and Korean input
@@ -2564,7 +2579,14 @@ grammars), each with `plugin/*.lua` to run and `lua/` to require from.
 `blit.plug("owner/name")` (GitHub), `blit.plug("https://…")` or
 `blit.plug({ "owner/name", rev = "v1.2" })` names one; `:PlugInstall`
 clones the ones that are not there with git (in the background) and runs
-them, `:PlugUpdate` pulls them all, `:PlugList` shows them. `:PlugLoad
+them, `:PlugUpdate` pulls them all, `:PlugList` shows them. Each one's
+commit is kept in `plugins.lock` beside init.lua (JSON, a line each: keep
+it in git with init.lua): `:PlugInstall` writes it, and on another machine
+fetches each plugin at the commit it has (a `rev` given wins), not
+whatever its branch has by then; `:PlugUpdate` locks the commits it comes
+to and says what changed (`a-plugin: 1c2d3e4 to 5f6a7b8`); `:PlugRestore`
+puts every plugin back at the commit locked (after an update that broke
+something, or a lock file changed in git). `:PlugLoad
 NAME` loads one from that folder, and `:PlugLoad ~/Dev/my-plugin` one from
 anywhere (a plugin being written, kept in its own repository). Plugins are
 trusted as init.lua is: they can do anything Lua and blit can.
@@ -4407,8 +4429,7 @@ between: the guest connects to the host's blit. The commands are under
 - over ssh to a host: a port on that machine's loopback reaches the
   listener here, through blit's agent there (as "Reach a port…" with `-R`
   does), for a colleague logged in on that machine;
-- on the local network: every address of this machine, after asking. The
-  connection is not encrypted; use it only on a network you trust.
+- on the local network: every address of this machine, after asking.
 
 blit then listens, and says the join string, which it also copies:
 `127.0.0.1:41234#9f3c…` (the address, and a token made for this sharing
@@ -9189,6 +9210,19 @@ notebook kept of it (Jupyter's "Save widget state"): a slider as
 with none kept, as it shows itself. In blit's kernel `tqdm.notebook` and
 `tqdm.auto` draw text bars that move, not a widget that stays at 0%.
 
+"Open the cell's outputs in the browser" writes the outputs of the cell
+the cursor is in as a page, `NAME-cellN.html` in blit's cache
+(`~/Library/Caches/blit/outputs` on a Mac, `~/.cache/blit/outputs` on
+Linux), and opens it in the browser: for what blit draws only in part, such as HTML
+with scripts (an interactive plot whose library is in the output, a
+styled table), or a page too wide for the view. Each output is there as
+Jupyter would show it, its richest kind: HTML as it is, scripts and all
+(open only a notebook you trust, as Jupyter asks), SVG, a picture inline,
+else its text; streams as text, stderr set apart, and an error's
+traceback. A widget needs its kernel and is not drawn there either. The
+page is the output as the notebook has it now: run the cell again and
+open it again for a new one.
+
 Before each cell, the kernel imports again the modules from the
 notebook's folder that have changed since they were imported (as
 IPython's `%autoreload 2`), so a change to a helper module is in the next
@@ -10703,13 +10737,25 @@ accepts a connection until "Share this session…" is chosen
 sharing stops (or blit quits). By default it listens on 127.0.0.1 alone,
 or on a Unix socket in a folder only your user can enter; every address of
 the machine only when asked for, after a warning. Each connection must
-send the token in the join string within three seconds: a random 128-bit
-one from the system's random source, made anew for each sharing, compared
-in a time that does not depend on how much of a guess was right. After
+prove within three seconds that it knows the token in the join string: a
+random 128-bit one from the system's random source, made anew for each
+sharing; proofs are compared in a time that does not depend on how much
+of a guess was right. After
 five wrong tokens the listener closes for good (those joined stay; share
-again for a new token). The connection itself is not encrypted: on a
-network, share over ssh (the session then goes through ssh's connection).
-What goes over it is the shared files' text, the edits, where each one's
+again for a new token).
+
+The token itself never goes over the connection, and nothing goes over it
+in the clear. The guest's first message holds a key made for this
+connection alone (X25519) and a proof that it knows the token (BLAKE2b
+keyed by the token); the host checks the proof and answers with a key and
+a proof of its own; every message after that is sealed with
+XChaCha20-Poly1305, with a key for each way made from the two keys and the
+token. Someone on the network who watches sees how much goes and when, but
+not what; one who does not know the token can neither read a message nor
+put one in, and since the connection's keys go with it, learning the
+token later does not open a session that was recorded. Guests and hosts
+from before this (sharing's version 1, which sent the token as it is) are
+told "another version of blit's sharing" and not let in. What goes over it is the shared files' text, the edits, where each one's
 cursor is, and the terminal shown, if one is; nothing is kept anywhere
 but in the two blits.
 
