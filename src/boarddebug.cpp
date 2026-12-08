@@ -310,7 +310,8 @@ BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool
     // program flashed has started, and a server started before then finds
     // none (Espressif's OpenOCD, after esptool on the lab's ESP32-S3).
     // Found by its ids and serial number: /sys/bus/usb on Linux, IOKit's
-    // USB plane (ioreg) on a Mac.
+    // USB plane (ioreg) on a Mac. (10 s by the clock, not 100 looks: an
+    // ioreg of a busy Mac's whole USB tree takes most of a second.)
     if (!attach && !sim && b.probe_usb.size() == 9) {
         const std::string vid = b.probe_usb.substr(0, 4), pid = b.probe_usb.substr(5);
         const std::string mac = !b.probe.empty() ? "ioreg -p IOUSB -l -w0 | grep -q " + sh_word("\"USB Serial Number\" = \"" + b.probe + "\"")
@@ -318,7 +319,7 @@ BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool
         sh += "here() { if [ -d /sys/bus/usb/devices ]; then for d in /sys/bus/usb/devices/*; do "
               "[ \"$(cat \"$d/idVendor\" 2>/dev/null):$(cat \"$d/idProduct\" 2>/dev/null)\" = " + sh_word(vid + ":" + pid) + " ] || continue; " +
               (b.probe.empty() ? std::string("return 0; ") : "[ \"$(cat \"$d/serial\" 2>/dev/null)\" = " + sh_word(b.probe) + " ] && return 0; ") +
-              "done; return 1; else " + mac + "; fi; }; n=0; until here; do n=$((n + 1)); [ $n -gt 100 ] && break; sleep 0.1; done; ";
+              "done; return 1; else " + mac + "; fi; }; t0=$(date +%s); until here; do [ $(($(date +%s) - t0)) -ge 10 ] && break; sleep 0.1; done; ";
     }
     sh += "exec 3<&0; ";
     if (!socket.empty()) sh += "rm -f " + sh_word(socket) + "; ";
