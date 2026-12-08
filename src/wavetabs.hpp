@@ -60,6 +60,9 @@ public:
         // dump (a signal of an enum type, a state machine's localparams);
         // asked once the dump's signals are known, its lock held.
         virtual std::map<std::string, std::shared_ptr<const WaveEnum>> source_names(const Wave&) { return {}; }
+        // Rows worked out from a dump (a row's spectrum: its first column
+        // frequencies), shown in a table tab of their own, plotted.
+        virtual void open_rows(const std::string& name, std::string tsv) { (void)name, (void)tsv; }
     };
 
     WaveTabs(Host& host, Renderer& gpu);

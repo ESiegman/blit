@@ -707,3 +707,66 @@ def test_a_failure_as_a_diff_until_it_fails(t):
 def read_file(path):
     with open(path) as f:
         return f.read()
+
+
+COCOTB_V = """module counter(input clk, input rst, output reg [7:0] count);
+  always @(posedge clk) if (rst) count <= 0; else count <= count + 1;
+endmodule
+"""
+
+COCOTB_PY = """import cocotb
+from cocotb.clock import Clock
+from cocotb.triggers import RisingEdge, ClockCycles
+
+
+@cocotb.test()
+async def counts_up(dut):
+    cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
+    dut.rst.value = 1
+    await ClockCycles(dut.clk, 2)
+    dut.rst.value = 0
+    await ClockCycles(dut.clk, 5)
+    seen = int(dut.count.value)
+    assert seen >= 4
+
+
+@cocotb.test()
+async def wraps_wrongly(dut):
+    cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
+    dut.rst.value = 1
+    await RisingEdge(dut.clk)
+    dut.rst.value = 0
+    await ClockCycles(dut.clk, 3)
+    assert int(dut.count.value) == 99, "count is not 99"
+"""
+
+COCOTB_MK = """SIM ?= icarus
+TOPLEVEL_LANG ?= verilog
+VERILOG_SOURCES += $(PWD)/counter.v
+COCOTB_TOPLEVEL = counter
+COCOTB_TEST_MODULES = test_counter
+include $(shell cocotb-config --makefiles)/Makefile.sim
+"""
+
+
+def test_cocotb(t):
+    # cocotb's testbenches (a Makefile that includes cocotb's, its test
+    # modules' @cocotb.test functions): listed as module.test, run by make
+    # with waves on, each marked as cocotb's results.xml says (a failure's
+    # message), one run alone (COCOTB_TEST_FILTER), its waves (w) the dump
+    # the run wrote, and debugged (d): debugpy in the simulator's Python,
+    # blit's debugger attached, stopped at a breakpoint in the testbench.
+    t.tool("cocotb-config")
+    t.tool("iverilog")
+    t.write("c/counter.v", COCOTB_V)
+    py = t.write("c/test_counter.py", COCOTB_PY)
+    t.write("c/Makefile", COCOTB_MK)
+    P = t.path("c")
+    t.check("found: module.test", run(t, P, py, "testdump"), "cocotb: .test_counter.counts_up .test_counter.wraps_wrongly")
+    t.check("run: as results.xml says", run(t, P, py, "command:Run the tests;testdump"), "cocotb: +test_counter.counts_up xtest_counter.wraps_wrongly")
+    t.check("one run alone", run(t, P, py, "testdump;command:Show Tests;frame;key:Return;testdump"), "cocotb: +test_counter.counts_up .test_counter.wraps_wrongly")
+    lines = [l for l in out(t, "workdir:%s;frame;command:Run the tests;testdump;command:Show the test's waves;wavewait;wavedump" % P, py) if not l.startswith("[")]
+    t.check("its waves: the dump the run wrote", "waves" if any(l.startswith("counter.fst") for l in lines) else " ;; ".join(lines), "waves")
+    # Debugged: a breakpoint on the line after the count is read, its value there.
+    got = run(t, P, py, "testdump;break:14;command:Show Tests;frame;key:d;buildtextwait:waiting for blit;debugwait:stopped;debugdump")
+    t.check("debugged: stopped at the breakpoint in the testbench, its locals", re.sub(r"dut=.*seen", "dut=... seen", got), "stopped (breakpoint); stack: counts_up@14; vars: dut=... seen=4")

@@ -25,6 +25,9 @@
 #include <thread>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
 #include <unordered_map>
 
 #include "app.hpp"
@@ -161,6 +164,7 @@ bool cpp_path(std::string_view p) {
 
 struct App::TestUi {
     std::vector<TestCase> tests;
+    std::string debug_env;  // (a cocotb test debugged: what its run is given, once: debugpy listening in the simulator's Python)
     std::string root;  // the folder they were found in
     std::string python;  // and its Python, as found then (apppython.cpp: pytest's are run with it)
     bool looked = false, looking = false;
@@ -489,7 +493,7 @@ void App::test_find() {
             return std::ranges::any_of(fs_list(d), [](const FsEntry& e) { return !e.dir && (e.name.ends_with(".sv") || e.name.ends_with(".v") || e.name.ends_with(".vhd") || e.name.ends_with(".vhdl")); });
         });
         if (f.tests.empty())
-            f.note = dirs.empty() && !python && said.empty() && hdl ? "No tests found: SymbiYosys's .sby files, VUnit's run.py and SVUnit's *_unit_test.sv are looked for in the folder and the folders in it, "
+            f.note = dirs.empty() && !python && said.empty() && hdl ? "No tests found: SymbiYosys's .sby files, VUnit's run.py, cocotb's Makefile and SVUnit's *_unit_test.sv are looked for in the folder and the folders in it, "
                                                                       "a build's test task in the Build tab, and init.lua's blit.tests.add adds another runner"
                      : dirs.empty() && !python && said.empty() ? "No tests found: CTest's are found in a build folder that has been configured, pytest's beside a test_*.py, and a build's test task (make test) in the Build tab"
                      : said.empty()          ? "No tests found"
@@ -811,7 +815,11 @@ void App::test_run(const std::vector<size_t>& which, bool coverage) {
             out = u.reports.back().first;
             u.keep.push_back(out);
         }
-        parts.push_back("(cd " + here(d) + " && " + (r->junit.empty() ? std::string() : "rm -f " + here(out) + "; ") + env + test_runner_command(*r, chosen, on_host(out), u.python) + ")");
+        const std::string debug = name == "cocotb" ? std::exchange(u.debug_env, {}) : std::string();
+        // (Its environment given to a shell of its own: a runner's command may be a compound one, a case, which takes none.)
+        const std::string runner = test_runner_command(*r, chosen, on_host(out), u.python);
+        parts.push_back("(cd " + here(d) + " && " + (r->junit.empty() ? std::string() : "rm -f " + here(out) + "; ") +
+                        (env.empty() && debug.empty() ? runner : env + debug + "sh -c " + sh_word(runner)) + ")");
     }
     // Formal runs: each .sby file's tasks chosen, in one sby run in its folder.
     std::vector<std::pair<std::string, std::string>> sby;  // (folder, file)
@@ -1450,6 +1458,7 @@ void App::test_debug(size_t i) {
     if (i >= u.tests.size()) return;
     const TestCase& t = u.tests[i];
     if (t.runner == TestCase::kPytest) return debug_pytest(u.root, t.id);  // (under debugpy, with the project's Python)
+    if (t.runner == TestCase::kHdl && t.cwd == "cocotb") return test_debug_cocotb(i);
     if ((t.runner != TestCase::kCTest && t.runner != TestCase::kFramework) || t.command.empty()) return notify("Only CTest's, pytest's and a test program's own tests can be debugged");
     std::string args;
     for (size_t k = 1; k < t.command.size(); ++k) args += (args.empty() ? "" : " ") + sh_word(t.command[k]);
@@ -1457,6 +1466,57 @@ void App::test_debug(size_t i) {
     if (const BuildTask* c = run_config()) env = c->env;
     debug_take_once(t.command[0], args, t.cwd.empty() ? t.dir : t.cwd, env);  // (the Debug tab's own program kept for after)
     debug_start();
+}
+
+// A cocotb test debugged: run as it is (make, in the output terminal), its
+// simulator's Python given a sitecustomize of blit's (on PYTHONPATH) that,
+// in the simulator (where cocotb's test modules are named, and Python has
+// no program of its own: not make's cocotb-config) and only once
+// a run, has debugpy listen on a port of its own and wait; blit's debugger
+// attaches to it as it comes (Attach to debugpy listening, waiting up to
+// two minutes for the simulation to be built and started). The testbench's
+// breakpoints then stop it, its coroutines' frames and variables shown.
+void App::test_debug_cocotb(size_t i) {
+    TestUi& u = *testui_;
+    if (is_remote(u.root)) return notify("A cocotb test is debugged on this machine (the simulator's Python and debugpy here)");
+    static constexpr std::string_view kSite =
+        "# blit: debugpy in a cocotb simulation (written by blit, for Debug on a cocotb test)\n"
+        "import os, sys\n"
+        "_port = os.environ.get('BLIT_DEBUGPY_PORT')\n"
+        "_once = os.environ.get('BLIT_DEBUGPY_ONCE')\n"
+        "if _port and _once and (os.environ.get('COCOTB_TEST_MODULES') or os.environ.get('MODULE')) and not (getattr(sys, 'argv', None) or [''])[0]:\n"
+        "    try:\n"
+        "        os.close(os.open(_once, os.O_CREAT | os.O_EXCL | os.O_WRONLY))\n"
+        "        _first = True\n"
+        "    except OSError:\n"
+        "        _first = False\n"
+        "    if _first:\n"
+        "        try:\n"
+        "            import debugpy\n"
+        "            debugpy.listen(('127.0.0.1', int(_port)))\n"
+        "            print('blit: debugpy listening on port ' + _port + ', waiting for blit', flush=True)\n"
+        "            debugpy.wait_for_client()\n"
+        "        except Exception as e:\n"
+        "            print('blit: debugpy could not start in the simulator: ' + str(e) + ' (pip install debugpy, in the Python cocotb uses)', flush=True)\n";
+    const std::string dir = cache_dir() + "/cocotb-debug";
+    std::string err;
+    if (!fs_mkdirs(dir, &err) || !fs_write(dir + "/sitecustomize.py", std::string(kSite), &err)) return notify("Cannot write blit's debugpy start for cocotb: " + err, 1);
+    // (A port no one has now.)
+    i64 port = 5690 + static_cast<i64>(::getpid() % 200);
+    if (const int fd = ::socket(AF_INET, SOCK_STREAM, 0); fd >= 0) {
+        sockaddr_in a{};
+        a.sin_family = AF_INET;
+        a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        socklen_t n = sizeof a;
+        if (::bind(fd, reinterpret_cast<sockaddr*>(&a), sizeof a) == 0 && ::getsockname(fd, reinterpret_cast<sockaddr*>(&a), &n) == 0) port = ntohs(a.sin_port);
+        ::close(fd);
+    }
+    const std::string once = dir + "/once-" + std::to_string(port);
+    ::unlink(once.c_str());
+    u.debug_env = "PYDEVD_DISABLE_FILE_VALIDATION=1 BLIT_DEBUGPY_PORT=" + std::to_string(port) + " BLIT_DEBUGPY_ONCE=" + sh_word(once) + " PYTHONPATH=" + sh_word(dir) + "\"${PYTHONPATH:+:$PYTHONPATH}\" ";
+    test_run({i});
+    debug_py_listen_wait("127.0.0.1", port, 120);
+    notify("Debugging " + u.tests[i].name + ": blit attaches once the simulation's Python starts");
 }
 
 void App::test_debug_here() {

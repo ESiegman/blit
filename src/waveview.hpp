@@ -126,6 +126,7 @@ struct WaveSaved {
     u64 cursor = 0;
     bool has_cursor = false;
     double from = 0, to = 0;  // the stretch of time on show (to <= from: the whole run)
+    std::vector<std::string> decoders;  // protocol decoders' lines (wavedecode.hpp), in the order added
 };
 std::string wave_view_json(const Wave& w, const WaveSaved& s);
 // Rows whose paths the dump has not got are left out (`dropped` counts them).
