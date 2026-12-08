@@ -209,6 +209,16 @@ struct App::SvUi {
     // "Run the simulation…": its terminal and its log.
     u64 run_term = 0;
     std::string run_log, run_name;
+    std::string run_dir, run_waves;  // (the run's folder; the dump blit's run line writes there, its name, if it writes one: opened as the run ends)
+    i64 run_started = 0;
+    // The dump a run about to start writes (Questa's and xsim's, by blit's
+    // run line: sim_waves_file), kept to be opened as it ends.
+    void waves_for(const SimConfig& c, const std::string& dir) {
+        const std::string w = sim_waves_file(c, dir);
+        run_dir = dir;
+        run_waves = w.empty() ? std::string() : leaf(w);
+        run_started = static_cast<i64>(std::time(nullptr));
+    }
     // The regression going on (or the last).
     struct Regress {
         RegressRun run;
@@ -434,6 +444,7 @@ void App::sv_run(const std::string& test, const std::string& seed) {
     const std::string compile = sim_compile_command(*c, fl, flat, dir);
     const std::string go = sim_run_command(*c, flat, dir, run);
     u.run_log = dir + "/last.log";
+    u.waves_for(*c, dir);
     u.run_name = c->name + (test.empty() ? std::string() : " " + test) + (seed.empty() ? std::string() : " seed " + seed);
     // (its output kept as the log, and its status kept through the pipe)
     const std::string status = dir + "/last.status";
@@ -450,6 +461,10 @@ void App::sv_run_ended(u64 doc, int status) {
     if (!fs_read(u.run_log, &text, 64u << 20)) return;
     u.asserts = assert_rows(text);
     u.asserts_from = u.run_name;
+    // (Questa's and xsim's waves, which blit's run line had them write: the
+    // wave tab opens them, as a Verilator or Icarus task's are, if this run
+    // wrote them.)
+    if (!u.run_waves.empty()) sim_ended(doc, u.run_dir, u.run_waves, u.run_started);
     sv_waves_flag();
     u32 failed = 0;
     for (const AssertRow& r : u.asserts) failed += r.fails > 0;
@@ -589,7 +604,10 @@ void App::sv_regress_next() {
             j.log = build_dir(r.root, j.config) + "/compile.log";
             continue;
         }
-        const SimConfig& c = *sim_config_find(r.cfgs, j.config);
+        // (No waves: the jobs run at once in the configuration's one folder,
+        // and a regression's are not looked at. One run again by itself has them.)
+        SimConfig c = *sim_config_find(r.cfgs, j.config);
+        c.waves = false;
         SimRun run;
         run.test = j.test, run.seed = j.seed, run.plusargs = j.plusargs;
         const std::string cmd = "cd " + shq(r.root) + " && " + sim_run_command(c, r.flats[c.name], build_dir(r.root, c.name), run);
@@ -1480,7 +1498,9 @@ void App::sv_rand_preview(u64 doc) {
     const std::string compile = sim_compile_command(c, fl, flat, dir);
     SimRun run;
     run.seed = "1";
-    const std::string go = sim_run_command(c, flat, dir, run);
+    SimConfig quiet = c;  // (samples, not waves)
+    quiet.waves = false;
+    const std::string go = sim_run_command(quiet, flat, dir, run);
     EngineSpec es;
     es.cwd = *root;
     es.timeout_ms = 300'000;
@@ -1738,6 +1758,7 @@ bool App::sv_key(const SDL_KeyboardEvent& k) {
                 const std::string compile = sim_compile_command(*c, fl, flat, dir);
                 SvUi& u = sv_ui();
                 u.run_log = dir + "/last.log";
+                u.waves_for(*c, dir);
                 u.run_name = j->id;
                 const std::string status = dir + "/last.status";
                 const std::string body = (compile.empty() ? std::string() : compile + " && ") + sim_run_command(*c, flat, dir, run2);

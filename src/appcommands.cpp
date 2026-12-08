@@ -782,7 +782,8 @@ void App::commands_create() {
     own("Step back (rr)", {key(SDLK_F10, kS)}, [this] { debug_reverse("next"); });
     own("Step back into (rr)", {key(SDLK_F7, kS)}, [this] { debug_reverse("step"); });
     own("Step back out of the function (rr)", {key(SDLK_F11, kC | kS)}, [this] { debug_reverse("finish"); });
-    own("Continue backwards (rr)", {key(SDLK_F5, kC | kS)}, [this] { debug_reverse("continue"); });
+    own("Continue backwards (rr)", {key(SDLK_F5, kCtrlShared ? kC : kC | kS)},  // (Ctrl+F5 where Ctrl+Shift+F5 is Restart debugging)
+        [this] { debug_reverse("continue"); });
     own("Break at a function\xE2\x80\xA6", {}, [this] { debug_break_function(); });
     // (Vim has Ctrl+D and Ctrl+U in every mode: Alt with them too where Ctrl is shared.)
     own("Add the next match to the carets", also({key(SDLK_D, kP)}, {key(SDLK_D, kA)}), [this] { caret_add_match(false); });

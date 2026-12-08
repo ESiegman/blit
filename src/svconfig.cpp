@@ -44,6 +44,11 @@ std::string words(const std::vector<std::string>& v) {
     return out;
 }
 
+// Whether one of the options has `text` in it (-debug, +acc: said already, not added).
+bool mentions(const std::vector<std::string>& v, std::string_view text) {
+    return std::ranges::any_of(v, [&](const std::string& w) { return w.find(text) != std::string::npos; });
+}
+
 // The plusargs a run is given: the configuration's, then the run's, then its test's name.
 std::vector<std::string> run_plusargs(const SimConfig& c, const SimRun& run) {
     std::vector<std::string> out = c.plusargs;
@@ -121,6 +126,7 @@ bool sim_configs_read(std::string_view text, SimConfigs* out, std::string* why) 
         c.run_options = list(j["run_options"]);
         c.top = std::string(j["top"].str());
         c.bin = std::string(j["bin"].str());
+        c.waves = j["waves"].boolean(true);
         out->configs.push_back(std::move(c));
     }
     if (!r["configs"].is_array()) {
@@ -148,6 +154,7 @@ std::string sim_configs_text(const SimConfigs& c) {
         if (!s.top.empty()) body += ", \"top\": " + q(s.top);
         if (!s.command.empty()) body += ", \"command\": " + q(s.command);
         if (!s.bin.empty()) body += ", \"bin\": " + q(s.bin);
+        if (!s.waves) body += ", \"waves\": false";
         auto put = [&](const char* key, const std::vector<std::string>& v) {
             if (v.empty()) return;
             body += ",\n      " + q(key) + ": [";
@@ -255,7 +262,9 @@ std::string sim_compile_line(const SimConfig& c, const FileList& fl, const std::
         std::string inc;
         for (const std::string& d : fl.incdirs) inc += " -i " + sh_word(d);
         for (const std::string& d : fl.defines) inc += " -d " + sh_word(d);
-        return "cd " + sh_word(dir) + " && xvlog -sv" + opts + inc + f + " && xelab " + (top.empty() ? std::string("tb") : sh_word(top)) + " -s blit_snapshot";
+        // (-debug typical keeps the signals open_vcd logs; options that say a -debug of their own are left as they are)
+        const std::string debug = c.waves && !mentions(c.options, "-debug") ? " -debug typical" : "";
+        return "cd " + sh_word(dir) + " && xvlog -sv" + opts + inc + f + " && xelab " + (top.empty() ? std::string("tb") : sh_word(top)) + debug + " -s blit_snapshot";
     }
     return {};
 }
@@ -281,15 +290,36 @@ std::string sim_run_line(const SimConfig& c, const std::string& flat, const std:
     const std::string ropts = words(c.run_options);
     if (t == "verilator") return sh_word(dir + "/obj_dir/V" + (c.top.empty() ? std::string("top") : c.top)) + seed + words(plus) + ropts;
     if (t == "icarus") return "vvp -n " + sh_word(dir + "/sim.vvp") + seed + words(plus) + ropts;
-    if (t == "questa") return "vsim -c -lib " + sh_word(dir + "/work") + " " + sh_word(c.top.empty() ? std::string("tb") : c.top) + " -do 'run -all; quit -f'" + seed + words(plus) + ropts;
+    if (t == "questa") {
+        // (The waves as a VCD the wave tab follows while it is written: every
+        // signal (vcd add -r /*), the design's kept by +acc unless the run's
+        // options say how to optimize it. Tcl's braces quote the path.)
+        const std::string vcd = sim_waves_file(c, dir);
+        const std::string acc = vcd.empty() || mentions(c.run_options, "+acc") || mentions(c.run_options, "-voptargs") ? "" : " -voptargs=+acc";
+        const std::string script = vcd.empty() ? "run -all; quit -f" : "vcd file {" + vcd + "}; vcd add -r /*; run -all; vcd flush; quit -f";
+        return "vsim -c -lib " + sh_word(dir + "/work") + " " + sh_word(c.top.empty() ? std::string("tb") : c.top) + acc + " -do " + sh_word(script) + seed + words(plus) + ropts;
+    }
     if (t == "xcelium") return "xrun -R -xmlibdirpath " + sh_word(dir) + seed + words(plus) + ropts;
     if (t == "vcs") return sh_word(dir + "/simv") + seed + words(plus) + ropts;
     if (t == "xsim") {
         std::string tp;
         for (const std::string& p : plus) tp += " -testplusarg " + sh_word(p.starts_with('+') ? p.substr(1) : p);
-        return "cd " + sh_word(dir) + " && xsim blit_snapshot -R" + seed + tp + ropts;
+        // (With waves: a Tcl script of blit's, beside the snapshot, that logs
+        // every signal to a VCD (log_vcd /*: all levels), runs it all and
+        // quits, as -R would.)
+        if (sim_waves_file(c, dir).empty()) return "cd " + sh_word(dir) + " && xsim blit_snapshot -R" + seed + tp + ropts;
+        return "cd " + sh_word(dir) + " && " + xsim_waves_script("waves.vcd", "blit_waves.tcl") + " && xsim blit_snapshot -tclbatch blit_waves.tcl" + seed + tp + ropts;
     }
     return {};
+}
+
+std::string xsim_waves_script(const std::string& vcd, const std::string& tcl) {
+    return "printf 'open_vcd %s\\nlog_vcd /*\\nrun -all\\nclose_vcd\\nquit\\n' " + sh_word(vcd) + " > " + sh_word(tcl);
+}
+
+std::string sim_waves_file(const SimConfig& c, const std::string& dir) {
+    if (!c.waves || !c.command.empty() || (c.tool != "questa" && c.tool != "xsim")) return {};
+    return dir + "/waves.vcd";
 }
 
 std::string sim_submit(std::string_view submit, const std::string& cmd, const std::string& name, const std::string& log) {

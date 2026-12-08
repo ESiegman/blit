@@ -1315,7 +1315,11 @@ write_bitstream -force build/top.bit
     if (sim == "Icarus Verilog") m += "test:\n\tmkdir -p build\n\tiverilog -g2012 -s top_tb -o build/top_tb $(SRC) tb/top_tb.sv\n\tvvp -n build/top_tb\n\n";
     else if (sim == "Verilator") m += "test:\n\tverilator --binary -Wno-fatal --top-module top_tb --Mdir build/obj -o top_tb $(SRC) tb/top_tb.sv\n\tbuild/obj/top_tb\n\n";
     else if (sim == "Vivado xsim") m += "test:\n\tmkdir -p build\n\tcd build && xvlog --nolog --sv $(addprefix ../,$(SRC)) ../tb/top_tb.sv && xelab --nolog -debug typical top_tb -s top_tb && xsim --nolog top_tb -R\n\n";
-    if (v.on("lint")) m += "# (PROCASSINIT off: a register's value on its declaration is the FPGA's at power-up, as Vivado takes it.)\nlint:\n\tverilator --lint-only -Wall -Wno-PROCASSINIT --top-module top $(SRC)\n\n";
+    if (v.on("lint"))
+        m += "# (PROCASSINIT off: a register's value on its declaration is the FPGA's at power-up, as Vivado takes it. Verilator\n"
+             "# before 5.036 has no such warning, and stops at its name.)\n"
+             "NOINIT := $(shell verilator -Wno-PROCASSINIT --version >/dev/null 2>&1 && echo -Wno-PROCASSINIT)\n"
+             "lint:\n\tverilator --lint-only -Wall $(NOINIT) --top-module top $(SRC)\n\n";
     m += "clean:\n\trm -rf build .Xil\n\n.PHONY: bit" + std::string(sim != "None" ? " test" : "") + (v.on("lint") ? " lint" : "") + " clean\n";
     p.files.push_back({"Makefile", m});
     // Run (and Flash the board) builds with make, then programs the

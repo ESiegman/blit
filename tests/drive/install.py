@@ -111,6 +111,7 @@ def test_not_now_and_wrong_password(t):
 
 def test_no_way_here(t):
     setup(t, tools=())
+    t.env["BLIT_INSTALL_MANAGERS"] = "no-such-manager"  # (not this machine's own apt-get in /usr/bin)
     got = run(t, "installplan:hunspell")
     t.check("a machine with none of its package managers: why, by name", got.startswith("no way: blit knows no way to install hunspell on %s (" % t.machine) and
             got.endswith("): it has none of pacman, apt, dnf, zypper, apk, brew, port, the package managers that have it"), True)

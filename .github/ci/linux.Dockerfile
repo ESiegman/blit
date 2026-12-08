@@ -1,0 +1,43 @@
+# The Linux machine the tests run on (tests.yml's linux jobs), and the same
+# by hand:
+#
+#   docker build -t blit-ci -f .github/ci/linux.Dockerfile .github/ci
+#   docker run --rm -v "$PWD:/src" -w /src blit-ci .github/ci/linux.sh build
+#   docker run --rm -v "$PWD:/src" -w /src blit-ci .github/ci/linux.sh test 1 4
+#
+# Ubuntu 26.04 for the libraries and the tools the suites drive (Arm's GNU
+# toolchain, QEMU, gdb-multiarch, Icarus, Verilator, Yosys, poppler), with
+# GCC 16 from the GCC project's own image: Ubuntu's g++-16 is a snapshot
+# from before the release, without all of C++26's library that blit uses.
+# Mesa's lavapipe is the Vulkan device (no GPU on CI): what --software
+# picks on a machine that has one.
+FROM gcc:16 AS gcc
+
+FROM ubuntu:26.04
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      cmake ninja-build pkg-config ccache git ca-certificates curl file xxd make procps less bsdextrautils locales tzdata \
+      libsdl3-dev libfreetype-dev libfontconfig-dev zlib1g-dev libvulkan-dev mesa-vulkan-drivers vulkan-tools \
+      libpng-dev libturbojpeg0-dev libgif-dev libwebp-dev librsvg2-dev libcairo2-dev libpoppler-glib-dev \
+      fonts-dejavu-core \
+      python3 python3-venv python3-pip python3-pytest python3-coverage python3-numpy python3-h5py python3-openpyxl \
+      python3-tqdm python3-matplotlib python3-debugpy \
+      gdb gdb-multiarch gcc-arm-none-eabi libnewlib-arm-none-eabi binutils-arm-none-eabi \
+      gcc-riscv64-unknown-elf qemu-system-arm qemu-system-misc \
+      iverilog verilator yosys tcl \
+      clang lld llvm lldb libclang-rt-dev zsh poppler-utils \
+    && rm -rf /var/lib/apt/lists/* \
+    && sed -i 's/^# *en_US.UTF-8/en_US.UTF-8/' /etc/locale.gen && locale-gen
+COPY --from=gcc /usr/local/ /usr/local/
+# (Its libstdc++ found by the programs the tests build that do not link it
+# in: /usr/local/lib64 is not where Ubuntu's loader looks.)
+RUN echo /usr/local/lib64 > /etc/ld.so.conf.d/gcc-16.conf && ldconfig \
+    && g++ --version | head -1 && test "$(command -v g++)" = /usr/local/bin/g++
+# (Git asks who is committing, and refuses a folder another user owns: the
+# checkout is the runner's, mounted.)
+RUN git config --system user.name blit-ci && git config --system user.email ci@blit.invalid \
+    && git config --system --add safe.directory '*' && git config --system init.defaultBranch main
+ENV LANG=C.UTF-8
+# The tests run as the runner's user (1001), not root: a file made unreadable
+# is then unreadable, as on a real machine.
+RUN useradd -m -u 1001 ci 2>/dev/null || true

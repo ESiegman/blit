@@ -271,12 +271,12 @@ def test_spelling(t):
         out = t.once("frame;spelldump;vim:ff;key:alt+Return;frame", sp, size="1400x600", env=nod)
         t.check("asked for on a word: which is missing", "\n".join(l for l in out if "Spelling is not checked" in l), "blit: Spelling is not checked: %s (editor.spell_check in Settings)" % why)
         out = t.once("frame;spelldump;settingsopen:editor.spell_check;frame;settingsdump", sp, size="1400x600", env=nod)
-        t.check("and the setting's row says so", "\n".join(m.rstrip(" ") for l in out for m in re.findall(r"not checked here: [^|]*", l)), "not checked here: " + why)
+        t.check("and the setting's row says so", "\n".join(re.sub(r"\s+", " ", m).rstrip(" ") for l in out for m in re.findall(r"not checked here: [^|]*", l)), "not checked here: " + why)
         # blit's own en_US dictionary (beside the binary in a build folder,
         # share/blit/hunspell when installed), the only place looked in: it
         # checks the words, whatever this machine has.
         own = {"BLIT_INIT": t.path("vim.lua"), "BLIT_HUNSPELL_DIRS": os.path.join(os.path.dirname(t.binary), "hunspell")}
-        t.check("blit's own English dictionary: the words checked by it", last("frame;spelldump", env=own), "functon numbrs mispelled")
+        t.check("blit's own English dictionary: the words checked by it", last("frame;spelldump", env=own), "functon numbrs")  # (a string's words not checked, as above)
 
 
 LONG = "This paragraph goes on for a good while so that it has to wrap onto the rows under it when the view is narrower than it is, which it will be here, more than once."

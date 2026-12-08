@@ -11,3 +11,5 @@ PLAN.md
 TODO.md
 docs/review.md
 __pycache__/
+.ci-home/
+.ccache/

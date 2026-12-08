@@ -706,7 +706,7 @@ def test_signs(t):
 
 def tree_row(t, name):
     """Where the file tree's row of that file is, in the window (the tree shown)."""
-    out = t.once("key:cmd+B;panel;frame;layoutdump;treedump", os.path.join(t.W, "a.txt"), size="1000x600")
+    out = t.once("command:Show or hide the side panel;panel;frame;layoutdump;treedump", os.path.join(t.W, "a.txt"), size="1000x600")
     lay = drive.Layout(out)
     tree = [l for l in out if l.startswith("tree:")]
     m = re.search(r" %s@([0-9]+)" % re.escape(name), tree[-1] if tree else "")
@@ -736,7 +736,7 @@ def test_context_menus(t):
     demo(t, "blit.menu.context('tree', 'size', { label = 'Show its size', run = function(c) print('size ' .. c.path:match('[^/]+$') .. ' ' .. tostring(c.dir)) end, when = function(c) return not c.dir end })\n")
     t.check(
         "the file tree's menu (Shift+F10): its own items, then a plugin's for a file, with the path",
-        run(t, "key:cmd+B;panel;rclick:%d,%d;contextdump;contextpick:Show its size" % tree_row(t, "a.txt")),
+        run(t, "command:Show or hide the side panel;panel;rclick:%d,%d;contextdump;contextpick:Show its size" % tree_row(t, "a.txt")),
         "menu tree: >New file | New folder | Rename | Move to Trash | Make it the project folder | Go to the parent folder | Choose a folder… | Refresh | Extract to… | Search in this folder | Reveal in the file manager | - | Show its size ; size a.txt false",
     )
     fresh(t)
@@ -751,13 +751,13 @@ def test_tree(t):
     demo(t, "blit.tree.decorate('a.txt', { text = 'up', ink = 'added', name_ink = 'muted' }) blit.tree.decorate('b.md', { text = '3' })\n")
     t.check(
         "a plugin's words beside files in the tree (from the project's folder), taken away one at a time, and with the plugin",
-        run(t, "key:cmd+B;panel;frame;treemarks;lua:blit.tree.decorate('b.md', nil);frame;treemarks;lua:blit.plugin.unload('demo');frame;treemarks"),
+        run(t, "command:Show or hide the side panel;panel;frame;treemarks;lua:blit.tree.decorate('b.md', nil);frame;treemarks;lua:blit.plugin.unload('demo');frame;treemarks"),
         "marks: a.txt{up} b.md{3} ; marks: a.txt{up} b.md ; Unloaded demo ; marks: a.txt b.md",
     )
     fresh(t)
     t.check(
         "the tree's folder, and the row chosen",
-        run(t, "key:cmd+B;panel;click:%d,%d;release;lua:print(blit.tree.root() == '%s', blit.tree.selected():match('[^/]+$'))" % (tree_row(t, "b.md") + (os.path.realpath(t.W),))),
+        run(t, "command:Show or hide the side panel;panel;click:%d,%d;release;lua:print(blit.tree.root() == '%s', blit.tree.selected():match('[^/]+$'))" % (tree_row(t, "b.md") + (os.path.realpath(t.W),))),
         "true\tb.md",
     )
 
@@ -795,7 +795,7 @@ def test_complete_and_hover(t):
     )
     fresh(t)
     lua = "lua:blit.hover.add('words', function(c) return { c.word .. ' at ' .. c.line .. ':' .. c.col, { text = 'from a plugin', ink = 'muted' } } end);"
-    t.check("a plugin's words in the hover box (Cmd+I, with no language server)", run(t, lua + "text:w;key:cmd+I;frame;hoverdump:text"), "two at 2:1 / from a plugin")
+    t.check("a plugin's words in the hover box (Cmd+I, with no language server)", run(t, lua + "text:w;command:Show what this is;frame;hoverdump:text"), "two at 2:1 / from a plugin")
     fresh(t)
     demo(t, "blit.hover.add('h', function() return 'x' end) blit.complete.add('c', function() return { 'x' } end)\n")
     t.check("and they go with the plugin", run(t, "lua:blit.plugin.unload('demo');lua:print(blit.hover.remove('h'), blit.complete.remove('c'))"), "Unloaded demo ; false\tfalse")

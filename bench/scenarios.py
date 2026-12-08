@@ -229,6 +229,9 @@ GROUPS = {
     "offscreen": [s.name for s in SCENARIOS.values() if not s.window],
     "nightly": [s.name for s in SCENARIOS.values() if s.nightly],
     "window": [s.name for s in SCENARIOS.values() if s.window],
+    # CI's gate (.github/workflows/nightly.yml): a key, a frame of scrolling,
+    # a jump and a selection, offscreen, short enough for a few rounds there.
+    "ci": ["type", "keys", "scroll", "jump", "select"],
 }
 
 

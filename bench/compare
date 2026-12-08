@@ -2,7 +2,7 @@
 """Measures one revision against another, turn about, and drafts BENCH.md's round.
 
     bench/compare BEFORE AFTER [SCENARIO...] [--rounds N] [--title T]
-                  [--out FILE | --write] [--alpha A] [--cxx G++]
+                  [--out FILE | --write] [--alpha A] [--cxx G++] [--fail-worse PCT]
 
 BEFORE and AFTER are git revisions, or "work" for the working tree as it is.
 Each is exported (git archive) into ~/.cache/blit-bench/ and built there with
@@ -49,6 +49,8 @@ def parse():
     ap.add_argument("--cxx", help="the compiler (default: Homebrew's g++-16 on a Mac, else g++-16 or g++)")
     ap.add_argument("--data", help="the test files (default: the main checkout's bench/data)")
     ap.add_argument("--force", action="store_true", help="measure even on battery or in Low Power Mode")
+    ap.add_argument("--fail-worse", type=float, metavar="PCT",
+                    help="exit 3 when a measure is worse past the noise and by more than PCT%% (CI's gate: .github/workflows/nightly.yml)")
     return ap.parse_args()
 
 
@@ -167,6 +169,14 @@ def main():
         print(text, end="")
     if a.write:
         insert(repo, text)
+    if a.fail_worse is not None:
+        # (change is after against before, in %; a measure where higher is
+        # better is worse when it fell, so its size is what is compared)
+        bad = [(sc, m_, c) for sc, m_, _, _, c, _, v in rows if v == "worse" and abs(c) > a.fail_worse]
+        for sc, m_, c in bad:
+            print("::error title=Slower::%s, %s: %+.1f%% (worse past the noise, and past %.0f%%)" % (sc.title, m_.what, c, a.fail_worse))
+        if bad:
+            sys.exit(3)
 
 
 def draft(a, repo, before, after, chosen, rows, failed, power_note, loads, driver):

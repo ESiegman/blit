@@ -674,7 +674,8 @@ void highlight(Value id, Value params) {
     for (const size_t a : places_of(text, w)) {
         if (!first) r += ',';
         first = false;
-        r += "{\"range\":{\"start\":" + position(a) + ",\"end\":" + position(a + w.size()) + "},\"kind\":1}";
+        const std::string from = position(a), to = position(a + w.size());  // (in this order: position goes forward; an expression's operands come in any order, GCC's last first)
+        r += "{\"range\":{\"start\":" + from + ",\"end\":" + to + "},\"kind\":1}";
     }
     r += "]";
     reply(id, r);

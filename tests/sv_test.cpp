@@ -45,6 +45,9 @@ static void configs() {
     check("vsim is questa", c.configs[1].tool, "questa");
     check("the active one", sim_config_find(c)->name, "q");
     check("named", sim_config_find(c, "v")->tool, "verilator");
+    check("waves, unless said", c.configs[1].waves, true);
+    check("\"waves\": false read", sim_configs_read(R"({"configs": [{"name": "q", "simulator": "questa", "waves": false}]})", &c, &why) && !c.configs[0].waves, true);
+    check("and written back", sim_configs_text(c).find("\"waves\": false") != std::string::npos, true);
     check("a bad simulator", sim_configs_read(R"({"configs": [{"name": "x", "simulator": "spice"}]})", &c, &why), false);
     check("why", why.substr(0, 3), "x: ");
 
@@ -83,9 +86,25 @@ static void configs() {
     check("verilator compile", sim_compile_command(v, fl, "/b/f.f", "/b"), "verilator --binary -Wno-fatal --top-module tb --Mdir /b/obj_dir -f /b/f.f");
     check("verilator run", sim_run_command(v, "/b/f.f", "/b", run), "/b/obj_dir/Vtb +verilator+seed+7 +X=1 +UVM_TESTNAME=smoke");
     v.tool = "questa";
-    check("questa run", sim_run_command(v, "/b/f.f", "/b", run), "vsim -c -lib /b/work tb -do 'run -all; quit -f' -sv_seed 7 +X=1 +UVM_TESTNAME=smoke");
+    check("questa run: every signal into a VCD, the design kept by +acc", sim_run_command(v, "/b/f.f", "/b", run),
+          "vsim -c -lib /b/work tb -voptargs=+acc -do 'vcd file {/b/waves.vcd}; vcd add -r /*; run -all; vcd flush; quit -f' -sv_seed 7 +X=1 +UVM_TESTNAME=smoke");
+    check("questa's waves file", sim_waves_file(v, "/b"), "/b/waves.vcd");
+    v.run_options = {"-voptargs=+acc=npr"};
+    check("questa run: its own -voptargs kept, none added", sim_run_command(v, "/b/f.f", "/b", run),
+          "vsim -c -lib /b/work tb -do 'vcd file {/b/waves.vcd}; vcd add -r /*; run -all; vcd flush; quit -f' -sv_seed 7 +X=1 +UVM_TESTNAME=smoke -voptargs=+acc=npr");
+    v.run_options.clear();
+    v.waves = false;
+    check("questa run without waves", sim_run_command(v, "/b/f.f", "/b", run), "vsim -c -lib /b/work tb -do 'run -all; quit -f' -sv_seed 7 +X=1 +UVM_TESTNAME=smoke");
+    check("no waves file then", sim_waves_file(v, "/b"), "");
+    v.waves = true;
     v.tool = "xsim";
-    check("xsim run", sim_run_command(v, "/b/f.f", "/b", run), "cd /b && xsim blit_snapshot -R -sv_seed 7 -testplusarg X=1 -testplusarg UVM_TESTNAME=smoke");
+    check("xsim compile: elaborated with -debug typical", sim_compile_command(v, fl, "/b/f.f", "/b"),
+          "cd /b && xvlog -sv -i /p/inc -i /p/tb/inc -d WIDTH=8 -d SIM -f /b/f.f && xelab tb -debug typical -s blit_snapshot");
+    check("xsim run: a Tcl script logs every signal into a VCD", sim_run_command(v, "/b/f.f", "/b", run),
+          "cd /b && printf 'open_vcd %s\\nlog_vcd /*\\nrun -all\\nclose_vcd\\nquit\\n' waves.vcd > blit_waves.tcl && xsim blit_snapshot -tclbatch blit_waves.tcl -sv_seed 7 -testplusarg X=1 -testplusarg UVM_TESTNAME=smoke");
+    v.waves = false;
+    check("xsim run without waves", sim_run_command(v, "/b/f.f", "/b", run), "cd /b && xsim blit_snapshot -R -sv_seed 7 -testplusarg X=1 -testplusarg UVM_TESTNAME=smoke");
+    v.waves = true;
     v.command = "make sim TEST={test} SEED={seed} ARGS='{plusargs}'";
     check("a command of its own", sim_run_command(v, "", "/b", run), "make sim TEST=smoke SEED=7 ARGS='+X=1 +UVM_TESTNAME=smoke'");
     v.command.clear();

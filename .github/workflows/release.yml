@@ -8,6 +8,11 @@ name: release
 # tried first on the files it installs: on a Mac, and on Linux beside the
 # other checks, Arch included.
 #
+# With packaging/release-key.pub in the sources, the release is left a
+# draft for packaging/sign.sh to sign with minisign (the secret key never
+# here) and publish; a blit built with that key updates only to files
+# signed by it (src/sign.hpp).
+#
 # macOS: blit.app, with the libraries Homebrew gave the build copied inside,
 # so it runs on a Mac without them; signed for no one in particular (ad hoc),
 # so macOS asks once before the first start.
@@ -249,8 +254,18 @@ jobs:
 
           $sums
           EOF
+          # With the release key in the sources (packaging/release-key.pub),
+          # a draft, which no blit updates to: packaging/sign.sh signs it
+          # where the secret key is kept (never here) and publishes it.
+          draft=
+          if [ -f packaging/release-key.pub ]; then
+            draft=--draft
+            printf '\nSigned with minisign: each file has its .minisig beside it, by the key in packaging/release-key.pub.\n' >> notes.md
+          fi
           if gh release view "$TAG" >/dev/null 2>&1; then
+            [ -n "$draft" ] && gh release edit "$TAG" --draft=true
             gh release upload "$TAG" files/*/* --clobber
           else
-            gh release create "$TAG" files/*/* --target "$GITHUB_SHA" --title "blit $version" --notes-file notes.md
+            gh release create "$TAG" files/*/* $draft --target "$GITHUB_SHA" --title "blit $version" --notes-file notes.md
           fi
+          [ -z "$draft" ] || echo "::notice title=Sign it::blit $version is a draft until packaging/sign.sh $TAG signs and publishes it" 

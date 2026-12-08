@@ -146,7 +146,9 @@ def test_ctest_and_pytest(t):
     t.check("the tests found, by folder and file, none run yet", run(t, P, c, "testdump"), "build: .adds .breaks" + py(" | tests/test_math.py: .test_adds .test_fails"))
     t.check("all run: each as its report says", run(t, P, c, "command:Run the tests;testdump"), "build: +adds xbreaks" + py(" | tests/test_math.py: +test_adds xtest_fails"))
     # (A CTest test's failure: what it said, CTest's report saying only "Failed".)
-    t.check("a failed CTest test: what it said (CTest's report says only Failed)", run(t, P, c, "command:Run the tests;testdump:live:2"), "ended: +adds xbreaks (2 + 2 is not 5)")
+    # (pytest's may be marked first: which ends first is the machine's.)
+    got = run(t, P, c, "command:Run the tests;testdump:live:%d" % (4 if pytest else 2))
+    t.check("a failed CTest test: what it said (CTest's report says only Failed)", re.search(r"[+x]adds x?breaks( \([^)]*\))?", got).group(0) if re.search(r"[+x]adds", got) else got, "+adds xbreaks (2 + 2 is not 5)")
     vim = t.write("vim.lua", "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.restore = false\n")
     t.check("and with gX in Normal mode", run(t, P, c, "vim:gX;testdump", env={"BLIT_INIT": vim}), "build: +adds xbreaks" + py(" | tests/test_math.py: +test_adds xtest_fails"))
     t.check("one run from the tab", run(t, P, c, "testdump;command:Show Tests;frame;key:Down;key:Return;testdump"), "build: .adds xbreaks" + py(" | tests/test_math.py: .test_adds .test_fails"))
@@ -525,7 +527,7 @@ def test_the_build_first(t):
     t.check("the build before the tests: what they run is what was built", run(t, P, c, "command:Run the tests;testdump"), "build: +adds +breaks" + py(" | tests/test_math.py: +test_adds xtest_fails"))
     newer(t, P + "/build", c, "int main( {\n")
     lines = [l for l in out(t, "workdir:%s;frame;command:Run the tests;testdump" % P, P + "/tests/test_math.py") if not re.match(r"(Warning|  )", l)]
-    got = "".join(l + " " for l in lines[-2:])
+    got = "".join(re.sub(r" \| here:( [0-9]+[.+x])*$", "", l) + " " for l in lines[-2:])  # (the marks in the file in front, there once its syntax is read: not what is tested)
     t.check("a build that fails: it says so, and no test runs", got, "blit: Build failed: the tests did not start build: .adds .breaks" + py(" | tests/test_math.py: .test_adds .test_fails") + " ")
 
 

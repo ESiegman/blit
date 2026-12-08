@@ -1399,8 +1399,11 @@ std::unordered_map<u64, AllocName> alloc_names(std::string_view text, std::strin
             std::vector<std::string> argv{"atos", "-fullPath", "-o", image, "-l", std::format("0x{:x}", base)};
             for (size_t k = from; k < to; ++k) argv.push_back(std::format("0x{:x}", addrs[k]));
 #else
+            // (Each a return address, from backtrace(): the call is the byte
+            // before it. The address itself can be the first of a function
+            // inlined after the call, as a fortified memset is, and named so.)
             std::vector<std::string> argv{"addr2line", "-C", "-f", "-e", image};
-            for (size_t k = from; k < to; ++k) argv.push_back(std::format("0x{:x}", shared ? addrs[k] - base : addrs[k]));
+            for (size_t k = from; k < to; ++k) argv.push_back(std::format("0x{:x}", (shared ? addrs[k] - base : addrs[k]) - 1));
 #endif
             Run r;
             std::string said, ignore;

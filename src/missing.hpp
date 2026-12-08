@@ -60,7 +60,8 @@ inline std::string not_installed(std::string_view program, std::string_view host
 // it printed: zsh's "zsh:1: command not found: cmake", bash's "bash: line
 // 1: cmake: command not found", sh's "sh: 1: exec: cmake: not found",
 // fish's "fish: Unknown command: cmake", "env: cmake: No such file or
-// directory", uv's "Failed to spawn: `cmake`". "" if it said none of those.
+// directory" (with " (os error 2)" after it from uutils'), uv's "Failed to
+// spawn: `cmake`". "" if it said none of those.
 // (Only a line that begins with the shell's own name counts: a tool's "not
 // found" is about something else.)
 inline std::string shell_not_found(std::string_view text) {
@@ -93,6 +94,9 @@ inline std::string shell_not_found(std::string_view text) {
         const bool wrapper = std::find(std::begin(kWrappers), std::end(kWrappers), who) != std::end(kWrappers);
         if (!(wrapper || (who.size() >= 2 && who.ends_with("sh") && who.find(' ') == std::string_view::npos))) continue;
         std::string_view rest = line.substr(colon + 1);
+        while (!rest.empty() && rest.back() == '\r') rest.remove_suffix(1);
+        if (const size_t os = rest.rfind(" (os error "); os != std::string_view::npos && rest.ends_with(")"))
+            rest = rest.substr(0, os);  // (uutils' coreutils, as Ubuntu's: "nice: vivado: No such file or directory (os error 2)")
         for (const std::string_view say : {" failed to execute ", " cannot run ", " failed to run command "})  // (and what follows is the program)
             if (rest.starts_with(say)) rest = rest.substr(say.size() - 1);
         std::string name;

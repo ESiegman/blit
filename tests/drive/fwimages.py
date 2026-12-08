@@ -100,19 +100,21 @@ def test_the_images(t):
                 ["app.bin · ESP image · 48 B in 2 ranges · entry 0x40375000", "ESP32-S3 · flash DIO, 4 MB · 2 segments", "Ranges",
                  "  0x3c020000–0x3c02001f  32 B  DROM", "  0x40374000–0x4037400f  16 B  IRAM"])
         # (Compared: the ELF with its HEX, the same; with a HEX one byte of which differs.)
-        b("open:" + p + "/fw.elf;settle;command:Compare with another image…;text:fw.hex;key:Return;settle")
-        t.check("fw.elf with fw.hex: the same", hashed(b.one("fwdump").split("|")[0]), "fw.elf ⇄ fw.hex: the same (# in 1 range)")
+        # (changed.hex written first: the box that picks the other image lists
+        # the folder's files as the watch has seen them.)
         hexl = open(os.path.join(p, "fw.hex")).read().split("\n")
         rec = bytearray.fromhex(hexl[1][1:])
         rec[4] ^= 0xFF
         rec[-1] = (-sum(rec[:-1])) & 0xFF
         hexl[1] = ":" + rec.hex().upper()
         t.write("fw/changed.hex", "\n".join(hexl))
+        b("open:" + p + "/fw.elf;settle;command:Compare with another image…;text:fw.hex;key:Return;settle")
+        t.check("fw.elf with fw.hex: the same", hashed(b.one("fwdump").split("|")[0]), "fw.elf ⇄ fw.hex: the same (# in 1 range)")
         b("command:Compare with another image…;text:changed.hex;key:Return;settle")
         lines = b.one("fwdump").split("|")
         t.check("fw.elf with a changed HEX: one byte", [lines[0], hashed(lines[2]) if len(lines) > 2 else ""],
                 ["fw.elf ⇄ changed.hex: 1 difference", "  0x08000000  #  differ"])
-        b("key:ctrl+End;key:Return;frame")
+        b(("key:cmd+Down" if t.mac else "key:ctrl+End") + ";key:Return;frame")  # (the last row: Cmd+Down on a Mac)
         both = b.one("fwdump").split("|")
         t.check("Enter on it: both images there", both[0] == "fw.elf" and "changed.hex" in both, True)
         # (Not an image: a .hex of text opens as text.)

@@ -1,7 +1,10 @@
 // Updates: the latest release on GitHub looked for (at the start and then
 // hourly, once a day at most, with updates.check; or with "Check for
 // updates"), and, if it is newer than this blit, fetched, its SHA-256
-// checked against the .sha256 published beside it, and put in place of this
+// checked against the .sha256 published beside it, its minisign signature
+// (.minisig, beside it too) checked against the release key built into
+// this blit (sign.hpp; a build without one, as a build from the sources
+// is, goes by the SHA-256 alone), and put in place of this
 // one: blit.app in its folder (the new one unpacked beside it, then the two
 // swapped), the AppImage (written beside it, then renamed over it), or the
 // folder the installer unpacked the tarball as (packaging/install.sh: the
@@ -33,6 +36,8 @@
 #include "fsio.hpp"
 #include "grammars.hpp"
 #include "json.hpp"
+#include "remote.hpp"
+#include "sign.hpp"
 #include "wake.hpp"
 
 #ifndef BLIT_VERSION
@@ -261,22 +266,26 @@ void App::update_check(bool asked) {
                    const std::string& where = t.path;
                    if (where.empty()) return notify("blit " + version + " is out (this one is " + running() + ")");
                    const std::string want = asset_for(where, version);
-                   std::string url, sum;
+                   std::string url, sum, sig;
                    for (const json::Value a : doc.root()["assets"]) {
                        const std::string name(a["name"].str());
                        if (name == want) url = std::string(a["browser_download_url"].str());
                        if (name == want + ".sha256") sum = std::string(a["browser_download_url"].str());
+                       if (name == want + ".minisig") sig = std::string(a["browser_download_url"].str());
                    }
                    if (url.empty() || sum.empty()) return notify("blit " + version + " is out, with no " + want + " (and its .sha256) to install", 1);
-                   if (t.meant && cfg_.update_auto) return update_fetch(version, where, url, sum);
+                   // (A blit with the release key takes only a signed release: one
+                   // without a signature is not even fetched.)
+                   if (!release_key().empty() && sig.empty()) return notify("blit " + version + " is out, but " + want + " is not signed: not installed", 2);
+                   if (t.meant && cfg_.update_auto) return update_fetch(version, where, url, sum, sig);
                    const std::string question = "blit " + version + " is out (this one is " + running() + ")";
                    if (asked) {
-                       if (confirm(question + ". Install it? It starts next time.", "Install")) update_fetch(version, where, url, sum);
+                       if (confirm(question + ". Install it? It starts next time.", "Install")) update_fetch(version, where, url, sum, sig);
                        return;
                    }
                    // (At the start, nothing in the way: a toast whose button installs it.)
-                   notify_act(question, 0, "Install", [this, version, where, url, sum] {
-                       if (!update_busy_) update_fetch(version, where, url, sum);
+                   notify_act(question, 0, "Install", [this, version, where, url, sum, sig] {
+                       if (!update_busy_) update_fetch(version, where, url, sum, sig);
                    });
                });
 }
@@ -285,15 +294,18 @@ void App::update_tick() {
     if (cfg_.update_check) update_check(false);
 }
 
-// The release's file and its sum fetched (into blit's data folder), the
-// sum checked, then put in place.
-void App::update_fetch(const std::string& version, const std::string& where, const std::string& url, const std::string& sum) {
+// The release's file, its sum and its signature fetched (into blit's data
+// folder), the sum checked, the signature checked, then put in place.
+void App::update_fetch(const std::string& version, const std::string& where, const std::string& url, const std::string& sum, const std::string& sig) {
     const std::string dir = grammar_dir() + "/update";
     SDL_CreateDirectory(dir.c_str());
     const std::string file = dir + "/" + url.substr(url.find_last_of('/') + 1);
+    SDL_RemovePath((file + ".minisig").c_str());  // (an earlier fetch's is never taken for this one's)
     update_busy_ = true;
     notify("Fetching blit " + version + "\xE2\x80\xA6");
-    script_run({"curl", "-fsSL", "--proto", "=https,file", "--max-time", "600", "-o", file, url, "-o", file + ".sha256", sum}, dir,
+    std::vector<std::string> argv = {"curl", "-fsSL", "--proto", "=https,file", "--max-time", "600", "-o", file, url, "-o", file + ".sha256", sum};
+    if (!sig.empty()) argv.insert(argv.end(), {"-o", file + ".minisig", sig});
+    script_run(std::move(argv), dir,
                [this, version, where, file](int code, const std::string& out, const std::string& err) {
                    if (code != 0) {
                        update_busy_ = false;
@@ -312,9 +324,27 @@ void App::update_fetch(const std::string& version, const std::string& where, con
                            SDL_RemovePath(file.c_str());
                            return notify("blit " + version + " came with the wrong SHA-256: not installed", 2);
                        }
-                       update_install(version, where, file);
+                       update_verified(version, where, file);
                    });
                });
+}
+
+// The fetched file's signature checked (by this blit's program, run apart:
+// --verify-release, which reads the file through) against the release key
+// built in, and signed for this very file (its name, so an older release's
+// cannot pass for it); then put in place. A blit built without the key
+// goes by the SHA-256 alone.
+void App::update_verified(const std::string& version, const std::string& where, const std::string& file) {
+    if (release_key().empty()) return update_install(version, where, file);
+    const std::string name = file.substr(file.find_last_of('/') + 1);
+    script_run({program_path(), "--verify-release", file, name}, folder_of(file), [this, version, where, file](int code, const std::string& out, const std::string& err) {
+        if (code != 0) {
+            update_busy_ = false;
+            SDL_RemovePath(file.c_str());
+            return notify("blit " + version + "'s signature is not good (" + said(err, out) + "): not installed", 2);
+        }
+        update_install(version, where, file);
+    });
 }
 
 // The checked file put in place of the blit there, by a few lines of sh

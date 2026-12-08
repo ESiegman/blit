@@ -29,6 +29,8 @@ option(BLIT_LTO "Link-time optimization" ON)
 option(BLIT_STATIC_RUNTIME "Link libstdc++ and libgcc statically (faster process start)" ON)
 option(BLIT_OPTIMIZE_DEBUG "Compile a Debug build with Release's optimization, for benchmarking" OFF)
 option(BLIT_SANITIZE "Compile a Debug build with AddressSanitizer, UndefinedBehaviorSanitizer and libstdc++'s checks, for the tests" OFF)
+option(BLIT_TSAN "Compile a Debug build with ThreadSanitizer, for the tests (not with BLIT_SANITIZE)" OFF)
+option(BLIT_COVERAGE "Compile a Debug build that counts the lines it runs (gcov), for a coverage report" OFF)
 
 # Tests and benchmarks are development tools, and only a Debug build has
 # them: the test program, the benchmark tools, and the editor's own benchmark
@@ -73,6 +75,23 @@ if(BLIT_DEV AND BLIT_SANITIZE)
   endif()
   add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:${blit_sanitize}>")
   add_link_options("$<$<LINK_LANGUAGE:CXX>:-fsanitize=address,undefined>")
+endif()
+# Races between threads (-DBLIT_TSAN=ON): a read and a write of the same
+# memory on two threads with nothing ordering them, a lock taken in two
+# orders. The nightly workflow runs the tests that are programs of their own
+# (not the driven suites, which a TSan build is too slow for) with it.
+if(BLIT_DEV AND BLIT_TSAN)
+  if(BLIT_SANITIZE)
+    message(FATAL_ERROR "BLIT_TSAN and BLIT_SANITIZE cannot be on together (ThreadSanitizer and AddressSanitizer)")
+  endif()
+  add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:-fsanitize=thread;-fno-omit-frame-pointer;-O1>")
+  add_link_options("$<$<LINK_LANGUAGE:CXX>:-fsanitize=thread>")
+endif()
+# The lines the tests run (-DBLIT_COVERAGE=ON): gcov's counts, which
+# gcovr makes a report of (the nightly workflow's coverage job, weekly).
+if(BLIT_DEV AND BLIT_COVERAGE)
+  add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:--coverage;-fprofile-update=atomic>")
+  add_link_options("$<$<LINK_LANGUAGE:CXX>:--coverage>")
 endif()
 if(BLIT_NATIVE)
   if(CMAKE_SYSTEM_PROCESSOR MATCHES "arm64|aarch64")
@@ -237,6 +256,28 @@ target_sources(blit_core PRIVATE src/wavefst.cpp)
 # optimization as libfst is. Read only and from worker threads: no loadable
 # extensions, no memory counting, a connection one thread's at a time;
 # FTS5 for the document library's full-text index (doclib.cpp).
+# Monocypher (third_party/monocypher: 4.0.3, BSD 2-Clause or CC0): the
+# Ed25519 arithmetic and BLAKE2b that check a release's signature
+# (src/sign.cpp), compiled in.
+add_library(blit_monocypher STATIC third_party/monocypher/monocypher.c)
+target_include_directories(blit_monocypher SYSTEM PUBLIC third_party/monocypher)
+target_compile_options(blit_monocypher PRIVATE -O2 -w)
+
+# Release signatures (src/sign.hpp): packaging/release-key.pub, the
+# release key's public half, built in when it is there. A build without it
+# checks updates by their SHA-256 alone, as before there were signatures.
+add_library(blit_sign STATIC src/sign.cpp)
+target_link_libraries(blit_sign PUBLIC blit_monocypher)
+target_include_directories(blit_sign PUBLIC src)
+target_compile_definitions(blit_sign PRIVATE BLIT_DEV=$<BOOL:${BLIT_DEV}>)
+set(BLIT_RELEASE_KEY_FILE ${CMAKE_SOURCE_DIR}/packaging/release-key.pub)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${BLIT_RELEASE_KEY_FILE})
+if(EXISTS ${BLIT_RELEASE_KEY_FILE})
+  file(STRINGS ${BLIT_RELEASE_KEY_FILE} blit_key_lines REGEX "^[A-Za-z0-9+/=]+$")
+  list(GET blit_key_lines 0 blit_key)
+  target_compile_definitions(blit_sign PRIVATE BLIT_RELEASE_KEY="${blit_key}")
+endif()
+
 add_library(blit_sqlite STATIC third_party/sqlite/sqlite3.c)
 target_compile_definitions(blit_sqlite PRIVATE SQLITE_ENABLE_FTS5 SQLITE_OMIT_LOAD_EXTENSION SQLITE_DEFAULT_MEMSTATUS=0 SQLITE_THREADSAFE=2 SQLITE_OMIT_DEPRECATED SQLITE_OMIT_SHARED_CACHE SQLITE_LIKE_DOESNT_MATCH_BLOBS)
 target_include_directories(blit_sqlite SYSTEM INTERFACE third_party/sqlite)
@@ -486,7 +527,7 @@ set_source_files_properties(src/wavetile.cpp PROPERTIES COMPILE_OPTIONS "-ffp-co
 # diagrams' pixels differed from a Mac's with BLIT_LTO on, none with it
 # off). They are drawn on the preview's thread, never on a frame's path.
 set_source_files_properties(src/raster.cpp src/diagram.cpp src/chart.cpp src/memchart.cpp src/flowchart.cpp src/classdiagram.cpp src/sequence.cpp src/pie.cpp src/gantt.cpp src/mindmap.cpp src/wavedrom.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off;-fno-lto")
-target_link_libraries(blit PRIVATE blit_view blit_syntax blit_lsp blit_gpu blit_sqlite blit_lexbor blit_openexr blit_archive blit_lua SDL3::SDL3)
+target_link_libraries(blit PRIVATE blit_view blit_syntax blit_lsp blit_gpu blit_sign blit_sqlite blit_lexbor blit_openexr blit_archive blit_lua SDL3::SDL3)
 # Spelling on Linux: Hunspell, linked in (third_party/hunspell: 1.7.6,
 # MPL 1.1 / GPL 2 or later / LGPL 2.1 or later, used under the GPL), and
 # SCOWL's en_US dictionary (2026.02.25), installed beside the program and
@@ -604,6 +645,10 @@ if(BLIT_DEV)
   add_executable(blit_share_test tests/share_test.cpp src/share.cpp src/loopback.cpp)
   target_link_libraries(blit_share_test PRIVATE blit_core blit_lsp)
   add_test(NAME share_ot COMMAND blit_share_test)
+  # Release signatures: SHA-512, Ed25519, minisign's files, against signatures Python made (tests/sign_test.cpp).
+  add_executable(blit_sign_test tests/sign_test.cpp)
+  target_link_libraries(blit_sign_test PRIVATE blit_sign)
+  add_test(NAME sign COMMAND blit_sign_test)
   add_executable(blit_streamplot_test tests/streamplot_test.cpp)
   target_link_libraries(blit_streamplot_test PRIVATE blit_core)
   add_test(NAME streamplot COMMAND blit_streamplot_test)
@@ -638,7 +683,8 @@ if(BLIT_DEV)
 
   enable_testing()
   add_test(NAME fuzz COMMAND blit_fuzz 100 600)
-  # A suite of tests/drive/ (Python, driving blit --drive): run by
+  # A suite of tests/drive/ (Python, driving blit --drive), labelled
+  # "drive" (ctest -LE drive: the tests that are programs of their own): run by
   # tests/drive/run.py, 77 when it could not run here. With PARTS N, a long
   # suite is N tests, SUITE:1/N to SUITE:N/N, that run at once and together
   # are the whole suite (run.py --part): ctest -R SUITE still runs it all.
@@ -648,11 +694,11 @@ if(BLIT_DEV)
     if(arg_PARTS)
       foreach(k RANGE 1 ${arg_PARTS})
         add_test(NAME ${name}:${k}/${arg_PARTS} COMMAND ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/tests/drive/run.py ${name} $<TARGET_FILE:blit> --part ${k}/${arg_PARTS})
-        set_tests_properties(${name}:${k}/${arg_PARTS} PROPERTIES SKIP_RETURN_CODE 77)
+        set_tests_properties(${name}:${k}/${arg_PARTS} PROPERTIES SKIP_RETURN_CODE 77 LABELS drive)
       endforeach()
     else()
       add_test(NAME ${name} COMMAND ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/tests/drive/run.py ${name} $<TARGET_FILE:blit>)
-      set_tests_properties(${name} PROPERTIES SKIP_RETURN_CODE 77)
+      set_tests_properties(${name} PROPERTIES SKIP_RETURN_CODE 77 LABELS drive)
     endif()
   endfunction()
   if(NOT WIN32)
@@ -778,6 +824,10 @@ if(BLIT_DEV)
     # Device actions without a session: erase, reset, option bytes and eFuses, what cannot be undone refused.
     blit_drive_test(actions)
     blit_drive_test(share)
+    # Batch jobs on Slurm: sbatch, squeue and scontrol stand-ins, the Build tab's Jobs, an array's tasks folded, what Slurm prints parsed.
+    blit_drive_test(slurm)
+    # The document library: PDFs indexed and searched, K on a register's name opening its page, DOCID#page=N links (skipped with no PDF text reader).
+    blit_drive_test(library)
     # Every suite sees the dark appearance, whatever the machine is set to
     # (GitHub's machines are light), and the cell macOS's own font has at
     # 13 pt (16 x 31 pixels at twice the density), whatever fonts the

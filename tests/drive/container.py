@@ -79,7 +79,7 @@ def read(path):
 def has(t, what, lines, pattern):
     """A check that some line has this (a regular expression), as grep -q."""
     want = "a line with /%s/" % pattern
-    found = [l for l in lines if re.search(pattern, l)]
+    found = [l for l in lines if re.search(pattern, l.replace("⇄ ", ""))]  # (the machine's icon, where the font has it)
     t.check(what, (found[0] if t.printing else want) if found else " ;; ".join(lines), want)
 
 

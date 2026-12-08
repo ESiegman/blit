@@ -1509,7 +1509,8 @@ private:
     // Updates (appupdate.cpp).
     static std::string version();
     void update_check(bool asked);
-    void update_fetch(const std::string& version, const std::string& where, const std::string& url, const std::string& sum);
+    void update_fetch(const std::string& version, const std::string& where, const std::string& url, const std::string& sum, const std::string& sig);
+    void update_verified(const std::string& version, const std::string& where, const std::string& file);
     void update_install(const std::string& version, const std::string& where, const std::string& file);
     void update_tick();  // (the hourly timer's: a day since the last look, looked again)
     bool update_busy_ = false;
