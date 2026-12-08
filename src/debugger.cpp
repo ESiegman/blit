@@ -662,6 +662,37 @@ struct DebugSession {
         std::string id, name;
     };
     std::vector<Data> data;
+    // Questions asked of a recording (an rr replay's, or gdb's own record
+    // from a stop: `recording`), which can step back.
+    bool recording = false;
+    bool back() const { return rr || recording; }
+    // "Where did this value come from?": the trail of last writes found,
+    // the first asked first; the hop under way (gdb's watchpoint on where
+    // the value is, its number, and the value it had when asked).
+    struct Origin {
+        std::string expr, value, path, func, text;
+        u32 line = 0;      // from 1; 0: not written in the recording (its first value), or not found
+        std::string why;   // (none found: why, as gdb said)
+        std::vector<std::string> operands;  // what the line that wrote it read, each asked about in its turn
+    };
+    std::vector<Origin> origins;
+    std::string origin_expr, origin_value;
+    i64 origin_watch = 0;
+    bool origin_landing = false;
+    // A logpoint over the whole recording: gone back to its start, then
+    // forward to its end with the logpoint's expressions read at each hit
+    // (gdb's Python, as a breakpoint that never stops), the hits kept: each
+    // its values, and the moment it is (gone to by running from the start
+    // to that hit). `sweep` is where that is: back to the start, forward
+    // to the end, or back to go to hit `sweep_to`.
+    enum Sweep : u8 { kSweepNone, kSweepToStart, kSweepForward, kSweepToHit, kSweepNth } sweep = kSweepNone;
+    std::string sweep_at;                  // "file:line", as gdb takes it
+    std::vector<std::string> sweep_exprs;  // the logpoint's {expressions}
+    std::vector<std::vector<std::string>> hits;
+    std::string hits_at;                   // what they are of ("count.c:8"), and where they are as a table
+    u32 sweep_to = 0;
+    std::string reason_next;  // (the next stop's reason, said so: the recording's end, a hit gone to)
+    bool python_helpers = false;  // (blit's gdb Python defined in this session)
     // Run to the cursor: a breakpoint there until the next stop.
     std::string run_to_path;
     u32 run_to_line = 0;
@@ -1036,7 +1067,7 @@ struct Debugger::State : DebugSession {
     };
     std::vector<Watch> watches;
     // The panel: a row for each thing shown, and the one chosen.
-    enum Act : u8 { kNone, kProgram, kArgs, kCwd, kStart, kContinue, kPause, kOver, kInto, kOut, kStop, kThread, kFrame, kVar, kWatch, kWatchKid, kWatchAdd, kBreak, kFunction, kData, kInstr, kSession, kWaves, kException, kRestart, kBoard, kAttachBoard, kFault, kBackOver, kBackOut, kBackContinue, kOtherFrame, kSignals, kFreeze, kSanitize };
+    enum Act : u8 { kNone, kProgram, kArgs, kCwd, kStart, kContinue, kPause, kOver, kInto, kOut, kStop, kThread, kFrame, kVar, kWatch, kWatchKid, kWatchAdd, kBreak, kFunction, kData, kInstr, kSession, kWaves, kException, kRestart, kBoard, kAttachBoard, kFault, kBackOver, kBackOut, kBackContinue, kOtherFrame, kSignals, kFreeze, kSanitize, kOrigin, kOperand, kHit, kRecord };
     // A row: a mark (a triangle, an arrow) before its text, in an ink of its
     // own; the text; something quieter after it; and on the right its key.
     struct Row {
@@ -1991,6 +2022,9 @@ bool Debugger::debug_open(const std::string& near, const std::string& dir, bool 
     u.remote = remote ? remote_prefix(host) : std::string();
     u.dap = std::make_unique<Dap>();
     u.gdb = u.rocm = u.rr = u.core = false;
+    u.recording = u.origin_landing = u.python_helpers = false;
+    u.origins.clear(), u.origin_watch = 0;
+    u.sweep = DebugSession::kSweepNone, u.hits.clear(), u.hits_at.clear();
     u.sources_asked.clear();
     u.adapter = python ? std::string() : adapter;
     u.catches.clear();
@@ -2028,6 +2062,19 @@ bool Debugger::debug_open(const std::string& near, const std::string& dir, bool 
     if (const std::string prog = near.empty() || !remote ? near : there; !prog.empty() && !python)
         exports += "BLIT_DEBUG_PROGRAM=" + sh_word(prog) + "; export BLIT_DEBUG_PROGRAM; ";  // (what it debugs: HIP's gets rocgdb)
     if (!host_.debuginfod()) exports += "BLIT_DEBUGINFOD=0; export BLIT_DEBUGINFOD; ";
+    // ("Stop at the first NaN", a Python program's: NumPy made to raise at an
+    // invalid value, a division by zero or an overflow, by a sitecustomize
+    // of blit's first on its path; the exception it raises is stopped at.)
+    if (python && nan_traps_ && !remote) {
+        const std::string fpe = cache_dir() + "/fpe";
+        std::string why;
+        if (fs_mkdirs(fpe, &why) &&
+            fs_write(fpe + "/sitecustomize.py",
+                     "# blit's \"Stop at the first NaN\": NumPy raises FloatingPointError where a NaN, an Inf or a division by zero is made.\n"
+                     "try:\n    import numpy\n    numpy.seterr(invalid='raise', divide='raise', over='raise')\nexcept Exception:\n    pass\n",
+                     &why))
+            exports += "PYTHONPATH=" + sh_word(fpe) + "${PYTHONPATH:+:$PYTHONPATH}; export PYTHONPATH; ";
+    }
     // (On another machine, chosen there: in the project's folder if that is
     // on the same machine, else in the program's.)
     std::string launch = native(adapter);
@@ -2911,20 +2958,33 @@ void Debugger::debug_rr_replay(const std::string& given) {
     // The program it ran: rr ps's first process's command line.
     std::string ps;
     if (!fs_run(parent_of(trace), "rr ps " + sh_word(trace), &ps, 20000)) return host_.notify("rr cannot read " + trace + (ps.empty() ? std::string(" (is rr installed?)") : ": " + trimmed(ps)), 1);
-    std::string program;
-    if (const size_t nl = ps.find('\n'); nl != std::string::npos) {
+    // ("PID\tPPID\tEXIT\tCMD", then a row a process: the first's command's
+    // first word, unless it is a runner's (CTest's, a shell's), whose first
+    // child's is the test's, replayed from its exec, rr replay -p PID.)
+    std::string program, pid;
+    bool first = true;
+    for (size_t nl = ps.find('\n'); nl != std::string::npos && nl + 1 < ps.size(); nl = ps.find('\n', nl + 1)) {
         const std::string row = ps.substr(nl + 1, ps.find('\n', nl + 1) - nl - 1);
-        // ("PID\tPPID\tEXIT\tCMD", then its row: the command's first word.)
         size_t at = 0;
         for (int tab = 0; tab < 3 && at != std::string::npos; ++tab) at = row.find('\t', tab ? at + 1 : 0);
-        if (at != std::string::npos) program = row.substr(at + 1, row.find(' ', at + 1) - at - 1);
+        if (at == std::string::npos) continue;
+        const std::string cmd = row.substr(at + 1, row.find(' ', at + 1) - at - 1);
+        const std::string name = base_name(cmd);
+        const bool runner = name == "ctest" || name == "sh" || name == "bash" || name == "dash" || name == "env";
+        if (program.empty() || (runner && first)) program = cmd;
+        if (!runner) {
+            if (!first) pid = row.substr(0, row.find('\t'));
+            program = cmd;
+            break;
+        }
+        first = false;
     }
     if (program.empty()) return host_.notify("rr ps says no program for " + trace, 1);
     if (u.state != State::kIdle) debug_park();
     std::random_device rd;
     const int port = 30000 + static_cast<int>(rd() % 20000);
     const std::string launch =
-        "echo 'blit-debugger: gdb' >&2; f=$(mktemp); rr replay -s " + std::to_string(port) + " " + sh_word(trace) + " >\"$f\" 2>&1 </dev/null & r=$!; "
+        "echo 'blit-debugger: gdb' >&2; f=$(mktemp); rr replay -s " + std::to_string(port) + (pid.empty() ? std::string() : " -p " + pid) + " " + sh_word(trace) + " >\"$f\" 2>&1 </dev/null & r=$!; "
         "trap 'kill $r 2>/dev/null; rm -f \"$f\"' EXIT; i=0; "
         "until grep -q 'remote' \"$f\" 2>/dev/null; do "
         "if ! kill -0 $r 2>/dev/null || [ $i -gt 600 ]; then echo 'rr could not replay it:' >&2; cat \"$f\" >&2; exit 1; fi; i=$((i+1)); sleep 0.05; done; "
@@ -2940,7 +3000,7 @@ void Debugger::debug_rr_replay(const std::string& given) {
 
 void Debugger::debug_reverse(const std::string& how) {
     State& u = *s_;
-    if (!u.dap || !u.rr) return host_.notify("Stepping back is a replay's: \"Replay an rr recording\"");
+    if (!u.dap || !u.back()) return host_.notify("Stepping back is a recording's: \"Replay an rr recording\", or \"Record the run from here\" at a breakpoint (gdb)");
     if (u.state != State::kStopped) return;
     const std::string frame = u.frame < u.frames.size() ? ",\"frameId\":" + std::to_string(u.frames[u.frame].id) : std::string();
     u.dap->request("evaluate", "{\"expression\":" + quoted("reverse-" + how + " &") + frame + ",\"context\":\"repl\"}", [this, how](const Dap::Message& m) {
@@ -2956,6 +3016,500 @@ void Debugger::debug_reverse(const std::string& how) {
     ++u.watch_gen;
     ++gen_;
     host_.redraw();
+}
+
+// ---------------------------------------------------------------- questions asked of a recording
+
+namespace {
+
+// What a line of C or C++ reads, as the operands of the value it writes:
+// after its assignment (`total += square(i)`: total and i; `y = x * x`:
+// x), else all of it (`return y`). Names and their members (p->next.v,
+// a[i]), not a call's name, a keyword, a number or a type's cast.
+std::vector<std::string> line_operands(std::string_view line) {
+    if (const size_t c = line.find("//"); c != std::string_view::npos) line = line.substr(0, c);
+    // (The first = that assigns: not ==, !=, <=, >=; a compound one reads what it writes too.)
+    size_t eq = std::string_view::npos;
+    bool compound = false;
+    for (size_t i = 0; i < line.size(); ++i) {
+        if (line[i] != '=') continue;
+        const char before = i ? line[i - 1] : ' ', after = i + 1 < line.size() ? line[i + 1] : ' ';
+        if (after == '=' || before == '=' || before == '!') {
+            ++i;
+            continue;
+        }
+        if ((before == '<' || before == '>') && !(i >= 2 && line[i - 2] == before)) continue;  // (<= and >=, not <<= and >>=)
+        compound = std::string_view("+-*/%&|^<>").find(before) != std::string_view::npos;
+        eq = i;
+        break;
+    }
+    std::string_view rhs = eq == std::string_view::npos ? line : line.substr(eq + 1);
+    std::string lhs;
+    if (compound) {  // (its own name, the left side's last word and members)
+        std::string_view l = line.substr(0, eq - 1);
+        while (!l.empty() && (l.back() == ' ' || l.back() == '<' || l.back() == '>')) l.remove_suffix(1);
+        size_t s = l.size();
+        while (s > 0 && (std::isalnum(static_cast<unsigned char>(l[s - 1])) || l[s - 1] == '_' || l[s - 1] == '.' || l[s - 1] == '>' || l[s - 1] == '-' || l[s - 1] == ']' || l[s - 1] == '[')) --s;
+        lhs = std::string(l.substr(s));
+    }
+    static const std::set<std::string_view> kWords = {
+        "return", "sizeof", "alignof", "int", "unsigned", "signed", "char", "short", "long", "float", "double", "bool", "void", "const", "static",
+        "volatile", "auto", "struct", "class", "enum", "union", "if", "else", "for", "while", "do", "switch", "case", "break", "continue", "true",
+        "false", "nullptr", "NULL", "new", "delete", "this", "u8", "u16", "u32", "u64", "i8", "i16", "i32", "i64", "size_t", "uint8_t", "uint16_t",
+        "uint32_t", "uint64_t", "int8_t", "int16_t", "int32_t", "int64_t", "static_cast", "reinterpret_cast", "const_cast", "std"};
+    std::vector<std::string> out;
+    if (!lhs.empty()) out.push_back(lhs);
+    for (size_t i = 0; i < rhs.size();) {
+        const unsigned char c = static_cast<unsigned char>(rhs[i]);
+        if (std::isdigit(c)) {  // (a number, its suffix and all)
+            while (i < rhs.size() && (std::isalnum(static_cast<unsigned char>(rhs[i])) || rhs[i] == '.' || rhs[i] == '_')) ++i;
+            continue;
+        }
+        if (c == '"' || c == '\'') {  // (a string or a character)
+            const char q = rhs[i++];
+            while (i < rhs.size() && rhs[i] != q) i += rhs[i] == '\\' ? 2 : 1;
+            ++i;
+            continue;
+        }
+        if (!std::isalpha(c) && c != '_') {
+            ++i;
+            continue;
+        }
+        const size_t s = i;
+        auto word = [&] {
+            while (i < rhs.size() && (std::isalnum(static_cast<unsigned char>(rhs[i])) || rhs[i] == '_')) ++i;
+        };
+        word();
+        const std::string first(rhs.substr(s, i - s));
+        // (Its members and elements: . -> and [index].)
+        while (i < rhs.size()) {
+            if (rhs[i] == '.' && i + 1 < rhs.size() && (std::isalpha(static_cast<unsigned char>(rhs[i + 1])) || rhs[i + 1] == '_')) {
+                ++i, word();
+            } else if (rhs.substr(i).starts_with("->")) {
+                i += 2, word();
+            } else if (rhs[i] == '[') {
+                int depth = 0;
+                while (i < rhs.size()) {
+                    depth += rhs[i] == '[' ? 1 : rhs[i] == ']' ? -1 : 0;
+                    ++i;
+                    if (depth == 0) break;
+                }
+            } else {
+                break;
+            }
+        }
+        size_t after = i;
+        while (after < rhs.size() && rhs[after] == ' ') ++after;
+        if (after < rhs.size() && (rhs[after] == '(' || (rhs[after] == ':' && after + 1 < rhs.size() && rhs[after + 1] == ':'))) {
+            if (rhs[after] == ':') i = after + 2;  // (a namespace's or class's name: what follows is)
+            continue;                              // (a call's name)
+        }
+        if (kWords.contains(first)) continue;
+        std::string name(rhs.substr(s, i - s));
+        std::erase(name, ' ');
+        if (std::ranges::find(out, name) == out.end()) out.push_back(std::move(name));
+    }
+    return out;
+}
+
+// blit's gdb Python, defined once a session: a breakpoint that keeps the
+// values of expressions at each hit and never stops (a logpoint over a
+// whole recording), and one that stops at its nth hit (going to one).
+constexpr const char* kGdbHelpers =
+    "import gdb, json\n"
+    "class _BlitHits(gdb.Breakpoint):\n"
+    "    def __init__(self, at, exprs):\n"
+    "        super().__init__(at, internal=True)\n"
+    "        self.exprs = exprs\n"
+    "        self.hits = []\n"
+    "    def stop(self):\n"
+    "        row = []\n"
+    "        for e in self.exprs:\n"
+    "            try:\n"
+    "                row.append(gdb.parse_and_eval(e).format_string(max_elements=16, pretty_structs=False))\n"
+    "            except gdb.error as x:\n"
+    "                row.append('<' + str(x) + '>')\n"
+    "        if len(self.hits) < 100000:\n"
+    "            self.hits.append(row)\n"
+    "        return False\n"
+    "class _BlitNth(gdb.Breakpoint):\n"
+    "    def __init__(self, at, n):\n"
+    "        super().__init__(at, internal=True)\n"
+    "        self.n = n\n"
+    "        self.seen = 0\n"
+    "    def stop(self):\n"
+    "        self.seen += 1\n"
+    "        return self.seen == self.n\n"
+    "class _BlitFpe(gdb.Breakpoint):\n"
+    "    def __init__(self, at):\n"
+    "        super().__init__(at, internal=True)\n"
+    "        self.done = False\n"
+    "    def stop(self):\n"
+    "        if not self.done:\n"
+    "            self.done = True\n"
+    "            try:\n"
+    "                gdb.execute('set $mxcsr = ' + str(int(gdb.parse_and_eval('$mxcsr')) & ~0x680))\n"
+    "            except gdb.error:\n"
+    "                pass\n"
+    "        return False\n"
+    "_blit = {}\n";
+
+// A Python string, as Python reads it (JSON's are).
+std::string py_str(std::string_view s) { return quoted(s); }
+
+}  // namespace
+
+// A command for gdb's console while what is debugged is not stopped for
+// blit (a recording gone through): its answer, or why not.
+void Debugger::debug_gdb(const std::string& line, std::function<void(bool, std::string)> then) {
+    State& u = *s_;
+    if (!u.dap) return then ? then(false, "No session") : void();
+    ++u.asking;
+    u.dap->request("evaluate", "{\"expression\":" + quoted(line) + ",\"context\":\"repl\"}", [this, then](const Dap::Message& m) {
+        State& v = *s_;
+        if (v.asking) --v.asking;
+        if (then) then(m.success, m.success ? std::string(m.body()["result"].str()) : why_not(m.message));
+    });
+}
+
+// blit's gdb Python (kGdbHelpers) defined in the session, then `then`.
+// (In one request with the code, the first time: the code may be due before
+// the program runs on, configurationDone, which a second request would follow.)
+void Debugger::debug_gdb_python(const std::string& code, std::function<void(bool, std::string)> then) {
+    State& u = *s_;
+    if (u.python_helpers) return debug_gdb("python " + code, std::move(then));
+    u.python_helpers = true;
+    debug_gdb("python exec(" + py_str(std::string(kGdbHelpers) + code + "\n") + ")", [this, then](bool ok, const std::string& said) {
+        if (!ok) s_->python_helpers = false;
+        if (then) then(ok, ok ? said : "gdb's Python: " + said);
+    });
+}
+
+// "Record the run from here, to step back": gdb's own record (record
+// full) from where it is stopped, so that a program without rr steps and
+// continues backwards, and the questions asked of a recording can be
+// asked of it (it is slow: a loop of millions of steps is better under
+// rr). Again: the recording stopped.
+void Debugger::debug_record_toggle() {
+    State& u = *s_;
+    if (!u.dap || u.state != State::kStopped) return host_.notify("Recording starts where the program is stopped: a breakpoint first");
+    if (u.rr) return host_.notify("An rr replay steps back already");
+    if (!u.gdb || !u.python.empty()) return host_.notify("Recording a run to step back is gdb's (debug.adapter = \"gdb\"): lldb-dap cannot");
+    const bool on = !u.recording;
+    debug_gdb(on ? "record full" : "record stop", [this, on](bool ok, const std::string& said) {
+        if (!ok) return host_.notify(std::string(on ? "gdb could not record: " : "record stop: ") + said, 1);
+        s_->recording = on;
+        if (!on) s_->origins.clear(), s_->hits.clear();
+        host_.notify(on ? "Recording from here: Step back (Shift+F10) and Continue backwards go back as far as this, and \"Where did this value come from?\" asks of it"
+                        : "No longer recording");
+        ++gen_;
+        host_.redraw();
+    });
+}
+
+// "Where did this value come from?": in a recording, back to the last
+// write of what `expr` is (gdb's watchpoint on where it is in memory, and
+// continuing backwards), the line that wrote it then shown, with what that
+// line read: each of those asked about in its turn, the trail kept in the
+// Debug tab ("Where it came from").
+void Debugger::debug_origin(const std::string& asked) {
+    State& u = *s_;
+    const std::string expr = trimmed(asked);
+    if (!u.dap || u.state != State::kStopped)
+        return host_.notify("Where a value came from is asked while stopped in a recording: \"Replay an rr recording\", or \"Record the run from here\" at a breakpoint");
+    if (!u.gdb) return host_.notify("Where a value came from is gdb's (it goes backwards): lldb-dap cannot");
+    if (!u.back()) return host_.notify("Where a value came from goes back through a recording: \"Replay an rr recording\", or \"Record the run from here\" at a breakpoint first");
+    if (expr.empty()) return host_.notify("No expression: the cursor on a name, or a variable chosen in the Debug tab");
+    if (u.origin_watch || u.sweep != State::kSweepNone) return host_.notify("Already going back: a moment");
+    const std::string frame = u.frame < u.frames.size() ? ",\"frameId\":" + std::to_string(u.frames[u.frame].id) : std::string();
+    ++u.asking;
+    u.dap->request("evaluate", "{\"expression\":" + quoted(expr) + frame + ",\"context\":\"watch\"}", [this, expr](const Dap::Message& m) {
+        State& v = *s_;
+        if (v.asking) --v.asking;
+        if (!m.success) return host_.notify(expr + ": " + why_not(m.message), 1);
+        const std::string value(m.body()["result"].str());
+        // (Where it is, watched: "Hardware watchpoint 2: -location total". Every other breakpoint is
+        // let be on the way back, and enabled again once there: debug_origin_landed.)
+        debug_repl("watch -l " + expr, [this, expr, value](bool ok, const std::string& said) {
+            State& x = *s_;
+            const size_t at = said.find("atchpoint ");
+            if (!ok || at == std::string::npos) return host_.notify("gdb cannot watch " + expr + (said.empty() ? std::string() : ": " + trimmed(said)), 1);
+            const i64 n = std::atoll(said.c_str() + at + 10);
+            debug_gdb("disable", nullptr);
+            debug_gdb("enable " + std::to_string(n), nullptr);
+            x.origin_expr = expr, x.origin_value = value, x.origin_watch = n;
+            host_.notify("Going back to where " + expr + " (" + value + ") was written\xE2\x80\xA6");
+            debug_reverse("continue");
+        });
+    });
+}
+
+// The stop going back for a value's origin: its watchpoint taken away,
+// the other breakpoints enabled again, and (once its stack is in) the
+// line it stopped on kept as the trail's next.
+void Debugger::debug_origin_stopped(const json::Value& b) {
+    State& u = *s_;
+    const i64 n = std::exchange(u.origin_watch, 0);
+    debug_gdb("delete " + std::to_string(n), nullptr);
+    debug_gdb("enable", nullptr);
+    State::Origin o;
+    o.expr = u.origin_expr, o.value = u.origin_value;
+    // (No write in what was recorded: back at its start, gdb says so.)
+    if (u.said_since.find("No more reverse-execution history") != std::string::npos || b["reason"].str() == "no-history" || b["reason"].str() == "entry")
+        o.why = "not written since the recording began";
+    u.origins.push_back(std::move(o));
+    u.origin_landing = true;
+}
+
+void Debugger::debug_origin_landed() {
+    State& u = *s_;
+    u.origin_landing = false;
+    if (u.origins.empty()) return;
+    State::Origin& o = u.origins.back();
+    host_.unnotify_starting("Going back to where ");
+    if (!o.why.empty()) {
+        host_.notify(o.expr + " was " + o.why + ": its value then was its first");
+        return;
+    }
+    u32 first = 0;
+    while (first < u.frames.size() && u.frames[first].path.empty()) ++first;
+    if (first >= u.frames.size()) {
+        o.why = "written outside the program's own code (no source)";
+        if (!u.frames.empty()) o.func = u.frames[0].name;
+        return;
+    }
+    const State::Frame& f = u.frames[first];
+    o.path = f.path, o.line = f.line, o.func = f.name;
+    std::string text;
+    if (!is_remote(f.path) && fs_read(f.path, &text, 64ull << 20)) {
+        u32 l = 1;
+        size_t at = 0;
+        while (l < f.line && at != std::string::npos) at = text.find('\n', at), at = at == std::string::npos ? at : at + 1, ++l;
+        if (at != std::string::npos) {
+            o.text = trimmed(text.substr(at, text.find('\n', at) - at));
+            o.operands = line_operands(o.text);
+        }
+    }
+    host_.notify(o.expr + " was written at " + base_name(o.path) + ":" + std::to_string(o.line) + (o.text.empty() ? std::string() : ": " + o.text));
+}
+
+// "Stop at the first NaN (on or off)": a C or C++ program stops at the
+// first floating-point operation that makes a NaN (an invalid one), divides
+// by zero or overflows, at its line, as the signal SIGFPE (x86-64: those
+// exceptions unmasked in the SSE control register, MXCSR, as main starts,
+// which threads started after inherit); a Python program's NumPy raises
+// FloatingPointError there (a sitecustomize of blit's), which the debugger
+// stops at. MATLAB's is its own: "MATLAB: stop on NaN or Inf".
+void Debugger::debug_nan_toggle() {
+    nan_traps_ = !nan_traps_;
+#if !defined(__x86_64__)
+    if (nan_traps_) host_.notify("This machine's processor does not stop at a NaN (it has no trap for it): a Python program's NumPy still raises at one");
+#endif
+    host_.notify(nan_traps_ ? "The next debugging session stops at the first NaN, division by zero or overflow" : "Debugging no longer stops at a NaN");
+    ++gen_;
+    host_.redraw();
+}
+
+void Debugger::debug_send_fpe() {
+    State& u = *s_;
+#if defined(__x86_64__)
+    if (u.gdb) {
+        debug_gdb_python("_blit['fpe'] = _BlitFpe('main')", [this](bool ok, const std::string& said) {
+            if (!ok) s_->print("Stop at the first NaN: " + said + "\n");
+        });
+    } else {  // (lldb: once, at main, the register written, and on)
+        debug_gdb("`breakpoint set -n main -o true -G true -C \"register write mxcsr 0x1900\"", [this](bool ok, const std::string& said) {
+            if (!ok) s_->print("Stop at the first NaN: " + said + "\n");
+        });
+    }
+    u.print("Stopping at the first NaN, division by zero or overflow (SIGFPE)\n");
+#else
+    (void)u;
+#endif
+}
+
+// "Record the program until it fails (rr chaos mode)": the program (as F5
+// would debug it) recorded by rr with its chaos mode on, again and again,
+// until a run fails (exits with an error, or dies), in a terminal tab; the
+// failing run's recording kept in blit's cache, the others taken away.
+void Debugger::debug_until_fails(u32 times) {
+    State& u = *s_;
+#if defined(__APPLE__)
+    (void)times, (void)u;
+    return host_.notify("rr records on Linux alone");
+#else
+    if (u.program.empty()) return host_.notify("Choose the program to debug first (F5 asks)");
+    if (is_remote(u.program)) return host_.notify("rr records here: the program is on another machine");
+    const std::string program = full_path(u.program), dir = !u.cwd.empty() ? u.cwd : parent_of(program);
+    char when[32];
+    const std::time_t now = std::time(nullptr);
+    std::strftime(when, sizeof when, "%Y%m%d-%H%M%S", std::localtime(&now));
+    const std::string trace = cache_dir() + "/rr/" + base_name(program) + "-" + when;
+    std::string err;
+    if (!fs_mkdirs(parent_of(trace), &err)) return host_.notify("Cannot make " + parent_of(trace) + ": " + err, 1);
+    const std::string n = std::to_string(std::max<u32>(times, 2)), args = u.args, t = sh_word(trace);
+    const std::string cmd = "n=" + n + "; i=0; f=; while [ $i -lt $n ]; do i=$((i+1)); rm -rf " + t + "; printf 'blit: run %s of %s\\n' $i $n; if rr record --chaos -o " + t + " " +
+                            sh_word(program) + (args.empty() ? "" : " " + args) +
+                            "; then :; else s=$?; f=1; printf '\\nblit: failed on run %s of %s (exit %s): recorded in %s. \"Replay an rr recording\" replays it.\\n' $i $n $s " + t +
+                            "; break; fi; done; [ -n \"$f\" ] || { rm -rf " + t + "; printf '\\nblit: passed %s runs under rr chaos mode: nothing kept\\n' $n; }";
+    host_.build_first("Record", [this, dir, cmd, program] { host_.terminal(dir, cmd, "rr chaos: " + base_name(program)); });
+#endif
+}
+
+// "Run the logpoint over the whole recording": the logpoint (or
+// breakpoint) on the line, at each of its hits from the recording's start
+// to its end, its values in a table (the Debug tab's "Logpoint hits", and
+// a .csv for the table view), each hit gone to by Enter.
+void Debugger::debug_sweep(const std::string& path, u32 line) {
+    State& u = *s_;
+    if (!u.dap || u.state != State::kStopped) return host_.notify("A logpoint goes over a recording while it is stopped: \"Replay an rr recording\", or \"Record the run from here\"");
+    if (!u.gdb) return host_.notify("A logpoint over a recording is gdb's: lldb-dap cannot go back");
+    if (!u.back()) return host_.notify("A logpoint goes over a recording: \"Replay an rr recording\", or \"Record the run from here\" at a breakpoint first");
+    if (u.origin_watch || u.sweep != State::kSweepNone) return host_.notify("Already going through the recording: a moment");
+    const auto file = u.breaks.find(path);
+    const auto b = file == u.breaks.end() ? decltype(file->second.end()){} : file->second.find(line);
+    if (file == u.breaks.end() || b == file->second.end()) return host_.notify("No logpoint on this line: Shift+F9 gives a breakpoint a message to log, its values in {braces}");
+    // (The message's {expressions}; a breakpoint with none: its hits counted.)
+    u.sweep_exprs.clear();
+    const std::string& msg = b->second.log;
+    for (size_t at = 0; (at = msg.find('{', at)) != std::string::npos;) {
+        const size_t end = msg.find('}', at);
+        if (end == std::string::npos) break;
+        if (const std::string e = trimmed(msg.substr(at + 1, end - at - 1)); !e.empty()) u.sweep_exprs.push_back(e);
+        at = end + 1;
+    }
+    u.sweep_at = u.there(path) + ":" + std::to_string(line + 1);
+    u.hits_at = base_name(path) + ":" + std::to_string(line + 1);
+    u.hits.clear();
+    u.sweep = State::kSweepToStart;
+    debug_gdb("disable", nullptr);  // (on the way back to the start, nothing stops it: enabled again at its end)
+    host_.notify("Going through the whole recording for " + u.hits_at + "\xE2\x80\xA6");
+    debug_reverse("continue");
+}
+
+// (The command's: the logpoint on the cursor's line of the file in front.)
+void Debugger::debug_sweep_at_cursor() {
+    const Front d = host_.front();
+    if (!d.ed || d.ed->path.empty() || !d.file) return host_.notify("A logpoint is on a line of a file: the cursor on it");
+    debug_sweep(full_path(d.ed->path), static_cast<u32>(d.ed->buf.line_of(d.ed->cursor())));
+}
+
+// Hit n (from 1) of the logpoint gone over: back to the recording's start,
+// then forward to that hit.
+void Debugger::debug_sweep_goto(u32 n) {
+    State& u = *s_;
+    if (!u.dap || u.state != State::kStopped || !u.back() || n == 0 || n > u.hits.size() || u.sweep != State::kSweepNone) return;
+    u.sweep_to = n;
+    u.sweep = State::kSweepToHit;
+    debug_gdb("disable", nullptr);
+    debug_reverse("continue");
+}
+
+// A stop while going through the recording: the next part of it started
+// (true: not shown), or its last (false: shown, as any stop is).
+bool Debugger::debug_sweep_stopped(const json::Value& b) {
+    State& u = *s_;
+    const i64 thread = b["threadId"].integer(u.thread ? u.thread : 1);
+    auto fail = [this, thread](const std::string& why) {
+        State& v = *s_;
+        v.sweep = State::kSweepNone;
+        debug_gdb("enable", nullptr);
+        host_.notify(why, 1);
+        v.state = State::kStopped;
+        v.thread = v.stopped_thread = thread;
+        debug_stack();
+        ++gen_;
+        host_.redraw();
+    };
+    auto go_on = [this, thread] { s_->dap->request("continue", "{\"threadId\":" + std::to_string(thread) + "}"); };
+    std::string exprs = "[";
+    for (const std::string& e : u.sweep_exprs) exprs += (exprs.size() > 1 ? ", " : "") + py_str(e);
+    exprs += "]";
+    switch (u.sweep) {
+        case State::kSweepToStart:  // (at the start: forward with the hits kept)
+            u.sweep = State::kSweepForward;
+            debug_gdb_python("_blit['h'] = _BlitHits(" + py_str(u.sweep_at) + ", " + exprs + ")", [fail, go_on](bool ok, const std::string& said) {
+                if (!ok) return fail("gdb could not put the logpoint at the recording's start: " + said);
+                go_on();
+            });
+            return true;
+        case State::kSweepToHit:
+            u.sweep = State::kSweepNth;
+            debug_gdb_python("_blit['n'] = _BlitNth(" + py_str(u.sweep_at) + ", " + std::to_string(u.sweep_to) + ")", [fail, go_on](bool ok, const std::string& said) {
+                if (!ok) return fail("gdb could not go to the hit: " + said);
+                go_on();
+            });
+            return true;
+        case State::kSweepForward: {  // (at the end: the hits read)
+            u.sweep = State::kSweepNone;
+            u.reason_next = "the recording's end";
+            host_.unnotify_starting("Going through the whole recording");
+            debug_gdb_python("print(json.dumps(_blit['h'].hits)); _blit['h'].delete()", [this](bool ok, const std::string& said) {
+                State& v = *s_;
+                debug_gdb("enable", nullptr);
+                if (!ok) return host_.notify("The logpoint's hits could not be read: " + said, 1);
+                const size_t open = said.find('[');
+                json::Doc doc;
+                if (open == std::string::npos || !doc.parse(said.substr(open))) return host_.notify("The logpoint's hits could not be read: " + trimmed(said), 1);
+                v.hits.clear();
+                for (json::Value row : doc.root()) {
+                    std::vector<std::string> r;
+                    for (json::Value c : row) r.emplace_back(c.str());
+                    v.hits.push_back(std::move(r));
+                }
+                debug_hits_csv();
+                host_.notify(v.hits_at + ": " + std::to_string(v.hits.size()) + (v.hits.size() == 1 ? " hit" : " hits") + " over the whole recording (the Debug tab's \"Logpoint hits\": Enter goes to one)");
+                ++gen_;
+                host_.redraw();
+            });
+            return false;
+        }
+        case State::kSweepNth:
+            u.sweep = State::kSweepNone;
+            u.reason_next = "hit " + std::to_string(u.sweep_to) + " of " + std::to_string(u.hits.size());
+            debug_gdb_python("_blit['n'].delete()", nullptr);
+            debug_gdb("enable", nullptr);
+            host_.notify(u.hits_at + ": hit " + std::to_string(u.sweep_to) + " of " + std::to_string(u.hits.size()));
+            return false;
+        case State::kSweepNone: break;
+    }
+    return false;
+}
+
+// The hits as a .csv in blit's cache (the hit's number, then a column an
+// expression), for the table view and its plots.
+std::string Debugger::debug_hits_csv() {
+    State& u = *s_;
+    std::string csv = "hit";
+    auto cell = [](const std::string& s) {
+        if (s.find_first_of(",\"\n") == std::string::npos) return s;
+        std::string q = "\"";
+        for (const char c : s) q += c == '"' ? std::string("\"\"") : std::string(1, c);
+        return q + "\"";
+    };
+    for (const std::string& e : u.sweep_exprs) csv += "," + cell(e);
+    csv += "\n";
+    for (size_t i = 0; i < u.hits.size(); ++i) {
+        csv += std::to_string(i + 1);
+        for (const std::string& c : u.hits[i]) csv += "," + cell(c);
+        csv += "\n";
+    }
+    std::string err;
+    const std::string dir = cache_dir() + "/hits";
+    std::string name = u.hits_at;
+    for (char& c : name)
+        if (c == ':' || c == '/') c = '-';
+    const std::string path = dir + "/" + name + ".csv";
+    if (!fs_mkdirs(dir, &err) || !fs_write(path, csv, &err)) return {};
+    return path;
+}
+
+// "Open the logpoint's hits as a table": the .csv, in the table view.
+void Debugger::debug_hits_open() {
+    if (s_->hits_at.empty()) return host_.notify("No logpoint has gone over a recording: \"Run the logpoint over the whole recording\"");
+    const std::string path = debug_hits_csv();
+    if (path.empty()) return host_.notify("The hits could not be written to blit's cache", 1);
+    host_.open_path(path);
 }
 
 // A MATLAB run configuration debugged by MATLAB itself, in the Debug tab:
@@ -4864,6 +5418,7 @@ void Debugger::debug_stack() {
         if (v.board && thread == v.stopped_thread) host_.board_stopped(true);  // (the Kernel tab, read again)
         if (!v.chain_back.empty() && thread == v.stopped_thread) debug_chain_next();  // (debug.chain: the next session started)
         if (v.mixed && thread == v.stopped_thread) debug_mix_ask();  // (Python and native together: the other side's stack of this stop)
+        if (v.origin_landing && thread == v.stopped_thread) debug_origin_landed();  // (where a value was written: the line, and what it read)
         ++gen_;
         host_.redraw();
     });
@@ -5123,6 +5678,7 @@ void Debugger::debug_sync_session(bool* stopped) {
             // breakpoints and the program's start (an attach's, once it is
             // attached: debug_begin).
             if (u.how != "attach") debug_send_after();
+            if (nan_traps_ && u.how == "launch" && u.python.empty() && !u.board && !u.rr) debug_send_fpe();
             if (u.remote.empty() && u.python.empty())  // (the sources the paths map says are here: the breakpoints set in them found)
                 for (const auto& [from, to] : host_.source_maps()) debug_send_source_map(from, to);
             for (const auto& [path, lines] : u.breaks) debug_send_breaks(path);
@@ -5138,6 +5694,8 @@ void Debugger::debug_sync_session(bool* stopped) {
         } else if (m.name == "stopped") {
             u.pause_ns = 0;
             if ((u.board || u.rr) && debug_board_stopped(b)) continue;  // (a board's, a replay's: on to main)
+            if (u.sweep != State::kSweepNone && debug_sweep_stopped(b)) continue;  // (a recording gone through: on to its next part)
+            if (u.origin_watch) debug_origin_stopped(b);  // (back where a value was written: kept, once its stack is in)
             u.py_snap.clear(), u.py_snap_why.clear(), u.tid_of.clear(), u.py_job.reset(), u.py_tid = 0;
             if (u.mixed && u.python.empty() && debug_mix_stopped(b)) continue;  // (the native side's stop of its own: its attach, a look at a thread)
             ++u.stops;
@@ -5149,6 +5707,7 @@ void Debugger::debug_sync_session(bool* stopped) {
             }
             u.thread = u.stopped_thread = b["threadId"].integer(u.thread);
             u.reason = std::string(b["reason"].str());
+            if (!u.reason_next.empty()) u.reason = std::exchange(u.reason_next, {});
             // (What more there is to say: an exception's name, say. A breakpoint's
             // is only its number, lldb's "breakpoint 1.1": its line is in front.)
             const bool a_breakpoint = u.reason == "breakpoint" || u.reason.ends_with(" breakpoint");
@@ -6262,7 +6821,7 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
         control(State::kOver, "\xE2\x86\xB7", "Step over", "F10");
         control(State::kInto, "\xE2\x86\x93", "Step into", "F7");
         control(State::kOut, "\xE2\x86\x91", "Step out", "Shift+F11");
-        if (u.rr) {  // (a replay's: backwards too)
+        if (u.back()) {  // (a replay's, a recording's: backwards too)
             control(State::kBackOver, "\xE2\x86\xB6", "Step back", "Shift+F10");
             control(State::kBackOut, "\xE2\x86\x9F", "Step back out", host_.chord_text(SDLK_F11, static_cast<SDL_Keymod>(SDL_KMOD_CTRL | SDL_KMOD_SHIFT)).c_str());
             control(State::kBackContinue, "\xE2\x97\x80", "Continue backwards", host_.chord_text(SDLK_F5, static_cast<SDL_Keymod>(kCtrlShared ? SDL_KMOD_CTRL : SDL_KMOD_CTRL | SDL_KMOD_SHIFT)).c_str());
@@ -6458,6 +7017,40 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
             r.mark = "\xE2\x97\x89";  // (a dot in a ring)
             r.mark_ink = ink::kError;
         }
+    }
+    // Where a value came from: each write found, the first asked first, and
+    // what the last one's line read (Enter: where that came from in turn).
+    if (!u.origins.empty()) {
+        heading("Where it came from", u.origins.size());
+        for (u32 i = 0; i < u.origins.size(); ++i) {
+            const State::Origin& o = u.origins[i];
+            Row& r = add(State::kOrigin, i, o.expr + (o.value.empty() ? "" : " = " + o.value), o.line ? ink::kText : ink::kMuted, i ? 2 : 0);
+            r.mark = i ? "\xE2\x86\x90" : "\xE2\x97\x86";  // (a diamond for the first, an arrow back for each after)
+            r.mark_ink = ink::kAccent;
+            r.after = o.line ? base_name(o.path) + ":" + std::to_string(o.line) + (o.text.empty() ? std::string() : " " + o.text) : o.why;
+        }
+        if (!u.origins.back().operands.empty() && u.origins.back().line) {
+            for (u32 k = 0; k < u.origins.back().operands.size(); ++k) {
+                Row& r = add(State::kOperand, k, u.origins.back().operands[k], ink::kText, 4);
+                r.mark = "\xE2\x86\xB3";
+                if (focused && u.sel == out.size() - 1) r.key = "Enter: where from";
+            }
+        }
+    }
+    // A logpoint over the whole recording: each hit, its values (Enter: that moment).
+    if (!u.hits_at.empty()) {
+        heading("Logpoint hits", u.hits.size());
+        std::string names = u.hits_at + ":";
+        for (const std::string& e : u.sweep_exprs) names += "  " + e;
+        add(State::kNone, 0, names, ink::kMuted, 2);
+        for (u32 i = 0; i < u.hits.size() && i < 2000; ++i) {
+            std::string text;
+            for (const std::string& c : u.hits[i]) text += (text.empty() ? "" : "  ") + c;
+            Row& r = add(State::kHit, i, text.empty() ? std::string("hit") : text);
+            r.mark = std::to_string(i + 1);
+            r.mark_ink = ink::kMuted;
+        }
+        if (u.hits.size() > 2000) add(State::kNone, 0, std::to_string(u.hits.size() - 2000) + " more (\"Open the logpoint's hits as a table\")", ink::kMuted, 2);
     }
     if (!u.functions.empty()) {
         heading("Function breakpoints", u.functions.size());
@@ -6706,6 +7299,14 @@ void Debugger::debug_do(u32 i) {
             break;
         }
         case State::kData: break;
+        case State::kOrigin:  // (the line that wrote it)
+            if (row.index < u.origins.size() && u.origins[row.index].line) host_.open_at(u.origins[row.index].path, u.origins[row.index].line - 1, false, true);
+            break;
+        case State::kOperand:  // (what the line read: where that came from)
+            if (!u.origins.empty() && row.index < u.origins.back().operands.size()) debug_origin(u.origins.back().operands[row.index]);
+            break;
+        case State::kHit: debug_sweep_goto(row.index + 1); break;
+        case State::kRecord: debug_record_toggle(); break;
         case State::kException:  // stopped at, or not
             if (row.index < u.filters.size()) {
                 State::Choice c = u.choice(u.filters[row.index]);
@@ -6777,6 +7378,17 @@ bool Debugger::debug_panel_key(const SDL_KeyboardEvent& k) {
         case SDLK_F2:  // a variable's value set
             if (u.sel < n && u.rows[u.sel].act == State::kVar) debug_set_value(u.rows[u.sel].index);
             return true;
+        case SDLK_O:  // where a variable's (or a watch's) value came from, in a recording
+            if (u.sel < n && u.rows[u.sel].act == State::kVar && u.rows[u.sel].index < u.vars.size()) {
+                const State::Var& v = u.vars[u.rows[u.sel].index];
+                if (v.depth > 1) return host_.notify("A member's origin is asked by its whole expression: the cursor on it in the code, or a watch of it"), true;
+                debug_origin(v.name);
+            } else if (u.sel < n && u.rows[u.sel].act == State::kWatch && u.rows[u.sel].index < u.watches.size()) {
+                debug_origin(u.watches[u.rows[u.sel].index].expr);
+            } else if (u.sel < n && u.rows[u.sel].act == State::kOperand) {
+                debug_do(u.sel);
+            }
+            return true;
         case SDLK_W:  // a variable's writes watched (again: no longer)
             if (u.sel < n && u.rows[u.sel].act == State::kVar) debug_watch_writes(u.rows[u.sel].index);
             return true;
@@ -6814,6 +7426,14 @@ bool Debugger::debug_panel_key(const SDL_KeyboardEvent& k) {
         case SDLK_BACKSPACE:  // a breakpoint taken away, or an expression no longer watched
             if (u.sel < n && u.rows[u.sel].act == State::kWatch && u.rows[u.sel].index < u.watches.size()) {
                 u.watches.erase(u.watches.begin() + u.rows[u.sel].index);
+                break;
+            }
+            if (u.sel < n && (u.rows[u.sel].act == State::kOrigin || u.rows[u.sel].act == State::kOperand)) {  // (the trail forgotten)
+                u.origins.clear();
+                break;
+            }
+            if (u.sel < n && u.rows[u.sel].act == State::kHit) {
+                u.hits.clear(), u.hits_at.clear();
                 break;
             }
             if (u.sel < n && u.rows[u.sel].act == State::kData && u.rows[u.sel].index < u.data.size()) {
@@ -7601,7 +8221,8 @@ bool Debugger::debug_pick(const std::string& section, u32 n, const std::string& 
     State& u = *s_;
     const State::Act act = section == "threads" ? State::kThread : section == "stack" ? State::kFrame : section == "watch" || section == "watchopen" ? State::kWatch
                              : section == "add"   ? State::kWatchAdd : section == "breaks" ? State::kBreak : section == "vars" ? State::kVar : section == "sessions" ? State::kSession : section == "waves" ? State::kWaves
-                             : section == "exceptions" ? State::kException : section == "board" ? State::kBoard : section == "fault" ? State::kFault : State::kNone;
+                             : section == "exceptions" ? State::kException : section == "board" ? State::kBoard : section == "fault" ? State::kFault
+                             : section == "origins" ? State::kOrigin : section == "operands" ? State::kOperand : section == "hits" ? State::kHit : State::kNone;
     u32 seen = 0;
     for (u32 i = 0; i < u.rows.size(); ++i)
         if (act != State::kNone && u.rows[i].act == act && (name.empty() ? ++seen == std::max(1u, n) : u.rows[i].text.starts_with(name + " "))) {

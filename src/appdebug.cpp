@@ -172,6 +172,7 @@ struct App::DebugUi final : Debugger::Host {
     }
     void plot_show(const std::string& path) override { app.wave_show(path, false, false); }
     void plot_changed(const std::string& path) override { app.wave_changed(path); }
+    void unnotify_starting(const std::string& start) override { app.unnotify_starting(start); }
     bool run_config_choose(const std::string& name) override { return app.run_config_choose(name); }
 };
 

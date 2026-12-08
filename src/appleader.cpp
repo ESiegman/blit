@@ -313,6 +313,7 @@ std::vector<Leaf> leader_tree() {
     cmd("dz", "hold other threads", "Hold the other threads while stepping (on or off)");
     cmd("dV", "valgrind memcheck", "Run the program under Valgrind's memcheck");
     cmd("dX", "share state\xE2\x80\xA6", "Save the debug state as a bundle to share\xE2\x80\xA6");
+    cmd("dF", "stop at first NaN", "Stop at the first NaN (on or off)");
     group("dR", "rr");
     cmd("dRr", "record", "Record the program with rr");
     cmd("dRp", "replay\xE2\x80\xA6", "Replay an rr recording\xE2\x80\xA6");
@@ -320,6 +321,12 @@ std::vector<Leaf> leader_tree() {
     cmd("dRi", "step back into", "Step back into (rr)");
     cmd("dRo", "step back out", "Step back out of the function (rr)");
     cmd("dRc", "continue back", "Continue backwards (rr)");
+    cmd("dRh", "record from here (gdb)", "Record the run from here, to step back (on or off)");
+    cmd("dRw", "where did it come from?", "Where did this value come from?");
+    cmd("dRl", "logpoint over the run", "Run the logpoint over the whole recording");
+    cmd("dRt", "logpoint hits as a table", "Open the logpoint's hits as a table");
+    cmd("dRf", "record until it fails", "Record the program until it fails (rr chaos mode)");
+    cmd("dRF", "record test until it fails", "Record the test until it fails (rr chaos mode)");
     group("dg", "gpu");
     cmd("dgw", "waves", "Show the GPU's waves");
     cmd("dgr", "vector registers", "Show the GPU's vector registers");

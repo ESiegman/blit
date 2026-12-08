@@ -5584,6 +5584,60 @@ back**, **Step back into**, **Step back out of the function** and
 `reverse-finish` and `reverse-continue`). rr needs gdb 14 or later, and
 `perf_event_paranoid` at 1 or less to record.
 
+**Recording without rr.** Stopped in a gdb session (`debug.adapter` set to
+`gdb`, on Linux), "Record the run from here, to step back" turns on gdb's
+own recording (`record full`): from then on, Step back and Continue
+backwards go back as far as where it started. It is much slower than rr
+(every instruction is recorded), so it suits a function or a short loop,
+not a whole program; the same command again stops it.
+
+**Where did this value come from?** In a replay or a recording,
+"Where did this value come from?" (`\ d R w`) on a name at the cursor, or
+`O` on a variable or watch in the Debug tab, goes back to the last line
+that wrote it: gdb watches where the value is in memory (`watch -l`) and
+continues backwards, with the other breakpoints let be on the way. The
+Debug tab's *Where it came from* keeps the trail: each value with the
+line that wrote it, and under the last one the names that line read
+(`total += last` read `total` and `last`). Enter on one of those asks
+where *it* came from, one more step back; Enter on a step of the trail
+opens its line, and Delete forgets the trail. A value never written
+since the recording began says so (its first value was what it started
+with). It also finds "who wrote this garbage?": the store that last
+touched a corrupted field.
+
+**A logpoint over the whole recording.** A logpoint (Shift+F9 gives a
+breakpoint a message, with values in `{braces}`) in a replay or recording
+can be run over all of it: "Run the logpoint over the whole recording"
+(`\ d R l`) goes back to the start and forward to the end with the
+logpoint's expressions read at every hit, through gdb's Python, nothing
+stopping on the way. The hits are listed in the Debug tab (*Logpoint
+hits*: one row a hit, its values), Enter on one goes to that moment (back
+to the start, then forward to that hit), and "Open the logpoint's hits as
+a table" opens them as a `.csv` in the table view, where a column can be
+plotted. A breakpoint without a message counts its hits.
+
+**Until it fails, recorded.** "Record the program until it fails (rr chaos
+mode)" records the program F5 debugs under rr's chaos mode (threads
+scheduled at random, so a failure that comes once in a hundred runs comes
+within a few), again and again, `test.max_runs` times at most, until a
+run fails; only that run's recording is kept, and "Replay an rr recording"
+replays it (newest first). "Record the test until it fails (rr chaos
+mode)" does the same for a C or C++ test (a test program's, or CTest's:
+the test's own process is what is replayed), as "Run the test until it
+fails" does. Linux, where rr can record.
+
+**Stop at the first NaN.** "Stop at the first NaN (on or off)" (`\ d F`)
+makes the next sessions stop at the first floating-point operation that
+makes a NaN, divides by zero or overflows, at its line: on x86-64 those
+exceptions are unmasked as `main` starts (in MXCSR, which the program's
+later threads inherit), and the program stops on the signal (SIGFPE), with
+gdb and lldb-dap alike. A Python program's NumPy raises
+`FloatingPointError` there instead (blit puts a `sitecustomize` of its own
+first on the path for the session), which stops as an uncaught exception
+does. Apple's and most Arm processors have no trap for it, so a native
+program there runs on (Python's NumPy still raises). MATLAB has its own,
+"MATLAB: stop on NaN or Inf".
+
 **Crashes.** "Open a crash…" lists macOS's crash reports
 (`~/Library/Logs/DiagnosticReports/*.ips`) and opens the one chosen in the
 Problems tab: the crash at the program's own frame, why it crashed (the

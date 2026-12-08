@@ -788,6 +788,18 @@ void App::commands_create() {
     own("Step back out of the function (rr)", {key(SDLK_F11, kC | kS)}, [this] { debug_reverse("finish"); });
     own("Continue backwards (rr)", {key(SDLK_F5, kCtrlShared ? kC : kC | kS)},  // (Ctrl+F5 where Ctrl+Shift+F5 is Restart debugging)
         [this] { debug_reverse("continue"); });
+    // Questions asked of a recording (an rr replay, or gdb's own record).
+    own("Record the run from here, to step back (on or off)", {}, [this] { dbg().debug_record_toggle(); });
+    own("Where did this value come from?", {}, [this] {
+        const std::string expr = expr_at_cursor();
+        if (!expr.empty()) return dbg().debug_origin(expr);
+        find_choose(kFindInput, "Where did this come from", {}, [this](const std::string& e) { dbg().debug_origin(e); });
+    });
+    own("Run the logpoint over the whole recording", {}, [this] { dbg().debug_sweep_at_cursor(); });
+    own("Open the logpoint's hits as a table", {}, [this] { dbg().debug_hits_open(); });
+    own("Record the program until it fails (rr chaos mode)", {}, [this] { dbg().debug_until_fails(static_cast<u32>(cfg_.test_repeat)); });
+    own("Record the test until it fails (rr chaos mode)", {}, [this] { test_until_fails_recorded(); });
+    own("Stop at the first NaN (on or off)", {}, [this] { dbg().debug_nan_toggle(); });
     own("Break at a function\xE2\x80\xA6", {}, [this] { debug_break_function(); });
     // (Vim has Ctrl+D and Ctrl+U in every mode: Alt with them too where Ctrl is shared.)
     own("Add the next match to the carets", also({key(SDLK_D, kP)}, {key(SDLK_D, kA)}), [this] { caret_add_match(false); });

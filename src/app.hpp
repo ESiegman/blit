@@ -3176,6 +3176,7 @@ private:
     void test_failure_show(size_t i);
     void test_failure_chosen();  // (the Tests tab's chosen test, else the one at the cursor, else the first that failed)
     void test_until_fails(size_t times = 0);  // (0: as test.repeat says)
+    void test_until_fails_recorded();         // "Record the test until it fails (rr chaos mode)"
     std::string test_failure_dump();  // (the tests: the failure tab's lines)
     // Python's project tools (apppytools.cpp): the project environment's
     // packages and how they differ from its lockfile, a dependency added for
