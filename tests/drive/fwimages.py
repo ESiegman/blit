@@ -114,7 +114,7 @@ def test_the_images(t):
         lines = b.one("fwdump").split("|")
         t.check("fw.elf with a changed HEX: one byte", [lines[0], hashed(lines[2]) if len(lines) > 2 else ""],
                 ["fw.elf ⇄ changed.hex: 1 difference", "  0x08000000  #  differ"])
-        b("key:ctrl+End;key:Return;frame")
+        b(("key:cmd+Down" if t.mac else "key:ctrl+End") + ";key:Return;frame")  # (the last row: Cmd+Down on a Mac)
         both = b.one("fwdump").split("|")
         t.check("Enter on it: both images there", both[0] == "fw.elf" and "changed.hex" in both, True)
         # (Not an image: a .hex of text opens as text.)
