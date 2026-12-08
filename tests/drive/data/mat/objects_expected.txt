@@ -1,0 +1,103 @@
+% MATLAB 26.2.0.3433840 (R2026b) Update 1
+% d2 has mixed time zones: 0 (mixing zones errors, so d3 holds the zoned value)
+% disp output has <strong> markup removed
+== s1 string 1x1
+hello
+-- elements (column-major, <missing> for missing)
+[1] "hello"
+== s2 string 2x2
+    "a"          "bc"  
+    <missing>    "déjà"
+
+-- elements (column-major, <missing> for missing)
+[1] "a"
+[2] <missing>
+[3] "bc"
+[4] "déjà"
+== s0 string 0x3
+-- elements (column-major, <missing> for missing)
+== d1 datetime 1x1
+   15-Mar-2024 13:45:30
+
+-- datetime Format "dd-MMM-uuuu HH:mm:ss" TimeZone "" (canonical yyyy-MM-dd HH:mm:ss.SSS, column-major)
+[1] 2024-03-15 13:45:30.250 (none) posix 1710510330.25
+== d2 datetime 2x2
+   01-Jan-2020 00:00:00   NaT                 
+   30-Jun-2021 00:00:00   31-Dec-1999 23:59:59
+
+-- datetime Format "dd-MMM-uuuu HH:mm:ss" TimeZone "" (canonical yyyy-MM-dd HH:mm:ss.SSS, column-major)
+[1] 2020-01-01 00:00:00.000 (none) posix 1577836800
+[2] 2021-06-30 00:00:00.000 (none) posix 1625011200
+[3] NaT
+[4] 1999-12-31 23:59:59.000 (none) posix 946684799
+== d3 datetime 1x1
+   30-Jun-2021 12:00:00
+
+-- datetime Format "dd-MMM-uuuu HH:mm:ss" TimeZone "America/New_York" (canonical yyyy-MM-dd HH:mm:ss.SSS, column-major)
+[1] 2021-06-30 12:00:00.000 America/New_York posix 1625068800
+== d4 datetime 1x1
+   02/01/2024
+
+-- datetime Format "dd/MM/yyyy" TimeZone "" (canonical yyyy-MM-dd HH:mm:ss.SSS, column-major)
+[1] 2024-01-02 00:00:00.000 (none) posix 1704153600
+== c1 categorical 1x4
+     red      green      red      blue 
+
+-- categories (ordinal 0): blue,green,red
+-- codes (column-major, 0 = undefined): 3 2 3 1
+== c2 categorical 4x1
+     lo 
+     hi 
+     mid 
+     <undefined> 
+
+-- categories (ordinal 1): lo,mid,hi
+-- codes (column-major, 0 = undefined): 1 3 2 0
+== t1 table 3x5
+          n     s     c         d          cel 
+          _    ___    _    ___________    _____
+
+    r1    1    "x"    a    01-Jan-2024    {'p'}
+    r2    2    "y"    b    02-Jan-2024    {'q'}
+    r3    3    "z"    a    03-Jan-2024    {'r'}
+
+-- RowNames: r1,r2,r3
+-- VariableNames: n,s,c,d,cel
+-- var n class double
+-- var s class string
+-- var c class categorical
+-- categories (ordinal 0): a,b
+-- codes (column-major, 0 = undefined): 1 2 1
+-- var d class datetime
+-- datetime Format "dd-MMM-uuuu" TimeZone "" (canonical yyyy-MM-dd HH:mm:ss.SSS, column-major)
+[1] 2024-01-01 00:00:00.000 (none) posix 1704067200
+[2] 2024-01-02 00:00:00.000 (none) posix 1704153600
+[3] 2024-01-03 00:00:00.000 (none) posix 1704240000
+-- var cel class cell
+== du duration 1x1
+   01:30:15
+
+-- seconds 5415
+== st struct 1x1
+    name: "inside"
+    when: 01-Jan-2000
+
+-- field name class string
+-- field when class datetime
+-- datetime Format "dd-MMM-uuuu" TimeZone "" (canonical yyyy-MM-dd HH:mm:ss.SSS, column-major)
+[1] 2000-01-01 00:00:00.000 (none) posix 946684800
+== ce cell 1x3
+    {["cellstr"]}    {[03-Feb-2001]}    {[k]}
+
+-- cell{1} class string
+cellstr
+-- cell{2} class datetime
+   03-Feb-2001
+
+-- datetime Format "dd-MMM-uuuu" TimeZone "" (canonical yyyy-MM-dd HH:mm:ss.SSS, column-major)
+[1] 2001-02-03 00:00:00.000 (none) posix 981158400
+-- cell{3} class categorical
+     k 
+
+-- categories (ordinal 0): k
+-- codes (column-major, 0 = undefined): 1
