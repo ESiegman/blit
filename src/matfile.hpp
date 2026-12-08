@@ -10,9 +10,12 @@
 // rows, columns and values. MATLAB 4's files (save -v4: numbers, text and
 // sparse matrices) are read too. A v7.3 file (HDF5) is not read here: the
 // table view reads it as HDF5 (datafile.hpp). MATLAB's newer objects
-// (string, table, datetime: opaque in the file, kept in its subsystem's
-// data) are listed, not opened; MATLAB itself shows them (blit's command
-// window's workspace, which has MATLAB write them out as plain values).
+// (string, datetime, duration, categorical, table: each a reference into
+// the file's subsystem, MATLAB's own part, where each object's class and
+// properties are) are read from there and shown as MATLAB shows them: a
+// string array's text, a datetime's in its format and time zone, a
+// categorical's category names, a duration's digits, a table's variables
+// as its columns. An object of another class is opened as its properties.
 //
 // Nothing here knows about windows or other machines: a file is its bytes.
 #include <memory>
@@ -39,6 +42,8 @@ struct MatValue {
     std::vector<MatValue> kids;  // a cell array's cells; a struct's values, element by element, each element's fields in order
     std::string class_name;      // an object's (and an opaque one's: "string", "table")
     std::string note;            // what could not be read of it, said
+    std::vector<u32> object;     // a newer object's reference into the subsystem: its objects' numbers, then its class's
+    std::vector<std::string> texts;  // a string's, datetime's, categorical's or duration's elements as MATLAB shows them, column by column; a table's row names
     u64 count() const;           // its elements (the product of its dims)
 };
 
@@ -64,6 +69,17 @@ std::string mat_size(const MatValue& v);
 // A glance at its value: a scalar's or a short vector's numbers ("[1 2 3]"),
 // a row of characters ('text'), else its size and class ("3x4 double").
 std::string mat_glance(const MatValue& v);
+
+// Element (or a table's row) i of a value as one cell of a table shows it:
+// a number, a row of text, a string in quotes, a cell's item in braces.
+std::string mat_cell_text(const MatValue& v, u64 i);
+
+// A datetime (milliseconds since 1970 in UTC, or the wall clock's for one
+// with no time zone) as MATLAB's format (its letters: uuuu, MMM, dd, HH, mm,
+// ss, SSS, a, eee, z, ...) shows it, in the time zone `tz` ("" none).
+std::string mat_datetime_text(double ms, std::string_view format, std::string_view tz);
+// A duration as its format shows it ("hh:mm:ss", "dd:hh:mm:ss.SSS", "h", "s").
+std::string mat_duration_text(double ms, std::string_view format);
 
 // The table of a file's variables (or of what one opens into), shared with
 // the file it is in. Each row: Name, Class, Size, Value. Rows that open

@@ -417,6 +417,7 @@ elif op in ("h5list", "h5read", "h5npy"):
     try:
         import h5py, numpy as np
     except ImportError: missing("h5py")
+    import math, re, struct
     f = h5py.File(path, "r")
     def attrs(o):
         out = []
@@ -450,6 +451,230 @@ elif op in ("h5list", "h5read", "h5npy"):
     def mchars(a):
         try: return "".join(chr(int(c)) for c in np.asarray(a).ravel(order="F"))
         except Exception: return text(a)
+    # MATLAB's newer objects (string, datetime, duration, categorical,
+    # table): each a reference (0xDD000000, its dims, its object's number,
+    # its class's) into #subsystem#/MCOS, whose first item says each
+    # object's class and where its properties are (by their place in it),
+    # its last each class's defaults. Read as MATLAB shows them.
+    def mraw(o):
+        if isinstance(o, h5py.Group): return {"fields": {k: mraw(o[k]) for k in o.keys()}}
+        c = mclass(o)
+        if mempty(o):
+            if c == "char": return ""
+            if c == "cell": return {"items": []}
+            return np.zeros((0, 0))
+        if "MATLAB_object_decode" in o.attrs: return {"objref": [int(x) for x in np.asarray(o[()]).ravel()]}
+        a = np.asarray(o[()])
+        if c == "cell": return {"items": [mraw(f[r]) if r else None for r in a.T.ravel(order="F")], "dims": list(reversed(a.shape))}
+        a = a.T
+        if c == "char": return mchars(o[()]) if a.ndim < 2 or a.shape[0] <= 1 else [mchars(np.transpose(r)) for r in a]
+        if a.dtype.names: a = a[a.dtype.names[0]] + 1j * a[a.dtype.names[1]]
+        if c == "logical": a = a.astype(bool)
+        if c == "uint32" and a.size >= 5 and int(a.ravel()[0]) == 0xDD000000: return {"objref": [int(x) for x in a.ravel(order="F")]}
+        return a
+    class Mcos:
+        def __init__(s):
+            s.ok = False
+            m = f.get("#subsystem#/MCOS")
+            if m is None: return
+            s.refs = np.asarray(m[()]).ravel()
+            b = bytes(np.asarray(f[s.refs[0]][()]).astype(np.uint8).ravel())
+            u = lambda at: struct.unpack_from("<I", b, at)[0]
+            offs = [u(8 + 4 * k) for k in range(8)]
+            s.names = [x.decode("utf-8", "replace") for x in b[40:offs[0]].split(b"\0")[:u(4)]]
+            s.classes = [u(at + 4) for at in range(offs[0], offs[1] - 15, 16)]
+            s.objects = [(u(at), u(at + 12), u(at + 16)) for at in range(offs[2], offs[3] - 23, 24)]
+            def blocks(a, z):
+                out, at = [], a + 8
+                while at + 4 <= z:
+                    k = u(at)
+                    out.append([(u(at + 4 + 12 * i), u(at + 8 + 12 * i), u(at + 12 + 12 * i)) for i in range(k)])
+                    at += 4 + 12 * k
+                    at += (-(at - a)) % 8
+                return out
+            s.type1, s.type2 = blocks(offs[1], offs[2]), blocks(offs[3], offs[4])
+            s.defaults = {}
+            try:
+                for i, v in enumerate(mraw(f[s.refs[-1]]).get("items", [])):
+                    if isinstance(v, dict) and "fields" in v: s.defaults[i] = v["fields"]
+            except Exception: pass
+            s.ok = True
+        def name(s, i): return s.names[i - 1] if 0 < i <= len(s.names) else ""
+        def obj(s, ref):
+            nd = ref[1]; ids = ref[2 + nd:-1]
+            if len(ids) != 1 or ids[0] >= len(s.objects): return "", {}
+            cls, t1, t2 = s.objects[ids[0]]
+            props = dict(s.defaults.get(cls, {}))
+            block = s.type1[t1 - 1] if t1 and t1 <= len(s.type1) else s.type2[t2 - 1] if t2 and t2 <= len(s.type2) else []
+            for (nm, flag, v) in block:
+                props[s.name(nm)] = mraw(f[s.refs[v + 2]]) if flag == 1 else s.name(v) if flag == 0 else v
+            return (s.name(s.classes[cls]) if cls < len(s.classes) else ""), props
+    mcos = None
+    def mtext(v):
+        if isinstance(v, str): return v
+        if isinstance(v, list): return "".join(mtext(x) for x in v)
+        return ""
+    MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+    WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+    def mzone(tz):
+        if not tz: return None
+        try:
+            import zoneinfo
+            return zoneinfo.ZoneInfo(tz)
+        except Exception:
+            import datetime as dt_
+            m_ = re.match(r"^([+-])(\d\d):?(\d\d)?$", tz)
+            if m_: return dt_.timezone((-1 if m_.group(1) == "-" else 1) * dt_.timedelta(hours=int(m_.group(2)), minutes=int(m_.group(3) or 0)))
+            return dt_.timezone.utc
+    def mdatetime(ms, fmt, tz):
+        import datetime as dt_
+        if ms != ms: return "NaT"
+        if ms in (float("inf"), float("-inf")): return "Inf" if ms > 0 else "-Inf"
+        whole = math.floor(ms); frac = ms - whole
+        z = mzone(tz)
+        t = dt_.datetime(1970, 1, 1, tzinfo=dt_.timezone.utc) + dt_.timedelta(milliseconds=whole)
+        if z is not None: t = t.astimezone(z)
+        off = int(t.utcoffset().total_seconds()) if z is not None else 0
+        def offs(colon):
+            a = abs(off); return ("-" if off < 0 else "+") + "%02d" % (a // 3600) + (":" if colon else "") + "%02d" % (a // 60 % 60)
+        out, i = [], 0
+        while i < len(fmt):
+            c = fmt[i]
+            if c == "'":
+                j = i + 1
+                if j < len(fmt) and fmt[j] == "'": out.append("'"); i += 2; continue
+                while j < len(fmt):
+                    if fmt[j] == "'":
+                        if j + 1 < len(fmt) and fmt[j + 1] == "'": out.append("'"); j += 2; continue
+                        break
+                    out.append(fmt[j]); j += 1
+                i = j + 1; continue
+            if not c.isalpha(): out.append(c); i += 1; continue
+            n = 1
+            while i + n < len(fmt) and fmt[i + n] == c: n += 1
+            i += n
+            y = t.year
+            if c in "yu": out.append("%02d" % (y % 100) if n == 2 else str(y).zfill(n))
+            elif c == "Q": out.append(("Q" if n >= 3 else "") + str((t.month - 1) // 3 + 1))
+            elif c in "ML": out.append(MONTHS[t.month - 1] if n >= 4 else MONTHS[t.month - 1][:3] if n == 3 else str(t.month).zfill(n))
+            elif c == "d": out.append(str(t.day).zfill(n))
+            elif c == "D": out.append(str(t.timetuple().tm_yday).zfill(n))
+            elif c in "Ee": out.append(WEEKDAYS[t.weekday()] if n >= 4 else str((t.weekday() + 1) % 7 + 1).zfill(n) if c == "e" and n <= 2 else WEEKDAYS[t.weekday()][:3])
+            elif c == "H": out.append(str(t.hour).zfill(n))
+            elif c == "h": out.append(str(t.hour % 12 or 12).zfill(n))
+            elif c == "k": out.append(str(t.hour or 24).zfill(n))
+            elif c == "K": out.append(str(t.hour % 12).zfill(n))
+            elif c == "m": out.append(str(t.minute).zfill(n))
+            elif c == "s": out.append(str(t.second).zfill(n))
+            elif c == "S":
+                f_ = "%09.0f" % ((t.microsecond / 1000.0 + frac) * 1e6 // 1)
+                out.append(f_[:n] if n <= 9 else f_ + "0" * (n - 9))
+            elif c == "a": out.append("AM" if t.hour < 12 else "PM")
+            elif c == "z": out.append("" if not tz else tz if n >= 4 else (t.tzname() or tz))
+            elif c == "Z": out.append("" if not tz else "GMT" + offs(True) if n >= 4 else offs(False))
+            elif c in "xX": out.append("" if not tz else "Z" if c == "X" and off == 0 else offs(False)[:3] if n == 1 else offs(n >= 3))
+            else: out.append(c * n)
+        return "".join(out)
+    def mduration(ms, fmt):
+        if ms != ms: return "NaN"
+        if ms in (float("inf"), float("-inf")): return "Inf" if ms > 0 else "-Inf"
+        if len(fmt) == 1:
+            x = ms / 1000.0; unit = "sec"
+            if fmt == "y": x /= 365.2425 * 86400; unit = "yr" if abs(x) == 1 else "yrs"
+            elif fmt == "d": x /= 86400; unit = "day" if abs(x) == 1 else "days"
+            elif fmt == "h": x /= 3600; unit = "hr"
+            elif fmt == "m": x /= 60; unit = "min"
+            return "%.5g %s" % (x, unit)
+        head, _, tail = fmt.partition(".")
+        unit = 1000.0 / 10 ** len(tail) if tail else 60000.0 if head.endswith("mm") else 1000.0
+        a = round(abs(ms) / unit) * unit
+        rest = int(a); msd = rest % 1000; secs = rest // 1000
+        if head == "dd:hh:mm:ss": s_ = "%02d:%02d:%02d:%02d" % (secs // 86400, secs // 3600 % 24, secs // 60 % 60, secs % 60)
+        elif head == "mm:ss": s_ = "%02d:%02d" % (secs // 60, secs % 60)
+        elif head == "hh:mm": s_ = "%02d:%02d" % (secs // 3600, secs // 60 % 60)
+        else: s_ = "%02d:%02d:%02d" % (secs // 3600, secs // 60 % 60, secs % 60)
+        if tail: s_ += "." + ("%03d" % msd)[:len(tail)].ljust(len(tail), "0")
+        return ("-" if ms < 0 else "") + s_
+    def mdecode(ref, depth=0):
+        # An object as {"cls", "dims", "texts"} (its elements' text, column
+        # by column), a table as {"cls", "dims", "vars": [(name, value)], "rows"}, another class's as its properties.
+        global mcos
+        if mcos is None: mcos = Mcos()
+        if not mcos.ok or depth > 32: return None
+        cls, p = mcos.obj(ref)
+        flat = lambda a: np.asarray(a).ravel(order="F")
+        dims = lambda a: list(np.asarray(a).shape) + [1] * (2 - np.asarray(a).ndim)
+        if cls == "string" and "any" in p:
+            a = [int(x) for x in flat(p["any"]).astype(np.uint64)]
+            nd = a[1]; d = a[2:2 + nd]; n = 1
+            for x in d: n *= x
+            lens = a[2 + nd:2 + nd + n]; units = []
+            for w in a[2 + nd + n:]: units += [(w >> (16 * k)) & 0xFFFF for k in range(4)]
+            texts, at = [], 0
+            for L in lens:
+                if L == 0xFFFFFFFFFFFFFFFF: texts.append("<missing>"); continue
+                texts.append('"' + struct.pack("<%dH" % L, *units[at:at + L]).decode("utf-16-le", "replace") + '"'); at += L
+            return {"cls": cls, "dims": d, "texts": texts}
+        if cls == "datetime" and "data" in p:
+            data = flat(p["data"]); fmt = mtext(p.get("fmt", "")); tz = mtext(p.get("tz", ""))
+            ms = [float(np.real(x)) + float(np.imag(x)) for x in data]
+            if not fmt:
+                z = mzone(tz)
+                def wall(x):
+                    if x != x or x in (float("inf"), float("-inf")) or z is None: return x
+                    import datetime as dt_
+                    return x + (dt_.datetime(1970, 1, 1, tzinfo=dt_.timezone.utc) + dt_.timedelta(milliseconds=math.floor(x))).astimezone(z).utcoffset().total_seconds() * 1000
+                fmt = "dd-MMM-uuuu" if all(math.floor(wall(x)) % 86400000 == 0 for x in ms if x == x and abs(x) != float("inf")) else "dd-MMM-uuuu HH:mm:ss"
+            return {"cls": cls, "dims": dims(p["data"]), "texts": [mdatetime(x, fmt, tz) for x in ms]}
+        if cls == "duration" and "millis" in p:
+            fmt = mtext(p.get("fmt", "")) or "hh:mm:ss"
+            return {"cls": cls, "dims": dims(p["millis"]), "texts": [mduration(float(x), fmt) for x in flat(p["millis"])]}
+        if cls == "categorical" and "codes" in p:
+            names = [mtext(x) for x in p.get("categoryNames", {}).get("items", [])]
+            return {"cls": cls, "dims": dims(p["codes"]), "texts": [names[int(c) - 1] if 0 < int(c) <= len(names) else "<undefined>" for c in flat(p["codes"])]}
+        if cls == "table" and "data" in p and "varnames" in p:
+            cols = p["data"].get("items", []); names = [mtext(x) for x in p["varnames"].get("items", [])]
+            vars_ = []
+            for k, c in enumerate(cols):
+                if isinstance(c, dict) and "objref" in c: c = mdecode(c["objref"], depth + 1) or c
+                vars_.append((names[k] if k < len(names) else "Var%d" % (k + 1), c))
+            nrows = int(flat(p.get("nrows", [0]))[0]) if len(flat(p.get("nrows", [0]))) else 0
+            rows = [mtext(x) for x in p.get("rownames", {}).get("items", [])] if isinstance(p.get("rownames"), dict) else []
+            return {"cls": cls, "dims": [nrows, len(vars_)], "vars": vars_, "rows": rows}
+        return {"cls": cls or "object", "dims": [1, 1], "props": p}
+    def mglance(v):
+        # A value (as mraw or mdecode gave it) as a row of the list shows it.
+        if isinstance(v, dict) and "objref" in v: v = mdecode(v["objref"]) or {"cls": "object", "dims": [1, 1], "props": {}}
+        if isinstance(v, dict) and "texts" in v:
+            t_ = v["texts"]; d = v["dims"]
+            if 1 <= len(t_) <= 10 and len(d) == 2 and 1 in d:
+                s_ = (" " if d[0] == 1 else "; ").join(t_)
+                s_ = s_ if len(t_) == 1 else "[" + s_ + "]"
+                if len(s_) <= 60: return s_
+            return "x".join(str(x) for x in d) + " " + v["cls"]
+        if isinstance(v, dict) and "vars" in v: return "variables: " + ", ".join(n for n, _ in v["vars"])
+        if isinstance(v, dict) and "props" in v: return "properties: " + ", ".join(v["props"].keys())
+        if isinstance(v, dict) and "items" in v: return "x".join(str(x) for x in v.get("dims", [0, 0])) + " cell"
+        if isinstance(v, dict) and "fields" in v: return "fields: " + ", ".join(v["fields"].keys())
+        if isinstance(v, str): return "'" + v + "'"
+        if isinstance(v, list): return "%dx%d char" % (len(v), len(v[0]) if v else 0)
+        a = np.asarray(v)
+        if a.size == 1: return mvalue(a.ravel()[0], "logical" if a.dtype == bool else "")
+        if a.ndim <= 2 and 1 in a.shape and a.size <= 10: return "[" + " ".join(mvalue(x, "logical" if a.dtype == bool else "") for x in a.ravel(order="F")) + "]"
+        return "x".join(str(x) for x in a.shape) + " " + str(a.dtype)
+    def mcell(v, r):
+        # Row r of a table's variable.
+        if isinstance(v, dict) and "texts" in v:
+            rows = v["dims"][0]; per = len(v["texts"]) // rows if rows else 0
+            return " ".join(v["texts"][k * rows + r] for k in range(per))
+        if isinstance(v, dict) and "items" in v:
+            it = v["items"]; return "{" + mglance(it[r]) + "}" if r < len(it) else ""
+        if isinstance(v, list): return v[r] if r < len(v) else ""
+        if isinstance(v, str): return v
+        a = np.asarray(v)
+        if a.ndim == 0: return mvalue(a.item(), "")
+        a = a.reshape(a.shape[0], -1, order="F")
+        return " ".join(mvalue(x, "logical" if a.dtype == bool else "") for x in a[r]) if r < a.shape[0] else ""
     def mvalue(v, c):
         # One element as MATLAB would write it: a cell's item from where its reference points.
         if isinstance(v, h5py.Reference):
@@ -457,7 +682,7 @@ elif op in ("h5list", "h5read", "h5npy"):
             o = f[v]
             k = mclass(o)
             ob = mobject(o)
-            if ob is not None: return "MATLAB object: " + ob[0] + (" " + ob[1] if ob[1] else "")
+            if ob is not None: return mglance(mraw(o))
             if isinstance(o, h5py.Group): return "<" + (k or "group") + ">"
             if mempty(o): return "[]" if k != "char" else "''"
             if k == "char": return mchars(np.transpose(o[()]))
@@ -477,7 +702,9 @@ elif op in ("h5list", "h5read", "h5npy"):
                 w.writerow(["/" + name, "group", "", c or "group", attrs(o)]); return
             ob = mobject(o)
             if ob is not None:
-                w.writerow(["/" + name, "MATLAB object: " + ob[0], ob[1], ob[0], "its values are in the file's MATLAB-only part, which is not read"]); return
+                d = mdecode(mraw(o)["objref"])
+                if d is None: w.writerow(["/" + name, "object", ob[1], ob[0], "its values are in the file's MATLAB-only part, which could not be read"]); return
+                w.writerow(["/" + name, "object", "x".join(str(x) for x in d["dims"]), d["cls"], mglance(d)]); return
             size = msize(o.shape)
             if mempty(o):
                 try: size = "x".join(str(int(x)) for x in np.asarray(o[()]).ravel())
@@ -507,9 +734,25 @@ elif op in ("h5list", "h5read", "h5npy"):
     if mat:
         c = mclass(ds)
         if ob is not None:
-            print("blit-pages 1"); print("blit-total 1")
-            w.writerow(["MATLAB object", "size", "what is read"])
-            w.writerow([ob[0], ob[1], "its class and size: its values are in the file's MATLAB-only part (#subsystem#), which is not read. In MATLAB, convert it (string to cellstr, table to struct, datetime to datenum, categorical to cellstr) and save it again to read it here"])
+            d = mdecode(mraw(ds)["objref"])
+            print("blit-pages 1")
+            if d is None:
+                print("blit-total 1"); w.writerow(["MATLAB object", "size", "what is read"])
+                w.writerow([ob[0], ob[1], "its class and size: the file's MATLAB-only part (#subsystem#) could not be read"]); sys.exit(0)
+            if "texts" in d:  # (its elements in its rows and columns; a row vector as a column)
+                rows = d["dims"][0]; per = len(d["texts"]) // rows if rows else 0
+                if rows == 1 and per > 1: rows, per = per, 1; w_ = ["Value"]
+                else: w_ = [str(k + 1) for k in range(min(per, 4096))]
+                print("blit-total %d" % rows); w.writerow(w_)
+                for r in range(min(rows, most)): w.writerow([d["texts"][k * rows + r] for k in range(len(w_))])
+                sys.exit(0)
+            if "vars" in d:  # (a table: its row names, then its variables)
+                print("blit-total %d" % d["dims"][0])
+                w.writerow((["Row"] if d["rows"] else []) + [n for n, _ in d["vars"]])
+                for r in range(min(d["dims"][0], most)): w.writerow(([d["rows"][r] if r < len(d["rows"]) else ""] if d["rows"] else []) + [mcell(v, r) for _, v in d["vars"]])
+                sys.exit(0)
+            print("blit-total %d" % len(d["props"])); w.writerow(["property", "value"])
+            for k, v in d["props"].items(): w.writerow([k, mglance(v)])
             sys.exit(0)
         if mempty(ds):
             print("blit-pages 1"); print("blit-total 0"); w.writerow(["value"]); sys.exit(0)

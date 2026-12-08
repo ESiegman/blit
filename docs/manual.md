@@ -9730,12 +9730,18 @@ pages one at a time (`]` and `[`), text as rows of text, a logical as
 `true` and `false`, a row vector as a column, a cell array's items read
 through their references (text as text, a number as itself, anything
 larger as `<3x3 double>`), and a struct as a group. MATLAB's newer objects
-(`string`, `table`, `datetime`, `categorical`) are kept in a part of the
-file only MATLAB reads: each is listed as *MATLAB object: string*, with
-its size, and Enter on it says so and how to save it in a form that can
-be read (in a v7 file the same object is listed the same way); opened
-from the command window's workspace instead, MATLAB gives them as plain
-values. Another machine's is fetched whole first, up to 64 MB.
+(`string`, `datetime`, `duration`, `categorical`, `table`), which MATLAB
+keeps in a part of the file of its own (each variable a reference into
+it), are read from there in both kinds of file and shown as MATLAB shows
+them: a string in quotes (`<missing>` for a missing one), a datetime in
+its own format and time zone (with none, `dd-MMM-uuuu HH:mm:ss`, or the
+date alone when every one is at midnight; `NaT` for none), a duration's
+digits (`01:30:15`), a categorical's category (`<undefined>` for none),
+and a table as a table: its row names, then its variables as columns,
+each value as MATLAB writes it in one (`{'p'}` a cell's). A scalar's value
+is on its row; Enter on an array or a table opens it; inside a struct or a
+cell they read the same. An object of another class opens as its
+properties. Another machine's file is fetched whole first, up to 64 MB.
 
 ## The workbench
 
