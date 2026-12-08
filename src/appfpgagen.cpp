@@ -31,6 +31,7 @@
 #include "hdlindex.hpp"
 #include "lsp.hpp"
 #include "remote.hpp"
+#include "svconfig.hpp"
 
 namespace blit {
 
@@ -553,7 +554,9 @@ void App::hdl_run_testbench(const std::string& which) {
     if (sim == "verilator")
         cmd = "mkdir -p build && verilator --binary -j 0 -Wno-fatal -Wno-MULTITOP --top-module " + top + " --Mdir build/" + top + ".obj -o " + top + incs + srcs + " && build/" + top + ".obj/" + top;
     else if (sim == "xsim")
-        cmd = "mkdir -p build && xvlog --nolog" + std::string(sv ? " --sv" : "") + incs + srcs + " && xelab --nolog -debug typical " + top + " -s " + top + "_sim && xsim --nolog " + top + "_sim -R";
+        // (its waves logged into build/TOP.vcd by a Tcl script of blit's, as xsim writes none unless told)
+        cmd = "mkdir -p build && xvlog --nolog" + std::string(sv ? " --sv" : "") + incs + srcs + " && xelab --nolog -debug typical " + top + " -s " + top + "_sim && " +
+              xsim_waves_script("build/" + top + ".vcd", "build/blit_waves.tcl") + " && xsim --nolog " + top + "_sim -tclbatch build/blit_waves.tcl";
     else
         cmd = "mkdir -p build && iverilog -g2012" + incs + " -s " + top + " -o build/" + top + srcs + " && vvp -n build/" + top;
     BuildTask t;

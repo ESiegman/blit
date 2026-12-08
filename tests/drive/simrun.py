@@ -242,5 +242,5 @@ def test_a_testbench_from_its_mark(t):
     out = t.once("workdir:%s;panel;frame;command:Run this testbench;%s;wavedump;tabsdump" % (P, ENDED), P + "/tb.v", size="1600x900",
                  env={"PATH": t.path("bin") + ":" + os.environ.get("PATH", "")})
     t.check("each of xsim's steps, the sources beside it given", open(t.path("ran.txt")).read(),
-            "xvlog --nolog --sv counter.sv tb.v\nxelab --nolog -debug typical tb -s tb_sim\nxsim --nolog tb_sim -R\n")
+            "xvlog --nolog --sv counter.sv tb.v\nxelab --nolog -debug typical tb -s tb_sim\nxsim --nolog tb_sim -tclbatch build/blit_waves.tcl\n")
     t.check("its dump opened as a simulation's", J(l for l in out if re.match(r"^waves.vcd: ", l)), "waves.vcd: read, cursor 0 ps, view 0 ps to 2.772 us")

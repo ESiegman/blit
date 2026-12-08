@@ -46,6 +46,7 @@
 #include <thread>
 #include <unordered_map>
 
+#include "build.hpp"
 #include "buildscan.hpp"
 #include "config.hpp"
 #include "font.hpp"
@@ -509,7 +510,9 @@ bool WaveTabs::is_csv_path(std::string_view path) { return ext4(path) == ".csv";
 
 bool WaveTabs::is_wave_path(std::string_view path) {
     const std::string ext = ext4(path);
-    if (ext == ".vcd" || ext == ".fst") return true;
+    // (Questa's WLF, read through its wlf2vcd; Vivado's WDB, which nothing
+    // outside Vivado reads, opened to say so and what to do instead.)
+    if (ext == ".vcd" || ext == ".fst" || ext == ".wlf" || ext == ".wdb") return true;
     // An ILA capture's CSV, by its first line. (Another machine's opens as
     // text, and the worker reading it asks for its first bytes first: a
     // capture's wave tab then takes the text's place, appremote.cpp.)
@@ -557,12 +560,51 @@ std::string scratch_dir() {
 
 bool is_fst(const std::string& path) { return path.size() >= 4 && (path.ends_with(".fst") || path.ends_with(".FST")); }
 
+// Questa's WLF: made a VCD by Questa's own wlf2vcd where the file is (here,
+// or on its machine, through the agent), in a scratch file there, which is
+// then read as a VCD is (up to fetch_most bytes) and removed. No wlf2vcd
+// there (no Questa on the PATH): said, with what to do instead.
+WaveLoad::Fetch wlf_dump(const std::string& path, u64 fetch_most) {
+    return [path, fetch_most](std::stop_token stop, std::string* bytes, std::string* why) {
+        static std::atomic<u32> seq{0};
+        std::string host, there;
+        const bool remote = split_remote(path, &host, &there);
+        const std::string file = remote ? there : path;
+        const std::string dir = path.substr(0, path.find_last_of('/') + 1);
+        const std::string name = "blit-wlf-" + std::to_string(::getpid()) + "-" + std::to_string(seq++) + ".vcd";
+        const std::string out = remote ? "/tmp/" + name : scratch_dir() + "/" + name;
+        std::string said;
+        const bool made = fs_run(dir, "command -v wlf2vcd >/dev/null || { echo 'no wlf2vcd'; exit 3; }; wlf2vcd " + sh_word(file) + " -o " + sh_word(out) + " 2>&1", &said, 600'000);
+        const std::string got = remote ? path.substr(0, path.size() - there.size()) + out : out;
+        if (!made) {
+            *why = said.find("no wlf2vcd") != std::string::npos
+                       ? "a WLF is Questa's own format, read through Questa's wlf2vcd, which is not on the PATH " + std::string(remote ? "there" : "here") +
+                             " (or write a VCD: vcd file waves.vcd; vcd add -r /*)"
+                       : "wlf2vcd could not make it a VCD: " + said.substr(0, said.find('\n'));
+            fs_run(dir, "rm -f " + sh_word(out), &said);
+            return false;
+        }
+        std::string err;
+        const bool read = fs_read_range(got, 0, ~0ull, fetch_most, bytes, &err, stop);
+        fs_run(dir, "rm -f " + sh_word(out), &said);
+        if (!read) *why = err.starts_with("the file is too big") ? "its VCD is larger than " + std::to_string(fetch_most >> 20) + " MB (wave.remote_fetch_mb)" : err;
+        return read;
+    };
+}
+
+bool ext_is(const std::string& path, std::string_view ext) { return ext4(path) == ext; }
+
 // The reading of a dump into `into`: another machine's read there and its
 // lanes fetched (or, from an older agent, the dump itself), an FST here by its path (libfst
 // reads it so), a VCD here from the file, followed as it is written while
 // the tab is open (`follow`). Null, and why, if it cannot be opened.
 std::unique_ptr<WaveLoad> load_of(const std::string& full, const std::shared_ptr<Wave>& into, u64 most, u64 fetch_most, std::stop_token fetch_stop,
                                   std::shared_ptr<std::string> fetch_error, WaveLoad::Follow follow, std::string* why) {
+    if (ext_is(full, ".wdb")) {
+        *why = "a WDB is Vivado's own format, which nothing outside Vivado reads: have xsim write a VCD (open_vcd waves.vcd; log_vcd /*), as blit's own xsim runs do";
+        return nullptr;
+    }
+    if (ext_is(full, ".wlf")) return std::make_unique<WaveLoad>(into, wlf_dump(full, std::max(fetch_most, most)), scratch_dir(), most, wake);
     if (is_remote(full)) return std::make_unique<WaveLoad>(into, remote_dump(full, most, fetch_most, fetch_stop, std::move(fetch_error)), scratch_dir(), most, wake);
     if (is_fst(full)) {
         if (fs_kind(full) == 1) return std::make_unique<WaveLoad>(into, full, most, wake);
