@@ -179,7 +179,7 @@ def test_a_file_there(t):
         t.write("down", "hang\n")
         got = run(there, "frame;statusdump", r + "/notes.txt", keep_down=True)
         os.remove(t.path("down"))
-        got = re.sub(r"^(connecting to box… ).*/(notes\.txt loading…).*", r"\1\2", got)
+        got = re.sub(r"(connecting to box… ).*/(notes\.txt loading…).*", r"\1\2", got, flags=re.S)  # (after the icon, where it has one; and on Linux where the cursor is, too)
         check(t, 'opened: its tab at once, the text on its way', got, 'connecting to box… notes.txt loading…')
         check(t, 'and then here', run(there, "remotewait;frame;statusdump;dump", r + "/notes.txt"), 'box ~/work/notes.txt | Ln 1, Col 1 Spaces: 4 LF Plain text ;; >[notes.txt*]')
         got = run(there, "remotewait;text:X;save;frame;statusdump;remotewait;frame;statusdump", r + "/notes.txt")

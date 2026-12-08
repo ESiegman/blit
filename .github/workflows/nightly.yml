@@ -90,6 +90,11 @@ jobs:
         with:
           name: build-asan
       - run: tar -xf build.tar && rm build.tar
+      # (The profiler suites' perf: the runner's kernel lets only root
+      # record, perf_event_paranoid 4.)
+      - name: Let perf record
+        run: sudo sysctl -w kernel.perf_event_paranoid=1
+
       # (Leaks are not counted: a program the tests stop leaves what it held.
       # The time limit is twice tests.yml's: a checked build is slower.)
       - name: Test
@@ -241,6 +246,11 @@ jobs:
         run: >
           docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src" -w /src -e BLIT_CI_BUILD=build-cov blit-ci
           .github/ci/linux.sh build -DBLIT_COVERAGE=ON -DBLIT_OPTIMIZE_DEBUG=OFF
+      # (The profiler suites' perf: the runner's kernel lets only root
+      # record, perf_event_paranoid 4.)
+      - name: Let perf record
+        run: sudo sysctl -w kernel.perf_event_paranoid=1
+
       # (A failing test still counts what it ran: the report is the point.)
       - name: Test
         continue-on-error: true
