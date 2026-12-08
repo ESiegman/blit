@@ -58,7 +58,7 @@ def test_where_a_file_came_from(t):
     t.write("p/plot.py", PLOT)
     t.write("p/.blit/tasks.json", '{ "tasks": [ { "label": "Plot", "command": "python3 plot.py" } ] }\n')
     old(t, "p/data.csv", "p/plot.py", "p/.blit/tasks.json")
-    t.once("workdir:%s;frame;buildrun:Plot;buildwait;jobswait" % P, P + "/plot.py")
+    t.once("workdir:%s;frame;buildrun:Plot;buildwait;cppwait" % P, P + "/plot.py")
     with open(P + "/out.txt") as r:
         t.check("the task ran", r.read(), "12\n")
     out = t.once("workdir:%s;frame;open:%s/out.txt;command:Where did this file come from?;lsptext" % (P, P), P + "/plot.py")
@@ -70,7 +70,7 @@ def test_where_a_file_came_from(t):
     t.write("p/plot.py", PLOT.replace("k = 2\n# @variant triple\n# k = 3", "# k = 2\n# @variant triple\nk = 3"))
     old(t, "p/data.csv", "p/plot.py")
     time.sleep(1.1)  # (a second later than the first: its files' times tell them apart)
-    t.once("workdir:%s;frame;buildrun:Plot;buildwait;jobswait" % P, P + "/plot.py")
+    t.once("workdir:%s;frame;buildrun:Plot;buildwait;cppwait" % P, P + "/plot.py")
     out = t.once("workdir:%s;frame;open:%s/out.txt;command:Where did this file come from?;lsptext" % (P, P), P + "/plot.py")
     md = out[-1] if out else ""
     before = md[md.find("## Against the run before"):]

@@ -2083,7 +2083,7 @@ void App::run_script(const char* script) {
         } else if (verb == "buildpanel") {  // the side panel's Build tab
             if (!panel_px()) panel_toggle();
             panel_show_build();
-        } else if (verb == "jobswait") {  // the jobs on threads of blit's own (a run kept, a history read) have ended, 20 s at most
+        } else if (verb == "cppwait") {  // the jobs on threads of blit's own (a run kept, a history read) have ended, 20 s at most
             settle_until([&] { return !cpp_busy(); }, 20'000);
         } else if (verb == "projdump") {  // the projection boxes' values beside their lines, once the run under way has ended
             std::fprintf(stderr, "%s\n", proj_dump().c_str());
