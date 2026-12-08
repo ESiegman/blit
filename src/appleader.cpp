@@ -114,6 +114,9 @@ std::vector<Leaf> leader_tree() {
     cmd("fn", "new file", "New file");
     cmd("fo", "open file\xE2\x80\xA6", "Open a file\xE2\x80\xA6");
     cmd("fO", "open folder\xE2\x80\xA6", "Open a folder\xE2\x80\xA6");
+    cmd("fA", "add folder to session\xE2\x80\xA6", "Add a folder beside the project\xE2\x80\xA6");
+    cmd("fD", "remove folder from session\xE2\x80\xA6", "Remove a folder added beside the project\xE2\x80\xA6");
+    cmd("fW", "folder in new window\xE2\x80\xA6", "Open a folder in a new window\xE2\x80\xA6");
     cmd("ff", "find file", "Go to file");
     cmd("fs", "save", "Save");
     cmd("fS", "save as\xE2\x80\xA6", "Save as\xE2\x80\xA6");

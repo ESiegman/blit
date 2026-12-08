@@ -230,6 +230,9 @@ void App::commands_create() {
     own("Open a folder\xE2\x80\xA6", {key(SDLK_O, kP | kS)}, [this] {
         if (!native_dialog(kFindFolder)) find_open(kFindFolder);
     });
+    own("Add a folder beside the project\xE2\x80\xA6", {}, [this] { session_folder_add(); });
+    own("Remove a folder added beside the project\xE2\x80\xA6", {}, [this] { session_folder_remove(); });
+    own("Open a folder in a new window\xE2\x80\xA6", {}, [this] { session_folder_window(); });
     own("Extract the archive chosen in Files to\xE2\x80\xA6", {}, [this] { archive_extract_to(panel_selected()); });
     own("New project\xE2\x80\xA6", {key(SDLK_N, kP | kA)}, [this] { project_anywhere(); });
     own("Connect to a server\xE2\x80\xA6", {}, [this] { find_open(kFindFolder, "ssh://"); });

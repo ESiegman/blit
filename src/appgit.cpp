@@ -183,10 +183,23 @@ struct App::GitUi final : GitPanel::Host {
         *read_only = app.pane_->doc->read_only || app.pane_->doc->rebase;  // (a rebase's to-do, typed in, is nobody's project either)
         return app.pane_->doc->id;
     }
+    // (With other folders in the session: the one the file in front is in,
+    // else the one it was last; a tab of no file's keeps it.)
     std::string folder() override {
         const std::string* root = app.panel_root();
-        return root ? *root : std::string();
+        if (!root) return {};
+        if (!app.panel_has_extras()) return *root;
+        const Doc& d = *app.pane_->doc;
+        if (!d.ed.path.empty() && d.title.empty()) {
+            const std::string full = full_path(d.ed.path);
+            if (!last_file.empty() && full == last_file) return last_top.empty() ? *root : last_top;
+            last_file = full;
+            if (std::string top = app.panel_extras_top(full); !top.empty()) last_top = std::move(top);
+        }
+        if (last_top.empty() || app.panel_extras_top(last_top) != last_top) last_top = *root;
+        return last_top;
     }
+    std::string last_file, last_top;
     std::string default_workdir() override { return app.default_workdir(); }
     void init_repo(const std::string& dir) override { app.build_command(dir, "git init -q", "git init"); }
     void set_workdir(const std::string& dir) override { app.panel_set_workdir(dir); }

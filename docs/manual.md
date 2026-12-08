@@ -402,6 +402,27 @@ the keyboard; the rest close (they are in the last folder's session). A
 file opened on its own (`blit FILE`) leaves the sessions alone.
 `blit.opt.editor.restore = false` turns all of it off.
 
+**Several folders in one session.** "Add a folder beside the project…" (`\`
+f A) puts another folder beside the one open (a firmware repository
+beside the FPGA's and the host tool's, say), as VS Code's multi-root
+workspaces do. The Files tab shows it after the first folder's rows, as
+a top folder of its own with its name in bold; Go to file and Search in
+files take in its files too, named by their path from the first folder
+(`../fpga/rtl/top.sv`). The Git tab is the repository of the file in
+front: the first folder's, or the other's while one of its files is in
+front (a terminal or another tab of no file's leaves it as it was). The
+folders added are kept in the first folder's session and come back with
+it; opening another folder takes them away with the last one's session.
+"Remove a folder added beside the project…" (`\` f D) takes one out, its tabs
+left open. A folder added on another machine is shown in the Files tab,
+but Go to file and Search in files take in only those on the machine the
+first folder is on.
+
+**A folder in a new window.** "Open a folder in a new window…" (`\` f W)
+starts another blit on the folder chosen, with that folder's own
+session, and this window keeps its own. (A tab moved to a window of its
+own is another thing: see below.)
+
 **Unsaved snapshots.** A few seconds after a change, the session is written
 again (on the same thread, only when something in it has changed), and
 with it the text of each tab with changes not saved, a new file's too:
@@ -1494,7 +1515,8 @@ commit's file.
 
 **The Git tab** (Ctrl+Shift+G, or click "Git" at the top of the side panel)
 is for the repository the working directory is in: the folder the Files tab
-shows. Choose another folder there and git follows. (Before the panel has
+shows (with several folders in the session, see Sessions, the one the file
+in front is in). Choose another folder there and git follows. (Before the panel has
 ever been opened, that is the project of the file in front.) A file open
 from outside that repository gets no marks and no blame. From the top:
 

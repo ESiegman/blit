@@ -600,6 +600,16 @@ bool App::panel_script_showing(const std::string& id) const { return side_->open
 // The working directory: the folder the Files tab shows. There is none
 // until the panel has been opened or a folder chosen.
 const std::string* App::panel_root() const { return side_->rooted ? &side_->tree.root() : nullptr; }
+std::vector<std::string> App::panel_extras() const { return side_->tree.extras(); }
+bool App::panel_has_extras() const { return !side_->tree.extras().empty(); }
+std::string App::panel_extras_top(const std::string& path) const { return side_->rooted ? side_->tree.top_of(path) : std::string(); }
+void App::panel_extras_set(const std::vector<std::string>& paths) {
+    Side& s = *side_;
+    if (!s.rooted && !paths.empty()) panel_set_workdir(default_workdir());
+    s.tree.set_extras(paths);
+    s.touch();
+    dirty_ = true;
+}
 
 // The panel open at a tab (a click on the tool strip): the keyboard stays where it is.
 void App::panel_show_tab(u32 tab) {
@@ -2294,7 +2304,8 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
                         }
                     }
                     const u32 fits = cols > c0 + 5 + (marks_w ? marks_w + 1 : 0) ? cols - c0 - 5 - (marks_w ? marks_w + 1 : 0) : 0;
-                    const Ink in = is_open ? ink::kAccentStrong : deco && deco->name ? Ink{deco->name_ink, 0} : dim ? ink::kMuted : ink::kText;
+                    const bool top = s.tree.is_extra(n);  // (another of the session's folders: as the first's heading is)
+                    const Ink in = is_open ? ink::kAccentStrong : top ? ink::kStrong : deco && deco->name ? Ink{deco->name_ink, 0} : dim ? ink::kMuted : ink::kText;
                     name_at(r, c0 + 5, n->name, fits, in);
                     if (static_cast<int>(i) == selected) light_row(box, r, s.focus);
                     else if (!s.chosen.empty() && std::ranges::find(s.chosen, s.tree.path_of(n)) != s.chosen.end()) light_row(box, r, false);

@@ -374,3 +374,33 @@ def test_folds_and_terminals(t):
         run(t, "frame;dump;key:ctrl+`;frame;termwait:$;key:space;text:%s;key:Return;termwait:sub;termlast:$;termdump" % pwd, W),
         "V(>[f.py*] / [Terminal*])0.70 ;; %s|$ %s|work/sub|$ @3,2 4x61" % ("\u2303` back to the file" if t.mac else "Ctrl+` back to the file", pwd),
     )
+
+
+def test_several_folders(t):
+    # "Add a folder beside the project…": another folder beside the first, a
+    # top folder of its own in the Files tab (its own rows under it); its
+    # files in Go to file (by their path from the first: ../other/x.txt) and
+    # in Search in files, opened from there; kept in the first folder's
+    # session and brought back with it; another folder opened in the
+    # window has its own (none). Taken out again by "Remove a folder from
+    # the session…". "Open a folder in a new window…": another blit (a
+    # test run says so instead).
+    setup(t)
+    W, V = t.path("work"), t.path("other")
+    add = "command:Add a folder beside the project…;text:other;key:Return;key:Return;treewait;frame;"
+    got = lines(t, "folder:%s;panel;%s;treedump;key:cmd+P;text:x.txt;findwait;finddump;key:Return;frame;dump;key:cmd+shift+F;text:other;findwait;finddump;key:Escape;quit" % (W, add))
+    t.check("the tree: the first folder's rows, then the other's, its own under it", [l for l in got if l.startswith("tree:")],
+            ["tree: src/@95 long.txt@110 Makefile@126 notes.txt@141 ~/other/@157 ~/other/x.txt@172"])
+    t.check("Go to file: the other folder's file, by its path from the first", [l for l in got if l.startswith("names [x.txt]")], ["names [x.txt] 1 of 1 : >../other/x.txt"])
+    t.check("opened from there", any("x.txt*" in l for l in got if l.startswith(">[") or l.startswith("H(") or "[" in l), True)
+    t.check("Search in files finds it there too", [l for l in got if l.startswith("text [other]")][:1], ["text [other] 1 of 1 : >../other/x.txt:1:1"])
+    t.check("kept in the first folder's session", [l for l in kept_lines(t, W) if l.startswith("root\t")], ["root\t~/other"])
+    got = lines(t, "folder:%s;panel;treewait;frame;treedump;key:cmd+P;text:x.txt;findwait;finddump" % W)
+    t.check("brought back with it", [l for l in got if l.startswith("names [x.txt]")], ["names [x.txt] 1 of 1 : >../other/x.txt"])
+    got = lines(t, "folder:%s;folder:%s;panel;treewait;frame;key:cmd+P;text:x.txt;findwait;finddump" % (W, V))
+    t.check("another folder opened: its own session's, none", [l for l in got if l.startswith("names [x.txt]")], ["names [x.txt] 1 of 1 : >x.txt"])
+    got = lines(t, "folder:%s;panel;treewait;command:Remove a folder added beside the project…;key:Return;frame;key:cmd+P;text:x.txt;findwait;finddump;quit" % W)
+    t.check("taken out: its files no longer found", [l for l in got if l.startswith("names [x.txt]")], ["names [x.txt] 0 of 0 :"])
+    t.check("and no longer kept", [l for l in kept_lines(t, W) if l.startswith("root\t")], [])
+    got = lines(t, "folder:%s;command:Open a folder in a new window…;text:other;key:Return;key:Return;frame;quit" % W)
+    t.check("a folder in a new window: another blit on it", [l for l in got if "new window" in l], ["blit: opens ~/other in a new window"])

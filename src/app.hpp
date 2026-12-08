@@ -3459,6 +3459,16 @@ private:
     void panel_show_git();
     void panel_show_problems();
     const std::string* panel_root() const;  // the working directory, once there is one; else null
+    // The session's other folders, beside the first (appprojects.cpp): the
+    // Files tab's other top folders, in Go to file and Search in files too.
+    std::vector<std::string> panel_extras() const;
+    bool panel_has_extras() const;
+    void panel_extras_set(const std::vector<std::string>& paths);
+    std::string panel_extras_top(const std::string& path) const;  // the top folder a path is in (the first's, or another's), or ""
+    std::string session_folder_of(const std::string& path) const;
+    void session_folder_add();     // "Add a folder beside the project…"
+    void session_folder_remove();  // "Remove a folder added beside the project…"
+    void session_folder_window();  // "Open a folder in a new window…"
     std::string git_dump();
     void git_command(std::string_view name, const std::string& arg);  // an action by its name ("stage", "push")
     // Diff tabs whose changes can be staged a hunk or a line at a time, in

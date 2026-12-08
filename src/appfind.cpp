@@ -873,7 +873,7 @@ void App::Find::preview_ask(App& a) {
         if (f.sel < f.near.size() && f.near[f.sel].heading.empty() && f.near[f.sel].kind == Near::kFile) path = f.near[f.sel].full;
     } else if ((f.mode == kFindNames || f.mode == kFindText) && f.shown && f.shown->index && f.sel < f.shown->hits.size()) {
         const FindHit& hit = f.shown->hits[f.sel];
-        path = f.shown->index->root + "/" + std::string(f.shown->index->path(hit.file));
+        path = index_path(*f.shown->index, f.shown->index->path(hit.file));
         if (f.mode == kFindText) line = hit.line;
         else if (f.go_line) line = static_cast<i64>(f.go_line) - 1;
     }
@@ -1316,7 +1316,7 @@ void App::Find::files_replace(App& a) {
     std::vector<u64> clean, dirty;  // (the open files changed: saved after, unless they had changes of their own)
     for (const u32 i : files) {
         const std::string rel(r->index->path(i));
-        const std::string full = r->index->root + "/" + rel;
+        const std::string full = index_path(*r->index, rel);
         Pane* where = nullptr;
         size_t at = 0;
         u64 n = 0;
@@ -1371,7 +1371,7 @@ bool App::find_results(std::vector<ResultHit>* out, std::string* what, ResultRep
     }
     for (const FindHit& h : r->hits) {
         ResultHit x;
-        x.path = r->index->root + "/" + std::string(r->index->path(h.file));
+        x.path = index_path(*r->index, r->index->path(h.file));
         if (!is_remote(x.path)) x.path = full_path(x.path);
         x.line = h.line, x.col = h.col;
         x.text = h.text;
@@ -1618,7 +1618,8 @@ void App::find_open(int mode, const std::string& typed) {
         o.ignore = cfg_.search_ignore;
         o.hidden = cfg_.search_hidden;
         o.gitignore = cfg_.search_gitignore;
-        const bool other = f.root != workdir || o.ignore != f.walked_opt.ignore || o.hidden != f.walked_opt.hidden || o.gitignore != f.walked_opt.gitignore;
+        if (!is_remote(workdir)) o.also = panel_extras();  // (the session's other folders, on this machine)
+        const bool other = f.root != workdir || o.ignore != f.walked_opt.ignore || o.hidden != f.walked_opt.hidden || o.gitignore != f.walked_opt.gitignore || o.also != f.walked_opt.also;
         const u64 now = SDL_GetTicksNS();
         const bool unread = f.shown && f.shown->index && !f.shown->index->error.empty();  // (another machine's that could not be listed: asked again)
         const bool walk = other || f.stale || unread || !f.walked_ns || now - f.walked_ns > kWalkAgainNs;
@@ -1797,7 +1798,7 @@ void App::Find::build_all(App& a) {
                 const std::string_view rel = f.shown->index->path(f.shown->hits[i].file);
                 if (!current && fuzzy_path_score(terms, rel) < 0) continue;  // (an earlier search's, until this one's come: those that still match)
                 Near e;
-                e.full = f.shown->index->root + "/" + std::string(rel);
+                e.full = index_path(*f.shown->index, rel);
                 const size_t slash = rel.rfind('/');
                 e.name = std::string(slash == std::string_view::npos ? rel : rel.substr(slash + 1));
                 if (slash != std::string_view::npos) e.folder = std::string(rel.substr(0, slash));
@@ -2663,7 +2664,7 @@ void App::find_accept() {
         } else {
             if (!find_current(400) || f.sel >= f.shown->hits.size()) return;
             const FindHit& hit = f.shown->hits[f.sel];
-            path = f.shown->index->root + "/" + std::string(f.shown->index->path(hit.file));
+            path = index_path(*f.shown->index, f.shown->index->path(hit.file));
             if (f.mode == kFindText) {  // the line found, and F4 goes on from it
                 line = hit.line;
                 col = hit.col;
@@ -2833,7 +2834,7 @@ void App::find_step(int by) {
     const i64 at = f.last_at < 0 ? (by < 0 ? n - 1 : 0) : ((f.last_at + by) % n + n) % n;
     f.last_at = at;
     const FindHit& hit = r->hits[static_cast<size_t>(at)];
-    const std::string path = r->index->root + "/" + std::string(r->index->path(hit.file));
+    const std::string path = index_path(*r->index, r->index->path(hit.file));
     remember_place();  // (Ctrl-O comes back from it)
     if (!open_path(path.c_str())) return;
     Find::go(*this, hit.line, hit.col);
@@ -3990,7 +3991,7 @@ void App::qf_from_search() {
     items.reserve(f.last->hits.size());
     for (const FindHit& h : f.last->hits) {
         ResultHit x;
-        x.path = f.last->index->root + "/" + std::string(f.last->index->path(h.file));
+        x.path = index_path(*f.last->index, f.last->index->path(h.file));
         if (!is_remote(x.path)) x.path = full_path(x.path);
         x.line = h.line, x.col = h.col;
         x.text = h.text;

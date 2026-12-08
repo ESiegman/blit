@@ -30,7 +30,11 @@ struct FinderOptions {
     bool hidden = true;              // show files and folders whose names start with a dot
     u32 max_files = 500000;          // a folder with more is listed this far
     u64 max_file_bytes = 8u << 20;   // a search for text passes over larger files
+    // The session's other folders (on this machine, as the first is): their
+    // files listed after the first's, by paths from it ("../fpga/top.sv").
+    std::vector<std::string> also;
 };
+
 
 // The files under a folder: their paths from it, one after another.
 struct FileIndex {
@@ -43,6 +47,12 @@ struct FileIndex {
     size_t size() const { return offs.empty() ? 0 : offs.size() - 1; }
     std::string_view path(size_t i) const { return std::string_view(names).substr(offs[i], offs[i + 1] - offs[i]); }
 };
+
+// A path of the list made whole: its folder's, with the "../" a folder of
+// `also` is reached by taken off the folder.
+std::string index_path(const FileIndex& ix, std::string_view rel);
+// The path from `from` to `to` (both whole, on this machine): "../b/c".
+std::string relative_to(const std::string& from, const std::string& to);
 
 struct FindHit {
     u32 file = 0;           // which file of the index
