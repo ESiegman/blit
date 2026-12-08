@@ -275,6 +275,7 @@ void Kernel::Link::heard(std::string_view line) {
         e.kind = Event::kDone;
         e.count = v["count"].integer(-1);
         e.flag = v["ok"].boolean();
+        e.text = std::string(line);  // (what it read and wrote: its "stmts" and "changed")
     } else {
         return;
     }
@@ -1255,6 +1256,187 @@ def run_ipython(code):
     return result.error_before_exec is None and result.error_in_exec is None
 
 
+# ------------------------------------------------------------ what a cell reads and writes
+
+# Each top-level statement's names, as its text says: those it reads that
+# it did not bind first, those it binds, and those it changes in place (an
+# augmented assignment, an item or attribute set, a method that changes
+# its object, inplace=True). For stale cells and for gathering the code
+# behind a result: by name, so approximate (what a function call changes
+# out of sight is not seen).
+MUTATORS = {"append", "extend", "insert", "pop", "remove", "clear", "update", "sort", "reverse", "add", "discard",
+            "setdefault", "popitem", "fill", "resize", "put", "itemset", "sort_values", "set_index", "reset_index"}
+
+
+class Names(ast.NodeVisitor):
+    def __init__(self):
+        self.reads, self.defs, self.mods, self.bound, self.local = [], [], [], set(), []
+
+    def read(self, n):
+        if n not in self.bound and not any(n in s for s in self.local) and n not in self.reads:
+            self.reads.append(n)
+
+    def bind(self, n):
+        if self.local:
+            self.local[-1].add(n)
+            return
+        self.bound.add(n)
+        if n not in self.defs:
+            self.defs.append(n)
+
+    def mod(self, n):
+        if self.local and any(n in s for s in self.local):
+            return
+        self.read(n)
+        if n not in self.mods:
+            self.mods.append(n)
+
+    def visit_Name(self, node):
+        if isinstance(node.ctx, ast.Load):
+            self.read(node.id)
+        else:
+            self.bind(node.id)
+
+    def base(self, node):
+        while isinstance(node, (ast.Attribute, ast.Subscript)):
+            node = node.value
+        return node.id if isinstance(node, ast.Name) else None
+
+    def target(self, t):  # (an assignment's target: a name bound, an item or attribute set)
+        if isinstance(t, (ast.Attribute, ast.Subscript)):
+            b = self.base(t)
+            self.visit(t.value)
+            if isinstance(t, ast.Subscript):
+                self.visit(t.slice)
+            if b:
+                self.mod(b)
+        elif isinstance(t, (ast.Tuple, ast.List)):
+            for e in t.elts:
+                self.target(e)
+        elif isinstance(t, ast.Starred):
+            self.target(t.value)
+        else:
+            self.visit(t)
+
+    def visit_Assign(self, node):
+        self.visit(node.value)
+        for t in node.targets:
+            self.target(t)
+
+    def visit_AnnAssign(self, node):
+        if node.value is not None:
+            self.visit(node.value)
+        self.target(node.target)
+
+    def visit_AugAssign(self, node):
+        self.visit(node.value)
+        if isinstance(node.target, ast.Name):
+            self.mod(node.target.id)
+        else:
+            self.target(node.target)
+
+    def visit_For(self, node):
+        self.visit(node.iter)
+        self.target(node.target)
+        for n in node.body + node.orelse:
+            self.visit(n)
+
+    visit_AsyncFor = visit_For
+
+    def visit_Call(self, node):
+        f = node.func
+        if isinstance(f, ast.Attribute) and (f.attr in MUTATORS or any(k.arg == "inplace" and isinstance(k.value, ast.Constant) and k.value.value is True for k in node.keywords)):
+            b = self.base(f.value)
+            if b:
+                self.mod(b)
+        self.generic_visit(node)
+
+    def visit_Import(self, node):
+        for a in node.names:
+            self.bind(a.asname or a.name.split(".")[0])
+
+    def visit_ImportFrom(self, node):
+        for a in node.names:
+            if a.name != "*":
+                self.bind(a.asname or a.name)
+
+    def scope(self, node, args, body):  # (a function's or lambda's: its arguments and what it binds its own)
+        self.local.append(set(a.arg for a in args.posonlyargs + args.args + args.kwonlyargs) | {a.arg for a in (args.vararg, args.kwarg) if a})
+        for n in body:
+            self.visit(n)
+        self.local.pop()
+
+    def visit_FunctionDef(self, node):
+        for d in node.decorator_list + node.args.defaults + [d for d in node.args.kw_defaults if d is not None]:
+            self.visit(d)
+        self.scope(node, node.args, node.body)
+        self.bind(node.name)
+
+    visit_AsyncFunctionDef = visit_FunctionDef
+
+    def visit_Lambda(self, node):
+        self.scope(node, node.args, [node.body])
+
+    def visit_ClassDef(self, node):
+        for d in node.decorator_list + node.bases + [k.value for k in node.keywords]:
+            self.visit(d)
+        self.local.append(set())
+        for n in node.body:
+            self.visit(n)
+        self.local.pop()
+        self.bind(node.name)
+
+    def comprehension(self, node, parts):
+        self.visit(node.generators[0].iter)  # (the first in the scope around it)
+        self.local.append(set())
+        for i, g in enumerate(node.generators):
+            if i:
+                self.visit(g.iter)
+            self.visit(g.target)
+            for c in g.ifs:
+                self.visit(c)
+        for p in parts:
+            self.visit(p)
+        self.local.pop()
+
+    def visit_ListComp(self, node):
+        self.comprehension(node, [node.elt])
+
+    visit_SetComp = visit_GeneratorExp = visit_ListComp
+
+    def visit_DictComp(self, node):
+        self.comprehension(node, [node.key, node.value])
+
+    def visit_Global(self, node):
+        pass
+
+
+def deps_of(code, ns):
+    try:
+        tree = ast.parse(code)
+    except SyntaxError:
+        try:
+            tree = ast.parse(shell.transform_cell(code)) if shell is not None else None
+        except Exception:
+            tree = None
+    if tree is None:
+        return []
+    known = set(ns)
+    stmts = []
+    for node in tree.body:
+        v = Names()
+        v.visit(node)
+        # (Python's own names are no cell's: unless a cell has bound one.)
+        reads = [n for n in v.reads if n in known or not hasattr(builtins, n)]
+        stmts.append([node.lineno, getattr(node, "end_lineno", node.lineno) or node.lineno, reads, v.defs, v.mods])
+    return stmts
+
+
+def ids_of(ns):
+    hidden = {"In", "Out", "get_ipython", "exit", "quit", "display"}
+    return {k: id(v) for k, v in list(ns.items()) if not k.startswith("_") and k not in hidden}
+
+
 # ------------------------------------------------------------ blit
 
 import queue
@@ -1735,6 +1917,12 @@ while True:
         os.environ["COLUMNS"] = str(msg["columns"])
     ok = False
     busy.set()
+    ns = shell.user_ns if shell is not None else namespace
+    try:
+        stmts = deps_of(msg.get("code", ""), ns)
+    except Exception:
+        stmts = []
+    before = ids_of(ns)
     try:
         running = True
         if msg.get("reload"):
@@ -1753,7 +1941,10 @@ while True:
     except Exception:
         pass
     flush_streams()
-    send({"type": "done", "id": cell, "ok": ok, "count": count})
+    # (What it bound or changed that its text did not say: exec, a star import, a magic.)
+    after = ids_of(ns)
+    changed = sorted(k for k in set(before) | set(after) if before.get(k) != after.get(k))
+    send({"type": "done", "id": cell, "ok": ok, "count": count, "stmts": stmts, "changed": changed})
 )PY";
 // clang-format on
 

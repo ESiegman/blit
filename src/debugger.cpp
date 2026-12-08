@@ -548,6 +548,7 @@ struct DebugSession {
     // named ("gdb", "lldb-dap", "debugpy"): the Debug tab says which.
     std::string from, adapter, used;
     bool rr = false;     // and what it debugs is rr's replay (it steps back)
+    std::string qemu_replay;  // (a QEMU recording's folder being replayed: its ELF, its log and snapshot)
     bool core = false;   // or a core file: nothing to run or step, its stack and values only
     bool rocm = false;   // and ROCm's rocgdb: the GPU's waves are threads, named by `info threads`
     u64 pause_ns = 0;    // when a pause was asked for, until it stops (0: none waited for): one that does not come is asked about
@@ -3851,8 +3852,36 @@ bool Debugger::debug_board_plan(bool attach, BuildTask* c, std::string* elf, Boa
         if (remote) s_->live_why = "Live watch on another machine's board is not had yet";
         else board_live(&streams, board_preset(b), loopback_free_port, &s_->live_why);
     }
+    // (A QEMU recording replayed: the ELF it ran, and QEMU in replay mode, which steps back.)
+    if (!s_->qemu_replay.empty() && !remote) {
+        const std::string& r = s_->qemu_replay;
+        *elf = r + "/firmware.elf";
+        streams.qemu_words += " -icount " + sh_word("shift=auto,rr=replay,rrfile=" + r + "/rec.bin,rrsnapshot=init") + " -drive " + sh_word("file=" + r + "/snap.qcow2,if=none,id=rr") + " -net none";
+    }
     *plan = board_debug(b, remote ? there : *elf, attach, load, &streams);  // (as its machine has it)
     return true;
+}
+
+// "Replay a QEMU recording…": the run configuration's board, its QEMU
+// started in replay mode on the recording (its log, its snapshot, the ELF
+// it ran), gdb attached; gdb's reverse commands step back, as in rr's.
+void Debugger::debug_qemu_replay(const std::string& dir) {
+    State& u = *s_;
+    if (host_.build_root().empty()) return host_.notify("Open a folder first");
+    BuildTask c;
+    std::string elf;
+    BoardDebug plan;
+    u.qemu_replay = dir;
+    const bool found = debug_board_plan(false, &c, &elf, &plan);
+    u.qemu_replay.clear();
+    if (!found) return host_.notify("No run configuration has a board");
+    if (plan.preset != "qemu") return host_.notify("A QEMU recording replays through a board whose debug preset is qemu");
+    if (!plan.why.empty()) return host_.notify(plan.why, 1);
+    debug_board_begin(c, plan, elf, false);
+    if (u.state == State::kIdle) return;
+    u.rr = true;  // (it steps back)
+    u.name = c.name + " (QEMU replay)";
+    u.again = [this, dir] { debug_qemu_replay(dir); };
 }
 
 // (The tests: what F5, or attaching, would start for the board.)

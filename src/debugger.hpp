@@ -297,6 +297,7 @@ public:
     void debug_rr_record();  // "Record the program with rr" (Linux): in a terminal tab, into blit's cache
     void debug_rr_pick();    // "Replay an rr recording…": the cache's, the newest first
     void debug_rr_replay(const std::string& trace);
+    void debug_qemu_replay(const std::string& dir);  // (a recording "Record the firmware under QEMU" made: its folder)
     void debug_reverse(const std::string& how);  // a replay's step back: "next", "step", "finish", "continue"
     // Questions asked of a recording (an rr replay, or gdb's own record from
     // a stop): where a value came from (its last write, and what that line

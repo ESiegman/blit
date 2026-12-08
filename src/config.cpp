@@ -513,6 +513,10 @@ struct Parser {
             if (!as_bool(v, out)) warn(std::string(key) + " should be true or false");
             return;
         }
+        if (key == "build.provenance") {
+            if (!as_bool(v, &c.provenance)) warn(std::string(key) + " should be true or false");
+            return;
+        }
         if (key == "build.notify") {
             if (!as_bool(v, &c.build_notify)) warn("build.notify should be true or false");
             return;
@@ -740,6 +744,10 @@ struct Parser {
             if (!as_bool(v, &c.matlab_session)) warn(std::string(key) + " should be true or false");
             return;
         }
+        if (key == "notebook.reactive") {
+            if (!as_bool(v, &c.notebook_reactive)) warn(std::string(key) + " should be true or false");
+            return;
+        }
         if (key == "python.autoreload") {
             if (!as_bool(v, &c.python_autoreload)) warn(std::string(key) + " should be true or false");
             return;
@@ -791,6 +799,10 @@ struct Parser {
             return;
         }
         if (key == "test.max_runs") return number(key, v, 2, 100000, &c.test_repeat);
+        if (key == "test.hypothesis_stats") {
+            if (!as_bool(v, &c.test_hypothesis)) warn(std::string(key) + " should be true or false");
+            return;
+        }
         if (key == "python.pytest_args") return text(key, v, &c.python_pytest_args);
         if (key == "python.strip_outputs") {
             if (!as_bool(v, &c.python_strip_outputs)) warn(std::string(key) + " should be true or false");
@@ -1367,6 +1379,7 @@ const Getter kGetters[] = {
     BLIT_GET("git.change_coupling", flag(c.change_coupling)),
     BLIT_GET("git.blame_ignore_revs", flag(c.git_blame_ignore_revs)),
     BLIT_GET("build.notify", flag(c.build_notify)),
+    BLIT_GET("build.provenance", flag(c.provenance)),
     BLIT_GET("terminal.shell_integration", flag(c.term_integration)),
     BLIT_GET("terminal.notify", flag(c.term_notify)),
     BLIT_GET("terminal.paste_confirm", flag(c.term_paste_confirm)),
@@ -1384,6 +1397,7 @@ const Getter kGetters[] = {
     BLIT_GET("debug.inline_values", flag(c.debug_inline_values)),
     BLIT_GET("debug.debuginfod", flag(c.debug_debuginfod)),
     BLIT_GET("test.max_runs", num(c.test_repeat)),
+    BLIT_GET("test.hypothesis_stats", flag(c.test_hypothesis)),
     BLIT_GET("python.pytest_args", str(c.python_pytest_args)),
     BLIT_GET("python.strip_outputs", flag(c.python_strip_outputs)),
     BLIT_GET("wave.source_values", flag(c.wave_source_values)),
@@ -1396,6 +1410,7 @@ const Getter kGetters[] = {
     BLIT_GET("docs.packs", str(c.docs_packs)),
     BLIT_GET("python.plots", flag(c.python_plots)),
     BLIT_GET("python.autoreload", flag(c.python_autoreload)),
+    BLIT_GET("notebook.reactive", flag(c.notebook_reactive)),
     BLIT_GET("matlab.session", flag(c.matlab_session)),
     BLIT_GET("matlab.release", str(c.matlab_release)),
     BLIT_GET("python.activate", flag(c.python_activate)),

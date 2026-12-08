@@ -5914,6 +5914,24 @@ listens for; on macOS through blit.app's notification centre). A profile
 recording that ends behind another window says so too, once it has run for
 `notify.job_seconds` (10; 0 turns these off).
 
+**Where a file came from.** Each run of a task or a script from blit, in
+a folder on this machine, is kept if it wrote any of the project's files.
+Those are the files changed while it ran, leaving out build folders and
+dot folders. Each run is kept with its command, the git commit (and
+whether the tree had changes not committed), and the variants its scripts
+had active. It also keeps a hash of each file it read and each file it
+wrote. What it read is the scripts it ran, the files its command names,
+and the files named in quotes in those scripts' text. The last thousand
+runs are kept in the project's state folder. "Where did this file come
+from?" (`\` n W), on a figure, a CSV or any other file, opens a report.
+It names the run that last wrote the file, and says whether the file is
+still as that run left it. It lists what that run read, and whether each
+file is the same now or has changed. Against the run before that wrote
+the file, it shows what differs: the command, the commit, the variants,
+each input's hash, and the file's own. When only the file differs, what
+it depends on is something blit does not see. `blit.opt.build.provenance
+= false` keeps no runs.
+
 What the build prints is read for problems as it comes, on the terminal's
 own reading thread (nothing per frame): GCC's and Clang's
 `path:line:col: error: message` (and `warning`, `fatal error`; Clang's
@@ -7737,6 +7755,23 @@ or Renode's platform (a `.repl`), else the chip; `script`, Renode's
 configuration's own `debug.arguments` and `debug.after`, where it has
 them, are laid over the preset's and run after its commands.
 
+**Time travel under QEMU.** *Record the firmware under QEMU* (`\dRq`)
+runs the run configuration's board (its debug preset `qemu`) in QEMU's
+record mode in a terminal tab: the guest runs deterministically
+(`-icount shift=auto,rr=record`), its inputs logged to a file and its
+first state kept as a snapshot in a small qcow2 of its own, until the
+run is stopped (*Stop the build*) once the bug has happened. The ELF it
+ran is kept beside the log, in blit's cache (`qemu-rr/`), so a rebuild
+does not spoil the recording. *Replay a QEMU recording…* (`\dRQ`, the
+newest, or chosen where there are several) debugs it again with QEMU in
+replay mode: the run goes as it went, and Step back, Step back into,
+Step back out and Continue backwards work as for rr, QEMU going back to
+the snapshot and replaying forward to the step before. A HardFault
+caught in a recording can be stepped back to the store that caused it.
+QEMU models few of an STM32's peripherals, so this suits logic more
+than drivers; ESP32 and RP2040 are not in upstream QEMU. It needs
+`qemu-img` beside QEMU.
+
 **Chained sessions.** A run configuration's `debug.chain` names other
 run configurations, in order, whose sessions start after its own: a
 second core, the network core of an nRF53, a bootloader and its
@@ -8993,6 +9028,62 @@ another tool) as a run's is: an lcov tracefile, Cobertura's XML
 JSON or its text (`.gcov`), or coverage.py's JSON, here or on another
 machine, the project's own files of it.
 
+**Locate the fault.** "Locate the fault (each test alone, with coverage)"
+(`\` r L) runs each test that coverage can be read for, one at a time:
+CTest's, pytest's, and a test program's own. It reads what each one ran.
+Each line then gets an Ochiai score, *ef* / √(*F* × (*ef* + *ep*)). Here
+*ef* and *ep* are the failing and passing tests that ran the line, and *F*
+is all the failing ones. A line that only the failing tests ran scores
+1.00. A line that every test ran scores less. The line numbers show the
+result as a heat: red for the most suspect lines, amber and blue for less.
+A "Most suspect lines" tab lists the top ten, each with its score and how
+many failing and passing tests ran it, and the Tests tab lists the files
+they are in. It says how many tests it used. More than 200 are not run:
+those that failed last come first, and it says how many it left out. The
+build needs coverage, as for "Run the tests with coverage". A fault that
+one test alone shows, as when every test runs the same lines, gets no
+clear answer. More tests, each covering less, give a sharper one.
+
+**The lines only one test runs.** "Show the lines only this test runs…"
+(`\` r o) takes the test at the cursor (or the one chosen in the Tests
+tab). It asks what to compare that test with: another test, or all the
+others. Each test runs alone with coverage. The lines the first test ran
+and the others did not are numbered in the accent colour and listed in a
+tab. Those lines are its feature's own code, a place to start reading
+when changing what it tests.
+
+**Property-based tests.** A pytest run from the Tests tab sets
+`HYPOTHESIS_EXPERIMENTAL_OBSERVABILITY`, so Hypothesis writes each test
+case it tries to `.hypothesis/observed/` in the project. Afterwards blit
+reads the cases from that run. Beside each property in the Tests tab, it
+shows how many cases ran, how many differed, and how many gave up (an
+`assume()` or a filter turned them away). "Show the property-based tests'
+statistics" (`\` r h) opens a report. It lists each property's cases by
+phase, and its `event()`s as a histogram with each one's share of the
+cases. It also lists each `target()`'s highest value, and how often each
+`assume()` held. It warns when more than a tenth of the cases gave up, or
+when fewer than nine in ten differ, since a strategy like that tests less
+than it seems to. `blit.opt.test.hypothesis_stats = false` leaves
+observability off. On another machine, the run's time is this machine's
+clock, so a clock far off there can miss cases.
+
+**Reduce a failure.** "Reduce this failure…" (`\` r z) makes the file in
+front as small as it can be while a command still fails the same way. It
+first asks for the command, filled in from the failed test: its pytest
+node, or its CTest test after a build. It then asks for text the output
+must have, filled in from the test's message (with none, any failure
+counts). blit writes an interestingness script from the two. A candidate
+counts if the command exits with an error and its output has the text.
+The reduction runs in a terminal. A C or C++ file uses C-Vise and a
+SystemVerilog file uses sv-bugpoint, where they are installed. Anything
+else, or where they are not installed, uses delta debugging over the
+file's lines (ddmin). Each candidate is written over the file and tried.
+The file is put back as it was however the run ends, even when it is
+stopped. What is left is written beside it as FILE.reduced and shown
+against the original in a "Reduced" tab. When the file as it is doesn't
+fail that way, it says so and reduces nothing. It works on this machine's
+files only.
+
 A CTest test that is a GoogleTest, Catch2 or doctest program (registered
 whole, with `add_test`) is listed as its own tests, as the program lists
 them (`--gtest_list_tests`, `--list-tests`, `--list-test-cases`); each
@@ -9757,6 +9848,64 @@ notebook's folder that have changed since they were imported (as
 IPython's `%autoreload 2`), so a change to a helper module is in the next
 cell run without restarting. `blit.opt.python.autoreload = false` leaves
 modules as they were first imported.
+
+**Stale cells.** As each cell runs, the kernel reads the names it uses
+and sets from its text, statement by statement. An augmented assignment,
+an item or attribute set, a method such as `append` or `update`, and
+`inplace=True` count as changing a name in place. Names that changed by
+other means, such as `exec` or a star import, are compared before and
+after the cell. A cell that read a name another cell has set since it
+ran is *stale*. Its first line says so in amber, for example "⟳ stale: x
+changed since it ran". "Run the stale cells" (`\` n x) runs those cells,
+then the cells after them that read what they set, in order.
+`blit.opt.notebook.reactive = true` does that by itself: after a cell
+runs, the stale cells below it run. All of this is by name, so it is
+approximate. A function that changes an object it was passed is not
+seen. A restart forgets what the cells read and set.
+
+**Gather the code for a result.** "Gather the code for this output"
+(`\` n g) starts from the cell at the cursor's last run. It goes back
+through the runs before it and keeps only the statements that set or
+changed what the cell read, and what those read in turn. It writes them
+in the order they ran to a new script beside the notebook
+(`NAME-gathered.py`, with `# %%` cells), which it opens. A cell that
+changed a needed name without its text saying so is kept whole.
+
+**Projection boxes.** "Show the values beside the function (projection
+boxes)" (`\` n p) runs the Python function the cursor is in on an
+example call. Each line then shows the values it set, one column for
+each pass through it (`x=1 │ x=2 │ x=3`). The `def` line shows the
+arguments, and the `return` line shows what the function returned (↦).
+Arrays show their dtype, shape and range, not their contents. An error
+is shown in red on the line that raised it. The function runs again each
+time typing pauses, on the text as it is then. The example is a
+`# example: total([1, 2, 3])` comment in the function or just above it.
+Without one, blit asks for one and keeps it in `.blit/examples.json`.
+The run imports the module's own code first, but not its `if __name__ ==
+"__main__":` part. It runs with the project's Python and stops after
+five seconds. It only runs on the function it is turned on for, since
+code with side effects (writing files, a GPU) runs each time. The same
+command turns it off. It works on files on this machine.
+
+**Code variants.** "Wrap the lines in variants" (`\` n u) turns the
+lines chosen in a Python or MATLAB script into a block of two variants.
+The second is a commented copy to change:
+
+```python
+# @variant fast
+y = fast(x)
+# @variant slow
+# y = slow(x)
+# @end
+```
+
+"Switch the variant…" (`\` n U), in a block, lists its variants with
+the active one marked. The chosen one is commented in and the others
+out, with indentation kept. Rename one on its `@variant` line, or add one
+with another `@variant` line. A notebook cell's output line names the
+variants it ran with ("→ 42 · variant fast"). Benchmark results a task
+keeps note them in their `.meta` file. Each kept run notes them too
+([where a file came from](#building)).
 
 "Interrupt the kernel" stops the cell running (Ctrl+C in it:
 `KeyboardInterrupt`). "Restart the kernel" ends it, with what it was

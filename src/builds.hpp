@@ -113,6 +113,8 @@ public:
         // A task's run that went well: benchmark results it wrote (to a file
         // its command names, else as its output) kept beside the project.
         virtual void bench_ended(u64 doc, const std::string& dir, const std::string& cmd, const std::string& name, i64 started_at) = 0;
+        // Any run that ended, not stopped: kept with what it read and wrote (appprov.cpp).
+        virtual void run_ended(const std::string&, const std::string&, const std::string&, int, i64) {}
         virtual void test_ended(u64 doc) = 0;
         virtual void test_output(const std::string& task, const std::string& key, const std::vector<BuildScan::TestResult>& results) = 0;
         virtual bool ran_there(const std::string& dir) = 0;  // (on another machine: what it wrote looked for there, and git with it)

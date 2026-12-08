@@ -55,7 +55,9 @@ inline u32 count_nl(const char* s, size_t n) {
     return total;
 }
 
-// Index of the k-th (0-based) '\n' in [s, s+n). The caller guarantees it exists.
+// Index of the k-th (0-based) '\n' in [s, s+n), which the caller counted
+// there. (Not there, n - 1: a file mapped that another program rewrites
+// where it is changes under the counts until it is read again.)
 inline u32 find_nth_nl(const char* s, size_t n, u32 k) {
     const u8* p = reinterpret_cast<const u8*>(s);
     size_t i = 0;
@@ -68,12 +70,13 @@ inline u32 find_nth_nl(const char* s, size_t n, u32 k) {
         if (k < cnt) break;
         k -= cnt;
     }
-    for (;; ++i) {
+    for (; i < n; ++i) {
         if (p[i] == '\n') {
             if (k == 0) return static_cast<u32>(i);
             --k;
         }
     }
+    return static_cast<u32>(n ? n - 1 : 0);
 }
 
 // Length of the leading run of printable ASCII (0x20..0x7E) in [p, p+n).

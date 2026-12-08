@@ -747,6 +747,12 @@ void App::commands_create() {
     own("Write the hidden messages for Vivado (set_msg_config)", {}, [this] { fpga_rules_tcl(); });
     own("Compare benchmark results\xE2\x80\xA6", {}, [this] { bench_compare_pick(); });
     in_cells("Run all the cells", {}, [this] { nb_run_all(); });
+    own("Run the stale cells", {}, [this] { nb_run_stale(); });
+    own("Gather the code for this output", {}, [this] { nb_gather(); });
+    own("Show the values beside the function (projection boxes)", {}, [this] { proj_toggle(); });
+    own("Wrap the lines in variants", {}, [this] { variant_wrap_lines(); });
+    own("Switch the variant\xE2\x80\xA6", {}, [this] { variant_switch_pick(); });
+    own("Where did this file come from?", {}, [this] { prov_where(); });
     // A script's "# %%" cells (a notebook's, or any Python file's), as Jupyter's cell commands.
     in_cells("Run the cell and stay", {}, [this] { nb_cell(CellOp::kRunStay); });
     in_cells("Run the cell and insert one below", {}, [this] { nb_cell(CellOp::kRunInsert); });
@@ -816,6 +822,8 @@ void App::commands_create() {
     own("Debug a core file\xE2\x80\xA6", {}, [this] { debug_core_pick(); });
     own("Record the program with rr", {}, [this] { debug_rr_record(); });
     own("Replay an rr recording\xE2\x80\xA6", {}, [this] { debug_rr_pick(); });
+    own("Record the firmware under QEMU", {}, [this] { qemu_record(); });
+    own("Replay a QEMU recording\xE2\x80\xA6", {}, [this] { qemu_replay_pick(); });
     // (The forward keys with Shift, or Ctrl and Shift where Shift is taken already.)
     own("Step back (rr)", {key(SDLK_F10, kS)}, [this] { debug_reverse("next"); });
     own("Step back into (rr)", {key(SDLK_F7, kS)}, [this] { debug_reverse("step"); });
@@ -897,6 +905,10 @@ void App::commands_create() {
     own("Run the failed tests again", {}, [this] { test_run_failed(); });
     own("Run the tests with coverage", {}, [this] { test_run({}, true); });
     own("Show or hide coverage", {}, [this] { test_coverage_toggle(); });
+    own("Locate the fault (each test alone, with coverage)", {}, [this] { test_locate_fault(); });
+    own("Show the lines only this test runs\xE2\x80\xA6", {}, [this] { test_feature_lines(); });
+    own("Show the property-based tests' statistics", {}, [this] { test_hypothesis_show(); });
+    own("Reduce this failure\xE2\x80\xA6", {}, [this] { test_reduce(); });
     own("Load coverage from a file\xE2\x80\xA6", {}, [this] { coverage_pick(); });
     own("Run the test at the cursor", {}, [this] { test_run_here(); });
     own("Run the test until it fails", {}, [this] { test_until_fails(); });
