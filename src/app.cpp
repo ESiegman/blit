@@ -1323,6 +1323,8 @@ void App::request_quit() {
 // that changes nothing compares a flag and two strings.
 void App::update_title() {
     if (!win_) return;
+    // (The first window's own file in front, when the keyboard is in another window's split.)
+    WindowScope first(*this, pane_ && pane_->win != 0 ? 0 : -1);
     const std::string& shown = pane_->doc->title.empty() ? pane_->doc->ed.path : pane_->doc->title;
     const std::string* root = panel_root();
     if (pane_->doc->ed.modified() == title_modified_ && shown == title_path_ && (root ? *root : std::string_view()) == title_root_) return;

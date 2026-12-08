@@ -19,7 +19,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       cmake ninja-build pkg-config ccache git ca-certificates curl file xxd make procps less bsdextrautils locales tzdata \
       libsdl3-dev libfreetype-dev libfontconfig-dev zlib1g-dev libvulkan-dev mesa-vulkan-drivers vulkan-tools \
       libpng-dev libturbojpeg0-dev libgif-dev libwebp-dev librsvg2-dev libcairo2-dev libpoppler-glib-dev \
-      fonts-dejavu-core \
+      fonts-dejavu-core xvfb \
       python3 python3-venv python3-pip python3-pytest python3-coverage python3-numpy python3-h5py python3-openpyxl \
       python3-tqdm python3-matplotlib python3-debugpy \
       gdb gdb-multiarch gcc-arm-none-eabi libnewlib-arm-none-eabi binutils-arm-none-eabi \
