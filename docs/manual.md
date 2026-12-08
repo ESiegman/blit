@@ -11540,7 +11540,7 @@ may differ from it in a way the stand-in does not show.
 | MATLAB console and runs | MATLAB R2026b on macOS | Dec 2026 | The console's session (`blit_session.m`), errors with their file and line, figures in tabs |
 | MATLAB new project | MATLAB R2026b | Dec 2026 | `buildtool test` finds the template's package |
 | MAT-files | Files MATLAB R2026b wrote | Dec 2026 | string, datetime, duration, categorical and table values (v7 and v7.3) |
-| Measuring cycles | STM32H743 (FK743M5) over ST-LINK | Dec 2026 | blit's count against the chip's own DWT count (26042 against 25997, the 45 being the first line's breakpoint) |
+| Measuring cycles | STM32H743 (FK743M5) over ST-LINK | Dec 2026 | blit's count against the chip's own DWT count (26005 against 25997, measured from a `for` line) |
 | FPGA flash progress | Digilent Basys 3, openFPGALoader | Dec 2026 | A flash's progress and time |
 | ESP-IDF flash progress | ESP32-S3, ESP-IDF 6.1 (`idf.py flash`) | Dec 2026 | Progress, and esptool's fast reflash of only the changed sectors |
 | QEMU boards, gdb, Icarus, Verilator, Yosys | The real programs, in CI on Linux and macOS | Each change | The suites that drive them (they skip where a program is missing) |
