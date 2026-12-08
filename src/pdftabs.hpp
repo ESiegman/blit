@@ -68,6 +68,12 @@ public:
     // How many pages it has (0: not read, or locked); one gone to (from 0), as a jump Ctrl-O comes back from.
     static int pages(const PdfView& v);
     static void go_page(PdfView& v, int page);
+    // A place on a page (from 0; y in points down from its top) shown a
+    // third of the way down the view (SyncTeX's forward search).
+    void go_point(PdfView& v, int page, double y);
+    // The page under the point (px, py) of the window, and where on it, in
+    // points from its top left corner (SyncTeX's inverse search).
+    static bool point_at(const PdfView& v, float px, float py, int* page, double* x, double* y);
     // A page shown (from 0), with what is looked for in it found (and the
     // first found on it or after it chosen); before it is read, once it is.
     void show(PdfView& v, int page, const std::string& find);

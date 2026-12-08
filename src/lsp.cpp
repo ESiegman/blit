@@ -101,6 +101,11 @@ const std::vector<LspServer>& builtin_lsp_servers() {
         // vhdl_ls.toml, else the project's VHDL files as library work
         // (apphdl.cpp, hdl_server_args).
         {"vhdl_ls", {"vhdl_ls"}, {"vhdl"}, {"vhdl_ls.toml", ".git"}, "", "", true, {}, {}, {}},
+        // Documents: texlab for LaTeX and BibTeX (its own build and forward
+        // search left off: blit builds, apptex.cpp), tinymist for Typst.
+        {"texlab", {"texlab"}, {"latex", "bibtex"}, {".latexmkrc", "latexmkrc", ".texlabroot", "texlabroot", "Tectonic.toml", ".git"}, "",
+         R"({"texlab":{"build":{"onSave":false,"forwardSearchAfter":false},"chktex":{"onOpenAndSave":false}}})", true, {}, {}, {}},
+        {"tinymist", {"tinymist", "lsp"}, {"typst"}, {"typst.toml", ".git"}, R"({"exportPdf":"never","formatterMode":"typstyle"})", "", true, {}, {}, {}},
         // Shaders: for GLSL and WGSL their own servers first, then the one for three.
         {"glsl_analyzer", {"glsl_analyzer"}, {"glsl"}, {".git"}, "", "", true, {}, {}, {}},
         {"wgsl-analyzer", {"wgsl-analyzer"}, {"wgsl"}, {".git"}, "", "", true, {}, {}, {}},

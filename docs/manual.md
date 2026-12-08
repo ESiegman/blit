@@ -3750,6 +3750,8 @@ installed.
 | Lua | `lua-language-server` |
 | SystemVerilog, Verilog | `slang-server`; `verible-verilog-ls` (verible) beside |
 | VHDL | `vhdl_ls` (rust_hdl) |
+| LaTeX, BibTeX | `texlab` |
+| Typst | `tinymist` |
 | GLSL | `glsl_analyzer`, `shader-language-server` |
 | WGSL | `wgsl-analyzer`, `shader-language-server` |
 | HLSL | `shader-language-server` |
@@ -10249,6 +10251,35 @@ its own folders, and the SVD file becomes that configuration's
 ```lua
 blit.opt.docs.packs = "https://mirror.example/pack/index.pidx"
 ```
+
+### LaTeX and Typst
+
+`.tex`, `.sty`, `.cls`, `.ltx`, `.dtx` and `.bib` files are LaTeX's (and
+BibTeX's), with `texlab` as their language server; `.typ` files are
+Typst's, with `tinymist`. Neither has colours of its own yet (no
+tree-sitter grammar is built in for them); tinymist's semantic colours
+show where `lsp.semantic_colors` is on.
+
+**Build the document (LaTeX or Typst)** (`Space r d`) saves the file and
+builds the document it is part of in a terminal tab, its problems in the
+Problems (LaTeX's `file:line: message`, Typst's errors and warnings), and
+shows the PDF in a split beside the source (in the other split, if there
+is one), read again each time it changes. The document is the file's
+`% !TEX root = main.tex` (in its first lines, relative to its folder),
+else the file itself where it has a `\documentclass`, else the folder's
+`main.tex` (or first `.tex` that has one); `% !TEX program = xelatex` (or
+`lualatex`) picks the engine. LaTeX is built with `latexmk -pdf -synctex=1
+-interaction=nonstopmode -file-line-error` where latexmk is on the PATH,
+else the engine once; Typst with `typst compile`. Once a document has been
+built, saving any of its files builds it again, for as long as its PDF is
+open (closing the PDF stops that).
+
+With SyncTeX (LaTeX's: TeX Live's `synctex` program, and the
+`.synctex.gz` the build writes), **Show the place in the PDF (SyncTeX)**
+(`Space r P`) shows the cursor's line in the PDF, a third of the way down
+its split, and **Cmd+click** (Ctrl+click elsewhere) on the PDF goes to
+the line of the source it came from. A Typst PDF has no SyncTeX: Typst
+files are built and shown, not jumped between.
 
 ## Tables
 

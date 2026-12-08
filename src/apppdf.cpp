@@ -4,6 +4,7 @@
 // and the looks, the clipboard and the system's opener lent to them (Pdfs,
 // their Host).
 #include <SDL3/SDL.h>
+#include <sys/stat.h>
 
 #include "app.hpp"
 #include "pdftabs.hpp"
@@ -52,8 +53,8 @@ bool App::pdf_open(const std::string& full) {
         recent_add(full, false);
     }
     fresh->pdf = pdfs_->tabs.open(full, fresh->id);
-    const bool reuse = pane_->doc->ed.path.empty() && !pane_->doc->ed.modified() && pane_->doc->ed.buf.size() == 0 && !pane_->doc->read_only;
-    size_t at = pane_->tab + 1;
+    const bool reuse = pane_->doc && pane_->doc->ed.path.empty() && !pane_->doc->ed.modified() && pane_->doc->ed.buf.size() == 0 && !pane_->doc->read_only;
+    size_t at = pane_->docs.empty() ? 0 : pane_->tab + 1;  // (a new split, empty: its first)
     if (reuse) {
         stop_lsp();
         forget_doc(pane_->doc);  // (the empty file it takes the place of: nothing may still point at it)
@@ -70,6 +71,19 @@ bool App::pdf_open(const std::string& full) {
     pick_theme();
     dirty_ = true;
     return true;
+}
+
+// The PDF open at `full` (in any split): a place on a page (from 0; y in
+// points from its top) shown, without the keyboard going to it.
+void App::pdf_go_point(const std::string& full, int page, double y) {
+    if (!pdfs_) return;
+    for (const std::unique_ptr<Pane>& pane : panes_)
+        for (const std::shared_ptr<Doc>& d : pane->docs)
+            if (d->pdf && d->ed.path == full) {
+                pdfs_->tabs.go_point(*d->pdf, page, y);
+                dirty_ = true;
+                return;
+            }
 }
 
 // The PDF tab in front: a page shown (from 0), with words found in it.
@@ -159,13 +173,26 @@ bool App::pdf_pinch(float by) {
     return true;
 }
 
-// A click gives the tab the keyboard, and the tab the click.
+// A click gives the tab the keyboard, and the tab the click. Cmd+click
+// (Ctrl+click elsewhere) on a PDF SyncTeX made: the source there (apptex.cpp).
 bool App::pdf_mouse_down(const SDL_MouseButtonEvent& b) {
     Pane* pane = nullptr;
     const float px = b.x * density_, py = b.y * density_;
     if (!pdf_hit(static_cast<int>(px), static_cast<int>(py), &pane)) return false;
     focus_pane(pane);
     dirty_ = true;
+    if (b.button == SDL_BUTTON_LEFT && (SDL_GetModState() & kPrimaryMod)) {
+        const std::string& pdf = pane->doc->ed.path;
+        const std::string stem = pdf.size() > 4 ? pdf.substr(0, pdf.size() - 4) : pdf;
+        struct stat st;
+        int page = 0;
+        double x = 0, y = 0;
+        if (!is_remote(pdf) && (::stat((stem + ".synctex.gz").c_str(), &st) == 0 || ::stat((stem + ".synctex").c_str(), &st) == 0) &&
+            PdfTabs::point_at(*pane->doc->pdf, px, py, &page, &x, &y)) {
+            tex_inverse(pdf, page, x, y);
+            return true;
+        }
+    }
     pdfs_->tabs.mouse_down(*pane->doc->pdf, b, px, py);
     return true;
 }

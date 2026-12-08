@@ -1136,6 +1136,7 @@ bool App::save() {
         hdl_list_check(path);  // (a Verilog file list: checked again)
         lens_saved();        // (and what refers to what counted again)
         test_saved(path);    // (the tests run again, when that is on)
+        tex_saved(path);     // (a LaTeX or Typst document built again, once it has been)
         history_saved(*pane_->doc);  // (a version kept in its local history)
         undo_keep(*pane_->doc);      // (and its undo history, for when it is opened again)
         if (script_) script_write(true, id);

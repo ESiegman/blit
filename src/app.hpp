@@ -1457,6 +1457,17 @@ private:
     };
     std::map<u64, HexWait> hex_waits_;  // (a binary file's diff tab, by its document: what git show is still to give it)
     void hexdiff_pick(bool bytes);
+    // LaTeX and Typst (apptex.cpp).
+    std::string tex_root_of(const std::string& full, std::string* program);
+    void tex_build();
+    void tex_build_root(const std::string& file);
+    void tex_show_pdf(const std::string& root, bool built);
+    void tex_saved(const std::string& path);
+    void tex_forward();
+    void tex_inverse(const std::string& pdf, int page, double x, double y);
+    void pdf_go_point(const std::string& full, int page, double y);
+    std::map<std::string, bool> tex_building_;  // (roots being built: true, once more when it ends)
+    std::set<std::string> tex_built_;           // (roots built: built again when one of their files is saved)
     // Comparing outside git (appcompare.cpp): folders, and blit as git's difftool and mergetool.
     void folder_compare_ask();
     u64 folder_compare(const std::string& a, const std::string& b);

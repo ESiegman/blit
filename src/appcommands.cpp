@@ -887,6 +887,8 @@ void App::commands_create() {
     own("Show the Git LFS files and locks", {}, [this] { lfs_show(); });
     own("Show the TODOs", {}, [this] { todos_show(); });
     own("Compare two folders\xE2\x80\xA6", {}, [this] { folder_compare_ask(); });
+    own("Build the document (LaTeX or Typst)", {}, [this] { tex_build(); });
+    own("Show the place in the PDF (SyncTeX)", {}, [this] { tex_forward(); });
     own("Stop when a HIP call fails (on or off)", {}, [this] { debug_toggle_hip_errors(); });
     own("Show the fault report", {}, [this] { debug_fault_open(); });
     own("Show the peripherals", {}, [this] { debug_periph_open(); });

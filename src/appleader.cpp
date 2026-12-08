@@ -393,6 +393,8 @@ std::vector<Leaf> leader_tree() {
     cmd("ro", "lines only this test runs\xE2\x80\xA6", "Show the lines only this test runs\xE2\x80\xA6");
     cmd("rh", "property test stats", "Show the property-based tests' statistics");
     cmd("rz", "reduce failure\xE2\x80\xA6", "Reduce this failure\xE2\x80\xA6");
+    cmd("rd", "build document (LaTeX, Typst)", "Build the document (LaTeX or Typst)");
+    cmd("rP", "place in the PDF (SyncTeX)", "Show the place in the PDF (SyncTeX)");
 
     group("y", "python");
     cmd("yp", "packages", "Show the Python packages");
