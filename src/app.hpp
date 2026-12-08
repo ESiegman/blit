@@ -3741,6 +3741,10 @@ public:  // (the leader's menu and the card painters ask these from outside the 
     std::string leader_check();
     int leader_wait_ms() const;
     void leader_layout(int w, int h, FrameDesc& fd);
+    void leader_toggle();  // the menu opened (or shut) whatever the mode: its chord, the toolbar's button
+    bool leader_mouse_down(const SDL_MouseButtonEvent& b);  // a click on its card (or off it, which shuts it)
+    bool leader_mouse_motion(const SDL_MouseMotionEvent& m);
+    bool leader_click(const std::string& key);  // (the tests) a click on the card's row for that key, as the mouse would
     bool command_exists(std::string_view title) const;
 
 private:
@@ -3758,6 +3762,22 @@ public:
     std::vector<ScriptMenuKey> script_menu_keys() const;
     u64 script_menu_gen() const;
     void script_menu_run(const std::string& keys);
+    // The command menu's own tree (appleader.cpp), in the order it is
+    // written, for the menu bar: each key path, its words, and the command
+    // it runs (none: a group, or Vim's keys, or a function of blit's).
+    struct CommandLeaf {
+        std::string keys, label, command;
+        bool group = false;
+    };
+    static std::vector<CommandLeaf> command_tree();
+    // Whether a command is offered where the keyboard is now: the wave
+    // tab's only with one in front, a terminal's in a terminal, a cell's in
+    // a notebook or a language with cells (as the command search lists them).
+    bool command_here(std::string_view title) const;
+    u32 command_id(std::string_view title) const;  // its place in the list (~0u: none)
+    size_t command_count() const;
+    const std::string& command_title(size_t id) const;
+    bool command_has_leaf(std::string_view title) const;  // (appleader.cpp) in the command menu's tree
 private:
     friend struct ScriptApi;
     // Right-click menus (appplugin.cpp): one at a time, over everything.

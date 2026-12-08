@@ -1339,6 +1339,7 @@ void App::typed_text(const char* text) {
         return script_dropped(text);
     }
     if (std::exchange(context_text_, false) || context_) return;  // (a right click's menu took the key)
+    if (leader_open() && leader_text(text)) return;  // the command menu, opened over anything (appleader.cpp)
     if (find_open_ && find_typed(text)) return;
     if (right_text(text)) return;  // the Outline, History or Messages has the keyboard (appright.cpp)
     if (leader_text(text)) return;  // the leader's menu, or its key opening it (appleader.cpp)

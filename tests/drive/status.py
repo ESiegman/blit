@@ -124,8 +124,14 @@ def test_the_menu_bar(t):
     file_menu = run(t, "menudump:File", main)
     t.check("File: its commands and their keys", file_menu.split(" | ")[:3], ["File: New file ⌘N", "Open a file… ⌘O", "Open a folder… ⇧⌘O"])
     t.check("a line between groups, none at the end", ("| - |" in file_menu, file_menu.endswith(" -")), (True, False))
-    t.check("Run: the build and the debugger", "Run the build task" in run(t, "menudump:Run", main) and "Step over" in run(t, "menudump:Run", main), True)
+    t.check("Run: the build; Debug: the debugger", "Run the build task" in run(t, "menudump:Run", main) and "Step over" in run(t, "menudump:Debug", main), True)
     t.check("a click runs the command: Save", run(t, "text:x;menu:File/Save;title", main), "main.cpp — blit (~/work)")
+    code = run(t, "menudump:Code", main)
+    t.check("a group of the command menu's is a submenu", "C and C++ >" in code, True)
+    t.check("...with its commands in it", "Compile this file" in run(t, "menudump:Code/C and C++", main), True)
+    t.check("a command for a place the keyboard is not is left out (the waves')", "Waves" in run(t, "menudump:View", main), False)
+    t.check("the command menu in View and Help", ["Open the command menu" in run(t, "menudump:" + m, main) for m in ("View", "Help")], [True, True])
+    t.check("a click on it opens the command menu", run(t, "menu:Help/Open the command menu;leader:?", main).startswith("\\:"), True)
 
 
 def test_a_message_cut(t):

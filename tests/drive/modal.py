@@ -261,6 +261,28 @@ def test_with_modal_off(t):
     t.check("modal = false: Tab puts in the file's indentation too", (out[-1] if out else "") + "".join(l + "|" for l in head(t, "a.txt", 3)), "    xhello world|second line|        third|")
 
 
+def test_the_command_menu_without_modes(t):
+    # The \ menu with modal off: its chord opens it (and shuts it), keys
+    # and clicks take its rows, Vim's own rows are left out, and the
+    # toolbar's button opens it too.
+    setup(t)
+    t.init("blit.opt.lsp.enabled = false\nblit.opt.editor.modal = false\n")
+    t.check("Cmd+; (Ctrl+; off a Mac) opens it", run(t, "frame;key:cmd+semicolon;leader:?")[:3], "\\: ")
+    t.check("...and again shuts it", run(t, "frame;key:cmd+semicolon;key:cmd+semicolon;leader:?"), "closed")
+    t.check("the letters typed are its keys, not the text's", run(t, "frame;key:cmd+semicolon;text:f;leader:?").startswith("\\f: "), True)
+    lines(t, "frame;key:cmd+semicolon;text:u;text:+;save")
+    t.check("...none of them typed into the text (u + makes the text bigger)", head(t, "a.txt")[0], "hello world")
+    t.check("Vim's rows are left out with modes off", " ww=" in run(t, "frame;key:cmd+semicolon;text:w;leader:?"), False)
+    t.check("a click on a row goes into its group", run(t, "frame;key:cmd+semicolon;frame;leaderclick:g;leader:?").startswith("\\g: "), True)
+    t.check("a click on the heading's first key goes back to the top", run(t, "frame;key:cmd+semicolon;text:g;frame;leaderclick:;leader:?")[:3], "\\: ")
+    t.check("a click on a command's row runs it (u + : bigger text)", run(t, "frame;key:cmd+semicolon;text:u;frame;leaderclick:+;leader:?"), "closed")
+    t.check("a click outside the card shuts it", run(t, "frame;key:cmd+semicolon;frame;click:5,300;leader:?"), "closed")
+    studio = [l for l in lines(t, "frame;studiodump") if " | commands@" in l]
+    at = studio[-1].split(" | commands@")[1].split(" |")[0] if studio else "0,0"
+    t.check("the toolbar's button opens it", run(t, "frame;click:%s;leader:?" % at)[:3], "\\: ")
+    t.check("every command has a key in it, and every key a command", run(t, "frame;leadercheck"), "leader ok")
+
+
 def test_ex_commands_of_the_application(t):
     """Milestone 13's Ex side through the application: <C-^>, :! and its
     kin run by the shell, the lists, 'ignorecase' from the settings."""

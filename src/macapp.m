@@ -150,8 +150,10 @@ static const NSEventModifierFlags kBlitMods = NSEventModifierFlagCommand | NSEve
 static BOOL blit_menu_has_key(NSMenu* menu, NSEvent* event) {
     NSString* key = event.charactersIgnoringModifiers.lowercaseString;
     const NSEventModifierFlags mods = event.modifierFlags & kBlitMods;
-    for (NSMenuItem* item in menu.itemArray)
+    for (NSMenuItem* item in menu.itemArray) {
+        if (item.submenu != nil && blit_menu_has_key(item.submenu, event)) return YES;  // (a submenu's)
         if (item.keyEquivalent.length > 0 && [item.keyEquivalent.lowercaseString isEqualToString:key] && (item.keyEquivalentModifierMask & kBlitMods) == mods) return YES;
+    }
     return NO;
 }
 
@@ -196,11 +198,36 @@ static NSMenu* blit_menu_named(NSString* name) {
     return menu;
 }
 
+// A menu by its path ("Code/C and C++": the Code menu's submenu C and
+// C++), made as it is first asked for (a submenu at the end of its menu).
+// nil if there is no menu bar; with make NO, nil if there is no such menu.
+static NSMenu* blit_menu_path(NSString* path, BOOL make) {
+    NSArray<NSString*>* parts = [path componentsSeparatedByString:@"/"];
+    NSMenu* m = nil;
+    if (make) m = blit_menu_named(parts[0]);
+    else
+        for (NSMenuItem* top in [NSApp mainMenu].itemArray)
+            if ([top.title isEqualToString:parts[0]] && top.submenu != nil) m = top.submenu;
+    for (NSUInteger i = 1; m != nil && i < parts.count; ++i) {
+        NSMenu* next = nil;
+        for (NSMenuItem* item in m.itemArray)
+            if (item.submenu != nil && [item.title isEqualToString:parts[i]]) next = item.submenu;
+        if (next == nil && make) {
+            next = [[BlitMenu alloc] initWithTitle:parts[i]];
+            NSMenuItem* item = [[NSMenuItem alloc] initWithTitle:parts[i] action:nil keyEquivalent:@""];
+            item.submenu = next;
+            [m addItem:item];
+        }
+        m = next;
+    }
+    return m;
+}
+
 void blit_mac_menu_add(const char* menu, const char* title, int id, unsigned key, unsigned mods) {
     @autoreleasepool {
         if (NSApp == nil) return;
         if (g_menu_target == nil) g_menu_target = [[BlitMenuTarget alloc] init];
-        NSMenu* m = blit_menu_named([NSString stringWithUTF8String:menu]);
+        NSMenu* m = blit_menu_path([NSString stringWithUTF8String:menu], YES);
         if (m == nil) return;
         if (strcmp(title, "-") == 0) {
             [m addItem:[NSMenuItem separatorItem]];
@@ -265,33 +292,33 @@ void blit_mac_window_edited(void* window, int edited, const char* path) {
     }
 }
 
-void blit_mac_menu_show(int id, int shown) {
-    @autoreleasepool {
-        for (NSMenuItem* top in [NSApp mainMenu].itemArray) {
-            if (![top.submenu isKindOfClass:[BlitMenu class]]) continue;
-            for (NSMenuItem* item in top.submenu.itemArray)
-                if (!item.isSeparatorItem && item.tag == id && item.action == @selector(run:)) item.hidden = shown ? NO : YES;
+// Each of a menu's items (its submenus' too) shown or not as `bits` says
+// for its command (by id), then its lines tidied: none first, last or
+// twice. YES if anything in it is left.
+static BOOL blit_menu_show(NSMenu* menu, const char* bits, size_t n) {
+    NSMenuItem* line = nil;  // (a line waiting for an item after it)
+    BOOL any = NO;
+    for (NSMenuItem* item in menu.itemArray) {
+        if (item.isSeparatorItem) {
+            item.hidden = YES;
+            if (any) line = item;
+            continue;
         }
+        if (item.submenu != nil) item.hidden = blit_menu_show(item.submenu, bits, n) ? NO : YES;
+        else if (item.action == @selector(run:) && item.tag >= 0) item.hidden = ((size_t)item.tag < n && bits[item.tag] == '1') ? NO : YES;
+        if (item.hidden) continue;
+        if (line != nil) line.hidden = NO, line = nil;
+        any = YES;
     }
+    return any;
 }
 
-void blit_mac_menu_tidy(void) {
+void blit_mac_menu_show_all(const char* bits) {
     @autoreleasepool {
+        const size_t n = strlen(bits);
         for (NSMenuItem* top in [NSApp mainMenu].itemArray) {
             if (![top.submenu isKindOfClass:[BlitMenu class]]) continue;
-            NSMenuItem* line = nil;  // (a line waiting for an item after it)
-            BOOL any = NO;
-            for (NSMenuItem* item in top.submenu.itemArray) {
-                if (item.isSeparatorItem) {
-                    item.hidden = YES;
-                    if (any) line = item;
-                    continue;
-                }
-                if (item.hidden) continue;
-                if (line != nil) line.hidden = NO, line = nil;
-                any = YES;
-            }
-            top.hidden = any ? NO : YES;
+            top.hidden = blit_menu_show(top.submenu, bits, n) ? NO : YES;
         }
     }
 }
@@ -301,16 +328,17 @@ char* blit_mac_menu_text(const char* menu) {
     @autoreleasepool {
         NSMutableString* out = [NSMutableString string];
         NSMenu* bar = [NSApp mainMenu];
-        for (NSMenuItem* top in bar.itemArray) {
-            const BOOL app = *menu == 0 && top == [bar itemAtIndex:0];  // "": the application's menu
-            if ((!app && ![top.title isEqualToString:[NSString stringWithUTF8String:menu]]) || top.submenu == nil) continue;
-            for (NSMenuItem* item in top.submenu.itemArray) {
+        NSMenu* m = *menu == 0 ? (bar.numberOfItems > 0 ? [bar itemAtIndex:0].submenu : nil)  // "": the application's menu
+                               : blit_menu_path([NSString stringWithUTF8String:menu], NO);
+        if (m != nil) {
+            for (NSMenuItem* item in m.itemArray) {
                 if (item.hidden) continue;  // (a kind of target's the project has not)
                 if (item.isSeparatorItem) {
                     [out appendString:@"-\n"];
                     continue;
                 }
                 [out appendString:item.title];
+                if (item.submenu != nil) [out appendString:@" >"];
                 if (item.keyEquivalent.length > 0) {
                     NSEventModifierFlags f = item.keyEquivalentModifierMask;
                     [out appendFormat:@"\t%@%@%@%@%@", (f & NSEventModifierFlagControl) ? @"^" : @"", (f & NSEventModifierFlagOption) ? @"⌥" : @"",
@@ -325,14 +353,12 @@ char* blit_mac_menu_text(const char* menu) {
 
 int blit_mac_menu_press(const char* menu, const char* title) {
     @autoreleasepool {
-        for (NSMenuItem* top in [NSApp mainMenu].itemArray) {
-            if (![top.title isEqualToString:[NSString stringWithUTF8String:menu]] || top.submenu == nil) continue;
-            NSInteger i = [top.submenu indexOfItemWithTitle:[NSString stringWithUTF8String:title]];
-            if (i < 0) return 0;
-            NSMenuItem* item = [top.submenu itemAtIndex:i];
-            if (g_menu_handler && item.action == @selector(run:)) g_menu_handler((int)item.tag);
-            return 1;
-        }
-        return 0;
+        NSMenu* m = blit_menu_path([NSString stringWithUTF8String:menu], NO);
+        if (m == nil) return 0;
+        NSInteger i = [m indexOfItemWithTitle:[NSString stringWithUTF8String:title]];
+        if (i < 0) return 0;
+        NSMenuItem* item = [m itemAtIndex:i];
+        if (g_menu_handler && item.action == @selector(run:)) g_menu_handler((int)item.tag);
+        return 1;
     }
 }
