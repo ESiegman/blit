@@ -3,10 +3,12 @@
 #include <algorithm>
 #include <cctype>
 #include <charconv>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <map>
+#include <set>
 
 #include "json.hpp"
 
@@ -849,6 +851,117 @@ std::vector<std::pair<u32, std::string>> find_test_defs(std::string_view text, b
         }
     }
     return out;
+}
+
+std::vector<Suspect> ochiai(const std::vector<SpectrumRun>& runs) {
+    u32 all_failed = 0;
+    for (const SpectrumRun& r : runs) all_failed += r.failed;
+    std::map<std::pair<std::string, u32>, std::pair<u32, u32>> count;  // (file, line): (failing, passing) runs that ran it
+    for (const SpectrumRun& r : runs)
+        for (const auto& [path, c] : r.cov)
+            for (const u32 l : c.hit) {
+                auto& [f, p] = count[{path, l}];
+                (r.failed ? f : p) += 1;
+            }
+    std::vector<Suspect> out;
+    if (!all_failed) return out;
+    for (const auto& [at, n] : count) {
+        if (!n.first) continue;  // (no failing run ran it: 0)
+        out.push_back({at.first, at.second, static_cast<double>(n.first) / std::sqrt(static_cast<double>(all_failed) * static_cast<double>(n.first + n.second)), n.first, n.second});
+    }
+    std::ranges::stable_sort(out, [](const Suspect& a, const Suspect& b) {
+        if (a.score != b.score) return a.score > b.score;
+        return a.passed < b.passed;
+    });
+    return out;
+}
+
+std::vector<std::pair<std::string, std::vector<u32>>> lines_only_in(const SpectrumRun& one, const std::vector<const SpectrumRun*>& others) {
+    std::vector<std::pair<std::string, std::vector<u32>>> out;
+    for (const auto& [path, c] : one.cov) {
+        std::set<u32> ran;
+        for (const SpectrumRun* o : others)
+            if (const auto it = o->cov.find(path); it != o->cov.end()) ran.insert(it->second.hit.begin(), it->second.hit.end());
+        std::vector<u32> only;
+        for (const u32 l : c.hit)
+            if (!ran.contains(l)) only.push_back(l);
+        if (!only.empty()) out.emplace_back(path, std::move(only));
+    }
+    std::ranges::sort(out);
+    return out;
+}
+
+std::vector<HypoStats> parse_hypothesis_observed(std::string_view jsonl, double since) {
+    std::vector<HypoStats> out;
+    std::map<std::string, size_t> at;
+    std::map<std::string, std::set<std::string>> seen;
+    std::map<std::string, std::map<std::string, u32>> events, phases;
+    std::map<std::string, std::map<std::string, size_t>> preds;
+    std::map<std::string, std::map<std::string, double>> targets;
+    for (size_t pos = 0; pos < jsonl.size();) {
+        size_t end = jsonl.find('\n', pos);
+        if (end == std::string_view::npos) end = jsonl.size();
+        const std::string_view line = jsonl.substr(pos, end - pos);
+        pos = end + 1;
+        if (line.find("\"test_case\"") == std::string_view::npos) continue;
+        json::Doc doc;
+        if (!doc.parse(std::string(line))) continue;
+        const json::Value o = doc.root();
+        if (o["type"].str() != "test_case" || o["run_start"].number() + 1e-6 < since) continue;
+        const std::string prop(o["property"].str());
+        if (prop.empty()) continue;
+        auto [it, fresh] = at.try_emplace(prop, out.size());
+        if (fresh) out.push_back({}), out.back().property = prop;
+        HypoStats& h = out[it->second];
+        ++h.cases;
+        const std::string_view status = o["status"].str();
+        if (status == "passed") ++h.passed;
+        else if (status == "failed") ++h.failed;
+        else ++h.gave_up;
+        if (seen[prop].insert(std::string(o["representation"].str())).second) ++h.unique;
+        for (const json::Value f : o["features"]) {
+            const std::string key(f.key());
+            if (key.starts_with("target:")) {
+                const double v = f.number();
+                auto& best = targets[prop];
+                const std::string label = key.substr(7);
+                if (const auto b = best.find(label); b == best.end() || v > b->second) best[label] = v;
+            } else {
+                // (an event with a payload: "event: payload")
+                const std::string v(f.str());
+                events[prop][v.empty() ? key : key + ": " + v] += 1;
+            }
+        }
+        for (const json::Value t : o["timing"])
+            if (t.key().starts_with("execute:")) h.seconds += t.number();
+        std::string how(o["how_generated"].str());
+        if (how.starts_with("during ")) how = how.substr(7);
+        if (how.ends_with(" phase")) how.resize(how.size() - 6);
+        if (!how.empty()) phases[prop][how] += 1;
+        for (const json::Value p : o["metadata"]["predicates"]) {
+            const std::string key(p.key());
+            auto& idx = preds[prop];
+            auto [pi, pf] = idx.try_emplace(key, h.predicates.size());
+            if (pf) h.predicates.push_back({key, 0, 0});
+            h.predicates[pi->second].satisfied += static_cast<u32>(p["satisfied"].number());
+            h.predicates[pi->second].unsatisfied += static_cast<u32>(p["unsatisfied"].number());
+        }
+    }
+    for (HypoStats& h : out) {
+        for (const auto& [k, n] : events[h.property]) h.events.emplace_back(k, n);
+        std::ranges::stable_sort(h.events, [](const auto& a, const auto& b) { return a.second > b.second; });
+        for (const auto& [k, v] : targets[h.property]) h.targets.emplace_back(k, v);
+        for (const auto& [k, n] : phases[h.property]) h.phases.emplace_back(k, n);
+    }
+    return out;
+}
+
+std::string hypo_summary(const HypoStats& h) {
+    std::string s = std::to_string(h.cases) + (h.cases == 1 ? " case" : " cases");
+    if (h.unique != h.cases) s += ", " + std::to_string(h.unique) + " unique";
+    if (h.gave_up) s += ", " + std::to_string(h.gave_up) + " gave up";
+    if (h.failed) s += ", " + std::to_string(h.failed) + " failed";
+    return s;
 }
 
 }  // namespace blit

@@ -3180,6 +3180,21 @@ private:
     void test_debug_here();
     void test_ended(u64 doc);
     void test_take(std::vector<std::string> texts);  // (the run's reports, as read)
+    void test_take_run(std::vector<std::string> texts);
+    // A fault located (spectrum-based, Ochiai): each test run alone with
+    // coverage, and the lines the failing ones ran and the passing ones did
+    // not, most suspect first, as a heat on the line numbers; a test's
+    // feature: the lines it runs that another test, or none of the others,
+    // does; a property-based test's cases (Hypothesis's observability),
+    // counted (apptest.cpp).
+    void test_each(std::vector<size_t> which, std::function<void(App&)> done);  // (done: with what each ran, until it returns)
+    void test_each_next();
+    void test_locate_fault();
+    void test_feature_lines();
+    void test_take_hypothesis(const std::string& jsonl);
+    void test_hypothesis_show();
+    std::string test_located_dump();
+    void test_reduce();  // "Reduce this failure…": the file in front made smaller while a command still fails the same way
     void tests_changed();  // looked for again (init.lua's runners changed)
     std::vector<struct TestRunner> test_runners();  // the runners looked for: the built-in ones init.lua left, then its own
     void test_waves(size_t i);  // a test's waves: its counterexample's trace, else the dump its last run wrote

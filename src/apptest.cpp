@@ -252,6 +252,23 @@ struct App::TestUi {
     u64 saves = 0;
     std::unordered_map<std::string, u64> failed_at;
     u64 failure_doc = 0;  // (the "Test failure" tab)
+    // "Locate the fault" and "Lines only this test runs": each test run
+    // alone with coverage, one after another, what each ran kept; then `done`.
+    struct Each {
+        std::vector<size_t> queue;  // (those still to run, last first)
+        size_t current = ~size_t{0};
+        size_t total = 0, left_out = 0;
+        std::vector<SpectrumRun> ran;
+        std::function<void(App&)> done;
+    };
+    std::optional<Each> each;
+    std::vector<Suspect> located;  // (the last fault located, most suspect first)
+    // Hypothesis's observations: the file its pytest run writes them to
+    // (read once it ends), and each property's, as read.
+    std::string hypo_file;
+    double hypo_since = 0;  // (when its run started, in Unix seconds: the observations from then on)
+    std::vector<HypoStats> hypo;
+    u64 reduce_doc = 0;  // (the "Reduced" tab: the file against what is left of it)
     std::jthread worker;  // (last: joined first)
 };
 
@@ -780,6 +797,19 @@ void App::test_run(const std::vector<size_t>& which, bool coverage) {
     u.caches.reset();
     // (python.pytest_args: the user's own, after blit's, before the ids.)
     const std::string plugin = (live.empty() ? std::string() : " -p blit_pytest") + (cfg_.python_pytest_args.empty() ? std::string() : " " + cfg_.python_pytest_args);
+    // (Hypothesis's observability: each property's cases written, as JSON
+    // lines, to .hypothesis/observed in the folder it runs in, by the day.)
+    u.hypo_file.clear();
+    if (!ids.empty() && cfg_.test_hypothesis) {
+        const std::time_t now = std::time(nullptr);
+        std::tm day{};
+        ::localtime_r(&now, &day);
+        char date[16];
+        std::strftime(date, sizeof date, "%Y-%m-%d", &day);
+        u.hypo_file = u.root + "/.hypothesis/observed/" + date + "_testcases.jsonl";
+        u.hypo_since = std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
+        live = "HYPOTHESIS_EXPERIMENTAL_OBSERVABILITY=1 " + live;
+    }
     if (!ids.empty()) {
         if (coverage) {  // (through coverage.py, which writes what ran as JSON after)
             const std::string cov = python_module(u.python, "coverage");
@@ -908,6 +938,7 @@ void App::test_ended(u64 doc) {
         paths.push_back({f.workdir + "/status", 4096, false});
         paths.push_back({f.workdir + "/logfile.txt", 8u << 20, false});
     }
+    if (!u.hypo_file.empty()) paths.push_back({u.hypo_file, 256u << 20, false});  // (last: Hypothesis's, kept)
     if (!is_remote(u.root)) {
         std::vector<std::string> texts(paths.size());
         for (size_t i = 0; i < paths.size(); ++i) {
@@ -934,8 +965,19 @@ void App::test_ended(u64 doc) {
     });
 }
 
-// The reports' text (as test_ended read them, in its order) taken in.
+// The reports' text (as test_ended read them, in its order) taken in;
+// Hypothesis's observations (read last), and the next test run alone.
 void App::test_take(std::vector<std::string> texts) {
+    TestUi& u = *testui_;
+    std::string observed;
+    if (!u.hypo_file.empty() && !texts.empty()) observed = std::move(texts.back()), texts.pop_back();
+    u.hypo_file.clear();
+    test_take_run(std::move(texts));
+    if (!observed.empty()) test_take_hypothesis(observed);
+    test_each_next();
+}
+
+void App::test_take_run(std::vector<std::string> texts) {
     TestUi& u = *testui_;
     std::string host, there;
     const bool remote = split_remote(u.root, &host, &there);
@@ -1640,7 +1682,10 @@ void App::test_coverage_toggle() {
 std::string App::coverage_dump() {
     TestUi& u = *testui_;
     std::string out = "here:";
-    if (const FileCoverage* c = test_coverage(*pane_->doc)) {
+    if (const FileCoverage* c = test_coverage(*pane_->doc); c && !c->heat.empty()) {
+        out += " heat";
+        for (size_t k = 0; k < c->hit.size(); ++k) out += " " + std::to_string(c->hit[k]) + ":" + std::to_string(c->heat[k]);
+    } else if (c) {
         out += " ran";
         for (const u32 l : c->hit) out += " " + std::to_string(l);
         out += ", missed";
@@ -1703,8 +1748,12 @@ void App::test_panel_draw(TextBox& box, bool focused) {
     }
     if (u.cov_shown && !u.cov_files.empty()) {  // what the last run with coverage ran: a file a row, with its share
         size_t hit = 0, all = 0;
-        for (const auto& [p, c] : u.coverage) hit += c.hit.size(), all += c.hit.size() + c.missed.size();
-        u.rows.push_back({-1, "Coverage " + std::to_string(static_cast<int>(100.0 * static_cast<double>(hit) / static_cast<double>(std::max<size_t>(all, 1)) + 0.5)) + "%", static_cast<u32>(u.cov_files.size())});
+        bool heat = false;
+        for (const auto& [p, c] : u.coverage) hit += c.hit.size(), all += c.hit.size() + c.missed.size(), heat = heat || !c.heat.empty();
+        // (A fault located, or a test's own lines: those, by file.)
+        const std::string head = !heat ? "Coverage " + std::to_string(static_cast<int>(100.0 * static_cast<double>(hit) / static_cast<double>(std::max<size_t>(all, 1)) + 0.5)) + "%"
+                                 : u.located.empty() ? std::string("Lines only one test runs") : std::string("Most suspect lines");
+        u.rows.push_back({-1, head, static_cast<u32>(u.cov_files.size())});
         for (size_t i = 0; i < u.cov_files.size(); ++i) u.rows.push_back({-1, {}, 0, static_cast<int>(i)});
     }
     // Words from row r on, in lines that fit (as many as `most`); the row after them.
@@ -1745,8 +1794,8 @@ void App::test_panel_draw(TextBox& box, bool focused) {
         if (row.file >= 0) {
             const std::string& path = u.cov_files[static_cast<size_t>(row.file)];
             const FileCoverage& c = u.coverage[path];
-            const std::string pct = std::to_string(static_cast<int>(c.percent + 0.5)) + "%";
-            put(box, font, y, 0, pct, c.percent >= 80 ? ink::kAdded : c.percent >= 50 ? ink::kText : ink::kError);
+            if (!c.heat.empty()) put(box, font, y, 0, std::to_string(c.hit.size()), c.heat.front() == 4 ? ink::kAccent : ink::kError);  // (how many lines)
+            else put(box, font, y, 0, std::to_string(static_cast<int>(c.percent + 0.5)) + "%", c.percent >= 80 ? ink::kAdded : c.percent >= 50 ? ink::kText : ink::kError);
             put(box, font, y, 5, fit_text(path.substr(u.root.size() + 1), cols > 5 ? cols - 5 : 1, true), ink::kText);
         } else if (row.test < 0) {
             const u32 x = row.level ? std::min(cols / 2, 2 * (row.level - 1)) : 0;  // (a class, a test's cases: a level in)
@@ -1767,6 +1816,7 @@ void App::test_panel_draw(TextBox& box, bool focused) {
             const std::string name = a_case ? t.name.substr(t.name.find('[')) : t.name;
             const u32 c = put(box, font, y, x + 2, fit_text(name, cols > x + 2 ? cols - x - 2 : 1), ink::kText);
             std::string after = t.result == TestCase::kFailed && !t.message.empty() ? t.message : t.seconds > 0 ? std::to_string(static_cast<int>(t.seconds * 1000 + 0.5)) + " ms" : "";
+            if (!t.stats.empty() && t.result != TestCase::kFailed) after = t.stats + (after.empty() ? std::string() : " \xC2\xB7 " + after);  // (a property's cases)
             if (t.flaky) after = "flaky" + (after.empty() ? std::string() : " \xC2\xB7 " + after);
             if (c + 4 < cols && !after.empty()) put(box, font, y, c + 2, fit_text(after, cols - c - 2), t.result == TestCase::kFailed ? ink::kError : ink::kMuted);
         }
@@ -1911,6 +1961,13 @@ std::string App::test_dump(const std::string& how) {
                 out += std::string(" ") + (t.result == TestCase::kPassed ? "+" : t.result == TestCase::kFailed ? "x" : "-") + t.name + (t.fail_line ? "@" + t.fail_path.substr(t.fail_path.rfind('/') + 1) + ":" + std::to_string(t.fail_line) : "") + (t.result == TestCase::kFailed && !t.message.empty() ? " (" + t.message + ")" : "");
         return out;
     }
+    if (how == "stats") {  // (each test's property-based cases, as Hypothesis's observability counted them)
+        test_dump();
+        std::string out;
+        for (const TestCase& t : u.tests)
+            if (!t.stats.empty()) out += (out.empty() ? "" : " | ") + t.name + ": " + t.stats;
+        return out.empty() ? "none" : out;
+    }
     if (how == "rows") {  // (the tab's rows as last drawn: a level two spaces in)
         std::string out;
         for (const TestUi::Row& r : u.rows) {
@@ -1955,6 +2012,425 @@ std::string App::test_dump(const std::string& how) {
     }
     if (!u.missing.empty()) out = u.missing + " | " + out;
     return here.empty() ? out : out + " | here:" + here;
+}
+
+// ------------------------------------------------- each test alone, with coverage
+
+namespace {
+bool covers(const TestCase& t) { return t.runner == TestCase::kCTest || t.runner == TestCase::kFramework || t.runner == TestCase::kPytest; }
+std::string two(double v) {
+    char b[16];
+    std::snprintf(b, sizeof b, "%.2f", v);
+    return b;
+}
+}  // namespace
+
+void App::test_each(std::vector<size_t> which, std::function<void(App&)> done) {
+    TestUi& u = *testui_;
+    TestUi::Each e;
+    e.total = which.size();
+    e.queue = std::move(which);
+    std::ranges::reverse(e.queue);
+    e.done = std::move(done);
+    u.each = std::move(e);
+    test_each_next();
+}
+
+// A run of the chain has ended (or none has started): what it ran kept,
+// and the next run alone; none left, what was asked done with them.
+void App::test_each_next() {
+    TestUi& u = *testui_;
+    if (!u.each) return;
+    TestUi::Each& e = *u.each;
+    if (e.current < u.tests.size()) {
+        SpectrumRun r;
+        r.id = u.tests[e.current].name;
+        r.failed = u.tests[e.current].result == TestCase::kFailed;
+        r.cov = std::move(u.coverage);
+        u.coverage.clear();
+        u.cov_files.clear();
+        e.ran.push_back(std::move(r));
+    }
+    e.current = ~size_t{0};
+    while (!e.queue.empty()) {
+        const size_t i = e.queue.back();
+        e.queue.pop_back();
+        if (i >= u.tests.size()) continue;
+        e.current = i;
+        u.tests[i].result = TestCase::kNotRun;  // (as this run alone says)
+        test_run({i}, true);
+        notify("Running each test alone with coverage: " + std::to_string(e.ran.size() + 1) + " of " + std::to_string(e.total) + " (" + u.tests[i].name + ")");
+        return;
+    }
+    auto done = std::move(e.done);
+    if (done) done(*this);
+    u.each.reset();
+    ++test_gen_;
+    dirty_ = true;
+}
+
+// "Locate the fault": each of the tests (CTest's, pytest's, a test
+// program's own: those that can be run with coverage) run alone, and each
+// line scored as the failing ones ran it and the passing ones did not.
+void App::test_locate_fault() {
+    TestUi& u = *testui_;
+    if (tests_unready()) {
+        test_find();
+        return notify("Looking for the tests\xE2\x80\xA6 (ask again once they are found)");
+    }
+    if (u.each && (u.running || build_first_busy())) return notify("Tests are being run one by one already");
+    u.each.reset();
+    if (u.running) return notify("Tests are running: ask again once they end");
+    std::vector<size_t> which;
+    for (size_t i = 0; i < u.tests.size(); ++i)
+        if (covers(u.tests[i])) which.push_back(i);
+    if (which.empty()) return notify("Locating a fault runs CTest's, pytest's or a test program's own tests one at a time with coverage: there are none here");
+    constexpr size_t kMost = 200;  // (each run alone: more would take long)
+    size_t left = 0;
+    if (which.size() > kMost) {  // (those that failed last first)
+        std::ranges::stable_partition(which, [&](size_t i) { return u.tests[i].result == TestCase::kFailed; });
+        left = which.size() - kMost;
+        which.resize(kMost);
+    }
+    test_each(std::move(which), [left](App& app) {
+        TestUi& v = *app.testui_;
+        const std::vector<SpectrumRun>& ran = v.each->ran;
+        const u32 failing = static_cast<u32>(std::ranges::count_if(ran, &SpectrumRun::failed));
+        const u32 passing = static_cast<u32>(ran.size()) - failing;
+        const std::string of = std::to_string(ran.size()) + " tests" + (left ? " (" + std::to_string(left) + " more left out)" : "");
+        if (!failing) return app.notify("All " + of + " passed when run alone: no failure to locate");
+        if (std::ranges::all_of(ran, [](const SpectrumRun& r) { return r.cov.empty(); }))
+            return app.notify("No coverage was recorded (built with --coverage, or coverage.py installed?): a fault is located by what each test ran");
+        v.located = ochiai(ran);
+        const double top = v.located.empty() ? 0 : v.located[0].score;
+        v.coverage.clear();
+        v.cov_files.clear();
+        for (const Suspect& s : v.located) {
+            const u8 level = s.score >= top * 0.95 ? 3 : s.score >= top * 0.7 ? 2 : s.score >= top * 0.4 ? 1 : 0;
+            if (!level) continue;
+            FileCoverage& c = v.coverage[s.path];
+            c.hit.push_back(s.line);
+            c.heat.push_back(level);
+        }
+        for (auto& [path, c] : v.coverage) {
+            std::vector<std::pair<u32, u8>> by;
+            for (size_t k = 0; k < c.hit.size(); ++k) by.emplace_back(c.hit[k], c.heat[k]);
+            std::ranges::sort(by);
+            for (size_t k = 0; k < by.size(); ++k) c.hit[k] = by[k].first, c.heat[k] = by[k].second;
+            v.cov_files.push_back(path);
+        }
+        std::ranges::sort(v.cov_files);
+        v.cov_shown = !v.coverage.empty();
+        std::vector<ResultHit> hits;
+        for (size_t k = 0; k < v.located.size() && k < 10; ++k) {
+            const Suspect& s = v.located[k];
+            ResultHit h;
+            h.path = s.path;
+            h.line = s.line - 1;
+            h.label = two(s.score) + ": run by " + std::to_string(s.failed) + " of " + std::to_string(failing) + " failing, " + std::to_string(s.passed) + " of " + std::to_string(passing) + " passing";
+            h.severity = k == 0 || s.score >= top * 0.95 ? 1 : 2;
+            hits.push_back(std::move(h));
+        }
+        app.results_show("Most suspect lines", std::move(hits), nullptr);
+        const Suspect& best = v.located.front();
+        app.notify("From " + of + ", " + std::to_string(failing) + " failing: most suspect " + best.path.substr(best.path.rfind('/') + 1) + ":" + std::to_string(best.line) + " (" + two(best.score) +
+                   "); the line numbers show how suspect each line is");
+    });
+}
+
+// "Lines only this test runs": the test at the cursor (or chosen in the
+// Tests tab) and another, or all the others, each run alone; the lines the
+// first ran and they did not, the code of its feature.
+void App::test_feature_lines() {
+    TestUi& u = *testui_;
+    if (tests_unready()) {
+        test_find();
+        return notify("Looking for the tests\xE2\x80\xA6 (ask again once they are found)");
+    }
+    if (u.each && (u.running || build_first_busy())) return notify("Tests are being run one by one already");
+    u.each.reset();
+    if (u.running) return notify("Tests are running: ask again once they end");
+    size_t one = ~size_t{0};
+    for (const size_t i : test_at_cursor())
+        if (covers(u.tests[i])) {
+            one = i;
+            break;
+        }
+    if (one == ~size_t{0} && u.sel < u.rows.size() && u.rows[u.sel].test >= 0 && covers(u.tests[static_cast<size_t>(u.rows[u.sel].test)])) one = static_cast<size_t>(u.rows[u.sel].test);
+    if (one == ~size_t{0}) return notify("Put the cursor in a test (CTest's, pytest's, a test program's own), or choose one in the Tests tab");
+    std::vector<size_t> others;
+    std::vector<std::string> items{"All the other tests"};
+    for (size_t i = 0; i < u.tests.size(); ++i)
+        if (i != one && covers(u.tests[i])) others.push_back(i), items.push_back(u.tests[i].group + " \xC2\xB7 " + u.tests[i].name);
+    if (others.empty()) return notify("There is no other test to compare it with");
+    find_choose_item("What " + u.tests[one].name + " runs and which do not?", std::move(items), [this, one, others](int k) {
+        if (k < 0) return;
+        std::vector<size_t> which{one};
+        if (k == 0) which.insert(which.end(), others.begin(), others.end());
+        else if (static_cast<size_t>(k - 1) < others.size()) which.push_back(others[static_cast<size_t>(k - 1)]);
+        const std::string name = testui_->tests[one].name;
+        test_each(std::move(which), [name](App& app) {
+            TestUi& v = *app.testui_;
+            const std::vector<SpectrumRun>& ran = v.each->ran;
+            if (ran.empty()) return;
+            if (ran.front().cov.empty()) return app.notify("No coverage was recorded for " + name + " (built with --coverage, or coverage.py installed?)");
+            std::vector<const SpectrumRun*> rest;
+            for (size_t i = 1; i < ran.size(); ++i) rest.push_back(&ran[i]);
+            const auto only = lines_only_in(ran.front(), rest);
+            v.coverage.clear();
+            v.cov_files.clear();
+            v.located.clear();
+            std::vector<ResultHit> hits;
+            size_t n = 0;
+            for (const auto& [path, lines] : only) {
+                FileCoverage& c = v.coverage[path];
+                c.hit = lines;
+                c.heat.assign(lines.size(), 4);
+                v.cov_files.push_back(path);
+                n += lines.size();
+                for (const u32 l : lines)
+                    if (hits.size() < 500) hits.push_back({path, l - 1, 0, 0, {}, {}, 0});
+            }
+            v.cov_shown = !v.coverage.empty();
+            const std::string against = ran.size() == 2 ? ran[1].id : "the " + std::to_string(ran.size() - 1) + " other tests";
+            if (!n) return app.notify(name + " runs no line that " + against + " do" + (ran.size() == 2 ? "es" : "") + " not");
+            app.results_show("Lines only " + name + " runs", std::move(hits), nullptr);
+            app.notify(std::to_string(n) + " lines in " + std::to_string(only.size()) + (only.size() == 1 ? " file" : " files") + " that " + name + " runs and " + against + " do" + (ran.size() == 2 ? "es" : "") + " not");
+        });
+    });
+}
+
+// For the tests: the fault last located, its five most suspect lines.
+std::string App::test_located_dump() {
+    TestUi& u = *testui_;
+    if (u.located.empty()) return "none";
+    std::string out;
+    for (size_t k = 0; k < u.located.size() && k < 5; ++k) {
+        const Suspect& s = u.located[k];
+        out += (out.empty() ? "" : " | ") + s.path.substr(s.path.rfind('/') + 1) + ":" + std::to_string(s.line) + " " + two(s.score) + " (" + std::to_string(s.failed) + "f " + std::to_string(s.passed) + "p)";
+    }
+    return out;
+}
+
+// ------------------------------------------------- Hypothesis's observations
+
+void App::test_take_hypothesis(const std::string& jsonl) {
+    TestUi& u = *testui_;
+    std::vector<HypoStats> stats = parse_hypothesis_observed(jsonl, u.hypo_since - 0.01);
+    if (stats.empty()) return;
+    for (const HypoStats& h : stats)
+        for (TestCase& t : u.tests)
+            if (t.runner == TestCase::kPytest && (t.id == h.property || h.property.ends_with("/" + t.id) || t.id.ends_with("/" + h.property))) t.stats = hypo_summary(h);
+    // (Kept with those from before that this run did not run.)
+    for (HypoStats& h : stats) {
+        const auto it = std::ranges::find(u.hypo, h.property, &HypoStats::property);
+        if (it != u.hypo.end()) *it = std::move(h);
+        else u.hypo.push_back(std::move(h));
+    }
+    ++test_gen_;
+    dirty_ = true;
+}
+
+// "Show the property-based tests' statistics": each property's cases, as
+// Hypothesis's observability counted them in the last runs.
+void App::test_hypothesis_show() {
+    TestUi& u = *testui_;
+    if (u.hypo.empty())
+        return notify(cfg_.test_hypothesis ? "No property-based test has run: Hypothesis's tests, run from the Tests tab, are counted" : "blit.opt.test.hypothesis_stats is off");
+    std::string md = "# Property-based tests\n\nAs Hypothesis's observability counted each property's cases in its last run from the Tests tab.\n\n";
+    md += "| Property | Cases | Unique | Passed | Gave up | Failed | Time |\n|---|---:|---:|---:|---:|---:|---:|\n";
+    auto pct = [](u32 a, u32 b) { return b ? std::to_string(static_cast<int>(100.0 * a / b + 0.5)) + "%" : std::string("-"); };
+    for (const HypoStats& h : u.hypo)
+        md += "| `" + h.property + "` | " + std::to_string(h.cases) + " | " + std::to_string(h.unique) + " | " + std::to_string(h.passed) + " | " + std::to_string(h.gave_up) + " | " + std::to_string(h.failed) + " | " +
+              std::to_string(static_cast<int>(h.seconds * 1000 + 0.5)) + " ms |\n";
+    for (const HypoStats& h : u.hypo) {
+        md += "\n## `" + h.property + "`\n\n" + hypo_summary(h) + ".";
+        if (!h.phases.empty()) {
+            md += " By phase:";
+            for (size_t k = 0; k < h.phases.size(); ++k) md += std::string(k ? "," : "") + " " + h.phases[k].first + " " + std::to_string(h.phases[k].second);
+            md += ".";
+        }
+        md += "\n";
+        // (What to look at: cases thrown away, the same case again and again.)
+        if (h.cases && h.gave_up * 10 > h.cases)
+            md += "\n> **" + pct(h.gave_up, h.cases) + " of the cases gave up** (`assume()` or `.filter()` turned them away): a strategy that makes valid cases directly tests more.\n";
+        if (h.cases >= 10 && h.unique * 10 < h.cases * 9) md += "\n> **Only " + std::to_string(h.unique) + " of " + std::to_string(h.cases) + " cases differ**: the strategy has few values to choose from.\n";
+        if (!h.events.empty()) {
+            md += "\n| Event | Cases | |\n|---|---:|---|\n";
+            for (const auto& [e, n] : h.events) {
+                const int bar = h.cases ? static_cast<int>(20.0 * n / h.cases + 0.5) : 0;
+                std::string bars;
+                for (int b = 0; b < bar; ++b) bars += "\xE2\x96\x88";
+                md += "| " + e + " | " + std::to_string(n) + " (" + pct(n, h.cases) + ") | " + bars + " |\n";
+            }
+        }
+        if (!h.targets.empty()) {
+            md += "\n| Target | Highest |\n|---|---:|\n";
+            for (const auto& [l, v] : h.targets) md += "| " + l + " | " + two(v) + " |\n";
+        }
+        if (!h.predicates.empty()) {
+            md += "\n| Assumption | Held | Did not |\n|---|---:|---:|\n";
+            for (const HypoStats::Pred& p : h.predicates) md += "| " + p.what + " | " + std::to_string(p.satisfied) + " | " + std::to_string(p.unsatisfied) + " |\n";
+        }
+    }
+    const std::string dir = project_state(u.root, "tests");
+    std::string err;
+    if (!fs_mkdirs(dir, &err)) return notify("Could not make " + dir + ": " + err, 1);
+    const std::string path = dir + "/property-tests.md";
+    if (!fs_write(path, md, &err)) return notify("Could not write " + path + ": " + err, 1);
+    reload_changed();
+    if (!open_path(path.c_str())) return;
+    if (pane_->doc) pane_->doc->read_only = true;
+    md_open();
+}
+
+// ------------------------------------------------- a failure made smaller
+
+namespace {
+std::string leaf_of(const std::string& path) { return path.substr(path.rfind('/') + 1); }
+// Delta debugging over a file's lines (Zeller's ddmin, its complements):
+// a chunk taken away while the file still fails the same way (the
+// interestingness script exits 0); the file put back as it was, whatever
+// happens, and what is left written beside it, FILE.reduced.
+constexpr const char* kDdmin = R"PY(import os, shutil, signal, subprocess, sys
+
+path, script = sys.argv[1], sys.argv[2]
+backup = path + ".blit-orig"
+shutil.copyfile(path, backup)
+with open(path, "rb") as f:
+    lines = f.read().splitlines(keepends=True)
+first = len(lines)
+tests = 0
+
+
+def stop(*_):
+    raise SystemExit(130)
+
+
+signal.signal(signal.SIGTERM, stop)
+signal.signal(signal.SIGHUP, stop)
+
+
+def interesting(ls):
+    global tests
+    tests += 1
+    with open(path, "wb") as f:
+        f.write(b"".join(ls))
+    return subprocess.run(["sh", script], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+
+
+try:
+    if not interesting(lines):
+        print("blit: the file as it is does not fail that way: nothing to reduce")
+        sys.exit(2)
+    n = 2
+    while len(lines) >= 2:
+        size = -(-len(lines) // n)
+        chunks = [lines[i:i + size] for i in range(0, len(lines), size)]
+        for i in range(len(chunks)):
+            rest = [l for k, c in enumerate(chunks) if k != i for l in c]
+            if interesting(rest):
+                lines = rest
+                n = max(n - 1, 2)
+                print("blit: %d lines (%d tests)" % (len(lines), tests), flush=True)
+                break
+        else:
+            if n >= len(lines):
+                break
+            n = min(n * 2, len(lines))
+    with open(path + ".reduced", "wb") as f:
+        f.write(b"".join(lines))
+    print("blit: reduced from %d lines to %d, in %d tests: %s.reduced" % (first, len(lines), tests, os.path.basename(path)))
+finally:
+    shutil.copyfile(backup, path)
+    os.remove(backup)
+)PY";
+}  // namespace
+
+// "Reduce this failure…": the file in front made as small as it can be
+// while a command still fails with the same text in its output. The
+// command and the text asked for (from the failed test: its command, its
+// message); C-Vise for C and C++ and sv-bugpoint for SystemVerilog where
+// installed, else delta debugging over its lines. The file is put back
+// as it was; what is left, FILE.reduced, shown against it.
+void App::test_reduce() {
+    const Doc& d = *pane_->doc;
+    if (d.ed.path.empty() || d.read_only) return notify("Reduce a failure: open the file to make smaller (the source the failure needs)");
+    if (d.ed.modified()) return notify("Save the file first: the reduction works on it as saved");
+    const std::string path = full_path(d.ed.path);
+    if (is_remote(path)) return notify("Reducing a failure works on this machine's files");
+    TestUi& u = *testui_;
+    // (The command: the failed test's; its message, the text to keep.)
+    const TestCase* t = nullptr;
+    for (const size_t i : test_at_cursor())
+        if (u.tests[i].result == TestCase::kFailed) t = &u.tests[i];
+    if (!t && u.sel < u.rows.size() && u.rows[u.sel].test >= 0 && u.tests[static_cast<size_t>(u.rows[u.sel].test)].result == TestCase::kFailed) t = &u.tests[static_cast<size_t>(u.rows[u.sel].test)];
+    if (!t)
+        for (const TestCase& c : u.tests)
+            if (c.result == TestCase::kFailed) {
+                t = &c;
+                break;
+            }
+    std::string cmd, text;
+    if (t && t->runner == TestCase::kPytest) cmd = python_module(u.python, "pytest") + " -x -q -p no:cacheprovider " + sh_word(t->id);
+    else if (t && t->runner == TestCase::kCTest) cmd = "cmake --build " + sh_word(t->dir) + " && ctest --test-dir " + sh_word(t->dir) + " --output-on-failure -R " + sh_word("^" + exactly(t->id) + "$");
+    if (t) {
+        text = t->message.substr(0, t->message.find('\n'));
+        if (text.size() > 60) text.resize(60);
+    }
+    const std::string root = u.root.empty() ? path.substr(0, path.rfind('/')) : u.root;
+    find_choose(kFindInput, "The command that fails (run in " + leaf_of(root) + ")", cmd, [this, path, root, text](const std::string& command) {
+        if (command.empty()) return;
+        find_choose(kFindInput, "Text its output has when it fails the same way (none: any failure)", text, [this, path, root, command](const std::string& keep) {
+            std::error_code ec;
+            const std::string dir = std::filesystem::temp_directory_path(ec).string() + "/blit-reduce-" + std::to_string(::getpid());
+            std::string err;
+            if (!fs_mkdirs(dir, &err)) return notify("Could not make " + dir + ": " + err, 1);
+            // Interesting: the command fails, and says the text.
+            std::string check = "#!/bin/sh\ncd " + sh_word(root) + " || exit 1\nout=$( (" + command + ") 2>&1 ) && exit 1\n";
+            check += keep.empty() ? "exit 0\n" : "case $out in *" + sh_word(keep) + "*) exit 0 ;; esac\nexit 1\n";
+            const std::string interesting = dir + "/interesting.sh", ddmin = dir + "/ddmin.py";
+            // (Those tools try each candidate where they keep it: copied over the file first.)
+            const std::string copied = dir + "/candidate.sh";
+            const std::string cand = "#!/bin/sh\ncp \"${1:-$PWD/" + leaf_of(path) + "}\" " + sh_word(path) + " && exec sh " + sh_word(interesting) + "\n";
+            if (!fs_write(interesting, check, &err) || !fs_write(ddmin, kDdmin, &err) || !fs_write(copied, cand, &err)) return notify("Could not write the reduction's scripts: " + err, 1);
+            ::chmod(interesting.c_str(), 0755);
+            ::chmod(copied.c_str(), 0755);
+            const std::string ext = path.substr(path.rfind('.') + 1);
+            const bool c_like = ext == "c" || ext == "cc" || ext == "cpp" || ext == "cxx" || ext == "h" || ext == "hpp" || ext == "hh";
+            const bool sv = ext == "sv" || ext == "v" || ext == "svh";
+            const std::string f = sh_word(path), back = sh_word(dir + "/original"), work = sh_word(dir + "/work"), out = sh_word(path + ".reduced");
+            const std::string py = "python3 " + sh_word(ddmin) + " " + f + " " + sh_word(interesting);
+            std::string run = "rm -f " + out + "; ";
+            // (The tool's, where it is installed; the file put back however it ends.)
+            const std::string guard = "cp " + f + " " + back + "; trap 'cp " + back + " " + f + "' EXIT INT TERM HUP; rm -rf " + work + "; mkdir -p " + work + "; ";
+            if (c_like)
+                run += "if command -v cvise >/dev/null 2>&1; then echo 'blit: reducing with C-Vise'; (" + guard + "cp " + f + " " + work + "/ && cd " + work + " && sh " + sh_word(interesting) +
+                       " && cvise --n 1 " + sh_word(copied) + " " + sh_word(leaf_of(path)) + " && cp " + sh_word(leaf_of(path)) + " " + out + ") || echo 'blit: the file as it is does not fail that way: nothing to reduce'; else " + py + "; fi";
+            else if (sv)
+                run += "if command -v sv-bugpoint >/dev/null 2>&1; then echo 'blit: reducing with sv-bugpoint'; (" + guard + "sv-bugpoint " + work + " " + sh_word(copied) + " " + f + " && cp " + work +
+                       "/sv-bugpoint-minimized.sv " + out + "); else " + py + "; fi";
+            else
+                run += py;
+            const u64 doc = build_command(root, run, "Reduce " + leaf_of(path));
+            ended_then_[doc] = [this, path](int) {
+                std::string was, now;
+                if (!fs_read(path + ".reduced", &now) || !fs_read(path, &was)) return notify("Nothing was reduced: its terminal says why", 1);
+                auto count = [](const std::string& s) { return std::ranges::count(s, '\n') + (!s.empty() && s.back() != '\n'); };
+                std::string shown;
+                std::vector<u32> off;
+                std::vector<u8> style;
+                i64 first = 0;
+                diff_text(was, now, &shown, &off, &style, &first);
+                Doc* tab = debug_tab(testui_->reduce_doc, "Reduced");
+                tab->title = "Reduced: " + leaf_of(path);
+                debug_tab_fill(*tab, std::move(shown), std::move(off), std::move(style), std::max<i64>(0, first), 0);
+                pick_theme();
+                notify("Reduced from " + std::to_string(count(was)) + " lines to " + std::to_string(count(now)) + ": " + leaf_of(path) + ".reduced (the file itself is as it was)");
+                dirty_ = true;
+            };
+        });
+    });
 }
 
 }  // namespace blit

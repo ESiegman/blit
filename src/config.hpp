@@ -289,6 +289,7 @@ struct Config {
     bool debug_inline_values = true;  // while stopped, the values of the variables a line names after its end
     bool debug_debuginfod = true;     // gdb fetches the debug info and sources a library lacks from the servers DEBUGINFOD_URLS names (where it names any)
     int test_repeat = 100;            // "Run the test until it fails": how many runs at most
+    bool test_hypothesis = true;      // pytest runs with Hypothesis's observability on: each property's cases counted
     std::string python_pytest_args;   // more words for pytest, each run of the Tests tab's (-x, -k EXPR, -p PLUGIN, --maxfail=2...)
     bool python_strip_outputs = false;  // a notebook saved without its cells' outputs and counts (they stay in the view until it is opened again)
     std::vector<std::string> docs_hosts;

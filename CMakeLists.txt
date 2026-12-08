@@ -807,6 +807,7 @@ if(BLIT_DEV)
     blit_drive_test(recording)
     # The project's shape: what changes together, the dependency matrix, the architecture against its sketch, hotspots, docs that stay true.
     blit_drive_test(arch)
+    blit_drive_test(locate)
     # The probe and port picker: USB devices named, the board object written, here and on another machine.
     blit_drive_test(probes)
     # Flashing: each tool's command line, its progress, only if changed, the chord, the Boards view, here and on another machine.

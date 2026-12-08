@@ -716,6 +716,7 @@ int App::run_bench() {
 //                          sharetextwait:NAME|TEXT; sharefollow[:NAME]; shareterm; sharehold:1/0; sharejoinstr; shareot:N
 //                          (the transforms checked at random)
 //   crumbsdump             print the breadcrumbs under the split in front's tabs, " > " between them
+//   locatedump             print the fault last located: its five most suspect lines, each with its score and the failing and passing tests that ran it
 //   coveragedump           print the lines the last run with coverage ran and missed in the file in front, and each file's share
 //   testdump               print the project's tests by group (+ passed, x failed, - skipped, . not run), once found and run
 //   matlabwait             wait for the MATLAB kept running for runs to be ready (a minute at most)
@@ -2080,6 +2081,9 @@ void App::run_script(const char* script) {
         } else if (verb == "buildpanel") {  // the side panel's Build tab
             if (!panel_px()) panel_toggle();
             panel_show_build();
+        } else if (verb == "locatedump") {  // the fault last located: its five most suspect lines (file:line score (failing passing))
+            test_dump();
+            std::fprintf(stderr, "%s\n", test_located_dump().c_str());
         } else if (verb == "coveragedump") {  // the coverage of the file in front, and each file's share
             std::fprintf(stderr, "%s\n", coverage_dump().c_str());
         } else if (verb == "testdump") {  // the tests found (finding and running them waited for), and how each went; testdump:rows, the Tests tab's rows; testdump:live:N, once N are marked while the run goes on

@@ -791,6 +791,10 @@ struct Parser {
             return;
         }
         if (key == "test.max_runs") return number(key, v, 2, 100000, &c.test_repeat);
+        if (key == "test.hypothesis_stats") {
+            if (!as_bool(v, &c.test_hypothesis)) warn(std::string(key) + " should be true or false");
+            return;
+        }
         if (key == "python.pytest_args") return text(key, v, &c.python_pytest_args);
         if (key == "python.strip_outputs") {
             if (!as_bool(v, &c.python_strip_outputs)) warn(std::string(key) + " should be true or false");
@@ -1384,6 +1388,7 @@ const Getter kGetters[] = {
     BLIT_GET("debug.inline_values", flag(c.debug_inline_values)),
     BLIT_GET("debug.debuginfod", flag(c.debug_debuginfod)),
     BLIT_GET("test.max_runs", num(c.test_repeat)),
+    BLIT_GET("test.hypothesis_stats", flag(c.test_hypothesis)),
     BLIT_GET("python.pytest_args", str(c.python_pytest_args)),
     BLIT_GET("python.strip_outputs", flag(c.python_strip_outputs)),
     BLIT_GET("wave.source_values", flag(c.wave_source_values)),

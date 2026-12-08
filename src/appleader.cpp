@@ -381,6 +381,10 @@ std::vector<Leaf> leader_tree() {
     cmd("rC", "coverage from file\xE2\x80\xA6", "Load coverage from a file\xE2\x80\xA6");
     cmd("rR", "look for tests again", "Look for the tests again");
     cmd("rW", "test's waves", "Show the test's waves");
+    cmd("rL", "locate the fault", "Locate the fault (each test alone, with coverage)");
+    cmd("ro", "lines only this test runs\xE2\x80\xA6", "Show the lines only this test runs\xE2\x80\xA6");
+    cmd("rh", "property test stats", "Show the property-based tests' statistics");
+    cmd("rz", "reduce failure\xE2\x80\xA6", "Reduce this failure\xE2\x80\xA6");
 
     group("y", "python");
     cmd("yp", "packages", "Show the Python packages");

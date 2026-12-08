@@ -876,6 +876,10 @@ void App::commands_create() {
     own("Run the failed tests again", {}, [this] { test_run_failed(); });
     own("Run the tests with coverage", {}, [this] { test_run({}, true); });
     own("Show or hide coverage", {}, [this] { test_coverage_toggle(); });
+    own("Locate the fault (each test alone, with coverage)", {}, [this] { test_locate_fault(); });
+    own("Show the lines only this test runs\xE2\x80\xA6", {}, [this] { test_feature_lines(); });
+    own("Show the property-based tests' statistics", {}, [this] { test_hypothesis_show(); });
+    own("Reduce this failure\xE2\x80\xA6", {}, [this] { test_reduce(); });
     own("Load coverage from a file\xE2\x80\xA6", {}, [this] { coverage_pick(); });
     own("Run the test at the cursor", {}, [this] { test_run_here(); });
     own("Run the test until it fails", {}, [this] { test_until_fails(); });

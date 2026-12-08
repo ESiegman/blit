@@ -908,7 +908,13 @@ void App::gutter_layout(int w, int h, FrameDesc& fd) {
             if (!head) continue;  // (a wrapped line's later row: no number)
             // Digits are their own glyph slots; the cursor's line stands out.
             u32 ink = static_cast<u64>(line) == pane_->cur_line ? 0 : kInkMuted << kCellInkShift;
-            if (cov) {
+            if (cov && !cov->heat.empty()) {  // (a fault located: how suspect each line is; a test's own lines)
+                const u32 n = static_cast<u32>(line) + 1;
+                if (const auto at_n = std::ranges::lower_bound(cov->hit, n); at_n != cov->hit.end() && *at_n == n) {
+                    const u8 level = cov->heat[static_cast<size_t>(at_n - cov->hit.begin())];
+                    ink = (level == 4 ? kInkAccent : level == 3 ? kInkDiagnostic : level == 2 ? kInkDiagnostic + 1 : kInkDiagnostic + 2) << kCellInkShift;
+                }
+            } else if (cov) {
                 const u32 n = static_cast<u32>(line) + 1;
                 if (std::ranges::binary_search(cov->hit, n)) ink = kInkAdded << kCellInkShift;
                 else if (std::ranges::binary_search(cov->missed, n)) ink = kInkDiagnostic << kCellInkShift;

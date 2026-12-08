@@ -8708,6 +8708,62 @@ another tool) as a run's is: an lcov tracefile, gcov's JSON or its text
 (`.gcov`), or coverage.py's JSON, here or on another machine, the
 project's own files of it.
 
+**Locate the fault.** "Locate the fault (each test alone, with coverage)"
+(`\` r L) runs each test that coverage can be read for, one at a time:
+CTest's, pytest's, and a test program's own. It reads what each one ran.
+Each line then gets an Ochiai score, *ef* / √(*F* × (*ef* + *ep*)). Here
+*ef* and *ep* are the failing and passing tests that ran the line, and *F*
+is all the failing ones. A line that only the failing tests ran scores
+1.00. A line that every test ran scores less. The line numbers show the
+result as a heat: red for the most suspect lines, amber and blue for less.
+A "Most suspect lines" tab lists the top ten, each with its score and how
+many failing and passing tests ran it, and the Tests tab lists the files
+they are in. It says how many tests it used. More than 200 are not run:
+those that failed last come first, and it says how many it left out. The
+build needs coverage, as for "Run the tests with coverage". A fault that
+one test alone shows, as when every test runs the same lines, gets no
+clear answer. More tests, each covering less, give a sharper one.
+
+**The lines only one test runs.** "Show the lines only this test runs…"
+(`\` r o) takes the test at the cursor (or the one chosen in the Tests
+tab). It asks what to compare that test with: another test, or all the
+others. Each test runs alone with coverage. The lines the first test ran
+and the others did not are numbered in the accent colour and listed in a
+tab. Those lines are its feature's own code, a place to start reading
+when changing what it tests.
+
+**Property-based tests.** A pytest run from the Tests tab sets
+`HYPOTHESIS_EXPERIMENTAL_OBSERVABILITY`, so Hypothesis writes each test
+case it tries to `.hypothesis/observed/` in the project. Afterwards blit
+reads the cases from that run. Beside each property in the Tests tab, it
+shows how many cases ran, how many differed, and how many gave up (an
+`assume()` or a filter turned them away). "Show the property-based tests'
+statistics" (`\` r h) opens a report. It lists each property's cases by
+phase, and its `event()`s as a histogram with each one's share of the
+cases. It also lists each `target()`'s highest value, and how often each
+`assume()` held. It warns when more than a tenth of the cases gave up, or
+when fewer than nine in ten differ, since a strategy like that tests less
+than it seems to. `blit.opt.test.hypothesis_stats = false` leaves
+observability off. On another machine, the run's time is this machine's
+clock, so a clock far off there can miss cases.
+
+**Reduce a failure.** "Reduce this failure…" (`\` r z) makes the file in
+front as small as it can be while a command still fails the same way. It
+first asks for the command, filled in from the failed test: its pytest
+node, or its CTest test after a build. It then asks for text the output
+must have, filled in from the test's message (with none, any failure
+counts). blit writes an interestingness script from the two. A candidate
+counts if the command exits with an error and its output has the text.
+The reduction runs in a terminal. A C or C++ file uses C-Vise and a
+SystemVerilog file uses sv-bugpoint, where they are installed. Anything
+else, or where they are not installed, uses delta debugging over the
+file's lines (ddmin). Each candidate is written over the file and tried.
+The file is put back as it was however the run ends, even when it is
+stopped. What is left is written beside it as FILE.reduced and shown
+against the original in a "Reduced" tab. When the file as it is doesn't
+fail that way, it says so and reduces nothing. It works on this machine's
+files only.
+
 A CTest test that is a GoogleTest, Catch2 or doctest program (registered
 whole, with `add_test`) is listed as its own tests, as the program lists
 them (`--gtest_list_tests`, `--list-tests`, `--list-test-cases`); each

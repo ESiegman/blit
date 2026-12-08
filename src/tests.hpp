@@ -5,6 +5,7 @@
 // the commands, on a thread and in the output terminal.
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -41,6 +42,7 @@ struct TestCase {
     u32 fail_line = 0;
     std::string details;  // a failure's whole text, as its report gave it (the traceback, what the test printed)
     bool flaky = false;   // it has failed and passed with nothing saved between (or failed on a run after passing)
+    std::string stats;    // (a property-based test's, Hypothesis's: "100 cases, 97 unique, 3 gave up", as its last run observed)
 };
 
 // A test runner run as shell commands (VUnit's, SVUnit's, and those
@@ -118,7 +120,45 @@ bool outcome_is(const TestOutcome& o, const TestCase& t);
 struct FileCoverage {
     std::vector<u32> hit, missed;  // in order
     double percent = 0;
+    std::vector<u8> heat;  // (a fault located: beside hit, each line's 0-3, how suspect it is; then missed is empty)
 };
+// Spectrum-based fault localisation: each test run alone, whether it failed
+// and the lines it ran; each line's Ochiai score, ef / sqrt(F * (ef + ep)),
+// ef and ep the failing and passing runs that ran it, F all failing ones.
+// Most suspect first (ties: fewer passing runs, then by file and line).
+struct SpectrumRun {
+    std::string id;
+    bool failed = false;
+    std::unordered_map<std::string, FileCoverage> cov;
+};
+struct Suspect {
+    std::string path;
+    u32 line = 0;  // from 1
+    double score = 0;
+    u32 failed = 0, passed = 0;
+};
+std::vector<Suspect> ochiai(const std::vector<SpectrumRun>& runs);
+// Feature location: the lines one run ran that none of the others did.
+std::vector<std::pair<std::string, std::vector<u32>>> lines_only_in(const SpectrumRun& one, const std::vector<const SpectrumRun*>& others);
+// Hypothesis's observability (HYPOTHESIS_EXPERIMENTAL_OBSERVABILITY): its
+// test cases' JSON lines, each property's since a time (run_start, Unix
+// seconds): how many cases, how many differ, how they ended, its events
+// (with how many cases each), its targets' best, its assume()s.
+struct HypoStats {
+    std::string property;  // (pytest's node id)
+    u32 cases = 0, unique = 0, passed = 0, failed = 0, gave_up = 0;
+    std::vector<std::pair<std::string, u32>> events;  // most first
+    std::vector<std::pair<std::string, double>> targets;  // each label's highest
+    struct Pred {
+        std::string what;
+        u32 satisfied = 0, unsatisfied = 0;
+    };
+    std::vector<Pred> predicates;
+    double seconds = 0;  // (the cases' own time, summed)
+    std::vector<std::pair<std::string, u32>> phases;  // (how_generated: "generate", "target", "shrink", "explicit")
+};
+std::vector<HypoStats> parse_hypothesis_observed(std::string_view jsonl, double since);
+std::string hypo_summary(const HypoStats& h);  // ("100 cases, 97 unique, 3 gave up")
 // GCC's gcov --json-format --stdout (a JSON document a line; paths from the
 // build folder `dir` when not whole), and coverage.py's `coverage json`
 // (paths from `dir`). Each file's coverage, by its whole path.
