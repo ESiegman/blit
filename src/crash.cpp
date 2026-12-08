@@ -175,16 +175,17 @@ void write_report(int fd, int sig, siginfo_t* info, unsigned long long pc) {
         void* frames[96];
         const int n = ::backtrace(frames, 96);
         int from = 0;
+        bool found = false;
         for (int i = 0; pc && i < n && i < 12; ++i)
             if (reinterpret_cast<unsigned long long>(frames[i]) == pc) {
-                from = i;
+                from = i, found = true;
                 break;
             }
-        for (int i = from; i < n; ++i) {
+        auto frame = [&](void* at) {
             Dl_info d{};
-            const bool known = ::dladdr(frames[i], &d) && d.dli_fname;
+            const bool known = ::dladdr(at, &d) && d.dli_fname;
             o.s("a ");
-            o.x(reinterpret_cast<unsigned long long>(frames[i]));
+            o.x(reinterpret_cast<unsigned long long>(at));
             o.s(" ");
             o.x(reinterpret_cast<unsigned long long>(known ? d.dli_fbase : nullptr));
             o.s(" ");
@@ -192,7 +193,20 @@ void write_report(int fd, int sig, siginfo_t* info, unsigned long long pc) {
             o.s("\t");
             o.s(known && d.dli_sname ? d.dli_sname : "");
             o.s("\n");
-        }
+        };
+        // (macOS's backtrace from a signal handler goes from the system's
+        // _sigtramp to the caller of the function that crashed, leaving it
+        // out: the program counter first, then the frames after _sigtramp.)
+        if (pc && !found)
+            for (int i = 0; i < n && i < 12; ++i) {
+                Dl_info d{};
+                if (::dladdr(frames[i], &d) && d.dli_sname && std::strstr(d.dli_sname, "sigtramp")) {
+                    frame(reinterpret_cast<void*>(pc));
+                    from = i + 1;
+                    break;
+                }
+            }
+        for (int i = from; i < n; ++i) frame(frames[i]);
         ::close(fd);
     }
 }
