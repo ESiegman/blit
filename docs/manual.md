@@ -1335,11 +1335,14 @@ back.
   (the others move all the same), and one notice says which did not. A file
   open in a tab follows it.
 
-**More windows.** "Move the tab to a new window" (Cmd+Shift+P) puts the
-tab in front in a window of its own, one that can go to another screen:
-waves on one monitor and the code on the other, say. It is the same blit
-(one GPU device draws every window, so pictures and glyphs are not made
-twice), and the window has splits of its own, made, closed and dragged
+**More windows.** Drag a tab out of the window and let go: it gets a
+window of its own there, one that can go to another screen (let go over
+another of blit's windows, it joins the split under the pointer there; Alt
+while dragging takes the split's whole group of tabs). The toolbar's
+monitor button, a tab's right-click menu and "Move the tab to a new
+window" (Cmd+Shift+P) do the same without the mouse: waves on one monitor
+and the code on the other, say. It is the same blit (one GPU device draws
+every window, so pictures and glyphs are not made twice), and the window has splits of its own, made, closed and dragged
 between as in the first window; the side panel, the toolbar and strips,
 the status bar and Vim's command line stay in the first window. Keys go to
 the split with the keyboard, in whichever window it is; a click, or bringing

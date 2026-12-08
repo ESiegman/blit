@@ -173,14 +173,67 @@ bool App::window_event(const SDL_Event& e) {
 // The tab in front, in a window of its own: as big as the first was made,
 // a little down and to the right of it.
 void App::window_new() {
-    if (scoped_) {  // (from a key: once it has been taken)
-        windows_later_.push_back(0);
+    if (!pane_ || !pane_->doc) return;
+    window_tear(pane_->id, pane_->doc->id, false, false, 0, 0);
+}
+
+// A tab (`doc` of pane `pane`; all its tabs: `group`) in a window of its
+// own; `placed`: with its top left near the screen's point x, y (where a
+// tab dragged out of its window was let go), else beside the first window.
+// Let go over another of blit's windows: into that window's split there.
+void App::window_tear(u64 pane, u64 doc, bool group, bool placed, int x, int y) {
+    if (scoped_) {  // (from a key or a click: once it has been taken)
+        windows_later_.push_back({pane, doc, group, placed, x, y});
         return;
     }
-    Pane* const from = pane_;
+    Pane* from = nullptr;
+    for (const std::unique_ptr<Pane>& p : panes_)
+        if (p->id == pane) from = p.get();
     if (!from || !from->doc) return;
-    if (from->win == 0 && from->docs.size() == 1 && split_ && split_->pane == from)
-        return notify("The first window's only tab stays in it: open another file first", 1);
+    size_t index = from->docs.size();
+    for (size_t i = 0; i < from->docs.size(); ++i)
+        if (from->docs[i]->id == doc) index = i;
+    if (!group && index >= from->docs.size()) return;
+    const bool whole = group || from->docs.size() == 1;
+    // Let go over another window of blit's: into its split under the point.
+    if (placed && win_) {
+        auto into = [&](SDL_Window* sw, u32 id) -> bool {
+            int wx = 0, wy = 0, ww = 0, wh = 0;
+            if (!sw || id == from->win || !SDL_GetWindowPosition(sw, &wx, &wy) || !SDL_GetWindowSize(sw, &ww, &wh)) return false;
+            if (x < wx || y < wy || x >= wx + ww || y >= wy + wh) return false;
+            const float dens = std::max(1.0f, SDL_GetWindowPixelDensity(sw));
+            const int px = static_cast<int>((x - wx) * dens), py = static_cast<int>((y - wy) * dens);
+            Pane *to = nullptr, *last = nullptr;  // (the split under the point; else the one last focused there)
+            for (const std::unique_ptr<Pane>& p : panes_) {
+                if (p->win != id || !p->doc || p->floating) continue;
+                if (px >= p->x0 && px < p->x1 && py >= p->y0 && py < p->y1) to = p.get();
+                if (!last || p->focused_ns > last->focused_ns) last = p.get();
+            }
+            if (!to) to = last;
+            if (!to) return false;
+            const u64 to_id = to->id;
+            if (group) {
+                for (size_t n = from->docs.size(); n > 0; --n) move_doc(from, 0, to, to->docs.size());  // (the last lets go of it)
+            } else {
+                move_doc(from, index, to, to->docs.size());
+            }
+            for (const std::unique_ptr<Pane>& p : panes_)
+                if (p->id == to_id) focus_pane(p.get());
+            SDL_RaiseWindow(sw);
+            dirty_ = true;
+            return true;
+        };
+        if (into(win_, 0)) return;
+        for (size_t i = 0; i < windows_.size(); ++i)
+            if (into(windows_[i]->sdl, windows_[i]->id)) return;
+    }
+    if (from->win == 0 && whole && split_ && split_->pane == from)
+        return notify("The first window keeps at least one tab: open another file first", 1);
+    if (whole && from->win && tree_of(from) && tree_of(from)->pane == from && !group && from->docs.size() == 1 && placed) {
+        // Another window's only tab: the window itself is what moved.
+        if (AppWindow* w = window_of(from->win); w && w->sdl) SDL_SetWindowPosition(w->sdl, x - pt(60), y - pt(12));
+        return;
+    }
     if (panes_.size() >= kMaxViews) return notify("No room for another split in any window", 1);
     auto w = std::make_unique<AppWindow>();
     w->id = next_window_++;
@@ -191,11 +244,15 @@ void App::window_new() {
         const SDL_WindowFlags gpu_flag = SDL_WINDOW_VULKAN;
 #endif
         int ww = cfg_.window_width, wh = cfg_.window_height;
-        SDL_GetWindowSize(win_, &ww, &wh);
-        w->sdl = SDL_CreateWindow(from->doc->title.empty() ? "blit" : from->doc->title.c_str(), ww, wh, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | gpu_flag);
+        SDL_Window* const like = from->win ? window_of(from->win)->sdl : win_;
+        SDL_GetWindowSize(like ? like : win_, &ww, &wh);
+        if (placed) ww = std::max(ww * 2 / 3, 480), wh = std::max(wh * 2 / 3, 360);  // (torn off: a smaller window than the one it came from)
+        const Doc& d = group ? *from->doc : *from->docs[index];
+        w->sdl = SDL_CreateWindow(d.title.empty() ? "blit" : d.title.c_str(), ww, wh, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | gpu_flag);
         if (!w->sdl) return notify(std::string("Cannot make a window: ") + SDL_GetError(), 2);
-        int x = 0, y = 0;
-        if (SDL_GetWindowPosition(win_, &x, &y)) SDL_SetWindowPosition(w->sdl, x + pt(40), y + pt(40));
+        int wx = 0, wy = 0;
+        if (placed) SDL_SetWindowPosition(w->sdl, x - pt(60), y - pt(12));  // (its tab bar under the pointer, about)
+        else if (SDL_GetWindowPosition(win_, &wx, &wy)) SDL_SetWindowPosition(w->sdl, wx + pt(40), wy + pt(40));
         std::string err;
         w->gpu = gpu_.add_window(w->sdl, &err);
         if (!w->gpu) {
@@ -214,7 +271,19 @@ void App::window_new() {
     w->split = std::make_unique<SplitNode>();
     w->split->pane = fresh;
     windows_.push_back(std::move(w));
-    move_doc(from, from->tab, fresh, 0);
+    if (group) {
+        const u64 front = from->doc ? from->doc->id : 0;
+        for (size_t n = from->docs.size(); n > 0; --n) move_doc(from, 0, fresh, fresh->docs.size());  // (the last lets go of it)
+        for (size_t i = 0; i < fresh->docs.size(); ++i)
+            if (fresh->docs[i]->id == front) {
+                Pane* const keep = pane_;
+                pane_ = fresh;
+                tab_show(i);
+                pane_ = keep;
+            }
+    } else {
+        move_doc(from, index, fresh, 0);
+    }
     focus_pane(fresh);
     dirty_ = true;
 }
@@ -222,7 +291,7 @@ void App::window_new() {
 // The tab in front, back in the first window: in its split last focused.
 void App::window_tab_home() {
     if (scoped_) {
-        windows_later_.push_back(1);
+        windows_later_.push_back({0, 0, false, false, 0, 0, true});
         return;
     }
     Pane* const from = pane_;
@@ -299,11 +368,11 @@ void App::windows_fold() {
 // close, and those left with no splits.
 void App::windows_tick() {
     if (scoped_) return;
-    std::vector<int> later;
+    std::vector<WindowAsk> later;
     later.swap(windows_later_);
-    for (const int ask : later) {
-        if (ask == 0) window_new();
-        else window_tab_home();
+    for (const WindowAsk& ask : later) {
+        if (ask.home) window_tab_home();
+        else window_tear(ask.pane, ask.doc, ask.group, ask.placed, ask.x, ask.y);
     }
     std::vector<u32> closing;
     closing.swap(windows_closing_);

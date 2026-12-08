@@ -481,6 +481,19 @@ bool App::tabs_mouse_down(const SDL_MouseButtonEvent& b) {
         if (col < s.x0 || col >= s.x1) continue;
         if (b.button == SDL_BUTTON_MIDDLE || (b.button == SDL_BUTTON_LEFT && col >= s.mark - 1 && col <= s.mark + 1)) {
             tab_close(i);
+        } else if (b.button == SDL_BUTTON_RIGHT) {  // its menu: to a window of its own (or back), closed
+            tab_show(i);
+            const u64 pane = pane_->id, doc = pane_->docs[i]->id;
+            std::vector<ContextItem> items;
+            items.push_back({"Move to a new window", command_keys("Move the tab to a new window"), [this, pane, doc] { window_tear(pane, doc, false, false, 0, 0); }});
+            if (pane_->win) items.push_back({"Move to the first window", command_keys("Move the tab to the first window"), [this] { window_tab_home(); }});
+            items.push_back({});
+            items.push_back({"Close the tab", command_keys("Close the tab"), [this, doc] {
+                                 Pane* where = nullptr;
+                                 size_t at = 0;
+                                 if (find_doc(doc, &where, &at) && where == pane_) tab_close(at);
+                             }});
+            context_open("tab", px, py, std::move(items));
         } else if (b.button == SDL_BUTTON_LEFT) {
             tab_show(i);
             t.pressed = true;
