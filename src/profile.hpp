@@ -107,6 +107,9 @@ struct Profile {
     // it was loaded (xctrace's address less its binary's load address).
     std::map<u32, std::map<u64, u64>> insns;
     std::string insn_base;
+    // Where each thread ran: its weight on each CPU (by number), where the
+    // profiler recorded it (perf record --sample-cpu); empty: not known.
+    std::map<u64, std::map<u32, u64>> cpus;
 
     // Building it: a sample's frames, the innermost first, and the thread it was on.
     struct Frame {
@@ -115,7 +118,8 @@ struct Profile {
         u64 addr = ~0ull;  // where in its code the sample was (as insn_base says; ~0: not known): the innermost frame's
     };
     // (time: when it was taken, in seconds on any clock; negative: not known.)
-    void add(std::span<const Frame> frames, u64 weight, u64 thread = 0, std::string_view thread_name = {}, double time = -1);
+    // (cpu: the CPU it was taken on; negative: not known.)
+    void add(std::span<const Frame> frames, u64 weight, u64 thread = 0, std::string_view thread_name = {}, double time = -1, int cpu = -1);
     void finish();  // the kids in order, functions' lines
 
     // The functions, the heaviest by own time first.

@@ -402,6 +402,27 @@ the keyboard; the rest close (they are in the last folder's session). A
 file opened on its own (`blit FILE`) leaves the sessions alone.
 `blit.opt.editor.restore = false` turns all of it off.
 
+**Several folders in one session.** "Add a folder beside the project…" (`\`
+f A) puts another folder beside the one open (a firmware repository
+beside the FPGA's and the host tool's, say), as VS Code's multi-root
+workspaces do. The Files tab shows it after the first folder's rows, as
+a top folder of its own with its name in bold; Go to file and Search in
+files take in its files too, named by their path from the first folder
+(`../fpga/rtl/top.sv`). The Git tab is the repository of the file in
+front: the first folder's, or the other's while one of its files is in
+front (a terminal or another tab of no file's leaves it as it was). The
+folders added are kept in the first folder's session and come back with
+it; opening another folder takes them away with the last one's session.
+"Remove a folder added beside the project…" (`\` f D) takes one out, its tabs
+left open. A folder added on another machine is shown in the Files tab,
+but Go to file and Search in files take in only those on the machine the
+first folder is on.
+
+**A folder in a new window.** "Open a folder in a new window…" (`\` f W)
+starts another blit on the folder chosen, with that folder's own
+session, and this window keeps its own. (A tab moved to a window of its
+own is another thing: see below.)
+
 **Unsaved snapshots.** A few seconds after a change, the session is written
 again (on the same thread, only when something in it has changed), and
 with it the text of each tab with changes not saved, a new file's too:
@@ -1494,7 +1515,8 @@ commit's file.
 
 **The Git tab** (Ctrl+Shift+G, or click "Git" at the top of the side panel)
 is for the repository the working directory is in: the folder the Files tab
-shows. Choose another folder there and git follows. (Before the panel has
+shows (with several folders in the session, see Sessions, the one the file
+in front is in). Choose another folder there and git follows. (Before the panel has
 ever been opened, that is the project of the file in front.) A file open
 from outside that repository gets no marks and no blame. From the top:
 
@@ -4796,6 +4818,41 @@ comes to); on Intel's, `TopdownL1` and `TopdownL2`. It opens them as a
 table, each with its share and a bar, the second level under the first,
 and says which first-level one is largest. A CPU perf has neither for is
 said to have none.
+
+**OpenMP.** "Show the profile's OpenMP regions" (`\pO`) reads the CPU
+profile in front for OpenMP: its parallel regions (the functions the
+compiler outlines for each, GCC's `main._omp_fn.0` and Clang's
+`.omp_outlined.`) and the OpenMP runtime (GCC's libgomp, LLVM's libomp,
+Intel's libiomp5, known by the library each sample was in, so a runtime
+without symbols is still found). It opens a report with a row for each
+region: its time, the work done in its own code, the time spent waiting
+in the runtime (spinning at a barrier or a lock, or the runtime's own
+work), and its imbalance, (most − mean) / most of the threads' work, so
+0% is an even share. Below that, each region's threads are drawn as bars
+of work and waiting. A worker that waits at the barrier that ends a
+region, after the region's function has returned, is counted to the
+region it was last in. A CPU profile sees a thread only while it runs:
+with `OMP_WAIT_POLICY=passive`, or once a thread's spin has run out and
+it sleeps, its waiting is not counted. Kernels offloaded with `omp
+target` run on the GPU, and the GPU's trace shows them (their names start
+with `__omp_offloading_`).
+
+**The CPU's layout, and where threads ran.** "Show the CPU topology"
+(`\pU`) opens a tab that describes the machine's CPUs, read from Linux's
+`/sys/devices/system/cpu`. The cores are grouped by the last-level cache
+they share (on AMD's Ryzen and EPYC, each CCD's L3). Each core is listed
+with its hardware threads (the CPU numbers the system gives them) and
+its L2 and L1 caches, followed by the NUMA nodes. When the groups' caches
+differ, as on a 9950X3D, where one CCD has 96 MB of L3 and the other 32
+MB, the tab says so and gives the `taskset -c` CPU list that keeps a
+program on the larger. With a CPU profile in front, the tab is about the
+machine the profile was recorded on (another machine's, over its
+connection), and adds where each of the profile's threads ran: its share
+in each group and the CPUs it ran on most. blit's perf recordings keep
+each sample's CPU (`--sample-cpu`); a `perf.data` recorded elsewhere
+without it says so. On a Mac the tab lists the kinds of core (performance
+and efficiency) and their caches from `sysctl`. macOS chooses where each
+thread runs and has no CPU numbers to pin to.
 
 **What each instruction cost.** perf records where in its function each
 sample was (`symoff`), and xctrace where in its image; **I** in a
@@ -8131,6 +8188,53 @@ semaphore, mutex, event flags or pool it waits on by name, and its stack
 (the 0xEF fill of ThreadX's stack checking). Both are sorted with the
 most urgent first, the lowest number. Their queues and heaps are not
 read.
+
+### RTOS timeline (SystemView)
+
+The Kernel tab shows the tasks as they are when the board stops. To see
+them over time, as the program runs, blit reads SEGGER SystemView's
+recordings. The program records with SEGGER's SystemView target code
+(FreeRTOS, Zephyr, embOS and ThreadX all have its hooks; ESP-IDF's
+`apptrace` writes the same format) and sends its packets over RTT, on a
+channel named `SysView`.
+
+- **Live, over RTT.** "Open the board's RTT" opens the `SysView` channel
+  as a tab like the others, but sends it SystemView's start command (and
+  asks for the task list and the system's description, as SEGGER's own
+  host does) and keeps the packets instead of printing them. The tab
+  shows one line that counts what has come: `SystemView: 1,834 events, 5
+  tasks, 2.40 s`. It keeps 256 MB at most. With probe-rs, whose RTT
+  cannot send down a channel before it is open, the program must call
+  `SEGGER_SYSVIEW_Start()` itself.
+- **Show the RTOS timeline (SystemView)** (Space h L) writes what the
+  channel has sent so far to blit's cache, as a `.SVDat` file that
+  SystemView itself opens too, and opens it in the **Trace** tab. With no
+  SysView channel open, it asks for a recording to open. Opening a
+  `.SVDat` file (from the tree, Go to file, or the command line) does the
+  same.
+- **Restart the SystemView recording** (Space h Q) stops the recording on
+  the target, drops what was kept, and starts it again: a timeline from
+  now.
+
+In the Trace tab, the system (from the description's `N=`) is a group
+with a track for each task, in the order they were created, named from
+the task list. A task's track has two rows: the times it was ready, and
+inside them the times it ran. A ready span says why the task stopped
+being ready (`blocked, cause N`, SystemView's cause code). Interrupts
+have a track of their own, named from the description (`I#15=SysTick`)
+or by number. There are tracks for the timers (when there are any),
+idle time, the program's marks (`SEGGER_SYSVIEW_MarkStart`/`Stop`, and
+`SEGGER_SYSVIEW_Mark` as instants), and a **CPU load %** counter: the
+time not idle in each millisecond. What a task printed with
+`SEGGER_SYSVIEW_Print*` is an instant on its track, and the target's
+overflow (packets it dropped) is an instant on the group, with the
+count in the tab's line.
+
+The reader was written from SEGGER's published target source (the
+packet IDs, the variable-length numbers, the timestamp deltas). The
+tests feed it recordings encoded by blit's own test code from that
+source, not ones made by SystemView on a board, so a recording that
+reads wrongly is worth a report with the `.SVDat`.
 
 ### Firmware images
 

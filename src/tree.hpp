@@ -62,6 +62,15 @@ public:
     const std::string& root() const { return root_path_; }
     bool listed() const { return root_ && root_->loaded; }  // (the top folder has been read once)
     const std::string& unread() const { return unread_; }  // why the top folder could not be read the last time ("": it was)
+    // More top folders, shown after the first's rows each as a folder of
+    // its own (a session's other projects): their paths, in order. Those
+    // already there keep what is open in them.
+    void set_extras(const std::vector<std::string>& paths);
+    const std::vector<std::string>& extras() const { return extra_paths_; }
+    // The top folder a path is in (the first's, or another's), or "".
+    std::string top_of(const std::string& path) const;
+    // Whether a node is another top folder's own row.
+    bool is_extra(const Node* n) const { return n && !n->parent && n != root_.get(); }
     std::string path_of(const Node* n) const;
 
     // The rows on show: everything under an open folder, top to bottom.
@@ -116,6 +125,8 @@ private:
     std::string root_path_;
     std::string unread_;
     std::unique_ptr<Node> root_;
+    std::vector<std::unique_ptr<Node>> extras_;  // (each a top folder: no parent)
+    std::vector<std::string> extra_paths_;
     std::vector<Row> rows_;
     bool rows_stale_ = true;
     u64 generation_ = 0;

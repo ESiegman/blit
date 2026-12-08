@@ -26,6 +26,8 @@
 #include "build.hpp"
 #include "fsio.hpp"
 #include "look.hpp"
+#include "openmp.hpp"
+#include "topology.hpp"
 #include "profile.hpp"
 #include "profread.hpp"
 #include "projenv.hpp"
@@ -663,6 +665,66 @@ void App::prof_topdown() {
         return [path, name, summary](App& a) {
             a.open_path(path.c_str());
             a.notify(name + ": " + summary);
+        };
+    });
+}
+
+// "Show the profile's OpenMP regions": the profile in front's parallel
+// regions, each thread's work and waiting in each (openmp.hpp), as text in
+// a tab of its own.
+void App::prof_openmp() {
+    if (!pane_->doc->prof) return notify("Open a CPU profile first (Record a profile of the Profile tab's program)");
+    const ProfView& v = *pane_->doc->prof;
+    const Profile& whole = v.full ? *v.full : *v.orig;
+    const OmpReport r = openmp_report(whole);
+    if (r.runtime.empty()) return notify("No OpenMP in this profile: no parallel region's function and no OpenMP runtime (built with -fopenmp?)", 1);
+    const std::string text = openmp_text(r, whole);
+    const std::string folder = cache_dir() + "/openmp";
+    std::string err;
+    fs_mkdirs(folder, &err);
+    std::string name = whole.program.substr(whole.program.find_last_of('/') + 1);
+    for (char& c : name)
+        if (c == ' ') c = '_';
+    const std::string path = folder + "/" + (name.empty() ? std::string("profile") : name) + " OpenMP.txt";
+    if (!fs_write(path, text, &err)) return notify("OpenMP: " + err, 1);
+    const std::string summary = openmp_summary(r);
+    open_path(path.c_str());
+    notify(summary);
+}
+
+// "Show the CPU topology": the machine's packages, its groups of cores
+// that share a last-level cache, each core's threads and caches, its NUMA
+// nodes (topology.hpp), as text in a tab; with a CPU profile in front, the
+// machine it was recorded on, and where each of its threads ran.
+void App::cpu_topology() {
+    std::shared_ptr<Profile> prof;
+    if (pane_->doc->prof) {
+        const ProfView& v = *pane_->doc->prof;
+        prof = std::make_shared<Profile>(v.full ? *v.full : *v.orig);
+    }
+    std::string dir = prof ? (prof->host.empty() ? std::string() : "ssh://" + prof->host + "/") : default_workdir();
+    if (dir.empty()) dir = "/";
+    std::string host, rest;
+    const std::string where = split_remote(dir, &host, &rest) ? host : std::string("this machine");
+    notify("Reading " + where + "'s CPUs\xE2\x80\xA6");
+    cpp_job([dir, where, prof](std::stop_token) -> std::function<void(App&)> {
+        std::string out;
+        fs_run(dir, topology_command(), &out, 30'000);
+        Topology t;
+        std::string why;
+        if (!topology_read(out, &t, &why)) return [why, where](App& a) { a.notify("CPU topology of " + where + ": " + why, 1); };
+        const std::string text = topology_text(t, prof.get()), summary = topology_summary(t);
+        const std::string folder = cache_dir() + "/topology";
+        std::string err;
+        fs_mkdirs(folder, &err);
+        std::string name = where;
+        for (char& c : name)
+            if (c == ' ' || c == '/') c = '_';
+        const std::string path = folder + "/" + name + " CPUs.txt";
+        if (!fs_write(path, text, &err)) return [err](App& a) { a.notify("CPU topology: " + err, 1); };
+        return [path, summary, where](App& a) {
+            a.open_path(path.c_str());
+            a.notify(where + ": " + summary);
         };
     });
 }

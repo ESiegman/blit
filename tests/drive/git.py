@@ -1380,3 +1380,22 @@ def test_patches_out_and_in(t):
     run(t, t.path("bo/poem.txt"), "frame;gitwait;command:Git: Apply a patch or a mailbox…;findwait;key:cmd+a;text:%s;key:Return;gitwait;gitwait" % t.path("plain.diff"))
     t.check("a plain diff applied to the files, not committed", (subjects(t, "bo"), read(t.path("bo/poem.txt")).split("\n")[3]), ("Start", "FOUR"))
 
+
+
+def test_a_session_of_two_repositories(t):
+    # A folder added to the session (another repository beside the first):
+    # the Git tab is the repository of the file in front, the first's or
+    # the other's; a tab of no file's leaves it as it was.
+    setup(t)
+    fresh(t)
+    git(t, None, "init", "-q", "-b", "trunk", t.path("hw"))
+    for k, v in (("user.name", "hw"), ("user.email", "hw@example.invalid"), ("commit.gpgsign", "false")):
+        git(t, "hw", "config", k, v)
+    t.write("hw/top.sv", "module top; endmodule\n")
+    git(t, "hw", "add", "-A")
+    git(t, "hw", "commit", "-q", "-m", "Top")
+    A, H = t.path("ada"), t.path("hw")
+    out = lines(t, "workdir:%s;panel;lua:blit.run('Add a folder beside the project…');text:hw;key:Return;key:Return;treewait;frame;gitwait;gitdump;open:%s/top.sv;frame;gitwait;gitdump;open:%s/poem.txt;frame;gitwait;gitdump;key:ctrl+`;frame;gitwait;gitdump" % (A, H, A))
+    dumps = [l.split(" | ")[0] + " | " + l.split(" | ")[2] for l in out if l.startswith(("main |", "trunk |"))]
+    check(t, "the first's, the other's with its file in front, the first's again, and a terminal leaves it", " ;; ".join(dumps),
+          'main | commits 1 "Start" ;; trunk | commits 1 "Top" ;; main | commits 1 "Start" ;; main | commits 1 "Start"')

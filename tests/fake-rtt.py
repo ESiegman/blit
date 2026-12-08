@@ -38,6 +38,10 @@
 # and "temp 21" on port 2, SysTick entered and exited three times 50 ticks
 # apart, three PC samples at $FAKE_SWO_PC (0x08000100 by default), one at
 # 0x08000200 and one asleep.
+# $FAKE_RTT_SYSVIEW, if set (a file): channel 1 is "SysView", as SEGGER's
+# SystemView names its channel, and sends that file's bytes once its host
+# has sent the start command (1) down it, as SEGGER_SYSVIEW.c does; the
+# commands it got logged ("sysview commands ...").
 # $FAKE_RTT_LOG, if set, gets a line for each command, connection and
 # config string, for the tests to read.
 import os
@@ -49,7 +53,8 @@ import threading
 import time
 
 LOG = os.environ.get("FAKE_RTT_LOG")
-NAMES = {0: "Terminal", 1: "defmt", 2: "Trace"}
+SYSVIEW = os.environ.get("FAKE_RTT_SYSVIEW")
+NAMES = {0: "Terminal", 1: "SysView" if SYSVIEW else "defmt", 2: "Trace"}
 LINES = int(os.environ.get("FAKE_RTT_LINES", "3"))
 HOLD = os.environ.get("FAKE_RTT_HOLD")  # (a file: the lines sent once it is there, 10 s at most)
 SERVE_HOLD = os.environ.get("FAKE_RTT_SERVE_HOLD")  # (a file: OpenOCD's servers started once it is there, 10 s at most)
@@ -95,6 +100,8 @@ def channel_client(c, ch, choose=False):
         c.setblocking(True)
     name = NAMES.get(ch, "ch%d" % ch)
 
+    started = threading.Event()
+
     def reader():  # (a line at a time: what was typed, up to its Return)
         got = b""
         while True:
@@ -104,6 +111,11 @@ def channel_client(c, ch, choose=False):
                 return
             if not d:
                 return
+            if name == "SysView":  # (SystemView's host commands, bytes)
+                log("sysview commands %s" % " ".join(str(b) for b in d))
+                if 1 in d:
+                    started.set()
+                continue
             got += d
             while b"\n" in got or b"\r" in got:
                 cut = min(i for i in (got.find(b"\n"), got.find(b"\r")) if i >= 0)
@@ -116,6 +128,11 @@ def channel_client(c, ch, choose=False):
 
     threading.Thread(target=reader, daemon=True).start()
     try:
+        if name == "SysView":
+            started.wait(10)
+            c.sendall(open(SYSVIEW, "rb").read())
+            while True:
+                time.sleep(1)
         if FRAMES and name == "defmt":  # (a defmt channel's frames, as a firmware sent them)
             c.sendall(open(FRAMES, "rb").read())
             while True:

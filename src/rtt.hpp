@@ -70,6 +70,7 @@ struct StreamPlan {
     std::string greeting;  // sent once connected (J-Link's channel string)
     bool input = true;     // typing goes to the board (a down-channel, semihosting's input)
     bool defmt = false;    // through defmt-print
+    bool sysview = false;  // SEGGER SystemView's channel ("SysView"): its packets kept for the RTOS timeline (sysview.hpp)
     bool pushed = false;   // fed by a session's events (probe-rs's DAP server), not a port
     std::string file;      // fed by a file a tool writes (QEMU's own output), read as it grows
 };

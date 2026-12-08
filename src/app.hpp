@@ -2270,6 +2270,8 @@ private:
     void asm_options();
     void asm_mangled();
     void cmake_debug();  // "Debug the CMake configure" (appdebug.cpp)
+    void cpu_topology();  // "Show the CPU topology" (appprofile.cpp)
+    void prof_openmp();   // "Show the profile's OpenMP regions" (appprofile.cpp)
     void prof_topdown();  // "Show where the Profile tab's program's pipeline slots go (top-down)" (appprofile.cpp)
     void mca_analyze();  // "Analyze the throughput of the selected instructions (llvm-mca)" (appmca.cpp)
     std::string mca_said_;  // (what its last report came to)
@@ -2551,6 +2553,8 @@ private:
     u64 term_open_link(LinkSpec spec, const CrashOptions& crash, bool focus);
     std::shared_ptr<LinkTab> term_link(const Doc& d);
     std::vector<std::pair<Doc*, std::shared_ptr<LinkTab>>> term_links();
+    void sysview_show();     // "Show the RTOS timeline (SystemView)" (appsysview.cpp)
+    void sysview_restart();  // "Restart the SystemView recording"
     std::shared_ptr<StreamTab> term_stream(const Doc& d);
     // Serial monitors (appserial.cpp): "Open a serial port…" over the USB
     // devices' ports (listed on a worker), the board's monitor in one step,
@@ -3459,6 +3463,16 @@ private:
     void panel_show_git();
     void panel_show_problems();
     const std::string* panel_root() const;  // the working directory, once there is one; else null
+    // The session's other folders, beside the first (appprojects.cpp): the
+    // Files tab's other top folders, in Go to file and Search in files too.
+    std::vector<std::string> panel_extras() const;
+    bool panel_has_extras() const;
+    void panel_extras_set(const std::vector<std::string>& paths);
+    std::string panel_extras_top(const std::string& path) const;  // the top folder a path is in (the first's, or another's), or ""
+    std::string session_folder_of(const std::string& path) const;
+    void session_folder_add();     // "Add a folder beside the project…"
+    void session_folder_remove();  // "Remove a folder added beside the project…"
+    void session_folder_window();  // "Open a folder in a new window…"
     std::string git_dump();
     void git_command(std::string_view name, const std::string& arg);  // an action by its name ("stage", "push")
     // Diff tabs whose changes can be staged a hunk or a line at a time, in

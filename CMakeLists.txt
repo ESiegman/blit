@@ -378,7 +378,7 @@ if(NOT WIN32)
     target_compile_options(blit-agent PRIVATE -mcpu=apple-m1)
   endif()
   blit_static_runtime(blit-agent)
-  target_sources(blit_core PRIVATE src/remote.cpp src/remotewatch.cpp src/sample.cpp src/profile.cpp)
+  target_sources(blit_core PRIVATE src/remote.cpp src/remotewatch.cpp src/sample.cpp src/profile.cpp src/openmp.cpp src/topology.cpp)
   target_sources(blit_core PRIVATE src/term.cpp src/pty.cpp src/history.cpp)
   # (A terminal's pictures may come zlib compressed: kitty's graphics protocol.)
   find_package(ZLIB REQUIRED)
@@ -480,7 +480,7 @@ target_sources(blit PRIVATE src/appnav.cpp)
 target_sources(blit PRIVATE src/serial.cpp src/streamtab.cpp src/serialtab.cpp src/appserial.cpp src/pump.cpp)
 # Embedded checks and decoders: serial frames, an STM32H7's DMA buffers, udev
 # rules, clock trees, GPIO pins (embcheck.cpp), and their commands (appemb.cpp).
-target_sources(blit PRIVATE src/appemb.cpp src/embcheck.cpp src/apppio.cpp src/appmca.cpp src/appmex.cpp src/apppyconsole.cpp src/topdown.cpp)
+target_sources(blit PRIVATE src/appemb.cpp src/embcheck.cpp src/apppio.cpp src/appmca.cpp src/appmex.cpp src/apppyconsole.cpp src/topdown.cpp src/appprojects.cpp src/sysview.cpp src/appsysview.cpp)
 # FPGA work: expressions over a design's names (a wave search, parameters' values).
 target_sources(blit PRIVATE src/hdlexpr.cpp src/apphdlcheck.cpp src/vivadomsgs.cpp src/appfpgamsg.cpp src/appfpgagen.cpp)
 # The loopback socket module (a tool's TCP port here, connected to again as
@@ -636,7 +636,7 @@ if(BLIT_DEV)
   # The ISA tab's readers (src/isa.hpp), against llvm-objdump's, clang's and rocprofv3's outputs (tests/drive/isa.py).
   add_executable(blit_isa_test tests/isa_test.cpp src/isa.cpp src/asm.cpp src/gpuwaves.cpp src/gpusample.cpp src/gpukit.cpp src/match.cpp)
   target_link_libraries(blit_isa_test PRIVATE blit_lsp)
-  add_executable(blit_trace_test tests/trace_test.cpp src/traceindex.cpp src/tracereaders.cpp src/traceperfetto.cpp src/traceview.cpp)
+  add_executable(blit_trace_test tests/trace_test.cpp src/traceindex.cpp src/tracereaders.cpp src/traceperfetto.cpp src/traceview.cpp src/sysview.cpp)
   target_link_libraries(blit_trace_test PRIVATE blit_lsp blit_core)
   # The fault report's tables, for what QEMU cannot make (tests/drive/faults.py).
   add_executable(blit_fault_test tests/fault_test.cpp)
@@ -687,6 +687,14 @@ if(BLIT_DEV)
   add_executable(blit_mca_test tests/mca_test.cpp src/topdown.cpp)
   target_link_libraries(blit_mca_test PRIVATE blit_core blit_lsp)
   add_test(NAME mca COMMAND blit_mca_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/cputune)
+  # OpenMP's regions, threads' work and waiting in a profile (tests/openmp_test.cpp).
+  add_executable(blit_openmp_test tests/openmp_test.cpp src/fsio.cpp)
+  target_link_libraries(blit_openmp_test PRIVATE blit_core blit_lsp SDL3::SDL3)
+  add_test(NAME openmp COMMAND blit_openmp_test)
+  # A machine's CPUs, caches and NUMA nodes, and where a profile's threads ran (tests/topology_test.cpp).
+  add_executable(blit_topology_test tests/topology_test.cpp src/fsio.cpp)
+  target_link_libraries(blit_topology_test PRIVATE blit_core blit_lsp SDL3::SDL3)
+  add_test(NAME topology COMMAND blit_topology_test)
   add_executable(blit_emb_test tests/emb_test.cpp src/embcheck.cpp)
   target_link_libraries(blit_emb_test PRIVATE blit_core blit_lsp)
   add_test(NAME emb COMMAND blit_emb_test)

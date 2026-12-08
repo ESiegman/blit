@@ -230,6 +230,9 @@ void App::commands_create() {
     own("Open a folder\xE2\x80\xA6", {key(SDLK_O, kP | kS)}, [this] {
         if (!native_dialog(kFindFolder)) find_open(kFindFolder);
     });
+    own("Add a folder beside the project\xE2\x80\xA6", {}, [this] { session_folder_add(); });
+    own("Remove a folder added beside the project\xE2\x80\xA6", {}, [this] { session_folder_remove(); });
+    own("Open a folder in a new window\xE2\x80\xA6", {}, [this] { session_folder_window(); });
     own("Extract the archive chosen in Files to\xE2\x80\xA6", {}, [this] { archive_extract_to(panel_selected()); });
     own("New project\xE2\x80\xA6", {key(SDLK_N, kP | kA)}, [this] { project_anywhere(); });
     own("Connect to a server\xE2\x80\xA6", {}, [this] { find_open(kFindFolder, "ssh://"); });
@@ -682,6 +685,8 @@ void App::commands_create() {
     own("Save the debug state as a bundle to share\xE2\x80\xA6", {}, [this] { debug_bundle(); });
     // A board's RTT channels and semihosting output, as tabs of the same kind (apprtt.cpp).
     own("Open the board's RTT", {}, [this] { rtt_open(); });
+    own("Show the RTOS timeline (SystemView)", {}, [this] { sysview_show(); });
+    own("Restart the SystemView recording", {}, [this] { sysview_restart(); });
     own("Show the SWO trace's exceptions and PC samples", {}, [this] { swo_show(); });
     own("Stop the board's RTT server", {}, [this] { rtt_stop(); });
     in_cells("Run the cell (# %%)", {}, [this] { if (!nb_run_cell()) notify("The file has no # %% cells"); });
@@ -915,6 +920,8 @@ void App::commands_create() {
     own("Attach the profiler to a running program\xE2\x80\xA6", {}, [this] { prof_attach_pick(); });
     own("Count the Profile tab's program's events (perf stat)", {}, [this] { prof_stat(); });
     own("Show where the Profile tab's program's pipeline slots go (top-down)", {}, [this] { prof_topdown(); });
+    own("Show the profile's OpenMP regions", {}, [this] { prof_openmp(); });
+    own("Show the CPU topology", {}, [this] { cpu_topology(); });
     own("Show the profiled function's instructions by cost", {}, [this] { prof_insns(); });
     own("Read the build's times\xE2\x80\xA6", {}, [this] { build_times_pick(); });
     own("Capture with Tracy\xE2\x80\xA6", {}, [this] { tracy_capture_ask(); });

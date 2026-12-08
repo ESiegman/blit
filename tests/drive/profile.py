@@ -39,11 +39,11 @@ def setup(t, *programs, there=False):
     T = t.path("there")
     os.makedirs(t.path("here"))
     os.makedirs(T)
-    dirs = {"spin": ["here"] + (["there"] if there else []), "threads": ["here"], "memwait": ["here"]}
+    dirs = {"spin": ["here"] + (["there"] if there else []), "threads": ["here"], "memwait": ["here"], "omp": ["here"]}
     for p in programs:
         for d in dirs[p]:
             shutil.copy(os.path.join(t.here, "profile", p + ".c"), t.path(d))
-            flags = ["-pthread"] if p != "spin" else []
+            flags = ["-fopenmp"] if p == "omp" else ["-pthread"] if p != "spin" else []
             subprocess.run(["cc", "-O1", "-g", "-fno-omit-frame-pointer"] + flags + ["-o", p, p + ".c"], cwd=t.path(d), check=True)
     t.init(INIT)
     t.env.update({"BLIT_SSH": os.path.join(t.here, "fake-ssh.sh"), "BLIT_FAKE_HOME": T})
@@ -55,6 +55,50 @@ def run(t, script):
     the compiler; the functions' lines are not)."""
     out = t.once(script, size="1600x900")
     return " ;; ".join(re.sub(r" [0-9][0-9]*L", "", l.replace(t.dir, "@")) for l in out)
+
+
+def test_openmp(t):
+    # An OpenMP program's profile: its parallel region (GCC's main._omp_fn.0),
+    # each thread's work and its waiting in libgomp, the region's imbalance
+    # (thread 0 does four times the others' work: (4 - 7/4) / 4, 56%).
+    if t.mac:
+        t.skip("Apple's clang has no -fopenmp")
+    setup(t, "omp")
+    t.env.update({"OMP_NUM_THREADS": "4", "OMP_WAIT_POLICY": "active"})
+    here = t.path("here")
+    out = t.once("prof:program=%s/omp;prof:args=30;profrecord;profwait;frame;command:Show the profile's OpenMP regions;frame;dump:tabs" % here, size="1600x900")
+    said = next((l for l in out if "OpenMP region" in l), "")
+    m = re.search(r"1 OpenMP region on ([0-9]+) threads; main\._omp_fn\.0 ([0-9]+)% imbalanced, ([0-9]+)% waiting", said)
+    t.check("its one region, on the 4 threads", (m.group(1) if m else said), "4")
+    t.check("imbalanced: thread 0 did four times the others' share (56%, give or take the sampling)", bool(m and 40 <= int(m.group(2)) <= 70), True)
+    t.check("the others waited (spinning in libgomp) while thread 0 worked", bool(m and int(m.group(3)) >= 20), True)
+    t.check("the report in a tab", any("omp OpenMP.txt" in l for l in out), True)
+
+
+def test_cpu_topology(t):
+    # This machine's CPUs: its cores, threads, caches and L3 groups (Linux's
+    # /sys; a Mac's sysctl), in a tab; then, with a profile in front that
+    # recorded each sample's CPU (perf record --sample-cpu), where each of
+    # its threads ran.
+    t.init(INIT)
+    out = t.once("command:Show the CPU topology;cppwait;frame;dump:tabs", size="1600x900")
+    said = next((l for l in out if l.startswith("blit: this machine: ")), "")
+    if t.mac:
+        t.check("a Mac: its kinds of core (Performance and Efficiency; a virtual Mac says Standard)", bool(re.search(r"[0-9]+ [A-Za-z]+ cores", said)), True)
+    else:
+        m = re.match(r"blit: this machine: ([0-9]+) cores, ([0-9]+) threads", said)
+        cpus = len([d for d in os.listdir("/sys/devices/system/cpu") if re.fullmatch(r"cpu[0-9]+", d) and os.path.exists("/sys/devices/system/cpu/%s/topology" % d)])
+        t.check("its CPUs, as /sys has them", m.group(2) if m else said, str(cpus))
+    t.check("in a tab", any("this_machine CPUs.txt" in l for l in out), True)
+    if t.mac or not shutil.which("perf"):
+        return
+    setup(t, "threads")
+    here = t.path("here")
+    out = t.once("prof:program=%s/threads;prof:args=60;profrecord;profwait;frame;command:Show the CPU topology;cppwait;frame;dump:tabs" % here, size="1600x900")
+    files = [os.path.join(dp, f) for dp, _, fs in os.walk(t.dir) for f in fs if f == "this_machine CPUs.txt"]
+    text = open(files[0]).read() if files else ""
+    rows = re.findall(r"^  [0-9]+ (threads|worker) +([0-9]+%)", text, re.M)
+    t.check("where each of the profile's threads ran: both threads, each with its share by group", sorted(r[0] for r in rows), ["threads", "worker"])
 
 
 def test_recorded_here(t):

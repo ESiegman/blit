@@ -155,6 +155,7 @@ std::string LinkTab::dump() {
     if (spec_.plan.defmt) out += " defmt from " + std::string(defmt_level_name(lowest_)) + " records " + std::to_string(records_.size());
     if (stamps_on()) out += " times";
     if (hex_on()) out += " hex";
+    if (sysview()) out += " sysview " + sysview_summary();
     return out;
 }
 
@@ -214,6 +215,24 @@ void LinkTab::push_back() { link_open(); }
 // ---------------------------------------------------------------- the link's thread
 
 void LinkTab::got(const char* p, size_t n) {
+    if (sysview()) {
+        // (Kept, 256 MB at most; the tab's one line says how much, written
+        // over as each read comes: a line, however fast the target sends.)
+        std::string line;
+        {
+            std::lock_guard lock(sv_mu_);
+            if (sv_bytes_.size() + n <= (256u << 20)) {
+                sv_bytes_.append(p, n);
+                sv_dec_.feed(std::string_view(p, n));
+            } else {
+                sv_full_ = true;
+            }
+            line = "\r\x1b[2K" + sv_dec_.summary() + (sv_full_ ? " (256 MB kept: Restart the SystemView recording for more)" : " (Show the RTOS timeline)");
+        }
+        (void)take(line.data(), line.size(), wall_ns());
+        if (told) told();
+        return;
+    }
     if (spec_.plan.defmt) {
         defmt_feed(p, n);
         return;
@@ -262,7 +281,35 @@ void LinkTab::link_open() {
         else status_end({});
         state_ = kOpen;
     }
+    if (sysview()) sysview_start();
     if (told) told();
+}
+
+// SystemView's host commands (SEGGER_SYSVIEW_Int.h): 1 start, 2 stop, 4 the
+// task list, 5 the system's description; down the channel's own down-buffer.
+void LinkTab::sysview_start() {
+    if (link_) link_->send(std::string_view("\x01\x04\x05", 3));
+}
+
+std::string LinkTab::sysview_bytes() {
+    std::lock_guard lock(sv_mu_);
+    return sv_bytes_;
+}
+
+std::string LinkTab::sysview_summary() {
+    std::lock_guard lock(sv_mu_);
+    return sv_dec_.summary();
+}
+
+void LinkTab::sysview_restart() {
+    {
+        std::lock_guard lock(sv_mu_);
+        sv_bytes_.clear();
+        sv_dec_ = SysviewDecoder(false);
+        sv_full_ = false;
+    }
+    if (link_) link_->send(std::string_view("\x02", 1));
+    sysview_start();
 }
 
 void LinkTab::link_closed(const std::string& why) {

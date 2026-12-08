@@ -114,6 +114,9 @@ std::vector<Leaf> leader_tree() {
     cmd("fn", "new file", "New file");
     cmd("fo", "open file\xE2\x80\xA6", "Open a file\xE2\x80\xA6");
     cmd("fO", "open folder\xE2\x80\xA6", "Open a folder\xE2\x80\xA6");
+    cmd("fA", "add folder to session\xE2\x80\xA6", "Add a folder beside the project\xE2\x80\xA6");
+    cmd("fD", "remove folder from session\xE2\x80\xA6", "Remove a folder added beside the project\xE2\x80\xA6");
+    cmd("fW", "folder in new window\xE2\x80\xA6", "Open a folder in a new window\xE2\x80\xA6");
     cmd("ff", "find file", "Go to file");
     cmd("fs", "save", "Save");
     cmd("fS", "save as\xE2\x80\xA6", "Save as\xE2\x80\xA6");
@@ -551,6 +554,8 @@ std::vector<Leaf> leader_tree() {
     cmd("hw", "plot live watch", "Plot the live watch (or stop plotting it)");
     cmd("hW", "live trigger\xE2\x80\xA6", "Set the live watch's trigger\xE2\x80\xA6");
     cmd("hr", "RTT", "Open the board's RTT");
+    cmd("hL", "RTOS timeline", "Show the RTOS timeline (SystemView)");
+    cmd("hQ", "restart SystemView", "Restart the SystemView recording");
     cmd("ht", "SWO trace", "Show the SWO trace's exceptions and PC samples");
     cmd("hx", "peripherals", "Show the peripherals");
     cmd("hk", "fault report", "Show the fault report");
@@ -777,6 +782,8 @@ std::vector<Leaf> leader_tree() {
     cmd("pa", "attach\xE2\x80\xA6", "Attach the profiler to a running program\xE2\x80\xA6");
     cmd("ps", "perf stat", "Count the Profile tab's program's events (perf stat)");
     cmd("pT", "top-down", "Show where the Profile tab's program's pipeline slots go (top-down)");
+    cmd("pO", "OpenMP", "Show the profile's OpenMP regions");
+    cmd("pU", "CPU topology", "Show the CPU topology");
     cmd("px", "stop recording", "Stop recording");
     cmd("po", "open profile\xE2\x80\xA6", "Open a profile\xE2\x80\xA6");
     cmd("pc", "compare\xE2\x80\xA6", "Compare with a profile\xE2\x80\xA6");

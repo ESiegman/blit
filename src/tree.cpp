@@ -480,19 +480,76 @@ void FileTree::set_root(const std::string& path) {
     request(root_.get());
 }
 
+namespace {
+
+std::string clean_top(std::string clean) {
+    while (clean.size() > 1 && (clean.back() == '/' || clean.back() == '\\')) clean.pop_back();
+    return clean;
+}
+
+// Whether `path` is `top` or under it.
+bool under_top(const std::string& path, const std::string& top) {
+    return path.starts_with(top) && (path.size() == top.size() || top == "/" || path[top.size()] == '/');
+}
+
+}  // namespace
+
+void FileTree::set_extras(const std::vector<std::string>& paths) {
+    std::vector<std::unique_ptr<Node>> nodes;
+    std::vector<std::string> tops;
+    for (const std::string& p : paths) {
+        const std::string top = clean_top(p);
+        if (top.empty() || top == root_path_ || std::find(tops.begin(), tops.end(), top) != tops.end()) continue;
+        std::unique_ptr<Node> n;
+        for (size_t i = 0; i < extra_paths_.size(); ++i)
+            if (extra_paths_[i] == top && extras_[i]) n = std::move(extras_[i]);
+        const bool fresh = !n;
+        if (fresh) {
+            n = std::make_unique<Node>();
+            n->dir = n->open = true;
+            const size_t slash = top.find_last_of('/');
+            n->name = slash == std::string::npos || top.size() == 1 ? top : top.substr(slash + 1);
+        }
+        tops.push_back(top);
+        nodes.push_back(std::move(n));
+    }
+    extras_ = std::move(nodes);
+    extra_paths_ = std::move(tops);
+    for (auto& n : extras_)
+        if (!n->loaded) request(n.get());
+    rows_stale_ = true;
+    ++generation_;
+}
+
+std::string FileTree::top_of(const std::string& path) const {
+    if (root_ && under_top(path, root_path_)) return root_path_;
+    for (const std::string& top : extra_paths_)
+        if (under_top(path, top)) return top;
+    return {};
+}
+
 std::string FileTree::path_of(const Node* n) const {
     if (!n || n == root_.get()) return root_path_;
     std::string below;
-    for (const Node* at = n; at && at != root_.get(); at = at->parent) below = "/" + at->name + below;
-    return (root_path_ == "/" ? "" : root_path_) + below;
+    const Node* at = n;
+    for (; at->parent; at = at->parent) below = "/" + at->name + below;
+    std::string top = root_path_;
+    for (size_t i = 0; i < extras_.size(); ++i)
+        if (extras_[i].get() == at) top = extra_paths_[i];
+    return (top == "/" ? "" : top) + below;
 }
 
 FileTree::Node* FileTree::node_at(const std::string& path) {
-    if (!root_ || !path.starts_with(root_path_)) return nullptr;
-    if (path.size() == root_path_.size()) return root_.get();
-    if (root_path_ != "/" && path[root_path_.size()] != '/') return nullptr;
-    Node* at = root_.get();
-    std::string_view rest = std::string_view(path).substr(root_path_.size());
+    if (!root_) return nullptr;
+    Node* at = nullptr;
+    std::string top;
+    if (under_top(path, root_path_)) at = root_.get(), top = root_path_;
+    else
+        for (size_t i = 0; i < extras_.size() && !at; ++i)
+            if (under_top(path, extra_paths_[i])) at = extras_[i].get(), top = extra_paths_[i];
+    if (!at) return nullptr;
+    if (path.size() == top.size()) return at;
+    std::string_view rest = std::string_view(path).substr(top.size());
     while (!rest.empty() && at) {
         while (!rest.empty() && rest.front() == '/') rest.remove_prefix(1);
         if (rest.empty()) break;
@@ -530,6 +587,23 @@ const std::vector<FileTree::Row>& FileTree::rows() {
         rows_.push_back({kid, depth});
         if (kid->dir && kid->open) stack.push_back({kid, 0, depth + 1});
     }
+    // (The other top folders, each a row, what is open in it under it.)
+    for (const auto& extra : extras_) {
+        rows_.push_back({extra.get(), 0});
+        if (!extra->open) continue;
+        stack.push_back({extra.get(), 0, 1});
+        while (!stack.empty()) {
+            At& top = stack.back();
+            if (top.next >= top.node->kids.size()) {
+                stack.pop_back();
+                continue;
+            }
+            Node* kid = top.node->kids[top.next++].get();
+            const u32 depth = top.depth;
+            rows_.push_back({kid, depth});
+            if (kid->dir && kid->open) stack.push_back({kid, 0, depth + 1});
+        }
+    }
     return rows_;
 }
 
@@ -545,6 +619,7 @@ void FileTree::refresh(Node* folder) {
     if (!root_) return;
     if (folder) return request(folder);
     refresh_under(root_.get());
+    for (const auto& extra : extras_) refresh_under(extra.get());
 }
 
 void FileTree::refresh_under(Node* folder) {

@@ -187,6 +187,7 @@ struct App::Session {
     std::map<std::string, FileUse> uses;  // the files used lately (Go to file's ranking), by path
     std::map<std::string, std::vector<std::pair<u64, u64>>> folds;  // each file's folds closed: their header lines and last lines (from 0), by path
     std::vector<std::string> terms;  // the folders the terminals' shells were in, in their order
+    std::vector<std::string> roots;  // the session's other folders, beside the first (appprojects.cpp)
     std::map<std::string, std::vector<std::string>> run_args;  // the arguments each run configuration was run with ("Run with arguments…"), newest first
     std::vector<std::pair<std::string, std::string>> paths;  // the paths printed mapped to the project's (the debugger's sources chosen)
     // Unsaved snapshots: the snapshot's file, where the cursor was, the
@@ -238,6 +239,7 @@ struct App::Session {
                 }
             }
             if (f[0] == "term" && f.size() >= 2 && terms.size() < 16) terms.emplace_back(fields(l, 2)[1]);  // term, the folder (it may have tabs)
+            if (f[0] == "root" && f.size() >= 2 && roots.size() < 32) roots.emplace_back(fields(l, 2)[1]);  // root, another folder of the session (it may have tabs)
             if (f[0] == "runargs" && f.size() >= 2) {  // runargs, the configuration, its arguments (last: they may have tabs), newest first
                 const std::vector<std::string_view> x = fields(l, 3);
                 if (x.size() == 3 && run_args[std::string(x[1])].size() < 12) run_args[std::string(x[1])].emplace_back(x[2]);
@@ -461,6 +463,7 @@ bool App::project_open(const std::string& path) {
     panel_set_workdir(dir);
     recent_add(dir, true);
     if (same) return false;
+    if (panel_has_extras()) panel_extras_set({});  // (the last folder's others: kept in its session; this one's come with it)
     const std::string was = u.folder;
     u.folder = dir;
     pins_.clear();  // (the last folder's: kept in its session)
@@ -549,6 +552,8 @@ std::string App::session_text(const std::string& extra) {
     panel_session(&open, &tab, &cols);
     std::string out = std::string(kFirstLine) + "\nfolder\t" + u.folder + "\ntabs\t" + std::to_string(count) + "\n";
     out += "panel\t" + std::string(open ? "1" : "0") + "\t" + tab + "\t" + std::to_string(cols) + "\n";
+    for (const std::string& more : panel_extras())
+        if (more.find('\n') == std::string::npos) out += "root\t" + more + "\n";
     if (const std::string build = build_chosen(); !build_chosen_auto() && !build.empty() && build.find('\n') == std::string::npos) out += "build\t" + build + "\n";
     out += debug_session_text();
     out += py_session_text(u.folder);
@@ -1009,6 +1014,7 @@ void App::session_apply(Session& st) {
         if (!shells) term_restore(st.terms);
     }
     if (st.panel) panel_session_set(st.panel_open, st.panel_tab, st.panel_cols);
+    if (!layout_applying_ && !st.roots.empty()) panel_extras_set(st.roots);  // (the folder's others, beside it)
     if (!layout_applying_) {  // (a layout is the arrangement alone: the rest of the session stays as it is)
         if (!st.build.empty()) build_choose(st.build);
         debug_session_take(st.debug);

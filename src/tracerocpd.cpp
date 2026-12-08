@@ -22,6 +22,7 @@
 #include "fsio.hpp"
 #include "remote.hpp"
 #include "sql.hpp"
+#include "sysview.hpp"
 #include "tracereaders.hpp"
 
 namespace blit {
@@ -263,11 +264,12 @@ bool read_trace_file(const std::string& path, std::stop_token stop, TraceIndex* 
     }
     std::string text;
     if (!fs_read_whole(path, &text, why, kFileMost, stop)) return false;
+    if (looks_like_sysview(std::string_view(text).substr(0, 4096), path)) return read_sysview_trace(text, out, about, why);  // (SEGGER SystemView's)
     if (looks_like_chrome_trace(std::string_view(text).substr(0, 4096))) return read_chrome_trace(text, out, about, why);
     if (text.substr(0, 4096).find("\"rocprofiler-sdk-tool\"") != std::string::npos)
         return *why = "rocprofv3's own JSON, which blit doesn't read: open the rocpd database it wrote beside it (rocprofv3 writes one with --output-format rocpd, the default)", false;
     if (looks_like_perfetto(text)) return read_perfetto_trace(text, out, about, why);
-    return *why = "not a trace blit reads (a rocpd database, a Perfetto trace, or Chrome trace JSON)", false;
+    return *why = "not a trace blit reads (a rocpd database, a Perfetto trace, Chrome trace JSON, or a SystemView recording)", false;
 }
 
 }  // namespace blit

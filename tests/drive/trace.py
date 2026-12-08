@@ -184,3 +184,103 @@ def test_an_mi300x_trace(t):
     t.check("f: the launch, by its flow", got[-1].split(" · ")[:3], ["hipLaunchKernel", "578 µs", "at 105 ms"])
 
 
+
+
+def sysview_bytes():
+    """A SystemView recording, coded as SEGGER_SYSVIEW.c codes one (its
+    packets: an id, its parameters as 7-bit groups, a string's length then
+    its bytes, an id from 24 with its parameters' length; each with the
+    ticks since the one before): what a FreeRTOS target at 1 MHz ticks
+    sends once the host has started it and asked for its tasks. Three
+    tasks (main, sensor, logger), SysTick and USART1, ten periods of 1 ms:
+    main runs 300 us with SysTick's 20 us in it, sensor 200 us under the
+    mark "frame", logger 50 us and prints, idle the rest with USART1's
+    30 us in it."""
+    out = bytearray()
+    last = [0]
+
+    def u32(v):
+        b = bytearray()
+        while v > 0x7F:
+            b.append((v & 0x7F) | 0x80)
+            v >>= 7
+        b.append(v)
+        return bytes(b)
+
+    def s(text):
+        return bytes([len(text)]) + text.encode()
+
+    def packet(eid, payload=b"", t=None):
+        t = last[0] if t is None else t
+        head = bytes([eid]) if eid < 24 else u32(eid) + u32(len(payload))
+        if t != 0 and last[0] == 0:
+            delta = 0
+        else:
+            delta = t - last[0]
+        last[0] = t
+        out.extend(head + payload + u32(delta))
+
+    RAM, MAIN, SENSOR, LOGGER = 0x20000000, 0x100, 0x200, 0x300  # (ids shrunk: less the RAM base)
+    out.extend(bytes(10))  # sync
+    packet(10)  # TRACE_START
+    packet(24, u32(1000000) + u32(480000000) + u32(RAM) + u32(0))  # INIT: 1 MHz ticks, 480 MHz CPU
+    packet(12, u32(1000), 1000)  # SYSTIME_CYCLES
+    packet(14, s("N=Blinky,D=STM32H743,O=FreeRTOS"), 1000)  # SYSDESC
+    packet(14, s("I#15=SysTick,I#53=USART1"), 1000)
+    for k, (tid, name) in enumerate(((MAIN, "main"), (SENSOR, "sensor"), (LOGGER, "logger"))):
+        packet(9, u32(tid) + u32(3 - k) + s(name), 1000)  # TASK_INFO
+        packet(21, u32(tid) + u32(RAM + 0x1000 * (k + 1)) + u32(1024) + u32(0), 1000)  # STACK_INFO
+    packet(31, u32(1) + u32(7) + s("frame"), 1000)  # EX NAME_MARKER
+    for p in range(10):
+        t0 = 2000 + 1000 * p
+        packet(6, u32(MAIN), t0)  # START_READY
+        packet(4, u32(MAIN), t0 + 1)  # START_EXEC
+        packet(2, u32(15), t0 + 100)  # ISR_ENTER SysTick
+        packet(6, u32(SENSOR), t0 + 110)
+        packet(3, b"", t0 + 120)  # ISR_EXIT
+        packet(7, u32(MAIN) + u32(1), t0 + 301)  # STOP_READY: blocked
+        packet(4, u32(SENSOR), t0 + 302)
+        packet(15, u32(7), t0 + 310)  # MARK_START
+        packet(16, u32(7), t0 + 490)
+        packet(7, u32(SENSOR) + u32(1), t0 + 502)
+        packet(6, u32(LOGGER), t0 + 502)
+        packet(4, u32(LOGGER), t0 + 503)
+        packet(26, s("logged") + u32(0) + u32(0), t0 + 520)  # PRINT_FORMATTED
+        packet(7, u32(LOGGER) + u32(1), t0 + 553)
+        packet(17, b"", t0 + 554)  # IDLE
+        packet(2, u32(53), t0 + 800)
+        packet(3, b"", t0 + 830)
+    packet(11, b"", 12000)  # TRACE_STOP
+    return bytes(out)
+
+
+def test_a_systemview_recording(t):
+    # A SystemView recording (.SVDat, as SystemView saves one and ESP-IDF's
+    # apptrace writes one): opened from the file, a track for each task
+    # (its runs inside the times it was ready), the interrupts by name, the
+    # idle time, the marks, the CPU's load; and its reader's tracks and
+    # cells (tests/trace_test.cpp).
+    setup(t)
+    with open(t.path("proj/blinky.SVDat"), "wb") as f:
+        f.write(sysview_bytes())
+    b = os.path.join(os.path.dirname(t.binary), "blit_trace_test")
+    out = subprocess.run([b, "sysview", t.path("proj/blinky.SVDat"), "100"], capture_output=True, text=True).stdout.splitlines()
+    t.check("decoded: its events, tasks and length", out[:2], ["SystemView: 183 events, 3 tasks, 11.0 ms", "SystemView Blinky: 120 spans, 11000000 ns"])
+    tracks = [l.split(" parent")[0].split(" ", 2)[2] for l in out if l.startswith("track ")]
+    t.check("a track for the interrupts, each task, idle, the marks and the load (none for timers: it has none)", tracks,
+            ["Blinky", "main", "sensor", "logger", "Interrupts", "Marks", "Idle", "CPU load %"])
+    rows = {}  # (each track's lines: its rows, instants, counter)
+    for l in out[2:]:
+        if l.startswith("track "):
+            rows[l.split(" parent")[0].split(" ", 2)[2]] = cur = []
+        elif l.startswith("  "):
+            cur.append(l.strip())
+    t.check("the interrupts by name: SysTick each millisecond, USART1 after it", rows["Interrupts"][0].count("s"), 10)
+    t.check("a task's runs (row 1) inside the times it was ready (row 0)", [r[:7] for r in rows["sensor"][:2]], ["row 0 |", "row 1 |"])
+    t.check("what the logger printed: an instant each", rows["logger"][-1], "instants 10")
+    t.check("the load: a sample each millisecond", rows["CPU load %"][0], "counter 11 samples, 58.3 to 100")
+    got = t.once("workdir:%s;frame;open:%s;tracewait;frame;tracedump" % (t.path("proj"), t.path("proj/blinky.SVDat")), size="1400x900")
+    t.check("opened as a trace: the system's name, SystemView, its length", got[:2], ["Trace: blinky.SVDat", " Blinky  SystemView · 11.0 ms · 120 spans"])
+    names = [l[:18].strip(" │") for l in got[5:got.index("") if "" in got else len(got)] if l[:18].strip(" │")]
+    t.check("its tracks, the tasks in the order they were made", names,
+            ["▾ Blinky", "Interrupts", "main", "sensor", "logger", "Idle", "Marks", "CPU load %"])

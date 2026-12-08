@@ -459,8 +459,58 @@ std::shared_ptr<FileIndex> Finder::walk(const std::string& root, const FinderOpt
         return true;
     };
     flatten(flatten, top_folder);
+#if !defined(BLIT_AGENT)
+    // (The session's other folders: each walked as the first, under the path to it.)
+    if (!o.also.empty() && !ix->truncated) {
+        FinderOptions one = o;
+        one.also.clear();
+        for (const std::string& more : o.also) {
+            if (more.empty() || is_remote(more) || more == ix->root || (epoch && epoch->load(std::memory_order_relaxed) != mine)) continue;
+            one.max_files = o.max_files > ix->offs.size() ? static_cast<u32>(o.max_files - ix->offs.size()) : 0;
+            if (!one.max_files) break;
+            const std::shared_ptr<FileIndex> sub = walk(more, one, epoch, mine);
+            const std::string prefix = relative_to(ix->root, sub->root) + "/";
+            for (size_t i = 0; i < sub->size(); ++i) {
+                ix->offs.push_back(static_cast<u32>(ix->names.size()));
+                ix->names += prefix;
+                ix->names += sub->path(i);
+            }
+            ix->truncated |= sub->truncated;
+        }
+    }
+#endif
     ix->offs.push_back(static_cast<u32>(ix->names.size()));
     return ix;
+}
+
+std::string relative_to(const std::string& from, const std::string& to) {
+    auto parts = [](std::string_view p) {
+        std::vector<std::string_view> out;
+        while (!p.empty()) {
+            const size_t slash = p.find('/');
+            if (const std::string_view part = p.substr(0, slash); !part.empty() && part != ".") out.push_back(part);
+            if (slash == std::string_view::npos) break;
+            p.remove_prefix(slash + 1);
+        }
+        return out;
+    };
+    const std::vector<std::string_view> a = parts(from), b = parts(to);
+    size_t common = 0;
+    while (common < a.size() && common < b.size() && a[common] == b[common]) ++common;
+    std::string out;
+    for (size_t i = common; i < a.size(); ++i) out += out.empty() ? ".." : "/..";
+    for (size_t i = common; i < b.size(); ++i) (out += out.empty() ? "" : "/") += b[i];
+    return out.empty() ? std::string(".") : out;
+}
+
+std::string index_path(const FileIndex& ix, std::string_view rel) {
+    std::string top = ix.root;
+    while (rel.starts_with("../")) {
+        const size_t slash = top.find_last_of('/');
+        top = slash == std::string::npos || slash == 0 ? std::string("/") : top.substr(0, slash);
+        rel.remove_prefix(3);
+    }
+    return (top == "/" ? std::string() : top) + "/" + std::string(rel);
 }
 
 // ---------------------------------------------------------------- searching
