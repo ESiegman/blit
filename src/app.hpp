@@ -2353,6 +2353,11 @@ private:
     void trace_open(const std::string& path);
     void trace_memory();
     void triton_pick();
+    bool lfs_where(std::string* root, std::string* rel);
+    void lfs_fetch(bool all);
+    void lfs_lock(bool lock);
+    void lfs_show();
+    void todos_show();
     void array_compare_ask();
     void array_compare_run(const std::string& a, const std::string& b, const std::string& tol);
     std::string array_tol_;  // (the last tolerance typed)

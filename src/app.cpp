@@ -1,4 +1,5 @@
 #include "app.hpp"
+#include "lfs.hpp"
 #include "applua.hpp"
 
 #include "doclib.hpp"
@@ -882,6 +883,10 @@ bool App::open_path(const char* p, bool must_exist) {
     // (The keyboard in the terminals' split, its few rows: a file opens in
     // the split it came from, where it is read and edited.)
     if (Pane* to = open_target(); to != pane_) focus_pane(to);
+    // (A Git LFS pointer, the file not fetched: as text, whatever its name says it is, and said so.)
+    LfsPointer lfs;
+    const bool pointer = !is_remote(full) && lfs_pointer_here(full, &lfs);
+    if (!pointer) {
     if (!text_open_ && TableTabs::is_data_path(full)) return table_open(full);  // an .npz, Parquet, a workbook, HDF5: the table view (datafile.hpp)
     if (data_kind(full) == DataKind::kNpy && npy_as_table(full)) return table_open(full);  // an array that is not a picture's shape: its table
     if (ImageTabs::is_data_path(full)) return image_open(full, true);  // a picture read as data: the inspector (inspect.hpp)
@@ -895,6 +900,8 @@ bool App::open_path(const char* p, bool must_exist) {
     if (!text_open_ && !is_remote(full) && fwimage_path(full)) return fwimage_open(full);  // a firmware image: its ranges (appfwimage.cpp)
     if (!text_open_ && !is_remote(full) && full.ends_with(".ioc") && ioc_open(full)) return true;  // a CubeMX project: its pins and clocks (appioc.cpp; one it cannot read, as text)
     if (!text_open_ && !is_remote(full) && TableTabs::is_table_path(full)) return table_open(full);  // a CSV or TSV as a table (apptable.cpp; another machine's once it comes)
+    }
+    if (pointer) notify("A Git LFS pointer: " + full.substr(full.find_last_of('/') + 1) + " (" + lfs_size(lfs.size) + ") is not fetched. \"Fetch the Git LFS file\" gets it", 1);
     auto fresh = std::make_shared<Doc>();
     fresh->ed.tab_width = cfg_.tab_width;
     std::string err;

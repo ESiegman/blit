@@ -880,6 +880,12 @@ void App::commands_create() {
     own("Show the trace's GPU memory", {}, [this] { trace_memory(); });
     own("Show a Triton kernel's GPU code\xE2\x80\xA6", {}, [this] { triton_pick(); });
     own("Compare two arrays\xE2\x80\xA6", {}, [this] { array_compare_ask(); });
+    own("Fetch the Git LFS file", {}, [this] { lfs_fetch(false); });
+    own("Fetch the Git LFS files", {}, [this] { lfs_fetch(true); });
+    own("Lock the file (Git LFS)", {}, [this] { lfs_lock(true); });
+    own("Unlock the file (Git LFS)", {}, [this] { lfs_lock(false); });
+    own("Show the Git LFS files and locks", {}, [this] { lfs_show(); });
+    own("Show the TODOs", {}, [this] { todos_show(); });
     own("Stop when a HIP call fails (on or off)", {}, [this] { debug_toggle_hip_errors(); });
     own("Show the fault report", {}, [this] { debug_fault_open(); });
     own("Show the peripherals", {}, [this] { debug_periph_open(); });

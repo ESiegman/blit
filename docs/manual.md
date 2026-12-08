@@ -1879,6 +1879,19 @@ messages; a plain diff is checked first and applied to the files with `git
 apply`. A mailbox that stops at a conflict stops as a rebase does;
 "Git: Stop applying the mailbox (am --abort)" gives it up.
 
+**Git LFS.** A file Git LFS keeps that was not fetched is only its
+pointer (three lines: LFS's version, the object's id, its size). blit
+opens one as text, whatever its name says it is (a `.png`, a `.bit`, a
+`.vcd`), and says so with the size of what it stands for. **Fetch the Git
+LFS file** gets the one in front (`git lfs pull --include=PATH`) and
+opens it again as what it now is (a picture, a dump's waves, a firmware
+image); **Fetch the Git LFS files** gets them all. **Show the Git LFS
+files and locks** (`\ g K`) lists the files LFS keeps (`git lfs ls-files
+--long`), which are only pointers here, and who holds a lock on which
+(`git lfs locks`); **Lock the file (Git LFS)** and **Unlock the file (Git
+LFS)** lock the one in front. These need `git-lfs` installed. (Tested
+with a stand-in for git-lfs.)
+
 **Files that change on disk** under an open tab (git switched branches,
 pulled, merged or discarded; or another program wrote them) are read again
 when that happens and when the window gets focus, keeping the cursor's
@@ -2186,6 +2199,16 @@ home folder. Enter on a file opens it; a name that is not there opens a
 new file of that name (or, when saving, is the name saved under: saving
 over a file that is there asks first). To choose a folder, go into it and
 take its first row, "Use this folder".
+
+**TODOs.** **Show the TODOs** (`Space f z`) finds the project's `TODO`,
+`FIXME`, `XXX`, `HACK` and `BUG` comments (with `git grep` in a
+repository, else `grep -r`, on another machine too) and puts them in the
+quickfix list, titled with how many of each: a word counts only on its
+own, in capitals, inside a comment (after `//`, `#`, `--`, `;`, `%`, `/*`
+or `<!--`), so a variable named `todo_list` or the word in a string is left
+out. A name in brackets after it (`TODO(eren):`) is shown beside the
+text; FIXME and BUG are marked as errors, the rest as notes. Enter goes to
+one, `]q` and `[q` step through them.
 
 ```lua
 blit.opt.search.ignore = { "*.log", "/dist/" }  -- more to leave out, as in a .gitignore

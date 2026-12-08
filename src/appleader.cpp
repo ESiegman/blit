@@ -155,6 +155,7 @@ std::vector<Leaf> leader_tree() {
     cmd("fB", "blit on the PATH", "Put the blit command on the PATH");
     cmd("fk", "copy here\xE2\x80\xA6", "Save a copy on this machine\xE2\x80\xA6");
     cmd("fK", "copy elsewhere\xE2\x80\xA6", "Save a copy on another machine\xE2\x80\xA6");
+    cmd("fz", "TODOs", "Show the TODOs");
 
     group("E", "edit");
     cmd("Eu", "undo", "Undo");
@@ -252,6 +253,7 @@ std::vector<Leaf> leader_tree() {
     cmd("gV", "diffs: two columns / one", "Git: Diffs in two columns or one");
     cmd("gQ", "resolve simple conflicts", "Git: Resolve the simple conflicts");
     cmd("gY", "stop applying mailbox", "Git: Stop applying the mailbox (am --abort)");
+    cmd("gK", "LFS files and locks", "Show the Git LFS files and locks");
     group("gv", "bisect");
     cmd("gvs", "start", "Git: Bisect: start");
     cmd("gvg", "good", "Git: Bisect: the commit checked out is good");
