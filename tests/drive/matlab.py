@@ -655,3 +655,30 @@ def test_outline_and_folds(t):
     t.check("a class and its method", run(t, "workdir:%s;frame;key:cmd+alt+O;frame;finddump" % P, P + "/Shape.m"), "pick [] 2 : >Shape  · class   area  · method")
     t.check("functions", run(t, "workdir:%s;frame;key:cmd+alt+O;frame;finddump" % P, P + "/tools.m"), "pick [] 2 : >tools  · function helper  · function")
     t.check("every block folds", run(t, "workdir:%s;frame;command:Fold every block;frame;folddump" % P, P + "/Shape.m"), "folds 1-9 2-3 5-8 6-7 | rows 1 10 11")
+
+
+
+def test_mat_objects(t):
+    # MATLAB's newer objects, in a file MATLAB R2026b wrote (save -v7; its
+    # own text for each in objects_expected.txt): each read from the file's
+    # subsystem and shown as MATLAB shows it. A string in quotes, a missing
+    # one <missing>; a datetime in its format (none: the date alone when
+    # every one is at midnight), in its time zone; a categorical's category,
+    # <undefined> for none; a duration's digits; a table's variables as its
+    # columns, its row names first; each inside a struct and a cell too.
+    t.init(INIT)
+    shutil.copy(os.path.join(FIX, "objects_v7.mat"), t.path("objects_v7.mat"))
+    p = t.path("objects_v7.mat")
+    rows = lambda got: got.split(" | rows ")[-1]
+    got = " ;; ".join(t.once("tablewait;frame;tabledump;key:shift+G;key:k;key:k;key:k;key:k;key:k;key:k;key:k;frame;tabledump;key:shift+G;frame;tabledump", p, size="1400x330"))
+    t.check("listed: each with MATLAB's class, its size and its value", " ;; ".join(rows(l) for l in got.split(" ;; ")),
+            '1:s1,string,1x1,"hello" 2:s2,string,2x2,2x2 string 3:s0,string,0x3,0x3 string 4:d1,datetime,1x1,15-Mar-2024 13:45:30 5:d2,datetime,2x2,2x2 datetime ;; '
+            "6:d3,datetime,1x1,30-Jun-2021 12:00:00 7:d4,datetime,1x1,02/01/2024 8:c1,categorical,1x4,[red green red blue] 9:c2,categorical,4x1,[lo; hi; mid; <undefined>] 10:t1,table,3x5,variables: n, s, c, d, cel ;; "
+            "9:c2,categorical,4x1,[lo; hi; mid; <undefined>] 10:t1,table,3x5,variables: n, s, c, d, cel 11:du,duration,1x1,01:30:15 12:st,struct,1x1,fields: name, when 13:ce,cell,1x3,1x3 cell")
+    opened = lambda k: rows(table(t, "tablewait;" + "key:j;" * k + "key:Return;tablewait;frame;tabledump", p).split(" ;; ")[-1])
+    t.check("a string array: its rows and columns", opened(1), '1:"a","bc" 2:<missing>,"déjà"')
+    t.check("a datetime array: NaT for none", opened(4), "1:01-Jan-2020 00:00:00,NaT 2:30-Jun-2021 00:00:00,31-Dec-1999 23:59:59")
+    t.check("a categorical's, a row as a column", opened(7), "1:red 2:green 3:red 4:blue")
+    t.check("a table: its rows, its variables", opened(9), "1:r1,1,\"x\",a,01-Jan-2024,{'p'} 2:r2,2,\"y\",b,02-Jan-2024,{'q'} 3:r3,3,\"z\",a,03-Jan-2024,{'r'}")
+    t.check("in a struct", opened(11), '1:name,string,1x1,"inside" 2:when,datetime,1x1,01-Jan-2000')
+    t.check("in a cell", opened(12), '1:{1,1},string,1x1,"cellstr" 2:{1,2},datetime,1x1,03-Feb-2001 3:{1,3},categorical,1x1,k')

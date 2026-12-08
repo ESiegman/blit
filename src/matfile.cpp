@@ -6,6 +6,8 @@
 #include <cctype>
 #include <cmath>
 #include <iterator>
+#include <map>
+#include <mutex>
 #include <cstdio>
 #include <cstring>
 
@@ -189,6 +191,29 @@ bool matrix(const Reader& r, std::string_view body, MatValue* v, int depth, u64 
         v->complex = (word >> 8) & 0x08;
         v->logical = (word >> 8) & 0x02;
     }
+    if (v->cls == mxOPAQUE) {
+        // (no size: its name, its type system's ("MCOS"), its class's, then
+        // its reference into the subsystem, a uint32 column: 0xDD000000, the
+        // objects' dims, each one's number, the class's)
+        v->dims = {1, 1};
+        if (v->name.empty()) v->name = text_of(dims.data);
+        Element cls_name, inner;
+        if (!element(in, name.next, &cls_name, why) || !element(in, cls_name.next, &inner, why)) return false;
+        v->class_name = text_of(cls_name.data);
+        MatValue ref;
+        if (!value(in, inner, &ref, depth + 1, most, why)) return false;
+        if (text_of(name.data) == "MCOS" && ref.cls == mxUINT32 && ref.re.size() >= 4 && ref.re[0] == 0xDD000000) {
+            const u64 nd = static_cast<u64>(ref.re[1]);
+            if (nd >= 2 && ref.re.size() >= 3 + nd) {
+                v->dims.assign(ref.re.begin() + 2, ref.re.begin() + 2 + static_cast<ptrdiff_t>(nd));
+                for (size_t i = 2 + nd; i < ref.re.size(); ++i) v->object.push_back(static_cast<u32>(ref.re[i]));
+            }
+        } else {
+            v->kids.push_back(std::move(ref));  // (the subsystem's FileWrapper__: its cell)
+        }
+        v->note = "MATLAB object: " + (v->class_name.empty() ? std::string("of a class not named") : v->class_name) + " (its values are in the file's MATLAB-only part, which could not be read)";
+        return true;
+    }
     {
         std::vector<double> d;
         const u64 n = dims.data.size() / std::max<size_t>(1, type_size(dims.type));
@@ -294,14 +319,6 @@ bool matrix(const Reader& r, std::string_view body, MatValue* v, int depth, u64 
         case mxFUNCTION:
             v->note = "a function handle";
             return true;
-        case mxOPAQUE: {
-            // (MATLAB's newer objects: their class's name, the rest in the subsystem's data)
-            Element a, b;
-            if (element(in, at, &a, why) && element(in, a.next, &b, why)) v->class_name = text_of(b.data);
-            why->clear();
-            v->note = "MATLAB object: " + (v->class_name.empty() ? std::string("of a class not named") : v->class_name) + " (its values are in the file's MATLAB-only part, which is not read)";
-            return true;
-        }
         default:
             v->note = "of a class not read (" + std::to_string(v->cls) + ")";
             return true;
@@ -521,8 +538,89 @@ public:
     u64 nz_ = 0;
 };
 
+// A newer object read as its elements' text (string, datetime, duration, categorical).
+bool texty(const MatValue& v) { return v.cls == mxOPAQUE && v.object.empty() && v.note.empty() && v.class_name != "table"; }
+bool is_table(const MatValue& v) { return v.cls == mxOPAQUE && v.object.empty() && v.note.empty() && v.class_name == "table"; }
+
+// Row r of a table's variable: its columns' elements on that row.
+std::string row_text(const MatValue& col, u64 r) {
+    const u64 rows = col.dims.empty() ? 0 : col.dims[0];
+    if (r >= rows) return {};
+    if (col.cls == mxCHAR) return char_row(col, r);
+    const u64 per = rows ? col.count() / rows : 0;
+    std::string s;
+    for (u64 k = 0; k < per; ++k) s += (k ? " " : "") + mat_cell_text(col, k * rows + r);
+    return s;
+}
+
+// A string, datetime, duration or categorical array: its elements' text in
+// its rows and columns (a row vector as a column).
+class MatTexts final : public TableSource {
+public:
+    MatTexts(std::shared_ptr<const MatFile> file, const MatValue* v) : file_(std::move(file)), v_(v) {
+        rows_ = v->dims[0];
+        u64 per = 1;
+        for (size_t i = 1; i < v->dims.size(); ++i) per *= v->dims[i];
+        if (rows_ == 1 && per > 1) {
+            flipped_ = true;
+            rows_ = per;
+            per = 1;
+        }
+        cols_n_ = std::min<u64>(per, 4096);
+        for (u64 c = 0; c < cols_n_; ++c) cols_.push_back({flipped_ ? std::string("Value") : std::to_string(c + 1)});
+        fit_widths(cols_, *this);
+    }
+    const std::vector<TableColumn>& columns() const override { return cols_; }
+    u64 rows() const override { return rows_; }
+    void row(u64 r, std::vector<std::string>& out) const override {
+        out.assign(cols_.size(), {});
+        if (r >= rows_) return;
+        if (flipped_) out[0] = mat_cell_text(*v_, r);
+        else
+            for (u64 c = 0; c < cols_n_; ++c) out[c] = mat_cell_text(*v_, c * rows_ + r);
+    }
+    std::string kind() const override { return "mat"; }
+
+    std::shared_ptr<const MatFile> file_;
+    const MatValue* v_;
+    std::vector<TableColumn> cols_;
+    u64 rows_ = 0, cols_n_ = 0;
+    bool flipped_ = false;
+};
+
+// A table: its variables as columns (its row names first), a row each;
+// Enter on a row opens that row's values.
+class MatTableOf final : public TableSource {
+public:
+    MatTableOf(std::shared_ptr<const MatFile> file, const MatValue* v) : file_(std::move(file)), v_(v) {
+        if (!v->texts.empty()) cols_.push_back({"Row"});
+        for (const MatValue& c : v->kids) {
+            TableColumn col{c.name};
+            if (numeric(c) && !c.complex && !c.logical && c.count() == v->dims[0]) col.type = c.cls == mxDOUBLE || c.cls == mxSINGLE ? ColType::kFloat : ColType::kInt;
+            cols_.push_back(std::move(col));
+        }
+        fit_widths(cols_, *this);
+    }
+    const std::vector<TableColumn>& columns() const override { return cols_; }
+    u64 rows() const override { return v_->dims[0]; }
+    void row(u64 r, std::vector<std::string>& out) const override {
+        out.assign(cols_.size(), {});
+        if (r >= v_->dims[0]) return;
+        size_t at = 0;
+        if (!v_->texts.empty()) out[at++] = r < v_->texts.size() ? v_->texts[r] : std::string();
+        for (const MatValue& c : v_->kids) out[at++] = row_text(c, r);
+    }
+    std::string kind() const override { return "mat"; }
+
+    std::shared_ptr<const MatFile> file_;
+    const MatValue* v_;
+    std::vector<TableColumn> cols_;
+};
+
 std::shared_ptr<TableSource> open_value(const std::shared_ptr<const MatFile>& file, const MatValue& v) {
     if (!v.note.empty()) return nullptr;
+    if (texty(v)) return v.count() > 1 ? std::make_shared<MatTexts>(file, &v) : nullptr;
+    if (is_table(v)) return std::make_shared<MatTableOf>(file, &v);
     if (v.cls == mxSPARSE) return std::make_shared<MatSparse>(file, &v);
     if (numeric(v) || v.cls == mxCHAR) return v.count() > (v.cls == mxCHAR ? 0u : 1u) ? std::make_shared<MatMatrix>(file, &v) : nullptr;  // (a number alone: its row says it)
     if (v.cls == mxCELL) {
@@ -698,6 +796,692 @@ bool mat_read_v4(std::string_view bytes, MatFile* out, std::string* why, u64 mos
 
 }  // namespace
 
+namespace {
+
+// ---- Time zones, from the system's tz database (TZif files) ----
+
+i64 days_from_civil(i64 y, unsigned m, unsigned d) {
+    y -= m <= 2;
+    const i64 era = (y >= 0 ? y : y - 399) / 400;
+    const unsigned yoe = static_cast<unsigned>(y - era * 400);
+    const unsigned doy = (153 * (m > 2 ? m - 3 : m + 9) + 2) / 5 + d - 1;
+    const unsigned doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    return era * 146097 + static_cast<i64>(doe) - 719468;
+}
+
+void civil_from_days(i64 z, i64* y, unsigned* m, unsigned* d) {
+    z += 719468;
+    const i64 era = (z >= 0 ? z : z - 146096) / 146097;
+    const unsigned doe = static_cast<unsigned>(z - era * 146097);
+    const unsigned yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    const unsigned doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    const unsigned mp = (5 * doy + 2) / 153;
+    *d = doy - (153 * mp + 2) / 5 + 1;
+    *m = mp < 10 ? mp + 3 : mp - 9;
+    *y = static_cast<i64>(yoe) + era * 400 + (*m <= 2);
+}
+
+i64 floor_div(i64 a, i64 b) { return a / b - ((a % b != 0) && ((a < 0) != (b < 0))); }
+
+// A zone's offsets: its transitions, and the rule (POSIX's TZ string, the
+// file's last line) for the times after them.
+struct Zone {
+    struct Type { i32 off = 0; bool dst = false; std::string abbr; };
+    std::vector<i64> at;
+    std::vector<u8> type_of;
+    std::vector<Type> types;
+    // The rule: standard and daylight offsets, names, and when daylight time starts and ends.
+    bool has_rule = false, rule_dst = false;
+    Type std_t, dst_t;
+    struct When { int m = 0, w = 0, d = 0; i32 time = 7200; } start, end;
+    bool ok = false;
+};
+
+bool posix_name(std::string_view& s, std::string* out) {
+    if (!s.empty() && s[0] == '<') {
+        const size_t e = s.find('>');
+        if (e == std::string_view::npos) return false;
+        *out = std::string(s.substr(1, e - 1));
+        s.remove_prefix(e + 1);
+        return true;
+    }
+    size_t n = 0;
+    while (n < s.size() && std::isalpha(static_cast<unsigned char>(s[n]))) ++n;
+    if (n < 3) return false;
+    *out = std::string(s.substr(0, n));
+    s.remove_prefix(n);
+    return true;
+}
+
+bool posix_time(std::string_view& s, i32* out) {  // [+-]hh[:mm[:ss]]
+    int sign = 1;
+    if (!s.empty() && (s[0] == '+' || s[0] == '-')) {
+        sign = s[0] == '-' ? -1 : 1;
+        s.remove_prefix(1);
+    }
+    i32 parts[3] = {0, 0, 0};
+    for (int k = 0; k < 3; ++k) {
+        if (s.empty() || !std::isdigit(static_cast<unsigned char>(s[0]))) {
+            if (k == 0) return false;
+            break;
+        }
+        i32 x = 0;
+        while (!s.empty() && std::isdigit(static_cast<unsigned char>(s[0]))) {
+            x = x * 10 + (s[0] - '0');
+            s.remove_prefix(1);
+        }
+        parts[k] = x;
+        if (k < 2 && !s.empty() && s[0] == ':') s.remove_prefix(1);
+        else break;
+    }
+    *out = sign * (parts[0] * 3600 + parts[1] * 60 + parts[2]);
+    return true;
+}
+
+bool posix_when(std::string_view& s, Zone::When* w) {  // Mm.w.d[/time] (the others, Jn and n, are not read)
+    if (s.empty() || s[0] != 'M') return false;
+    s.remove_prefix(1);
+    int v[3] = {0, 0, 0};
+    for (int k = 0; k < 3; ++k) {
+        if (s.empty() || !std::isdigit(static_cast<unsigned char>(s[0]))) return false;
+        while (!s.empty() && std::isdigit(static_cast<unsigned char>(s[0]))) {
+            v[k] = v[k] * 10 + (s[0] - '0');
+            s.remove_prefix(1);
+        }
+        if (k < 2) {
+            if (s.empty() || s[0] != '.') return false;
+            s.remove_prefix(1);
+        }
+    }
+    w->m = v[0], w->w = v[1], w->d = v[2];
+    if (!s.empty() && s[0] == '/') {
+        s.remove_prefix(1);
+        if (!posix_time(s, &w->time)) return false;
+    }
+    return w->m >= 1 && w->m <= 12 && w->w >= 1 && w->w <= 5 && w->d >= 0 && w->d <= 6;
+}
+
+void read_rule(std::string_view s, Zone* z) {
+    i32 off = 0;
+    if (!posix_name(s, &z->std_t.abbr) || !posix_time(s, &off)) return;
+    z->std_t.off = -off;  // (POSIX's are west of UTC)
+    z->has_rule = true;
+    if (s.empty()) return;
+    if (!posix_name(s, &z->dst_t.abbr)) return;
+    z->dst_t.off = z->std_t.off + 3600;
+    z->dst_t.dst = true;
+    if (!s.empty() && s[0] != ',') {
+        if (!posix_time(s, &off)) return;
+        z->dst_t.off = -off;
+    }
+    if (s.empty() || s[0] != ',') return;
+    s.remove_prefix(1);
+    if (!posix_when(s, &z->start) || s.empty() || s[0] != ',') return;
+    s.remove_prefix(1);
+    if (!posix_when(s, &z->end)) return;
+    z->rule_dst = true;
+}
+
+u32 be32(std::string_view b, size_t at) {
+    return (static_cast<u32>(static_cast<u8>(b[at])) << 24) | (static_cast<u32>(static_cast<u8>(b[at + 1])) << 16) | (static_cast<u32>(static_cast<u8>(b[at + 2])) << 8) | static_cast<u8>(b[at + 3]);
+}
+
+Zone read_zone(const std::string& name) {
+    Zone z;
+    // (a name of the database's own: letters, digits, "/", "_", "-", "+"; no "..")
+    if (name.empty() || name.find("..") != std::string::npos || name[0] == '/') return z;
+    for (const char c : name)
+        if (!std::isalnum(static_cast<unsigned char>(c)) && c != '/' && c != '_' && c != '-' && c != '+') return z;
+    std::string bytes;
+    for (const char* dir : {"/usr/share/zoneinfo/", "/var/db/timezone/zoneinfo/", "/usr/lib/zoneinfo/"}) {
+        if (std::FILE* f = std::fopen((std::string(dir) + name).c_str(), "rb")) {
+            char buf[65536];
+            size_t n;
+            while ((n = std::fread(buf, 1, sizeof buf, f)) > 0 && bytes.size() < (1u << 20)) bytes.append(buf, n);
+            std::fclose(f);
+            break;
+        }
+    }
+    std::string_view b = bytes;
+    if (b.size() < 44 || !b.starts_with("TZif")) return z;
+    auto counts = [&](size_t at, u32 c[6]) {
+        for (int k = 0; k < 6; ++k) c[k] = be32(b, at + 20 + 4 * k);
+    };
+    u32 c[6];
+    counts(0, c);
+    size_t at = 44;
+    int width = 4;
+    auto block = [&](u32 cc[6], int w) {
+        return static_cast<size_t>(cc[3]) * w + cc[3] + cc[4] * 6u + cc[5] + cc[2] * (w + 4u) + cc[1] + cc[0];
+    };
+    if (b[4] >= '2') {  // (the 64-bit part after the 32-bit one)
+        at += block(c, 4);
+        if (at + 44 > b.size() || b.substr(at, 4) != "TZif") return z;
+        counts(at, c);
+        at += 44;
+        width = 8;
+    }
+    if (at + block(c, width) > b.size()) return z;
+    const u32 timecnt = c[3], typecnt = c[4], charcnt = c[5];
+    for (u32 i = 0; i < timecnt; ++i) {
+        const size_t p = at + i * static_cast<size_t>(width);
+        i64 t = width == 8 ? static_cast<i64>((static_cast<u64>(be32(b, p)) << 32) | be32(b, p + 4)) : static_cast<i32>(be32(b, p));
+        z.at.push_back(t);
+    }
+    at += timecnt * static_cast<size_t>(width);
+    for (u32 i = 0; i < timecnt; ++i) z.type_of.push_back(static_cast<u8>(b[at + i]));
+    at += timecnt;
+    const size_t chars = at + typecnt * 6u;
+    for (u32 i = 0; i < typecnt; ++i) {
+        Zone::Type t;
+        t.off = static_cast<i32>(be32(b, at + 6 * i));
+        t.dst = b[at + 6 * i + 4] != 0;
+        const u8 ai = static_cast<u8>(b[at + 6 * i + 5]);
+        if (ai < charcnt) t.abbr = text_of(b.substr(chars + ai, charcnt - ai));
+        z.types.push_back(std::move(t));
+    }
+    if (z.types.empty()) return z;
+    for (const u8 t : z.type_of)
+        if (t >= z.types.size()) return z;
+    if (width == 8) {
+        size_t end = at + block(c, 8);
+        if (end < b.size() && b[end] == '\n') {
+            const size_t nl = b.find('\n', end + 1);
+            if (nl != std::string_view::npos) read_rule(b.substr(end + 1, nl - end - 1), &z);
+        }
+    }
+    z.ok = true;
+    return z;
+}
+
+// When daylight time starts or ends in `year`, in UTC (the rule's time is
+// the wall clock's then, in the offset before it).
+i64 rule_instant(i64 year, const Zone::When& w, i32 off_before) {
+    const i64 first = days_from_civil(year, static_cast<unsigned>(w.m), 1);
+    const int wd = static_cast<int>(((first % 7) + 11) % 7);  // (0 Sunday: 1970-01-01 was a Thursday)
+    i64 day = 1 + (w.d - wd + 7) % 7 + (w.w - 1) * 7;
+    static constexpr int kDays[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    const bool leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+    const int most = kDays[w.m - 1] + (w.m == 2 && leap);
+    while (day > most) day -= 7;
+    return (first + day - 1) * 86400 + w.time - off_before;
+}
+
+const Zone::Type* zone_type(const Zone& z, i64 t) {
+    if (!z.at.empty() && t >= z.at.front() && (t < z.at.back() || !z.has_rule)) {
+        const size_t i = static_cast<size_t>(std::upper_bound(z.at.begin(), z.at.end(), t) - z.at.begin()) - 1;
+        return &z.types[z.type_of[i]];
+    }
+    if (!z.at.empty() && t < z.at.front()) {
+        for (const Zone::Type& ty : z.types)
+            if (!ty.dst) return &ty;
+        return &z.types[0];
+    }
+    if (!z.has_rule) return z.at.empty() ? &z.types[0] : &z.types[z.type_of.back()];
+    if (!z.rule_dst) return &z.std_t;
+    i64 y;
+    unsigned m, d;
+    civil_from_days(floor_div(t + z.std_t.off, 86400), &y, &m, &d);
+    const i64 s = rule_instant(y, z.start, z.std_t.off), e = rule_instant(y, z.end, z.dst_t.off);
+    const bool in = s < e ? (t >= s && t < e) : (t >= s || t < e);
+    return in ? &z.dst_t : &z.std_t;
+}
+
+// A time zone's offset east of UTC at `t` (seconds), and its abbreviation:
+// a name of the tz database's, "UTC", or an offset ("+05:30", "-0800").
+bool zone_offset(const std::string& tz, i64 t, i32* off, std::string* abbr) {
+    if (tz == "UTC" || tz == "GMT" || tz == "Z") {
+        *off = 0, *abbr = tz == "Z" ? "UTC" : tz;
+        return true;
+    }
+    if (!tz.empty() && (tz[0] == '+' || tz[0] == '-')) {
+        std::string digits;
+        for (const char c : tz.substr(1))
+            if (std::isdigit(static_cast<unsigned char>(c))) digits += c;
+        if (digits.size() == 4 || digits.size() == 2) {
+            const i32 h = std::stoi(digits.substr(0, 2)), mi = digits.size() == 4 ? std::stoi(digits.substr(2)) : 0;
+            *off = (tz[0] == '-' ? -1 : 1) * (h * 3600 + mi * 60);
+            *abbr = tz;
+            return true;
+        }
+        return false;
+    }
+    static std::mutex mu;
+    static std::map<std::string, Zone> zones;
+    std::lock_guard lock(mu);
+    auto it = zones.find(tz);
+    if (it == zones.end()) it = zones.emplace(tz, read_zone(tz)).first;
+    if (!it->second.ok) return false;
+    const Zone::Type* ty = zone_type(it->second, t);
+    *off = ty->off, *abbr = ty->abbr;
+    return true;
+}
+
+// ---- Datetimes and durations as MATLAB shows them ----
+
+constexpr const char* kMonths[] = {"January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"};
+constexpr const char* kDaysOfWeek[] = {"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"};
+
+std::string padded(i64 x, int n) {
+    std::string s = std::to_string(x < 0 ? -x : x);
+    while (static_cast<int>(s.size()) < n) s.insert(s.begin(), '0');
+    return (x < 0 ? "-" : "") + s;
+}
+
+std::string offset_text(i32 off, bool colon) {
+    const i32 a = off < 0 ? -off : off;
+    return std::string(off < 0 ? "-" : "+") + padded(a / 3600, 2) + (colon ? ":" : "") + padded(a / 60 % 60, 2);
+}
+
+// The format MATLAB gives a datetime with none of its own: the date alone
+// when every one of them is at midnight.
+std::string default_datetime_format(const std::vector<double>& wall_ms) {
+    for (const double ms : wall_ms)
+        if (std::isfinite(ms) && floor_div(static_cast<i64>(std::floor(ms)), 86400000) * 86400000 != static_cast<i64>(std::floor(ms))) return "dd-MMM-uuuu HH:mm:ss";
+    return "dd-MMM-uuuu";
+}
+
+std::string datetime_at(double ms, std::string_view format, std::string_view tz, i32 off, const std::string& abbr) {
+    if (std::isnan(ms)) return "NaT";
+    if (std::isinf(ms)) return ms < 0 ? "-Inf" : "Inf";
+    const i64 whole = static_cast<i64>(std::floor(ms));
+    const double frac_ms = ms - static_cast<double>(whole);
+    const i64 local = whole + static_cast<i64>(off) * 1000;
+    const i64 days = floor_div(local, 86400000);
+    const i64 in_day = local - days * 86400000;
+    i64 y;
+    unsigned mo, d;
+    civil_from_days(days, &y, &mo, &d);
+    const i64 h = in_day / 3600000, mi = in_day / 60000 % 60, s = in_day / 1000 % 60, milli = in_day % 1000;
+    const int wd = static_cast<int>(((days % 7) + 11) % 7);
+    std::string out;
+    for (size_t i = 0; i < format.size();) {
+        const char c = format[i];
+        if (c == '\'') {  // ('text' as it is; '' a quote)
+            size_t j = i + 1;
+            if (j < format.size() && format[j] == '\'') {
+                out += '\'';
+                i += 2;
+                continue;
+            }
+            while (j < format.size()) {
+                if (format[j] == '\'') {
+                    if (j + 1 < format.size() && format[j + 1] == '\'') {
+                        out += '\'';
+                        j += 2;
+                        continue;
+                    }
+                    break;
+                }
+                out += format[j++];
+            }
+            i = j + 1;
+            continue;
+        }
+        if (!std::isalpha(static_cast<unsigned char>(c))) {
+            out += c;
+            ++i;
+            continue;
+        }
+        int n = 0;
+        while (i + n < format.size() && format[i + n] == c) ++n;
+        i += n;
+        switch (c) {
+            case 'y': case 'u': out += n == 2 ? padded(((y % 100) + 100) % 100, 2) : padded(y, n); break;
+            case 'Q': out += n >= 3 ? "Q" + std::to_string((mo - 1) / 3 + 1) : std::to_string((mo - 1) / 3 + 1); break;
+            case 'M': case 'L': out += n >= 4 ? std::string(kMonths[mo - 1]) : n == 3 ? std::string(kMonths[mo - 1]).substr(0, 3) : padded(mo, n); break;
+            case 'd': out += padded(d, n); break;
+            case 'D': out += padded(days - days_from_civil(y, 1, 1) + 1, n); break;
+            case 'E': case 'e': out += n >= 4 ? std::string(kDaysOfWeek[wd]) : c == 'e' && n <= 2 ? padded(wd + 1, n) : std::string(kDaysOfWeek[wd]).substr(0, 3); break;
+            case 'H': out += padded(h, n); break;
+            case 'h': out += padded(h % 12 == 0 ? 12 : h % 12, n); break;
+            case 'k': out += padded(h == 0 ? 24 : h, n); break;
+            case 'K': out += padded(h % 12, n); break;
+            case 'm': out += padded(mi, n); break;
+            case 's': out += padded(s, n); break;
+            case 'S': {  // (the second's fraction to n digits, cut, not rounded)
+                char buf[32];
+                std::snprintf(buf, sizeof buf, "%09.0f", (static_cast<double>(milli) + frac_ms) * 1e6);
+                std::string f = buf;
+                if (n <= 9) f.resize(static_cast<size_t>(n));
+                else f.append(static_cast<size_t>(n - 9), '0');
+                out += f;
+                break;
+            }
+            case 'a': out += h < 12 ? "AM" : "PM"; break;
+            case 'z': out += tz.empty() ? std::string() : n >= 4 ? std::string(tz) : abbr; break;
+            case 'Z': out += tz.empty() ? std::string() : n >= 4 ? "GMT" + offset_text(off, true) : offset_text(off, false); break;
+            case 'x': case 'X': out += tz.empty() ? std::string() : c == 'X' && off == 0 ? "Z" : n == 1 ? offset_text(off, false).substr(0, 3) : offset_text(off, n >= 3); break;
+            default: out.append(static_cast<size_t>(n), c); break;
+        }
+    }
+    return out;
+}
+
+}  // namespace
+
+std::string mat_datetime_text(double ms, std::string_view format, std::string_view tz) {
+    i32 off = 0;
+    std::string abbr;
+    if (!tz.empty() && std::isfinite(ms) && !zone_offset(std::string(tz), floor_div(static_cast<i64>(std::floor(ms)), 1000), &off, &abbr)) abbr = std::string(tz);
+    const std::string fallback = default_datetime_format({ms + off * 1000.0});
+    return datetime_at(ms, format.empty() ? std::string_view(fallback) : format, tz, off, abbr);
+}
+
+std::string mat_duration_text(double ms, std::string_view format) {
+    if (std::isnan(ms)) return "NaN";
+    if (std::isinf(ms)) return ms < 0 ? "-Inf" : "Inf";
+    if (format.size() == 1) {  // (a number of units: "1.5 hr")
+        double x = ms / 1000;
+        const char* unit = "sec";
+        switch (format[0]) {
+            case 'y': x /= 365.2425 * 86400, unit = std::fabs(x) == 1 ? "yr" : "yrs"; break;
+            case 'd': x /= 86400, unit = std::fabs(x) == 1 ? "day" : "days"; break;
+            case 'h': x /= 3600, unit = "hr"; break;
+            case 'm': x /= 60, unit = "min"; break;
+            default: break;
+        }
+        char buf[48];
+        std::snprintf(buf, sizeof buf, "%.5g %s", x, unit);
+        return buf;
+    }
+    // Digits: dd:hh:mm:ss, hh:mm:ss, mm:ss, hh:mm, with .S... after.
+    const bool neg = ms < 0;
+    double a = std::fabs(ms);
+    const size_t dot = format.find('.');
+    const int frac = dot == std::string_view::npos ? 0 : static_cast<int>(format.size() - dot - 1);
+    const std::string_view head = format.substr(0, dot);
+    // (rounded to what is shown: the last field's unit, or the fraction's)
+    double unit = frac ? 1000.0 / std::pow(10.0, frac) : head.ends_with("mm") ? 60000.0 : 1000.0;
+    a = std::round(a / unit) * unit;
+    u64 rest = static_cast<u64>(a);
+    std::string out = neg ? "-" : "";
+    const u64 msd = rest % 1000;
+    const u64 secs = rest / 1000;
+    if (head == "dd:hh:mm:ss") out += padded(static_cast<i64>(secs / 86400), 2) + ":" + padded(static_cast<i64>(secs / 3600 % 24), 2) + ":" + padded(static_cast<i64>(secs / 60 % 60), 2) + ":" + padded(static_cast<i64>(secs % 60), 2);
+    else if (head == "mm:ss") out += padded(static_cast<i64>(secs / 60), 2) + ":" + padded(static_cast<i64>(secs % 60), 2);
+    else if (head == "hh:mm") out += padded(static_cast<i64>(secs / 3600), 2) + ":" + padded(static_cast<i64>(secs / 60 % 60), 2);
+    else out += padded(static_cast<i64>(secs / 3600), 2) + ":" + padded(static_cast<i64>(secs / 60 % 60), 2) + ":" + padded(static_cast<i64>(secs % 60), 2);
+    if (frac) {
+        std::string f = padded(static_cast<i64>(msd), 3);
+        if (frac <= 3) f.resize(static_cast<size_t>(frac));
+        else f.append(static_cast<size_t>(frac - 3), '0');
+        out += "." + f;
+    }
+    return out;
+}
+
+namespace {
+
+// ---- MATLAB's newer objects (MCOS), from the file's subsystem ----
+//
+// Each object variable is a reference (0xDD000000, its dims, its objects'
+// numbers, its class's) into the subsystem: an unnamed uint8 variable last
+// in the file, itself a MAT-file's data, holding a FileWrapper__ object
+// whose cell's first item says each object's class and properties (where
+// each property's value is, by its place in that cell) and whose last
+// holds each class's defaults.
+struct Mcos {
+    std::vector<std::string> names;
+    std::vector<u32> class_names;  // each class's name's number (1 the first)
+    struct Obj { u32 cls = 0, t1 = 0, t2 = 0; };
+    std::vector<Obj> objects;
+    struct Prop { u32 name = 0, flag = 0, value = 0; };
+    std::vector<std::vector<Prop>> type1, type2;
+    const std::vector<MatValue>* cells = nullptr;
+    std::vector<const MatValue*> defaults;  // each class's: a struct of its properties, or none
+
+    std::string name(u32 i) const { return i >= 1 && i <= names.size() ? names[i - 1] : std::string(); }
+
+    bool read(const MatValue& blob) {
+        std::string b;
+        for (const double x : blob.re) b += static_cast<char>(static_cast<u8>(x));
+        auto u = [&](size_t at) {
+            u32 v = 0;
+            if (at + 4 <= b.size()) std::memcpy(&v, b.data() + at, 4);
+            return v;
+        };
+        if (b.size() < 40) return false;
+        const u32 n = u(4);
+        u32 offs[8];
+        for (int k = 0; k < 8; ++k) offs[k] = u(8 + 4 * static_cast<size_t>(k));
+        for (int k = 0; k < 8; ++k)
+            if (offs[k] > b.size() || (k && offs[k] < offs[k - 1]) || offs[0] < 40) return false;
+        for (size_t at = 40; at < offs[0] && names.size() < n;) {
+            const size_t nul = b.find('\0', at);
+            const size_t end = nul == std::string::npos || nul > offs[0] ? offs[0] : nul;
+            names.push_back(b.substr(at, end - at));
+            at = end + 1;
+        }
+        for (size_t at = offs[0]; at + 16 <= offs[1]; at += 16) class_names.push_back(u(at + 4));
+        for (size_t at = offs[2]; at + 24 <= offs[3]; at += 24) objects.push_back({u(at), u(at + 12), u(at + 16)});
+        auto blocks = [&](size_t a, size_t z, std::vector<std::vector<Prop>>* out) {
+            for (size_t at = a + 8; at + 4 <= z;) {
+                const u32 k = u(at);
+                if (k > 4096 || at + 4 + 12ull * k > z) return;
+                std::vector<Prop> props;
+                for (u32 i = 0; i < k; ++i) props.push_back({u(at + 4 + 12 * i), u(at + 8 + 12 * i), u(at + 12 + 12 * i)});
+                at += 4 + 12ull * k;
+                at += (8 - (at - a) % 8) % 8;
+                out->push_back(std::move(props));
+            }
+        };
+        blocks(offs[1], offs[2], &type1);
+        blocks(offs[3], offs[4], &type2);
+        return !objects.empty();
+    }
+};
+
+bool is_reference(const MatValue& v) { return v.cls == mxUINT32 && v.re.size() >= 5 && v.re[0] == 0xDD000000; }
+
+// A uint32 reference (a table's columns hold them so) as the object it names.
+void as_object(MatValue& v, const std::string& class_name) {
+    const u64 nd = static_cast<u64>(v.re[1]);
+    std::vector<u32> ids;
+    for (size_t i = 2 + nd; i < v.re.size(); ++i) ids.push_back(static_cast<u32>(v.re[i]));
+    v.dims.assign(v.re.begin() + 2, v.re.begin() + 2 + static_cast<ptrdiff_t>(std::min<u64>(nd, v.re.size() - 2)));
+    v.re.clear();
+    v.cls = mxOPAQUE;
+    v.class_name = class_name;
+    v.object = std::move(ids);
+}
+
+std::string chars_of(const MatValue& v) {
+    if (v.cls != mxCHAR) return {};
+    return char_row(v, 0);
+}
+
+void decode(const Mcos& m, MatValue& v, int depth);
+
+void decode_all(const Mcos& m, MatValue& v, int depth) {
+    if (depth > kMostDepth) return;
+    if (v.cls == mxOPAQUE && !v.object.empty()) decode(m, v, depth);
+    for (MatValue& k : v.kids) decode_all(m, k, depth + 1);
+}
+
+void decode(const Mcos& m, MatValue& v, int depth) {
+    if (v.object.size() < 2) return;
+    if (v.object.size() > 2) {
+        v.note = "an array of " + std::to_string(v.object.size() - 1) + " " + v.class_name + " objects (not read)";
+        return;
+    }
+    const u32 oid = v.object[0];
+    if (oid >= m.objects.size()) return;
+    const Mcos::Obj& o = m.objects[oid];
+    if (v.class_name.empty() && o.cls < m.class_names.size()) v.class_name = m.name(m.class_names[o.cls]);
+    // Its properties: the class's defaults, then its own.
+    std::vector<std::pair<std::string, MatValue>> props;
+    auto set = [&](const std::string& name, MatValue val) {
+        val.name = name;
+        for (auto& p : props)
+            if (p.first == name) return void(p.second = std::move(val));
+        props.emplace_back(name, std::move(val));
+    };
+    if (o.cls < m.defaults.size() && m.defaults[o.cls]) {
+        const MatValue& d = *m.defaults[o.cls];
+        for (size_t f = 0; f < d.fields.size() && f < d.kids.size(); ++f) set(d.fields[f], d.kids[f]);
+    }
+    const std::vector<Mcos::Prop>* block = o.t1 && o.t1 <= m.type1.size() ? &m.type1[o.t1 - 1] : o.t2 && o.t2 <= m.type2.size() ? &m.type2[o.t2 - 1] : nullptr;
+    if (block)
+        for (const Mcos::Prop& p : *block) {
+            MatValue val;
+            if (p.flag == 1 && m.cells && p.value + 2 < m.cells->size()) val = (*m.cells)[p.value + 2];
+            else if (p.flag == 0) {  // (a name: its text)
+                const std::string s = m.name(p.value);
+                val.cls = mxCHAR, val.dims = {1, s.size()};
+                for (const char c : s) val.re.push_back(static_cast<unsigned char>(c));
+            } else {
+                val.cls = mxDOUBLE, val.dims = {1, 1}, val.re = {static_cast<double>(p.value)};
+            }
+            set(m.name(p.name), std::move(val));
+        }
+    auto prop = [&](std::string_view name) -> MatValue* {
+        for (auto& p : props)
+            if (p.first == name) return &p.second;
+        return nullptr;
+    };
+    const std::string& cls = v.class_name;
+    v.object.clear();
+    v.note.clear();
+    v.texts.clear();
+    v.kids.clear();
+    v.fields.clear();
+    if (cls == "string") {
+        const MatValue* any = prop("any");
+        if (!any || any->ints.size() < 2) return void(v.note = "a string damaged");
+        const std::vector<i64>& a = any->ints;
+        const u64 nd = static_cast<u64>(a[1]);
+        if (nd < 2 || a.size() < 2 + nd) return void(v.note = "a string damaged");
+        v.dims.assign(a.begin() + 2, a.begin() + 2 + static_cast<ptrdiff_t>(nd));
+        const u64 n = v.count();
+        if (a.size() < 2 + nd + n) return void(v.note = "a string damaged");
+        u64 unit = 0;  // (the UTF-16 units, four to a uint64, after the lengths)
+        const size_t base = 2 + nd + n;
+        for (u64 i = 0; i < n; ++i) {
+            const u64 len = static_cast<u64>(a[2 + nd + i]);
+            if (len == ~0ull) {
+                v.texts.push_back("<missing>");
+                continue;
+            }
+            std::string s;
+            u32 high = 0;
+            for (u64 k = 0; k < len; ++k, ++unit) {
+                const size_t w = base + unit / 4;
+                if (w >= a.size()) break;
+                const u32 c = static_cast<u32>((static_cast<u64>(a[w]) >> (16 * (unit % 4))) & 0xFFFF);
+                if (c >= 0xD800 && c < 0xDC00) {
+                    high = c;
+                    continue;
+                }
+                if (c >= 0xDC00 && c < 0xE000 && high) utf8(s, 0x10000 + ((high - 0xD800) << 10) + (c - 0xDC00));
+                else utf8(s, c);
+                high = 0;
+            }
+            v.texts.push_back("\"" + s + "\"");
+        }
+        return;
+    }
+    if (cls == "datetime") {
+        const MatValue* data = prop("data");
+        if (!data) return void(v.note = "a datetime damaged");
+        const MatValue* fmt = prop("fmt");
+        const MatValue* tz = prop("tz");
+        const std::string format = fmt ? chars_of(*fmt) : std::string(), zone = tz ? chars_of(*tz) : std::string();
+        v.dims = data->dims;
+        const u64 n = data->count();
+        std::vector<double> ms(n), wall(n);
+        for (u64 i = 0; i < n && i < data->re.size(); ++i) {
+            ms[i] = data->re[i] + (i < data->im.size() ? data->im[i] : 0.0);
+            i32 off = 0;
+            std::string abbr;
+            if (!zone.empty() && std::isfinite(ms[i])) zone_offset(zone, floor_div(static_cast<i64>(std::floor(ms[i])), 1000), &off, &abbr);
+            wall[i] = ms[i] + off * 1000.0;
+        }
+        const std::string use = format.empty() ? default_datetime_format(wall) : format;
+        for (u64 i = 0; i < n; ++i) v.texts.push_back(mat_datetime_text(ms[i], use, zone));
+        return;
+    }
+    if (cls == "duration") {
+        const MatValue* millis = prop("millis");
+        if (!millis) return void(v.note = "a duration damaged");
+        const MatValue* fmt = prop("fmt");
+        const std::string format = fmt ? chars_of(*fmt) : std::string("hh:mm:ss");
+        v.dims = millis->dims;
+        for (u64 i = 0; i < millis->count() && i < millis->re.size(); ++i) v.texts.push_back(mat_duration_text(millis->re[i], format.empty() ? "hh:mm:ss" : format));
+        return;
+    }
+    if (cls == "categorical") {
+        const MatValue* names = prop("categoryNames");
+        const MatValue* codes = prop("codes");
+        if (!names || !codes) return void(v.note = "a categorical damaged");
+        v.dims = codes->dims;
+        for (u64 i = 0; i < codes->count() && i < codes->re.size(); ++i) {
+            const u64 c = static_cast<u64>(codes->re[i]);
+            v.texts.push_back(c == 0 || c > names->kids.size() ? "<undefined>" : chars_of(names->kids[c - 1]));
+        }
+        return;
+    }
+    if (cls == "table" && prop("data") && prop("varnames")) {
+        MatValue* data = prop("data");
+        const MatValue* varnames = prop("varnames");
+        const MatValue* rownames = prop("rownames");
+        const MatValue* nrows = prop("nrows");
+        const u64 rows = nrows && !nrows->re.empty() ? static_cast<u64>(nrows->re[0]) : 0;
+        v.dims = {rows, data->kids.size()};
+        for (size_t c = 0; c < data->kids.size(); ++c) {
+            MatValue col = std::move(data->kids[c]);
+            col.name = c < varnames->kids.size() ? chars_of(varnames->kids[c]) : "Var" + std::to_string(c + 1);
+            v.fields.push_back(col.name);
+            if (is_reference(col)) as_object(col, {});
+            decode_all(m, col, depth + 1);
+            v.kids.push_back(std::move(col));
+        }
+        if (rownames)
+            for (const MatValue& r : rownames->kids) v.texts.push_back(chars_of(r));
+        return;
+    }
+    // Another class's: its properties, as a struct's fields.
+    v.cls = mxOBJECT;
+    v.dims = {1, 1};
+    for (auto& [name, val] : props) {
+        if (is_reference(val)) as_object(val, {});
+        decode_all(m, val, depth + 1);
+        v.fields.push_back(name);
+        v.kids.push_back(std::move(val));
+    }
+}
+
+// The file's subsystem read, and every object in its variables made what it holds.
+void read_objects(MatFile* out, bool swap, u64 most) {
+    auto sub = std::find_if(out->vars.begin(), out->vars.end(), [](const MatValue& v) { return v.name.empty() && v.cls == mxUINT8; });
+    bool any = false;
+    for (const MatValue& v : out->vars) any = any || (v.cls == mxOPAQUE && !v.object.empty()) || !v.kids.empty();
+    if (sub == out->vars.end()) return;
+    std::string bytes;
+    for (const double x : sub->re) bytes += static_cast<char>(static_cast<u8>(x));
+    out->vars.erase(sub);
+    if (!any || bytes.size() < 16) return;
+    // (its data as a MAT-file's after its header: 8 bytes, the last two "IM" or "MI")
+    Reader r{bytes, swap};
+    Element e;
+    std::string why;
+    MatValue wrap;
+    if (!element(r, 8, &e, &why) || !value(r, e, &wrap, 0, most, &why)) return;
+    const MatValue* fw = nullptr;
+    for (size_t f = 0; f < wrap.fields.size() && f < wrap.kids.size(); ++f)
+        if (wrap.fields[f] == "MCOS") fw = &wrap.kids[f];
+    if (!fw || fw->kids.empty() || fw->kids[0].cls != mxCELL || fw->kids[0].kids.empty()) return;
+    const std::vector<MatValue>& cells = fw->kids[0].kids;
+    Mcos m;
+    if (!m.read(cells[0])) return;
+    m.cells = &cells;
+    const MatValue& defaults = cells.back();
+    for (const MatValue& d : defaults.kids) m.defaults.push_back(d.cls == mxSTRUCT && d.count() == 1 ? &d : nullptr);
+    for (MatValue& v : out->vars) decode_all(m, v, 0);
+}
+
+}  // namespace
+
 bool mat_read(std::string_view bytes, MatFile* out, std::string* why, u64 most) {
     out->vars.clear();
     if (mat_is_hdf5(bytes.substr(0, std::min<size_t>(bytes.size(), 520)))) return *why = "a MAT-file of MATLAB 7.3 (HDF5): read as HDF5 (Python's h5py)", false;
@@ -725,6 +1509,7 @@ bool mat_read(std::string_view bytes, MatFile* out, std::string* why, u64 most) 
         if (e.next <= at) break;
         at = e.next;
     }
+    read_objects(out, r.swap, most);
     return true;
 }
 
@@ -746,6 +1531,20 @@ std::string mat_size(const MatValue& v) {
 std::string mat_glance(const MatValue& v) {
     if (!v.note.empty()) return v.note;
     const u64 n = v.count();
+    if (texty(v) && n >= 1 && v.dims.size() == 2 && (v.dims[0] == 1 || v.dims[1] == 1) && n <= 10) {
+        std::string s = n > 1 ? "[" : "";
+        for (u64 i = 0; i < n; ++i) s += (i ? (v.dims[0] == 1 ? " " : "; ") : "") + mat_cell_text(v, i);
+        if (n > 1) s += "]";
+        if (width_of_text(s) <= 60) return s;
+    }
+    if (is_table(v)) {
+        std::string s = "variables: ";
+        for (size_t f = 0; f < v.fields.size(); ++f) {
+            if (s.size() > 60) return s + ", \xE2\x80\xA6";
+            s += (f ? ", " : "") + v.fields[f];
+        }
+        return s;
+    }
     if (v.cls == mxCHAR && v.dims.size() == 2 && v.dims[0] <= 1) {
         std::string s = char_row(v, 0);
         if (width_of_text(s) > 60) s = s.substr(0, 60) + "\xE2\x80\xA6";
@@ -767,6 +1566,15 @@ std::string mat_glance(const MatValue& v) {
         return s;
     }
     return mat_size(v) + " " + mat_class_name(v);
+}
+
+std::string mat_cell_text(const MatValue& v, u64 i) {
+    if (texty(v)) return i < v.texts.size() ? v.texts[i] : std::string();
+    if (is_table(v)) return mat_size(v) + " table";
+    if (v.cls == mxCELL) return i < v.kids.size() ? "{" + mat_glance(v.kids[i]) + "}" : std::string();
+    if (v.cls == mxCHAR) return element_text(v, i);
+    if (numeric(v)) return element_text(v, i);
+    return mat_glance(v);
 }
 
 std::unique_ptr<TableSource> mat_table(std::shared_ptr<const MatFile> file) {

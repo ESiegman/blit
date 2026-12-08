@@ -15,7 +15,7 @@
 # (XMLPlugin.producingJUnitFormat('FILE')), junit.xml is the report it
 # writes.
 #
-# Kept running by blit (`-r "blit_session('FOLDER', OWNER)"`, as
+# Kept running by blit (`-r "blit_session('start', 'FOLDER', OWNER)"`, as
 # src/appmatlab.cpp starts it): $FAKE_MATLAB_PY (tests/fake-matlab-session.py)
 # stands in for MATLAB at its prompt; each run of `matlab -batch` asked of
 # it is run as above, written down with "kept " before its folder.

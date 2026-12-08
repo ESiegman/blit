@@ -178,8 +178,8 @@ def test_mat_73(t):
         t.skip("h5py not installed on " + t.machine)
     p = t.path("t.mat")
     subprocess.run([shutil.which("python3"), t.write("make.py", MAT73), p], check=True)
-    got = run(t, "tablewait;frame;tabledump", p)
-    t.check("listed as MATLAB has them", ("1:/A,dataset,2x3,double," in got, "/P,dataset,2x3x4,double" in got, "/str,MATLAB object: string,1x3,string" in got, "#refs#" in got, "#subsystem#" in got), (True, True, True, False, False))
+    got = run(t, "tablewait;frame;tabledump;key:shift+G;frame;tabledump", p, size="1400x330")  # (a dump says five rows: the first, then the last)
+    t.check("listed as MATLAB has them", ("1:/A,dataset,2x3,double," in got, "/P,dataset,2x3x4,double" in got, "/str,object,1x3,string" in got, "#refs#" in got, "#subsystem#" in got), (True, True, True, False, False))
     row = lambda name: "key:j;" * ["/A", "/E", "/L", "/P", "/c", "/s", "/st", "/st/x", "/str", "/v"].index(name) + "key:Return;tablewait;frame;tabledump"
     t.check("a matrix the right way round", run(t, "tablewait;" + row("/A"), p).split(" | rows ")[-1], "1:1.0,2.0,3.0 2:4.0,5.0,6.0")
     t.check("its pages: (:,:,1)", run(t, "tablewait;" + row("/P"), p).split(" | rows ")[-1], "1:0.0,2.0,4.0 2:1.0,3.0,5.0")
@@ -188,7 +188,28 @@ def test_mat_73(t):
     t.check("a cell's items", run(t, "tablewait;" + row("/c"), p).split(" | rows ")[-1], "1:hi 2:5.0")
     t.check("logical", run(t, "tablewait;" + row("/L"), p).split(" | rows ")[-1], "1:true 2:false")
     got = run(t, "tablewait;" + row("/str"), p)
-    t.check("a string array: its class and size, and why not its values", got.split(" | rows ")[-1].startswith("1:string,1x3,its class and size: its values are in the file's MATLAB-only part"), True)
+    t.check("a string array with no subsystem: its class and size, and that its values could not be read", got.split(" | rows ")[-1].startswith("1:string,1x3,its class and size: the file's MATLAB-only part (#subsystem#) could not be read"), True)
+
+
+def test_mat_73_objects(t):
+    # MATLAB's newer objects in a v7.3 file MATLAB R2026b wrote (the same
+    # values as objects_v7.mat): read from #subsystem#/MCOS, shown as MATLAB
+    # shows them, as the v7 file's are.
+    t.init(INIT)
+    if not has_module("h5py"):
+        t.skip("h5py not installed on " + t.machine)
+    p = t.path("objects_v73.mat")
+    shutil.copy(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "matlab", "objects_v73.mat"), p)
+    names = ["/c1", "/c2", "/ce", "/d1", "/d2", "/d3", "/d4", "/du", "/s0", "/s1", "/s2", "/st", "/st/name", "/st/when", "/t1"]
+    got = " ;; ".join(run(t, "tablewait;frame;tabledump;key:j;key:j;key:j;key:j;key:j;key:j;key:j;key:j;key:j;frame;tabledump;key:shift+G;frame;tabledump", p, size="1400x330").split(" ;; "))
+    for want in ('/s1,object,1x1,string,"hello"', "/d1,object,1x1,datetime,15-Mar-2024 13:45:30", "/d3,object,1x1,datetime,30-Jun-2021 12:00:00", "/d4,object,1x1,datetime,02/01/2024",
+                 "/c2,object,4x1,categorical,[lo; hi; mid; <undefined>]", "/du,object,1x1,duration,01:30:15", "/t1,object,3x5,table,variables: n, s, c, d, cel"):
+        t.check("listed: " + want.split(",")[0], want in got, True)
+    row = lambda name: "key:j;" * names.index(name) + "key:Return;tablewait;frame;tabledump"
+    t.check("a string array", run(t, "tablewait;" + row("/s2"), p).split(" | rows ")[-1], '1:"a","bc" 2:<missing>,"déjà"')
+    t.check("a datetime array", run(t, "tablewait;" + row("/d2"), p).split(" | rows ")[-1], "1:01-Jan-2020 00:00:00,NaT 2:30-Jun-2021 00:00:00,31-Dec-1999 23:59:59")
+    t.check("a table", run(t, "tablewait;" + row("/t1"), p).split(" | rows ")[-1], "1:r1,1.0,\"x\",a,01-Jan-2024,{'p'} 2:r2,2.0,\"y\",b,02-Jan-2024,{'q'} 3:r3,3.0,\"z\",a,03-Jan-2024,{'r'}")
+    t.check("a cell's objects", run(t, "tablewait;" + row("/ce"), p).split(" | rows ")[-1], '1:"cellstr" 2:03-Feb-2001 3:k')
 
 
 def make_db(path):
