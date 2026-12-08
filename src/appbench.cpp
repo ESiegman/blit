@@ -1647,6 +1647,10 @@ void App::run_script(const char* script) {
             debug_rr_replay(arg);
         } else if (verb == "reverse") {  // reverse:next|step|finish|continue, a replay stepped back
             debug_reverse(arg);
+        } else if (verb == "origin") {  // origin:EXPR, "Where did this value come from?" of that expression
+            dbg().debug_origin(arg);
+        } else if (verb == "sweep") {  // sweep:N, "Run the logpoint over the whole recording" on line N of the file in front
+            if (!pane_->doc->ed.path.empty()) dbg().debug_sweep(full_path(pane_->doc->ed.path), static_cast<u32>(std::max(1, std::atoi(arg.c_str())) - 1));
         } else if (verb == "debugpick") {  // debugpick:SECTION:N, Enter on the Nth row of a section of the Debug tab (threads, stack, watch, add, breaks)
             const size_t sep = arg.find(':');
             frame();  // (its rows as they are now)

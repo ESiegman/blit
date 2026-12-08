@@ -243,6 +243,10 @@ struct App::TestUi {
     // the file the loop writes the run it is on into (read as it ends).
     u32 repeat = 0, repeated = 0;
     std::string repeat_mark;
+    // "Record the test until it fails (rr chaos mode)": the runs recorded
+    // under rr's chaos mode, each into `chaos` (a run that passes, its
+    // recording taken away), the failing one's kept there to replay.
+    std::string chaos;
     // Flaky: each test's failure, by the saves there had been then; one
     // that passes with no save since is flaky.
     u64 saves = 0;
@@ -683,7 +687,7 @@ void App::test_run(const std::vector<size_t>& which, bool coverage) {
         const std::string raw = clang ? tmp + "/blit-cov-" + std::to_string(::getpid()) + "-" + std::to_string(u.runs + 1) : std::string();
         const std::string profile = clang ? "LLVM_PROFILE_FILE=" + here(raw + "-%p.profraw") + " " : std::string();
         if (all || !names.empty())
-            parts.push_back(clear + profile + env + "ctest --test-dir " + here(d) + " --output-on-failure --output-junit " + here(report(d)) +
+            parts.push_back(clear + profile + env + (u.chaos.empty() ? std::string() : "rr record --chaos -o \"$BLIT_RR_TRACE\" ") + "ctest --test-dir " + here(d) + " --output-on-failure --output-junit " + here(report(d)) +
                             (all ? (theirs.empty() ? "" : " -E " + sh_word("^(" + theirs + ")$")) : " -R " + sh_word("^(" + names + ")$")));
         else if (!clear.empty())
             parts.push_back(clear.substr(0, clear.size() - 2));  // (without its "; ")
@@ -705,7 +709,7 @@ void App::test_run(const std::vector<size_t>& which, bool coverage) {
                     }
                 if (every) ids.clear();
             }
-            std::string line = "(cd " + here(t.cwd.empty() ? d : t.cwd) + " && " + profile + env + here(t.command[0]);
+            std::string line = "(cd " + here(t.cwd.empty() ? d : t.cwd) + " && " + profile + env + (u.chaos.empty() ? std::string() : "rr record --chaos -o \"$BLIT_RR_TRACE\" ") + here(t.command[0]);
             for (const std::string& a : framework_args(t.framework, ids, on_host(report("framework:" + t.command[0])))) line += " " + sh_word(a);
             parts.push_back(line + ")");
         }
@@ -846,8 +850,12 @@ void App::test_run(const std::vector<size_t>& which, bool coverage) {
         const std::string n = std::to_string(u.repeat);
         u.repeat_mark = tmp + "/blit-repeat-" + std::to_string(::getpid());
         u.repeated = u.repeat;
-        cmd = "f=; i=0; while [ $i -lt " + n + " ]; do i=$((i+1)); echo $i > " + here(u.repeat_mark) + "; echo \"blit: run $i of " + n + "\"; { " + cmd +
-              "; } || { f=1; echo \"blit: failed on run $i of " + n + "\"; break; }; done; [ -n \"$f\" ] || echo \"blit: passed " + n + " runs\"";
+        // (Under rr's chaos mode: each run recorded, a passing one's recording taken away.)
+        const std::string rec = u.chaos.empty() ? std::string() : "export BLIT_RR_TRACE=" + here(u.chaos) + "; rm -rf \"$BLIT_RR_TRACE\"; ";
+        const std::string kept = u.chaos.empty() ? std::string() : "; echo \"blit: the failing run is recorded in $BLIT_RR_TRACE: Replay an rr recording replays it\"";
+        const std::string gone = u.chaos.empty() ? std::string() : "; rm -rf \"$BLIT_RR_TRACE\"";
+        cmd = "f=; i=0; while [ $i -lt " + n + " ]; do i=$((i+1)); " + rec + "echo $i > " + here(u.repeat_mark) + "; echo \"blit: run $i of " + n + "\"; { " + cmd +
+              "; } || { f=1; echo \"blit: failed on run $i of " + n + "\"" + kept + "; break; }; done; [ -n \"$f\" ] || { echo \"blit: passed " + n + " runs\"" + gone + "; }";
     } else {
         u.repeat_mark.clear();
     }
@@ -1094,6 +1102,44 @@ void App::test_until_fails(size_t times) {
     u.repeat = static_cast<u32>(times ? times : static_cast<size_t>(cfg_.test_repeat));
     test_run(which);
     u.repeat = 0;
+}
+
+// "Record the test until it fails (rr chaos mode)": as "Run the test until
+// it fails", each run recorded by rr with its chaos mode on (threads
+// scheduled at random, so that a failure that comes once in a while comes
+// sooner), only the failing run's recording kept, in blit's cache, for
+// "Replay an rr recording" (newest first) to replay. Linux, a C or C++
+// test (a test program's, or CTest's: the test's own process replayed).
+void App::test_until_fails_recorded() {
+#if defined(__APPLE__)
+    return notify("rr records on Linux alone");
+#else
+    TestUi& u = *testui_;
+    if (tests_unready()) {
+        test_find();
+        return notify("Looking for the tests\xE2\x80\xA6 (ask again once they are found)");
+    }
+    std::vector<size_t> which = test_at_cursor();
+    if (which.empty() && u.sel < u.rows.size()) which = test_row_tests(u.sel);
+    if (which.empty()) return notify("No test here (the cursor on one, or one chosen in the Tests tab)");
+    for (const size_t i : which)
+        if (u.tests[i].runner != TestCase::kFramework && u.tests[i].runner != TestCase::kCTest)
+            return notify("rr records a program's own tests or CTest's (C and C++): " + u.tests[i].name + " is not one");
+    if (is_remote(u.root)) return notify("rr records here: the tests are on another machine");
+    char when[32];
+    const std::time_t now = std::time(nullptr);
+    std::strftime(when, sizeof when, "%Y%m%d-%H%M%S", std::localtime(&now));
+    std::string name = which.size() == 1 ? u.tests[which[0]].name : std::string("tests");
+    for (char& c : name)
+        if (!std::isalnum(static_cast<unsigned char>(c)) && c != '-' && c != '_') c = '_';
+    std::string err;
+    if (!fs_mkdirs(cache_dir() + "/rr", &err)) return notify("Cannot make " + cache_dir() + "/rr: " + err, 1);
+    u.chaos = cache_dir() + "/rr/" + name + "-" + when;
+    u.repeat = static_cast<u32>(std::max<i64>(2, cfg_.test_repeat));
+    test_run(which);
+    u.repeat = 0;
+    u.chaos.clear();
+#endif
 }
 
 // "Show the test's failure": the values the assertion compared, as a diff

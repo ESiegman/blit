@@ -799,6 +799,8 @@ if(BLIT_DEV)
   blit_drive_test(install)
   blit_drive_test(hdl)
     blit_drive_test(debug PARTS 2)
+    # Questions asked of a recording (gdb's record, rr's replay): where a value came from, a logpoint over the whole run; rr's chaos mode until a run fails; the first NaN stopped at.
+    blit_drive_test(recording)
     # The probe and port picker: USB devices named, the board object written, here and on another machine.
     blit_drive_test(probes)
     # Flashing: each tool's command line, its progress, only if changed, the chord, the Boards view, here and on another machine.

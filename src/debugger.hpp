@@ -135,6 +135,7 @@ public:
         virtual void source_chosen(const std::string&, const std::string&) {}
         virtual bool debuginfod() { return true; }  // (debug.debuginfod: gdb fetches missing debug info from DEBUGINFOD_URLS's servers)
         virtual void plot_show(const std::string&) {}     // (a VCD the live watch's scope writes: a wave tab following it)
+        virtual void unnotify_starting(const std::string&) {}  // (the messages on show that start so, taken down)
         virtual void plot_changed(const std::string&) {}  // (written to since: the wave tab told)
     };
 
@@ -289,6 +290,24 @@ public:
     void debug_rr_pick();    // "Replay an rr recording…": the cache's, the newest first
     void debug_rr_replay(const std::string& trace);
     void debug_reverse(const std::string& how);  // a replay's step back: "next", "step", "finish", "continue"
+    // Questions asked of a recording (an rr replay, or gdb's own record from
+    // a stop): where a value came from (its last write, and what that line
+    // read, a hop at a time), and a logpoint's every hit over the whole run.
+    void debug_record_toggle();  // "Record the run from here, to step back": gdb's record full
+    void debug_origin(const std::string& expr);  // "Where did this value come from?"
+    void debug_origin_stopped(const json::Value& body);
+    void debug_origin_landed();
+    void debug_sweep(const std::string& path, u32 line);  // "Run the logpoint over the whole recording"
+    void debug_sweep_goto(u32 hit);                       // (from 1)
+    void debug_sweep_at_cursor();
+    bool debug_sweep_stopped(const json::Value& body);
+    std::string debug_hits_csv();
+    void debug_hits_open();  // "Open the logpoint's hits as a table"
+    void debug_gdb(const std::string& line, std::function<void(bool, std::string)> then);
+    void debug_gdb_python(const std::string& code, std::function<void(bool, std::string)> then);
+    void debug_until_fails(u32 times);  // "Record the program until it fails (rr chaos mode)"
+    void debug_nan_toggle();            // "Stop at the first NaN (on or off)"
+    void debug_send_fpe();
     void debug_send_functions();
     void debug_break_function();
     void debug_set_value(u32 var);
@@ -408,6 +427,7 @@ private:
     u64& gen_;
     std::shared_ptr<State> s_;
     bool catch_hip_ = true;  // rocgdb's `catch hiperr` set in each session ("Stop when a HIP call fails")
+    bool nan_traps_ = false;  // "Stop at the first NaN": each native session's floating-point exceptions trapped, a Python one's NumPy made to raise
 };
 
 }  // namespace blit
