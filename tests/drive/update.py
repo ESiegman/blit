@@ -3,6 +3,7 @@ and its files beside it, all file:// URLs. A newer release is fetched, its
 SHA-256 checked and put in place of a stand-in blit (an AppImage, the
 installer's folder from the tarball, and on a Mac a blit.app), without
 asking (updates.auto) or asked about first; one with the wrong sum is not.
+With the release key, only a release signed by it, as the very file it is.
 """
 
 import hashlib
@@ -15,6 +16,17 @@ import tarfile
 
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.editor.modal = false\nblit.opt.git.enabled = false\n"
 
+# A release key for the tests (minisign's form: Ed25519, its secret the
+# bytes 00 01 .. 1f, never a real release's), and the signatures it made of
+# two releases' AppImages ("new 99.0.7\n", "new 99.0.6\n"), as minisign -S
+# makes them (BLAKE2b-512 signed; the trusted comment naming the file).
+# Made with Python's cryptography; fixed here so the tests need no more.
+KEY = 'RWTvzauJZ0UjAQOhB7/zzhC+HXDdGOdLwJln5NYwm6UNXx3chmQSVTG4'
+SIGNED = {
+    '99.0.7': 'untrusted comment: signature from minisign secret key\nRUTvzauJZ0UjAaWHY5M53zLShtx2itEj2bBYNqjbN2u1BmIkLBHsrkv+CQtx4YQjiG0uHPEJhuLC+lRvctYbhne/TS5heUzYIQM=\ntrusted comment: timestamp:1765000000\tfile:blit-99.0.7-x86_64.AppImage\thashed\nC3KEDi9Zozw59mQ+Fln0KV2SIl8KI0ce45a+mSzURMAPQgSPd+XDtfIfrZBEg3CAYDjcUcRoyWcK0E8nj3kkCQ==\n',
+    '99.0.6': 'untrusted comment: signature from minisign secret key\nRUTvzauJZ0UjAbQIKGZxmQeUOkR35yYW0/qWyKfTdfy3Xa3yGIad1cDHOJ/lHXKu44r3DH8Msj/nmuzIv59l9a4JcuSJPBYD7wU=\ntrusted comment: timestamp:1765000000\tfile:blit-99.0.6-x86_64.AppImage\thashed\nbm+QwIponeJ0bZSPikwMgU8SltHcgM9lL7RMozNT/uSHaqo15WwRxOCuxueIm+t0zFXRRivD2aro4gXozuN9Bg==\n',
+}
+
 
 def setup(t):
     """(Skipped with no curl.) Blit's data folder the test's own, the release's URL, a.txt."""
@@ -22,6 +34,7 @@ def setup(t):
     t.init(INIT)
     t.env["XDG_DATA_HOME"] = t.path("data")
     t.env["BLIT_UPDATES_URL"] = "file://%s/rel/latest.json" % t.dir
+    t.env["BLIT_RELEASE_KEY"] = ""  # (none: SHA-256 alone, whatever key this build has; test_signed's own)
     t.write("a.txt", "hello\n")
     os.makedirs(t.path("apps"), exist_ok=True)
 
@@ -121,6 +134,53 @@ def test_an_appimage(t):
     got = run(t, "command:Check for updates")
     t.check("an older release: this is the latest", bool(re.search(r"blit: blit [0-9.]* is the latest", got)), True)
     t.check("an older release: not offered", "Install it" in got, False)
+
+
+def signed(t, v, sig):
+    """The AppImage's signature beside it, in the release's JSON too."""
+    name = "blit-%s-x86_64.AppImage" % v
+    t.write("rel/%s.minisig" % name, sig)
+    j = cat(t, "rel/latest.json")
+    t.write("rel/latest.json", j.replace("]}", ',\n {"name": "%s.minisig", "browser_download_url": "file://%s/rel/%s.minisig"}]}' % (name, t.dir, name)))
+
+
+def test_signed(t):
+    # A blit with the release key: a release put in place only if its
+    # signature is that key's, of that very file, signed as that file.
+    setup(t)
+    t.env["BLIT_RELEASE_KEY"] = KEY
+    t.env["BLIT_UPDATE_TARGET"] = t.path("apps/blit.AppImage")
+    release(t, "99.0.7")
+    signed(t, "99.0.7", SIGNED["99.0.7"])
+    t.write("apps/blit.AppImage", "old\n")
+    got = run(t, "command:Check for updates")
+    t.check("signed by the release key: put in place", cat(t, "apps/blit.AppImage"), "new 99.0.7")
+    t.check("signed: said installed", "blit: blit 99.0.7 is installed: it starts next time" in got, True)
+    # No signature: not even fetched.
+    release(t, "99.0.7")
+    t.write("apps/blit.AppImage", "old\n")
+    got = run(t, "command:Check for updates")
+    t.check("no signature: not put in place", cat(t, "apps/blit.AppImage"), "old")
+    t.check("no signature: said", "blit: blit 99.0.7 is out, but blit-99.0.7-x86_64.AppImage is not signed: not installed" in got, True)
+    # Another file's signature (the file changed, its SHA-256 made again to match).
+    release(t, "99.0.7")
+    t.write("rel/blit-99.0.7-x86_64.AppImage", "evil 99.0.7\n")
+    sum_file(t, "blit-99.0.7-x86_64.AppImage")
+    signed(t, "99.0.7", SIGNED["99.0.7"])
+    got = run(t, "command:Check for updates")
+    t.check("a changed file: not put in place", cat(t, "apps/blit.AppImage"), "old")
+    t.check("a changed file: said", "blit: blit 99.0.7's signature is not good (the signature does not match the file): not installed" in got, True)
+    t.check("a changed file: not kept", os.path.exists(t.path("data/blit/update/blit-99.0.7-x86_64.AppImage")), False)
+    # An older release's signed file passed off as this one: its signature
+    # good, but for another file.
+    release(t, "99.0.7")
+    t.write("rel/blit-99.0.7-x86_64.AppImage", "new 99.0.6\n")
+    sum_file(t, "blit-99.0.7-x86_64.AppImage")
+    signed(t, "99.0.7", SIGNED["99.0.6"])
+    got = run(t, "command:Check for updates")
+    t.check("an older release's file: not put in place", cat(t, "apps/blit.AppImage"), "old")
+    t.check("an older release's file: said",
+            "blit: blit 99.0.7's signature is not good (its signature is for blit-99.0.6-x86_64.AppImage, not blit-99.0.7-x86_64.AppImage): not installed" in got, True)
 
 
 def test_the_installers_folder(t):
