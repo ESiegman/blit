@@ -1,0 +1,352 @@
+// More windows than the first: a tab moved to a window of its own, which
+// can go to another screen (the waves on one monitor, the code on the
+// other). Such a window has splits of its own, a tree as the first
+// window's is, with their tabs and tab bars; the side panel, the toolbar
+// and strips, the status bar and the command line stay the first window's.
+//
+// One GPU device draws every window (Renderer::add_window), so the glyph
+// atlas and the pictures are the same for all of them. A window's events
+// and its frame's layout run in a WindowScope: only its own splits in
+// panes_ (the others put aside, and back after), its tree as tree_on(),
+// and, when the split with the keyboard is in another window, its own last
+// focused split standing in as pane_ (keys_ then holds the one with the
+// keyboard): what lays out a frame or takes a click finds what it always
+// did. Keys go to the split with the keyboard, in its window's scope.
+//
+// Closing a window (its close button) moves its tabs back to the first
+// window; a window whose last tab goes closes. Off a display (the tests'
+// --offscreen) a window has no window of the system's: it is drawn into the
+// offscreen target when a script says so (window:N), and its events are the
+// script's while it does.
+#include <SDL3/SDL.h>
+
+#include <algorithm>
+
+#include "app.hpp"
+
+namespace blit {
+
+std::unique_ptr<SplitNode>& App::tree_of_window(u32 id) {
+    if (AppWindow* w = window_of(id)) return w->split;
+    return split_;
+}
+
+std::unique_ptr<SplitNode>& App::tree_of(const Pane* p) { return tree_of_window(p ? p->win : 0); }
+
+AppWindow* App::window_of(u32 id) {
+    if (id == 0) return nullptr;
+    for (const std::unique_ptr<AppWindow>& w : windows_)
+        if (w->id == id) return w.get();
+    return nullptr;
+}
+
+App::WindowScope::WindowScope(App& app, int win) : a(app) {
+    if (win < 0 || a.windows_.empty() || a.scoped_) return;  // (nothing to put aside; or a scope already on)
+    AppWindow* w = a.window_of(static_cast<u32>(win));
+    if (win != 0 && (!w || !w->split)) return;
+    const u32 id = static_cast<u32>(win);
+    // The window's own splits stay, the rest are put aside.
+    for (size_t i = 0; i < a.panes_.size(); ++i)
+        if (a.panes_[i]->win != id) aside.emplace_back(i, std::move(a.panes_[i]));
+    std::erase_if(a.panes_, [](const std::unique_ptr<Pane>& p) { return !p; });
+    if (a.panes_.empty()) {  // (a window with no splits: nothing to scope to)
+        for (auto& [i, p] : aside) a.panes_.insert(a.panes_.begin() + static_cast<std::ptrdiff_t>(std::min(i, a.panes_.size())), std::move(p));
+        aside.clear();
+        return;
+    }
+    on = true;
+    a.scoped_ = true;
+    a.scope_ = this;
+    was_on = a.win_on_;
+    a.win_on_ = id;
+    px_w = a.px_w_, px_h = a.px_h_;
+    density = a.density_;
+    if (w) {
+        if (w->px_w > 0) a.px_w_ = w->px_w, a.px_h_ = w->px_h;
+        a.density_ = w->density;
+    }
+    // The keyboard is in another window's split: this one's last focused
+    // split stands in for it.
+    if (a.pane_ && a.pane_->win != id) {
+        a.keys_ = a.pane_;
+        Pane* last = nullptr;
+        for (const std::unique_ptr<Pane>& p : a.panes_)
+            if (p->doc && !p->floating && (!last || p->focused_ns > last->focused_ns)) last = p.get();
+        a.pane_ = last ? last : a.panes_.front().get();
+    }
+}
+
+void App::WindowScope::end() {
+    if (!on) return;
+    on = false;
+    if (AppWindow* w = a.window_of(a.win_on_); w && a.win_on_) w->px_w = a.px_w_, w->px_h = a.px_h_;
+    if (a.keys_) {  // (the keyboard stayed where it was)
+        a.pane_ = a.keys_;
+        a.keys_ = nullptr;
+    }
+    for (auto& [i, p] : aside) a.panes_.insert(a.panes_.begin() + static_cast<std::ptrdiff_t>(std::min(i, a.panes_.size())), std::move(p));
+    a.win_on_ = was_on;
+    a.px_w_ = px_w, a.px_h_ = px_h;
+    a.density_ = density;
+    a.scoped_ = false;
+    a.scope_ = nullptr;
+}
+
+// An event's window: the one it happened in (the mouse's, a window's own),
+// the keyboard's for keys and typing, none (-1) for the rest. A script's
+// events (off a display) are for the window it has chosen.
+int App::event_window(const SDL_Event& e) const {
+    if (windows_.empty()) return -1;
+    SDL_WindowID id = 0;
+    switch (e.type) {
+        case SDL_EVENT_KEY_DOWN:
+        case SDL_EVENT_KEY_UP:
+        case SDL_EVENT_TEXT_INPUT:
+        case SDL_EVENT_TEXT_EDITING: return pane_ ? static_cast<int>(pane_->win) : 0;
+        case SDL_EVENT_MOUSE_MOTION: id = e.motion.windowID; break;
+        case SDL_EVENT_MOUSE_BUTTON_DOWN:
+        case SDL_EVENT_MOUSE_BUTTON_UP: id = e.button.windowID; break;
+        case SDL_EVENT_MOUSE_WHEEL: id = e.wheel.windowID; break;
+        case SDL_EVENT_DROP_FILE:
+        case SDL_EVENT_DROP_TEXT: id = e.drop.windowID; break;
+        case SDL_EVENT_PINCH_UPDATE: return pane_ ? static_cast<int>(pane_->win) : 0;
+        default:
+            if (e.type >= SDL_EVENT_WINDOW_FIRST && e.type <= SDL_EVENT_WINDOW_LAST) {
+                id = e.window.windowID;
+                break;
+            }
+            return -1;
+    }
+    if (!win_) return static_cast<int>(drive_window_);  // (a script's)
+    for (const std::unique_ptr<AppWindow>& w : windows_)
+        if (w->sdl && SDL_GetWindowID(w->sdl) == id) return static_cast<int>(w->id);
+    return 0;
+}
+
+bool App::window_event(const SDL_Event& e) {
+    if (windows_.empty() || e.type < SDL_EVENT_WINDOW_FIRST || e.type > SDL_EVENT_WINDOW_LAST) return false;
+    const int win = event_window(e);
+    // The split last focused in a window, for the keyboard as the window comes to the front.
+    auto last_in = [&](u32 id) {
+        Pane* last = nullptr;
+        for (const std::unique_ptr<Pane>& p : panes_)
+            if (p->win == id && p->doc && !p->floating && (!last || p->focused_ns > last->focused_ns)) last = p.get();
+        return last;
+    };
+    if (win <= 0) {  // the first window
+        if (e.type == SDL_EVENT_WINDOW_FOCUS_GAINED && pane_ && pane_->win != 0)
+            if (Pane* p = last_in(0)) focus_pane(p);
+        if (e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) {  // (with a window more, closing the first sends no SDL_EVENT_QUIT)
+            request_quit();
+            return true;
+        }
+        return false;
+    }
+    AppWindow* w = window_of(static_cast<u32>(win));
+    if (!w) return true;
+    switch (e.type) {
+        case SDL_EVENT_WINDOW_CLOSE_REQUESTED: windows_closing_.push_back(w->id); break;
+        case SDL_EVENT_WINDOW_FOCUS_GAINED:
+            front_ = true;
+            if (pane_ && pane_->win != w->id)
+                if (Pane* p = last_in(w->id)) focus_pane(p);
+            break;
+        case SDL_EVENT_WINDOW_FOCUS_LOST:
+            ime_text_.clear();
+            drag_cancel();
+            text_press_ = false;
+            break;
+        case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
+            if (w->sdl) w->density = std::max(1.0f, SDL_GetWindowPixelDensity(w->sdl));
+            break;
+        case SDL_EVENT_WINDOW_MOUSE_LEAVE: {
+            WindowScope s(*this, win);
+            hover_update(-1, -1);
+            break;
+        }
+        default: break;
+    }
+    dirty_ = true;
+    return true;
+}
+
+// The tab in front, in a window of its own: as big as the first was made,
+// a little down and to the right of it.
+void App::window_new() {
+    if (scoped_) {  // (from a key: once it has been taken)
+        windows_later_.push_back(0);
+        return;
+    }
+    Pane* const from = pane_;
+    if (!from || !from->doc) return;
+    if (from->win == 0 && from->docs.size() == 1 && split_ && split_->pane == from)
+        return notify("The first window's only tab stays in it: open another file first", 1);
+    if (panes_.size() >= kMaxViews) return notify("No room for another split in any window", 1);
+    auto w = std::make_unique<AppWindow>();
+    w->id = next_window_++;
+    if (win_) {
+#if defined(__APPLE__)
+        const SDL_WindowFlags gpu_flag = SDL_WINDOW_METAL;
+#else
+        const SDL_WindowFlags gpu_flag = SDL_WINDOW_VULKAN;
+#endif
+        int ww = cfg_.window_width, wh = cfg_.window_height;
+        SDL_GetWindowSize(win_, &ww, &wh);
+        w->sdl = SDL_CreateWindow(from->doc->title.empty() ? "blit" : from->doc->title.c_str(), ww, wh, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | gpu_flag);
+        if (!w->sdl) return notify(std::string("Cannot make a window: ") + SDL_GetError(), 2);
+        int x = 0, y = 0;
+        if (SDL_GetWindowPosition(win_, &x, &y)) SDL_SetWindowPosition(w->sdl, x + pt(40), y + pt(40));
+        std::string err;
+        w->gpu = gpu_.add_window(w->sdl, &err);
+        if (!w->gpu) {
+            SDL_DestroyWindow(w->sdl);
+            return notify("Cannot draw in another window: " + err, 2);
+        }
+        w->density = std::max(1.0f, SDL_GetWindowPixelDensity(w->sdl));
+        SDL_GetWindowSizeInPixels(w->sdl, &w->px_w, &w->px_h);
+        SDL_StartTextInput(w->sdl);
+    } else {
+        w->px_w = px_w_, w->px_h = px_h_;
+        w->density = density_;
+    }
+    Pane* fresh = add_pane();
+    fresh->win = w->id;
+    w->split = std::make_unique<SplitNode>();
+    w->split->pane = fresh;
+    windows_.push_back(std::move(w));
+    move_doc(from, from->tab, fresh, 0);
+    focus_pane(fresh);
+    dirty_ = true;
+}
+
+// The tab in front, back in the first window: in its split last focused.
+void App::window_tab_home() {
+    if (scoped_) {
+        windows_later_.push_back(1);
+        return;
+    }
+    Pane* const from = pane_;
+    if (!from || !from->doc) return;
+    if (from->win == 0) return notify("The tab is in the first window already", 1);
+    Pane* home = nullptr;
+    for (const std::unique_ptr<Pane>& p : panes_)
+        if (p->win == 0 && p->doc && !p->floating && p.get() != dock_pane() && (!home || p->focused_ns > home->focused_ns)) home = p.get();
+    if (!home)
+        for (const std::unique_ptr<Pane>& p : panes_)
+            if (p->win == 0 && p->doc && !p->floating) home = p.get();
+    if (!home) return;
+    move_doc(from, from->tab, home, home->docs.size());
+    focus_pane(home);
+    if (win_) SDL_RaiseWindow(win_);
+    dirty_ = true;
+}
+
+// A window's tabs, each to the first window's split last focused (in
+// their order), then the window.
+void App::window_close(u32 id) {
+    AppWindow* w = window_of(id);
+    if (!w) return;
+    if (w->split) {
+        for (size_t tries = panes_.size(); tries-- > 0;) {  // (a peek's box over one of its splits: shut)
+            Pane* peek = nullptr;
+            for (const std::unique_ptr<Pane>& p : panes_)
+                if (p->win == id && p->floating) peek = p.get();
+            if (!peek) break;
+            remove_pane(peek);
+        }
+        Pane* home = nullptr;
+        for (const std::unique_ptr<Pane>& p : panes_)
+            if (p->win == 0 && p->doc && !p->floating && p.get() != dock_pane() && (!home || p->focused_ns > home->focused_ns)) home = p.get();
+        if (home) {
+            for (size_t tries = panes_.size(); tries-- > 0 && window_of(id) && window_of(id)->split;) {
+                Pane* from = nullptr;
+                for (const std::unique_ptr<Pane>& p : panes_)
+                    if (p->win == id && !p->floating) from = p.get();
+                if (!from) break;
+                if (pane_ == from) focus_pane(home);
+                while (!from->docs.empty()) {
+                    const bool last = from->docs.size() == 1;
+                    move_doc(from, 0, home, home->docs.size());  // (the last lets go of it, and of the tree)
+                    if (last) break;
+                }
+            }
+        }
+    }
+    w = window_of(id);
+    if (!w) return;
+    for (const std::unique_ptr<Pane>& p : panes_)  // (whatever is left of it: there was nowhere to put it)
+        if (p->win == id) p->win = 0;
+    if (w->sdl) {
+        gpu_.drop_window(w->gpu);
+        SDL_DestroyWindow(w->sdl);
+    }
+    if (drive_window_ == id) drive_window_ = 0;
+    std::erase_if(windows_, [&](const std::unique_ptr<AppWindow>& x) { return x->id == id; });
+    if (pane_ && pane_->win == 0 && win_) SDL_RaiseWindow(win_);
+    dirty_ = true;
+}
+
+// Every other window closed, its tabs in the first window, now (a
+// session or a layout about to arrange the splits anew): the scope of the
+// event being handled ends first, so that every split is in panes_.
+void App::windows_fold() {
+    if (windows_.empty()) return;
+    if (scope_) scope_->end();
+    while (!windows_.empty()) window_close(windows_.back()->id);
+}
+
+// Between events: the moves asked for from a key, the windows asked to
+// close, and those left with no splits.
+void App::windows_tick() {
+    if (scoped_) return;
+    std::vector<int> later;
+    later.swap(windows_later_);
+    for (const int ask : later) {
+        if (ask == 0) window_new();
+        else window_tab_home();
+    }
+    std::vector<u32> closing;
+    closing.swap(windows_closing_);
+    for (const u32 id : closing) window_close(id);
+    for (size_t i = windows_.size(); i-- > 0;)
+        if (!windows_[i]->split) window_close(windows_[i]->id);
+}
+
+// The windows besides the first, each drawn (off a display, only the one a
+// script has chosen, by frame()).
+void App::windows_draw() {
+    for (size_t i = 0; i < windows_.size(); ++i) {
+        AppWindow& w = *windows_[i];
+        if (!w.sdl || !w.split || !gpu_.use_window(w.gpu)) continue;
+        WindowScope s(*this, static_cast<int>(w.id));
+        if (!s.on) continue;
+        FrameStats st;
+        gpu_.draw(*font_, [this](int pw, int ph, FrameDesc& fd) { layout(pw, ph, fd); }, &st);
+    }
+    gpu_.use_window(0);
+}
+
+// The tests': each window (the first is 0), its splits and their tabs, the
+// one in front marked; ">" before the window with the keyboard.
+std::string App::window_dump() {
+    std::string out;
+    auto one = [&](u32 id, const char* name) {
+        if (!out.empty()) out += " | ";
+        out += (pane_ && pane_->win == id ? ">" : "") + std::string(name) + ":";
+        for (const std::unique_ptr<Pane>& p : panes_) {
+            if (p->win != id || p->floating) continue;
+            out += " [";
+            for (size_t i = 0; i < p->docs.size(); ++i) {
+                const Doc& d = *p->docs[i];
+                std::string t = !d.title.empty() ? d.title : d.ed.path.empty() ? std::string("untitled") : d.ed.path.substr(d.ed.path.find_last_of('/') + 1);
+                out += (i ? " " : "") + (p->doc == &d ? "*" + t : t);
+            }
+            out += "]";
+        }
+    };
+    one(0, "0");
+    for (size_t i = 0; i < windows_.size(); ++i) one(windows_[i]->id, std::to_string(i + 1).c_str());
+    return out;
+}
+
+}  // namespace blit

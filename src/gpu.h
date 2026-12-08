@@ -3,6 +3,9 @@
  * triangle that covers the window, cut to a rectangle, through one of a few
  * pipelines, with its own uniforms.
  *
+ * More windows than the first may share the device (blit_gpu_window_add):
+ * a frame is drawn into whichever blit_gpu_window_use() names.
+ *
  * Metal on Apple's systems (gpu_metal.m), Vulkan everywhere else
  * (gpu_vulkan.cpp). The interface is C because the Metal side is
  * Objective-C, built by Apple's compiler: nothing of C++ crosses it.
@@ -90,6 +93,15 @@ int blit_gpu_set_present(BlitGpu* g, int mode);
  * 3). Fewer: what is drawn is on the screen sooner; more: frames drawn one
  * after another keep their pace better. 0 if there is no window. */
 int blit_gpu_set_images(BlitGpu* g, int n);
+/* Another window drawn by the same device, with the same atlas, pictures
+ * and pipelines: view as for blit_gpu_create. Its id (above 0; the first
+ * window's is 0), or 0 if it cannot be (no first window, a display the
+ * device cannot show on). */
+int blit_gpu_window_add(BlitGpu* g, void* view);
+void blit_gpu_window_drop(BlitGpu* g, int id);
+/* Which window frames are drawn into from now on (a frame begun in another
+ * is given up). 0 if there is no such window. */
+int blit_gpu_window_use(BlitGpu* g, int id);
 int blit_gpu_set_offscreen(BlitGpu* g, int w, int h); /* 0, 0: the window again */
 int blit_gpu_set_atlas(BlitGpu* g, int w, int h);
 /* Rows y0 to y1 (not y1) of the atlas have changed; pixels is all of it,

@@ -251,9 +251,9 @@ std::vector<FoundTarget> find_targets(const std::string& root) {
 
 bool App::studio_on() const { return font_ && focus_mode_ == kFocusNone && cfg_.tab_bar && cfg_.toolbar; }
 int App::pt(float points) const { return static_cast<int>(std::lround(points * scale_)); }
-int App::toolbar_px() const { return studio_on() ? pt(40) : 0; }
-int App::strip_px() const { return studio_on() ? pt(52) : 0; }
-int App::rstrip_px() const { return studio_on() ? pt(52) : 0; }
+int App::toolbar_px() const { return studio_on() && chrome_here() ? pt(40) : 0; }
+int App::strip_px() const { return studio_on() && chrome_here() ? pt(52) : 0; }
+int App::rstrip_px() const { return studio_on() && chrome_here() ? pt(52) : 0; }
 int App::head_px() const {
     if (!font_) return 0;
     return std::max(pt(32), font_->cell_h() + look().pad_y);

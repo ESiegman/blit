@@ -1449,7 +1449,7 @@ int App::inspector_px() {
     return px_w_ - chrome_left() - rstrip_px() - want < 50 * font_->cell_w() ? 0 : want;
 }
 
-int App::right_px() { return rstrip_px() + inspector_px(); }
+int App::right_px() { return chrome_here() ? rstrip_px() + inspector_px() : 0; }
 
 void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
     if (!lab_ || !lab_->inspector) return;  // (another of the right strip's: appright.cpp)

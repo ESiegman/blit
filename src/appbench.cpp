@@ -1307,7 +1307,7 @@ void App::run_script(const char* script) {
                 return std::string(n->side_by_side ? "H(" : "V(") + self(self, n->a.get()) + (n->side_by_side ? " | " : " / ") +
                        self(self, n->b.get()) + share;
             };
-            std::fprintf(stderr, "%s%s\n", arg.empty() ? "" : (arg + ": ").c_str(), show(show, split_.get()).c_str());
+            std::fprintf(stderr, "%s%s\n", arg.empty() ? "" : (arg + ": ").c_str(), show(show, tree_of_window(drive_window_).get()).c_str());
         } else if (verb == "title") {  // what the window's title would be
             std::fprintf(stderr, "%s\n", window_title().c_str());
         } else if (verb == "statusclick") {  // statusclick:TEXT, a click on the part of the status bar that starts with it
@@ -2398,7 +2398,19 @@ void App::run_script(const char* script) {
         } else if (verb == "uicut") {  // the chrome's text the last frame cut short with an ellipsis, as it was given (" | " between), or "none cut"
             std::fprintf(stderr, "%s\n", ui_cut_dump().c_str());
         } else if (verb == "layoutdump") {  // where the frame's parts are, in window coordinates, a line each
+            WindowScope scope(*this, static_cast<int>(drive_window_));
             std::fprintf(stderr, "%s\n", layout_dump().c_str());
+        } else if (verb == "window") {  // window:N, the script's events and frames are window N's from here on (0 the first, then in the order made)
+            const int n = std::atoi(arg.c_str());
+            if (n == 0) drive_window_ = 0;
+            else if (n > 0 && static_cast<size_t>(n) <= windows_.size()) drive_window_ = windows_[static_cast<size_t>(n) - 1]->id;
+            else std::fprintf(stderr, "window: no window %d\n", n);
+        } else if (verb == "windowclose" || verb == "windowfocus") {  // the chosen window's close button pressed, or it brought to the front
+            e.type = verb == "windowclose" ? SDL_EVENT_WINDOW_CLOSE_REQUESTED : SDL_EVENT_WINDOW_FOCUS_GAINED;
+            handle(e);
+        } else if (verb == "windowdump") {  // each window, its splits and their tabs (* in front), > the one with the keyboard
+            windows_tick();
+            std::fprintf(stderr, "windows: %s\n", window_dump().c_str());
         } else if (verb == "studiodump") {  // what the toolbar shows, to stderr
             std::fprintf(stderr, "%s\n", studio_dump().c_str());
         } else if (verb == "serialdock") {  // serialdock: the Serial button's docked picker shown or hidden; serialdock:? what it shows, to stderr

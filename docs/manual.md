@@ -1335,6 +1335,21 @@ back.
   (the others move all the same), and one notice says which did not. A file
   open in a tab follows it.
 
+**More windows.** "Move the tab to a new window" (Cmd+Shift+P) puts the
+tab in front in a window of its own, one that can go to another screen:
+waves on one monitor and the code on the other, say. It is the same blit
+(one GPU device draws every window, so pictures and glyphs are not made
+twice), and the window has splits of its own, made, closed and dragged
+between as in the first window; the side panel, the toolbar and strips,
+the status bar and Vim's command line stay in the first window. Keys go to
+the split with the keyboard, in whichever window it is; a click, or bringing
+a window to the front, moves the keyboard there. "Move the tab to the first
+window" brings a tab back. A window goes when its last tab closes, and its
+close button moves its tabs back to the first window. A session does not
+keep windows: tabs that were in another window come back beside the first
+window's splits. The side panel's tool windows (the debugger's, Git, the
+tree) cannot move to another window yet.
+
 **One file in two splits.** A file can show in several splits at once,
 the same text in each: what is typed in one shows in the others, and each
 split keeps its own cursor, selection and scroll in it (a change above

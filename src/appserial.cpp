@@ -584,7 +584,7 @@ void App::serial_dock_rescan() {
     u.for_dock = true;
 }
 
-int App::serial_dock_px() const { return serial_dock_on() && studio_on() ? pt(196) : 0; }
+int App::serial_dock_px() const { return serial_dock_on() && studio_on() && chrome_here() ? pt(196) : 0; }
 
 void App::serial_dock_open() {
     SerialUi& u = *serialui_;

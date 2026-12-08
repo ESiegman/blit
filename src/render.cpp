@@ -235,10 +235,65 @@ static_assert(sizeof(PictureUniforms) <= sizeof(Uniforms));
 
 Renderer::~Renderer() {
     release();
+    while (!extra_.empty()) drop_window(extra_.back().id);
     if (gpu_) blit_gpu_destroy(gpu_);
 #if defined(__APPLE__)
     if (view_) SDL_Metal_DestroyView(static_cast<SDL_MetalView>(view_));
 #endif
+}
+
+int Renderer::add_window(SDL_Window* win, std::string* err) {
+    if (!gpu_ || !first_ || !win) {
+        if (err) *err = "no window to draw beside";
+        return 0;
+    }
+    void* surface = win;
+    Extra x;
+    x.win = win;
+#if defined(__APPLE__)
+    x.view = SDL_Metal_CreateView(win);
+    if (!x.view) {
+        if (err) *err = std::string("cannot make a Metal view: ") + SDL_GetError();
+        return 0;
+    }
+    surface = SDL_Metal_GetLayer(static_cast<SDL_MetalView>(x.view));
+#endif
+    x.id = blit_gpu_window_add(gpu_, surface);
+    if (!x.id) {
+#if defined(__APPLE__)
+        SDL_Metal_DestroyView(static_cast<SDL_MetalView>(x.view));
+#endif
+        if (err) *err = "the GPU cannot draw in that window";
+        return 0;
+    }
+    extra_.push_back(x);
+    return x.id;
+}
+
+void Renderer::drop_window(int id) {
+    const auto it = std::find_if(extra_.begin(), extra_.end(), [&](const Extra& x) { return x.id == id; });
+    if (it == extra_.end()) return;
+    if (using_ == id) use_window(0);
+    blit_gpu_window_drop(gpu_, id);
+#if defined(__APPLE__)
+    if (it->view) SDL_Metal_DestroyView(static_cast<SDL_MetalView>(it->view));
+#endif
+    extra_.erase(it);
+}
+
+bool Renderer::use_window(int id) {
+    if (!gpu_ || id == using_) return gpu_ != nullptr;
+    SDL_Window* win = first_;
+    if (id) {
+        const auto it = std::find_if(extra_.begin(), extra_.end(), [&](const Extra& x) { return x.id == id; });
+        if (it == extra_.end()) return false;
+        win = it->win;
+    }
+    release();
+    if (!blit_gpu_window_use(gpu_, id)) return false;
+    using_ = id;
+    win_ = win;
+    return true;
 }
 
 #if !defined(__APPLE__)
@@ -332,7 +387,7 @@ bool Renderer::init(SDL_Window* win, int frames_in_flight, bool debug, std::stri
         if (err) *err = why;
         return false;
     }
-    win_ = win;
+    win_ = first_ = win;
     return true;
 }
 
