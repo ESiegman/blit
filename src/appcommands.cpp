@@ -435,6 +435,10 @@ void App::commands_create() {
     own("Write the register map as a UVM package", {}, [this] { sv_regs_write(false); });
     own("Write the register map as a C header", {}, [this] { sv_regs_write(true); });
     own("Trace the X at the waves' cursor back", {}, [this] { sv_xtrace(); });
+    own("Why does the signal have this value at the waves' cursor?", {}, [this] { sv_why(); });
+    own("Show the valid/ready throughput of the handshakes in the waves", {}, [this] { sv_flow(); });
+    own("Show the pipeline diagram from the waves", {}, [this] { sv_pipeline(); });
+    own("Explain the failed assertion in the waves", {}, [this] { sv_explain(); });
     own("Insert an instance of a module\xE2\x80\xA6", {}, [this] { hdl_insert_instance(); });
     own("Connect the instance's ports to same-named signals", {}, [this] { hdl_connect_ports(false); });
     own("Add the instance's missing ports", {}, [this] { hdl_connect_ports(true); });

@@ -454,6 +454,10 @@ std::vector<Leaf> leader_tree() {
     cmd("hun", "constraints", "Show the constraints of the class at the cursor");
     cmd("hum", "register map\xE2\x80\xA6", "Open a register map\xE2\x80\xA6");
     cmd("hux", "X back", "Trace the X at the waves' cursor back");
+    cmd("huw", "why this value", "Why does the signal have this value at the waves' cursor?");
+    cmd("huy", "valid/ready throughput", "Show the valid/ready throughput of the handshakes in the waves");
+    cmd("hui", "pipeline diagram", "Show the pipeline diagram from the waves");
+    cmd("hue", "explain failed assertion", "Explain the failed assertion in the waves");
 
     group("s", "search");
     cmd("sf", "files", "Go to file");

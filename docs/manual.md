@@ -11151,6 +11151,65 @@ one whose driver reads none, where the X starts (a register never reset,
 a signal nothing assigns, an input given X from above). Each step has
 its value and its line; Enter opens it.
 
+**Why a signal has its value.** "Why does the signal have this value at
+the waves' cursor?" (`\huw`, or `w` in a wave tab) reads the sources for
+the assignment that gave the chosen signal the value it has: the line,
+each `if`, `else` and `case` item on the way to it with whether it held,
+its right side worked out, and the values it read. A register's inputs
+are read as they were just before the clock edge that set it (an
+asynchronous reset's at its own edge); a combinational signal's as they
+are at the cursor. Conditions are worked out with the dump's values,
+the module's parameters and its enums' names. A register that kept its
+value since says what its clock's last edge did ("no assignment's
+conditions held (if (en) did not hold)"). Enter on a value it read asks
+the same of that signal at that time, and `b` goes back. An input asks
+of the signal the instance above connects to it.
+
+**Virtual signals.** "Waves: add a signal from an expression…" (`e` in
+a wave tab) adds a row made from an expression over the dump's signals,
+in a scope named `virtual`: `fwd = ex_rd == id_rs1 && ex_we && ex_rd != 0`
+is evaluated wherever what it reads changes; `rose = a && !prev(a) @
+posedge clk` is sampled at the clock's edges as a register would, with
+`prev(x)` the sample before. An X in what it reads makes it X. It is one
+bit wide if it is only ever 0 or 1, else as wide as the widest signal it
+reads. It is kept with the view (its names written whole) and made again
+when the dump is opened again; `dd` on its row removes it. This lets a
+fix be tried against the waves without simulating again.
+
+**Valid/ready throughput.** "Show the valid/ready throughput of the
+handshakes in the waves" (`\huy`) finds each `*valid` with a `*ready`
+beside it (`tvalid`/`tready`, `in_valid`/`in_ready`) and counts, at
+each edge of the nearest clock over the stretch chosen with `v` (else
+the whole run), the cycles it transferred, stalled (valid without
+ready), starved (ready without valid) and idled, with its longest stall
+(Enter goes there). A scope with one handshake held back while another
+starves is named as the one that limits the flow.
+
+**A pipeline diagram.** "Show the pipeline diagram from the waves"
+(`\hui`) draws an instruction a row and a cycle a column, each cell the
+stage it was in: a capital where it entered the stage, lower case where
+it stayed (a stall), "flushed" if it left from any stage but the last.
+`.blit/pipeline.txt` (beside the dump, else in the project) names the
+stages in order, `stage NAME VALID ID` a line (ID the PC or tag the
+stage holds) and `clock PATH`; the first time, one guessed from the dump
+is written and opened to edit. Enter moves the wave cursor to the cycle
+under it, and `k` writes the run as Kanata's log (`NAME.kanata.log`
+beside the dump) for Konata.
+
+**Why an assertion failed.** "Explain the failed assertion in the waves"
+(`\hue`) finds the last attempt of the assertion that failed at or
+before the wave cursor and marks each value whose flip alone would make
+it pass (as IBM's RuleBase did): "req was 1 at cycle 1, ack was 0 at
+cycle 3". The marks are drawn on the wave tab's ruler; Enter moves the
+cursor to one and `w` asks why that signal had that value. For a
+formal run's counterexample it explains the property the run says
+failed; otherwise it asks for one, as `file:line` or written out. It
+reads `assert property (@(posedge clk) disable iff (rst) a |-> ##N b)`,
+`|=>`, a plain boolean, and an immediate `if (c) assert (x)` in an
+`always @(posedge clk)` (its clock the block's) or an `always @*`, with
+`$past`, `$rose`, `$fell`, `$stable` and `$changed`. Sequences beyond a
+single `##N` delay are not explained yet.
+
 ## How it is fast
 
 **Text is never copied.** The file is memory mapped and the document is a

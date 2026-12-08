@@ -680,6 +680,11 @@ private:
     void sv_regs_open(const std::string& path);
     void sv_regs_write(bool header);
     void sv_xtrace();
+    void sv_why(const std::string& path = {}, i64 at = -1);  // why a signal has its value at the waves' cursor (or at a time)
+    void sv_flow();                                       // the handshakes' valid/ready throughput over the waves
+    void sv_pipeline();                                   // the pipeline diagram (.blit/pipeline.txt names its stages)
+    void sv_explain(const std::string& property = {});    // why the failed assertion failed: the values whose flip makes it pass
+    std::map<std::string, std::pair<std::string, u32>> cex_props_;  // a counterexample's dump: the failed property's place (apptest.cpp)
     bool sv_key(const SDL_KeyboardEvent& k);
     void sv_tab_fill(Doc& d, std::string text, std::vector<u32> off, std::vector<u8> style, i64 line);
     void sv_fill(Doc& d, struct SvOut& o, i64 line = -1);

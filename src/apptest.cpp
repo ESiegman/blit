@@ -995,6 +995,7 @@ void App::test_take(std::vector<std::string> texts) {
                 const std::string& tr = o.traces.front();  // (the log's: from where sby ran, or from the task's folder)
                 t->waves = tr.starts_with('/') ? tr : tr.starts_with(leaf + "/") ? t->dir + "/" + tr : work + "/" + tr;
             }
+            bool named = false;
             for (const SbyProperty& p : o.failed) {
                 if (p.cover) continue;
                 BuildProblem b;
@@ -1010,6 +1011,7 @@ void App::test_take(std::vector<std::string> texts) {
                 }
                 b.line = std::max(1u, p.line);
                 b.col = p.col;
+                if (!named && !t->waves.empty()) cex_props_[t->waves] = {b.path, b.line}, named = true;  // (the counterexample's property: "Explain the failed assertion")
                 b.message = "Assertion failed" + (p.name.empty() || p.name.starts_with('$') ? std::string() : ": " + p.name) + (p.step >= 0 ? " in step " + std::to_string(p.step) : "") + " (" + t->group + " " + t->name + ")";
                 b.code = "sby";
                 problems.push_back(std::move(b));
