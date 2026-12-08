@@ -383,8 +383,37 @@ std::string openocd_target(const Board& b) { return !b.flash_target.empty() ? b.
 bool esp_chip(std::string_view chip) { return is_esp(chip); }
 std::string openocd_adapter(const Board& b) {
     if (!b.probe_location.empty()) return "adapter usb location " + b.probe_location;
-    return b.probe.empty() ? std::string() : "adapter serial " + b.probe;
+    return b.probe.empty() ? std::string() : "adapter serial " + probe_serial_bytes(b);
 }
+
+std::string stlink_serial_bytes(const std::string& serial) {
+    // (The hex as bytes, read as UTF-8: if every character is U+00FF or
+    // under and one took two bytes, each character is a byte of the serial.)
+    auto nib = [](char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'A' && c <= 'F' ? c - 'A' + 10 : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1; };
+    if (serial.empty() || serial.size() % 2) return serial;
+    std::string bytes;
+    for (size_t i = 0; i < serial.size(); i += 2) {
+        const int hi = nib(serial[i]), lo = nib(serial[i + 1]);
+        if (hi < 0 || lo < 0) return serial;
+        bytes += static_cast<char>(hi * 16 + lo);
+    }
+    std::string out;
+    bool wide = false;
+    char b[4];
+    for (size_t i = 0; i < bytes.size();) {
+        const auto c = static_cast<unsigned char>(bytes[i]);
+        unsigned v;
+        if (c < 0x80) v = c, i += 1;
+        else if ((c == 0xC2 || c == 0xC3) && i + 1 < bytes.size() && (static_cast<unsigned char>(bytes[i + 1]) & 0xC0) == 0x80)
+            v = ((c & 0x1Fu) << 6) | (static_cast<unsigned char>(bytes[i + 1]) & 0x3Fu), i += 2, wide = true;
+        else return serial;  // (not text of U+00FF and under: the bytes already)
+        std::snprintf(b, sizeof b, "%02X", v);
+        out += b;
+    }
+    return wide ? out : serial;
+}
+
+std::string probe_serial_bytes(const Board& b) { return b.probe_usb == "0483:3748" ? stlink_serial_bytes(b.probe) : b.probe; }
 
 bool esp_flasher_args(std::string_view text, const std::string& dir, FlashImage* out, std::string* why) {
     json::Doc doc;
@@ -732,11 +761,11 @@ FlashPlan flash_plan(const Board& b, const std::string& tool_name, const std::st
         const std::string target = lower(!b.flash_device.empty() ? b.flash_device : chip);
         if (target.empty()) return plan.why = "pyOCD needs the board's chip (its target), or flash.device", plan;
         const bool bin = !first.address.empty();
-        vars = {{"target", word(target)}, {"serial", word(b.probe)}, {"address", bin ? word(first.address) : std::string()}, {"format", bin ? "bin" : ""}, {"image", word(first.path)}};
+        vars = {{"target", word(target)}, {"serial", word(probe_serial_bytes(b))}, {"address", bin ? word(first.address) : std::string()}, {"format", bin ? "bin" : ""}, {"image", word(first.path)}};
         if (image.sectors) {  // (each run of sectors as FILE@ADDRESS: pyocd/subcommands/load_cmd.py)
             std::string files;
             for (const FlashImage::Part& p : image.parts) files += (files.empty() ? "" : " ") + word(p.path + "@" + p.address);
-            vars = {{"target", word(target)}, {"serial", word(b.probe)}, {"format", "bin"}, {"image", files}};
+            vars = {{"target", word(target)}, {"serial", word(probe_serial_bytes(b))}, {"format", "bin"}, {"image", files}};
         }
         same += "|" + target;
     } else if (tool_name == "stm32cubeprogrammer") {
@@ -744,7 +773,7 @@ FlashPlan flash_plan(const Board& b, const std::string& tool_name, const std::st
         // (Sectors: -w FILE ADDRESS -v for each run, the last's address and -v the table's own.)
         std::string files;
         for (size_t i = 0; i + 1 < image.parts.size(); ++i) files += word(image.parts[i].path) + " " + image.parts[i].address + " -v -w ";
-        vars = {{"serial", word(b.probe)}, {"image", files + word(image.parts.back().path)}, {"address", word(image.parts.back().address)}};
+        vars = {{"serial", word(probe_serial_bytes(b))}, {"image", files + word(image.parts.back().path)}, {"address", word(image.parts.back().address)}};
     } else if (tool_name == "iceprog" || tool_name == "ecpprog") {
         if (image.parts.size() > 1) return plan.why = tool_name + " loads one bitstream", plan;
         // (The FTDI chip by its ids and serial number, as libftdi takes it: "s:0x0403:0x6010:SERIAL".)

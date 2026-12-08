@@ -1,0 +1,29 @@
+Running testMain
+
+================================================================================
+Error occurred in testMain/testMain and it did not run to completion.
+    ---------
+    Error ID:
+    ---------
+    'MATLAB:UndefinedFunction'
+    --------------
+    Error Details:
+    --------------
+    Undefined function 'verifyEqual' for input arguments of type 'double'.
+    
+    Error in testMain (line 2)
+    verifyEqual([1 5 3], [1 3 3])
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    Error in matlab.unittest.internal.executeScriptLines (line 12)
+        matlab.lang.internal.executeCodeBlock('caller',scriptName,double.empty(0,2),sectionStartLineNum,sectionEndLineNum);
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+================================================================================
+.
+Done testMain
+__________
+
+Failure Summary:
+
+     Name               Failed  Incomplete  Reason(s)
+    ==================================================
+     testMain/testMain    X         X       Errored.

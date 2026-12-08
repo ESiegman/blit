@@ -1,0 +1,23 @@
+# OpenOCD 0.12.0 (Homebrew open-ocd 0.12.0_1) -f interface/stlink.cfg -c
+# 'adapter serial NOSUCHSERIAL' -f target/stm32h7x.cfg -c 'program fw.elf
+# verify reset exit', on this Mac (macOS 27.2), 2026-12-08, with the
+# owner's STM32H743 board and its ST-LINK V2 clone plugged in but another
+# serial number asked for: on a pipe (2>&1), as it really printed it, the
+# blank line at the end its own; it ended with 1. (The same output, word
+# for word, for the clone's serial number as blit writes it,
+# 6068C3BF286068C3BF286068C3BF28: OpenOCD reads it as 6068FF28...)
+@pace 5
+Open On-Chip Debugger 0.12.0
+Licensed under GNU GPL v2
+For bug reports, read
+\thttp://openocd.org/doc/doxygen/bugs.html
+Info : auto-selecting first available session transport "hla_swd". To override use 'transport select <transport>'.
+Info : The selected transport took over low-level target control. The results might differ compared to plain JTAG/SWD
+Info : clock speed 1800 kHz
+Info : No device matches the serial string
+Error: open failed
+in procedure 'program'
+** OpenOCD init failed **
+shutdown command invoked
+
+@exit 1

@@ -1,25 +1,27 @@
-# pyOCD 0.46.1 load -W -t stm32f411ce -u SERIAL build/fw.elf on a terminal:
-# WRITTEN FROM ITS SOURCE, not captured (no probe here). Its log lines,
-# "%07d L message [module]" (pyocd/utility/color_log.py line 28; the colours
-# as its no-probe capture shows them for the time), "Loading %s"
-# (pyocd/subcommands/load_cmd.py line 169), "Erasing...", "Programming..."
-# and the summary (pyocd/flash/loader.py lines 293, 310, 362; "1 sector",
-# "16 pages": pyocd/flash/builder.py lines 37-49); its bar, "\r[%-50s] %3d%%"
-# then a newline (pyocd/utility/progress.py lines 89-95), once for each stage.
+# pyOCD 0.46.1 (uv tool, macOS) load -W -t stm32h743xx -u
+# 6068FF286068FF286068FF28 fw.elf on a terminal (a pseudo-terminal, through
+# script(1)), as it really printed it: the owner's STM32H743 core board
+# through an ST-LINK V2 clone (0483:3748, firmware V2J39S7) on this Mac
+# (macOS 27.2), 2026-12-08; it ended with 0. All it wrote but the
+# terminal's own ^D echo (script's stdin was /dev/null), its "\r\n" (the
+# terminal's) written as lines. fw.elf: 12 bytes, the board running
+# another image before. Its bar has no step between 0 and 100% for an
+# image this small: one "\r[...] 100%", then a newline, for each stage.
+# (The home folder in the "Loading" line is written as /Users/me.)
+# Its real waits: 1680 ms after "Erasing..." (a 128 KB sector),
+# 64 ms after the erase's bar, 130 ms after the summary; the rest under
+# 15 ms. -u: the clone's serial number as pyOCD lists it; blit's own form
+# of it (6068C3BF..., probe-rs's) pyOCD does not know (pyocd-v2serial.txt).
+# The @hold line is not its: where the tests wait.
 @pace 5
-\e[34m0000412\e[0m I Loading /home/eren/fw/build/fw.elf [load_cmd]
-\e[34m0000540\e[0m I Erasing... [loader]
-\r[                                                  ]   0%\c
-\r[=============                                     ]  25%\c
-\r[=========================                         ]  50%\c
+\e[34m0001401\e[0m \e[36mI\e[0m Loading /Users/me/blit-captures/fw/fw.elf \e[2m[load_cmd]\e[0m
+\e[34m0001402\e[0m \e[36mI\e[0m Erasing... \e[2m[loader]\e[0m
 \r[==================================================] 100%\c
 
-\e[34m0000901\e[0m I Programming... [loader]
-\r[                                                  ]   0%\c
-\r[=============                                     ]  25%\c
-\r[==========================                        ]  52%\c
+\e[34m0003096\e[0m \e[36mI\e[0m Programming... \e[2m[loader]\e[0m
 @hold a
-\r[======================================            ]  76%\c
 \r[==================================================] 100%\c
 
-\e[34m0002204\e[0m I Erased 16384 bytes (1 sector), programmed 16384 bytes (16 pages), identical 0 bytes (0 pages) at 12.27 kB/s [loader]
+\e[34m0003173\e[0m \e[36mI\e[0m Erased 131072 bytes (1 sector), programmed 1024 bytes (1 page), identical 0 bytes (0 pages) at 0.56 kB/s \e[2m[loader]\e[0m
+\e[0m\c
+@exit 0

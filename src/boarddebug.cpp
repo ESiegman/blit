@@ -216,7 +216,7 @@ BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool
         std::string type;
         for (const char c : b.chip) type += c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
         server_named("pyocd");
-        server = "\"$BLIT_SERVER\" gdbserver" + words({"-t", type}) + (b.probe.empty() ? std::string() : words({"-u", b.probe})) +
+        server = "\"$BLIT_SERVER\" gdbserver" + words({"-t", type}) + (b.probe.empty() ? std::string() : words({"-u", probe_serial_bytes(b)})) +
                  words({"-p", port, "-T", std::to_string(std::atoi(port.c_str()) + 1)}) + st.server_words;
         target = here;
     } else if (p == "blackmagic") {

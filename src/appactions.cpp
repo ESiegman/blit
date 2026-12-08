@@ -67,7 +67,7 @@ std::string run_of(const std::string& programs, const std::string& first) {
 // way, over USB: it may have no debug probe at all.)
 std::string cubeprog_connect(const Board& b) {
     if (flash_tool_for(b) == "dfu-util") return " -c port=usb1";
-    return " -c port=SWD" + (b.probe.empty() ? std::string() : " sn=" + sh_word(b.probe));
+    return " -c port=SWD" + (b.probe.empty() ? std::string() : " sn=" + sh_word(probe_serial_bytes(b)));
 }
 
 // A command as it is shown before it runs: run_of's search for the
@@ -148,7 +148,7 @@ std::vector<BoardAction> actions_for(const Board& b) {
                 ur + " -c 'reset halt' -c 'flash erase_sector 0 0 last' -c exit");
         }
     } else if (tool == "pyocd") {
-        const std::string p = " -W -t " + sh_word(b.flash_device.empty() ? chip : b.flash_device) + (b.probe.empty() ? std::string() : " -u " + sh_word(b.probe));
+        const std::string p = " -W -t " + sh_word(b.flash_device.empty() ? chip : b.flash_device) + (b.probe.empty() ? std::string() : " -u " + sh_word(probe_serial_bytes(b)));
         add("erase", "Erase the chip (pyOCD)", "pyocd", run_of("pyocd", "pyocd") + " erase --chip" + p);
         add("reset", "Reset the board (pyOCD)", "pyocd", run_of("pyocd", "pyocd") + " reset" + p);
         add("mass-erase", "Mass-erase a chip that will not connect, connecting under reset (pyOCD erase --chip --connect under-reset: everything in its flash goes)", "pyocd",

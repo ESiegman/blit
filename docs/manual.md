@@ -11712,10 +11712,14 @@ may differ from it in a way the stand-in does not show.
 | MATLAB new project | MATLAB R2026b | Dec 2026 | `buildtool test` finds the template's package |
 | MAT-files | Files MATLAB R2026b wrote | Dec 2026 | string, datetime, duration, categorical and table values (v7 and v7.3) |
 | Measuring cycles | STM32H743 (FK743M5) over ST-LINK | Dec 2026 | blit's count against the chip's own DWT count (26005 against 25997, measured from a `for` line) |
+| Flashing over OpenOCD | OpenOCD 0.12.0, STM32H743 over an ST-LINK V2 clone, macOS | Dec 2026 | A flash's progress and result, and the failure when the probe asked for is not there (the replay samples in `tests/progress` are these runs) |
+| Flashing over pyOCD | pyOCD 0.46.1, the same board | Dec 2026 | Erase and program progress, and the failure for an unknown probe; an ST-LINK V2's serial number is now given to pyOCD, OpenOCD and STM32CubeProgrammer as its raw bytes, the form they match on |
+| MATLAB runs, tests and profiles | MATLAB R2026b Update 1 on macOS | Dec 2026 | Syntax errors and warnings with their place, a test that fails and one that errors (the JUnit report MATLAB writes), the profiler's report (the fixtures in `tests/matlab/real`) |
 | FPGA flash progress | Digilent Basys 3, openFPGALoader | Dec 2026 | A flash's progress and time |
 | ESP-IDF flash progress | ESP32-S3, ESP-IDF 6.1 (`idf.py flash`) | Dec 2026 | Progress, and esptool's fast reflash of only the changed sectors |
 | QEMU boards, gdb, Icarus, Verilator, Yosys | The real programs, in CI on Linux and macOS | Each change | The suites that drive them (they skip where a program is missing) |
 
 Not yet tried with the real tool: Vivado and xsim, Questa and its WLF
-files, Quartus, Slurm, J-Link, pyOCD, probe-rs, Black Magic Probe, ITM and
-RTT on a board, Zephyr's `west`, Lauterbach, Keil and IAR, and Windows.
+files, Quartus, Slurm, J-Link, STM32CubeProgrammer, probe-rs, Black Magic
+Probe, ITM and RTT on a board, Zephyr's `west`, Lauterbach, Keil and IAR,
+and Windows.

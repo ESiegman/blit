@@ -1,24 +1,45 @@
-# OpenOCD 0.12.0 -c "program app.bin 0x08000000 verify reset exit" (no
-# probe here). Its first lines as it printed them on macOS (Homebrew
-# 0.12.0_1); the program command's from its source as that build carries it
-# (src/flash/startup.tcl, proc program: the ** lines), "wrote %u bytes from
-# file %s in %fs (%0.3f KiB/s)" (src/flash/nor/tcl.c, flash write_image) and
-# "verified %u bytes in %fs (%0.3f KiB/s)" (src/target/target.c,
-# verify_image), tag v0.12.0. A 41200-byte image.
+# OpenOCD 0.12.0 (Homebrew open-ocd 0.12.0_1) -f interface/stlink.cfg -c
+# 'adapter usb location 2-1.4.4' -f target/stm32h7x.cfg -c 'program fw.elf
+# verify reset exit', as blit builds it for an ST-LINK V2 (src/flash.cpp:
+# by where it is plugged in, probe_location): the owner's STM32H743 core
+# board through an ST-LINK V2 clone (0483:3748, firmware V2J39S7, API v2)
+# on this Mac (macOS 27.2), 2026-12-08, on a pipe (2>&1), as it really
+# printed it; it ended with 0. fw.elf: 12 bytes (a vector table and a
+# reset handler that loops), the board running another image before.
+# No "wrote N bytes" or "verified N bytes" line: 0.12.0's program prints
+# neither. Its real waits: 124 ms after "Target voltage", 837 ms after
+# "Adding extra erase range" (the erase and write); the rest under 40 ms.
+# The @hold lines are not its: where the tests wait.
 @pace 5
 Open On-Chip Debugger 0.12.0
 Licensed under GNU GPL v2
 For bug reports, read
 \thttp://openocd.org/doc/doxygen/bugs.html
+adapter usb location: 2-1.4.4
+
 Info : auto-selecting first available session transport "hla_swd". To override use 'transport select <transport>'.
-Info : clock speed 2000 kHz
+Info : The selected transport took over low-level target control. The results might differ compared to plain JTAG/SWD
+Info : clock speed 1800 kHz
+Info : STLINK V2J39S7 (API v2) VID:PID 0483:3748
+Info : Target voltage: 3.267200
+Info : [stm32h7x.cpu0] Cortex-M7 r1p1 processor detected
+Info : [stm32h7x.cpu0] target has 8 breakpoints, 4 watchpoints
+Info : starting gdb server for stm32h7x.cpu0 on 3333
+Info : Listening on port 3333 for gdb connections
+[stm32h7x.cpu0] halted due to debug-request, current mode: Thread 
+xPSR: 0x01000000 pc: 0x08000008 msp: 0x20020000
 ** Programming Started **
 @hold a
-wrote 41200 bytes from file app.bin in 1.234567s (32.590 KiB/s)
+Info : Device: STM32H74x/75x
+Info : flash size probed value 2048k
+Info : STM32H7 flash has dual banks
+Info : Bank (0) size is 1024 kb, base address is 0x08000000
+Info : Padding image section 0 at 0x0800000c with 20 bytes (bank write end alignment)
+Warn : Adding extra erase range, 0x08000020 .. 0x0801ffff
 ** Programming Finished **
 ** Verify Started **
 @hold b
-verified 41200 bytes in 0.456789s (88.080 KiB/s)
 ** Verified OK **
 ** Resetting Target **
 shutdown command invoked
+@exit 0

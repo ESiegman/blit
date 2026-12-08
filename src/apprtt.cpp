@@ -599,7 +599,7 @@ void App::rtt_start(const BuildTask& rc, const std::string& elf, const std::stri
         for (const char ch : b.chip) type += ch >= 'A' && ch <= 'Z' ? static_cast<char>(ch - 'A' + 'a') : ch;
         tool = "pyocd";
         // (-M attach: connected as it runs, not halted: v0.46.1 subcommands/base.py line 95.)
-        sh += "S=$(pick pyocd) || { echo \"blit-missing: pyocd\" >&2; exit 127; }; exec \"$S\" gdbserver -t " + sh_word(type) + (b.probe.empty() ? std::string() : " -u " + sh_word(b.probe)) +
+        sh += "S=$(pick pyocd) || { echo \"blit-missing: pyocd\" >&2; exit 127; }; exec \"$S\" gdbserver -t " + sh_word(type) + (b.probe.empty() ? std::string() : " -u " + sh_word(probe_serial_bytes(b))) +
               " -M attach --persist" + s.server_words;
     }
     std::erase_if(u.servers, [&](const std::shared_ptr<RttServer>& v) { return v->board == c.name; });  // (the last one for this board ended first: it has the probe)
