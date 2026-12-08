@@ -620,6 +620,10 @@ void App::cycles_measure_stop() {
     }
     const i64 l = static_cast<i64>(line) - 1;
     if (ui.measure_phase == 1 && l == ui.measure_from) return cycles_measure_begin();
+    // (The first line again before the second, as in a loop around both or
+    // a first line inside one: on, counting, rather than left stopped there.
+    // The core's halts do not count: DWT's counter stands still while it is.)
+    if (ui.measure_phase == 2 && l == ui.measure_from) return debug_command("continue");
     if (ui.measure_phase != 2 || l != ui.measure_to) return;
     const u64 gen = ui.measure_gen;
     const i64 from = ui.measure_from, to = ui.measure_to;
