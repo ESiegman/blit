@@ -231,6 +231,10 @@ void App::asm_ask(Doc& d) {
         return;
     }
     if (!t.program.empty()) return isa_binary_ask(d);  // (a program's code objects)
+    if (!t.listing.empty()) {  // (a listing kept by another compiler, Triton's: read as it is)
+        t.asking = true;
+        return asm_run(d, true, {"cat", t.listing}, t.listing.substr(0, t.listing.find_last_of('/')));
+    }
     t.asking = true;
     if (d.ed.buf.size() == 0)  // (its tab empty until the compiler is done: said what it waits for)
         notify("Compiling " + t.path.substr(t.path.find_last_of('/') + 1) + (t.kind == AsmKind::kAssembly ? " for its assembly\xE2\x80\xA6" : "\xE2\x80\xA6"));
@@ -310,8 +314,8 @@ void App::asm_run(Doc& d, bool found, std::vector<std::string> argv, std::string
             for (const std::string& w : t.extra) d.title += " " + w;
         }
     }
-    t.gpu = t.kind == AsmKind::kAssembly && hip_command(argv, far ? there : t.path);  // (a HIP file preprocessed: as C++ is)
-    if (t.gpu) {
+    t.gpu = !t.listing.empty() || (t.kind == AsmKind::kAssembly && hip_command(argv, far ? there : t.path));  // (a HIP file preprocessed: as C++ is)
+    if (t.gpu && t.listing.empty()) {
         const std::string want = !t.arch.empty() ? t.arch : !cfg_.gpu_arch.empty() ? cfg_.gpu_arch : gpu_project_arch();  // (the project's first architecture, where blit.opt.gpu.arch names none)
         hip_device_command(&argv, want, &t.archs, &t.arch);
         argv = with_rocm_path(std::move(argv));

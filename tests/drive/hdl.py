@@ -931,7 +931,16 @@ proc current_hw_device {args} { return xc7a35t_0 }
 proc refresh_hw_device {args} {}
 proc program_hw_devices {d} { note "program $::prop(PROGRAM.FILE,$d)" }
 proc get_hw_ilas {args} { return hw_ila_1 }
-proc get_hw_probes {args} { if {![string match -* [lindex $args 0]]} { return [lindex $args 0] }; return {count phase sum sw_q wrap} }
+proc get_hw_probes {args} { if {![string match -* [lindex $args 0]]} { return [lindex $args 0] }; if {[lindex $args end] eq "hw_vio_1"} { return {sw led_on duty} }; return {count phase sum sw_q wrap} }
+proc get_hw_vios {args} { return hw_vio_1 }
+proc refresh_hw_vio {args} { note "refresh_hw_vio $args" }
+proc commit_hw_vio {args} { note "commit_hw_vio $args" }
+foreach {name kind width radix value} {sw INPUT 4 HEX A led_on OUTPUT 1 BINARY 0 duty OUTPUT 8 UNSIGNED 12} {
+    set ::prop(NAME,$name) $name
+    set ::prop(WIDTH,$name) $width
+    set ::prop(${kind}_VALUE,$name) $value
+    set ::prop(${kind}_VALUE_RADIX,$name) $radix
+}
 proc get_property {name obj} { if {![info exists ::prop($name,$obj)]} { error "no property $name on $obj" }; return $::prop($name,$obj) }
 proc set_property {name value obj} { set ::prop($name,$obj) $value; note "set_property $name $value $obj" }
 proc run_hw_ila {args} { note "run_hw_ila $args" }
@@ -983,7 +992,7 @@ def test_ila(t):
     open(log, "w").close()
     got = run(t, show + "key:Right;ilawait;frame;key:Return;frame;text:0x40;key:Return;frame;ilawait;frame;iladump", P + "/rtl/ila_top.v", env=env).split(" ;; ")[-1]
     t.check("Right, then Enter and a value: the trigger", re.search(r"\| count +8 +== 0x40 \|", got) is not None, True)
-    t.check("each sent as set_property", open(log).read(), "set_property PROBES.FILE {0}/build/ila_top.ltx xc7a35t_0\nset_property FULL_PROBES.FILE {0}/build/ila_top.ltx xc7a35t_0\nset_property TRIGGER_COMPARE_VALUE eq8'h00 count\nset_property TRIGGER_COMPARE_VALUE eq8'h40 count\n".format(P))
+    t.check("each sent as set_property", "".join(l for l in open(log) if l.startswith("set_property")), "set_property PROBES.FILE {0}/build/ila_top.ltx xc7a35t_0\nset_property FULL_PROBES.FILE {0}/build/ila_top.ltx xc7a35t_0\nset_property TRIGGER_COMPARE_VALUE eq8'h00 count\nset_property TRIGGER_COMPARE_VALUE eq8'h40 count\n".format(P))
     # A setting: the trigger position.
     open(log, "w").close()
     got = run(t, show + "key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Return;frame;text:100;key:Return;frame;ilawait;frame;iladump", P + "/rtl/ila_top.v", env=env).split(" ;; ")[-1]
@@ -1003,6 +1012,25 @@ def test_ila(t):
     said = open(log).read()
     t.check("t: captured at once", "run_hw_ila -trigger_now hw_ila_1" in said and os.path.exists(t.state(P, "ila", "capture-002.csv")), True)
     t.check("p: programmed with the .bit beside the probes file", "program %s/build/ila_top.bit" % P in said, True)
+    # The VIO's probes, in the same tab: an input read from the FPGA, the
+    # outputs as set; Enter on a one-bit output flips it, on a wider one
+    # types its value; each set and committed.
+    open(log, "w").close()
+    vio = "workdir:%s;frame;command:Show the VIO probes;frame;ilawait;frame;" % P
+    got = run(t, vio + "iladump", P + "/rtl/ila_top.v", env=env).split(" ;; ")[-1]
+    for what, pat in (
+        ("its heading", r"\| VIO hw_vio_1 \|"),
+        ("an input, read", r"\| sw +4 +in +0xA \|"),
+        ("a one-bit output", r"\| led_on +1 +out +0b0 \|"),
+        ("a wider output", r"\| duty +8 +out +12 \|"),
+    ):
+        t.check("VIO: " + what, re.search(pat, got) is not None, True)
+    t.check("VIO: its inputs read from the FPGA", "refresh_hw_vio hw_vio_1" in open(log).read(), True)
+    open(log, "w").close()
+    got = run(t, vio + "key:Down;key:Return;frame;ilawait;frame;key:Down;key:Return;frame;text:0x40;key:Return;frame;ilawait;frame;iladump", P + "/rtl/ila_top.v", env=env).split(" ;; ")[-1]
+    said = open(log).read()
+    t.check("VIO: Enter on a one-bit output flips it, committed", "set_property OUTPUT_VALUE 1 led_on" in said and "commit_hw_vio led_on" in said and re.search(r"\| led_on +1 +out +0b1 \|", got) is not None, True)
+    t.check("VIO: a value typed for a wider one, in its radix", "set_property OUTPUT_VALUE_RADIX HEX duty" in said and "set_property OUTPUT_VALUE 40 duty" in said and re.search(r"\| duty +8 +out +0x40 \|", got) is not None, True)
 
 
 HIER = """Copyright 1986-2026 Xilinx, Inc. All Rights Reserved.
@@ -1446,3 +1474,50 @@ def test_board_view(t):
     # (rows on the screen: the heading 0, then clk, btn, sw[1], sw[0], led[3])
     got = run(t, show + "click:@5,1;drag:@%d,37;release;frame;pintabdump;toastdump" % (leds - 1), p + "/top.sv", cwd=p)
     t.check("led[3] dragged onto LD3: on its pin, V19", "led[3] on V19 in top.xdc" in got, True)
+
+
+FAKE_VPP = r"""#!/bin/sh
+# v++ -c --mode hls and vitis-run --mode hls, as a stand-in: what it was
+# given said, and the reports (tests/hls's) written where Vitis HLS writes
+# them under --work_dir.
+echo "$(basename "$0") $*" >> "$HLS_LOG"
+case " $* " in
+  *" --csim "*) echo "INFO: [SIM 1] CSim done with 0 errors." ;;
+  *" --cosim "*) mkdir -p hls/sim/report && cp "$HLS_FIXTURES/fir_cosim.rpt" hls/sim/report/ && echo "INFO: [COSIM 212-1000] *** C/RTL co-simulation finished: PASS ***" ;;
+  *) mkdir -p hls/syn/report && cp "$HLS_FIXTURES/csynth.rpt" hls/syn/report/ && echo "INFO: [HLS 200-111] Finished Command csynth_design" ;;
+esac
+"""
+
+
+def test_hls(t):
+    # Vitis HLS's unified flow (an hls_config.cfg): each step run with v++
+    # or vitis-run in the config's folder; synthesis and co-simulation then
+    # show what they reported, each loop's latency and II and what needs
+    # looking at. (A stand-in for the tools: tests/hls's reports are written
+    # by hand in Vitis HLS's layout.)
+    import os
+
+    t.init(INIT)
+    P = t.path("hlsp")
+    t.write("hlsp/fir/hls_config.cfg", "part=xczu7ev-ffvc1156-2-e\n\n[hls]\nflow_target=vivado\nsyn.file=fir.cpp\nsyn.top=fir\ntb.file=fir_test.cpp\nclock=300MHz\n")
+    t.write("hlsp/fir/fir.cpp", "void fir(int *y, int x) { *y = x; }\n")
+    for tool in ("v++", "vitis-run"):
+        t.write("bin/" + tool, FAKE_VPP, 0o755)
+    log = t.path("hls.log")
+    env = {"PATH": t.path("bin") + ":" + os.environ["PATH"], "HLS_LOG": log, "HLS_FIXTURES": os.path.join(t.here, "hls")}
+    got = run(t, "workdir:%s;frame;command:Run HLS synthesis;frame;buildwait;frame;frame;docdump:60" % P, P + "/fir/fir.cpp", env=env)
+    t.check("synthesis: v++ in the config's folder", open(log).read(), "v++ -c --mode hls --config hls_config.cfg --work_dir hls\n")
+    for what, want in (
+        ("its page", "HLS: fir"),
+        ("a loop whose II was not met", "Loop `MAC_LOOP`: the initiation interval asked for was not met (31 achieved)"),
+        ("a loop's row", "loop MAC_LOOP | 3979 | 13.130 | 9 | 31 | 128 | yes | II"),
+    ):
+        t.check("HLS: " + what, want in got, True)
+    open(log, "w").close()
+    got = run(t, "workdir:%s;frame;command:Run the HLS C/RTL co-simulation;frame;buildwait;frame;frame;docdump:80" % P, P + "/fir/fir.cpp", env=env)
+    t.check("co-simulation: vitis-run --cosim", open(log).read(), "vitis-run --mode hls --cosim --config hls_config.cfg --work_dir hls\n")
+    t.check("co-simulation: its latency with the synthesis's", "| Verilog | Pass | 4115 | 4115 | 4115 | 4116 | 4116 | 4116 | 16463 |" in got, True)
+    open(log, "w").close()
+    run(t, "workdir:%s;frame;command:Run the HLS C simulation;frame;buildwait;frame" % P, P + "/fir/fir.cpp", env=env)
+    t.check("C simulation: vitis-run --csim", open(log).read(), "vitis-run --mode hls --csim --config hls_config.cfg --work_dir hls\n")
+

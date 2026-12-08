@@ -404,3 +404,77 @@ def test_a_value_in_each_lane(t):
     t.write("lanes.txt", "0 A [0,0,0] $1 = 5|$2 = 1.5\n1 A [1,0,0] $3 = 5|$4 = 2.5\n2 I [2,0,0] \n3 A [3,0,0] $5 = 7|$6 = 1.5\n")
     t.check("gdb's $N = taken off; the odd ones out marked (<>); an inactive lane's -", run_tool(b, "lanegrid", "i; x[(i; j)]", t.path("lanes.txt")),
             "lane  work-item  i     x[(i; j)]\n0     [0,0,0]    5     1.5\n1     [1,0,0]    5     2.5 <2.5>\n2     [2,0,0]    -     -\n3     [3,0,0]    7     1.5 <7>\n")
+
+
+FAKE_ROCPROFV3 = r"""#!/bin/sh
+# rocprofv3 --kernel-trace --output-format csv -d DIR -o NAME -- CMD...: the
+# command run, and a kernel_trace.csv written as ROCm 7's rocprofv3 writes
+# it: one kernel, its VGPRs half the work-group's size ($BLOCK).
+d=. o=run
+echo "$*" >> "${FAKE_RP_LOG:-/dev/null}"
+while [ $# -gt 0 ]; do
+  case $1 in -d) d=$2; shift 2 ;; -o) o=$2; shift 2 ;; --) shift; break ;; *) shift ;; esac
+done
+"$@"; s=$?
+mkdir -p "$d"
+{
+  echo '"Kind","Agent_Id","Queue_Id","Stream_Id","Thread_Id","Dispatch_Id","Kernel_Id","Kernel_Name","Correlation_Id","Start_Timestamp","End_Timestamp","LDS_Block_Size","Scratch_Size","VGPR_Count","Accum_VGPR_Count","SGPR_Count","Workgroup_Size_X","Workgroup_Size_Y","Workgroup_Size_Z","Grid_Size_X","Grid_Size_Y","Grid_Size_Z"'
+  echo "\"KERNEL_DISPATCH\",\"Agent 2\",\"1\",\"0\",\"7\",\"1\",\"3\",\"void tile<$BLOCK>(float*)\",\"1\",\"1000\",\"$((1000 + BLOCK * 1000))\",\"0\",\"0\",\"$((BLOCK / 2))\",\"0\",\"24\",\"$BLOCK\",\"1\",\"1\",\"65536\",\"1\",\"1\""
+} > "$d/${o}_kernel_trace.csv"
+exit $s
+"""
+
+
+def test_a_kernel_tuning_sweep(t):
+    # A sweep whose runs have their kernels traced (rocprofv3, a stand-in
+    # here): each point's busiest kernel, its GPU time, registers, LDS,
+    # work-group and occupancy (gfx942's) beside the time, in the tab and
+    # in the CSV.
+    p = t.path("proj")
+    t.write("proj/.git/HEAD", "ref: refs/heads/main\n")
+    t.write("bin/rocprofv3", FAKE_ROCPROFV3, 0o755)
+    t.init(INIT + 'blit.opt.gpu.arch = "gfx942"\n')
+    env = {"PATH": t.path("bin") + ":" + os.environ["PATH"], "FAKE_RP_LOG": t.path("rp.log")}
+    got = t.once("workdir:%s;command:Sweep a GPU kernel over parameters…;text:BLOCK=64..256*2 : echo ran {BLOCK};key:Return;key:Return;sweepwait;gpukitdump:sweep;settle;frame;tabsdump" % p, env=env)
+    done = [l for l in got if l.startswith("done ")]
+    t.check("each point run", done[:1] and done[0].split(" ")[:2], ["done", "3"])
+    t.check("each run under rocprofv3", open(t.path("rp.log")).read().count("--kernel-trace --output-format csv"), 3)
+    csv = open(done[0].split(" ", 2)[2]).read().splitlines()
+    t.check("its columns", csv[0], "BLOCK,seconds,kernel,dispatches,gpu_ms,vgprs,agprs,sgprs,lds,scratch,workgroup,occupancy,status")
+    rows = [l.split(",") for l in csv[1:]]
+    t.check("each point's kernel: GPU ms, VGPRs, work-group, occupancy", [[r[0], r[2], r[4], r[5], r[10], r[11], r[12]] for r in rows],
+            [["64", "void tile<64>(float*)", "0.0640", "32", "64", "8 waves/SIMD (VGPRs)", "0"],
+             ["128", "void tile<128>(float*)", "0.1280", "64", "128", "8 waves/SIMD (VGPRs)", "0"],
+             ["256", "void tile<256>(float*)", "0.2560", "128", "256", "4 waves/SIMD (VGPRs)", "0"]])
+
+
+def test_two_arrays_compared(t):
+    # A result against a reference (.npy and .csv), with numpy's tolerance:
+    # how many differ, the largest and where, the worst listed; for two
+    # dimensions, the difference as a picture too.
+    import struct
+    p = t.path("proj")
+    t.write("proj/.git/HEAD", "ref: refs/heads/main\n")
+
+    def npy(path, shape, vals):
+        h = "{'descr': '<f4', 'fortran_order': False, 'shape': (%s), }" % ("%d," % shape[0] if len(shape) == 1 else ", ".join(str(n) for n in shape))
+        h += " " * ((64 - (10 + len(h) + 1) % 64) % 64) + "\n"
+        with open(t.path(path), "wb") as f:
+            f.write(b"\x93NUMPY\x01\x00" + struct.pack("<H", len(h)) + h.encode() + struct.pack("<%df" % len(vals), *vals))
+
+    ref = [float(i) for i in range(12)]
+    got = list(ref)
+    got[5] += 0.5
+    got[9] += 1e-7
+    npy("proj/gpu.npy", (12,), got)
+    npy("proj/gpu2.npy", (3, 4), got)
+    t.write("proj/cpu.txt", "\n".join(str(v) for v in ref) + "\n")
+    t.write("proj/cpu.csv", "\n".join(",".join(str(v) for v in ref[r * 4:r * 4 + 4]) for r in range(3)) + "\n")
+    t.init(INIT)
+    ask = "workdir:%s;command:Compare two arrays…;key:ctrl+U;text:%s;key:Return;key:ctrl+U;text:%s;key:Return;key:ctrl+U;key:Return;frame;"
+    out = t.once(ask % (p, t.path("proj/gpu.npy"), t.path("proj/cpu.txt")) + "vim:gg;docdump:60")
+    text = "\n".join(out)
+    t.check("said: one of twelve differs", "1 of 12 values differ" in text, True)
+    t.check("the largest, at its index, with both values", any("0.5" in l and "[5]" in l and "5.5" in l for l in out), True)
+    out = t.once(ask % (p, t.path("proj/gpu2.npy"), t.path("proj/cpu.csv")) + "tabsdump")
+    t.check("two dimensions: the difference as a picture, opened", any("Compare: gpu2.npy" in l and "gpu2.npy-against-cpu.csv.npy" in l for l in out), True)

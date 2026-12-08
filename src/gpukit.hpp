@@ -194,12 +194,31 @@ std::string sweep_command(const Sweep& s, const std::vector<std::string>& point)
 std::string sweep_metric(std::string_view output, std::string_view pattern);
 // The sweep's results as CSV: the parameters, then "seconds", "metric"
 // (when a pattern was given) and "status", a point a row.
+// A kernel tuning sweep's run also has its GPU's kernels traced
+// (rocprofv3 --kernel-trace): the kernel that took the most time on the
+// GPU, its dispatches and time, its registers, LDS and work-group, and the
+// occupancy they allow on the architecture.
+struct SweepKernel {
+    std::string name;  // ("" none traced)
+    u64 dispatches = 0;
+    double gpu_ms = 0;
+    int vgprs = -1, agprs = -1, sgprs = -1, lds = -1, scratch = -1, group = -1;
+    std::string occupancy;  // "8 waves/SIMD (VGPRs)", "" not known
+};
 struct SweepRow {
     std::vector<std::string> point;
     double seconds = 0;
     std::string metric;
     int status = 0;
+    SweepKernel kernel;
 };
-std::string sweep_csv(const Sweep& s, const std::vector<SweepRow>& rows, bool metric);
+std::string sweep_csv(const Sweep& s, const std::vector<SweepRow>& rows, bool metric, bool kernels = false);
+// The point's command made to trace its kernels: run under rocprofv3, its
+// kernel_trace.csv printed after a line kSweepKernelsMark.
+inline constexpr const char* kSweepKernelsMark = "@@blit-sweep-kernels@@";
+std::string sweep_kernels_command(const std::string& command);
+// That run's output split: what the program printed, and its kernels read
+// (the busiest one; its occupancy on `arch` where the architecture is known).
+std::string sweep_kernels_read(std::string_view output, const GpuArch* arch, SweepKernel* out);
 
 }  // namespace blit

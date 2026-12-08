@@ -69,6 +69,17 @@ std::string ila_state_tcl(std::string_view ltx, bool connect) {
          "if {[catch {get_property DISPLAY_RADIX $::blit_p} ::blit_r]} {set ::blit_r {}}; "
          "if {[catch {get_property WIDTH $::blit_p} ::blit_w]} {set ::blit_w {}}; "
          "append ::blit_o \"probe [get_property NAME $::blit_p]\\t$::blit_c\\t$::blit_r\\t$::blit_w\\n\"}}; "
+         // (Each VIO's probes: its inputs read from the FPGA first.)
+         "if {[catch {get_hw_vios -quiet -of_objects $::blit_v} ::blit_xs]} {set ::blit_xs {}}; "
+         "foreach ::blit_x $::blit_xs {"
+         "catch {refresh_hw_vio $::blit_x}; "
+         "foreach ::blit_p [get_hw_probes -quiet -of_objects $::blit_x] {"
+         "if {[catch {get_property WIDTH $::blit_p} ::blit_w]} {set ::blit_w {}}; "
+         "set ::blit_r {}; "
+         "if {![catch {get_property INPUT_VALUE $::blit_p} ::blit_c]} {set ::blit_k in; catch {set ::blit_r [get_property INPUT_VALUE_RADIX $::blit_p]}"
+         "} elseif {![catch {get_property OUTPUT_VALUE $::blit_p} ::blit_c]} {set ::blit_k out; catch {set ::blit_r [get_property OUTPUT_VALUE_RADIX $::blit_p]}"
+         "} else {continue}; "
+         "append ::blit_o \"vio $::blit_x\\t$::blit_k\\t[get_property NAME $::blit_p]\\t$::blit_c\\t$::blit_w\\t$::blit_r\\n\"}}; "
          "set ::blit_o";
     return t;
 }
@@ -116,6 +127,24 @@ bool ila_read_state(std::string_view text, IlaState* out, std::string* why) {
             }
             if (width) p.width = width;
             s.probes.push_back(std::move(p));
+        } else if (key == "vio") {
+            // "hw_vio_1\tin\tNAME\tVALUE\tWIDTH\tRADIX"
+            std::vector<std::string_view> f;
+            for (size_t a = 0; a <= val.size();) {
+                const size_t tab = std::min(val.find('\t', a), val.size());
+                f.push_back(val.substr(a, tab - a));
+                a = tab + 1;
+            }
+            if (f.size() < 4) continue;
+            VioProbe p;
+            p.vio = std::string(f[0]);
+            p.output = f[1] == "out";
+            p.name = std::string(f[2]);
+            p.value = std::string(f[3]);
+            p.width = f.size() > 4 ? static_cast<u32>(std::strtoul(std::string(f[4]).c_str(), nullptr, 10)) : 0;
+            if (!p.width) p.width = width_in_name(p.name);
+            if (f.size() > 5) p.radix = std::string(f[5]);
+            s.vio.push_back(std::move(p));
         }
     }
     if (s.device.empty()) {
@@ -203,6 +232,28 @@ IlaOp ila_op_step(IlaOp op, u32 width, int by) {
         if (width == 1 || !(o == IlaOp::kRising || o == IlaOp::kFalling || o == IlaOp::kEither)) return o;
     }
     return op;
+}
+
+std::string vio_shown(const VioProbe& p) {
+    if (p.value.empty()) return "-";
+    if (p.radix == "HEX") return "0x" + p.value;
+    if (p.radix == "BINARY" || (p.radix.empty() && p.width == 1)) return "0b" + p.value;
+    if (p.radix == "OCTAL") return "0o" + p.value;
+    return p.value;
+}
+
+std::string vio_set_tcl(const VioProbe& p, std::string_view typed, std::string* why) {
+    IlaCompare c;
+    c.op = IlaOp::kEq;
+    c.width = std::max(1u, p.width);
+    if (!ila_value_typed(typed, &c, why)) return {};
+    if (c.value.find('X') != std::string::npos) {
+        *why = "An output has no don't-care bits: " + std::string(typed);
+        return {};
+    }
+    const char* radix = c.radix == 'b' ? "BINARY" : c.radix == 'h' ? "HEX" : "UNSIGNED";
+    const std::string probe = "[get_hw_probes " + tcl_braced(p.name) + " -of_objects [get_hw_vios " + tcl_braced(p.vio) + "]]";
+    return "set ::blit_q " + probe + "; set_property OUTPUT_VALUE_RADIX " + radix + " $::blit_q; set_property OUTPUT_VALUE " + c.value + " $::blit_q; commit_hw_vio $::blit_q";
 }
 
 bool ila_value_typed(std::string_view typed, IlaCompare* c, std::string* why) {

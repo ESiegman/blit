@@ -1,0 +1,265 @@
+#include "hls.hpp"
+
+#include <algorithm>
+#include <cstdlib>
+
+namespace blit {
+
+namespace {
+
+std::string_view trim(std::string_view s) {
+    while (!s.empty() && (s.front() == ' ' || s.front() == '\t' || s.front() == '\r')) s.remove_prefix(1);
+    while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r')) s.remove_suffix(1);
+    return s;
+}
+
+// A boxed table's row "| a | b |" as its cells, untrimmed.
+std::vector<std::string_view> cells(std::string_view line) {
+    std::vector<std::string_view> out;
+    line = trim(line);
+    if (line.size() < 2 || line.front() != '|') return out;
+    line.remove_prefix(1);
+    if (line.back() == '|') line.remove_suffix(1);
+    for (size_t at = 0; at <= line.size();) {
+        const size_t bar = std::min(line.find('|', at), line.size());
+        out.push_back(line.substr(at, bar - at));
+        at = bar + 1;
+    }
+    return out;
+}
+
+std::vector<std::string_view> lines_of(std::string_view text) {
+    std::vector<std::string_view> out;
+    for (size_t at = 0; at < text.size();) {
+        size_t nl = text.find('\n', at);
+        if (nl == std::string_view::npos) nl = text.size();
+        out.push_back(text.substr(at, nl - at));
+        at = nl + 1;
+    }
+    return out;
+}
+
+// "* Version:        2026.2 (Build ...)" -> "2026.2 (Build ...)"
+bool info(std::string_view line, std::string_view key, std::string* out) {
+    const std::string_view t = trim(line);
+    if (!t.starts_with("* ")) return false;
+    const std::string_view rest = t.substr(2);
+    if (!rest.starts_with(key) || rest.size() <= key.size() || rest[key.size()] != ':') return false;
+    *out = std::string(trim(rest.substr(key.size() + 1)));
+    return true;
+}
+
+std::string cell(std::string s) {
+    for (char& c : s)
+        if (c == '|' || c == '\n') c = ' ';
+    return s;
+}
+
+// "1021 (~0%)" -> "1021 (~0%)"; "-" -> "".
+std::string res(std::string_view s) {
+    s = trim(s);
+    return s == "-" ? std::string() : std::string(s);
+}
+
+}  // namespace
+
+bool hls_read_csynth(std::string_view text, HlsReport* out, std::string* why) {
+    HlsReport r;
+    const std::vector<std::string_view> lines = lines_of(text);
+    bool in_table = false, any = false;
+    for (std::string_view line : lines) {
+        const std::string_view t = trim(line);
+        if (const size_t of = t.find("Report of '"); t.starts_with("== ") && of != std::string_view::npos) {
+            const size_t end = t.find('\'', of + 11);
+            if (end != std::string_view::npos) r.top = std::string(t.substr(of + 11, end - of - 11));
+            continue;
+        }
+        std::string v;
+        if (info(line, "Version", &v)) {
+            r.version = v.substr(0, v.find(" ("));
+            continue;
+        }
+        if (info(line, "Target device", &v)) {
+            r.device = v;
+            continue;
+        }
+        if (info(line, "Solution", &v)) {
+            r.solution = v.substr(0, v.find(" ("));
+            continue;
+        }
+        // (The clock, where a module's report gives it: "| ap_clk | 10.00 ns | 7.300 ns | 2.70 ns |".)
+        if (const std::vector<std::string_view> c = cells(line); c.size() >= 3 && trim(c[0]) == "ap_clk") {
+            r.clock_target = std::string(trim(c[1]));
+            r.clock_estimated = std::string(trim(c[2]));
+            continue;
+        }
+        if (t.starts_with("+ Performance & Resource Estimates")) {
+            in_table = true;
+            continue;
+        }
+        if (in_table && t.starts_with("==")) in_table = false;
+        if (!in_table) continue;
+        const std::vector<std::string_view> c = cells(line);
+        if (c.size() < 9) continue;
+        // (A row's first cell: its depth in spaces, '+' or 'o', its name.)
+        std::string_view first = c[0];
+        size_t depth = 0;
+        while (depth < first.size() && first[depth] == ' ') ++depth;
+        first.remove_prefix(depth);
+        if (first.size() < 2 || (first[0] != '+' && first[0] != 'o' && first[0] != '*') || first[1] != ' ') continue;
+        HlsRow row;
+        row.depth = static_cast<int>(depth);
+        row.loop = first[0] == 'o';
+        row.name = std::string(trim(first.substr(2)));
+        const auto at = [&](size_t i) { return i < c.size() ? std::string(trim(c[i])) : std::string(); };
+        row.issue = at(1) == "-" ? std::string() : at(1);
+        row.slack = at(2), row.latency = at(3), row.latency_ns = at(4), row.iteration = at(5), row.interval = at(6), row.trip = at(7), row.pipelined = at(8);
+        row.bram = res(at(9)), row.dsp = res(at(10)), row.ff = res(at(11)), row.lut = res(at(12)), row.uram = res(at(13));
+        for (std::string* s : {&row.iteration, &row.trip, &row.slack})
+            if (*s == "-") s->clear();
+        r.rows.push_back(std::move(row));
+        any = true;
+    }
+    if (!any) {
+        if (why) *why = "no \"Performance & Resource Estimates\" table: not a Vitis HLS synthesis report (csynth.rpt)";
+        return false;
+    }
+    if (r.top.empty()) r.top = r.rows.front().name;
+    *out = std::move(r);
+    return true;
+}
+
+bool hls_read_cosim(std::string_view text, HlsReport* out) {
+    bool any = false;
+    for (std::string_view line : lines_of(text)) {
+        const std::vector<std::string_view> c = cells(line);
+        if (c.size() < 9) continue;
+        const std::string_view rtl = trim(c[0]), status = trim(c[1]);
+        if (rtl != "VHDL" && rtl != "Verilog" && rtl != "SystemC") continue;
+        if (status == "NA") continue;
+        HlsCosim k;
+        k.rtl = std::string(rtl), k.status = std::string(status);
+        k.latency_min = std::string(trim(c[2])), k.latency_avg = std::string(trim(c[3])), k.latency_max = std::string(trim(c[4]));
+        k.interval_min = std::string(trim(c[5])), k.interval_avg = std::string(trim(c[6])), k.interval_max = std::string(trim(c[7]));
+        k.total = std::string(trim(c[8]));
+        out->cosim.push_back(std::move(k));
+        any = true;
+    }
+    return any;
+}
+
+std::string hls_markdown(const HlsReport& r) {
+    std::string md = "# HLS: " + r.top + "\n\n";
+    std::string about;
+    auto also = [&](const std::string& s) {
+        if (!s.empty()) about += (about.empty() ? "" : " \xC2\xB7 ") + s;
+    };
+    if (!r.version.empty()) also("Vitis HLS " + r.version);
+    also(r.device);
+    if (!r.solution.empty()) also("solution " + r.solution);
+    if (!r.clock_target.empty()) also("clock " + r.clock_target + (r.clock_estimated.empty() ? std::string() : ", estimated " + r.clock_estimated));
+    if (!about.empty()) md += about + "\n\n";
+
+    // What needs looking at: a loop or module the tool flagged (II not met, timing), a loop not pipelined.
+    std::vector<std::string> look;
+    for (const HlsRow& row : r.rows) {
+        const std::string what = (row.loop ? "Loop `" : "Module `") + row.name + "`";
+        if (row.issue == "II") look.push_back(what + ": the initiation interval asked for was not met (" + (row.interval.empty() ? std::string("?") : row.interval) + " achieved)");
+        else if (row.issue == "Timing" || row.issue == "timing") look.push_back(what + ": timing not met (slack " + row.slack + " ns)");
+        else if (!row.issue.empty()) look.push_back(what + ": " + row.issue);
+        if (row.loop && row.pipelined == "no") look.push_back(what + " is not pipelined: each of its " + (row.trip.empty() ? std::string("") : row.trip + " ") + "iterations takes " + (row.iteration.empty() ? std::string("its") : row.iteration) + " cycles in turn");
+    }
+    if (!look.empty()) {
+        md += "## To look at\n\n";
+        for (const std::string& l : look) md += "- " + l + "\n";
+        md += "\n";
+    }
+
+    md += "## Modules and loops\n\n| Module or loop | Latency (cycles) | Latency (ns) | Iteration latency | II | Trip count | Pipelined | Issue | Slack | BRAM | DSP | FF | LUT | URAM |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|\n";
+    for (const HlsRow& row : r.rows) {
+        std::string name;
+        for (int d = 0; d < row.depth; ++d) name += "\xC2\xB7 ";
+        name += row.loop ? "loop " + row.name : row.name;
+        md += "| " + cell(name) + " | " + cell(row.latency) + " | " + cell(row.latency_ns) + " | " + cell(row.iteration) + " | " + cell(row.interval) + " | " + cell(row.trip) + " | " + cell(row.pipelined) + " | " + cell(row.issue) + " | " + cell(row.slack) + " | " + cell(row.bram) + " | " + cell(row.dsp) + " | " + cell(row.ff) + " | " + cell(row.lut) + " | " + cell(row.uram) + " |\n";
+    }
+    md += "\nII is the initiation interval: how many cycles apart a loop starts its iterations (a module, its calls).\n\n";
+
+    if (!r.cosim.empty()) {
+        md += "## C/RTL co-simulation\n\n| RTL | Status | Latency min | avg | max | Interval min | avg | max | Total cycles |\n|---|---|---|---|---|---|---|---|---|\n";
+        for (const HlsCosim& k : r.cosim)
+            md += "| " + k.rtl + " | " + (k.status == "Pass" ? std::string("Pass") : "**" + k.status + "**") + " | " + k.latency_min + " | " + k.latency_avg + " | " + k.latency_max + " | " + k.interval_min + " | " + k.interval_avg + " | " + k.interval_max + " | " + k.total + " |\n";
+        md += "\n";
+    }
+    return md;
+}
+
+namespace {
+
+std::string parent(const std::string& p) {
+    const size_t s = p.find_last_of('/');
+    return s == std::string::npos ? std::string() : p.substr(0, s);
+}
+std::string leaf(const std::string& p) { return p.substr(p.find_last_of('/') + 1); }
+int depth_of(const std::string& p) { return static_cast<int>(std::ranges::count(p, '/')); }
+
+std::string shq(const std::string& s) {
+    if (!s.empty() && s.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-./=") == std::string::npos) return s;
+    std::string o = "'";
+    for (char c : s) o += c == '\'' ? std::string("'\\''") : std::string(1, c);
+    return o + "'";
+}
+
+}  // namespace
+
+bool hls_find(const std::vector<std::string>& files, const std::function<std::string(const std::string&)>& read, HlsProject* out) {
+    // The unified flow's config: hls_config.cfg, or a .cfg with a [hls] section; the shallowest.
+    std::vector<std::string> cfgs;
+    for (const std::string& f : files)
+        if (f.ends_with(".cfg") && (leaf(f) == "hls_config.cfg" || read(f).find("[hls]") != std::string::npos)) cfgs.push_back(f);
+    std::ranges::stable_sort(cfgs, [](const std::string& a, const std::string& b) { return depth_of(a) < depth_of(b); });
+    if (!cfgs.empty()) {
+        HlsProject p;
+        p.unified = true;
+        p.dir = parent(cfgs.front());
+        p.config = leaf(cfgs.front());
+        *out = std::move(p);
+        return true;
+    }
+    // The classic flow's project: PROJECT/hls.app (vivado_hls.app), its solution the folder beside it with a .aps.
+    std::vector<std::string> apps;
+    for (const std::string& f : files)
+        if (leaf(f) == "hls.app" || leaf(f) == "vivado_hls.app") apps.push_back(f);
+    std::ranges::stable_sort(apps, [](const std::string& a, const std::string& b) { return depth_of(a) < depth_of(b); });
+    if (apps.empty()) return false;
+    HlsProject p;
+    const std::string proj = parent(apps.front());
+    p.tool = leaf(apps.front()) == "vivado_hls.app" ? "vivado_hls" : "vitis_hls";
+    p.dir = parent(proj);
+    p.project = leaf(proj);
+    for (const std::string& f : files)
+        if (f.ends_with(".aps") && parent(parent(f)) == proj) {
+            p.solution = leaf(parent(f));
+            break;
+        }
+    if (p.solution.empty()) p.solution = "solution1";
+    *out = std::move(p);
+    return true;
+}
+
+std::string hls_command(const HlsProject& p, HlsStep step) {
+    if (p.unified) {
+        const std::string cfg = " --config " + shq(p.config) + " --work_dir hls";
+        switch (step) {
+            case HlsStep::kCsim: return "vitis-run --mode hls --csim" + cfg;
+            case HlsStep::kSynth: return "v++ -c --mode hls" + cfg;
+            case HlsStep::kCosim: return "vitis-run --mode hls --cosim" + cfg;
+        }
+    }
+    const char* what = step == HlsStep::kCsim ? "csim_design" : step == HlsStep::kSynth ? "csynth_design" : "cosim_design";
+    // (A script of its own, given to the tool on its standard input: the project and solution opened, the step run.)
+    return "printf '%s\\n' " + shq("open_project " + p.project) + " " + shq("open_solution " + p.solution) + " " + shq(what) + " exit > .blit-hls.tcl && " + p.tool + " -f .blit-hls.tcl";
+}
+
+std::string hls_report_dir(const HlsProject& p) { return p.unified ? std::string("hls") : p.project + "/" + p.solution; }
+
+}  // namespace blit

@@ -4898,6 +4898,34 @@ is written as CSV in the project's `.blit/sweeps` (another machine's in
 blit's cache) and opened as a table, where `p` plots a column against
 the rows. "Stop the sweep" stops it after the run going.
 
+**Tuning a GPU kernel.** "Sweep a GPU kernel over parameters…" (`\dgK`)
+is the same sweep with each run's kernels traced (`rocprofv3
+--kernel-trace --output-format csv`, from the PATH or `$ROCM_PATH/bin`):
+beside its time, each point has the kernel that took the most GPU time,
+its dispatches and GPU milliseconds, its VGPRs, SGPRs, LDS and
+work-group size, and the occupancy they allow (waves a SIMD, and what
+limits them) on the project's architecture (`blit.opt.gpu.arch`, or the
+first the build names). The CSV has them all as columns (`kernel`,
+`dispatches`, `gpu_ms`, `vgprs`, `agprs`, `sgprs`, `lds`, `scratch`,
+`workgroup`, `occupancy`). (Tested with a stand-in for rocprofv3 written
+to its documented CSV columns.)
+
+**Comparing two arrays.** "Compare two arrays…" (`\dgA`) checks a result
+against a reference, a GPU's against the CPU's or a run's against one
+saved: two files (NumPy's `.npy`; `.csv`, `.txt` or `.tsv` of numbers, a
+header line skipped, rows by lines; raw `.f32`, `.f64` or `.bin`, float32
+unless `dtype=f8`, `i4`, `u2`... is typed), then a tolerance:
+`rtol=1e-5 atol=1e-8` (numpy's `allclose`, and its defaults: |A - B| ≤
+atol + rtol · |B|, B being the reference), or `ulp=4` (within so many
+units in the last place, for two float32 or two float64 arrays); NaN
+equals NaN unless `nan=0`. The report opens in the Docs tab: how many
+values differ and what share, how many are NaN in one alone, the largest
+absolute and relative differences with their index in the array's shape
+(`[1, 17]`) and both values, the most ULPs apart, the mean difference,
+and the worst twenty. For two dimensions or more, |A - B| is written as a
+`.npy` in blit's cache and opened as a picture, where the differences
+are.
+
 **Tracy.** "Capture with Tracy…" asks how many seconds, runs
 `tracy-capture` against a program built with Tracy on this machine, and
 opens the capture.
@@ -6372,6 +6400,18 @@ disassembled with its source lines (`llvm-objdump -d -l`), its kernels'
 counts from its AMDGPU metadata (`llvm-readelf --notes`): what actually
 ran, ROCm's LLVM programs found in `/opt/rocm/llvm/bin` when not on the
 PATH.
+
+**Triton kernels.** "Show a Triton kernel's GPU code…" (`\dgT`) lists
+the kernels in Triton's cache (`$TRITON_CACHE_DIR`, else
+`~/.triton/cache`), newest first, by name, architecture, the Python file
+and line they were written at, and warps. The one chosen opens as an ISA
+tab beside its Python file: Triton's AMDGCN assembly (the `.amdgcn` it
+keeps), each instruction tied to the Python line it came from (its
+`.loc`), with the same kinds, labels and keys as a HIP file's. Triton
+compiles a kernel on its first call, so the program has to have run
+once. A kernel compiled for an NVIDIA GPU (its PTX) is said to be one.
+(Tested with a cache written as Triton 3 writes it on ROCm, not with
+Triton itself.)
 
 **Each kernel's registers and memory.** A kernel's heading in the tab has
 its counts after it, and its definition in the HIP file has them as a
@@ -8200,6 +8240,37 @@ semaphore, mutex, event flags or pool it waits on by name, and its stack
 (the 0xEF fill of ThreadX's stack checking). Both are sorted with the
 most urgent first, the lowest number. Their queues and heaps are not
 read.
+
+### GPU traces across processes, and GPU memory
+
+"Open a trace…" also reads rocprofv3's CSV output (`--output-format
+csv`): any of its files (`PID_kernel_trace.csv`, `…_hip_api_trace.csv`,
+`…_rccl_api_trace.csv`, `…_memory_copy_trace.csv`,
+`…_marker_api_trace.csv`, `…_memory_allocation_trace.csv`) opens all of
+them in its folder, and those of the other processes of the run in the
+folders beside it (rocprofv3's `%hostname%/%pid%`), on one timeline. A
+multi-GPU job run as `mpirun -np 8 rocprofv3 --kernel-trace
+--hip-runtime-trace --rccl-trace --memory-allocation-trace
+--output-format csv -d out -- ./train` is read from any one of its files:
+
+- **RCCL collectives**, first: a lane for each process with its RCCL
+  calls (`ncclAllReduce`, `ncclAllGather`...), so a rank that comes late
+  to a collective, or spends longer in it, stands out against the
+  others. The link traffic between GPUs is not in rocprofv3's CSV, and is
+  not shown.
+- **Each process**: its threads' HIP, RCCL and marker calls, its GPUs'
+  queues with their kernels (a kernel's VGPRs, SGPRs, LDS, scratch,
+  work-group and grid in its fields), its copies, and a counter lane for
+  each GPU's memory in use (MiB) over time, from its allocations and
+  frees.
+
+**Show the trace's GPU memory** (`\pM`) opens what the allocations came
+to in the Docs tab: for each process, its allocations and frees, each
+GPU's peak in use and what was left at exit, and what was never freed,
+largest first, with its address, size, GPU and the call that allocated it
+(`hipMalloc`, `hipMallocManaged`..., by its correlation id). (Read from
+CSV files written to rocprofv3's documented columns, not from a real
+multi-GPU run.)
 
 ### RTOS timeline (SystemView)
 
@@ -10576,6 +10647,38 @@ comments); and `.blit/tasks.json` with **Vivado build** (that script),
 to open) and **Simulate TB** (its simulation's top in xsim). A file that
 is there already is kept, and said.
 
+## High-level synthesis (Vitis HLS)
+
+A project with Vitis HLS's `hls_config.cfg` (or another `.cfg` with a
+`[hls]` section; the shallowest one), or a classic Vitis HLS or Vivado
+HLS project (its `hls.app` and a solution folder beside it), runs its
+steps in the output terminal:
+
+| Command | Unified flow (2024.1 on) | Classic project |
+|---|---|---|
+| **Run the HLS C simulation** (`\hvj`) | `vitis-run --mode hls --csim --config hls_config.cfg --work_dir hls` | `csim_design` |
+| **Run HLS synthesis** (`\hvy`) | `v++ -c --mode hls --config hls_config.cfg --work_dir hls` | `csynth_design` |
+| **Run the HLS C/RTL co-simulation** (`\hvz`) | `vitis-run --mode hls --cosim --config hls_config.cfg --work_dir hls` | `cosim_design` |
+
+The unified flow's steps run in the config's folder; a classic project's
+opens the project and its solution in a script given to `vitis_hls -f`
+(`vivado_hls` for a `vivado_hls.app`). The C simulation says whether it
+passed. Synthesis and co-simulation open what they reported in the Docs
+tab, as **Show the HLS report** (`\hvx`) does for the last run:
+
+- the top function, the tool's version, the part and the solution;
+- **To look at**: each loop or module whose initiation interval (II)
+  asked for was not met, or whose timing was not, and each loop that is
+  not pipelined, with how many iterations it runs one after another;
+- **Modules and loops**: each module and its loops, nested, with their
+  latency in cycles and ns, iteration latency, II, trip count, whether
+  pipelined, the tool's issue and slack, and BRAM, DSP, FF, LUT and URAM;
+- **C/RTL co-simulation**: each RTL simulated, passed or failed, its
+  latency and interval (min, average and max) and total cycles.
+
+(Tested with stand-ins for `v++` and `vitis-run` and reports written by
+hand in Vitis HLS's layout, not with Vitis HLS itself.)
+
 ## The Tcl console
 
 **Open the Tcl console…** starts an FPGA tool's Tcl shell in the project's
@@ -10758,6 +10861,17 @@ captures are listed under the form, newest first, Enter opening one.
 power cycle brings back what the board's flash has), and **R** connects
 and reads it all again. Vivado's errors are said on the line above the
 captures. Vivado's Basic licence allows an ILA of five probes.
+
+**VIO.** A design with a VIO (Virtual Input/Output) has its probes under
+the ILA's settings in the same tab, a heading for each VIO: each probe's
+name, bits, `in` or `out`, and its value in the probe's radix (`0xA`,
+`0b1`, `12`). An input's value is read from the FPGA (`refresh_hw_vio`)
+each time the tab reads the board; Enter on one reads them again. Enter
+on a one-bit output flips it; on a wider one it asks for the value
+(`0x40`, `0b0110`, `8'h40` or decimal), which is set in that radix
+(`OUTPUT_VALUE_RADIX`, `OUTPUT_VALUE`) and committed (`commit_hw_vio`).
+**Show the VIO probes** (`\hvv`) opens the tab with the cursor on them.
+(Tested with a stand-in for Vivado's Tcl, not a board.)
 
 ## Schematics and state machines
 

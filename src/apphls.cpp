@@ -1,0 +1,82 @@
+// Vitis HLS (hls.hpp): the project's C simulation, synthesis and C/RTL
+// co-simulation run in the output terminal, and what synthesis and
+// co-simulation reported (each loop's latency, II, trip count and
+// resources; the RTL's latency) shown in the Docs tab.
+#include <algorithm>
+#include <filesystem>
+
+#include "app.hpp"
+#include "fsio.hpp"
+#include "hls.hpp"
+
+namespace blit {
+
+namespace {
+
+bool hls_project(const std::string& root, HlsProject* p) {
+    std::vector<std::string> files = files_under(root, {".cfg", ".app", ".aps"}, 5, 400);
+    for (std::string& f : files) f = f.substr(root.size() + 1);
+    return hls_find(files, [&](const std::string& rel) {
+        std::string text;
+        fs_read(root + "/" + rel, &text, 1u << 20);
+        return text;
+    }, p);
+}
+
+// The newest file under `dir` whose name ends with `end`.
+std::string newest(const std::string& dir, std::string_view end) {
+    std::string best;
+    std::filesystem::file_time_type when{};
+    for (const std::string& f : files_under(dir, {end}, 6, 200)) {
+        std::error_code ec;
+        const auto t = std::filesystem::last_write_time(f, ec);
+        if (!ec && (best.empty() || t > when)) best = f, when = t;
+    }
+    return best;
+}
+
+}  // namespace
+
+void App::hls_step(int which) {
+    const std::string* root = panel_root();
+    if (!root) return notify("Open a folder first", 1);
+    HlsProject p;
+    if (!hls_project(*root, &p)) return notify("No Vitis HLS project here: an hls_config.cfg (v++ --mode hls), or a project's hls.app", 1);
+    const HlsStep step = static_cast<HlsStep>(which);
+    const char* title = step == HlsStep::kCsim ? "HLS: C simulation" : step == HlsStep::kSynth ? "HLS: synthesis" : "HLS: C/RTL co-simulation";
+    const std::string dir = p.dir.empty() ? *root : *root + "/" + p.dir;
+    const u64 doc = build_command(dir, hls_command(p, step), title);
+    if (!doc) return;
+    ended_then_[doc] = [this, dir, p, step, title](int status) {
+        if (status != 0) return notify(std::string(title) + " failed (exit " + std::to_string(status) + ")", 1);
+        if (step == HlsStep::kCsim) return notify("C simulation passed", 0);
+        hls_show_in(dir + "/" + hls_report_dir(p));
+    };
+}
+
+// "Show the HLS report": the project's last synthesis (and co-simulation).
+void App::hls_show() {
+    const std::string* root = panel_root();
+    if (!root) return notify("Open a folder first", 1);
+    HlsProject p;
+    if (hls_project(*root, &p)) return hls_show_in((p.dir.empty() ? *root : *root + "/" + p.dir) + "/" + hls_report_dir(p));
+    hls_show_in(*root);
+}
+
+void App::hls_show_in(const std::string& dir) {
+    const std::string syn = newest(dir, "csynth.rpt");
+    if (syn.empty()) return notify("No HLS synthesis report (csynth.rpt) yet: run HLS synthesis", 1);
+    std::string text, why;
+    if (!fs_read(syn, &text)) return notify("Cannot read " + syn, 1);
+    HlsReport r;
+    if (!hls_read_csynth(text, &r, &why)) return notify(why, 1);
+    // (The co-simulation's report, from the same solution: beside syn/, in sim/.)
+    const std::string sol = syn.substr(0, syn.rfind("/syn/") == std::string::npos ? 0 : syn.rfind("/syn/"));
+    if (!sol.empty()) {
+        const std::string cos = newest(sol + "/sim", "_cosim.rpt");
+        if (!cos.empty() && fs_read(cos, &text)) hls_read_cosim(text, &r);
+    }
+    docs_open("HLS: " + r.top, hls_markdown(r));
+}
+
+}  // namespace blit
