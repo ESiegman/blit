@@ -584,6 +584,7 @@ const std::vector<FileTree::Row>& FileTree::rows() {
         }
         Node* kid = top.node->kids[top.next++].get();
         const u32 depth = top.depth;
+        if (only_ && !only_(path_of(kid), kid->dir)) continue;
         rows_.push_back({kid, depth});
         if (kid->dir && kid->open) stack.push_back({kid, 0, depth + 1});
     }
@@ -605,6 +606,12 @@ const std::vector<FileTree::Row>& FileTree::rows() {
         }
     }
     return rows_;
+}
+
+void FileTree::set_only(std::function<bool(const std::string&, bool)> keep) {
+    only_ = std::move(keep);
+    rows_stale_ = true;
+    ++generation_;
 }
 
 void FileTree::toggle(Node* folder) {

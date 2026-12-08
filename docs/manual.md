@@ -1685,6 +1685,19 @@ it started. The command search has "Git: Bisect: start", "…: the commit
 checked out is good", "…is bad", "…: skip the commit checked out", "…:
 run a task or a command…" and "…: end".
 
+**A working set per branch.** The files and the places in them you visit
+while a branch is checked out are kept for that branch (up to 40 files
+and four places in each, in the project's state folder). Checking out
+another branch brings its set back: its files open again, the one you
+were last in comes to the front at the place you left it, and the status
+bar says so ("On feature (from main): its working set back, 2 files").
+Go to file lists them under **This branch**. "Git: Go to a place in this
+branch's working set…" (`\gKg`) lists each place, "Git: Narrow the tree
+to this branch's working set (or not)" (`\gKn`) shows only those files
+and the folders that hold them, and "Git: Forget this branch's working
+set" (`\gKf`) starts it again. `blit.opt.git.working_set = false` keeps
+none.
+
 **Pull requests** go through GitHub's own command, `gh`, signed in as it
 is (`gh auth login`), in the repository it takes this one to be. "Git: Pull
 requests…" lists the open ones (number, title, author, branch, and a draft

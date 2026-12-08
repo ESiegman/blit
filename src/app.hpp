@@ -1621,6 +1621,9 @@ private:
     std::string tree_marks_dump();  // (tests) the rows on show with their marks: git's letter, problems, a folder's dot, "~" before what .gitignore leaves out
     void panel_marks();   // what the tree marks, made again if git, the problems or the folder have changed
     void panel_reveal();  // the folders down to the file in front opened, as they are read
+    bool panel_open_down(const std::string& path);  // the folders down to a file opened, as they are read: true once they are
+    void panel_narrow(const std::vector<std::string>& files, bool on);  // the tree narrowed to these files (off: all again)
+    bool panel_narrowed() const;
     void panel_front(const std::string& full);  // another file has come to the front: shown in the tree
     void panel_type_ahead(std::string_view text);  // letters typed in the file tree: the next row whose name starts so
     std::unique_ptr<DirWatch> watch_;
@@ -2521,6 +2524,19 @@ private:
     void ppk2_done();
     void ppk2_energy();
     void irq_share_show();
+    // (appworkset.cpp) A working set per branch: the files and places
+    // visited while each branch was checked out; the tree and Go to file
+    // narrowed to them; brought back when the branch is.
+    struct WorkSetUi;
+    std::shared_ptr<WorkSetUi> workset_;
+    void workset_note();                     // (each frame) the file and place in front, a visit
+    void workset_status();                   // (git's status read) another branch: its set brought back
+    void workset_goto();                     // Go to a file of the branch's working set…
+    void workset_narrow();                   // the tree narrowed to it, or not
+    void workset_forget();                   // this branch's set forgotten
+    std::vector<std::string> workset_files();  // (Go to file) this branch's files, full paths, the latest first
+    std::string workset_dump();              // (tests) the branch and its files and places
+
     void hdl_blocks_show(const std::string& module = {});  // "Show the block diagram" (hdlblocks.hpp): the module the cursor is in, else the top  // "Show which interrupts and tasks share which globals" (irqshare.hpp)  // "Show the energy per region" (energy.hpp)
     bool ppk2_busy() const;  // (its helper starting, or a dump written to: its tab reads on, once it is on show)
     std::string wave_frames(int ms);  // (the tests: frames drawn while the main loop runs)

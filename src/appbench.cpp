@@ -1431,6 +1431,8 @@ void App::run_script(const char* script) {
                 if (!archive_split(p, &file, &inner)) file = p;
                 archive_extract_run(file, inner, arg.substr(bar + 1));
             }
+        } else if (verb == "worksetdump") {  // the branch's working set: its files, the latest first, and the places in each
+            std::fprintf(stderr, "%s\n", workset_dump().c_str());
         } else if (verb == "treedump") {
             std::fprintf(stderr, "%s\n", tree_dump().c_str());
         } else if (verb == "treemarks") {  // the marks on the tree's rows (Git, problems, ignored), as last drawn

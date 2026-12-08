@@ -645,6 +645,9 @@ void App::commands_create() {
     own("Stop recording the PPK2", {}, [this] { ppk2_stop(); });
     own("Show the energy per region (the PPK2's logic inputs)", {}, [this] { ppk2_energy(); });
     own("Show which interrupts and tasks share which globals", {}, [this] { irq_share_show(); });
+    own("Git: Go to a place in this branch's working set\xE2\x80\xA6", {}, [this] { workset_goto(); });
+    own("Git: Narrow the tree to this branch's working set (or not)", {}, [this] { workset_narrow(); });
+    own("Git: Forget this branch's working set", {}, [this] { workset_forget(); });
     own("Configure the project (Kconfig)", {}, [this] { kconfig_open(); });
     own("Show the CubeMX project's pins and clocks", {}, [this] { ioc_show(); });
     own("Show the stack depth", {}, [this] { stack_show(); });
