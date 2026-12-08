@@ -2336,6 +2336,8 @@ private:
     void sweep_fill();
     void sweep_done();
     std::string sweep_pareto_dump();
+    void sim_on_save_toggle();  // "Rerun the simulation on each save (on or off)"
+    void sim_saved(const std::string& path);
     std::string gpukit_dump(const std::string& what);
     int isa_bracket_ = 0;  // (] or [ typed in an ISA tab: s next)
     const struct Profile* prof_shown() const;  // (appprofile.cpp: the profile whose times are in the code, if any)

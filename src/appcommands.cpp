@@ -465,6 +465,7 @@ void App::commands_create() {
     own("Mark the signal for debug", {}, [this] { hdl_mark_debug(); });
     own("Set up an ILA for the signals marked for debug\xE2\x80\xA6", {}, [this] { hdl_ila_setup(); });
     own("Run this testbench", {}, [this] { hdl_run_testbench(); });
+    own("Rerun the simulation on each save (on or off)", {}, [this] { sim_on_save_toggle(); });
     own("Write a testbench for a module\xE2\x80\xA6", {}, [this] { hdl_testbench(); });
     own("Go to page\xE2\x80\xA6", {}, [this] { pdf_page_ask(); });
     own("Show the CI runs", {}, [this] { ci_runs(); });

@@ -24,6 +24,7 @@
 #include "simrun.hpp"
 #include "tests.hpp"
 #include "wake.hpp"
+#include "wavetabs.hpp"
 
 namespace blit {
 
@@ -135,6 +136,11 @@ struct App::SimUi {
     std::vector<Found> found;  // (mu)
     bool busy = false;         // (mu) a look being made
     std::string last;          // the dump the last run wrote (its whole path)
+    // "Rerun the simulation on each save": the last run's folder and command,
+    // run again as an HDL source is saved, its waves kept first to compare.
+    bool on_save = false;
+    std::string last_dir, last_cmd;
+    u32 reruns = 0;
     std::vector<std::pair<u64, Seek>> ended;  // runs ended, by their terminals, their output still to be read
     std::jthread worker;       // (last: it stops first)
 
@@ -183,6 +189,7 @@ void App::sim_ended(u64 term, const std::string& dir, const std::string& cmd, i6
     l.dir = dir;
     sim_named(cmd, &l.named, &l.sources);
     l.started = started;
+    simui_->last_dir = dir, simui_->last_cmd = cmd;
     simui_->ended.emplace_back(term, std::move(l));
     wake();
 }
@@ -231,6 +238,35 @@ void App::sim_last_waves() {
     l.dir = root;
     l.chord = true;
     simui_->ask(std::move(l));
+}
+
+// "Rerun the simulation on each save (on or off)".
+void App::sim_on_save_toggle() {
+    if (!simui_) simui_ = std::make_shared<SimUi>();
+    SimUi& u = *simui_;
+    if (u.on_save) {
+        u.on_save = false;
+        return notify("No longer rerunning the simulation on each save");
+    }
+    if (u.last_cmd.empty()) return notify("Run a simulation first (\"Run this testbench\", or a task that simulates): that run is the one done again on each save", 1);
+    u.on_save = true;
+    notify("Rerunning the simulation on each save of a Verilog source, its waves compared with the run before");
+}
+
+// A file saved: a Verilog source, with rerunning on: the last run's waves
+// kept to compare with (their tab's "keep this run"), and the run again.
+void App::sim_saved(const std::string& path) {
+    if (!simui_ || !simui_->on_save || simui_->last_cmd.empty()) return;
+    if (!(path.ends_with(".sv") || path.ends_with(".v") || path.ends_with(".svh") || path.ends_with(".vh"))) return;
+    SimUi& u = *simui_;
+    for (WaveView* v : wave_views(false))
+        if (WaveTabs::path(*v) == u.last) WaveTabs::compare(*v, *v);  // (what is on show now: the run before)
+    ++u.reruns;
+    BuildTask t;
+    t.name = "Simulation (rerun on save)";
+    t.cmd = u.last_cmd;
+    t.kind = "simulation";
+    build_command(u.last_dir, u.last_cmd, t.name, {}, &t);
 }
 
 bool App::sim_busy() const {

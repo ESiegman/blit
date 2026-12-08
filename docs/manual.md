@@ -3909,6 +3909,16 @@ the end and quits). The run is a
 simulation: what it says is read for problems, and the dump it writes
 (`$dumpfile`, or xsim's VCD) opens in a wave tab as it ends (see [Waves](#waves)).
 
+**Rerun on save.** **Rerun the simulation on each save** (`\ h u s`, again
+to turn it off) does the last simulation run again (a testbench's, or a
+task's that simulates) whenever a Verilog source is saved. Just before,
+the run on show in its wave tab is kept to compare with (as **Waves:
+keep this run to compare** keeps it), so as the new dump is read in the
+same tab, with its view, cursor and markers, each signal that changed is
+marked `differs`, its old value beside the new one at the cursor, and
+`]c` and `[c` go to the differences. Each run is a whole run from the
+start: there are no checkpoints to start from near the cursor.
+
 **Write a testbench for a module…** (`\ h v B`) lists the design's
 modules that have ports and writes `MODULE_tb` for the one chosen, in the
 project's `tb/` where it has one, else beside the module: its parameters

@@ -244,3 +244,25 @@ def test_a_testbench_from_its_mark(t):
     t.check("each of xsim's steps, the sources beside it given", open(t.path("ran.txt")).read(),
             "xvlog --nolog --sv counter.sv tb.v\nxelab --nolog -debug typical tb -s tb_sim\nxsim --nolog tb_sim -tclbatch build/blit_waves.tcl\n")
     t.check("its dump opened as a simulation's", J(l for l in out if re.match(r"^waves.vcd: ", l)), "waves.vcd: read, cursor 0 ps, view 0 ps to 2.772 us")
+
+
+def test_rerun_on_save(t):
+    # "Rerun the simulation on each save": a testbench run with Icarus, then,
+    # with rerunning on, a change to the counter saved: the run is done
+    # again, and its waves are compared with the run before (kept first).
+    if not shutil.which("iverilog") or not shutil.which("vvp"):
+        t.skip("no Icarus Verilog")
+    t.env["HOME"] = t.path("home")
+    os.makedirs(t.path("home"), exist_ok=True)
+    t.write("r/counter.v", "module counter(input clk, output reg [7:0] q);\n  initial q = 0;\n  always @(posedge clk) q <= q + 1;\nendmodule\n")
+    t.write("r/tb.v", 'module tb;\n  reg clk = 0;\n  always #5 clk = ~clk;\n  wire [7:0] q;\n  counter u(.clk(clk), .q(q));\n'
+                      '  initial begin\n    $dumpfile("build/tb.vcd");\n    $dumpvars(0, tb);\n    #100 $finish;\n  end\nendmodule\n')
+    t.init('blit.opt.hdl.simulator = "icarus"\nblit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n')
+    P = t.path("r")
+    out = t.once("workdir:%s;panel;frame;command:Run this testbench;%s;wavedump;command:Rerun the simulation on each save (on or off);"
+                 "open:%s/counter.v;frame;key:cmd+f;text:q + 1;key:Return;key:Escape;text:q + 2;key:cmd+s;frame;%s;open:%s/build/tb.vcd;frame;wavedump;tabsdump" % (P, ENDED, P, ENDED, P), P + "/tb.v", size="1600x900")
+    heads = [l for l in out if l.startswith("tb.vcd: ")]
+    t.check("run, then run again on the save, compared with the run before", heads, ["tb.vcd: read, cursor 0 s, view 0 s to 100 s", "tb.vcd: read, cursor 0 s, view 0 s to 100 s, compared with tb.vcd"])
+    t.check("the counter's value differs (it counts by 2 now), the clock doesn't", [l.strip() for l in out[out.index(heads[-1]) + 1:] if l.startswith("   ")] if len(heads) == 2 else [],
+            ["tb.q[7:0] = 00 hex differs", "tb.clk = 0", "tb.u.q[7:0] = 00 hex differs"])
+    t.check("said", "blit: Rerunning the simulation on each save of a Verilog source, its waves compared with the run before" in out, True)

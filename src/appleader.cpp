@@ -677,6 +677,7 @@ std::vector<Leaf> leader_tree() {
     cmd("huy", "valid/ready throughput", "Show the valid/ready throughput of the handshakes in the waves");
     cmd("hui", "pipeline diagram", "Show the pipeline diagram from the waves");
     cmd("hue", "explain failed assertion", "Explain the failed assertion in the waves");
+    cmd("hus", "rerun on save", "Rerun the simulation on each save (on or off)");
 
     group("s", "search");
     cmd("sf", "files", "Go to file");
