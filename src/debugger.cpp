@@ -14,6 +14,7 @@
 // (appdebug.cpp); what the debugger asks of the rest of blit is
 // Debugger::Host (debugger.hpp).
 #include "debugger.hpp"
+#include "pyvalue.hpp"
 #include "pathmap.hpp"
 #include "projenv.hpp"
 
@@ -537,6 +538,7 @@ struct DebugSession {
     std::vector<std::string> exception_lines;
     std::string how;  // what the session began with: "launch", "attach" (a process), "core"
     i64 pid = 0;      // the process attached to, where it was by its pid
+    std::vector<std::string> quiet_signals;  // (signals its program handles itself, passed without a stop: MATLAB's JVM's)
     enum State : u8 { kIdle, kStarting, kRunning, kStopped } state = kIdle;
     std::string remote;  // "ssh://host" when the program is on another machine
     bool gdb = false;    // the debugger is gdb (its hit counts are from 0)
@@ -1604,6 +1606,9 @@ void Debugger::debug_send_functions() {
     State& u = *s_;
     debug_each_other([&] { debug_send_functions(); });
     if (!u.dap || u.state == State::kStarting) return;  // (sent when the debugger is ready for them)
+    // (One that does not say it can, CMake's: none sent, where none are
+    // wanted; its session ends at a request it has no handler for.)
+    if (!u.can.function_breaks && u.functions.empty()) return;
     std::string a = "{\"breakpoints\":[";
     for (size_t i = 0; i < u.functions.size(); ++i) a += std::string(i ? "," : "") + "{\"name\":" + quoted(u.functions[i]) + "}";
     // (A sanitized program's report: the hooks its runtime calls as it
@@ -1777,6 +1782,9 @@ bool Debugger::debug_signals_key(const SDL_KeyboardEvent& k) {
 void Debugger::debug_signals_apply() {
     State& u = *s_;
     if (!u.dap || !u.python.empty()) return;
+    for (const std::string& name : u.quiet_signals)
+        if (!u.signals_set.contains(name))
+            u.dap->request("evaluate", "{\"expression\":" + quoted((u.gdb ? "" : "`") + signal_command(name, {false, false, true}, u.gdb)) + ",\"context\":\"repl\"}");
     for (const auto& [name, set] : u.signals_set)
         u.dap->request("evaluate", "{\"expression\":" + quoted((u.gdb ? "" : "`") + signal_command(name, set, u.gdb)) + ",\"context\":\"repl\"}");
 }
@@ -2139,6 +2147,18 @@ void Debugger::debug_attach(i64 pid, const std::string& program, const std::stri
     debug_begin("attach", "{\"pid\":" + std::to_string(pid) + (program.empty() ? std::string() : ",\"program\":" + quoted(u.there(program))) + "}");
 }
 
+bool Debugger::debug_attached_to(i64 pid) const {
+    const State& u = *s_;
+    if (u.dap && u.pid == pid) return true;
+    return std::ranges::any_of(u.others, [pid](const DebugSession& o) { return o.dap && o.pid == pid; });
+}
+
+void Debugger::debug_quiet_signals(const std::vector<std::string>& names) {
+    State& u = *s_;
+    u.quiet_signals = names;
+    if (u.dap && u.state != State::kStarting) debug_signals_apply();  // (else as it starts)
+}
+
 // "Debug each MPI rank": the processes on the run's machine that an MPI
 // launcher started (their environment names their rank: Open MPI's,
 // PMIx's, MPICH's PMI, Slurm's srun), the launchers and shells among them
@@ -2438,6 +2458,88 @@ void Debugger::debug_py_listen(const std::string& host, i64 port, int wait_s) {
     u.name = "debugpy at " + host + ":" + std::to_string(port);
     u.over = py_over(host_.run_config());
     debug_begin("attach", "{\"connect\":{\"host\":" + quoted(host) + ",\"port\":" + std::to_string(port) + "},\"type\":\"python\",\"request\":\"attach\",\"justMyCode\":true}");
+}
+
+// CMake's configure under its debugger (cmake --debugger, 3.27 and
+// later): its debug adapter is cmake itself, listening on a socket
+// (--debugger-pipe) once it has started. Python on the folder's machine
+// starts it, waits for its socket, and carries blit's messages there and
+// back, whole; cmake's own output (what it prints besides its messages)
+// sent as the session's output events between them.
+static std::string cmake_relay(const std::string& source, const std::string& build) {
+    static constexpr std::string_view kRelay =
+        "import json, os, socket, subprocess, sys, tempfile, threading, time\n"
+        "path = os.path.join(tempfile.gettempdir(), 'blit-cmake-%d.sock' % os.getpid())\n"
+        "log = ['--debugger-dap-log', os.environ['BLIT_CMAKE_DAP_LOG']] if os.environ.get('BLIT_CMAKE_DAP_LOG') else []\n"
+        "p = subprocess.Popen(['cmake', '--debugger', '--debugger-pipe', path] + log + ['-S', sys.argv[1], '-B', sys.argv[2]], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)\n"
+        "lock = threading.Lock()\n"
+        "def send(b):\n"
+        "    with lock:\n"
+        "        os.write(1, b)\n"
+        "def event(text):\n"
+        "    body = json.dumps({'seq': 0, 'type': 'event', 'event': 'output', 'body': {'category': 'stdout', 'output': text}}).encode()\n"
+        "    send(b'Content-Length: %d\\r\\n\\r\\n' % len(body) + body)\n"
+        "end = time.time() + 30\n"
+        "while True:\n"
+        "    try:\n"
+        "        s = socket.socket(socket.AF_UNIX)\n"
+        "        s.connect(path)\n"
+        "        break\n"
+        "    except OSError:\n"
+        "        if p.poll() is not None or time.time() >= end:\n"
+        "            sys.stderr.write(p.stdout.read().decode(errors='replace') or 'cmake did not listen: --debugger is CMake 3.27 and later\\n')\n"
+        "            sys.exit(1)\n"
+        "        time.sleep(0.1)\n"
+        "def up():\n"
+        "    while True:\n"
+        "        b = os.read(0, 65536)\n"
+        "        if not b:\n"
+        "            s.shutdown(socket.SHUT_WR)\n"
+        "            return\n"
+        "        s.sendall(b)\n"
+        "def out():\n"
+        "    for line in p.stdout:\n"
+        "        t = line.decode(errors='replace')\n"
+        "        if not t.startswith('Waiting for debugger client') and not t.startswith('Debugger client connected'):\n"
+        "            event(t)\n"
+        "threading.Thread(target=up, daemon=True).start()\n"
+        "threading.Thread(target=out, daemon=True).start()\n"
+        "buf = b''\n"
+        "while True:\n"
+        "    b = s.recv(65536)\n"
+        "    if not b:\n"
+        "        break\n"
+        "    buf += b\n"
+        "    while True:\n"
+        "        h = buf.find(b'\\r\\n\\r\\n')\n"
+        "        if h < 0:\n"
+        "            break\n"
+        "        n = 0\n"
+        "        for l in buf[:h].split(b'\\r\\n'):\n"
+        "            if l.lower().startswith(b'content-length:'):\n"
+        "                n = int(l.split(b':')[1])\n"
+        "        if len(buf) < h + 4 + n:\n"
+        "            break\n"
+        "        send(buf[:h + 4 + n])\n"
+        "        buf = buf[h + 4 + n:]\n"
+        "p.wait()\n"
+        "time.sleep(0.2)\n"
+        "try:\n"
+        "    os.unlink(path)\n"
+        "except OSError:\n"
+        "    pass\n";
+    return "exec python3 -c " + sh_word(std::string(kRelay)) + " " + sh_word(source) + " " + sh_word(build);
+}
+
+void Debugger::debug_cmake(const std::string& source, const std::string& build) {
+    State& u = *s_;
+    std::string host, src = source, dir = build;
+    if (split_remote(source, &host, &src)) split_remote(build, &host, &dir);
+    if (u.state != State::kIdle) debug_park();
+    if (!debug_open({}, source, false, cmake_relay(src, dir))) return;
+    u.again = [this, source, build] { debug_cmake(source, build); };
+    u.name = "CMake configure (" + base_name(dir) + ")";
+    debug_begin("launch", "{\"type\":\"cmake\",\"request\":\"launch\",\"cmakeDebugType\":\"configure\"}");
 }
 
 // A Python process running (on the folder's machine) attached to by
@@ -5908,6 +6010,59 @@ void Debugger::debug_evaluate(const std::string& start) {
 
 bool Debugger::debug_python_paused() const { return s_->dap && s_->state == State::kStopped && !s_->python.empty(); }
 
+namespace {
+
+
+
+// A Python string literal of `s`.
+std::string py_literal(std::string_view s) {
+    std::string out = "'";
+    for (const char c : s) {
+        if (c == '\\' || c == '\'') out += '\\', out += c;
+        else if (c == '\n') out += "\\n";
+        else out += c;
+    }
+    return out + "'";
+}
+
+}  // namespace
+
+// A value of the paused Python program (an expression in the frame shown)
+// as a table: written as CSV where the program runs, by the program
+// (pyvalue.hpp's writer), the file's path said once it is.
+void Debugger::debug_table(const std::string& expr, std::function<void(const std::string& path, const std::string& why)> done) {
+    State& u = *s_;
+    if (!u.dap || u.state != State::kStopped || u.python.empty()) return done({}, "the program is not paused under debugpy");
+    static u32 count = 0;
+    const std::string dir = u.remote.empty() ? (std::getenv("TMPDIR") && *std::getenv("TMPDIR") ? std::string(std::getenv("TMPDIR")) : std::string("/tmp")) : std::string("/tmp");
+    std::string path = dir + (dir.ends_with('/') ? "" : "/") + "blit-value-" + std::to_string(::getpid()) + "-" + std::to_string(++count) + ".csv";
+    // (One expression: exec of the writer, given the value and the path.)
+    const std::string py = "__import__('builtins').exec(" + py_literal(std::string(kPyTableWriter) + "_blit_table(x, path)\n") + ", {'x': (" + expr + "), 'path': " + py_literal(path) + "})";
+    const std::string frame = u.frame < u.frames.size() ? ",\"frameId\":" + std::to_string(u.frames[u.frame].id) : std::string();
+    ++u.asking;
+    u.dap->request("evaluate", "{\"expression\":" + quoted(py) + frame + ",\"context\":\"repl\"}", [this, path, done](const Dap::Message& m) {
+        State& w = *s_;
+        if (w.asking) --w.asking;
+        if (!m.success) {
+            std::string why = m.message.empty() ? std::string(m.body()["result"].str()) : m.message;
+            if (const size_t nl = why.find_last_not_of("\n "); nl != std::string::npos) why.resize(nl + 1);
+            if (const size_t last = why.rfind('\n'); last != std::string::npos) why = why.substr(last + 1);
+            return done({}, why);
+        }
+        done(w.remote + path, {});
+    });
+}
+
+// A variable of the Variables (one of the frame's own, not a member) as a table.
+void Debugger::debug_var_table(u32 var) {
+    State& u = *s_;
+    if (var >= u.vars.size()) return;
+    const State::Var& v = u.vars[var];
+    if (u.python.empty()) return host_.notify("A value is shown as a table from a Python program paused under debugpy", 1);
+    if (v.depth > 0) return host_.notify("A member: put the cursor on it in the code (" + v.name + " of what), and Show the value at the cursor", 1);
+    host_.show_value_table(v.name);
+}
+
 void Debugger::debug_picture(const std::string& expr, std::function<void(const std::string& path, const std::string& why)> done) {
     State& u = *s_;
     if (!u.dap || u.state != State::kStopped || u.python.empty()) return done({}, "the program is not paused under debugpy");
@@ -7391,6 +7546,9 @@ bool Debugger::debug_panel_key(const SDL_KeyboardEvent& k) {
             return true;
         case SDLK_W:  // a variable's writes watched (again: no longer)
             if (u.sel < n && u.rows[u.sel].act == State::kVar) debug_watch_writes(u.rows[u.sel].index);
+            return true;
+        case SDLK_T:  // a variable's value as a table (a DataFrame, an array: Python's)
+            if (u.sel < n && u.rows[u.sel].act == State::kVar) debug_var_table(u.rows[u.sel].index);
             return true;
         case SDLK_M:  // the memory a variable is in
             if (u.sel < n && u.rows[u.sel].act == State::kVar && u.rows[u.sel].index < u.vars.size()) {

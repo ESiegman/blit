@@ -223,7 +223,7 @@ struct App::TestUi {
     struct CovReport {
         std::string path, dir;
         bool python = false;
-        char kind = 'j';  // what it is: 'j' gcov's JSON, 'p' coverage.py's, 'l' lcov (llvm-cov's), 't' gcov's text (LLVM's gcov)
+        char kind = 'j';  // what it is: 'j' gcov's JSON, 'p' coverage.py's, 'l' lcov (llvm-cov's), 't' gcov's text (LLVM's gcov), 'c' Cobertura's (a runner's: MATLAB's)
     };
     std::vector<CovReport> cov_reports;
     // On another machine: the build folders' CMakeCache.txt, read there
@@ -821,7 +821,15 @@ void App::test_run(const std::vector<size_t>& which, bool coverage) {
         }
         const std::string debug = name == "cocotb" ? std::exchange(u.debug_env, {}) : std::string();
         // (Its environment given to a shell of its own: a runner's command may be a compound one, a case, which takes none.)
-        const std::string runner = test_runner_command(*r, chosen, on_host(out), u.python);
+        // (With coverage, where the runner has a way to it: MATLAB's, as Cobertura's XML.)
+        std::string cobertura;
+        if (coverage && !r->cover.empty()) {
+            cobertura = report();
+            u.reports.pop_back();
+            u.cov_reports.push_back({cobertura, d, false, 'c'});
+            parts.push_back("rm -f " + here(cobertura));
+        }
+        const std::string runner = test_runner_command(*r, chosen, on_host(out), u.python, cobertura.empty() ? std::string() : on_host(cobertura));
         parts.push_back("(cd " + here(d) + " && " + (r->junit.empty() ? std::string() : "rm -f " + here(out) + "; ") +
                         (env.empty() && debug.empty() ? runner : env + debug + "sh -c " + sh_word(runner)) + ")");
     }
@@ -1028,13 +1036,22 @@ void App::test_take(std::vector<std::string> texts) {
         size_t hit = 0, all = 0;
         std::string llvm;  // (a gcov that is LLVM's, which cannot be read: its version)
         const bool python = std::ranges::all_of(u.cov_reports, &TestUi::CovReport::python);  // (coverage.py's alone: what to ask of the Python)
+        const bool cobertura = std::ranges::all_of(u.cov_reports, [](const TestUi::CovReport& r) { return r.kind == 'c'; });  // (a runner's alone: MATLAB's)
         for (const TestUi::CovReport& r : u.cov_reports) {
             const std::string& text = texts[k++];
             if (!text.empty())
                 for (auto& [whole, c] : r.kind == 'p' ? parse_coverage_py(text, on_host(r.dir)) : r.kind == 'l' ? parse_lcov(text, on_host(r.dir))
+                                        : r.kind == 'c'                 ? parse_cobertura(text, on_host(r.dir))
                                         : r.kind == 't'                 ? parse_gcov_text(text, on_host(r.dir))
                                                                         : parse_gcov_json(text, on_host(r.dir))) {
-                    const std::string path = remote && whole.starts_with('/') ? remote_path(host, whole) : whole;  // (another machine's: its paths there)
+                    std::string path = remote && whole.starts_with('/') ? remote_path(host, whole) : whole;  // (another machine's: its paths there)
+                    // (MATLAB's: its source as the system resolves it, a Mac's /tmp as /private/tmp; and
+                    // its test files too, which it counts as code none of whose lines ran.)
+                    if (r.kind == 'c') {
+                        if (!path.starts_with(u.root + "/") && path.starts_with("/private" + u.root + "/")) path.erase(0, 8);
+                        const std::string base = path.substr(path.rfind('/') + 1);
+                        if (base.starts_with("test") || base.ends_with("Test.m") || base.ends_with("_test.m")) continue;
+                    }
                     if (!path.starts_with(u.root + "/") || path.find("/_deps/") != std::string::npos || path.find("/CMakeFiles/") != std::string::npos) continue;  // (the project's own)
                     hit += c.hit.size();
                     all += c.hit.size() + c.missed.size();
@@ -1052,6 +1069,7 @@ void App::test_take(std::vector<std::string> texts) {
         while (!llvm.empty() && (llvm.back() == '\n' || llvm.back() == ' ')) llvm.pop_back();
         notify(!uncollected.empty()                    ? uncollected
                : u.coverage.empty() && !llvm.empty() ? "No coverage could be read: the gcov here is LLVM's (" + llvm + "), which cannot write the JSON blit reads; GCC's gcov can"
+               : u.coverage.empty() && cobertura ? std::string("No coverage was recorded (matlab.unittest's CodeCoveragePlugin wrote none: the tests' code in the folder, or the one above tests/?)")
                : u.coverage.empty() ? std::string(python ? "No coverage was recorded (coverage.py installed for " + python_named(u.python, u.root) + "?)"
                                                  : "No coverage was recorded (built with --coverage, or Clang's -fprofile-instr-generate -fcoverage-mapping?)")
                                     : "Coverage: " + std::to_string(static_cast<int>(100.0 * static_cast<double>(hit) / static_cast<double>(std::max<size_t>(all, 1)) + 0.5)) + "% of the lines in " + std::to_string(u.cov_files.size()) + " files");

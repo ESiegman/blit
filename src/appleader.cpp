@@ -336,6 +336,8 @@ std::vector<Leaf> leader_tree() {
     cmd("Cv", "CMake variable", "Show the CMake variable's value");
     cmd("Cg", "generator expression", "Work out the generator expression");
     cmd("CT", "CMake targets", "Show the CMake targets and their sources");
+    cmd("CD", "debug configure", "Debug the CMake configure");
+    cmd("CM", "throughput (llvm-mca)", "Analyze the throughput of the selected instructions (llvm-mca)");
     cmd("CA", "add to target\xE2\x80\xA6", "Add this file to a CMake target\xE2\x80\xA6");
     cmd("Cn", "Conan install", "Install the Conan dependencies");
     cmd("Cb", "struct over bytes\xE2\x80\xA6", "Lay a C struct over the bytes\xE2\x80\xA6");
@@ -382,6 +384,7 @@ std::vector<Leaf> leader_tree() {
     cmd("yf", "pytest fixture", "Go to the pytest fixture");
     cmd("ys", "strip nb outputs in git", "Strip notebook outputs in commits");
     cmd("yc", "console", "Open the Python console");
+    cmd("yv", "console variables", "Show the Python console's variables");
     cmd("yi", "interpreter\xE2\x80\xA6", "Choose the project's Python\xE2\x80\xA6");
     cmd("yr", "find Python again", "Find the project's Python again");
 
@@ -411,6 +414,8 @@ std::vector<Leaf> leader_tree() {
     cmd("nR", "restart kernel", "Restart the kernel");
     cmd("nv", "value at cursor", "Show the value at the cursor");
     cmd("nV", "variables", "Show the notebook's variables");
+    cmd("nP", "plot array at cursor", "Plot the array at the cursor");
+    cmd("nE", "choose kernel\xE2\x80\xA6", "Choose the notebook's kernel\xE2\x80\xA6");
     cmd("nt", "TensorBoard logs\xE2\x80\xA6", "Open TensorBoard's logs\xE2\x80\xA6");
 
     group("d", "debug");
@@ -523,6 +528,7 @@ std::vector<Leaf> leader_tree() {
     cmd("mm", "import .mlx", "Import the live script as a .m");
     cmd("mt", "system plots\xE2\x80\xA6", "Plot a system's step, Bode and pole-zero\xE2\x80\xA6");
     cmd("mf", "filter / spectrum\xE2\x80\xA6", "Plot a filter's response or a signal's spectrum\xE2\x80\xA6");
+    cmd("mM", "debug MEX", "Debug the MEX file in MATLAB");
 
     group("h", "hardware");
     cmd("hf", "flash board", "Flash the board");
@@ -758,6 +764,7 @@ std::vector<Leaf> leader_tree() {
     cmd("pw", "waiting", "Record a profile of the Profile tab's program's waiting");
     cmd("pa", "attach\xE2\x80\xA6", "Attach the profiler to a running program\xE2\x80\xA6");
     cmd("ps", "perf stat", "Count the Profile tab's program's events (perf stat)");
+    cmd("pT", "top-down", "Show where the Profile tab's program's pipeline slots go (top-down)");
     cmd("px", "stop recording", "Stop recording");
     cmd("po", "open profile\xE2\x80\xA6", "Open a profile\xE2\x80\xA6");
     cmd("pc", "compare\xE2\x80\xA6", "Compare with a profile\xE2\x80\xA6");

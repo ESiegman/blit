@@ -182,6 +182,14 @@ class LinkTab;       // a board's RTT channel or semihosting output as a tab (li
 struct LinkSpec;     // (linktab.hpp)
 enum class FlashMode : u8;  // what a flash writes (flash.hpp)
 
+// What a figure's axes draw (NAME.data: blit_mpl's, blit_session's), for
+// the Plots tab's data tips and brushing.
+struct PlotSeries {
+    int axes = 0;
+    std::string name;
+    std::vector<double> x, y;
+};
+
 class App;
 class UiPaint;  // the frame's painter (uipaint.hpp)
 class TableSource;  // a table's rows (table.hpp)
@@ -1319,6 +1327,10 @@ private:
     bool plots_mouse_down(Pane& pane, const SDL_MouseButtonEvent& b, float px, float py);
     bool plots_mouse_motion(float px, float py, bool held);
     bool plots_mouse_up();
+    // (Its data tips and brushing: what its axes draw.)
+    const std::vector<PlotSeries>& plots_series(size_t fig);
+    size_t plots_brushed(std::vector<double>* xs, std::vector<double>* ys);
+    long matlab_pid() const;  // (the MATLAB kept running's process, 0 none)
     bool plots_wheel(Pane& pane, float y, float mx, float my);
     std::string plots_axes_dump();
     struct Plots;
@@ -2231,6 +2243,10 @@ private:
     void asm_open(bool preprocessed = false);
     void asm_options();
     void asm_mangled();
+    void cmake_debug();  // "Debug the CMake configure" (appdebug.cpp)
+    void prof_topdown();  // "Show where the Profile tab's program's pipeline slots go (top-down)" (appprofile.cpp)
+    void mca_analyze();  // "Analyze the throughput of the selected instructions (llvm-mca)" (appmca.cpp)
+    std::string mca_said_;  // (what its last report came to)
     Doc* asm_tab_of(Doc* d);
     void analyze(bool whole);
     void asm_ask(Doc& d);
@@ -2668,6 +2684,10 @@ private:
     static std::string python_named(const std::string& python, const std::string& root);  // (as a message names it)
     TermView* py_console(bool keyboard);
     void py_send(std::string code);
+    // The Python console's variables, and a value of its, as tables (apppyconsole.cpp).
+    void py_console_vars();
+    void py_console_value(const std::string& var);
+    void py_console_ask(const std::string& code, const std::string& here, std::function<void(App&, std::string)> done);
     void py_send_lines();
     // Jupyter notebooks (appnotebook.cpp).
     bool nb_load(Doc& d);
@@ -2703,7 +2723,8 @@ private:
     void matlab_console_line();
     void matlab_console_state();
     void matlab_console_said(const std::string& text, u8 style, const std::string& link = {});
-    void matlab_command(const std::string& line, bool shown = true);
+    void matlab_command(const std::string& line, bool shown = true, std::function<void(int status)> ended = {});
+    void mex_debug();  // "Debug the MEX file in MATLAB" (appmex.cpp)
     void matlab_console_enter(const std::string& typed);
     void matlab_main_pane();
     static void matlab_read_history(MatlabUi& u);
@@ -2751,6 +2772,9 @@ private:
     std::string nb_cell_dump();
     void nb_trace_go(u64 source, const std::string& link);  // a traceback's place in a notebook's output: "trace:path:N", "cell:COUNT:N"
     void nb_value_at_cursor(bool picture = false);
+    void value_table(const std::string& expr, bool plot = false);  // a paused Python program's value as a table (appdebug.cpp); plot: its first column plotted
+    void value_plot();                                              // "Plot the array at the cursor" (paused Python)
+    void value_at_cursor();                     // "Show the value at the cursor": the paused program's, else the notebook's
     void array_picture();  // "Show the array at the cursor as a picture": the debugger's (debugpy, paused) or the notebook's  // picture: the array as a picture, in the inspector
     std::string expr_at_cursor();  // the expression chosen, else the dotted name under the cursor
     // Benchmark results (appbenchres.cpp): kept with the power state, two compared.
@@ -2788,6 +2812,10 @@ private:
     void nb_run_all();
     void nb_interrupt();
     void nb_restart();
+    void nb_choose_kernel();  // "Choose the notebook's kernel…": blit's own, a Jupyter kernelspec, a Jupyter server's
+    void nb_use_kernel(Doc& d, const std::string& jupyter, const std::string& kernel);
+    void nb_jupyter_read(Doc& d);
+    void nb_jupyter_keep(Doc& d);
     void nb_sync();
     int nb_wait_ms() const;  // (a running cell's outputs, put in the model a few times a second: until the next)
     void nb_tick();

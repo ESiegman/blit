@@ -61,6 +61,13 @@ case "$statement" in
         [ -f junit.xml ] && cp junit.xml "$report"
         ;;
 esac
+# (With matlab.unittest's coverage as Cobertura's XML: cobertura.xml of the folder it runs in, if there is one.)
+case "$statement" in
+    *"CoberturaFormat('"*)
+        report=$(printf '%s' "$statement" | sed "s/.*CoberturaFormat('//; s/').*//")
+        [ -f cobertura.xml ] && cp cobertura.xml "$report"
+        ;;
+esac
 case "$statement" in
     *"blit_profile('"*)
         out=$(printf '%s' "$statement" | sed "s/.*blit_profile('//; s/').*//")

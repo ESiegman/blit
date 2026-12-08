@@ -783,6 +783,39 @@ for i = 1:numel(ax)
         (p(1) + p(3)) * w, (1 - p(2)) * h, ax(i).XLim, ax(i).YLim, xs, ys)]; %#ok<AGROW>
 end
 write_text(fullfile(folder, [name '.axes']), lines);
+% (What each axes draws, for blit's data tips and brushing: a line each of
+% its lines', scatters' and bars' data, "AXES<tab>NAME<tab>X,...<tab>Y,...",
+% the first drawn first.)
+data = '';
+try
+    for i = 1:numel(ax)
+        ch = flipud(ax(i).Children(:));
+        for k = 1:numel(ch)
+            try
+                x = double(ch(k).XData);
+                y = double(ch(k).YData);
+            catch
+                continue
+            end
+            if isempty(x) || ~isvector(x) || numel(x) ~= numel(y) || numel(x) > 200000
+                continue
+            end
+            called = '';
+            try
+                called = char(ch(k).DisplayName);
+            catch
+            end
+            if isempty(called)
+                c = class(ch(k));
+                called = sprintf('%s %d', c(find(c == '.', 1, 'last') + 1:end), k);
+            end
+            called = strrep(strrep(called, sprintf('\t'), ' '), newline, ' ');
+            data = [data sprintf('%d\t%s\t', i - 1, called) sprintf('%.17g,', x) sprintf('\t') sprintf('%.17g,', y) newline]; %#ok<AGROW>
+        end
+    end
+catch
+end
+write_text(fullfile(folder, [name '.data']), data);
 called = f.Name;
 if isempty(called) && ~isempty(ax)
     t = ax(1).Title.String;

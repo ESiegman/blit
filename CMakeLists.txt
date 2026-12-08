@@ -230,7 +230,7 @@ target_link_libraries(blit_core PUBLIC Threads::Threads)
 target_sources(blit_core PRIVATE src/timeline.cpp src/wave.cpp src/waveila.cpp src/waveanalog.cpp src/wavewire.cpp)
 # ELF files and address to source from their DWARF, and the fault report's
 # tables (also knowing no window).
-target_sources(blit_core PRIVATE src/elf.cpp src/addrsrc.cpp src/crashscan.cpp src/fault.cpp src/sizemap.cpp src/fwimage.cpp src/streamplot.cpp src/itm.cpp src/ioc.cpp src/stackdepth.cpp src/boardactions.cpp src/rtos.cpp src/pio.cpp)
+target_sources(blit_core PRIVATE src/elf.cpp src/addrsrc.cpp src/crashscan.cpp src/fault.cpp src/sizemap.cpp src/fwimage.cpp src/streamplot.cpp src/itm.cpp src/ioc.cpp src/stackdepth.cpp src/boardactions.cpp src/rtos.cpp src/pio.cpp src/mca.cpp)
 # FST dumps are read through libfst (third_party/libfst, at the commit its
 # config.h names), compiled as C, as src/agent/build.sh compiles it for the
 # Linux agents, with zlib. Optimized in every build, and kept out of
@@ -480,7 +480,7 @@ target_sources(blit PRIVATE src/appnav.cpp)
 target_sources(blit PRIVATE src/serial.cpp src/streamtab.cpp src/serialtab.cpp src/appserial.cpp src/pump.cpp)
 # Embedded checks and decoders: serial frames, an STM32H7's DMA buffers, udev
 # rules, clock trees, GPIO pins (embcheck.cpp), and their commands (appemb.cpp).
-target_sources(blit PRIVATE src/appemb.cpp src/embcheck.cpp src/apppio.cpp)
+target_sources(blit PRIVATE src/appemb.cpp src/embcheck.cpp src/apppio.cpp src/appmca.cpp src/appmex.cpp src/apppyconsole.cpp src/topdown.cpp)
 # FPGA work: expressions over a design's names (a wave search, parameters' values).
 target_sources(blit PRIVATE src/hdlexpr.cpp src/apphdlcheck.cpp src/vivadomsgs.cpp src/appfpgamsg.cpp src/appfpgagen.cpp)
 # The loopback socket module (a tool's TCP port here, connected to again as
@@ -683,6 +683,10 @@ if(BLIT_DEV)
   add_executable(blit_pio_test tests/pio_test.cpp)
   target_link_libraries(blit_pio_test PRIVATE blit_core)
   add_test(NAME pio COMMAND blit_pio_test)
+  # llvm-mca's input, options and report (tests/mca_test.cpp).
+  add_executable(blit_mca_test tests/mca_test.cpp src/topdown.cpp)
+  target_link_libraries(blit_mca_test PRIVATE blit_core blit_lsp)
+  add_test(NAME mca COMMAND blit_mca_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/cputune)
   add_executable(blit_emb_test tests/emb_test.cpp src/embcheck.cpp)
   target_link_libraries(blit_emb_test PRIVATE blit_core blit_lsp)
   add_test(NAME emb COMMAND blit_emb_test)

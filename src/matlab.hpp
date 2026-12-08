@@ -62,6 +62,15 @@ inline std::string matlab_statement(std::string_view statement, bool figures) {
     return s;
 }
 
+// A C or C++ file that is a MEX function's source: it has a mexFunction
+// (the C API's), or a MexFunction class with mex.hpp (the C++ API's).
+inline bool mex_source(std::string_view text) {
+    return text.find("mexFunction") != std::string_view::npos || (text.find("mex.hpp") != std::string_view::npos && text.find("MexFunction") != std::string_view::npos);
+}
+// What MATLAB is given to build one with its debug information (-g), the
+// MEX file beside its source unless `outdir` says: mex -g -outdir 'DIR' 'FILE'.
+std::string mex_statement(std::string_view source, std::string_view outdir);
+
 // The files, relative to a folder on MATLAB's path, that a name MATLAB
 // prints for where code is may be in, most likely first: "solve" solve.m;
 // "solve>helper" (a local function) solve.m; "pkg.sub.fn" +pkg/+sub/fn.m;

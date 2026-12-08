@@ -83,6 +83,7 @@ public:
         virtual Editor* editor_of(u64 doc) = 0;
         virtual void each_doc(const std::function<void(u64, Editor&)>& fn) = 0;
         virtual bool open_path(const std::string& path) = 0;
+        virtual void show_value_table(const std::string& expr) = 0;  // (a paused Python program's value as a table: App::value_table)
         virtual void scroll_to_cursor() = 0;  // (the document in front)
         // Its tabs: brought to the front (made, the first time: `id` set),
         // their text put in, the width of the split showing one (0: none on
@@ -259,6 +260,12 @@ public:
     std::string debug_in_terminal(const std::string& arguments);  // (the debugger's runInTerminal: a terminal tab running it; what blit answers)
     void debug_attach_pick();
     void debug_attach(i64 pid, const std::string& program = {}, const std::string& name = {});
+    // Whether a session (the one in front, or one beside it) is attached to the process.
+    bool debug_attached_to(i64 pid) const;
+    // The signals the session in front lets pass to its program without
+    // stopping or saying so (MATLAB's JVM's SIGSEGV and SIGBUS, which it
+    // handles itself), as its signals table would.
+    void debug_quiet_signals(const std::vector<std::string>& names);
     void debug_ranks();  // "Debug each MPI rank": a session attached to each rank of the run
     void debug_core_pick();
     void debug_pyspy_pick();  // "Show what this process is doing": a Python process's stacks, as py-spy dumps them
@@ -268,6 +275,7 @@ public:
     // debugger attached to the Python session's process too.
     void debug_py_listen_pick();
     void debug_py_listen(const std::string& host, i64 port, int wait_s = 0);  // (wait_s: tried again until it listens, that long)
+    void debug_cmake(const std::string& source, const std::string& build);  // CMake's configure run under its own debugger (3.27 and later)
     void debug_py_attach_pick();
     void debug_py_attach(i64 pid);
     void debug_py_child(const std::string& args);
@@ -367,6 +375,8 @@ public:
     // as a .npy, by an evaluate of numpy's save, and done(path) told where
     // (a path to open: another machine's with its prefix), or done("", why).
     void debug_picture(const std::string& expr, std::function<void(const std::string& path, const std::string& why)> done);
+    void debug_table(const std::string& expr, std::function<void(const std::string& path, const std::string& why)> done);
+    void debug_var_table(u32 var);
     bool debug_python_paused() const;
     void debug_complete(const std::string& typed);
     void debug_panel_draw(struct TextBox& box, bool focused);

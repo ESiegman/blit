@@ -102,10 +102,11 @@ def _write(folder, file, data):
     os.replace(tmp, os.path.join(folder, file))
 
 
-def send_png(data, title, name=None, axes=None):
+def send_png(data, title, name=None, axes=None, series=None):
     """A picture (PNG) to blit: the Plots tab (its name there; given, in
     place of the one it has), else the terminal (None). `axes`: a
-    figure's, for it to be live (NAME.axes, written first)."""
+    figure's, for it to be live (NAME.axes, written first); `series`, what
+    its axes draw (NAME.data), for blit's data tips and brushing."""
     folder = os.environ.get("BLIT_PLOTS", "")
     if folder and os.path.isdir(folder):
         name = name or "%d-%d-%d" % (int(time.time() * 1000), os.getpid(), next(_count))
@@ -113,6 +114,8 @@ def send_png(data, title, name=None, axes=None):
             f.write(title)
         if axes:
             _write(folder, name + ".axes", axes.encode())
+        if series:
+            _write(folder, name + ".data", series.encode())
         _write(folder, name + ".png", data)
         return name
     out = sys.stdout
@@ -134,7 +137,7 @@ def send_drawn(title, draw):
     size each time that changes while this process lives (8 at most, the
     newest; one dropped in blit is let go of)."""
     size = _size()
-    name = send_png(draw(*size) if size else draw(0, 0, 1.0), title, None, getattr(draw, "axes", None))
+    name = send_png(draw(*size) if size else draw(0, 0, 1.0), title, None, getattr(draw, "axes", None), getattr(draw, "series", None))
     if name and size:
         with _kept_lock:
             _kept[name] = [draw, title, size]
@@ -180,7 +183,7 @@ def _redraw():
                 with _kept_lock:
                     _kept.pop(name, None)
                 continue
-            send_png(data, k[1], name, getattr(k[0], "axes", None))
+            send_png(data, k[1], name, getattr(k[0], "axes", None), getattr(k[0], "series", None))
             k[2] = size
     _live.clear()  # (blit has ended)
 
@@ -200,6 +203,34 @@ def _axes_of(fig, dpi):
         lines.append("%d %.2f %.2f %.2f %.2f %r %r %r %r %s %s" % (i, x0, height - y1, x1, height - y0, float(xl[0]), float(xl[1]),
                                                                    float(yl[0]), float(yl[1]), ax.get_xscale(), ax.get_yscale()))
     return "\n".join(lines) + "\n" if lines else None
+
+
+def _series_of(fig):
+    """What each axes draws, a line each: its index, a name (the label, else
+    "Line 1"), its x and its y, comma-separated: lines' data and scatters'
+    points (200,000 at most each)."""
+    out = []
+    for i, ax in enumerate(fig.get_axes()):
+        if getattr(ax, "name", "rectilinear") != "rectilinear":
+            continue
+        k = 0
+        for kind, things in (("Line", ax.get_lines()), ("Scatter", ax.collections)):
+            for t in things:
+                k += 1
+                try:
+                    xy = t.get_xydata() if kind == "Line" else t.get_offsets()
+                    xs = [float(v) for v in xy[:, 0]]
+                    ys = [float(v) for v in xy[:, 1]]
+                except Exception:
+                    continue
+                if not xs or len(xs) > 200000:
+                    continue
+                label = str(t.get_label() or "")
+                if not label or label.startswith("_"):
+                    label = "%s %d" % (kind, k)
+                label = label.replace("\t", " ").replace("\n", " ")
+                out.append("%d\t%s\t%s\t%s" % (i, label, ",".join(repr(v) for v in xs), ",".join(repr(v) for v in ys)))
+    return "\n".join(out) + "\n" if out else None
 
 
 def _apply(entry, line):
@@ -256,7 +287,7 @@ def _serve(folder):
                 data = draw(*size) if size else draw(0, 0, 1.0)
             except Exception:
                 continue
-            send_png(data, entry[4], name, getattr(draw, "axes", None))
+            send_png(data, entry[4], name, getattr(draw, "axes", None), getattr(draw, "series", None))
 
 
 def _wait():
@@ -317,6 +348,10 @@ def _draw_figure(fig):
             draw.axes = _axes_of(fig, dpi)
         except Exception:
             draw.axes = None
+        try:
+            draw.series = _series_of(fig)
+        except Exception:
+            draw.series = None
         return buf.getvalue()
     draw.axes = None
     return draw
@@ -636,6 +671,10 @@ struct App::Plots {
         long pid = 0;               // the process that showed it
         std::vector<Axes> axes;     // (none: not a live figure, a picture)
         bool live = false;          // its process asked about it still (not let go)
+        // What its axes draw (NAME.data), for data tips and brushing: read
+        // when first asked, again once it is drawn again.
+        std::vector<PlotSeries> series;
+        int series_of = -1;         // (the version it was read for)
     };
     // A drag panning an axes: which, its limits when it started, and where.
     struct Drag {
@@ -643,7 +682,13 @@ struct App::Plots {
         size_t axes = 0;
         double lim[4] = {};
         double ix = 0, iy = 0;
+        double at_x = 0, at_y = 0;  // (where it is now)
+        bool moved = false;         // (not yet: a click, a data tip)
+        bool brush = false;         // (with Shift: the points in its rectangle chosen)
+        bool pans = false;          // (the figure's process lives: it pans)
+        double scale = 1;           // (the picture's pixels to the screen's, as it is shown)
     } drag;
+    std::string tip;                // the point clicked's data tip, after the figure's title
     std::string where;              // the data at the mouse, on the picture's bottom row
     std::vector<Fig> figs;          // every one shown, the oldest first
     size_t at = 0;                  // the one the tab shows
@@ -905,7 +950,8 @@ void App::plots_show(bool make) {
     }
     const Plots::Fig& f = p.figs[p.at];
     if (!d->image || ImageTabs::path(*d->image) != f.path) d->image = picture_view(f.path);  // (the same figure: its view, zoom and all, kept)
-    if (d->image) ImageTabs::name(*d->image, (f.title.empty() ? std::string("Figure") : f.title) + (f.live && !p.where.empty() ? "  \xC2\xB7 " + p.where : std::string()));
+    if (d->image) ImageTabs::name(*d->image, (f.title.empty() ? std::string("Figure") : f.title) + ((f.live || p.drag.on) && !p.where.empty() ? "  \xC2\xB7 " + p.where : std::string()) +
+                                                (p.tip.empty() ? std::string() : "  \xC2\xB7 " + p.tip));
     d->title = "Plots " + std::to_string(p.at + 1) + "/" + std::to_string(p.figs.size()) + (f.title.empty() ? "" : ": " + f.title);
     dirty_ = true;
 }
@@ -1078,29 +1124,94 @@ std::string lim_line(int index, const double* lim) {
 
 }  // namespace
 
+namespace {
+
+// A figure's series (NAME.data): "AXES<tab>NAME<tab>X,...<tab>Y,..." a line.
+std::vector<PlotSeries> read_series(const std::string& file) {
+    std::vector<PlotSeries> out;
+    std::string text;
+    if (!fs_read(file, &text, 256u << 20)) return out;
+    auto numbers = [](std::string_view v) {
+        std::vector<double> got;
+        for (size_t at = 0; at < v.size();) {
+            size_t comma = v.find(',', at);
+            if (comma == std::string_view::npos) comma = v.size();
+            if (comma > at) got.push_back(std::strtod(std::string(v.substr(at, comma - at)).c_str(), nullptr));
+            at = comma + 1;
+        }
+        return got;
+    };
+    for (size_t at = 0; at < text.size();) {
+        size_t nl = text.find('\n', at);
+        if (nl == std::string::npos) nl = text.size();
+        const std::string_view line(text.data() + at, nl - at);
+        at = nl + 1;
+        const size_t t1 = line.find('\t'), t2 = t1 == std::string_view::npos ? t1 : line.find('\t', t1 + 1), t3 = t2 == std::string_view::npos ? t2 : line.find('\t', t2 + 1);
+        if (t3 == std::string_view::npos) continue;
+        PlotSeries s;
+        s.axes = std::atoi(std::string(line.substr(0, t1)).c_str());
+        s.name = std::string(line.substr(t1 + 1, t2 - t1 - 1));
+        s.x = numbers(line.substr(t2 + 1, t3 - t2 - 1));
+        s.y = numbers(line.substr(t3 + 1));
+        if (s.x.size() == s.y.size() && !s.x.empty()) out.push_back(std::move(s));
+    }
+    return out;
+}
+
+// A point of the data where it is drawn in the picture.
+template <class Axes>
+void picture_of(const Axes& a, double x, double y, double* ix, double* iy) {
+    const double sx0 = scaled(a.lim[0], a.log_x), sx1 = scaled(a.lim[1], a.log_x), sy0 = scaled(a.lim[2], a.log_y), sy1 = scaled(a.lim[3], a.log_y);
+    *ix = a.box[0] + (scaled(x, a.log_x) - sx0) / (sx1 - sx0 == 0 ? 1e-300 : sx1 - sx0) * (a.box[2] - a.box[0]);
+    *iy = a.box[3] - (scaled(y, a.log_y) - sy0) / (sy1 - sy0 == 0 ? 1e-300 : sy1 - sy0) * (a.box[3] - a.box[1]);
+}
+
+std::string number(double v) {
+    char b[40];
+    std::snprintf(b, sizeof b, "%.6g", v);
+    return b;
+}
+std::string number_full(double v) {
+    char b[40];
+    std::snprintf(b, sizeof b, "%.17g", v);
+    return b;
+}
+
+}  // namespace
+
+const std::vector<PlotSeries>& App::plots_series(size_t fig) {
+    Plots::Fig& f = plots_->figs[fig];
+    if (f.series_of != f.version) {
+        f.series = read_series(plots_->dir + "/" + f.name + ".data");
+        f.series_of = f.version;
+    }
+    return f.series;
+}
+
 bool App::plots_mouse_down(Pane& pane, const SDL_MouseButtonEvent& b, float px, float py) {
     if (!plots_ || !pane.doc || pane.doc->id != plots_->tab || !pane.doc->image || b.button != SDL_BUTTON_LEFT) return false;
     Plots& p = *plots_;
     if (p.figs.empty()) return false;
     Plots::Fig& f = p.figs[p.at];
     double ix = 0, iy = 0;
-    if (!f.live || !ImageTabs::picture_at(*pane.doc->image, px, py, &ix, &iy)) return false;
+    if (f.axes.empty() || !ImageTabs::picture_at(*pane.doc->image, px, py, &ix, &iy)) return false;
     const int i = axes_at(f.axes, ix, iy);
     if (i < 0) return false;
-    if (!alive(f.pid)) {  // (its process has ended: a picture from now)
-        f.live = false;
-        return false;
-    }
-    if (b.clicks == 2) {
+    if (f.live && !alive(f.pid)) f.live = false;  // (its process has ended: a picture from now, its data still)
+    if (b.clicks == 2 && f.live) {
         plots_ask(p.dir, f.name, "home");
         matlab_figure_asked(f.pid);
         p.drag.on = false;
         return true;
     }
+    p.drag = {};
     p.drag.on = true;
     p.drag.axes = static_cast<size_t>(i);
     std::copy(std::begin(f.axes[static_cast<size_t>(i)].lim), std::end(f.axes[static_cast<size_t>(i)].lim), p.drag.lim);
-    p.drag.ix = ix, p.drag.iy = iy;
+    p.drag.ix = p.drag.at_x = ix, p.drag.iy = p.drag.at_y = iy;
+    p.drag.brush = (SDL_GetModState() & SDL_KMOD_SHIFT) != 0;
+    if (double jx = 0, jy = 0; ImageTabs::picture_at(*pane.doc->image, px + 10, py, &jx, &jy) && std::abs(jx - ix) > 1e-6) p.drag.scale = std::abs(jx - ix) / 10;
+    p.drag.pans = f.live;
     return true;
 }
 
@@ -1111,9 +1222,19 @@ bool App::plots_mouse_motion(float px, float py, bool held) {
     if (!d || !d->image) return false;
     Plots::Fig& f = p.figs[p.at];
     double ix = 0, iy = 0;
-    if (!f.live || !ImageTabs::picture_at(*d->image, px, py, &ix, &iy)) return false;
+    if (f.axes.empty() || !ImageTabs::picture_at(*d->image, px, py, &ix, &iy)) return false;
     if (p.drag.on && held && p.drag.axes < f.axes.size()) {
+        p.drag.at_x = ix, p.drag.at_y = iy;
+        if (!p.drag.moved && std::hypot(ix - p.drag.ix, iy - p.drag.iy) < 3 * p.drag.scale) return true;  // (a click yet)
+        p.drag.moved = true;
         Plots::Axes& a = f.axes[p.drag.axes];
+        if (p.drag.brush) {  // (the points in the rectangle, counted as it is drawn out)
+            const size_t n = plots_brushed(nullptr, nullptr);
+            const std::string where = "brushing " + std::to_string(n) + (n == 1 ? " point" : " points");
+            if (where != p.where) p.where = where, plots_show(false);
+            return true;
+        }
+        if (!p.drag.pans) return true;
         const double* l = p.drag.lim;
         const double wx = scaled(l[1], a.log_x) - scaled(l[0], a.log_x), wy = scaled(l[3], a.log_y) - scaled(l[2], a.log_y);
         const double dx = (ix - p.drag.ix) / std::max(1e-9, a.box[2] - a.box[0]) * wx, dy = (iy - p.drag.iy) / std::max(1e-9, a.box[3] - a.box[1]) * wy;
@@ -1124,6 +1245,7 @@ bool App::plots_mouse_motion(float px, float py, bool held) {
         matlab_figure_asked(f.pid);
         return true;
     }
+    if (!f.live) return false;
     // (Not held: the data under the mouse, on the picture's bottom row.)
     const int i = axes_at(f.axes, ix, iy);
     std::string where;
@@ -1140,9 +1262,74 @@ bool App::plots_mouse_motion(float px, float py, bool held) {
     return false;
 }
 
+// The points of the drag's axes in its rectangle: how many, and (where
+// asked) their x and y.
+size_t App::plots_brushed(std::vector<double>* xs, std::vector<double>* ys) {
+    Plots& p = *plots_;
+    const Plots::Fig& f = p.figs[p.at];
+    if (p.drag.axes >= f.axes.size()) return 0;
+    const Plots::Axes& a = f.axes[p.drag.axes];
+    const double x0 = std::min(p.drag.ix, p.drag.at_x), x1 = std::max(p.drag.ix, p.drag.at_x), y0 = std::min(p.drag.iy, p.drag.at_y), y1 = std::max(p.drag.iy, p.drag.at_y);
+    size_t n = 0;
+    for (const PlotSeries& s : plots_series(p.at)) {
+        if (s.axes != a.index) continue;
+        for (size_t k = 0; k < s.x.size(); ++k) {
+            double ix = 0, iy = 0;
+            picture_of(a, s.x[k], s.y[k], &ix, &iy);
+            if (ix < x0 || ix > x1 || iy < y0 || iy > y1) continue;
+            ++n;
+            if (xs) xs->push_back(s.x[k]), ys->push_back(s.y[k]);
+        }
+    }
+    return n;
+}
+
 bool App::plots_mouse_up() {
     if (!plots_ || !plots_->drag.on) return false;
-    plots_->drag.on = false;
+    Plots& p = *plots_;
+    p.drag.on = false;
+    if (p.figs.empty() || p.drag.axes >= p.figs[p.at].axes.size()) return true;
+    const Plots::Fig& f = p.figs[p.at];
+    const Plots::Axes& a = f.axes[p.drag.axes];
+    if (!p.drag.moved) {  // a click: the nearest point drawn (within 12 pixels of the screen's), its data tip
+        const PlotSeries* best = nullptr;
+        size_t at = 0;
+        double d2 = 12.0 * p.drag.scale * 12.0 * p.drag.scale;
+        for (const PlotSeries& s : plots_series(p.at)) {
+            if (s.axes != a.index) continue;
+            for (size_t k = 0; k < s.x.size(); ++k) {
+                double ix = 0, iy = 0;
+                picture_of(a, s.x[k], s.y[k], &ix, &iy);
+                if (const double e = (ix - p.drag.ix) * (ix - p.drag.ix) + (iy - p.drag.iy) * (iy - p.drag.iy); e <= d2) d2 = e, best = &s, at = k;
+            }
+        }
+        p.tip = best ? best->name + ": x=" + number(best->x[at]) + ", y=" + number(best->y[at]) + " (point " + std::to_string(at + 1) + ")" : std::string();
+        if (best) notify(p.tip);
+        plots_show(false);
+        return true;
+    }
+    if (!p.drag.brush) return true;
+    // Brushed: into the workspace of the MATLAB that drew it (the command
+    // window's) as `brushed`, its rows the points, x then y; else copied, a
+    // line each.
+    std::vector<double> xs, ys;
+    const size_t n = plots_brushed(&xs, &ys);
+    p.where.clear();
+    plots_show(false);
+    if (!n) return notify("No points in the rectangle"), true;
+    const std::string said = std::to_string(n) + (n == 1 ? " point" : " points") + " brushed";
+    if (matlabui_ && f.pid > 0 && matlab_pid() == f.pid) {
+        std::string m = "brushed = [";
+        for (size_t k = 0; k < n; ++k) m += (k ? "; " : "") + number_full(xs[k]) + " " + number_full(ys[k]);
+        matlab_command(m + "];", false);
+        notify(said + ": in MATLAB's workspace as brushed (x and y a row each)");
+    } else {
+        std::string text;
+        for (size_t k = 0; k < n; ++k) text += number_full(xs[k]) + "\t" + number_full(ys[k]) + "\n";
+        SDL_SetClipboardText(text.c_str());
+        term_drop_text_ = true;
+        notify(said + ": copied, x and y a line each");
+    }
     return true;
 }
 

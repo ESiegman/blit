@@ -214,7 +214,7 @@ void App::matlab_console_said(const std::string& text, u8 style, const std::stri
 
 // A line run in MATLAB, shown after the prompt (unless not `shown`: blit's
 // own, a viewer's code is shown); at K>> a debugger's command as it is.
-void App::matlab_command(const std::string& line, bool shown) {
+void App::matlab_command(const std::string& line, bool shown, std::function<void(int status)> ended) {
     MatlabUi& u = matlab_ui();
     const std::string code = trimmed_line(line);
     if (shown) {
@@ -233,7 +233,7 @@ void App::matlab_command(const std::string& line, bool shown) {
         u.lines.push_back({"MATLAB ended (the next command starts another)", 4, {}});
         return matlab_console_fill(true);
     }
-    auto each = [this](const MatlabSaid& e) {
+    auto each = [this, ended = std::move(ended)](const MatlabSaid& e) {
         MatlabUi& m = matlab_ui();
         switch (e.kind) {
             case MatlabSaid::kText: matlab_console_said(e.text, 0); break;
@@ -247,6 +247,7 @@ void App::matlab_command(const std::string& line, bool shown) {
             case MatlabSaid::kEnd:
                 if (e.status == 130) matlab_console_said("Interrupted", 2);
                 m.vars_due = true;
+                if (ended) ended(e.status);
                 break;
             default: break;
         }

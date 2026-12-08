@@ -7926,6 +7926,20 @@ void git_test(int seeds) {
             check(lc.size() == 2 && lc[0].first == "/r/src/a.c" && lc[0].second.hit == std::vector<u32>{1} && lc[0].second.missed == std::vector<u32>{2, 3} &&
                       lc[1].first == "/w/b.c" && lc[1].second.hit == std::vector<u32>{5} && lc[1].second.missed.empty(),
                   "lcov: lines hit and missed, by file, a line twice added");
+            // (Cobertura's, as MATLAB R2026b writes it: its source ending in a
+            // slash; a class's methods' lines again, a line run if any says so.)
+            const std::string cob =
+                "<?xml version=\"1.0\"?>\n<coverage line-rate=\"0.5\">\n  <sources>\n    <source>/private/tmp/c/</source>\n  </sources>\n  <packages><package><classes>\n"
+                "    <class filename=\"solve.m\" name=\"solve\"><methods><method name=\"solve\"><lines><line hits=\"0\" number=\"2\"/></lines></method></methods>\n"
+                "      <lines><line hits=\"1\" number=\"2\"/><line hits=\"0\" number=\"5\"/></lines></class>\n"
+                "    <class filename=\"tests/t.m\" name=\"t\"><methods/><lines><line branch=\"false\" hits=\"3\" number=\"1\"/></lines></class>\n"
+                "  </classes></package></packages>\n</coverage>\n";
+            const auto cb = parse_cobertura(cob, "/r");
+            check(cb.size() == 2 && cb[0].first == "/private/tmp/c/solve.m" && cb[0].second.hit == std::vector<u32>{2} && cb[0].second.missed == std::vector<u32>{5} &&
+                      cb[1].first == "/private/tmp/c/tests/t.m" && cb[1].second.hit == std::vector<u32>{1},
+                  "Cobertura: each class's file from the source, its lines");
+            std::string kind;
+            check(parse_coverage_file(cob, "/r", &kind).size() == 2 && kind == "Cobertura", "Cobertura: known as such");
         }
         check(is_archive_name("x.TAR.GZ") && is_archive_name("p.pack") && is_archive_name("w.whl") && !is_archive_name("x.gz") && !is_archive_name("tar"), "archives: by name");
     }

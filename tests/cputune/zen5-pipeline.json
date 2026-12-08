@@ -1,0 +1,18 @@
+{"counter-value" : "2417739853.000000", "unit" : "", "event" : "de_src_op_disp.all", "event-runtime" : 320263170, "pcnt-running" : 50.00, "metric-value" : "0.005730", "metric-unit" : "%ops  bad_speculation"}
+{"counter-value" : "3617140379.000000", "unit" : "", "event" : "ls_not_halted_cyc", "event-runtime" : 320263170, "pcnt-running" : 50.00}
+{"counter-value" : "2416081799.000000", "unit" : "", "event" : "ex_ret_ops", "event-runtime" : 320263170, "pcnt-running" : 50.00, "metric-value" : "8.349420", "metric-unit" : "%slots  retiring"}
+{"counter-value" : "16793.000000", "unit" : "", "event" : "de_no_dispatch_per_slot.smt_contention", "event-runtime" : 320059529, "pcnt-running" : 50.00, "metric-value" : "0.000058", "metric-unit" : "%slots  smt_contention"}
+{"counter-value" : "3600847949.000000", "unit" : "", "event" : "ls_not_halted_cyc", "event-runtime" : 320059529, "pcnt-running" : 50.00}
+{"counter-value" : "36529110.000000", "unit" : "", "event" : "de_no_dispatch_per_slot.no_ops_from_frontend", "event-runtime" : 319755937, "pcnt-running" : 49.00, "metric-value" : "0.126880", "metric-unit" : "%slots  frontend_bound"}
+{"counter-value" : "3598793738.000000", "unit" : "", "event" : "ls_not_halted_cyc", "event-runtime" : 319755937, "pcnt-running" : 49.00}
+{"counter-value" : "26472585121.000000", "unit" : "", "event" : "de_no_dispatch_per_slot.backend_stalls", "event-runtime" : 319959578, "pcnt-running" : 49.00, "metric-value" : "91.534687", "metric-unit" : "%slots  backend_bound"}
+{"counter-value" : "3615102934.000000", "unit" : "", "event" : "ls_not_halted_cyc", "event-runtime" : 319959578, "pcnt-running" : 49.00}
+{"counter-value" : "38418.000000", "unit" : "", "event" : "ex_ret_brn_misp", "event-runtime" : 160655424, "pcnt-running" : 24.00, "metric-value" : "0.007416", "metric-unit" : "%ops  bad_speculation_from_mispredicts"}
+{"metric-value" : "0.000341", "metric-unit" : "%ops  bad_speculation_from_pipeline_restarts"}
+{"counter-value" : "1764.000000", "unit" : "", "event" : "bp_redirects.resync", "event-runtime" : 160655424, "pcnt-running" : 24.00}
+{"counter-value" : "2108185140.000000", "unit" : "", "event" : "ex_no_retire.load_not_complete", "event-runtime" : 161008453, "pcnt-running" : 25.00, "metric-value" : "33.234153", "metric-unit" : "%slots  backend_bound_by_cpu"}
+{"metric-value" : "58.278579", "metric-unit" : "%slots  backend_bound_by_memory"}
+{"counter-value" : "1269059.000000", "unit" : "", "event" : "ex_ret_ucode_ops", "event-runtime" : 160852256, "pcnt-running" : 25.00, "metric-value" : "8.336095", "metric-unit" : "%slots  retiring_from_fastpath"}
+{"metric-value" : "0.004411", "metric-unit" : "%slots  retiring_from_microcode"}
+{"counter-value" : "38891864.000000", "unit" : "", "event" : "de_no_dispatch_per_slot.no_ops_from_frontend", "event-runtime" : 160205985, "pcnt-running" : 24.00, "metric-value" : "0.024755", "metric-unit" : "%slots  frontend_bound_by_bandwidth"}
+{"counter-value" : "3968973.000000", "unit" : "", "event" : "cpu/de_no_dispatch_per_slot.no_ops_from_frontend,cmask=0x8/", "event-runtime" : 160205985, "pcnt-running" : 24.00, "metric-value" : "0.110085", "metric-unit" : "%slots  frontend_bound_by_latency"}

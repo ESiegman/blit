@@ -57,10 +57,11 @@ struct TestRunner {
     std::vector<std::string> detect;
     std::string contains;
     std::string list, run, some, junit;
+    std::string cover;  // (with coverage: what {coverage} in run and some becomes, {cobertura} in it the Cobertura report's path)
 };
 const std::vector<TestRunner>& builtin_test_runners();
 std::vector<std::string> parse_test_list(std::string_view text);
-std::string test_runner_command(const TestRunner& r, const std::vector<std::string>& ids, const std::string& junit, const std::string& python);
+std::string test_runner_command(const TestRunner& r, const std::vector<std::string>& ids, const std::string& junit, const std::string& python, const std::string& cobertura = {});
 
 // What `ctest --show-only=json-v1` printed: its tests, in `dir`.
 std::vector<TestCase> parse_ctest_json(std::string_view text, const std::string& dir);
@@ -131,6 +132,10 @@ std::vector<std::pair<std::string, FileCoverage>> parse_lcov(std::string_view te
 // Apple's, writes no JSON): each file's "-:0:Source:" heading, then a line
 // each ("count:line:source"; "#####" none ran it, "-" no code).
 std::vector<std::pair<std::string, FileCoverage>> parse_gcov_text(std::string_view text, const std::string& dir);
+// Cobertura's XML (MATLAB's CoberturaFormat, coverage.py's xml, gcovr's
+// --cobertura, JaCoCo's and others' converters): each <class>'s filename
+// (from its first <source>, else `dir`) and its <line>s' hits.
+std::vector<std::pair<std::string, FileCoverage>> parse_cobertura(std::string_view text, const std::string& dir);
 // A coverage file of whichever of those kinds it is (kind: which, or empty: none).
 std::vector<std::pair<std::string, FileCoverage>> parse_coverage_file(std::string_view text, const std::string& dir, std::string* kind);
 

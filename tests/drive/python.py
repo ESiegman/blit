@@ -407,6 +407,7 @@ def test_a_live_figure(t):
         cx, cy = (x0 + x1) // 2, (y0 + y1) // 2
         at = re.search(r" ; at x=([-0-9.e]+) y=([-0-9.e]+)$", b.last("mouse:%d,%d;frame;plotsaxes" % (cx, cy)))
         t.check("the mouse over it: where, in the data (its middle, to a pixel or two)", bool(at) and abs(float(at.group(1)) - 5) < 0.3 and abs(float(at.group(2)) - 50) < 3, True)
+        t.check("a click by its line's end: its data tip (what matplotlib drew)", b.last("click:%d,%d;release;frame" % (x1 - 2, y0 + 2)), "blit: Line 1: x=10, y=100 (point 2)")
         lims = lambda got: [float(v) for v in re.search(r" x ([-0-9.e]+)\.\.([-0-9.e]+) y ([-0-9.e]+)\.\.([-0-9.e]+)", got).groups()]
 
         def after(script, was):
@@ -561,6 +562,47 @@ def test_debugpy_children_and_modules(t):
     got = re.sub(r"Subprocess \d+", "Subprocess PID", got)
     t.check("the child's own session, stopped in its code", got.split(" ;; ")[0],
             "sessions: *Subprocess PID stopped, pkg.main running; stopped (breakpoint); stack: <module>@2 <module>; vars: special variables= x=41")
+
+
+def test_console_variables(t):
+    # "Show the Python console's variables": the console's Python (its own
+    # prompt here) lists its names (a line of blit's typed into it), in a
+    # table as the notebook's Variables are; Enter on one: its value, as a
+    # table.
+    setup(t)
+    t.write("c/a.py", "x = 1\n")
+    C = t.path("c")
+    start = "workdir:%s;command:Open the Python console;termwait:>>>;text:n = 3;key:Return;termlast:>>>;text:rows = [[1, 2], [3, 4]];key:Return;termlast:>>>;" % C
+    out = t.once(start + "command:Show the Python console's variables;cppwait;tablewait;frame;tabledump;tabsdump", C + "/a.py", size="1400x800")
+    dumped = [l for l in out if l.startswith("Variables: Python console")]
+    t.check("its names: what each is, its length, its value", dumped[-1] if dumped else out[-4:], "Variables: Python console (2) 2 rows 4 cols ',' | cursor 1,1 | cols nameT typeT shape# valueT | rows 1:n,int,,3 2:rows,list,2,[[1, 2], [3, 4]]")
+    t.check("its tab", any("Variables: Python console (2)" in l for l in out), True)
+    out = t.once(start + "command:Show the Python console's variables;cppwait;tablewait;frame;key:Down;key:Return;cppwait;tablewait;frame;tabledump;tabsdump", C + "/a.py", size="1400x800")
+    dumped = [re.sub(r"blit-console-value-[0-9]+-[0-9]+", "blit-console-value", l) for l in out if l.startswith("blit-console-value")]
+    t.check("Enter on rows: its value as a table", dumped[-1] if dumped else out[-4:], "blit-console-value.csv 2 rows 3 cols ',' | cursor 1,1 | cols column 1# 0# 1# | rows 1:0,1,2 2:1,3,4")
+
+
+def test_debugpy_value_as_a_table(t):
+    # "Show the value at the cursor" with the program paused under debugpy:
+    # the value written as CSV by the program, in the frame shown, and
+    # opened in the table view (a list of records, an array of two
+    # dimensions); t on a variable in the Debug tab does the same; one that
+    # is no table, said. (Where python3 has debugpy and numpy.)
+    setup(t)
+    if not has_debugpy() or subprocess.run(["python3", "-c", "import numpy"], capture_output=True).returncode != 0:
+        t.skip("no debugpy or numpy for python3")
+    t.write("v/vals.py", "import numpy as np\nrows = [{'a': 1, 'b': 2.5}, {'a': 3, 'c': 'x'}]\narr = np.arange(6).reshape(2, 3)\nword = 'hi'\ndone = 1\n")
+    V = t.path("v")
+    start = "workdir:%s;break:5;debug:program=%s/vals.py;key:F5;debugwait:stopped;" % (V, V)
+    out = t.once(start + "vim:2G0;command:Show the value at the cursor;debugwait:answers;tablewait;frame;tabledump;tabsdump", V + "/vals.py", size="1400x800")
+    dumped = [re.sub(r"blit-value-[0-9]+-[0-9]+", "blit-value", l) for l in out if l.startswith("blit-value-")]
+    t.check("a list of records: a column each key, its cells", dumped[-1] if dumped else out[-3:], "blit-value.csv 2 rows 4 cols ',' | cursor 1,1 | cols column 1# a# b. cT | rows 1:0,1,2.5, 2:1,3,,x")
+    t.check("its tab, named by the expression", any("Value: rows" in l for l in out), True)
+    out = t.once(start + "vim:3G0;command:Show the value at the cursor;debugwait:answers;tablewait;frame;tabledump", V + "/vals.py", size="1400x800")
+    dumped = [re.sub(r"blit-value-[0-9]+-[0-9]+", "blit-value", l) for l in out if l.startswith("blit-value-")]
+    t.check("an array: a column each of its columns", dumped[-1] if dumped else out[-3:], "blit-value.csv 2 rows 4 cols ',' | cursor 1,1 | cols column 1# 0# 1# 2# | rows 1:0,0,1,2 2:1,3,4,5")
+    out = t.once(start + "vim:4G0;command:Show the value at the cursor;messagewait:is not a table", V + "/vals.py", size="1400x800")
+    t.check("a string: no table, said", any("word: TypeError: a builtins.str is not a table" in l for l in out), True)
 
 
 # A stand-in for a figure drawn at the size asked for: a PNG of w x h
