@@ -464,6 +464,8 @@ std::vector<Leaf> leader_tree() {
     group("dR", "rr");
     cmd("dRr", "record", "Record the program with rr");
     cmd("dRp", "replay\xE2\x80\xA6", "Replay an rr recording\xE2\x80\xA6");
+    cmd("dRq", "record firmware (QEMU)", "Record the firmware under QEMU");
+    cmd("dRQ", "replay QEMU recording\xE2\x80\xA6", "Replay a QEMU recording\xE2\x80\xA6");
     cmd("dRn", "step back", "Step back (rr)");
     cmd("dRi", "step back into", "Step back into (rr)");
     cmd("dRo", "step back out", "Step back out of the function (rr)");

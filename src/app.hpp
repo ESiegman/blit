@@ -2857,7 +2857,10 @@ private:
     std::string variants_active(const std::string& path);
     void prov_ended(const std::string& dir, const std::string& cmd, const std::string& name, int status, i64 started);
     void prov_where();
-    std::string bench_variants_;  // (a task's run's benchmark results being kept: its scripts' variants)
+    std::string bench_variants_;
+    // Firmware under QEMU recorded, and replayed stepping back (appqemu.cpp).
+    void qemu_record();
+    void qemu_replay_pick();  // (a task's run's benchmark results being kept: its scripts' variants)
     u64 nb_spent_ns_ = 0;  // (for the tests: the main thread's time taking in what kernels said)
     // The terminals' split along the bottom, the one the build's output
     // uses too: Ctrl+` shows it with the keyboard on its terminal, and

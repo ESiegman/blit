@@ -7554,6 +7554,23 @@ or Renode's platform (a `.repl`), else the chip; `script`, Renode's
 configuration's own `debug.arguments` and `debug.after`, where it has
 them, are laid over the preset's and run after its commands.
 
+**Time travel under QEMU.** *Record the firmware under QEMU* (`\dRq`)
+runs the run configuration's board (its debug preset `qemu`) in QEMU's
+record mode in a terminal tab: the guest runs deterministically
+(`-icount shift=auto,rr=record`), its inputs logged to a file and its
+first state kept as a snapshot in a small qcow2 of its own, until the
+run is stopped (*Stop the build*) once the bug has happened. The ELF it
+ran is kept beside the log, in blit's cache (`qemu-rr/`), so a rebuild
+does not spoil the recording. *Replay a QEMU recording…* (`\dRQ`, the
+newest, or chosen where there are several) debugs it again with QEMU in
+replay mode: the run goes as it went, and Step back, Step back into,
+Step back out and Continue backwards work as for rr, QEMU going back to
+the snapshot and replaying forward to the step before. A HardFault
+caught in a recording can be stepped back to the store that caused it.
+QEMU models few of an STM32's peripherals, so this suits logic more
+than drivers; ESP32 and RP2040 are not in upstream QEMU. It needs
+`qemu-img` beside QEMU.
+
 **Chained sessions.** A run configuration's `debug.chain` names other
 run configurations, in order, whose sessions start after its own: a
 second core, the network core of an nRF53, a bootloader and its

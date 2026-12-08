@@ -143,6 +143,33 @@ def test_qemu(t):
         end_qemus(t)
 
 
+def test_qemu_record_and_replay(t):
+    # Time travel under QEMU: "Record the firmware under QEMU" runs cm.elf
+    # in QEMU's record mode (-icount rr=record) until the run is stopped;
+    # "Replay a QEMU recording" debugs it again in replay mode, to main; the
+    # breakpoint in square twice, then Continue backwards: back to the
+    # first, x as it was; Step back too. QEMU ended with each.
+    setup(t)
+    if not shutil.which("qemu-img"):
+        t.skip("no qemu-img (QEMU's disk tool, which makes the recording's snapshot)")
+    try:
+        board(t, '{ "chip": "mps2-an385", "debug": { "preset": "qemu", %s } }' % gdb(t))
+        run(t, "command:Record the firmware under QEMU;wait:2000;command:Stop the build;buildwait")
+        recs = glob.glob(t.path("cache") + "/qemu-rr/fw-*/rec.bin")
+        t.check("a recording made", [os.path.getsize(r) > 0 for r in recs], [True])
+        t.check("QEMU ended with the recording", left(t), "nothing left")
+        got = run(t, "command:Replay a QEMU recording\u2026;debugwait:stopped;debugdump;break:12;key:F5;debugwait:stopped;debugdump;key:F5;debugwait:stopped;debugdump;"
+                     "command:Continue backwards (rr);debugwait:stopped;debugdump;command:Step back (rr);debugwait:stopped;debugdump;key:shift+F5;debugwait:idle;debugdump")
+        t.check(
+            "replayed: to main, square twice, back to the first, a step back",
+            got + " ;; " + left(t),
+            "stopped (breakpoint); stack: main@17; vars: ;; stopped (breakpoint); stack: square@12 main@19; vars: x=1 y=0 ;; stopped (breakpoint); stack: square@12 main@19; vars: x=2 y=1 ;; "
+            "stopped (breakpoint); stack: square@12 main@19; vars: x=1 y=0 ;; stopped (step); stack: main@19; vars: i=1 ;; idle ;; nothing left",
+        )
+    finally:
+        end_qemus(t)
+
+
 def test_live_watch(t):
     # Live watch: an expression added before the session; F5 starts QEMU with
     # its QMP on a port of its own; at main its address, size and type are

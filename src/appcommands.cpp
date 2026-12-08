@@ -804,6 +804,8 @@ void App::commands_create() {
     own("Debug a core file\xE2\x80\xA6", {}, [this] { debug_core_pick(); });
     own("Record the program with rr", {}, [this] { debug_rr_record(); });
     own("Replay an rr recording\xE2\x80\xA6", {}, [this] { debug_rr_pick(); });
+    own("Record the firmware under QEMU", {}, [this] { qemu_record(); });
+    own("Replay a QEMU recording\xE2\x80\xA6", {}, [this] { qemu_replay_pick(); });
     // (The forward keys with Shift, or Ctrl and Shift where Shift is taken already.)
     own("Step back (rr)", {key(SDLK_F10, kS)}, [this] { debug_reverse("next"); });
     own("Step back into (rr)", {key(SDLK_F7, kS)}, [this] { debug_reverse("step"); });

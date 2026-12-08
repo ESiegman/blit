@@ -23,7 +23,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       python3 python3-venv python3-pip python3-pytest python3-coverage python3-numpy python3-h5py python3-openpyxl \
       python3-tqdm python3-matplotlib python3-debugpy \
       gdb gdb-multiarch gcc-arm-none-eabi libnewlib-arm-none-eabi binutils-arm-none-eabi \
-      gcc-riscv64-unknown-elf qemu-system-arm qemu-system-misc \
+      gcc-riscv64-unknown-elf qemu-system-arm qemu-system-misc qemu-utils \
       iverilog verilator yosys tcl \
       clang lld llvm lldb libclang-rt-dev zsh poppler-utils \
     && rm -rf /var/lib/apt/lists/* \
