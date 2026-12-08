@@ -414,7 +414,7 @@ openocd -f interface/stlink.cfg -c 'adapter serial 004D00283133510F37363734' -f 
     t.check(
         "(not plugged in: its serial number)",
         last(flash(t, "openocd", F + ";" + END, env=plugged)),
-        "openocd -f interface/stlink.cfg -c 'adapter serial 6068C3BF286068C3BF286068C3BF28' -f target/stm32h7x.cfg -c 'program build/fw.elf verify reset exit'",
+        "openocd -f interface/stlink.cfg -c 'adapter serial 6068FF286068FF286068FF28' -f target/stm32h7x.cfg -c 'program build/fw.elf verify reset exit'",
     )
 
 
@@ -975,10 +975,10 @@ def test_only_the_sectors_that_changed(t):
     elf = P + "/build/fw.elf"
     swap = "lua:os.rename('%s.next', '%s')" % (elf, elf)  # (the build that changed it, between two flashes)
     cases = (
-        ("openocd", "openocd", "openocd -f interface/stlink.cfg -c 'adapter serial 6068C3BF286068C3BF286068C3BF28' -f target/stm32h7x.cfg -c 'program .blit/flash/sectors-08020000.bin 0x08020000 verify reset exit'"),
+        ("openocd", "openocd", "openocd -f interface/stlink.cfg -c 'adapter serial 6068FF286068FF286068FF28' -f target/stm32h7x.cfg -c 'program .blit/flash/sectors-08020000.bin 0x08020000 verify reset exit'"),
         ("probe-rs", "probe-rs", "probe-rs download --chip STM32H743XIHx --probe 0483:3748:6068C3BF286068C3BF286068C3BF28 --non-interactive --binary-format bin --base-address 0x08020000 --verify --reset .blit/flash/sectors-08020000.bin"),
-        ("pyocd", "pyocd", "pyocd load -W -t stm32h743xihx -u 6068C3BF286068C3BF286068C3BF28 --format bin .blit/flash/sectors-08020000.bin@0x08020000"),
-        ("stm32cubeprogrammer", "stm32cube", "STM32_Programmer_CLI -c port=SWD sn=6068C3BF286068C3BF286068C3BF28 -w .blit/flash/sectors-08020000.bin 0x08020000 -v -rst"),
+        ("pyocd", "pyocd", "pyocd load -W -t stm32h743xihx -u 6068FF286068FF286068FF28 --format bin .blit/flash/sectors-08020000.bin@0x08020000"),
+        ("stm32cubeprogrammer", "stm32cube", "STM32_Programmer_CLI -c port=SWD sn=6068FF286068FF286068FF28 -w .blit/flash/sectors-08020000.bin 0x08020000 -v -rst"),
     )
     for tool, sample, want in cases:
         board(t, "{%s}" % V2.replace('"flash": "openocd"', '"flash": "%s"' % tool))
@@ -999,18 +999,18 @@ def test_only_the_sectors_that_changed(t):
     t.check(
         "two sectors apart: a program for each, the last resetting",
         re.sub(r"^.* · ", "", got.split("\n")[0]) + "\n" + last(got),
-        "2 of 3 sectors written, 1 unchanged\nopenocd -f interface/stlink.cfg -c 'adapter serial 6068C3BF286068C3BF286068C3BF28' -f target/stm32h7x.cfg -c 'program .blit/flash/sectors-08000000.bin 0x08000000 verify' -c 'program .blit/flash/sectors-08100000.bin 0x08100000 verify reset exit'",
+        "2 of 3 sectors written, 1 unchanged\nopenocd -f interface/stlink.cfg -c 'adapter serial 6068FF286068FF286068FF28' -f target/stm32h7x.cfg -c 'program .blit/flash/sectors-08000000.bin 0x08000000 verify' -c 'program .blit/flash/sectors-08100000.bin 0x08100000 verify reset exit'",
     )
     # Flash anyway: the whole image; and flash.sectors false: always whole.
     h7elf(elf, "A", "B", "C")
     h7elf(elf + ".next", "a", "B", "c")
     got = flash(t, "openocd", "%s;go:a;go:b;buildwait;%s;command:Flash anyway;flashwait;go:a;go:b;buildwait;progressdump" % (F, swap))
-    t.check("Flash anyway: the whole image", last(got), "openocd -f interface/stlink.cfg -c 'adapter serial 6068C3BF286068C3BF286068C3BF28' -f target/stm32h7x.cfg -c 'program build/fw.elf verify reset exit'")
+    t.check("Flash anyway: the whole image", last(got), "openocd -f interface/stlink.cfg -c 'adapter serial 6068FF286068FF286068FF28' -f target/stm32h7x.cfg -c 'program build/fw.elf verify reset exit'")
     board(t, '{%s, "flash": {"tool": "openocd", "sectors": false}}' % V2.replace(', "flash": "openocd"', ""))
     h7elf(elf, "A", "B", "C")
     h7elf(elf + ".next", "a", "B", "c")
     got = flash(t, "openocd", "%s;go:a;go:b;buildwait;%s;%s;go:a;go:b;buildwait;progressdump" % (F, swap, F))
-    t.check("flash.sectors false: the whole image", last(got), "openocd -f interface/stlink.cfg -c 'adapter serial 6068C3BF286068C3BF286068C3BF28' -f target/stm32h7x.cfg -c 'program build/fw.elf verify reset exit'")
+    t.check("flash.sectors false: the whole image", last(got), "openocd -f interface/stlink.cfg -c 'adapter serial 6068FF286068FF286068FF28' -f target/stm32h7x.cfg -c 'program build/fw.elf verify reset exit'")
 
 
 def test_failed_or_stopped_not_remembered(t):
@@ -1251,10 +1251,10 @@ def test_connecting_under_reset(t):
     got = flash(t, "openocd-connect-fail", F + ";buildwait")
     t.check("the failure: connecting under reset offered", grep(got, "^blit: .*under reset"), "blit: The probe could not connect to the chip: \"Flash the board, connecting under reset\" (\\hU) holds it in reset while connecting; a locked chip: Board actions…")
     cases = (
-        ("openocd", "openocd", "openocd -f interface/stlink.cfg -c 'adapter serial 6068C3BF286068C3BF286068C3BF28' -f target/stm32h7x.cfg -c 'reset_config srst_only srst_nogate connect_assert_srst' -c 'program build/fw.elf verify reset exit'"),
+        ("openocd", "openocd", "openocd -f interface/stlink.cfg -c 'adapter serial 6068FF286068FF286068FF28' -f target/stm32h7x.cfg -c 'reset_config srst_only srst_nogate connect_assert_srst' -c 'program build/fw.elf verify reset exit'"),
         ("probe-rs", "probe-rs", "probe-rs download --chip STM32H743XIHx --probe 0483:3748:6068C3BF286068C3BF286068C3BF28 --non-interactive --connect-under-reset --verify --reset build/fw.elf"),
-        ("pyocd", "pyocd", "pyocd load -W --connect under-reset -t stm32h743xihx -u 6068C3BF286068C3BF286068C3BF28 build/fw.elf"),
-        ("stm32cubeprogrammer", "stm32cube", "STM32_Programmer_CLI -c port=SWD mode=UR sn=6068C3BF286068C3BF286068C3BF28 -w build/fw.elf -v -rst"),
+        ("pyocd", "pyocd", "pyocd load -W --connect under-reset -t stm32h743xihx -u 6068FF286068FF286068FF28 build/fw.elf"),
+        ("stm32cubeprogrammer", "stm32cube", "STM32_Programmer_CLI -c port=SWD mode=UR sn=6068FF286068FF286068FF28 -w build/fw.elf -v -rst"),
     )
     for tool, sample, want in cases:
         board(t, "{%s}" % V2.replace('"flash": "openocd"', '"flash": "%s"' % tool))
@@ -1262,6 +1262,6 @@ def test_connecting_under_reset(t):
     # (Once: the next flash is as ever.)
     board(t, "{%s}" % V2)
     got = flash(t, "openocd", "command:Flash the board, connecting under reset;flashwait;go:a;go:b;buildwait;command:Flash anyway;flashwait;" + END)
-    t.check("only that flash", last(got), "openocd -f interface/stlink.cfg -c 'adapter serial 6068C3BF286068C3BF286068C3BF28' -f target/stm32h7x.cfg -c 'program build/fw.elf verify reset exit'")
+    t.check("only that flash", last(got), "openocd -f interface/stlink.cfg -c 'adapter serial 6068FF286068FF286068FF28' -f target/stm32h7x.cfg -c 'program build/fw.elf verify reset exit'")
     board(t, "{%s}" % V2.replace('"flash": "openocd"', '"flash": {"tool": "openocd", "under_reset": true}'))
     t.check("flash.under_reset: every flash", last(flash(t, "openocd", F + ";" + END)), cases[0][2])

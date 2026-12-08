@@ -131,6 +131,16 @@ std::string openocd_target(const Board& b);
 // OpenOCD's words choosing the board's probe: `adapter usb location` where
 // that is known (probe_locate), else `adapter serial`; "" with neither.
 std::string openocd_adapter(const Board& b);
+// The probe's serial number as OpenOCD, pyOCD and STM32CubeProgrammer take
+// it. An ST-LINK V2's is 12 bytes of binary that the system reads as text
+// (each byte a character, U+0000-U+00FF), and probe-rs, as blit's picker,
+// writes that text's UTF-8 in hex ("6068C3BF28...": 0xFF as C3 BF); those
+// three write the bytes themselves in hex ("6068FF28..."), and take no
+// other (OpenOCD 0.12.0 and pyOCD 0.46.1 on the owner's clone, 2026-12-08:
+// "No device matches the serial string", "No connected debug probe
+// matches unique ID"). Any other probe's, as it is.
+std::string probe_serial_bytes(const Board& b);
+std::string stlink_serial_bytes(const std::string& serial);
 // Whether a board's chip is an ESP32 (any: "ESP32-S3" is "esp32s3").
 bool esp_chip(std::string_view chip);
 

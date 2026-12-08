@@ -1,0 +1,3 @@
+{Error: File: @P@/p/bad.m Line: 1 Column: 8
+Unexpected '2' in parentheses. When creating a matrix, use square brackets [].
+} 

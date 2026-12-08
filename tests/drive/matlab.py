@@ -5,7 +5,8 @@ bar; the outline and folds where the grammar is installed (blit
 found on PATH (a stand-in MATLAB/R2099a/bin/matlab); the Build tab's
 MATLAB tasks; a run's errors and warnings as problems at the file and line
 they name, and its figures in the Plots tab (tests/fake-matlab.sh stands
-in for `matlab -batch`, as MATLAB would print and leave them); run.json's
+in for `matlab -batch`, replaying what MATLAB really printed and wrote:
+tests/matlab/real); run.json's
 "matlab" statement; a MAT-file's variables as a table (tests/matlab,
 made by its make.py), opened into with Enter and left with Backspace; a
 live script (.mlx) as its code, read only.
@@ -29,37 +30,18 @@ FIX = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 
 PNG = bytes.fromhex("89504e470d0a1a0a0000000d4948445200000001000000010806000000"
                     "1f15c4890000000d49444154789c63f8cfc0f01f0005000201e5274ade0000000049454e44ae426082")
 
-# What MATLAB (R2026b) prints of a run that warns, then fails in a
-# package's function called from a function called from the script: each
-# error between "{" and "}", each warning's line between "[" and "]", each
-# of those followed by a backspace (for MATLAB's own window, to colour
-# them); a caret under the code of each frame.
-FAILED = (
-    "[\bWarning: Solving slowly.]\b \n"
-    "[\b> In solve (line 2)]\b \n"
-    "[\bIn main (line 2)]\b \n"
-    "{\bError using pkg.helper (line 2)\n"
-    "Something went wrong in the helper.\n"
-    "\n"
-    "Error in solve (line 3)\n"
-    "  y = pkg.helper(x);\n"
-    "      ^^^^^^^^^^^^^\n"
-    "Error in main (line 2)\n"
-    "x = solve(2);\n"
-    "    ^^^^^^^^\n"
-    "}\b \n"
-)
+# What MATLAB really printed and wrote (tests/matlab/real, R2026b Update 1,
+# captured on the owner's Mac; its folder written @P@, the test's put there).
+REAL = os.path.join(FIX, "real")
 
-# A syntax error, as MATLAB prints it where the file's path is long: the
-# "Error: File:" line wrapped, the path and its line and column each on
-# their own (as it is from a test's folder).
-BAD = (
-    "{\bError: File:\n"
-    "%s\n"
-    "Line: 1 Column: 8\n"
-    "Unexpected '2' in parentheses. When creating a matrix, use square brackets [].\n"
-    "}\b \n"
-)
+
+def real(name, *swaps):
+    """A capture's bytes as text, each (FROM, TO) of swaps put in."""
+    with open(os.path.join(REAL, name), "rb") as f:
+        text = f.read().decode()
+    for a, b in swaps:
+        text = text.replace(a, b)
+    return text
 
 
 def setup(t):
@@ -79,16 +61,22 @@ def setup(t):
 
 def project(t):
     """A MATLAB project: a script calling a function calling a package's,
-    what MATLAB prints of its run (FAILED), a syntax error's script, and a
+    what MATLAB really printed of its run, syntax errors' scripts, and a
     script that draws a figure."""
     t.write("p/main.m", "% Solves it.\nx = solve(2);\n")
     t.write("p/solve.m", "function y = solve(x)\n  warning(\"solve:slow\", \"Solving slowly.\");\n  y = pkg.helper(x);\nend\n")
     t.write("p/+pkg/helper.m", "function y = helper(x)\n  error(\"Something went wrong in the helper.\");\nend\n")
-    t.write("p/main.out", FAILED)
+    # (A run that warns, then fails in a package's function called from a
+    # function called from the script; a syntax error whose place MATLAB
+    # wraps over three lines, as it does for a long path, and one on one line.)
+    t.write("p/main.out", real("main.out"))
     t.write("p/main.status", "1\n")
     t.write("p/bad.m", "x = (1 2)\n")
-    t.write("p/bad.out", BAD % t.path("p/bad.m"))
+    t.write("p/bad.out", real("bad-longpath.out", ("@P@/a-folder-with-a-rather-long-name-to-make-the-path-wrap/another-long-folder-name-here/bad.m", t.path("p/bad.m"))))
     t.write("p/bad.status", "1\n")
+    t.write("p/short.m", "x = (1 2)\n")
+    t.write("p/short.out", real("bad.out", ("@P@/p/bad.m", t.path("p/short.m"))))
+    t.write("p/short.status", "1\n")
     t.write("p/waves.m", "x = linspace(0, 2*pi);\nplot(x, sin(x));\n")
     with open(t.path("p/waves.png"), "wb") as f:
         f.write(PNG)
@@ -251,6 +239,9 @@ def test_problems(t):
     got = run(t, "workdir:%s;frame;buildsettle;buildrun:Run the file;buildwait;problemsdump" % P, P + "/bad.m")
     t.check("a syntax error (its place wrapped over lines): its line and column", got,
             "button: ▶ Run the file · 1 error | Run the file 1 · failed (exit 1) | file bad.m | >E 1:8 Unexpected '2' in parentheses. When creating a matrix, use square brackets [].")
+    got = run(t, "workdir:%s;frame;buildsettle;buildrun:Run the file;buildwait;problemsdump" % P, P + "/short.m")
+    t.check("a syntax error (its place on one line): its line and column", got,
+            "button: ▶ Run the file · 1 error | Run the file 1 · failed (exit 1) | file short.m | >E 1:8 Unexpected '2' in parentheses. When creating a matrix, use square brackets [].")
 
 
 def test_figures(t):
@@ -526,28 +517,6 @@ def test_debugged_by_matlab(t):
         "eval(blit_session('eval', 'run')); blit_session('done', 0);", "dbup", "dbstep", "dbcont", "dbcont", "exit"])
 
 
-# A failed verifyEqual as matlab.unittest's JUnit report has it: the
-# diagnostics' text, Actual and Expected values among them.
-JUNIT = """<?xml version="1.0" encoding="utf-8"?>
-<testsuites><testsuite name="testMain" tests="1" failures="1"><testcase classname="testMain" name="testMain" time="0.01">
-<failure message="Verification failed in testMain.">================================================================================
-Verification failed in testMain.
-    ---------------------
-    Framework Diagnostic:
-    ---------------------
-    verifyEqual failed.
-    --&gt; The numeric values are not equal using &quot;isequaln&quot;.
-    --&gt; Failure table:
-            Index    Actual    Expected    Error    RelativeError
-            _____    ______    ________    _____    _____________
-              2        5          3          2        0.666666666666667
-    Actual Value:
-         1     5     3
-    Expected Value:
-         1     3     3
-================================================================================
-</failure></testcase></testsuite></testsuites>
-"""
 
 
 def test_failure_values(t):
@@ -555,14 +524,30 @@ def test_failure_values(t):
     # Expected, and the differences matlab.unittest's failure table lists.
     setup(t)
     P = project(t)
-    t.write("p/tests/testMain.m", "% A test.\nverifyEqual([1 5 3], [1 3 3])\n")
-    t.write("p/tests/junit.xml", JUNIT)
+    # (matlab.unittest's JUnit report of a function test whose verifyEqual failed, as MATLAB wrote it.)
+    t.write("p/tests/testMain.m", "function tests = testMain\n  tests = functiontests(localfunctions);\nend\n\nfunction testValues(tc)\n  verifyEqual(tc, [1 5 3], [1 3 3])\nend\n")
+    t.write("p/tests/junit.xml", real("test-fail.junit.xml", ("@P@/p-fn", os.path.realpath(P))))
     got = run(t, "workdir:%s;frame;buildsettle;command:Run the tests;testdump;command:Show Tests;frame;key:Down;key:v;frame;dump" % P, P + "/main.m", n=2)
-    t.check("failed; v: its values, in a tab", (got.split(" ;; ")[0], "testMain.txt" in got), ("MATLAB in tests: xtestMain", True))
-    text = open(t.path("cache/matlab/failures/testMain.txt")).read() if os.path.exists(t.path("cache/matlab/failures/testMain.txt")) else ""
+    t.check("failed; v: its values, in a tab", (got.split(" ;; ")[0], "testMain.testValues.txt" in got), ("MATLAB in tests: xtestMain.testValues", True))
+    f = t.path("cache/matlab/failures/testMain.testValues.txt")
+    text = open(f).read() if os.path.exists(f) else ""
     t.check("the differences, then Actual and Expected", text.split("What matlab.unittest said")[0],
-            "testMain\n\nDifferences (1)\n  index   actual   expected   difference\n  2       5        3          2\n\n"
+            "testMain.testValues\n\nDifferences (1)\n  index   actual   expected   difference\n  2       5        3          2\n\n"
             "Actual\n     1     5     3\n\nExpected\n     1     3     3\n\n")
+
+
+def test_a_test_that_errored(t):
+    # A test that did not run to completion (a script test calling
+    # verifyEqual, which only a function test's tc has): matlab.unittest's
+    # JUnit report, as MATLAB wrote it, has it as an <error>, not a
+    # <failure>: failed all the same.
+    setup(t)
+    P = project(t)
+    t.write("p/tests/testMain.m", "% A test.\nverifyEqual([1 5 3], [1 3 3])\n")
+    t.write("p/tests/junit.xml", real("test-error.junit.xml"))
+    got = run(t, "workdir:%s;frame;buildsettle;command:Run the tests;testdump;command:Show Tests;frame;key:Down;key:v;frame;dump" % P, P + "/main.m", n=2)
+    t.check("errored: failed; v: what MATLAB said of it, in a tab (no values to compare)", got.split(" ;; ")[:2],
+            ["MATLAB in tests: xtestMain", "V(>[main.m Failure: testMain*] / [testMain*])0.70"])
 
 
 def test_profiled_by_matlab(t):
@@ -575,12 +560,8 @@ def test_profiled_by_matlab(t):
     t.write("p/orbit.m", "x = stats(3);\n")
     t.write("p/stats.m", "function y = stats(n)\n  y = 0;\n  for k = 1:n, y = y + window(k); end\nend\n")
     t.write("p/window.m", "function w = window(k)\n  w = sum(1:k);\nend\n")
-    real = os.path.realpath(P)
-    t.write("p/orbit.profile.json", json.dumps({"blit_matlab_profile": 1, "functions": [
-        {"name": "orbit", "file": real + "/orbit.m", "type": "M-script", "total": 1.0, "calls": 1, "children": [[2, 0.9]], "parents": [], "lines": [[1, 1, 1.0]]},
-        {"name": "stats", "file": real + "/stats.m", "type": "M-function", "total": 0.9, "calls": 1, "children": [[3, 0.6]], "parents": [1], "lines": [[2, 1, 0.01], [3, 1, 0.89]]},
-        {"name": "window", "file": real + "/window.m", "type": "M-function", "total": 0.6, "calls": 3, "children": [], "parents": [2], "lines": [[2, 3, 0.6]]},
-    ]}))
+    # (What blit_profile really wrote of it: the functions in MATLAB's order, the script last.)
+    t.write("p/orbit.profile.json", real("orbit.profile.json", ("@P@/p", os.path.realpath(P))))
     t.write("p/.blit/run.json", '{ "configurations": [ { "name": "orbit", "matlab": "orbit" } ] }\n')
     got = run(t, "workdir:%s;frame;buildsettle;buildrun;buildwait;profpanel;frame;profrecord;profwait;frame;profdump;open:%s/stats.m;frame;frame;profdump" % (P, P), n=2)
     t.check("MATLAB's profile: the functions, and stats' lines", got,

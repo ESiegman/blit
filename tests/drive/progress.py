@@ -166,15 +166,17 @@ problems: 0""",
 
 
 def test_openocd(t):
-    # OpenOCD's program: its stages (it prints no percent), the bytes written
-    # and the time that took.
+    # OpenOCD's program, as it really printed it on the owner's H743: its
+    # stages (it prints no percent), and the time the run took (0.12.0's
+    # program says neither the bytes written nor its own time); its
+    # "Warn : Adding extra erase range" not a problem.
     setup(t)
     t.check(
         "OpenOCD: program, verify, the summary",
-        flash(t, "openocd", "openocd", "openocd", "progresswait:Program;progressdump;go:a;progresswait:Verify;progressdump;" + END, timed=True),
+        flash(t, "openocd", "openocd", "openocd", "progresswait:Program;progressdump;go:a;progresswait:Verify;progressdump;" + END),
         """button: ■ Program | row: Program
 button: ■ Verify | row: Program ✓ · Verify
-button: ▶ openocd · Flashed 40.2 KB in 1.2 s, verified | row: done · Flashed 40.2 KB in 1.2 s, verified
+button: ▶ openocd · Flashed in N s, verified | row: done · Flashed in N s, verified
 problems: 0""",
     )
 
@@ -317,14 +319,15 @@ problems: 0""",
 
 
 def test_pyocd(t):
-    # pyOCD on a terminal (written from its source): its log lines, the same
-    # bar for each stage, the summary's bytes programmed.
+    # pyOCD on a terminal, as it really printed it on the owner's H743: its
+    # coloured log lines, a bar for each stage (at 100% at once, for an
+    # image this small), the summary's bytes programmed.
     setup(t)
     t.check(
         "pyOCD: erase, program, the summary",
-        flash(t, "pyOCD", "pyocd", "pyocd", "progresswait:Program 52%;progressdump;" + END),
-        """button: ■ Program 52% | row: Erase ✓ · Program 52%
-button: ▶ pyOCD · Flashed 16 KB in N s | row: done · Flashed 16 KB in N s
+        flash(t, "pyOCD", "pyocd", "pyocd", "progresswait:Program;progressdump;" + END),
+        """button: ■ Program | row: Erase ✓ · Program
+button: ▶ pyOCD · Flashed 1 KB in N s | row: done · Flashed 1 KB in N s
 problems: 0""",
     )
 
@@ -393,6 +396,13 @@ def test_failures(t):
     t.check(
         "OpenOCD with no probe",
         flash(t, "openocd", "openocd", "openocd-fail", END),
+        """button: ▶ openocd · 1 error | row: failed: exited with code 1
+problems: 1
+E openocd:1 OpenOCD init failed: open failed""",
+    )
+    t.check(
+        "OpenOCD, the probe asked for not there (another plugged in)",
+        flash(t, "openocd", "openocd", "openocd-serial-fail", END),
         """button: ▶ openocd · 1 error | row: failed: exited with code 1
 problems: 1
 E openocd:1 OpenOCD init failed: open failed""",
@@ -477,6 +487,13 @@ problems: 0""",
         """button: ▶ pyOCD · 1 error | row: failed: exited with code 1
 problems: 1
 E pyocd:1 No connected debug probe matches unique ID '0670FF485550755187121723'""",
+    )
+    t.check(
+        "pyOCD, an ST-LINK V2's serial number as probe-rs writes it",
+        flash(t, "pyOCD", "pyocd", "pyocd-serial-fail", END),
+        """button: ▶ pyOCD · 1 error | row: failed: exited with code 1
+problems: 1
+E pyocd:1 No connected debug probe matches unique ID '6068C3BF286068C3BF286068C3BF28'""",
     )
     t.check(
         "STM32CubeProgrammer with no probe",

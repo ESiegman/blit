@@ -1,0 +1,13 @@
+# pyOCD 0.46.1 (uv tool, macOS) load -W -t stm32h743xx -u
+# 6068C3BF286068C3BF286068C3BF28 fw.elf, the command blit builds for the
+# owner's ST-LINK V2 clone (its serial number as blit and probe-rs write
+# it), on a terminal (a pseudo-terminal, through script(1)), on this Mac
+# (macOS 27.2), 2026-12-08, the board plugged in: as it really printed it,
+# but the terminal's own ^D echo, its "\r\n" written as lines. pyOCD lists
+# the clone as 6068FF286068FF286068FF28 and does not match this; it ended
+# with 1.
+@pace 5
+\e[31mNo connected debug probe matches unique ID '6068C3BF286068C3BF286068C3BF28'\e[0m
+\e[34m0000469\e[0m \e[91mE\e[0m \e[31mNo target device available \e[2m[load_cmd]\e[0m
+\e[0m\c
+@exit 1

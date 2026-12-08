@@ -1,0 +1,13 @@
+[Warning: Solving slowly.] 
+[> In solve (line 2)
+In main (line 2)] 
+{Error using pkg.helper (line 2)
+Something went wrong in the helper.
+
+Error in solve (line 3)
+  y = pkg.helper(x);
+      ^^^^^^^^^^^^^
+Error in main (line 2)
+x = solve(2);
+    ^^^^^^^^
+} 

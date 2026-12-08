@@ -1,0 +1,5 @@
+{Error: File:
+@P@/a-folder-with-a-rather-long-name-to-make-the-path-wrap/another-long-folder-name-here/bad.m
+Line: 1 Column: 8
+Unexpected '2' in parentheses. When creating a matrix, use square brackets [].
+} 

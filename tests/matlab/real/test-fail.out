@@ -1,0 +1,33 @@
+Running testMain
+
+================================================================================
+Verification failed in testMain/testValues.
+    ---------------------
+    Framework Diagnostic:
+    ---------------------
+    verifyEqual failed.
+    --> The numeric values are not equal using "isequaln".
+    --> Failure table:
+            Index    Actual    Expected    Error      RelativeError  
+            _____    ______    ________    _____    _________________
+                                                                     
+              2        5          3          2      0.666666666666667
+    
+    Actual Value:
+         1     5     3
+    Expected Value:
+         1     3     3
+    ------------------
+    Stack Information:
+    ------------------
+    In @P@/p-fn/tests/testMain.m (testValues) at 6
+================================================================================
+.
+Done testMain
+__________
+
+Failure Summary:
+
+     Name                 Failed  Incomplete  Reason(s)
+    ==================================================================
+     testMain/testValues    X                 Failed by verification.
