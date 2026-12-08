@@ -6,7 +6,9 @@ dump opened (tests/gpu/rocgdb/debug-agent-dump.txt): its waves grouped, each
 group a problem, Enter going to the place or the wave's block.
 """
 
+import glob
 import os
+import re
 import shutil
 import subprocess
 
@@ -395,6 +397,41 @@ def test_a_parameter_sweep(t):
     csv = open(done[0].split(" ", 2)[2]).read().splitlines()
     t.check("its table: the parameters, the time, the number read, the status", [l.split(",")[0:2] + l.split(",")[3:] for l in csv], [["N", "M", "metric", "status"], ["1", "x", "11", "0"], ["2", "x", "22", "0"], ["3", "x", "33", "0"]])
     t.check("kept in .blit/sweeps and opened", done[0].split(" ", 2)[2].startswith(p + "/.blit/sweeps/sweep-") and "Sweep" in got[-1], True)
+
+
+PNR = """#!/bin/sh
+# A stand-in for nextpnr: its utilisation and Fmax for width $1.
+case "$1" in 1) lc=100; f=150 ;; 2) lc=200; f=140 ;; 3) lc=150; f=200 ;; *) lc=300; f=180 ;; esac
+printf 'Info: Device utilisation:\\n'
+printf 'Info: \\t         ICESTORM_LC:     %d/   1280     8%%\\n' $lc
+printf 'Info: \\t        ICESTORM_RAM:       0/     16     0%%\\n'
+printf '\\n'
+printf "Info: Max frequency for clock 'clk': %d.00 MHz (PASS at 12.00 MHz)\\n" $f
+"""
+
+
+def test_a_sweep_of_fpga_builds(t):
+    # A sweep whose runs print nextpnr's utilisation and Fmax: their
+    # trade-offs, the front (W=1: fewest LUTs; W=3: fastest) marked, each
+    # point's results written, the table plotted as a scatter.
+    p = t.path("proj")
+    t.write("proj/.git/HEAD", "ref: refs/heads/main\n")
+    t.write("proj/pnr.sh", PNR, mode=0o755)
+    t.init(INIT)
+    got = t.once("workdir:%s;command:Sweep a command over parameters\u2026;text:W=1..4 : ./pnr.sh {W};key:Return;text:;key:Return;sweepwait;settle;frame;paretodump;tabsdump" % p)
+    t.check("said, and the front: W=1 and W=3", got[:2], ["blit: Sweep: 4 FPGA builds, 2 on the front; the trade-offs in pareto.md", "pareto: kinds: LUT BRAM | timing: Fmax (MHz) | front: 1 3"])
+    t.check("the report, then the table, opened", got[-1].split(" | ")[-2:], ["pareto.md", "pareto.csv"])
+    found = glob.glob(p + "/.blit/sweeps/sweep-*/pareto.csv")
+    t.check("the table: each point's use and Fmax, the front's Fmax a column of its own",
+            open(found[0]).read().splitlines() if found else [],
+            ["W,LUT,BRAM,Fmax (MHz),front: Fmax (MHz),front", "1,100,0,150,150,1", "2,200,0,140,,0", "3,150,0,200,200,1", "4,300,0,180,,0"])
+    md = open(glob.glob(p + "/.blit/sweeps/sweep-*/pareto.md")[0]).read()
+    rows = [re.sub(r"\]\([^)]*/(point-\d\.md)\)", r"](\1)", l) for l in md.splitlines() if l.startswith("| ") and "W" not in l]
+    t.check("the report: the front first, each point's results linked",
+            rows,
+            ["| \u2605 | 1 | 100 | 0 | 150 | [results](point-1.md) |", "| \u2605 | 3 | 150 | 0 | 200 | [results](point-3.md) |",
+             "|  | 2 | 200 | 0 | 140 | [results](point-2.md) |", "|  | 4 | 300 | 0 | 180 | [results](point-4.md) |"])
+    t.check("a point's results written", "150" in open(glob.glob(p + "/.blit/sweeps/sweep-*/point-1.md")[0]).read(), True)
 
 
 def test_a_value_in_each_lane(t):

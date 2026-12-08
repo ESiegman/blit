@@ -22,6 +22,7 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <filesystem>
 #include <chrono>
 #include <ctime>
 #include <mutex>
@@ -29,6 +30,8 @@
 #include <thread>
 
 #include "app.hpp"
+#include "tabletabs.hpp"
+#include "fpgapareto.hpp"
 #include "asmtab.hpp"
 #include "build.hpp"
 #include "buildscan.hpp"
@@ -66,6 +69,7 @@ struct GpuKitUi {
         std::stop_source stop;
         bool done = false;
         std::string csv;  // (where it was written)
+        std::vector<ParetoPoint> fpga;  // (each row's FPGA results, where its run said any: fpgapareto.hpp)
     };
     std::shared_ptr<SweepRun> sweep;
     // ISA tabs' text as it was made before, by tab: for "Compare the ISA with its build before".
@@ -649,6 +653,32 @@ void App::sweep_ask() {
     });
 }
 
+namespace {
+// The reports a run wrote under `dir` (changed since `since`; four levels at most, not .git's or .blit's), read into `r`.
+bool sweep_fpga_files(const std::string& dir, std::filesystem::file_time_type since, FpgaResults* r) {
+    bool took = false;
+    std::error_code ec;
+    std::vector<std::pair<std::filesystem::file_time_type, std::string>> found;
+    for (auto it = std::filesystem::recursive_directory_iterator(dir, std::filesystem::directory_options::skip_permission_denied, ec); !ec && it != std::filesystem::recursive_directory_iterator();
+         it.increment(ec)) {
+        const std::string name = it->path().filename().string();
+        if (it->is_directory(ec)) {
+            if (it.depth() >= 3 || name == ".git" || name == ".blit" || name == "node_modules") it.disable_recursion_pending();
+            continue;
+        }
+        std::error_code e2;
+        const auto when = it->last_write_time(e2);
+        if (!e2 && when >= since && fpga_results_file(name) && found.size() < 200) found.emplace_back(when, it->path().string());
+    }
+    std::ranges::sort(found);  // (the earlier stage's first: a later one's report taken over it)
+    for (const auto& [when, path] : found) {
+        std::string text;
+        if (fs_read(path, &text, 32u << 20) && fpga_results_take(path.substr(path.rfind('/') + 1), text, r)) took = true;
+    }
+    return took;
+}
+}  // namespace
+
 void App::sweep_start(const Sweep& sw, const std::string& pattern) {
     GpuKitUi& u = kit(gpukit_);
     std::string why;
@@ -675,15 +705,23 @@ void App::sweep_start(const Sweep& sw, const std::string& pattern) {
             std::string out, err, refused;
             int code = 0;
             const auto t0 = std::chrono::steady_clock::now();
+            const auto file_t0 = std::filesystem::file_time_type::clock::now();
             const bool ran = engine_capture(host, {"sh", "-c", script}, {}, 3'600'000, s->stop.get_token(), &out, &err, &code, &refused);
             SweepRow r;
             r.point = pt;
             r.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
             r.status = ran ? code : -1;
             r.metric = sweep_metric(out + err, s->pattern);
+            // (An FPGA build's results: from its output, and the reports it wrote, on this machine.)
+            ParetoPoint fp;
+            fp.point = pt;
+            bool said = fpga_results_take("", out + err, &fp.fpga);
+            if (host.empty()) said |= sweep_fpga_files(dir, file_t0, &fp.fpga);
+            fp.built = said && ran && code == 0 && !fp.fpga.empty();
             {
                 std::lock_guard lock(later_mu_);
-                later_.push_back([this, s, r = std::move(r)] {
+                later_.push_back([this, s, r = std::move(r), fp = std::move(fp)] {
+                    s->fpga.push_back(fp);
                     s->rows.push_back(r);
                     if (gpukit_ && gpukit_->sweep == s) sweep_fill();
                 });
@@ -766,10 +804,58 @@ void App::sweep_done() {
         s->csv = file;
         if (gpukit_ && gpukit_->sweep == s) sweep_fill();
         const size_t failed = static_cast<size_t>(std::ranges::count_if(s->rows, [](const SweepRow& r) { return r.status != 0; }));
+        // FPGA builds: their trade-offs, a scatter of the first resource against timing, the front marked.
+        if (std::ranges::any_of(s->fpga, [](const ParetoPoint& p) { return p.built; }) && !far) {
+            std::vector<std::string> params;
+            for (const auto& p : s->sw.params) params.push_back(p.first);
+            const std::string base = dir + "/sweep-" + stamp;
+            fs_mkdirs(base, &why);
+            for (size_t i = 0; i < s->fpga.size(); ++i) {
+                ParetoPoint& p = s->fpga[i];
+                if (!p.built) continue;
+                std::string title;
+                for (size_t k = 0; k < p.point.size() && k < params.size(); ++k) title += (title.empty() ? "" : " ") + params[k] + "=" + p.point[k];
+                const std::string report = base + "/point-" + std::to_string(i + 1) + ".md";
+                if (fs_write(report, fpga_results_markdown(p.fpga, nullptr, title), &why)) p.report = report;
+            }
+            const ParetoTable t = fpga_pareto(s->fpga);
+            const std::string pcsv = base + "/pareto.csv", pmd = base + "/pareto.md";
+            if (fs_write(pcsv, fpga_pareto_csv(params, s->fpga, t), &why) && fs_write(pmd, fpga_pareto_markdown(s->sw.command, params, s->fpga, t), &why)) {
+                const size_t front = static_cast<size_t>(std::ranges::count(t.front, true));
+                notify("Sweep: " + std::to_string(s->rows.size()) + " FPGA builds, " + std::to_string(front) + " on the front; the trade-offs in " + file_name(pmd));
+                open_path(pmd.c_str());
+                if (pane_->doc) pane_->doc->read_only = true;
+                md_open();
+                if (open_path(pcsv.c_str()) && pane_->doc && pane_->doc->table && !t.kinds.empty()) {
+                    const i64 x = static_cast<i64>(params.size());
+                    const u32 y = static_cast<u32>(params.size() + (t.timing.empty() ? 1 : t.kinds.size()));
+                    std::vector<u32> ys = {y};
+                    if (!t.timing.empty()) ys.push_back(y + 1);
+                    if (!t.timing.empty() || t.kinds.size() > 1) TableTabs::plot_when_read(*pane_->doc->table, x, ys, true);
+                }
+                return;
+            }
+        }
         notify("Sweep: " + std::to_string(s->rows.size()) + " of " + std::to_string(s->points.size()) + " points run" + (failed ? ", " + std::to_string(failed) + " failed" : std::string()) + "; its table in " +
                file_name(file) + " (p plots a column)");
         open_path(file.c_str());
     }
+}
+
+// (The tests: the last sweep's trade-offs, its front's points.)
+std::string App::sweep_pareto_dump() {
+    if (!gpukit_ || !gpukit_->sweep || !gpukit_->sweep->done) return "no sweep";
+    const ParetoTable t = fpga_pareto(gpukit_->sweep->fpga);
+    std::string out = "kinds:";
+    for (const std::string& k : t.kinds) out += " " + k;
+    out += " | timing: " + t.timing + " | front:";
+    for (size_t i = 0; i < t.front.size(); ++i)
+        if (t.front[i]) {
+            std::string p;
+            for (const std::string& v : gpukit_->sweep->fpga[i].point) p += (p.empty() ? "" : ",") + v;
+            out += " " + p;
+        }
+    return out;
 }
 
 // ---------------------------------------------------------------- the tests'

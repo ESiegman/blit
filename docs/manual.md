@@ -4886,6 +4886,18 @@ is written as CSV in the project's `.blit/sweeps` (another machine's in
 blit's cache) and opened as a table, where `p` plots a column against
 the rows. "Stop the sweep" stops it after the run going.
 
+**A sweep of FPGA builds.** When the runs are FPGA builds (Vivado,
+nextpnr, yosys, Lattice: their utilization and timing in the run's
+output, or in reports it wrote under the project's folder), the sweep
+also shows their trade-offs. Each point's resources (LUTs, FFs, BRAM,
+URAM, DSPs) and timing (the design's WNS, else the slowest clock's Fmax)
+are read as the Results tab reads them, and the points no other beats on
+every count, the Pareto front, are marked ★. A report (`pareto.md`)
+lists the front first, each point linked to its own results, and its
+table (`pareto.csv`) opens plotted as a scatter of the first resource
+against timing, the front a series of its own. Only for a project on
+this machine.
+
 **Tracy.** "Capture with Tracy…" asks how many seconds, runs
 `tracy-capture` against a program built with Tracy on this machine, and
 opens the capture.

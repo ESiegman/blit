@@ -1959,6 +1959,8 @@ void App::run_script(const char* script) {
             if (!settle_until([&] { return plots_dump(&d) && std::atoll(d.c_str()) >= static_cast<long long>(n); }, 20'000)) std::fprintf(stderr, "plotswait: %s\n", d.c_str());
         } else if (verb == "livedump") {  // the Live watch tab's lines, joined by |
             std::fprintf(stderr, "%s\n", debug_live_dump().c_str());
+        } else if (verb == "paretodump") {  // the last sweep's FPGA trade-offs: what it counted, and its front's points
+            std::fprintf(stderr, "pareto: %s\n", sweep_pareto_dump().c_str());
         } else if (verb == "probedump") {  // the probes' notes in the first view, as last drawn
             std::fprintf(stderr, "probes: %s\n", debug_probe_dump().c_str());
         } else if (verb == "probewait") {  // probewait:TEXT, the probes' notes have TEXT in them (10 s at most)
