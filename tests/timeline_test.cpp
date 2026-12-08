@@ -10,6 +10,7 @@
 //   blit_timeline_test bench FILE          how fast a dump is read, its memory a change, and the column query's cost
 #include <algorithm>
 #include <charconv>
+#include <chrono>
 #include <cinttypes>
 #include <cmath>
 #include <cstdio>
@@ -21,6 +22,7 @@
 #include <random>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 #include <fcntl.h>
@@ -2000,6 +2002,57 @@ int run_wire(const std::string& dir, std::string scratch) {
                     std::string f;
                     for (u64 i = 0; i < l.size(); i += 1 + l.size() / 50) l.format(i, &f), (void)l.time(i), (void)l.count_through(l.time(i));
                 }
+        }
+        // Sent a few lanes at a time (kWaveOpen, kWaveLanes, the way another
+        // machine's dump is shown): its header first, then the lanes on show,
+        // then the rest; while it is read only half way there, and then to
+        // its end. What comes is the same Wave.
+        {
+            const u64 half = w->start + (w->end - w->start) / 2;
+            auto mid = std::make_shared<Wave>();
+            mid->scopes = w->scopes, mid->vars = w->vars;
+            mid->unit_mult = w->unit_mult, mid->unit_exp = w->unit_exp, mid->unit_given = w->unit_given;
+            mid->start = w->start, mid->end = half, mid->samples = w->samples, mid->date = w->date, mid->version = w->version;
+            mid->header = true, mid->reached = half;
+            for (const Lane& l : w->lanes) mid->lanes.push_back(l.slice(0, l.count_before(half)));
+            std::shared_ptr<Wave> there = mid;
+            int answers = 0;
+            WaveSource src;
+            src.open = [&](std::stop_token, std::string* out, bool*, std::string*) { return wave_encode_header(*mid, out); };
+            src.lanes = [&](std::stop_token, const std::vector<std::pair<u32, u64>>& ask, std::string* out, std::string*) {
+                if (++answers == 3) there = w;  // (read on there, to its end)
+                wave_encode_lanes(*there, ask, 2000, out);
+                return 0;
+            };
+            bool closed = false;
+            src.close = [&] { closed = true; };
+            auto into = std::make_shared<Wave>();
+            {
+                WaveLoad load(into, src, scratch, 0, ~0ull);
+                if (!w->lanes.empty()) load.want({static_cast<u32>(w->lanes.size() - 1)});
+                for (int waited = 0; !load.finished() && waited < 20000; waited += 5) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+                check(load.finished(), name + ": sent a lane at a time: all of it came");
+            }
+            check(closed, name + ": sent a lane at a time: let go");
+            check(same_wave(*into, *w) && into->done && into->reached == w->end && std::ranges::count(into->absent, 1) == 0,
+                  name + ": sent a lane at a time: the same Wave");
+            // Changed anywhere: said, or taken, never a read past an end.
+            std::vector<std::pair<u32, u64>> all;
+            for (u32 l = 0; l < w->lanes.size(); ++l) all.emplace_back(l, 0);
+            std::string header, lanes;
+            wave_encode_header(*w, &header);
+            wave_encode_lanes(*w, all, ~size_t{0}, &lanes);
+            for (int k = 0; k < 300 && lanes.size() > kWaveLanesMagic.size(); ++k) {
+                std::string bad = lanes;
+                for (int n = 1 + static_cast<int>(rng() % 4); n > 0; --n) bad[kWaveLanesMagic.size() + rng() % (bad.size() - kWaveLanesMagic.size())] = static_cast<char>(rng());
+                Wave b2, said;
+                std::vector<u32> got;
+                if (wave_decode_header(header, &b2, &why) && wave_decode_lanes(bad, &b2, &got, &said, &why))
+                    for (const Lane& l : b2.lanes) {
+                        std::string f;
+                        for (u64 i = 0; i < l.size(); i += 1 + l.size() / 50) l.format(i, &f), (void)l.time(i);
+                    }
+            }
         }
     }
     if (failures) return 1;

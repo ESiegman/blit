@@ -22,6 +22,7 @@
 #include <stop_token>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "common.hpp"
@@ -262,6 +263,16 @@ public:
     // 2 (and why) if it could not be read, 0 if it was.
     int wave_read(const std::string& path, u64 most, std::string* lanes, u64* size, std::string* why);
     void wave_done(const std::string& lanes);
+    // A dump there opened there (kWaveOpen, agent 12): read there and kept
+    // open, its header here (`wave`, its number there; wave_encode_header's
+    // bytes), and then only the lanes asked for (wave_lanes: wavewire.hpp's
+    // wave_encode_lanes, at most about `most` bytes), until wave_close.
+    // wave_open is 1 if the agent is too old to, 2 (and why) if it could not
+    // be read, 0 if it was.
+    int wave_open(const std::string& path, u64 most, u32* wave, std::string* header, std::string* why);
+    // (wave_lanes: 0, 1 if the file there was written again from its start, 2 and why if it failed.)
+    int wave_lanes(u32 wave, const std::vector<std::pair<u32, u64>>& ask, u64 most, std::string* lanes, std::string* why);
+    void wave_close(u32 wave);
     // A SQLite database there asked (kQuery, agent 7): the answer as the agent sends it (sql.cpp reads it).
     bool query(const std::string& path, const std::string& sql, u64 most, std::string* answer);
     // The finder's work, done there: a folder's files, and text searched for in them.

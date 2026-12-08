@@ -844,6 +844,17 @@ def test_an_fst_being_written(t):
         t.check("%s: an FST still being written, then closed" % tool, J(l for l in lines if l.startswith("sim.fst")), "sim.fst: still being written ;; sim.fst: read, cursor 0 ps, view 0 ps to 2.772 us")
 
 
+def code(i):
+    # A VCD's identifier code for the i-th variable: printable ASCII from !.
+    out = ""
+    i += 1
+    while i:
+        i -= 1
+        out += chr(33 + i % 94)
+        i //= 94
+    return out
+
+
 def test_on_another_machine(t):
     # On another machine: read there by blit's agent, and only its lanes
     # fetched, in parts (a 5 MB one too, as the reply may be no larger than
@@ -881,7 +892,28 @@ def test_on_another_machine(t):
         wide.append("#%d\nb%s !" % (i * 10, format(i * 2654435761 % (1 << 32), "b")))
     t.write("fake/work/wide.vcd", "\n".join(wide) + "\n")
     lines = run(t, "1600x900", "remotewait;frame;wavewait;wavedump", there + "wide.vcd", env={"BLIT_INIT": fetch1})
-    t.check("one whose lanes are over wave.remote_fetch_mb: not shown, and why", "\n".join(l for l in lines if l.startswith("wide.vcd")), "wide.vcd: cannot show it: waves larger than 1 MB on another machine are not shown (wave.remote_fetch_mb)")
+    t.check("one whose lanes are over wave.remote_fetch_mb, on show: shown all the same", head1([l for l in lines if l.startswith("wide.vcd")]), "wide.vcd: read, cursor 0 ns, view 0 ns to 2.99999 ms")
+    # Kept open there (an agent of level 12): its lanes come as they are
+    # wanted, those on show first, then the rest up to wave.remote_fetch_mb;
+    # those past it only once they are on show. 64 signals of 32 bits, 6000
+    # changes each: about 2 MB of lanes, 30 KB a lane.
+    many = ["$timescale 1ns $end", "$scope module t $end"]
+    many += ["$var wire 32 %s s%d [31:0] $end" % (code(i), i) for i in range(64)]
+    many += ["$upscope $end", "$enddefinitions $end"]
+    for k in range(6000):
+        many.append("#%d" % (k * 10))
+        many += ["b%s %s" % (format((k * 2654435761 + i * 40503) % (1 << 32), "b"), code(i)) for i in range(64)]
+    t.write("fake/work/many.vcd", "\n".join(many) + "\n")
+    down = ";".join(["key:j"] * 63)
+    lines = run(t, "1600x500", "remotewait;frame;wavewait;wavedump;wavedump:load;%s;frame;wavewait;wavedump" % down, there + "many.vcd", env={"BLIT_INIT": fetch1})
+    dumps = "\n".join(lines).split("many.vcd: ")
+    first, last = dumps[1].split("\n"), dumps[-1].split("\n")
+    t.check("many lanes over wave.remote_fetch_mb: the first on show, the last coming", (first[1].strip(), first[64].strip()), (">t.s0[31:0] = 00000000 hex", "t.s63[31:0] coming"))
+    load = next((l for l in lines if l.startswith("load:")), "")
+    got = re.search(r"(\d+) bytes read", load)
+    whole = re.search(r"(\d+) bytes read", next((l for l in run(t, "1600x500", "remotewait;frame;wavewait;wavedump:load", there + "many.vcd") if l.startswith("load:")), ""))
+    t.check("(less fetched than all of its lanes)", bool(got and whole) and int(got.group(1)) < int(whole.group(1)) * 0.85, True)
+    t.check("the last lanes on show: come", last[64].strip(), ">t.s63[31:0] = 0026ef89 hex")
     # Another machine's FST: read there by libfst, its lanes fetched (none
     # of it written into the cache folder here).
     shutil.copy(os.path.join(t.here, "wave", "verilator.fst"), T + "/work/")

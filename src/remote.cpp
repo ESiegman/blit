@@ -2393,6 +2393,42 @@ void Remote::wave_done(const std::string& lanes) {
     impl_->send(kWave, w.b);
 }
 
+int Remote::wave_open(const std::string& path, u64 most, u32* wave, std::string* header, std::string* why) {
+    if (agent_level() < 12) return 1;
+    Writer w;
+    w.u8(kWaveOpen).str(path).u64(most);
+    std::string a;
+    if (!impl_->call(kWave, w.b, &a, 120'000)) return *why = "the connection to " + host_ + " was lost", 2;
+    Reader r(a.data(), a.size());
+    const bool ok = r.u8() != 0;
+    *why = r.str();
+    *wave = r.u32();
+    *header = r.str();
+    if (!r.ok) return *why = "blit's agent on " + host_ + " answered what blit cannot read", 2;
+    return ok ? 0 : 2;
+}
+
+int Remote::wave_lanes(u32 wave, const std::vector<std::pair<u32, u64>>& ask, u64 most, std::string* lanes, std::string* why) {
+    Writer w;
+    w.u8(kWaveLanes).u32(wave).u32(static_cast<u32>(ask.size()));
+    for (const auto& [lane, from] : ask) w.u32(lane).u64(from);
+    w.u64(most);
+    std::string a;
+    if (!impl_->call(kWave, w.b, &a, 600'000)) return *why = "the connection to " + host_ + " was lost", 2;
+    Reader r(a.data(), a.size());
+    const u8 ok = r.u8();
+    *why = r.str();
+    *lanes = r.str();
+    if (!r.ok) return *why = "blit's agent on " + host_ + " answered what blit cannot read", 2;
+    return ok == 1 ? 0 : ok == 2 ? 1 : 2;
+}
+
+void Remote::wave_close(u32 wave) {
+    Writer w;
+    w.u8(kWaveClose).u32(wave);
+    impl_->send(kWave, w.b);
+}
+
 void Remote::kill(u32 proc, int sig) {
     Writer w;
     w.u32(proc).u32(static_cast<u32>(sig));

@@ -553,6 +553,23 @@ WaveLoad::WaveLoad(std::shared_ptr<Wave> into, Fetch fetch, std::string scratch,
     : wave_(std::move(into)), notify_(std::move(notify)) {
     thread_ = std::jthread([this, fetch = std::move(fetch), scratch = std::move(scratch), max_bytes](std::stop_token stop) {
         std::string bytes, why;
+        if (!fetch(stop, &bytes, &why)) {
+            {
+                std::unique_lock lock(wave_->mu);
+                if (wave_->error.empty()) wave_->error = why;
+                wave_->header = wave_->done = true;
+            }
+            finished_.store(true, std::memory_order_release);
+            if (notify_) notify_();
+            return;
+        }
+        run_fetched(stop, std::move(bytes), scratch, max_bytes);
+    });
+}
+
+// A dump had whole (Fetch's), read as its first bytes say.
+void WaveLoad::run_fetched(std::stop_token stop, std::string bytes, const std::string& scratch, u64 max_bytes) {
+        std::string why;
         auto failed = [&] {
             {
                 std::unique_lock lock(wave_->mu);
@@ -562,7 +579,6 @@ WaveLoad::WaveLoad(std::shared_ptr<Wave> into, Fetch fetch, std::string scratch,
             finished_.store(true, std::memory_order_release);
             if (notify_) notify_();
         };
-        if (!fetch(stop, &bytes, &why)) return failed();
         size_ = bytes.size();
         if (is_wave_wire(bytes)) {  // (read there: its lanes, as they are)
             {
@@ -601,7 +617,154 @@ WaveLoad::WaveLoad(std::shared_ptr<Wave> into, Fetch fetch, std::string scratch,
             return static_cast<i64>(n);
         };
         run(stop, read_at, max_bytes, Follow::kNo);
+}
+
+WaveLoad::WaveLoad(std::shared_ptr<Wave> into, WaveSource source, std::string scratch, u64 max_bytes, u64 eager_bytes, std::function<void()> notify)
+    : wave_(std::move(into)), notify_(std::move(notify)) {
+    thread_ = std::jthread([this, source = std::move(source), scratch = std::move(scratch), max_bytes, eager_bytes](std::stop_token stop) mutable {
+        run_source(stop, source, scratch, max_bytes, eager_bytes);
+        if (source.close) source.close();
     });
+}
+
+void WaveLoad::want(std::vector<u32> lanes) {
+    {
+        std::lock_guard l(more_mu_);
+        if (lanes == wanted_) return;
+        wanted_ = std::move(lanes);
+        wanted_new_ = true;
+    }
+    more_cv_.notify_all();
+}
+
+void WaveLoad::run_source(std::stop_token stop, WaveSource& source, const std::string& scratch, u64 max_bytes, u64 eager_bytes) {
+    std::string bytes, why;
+    auto failed = [&] {
+        {
+            std::unique_lock lock(wave_->mu);
+            if (wave_->error.empty()) wave_->error = why;
+            wave_->header = wave_->done = true;
+        }
+        finished_.store(true, std::memory_order_release);
+        if (notify_) notify_();
+    };
+    bool whole = false;
+    if (!source.open(stop, &bytes, &whole, &why)) return failed();
+    if (whole) return run_fetched(stop, std::move(bytes), scratch, max_bytes);
+    Wave there;  // (how far it is read there, as last said)
+    {
+        std::unique_lock lock(wave_->mu);
+        if (!wave_decode_header(bytes, wave_.get(), &why)) {
+            lock.unlock();
+            return failed();
+        }
+        there.start = wave_->start, there.end = wave_->end, there.reached = wave_->reached, there.changes = wave_->changes;
+        there.done = wave_->done, there.settled = wave_->settled, there.writing = wave_->writing;
+        there.error = wave_->error, there.notes = wave_->notes;
+        there.triggers = wave_->triggers, there.windows = wave_->windows, there.off = wave_->off;
+    }
+    const u32 lanes = static_cast<u32>(wave_->lanes.size());  // (fixed now)
+    // Each lane here: how far it is read (the time it was as far as when it
+    // came: ~0 once it came from a dump read there to its end).
+    std::vector<u64> as_far(lanes, 0);
+    // How far it is read there, taken as the lanes here allow (the lock held).
+    auto take = [&] {
+        u64 reached = there.done ? there.end : there.reached;
+        bool done = there.done;
+        for (u32 l = 0; l < lanes; ++l)
+            if (!wave_->absent[l] && as_far[l] != ~0ull) reached = std::min(reached, as_far[l]), done = false;
+        Wave& w = *wave_;
+        w.start = there.start, w.end = there.end, w.changes = there.changes;
+        w.reached = std::max(w.reached, reached), w.done = done;
+        w.settled = there.settled && !done && reached == there.reached, w.writing = there.writing;
+        w.error = there.error, w.notes = there.notes;
+        w.triggers = there.triggers, w.windows = there.windows, w.off = there.off;
+    };
+    {
+        std::unique_lock lock(wave_->mu);
+        wave_->reached = 0;
+        take();
+    }
+    read_.fetch_add(bytes.size(), std::memory_order_relaxed);
+    if (notify_) notify_();
+    std::vector<u32> wanted;
+    u64 eager = 0;
+    u32 next = 0;  // (the lanes in order, had eagerly)
+    using Clock = std::chrono::steady_clock;
+    auto poll = std::chrono::milliseconds(200);
+    Clock::time_point look = Clock::now();  // (when it is asked how far it is read there, while it is read or followed there)
+    const u32 kAskMost = 4096;  // (lanes in one asking)
+    // A lane here behind how far it is read there: asked for what more there is.
+    auto stale = [&](u32 l) { return !wave_->absent[l] && as_far[l] != ~0ull && (there.done || as_far[l] < there.reached); };
+    while (!stop.stop_requested()) {
+        {
+            std::lock_guard l(more_mu_);
+            if (wanted_new_) wanted = wanted_, wanted_new_ = false;
+        }
+        std::vector<std::pair<u32, u64>> ask;
+        // The lanes on show and not here, first; then those here that are
+        // behind; then (once it is read there, as far as it is written) the
+        // rest in order, while what has come is under eager_bytes.
+        for (const u32 l : wanted)
+            if (l < lanes && wave_->absent[l] && ask.size() < kAskMost) ask.emplace_back(l, 0);
+        if (ask.empty()) {
+            std::vector<u32> behind;
+            for (u32 l = 0; l < lanes; ++l)
+                if (stale(l)) behind.push_back(l);
+            std::ranges::stable_sort(behind, [&](u32 a, u32 b) { return as_far[a] < as_far[b]; });  // (furthest behind first: an answer may hold only some)
+            if (behind.size() > kAskMost) behind.resize(kAskMost);
+            for (const u32 l : behind) ask.emplace_back(l, wave_->lanes[l].size());
+        }
+        if (ask.empty() && eager < eager_bytes && (there.done || there.settled)) {
+            while (next < lanes && !wave_->absent[next]) ++next;
+            for (u32 l = next; l < lanes && ask.size() < kAskMost; ++l)
+                if (wave_->absent[l]) ask.emplace_back(l, 0);
+        }
+        // Nothing to ask for: while it is read (or followed) there, how far
+        // it is, now and then (an empty asking: its answer says).
+        const bool asking = !ask.empty() || (!there.done && Clock::now() >= look);
+        if (!asking) {
+            if (there.done) finished_.store(true, std::memory_order_release);
+            std::unique_lock l(more_mu_);
+            waiting_.store(true, std::memory_order_release);
+            if (there.done) more_cv_.wait(l, stop, [&] { return wanted_new_; });
+            else more_cv_.wait_until(l, stop, look, [&] { return wanted_new_; });
+            waiting_.store(false, std::memory_order_release);
+            continue;
+        }
+        const bool polling = ask.empty();
+        finished_.store(false, std::memory_order_release);
+        if (const int got = source.lanes(stop, ask, &bytes, &why); got != 0) {
+            if (stop.stop_requested()) return;
+            if (got == 2) return failed();
+            // (Written again from its start there: what is here stays, read again whole.)
+            rewritten_.store(true, std::memory_order_release);
+            finished_.store(true, std::memory_order_release);
+            if (notify_) notify_();
+            return;
+        }
+        read_.fetch_add(bytes.size(), std::memory_order_relaxed);
+        eager += bytes.size();
+        std::vector<u32> got;
+        const u64 was_reached = there.reached, was_end = there.end;
+        const bool was_done = there.done;
+        {
+            std::unique_lock lock(wave_->mu);
+            if (!wave_decode_lanes(bytes, wave_.get(), &got, &there, &why)) {
+                lock.unlock();
+                return failed();
+            }
+            for (const u32 l : got) as_far[l] = there.done ? ~0ull : there.reached;
+            take();  // (how far every lane here is: as far as the one furthest behind)
+        }
+        if (polling) {
+            // (Read further there since last time: soon again; not: later, up to two seconds.)
+            const bool moved = there.reached != was_reached || there.end != was_end || there.done != was_done;
+            poll = moved ? std::chrono::milliseconds(200) : std::min<std::chrono::milliseconds>(poll * 2, std::chrono::seconds(2));
+            look = Clock::now() + poll;
+        }
+        if (notify_) notify_();
+    }
 }
 
 void WaveLoad::run_fst(std::stop_token stop, const std::string& path, u64 max_bytes) {

@@ -19,9 +19,12 @@
 // stretch on show) is kept for the project in its waves/ (fsio.hpp's project_state), data and
 // not Lua, and comes back when the dump is opened again.
 //
-// A dump on another machine is fetched whole, in the agent's reads in parts
-// (kReadAt) with its progress on the bottom row, up to wave.remote_fetch_mb
-// (remote_read_at, remote_fst below). Its .csv is told to be a capture by
+// A dump on another machine is read there by blit's agent and kept open
+// (remote_source below, WaveLoad's WaveSource): its header first, then the
+// lanes on show (WaveLoad::want, from layout), then the rest in order up to
+// wave.remote_fetch_mb; a lane not here yet is Wave::absent, in the tiles'
+// keys so that its rows are painted again once it comes. From an older
+// agent, fetched whole (remote_dump). Its .csv is told to be a capture by
 // its first bytes, fetched alone as it opens (appremote.cpp).
 //
 // The tabs, their splits and the main loop are the app's (appwave.cpp);
@@ -222,6 +225,9 @@ struct WaveView {
         std::string error;
         size_t notes = 0;
     } now;
+    // Another machine's dump: its lanes not here yet (Wave::absent, as last
+    // seen), shown as coming, and those on show asked for first.
+    std::vector<u8> absent;
     // The file changing: which it is (here: its time stamp and its inode;
     // there: its time stamp, asked there), and that it has changed and is
     // to be looked at once the tab is on show.
@@ -550,6 +556,37 @@ WaveLoad::Fetch remote_dump(const std::string& path, u64 most, u64 fetch_most, s
     };
 }
 
+// Another machine's dump, from an agent of level 12: read there and kept
+// open, its header here first and then the lanes as they are wanted (those
+// on show first: WaveLoad::want), followed there as it grows; from an older
+// agent, all of it at once, as remote_dump has it.
+WaveSource remote_source(const std::string& path, u64 most, u64 fetch_most, std::stop_token clicked, std::shared_ptr<std::string> said) {
+    struct Open {
+        std::shared_ptr<Remote> r;
+        u32 wave = 0;
+        bool open = false;
+    };
+    auto o = std::make_shared<Open>();
+    WaveSource s;
+    s.open = [o, path, most, fetch_most, clicked, said](std::stop_token stop, std::string* bytes, bool* whole, std::string* why) {
+        std::string there;
+        for (int waited = 0; !o->r && waited < 30000 && !stop.stop_requested(); waited += 200) o->r = remote_for(path, &there, 200);
+        if (!o->r) return *why = *said = remote_error(path), false;
+        const int got = o->r->wave_open(there, most, &o->wave, bytes, why);
+        if (got == 0) return o->open = true;
+        if (got == 2) return *said = *why, false;
+        *whole = true;
+        return remote_dump(path, most, fetch_most, clicked, said)(stop, bytes, why);
+    };
+    s.lanes = [o](std::stop_token, const std::vector<std::pair<u32, u64>>& ask, std::string* bytes, std::string* why) -> int {
+        return o->r->wave_lanes(o->wave, ask, 1u << 20, bytes, why);
+    };
+    s.close = [o] {
+        if (o->open) o->r->wave_close(o->wave);
+    };
+    return s;
+}
+
 std::string scratch_dir() {
     const std::string base = cache_dir();
     const std::string dir = (base.empty() ? std::string("/tmp") : base) + "/waves";
@@ -605,7 +642,7 @@ std::unique_ptr<WaveLoad> load_of(const std::string& full, const std::shared_ptr
         return nullptr;
     }
     if (ext_is(full, ".wlf")) return std::make_unique<WaveLoad>(into, wlf_dump(full, std::max(fetch_most, most)), scratch_dir(), most, wake);
-    if (is_remote(full)) return std::make_unique<WaveLoad>(into, remote_dump(full, most, fetch_most, fetch_stop, std::move(fetch_error)), scratch_dir(), most, wake);
+    if (is_remote(full)) return std::make_unique<WaveLoad>(into, remote_source(full, most, fetch_most, fetch_stop, std::move(fetch_error)), scratch_dir(), most, fetch_most, wake);
     if (is_fst(full)) {
         if (fs_kind(full) == 1) return std::make_unique<WaveLoad>(into, full, most, wake);
         *why = fs_kind(full) == 0 ? "No such file or directory" : "not a file";
@@ -680,6 +717,7 @@ bool peek(WaveView& v) {
     p.header = w.header, p.done = w.done, p.settled = w.settled, p.writing = w.writing, p.reached = w.reached, p.start = w.start, p.end = w.end, p.changes = w.changes;
     p.error = w.error, p.notes = w.notes.size();
     p.bytes = v.load ? v.load->read() : 0;
+    if (w.absent.size() != v.absent.size() || (!w.absent.empty() && p.bytes != was.bytes)) v.absent = w.absent;
     if (p.header != was.header || p.done != was.done || p.settled != was.settled || p.reached != was.reached || p.end != was.end || p.error != was.error ||
         p.bytes != was.bytes)
         ++v.gen;
@@ -1382,7 +1420,9 @@ void WaveTabs::Impl::layout(WaveView& v, int x, int y, int w, int h, FrameDesc& 
                             }
                     }
                     put(v.box, font, at, edge + indent, fit_text(name, v.name_cols - indent, row.kind == WaveRow::kSignal), ink);
-                    if (const WaveSignal* s = wave_row_signal(v.items, row); s && s->var < wv.vars.size() && lock.owns_lock()) {
+                    if (const WaveSignal* s = wave_row_signal(v.items, row); s && s->var < wv.vars.size() && wv.vars[s->var].lane < v.absent.size() && v.absent[wv.vars[s->var].lane]) {
+                        put(v.box, font, at, vc, fit_text("\xE2\x80\xA6", v.value_cols), ink::kMuted);  // (another machine's, coming)
+                    } else if (s && s->var < wv.vars.size() && lock.owns_lock()) {
                         const Lane& lane = wv.lanes[wv.vars[s->var].lane];
                         const u64 i = lane.at(v.cursor);
                         const WaveFormat f = wave_row_format(v.items, row);
@@ -1431,6 +1471,7 @@ void WaveTabs::Impl::layout(WaveView& v, int x, int y, int w, int h, FrameDesc& 
     const u32 b0 = v.top / kWaveTileRows, b1 = v.lane_rows ? (v.top + v.lane_rows - 1) / kWaveTileRows : b0;
     const bool progressed_done = v.now.done;
     std::shared_lock pyramid_lock(v.wave->mu, std::defer_lock);  // (the plots' pyramids carried on: if the load has the lock, next time)
+    std::vector<u32> lanes_on_show;  // (another machine's dump: the lanes on show, had first)
     for (u32 b = b0; b <= b1 && b * kWaveTileRows < v.rows.size(); ++b) {
         const u32 r0 = b * kWaveTileRows, r1 = std::min<u32>(r0 + kWaveTileRows, static_cast<u32>(v.rows.size()));
         std::vector<WaveTileRow> trows(r1 - r0);
@@ -1457,6 +1498,10 @@ void WaveTabs::Impl::layout(WaveView& v, int x, int y, int w, int h, FrameDesc& 
                 }
             }
             rows_key = row_key(rows_key, tr);
+            if (tr.lane < v.absent.size() && wave_row_signal(v.items, v.rows[r])) {
+                if (v.absent[tr.lane]) rows_key = mix(rows_key, 0xab5e47);  // (painted again once it comes)
+                lanes_on_show.push_back(tr.lane);
+            }
         }
         const double by0 = v.ty0 + (static_cast<double>(r0) - v.top) * ch, by1 = by0 + static_cast<double>(r1 - r0) * ch;
         for (i64 k = std::max<i64>(0, kmin - 1); k <= kmax + 1; ++k) {
@@ -1504,6 +1549,7 @@ void WaveTabs::Impl::layout(WaveView& v, int x, int y, int w, int h, FrameDesc& 
             }
         }
     }
+    if (v.load && !v.absent.empty()) v.load->want(std::move(lanes_on_show));
     // The ruler's ticks, the markers, a stretch chosen and the cursor: one-pixel pictures stretched.
     const int lw = std::max(1, static_cast<int>(std::lround(lk.scale)));
     const int all[4] = {v.tx0, v.ry0, v.tx1, v.ty1};
@@ -2392,6 +2438,10 @@ bool WaveTabs::busy(std::span<WaveView* const> all, std::span<WaveView* const> o
         // one at the end of what is there, waiting for more, is read, once the tab has seen all it read.)
         const bool read = !v.load || (v.load->finished() && v.now.done) || (v.load->waiting() && v.now.settled && v.now.bytes == v.load->read());
         if (!read || !v.view_come || (v.again && !v.again->load->waiting())) return true;
+        if (v.again) {  // (one waiting with its header: put in place at the next look)
+            std::shared_lock lock(v.again->wave->mu, std::try_to_lock);
+            if (!lock.owns_lock() || v.again->wave->header) return true;
+        }
     }
     for (const WaveView* const v : on_show)
         if (v->changed || (v->started && v->missing)) return true;
@@ -2673,6 +2723,10 @@ std::string WaveTabs::dump(WaveView& v, std::string_view what) {
         }
         const WaveSignal* s = wave_row_signal(v.items, row);
         if (!s) continue;
+        if (const u32 l = w.vars[s->var].lane; l < w.absent.size() && w.absent[l]) {  // (another machine's, not here yet)
+            out += " coming";
+            continue;
+        }
         const Lane& lane = w.lanes[w.vars[s->var].lane];
         const WaveFormat f = wave_row_format(v.items, row);
         wave_value(lane, lane.at(v.cursor), f, &value);

@@ -7,6 +7,8 @@
 #include <functional>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 #include "wave.hpp"
 
@@ -24,5 +26,25 @@ bool wave_encode(const Wave& w, const std::function<bool(std::string_view)>& put
 // and why if the bytes are not a Wave, or are damaged (what was there is
 // left as it was found: empty).
 bool wave_decode(std::string_view in, Wave* into, std::string* why);
+
+// A dump read elsewhere and its lanes asked for as they are wanted (the
+// agent's kWaveOpen and kWaveLanes): its header alone, the bytes above
+// with every lane empty (taken by wave_decode, and the lanes marked absent
+// by wave_decode_header); then, for each (lane, from) asked, its changes
+// from `from` up to where the dump is read to (all of them once it is done:
+// a dump still being written sends what is settled, the rest at the next
+// asking), after how far it is read. Encoded up to about `most` bytes (at
+// least one lane): those left out are asked for again.
+inline constexpr std::string_view kWaveLanesMagic = "BLITWLN1";
+bool wave_encode_header(const Wave& w, std::string* out);
+bool wave_decode_header(std::string_view in, Wave* into, std::string* why);
+void wave_encode_lanes(const Wave& w, const std::vector<std::pair<u32, u64>>& ask, size_t most, std::string* out);
+// Put into `into` (its lock held): each lane whole where it was absent, or
+// its changes after those it has (a lane sent from elsewhere than where it
+// is here is left out). `got`: the lanes taken; `there`: how far the dump
+// is read there (start, end, reached, changes, done, settled, writing,
+// error, notes, triggers, windows, off), for the caller to take as the
+// lanes here allow. False and why if the bytes are not lanes, or damaged.
+bool wave_decode_lanes(std::string_view in, Wave* into, std::vector<u32>* got, Wave* there, std::string* why);
 
 }  // namespace blit

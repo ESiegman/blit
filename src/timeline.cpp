@@ -241,6 +241,38 @@ size_t Lane::append(Lane&& more) {
     return grew;
 }
 
+Lane Lane::slice(u64 from, u64 to) const {
+    Lane out(kind_, width_);
+    to = std::min(to, count_);
+    if (from >= to) return out;
+    std::vector<u64> val((stride_ + 63) / 64), xz(val.size());
+    for (u64 b = from / kBlock; b < blocks_.size() && b * kBlock < to; ++b) {
+        u64 t = blocks_[b].t0;
+        const u8* p = times_.data() + blocks_[b].at;
+        const u64 end = std::min(to, (b + 1) * kBlock);
+        for (u64 i = b * kBlock; i < end; ++i) {
+            if (i % kBlock) t += read_varint(p);
+            if (i < from) continue;
+            switch (kind_) {
+                case LaneKind::kEvent: out.add_event(t); break;
+                case LaneKind::kText: out.add_text(t, text(i)); break;
+                default: {
+                    bool any = false;
+                    for (u32 k = 0; k < stride_; k += 64) {
+                        const u32 m = std::min<u32>(64, stride_ - k);
+                        val[k / 64] = get(bits_, i * stride_ + k, m);
+                        xz[k / 64] = xz_.empty() ? 0 : get(xz_, i * stride_ + k, m);
+                        any |= xz[k / 64] != 0;
+                    }
+                    out.add_value(t, val.data(), any ? xz.data() : nullptr);
+                }
+            }
+        }
+    }
+    out.shrink();
+    return out;
+}
+
 namespace {
 
 void put_u32(std::string* o, u32 v) {
