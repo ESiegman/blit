@@ -180,12 +180,13 @@ void App::hdl_source_check(const std::string& path) {
     u.worker = std::jthread([&u, full, list, tool, explicit_tool](std::stop_token stop) {
         auto run = [&](const std::string& prog, std::string* out, std::string* why) {
             const std::string dir = list.empty() ? full.substr(0, full.rfind('/')) : list.substr(0, list.rfind('/'));
-            std::string line = "cd " + sh_word(dir) + " && exec ";
+            std::string line = "cd " + sh_word(dir) + " && ";
             if (prog == "verilator") {
-                line += "verilator --lint-only -Wall -Wno-fatal -Wno-DECLFILENAME -Wno-MULTITOP --bbox-unsup ";
+                // (The project's waivers, its .vlt files near it, given with the sources.)
+                line += "vlt=$(find . -maxdepth 2 -name '*.vlt' ! -path './.*' 2>/dev/null); exec verilator --lint-only -Wall -Wno-fatal -Wno-DECLFILENAME -Wno-MULTITOP --bbox-unsup $vlt ";
                 line += list.empty() ? sh_word(full) + " -y " + sh_word(dir) : "-f " + sh_word(list);
             } else {
-                line += "verible-verilog-lint " + sh_word(full);
+                line += "exec verible-verilog-lint " + sh_word(full);
             }
             std::string err;
             int code = 0;

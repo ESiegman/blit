@@ -756,6 +756,7 @@ std::vector<Leaf> leader_tree() {
     cmd("hue", "explain failed assertion", "Explain the failed assertion in the waves");
     cmd("hus", "rerun on save", "Rerun the simulation on each save (on or off)");
     cmd("huz", "fuzz (coverage)\xE2\x80\xA6", "Fuzz the design with coverage (Verilator)\xE2\x80\xA6");
+    cmd("huW", "waive verilator warning\xE2\x80\xA6", "Waive the Verilator warning\xE2\x80\xA6");
 
     group("s", "search");
     cmd("sf", "files", "Go to file");

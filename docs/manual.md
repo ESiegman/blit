@@ -3965,7 +3965,16 @@ at their lines) under three headings:
   it found by `-y`; where Verilator is not installed, verible's
   `verible-verilog-lint` on the file. It runs on a worker; a file saved
   while it runs is linted once it ends. Each line is a problem with
-  Verilator's code (`UNUSEDSIGNAL`) or verible's rule.
+  Verilator's code (`UNUSEDSIGNAL`) or verible's rule. The project's
+  waiver files (`.vlt`, Verilator's configuration, in its folder or one
+  below) are given to Verilator with the sources.
+  **Waive the Verilator warning…** (`\ h u W`), on a warning picked in
+  Problems or on its line, writes the waiver either in the source,
+  `// verilator lint_off CODE` before the line and `lint_on` after it,
+  indented as it is, or in the project's waiver file (a `.vlt` it has, else
+  a new `verilator_waivers.vlt` at its root): `lint_off -rule CODE -file
+  "*PATH" -lines N`. A build of your own takes that file when it is given
+  to Verilator with the sources.
   `blit.opt.hdl.lint` is `"auto"` (the default: Verilator, else verible,
   else none, quietly), `"verilator"` or `"verible"` (said when it is not
   installed) or `"none"`.

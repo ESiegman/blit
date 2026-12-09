@@ -1,0 +1,31 @@
+// A Verilator warning waived (lintwaive.hpp): comments around its line,
+// indented as it is; an entry in a .vlt, the header in a new one, none twice.
+#include <cstdio>
+#include <string>
+
+#include "lintwaive.hpp"
+
+using namespace blit;
+
+static int failed = 0;
+
+static void check(const char* what, const std::string& got, const std::string& want) {
+    if (got == want) return;
+    std::printf("FAIL: %s\n    expected %s\n    got      %s\n", what, want.c_str(), got.c_str());
+    ++failed;
+}
+
+int main() {
+    const LintAround a = lint_waive_around("module m;\n    assign x = y + 1;\nendmodule\n", 2, "WIDTHEXPAND");
+    check("before", a.before, "    // verilator lint_off WIDTHEXPAND\n");
+    check("after", a.after, "    // verilator lint_on WIDTHEXPAND\n");
+    check("tabs", lint_waive_around("\tx;\n", 1, "UNUSED").before, "\t// verilator lint_off UNUSED\n");
+    const std::string fresh = lint_waive_vlt("", "WIDTHEXPAND", "rtl/core.sv", 12);
+    check("a new file", fresh, "`verilator_config\nlint_off -rule WIDTHEXPAND -file \"*rtl/core.sv\" -lines 12\n");
+    check("not twice", lint_waive_vlt(fresh, "WIDTHEXPAND", "rtl/core.sv", 12), fresh);
+    check("another", lint_waive_vlt("`verilator_config\nlint_off -rule UNUSED", "WIDTHEXPAND", "a.sv", 3),
+          "`verilator_config\nlint_off -rule UNUSED\nlint_off -rule WIDTHEXPAND -file \"*a.sv\" -lines 3\n");
+    if (failed) std::printf("%d failed\n", failed);
+    else std::printf("lintwaive: all passed\n");
+    return failed ? 1 : 0;
+}
