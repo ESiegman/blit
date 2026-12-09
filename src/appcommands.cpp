@@ -602,6 +602,8 @@ void App::commands_create() {
     own("Switch clangd between the host's and the GPU's view of HIP files", {}, [this] { gpu_hip_pass_toggle(); });
     own("Port the file from CUDA (hipify, shown first)", {}, [this] { hipify_preview(); });
     own("Look for CUDA's assumptions in the file (porting lint)", {}, [this] { port_lint(); });
+    own("Check the GPU kernels' memory accesses (Omniprobe)\xE2\x80\xA6", {}, [this] { omniprobe_check(); });
+    own("Open an Omniprobe report of the GPU's memory accesses\xE2\x80\xA6", {}, [this] { omniprobe_open_pick(); });
     own("Sweep a command over parameters\xE2\x80\xA6", {}, [this] { sweep_ask(); });
     own("Sweep a GPU kernel over parameters\xE2\x80\xA6", {}, [this] { sweep_ask(true); });
     own("Stop the sweep", {}, [this] { sweep_stop(); });
