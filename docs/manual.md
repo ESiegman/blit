@@ -7995,6 +7995,7 @@ leaves only the core's own breakpoints, two on an ESP32-S3.)
 | `pyocd` | `pyocd gdbserver -t CHIP -u SERIAL -p 3333 -T 3334` (the chip as pyOCD's target type, in lower case) |
 | `qemu` | QEMU started by gdb through a pipe: `qemu-system-arm -M MACHINE -nographic -monitor none -serial none -kernel ELF -S -gdb stdio` (`qemu-system-riscv32` for a RISC-V ELF); ended with the session. With semihosting or RTT shown, QEMU runs beside gdb with its gdb stub on a Unix socket of the session's own in `/tmp` on the machine it runs on (`debug.port` given: that TCP port), so that two sessions at once never meet. Attaching: to a QEMU already running with its gdb port (`-s`, or `-gdb tcp::PORT`) |
 | `renode` | `renode --disable-gui SCRIPT -e 'machine StartGdbServer 3333'`, or with no script `-e 'mach create' -e 'machine LoadPlatformDescription @PLATFORM' -e 'sysbus LoadELF @ELF'`; `monitor start`; ended with the session |
+| `wokwi` | `wokwi-cli --timeout 0 --gdb-server-port 3333 --elf ELF .` from the project's folder (its `wokwi.toml` and `diagram.json`): Wokwi's simulator on its servers, with the token in `WOKWI_CLI_TOKEN`, paused until gdb attaches (gdb waits up to a minute for its port); ended with the session. Attaching: to a `wokwi-cli -g PORT` already running |
 
 The `debug` object's other members: `gdb`, the gdb to use (else the one
 for the ELF's machine: `arm-none-eabi-gdb` or `gdb-multiarch` for Arm,
@@ -8580,6 +8581,27 @@ esptool for an ESP32. The page says what is in each slot (its version, or
 erased), each trailer's magic, `image_ok` and `copy_done`, and what MCUboot
 does at the next reset: nothing, a test swap (reverted unless the new image
 confirms itself), a permanent one, or a revert of an unconfirmed test.
+
+### Wokwi
+
+[Wokwi](https://wokwi.com) simulates ESP32, STM32 and RP2040 boards
+with the parts wired to them in its `diagram.json` (LEDs, displays,
+buttons, sensors). blit runs it through `wokwi-cli`, from the project's
+folder, which needs a `wokwi.toml` (`wokwi-cli init` writes it and the
+diagram) and the token from Wokwi's CI dashboard in `WOKWI_CLI_TOKEN`:
+the simulation runs on Wokwi's servers. blit says so when either is
+missing.
+
+- **Simulate the board in Wokwi** (`\ h h w`) runs it in a terminal
+  with its serial port shown there, and what you type goes to it, until
+  you stop it.
+- **Run a Wokwi scenario…** (`\ h h W`) offers the project's scenarios
+  (YAML files of a `name`, a `version` and `steps`) and runs the one
+  picked, for 2 minutes of simulated time at most. When it ends, blit
+  says whether it passed, failed or timed out, and opens what the
+  diagram's logic analyser captured (`build/wokwi.vcd`) as waves.
+- **F5** on a board whose `debug` is `"wokwi"` debugs the simulation,
+  as any board is (see the presets above).
 
 ### TrustZone's two images
 

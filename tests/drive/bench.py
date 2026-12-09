@@ -457,6 +457,32 @@ def test_ulp_programs(t):
     t.check("in the live watch", any("Watching 2 ULP variables live" in l for l in out), True)
 
 
+def test_wokwi(t):
+    # Wokwi through wokwi-cli (a stand-in): no token, said; with one, a
+    # scenario chosen and run, its logic analyser's capture opened as waves.
+    setup(t)
+    p = t.path("wk")
+    t.write("wk/wokwi.toml", "[wokwi]\nversion = 1\nfirmware = 'build/app.bin'\nelf = 'build/app.elf'\n")
+    t.write("wk/diagram.json", "{}\n")
+    t.write("wk/main/main.c", "void app_main(void) {}\n")
+    t.write("wk/test/blink.yaml", "name: Blink\nversion: 1\nsteps:\n  - wait-serial: 'on'\n")
+    t.write("wk/.github/workflows/ci.yml", "name: CI\non: push\njobs:\n  b:\n    steps:\n      - run: true\n")
+    log = t.path("log")
+    vcd = "$timescale 1ns $end\n$scope module logic $end\n$var wire 1 ! D0 $end\n$upscope $end\n$enddefinitions $end\n#0\n0!\n#100\n1!\n"
+    t.write("capture.vcd", vcd)
+    t.write("bin/wokwi-cli", '#!/bin/sh\necho "wokwi-cli $*" >>"%s"\nwhile [ $# -gt 0 ]; do [ "$1" = --vcd-file ] && cp "%s" "$2"; shift; done\necho "LED on"\n' % (log, t.path("capture.vcd")), 0o755)
+    out = t.once("workdir:%s;command:Simulate the board in Wokwi;frame;messagewait:WOKWI_CLI_TOKEN" % p, p + "/main/main.c", env={"WOKWI_CLI_TOKEN": ""})
+    t.check("no token: said", any("WOKWI_CLI_TOKEN is not set" in l for l in out), True)
+    out = t.once("workdir:%s;command:Run a Wokwi scenario…;frame;findwait;finddump;key:Return;buildwait;wait:300;settle;frame;wavedump" % p, p + "/main/main.c",
+                 env={"WOKWI_CLI_TOKEN": "wok_test"})
+    j = " / ".join(out)
+    t.check("only the scenario offered", "test/blink.yaml" in j and "ci.yml" not in j, True)
+    t.check("passed, said", "Wokwi: test/blink.yaml passed" in j, True)
+    t.check("its capture as waves", "wokwi.vcd: read" in j and "logic.D0" in j, True)
+    with open(log) as f:
+        t.check("wokwi-cli as asked", f.read().strip(), "wokwi-cli --scenario test/blink.yaml --timeout 120000 --vcd-file build/wokwi.vcd .")
+
+
 def test_misra_check(t):
     # "Check the code against MISRA C (cppcheck)": cppcheck (a stand-in that
     # prints what the misra addon would) run over the project's

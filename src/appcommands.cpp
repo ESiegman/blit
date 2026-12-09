@@ -913,6 +913,8 @@ void App::commands_create() {
     own("Show an NVS image\xE2\x80\xA6", {}, [this] { esp_nvs_pick(); });
     own("Show the heap trace (ESP-IDF)", {}, [this] { heap_trace_show(); });
     own("Show the ULP programs (ESP-IDF)", {}, [this] { ulp_show(); });
+    own("Simulate the board in Wokwi", {}, [this] { wokwi_run(); });
+    own("Run a Wokwi scenario\xE2\x80\xA6", {}, [this] { wokwi_scenario(); });
     own("Watch the ULP's variables live (ESP-IDF)", {}, [this] { ulp_watch(); });
     own("Check secure boot and flash encryption (ESP-IDF)", {}, [this] { secboot_check_show(); });
     own("Make a secure boot signing key (espsecure)", {}, [this] { secboot_make_key(); });
@@ -1682,7 +1684,7 @@ void App::menu_create() {
     static const std::pair<const char*, const char*> kNames[] = {
         {"R", "Remote"}, {"RS", "Share and pair"}, {"x", "Problems"}, {"w", "Splits"}, {"W", "Waves"}, {"C", "C and C++"}, {"y", "Python"},
         {"n", "Notebook cells"}, {"m", "MATLAB"}, {"p", "Profile"}, {"gG", "GitHub and GitLab"}, {"gK", "Git LFS"}, {"gv", "Bisect"}, {"dR", "rr"}, {"dg", "GPU"},
-        {"dM", "Memory"}, {"he", "ESP32"}, {"hq", "CAN bus"}, {"hV", "MCUboot and TrustZone"}, {"hH", "Filesystem images"}, {"hh", "Bench, USB and BLE"}, {"hv", "FPGA and Vivado"}, {"hu", "Simulation and UVM"}, {"hi", "Serial port"}, {"sQ", "Quickfix"},
+        {"dM", "Memory"}, {"he", "ESP32"}, {"hq", "CAN bus"}, {"hV", "MCUboot and TrustZone"}, {"hH", "Filesystem images"}, {"hh", "Bench, USB, BLE and Wokwi"}, {"hv", "FPGA and Vivado"}, {"hu", "Simulation and UVM"}, {"hi", "Serial port"}, {"sQ", "Quickfix"},
     };
     const std::vector<CommandLeaf> tree = command_tree();
     auto group_name = [&](const std::string& keys) {

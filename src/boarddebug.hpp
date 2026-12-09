@@ -12,7 +12,8 @@
 // by gdb through a pipe), jlink (SEGGER's GDB server), esp (Espressif's
 // OpenOCD through a pipe, and its gdb), blackmagic (the probe's own GDB
 // port, as extended-remote), pyocd (its gdb server), qemu (the simulator
-// started by gdb through a pipe) and renode (its GDB server).
+// started by gdb through a pipe), renode (its GDB server) and wokwi
+// (wokwi-cli's GDB server, the simulation paused until gdb attaches).
 #include <string>
 #include <vector>
 

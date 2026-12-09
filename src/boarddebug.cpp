@@ -108,14 +108,14 @@ BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool
     const std::string& p = d.preset;
     if (p.empty()) return d.why = "The board names no debug preset (board.debug), and its probe says none", d;
     const std::string key = key_of(b.chip);
-    const bool sim = p == "qemu" || p == "renode";
+    const bool sim = p == "qemu" || p == "renode" || p == "wokwi";
     d.simulator = sim && !attach;
     d.flash = !attach && !sim;
     const std::string port = !b.debug_port.empty()                                     ? b.debug_port
                              : p == "probe-rs"                                         ? "1337"   // (probe-rs 0.32.0 cmd/gdb_server/mod.rs line 61)
                              : p == "jlink"                                            ? "2331"   // (SEGGER's UM08001, the GDB Server's -port)
                              : p == "qemu"                                             ? "1234"   // (QEMU's -s)
-                             : p == "pyocd" || p == "renode" || p == "openocd" || p == "esp" ? "3333"
+                             : p == "pyocd" || p == "renode" || p == "openocd" || p == "esp" || p == "wokwi" ? "3333"
                                                                                        : std::string();
     const std::string here = "127.0.0.1:" + port;
 
@@ -285,6 +285,23 @@ BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool
             target = here;
             d.after.emplace_back("monitor start");
         }
+        reset.clear();
+    } else if (p == "wokwi") {
+        // wokwi-cli ("CLI usage": --gdb-server-port listens for GDB and
+        // starts the simulation paused; --timeout 0, no end; --elf the
+        // image), run from the project's folder, which has wokwi.toml and
+        // diagram.json. The simulation is on Wokwi's servers: the token in
+        // WOKWI_CLI_TOKEN.
+        if (attach) {
+            target = here;
+        } else {
+            server_named("wokwi-cli");
+            server = "\"$BLIT_SERVER\"" + words({"--timeout", "0", "--gdb-server-port", port, "--elf", elf, "."});
+            target = here;
+        }
+        // (Its port opens once Wokwi's server has the simulation up: gdb
+        // tries again for a minute, not its 15 s.)
+        extra = words({"-iex", "set tcp connect-timeout 60"});
         reset.clear();
     } else {
         return d.why = "No debug preset called " + p, d;

@@ -95,7 +95,7 @@ void probe_locate(Board* b, const std::string& root);
 // The flash tools' names the board object takes (flash.cpp's table).
 inline constexpr std::string_view kFlashTools[] = {"esptool", "openocd", "probe-rs", "jlink", "picotool", "uf2", "dfu-util", "pyocd", "stm32cubeprogrammer", "openfpgaloader", "vivado", "iceprog", "ecpprog", "pgrcmd"};
 // And for its debug preset (boarddebug.hpp).
-inline constexpr std::string_view kDebugPresets[] = {"probe-rs", "openocd", "jlink", "esp", "blackmagic", "pyocd", "qemu", "renode"};
+inline constexpr std::string_view kDebugPresets[] = {"probe-rs", "openocd", "jlink", "esp", "blackmagic", "pyocd", "qemu", "renode", "wokwi"};
 
 // The configuration named `config` in a .blit/run.json's text with its
 // board's probe and port set to the row's (probe.kind, probe.serial,

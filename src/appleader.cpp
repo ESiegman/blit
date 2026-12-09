@@ -632,7 +632,9 @@ std::vector<Leaf> leader_tree() {
     cmd("heU", "watch ulp variables", "Watch the ULP's variables live (ESP-IDF)");
     cmd("hes", "secure boot & encryption", "Check secure boot and flash encryption (ESP-IDF)");
     cmd("heK", "make signing key\xE2\x80\xA6", "Make a secure boot signing key (espsecure)");
-    group("hh", "bench / usb / ble");
+    group("hh", "bench / usb / ble / wokwi");
+    cmd("hhw", "simulate in wokwi", "Simulate the board in Wokwi");
+    cmd("hhW", "wokwi scenario\xE2\x80\xA6", "Run a Wokwi scenario\xE2\x80\xA6");
     cmd("hhb", "BLE devices\xE2\x80\xA6", "Scan for BLE devices\xE2\x80\xA6");
     cmd("hhu", "USB descriptors\xE2\x80\xA6", "Show a USB device's descriptors\xE2\x80\xA6");
     cmd("hhc", "connect (SCPI)\xE2\x80\xA6", "Connect to an instrument (SCPI)\xE2\x80\xA6");

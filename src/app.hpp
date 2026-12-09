@@ -2644,6 +2644,9 @@ private:
     void ulp_show();   // the ESP-IDF project's ULP programs, their variables and memory (appulp.cpp)
     void ulp_watch();  // their shared variables in the live watch
     bool ulp_read(struct UlpReport* r);
+    bool wokwi_ready(std::string* root);  // wokwi.toml and the token there (appwokwi.cpp)
+    void wokwi_run();
+    void wokwi_scenario();
     void heap_trace_show();  // ESP-IDF's heap trace dump in the tab in front (appheaptrace.cpp)
     // Filesystem images (appfsimage.cpp): built, flashed, unpacked and listed.
     std::string fs_root();

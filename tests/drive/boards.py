@@ -476,6 +476,10 @@ def test_what_each_preset_starts(t):
         plan(t, "{ %s }" % STLINK),
         'probe-rs | gdb: arm-none-eabi-gdb gdb-multiarch gdb:arm | server: {probe-rs} gdb --chip STM32F411CEUx --probe 0483:374e:004D00283133510F37363734 --non-interactive --gdb-connection-string 127.0.0.1:1337 | target: 127.0.0.1:1337 | after: monitor reset halt; maintenance flush register-cache | to main | flashed first | {"program":"@/fw/cm.elf","target":"127.0.0.1:1337"} ;; probe-rs | gdb: arm-none-eabi-gdb gdb-multiarch gdb:arm | server: {probe-rs} gdb --chip STM32F411CEUx --probe 0483:374e:004D00283133510F37363734 --non-interactive --gdb-connection-string 127.0.0.1:1337 | target: 127.0.0.1:1337 | after:  | {"program":"@/fw/cm.elf","target":"127.0.0.1:1337"}',
     )
+    # Wokwi: wokwi-cli's GDB server, from the project's folder, the simulation paused for gdb; gdb waits a minute for its port.
+    got = first(plan(t, '{ "chip": "esp32s3", "debug": "wokwi" }'))
+    t.check("wokwi: wokwi-cli's gdb server", re.sub(r"^.*?(server: [^|]*\| target: [^|]*\| gdb: [^|]*\| after: [^|]*\| to \w+).*$", r"\1", got),
+            "server: {wokwi-cli} --timeout 0 --gdb-server-port 3333 --elf @/fw/cm.elf . | target: 127.0.0.1:3333 | gdb: -iex 'set tcp connect-timeout 60' | after:  | to app_main")
     # A TrustZone project's other image (debug.symbols): its symbols added once attached.
     got = plan(t, '{ %s, "debug": { "symbols": "ns/ns.elf" } }' % STLINK)
     t.check("debug.symbols: the other image's symbols added, F5's and attaching's", re.findall(r"after: [^|]*", got),
@@ -532,7 +536,7 @@ def test_what_each_preset_starts(t):
     board(t, '{ "chip": "x", "debug": "gdbserver" }')
     m = re.search(r"board.debug is one of [^;]*", run(t, "runconfdump"))
     got = m.group(0).rstrip(" ") if m else re.sub(r"^.*(board.debug is one of)", r"\1", run(t, "frame;boardplan"))
-    t.check("a preset blit does not have: said", got, 'board.debug is one of "probe-rs", "openocd", "jlink", "esp", "blackmagic", "pyocd", "qemu", "renode"')
+    t.check("a preset blit does not have: said", got, 'board.debug is one of "probe-rs", "openocd", "jlink", "esp", "blackmagic", "pyocd", "qemu", "renode", "wokwi"')
 
 
 def test_what_is_missing(t):
