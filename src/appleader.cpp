@@ -379,6 +379,8 @@ std::vector<Leaf> leader_tree() {
     cmd("CV", "vcpkg state", "Show vcpkg's state");
     cmd("CL", "vcpkg toolchain\xE2\x80\xA6", "Chain-load a preset's toolchain through vcpkg\xE2\x80\xA6");
     cmd("Cp", "optimisation remarks\xE2\x80\xA6", "Read the optimisation remarks\xE2\x80\xA6");
+    cmd("CF", "fuzz a target\xE2\x80\xA6", "Fuzz a target\xE2\x80\xA6");
+    cmd("CG", "debug a fuzz crash\xE2\x80\xA6", "Debug a fuzzing crash\xE2\x80\xA6");
 
     group("r", "run / build");
     cmd("rb", "build", "Run the build task");

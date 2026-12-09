@@ -9795,6 +9795,24 @@ each, doctest's `-s` each assertion's). Running one of those (Enter, a
 click on its mark) runs its task again; with tests of the runners here,
 they run and it is left out.
 
+### Fuzzing
+
+"Fuzz a target…" (`\ C F`) lists the project's fuzz targets: the
+programs in its build folders (`build*`, `cmake-build-*`, `out`) that
+have libFuzzer's entry point, `LLVMFuzzerTestOneInput`, built with
+`-fsanitize=fuzzer` (libFuzzer) or with AFL++'s `afl-clang-fast` (run by
+`afl-fuzz`). It asks how long to fuzz the one picked (0: until it is
+stopped) and runs it in a terminal. Its corpus is the project's
+(`fuzz/corpus/NAME`, or one it has already under `fuzz/NAME/corpus`,
+`corpus/NAME` or `NAME_corpus`), so each run starts where the last left
+off; `fuzz/seeds/NAME`, if there is one, is read as well and never
+written. What crashed it is kept in `fuzz/crashes/NAME` (AFL++'s whole
+output in `fuzz/afl/NAME`). A sanitizer's report goes into Problems as
+any run's does. When it ends, a page says how many runs it made, how far
+its coverage grew and when, and lists each input that crashed it, leaked,
+or ran out of time or memory. "Debug a fuzzing crash…" (`\ C G`) lists
+those inputs and runs the target on the one picked in the debugger.
+
 ### HDL tests and formal runs
 
 **Formal runs**: each SymbiYosys file (`*.sby`) in the project's folder,

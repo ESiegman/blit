@@ -2659,6 +2659,10 @@ private:
     void slx_pick(std::function<void(const std::string&)> then);  // the .slx in front, else the project's (appslx.cpp)
     void slx_show();  // a Simulink model's systems, read without Simulink (appslx.cpp)
     void slx_run();   // sim() in MATLAB, its logged signals plotted (appslx.cpp)
+    void cxx_fuzz_pick();   // "Fuzz a target…": the build's fuzz targets, the one picked fuzzed (applibfuzz.cpp)
+    void cxx_fuzz_run(const std::string& bin, const std::string& root, int seconds);
+    void cxx_fuzz_debug();  // "Debug a fuzzing crash…": the target run on a crash's input in the debugger
+    std::string fuzz_seconds_ = "600";
     void heap_trace_show();  // ESP-IDF's heap trace dump in the tab in front (appheaptrace.cpp)
     // Filesystem images (appfsimage.cpp): built, flashed, unpacked and listed.
     std::string fs_root();

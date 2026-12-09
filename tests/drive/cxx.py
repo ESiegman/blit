@@ -225,3 +225,43 @@ def test_conan_and_vcpkg(t):
 def test_the_command_in_lua(t):
     p = project(t, "lua", {"a.cpp": "int a;\n", "a.h": "int b;\n"}, ["a.cpp"])
     t.check("a file's command, and a header's through its source", run(t, p, "lua:local c = blit.build.compile_command('%s/a.cpp') print(#c, c.dir == '%s', c.header);lua:local h = blit.build.compile_command('%s/a.h') print(h[#h], h.source:match('a.cpp$') ~= nil, h.header)" % (p, p, p), n=2), "blit: 6\ttrue\tfalse / blit: ~/lua/a.h\ttrue\ttrue")
+
+
+FUZZ_TARGET = r"""#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+
+extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
+    if (size >= 3 && data[0] == 'B' && data[1] == 'U' && data[2] == 'G') {
+        char buf[2];
+        memcpy(buf, data, size);  // (overflows: the crash to find)
+        return buf[1];
+    }
+    return 0;
+}
+"""
+
+
+def test_fuzz_a_target(t):
+    # "Fuzz a target…": a libFuzzer target (clang -fsanitize=fuzzer,address)
+    # found in the build, fuzzed for a while from a seed that is close; the
+    # crash kept in fuzz/crashes/NAME, the corpus in fuzz/corpus/NAME, a
+    # page of how far it got; "Debug a fuzzing crash…" lists it.
+    clang = t.tool("clang++", "clang++-21", "clang++-20", "clang++-19", "clang++-18")
+    t.init(INIT)
+    t.write("p/fuzz/parse.cpp", FUZZ_TARGET)
+    t.write("p/fuzz/seeds/parse_fuzz/one", "BU")
+    os.makedirs(t.path("p/build"), exist_ok=True)
+    r = subprocess.run([clang, "-g", "-O1", "-fsanitize=fuzzer,address", t.path("p/fuzz/parse.cpp"), "-o", t.path("p/build/parse_fuzz")], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    if r.returncode != 0:
+        t.skip("clang could not build a libFuzzer target: " + r.stdout[-200:])
+    P = t.path("p")
+    got = t.once("workdir:%s;frame;command:Fuzz a target…;wait:2000;settle;frame;finddump;key:Return;frame;text:60;key:Return;buildwait;wait:300;settle;frame;docdump:30;statusdump" % P, P + "/fuzz/parse.cpp", size="1400x800")
+    j = " / ".join(got)
+    t.check("the target found in the build, libFuzzer's", "build/parse_fuzz  (libFuzzer)" in j, True)
+    crashes = os.listdir(t.path("p/fuzz/crashes/parse_fuzz")) if os.path.isdir(t.path("p/fuzz/crashes/parse_fuzz")) else []
+    t.check("the crash kept", any(c.startswith("crash-") for c in crashes), True)
+    t.check("the corpus kept", os.path.isdir(t.path("p/fuzz/corpus/parse_fuzz")), True)
+    t.check("the page, and said", "Fuzzing parse_fuzz" in j and "1 crash" in j and "crash [fuzz/crashes/parse_fuzz/crash-" in j, True)
+    got = t.once("workdir:%s;frame;command:Debug a fuzzing crash…;frame;finddump" % P, P + "/fuzz/parse.cpp", size="1400x800")
+    t.check("Debug a fuzzing crash…: it, listed", "parse_fuzz: crash crash-" in " / ".join(got), True)
