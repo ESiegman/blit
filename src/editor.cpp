@@ -4,6 +4,7 @@
 #include "remote.hpp"
 
 #include <algorithm>
+#include <set>
 
 #include "scan.hpp"
 #include "utf8.hpp"
@@ -865,6 +866,60 @@ bool Editor::undo() {
     want_col_ = ~0u;
     if (group_depth_ > 0) group_from_ = undo_.size();  // (a group open around this takes in only the edits after it)
     return true;
+}
+
+int Editor::undo_in(u64 start, u64 end) {
+    if (end < start) std::swap(start, end);
+    std::set<u64> reverts;  // (edits that put another back: not undone again so)
+    for (const auto& [orig, by] : reverted_) reverts.insert(by);
+    std::set<u64> live;
+    for (const Edit& e : undo_) live.insert(e.id);
+    auto removed = [](const Edit& e) {
+        u64 n = 0;
+        for (const Piece& p : e.stash) n += p.len;
+        return n;
+    };
+    bool covered = false;
+    for (size_t i = undo_.size(); i-- > 0;) {
+        const Edit& e = undo_[i];
+        if (reverts.count(e.id)) continue;
+        if (const auto r = reverted_.find(e.id); r != reverted_.end() && live.count(r->second)) continue;
+        // Where its text is now: moved by each edit since before it, and
+        // written over by one that met it.
+        u64 s = e.off, t = e.off + e.cur_len;
+        bool over = false;
+        for (size_t k = i + 1; k < undo_.size() && !over; ++k) {
+            const Edit& later = undo_[k];
+            const u64 rem = removed(later);
+            if (later.off >= t) continue;
+            if (later.off + rem <= s) {
+                s = s + later.cur_len - rem, t = t + later.cur_len - rem;
+                continue;
+            }
+            over = true;
+        }
+        const bool meets = s == t ? (s >= start && s <= end) : start == end ? (start >= s && start <= t) : (s < end && t > start);
+        if (!meets) continue;
+        if (over) {
+            covered = true;
+            continue;
+        }
+        std::string was;
+        if (e.reversed)
+            for (size_t p = e.stash.size(); p-- > 0;) was.append(e.stash[p].p, e.stash[p].len);
+        else
+            for (const Piece& p : e.stash) was.append(p.p, p.len);
+        const u64 id = e.id;
+        if (!undo_.empty()) undo_.back().sealed = true;
+        replace(s, t, was);
+        if (!undo_.empty()) {
+            undo_.back().sealed = true;
+            reverted_[id] = undo_.back().id;
+        }
+        move_to(s + was.size(), false);
+        return 1;
+    }
+    return covered ? -1 : 0;
 }
 
 bool Editor::redo() {

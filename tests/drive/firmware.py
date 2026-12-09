@@ -565,3 +565,52 @@ def test_no_pio(t):
         t.skip("a pio on the PATH (%s)" % real)
     os.rename(t.path("home/.platformio/penv"), t.path("penv-away"))
     t.check("no PlatformIO: said, and where it was looked for", run(t, f, "buildrun:Build (pico);buildwait"), "blit: PlatformIO is not installed on %s (no pio on the PATH, nor in ~/.platformio/penv/bin)" % t.machine)
+
+
+BITS_SVD = """<?xml version="1.0"?>
+<device><name>TOY</name><peripherals>
+<peripheral><name>USART1</name><baseAddress>0x40011000</baseAddress><registers>
+<register><name>CR1</name><addressOffset>0xC</addressOffset><size>32</size><fields>
+<field><name>DEDT</name><description>Driver enable deassertion time</description><bitOffset>16</bitOffset><bitWidth>5</bitWidth></field>
+<field><name>OVER8</name><description>Oversampling mode</description><bitOffset>15</bitOffset><bitWidth>1</bitWidth></field>
+<field><name>UE</name><description>USART enable</description><bitOffset>13</bitOffset><bitWidth>1</bitWidth></field>
+<field><name>PS</name><description>Parity selection</description><bitOffset>9</bitOffset><bitWidth>1</bitWidth>
+<enumeratedValues><enumeratedValue><name>Even</name><value>0</value></enumeratedValue><enumeratedValue><name>Odd</name><value>1</value></enumeratedValue></enumeratedValues></field>
+<field><name>TE</name><description>Transmitter enable</description><bitOffset>3</bitOffset><bitWidth>1</bitWidth></field>
+<field><name>RE</name><description>Receiver enable</description><bitOffset>2</bitOffset><bitWidth>1</bitWidth></field>
+</fields></register></registers></peripheral></peripherals></device>
+"""
+
+BITS_SV = """typedef enum logic [1:0] { IDLE, RUN, STOP = 3 } mode_t;
+typedef struct packed {
+  logic [3:0] div;  // the clock's divider
+  mode_t mode;
+  logic en;
+} cfg_t;
+localparam cfg_t CFG = 7'h2D;
+"""
+
+
+def test_bit_fields_of_a_number(t):
+    # The number written to a register split into the SVD's fields: a bit
+    # flipped, a wider field given a number, a named value chosen; the
+    # number written again as it was (its base, its digits, its suffix).
+    # Then a SystemVerilog constant, by its packed struct's typedef.
+    setup(t)
+    t.write("fw/toy.svd", BITS_SVD)
+    t.write("fw/.blit/run.json", '{ "configurations": [ { "name": "fw", "program": "fw.elf", "board": { "chip": "toy", "svd": "toy.svd" } } ] }\n')
+    c = t.write("fw/uart.c", "void init(void) {\n    USART1->CR1 = 0x200Cu;\n}\n")
+    show = "command:Show the bit fields of the number at the cursor;frame;finddump"
+    out = t.once("workdir:%s;open:%s;vim:2Gfx;%s;text:UE;key:Return;frame;finddump;key:Escape;vim:2Gfx;%s;text:DEDT;key:Return;key:ctrl+U;text:0x1f;key:Return;key:Escape;vim:2Gfx;%s;text:PS;key:Return;frame;finddump;text:Odd;key:Return;key:Escape;lsptext" % (t.path("fw"), c, show, show, show), c)
+    picks = [l for l in out if l.startswith("pick")]
+    t.check("its fields, highest first, each one's value", picks[0] if picks else out,
+            "pick [] 6 : >DEDT [20:16] = 0x0  Driver enable deassertion time OVER8 [15] = 0  Oversampling mode UE [13] = 1  USART enable PS [9] = 0 (Even)  Parity selection TE [3] = 1  Transmitter enable RE [2] = 1  Receiver enable")
+    t.check("UE flipped: the list again", picks[1].split(" : ")[0] if len(picks) > 1 else out, "pick [] 6")
+    t.check("PS's named values", picks[-1] if picks else out, "pick [] 2 : >Even = 0 (as it is) Odd = 1")
+    t.check("written again as it was: 0x, its digits (more where needed), u", out[-1] if out else "", "void init(void) { /     USART1->CR1 = 0x1F020Cu; / } / ")
+    sv = t.write("fw/top.sv", BITS_SV)
+    out = t.once("open:%s;vim:7Gf';%s;text:en;key:Return;key:Escape;vim:7Gf';%s;text:mode;key:Return;frame;finddump;text:RUN;key:Return;key:Escape;lsptext" % (sv, show, show), sv)
+    picks = [l for l in out if l.startswith("pick")]
+    t.check("a packed struct's fields, an enum's named values", picks[0] if picks else out, "pick [] 3 : >div [6:3] = 5 mode [2:1] = 2 en [0] = 1")
+    t.check("mode's values", picks[-1] if picks else out, "pick [] 3 : >IDLE = 0 RUN = 1 STOP = 3")
+    t.check("7'h, two digits", (out[-1] if out else "").split(" / ")[6], "localparam cfg_t CFG = 7'h2A;")

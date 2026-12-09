@@ -673,6 +673,16 @@ void App::reload_changed() {
     dirty_ = true;
 }
 
+void App::reread_written(const std::string& path, const std::string& text) {
+    Pane* where = nullptr;
+    size_t have = 0;
+    if (!find_open(full_path(path), &where, &have) || !where || have >= where->docs.size()) return;
+    Doc& d = *where->docs[have];
+    if (d.ed.modified()) return;
+    reread(*where, d, &text);
+    d.disk_stamp = stamp_of(d.ed.path);
+}
+
 // Reads a file again (or takes these bytes for it), keeping the cursor's line and the view.
 void App::reread(Pane& p, Doc& d, const std::string* bytes) {
     Pane* const focused = pane_;

@@ -466,6 +466,7 @@ void App::commands_create() {
     own("Mark the signal for debug", {}, [this] { hdl_mark_debug(); });
     own("Set up an ILA for the signals marked for debug\xE2\x80\xA6", {}, [this] { hdl_ila_setup(); });
     own("Run this testbench", {}, [this] { hdl_run_testbench(); });
+    own("Fuzz the design with coverage (Verilator)\xE2\x80\xA6", {}, [this] { hdl_fuzz(); });
     own("Rerun the simulation on each save (on or off)", {}, [this] { sim_on_save_toggle(); });
     own("Write a testbench for a module\xE2\x80\xA6", {}, [this] { hdl_testbench(); });
     own("Go to page\xE2\x80\xA6", {}, [this] { pdf_page_ask(); });
@@ -539,6 +540,7 @@ void App::commands_create() {
     own("Toggle soft wrap", {key(SDLK_Z, kA)}, [this] { wrap_toggle(); });
     own("Show the file's local history", {}, [this] { history_show(); });
     own("Show the undo tree", {}, [this] { undo_tree_show(); });
+    own("Undo in the selection only (later edits elsewhere kept)", {}, [this] { undo_region(); });
     own("Show the clipboard history", {}, [this] { clip_history_show(); });
     own("Calculator\xE2\x80\xA6", {}, [this] { calc_open({}); });
     own("Change the number's base (hex, decimal, binary, octal)", {}, [this] { number_cycle(); });
@@ -647,9 +649,13 @@ void App::commands_create() {
     own("Stop recording the PPK2", {}, [this] { ppk2_stop(); });
     own("Show the energy per region (the PPK2's logic inputs)", {}, [this] { ppk2_energy(); });
     own("Show which interrupts and tasks share which globals", {}, [this] { irq_share_show(); });
+    own("Show the bit fields of the number at the cursor", {}, [this] { bitfields_show(); });
+    own("Git: Compare the file by its syntax with a commit\xE2\x80\xA6", {}, [this] { syntax_diff_pick(); });
     own("Git: Go to a place in this branch's working set\xE2\x80\xA6", {}, [this] { workset_goto(); });
     own("Git: Narrow the tree to this branch's working set (or not)", {}, [this] { workset_narrow(); });
     own("Git: Forget this branch's working set", {}, [this] { workset_forget(); });
+    own("Git: Review the changes in call order\xE2\x80\xA6", {}, [this] { review_calls_pick(); });
+    own("Git: Mark a function of the review as reviewed (or not)\xE2\x80\xA6", {}, [this] { review_calls_mark(); });
     own("Configure the project (Kconfig)", {}, [this] { kconfig_open(); });
     own("Show the CubeMX project's pins and clocks", {}, [this] { ioc_show(); });
     own("Show the stack depth", {}, [this] { stack_show(); });
@@ -707,6 +713,8 @@ void App::commands_create() {
     own("Show the notebook's variables", {}, [this] { nb_variables(); });
     own("Open TensorBoard's logs\xE2\x80\xA6", {}, [this] { tensorboard_pick(); });
     own("Show the array at the cursor as a picture", {}, [this] { array_picture(); });
+    own("Show the value at the cursor in its own view", {}, [this] { debug_value_view(false); });
+    own("Show the value at the cursor as a graph of its links", {}, [this] { debug_value_view(true); });
     own("Compare the picture with another\xE2\x80\xA6", {}, [this] { picture_compare_pick(); });
     own("Keep the benchmark results\xE2\x80\xA6", {}, [this] { bench_keep(); });
     own("Show the report's tables", {}, [this] { report_tables(); });

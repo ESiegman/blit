@@ -210,6 +210,11 @@ void App::plugin_teardown(const std::string& owner) {
         gone(d.fn);
         return true;
     });
+    std::erase_if(s.debug_views, [&](ScriptUi::DebugView& d) {
+        if (d.owner != owner) return false;
+        gone(d.fn);
+        return true;
+    });
     std::erase_if(s.build_matchers, [&](const BuildMatcher& m) {
         const auto o = s.matcher_owners.find(m.name);
         return o != s.matcher_owners.end() && o->second == owner;

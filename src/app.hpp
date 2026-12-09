@@ -725,6 +725,9 @@ private:
     void hdl_ila_setup();
     void hdl_testbench();
     void hdl_run_testbench(const std::string& which = {});
+    void hdl_fuzz();  // "Fuzz the design with coverage (Verilator)…" (appfuzz.cpp)
+    void hdl_fuzz_run(const std::string& top, double seconds);
+    void fuzz_ended(const std::string& dir, const std::string& name, int status);
     const std::vector<std::pair<u32, std::string>>& hdl_benches(const Doc& d);
     bool hdl_bench_at(const Doc& d, u64 line, std::string* name = nullptr);
     void fpga_clock_wizard();
@@ -1772,6 +1775,7 @@ private:
     void undo_keep(const Doc& d);
     void undo_restore(Doc& d);
     void undo_tree_show();
+    void undo_region();  // "Undo in the selection only": its newest edit, the later ones elsewhere kept (appundo.cpp)
     void history_try(int i);
     void history_close_tab();
     void history_put_back(int i);
@@ -2036,6 +2040,8 @@ private:
     void snap_note();          // a frame drawn: a snapshot due in a while, if none is
     void snap_tick();          // (the main loop's: one due, taken)
     int snap_wait_ms() const;
+    u64 term_guess_due_ns_ = 0;  // (a terminal's predictive echo: a frame then, for the guesses whose echo has not come)
+    int term_guess_wait_ms() const;
     bool snap_settled() const;  // (tests: no snapshot due, and the session writer idle)
     void snap_restore(const Session& st);
     u64 snap_due_ns_ = 0;
@@ -2584,6 +2590,9 @@ private:
     void ppk2_done();
     void ppk2_energy();
     void irq_share_show();
+    void syntax_diff_pick();  // (appsyntaxdiff.cpp) the file in front against a commit's version, by its syntax
+    void syntax_diff_show(const std::string& full, const std::string& rev);
+    void bitfields_show();  // (appbitfields.cpp) the number at the cursor split into the fields of what it is written to
     // (appworkset.cpp) A working set per branch: the files and places
     // visited while each branch was checked out; the tree and Go to file
     // narrowed to them; brought back when the branch is.
@@ -2906,6 +2915,10 @@ private:
     void value_table(const std::string& expr, bool plot = false);  // a paused Python program's value as a table (appdebug.cpp); plot: its first column plotted
     void value_plot();                                              // "Plot the array at the cursor" (paused Python)
     void value_at_cursor();                     // "Show the value at the cursor": the paused program's, else the notebook's
+    void review_calls_pick();                       // "Git: Review the changes in call order…" (appcallorder.cpp)
+    void review_calls_show(const std::string& rev);
+    void review_calls_mark();                       // "Git: Mark a function of the review as reviewed (or not)…"
+    void debug_value_view(bool graph);  // "Show the value at the cursor in its own view" (blit.debug.view), or as a graph of its links
     void array_picture();  // "Show the array at the cursor as a picture": the debugger's (debugpy, paused) or the notebook's  // picture: the array as a picture, in the inspector
     std::string expr_at_cursor();  // the expression chosen, else the dotted name under the cursor
     // Benchmark results (appbenchres.cpp): kept with the power state, two compared.
@@ -3381,6 +3394,7 @@ private:
     std::string test_dump(const std::string& how = {});  // (rows: the tab's rows; live:N, N tests marked while the run goes on)
     const struct FileCoverage* test_coverage(const Doc& d);  // (the lines a run with coverage ran in it, while shown and the file is as it was)
     void test_coverage_toggle();
+    const struct FileCoverage* test_coverage_file(const std::string& full);  // (the lines the last run with coverage ran in a file, shown or not)
     bool test_junit_read(const std::string& path, bool say);  // a JUnit report's results, under its name (apptest.cpp)
     void test_junit_pick();
     void test_junit_again();  // (after a task's run: the reports read before, and twister's, read again if they changed)
@@ -3601,6 +3615,9 @@ private:
     void git_open_text(std::vector<std::string> args, const std::string& title);
     void reload_changed();
     void reread(Pane& p, Doc& d, const std::string* bytes);
+    // A file blit has just written (a report): its tab, if one is open, shows
+    // the new text now (a read-only tab is not read again on its own).
+    void reread_written(const std::string& path, const std::string& text);
     void git_note(FrameDesc& fd);
     bool confirm(const std::string& what, const char* yes);
     void git_rows();

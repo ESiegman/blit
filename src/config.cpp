@@ -546,6 +546,14 @@ struct Parser {
             if (!as_bool(v, &c.path_auto)) warn("paths.auto should be true or false");
             return;
         }
+        if (key == "terminal.predict") {
+            std::string m;
+            bool b = false;
+            if (as_bool(v, &b)) m = b ? "on" : "off";
+            else if (!as_string(v, &m) || (m != "auto" && m != "on" && m != "off")) return warn("terminal.predict should be \"auto\", \"on\" or \"off\"");
+            c.term_predict = m;
+            return;
+        }
         if (key == "terminal.paste_confirm" || key == "terminal.env_project" || key == "terminal.env_preset" || key == "terminal.env_run" || key == "terminal.env_file") {
             bool* out = key == "terminal.paste_confirm" ? &c.term_paste_confirm
                         : key == "terminal.env_project" ? &c.term_env_project
@@ -1388,6 +1396,7 @@ const Getter kGetters[] = {
     BLIT_GET("terminal.shell_integration", flag(c.term_integration)),
     BLIT_GET("terminal.notify", flag(c.term_notify)),
     BLIT_GET("terminal.paste_confirm", flag(c.term_paste_confirm)),
+    BLIT_GET("terminal.predict", str(c.term_predict)),
     BLIT_GET("paths.auto", flag(c.path_auto)),
     BLIT_GET("terminal.env_project", flag(c.term_env_project)),
     BLIT_GET("terminal.env_preset", flag(c.term_env_preset)),

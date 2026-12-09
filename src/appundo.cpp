@@ -131,6 +131,24 @@ void undo_order(const std::vector<Editor::UndoState>& all, u64 parent, int depth
 
 }  // namespace
 
+// "Undo in the selection only": the newest edit in what is selected (or
+// on the cursor's line) undone, the edits made since elsewhere kept.
+void App::undo_region() {
+    Doc& d = *pane_->doc;
+    if (d.read_only) return notify("The tab in front is not one to edit");
+    Editor& ed = d.ed;
+    u64 a = ed.sel_min(), b = ed.sel_max();
+    const bool sel = ed.has_selection();
+    if (!sel) {
+        const u64 l = ed.buf.line_of(ed.cursor());
+        a = ed.buf.line_start(l), b = ed.line_end(l);
+    }
+    const int r = ed.undo_in(a, b);
+    if (r == 0) return notify(sel ? "No edit to undo in the selection" : "No edit to undo on this line");
+    if (r < 0) return notify("The edits here were written over by later ones: undo those first", 1);
+    dirty_ = true;
+}
+
 void App::undo_tree_show() {
     Doc& d = *pane_->doc;
     if (d.read_only) return notify("The tab in front is not one to edit");

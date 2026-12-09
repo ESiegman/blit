@@ -1508,3 +1508,165 @@ def test_a_working_set_per_branch(t):
     t.check("c.txt closed, Go to file: it, in a section of the branch's files", re.sub(r"^.*?: ", "", found[-1]) if found else "", "Open: >poem.txt other.txt This branch: src/deep/c.txt")
     tree = [l for l in out if l.startswith("tree:")]
     t.check("the tree narrowed: their folders and them", re.sub(r"@\d+", "", tree[-1]) if tree else "", "tree: src/ src/deep/ src/deep/c.txt other.txt")
+
+
+SYN_OLD = """#include <stdio.h>
+
+static int square(int x) { return x * x; }
+
+static int cube(int x) {
+    return x * x * x;
+}
+
+/* Adds them up. */
+static int sum(int a, int b) {
+    return a + b;
+}
+
+static int gone(void) { return 0; }
+
+int main(void) {
+    printf("%d\\n", sum(square(2), cube(3)));
+    return 0;
+}
+"""
+
+SYN_NEW = """#include <stdio.h>
+
+static int cube(int x) {
+    return x * x * x;
+}
+
+static int square(int x)
+{
+    return x*x;
+}
+
+/* Adds the two of them up. */
+static int sum(int a, int b) {
+    return a + b;
+}
+
+static int twice(int x) { return 2 * x; }
+
+int main(void) {
+    printf("%d\\n", sum(square(2), twice(cube(3))));
+    return 0;
+}
+"""
+
+
+def test_a_diff_by_syntax(t):
+    # The file against the last commit, definition by definition: one
+    # reformatted, one moved, one whose comment alone changed, one changed
+    # (its tokens counted, its lines shown), one added and one removed.
+    setup(t)
+    fresh(t)
+    f = t.write("ada/calc.c", SYN_OLD)
+    git(t, "ada", "add", "-A")
+    git(t, "ada", "commit", "-q", "-m", "Calc")
+    t.write("ada/calc.c", SYN_NEW)
+    out = lines(t, "frame;gitwait;command:Git: Compare the file by its syntax with a commit…;key:Return;messagewait:by its syntax;mdwait;docdump:40", f)
+    said = [l for l in out if l.startswith("blit: calc.c")]
+    t.check("said", said, ["blit: calc.c: 5 definitions differ from HEAD, by its syntax"])
+    rows = [l.strip() for l in out if l.strip().startswith("| `")]
+    t.check("each, as it changed", rows, [
+        "| `square` | moved from line 3, reformatted only | 7 |",
+        "| `sum` | only its comments | 13 |",
+        "| `twice` | added | 17 |",
+        "| `main` | 3 of 31 tokens changed | 19 |",
+        "| `gone` | removed | 14 |",
+    ])
+    t.check("the changed one's lines, white space aside", [l.strip() for l in out if l.strip().startswith(("+", "-")) and "printf" in l], ['+    printf("%d\\n", sum(square(2), twice(cube(3))));', '-    printf("%d\\n", sum(square(2), cube(3)));'])
+
+
+def test_a_diff_by_syntax_of_verilog(t):
+    # The same for SystemVerilog: its modules, one moved and reformatted, one changed.
+    setup(t)
+    fresh(t)
+    f = t.write("ada/top.sv", "module a(input logic x, output logic y);\n  assign y = x;\nendmodule\n\nmodule b(input logic x, output logic y);\n  assign y = ~x;\nendmodule\n")
+    git(t, "ada", "add", "-A")
+    git(t, "ada", "commit", "-q", "-m", "Top")
+    t.write("ada/top.sv", "module b(input logic x, output logic y);\n  assign y = x ^ 1'b1;\nendmodule\n\nmodule a(input  logic x,\n         output logic y);\n  assign y = x;\nendmodule\n")
+    out = lines(t, "frame;gitwait;command:Git: Compare the file by its syntax with a commit…;key:Return;messagewait:by its syntax;mdwait;docdump:40", f)
+    rows = [l.strip() for l in out if l.strip().startswith("| `")]
+    t.check("a moved and reformatted, b changed", rows, ["| `b` | 3 of 20 tokens changed | 1 |", "| `a` | moved from line 1, reformatted only | 5 |"])
+
+
+CALLS_OLD = {
+    "srv/server.c": """#include "server.h"
+
+int parse(const char *s)
+{
+    return s[0] - '0';
+}
+
+int handle(const char *req)
+{
+    return parse(req) + 1;
+}
+
+int other(int x)
+{
+    return x * 2;
+}
+""",
+    "srv/main.c": """#include "server.h"
+
+int main(void)
+{
+    return handle("4") + other(1);
+}
+""",
+    "srv/server.h": "int parse(const char *s);\nint handle(const char *req);\nint other(int x);\n",
+    "srv/tests/test_server.c": """#include "../server.h"
+
+int test_parse(void)
+{
+    return parse("3") == 3;
+}
+""",
+}
+
+
+def test_a_review_in_call_order(t):
+    # A branch's changes against main, in call order: handle and the parse
+    # it calls, with parse's test after it, one part; other alone, another.
+    # Each with its callers outside the change (the header's declarations
+    # are none). One marked reviewed: kept, and shown so.
+    setup(t)
+    fresh(t)
+    for rel, text in CALLS_OLD.items():
+        t.write("ada/" + rel, text)
+    git(t, "ada", "add", "-A")
+    git(t, "ada", "commit", "-q", "-m", "Server")
+    git(t, "ada", "checkout", "-q", "-b", "faster")
+    t.write("ada/srv/server.c", CALLS_OLD["srv/server.c"].replace("return s[0] - '0';", "return s[0] - '0' + 0;").replace("parse(req) + 1", "parse(req) + 2").replace("x * 2", "x << 1"))
+    t.write("ada/srv/tests/test_server.c", CALLS_OLD["srv/tests/test_server.c"].replace('parse("3") == 3', 'parse("7") == 7'))
+    git(t, "ada", "commit", "-q", "-am", "Faster")
+    f = t.path("ada/srv/main.c")
+    out = lines(t, "frame;gitwait;command:Git: Review the changes in call order…;key:Return;messagewait:Review in call order;mdwait;docdump:40", f, size="1600x900")
+    said = [l for l in out if l.startswith("blit: Review")]
+    t.check("said", said, ["blit: Review in call order: 4 functions, 2 independent parts, 0 reviewed"])
+    body = [re.sub(r"\]\([^)]*\)", "]", l.strip("| >").rstrip()) for l in out]
+    t.check("the summary", [l for l in body if l.startswith("The changes since")], ["The changes since `main` (" + git(t, "ada", "rev-parse", "main").strip()[:7] + "): 4 functions changed in 2 files, 2 independent parts. 0 of 4 reviewed."])
+    rows = [l for l in body if l.lstrip().startswith(("- ", "called", "no callers", "## Part"))]
+    t.check("in call order, each with its reach", rows, [
+        "## Part 1 of 2",
+        "- \u2610 **handle** \u00b7 [srv/server.c:8] \u00b7 1 line changed",
+        "called from outside the change: 1 place (srv/main.c:5)",
+        "- \u2610 **parse** \u00b7 [srv/server.c:3] \u00b7 1 line changed",
+        "no callers outside the change",
+        "- \u2610 test **test\\_parse** \u00b7 [srv/tests/test\\_server.c:3] \u00b7 1 line changed",
+        "## Part 2 of 2",
+        "- \u2610 **other** \u00b7 [srv/server.c:13] \u00b7 1 line changed",
+        "called from outside the change: 1 place (srv/main.c:5)",
+    ])
+    out = lines(t, "frame;gitwait;command:Git: Review the changes in call order…;key:Return;messagewait:Review in call order;mdwait;"
+                "command:Git: Mark a function of the review as reviewed (or not)…;text:parse;key:Return;messagewait:1 reviewed;mdwait;docdump:40", f, size="1600x900")
+    body = [re.sub(r"\]\([^)]*\)", "]", l.strip("| >").rstrip()) for l in out]
+    t.check("marked: kept, and shown", [l for l in body if " **parse**" in l or "reviewed." in l], [
+        "The changes since `main` (" + git(t, "ada", "rev-parse", "main").strip()[:7] + "): 4 functions changed in 2 files, 2 independent parts. 1 of 4 reviewed.",
+        "- \u2713 **parse** \u00b7 [srv/server.c:3] \u00b7 1 line changed",
+    ])
+

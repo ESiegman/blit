@@ -62,6 +62,7 @@ struct App::Terms final : TermTabs::Host {
         return true;
     }
     void broadcast(const TermView& from, std::string_view bytes) override { app.term_broadcast_to(from, bytes); }
+    int predict() override { return app.cfg_.term_predict == "off" ? 0 : app.cfg_.term_predict == "on" ? 2 : 1; }
 };
 
 App::Terms& App::terms() {
@@ -904,7 +905,14 @@ bool App::term_text(const char* text) {
     }
     if (!pane_->doc->term) return false;
     if (terms().tabs.text(*pane_->doc->term, text)) dirty_ = true;
+    if (TermTabs::guessing(*pane_->doc->term)) term_guess_due_ns_ = now_ns() + 1'600'000'000ull;  // (a frame then: guesses with no echo go)
     return true;
+}
+
+int App::term_guess_wait_ms() const {
+    if (!term_guess_due_ns_) return -1;
+    const u64 now = now_ns();
+    return term_guess_due_ns_ <= now ? 0 : static_cast<int>((term_guess_due_ns_ - now) / 1'000'000 + 1);
 }
 
 // The terminal tab in front of the pane under a point.

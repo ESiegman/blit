@@ -161,6 +161,7 @@ std::vector<Leaf> leader_tree() {
     group("E", "edit");
     cmd("Eu", "undo", "Undo");
     cmd("Er", "redo", "Redo");
+    cmd("EU", "undo here only", "Undo in the selection only (later edits elsewhere kept)");
     cmd("Ex", "cut", "Cut");
     cmd("Ec", "copy", "Copy");
     cmd("Ep", "paste", "Paste");
@@ -269,10 +270,13 @@ std::vector<Leaf> leader_tree() {
     cmd("gvk", "skip", "Git: Bisect: skip the commit checked out");
     cmd("gvr", "run\xE2\x80\xA6", "Git: Bisect: run a task or a command\xE2\x80\xA6");
     cmd("gve", "end", "Git: Bisect: end");
+    cmd("gq", "compare by syntax\xE2\x80\xA6", "Git: Compare the file by its syntax with a commit\xE2\x80\xA6");
     group("gK", "working set");
     cmd("gKg", "go to a place\xE2\x80\xA6", "Git: Go to a place in this branch's working set\xE2\x80\xA6");
     cmd("gKn", "narrow the tree", "Git: Narrow the tree to this branch's working set (or not)");
     cmd("gKf", "forget", "Git: Forget this branch's working set");
+    cmd("gGv", "review in call order\xE2\x80\xA6", "Git: Review the changes in call order\xE2\x80\xA6");
+    cmd("gGV", "mark reviewed\xE2\x80\xA6", "Git: Mark a function of the review as reviewed (or not)\xE2\x80\xA6");
     cmd("gGi", "issues", "Git: Issues\xE2\x80\xA6");
     cmd("gGn", "new issue", "Git: New issue\xE2\x80\xA6");
     cmd("gGp", "pull requests", "Git: Pull requests\xE2\x80\xA6");
@@ -328,6 +332,7 @@ std::vector<Leaf> leader_tree() {
     cmd("cG", "a server's log\xE2\x80\xA6", "Show a language server's log\xE2\x80\xA6");
     cmd("cK", "hover in Docs tab", "Show the hover in the Docs tab");
     cmd("cX", "server command\xE2\x80\xA6", "Run a language server command\xE2\x80\xA6");
+    cmd("cB", "bit fields of the number", "Show the bit fields of the number at the cursor");
     group("cq", "project shape");
     cmd("cqc", "change together", "Show the files that change together");
     cmd("cqm", "dependency matrix", "Show the dependency structure matrix");
@@ -509,6 +514,8 @@ std::vector<Leaf> leader_tree() {
     cmd("dD", "disassembly at\xE2\x80\xA6", "Show the disassembly at\xE2\x80\xA6");
     cmd("dK", "open a crash\xE2\x80\xA6", "Open a crash\xE2\x80\xA6");
     cmd("dI", "array as picture", "Show the array at the cursor as a picture");
+    cmd("dT", "value in its view", "Show the value at the cursor in its own view");
+    cmd("dG", "value as a graph", "Show the value at the cursor as a graph of its links");
     cmd("dW", "what is it doing\xE2\x80\xA6", "Show what this process is doing\xE2\x80\xA6");
     cmd("dU", "each MPI rank", "Debug each MPI rank");
     cmd("dO", "another session", "Start another debugging session");
@@ -712,6 +719,7 @@ std::vector<Leaf> leader_tree() {
     cmd("hui", "pipeline diagram", "Show the pipeline diagram from the waves");
     cmd("hue", "explain failed assertion", "Explain the failed assertion in the waves");
     cmd("hus", "rerun on save", "Rerun the simulation on each save (on or off)");
+    cmd("huz", "fuzz (coverage)\xE2\x80\xA6", "Fuzz the design with coverage (Verilator)\xE2\x80\xA6");
 
     group("s", "search");
     cmd("sf", "files", "Go to file");

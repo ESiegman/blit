@@ -1306,6 +1306,15 @@ list shows the file in each state as it goes; Enter keeps the one chosen
 (an undo and redo like any other, so `u` and Ctrl-R go on from there), and
 Esc goes back to where it was.
 
+**Undo in one place only.** "Undo in the selection only (later edits
+elsewhere kept)" (`\EU`) undoes the newest edit in the selection (with
+none, on the cursor's line), wherever it has moved since, and keeps every
+edit made after it elsewhere in the file: a fix tried in one function
+taken back while what you wrote in another since stays. Again undoes the
+edit before it there; Undo takes it back, as it is an edit like any
+other. An edit that a later one wrote over is left alone, and said so:
+undo the later one first.
+
 ## Spelling
 
 The words in the comments and strings on show (as the syntax colours find
@@ -1684,6 +1693,33 @@ is said, and opens in its commit's tab. **End bisect** goes back to where
 it started. The command search has "Git: Bisect: start", "…: the commit
 checked out is good", "…is bad", "…: skip the commit checked out", "…:
 run a task or a command…" and "…: end".
+
+**Compare the file by its syntax.** "Git: Compare the file by its syntax
+with a commit…" (`\gq`) compares the file in front, as it is, with a
+commit's version of it (HEAD, or the commit, branch or tag typed),
+definition by definition as its grammar finds them (functions, classes,
+modules: C, C++, SystemVerilog, MATLAB, Python and the rest). Each is
+compared by its tokens, so the report (in the project's state folder,
+shown) says which were only reformatted, which only had their comments
+changed (a comment just above a definition counts as its), which moved
+among the others (from which line), which changed (how many of their
+tokens, with their lines shown, white space aside), and which were added
+or removed.
+
+**Review in call order.** "Git: Review the changes in call order…"
+(`\gGv`) lists the functions changed since a branch or a commit (the
+default branch from another branch, else HEAD: what is not committed),
+in chains by the calls between them: each chain starts at a function no
+other changed function calls, and goes down what it calls, each test
+right after the first changed function it calls. Chains that share no
+call are listed as independent parts. Each function says where it is
+called from outside the change (git grep's places that call it, not
+declarations, and how many are in tests) and, after "Run the tests with
+coverage", how many of its changed lines the tests ran. "Git: Mark a
+function of the review as reviewed (or not)…" (`\gGV`) marks one ✓: the
+marks are kept for the branch, and a function's mark goes once its
+changed lines change again. Calls are found by name (`name(`, or a
+module's instance), so two functions of the same name are taken as one.
 
 **A working set per branch.** The files and the places in them you visit
 while a branch is checked out are kept for that branch (up to 40 files
@@ -2671,6 +2707,7 @@ front):
 | `blit.build.compile_command(path)` | the command a C or C++ file is compiled with (a header's through its context): its words, and `dir`, `source`, `header`; nil and why for none. See [One C or C++ file](#one-c-or-c-file) |
 | `blit.serial.decoder(name, fn)` | a decoder of a serial port's bytes into frames, chosen with "Decode the port's frames…": `fn(bytes)` gives back its frames and the bytes it used; see [Binary frames](#the-serial-monitor) |
 | `blit.serial.decoders()` | the names of the decoders given |
+| `blit.debug.view(type, fn)`, `blit.debug.views()` | a view of a debugged program's values of a type, and the types given one; see [A value in its own view](#debugging) |
 | `blit.project.add(name, spec)`, `blit.project.remove(name)` | kinds of project for the New project tab; see [New projects](#new-projects) |
 | `blit.tests.add(name, spec)`, `blit.tests.remove(name)`, `blit.tests.runners()` | test runners for the Tests tab; see [HDL tests and formal runs](#hdl-tests-and-formal-runs) |
 | `blit.share.start(opts)`, `blit.share.join(join)`, `blit.share.stop()`, `blit.share.follow(name)`, `blit.share.state()` | a shared session (see [Sharing a session](#sharing-a-session)): start takes `port`, `lan`, `unix` or `ssh` (a host) and gives the join string (`""` while the ssh host is still to listen; nil when it could not); state gives `role` (`host`, `guest` or `none`), `join`, `host`, `peers` and `files` (names) |
@@ -3985,6 +4022,24 @@ marked `differs`, its old value beside the new one at the cursor, and
 `]c` and `[c` go to the differences. Each run is a whole run from the
 start: there are no checkpoints to start from near the cursor.
 
+**Fuzzing a design.** **Fuzz the design with coverage (Verilator)…**
+(`\ h u z`) asks for a module with inputs (the one the cursor is in
+first) and how many seconds, then writes a harness for it in the
+project's state folder (`hdl/fuzz-MODULE`), builds it with Verilator
+(`--coverage-line --assert --trace`) and runs it as a simulation task,
+as RFUZZ fuzzes RTL. Each input is 32 clock cycles of bytes driving the
+module's inputs (clocks toggled, a reset held for two cycles then let go,
+as a written testbench does); an input that reaches a branch no other
+did (an `if`'s, a `case` item's) is kept and mutated in turn: bits
+flipped, bytes changed, and the design's own constants (`8'h42`, `255`)
+put into an input at a cycle, which is how it gets past comparisons with
+them. The Build tab says how far it has got each second. As it ends, the
+coverage over time opens as a table plotted, the coverage of the inputs
+kept shows in the sources' gutters, and when an assertion failed (or
+`$error`, `$stop`), the inputs that failed it are kept (`crash-N.bin`)
+and the shortest is run again: its message is said with its place, and
+its waves open. Inputs of a type it cannot size (a struct) are left 0.
+
 **Write a testbench for a module…** (`\ h v B`) lists the design's
 modules that have ports and writes `MODULE_tb` for the one chosen, in the
 project's `tb/` where it has one, else beside the module: its parameters
@@ -5141,6 +5196,17 @@ lines).
   screen. Ctrl+\ typed twice sends one Ctrl+\; Ctrl+\ then another key
   sends both.
 
+### Typing over a slow connection
+
+In a terminal on another machine, once an echo has been seen to take 30
+ms or more, what you type shows at once, underlined, where its echo will
+be, and loses the underline as the echo comes (as Mosh does). A guess the
+echo contradicts, or one with no echo in time (a password's prompt),
+stops the guessing until Return; Backspace takes back the last guess, and
+any other key leaves the screen to the program. Nothing is guessed in a
+full-screen program. `terminal.predict = "on"` guesses from the first
+key, `"off"` never.
+
 ### Pasting, sending and broadcasting
 
 - Pasting several lines into a shell that does not ask for pastes
@@ -5839,6 +5905,45 @@ pretty printers of the project's own.
 **Watches opened.** A watch with members (a struct, a class, an array)
 opens as a variable does: Right or Enter shows its members under it, Left
 shuts it, and it stays open at the next stop.
+
+**A value in its own view.** Stopped, "Show the value at the cursor in its
+own view" (`\ d T`) reads the name at the cursor (or what is selected)
+whole: its members, and what each pointer points at, each place once (a
+pointer back to one already read is left closed), 400 values at most. A
+script gives a type a view of its own with `blit.debug.view(type, fn)`:
+`fn(value)` gets the value as a table (`name`, `type`, `value`, `address`,
+`points` for a pointer, `members` in order and `fields` by name, each the
+same again) and gives back what to show: text, or a table with a `kind`.
+
+| `kind` | what else it has | shown as |
+| --- | --- | --- |
+| `"table"` | `columns`, and `rows`: lists of cells, or tables of them by column | a table |
+| `"plot"` | `values` (a list of numbers, with `title`), or `columns` and `rows` | a table, its columns plotted against the first |
+| `"tree"` | `label` and `children` (each the same, or a string), or a list of them | a tree |
+| `"text"` | `text` | text as it is |
+
+A type's name is given without `const`, `struct` or `*`, and takes any
+template's arguments and namespace: `"Ring"` is `dsp::Ring<int, 8>` too.
+With no view for its type, the value is shown as a tree. A ring buffer
+shown from its head:
+
+```lua
+blit.debug.view("ring", function(v)
+  local rows, data = {}, v.fields.data.members
+  local head, count = tonumber(v.fields.head.value), tonumber(v.fields.count.value)
+  for i = 0, count - 1 do
+    rows[#rows + 1] = {i, data[(head + i) % #data + 1].value}
+  end
+  return {kind = "table", columns = {"#", "value"}, rows = rows}
+end)
+```
+
+**Linked structures as a graph.** "Show the value at the cursor as a graph
+of its links" (`\ d G`) reads it the same way and draws a diagram: each
+place a box (its type, address and the members that are not pointers),
+and each pointer an arrow to the place it points at, named by the
+member. A list's next and prev, a tree's children and parent, a graph's
+edges: each node once, however many point at it (60 at most).
 
 **Memory as values.** "Show the memory as…" shows the memory tab as values
 of a type (`i8` to `u64`, `f32`, `f64`, little-endian), from the address
@@ -8351,6 +8456,24 @@ Enter goes to the function in its source, and Tab opens or shuts its
 calls. `/` filters by name and also lists matching functions that are
 called from elsewhere. With only `.su` files, the tab lists each
 function's frame, largest first.
+
+### A register's number as its fields
+
+**Show the bit fields of the number at the cursor** (`\cB`) splits a
+number written to a peripheral's register (`USART1->CR1 = 0x200C;`,
+`WRITE_REG(USART1->CR1, 0x200C)`, `SET_BIT`, `CLEAR_BIT`, `MODIFY_REG`)
+into the register's fields from the board's SVD (the session's, else
+the run configuration's `board.svd`): each field's bits, its value, the
+SVD's name for it and its description, the highest bits first. Choosing
+a field flips a one-bit field, offers a field's named values, or asks
+for a wider field's number; the number is written again as it was (`0x`
+and its digits, more where needed, `u` or `UL`; C++'s `'` groups), as
+one step to undo, and the list comes back for the next field.
+
+The same works in SystemVerilog for a constant of a packed struct's type
+(`localparam cfg_t CFG = 7'h2D;`, `cfg_t c = ...`, `cfg_t'(...)`): its
+fields from the typedef in the files open, an enum's names for a field of
+that enum type, the number written again as `7'h..`.
 
 ### Which interrupts and tasks share which globals
 

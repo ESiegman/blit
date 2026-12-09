@@ -87,6 +87,8 @@ public:
         virtual bool paste_ask(const TermView& v, const std::string& text) = 0;
         // What is typed into a terminal that broadcasts, to the others that do.
         virtual void broadcast(const TermView& from, std::string_view bytes) = 0;
+        // Predictive echo for a terminal on another machine (terminal.predict): 0 off, 1 once echoes are slow, 2 on.
+        virtual int predict() { return 1; }
     };
 
     TermTabs(Host& host, Renderer& gpu);
@@ -244,6 +246,8 @@ public:
     // (The tests.)
     std::string dump(TermView& v);
     static std::string dim_dump(TermView& v);
+    static bool guessing(const TermView& v);  // predictive echo: characters shown before their echo
+    static std::string predict_dump(TermView& v);  // what is shown before its echo, and the last echo's time
     // Its commands as marked: each "prompt ROW", then "> ROW" (its output), "= CODE" (its end), rows from the screen's top (less than 0: in the history); and the links on the screen's text.
     static std::string marks_dump(TermView& v);
     static bool shows(TermView& v, const std::string& text);      // the screen has this text
@@ -260,6 +264,7 @@ private:
     void copy(TermView& v);
     void paste(TermView& v);
     void type(TermView& v, std::string_view bytes);  // as typed: and to the others, while it broadcasts
+    bool guess(TermView& v, const char* text);  // predictive echo: what is typed guessed where it will show
     Key vi_key(TermView& v, const SDL_KeyboardEvent& k);
     void vi_text(TermView& v, const char* text);
     void vi_yank(TermView& v, u64 lines = 1);
