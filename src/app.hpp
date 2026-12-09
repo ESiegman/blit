@@ -723,6 +723,12 @@ private:
     void hdl_fuzz();  // "Fuzz the design with coverage (Verilator)…" (appfuzz.cpp)
     void hdl_fuzz_run(const std::string& top, double seconds);
     void fuzz_ended(const std::string& dir, const std::string& name, int status);
+    // Causal profiling with Coz (appcoz.cpp): run, read, shown as a report.
+    void coz_profile();
+    void coz_run(const std::string& command, const std::string& cwd);
+    void coz_ended(const std::string& dir, const std::string& name, int status);
+    void coz_open_pick();
+    void coz_open(const std::string& path);
     const std::vector<std::pair<u32, std::string>>& hdl_benches(const Doc& d);
     bool hdl_bench_at(const Doc& d, u64 line, std::string* name = nullptr);
     void fpga_clock_wizard();

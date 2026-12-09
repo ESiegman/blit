@@ -4894,6 +4894,29 @@ Each recording opens in a tab of its own:
 processes and records the one chosen (`perf record -p`, `xctrace record
 --attach`) until **Stop**; the profile opens as a recording does.
 
+**Causal profiling.** "Profile with Coz: which lines would speed the
+program up (causal profiling)…" (`\pC`, Linux) asks for the program and
+its arguments (the Debug tab's, else the one the build made) and runs it
+under [Coz](https://github.com/plasma-umass/coz) as a task, in the
+program's folder. A sampling profile says where the time goes; a causal
+profile says what making a line faster would do to the whole program, which
+differs wherever threads wait for each other. Coz measures it by slowing
+everything else down while a line runs, a different line and amount each
+half second. The program says what progress is with Coz's `COZ_PROGRESS`
+(from `coz.h`, a request done, a frame drawn) and is built with `-g`;
+the longer it runs, the surer the result. As it ends, a report opens (the
+project's state folder, `profile/causal-profile.md`), read as Coz's own
+viewer reads it: the line to optimize first, every line by impact (the
+largest normalized area under its speedup curve, as the viewer sorts them),
+the best speedup measured and its samples, each linked to its place, then
+each line's curve as a sparkline with its points ("50% → +33%": that line
+made 50% faster, the progress point 33% faster). A line made faster that
+slows the program (contention) shows its lowest point too. Few
+measurements are shown, as the viewer's slider lowers to them, and said
+so. "Open a Coz profile…" (`\pQ`) shows one made before
+(`profile.coz` or `profile.jsonl`, either of Coz's formats, or several
+runs' appended); "Open a profile…" passes a `.coz` file to it.
+
 **Counting events.** "Count the Profile tab's program's events (perf
 stat)" (Linux) runs the program under `perf stat` and opens its counters
 (cycles, instructions, branch and cache misses, each with its rate) as a

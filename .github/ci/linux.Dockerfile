@@ -44,6 +44,17 @@ RUN mkdir /tmp/svb && cd /tmp/svb && git init -q && git remote add origin https:
     && git fetch -q --depth 1 origin "$SV_BUGPOINT" && git checkout -q FETCH_HEAD \
     && cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release >/dev/null && cmake --build build --target sv-bugpoint \
     && install -m 755 build/sv-bugpoint /usr/local/bin/ && cd / && rm -rf /tmp/svb && sv-bugpoint --help | head -1
+# Coz, for "Profile with Coz" (tests/drive/profviews.py's
+# test_causal_profiling_with_coz runs a real causal profile): not packaged
+# for Ubuntu, so built at a fixed commit (0.2.5's), with the LIEF and
+# libelfin its build fetches. It installs coz (a Python script), libcoz.so
+# and coz.h under /usr/local.
+ARG COZ=63f83f4f053bbea30009fab970e8000215299047
+RUN mkdir /tmp/coz && cd /tmp/coz && git init -q && git remote add origin https://github.com/plasma-umass/coz \
+    && git fetch -q --depth 1 origin "$COZ" && git checkout -q FETCH_HEAD \
+    && cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr/local >/dev/null && cmake --build build \
+    && cmake --install build >/dev/null && ldconfig && cd / && rm -rf /tmp/coz \
+    && coz --version && test -f /usr/local/include/coz.h
 # (Git asks who is committing, and refuses a folder another user owns: the
 # checkout is the runner's, mounted.)
 RUN git config --system user.name blit-ci && git config --system user.email ci@blit.invalid \

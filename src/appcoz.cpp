@@ -1,0 +1,108 @@
+// "Profile the Profile tab's program with Coz (causal profiling)…" (coz.hpp):
+// the program (with its arguments) run under `coz run` as a task, in its
+// folder, and as it ends its causal profile read and shown as a report:
+// the lines that would speed the program up most if made faster. "Open a
+// Coz profile…" shows one made before (profile.coz or profile.jsonl).
+#include <cstdio>
+#include <string>
+
+#include "app.hpp"
+#include "build.hpp"
+#include "coz.hpp"
+#include "fsio.hpp"
+#include "lsp.hpp"
+
+namespace blit {
+
+namespace {
+
+// The last Coz run: its folder, its name, and where its profile goes.
+struct CozLast {
+    std::string dir, name, out;
+};
+CozLast& coz_last() {
+    static CozLast c;
+    return c;
+}
+
+}  // namespace
+
+void App::coz_profile() {
+    if (Lsp::find_program("coz").empty()) return notify("Causal profiling needs Coz (github.com/plasma-umass/coz), which is not on the PATH", 1);
+    // (The program the Debug tab runs, with its arguments; else the one the folder's build made.)
+    std::string program, args, cwd;
+    debug_target(&program, &args, &cwd);
+    if (program.empty() || program.starts_with("-m ")) program = build_program(), args.clear(), cwd.clear();
+    std::string start = program.empty() ? std::string() : sh_word(program);
+    if (!args.empty()) start += " " + args;
+    find_choose(kFindInput, "Profile with Coz (the program and its arguments; it marks progress with COZ_PROGRESS)", start, [this, cwd](const std::string& typed) {
+        if (typed.find_first_not_of(" \t") == std::string::npos) return;
+        coz_run(typed, cwd);
+    });
+}
+
+void App::coz_run(const std::string& command, const std::string& cwd) {
+    const std::string* rootp = panel_root();
+    const std::string root = rootp ? *rootp : default_workdir();
+    if (is_remote(root)) return notify("Causal profiling runs on this machine: the project is on another", 1);
+    std::string dir = cwd;
+    if (dir.empty()) {
+        // (The program's folder, when it is named by its path.)
+        std::string first = command.substr(0, command.find(' '));
+        if (first.size() > 1 && (first.front() == '\'' || first.front() == '"')) first = first.substr(1, first.size() - 2);
+        dir = first.find('/') != std::string::npos ? parent_of(first.front() == '/' ? first : root + "/" + first) : root;
+    }
+    std::string err;
+    const std::string state = project_state(root, "profile");
+    fs_mkdirs(state, &err);
+    const std::string out = state + "/profile.jsonl";
+    // (Coz adds to a profile; each run starts its own.)
+    const std::string cmd = "rm -f " + sh_word(out) + " && coz run --legacy-format -o " + sh_word(out) + " --- " + command;
+    BuildTask t;
+    t.name = "Coz: " + command.substr(0, 60);
+    t.cmd = cmd;
+    coz_last() = {dir, t.name, out};
+    notify("Profiling with Coz: each line is slowed in turn to see what speeding it up would do; the longer it runs, the surer the result");
+    build_command(dir, cmd, t.name, {}, &t);
+}
+
+// A run ended: a Coz run's profile read and shown.
+void App::coz_ended(const std::string& dir, const std::string& name, int status) {
+    const CozLast& c = coz_last();
+    if (c.out.empty() || dir != c.dir || name != c.name) return;
+    if (fs_kind(c.out) != 1) return notify("Coz wrote no profile" + std::string(status ? " (the run failed: see its output)" : ""), 1);
+    coz_open(c.out);
+}
+
+void App::coz_open_pick() {
+    const std::string* rootp = panel_root();
+    const std::string start = rootp ? project_state(*rootp, "profile") + "/" : std::string();
+    find_choose(kFindOpen, "Open a Coz profile", start, [this](const std::string& path) {
+        if (!path.empty()) coz_open(path);
+    });
+}
+
+void App::coz_open(const std::string& path) {
+    std::string text, err;
+    if (!fs_read(path, &text)) return notify("Could not read " + path, 1);
+    const CozProfile p = coz_read(text);
+    if (!p.error.empty()) return notify("Coz: " + p.error, 1);
+    const std::string* rootp = panel_root();
+    const std::string root = rootp ? *rootp : parent_of(path);
+    const std::string dir = project_state(root, "profile");
+    fs_mkdirs(dir, &err);
+    const std::string md_path = dir + "/causal-profile.md";
+    const std::string md = coz_report(p, "Causal profile", root);
+    if (!fs_write(md_path, md, &err)) return notify("Could not write " + md_path + ": " + err, 1);
+    reread_written(md_path, md);
+    if (!open_path(md_path.c_str())) return;
+    if (pane_->doc) pane_->doc->read_only = true;
+    md_open();
+    const CozLine& top = p.lines.front();
+    char imp[32];
+    std::snprintf(imp, sizeof imp, "%.0f%%", top.impact * 100);
+    if (top.impact <= 0.005) return notify("Causal profile: " + std::to_string(p.lines.size()) + (p.lines.size() == 1 ? " line" : " lines") + " measured; none speeds the program up when made faster");
+    notify("Causal profile: " + std::to_string(p.lines.size()) + (p.lines.size() == 1 ? " line" : " lines") + " measured; optimize " + top.where + " first (impact " + imp + ")");
+}
+
+}  // namespace blit

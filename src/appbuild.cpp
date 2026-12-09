@@ -109,6 +109,7 @@ struct App::BuildUi final : Builds::Host {
     void run_ended(const std::string& dir, const std::string& cmd, const std::string& name, int status, i64 started_at) override {
         app.prov_ended(dir, cmd, name, status, started_at);
         app.fuzz_ended(dir, name, status);
+        app.coz_ended(dir, name, status);
     }
     void test_ended(u64 doc) override { app.test_ended(doc); }
     void test_output(const std::string& task, const std::string& key, const std::vector<BuildScan::TestResult>& results) override { app.test_output(task, key, results); }
