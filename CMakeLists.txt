@@ -480,7 +480,7 @@ target_sources(blit PRIVATE src/appnav.cpp)
 target_sources(blit PRIVATE src/serial.cpp src/streamtab.cpp src/serialtab.cpp src/appserial.cpp src/pump.cpp)
 # Embedded checks and decoders: serial frames, an STM32H7's DMA buffers, udev
 # rules, clock trees, GPIO pins (embcheck.cpp), and their commands (appemb.cpp).
-target_sources(blit PRIVATE src/appemb.cpp src/embcheck.cpp src/apppio.cpp src/appmca.cpp src/appmex.cpp src/apppyconsole.cpp src/topdown.cpp src/appprojects.cpp src/sysview.cpp src/appsysview.cpp src/blockdesign.cpp src/hls.cpp src/apphls.cpp src/triton.cpp src/arraycmp.cpp src/apparraycmp.cpp src/lfs.cpp src/applfs.cpp src/todos.cpp src/apptodos.cpp src/appcompare.cpp src/tex.cpp src/apptex.cpp src/appgitlab.cpp src/espparts.cpp src/appesp.cpp src/can.cpp src/appcan.cpp src/mcuboot.cpp src/appmcuboot.cpp src/scpi.cpp src/appscpi.cpp)
+target_sources(blit PRIVATE src/appemb.cpp src/embcheck.cpp src/apppio.cpp src/appmca.cpp src/appmex.cpp src/apppyconsole.cpp src/topdown.cpp src/appprojects.cpp src/sysview.cpp src/appsysview.cpp src/blockdesign.cpp src/hls.cpp src/apphls.cpp src/triton.cpp src/arraycmp.cpp src/apparraycmp.cpp src/lfs.cpp src/applfs.cpp src/todos.cpp src/apptodos.cpp src/appcompare.cpp src/tex.cpp src/apptex.cpp src/appgitlab.cpp src/espparts.cpp src/appesp.cpp src/can.cpp src/appcan.cpp src/mcuboot.cpp src/appmcuboot.cpp src/scpi.cpp src/appscpi.cpp src/usbdesc.cpp src/appusbdesc.cpp)
 # FPGA work: expressions over a design's names (a wave search, parameters' values).
 target_sources(blit PRIVATE src/hdlexpr.cpp src/apphdlcheck.cpp src/vivadomsgs.cpp src/appfpgamsg.cpp src/appfpgagen.cpp)
 # The loopback socket module (a tool's TCP port here, connected to again as
@@ -711,6 +711,10 @@ if(BLIT_DEV)
   add_executable(blit_scpi_test tests/scpi_test.cpp src/scpi.cpp src/serial.cpp $<$<PLATFORM_ID:Linux>:src/serial_linux.cpp>)
   target_link_libraries(blit_scpi_test PRIVATE blit_core)
   add_test(NAME scpi COMMAND blit_scpi_test)
+  # A USB device's descriptors (tests/usbdesc_test.cpp).
+  add_executable(blit_usbdesc_test tests/usbdesc_test.cpp src/usbdesc.cpp)
+  target_link_libraries(blit_usbdesc_test PRIVATE blit_core)
+  add_test(NAME usbdesc COMMAND blit_usbdesc_test)
   # LaTeX and Typst: roots, builds, SyncTeX read, their problems (tests/tex_test.cpp).
   add_executable(blit_tex_test tests/tex_test.cpp src/tex.cpp src/match.cpp)
   target_link_libraries(blit_tex_test PRIVATE blit_core)

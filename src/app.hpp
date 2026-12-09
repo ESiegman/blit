@@ -2615,6 +2615,9 @@ private:
     void scpi_stop_log(ScpiUi& u);
     void scpi_send_lines();
     bool scpi_key(const SDL_KeyboardEvent& k);
+    // A USB device's descriptors (appusbdesc.cpp).
+    void usb_desc_pick();
+    void usb_desc_show(const struct UsbDevice& dev);
     // MCUboot (appmcuboot.cpp): an image signed, one shown, the slots read.
     std::string mcuboot_key();
     void mcuboot_sign();

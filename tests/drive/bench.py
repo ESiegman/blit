@@ -227,3 +227,29 @@ def test_scpi_instrument(t):
     state["heard"].clear()
     out = t.once(connect + "open:%s/setup.scpi;frame;command:Send the lines to the instrument;command:Send the lines to the instrument;command:Send the lines to the instrument;wait:300;settle" % p, p + "/setup.scpi")
     t.check("a script's lines sent, its comments left out", state["heard"], ["*IDN?", "VOLT 5.0", "VOLT?"])
+
+
+def test_usb_descriptors(t):
+    # A board plugged in (a folder laid out as sysfs, BLIT_USB_ROOT): a
+    # TinyUSB CDC and mass storage composite whose descriptors leave out
+    # the interface association, picked and shown with that said.
+    setup(t)
+    root = t.path("usb")
+    dev = bytes([18, 1, 0, 2, 0, 0, 0, 64, 0xFE, 0xCA, 0x01, 0x40, 0, 1, 1, 2, 3, 1])
+    body = bytes([9, 4, 0, 0, 1, 2, 2, 0, 0, 5, 0x24, 0, 0x20, 1, 5, 0x24, 6, 0, 1, 7, 5, 0x81, 3, 8, 0, 16,
+                  9, 4, 1, 0, 2, 0x0A, 0, 0, 0, 7, 5, 0x02, 2, 64, 0, 0, 7, 5, 0x82, 2, 64, 0, 0,
+                  9, 4, 2, 0, 2, 8, 6, 0x50, 0, 7, 5, 0x03, 2, 64, 0, 0, 7, 5, 0x83, 2, 64, 0, 0])
+    conf = bytes([9, 2, (9 + len(body)) & 0xFF, (9 + len(body)) >> 8, 3, 1, 0, 0x80, 50]) + body
+    files = {"idVendor": "cafe", "idProduct": "4001", "bDeviceClass": "00", "manufacturer": "TinyUSB", "product": "TinyUSB Device", "serial": "123456", "speed": "12"}
+    for k, v in files.items():
+        t.write("usb/1-2/" + k, v + "\n")
+    with open(t.path("usb/1-2/descriptors"), "wb") as f:
+        f.write(dev + conf)
+    t.env["BLIT_USB_ROOT"] = root
+    p = t.path("proj")
+    t.write("proj/main.c", "int main(void) { return 0; }\n")
+    out = t.once("workdir:%s;command:Show a USB device's descriptors…;frame;key:Return;settle;frame;docdump:30" % p, p + "/main.c")
+    got = " / ".join(out)
+    t.check("the summary and its error", "USB 2.0 full speed, 1 configuration (CDC ACM (serial) control, mass storage (SCSI, bulk-only)). 1 error, 0 warnings." in got, True)
+    t.check("the error", "CDC interfaces 0 and 1 are not in an interface association" in got, True)
+    t.check("the tree", "Interface 2: mass storage (SCSI, bulk-only), 2 endpoints" in got and "Endpoint 0x83 IN 3: bulk, 64 bytes" in got, True)

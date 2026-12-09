@@ -8296,6 +8296,30 @@ to measure and compare there (a supply's current next to the firmware's
 own trace); `x` stops. Each instrument's link runs on its own thread, so a
 slow one never holds up the window. Closing its tab closes the link.
 
+### A USB device's descriptors
+
+**Show a USB device's descriptors…** (`Space h h u`) lists the USB devices
+plugged in (the board's first, when its run configuration names its serial
+port) and shows what the one picked enumerated as. On Linux the
+descriptors come from sysfs; on macOS from the device through IOKit. No
+tool is needed either way. The page has the device (vendor and product ids,
+strings, USB version and speed, class, EP0's size), each configuration
+(length, power, attributes), its interface associations, interfaces (class
+named: CDC ACM, HID, mass storage, DFU, USBTMC…), their class-specific
+descriptors (CDC's header, call management, ACM and union, HID's report
+length, DFU's transfer size) and endpoints (address, type, packet size,
+interval).
+
+Above the tree come the mistakes device firmware makes, as errors and
+warnings: lengths that don't add up (`wTotalLength`, a `bLength` past the
+end), counts that don't match (`bNumInterfaces`, `bNumEndpoints`,
+`bNumConfigurations`), interface numbers that skip, an endpoint used by
+two interfaces, packet sizes and intervals the speed doesn't allow (a
+full-speed bulk endpoint on a high-speed device), a CDC function in a
+composite device without an interface association (the serial port that
+never appears on Windows), a CDC union naming an interface that isn't
+there, and a missing serial number string.
+
 ### Signed images and MCUboot's slots
 
 **Sign the image (MCUboot)…** (`Space h V s`) runs MCUboot's `imgtool
