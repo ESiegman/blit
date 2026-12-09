@@ -1,0 +1,19 @@
+Copyright 1986-2022 Xilinx, Inc. All Rights Reserved. Copyright 2022-2026 Advanced Micro Devices, Inc. All Rights Reserved.
+---------------------------------------------------------------------------------------------------------------------------------------------
+| Tool Version : Vivado v.2026.2 (lin64) Build 6713330 Sat Nov 07 07:29:37 UTC 2026
+| Date         : Mon Nov 23 00:11:14 2026
+| Host         : archlinux running 64-bit Arch Linux
+| Command      : report_cdc -file cdc.rpt
+| Design       : blink
+| Device       : xc7a35tcpg236-1
+| Speed File   : -1
+| Design State : Routed
+---------------------------------------------------------------------------------------------------------------------------------------------
+
+CDC Report
+
+Severity  ID      Count  Description
+--------  ------  -----  -------------------------------------------
+Critical  CDC-1   1      1-bit unknown CDC circuitry
+Warning   CDC-13  2      1-bit CDC path on a non-FD primitive
+Info      CDC-3   1      1-bit synchronized with ASYNC_REG property

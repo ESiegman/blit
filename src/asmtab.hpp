@@ -42,6 +42,9 @@ struct AsmTab {
     bool placed = false;        // (its cursor put on the file's own code, the first time there was some)
     const void* samples = nullptr;  // (the samples it was filled with)
     std::vector<u64> weight;    // each line's samples (for ]s and [s)
+    // A listing kept by a compiler of its own (a Triton kernel's .amdgcn in
+    // Triton's cache): read as it is, not made; `path` the source it names.
+    std::string listing;
 };
 
 }  // namespace blit

@@ -7,6 +7,8 @@
 #include <stop_token>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 #include "traceindex.hpp"
 
@@ -19,6 +21,7 @@ struct TraceAbout {
     u64 api = 0, dispatches = 0, copies = 0, markers = 0;
     u64 spans = 0;    // (a trace of no API: its spans, all told)
     u64 samples = 0;  // (the CPU's, rocprof-sys's)
+    std::string memory;  // (GPU memory's peaks and what was never freed, as Markdown: rocprofv3's memory allocation trace)
 };
 
 bool read_chrome_trace(std::string_view text, TraceIndex* out, TraceAbout* about, std::string* why);
@@ -30,6 +33,10 @@ bool looks_like_chrome_trace(std::string_view head);
 // rocprof-sys's, the Perfetto SDK's), deflated packets and all.
 bool read_perfetto_trace(std::string_view bytes, TraceIndex* out, TraceAbout* about, std::string* why);
 bool looks_like_perfetto(std::string_view head);
+// rocprofv3's CSV output (tracecsv.cpp): its files (path, text), of one
+// process or of several (each one's PID_ prefix, or folder).
+bool looks_like_rocprof_csv(const std::string& path);
+bool read_rocprof_csv(const std::vector<std::pair<std::string, std::string>>& files, TraceIndex* out, TraceAbout* about, std::string* why);
 // A file read as whichever of those it is (here, or another machine's:
 // a database asked there through blit's agent). (tracerocpd.cpp, blit's own.)
 bool read_trace_file(const std::string& path, std::stop_token stop, TraceIndex* out, TraceAbout* about, std::string* why);

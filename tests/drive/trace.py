@@ -284,3 +284,49 @@ def test_a_systemview_recording(t):
     names = [l[:18].strip(" │") for l in got[5:got.index("") if "" in got else len(got)] if l[:18].strip(" │")]
     t.check("its tracks, the tasks in the order they were made", names,
             ["▾ Blinky", "Interrupts", "main", "sensor", "logger", "Idle", "Marks", "CPU load %"])
+
+
+def rocprof_csv(t, pid, gpu, leak):
+    """One rank's rocprofv3 CSV output (--kernel-trace --hip-runtime-trace
+    --rccl-trace --memory-allocation-trace --output-format csv), in its
+    folder (%hostname%/%pid%), as ROCm 7's rocprofv3 writes its columns."""
+    d = "proj/run/node1/%d/" % pid
+    T = 1_000_000_000 + 1000 * (pid - 4100)
+    t.write(d + "%d_hip_api_trace.csv" % pid, "\"Domain\",\"Function\",\"Process_Id\",\"Thread_Id\",\"Correlation_Id\",\"Start_Timestamp\",\"End_Timestamp\"\n"
+            + "\"HIP_RUNTIME_API\",\"hipMalloc\",\"%d\",\"%d\",\"1\",\"%d\",\"%d\"\n" % (pid, pid, T, T + 20_000)
+            + "\"HIP_RUNTIME_API\",\"hipMalloc\",\"%d\",\"%d\",\"2\",\"%d\",\"%d\"\n" % (pid, pid, T + 30_000, T + 50_000)
+            + "\"HIP_RUNTIME_API\",\"hipLaunchKernel\",\"%d\",\"%d\",\"3\",\"%d\",\"%d\"\n" % (pid, pid, T + 100_000, T + 110_000)
+            + "\"HIP_RUNTIME_API\",\"hipFree\",\"%d\",\"%d\",\"5\",\"%d\",\"%d\"\n" % (pid, pid, T + 900_000, T + 910_000))
+    t.write(d + "%d_rccl_api_trace.csv" % pid, "\"Domain\",\"Function\",\"Process_Id\",\"Thread_Id\",\"Correlation_Id\",\"Start_Timestamp\",\"End_Timestamp\"\n"
+            + "\"RCCL_API\",\"ncclAllReduce\",\"%d\",\"%d\",\"4\",\"%d\",\"%d\"\n" % (pid, pid, T + 400_000, T + 700_000))
+    t.write(d + "%d_kernel_trace.csv" % pid, "\"Kind\",\"Agent_Id\",\"Queue_Id\",\"Stream_Id\",\"Thread_Id\",\"Dispatch_Id\",\"Kernel_Id\",\"Kernel_Name\",\"Correlation_Id\",\"Start_Timestamp\",\"End_Timestamp\",\"LDS_Block_Size\",\"Scratch_Size\",\"VGPR_Count\",\"Accum_VGPR_Count\",\"SGPR_Count\",\"Workgroup_Size_X\",\"Workgroup_Size_Y\",\"Workgroup_Size_Z\",\"Grid_Size_X\",\"Grid_Size_Y\",\"Grid_Size_Z\"\n"
+            + "\"KERNEL_DISPATCH\",\"Agent %d\",\"1\",\"0\",\"%d\",\"1\",\"9\",\"void scale<float>(float*, int)\",\"3\",\"%d\",\"%d\",\"0\",\"0\",\"8\",\"0\",\"16\",\"256\",\"1\",\"1\",\"1048576\",\"1\",\"1\"\n" % (gpu, pid, T + 120_000, T + 380_000))
+    t.write(d + "%d_memory_allocation_trace.csv" % pid, "\"Kind\",\"Operation\",\"Agent_Id\",\"Allocation_Size\",\"Address\",\"Correlation_Id\",\"Start_Timestamp\",\"End_Timestamp\"\n"
+            + "\"MEMORY_ALLOCATION\",\"MEMORY_ALLOCATION_ALLOCATE\",\"Agent %d\",\"4194304\",\"0x00007f0000000000\",\"1\",\"%d\",\"%d\"\n" % (gpu, T + 10_000, T + 19_000)
+            + "\"MEMORY_ALLOCATION\",\"MEMORY_ALLOCATION_ALLOCATE\",\"Agent %d\",\"1048576\",\"0x00007f0000400000\",\"2\",\"%d\",\"%d\"\n" % (gpu, T + 40_000, T + 49_000)
+            + ("" if leak else "\"MEMORY_ALLOCATION\",\"MEMORY_ALLOCATION_FREE\",\"Agent 0\",\"0\",\"0x00007f0000400000\",\"6\",\"%d\",\"%d\"\n" % (T + 905_000, T + 906_000))
+            + "\"MEMORY_ALLOCATION\",\"MEMORY_ALLOCATION_FREE\",\"Agent 0\",\"0\",\"0x00007f0000000000\",\"5\",\"%d\",\"%d\"\n" % (T + 902_000, T + 903_000))
+
+
+def test_rocprof_csv_ranks(t):
+    # rocprofv3's CSV output from two ranks of an RCCL job (each in its own
+    # %hostname%/%pid% folder): one timeline, the collectives of each rank
+    # side by side at the top, then each process's threads, its GPU's
+    # queue (a kernel's registers and sizes in its fields), and its GPU
+    # memory in use over time; "Show the trace's GPU memory": each one's
+    # peak, and what one rank never freed, with the call that made it.
+    setup(t)
+    rocprof_csv(t, 4100, 2, False)
+    rocprof_csv(t, 4101, 3, True)
+    got = opened(t, t.path("proj/run/node1/4100/4100_kernel_trace.csv"), "tracedump")
+    t.check("the tab named for the file opened", got[0], "Trace: 4100_kernel_trace.csv")
+    t.check("the heading: two processes", "2 processes" in got[1] and "rocprofv3 CSV" in got[1], True)
+    labels = [label(l) for l in got[5:] if label(l)]
+    for want in ("▾ RCCL collectives", "Process 4100", "Process 4101", "Thread 4100", "GPU 2 queue 1", "GPU 3 queue 1"):
+        t.check("a track: " + want, any(l.startswith(want[:16]) for l in labels), True)
+    t.check("the collectives first", labels[0].startswith("▾ RCCL collectiv"), True)
+    got = opened(t, t.path("proj/run/node1/4101/4101_hip_api_trace.csv"), "command:Show the trace's GPU memory;frame;docdump:60")
+    text = " ".join(got)
+    t.check("memory: each process's peak and what was left", "| 3 | 5.0 MiB | 1.0 MiB |" in text and "| 2 | 5.0 MiB | 0 B |" in text, True)
+    t.check("memory: what one never freed, and the call that made it", "| `0x7f0000400000` | 1.0 MiB | 3 | `hipMalloc` | 2 |" in text, True)
+    t.check("memory: the other freed everything", "Everything allocated was freed." in text, True)

@@ -5,6 +5,7 @@
 #include <charconv>
 #include <cmath>
 #include <cstdio>
+#include <tuple>
 
 #include "json.hpp"
 
@@ -241,6 +242,101 @@ bool vivado_timing(std::string_view name, const std::vector<std::string_view>& l
 }
 
 // ---------------------------------------------------------------- nextpnr
+
+// A boxed table's row as its cells ("| a | b |" -> a, b); none if it is not one.
+std::vector<std::string_view> box_cells(std::string_view l) {
+    std::vector<std::string_view> cells;
+    l = trim(l);
+    if (!l.starts_with('|')) return cells;
+    for (size_t at = 1; at < l.size();) {
+        const size_t e = std::min(l.find('|', at), l.size());
+        if (e > at || e < l.size()) cells.push_back(trim(l.substr(at, e - at)));
+        at = e + 1;
+    }
+    if (!cells.empty() && cells.back().empty() && l.ends_with('|')) cells.pop_back();
+    return cells;
+}
+
+// Which report_* a Vivado report is, by its heading's Command ("report_power -file power.rpt" -> "report_power").
+std::string vivado_command(const std::vector<std::string_view>& lines) {
+    const std::string c = heading_value(lines, "Command");
+    return c.substr(0, c.find(' '));
+}
+
+// report_power's summary: "| Total On-Chip Power (W)  | 0.123 |", and the rest of its key | value rows.
+bool vivado_power(const std::vector<std::string_view>& lines, FpgaResults* r) {
+    bool any = false;
+    for (const std::string_view l : lines) {
+        const std::vector<std::string_view> c = box_cells(l);
+        if (c.size() != 2) continue;
+        double v = 0;
+        const bool n = number(c[1].substr(0, c[1].find_first_of(" *")), &v);
+        if (c[0] == "Total On-Chip Power (W)" && n) r->watts = v, any = true;
+        else if (c[0] == "Dynamic (W)" && n) r->dynamic = v;
+        else if (c[0] == "Device Static (W)" && n) r->device_static = v;
+        else if (c[0] == "Junction Temperature (C)" && n) r->junction = v;
+        else if (c[0] == "Confidence Level") r->confidence = std::string(c[1]);
+    }
+    if (!any) return false;
+    r->power = true;
+    r->tool = "Vivado";
+    if (const std::string d = heading_value(lines, "Device"); !d.empty() && r->device.empty()) r->device = d;
+    return true;
+}
+
+// report_methodology's and report_drc's summary table: "| Rule | Severity | Description | Violations |".
+bool vivado_rules(const std::vector<std::string_view>& lines, std::vector<FpgaCheck>* out) {
+    bool table = false, any = false;
+    std::vector<FpgaCheck> got;
+    for (const std::string_view l : lines) {
+        const std::vector<std::string_view> c = box_cells(l);
+        if (c.size() == 4 && c[0] == "Rule" && c[1] == "Severity" && c[3] == "Violations") {
+            table = any = true;
+            continue;
+        }
+        if (!table) {
+            if (trim(l).starts_with("Violations found:")) any = true;  // (none broken: no table)
+            continue;
+        }
+        if (trim(l).starts_with('+')) continue;
+        if (c.size() != 4) {
+            table = false;
+            continue;
+        }
+        double n = 0;
+        if (!number(c[3], &n)) continue;
+        got.push_back({std::string(c[0]), std::string(c[1]), std::string(c[2]), static_cast<u32>(n)});
+    }
+    if (!any) return false;
+    *out = std::move(got);
+    return true;
+}
+
+// report_cdc's rules: "Critical  CDC-1  4  1-bit unknown CDC circuitry" (its
+// Summary by Type), boxed or set out under dashes.
+bool vivado_cdc(const std::vector<std::string_view>& lines, FpgaResults* r) {
+    std::vector<FpgaCheck> got;
+    for (const std::string_view l : lines) {
+        std::vector<std::string_view> w;
+        if (const std::vector<std::string_view> c = box_cells(l); c.size() >= 4) w = c;
+        else w = words_of(l);
+        if (w.size() < 4 || (w[0] != "Critical" && w[0] != "Warning" && w[0] != "Info") || !w[1].starts_with("CDC-")) continue;
+        double n = 0;
+        if (!number(w[2], &n)) continue;
+        std::string what;
+        if (box_cells(l).size() >= 4) what = std::string(w[3]);
+        else {
+            const size_t at = l.find(w[3]);
+            what = std::string(trim(l.substr(at)));
+        }
+        if (std::ranges::find(got, std::string(w[1]), &FpgaCheck::id) == got.end()) got.push_back({std::string(w[1]), std::string(w[0]), what, static_cast<u32>(n)});
+    }
+    if (got.empty() && vivado_command(lines) != "report_cdc") return false;
+    r->cdc = std::move(got);
+    r->has_cdc = true;
+    r->tool = "Vivado";
+    return true;
+}
 
 bool nextpnr_json(const json::Doc& d, FpgaResults* r) {
     const json::Value u = d.root()["utilization"], f = d.root()["fmax"];
@@ -596,6 +692,17 @@ bool fpga_results_take(std::string_view name, std::string_view text, FpgaResults
     bool took = false;
     took = vivado_utilization(name, lines, r) || took;
     took = vivado_timing(name, lines, r) || took;
+    {
+        // (Vivado's checks, each by what its heading says it is.)
+        const std::string cmd = vivado_command(lines);
+        if (cmd == "report_power" || cmd.empty()) took = vivado_power(lines, r) || took;
+        if (cmd == "report_methodology" || (cmd.empty() && text.find("Report Methodology") != std::string_view::npos)) {
+            if (vivado_rules(lines, &r->methodology)) r->has_methodology = took = true, r->tool = "Vivado";
+        } else if (cmd == "report_drc" || (cmd.empty() && text.find("Report DRC") != std::string_view::npos)) {
+            if (vivado_rules(lines, &r->drc)) r->has_drc = took = true, r->tool = "Vivado";
+        }
+        if (cmd == "report_cdc" || (cmd.empty() && text.find("CDC Report") != std::string_view::npos)) took = vivado_cdc(lines, r) || took;
+    }
     took = nextpnr_log(lines, r) || took;
     took = yosys_stat(lines, r) || took;
     took = lattice_map(lines, r) || took;
@@ -640,6 +747,30 @@ std::string fpga_results_words(const FpgaResults& now, const FpgaResults* before
         use += (use.empty() ? "" : ", ") + s;
     }
     if (!use.empty()) parts.push_back(std::move(use));
+    if (now.power) {
+        std::string w = fmt("%.3f", now.watts) + " W";
+        if (before && before->power)
+            if (const std::string d = change(now.watts, before->power ? before->watts : 0, "%.3f"); !d.empty()) w += " (" + d + ")";
+        parts.push_back(std::move(w));
+    }
+    // (The checks: their rules broken of the worst severities, counted.)
+    std::string checks;
+    auto broken = [&](const std::vector<FpgaCheck>& v, bool has, const char* what) {
+        if (!has) return;
+        u32 crit = 0, warn = 0;
+        for (const FpgaCheck& c : v) {
+            if (c.severity.starts_with("Critical") || c.severity == "Error") crit += c.count;
+            else if (c.severity == "Warning") warn += c.count;
+        }
+        std::string s = std::string(what) + " ";
+        if (!crit && !warn) s += "clean";
+        else s += (crit ? std::to_string(crit) + " critical" : std::string()) + (crit && warn ? ", " : "") + (warn ? std::to_string(warn) + (warn == 1 ? " warning" : " warnings") : std::string());
+        checks += (checks.empty() ? "" : ", ") + s;
+    };
+    broken(now.cdc, now.has_cdc, "CDC");
+    broken(now.methodology, now.has_methodology, "methodology");
+    broken(now.drc, now.has_drc, "DRC");
+    if (!checks.empty()) parts.push_back(std::move(checks));
     std::string out;
     for (const std::string& p : parts) out += (out.empty() ? "" : " \xC2\xB7 ") + p;
     return out;
@@ -711,6 +842,37 @@ std::string fpga_results_markdown(const FpgaResults& now, const FpgaResults* bef
                 }
         md += table(rows) + "\n";
     }
+    if (now.power) {
+        md += "## Power\n\n";
+        std::vector<std::vector<std::string>> rows{{"", "On-chip (W)", "Dynamic (W)", "Static (W)", "Junction (C)"}};
+        rows.push_back({"Now", fmt("%.3f", now.watts), fmt("%.3f", now.dynamic), fmt("%.3f", now.device_static), fmt("%.1f", now.junction)});
+        if (before && before->power)
+            rows.push_back({"Change", change(now.watts, before->watts, "%.3f"), change(now.dynamic, before->dynamic, "%.3f"), change(now.device_static, before->device_static, "%.3f"),
+                            change(now.junction, before->junction, "%.1f")});
+        md += table(rows) + "\n";
+        if (!now.confidence.empty()) md += "Vivado's confidence in it: " + now.confidence + (now.confidence == "Low" ? " (no switching activity given: a simulation's SAIF makes it better)" : "") + ".\n\n";
+    }
+    auto checks = [&](const char* heading, const std::vector<FpgaCheck>& v, bool has, const std::vector<FpgaCheck>* was, const char* none) {
+        if (!has) return;
+        md += std::string("## ") + heading + "\n\n";
+        if (v.empty()) {
+            md += std::string(none) + "\n\n";
+            return;
+        }
+        std::vector<std::vector<std::string>> rows{{"Rule", "Severity", "What", "Count", "Change"}};
+        for (const FpgaCheck& c : v) {
+            std::string d;
+            if (was) {
+                const auto it = std::ranges::find(*was, c.id, &FpgaCheck::id);
+                d = change(c.count, it == was->end() ? 0 : it->count, "%.0f");
+            }
+            rows.push_back({c.id, c.severity, c.what, std::to_string(c.count), d});
+        }
+        md += table(rows) + "\n";
+    };
+    checks("Clock domain crossings", now.cdc, now.has_cdc, before && before->has_cdc ? &before->cdc : nullptr, "No crossings that need looking at.");
+    checks("Methodology", now.methodology, now.has_methodology, before && before->has_methodology ? &before->methodology : nullptr, "No methodology rules broken.");
+    checks("Design rule checks", now.drc, now.has_drc, before && before->has_drc ? &before->drc : nullptr, "No design rules broken.");
     // The run's problems.
     md += "## Problems\n\n";
     auto said = [](u32 n, const char* one, const char* many) { return std::to_string(n) + " " + (n == 1 ? one : many); };
@@ -742,6 +904,15 @@ std::string fpga_results_json(const FpgaResults& r) {
     w.key("use").begin_array();
     for (const FpgaUse& u : r.use) w.begin_object().key("name").value(u.name).key("kind").value(u.kind).key("used").value(u.used).key("available").value(u.available).end_object();
     w.end_array();
+    if (r.power)
+        w.key("power").begin_object().key("watts").value(r.watts).key("dynamic").value(r.dynamic).key("static").value(r.device_static).key("junction").value(r.junction)
+            .key("confidence").value(r.confidence).end_object();
+    for (const auto& [key, v, has] : {std::tuple{"methodology", &r.methodology, r.has_methodology}, std::tuple{"drc", &r.drc, r.has_drc}, std::tuple{"cdc", &r.cdc, r.has_cdc}}) {
+        if (!has) continue;
+        w.key(key).begin_array();
+        for (const FpgaCheck& c : *v) w.begin_object().key("id").value(c.id).key("severity").value(c.severity).key("what").value(c.what).key("count").value(c.count).end_object();
+        w.end_array();
+    }
     w.key("from").begin_array();
     for (const std::string& f : r.from) w.value(f);
     w.end_array();
@@ -772,6 +943,17 @@ bool fpga_results_parse(std::string_view text, FpgaResults* r) {
         r->clocks.push_back(std::move(k));
     }
     for (const json::Value u : v["use"]) r->use.push_back({std::string(u["name"].str()), std::string(u["kind"].str()), u["used"].number(), u["available"].number()});
+    if (const json::Value p = v["power"]; p.is_object()) {
+        r->power = true;
+        r->watts = p["watts"].number(), r->dynamic = p["dynamic"].number(), r->device_static = p["static"].number(), r->junction = p["junction"].number();
+        r->confidence = std::string(p["confidence"].str());
+    }
+    for (const auto& [key, out, has] : {std::tuple{"methodology", &r->methodology, &r->has_methodology}, std::tuple{"drc", &r->drc, &r->has_drc}, std::tuple{"cdc", &r->cdc, &r->has_cdc}}) {
+        const json::Value a = v[key];
+        if (!a.exists()) continue;
+        *has = true;
+        for (const json::Value c : a) out->push_back({std::string(c["id"].str()), std::string(c["severity"].str()), std::string(c["what"].str()), static_cast<u32>(c["count"].integer())});
+    }
     for (const json::Value f : v["from"]) r->from.emplace_back(f.str());
     return true;
 }

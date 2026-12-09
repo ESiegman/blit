@@ -262,6 +262,25 @@ bool read_trace_file(const std::string& path, std::stop_token stop, TraceIndex* 
         }
         return db && read_rocpd_trace(*db, stop, out, about, why);
     }
+    if (looks_like_rocprof_csv(path) && !is_remote(path)) {
+        // rocprofv3's CSV files: all of them beside this one, and those of the
+        // other processes of the run (each in a folder of its own beside this
+        // one's: rocprofv3's %hostname%/%pid%).
+        const std::string dir = path.substr(0, path.find_last_of('/'));
+        const std::string up = dir.substr(0, dir.find_last_of('/'));
+        std::vector<std::string> dirs{dir};
+        for (const FsEntry& e : fs_list(up))
+            if (e.dir && up + "/" + e.name != dir && dirs.size() < 256) dirs.push_back(up + "/" + e.name);
+        std::vector<std::pair<std::string, std::string>> files;
+        for (const std::string& d : dirs)
+            for (const FsEntry& e : fs_list(d)) {
+                if (e.dir || !looks_like_rocprof_csv(d + "/" + e.name)) continue;
+                std::string text;
+                if (!fs_read_whole(d + "/" + e.name, &text, why, kFileMost, stop)) return false;
+                files.emplace_back(d + "/" + e.name, std::move(text));
+            }
+        return read_rocprof_csv(files, out, about, why);
+    }
     std::string text;
     if (!fs_read_whole(path, &text, why, kFileMost, stop)) return false;
     if (looks_like_sysview(std::string_view(text).substr(0, 4096), path)) return read_sysview_trace(text, out, about, why);  // (SEGGER SystemView's)

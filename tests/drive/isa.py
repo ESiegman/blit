@@ -419,3 +419,44 @@ def test_the_kernel_log_of_a_failed_run(t):
             "button: \u25b6 make app \u00b7 1 error | make app 1 \u00b7 failed (exit 2) | no file | >\u25b8E GPU driver: amdgpu 0000:03:00.0: amdgpu: [gfxhub] page fault (src_id:0 ring:24 vmid:8)")
     got = once(t, "workdir:%s;frame;buildrun:make segv;buildwait;frame;frame;problemsdump" % t.path("proj"))
     t.check("a failure that is not a GPU's: not looked for", "GPU driver" in " ".join(got), False)
+
+
+TRITON_AMDGCN = """\t.text
+\t.amdgcn_target "amdgcn-amd-amdhsa--gfx942:sramecc+:xnack-"
+\t.amdhsa_code_object_version 5
+\t.globl\tadd_kernel
+\t.p2align\t8
+\t.type\tadd_kernel,@function
+add_kernel:
+.Lfunc_begin0:
+\t.file\t1 "@DIR@" "add.py"
+\t.loc\t1 28 0
+\ts_load_dwordx4 s[4:7], s[0:1], 0x0
+\t.loc\t1 31 24 prologue_end
+\tv_lshlrev_b32_e32 v1, 2, v0
+\t.loc\t1 34 16
+\tglobal_load_dword v2, v1, s[4:5]
+\t.loc\t1 36 17
+\tv_add_f32_e32 v2, v2, v3
+\ts_endpgm
+.Lfunc_end0:
+"""
+
+
+def test_a_triton_kernel(t):
+    # Triton's cache ($TRITON_CACHE_DIR): its kernels listed, newest first,
+    # by name, architecture, Python file and line and warps; the one chosen
+    # in an ISA tab beside its Python file, each instruction at the line it
+    # came from (its .loc). (The cache's files are written as Triton 3 on
+    # ROCm writes them.)
+    t.init(INIT)
+    t.write("proj/add.py", "".join("# line %d\n" % i for i in range(1, 40)))
+    t.write("cache/HASH1/add_kernel.json", '{"hash": "HASH1", "target": {"backend": "hip", "arch": "gfx942", "warp_size": 64}, "num_warps": 4, "num_stages": 2, "shared": 0, "name": "add_kernel"}\n')
+    t.write("cache/HASH1/add_kernel.amdgcn", TRITON_AMDGCN.replace("@DIR@", t.path("proj")))
+    t.write("cache/HASH1/__grp__add_kernel.json", '{"child_paths": {}}\n')
+    env = {"TRITON_CACHE_DIR": t.path("cache")}
+    got = t.once("workdir:%s;command:Show a Triton kernel's GPU code…;frame;finddump" % t.path("proj"), env=env)
+    t.check("listed: its name, arch, Python file and line, warps", any("add_kernel · gfx942 · add.py:28 · 4 warps" in l for l in got), True)
+    got = [l for l in t.once("workdir:%s;command:Show a Triton kernel's GPU code…;frame;key:Return;frame;isadump;tabsdump" % t.path("proj"), env=env) if not l.startswith("blit: ")]
+    t.check("opened beside its Python", any("add.py" in l for l in got) and any("ISA: add_kernel (gfx942)" in l for l in got), True)
+    t.check("its instructions", any("v_add_f32_e32 v2, v2, v3" in l for l in got), True)

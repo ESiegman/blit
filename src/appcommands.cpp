@@ -421,6 +421,7 @@ void App::commands_create() {
     own("Waves: compare with another wave tab\xE2\x80\xA6", {}, [this] { wave_compare_pick(); });
     c.back().waves = true;  // (only with waves in front, as the wave tab's own)
     own("Show the design hierarchy", {}, [this] { hdl_hierarchy(); });
+    own("Show the block design\xE2\x80\xA6", {}, [this] { bd_show(); });
     own("Add the signal at the cursor to the waves", {}, [this] { hdl_wave_add_here(); });
     own("Show the drivers and loads of the signal at the cursor", {}, [this] { hdl_drivers_here(); });
     // SystemVerilog verification (appsv.cpp).
@@ -597,6 +598,7 @@ void App::commands_create() {
     own("Port the file from CUDA (hipify, shown first)", {}, [this] { hipify_preview(); });
     own("Look for CUDA's assumptions in the file (porting lint)", {}, [this] { port_lint(); });
     own("Sweep a command over parameters\xE2\x80\xA6", {}, [this] { sweep_ask(); });
+    own("Sweep a GPU kernel over parameters\xE2\x80\xA6", {}, [this] { sweep_ask(true); });
     own("Stop the sweep", {}, [this] { sweep_stop(); });
     // Terminals: in the split along the bottom.
     own("Show or hide the terminal", {key(SDLK_GRAVE, ctl)}, [this] { term_toggle(); });
@@ -704,6 +706,11 @@ void App::commands_create() {
     own("Show the timing paths", {}, [this] { timing_show(); });
     own("Show the pins", {}, [this] { pins_show(); });
     own("Show the ILA", {}, [this] { ila_show(); });
+    own("Show the VIO probes", {}, [this] { ila_show(true); });
+    own("Run the HLS C simulation", {}, [this] { hls_step(0); });
+    own("Run HLS synthesis", {}, [this] { hls_step(1); });
+    own("Run the HLS C/RTL co-simulation", {}, [this] { hls_step(2); });
+    own("Show the HLS report", {}, [this] { hls_show(); });
     own("Read the part's pins from Vivado", {}, [this] { pins_from_vivado(); });
     own("Show the placed design", {}, [this] { fpga_picture(false); });
     own("Show the routed design", {}, [this] { fpga_picture(true); });
@@ -870,6 +877,9 @@ void App::commands_create() {
     own("Dump a batch job's GPU waves", {}, [this] { job_dump_waves(); });
     own("Show the GPU machine's report", {}, [this] { gpu_report(); });
     own("Open a trace\xE2\x80\xA6", {}, [this] { trace_pick(); });
+    own("Show the trace's GPU memory", {}, [this] { trace_memory(); });
+    own("Show a Triton kernel's GPU code\xE2\x80\xA6", {}, [this] { triton_pick(); });
+    own("Compare two arrays\xE2\x80\xA6", {}, [this] { array_compare_ask(); });
     own("Stop when a HIP call fails (on or off)", {}, [this] { debug_toggle_hip_errors(); });
     own("Show the fault report", {}, [this] { debug_fault_open(); });
     own("Show the peripherals", {}, [this] { debug_periph_open(); });

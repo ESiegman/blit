@@ -1,0 +1,85 @@
+// Vitis HLS (hls.hpp): csynth.rpt's modules and loops, the co-simulation
+// report, the page made of them; a project found (the unified flow's
+// config, the classic flow's hls.app) and each step's command. The
+// reports in tests/hls are written by hand in Vitis HLS's layout (see
+// that folder's README).
+#include <cstdio>
+#include <fstream>
+#include <map>
+#include <sstream>
+#include <string>
+
+#include "hls.hpp"
+
+using namespace blit;
+
+static int failed = 0;
+
+static void check(const char* what, const std::string& got, const std::string& want) {
+    if (got == want) return;
+    std::printf("FAIL: %s\n    expected %s\n    got      %s\n", what, want.c_str(), got.c_str());
+    ++failed;
+}
+
+static void has(const char* what, const std::string& md, const std::string& want) {
+    if (md.find(want) != std::string::npos) return;
+    std::printf("FAIL: %s\n    expected to find %s\n", what, want.c_str());
+    ++failed;
+}
+
+static std::string slurp(const std::string& path) {
+    std::ifstream in(path);
+    std::stringstream ss;
+    ss << in.rdbuf();
+    return ss.str();
+}
+
+int main(int argc, char** argv) {
+    const std::string dir = argc > 1 ? argv[1] : "tests/hls";
+    HlsReport r;
+    std::string why;
+    if (!hls_read_csynth(slurp(dir + "/csynth.rpt"), &r, &why)) {
+        std::printf("FAIL: csynth.rpt not read: %s\n", why.c_str());
+        return 1;
+    }
+    check("top, version, device, solution", r.top + " | " + r.version + " | " + r.device + " | " + r.solution, "fir | 2026.2 | xczu7ev-ffvc1156-2-e | hls");
+    check("rows", std::to_string(r.rows.size()), "6");
+    if (r.rows.size() == 6) {
+        const HlsRow& m = r.rows[4];
+        check("a loop: depth, name, latency, iteration latency, II, trip, pipelined, issue", std::to_string(m.depth) + " " + (m.loop ? "loop " : "module ") + m.name + " " + m.latency + " " + m.iteration + " " + m.interval + " " + m.trip + " " + m.pipelined + " " + m.issue, "2 loop MAC_LOOP 3979 9 31 128 yes II");
+        const HlsRow& top = r.rows[0];
+        check("the top: its resources", top.bram + " | " + top.dsp + " | " + top.ff + " | " + top.lut + " | " + top.uram, "1 (~0%) | 2 (~0%) | 1021 (~0%) | 1630 (~0%) | ");
+        check("a module one in", std::to_string(r.rows[1].depth) + (r.rows[1].loop ? " loop" : " module"), "1 module");
+    }
+    if (!hls_read_cosim(slurp(dir + "/fir_cosim.rpt"), &r)) std::printf("FAIL: the co-simulation report not read\n"), ++failed;
+    check("co-simulation: Verilog only (VHDL NA)", r.cosim.size() == 1 ? r.cosim[0].rtl + " " + r.cosim[0].status + " " + r.cosim[0].latency_max + " " + r.cosim[0].interval_min + " " + r.cosim[0].total : "?", "Verilog Pass 4115 4116 16463");
+    const std::string md = hls_markdown(r);
+    has("heading", md, "# HLS: fir\n\nVitis HLS 2026.2 \xC2\xB7 xczu7ev-ffvc1156-2-e \xC2\xB7 solution hls\n");
+    has("II not met", md, "- Loop `MAC_LOOP`: the initiation interval asked for was not met (31 achieved)\n");
+    has("a loop not pipelined", md, "- Loop `STORE_LOOP` is not pipelined: each of its 4 iterations takes 1 cycles in turn\n");
+    has("a loop's row", md, "| \xC2\xB7 \xC2\xB7 loop MAC_LOOP | 3979 | 13.130 | 9 | 31 | 128 | yes | II | 2.43 |  |  |  |  |  |\n");
+    has("co-simulation row", md, "| Verilog | Pass | 4115 | 4115 | 4115 | 4116 | 4116 | 4116 | 16463 |\n");
+    if (hls_read_csynth("hello\n", &r, &why) || why.find("not a Vitis HLS") == std::string::npos) std::printf("FAIL: not a report: %s\n", why.c_str()), ++failed;
+
+    // Projects.
+    std::map<std::string, std::string> fs = {{"fir/hls_config.cfg", "part=xczu7ev\n[hls]\nsyn.top=fir\n"}, {"other/x.cfg", "[hls]\n"}, {"board.cfg", "baud=9600\n"}};
+    auto read = [&](const std::string& f) { return fs.contains(f) ? fs[f] : std::string(); };
+    HlsProject p;
+    if (!hls_find({"board.cfg", "other/deep/x.cfg", "fir/hls_config.cfg"}, read, &p)) std::printf("FAIL: the unified project not found\n"), ++failed;
+    check("unified: the shallowest config", std::string(p.unified ? "unified " : "classic ") + p.dir + " " + p.config, "unified fir hls_config.cfg");
+    check("unified: C simulation", hls_command(p, HlsStep::kCsim), "vitis-run --mode hls --csim --config hls_config.cfg --work_dir hls");
+    check("unified: synthesis", hls_command(p, HlsStep::kSynth), "v++ -c --mode hls --config hls_config.cfg --work_dir hls");
+    check("unified: co-simulation", hls_command(p, HlsStep::kCosim), "vitis-run --mode hls --cosim --config hls_config.cfg --work_dir hls");
+    check("unified: its reports", hls_report_dir(p), "hls");
+    HlsProject c;
+    if (!hls_find({"hw/fir_prj/hls.app", "hw/fir_prj/opt/opt.aps", "hw/fir.cpp"}, read, &c)) std::printf("FAIL: the classic project not found\n"), ++failed;
+    check("classic: project and solution", std::string(c.unified ? "unified " : "classic ") + c.dir + " " + c.project + " " + c.solution + " " + c.tool, "classic hw fir_prj opt vitis_hls");
+    check("classic: synthesis", hls_command(c, HlsStep::kSynth), "printf '%s\\n' 'open_project fir_prj' 'open_solution opt' csynth_design exit > .blit-hls.tcl && vitis_hls -f .blit-hls.tcl");
+    check("classic: its reports", hls_report_dir(c), "fir_prj/opt");
+    HlsProject none;
+    if (hls_find({"board.cfg", "src/main.c"}, read, &none)) std::printf("FAIL: a .cfg that isn't HLS's taken for one\n"), ++failed;
+
+    if (failed) std::printf("%d failed\n", failed);
+    else std::printf("all passed\n");
+    return failed ? 1 : 0;
+}

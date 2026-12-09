@@ -22,6 +22,7 @@
 #include "buildscan.hpp"
 #include "fsio.hpp"
 #include "isa.hpp"
+#include "triton.hpp"
 #include "missing.hpp"
 #include "profile.hpp"
 #include "remote.hpp"
@@ -665,6 +666,51 @@ std::string App::isa_dump() {
             return out;
         }
     return "no ISA";
+}
+
+}  // namespace blit
+
+namespace blit {
+
+// "Show a Triton kernel's GPU code…": the kernels in Triton's cache,
+// newest first; the one chosen in an ISA tab beside the Python it was
+// written in (its .amdgcn's lines tied to the Python's by their .loc).
+void App::triton_pick() {
+    const std::string cache = triton_cache_dir();
+    std::vector<TritonKernel> ks = triton_kernels(cache);
+    if (ks.empty()) return notify("No Triton kernels in " + cache + ": Triton compiles a kernel on its first call, so run the program once", 1);
+    std::vector<std::string> items;
+    for (const TritonKernel& k : ks) items.push_back(triton_label(k));
+    find_choose_item("Triton kernels (" + cache + ")", items, [this, ks = std::move(ks)](int i) {
+        if (i >= 0 && static_cast<size_t>(i) < ks.size()) triton_open(ks[static_cast<size_t>(i)]);
+    });
+}
+
+void App::triton_open(const TritonKernel& k) {
+    if (k.assembly.empty()) return notify("Triton kept no assembly for " + k.name, 1);
+    if (!k.assembly.ends_with(".amdgcn")) return notify(k.name + " is for an NVIDIA GPU (its PTX): blit's ISA tab reads AMD's", 1);
+    u64 source = 0;
+    if (!k.source.empty() && fs_kind(k.source) == 1 && open_path(k.source.c_str())) {
+        source = pane_->doc ? pane_->doc->id : 0;
+        if (k.line) show_place(k.line - 1, 0);
+    }
+    Pane* const editing = pane_;
+    Pane* into = source ? split_pane(editing, kEdgeRight) : nullptr;
+    if (!into) into = editing;
+    pane_ = into;
+    Doc* d = add_doc(pane_->tab + 1);
+    d->title = "ISA: " + k.name + (k.arch.empty() ? std::string() : " (" + k.arch + ")");
+    d->read_only = true;
+    d->asmv = std::make_shared<AsmTab>();
+    d->asmv->source = source;
+    d->asmv->path = k.source.empty() ? k.assembly : k.source;
+    d->asmv->listing = k.assembly;
+    d->asmv->gpu = true;
+    d->asmv->arch = k.arch;
+    for (size_t i = 0; i < pane_->docs.size(); ++i)
+        if (pane_->docs[i].get() == d) tab_show(i);
+    focus_pane(editing);
+    asm_ask(*d);
 }
 
 }  // namespace blit

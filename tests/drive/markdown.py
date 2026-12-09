@@ -562,6 +562,23 @@ def test_dot(t):
     t.check("not a graph: why", "said" if any("not a DOT graph" in l for l in run(t, "1600x1100", bad)) else run(t, "1600x1100", bad), "said")
 
 
+def test_block_design(t):
+    # A Vivado block design (.bd, JSON): its preview a flowchart of its
+    # blocks and the design's ports, interfaces and nets as edges, and its
+    # blocks and address map as tables. (tests/blockdesign/system.bd is
+    # written by hand in Vivado 2026.2's shape: see its README.)
+    setup(t)
+    with open(os.path.join(t.here, "blockdesign", "system.bd")) as f:
+        g = t.write("system.bd", f.read())
+    layout = dump(t, "1600x1100", g)
+    got = "%d laid, %d nodes, %d edges" % (laid(layout), count(layout, r"^node "), count(layout, r"^edge "))
+    t.check("a block design drawn as a flowchart: 4 blocks and 4 ports, 9 connections", got, "1 laid, 8 nodes, 9 edges")
+    lines = run(t, "1600x1100", g)
+    t.check("its blocks and address map", "said" if "Address map" in lines and any("smartconnect" in l for l in lines) and any("0x41200" in l for l in lines) else lines, "said")
+    bad = t.write("old.bd", '<?xml version="1.0"?>\n<bd:repository/>\n')
+    t.check("an XML block design: why", "said" if any("before 2017" in l for l in run(t, "1600x1100", bad)) else run(t, "1600x1100", bad), "said")
+
+
 def test_today(t):
     # A Gantt chart that marks today is laid out again when the day changes
     # (and not before: its marker is at the day's midnight), at that day; one

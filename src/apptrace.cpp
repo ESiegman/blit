@@ -62,9 +62,22 @@ void trace_tones(const Theme& t, float out[8][4]) {
 
 }  // namespace
 
+// "Show the trace's GPU memory": the trace in front's (else the last
+// opened's) memory allocations, its peaks and what was never freed.
+void App::trace_memory() {
+    const TraceTab* t = pane_->doc && pane_->doc->trace ? pane_->doc->trace.get() : nullptr;
+    if (!t)
+        for (const std::unique_ptr<Pane>& p : panes_)
+            for (const auto& d : p->docs)
+                if (d->trace && !d->trace->v.about.memory.empty()) t = d->trace.get();
+    if (!t) return notify("No trace open: open rocprofv3's CSV output (run with --memory-allocation-trace --output-format csv)", 1);
+    if (t->v.about.memory.empty()) return notify("This trace has no memory allocations: record it with rocprofv3 --memory-allocation-trace --output-format csv", 1);
+    docs_open("GPU memory: " + leaf(t->v.path), t->v.about.memory);
+}
+
 void App::trace_pick() {
     const std::string start = build_root();
-    find_choose(kFindOpen, "Open a trace (rocpd database, Chrome trace JSON)", start.empty() ? std::string() : start + "/", [this](const std::string& path) {
+    find_choose(kFindOpen, "Open a trace (rocpd database, rocprofv3 CSV, Chrome trace JSON)", start.empty() ? std::string() : start + "/", [this](const std::string& path) {
         if (!path.empty()) trace_open(full_path(path));
     });
 }

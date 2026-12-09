@@ -18,10 +18,21 @@ struct IlaProbe {
     std::string radix;    // DISPLAY_RADIX
 };
 
+// A VIO's probe (Vivado's Virtual Input/Output): an input the design
+// drives, read with refresh_hw_vio, or an output blit sets
+// (OUTPUT_VALUE, then commit_hw_vio). Its value as Vivado says it, in its
+// radix (HEX, BINARY, UNSIGNED...).
+struct VioProbe {
+    std::string vio, name, value, radix;
+    u32 width = 0;
+    bool output = false;
+};
+
 struct IlaState {
     std::string part, device, ila, status, ltx;
     u32 depth = 0, windows = 1, position = 0;
     std::vector<IlaProbe> probes;
+    std::vector<VioProbe> vio;
 };
 
 // The Tcl that connects (hw_server, the first target, its first FPGA, the
@@ -45,5 +56,11 @@ std::string ila_compare_shown(const IlaCompare& c);  // "== 40 (hex)", "rising",
 IlaOp ila_op_step(IlaOp op, u32 width, int by);
 // A value typed for a probe: "40", "0x40", "8'h40", "0b1x0x", "12" (unsigned): into c, or why not.
 bool ila_value_typed(std::string_view typed, IlaCompare* c, std::string* why);
+
+// A VIO probe's value as the tab shows it ("0x3", "0b1", "12").
+std::string vio_shown(const VioProbe& p);
+// The Tcl that sets a VIO output to a value typed ("1", "0x40", "8'h40"),
+// and commits it; or "" and why not.
+std::string vio_set_tcl(const VioProbe& p, std::string_view typed, std::string* why);
 
 }  // namespace blit

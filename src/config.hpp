@@ -137,6 +137,9 @@ struct LspServer {
     // = { MATLAB = { indexWorkspace = true } }): each value's dotted path in
     // it, and the value as JSON, put into their JSON by lsp_server_list.
     std::vector<std::pair<std::string, std::string>> settings_at = {}, init_options_at = {};
+    // (Blit's own, not a setting: NAME=value put in its environment when it
+    // starts here: vhdl_ls's VHDL_LS_CONFIG, the project's libraries.)
+    std::vector<std::string> env = {};
     bool operator==(const LspServer&) const = default;
 };
 
