@@ -7,6 +7,7 @@ bus through a DBC (src/appcan.cpp), stand-ins for candump and cansend.
 import os
 import re
 import struct
+import sys
 
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\n"
 
@@ -448,7 +449,9 @@ def test_ulp_programs(t):
     d = p + "/build/esp-idf/main/ulp_main"
     t.write("esp/build/esp-idf/main/ulp_main/ulp_main.ld", "PROVIDE ( ulp_edge_count = 0x50000060 );\nPROVIDE ( ulp_threshold = 0x50000064 );\n")
     t.write("esp/build/esp-idf/main/ulp_main/ulp.c", "unsigned edge_count[2];\nunsigned threshold = 3;\n")
-    subprocess.run([cc, "-c", "ulp.c", "-o", "ulp_main.elf"], cwd=d, check=True)
+    # (An ELF, as esp32ulp-elf makes: on macOS, clang asked for one, its own objects being Mach-O.)
+    elf = ["-target", "x86_64-unknown-linux-gnu"] if sys.platform == "darwin" else []
+    subprocess.run([cc, "-c"] + elf + ["ulp.c", "-o", "ulp_main.elf"], cwd=d, check=True)
     got = " / ".join(t.once("workdir:%s;command:Show the ULP programs (ESP-IDF);wait:300;settle;frame;docdump:30" % p, p + "/main/main.c"))
     t.check("the page: the ULP and what is reserved", "The FSM ULP coprocessor, 512 bytes of RTC memory reserved for it." in got, True)
     t.check("its variables, each's size and where it is used", "| ulp_edge_count | 0x50000060 | 8 | main/main.c:3, main/main.c:4 |" in got and "| ulp_threshold | 0x50000064 | 4 | main/main.c:5 |" in got, True)
