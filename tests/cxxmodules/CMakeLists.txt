@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.28)
+project(mods CXX)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+add_executable(app src/main.cpp)
+target_sources(app PRIVATE FILE_SET CXX_MODULES FILES src/math.cppm src/math-ops.cppm src/text.cppm)
+target_sources(app PRIVATE src/math_impl.cpp)

@@ -380,6 +380,8 @@ std::vector<Leaf> leader_tree() {
     cmd("CS", "analyzer, project", "Run the static analyzer on the project");
     cmd("CC", "sizes vs earlier build\xE2\x80\xA6", "Compare the sizes with an earlier build\xE2\x80\xA6");
     cmd("CV", "vcpkg state", "Show vcpkg's state");
+    cmd("CU", "module graph", "Show the C++ module graph");
+    cmd("CO", "go to imported module", "Go to the imported module");
     cmd("CL", "vcpkg toolchain\xE2\x80\xA6", "Chain-load a preset's toolchain through vcpkg\xE2\x80\xA6");
     cmd("Cp", "optimisation remarks\xE2\x80\xA6", "Read the optimisation remarks\xE2\x80\xA6");
     cmd("CF", "fuzz a target\xE2\x80\xA6", "Fuzz a target\xE2\x80\xA6");

@@ -3462,7 +3462,9 @@ private:
     void sv_profile();           // the simulation profiled (Verilator: appsv.cpp, simprof.hpp)
     void hdl_cores_show();       // FuseSoC's cores, Bender's packages (apphdlpkg.cpp)
     void hdl_core_sim();         // a simulation configuration from a core's target
-    void hdl_deps_fetch();       // bender update, fusesoc library update  // (none: all of them; coverage: and what lines they ran)
+    void hdl_deps_fetch();       // bender update, fusesoc library update
+    void cxx_modules_show();     // the C++20 module graph (appcxxmodules.cpp)
+    void cxx_module_go();        // the interface the import at the cursor names  // (none: all of them; coverage: and what lines they ran)
     void test_run_failed();
     void test_run_here();
     void test_debug(size_t i);

@@ -6507,6 +6507,26 @@ alone; the assembly view takes that folder's commands first; each of its
 executables has a **Run NAME** task under CMake, which F5 debugs; and the
 Target row lists its targets from the answer, without running anything.
 
+### C++20 modules
+
+Module units (`.cppm`, `.ixx`, `.mpp`, `.cxxm`, `.ccm`) are C++ to the
+editor. "Show the C++ module graph" (`\CU`) reads every source's module
+declaration and imports (`export module math;`, `module math:ops;`,
+`module math;` for an implementation unit, `import :ops;` as the module's
+own partition) and lists each module with its interface, partitions and
+implementation units, linked, and the files that import it; then any
+cycle between modules (which the build cannot order) and any import no
+unit in the project declares. `import std;` is said to need C++23 and a
+standard library that ships it. "Go to the imported module" (`\CO`) opens
+the interface the import at the cursor names. The project's dependency
+model counts imports as it counts includes, so "Run the tests the change
+touches" and the architecture views follow a module's importers. Where the
+compile database builds modules (CMake's `.modmap` files, `-fmodule-file`,
+a module unit's entry) and clangd is 19 or newer, clangd is started with
+`--experimental-modules-support`, so that it understands the imports;
+an older clangd is started as before. (Tested against a project clang 21
+and CMake 4.2 build; clangd itself was not run with it here.)
+
 ### One C or C++ file
 
 "Compile this file" (`\Cc`) compiles the file in front alone, with its own

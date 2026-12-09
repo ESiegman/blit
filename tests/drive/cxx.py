@@ -265,3 +265,27 @@ def test_fuzz_a_target(t):
     t.check("the page, and said", "Fuzzing parse_fuzz" in j and "1 crash" in j and "crash [fuzz/crashes/parse_fuzz/crash-" in j, True)
     got = t.once("workdir:%s;frame;command:Debug a fuzzing crash…;frame;finddump" % P, P + "/fuzz/parse.cpp", size="1400x800")
     t.check("Debug a fuzzing crash…: it, listed", "parse_fuzz: crash crash-" in " / ".join(got), True)
+
+
+def test_cxx20_modules(t):
+    # The module graph of tests/cxxmodules (a project clang 21 and CMake
+    # 4.2 build): each module's interface, partition, implementation unit
+    # and importers; "Go to the imported module" on main.cpp's import opens
+    # text's interface; a .cppm file is C++ to the editor.
+    here = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "cxxmodules")
+    files = {}
+    for rel in ("CMakeLists.txt", "src/math.cppm", "src/math-ops.cppm", "src/math_impl.cpp", "src/text.cppm", "src/main.cpp"):
+        with open(os.path.join(here, rel)) as f:
+            files[rel] = f.read()
+    d = t.path("mods")
+    for rel, text in files.items():
+        t.write(os.path.join("mods", rel), text)
+    e = {"BLIT_INIT": t.write("plain.lua", INIT)}
+    out = t.once("workdir:%s;frame;command:Show the C++ module graph;settle;docdump:40" % d, d + "/src/main.cpp", size="1200x700", env=e)
+    page = "\n".join(out)
+    t.check("the modules", "2 modules." in page and "- partition :ops: [src/math-ops.cppm]" in page and "- implementation unit: [src/math_impl.cpp]" in page, True)
+    t.check("their importers", "Imported by: [src/main.cpp:1]" in page, True)
+    out = t.once("workdir:%s;frame;command:Go to the imported module;frame;statusdump" % d, d + "/src/main.cpp", size="1200x700", env=e)
+    t.check("the import at the cursor: text's interface", [l for l in out if "text.cppm" in l][:1] != [], True)
+    out = t.once("workdir:%s;frame;statusdump" % d, d + "/src/math.cppm", size="1200x700", env=e)
+    t.check("a .cppm is C++", [l for l in out if "C++" in l][:1] != [], True)

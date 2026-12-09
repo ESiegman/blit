@@ -432,6 +432,8 @@ void App::commands_create() {
     own("Run the simulation\xE2\x80\xA6", {}, [this] { sv_run_ask(); });
     own("Profile the simulation (Verilator)", {}, [this] { sv_profile(); });
     own("Show the HDL cores (FuseSoC, Bender)", {}, [this] { hdl_cores_show(); });
+    own("Show the C++ module graph", {}, [this] { cxx_modules_show(); });
+    own("Go to the imported module", {}, [this] { cxx_module_go(); });
     own("Make a simulation configuration from a core\xE2\x80\xA6", {}, [this] { hdl_core_sim(); });
     own("Fetch the HDL dependencies (bender, fusesoc)", {}, [this] { hdl_deps_fetch(); });
     own("Run a regression\xE2\x80\xA6", {}, [this] { sv_regress_pick(); });
