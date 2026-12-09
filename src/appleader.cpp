@@ -283,6 +283,8 @@ std::vector<Leaf> leader_tree() {
     cmd("gGp", "pull requests", "Git: Pull requests\xE2\x80\xA6");
     cmd("gGc", "create PR", "Git: Make a pull request of this branch\xE2\x80\xA6");
     cmd("gGr", "CI runs", "Show the CI runs");
+    cmd("gGw", "check workflows (actionlint)", "CI: Check the workflows (actionlint)");
+    cmd("gGj", "run a job here (act)\xE2\x80\xA6", "CI: Run a workflow's job here (act)\xE2\x80\xA6");
     cmd("gGf", "failed CI logs", "Git: Read the failed CI jobs' logs into Problems");
     cmd("gGC", "comment on issue\xE2\x80\xA6", "Git: Comment on the issue\xE2\x80\xA6");
     cmd("gGx", "close issue\xE2\x80\xA6", "Git: Close the issue\xE2\x80\xA6");
@@ -393,6 +395,7 @@ std::vector<Leaf> leader_tree() {
     cmd("rt", "tests", "Run the tests");
     cmd("rT", "test at cursor", "Run the test at the cursor");
     cmd("rf", "failed tests again", "Run the failed tests again");
+    cmd("rg", "tests the change touches", "Run the tests the change touches");
     cmd("ru", "test until it fails", "Run the test until it fails");
     cmd("rF", "test failure diff", "Show the test's failure");
     cmd("rv", "tests + coverage", "Run the tests with coverage");
@@ -863,6 +866,7 @@ std::vector<Leaf> leader_tree() {
     cmd("xt", "as a buffer", "Open the problems as a tab");
     cmd("xr", "read from file\xE2\x80\xA6", "Read the problems from this file\xE2\x80\xA6");
     cmd("xC", "MISRA C (cppcheck)", "Check the code against MISRA C (cppcheck)");
+    cmd("xv", "vulnerable packages", "Check the packages for known vulnerabilities");
     cmd("xq", "as quickfix list", "Quickfix: the build's problems");
     cmd("xm", "messages", "Show the messages");
     cmd("xM", "mute messages like\xE2\x80\xA6", "Mute messages like\xE2\x80\xA6");

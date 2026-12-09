@@ -1,0 +1,5 @@
+# pinned
+Jinja2==2.10
+requests[socks]==2.19.0
+urllib3==1.24.1
+flask==3.0.0

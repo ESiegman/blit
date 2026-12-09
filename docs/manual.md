@@ -1807,6 +1807,20 @@ tab, under "CI:" and the job, that F8 goes to in the file here; the cursor
 starts on the first such line. With a run's tab in front, "Run the CI
 run's failed jobs again" and "Cancel the CI run" do that, each asked first.
 
+**Workflows written here.** "CI: Check the workflows (actionlint)" (`\ g G w`)
+runs `actionlint` over `.github/workflows` in the output terminal, and
+each of its findings (a wrong expression, an untrusted value used in a
+script, a job that needs one that does not exist, and the shell scripts'
+own mistakes when shellcheck is installed) is a row of the Problems tab
+at its line. "CI: Run a workflow's job here (act)…" (`\ g G j`) lists the
+jobs of the workflow in front (the one the cursor is in first), else of
+all of them, and `act` runs the one chosen in Docker on this machine,
+its output in the terminal. With no `.actrc` (yours or the project's),
+act's "medium" runner images are named for it, so that it does not stop
+to ask. act runs Linux jobs only: a `macos-*` or `windows-*` job is
+listed and says so. (Tested against actionlint 1.7 itself and, by hand,
+act 0.2 with a local image.)
+
 A run's **artefacts** are listed under its jobs, with their sizes (an
 expired one says so). Enter on one asks before downloading it, then `gh run
 download` brings it into blit's cache (`ci/RUN/NAME`), already taken out of
@@ -1956,6 +1970,19 @@ files and locks** (`\ g K`) lists the files LFS keeps (`git lfs ls-files
 (`git lfs locks`); **Lock the file (Git LFS)** and **Unlock the file (Git
 LFS)** lock the one in front. These need `git-lfs` installed. (Tested
 with a stand-in for git-lfs.)
+
+**Secrets before a commit.** A commit from the Git tab first looks at
+the lines it adds for what looks like a key or token: an AWS key id, a
+private key's header, GitHub's, Slack's, Google's, Stripe's, Anthropic's
+and OpenAI's tokens, and a password or key assigned a long string that
+looks random. When it finds one the box asks first, naming the file and
+the line ("Commit it anyway?"); Cancel leaves it staged and says why.
+`blit.opt.git.secret_scan = false` stops asking. "Git: Scan the changes
+for secrets" (`\ g !`) looks at what is staged (else every change) and
+puts each one found in the Problems tab at its line, cut short to its
+first four characters; with `gitleaks` installed, gitleaks' rules are used
+too. (blit's own rules are tested; gitleaks only with a report of the
+shape it writes.)
 
 **Files that change on disk** under an open tab (git switched branches,
 pulled, merged or discarded; or another program wrote them) are read again
@@ -7027,6 +7054,19 @@ file read, or the next run, takes their place.
 
 ### MISRA C
 
+**Check the packages for known vulnerabilities** (`\ x v`) runs
+`osv-scanner` over the project, which reads every lockfile it knows
+(requirements.txt, poetry.lock, uv.lock, package-lock.json, Cargo.lock,
+go.sum and others) and asks OSV's database; without it, `pip-audit` over
+the project's requirements files (else its pyproject.toml), which asks
+PyPI's. A pinned requirements file is checked as it is; one with ranges is
+resolved by pip-audit first. Each advisory is a row of the Problems tab
+at the line that names its package, with its CVE and the versions that
+fix it, and a page lists them by package, each linked to its page on
+osv.dev. Both need the network. (pip-audit's report is a real one's;
+osv-scanner's is the shape its documentation gives, not yet checked
+against a run.)
+
 **Check the code against MISRA C (cppcheck)** (`\ x C`) runs cppcheck's
 misra addon over the project as a build runs: over its
 compile_commands.json (the active CMake build's, else `build/`'s or the
@@ -9654,7 +9694,12 @@ table lists them or as found from the Actual and Expected values, then
 those values, then what the report said; for another, what its report
 said, whole), and Cmd+R looks for them again. The commands "Run the tests", "Run the failed tests again",
 "Run the test at the cursor" and "Debug the test at the cursor" do the
-same from anywhere. A run goes to the output terminal, where its output
+same from anywhere. "Run the tests the change touches" (`\ r g`) runs only
+those that what changed since the last commit reaches: the files git
+says changed (and new source files), a C or C++ source's own header with
+it, every file that includes or imports one of those however indirectly,
+and the tests defined in them. A change to `core.py` runs the tests whose
+files import a module that imports it, and none of the others. A run goes to the output terminal, where its output
 shows, after the folder's build where it has one (as F5's: below), and
 only if that went well; each runner writes a JUnit report, read when it ends (a module
 pytest could not collect, which stops its run, is said, with why). Where

@@ -1693,3 +1693,67 @@ def test_a_secret_before_a_commit(t):
     t.write("off.lua", INIT + "blit.opt.git.secret_scan = false\n")
     out = lines(t, "frame;gitwait;key:cmd+alt+B;git:commit:Settings;asked;gitdump", poem, init="off.lua")
     t.check("git.secret_scan = false: not asked", "yes" if "nothing asked" in "\n".join(out) else "\n".join(out), "yes")
+
+
+WORKFLOW = """on: push
+jobs:
+  build:
+    name: Build it
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Say
+        run: echo "${{ github.event.pull_request.title }}"
+      - run: echo ${{ matrix.nope }}
+  mac:
+    runs-on: macos-latest
+    needs: [biuld]
+    steps:
+      - run: echo hi
+"""
+# What actionlint 1.7 printed for WORKFLOW, in blit's format (run by hand).
+ACTIONLINT = r"""#!/bin/sh
+case "$*" in *"{{range"*) ;; *) echo "actionlint: not blit's format: $*" >&2; exit 3 ;; esac
+cat <<'EOF2'
+.github/workflows/ci.yml:9:24: error: "github.event.pull_request.title" is potentially untrusted. avoid using it directly in inline scripts. instead, pass it through an environment variable. see https://docs.github.com/en/actions/reference/security/secure-use#good-practices-for-mitigating-script-injection-attacks for more details [expression]
+.github/workflows/ci.yml:10:23: error: property "nope" is not defined in object type {} [expression]
+.github/workflows/ci.yml:11:3: error: job "mac" needs job "biuld" which does not exist in this workflow [job-needs]
+EOF2
+exit 1
+"""
+
+
+def test_workflows_checked_and_a_job_run_here(t):
+    # actionlint's findings are Problems rows at their lines (here a
+    # stand-in printing what actionlint printed for this workflow); act runs
+    # the job chosen (a stand-in that writes down what it was asked), with
+    # act's runner images when the user has no .actrc; a macOS job is
+    # refused, as act runs Linux jobs only.
+    setup(t)
+    fresh(t)
+    wf = t.write("ada/.github/workflows/ci.yml", WORKFLOW)
+    # (BLIT_REAL_ACTIONLINT=PATH: the real one instead, which should print the same.)
+    real = os.environ.get("BLIT_REAL_ACTIONLINT")
+    t.write("bin/actionlint", '#!/bin/sh\nexec "%s" "$@"\n' % real if real else ACTIONLINT, 0o755)
+    log = t.path("act.log")
+    t.write("bin/act", '#!/bin/sh\necho "$*" > "%s"\necho "[CI/Build it] \\u2705  Success - Main Say"\n' % log, 0o755)
+    env = {"PATH": t.path("bin") + ":" + os.environ["PATH"], "HOME": t.path("home")}
+    os.makedirs(t.path("home"), exist_ok=True)
+    out = lines(t, "frame;gitwait;command:CI: Check the workflows (actionlint);buildwait;scandump", wf, env=env)
+    got = [l for l in out if l.startswith(("problems:", "E ", "blit:"))]
+    want = ["blit: actionlint found problems in the workflows: see Problems", "problems: 3",
+            'E .github/workflows/ci.yml:9:24 "github.event.pull_request.title" is potentially untrusted. avoid using it directly',
+            'E .github/workflows/ci.yml:10:23 property "nope" is not defined in object type {} [expression]',
+            'E .github/workflows/ci.yml:11:3 job "mac" needs job "biuld" which does not exist in this workflow [job-needs]']
+    t.check("actionlint's findings, at their lines", "\n".join(l[:90] for l in got), "\n".join(l[:90] for l in want))
+    out = lines(t, "frame;gitwait;key:%s;command:CI: Run a workflow's job here (act)…;finddump;text:mac;key:Return;messagewait:Linux jobs" % DOC_END, wf, env=env)
+    t.check("the jobs, the one at the cursor first", [l for l in out if l.startswith("pick")][:1],
+            ["pick [] 2 : >mac  \u00b7 .github/workflows/ci.yml  \u00b7 macos-latest (act runs Linux jobs only) build \u2014 Build it  \u00b7 .github/workflows/ci.yml  \u00b7 ubuntu-latest"])
+    t.check("a macOS job: refused", [l for l in out if l.startswith("blit:")][-1:], ["blit: mac runs on macos-latest: act runs Linux jobs only, in Docker"])
+    out = lines(t, "frame;gitwait;command:CI: Run a workflow's job here (act)…;text:build;key:Return;buildwait;messagewait:act:", wf, env=env)
+    t.check("act ran it", [l for l in out if l.startswith("blit: act")][-1:], ["blit: act: build passed"])
+    t.check("with the job and act's images", read(log).strip(),
+            "-W .github/workflows/ci.yml -j build -P ubuntu-latest=catthehacker/ubuntu:act-latest -P ubuntu-24.04=catthehacker/ubuntu:act-24.04 -P ubuntu-22.04=catthehacker/ubuntu:act-22.04")
+    t.write("home/.actrc", "-P ubuntu-latest=node:20-bookworm\n")
+    lines(t, "frame;gitwait;command:CI: Run a workflow's job here (act)…;text:build;key:Return;buildwait;messagewait:act:", wf, env=env)
+    t.check("an .actrc of the user's: its images", read(log).strip(), "-W .github/workflows/ci.yml -j build")
