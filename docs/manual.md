@@ -8438,6 +8438,28 @@ sites with allocations not freed go in the quickfix list, to step through
 in the source. When the records filled up, the page says so: later
 allocations were not recorded.
 
+**Check secure boot and flash encryption (ESP-IDF)** (`Space h e s`)
+puts what the project's sdkconfig asks for (secure boot v1 or v2, or
+signed apps alone; flash encryption in development or release mode) next
+to what the chip has burnt, read with `espefuse summary` when there is an
+ESP32 board in the run configurations. Under that come plain findings,
+dangers first:
+
+- a chip that will not boot this build (secure boot or encryption burnt,
+  and the project built without it);
+- what the next boot burns for good (secure boot's key digest, release
+  mode's encryption key), and how many turns development mode's count
+  has left;
+- the signing key not there, or committed to git, or in the folder and
+  not in `.gitignore`;
+- a partition table too early for a secure boot bootloader, `nvs` marked
+  encrypted, NVS left unencrypted, and the insecure options left on.
+
+Nothing here burns an eFuse. **Make a secure boot signing key
+(espsecure)** (`Space h e K`) makes the key sdkconfig names (the
+`espsecure` command line shown first), and never over a key that's
+already there, which boards may trust.
+
 ### DMA buffers, caches and the MPU (STM32H7)
 
 **Check the DMA buffers, caches and MPU (STM32H7)** (`\hC`) finds the

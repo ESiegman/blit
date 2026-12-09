@@ -353,3 +353,35 @@ def test_heap_trace(t):
     t.check("the summary", "3 records of 100 (Heap Trace Leaks). 47 bytes in 3 allocations not freed. 5 allocations and 2 frees in all." in got, True)
     t.check("no ELF: said", "Callers not found in the ELF" in got, True)
     t.check("by call site, the most leaked first", re.search(r"\| `0x400d3000`  \| 1 \| 32 \| 1 \| 32 \| / +\| `0x400d276d`  \| 2 \| 15 \| 2 \| 15 \|", got) is not None, True)
+
+
+def test_secure_boot_check(t):
+    # An ESP-IDF project asking for secure boot v2 and release-mode flash
+    # encryption, its key in git; the chip's eFuses read by espefuse (a
+    # stand-in printing a summary with nothing burnt): what the next boot
+    # burns, said; nothing burnt by blit. Then a key made (espsecure, a
+    # stand-in), refused over one that is there.
+    setup(t)
+    p = t.path("proj")
+    t.write("proj/CMakeLists.txt", "cmake_minimum_required(VERSION 3.16)\ninclude($ENV{IDF_PATH}/tools/cmake/project.cmake)\nproject(app)\n")
+    t.write("proj/sdkconfig", 'CONFIG_IDF_TARGET="esp32s3"\nCONFIG_SECURE_BOOT=y\nCONFIG_SECURE_BOOT_V2_ENABLED=y\nCONFIG_SECURE_BOOT_SIGNING_KEY="keys/sb.pem"\n'
+            'CONFIG_SECURE_FLASH_ENC_ENABLED=y\nCONFIG_SECURE_FLASH_ENCRYPTION_MODE_RELEASE=y\nCONFIG_PARTITION_TABLE_OFFSET=0xD000\nCONFIG_NVS_ENCRYPTION=y\n')
+    t.write("proj/main/main.c", "void app_main(void) {}\n")
+    t.write("proj/keys/sb.pem", "-----BEGIN RSA PRIVATE KEY-----\n-----END RSA PRIVATE KEY-----\n")
+    import subprocess
+    for args in (["init", "-q"], ["add", "keys/sb.pem"], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "keys"]):
+        subprocess.run(["git"] + args, cwd=p, check=True)
+    log = t.path("log")
+    t.write("bin/espefuse", '#!/bin/sh\necho "espefuse $*" >>"%s"\ncat <<EOF\nEFUSE_NAME (Block) Description  = [Meaningful Value] [Readable/Writeable] (Hex Value)\n'
+            '----------------------------------------------------------------------------------------\nSecurity fuses:\n'
+            'SECURE_BOOT_EN (BLOCK0)                            Represents whether secure boot is enabled or disabled = False R/W (0b0)\n'
+            'SPI_BOOT_CRYPT_CNT (BLOCK0)                        Enables flash encryption when 1 or 3 bits are set and disables otherwise = Disable R/W (0b000)\nEOF\n' % log, 0o755)
+    t.write("bin/espsecure", '#!/bin/sh\necho "espsecure $*" >>"%s"\n' % log, 0o755)
+    got = " / ".join(t.once("workdir:%s;command:Check secure boot and flash encryption (ESP-IDF);wait:500;settle;frame;docdump:30" % p, p + "/main/main.c"))
+    t.check("the table: asked for, and the chip", "| Secure boot | v2 | off |" in got and "| Flash encryption | release mode | off (3 turns left) |" in got, True)
+    t.check("what the next boot burns", "At the next boot of a bootloader from this build, the chip burns secure boot on for good" in got, True)
+    t.check("the key in git", "The signing key is in git" in got, True)
+    out = t.once("workdir:%s;command:Make a secure boot signing key (espsecure);frame;messagewait:there already" % p, p + "/main/main.c")
+    t.check("no key made over one", any("is there already: blit does not make a key over one" in l for l in out), True)
+    with open(log) as f:
+        t.check("espefuse asked for its summary, nothing else run", f.read().strip().split("\n"), ["espefuse --chip esp32s3 summary"])

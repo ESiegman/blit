@@ -619,6 +619,8 @@ std::vector<Leaf> leader_tree() {
     cmd("hen", "NVS from the board", "Read the NVS from the board (ESP-IDF)");
     cmd("heN", "NVS image\xE2\x80\xA6", "Show an NVS image\xE2\x80\xA6");
     cmd("heh", "heap trace", "Show the heap trace (ESP-IDF)");
+    cmd("hes", "secure boot & encryption", "Check secure boot and flash encryption (ESP-IDF)");
+    cmd("heK", "make signing key\xE2\x80\xA6", "Make a secure boot signing key (espsecure)");
     group("hh", "bench / usb / ble");
     cmd("hhb", "BLE devices\xE2\x80\xA6", "Scan for BLE devices\xE2\x80\xA6");
     cmd("hhu", "USB descriptors\xE2\x80\xA6", "Show a USB device's descriptors\xE2\x80\xA6");
