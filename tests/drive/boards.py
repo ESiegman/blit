@@ -193,6 +193,36 @@ def test_live_watch(t):
         end_qemus(t)
 
 
+def test_probes(t):
+    # Probes: "Probe this" on total (before the session) adds it to the live
+    # watch; while the board runs, the lines that name it end with its value,
+    # its range since the session began and a sparkline; at a stop the
+    # inline values take their place. A local (i) is refused, with why.
+    setup(t)
+    try:
+        board(t, '{ "chip": "mps2-an385", "debug": { "preset": "qemu", %s } }' % gdb(t))
+        L = "key:Left;" * 13
+        got = run(t, "key:cmd+f;text:volatile u32 total;key:Return;key:Escape;key:End;key:Left;command:Probe this (its value beside the code while the board runs);"
+                     "key:F5;debugwait:stopped;debugwait:answers;break:19;key:F5;debugwait:stopped;debugwait:answers;break:19;"
+                     "key:cmd+f;text:for (u32 i;key:Return;key:Escape;key:End;" + L + "command:Probe this (its value beside the code while the board runs);debugwait:answers;"
+                     "key:F5;livepwait:\u2581;wait:1500;livepdump;key:F6;debugwait:stopped;livepdump;key:shift+F5;debugwait:idle")
+        parts = got.split(" ;; ")
+        m = re.search(r"9: total = (\d+)  \[(\d+) \u2026 (\d+)\]  ([\u2581-\u2588]+) \|", parts[2])
+        t.check("its value within its range, a sparkline of more than one value", bool(m) and int(m.group(2)) <= int(m.group(1)) <= int(m.group(3)) and int(m.group(2)) < int(m.group(3)) and len(m.group(4)) > 1, True)
+        norm = [re.sub(r"total = \d+  \[\d+ \u2026 \d+\]  [\u2581-\u2588]+", "total = N  [N \u2026 N]  SPARK", p) for p in parts]
+        local = "i: can't probe (a local: only globals and statics can be read while the board runs)"
+        t.check(
+            "said: probing; the lines that name total and i, while it runs; at a stop, not drawn again",
+            norm,
+            ["blit: Probing total from the next session (F5)", "blit: Probing i",
+             "probes: 9: total = N  [N \u2026 N]  SPARK | 17: total = N  [N \u2026 N]  SPARK | 18: %s | 19: total = N  [N \u2026 N]  SPARK   %s | 20: %s" % (local, local, local),
+             "probes: not running: 9: total = N  [N \u2026 N]  SPARK | 17: total = N  [N \u2026 N]  SPARK | 18: %s | 19: total = N  [N \u2026 N]  SPARK   %s | 20: %s" % (local, local, local),
+            ],
+        )
+    finally:
+        end_qemus(t)
+
+
 def test_live_scope(t):
     # The live watch plotted: total (which wraps round) rolling into a VCD in
     # blit's cache, a wave tab following it; then a single capture around

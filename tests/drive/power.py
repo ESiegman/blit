@@ -64,6 +64,36 @@ def test_recording(t):
         b.close()
 
 
+def test_energy_per_region(t):
+    # Energy per region: the stand-in's D0 is high for 10 ms of every
+    # 100 ms, at 5 mA, and the current 1 mA else; the board names D0. Each
+    # pass is 5 mA x 3.3 V x 10 ms = 165 uJ, and the rest 1 mA.
+    setup(t)
+    t.write("proj/.blit/run.json", '{ "configurations": [ { "name": "fw", "program": "fw.elf", "board": { "chip": "STM32F411CEUx", "ppk2": { "D0": "radio send" } } } ] }\n')
+    b = t.blit(size="1600x1000")
+    try:
+        b("workdir:" + t.path("proj") + ";frame;command:Record the board's current with a PPK2\u2026;findwait;key:Return")
+        time.sleep(1.6)
+        b("command:Stop recording the PPK2;settle")
+        for _ in range(50):
+            if "stop" in asked(t):
+                break
+            time.sleep(0.1)
+        time.sleep(0.5)
+        got = b("frame;settle;command:Show the energy per region (the PPK2's logic inputs);settle;docdump:30")
+        text = "\n".join(got)
+        rows = [l for l in got if l.lstrip(">").strip().startswith("| radio send") or "in no region" in l]
+        norm = [re.sub(r"\| \d+ \|", "| N |", re.sub(r"\| [0-9.]+ (m?s|mJ|\u00b5J) \| [0-9.]+ (mJ|\u00b5J) \| [0-9.]+% \|", "| T | E | S |", l.lstrip(">").strip())) for l in rows]
+        t.check(
+            "D0 by the board's name: each pass 165 uJ at 5 mA; the rest at 1 mA",
+            norm,
+            ["| radio send | D0 | N | 165.0 \u00b5J | T | E | S | 5000.0 \u00b5A |", "| (in no region) | | | | T | E | S | 1000.0 \u00b5A |"],
+        )
+        t.check("at 3.3 V, the recording's", "At 3.30 V, over" in text and "(assumed" not in text, True)
+    finally:
+        b.close()
+
+
 def test_source_meter(t):
     setup(t)
     b = t.blit(size="1600x1000")

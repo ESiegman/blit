@@ -595,6 +595,9 @@ void board_read(json::Value b, const std::string& config, Board* out, std::strin
         if (w["exceptions"].exists()) out->swo_exceptions = w["exceptions"].boolean();
         if (w.is_object() && w["enabled"].exists()) out->swo = w["enabled"].boolean();
     }
+    if (const json::Value p = b["ppk2"]; p.is_object())
+        for (size_t k = 0; k < 8; ++k)
+            if (const json::Value n = p["D" + std::to_string(k)]; n.is_string()) out->ppk2_inputs[k] = text_of(n);
     if (const json::Value a = b["actions"]; a.is_object()) out->irreversible = a["irreversible"].boolean();  // (boardactions.hpp's)
     if (!out->debug.empty() && std::ranges::find(kDebugPresets, out->debug) == std::end(kDebugPresets)) {
         std::string presets;

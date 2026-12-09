@@ -847,6 +847,13 @@ void App::Find::list_near(App& a) {
     for (const auto& [when, full] : open) add(full);
     if (!a.pane_->doc->ed.path.empty() && a.pane_->doc->title.empty()) add(full_path(a.pane_->doc->ed.path));
     section("Open", from);
+    // (The files visited on the branch checked out: its working set.)
+    from = f.near.size();
+    f.near.emplace_back();
+    size_t branch = 0;
+    for (const std::string& p : a.workset_files())
+        if (branch < kMostRecent && add(p)) ++branch;
+    section("This branch", from);
     from = f.near.size();
     f.near.emplace_back();
     size_t recent = 0;

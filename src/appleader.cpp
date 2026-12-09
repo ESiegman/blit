@@ -259,6 +259,10 @@ std::vector<Leaf> leader_tree() {
     cmd("gvk", "skip", "Git: Bisect: skip the commit checked out");
     cmd("gvr", "run\xE2\x80\xA6", "Git: Bisect: run a task or a command\xE2\x80\xA6");
     cmd("gve", "end", "Git: Bisect: end");
+    group("gK", "working set");
+    cmd("gKg", "go to a place\xE2\x80\xA6", "Git: Go to a place in this branch's working set\xE2\x80\xA6");
+    cmd("gKn", "narrow the tree", "Git: Narrow the tree to this branch's working set (or not)");
+    cmd("gKf", "forget", "Git: Forget this branch's working set");
     cmd("gGi", "issues", "Git: Issues\xE2\x80\xA6");
     cmd("gGn", "new issue", "Git: New issue\xE2\x80\xA6");
     cmd("gGp", "pull requests", "Git: Pull requests\xE2\x80\xA6");
@@ -459,6 +463,8 @@ std::vector<Leaf> leader_tree() {
     cmd("da", "disassembly", "Show the disassembly");
     cmd("dm", "memory at\xE2\x80\xA6", "Show memory at\xE2\x80\xA6");
     cmd("dw", "watch live\xE2\x80\xA6", "Watch live\xE2\x80\xA6");
+    cmd("dl", "probe this (live)", "Probe this (its value beside the code while the board runs)");
+    cmd("du", "remove the probes", "Remove the probes");
     cmd("dA", "attach to process", "Attach the debugger to a process\xE2\x80\xA6");
     cmd("dk", "core file\xE2\x80\xA6", "Debug a core file\xE2\x80\xA6");
     cmd("dt", "test at cursor", "Debug the test at the cursor");
@@ -576,6 +582,7 @@ std::vector<Leaf> leader_tree() {
     cmd("hk", "fault report", "Show the fault report");
     cmd("hz", "sizes", "Show where the bytes are");
     cmd("hd", "stack depth", "Show the stack depth");
+    cmd("hh", "shared globals (irq, tasks)", "Show which interrupts and tasks share which globals");
     cmd("hU", "flash under reset", "Flash the board, connecting under reset");
     cmd("hj", "decode frames\xE2\x80\xA6", "Decode the port's frames\xE2\x80\xA6");
     cmd("hD", "frames table", "Show the port's frames");
@@ -610,6 +617,8 @@ std::vector<Leaf> leader_tree() {
     cmd("hvc", "schematic", "Show the schematic");
     cmd("hvm", "state machines", "Show the state machines");
     cmd("hvh", "hierarchy", "Show the design hierarchy");
+    cmd("hvf", "block diagram", "Show the block diagram (instances and the bundles between them)");
+    cmd("hvK", "clock domain crossings", "Show the clock domains and their crossings");
     cmd("hvu", "block design", "Show the block design\xE2\x80\xA6");
     cmd("hvw", "waves", "Open the last run's waves");
     cmd("hva", "signal \xE2\x86\x92 waves", "Add the signal at the cursor to the waves");
@@ -646,6 +655,7 @@ std::vector<Leaf> leader_tree() {
     cmd("hI", "stop RTT server", "Stop the board's RTT server");
     cmd("hO", "live watch", "Show the live watch");
     cmd("hJ", "stop PPK2", "Stop recording the PPK2");
+    cmd("he", "energy per region", "Show the energy per region (the PPK2's logic inputs)");
     group("hi", "serial port");
     cmd("hir", "Return sends\xE2\x80\xA6", "Change what Return sends to the port\xE2\x80\xA6");
     cmd("hit", "times on / off", "Show or hide the serial port's times");
@@ -680,6 +690,7 @@ std::vector<Leaf> leader_tree() {
     cmd("huy", "valid/ready throughput", "Show the valid/ready throughput of the handshakes in the waves");
     cmd("hui", "pipeline diagram", "Show the pipeline diagram from the waves");
     cmd("hue", "explain failed assertion", "Explain the failed assertion in the waves");
+    cmd("hus", "rerun on save", "Rerun the simulation on each save (on or off)");
 
     group("s", "search");
     cmd("sf", "files", "Go to file");

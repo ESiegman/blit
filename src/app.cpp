@@ -1128,6 +1128,7 @@ bool App::save() {
         hdl_list_check(path);  // (a Verilog file list: checked again)
         lens_saved();        // (and what refers to what counted again)
         test_saved(path);    // (the tests run again, when that is on)
+        sim_saved(path);     // (and the simulation, when that is on)
         history_saved(*pane_->doc);  // (a version kept in its local history)
         undo_keep(*pane_->doc);      // (and its undo history, for when it is opened again)
         if (script_) script_write(true, id);
@@ -2104,6 +2105,7 @@ void App::choose_images() {
 }
 
 Renderer::Result App::frame(FrameStats* st) {
+    workset_note();  // (the file and place in front: a visit, for the branch's working set)
     if (scoped_ && win_on_ != (win_ ? 0 : drive_window_)) {  // (asked for while another window's event is handled: drawn after it)
         dirty_ = true;
         return Renderer::kSkipped;

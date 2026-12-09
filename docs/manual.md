@@ -1685,6 +1685,19 @@ it started. The command search has "Git: Bisect: start", "…: the commit
 checked out is good", "…is bad", "…: skip the commit checked out", "…:
 run a task or a command…" and "…: end".
 
+**A working set per branch.** The files and the places in them you visit
+while a branch is checked out are kept for that branch (up to 40 files
+and four places in each, in the project's state folder). Checking out
+another branch brings its set back: its files open again, the one you
+were last in comes to the front at the place you left it, and the status
+bar says so ("On feature (from main): its working set back, 2 files").
+Go to file lists them under **This branch**. "Git: Go to a place in this
+branch's working set…" (`\gKg`) lists each place, "Git: Narrow the tree
+to this branch's working set (or not)" (`\gKn`) shows only those files
+and the folders that hold them, and "Git: Forget this branch's working
+set" (`\gKf`) starts it again. `blit.opt.git.working_set = false` keeps
+none.
+
 **Pull requests** go through GitHub's own command, `gh`, signed in as it
 is (`gh auth login`), in the repository it takes this one to be. "Git: Pull
 requests…" lists the open ones (number, title, author, branch, and a draft
@@ -3921,6 +3934,16 @@ the end and quits). The run is a
 simulation: what it says is read for problems, and the dump it writes
 (`$dumpfile`, or xsim's VCD) opens in a wave tab as it ends (see [Waves](#waves)).
 
+**Rerun on save.** **Rerun the simulation on each save** (`\ h u s`, again
+to turn it off) does the last simulation run again (a testbench's, or a
+task's that simulates) whenever a Verilog source is saved. Just before,
+the run on show in its wave tab is kept to compare with (as **Waves:
+keep this run to compare** keeps it), so as the new dump is read in the
+same tab, with its view, cursor and markers, each signal that changed is
+marked `differs`, its old value beside the new one at the cursor, and
+`]c` and `[c` go to the differences. Each run is a whole run from the
+start: there are no checkpoints to start from near the cursor.
+
 **Write a testbench for a module…** (`\ h v B`) lists the design's
 modules that have ports and writes `MODULE_tb` for the one chosen, in the
 project's `tb/` where it has one, else beside the module: its parameters
@@ -4897,6 +4920,18 @@ read and how it exited, the fastest in the accent. At the end the table
 is written as CSV in the project's `.blit/sweeps` (another machine's in
 blit's cache) and opened as a table, where `p` plots a column against
 the rows. "Stop the sweep" stops it after the run going.
+
+**A sweep of FPGA builds.** When the runs are FPGA builds (Vivado,
+nextpnr, yosys, Lattice: their utilization and timing in the run's
+output, or in reports it wrote under the project's folder), the sweep
+also shows their trade-offs. Each point's resources (LUTs, FFs, BRAM,
+URAM, DSPs) and timing (the design's WNS, else the slowest clock's Fmax)
+are read as the Results tab reads them, and the points no other beats on
+every count, the Pareto front, are marked ★. A report (`pareto.md`)
+lists the front first, each point linked to its own results, and its
+table (`pareto.csv`) opens plotted as a scatter of the first resource
+against timing, the front a series of its own. Only for a project on
+this machine.
 
 **Tuning a GPU kernel.** "Sweep a GPU kernel over parameters…" (`\dgK`)
 is the same sweep with each run's kernels traced (`rocprofv3
@@ -7893,6 +7928,19 @@ first; how fast the server answers is the real limit), **p** plots the
 values (or stops plotting them), **t** sets the trigger, **r** arms a
 single capture again.
 
+**Probes in the source.** **Probe this** (`\dl`) on a global or a
+static in the editor (the name the cursor is in, a member's path with
+it, or the selection) adds it to the live watch and draws it in the
+source: while the board runs, each line in view that names it ends with
+its value, the least and most it has been since the session began, and a
+sparkline of its last 24 reads, taken at the live watch's rate. At a
+stop the inline values take their place. Probes are read whatever tab is
+in front. A local can't be probed, since its address is only its frame's
+or it lives in a register: blit asks gdb where the name lives and says
+so on its lines instead of showing a stale value. **Probe this** on a
+probed name removes it; **Remove the probes** (`\du`) removes them all.
+Probes last as long as blit runs, as the live watch's expressions do.
+
 **The live watch as a scope.** **Plot the live watch** (**p** in its tab,
 `\hw`) writes every read's values to a VCD in blit's cache, which a wave
 tab beside it follows, each value an analog lane (an array's elements one
@@ -8216,6 +8264,39 @@ calls. `/` filters by name and also lists matching functions that are
 called from elsewhere. With only `.su` files, the tab lists each
 function's frame, largest first.
 
+### Which interrupts and tasks share which globals
+
+**Show which interrupts and tasks share which globals** (`\hh`) reads the
+project's C and C++ and finds its entry points:
+
+- `main`, `app_main`, and Arduino's `setup` and `loop`.
+- Interrupt handlers by name (`*_IRQHandler`, `*_Handler`, `*_isr`), by
+  an interrupt attribute, or by registration (`irq_set_exclusive_handler`,
+  `gpio_set_irq_enabled_with_callback`, `add_repeating_timer_ms`,
+  `gpio_isr_handler_add`, `esp_intr_alloc`, `attachInterrupt`, ...).
+  STM32 HAL callbacks (`HAL_*Callback`) count too, since they run in the
+  interrupt that calls them.
+- Tasks: `xTaskCreate` and its forms, `osThreadNew`, `k_thread_create`,
+  `multicore_launch_core1`, and a FreeRTOS timer's callback.
+
+From each entry point it follows the calls to the project's functions
+and notes every global read and written on the way, and whether
+interrupts were off (a critical section) or a mutex was held. The report
+lists the candidate races first: a global an interrupt writes and a task
+reads or writes with interrupts on, one that isn't `volatile` though an
+interrupt writes it, two tasks using one with no critical section or
+mutex, and, as worth a look, a task writing one an interrupt reads (a
+problem for anything wider than one word). Then comes a grid of entry
+points against the globals two or more of them use, with R and W, `!`
+where some use is with interrupts on and `·` where all of it is
+protected. Each line links to its place in the source. `_Atomic`
+globals are left out of the candidates.
+
+These are candidates, not proof. The sources are read by their words,
+with no preprocessor and no types, so code under `#if` counts whichever
+branch it's in, calls through function pointers aren't followed, and a
+local is told from a global only by being declared in the function.
+
 ### RTOS tasks and queues
 
 **Show the RTOS's tasks and queues** opens the **Kernel** tab, which
@@ -8491,6 +8572,30 @@ nor ships it. The first time, blit offers to install it and pyserial
 (ppk2-api 0.9.2, 16 KB, and pyserial 3.5, 91 KB, from PyPI) into a venv
 of its own (`~/.local/share/blit/venvs/blit-ppk2`), saying so before
 anything is fetched. The first PPK2 plugged in is used.
+
+**Energy per region.** To measure what a piece of code costs, drive a
+GPIO high around it and wire the GPIO to one of the PPK2's logic inputs:
+
+```c
+HAL_GPIO_WritePin(GPIOA, GPIO_PIN_5, GPIO_PIN_SET);    // STM32 HAL
+radio_send(packet);
+HAL_GPIO_WritePin(GPIOA, GPIO_PIN_5, GPIO_PIN_RESET);
+// ESP-IDF: gpio_set_level(GPIO_NUM_5, 1) ... 0; Pico SDK: gpio_put(5, 1) ... 0
+```
+
+The board can name the inputs in its run configuration, `"board": { ...,
+"ppk2": { "D0": "radio send", "D3": "sensor read" } }`. **Show the
+energy per region** (`\he`) reads the last recording (this session's, or
+the newest in blit's cache) and writes a table. For each input that went
+high it gives the passes, the energy of each on average, the time high,
+the energy in all, its share and the mean current. A last row covers the
+time in no region. The voltage is the one the recording was made at,
+and energy is current times that voltage over time, from the samples
+averaged to 0.1 ms, so a region shorter than that is measured only as
+well as its share of a 0.1 ms bin. This works the same on ESP32, RP2040
+and STM32, since it needs only a GPIO. Energy per function, from the
+SWO's PC samples lined up against the current, isn't done yet: blit's
+SWO reader hasn't been tried on a board.
 
 ### Crash dumps decoded
 
@@ -11153,6 +11258,43 @@ on show, else the first open):
   the instance the row chosen in the waves is of (else the module's first
   in the dump). They follow the cursor. `blit.opt.wave.source_values =
   false` leaves them out.
+
+**Show the block diagram** (`\hvf`) draws the module the cursor is in
+(else the design's top) one level deep: a box per instance, and the
+module's own ports as one box. Ports that share a prefix (`s_axis_*`,
+`m_axi_*`, `rx_*`) are a bundle, and so is an interface's port. A bundle
+between two instances is one thick edge, labelled with its protocol
+(AXI-Stream, AXI, AXI-Lite, APB, Wishbone, valid/ready, req/ack, or the
+interface's name, from the ports' last words) and its width, pointing
+the way most of its bits go. Each box's border is its clock's colour,
+named under the diagram. Clocks and resets (`clk`, `aclk`, `*_clk`,
+`rst_n`, `aresetn`, ...) aren't drawn as edges. The lists below the
+diagram link each instance and each connection to its place in the
+source, and an instance whose module has instances of its own has a link
+a level down. It is read from the sources, not elaborated, so a width
+written with a parameter (`[W-1:0]`) counts as `?`.
+
+**Show the clock domains and their crossings** (`\hvK`) has yosys
+elaborate and flatten the design (as for the drivers and loads above),
+then sorts every flip-flop by its clock. A flip-flop fed, through logic,
+from one on another clock is a crossing, and each crossing is listed
+with the synchronizer recognized there:
+
+- flip-flops in a row in the receiving domain, the first fed straight
+  from the other domain and feeding only the next (one bit);
+- the same for a bus whose name says it is Gray-coded (`gray`, `gry`);
+- a bus taken in under an enable that comes through such a synchronizer
+  (a handshake, or a mux that holds the data).
+
+Anything else is flagged with a ✗: no synchronizer, logic between the
+domains before the first flip-flop (it can catch a glitch), or a bus
+through two-flop synchronizers that isn't Gray-coded. Each crossing
+links to the receiving register's place. The asynchronous resets follow:
+the domains each one resets, and whether its release goes through a
+reset synchronizer there (flip-flops it resets that are fed a constant,
+whose output resets the rest). The shapes are recognized, not proved,
+and run from source before synthesis, so Vivado's `report_cdc` (see
+*Vivado's reports*) is still the word after it.
 
 **Show the state machines** runs yosys's `fsm_detect` and `fsm_extract`
 on the same sources and draws each state machine it finds as a state

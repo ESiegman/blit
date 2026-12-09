@@ -138,6 +138,7 @@ struct PlotJob {
     i64 x = -1;
     std::vector<u32> ys;
     bool counts = false;
+    bool markers = false;  // (a scatter: points, never joined, x in order or not)
     std::vector<TableColumn> cols;
     int w = 0, h = 0;  // pixels
     float density = 1, size = 13;
@@ -221,7 +222,7 @@ void plot_make(PlotJob& j, std::stop_token stop, Chart& c, std::vector<u32>& row
         double last = -INFINITY;
         for (const double x : xs)
             if (std::isfinite(x)) rising = rising && x >= last, last = x;
-        const ChartSeries::Kind kind = names ? ChartSeries::kBars : j.x < 0 || rising ? ChartSeries::kLine : ChartSeries::kMarkers;
+        const ChartSeries::Kind kind = names ? ChartSeries::kBars : j.markers ? ChartSeries::kMarkers : j.x < 0 || rising ? ChartSeries::kLine : ChartSeries::kMarkers;
         for (size_t k = 0; k < j.ys.size(); ++k) {
             c.series[k].kind = kind;
             c.series[k].x = xs;
@@ -386,6 +387,7 @@ struct TableView {
     std::vector<i64> plot_wanted;  // (a plot asked for before the columns are known: x, then the ys; made once they are)
     std::vector<u32> plot_ys;
     bool plot_counts = false;  // a text column: its commonest values counted
+    bool plot_markers = false;  // (asked for as a scatter: TableTabs::plot_when_read)
     u64 plot_r0 = 0, plot_r1 = ~0ull;  // (the rows on show plotted, from and to)
     u64 plot_asked = 0, plot_have = 0;
     std::jthread plotter;
@@ -494,7 +496,7 @@ struct TableTabs::Impl {
         } else {
             cs.push_back(v.col);
         }
-        v.plot_x = -1, v.plot_ys.clear(), v.plot_counts = false;
+        v.plot_x = -1, v.plot_ys.clear(), v.plot_counts = false, v.plot_markers = false;
         if (cs.size() == 1) {
             v.plot_ys.push_back(cs[0]);
             v.plot_counts = v.cols[cs[0]].type == ColType::kText;
@@ -786,7 +788,7 @@ struct TableTabs::Impl {
             j->all = false;
             j->rows.assign(v.order.begin() + static_cast<std::ptrdiff_t>(r0), v.order.begin() + static_cast<std::ptrdiff_t>(r1) + 1);
         }
-        j->x = v.plot_x, j->ys = v.plot_ys, j->counts = v.plot_counts, j->cols = v.cols;
+        j->x = v.plot_x, j->ys = v.plot_ys, j->counts = v.plot_counts, j->markers = v.plot_markers, j->cols = v.cols;
         j->w = v.cw, j->h = v.ch;
         job_looks(*j, lk);
         std::shared_ptr<TableShared> sh = v.sh;
@@ -1480,7 +1482,8 @@ std::shared_ptr<TableView> TableTabs::open_source(const std::string& name, std::
     return v;
 }
 
-void TableTabs::plot_when_read(TableView& v, i64 x, std::vector<u32> ys) {
+void TableTabs::plot_when_read(TableView& v, i64 x, std::vector<u32> ys, bool markers) {
+    v.plot_markers = markers;
     v.plot_wanted.assign(1, x);
     for (const u32 y : ys) v.plot_wanted.push_back(y);
 }
