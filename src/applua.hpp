@@ -572,6 +572,13 @@ struct App::ScriptUi {
         std::string owner;
     };
     std::vector<SerialDecoder> serial_decoders;
+    // Its views of a debugged program's values of a type (blit.debug.view): fn(value) -> a view.
+    struct DebugView {
+        std::string type;
+        int fn = LUA_NOREF;
+        std::string owner;
+    };
+    std::vector<DebugView> debug_views;
     struct ProjectHook {
         std::string name, description;
         std::vector<ProjectField> fields;
@@ -764,7 +771,7 @@ inline int traceback(lua_State* L) {
 // where, the source's id).
 int complete_done(lua_State* L);
 int hover_done(lua_State* L);
-extern const luaL_Reg kTop[], kUi[], kFs[], kBuild[], kProject[], kTests[], kPanel[], kToolbar[], kStatus[], kMenu[], kTheme[], kPlugin[], kTree[], kDoc[], kComplete[], kHover[], kLayout[], kQuickfix[], kSecret[], kSerial[], kVivado[], kPane[], kShare[];
+extern const luaL_Reg kTop[], kUi[], kFs[], kBuild[], kProject[], kTests[], kPanel[], kToolbar[], kStatus[], kMenu[], kTheme[], kPlugin[], kTree[], kDoc[], kComplete[], kHover[], kLayout[], kQuickfix[], kSecret[], kSerial[], kDebug[], kVivado[], kPane[], kShare[];
 extern const char* const kPrelude;
 void open_api(lua_State* L);
 void count_hook(lua_State* L, lua_Debug* ar);

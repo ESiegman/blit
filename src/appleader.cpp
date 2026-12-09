@@ -499,6 +499,8 @@ std::vector<Leaf> leader_tree() {
     cmd("dD", "disassembly at\xE2\x80\xA6", "Show the disassembly at\xE2\x80\xA6");
     cmd("dK", "open a crash\xE2\x80\xA6", "Open a crash\xE2\x80\xA6");
     cmd("dI", "array as picture", "Show the array at the cursor as a picture");
+    cmd("dT", "value in its view", "Show the value at the cursor in its own view");
+    cmd("dG", "value as a graph", "Show the value at the cursor as a graph of its links");
     cmd("dW", "what is it doing\xE2\x80\xA6", "Show what this process is doing\xE2\x80\xA6");
     cmd("dU", "each MPI rank", "Debug each MPI rank");
     cmd("dO", "another session", "Start another debugging session");

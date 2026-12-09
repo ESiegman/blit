@@ -2844,6 +2844,7 @@ private:
     void value_table(const std::string& expr, bool plot = false);  // a paused Python program's value as a table (appdebug.cpp); plot: its first column plotted
     void value_plot();                                              // "Plot the array at the cursor" (paused Python)
     void value_at_cursor();                     // "Show the value at the cursor": the paused program's, else the notebook's
+    void debug_value_view(bool graph);  // "Show the value at the cursor in its own view" (blit.debug.view), or as a graph of its links
     void array_picture();  // "Show the array at the cursor as a picture": the debugger's (debugpy, paused) or the notebook's  // picture: the array as a picture, in the inspector
     std::string expr_at_cursor();  // the expression chosen, else the dotted name under the cursor
     // Benchmark results (appbenchres.cpp): kept with the power state, two compared.

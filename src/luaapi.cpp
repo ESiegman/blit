@@ -631,7 +631,7 @@ struct ScriptApi {
                                                                    {"tests", kTests},     {"panel", kPanel},     {"toolbar", kToolbar}, {"status", kStatus},
                                                                    {"menu", kMenu},       {"theme", kTheme},     {"plugin", kPlugin},   {"tree", kTree},       {"doc", kDoc},
                                                                    {"complete", kComplete}, {"hover", kHover},   {"layout", kLayout}, {"quickfix", kQuickfix},
-                                                                   {"secret", kSecret}, {"serial", kSerial}, {"vivado", kVivado}, {"pane", kPane}, {"share", kShare}};
+                                                                   {"secret", kSecret}, {"serial", kSerial}, {"debug", kDebug}, {"vivado", kVivado}, {"pane", kPane}, {"share", kShare}};
         for (const auto& [name, funcs] : tables) {
             lua_newtable(L);
             luaL_setfuncs(L, funcs, 0);
@@ -2028,6 +2028,36 @@ struct ScriptApi {
         lua_Integer i = 0;
         for (const App::ScriptUi::SerialDecoder& d : ui(L).serial_decoders) {
             lua_pushlstring(L, d.name.data(), d.name.size());
+            lua_rawseti(L, -2, ++i);
+        }
+        return 1;
+    }
+    // blit.debug.view(type, fn): a view of a debugged program's values of
+    // that type, shown by "Show the value at the cursor in its own view":
+    // fn(value) is given the value read whole (name, type, value, address,
+    // members, and fields by name) and gives back a view: text, or a table
+    // {kind = "table" | "plot" | "text" | "tree", ...}.
+    static int debug_view(lua_State* L) {
+        if (!is_str(L, 1) || !lua_isfunction(L, 2)) return fail("blit.debug.view: a type's name and a function are wanted");
+        App::ScriptUi& s = ui(L);
+        const std::string type(str_at(L, 1));
+        lua_pushvalue(L, 2);
+        const int fn = luaL_ref(L, LUA_REGISTRYINDEX);
+        for (App::ScriptUi::DebugView& d : s.debug_views)
+            if (d.type == type) {
+                s.unref(d.fn);
+                d.fn = fn, d.owner = owner(L);
+                return 0;
+            }
+        s.debug_views.push_back({type, fn, owner(L)});
+        return 0;
+    }
+    // blit.debug.views(): the types given views.
+    static int debug_views(lua_State* L) {
+        lua_newtable(L);
+        lua_Integer i = 0;
+        for (const App::ScriptUi::DebugView& d : ui(L).debug_views) {
+            lua_pushlstring(L, d.type.data(), d.type.size());
             lua_rawseti(L, -2, ++i);
         }
         return 1;
@@ -3496,6 +3526,7 @@ const luaL_Reg kBuild[] = {{"add", api<ScriptApi::build_add>},           {"remov
                            {"tasks", api<ScriptApi::build_list_tasks>},  {"run", api<ScriptApi::build_run>},       {"matcher", api<ScriptApi::build_matcher>},
                            {"compile_command", api<ScriptApi::build_compile_command>}, {nullptr, nullptr}};
 const luaL_Reg kSerial[] = {{"decoder", api<ScriptApi::serial_decoder>}, {"decoders", api<ScriptApi::serial_decoders>}, {nullptr, nullptr}};
+const luaL_Reg kDebug[] = {{"view", api<ScriptApi::debug_view>}, {"views", api<ScriptApi::debug_views>}, {nullptr, nullptr}};
 const luaL_Reg kShare[] = {{"start", api<ScriptApi::share_start>}, {"join", api<ScriptApi::share_join>}, {"stop", api<ScriptApi::share_stop>},
                            {"follow", api<ScriptApi::share_follow>}, {"state", api<ScriptApi::share_state>}, {nullptr, nullptr}};
 const luaL_Reg kTests[] = {{"add", api<ScriptApi::tests_add>}, {"remove", api<ScriptApi::tests_remove>}, {"runners", api<ScriptApi::tests_runners>}, {nullptr, nullptr}};
@@ -3694,7 +3725,7 @@ std::string lua_meta_text() {
     out += "---@class blit\n---@field opt blit.opt The settings (Settings shows each, with what it does)\n---@field g table Your own values, kept while blit runs\n"
            "---@field gpu { engines: table<string, string[]>, insns: table<string, string> }\n";
     const std::pair<const char*, const luaL_Reg*> tables[] = {{"ui", script::kUi}, {"fs", script::kFs}, {"build", script::kBuild}, {"project", script::kProject}, {"tests", script::kTests},
-                                                              {"serial", script::kSerial}, {"vivado", script::kVivado}, {"pane", script::kPane}, {"share", script::kShare}};
+                                                              {"serial", script::kSerial}, {"debug", script::kDebug}, {"vivado", script::kVivado}, {"pane", script::kPane}, {"share", script::kShare}};
     for (const auto& [name, funcs] : tables) out += std::string("---@field ") + name + " blit." + name + "\n";
     for (const luaL_Reg* r = script::kTop; r->name; ++r)
         if (r->name[0] != '_') out += std::string("---@field ") + r->name + " fun(...): any\n";

@@ -384,6 +384,18 @@ public:
     // (a path to open: another machine's with its prefix), or done("", why).
     void debug_picture(const std::string& expr, std::function<void(const std::string& path, const std::string& why)> done);
     void debug_table(const std::string& expr, std::function<void(const std::string& path, const std::string& why)> done);
+    // A value and what is in it, read whole: its members, and what each
+    // pointer points at, each place once (a pointer to one already read is
+    // left closed: `points` says which). At most kValueNodes of them.
+    struct ValueNode {
+        std::string name, type, value;
+        u64 addr = 0, points = 0;  // where it is (if the debugger says), and a pointer's value
+        bool pointer = false, cut = false;  // cut: it has more than was read
+        std::vector<std::shared_ptr<ValueNode>> kids;
+    };
+    static constexpr u32 kValueNodes = 400;
+    // `expr` in the frame chosen, read so; done(nullptr, why) if it cannot be.
+    void debug_value_tree(const std::string& expr, std::function<void(std::shared_ptr<ValueNode>, const std::string& why)> done);
     void debug_var_table(u32 var);
     bool debug_python_paused() const;
     void debug_complete(const std::string& typed);

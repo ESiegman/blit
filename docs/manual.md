@@ -2644,6 +2644,7 @@ front):
 | `blit.build.compile_command(path)` | the command a C or C++ file is compiled with (a header's through its context): its words, and `dir`, `source`, `header`; nil and why for none. See [One C or C++ file](#one-c-or-c-file) |
 | `blit.serial.decoder(name, fn)` | a decoder of a serial port's bytes into frames, chosen with "Decode the port's frames…": `fn(bytes)` gives back its frames and the bytes it used; see [Binary frames](#the-serial-monitor) |
 | `blit.serial.decoders()` | the names of the decoders given |
+| `blit.debug.view(type, fn)`, `blit.debug.views()` | a view of a debugged program's values of a type, and the types given one; see [A value in its own view](#debugging) |
 | `blit.project.add(name, spec)`, `blit.project.remove(name)` | kinds of project for the New project tab; see [New projects](#new-projects) |
 | `blit.tests.add(name, spec)`, `blit.tests.remove(name)`, `blit.tests.runners()` | test runners for the Tests tab; see [HDL tests and formal runs](#hdl-tests-and-formal-runs) |
 | `blit.share.start(opts)`, `blit.share.join(join)`, `blit.share.stop()`, `blit.share.follow(name)`, `blit.share.state()` | a shared session (see [Sharing a session](#sharing-a-session)): start takes `port`, `lan`, `unix` or `ssh` (a host) and gives the join string (`""` while the ssh host is still to listen; nil when it could not); state gives `role` (`host`, `guest` or `none`), `join`, `host`, `peers` and `files` (names) |
@@ -5821,6 +5822,45 @@ pretty printers of the project's own.
 **Watches opened.** A watch with members (a struct, a class, an array)
 opens as a variable does: Right or Enter shows its members under it, Left
 shuts it, and it stays open at the next stop.
+
+**A value in its own view.** Stopped, "Show the value at the cursor in its
+own view" (`\ d T`) reads the name at the cursor (or what is selected)
+whole: its members, and what each pointer points at, each place once (a
+pointer back to one already read is left closed), 400 values at most. A
+script gives a type a view of its own with `blit.debug.view(type, fn)`:
+`fn(value)` gets the value as a table (`name`, `type`, `value`, `address`,
+`points` for a pointer, `members` in order and `fields` by name, each the
+same again) and gives back what to show: text, or a table with a `kind`.
+
+| `kind` | what else it has | shown as |
+| --- | --- | --- |
+| `"table"` | `columns`, and `rows`: lists of cells, or tables of them by column | a table |
+| `"plot"` | `values` (a list of numbers, with `title`), or `columns` and `rows` | a table, its columns plotted against the first |
+| `"tree"` | `label` and `children` (each the same, or a string), or a list of them | a tree |
+| `"text"` | `text` | text as it is |
+
+A type's name is given without `const`, `struct` or `*`, and takes any
+template's arguments and namespace: `"Ring"` is `dsp::Ring<int, 8>` too.
+With no view for its type, the value is shown as a tree. A ring buffer
+shown from its head:
+
+```lua
+blit.debug.view("ring", function(v)
+  local rows, data = {}, v.fields.data.members
+  local head, count = tonumber(v.fields.head.value), tonumber(v.fields.count.value)
+  for i = 0, count - 1 do
+    rows[#rows + 1] = {i, data[(head + i) % #data + 1].value}
+  end
+  return {kind = "table", columns = {"#", "value"}, rows = rows}
+end)
+```
+
+**Linked structures as a graph.** "Show the value at the cursor as a graph
+of its links" (`\ d G`) reads it the same way and draws a diagram: each
+place a box (its type, address and the members that are not pointers),
+and each pointer an arrow to the place it points at, named by the
+member. A list's next and prev, a tree's children and parent, a graph's
+edges: each node once, however many point at it (60 at most).
 
 **Memory as values.** "Show the memory as…" shows the memory tab as values
 of a type (`i8` to `u64`, `f32`, `f64`, little-endian), from the address

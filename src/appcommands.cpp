@@ -709,6 +709,8 @@ void App::commands_create() {
     own("Show the notebook's variables", {}, [this] { nb_variables(); });
     own("Open TensorBoard's logs\xE2\x80\xA6", {}, [this] { tensorboard_pick(); });
     own("Show the array at the cursor as a picture", {}, [this] { array_picture(); });
+    own("Show the value at the cursor in its own view", {}, [this] { debug_value_view(false); });
+    own("Show the value at the cursor as a graph of its links", {}, [this] { debug_value_view(true); });
     own("Compare the picture with another\xE2\x80\xA6", {}, [this] { picture_compare_pick(); });
     own("Keep the benchmark results\xE2\x80\xA6", {}, [this] { bench_keep(); });
     own("Show the report's tables", {}, [this] { report_tables(); });

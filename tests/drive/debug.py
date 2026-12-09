@@ -117,6 +117,57 @@ def box(t, rel=""):
     return "ssh://box" + t.path("there") + rel
 
 
+def adapters():
+    """The debuggers to try a test with: the one blit takes, and gdb as well where that is lldb-dap and gdb is here too."""
+    return [""] + (["debug:adapter=gdb;"] if native() == "lldb" and not mac() and shutil.which("gdb") else [])
+
+
+RING_VIEW = """blit.debug.view("ring", function(v)
+  local rows = {}
+  local data = v.fields.data.members
+  local head, count = tonumber(v.fields.head.value), tonumber(v.fields.count.value)
+  for i = 0, count - 1 do
+    rows[#rows + 1] = {i, data[(head + i) % #data + 1].value}
+  end
+  return {kind = "table", columns = {"#", "value"}, rows = rows}
+end)
+"""
+
+
+def test_a_value_in_its_own_view(t):
+    # A ring buffer at the cursor shown by the view a script gives its type
+    # (in the order it is read, from its head); a type with none, as a tree.
+    setup(t)
+    here(t, "links.c", "cc", "-g", "-O0", "-o", "links", "links.c")
+    t.init(INIT + RING_VIEW)
+    for a in adapters():
+        P = a + "debug:program=" + t.path("here/links") + ";break:23;key:F5;debugwait:stopped;key:cmd+P;text::22:17;key:Return;"
+        out = t.once(P + "command:Show the value at the cursor in its own view;messagewait:r: ;mdwait;docdump:30", t.path("here/links.c"), size="1600x900")
+        t.check(a + "said", [l for l in out if l.startswith("blit: r:")], ["blit: r: 3 rows"])
+        t.check(a + "its rows, from its head", [l.strip() for l in out if l.strip().startswith("| ") and "---" not in l], ["| # | value |", "| 0 | 30 |", "| 1 | 40 |", "| 2 | 10 |"])
+        out = t.once(a + "debug:program=" + t.path("here/links") + ";break:23;key:F5;debugwait:stopped;key:cmd+P;text::19:48;key:Return;"
+                     "command:Show the value at the cursor in its own view;messagewait:a: ;mdwait;docdump:30", t.path("here/links.c"), size="1600x900")
+        t.check(a + "said", [l for l in out if l.startswith("blit: a:")], ["blit: a: no view given its type (node), shown as a tree"])
+        # (Each member by its name, one already shown left closed: a's next's
+        # next is c, whose prev is b, shown; b's prev is a.)
+        members = [re.sub(r"^- \*\*([^*]*)\*\*.*?( \(shown already\))?$", r"\1\2", l.strip()) for l in out if l.strip().startswith("- **")]
+        t.check(a + "its members", members, ["a", "value", "next", "value", "next", "value", "next", "prev (shown already)", "prev (shown already)", "prev"])
+
+
+def test_a_linked_list_as_a_graph(t):
+    # A list's nodes, each once, and the links between them (forward and back).
+    setup(t)
+    here(t, "links.c", "cc", "-g", "-O0", "-o", "links", "links.c")
+    for a in adapters():
+        P = a + "debug:program=" + t.path("here/links") + ";break:23;key:F5;debugwait:stopped;key:cmd+P;text::21:18;key:Return;"
+        out = t.once(P + "command:Show the value at the cursor as a graph of its links;messagewait:list: ;mdwait;docdump:30", t.path("here/links.c"), size="1600x900")
+        t.check(a + "said", [l for l in out if l.startswith("blit: list:")], ["blit: list: 3 nodes, 4 links"])
+        nodes = sorted(re.sub(r"0x[0-9a-f]+", "0x", l.strip()) for l in out if re.match(r"\s*n[0-9]+\[", l.strip()))
+        t.check(a + "each node, with its value", nodes, ['n0["node @ 0x<br/>value = 1<br/>prev = NULL"]', 'n1["node @ 0x<br/>value = 2"]', 'n2["node @ 0x<br/>value = 3<br/>next = NULL"]'])
+        edges = sorted(l.strip() for l in out if "-->" in l)
+        t.check(a + "the links", edges, ["n0 -->|next| n1", "n1 -->|next| n2", "n1 -->|prev| n0", "n2 -->|prev| n1"])
+
+
 def test_a_watch_opened(t):
     # A watch with members (a struct) opened as a variable is: its members
     # under it, kept open at the next stop.

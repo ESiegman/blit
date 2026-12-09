@@ -6129,6 +6129,91 @@ void Debugger::debug_picture(const std::string& expr, std::function<void(const s
     });
 }
 
+// A value read whole (debug_value_tree): each member asked for, and what
+// each pointer points at, once for each place (a list that comes back to
+// where it began, or a tree's parent pointers, end there).
+void Debugger::debug_value_tree(const std::string& expr, std::function<void(std::shared_ptr<ValueNode>, const std::string& why)> done) {
+    State& u = *s_;
+    if (!u.dap || u.state != State::kStopped) return done(nullptr, "the program is not paused in the debugger");
+    struct Walk : std::enable_shared_from_this<Walk> {
+        Debugger* d = nullptr;
+        std::shared_ptr<ValueNode> root;
+        std::set<u64> seen;
+        u32 nodes = 1, left = 0;
+        std::function<void(std::shared_ptr<ValueNode>, const std::string&)> done;
+        static bool is_pointer(const std::string& type, const std::string& value) {
+            const std::string t = trimmed(type);
+            return (t.ends_with('*') || t.ends_with("* const")) && value.find("0x") != std::string::npos;
+        }
+        void open(const std::shared_ptr<ValueNode>& n, i64 ref, i64 named, u32 depth, bool through) {
+            if (!d->s_->dap) return;
+            ++left;
+            d->debug_variables(ref, named, [self = shared_from_this(), n, depth, through](std::vector<DebugVar> got) { self->take(n, depth, through, std::move(got)); });
+        }
+        void take(const std::shared_ptr<ValueNode>& n, u32 depth, bool through, std::vector<DebugVar> got) {
+            // (gdb gives a pointer to a struct one child, "*it" or "value", its
+            // pointee: its members are the pointer's, as lldb-dap gives them.)
+            if (n->pointer && !through && got.size() == 1 && got[0].ref > 0 && (got[0].name == "value" || got[0].name.starts_with("*"))) {
+                open(n, got[0].ref, got[0].named, depth, true);
+            } else {
+                for (DebugVar& x : got) {
+                    if (nodes >= kValueNodes) {
+                        n->cut = true;
+                        break;
+                    }
+                    ++nodes;
+                    auto k = std::make_shared<ValueNode>();
+                    k->name = std::move(x.name), k->type = std::move(x.type), k->value = std::move(x.value), k->addr = x.addr;
+                    k->pointer = is_pointer(k->type, k->value);
+                    if (k->pointer) k->points = pointer_value(k->value);
+                    if (x.ref > 0 && !x.unreadable) {
+                        if (depth >= 64) k->cut = true;
+                        else if (!k->pointer || (k->points && seen.insert(k->points).second)) open(k, x.ref, x.named, depth + 1, false);
+                    }
+                    n->kids.push_back(std::move(k));
+                }
+            }
+            if (--left == 0 && done) std::exchange(done, nullptr)(root, {});
+        }
+    };
+    const std::string frame = u.frame < u.frames.size() ? ",\"frameId\":" + std::to_string(u.frames[u.frame].id) : std::string();
+    ++u.asking;
+    u.dap->request("evaluate", "{\"expression\":" + quoted(expr) + frame + ",\"context\":\"watch\"}", [this, expr, done](const Dap::Message& m) {
+        State& v = *s_;
+        if (v.asking) --v.asking;
+        if (!m.success) return done(nullptr, why_not(m.message));
+        const json::Value b = m.body();
+        auto w = std::make_shared<Walk>();
+        w->d = this, w->done = done;
+        w->root = std::make_shared<ValueNode>();
+        ValueNode& r = *w->root;
+        r.name = expr, r.value = std::string(b["result"].str()), r.type = std::string(b["type"].str()), r.addr = address_of(b["memoryReference"].str());
+        r.pointer = Walk::is_pointer(r.type, r.value);
+        if (r.pointer) r.points = pointer_value(r.value);
+        const i64 ref = b["variablesReference"].integer(), named = b["namedVariables"].integer();
+        if (ref <= 0) return done(w->root, {});
+        auto start = [w, ref, named] {
+            const ValueNode& r = *w->root;
+            if (r.points) w->seen.insert(r.points);
+            else if (r.addr) w->seen.insert(r.addr);
+            ++w->left;  // (held while the first is asked for)
+            w->open(w->root, ref, named, 0, false);
+            if (--w->left == 0 && w->done) std::exchange(w->done, nullptr)(w->root, {});
+        };
+        if (r.pointer || r.addr || !v.dap) return start();
+        // (Where a struct is, which gdb does not say: its address asked for,
+        // so that a pointer back to it is known as it.)
+        const std::string where = v.frame < v.frames.size() ? ",\"frameId\":" + std::to_string(v.frames[v.frame].id) : std::string();
+        ++v.asking;
+        v.dap->request("evaluate", "{\"expression\":" + quoted("&(" + expr + ")") + where + ",\"context\":\"watch\"}", [this, w, start](const Dap::Message& a) {
+            State& x = *s_;
+            if (x.asking) --x.asking;
+            if (a.success) w->root->addr = pointer_value(a.body()["result"].str());
+            start();
+        });
+    });
+}
+
 namespace {
 
 // What a completions answer makes of what is typed: each completion, the
