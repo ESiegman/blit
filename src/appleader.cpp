@@ -843,6 +843,7 @@ std::vector<Leaf> leader_tree() {
     cmd("xp", "previous problem", "Go to the previous problem");
     cmd("xt", "as a buffer", "Open the problems as a tab");
     cmd("xr", "read from file\xE2\x80\xA6", "Read the problems from this file\xE2\x80\xA6");
+    cmd("xC", "MISRA C (cppcheck)", "Check the code against MISRA C (cppcheck)");
     cmd("xq", "as quickfix list", "Quickfix: the build's problems");
     cmd("xm", "messages", "Show the messages");
     cmd("xM", "mute messages like\xE2\x80\xA6", "Mute messages like\xE2\x80\xA6");

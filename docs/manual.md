@@ -6980,6 +6980,34 @@ thread of its own, here or on another machine). It may be:
 The bottom line says what it was read as and how many it had. Another
 file read, or the next run, takes their place.
 
+### MISRA C
+
+**Check the code against MISRA C (cppcheck)** (`\ x C`) runs cppcheck's
+misra addon over the project as a build runs: over its
+compile_commands.json (the active CMake build's, else `build/`'s or the
+folder's, as ESP-IDF, STM32CubeMX's CMake projects and the Pico SDK
+write it), else over the folder. Vendor folders and builds are left out,
+and so are their findings in headers: `Drivers` and `Middlewares`
+(STM32Cube's HAL and middleware), `managed_components`, `pico-sdk`,
+`CMSIS`, `third_party`, `vendor`, `external`, and `build*`. Each
+finding goes into the Problems tab under its rule (`misra-c2012-10.4`),
+and once cppcheck ends a page lists them by rule, in the rules' order:
+how many, where the first is, in how many files, and what the rule
+says.
+
+cppcheck can't print a rule's words without MISRA's own rule texts,
+which come with the MISRA C PDF and can't be shipped with blit. Put them
+in `misra.txt` (or `misra_rules.txt`, `.misra.txt`) in the project, as
+cppcheck's `misra.py --rule-texts` reads them, or name the file in
+`BLIT_MISRA_RULES`; blit writes the addon's JSON for it. A deviation is
+kept with the code as `// cppcheck-suppress misra-c2012-R.N` on the line
+before (cppcheck is run with `--inline-suppr`), or in
+`cppcheck-suppressions.txt` (or `.cppcheck-suppressions`) in the
+project, which blit passes as `--suppressions-list`. cppcheck isn't a
+certified checker, and its addon covers most of MISRA C:2012's rules,
+not all of them. Install cppcheck from your package manager; its misra
+addon comes with it.
+
 ### The folder's own tasks
 
 Commands of the project's own (flash the board, program the FPGA, run

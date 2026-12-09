@@ -355,6 +355,32 @@ def test_heap_trace(t):
     t.check("by call site, the most leaked first", re.search(r"\| `0x400d3000`  \| 1 \| 32 \| 1 \| 32 \| / +\| `0x400d276d`  \| 2 \| 15 \| 2 \| 15 \|", got) is not None, True)
 
 
+def test_misra_check(t):
+    # "Check the code against MISRA C (cppcheck)": cppcheck (a stand-in that
+    # prints what the misra addon would) run over the project's
+    # compile_commands.json, ST's Drivers and the build left out; each
+    # finding in Problems, then a page of them by rule.
+    setup(t)
+    p = t.path("fw")
+    t.write("fw/Core/Src/main.c", "int main(void) { unsigned x = 1; return x + 1; }\n")
+    t.write("fw/Drivers/hal.c", "void hal(void) {}\n")
+    t.write("fw/build/compile_commands.json", '[{"directory": "%s/build", "file": "%s/Core/Src/main.c", "command": "cc -c ../Core/Src/main.c"}]\n' % (p, p))
+    t.write("fw/misra.txt", "Appendix A Summary of guidelines\nRule 10.4 Required\nBoth operands of an operator shall have the same essential type category.\n")
+    log = t.path("log")
+    t.write("bin/cppcheck", '#!/bin/sh\necho "cppcheck $*" >>"%s"\n'
+            'echo "%s/Core/Src/main.c:1:44: warning: Both operands of an operator shall have the same essential type category. [misra-c2012-10.4]" >&2\n'
+            'echo "%s/Core/Src/main.c:1:5: warning: A function shall have a prototype [misra-c2012-8.4]" >&2\n' % (log, p, p), 0o755)
+    got = t.once("workdir:%s;command:Check the code against MISRA C (cppcheck);buildwait;wait:300;settle;frame;docdump:20;problemsdump" % p, p + "/Core/Src/main.c")
+    j = " / ".join(got)
+    t.check("the page: by rule", "2 findings of 2 rules in 1 files" in j and "| 10.4 | 1 | Core/Src/main.c:1 | 1 | Both operands" in j, True)
+    t.check("in Problems", "misra-c2012-10.4" in j or "Both operands of an operator" in j, True)
+    with open(log) as f:
+        run = f.read().strip()
+    t.check("cppcheck as asked", re.sub(r"--addon=\S*misra/misra.json", "--addon=X", re.sub(r"-j \d+", "-j N", run.replace(p, "P"))),
+            "cppcheck --addon=" + "X --inline-suppr --quiet -j N --template={file}:{line}:{column}: warning: {message} [{id}] -i P/Drivers --suppress=*:P/Drivers/* "
+            "-i P/build --suppress=*:P/build/* --suppress=missingIncludeSystem --project=P/build/compile_commands.json")
+
+
 def test_secure_boot_check(t):
     # An ESP-IDF project asking for secure boot v2 and release-mode flash
     # encryption, its key in git; the chip's eFuses read by espefuse (a
