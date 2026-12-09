@@ -720,6 +720,9 @@ private:
     void hdl_ila_setup();
     void hdl_testbench();
     void hdl_run_testbench(const std::string& which = {});
+    void hdl_fuzz();  // "Fuzz the design with coverage (Verilator)…" (appfuzz.cpp)
+    void hdl_fuzz_run(const std::string& top, double seconds);
+    void fuzz_ended(const std::string& dir, const std::string& name, int status);
     const std::vector<std::pair<u32, std::string>>& hdl_benches(const Doc& d);
     bool hdl_bench_at(const Doc& d, u64 line, std::string* name = nullptr);
     void fpga_clock_wizard();

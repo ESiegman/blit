@@ -3981,6 +3981,24 @@ marked `differs`, its old value beside the new one at the cursor, and
 `]c` and `[c` go to the differences. Each run is a whole run from the
 start: there are no checkpoints to start from near the cursor.
 
+**Fuzzing a design.** **Fuzz the design with coverage (Verilator)…**
+(`\ h u z`) asks for a module with inputs (the one the cursor is in
+first) and how many seconds, then writes a harness for it in the
+project's state folder (`hdl/fuzz-MODULE`), builds it with Verilator
+(`--coverage-line --assert --trace`) and runs it as a simulation task,
+as RFUZZ fuzzes RTL. Each input is 32 clock cycles of bytes driving the
+module's inputs (clocks toggled, a reset held for two cycles then let go,
+as a written testbench does); an input that reaches a branch no other
+did (an `if`'s, a `case` item's) is kept and mutated in turn: bits
+flipped, bytes changed, and the design's own constants (`8'h42`, `255`)
+put into an input at a cycle, which is how it gets past comparisons with
+them. The Build tab says how far it has got each second. As it ends, the
+coverage over time opens as a table plotted, the coverage of the inputs
+kept shows in the sources' gutters, and when an assertion failed (or
+`$error`, `$stop`), the inputs that failed it are kept (`crash-N.bin`)
+and the shortest is run again: its message is said with its place, and
+its waves open. Inputs of a type it cannot size (a struct) are left 0.
+
 **Write a testbench for a module…** (`\ h v B`) lists the design's
 modules that have ports and writes `MODULE_tb` for the one chosen, in the
 project's `tb/` where it has one, else beside the module: its parameters

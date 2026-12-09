@@ -266,3 +266,43 @@ def test_rerun_on_save(t):
     t.check("the counter's value differs (it counts by 2 now), the clock doesn't", [l.strip() for l in out[out.index(heads[-1]) + 1:] if l.startswith("   ")] if len(heads) == 2 else [],
             ["tb.q[7:0] = 00 hex differs", "tb.clk = 0", "tb.u.q[7:0] = 00 hex differs"])
     t.check("said", "blit: Rerunning the simulation on each save of a Verilog source, its waves compared with the run before" in out, True)
+
+
+LOCK = """module lock(input logic clk, input logic rst, input logic [7:0] in, output logic open);
+  logic [1:0] st;
+  always_ff @(posedge clk)
+    if (rst) st <= 0;
+    else case (st)
+      0: st <= in == 8'h42 ? 1 : 0;
+      1: st <= in == 8'h13 ? 2 : 0;
+      2: st <= 2;
+      default: st <= 0;
+    endcase
+  assign open = st == 2;
+  always_ff @(posedge clk) if (!rst) assert (!(open && in == 8'hff)) else $error("opened, then 0xff");
+endmodule
+"""
+
+
+def test_fuzzing_a_design(t):
+    # "Fuzz the design with coverage": a lock that opens on 0x42 then 0x13,
+    # and whose assertion fails on 0xff once open. Built with Verilator and
+    # run for 3 s: the design's own constants found the way in, the
+    # assertion's failure is said with its place, its waves open, and its
+    # coverage over time is plotted.
+    if not shutil.which("verilator"):
+        t.skip("no Verilator")
+    t.env["HOME"] = t.path("home")
+    os.makedirs(t.path("home"), exist_ok=True)
+    t.write("f/lock.sv", LOCK)
+    t.init("blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n")
+    P = t.path("f")
+    out = t.once("workdir:%s;panel;frame;command:Fuzz the design with coverage (Verilator)…;text:lock;key:Return;key:ctrl+U;text:3;key:Return;%s;messagewait:branches reached;frame;wavedump;tabsdump" % (P, ENDED),
+                 P + "/lock.sv", size="1600x900")
+    said = [l for l in out if l.startswith("blit: ")]
+    t.check("what it drives", "blit: Fuzzing lock for 3 s: 1 input driven, clocked by clk, reset by rst" in said, True)
+    ended = [l for l in said if "branches reached" in l]
+    t.check("the lock opened, and the assertion failed", [re.sub(r"[0-9]+ runs", "N runs", l) for l in ended][-1:],
+            ["blit: lock: 8 of 9 branches reached in N runs; an assertion failed (the shortest input that fails it, in the waves)"])
+    t.check("its waves opened", [re.sub(r"crash-[0-9]+", "crash-N", l.split(":")[0]) for l in out if re.match(r"^crash-[0-9]+.vcd: ", l)], ["crash-N.vcd"])
+    t.check("the corpus's coverage in the sources' gutters", [l for l in said if l.startswith("blit: Coverage of")][:1], ["blit: Coverage of 1 file from coverage.dat"])
