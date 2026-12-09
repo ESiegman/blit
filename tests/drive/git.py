@@ -1670,3 +1670,26 @@ def test_a_review_in_call_order(t):
         "- \u2713 **parse** \u00b7 [srv/server.c:3] \u00b7 1 line changed",
     ])
 
+
+
+def test_a_secret_before_a_commit(t):
+    # An AWS key staged (AWS's own example key, in its documentation):
+    # "Scan the changes for secrets" puts it in Problems at its line, and a
+    # commit from the Git tab asks first (here nobody is there to ask, so
+    # what would have been asked is printed). git.secret_scan = false: not
+    # asked.
+    setup(t)
+    fresh(t)
+    t.write("ada/settings.py", "REGION = 'eu-west-1'\nAWS_ACCESS_KEY_ID = 'AKIAIOSFODNN7EXAMPLE'\n")
+    git(t, "ada", "add", "settings.py")
+    poem = t.path("ada/poem.txt")
+    out = lines(t, "frame;gitwait;command:Git: Scan the changes for secrets;messagewait:possible secret;problemsdump", poem)
+    t.check("the key in Problems at its line, cut short", out[-1].split("| file ")[-1].replace(t.dir, "~"),
+            "~/ada/settings.py | >E 2 looks like a secret (aws-access-key-id): AKIA\u2026")
+    out = lines(t, "frame;gitwait;key:cmd+alt+B;git:commit:Settings;asked;gitdump", poem)
+    asked = "\n".join(out)
+    t.check("the commit asked about it first", "yes" if "This commit has what looks like a secret" in asked and "settings.py" in asked else asked, "yes")
+    git(t, "ada", "reset", "-q", "--soft", "HEAD~1")
+    t.write("off.lua", INIT + "blit.opt.git.secret_scan = false\n")
+    out = lines(t, "frame;gitwait;key:cmd+alt+B;git:commit:Settings;asked;gitdump", poem, init="off.lua")
+    t.check("git.secret_scan = false: not asked", "yes" if "nothing asked" in "\n".join(out) else "\n".join(out), "yes")
