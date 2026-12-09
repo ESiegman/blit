@@ -61,8 +61,9 @@ struct App::IlaUi {
     bool said_error = false;
     std::vector<std::pair<std::string, std::string>> captures;  // (path, when), newest first
     // The tab's lines.
-    u64 first_probe = 0, first_setting = 0, first_capture = 0, status_line = 0;
+    u64 first_probe = 0, first_setting = 0, first_capture = 0, status_line = 0, first_vio = 0;
     bool placed = false;  // (the cursor put on the first probe, once there were probes)
+    bool to_vio = false;  // (shown for its VIO: the cursor put on the first VIO probe)
 };
 
 namespace {
@@ -70,7 +71,7 @@ constexpr const char* kSettings[] = {"Samples", "Windows", "Trigger at", "Wait (
 }
 
 // "Show the ILA": the tab, the session, and the ILA read.
-void App::ila_show() {
+void App::ila_show(bool vio) {
     const std::string* root = panel_root();
     if (!root) return notify("Open a folder first", 1);
     if (!ilaui_) ilaui_ = std::make_shared<IlaUi>();
@@ -81,6 +82,7 @@ void App::ila_show() {
         u.doc = doc;
         u.root = *root;
     }
+    if (vio) u.to_vio = true, u.placed = false;
     // (The newest probes file under the project, and the bitstream beside it.)
     std::vector<SimDump> ltx, bits;
     std::string host, there;
@@ -137,7 +139,7 @@ void App::ila_read(bool connect) {
             v.said = why, v.said_error = true;
         } else {
             v.have = true;
-            if (v.st.ila.empty()) v.said = "No ILA in the design the FPGA has" + std::string(v.bit.empty() ? "" : " (p programs it with " + leaf(v.bit) + ")"), v.said_error = true;
+            if (v.st.ila.empty() && v.st.vio.empty()) v.said = "No ILA or VIO in the design the FPGA has" + std::string(v.bit.empty() ? "" : " (p programs it with " + leaf(v.bit) + ")"), v.said_error = true;
             else if (v.said_error) v.said.clear(), v.said_error = false;
         }
         ila_fill(-1);
@@ -271,6 +273,24 @@ void App::ila_fill(i64 line) {
         nl();
     }
     nl();
+    // (Each VIO: its inputs as last read, its outputs as set.)
+    u.first_vio = lines;
+    if (!s.vio.empty()) {
+        std::string at;
+        for (const VioProbe& p : s.vio) {
+            if (p.vio != at) {
+                if (!at.empty()) nl();
+                at = p.vio;
+                add("VIO " + p.vio, 4);
+                nl();
+                if (&p == &s.vio.front()) u.first_vio = lines;
+            }
+            add(pad(p.name, wide) + pad(std::to_string(p.width), 4) + pad(p.output ? "out" : "in", 3), 0);
+            add(vio_shown(p), p.output ? 3 : 0);
+            nl();
+        }
+        nl();
+    }
     u.status_line = lines;
     switch (u.busy) {
         case IlaUi::kReading: add("Reading the ILA\xE2\x80\xA6", 4); break;
@@ -295,7 +315,8 @@ void App::ila_fill(i64 line) {
     }
     d->style_bits[2] = kInkDiagnostic << kCellInkShift;
     // (A first fill: the cursor on the first probe.)
-    if (line < 0 && !u.placed && !s.probes.empty()) line = static_cast<i64>(u.first_probe), u.placed = true;
+    if (line < 0 && !u.placed && u.to_vio && !s.vio.empty()) line = static_cast<i64>(u.first_vio), u.placed = true, u.to_vio = false;
+    if (line < 0 && !u.placed && !u.to_vio && !s.probes.empty()) line = static_cast<i64>(u.first_probe), u.placed = true;
     debug_tab_fill(*d, std::move(text), std::move(off), std::move(style), line, 0);
     u.shown_s = u.busy == IlaUi::kWaiting ? static_cast<i64>((now_ns() - u.since_ns) / 1'000'000'000ull) : -1;
 }
@@ -382,6 +403,39 @@ bool App::ila_key(const SDL_KeyboardEvent& k) {
             ila_set("set_property " + std::string(kProps[i]) + " " + std::to_string(n) + " $::blit_i");
         });
         return true;
+    }
+    // (A VIO's line: Enter on an output types its value, a one-bit one
+    // flipped; on an input, the inputs read again.)
+    if (enter && !s.vio.empty() && line >= u.first_vio) {
+        size_t row = u.first_vio, i = 0;
+        for (; i < s.vio.size(); ++i, ++row) {
+            if (i > 0 && s.vio[i].vio != s.vio[i - 1].vio) row += 2;  // (a blank line, the next VIO's heading)
+            if (row == line) break;
+        }
+        if (i < s.vio.size()) {
+            term_drop_text_ = true;
+            const VioProbe& p = s.vio[i];
+            if (!p.output) {
+                ila_read(false);
+                return true;
+            }
+            std::string why;
+            if (p.width == 1) {
+                const bool on = p.value == "1";
+                const std::string tcl = vio_set_tcl(p, on ? "0b0" : "0b1", &why);
+                if (tcl.empty()) return notify(why, 1), true;
+                ila_set(tcl);
+                return true;
+            }
+            find_choose(kFindInput, p.name + " = (now " + vio_shown(p) + ")", {}, [this, p](const std::string& v) {
+                if (!ilaui_) return;
+                std::string bad;
+                const std::string tcl = vio_set_tcl(p, v, &bad);
+                if (tcl.empty()) return notify(bad, 1);
+                ila_set(tcl);
+            });
+            return true;
+        }
     }
     if (enter && line >= u.first_capture && line < u.first_capture + u.captures.size()) {
         term_drop_text_ = true;

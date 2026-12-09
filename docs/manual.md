@@ -3739,6 +3739,7 @@ installed.
 | Shell | `bash-language-server` |
 | Lua | `lua-language-server` |
 | SystemVerilog, Verilog | `slang-server`; `verible-verilog-ls` (verible) beside |
+| VHDL | `vhdl_ls` (rust_hdl) |
 | GLSL | `glsl_analyzer`, `shader-language-server` |
 | WGSL | `wgsl-analyzer`, `shader-language-server` |
 | HLSL | `shader-language-server` |
@@ -3904,6 +3905,17 @@ leaves out that the module around it has a signal of the same name for
 each, or on its line). **Add the instance's missing ports** (`\ h v M`)
 adds the others too, left open (`.irq()`): the fix for an Instances' ports
 problem.
+
+**VHDL.** `.vhd`, `.vhdl` and `.vho` files are VHDL: coloured by the
+tree-sitter grammar (`blit --install-grammar vhdl`), `--` the comment for
+`gc`, and given to `vhdl_ls` (rust_hdl) where it is installed. blit
+writes `vhdl_ls` a configuration of its own (in its cache, as
+`VHDL_LS_CONFIG`) unless the project has a `vhdl_ls.toml`: the
+project's VHDL files as the `work` library and, where Vivado is
+installed, its `unisim` library as a third party's, so `BUFG` and
+`MMCME2_ADV` are found. A VHDL design is simulated through a simulation
+configuration whose simulator is `ghdl` or `nvc` (see [SystemVerilog
+verification](#systemverilog-verification)).
 
 **Testbenches.** A module written with no ports (`module counter_tb;`,
 parameters allowed) in a file that has an `initial` block is a
@@ -4920,6 +4932,34 @@ lists the front first, each point linked to its own results, and its
 table (`pareto.csv`) opens plotted as a scatter of the first resource
 against timing, the front a series of its own. Only for a project on
 this machine.
+
+**Tuning a GPU kernel.** "Sweep a GPU kernel over parameters…" (`\dgK`)
+is the same sweep with each run's kernels traced (`rocprofv3
+--kernel-trace --output-format csv`, from the PATH or `$ROCM_PATH/bin`):
+beside its time, each point has the kernel that took the most GPU time,
+its dispatches and GPU milliseconds, its VGPRs, SGPRs, LDS and
+work-group size, and the occupancy they allow (waves a SIMD, and what
+limits them) on the project's architecture (`blit.opt.gpu.arch`, or the
+first the build names). The CSV has them all as columns (`kernel`,
+`dispatches`, `gpu_ms`, `vgprs`, `agprs`, `sgprs`, `lds`, `scratch`,
+`workgroup`, `occupancy`). (Tested with a stand-in for rocprofv3 written
+to its documented CSV columns.)
+
+**Comparing two arrays.** "Compare two arrays…" (`\dgA`) checks a result
+against a reference, a GPU's against the CPU's or a run's against one
+saved: two files (NumPy's `.npy`; `.csv`, `.txt` or `.tsv` of numbers, a
+header line skipped, rows by lines; raw `.f32`, `.f64` or `.bin`, float32
+unless `dtype=f8`, `i4`, `u2`... is typed), then a tolerance:
+`rtol=1e-5 atol=1e-8` (numpy's `allclose`, and its defaults: |A - B| ≤
+atol + rtol · |B|, B being the reference), or `ulp=4` (within so many
+units in the last place, for two float32 or two float64 arrays); NaN
+equals NaN unless `nan=0`. The report opens in the Docs tab: how many
+values differ and what share, how many are NaN in one alone, the largest
+absolute and relative differences with their index in the array's shape
+(`[1, 17]`) and both values, the most ULPs apart, the mean difference,
+and the worst twenty. For two dimensions or more, |A - B| is written as a
+`.npy` in blit's cache and opened as a picture, where the differences
+are.
 
 **Tracy.** "Capture with Tracy…" asks how many seconds, runs
 `tracy-capture` against a program built with Tracy on this machine, and
@@ -6413,6 +6453,18 @@ disassembled with its source lines (`llvm-objdump -d -l`), its kernels'
 counts from its AMDGPU metadata (`llvm-readelf --notes`): what actually
 ran, ROCm's LLVM programs found in `/opt/rocm/llvm/bin` when not on the
 PATH.
+
+**Triton kernels.** "Show a Triton kernel's GPU code…" (`\dgT`) lists
+the kernels in Triton's cache (`$TRITON_CACHE_DIR`, else
+`~/.triton/cache`), newest first, by name, architecture, the Python file
+and line they were written at, and warps. The one chosen opens as an ISA
+tab beside its Python file: Triton's AMDGCN assembly (the `.amdgcn` it
+keeps), each instruction tied to the Python line it came from (its
+`.loc`), with the same kinds, labels and keys as a HIP file's. Triton
+compiles a kernel on its first call, so the program has to have run
+once. A kernel compiled for an NVIDIA GPU (its PTX) is said to be one.
+(Tested with a cache written as Triton 3 writes it on ROCm, not with
+Triton itself.)
 
 **Each kernel's registers and memory.** A kernel's heading in the tab has
 its counts after it, and its definition in the HIP file has them as a
@@ -8304,6 +8356,37 @@ semaphore, mutex, event flags or pool it waits on by name, and its stack
 (the 0xEF fill of ThreadX's stack checking). Both are sorted with the
 most urgent first, the lowest number. Their queues and heaps are not
 read.
+
+### GPU traces across processes, and GPU memory
+
+"Open a trace…" also reads rocprofv3's CSV output (`--output-format
+csv`): any of its files (`PID_kernel_trace.csv`, `…_hip_api_trace.csv`,
+`…_rccl_api_trace.csv`, `…_memory_copy_trace.csv`,
+`…_marker_api_trace.csv`, `…_memory_allocation_trace.csv`) opens all of
+them in its folder, and those of the other processes of the run in the
+folders beside it (rocprofv3's `%hostname%/%pid%`), on one timeline. A
+multi-GPU job run as `mpirun -np 8 rocprofv3 --kernel-trace
+--hip-runtime-trace --rccl-trace --memory-allocation-trace
+--output-format csv -d out -- ./train` is read from any one of its files:
+
+- **RCCL collectives**, first: a lane for each process with its RCCL
+  calls (`ncclAllReduce`, `ncclAllGather`...), so a rank that comes late
+  to a collective, or spends longer in it, stands out against the
+  others. The link traffic between GPUs is not in rocprofv3's CSV, and is
+  not shown.
+- **Each process**: its threads' HIP, RCCL and marker calls, its GPUs'
+  queues with their kernels (a kernel's VGPRs, SGPRs, LDS, scratch,
+  work-group and grid in its fields), its copies, and a counter lane for
+  each GPU's memory in use (MiB) over time, from its allocations and
+  frees.
+
+**Show the trace's GPU memory** (`\pM`) opens what the allocations came
+to in the Docs tab: for each process, its allocations and frees, each
+GPU's peak in use and what was left at exit, and what was never freed,
+largest first, with its address, size, GPU and the call that allocated it
+(`hipMalloc`, `hipMallocManaged`..., by its correlation id). (Read from
+CSV files written to rocprofv3's documented columns, not from a real
+multi-GPU run.)
 
 ### RTOS timeline (SystemView)
 
@@ -10742,18 +10825,31 @@ wrote during the run (under the folder it ran in, six folders deep:
 Of reports from several stages of one run (Vivado's after synthesis,
 placing and routing), the latest stage's is taken, by its Design State.
 
+Vivado's checks are read too, where the run wrote them: `report_power`
+(the total on-chip power, its dynamic and the device's static part, the
+junction temperature and how confident Vivado is in the figure),
+`report_methodology` and `report_drc` (each rule's ID, severity, what it
+checks and how many times it was broken) and `report_cdc` (the clock
+domain crossings found, by ID and severity). The project template and
+the generated `build.tcl` write all three to `build/`. (The readers were
+written from Vivado 2026.2's documented layout; the test reports are
+written by hand in it, not saved by Vivado.)
+
 The task's row (and the Run button, where it has room) then reads, for
 example, `WNS +6.900 ns (-0.516), TNS +0.000 ns, WHS +0.280 ns · LUT 0.04%
 (+2), FF 0.07%`: the design's slacks (nextpnr's: each clock's fastest and
 its slack), then the use of LUTs, registers, block RAM, URAM and DSPs
 (those with none used left out), each with its change since the task's
-run before. What each task's last run came to is kept in blit's cache, so
+run before, then the power (`0.072 W`) and how many critical and other
+CDC and methodology findings there were. What each task's last run came to is kept in blit's cache, so
 the first run after blit starts is set against the last one before.
 
 **Show the run's results** opens them whole in the Docs tab (the Run
 button's task's, else the last FPGA build's): the tool, part and stage;
 timing for the design and per clock; every resource used, with what is
-available, its percent, the run before's figure and the change; the run's
+available, its percent, the run before's figure and the change; the power
+(now, and its change); the clock domain crossings, methodology and DRC
+findings, each rule with its count and change; the run's
 errors and warnings; and the files read. `gO` lists its headings.
 
 **Show the placed design** and **Show the routed design** show nextpnr's
@@ -10804,6 +10900,38 @@ comments); and `.blit/tasks.json` with **Vivado build** (that script),
 -to_step write_bitstream`, the `.xpr` kept as it is and still Vivado's
 to open) and **Simulate TB** (its simulation's top in xsim). A file that
 is there already is kept, and said.
+
+## High-level synthesis (Vitis HLS)
+
+A project with Vitis HLS's `hls_config.cfg` (or another `.cfg` with a
+`[hls]` section; the shallowest one), or a classic Vitis HLS or Vivado
+HLS project (its `hls.app` and a solution folder beside it), runs its
+steps in the output terminal:
+
+| Command | Unified flow (2024.1 on) | Classic project |
+|---|---|---|
+| **Run the HLS C simulation** (`\hvj`) | `vitis-run --mode hls --csim --config hls_config.cfg --work_dir hls` | `csim_design` |
+| **Run HLS synthesis** (`\hvy`) | `v++ -c --mode hls --config hls_config.cfg --work_dir hls` | `csynth_design` |
+| **Run the HLS C/RTL co-simulation** (`\hvz`) | `vitis-run --mode hls --cosim --config hls_config.cfg --work_dir hls` | `cosim_design` |
+
+The unified flow's steps run in the config's folder; a classic project's
+opens the project and its solution in a script given to `vitis_hls -f`
+(`vivado_hls` for a `vivado_hls.app`). The C simulation says whether it
+passed. Synthesis and co-simulation open what they reported in the Docs
+tab, as **Show the HLS report** (`\hvx`) does for the last run:
+
+- the top function, the tool's version, the part and the solution;
+- **To look at**: each loop or module whose initiation interval (II)
+  asked for was not met, or whose timing was not, and each loop that is
+  not pipelined, with how many iterations it runs one after another;
+- **Modules and loops**: each module and its loops, nested, with their
+  latency in cycles and ns, iteration latency, II, trip count, whether
+  pipelined, the tool's issue and slack, and BRAM, DSP, FF, LUT and URAM;
+- **C/RTL co-simulation**: each RTL simulated, passed or failed, its
+  latency and interval (min, average and max) and total cycles.
+
+(Tested with stand-ins for `v++` and `vitis-run` and reports written by
+hand in Vitis HLS's layout, not with Vitis HLS itself.)
 
 ## The Tcl console
 
@@ -10988,6 +11116,17 @@ power cycle brings back what the board's flash has), and **R** connects
 and reads it all again. Vivado's errors are said on the line above the
 captures. Vivado's Basic licence allows an ILA of five probes.
 
+**VIO.** A design with a VIO (Virtual Input/Output) has its probes under
+the ILA's settings in the same tab, a heading for each VIO: each probe's
+name, bits, `in` or `out`, and its value in the probe's radix (`0xA`,
+`0b1`, `12`). An input's value is read from the FPGA (`refresh_hw_vio`)
+each time the tab reads the board; Enter on one reads them again. Enter
+on a one-bit output flips it; on a wider one it asks for the value
+(`0x40`, `0b0110`, `8'h40` or decimal), which is set in that radix
+(`OUTPUT_VALUE_RADIX`, `OUTPUT_VALUE`) and committed (`commit_hw_vio`).
+**Show the VIO probes** (`\hvv`) opens the tab with the cursor on them.
+(Tested with a stand-in for Vivado's Tcl, not a board.)
+
 ## Schematics and state machines
 
 **Show the schematic** draws a Verilog or SystemVerilog design as yosys
@@ -11169,6 +11308,23 @@ isn't drawn. `j` and `k` choose a state, and Enter or `gd` goes to its
 signal, the state the machine is in at the wave cursor is the one lit,
 following the cursor (for the instance the row chosen there is of, else
 the first). `g w` adds the state signal to the waves and chooses it.
+
+### Block designs
+
+A Vivado block design (`.bd`, the JSON Vivado has written since 2017)
+opens in the Markdown preview as a picture and tables. **Show the block
+design…** (`\hvu`) opens the one in front, else the project's (a list to
+choose from when there are several). The picture is a flowchart: each
+block with its IP (`axi_gpio_0 · axi_gpio`; a hierarchy said so), the
+design's own ports in round boxes, its interface connections (AXI, GPIO,
+DDR) as thick arrows and its single nets to three pins or fewer as thin
+ones, labelled with the pin. Under it: the blocks with their IP and
+version, the address map (each master's address space, what is in it,
+its offset and range, by offset) and the nets to more pins (clocks and
+resets), each with its driver and where it goes. An XML block design
+(Vivado before 2017) is said to be one, to open in Vivado and save again.
+(The test design is written by hand in Vivado 2026.2's layout, not saved
+by Vivado.)
 
 ## Waves
 
@@ -11612,7 +11768,8 @@ opens it.
 
 **Simulation configurations.** A project says how it is simulated in
 `.blit/sim.json`: one or more named configurations, each for a
-simulator (`verilator`, `icarus`, `questa`, `xcelium`, `vcs` or `xsim`;
+simulator (`verilator`, `icarus`, `questa`, `xcelium`, `vcs`, `xsim`,
+or for VHDL `ghdl` or `nvc`;
 `modelsim`, `vsim`, `xrun` and `iverilog` are taken for theirs), and
 which of them is active. "Edit the simulation configurations" (`\huC`)
 opens it, made first with one to fill in from the project's file list;
@@ -11665,6 +11822,14 @@ own `$dumpvars` are still found). Verilator, Icarus, Xcelium and VCS dump
 what the testbench's `$dumpfile` and `$dumpvars` say. A regression's jobs
 write none (they run at once in the configuration's one folder); a job
 run again by itself from the regression's tab does.
+
+GHDL and nvc are given the list's VHDL files (`.vhd`, `.vhdl`) in VHDL-2008:
+GHDL imports them (`ghdl -i --std=08`) and makes the top (`ghdl -m`), then
+runs it with `--fst=waves.fst`; nvc analyses and elaborates them
+(`nvc --std=2008 -a ... -e TOP`) and runs it with `--format=fst --wave`.
+Their FST opens in a wave tab as the run ends. (GHDL's run is tested with
+GHDL 5; nvc's command line is written from its manual and has not been
+run.)
 
 **Regressions.** A regression file, JSON or YAML (the plain part of YAML:
 maps and lists, by indentation or in brackets, `#` comments), says which

@@ -97,6 +97,10 @@ const std::vector<LspServer>& builtin_lsp_servers() {
         // formatting and fixes (alone, everything it does).
         {"slang-server", {"slang-server"}, {"systemverilog", "verilog"}, {".slang", ".git"}, "", "", true, {}, {}, {}},
         {"verible", {"verible-verilog-ls"}, {"systemverilog", "verilog"}, {"verible.filelist", ".git"}, "", "", true, {}, {"diagnostics", "formatting", "actions"}, {}},
+        // VHDL: rust_hdl's server, its libraries from the project's
+        // vhdl_ls.toml, else the project's VHDL files as library work
+        // (apphdl.cpp, hdl_server_args).
+        {"vhdl_ls", {"vhdl_ls"}, {"vhdl"}, {"vhdl_ls.toml", ".git"}, "", "", true, {}, {}, {}},
         // Shaders: for GLSL and WGSL their own servers first, then the one for three.
         {"glsl_analyzer", {"glsl_analyzer"}, {"glsl"}, {".git"}, "", "", true, {}, {}, {}},
         {"wgsl-analyzer", {"wgsl-analyzer"}, {"wgsl"}, {".git"}, "", "", true, {}, {}, {}},
@@ -2978,6 +2982,8 @@ Lsp::Server* Lsp::start_server(const LspServer& server, const std::string& progr
         if (e.starts_with("PATH=")) project_path = e.substr(5);
         else conn->env.push_back(e);
     if (!remote.empty() && !project_path.empty()) conn->env.push_back("PATH=" + project_path);  // (there, as it is)
+    if (remote.empty())
+        for (const std::string& e : server.env) conn->env.push_back(e);
     conn->path_env = search_path(project_path);
     conn->inbox = inbox_;
     // Writing to a server that has died must be an error, not the end of

@@ -145,6 +145,7 @@ struct TermView;     // a terminal's tab (termtabs.cpp)
 struct CrashOptions; // what a run's crash dumps are decoded with (crashscan.hpp)
 struct MdView;       // a Markdown preview's tab (appmarkdown.cpp)
 struct AsmTab;       // a file's assembly's tab (appasm.cpp)
+struct TritonKernel;  // a kernel in Triton's cache (triton.hpp)
 // Two texts as a unified diff: its hunks, three lines around each; style 1
 // what is now and was not, 2 what was and is not, 3 a hunk's heading (apphistory.cpp).
 void diff_text(std::string_view was, std::string_view now, std::string* text, std::vector<u32>* off, std::vector<u8>* style, i64* first);
@@ -643,6 +644,7 @@ private:
     void hdl_hier_tops();
     void hdl_go_path(const std::string& path);
     void hdl_server_args(LspServer* s);
+    void bd_show();  // "Show the block design…" (apphdl.cpp)
     // SystemVerilog verification (appsv.cpp): the project's simulation
     // configurations (.blit/sim.json) and the active one's file lists, runs
     // and regressions, a run's log, assertions and functional coverage,
@@ -2333,7 +2335,8 @@ private:
     bool gpukit_key(const SDL_KeyboardEvent& k);
     void port_lint();
     void port_lint_text(const std::string& path, const std::string& text, bool say_none = false);
-    void sweep_ask();
+    void sweep_ask(bool kernels = false);
+    bool sweep_kernels_ = false;  // (the sweep being asked for traces its kernels)
     void sweep_start(const struct Sweep& sw, const std::string& pattern);
     void sweep_stop();
     void sweep_fill();
@@ -2357,6 +2360,12 @@ private:
     std::shared_ptr<struct TraceUi> traceui_;
     void trace_pick();
     void trace_open(const std::string& path);
+    void trace_memory();
+    void triton_pick();
+    void array_compare_ask();
+    void array_compare_run(const std::string& a, const std::string& b, const std::string& tol);
+    std::string array_tol_;  // (the last tolerance typed)
+    void triton_open(const TritonKernel& k);
     bool trace_loading() const;
     void trace_layout(FrameDesc& fd);
     void trace_go_source(struct TraceTab& t);
@@ -4320,7 +4329,10 @@ private:
     // through Vivado's Tcl session: its probes' trigger, arm and capture.
     struct IlaUi;
     std::shared_ptr<IlaUi> ilaui_;
-    void ila_show();
+    void ila_show(bool vio = false);
+    void hls_step(int which);  // (HlsStep: 0 C simulation, 1 synthesis, 2 co-simulation)
+    void hls_show();
+    void hls_show_in(const std::string& dir);
     void ila_read(bool connect);
     void ila_set(const std::string& tcl);
     void ila_capture(bool now);

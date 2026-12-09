@@ -70,6 +70,8 @@ struct GpuKitUi {
         bool done = false;
         std::string csv;  // (where it was written)
         std::vector<ParetoPoint> fpga;  // (each row's FPGA results, where its run said any: fpgapareto.hpp)
+        bool kernels = false;            // (a kernel tuning sweep: each run's kernels traced)
+        const GpuArch* arch = nullptr;   // (for their occupancy)
     };
     std::shared_ptr<SweepRun> sweep;
     // ISA tabs' text as it was made before, by tab: for "Compare the ISA with its build before".
@@ -640,10 +642,11 @@ void App::port_lint_text(const std::string& path, const std::string& text, bool 
 // runs in turn in the project's folder on its machine, its parameters in
 // its environment and {NAME} in the command; a tab shows each as it ends,
 // and at the end the table is written as CSV and opened (p plots a column).
-void App::sweep_ask() {
+void App::sweep_ask(bool kernels) {
     GpuKitUi& u = kit(gpukit_);
     if (u.sweep && !u.sweep->done) return notify("A sweep is running: \"Stop the sweep\" first", 1);
-    find_choose(kFindInput, "Sweep (NAME=a,b NAME=1..8 : command {NAME})", u.sweep_line, [this](const std::string& line) {
+    sweep_kernels_ = kernels;
+    find_choose(kFindInput, kernels ? "Sweep a GPU kernel (BLOCK=64..1024*2 : ./bench -b {BLOCK}; each run's kernels traced)" : "Sweep (NAME=a,b NAME=1..8 : command {NAME})", u.sweep_line, [this](const std::string& line) {
         Sweep sw;
         std::string why;
         if (!read_sweep(line, &sw, &why)) return notify(why, 1);
@@ -689,6 +692,11 @@ void App::sweep_start(const Sweep& sw, const std::string& pattern) {
     auto s = std::make_shared<GpuKitUi::SweepRun>();
     s->sw = sw, s->pattern = pattern, s->dir = root, s->points = sweep_points(sw);
     s->title = "Sweep: " + sw.command.substr(0, 40);
+    s->kernels = sweep_kernels_;
+    if (s->kernels) {
+        const std::string a = !gpu_project_arch().empty() ? gpu_project_arch() : cfg_.gpu_arch;
+        s->arch = gpu_arch(a);
+    }
     u.sweep = s;
     debug_tab(u.sweep_doc, "Sweep");
     sweep_fill();
@@ -701,7 +709,7 @@ void App::sweep_start(const Sweep& sw, const std::string& pattern) {
             if (s->stop.stop_requested()) break;
             std::string script = "cd " + sh_word(dir) + " || exit 1; " + exports;
             for (size_t i = 0; i < pt.size() && i < s->sw.params.size(); ++i) script += "export " + s->sw.params[i].first + "=" + sh_word(pt[i]) + "; ";
-            script += sweep_command(s->sw, pt);
+            script += s->kernels ? sweep_kernels_command(sweep_command(s->sw, pt)) : sweep_command(s->sw, pt);
             std::string out, err, refused;
             int code = 0;
             const auto t0 = std::chrono::steady_clock::now();
@@ -711,6 +719,7 @@ void App::sweep_start(const Sweep& sw, const std::string& pattern) {
             r.point = pt;
             r.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
             r.status = ran ? code : -1;
+            if (s->kernels) out = sweep_kernels_read(out, s->arch, &r.kernel);
             r.metric = sweep_metric(out + err, s->pattern);
             // (An FPGA build's results: from its output, and the reports it wrote, on this machine.)
             ParetoPoint fp;
@@ -769,7 +778,9 @@ void App::sweep_fill() {
     };
     std::string head = "  ";
     for (size_t i = 0; i < s.sw.params.size(); ++i) head += pad(s.sw.params[i].first, w[i]);
-    head += pad("seconds", 11) + (s.pattern.empty() ? std::string() : pad("metric", 16)) + "status";
+    head += pad("seconds", 11) + (s.pattern.empty() ? std::string() : pad("metric", 16));
+    if (s.kernels) head += pad("GPU ms", 10) + pad("VGPR", 6) + pad("SGPR", 6) + pad("LDS", 7) + pad("group", 7) + pad("occupancy", 26);
+    head += "status";
     put(head, 4);
     double best = -1;
     for (const SweepRow& r : s.rows)
@@ -781,6 +792,12 @@ void App::sweep_fill() {
         std::snprintf(b, sizeof b, "%.3f", r.seconds);
         l += pad(b, 11);
         if (!s.pattern.empty()) l += pad(r.metric.empty() ? std::string("-") : r.metric, 16);
+        if (s.kernels) {
+            const SweepKernel& k = r.kernel;
+            auto n = [](int v) { return v < 0 ? std::string("-") : std::to_string(v); };
+            std::snprintf(b, sizeof b, "%.3f", k.gpu_ms);
+            l += pad(k.name.empty() ? std::string("-") : std::string(b), 10) + pad(n(k.vgprs), 6) + pad(n(k.sgprs), 6) + pad(n(k.lds), 7) + pad(n(k.group), 7) + pad(k.occupancy.empty() ? std::string("-") : k.occupancy, 26);
+        }
         l += r.status == 0 ? std::string("ok") : r.status < 0 ? std::string("not run") : "exit " + std::to_string(r.status);
         put(l, r.status != 0 ? 4 : r.seconds == best ? 3 : 0);
     }
@@ -790,7 +807,7 @@ void App::sweep_fill() {
 void App::sweep_done() {
     const std::shared_ptr<GpuKitUi::SweepRun> s = gpukit_->sweep;
     s->done = true;
-    const std::string csv = sweep_csv(s->sw, s->rows, !s->pattern.empty());
+    const std::string csv = sweep_csv(s->sw, s->rows, !s->pattern.empty(), s->kernels);
     std::string host, there, why;
     const bool far = split_remote(s->dir, &host, &there);
     char stamp[32];

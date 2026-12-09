@@ -9,6 +9,7 @@
 #include <thread>
 
 #include "app.hpp"
+#include "flash.hpp"
 #include "buildscan.hpp"
 #include "filelist.hpp"
 #include "hdlindex.hpp"
@@ -393,6 +394,33 @@ bool App::hdl_wait_far(std::function<void()> then) {
 // has no -f: written flat into blit's cache, sources, +incdir+ and
 // +define+). (slang-server: milestone 10.)
 void App::hdl_server_args(LspServer* s) {
+    if (s->name == "vhdl_ls") {
+        // (Its libraries: where the project has no vhdl_ls.toml, a file of
+        // blit's that puts every .vhd and .vhdl under the folder in library
+        // work; the project's own, read after it, wins where it says.
+        // Xilinx's UNISIM, where Vivado's sources of it are here, as a
+        // library of a third party's: no warnings in it.)
+        const std::string* root = panel_root();
+        if (!root || is_remote(*root)) return;
+        std::string text = "# written by blit for " + *root + "\n[libraries]\nwork.files = [\n  '" + *root + "/**/*.vhd',\n  '" + *root + "/**/*.vhdl',\n]\n";
+        static const std::string unisim = [] {  // (Vivado's, once: data/vhdl/src/unisims beside its bin)
+            const std::string v = vivado_installed("");
+            if (v.size() < 10) return std::string();
+            const std::string d = v.substr(0, v.size() - 10) + "data/vhdl/src/unisims";
+            return fs_kind(d + "/unisim_VCOMP.vhd") == 1 ? d : std::string();
+        }();
+        if (!unisim.empty())
+            text += "unisim.files = [\n  '" + unisim + "/unisim_VCOMP.vhd',\n  '" + unisim + "/unisim_VPKG.vhd',\n  '" + unisim + "/primitive/*.vhd',\n  '" + unisim +
+                    "/retarget/*.vhd',\n]\nunisim.is_third_party = true\n";
+        const std::string dir = cache_dir() + "/hdl";
+        std::string err;
+        if (!fs_mkdirs(dir, &err)) return;
+        const std::string out = dir + "/vhdl_ls-" + std::to_string(std::hash<std::string>{}(*root)) + ".toml";
+        std::string had;
+        if (!fs_read(out, &had) || had != text) fs_write(out, text, &err);
+        s->env.push_back("VHDL_LS_CONFIG=" + out);
+        return;
+    }
     if ((s->name != "verible" && s->name != "slang-server") || s->command.empty()) return;
     for (const std::string& w : s->command)
         if (w.starts_with("--file_list_path")) return;  // (set by its settings)
@@ -689,6 +717,27 @@ void App::hdl_go_path(const std::string& path) {
     if (!ix || !hdl_path_place(*ix, path, &at, &what)) return notify("No source declares " + path + (ix ? std::string() : ": no Verilog sources found (a file list, files.f, in the working folder)"), 1);
     go_to_place(at.file, at.line, at.col);
     if (what.find("not declared") != std::string::npos) notify(what, 1);
+}
+
+// "Show the block design…": a Vivado block design (.bd) drawn, its IP
+// and its address map, in its preview (blockdesign.hpp): the one in
+// front, else one of the project's chosen.
+void App::bd_show() {
+    if (pane_->doc && pane_->doc->ed.path.ends_with(".bd")) return md_open();
+    const std::string* root = panel_root();
+    if (!root) return notify("Open the project's folder first", 1);
+    const std::vector<std::string> found = files_under(*root, {".bd"}, 8, 200);
+    if (found.empty()) return notify("No block design (.bd) in " + *root, 1);
+    auto show = [this](const std::string& path) {
+        if (!open_path(path.c_str())) return;
+        md_open();
+    };
+    if (found.size() == 1) return show(found[0]);
+    std::vector<std::string> items;
+    for (const std::string& f : found) items.push_back(f.substr(root->size() + 1));
+    find_choose_item("Block designs", items, [show, found](int i) {
+        if (i >= 0 && static_cast<size_t>(i) < found.size()) show(found[static_cast<size_t>(i)]);
+    });
 }
 
 }  // namespace blit

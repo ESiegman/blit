@@ -1207,6 +1207,95 @@ std::string sweep_command(const Sweep& s, const std::vector<std::string>& point)
     return c;
 }
 
+std::string sweep_kernels_command(const std::string& command) {
+    std::string q = "'";
+    for (const char c : command) q += c == '\'' ? std::string("'\\''") : std::string(1, c);
+    q += "'";
+    return "blit_t=$(mktemp -d) || exit 1; PATH=\"$PATH:${ROCM_PATH:-/opt/rocm}/bin\" rocprofv3 --kernel-trace --output-format csv -d \"$blit_t\" -o k -- sh -c " + q +
+           "; blit_s=$?; printf '@@blit-sweep-kernels@@\\n'; find \"$blit_t\" -name '*kernel_trace.csv' -exec cat {} +; rm -rf \"$blit_t\"; exit $blit_s";
+}
+
+namespace {
+
+std::vector<std::string> csv_record(std::string_view line) {
+    std::vector<std::string> out;
+    std::string f;
+    bool q = false;
+    for (size_t i = 0; i < line.size(); ++i) {
+        const char c = line[i];
+        if (q) {
+            if (c == '"' && i + 1 < line.size() && line[i + 1] == '"') f += '"', ++i;
+            else if (c == '"') q = false;
+            else f += c;
+        } else if (c == '"') {
+            q = true;
+        } else if (c == ',') {
+            out.push_back(std::move(f));
+            f.clear();
+        } else if (c != '\r') {
+            f += c;
+        }
+    }
+    out.push_back(std::move(f));
+    return out;
+}
+
+}  // namespace
+
+std::string sweep_kernels_read(std::string_view output, const GpuArch* arch, SweepKernel* out) {
+    const size_t mark = output.find(kSweepKernelsMark);
+    if (mark == std::string_view::npos) return std::string(output);
+    const std::string said(output.substr(0, mark));
+    std::string_view csv = output.substr(mark + std::strlen(kSweepKernelsMark));
+    std::map<std::string, size_t> col;
+    struct K {
+        u64 n = 0;
+        u64 ns = 0;
+        std::vector<std::string> row;
+    };
+    std::map<std::string, K> by;
+    for (size_t at = 0; at < csv.size();) {
+        size_t nl = csv.find('\n', at);
+        if (nl == std::string_view::npos) nl = csv.size();
+        const std::string_view line = csv.substr(at, nl - at);
+        at = nl + 1;
+        if (line.empty() || line == "\r") continue;
+        std::vector<std::string> f = csv_record(line);
+        if (!f.empty() && f[0] == "Kind") {  // (a header: each file's, found by its names)
+            col.clear();
+            for (size_t i = 0; i < f.size(); ++i) col[f[i]] = i;
+            continue;
+        }
+        const auto get = [&](const char* name) -> std::string { const auto it = col.find(name); return it != col.end() && it->second < f.size() ? f[it->second] : std::string(); };
+        const std::string name = get("Kernel_Name");
+        if (name.empty()) continue;
+        const u64 t0 = std::strtoull(get("Start_Timestamp").c_str(), nullptr, 10), t1 = std::strtoull(get("End_Timestamp").c_str(), nullptr, 10);
+        K& k = by[name];
+        ++k.n;
+        k.ns += t1 > t0 ? t1 - t0 : 0;
+        if (k.row.empty()) {
+            for (const char* c : {"VGPR_Count", "Accum_VGPR_Count", "SGPR_Count", "LDS_Block_Size", "Scratch_Size", "Workgroup_Size_X", "Workgroup_Size_Y", "Workgroup_Size_Z"}) k.row.push_back(get(c));
+        }
+    }
+    const auto best = std::ranges::max_element(by, [](const auto& a, const auto& b) { return a.second.ns < b.second.ns; });
+    if (best == by.end()) return said;
+    SweepKernel k;
+    k.name = best->first;
+    k.dispatches = best->second.n;
+    k.gpu_ms = static_cast<double>(best->second.ns) / 1e6;
+    const auto num = [&](size_t i) { return i < best->second.row.size() && !best->second.row[i].empty() ? std::atoi(best->second.row[i].c_str()) : -1; };
+    k.vgprs = num(0), k.agprs = num(1), k.sgprs = num(2), k.lds = num(3), k.scratch = num(4);
+    if (num(5) > 0) k.group = std::max(1, num(5)) * std::max(1, num(6)) * std::max(1, num(7));
+    if (arch && k.vgprs >= 0 && k.group > 0) {
+        const Occupancy o = occupancy(*arch, k.vgprs, std::max(0, k.agprs), std::max(0, k.sgprs), std::max(0, k.lds), k.group, 0);
+        char b[64];
+        if (!o.fits) k.occupancy = "does not fit";
+        else std::snprintf(b, sizeof b, "%.0f waves/SIMD (%s)", o.waves_simd, o.limit.c_str()), k.occupancy = b;
+    }
+    *out = std::move(k);
+    return said;
+}
+
 std::string sweep_metric(std::string_view output, std::string_view pattern) {
     if (pattern.empty()) return {};
     std::string p(pattern);
@@ -1227,7 +1316,7 @@ std::string sweep_metric(std::string_view output, std::string_view pattern) {
     return {};
 }
 
-std::string sweep_csv(const Sweep& s, const std::vector<SweepRow>& rows, bool metric) {
+std::string sweep_csv(const Sweep& s, const std::vector<SweepRow>& rows, bool metric, bool kernels) {
     auto cell = [](const std::string& v) {
         if (v.find_first_of(",\"\n") == std::string::npos) return v;
         std::string q = "\"";
@@ -1238,6 +1327,7 @@ std::string sweep_csv(const Sweep& s, const std::vector<SweepRow>& rows, bool me
     for (const auto& p : s.params) out += cell(p.first) + ",";
     out += "seconds";
     if (metric) out += ",metric";
+    if (kernels) out += ",kernel,dispatches,gpu_ms,vgprs,agprs,sgprs,lds,scratch,workgroup,occupancy";
     out += ",status\n";
     char b[32];
     for (const SweepRow& r : rows) {
@@ -1245,6 +1335,12 @@ std::string sweep_csv(const Sweep& s, const std::vector<SweepRow>& rows, bool me
         std::snprintf(b, sizeof b, "%.4f", r.seconds);
         out += b;
         if (metric) out += "," + cell(r.metric);
+        if (kernels) {
+            const SweepKernel& k = r.kernel;
+            auto n = [](int v) { return v < 0 ? std::string() : std::to_string(v); };
+            std::snprintf(b, sizeof b, "%.4f", k.gpu_ms);
+            out += "," + cell(k.name) + "," + (k.name.empty() ? std::string() : std::to_string(k.dispatches)) + "," + (k.name.empty() ? std::string() : std::string(b)) + "," + n(k.vgprs) + "," + n(k.agprs) + "," + n(k.sgprs) + "," + n(k.lds) + "," + n(k.scratch) + "," + n(k.group) + "," + cell(k.occupancy);
+        }
         out += "," + std::to_string(r.status) + "\n";
     }
     return out;

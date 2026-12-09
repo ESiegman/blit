@@ -515,6 +515,7 @@ std::vector<Leaf> leader_tree() {
     cmd("dgd", "dispatches", "Show the GPU's dispatches");
     cmd("dgh", "stop on HIP error", "Stop when a HIP call fails (on or off)");
     cmd("dgi", "kernel ISA\xE2\x80\xA6", "Show a program's GPU code (ISA)\xE2\x80\xA6");
+    cmd("dgT", "Triton kernel\xE2\x80\xA6", "Show a Triton kernel's GPU code\xE2\x80\xA6");
     cmd("dgm", "machine report", "Show the GPU machine's report");
     cmd("dgD", "dump waves", "Dump the GPU's waves");
     cmd("dgl", "lane values\xE2\x80\xA6", "Show a value in each GPU lane\xE2\x80\xA6");
@@ -529,6 +530,8 @@ std::vector<Leaf> leader_tree() {
     cmd("dgH", "hipify, shown first", "Port the file from CUDA (hipify, shown first)");
     cmd("dgL", "porting lint", "Look for CUDA's assumptions in the file (porting lint)");
     cmd("dgS", "sweep\xE2\x80\xA6", "Sweep a command over parameters\xE2\x80\xA6");
+    cmd("dgK", "kernel sweep\xE2\x80\xA6", "Sweep a GPU kernel over parameters\xE2\x80\xA6");
+    cmd("dgA", "compare arrays\xE2\x80\xA6", "Compare two arrays\xE2\x80\xA6");
     cmd("dgv", "VUID statement", "Show the Vulkan spec's statement of the picked problem's VUID");
     cmd("dgx", "stop sweep", "Stop the sweep");
     cmd("dgf", "capture a frame", "Capture a frame");
@@ -606,11 +609,17 @@ std::vector<Leaf> leader_tree() {
     cmd("hvt", "timing paths", "Show the timing paths");
     cmd("hvn", "pins", "Show the pins");
     cmd("hvi", "ILA", "Show the ILA");
+    cmd("hvv", "VIO", "Show the VIO probes");
+    cmd("hvj", "HLS C simulation", "Run the HLS C simulation");
+    cmd("hvy", "HLS synthesis", "Run HLS synthesis");
+    cmd("hvz", "HLS co-simulation", "Run the HLS C/RTL co-simulation");
+    cmd("hvx", "HLS report", "Show the HLS report");
     cmd("hvc", "schematic", "Show the schematic");
     cmd("hvm", "state machines", "Show the state machines");
     cmd("hvh", "hierarchy", "Show the design hierarchy");
     cmd("hvf", "block diagram", "Show the block diagram (instances and the bundles between them)");
     cmd("hvx", "clock domain crossings", "Show the clock domains and their crossings");
+    cmd("hvu", "block design", "Show the block design\xE2\x80\xA6");
     cmd("hvw", "waves", "Open the last run's waves");
     cmd("hva", "signal \xE2\x86\x92 waves", "Add the signal at the cursor to the waves");
     cmd("hvd", "drivers & loads", "Show the drivers and loads of the signal at the cursor");
@@ -814,6 +823,7 @@ std::vector<Leaf> leader_tree() {
     cmd("pi", "hot instructions", "Show the profiled function's instructions by cost");
     cmd("pl", "inline labels", "Show or hide inline performance labels");
     cmd("pt", "trace\xE2\x80\xA6", "Open a trace\xE2\x80\xA6");
+    cmd("pM", "trace's GPU memory", "Show the trace's GPU memory");
     cmd("py", "Tracy\xE2\x80\xA6", "Capture with Tracy\xE2\x80\xA6");
     cmd("pb", "build times\xE2\x80\xA6", "Read the build's times\xE2\x80\xA6");
     cmd("pk", "keep bench results\xE2\x80\xA6", "Keep the benchmark results\xE2\x80\xA6");

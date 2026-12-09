@@ -42,6 +42,7 @@
 #include <thread>
 
 #include "app.hpp"
+#include "blockdesign.hpp"
 #include "dot.hpp"
 #include "fsio.hpp"
 #include "diagram.hpp"
@@ -767,6 +768,12 @@ void App::md_layout(FrameDesc& fd) {
                 const std::string chart = dot_to_mermaid(j.text, &why);
                 j.text = chart.empty() ? "*" + why + "*\n" : "```mermaid\n" + chart + "```\n";
             }
+            // A Vivado block design (.bd): its blocks drawn, their IP, its address map (blockdesign.hpp).
+            if (src->ed.path.ends_with(".bd")) {
+                std::string why;
+                const std::string page = bd_markdown(j.text, &why);
+                j.text = page.empty() ? "*" + why + "*\n" : page;
+            }
             j.base = v.base;
             j.web = cfg_.markdown_web_pictures;
             j.density = density_, j.cw = cw, j.ch = ch;
@@ -1272,6 +1279,7 @@ std::string App::md_diagram_dump() {
             const std::string chart = dot_to_mermaid(text, &why);
             text = chart.empty() ? std::string() : "```mermaid\n" + chart + "```\n";
         }
+        if (src->ed.path.ends_with(".bd")) text = bd_markdown(text, nullptr);
         std::string out = "laid out " + std::to_string(md_worker_ ? md_worker_->laid.load() : 0) + "\n", block;
         // The pictures on show: their sizes and a hash of their pixels (the
         // same on every system, for the same font file).

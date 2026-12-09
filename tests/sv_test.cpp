@@ -105,6 +105,14 @@ static void configs() {
     v.waves = false;
     check("xsim run without waves", sim_run_command(v, "/b/f.f", "/b", run), "cd /b && xsim blit_snapshot -R -sv_seed 7 -testplusarg X=1 -testplusarg UVM_TESTNAME=smoke");
     v.waves = true;
+    v.tool = "ghdl";
+    check("ghdl compile: the list's VHDL analysed as 2008 into the run's folder, the top made", sim_compile_command(v, fl, "/b/f.f", "/b"),
+          "ghdl -i --std=08 --workdir=/b $(grep -iE '\\.(vhd|vhdl)$' /b/f.f) && ghdl -m --std=08 --workdir=/b tb");
+    check("ghdl run: its waves an FST", sim_run_command(v, "/b/f.f", "/b", run), "ghdl -r --std=08 --workdir=/b tb --fst=/b/waves.fst");
+    v.tool = "nvc";
+    check("nvc compile", sim_compile_command(v, fl, "/b/f.f", "/b"), "nvc --std=2008 --work=work:/b/work -a $(grep -iE '\\.(vhd|vhdl)$' /b/f.f) -e tb");
+    check("nvc run", sim_run_command(v, "/b/f.f", "/b", run), "nvc --std=2008 --work=work:/b/work -r tb --format=fst --wave=/b/waves.fst");
+    check("nvc's waves file", sim_waves_file(v, "/b"), "/b/waves.fst");
     v.command = "make sim TEST={test} SEED={seed} ARGS='{plusargs}'";
     check("a command of its own", sim_run_command(v, "", "/b", run), "make sim TEST=smoke SEED=7 ARGS='+X=1 +UVM_TESTNAME=smoke'");
     v.command.clear();

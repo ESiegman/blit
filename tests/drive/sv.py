@@ -22,6 +22,7 @@ test chose for its arguments (a test's name and a seed each their own).
 
 import os
 import re
+import shutil
 
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\n"
 
@@ -104,6 +105,64 @@ def test_run_with_a_test_and_a_seed(t):
     got = run(t, "command:Run the simulation…;frame;text:smoke 7;key:return;buildwait;frame;command:Show the assertions;frame;svdump")
     t.check("its log kept", "Assertion failed in TOP.tb.a_q" in open(t.path("p/.blit/sim/v/last.log")).read(), True)
     t.check("the assertions", got[-1], "Assertions | Assertions in v smoke seed 7 · 1 named, 1 failed | Enter its source · t its first failure in the waves |  tb.a_q 2 failed first at 50 tb.sv:3 q stuck")
+
+
+
+VHDL_COUNTER = """library ieee;
+use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
+
+entity counter is
+  port (clk : in std_logic; q : out unsigned(3 downto 0));
+end entity;
+
+architecture rtl of counter is
+  signal n : unsigned(3 downto 0) := (others => '0');
+begin
+  n <= n + 1 when rising_edge(clk);
+  q <= n;
+end architecture;
+"""
+
+VHDL_TB = """library ieee;
+use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
+
+entity tb is
+end entity;
+
+architecture sim of tb is
+  signal clk : std_logic := '0';
+  signal q : unsigned(3 downto 0);
+begin
+  u_counter : entity work.counter port map (clk => clk, q => q);
+  clk <= not clk after 5 ns when now < 200 ns;
+  process begin
+    wait for 200 ns;
+    report "count " & integer'image(to_integer(q));
+    wait;
+  end process;
+end architecture;
+"""
+
+
+def test_vhdl_with_ghdl(t):
+    # A VHDL design simulated by its configuration's simulator, GHDL: its
+    # list's files analysed (VHDL-2008) into blit's work library, the top
+    # elaborated and run, its waves written as an FST and opened as it ends.
+    if not shutil.which("ghdl"):
+        t.skip("no GHDL")
+    setup(t)
+    t.write("p/vhdl.f", "rtl/counter.vhd\ntb/tb.vhd\n")
+    t.write("p/rtl/counter.vhd", VHDL_COUNTER)
+    t.write("p/tb/tb.vhd", VHDL_TB)
+    t.write("p/.blit/sim.json", '{ "active": "g", "configs": [ { "name": "g", "simulator": "ghdl", "filelists": ["vhdl.f"], "top": "tb" } ] }\n')
+    got = run(t, "command:Run the simulation…;frame;key:return;buildwait;simwait;wavewait;frame;wavedump")
+    log = open(t.path("p/.blit/sim/g/last.log")).read()
+    t.check("GHDL ran it: the testbench's report", bool(re.search(r"tb\.vhd:[0-9]+:[0-9]+:@200ns:\(report note\): count 4", log)), True)
+    dump = next((l for l in got if l.startswith("waves.fst")), J(got[-3:]))
+    t.check("its waves, an FST, opened: the testbench's signals and the counter's inside it, to 200 ns",
+            [w for w in ("view 0 fs to 200 ns", "tb.clk", "tb.q[3:0]", "tb.u_counter.n[3:0]") if w in dump], ["view 0 fs to 200 ns", "tb.clk", "tb.q[3:0]", "tb.u_counter.n[3:0]"])
 
 
 REGRESS = """name: nightly
