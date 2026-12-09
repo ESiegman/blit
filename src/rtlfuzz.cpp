@@ -48,6 +48,7 @@ constexpr std::string_view kHarness = R"CPP(// Written by blit ("Fuzz the design
 #include <random>
 #include <set>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 #include "V@TOP@.h"
@@ -60,7 +61,15 @@ constexpr std::string_view kHarness = R"CPP(// Written by blit ("Fuzz the design
 namespace {
 
 constexpr int kCycles = @CYCLES@, kPer = @PER@;
-constexpr size_t kPoints = sizeof(((V@TOP@__Syms*)nullptr)->__Vcoverage) / sizeof(uint32_t);
+// The coverage counters: the model's own (Verilator 5.054 on, which keeps
+// them in each module's object; the design's modules are inlined into it),
+// else the symbol table's (before).
+template <class R, class S>
+auto cov_counts(R* r, S*, int) -> decltype((r->__Vcoverage)) { return r->__Vcoverage; }
+template <class R, class S>
+auto cov_counts(R*, S* s, long) -> decltype((s->__Vcoverage)) { return s->__Vcoverage; }
+using CovArray = std::remove_reference_t<decltype(cov_counts((V@TOP@___024root*)nullptr, (V@TOP@__Syms*)nullptr, 0))>;
+constexpr size_t kPoints = std::extent_v<CovArray>;
 struct Port { int at, bytes; };
 const Port kPorts[] = {@PORTS@};
 const uint64_t kConstants[] = {@CONSTANTS@};
@@ -103,7 +112,8 @@ Ran cycles(V@TOP@& t, VerilatedContext* ctx, const std::vector<uint8_t>& in, Ver
         }
     }
     r.hit.resize(kPoints);
-    for (size_t i = 0; i < kPoints; ++i) r.hit[i] = t.rootp->vlSymsp->__Vcoverage[i] > 0;
+    const auto& counts = cov_counts(t.rootp, t.rootp->vlSymsp, 0);
+    for (size_t i = 0; i < kPoints; ++i) r.hit[i] = counts[i] > 0;
     return r;
 }
 

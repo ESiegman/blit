@@ -213,7 +213,7 @@ void App::review_calls_show(const std::string& rev) {
                 fs_mkdirs(dir, &err);
                 const std::string path = dir + "/review-in-call-order.md";
                 if (!fs_write(path, md, &err)) return notify("Could not write " + path + ": " + err, 1);
-                reload_changed();
+                reread_written(path, md);
                 if (!open_path(path.c_str())) return;
                 if (pane_->doc) pane_->doc->read_only = true;
                 md_open();

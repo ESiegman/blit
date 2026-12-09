@@ -3548,6 +3548,9 @@ private:
     void git_open_text(std::vector<std::string> args, const std::string& title);
     void reload_changed();
     void reread(Pane& p, Doc& d, const std::string* bytes);
+    // A file blit has just written (a report): its tab, if one is open, shows
+    // the new text now (a read-only tab is not read again on its own).
+    void reread_written(const std::string& path, const std::string& text);
     void git_note(FrameDesc& fd);
     bool confirm(const std::string& what, const char* yes);
     void git_rows();
