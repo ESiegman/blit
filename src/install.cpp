@@ -92,6 +92,8 @@ const std::vector<Recipe>& recipes() {
         // helper's own process, never linked) and pyserial, pinned in the
         // requirements.txt blit writes beside the helper.
         {"blit-ppk2:python", {{"venv", "blit-ppk2"}}, nullptr, "the PPK2 helper's Python packages"},
+        // blit's BLE helper (appble.cpp): bleak (MIT), pinned likewise.
+        {"blit-ble:python", {{"venv", "blit-ble"}}, nullptr, "the BLE helper's Python package"},
     };
     return r;
 }
@@ -211,8 +213,8 @@ InstallStep step_of(const std::string& manager, const std::vector<std::string>& 
 InstallStep venv_step(const std::string& program, const InstallHost& h) {
     const std::string v = install_venv(program);
     std::string s;
-    if (program == "blit-ppk2") {  // (blit's own helper: its requirements.txt where blit wrote it)
-        s = "set -e; req=\"$HOME/.local/share/blit/ppk2/requirements.txt\"; [ -f \"$req\" ] || { echo \"no $req\"; exit 1; }; echo \"Its packages: $req\"; ";
+    if (program.starts_with("blit-")) {  // (blit's own helper: its requirements.txt where blit wrote it)
+        s = "set -e; req=\"$HOME/.local/share/blit/" + program.substr(5) + "/requirements.txt\"; [ -f \"$req\" ] || { echo \"no $req\"; exit 1; }; echo \"Its packages: $req\"; ";
     } else {
         s = "set -e; p=$(command -v " + sq(program) + ") || { echo " + sq(program + " is not there to read its requirements.txt from") + "; exit 1; }; ";
         s += "d=$(dirname \"$(readlink -f \"$p\")\"); req=\"\"; ";
@@ -320,6 +322,7 @@ InstallPlan install_plan(const std::string& host, const InstallHost& h, const st
             }
             p.steps.push_back(venv_step(w.packages, h));
             const std::string what = std::string_view(w.packages) == "blit-ppk2" ? std::string("ppk2-api 0.9.2 (GPL-2.0, 16 KB) and pyserial 3.5 (91 KB) from PyPI")
+                                     : std::string_view(w.packages) == "blit-ble" ? std::string("bleak 3.1.0 (MIT, 176 KB) and what it needs on this system (pyobjc on macOS, dbus-fast on Linux) from PyPI")
                                                                                 : std::string("the packages of ") + w.packages + "'s requirements.txt from PyPI";
             p.froms.push_back(what + (h.has("uv") ? ", into a venv with uv's Python 3.12" : ", into a venv") + " (~/.local/share/blit/venvs/" + w.packages + ")");
             p.programs.push_back(w.packages);

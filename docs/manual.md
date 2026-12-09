@@ -8420,6 +8420,135 @@ blobs as their first bytes in hex with their size), and how many pages
 are active, full and empty. **Show an NVS image…** (`Space h e N`) does
 the same for a file: a dump, or one `nvs_partition_gen.py` made.
 
+### Bench instruments (SCPI)
+
+**Connect to an instrument (SCPI)…** (`Space h h c`) opens a tab on a
+bench supply, multimeter, scope or load that speaks SCPI. Type its address:
+
+- a LAN instrument by its host (`192.168.1.50`, port 5025 unless you give
+  one: `scope.lab:5555`), or VISA's `TCPIP0::HOST::PORT::SOCKET`. This needs
+  nothing installed;
+- a USBTMC device file (`/dev/usbtmc0`, Linux) or a serial port
+  (`/dev/ttyUSB0@9600`; 9600 baud unless given);
+- any other VISA resource (`USB0::0x1AB1::0x04CE::DS1ZA1::INSTR`,
+  `TCPIP::host::INSTR`, `GPIB0::5::INSTR`), opened through PyVISA (`pip
+  install pyvisa pyvisa-py`; `BLIT_VISA_BACKEND=@py` picks pyvisa-py over a
+  system VISA, `BLIT_SCPI_PYTHON` the Python).
+
+The tab asks `*IDN?` first, and keeps a transcript. `i` (or Enter) sends a
+command; a query (one whose header ends with `?`) has its answer shown under
+it, with a 3-second timeout. **Send the lines to the instrument**
+(`Space h h s`) sends the editor's selection, or the line the cursor is on
+(the cursor then moves down a line), to the instrument connected last.
+That way a file of SCPI lines is a script you step through; `#` starts a
+comment. `l` logs a reading: type a query and how often (`MEAS:VOLT? every
+0.5`). Its number goes into a wave tab beside the transcript as it comes,
+to measure and compare there (a supply's current next to the firmware's
+own trace); `x` stops. Each instrument's link runs on its own thread, so a
+slow one never holds up the window. Closing its tab closes the link.
+
+### A USB device's descriptors
+
+**Show a USB device's descriptors…** (`Space h h u`) lists the USB devices
+plugged in (the board's first, when its run configuration names its serial
+port) and shows what the one picked enumerated as. On Linux the
+descriptors come from sysfs; on macOS from the device through IOKit. No
+tool is needed either way. The page has the device (vendor and product ids,
+strings, USB version and speed, class, EP0's size), each configuration
+(length, power, attributes), its interface associations, interfaces (class
+named: CDC ACM, HID, mass storage, DFU, USBTMC…), their class-specific
+descriptors (CDC's header, call management, ACM and union, HID's report
+length, DFU's transfer size) and endpoints (address, type, packet size,
+interval).
+
+Above the tree come the mistakes device firmware makes, as errors and
+warnings: lengths that don't add up (`wTotalLength`, a `bLength` past the
+end), counts that don't match (`bNumInterfaces`, `bNumEndpoints`,
+`bNumConfigurations`), interface numbers that skip, an endpoint used by
+two interfaces, packet sizes and intervals the speed doesn't allow (a
+full-speed bulk endpoint on a high-speed device), a CDC function in a
+composite device without an interface association (the serial port that
+never appears on Windows), a CDC union naming an interface that isn't
+there, and a missing serial number string.
+
+### BLE devices
+
+**Scan for BLE devices…** (`Space h h b`) listens for five seconds and
+lists what is advertising nearby: name, address, signal strength (the
+nearest first) and the services it advertises. The one picked is connected
+to in a tab of its GATT: each service, and under it each characteristic
+with its UUID, name and properties. In the tab, Enter (or `r`) reads the
+characteristic at the cursor, and its value is shown in hex, as text when
+it is text, and as a number when it is 1 to 4 bytes. `w` writes one (bytes
+in hex, `01ff`, or `"text"`), and `n` turns its notifications on or off,
+the values coming in as they change, with a count. One device at a time:
+connecting to another lets the first go, as does closing the tab. This is
+for checking an ESP32's or a Pico W's GATT server from the machine you
+work on.
+
+The radio is reached through bleak (MIT), in a helper of blit's own
+(`blit_ble.py`), run with a Python venv blit makes for it
+(`~/.local/share/blit/venvs/blit-ble`) when you first scan and agree to
+install it. On macOS the first scan asks for Bluetooth permission for
+blit; on Linux it goes through BlueZ.
+
+### Filesystem images
+
+**Build the filesystem image…** (`Space h H b`) makes a LittleFS, SPIFFS or
+FAT image from a folder of files (`data/` when there is one, else the one
+picked) for the board's flash:
+
+- In an ESP-IDF project it is for a partition of the table that holds a
+  filesystem (a `data` partition of subtype `spiffs`, `littlefs` or `fat`;
+  the one picked, when there are several), which gives its size and offset.
+  A `spiffs` partition holds LittleFS when the project uses esp_littlefs
+  (its component in `idf_component.yml`, `managed_components` or
+  `components`). The image is built with `mklittlefs`, ESP-IDF's
+  `spiffsgen.py` (else `mkspiffs`), or ESP-IDF's `wl_fatfsgen.py` (FAT in
+  its wear-levelling layer, as `esp_vfs_fat_spiflash` mounts it).
+- For an RP2040 or RP2350 (or any other board) type its kind, size and
+  flash address (`littlefs 1M 0x10100000`, for arduino-pico's or
+  littlefs-lib's region). FAT without ESP-IDF is made with mtools.
+
+The image goes in `build/`, and **Flash the filesystem image**
+(`Space h H f`) writes the last one built to the board: with esptool at the
+partition's offset (the board's chip and port from its run configuration),
+or with picotool at the flash address.
+
+**Show a filesystem image…** (`Space h H s`) unpacks an image (LittleFS and
+FAT are told by their bytes; for SPIFFS, which has no magic, you're asked)
+with mklittlefs, mkspiffs or mtools into a folder of blit's, and lists its
+files with their sizes; each opens with a click. **Read the filesystem from
+the board (ESP-IDF)** (`Space h H r`) reads the partition off the board
+with esptool first. A FAT partition the board has written to may be
+shifted by wear levelling, and then can't be read as it is.
+
+### Signed images and MCUboot's slots
+
+**Sign the image (MCUboot)…** (`Space h V s`) runs MCUboot's `imgtool
+sign` on the board's image. Its command line is guessed from the project
+and shown in the box first, to change before Enter runs it: the `.pem` key
+in the project, the `.bin` beside the board's ELF, a 0x200-byte header,
+version 1.0.0 and a 0x60000-byte slot. Set these to your bootloader's
+layout; add `--confirm` for an image that needs no test boot, or `--pad`
+to fill the slot. The line is remembered for next time. When it's signed,
+the image is shown as **Show an MCUboot image…** (`Space h V i`) shows one:
+its version, sizes, flags (encrypted, non-bootable, RAM-loaded…) and its
+TLVs in a table. Its SHA-256 is checked against its bytes here, and with
+imgtool and a key in the project its signature is checked by `imgtool
+verify`, which is said at the bottom of the window. (`pip install imgtool`
+installs it; `imgtool keygen -k root-ec-p256.pem -t ecdsa-p256` makes a
+key.)
+
+**Read the MCUboot slots from the board…** (`Space h V r`) asks for the
+primary slot's address, the secondary's and their size (from your
+bootloader's flash map), and reads each slot's header and trailer: through
+the debugger while the board is stopped in a session, else OpenOCD, or
+esptool for an ESP32. The page says what is in each slot (its version, or
+erased), each trailer's magic, `image_ok` and `copy_done`, and what MCUboot
+does at the next reset: nothing, a test swap (reverted unless the new image
+confirms itself), a permanent one, or a revert of an unconfirmed test.
+
 ### A CAN bus
 
 **Watch the CAN bus…** (`Space h q w`) asks for the interface and records
@@ -8445,6 +8574,42 @@ In the tab, `s` (or **Send a CAN frame…**, `Space h q s`) sends one, typed
 as cansend takes it (`123#DEADBEEF`, `18FEF100#01`, `123#R`; put the
 interface first for another bus), with `cansend` or python-can; `x` (or
 **Stop watching the CAN bus**) stops watching.
+
+**Show the heap trace (ESP-IDF)** (`Space h e h`) reads what ESP-IDF's
+heap tracing printed. Have the firmware call `heap_trace_init_standalone()`
+with a buffer of records, then `heap_trace_start(HEAP_TRACE_LEAKS)` (or
+`HEAP_TRACE_ALL`) and `heap_trace_stop()` around the code in question, then
+`heap_trace_dump()`; with the serial monitor (or a saved log) in front, the
+command takes the last dump in it. Each record's callers are found in the
+board's ELF, and the records are put together by call site: the first
+caller outside the heap's own functions (malloc, heap_caps_*, operator
+new…). The page has a row for each site (allocations, bytes, and how many
+are still allocated, the leaks first) and the largest site's callers. The
+sites with allocations not freed go in the quickfix list, to step through
+in the source. When the records filled up, the page says so: later
+allocations were not recorded.
+
+**Check secure boot and flash encryption (ESP-IDF)** (`Space h e s`)
+puts what the project's sdkconfig asks for (secure boot v1 or v2, or
+signed apps alone; flash encryption in development or release mode) next
+to what the chip has burnt, read with `espefuse summary` when there is an
+ESP32 board in the run configurations. Under that come plain findings,
+dangers first:
+
+- a chip that will not boot this build (secure boot or encryption burnt,
+  and the project built without it);
+- what the next boot burns for good (secure boot's key digest, release
+  mode's encryption key), and how many turns development mode's count
+  has left;
+- the signing key not there, or committed to git, or in the folder and
+  not in `.gitignore`;
+- a partition table too early for a secure boot bootloader, `nvs` marked
+  encrypted, NVS left unencrypted, and the insecure options left on.
+
+Nothing here burns an eFuse. **Make a secure boot signing key
+(espsecure)** (`Space h e K`) makes the key sdkconfig names (the
+`espsecure` command line shown first), and never over a key that's
+already there, which boards may trust.
 
 ### DMA buffers, caches and the MPU (STM32H7)
 

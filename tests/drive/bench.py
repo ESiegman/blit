@@ -107,3 +107,281 @@ def test_can_bus(t):
     t.check("watched: the frames candump wrote", "CAN: can0  · car.dbc  · 3 frames, 2 ids" in got and "    Speed = 1000 rpm" in got, True)
     with open(log) as f:
         t.check("candump and cansend told", f.read().strip().split("\n"), ["candump -L can0", "cansend can0 123#7F"])
+
+
+def mcuboot_image(version=(1, 2, 3, 0)):
+    """An image as imgtool lays one out: a 0x200-byte header, a body, its
+    SHA-256 and an ECDSA signature (not a real one) in its TLVs."""
+    import hashlib
+    body = b"\x5a" * 1000
+    head = struct.pack("<IIHHII4BI I".replace(" ", ""), 0x96F3B83D, 0, 0x200, 0, len(body), 0, version[0], version[1], version[2] & 0xFF, version[2] >> 8, version[3], 0)
+    b = head.ljust(0x200, b"\0") + body
+    tlvs = struct.pack("<HH", 0x10, 32) + hashlib.sha256(b).digest() + struct.pack("<HH", 0x22, 70) + b"\x22" * 70
+    return b + struct.pack("<HH", 0x6907, 4 + len(tlvs)) + tlvs
+
+
+def test_mcuboot(t):
+    # Signing: imgtool's command line guessed (the project's key, the .bin
+    # beside the ELF), run (a stand-in writing an image), the image shown;
+    # then the slots read off an ESP32 by esptool (a stand-in): a test
+    # upgrade waiting in the secondary slot.
+    setup(t)
+    p = t.path("proj")
+    t.write("proj/CMakeLists.txt", "cmake_minimum_required(VERSION 3.16)\ninclude($ENV{IDF_PATH}/tools/cmake/project.cmake)\nproject(app)\n")
+    t.write("proj/sdkconfig", 'CONFIG_IDF_TARGET="esp32s3"\n')
+    t.write("proj/main/main.c", "void app_main(void) {}\n")
+    t.write("proj/build/.keep", "")
+    t.write("proj/keys/root-ec-p256.pem", "-----BEGIN EC PRIVATE KEY-----\n-----END EC PRIVATE KEY-----\n")
+    with open(t.path("signed.bin"), "wb") as f:
+        f.write(mcuboot_image())
+    log = t.path("log")
+    t.write("bin/imgtool", '#!/bin/sh\necho "imgtool $*" >>"%s"\n[ "$1" = sign ] || exit 0\nfor last; do :; done\ncp "%s" "$last"\n' % (log, t.path("signed.bin")), 0o755)
+    out = t.once("workdir:%s;command:Sign the image (MCUboot)…;key:Return;buildwait;wait:300;settle;frame;docdump:20" % p, p + "/main/main.c")
+    got = " / ".join(out)
+    t.check("the signed image shown", "Version 1.2.3, 1000 bytes after a 512-byte header. Flags: none." in got and "Its SHA-256 matches its bytes. It is signed" in got, True)
+    t.check("its TLVs", "| SHA-256 | 32 |" in got and "| ECDSA signature | 70 |" in got, True)
+    with open(log) as f:
+        lines = f.read().strip().split("\n")
+    t.check("imgtool sign, guessed", re.sub(r" \S+/proj/", " PROJ/", lines[0]),
+            "imgtool sign --key keys/root-ec-p256.pem --header-size 0x200 --pad-header --align 4 --version 1.0.0 --slot-size 0x60000 build/app.bin build/app.signed.bin")
+    t.check("then verified with the key", re.sub(r"\S+/proj/", "PROJ/", lines[1]) if len(lines) > 1 else "", "imgtool verify -k PROJ/keys/root-ec-p256.pem PROJ/build/app.signed.bin")
+    # The slots: a header in each, the secondary's trailer with the magic and image_ok unset.
+    magic = bytes([0x77, 0xC2, 0x95, 0xF3, 0x60, 0xD2, 0xEF, 0x7F, 0x35, 0x52, 0x50, 0x0F, 0x2C, 0xB6, 0x79, 0x80])
+    pieces = {"0x10000": mcuboot_image()[:32], "0x6ffd0": b"\xff" * 48, "0x70000": mcuboot_image((1, 3, 0, 0))[:32], "0xcffd0": b"\xff" * 32 + magic}
+    for addr, data in pieces.items():
+        with open(t.path("flash-" + addr), "wb") as f:
+            f.write(data)
+    t.write("bin/esptool", '#!/bin/sh\necho "esptool $*" >>"%s"\nfor a; do case "$prev" in read_flash) addr=$a;; esac; prev=$a; done\nfor last; do :; done\ncp "%s/flash-$addr" "$last"\n' % (log, t.path("")), 0o755)
+    out = t.once("workdir:%s;command:Read the MCUboot slots from the board…;key:cmd+a;text:0x10000 0x70000 0x60000;key:Return;buildwait;wait:300;settle;frame;docdump:20" % p, p + "/main/main.c")
+    got = " / ".join(out)
+    t.check("what MCUboot does next", "At the next reset MCUboot swaps the secondary slot's image in, to test it" in got, True)
+    t.check("the slots", "| primary | 0x10000 | 1.2.3 | 1000 | none | erased | unset | unset |" in got and "| secondary | 0x70000 | 1.3.0 | 1000 | none | good magic | unset | unset |" in got, True)
+
+
+def fake_instrument():
+    """A bench supply on a socket here: *IDN?, VOLT and VOLT?, MEAS:VOLT?
+    (the set voltage plus a step each time), what it heard kept."""
+    import socket
+    import threading
+    srv = socket.socket()
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(4)
+    state = {"volt": 0.0, "n": 0, "heard": []}
+
+    def serve(c):
+        buf = b""
+        while True:
+            try:
+                d = c.recv(256)
+            except OSError:
+                return
+            if not d:
+                return
+            buf += d
+            while b"\n" in buf:
+                line, buf = buf.split(b"\n", 1)
+                l = line.decode().strip()
+                state["heard"].append(l)
+                a = None
+                if l == "*IDN?":
+                    a = "BLIT,FAKE-PSU,0001,1.0"
+                elif l.startswith("VOLT "):
+                    state["volt"] = float(l.split()[1])
+                elif l == "VOLT?":
+                    a = "%.3f" % state["volt"]
+                elif l == "MEAS:VOLT?":
+                    state["n"] += 1
+                    a = "%+.4E" % (state["volt"] + state["n"] * 0.001)
+                if a is not None:
+                    c.sendall((a + "\r\n").encode())
+
+    def accept():
+        while True:
+            try:
+                c, _ = srv.accept()
+            except OSError:
+                return
+            threading.Thread(target=serve, args=(c,), daemon=True).start()
+
+    threading.Thread(target=accept, daemon=True).start()
+    return srv.getsockname()[1], state
+
+
+def test_scpi_instrument(t):
+    # A bench supply on a socket here: its *IDN? asked on connecting, a
+    # command and a query typed in its tab, a reading logged into a wave,
+    # and a script's lines sent from the editor.
+    setup(t)
+    port, state = fake_instrument()
+    p = t.path("proj")
+    t.write("proj/setup.scpi", "# the supply's setup\nVOLT 5.0   # five volts\nVOLT?\n")
+    connect = "workdir:%s;command:Connect to an instrument (SCPI)…;text:127.0.0.1:%d;key:Return;wait:300;settle;" % (p, port)
+    out = t.once(connect + "key:i;text:VOLT 3.3;key:Return;key:i;text:VOLT?;key:Return;wait:300;settle;frame;docdump:20", p + "/setup.scpi")
+    got = " / ".join(out)
+    t.check("the transcript: *IDN? answered, a command, a query answered", re.search(r"Connected / +> \*IDN\? / +BLIT,FAKE-PSU,0001,1.0 / +> VOLT 3.3 / +> VOLT\? / [> |]*3.300", got) is not None, True)
+    out = t.once(connect + "key:l;key:cmd+a;text:MEAS:VOLT? every 0.05;key:Return;wait:700;key:x;settle;frame;docdump:20;tabsdump", p + "/setup.scpi")
+    got = " / ".join(out)
+    m = re.search(r"Stopped logging MEAS:VOLT\? \((\d+) readings\)", got)
+    t.check("readings logged, then stopped", m is not None and int(m.group(1)) >= 5, True)
+    t.check("a wave of them", re.search(r"scpi-\d+-\d+\.vcd", got) is not None, True)
+    state["heard"].clear()
+    out = t.once(connect + "open:%s/setup.scpi;frame;command:Send the lines to the instrument;command:Send the lines to the instrument;command:Send the lines to the instrument;wait:300;settle" % p, p + "/setup.scpi")
+    t.check("a script's lines sent, its comments left out", state["heard"], ["*IDN?", "VOLT 5.0", "VOLT?"])
+
+
+def test_usb_descriptors(t):
+    # A board plugged in (a folder laid out as sysfs, BLIT_USB_ROOT): a
+    # TinyUSB CDC and mass storage composite whose descriptors leave out
+    # the interface association, picked and shown with that said.
+    setup(t)
+    root = t.path("usb")
+    dev = bytes([18, 1, 0, 2, 0, 0, 0, 64, 0xFE, 0xCA, 0x01, 0x40, 0, 1, 1, 2, 3, 1])
+    body = bytes([9, 4, 0, 0, 1, 2, 2, 0, 0, 5, 0x24, 0, 0x20, 1, 5, 0x24, 6, 0, 1, 7, 5, 0x81, 3, 8, 0, 16,
+                  9, 4, 1, 0, 2, 0x0A, 0, 0, 0, 7, 5, 0x02, 2, 64, 0, 0, 7, 5, 0x82, 2, 64, 0, 0,
+                  9, 4, 2, 0, 2, 8, 6, 0x50, 0, 7, 5, 0x03, 2, 64, 0, 0, 7, 5, 0x83, 2, 64, 0, 0])
+    conf = bytes([9, 2, (9 + len(body)) & 0xFF, (9 + len(body)) >> 8, 3, 1, 0, 0x80, 50]) + body
+    files = {"idVendor": "cafe", "idProduct": "4001", "bDeviceClass": "00", "manufacturer": "TinyUSB", "product": "TinyUSB Device", "serial": "123456", "speed": "12"}
+    for k, v in files.items():
+        t.write("usb/1-2/" + k, v + "\n")
+    with open(t.path("usb/1-2/descriptors"), "wb") as f:
+        f.write(dev + conf)
+    t.env["BLIT_USB_ROOT"] = root
+    p = t.path("proj")
+    t.write("proj/main.c", "int main(void) { return 0; }\n")
+    out = t.once("workdir:%s;command:Show a USB device's descriptors…;frame;key:Return;settle;frame;docdump:30" % p, p + "/main.c")
+    got = " / ".join(out)
+    t.check("the summary and its error", "USB 2.0 full speed, 1 configuration (CDC ACM (serial) control, mass storage (SCSI, bulk-only)). 1 error, 0 warnings." in got, True)
+    t.check("the error", "CDC interfaces 0 and 1 are not in an interface association" in got, True)
+    t.check("the tree", "Interface 2: mass storage (SCSI, bulk-only), 2 endpoints" in got and "Endpoint 0x83 IN 3: bulk, 64 bytes" in got, True)
+
+
+FAKE_BLE = r'''import json, sys, time
+def say(**kw):
+    sys.stdout.write(json.dumps(kw) + "\n"); sys.stdout.flush()
+open(LOG, "a").write(" ".join(sys.argv[1:]) + "\n")
+if sys.argv[1] == "scan":
+    say(device="AA:BB:CC:DD:EE:01", name="far-thing", rssi=-90, services=[], manufacturer={})
+    say(device="AA:BB:CC:DD:EE:02", name="esp32-sensor", rssi=-48, services=["0000181a-0000-1000-8000-00805f9b34fb"], manufacturer={})
+    say(done=True)
+    sys.exit(0)
+say(connected=sys.argv[2], mtu=247, services=[{"uuid": "0000181a-0000-1000-8000-00805f9b34fb", "handle": 10, "description": "Environmental Sensing", "chars": [
+    {"uuid": "00002a6e-0000-1000-8000-00805f9b34fb", "handle": 11, "description": "Temperature", "properties": ["read", "notify"]},
+    {"uuid": "0000ff01-0000-1000-8000-00805f9b34fb", "handle": 14, "description": "Unknown", "properties": ["read", "write"]}]}])
+for line in sys.stdin:
+    open(LOG, "a").write(line)
+    w = line.split()
+    if w[0] == "quit": break
+    h = int(w[1])
+    if w[0] == "read": say(read=h, hex="3412" if h == 11 else "6f6e")
+    elif w[0] == "write": say(wrote=h)
+    elif w[0] == "notify":
+        say(notifying=h)
+        for v in ("3512", "3612"): say(value=h, hex=v, t=time.time())
+'''
+
+
+def test_ble_explorer(t):
+    # A scan (a stand-in for blit's helper: what it prints, as bleak's
+    # results would be), the nearest device connected to, its GATT in a
+    # tab, a characteristic read, written and notified.
+    setup(t)
+    log = t.path("ble.log")
+    t.write("fake_ble.py", "LOG = %r\n" % log + FAKE_BLE)
+    t.write("bin/fake-ble-python", '#!/bin/sh\nshift 2\nexec python3 "%s" "$@"\n' % t.path("fake_ble.py"), 0o755)
+    t.env["BLIT_BLE_PYTHON"] = t.path("bin/fake-ble-python")
+    p = t.path("proj")
+    t.write("proj/main.c", "int main(void) { return 0; }\n")
+    script = ("workdir:%s;command:Scan for BLE devices…;settle;frame;finddump;key:Return;wait:300;settle;frame;docdump:20;"
+              "key:Down;key:Down;key:Down;key:Return;wait:200;settle;key:n;wait:300;settle;"
+              "key:Down;key:Down;key:Down;key:Down;key:w;text:\"hi\";key:Return;wait:300;settle;frame;docdump:20") % p
+    got = " / ".join(t.once(script, p + "/main.c"))
+    t.check("the scan, the nearest first", re.search(r"esp32-sensor  · AA:BB:CC:DD:EE:02  · -48 dBm  · 0000181a.*far-thing", got) is not None, True)
+    t.check("its GATT", "Service 0000181a-0000-1000-8000-00805f9b34fb  Environmental Sensing" in got and "00002a6e-0000-1000-8000-00805f9b34fb  Temperature  [read, notify]" in got, True)
+    t.check("read, then notified: the last value, how many", re.search(r"Temperature  \[read, notify\]  \(notifying\) / += 3612  = 4662  \(3 values\)", got) is not None, True)
+    with open(log) as f:
+        t.check("what the helper was told", f.read().strip().split("\n"), ["scan 5", "connect AA:BB:CC:DD:EE:02", "read 11", "notify 11", "write 14 6869", "quit"])
+
+
+def test_filesystem_image(t):
+    # An ESP-IDF project with a storage partition and esp_littlefs: its
+    # image built from data/ (a stand-in for mklittlefs, its command line
+    # kept), flashed (a stand-in for esptool), and an image shown (the
+    # stand-in unpacking two files).
+    setup(t)
+    p = t.path("proj")
+    t.write("proj/CMakeLists.txt", "cmake_minimum_required(VERSION 3.16)\ninclude($ENV{IDF_PATH}/tools/cmake/project.cmake)\nproject(app)\n")
+    t.write("proj/sdkconfig", 'CONFIG_IDF_TARGET="esp32s3"\nCONFIG_PARTITION_TABLE_CUSTOM=y\nCONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"\n')
+    t.write("proj/partitions.csv", "nvs, data, nvs, 0x9000, 0x6000\nfactory, app, factory, 0x10000, 1M\nstorage, data, spiffs, 0x110000, 0x100000\n")
+    t.write("proj/main/idf_component.yml", "dependencies:\n  joltwallet/littlefs: \"==1.14.8\"\n")
+    t.write("proj/main/main.c", "void app_main(void) {}\n")
+    t.write("proj/data/index.html", "<h1>hi</h1>\n")
+    log = t.path("log")
+    t.write("bin/mklittlefs", '#!/bin/sh\necho "mklittlefs $*" >>"%s"\nif [ "$1" = -u ]; then mkdir -p "$2/www"; echo hello >"$2/config.json"; echo "<h1>hi</h1>" >"$2/www/index.html"; exit 0; fi\n'
+            'for last; do :; done\nprintf "\\377\\377\\377\\377\\377\\377\\377\\377littlefs" >"$last"\n' % log, 0o755)
+    t.write("bin/esptool", '#!/bin/sh\necho "esptool $*" >>"%s"\n' % log, 0o755)
+    out = t.once("workdir:%s;command:Build the filesystem image…;key:Return;buildwait;wait:300;settle;command:Flash the filesystem image;buildwait;wait:300;settle;"
+                 "command:Show a filesystem image…;text:build/storage.bin;key:Return;buildwait;wait:300;settle;frame;docdump:20" % p, p + "/main/main.c")
+    got = " / ".join(out)
+    with open(log) as f:
+        lines = [re.sub(r"\S*/proj/", "PROJ/", re.sub(r"\S*/fsimage/", "CACHE/", l)) for l in f.read().strip().split("\n")]
+    t.check("built for the storage partition, as LittleFS (esp_littlefs is in the project)", lines[0], "mklittlefs -c PROJ/data -s 1048576 -b 4096 -p 256 PROJ/build/storage.bin")
+    t.check("flashed at its offset", lines[1], "esptool --chip esp32s3 write_flash 0x110000 PROJ/build/storage.bin")
+    t.check("unpacked: told LittleFS by its superblock", lines[2] if len(lines) > 2 else "", "mklittlefs -u CACHE/storage.bin.files -s 16 -b 4096 -p 256 PROJ/build/storage.bin")
+    t.check("its files listed", "A LittleFS image, unpacked into" in got and re.search(r"\[config\.json\]\(file://\S+\) \| 6 bytes \|", got) is not None
+            and re.search(r"\[www/index\.html\]\(file://\S+\) \| 12 bytes \|", got) is not None and "2 files, 18 bytes." in got, True)
+
+
+def test_heap_trace(t):
+    # A serial log with heap_trace_dump()'s output in it, in front: its
+    # records by call site on a page (no board's ELF here: addresses only,
+    # and said so).
+    setup(t)
+    p = t.path("proj")
+    t.write("proj/monitor.log", "I (900) main: tracing\n"
+            "====== Heap Trace: 3 records (100 capacity) ======\n"
+            "    6 bytes (@ 0x3ffaf214, Internal) allocated CPU 0 ccount 0x2e9b7384 caller 0x400d276d:0x400d27c1\n"
+            "    9 bytes (@ 0x3ffaf224, Internal) allocated CPU 0 ccount 0x2e9b79c0 caller 0x400d276d:0x400d27c1\n"
+            "    32 bytes (@ 0x3ffb0000, PSRAM) allocated CPU 1 ccount 0x2e9c0000 caller 0x400d3000:0x400d27c1\n"
+            "====== Heap Trace Summary ======\n"
+            "Mode: Heap Trace Leaks\n"
+            "47 bytes 'leaked' in trace (3 allocations)\n"
+            "records: 3 (100 capacity, 3 high water mark)\n"
+            "total allocations: 5\n"
+            "total frees: 2\n"
+            "================================\n")
+    got = " / ".join(t.once("workdir:%s;command:Show the heap trace (ESP-IDF);frame;docdump:20" % p, p + "/monitor.log"))
+    t.check("the summary", "3 records of 100 (Heap Trace Leaks). 47 bytes in 3 allocations not freed. 5 allocations and 2 frees in all." in got, True)
+    t.check("no ELF: said", "Callers not found in the ELF" in got, True)
+    t.check("by call site, the most leaked first", re.search(r"\| `0x400d3000`  \| 1 \| 32 \| 1 \| 32 \| / +\| `0x400d276d`  \| 2 \| 15 \| 2 \| 15 \|", got) is not None, True)
+
+
+def test_secure_boot_check(t):
+    # An ESP-IDF project asking for secure boot v2 and release-mode flash
+    # encryption, its key in git; the chip's eFuses read by espefuse (a
+    # stand-in printing a summary with nothing burnt): what the next boot
+    # burns, said; nothing burnt by blit. Then a key made (espsecure, a
+    # stand-in), refused over one that is there.
+    setup(t)
+    p = t.path("proj")
+    t.write("proj/CMakeLists.txt", "cmake_minimum_required(VERSION 3.16)\ninclude($ENV{IDF_PATH}/tools/cmake/project.cmake)\nproject(app)\n")
+    t.write("proj/sdkconfig", 'CONFIG_IDF_TARGET="esp32s3"\nCONFIG_SECURE_BOOT=y\nCONFIG_SECURE_BOOT_V2_ENABLED=y\nCONFIG_SECURE_BOOT_SIGNING_KEY="keys/sb.pem"\n'
+            'CONFIG_SECURE_FLASH_ENC_ENABLED=y\nCONFIG_SECURE_FLASH_ENCRYPTION_MODE_RELEASE=y\nCONFIG_PARTITION_TABLE_OFFSET=0xD000\nCONFIG_NVS_ENCRYPTION=y\n')
+    t.write("proj/main/main.c", "void app_main(void) {}\n")
+    t.write("proj/keys/sb.pem", "-----BEGIN RSA PRIVATE KEY-----\n-----END RSA PRIVATE KEY-----\n")
+    import subprocess
+    for args in (["init", "-q"], ["add", "keys/sb.pem"], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "keys"]):
+        subprocess.run(["git"] + args, cwd=p, check=True)
+    log = t.path("log")
+    t.write("bin/espefuse", '#!/bin/sh\necho "espefuse $*" >>"%s"\ncat <<EOF\nEFUSE_NAME (Block) Description  = [Meaningful Value] [Readable/Writeable] (Hex Value)\n'
+            '----------------------------------------------------------------------------------------\nSecurity fuses:\n'
+            'SECURE_BOOT_EN (BLOCK0)                            Represents whether secure boot is enabled or disabled = False R/W (0b0)\n'
+            'SPI_BOOT_CRYPT_CNT (BLOCK0)                        Enables flash encryption when 1 or 3 bits are set and disables otherwise = Disable R/W (0b000)\nEOF\n' % log, 0o755)
+    t.write("bin/espsecure", '#!/bin/sh\necho "espsecure $*" >>"%s"\n' % log, 0o755)
+    got = " / ".join(t.once("workdir:%s;command:Check secure boot and flash encryption (ESP-IDF);wait:500;settle;frame;docdump:30" % p, p + "/main/main.c"))
+    t.check("the table: asked for, and the chip", "| Secure boot | v2 | off |" in got and "| Flash encryption | release mode | off (3 turns left) |" in got, True)
+    t.check("what the next boot burns", "At the next boot of a bootloader from this build, the chip burns secure boot on for good" in got, True)
+    t.check("the key in git", "The signing key is in git" in got, True)
+    out = t.once("workdir:%s;command:Make a secure boot signing key (espsecure);frame;messagewait:there already" % p, p + "/main/main.c")
+    t.check("no key made over one", any("is there already: blit does not make a key over one" in l for l in out), True)
+    with open(log) as f:
+        t.check("espefuse asked for its summary, nothing else run", f.read().strip().split("\n"), ["espefuse --chip esp32s3 summary"])

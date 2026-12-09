@@ -156,6 +156,8 @@ struct NotebookCell;  // (notebook.hpp)
 struct MergeView;    // a merge tab (appgit.cpp)
 struct FolderCompare;  // a folder compare's tab (appcompare.cpp)
 struct GitlabPipeline;  // a GitLab pipeline's tab (appgitlab.cpp)
+enum class FsKind;     // a filesystem image's kind (fsimage.hpp)
+struct EspPart;        // an ESP32 partition (espparts.hpp)
 struct EspPart;         // a partition of an ESP32's table (espparts.hpp)
 struct RebaseView;   // an interactive rebase's tab (appgit.cpp)
 // A line of a rebase tab's to-do, read: its action, the commit (an index of
@@ -2620,6 +2622,63 @@ private:
 
     void hdl_blocks_show(const std::string& module = {});  // "Show the block diagram" (hdlblocks.hpp): the module the cursor is in, else the top  // "Show which interrupts and tasks share which globals" (irqshare.hpp)  // "Show the energy per region" (energy.hpp)
     bool ppk2_busy() const;  // (its helper starting, or a dump written to: its tab reads on, once it is on show)
+    // Bench instruments over SCPI (appscpi.cpp): a tab on each, its link on a thread.
+    struct ScpiUi;
+    std::map<u64, std::shared_ptr<ScpiUi>> scpi_;  // (by its tab)
+    std::string scpi_last_;
+    static void scpi_run(std::weak_ptr<ScpiUi> w, struct ScpiAddress addr);
+    ScpiUi* scpi_front();
+    void scpi_connect();
+    void scpi_fill(ScpiUi& u);
+    void scpi_done();
+    bool scpi_busy() const;
+    void scpi_send(ScpiUi& u, std::vector<std::string> cmds);
+    void scpi_ask(ScpiUi& u);
+    void scpi_log(ScpiUi& u);
+    void scpi_stop_log(ScpiUi& u);
+    void scpi_send_lines();
+    bool scpi_key(const SDL_KeyboardEvent& k);
+    void secboot_check_show();  // ESP32 secure boot and flash encryption checked (appsecboot.cpp)
+    void secboot_make_key();
+    void heap_trace_show();  // ESP-IDF's heap trace dump in the tab in front (appheaptrace.cpp)
+    // Filesystem images (appfsimage.cpp): built, flashed, unpacked and listed.
+    std::string fs_root();
+    bool fs_esp(std::string* chip, std::string* port);
+    void fs_partition_then(std::function<void(const EspPart&, FsKind)> fn);
+    void fs_build();
+    void fs_flash();
+    void fs_pick();
+    void fs_read_board();
+    void fs_unpack(const std::string& image, FsKind kind, u32 size);
+    struct FsLast {
+        FsKind kind{};
+        std::string out;
+        u32 size = 0, offset = 0;
+        bool esp = false;
+        std::string name;
+    } fs_last_;
+    // A BLE explorer (appble.cpp): a scan, one device's GATT in a tab.
+    struct BleUi;
+    std::shared_ptr<BleUi> ble_;
+    bool ble_helper_ready(std::string* python);
+    void ble_scan();
+    void ble_connect(const std::string& addr, const std::string& name);
+    void ble_fill();
+    void ble_done();
+    bool ble_busy() const;
+    void ble_command(const std::string& line);
+    bool ble_key(const SDL_KeyboardEvent& k);
+    // A USB device's descriptors (appusbdesc.cpp).
+    void usb_desc_pick();
+    void usb_desc_show(const struct UsbDevice& dev);
+    // MCUboot (appmcuboot.cpp): an image signed, one shown, the slots read.
+    std::string mcuboot_key();
+    void mcuboot_sign();
+    void mcuboot_pick();
+    void mcuboot_show_file(const std::string& path);
+    void mcuboot_slots();
+    void mcuboot_slots_read(u64 a, u64 b, u64 size);
+    std::string mcuboot_sign_cmd_, mcuboot_slots_;  // (the last typed)
     // A CAN bus (appcan.cpp): watched (candump, python-can) or a log read,
     // through the project's DBC, into a tab and a wave; a frame sent.
     struct CanUi;

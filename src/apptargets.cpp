@@ -1098,14 +1098,15 @@ bool App::lab_allows(std::string_view title) const {
              has("UVM") || has("uvm_config_db") || has("assertions") || has("functional coverage") || has("register map") || has("constraints of the class") ||
              has("instance of a module") || has("the instance's") || has("declaration in the RTL") || has("WaveDrom") || has("report's tables"))
         need = kHdl;
-    else if (has("Kconfig") || has("eFuse") || has("ESP-IDF") || has("NVS"))
+    else if (has("Kconfig") || has("eFuse") || has("ESP-IDF") || has("NVS") || has("espsecure"))
         need = kEspOnly;
     else if (has("CubeMX") || has("SWO") || has("option bytes") || has("(STM32H7)"))
         need = kStmOnly;
     else if (has("Flash the board") || has("Flash anyway") || has("the probe") || has("board's serial monitor") || has("board's RTT") || has("peripherals") ||
              has("fault report") || has("Attach to the running board") || has("Board actions") || has("Read the flash back") || has("PPK2") || has("RTOS") ||
              has("stack depth") || has("where the bytes are") || has("(DWT)") || has("clock tree") || has("GPIO pins") ||
-             has("interrupts and tasks") || has("while the board runs") || has("Remove the probes"))
+             has("interrupts and tasks") || has("while the board runs") || has("Remove the probes") || has("MCUboot") ||
+             has("filesystem image"))
         need = kMcu;
     else if (has("GPU") || has("HIP") || has("(ISA)"))
         need = kGpuOnly;
