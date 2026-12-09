@@ -1641,7 +1641,7 @@ void App::menu_create() {
     // A group's submenu: its name as a Mac menu says it (none of them "Window", the system's).
     static const std::pair<const char*, const char*> kNames[] = {
         {"R", "Remote"}, {"RS", "Share and pair"}, {"x", "Problems"}, {"w", "Splits"}, {"W", "Waves"}, {"C", "C and C++"}, {"y", "Python"},
-        {"n", "Notebook cells"}, {"m", "MATLAB"}, {"p", "Profile"}, {"gG", "GitHub and GitLab"}, {"gv", "Bisect"}, {"dR", "rr"}, {"dg", "GPU"},
+        {"n", "Notebook cells"}, {"m", "MATLAB"}, {"p", "Profile"}, {"gG", "GitHub and GitLab"}, {"gK", "Git LFS"}, {"gv", "Bisect"}, {"dR", "rr"}, {"dg", "GPU"},
         {"dM", "Memory"}, {"he", "ESP32"}, {"hq", "CAN bus"}, {"hv", "FPGA and Vivado"}, {"hu", "Simulation and UVM"}, {"hi", "Serial port"}, {"sQ", "Quickfix"},
     };
     const std::vector<CommandLeaf> tree = command_tree();

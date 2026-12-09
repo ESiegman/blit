@@ -254,7 +254,12 @@ std::vector<Leaf> leader_tree() {
     cmd("gV", "diffs: two columns / one", "Git: Diffs in two columns or one");
     cmd("gQ", "resolve simple conflicts", "Git: Resolve the simple conflicts");
     cmd("gY", "stop applying mailbox", "Git: Stop applying the mailbox (am --abort)");
-    cmd("gK", "LFS files and locks", "Show the Git LFS files and locks");
+    group("gK", "git lfs");
+    cmd("gKs", "files and locks", "Show the Git LFS files and locks");
+    cmd("gKf", "fetch the file", "Fetch the Git LFS file");
+    cmd("gKF", "fetch all files", "Fetch the Git LFS files");
+    cmd("gKl", "lock the file", "Lock the file (Git LFS)");
+    cmd("gKu", "unlock the file", "Unlock the file (Git LFS)");
     cmd("gGg", "GitLab merge requests", "Show the merge requests (GitLab)");
     cmd("gGP", "GitLab pipelines", "Show the pipelines (GitLab)");
     group("gv", "bisect");
