@@ -6,6 +6,7 @@
 #include <cstdio>
 
 #include "app.hpp"
+#include "flash.hpp"
 #include "usb.hpp"
 #include "usbdesc.hpp"
 
@@ -19,7 +20,9 @@ void App::usb_desc_pick() {
     if (all.empty()) return notify("No USB devices are plugged in (hubs aside)", 1);
     // The board's (its serial port's device) first.
     std::string port;
-    if (const BuildTask* c = board_config()) port = c->board.port;
+    std::string chip;
+    if (const BuildTask* c = board_config()) port = c->board.port, chip = c->board.chip;
+    if (port.empty() && (chip.empty() || esp_chip(chip))) port = esp_port_here(chip, port);  // (else an ESP32's, the one plugged in)
     if (!port.empty())
         std::stable_partition(all.begin(), all.end(), [&](const UsbDevice& d) {
             for (const UsbPort& p : d.ports)

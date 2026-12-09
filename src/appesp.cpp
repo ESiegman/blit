@@ -10,6 +10,7 @@
 // file (nvs_partition_gen.py's, or a dump).
 
 #include "app.hpp"
+#include "flash.hpp"
 #include "build.hpp"
 #include "espparts.hpp"
 #include "fsio.hpp"
@@ -98,6 +99,9 @@ void App::esp_nvs_read() {
     if (const BuildTask* c = board_config()) chip = c->board.chip, port = c->board.port;
     for (char& ch : chip) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
     std::erase(chip, '-');
+    std::string root = build_root();
+    if (root.empty() && panel_root()) root = *panel_root();
+    if (!is_remote(root)) port = esp_port_here(chip, port);
     const std::string dir = cache_dir() + "/nvs";
     std::string why;
     fs_mkdirs(dir, &why);
@@ -107,8 +111,6 @@ void App::esp_nvs_read() {
     const std::string cmd = "if command -v esptool >/dev/null 2>&1; then E=esptool; else E=esptool.py; fi; \"$E\"" +
                             (chip.starts_with("esp32") ? " --chip " + sh_word(chip) : std::string()) + (port.empty() ? std::string() : " -p " + sh_word(port)) + " read_flash " +
                             range + " " + sh_word(out);
-    std::string root = build_root();
-    if (root.empty() && panel_root()) root = *panel_root();
     ::unlink(out.c_str());
     const u64 term = build_command(root.empty() ? dir : root, cmd, "Read the NVS (" + nvs->name + ")");
     ended_then_[term] = [this, out, name = nvs->name](int status) {

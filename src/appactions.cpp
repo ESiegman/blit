@@ -179,7 +179,10 @@ void App::board_actions() {
     if (!c) return notify("No run configuration has a board (.blit/run.json's \"board\")", 1);
     const std::string root = build_root();
     if (root.empty() || is_remote(root)) return notify("Board actions run where the board is plugged in: on this machine, for now", 1);
-    const std::vector<BoardAction> acts = actions_for(c->board);
+    // (An ESP32's board with no port: the one port here it could be on.)
+    BuildTask config = *c;
+    if (flash_tool_for(config.board) == "esptool" || esp_chip(config.board.chip)) config.board.port = esp_port_here(chip_lower(config.board.chip), config.board.port);
+    const std::vector<BoardAction> acts = actions_for(config.board);
     if (acts.empty()) return notify(c->name + "'s board has no actions blit knows for its flash tool (" + (flash_tool_for(c->board).empty() ? std::string("none") : flash_tool_for(c->board)) + ")", 1);
     // What cannot be undone is not listed until the board's configuration
     // allows it; what erases the flash says so and is asked about first.
@@ -193,7 +196,6 @@ void App::board_actions() {
         listed.push_back(a);
         titles.push_back(a.title);
     }
-    const BuildTask config = *c;
     find_choose_item("Board actions (" + c->name + ")", titles, [this, listed, config](int i) {
         if (i < 0 || static_cast<size_t>(i) >= listed.size()) return;
         board_action(config, listed[static_cast<size_t>(i)]);
@@ -278,9 +280,7 @@ void App::board_table_done() {
     ui.busy = false;
     std::vector<BoardValue> rows = ui.kind == "efuses" ? parse_efuses(ui.out) : parse_option_bytes(ui.out);
     if (rows.empty() || !ui.ok) {
-        std::string last = ui.out;
-        while (!last.empty() && last.back() == '\n') last.pop_back();
-        last = last.substr(last.rfind('\n') == std::string::npos ? 0 : last.rfind('\n') + 1);
+        const std::string last = tool_error_line(ui.out);
         ui.why = (ui.after.empty() ? "Reading " : "Writing ") + std::string(ui.kind == "efuses" ? "the eFuses" : "the option bytes") + " failed" + (last.empty() ? std::string() : ": " + last);
         notify(ui.why, 1);
     } else {

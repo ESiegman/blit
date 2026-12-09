@@ -14,6 +14,7 @@
 #include <functional>
 
 #include "app.hpp"
+#include "flash.hpp"
 #include "build.hpp"
 #include "espparts.hpp"
 #include "fsimage.hpp"
@@ -62,6 +63,7 @@ bool App::fs_esp(std::string* chip, std::string* port) {
     for (char& ch : *chip) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
     std::erase(*chip, '-');
     if (chip->empty()) *chip = sdkconfig_value(sdk, "CONFIG_IDF_TARGET");
+    if (!is_remote(root) && (!sdk.empty() || chip->starts_with("esp32"))) *port = esp_port_here(*chip, *port);
     return !sdk.empty() || chip->starts_with("esp32");
 }
 

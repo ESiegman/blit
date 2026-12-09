@@ -205,5 +205,9 @@ std::string ofl_ftdi_cable(std::string_view usb, bool digilent);
 // carry (CP210x, CH34x); an RP2040's or RP2350's, Raspberry Pi's devices'.
 // As the probe picker names them; none for another chip.
 std::vector<ProbeRow> board_ports(const Board& b, const std::vector<UsbDevice>& devices);
+// An ESP32's port for esptool and espefuse: the one given, else the one
+// port plugged in here that an ESP32 (of the chip, any when "") could be
+// on, else "" (with none or several; espefuse 5 then says it needs -p).
+std::string esp_port_here(std::string_view chip, const std::string& port);
 
 }  // namespace blit

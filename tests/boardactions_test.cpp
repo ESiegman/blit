@@ -48,6 +48,13 @@ int main(int argc, char** argv) {
     check("RDP level 2: for good", option_byte_effect("STM32F103C8", "RDP", "0xCC").substr(0, 40), "Read-out protection level 2 turns the ch");
     check("RDP level 1: not", option_byte_effect("STM32F103C8", "rdp", "0xBB"), "");
     check("another byte: not", option_byte_effect("STM32F103C8", "WDG_SW", "0x0"), "");
+    // (espefuse 5 with no -p: rich-click's box, a blank line padded with spaces after it.)
+    check("rich-click's box", tool_error_line("Usage: espefuse [OPTIONS] COMMAND1 [ARGS]...\nTry 'espefuse -h' for help.\n\xE2\x95\xAD\xE2\x94\x80 Error \xE2\x94\x80\xE2\x94\x80\xE2\x95\xAE\n"
+                                              "\xE2\x94\x82 Missing option '--port' / '-p'.  \xE2\x94\x82\n\xE2\x95\xB0\xE2\x94\x80\xE2\x94\x80\xE2\x95\xAF\n          \n"),
+          "Error: Missing option '--port' / '-p'.");
+    check("esptool's fatal error", tool_error_line("Connecting......\nA fatal error occurred: Could not open /dev/cu.x, the port is busy or doesn't exist.\n\n   \n"),
+          "A fatal error occurred: Could not open /dev/cu.x, the port is busy or doesn't exist.");
+    check("the last worded line", tool_error_line("one\ntwo  \n\x1B[0m   \n"), "two");
     if (failed) std::printf("%d failed\n", failed);
     else std::printf("boardactions: all passed\n");
     return failed ? 1 : 0;

@@ -50,6 +50,14 @@ std::vector<ProbeRow> board_ports(const Board& b, const std::vector<UsbDevice>& 
     return out;
 }
 
+std::string esp_port_here(std::string_view chip, const std::string& port) {
+    if (!port.empty()) return port;
+    Board b;
+    b.chip = esp_chip(chip) ? std::string(chip) : std::string("esp32");
+    const std::vector<ProbeRow> ports = board_ports(b, usb_list());
+    return ports.size() == 1 ? ports.front().port : std::string();
+}
+
 struct App::FirmwareUi {
     std::mutex mu;
     // The ports listed for a Monitor (mu): the task, and the rows.
