@@ -60,7 +60,7 @@ jobs:
 
       - name: Libraries inside the app
         run: |
-          app=build/blit.app
+          app=build/app.noindex/blit.app
           dylibbundler -od -b -x "$app/Contents/MacOS/blit" -d "$app/Contents/Frameworks" -p @executable_path/../Frameworks/
           # dylibbundler adds the same search path once for each library;
           # dyld refuses a program that names one twice.
@@ -87,17 +87,17 @@ jobs:
 
       - name: It starts
         run: |
-          build/blit.app/Contents/MacOS/blit --help | head -1
-          build/blit.app/Contents/MacOS/blit --info
+          build/app.noindex/blit.app/Contents/MacOS/blit --help | head -1
+          build/app.noindex/blit.app/Contents/MacOS/blit --info
 
       - name: Package
         run: |
           version="${TAG#v}"
           name="blit-$version-macos-arm64.zip"
           mkdir out
-          ditto -c -k --keepParent build/blit.app "out/$name"
+          ditto -c -k --keepParent build/app.noindex/blit.app "out/$name"
           (cd out && shasum -a 256 "$name" > "$name.sha256")
-          /usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' build/blit.app/Contents/Info.plist > out/macos-minimum.txt
+          /usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' build/app.noindex/blit.app/Contents/Info.plist > out/macos-minimum.txt
 
       - uses: actions/upload-artifact@v4
         with:
