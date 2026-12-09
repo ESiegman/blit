@@ -550,13 +550,22 @@ COZ_TOY = r"""#include <coz.h>
 #include <pthread.h>
 #include <time.h>
 
+static pthread_barrier_t go, done;
+static volatile int stop;
+
 static void *a(void *p) {
-    for (volatile long x = 0; x < 2000000; x++) {}
+    while (pthread_barrier_wait(&go), !stop) {
+        for (volatile long x = 0; x < 8000000; x++) {}
+        pthread_barrier_wait(&done);
+    }
     return p;
 }
 
 static void *b(void *p) {
-    for (volatile long y = 0; y < 1000000; y++) {}
+    while (pthread_barrier_wait(&go), !stop) {
+        for (volatile long y = 0; y < 4000000; y++) {}
+        pthread_barrier_wait(&done);
+    }
     return p;
 }
 
@@ -567,14 +576,20 @@ static double now(void) {
 }
 
 int main(void) {
-    for (const double end = now() + 25; now() < end;) {
-        pthread_t ta, tb;
-        pthread_create(&ta, 0, a, 0);
-        pthread_create(&tb, 0, b, 0);
-        pthread_join(ta, 0);
-        pthread_join(tb, 0);
+    pthread_t ta, tb;
+    pthread_barrier_init(&go, 0, 3);
+    pthread_barrier_init(&done, 0, 3);
+    pthread_create(&ta, 0, a, 0);
+    pthread_create(&tb, 0, b, 0);
+    for (const double end = now() + 30; now() < end;) {
+        pthread_barrier_wait(&go);
+        pthread_barrier_wait(&done);
         COZ_PROGRESS_NAMED("round");
     }
+    stop = 1;
+    pthread_barrier_wait(&go);
+    pthread_join(ta, 0);
+    pthread_join(tb, 0);
     return 0;
 }
 """
@@ -582,11 +597,13 @@ int main(void) {
 
 def test_causal_profiling_with_coz(t):
     # "Profile with Coz…", with Coz itself (on CI's Linux image, which builds
-    # it): two threads, a() twice as long as b(), joined each round, a
-    # progress point each round. Making b() faster does nothing (a() is
-    # still running); making a() faster speeds each round up, so a()'s loop
-    # is the line that matters. It runs for 25 s, for Coz's experiments
-    # (half a second each) to measure enough. (Skipped where there is no coz.)
+    # it): two threads that live the whole run (Coz samples a thread in
+    # batches: one that lives a few milliseconds is never sampled), a() twice
+    # as long as b(), both waited for each round, a progress point each
+    # round. Making b() faster does nothing (a() is still running); making
+    # a() faster speeds each round up, so a()'s loop is the line that
+    # matters. It runs for 30 s, for Coz's experiments (half a second each)
+    # to measure enough. (Skipped where there is no coz.)
     if not shutil.which("coz"):
         t.skip("no coz")
     t.init(INIT)
@@ -599,5 +616,5 @@ def test_causal_profiling_with_coz(t):
     t.check("read and said", [re.sub(r"[0-9]+ lines?|toy\.c:[0-9]+|[0-9]+%", "N", l) for l in said][-1:], ["blit: Causal profile: N measured; optimize %s/N first (impact N)" % P])
     body = [re.sub(r"\]\([^)]*\)", "]", l.strip("| >").rstrip()) for l in out]
     top = [l for l in body if l.startswith("**Optimize first")]
-    a_loop = 1 + COZ_TOY.splitlines().index("    for (volatile long x = 0; x < 2000000; x++) {}")
+    a_loop = 1 + COZ_TOY.splitlines().index("        for (volatile long x = 0; x < 8000000; x++) {}")
     t.check("a()'s loop matters most", [re.sub(r"impact [0-9]+%", "impact N", l) for l in top], ["**Optimize first: [toy.c:%d]**, where making it faster speeds the program up most (impact N)." % a_loop])
