@@ -2617,6 +2617,7 @@ private:
     void scpi_stop_log(ScpiUi& u);
     void scpi_send_lines();
     bool scpi_key(const SDL_KeyboardEvent& k);
+    void heap_trace_show();  // ESP-IDF's heap trace dump in the tab in front (appheaptrace.cpp)
     // Filesystem images (appfsimage.cpp): built, flashed, unpacked and listed.
     std::string fs_root();
     bool fs_esp(std::string* chip, std::string* port);

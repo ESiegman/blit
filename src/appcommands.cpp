@@ -900,6 +900,7 @@ void App::commands_create() {
     own("Show the partition table (ESP-IDF)", {}, [this] { esp_parts_show(); });
     own("Read the NVS from the board (ESP-IDF)", {}, [this] { esp_nvs_read(); });
     own("Show an NVS image\xE2\x80\xA6", {}, [this] { esp_nvs_pick(); });
+    own("Show the heap trace (ESP-IDF)", {}, [this] { heap_trace_show(); });
     own("Connect to an instrument (SCPI)\xE2\x80\xA6", {}, [this] { scpi_connect(); });
     own("Send the lines to the instrument", {}, [this] { scpi_send_lines(); });
     own("Build the filesystem image\xE2\x80\xA6", {}, [this] { fs_build(); });

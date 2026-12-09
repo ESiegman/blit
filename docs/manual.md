@@ -8424,6 +8424,20 @@ as cansend takes it (`123#DEADBEEF`, `18FEF100#01`, `123#R`; put the
 interface first for another bus), with `cansend` or python-can; `x` (or
 **Stop watching the CAN bus**) stops watching.
 
+**Show the heap trace (ESP-IDF)** (`Space h e h`) reads what ESP-IDF's
+heap tracing printed. Have the firmware call `heap_trace_init_standalone()`
+with a buffer of records, then `heap_trace_start(HEAP_TRACE_LEAKS)` (or
+`HEAP_TRACE_ALL`) and `heap_trace_stop()` around the code in question, then
+`heap_trace_dump()`; with the serial monitor (or a saved log) in front, the
+command takes the last dump in it. Each record's callers are found in the
+board's ELF, and the records are put together by call site: the first
+caller outside the heap's own functions (malloc, heap_caps_*, operator
+new…). The page has a row for each site (allocations, bytes, and how many
+are still allocated, the leaks first) and the largest site's callers. The
+sites with allocations not freed go in the quickfix list, to step through
+in the source. When the records filled up, the page says so: later
+allocations were not recorded.
+
 ### DMA buffers, caches and the MPU (STM32H7)
 
 **Check the DMA buffers, caches and MPU (STM32H7)** (`\hC`) finds the

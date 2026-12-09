@@ -329,3 +329,27 @@ def test_filesystem_image(t):
     t.check("unpacked: told LittleFS by its superblock", lines[2] if len(lines) > 2 else "", "mklittlefs -u CACHE/storage.bin.files -s 16 -b 4096 -p 256 PROJ/build/storage.bin")
     t.check("its files listed", "A LittleFS image, unpacked into" in got and re.search(r"\[config\.json\]\(file://\S+\) \| 6 bytes \|", got) is not None
             and re.search(r"\[www/index\.html\]\(file://\S+\) \| 12 bytes \|", got) is not None and "2 files, 18 bytes." in got, True)
+
+
+def test_heap_trace(t):
+    # A serial log with heap_trace_dump()'s output in it, in front: its
+    # records by call site on a page (no board's ELF here: addresses only,
+    # and said so).
+    setup(t)
+    p = t.path("proj")
+    t.write("proj/monitor.log", "I (900) main: tracing\n"
+            "====== Heap Trace: 3 records (100 capacity) ======\n"
+            "    6 bytes (@ 0x3ffaf214, Internal) allocated CPU 0 ccount 0x2e9b7384 caller 0x400d276d:0x400d27c1\n"
+            "    9 bytes (@ 0x3ffaf224, Internal) allocated CPU 0 ccount 0x2e9b79c0 caller 0x400d276d:0x400d27c1\n"
+            "    32 bytes (@ 0x3ffb0000, PSRAM) allocated CPU 1 ccount 0x2e9c0000 caller 0x400d3000:0x400d27c1\n"
+            "====== Heap Trace Summary ======\n"
+            "Mode: Heap Trace Leaks\n"
+            "47 bytes 'leaked' in trace (3 allocations)\n"
+            "records: 3 (100 capacity, 3 high water mark)\n"
+            "total allocations: 5\n"
+            "total frees: 2\n"
+            "================================\n")
+    got = " / ".join(t.once("workdir:%s;command:Show the heap trace (ESP-IDF);frame;docdump:20" % p, p + "/monitor.log"))
+    t.check("the summary", "3 records of 100 (Heap Trace Leaks). 47 bytes in 3 allocations not freed. 5 allocations and 2 frees in all." in got, True)
+    t.check("no ELF: said", "Callers not found in the ELF" in got, True)
+    t.check("by call site, the most leaked first", re.search(r"\| `0x400d3000`  \| 1 \| 32 \| 1 \| 32 \| / +\| `0x400d276d`  \| 2 \| 15 \| 2 \| 15 \|", got) is not None, True)
