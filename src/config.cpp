@@ -701,6 +701,10 @@ struct Parser {
             if (!as_bool(v, &c.git)) warn(std::string(key) + " should be true or false");
             return;
         }
+        if (key == "git.working_set") {
+            if (!as_bool(v, &c.working_set)) warn(std::string(key) + " should be true or false");
+            return;
+        }
         if (key == "git.change_coupling") {
             if (!as_bool(v, &c.change_coupling)) warn(std::string(key) + " should be true or false");
             return;
@@ -1376,6 +1380,7 @@ const Getter kGetters[] = {
     BLIT_GET("lsp.reference_counts", flag(c.lsp_ref_counts)),
     BLIT_GET("lsp.code_lenses", flag(c.lsp_code_lenses)),
     BLIT_GET("git.enabled", flag(c.git)),
+    BLIT_GET("git.working_set", flag(c.working_set)),
     BLIT_GET("git.change_coupling", flag(c.change_coupling)),
     BLIT_GET("git.blame_ignore_revs", flag(c.git_blame_ignore_revs)),
     BLIT_GET("build.notify", flag(c.build_notify)),

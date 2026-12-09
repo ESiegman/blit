@@ -348,6 +348,7 @@ struct App::Side {
     FileTree tree;
     bool rooted = false;   // a working directory has been chosen
     std::string selected;  // path of the selected row; paths, not nodes: nodes come and go
+    std::vector<std::string> open_down;  // files whose folders are opened as they are read (the working set narrowed to)
     std::vector<std::string> chosen;  // more than one chosen (Cmd+click, Shift+click): their paths, the selected one among them
     u32 top = 0;           // first row shown
     u32 body_rows = 0;     // rows the last layout had room for
@@ -1269,6 +1270,52 @@ void App::panel_reveal() {
     dirty_ = true;
 }
 
+// The folders down to a file opened, as they are read: true once they are
+// (or it is not under the tree's top).
+bool App::panel_open_down(const std::string& path) {
+    Side& s = *side_;
+    const std::string& root = s.tree.root();
+    if (!path.starts_with(root + "/")) return true;
+    for (size_t at = root.size();;) {
+        const size_t slash = path.find('/', at + 1);
+        if (slash == std::string::npos) return true;
+        FileTree::Node* node = s.tree.find(path.substr(0, slash));
+        if (!node || s.tree.path_of(node) != path.substr(0, slash)) return false;  // (not read yet)
+        if (!node->dir) return true;
+        if (!node->open) {
+            s.tree.toggle(node);
+            s.touch();
+            dirty_ = true;
+        }
+        if (!node->loaded) return false;
+        at = slash;
+    }
+}
+
+// The tree narrowed to these files (full paths) and the folders that hold
+// them, those folders opened; none: everything again. The panel shown.
+void App::panel_narrow(const std::vector<std::string>& files, bool on) {
+    Side& s = *side_;
+    if (!on) {
+        s.tree.set_only(nullptr);
+        s.open_down.clear();
+    } else {
+        auto keep = std::make_shared<std::vector<std::string>>(files);
+        s.tree.set_only([keep](const std::string& path, bool dir) {
+            for (const std::string& f : *keep)
+                if (f == path || (dir && f.starts_with(path + "/"))) return true;
+            return false;
+        });
+        s.open_down = files;
+        panel_show_tab(kTabFiles);
+    }
+    s.top = 0;
+    s.touch();
+    dirty_ = true;
+}
+
+bool App::panel_narrowed() const { return side_ && side_->tree.narrowed(); }
+
 void App::panel_select(int row) {
     Side& s = *side_;
     const std::vector<FileTree::Row>& rows = s.tree.rows();
@@ -2057,6 +2104,7 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
     }
     const std::string& open_file = s.file_full;
     panel_reveal();
+    std::erase_if(s.open_down, [this](const std::string& f) { return panel_open_down(f); });
     if (s.tab == kTabFiles) panel_marks();
     // (The Debug tab shows the run configuration's board too: the build's
     // generation changes with it.)

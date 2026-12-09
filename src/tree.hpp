@@ -73,6 +73,10 @@ public:
     bool is_extra(const Node* n) const { return n && !n->parent && n != root_.get(); }
     std::string path_of(const Node* n) const;
 
+    // Only what this keeps is on show (its full path, and whether a folder);
+    // none: everything. (The working set's narrowing: appworkset.cpp.)
+    void set_only(std::function<bool(const std::string&, bool)> keep);
+    bool narrowed() const { return static_cast<bool>(only_); }
     // The rows on show: everything under an open folder, top to bottom.
     const std::vector<Row>& rows();
     // Opens or closes a folder.
@@ -128,6 +132,7 @@ private:
     std::vector<std::unique_ptr<Node>> extras_;  // (each a top folder: no parent)
     std::vector<std::string> extra_paths_;
     std::vector<Row> rows_;
+    std::function<bool(const std::string&, bool)> only_;
     bool rows_stale_ = true;
     u64 generation_ = 0;
     std::vector<Change> changes_;

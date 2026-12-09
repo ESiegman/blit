@@ -55,6 +55,7 @@ struct RemoteAsk;  // remote.hpp
 struct HistoryEntry;  // history.hpp
 struct FileList;
 struct HdlIndex;
+struct Netlist;  // netlist.hpp
 struct HdlModule;
 struct HdlPlace;
 struct PinCell;
@@ -747,6 +748,8 @@ private:
     void hdl_drivers_text(const std::string& module, const std::string& name, const std::string& note = {}, const std::vector<HdlDriverRow>* more = nullptr);
     void hdl_net_done();  // (yosys's netlist for hdl_drivers come)
     bool hdl_net_busy() const;
+    void hdl_flat_netlist(std::function<void(App&, std::shared_ptr<const Netlist>, const std::string& why, const std::string& root)> then);
+    void hdl_cdc_show();  // "Show the clock domains and their crossings" (cdc.hpp)
     bool hdl_sources(HdlSources* out);
     void hdl_drivers_here();
     void hdl_drivers_path(const std::string& path);
@@ -1666,6 +1669,9 @@ private:
     std::string tree_marks_dump();  // (tests) the rows on show with their marks: git's letter, problems, a folder's dot, "~" before what .gitignore leaves out
     void panel_marks();   // what the tree marks, made again if git, the problems or the folder have changed
     void panel_reveal();  // the folders down to the file in front opened, as they are read
+    bool panel_open_down(const std::string& path);  // the folders down to a file opened, as they are read: true once they are
+    void panel_narrow(const std::vector<std::string>& files, bool on);  // the tree narrowed to these files (off: all again)
+    bool panel_narrowed() const;
     void panel_front(const std::string& full);  // another file has come to the front: shown in the tree
     void panel_type_ahead(std::string_view text);  // letters typed in the file tree: the next row whose name starts so
     std::unique_ptr<DirWatch> watch_;
@@ -2381,6 +2387,9 @@ private:
     void sweep_stop();
     void sweep_fill();
     void sweep_done();
+    std::string sweep_pareto_dump();
+    void sim_on_save_toggle();  // "Rerun the simulation on each save (on or off)"
+    void sim_saved(const std::string& path);
     std::string gpukit_dump(const std::string& what);
     int isa_bracket_ = 0;  // (] or [ typed in an ISA tab: s next)
     const struct Profile* prof_shown() const;  // (appprofile.cpp: the profile whose times are in the code, if any)
@@ -2573,6 +2582,22 @@ private:
     void ppk2_start(bool source, int mv);
     void ppk2_stop();
     void ppk2_done();
+    void ppk2_energy();
+    void irq_share_show();
+    // (appworkset.cpp) A working set per branch: the files and places
+    // visited while each branch was checked out; the tree and Go to file
+    // narrowed to them; brought back when the branch is.
+    struct WorkSetUi;
+    std::shared_ptr<WorkSetUi> workset_;
+    void workset_note();                     // (each frame) the file and place in front, a visit
+    void workset_status();                   // (git's status read) another branch: its set brought back
+    void workset_goto();                     // Go to a file of the branch's working set…
+    void workset_narrow();                   // the tree narrowed to it, or not
+    void workset_forget();                   // this branch's set forgotten
+    std::vector<std::string> workset_files();  // (Go to file) this branch's files, full paths, the latest first
+    std::string workset_dump();              // (tests) the branch and its files and places
+
+    void hdl_blocks_show(const std::string& module = {});  // "Show the block diagram" (hdlblocks.hpp): the module the cursor is in, else the top  // "Show which interrupts and tasks share which globals" (irqshare.hpp)  // "Show the energy per region" (energy.hpp)
     bool ppk2_busy() const;  // (its helper starting, or a dump written to: its tab reads on, once it is on show)
     // A CAN bus (appcan.cpp): watched (candump, python-can) or a log read,
     // through the project's DBC, into a tab and a wave; a frame sent.
@@ -3194,6 +3219,9 @@ private:
     void debug_live_add();   // "Watch live..."
     bool debug_live_key(const SDL_KeyboardEvent& k);
     std::string debug_live_dump();
+    void debug_probe_here();   // "Probe this": the name at the cursor (or the selection), drawn in the source while the board runs
+    void debug_probes_clear();
+    std::string debug_probe_dump();
     void debug_live_plot();     // "Plot the live watch" (its scope: debugger.cpp)
     void debug_live_trigger();  // "Set the live watch's trigger..."
     std::string debug_live_scope_dump();

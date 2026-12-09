@@ -8,6 +8,7 @@ docs' code references that no longer resolve, and decision records with
 the code that cites them. Each from a small git repository made here.
 """
 
+import glob
 import os
 import re
 import subprocess
@@ -144,3 +145,104 @@ def test_docs_that_stay_true(t):
     t.check("ADR-2 in a comment: its record opened", "0002-poll.md" in got[-1], True)
     got = run(t, "command:Show the code that cites this decision;frame;resultsdump", p + "/docs/adr/0002-poll.md")
     t.check("the code that cites it", "ui.c" in got[-1], True)
+
+
+FIRMWARE = {
+    "main.c": """#include "stm32f4xx.h"
+#include "FreeRTOS.h"
+volatile uint32_t ticks;
+uint32_t events;
+volatile int mode;
+static volatile uint32_t samples[4];
+_Atomic int ready;
+
+void SysTick_Handler(void) { ticks++; }
+
+void EXTI0_IRQHandler(void)
+{
+    events++;
+    ready = 1;
+}
+
+void HAL_UART_RxCpltCallback(UART_HandleTypeDef *h) { samples[0] = mode; }
+
+static void worker(void *arg)
+{
+    for (;;) {
+        __disable_irq();
+        uint32_t t = ticks;
+        __enable_irq();
+        mode = 2;
+        if (ready) {
+        }
+    }
+}
+
+static void set_mode(int m) { mode = m; }
+
+static void logger(void *arg)
+{
+    for (;;) {
+        set_mode(3);
+    }
+}
+
+int main(void)
+{
+    xTaskCreate(worker, "w", 256, NULL, 1, NULL);
+    xTaskCreate(logger, "l", 256, NULL, 1, NULL);
+    while (1) {
+        if (events > 3)  /* interrupts on */
+            break;
+    }
+    return 0;
+}
+""",
+}
+
+
+def test_shared_globals(t):
+    # Which interrupts and tasks share which globals: main, two FreeRTOS
+    # tasks (xTaskCreate), SysTick and EXTI0 (by their names) and a HAL
+    # callback. events: an ISR writes it, main reads it with interrupts on,
+    # and it isn't volatile; ticks: read in a critical section, so fine;
+    # mode: two tasks write it (one through a call) with no protection, an
+    # interrupt reads it; ready: atomic, so fine.
+    t.init(INIT)
+    os.makedirs(t.path("p"), exist_ok=True)
+    for name, text in FIRMWARE.items():
+        t.write("p/" + name, text)
+    got = run(t, "command:Show which interrupts and tasks share which globals;cppwait;frame;mdwait;mddump", t.path("p/main.c"))
+    found = glob.glob(t.dir + "/**/shared-globals.md", recursive=True)
+    md = open(found[0]).read() if found else ""
+    cands = [re.sub(r"\]\([^)]*\)", "]", l) for l in md.split("## Candidates")[-1].split("## The grid")[0].strip().split("\n")]
+    t.check(
+        "the candidates: events (main with interrupts on, not volatile), mode (two tasks; an interrupt reads it); not ticks, not ready",
+        cands,
+        [
+            "- EXTI0\\_IRQHandler (an interrupt) writes events; main (main) reads it with interrupts on. [main.c:45]",
+            "- events is written by an interrupt (EXTI0\\_IRQHandler) and read by main but isn't volatile: the compiler may keep it in a register and never see the change. [main.c:4]",
+            "- worker and logger (both tasks) both use mode, both writing it (worker), with no critical section or mutex: a race where they run at once (RTOS tasks, two cores). [main.c:25]",
+            "- (worth a look) worker (task) writes mode with interrupts on while HAL\\_UART\\_RxCpltCallback (an interrupt) reads it: fine for one aligned word, not for a struct, a 64-bit value or several globals meant to change together. [main.c:25]",
+            "- (worth a look) logger (task) writes mode with interrupts on while HAL\\_UART\\_RxCpltCallback (an interrupt) reads it: fine for one aligned word, not for a struct, a 64-bit value or several globals meant to change together. [main.c:31]",
+        ],
+    )
+    grid = [l for l in md.split("\n") if l.startswith("| ")]
+    t.check(
+        "the grid: ticks read in a critical section by worker (·), written by SysTick",
+        grid,
+        [
+            "| Entry point | Kind | events (not volatile) | mode | ready (atomic) | ticks |",
+            "| main | main | R! |  |  |  |",
+            "| worker | task |  | W! | R! | R\u00b7 |",
+            "| logger | task |  | W! |  |  |",
+            "| SysTick\\_Handler | interrupt |  |  |  | RW! |",
+            "| EXTI0\\_IRQHandler | interrupt | RW! |  | W! |  |",
+            "| HAL\\_UART\\_RxCpltCallback | interrupt |  | R! |  |  |",
+        ],
+    )
+    t.check("the entry points' reasons", [l.split(" [")[0] for l in md.split("\n") if l.startswith("- **")],
+            ["- **main** (main): the program's start.", "- **worker** (task): xTaskCreate at main.c:42.", "- **logger** (task): xTaskCreate at main.c:43.",
+             "- **SysTick\\_Handler** (interrupt): an interrupt handler's name.", "- **EXTI0\\_IRQHandler** (interrupt): an interrupt handler's name.",
+             "- **HAL\\_UART\\_RxCpltCallback** (interrupt): a HAL callback, called from an interrupt."])
+    t.check("said", [l for l in got if l.startswith("blit:") and "candidate" in l], ["blit: 5 candidate races among 6 entry points"])

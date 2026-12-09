@@ -239,6 +239,13 @@ public:
     void debug_live_sampled(const std::vector<std::pair<u64, std::map<u64, std::string>>>& samples);
     bool debug_live_key(const SDL_KeyboardEvent& k);
     std::string debug_live_dump();  // (the tests: the tab's lines)
+    // Probes (the live watch drawn in the source while the board runs).
+    void debug_probe(const std::string& expr);  // "Probe this" (again: removed)
+    void debug_probes_clear();
+    void debug_probe_sample(u64 reads);
+    std::string debug_probe_words(size_t i) const;
+    void debug_probe_marks(std::span<const View> views);
+    std::string debug_probe_dump();
     void debug_live_plot();            // "Plot the live watch" (or stop plotting it)
     void debug_live_trigger();         // "Set the live watch's trigger..."
     void debug_live_rearm();           // (a single capture's: armed again)

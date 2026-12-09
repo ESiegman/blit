@@ -1480,3 +1480,31 @@ def test_git_lfs(t):
     t.check("the locks: who holds which", "fw/image.hex" in text and "bo" in text and "2026-12-08T10:00:00Z" in text, True)
     lines(t, "workdir:%s;frame;command:Lock the file (Git LFS);wait:2000" % t.path("ada"), t.path("ada/other.txt"), env=env)
     t.check("the file in front locked", read(log).strip().split("\n")[-1], "lock other.txt")
+
+
+def test_a_working_set_per_branch(t):
+    # The files and places visited on a branch kept for it: switching back
+    # brings them back (opened, the latest in front at its place), Go to
+    # file lists them, and the tree narrows to them; kept from one run to
+    # the next.
+    setup(t)
+    fresh(t)
+    for i in range(12):
+        t.write("bo/src/deep/c.txt" if i == 0 else "bo/notes/n%d.txt" % i, "".join("line %d\n" % k for k in range(1, 80)))
+    git(t, "bo", "add", "-A")
+    git(t, "bo", "commit", "-q", "-m", "More")
+    git(t, "bo", "branch", "feature")
+    poem = t.path("bo/poem.txt")
+    c, other = t.path("bo/src/deep/c.txt"), t.path("bo/other.txt")
+    out = lines(t, "frame;gitwait;git:switch:feature;frame;open:%s;vim:60G;frame;open:%s;frame;open:%s;vim:5G;frame;worksetdump;git:switch:main;frame;worksetdump" % (c, other, c), poem)
+    t.check("on feature: two files, two places in c.txt", [l for l in out if l.startswith("workset feature")], ["workset feature: src/deep/c.txt@5,60 other.txt@1"])
+    t.check("back on main: its own", [l for l in out if l.startswith("blit: On ")], ["blit: On feature (from main): nothing visited on it yet", "blit: On main (from feature): its working set back, 1 file"])
+    t.check("main's: poem.txt", [l for l in out if l.startswith("workset main")], ["workset main: poem.txt@1"])
+    out = lines(t, "frame;gitwait;git:switch:feature;frame;tabsdump;worksetdump;key:cmd+W;frame;key:cmd+P;finddump;key:Escape;command:Git: Narrow the tree to this branch's working set (or not);treewait;panel;frame;treedump", poem)
+    t.check("feature again, in a new run: its files opened", [l for l in out if l.startswith("blit: On ")], ["blit: On feature (from main): its working set back, 2 files (2 opened)"])
+    t.check("the latest in front, at its place", [l for l in out if l.startswith("workset feature")], ["workset feature: src/deep/c.txt@5,60 other.txt@1"])
+    t.check("all three open", [l for l in out if "|" in l and "poem.txt" in l], ["poem.txt | other.txt | c.txt"])
+    found = [l for l in out if l.startswith("names")]
+    t.check("c.txt closed, Go to file: it, in a section of the branch's files", re.sub(r"^.*?: ", "", found[-1]) if found else "", "Open: >poem.txt other.txt This branch: src/deep/c.txt")
+    tree = [l for l in out if l.startswith("tree:")]
+    t.check("the tree narrowed: their folders and them", re.sub(r"@\d+", "", tree[-1]) if tree else "", "tree: src/ src/deep/ src/deep/c.txt other.txt")

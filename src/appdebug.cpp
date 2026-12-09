@@ -433,6 +433,30 @@ bool App::debug_live_key(const SDL_KeyboardEvent& k) {
     return true;
 }
 std::string App::debug_live_dump() { return debugui_->dbg.debug_live_dump(); }
+void App::debug_probe_here() {
+    const Editor& ed = pane_->doc->ed;
+    std::string e;
+    if (ed.has_selection()) {
+        e = ed.buf.text(ed.sel_min(), std::min<u64>(ed.sel_max() - ed.sel_min(), 200));
+    } else {  // (the name the cursor is in, a member's path with it: cfg.rate, p->len)
+        const u64 line = ed.buf.line_of(ed.cursor()), start = ed.buf.line_start(line);
+        const std::string text = ed.buf.text(start, ed.line_end(line) - start);
+        const size_t at = static_cast<size_t>(ed.cursor() - start);
+        const auto word = [](char ch) { return std::isalnum(static_cast<unsigned char>(ch)) || ch == '_'; };
+        size_t a = std::min(at, text.size()), b = a;
+        for (;;) {
+            if (a > 0 && (word(text[a - 1]) || text[a - 1] == '.')) --a;
+            else if (a > 1 && text.compare(a - 2, 2, "->") == 0) a -= 2;
+            else break;
+        }
+        while (b < text.size() && word(text[b])) ++b;
+        while (a < b && !word(text[a]) ) ++a;
+        e = text.substr(a, b - a);
+    }
+    debugui_->dbg.debug_probe(e);
+}
+void App::debug_probes_clear() { debugui_->dbg.debug_probes_clear(); }
+std::string App::debug_probe_dump() { return debugui_->dbg.debug_probe_dump(); }
 void App::debug_live_plot() { debugui_->dbg.debug_live_plot(); }
 void App::debug_live_trigger() { debugui_->dbg.debug_live_trigger(); }
 std::string App::debug_live_scope_dump() { return debugui_->dbg.debug_live_scope_dump(); }

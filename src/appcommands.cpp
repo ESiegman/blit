@@ -421,6 +421,8 @@ void App::commands_create() {
     own("Waves: compare with another wave tab\xE2\x80\xA6", {}, [this] { wave_compare_pick(); });
     c.back().waves = true;  // (only with waves in front, as the wave tab's own)
     own("Show the design hierarchy", {}, [this] { hdl_hierarchy(); });
+    own("Show the block diagram (instances and the bundles between them)", {}, [this] { hdl_blocks_show(); });
+    own("Show the clock domains and their crossings", {}, [this] { hdl_cdc_show(); });
     own("Show the block design\xE2\x80\xA6", {}, [this] { bd_show(); });
     own("Add the signal at the cursor to the waves", {}, [this] { hdl_wave_add_here(); });
     own("Show the drivers and loads of the signal at the cursor", {}, [this] { hdl_drivers_here(); });
@@ -464,6 +466,7 @@ void App::commands_create() {
     own("Mark the signal for debug", {}, [this] { hdl_mark_debug(); });
     own("Set up an ILA for the signals marked for debug\xE2\x80\xA6", {}, [this] { hdl_ila_setup(); });
     own("Run this testbench", {}, [this] { hdl_run_testbench(); });
+    own("Rerun the simulation on each save (on or off)", {}, [this] { sim_on_save_toggle(); });
     own("Write a testbench for a module\xE2\x80\xA6", {}, [this] { hdl_testbench(); });
     own("Go to page\xE2\x80\xA6", {}, [this] { pdf_page_ask(); });
     own("Show the CI runs", {}, [this] { ci_runs(); });
@@ -642,6 +645,11 @@ void App::commands_create() {
     own("Plot the numbers in the tab's lines", {}, [this] { stream_plot(); });
     own("Record the board's current with a PPK2\xE2\x80\xA6", {}, [this] { ppk2_record(); });
     own("Stop recording the PPK2", {}, [this] { ppk2_stop(); });
+    own("Show the energy per region (the PPK2's logic inputs)", {}, [this] { ppk2_energy(); });
+    own("Show which interrupts and tasks share which globals", {}, [this] { irq_share_show(); });
+    own("Git: Go to a place in this branch's working set\xE2\x80\xA6", {}, [this] { workset_goto(); });
+    own("Git: Narrow the tree to this branch's working set (or not)", {}, [this] { workset_narrow(); });
+    own("Git: Forget this branch's working set", {}, [this] { workset_forget(); });
     own("Configure the project (Kconfig)", {}, [this] { kconfig_open(); });
     own("Show the CubeMX project's pins and clocks", {}, [this] { ioc_show(); });
     own("Show the stack depth", {}, [this] { stack_show(); });
@@ -902,6 +910,8 @@ void App::commands_create() {
     own("Show the fault report", {}, [this] { debug_fault_open(); });
     own("Show the peripherals", {}, [this] { debug_periph_open(); });
     own("Watch live\xE2\x80\xA6", {}, [this] { debug_live_add(); });
+    own("Probe this (its value beside the code while the board runs)", {}, [this] { debug_probe_here(); });
+    own("Remove the probes", {}, [this] { debug_probes_clear(); });
     own("Show the live watch", {}, [this] { debug_live_open(); });
     own("Plot the live watch (or stop plotting it)", {}, [this] { debug_live_plot(); });
     own("Set the live watch's trigger\xE2\x80\xA6", {}, [this] { debug_live_trigger(); });

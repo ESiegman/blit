@@ -288,6 +288,7 @@ void App::arch_reflexion_show() {
 }
 
 void App::arch_link(const std::string& link) {
+    if (link.starts_with("blit-arch:block:")) return hdl_blocks_show(link.substr(16));  // (a block diagram's box: a level down)
     ArchUi& u = arch_ui();
     const std::string* root = panel_root();
     if (!root) return;
