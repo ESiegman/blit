@@ -1,0 +1,49 @@
+Overall summary by type:
+  % time  type
+   81.32  C++
+   16.83  Common code under Vtop
+    1.40  VLib
+    0.47  Verilog Blocks under Vtop
+   -0.02  Unaccounted for/rounding error
+
+Overall summary by design:
+  % time  design
+   81.32  C++
+    1.40  VLib
+   17.30  Vtop
+   -0.02  Unaccounted for/rounding error
+
+Overall summary by module:
+  % time  module
+   81.32  C++
+    1.40  VLib
+   16.83  Vtop common code
+    0.47  top
+   -0.02  Unaccounted for/rounding error
+
+Verilog code profile:
+   These are split into three categories:
+      C++:     Time in non-Verilated C++ code
+      Prof:    Time in profile overhead
+      VBlock:  Time attributable to a block in a Verilog file and line
+      VCommon: Time in a Verilated module, due to all parts of the design
+      VLib:    Time in Verilated common libraries, called by the Verilated code
+
+  %   cumulative   self              
+ time   seconds   seconds      calls   design  type      filename and line number
+ 63.55      1.36     1.36     299045   -     C++       void VlWorkerThread::dequeWork<true>(VlWorkerThread::ExecRec*)
+ 14.49      1.67     0.31     299995   Vtop  VCommon   Vtop___024root___eval_nba(Vtop___024root*)
+  7.24      1.82     0.15    6136885   -     C++       VlExecutionRecord* std::construct_at<VlExecutionRecord>(VlExecutionRecord*)
+  4.91      1.92     0.10         15   -     C++       void std::vector<VlExecutionRecord, std::allocator<VlExecutionRecord> >::_M_realloc_append<>()
+  1.87      1.96     0.04     461590   Vtop  VCommon   Vtop::threads() const
+  1.87      2.00     0.04          1   -     C++       _init
+  1.40      2.03     0.03     818974   -     VLib      VerilatedMutex::lock()
+  1.17      2.06     0.03   12220562   -     C++       TLS init function for VlExecutionProfiler::t_trace
+  0.70      2.07     0.01     299993   -     C++       VlExecutionProfiler::configure()
+  0.47      2.08     0.01    6114005   -     C++       VlExecutionProfiler::addRecord()
+  0.47      2.09     0.01    1049927   Vtop  VCommon   Vtop___024root___eval_triggers__act(Vtop___024root*)
+  0.47      2.10     0.01     599986   -     C++       VlCoroutineHandle::VlCoroutineHandle(VlCoroutineHandle&&)
+  0.47      2.12     0.01     149848   Vtop  VBlock    top:12
+  0.00      2.13     0.00     149624   Vtop  VBlock    top:5
+  0.00      2.13     0.00     145686   Vtop  VBlock    top:19
+  0.00      2.13     0.00     125463   Vtop  VBlock    top:2

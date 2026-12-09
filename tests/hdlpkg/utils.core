@@ -1,0 +1,9 @@
+CAPI=2:
+name: ::utils:1.0
+filesets:
+  rtl:
+    files: [sync.sv]
+    file_type: systemVerilogSource
+targets:
+  default:
+    filesets: [rtl]

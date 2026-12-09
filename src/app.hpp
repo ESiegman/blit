@@ -3458,7 +3458,15 @@ private:
     void test_run_touched();  // the tests the change touches (testpick.hpp)
     void gh_workflow_check();    // actionlint (appghactions.cpp)
     void gh_workflow_run_job();  // a workflow's job run here by act
-    void vuln_scan();            // known-vulnerable packages (appvulns.cpp)  // (none: all of them; coverage: and what lines they ran)
+    void vuln_scan();            // known-vulnerable packages (appvulns.cpp)
+    void sv_profile();           // the simulation profiled (Verilator: appsv.cpp, simprof.hpp)
+    void hdl_cores_show();       // FuseSoC's cores, Bender's packages (apphdlpkg.cpp)
+    void hdl_core_sim();         // a simulation configuration from a core's target
+    void hdl_deps_fetch();       // bender update, fusesoc library update
+    void cxx_modules_show();     // the C++20 module graph (appcxxmodules.cpp)
+    void cxx_module_go();        // the interface the import at the cursor names
+    void pgo_run();              // PGO and BOLT for the run configuration's program (apppgo.cpp)  // (none: all of them; coverage: and what lines they ran)
+    void spice_run();            // the netlist in front run by ngspice: the wave tab, a page (appspice.cpp)
     void test_run_failed();
     void test_run_here();
     void test_debug(size_t i);

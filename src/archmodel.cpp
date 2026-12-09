@@ -1,4 +1,5 @@
 #include "archmodel.hpp"
+#include "cxxmodules.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -31,7 +32,7 @@ enum Lang { kNone, kC, kPy, kM, kHdl };
 
 Lang lang_of(std::string_view p) {
     const std::string e = ext_of(p);
-    if (e == "c" || e == "h" || e == "cc" || e == "cpp" || e == "cxx" || e == "hpp" || e == "hh" || e == "hxx" || e == "inl" || e == "cu" || e == "hip" || e == "ino") return kC;
+    if (e == "c" || e == "h" || e == "cc" || e == "cpp" || e == "cxx" || e == "hpp" || e == "hh" || e == "hxx" || e == "inl" || e == "cu" || e == "hip" || e == "ino" || e == "cppm" || e == "ixx" || e == "mpp" || e == "cxxm" || e == "ccm") return kC;
     if (e == "py") return kPy;
     if (e == "m") return kM;
     if (e == "v" || e == "sv" || e == "svh" || e == "vh") return kHdl;
@@ -160,8 +161,14 @@ std::vector<ArchDep> arch_deps(const std::vector<ArchFile>& files) {
     std::map<std::string, std::string> modules;
     std::map<std::string, std::string> m_funcs;  // MATLAB: a function's name to its .m
     std::map<std::string, std::string> hdl_mods;  // a Verilog module's name to the file that defines it
+    std::vector<CxxUnit> units;                   // C++20 module units, by their files
     for (const ArchFile& f : files) {
         const Lang l = lang_of(f.path);
+        if (l == kC && (f.text.find("module") != std::string::npos || f.text.find("import") != std::string::npos)) {
+            CxxUnit u = cxx_module_unit(f.text);
+            u.path = f.path;
+            if (!u.module.empty() || !u.imports.empty()) units.push_back(std::move(u));
+        }
         if (l == kPy) {
             std::string m = f.path.substr(0, f.path.size() - 3);
             if (m.ends_with("/__init__")) m.resize(m.size() - 9);
@@ -203,6 +210,18 @@ std::vector<ArchDep> arch_deps(const std::vector<ArchFile>& files) {
                 const size_t e = t.find(close, i + 1);
                 if (e == std::string::npos || t.find('\n', i) < e) continue;
                 add(resolve(f.path, t.substr(i + 1, e - i - 1)), at);
+            }
+            // (import a.b; and import :part;: the unit that declares it; an
+            // implementation unit depends on its interface too.)
+            for (const CxxUnit& u : units) {
+                if (u.path != f.path) continue;
+                auto at_line = [&](u32 line) {
+                    size_t off = 0;
+                    for (u32 k = 1; k < line && off != std::string::npos; ++k) off = t.find('\n', off) == std::string::npos ? std::string::npos : t.find('\n', off) + 1;
+                    return off == std::string::npos ? 0 : off;
+                };
+                for (const auto& [m, line] : u.imports) add(cxx_module_file(units, m), at_line(line));
+                if (!u.module.empty() && !u.exported && u.module.find(':') == std::string::npos) add(cxx_module_file(units, u.module), 0);
             }
         } else if (l == kPy) {
             // import a.b[, c] / from a.b import c / from . import c / from .x import y

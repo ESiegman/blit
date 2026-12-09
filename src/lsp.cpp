@@ -15,6 +15,7 @@
 #include <thread>
 #include <unordered_map>
 
+#include "cxxmodules.hpp"
 #include "finder.hpp"
 #include "json.hpp"
 #include "matlab.hpp"
@@ -229,6 +230,39 @@ inline int spawn_chdir(posix_spawn_file_actions_t* fa, const char* dir) {
 }
 #endif
 
+
+// Whether clangd should be told of C++20 modules for a project: its
+// compile database (the folder's, else build/'s) builds them, and this
+// clangd (19 on) knows --experimental-modules-support (an older one stops
+// at a flag it does not know). Its version asked once a program.
+bool clangd_modules(const std::string& program, const std::string& root) {
+    std::string db;
+    for (const char* at : {"/compile_commands.json", "/build/compile_commands.json"}) {
+        if (FILE* f = std::fopen((root + at).c_str(), "rb")) {
+            char buf[1 << 16];
+            size_t n;
+            while (db.size() < (16u << 20) && (n = std::fread(buf, 1, sizeof buf, f)) > 0) db.append(buf, n);
+            std::fclose(f);
+            break;
+        }
+    }
+    if (db.empty() || !cxx_compdb_has_modules(db)) return false;
+    static std::mutex mu;
+    static std::map<std::string, int> majors;
+    std::lock_guard l(mu);
+    auto it = majors.find(program);
+    if (it == majors.end()) {
+        std::string said;
+        if (FILE* p = popen(("'" + program + "' --version 2>&1").c_str(), "r")) {
+            char buf[512];
+            size_t n;
+            while ((n = std::fread(buf, 1, sizeof buf, p)) > 0) said.append(buf, n);
+            pclose(p);
+        }
+        it = majors.emplace(program, clangd_major(said)).first;
+    }
+    return it->second >= 19;
+}
 
 // clangd's background index as its command line has it: 0 not clangd, 1
 // off, 2 on (clangd's own default; the last of the flags counts).
@@ -1271,6 +1305,11 @@ struct Lsp::Conn::Worker {
         std::vector<char*> argv;
         argv.push_back(c.program.data());
         for (size_t i = 1; i < c.server.command.size(); ++i) argv.push_back(c.server.command[i].data());
+        // (A project that builds C++20 modules: clangd told so, where it is new enough.)
+        static std::string modules_flag = "--experimental-modules-support";
+        if (c.server.name == "clangd" && std::ranges::find(c.server.command, modules_flag) == c.server.command.end() && c.program.find('\'') == std::string::npos &&
+            clangd_modules(c.program, c.root))
+            argv.push_back(modules_flag.data());
         argv.push_back(nullptr);
         std::vector<std::string> env_store;  // (blit's own, the project's over it, its PATH ours with the install folders)
         auto named = [](std::string_view e, std::string_view in) { return in.size() > e.find('=') && in.substr(0, e.find('=') + 1) == e.substr(0, e.find('=') + 1); };

@@ -46,6 +46,7 @@
 #include "grid.hpp"
 #include "hdlindex.hpp"
 #include "hexdiff.hpp"
+#include "simprof.hpp"
 #include "svconfig.hpp"
 #include "svcov.hpp"
 #include "svlog.hpp"
@@ -463,6 +464,61 @@ void App::sv_run(const std::string& test, const std::string& seed) {
     const std::string body = compile.empty() ? go : compile + " && " + go;
     const std::string cmd = "mkdir -p " + shq(dir) + " && { " + body + "; echo $? > " + shq(status) + "; } 2>&1 | tee " + shq(u.run_log) + "; exit $(cat " + shq(status) + ")";
     u.run_term = build_command(*root, cmd, "Simulation: " + u.run_name);
+}
+
+// "Profile the simulation (Verilator)": the active configuration built
+// again in a folder of its own with --prof-cfuncs (gprof) and --prof-exec,
+// run, and what gprof, verilator_profcfunc and verilator_gantt make of it
+// shown on a page (simprof.hpp).
+void App::sv_profile() {
+    const std::string* root = panel_root();
+    if (!root) return notify("No project folder open", 1);
+    std::string why;
+    const SimConfigs* cs = sv_configs(*root, &why);
+    const SimConfig* found = cs ? sim_config_find(*cs) : nullptr;
+    if (!found) return notify(why.empty() ? std::string("No simulation configuration: \"Edit the simulation configurations\" makes one") : why, 1);
+    if (found->tool != "verilator") return notify("Profiling a simulation: a Verilator configuration (" + found->name + " is " + std::string(sim_tool_name(found->tool)) + "'s)", 1);
+    if (!found->command.empty()) return notify(found->name + " runs a command of its own: profiling needs blit's Verilator build", 1);
+    if (is_remote(*root)) return notify("Profiling a simulation: a project on this machine, for now", 1);
+    SimConfig c = *found;
+    const FileList fl = sim_config_list(c, *root, here_io());
+    const std::string flat = write_flat(*root, c, fl);
+    const std::string dir = build_dir(*root, c.name) + "-profile";
+    c.options.push_back("--prof-cfuncs");
+    c.options.push_back("--prof-exec");
+    // (The execution profile of a thousand evaluations from the first: a
+    // longer window's records cost enough to show in gprof's samples.)
+    c.run_options.push_back("+verilator+prof+exec+file+" + dir + "/profile_exec.dat");
+    c.run_options.push_back("+verilator+prof+exec+start+1");
+    c.run_options.push_back("+verilator+prof+exec+window+1000");
+    const std::string compile = sim_compile_command(c, fl, flat, dir);
+    const std::string go = sim_run_command(c, flat, dir, SimRun{});
+    const std::string bin = dir + "/obj_dir/V" + (c.top.empty() ? std::string("top") : c.top);
+    const std::string d = shq(dir);
+    // (gprof's samples written where blit reads them, whatever folder the run is in.)
+    const std::string cmd = "rm -rf " + d + " && mkdir -p " + d + " && " + compile + " && { GMON_OUT_PREFIX=" + shq(dir + "/gmon") + "; export GMON_OUT_PREFIX; " + go +
+                            "; }; s=$?; unset GMON_OUT_PREFIX; g=$(ls " + d + "/gmon.* 2>/dev/null | head -1); "
+                            "if [ -n \"$g\" ]; then gprof -b " + shq(bin) + " \"$g\" > " + d + "/gprof.txt 2>/dev/null && verilator_profcfunc " + d + "/gprof.txt > " + d + "/profcfunc.txt; fi; "
+                            "[ -f " + d + "/profile_exec.dat ] && verilator_gantt --no-vcd " + d + "/profile_exec.dat > " + d + "/gantt.txt 2>/dev/null; exit $s";
+    const std::string name = c.name;
+    std::vector<std::string> files = fl.files;
+    const u64 term = build_command(*root, cmd, "Profile: " + name);
+    ended_then_[term] = [this, dir, name, files, r = *root](int status) {
+        SimProf p;
+        std::string text;
+        if (fs_read(dir + "/profcfunc.txt", &text, 16u << 20)) simprof_cfuncs(text, &p);
+        text.clear();
+        if (fs_read(dir + "/gantt.txt", &text, 16u << 20)) simprof_gantt(text, &p);
+        if (p.by_module.empty() && p.code.empty() && p.summary.empty())
+            return notify(status ? "The profiled simulation failed: its tab has its output" : "The run left no profile (gprof and Verilator's verilator_profcfunc and verilator_gantt are needed)", 1);
+        std::map<std::string, std::string> mods;
+        for (const std::string& f : files) {
+            std::string src;
+            if (fs_read(f, &src, 8u << 20)) simprof_modules(src, f, &mods);
+        }
+        docs_open("Profile: " + name, simprof_markdown(p, mods, r, name));
+        if (status) notify("The profiled simulation ended with status " + std::to_string(status) + ": the profile is of what it ran", 1);
+    };
 }
 
 void App::sv_run_ended(u64 doc, int status) {

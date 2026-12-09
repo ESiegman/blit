@@ -176,7 +176,7 @@ bool report_is(const TestCase& t, const std::string& of) {
 }
 
 bool cpp_path(std::string_view p) {
-    for (const char* e : {".cpp", ".cc", ".cxx", ".c", ".hpp", ".h", ".hh", ".cu", ".hip", ".mm"})
+    for (const char* e : {".cpp", ".cc", ".cxx", ".c", ".hpp", ".h", ".hh", ".cu", ".hip", ".mm", ".cppm", ".ixx"})
         if (p.ends_with(e)) return true;
     return false;
 }

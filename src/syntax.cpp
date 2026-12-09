@@ -1458,7 +1458,8 @@ std::string Syntax::language_for(std::string_view path, std::string_view first_l
         const char* lang;
     } by_ext[] = {
         {"c", "c"}, {"h", "cpp"}, {"ino", "cpp"}, {"pde", "cpp"}, {"cc", "cpp"}, {"cpp", "cpp"}, {"cxx", "cpp"}, {"hpp", "cpp"}, {"hh", "cpp"},
-        {"hxx", "cpp"}, {"ipp", "cpp"}, {"inl", "cpp"}, {"hip", "cpp"}, {"mm", "cpp"},  // (Objective-C++ to clangd; .m below)
+        {"hxx", "cpp"}, {"ipp", "cpp"}, {"inl", "cpp"}, {"hip", "cpp"}, {"mm", "cpp"},
+        {"cppm", "cpp"}, {"ixx", "cpp"}, {"mpp", "cpp"}, {"cxxm", "cpp"}, {"ccm", "cpp"}, {"c++m", "cpp"},  // (C++20 module units)  // (Objective-C++ to clangd; .m below)
         {"py", "python"}, {"pyi", "python"}, {"ipynb", "python"},
         {"cmake", "cmake"}, {"mk", "make"}, {"json", "json"}, {"jsonc", "json"}, {"bd", "json"}, {"toml", "toml"},
         {"yaml", "yaml"}, {"yml", "yaml"}, {"md", "markdown"}, {"markdown", "markdown"},

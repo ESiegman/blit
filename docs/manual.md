@@ -6507,6 +6507,42 @@ alone; the assembly view takes that folder's commands first; each of its
 executables has a **Run NAME** task under CMake, which F5 debugs; and the
 Target row lists its targets from the answer, without running anything.
 
+### C++20 modules
+
+Module units (`.cppm`, `.ixx`, `.mpp`, `.cxxm`, `.ccm`) are C++ to the
+editor. "Show the C++ module graph" (`\CU`) reads every source's module
+declaration and imports (`export module math;`, `module math:ops;`,
+`module math;` for an implementation unit, `import :ops;` as the module's
+own partition) and lists each module with its interface, partitions and
+implementation units, linked, and the files that import it; then any
+cycle between modules (which the build cannot order) and any import no
+unit in the project declares. `import std;` is said to need C++23 and a
+standard library that ships it. "Go to the imported module" (`\CO`) opens
+the interface the import at the cursor names. The project's dependency
+model counts imports as it counts includes, so "Run the tests the change
+touches" and the architecture views follow a module's importers. Where the
+compile database builds modules (CMake's `.modmap` files, `-fmodule-file`,
+a module unit's entry) and clangd is 19 or newer, clangd is started with
+`--experimental-modules-support`, so that it understands the imports;
+an older clangd is started as before. (Tested against a project clang 21
+and CMake 4.2 build; clangd itself was not run with it here.)
+
+### Profile-guided optimization and BOLT
+
+"Build with profile-guided optimization (PGO, BOLT)" (`\CP`) takes the
+run configuration's program, if a CMake build makes it, and in
+`build-pgo` beside the source: builds it as it is in Release (the
+baseline); builds it instrumented (`-fprofile-generate`) and runs it once
+with the configuration's arguments as the training workload; builds it
+again with the profile (`-fprofile-use`: clang's `.profraw` merged by
+`llvm-profdata`, GCC's `.gcda` read in the same build folder, built
+again); and on Linux, where `llvm-bolt` is installed, has BOLT instrument
+that binary, runs it, and lays it out by what it saw. Each is timed on the
+same workload (three runs, the median), and a page compares them against
+the baseline. The compilers and generator are the build's own, from its
+CMakeCache.txt. (Tested with GCC 16 and clang 21; BOLT was not available
+to test.)
+
 ### One C or C++ file
 
 "Compile this file" (`\Cc`) compiles the file in front alone, with its own
@@ -12555,6 +12591,50 @@ to the simulator as its `-f`, the build goes in that folder, the test is
 (`+verilator+seed+`, `-sv_seed`, `-svseed`, `+ntb_random_seed=`). Its
 output is kept as the run's log (`last.log` there): as it ends, its
 failed assertions are read from it, and what failed is said.
+
+"Profile the simulation (Verilator)" (`\hu o`) builds the active Verilator
+configuration again in a folder of its own (`.blit/sim/NAME-profile`) with
+`--prof-cfuncs` and `--prof-exec`, runs it, and shows where its time went
+on a page: gprof's samples put by `verilator_profcfunc` to the design's
+modules and to the Verilog blocks they came from (each block's line a
+link into its file), the functions that took the most, and, from
+`verilator_gantt`, how well the threads were used and the time in each
+section of the evaluation loop (the first thousand evaluations, so that
+the records cost little). It needs gprof and Verilator's own
+`verilator_profcfunc` and `verilator_gantt`. A configuration with a
+command of its own is not profiled. (Tested with Verilator 5.032.)
+
+**FuseSoC cores and Bender packages.** "Show the HDL cores (FuseSoC,
+Bender)" (`\hu F`) lists the project's CAPI2 `.core` files and
+`Bender.yml` packages (with those Bender checked out in
+`.bender/git/checkouts`): each one's dependencies, whether they are in
+the project, its targets with their top levels and tools, and its
+filesets. "Make a simulation configuration from a core…" (`\hu j`) takes
+a core's target (a Bender package's target, or none): its files, its
+dependencies' first (FuseSoC's by VLNV, the version left out; a
+dependency's own files are its `default` target's), with FuseSoC's
+`tool_verilator ? (tb)` filesets taken as the target's tool says, and
+Bender's `target: any(simulation, test)` groups as the target chosen
+says. They are written as a `-f` list (`.blit/cores/NAME.f`, include
+folders and defines first), and a configuration of `.blit/sim.json` that
+runs it with the target's tool (Verilator where it names none) is added
+and made the active one. A dependency not in the project is left out and
+named; "Fetch the HDL dependencies (bender, fusesoc)" runs `bender update
+&& bender checkout`, or `fusesoc library update`. (The file lists match
+what FuseSoC 2.4 sets up for the same core; Bender itself was not run.)
+
+**SPICE netlists.** "Run the SPICE netlist (ngspice)" (`\hu g`) runs
+the netlist in front (`.cir`, `.sp`, `.spice`, `.net`, `.ckt`) with
+`ngspice -b`, its terminal showing ngspice's own output, and its results
+written as a text raw file (`SPICE_ASCIIRAWFILE=1`). A transient analysis
+opens in a wave tab: its voltages and currents as real signals (shown as
+plots), in scopes named `voltages` and `currents`. A page lists each
+analysis: the operating point's node voltages and branch currents, an AC
+sweep's gain at its first frequency, where each voltage falls 3 dB below
+that, and its phase at the end, and a transient or DC sweep's least,
+greatest and last value of each signal. Analyses inside a `.control`
+block are not written to the raw file in batch mode: put them on dot
+lines (`.tran`, `.ac`, `.dc`, `.op`). (Tested with ngspice 45.2.)
 
 Questa and xsim write no waves unless told, so blit's run line tells
 them: Questa's runs `vcd file .blit/sim/NAME/waves.vcd; vcd add -r /*`

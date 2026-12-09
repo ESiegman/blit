@@ -1,0 +1,58 @@
+Verilator Gantt report
+
+Argument settings:
+  +verilator+prof+exec+start+1
+  +verilator+prof+exec+window+100000
+
+Summary:
+  Total elapsed time = 1281255722 rdtsc ticks
+  Parallelized code  = 49.28% of elapsed time
+  Total threads      = 2
+  Total CPUs used    = 2
+  Total mtasks       = 5
+  Total yields       = 21
+
+Parallelized code, measured:
+  Thread utilization =  24.63%
+  Speedup            =  0.493x
+
+Parallelized code, predicted during static scheduling:
+  Thread utilization =  52.40%
+  Speedup            =   1.05x
+
+All code, measured:
+  Thread utilization =  37.50%
+  Speedup            =   0.75x
+
+All code, measured, scaled by predicted speedup:
+  Thread utilization =  50.75%
+  Speedup            =   1.02x
+
+MTask statistics:
+  Longest mtask id = 2
+  Longest mtask time = 23.56% of time elapsed in parallelized code
+  min log(p2e) = -15.234  from mtask 2 (predict 36, elapsed 148746488)
+  max log(p2e) = -11.138  from mtask 4 (predict 383, elapsed 26317570)
+  mean = -13.110
+  stddev = 1.628
+  e ^ stddev = 5.091
+
+CPU info:
+   Id | Time spent executing MTask | Socket | Core | Model
+      | % of elapsed ticks / ticks |        |      |
+  ====|============================|========|======|======
+    0 |  12.66% /        162206836 |      0 |    0 | Intel(R) Xeon(R) Processor @ 2.10GHz
+    3 |  11.61% /        148746488 |      0 |    3 | Intel(R) Xeon(R) Processor @ 2.10GHz
+
+Section profile for thread 0:
+ Total    | Self    | Total    | Relative   | Section
+ time     | time    | entries  | entries    |  name  
+==========|=========|==========|============|========
+  100.00% |   7.51% |        1 |       1.00 | *TOTAL*
+   92.49% |   2.76% |   100000 |  100000.00 |   eval
+   89.73% |   9.41% |   100000 |       1.00 |     loop nba
+   52.54% |  52.54% |   100000 |       1.00 |       func nba
+   27.79% |  21.06% |   200000 |       2.00 |       loop act
+    4.68% |   4.68% |   350000 |       1.75 |         trig act
+    2.06% |   2.06% |   150000 |       0.75 |         func act
+

@@ -380,6 +380,9 @@ std::vector<Leaf> leader_tree() {
     cmd("CS", "analyzer, project", "Run the static analyzer on the project");
     cmd("CC", "sizes vs earlier build\xE2\x80\xA6", "Compare the sizes with an earlier build\xE2\x80\xA6");
     cmd("CV", "vcpkg state", "Show vcpkg's state");
+    cmd("CU", "module graph", "Show the C++ module graph");
+    cmd("CO", "go to imported module", "Go to the imported module");
+    cmd("CP", "PGO and BOLT", "Build with profile-guided optimization (PGO, BOLT)");
     cmd("CL", "vcpkg toolchain\xE2\x80\xA6", "Chain-load a preset's toolchain through vcpkg\xE2\x80\xA6");
     cmd("Cp", "optimisation remarks\xE2\x80\xA6", "Read the optimisation remarks\xE2\x80\xA6");
     cmd("CF", "fuzz a target\xE2\x80\xA6", "Fuzz a target\xE2\x80\xA6");
@@ -739,6 +742,11 @@ std::vector<Leaf> leader_tree() {
     cmd("huc", "configuration\xE2\x80\xA6", "Choose the simulation configuration\xE2\x80\xA6");
     cmd("huC", "edit configurations", "Edit the simulation configurations");
     cmd("hur", "run\xE2\x80\xA6", "Run the simulation\xE2\x80\xA6");
+    cmd("huo", "profile (Verilator)", "Profile the simulation (Verilator)");
+    cmd("huF", "HDL cores (FuseSoC, Bender)", "Show the HDL cores (FuseSoC, Bender)");
+    cmd("huj", "configuration from a core\xE2\x80\xA6", "Make a simulation configuration from a core\xE2\x80\xA6");
+    cmd("huD", "fetch core dependencies", "Fetch the HDL dependencies (bender, fusesoc)");
+    cmd("hug", "SPICE netlist (ngspice)", "Run the SPICE netlist (ngspice)");
     cmd("huR", "regression\xE2\x80\xA6", "Run a regression\xE2\x80\xA6");
     cmd("huS", "stop regression", "Stop the regression");
     cmd("huk", "kept runs\xE2\x80\xA6", "Show a kept regression run\xE2\x80\xA6");

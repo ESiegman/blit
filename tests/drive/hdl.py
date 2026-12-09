@@ -1686,3 +1686,105 @@ def test_waive_a_verilator_warning(t):
     os.remove(t.path("w/verilator_waivers.vlt"))
     got = run(t, "workdir:%s;buildrun:Lint;buildwait;settle;vim:2G;command:Waive the Verilator warning…;frame;key:Return;frame;key:cmd+S;frame;lua:print(table.concat(blit.lines(0, 1, 5), ' / '))" % P, P + "/top.sv")
     t.check("in the source", got.split(" ;; ")[-1], "blit: module top(input logic [3:0] a, output logic [7:0] y); /   // verilator lint_off WIDTHEXPAND /   assign y = a; /   // verilator lint_on WIDTHEXPAND / endmodule")
+
+
+PROFILED = """module alu(input logic clk, input logic [31:0] a, b, output logic [31:0] y);
+  always_ff @(posedge clk) y <= a * b + (a ^ b);
+endmodule
+module fir(input logic clk, input logic [15:0] x, output logic [31:0] y);
+  logic [15:0] t [0:31];
+  always_ff @(posedge clk) begin
+    t[0] <= x;
+    for (int i = 1; i < 32; i++) t[i] <= t[i-1];
+  end
+  always_comb begin
+    y = 0;
+    for (int i = 0; i < 32; i++) y += t[i] * (i + 1);
+  end
+endmodule
+module top;
+  logic clk = 0;
+  logic [31:0] a = 1, b = 3, y1, y2;
+  alu u_alu(.clk, .a, .b, .y(y1));
+  fir u_fir(.clk, .x(a[15:0]), .y(y2));
+  initial begin
+    repeat (300000) begin #1 clk = ~clk; a = a * 1103515245 + 12345; end
+    $display("done %0d %0d", y1, y2);
+    $finish;
+  end
+endmodule
+"""
+
+
+def test_profile_a_verilator_simulation(t):
+    # "Profile the simulation (Verilator)": the configuration built again
+    # with --prof-cfuncs and --prof-exec (two threads, so that there is a
+    # schedule to report), run, and gprof's samples put to the modules and
+    # to the Verilog blocks, and verilator_gantt's threads and sections, on
+    # a page. Real Verilator, gprof, verilator_profcfunc and verilator_gantt.
+    t.tool("verilator")
+    t.tool("gprof")
+    t.tool("verilator_profcfunc")
+    t.tool("verilator_gantt")
+    t.init(INIT)
+    t.write("pr/top.sv", PROFILED)
+    t.write("pr/top.f", "top.sv\n")
+    t.write("pr/.blit/sim.json", '{ "configs": [ { "name": "fast", "simulator": "verilator", "filelists": ["top.f"], "top": "top", "options": ["--threads", "2", "-j", "0"] } ] }\n')
+    P = t.path("pr")
+    got = run(t, "workdir:%s;frame;command:Profile the simulation (Verilator);buildwait;settle;docdump:200" % P, P + "/top.sv")
+    t.check("the page", "# Where fast's time goes" in got, True)
+    for part in ("## By module", "| top |", "## The functions that took the most", "## Threads", "Thread utilization", "## The evaluation loop's sections (thread 0)", "eval"):
+        t.check("it has " + part, part in got, True)
+    t.check("the run's folder of its own", os.path.exists(t.path("pr/.blit/sim/fast-profile/profcfunc.txt")) and os.path.exists(t.path("pr/.blit/sim/fast-profile/gantt.txt")), True)
+
+
+def test_a_simulation_from_a_fusesoc_core(t):
+    # "Make a simulation configuration from a core…": the core's target
+    # chosen, its files (its dependency's, found in the project, first;
+    # the testbench's fileset taken as the target's tool is Verilator) as a
+    # -f list, and a configuration that runs it, which real Verilator then
+    # builds and runs. The page lists the cores.
+    t.tool("verilator")
+    t.init(INIT)
+    here = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hdlpkg")
+    for src, dst in (("uart.core", "fs/uart.core"), ("utils.core", "fs/lib/utils/utils.core")):
+        with open(os.path.join(here, src)) as f:
+            t.write(dst, f.read())
+    t.write("fs/rtl/uart_pkg.sv", "package uart_pkg; endpackage\n")
+    t.write("fs/rtl/defs.svh", "`define GREETING \"from the core\"\n")
+    t.write("fs/rtl/uart.sv", '`include "defs.svh"\nmodule uart(input logic clk); sync u(.clk); initial $display("uart %s", `GREETING); endmodule\n')
+    t.write("fs/lib/utils/sync.sv", "module sync(input logic clk); endmodule\n")
+    t.write("fs/tb/tb.sv", "module tb; logic clk = 0; uart u(.clk); initial begin #1 $finish; end endmodule\n")
+    P = t.path("fs")
+    got = run(t, "workdir:%s;frame;command:Show the HDL cores (FuseSoC, Bender);settle;docdump:60" % P, P + "/uart.core")
+    t.check("the page", "## ::uart:0.1 (FuseSoC)" in got and "| sim | tb | verilator | rtl, tool_verilator ? (tb) |" in got and "## ::utils:1.0 (FuseSoC)" in got, True)
+    got = run(t, "workdir:%s;frame;command:Make a simulation configuration from a core…;finddump;text:uart sim;key:Return;settle" % P, P + "/uart.core")
+    t.check("made", got.split(" ;; ")[-1], 'blit: Simulation configuration uart_0.1-sim: 4 files from 2 cores ("Run the simulation…" runs it)')
+    t.check("the list", open(t.path("fs/.blit/cores/uart_0.1-sim.f")).read(),
+            "+incdir+%s/rtl\n%s/lib/utils/sync.sv\n%s/rtl/uart_pkg.sv\n%s/rtl/uart.sv\n%s/tb/tb.sv\n" % (P, P, P, P, P))
+    run(t, "workdir:%s;frame;command:Run the simulation…;frame;key:Return;buildwait;settle" % P, P + "/uart.core")
+    log = t.path("fs/.blit/sim/uart_0.1-sim/last.log")
+    said = open(log).read() if os.path.exists(log) else "no log"
+    t.check("Verilator ran it", "uart from the core" in said or said, True)
+
+
+def test_a_spice_netlist_run(t):
+    # "Run the SPICE netlist (ngspice)": real ngspice in batch on an RC
+    # low-pass; the transient's voltages and current in the wave tab, as
+    # reals, over the 20 us it ran; then an AC sweep and operating point,
+    # their page: the -3 dB point of 1 kOhm and 1 nF (159 kHz).
+    t.tool("ngspice")
+    t.init(INIT)
+    here = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "spice")
+    for name in ("rc.cir", "ac.cir"):
+        with open(os.path.join(here, name)) as f:
+            t.write("sp/" + name, f.read())
+    P = t.path("sp")
+    got = run(t, "workdir:%s;frame;command:Run the SPICE netlist (ngspice);buildwait;settle;frame;wavewait;wavedump" % P, P + "/rc.cir")
+    t.check("the transient in the wave tab", "rc.vcd: read" in got and "view 0 fs to 20 us" in got, True)
+    for part in ("voltages.v(in)", "voltages.v(out)", "currents.i(v1)"):
+        t.check("it has " + part, part in got, True)
+    got = run(t, "workdir:%s;frame;command:Run the SPICE netlist (ngspice);buildwait;settle;frame;docdump:40" % P, P + "/ac.cir")
+    t.check("the page", "# SPICE: ac.cir" in got, True)
+    t.check("the -3 dB point", re.search(r"\| v\(out\) \| 0\.00 dB \| 1(59|60)(\.\d+)? kHz \|", got) is not None, True)
+    t.check("the operating point", "| v(out) | 1 V |" in got, True)

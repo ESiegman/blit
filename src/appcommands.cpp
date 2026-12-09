@@ -430,6 +430,14 @@ void App::commands_create() {
     own("Choose the simulation configuration\xE2\x80\xA6", {}, [this] { sv_config_pick(); });
     own("Edit the simulation configurations", {}, [this] { sv_config_edit(); });
     own("Run the simulation\xE2\x80\xA6", {}, [this] { sv_run_ask(); });
+    own("Profile the simulation (Verilator)", {}, [this] { sv_profile(); });
+    own("Show the HDL cores (FuseSoC, Bender)", {}, [this] { hdl_cores_show(); });
+    own("Show the C++ module graph", {}, [this] { cxx_modules_show(); });
+    own("Build with profile-guided optimization (PGO, BOLT)", {}, [this] { build_when_ready([this] { pgo_run(); }); });  // (the folder's run configurations read first)
+    own("Go to the imported module", {}, [this] { cxx_module_go(); });
+    own("Run the SPICE netlist (ngspice)", {}, [this] { spice_run(); });
+    own("Make a simulation configuration from a core\xE2\x80\xA6", {}, [this] { hdl_core_sim(); });
+    own("Fetch the HDL dependencies (bender, fusesoc)", {}, [this] { hdl_deps_fetch(); });
     own("Run a regression\xE2\x80\xA6", {}, [this] { sv_regress_pick(); });
     own("Stop the regression", {}, [this] { sv_regress_stop(); });
     own("Show a kept regression run\xE2\x80\xA6", {}, [this] { sv_regress_runs(); });
