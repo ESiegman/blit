@@ -49,7 +49,7 @@ struct App::ScpiUi {
             stop = true;
         }
         cv.notify_all();
-        if (th.joinable()) th.join();
+        if (th.joinable()) th.get_id() == std::this_thread::get_id() ? th.detach() : th.join();  // (its own thread may hold it last, for a moment)
     }
 };
 

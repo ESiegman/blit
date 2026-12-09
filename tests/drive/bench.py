@@ -253,3 +253,50 @@ def test_usb_descriptors(t):
     t.check("the summary and its error", "USB 2.0 full speed, 1 configuration (CDC ACM (serial) control, mass storage (SCSI, bulk-only)). 1 error, 0 warnings." in got, True)
     t.check("the error", "CDC interfaces 0 and 1 are not in an interface association" in got, True)
     t.check("the tree", "Interface 2: mass storage (SCSI, bulk-only), 2 endpoints" in got and "Endpoint 0x83 IN 3: bulk, 64 bytes" in got, True)
+
+
+FAKE_BLE = r'''import json, sys, time
+def say(**kw):
+    sys.stdout.write(json.dumps(kw) + "\n"); sys.stdout.flush()
+open(LOG, "a").write(" ".join(sys.argv[1:]) + "\n")
+if sys.argv[1] == "scan":
+    say(device="AA:BB:CC:DD:EE:01", name="far-thing", rssi=-90, services=[], manufacturer={})
+    say(device="AA:BB:CC:DD:EE:02", name="esp32-sensor", rssi=-48, services=["0000181a-0000-1000-8000-00805f9b34fb"], manufacturer={})
+    say(done=True)
+    sys.exit(0)
+say(connected=sys.argv[2], mtu=247, services=[{"uuid": "0000181a-0000-1000-8000-00805f9b34fb", "handle": 10, "description": "Environmental Sensing", "chars": [
+    {"uuid": "00002a6e-0000-1000-8000-00805f9b34fb", "handle": 11, "description": "Temperature", "properties": ["read", "notify"]},
+    {"uuid": "0000ff01-0000-1000-8000-00805f9b34fb", "handle": 14, "description": "Unknown", "properties": ["read", "write"]}]}])
+for line in sys.stdin:
+    open(LOG, "a").write(line)
+    w = line.split()
+    if w[0] == "quit": break
+    h = int(w[1])
+    if w[0] == "read": say(read=h, hex="3412" if h == 11 else "6f6e")
+    elif w[0] == "write": say(wrote=h)
+    elif w[0] == "notify":
+        say(notifying=h)
+        for v in ("3512", "3612"): say(value=h, hex=v, t=time.time())
+'''
+
+
+def test_ble_explorer(t):
+    # A scan (a stand-in for blit's helper: what it prints, as bleak's
+    # results would be), the nearest device connected to, its GATT in a
+    # tab, a characteristic read, written and notified.
+    setup(t)
+    log = t.path("ble.log")
+    t.write("fake_ble.py", "LOG = %r\n" % log + FAKE_BLE)
+    t.write("bin/fake-ble-python", '#!/bin/sh\nshift 2\nexec python3 "%s" "$@"\n' % t.path("fake_ble.py"), 0o755)
+    t.env["BLIT_BLE_PYTHON"] = t.path("bin/fake-ble-python")
+    p = t.path("proj")
+    t.write("proj/main.c", "int main(void) { return 0; }\n")
+    script = ("workdir:%s;command:Scan for BLE devices…;settle;frame;finddump;key:Return;wait:300;settle;frame;docdump:20;"
+              "key:Down;key:Down;key:Down;key:Return;wait:200;settle;key:n;wait:300;settle;"
+              "key:Down;key:Down;key:Down;key:Down;key:w;text:\"hi\";key:Return;wait:300;settle;frame;docdump:20") % p
+    got = " / ".join(t.once(script, p + "/main.c"))
+    t.check("the scan, the nearest first", re.search(r"esp32-sensor  · AA:BB:CC:DD:EE:02  · -48 dBm  · 0000181a.*far-thing", got) is not None, True)
+    t.check("its GATT", "Service 0000181a-0000-1000-8000-00805f9b34fb  Environmental Sensing" in got and "00002a6e-0000-1000-8000-00805f9b34fb  Temperature  [read, notify]" in got, True)
+    t.check("read, then notified: the last value, how many", re.search(r"Temperature  \[read, notify\]  \(notifying\) / += 3612  = 4662  \(3 values\)", got) is not None, True)
+    with open(log) as f:
+        t.check("what the helper was told", f.read().strip().split("\n"), ["scan 5", "connect AA:BB:CC:DD:EE:02", "read 11", "notify 11", "write 14 6869", "quit"])

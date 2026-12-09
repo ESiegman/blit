@@ -8320,6 +8320,27 @@ composite device without an interface association (the serial port that
 never appears on Windows), a CDC union naming an interface that isn't
 there, and a missing serial number string.
 
+### BLE devices
+
+**Scan for BLE devices…** (`Space h h b`) listens for five seconds and
+lists what is advertising nearby: name, address, signal strength (the
+nearest first) and the services it advertises. The one picked is connected
+to in a tab of its GATT: each service, and under it each characteristic
+with its UUID, name and properties. In the tab, Enter (or `r`) reads the
+characteristic at the cursor, and its value is shown in hex, as text when
+it is text, and as a number when it is 1 to 4 bytes. `w` writes one (bytes
+in hex, `01ff`, or `"text"`), and `n` turns its notifications on or off,
+the values coming in as they change, with a count. One device at a time:
+connecting to another lets the first go, as does closing the tab. This is
+for checking an ESP32's or a Pico W's GATT server from the machine you
+work on.
+
+The radio is reached through bleak (MIT), in a helper of blit's own
+(`blit_ble.py`), run with a Python venv blit makes for it
+(`~/.local/share/blit/venvs/blit-ble`) when you first scan and agree to
+install it. On macOS the first scan asks for Bluetooth permission for
+blit; on Linux it goes through BlueZ.
+
 ### Signed images and MCUboot's slots
 
 **Sign the image (MCUboot)…** (`Space h V s`) runs MCUboot's `imgtool

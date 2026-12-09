@@ -2615,6 +2615,17 @@ private:
     void scpi_stop_log(ScpiUi& u);
     void scpi_send_lines();
     bool scpi_key(const SDL_KeyboardEvent& k);
+    // A BLE explorer (appble.cpp): a scan, one device's GATT in a tab.
+    struct BleUi;
+    std::shared_ptr<BleUi> ble_;
+    bool ble_helper_ready(std::string* python);
+    void ble_scan();
+    void ble_connect(const std::string& addr, const std::string& name);
+    void ble_fill();
+    void ble_done();
+    bool ble_busy() const;
+    void ble_command(const std::string& line);
+    bool ble_key(const SDL_KeyboardEvent& k);
     // A USB device's descriptors (appusbdesc.cpp).
     void usb_desc_pick();
     void usb_desc_show(const struct UsbDevice& dev);
