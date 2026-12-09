@@ -2599,6 +2599,14 @@ private:
 
     void hdl_blocks_show(const std::string& module = {});  // "Show the block diagram" (hdlblocks.hpp): the module the cursor is in, else the top  // "Show which interrupts and tasks share which globals" (irqshare.hpp)  // "Show the energy per region" (energy.hpp)
     bool ppk2_busy() const;  // (its helper starting, or a dump written to: its tab reads on, once it is on show)
+    // MCUboot (appmcuboot.cpp): an image signed, one shown, the slots read.
+    std::string mcuboot_key();
+    void mcuboot_sign();
+    void mcuboot_pick();
+    void mcuboot_show_file(const std::string& path);
+    void mcuboot_slots();
+    void mcuboot_slots_read(u64 a, u64 b, u64 size);
+    std::string mcuboot_sign_cmd_, mcuboot_slots_;  // (the last typed)
     // A CAN bus (appcan.cpp): watched (candump, python-can) or a log read,
     // through the project's DBC, into a tab and a wave; a frame sent.
     struct CanUi;

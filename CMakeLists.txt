@@ -480,7 +480,7 @@ target_sources(blit PRIVATE src/appnav.cpp)
 target_sources(blit PRIVATE src/serial.cpp src/streamtab.cpp src/serialtab.cpp src/appserial.cpp src/pump.cpp)
 # Embedded checks and decoders: serial frames, an STM32H7's DMA buffers, udev
 # rules, clock trees, GPIO pins (embcheck.cpp), and their commands (appemb.cpp).
-target_sources(blit PRIVATE src/appemb.cpp src/embcheck.cpp src/apppio.cpp src/appmca.cpp src/appmex.cpp src/apppyconsole.cpp src/topdown.cpp src/appprojects.cpp src/sysview.cpp src/appsysview.cpp src/blockdesign.cpp src/hls.cpp src/apphls.cpp src/triton.cpp src/arraycmp.cpp src/apparraycmp.cpp src/lfs.cpp src/applfs.cpp src/todos.cpp src/apptodos.cpp src/appcompare.cpp src/tex.cpp src/apptex.cpp src/appgitlab.cpp src/espparts.cpp src/appesp.cpp src/can.cpp src/appcan.cpp)
+target_sources(blit PRIVATE src/appemb.cpp src/embcheck.cpp src/apppio.cpp src/appmca.cpp src/appmex.cpp src/apppyconsole.cpp src/topdown.cpp src/appprojects.cpp src/sysview.cpp src/appsysview.cpp src/blockdesign.cpp src/hls.cpp src/apphls.cpp src/triton.cpp src/arraycmp.cpp src/apparraycmp.cpp src/lfs.cpp src/applfs.cpp src/todos.cpp src/apptodos.cpp src/appcompare.cpp src/tex.cpp src/apptex.cpp src/appgitlab.cpp src/espparts.cpp src/appesp.cpp src/can.cpp src/appcan.cpp src/mcuboot.cpp src/appmcuboot.cpp)
 # FPGA work: expressions over a design's names (a wave search, parameters' values).
 target_sources(blit PRIVATE src/hdlexpr.cpp src/apphdlcheck.cpp src/vivadomsgs.cpp src/appfpgamsg.cpp src/appfpgagen.cpp)
 # The loopback socket module (a tool's TCP port here, connected to again as
@@ -703,6 +703,10 @@ if(BLIT_DEV)
   add_executable(blit_can_test tests/can_test.cpp src/can.cpp)
   target_link_libraries(blit_can_test PRIVATE blit_core)
   add_test(NAME can COMMAND blit_can_test)
+  # MCUboot's images and slots (tests/mcuboot_test.cpp).
+  add_executable(blit_mcuboot_test tests/mcuboot_test.cpp src/mcuboot.cpp)
+  target_link_libraries(blit_mcuboot_test PRIVATE blit_core blit_sign)
+  add_test(NAME mcuboot COMMAND blit_mcuboot_test)
   # LaTeX and Typst: roots, builds, SyncTeX read, their problems (tests/tex_test.cpp).
   add_executable(blit_tex_test tests/tex_test.cpp src/tex.cpp src/match.cpp)
   target_link_libraries(blit_tex_test PRIVATE blit_core)

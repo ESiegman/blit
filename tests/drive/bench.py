@@ -107,3 +107,52 @@ def test_can_bus(t):
     t.check("watched: the frames candump wrote", "CAN: can0  · car.dbc  · 3 frames, 2 ids" in got and "    Speed = 1000 rpm" in got, True)
     with open(log) as f:
         t.check("candump and cansend told", f.read().strip().split("\n"), ["candump -L can0", "cansend can0 123#7F"])
+
+
+def mcuboot_image(version=(1, 2, 3, 0)):
+    """An image as imgtool lays one out: a 0x200-byte header, a body, its
+    SHA-256 and an ECDSA signature (not a real one) in its TLVs."""
+    import hashlib
+    body = b"\x5a" * 1000
+    head = struct.pack("<IIHHII4BI I".replace(" ", ""), 0x96F3B83D, 0, 0x200, 0, len(body), 0, version[0], version[1], version[2] & 0xFF, version[2] >> 8, version[3], 0)
+    b = head.ljust(0x200, b"\0") + body
+    tlvs = struct.pack("<HH", 0x10, 32) + hashlib.sha256(b).digest() + struct.pack("<HH", 0x22, 70) + b"\x22" * 70
+    return b + struct.pack("<HH", 0x6907, 4 + len(tlvs)) + tlvs
+
+
+def test_mcuboot(t):
+    # Signing: imgtool's command line guessed (the project's key, the .bin
+    # beside the ELF), run (a stand-in writing an image), the image shown;
+    # then the slots read off an ESP32 by esptool (a stand-in): a test
+    # upgrade waiting in the secondary slot.
+    setup(t)
+    p = t.path("proj")
+    t.write("proj/CMakeLists.txt", "cmake_minimum_required(VERSION 3.16)\ninclude($ENV{IDF_PATH}/tools/cmake/project.cmake)\nproject(app)\n")
+    t.write("proj/sdkconfig", 'CONFIG_IDF_TARGET="esp32s3"\n')
+    t.write("proj/main/main.c", "void app_main(void) {}\n")
+    t.write("proj/build/.keep", "")
+    t.write("proj/keys/root-ec-p256.pem", "-----BEGIN EC PRIVATE KEY-----\n-----END EC PRIVATE KEY-----\n")
+    with open(t.path("signed.bin"), "wb") as f:
+        f.write(mcuboot_image())
+    log = t.path("log")
+    t.write("bin/imgtool", '#!/bin/sh\necho "imgtool $*" >>"%s"\n[ "$1" = sign ] || exit 0\nfor last; do :; done\ncp "%s" "$last"\n' % (log, t.path("signed.bin")), 0o755)
+    out = t.once("workdir:%s;command:Sign the image (MCUboot)…;key:Return;buildwait;wait:300;settle;frame;docdump:20" % p, p + "/main/main.c")
+    got = " / ".join(out)
+    t.check("the signed image shown", "Version 1.2.3, 1000 bytes after a 512-byte header. Flags: none." in got and "Its SHA-256 matches its bytes. It is signed" in got, True)
+    t.check("its TLVs", "| SHA-256 | 32 |" in got and "| ECDSA signature | 70 |" in got, True)
+    with open(log) as f:
+        lines = f.read().strip().split("\n")
+    t.check("imgtool sign, guessed", re.sub(r" \S+/proj/", " PROJ/", lines[0]),
+            "imgtool sign --key keys/root-ec-p256.pem --header-size 0x200 --pad-header --align 4 --version 1.0.0 --slot-size 0x60000 build/app.bin build/app.signed.bin")
+    t.check("then verified with the key", re.sub(r"\S+/proj/", "PROJ/", lines[1]) if len(lines) > 1 else "", "imgtool verify -k PROJ/keys/root-ec-p256.pem PROJ/build/app.signed.bin")
+    # The slots: a header in each, the secondary's trailer with the magic and image_ok unset.
+    magic = bytes([0x77, 0xC2, 0x95, 0xF3, 0x60, 0xD2, 0xEF, 0x7F, 0x35, 0x52, 0x50, 0x0F, 0x2C, 0xB6, 0x79, 0x80])
+    pieces = {"0x10000": mcuboot_image()[:32], "0x6ffd0": b"\xff" * 48, "0x70000": mcuboot_image((1, 3, 0, 0))[:32], "0xcffd0": b"\xff" * 32 + magic}
+    for addr, data in pieces.items():
+        with open(t.path("flash-" + addr), "wb") as f:
+            f.write(data)
+    t.write("bin/esptool", '#!/bin/sh\necho "esptool $*" >>"%s"\nfor a; do case "$prev" in read_flash) addr=$a;; esac; prev=$a; done\nfor last; do :; done\ncp "%s/flash-$addr" "$last"\n' % (log, t.path("")), 0o755)
+    out = t.once("workdir:%s;command:Read the MCUboot slots from the board…;key:cmd+a;text:0x10000 0x70000 0x60000;key:Return;buildwait;wait:300;settle;frame;docdump:20" % p, p + "/main/main.c")
+    got = " / ".join(out)
+    t.check("what MCUboot does next", "At the next reset MCUboot swaps the secondary slot's image in, to test it" in got, True)
+    t.check("the slots", "| primary | 0x10000 | 1.2.3 | 1000 | none | erased | unset | unset |" in got and "| secondary | 0x70000 | 1.3.0 | 1000 | none | good magic | unset | unset |" in got, True)

@@ -8269,6 +8269,32 @@ blobs as their first bytes in hex with their size), and how many pages
 are active, full and empty. **Show an NVS image…** (`Space h e N`) does
 the same for a file: a dump, or one `nvs_partition_gen.py` made.
 
+### Signed images and MCUboot's slots
+
+**Sign the image (MCUboot)…** (`Space h V s`) runs MCUboot's `imgtool
+sign` on the board's image. Its command line is guessed from the project
+and shown in the box first, to change before Enter runs it: the `.pem` key
+in the project, the `.bin` beside the board's ELF, a 0x200-byte header,
+version 1.0.0 and a 0x60000-byte slot. Set these to your bootloader's
+layout; add `--confirm` for an image that needs no test boot, or `--pad`
+to fill the slot. The line is remembered for next time. When it's signed,
+the image is shown as **Show an MCUboot image…** (`Space h V i`) shows one:
+its version, sizes, flags (encrypted, non-bootable, RAM-loaded…) and its
+TLVs in a table. Its SHA-256 is checked against its bytes here, and with
+imgtool and a key in the project its signature is checked by `imgtool
+verify`, which is said at the bottom of the window. (`pip install imgtool`
+installs it; `imgtool keygen -k root-ec-p256.pem -t ecdsa-p256` makes a
+key.)
+
+**Read the MCUboot slots from the board…** (`Space h V r`) asks for the
+primary slot's address, the secondary's and their size (from your
+bootloader's flash map), and reads each slot's header and trailer: through
+the debugger while the board is stopped in a session, else OpenOCD, or
+esptool for an ESP32. The page says what is in each slot (its version, or
+erased), each trailer's magic, `image_ok` and `copy_done`, and what MCUboot
+does at the next reset: nothing, a test swap (reverted unless the new image
+confirms itself), a permanent one, or a revert of an unconfirmed test.
+
 ### A CAN bus
 
 **Watch the CAN bus…** (`Space h q w`) asks for the interface and records
