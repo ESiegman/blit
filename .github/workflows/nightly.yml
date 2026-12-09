@@ -27,12 +27,12 @@ on:
         type: boolean
         default: false
 
+# (packages: the Linux image, pulled from the GitHub Container Registry, where
+# tests.yml's jobs push it: .github/actions/linux-image.)
 permissions:
   actions: read
   contents: read
-
-env:
-  IMAGE_CACHE: type=gha,scope=blit-ci
+  packages: read
 
 jobs:
   sanitize-build:
@@ -41,14 +41,8 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/build-push-action@v6
-        with:
-          context: .github/ci
-          file: .github/ci/linux.Dockerfile
-          tags: blit-ci
-          load: true
-          cache-from: ${{ env.IMAGE_CACHE }}
+      - name: The image
+        uses: ./.github/actions/linux-image
       - uses: actions/cache@v4
         with:
           path: .ccache
@@ -78,14 +72,8 @@ jobs:
     name: sanitize (${{ matrix.part }} of 4)
     steps:
       - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/build-push-action@v6
-        with:
-          context: .github/ci
-          file: .github/ci/linux.Dockerfile
-          tags: blit-ci
-          load: true
-          cache-from: ${{ env.IMAGE_CACHE }}
+      - name: The image
+        uses: ./.github/actions/linux-image
       - uses: actions/download-artifact@v4
         with:
           name: build-asan
@@ -121,14 +109,8 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/build-push-action@v6
-        with:
-          context: .github/ci
-          file: .github/ci/linux.Dockerfile
-          tags: blit-ci
-          load: true
-          cache-from: ${{ env.IMAGE_CACHE }}
+      - name: The image
+        uses: ./.github/actions/linux-image
       - uses: actions/cache@v4
         with:
           path: .ccache
@@ -158,14 +140,8 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/build-push-action@v6
-        with:
-          context: .github/ci
-          file: .github/ci/linux.Dockerfile
-          tags: blit-ci
-          load: true
-          cache-from: ${{ env.IMAGE_CACHE }}
+      - name: The image
+        uses: ./.github/actions/linux-image
       # (The corpus the nights before grew: each night starts where the last ended.)
       - uses: actions/cache@v4
         with:
@@ -208,16 +184,9 @@ jobs:
           echo "before=$before" >> "$GITHUB_OUTPUT"
           echo "measuring $GITHUB_SHA against $before"
           [ "$before" != "$GITHUB_SHA" ] || echo "same=1" >> "$GITHUB_OUTPUT"
-      - uses: docker/setup-buildx-action@v3
+      - name: The image
         if: ${{ !steps.last.outputs.same }}
-      - uses: docker/build-push-action@v6
-        if: ${{ !steps.last.outputs.same }}
-        with:
-          context: .github/ci
-          file: .github/ci/linux.Dockerfile
-          tags: blit-ci
-          load: true
-          cache-from: ${{ env.IMAGE_CACHE }}
+        uses: ./.github/actions/linux-image
       - name: bench/compare, the ci scenarios
         if: ${{ !steps.last.outputs.same }}
         run: >
@@ -234,14 +203,8 @@ jobs:
     timeout-minutes: 300
     steps:
       - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/build-push-action@v6
-        with:
-          context: .github/ci
-          file: .github/ci/linux.Dockerfile
-          tags: blit-ci
-          load: true
-          cache-from: ${{ env.IMAGE_CACHE }}
+      - name: The image
+        uses: ./.github/actions/linux-image
       - name: Build (gcov)
         run: >
           docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src" -w /src -e BLIT_CI_BUILD=build-cov blit-ci

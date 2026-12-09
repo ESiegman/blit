@@ -12,6 +12,11 @@ concurrency:
   group: tests-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# (packages: the Linux image, kept in the GitHub Container Registry.)
+permissions:
+  contents: read
+  packages: write
+
 env:
   HOMEBREW_NO_AUTO_UPDATE: '1'
   HOMEBREW_NO_INSTALL_CLEANUP: '1'
@@ -224,17 +229,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: docker/setup-buildx-action@v3
-
+      # (Pulled, or built and pushed when this Dockerfile is new:
+      # .github/actions/linux-image. The test parts after pull what this pushed.)
       - name: The image
-        uses: docker/build-push-action@v6
+        uses: ./.github/actions/linux-image
         with:
-          context: .github/ci
-          file: .github/ci/linux.Dockerfile
-          tags: blit-ci
-          load: true
-          cache-from: type=gha,scope=blit-ci
-          cache-to: type=gha,mode=max,scope=blit-ci
+          push: 'true'
 
       - uses: actions/cache@v4
         with:
@@ -267,16 +267,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: docker/setup-buildx-action@v3
-
       - name: The image
-        uses: docker/build-push-action@v6
-        with:
-          context: .github/ci
-          file: .github/ci/linux.Dockerfile
-          tags: blit-ci
-          load: true
-          cache-from: type=gha,scope=blit-ci
+        uses: ./.github/actions/linux-image
 
       - uses: actions/download-artifact@v4
         with:

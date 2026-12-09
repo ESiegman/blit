@@ -1,0 +1,104 @@
+name: The Linux image
+description: >
+  The image .github/ci/linux.Dockerfile makes, tagged blit-ci for docker run:
+  pulled from the GitHub Container Registry, built only when no run has built
+  this Dockerfile before.
+
+# The image is tagged in the registry with a hash of the Dockerfile, so it is
+# built once for each version of it (a tool added, a commit of sv-bugpoint
+# moved) and every run after pulls it: a pull request that changes the
+# Dockerfile builds it, and main, once it is merged, pulls what the pull
+# request built. Before, each job took its layers from the Actions cache
+# (about 2 minutes, every job of every run) and built them all again when the
+# cache had let them go (12 minutes, every few days).
+#
+# To have it built again with nothing in the Dockerfile changed (newer
+# packages from Ubuntu), change the Dockerfile: a comment is enough.
+#
+# Where the token cannot write packages (a pull request from a fork) nothing is
+# pushed, and the image is built here, from the layers the registry keeps.
+
+inputs:
+  push:
+    description: Push the image when it was built here ('true' only in the job that builds it first)
+    default: 'false'
+  token:
+    description: A token that can read (and, to push, write) the repository's packages
+    default: ${{ github.token }}
+
+outputs:
+  image:
+    description: The image in the registry
+    value: ${{ steps.ref.outputs.image }}
+  pulled:
+    description: "'true' if it was pulled, not built"
+    value: ${{ steps.pull.outputs.pulled }}
+
+runs:
+  using: composite
+  steps:
+    - name: Which image
+      id: ref
+      shell: bash
+      run: |
+        owner=$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')
+        tag=$(sha256sum .github/ci/linux.Dockerfile | cut -c1-20)
+        echo "repo=ghcr.io/$owner/blit-ci" >> "$GITHUB_OUTPUT"
+        echo "image=ghcr.io/$owner/blit-ci:$tag" >> "$GITHUB_OUTPUT"
+        echo "image: ghcr.io/$owner/blit-ci:$tag"
+
+    - name: Sign in to the registry
+      id: login
+      shell: bash
+      env:
+        TOKEN: ${{ inputs.token }}
+      run: |
+        if printf '%s' "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin >/dev/null; then
+          echo "ok=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "::warning title=Linux image::could not sign in to ghcr.io: the image is built here"
+        fi
+
+    - name: Pull
+      id: pull
+      shell: bash
+      env:
+        IMAGE: ${{ steps.ref.outputs.image }}
+      run: |
+        if docker pull -q "$IMAGE"; then
+          docker tag "$IMAGE" blit-ci
+          echo "pulled=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "not in the registry yet: building it"
+          echo "pulled=false" >> "$GITHUB_OUTPUT"
+        fi
+
+    # (Built from the layers the last build left in the registry, so a tool
+    # added at the end builds only that tool; and, until the registry has
+    # some, from the Actions cache the workflows used before.)
+    - if: steps.pull.outputs.pulled != 'true'
+      uses: docker/setup-buildx-action@v3
+
+    - if: steps.pull.outputs.pulled != 'true'
+      uses: docker/build-push-action@v6
+      with:
+        context: .github/ci
+        file: .github/ci/linux.Dockerfile
+        tags: |
+          blit-ci
+          ${{ steps.ref.outputs.image }}
+        labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+        load: true
+        cache-from: |
+          type=registry,ref=${{ steps.ref.outputs.repo }}:buildcache
+          type=gha,scope=blit-ci
+        cache-to: ${{ (inputs.push == 'true' && steps.login.outputs.ok == 'true') && format('type=registry,ref={0}:buildcache,mode=max,ignore-error=true', steps.ref.outputs.repo) || '' }}
+
+    - name: Push
+      if: steps.pull.outputs.pulled != 'true' && inputs.push == 'true' && steps.login.outputs.ok == 'true'
+      shell: bash
+      env:
+        IMAGE: ${{ steps.ref.outputs.image }}
+      run: |
+        docker push -q "$IMAGE" \
+          || echo "::warning title=Linux image::could not push $IMAGE: the next run builds it again"
