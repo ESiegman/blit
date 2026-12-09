@@ -328,7 +328,8 @@ std::string tilde(const std::string& path) {
 std::string in_full(std::string_view typed, const std::string& base) {
     // ("ssh://" or "docker://" typed after the folder the box starts in begins again there.)
     if (const size_t at = typed.rfind("ssh://"); at != std::string_view::npos) typed.remove_prefix(at);
-    if (const size_t at = typed.rfind("docker://"); at != std::string_view::npos) typed.remove_prefix(at);
+    for (const char* scheme : {"docker://", "podman://", "k8s://"})
+        if (const size_t at = typed.rfind(scheme); at != std::string_view::npos) typed.remove_prefix(at);
     std::string host, there;
     auto home_there = [&](std::string_view rest) {  // rest: what follows "~"
         for (const std::shared_ptr<Remote>& r : Remote::all())
@@ -2396,7 +2397,7 @@ void App::find_query() {
             std::vector<std::pair<std::string, std::string>> folders;  // (host, path there), the latest first
             for (const std::string& r : recent_remote_folders()) {
                 std::string host, there;
-                if (!split_remote(r, &host, &there) || host.starts_with("docker:")) continue;
+                if (!split_remote(r, &host, &there) || container_host(host)) continue;
                 if (std::ranges::find(hosts, host) == hosts.end()) hosts.push_back(host);
                 folders.emplace_back(host, there);
             }

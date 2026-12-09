@@ -810,7 +810,7 @@ std::vector<BuildTask> read_run_configs(const std::string& root, std::string* pr
             *problem = std::string(kRunConfigs) + ": a configuration needs a \"name\" and a \"program\" (or \"matlab\", or a Python \"module\")";
             continue;
         }
-        t.program = program.starts_with("ssh://") || program.starts_with("docker://") || program.starts_with("-m ") ? program
+        t.program = program.starts_with("ssh://") || program.starts_with("docker://") || program.starts_with("podman://") || program.starts_with("k8s://") || program.starts_with("-m ") ? program
                     : !statement.empty() && program == "matlab"                                                   ? program  // (the PATH's, here or there)
                     : program[0] != '/'                                                ? root + "/" + program
                     : remote                                                           ? prefix + program  // (a whole path in a project there is a path there)

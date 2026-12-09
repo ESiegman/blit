@@ -299,3 +299,26 @@ def test_a_folder_on_another_machine(t):
                 os.kill(int(p), signal.SIGKILL)
             except ProcessLookupError:
                 pass
+
+
+def test_a_file_in_a_podman_container_and_a_pod(t):
+    # podman://NAME/path, through podman exec (Podman's CLI is docker's: the
+    # same stand-in), and k8s://NAMESPACE+POD+CONTAINER/path, through kubectl
+    # exec -i -n NAMESPACE POD -c CONTAINER: blit's agent copied in and run
+    # in each, as through docker exec.
+    w = setup(t)
+    fresh(t, w, JSON % w)
+    t.env["BLIT_PODMAN"] = t.env.pop("BLIT_DOCKER")
+    t.env["BLIT_KUBECTL"] = os.path.join(t.here, "fake-kubectl.sh")
+    t.write("state/box", "true\n")
+    got = [l.replace(t.dir, "@") for l in t.once("remotewait;frame;statusdump;docdump:0", "podman://box%s/notes.txt" % w, size="1200x700")]
+    has(t, "podman://box/path: opened there", got, r"^podman:box .*/work/notes\.txt ")
+    has(t, "its text", got, r"^> \|hi$")
+    with open(t.path("log")) as f:
+        has(t, "through podman exec", f.read().splitlines(), r"^exec -i box /bin/sh -c ")
+    t.write("state/dev.api-7d9f", "true\n")
+    got = [l.replace(t.dir, "@") for l in t.once("remotewait;frame;statusdump;docdump:0", "k8s://dev+api-7d9f+app%s/notes.txt" % w, size="1200x700")]
+    has(t, "k8s://ns+pod+container/path: opened there", got, r"^k8s:dev\+api-7d9f\+app .*/work/notes\.txt ")
+    has(t, "its text, from the pod", got, r"^> \|hi$")
+    with open(t.path("log")) as f:
+        has(t, "through kubectl exec, its namespace and container", f.read().splitlines(), r"^kubectl exec -i -n dev api-7d9f -c app -- /bin/sh -c ")

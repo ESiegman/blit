@@ -1,0 +1,58 @@
+== stats
+{
+    "tests_by_mangled_function_name": {
+        "calc.ops.x_clamp": [
+            "tests/test_ops.py::test_clamp"
+        ],
+        "calc.ops.x_scale": [
+            "tests/test_ops.py::test_scale"
+        ]
+    },
+    "duration_by_test": {
+        "tests/test_ops.py::test_clamp": 0.0003927159996237606,
+        "tests/test_ops.py::test_scale": 7.354400077019818e-05
+    },
+    "stats_time": 0.510327565,
+    "function_hashes": {
+        "calc.ops.x_clamp": "2a80961dc336",
+        "calc.ops.x_scale": "2f2c9eca0a8e"
+    },
+    "function_dependencies": {},
+    "config_fingerprint": {
+        "test_execution": "2e38e77b22c3",
+        "test_selection": "2e38e77b22c3",
+        "timeout": "d3052321fdc3",
+        "type_check": "2e38e77b22c3",
+        "mutant_generation": "2e38e77b22c3"
+    },
+    "watched_file_hashes": {
+        "pyproject.toml": "8224502426e9"
+    },
+    "git_commit": null,
+    "test_file_hashes": {
+        "tests/test_ops.py": "114df37949b1"
+    }
+}
+== show
+# calc.ops.x_clamp__mutmut_1: survived
+--- src/calc/ops.py
++++ src/calc/ops.py
+@@ -1,5 +1,5 @@
+ def clamp(x, lo, hi):
+-    if x < lo:
++    if x <= lo:
+         return lo
+     if x > hi:
+         return hi
+== show
+# calc.ops.x_clamp__mutmut_2: survived
+--- src/calc/ops.py
++++ src/calc/ops.py
+@@ -1,6 +1,6 @@
+ def clamp(x, lo, hi):
+     if x < lo:
+         return lo
+-    if x > hi:
++    if x >= hi:
+         return hi
+     return x

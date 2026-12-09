@@ -436,6 +436,10 @@ void App::commands_create() {
     own("Build with profile-guided optimization (PGO, BOLT)", {}, [this] { build_when_ready([this] { pgo_run(); }); });  // (the folder's run configurations read first)
     own("Go to the imported module", {}, [this] { cxx_module_go(); });
     own("Run the SPICE netlist (ngspice)", {}, [this] { spice_run(); });
+    own("Show the schematic (KiCad)", {}, [this] { kicad_show(); });
+    own("Run mutation testing (mutmut, mull)", {}, [this] { mutation_run(); });
+    own("Show a mutation report (Stryker, mull)", {}, [this] { mutation_report_open(); });
+    own("Check the schematic against the CubeMX pins (KiCad)", {}, [this] { kicad_check(); });
     own("Make a simulation configuration from a core\xE2\x80\xA6", {}, [this] { hdl_core_sim(); });
     own("Fetch the HDL dependencies (bender, fusesoc)", {}, [this] { hdl_deps_fetch(); });
     own("Run a regression\xE2\x80\xA6", {}, [this] { sv_regress_pick(); });
@@ -1027,6 +1031,7 @@ void App::commands_create() {
     own("Profile with Coz: which lines would speed the program up (causal profiling)\xE2\x80\xA6", {}, [this] { coz_profile(); });
     own("Open a Coz profile\xE2\x80\xA6", {}, [this] { coz_open_pick(); });
     own("Count the Profile tab's program's events (perf stat)", {}, [this] { prof_stat(); });
+    own("Measure the Profile tab's program's energy (RAPL)", {}, [this] { prof_energy(); });
     own("Show where the Profile tab's program's pipeline slots go (top-down)", {}, [this] { prof_topdown(); });
     own("Show the profile's OpenMP regions", {}, [this] { prof_openmp(); });
     own("Show the CPU topology", {}, [this] { cpu_topology(); });

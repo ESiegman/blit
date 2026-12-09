@@ -31,6 +31,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # cocotb, for the Tests tab's cocotb runner (tests/drive/testing.py's
 # test_cocotb runs a real testbench under Icarus, and debugs it).
 RUN pip install --break-system-packages --no-cache-dir cocotb
+# mutmut, for mutation testing (tests/drive/testing.py runs it for real; its
+# click newer than Debian's, so beside it rather than over it).
+RUN pip install --break-system-packages --no-cache-dir --ignore-installed mutmut
 COPY --from=gcc /usr/local/ /usr/local/
 # (Its libstdc++ found by the programs the tests build that do not link it
 # in: /usr/local/lib64 is not where Ubuntu's loader looks.)

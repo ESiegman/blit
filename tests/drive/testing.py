@@ -800,3 +800,42 @@ def test_the_tests_a_change_touches(t):
     got = out(t, "workdir:%s;frame;testdump;command:Run the tests the change touches;wait:300;testdump" % P, f)
     t.check("core.py changed: test_api.py's test, not test_other.py's", last(got, unsaid), "tests/test_api.py: +test_four | tests/test_other.py: .test_one")
     t.check("and said so", [l for l in got if "the change touches" in l][-1:], ["blit: Running the 1 test the change touches (2 files changed)"])
+
+
+MUT_OPS = "def clamp(x, lo, hi):\n    if x < lo:\n        return lo\n    if x > hi:\n        return hi\n    return x\n\n\ndef scale(x, k=2):\n    return x * k\n"
+MUT_TEST = "from calc.ops import clamp, scale\n\n\ndef test_clamp():\n    assert clamp(5, 0, 10) == 5\n    assert clamp(-1, 0, 10) == 0\n\n\ndef test_scale():\n    assert scale(3) == 6\n"
+
+
+def test_mutation_testing_with_mutmut(t):
+    # "Run mutation testing (mutmut, mull)": real mutmut on a project whose
+    # tests never try clamp's edges: its two boundary changes (< to <=,
+    # > to >=) live, scale's two die. The survivors are problems on their
+    # lines, with the change; the page scores the tests.
+    t.init(INIT)
+    t.tool("mutmut")
+    t.write("mt/src/calc/__init__.py", "")
+    t.write("mt/src/calc/ops.py", MUT_OPS)
+    t.write("mt/tests/test_ops.py", MUT_TEST)
+    t.write("mt/pyproject.toml", '[project]\nname = "calc"\nversion = "0.1"\n\n[tool.mutmut]\nsource_paths = ["src/"]\npythonpath = ["src"]\n\n[tool.pytest.ini_options]\npythonpath = ["src"]\n')
+    P = t.path("mt")
+    got = out(t, "workdir:%s;frame;command:Run mutation testing (mutmut, mull);buildwait;settle:120000;frame;docdump:30;problemsdump" % P, P + "/src/calc/ops.py")
+    text = "\n".join(got)
+    t.check("the page", "# Mutation testing: mt (mutmut)" in text and "4 changes made; the tests caught 50.0%" in text, True)
+    t.check("a survivor, its change and the test that ran it", "| [src/calc/ops.py:2](src/calc/ops.py#L2) | `if x <= lo:` |" in text and "tests/test_ops.py::test_clamp" in text, True)
+    t.check("as problems on their lines", "W 2:8 no test noticed this change: if x <= lo:" in text and "W 4:8 no test noticed this change: if x >= hi:" in text, True)
+
+
+def test_a_mutation_report(t):
+    # "Show a mutation report (Stryker, mull)": a mutation-testing-elements
+    # report (StrykerJS's own, on the same code in JavaScript; mull writes
+    # the same schema) found where Stryker puts it, its survivors problems.
+    t.init(INIT)
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "mutation", "stryker.json")) as f:
+        report = f.read()
+    P = t.path("sj")
+    t.write("sj/src/ops.js", "function clamp(x, lo, hi) {\n  if (x < lo) return lo;\n  if (x > hi) return hi;\n  return x;\n}\n")
+    t.write("sj/reports/mutation/mutation.json", report.replace('"projectRoot": "/p"', '"projectRoot": "%s"' % P))
+    got = "\n".join(out(t, "workdir:%s;frame;command:Show a mutation report (Stryker, mull);settle;frame;docdump:20;problemsdump" % P, P + "/src/ops.js"))
+    t.check("the page", "# Mutation testing: mutation.json (StrykerJS)" in got or "# Mutation testing: mutation.json (" in got, True)
+    t.check("its score", "12 changes made; the tests caught 75.0%" in got, True)
+    t.check("a survivor on its line", "W 2:7 no test noticed this change: x <= lo (EqualityOperator)" in got, True)

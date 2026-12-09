@@ -3245,6 +3245,8 @@ std::vector<std::string> App::busy_now() const {
     add(minimap_due_ns_ != 0, "minimap");  // (its tiles made again once typing or the colours pause)
     add(cpp_busy(), "c and c++ tools");
     add(hdl_net_busy(), "the design's nets");
+    add(kicad_busy_ > 0, "kicad");
+    add(mutation_busy_ > 0, "mutation results");
     return out;
 }
 

@@ -399,6 +399,8 @@ std::vector<Leaf> leader_tree() {
     cmd("rT", "test at cursor", "Run the test at the cursor");
     cmd("rf", "failed tests again", "Run the failed tests again");
     cmd("rg", "tests the change touches", "Run the tests the change touches");
+    cmd("rm", "mutation testing", "Run mutation testing (mutmut, mull)");
+    cmd("rM", "mutation report", "Show a mutation report (Stryker, mull)");
     cmd("ru", "test until it fails", "Run the test until it fails");
     cmd("rF", "test failure diff", "Show the test's failure");
     cmd("rv", "tests + coverage", "Run the tests with coverage");
@@ -658,6 +660,8 @@ std::vector<Leaf> leader_tree() {
     cmd("hhu", "USB descriptors\xE2\x80\xA6", "Show a USB device's descriptors\xE2\x80\xA6");
     cmd("hhc", "connect (SCPI)\xE2\x80\xA6", "Connect to an instrument (SCPI)\xE2\x80\xA6");
     cmd("hhs", "send the lines", "Send the lines to the instrument");
+    cmd("hhk", "KiCad schematic", "Show the schematic (KiCad)");
+    cmd("hhK", "schematic vs CubeMX pins", "Check the schematic against the CubeMX pins (KiCad)");
     group("hH", "filesystem image");
     cmd("hHb", "build\xE2\x80\xA6", "Build the filesystem image\xE2\x80\xA6");
     cmd("hHf", "flash", "Flash the filesystem image");
@@ -895,6 +899,7 @@ std::vector<Leaf> leader_tree() {
     cmd("pC", "causal (Coz)\xE2\x80\xA6", "Profile with Coz: which lines would speed the program up (causal profiling)\xE2\x80\xA6");
     cmd("pQ", "open Coz profile\xE2\x80\xA6", "Open a Coz profile\xE2\x80\xA6");
     cmd("ps", "perf stat", "Count the Profile tab's program's events (perf stat)");
+    cmd("pe", "energy (RAPL)", "Measure the Profile tab's program's energy (RAPL)");
     cmd("pT", "top-down", "Show where the Profile tab's program's pipeline slots go (top-down)");
     cmd("pO", "OpenMP", "Show the profile's OpenMP regions");
     cmd("pU", "CPU topology", "Show the CPU topology");

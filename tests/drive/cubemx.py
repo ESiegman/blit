@@ -284,3 +284,39 @@ def test_dma_buffers_and_clocks(t):
              "    \u2514 AHB (HCLK) \u2192 72 MHz", "      \u2514 APB2 \u2192 72 MHz", "      \u2514 APB1 /2 \u2192 36 MHz  (APB1CLKDivider)",
              "RCC's registers are read at each stop of an STM32H7 board's session"])
     t.check("the GPIO pins: a stopped board wanted", last(t, p, "command:Show the GPIO pins;frame;embdump:gpio"), "emb: GPIO|No board is stopped: the pins are read at each stop (F5 starts a session)")
+
+
+def kicad_project(t):
+    t.init(INIT)
+    os.makedirs(t.path("kb"), exist_ok=True)
+    for f in ("board.kicad_pro", "board.kicad_sch", "sensor.kicad_sch", "board.ioc"):
+        shutil.copy(os.path.join(t.here, "kicad", f), t.path("kb/" + f))
+    return t.path("kb")
+
+
+def test_kicad_schematic_against_the_ioc(t):
+    # "Check the schematic against the CubeMX pins (KiCad)": tests/kicad's
+    # KiCad 9 project (two sheets, an STM32F103C8) read (by kicad-cli where
+    # it is installed, else from its files: the same nets), its MCU found,
+    # and each pin the .ioc assigns or the schematic wires compared: the
+    # ones that disagree on the page and as problems on the .ioc's lines.
+    p = kicad_project(t)
+    got = run(t, p, "command:Check the schematic against the CubeMX pins (KiCad);settle;frame;docdump:40;problemsdump")
+    text = "\n".join(got)
+    t.check("the page", "# board.kicad_sch against board.ioc" in text and "The MCU is U1 (STM32F103C8Tx)" in text, True)
+    t.check("SWD agrees", "| PA13 | 34 | SYS_JTMS-SWDIO | — | J2 pin 1 | ✓ |" in text, True)
+    t.check("an assigned pin wired to nothing", "the .ioc makes it GPIO_Input, the schematic connects it to nothing" in text, True)
+    t.check("a wired pin free in the .ioc", "PB6: wired to J3 pin 1 (net SCL), free in the .ioc" in text, True)
+    t.check("as problems on the .ioc's line for each pin", "file board.ioc" in text and "W 42 PB0: the .ioc makes it GPIO_Input" in text and "W 11 PB6: wired to J3 pin 1" in text, True)
+
+
+def test_kicad_schematic_shown(t):
+    # "Show the schematic (KiCad)": its parts and nets on a page, and, with
+    # kicad-cli, the root sheet drawn as SVG in an image tab.
+    p = kicad_project(t)
+    got = "\n".join(run(t, p, "command:Show the schematic (KiCad);settle;frame;docdump:30;imagedump"))
+    t.check("the parts and nets", "7 parts, 12 nets" in got and "| U1 | STM32F103C8Tx | MCU_ST_STM32F1:STM32F103C8Tx |" in got, True)
+    if shutil.which("kicad-cli"):
+        t.check("drawn, as a picture beside it", "board.svg: ready SVG" in got, True)
+    else:
+        t.check("said: not drawn", "kicad-cli, which draws it, was not found" in got, True)

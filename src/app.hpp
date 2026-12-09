@@ -55,6 +55,8 @@ struct RemoteAsk;  // remote.hpp
 struct HistoryEntry;  // history.hpp
 struct FileList;
 struct HdlIndex;
+struct KicadDesign;
+struct MutationReport;
 struct Netlist;  // netlist.hpp
 struct HdlModule;
 struct HdlPlace;
@@ -1445,6 +1447,7 @@ private:
     bool containers_busy() const;
     void containers_open();
     void containers_list(Doc& d);
+    void containers_watch(Doc& d);  // (its engine's events and stats, once the first list has said which)
     void containers_done();
     void containers_fill(Doc& d);
     void containers_act(Doc& d, std::vector<std::string> args, const std::string& said);
@@ -2220,6 +2223,7 @@ private:
     void prof_attach_pick();  // "Attach the profiler to a running program…"
     void prof_attach(i64 pid, const std::string& name);
     void prof_stat();  // "Count the Profile tab's program's events (perf stat)"
+    void prof_energy();  // "Measure the Profile tab's program's energy (RAPL)"
     void prof_insns();  // "Show the profiled function's instructions by cost" (I)
     void build_times_pick();  // "Read the build's times…" (appcpp.cpp)
     void build_times_open(const std::string& dir);
@@ -2650,6 +2654,10 @@ private:
     void pyasync_show();  // a running Python program's asyncio tasks (apppyasync.cpp)
     void cython_annotate();  // cython -a on the file in front: its lines that call into Python (appcython.cpp)
     u64 cython_problems_ = 0;
+    u64 kicad_problems_ = 0;  // (appkicad.cpp)
+    u32 kicad_busy_ = 0;      // (kicad-cli running)
+    u64 mutation_problems_ = 0;  // (appmutation.cpp)
+    u32 mutation_busy_ = 0;
     void py_imports_show();  // the project's Python import graph, cycles and import-linter contracts (apppyimports.cpp)
     u64 py_imports_problems_ = 0;
     void regex_test();  // a regular expression tried with Python's re on the selection or the file (apppyimports.cpp)
@@ -3466,6 +3474,13 @@ private:
     void cxx_modules_show();     // the C++20 module graph (appcxxmodules.cpp)
     void cxx_module_go();        // the interface the import at the cursor names
     void pgo_run();              // PGO and BOLT for the run configuration's program (apppgo.cpp)  // (none: all of them; coverage: and what lines they ran)
+    void kicad_show();           // the KiCad schematic drawn (kicad-cli), its parts and nets (appkicad.cpp)
+    void kicad_check();          // its MCU's pins against the CubeMX project's
+    void kicad_root(std::function<void(const std::string&)> then);
+    void kicad_design(const std::string& sch, bool svg, std::function<void(const KicadDesign&, bool cli, const std::string& svg_dir)> then);
+    void mutation_run();          // mutmut or mull, the survivors as problems (appmutation.cpp)
+    void mutation_report_open();  // a mutation-testing-elements report's
+    void mutation_show_report(const MutationReport& r, const std::string& root, const std::string& name);
     void spice_run();            // the netlist in front run by ngspice: the wave tab, a page (appspice.cpp)
     void test_run_failed();
     void test_run_here();

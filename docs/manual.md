@@ -4657,6 +4657,18 @@ that machine's agent, over the connection blit has to it, runs `docker
 exec` there, so nothing is asked twice (a second ssh login, a second
 code); the remote log says *docker exec on box, by its agent*.
 
+Podman's containers are `podman://NAME/path` (and `podman://NAME@HOST/path`),
+reached through `podman exec` the same way (`$BLIT_PODMAN` names another
+program). A Kubernetes pod is `k8s://POD/path`, reached through `kubectl
+exec -i` with kubectl's current context and namespace. `k8s://NAMESPACE+POD/path`
+names its namespace, and `k8s://NAMESPACE+POD+CONTAINER/path` also names
+which of its containers (`kubectl exec -n NAMESPACE POD -c CONTAINER`).
+blit's agent is copied into the pod's `$HOME` as into a container's, so the
+container needs a shell and a writable home. kubectl exec has no user to
+give, so it runs as the container's own user. (Tested with stand-ins for
+podman and kubectl that answer as their command lines do; neither was run
+against a real Podman or cluster here.)
+
 "Open in the dev container" opens the working folder in the container its
 `.devcontainer/devcontainer.json` (or `.devcontainer.json`) describes. The
 first time, the container is made: its `image`, or one built from its
@@ -4998,6 +5010,21 @@ runs' appended); "Open a profile…" passes a `.coz` file to it.
 stat)" (Linux) runs the program under `perf stat` and opens its counters
 (cycles, instructions, branch and cache misses, each with its rate) as a
 table.
+
+**Energy.** "Measure the Profile tab's program's energy (RAPL)" (`\pe`,
+Linux) runs the program five times under `perf stat -a`. It reads every
+energy counter the CPU's power PMU has: `energy-pkg` (the whole package),
+`energy-cores`, `energy-ram`, `energy-gpu` and `energy-psys`. Then it
+counts them again while the machine sits idle for as long as one run
+took. RAPL measures the whole machine, so the idle reading is subtracted.
+The page shows, for each domain, the joules per run and their spread, the
+idle's share, the program's own share, and its mean power. When the same
+program was measured before, it also shows the change since then, so a
+change can be judged in joules as well as in time. Counting the whole
+machine needs `kernel.perf_event_paranoid` at 0 or lower, or root; when
+it isn't, the page says so. Virtual machines often expose the counters
+but read them as 0. (The script's parsing was tested with perf 7.0's own
+output; the counts themselves were not read on a real RAPL machine.)
 
 **Where the pipeline's slots go.** "Show where the Profile tab's
 program's pipeline slots go (top-down)" (`\pT`, Linux) runs the program
@@ -9232,6 +9259,33 @@ would be), then compares it with the project's files (`diff -ru`, ST's
 `Drivers` and `Middlewares` left out) in the Build tab: what the next
 "Generate code" would change, without changing anything.
 
+**KiCad schematics.** **Show the schematic (KiCad)** (`\hhk`) takes the
+project's root schematic: the `.kicad_sch` beside the folder's
+`.kicad_pro`, or the one in front (its project's root if it is a sheet).
+It lists the parts and nets on a page and, where KiCad's `kicad-cli` is
+installed (on the PATH, or in KiCad's Mac app), opens the root sheet drawn
+as SVG in an image tab. **Check the schematic against the CubeMX pins
+(KiCad)** (`\hhK`) finds the MCU (the part with the most port pins, `PA0`
+and on, preferring one whose value names the `.ioc`'s part) and compares
+each of its pins with the `.ioc`. A pin the `.ioc` assigns that the
+schematic connects to nothing, and a pin wired in the schematic that the
+`.ioc` leaves free, are warnings. So are SDA and SCL, or MOSI and MISO,
+crossed between net name and signal. A UART net named TX on an RX pin
+(often named from the other end), and a net whose name doesn't match the
+pin's label, are notes. They show on a page and as problems on the
+`.ioc`'s line for the pin. The nets come from `kicad-cli sch export
+netlist` when it is there. Without it, blit reads the schematic files
+itself:
+
+- symbols from the schematic's embedded library, rotated, then mirrored;
+- wires joined at their ends and at junctions (a wire end on another wire's middle needs a junction, as in KiCad);
+- labels local to their sheet, global labels everywhere;
+- power symbols named by their value;
+- hierarchical labels joined to their sheet's pins, with sheets followed.
+
+Buses are not followed. On the test project (KiCad 9, two sheets) the
+files read this way give the same nets as `kicad-cli`.
+
 ### Power traces (PPK2)
 
 **Record the board's current with a PPK2…** records a Nordic Power
@@ -9750,6 +9804,26 @@ asked for before the tests are found runs once they are; opening a file
 with tests in it looks for them. In a project on another machine they
 are found and run there, and the reports are written in blit's cache
 there and read back (on a thread) when the run ends.
+
+**Mutation testing.** "Run mutation testing (mutmut, mull)" (`\ r m`)
+changes the code on purpose, one small change at a time, runs the tests
+on each change, and shows which changes no test noticed. Coverage only
+says a line ran; a surviving change means the tests ran that line without
+checking what it does. In a Python project (one with a `pyproject.toml`,
+`setup.cfg` or `setup.py`), it runs `mutmut run`, found on the PATH or in
+`.venv`/`venv`, in a terminal. Configure mutmut as usual, under
+`[tool.mutmut]`. Elsewhere, it runs mull's `mull-runner` on the run
+configuration's program, which must be a test built with mull's compiler
+plugin (`clang -fpass-plugin=mull-ir-frontend-N`); mull writes an Elements
+report. Each surviving change becomes a warning on its line, showing what
+the line was changed to. A change no test reaches at all becomes a note.
+A page scores the tests (the share of changes they caught) and gives each
+survivor's change, the tests that ran its code, and per-file counts. "Show
+a mutation report (Stryker, mull)" (`\ r M`) opens any
+mutation-testing-elements JSON the same way: the one in front, or
+Stryker's `reports/mutation/mutation.json`. (Tested with mutmut 3.10 and
+a StrykerJS report; mull itself was not run here, only the schema it
+writes was read.)
 
 pytest's results come as each test ends, not only when the run does: blit
 gives pytest a small plugin of its own (`-p`, written to blit's cache, and
@@ -11379,7 +11453,10 @@ are made again only while the tab is on show.
 
 "Show the containers" opens docker's containers, compose projects and
 images on the machine of the file in front, through docker's command line
-(`$BLIT_DOCKER` names another program), never its socket. While the tab is
+(`$BLIT_DOCKER` names another program), never its socket. Where there is
+no docker but there is podman (`$BLIT_PODMAN`), Podman's containers and
+images are listed instead, read from its own JSON. The tab then says
+Podman, and every key asks podman. While the tab is
 open docker's events are followed and the list looked at again when one
 comes; while it is on show (and the window is), each running container's
 CPU and memory are asked every 2 seconds, and not otherwise.
@@ -11388,7 +11465,7 @@ CPU and memory are asked every 2 seconds, and not otherwise.
 |---|---|
 | Enter | a container's logs (`docker logs -f`) in a terminal tab; a compose project's; an image's history |
 | `x` | a shell in the container, in a terminal tab |
-| `o` | the container opened as a folder (`docker://NAME/`) |
+| `o` | the container opened as a folder (`docker://NAME/`, or `podman://NAME/`) |
 | `s`, `r` | start or stop it, restart it (a compose project too) |
 | `D` | remove the container or image, asked first |
 | `i` | `docker inspect` as a JSON tree |

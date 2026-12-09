@@ -1,0 +1,95 @@
+// KiCad (kicad.hpp): tests/kicad is a KiCad 9 project (made by
+// tests/kicad/make/gen.py from KiCad's own symbol libraries) with an
+// STM32F103C8 on two sheets; board.net is kicad-cli's netlist of it. The
+// schematic read here gives the same nets as kicad-cli; then the MCU's pins
+// against board.ioc.
+#include <cstdio>
+#include <fstream>
+#include <sstream>
+#include <string>
+
+#include "kicad.hpp"
+
+using namespace blit;
+
+static int failed = 0;
+
+static void check(const char* what, const std::string& got, const std::string& want) {
+    if (got == want) return;
+    std::printf("FAIL: %s\n    expected %s\n    got      %s\n", what, want.c_str(), got.c_str());
+    ++failed;
+}
+
+static std::string slurp(const std::string& p) {
+    std::ifstream f(p, std::ios::binary);
+    std::stringstream s;
+    s << f.rdbuf();
+    return s.str();
+}
+
+static std::string nets_text(const KicadDesign& d, bool names) {
+    std::string s;
+    for (const KicadNet& n : d.nets) {
+        if (kicad_unconnected(n)) continue;
+        std::string line = names || !(n.name.starts_with("Net-(")) ? n.name + ":" : "-:";
+        for (const KicadNode& k : n.nodes) line += " " + k.ref + "." + k.pin;
+        s += line + "\n";
+    }
+    return s;
+}
+
+int main(int argc, char** argv) {
+    const std::string dir = argc > 1 ? argv[1] : "tests/kicad";
+    check("an S-expression", sx_parse("(a (b \"c d\" 1.5) (b x))").get("b")->str(1) + "|" + sx_parse("(a (b \"c\\\"d\" 2))").get("b")->str(1) + "|" + std::to_string(sx_parse("(a (b) (b) (c))").all("b").size()),
+          "c d|c\"d|2");
+    check("port pins", kicad_port_pin("PA9") + " " + kicad_port_pin("PC14-OSC32_IN") + " " + kicad_port_pin("PA13/JTMS") + " [" + kicad_port_pin("PAD") + kicad_port_pin("VDD") + kicad_port_pin("PA9X") + "]", "PA9 PC14 PA13 []");
+
+    const KicadDesign net = kicad_netlist(slurp(dir + "/board.net"));
+    check("kicad-cli's parts", std::to_string(net.parts.size()) + " " + (net.parts.empty() ? "" : net.parts.front().ref + " " + net.parts.back().ref + " " + net.parts.back().lib), "7 D1 U1 MCU_ST_STM32F1:STM32F103C8Tx");
+    const KicadDesign sch = kicad_schematic(slurp(dir + "/board.kicad_sch"), [&](const std::string& f) { return slurp(dir + "/" + f); });
+    check("no notes", sch.notes.empty() ? "" : sch.notes[0], "");
+    check("the same parts", std::to_string(sch.parts.size()) + " " + (sch.parts.size() == 7 ? sch.parts[2].ref + "/" + sch.parts[2].sheet + " " + sch.parts[3].ref + "/" + sch.parts[3].sheet : ""), "7 J2// J3//sensor/");
+    // Every net as kicad-cli has it: its pins, and its name (the unnamed ones' too).
+    check("the same nets as kicad-cli", nets_text(sch, true), nets_text(net, true));
+    check("as many unconnected pins", std::to_string(sch.nets.size()), std::to_string(net.nets.size()));
+    check("the nets (a few)", nets_text(net, true).find("GND: D1.1 J1.3 J2.3 U1.8 U1.23 U1.35 U1.47\n") != std::string::npos && nets_text(net, true).find("/sensor/SDA: J3.2 U1.43\n") != std::string::npos ? "yes" : nets_text(net, true), "yes");
+
+    std::string why;
+    Ioc ioc;
+    ioc.read(slurp(dir + "/board.ioc"), &why);
+    const KicadIocCheck c = kicad_check_ioc(sch, ioc.pins(), ioc.part());
+    check("the MCU", c.mcu + " " + c.value, "U1 STM32F103C8Tx");
+    std::string got;
+    for (const KicadPinCheck& p : c.pins) got += p.pin + ":" + std::to_string(p.severity) + (p.note.empty() ? "" : " " + p.note) + "\n";
+    check("each pin's check", got,
+          "PA1:2 the .ioc makes it ADCx_IN1, the schematic connects it to nothing\n"
+          "PA5:0\n"
+          "PA9:3 net /UART_RX on USART1_TX: named from the other end, or crossed?\n"
+          "PA10:3 net /UART_TX on USART1_RX: named from the other end, or crossed?\n"
+          "PA13:0\n"
+          "PA14:0\n"
+          "PB0:2 the .ioc makes it GPIO_Input, the schematic connects it to nothing\n"
+          "PB6:2 wired to J3 pin 1 (net SCL), free in the .ioc\n"
+          "PB7:0\n"
+          "PC13:0\n"
+          "PD0:2 the .ioc makes it RCC_OSC_IN, the schematic connects it to nothing\n");
+    const std::string md = kicad_check_markdown(c, "board.kicad_sch", "board.ioc");
+    check("the page", md.find("| PA9 | 30 | USART1_TX | /UART_RX | J1 pin 1 | net /UART_RX on USART1_TX") != std::string::npos && md.find("4 disagree, 2 to look at") != std::string::npos ? "yes" : md, "yes");
+    std::vector<IocPin> crossed = ioc.pins();
+    for (IocPin& p : crossed)
+        if (p.name == "PB7") p.signal = "I2C1_SCL";
+    KicadDesign d2 = sch;
+    for (KicadNet& n : d2.nets)
+        if (n.name == "/sensor/SDA") n.name = "/sensor/SDA_TEMP";
+    std::string sda;
+    for (const KicadPinCheck& p : kicad_check_ioc(d2, crossed, ioc.part()).pins)
+        if (p.pin == "PB7") sda = p.note;
+    check("SDA and SCL crossed", sda, "net /sensor/SDA_TEMP on I2C1_SCL: SCL and SDA crossed?");
+    const std::string page = kicad_design_markdown(sch, "board.kicad_sch");
+    check("the parts and nets page", page.find("7 parts, 12 nets") != std::string::npos && page.find("| SCL | J3.1 (Pin_1), U1.42 (PB6) |") != std::string::npos ? "yes" : page.substr(0, 300), "yes");
+    check("no MCU", kicad_check_ioc(KicadDesign{}, {}, "").why.empty() ? "no" : "yes", "yes");
+
+    if (failed) std::printf("%d failed\n", failed);
+    else std::printf("kicad: all passed\n");
+    return failed ? 1 : 0;
+}
