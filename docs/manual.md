@@ -8221,6 +8221,32 @@ blobs as their first bytes in hex with their size), and how many pages
 are active, full and empty. **Show an NVS image…** (`Space h e N`) does
 the same for a file: a dump, or one `nvs_partition_gen.py` made.
 
+### A CAN bus
+
+**Watch the CAN bus…** (`Space h q w`) asks for the interface and records
+what goes by on it: a SocketCAN one (`can0`, `vcan0`) through can-utils'
+`candump -L`, or an adapter python-can drives, typed as
+`INTERFACE:CHANNEL` (`slcan:/dev/tty.usbmodem1`, `pcan:PCAN_USBBUS1`,
+`gs_usb:0`; on a Mac, where there is no SocketCAN, this is the way).
+**Open a CAN log…** (`Space h q o`) reads a log instead: `candump -L`'s
+lines, candump's own layout, python-can's logger's, or a Vector ASC log.
+
+Either way the frames go through the project's DBC (the `.dbc` there is,
+or the one picked when there are several; with none they are shown raw)
+into the **CAN bus** tab: a row for each id, with its message's name, how
+many frames came, their period and the last one's bytes, and under it its
+signals decoded (Intel and Motorola byte orders, signed ones, factor,
+offset and unit, multiplexed signals by their multiplexer's value, and
+value tables' names: `Gear = Drive`). The same frames go into a VCD in a
+wave tab beside it, each message's signals a trace (with the bus's id,
+length and data), so a signal can be measured and compared there as any
+other. While watching, the tab and the wave read on as frames come.
+
+In the tab, `s` (or **Send a CAN frame…**, `Space h q s`) sends one, typed
+as cansend takes it (`123#DEADBEEF`, `18FEF100#01`, `123#R`; put the
+interface first for another bus), with `cansend` or python-can; `x` (or
+**Stop watching the CAN bus**) stops watching.
+
 ### DMA buffers, caches and the MPU (STM32H7)
 
 **Check the DMA buffers, caches and MPU (STM32H7)** (`\hC`) finds the

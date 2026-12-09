@@ -2416,6 +2416,10 @@ void App::handle_event(const SDL_Event& e) {
                 kconfig_done();
                 break;
             }
+            if (e.user.code == static_cast<Sint32>(Wake::kCan)) {  // a CAN bus watched wrote more, or the watch ended
+                can_done();
+                break;
+            }
             if (e.user.code == static_cast<Sint32>(Wake::kPower)) {  // the PPK2's helper wrote more, said something, or ended
                 ppk2_done();
                 break;
@@ -2670,6 +2674,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (plots_key(k)) return;  // the Plots tab: [ and ], x, y (appplots.cpp)
         if (pins_key(k)) return;   // the Pins tab: Enter, a, h j k l over the balls (apppins.cpp)
         if (folder_compare_key(k)) return;  // a folder compare's: Enter, r (appcompare.cpp)
+        if (can_key(k)) return;    // the CAN bus tab: s sends a frame, x stops watching (appcan.cpp)
         if (gitlab_key(k)) return;  // a GitLab pipeline's: Enter, r, x (appgitlab.cpp)
         if (ila_key(k)) return;    // the ILA tab: a probe's trigger, r, t, p, R (appila.cpp)
         if (timing_key(k)) return; // the Timing tab: Enter, gd, g w, g s (apptiming.cpp)
@@ -3218,6 +3223,7 @@ std::vector<std::string> App::busy_now() const {
     add(size_busy(), "sizes");
     add(fwimage_busy(), "images");
     add(ppk2_busy(), "ppk2");
+    add(can_busy(), "can bus");
     add(debug_board_ending(), "board debugger");
     add(vim_shell_busy(), "shell");
     add(workbench_busy(), "workbench");

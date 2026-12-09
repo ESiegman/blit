@@ -606,6 +606,11 @@ std::vector<Leaf> leader_tree() {
     cmd("hep", "partition table", "Show the partition table (ESP-IDF)");
     cmd("hen", "NVS from the board", "Read the NVS from the board (ESP-IDF)");
     cmd("heN", "NVS image\xE2\x80\xA6", "Show an NVS image\xE2\x80\xA6");
+    group("hq", "can bus");
+    cmd("hqw", "watch the bus\xE2\x80\xA6", "Watch the CAN bus\xE2\x80\xA6");
+    cmd("hqo", "open a log\xE2\x80\xA6", "Open a CAN log\xE2\x80\xA6");
+    cmd("hqs", "send a frame\xE2\x80\xA6", "Send a CAN frame\xE2\x80\xA6");
+    cmd("hqx", "stop watching", "Stop watching the CAN bus");
     group("hv", "fpga / vivado");
     cmd("hvp", "program (SRAM)", "Program the FPGA (SRAM)");
     cmd("hvP", "program flash", "Program the FPGA's flash");

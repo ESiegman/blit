@@ -1,6 +1,7 @@
 """Board and bench tools beside the firmware (ESP32, STM32 and RP): an
 ESP32's partition table and NVS (src/appesp.cpp), through a stand-in for
-esptool that writes an NVS image built here in nvs_flash's layout.
+esptool that writes an NVS image built here in nvs_flash's layout; a CAN
+bus through a DBC (src/appcan.cpp), stand-ins for candump and cansend.
 """
 
 import os
@@ -65,3 +66,44 @@ def test_partitions_and_nvs(t):
     with open(t.path("log")) as f:
         log = f.read()
     t.check("esptool told to read the nvs partition", re.sub(r" /\S*/nvs/nvs.bin", " CACHE/nvs.bin", log.strip()), "esptool --chip esp32s3 read_flash 0x9000 0x6000 CACHE/nvs.bin")
+
+
+DBC = """VERSION ""
+
+BU_: ECU DASH
+
+BO_ 291 Engine: 8 ECU
+ SG_ Speed : 0|16@1+ (0.25,0) [0|16383.75] "rpm" DASH
+ SG_ Coolant : 16|8@1- (1,-40) [-168|87] "degC" DASH
+ SG_ Gear : 48|4@1+ (1,0) [0|15] "" DASH
+
+VAL_ 291 Gear 0 "Park" 3 "Drive" ;
+"""
+
+
+
+def test_can_bus(t):
+    # A log candump -L wrote, read through the project's DBC: a row for each
+    # id, its signals decoded, a wave of them; then the bus watched (a
+    # stand-in for candump writing those frames), and a frame sent with
+    # cansend (a stand-in) from the tab.
+    setup(t)
+    p = t.path("proj")
+    t.write("proj/car.dbc", DBC)
+    t.write("proj/drive.log", "(100.000000) can0 123#7017F60000000300\n(100.010000) can0 123#A00FF60000000000\n(100.015000) can0 7FF#01\nnot a frame\n")
+    t.write("proj/main.c", "int main(void) { return 0; }\n")
+    log = t.path("log")
+    t.write("bin/candump", '#!/bin/sh\necho "candump $*" >>"%s"\ncat "%s"\n' % (log, t.path("proj/drive.log")), 0o755)
+    t.write("bin/cansend", '#!/bin/sh\necho "cansend $*" >>"%s"\n' % log, 0o755)
+    out = t.once("workdir:%s;command:Open a CAN log…;text:drive.log;key:Return;settle;frame;docdump:20;tabsdump" % p, p + "/main.c")
+    got = " / ".join(out)
+    t.check("the header", "CAN: drive.log  · car.dbc  · 3 frames, 2 ids, 1 lines not frames" in got, True)
+    t.check("Engine's row: its count, period, last data", "123  Engine  ×     2  10.0 ms  [8] A0 0F F6 00 00 00 00 00" in got, True)
+    t.check("its signals, the last frame's", re.search(r"Speed = 1000 rpm / +Coolant = -50 degC / +Gear = Park", got) is not None, True)
+    t.check("an id the DBC has not", "7FF  ?  ×     1    [1] 01" in got, True)
+    t.check("a wave tab beside it", re.search(r"can-\d+-\d+\.vcd", got) is not None, True)
+    out = t.once("workdir:%s;command:Watch the CAN bus…;key:Return;settle;frame;docdump:20;key:s;text:123#7F;key:Return;settle" % p, p + "/main.c")
+    got = " / ".join(out)
+    t.check("watched: the frames candump wrote", "CAN: can0  · car.dbc  · 3 frames, 2 ids" in got and "    Speed = 1000 rpm" in got, True)
+    with open(log) as f:
+        t.check("candump and cansend told", f.read().strip().split("\n"), ["candump -L can0", "cansend can0 123#7F"])

@@ -2574,6 +2574,22 @@ private:
     void ppk2_stop();
     void ppk2_done();
     bool ppk2_busy() const;  // (its helper starting, or a dump written to: its tab reads on, once it is on show)
+    // A CAN bus (appcan.cpp): watched (candump, python-can) or a log read,
+    // through the project's DBC, into a tab and a wave; a frame sent.
+    struct CanUi;
+    std::shared_ptr<CanUi> can_;
+    void can_dbc_then(std::function<void()> fn);
+    bool can_begin(const std::string& source);
+    void can_feed(std::string_view text);
+    void can_fill(bool front = false);
+    void can_open_log();
+    void can_watch();
+    void can_start(const std::string& iface);
+    void can_stop();
+    void can_done();
+    bool can_busy() const;
+    void can_send();
+    bool can_key(const SDL_KeyboardEvent& k);
     std::string wave_frames(int ms);  // (the tests: frames drawn while the main loop runs)
     bool wave_until(const std::string& path);  // (the tests: the main loop run until a writer is done, and settled)
 
