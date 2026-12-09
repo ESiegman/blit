@@ -1138,6 +1138,7 @@ bool App::save() {
         test_saved(path);    // (the tests run again, when that is on)
         tex_saved(path);     // (a LaTeX or Typst document built again, once it has been)
         sim_saved(path);     // (and the simulation, when that is on)
+        sync_saved(path);    // (copied to the machine .blit/sync.json names)
         history_saved(*pane_->doc);  // (a version kept in its local history)
         undo_keep(*pane_->doc);      // (and its undo history, for when it is opened again)
         if (script_) script_write(true, id);
@@ -3247,6 +3248,7 @@ std::vector<std::string> App::busy_now() const {
     add(hdl_net_busy(), "the design's nets");
     add(kicad_busy_ > 0, "kicad");
     add(mutation_busy_ > 0, "mutation results");
+    add(sync_busy_ > 0, "sync");
     return out;
 }
 

@@ -4669,6 +4669,22 @@ give, so it runs as the container's own user. (Tested with stand-ins for
 podman and kubectl that answer as their command lines do; neither was run
 against a real Podman or cluster here.)
 
+A board or a machine too small for blit's agent can be worked on by copying
+instead. `.blit/sync.json` in the folder names the machine (`host`, as ssh
+takes it, with `port` if not 22) and the folder there (`path`, which may
+start with `~/`); "Edit the sync settings" (Space R Y) writes one to fill in.
+Then each file saved is copied there with rsync over ssh (`"on_save":
+false` stops that), and "Sync the folder to its machine (rsync)" (Space R y)
+copies the whole folder, without what `exclude` names (rsync's patterns:
+`build`, `*.o`, `/top-only`), deleting files there that are gone here only
+with `"delete": true`. "Build on the synced machine" (Space R b) syncs, then
+runs `build` there in the folder; its output's paths there are read as the
+folder's here, so its problems open the files here. "Run on the synced
+machine" (Space R x) syncs, then runs `run` there in a terminal. A copy that
+fails says so once, not at each save. Both machines need rsync; blit is
+not needed there. (Tested with real rsync, over a stand-in for ssh that
+runs here.)
+
 "Open in the dev container" opens the working folder in the container its
 `.devcontainer/devcontainer.json` (or `.devcontainer.json`) describes. The
 first time, the container is made: its `image`, or one built from its
