@@ -155,6 +155,7 @@ struct NotebookCell;  // (notebook.hpp)
 struct MergeView;    // a merge tab (appgit.cpp)
 struct FolderCompare;  // a folder compare's tab (appcompare.cpp)
 struct GitlabPipeline;  // a GitLab pipeline's tab (appgitlab.cpp)
+struct EspPart;         // a partition of an ESP32's table (espparts.hpp)
 struct RebaseView;   // an interactive rebase's tab (appgit.cpp)
 // A line of a rebase tab's to-do, read: its action, the commit (an index of
 // the tab's; none for an exec or a break, kept as it is written), and a
@@ -1458,6 +1459,12 @@ private:
     };
     std::map<u64, HexWait> hex_waits_;  // (a binary file's diff tab, by its document: what git show is still to give it)
     void hexdiff_pick(bool bytes);
+    // An ESP32's partition table and NVS (appesp.cpp).
+    bool esp_parts_find(std::vector<EspPart>* parts, std::string* from, u32* flash, std::vector<std::string>* errors);
+    void esp_parts_show();
+    void esp_nvs_show_file(const std::string& path);
+    void esp_nvs_pick();
+    void esp_nvs_read();
     // GitLab through glab (appgitlab.cpp): merge requests and pipelines.
     bool gitlab_origin() const;
     void glab_run(std::vector<std::string> args, std::function<void(int, const std::string&, const std::string&)> done);

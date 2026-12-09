@@ -889,6 +889,9 @@ void App::commands_create() {
     own("Compare two folders\xE2\x80\xA6", {}, [this] { folder_compare_ask(); });
     own("Build the document (LaTeX or Typst)", {}, [this] { tex_build(); });
     own("Show the merge requests (GitLab)", {}, [this] { gitlab_mrs(); });
+    own("Show the partition table (ESP-IDF)", {}, [this] { esp_parts_show(); });
+    own("Read the NVS from the board (ESP-IDF)", {}, [this] { esp_nvs_read(); });
+    own("Show an NVS image\xE2\x80\xA6", {}, [this] { esp_nvs_pick(); });
     own("Show the pipelines (GitLab)", {}, [this] { gitlab_pipelines(); });
     own("Show the place in the PDF (SyncTeX)", {}, [this] { tex_forward(); });
     own("Stop when a HIP call fails (on or off)", {}, [this] { debug_toggle_hip_errors(); });
@@ -1635,7 +1638,7 @@ void App::menu_create() {
     static const std::pair<const char*, const char*> kNames[] = {
         {"R", "Remote"}, {"RS", "Share and pair"}, {"x", "Problems"}, {"w", "Splits"}, {"W", "Waves"}, {"C", "C and C++"}, {"y", "Python"},
         {"n", "Notebook cells"}, {"m", "MATLAB"}, {"p", "Profile"}, {"gG", "GitHub and GitLab"}, {"gv", "Bisect"}, {"dR", "rr"}, {"dg", "GPU"},
-        {"dM", "Memory"}, {"hv", "FPGA and Vivado"}, {"hu", "Simulation and UVM"}, {"hi", "Serial port"}, {"sQ", "Quickfix"},
+        {"dM", "Memory"}, {"he", "ESP32"}, {"hv", "FPGA and Vivado"}, {"hu", "Simulation and UVM"}, {"hi", "Serial port"}, {"sQ", "Quickfix"},
     };
     const std::vector<CommandLeaf> tree = command_tree();
     auto group_name = [&](const std::string& keys) {

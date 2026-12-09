@@ -1098,7 +1098,7 @@ bool App::lab_allows(std::string_view title) const {
              has("UVM") || has("uvm_config_db") || has("assertions") || has("functional coverage") || has("register map") || has("constraints of the class") ||
              has("instance of a module") || has("the instance's") || has("declaration in the RTL") || has("WaveDrom") || has("report's tables"))
         need = kHdl;
-    else if (has("Kconfig") || has("eFuse"))
+    else if (has("Kconfig") || has("eFuse") || has("ESP-IDF") || has("NVS"))
         need = kEspOnly;
     else if (has("CubeMX") || has("SWO") || has("option bytes") || has("(STM32H7)"))
         need = kStmOnly;

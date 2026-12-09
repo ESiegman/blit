@@ -602,6 +602,10 @@ std::vector<Leaf> leader_tree() {
     cmd("hm", "CubeMX pins", "Show the CubeMX project's pins and clocks");
     cmd("hP", "PPK2 current\xE2\x80\xA6", "Record the board's current with a PPK2\xE2\x80\xA6");
     cmd("hR", "read back & compare", "Read the flash back and compare");
+    group("he", "esp32");
+    cmd("hep", "partition table", "Show the partition table (ESP-IDF)");
+    cmd("hen", "NVS from the board", "Read the NVS from the board (ESP-IDF)");
+    cmd("heN", "NVS image\xE2\x80\xA6", "Show an NVS image\xE2\x80\xA6");
     group("hv", "fpga / vivado");
     cmd("hvp", "program (SRAM)", "Program the FPGA (SRAM)");
     cmd("hvP", "program flash", "Program the FPGA's flash");

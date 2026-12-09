@@ -8200,6 +8200,27 @@ cannot be had back", with "Don't" first and the command under it.
 STM32CubeProgrammer also gets **Reset the board, connecting under
 reset** (`mode=UR -rst`).
 
+### An ESP32's partition table and NVS
+
+**Show the partition table (ESP-IDF)** (`Space h e p`) shows the
+project's partition table on a page: the CSV in front, else the one
+sdkconfig names (`CONFIG_PARTITION_TABLE_CUSTOM_FILENAME`) or ESP-IDF's
+built-in table it picks (single app, large single app, two OTA), else
+`partitions.csv`. Offsets left out are worked out as ESP-IDF's
+`gen_esp32part.py` does (after the table at `CONFIG_PARTITION_TABLE_OFFSET`,
+apps on 64 KB boundaries, data on 4 KB), sizes may have K and M, and each
+row has its offset, end and size; partitions that overlap, an app not on a
+64 KB boundary, and one that runs past the flash's end (sdkconfig's
+`CONFIG_ESPTOOLPY_FLASHSIZE`) are said on their rows.
+
+**Read the NVS from the board (ESP-IDF)** (`Space h e n`) reads the nvs
+partition off the board with esptool (`read_flash`, with the board's port
+and chip from its run configuration) in a terminal tab, then shows its
+keys on a page: namespace, key, type and value (numbers, strings, and
+blobs as their first bytes in hex with their size), and how many pages
+are active, full and empty. **Show an NVS image…** (`Space h e N`) does
+the same for a file: a dump, or one `nvs_partition_gen.py` made.
+
 ### DMA buffers, caches and the MPU (STM32H7)
 
 **Check the DMA buffers, caches and MPU (STM32H7)** (`\hC`) finds the
