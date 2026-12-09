@@ -317,6 +317,7 @@ struct Config {
     bool git = true;        // show git's view of the files: changed lines, the Git tab of the side panel
     bool working_set = true;  // the files and places visited on each branch kept, and brought back on switching to it
     bool change_coupling = true;  // the status bar says what the file in front usually changes with, by git's history
+    bool secret_scan = true;  // a commit from the Git tab looks at what it takes for keys and tokens first, and asks before committing one
     bool git_blame_ignore_revs = true;  // blame passes over the commits a repository's .git-blame-ignore-revs names
 
     // [panel]

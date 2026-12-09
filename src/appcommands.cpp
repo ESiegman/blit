@@ -763,6 +763,7 @@ void App::commands_create() {
     own("Debug a fuzzing crash\xE2\x80\xA6", {}, [this] { cxx_fuzz_debug(); });
     own("Show the threads by stack and their locks", {}, [this] { debug_threads_show(); });
     own("Waive the Verilator warning\xE2\x80\xA6", {}, [this] { lint_waive(); });
+    own("Git: Scan the changes for secrets", {}, [this] { secret_scan_show(); });
     own("Plot a system's step, Bode and pole-zero\xE2\x80\xA6", {}, [this] { matlab_viewer(0); });
     own("Plot a filter's response or a signal's spectrum\xE2\x80\xA6", {}, [this] { matlab_viewer(1); });
     own("Open the Tcl console\xE2\x80\xA6", {}, [this] { tcl_open(); });

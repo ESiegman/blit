@@ -2665,6 +2665,8 @@ private:
     std::string fuzz_seconds_ = "600";
     void debug_threads_show();  // the paused program's threads grouped by stack, its locks and their holders (appdebug.cpp)
     void lint_waive();  // "Waive the Verilator warning…": in the source or in the waiver file (applintwaive.cpp)
+    void secret_scan_show();  // the changes looked at for keys and tokens: gitleaks, and blit's rules (appsecrets.cpp)
+    u64 secret_problems_ = 0;
     void heap_trace_show();  // ESP-IDF's heap trace dump in the tab in front (appheaptrace.cpp)
     // Filesystem images (appfsimage.cpp): built, flashed, unpacked and listed.
     std::string fs_root();

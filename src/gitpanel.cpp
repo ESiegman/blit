@@ -464,6 +464,13 @@ void GitPanel::git_do(u32 action, const std::string& arg) {
                 g.note_bad = false;
                 break;
             }
+            // A key or token in what it takes: asked first (git.secret_scan).
+            if (const std::string secret = host_.secret_in_commit(g.status.root, any_staged);
+                !secret.empty() && !host_.confirm("This commit has what looks like a secret: " + secret + ". Commit it anyway?", "Commit")) {
+                g.note = "Not committed: " + secret + " (unstage it, or move it out of the code)";
+                g.note_bad = true;
+                break;
+            }
             // With nothing staged, a commit takes every change to a file git already knows.
             // (The keyboard stays where it was: in the field, for the next message.)
             run(any_staged ? std::vector<std::string>{"commit", "-q", "-F", "-"} : std::vector<std::string>{"commit", "-q", "-a", "-F", "-"}, "Commit",

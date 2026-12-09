@@ -1,0 +1,29 @@
+#pragma once
+// Keys and tokens about to be committed: the lines a diff adds, looked at
+// for the shapes secrets have (an AWS key id, a private key's header,
+// GitHub's, Slack's, Google's, Stripe's and Anthropic's and OpenAI's
+// tokens, a password or key assigned a long string of high entropy), and
+// gitleaks' JSON report read where gitleaks is installed. What was found
+// is shown cut short, never whole.
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "common.hpp"
+
+namespace blit {
+
+struct SecretHit {
+    std::string path;  // as the diff names it (relative)
+    u32 line = 0;
+    std::string rule;  // "aws-access-key-id", "private-key", ...
+    std::string shown; // the match cut short: "AKIA…"
+};
+// The lines a unified diff (git diff -U0) adds, looked at.
+std::vector<SecretHit> secret_scan_diff(std::string_view diff);
+// gitleaks' JSON report (an array of findings: File, StartLine, RuleID, Secret).
+std::vector<SecretHit> secret_gitleaks(std::string_view json);
+// "AKIAIOSFODNN7EXAMPLE": "AKIA…" (four characters, then an ellipsis).
+std::string secret_cut(std::string_view s);
+
+}  // namespace blit
