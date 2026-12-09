@@ -8341,6 +8341,37 @@ The radio is reached through bleak (MIT), in a helper of blit's own
 install it. On macOS the first scan asks for Bluetooth permission for
 blit; on Linux it goes through BlueZ.
 
+### Filesystem images
+
+**Build the filesystem image…** (`Space h H b`) makes a LittleFS, SPIFFS or
+FAT image from a folder of files (`data/` when there is one, else the one
+picked) for the board's flash:
+
+- In an ESP-IDF project it is for a partition of the table that holds a
+  filesystem (a `data` partition of subtype `spiffs`, `littlefs` or `fat`;
+  the one picked, when there are several), which gives its size and offset.
+  A `spiffs` partition holds LittleFS when the project uses esp_littlefs
+  (its component in `idf_component.yml`, `managed_components` or
+  `components`). The image is built with `mklittlefs`, ESP-IDF's
+  `spiffsgen.py` (else `mkspiffs`), or ESP-IDF's `wl_fatfsgen.py` (FAT in
+  its wear-levelling layer, as `esp_vfs_fat_spiflash` mounts it).
+- For an RP2040 or RP2350 (or any other board) type its kind, size and
+  flash address (`littlefs 1M 0x10100000`, for arduino-pico's or
+  littlefs-lib's region). FAT without ESP-IDF is made with mtools.
+
+The image goes in `build/`, and **Flash the filesystem image**
+(`Space h H f`) writes the last one built to the board: with esptool at the
+partition's offset (the board's chip and port from its run configuration),
+or with picotool at the flash address.
+
+**Show a filesystem image…** (`Space h H s`) unpacks an image (LittleFS and
+FAT are told by their bytes; for SPIFFS, which has no magic, you're asked)
+with mklittlefs, mkspiffs or mtools into a folder of blit's, and lists its
+files with their sizes; each opens with a click. **Read the filesystem from
+the board (ESP-IDF)** (`Space h H r`) reads the partition off the board
+with esptool first. A FAT partition the board has written to may be
+shifted by wear levelling, and then can't be read as it is.
+
 ### Signed images and MCUboot's slots
 
 **Sign the image (MCUboot)…** (`Space h V s`) runs MCUboot's `imgtool

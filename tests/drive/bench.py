@@ -300,3 +300,32 @@ def test_ble_explorer(t):
     t.check("read, then notified: the last value, how many", re.search(r"Temperature  \[read, notify\]  \(notifying\) / += 3612  = 4662  \(3 values\)", got) is not None, True)
     with open(log) as f:
         t.check("what the helper was told", f.read().strip().split("\n"), ["scan 5", "connect AA:BB:CC:DD:EE:02", "read 11", "notify 11", "write 14 6869", "quit"])
+
+
+def test_filesystem_image(t):
+    # An ESP-IDF project with a storage partition and esp_littlefs: its
+    # image built from data/ (a stand-in for mklittlefs, its command line
+    # kept), flashed (a stand-in for esptool), and an image shown (the
+    # stand-in unpacking two files).
+    setup(t)
+    p = t.path("proj")
+    t.write("proj/CMakeLists.txt", "cmake_minimum_required(VERSION 3.16)\ninclude($ENV{IDF_PATH}/tools/cmake/project.cmake)\nproject(app)\n")
+    t.write("proj/sdkconfig", 'CONFIG_IDF_TARGET="esp32s3"\nCONFIG_PARTITION_TABLE_CUSTOM=y\nCONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"\n')
+    t.write("proj/partitions.csv", "nvs, data, nvs, 0x9000, 0x6000\nfactory, app, factory, 0x10000, 1M\nstorage, data, spiffs, 0x110000, 0x100000\n")
+    t.write("proj/main/idf_component.yml", "dependencies:\n  joltwallet/littlefs: \"==1.14.8\"\n")
+    t.write("proj/main/main.c", "void app_main(void) {}\n")
+    t.write("proj/data/index.html", "<h1>hi</h1>\n")
+    log = t.path("log")
+    t.write("bin/mklittlefs", '#!/bin/sh\necho "mklittlefs $*" >>"%s"\nif [ "$1" = -u ]; then mkdir -p "$2/www"; echo hello >"$2/config.json"; echo "<h1>hi</h1>" >"$2/www/index.html"; exit 0; fi\n'
+            'for last; do :; done\nprintf "\\377\\377\\377\\377\\377\\377\\377\\377littlefs" >"$last"\n' % log, 0o755)
+    t.write("bin/esptool", '#!/bin/sh\necho "esptool $*" >>"%s"\n' % log, 0o755)
+    out = t.once("workdir:%s;command:Build the filesystem image…;key:Return;buildwait;wait:300;settle;command:Flash the filesystem image;buildwait;wait:300;settle;"
+                 "command:Show a filesystem image…;text:build/storage.bin;key:Return;buildwait;wait:300;settle;frame;docdump:20" % p, p + "/main/main.c")
+    got = " / ".join(out)
+    with open(log) as f:
+        lines = [re.sub(r"\S*/proj/", "PROJ/", re.sub(r"\S*/fsimage/", "CACHE/", l)) for l in f.read().strip().split("\n")]
+    t.check("built for the storage partition, as LittleFS (esp_littlefs is in the project)", lines[0], "mklittlefs -c PROJ/data -s 1048576 -b 4096 -p 256 PROJ/build/storage.bin")
+    t.check("flashed at its offset", lines[1], "esptool --chip esp32s3 write_flash 0x110000 PROJ/build/storage.bin")
+    t.check("unpacked: told LittleFS by its superblock", lines[2] if len(lines) > 2 else "", "mklittlefs -u CACHE/storage.bin.files -s 16 -b 4096 -p 256 PROJ/build/storage.bin")
+    t.check("its files listed", "A LittleFS image, unpacked into" in got and re.search(r"\[config\.json\]\(file://\S+\) \| 6 bytes \|", got) is not None
+            and re.search(r"\[www/index\.html\]\(file://\S+\) \| 12 bytes \|", got) is not None and "2 files, 18 bytes." in got, True)

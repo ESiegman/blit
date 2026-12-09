@@ -623,6 +623,11 @@ std::vector<Leaf> leader_tree() {
     cmd("hhu", "USB descriptors\xE2\x80\xA6", "Show a USB device's descriptors\xE2\x80\xA6");
     cmd("hhc", "connect (SCPI)\xE2\x80\xA6", "Connect to an instrument (SCPI)\xE2\x80\xA6");
     cmd("hhs", "send the lines", "Send the lines to the instrument");
+    group("hH", "filesystem image");
+    cmd("hHb", "build\xE2\x80\xA6", "Build the filesystem image\xE2\x80\xA6");
+    cmd("hHf", "flash", "Flash the filesystem image");
+    cmd("hHs", "show an image\xE2\x80\xA6", "Show a filesystem image\xE2\x80\xA6");
+    cmd("hHr", "read from the board", "Read the filesystem from the board (ESP-IDF)");
     group("hV", "mcuboot");
     cmd("hVs", "sign the image\xE2\x80\xA6", "Sign the image (MCUboot)\xE2\x80\xA6");
     cmd("hVi", "show an image\xE2\x80\xA6", "Show an MCUboot image\xE2\x80\xA6");

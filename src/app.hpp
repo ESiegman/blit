@@ -156,6 +156,8 @@ struct NotebookCell;  // (notebook.hpp)
 struct MergeView;    // a merge tab (appgit.cpp)
 struct FolderCompare;  // a folder compare's tab (appcompare.cpp)
 struct GitlabPipeline;  // a GitLab pipeline's tab (appgitlab.cpp)
+enum class FsKind;     // a filesystem image's kind (fsimage.hpp)
+struct EspPart;        // an ESP32 partition (espparts.hpp)
 struct EspPart;         // a partition of an ESP32's table (espparts.hpp)
 struct RebaseView;   // an interactive rebase's tab (appgit.cpp)
 // A line of a rebase tab's to-do, read: its action, the commit (an index of
@@ -2615,6 +2617,22 @@ private:
     void scpi_stop_log(ScpiUi& u);
     void scpi_send_lines();
     bool scpi_key(const SDL_KeyboardEvent& k);
+    // Filesystem images (appfsimage.cpp): built, flashed, unpacked and listed.
+    std::string fs_root();
+    bool fs_esp(std::string* chip, std::string* port);
+    void fs_partition_then(std::function<void(const EspPart&, FsKind)> fn);
+    void fs_build();
+    void fs_flash();
+    void fs_pick();
+    void fs_read_board();
+    void fs_unpack(const std::string& image, FsKind kind, u32 size);
+    struct FsLast {
+        FsKind kind{};
+        std::string out;
+        u32 size = 0, offset = 0;
+        bool esp = false;
+        std::string name;
+    } fs_last_;
     // A BLE explorer (appble.cpp): a scan, one device's GATT in a tab.
     struct BleUi;
     std::shared_ptr<BleUi> ble_;

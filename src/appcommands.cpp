@@ -902,6 +902,10 @@ void App::commands_create() {
     own("Show an NVS image\xE2\x80\xA6", {}, [this] { esp_nvs_pick(); });
     own("Connect to an instrument (SCPI)\xE2\x80\xA6", {}, [this] { scpi_connect(); });
     own("Send the lines to the instrument", {}, [this] { scpi_send_lines(); });
+    own("Build the filesystem image\xE2\x80\xA6", {}, [this] { fs_build(); });
+    own("Flash the filesystem image", {}, [this] { fs_flash(); });
+    own("Show a filesystem image\xE2\x80\xA6", {}, [this] { fs_pick(); });
+    own("Read the filesystem from the board (ESP-IDF)", {}, [this] { fs_read_board(); });
     own("Scan for BLE devices\xE2\x80\xA6", {}, [this] { ble_scan(); });
     own("Show a USB device's descriptors\xE2\x80\xA6", {}, [this] { usb_desc_pick(); });
     own("Sign the image (MCUboot)\xE2\x80\xA6", {}, [this] { mcuboot_sign(); });
@@ -1659,7 +1663,7 @@ void App::menu_create() {
     static const std::pair<const char*, const char*> kNames[] = {
         {"R", "Remote"}, {"RS", "Share and pair"}, {"x", "Problems"}, {"w", "Splits"}, {"W", "Waves"}, {"C", "C and C++"}, {"y", "Python"},
         {"n", "Notebook cells"}, {"m", "MATLAB"}, {"p", "Profile"}, {"gG", "GitHub and GitLab"}, {"gK", "Git LFS"}, {"gv", "Bisect"}, {"dR", "rr"}, {"dg", "GPU"},
-        {"dM", "Memory"}, {"he", "ESP32"}, {"hq", "CAN bus"}, {"hV", "MCUboot"}, {"hh", "Bench, USB and BLE"}, {"hv", "FPGA and Vivado"}, {"hu", "Simulation and UVM"}, {"hi", "Serial port"}, {"sQ", "Quickfix"},
+        {"dM", "Memory"}, {"he", "ESP32"}, {"hq", "CAN bus"}, {"hV", "MCUboot"}, {"hH", "Filesystem images"}, {"hh", "Bench, USB and BLE"}, {"hv", "FPGA and Vivado"}, {"hu", "Simulation and UVM"}, {"hi", "Serial port"}, {"sQ", "Quickfix"},
     };
     const std::vector<CommandLeaf> tree = command_tree();
     auto group_name = [&](const std::string& keys) {
