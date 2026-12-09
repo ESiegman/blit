@@ -8269,6 +8269,33 @@ blobs as their first bytes in hex with their size), and how many pages
 are active, full and empty. **Show an NVS image…** (`Space h e N`) does
 the same for a file: a dump, or one `nvs_partition_gen.py` made.
 
+### Bench instruments (SCPI)
+
+**Connect to an instrument (SCPI)…** (`Space h h c`) opens a tab on a
+bench supply, multimeter, scope or load that speaks SCPI. Type its address:
+
+- a LAN instrument by its host (`192.168.1.50`, port 5025 unless you give
+  one: `scope.lab:5555`), or VISA's `TCPIP0::HOST::PORT::SOCKET`. This needs
+  nothing installed;
+- a USBTMC device file (`/dev/usbtmc0`, Linux) or a serial port
+  (`/dev/ttyUSB0@9600`; 9600 baud unless given);
+- any other VISA resource (`USB0::0x1AB1::0x04CE::DS1ZA1::INSTR`,
+  `TCPIP::host::INSTR`, `GPIB0::5::INSTR`), opened through PyVISA (`pip
+  install pyvisa pyvisa-py`; `BLIT_VISA_BACKEND=@py` picks pyvisa-py over a
+  system VISA, `BLIT_SCPI_PYTHON` the Python).
+
+The tab asks `*IDN?` first, and keeps a transcript. `i` (or Enter) sends a
+command; a query (one whose header ends with `?`) has its answer shown under
+it, with a 3-second timeout. **Send the lines to the instrument**
+(`Space h h s`) sends the editor's selection, or the line the cursor is on
+(the cursor then moves down a line), to the instrument connected last.
+That way a file of SCPI lines is a script you step through; `#` starts a
+comment. `l` logs a reading: type a query and how often (`MEAS:VOLT? every
+0.5`). Its number goes into a wave tab beside the transcript as it comes,
+to measure and compare there (a supply's current next to the firmware's
+own trace); `x` stops. Each instrument's link runs on its own thread, so a
+slow one never holds up the window. Closing its tab closes the link.
+
 ### Signed images and MCUboot's slots
 
 **Sign the image (MCUboot)…** (`Space h V s`) runs MCUboot's `imgtool

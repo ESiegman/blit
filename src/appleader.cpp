@@ -618,6 +618,9 @@ std::vector<Leaf> leader_tree() {
     cmd("hep", "partition table", "Show the partition table (ESP-IDF)");
     cmd("hen", "NVS from the board", "Read the NVS from the board (ESP-IDF)");
     cmd("heN", "NVS image\xE2\x80\xA6", "Show an NVS image\xE2\x80\xA6");
+    group("hh", "bench instruments");
+    cmd("hhc", "connect (SCPI)\xE2\x80\xA6", "Connect to an instrument (SCPI)\xE2\x80\xA6");
+    cmd("hhs", "send the lines", "Send the lines to the instrument");
     group("hV", "mcuboot");
     cmd("hVs", "sign the image\xE2\x80\xA6", "Sign the image (MCUboot)\xE2\x80\xA6");
     cmd("hVi", "show an image\xE2\x80\xA6", "Show an MCUboot image\xE2\x80\xA6");

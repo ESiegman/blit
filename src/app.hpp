@@ -2599,6 +2599,22 @@ private:
 
     void hdl_blocks_show(const std::string& module = {});  // "Show the block diagram" (hdlblocks.hpp): the module the cursor is in, else the top  // "Show which interrupts and tasks share which globals" (irqshare.hpp)  // "Show the energy per region" (energy.hpp)
     bool ppk2_busy() const;  // (its helper starting, or a dump written to: its tab reads on, once it is on show)
+    // Bench instruments over SCPI (appscpi.cpp): a tab on each, its link on a thread.
+    struct ScpiUi;
+    std::map<u64, std::shared_ptr<ScpiUi>> scpi_;  // (by its tab)
+    std::string scpi_last_;
+    static void scpi_run(std::weak_ptr<ScpiUi> w, struct ScpiAddress addr);
+    ScpiUi* scpi_front();
+    void scpi_connect();
+    void scpi_fill(ScpiUi& u);
+    void scpi_done();
+    bool scpi_busy() const;
+    void scpi_send(ScpiUi& u, std::vector<std::string> cmds);
+    void scpi_ask(ScpiUi& u);
+    void scpi_log(ScpiUi& u);
+    void scpi_stop_log(ScpiUi& u);
+    void scpi_send_lines();
+    bool scpi_key(const SDL_KeyboardEvent& k);
     // MCUboot (appmcuboot.cpp): an image signed, one shown, the slots read.
     std::string mcuboot_key();
     void mcuboot_sign();

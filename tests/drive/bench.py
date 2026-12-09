@@ -156,3 +156,74 @@ def test_mcuboot(t):
     got = " / ".join(out)
     t.check("what MCUboot does next", "At the next reset MCUboot swaps the secondary slot's image in, to test it" in got, True)
     t.check("the slots", "| primary | 0x10000 | 1.2.3 | 1000 | none | erased | unset | unset |" in got and "| secondary | 0x70000 | 1.3.0 | 1000 | none | good magic | unset | unset |" in got, True)
+
+
+def fake_instrument():
+    """A bench supply on a socket here: *IDN?, VOLT and VOLT?, MEAS:VOLT?
+    (the set voltage plus a step each time), what it heard kept."""
+    import socket
+    import threading
+    srv = socket.socket()
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(4)
+    state = {"volt": 0.0, "n": 0, "heard": []}
+
+    def serve(c):
+        buf = b""
+        while True:
+            try:
+                d = c.recv(256)
+            except OSError:
+                return
+            if not d:
+                return
+            buf += d
+            while b"\n" in buf:
+                line, buf = buf.split(b"\n", 1)
+                l = line.decode().strip()
+                state["heard"].append(l)
+                a = None
+                if l == "*IDN?":
+                    a = "BLIT,FAKE-PSU,0001,1.0"
+                elif l.startswith("VOLT "):
+                    state["volt"] = float(l.split()[1])
+                elif l == "VOLT?":
+                    a = "%.3f" % state["volt"]
+                elif l == "MEAS:VOLT?":
+                    state["n"] += 1
+                    a = "%+.4E" % (state["volt"] + state["n"] * 0.001)
+                if a is not None:
+                    c.sendall((a + "\r\n").encode())
+
+    def accept():
+        while True:
+            try:
+                c, _ = srv.accept()
+            except OSError:
+                return
+            threading.Thread(target=serve, args=(c,), daemon=True).start()
+
+    threading.Thread(target=accept, daemon=True).start()
+    return srv.getsockname()[1], state
+
+
+def test_scpi_instrument(t):
+    # A bench supply on a socket here: its *IDN? asked on connecting, a
+    # command and a query typed in its tab, a reading logged into a wave,
+    # and a script's lines sent from the editor.
+    setup(t)
+    port, state = fake_instrument()
+    p = t.path("proj")
+    t.write("proj/setup.scpi", "# the supply's setup\nVOLT 5.0   # five volts\nVOLT?\n")
+    connect = "workdir:%s;command:Connect to an instrument (SCPI)…;text:127.0.0.1:%d;key:Return;wait:300;settle;" % (p, port)
+    out = t.once(connect + "key:i;text:VOLT 3.3;key:Return;key:i;text:VOLT?;key:Return;wait:300;settle;frame;docdump:20", p + "/setup.scpi")
+    got = " / ".join(out)
+    t.check("the transcript: *IDN? answered, a command, a query answered", re.search(r"Connected / +> \*IDN\? / +BLIT,FAKE-PSU,0001,1.0 / +> VOLT 3.3 / +> VOLT\? / [> |]*3.300", got) is not None, True)
+    out = t.once(connect + "key:l;key:cmd+a;text:MEAS:VOLT? every 0.05;key:Return;wait:700;key:x;settle;frame;docdump:20;tabsdump", p + "/setup.scpi")
+    got = " / ".join(out)
+    m = re.search(r"Stopped logging MEAS:VOLT\? \((\d+) readings\)", got)
+    t.check("readings logged, then stopped", m is not None and int(m.group(1)) >= 5, True)
+    t.check("a wave of them", re.search(r"scpi-\d+-\d+\.vcd", got) is not None, True)
+    state["heard"].clear()
+    out = t.once(connect + "open:%s/setup.scpi;frame;command:Send the lines to the instrument;command:Send the lines to the instrument;command:Send the lines to the instrument;wait:300;settle" % p, p + "/setup.scpi")
+    t.check("a script's lines sent, its comments left out", state["heard"], ["*IDN?", "VOLT 5.0", "VOLT?"])
