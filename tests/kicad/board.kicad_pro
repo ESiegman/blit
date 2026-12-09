@@ -1,0 +1,16 @@
+{
+  "meta": {
+    "filename": "board.kicad_pro",
+    "version": 3
+  },
+  "sheets": [
+    [
+      "1fb3718b-ad3c-5cd3-a1ec-13dfe842fff9",
+      "Root"
+    ],
+    [
+      "02aba149-d3d8-5df3-907e-9338b6994507",
+      "sensor"
+    ]
+  ]
+}

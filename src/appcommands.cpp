@@ -436,6 +436,8 @@ void App::commands_create() {
     own("Build with profile-guided optimization (PGO, BOLT)", {}, [this] { build_when_ready([this] { pgo_run(); }); });  // (the folder's run configurations read first)
     own("Go to the imported module", {}, [this] { cxx_module_go(); });
     own("Run the SPICE netlist (ngspice)", {}, [this] { spice_run(); });
+    own("Show the schematic (KiCad)", {}, [this] { kicad_show(); });
+    own("Check the schematic against the CubeMX pins (KiCad)", {}, [this] { kicad_check(); });
     own("Make a simulation configuration from a core\xE2\x80\xA6", {}, [this] { hdl_core_sim(); });
     own("Fetch the HDL dependencies (bender, fusesoc)", {}, [this] { hdl_deps_fetch(); });
     own("Run a regression\xE2\x80\xA6", {}, [this] { sv_regress_pick(); });

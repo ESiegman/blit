@@ -9232,6 +9232,33 @@ would be), then compares it with the project's files (`diff -ru`, ST's
 `Drivers` and `Middlewares` left out) in the Build tab: what the next
 "Generate code" would change, without changing anything.
 
+**KiCad schematics.** **Show the schematic (KiCad)** (`\hhk`) takes the
+project's root schematic: the `.kicad_sch` beside the folder's
+`.kicad_pro`, or the one in front (its project's root if it is a sheet).
+It lists the parts and nets on a page and, where KiCad's `kicad-cli` is
+installed (on the PATH, or in KiCad's Mac app), opens the root sheet drawn
+as SVG in an image tab. **Check the schematic against the CubeMX pins
+(KiCad)** (`\hhK`) finds the MCU (the part with the most port pins, `PA0`
+and on, preferring one whose value names the `.ioc`'s part) and compares
+each of its pins with the `.ioc`. A pin the `.ioc` assigns that the
+schematic connects to nothing, and a pin wired in the schematic that the
+`.ioc` leaves free, are warnings. So are SDA and SCL, or MOSI and MISO,
+crossed between net name and signal. A UART net named TX on an RX pin
+(often named from the other end), and a net whose name doesn't match the
+pin's label, are notes. They show on a page and as problems on the
+`.ioc`'s line for the pin. The nets come from `kicad-cli sch export
+netlist` when it is there. Without it, blit reads the schematic files
+itself:
+
+- symbols from the schematic's embedded library, rotated, then mirrored;
+- wires joined at their ends and at junctions (a wire end on another wire's middle needs a junction, as in KiCad);
+- labels local to their sheet, global labels everywhere;
+- power symbols named by their value;
+- hierarchical labels joined to their sheet's pins, with sheets followed.
+
+Buses are not followed. On the test project (KiCad 9, two sheets) the
+files read this way give the same nets as `kicad-cli`.
+
 ### Power traces (PPK2)
 
 **Record the board's current with a PPK2…** records a Nordic Power

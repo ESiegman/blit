@@ -658,6 +658,8 @@ std::vector<Leaf> leader_tree() {
     cmd("hhu", "USB descriptors\xE2\x80\xA6", "Show a USB device's descriptors\xE2\x80\xA6");
     cmd("hhc", "connect (SCPI)\xE2\x80\xA6", "Connect to an instrument (SCPI)\xE2\x80\xA6");
     cmd("hhs", "send the lines", "Send the lines to the instrument");
+    cmd("hhk", "KiCad schematic", "Show the schematic (KiCad)");
+    cmd("hhK", "schematic vs CubeMX pins", "Check the schematic against the CubeMX pins (KiCad)");
     group("hH", "filesystem image");
     cmd("hHb", "build\xE2\x80\xA6", "Build the filesystem image\xE2\x80\xA6");
     cmd("hHf", "flash", "Flash the filesystem image");
