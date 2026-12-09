@@ -297,7 +297,7 @@ def test_fuzzing_a_design(t):
     t.write("f/lock.sv", LOCK)
     t.init("blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n")
     P = t.path("f")
-    out = t.once("workdir:%s;panel;frame;command:Fuzz the design with coverage (Verilator)…;text:lock;key:Return;key:ctrl+U;text:3;key:Return;%s;messagewait:branches reached;frame;wavedump;tabsdump" % (P, ENDED),
+    out = t.once("workdir:%s;panel;frame;command:Fuzz the design with coverage (Verilator)…;text:lock;key:Return;key:ctrl+U;text:3;key:Return;%s;messagewait:branches reached;frame;wavedump;tabsdump;builddump:text" % (P, ENDED),
                  P + "/lock.sv", size="1600x900")
     said = [l for l in out if l.startswith("blit: ")]
     t.check("what it drives", "blit: Fuzzing lock for 3 s: 1 input driven, clocked by clk, reset by rst" in said, True)
