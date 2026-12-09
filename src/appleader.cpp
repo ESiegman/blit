@@ -399,6 +399,8 @@ std::vector<Leaf> leader_tree() {
     cmd("rT", "test at cursor", "Run the test at the cursor");
     cmd("rf", "failed tests again", "Run the failed tests again");
     cmd("rg", "tests the change touches", "Run the tests the change touches");
+    cmd("rm", "mutation testing", "Run mutation testing (mutmut, mull)");
+    cmd("rM", "mutation report", "Show a mutation report (Stryker, mull)");
     cmd("ru", "test until it fails", "Run the test until it fails");
     cmd("rF", "test failure diff", "Show the test's failure");
     cmd("rv", "tests + coverage", "Run the tests with coverage");

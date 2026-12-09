@@ -437,6 +437,8 @@ void App::commands_create() {
     own("Go to the imported module", {}, [this] { cxx_module_go(); });
     own("Run the SPICE netlist (ngspice)", {}, [this] { spice_run(); });
     own("Show the schematic (KiCad)", {}, [this] { kicad_show(); });
+    own("Run mutation testing (mutmut, mull)", {}, [this] { mutation_run(); });
+    own("Show a mutation report (Stryker, mull)", {}, [this] { mutation_report_open(); });
     own("Check the schematic against the CubeMX pins (KiCad)", {}, [this] { kicad_check(); });
     own("Make a simulation configuration from a core\xE2\x80\xA6", {}, [this] { hdl_core_sim(); });
     own("Fetch the HDL dependencies (bender, fusesoc)", {}, [this] { hdl_deps_fetch(); });

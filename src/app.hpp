@@ -56,6 +56,7 @@ struct HistoryEntry;  // history.hpp
 struct FileList;
 struct HdlIndex;
 struct KicadDesign;
+struct MutationReport;
 struct Netlist;  // netlist.hpp
 struct HdlModule;
 struct HdlPlace;
@@ -2654,6 +2655,8 @@ private:
     u64 cython_problems_ = 0;
     u64 kicad_problems_ = 0;  // (appkicad.cpp)
     u32 kicad_busy_ = 0;      // (kicad-cli running)
+    u64 mutation_problems_ = 0;  // (appmutation.cpp)
+    u32 mutation_busy_ = 0;
     void py_imports_show();  // the project's Python import graph, cycles and import-linter contracts (apppyimports.cpp)
     u64 py_imports_problems_ = 0;
     void regex_test();  // a regular expression tried with Python's re on the selection or the file (apppyimports.cpp)
@@ -3474,6 +3477,9 @@ private:
     void kicad_check();          // its MCU's pins against the CubeMX project's
     void kicad_root(std::function<void(const std::string&)> then);
     void kicad_design(const std::string& sch, bool svg, std::function<void(const KicadDesign&, bool cli, const std::string& svg_dir)> then);
+    void mutation_run();          // mutmut or mull, the survivors as problems (appmutation.cpp)
+    void mutation_report_open();  // a mutation-testing-elements report's
+    void mutation_show_report(const MutationReport& r, const std::string& root, const std::string& name);
     void spice_run();            // the netlist in front run by ngspice: the wave tab, a page (appspice.cpp)
     void test_run_failed();
     void test_run_here();

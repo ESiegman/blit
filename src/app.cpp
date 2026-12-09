@@ -3246,6 +3246,7 @@ std::vector<std::string> App::busy_now() const {
     add(cpp_busy(), "c and c++ tools");
     add(hdl_net_busy(), "the design's nets");
     add(kicad_busy_ > 0, "kicad");
+    add(mutation_busy_ > 0, "mutation results");
     return out;
 }
 

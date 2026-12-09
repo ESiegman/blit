@@ -9793,6 +9793,26 @@ with tests in it looks for them. In a project on another machine they
 are found and run there, and the reports are written in blit's cache
 there and read back (on a thread) when the run ends.
 
+**Mutation testing.** "Run mutation testing (mutmut, mull)" (`\ r m`)
+changes the code on purpose, one small change at a time, runs the tests
+on each change, and shows which changes no test noticed. Coverage only
+says a line ran; a surviving change means the tests ran that line without
+checking what it does. In a Python project (one with a `pyproject.toml`,
+`setup.cfg` or `setup.py`), it runs `mutmut run`, found on the PATH or in
+`.venv`/`venv`, in a terminal. Configure mutmut as usual, under
+`[tool.mutmut]`. Elsewhere, it runs mull's `mull-runner` on the run
+configuration's program, which must be a test built with mull's compiler
+plugin (`clang -fpass-plugin=mull-ir-frontend-N`); mull writes an Elements
+report. Each surviving change becomes a warning on its line, showing what
+the line was changed to. A change no test reaches at all becomes a note.
+A page scores the tests (the share of changes they caught) and gives each
+survivor's change, the tests that ran its code, and per-file counts. "Show
+a mutation report (Stryker, mull)" (`\ r M`) opens any
+mutation-testing-elements JSON the same way: the one in front, or
+Stryker's `reports/mutation/mutation.json`. (Tested with mutmut 3.10 and
+a StrykerJS report; mull itself was not run here, only the schema it
+writes was read.)
+
 pytest's results come as each test ends, not only when the run does: blit
 gives pytest a small plugin of its own (`-p`, written to blit's cache, and
 on another machine there) that says each test's outcome to the terminal
