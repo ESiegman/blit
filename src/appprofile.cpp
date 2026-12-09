@@ -887,6 +887,7 @@ void App::prof_open_pick() {
 
 // A kept profile read (on a thread), and opened when it has been.
 void App::prof_open_kept(const std::string& path) {
+    if (path.ends_with(".coz") || path.ends_with("/profile.jsonl")) return coz_open(path);  // (a causal profile: Coz's)
     ProfUi& u = *profui_;
     for (size_t i = 0; i < u.done_files.size() && i < u.done.size(); ++i)
         if (u.done_files[i] == path) return prof_open(u.done[i]);  // (read already, or made here)

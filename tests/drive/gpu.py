@@ -515,3 +515,59 @@ def test_two_arrays_compared(t):
     t.check("the largest, at its index, with both values", any("0.5" in l and "[5]" in l and "5.5" in l for l in out), True)
     out = t.once(ask % (p, t.path("proj/gpu2.npy"), t.path("proj/cpu.csv")) + "tabsdump")
     t.check("two dimensions: the difference as a picture, opened", any("Compare: gpu2.npy" in l and "gpu2.npy-against-cpu.csv.npy" in l for l in out), True)
+
+
+def omniprobe_json(src):
+    """Omniprobe's memory analysis (-t json), as it wrote it on an MI300X
+    (gfx942) for three kernels: one coalesced, one strided (each lane 32
+    ints from the next), one whose LDS accesses all land on one bank."""
+    import json
+
+    def glob_(line, col, kind, isa, needed, used):
+        return {"source_file": src, "line": line, "column": col, "memory_space": "global", "access_type": kind, "execution_count": 1024, "ir_bytes": 4, "isa_bytes": 4,
+                "isa_instruction": isa, "cache_lines_needed": needed, "cache_lines_used": used, "excess_cache_lines": used - needed, "bank_conflicts": 0}
+
+    def lds(line, col, kind, isa, conflicts):
+        return {"source_file": src, "line": line, "column": col, "memory_space": "lds", "access_type": kind, "execution_count": 1024, "ir_bytes": 4, "isa_bytes": 4,
+                "isa_instruction": isa, "excess_cache_lines": 0, "bank_conflicts": conflicts, "serialized_lanes": 0}
+
+    meta = {"version": "1.0", "timestamp": "2026-12-09T02:48:11Z", "gpu_info": {"architecture": "gfx942", "cache_line_size": 128}}
+
+    def dispatch(n, kernel, accesses):
+        return {"kernel": kernel, "dispatch_id": n, "kernel_dispatch": 1, "accesses": accesses, "unanalyzed_flat_accesses": 0, "unattributed_accesses": 0, "merged_lds_accesses": 0, "metadata": meta}
+
+    return json.dumps([
+        dispatch(1, "coalesced(int*, int const*, unsigned long) [clone .kd]", [glob_(6, 14, "read", "global_load_dword", 2048, 2048), glob_(6, 12, "write", "global_store_dword", 2048, 2048)]),
+        dispatch(2, "strided(int*, int const*, unsigned long) [clone .kd]", [glob_(11, 23, "read", "global_load_dword", 2048, 65536), glob_(11, 12, "write", "global_store_dword", 2048, 2048)]),
+        dispatch(3, "lds_conflict(int*) [clone .kd]", [lds(17, 15, "write", "ds_write_b32", 63488), lds(20, 23, "read", "ds_read_b32", 63488)]),
+    ], indent=2)
+
+
+def test_omniprobe_memory_accesses(t):
+    # "Open an Omniprobe report…": Omniprobe's JSON (as an MI300X wrote it)
+    # read; the strided read and the LDS accesses as warnings at their lines
+    # in the Problems tab, the coalesced kernel not; the report with each.
+    # (Omniprobe itself runs only on a data-center GPU: CI has none.)
+    t.init(INIT)
+    P = t.path("proj")
+    t.write("proj/mem.hip", "// three kernels\n")
+    t.write("proj/out.json", omniprobe_json(P + "/mem.hip"))
+    out = t.once("workdir:%s;panel;frame;command:Open an Omniprobe report of the GPU's memory accesses…;key:ctrl+U;text:%s;key:Return;messagewait:Omniprobe;mdwait;docdump:40;problemsdump" % (P, P + "/out.json"), size="1600x900")
+    t.check("said", [l for l in out if l.startswith("blit: Omniprobe") and "(omniprobe)" not in l], ["blit: Omniprobe: 3 dispatches checked; 1 access not coalesced, 2 LDS accesses with bank conflicts"])
+    body = [re.sub(r"\]\([^)]*\)", "]", l.strip("| >").rstrip()) for l in out]
+    t.check("what it checked", [l for l in body if "instrumented" in l], ["3 kernel dispatches instrumented, 6 accesses analyzed on gfx942 (128-byte cache lines)."])
+    t.check("the findings, the worst first", [l for l in body if l.startswith("[mem.hip")], [
+        "[mem.hip:11:23] | strided | global read (global\\_load\\_dword) | 65,536 / 2,048 | — | 1,024",
+        "[mem.hip:17:15] | lds\\_conflict | lds write (ds\\_write\\_b32) | — | 63,488 | 1,024",
+        "[mem.hip:20:23] | lds\\_conflict | lds read (ds\\_read\\_b32) | — | 63,488 | 1,024",
+    ])
+    probs = out[-1]
+    t.check("in the Problems tab, at their lines", [w in probs for w in (
+        "W 11:23 strided: this read is not coalesced: it uses 65,536 cache lines where 2,048 would do (32×, 63,488 more)",
+        "W 17:15 lds_conflict: this LDS write has 63,488 bank conflicts",
+        "W 20:23 lds_conflict: this LDS read has 63,488 bank conflicts",
+    )], [True, True, True])
+    t.check("the coalesced kernel's lines not among them", " 6:" in probs, False)
+    t.write("proj/none.json", "[]")
+    out = t.once("workdir:%s;panel;frame;command:Open an Omniprobe report of the GPU's memory accesses…;key:ctrl+U;text:%s;key:Return;messagewait:Omniprobe;settle" % (P, P + "/none.json"))
+    t.check("none instrumented: said how to build for it", [l for l in out if l.startswith("blit: Omniprobe") and "(omniprobe)" not in l], ["blit: Omniprobe instrumented no kernel: build the program with its pass plugin (libAMDGCNSubmitAddressMessages-rocm.so) and -g"])

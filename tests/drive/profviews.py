@@ -504,3 +504,117 @@ def test_instructions_costs(t):
     costs = [l.split()[0] for l in text.splitlines() if "%" in l.split(":")[0]]
     t.check("the function's instructions: its first with what was on it, the rest not found", "%s | %s" % (text.splitlines()[0], " ".join(costs)),
             "square in ~/count: what each of its instructions cost (75% of its samples were on these) | 75.0%")
+
+
+def coz_fixture(src):
+    """A causal profile written by hand: a.c's line 10, made faster, speeds
+    the program up (each 10% faster, a visit more of the progress point in
+    each 100), in Coz's tab-separated lines; b.c's line 20 changes nothing,
+    in its JSON lines; and an experiment on coz.h itself, left out."""
+    out = ["startup\ttime=1000"]
+    for s in range(0, 101, 10):
+        out.append("experiment\tselected=%s/a.c:10\tspeedup=%.2f\tduration=1000000000\tselected-samples=9" % (src, s / 100))
+        out.append("throughput-point\tname=done\tdelta=%d" % (100 + s))
+        out.append('{"type":"experiment","selected":"%s/b.c:20","speedup":%.2f,"duration":1000000000,"selected_samples":4}' % (src, s / 100))
+        out.append('{"type":"throughput-point","name":"done","delta":100}')
+    out.append("experiment\tselected=/usr/include/coz.h:80\tspeedup=0.00\tduration=1000000000\tselected-samples=1")
+    out.append("throughput-point\tname=done\tdelta=1")
+    out += ["runtime\ttime=5000000000", "samples\tlocation=%s/a.c:10\tcount=80" % src, '{"type":"samples","location":"%s/b.c:20","count":40}' % src]
+    return "\n".join(out) + "\n"
+
+
+def test_a_causal_profile(t):
+    # "Open a Coz profile…": a causal profile written by hand (both of Coz's
+    # formats, one run's lines of each), read as Coz's viewer reads it. The
+    # lines ranked by impact (the curve's largest normalized area: here
+    # 31%, from 0% to +50% as the line goes from 0% to 100% faster), each
+    # linked to its place, with its curve.
+    t.init(INIT)
+    P = t.path("proj")
+    t.write("proj/src/a.c", "int a;\n")
+    t.write("proj/profile.coz", coz_fixture(P + "/src"))
+    out = t.once("workdir:%s;panel;frame;command:Open a Coz profile…;key:ctrl+U;text:%s;key:Return;messagewait:Causal profile;mdwait;docdump:40" % (P, P + "/profile.coz"), size="1600x900")
+    said = [l for l in out if l.startswith("blit: Causal profile")]
+    t.check("said", said, ["blit: Causal profile: 2 lines measured; optimize %s/src/a.c:10 first (impact 31%%)" % P])
+    body = [re.sub(r"\]\([^)]*\)", "]", l.strip("| >").rstrip()) for l in out]
+    t.check("what it measured", [l for l in body if l.startswith("Causal profile:")],
+            ["Causal profile: how much faster the program goes if a line is made faster (Coz slows everything else down instead, so it can measure that). 2 lines measured in 22 experiments, against 1 progress point (done); the program ran 5.0 s."])
+    t.check("the line to optimize first", [l for l in body if l.startswith("**Optimize first")], ["**Optimize first: [src/a.c:10]**, where making it faster speeds the program up most (impact 31%)."])
+    t.check("the lines by impact", [l for l in body if l.startswith("[src/")], ["[src/a.c:10] | 31% | +50% | 80", "[src/b.c:20] | 0% | +0% | 40"])
+    t.check("a.c's curve", [l for l in body if l.startswith("- done")][:1],
+            ["- done: ▁▂▃▄▅▆▆▇▇██  0% → +0%, 10% → +9%, 20% → +17%, 30% → +23%, 40% → +29%, 50% → +33%, 60% → +38%, 70% → +41%, 80% → +44%, 90% → +47%, 100% → +50%"])
+    t.check("its link: the line in the file", [re.search(r"\]\(([^)]*)\)", l).group(1) for l in out if l.strip("| >").startswith("[src/a.c:10]")][:1], [P + "/src/a.c#L10"])
+
+
+COZ_TOY = r"""#include <coz.h>
+#include <pthread.h>
+#include <time.h>
+
+static pthread_barrier_t go, done;
+static volatile int stop;
+
+static void *a(void *p) {
+    while (pthread_barrier_wait(&go), !stop) {
+        for (volatile long x = 0; x < 8000000; x++) {}
+        pthread_barrier_wait(&done);
+    }
+    return p;
+}
+
+static void *b(void *p) {
+    while (pthread_barrier_wait(&go), !stop) {
+        for (volatile long y = 0; y < 4000000; y++) {}
+        pthread_barrier_wait(&done);
+    }
+    return p;
+}
+
+static double now(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return ts.tv_sec + ts.tv_nsec / 1e9;
+}
+
+int main(void) {
+    pthread_t ta, tb;
+    pthread_barrier_init(&go, 0, 3);
+    pthread_barrier_init(&done, 0, 3);
+    pthread_create(&ta, 0, a, 0);
+    pthread_create(&tb, 0, b, 0);
+    for (const double end = now() + 30; now() < end;) {
+        pthread_barrier_wait(&go);
+        pthread_barrier_wait(&done);
+        COZ_PROGRESS_NAMED("round");
+    }
+    stop = 1;
+    pthread_barrier_wait(&go);
+    pthread_join(ta, 0);
+    pthread_join(tb, 0);
+    return 0;
+}
+"""
+
+
+def test_causal_profiling_with_coz(t):
+    # "Profile with Coz…", with Coz itself (on CI's Linux image, which builds
+    # it): two threads that live the whole run (Coz samples a thread in
+    # batches: one that lives a few milliseconds is never sampled), a() twice
+    # as long as b(), both waited for each round, a progress point each
+    # round. Making b() faster does nothing (a() is still running); making
+    # a() faster speeds each round up, so a()'s loop is the line that
+    # matters. It runs for 30 s, for Coz's experiments (half a second each)
+    # to measure enough. (Skipped where there is no coz.)
+    if not shutil.which("coz"):
+        t.skip("no coz")
+    t.init(INIT)
+    P = t.path("proj")
+    t.write("proj/toy.c", COZ_TOY)
+    subprocess.run(["cc", "-O1", "-g", "-pthread", "-o", "toy", "toy.c", "-ldl"], cwd=P, check=True)
+    out = t.once("workdir:%s;panel;frame;command:Profile with Coz: which lines would speed the program up (causal profiling)…;key:ctrl+U;text:%s/toy;key:Return;buildwait;messagewait:Causal profile;mdwait;docdump:60" % (P, P),
+                 size="1600x900", timeout=300)
+    said = [l for l in out if l.startswith("blit: Causal profile") or l.startswith("blit: Coz")]
+    t.check("read and said", [re.sub(r"[0-9]+ lines?|toy\.c:[0-9]+|[0-9]+%", "N", l) for l in said][-1:], ["blit: Causal profile: N measured; optimize %s/N first (impact N)" % P])
+    body = [re.sub(r"\]\([^)]*\)", "]", l.strip("| >").rstrip()) for l in out]
+    top = [l for l in body if l.startswith("**Optimize first")]
+    a_loop = 1 + COZ_TOY.splitlines().index("        for (volatile long x = 0; x < 8000000; x++) {}")
+    t.check("a()'s loop matters most", [re.sub(r"impact [0-9]+%", "impact N", l) for l in top], ["**Optimize first: [toy.c:%d]**, where making it faster speeds the program up most (impact N)." % a_loop])

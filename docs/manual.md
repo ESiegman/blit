@@ -4935,6 +4935,29 @@ Each recording opens in a tab of its own:
 processes and records the one chosen (`perf record -p`, `xctrace record
 --attach`) until **Stop**; the profile opens as a recording does.
 
+**Causal profiling.** "Profile with Coz: which lines would speed the
+program up (causal profiling)…" (`\pC`, Linux) asks for the program and
+its arguments (the Debug tab's, else the one the build made) and runs it
+under [Coz](https://github.com/plasma-umass/coz) as a task, in the
+program's folder. A sampling profile says where the time goes; a causal
+profile says what making a line faster would do to the whole program, which
+differs wherever threads wait for each other. Coz measures it by slowing
+everything else down while a line runs, a different line and amount each
+half second. The program says what progress is with Coz's `COZ_PROGRESS`
+(from `coz.h`, a request done, a frame drawn) and is built with `-g`;
+the longer it runs, the surer the result. As it ends, a report opens (the
+project's state folder, `profile/causal-profile.md`), read as Coz's own
+viewer reads it: the line to optimize first, every line by impact (the
+largest normalized area under its speedup curve, as the viewer sorts them),
+the best speedup measured and its samples, each linked to its place, then
+each line's curve as a sparkline with its points ("50% → +33%": that line
+made 50% faster, the progress point 33% faster). A line made faster that
+slows the program (contention) shows its lowest point too. Few
+measurements are shown, as the viewer's slider lowers to them, and said
+so. "Open a Coz profile…" (`\pQ`) shows one made before
+(`profile.coz` or `profile.jsonl`, either of Coz's formats, or several
+runs' appended); "Open a profile…" passes a `.coz` file to it.
+
 **Counting events.** "Count the Profile tab's program's events (perf
 stat)" (Linux) runs the program under `perf stat` and opens its counters
 (cycles, instructions, branch and cache misses, each with its rate) as a
@@ -6897,10 +6920,33 @@ have them.
   program that asks for device 0 gets the GPU chosen; the Machine tab's
   GPUs heading says which.
 
+**Memory accesses (Omniprobe).** "Check the GPU kernels' memory
+accesses (Omniprobe)…" asks for the program and its arguments (the Debug
+tab's, else the one the build made) and runs it under AMD Research's
+[Omniprobe](https://github.com/AMDResearch/omniprobe) memory analysis
+(`omniprobe -i -a MemoryAnalysis -t json`) as a task, in the program's
+folder. Omniprobe swaps each kernel for an instrumented copy that reports
+every access's addresses, so the program is built with its pass plugin
+(`-fpass-plugin=OMNIPROBE/lib/plugins/libAMDGCNSubmitAddressMessages-rocm.so`)
+and `-g`; a program built without it gets no kernel instrumented, and is
+said so. As it ends, each line that wastes something is a warning in the
+Problems tab under *Omniprobe: memory accesses*, at its line and column: a
+global access not coalesced (`uncoalesced`: "it uses 65,536 cache lines
+where 2,048 would do (32×)", a strided or scattered index) and an LDS
+access with bank conflicts (`bank-conflict`: lanes waiting on the same
+bank), the same line in several dispatches of a kernel summed. A report
+opens too (the project's state folder, `gpu/memory-accesses.md`): the
+findings, the worst first, then each dispatch's accesses with their cache
+lines and runs. "Open an Omniprobe report of the GPU's memory accesses…"
+reads a JSON report written before. Omniprobe's device code knows AMD's
+data-center GPUs (gfx90a, gfx942: an MI200 or MI300), not the Radeon ones,
+and needs a ROCm it supports (7.2 ran it; 10.1 instrumented no kernel).
+
 `\dg` in the command menu has these: `R` ROCm, `a` the architectures,
 `p` clangd's view, `g` the GPUs, and `o` the occupancy calculator, `s`
 the architectures' figures, `c` and `k` the ISA compared, `H` hipify
-shown first, `L` the porting lint, `S` a sweep, `l` a value in each lane.
+shown first, `L` the porting lint, `M` Omniprobe's memory accesses (`O`
+opens a report), `S` a sweep, `l` a value in each lane.
 
 ### Problems from a file
 
@@ -12535,6 +12581,8 @@ src/dap.*          the Debug Adapter Protocol: the debugger's process (here or r
 src/appdebug.cpp   debugging: breakpoints, the session, the Debug tab, the stopped line
 src/isa.*, src/appisa.cpp  the ISA tab: a HIP file's or a program's GPU code, its kernels' resources, PC samples beside it
 src/gpukit.*, src/appgpukit.cpp  the GPU's smaller tools: instructions in words, ISA comparing, occupancy, the project's ROCm and GPUs, hipify shown first, the porting lint, sweeps
+src/omniprobe.*, src/appomniprobe.cpp  Omniprobe's memory analysis: accesses not coalesced, LDS bank conflicts, as problems and a report
+src/coz.*, src/appcoz.cpp  causal profiles (Coz): run, read as its viewer reads them, the lines by impact
 src/build.*        what a folder builds with: CMake, Meson, make, autotools, Ninja, uv and pip, and their tasks
 src/appbuild.cpp   the Build tab, the Run button, the output terminal; the folder looked at on a thread
 src/project.*      new projects: the kinds (C++, HIP, C, Python, Verilog, FPGA, STM32, ESP-IDF, MATLAB), their fields, the files and commands they make

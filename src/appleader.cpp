@@ -548,6 +548,8 @@ std::vector<Leaf> leader_tree() {
     cmd("dgp", "clangd host / GPU", "Switch clangd between the host's and the GPU's view of HIP files");
     cmd("dgH", "hipify, shown first", "Port the file from CUDA (hipify, shown first)");
     cmd("dgL", "porting lint", "Look for CUDA's assumptions in the file (porting lint)");
+    cmd("dgM", "memory accesses\xE2\x80\xA6", "Check the GPU kernels' memory accesses (Omniprobe)\xE2\x80\xA6");
+    cmd("dgO", "open Omniprobe report\xE2\x80\xA6", "Open an Omniprobe report of the GPU's memory accesses\xE2\x80\xA6");
     cmd("dgS", "sweep\xE2\x80\xA6", "Sweep a command over parameters\xE2\x80\xA6");
     cmd("dgK", "kernel sweep\xE2\x80\xA6", "Sweep a GPU kernel over parameters\xE2\x80\xA6");
     cmd("dgA", "compare arrays\xE2\x80\xA6", "Compare two arrays\xE2\x80\xA6");
@@ -841,6 +843,8 @@ std::vector<Leaf> leader_tree() {
     cmd("pm", "memory", "Record a memory profile of the Profile tab's program");
     cmd("pw", "waiting", "Record a profile of the Profile tab's program's waiting");
     cmd("pa", "attach\xE2\x80\xA6", "Attach the profiler to a running program\xE2\x80\xA6");
+    cmd("pC", "causal (Coz)\xE2\x80\xA6", "Profile with Coz: which lines would speed the program up (causal profiling)\xE2\x80\xA6");
+    cmd("pQ", "open Coz profile\xE2\x80\xA6", "Open a Coz profile\xE2\x80\xA6");
     cmd("ps", "perf stat", "Count the Profile tab's program's events (perf stat)");
     cmd("pT", "top-down", "Show where the Profile tab's program's pipeline slots go (top-down)");
     cmd("pO", "OpenMP", "Show the profile's OpenMP regions");
