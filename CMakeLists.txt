@@ -480,7 +480,7 @@ target_sources(blit PRIVATE src/appnav.cpp)
 target_sources(blit PRIVATE src/serial.cpp src/streamtab.cpp src/serialtab.cpp src/appserial.cpp src/pump.cpp)
 # Embedded checks and decoders: serial frames, an STM32H7's DMA buffers, udev
 # rules, clock trees, GPIO pins (embcheck.cpp), and their commands (appemb.cpp).
-target_sources(blit PRIVATE src/appemb.cpp src/embcheck.cpp src/apppio.cpp src/appmca.cpp src/appmex.cpp src/apppyconsole.cpp src/topdown.cpp src/appprojects.cpp src/sysview.cpp src/appsysview.cpp src/blockdesign.cpp src/hls.cpp src/apphls.cpp src/triton.cpp src/arraycmp.cpp src/apparraycmp.cpp src/lfs.cpp src/applfs.cpp src/todos.cpp src/apptodos.cpp src/appcompare.cpp src/tex.cpp src/apptex.cpp src/appgitlab.cpp src/espparts.cpp src/appesp.cpp src/can.cpp src/appcan.cpp src/mcuboot.cpp src/appmcuboot.cpp src/scpi.cpp src/appscpi.cpp src/usbdesc.cpp src/appusbdesc.cpp src/appble.cpp src/fsimage.cpp src/appfsimage.cpp src/heaptrace.cpp src/appheaptrace.cpp src/secboot.cpp src/appsecboot.cpp src/misra.cpp src/appmisra.cpp src/trustzone.cpp src/apptrustzone.cpp src/ulp.cpp src/appulp.cpp src/wokwi.cpp src/appwokwi.cpp)
+target_sources(blit PRIVATE src/appemb.cpp src/embcheck.cpp src/apppio.cpp src/appmca.cpp src/appmex.cpp src/apppyconsole.cpp src/topdown.cpp src/appprojects.cpp src/sysview.cpp src/appsysview.cpp src/blockdesign.cpp src/hls.cpp src/apphls.cpp src/triton.cpp src/arraycmp.cpp src/apparraycmp.cpp src/lfs.cpp src/applfs.cpp src/todos.cpp src/apptodos.cpp src/appcompare.cpp src/tex.cpp src/apptex.cpp src/appgitlab.cpp src/espparts.cpp src/appesp.cpp src/can.cpp src/appcan.cpp src/mcuboot.cpp src/appmcuboot.cpp src/scpi.cpp src/appscpi.cpp src/usbdesc.cpp src/appusbdesc.cpp src/appble.cpp src/fsimage.cpp src/appfsimage.cpp src/heaptrace.cpp src/appheaptrace.cpp src/secboot.cpp src/appsecboot.cpp src/misra.cpp src/appmisra.cpp src/trustzone.cpp src/apptrustzone.cpp src/ulp.cpp src/appulp.cpp src/wokwi.cpp src/appwokwi.cpp src/cython.cpp src/appcython.cpp src/pyasync.cpp src/apppyasync.cpp src/pyimportgraph.cpp src/regextest.cpp src/apppyimports.cpp src/mltbx.cpp src/appmltbx.cpp src/slx.cpp src/appslx.cpp)
 # FPGA work: expressions over a design's names (a wave search, parameters' values).
 target_sources(blit PRIVATE src/hdlexpr.cpp src/apphdlcheck.cpp src/vivadomsgs.cpp src/appfpgamsg.cpp src/appfpgagen.cpp)
 # The loopback socket module (a tool's TCP port here, connected to again as
@@ -739,6 +739,30 @@ if(BLIT_DEV)
   add_executable(blit_wokwi_test tests/wokwi_test.cpp src/wokwi.cpp)
   target_link_libraries(blit_wokwi_test PRIVATE blit_core)
   add_test(NAME wokwi COMMAND blit_wokwi_test)
+  # Cython's annotation (tests/cython_test.cpp).
+  add_executable(blit_cython_test tests/cython_test.cpp src/cython.cpp)
+  target_link_libraries(blit_cython_test PRIVATE blit_core)
+  add_test(NAME cython COMMAND blit_cython_test)
+  # A Python program's asyncio tasks (tests/pyasync_test.cpp).
+  add_executable(blit_pyasync_test tests/pyasync_test.cpp src/pyasync.cpp)
+  target_link_libraries(blit_pyasync_test PRIVATE blit_core)
+  add_test(NAME pyasync COMMAND blit_pyasync_test)
+  # A Python project's import graph and import-linter contracts (tests/pyimportgraph_test.cpp).
+  add_executable(blit_pyimportgraph_test tests/pyimportgraph_test.cpp src/pyimportgraph.cpp)
+  target_link_libraries(blit_pyimportgraph_test PRIVATE blit_core)
+  add_test(NAME pyimportgraph COMMAND blit_pyimportgraph_test)
+  # A regular expression tried with Python's re (tests/regextest_test.cpp).
+  add_executable(blit_regextest_test tests/regextest_test.cpp src/regextest.cpp)
+  target_link_libraries(blit_regextest_test PRIVATE blit_core)
+  add_test(NAME regextest COMMAND blit_regextest_test)
+  # A MATLAB toolbox's identifier, version and pages (tests/mltbx_test.cpp).
+  add_executable(blit_mltbx_test tests/mltbx_test.cpp src/mltbx.cpp)
+  target_link_libraries(blit_mltbx_test PRIVATE blit_core)
+  add_test(NAME mltbx COMMAND blit_mltbx_test)
+  # A Simulink model read without Simulink (tests/slx_test.cpp).
+  add_executable(blit_slx_test tests/slx_test.cpp src/slx.cpp src/xmltree.cpp)
+  target_link_libraries(blit_slx_test PRIVATE blit_archive blit_lsp blit_core)
+  add_test(NAME slx COMMAND blit_slx_test)
   # ESP32 secure boot and flash encryption (tests/secboot_test.cpp).
   add_executable(blit_secboot_test tests/secboot_test.cpp src/secboot.cpp)
   target_link_libraries(blit_secboot_test PRIVATE blit_core)

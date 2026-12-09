@@ -754,6 +754,11 @@ void App::commands_create() {
     own("Publish the MATLAB script as HTML", {}, [this] { matlab_publish("html"); });
     own("Publish the MATLAB script as PDF", {}, [this] { matlab_publish("pdf"); });
     own("Import the live script as a .m", {}, [this] { matlab_import_mlx(); });
+    own("Save the live script as plain text (.m)\xE2\x80\xA6", {}, [this] { matlab_mlx_live(); });
+    own("Package the MATLAB toolbox (.mltbx)", {}, [this] { matlab_toolbox_package(); });
+    own("Show what the MATLAB function needs (files and toolboxes)", {}, [this] { matlab_depends(); });
+    own("Show the Simulink model", {}, [this] { slx_show(); });
+    own("Run the Simulink model (sim)", {}, [this] { slx_run(); });
     own("Plot a system's step, Bode and pole-zero\xE2\x80\xA6", {}, [this] { matlab_viewer(0); });
     own("Plot a filter's response or a signal's spectrum\xE2\x80\xA6", {}, [this] { matlab_viewer(1); });
     own("Open the Tcl console\xE2\x80\xA6", {}, [this] { tcl_open(); });
@@ -914,6 +919,10 @@ void App::commands_create() {
     own("Show the heap trace (ESP-IDF)", {}, [this] { heap_trace_show(); });
     own("Show the ULP programs (ESP-IDF)", {}, [this] { ulp_show(); });
     own("Simulate the board in Wokwi", {}, [this] { wokwi_run(); });
+    own("Annotate the Cython file (cython -a)", {}, [this] { cython_annotate(); });
+    own("Show a Python program's asyncio tasks\xE2\x80\xA6", {}, [this] { pyasync_show(); });
+    own("Show the Python import graph", {}, [this] { py_imports_show(); });
+    own("Try a regular expression (Python's re)\xE2\x80\xA6", {}, [this] { regex_test(); });
     own("Run a Wokwi scenario\xE2\x80\xA6", {}, [this] { wokwi_scenario(); });
     own("Watch the ULP's variables live (ESP-IDF)", {}, [this] { ulp_watch(); });
     own("Check secure boot and flash encryption (ESP-IDF)", {}, [this] { secboot_check_show(); });

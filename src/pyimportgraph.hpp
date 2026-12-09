@@ -1,0 +1,43 @@
+#pragma once
+// A Python project's import graph (pydeps' picture, import-linter's
+// contracts): which of its modules import which, put together at a depth
+// of the dotted names ("pkg.sub"), its import cycles (strongly connected
+// modules), and the contracts an .importlinter (or setup.cfg's or
+// pyproject.toml's [tool.importlinter]) keeps: layers, each importing only
+// those under it, and forbidden imports.
+#include <map>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "common.hpp"
+
+namespace blit {
+
+struct PyImport {
+    std::string from, to;  // modules, dotted
+    std::string path;      // the importing file (relative)
+    u32 line = 0;
+    std::string why;       // the line
+};
+
+struct PyContract {
+    std::string name, type;  // "layers", "forbidden"
+    std::vector<std::string> layers;              // highest first
+    std::vector<std::string> sources, forbidden;  // (forbidden)
+};
+// The contracts in an import-linter configuration (INI: .importlinter,
+// setup.cfg; TOML: pyproject.toml's [[tool.importlinter.contracts]]).
+std::vector<PyContract> py_contracts(std::string_view text, bool toml);
+
+struct PyGraph {
+    std::vector<std::string> modules;  // (at the depth)
+    std::map<std::pair<std::string, std::string>, std::vector<PyImport>> edges;
+    std::vector<std::vector<std::string>> cycles;  // each a strongly connected set, sorted
+    std::vector<std::pair<std::string, PyImport>> broken;  // a contract's name, and the import that breaks it
+};
+// `depth`: the dotted name's parts kept (0: whole).
+PyGraph py_graph(const std::vector<PyImport>& imports, int depth, const std::vector<PyContract>& contracts);
+std::string py_graph_markdown(const PyGraph& g, const std::vector<PyContract>& contracts, int depth, const std::string& root);
+
+}  // namespace blit

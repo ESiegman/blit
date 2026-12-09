@@ -266,7 +266,7 @@ bool App::init(std::string* err) {
             }
             file_ok = pane_->doc->ed.open(opt_.file, &file_err);
             if (file_ok && is_notebook_path(opt_.file)) nb_load(*pane_->doc);  // (a notebook: the script of its cells)
-            if (file_ok && is_mlx_path(opt_.file)) mlx_load(*pane_->doc);       // (a live script: its script)
+            if (file_ok && (is_mlx_path(opt_.file) || is_mlapp_path(opt_.file))) mlx_load(*pane_->doc);       // (a live script: its script)
             // Parsing starts right away, so colours are usually ready before
             // the window is.
             if (file_ok) start_syntax(opt_.goto_line > 0 ? opt_.goto_line - 1 : 0, true);
@@ -914,7 +914,7 @@ bool App::open_path(const char* p, bool must_exist) {
         fresh->as_text = text_open_;  // (a CSV or TSV: its text, not its table, when it comes)
     } else if (fresh->ed.open(p, &err)) {
         if (is_notebook_path(full)) nb_load(*fresh);  // (a notebook: the script of its cells)
-        if (is_mlx_path(full)) mlx_load(*fresh);      // (a live script: its script, read-only)
+        if (is_mlx_path(full) || is_mlapp_path(full)) mlx_load(*fresh);      // (a live script: its script, read-only)
         if (!fresh->nb && !fresh->mlx) encoding_detect(*fresh);  // (not UTF-8: read as what it is, and written back so)
         vendor_note(*fresh);  // (vendored or generated code: not typed in until allowed)
         if (!fresh->nb && !fresh->mlx) undo_restore(*fresh);  // (its undo history, kept when it was last closed with this text)

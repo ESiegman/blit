@@ -1404,6 +1404,34 @@ class Matlab:
             with open(path, "w") as o:
                 o.write(html if fmt == "html" else "%PDF-1.4\n" + html)
             return {"path": path}
+        if what == "depends":
+            # (the .m files of its folder whose names it mentions, and theirs; a toolbox for "fir1")
+            src = args[0]
+            seen, todo, prods = [src], [src], [{"name": "MATLAB", "version": "26.2", "certain": True}]
+            while todo:
+                f = todo.pop()
+                text = open(f).read()
+                if "fir1(" in text and len(prods) == 1:
+                    prods.append({"name": "Signal Processing Toolbox", "version": "26.2", "certain": True})
+                for fn in sorted(os.listdir(os.path.dirname(f))):
+                    g = os.path.join(os.path.dirname(f), fn)
+                    if fn.endswith(".m") and g not in seen and re.search(r"\b%s\s*\(" % re.escape(fn[:-2]), text):
+                        seen.append(g)
+                        todo.append(g)
+            return {"files": seen, "products": prods}
+        if what == "package":
+            folder, name, version, ident, out, prj = args
+            files = []
+            for d, dirs, fs in os.walk(folder):
+                dirs[:] = sorted(x for x in dirs if not x.startswith(".") and not (d == folder and x in ("release", "build")))
+                files += [os.path.join(d, f) for f in sorted(fs) if not f.startswith(".")]
+            os.makedirs(os.path.dirname(out), exist_ok=True)
+            import zipfile
+            with zipfile.ZipFile(out, "w") as z:
+                z.writestr("metadata/identifier", ident)
+                for f in files:
+                    z.write(f, "fsroot/" + os.path.relpath(f, folder))
+            return {"path": out, "name": name, "version": version, "files": files, "products": [{"name": "MATLAB", "version": "26.2", "certain": True}]}
         raise MatlabError("blit_session: no such question: %s" % what)
 
 

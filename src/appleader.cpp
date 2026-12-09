@@ -423,6 +423,10 @@ std::vector<Leaf> leader_tree() {
     cmd("yv", "console variables", "Show the Python console's variables");
     cmd("yi", "interpreter\xE2\x80\xA6", "Choose the project's Python\xE2\x80\xA6");
     cmd("yr", "find Python again", "Find the project's Python again");
+    cmd("yC", "cython annotate", "Annotate the Cython file (cython -a)");
+    cmd("yA", "asyncio tasks\xE2\x80\xA6", "Show a Python program's asyncio tasks\xE2\x80\xA6");
+    cmd("yI", "import graph", "Show the Python import graph");
+    cmd("yR", "regex tester\xE2\x80\xA6", "Try a regular expression (Python's re)\xE2\x80\xA6");
 
     group("n", "notebook / cells");
     cmd("nn", "run cell", "Run the cell (# %%)");
@@ -579,6 +583,11 @@ std::vector<Leaf> leader_tree() {
     cmd("mH", "publish HTML", "Publish the MATLAB script as HTML");
     cmd("mD", "publish PDF", "Publish the MATLAB script as PDF");
     cmd("mm", "import .mlx", "Import the live script as a .m");
+    cmd("mL", "save .mlx as plain text\xE2\x80\xA6", "Save the live script as plain text (.m)\xE2\x80\xA6");
+    cmd("mT", "package toolbox (.mltbx)", "Package the MATLAB toolbox (.mltbx)");
+    cmd("md", "what it needs", "Show what the MATLAB function needs (files and toolboxes)");
+    cmd("mk", "simulink model", "Show the Simulink model");
+    cmd("mK", "simulink run (sim)", "Run the Simulink model (sim)");
     cmd("mt", "system plots\xE2\x80\xA6", "Plot a system's step, Bode and pole-zero\xE2\x80\xA6");
     cmd("mf", "filter / spectrum\xE2\x80\xA6", "Plot a filter's response or a signal's spectrum\xE2\x80\xA6");
     cmd("mM", "debug MEX", "Debug the MEX file in MATLAB");

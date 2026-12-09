@@ -3043,7 +3043,7 @@ recognises by itself:
 | Linker script | `linkerscript` | `.ld`, `.lds` |
 | Devicetree | `devicetree` | `.dts`, `.dtsi`, `.dtso`, `.overlay` |
 | Kconfig | `kconfig` | `Kconfig`, `Kconfig.*`, and the configurations made with it: `sdkconfig`, `sdkconfig.*`, `defconfig`, `*_defconfig` |
-| MATLAB | `matlab` | `.m` (a MATLAB one), `.mlx` (shown as its script, read only: see "MATLAB" under Building) |
+| MATLAB | `matlab` | `.m` (a MATLAB one), `.mlx` and `.mlapp` (shown as their code, read only: see "MATLAB" under Building) |
 
 A `.m` file is MATLAB's or Objective-C's, told apart by its first line:
 Objective-C's starts with `//`, `/*`, a `#` directive or an `@` keyword,
@@ -5469,6 +5469,30 @@ These are in the `\` leader's **y** (python) group and the command palette:
   own (`tmp_path`, `monkeypatch`, `capsys`...) are said to be its.
 - **Strip notebook outputs in commits** (`\` y s): see
   [Notebooks](#notebooks).
+- **Annotate the Cython file (cython -a)** (`\` y C) runs `cython -a` (the
+  project's `.venv`'s, else the one on the PATH; `--cplus` for a file that
+  says `# distutils: language = c++`) on the `.pyx`, or `.py` in Cython's
+  pure Python mode, in front, into blit's cache, and puts each line that calls into Python
+  in Problems as a warning with Cython's score, the worst first on a page.
+  The yellow lines of Cython's HTML, without leaving the editor.
+- **Show a Python program's asyncio tasks…** (`\` y A) lists the Python
+  processes running here; the one you pick is read with its own Python's
+  `python -m asyncio pstree PID` (Python 3.14 and later), and the tree of
+  its tasks, each with the coroutines it is awaiting in and where, opens
+  on a page. A cycle of tasks awaiting each other is said first: that is
+  the hang.
+- **Show the Python import graph** (`\` y I) draws the project's modules
+  and the imports between them (whole module names, else packages to as
+  many levels as can be drawn), its import cycles with the line of each
+  import in them, and the contracts of an import-linter configuration
+  (`.importlinter`, `setup.cfg`, or `pyproject.toml`'s
+  `[[tool.importlinter.contracts]]`: `layers` and `forbidden`), each kept
+  or broken. The imports that break one are errors in Problems.
+- **Try a regular expression (Python's re)…** (`\` y R) asks for a
+  pattern and runs it with the project's Python's own `re` over the
+  selection, else the whole file: a page of each match with its line
+  (a link to it) and each group, named groups by name. A pattern that does
+  not compile says why, with a caret at the place.
 
 ### The Python console
 
@@ -7403,6 +7427,45 @@ blit). "Import the live script as a .m" (`\ m m`) writes the `.mlx` in
 front as a plain script beside it: its code, its title and headings as
 `%%` sections, its text as `%` comments, and the outputs it was saved
 with, as text, under a last section.
+"Save the live script as plain text (.m)…" (`\ m L`) writes it as
+MATLAB's plain-text live script instead (the Live Code file format of
+R2025a and later): its code as written, its title as `%[text] # `, its
+headings as `%[text] ## `, its text as `%[text] ` lines (Markdown's
+marks escaped), and the appendix MATLAB keeps at the end. It is a `.m`,
+so blit edits and saves it as text, git diffs it line by line, and it
+runs in MATLAB section by section as any script does here; MATLAB opens
+it in the Live Editor. Its name is asked for, `NAMELive.m` first: a
+`.m` of the same name as the `.mlx` would shadow it on MATLAB's path.
+Equations, pictures, controls and the saved outputs are left out (MATLAB
+makes the outputs again when it runs it).
+
+**Toolboxes.** "Package the MATLAB toolbox (.mltbx)" (`\ m T`) has
+MATLAB package the project (its `toolbox` folder, if it has one) with
+`matlab.addons.toolbox.packageToolbox` into `release/NAME.mltbx`. A
+toolbox packaging project (`.prj`, the Package a Toolbox app's) in the
+project's folder is used as it is; otherwise the name is the folder's, the
+version the one `Contents.m` says (`% Version 1.3 ...`, made `1.3.0`),
+hidden files, `release/` and `build/` are left out, and the identifier is
+made from the name, the same each time, so that installing a newer one
+replaces the older. The products its code calls are listed on the page
+that opens (and, in R2026b and later, written into the toolbox as what it
+needs), with every file it holds.
+"Show what the MATLAB function needs (files and toolboxes)" (`\ m d`)
+asks MATLAB (`matlab.codetools.requiredFilesAndProducts`, the Dependency
+Analyzer's reading) about the `.m` or `.mlx` in front: the project's files
+it calls and theirs, files from outside the project it would need too, and
+the toolboxes, each linked.
+
+**Simulink.** "Show the Simulink model" (`\ m k`) reads the `.slx` in
+front, or the project's (one picked when it has several), without
+Simulink: each system, the top one first and then each subsystem under
+it, drawn as its blocks and the lines between their ports, with a table
+of each block's type and the parameters set on it (where it is drawn left
+out). "Run the Simulink model (sim)" (`\ m K`) has the MATLAB kept at its
+prompt run `sim` on it, its folder on the path: each signal it logs
+(`logsout`) and each output (`yout`) is plotted, a figure each, in the
+Plots tab, and the run's output is left in `blit_out`. Running it needs
+Simulink; reading it does not.
 
 The command menu's `\ m` group has all of these. Each is a command, so a
 script runs it by its name (`blit.run("Open the MATLAB command window")`).
@@ -7423,6 +7486,10 @@ A live script (`.mlx`) opens read only, as the script it holds: its code
 as written, a title or a heading as a `%%` section line, its text as `%`
 comment lines (equations, pictures and the outputs saved with it are left
 out; "Import the live script as a .m", above, keeps those outputs' text).
+An App Designer app (`.mlapp`) opens the same way, read only, as its
+classdef: its components as `createComponents` makes them, its callbacks
+and properties, to read, search and go to definitions in. Edit it in App
+Designer, which keeps the layout beside the code.
 A MAT-file opens as a table ("Tables", below).
 
 **Debugging and profiling a MATLAB run configuration** are MATLAB's

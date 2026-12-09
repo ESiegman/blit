@@ -1,0 +1,48 @@
+// A MATLAB toolbox (mltbx.hpp): its identifier, its version from
+// Contents.m, and the pages.
+#include <cstdio>
+#include <string>
+
+#include "mltbx.hpp"
+
+using namespace blit;
+
+static int failed = 0;
+
+static void check(const char* what, const std::string& got, const std::string& want) {
+    if (got == want) return;
+    std::printf("FAIL: %s\n    expected %s\n    got      %s\n", what, want.c_str(), got.c_str());
+    ++failed;
+}
+
+int main() {
+    const std::string id = mltbx_uuid("filters");
+    check("the same each time", mltbx_uuid("filters"), id);
+    check("another for another name", std::to_string(mltbx_uuid("filter") != id), "1");
+    check("its form", std::to_string(id.size()) + id.substr(8, 1) + id.substr(13, 1) + id.substr(14, 1) + id.substr(18, 1) + id.substr(23, 1), "36--4--");
+    check("its variant", std::to_string(std::string("89ab").find(id[19]) != std::string::npos), "1");
+
+    check("version", mltbx_version("% FILTERS  Filters for the lab\n% Version 1.2 (R2026b) 09-Dec-2026\n%\n% Files\n"), "1.2.0");
+    check("version, three parts", mltbx_version("%   Version 2.0.13 09-Dec-2026\n"), "2.0.13");
+    check("none", mltbx_version("% Files\n%   lowpass - a filter\n"), "1.0.0");
+    check("toolbox prj", std::to_string(mltbx_is_toolbox_prj("<deployment-project plugin=\"plugin.toolbox\" plugin-version=\"1.0\">")) + std::to_string(mltbx_is_toolbox_prj("<deployment-project plugin=\"plugin.apptool\">")), "10");
+
+    MlPackaged p;
+    p.path = "/p/release/filters.mltbx", p.name = "filters", p.version = "1.2.0", p.id = id, p.bytes = 2048;
+    p.files = {"/p/lowpass.m", "/p/doc/GettingStarted.mlx"};
+    p.products = {{"MATLAB", "26.2", true}, {"Signal Processing Toolbox", "26.2", true}};
+    const std::string md = mltbx_markdown(p, "/p");
+    check("title", md.substr(0, md.find('\n')), "# Toolbox filters 1.2.0");
+    check("where and how large", std::to_string(md.find("[release/filters.mltbx](/p/release/filters.mltbx) (2.0 KB)") != std::string::npos), "1");
+    check("products", std::to_string(md.find("| Signal Processing Toolbox | 26.2 |") != std::string::npos), "1");
+    check("files", std::to_string(md.find("## Files (2)\n\n- [lowpass.m](/p/lowpass.m)\n- [doc/GettingStarted.mlx](/p/doc/GettingStarted.mlx)\n") != std::string::npos), "1");
+
+    const std::string d = mldeps_markdown("/p/run.m", {"/p/run.m", "/p/lowpass.m", "/opt/lib/helper.m"}, {{"MATLAB", "26.2", true}}, "/p");
+    check("deps title", d.substr(0, d.find('\n')), "# What run.m needs");
+    check("only MATLAB", std::to_string(d.find("Only MATLAB itself") != std::string::npos), "1");
+    check("the project's", std::to_string(d.find("## The project's files (1)\n\n- [lowpass.m](/p/lowpass.m)\n") != std::string::npos), "1");
+    check("outside", std::to_string(d.find("## Files outside the project (1)") != std::string::npos && d.find("[/opt/lib/helper.m](/opt/lib/helper.m)") != std::string::npos), "1");
+    if (failed) std::printf("%d failed\n", failed);
+    else std::printf("mltbx: all passed\n");
+    return failed ? 1 : 0;
+}

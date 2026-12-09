@@ -2647,6 +2647,18 @@ private:
     bool wokwi_ready(std::string* root);  // wokwi.toml and the token there (appwokwi.cpp)
     void wokwi_run();
     void wokwi_scenario();
+    void pyasync_show();  // a running Python program's asyncio tasks (apppyasync.cpp)
+    void cython_annotate();  // cython -a on the file in front: its lines that call into Python (appcython.cpp)
+    u64 cython_problems_ = 0;
+    void py_imports_show();  // the project's Python import graph, cycles and import-linter contracts (apppyimports.cpp)
+    u64 py_imports_problems_ = 0;
+    void regex_test();  // a regular expression tried with Python's re on the selection or the file (apppyimports.cpp)
+    std::string regex_last_;
+    void matlab_toolbox_package();  // the project packaged as an .mltbx by MATLAB (appmltbx.cpp)
+    void matlab_depends();          // the files and toolboxes the function in front needs (appmltbx.cpp)
+    void slx_pick(std::function<void(const std::string&)> then);  // the .slx in front, else the project's (appslx.cpp)
+    void slx_show();  // a Simulink model's systems, read without Simulink (appslx.cpp)
+    void slx_run();   // sim() in MATLAB, its logged signals plotted (appslx.cpp)
     void heap_trace_show();  // ESP-IDF's heap trace dump in the tab in front (appheaptrace.cpp)
     // Filesystem images (appfsimage.cpp): built, flashed, unpacked and listed.
     std::string fs_root();
@@ -2970,6 +2982,7 @@ private:
     void matlab_export_figure();
     void matlab_publish(const std::string& format);
     void matlab_import_mlx();
+    void matlab_mlx_live();  // the .mlx in front as a plain-text live script (appmatlabui.cpp)
     void matlab_viewer(int what);  // 0 an LTI system's responses, 1 a filter's or a signal's
     void matlab_test_diff_show(const std::string& name, const std::string& message);
     bool nb_save(Doc& d, std::string* err);
