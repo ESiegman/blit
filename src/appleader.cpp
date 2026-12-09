@@ -897,6 +897,7 @@ std::vector<Leaf> leader_tree() {
     cmd("pC", "causal (Coz)\xE2\x80\xA6", "Profile with Coz: which lines would speed the program up (causal profiling)\xE2\x80\xA6");
     cmd("pQ", "open Coz profile\xE2\x80\xA6", "Open a Coz profile\xE2\x80\xA6");
     cmd("ps", "perf stat", "Count the Profile tab's program's events (perf stat)");
+    cmd("pe", "energy (RAPL)", "Measure the Profile tab's program's energy (RAPL)");
     cmd("pT", "top-down", "Show where the Profile tab's program's pipeline slots go (top-down)");
     cmd("pO", "OpenMP", "Show the profile's OpenMP regions");
     cmd("pU", "CPU topology", "Show the CPU topology");

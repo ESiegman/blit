@@ -4999,6 +4999,21 @@ stat)" (Linux) runs the program under `perf stat` and opens its counters
 (cycles, instructions, branch and cache misses, each with its rate) as a
 table.
 
+**Energy.** "Measure the Profile tab's program's energy (RAPL)" (`\pe`,
+Linux) runs the program five times under `perf stat -a`. It reads every
+energy counter the CPU's power PMU has: `energy-pkg` (the whole package),
+`energy-cores`, `energy-ram`, `energy-gpu` and `energy-psys`. Then it
+counts them again while the machine sits idle for as long as one run
+took. RAPL measures the whole machine, so the idle reading is subtracted.
+The page shows, for each domain, the joules per run and their spread, the
+idle's share, the program's own share, and its mean power. When the same
+program was measured before, it also shows the change since then, so a
+change can be judged in joules as well as in time. Counting the whole
+machine needs `kernel.perf_event_paranoid` at 0 or lower, or root; when
+it isn't, the page says so. Virtual machines often expose the counters
+but read them as 0. (The script's parsing was tested with perf 7.0's own
+output; the counts themselves were not read on a real RAPL machine.)
+
 **Where the pipeline's slots go.** "Show where the Profile tab's
 program's pipeline slots go (top-down)" (`\pT`, Linux) runs the program
 under `perf stat -M` with the CPU's top-down metrics, two levels of them:

@@ -2221,6 +2221,7 @@ private:
     void prof_attach_pick();  // "Attach the profiler to a running program…"
     void prof_attach(i64 pid, const std::string& name);
     void prof_stat();  // "Count the Profile tab's program's events (perf stat)"
+    void prof_energy();  // "Measure the Profile tab's program's energy (RAPL)"
     void prof_insns();  // "Show the profiled function's instructions by cost" (I)
     void build_times_pick();  // "Read the build's times…" (appcpp.cpp)
     void build_times_open(const std::string& dir);

@@ -29,6 +29,7 @@
 #include "openmp.hpp"
 #include "topology.hpp"
 #include "profile.hpp"
+#include "rapl.hpp"
 #include "profread.hpp"
 #include "projenv.hpp"
 #include "remote.hpp"
@@ -2501,6 +2502,48 @@ std::string App::prof_note(bool sum) {
     if (sum) return pane_->doc->prof ? pane_->doc->prof->sum : std::string("no profile in front");
     if (pane_->doc->prof) return pane_->doc->prof->p->note;
     return profui_->shown ? profui_->shown->note : std::string();
+}
+
+// "Measure the Profile tab's program's energy (RAPL)" (rapl.hpp): the
+// program run five times under perf stat -a with the power PMU's energy
+// counters, the machine idle for as long after, a page of joules, and the
+// change from the last measurement of the same program.
+void App::prof_energy() {
+    ProfUi& u = *profui_;
+    const std::string program = prof_program();
+    if (program.empty()) return notify("Choose what the Profile tab runs first");
+    std::string host, there = program;
+    const bool remote = split_remote(program, &host, &there);
+#if defined(__APPLE__)
+    if (!remote) return notify("RAPL's energy counters are read by Linux's perf: a Mac's are powermetrics', as root", 1);
+#endif
+    constexpr int kRuns = 5;
+    const std::string cmd = rapl_script(sh_word(there), u.args, kRuns);
+    std::string dir = u.cwd.empty() ? (remote ? std::string() : parent_of(program)) : u.cwd;
+    if (remote && !dir.starts_with("ssh://")) dir = "ssh://" + host + (dir.empty() ? parent_of(there) : dir);
+    const std::string name = there.substr(there.find_last_of('/') + 1);
+    const std::string last = cache_dir() + "/energy/" + std::to_string(std::hash<std::string>{}(program)) + ".json";
+    notify("Measuring " + name + "'s energy (" + std::to_string(kRuns) + " runs, then idle as long)\xE2\x80\xA6");
+    cpp_job([cmd, dir, name, last](std::stop_token) -> std::function<void(App&)> {
+        std::string out, before_text, err;
+        fs_run(dir, cmd, &out, 1'800'000);
+        const RaplMeasure m = rapl_output(out);
+        fs_read(last, &before_text, 1u << 20);
+        const RaplRun before = rapl_perf_json(before_text);
+        const std::string md = rapl_markdown(m, name, before, kRuns);
+        if (rapl_why(m).empty()) {
+            // (Kept for the next time: perf's own lines.)
+            const size_t a = out.find("blit: run\n"), b = out.find("blit: idle\n");
+            fs_mkdirs(parent_of(last), &err);
+            if (a != std::string::npos) fs_write(last, out.substr(a + 10, b == std::string::npos ? std::string::npos : b - a - 10), &err);
+        }
+        const std::string why = rapl_why(m);
+        return [md, name, why](App& a) {
+            a.unnotify("Measuring " + name + "'s energy (" + std::to_string(kRuns) + " runs, then idle as long)\xE2\x80\xA6");
+            a.docs_open("Energy: " + name, md);
+            if (!why.empty()) a.notify("Energy: " + why, 1);
+        };
+    });
 }
 
 }  // namespace blit

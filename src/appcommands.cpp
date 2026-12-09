@@ -1029,6 +1029,7 @@ void App::commands_create() {
     own("Profile with Coz: which lines would speed the program up (causal profiling)\xE2\x80\xA6", {}, [this] { coz_profile(); });
     own("Open a Coz profile\xE2\x80\xA6", {}, [this] { coz_open_pick(); });
     own("Count the Profile tab's program's events (perf stat)", {}, [this] { prof_stat(); });
+    own("Measure the Profile tab's program's energy (RAPL)", {}, [this] { prof_energy(); });
     own("Show where the Profile tab's program's pipeline slots go (top-down)", {}, [this] { prof_topdown(); });
     own("Show the profile's OpenMP regions", {}, [this] { prof_openmp(); });
     own("Show the CPU topology", {}, [this] { cpu_topology(); });

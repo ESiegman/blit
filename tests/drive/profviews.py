@@ -618,3 +618,46 @@ def test_causal_profiling_with_coz(t):
     top = [l for l in body if l.startswith("**Optimize first")]
     a_loop = 1 + COZ_TOY.splitlines().index("        for (volatile long x = 0; x < 8000000; x++) {}")
     t.check("a()'s loop matters most", [re.sub(r"impact [0-9]+%", "impact N", l) for l in top], ["**Optimize first: [toy.c:%d]**, where making it faster speeds the program up most (impact N)." % a_loop])
+
+
+FAKE_PERF_ENERGY = r"""#!/bin/sh
+# perf stat -a [-r N] -j -e EVENTS -o FILE -- PROGRAM...: the energy lines in
+# FILE as perf writes them; the runs' (with -r) or the idle's (sleep).
+r=; while [ "$1" != "--" ]; do case "$1" in -o) shift; o=$1 ;; -r) r=1 ;; -e) shift; echo "$1" >> "$(dirname "$0")/events" ;; esac; shift; done
+shift; "$@" >/dev/null 2>&1
+if [ -n "$r" ]; then
+printf '%s\n' '{"counter-value" : "6.000000", "unit" : "Joules", "event" : "power/energy-pkg/", "variance" : 2.00, "event-runtime" : 1, "pcnt-running" : 100.00}' \
+  '{"counter-value" : "1.500000", "unit" : "Joules", "event" : "power/energy-ram/", "variance" : 3.00, "event-runtime" : 1, "pcnt-running" : 100.00}' \
+  '{"counter-value" : "500000000.000000", "unit" : "", "event" : "duration_time", "variance" : 1.00, "event-runtime" : 3, "pcnt-running" : 100.00}' > "$o"
+else
+printf '%s\n' '{"counter-value" : "1.000000", "unit" : "Joules", "event" : "power/energy-pkg/", "variance" : 0.00, "event-runtime" : 1, "pcnt-running" : 100.00}' \
+  '{"counter-value" : "0.500000", "unit" : "Joules", "event" : "power/energy-ram/", "variance" : 0.00, "event-runtime" : 1, "pcnt-running" : 100.00}' > "$o"
+fi
+"""
+
+
+def test_energy(t):
+    # The Profile tab's program's energy: run five times under perf stat -a
+    # with the machine's RAPL energy events (energy-pkg and energy-ram here,
+    # their .scale files left out), then perf over a sleep as long as one
+    # run, for the idle; the page gives each domain's joules less the idle's,
+    # and the power. (perf a stand-in: RAPL needs the machine's own counters.)
+    setup(t)
+    cmd = "command:Measure the Profile tab's program's energy (RAPL)"
+    if t.mac:
+        got = t.once("prof:program=/usr/bin/true;%s" % cmd)
+        t.check("a Mac: said so", got[-1], "blit: RAPL's energy counters are read by Linux's perf: a Mac's are powermetrics', as root")
+        return
+    t.write("fakebin/perf", FAKE_PERF_ENERGY, mode=0o755)
+    for e in ("energy-pkg", "energy-pkg.scale", "energy-pkg.unit", "energy-ram", "energy-ram.scale"):
+        t.write("rapl/" + e, "event=0x02\n")
+    env = {"PATH": t.path("fakebin") + os.pathsep + os.environ["PATH"], "BLIT_RAPL_EVENTS": t.path("rapl")}
+    got = "\n".join(t.once("prof:program=/usr/bin/true;%s;settle;frame;docdump:20" % cmd, size="1600x900", env=env))
+    with open(t.path("fakebin/events")) as f:
+        events = f.read().split()
+    t.check("the machine's energy events, then the same for the idle", events, ["power/energy-pkg/,power/energy-ram/,duration_time", "power/energy-pkg/,power/energy-ram/"])
+    t.check("the package: 6 J a run, 1 J idle, 5 J its own, 10 W", "| energy-pkg (the CPU package) | 6 J | 2% | 1 J | 5 J | 10 W |" in got, True)
+    t.check("memory", "| energy-ram (memory) | 1.5 J | 3% | 500 mJ | 1 J | 2 W |" in got, True)
+    t.check("five runs of half a second", "5 runs, each 0.5 s" in got, True)
+    got = "\n".join(t.once("prof:program=/usr/bin/true;%s;settle;frame;docdump:20" % cmd, size="1600x900", env=env))
+    t.check("again: the change since the last time", "| +0.0% |" in got, True)
