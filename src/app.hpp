@@ -3458,7 +3458,8 @@ private:
     void test_run_touched();  // the tests the change touches (testpick.hpp)
     void gh_workflow_check();    // actionlint (appghactions.cpp)
     void gh_workflow_run_job();  // a workflow's job run here by act
-    void vuln_scan();            // known-vulnerable packages (appvulns.cpp)  // (none: all of them; coverage: and what lines they ran)
+    void vuln_scan();            // known-vulnerable packages (appvulns.cpp)
+    void sv_profile();           // the simulation profiled (Verilator: appsv.cpp, simprof.hpp)  // (none: all of them; coverage: and what lines they ran)
     void test_run_failed();
     void test_run_here();
     void test_debug(size_t i);

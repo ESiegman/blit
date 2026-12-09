@@ -12556,6 +12556,18 @@ to the simulator as its `-f`, the build goes in that folder, the test is
 output is kept as the run's log (`last.log` there): as it ends, its
 failed assertions are read from it, and what failed is said.
 
+"Profile the simulation (Verilator)" (`\hu o`) builds the active Verilator
+configuration again in a folder of its own (`.blit/sim/NAME-profile`) with
+`--prof-cfuncs` and `--prof-exec`, runs it, and shows where its time went
+on a page: gprof's samples put by `verilator_profcfunc` to the design's
+modules and to the Verilog blocks they came from (each block's line a
+link into its file), the functions that took the most, and, from
+`verilator_gantt`, how well the threads were used and the time in each
+section of the evaluation loop (the first thousand evaluations, so that
+the records cost little). It needs gprof and Verilator's own
+`verilator_profcfunc` and `verilator_gantt`. A configuration with a
+command of its own is not profiled. (Tested with Verilator 5.032.)
+
 Questa and xsim write no waves unless told, so blit's run line tells
 them: Questa's runs `vcd file .blit/sim/NAME/waves.vcd; vcd add -r /*`
 before `run -all` (with `-voptargs=+acc`, so the optimizer keeps the

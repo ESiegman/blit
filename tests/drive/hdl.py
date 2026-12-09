@@ -1686,3 +1686,53 @@ def test_waive_a_verilator_warning(t):
     os.remove(t.path("w/verilator_waivers.vlt"))
     got = run(t, "workdir:%s;buildrun:Lint;buildwait;settle;vim:2G;command:Waive the Verilator warning…;frame;key:Return;frame;key:cmd+S;frame;lua:print(table.concat(blit.lines(0, 1, 5), ' / '))" % P, P + "/top.sv")
     t.check("in the source", got.split(" ;; ")[-1], "blit: module top(input logic [3:0] a, output logic [7:0] y); /   // verilator lint_off WIDTHEXPAND /   assign y = a; /   // verilator lint_on WIDTHEXPAND / endmodule")
+
+
+PROFILED = """module alu(input logic clk, input logic [31:0] a, b, output logic [31:0] y);
+  always_ff @(posedge clk) y <= a * b + (a ^ b);
+endmodule
+module fir(input logic clk, input logic [15:0] x, output logic [31:0] y);
+  logic [15:0] t [0:31];
+  always_ff @(posedge clk) begin
+    t[0] <= x;
+    for (int i = 1; i < 32; i++) t[i] <= t[i-1];
+  end
+  always_comb begin
+    y = 0;
+    for (int i = 0; i < 32; i++) y += t[i] * (i + 1);
+  end
+endmodule
+module top;
+  logic clk = 0;
+  logic [31:0] a = 1, b = 3, y1, y2;
+  alu u_alu(.clk, .a, .b, .y(y1));
+  fir u_fir(.clk, .x(a[15:0]), .y(y2));
+  initial begin
+    repeat (300000) begin #1 clk = ~clk; a = a * 1103515245 + 12345; end
+    $display("done %0d %0d", y1, y2);
+    $finish;
+  end
+endmodule
+"""
+
+
+def test_profile_a_verilator_simulation(t):
+    # "Profile the simulation (Verilator)": the configuration built again
+    # with --prof-cfuncs and --prof-exec (two threads, so that there is a
+    # schedule to report), run, and gprof's samples put to the modules and
+    # to the Verilog blocks, and verilator_gantt's threads and sections, on
+    # a page. Real Verilator, gprof, verilator_profcfunc and verilator_gantt.
+    t.tool("verilator")
+    t.tool("gprof")
+    t.tool("verilator_profcfunc")
+    t.tool("verilator_gantt")
+    t.init(INIT)
+    t.write("pr/top.sv", PROFILED)
+    t.write("pr/top.f", "top.sv\n")
+    t.write("pr/.blit/sim.json", '{ "configs": [ { "name": "fast", "simulator": "verilator", "filelists": ["top.f"], "top": "top", "options": ["--threads", "2", "-j", "0"] } ] }\n')
+    P = t.path("pr")
+    got = run(t, "workdir:%s;frame;command:Profile the simulation (Verilator);buildwait;settle;docdump:200" % P, P + "/top.sv")
+    t.check("the page", "# Where fast's time goes" in got, True)
+    for part in ("## By module", "| top |", "## The functions that took the most", "## Threads", "Thread utilization", "## The evaluation loop's sections (thread 0)", "eval"):
+        t.check("it has " + part, part in got, True)
+    t.check("the run's folder of its own", os.path.exists(t.path("pr/.blit/sim/fast-profile/profcfunc.txt")) and os.path.exists(t.path("pr/.blit/sim/fast-profile/gantt.txt")), True)
