@@ -138,3 +138,74 @@ def test_what_blit_says_about_itself(t):
     t.check("the language servers: none", out[-1:], ["blit: None running"])
     out = t.once("command:Stop a background job;wait:100", t.path("work/a.txt"))
     t.check("no job to stop: said", [l for l in out if "background" in l], ["blit: Nothing in the background that can be stopped"])
+
+
+def test_difftool_and_mergetool(t):
+    # blit as git's difftool and mergetool: `blit --diff A B NAME` and
+    # `blit --merge LOCAL REMOTE BASE MERGED` handed to the blit running,
+    # each waiting until the tab it made is closed.
+    setup(t)
+    t.write("work/old.c", "int a;\nint b;\nint c;\n")
+    t.write("work/new.c", "int a;\nint B;\nint c;\n")
+    t.write("work/base.txt", "one\ntwo\nthree\n")
+    t.write("work/local.txt", "one\nmine\nthree\n")
+    t.write("work/remote.txt", "one\ntheirs\nthree\n")
+    t.write("work/poem.txt", "one\n<<<<<<<\n")
+    t.write("left/same.txt", "s\n")
+    t.write("left/changed.txt", "1\n")
+    t.write("left/sub/gone.txt", "g\n")
+    t.write("right/same.txt", "s\n")
+    t.write("right/changed.txt", "2\n")
+    t.write("right/added.txt", "a\n")
+    t.write("right/sub/.keep", "")
+    t.write("init.lua", "blit.opt.editor.modal = true\n")
+    b = t.blit(t.path("work/a.txt"), cwd=t.path("work"), args=("--config", t.path("init.lua")))
+    b("workdir:%s;frame;wait:200" % t.path("work"))
+
+    def start(args):
+        return subprocess.Popen([t.binary] + args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=t.env, cwd=t.path("work"), text=True)
+
+    def until_ended(p):
+        end = time.time() + 30
+        while p.poll() is None and time.time() < end:
+            b("wait:100")
+        if p.poll() is None:
+            p.kill()
+        p.wait()
+        return p.returncode
+
+    p = start(["--diff", "old.c", "new.c", "src/thing.c"])
+    for _ in range(50):
+        if "thing.c" in b.one("tabsdump"):
+            break
+        b("wait:100")
+    got = b.one("hexdiffwait;frame;title").split(" \u2014 ")[0]
+    t.check("a file diff: the file's own name on both sides, and the asker waits", (got, p.poll()), ("thing.c (A) ⇄ thing.c (B)", None))
+    b("command:Close the tab")
+    t.check("closing the tab ends the wait", until_ended(p), 0)
+
+    p = start(["--merge", "local.txt", "remote.txt", "base.txt", "poem.txt"])
+    for _ in range(50):
+        if "poem.txt (merge)" in b.one("tabsdump"):
+            break
+        b("wait:100")
+    t.check("a merge of the three files: one conflict, open", (b.one("frame;mergedump"), p.poll()), ("conflict:open | open 1", None))
+    b("key:y;key:cmd+s;frame")
+    with open(t.path("work/poem.txt")) as f:
+        t.check("yours taken and saved to MERGED", f.read(), "one\nmine\nthree\n")
+    b("command:Close the tab")
+    t.check("closing the merge tab ends the wait", until_ended(p), 0)
+
+    p = start(["--diff", t.path("left"), t.path("right")])
+    for _ in range(50):
+        if "(folders)" in b.one("tabsdump"):
+            break
+        b("wait:100")
+    t.check(
+        "two folders: what differs, and what is on one side only",
+        b.one("foldercmpwait;foldercmpdump"),
+        "b-only added.txt | differ changed.txt | b-only sub/.keep | a-only sub/gone.txt",
+    )
+    b("command:Close the tab")
+    t.check("and its closing ends the wait", until_ended(p), 0)
+    t.check("--diff with one file: said, exit 2", subprocess.run([t.binary, "--diff", "old.c"], env=t.env, cwd=t.path("work"), capture_output=True, text=True, timeout=30).returncode, 2)

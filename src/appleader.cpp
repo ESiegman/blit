@@ -136,6 +136,7 @@ std::vector<Leaf> leader_tree() {
     cmd("f,", "settings", "Settings");
     cmd("ft", "theme\xE2\x80\xA6", "Choose a theme\xE2\x80\xA6");
     cmd("fx", "hex compare\xE2\x80\xA6", "Compare the bytes with another file\xE2\x80\xA6");
+    cmd("fF", "compare folders\xE2\x80\xA6", "Compare two folders\xE2\x80\xA6");
     cmd("fr", "reveal in file manager", "Reveal in the file manager");
     cmd("fL", "private settings", "Open the project's private settings (.blit/local.lua)");
     cmd("fT", "trust folder", "Trust this folder");
@@ -155,6 +156,7 @@ std::vector<Leaf> leader_tree() {
     cmd("fB", "blit on the PATH", "Put the blit command on the PATH");
     cmd("fk", "copy here\xE2\x80\xA6", "Save a copy on this machine\xE2\x80\xA6");
     cmd("fK", "copy elsewhere\xE2\x80\xA6", "Save a copy on another machine\xE2\x80\xA6");
+    cmd("fz", "TODOs", "Show the TODOs");
 
     group("E", "edit");
     cmd("Eu", "undo", "Undo");
@@ -241,7 +243,7 @@ std::vector<Leaf> leader_tree() {
     cmd("gt", "tag\xE2\x80\xA6", "Git: New tag\xE2\x80\xA6");
     cmd("gw", "worktree\xE2\x80\xA6", "Git: New worktree\xE2\x80\xA6");
     cmd("gk", "hook's fixes, commit", "Git: Re-stage the hook's fixes and commit again");
-    group("gG", "github");
+    group("gG", "github / gitlab");
     cmd("gi", "cherry-pick\xE2\x80\xA6", "Git: Cherry-pick a commit\xE2\x80\xA6");
     cmd("gE", "rebase onto branch\xE2\x80\xA6", "Git: Rebase onto branch\xE2\x80\xA6");
     cmd("ge", "continue rebase / pick", "Git: Continue the rebase or cherry-pick");
@@ -253,6 +255,14 @@ std::vector<Leaf> leader_tree() {
     cmd("gV", "diffs: two columns / one", "Git: Diffs in two columns or one");
     cmd("gQ", "resolve simple conflicts", "Git: Resolve the simple conflicts");
     cmd("gY", "stop applying mailbox", "Git: Stop applying the mailbox (am --abort)");
+    group("gK", "git lfs");
+    cmd("gKs", "files and locks", "Show the Git LFS files and locks");
+    cmd("gKf", "fetch the file", "Fetch the Git LFS file");
+    cmd("gKF", "fetch all files", "Fetch the Git LFS files");
+    cmd("gKl", "lock the file", "Lock the file (Git LFS)");
+    cmd("gKu", "unlock the file", "Unlock the file (Git LFS)");
+    cmd("gGg", "GitLab merge requests", "Show the merge requests (GitLab)");
+    cmd("gGP", "GitLab pipelines", "Show the pipelines (GitLab)");
     group("gv", "bisect");
     cmd("gvs", "start", "Git: Bisect: start");
     cmd("gvg", "good", "Git: Bisect: the commit checked out is good");
@@ -399,6 +409,8 @@ std::vector<Leaf> leader_tree() {
     cmd("ro", "lines only this test runs\xE2\x80\xA6", "Show the lines only this test runs\xE2\x80\xA6");
     cmd("rh", "property test stats", "Show the property-based tests' statistics");
     cmd("rz", "reduce failure\xE2\x80\xA6", "Reduce this failure\xE2\x80\xA6");
+    cmd("rd", "build document (LaTeX, Typst)", "Build the document (LaTeX or Typst)");
+    cmd("rP", "place in the PDF (SyncTeX)", "Show the place in the PDF (SyncTeX)");
 
     group("y", "python");
     cmd("yp", "packages", "Show the Python packages");
@@ -611,6 +623,15 @@ std::vector<Leaf> leader_tree() {
     cmd("hm", "CubeMX pins", "Show the CubeMX project's pins and clocks");
     cmd("hP", "PPK2 current\xE2\x80\xA6", "Record the board's current with a PPK2\xE2\x80\xA6");
     cmd("hR", "read back & compare", "Read the flash back and compare");
+    group("he", "esp32");
+    cmd("hep", "partition table", "Show the partition table (ESP-IDF)");
+    cmd("hen", "NVS from the board", "Read the NVS from the board (ESP-IDF)");
+    cmd("heN", "NVS image\xE2\x80\xA6", "Show an NVS image\xE2\x80\xA6");
+    group("hq", "can bus");
+    cmd("hqw", "watch the bus\xE2\x80\xA6", "Watch the CAN bus\xE2\x80\xA6");
+    cmd("hqo", "open a log\xE2\x80\xA6", "Open a CAN log\xE2\x80\xA6");
+    cmd("hqs", "send a frame\xE2\x80\xA6", "Send a CAN frame\xE2\x80\xA6");
+    cmd("hqx", "stop watching", "Stop watching the CAN bus");
     group("hv", "fpga / vivado");
     cmd("hvp", "program (SRAM)", "Program the FPGA (SRAM)");
     cmd("hvP", "program flash", "Program the FPGA's flash");

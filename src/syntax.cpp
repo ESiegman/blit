@@ -1473,6 +1473,7 @@ std::string Syntax::language_for(std::string_view path, std::string_view first_l
         {"s", "asm"}, {"asm", "asm"}, {"pio", "pio"}, {"ld", "linkerscript"}, {"lds", "linkerscript"},
         {"dts", "devicetree"}, {"dtsi", "devicetree"}, {"dtso", "devicetree"}, {"overlay", "devicetree"},
         {"mlx", "matlab"},  // (a live script: shown as its code, read-only)
+        {"tex", "latex"}, {"sty", "latex"}, {"cls", "latex"}, {"ltx", "latex"}, {"dtx", "latex"}, {"bib", "bibtex"}, {"typ", "typst"},
     };
     // .m is MATLAB's and Objective-C's: told apart by the first line.
     if (ext == "m") return m_file_is_matlab(first_line) ? "matlab" : "c";

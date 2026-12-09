@@ -107,10 +107,10 @@ def test_a_click_on_each_part(t):
         "one<CR>|new<CR>|two<CR>|three<CR>|",
     )
     t.check("the list then has CRLF chosen", run(t, "statusclick:LF;key:Down;key:Return;frame;statusclick:CRLF;finddump", notes), "pick [] 2 : LF >CRLF")
-    t.check("the language: getting its grammar first, then every one, this one chosen", run(t, "statusclick:C++;finddump", main), "pick [] 31 : Install the C++ grammar Plain text Assembly C >C++ CMake")
+    t.check("the language: getting its grammar first, then every one, this one chosen", run(t, "statusclick:C++;finddump", main), "pick [] 34 : Install the C++ grammar Plain text Assembly BibTeX C >C++")
     t.check("another chosen: for this file, and it says so", run(t, "statusclick:C++;text:python;key:Return;frame;statusdump", main), "src/main.cpp | Ln 1, Col 1 Spaces: 2 LF Python (no colours)")
     t.check("and the scripts hear of it", run(t, "statusclick:Plain;text:lua;key:Return;frame;lua:print(blit.info(0).language)", notes), "lua")
-    got = re.sub(r"/archive/.*", "/archive/...", run(t, "statusclick:C++;key:Up;key:Up;key:Up;key:Up;key:Return;settle", main))
+    got = re.sub(r"/archive/.*", "/archive/...", run(t, "statusclick:C++;key:Up;key:Up;key:Up;key:Up;key:Up;key:Return;settle", main))
     t.check("the first row gets the grammar (and first the one it builds on)", got, "The C++ grammar was not installed: needs c first: could not fetch https://github.com/tree-sitter/tree-sitter-c/archive/...")
 
 

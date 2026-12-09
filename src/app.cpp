@@ -1,4 +1,5 @@
 #include "app.hpp"
+#include "lfs.hpp"
 #include "applua.hpp"
 
 #include "doclib.hpp"
@@ -433,6 +434,7 @@ bool App::init(std::string* err) {
     if (folder && !project_open(opt_.file) && !panel_px()) panel_toggle();  // (the folder, shown)
     for (const OpenAsk& f : opt_.more) open_place(f);
     if (opt_.has_stdin) text_new(opt_.stdin_text);  // (`cmd | blit -`: what came on stdin, in a tab of its own)
+    if (!opt_.compare.empty()) compare_open(opt_.compare, opt_.compare_files);  // (blit --diff, --merge with none running to hand them to)
     scratch_restore();  // (the scratch tabs kept at the last quit)
     instance_remote_edits();  // (and those of EDITOR in a terminal on another machine)
     instance_start();  // (files from a later `blit` come here)
@@ -882,6 +884,10 @@ bool App::open_path(const char* p, bool must_exist) {
     // (The keyboard in the terminals' split, its few rows: a file opens in
     // the split it came from, where it is read and edited.)
     if (Pane* to = open_target(); to != pane_) focus_pane(to);
+    // (A Git LFS pointer, the file not fetched: as text, whatever its name says it is, and said so.)
+    LfsPointer lfs;
+    const bool pointer = !is_remote(full) && lfs_pointer_here(full, &lfs);
+    if (!pointer) {
     if (!text_open_ && TableTabs::is_data_path(full)) return table_open(full);  // an .npz, Parquet, a workbook, HDF5: the table view (datafile.hpp)
     if (data_kind(full) == DataKind::kNpy && npy_as_table(full)) return table_open(full);  // an array that is not a picture's shape: its table
     if (ImageTabs::is_data_path(full)) return image_open(full, true);  // a picture read as data: the inspector (inspect.hpp)
@@ -895,6 +901,8 @@ bool App::open_path(const char* p, bool must_exist) {
     if (!text_open_ && !is_remote(full) && fwimage_path(full)) return fwimage_open(full);  // a firmware image: its ranges (appfwimage.cpp)
     if (!text_open_ && !is_remote(full) && full.ends_with(".ioc") && ioc_open(full)) return true;  // a CubeMX project: its pins and clocks (appioc.cpp; one it cannot read, as text)
     if (!text_open_ && !is_remote(full) && TableTabs::is_table_path(full)) return table_open(full);  // a CSV or TSV as a table (apptable.cpp; another machine's once it comes)
+    }
+    if (pointer) notify("A Git LFS pointer: " + full.substr(full.find_last_of('/') + 1) + " (" + lfs_size(lfs.size) + ") is not fetched. \"Fetch the Git LFS file\" gets it", 1);
     auto fresh = std::make_shared<Doc>();
     fresh->ed.tab_width = cfg_.tab_width;
     std::string err;
@@ -1128,6 +1136,7 @@ bool App::save() {
         hdl_list_check(path);  // (a Verilog file list: checked again)
         lens_saved();        // (and what refers to what counted again)
         test_saved(path);    // (the tests run again, when that is on)
+        tex_saved(path);     // (a LaTeX or Typst document built again, once it has been)
         sim_saved(path);     // (and the simulation, when that is on)
         history_saved(*pane_->doc);  // (a version kept in its local history)
         undo_keep(*pane_->doc);      // (and its undo history, for when it is opened again)
@@ -2409,6 +2418,10 @@ void App::handle_event(const SDL_Event& e) {
                 kconfig_done();
                 break;
             }
+            if (e.user.code == static_cast<Sint32>(Wake::kCan)) {  // a CAN bus watched wrote more, or the watch ended
+                can_done();
+                break;
+            }
             if (e.user.code == static_cast<Sint32>(Wake::kPower)) {  // the PPK2's helper wrote more, said something, or ended
                 ppk2_done();
                 break;
@@ -2662,6 +2675,9 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (docs_key(k)) return;   // the Docs tab's pages, back and forth (appdocs.cpp)
         if (plots_key(k)) return;  // the Plots tab: [ and ], x, y (appplots.cpp)
         if (pins_key(k)) return;   // the Pins tab: Enter, a, h j k l over the balls (apppins.cpp)
+        if (folder_compare_key(k)) return;  // a folder compare's: Enter, r (appcompare.cpp)
+        if (can_key(k)) return;    // the CAN bus tab: s sends a frame, x stops watching (appcan.cpp)
+        if (gitlab_key(k)) return;  // a GitLab pipeline's: Enter, r, x (appgitlab.cpp)
         if (ila_key(k)) return;    // the ILA tab: a probe's trigger, r, t, p, R (appila.cpp)
         if (timing_key(k)) return; // the Timing tab: Enter, gd, g w, g s (apptiming.cpp)
         if (report_key(k)) return; // a report: Enter, a table, or the word's place in the design (appreport.cpp)
@@ -3210,6 +3226,7 @@ std::vector<std::string> App::busy_now() const {
     add(size_busy(), "sizes");
     add(fwimage_busy(), "images");
     add(ppk2_busy(), "ppk2");
+    add(can_busy(), "can bus");
     add(debug_board_ending(), "board debugger");
     add(vim_shell_busy(), "shell");
     add(workbench_busy(), "workbench");

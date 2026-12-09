@@ -60,6 +60,7 @@ enum class Wake : Sint32 {
     kShell = 131,       // a command run from Vim's command line (:!, the ! operator) has ended
     kSizes = 132,       // a firmware's sizes have been read, or their treemap painted (appsize.cpp)
     kImage = 133,       // a firmware image has been read, two compared, or the flash read back (appfwimage.cpp)
+    kCan = 146,         // a CAN bus watched has written more, or the watch ended (appcan.cpp)
     kPower = 134,       // the PPK2's helper has written more, said something, or ended (appppk2.cpp)
     kKconfig = 135,     // idf.py confserver has replied, or ended (appkconfig.cpp)
     kBoardAction = 138, // a board's option bytes or eFuses read, or one written (appactions.cpp)

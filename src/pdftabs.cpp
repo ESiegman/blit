@@ -1786,6 +1786,24 @@ void PdfTabs::go_page(PdfView& v, int page) {
     v.go_to(page, 0);
 }
 
+void PdfTabs::go_point(PdfView& v, int page, double y) {
+    if (pages(v) == 0) return show(v, page, {});  // (not read yet: the page, once it is)
+    v.jump();
+    v.go_to(page, std::max(0.0, y - v.ah / v.scale / 3.0));
+}
+
+bool PdfTabs::point_at(const PdfView& v, float px, float py, int* page, double* x, double* y) {
+    if (v.state != PdfView::kReady || v.locked || v.scale <= 0) return false;
+    for (size_t k = 0; k < v.pages.size(); ++k) {
+        const PdfView::Page& p = v.pages[k];
+        const double u = (px - v.page_x(p)) / v.scale, w = (py - v.page_y(p)) / v.scale;
+        if (u < 0 || u > p.w || w < 0 || w > p.h) continue;
+        *page = static_cast<int>(k), *x = u, *y = w;
+        return true;
+    }
+    return false;
+}
+
 std::string PdfTabs::dump(const PdfView& v) const {
     const float density = impl_->host.looks().density;
     if (v.state == PdfView::kReading) return leaf_of(v.path) + ": reading";

@@ -115,6 +115,8 @@ struct Options {
     double launch_wall = 0;        // wall clock (s) just before exec, from the bench launcher
     float fps_cap = 0;             // frames per second to hold to without a window (tests of the cap)
     bool has_stdin = false;        // `blit -`: stdin's text, in a new tab of its own
+    std::string compare;           // blit --diff, --merge: "diff" or "merge", of compare_files
+    std::vector<std::string> compare_files;
     std::string stdin_text;
 };
 
@@ -152,6 +154,9 @@ void diff_text(std::string_view was, std::string_view now, std::string* text, st
 struct NotebookTab;  // a Jupyter notebook's tab (appnotebook.cpp)
 struct NotebookCell;  // (notebook.hpp)
 struct MergeView;    // a merge tab (appgit.cpp)
+struct FolderCompare;  // a folder compare's tab (appcompare.cpp)
+struct GitlabPipeline;  // a GitLab pipeline's tab (appgitlab.cpp)
+struct EspPart;         // a partition of an ESP32's table (espparts.hpp)
 struct RebaseView;   // an interactive rebase's tab (appgit.cpp)
 // A line of a rebase tab's to-do, read: its action, the commit (an index of
 // the tab's; none for an exec or a break, kept as it is written), and a
@@ -1472,6 +1477,47 @@ private:
     };
     std::map<u64, HexWait> hex_waits_;  // (a binary file's diff tab, by its document: what git show is still to give it)
     void hexdiff_pick(bool bytes);
+    // An ESP32's partition table and NVS (appesp.cpp).
+    bool esp_parts_find(std::vector<EspPart>* parts, std::string* from, u32* flash, std::vector<std::string>* errors);
+    void esp_parts_show();
+    void esp_nvs_show_file(const std::string& path);
+    void esp_nvs_pick();
+    void esp_nvs_read();
+    // GitLab through glab (appgitlab.cpp): merge requests and pipelines.
+    bool gitlab_origin() const;
+    void glab_run(std::vector<std::string> args, std::function<void(int, const std::string&, const std::string&)> done);
+    void gitlab_mrs();
+    void gitlab_mr_diff(i64 iid, const std::string& title);
+    void gitlab_mr_comments(i64 iid);
+    void gitlab_pipelines(i64 mr = 0);
+    void gitlab_pipeline(i64 id, const std::string& title);
+    bool gitlab_key(const SDL_KeyboardEvent& k);
+    void gitlab_log(i64 job, const std::string& title);
+    std::string gitlab_dump();
+    std::map<i64, u64> gitlab_tabs_;                          // (a pipeline's tab, by its id)
+    std::map<u64, std::shared_ptr<GitlabPipeline>> gitlab_pipes_;  // (by the tab's document)
+    std::map<std::string, u64> gitlab_logs_;
+    // LaTeX and Typst (apptex.cpp).
+    std::string tex_root_of(const std::string& full, std::string* program);
+    void tex_build();
+    void tex_build_root(const std::string& file);
+    void tex_show_pdf(const std::string& root, bool built);
+    void tex_saved(const std::string& path);
+    void tex_forward();
+    void tex_inverse(const std::string& pdf, int page, double x, double y);
+    void pdf_go_point(const std::string& full, int page, double y);
+    std::map<std::string, bool> tex_building_;  // (roots being built: true, once more when it ends)
+    std::set<std::string> tex_built_;           // (roots built: built again when one of their files is saved)
+    // Comparing outside git (appcompare.cpp): folders, and blit as git's difftool and mergetool.
+    void folder_compare_ask();
+    u64 folder_compare(const std::string& a, const std::string& b);
+    void folder_compare_fill(Doc& d);
+    bool folder_compare_key(const SDL_KeyboardEvent& k);
+    std::string folder_compare_dump();
+    std::map<u64, std::shared_ptr<FolderCompare>> folder_cmps_;
+    u64 compare_open(const std::string& how, const std::vector<std::string>& files);
+    u64 merge_files(const std::string& local, const std::string& remote, const std::string& base, const std::string& merged);
+    u64 hexdiff_files(const std::string& a, const std::string& b, std::string name_a = {}, std::string name_b = {});
     Doc& hexdiff_tab(const std::string& title);
     void hexdiff_run(Doc& d, HexSide a, HexSide b, u8 kind);
     bool hexdiff_busy() const;
@@ -2380,6 +2426,11 @@ private:
     void trace_open(const std::string& path);
     void trace_memory();
     void triton_pick();
+    bool lfs_where(std::string* root, std::string* rel);
+    void lfs_fetch(bool all);
+    void lfs_lock(bool lock);
+    void lfs_show();
+    void todos_show();
     void array_compare_ask();
     void array_compare_run(const std::string& a, const std::string& b, const std::string& tol);
     std::string array_tol_;  // (the last tolerance typed)
@@ -2569,6 +2620,22 @@ private:
 
     void hdl_blocks_show(const std::string& module = {});  // "Show the block diagram" (hdlblocks.hpp): the module the cursor is in, else the top  // "Show which interrupts and tasks share which globals" (irqshare.hpp)  // "Show the energy per region" (energy.hpp)
     bool ppk2_busy() const;  // (its helper starting, or a dump written to: its tab reads on, once it is on show)
+    // A CAN bus (appcan.cpp): watched (candump, python-can) or a log read,
+    // through the project's DBC, into a tab and a wave; a frame sent.
+    struct CanUi;
+    std::shared_ptr<CanUi> can_;
+    void can_dbc_then(std::function<void()> fn);
+    bool can_begin(const std::string& source);
+    void can_feed(std::string_view text);
+    void can_fill(bool front = false);
+    void can_open_log();
+    void can_watch();
+    void can_start(const std::string& iface);
+    void can_stop();
+    void can_done();
+    bool can_busy() const;
+    void can_send();
+    bool can_key(const SDL_KeyboardEvent& k);
     std::string wave_frames(int ms);  // (the tests: frames drawn while the main loop runs)
     bool wave_until(const std::string& path);  // (the tests: the main loop run until a writer is done, and settled)
 

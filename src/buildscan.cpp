@@ -309,7 +309,44 @@ void BuildScan::line(std::string_view text) {
     }
     if (progress_line(text, false)) return;          // (before the tools': esptool's "ERROR: A fatal error occurred: ...")
     if (test_line(text) || tool_line(text)) return;  // (the tests' first: timing's "ERROR: Max frequency ..." is theirs, a warning)
+    if (tex_line(text)) return;
     compiler_line(text);
+}
+
+// LaTeX with -file-line-error: "./main.tex:12: Undefined control
+// sequence." (a .tex, .sty, .cls, .ltx, .dtx or .bib file). Typst's:
+// "error: unknown variable: x" (or "warning: ..."), its place on a line a
+// little under it, "   ┌─ main.typ:3:5".
+bool BuildScan::tex_line(std::string_view text) {
+    if (text.starts_with("error: ") || text.starts_with("warning: ")) {
+        typst_sev_ = text[0] == 'e' ? 1 : 2;
+        typst_message_.assign(trim(text.substr(text.find(':') + 1)).substr(0, kMaxMessage));
+        typst_line_ = lines_;
+        return false;  // (read as itself too: "error: ..." of any other tool)
+    }
+    if (typst_sev_ && lines_ <= typst_line_ + 3) {
+        if (const size_t at = text.find("\xE2\x94\x8C\xE2\x94\x80 "); at != std::string_view::npos) {  // "┌─ "
+            std::string_view path;
+            u32 line = 0, col = 0;
+            if (split_location(trim(text.substr(at + 7)), &path, &line, &col) && path.ends_with(".typ")) {
+                add(path, std::max(line, 1u), col, typst_sev_, typst_message_);
+                typst_sev_ = 0;
+                return true;
+            }
+        }
+    } else {
+        typst_sev_ = 0;
+    }
+    const size_t p = text.find(": ");
+    if (p == std::string_view::npos || p == 0) return false;
+    std::string_view path;
+    u32 line = 0, col = 0;
+    if (!split_location(text.substr(0, p), &path, &line, &col) || col != 0 || line == 0) return false;
+    static constexpr std::string_view kExts[] = {".tex", ".sty", ".cls", ".ltx", ".dtx", ".bib"};
+    if (std::ranges::none_of(kExts, [&](std::string_view e) { return path.ends_with(e); })) return false;
+    if (path.starts_with("./")) path.remove_prefix(2);
+    add(path, line, 0, 1, trim(text.substr(p + 2)));
+    return true;
 }
 
 // The lines under CMake's: the message is the first paragraph of them.

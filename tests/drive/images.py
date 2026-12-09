@@ -834,3 +834,48 @@ def test_compare(t):
     g("add", "pic.png")
     out = run(t, "800x600", "workdir:%s;git:staged:pic.png;gitwait;imagewait;frame;imagedump;key:f;frame;imagedump" % repo, pic)
     t.check("staged: HEAD's against the index's", [re.sub(r" zoom .*", "", l).split(" view ")[-1].split("   ")[0] for l in out.split(" ;; ") if "inspect" in l], ["HEAD", "staged"])
+
+
+def test_latex_build_and_synctex(t):
+    # A LaTeX document built (a stand-in latexmk that writes a PDF and a
+    # .synctex.gz, logging how it was run) from a chapter whose "% !TEX
+    # root" names main.tex: the PDF in a split beside it. Then SyncTeX (a
+    # stand-in synctex answering as TeX Live's does): the cursor's place
+    # shown in the PDF (page 3), and Cmd+click on the PDF back to the
+    # chapter's line 2.
+    pics = setup(t)
+    doc = t.path("doc")
+    t.write("doc/main.tex", "\\documentclass{article}\n\\begin{document}\n\\input{chap}\n\\end{document}\n")
+    t.write("doc/chap.tex", "% !TEX root = main.tex\nA chapter line\nand another\n")
+    log = t.path("log")
+    t.write("bin/latexmk", "#!/bin/sh\necho \"latexmk $*\" >> %s\ncp %s/pages.pdf main.pdf\n: > main.synctex.gz\n" % (log, pics))
+    t.write(
+        "bin/synctex",
+        "#!/bin/sh\necho \"synctex $*\" >> %s\nif [ \"$1\" = view ]; then printf 'SyncTeX result begin\\nOutput:x\\nPage:3\\nx:10\\ny:20\\nSyncTeX result end\\n'; "
+        "else printf 'SyncTeX result begin\\nInput:%s/./chap.tex\\nLine:2\\nColumn:-1\\nSyncTeX result end\\n'; fi\n" % (log, doc),
+    )
+    for n in ("latexmk", "synctex"):
+        os.chmod(t.path("bin/" + n), 0o755)
+    env = {"PATH": t.path("bin") + os.pathsep + t.env["PATH"]}
+    b = t.blit(t.path("doc/chap.tex"), size="1400x900", env=env)
+    b("frame;command:Build the document (LaTeX or Typst);buildwait;wait:500;frame;pdfwait;frame")
+    got = re.sub(r", zoom.*", "", b.one("pdfdump"))
+    t.check("built from the chapter: main.tex's PDF beside it", got, "main.pdf: ready, 3 pages, page 1")
+    with open(log) as f:
+        t.check("latexmk with SyncTeX, on the root", f.read(), "latexmk -pdf -synctex=1 -interaction=nonstopmode -file-line-error main.tex\n")
+    b("command:Show the place in the PDF (SyncTeX);wait:1000;frame;pdfwait;frame")
+    t.check("the cursor's place in the PDF: page 3", re.sub(r", zoom.*", "", b.one("pdfdump")), "main.pdf: ready, 3 pages, page 3")
+    x0, y0, x1, y1 = at(b.one("pdfpage:3"))
+    b("click:%d,%d,1,cmd;release;wait:1000;frame" % ((x0 + x1) // 4, (max(y0, 0) + 60) // 2))  # (pixels, at twice the points)
+    t.check("Cmd+click on the PDF: the chapter at line 2", b.one("lua:print(blit.info().name);caretdump"), "blit: chap.tex|*2:1")
+    with open(log) as f:
+        lines = f.read().splitlines()
+    t.check("synctex asked both ways", [re.sub(r"edit -o 3:[0-9.]+:[0-9.]+:", "edit -o 3:X:Y:", l.replace(doc + "/", "")) for l in lines[1:]],
+            ["synctex view -i 1:1:chap.tex -o main.pdf", "synctex edit -o 3:X:Y:main.pdf"])
+    # Typst: typst compile (a stand-in), its PDF beside it as well.
+    t.write("doc/paper.typ", "= A paper\n")
+    t.write("bin/typst", "#!/bin/sh\necho \"typst $*\" >> %s\ncp %s/pages.pdf paper.pdf\n" % (log, pics))
+    os.chmod(t.path("bin/typst"), 0o755)
+    b("open:%s;frame;command:Build the document (LaTeX or Typst);buildwait;wait:500;frame;pdfwait;frame" % t.path("doc/paper.typ"))
+    with open(log) as f:
+        t.check("typst compile, and its PDF", (f.read().splitlines()[-1], re.sub(r", page.*", "", b.one("pdfdump"))), ("typst compile paper.typ", "paper.pdf: ready, 3 pages"))

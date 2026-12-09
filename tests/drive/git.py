@@ -1192,6 +1192,42 @@ def test_ci_runs(t):
     t.check("an expired one: said, not asked", "has expired on GitHub" in got and "nothing asked" in got, True)
 
 
+def test_gitlab(t):
+    # GitLab, through a stand-in for glab: origin on a GitLab, so "Git: Pull
+    # requests" lists the merge requests; one's comments (those on lines in
+    # the quickfix list), its changes, approved (asked first). "Show the CI
+    # runs" lists the pipelines; one's jobs by stage in a tab, Enter on the
+    # failed one its log, read as a build's output, its runner's paths
+    # (/builds/group/ada/) the repository's here; run again, asked first.
+    setup(t)
+    fresh(t)
+    git(t, "ada", "remote", "set-url", "origin", "git@gitlab.example:group/ada.git")
+    log = t.path("glab.log")
+    t.env.update({"BLIT_GLAB": os.path.join(t.here, "fake-glab.sh"), "GLAB_LOG": log})
+    t.write("glab.log", "")
+    poem = t.path("ada/poem.txt")
+    mrs = "frame;gitwait;command:Git: Pull requests;wait:1500;frame"
+    check(t, "the open merge requests", run(t, poem, mrs + ";finddump"), "pick [] 2 : >!7  Louder poem  \u00b7 bo, loud \u2192 main !5  Draft idea  \u00b7 cy, idea \u2192 main  \u00b7 draft")
+    got = " ;; ".join(lines(t, mrs + ";key:Return;frame;key:Down;key:Down;key:Return;wait:1500;frame;qfdump;tabsdump", poem))
+    t.check("its comments on lines, in the quickfix list", "quickfix [!7: 2 comments on lines] 2 at 0 : poem.txt:2 poem.txt:2" in got, True)
+    t.check("and all of them on a page", "!7 comments" in got, True)
+    got = run(t, poem, mrs + ";key:Return;frame;key:Down;key:Return;wait:1500;frame;lsptext")
+    check(t, "its changes in a tab", got, "diff --git a/poem.txt b/poem.txt / --- a/poem.txt / +++ b/poem.txt / @@ -1,3 +1,3 @@ /  one / -two / +TWO /  three")
+    t.write("glab.log", "")
+    check(t, "approved, asked first", run(t, poem, mrs + ";key:Return;frame;key:Down;key:Down;key:Down;key:Return;wait:1500;asked"), "Approve !7 on GitLab?")
+    t.check("(glab approved it)", read(log).splitlines()[-1], "mr approve 7")
+    runs = "frame;gitwait;command:Show the CI runs;wait:1500;frame"
+    got = run(t, poem, runs + ";finddump")
+    check(t, "the pipelines", re.sub(r", [0-9]+ [a-z]+ ago", "", got), "pick [] 2 : >\u2717 pipeline #901  \u00b7 main, push \u2713 pipeline #900  \u00b7 main, push")
+    got = lines(t, runs + ";key:Return;wait:1500;frame;gitlabdump;statusdump", poem)
+    t.check("its jobs by stage, the cursor on the failed one", (got[-2] if len(got) > 1 else "", "Ln 5," in (got[-1] if got else "")), ("5001 lint | 5002 build | 5003 deploy", True))
+    got = " ;; ".join(lines(t, runs + ";key:Return;wait:1500;frame;key:Return;wait:1500;frame;tabsdump;problemsdump", poem))
+    t.check("Enter: the job's log, its error a problem in the file here", "GitLab log: pipeline #901 build" in got and "poem.txt | >E 2:1 the poem is too loud" in got, True)
+    t.write("glab.log", "")
+    check(t, "its failed jobs run again, asked first", run(t, poem, runs + ";key:Return;wait:1500;frame;key:r;wait:1500;asked"), "Run the failed jobs of pipeline #901 again?")
+    t.check("(glab told to)", read(log).splitlines()[-1], "api -X POST projects/:id/pipelines/901/retry")
+
+
 def test_issues(t):
     # Issues, through the stand-in for gh: listed; one's tab (what it is,
     # its labels, who it is for, its description and conversation); a
@@ -1399,6 +1435,51 @@ def test_a_session_of_two_repositories(t):
     dumps = [l.split(" | ")[0] + " | " + l.split(" | ")[2] for l in out if l.startswith(("main |", "trunk |"))]
     check(t, "the first's, the other's with its file in front, the first's again, and a terminal leaves it", " ;; ".join(dumps),
           'main | commits 1 "Start" ;; trunk | commits 1 "Top" ;; main | commits 1 "Start" ;; main | commits 1 "Start"')
+
+
+FAKE_GIT_LFS = r"""#!/bin/sh
+# git-lfs as a stand-in (git runs git-lfs for "git lfs ..."): pull writes
+# the file's content where its pointer was; ls-files and locks answer as
+# git-lfs 3 does; lock and unlock are logged.
+echo "$*" >> "$LFS_LOG"
+case $1 in
+  pull)
+    for a in "$@"; do case $a in --include=*) f=${a#--include=}; printf 'the real bytes\n' > "$f" ;; esac; done ;;
+  ls-files)
+    if grep -q '^version https://git-lfs' data/big.bin; then h=-; else h='*'; fi
+    echo "4d7a214614ab2935c943f9e0ff69d22eadbb8f32b1258daaa5e2ca24d17e2393 $h data/big.bin"
+    echo "9c2e3a7f1b0d5e6f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f * fw/image.hex" ;;
+  locks)
+    echo '[{"id":"3","path":"fw/image.hex","owner":{"name":"bo"},"locked_at":"2026-12-08T10:00:00Z"}]' ;;
+  lock|unlock) echo "Locked $2" ;;
+esac
+"""
+
+
+def test_git_lfs(t):
+    # A Git LFS pointer opened (a picture's name, say): as text, said to be
+    # one, with its size; fetched (git lfs pull --include, a stand-in for
+    # git-lfs here): opened again as what it is now; the files LFS keeps
+    # and the locks shown; the file in front locked.
+    setup(t)
+    fresh(t)
+    ptr = "version https://git-lfs.github.com/spec/v1\noid sha256:4d7a214614ab2935c943f9e0ff69d22eadbb8f32b1258daaa5e2ca24d17e2393\nsize 4194304\n"
+    t.write("ada/data/big.bin", ptr)
+    t.write("bin/git-lfs", FAKE_GIT_LFS, 0o755)
+    log = t.path("lfs.log")
+    env = {"PATH": t.path("bin") + ":" + os.environ["PATH"], "LFS_LOG": log}
+    got = lines(t, "workdir:%s;frame;open:%s;frame;settle;docdump:2" % (t.path("ada"), t.path("ada/data/big.bin")), env=env)
+    t.check("a pointer opened: said, with its size", any("A Git LFS pointer: big.bin (4.0 MiB) is not fetched" in l for l in got), True)
+    got = lines(t, "workdir:%s;frame;settle;command:Fetch the Git LFS file;wait:3000;frame;docdump:3" % t.path("ada"), t.path("ada/data/big.bin"), env=env)
+    t.check("fetched: git lfs pull for it alone", read(log).strip().split("\n")[-1], "pull --include=data/big.bin")
+    t.check("opened again as what it now is (a raw binary: the firmware image view)", any("Fetched big.bin" in l for l in got) and any("big.bin · binary · 15 B" in l for l in got), True)
+    t.write("ada/data/big.bin", ptr)
+    got = lines(t, "workdir:%s;frame;command:Show the Git LFS files and locks;wait:3000;frame;vim:gg;docdump:30" % t.path("ada"), env=env)
+    text = "\n".join(got)
+    t.check("the files: one not fetched", "2 files kept by LFS, 1 of them not fetched" in text, True)
+    t.check("the locks: who holds which", "fw/image.hex" in text and "bo" in text and "2026-12-08T10:00:00Z" in text, True)
+    lines(t, "workdir:%s;frame;command:Lock the file (Git LFS);wait:2000" % t.path("ada"), t.path("ada/other.txt"), env=env)
+    t.check("the file in front locked", read(log).strip().split("\n")[-1], "lock other.txt")
 
 
 def test_a_working_set_per_branch(t):

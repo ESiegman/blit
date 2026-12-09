@@ -1819,6 +1819,22 @@ coverage of the project's files, shown as a run's with coverage is. Its tab
 says what was read, names the tests that failed, and lists its files, each
 a line Enter opens (a zip or tar among them opens as a folder in Files).
 
+**GitLab** goes through its own command, `glab` (its sign-in, and the
+GitLab it is set up for, a school's or a company's own too). **Show the
+merge requests (GitLab)** (`Space g G g`) lists the open ones; for the one
+chosen: check it out, its changes in a tab, its comments (those on lines
+in the quickfix list, gone to with Enter, `]q` and `[q`; every one, as
+threads, on a page in the Docs tab), approve it or comment on it (each
+asked first), its pipelines, or its page in the browser. **Show the
+pipelines (GitLab)** (`Space g G P`) lists the latest; the one chosen opens
+a tab of its jobs by stage, the cursor on the first that failed. Enter on
+a job opens its log in a tab of its own, read as a build's output is, its
+runner's paths (`/builds/GROUP/PROJECT/...`) taken as the repository's
+here, so a compiler's error on CI is a problem in the file here; r runs
+its failed jobs again and x cancels it, each asked first. Where origin is
+on a host named `gitlab` (gitlab.com, gitlab.example.edu), "Git: Pull
+requests" and "Show the CI runs" come here by themselves.
+
 **CI on the status bar.** On a branch with a pull request, the status bar
 shows its number and its checks as the Git tab does (`#12 ✓3 ✗1 ●1`, in
 red while one has failed), asked of `gh` once a minute; a click opens the
@@ -1927,6 +1943,19 @@ applied as commits with `git am --3way`, keeping their authors and
 messages; a plain diff is checked first and applied to the files with `git
 apply`. A mailbox that stops at a conflict stops as a rebase does;
 "Git: Stop applying the mailbox (am --abort)" gives it up.
+
+**Git LFS.** A file Git LFS keeps that was not fetched is only its
+pointer (three lines: LFS's version, the object's id, its size). blit
+opens one as text, whatever its name says it is (a `.png`, a `.bit`, a
+`.vcd`), and says so with the size of what it stands for. **Fetch the Git
+LFS file** gets the one in front (`git lfs pull --include=PATH`) and
+opens it again as what it now is (a picture, a dump's waves, a firmware
+image); **Fetch the Git LFS files** gets them all. **Show the Git LFS
+files and locks** (`\ g K`) lists the files LFS keeps (`git lfs ls-files
+--long`), which are only pointers here, and who holds a lock on which
+(`git lfs locks`); **Lock the file (Git LFS)** and **Unlock the file (Git
+LFS)** lock the one in front. These need `git-lfs` installed. (Tested
+with a stand-in for git-lfs.)
 
 **Files that change on disk** under an open tab (git switched branches,
 pulled, merged or discarded; or another program wrote them) are read again
@@ -2235,6 +2264,16 @@ home folder. Enter on a file opens it; a name that is not there opens a
 new file of that name (or, when saving, is the name saved under: saving
 over a file that is there asks first). To choose a folder, go into it and
 take its first row, "Use this folder".
+
+**TODOs.** **Show the TODOs** (`Space f z`) finds the project's `TODO`,
+`FIXME`, `XXX`, `HACK` and `BUG` comments (with `git grep` in a
+repository, else `grep -r`, on another machine too) and puts them in the
+quickfix list, titled with how many of each: a word counts only on its
+own, in capitals, inside a comment (after `//`, `#`, `--`, `;`, `%`, `/*`
+or `<!--`), so a variable named `todo_list` or the word in a string is left
+out. A name in brackets after it (`TODO(eren):`) is shown beside the
+text; FIXME and BUG are marked as errors, the rest as notes. Enter goes to
+one, `]q` and `[q` step through them.
 
 ```lua
 blit.opt.search.ignore = { "*.log", "/dist/" }  -- more to leave out, as in a .gitignore
@@ -3777,6 +3816,8 @@ installed.
 | Lua | `lua-language-server` |
 | SystemVerilog, Verilog | `slang-server`; `verible-verilog-ls` (verible) beside |
 | VHDL | `vhdl_ls` (rust_hdl) |
+| LaTeX, BibTeX | `texlab` |
+| Typst | `tinymist` |
 | GLSL | `glsl_analyzer`, `shader-language-server` |
 | WGSL | `wgsl-analyzer`, `shader-language-server` |
 | HLSL | `shader-language-server` |
@@ -8358,6 +8399,53 @@ cannot be had back", with "Don't" first and the command under it.
 STM32CubeProgrammer also gets **Reset the board, connecting under
 reset** (`mode=UR -rst`).
 
+### An ESP32's partition table and NVS
+
+**Show the partition table (ESP-IDF)** (`Space h e p`) shows the
+project's partition table on a page: the CSV in front, else the one
+sdkconfig names (`CONFIG_PARTITION_TABLE_CUSTOM_FILENAME`) or ESP-IDF's
+built-in table it picks (single app, large single app, two OTA), else
+`partitions.csv`. Offsets left out are worked out as ESP-IDF's
+`gen_esp32part.py` does (after the table at `CONFIG_PARTITION_TABLE_OFFSET`,
+apps on 64 KB boundaries, data on 4 KB), sizes may have K and M, and each
+row has its offset, end and size; partitions that overlap, an app not on a
+64 KB boundary, and one that runs past the flash's end (sdkconfig's
+`CONFIG_ESPTOOLPY_FLASHSIZE`) are said on their rows.
+
+**Read the NVS from the board (ESP-IDF)** (`Space h e n`) reads the nvs
+partition off the board with esptool (`read_flash`, with the board's port
+and chip from its run configuration) in a terminal tab, then shows its
+keys on a page: namespace, key, type and value (numbers, strings, and
+blobs as their first bytes in hex with their size), and how many pages
+are active, full and empty. **Show an NVS image…** (`Space h e N`) does
+the same for a file: a dump, or one `nvs_partition_gen.py` made.
+
+### A CAN bus
+
+**Watch the CAN bus…** (`Space h q w`) asks for the interface and records
+what goes by on it: a SocketCAN one (`can0`, `vcan0`) through can-utils'
+`candump -L`, or an adapter python-can drives, typed as
+`INTERFACE:CHANNEL` (`slcan:/dev/tty.usbmodem1`, `pcan:PCAN_USBBUS1`,
+`gs_usb:0`; on a Mac, where there is no SocketCAN, this is the way).
+**Open a CAN log…** (`Space h q o`) reads a log instead: `candump -L`'s
+lines, candump's own layout, python-can's logger's, or a Vector ASC log.
+
+Either way the frames go through the project's DBC (the `.dbc` there is,
+or the one picked when there are several; with none they are shown raw)
+into the **CAN bus** tab: a row for each id, with its message's name, how
+many frames came, their period and the last one's bytes, and under it its
+signals decoded (Intel and Motorola byte orders, signed ones, factor,
+offset and unit, multiplexed signals by their multiplexer's value, and
+value tables' names: `Gear = Drive`). The same frames go into a VCD in a
+wave tab beside it, each message's signals a trace (with the bus's id,
+length and data), so a signal can be measured and compared there as any
+other. While watching, the tab and the wave read on as frames come.
+
+In the tab, `s` (or **Send a CAN frame…**, `Space h q s`) sends one, typed
+as cansend takes it (`123#DEADBEEF`, `18FEF100#01`, `123#R`; put the
+interface first for another bus), with `cansend` or python-can; `x` (or
+**Stop watching the CAN bus**) stops watching.
+
 ### DMA buffers, caches and the MPU (STM32H7)
 
 **Check the DMA buffers, caches and MPU (STM32H7)** (`\hC`) finds the
@@ -10501,6 +10589,35 @@ its own folders, and the SVD file becomes that configuration's
 blit.opt.docs.packs = "https://mirror.example/pack/index.pidx"
 ```
 
+### LaTeX and Typst
+
+`.tex`, `.sty`, `.cls`, `.ltx`, `.dtx` and `.bib` files are LaTeX's (and
+BibTeX's), with `texlab` as their language server; `.typ` files are
+Typst's, with `tinymist`. Neither has colours of its own yet (no
+tree-sitter grammar is built in for them); tinymist's semantic colours
+show where `lsp.semantic_colors` is on.
+
+**Build the document (LaTeX or Typst)** (`Space r d`) saves the file and
+builds the document it is part of in a terminal tab, its problems in the
+Problems (LaTeX's `file:line: message`, Typst's errors and warnings), and
+shows the PDF in a split beside the source (in the other split, if there
+is one), read again each time it changes. The document is the file's
+`% !TEX root = main.tex` (in its first lines, relative to its folder),
+else the file itself where it has a `\documentclass`, else the folder's
+`main.tex` (or first `.tex` that has one); `% !TEX program = xelatex` (or
+`lualatex`) picks the engine. LaTeX is built with `latexmk -pdf -synctex=1
+-interaction=nonstopmode -file-line-error` where latexmk is on the PATH,
+else the engine once; Typst with `typst compile`. Once a document has been
+built, saving any of its files builds it again, for as long as its PDF is
+open (closing the PDF stops that).
+
+With SyncTeX (LaTeX's: TeX Live's `synctex` program, and the
+`.synctex.gz` the build writes), **Show the place in the PDF (SyncTeX)**
+(`Space r P`) shows the cursor's line in the PDF, a third of the way down
+its split, and **Cmd+click** (Ctrl+click elsewhere) on the PDF goes to
+the line of the source it came from. A Typst PDF has no SyncTeX: Typst
+files are built and shown, not jumped between.
+
 ## Tables
 
 A CSV or TSV file opens as a table in a tab of its own (here or on another
@@ -10877,6 +10994,32 @@ sections whose sizes changed, the symbols whose sizes changed (most
 first, new and gone ones too) and their build ids, and each change says
 the section it is in and the function at it (`.text · in main+0x10`).
 `]c` and `[c` go to the next change and the one before.
+
+**Two folders.** "Compare two folders…" (`Space f F`) asks for one folder,
+then the other, and lists in a tab of its own (from `diff -rq`, where the
+folders are, another machine too, leaving `.git` out) the files that differ,
+those only in A, those only in B, and any name that is a file on one side
+and a folder on the other. Enter on a file that differs compares the two as
+above; on one that is only on one side, opens it. r compares them again.
+
+**blit as git's difftool and mergetool.** `blit --diff A B` compares two
+files as "Compare with another file…" does (two folders as "Compare two
+folders…" does) in the blit running, and waits until that tab is closed;
+a third name, the file's own, is shown in place of git's temporary names.
+`blit --merge LOCAL REMOTE BASE MERGED` opens the three in a merge tab, as
+a conflicted file's (theirs, the result, yours, with the same keys: t, y,
+b, e, a, ] and [), and Cmd+S writes the result to MERGED; closing the tab
+hands it back to git. Nothing is staged: `git mergetool` does that.
+
+```sh
+git config --global diff.tool blit
+git config --global difftool.blit.cmd 'blit --diff "$LOCAL" "$REMOTE" "$MERGED"'
+git config --global merge.tool blit
+git config --global mergetool.blit.cmd 'blit --merge "$LOCAL" "$REMOTE" "$BASE" "$MERGED"'
+git config --global mergetool.blit.trustExitCode false
+```
+
+`git difftool -d` hands it two folders, compared as above.
 
 ### The hex view
 

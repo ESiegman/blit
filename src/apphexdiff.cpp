@@ -210,6 +210,22 @@ void App::hexdiff_pick(bool bytes) {
     });
 }
 
+// Two files compared as suits the first (blit --diff, a folder compare's
+// Enter): the tab's document. Names given are shown in place of the files'.
+u64 App::hexdiff_files(const std::string& a, const std::string& b, std::string name_a, std::string name_b) {
+    std::string head;
+    if (!is_remote(a)) fs_read(a, &head, 8000);
+    const u8 kind = diff_kind_of(a, head);
+    HexSide sa, sb;
+    sa.path = a, sa.name = name_a.empty() ? leaf_of(a) : std::move(name_a);
+    sb.path = b, sb.name = name_b.empty() ? leaf_of(b) : std::move(name_b);
+    if (sb.name == sa.name) sb.name += " (B)";
+    Doc& tab = hexdiff_tab(sa.name + " \xE2\x87\x84 " + sb.name + (kind == kDiffBytes ? " (bytes)" : ""));
+    const u64 id = tab.id;
+    hexdiff_run(tab, std::move(sa), std::move(sb), kind);
+    return id;
+}
+
 // A tab for a hex diff of that title (the one open, made again).
 Doc& App::hexdiff_tab(const std::string& title) {
     for (const std::unique_ptr<Pane>& p : panes_)

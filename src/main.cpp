@@ -39,6 +39,8 @@ void usage() {
         "  -n, --new          a blit of its own, even with one running\n"
         "  -w, --wait         wait until the files' tabs are closed (git's editor: blit -w)\n"
         "  -                  what comes on stdin, in a new tab (`make 2>&1 | blit -`)\n"
+        "  --diff A B [NAME]  compare two files, or two folders, and wait until the tab is closed (git difftool)\n"
+        "  --merge LOCAL REMOTE BASE MERGED   merge into MERGED in a merge tab, and wait until it is closed (git mergetool)\n"
         "  --remote-command NAME   run a command (as the command search names it, or :Ex) in the running blit; JSON out\n"
         "  --remote-eval LUA       run Lua in the running blit (as init.lua runs); what it returns, as JSON\n"
         "  --remote-query state    the running blit's state (open files, cursors, what is working), as JSON\n"
@@ -196,6 +198,8 @@ int main(int argc, char** argv) {
     opt.t_main = blit::now_ns();
     std::vector<blit::OpenAsk> named;
     bool alone = false, wait = false, from_stdin = false;
+    std::string compare;           // (--diff, --merge: git's difftool and mergetool)
+    std::vector<std::string> raw;  // (the names given, as they were given)
     blit::InstanceAsk remote;  // (--remote-*: a script's ask of the blit running)
     for (int i = 1; i < argc; ++i) {
         const char* a = argv[i];
@@ -244,6 +248,8 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "-")) from_stdin = true;
         else if (!std::strcmp(a, "-n") || !std::strcmp(a, "--new")) alone = true;
         else if (!std::strcmp(a, "-w") || !std::strcmp(a, "--wait")) wait = true;
+        else if (!std::strcmp(a, "--diff")) compare = "diff";
+        else if (!std::strcmp(a, "--merge")) compare = "merge";
         else if (!std::strcmp(a, "-h") || !std::strcmp(a, "--help")) {
             usage();
             return 0;
@@ -255,7 +261,17 @@ int main(int argc, char** argv) {
             return 2;
         } else {
             named.push_back(place_of(a));
+            raw.emplace_back(a);
         }
+    }
+    if (!compare.empty()) {  // (the names are files as they are, not file:LINE)
+        if (!(compare == "diff" ? raw.size() == 2 || raw.size() == 3 : raw.size() == 4)) {
+            std::fprintf(stderr, compare == "diff" ? "blit: --diff takes two files or folders (and a name to show)\n" : "blit: --merge takes LOCAL REMOTE BASE MERGED\n");
+            return 2;
+        }
+        named.clear();
+        for (const std::string& r : raw) named.push_back({blit::is_remote(r) ? r : blit::full_path(r), 0, 0});
+        wait = true;
     }
     if (opt.goto_line > 0 && !named.empty() && named[0].line == 0) named[0].line = opt.goto_line;
 
@@ -313,6 +329,7 @@ int main(int argc, char** argv) {
         ask.wait = wait && !named.empty();
         for (const blit::OpenAsk& f : named) ask.files.push_back({blit::is_remote(f.path) ? f.path : blit::full_path(f.path), f.line, f.col});
         if (from_stdin) ask.has_text = true, ask.text = stdin_text;
+        ask.compare = compare;
         int rc = blit::instance_hand_over(ask, bring_front);
         if (rc >= 0) return rc;
         if (ask.wait && start_apart()) {
@@ -335,6 +352,11 @@ int main(int argc, char** argv) {
         opt.more.assign(named.begin() + 1, named.end());
     }
     if (from_stdin) opt.has_stdin = true, opt.stdin_text = std::move(stdin_text);
+    if (!compare.empty()) {  // (no blit to hand it to: this one compares, and nothing waits)
+        opt.compare = compare;
+        for (const blit::OpenAsk& f : named) opt.compare_files.push_back(f.path);
+        opt.file = nullptr, opt.more.clear();
+    }
     if (opt.pt < 4 || opt.pt > 200) opt.pt = 0;  // unset or nonsense: the config decides
     if (opt.info && opt.off_w == 0) opt.off_w = opt.off_h = 64;  // no window needed
     int rc;
