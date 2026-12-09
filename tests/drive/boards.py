@@ -476,6 +476,10 @@ def test_what_each_preset_starts(t):
         plan(t, "{ %s }" % STLINK),
         'probe-rs | gdb: arm-none-eabi-gdb gdb-multiarch gdb:arm | server: {probe-rs} gdb --chip STM32F411CEUx --probe 0483:374e:004D00283133510F37363734 --non-interactive --gdb-connection-string 127.0.0.1:1337 | target: 127.0.0.1:1337 | after: monitor reset halt; maintenance flush register-cache | to main | flashed first | {"program":"@/fw/cm.elf","target":"127.0.0.1:1337"} ;; probe-rs | gdb: arm-none-eabi-gdb gdb-multiarch gdb:arm | server: {probe-rs} gdb --chip STM32F411CEUx --probe 0483:374e:004D00283133510F37363734 --non-interactive --gdb-connection-string 127.0.0.1:1337 | target: 127.0.0.1:1337 | after:  | {"program":"@/fw/cm.elf","target":"127.0.0.1:1337"}',
     )
+    # A TrustZone project's other image (debug.symbols): its symbols added once attached.
+    got = plan(t, '{ %s, "debug": { "symbols": "ns/ns.elf" } }' % STLINK)
+    t.check("debug.symbols: the other image's symbols added, F5's and attaching's", re.findall(r"after: [^|]*", got),
+            ['after: add-symbol-file "@/fw/ns/ns.elf"; monitor reset halt; maintenance flush register-cache ', 'after: add-symbol-file "@/fw/ns/ns.elf" '])
     t.check(
         "openocd: started by gdb through a pipe",
         plan(t, '{ %s, "debug": "openocd" }' % STLINK),

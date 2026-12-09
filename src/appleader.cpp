@@ -640,10 +640,11 @@ std::vector<Leaf> leader_tree() {
     cmd("hHf", "flash", "Flash the filesystem image");
     cmd("hHs", "show an image\xE2\x80\xA6", "Show a filesystem image\xE2\x80\xA6");
     cmd("hHr", "read from the board", "Read the filesystem from the board (ESP-IDF)");
-    group("hV", "mcuboot");
+    group("hV", "mcuboot / trustzone");
     cmd("hVs", "sign the image\xE2\x80\xA6", "Sign the image (MCUboot)\xE2\x80\xA6");
     cmd("hVi", "show an image\xE2\x80\xA6", "Show an MCUboot image\xE2\x80\xA6");
     cmd("hVr", "read the slots\xE2\x80\xA6", "Read the MCUboot slots from the board\xE2\x80\xA6");
+    cmd("hVt", "trustzone images\xE2\x80\xA6", "Check the TrustZone images (secure and non-secure)\xE2\x80\xA6");
     group("hq", "can bus");
     cmd("hqw", "watch the bus\xE2\x80\xA6", "Watch the CAN bus\xE2\x80\xA6");
     cmd("hqo", "open a log\xE2\x80\xA6", "Open a CAN log\xE2\x80\xA6");

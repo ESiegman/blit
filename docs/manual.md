@@ -8006,7 +8006,11 @@ the ELF's header, else guessed from
 the chip); `port`, the gdb server's (the defaults above); `machine`,
 QEMU's machine (`mps2-an385`, `netduinoplus2`, `olimex-stm32-h405`, ...)
 or Renode's platform (a `.repl`), else the chip; `script`, Renode's
-`.resc`, which loads the ELF; and `main`, where F5 runs to. The run
+`.resc`, which loads the ELF; `main`, where F5 runs to; and `symbols`,
+another image's ELF (from the project's folder) whose symbols gdb adds
+once attached (`add-symbol-file`), so that a TrustZone project's secure
+and non-secure images are debugged together: `elf` the one flashed and
+run, `symbols` the other (flashed by its own run configuration). The run
 configuration's own `debug.arguments` and `debug.after`, where it has
 them, are laid over the preset's and run after its commands.
 
@@ -8576,6 +8580,37 @@ esptool for an ESP32. The page says what is in each slot (its version, or
 erased), each trailer's magic, `image_ok` and `copy_done`, and what MCUboot
 does at the next reset: nothing, a test swap (reverted unless the new image
 confirms itself), a permanent one, or a revert of an unconfirmed test.
+
+### TrustZone's two images
+
+**Check the TrustZone images (secure and non-secure)…** (`\ h V t`)
+checks an Armv8-M project's two images against each other (STM32L5, U5
+and H5; RP2350's Arm cores). They are the board's `elf` and
+`debug.symbols` where its run configuration has both, else the two asked
+for, in either order: the secure one is the one with entry functions.
+A page says:
+
+- **Entry functions**: each `cmse_nonsecure_entry` function
+  (`__acle_se_NAME` in the secure image), its veneer (`NAME`), whether
+  the veneer starts with an SG instruction and is in `.gnu.sgstubs`,
+  and where the non-secure image calls it. A function with no veneer
+  means the secure image wasn't linked with `--cmse-implib`.
+- **Stale calls**: the non-secure image has each veneer's address from
+  the import library it was linked against (`--out-implib`). When the
+  secure image is built again and its veneers move, a non-secure image
+  not linked again calls where a veneer no longer is, and faults with
+  INVEP. blit marks such a call stale and says to build the non-secure
+  image again.
+- **Where they load**: each image's code, data and RAM. Overlap is a
+  problem; STM32's secure alias (address bit 28 set: flash at
+  `0x0C000000`, SRAM at `0x30000000`) counts as the same memory as its
+  non-secure address.
+- **The SAU**, as the project's CMSIS partition header sets it up
+  (`partition_<device>.h`'s `SAU_INIT_*`, as STM32CubeMX writes it; one
+  under a `Secure` folder first): each veneer must be in a non-secure
+  callable region, and the non-secure image's memory in non-secure
+  regions. Where the SAU is set up in code instead (the Pico SDK's
+  RP2350), this part is left out.
 
 ### A CAN bus
 

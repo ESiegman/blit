@@ -2675,6 +2675,8 @@ private:
     // MCUboot (appmcuboot.cpp): an image signed, one shown, the slots read.
     std::string mcuboot_key();
     void mcuboot_sign();
+    void tz_check_show();  // a TrustZone project's secure and non-secure images checked against each other (apptrustzone.cpp)
+    void tz_check_files(const std::string& first, const std::string& second);
     void mcuboot_pick();
     void mcuboot_show_file(const std::string& path);
     void mcuboot_slots();

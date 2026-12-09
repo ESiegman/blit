@@ -72,6 +72,10 @@ public:
     // one value, in the table's order); an ARM mapping symbol ($t, $d) is
     // none.
     const std::vector<ElfSymbol>& symbols() const { return symbols_; }
+    // Its absolute symbols (SHN_ABS) that are functions or labels, named:
+    // what an import library gives an image linked against it (a
+    // TrustZone secure image's veneers, as the non-secure one has them).
+    const std::vector<ElfSymbol>& absolutes() const { return absolutes_; }
     const ElfSection* section(std::string_view name) const;
     // A section's bytes: unpacked if the linker compressed it (SHF_COMPRESSED
     // with zlib, or GNU's older .zdebug_ sections, looked for by the name
@@ -105,7 +109,7 @@ private:
     u64 entry_ = 0;
     std::vector<ElfSection> sections_;
     std::vector<ElfSegment> segments_;
-    std::vector<ElfSymbol> symbols_;
+    std::vector<ElfSymbol> symbols_, absolutes_;
     std::vector<u32> functions_;  // (symbols_ that are functions or labels, by value)
     // Sections unpacked when first asked for (by their index), kept for as
     // long as the file is.

@@ -49,6 +49,10 @@ std::string board_preset(const Board& b);
 // server's and gdb's command lines and commands.
 BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool load, const BoardStreams* streams = nullptr);
 
+// The board's other image's symbols (debug.symbols, from `root`) added
+// to gdb's once attached: add-symbol-file, at the addresses in its ELF.
+void board_add_symbols(const Board& b, const std::string& root, BoardDebug* d);
+
 // The programs a preset's command line may say are missing ("a|b|c": the
 // first of those looked for, then the others), as words: "a is not
 // installed on lab (nor b, c)".

@@ -3867,6 +3867,7 @@ bool Debugger::debug_board_plan(bool attach, BuildTask* c, std::string* elf, Boa
         streams.qemu_words += " -icount " + sh_word("shift=auto,rr=replay,rrfile=" + r + "/rec.bin,rrsnapshot=init") + " -drive " + sh_word("file=" + r + "/snap.qcow2,if=none,id=rr") + " -net none";
     }
     *plan = board_debug(b, remote ? there : *elf, attach, load, &streams);  // (as its machine has it)
+    if (!remote) board_add_symbols(b, root, plan);
     return true;
 }
 

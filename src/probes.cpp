@@ -571,6 +571,7 @@ void board_read(json::Value b, const std::string& config, Board* out, std::strin
         out->debug_machine = text_of(d["machine"]);
         out->debug_script = text_of(d["script"]);
         out->debug_main = text_of(d["main"]);
+        out->debug_symbols = text_of(d["symbols"]);
     }
     if (const json::Value r = b["rtt"]; r.exists()) {  // (rtt.hpp's)
         out->rtt = r.is_object() || r.boolean();

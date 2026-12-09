@@ -350,4 +350,15 @@ BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool
     return d;
 }
 
+void board_add_symbols(const Board& b, const std::string& root, BoardDebug* d) {
+    if (b.debug_symbols.empty() || !d->why.empty()) return;
+    const std::string path = b.debug_symbols[0] == '/' ? b.debug_symbols : root + "/" + b.debug_symbols;
+    std::string q = "add-symbol-file \"";
+    for (char c : path) {
+        if (c == '"' || c == '\\') q += '\\';
+        q += c;
+    }
+    d->after.insert(d->after.begin(), q + "\"");
+}
+
 }  // namespace blit

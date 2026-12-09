@@ -355,6 +355,78 @@ def test_heap_trace(t):
     t.check("by call site, the most leaked first", re.search(r"\| `0x400d3000`  \| 1 \| 32 \| 1 \| 32 \| / +\| `0x400d276d`  \| 2 \| 15 \| 2 \| 15 \|", got) is not None, True)
 
 
+TZ_SECURE_LD = """MEMORY { FLASH (rx) : ORIGIN = 0x0C000000, LENGTH = 0x3E000
+         NSC (rx) : ORIGIN = 0x0C03E000, LENGTH = 0x2000
+         RAM (rwx) : ORIGIN = 0x30000000, LENGTH = 0x10000 }
+ENTRY(Reset_Handler)
+SECTIONS {
+  .text : { . = ALIGN(4); *(.text*) . = ALIGN(4); } > FLASH
+  .gnu.sgstubs : { . = ALIGN(4); *(.gnu.sgstubs*) . = ALIGN(4); } > NSC
+  .data : { *(.data*) } > RAM AT > FLASH
+  .bss : { *(.bss*) } > RAM
+}
+"""
+TZ_NS_LD = """MEMORY { FLASH (rx) : ORIGIN = 0x08040000, LENGTH = 0x40000
+         RAM (rwx) : ORIGIN = 0x20010000, LENGTH = 0x10000 }
+ENTRY(Reset_Handler)
+SECTIONS { .text : { *(.text*) } > FLASH
+  .data : { *(.data*) } > RAM AT > FLASH
+  .bss : { *(.bss*) } > RAM }
+"""
+TZ_PARTITION = """#define SAU_INIT_CTRL_ENABLE 1
+#define SAU_INIT_CTRL_ALLNS 0
+#define SAU_INIT_REGION0 1
+#define SAU_INIT_START0 0x0C03E000
+#define SAU_INIT_END0 0x0C03FFFF
+#define SAU_INIT_NSC0 1
+#define SAU_INIT_REGION1 1
+#define SAU_INIT_START1 0x08040000
+#define SAU_INIT_END1 0x0807FFFF
+#define SAU_INIT_NSC1 0
+#define SAU_INIT_REGION2 1
+#define SAU_INIT_START2 0x20010000
+#define SAU_INIT_END2 0x2001FFFF
+#define SAU_INIT_NSC2 0
+"""
+
+
+def test_trustzone(t):
+    # A TrustZone project built by Arm's GCC (-mcmse, --cmse-implib): its
+    # secure image's veneers and the non-secure image's calls to them, where
+    # each loads, the SAU from its partition header; all well. Then the
+    # secure image built again with another entry function, its veneers
+    # moved, and the non-secure image not linked again: its calls stale.
+    import shutil
+    import subprocess
+    cc = shutil.which("arm-none-eabi-gcc")
+    if not cc:
+        t.skip("no arm-none-eabi-gcc (Arm's GNU toolchain)")
+    setup(t)
+    p = t.path("tz")
+    t.write("tz/Secure/s.ld", TZ_SECURE_LD)
+    t.write("tz/NonSecure/ns.ld", TZ_NS_LD)
+    t.write("tz/Secure/Core/Inc/partition_stm32u585xx.h", TZ_PARTITION)
+    entries = "int __attribute__((cmse_nonsecure_entry)) secure_add(int a, int b) { return a + b; }\nint __attribute__((cmse_nonsecure_entry)) secure_led(int on) { return !on; }\n"
+    t.write("tz/Secure/s.c", entries + "void Reset_Handler(void) { for (;;) {} }\n")
+    t.write("tz/NonSecure/ns.c", "int secure_add(int, int);\nint secure_led(int);\nint main(void) { return secure_add(1, 2) + secure_led(1); }\nvoid Reset_Handler(void) { main(); for (;;) {} }\n")
+    flags = ["-mcpu=cortex-m33", "-mthumb", "-O1", "-nostdlib"]
+    def secure():
+        subprocess.run([cc] + flags + ["-mcmse", "-T", "s.ld", "-Wl,--cmse-implib,--out-implib=s_implib.o", "s.c", "-o", "s.elf"], cwd=p + "/Secure", check=True)
+    secure()
+    subprocess.run([cc] + flags + ["-T", "ns.ld", "ns.c", "../Secure/s_implib.o", "-o", "ns.elf"], cwd=p + "/NonSecure", check=True)
+    script = "workdir:%s;command:Check the TrustZone images (secure and non-secure)…;key:cmd+a;text:%s;key:Return;key:cmd+a;text:%s;key:Return;wait:300;settle;frame;docdump:40" % (
+        p, p + "/NonSecure/ns.elf", p + "/Secure/s.elf")  # (the other way round: the secure one is the one with entry functions)
+    got = " / ".join(t.once(script, p + "/Secure/s.c"))
+    t.check("well: nothing wrong", "Nothing wrong found" in got and "SAU from Secure/Core/Inc/partition_stm32u585xx.h" in got, True)
+    t.check("the veneers, each called", re.findall(r"\| secure_\w+ \| 0x[0-9A-F]+ \| yes \| 0x[0-9A-F]+ \| 0x[0-9A-F]+ \|", got).__len__(), 2)
+    t.check("where they load", "| non-secure | code | 0x08040000 |" in got and "| secure | code | 0x0C000000 |" in got, True)
+    # Another entry function, the secure image built again; the non-secure one not.
+    t.write("tz/Secure/s.c", "int __attribute__((cmse_nonsecure_entry)) secure_aaa(void) { return 7; }\n" + entries + "void Reset_Handler(void) { for (;;) {} }\n")
+    secure()
+    got = " / ".join(t.once(script, p + "/Secure/s.c"))
+    t.check("stale: the non-secure image's calls where the veneers were", "the import library it was linked against is older than the secure image" in got and "(stale)" in got, True)
+
+
 def test_misra_check(t):
     # "Check the code against MISRA C (cppcheck)": cppcheck (a stand-in that
     # prints what the misra addon would) run over the project's
