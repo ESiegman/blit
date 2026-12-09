@@ -628,6 +628,8 @@ std::vector<Leaf> leader_tree() {
     cmd("hen", "NVS from the board", "Read the NVS from the board (ESP-IDF)");
     cmd("heN", "NVS image\xE2\x80\xA6", "Show an NVS image\xE2\x80\xA6");
     cmd("heh", "heap trace", "Show the heap trace (ESP-IDF)");
+    cmd("heu", "ulp programs", "Show the ULP programs (ESP-IDF)");
+    cmd("heU", "watch ulp variables", "Watch the ULP's variables live (ESP-IDF)");
     cmd("hes", "secure boot & encryption", "Check secure boot and flash encryption (ESP-IDF)");
     cmd("heK", "make signing key\xE2\x80\xA6", "Make a secure boot signing key (espsecure)");
     group("hh", "bench / usb / ble");

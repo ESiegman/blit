@@ -2641,6 +2641,9 @@ private:
     void secboot_check_show();  // ESP32 secure boot and flash encryption checked (appsecboot.cpp)
     void secboot_make_key();
     void misra_check();  // cppcheck's misra addon over the project, the findings by rule after (appmisra.cpp)
+    void ulp_show();   // the ESP-IDF project's ULP programs, their variables and memory (appulp.cpp)
+    void ulp_watch();  // their shared variables in the live watch
+    bool ulp_read(struct UlpReport* r);
     void heap_trace_show();  // ESP-IDF's heap trace dump in the tab in front (appheaptrace.cpp)
     // Filesystem images (appfsimage.cpp): built, flashed, unpacked and listed.
     std::string fs_root();
@@ -3304,6 +3307,7 @@ private:
     std::string debug_periph_dump();
     void debug_live_open();  // "Show the live watch" (livewatch.hpp)
     void debug_live_add();   // "Watch live..."
+    void debug_live_add_many(const std::vector<std::string>& exprs);
     bool debug_live_key(const SDL_KeyboardEvent& k);
     std::string debug_live_dump();
     void debug_probe_here();   // "Probe this": the name at the cursor (or the selection), drawn in the source while the board runs

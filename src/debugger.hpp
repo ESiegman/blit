@@ -230,6 +230,7 @@ public:
     // Live watch (livewatch.hpp): expressions read while the board runs, in a tab of their own.
     void debug_live_open();                   // "Show the live watch"
     void debug_live_add(const std::string& typed = {});  // "Watch live..."
+    void debug_live_add_many(const std::vector<std::string>& exprs);  // (each not watched yet, the tab opened)
     void debug_live_fill(i64 at);
     void debug_live_refill();
     void debug_live_resolve();               // (at a stop: the expressions' addresses, sizes and types)

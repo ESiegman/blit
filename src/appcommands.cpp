@@ -912,6 +912,8 @@ void App::commands_create() {
     own("Read the NVS from the board (ESP-IDF)", {}, [this] { esp_nvs_read(); });
     own("Show an NVS image\xE2\x80\xA6", {}, [this] { esp_nvs_pick(); });
     own("Show the heap trace (ESP-IDF)", {}, [this] { heap_trace_show(); });
+    own("Show the ULP programs (ESP-IDF)", {}, [this] { ulp_show(); });
+    own("Watch the ULP's variables live (ESP-IDF)", {}, [this] { ulp_watch(); });
     own("Check secure boot and flash encryption (ESP-IDF)", {}, [this] { secboot_check_show(); });
     own("Make a secure boot signing key (espsecure)", {}, [this] { secboot_make_key(); });
     own("Connect to an instrument (SCPI)\xE2\x80\xA6", {}, [this] { scpi_connect(); });

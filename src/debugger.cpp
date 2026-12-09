@@ -9069,6 +9069,17 @@ void Debugger::debug_live_add(const std::string& typed) {
     });
 }
 
+void Debugger::debug_live_add_many(const std::vector<std::string>& exprs) {
+    State& u = *s_;
+    for (const std::string& e : exprs)
+        if (!e.empty() && std::ranges::none_of(u.live, [&](const State::LiveVar& l) { return l.expr == e; })) {
+            u.live.push_back({});
+            u.live.back().expr = e;
+        }
+    debug_live_open();
+    debug_live_resolve();
+}
+
 namespace {
 bool is_identifier(const std::string& e) {
     if (e.empty() || std::isdigit(static_cast<unsigned char>(e[0]))) return false;

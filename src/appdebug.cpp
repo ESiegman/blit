@@ -427,6 +427,7 @@ void App::debug_read_bytes(u64 addr, u64 len, std::function<void(std::string, u6
 void App::debug_repl(const std::string& line, std::function<void(bool, std::string)> then) { debugui_->dbg.debug_repl(line, std::move(then)); }
 void App::debug_live_open() { debugui_->dbg.debug_live_open(); }
 void App::debug_live_add() { debugui_->dbg.debug_live_add(); }
+void App::debug_live_add_many(const std::vector<std::string>& exprs) { debugui_->dbg.debug_live_add_many(exprs); }
 bool App::debug_live_key(const SDL_KeyboardEvent& k) {
     if (!debugui_->dbg.debug_live_key(k) && !debugui_->dbg.debug_signals_key(k)) return false;  // (the live watch's, the signals tab's)
     term_drop_text_ = true;

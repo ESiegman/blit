@@ -427,6 +427,36 @@ def test_trustzone(t):
     t.check("stale: the non-secure image's calls where the veneers were", "the import library it was linked against is older than the secure image" in got and "(stale)" in got, True)
 
 
+def test_ulp_programs(t):
+    # An ESP32 project with an FSM ULP program, as its build leaves it
+    # (build/esp-idf/main/ulp_main: the exports' linker script, the ELF, a
+    # host compiler's object standing in for esp32ulp-elf's): what it takes
+    # of the reserved RTC memory, its variables and where the main core
+    # uses them, a read of one that isn't masked to 16 bits warned of.
+    # Then its variables put in the live watch.
+    import shutil
+    import subprocess
+    cc = shutil.which("cc") or shutil.which("gcc")
+    if not cc:
+        t.skip("no C compiler")
+    setup(t)
+    p = t.path("esp")
+    t.write("esp/CMakeLists.txt", "cmake_minimum_required(VERSION 3.16)\ninclude($ENV{IDF_PATH}/tools/cmake/project.cmake)\nproject(app)\n")
+    t.write("esp/sdkconfig", 'CONFIG_IDF_TARGET="esp32"\nCONFIG_ULP_COPROC_ENABLED=y\nCONFIG_ULP_COPROC_TYPE_FSM=y\nCONFIG_ULP_COPROC_RESERVE_MEM=512\n')
+    t.write("esp/main/main.c", '#include "ulp_main.h"\nvoid app_main(void) {\n    ulp_edge_count = 0;\n    printf("%u\\n", ulp_edge_count);\n    printf("%u\\n", ulp_threshold & UINT16_MAX);\n}\n')
+    t.write("esp/main/ulp/pulse.S", "entry: halt\n")
+    d = p + "/build/esp-idf/main/ulp_main"
+    t.write("esp/build/esp-idf/main/ulp_main/ulp_main.ld", "PROVIDE ( ulp_edge_count = 0x50000060 );\nPROVIDE ( ulp_threshold = 0x50000064 );\n")
+    t.write("esp/build/esp-idf/main/ulp_main/ulp.c", "unsigned edge_count[2];\nunsigned threshold = 3;\n")
+    subprocess.run([cc, "-c", "ulp.c", "-o", "ulp_main.elf"], cwd=d, check=True)
+    got = " / ".join(t.once("workdir:%s;command:Show the ULP programs (ESP-IDF);wait:300;settle;frame;docdump:30" % p, p + "/main/main.c"))
+    t.check("the page: the ULP and what is reserved", "The FSM ULP coprocessor, 512 bytes of RTC memory reserved for it." in got, True)
+    t.check("its variables, each's size and where it is used", "| ulp_edge_count | 0x50000060 | 8 | main/main.c:3, main/main.c:4 |" in got and "| ulp_threshold | 0x50000064 | 4 | main/main.c:5 |" in got, True)
+    t.check("the read not masked", "main/main.c:4 reads ulp_edge_count whole" in got and "main/main.c:5 reads" not in got, True)
+    out = t.once("workdir:%s;command:Watch the ULP's variables live (ESP-IDF);frame;messagewait:Watching" % p, p + "/main/main.c")
+    t.check("in the live watch", any("Watching 2 ULP variables live" in l for l in out), True)
+
+
 def test_misra_check(t):
     # "Check the code against MISRA C (cppcheck)": cppcheck (a stand-in that
     # prints what the misra addon would) run over the project's

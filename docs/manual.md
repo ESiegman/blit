@@ -8638,6 +8638,22 @@ as cansend takes it (`123#DEADBEEF`, `18FEF100#01`, `123#R`; put the
 interface first for another bus), with `cansend` or python-can; `x` (or
 **Stop watching the CAN bus**) stops watching.
 
+**Show the ULP programs (ESP-IDF)** (`Space h e u`) shows the programs
+the project's build made for the ultra-low-power coprocessor (the
+ESP32's FSM ULP, the S2's and S3's ULP RISC-V, the LP core on the C5,
+C6 and P4), each from its folder under `build/esp-idf` (what
+`ulp_embed_binary` makes: `NAME.ld` and `NAME.elf`). For each, the page
+says how much RTC memory it takes against what sdkconfig reserves
+(`CONFIG_ULP_COPROC_RESERVE_MEM`; more is a problem), and lists the
+variables it shares with the main core (`ulp_NAME`) with their
+addresses, sizes and the lines of the main core's code that use them.
+On the FSM ULP, which writes only the low 16 bits of a variable (the
+high half holds the address of the instruction that wrote it), a read
+in the main core's code that doesn't mask it (`& UINT16_MAX`,
+`& 0xFFFF`, a `uint16_t` cast) is warned of. **Watch the ULP's
+variables live (ESP-IDF)** (`Space h e U`) puts them all in the live
+watch, so you can see them change while the board runs.
+
 **Show the heap trace (ESP-IDF)** (`Space h e h`) reads what ESP-IDF's
 heap tracing printed. Have the firmware call `heap_trace_init_standalone()`
 with a buffer of records, then `heap_trace_start(HEAP_TRACE_LEAKS)` (or
