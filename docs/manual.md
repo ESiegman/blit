@@ -11274,7 +11274,7 @@ source, and an instance whose module has instances of its own has a link
 a level down. It is read from the sources, not elaborated, so a width
 written with a parameter (`[W-1:0]`) counts as `?`.
 
-**Show the clock domains and their crossings** (`\hvx`) has yosys
+**Show the clock domains and their crossings** (`\hvK`) has yosys
 elaborate and flatten the design (as for the drivers and loads above),
 then sorts every flip-flop by its clock. A flip-flop fed, through logic,
 from one on another clock is a crossing, and each crossing is listed
