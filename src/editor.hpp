@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <span>
 #include <stop_token>
+#include <map>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -338,6 +339,12 @@ public:
         bool on_path = false;  // undo and redo go through it (the branch the text is on)
     };
     std::vector<UndoState> undo_states() const;
+    // Undo in a region alone (Azurite's selective undo): the newest edit
+    // whose text, where it is now after the edits made since, meets
+    // [start, end) (a deletion: is at a place in it) put back as it was, the
+    // edits since kept; as a new edit, so Undo takes it back. 1: one was;
+    // 0: none there; -1: none that later edits did not write over.
+    int undo_in(u64 start, u64 end);
     // The text brought to that state (by undos and redos, through the
     // branch point): false if there is none so named.
     bool undo_to(u64 id);
@@ -418,6 +425,7 @@ private:
     bool crlf_ = false;
     std::vector<Edit> undo_;
     std::vector<Edit> redo_;
+    std::map<u64, u64> reverted_;  // (undo_in: an edit's id, and the id of the edit that put it back)
     u64 changed_at_ = 0;
     size_t group_from_ = 0;
     u64 group_cursor_ = ~0ull;  // begin_group()'s `from` (~0: none)

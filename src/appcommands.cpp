@@ -539,6 +539,7 @@ void App::commands_create() {
     own("Toggle soft wrap", {key(SDLK_Z, kA)}, [this] { wrap_toggle(); });
     own("Show the file's local history", {}, [this] { history_show(); });
     own("Show the undo tree", {}, [this] { undo_tree_show(); });
+    own("Undo in the selection only (later edits elsewhere kept)", {}, [this] { undo_region(); });
     own("Show the clipboard history", {}, [this] { clip_history_show(); });
     own("Calculator\xE2\x80\xA6", {}, [this] { calc_open({}); });
     own("Change the number's base (hex, decimal, binary, octal)", {}, [this] { number_cycle(); });

@@ -525,3 +525,22 @@ def test_language_inside_another(t):
     if not py or not py[-1].startswith("python "):
         t.skip("the Python grammar is not installed")
     t.check("a Python block in Markdown: Python's keywords coloured", "keyword" in tokens[-1] or "keyword.function" in tokens[-1], True)
+
+
+def test_undo_in_a_region_only(t):
+    """Undo in the selection only (here, the cursor's line): the newest edit
+    there undone where it is now, an edit made later elsewhere (one that
+    moved it down a line) kept; again, nothing more there; Undo takes the
+    region's undo back."""
+    setup(t)
+    t.write("u.txt", "one\ntwo\nthree\n")
+    U = "command:Undo in the selection only (later edits elsewhere kept)"
+    out = t.once("frame;key:cmd+P;text::3;key:Return;key:End;text: 3;key:cmd+P;text::1;key:Return;text:zero;key:Return;key:cmd+P;text::4;key:Return;" + U + ";frame;lsptext;" + U +
+                 ";frame;lsptext;key:cmd+Z;frame;lsptext", t.path("u.txt"), size="1000x600")
+    out = [l for l in out if not l.startswith("blit: ") or "undo" in l.lower()]
+    t.check("its edit undone, the later one kept; then none there; Undo takes it back", out[-4:], [
+        "zero / one / two / three / ",
+        "blit: No edit to undo on this line",
+        "zero / one / two / three / ",
+        "zero / one / two / three 3 / ",
+    ])

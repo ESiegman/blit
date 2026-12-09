@@ -1306,6 +1306,15 @@ list shows the file in each state as it goes; Enter keeps the one chosen
 (an undo and redo like any other, so `u` and Ctrl-R go on from there), and
 Esc goes back to where it was.
 
+**Undo in one place only.** "Undo in the selection only (later edits
+elsewhere kept)" (`\EU`) undoes the newest edit in the selection (with
+none, on the cursor's line), wherever it has moved since, and keeps every
+edit made after it elsewhere in the file: a fix tried in one function
+taken back while what you wrote in another since stays. Again undoes the
+edit before it there; Undo takes it back, as it is an edit like any
+other. An edit that a later one wrote over is left alone, and said so:
+undo the later one first.
+
 ## Spelling
 
 The words in the comments and strings on show (as the syntax colours find

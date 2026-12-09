@@ -159,6 +159,7 @@ std::vector<Leaf> leader_tree() {
     group("E", "edit");
     cmd("Eu", "undo", "Undo");
     cmd("Er", "redo", "Redo");
+    cmd("EU", "undo here only", "Undo in the selection only (later edits elsewhere kept)");
     cmd("Ex", "cut", "Cut");
     cmd("Ec", "copy", "Copy");
     cmd("Ep", "paste", "Paste");

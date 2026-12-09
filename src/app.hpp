@@ -1726,6 +1726,7 @@ private:
     void undo_keep(const Doc& d);
     void undo_restore(Doc& d);
     void undo_tree_show();
+    void undo_region();  // "Undo in the selection only": its newest edit, the later ones elsewhere kept (appundo.cpp)
     void history_try(int i);
     void history_close_tab();
     void history_put_back(int i);
