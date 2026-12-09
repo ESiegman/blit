@@ -417,3 +417,19 @@ def test_results_edited_in_place(t):
     out = t.once("workdir:%s;frame;%svim:/needle<CR>0x<Esc>;save;frame" % (fresh(t), edit), w + "/README.md", size="1400x800")
     t.check("a line's number changed: not written, said", any("leave the numbers as they are" in l for l in out), True)
     t.check("read only again: its keys back", run(t, edit + "command:Edit the results in place;key:d;key:d;resultsdump").startswith("Search: needle: src/helper.hpp"), True)
+
+
+def test_todos(t):
+    # The project's TODO, FIXME, XXX, HACK and BUG comments, in the
+    # quickfix list: in comments of any language (not in a string, nor a
+    # name with TODO in it), who a TODO(name) names, the build folder and
+    # node_modules left out (grep -r here: no repository).
+    w = fresh(t)
+    t.write("work/src/main.cpp", "int x; // TODO(ada): split this\nconst char* s = \"TODO in a string\";\nint TODO_LIST = 0;\n/* FIXME: leaks */\n")
+    t.write("work/src/tool.py", "# HACK: until numpy 2\nprint('XXX')\n")
+    t.write("work/build/gen.cpp", "// TODO generated\n")
+    t.write("work/node_modules/x/index.js", "// FIXME theirs\n")
+    t.init(INIT)
+    got = last(t.once("workdir:%s;frame;command:Show the TODOs;wait:3000;frame;qfdump" % w, w + "/README.md", size="1400x800"))
+    t.check("listed: each in a comment, in its file's order", got.split(" : ")[0], "quickfix [TODOs: 3 (1 TODO, 1 FIXME, 1 HACK)] 3 at 0")
+    t.check("where they are", sorted(got.split(" : ")[1].split(" ")), ["main.cpp:1", "main.cpp:4", "tool.py:1"])

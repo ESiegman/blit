@@ -102,6 +102,7 @@ std::string encode(const InstanceAsk& ask) {
     if (!ask.eval.empty()) out += "eval " + escaped(ask.eval) + "\n";
     if (!ask.query.empty()) out += "query " + escaped(ask.query) + "\n";
     if (ask.has_text) out += "text " + escaped(ask.text) + "\n";
+    if (!ask.compare.empty()) out += "compare " + escaped(ask.compare) + "\n";
     for (const OpenAsk& f : ask.files) {
         if (f.path.empty() || f.path.find('\n') != std::string::npos) continue;
         out += "open " + std::to_string(f.line) + " " + std::to_string(f.col) + " " + f.path + "\n";
@@ -130,6 +131,8 @@ bool decode(std::string_view text, InstanceAsk* ask) {
             ask->eval = unescaped(line.substr(5)), ask->remote = true;
         } else if (line.starts_with("query ")) {
             ask->query = unescaped(line.substr(6)), ask->remote = true;
+        } else if (line.starts_with("compare ")) {
+            ask->compare = unescaped(line.substr(8));
         } else if (line.starts_with("text ") || line == "text") {
             ask->text = line.size() > 5 ? unescaped(line.substr(5)) : std::string();
             ask->has_text = true;

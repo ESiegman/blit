@@ -85,6 +85,7 @@ struct MergeView {
     std::vector<u32> chunk_of_row;
     u32 cols = 0;
     bool asked = false;
+    bool alone = false;  // (blit --merge: three files given, nothing staged)
 };
 
 // An interactive rebase's tab: the commits since the base, oldest first,
@@ -2032,6 +2033,41 @@ void App::git_merge_open(const std::string& full) {
     panel_focus(false);
 }
 
+// blit --merge (git mergetool): the three versions given as files, merged
+// into `merged`, in a merge tab as a conflicted file's is (theirs, the
+// result, yours). Cmd+S writes the result there; nothing is staged (git
+// mergetool does that). The tab's document, 0 when a file cannot be read.
+u64 App::merge_files(const std::string& local, const std::string& remote, const std::string& base, const std::string& merged) {
+    std::string yours, theirs, was;
+    if (!fs_read(local, &yours)) return notify("Cannot read " + local, 2), 0;
+    if (!fs_read(remote, &theirs)) return notify("Cannot read " + remote, 2), 0;
+    fs_read(base, &was);  // (none where both sides added the file)
+    if (pane_ == dock_pane() || pane_->floating)
+        for (const std::unique_ptr<Pane>& p : panes_)
+            if (p.get() != dock_pane() && !p->floating) {
+                focus_pane(p.get());
+                break;
+            }
+    Doc* d = add_doc(pane_->tab + 1);
+    const std::string name(name_of(merged));
+    d->title = name + " (merge)";
+    d->read_only = true;
+    d->merge = std::make_shared<MergeView>();
+    d->merge->full = merged;
+    d->merge->rel = name;
+    d->merge->alone = true;
+    d->merge->m = std::make_shared<GitMerge>(merge3(was, yours, theirs));
+    tab_show(pane_->tab + 1);
+    panel_focus(false);
+    i64 first = -1;
+    for (size_t k = 0; k < d->merge->m->chunks.size() && first < 0; ++k)
+        if (d->merge->m->chunks[k].kind == GitMerge::Chunk::kConflict) first = static_cast<i64>(k);
+    git_merge_lay(*d, first);
+    const u32 open = d->merge->m->open();
+    notify(name + ": " + (open ? std::to_string(open) + (open == 1 ? " conflict" : " conflicts") + " to settle; Cmd+S saves, closing the tab hands it back" : std::string("no conflicts; Cmd+S saves")));
+    return d->id;
+}
+
 // The merge laid out (again) as wide as the split, the cursor where it was,
 // or at the first row of chunk `chunk`.
 void App::git_merge_lay(Doc& d, i64 chunk) {
@@ -2179,6 +2215,7 @@ void App::git_merge_save() {
     if (!fs_write(mv.full, mv.m->result(), &err)) return notify("Cannot write " + mv.rel + ": " + err);
     reload_changed();  // (the file, where it is open)
     const u32 open = mv.m->open();
+    if (mv.alone) return notify(open ? "Saved " + mv.rel + ", with " + std::to_string(open) + (open == 1 ? " conflict" : " conflicts") + " open" : "Saved " + mv.rel);
     if (open) return notify("Saved, with " + std::to_string(open) + (open == 1 ? " conflict" : " conflicts") + " open: not staged");
     GitUi& g = *gitui_;
     g.m().busy = "Stage";

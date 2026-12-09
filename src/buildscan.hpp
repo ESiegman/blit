@@ -128,6 +128,7 @@ private:
     bool matlab_file();
     std::string matlab_place(std::string_view name);  // (a name in its stack: the project's file, "" if none)
     bool compiler_line(std::string_view text);
+    bool tex_line(std::string_view text);  // LaTeX's -file-line-error lines, Typst's errors and warnings
     bool report_line(std::string_view text);
     bool sanitizer_line(std::string_view text);
     void sanitizer_end();
@@ -182,6 +183,9 @@ private:
     // CMake's problem, whose message is the lines under it; one outside the
     // project (in a module of CMake's), held for its call stack's frames.
     bool cmake_ = false;
+    u8 typst_sev_ = 0;  // (Typst's "error: ..." just read: its place is on a line under it)
+    std::string typst_message_;
+    u64 typst_line_ = 0;
     bool cmake_outside_ = false, cmake_held_ = false, cmake_stack_ = false, cmake_value_ = false;
     BuildProblem cmake_problem_;
     // A sanitizer's report: what it says is wrong (and what was read or

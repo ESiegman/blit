@@ -92,6 +92,15 @@ const std::vector<GrammarSource>& builtin_grammars() {
         // names: nvim-treesitter's, which pins this same commit.
         {.name = "matlab", .repo = "acristoffers/tree-sitter-matlab", .rev = "1bdb8cf5e73620892a199f659ceb9c06d02e4b2f", .comment = "%",
          .display = "MATLAB", .queries = "nvim-treesitter/nvim-treesitter@52773f0d13a0c11d0c3ef33c14ab6ecc1c17148b:runtime/queries/matlab"},  // v1.3.4
+        // LaTeX, BibTeX and Typst (texlab and tinymist serve them): the
+        // commits Helix pins, with Helix's queries (tree-sitter-latex has
+        // no generated parser after v0.3.0, nor queries of its own there).
+        {.name = "latex", .repo = "latex-lsp/tree-sitter-latex", .rev = "8c75e93cd08ccb7ce1ccab22c1fbd6360e3bcea6", .comment = "%", .display = "LaTeX",
+         .queries = "helix-editor/helix@ffcec2edeb996a0169ca50e5d3e707cf1a1fb4b4:runtime/queries/latex"},  // v0.3.0
+        {.name = "bibtex", .repo = "latex-lsp/tree-sitter-bibtex", .rev = "8d04ed27b3bc7929f14b7df9236797dab9f3fa66", .comment = "%", .display = "BibTeX",
+         .queries = "helix-editor/helix@ffcec2edeb996a0169ca50e5d3e707cf1a1fb4b4:runtime/queries/bibtex"},
+        {.name = "typst", .repo = "uben0/tree-sitter-typst", .rev = "13863ddcbaa7b68ee6221cea2e3143415e64aea4", .comment = "//", .display = "Typst",
+         .queries = "helix-editor/helix@ffcec2edeb996a0169ca50e5d3e707cf1a1fb4b4:runtime/queries/typst"},
     };
     return list;
 }

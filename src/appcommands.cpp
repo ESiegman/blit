@@ -888,6 +888,24 @@ void App::commands_create() {
     own("Show the trace's GPU memory", {}, [this] { trace_memory(); });
     own("Show a Triton kernel's GPU code\xE2\x80\xA6", {}, [this] { triton_pick(); });
     own("Compare two arrays\xE2\x80\xA6", {}, [this] { array_compare_ask(); });
+    own("Fetch the Git LFS file", {}, [this] { lfs_fetch(false); });
+    own("Fetch the Git LFS files", {}, [this] { lfs_fetch(true); });
+    own("Lock the file (Git LFS)", {}, [this] { lfs_lock(true); });
+    own("Unlock the file (Git LFS)", {}, [this] { lfs_lock(false); });
+    own("Show the Git LFS files and locks", {}, [this] { lfs_show(); });
+    own("Show the TODOs", {}, [this] { todos_show(); });
+    own("Compare two folders\xE2\x80\xA6", {}, [this] { folder_compare_ask(); });
+    own("Build the document (LaTeX or Typst)", {}, [this] { tex_build(); });
+    own("Show the merge requests (GitLab)", {}, [this] { gitlab_mrs(); });
+    own("Show the partition table (ESP-IDF)", {}, [this] { esp_parts_show(); });
+    own("Read the NVS from the board (ESP-IDF)", {}, [this] { esp_nvs_read(); });
+    own("Show an NVS image\xE2\x80\xA6", {}, [this] { esp_nvs_pick(); });
+    own("Watch the CAN bus\xE2\x80\xA6", {}, [this] { can_watch(); });
+    own("Open a CAN log\xE2\x80\xA6", {}, [this] { can_open_log(); });
+    own("Send a CAN frame\xE2\x80\xA6", {}, [this] { can_send(); });
+    own("Stop watching the CAN bus", {}, [this] { can_stop(); });
+    own("Show the pipelines (GitLab)", {}, [this] { gitlab_pipelines(); });
+    own("Show the place in the PDF (SyncTeX)", {}, [this] { tex_forward(); });
     own("Stop when a HIP call fails (on or off)", {}, [this] { debug_toggle_hip_errors(); });
     own("Show the fault report", {}, [this] { debug_fault_open(); });
     own("Show the peripherals", {}, [this] { debug_periph_open(); });
@@ -1633,8 +1651,8 @@ void App::menu_create() {
     // A group's submenu: its name as a Mac menu says it (none of them "Window", the system's).
     static const std::pair<const char*, const char*> kNames[] = {
         {"R", "Remote"}, {"RS", "Share and pair"}, {"x", "Problems"}, {"w", "Splits"}, {"W", "Waves"}, {"C", "C and C++"}, {"y", "Python"},
-        {"n", "Notebook cells"}, {"m", "MATLAB"}, {"p", "Profile"}, {"gG", "GitHub"}, {"gv", "Bisect"}, {"dR", "rr"}, {"dg", "GPU"},
-        {"dM", "Memory"}, {"hv", "FPGA and Vivado"}, {"hu", "Simulation and UVM"}, {"hi", "Serial port"}, {"sQ", "Quickfix"},
+        {"n", "Notebook cells"}, {"m", "MATLAB"}, {"p", "Profile"}, {"gG", "GitHub and GitLab"}, {"gK", "Git LFS"}, {"gv", "Bisect"}, {"dR", "rr"}, {"dg", "GPU"},
+        {"dM", "Memory"}, {"he", "ESP32"}, {"hq", "CAN bus"}, {"hv", "FPGA and Vivado"}, {"hu", "Simulation and UVM"}, {"hi", "Serial port"}, {"sQ", "Quickfix"},
     };
     const std::vector<CommandLeaf> tree = command_tree();
     auto group_name = [&](const std::string& keys) {
