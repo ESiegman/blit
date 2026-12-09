@@ -5757,6 +5757,18 @@ it, Delete takes it away), and what the program printed.
   another thread's breakpoint does not take the stop away from the one
   being followed. While it is on, the Debug tab's Threads say so; Enter
   there turns it off.
+- **A program that hangs.** Pause it (F6), then *Show the threads by
+  stack and their locks* (`\` d T): a page of its threads grouped as
+  Visual Studio's Parallel Stacks groups them (the threads that share the
+  outer part of their stacks in one box, split where they go different
+  ways; the system's frames between the program's own folded away). Each
+  thread waiting in a mutex's lock is listed with the mutex and the thread
+  that holds it (glibc's mutexes name their owner; libstdc++'s
+  `std::mutex` is read in the program's own debug information, a bare
+  `pthread_mutex_lock` needs glibc's), and where in the program it locks.
+  Threads that wait for mutexes each other holds are said first, as the
+  deadlock they are. On macOS the waits are found but not their holders
+  (its mutexes do not say).
 - **Sanitizer reports.** A program built with AddressSanitizer,
   UndefinedBehaviorSanitizer or ThreadSanitizer (its runtime is looked
   for in it) stops where the sanitizer reports, at a breakpoint blit puts

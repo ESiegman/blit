@@ -2663,6 +2663,7 @@ private:
     void cxx_fuzz_run(const std::string& bin, const std::string& root, int seconds);
     void cxx_fuzz_debug();  // "Debug a fuzzing crash…": the target run on a crash's input in the debugger
     std::string fuzz_seconds_ = "600";
+    void debug_threads_show();  // the paused program's threads grouped by stack, its locks and their holders (appdebug.cpp)
     void heap_trace_show();  // ESP-IDF's heap trace dump in the tab in front (appheaptrace.cpp)
     // Filesystem images (appfsimage.cpp): built, flashed, unpacked and listed.
     std::string fs_root();

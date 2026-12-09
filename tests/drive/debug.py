@@ -1749,3 +1749,20 @@ def test_cycles_measured_between_lines(t):
         "blit: Measuring cycles from line 2 to line 4: counted from the stop at the first (F5 on to it), said at the second", "emb: phase 1 from 2 to 4 | breaks 2 4"])
     got = t.once("open:%s;command:Measure cycles over the selected lines (DWT)" % src, size="900x600")
     t.check("nothing selected: said", [l for l in got if l.startswith("blit:")][-1:], ["blit: Select the lines to measure first: from the first to the last"])
+
+
+def test_threads_by_stack_and_locks(t):
+    # "Show the threads by stack and their locks": a program that deadlocks
+    # paused (F6); its threads grouped by the stacks they share, each one
+    # waiting for a mutex and the thread holding it (libstdc++'s frames,
+    # debug built), and the cycle said as a deadlock.
+    setup(t)
+    if mac():
+        t.skip("glibc's mutexes say their owner; macOS's do not")
+    here(t, "deadlock.cpp", "c++", "-g", "-O0", "-pthread", "-o", "deadlock", "deadlock.cpp")
+    got = t.once("debug:program=%s;key:F5;wait:3000;debugdump;key:F6;wait:1000;debugwait:stopped;debugdump;command:Show the threads by stack and their locks;wait:2000;settle;frame;docdump:40;statusdump" % t.path("here/deadlock"),
+                 t.path("here/deadlock.cpp"), size="1600x900")
+    j = " / ".join(got)
+    t.check("said", "Deadlock: 2 threads wait for mutexes each other holds" in j, True)
+    t.check("the page: the deadlock, each lock's holder", "Deadlock:" in j and "held by thread" in j, True)
+    t.check("the stacks, grouped", "worker_ab" in j and "worker_ba" in j and "main" in j, True)

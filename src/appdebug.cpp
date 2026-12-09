@@ -715,4 +715,20 @@ void App::debug_bundle() {
     });
 }
 
+// "Show the threads by stack and their locks" (hungstacks.hpp): the paused
+// program's threads grouped by the stacks they share, each one waiting for
+// a mutex and the thread holding it, a cycle of them a deadlock.
+void App::debug_threads_show() {
+    if (!debugui_->dbg.debug_stopped()) return notify("The threads by stack: a program paused in the debugger (pause it where it hangs)", 1);
+    debugui_->dbg.debug_all_threads([this](std::vector<HungThread> threads, const std::string& why) {
+        if (!why.empty()) return notify("The threads: " + why, 1);
+        docs_open("Threads", hung_markdown(threads, build_root()));
+        const auto cycles = hung_cycles(threads);
+        size_t waiting = 0;
+        for (const HungThread& t : threads) waiting += hung_waits(t.frames);
+        if (!cycles.empty()) return notify("Deadlock: " + std::to_string(cycles.front().size()) + " threads wait for mutexes each other holds", 1);
+        notify(std::to_string(threads.size()) + (threads.size() == 1 ? " thread" : " threads") + (waiting ? ", " + std::to_string(waiting) + " waiting for a mutex" : std::string()));
+    });
+}
+
 }  // namespace blit
