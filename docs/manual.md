@@ -12065,6 +12065,24 @@ port or RTT ("Plots of its numbers" under [The serial
 monitor](#the-serial-monitor)), and the live watch plotted as a scope,
 are dumps in a wave tab too, so their spectrum is taken the same way.
 
+Where the row's changes are samples, evenly spaced (an ADC's readings
+logged by a test bench, a DSP core's output, a capture from the board
+over RTT with its own timestamps), blit also gives the figures an ADC is
+tested by (IEEE 1241): SNR, THD, SINAD, SFDR and ENOB, said after the
+peak ("SNR 74.0 dB, THD -91.2 dB, SINAD 73.9 dB, SFDR 97.1 dB, ENOB
+12.00 bits (a tone of 997 Hz, 8192 samples at 48000 Hz)"). These come
+from the samples themselves, not from the evenly sampled copy the plot
+is drawn from: the last power of two of them (up to 65,536), less their
+mean, under a 7-term Blackman-Harris window, so a tone that isn't a
+whole number of cycles doesn't leak into the noise. The strongest bin
+and 8 bins each side are the tone, the 2nd to 6th harmonics (folded
+about half the sample rate) are the distortion, and the rest, but for
+the bins next to 0, is noise. A dump has no change where a value came
+again, so a gap that is a whole number of the shortest gap holds the
+value that many samples. Where the gaps aren't (a serial plot's, timed
+by the host as each line came), blit leaves the figures out, since
+jitter in the times would read as noise.
+
 **Logic analysers' captures.** sigrok's session files (`.sr`, as
 PulseView and `sigrok-cli -o` save them) and Saleae Logic's CSV exports
 (Logic 2's `Time [s],Channel 0,...` and Logic 1's `Time[s], Channel 0`)

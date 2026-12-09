@@ -1139,6 +1139,9 @@ def test_spectrum(t):
     said = [l for l in lines if "Spectrum of" in l]
     t.check("its peak said", re.sub(r"(\d+)\.\d+ Hz", r"\1 Hz", re.sub(r" at .*", "", said[0])) if said else J(lines), "blit: Spectrum of tb.adc: peak 2500 Hz")
     t.check("in a table tab of its own", "tab" if any("Spectrum: adc" in l for l in lines) else J(lines), "tab")
+    # Its changes evenly spaced, samples: an ADC's figures from them.
+    t.check("an ADC's figures", re.sub(r"[-\d.]+ (dB|bits)", r"N \1", re.sub(r".*?; ", "", said[0], count=1)) if said else J(lines),
+            "SNR N dB, THD N dB, SINAD N dB, SFDR N dB, ENOB N bits (a tone of 2500 Hz, 2048 samples at 100000 Hz)")
 
 
 def test_logic_captures(t):
