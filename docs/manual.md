@@ -1697,6 +1697,21 @@ among the others (from which line), which changed (how many of their
 tokens, with their lines shown, white space aside), and which were added
 or removed.
 
+**Review in call order.** "Git: Review the changes in call order…"
+(`\gGv`) lists the functions changed since a branch or a commit (the
+default branch from another branch, else HEAD: what is not committed),
+in chains by the calls between them: each chain starts at a function no
+other changed function calls, and goes down what it calls, each test
+right after the first changed function it calls. Chains that share no
+call are listed as independent parts. Each function says where it is
+called from outside the change (git grep's places that call it, not
+declarations, and how many are in tests) and, after "Run the tests with
+coverage", how many of its changed lines the tests ran. "Git: Mark a
+function of the review as reviewed (or not)…" (`\gGV`) marks one ✓: the
+marks are kept for the branch, and a function's mark goes once its
+changed lines change again. Calls are found by name (`name(`, or a
+module's instance), so two functions of the same name are taken as one.
+
 **A working set per branch.** The files and the places in them you visit
 while a branch is checked out are kept for that branch (up to 40 files
 and four places in each, in the project's state folder). Checking out

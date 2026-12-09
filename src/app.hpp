@@ -2844,6 +2844,9 @@ private:
     void value_table(const std::string& expr, bool plot = false);  // a paused Python program's value as a table (appdebug.cpp); plot: its first column plotted
     void value_plot();                                              // "Plot the array at the cursor" (paused Python)
     void value_at_cursor();                     // "Show the value at the cursor": the paused program's, else the notebook's
+    void review_calls_pick();                       // "Git: Review the changes in call order…" (appcallorder.cpp)
+    void review_calls_show(const std::string& rev);
+    void review_calls_mark();                       // "Git: Mark a function of the review as reviewed (or not)…"
     void debug_value_view(bool graph);  // "Show the value at the cursor in its own view" (blit.debug.view), or as a graph of its links
     void array_picture();  // "Show the array at the cursor as a picture": the debugger's (debugpy, paused) or the notebook's  // picture: the array as a picture, in the inspector
     std::string expr_at_cursor();  // the expression chosen, else the dotted name under the cursor
@@ -3320,6 +3323,7 @@ private:
     std::string test_dump(const std::string& how = {});  // (rows: the tab's rows; live:N, N tests marked while the run goes on)
     const struct FileCoverage* test_coverage(const Doc& d);  // (the lines a run with coverage ran in it, while shown and the file is as it was)
     void test_coverage_toggle();
+    const struct FileCoverage* test_coverage_file(const std::string& full);  // (the lines the last run with coverage ran in a file, shown or not)
     bool test_junit_read(const std::string& path, bool say);  // a JUnit report's results, under its name (apptest.cpp)
     void test_junit_pick();
     void test_junit_again();  // (after a task's run: the reports read before, and twister's, read again if they changed)

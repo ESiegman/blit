@@ -264,6 +264,8 @@ std::vector<Leaf> leader_tree() {
     cmd("gKg", "go to a place\xE2\x80\xA6", "Git: Go to a place in this branch's working set\xE2\x80\xA6");
     cmd("gKn", "narrow the tree", "Git: Narrow the tree to this branch's working set (or not)");
     cmd("gKf", "forget", "Git: Forget this branch's working set");
+    cmd("gGv", "review in call order\xE2\x80\xA6", "Git: Review the changes in call order\xE2\x80\xA6");
+    cmd("gGV", "mark reviewed\xE2\x80\xA6", "Git: Mark a function of the review as reviewed (or not)\xE2\x80\xA6");
     cmd("gGi", "issues", "Git: Issues\xE2\x80\xA6");
     cmd("gGn", "new issue", "Git: New issue\xE2\x80\xA6");
     cmd("gGp", "pull requests", "Git: Pull requests\xE2\x80\xA6");

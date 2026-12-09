@@ -1688,6 +1688,12 @@ const FileCoverage* App::test_coverage(const Doc& d) {
     return it == u.coverage.end() ? nullptr : &it->second;
 }
 
+const FileCoverage* App::test_coverage_file(const std::string& full) {
+    if (!testui_) return nullptr;
+    const auto it = testui_->coverage.find(full);
+    return it == testui_->coverage.end() || !it->second.heat.empty() ? nullptr : &it->second;
+}
+
 void App::test_coverage_toggle() {
     TestUi& u = *testui_;
     if (u.coverage.empty()) return notify("No coverage yet: Run the tests with coverage");

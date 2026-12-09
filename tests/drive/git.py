@@ -1510,3 +1510,82 @@ def test_a_diff_by_syntax_of_verilog(t):
     out = lines(t, "frame;gitwait;command:Git: Compare the file by its syntax with a commit…;key:Return;messagewait:by its syntax;mdwait;docdump:40", f)
     rows = [l.strip() for l in out if l.strip().startswith("| `")]
     t.check("a moved and reformatted, b changed", rows, ["| `b` | 3 of 20 tokens changed | 1 |", "| `a` | moved from line 1, reformatted only | 5 |"])
+
+
+CALLS_OLD = {
+    "srv/server.c": """#include "server.h"
+
+int parse(const char *s)
+{
+    return s[0] - '0';
+}
+
+int handle(const char *req)
+{
+    return parse(req) + 1;
+}
+
+int other(int x)
+{
+    return x * 2;
+}
+""",
+    "srv/main.c": """#include "server.h"
+
+int main(void)
+{
+    return handle("4") + other(1);
+}
+""",
+    "srv/server.h": "int parse(const char *s);\nint handle(const char *req);\nint other(int x);\n",
+    "srv/tests/test_server.c": """#include "../server.h"
+
+int test_parse(void)
+{
+    return parse("3") == 3;
+}
+""",
+}
+
+
+def test_a_review_in_call_order(t):
+    # A branch's changes against main, in call order: handle and the parse
+    # it calls, with parse's test after it, one part; other alone, another.
+    # Each with its callers outside the change (the header's declarations
+    # are none). One marked reviewed: kept, and shown so.
+    setup(t)
+    fresh(t)
+    for rel, text in CALLS_OLD.items():
+        t.write("ada/" + rel, text)
+    git(t, "ada", "add", "-A")
+    git(t, "ada", "commit", "-q", "-m", "Server")
+    git(t, "ada", "checkout", "-q", "-b", "faster")
+    t.write("ada/srv/server.c", CALLS_OLD["srv/server.c"].replace("return s[0] - '0';", "return s[0] - '0' + 0;").replace("parse(req) + 1", "parse(req) + 2").replace("x * 2", "x << 1"))
+    t.write("ada/srv/tests/test_server.c", CALLS_OLD["srv/tests/test_server.c"].replace('parse("3") == 3', 'parse("7") == 7'))
+    git(t, "ada", "commit", "-q", "-am", "Faster")
+    f = t.path("ada/srv/main.c")
+    out = lines(t, "frame;gitwait;command:Git: Review the changes in call order…;key:Return;messagewait:Review in call order;mdwait;docdump:40", f, size="1600x900")
+    said = [l for l in out if l.startswith("blit: Review")]
+    t.check("said", said, ["blit: Review in call order: 4 functions, 2 independent parts, 0 reviewed"])
+    body = [re.sub(r"\]\([^)]*\)", "]", l.strip("| >").rstrip()) for l in out]
+    t.check("the summary", [l for l in body if l.startswith("The changes since")], ["The changes since `main` (" + git(t, "ada", "rev-parse", "main").strip()[:7] + "): 4 functions changed in 2 files, 2 independent parts. 0 of 4 reviewed."])
+    rows = [l for l in body if l.lstrip().startswith(("- ", "called", "no callers", "## Part"))]
+    t.check("in call order, each with its reach", rows, [
+        "## Part 1 of 2",
+        "- \u2610 **handle** \u00b7 [srv/server.c:8] \u00b7 1 line changed",
+        "called from outside the change: 1 place (srv/main.c:5)",
+        "- \u2610 **parse** \u00b7 [srv/server.c:3] \u00b7 1 line changed",
+        "no callers outside the change",
+        "- \u2610 test **test\\_parse** \u00b7 [srv/tests/test\\_server.c:3] \u00b7 1 line changed",
+        "## Part 2 of 2",
+        "- \u2610 **other** \u00b7 [srv/server.c:13] \u00b7 1 line changed",
+        "called from outside the change: 1 place (srv/main.c:5)",
+    ])
+    out = lines(t, "frame;gitwait;command:Git: Review the changes in call order…;key:Return;messagewait:Review in call order;mdwait;"
+                "command:Git: Mark a function of the review as reviewed (or not)…;text:parse;key:Return;messagewait:1 reviewed;mdwait;docdump:40", f, size="1600x900")
+    body = [re.sub(r"\]\([^)]*\)", "]", l.strip("| >").rstrip()) for l in out]
+    t.check("marked: kept, and shown", [l for l in body if " **parse**" in l or "reviewed." in l], [
+        "The changes since `main` (" + git(t, "ada", "rev-parse", "main").strip()[:7] + "): 4 functions changed in 2 files, 2 independent parts. 1 of 4 reviewed.",
+        "- \u2713 **parse** \u00b7 [srv/server.c:3] \u00b7 1 line changed",
+    ])
+

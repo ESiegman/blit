@@ -652,6 +652,8 @@ void App::commands_create() {
     own("Git: Go to a place in this branch's working set\xE2\x80\xA6", {}, [this] { workset_goto(); });
     own("Git: Narrow the tree to this branch's working set (or not)", {}, [this] { workset_narrow(); });
     own("Git: Forget this branch's working set", {}, [this] { workset_forget(); });
+    own("Git: Review the changes in call order\xE2\x80\xA6", {}, [this] { review_calls_pick(); });
+    own("Git: Mark a function of the review as reviewed (or not)\xE2\x80\xA6", {}, [this] { review_calls_mark(); });
     own("Configure the project (Kconfig)", {}, [this] { kconfig_open(); });
     own("Show the CubeMX project's pins and clocks", {}, [this] { ioc_show(); });
     own("Show the stack depth", {}, [this] { stack_show(); });
