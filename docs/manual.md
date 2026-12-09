@@ -6527,6 +6527,22 @@ a module unit's entry) and clangd is 19 or newer, clangd is started with
 an older clangd is started as before. (Tested against a project clang 21
 and CMake 4.2 build; clangd itself was not run with it here.)
 
+### Profile-guided optimization and BOLT
+
+"Build with profile-guided optimization (PGO, BOLT)" (`\CP`) takes the
+run configuration's program, if a CMake build makes it, and in
+`build-pgo` beside the source: builds it as it is in Release (the
+baseline); builds it instrumented (`-fprofile-generate`) and runs it once
+with the configuration's arguments as the training workload; builds it
+again with the profile (`-fprofile-use`: clang's `.profraw` merged by
+`llvm-profdata`, GCC's `.gcda` read in the same build folder, built
+again); and on Linux, where `llvm-bolt` is installed, has BOLT instrument
+that binary, runs it, and lays it out by what it saw. Each is timed on the
+same workload (three runs, the median), and a page compares them against
+the baseline. The compilers and generator are the build's own, from its
+CMakeCache.txt. (Tested with GCC 16 and clang 21; BOLT was not available
+to test.)
+
 ### One C or C++ file
 
 "Compile this file" (`\Cc`) compiles the file in front alone, with its own

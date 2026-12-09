@@ -289,3 +289,40 @@ def test_cxx20_modules(t):
     t.check("the import at the cursor: text's interface", [l for l in out if "text.cppm" in l][:1] != [], True)
     out = t.once("workdir:%s;frame;statusdump" % d, d + "/src/math.cppm", size="1200x700", env=e)
     t.check("a .cppm is C++", [l for l in out if "C++" in l][:1] != [], True)
+
+
+PGO_MAIN = r"""#include <cstdio>
+#include <cstdlib>
+// A branchy workload: what the profile tells the compiler about is which way each branch goes.
+static unsigned step(unsigned x, int i) {
+    if (x % 7 == 0) return x * 3 + 1;
+    if (i % 1000 == 999) return x ^ 0x5bd1e995u;
+    return x / 2 + i;
+}
+int main(int argc, char** argv) {
+    const int n = argc > 1 ? std::atoi(argv[1]) : 1000000;
+    unsigned x = 1;
+    for (int i = 0; i < n; ++i) x = step(x, i);
+    std::printf("%u\n", x);
+}
+"""
+
+
+def test_profile_guided_optimization(t):
+    # "Build with profile-guided optimization (PGO, BOLT)": the run
+    # configuration's program, made by a CMake build, built as it is,
+    # instrumented, trained on its arguments, built with the profile, each
+    # timed; the page compares them. With real CMake and the compiler the
+    # build has (GCC here; clang's .profraw path is the other branch).
+    cc = cxx(t)
+    t.tool("cmake")
+    t.tool("perl")
+    t.write("pg/CMakeLists.txt", "cmake_minimum_required(VERSION 3.16)\nproject(pg CXX)\nadd_executable(app main.cpp)\n")
+    t.write("pg/main.cpp", PGO_MAIN)
+    P = t.path("pg")
+    subprocess.run(["cmake", "-S", P, "-B", P + "/build", "-DCMAKE_CXX_COMPILER=" + cc], check=True, stdout=subprocess.DEVNULL)
+    t.write("pg/.blit/run.json", '{ "configurations": [ { "name": "app", "program": "build/app", "args": "3000000" } ] }\n')
+    got = run(t, P, "command:Build with profile-guided optimization (PGO, BOLT);buildwait;settle;docdump:30", n=30)
+    t.check("the page", "# Profile-guided optimization: app" in got, True)
+    t.check("the baseline and the PGO build, timed", "| Release (the baseline) |" in got and "| With the profile (PGO) |" in got, True)
+    t.check("the profile was used", any(f.endswith(".gcda") or f.endswith(".profraw") for f in os.listdir(t.path("pg/build-pgo/prof"))) or os.listdir(t.path("pg/build-pgo/prof")), True)

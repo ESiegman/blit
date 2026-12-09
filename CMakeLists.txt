@@ -480,7 +480,7 @@ target_sources(blit PRIVATE src/appnav.cpp)
 target_sources(blit PRIVATE src/serial.cpp src/streamtab.cpp src/serialtab.cpp src/appserial.cpp src/pump.cpp)
 # Embedded checks and decoders: serial frames, an STM32H7's DMA buffers, udev
 # rules, clock trees, GPIO pins (embcheck.cpp), and their commands (appemb.cpp).
-target_sources(blit PRIVATE src/appemb.cpp src/embcheck.cpp src/apppio.cpp src/appmca.cpp src/appmex.cpp src/apppyconsole.cpp src/topdown.cpp src/appprojects.cpp src/sysview.cpp src/appsysview.cpp src/blockdesign.cpp src/hls.cpp src/apphls.cpp src/triton.cpp src/arraycmp.cpp src/apparraycmp.cpp src/lfs.cpp src/applfs.cpp src/todos.cpp src/apptodos.cpp src/appcompare.cpp src/tex.cpp src/apptex.cpp src/appgitlab.cpp src/espparts.cpp src/appesp.cpp src/can.cpp src/appcan.cpp src/mcuboot.cpp src/appmcuboot.cpp src/scpi.cpp src/appscpi.cpp src/usbdesc.cpp src/appusbdesc.cpp src/appble.cpp src/fsimage.cpp src/appfsimage.cpp src/heaptrace.cpp src/appheaptrace.cpp src/secboot.cpp src/appsecboot.cpp src/misra.cpp src/appmisra.cpp src/trustzone.cpp src/apptrustzone.cpp src/ulp.cpp src/appulp.cpp src/wokwi.cpp src/appwokwi.cpp src/cython.cpp src/appcython.cpp src/pyasync.cpp src/apppyasync.cpp src/pyimportgraph.cpp src/regextest.cpp src/apppyimports.cpp src/mltbx.cpp src/appmltbx.cpp src/slx.cpp src/appslx.cpp src/libfuzz.cpp src/applibfuzz.cpp src/hungstacks.cpp src/lintwaive.cpp src/applintwaive.cpp src/secretscan.cpp src/appsecrets.cpp src/ghactions.cpp src/appghactions.cpp src/vulnscan.cpp src/appvulns.cpp src/testpick.cpp src/simprof.cpp src/hdlpkg.cpp src/apphdlpkg.cpp src/appcxxmodules.cpp)
+target_sources(blit PRIVATE src/appemb.cpp src/embcheck.cpp src/apppio.cpp src/appmca.cpp src/appmex.cpp src/apppyconsole.cpp src/topdown.cpp src/appprojects.cpp src/sysview.cpp src/appsysview.cpp src/blockdesign.cpp src/hls.cpp src/apphls.cpp src/triton.cpp src/arraycmp.cpp src/apparraycmp.cpp src/lfs.cpp src/applfs.cpp src/todos.cpp src/apptodos.cpp src/appcompare.cpp src/tex.cpp src/apptex.cpp src/appgitlab.cpp src/espparts.cpp src/appesp.cpp src/can.cpp src/appcan.cpp src/mcuboot.cpp src/appmcuboot.cpp src/scpi.cpp src/appscpi.cpp src/usbdesc.cpp src/appusbdesc.cpp src/appble.cpp src/fsimage.cpp src/appfsimage.cpp src/heaptrace.cpp src/appheaptrace.cpp src/secboot.cpp src/appsecboot.cpp src/misra.cpp src/appmisra.cpp src/trustzone.cpp src/apptrustzone.cpp src/ulp.cpp src/appulp.cpp src/wokwi.cpp src/appwokwi.cpp src/cython.cpp src/appcython.cpp src/pyasync.cpp src/apppyasync.cpp src/pyimportgraph.cpp src/regextest.cpp src/apppyimports.cpp src/mltbx.cpp src/appmltbx.cpp src/slx.cpp src/appslx.cpp src/libfuzz.cpp src/applibfuzz.cpp src/hungstacks.cpp src/lintwaive.cpp src/applintwaive.cpp src/secretscan.cpp src/appsecrets.cpp src/ghactions.cpp src/appghactions.cpp src/vulnscan.cpp src/appvulns.cpp src/testpick.cpp src/simprof.cpp src/hdlpkg.cpp src/apphdlpkg.cpp src/appcxxmodules.cpp src/pgo.cpp src/apppgo.cpp)
 # FPGA work: expressions over a design's names (a wave search, parameters' values).
 target_sources(blit PRIVATE src/hdlexpr.cpp src/apphdlcheck.cpp src/vivadomsgs.cpp src/appfpgamsg.cpp src/appfpgagen.cpp)
 # The loopback socket module (a tool's TCP port here, connected to again as
@@ -803,6 +803,10 @@ if(BLIT_DEV)
   add_executable(blit_cxxmodules_test tests/cxxmodules_test.cpp src/cxxmodules.cpp)
   target_link_libraries(blit_cxxmodules_test PRIVATE blit_core)
   add_test(NAME cxxmodules COMMAND blit_cxxmodules_test ${CMAKE_SOURCE_DIR}/tests/cxxmodules)
+  # PGO and BOLT: CMake's cache, the script, the times (tests/pgo_test.cpp).
+  add_executable(blit_pgo_test tests/pgo_test.cpp src/pgo.cpp)
+  target_link_libraries(blit_pgo_test PRIVATE blit_core)
+  add_test(NAME pgo COMMAND blit_pgo_test)
   # ESP32 secure boot and flash encryption (tests/secboot_test.cpp).
   add_executable(blit_secboot_test tests/secboot_test.cpp src/secboot.cpp)
   target_link_libraries(blit_secboot_test PRIVATE blit_core)
