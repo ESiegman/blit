@@ -1766,3 +1766,25 @@ def test_a_simulation_from_a_fusesoc_core(t):
     log = t.path("fs/.blit/sim/uart_0.1-sim/last.log")
     said = open(log).read() if os.path.exists(log) else "no log"
     t.check("Verilator ran it", "uart from the core" in said or said, True)
+
+
+def test_a_spice_netlist_run(t):
+    # "Run the SPICE netlist (ngspice)": real ngspice in batch on an RC
+    # low-pass; the transient's voltages and current in the wave tab, as
+    # reals, over the 20 us it ran; then an AC sweep and operating point,
+    # their page: the -3 dB point of 1 kOhm and 1 nF (159 kHz).
+    t.tool("ngspice")
+    t.init(INIT)
+    here = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "spice")
+    for name in ("rc.cir", "ac.cir"):
+        with open(os.path.join(here, name)) as f:
+            t.write("sp/" + name, f.read())
+    P = t.path("sp")
+    got = run(t, "workdir:%s;frame;command:Run the SPICE netlist (ngspice);buildwait;settle;frame;wavewait;wavedump" % P, P + "/rc.cir")
+    t.check("the transient in the wave tab", "rc.vcd: read" in got and "view 0 fs to 20 us" in got, True)
+    for part in ("voltages.v(in)", "voltages.v(out)", "currents.i(v1)"):
+        t.check("it has " + part, part in got, True)
+    got = run(t, "workdir:%s;frame;command:Run the SPICE netlist (ngspice);buildwait;settle;frame;docdump:40" % P, P + "/ac.cir")
+    t.check("the page", "# SPICE: ac.cir" in got, True)
+    t.check("the -3 dB point", re.search(r"\| v\(out\) \| 0\.00 dB \| 1(59|60)(\.\d+)? kHz \|", got) is not None, True)
+    t.check("the operating point", "| v(out) | 1 V |" in got, True)

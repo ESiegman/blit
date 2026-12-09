@@ -12623,6 +12623,19 @@ named; "Fetch the HDL dependencies (bender, fusesoc)" runs `bender update
 && bender checkout`, or `fusesoc library update`. (The file lists match
 what FuseSoC 2.4 sets up for the same core; Bender itself was not run.)
 
+**SPICE netlists.** "Run the SPICE netlist (ngspice)" (`\hu g`) runs
+the netlist in front (`.cir`, `.sp`, `.spice`, `.net`, `.ckt`) with
+`ngspice -b`, its terminal showing ngspice's own output, and its results
+written as a text raw file (`SPICE_ASCIIRAWFILE=1`). A transient analysis
+opens in a wave tab: its voltages and currents as real signals (shown as
+plots), in scopes named `voltages` and `currents`. A page lists each
+analysis: the operating point's node voltages and branch currents, an AC
+sweep's gain at its first frequency, where each voltage falls 3 dB below
+that, and its phase at the end, and a transient or DC sweep's least,
+greatest and last value of each signal. Analyses inside a `.control`
+block are not written to the raw file in batch mode: put them on dot
+lines (`.tran`, `.ac`, `.dc`, `.op`). (Tested with ngspice 45.2.)
+
 Questa and xsim write no waves unless told, so blit's run line tells
 them: Questa's runs `vcd file .blit/sim/NAME/waves.vcd; vcd add -r /*`
 before `run -all` (with `-voptargs=+acc`, so the optimizer keeps the

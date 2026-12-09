@@ -3466,6 +3466,7 @@ private:
     void cxx_modules_show();     // the C++20 module graph (appcxxmodules.cpp)
     void cxx_module_go();        // the interface the import at the cursor names
     void pgo_run();              // PGO and BOLT for the run configuration's program (apppgo.cpp)  // (none: all of them; coverage: and what lines they ran)
+    void spice_run();            // the netlist in front run by ngspice: the wave tab, a page (appspice.cpp)
     void test_run_failed();
     void test_run_here();
     void test_debug(size_t i);
