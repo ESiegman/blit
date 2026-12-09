@@ -511,7 +511,7 @@ void App::remote_sync() {
         if (st == Remote::kReady && was != Remote::kReady) {
             up = true;
             lsp_forget_failed("@" + r->host());
-            if (!r->host().starts_with("docker:")) remote_room_check(r->host());  // (the room left on its disk: said if low)
+            if (!container_host(r->host())) remote_room_check(r->host());  // (the room left on its disk: said if low)
             std::erase_if(remote_->answered, [&](const std::string& k) { return k.starts_with("ssh " + r->host() + " "); });  // (what the keychain answered was right)
         }
         if (st == Remote::kFailed && was != Remote::kFailed) nb_connections();  // (a kernel there went with it)

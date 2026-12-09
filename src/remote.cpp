@@ -165,7 +165,7 @@ std::function<std::vector<std::string>(Remote&)> spawn_env;  // (see Remote::set
 // A host's settings (registry_mu held): as written (me@box:2222), else as
 // ssh is given it (me@box), else without whose it is (box).
 RemoteHost host_settings_locked(const std::string& written) {
-    if (written.starts_with("docker:")) {  // (a container: as written alone; docker:NAME@box is not box)
+    if (container_host(written)) {  // (a container: as written alone; docker:NAME@box is not box)
         if (auto it = host_table.find(written); it != host_table.end()) return it->second;
         if (auto it = own_hosts.find(written); it != own_hosts.end()) return it->second;
         return {};
@@ -433,18 +433,19 @@ u64 next_fetch = 1;
 }  // namespace
 
 #if !defined(BLIT_NO_REMOTE)
-bool is_remote(std::string_view path) { return path.starts_with("ssh://") || path.starts_with("docker://"); }
+bool is_remote(std::string_view path) { return path.starts_with("ssh://") || path.starts_with("docker://") || path.starts_with("podman://") || path.starts_with("k8s://"); }
 
-// (A container's "host" is "docker:NAME": a name ssh never has.)
+// (A container's "host" is "docker:NAME", "podman:NAME" or "k8s:POD": a name ssh never has.)
 bool split_remote(std::string_view path, std::string* host, std::string* there) {
     if (!is_remote(path)) return false;
-    const bool docker = path.starts_with("docker://");
-    path.remove_prefix(docker ? 9 : 6);
+    const size_t colon = path.find("://");
+    const std::string scheme(path.substr(0, colon));
+    path.remove_prefix(colon + 3);
     const size_t slash = path.find('/');
     *host = std::string(path.substr(0, slash));
     *there = slash == std::string_view::npos ? std::string("/") : std::string(path.substr(slash));
-    if (host->empty() || host->front() == '-') return false;  // (never one ssh or docker would take for an option)
-    if (docker) *host = "docker:" + *host;
+    if (host->empty() || host->front() == '-' || host->front() == '+') return false;  // (never one ssh, docker or kubectl would take for an option)
+    if (scheme != "ssh") *host = scheme + ":" + *host;
     return true;
 }
 #endif
@@ -467,7 +468,49 @@ void host_port(const std::string& written, std::string* host, std::string* port)
 }
 
 std::string remote_prefix(std::string_view host) {
-    return host.starts_with("docker:") ? std::format("docker://{}", host.substr(7)) : std::format("ssh://{}", host);
+    if (container_host(host)) {
+        const size_t colon = host.find(':');
+        return std::format("{}://{}", host.substr(0, colon), host.substr(colon + 1));
+    }
+    return std::format("ssh://{}", host);
+}
+
+std::string container_program_word(std::string_view host) {
+    if (host.starts_with("podman:")) return "\"${BLIT_PODMAN:-podman}\"";
+    if (host.starts_with("k8s:")) return "\"${BLIT_KUBECTL:-kubectl}\"";
+    return "\"${BLIT_DOCKER:-docker}\"";
+}
+
+std::vector<std::string> container_exec(std::string_view host, const std::string& user, const std::vector<std::string>& command) {
+    if (!container_host(host)) return {};
+    const size_t colon = host.find(':'), on = host.find('@');
+    const std::string name(host.substr(colon + 1, on == std::string_view::npos ? std::string_view::npos : on - colon - 1));
+    auto env_or = [](const char* var, const char* otherwise) {
+        const char* v = std::getenv(var);
+        return std::string(v && *v ? v : otherwise);
+    };
+    std::vector<std::string> words;
+    if (host.starts_with("k8s:")) {
+        // NAMESPACE+POD+CONTAINER, NAMESPACE+POD, or POD. (kubectl exec has no user: the container's own.)
+        std::vector<std::string> parts;
+        for (size_t a = 0;;) {
+            const size_t b = name.find('+', a);
+            parts.push_back(name.substr(a, b == std::string::npos ? std::string::npos : b - a));
+            if (b == std::string::npos) break;
+            a = b + 1;
+        }
+        words = {env_or("BLIT_KUBECTL", "kubectl"), "exec", "-i"};
+        if (parts.size() >= 2) words.insert(words.end(), {"-n", parts[0]});
+        words.push_back(parts.size() >= 2 ? parts[1] : parts[0]);
+        if (parts.size() >= 3) words.insert(words.end(), {"-c", parts[2]});
+        words.push_back("--");
+    } else {
+        words = {host.starts_with("podman:") ? env_or("BLIT_PODMAN", "podman") : env_or("BLIT_DOCKER", "docker"), "exec", "-i"};
+        if (!user.empty()) words.insert(words.end(), {"-u", user});
+        words.push_back(name);
+    }
+    words.insert(words.end(), command.begin(), command.end());
+    return words;
 }
 
 std::string remote_path(std::string_view host, std::string_view there) {
@@ -1002,21 +1045,19 @@ struct Remote::Impl {
         for (const std::string& w : hs.via) via += "'" + w + "' ";
         words.insert(words.end(), {"--", ssh_host, std::format("exec {}/bin/sh -c '{}'", via, boot)});
         const size_t on = host.find('@');
-        if (host.starts_with("docker:")) {  // a container: the same, through docker exec (nothing to ask)
-            const char* docker_env = std::getenv("BLIT_DOCKER");  // (the tests' stand-in for docker)
-            words = {docker_env && *docker_env ? docker_env : "docker", "exec", "-i"};
-            if (!hs.user.empty()) words.insert(words.end(), {"-u", hs.user});
-            words.insert(words.end(), {host.substr(7, on == std::string::npos ? std::string::npos : on - 7), "/bin/sh", "-c", boot});
+        if (container_host(host)) {  // a container or a pod: the same, through docker, podman or kubectl exec (nothing to ask)
+            words = container_exec(host, hs.user, {"/bin/sh", "-c", boot});
             asking.reset();
         }
-        if (host.starts_with("docker:") && on != std::string::npos) {
+        if (container_host(host) && on != std::string::npos) {
             // A container on another machine (docker://NAME@HOST/path): docker
             // exec run there by that machine's agent, over its connection, its
             // pipes standing for ssh's. (docker as a login shell there finds
             // it, or $BLIT_DOCKER: the tests'.)
             ::close(in[0]), ::close(in[1]), ::close(out[0]), ::close(out[1]), ::close(er[0]), ::close(er[1]);
             const std::string machine = host.substr(on + 1);
-            log_line(host, "docker exec on " + machine + ", by its agent");
+            const std::string engine = host.starts_with("k8s:") ? "kubectl" : host.substr(0, host.find(':'));
+            log_line(host, engine + " exec on " + machine + ", by its agent");
             set_progress(std::format("{} to {}", ever_up ? "reconnecting" : "connecting", machine));
             std::shared_ptr<Remote> by = Remote::get(machine);
             bool ready = false;
@@ -1028,11 +1069,11 @@ struct Remote::Impl {
                 ready = by->wait_ready(200);
             }
             if (!ready) return fail(std::format("cannot connect to {}: {}", machine, by->error().empty() ? std::string("no answer") : by->error()));
-            std::vector<std::string> there = {"/bin/sh", "-c", "exec \"${BLIT_DOCKER:-docker}\" \"$@\"", "sh"};
+            std::vector<std::string> there = {"/bin/sh", "-c", "exec " + container_program_word(host) + " \"$@\"", "sh"};
             there.insert(there.end(), words.begin() + 1, words.end());
             RemoteProc p;
             std::string why_not;
-            if (!by->spawn(there, {}, {}, &p, &why_not)) return fail(std::format("cannot run docker on {}: {}", machine, why_not));
+            if (!by->spawn(there, {}, {}, &p, &why_not)) return fail(std::format("cannot run {} on {}: {}", engine, machine, why_not));
             {
                 std::lock_guard lock(mu);
                 carrier = by;
@@ -1045,9 +1086,9 @@ struct Remote::Impl {
             std::string said;  // (the command, but for the bootstrap's script)
             for (size_t i = 0; i + 1 < words.size(); ++i) said += (i ? " " : "") + words[i];
             log_line(host, said + " <bootstrap>");
-            if (!host.starts_with("docker:")) net_log("connection to another machine (ssh)", host);
+            if (!container_host(host)) net_log("connection to another machine (ssh)", host);
             if (!hs.agent_dir.empty()) log_line(host, "the agent kept in " + hs.agent_dir);
-            if (!hs.via.empty() && !host.starts_with("docker:")) {
+            if (!hs.via.empty() && !container_host(host)) {
                 std::string v;
                 for (const std::string& x : hs.via) v += (v.empty() ? "" : " ") + x;
                 log_line(host, "the agent started under " + v);

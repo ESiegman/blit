@@ -93,8 +93,37 @@ def test_container_inspect(t):
 def test_containers_no_docker(t):
     env, x = setup(t)
     env["BLIT_DOCKER"] = t.path("nope")
+    env["BLIT_PODMAN"] = t.path("nope")
     got = t.once("command:Show the containers;settle;containersdump", x, env=env)
-    t.check("no docker: said in the tab", [l for l in got if l.startswith("Containers")], ["Containers: %s | docker is not installed on %s" % (t.machine, t.machine)])
+    t.check("no docker (nor podman): said in the tab", [l for l in got if l.startswith("Containers")], ["Containers: %s | docker is not installed on %s (nor podman)" % (t.machine, t.machine)])
+
+
+PODMAN = r"""#!/bin/sh
+# A stand-in for podman: its JSON as Podman writes it (one array; Names a
+# list, Ports objects); every call written to $LOG.
+echo "podman $*" >>"$LOG"
+case "$1" in
+    ps) echo '[{"Id":"feed0000000000000000","Names":["web"],"Image":"docker.io/library/nginx:latest","State":"running","Status":"Up 5 minutes","Ports":[{"host_ip":"","container_port":80,"host_port":8080,"range":1,"protocol":"tcp"}],"CreatedAt":"5 minutes ago"}]' ;;
+    images) echo '[{"Id":"beef0000","Names":["docker.io/library/nginx:latest"],"Size":187000000,"CreatedSince":"3 weeks ago"}]' ;;
+    stats) echo '[{"name":"web","cpu_percent":"2.25%","mem_usage":"12MB / 2GB"}]' ;;
+    events) exec sleep 60 ;;
+    stop) ;;
+esac
+"""
+
+
+def test_containers_by_podman(t):
+    # No docker, podman there: its containers and images listed (from its
+    # own JSON), the tab says Podman, and a key asks podman, not docker.
+    env, x = setup(t)
+    env["BLIT_DOCKER"] = t.path("nope")
+    env["BLIT_PODMAN"] = t.write("podman.sh", PODMAN, mode=0o755)
+    got = t.once("command:Show the containers;containerswait:web;containersdump;containerswait:2.25%;containersdump;key:s;settle", x, env=env)
+    lines = [l for l in got if l.startswith("Containers")]
+    t.check("Podman's containers", bool(lines) and "Containers: %s (Podman)" % t.machine in lines[0] and "web" in lines[0] and "nginx:latest" in lines[0], True)
+    t.check("its stats", bool(lines) and "2.25%" in lines[-1], True)
+    with open(t.path("log")) as f:
+        t.check("s asks podman to stop it", "podman stop web" in f.read().splitlines(), True)
 
 
 def looks(line):

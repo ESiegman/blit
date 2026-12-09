@@ -4657,6 +4657,18 @@ that machine's agent, over the connection blit has to it, runs `docker
 exec` there, so nothing is asked twice (a second ssh login, a second
 code); the remote log says *docker exec on box, by its agent*.
 
+Podman's containers are `podman://NAME/path` (and `podman://NAME@HOST/path`),
+reached through `podman exec` the same way (`$BLIT_PODMAN` names another
+program). A Kubernetes pod is `k8s://POD/path`, reached through `kubectl
+exec -i` with kubectl's current context and namespace. `k8s://NAMESPACE+POD/path`
+names its namespace, and `k8s://NAMESPACE+POD+CONTAINER/path` also names
+which of its containers (`kubectl exec -n NAMESPACE POD -c CONTAINER`).
+blit's agent is copied into the pod's `$HOME` as into a container's, so the
+container needs a shell and a writable home. kubectl exec has no user to
+give, so it runs as the container's own user. (Tested with stand-ins for
+podman and kubectl that answer as their command lines do; neither was run
+against a real Podman or cluster here.)
+
 "Open in the dev container" opens the working folder in the container its
 `.devcontainer/devcontainer.json` (or `.devcontainer.json`) describes. The
 first time, the container is made: its `image`, or one built from its
@@ -11441,7 +11453,10 @@ are made again only while the tab is on show.
 
 "Show the containers" opens docker's containers, compose projects and
 images on the machine of the file in front, through docker's command line
-(`$BLIT_DOCKER` names another program), never its socket. While the tab is
+(`$BLIT_DOCKER` names another program), never its socket. Where there is
+no docker but there is podman (`$BLIT_PODMAN`), Podman's containers and
+images are listed instead, read from its own JSON. The tab then says
+Podman, and every key asks podman. While the tab is
 open docker's events are followed and the list looked at again when one
 comes; while it is on show (and the window is), each running container's
 CPU and memory are asked every 2 seconds, and not otherwise.
@@ -11450,7 +11465,7 @@ CPU and memory are asked every 2 seconds, and not otherwise.
 |---|---|
 | Enter | a container's logs (`docker logs -f`) in a terminal tab; a compose project's; an image's history |
 | `x` | a shell in the container, in a terminal tab |
-| `o` | the container opened as a folder (`docker://NAME/`) |
+| `o` | the container opened as a folder (`docker://NAME/`, or `podman://NAME/`) |
 | `s`, `r` | start or stop it, restart it (a compose project too) |
 | `D` | remove the container or image, asked first |
 | `i` | `docker inspect` as a JSON tree |

@@ -44,8 +44,18 @@ bool split_remote(std::string_view path, std::string* host, std::string* there);
 #endif
 std::string remote_path(std::string_view host, std::string_view there);
 // What a host's paths start with: "ssh://host", or "docker://NAME" for a
-// container (whose host is "docker:NAME").
+// container (whose host is "docker:NAME"); "podman://NAME" for Podman's
+// ("podman:NAME"); "k8s://POD" for a Kubernetes pod ("k8s:POD"; NAMESPACE+POD
+// and NAMESPACE+POD+CONTAINER name one in another namespace, and which of
+// its containers: kubectl exec's -n and -c).
 std::string remote_prefix(std::string_view host);
+// A container's or a pod's host, which no ssh is asked for.
+inline bool container_host(std::string_view host) { return host.starts_with("docker:") || host.starts_with("podman:") || host.starts_with("k8s:"); }
+// What runs the commands that reach it there: docker exec, podman exec, kubectl exec (empty: ssh's).
+// (The tests' stand-ins: $BLIT_DOCKER, $BLIT_PODMAN, $BLIT_KUBECTL.)
+std::vector<std::string> container_exec(std::string_view host, const std::string& user, const std::vector<std::string>& command);
+// The same, as a shell word that names the program there: "${BLIT_DOCKER:-docker}".
+std::string container_program_word(std::string_view host);
 // A host as a path writes it ("bench:2222", "me@bench:2222", "[fe80::1]:22"):
 // the host ssh is given, and the port ("" for ssh's own), ssh -p's.
 void host_port(const std::string& written, std::string* host, std::string* port);

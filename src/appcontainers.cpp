@@ -40,20 +40,38 @@ namespace blit {
 
 namespace {
 
-// docker (or $BLIT_DOCKER, the tests' stand-in) with these arguments, here or there.
-std::vector<std::string> docker_argv(std::vector<std::string> args) {
-    std::vector<std::string> argv = {"/bin/sh", "-c", "exec \"${BLIT_DOCKER:-docker}\" \"$@\"", "sh"};
+// The engine's program as a shell word: docker (or $BLIT_DOCKER, the tests'
+// stand-in), or podman (or $BLIT_PODMAN).
+std::string engine_word(const std::string& engine) { return engine == "podman" ? "\"${BLIT_PODMAN:-podman}\"" : "\"${BLIT_DOCKER:-docker}\""; }
+
+// docker (or podman) with these arguments, here or there.
+std::vector<std::string> docker_argv(const std::string& engine, std::vector<std::string> args) {
+    std::vector<std::string> argv = {"/bin/sh", "-c", "exec " + engine_word(engine) + " \"$@\"", "sh"};
     for (std::string& a : args) argv.push_back(std::move(a));
     return argv;
 }
 
 std::string first_line(std::string_view s) { return std::string(s.substr(0, s.find('\n'))); }
 
-std::string docker_failed(int code, const std::string& err, const std::string& host) {
+bool engine_missing(int code, const std::string& err) {
     // (127, or macOS's sh's exec, which says so with another code)
-    if (code == 127 || err.find("not found") != std::string::npos || (err.starts_with("sh: ") && err.find("No such file or directory") != std::string::npos))
-        return not_installed("docker", host);
-    return "docker: " + first_line(err);
+    return code == 127 || err.find("not found") != std::string::npos || (err.starts_with("sh: ") && err.find("No such file or directory") != std::string::npos);
+}
+
+std::string docker_failed(int code, const std::string& err, const std::string& host, const std::string& engine = "docker") {
+    if (engine_missing(code, err)) return engine == "docker" ? not_installed("docker", host) + " (nor podman)" : not_installed(engine, host);
+    return engine + ": " + first_line(err);
+}
+
+// Podman's ports ([{host_ip, container_port, host_port, protocol}]) as docker writes them.
+std::string podman_ports(const json::Value& ports) {
+    std::string s;
+    for (const json::Value p : ports) {
+        const std::string ip(p["host_ip"].str());
+        s += (s.empty() ? "" : ", ") + (ip.empty() ? std::string("0.0.0.0") : ip) + ":" + std::to_string(static_cast<long long>(p["host_port"].number())) + "->" +
+             std::to_string(static_cast<long long>(p["container_port"].number())) + "/" + std::string(p["protocol"].str().empty() ? "tcp" : p["protocol"].str());
+    }
+    return s;
 }
 
 std::string padded(std::string s, size_t n) {
@@ -68,6 +86,8 @@ std::string padded(std::string s, size_t n) {
 
 struct ContainersTab {
     std::string host, title;
+    std::string engine = "docker";  // or "podman": where docker is not, podman is asked
+    bool watching = false;          // (its events and stats asked for)
     struct Row {
         enum Kind : u8 { kNone, kContainer, kImage, kCompose } kind = kNone;
         std::string id, name, image, state, status, ports, created, size, files;
@@ -103,7 +123,7 @@ struct App::ContainersUi {
         enum Kind : u8 { kList, kStats, kEvent, kDone } kind = kList;
         std::vector<ContainersTab::Row> containers, images, compose;
         std::vector<std::pair<std::string, std::pair<std::string, std::string>>> stats;  // (name, cpu, mem)
-        std::string why, said;
+        std::string why, said, engine;
     };
     std::mutex mu;
     std::vector<Came> came;
@@ -136,12 +156,20 @@ void App::containers_open() {
     d->containers = t;
     containers_fill(*d);
     containers_list(*d);
-    // docker's events, while the tab is open: the list looked at again on each.
+}
+
+// docker's (or podman's) events, while the tab is open: the list looked at
+// again on each; and each container's CPU and memory, while it is on show.
+// (Once the first list has said which engine there is.)
+void App::containers_watch(Doc& d) {
+    ContainersTab* t = d.containers.get();
+    t->watching = true;
+    const std::string host = t->host, engine = t->engine;
     std::shared_ptr<ContainersUi> ui = containers_ui_;
-    const u64 doc = d->id;
+    const u64 doc = d.id;
     EngineSpec es;
     es.host = host;
-    es.argv = docker_argv({"events", "--format", "{{json .}}"});
+    es.argv = docker_argv(engine, {"events", "--format", engine == "podman" ? "json" : "{{json .}}"});
     es.json = true;
     t->events = Engine::run(
         std::move(es), [](std::string_view, Engine::Stream) {}, [](const EngineExit&) {},
@@ -153,9 +181,7 @@ void App::containers_open() {
                 ui->post(std::move(c));
             }
         });
-    // Each container's CPU and memory, while it is on show.
-    std::weak_ptr<ContainersTab> weak = t;
-    t->stats = std::thread([weak, ui, doc, host, raw = t.get()] {
+    t->stats = std::thread([ui, doc, host, engine, raw = t] {
         for (;;) {
             {
                 std::unique_lock lock(raw->mu);
@@ -166,20 +192,24 @@ void App::containers_open() {
             std::string out, err, why;
             int code = 0;
             std::stop_source never;
-            if (!engine_capture(host, docker_argv({"stats", "--no-stream", "--format", "{{json .}}"}), {}, 15'000, never.get_token(), &out, &err, &code, &why) || code != 0) continue;
+            if (!engine_capture(host, docker_argv(engine, {"stats", "--no-stream", "--format", engine == "podman" ? "json" : "{{json .}}"}), {}, 15'000, never.get_token(), &out, &err, &code, &why) || code != 0) continue;
             ContainersUi::Came c;
             c.doc = doc, c.kind = ContainersUi::Came::kStats;
-            for (size_t at = 0; at < out.size();) {
-                size_t nl = out.find('\n', at);
-                if (nl == std::string::npos) nl = out.size();
+            if (engine == "podman") {  // (one array: name, cpu_percent, mem_usage)
                 json::Doc j;
-                if (j.parse(out.substr(at, nl - at)))
-                    c.stats.push_back({std::string(j.root()["Name"].str()), {std::string(j.root()["CPUPerc"].str()), std::string(j.root()["MemUsage"].str())}});
-                at = nl + 1;
-            }
+                if (j.parse(out))
+                    for (const json::Value v : j.root()) c.stats.push_back({std::string(v["name"].str()), {std::string(v["cpu_percent"].str()), std::string(v["mem_usage"].str())}});
+            } else
+                for (size_t at = 0; at < out.size();) {
+                    size_t nl = out.find('\n', at);
+                    if (nl == std::string::npos) nl = out.size();
+                    json::Doc j;
+                    if (j.parse(out.substr(at, nl - at)))
+                        c.stats.push_back({std::string(j.root()["Name"].str()), {std::string(j.root()["CPUPerc"].str()), std::string(j.root()["MemUsage"].str())}});
+                    at = nl + 1;
+                }
             ui->post(std::move(c));
         }
-        (void)weak;
     });
 }
 
@@ -191,10 +221,11 @@ void App::containers_list(Doc& d) {
     std::shared_ptr<ContainersUi> ui = containers_ui_;
     ++ui->working;
     const u64 doc = d.id;
-    const std::string host = t.host;
-    ui->workers.emplace_back([ui, doc, host](std::stop_token stop) {
+    const std::string host = t.host, known = t.listed && t.why.empty() ? t.engine : std::string();
+    ui->workers.emplace_back([ui, doc, host, known](std::stop_token stop) {
         ContainersUi::Came c;
         c.doc = doc, c.kind = ContainersUi::Came::kList;
+        c.engine = known.empty() ? "docker" : known;
         auto lines = [](const std::string& out, auto&& each) {
             for (size_t at = 0; at < out.size();) {
                 size_t nl = out.find('\n', at);
@@ -206,9 +237,33 @@ void App::containers_list(Doc& d) {
         };
         std::string out, err, why;
         int code = 0;
-        if (!engine_capture(host, docker_argv({"ps", "-a", "--no-trunc", "--format", "{{json .}}"}), {}, 30'000, stop, &out, &err, &code, &why)) c.why = why;
-        else if (code != 0) c.why = docker_failed(code, err, host);
-        else
+        bool ran = engine_capture(host, docker_argv(c.engine, {"ps", "-a", "--no-trunc", "--format", "{{json .}}"}), {}, 30'000, stop, &out, &err, &code, &why);
+        if (ran && known.empty() && engine_missing(code, err)) {  // (no docker: podman, if it is there)
+            std::string pout, perr;
+            int pcode = 0;
+            if (engine_capture(host, docker_argv("podman", {"ps", "-a", "--format", "json"}), {}, 30'000, stop, &pout, &perr, &pcode, &why) && !engine_missing(pcode, perr))
+                c.engine = "podman", out = std::move(pout), err = std::move(perr), code = pcode;
+        } else if (ran && c.engine == "podman") {
+            out.clear(), err.clear();
+            ran = engine_capture(host, docker_argv("podman", {"ps", "-a", "--format", "json"}), {}, 30'000, stop, &out, &err, &code, &why);
+        }
+        if (!ran) c.why = why;
+        else if (code != 0) c.why = docker_failed(code, err, host, c.engine);
+        else if (c.engine == "podman") {
+            // (Podman's: one array; Names a list, Ports objects.)
+            json::Doc j;
+            if (j.parse(out))
+                for (const json::Value v : j.root()) {
+                    ContainersTab::Row r;
+                    r.kind = ContainersTab::Row::kContainer;
+                    r.id = std::string(v["Id"].str()).substr(0, 12), r.image = std::string(v["Image"].str());
+                    r.name = v["Names"].is_array() && v["Names"].size() ? std::string(v["Names"].at(0).str()) : r.id;
+                    r.state = std::string(v["State"].str()), r.status = std::string(v["Status"].str()), r.ports = podman_ports(v["Ports"]);
+                    r.created = std::string(v["CreatedAt"].str());
+                    if (r.status.empty()) r.status = r.state;
+                    c.containers.push_back(std::move(r));
+                }
+        } else
             lines(out, [&](const json::Value& v) {
                 ContainersTab::Row r;
                 r.kind = ContainersTab::Row::kContainer;
@@ -218,9 +273,21 @@ void App::containers_list(Doc& d) {
                 if (r.state.empty()) r.state = r.status.starts_with("Up") ? "running" : "exited";
                 c.containers.push_back(std::move(r));
             });
-        if (c.why.empty()) {
+        if (c.why.empty() && c.engine == "podman") {
             out.clear(), err.clear();
-            if (engine_capture(host, docker_argv({"images", "--format", "{{json .}}"}), {}, 30'000, stop, &out, &err, &code, &why) && code == 0)
+            json::Doc j;
+            if (engine_capture(host, docker_argv("podman", {"images", "--format", "json"}), {}, 30'000, stop, &out, &err, &code, &why) && code == 0 && j.parse(out))
+                for (const json::Value v : j.root()) {
+                    ContainersTab::Row r;
+                    r.kind = ContainersTab::Row::kImage;
+                    r.id = std::string(v["Id"].str()), r.created = std::string(v["CreatedSince"].str());
+                    r.size = v["Size"].is_number() ? std::format("{:.0f}MB", v["Size"].number() / 1e6) : std::string(v["Size"].str());
+                    r.name = v["Names"].is_array() && v["Names"].size() ? std::string(v["Names"].at(0).str()) : "<none>";
+                    c.images.push_back(std::move(r));
+                }
+        } else if (c.why.empty()) {
+            out.clear(), err.clear();
+            if (engine_capture(host, docker_argv("docker", {"images", "--format", "{{json .}}"}), {}, 30'000, stop, &out, &err, &code, &why) && code == 0)
                 lines(out, [&](const json::Value& v) {
                     ContainersTab::Row r;
                     r.kind = ContainersTab::Row::kImage;
@@ -229,7 +296,7 @@ void App::containers_list(Doc& d) {
                     c.images.push_back(std::move(r));
                 });
             out.clear(), err.clear();
-            if (engine_capture(host, docker_argv({"compose", "ls", "-a", "--format", "json"}), {}, 30'000, stop, &out, &err, &code, &why) && code == 0) {
+            if (engine_capture(host, docker_argv("docker", {"compose", "ls", "-a", "--format", "json"}), {}, 30'000, stop, &out, &err, &code, &why) && code == 0) {
                 json::Doc j;
                 if (j.parse(out))
                     for (const json::Value v : j.root()) {
@@ -272,7 +339,9 @@ void App::containers_done() {
                     for (const ContainersTab::Row& o : t.containers)
                         if (o.name == r.name && r.state == "running") r.cpu = o.cpu, r.mem = o.mem;
                 t.containers = std::move(c.containers), t.images = std::move(c.images), t.compose = std::move(c.compose);
+                if (t.engine != c.engine) t.engine = c.engine, t.title = "Containers: " + machine_name(t.host) + (c.engine == "podman" ? " (Podman)" : "");
                 containers_fill(*d);
+                if (!t.watching && c.why.empty()) containers_watch(*d);
                 break;
             }
             case ContainersUi::Came::kStats: {
@@ -363,15 +432,15 @@ void App::containers_act(Doc& d, std::vector<std::string> args, const std::strin
     std::shared_ptr<ContainersUi> ui = containers_ui_;
     ++ui->working;
     const u64 doc = d.id;
-    const std::string host = t.host;
+    const std::string host = t.host, engine = t.engine;
     notify(said + "\xE2\x80\xA6");
-    ui->workers.emplace_back([ui, doc, host, args = std::move(args), said](std::stop_token stop) {
+    ui->workers.emplace_back([ui, doc, host, engine, args = std::move(args), said](std::stop_token stop) {
         ContainersUi::Came c;
         c.doc = doc, c.kind = ContainersUi::Came::kDone;
         std::string out, err, why;
         int code = 0;
-        if (!engine_capture(host, docker_argv(args), {}, 120'000, stop, &out, &err, &code, &why)) c.why = why;
-        else if (code != 0) c.why = docker_failed(code, err, host);
+        if (!engine_capture(host, docker_argv(engine, args), {}, 120'000, stop, &out, &err, &code, &why)) c.why = why;
+        else if (code != 0) c.why = docker_failed(code, err, host, engine);
         else c.said = said + ": done";
         ui->post(std::move(c));
     });
@@ -399,7 +468,7 @@ bool App::containers_key(const SDL_KeyboardEvent& k) {
         const std::string* root = panel_root();
         dir = root && root->starts_with(remote_prefix(t.host)) ? *root : remote_prefix(t.host) + "/";
     }
-    const std::string docker = "\"${BLIT_DOCKER:-docker}\"";
+    const std::string docker = engine_word(t.engine);
     switch (row.kind) {
         case ContainersTab::Row::kNone: return took();
         case ContainersTab::Row::kCompose:
@@ -426,7 +495,7 @@ bool App::containers_key(const SDL_KeyboardEvent& k) {
         term_open(dir, docker + " exec -it " + sh_word(row.name) + " sh -lc 'exec ${SHELL:-sh}'", "Shell: " + row.name);
     } else if (k.key == SDLK_O) {
         if (!up) return notify(row.name + " is not running (s starts it)", 1), took();
-        project_open("docker://" + row.name + (t.host.empty() ? "" : "@" + t.host) + "/");
+        project_open(t.engine + "://" + row.name + (t.host.empty() ? "" : "@" + t.host) + "/");
     } else if (k.key == SDLK_S) {
         containers_act(*d, {up ? "stop" : "start", row.name}, (up ? "Stopping " : "Starting ") + row.name);
     } else if (k.key == SDLK_R) {
@@ -442,12 +511,12 @@ bool App::containers_key(const SDL_KeyboardEvent& k) {
 
 // i: docker inspect's answer, as a JSON tree (appjson.cpp).
 void App::containers_inspect(Doc& d, const std::string& what, const std::string& name) {
-    const std::string host = d.containers->host;
-    json_open_from("docker-inspect:" + host + ":" + what, "inspect " + name, [host, what](std::stop_token stop, std::string* text, std::string* why) {
+    const std::string host = d.containers->host, engine = d.containers->engine;
+    json_open_from(engine + "-inspect:" + host + ":" + what, "inspect " + name, [host, what, engine](std::stop_token stop, std::string* text, std::string* why) {
         std::string err;
         int code = 0;
-        if (!engine_capture(host, docker_argv({"inspect", what}), {}, 30'000, stop, text, &err, &code, why)) return false;
-        if (code != 0) return *why = docker_failed(code, err, host), false;
+        if (!engine_capture(host, docker_argv(engine, {"inspect", what}), {}, 30'000, stop, text, &err, &code, why)) return false;
+        if (code != 0) return *why = docker_failed(code, err, host, engine), false;
         return true;
     });
 }

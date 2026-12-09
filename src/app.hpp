@@ -1447,6 +1447,7 @@ private:
     bool containers_busy() const;
     void containers_open();
     void containers_list(Doc& d);
+    void containers_watch(Doc& d);  // (its engine's events and stats, once the first list has said which)
     void containers_done();
     void containers_fill(Doc& d);
     void containers_act(Doc& d, std::vector<std::string> args, const std::string& said);
