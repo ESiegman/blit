@@ -431,6 +431,9 @@ void App::commands_create() {
     own("Edit the simulation configurations", {}, [this] { sv_config_edit(); });
     own("Run the simulation\xE2\x80\xA6", {}, [this] { sv_run_ask(); });
     own("Profile the simulation (Verilator)", {}, [this] { sv_profile(); });
+    own("Show the HDL cores (FuseSoC, Bender)", {}, [this] { hdl_cores_show(); });
+    own("Make a simulation configuration from a core\xE2\x80\xA6", {}, [this] { hdl_core_sim(); });
+    own("Fetch the HDL dependencies (bender, fusesoc)", {}, [this] { hdl_deps_fetch(); });
     own("Run a regression\xE2\x80\xA6", {}, [this] { sv_regress_pick(); });
     own("Stop the regression", {}, [this] { sv_regress_stop(); });
     own("Show a kept regression run\xE2\x80\xA6", {}, [this] { sv_regress_runs(); });

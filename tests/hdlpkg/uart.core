@@ -1,0 +1,26 @@
+CAPI=2:
+name: ::uart:0.1
+description: A small UART
+
+filesets:
+  rtl:
+    files:
+      - rtl/uart_pkg.sv
+      - rtl/defs.svh: {is_include_file: true}
+      - rtl/uart.sv
+    file_type: systemVerilogSource
+    depend: ["::utils:1.0"]
+  tb:
+    files: [tb/tb.sv]
+    file_type: systemVerilogSource
+
+targets:
+  default: &default
+    filesets: [rtl]
+    toplevel: uart
+  sim:
+    <<: *default
+    description: The testbench
+    default_tool: verilator
+    filesets: [rtl, "tool_verilator ? (tb)"]
+    toplevel: tb

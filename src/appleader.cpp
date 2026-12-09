@@ -740,6 +740,8 @@ std::vector<Leaf> leader_tree() {
     cmd("huC", "edit configurations", "Edit the simulation configurations");
     cmd("hur", "run\xE2\x80\xA6", "Run the simulation\xE2\x80\xA6");
     cmd("huo", "profile (Verilator)", "Profile the simulation (Verilator)");
+    cmd("huF", "HDL cores (FuseSoC, Bender)", "Show the HDL cores (FuseSoC, Bender)");
+    cmd("huj", "configuration from a core\xE2\x80\xA6", "Make a simulation configuration from a core\xE2\x80\xA6");
     cmd("huR", "regression\xE2\x80\xA6", "Run a regression\xE2\x80\xA6");
     cmd("huS", "stop regression", "Stop the regression");
     cmd("huk", "kept runs\xE2\x80\xA6", "Show a kept regression run\xE2\x80\xA6");

@@ -1736,3 +1736,33 @@ def test_profile_a_verilator_simulation(t):
     for part in ("## By module", "| top |", "## The functions that took the most", "## Threads", "Thread utilization", "## The evaluation loop's sections (thread 0)", "eval"):
         t.check("it has " + part, part in got, True)
     t.check("the run's folder of its own", os.path.exists(t.path("pr/.blit/sim/fast-profile/profcfunc.txt")) and os.path.exists(t.path("pr/.blit/sim/fast-profile/gantt.txt")), True)
+
+
+def test_a_simulation_from_a_fusesoc_core(t):
+    # "Make a simulation configuration from a core…": the core's target
+    # chosen, its files (its dependency's, found in the project, first;
+    # the testbench's fileset taken as the target's tool is Verilator) as a
+    # -f list, and a configuration that runs it, which real Verilator then
+    # builds and runs. The page lists the cores.
+    t.tool("verilator")
+    t.init(INIT)
+    here = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hdlpkg")
+    for src, dst in (("uart.core", "fs/uart.core"), ("utils.core", "fs/lib/utils/utils.core")):
+        with open(os.path.join(here, src)) as f:
+            t.write(dst, f.read())
+    t.write("fs/rtl/uart_pkg.sv", "package uart_pkg; endpackage\n")
+    t.write("fs/rtl/defs.svh", "`define GREETING \"from the core\"\n")
+    t.write("fs/rtl/uart.sv", '`include "defs.svh"\nmodule uart(input logic clk); sync u(.clk); initial $display("uart %s", `GREETING); endmodule\n')
+    t.write("fs/lib/utils/sync.sv", "module sync(input logic clk); endmodule\n")
+    t.write("fs/tb/tb.sv", "module tb; logic clk = 0; uart u(.clk); initial begin #1 $finish; end endmodule\n")
+    P = t.path("fs")
+    got = run(t, "workdir:%s;frame;command:Show the HDL cores (FuseSoC, Bender);settle;docdump:60" % P, P + "/uart.core")
+    t.check("the page", "## ::uart:0.1 (FuseSoC)" in got and "| sim | tb | verilator | rtl, tool_verilator ? (tb) |" in got and "## ::utils:1.0 (FuseSoC)" in got, True)
+    got = run(t, "workdir:%s;frame;command:Make a simulation configuration from a core…;finddump;text:uart sim;key:Return;settle" % P, P + "/uart.core")
+    t.check("made", got.split(" ;; ")[-1], 'blit: Simulation configuration uart_0.1-sim: 4 files from 2 cores ("Run the simulation…" runs it)')
+    t.check("the list", open(t.path("fs/.blit/cores/uart_0.1-sim.f")).read(),
+            "+incdir+%s/rtl\n%s/lib/utils/sync.sv\n%s/rtl/uart_pkg.sv\n%s/rtl/uart.sv\n%s/tb/tb.sv\n" % (P, P, P, P, P))
+    run(t, "workdir:%s;frame;command:Run the simulation…;frame;key:Return;buildwait;settle" % P, P + "/uart.core")
+    log = t.path("fs/.blit/sim/uart_0.1-sim/last.log")
+    said = open(log).read() if os.path.exists(log) else "no log"
+    t.check("Verilator ran it", "uart from the core" in said or said, True)

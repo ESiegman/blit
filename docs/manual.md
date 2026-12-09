@@ -12568,6 +12568,25 @@ the records cost little). It needs gprof and Verilator's own
 `verilator_profcfunc` and `verilator_gantt`. A configuration with a
 command of its own is not profiled. (Tested with Verilator 5.032.)
 
+**FuseSoC cores and Bender packages.** "Show the HDL cores (FuseSoC,
+Bender)" (`\hu F`) lists the project's CAPI2 `.core` files and
+`Bender.yml` packages (with those Bender checked out in
+`.bender/git/checkouts`): each one's dependencies, whether they are in
+the project, its targets with their top levels and tools, and its
+filesets. "Make a simulation configuration from a core…" (`\hu j`) takes
+a core's target (a Bender package's target, or none): its files, its
+dependencies' first (FuseSoC's by VLNV, the version left out; a
+dependency's own files are its `default` target's), with FuseSoC's
+`tool_verilator ? (tb)` filesets taken as the target's tool says, and
+Bender's `target: any(simulation, test)` groups as the target chosen
+says. They are written as a `-f` list (`.blit/cores/NAME.f`, include
+folders and defines first), and a configuration of `.blit/sim.json` that
+runs it with the target's tool (Verilator where it names none) is added
+and made the active one. A dependency not in the project is left out and
+named; "Fetch the HDL dependencies (bender, fusesoc)" runs `bender update
+&& bender checkout`, or `fusesoc library update`. (The file lists match
+what FuseSoC 2.4 sets up for the same core; Bender itself was not run.)
+
 Questa and xsim write no waves unless told, so blit's run line tells
 them: Questa's runs `vcd file .blit/sim/NAME/waves.vcd; vcd add -r /*`
 before `run -all` (with `-voptargs=+acc`, so the optimizer keeps the
