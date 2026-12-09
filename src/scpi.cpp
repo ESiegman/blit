@@ -222,8 +222,9 @@ std::unique_ptr<ScpiLink> scpi_open(const ScpiAddress& a, int timeout_ms, std::s
             int fd = -1;
             std::string last;
             for (addrinfo* p = found; p && fd < 0; p = p->ai_next) {
-                fd = ::socket(p->ai_family, p->ai_socktype | SOCK_CLOEXEC, p->ai_protocol);
+                fd = ::socket(p->ai_family, p->ai_socktype, p->ai_protocol);  // (no SOCK_CLOEXEC on macOS: set after)
                 if (fd < 0) continue;
+                ::fcntl(fd, F_SETFD, FD_CLOEXEC);
                 // (a connect that waits the timeout at most)
                 ::fcntl(fd, F_SETFL, ::fcntl(fd, F_GETFL) | O_NONBLOCK);
                 int r = ::connect(fd, p->ai_addr, p->ai_addrlen);
