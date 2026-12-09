@@ -1690,28 +1690,3 @@ def test_predictive_echo(t):
         "predict:pw (shown) echo slow",
         "predict: none (off until Return) echo slow",
     ])
-
-
-def test_a_folder_synced_to_a_machine(t):
-    # Sync instead of an agent: .blit/sync.json names the machine and the
-    # folder there; real rsync copies (over the fake ssh), the build runs
-    # there and its problems are read as the folder's here.
-    if not shutil.which("rsync"):
-        return t.skip("no rsync")
-    there = There(t)
-    dest = os.path.join(there.home, "dest")
-    P = t.path("here")
-    t.write("here/.blit/sync.json", '{"host": "box", "path": "%s", "exclude": ["skip", "*.o"], "build": "make"}\n' % dest)
-    t.write("here/a.c", "int a;\n")
-    t.write("here/sub/b.c", "int b;\n")
-    t.write("here/skip/big.bin", "x\n")
-    t.write("here/a.o", "o\n")
-    t.write("here/Makefile", "all:\n\t@echo \"$(CURDIR)/a.c:1:5: error: from there\"; exit 2\n")
-    run(there, "settle;command:Sync the folder to its machine (rsync);buildwait", P)
-    got = sorted(os.path.relpath(os.path.join(d, f), dest) for d, _, fs in os.walk(dest) for f in fs)
-    t.check("the folder synced: what is excluded left here", " ".join(got), ".blit/sync.json Makefile a.c sub/b.c")
-    run(there, "open:%s/sub/b.c;%s;text:int c;key:cmd+s;settle" % (P, DOCEND), P)
-    t.check("a file saved: copied there", read(os.path.join(dest, "sub/b.c")), "int b;\nint c\n")
-    run(there, "open:%s/a.o;%s;text:p;key:cmd+s;settle" % (P, DOCEND), P)
-    t.check("one excluded: not", os.path.exists(os.path.join(dest, "a.o")), False)
-    t.check("the build there: its problems in the files here", run(there, "settle;command:Build on the synced machine;buildwait;problemsdump", P).split(" ;; ")[-1], "button: ▶ make · 1 error | Build on box 1 · failed (exit 2) | file a.c | >E 1:5 from there")

@@ -438,10 +438,6 @@ void App::commands_create() {
     own("Run the SPICE netlist (ngspice)", {}, [this] { spice_run(); });
     own("Show the schematic (KiCad)", {}, [this] { kicad_show(); });
     own("Run mutation testing (mutmut, mull)", {}, [this] { mutation_run(); });
-    own("Sync the folder to its machine (rsync)", {}, [this] { sync_all(); });
-    own("Build on the synced machine", {}, [this] { sync_build(); });
-    own("Run on the synced machine", {}, [this] { sync_run(); });
-    own("Edit the sync settings", {}, [this] { sync_settings(); });
     own("Show a mutation report (Stryker, mull)", {}, [this] { mutation_report_open(); });
     own("Check the schematic against the CubeMX pins (KiCad)", {}, [this] { kicad_check(); });
     own("Make a simulation configuration from a core\xE2\x80\xA6", {}, [this] { hdl_core_sim(); });

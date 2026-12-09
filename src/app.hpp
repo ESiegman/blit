@@ -57,7 +57,6 @@ struct FileList;
 struct HdlIndex;
 struct KicadDesign;
 struct MutationReport;
-struct SyncPlan;
 struct Netlist;  // netlist.hpp
 struct HdlModule;
 struct HdlPlace;
@@ -2659,8 +2658,6 @@ private:
     u32 kicad_busy_ = 0;      // (kicad-cli running)
     u64 mutation_problems_ = 0;  // (appmutation.cpp)
     u32 mutation_busy_ = 0;
-    u32 sync_busy_ = 0;          // (appsync.cpp: files being copied)
-    bool sync_failing_ = false;  // (said once, until a copy goes again)
     void py_imports_show();  // the project's Python import graph, cycles and import-linter contracts (apppyimports.cpp)
     u64 py_imports_problems_ = 0;
     void regex_test();  // a regular expression tried with Python's re on the selection or the file (apppyimports.cpp)
@@ -3484,12 +3481,6 @@ private:
     void mutation_run();          // mutmut or mull, the survivors as problems (appmutation.cpp)
     void mutation_report_open();  // a mutation-testing-elements report's
     void mutation_show_report(const MutationReport& r, const std::string& root, const std::string& name);
-    bool sync_plan(std::string* root, SyncPlan* p, std::string* why);  // .blit/sync.json's (appsync.cpp)
-    void sync_saved(const std::string& path);  // (a file saved: copied to the synced machine)
-    void sync_all();
-    void sync_build();
-    void sync_run();
-    void sync_settings();
     void spice_run();            // the netlist in front run by ngspice: the wave tab, a page (appspice.cpp)
     void test_run_failed();
     void test_run_here();
