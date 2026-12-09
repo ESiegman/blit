@@ -1685,6 +1685,18 @@ it started. The command search has "Git: Bisect: start", "…: the commit
 checked out is good", "…is bad", "…: skip the commit checked out", "…:
 run a task or a command…" and "…: end".
 
+**Compare the file by its syntax.** "Git: Compare the file by its syntax
+with a commit…" (`\gq`) compares the file in front, as it is, with a
+commit's version of it (HEAD, or the commit, branch or tag typed),
+definition by definition as its grammar finds them (functions, classes,
+modules: C, C++, SystemVerilog, MATLAB, Python and the rest). Each is
+compared by its tokens, so the report (in the project's state folder,
+shown) says which were only reformatted, which only had their comments
+changed (a comment just above a definition counts as its), which moved
+among the others (from which line), which changed (how many of their
+tokens, with their lines shown, white space aside), and which were added
+or removed.
+
 **A working set per branch.** The files and the places in them you visit
 while a branch is checked out are kept for that branch (up to 40 files
 and four places in each, in the project's state folder). Checking out

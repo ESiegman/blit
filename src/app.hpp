@@ -2535,6 +2535,8 @@ private:
     void ppk2_done();
     void ppk2_energy();
     void irq_share_show();
+    void syntax_diff_pick();  // (appsyntaxdiff.cpp) the file in front against a commit's version, by its syntax
+    void syntax_diff_show(const std::string& full, const std::string& rev);
     void bitfields_show();  // (appbitfields.cpp) the number at the cursor split into the fields of what it is written to
     // (appworkset.cpp) A working set per branch: the files and places
     // visited while each branch was checked out; the tree and Go to file

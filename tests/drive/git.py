@@ -1427,3 +1427,86 @@ def test_a_working_set_per_branch(t):
     t.check("c.txt closed, Go to file: it, in a section of the branch's files", re.sub(r"^.*?: ", "", found[-1]) if found else "", "Open: >poem.txt other.txt This branch: src/deep/c.txt")
     tree = [l for l in out if l.startswith("tree:")]
     t.check("the tree narrowed: their folders and them", re.sub(r"@\d+", "", tree[-1]) if tree else "", "tree: src/ src/deep/ src/deep/c.txt other.txt")
+
+
+SYN_OLD = """#include <stdio.h>
+
+static int square(int x) { return x * x; }
+
+static int cube(int x) {
+    return x * x * x;
+}
+
+/* Adds them up. */
+static int sum(int a, int b) {
+    return a + b;
+}
+
+static int gone(void) { return 0; }
+
+int main(void) {
+    printf("%d\\n", sum(square(2), cube(3)));
+    return 0;
+}
+"""
+
+SYN_NEW = """#include <stdio.h>
+
+static int cube(int x) {
+    return x * x * x;
+}
+
+static int square(int x)
+{
+    return x*x;
+}
+
+/* Adds the two of them up. */
+static int sum(int a, int b) {
+    return a + b;
+}
+
+static int twice(int x) { return 2 * x; }
+
+int main(void) {
+    printf("%d\\n", sum(square(2), twice(cube(3))));
+    return 0;
+}
+"""
+
+
+def test_a_diff_by_syntax(t):
+    # The file against the last commit, definition by definition: one
+    # reformatted, one moved, one whose comment alone changed, one changed
+    # (its tokens counted, its lines shown), one added and one removed.
+    setup(t)
+    fresh(t)
+    f = t.write("ada/calc.c", SYN_OLD)
+    git(t, "ada", "add", "-A")
+    git(t, "ada", "commit", "-q", "-m", "Calc")
+    t.write("ada/calc.c", SYN_NEW)
+    out = lines(t, "frame;gitwait;command:Git: Compare the file by its syntax with a commit…;key:Return;messagewait:by its syntax;mdwait;docdump:40", f)
+    said = [l for l in out if l.startswith("blit: calc.c")]
+    t.check("said", said, ["blit: calc.c: 5 definitions differ from HEAD, by its syntax"])
+    rows = [l.strip() for l in out if l.strip().startswith("| `")]
+    t.check("each, as it changed", rows, [
+        "| `square` | moved from line 3, reformatted only | 7 |",
+        "| `sum` | only its comments | 13 |",
+        "| `twice` | added | 17 |",
+        "| `main` | 3 of 31 tokens changed | 19 |",
+        "| `gone` | removed | 14 |",
+    ])
+    t.check("the changed one's lines, white space aside", [l.strip() for l in out if l.strip().startswith(("+", "-")) and "printf" in l], ['+    printf("%d\\n", sum(square(2), twice(cube(3))));', '-    printf("%d\\n", sum(square(2), cube(3)));'])
+
+
+def test_a_diff_by_syntax_of_verilog(t):
+    # The same for SystemVerilog: its modules, one moved and reformatted, one changed.
+    setup(t)
+    fresh(t)
+    f = t.write("ada/top.sv", "module a(input logic x, output logic y);\n  assign y = x;\nendmodule\n\nmodule b(input logic x, output logic y);\n  assign y = ~x;\nendmodule\n")
+    git(t, "ada", "add", "-A")
+    git(t, "ada", "commit", "-q", "-m", "Top")
+    t.write("ada/top.sv", "module b(input logic x, output logic y);\n  assign y = x ^ 1'b1;\nendmodule\n\nmodule a(input  logic x,\n         output logic y);\n  assign y = x;\nendmodule\n")
+    out = lines(t, "frame;gitwait;command:Git: Compare the file by its syntax with a commit…;key:Return;messagewait:by its syntax;mdwait;docdump:40", f)
+    rows = [l.strip() for l in out if l.strip().startswith("| `")]
+    t.check("a moved and reformatted, b changed", rows, ["| `b` | 3 of 20 tokens changed | 1 |", "| `a` | moved from line 1, reformatted only | 5 |"])

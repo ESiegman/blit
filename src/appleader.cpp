@@ -259,6 +259,7 @@ std::vector<Leaf> leader_tree() {
     cmd("gvk", "skip", "Git: Bisect: skip the commit checked out");
     cmd("gvr", "run\xE2\x80\xA6", "Git: Bisect: run a task or a command\xE2\x80\xA6");
     cmd("gve", "end", "Git: Bisect: end");
+    cmd("gq", "compare by syntax\xE2\x80\xA6", "Git: Compare the file by its syntax with a commit\xE2\x80\xA6");
     group("gK", "working set");
     cmd("gKg", "go to a place\xE2\x80\xA6", "Git: Go to a place in this branch's working set\xE2\x80\xA6");
     cmd("gKn", "narrow the tree", "Git: Narrow the tree to this branch's working set (or not)");
