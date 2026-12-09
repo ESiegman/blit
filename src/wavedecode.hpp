@@ -21,6 +21,7 @@
 //   axi clk=tb.clk prefix=tb.dut.s_axi_
 //
 // Knows no window and nothing of the app, as wave.hpp.
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -95,5 +96,26 @@ struct WaveSpectrum {
 };
 bool wave_spectrum(const Wave& w, const Lane& lane, bool (*values)(const Lane&, u64, const void*, double*), const void* ctx, u64 t0, u64 t1,
                    WaveSpectrum* out, std::string* why);
+
+// A tone's figures, as an ADC is tested with one (IEEE 1241): the samples
+// themselves (no resampling), their last power of two (64 to 65536) less
+// their mean under a 7-term Blackman-Harris window; the strongest bin the
+// tone, 8 bins each side of it its own, the 2nd to 6th harmonics (folded
+// about half the rate) the same, the bins next to 0 left out, the rest
+// noise. SNR, SINAD and SFDR in dB (SFDR: the
+// tone's bin over the strongest other); THD in dB of the tone (below 0);
+// ENOB from SINAD ((SINAD - 1.76) / 6.02). `db`: the tone's level, a sine
+// of amplitude 1 at 0 dB.
+struct WaveTone {
+    double rate_hz = 0, hz = 0, db = 0, snr = 0, thd = 0, sinad = 0, sfdr = 0, enob = 0;
+    u64 points = 0;
+};
+bool spectrum_tone(std::span<const double> samples, double rate_hz, WaveTone* out, std::string* why);
+// The same of a row's changes over [t0, t1], taken as samples: evenly
+// spaced, a gap of a whole number of periods (the least gap) a value held
+// (a dump has no change where a value came again). False, and why, where
+// they are not (a serial plot's, timed by the host).
+bool wave_tone(const Wave& w, const Lane& lane, bool (*values)(const Lane&, u64, const void*, double*), const void* ctx, u64 t0, u64 t1, WaveTone* out,
+               std::string* why);
 
 }  // namespace blit

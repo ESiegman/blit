@@ -717,6 +717,10 @@ struct Parser {
             if (!as_bool(v, &c.change_coupling)) warn(std::string(key) + " should be true or false");
             return;
         }
+        if (key == "git.secret_scan") {
+            if (!as_bool(v, &c.secret_scan)) warn(std::string(key) + " should be true or false");
+            return;
+        }
         if (key == "git.blame_ignore_revs") {
             if (!as_bool(v, &c.git_blame_ignore_revs)) warn(std::string(key) + " should be true or false");
             return;
@@ -1390,6 +1394,7 @@ const Getter kGetters[] = {
     BLIT_GET("git.enabled", flag(c.git)),
     BLIT_GET("git.working_set", flag(c.working_set)),
     BLIT_GET("git.change_coupling", flag(c.change_coupling)),
+    BLIT_GET("git.secret_scan", flag(c.secret_scan)),
     BLIT_GET("git.blame_ignore_revs", flag(c.git_blame_ignore_revs)),
     BLIT_GET("build.notify", flag(c.build_notify)),
     BLIT_GET("build.provenance", flag(c.provenance)),

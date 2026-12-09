@@ -12,7 +12,8 @@
 // by gdb through a pipe), jlink (SEGGER's GDB server), esp (Espressif's
 // OpenOCD through a pipe, and its gdb), blackmagic (the probe's own GDB
 // port, as extended-remote), pyocd (its gdb server), qemu (the simulator
-// started by gdb through a pipe) and renode (its GDB server).
+// started by gdb through a pipe), renode (its GDB server) and wokwi
+// (wokwi-cli's GDB server, the simulation paused until gdb attaches).
 #include <string>
 #include <vector>
 
@@ -48,6 +49,10 @@ std::string board_preset(const Board& b);
 // `streams`: the board's RTT and semihosting (board_streams), put into the
 // server's and gdb's command lines and commands.
 BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool load, const BoardStreams* streams = nullptr);
+
+// The board's other image's symbols (debug.symbols, from `root`) added
+// to gdb's once attached: add-symbol-file, at the addresses in its ELF.
+void board_add_symbols(const Board& b, const std::string& root, BoardDebug* d);
 
 // The programs a preset's command line may say are missing ("a|b|c": the
 // first of those looked for, then the others), as words: "a is not

@@ -872,3 +872,34 @@ def test_toml_schemas(t):
     run(t, "workdir:%s;frame;lspsettle;wait:500" % t.path("tm"), f, env={"PATH": t.path("bin") + os.pathsep + os.environ["PATH"]}, init=init)
     got = configured(t, 2)
     check(t, "the schema of pyproject.toml, SchemaStore's", got.split(" ;; ")[0] + " ;; " + ("pyproject.json" in got and "yes" or got), "evenBetterToml.schema.enabled = true ;; yes")
+
+
+def test_python_import_graph(t):
+    # "Show the Python import graph": the project's modules and imports
+    # (arch_deps' Python imports), a cycle, and .importlinter's contracts:
+    # a lower layer importing a higher one, an error in Problems.
+    setup(t)
+    t.write("g/shop/__init__.py", "")
+    t.write("g/shop/api.py", "from shop import domain\n")
+    t.write("g/shop/domain.py", "import shop.db\n")
+    t.write("g/shop/db.py", "x = 1\nfrom shop import domain\n")
+    t.write("g/.importlinter", "[importlinter]\nroot_package = shop\n\n[importlinter:contract:one]\nname = Layered\ntype = layers\nlayers =\n    shop.api\n    shop.domain\n    shop.db\n")
+    got = t.once("workdir:%s;frame;command:Show the Python import graph;settle;frame;mdwait;mddump;problemsdump;statusdump" % t.path("g"), t.path("g/shop/api.py"))
+    j = re.sub(r"\s+", " ", " / ".join(got))
+    t.check("said", "4 Python modules, 1 import cycle, 1 import breaks a contract" in j, True)
+    t.check("the cycle on the page", "shop.db, shop.domain" in j, True)
+    t.check("the contract, broken", "Layered (layers): broken by 1" in j, True)
+    t.check("in Problems", "contract \"Layered\" forbids" in j or "shop.db imports shop.domain" in j, True)
+
+
+def test_regex_tester(t):
+    # "Try a regular expression (Python's re)…": the file in front, Python's
+    # own re, each match's line and groups.
+    setup(t)
+    f = t.write("rx/conf.ini", "alpha=1\n# none here\nbeta=22\n")
+    got = t.once("workdir:%s;frame;command:Try a regular expression (Python's re)…;text:(?P<key>\\w+)=(\\d+);key:Return;wait:500;settle;frame;docdump:20;statusdump" % t.path("rx"), f)
+    j = " / ".join(got)
+    t.check("said", "2 matches" in j, True)
+    t.check("the page: lines and groups", "alpha=1" in j and "beta" in j and "22" in j and "key" in j, True)
+    got = t.once("workdir:%s;frame;command:Try a regular expression (Python's re)…;text:(a;key:Return;wait:500;settle;frame;statusdump" % t.path("rx"), f)
+    t.check("a pattern that will not compile, said", "does not compile: missing )" in " / ".join(got), True)

@@ -754,6 +754,16 @@ void App::commands_create() {
     own("Publish the MATLAB script as HTML", {}, [this] { matlab_publish("html"); });
     own("Publish the MATLAB script as PDF", {}, [this] { matlab_publish("pdf"); });
     own("Import the live script as a .m", {}, [this] { matlab_import_mlx(); });
+    own("Save the live script as plain text (.m)\xE2\x80\xA6", {}, [this] { matlab_mlx_live(); });
+    own("Package the MATLAB toolbox (.mltbx)", {}, [this] { matlab_toolbox_package(); });
+    own("Show what the MATLAB function needs (files and toolboxes)", {}, [this] { matlab_depends(); });
+    own("Show the Simulink model", {}, [this] { slx_show(); });
+    own("Run the Simulink model (sim)", {}, [this] { slx_run(); });
+    own("Fuzz a target\xE2\x80\xA6", {}, [this] { cxx_fuzz_pick(); });
+    own("Debug a fuzzing crash\xE2\x80\xA6", {}, [this] { cxx_fuzz_debug(); });
+    own("Show the threads by stack and their locks", {}, [this] { debug_threads_show(); });
+    own("Waive the Verilator warning\xE2\x80\xA6", {}, [this] { lint_waive(); });
+    own("Git: Scan the changes for secrets", {}, [this] { secret_scan_show(); });
     own("Plot a system's step, Bode and pole-zero\xE2\x80\xA6", {}, [this] { matlab_viewer(0); });
     own("Plot a filter's response or a signal's spectrum\xE2\x80\xA6", {}, [this] { matlab_viewer(1); });
     own("Open the Tcl console\xE2\x80\xA6", {}, [this] { tcl_open(); });
@@ -823,6 +833,7 @@ void App::commands_create() {
     own("Program the FPGA's flash", {}, [this] { flash_board(FlashMode::kFpgaFlash, false); });
     own("Open the last run's waves", {}, [this] { sim_last_waves(); });  // (gW in Normal mode, kVimCommands)
     own("Read the problems from this file\xE2\x80\xA6", {}, [this] { build_read_choose(); });
+    own("Check the code against MISRA C (cppcheck)", {}, [this] { misra_check(); });
     own("Attach the debugger to a process\xE2\x80\xA6", {}, [this] { debug_attach_pick(); });
     own("Test on each save", {}, [this] { test_on_save_toggle(); });
     own("Attach to debugpy listening\xE2\x80\xA6", {}, [this] { debug_py_listen_pick(); });
@@ -911,6 +922,14 @@ void App::commands_create() {
     own("Read the NVS from the board (ESP-IDF)", {}, [this] { esp_nvs_read(); });
     own("Show an NVS image\xE2\x80\xA6", {}, [this] { esp_nvs_pick(); });
     own("Show the heap trace (ESP-IDF)", {}, [this] { heap_trace_show(); });
+    own("Show the ULP programs (ESP-IDF)", {}, [this] { ulp_show(); });
+    own("Simulate the board in Wokwi", {}, [this] { wokwi_run(); });
+    own("Annotate the Cython file (cython -a)", {}, [this] { cython_annotate(); });
+    own("Show a Python program's asyncio tasks\xE2\x80\xA6", {}, [this] { pyasync_show(); });
+    own("Show the Python import graph", {}, [this] { py_imports_show(); });
+    own("Try a regular expression (Python's re)\xE2\x80\xA6", {}, [this] { regex_test(); });
+    own("Run a Wokwi scenario\xE2\x80\xA6", {}, [this] { wokwi_scenario(); });
+    own("Watch the ULP's variables live (ESP-IDF)", {}, [this] { ulp_watch(); });
     own("Check secure boot and flash encryption (ESP-IDF)", {}, [this] { secboot_check_show(); });
     own("Make a secure boot signing key (espsecure)", {}, [this] { secboot_make_key(); });
     own("Connect to an instrument (SCPI)\xE2\x80\xA6", {}, [this] { scpi_connect(); });
@@ -924,6 +943,7 @@ void App::commands_create() {
     own("Sign the image (MCUboot)\xE2\x80\xA6", {}, [this] { mcuboot_sign(); });
     own("Show an MCUboot image\xE2\x80\xA6", {}, [this] { mcuboot_pick(); });
     own("Read the MCUboot slots from the board\xE2\x80\xA6", {}, [this] { mcuboot_slots(); });
+    own("Check the TrustZone images (secure and non-secure)\xE2\x80\xA6", {}, [this] { tz_check_show(); });
     own("Watch the CAN bus\xE2\x80\xA6", {}, [this] { can_watch(); });
     own("Open a CAN log\xE2\x80\xA6", {}, [this] { can_open_log(); });
     own("Send a CAN frame\xE2\x80\xA6", {}, [this] { can_send(); });
@@ -1678,7 +1698,7 @@ void App::menu_create() {
     static const std::pair<const char*, const char*> kNames[] = {
         {"R", "Remote"}, {"RS", "Share and pair"}, {"x", "Problems"}, {"w", "Splits"}, {"W", "Waves"}, {"C", "C and C++"}, {"y", "Python"},
         {"n", "Notebook cells"}, {"m", "MATLAB"}, {"p", "Profile"}, {"gG", "GitHub and GitLab"}, {"gK", "Git LFS"}, {"gv", "Bisect"}, {"dR", "rr"}, {"dg", "GPU"},
-        {"dM", "Memory"}, {"he", "ESP32"}, {"hq", "CAN bus"}, {"hV", "MCUboot"}, {"hH", "Filesystem images"}, {"hh", "Bench, USB and BLE"}, {"hv", "FPGA and Vivado"}, {"hu", "Simulation and UVM"}, {"hi", "Serial port"}, {"sQ", "Quickfix"},
+        {"dM", "Memory"}, {"he", "ESP32"}, {"hq", "CAN bus"}, {"hV", "MCUboot and TrustZone"}, {"hH", "Filesystem images"}, {"hh", "Bench, USB, BLE and Wokwi"}, {"hv", "FPGA and Vivado"}, {"hu", "Simulation and UVM"}, {"hi", "Serial port"}, {"sQ", "Quickfix"},
     };
     const std::vector<CommandLeaf> tree = command_tree();
     auto group_name = [&](const std::string& keys) {

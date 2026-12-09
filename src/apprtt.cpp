@@ -506,6 +506,7 @@ void App::rtt_session(const BuildTask& c, const std::string& elf, bool attach, B
     BoardStreams s = rtt_streams(c, elf, plan->preset, false);
     keep_live(&s);
     *plan = board_debug(b, elf, attach, flash_tool_for(b).empty(), &s);
+    board_add_symbols(b, build_root(), plan);
     rtt_serve(c, elf, s);
 }
 

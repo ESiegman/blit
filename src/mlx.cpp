@@ -1,6 +1,7 @@
 #include "mlx.hpp"
 
 #include <cstdint>
+#include <functional>
 
 #include "archive.hpp"
 #include "json.hpp"
@@ -97,31 +98,19 @@ std::string_view attr(std::string_view tag, std::string_view name) {
 }  // namespace
 
 bool is_mlx_path(std::string_view path) { return ends_nocase(path, ".mlx"); }
+bool is_mlapp_path(std::string_view path) { return ends_nocase(path, ".mlapp"); }
 
-std::string mlx_document_script(std::string_view xml) {
-    std::string out, para, style;
+namespace {
+
+// Each paragraph of a document.xml, in order: its style ("code", "text",
+// "title", "heading", ...) and its text.
+void paragraphs(std::string_view xml, const std::function<void(const std::string& style, const std::string& text)>& each) {
+    std::string para, style;
     bool in_para = false, in_text = false;
-    // A paragraph done: its lines, as the script has them.
     auto close = [&] {
         if (!in_para) return;
         in_para = false;
-        if (style == "code") {
-            out += para;
-            out += '\n';
-            return;
-        }
-        if (style == "heading" || style == "title" || style.starts_with("heading")) {
-            out += "%% " + para + "\n";
-            return;
-        }
-        // Text: each of its lines a comment.
-        size_t at = 0;
-        do {
-            const size_t nl = para.find('\n', at);
-            const std::string_view line = std::string_view(para).substr(at, nl == std::string::npos ? std::string::npos : nl - at);
-            out += line.empty() ? "%\n" : "% " + std::string(line) + "\n";
-            at = nl == std::string::npos ? para.size() + 1 : nl + 1;
-        } while (at <= para.size());
+        each(style, para);
     };
     size_t i = 0;
     while (i < xml.size()) {
@@ -168,7 +157,82 @@ std::string mlx_document_script(std::string_view xml) {
         }
     }
     close();
+}
+
+bool heading_style(const std::string& style) { return style == "heading" || style == "title" || style.starts_with("heading"); }
+
+// Text as Markdown takes it: its marks escaped.
+std::string md_escaped(std::string_view s) {
+    std::string out;
+    for (const char c : s) {
+        if (c == '\\' || c == '*' || c == '_' || c == '`' || c == '$' || c == '[' || c == ']' || c == '<') out += '\\';
+        out += c;
+    }
     return out;
+}
+
+}  // namespace
+
+std::string mlx_document_script(std::string_view xml) {
+    std::string out;
+    paragraphs(xml, [&](const std::string& style, const std::string& para) {
+        if (style == "code") {
+            out += para;
+            out += '\n';
+            return;
+        }
+        if (heading_style(style)) {
+            out += "%% " + para + "\n";
+            return;
+        }
+        // Text: each of its lines a comment.
+        size_t at = 0;
+        do {
+            const size_t nl = para.find('\n', at);
+            const std::string_view line = std::string_view(para).substr(at, nl == std::string::npos ? std::string::npos : nl - at);
+            out += line.empty() ? "%\n" : "% " + std::string(line) + "\n";
+            at = nl == std::string::npos ? para.size() + 1 : nl + 1;
+        } while (at <= para.size());
+    });
+    return out;
+}
+
+std::string mlx_document_live(std::string_view xml) {
+    std::string out;
+    paragraphs(xml, [&](const std::string& style, const std::string& para) {
+        if (style == "code") {
+            out += para;
+            out += '\n';
+            return;
+        }
+        const std::string mark = style == "title" ? "# " : heading_style(style) ? "## " : "";
+        size_t at = 0;
+        do {
+            const size_t nl = para.find('\n', at);
+            const std::string_view line = std::string_view(para).substr(at, nl == std::string::npos ? std::string::npos : nl - at);
+            if (!line.empty()) out += "%[text] " + mark + md_escaped(line) + "\n";
+            at = nl == std::string::npos ? para.size() + 1 : nl + 1;
+        } while (at <= para.size());
+    });
+    out += "\n%[appendix]{\"version\":\"1.0\"}\n%---\n%[metadata:view]\n%   data: {\"layout\":\"inline\"}\n%---\n";
+    return out;
+}
+
+bool mlx_live_m(std::string bytes, std::string* out, std::string* why) {
+    Archive a;
+    if (!archive_read(std::move(bytes), "live.zip", &a, why)) {
+        *why = "not a live script (" + *why + ")";
+        return false;
+    }
+    for (const ArchiveEntry& e : a.entries) {
+        if (e.dir || e.path != "matlab/document.xml") continue;
+        std::string xml;
+        if (!archive_take(a, e, &xml, why)) return false;
+        *out = mlx_document_live(xml);
+        return true;
+    }
+    *why = "not a live script (no matlab/document.xml in it)";
+    return false;
 }
 
 bool mlx_script(std::string bytes, std::string* out, std::string* why) {
@@ -182,6 +246,12 @@ bool mlx_script(std::string bytes, std::string* out, std::string* why) {
         std::string xml;
         if (!archive_take(a, e, &xml, why)) return false;
         *out = mlx_document_script(xml);
+        // (An app's code in a CDATA of no paragraph read as one: taken as it is.)
+        if (out->find_first_not_of(" \n%") == std::string::npos) {
+            const size_t c = xml.find("<![CDATA[");
+            const size_t end = c == std::string::npos ? c : xml.find("]]>", c);
+            if (end != std::string::npos) *out = xml.substr(c + 9, end - c - 9) + "\n";
+        }
         return true;
     }
     *why = "not a live script (no matlab/document.xml in it)";

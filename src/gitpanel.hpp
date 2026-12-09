@@ -165,6 +165,8 @@ public:
         virtual bool mouse_at(int* px, int* py) = 0;  // where the mouse is over the window, in pixels (false: not over it)
         virtual void notify(const std::string& text, int level = 0) = 0;
         virtual bool confirm(const std::string& question, const char* yes) = 0;
+        // What a commit would take, looked at for keys and tokens (git.secret_scan): the first found, said ("": none, or not looked).
+        virtual std::string secret_in_commit(const std::string& root, bool staged) { (void)root, (void)staged; return {}; }
         virtual bool open_path(const std::string& path) = 0;
         // The document in front (its id, and whether it is only to read: a
         // diff tab's, nobody's project), the folder worked in ("": none),

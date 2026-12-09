@@ -7,6 +7,7 @@ bus through a DBC (src/appcan.cpp), stand-ins for candump and cansend.
 import os
 import re
 import struct
+import sys
 
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\n"
 
@@ -353,6 +354,162 @@ def test_heap_trace(t):
     t.check("the summary", "3 records of 100 (Heap Trace Leaks). 47 bytes in 3 allocations not freed. 5 allocations and 2 frees in all." in got, True)
     t.check("no ELF: said", "Callers not found in the ELF" in got, True)
     t.check("by call site, the most leaked first", re.search(r"\| `0x400d3000`  \| 1 \| 32 \| 1 \| 32 \| / +\| `0x400d276d`  \| 2 \| 15 \| 2 \| 15 \|", got) is not None, True)
+
+
+TZ_SECURE_LD = """MEMORY { FLASH (rx) : ORIGIN = 0x0C000000, LENGTH = 0x3E000
+         NSC (rx) : ORIGIN = 0x0C03E000, LENGTH = 0x2000
+         RAM (rwx) : ORIGIN = 0x30000000, LENGTH = 0x10000 }
+ENTRY(Reset_Handler)
+SECTIONS {
+  .text : { . = ALIGN(4); *(.text*) . = ALIGN(4); } > FLASH
+  .gnu.sgstubs : { . = ALIGN(4); *(.gnu.sgstubs*) . = ALIGN(4); } > NSC
+  .data : { *(.data*) } > RAM AT > FLASH
+  .bss : { *(.bss*) } > RAM
+}
+"""
+TZ_NS_LD = """MEMORY { FLASH (rx) : ORIGIN = 0x08040000, LENGTH = 0x40000
+         RAM (rwx) : ORIGIN = 0x20010000, LENGTH = 0x10000 }
+ENTRY(Reset_Handler)
+SECTIONS { .text : { *(.text*) } > FLASH
+  .data : { *(.data*) } > RAM AT > FLASH
+  .bss : { *(.bss*) } > RAM }
+"""
+TZ_PARTITION = """#define SAU_INIT_CTRL_ENABLE 1
+#define SAU_INIT_CTRL_ALLNS 0
+#define SAU_INIT_REGION0 1
+#define SAU_INIT_START0 0x0C03E000
+#define SAU_INIT_END0 0x0C03FFFF
+#define SAU_INIT_NSC0 1
+#define SAU_INIT_REGION1 1
+#define SAU_INIT_START1 0x08040000
+#define SAU_INIT_END1 0x0807FFFF
+#define SAU_INIT_NSC1 0
+#define SAU_INIT_REGION2 1
+#define SAU_INIT_START2 0x20010000
+#define SAU_INIT_END2 0x2001FFFF
+#define SAU_INIT_NSC2 0
+"""
+
+
+def test_trustzone(t):
+    # A TrustZone project built by Arm's GCC (-mcmse, --cmse-implib): its
+    # secure image's veneers and the non-secure image's calls to them, where
+    # each loads, the SAU from its partition header; all well. Then the
+    # secure image built again with another entry function, its veneers
+    # moved, and the non-secure image not linked again: its calls stale.
+    import shutil
+    import subprocess
+    cc = shutil.which("arm-none-eabi-gcc")
+    if not cc:
+        t.skip("no arm-none-eabi-gcc (Arm's GNU toolchain)")
+    setup(t)
+    p = t.path("tz")
+    t.write("tz/Secure/s.ld", TZ_SECURE_LD)
+    t.write("tz/NonSecure/ns.ld", TZ_NS_LD)
+    t.write("tz/Secure/Core/Inc/partition_stm32u585xx.h", TZ_PARTITION)
+    entries = "int __attribute__((cmse_nonsecure_entry)) secure_add(int a, int b) { return a + b; }\nint __attribute__((cmse_nonsecure_entry)) secure_led(int on) { return !on; }\n"
+    t.write("tz/Secure/s.c", entries + "void Reset_Handler(void) { for (;;) {} }\n")
+    t.write("tz/NonSecure/ns.c", "int secure_add(int, int);\nint secure_led(int);\nint main(void) { return secure_add(1, 2) + secure_led(1); }\nvoid Reset_Handler(void) { main(); for (;;) {} }\n")
+    flags = ["-mcpu=cortex-m33", "-mthumb", "-O1", "-nostdlib"]
+    def secure():
+        subprocess.run([cc] + flags + ["-mcmse", "-T", "s.ld", "-Wl,--cmse-implib,--out-implib=s_implib.o", "s.c", "-o", "s.elf"], cwd=p + "/Secure", check=True)
+    secure()
+    subprocess.run([cc] + flags + ["-T", "ns.ld", "ns.c", "../Secure/s_implib.o", "-o", "ns.elf"], cwd=p + "/NonSecure", check=True)
+    script = "workdir:%s;command:Check the TrustZone images (secure and non-secure)…;key:cmd+a;text:%s;key:Return;key:cmd+a;text:%s;key:Return;wait:300;settle;frame;docdump:40" % (
+        p, p + "/NonSecure/ns.elf", p + "/Secure/s.elf")  # (the other way round: the secure one is the one with entry functions)
+    got = " / ".join(t.once(script, p + "/Secure/s.c"))
+    t.check("well: nothing wrong", "Nothing wrong found" in got and "SAU from Secure/Core/Inc/partition_stm32u585xx.h" in got, True)
+    t.check("the veneers, each called", re.findall(r"\| secure_\w+ \| 0x[0-9A-F]+ \| yes \| 0x[0-9A-F]+ \| 0x[0-9A-F]+ \|", got).__len__(), 2)
+    t.check("where they load", "| non-secure | code | 0x08040000 |" in got and "| secure | code | 0x0C000000 |" in got, True)
+    # Another entry function, the secure image built again; the non-secure one not.
+    t.write("tz/Secure/s.c", "int __attribute__((cmse_nonsecure_entry)) secure_aaa(void) { return 7; }\n" + entries + "void Reset_Handler(void) { for (;;) {} }\n")
+    secure()
+    got = " / ".join(t.once(script, p + "/Secure/s.c"))
+    t.check("stale: the non-secure image's calls where the veneers were", "the import library it was linked against is older than the secure image" in got and "(stale)" in got, True)
+
+
+def test_ulp_programs(t):
+    # An ESP32 project with an FSM ULP program, as its build leaves it
+    # (build/esp-idf/main/ulp_main: the exports' linker script, the ELF, a
+    # host compiler's object standing in for esp32ulp-elf's): what it takes
+    # of the reserved RTC memory, its variables and where the main core
+    # uses them, a read of one that isn't masked to 16 bits warned of.
+    # Then its variables put in the live watch.
+    import shutil
+    import subprocess
+    cc = shutil.which("cc") or shutil.which("gcc")
+    if not cc:
+        t.skip("no C compiler")
+    setup(t)
+    p = t.path("esp")
+    t.write("esp/CMakeLists.txt", "cmake_minimum_required(VERSION 3.16)\ninclude($ENV{IDF_PATH}/tools/cmake/project.cmake)\nproject(app)\n")
+    t.write("esp/sdkconfig", 'CONFIG_IDF_TARGET="esp32"\nCONFIG_ULP_COPROC_ENABLED=y\nCONFIG_ULP_COPROC_TYPE_FSM=y\nCONFIG_ULP_COPROC_RESERVE_MEM=512\n')
+    t.write("esp/main/main.c", '#include "ulp_main.h"\nvoid app_main(void) {\n    ulp_edge_count = 0;\n    printf("%u\\n", ulp_edge_count);\n    printf("%u\\n", ulp_threshold & UINT16_MAX);\n}\n')
+    t.write("esp/main/ulp/pulse.S", "entry: halt\n")
+    d = p + "/build/esp-idf/main/ulp_main"
+    t.write("esp/build/esp-idf/main/ulp_main/ulp_main.ld", "PROVIDE ( ulp_edge_count = 0x50000060 );\nPROVIDE ( ulp_threshold = 0x50000064 );\n")
+    t.write("esp/build/esp-idf/main/ulp_main/ulp.c", "unsigned edge_count[2];\nunsigned threshold = 3;\n")
+    # (An ELF, as esp32ulp-elf makes: on macOS, clang asked for one, its own objects being Mach-O.)
+    elf = ["-target", "x86_64-unknown-linux-gnu"] if sys.platform == "darwin" else []
+    subprocess.run([cc, "-c"] + elf + ["ulp.c", "-o", "ulp_main.elf"], cwd=d, check=True)
+    got = " / ".join(t.once("workdir:%s;command:Show the ULP programs (ESP-IDF);wait:300;settle;frame;docdump:30" % p, p + "/main/main.c"))
+    t.check("the page: the ULP and what is reserved", "The FSM ULP coprocessor, 512 bytes of RTC memory reserved for it." in got, True)
+    t.check("its variables, each's size and where it is used", "| ulp_edge_count | 0x50000060 | 8 | main/main.c:3, main/main.c:4 |" in got and "| ulp_threshold | 0x50000064 | 4 | main/main.c:5 |" in got, True)
+    t.check("the read not masked", "main/main.c:4 reads ulp_edge_count whole" in got and "main/main.c:5 reads" not in got, True)
+    out = t.once("workdir:%s;command:Watch the ULP's variables live (ESP-IDF);frame;messagewait:Watching" % p, p + "/main/main.c")
+    t.check("in the live watch", any("Watching 2 ULP variables live" in l for l in out), True)
+
+
+def test_wokwi(t):
+    # Wokwi through wokwi-cli (a stand-in): no token, said; with one, a
+    # scenario chosen and run, its logic analyser's capture opened as waves.
+    setup(t)
+    p = t.path("wk")
+    t.write("wk/wokwi.toml", "[wokwi]\nversion = 1\nfirmware = 'build/app.bin'\nelf = 'build/app.elf'\n")
+    t.write("wk/diagram.json", "{}\n")
+    t.write("wk/main/main.c", "void app_main(void) {}\n")
+    t.write("wk/test/blink.yaml", "name: Blink\nversion: 1\nsteps:\n  - wait-serial: 'on'\n")
+    t.write("wk/.github/workflows/ci.yml", "name: CI\non: push\njobs:\n  b:\n    steps:\n      - run: true\n")
+    log = t.path("log")
+    vcd = "$timescale 1ns $end\n$scope module logic $end\n$var wire 1 ! D0 $end\n$upscope $end\n$enddefinitions $end\n#0\n0!\n#100\n1!\n"
+    t.write("capture.vcd", vcd)
+    t.write("bin/wokwi-cli", '#!/bin/sh\necho "wokwi-cli $*" >>"%s"\nwhile [ $# -gt 0 ]; do [ "$1" = --vcd-file ] && cp "%s" "$2"; shift; done\necho "LED on"\n' % (log, t.path("capture.vcd")), 0o755)
+    out = t.once("workdir:%s;command:Simulate the board in Wokwi;frame;messagewait:WOKWI_CLI_TOKEN" % p, p + "/main/main.c", env={"WOKWI_CLI_TOKEN": ""})
+    t.check("no token: said", any("WOKWI_CLI_TOKEN is not set" in l for l in out), True)
+    out = t.once("workdir:%s;command:Run a Wokwi scenario…;frame;findwait;finddump;key:Return;buildwait;wait:300;settle;frame;wavedump" % p, p + "/main/main.c",
+                 env={"WOKWI_CLI_TOKEN": "wok_test"})
+    j = " / ".join(out)
+    t.check("only the scenario offered", "test/blink.yaml" in j and "ci.yml" not in j, True)
+    t.check("passed, said", "Wokwi: test/blink.yaml passed" in j, True)
+    t.check("its capture as waves", "wokwi.vcd: read" in j and "logic.D0" in j, True)
+    with open(log) as f:
+        t.check("wokwi-cli as asked", f.read().strip(), "wokwi-cli --scenario test/blink.yaml --timeout 120000 --vcd-file build/wokwi.vcd .")
+
+
+def test_misra_check(t):
+    # "Check the code against MISRA C (cppcheck)": cppcheck (a stand-in that
+    # prints what the misra addon would) run over the project's
+    # compile_commands.json, ST's Drivers and the build left out; each
+    # finding in Problems, then a page of them by rule.
+    setup(t)
+    p = t.path("fw")
+    t.write("fw/Core/Src/main.c", "int main(void) { unsigned x = 1; return x + 1; }\n")
+    t.write("fw/Drivers/hal.c", "void hal(void) {}\n")
+    t.write("fw/build/compile_commands.json", '[{"directory": "%s/build", "file": "%s/Core/Src/main.c", "command": "cc -c ../Core/Src/main.c"}]\n' % (p, p))
+    t.write("fw/misra.txt", "Appendix A Summary of guidelines\nRule 10.4 Required\nBoth operands of an operator shall have the same essential type category.\n")
+    log = t.path("log")
+    t.write("bin/cppcheck", '#!/bin/sh\necho "cppcheck $*" >>"%s"\n'
+            'echo "%s/Core/Src/main.c:1:44: warning: Both operands of an operator shall have the same essential type category. [misra-c2012-10.4]" >&2\n'
+            'echo "%s/Core/Src/main.c:1:5: warning: A function shall have a prototype [misra-c2012-8.4]" >&2\n' % (log, p, p), 0o755)
+    got = t.once("workdir:%s;command:Check the code against MISRA C (cppcheck);buildwait;wait:300;settle;frame;docdump:20;problemsdump" % p, p + "/Core/Src/main.c")
+    j = " / ".join(got)
+    t.check("the page: by rule", "2 findings of 2 rules in 1 files" in j and "| 10.4 | 1 | Core/Src/main.c:1 | 1 | Both operands" in j, True)
+    t.check("in Problems", "misra-c2012-10.4" in j or "Both operands of an operator" in j, True)
+    with open(log) as f:
+        run = f.read().strip()
+    t.check("cppcheck as asked", re.sub(r"--addon=\S*misra/misra.json", "--addon=X", re.sub(r"-j \d+", "-j N", run.replace(p, "P"))),
+            "cppcheck --addon=" + "X --inline-suppr --quiet -j N --template={file}:{line}:{column}: warning: {message} [{id}] -i P/Drivers --suppress=*:P/Drivers/* "
+            "-i P/build --suppress=*:P/build/* --suppress=missingIncludeSystem --project=P/build/compile_commands.json")
 
 
 def test_secure_boot_check(t):

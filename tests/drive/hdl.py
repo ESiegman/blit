@@ -1665,3 +1665,24 @@ def test_hls(t):
     run(t, "workdir:%s;frame;command:Run the HLS C simulation;frame;buildwait;frame" % P, P + "/fir/fir.cpp", env=env)
     t.check("C simulation: vitis-run --csim", open(log).read(), "vitis-run --mode hls --csim --config hls_config.cfg --work_dir hls\n")
 
+
+
+def test_waive_a_verilator_warning(t):
+    # "Waive the Verilator warning…": a lint task's warning (Verilator's own)
+    # waived in the source (lint_off and lint_on around its line), and in a
+    # waiver file; linted again with it, the warning is gone.
+    vl = t.tool("verilator")
+    t.init("blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n")
+    t.write("w/top.sv", "module top(input logic [3:0] a, output logic [7:0] y);\n  assign y = a;\nendmodule\n")
+    t.write("w/.blit/tasks.json", '{ "tasks": [ { "label": "Lint", "command": "%s --lint-only -Wall top.sv $(ls *.vlt 2>/dev/null)" } ] }\n' % vl)
+    P = t.path("w")
+    got = run(t, "workdir:%s;buildrun:Lint;buildwait;settle;problemsdump;vim:2G;command:Waive the Verilator warning…;frame;finddump;key:Down;key:Return;frame;statusdump" % P, P + "/top.sv")
+    t.check("the warning, in Problems", "Operator ASSIGNW" in got, True)
+    t.check("the choices", "In the source: lint_off and lint_on around the line" in got and "In the waiver file (.vlt)" in got, True)
+    vlt = open(t.path("w/verilator_waivers.vlt")).read() if os.path.exists(t.path("w/verilator_waivers.vlt")) else ""
+    t.check("the waiver file", vlt, '`verilator_config\nlint_off -rule WIDTHEXPAND -file "*top.sv" -lines 2\n')
+    got = run(t, "workdir:%s;buildrun:Lint;buildwait;settle;problemsdump" % P, P + "/top.sv")
+    t.check("linted with it: gone", "Operator ASSIGNW" in got, False)
+    os.remove(t.path("w/verilator_waivers.vlt"))
+    got = run(t, "workdir:%s;buildrun:Lint;buildwait;settle;vim:2G;command:Waive the Verilator warning…;frame;key:Return;frame;key:cmd+S;frame;lua:print(table.concat(blit.lines(0, 1, 5), ' / '))" % P, P + "/top.sv")
+    t.check("in the source", got.split(" ;; ")[-1], "blit: module top(input logic [3:0] a, output logic [7:0] y); /   // verilator lint_off WIDTHEXPAND /   assign y = a; /   // verilator lint_on WIDTHEXPAND / endmodule")

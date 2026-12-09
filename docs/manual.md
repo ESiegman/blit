@@ -1821,12 +1821,12 @@ a line Enter opens (a zip or tar among them opens as a folder in Files).
 
 **GitLab** goes through its own command, `glab` (its sign-in, and the
 GitLab it is set up for, a school's or a company's own too). **Show the
-merge requests (GitLab)** (`Space g G g`) lists the open ones; for the one
+merge requests (GitLab)** (`\ g G g`) lists the open ones; for the one
 chosen: check it out, its changes in a tab, its comments (those on lines
 in the quickfix list, gone to with Enter, `]q` and `[q`; every one, as
 threads, on a page in the Docs tab), approve it or comment on it (each
 asked first), its pipelines, or its page in the browser. **Show the
-pipelines (GitLab)** (`Space g G P`) lists the latest; the one chosen opens
+pipelines (GitLab)** (`\ g G P`) lists the latest; the one chosen opens
 a tab of its jobs by stage, the cursor on the first that failed. Enter on
 a job opens its log in a tab of its own, read as a build's output is, its
 runner's paths (`/builds/GROUP/PROJECT/...`) taken as the repository's
@@ -2265,7 +2265,7 @@ new file of that name (or, when saving, is the name saved under: saving
 over a file that is there asks first). To choose a folder, go into it and
 take its first row, "Use this folder".
 
-**TODOs.** **Show the TODOs** (`Space f z`) finds the project's `TODO`,
+**TODOs.** **Show the TODOs** (`\ f z`) finds the project's `TODO`,
 `FIXME`, `XXX`, `HACK` and `BUG` comments (with `git grep` in a
 repository, else `grep -r`, on another machine too) and puts them in the
 quickfix list, titled with how many of each: a word counts only on its
@@ -3043,7 +3043,7 @@ recognises by itself:
 | Linker script | `linkerscript` | `.ld`, `.lds` |
 | Devicetree | `devicetree` | `.dts`, `.dtsi`, `.dtso`, `.overlay` |
 | Kconfig | `kconfig` | `Kconfig`, `Kconfig.*`, and the configurations made with it: `sdkconfig`, `sdkconfig.*`, `defconfig`, `*_defconfig` |
-| MATLAB | `matlab` | `.m` (a MATLAB one), `.mlx` (shown as its script, read only: see "MATLAB" under Building) |
+| MATLAB | `matlab` | `.m` (a MATLAB one), `.mlx` and `.mlapp` (shown as their code, read only: see "MATLAB" under Building) |
 
 A `.m` file is MATLAB's or Objective-C's, told apart by its first line:
 Objective-C's starts with `//`, `/*`, a `#` directive or an `@` keyword,
@@ -3965,7 +3965,16 @@ at their lines) under three headings:
   it found by `-y`; where Verilator is not installed, verible's
   `verible-verilog-lint` on the file. It runs on a worker; a file saved
   while it runs is linted once it ends. Each line is a problem with
-  Verilator's code (`UNUSEDSIGNAL`) or verible's rule.
+  Verilator's code (`UNUSEDSIGNAL`) or verible's rule. The project's
+  waiver files (`.vlt`, Verilator's configuration, in its folder or one
+  below) are given to Verilator with the sources.
+  **Waive the Verilator warning…** (`\ h u W`), on a warning picked in
+  Problems or on its line, writes the waiver either in the source,
+  `// verilator lint_off CODE` before the line and `lint_on` after it,
+  indented as it is, or in the project's waiver file (a `.vlt` it has, else
+  a new `verilator_waivers.vlt` at its root): `lint_off -rule CODE -file
+  "*PATH" -lines N`. A build of your own takes that file when it is given
+  to Verilator with the sources.
   `blit.opt.hdl.lint` is `"auto"` (the default: Verilator, else verible,
   else none, quietly), `"verilator"` or `"verible"` (said when it is not
   installed) or `"none"`.
@@ -5469,6 +5478,30 @@ These are in the `\` leader's **y** (python) group and the command palette:
   own (`tmp_path`, `monkeypatch`, `capsys`...) are said to be its.
 - **Strip notebook outputs in commits** (`\` y s): see
   [Notebooks](#notebooks).
+- **Annotate the Cython file (cython -a)** (`\` y C) runs `cython -a` (the
+  project's `.venv`'s, else the one on the PATH; `--cplus` for a file that
+  says `# distutils: language = c++`) on the `.pyx`, or `.py` in Cython's
+  pure Python mode, in front, into blit's cache, and puts each line that calls into Python
+  in Problems as a warning with Cython's score, the worst first on a page.
+  The yellow lines of Cython's HTML, without leaving the editor.
+- **Show a Python program's asyncio tasks…** (`\` y A) lists the Python
+  processes running here; the one you pick is read with its own Python's
+  `python -m asyncio pstree PID` (Python 3.14 and later), and the tree of
+  its tasks, each with the coroutines it is awaiting in and where, opens
+  on a page. A cycle of tasks awaiting each other is said first: that is
+  the hang.
+- **Show the Python import graph** (`\` y I) draws the project's modules
+  and the imports between them (whole module names, else packages to as
+  many levels as can be drawn), its import cycles with the line of each
+  import in them, and the contracts of an import-linter configuration
+  (`.importlinter`, `setup.cfg`, or `pyproject.toml`'s
+  `[[tool.importlinter.contracts]]`: `layers` and `forbidden`), each kept
+  or broken. The imports that break one are errors in Problems.
+- **Try a regular expression (Python's re)…** (`\` y R) asks for a
+  pattern and runs it with the project's Python's own `re` over the
+  selection, else the whole file: a page of each match with its line
+  (a link to it) and each group, named groups by name. A pattern that does
+  not compile says why, with a caret at the place.
 
 ### The Python console
 
@@ -5733,6 +5766,18 @@ it, Delete takes it away), and what the program printed.
   another thread's breakpoint does not take the stop away from the one
   being followed. While it is on, the Debug tab's Threads say so; Enter
   there turns it off.
+- **A program that hangs.** Pause it (F6), then *Show the threads by
+  stack and their locks* (`\` d T): a page of its threads grouped as
+  Visual Studio's Parallel Stacks groups them (the threads that share the
+  outer part of their stacks in one box, split where they go different
+  ways; the system's frames between the program's own folded away). Each
+  thread waiting in a mutex's lock is listed with the mutex and the thread
+  that holds it (glibc's mutexes name their owner; libstdc++'s
+  `std::mutex` is read in the program's own debug information, a bare
+  `pthread_mutex_lock` needs glibc's), and where in the program it locks.
+  Threads that wait for mutexes each other holds are said first, as the
+  deadlock they are. On macOS the waits are found but not their holders
+  (its mutexes do not say).
 - **Sanitizer reports.** A program built with AddressSanitizer,
   UndefinedBehaviorSanitizer or ThreadSanitizer (its runtime is looked
   for in it) stops where the sanitizer reports, at a breakpoint blit puts
@@ -6980,6 +7025,34 @@ thread of its own, here or on another machine). It may be:
 The bottom line says what it was read as and how many it had. Another
 file read, or the next run, takes their place.
 
+### MISRA C
+
+**Check the code against MISRA C (cppcheck)** (`\ x C`) runs cppcheck's
+misra addon over the project as a build runs: over its
+compile_commands.json (the active CMake build's, else `build/`'s or the
+folder's, as ESP-IDF, STM32CubeMX's CMake projects and the Pico SDK
+write it), else over the folder. Vendor folders and builds are left out,
+and so are their findings in headers: `Drivers` and `Middlewares`
+(STM32Cube's HAL and middleware), `managed_components`, `pico-sdk`,
+`CMSIS`, `third_party`, `vendor`, `external`, and `build*`. Each
+finding goes into the Problems tab under its rule (`misra-c2012-10.4`),
+and once cppcheck ends a page lists them by rule, in the rules' order:
+how many, where the first is, in how many files, and what the rule
+says.
+
+cppcheck can't print a rule's words without MISRA's own rule texts,
+which come with the MISRA C PDF and can't be shipped with blit. Put them
+in `misra.txt` (or `misra_rules.txt`, `.misra.txt`) in the project, as
+cppcheck's `misra.py --rule-texts` reads them, or name the file in
+`BLIT_MISRA_RULES`; blit writes the addon's JSON for it. A deviation is
+kept with the code as `// cppcheck-suppress misra-c2012-R.N` on the line
+before (cppcheck is run with `--inline-suppr`), or in
+`cppcheck-suppressions.txt` (or `.cppcheck-suppressions`) in the
+project, which blit passes as `--suppressions-list`. cppcheck isn't a
+certified checker, and its addon covers most of MISRA C:2012's rules,
+not all of them. Install cppcheck from your package manager; its misra
+addon comes with it.
+
 ### The folder's own tasks
 
 Commands of the project's own (flash the board, program the FPGA, run
@@ -7375,6 +7448,45 @@ blit). "Import the live script as a .m" (`\ m m`) writes the `.mlx` in
 front as a plain script beside it: its code, its title and headings as
 `%%` sections, its text as `%` comments, and the outputs it was saved
 with, as text, under a last section.
+"Save the live script as plain text (.m)…" (`\ m L`) writes it as
+MATLAB's plain-text live script instead (the Live Code file format of
+R2025a and later): its code as written, its title as `%[text] # `, its
+headings as `%[text] ## `, its text as `%[text] ` lines (Markdown's
+marks escaped), and the appendix MATLAB keeps at the end. It is a `.m`,
+so blit edits and saves it as text, git diffs it line by line, and it
+runs in MATLAB section by section as any script does here; MATLAB opens
+it in the Live Editor. Its name is asked for, `NAMELive.m` first: a
+`.m` of the same name as the `.mlx` would shadow it on MATLAB's path.
+Equations, pictures, controls and the saved outputs are left out (MATLAB
+makes the outputs again when it runs it).
+
+**Toolboxes.** "Package the MATLAB toolbox (.mltbx)" (`\ m T`) has
+MATLAB package the project (its `toolbox` folder, if it has one) with
+`matlab.addons.toolbox.packageToolbox` into `release/NAME.mltbx`. A
+toolbox packaging project (`.prj`, the Package a Toolbox app's) in the
+project's folder is used as it is; otherwise the name is the folder's, the
+version the one `Contents.m` says (`% Version 1.3 ...`, made `1.3.0`),
+hidden files, `release/` and `build/` are left out, and the identifier is
+made from the name, the same each time, so that installing a newer one
+replaces the older. The products its code calls are listed on the page
+that opens (and, in R2026b and later, written into the toolbox as what it
+needs), with every file it holds.
+"Show what the MATLAB function needs (files and toolboxes)" (`\ m d`)
+asks MATLAB (`matlab.codetools.requiredFilesAndProducts`, the Dependency
+Analyzer's reading) about the `.m` or `.mlx` in front: the project's files
+it calls and theirs, files from outside the project it would need too, and
+the toolboxes, each linked.
+
+**Simulink.** "Show the Simulink model" (`\ m k`) reads the `.slx` in
+front, or the project's (one picked when it has several), without
+Simulink: each system, the top one first and then each subsystem under
+it, drawn as its blocks and the lines between their ports, with a table
+of each block's type and the parameters set on it (where it is drawn left
+out). "Run the Simulink model (sim)" (`\ m K`) has the MATLAB kept at its
+prompt run `sim` on it, its folder on the path: each signal it logs
+(`logsout`) and each output (`yout`) is plotted, a figure each, in the
+Plots tab, and the run's output is left in `blit_out`. Running it needs
+Simulink; reading it does not.
 
 The command menu's `\ m` group has all of these. Each is a command, so a
 script runs it by its name (`blit.run("Open the MATLAB command window")`).
@@ -7395,6 +7507,10 @@ A live script (`.mlx`) opens read only, as the script it holds: its code
 as written, a title or a heading as a `%%` section line, its text as `%`
 comment lines (equations, pictures and the outputs saved with it are left
 out; "Import the live script as a .m", above, keeps those outputs' text).
+An App Designer app (`.mlapp`) opens the same way, read only, as its
+classdef: its components as `createComponents` makes them, its callbacks
+and properties, to read, search and go to definitions in. Edit it in App
+Designer, which keeps the layout beside the code.
 A MAT-file opens as a table ("Tables", below).
 
 **Debugging and profiling a MATLAB run configuration** are MATLAB's
@@ -7967,6 +8083,7 @@ leaves only the core's own breakpoints, two on an ESP32-S3.)
 | `pyocd` | `pyocd gdbserver -t CHIP -u SERIAL -p 3333 -T 3334` (the chip as pyOCD's target type, in lower case) |
 | `qemu` | QEMU started by gdb through a pipe: `qemu-system-arm -M MACHINE -nographic -monitor none -serial none -kernel ELF -S -gdb stdio` (`qemu-system-riscv32` for a RISC-V ELF); ended with the session. With semihosting or RTT shown, QEMU runs beside gdb with its gdb stub on a Unix socket of the session's own in `/tmp` on the machine it runs on (`debug.port` given: that TCP port), so that two sessions at once never meet. Attaching: to a QEMU already running with its gdb port (`-s`, or `-gdb tcp::PORT`) |
 | `renode` | `renode --disable-gui SCRIPT -e 'machine StartGdbServer 3333'`, or with no script `-e 'mach create' -e 'machine LoadPlatformDescription @PLATFORM' -e 'sysbus LoadELF @ELF'`; `monitor start`; ended with the session |
+| `wokwi` | `wokwi-cli --timeout 0 --gdb-server-port 3333 --elf ELF .` from the project's folder (its `wokwi.toml` and `diagram.json`): Wokwi's simulator on its servers, with the token in `WOKWI_CLI_TOKEN`, paused until gdb attaches (gdb waits up to a minute for its port); ended with the session. Attaching: to a `wokwi-cli -g PORT` already running |
 
 The `debug` object's other members: `gdb`, the gdb to use (else the one
 for the ELF's machine: `arm-none-eabi-gdb` or `gdb-multiarch` for Arm,
@@ -7978,7 +8095,11 @@ the ELF's header, else guessed from
 the chip); `port`, the gdb server's (the defaults above); `machine`,
 QEMU's machine (`mps2-an385`, `netduinoplus2`, `olimex-stm32-h405`, ...)
 or Renode's platform (a `.repl`), else the chip; `script`, Renode's
-`.resc`, which loads the ELF; and `main`, where F5 runs to. The run
+`.resc`, which loads the ELF; `main`, where F5 runs to; and `symbols`,
+another image's ELF (from the project's folder) whose symbols gdb adds
+once attached (`add-symbol-file`), so that a TrustZone project's secure
+and non-secure images are debugged together: `elf` the one flashed and
+run, `symbols` the other (flashed by its own run configuration). The run
 configuration's own `debug.arguments` and `debug.after`, where it has
 them, are laid over the preset's and run after its commands.
 
@@ -8401,7 +8522,7 @@ reset** (`mode=UR -rst`).
 
 ### An ESP32's partition table and NVS
 
-**Show the partition table (ESP-IDF)** (`Space h e p`) shows the
+**Show the partition table (ESP-IDF)** (`\ h e p`) shows the
 project's partition table on a page: the CSV in front, else the one
 sdkconfig names (`CONFIG_PARTITION_TABLE_CUSTOM_FILENAME`) or ESP-IDF's
 built-in table it picks (single app, large single app, two OTA), else
@@ -8412,17 +8533,17 @@ row has its offset, end and size; partitions that overlap, an app not on a
 64 KB boundary, and one that runs past the flash's end (sdkconfig's
 `CONFIG_ESPTOOLPY_FLASHSIZE`) are said on their rows.
 
-**Read the NVS from the board (ESP-IDF)** (`Space h e n`) reads the nvs
+**Read the NVS from the board (ESP-IDF)** (`\ h e n`) reads the nvs
 partition off the board with esptool (`read_flash`, with the board's port
 and chip from its run configuration) in a terminal tab, then shows its
 keys on a page: namespace, key, type and value (numbers, strings, and
 blobs as their first bytes in hex with their size), and how many pages
-are active, full and empty. **Show an NVS image…** (`Space h e N`) does
+are active, full and empty. **Show an NVS image…** (`\ h e N`) does
 the same for a file: a dump, or one `nvs_partition_gen.py` made.
 
 ### Bench instruments (SCPI)
 
-**Connect to an instrument (SCPI)…** (`Space h h c`) opens a tab on a
+**Connect to an instrument (SCPI)…** (`\ h h c`) opens a tab on a
 bench supply, multimeter, scope or load that speaks SCPI. Type its address:
 
 - a LAN instrument by its host (`192.168.1.50`, port 5025 unless you give
@@ -8438,7 +8559,7 @@ bench supply, multimeter, scope or load that speaks SCPI. Type its address:
 The tab asks `*IDN?` first, and keeps a transcript. `i` (or Enter) sends a
 command; a query (one whose header ends with `?`) has its answer shown under
 it, with a 3-second timeout. **Send the lines to the instrument**
-(`Space h h s`) sends the editor's selection, or the line the cursor is on
+(`\ h h s`) sends the editor's selection, or the line the cursor is on
 (the cursor then moves down a line), to the instrument connected last.
 That way a file of SCPI lines is a script you step through; `#` starts a
 comment. `l` logs a reading: type a query and how often (`MEAS:VOLT? every
@@ -8449,7 +8570,7 @@ slow one never holds up the window. Closing its tab closes the link.
 
 ### A USB device's descriptors
 
-**Show a USB device's descriptors…** (`Space h h u`) lists the USB devices
+**Show a USB device's descriptors…** (`\ h h u`) lists the USB devices
 plugged in (the board's first, when its run configuration names its serial
 port) and shows what the one picked enumerated as. On Linux the
 descriptors come from sysfs; on macOS from the device through IOKit. No
@@ -8473,7 +8594,7 @@ there, and a missing serial number string.
 
 ### BLE devices
 
-**Scan for BLE devices…** (`Space h h b`) listens for five seconds and
+**Scan for BLE devices…** (`\ h h b`) listens for five seconds and
 lists what is advertising nearby: name, address, signal strength (the
 nearest first) and the services it advertises. The one picked is connected
 to in a tab of its GATT: each service, and under it each characteristic
@@ -8494,7 +8615,7 @@ blit; on Linux it goes through BlueZ.
 
 ### Filesystem images
 
-**Build the filesystem image…** (`Space h H b`) makes a LittleFS, SPIFFS or
+**Build the filesystem image…** (`\ h H b`) makes a LittleFS, SPIFFS or
 FAT image from a folder of files (`data/` when there is one, else the one
 picked) for the board's flash:
 
@@ -8511,28 +8632,28 @@ picked) for the board's flash:
   littlefs-lib's region). FAT without ESP-IDF is made with mtools.
 
 The image goes in `build/`, and **Flash the filesystem image**
-(`Space h H f`) writes the last one built to the board: with esptool at the
+(`\ h H f`) writes the last one built to the board: with esptool at the
 partition's offset (the board's chip and port from its run configuration),
 or with picotool at the flash address.
 
-**Show a filesystem image…** (`Space h H s`) unpacks an image (LittleFS and
+**Show a filesystem image…** (`\ h H s`) unpacks an image (LittleFS and
 FAT are told by their bytes; for SPIFFS, which has no magic, you're asked)
 with mklittlefs, mkspiffs or mtools into a folder of blit's, and lists its
 files with their sizes; each opens with a click. **Read the filesystem from
-the board (ESP-IDF)** (`Space h H r`) reads the partition off the board
+the board (ESP-IDF)** (`\ h H r`) reads the partition off the board
 with esptool first. A FAT partition the board has written to may be
 shifted by wear levelling, and then can't be read as it is.
 
 ### Signed images and MCUboot's slots
 
-**Sign the image (MCUboot)…** (`Space h V s`) runs MCUboot's `imgtool
+**Sign the image (MCUboot)…** (`\ h V s`) runs MCUboot's `imgtool
 sign` on the board's image. Its command line is guessed from the project
 and shown in the box first, to change before Enter runs it: the `.pem` key
 in the project, the `.bin` beside the board's ELF, a 0x200-byte header,
 version 1.0.0 and a 0x60000-byte slot. Set these to your bootloader's
 layout; add `--confirm` for an image that needs no test boot, or `--pad`
 to fill the slot. The line is remembered for next time. When it's signed,
-the image is shown as **Show an MCUboot image…** (`Space h V i`) shows one:
+the image is shown as **Show an MCUboot image…** (`\ h V i`) shows one:
 its version, sizes, flags (encrypted, non-bootable, RAM-loaded…) and its
 TLVs in a table. Its SHA-256 is checked against its bytes here, and with
 imgtool and a key in the project its signature is checked by `imgtool
@@ -8540,7 +8661,7 @@ verify`, which is said at the bottom of the window. (`pip install imgtool`
 installs it; `imgtool keygen -k root-ec-p256.pem -t ecdsa-p256` makes a
 key.)
 
-**Read the MCUboot slots from the board…** (`Space h V r`) asks for the
+**Read the MCUboot slots from the board…** (`\ h V r`) asks for the
 primary slot's address, the secondary's and their size (from your
 bootloader's flash map), and reads each slot's header and trailer: through
 the debugger while the board is stopped in a session, else OpenOCD, or
@@ -8549,14 +8670,66 @@ erased), each trailer's magic, `image_ok` and `copy_done`, and what MCUboot
 does at the next reset: nothing, a test swap (reverted unless the new image
 confirms itself), a permanent one, or a revert of an unconfirmed test.
 
+### Wokwi
+
+[Wokwi](https://wokwi.com) simulates ESP32, STM32 and RP2040 boards
+with the parts wired to them in its `diagram.json` (LEDs, displays,
+buttons, sensors). blit runs it through `wokwi-cli`, from the project's
+folder, which needs a `wokwi.toml` (`wokwi-cli init` writes it and the
+diagram) and the token from Wokwi's CI dashboard in `WOKWI_CLI_TOKEN`:
+the simulation runs on Wokwi's servers. blit says so when either is
+missing.
+
+- **Simulate the board in Wokwi** (`\ h h w`) runs it in a terminal
+  with its serial port shown there, and what you type goes to it, until
+  you stop it.
+- **Run a Wokwi scenario…** (`\ h h W`) offers the project's scenarios
+  (YAML files of a `name`, a `version` and `steps`) and runs the one
+  picked, for 2 minutes of simulated time at most. When it ends, blit
+  says whether it passed, failed or timed out, and opens what the
+  diagram's logic analyser captured (`build/wokwi.vcd`) as waves.
+- **F5** on a board whose `debug` is `"wokwi"` debugs the simulation,
+  as any board is (see the presets above).
+
+### TrustZone's two images
+
+**Check the TrustZone images (secure and non-secure)…** (`\ h V t`)
+checks an Armv8-M project's two images against each other (STM32L5, U5
+and H5; RP2350's Arm cores). They are the board's `elf` and
+`debug.symbols` where its run configuration has both, else the two asked
+for, in either order: the secure one is the one with entry functions.
+A page says:
+
+- **Entry functions**: each `cmse_nonsecure_entry` function
+  (`__acle_se_NAME` in the secure image), its veneer (`NAME`), whether
+  the veneer starts with an SG instruction and is in `.gnu.sgstubs`,
+  and where the non-secure image calls it. A function with no veneer
+  means the secure image wasn't linked with `--cmse-implib`.
+- **Stale calls**: the non-secure image has each veneer's address from
+  the import library it was linked against (`--out-implib`). When the
+  secure image is built again and its veneers move, a non-secure image
+  not linked again calls where a veneer no longer is, and faults with
+  INVEP. blit marks such a call stale and says to build the non-secure
+  image again.
+- **Where they load**: each image's code, data and RAM. Overlap is a
+  problem; STM32's secure alias (address bit 28 set: flash at
+  `0x0C000000`, SRAM at `0x30000000`) counts as the same memory as its
+  non-secure address.
+- **The SAU**, as the project's CMSIS partition header sets it up
+  (`partition_<device>.h`'s `SAU_INIT_*`, as STM32CubeMX writes it; one
+  under a `Secure` folder first): each veneer must be in a non-secure
+  callable region, and the non-secure image's memory in non-secure
+  regions. Where the SAU is set up in code instead (the Pico SDK's
+  RP2350), this part is left out.
+
 ### A CAN bus
 
-**Watch the CAN bus…** (`Space h q w`) asks for the interface and records
+**Watch the CAN bus…** (`\ h q w`) asks for the interface and records
 what goes by on it: a SocketCAN one (`can0`, `vcan0`) through can-utils'
 `candump -L`, or an adapter python-can drives, typed as
 `INTERFACE:CHANNEL` (`slcan:/dev/tty.usbmodem1`, `pcan:PCAN_USBBUS1`,
 `gs_usb:0`; on a Mac, where there is no SocketCAN, this is the way).
-**Open a CAN log…** (`Space h q o`) reads a log instead: `candump -L`'s
+**Open a CAN log…** (`\ h q o`) reads a log instead: `candump -L`'s
 lines, candump's own layout, python-can's logger's, or a Vector ASC log.
 
 Either way the frames go through the project's DBC (the `.dbc` there is,
@@ -8575,7 +8748,23 @@ as cansend takes it (`123#DEADBEEF`, `18FEF100#01`, `123#R`; put the
 interface first for another bus), with `cansend` or python-can; `x` (or
 **Stop watching the CAN bus**) stops watching.
 
-**Show the heap trace (ESP-IDF)** (`Space h e h`) reads what ESP-IDF's
+**Show the ULP programs (ESP-IDF)** (`\ h e u`) shows the programs
+the project's build made for the ultra-low-power coprocessor (the
+ESP32's FSM ULP, the S2's and S3's ULP RISC-V, the LP core on the C5,
+C6 and P4), each from its folder under `build/esp-idf` (what
+`ulp_embed_binary` makes: `NAME.ld` and `NAME.elf`). For each, the page
+says how much RTC memory it takes against what sdkconfig reserves
+(`CONFIG_ULP_COPROC_RESERVE_MEM`; more is a problem), and lists the
+variables it shares with the main core (`ulp_NAME`) with their
+addresses, sizes and the lines of the main core's code that use them.
+On the FSM ULP, which writes only the low 16 bits of a variable (the
+high half holds the address of the instruction that wrote it), a read
+in the main core's code that doesn't mask it (`& UINT16_MAX`,
+`& 0xFFFF`, a `uint16_t` cast) is warned of. **Watch the ULP's
+variables live (ESP-IDF)** (`\ h e U`) puts them all in the live
+watch, so you can see them change while the board runs.
+
+**Show the heap trace (ESP-IDF)** (`\ h e h`) reads what ESP-IDF's
 heap tracing printed. Have the firmware call `heap_trace_init_standalone()`
 with a buffer of records, then `heap_trace_start(HEAP_TRACE_LEAKS)` (or
 `HEAP_TRACE_ALL`) and `heap_trace_stop()` around the code in question, then
@@ -8589,7 +8778,7 @@ sites with allocations not freed go in the quickfix list, to step through
 in the source. When the records filled up, the page says so: later
 allocations were not recorded.
 
-**Check secure boot and flash encryption (ESP-IDF)** (`Space h e s`)
+**Check secure boot and flash encryption (ESP-IDF)** (`\ h e s`)
 puts what the project's sdkconfig asks for (secure boot v1 or v2, or
 signed apps alone; flash encryption in development or release mode) next
 to what the chip has burnt, read with `espefuse summary` when there is an
@@ -8607,7 +8796,7 @@ dangers first:
   encrypted, NVS left unencrypted, and the insecure options left on.
 
 Nothing here burns an eFuse. **Make a secure boot signing key
-(espsecure)** (`Space h e K`) makes the key sdkconfig names (the
+(espsecure)** (`\ h e K`) makes the key sdkconfig names (the
 `espsecure` command line shown first), and never over a key that's
 already there, which boards may trust.
 
@@ -9626,6 +9815,24 @@ were skipped, unless told to say more (Catch2's `--durations yes` names
 each, doctest's `-s` each assertion's). Running one of those (Enter, a
 click on its mark) runs its task again; with tests of the runners here,
 they run and it is left out.
+
+### Fuzzing
+
+"Fuzz a target…" (`\ C F`) lists the project's fuzz targets: the
+programs in its build folders (`build*`, `cmake-build-*`, `out`) that
+have libFuzzer's entry point, `LLVMFuzzerTestOneInput`, built with
+`-fsanitize=fuzzer` (libFuzzer) or with AFL++'s `afl-clang-fast` (run by
+`afl-fuzz`). It asks how long to fuzz the one picked (0: until it is
+stopped) and runs it in a terminal. Its corpus is the project's
+(`fuzz/corpus/NAME`, or one it has already under `fuzz/NAME/corpus`,
+`corpus/NAME` or `NAME_corpus`), so each run starts where the last left
+off; `fuzz/seeds/NAME`, if there is one, is read as well and never
+written. What crashed it is kept in `fuzz/crashes/NAME` (AFL++'s whole
+output in `fuzz/afl/NAME`). A sanitizer's report goes into Problems as
+any run's does. When it ends, a page says how many runs it made, how far
+its coverage grew and when, and lists each input that crashed it, leaked,
+or ran out of time or memory. "Debug a fuzzing crash…" (`\ C G`) lists
+those inputs and runs the target on the one picked in the debugger.
 
 ### HDL tests and formal runs
 
@@ -10762,7 +10969,7 @@ Typst's, with `tinymist`. Neither has colours of its own yet (no
 tree-sitter grammar is built in for them); tinymist's semantic colours
 show where `lsp.semantic_colors` is on.
 
-**Build the document (LaTeX or Typst)** (`Space r d`) saves the file and
+**Build the document (LaTeX or Typst)** (`\ r d`) saves the file and
 builds the document it is part of in a terminal tab, its problems in the
 Problems (LaTeX's `file:line: message`, Typst's errors and warnings), and
 shows the PDF in a split beside the source (in the other split, if there
@@ -10778,7 +10985,7 @@ open (closing the PDF stops that).
 
 With SyncTeX (LaTeX's: TeX Live's `synctex` program, and the
 `.synctex.gz` the build writes), **Show the place in the PDF (SyncTeX)**
-(`Space r P`) shows the cursor's line in the PDF, a third of the way down
+(`\ r P`) shows the cursor's line in the PDF, a third of the way down
 its split, and **Cmd+click** (Ctrl+click elsewhere) on the PDF goes to
 the line of the source it came from. A Typst PDF has no SyncTeX: Typst
 files are built and shown, not jumped between.
@@ -11160,7 +11367,7 @@ first, new and gone ones too) and their build ids, and each change says
 the section it is in and the function at it (`.text · in main+0x10`).
 `]c` and `[c` go to the next change and the one before.
 
-**Two folders.** "Compare two folders…" (`Space f F`) asks for one folder,
+**Two folders.** "Compare two folders…" (`\ f F`) asks for one folder,
 then the other, and lists in a tab of its own (from `diff -rq`, where the
 folders are, another machine too, leaving `.git` out) the files that differ,
 those only in A, those only in B, and any name that is a file on one side
@@ -12064,6 +12271,24 @@ A sine of amplitude 1 is 0 dB. A board's numbers plotted from a serial
 port or RTT ("Plots of its numbers" under [The serial
 monitor](#the-serial-monitor)), and the live watch plotted as a scope,
 are dumps in a wave tab too, so their spectrum is taken the same way.
+
+Where the row's changes are samples, evenly spaced (an ADC's readings
+logged by a test bench, a DSP core's output, a capture from the board
+over RTT with its own timestamps), blit also gives the figures an ADC is
+tested by (IEEE 1241): SNR, THD, SINAD, SFDR and ENOB, said after the
+peak ("SNR 74.0 dB, THD -91.2 dB, SINAD 73.9 dB, SFDR 97.1 dB, ENOB
+12.00 bits (a tone of 997 Hz, 8192 samples at 48000 Hz)"). These come
+from the samples themselves, not from the evenly sampled copy the plot
+is drawn from: the last power of two of them (up to 65,536), less their
+mean, under a 7-term Blackman-Harris window, so a tone that isn't a
+whole number of cycles doesn't leak into the noise. The strongest bin
+and 8 bins each side are the tone, the 2nd to 6th harmonics (folded
+about half the sample rate) are the distortion, and the rest, but for
+the bins next to 0, is noise. A dump has no change where a value came
+again, so a gap that is a whole number of the shortest gap holds the
+value that many samples. Where the gaps aren't (a serial plot's, timed
+by the host as each line came), blit leaves the figures out, since
+jitter in the times would read as noise.
 
 **Logic analysers' captures.** sigrok's session files (`.sr`, as
 PulseView and `sigrok-cli -o` save them) and Saleae Logic's CSV exports

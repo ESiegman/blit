@@ -237,6 +237,7 @@ std::vector<Leaf> leader_tree() {
     cmd("gZ", "pop stash", "Git: Pop the latest stash");
     cmd("gR", "rebase -i onto\xE2\x80\xA6", "Git: Rebase interactively onto\xE2\x80\xA6");
     cmd("g/", "search history\xE2\x80\xA6", "Git: Search the history\xE2\x80\xA6");
+    cmd("g!", "scan for secrets", "Git: Scan the changes for secrets");
     cmd("gS", "pickaxe (added / removed)\xE2\x80\xA6", "Git: Commits that added or removed text\xE2\x80\xA6");
     cmd("gX", "pickaxe (regex)\xE2\x80\xA6", "Git: Commits whose changes match a regular expression\xE2\x80\xA6");
     cmd("gx", "grep at revision\xE2\x80\xA6", "Git: Search in files at a revision\xE2\x80\xA6");
@@ -379,6 +380,8 @@ std::vector<Leaf> leader_tree() {
     cmd("CV", "vcpkg state", "Show vcpkg's state");
     cmd("CL", "vcpkg toolchain\xE2\x80\xA6", "Chain-load a preset's toolchain through vcpkg\xE2\x80\xA6");
     cmd("Cp", "optimisation remarks\xE2\x80\xA6", "Read the optimisation remarks\xE2\x80\xA6");
+    cmd("CF", "fuzz a target\xE2\x80\xA6", "Fuzz a target\xE2\x80\xA6");
+    cmd("CG", "debug a fuzz crash\xE2\x80\xA6", "Debug a fuzzing crash\xE2\x80\xA6");
 
     group("r", "run / build");
     cmd("rb", "build", "Run the build task");
@@ -423,6 +426,10 @@ std::vector<Leaf> leader_tree() {
     cmd("yv", "console variables", "Show the Python console's variables");
     cmd("yi", "interpreter\xE2\x80\xA6", "Choose the project's Python\xE2\x80\xA6");
     cmd("yr", "find Python again", "Find the project's Python again");
+    cmd("yC", "cython annotate", "Annotate the Cython file (cython -a)");
+    cmd("yA", "asyncio tasks\xE2\x80\xA6", "Show a Python program's asyncio tasks\xE2\x80\xA6");
+    cmd("yI", "import graph", "Show the Python import graph");
+    cmd("yR", "regex tester\xE2\x80\xA6", "Try a regular expression (Python's re)\xE2\x80\xA6");
 
     group("n", "notebook / cells");
     cmd("nn", "run cell", "Run the cell (# %%)");
@@ -485,6 +492,7 @@ std::vector<Leaf> leader_tree() {
     cmd("dA", "attach to process", "Attach the debugger to a process\xE2\x80\xA6");
     cmd("dk", "core file\xE2\x80\xA6", "Debug a core file\xE2\x80\xA6");
     cmd("dt", "test at cursor", "Debug the test at the cursor");
+    cmd("dT", "threads by stack, locks", "Show the threads by stack and their locks");
     cmd("dN", "python + native", "Debug Python and native together");
     cmd("ds", "signals", "Show the signals the debugger stops at");
     cmd("dS", "sanitizer stops", "Stop at sanitizer reports (on or off)");
@@ -579,6 +587,11 @@ std::vector<Leaf> leader_tree() {
     cmd("mH", "publish HTML", "Publish the MATLAB script as HTML");
     cmd("mD", "publish PDF", "Publish the MATLAB script as PDF");
     cmd("mm", "import .mlx", "Import the live script as a .m");
+    cmd("mL", "save .mlx as plain text\xE2\x80\xA6", "Save the live script as plain text (.m)\xE2\x80\xA6");
+    cmd("mT", "package toolbox (.mltbx)", "Package the MATLAB toolbox (.mltbx)");
+    cmd("md", "what it needs", "Show what the MATLAB function needs (files and toolboxes)");
+    cmd("mk", "simulink model", "Show the Simulink model");
+    cmd("mK", "simulink run (sim)", "Run the Simulink model (sim)");
     cmd("mt", "system plots\xE2\x80\xA6", "Plot a system's step, Bode and pole-zero\xE2\x80\xA6");
     cmd("mf", "filter / spectrum\xE2\x80\xA6", "Plot a filter's response or a signal's spectrum\xE2\x80\xA6");
     cmd("mM", "debug MEX", "Debug the MEX file in MATLAB");
@@ -628,9 +641,13 @@ std::vector<Leaf> leader_tree() {
     cmd("hen", "NVS from the board", "Read the NVS from the board (ESP-IDF)");
     cmd("heN", "NVS image\xE2\x80\xA6", "Show an NVS image\xE2\x80\xA6");
     cmd("heh", "heap trace", "Show the heap trace (ESP-IDF)");
+    cmd("heu", "ulp programs", "Show the ULP programs (ESP-IDF)");
+    cmd("heU", "watch ulp variables", "Watch the ULP's variables live (ESP-IDF)");
     cmd("hes", "secure boot & encryption", "Check secure boot and flash encryption (ESP-IDF)");
     cmd("heK", "make signing key\xE2\x80\xA6", "Make a secure boot signing key (espsecure)");
-    group("hh", "bench / usb / ble");
+    group("hh", "bench / usb / ble / wokwi");
+    cmd("hhw", "simulate in wokwi", "Simulate the board in Wokwi");
+    cmd("hhW", "wokwi scenario\xE2\x80\xA6", "Run a Wokwi scenario\xE2\x80\xA6");
     cmd("hhb", "BLE devices\xE2\x80\xA6", "Scan for BLE devices\xE2\x80\xA6");
     cmd("hhu", "USB descriptors\xE2\x80\xA6", "Show a USB device's descriptors\xE2\x80\xA6");
     cmd("hhc", "connect (SCPI)\xE2\x80\xA6", "Connect to an instrument (SCPI)\xE2\x80\xA6");
@@ -640,10 +657,11 @@ std::vector<Leaf> leader_tree() {
     cmd("hHf", "flash", "Flash the filesystem image");
     cmd("hHs", "show an image\xE2\x80\xA6", "Show a filesystem image\xE2\x80\xA6");
     cmd("hHr", "read from the board", "Read the filesystem from the board (ESP-IDF)");
-    group("hV", "mcuboot");
+    group("hV", "mcuboot / trustzone");
     cmd("hVs", "sign the image\xE2\x80\xA6", "Sign the image (MCUboot)\xE2\x80\xA6");
     cmd("hVi", "show an image\xE2\x80\xA6", "Show an MCUboot image\xE2\x80\xA6");
     cmd("hVr", "read the slots\xE2\x80\xA6", "Read the MCUboot slots from the board\xE2\x80\xA6");
+    cmd("hVt", "trustzone images\xE2\x80\xA6", "Check the TrustZone images (secure and non-secure)\xE2\x80\xA6");
     group("hq", "can bus");
     cmd("hqw", "watch the bus\xE2\x80\xA6", "Watch the CAN bus\xE2\x80\xA6");
     cmd("hqo", "open a log\xE2\x80\xA6", "Open a CAN log\xE2\x80\xA6");
@@ -739,6 +757,7 @@ std::vector<Leaf> leader_tree() {
     cmd("hue", "explain failed assertion", "Explain the failed assertion in the waves");
     cmd("hus", "rerun on save", "Rerun the simulation on each save (on or off)");
     cmd("huz", "fuzz (coverage)\xE2\x80\xA6", "Fuzz the design with coverage (Verilator)\xE2\x80\xA6");
+    cmd("huW", "waive verilator warning\xE2\x80\xA6", "Waive the Verilator warning\xE2\x80\xA6");
 
     group("s", "search");
     cmd("sf", "files", "Go to file");
@@ -843,6 +862,7 @@ std::vector<Leaf> leader_tree() {
     cmd("xp", "previous problem", "Go to the previous problem");
     cmd("xt", "as a buffer", "Open the problems as a tab");
     cmd("xr", "read from file\xE2\x80\xA6", "Read the problems from this file\xE2\x80\xA6");
+    cmd("xC", "MISRA C (cppcheck)", "Check the code against MISRA C (cppcheck)");
     cmd("xq", "as quickfix list", "Quickfix: the build's problems");
     cmd("xm", "messages", "Show the messages");
     cmd("xM", "mute messages like\xE2\x80\xA6", "Mute messages like\xE2\x80\xA6");

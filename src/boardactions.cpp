@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <vector>
 
 namespace blit {
 
@@ -132,6 +133,42 @@ std::string option_byte_effect(std::string_view chip, std::string_view name, std
     // option bytes: there is no way back, not even for ST.)
     if (n == "RDP" && (val == "0xcc" || val == "cc" || val == "204" || val == "level2" || val == "2"))
         return "Read-out protection level 2 turns the chip's debug port off and freezes its option bytes for good: no debugger or programmer can reach it again, and no erase undoes it";
+    return {};
+}
+
+std::string tool_error_line(std::string_view out) {
+    // Each line with its colours, box-drawing characters (U+2500 to U+257F)
+    // and the spaces around them taken out.
+    std::vector<std::string> lines;
+    for (size_t at = 0; at <= out.size();) {
+        size_t nl = out.find('\n', at);
+        if (nl == std::string_view::npos) nl = out.size();
+        const std::string_view raw = out.substr(at, nl - at);
+        std::string t;
+        for (size_t i = 0; i < raw.size(); ++i) {
+            const unsigned char c = static_cast<unsigned char>(raw[i]);
+            if (c == 0x1B && i + 1 < raw.size() && raw[i + 1] == '[') {
+                i += 2;
+                while (i < raw.size() && !std::isalpha(static_cast<unsigned char>(raw[i]))) ++i;
+            } else if (c == 0xE2 && i + 2 < raw.size() && (static_cast<unsigned char>(raw[i + 1]) == 0x94 || static_cast<unsigned char>(raw[i + 1]) == 0x95)) {
+                i += 2, t += ' ';
+            } else if (c != '\r') {
+                t += static_cast<char>(c);
+            }
+        }
+        const size_t a = t.find_first_not_of(" \t"), b = t.find_last_not_of(" \t");
+        lines.push_back(a == std::string::npos ? std::string() : t.substr(a, b - a + 1));
+        at = nl + 1;
+    }
+    auto worded = [](const std::string& l) { return std::any_of(l.begin(), l.end(), [](char c) { return std::isalnum(static_cast<unsigned char>(c)); }); };
+    for (size_t i = 0; i < lines.size(); ++i) {
+        if (lines[i].starts_with("A fatal error occurred:") || lines[i].starts_with("Error:")) return lines[i];
+        if (lines[i] == "Error")  // (rich-click's box: its title, the message in the lines under)
+            for (size_t j = i + 1; j < lines.size(); ++j)
+                if (worded(lines[j])) return "Error: " + lines[j];
+    }
+    for (size_t i = lines.size(); i-- > 0;)
+        if (worded(lines[i])) return lines[i];
     return {};
 }
 

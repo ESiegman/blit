@@ -12,6 +12,9 @@
 namespace blit {
 
 bool is_mlx_path(std::string_view path);  // .mlx, any case
+// An App Designer app (.mlapp): the same packaging, its document.xml the
+// app's classdef as one code paragraph; shown the same way, read-only.
+bool is_mlapp_path(std::string_view path);
 
 // The script a live script's bytes hold; false, and why, if they are not one.
 bool mlx_script(std::string bytes, std::string* out, std::string* why);
@@ -26,5 +29,13 @@ std::vector<std::string> mlx_outputs(std::string_view xml);
 
 // The script in a live script's document.xml (the part above, alone).
 std::string mlx_document_script(std::string_view xml);
+
+// A live script as MATLAB's plain-text live script (R2025a's Live Code
+// file format, a .m): code as written, a title "%[text] # ", a heading
+// "%[text] ## ", text "%[text] " with Markdown's marks escaped, and the
+// appendix's version and view. Equations, pictures, controls and the
+// saved outputs are left out (MATLAB makes the outputs again when it runs).
+bool mlx_live_m(std::string bytes, std::string* out, std::string* why);
+std::string mlx_document_live(std::string_view xml);
 
 }  // namespace blit

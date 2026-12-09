@@ -427,6 +427,7 @@ void App::debug_read_bytes(u64 addr, u64 len, std::function<void(std::string, u6
 void App::debug_repl(const std::string& line, std::function<void(bool, std::string)> then) { debugui_->dbg.debug_repl(line, std::move(then)); }
 void App::debug_live_open() { debugui_->dbg.debug_live_open(); }
 void App::debug_live_add() { debugui_->dbg.debug_live_add(); }
+void App::debug_live_add_many(const std::vector<std::string>& exprs) { debugui_->dbg.debug_live_add_many(exprs); }
 bool App::debug_live_key(const SDL_KeyboardEvent& k) {
     if (!debugui_->dbg.debug_live_key(k) && !debugui_->dbg.debug_signals_key(k)) return false;  // (the live watch's, the signals tab's)
     term_drop_text_ = true;
@@ -711,6 +712,22 @@ void App::debug_bundle() {
             if (code != 0) return notify("tar could not write " + dest + (e.empty() ? "" : ": " + e.substr(0, e.find('\n'))), 1);
             notify("Saved the debug state in " + dest + " (" + std::to_string(count) + " files)");
         });
+    });
+}
+
+// "Show the threads by stack and their locks" (hungstacks.hpp): the paused
+// program's threads grouped by the stacks they share, each one waiting for
+// a mutex and the thread holding it, a cycle of them a deadlock.
+void App::debug_threads_show() {
+    if (!debugui_->dbg.debug_stopped()) return notify("The threads by stack: a program paused in the debugger (pause it where it hangs)", 1);
+    debugui_->dbg.debug_all_threads([this](std::vector<HungThread> threads, const std::string& why) {
+        if (!why.empty()) return notify("The threads: " + why, 1);
+        docs_open("Threads", hung_markdown(threads, build_root()));
+        const auto cycles = hung_cycles(threads);
+        size_t waiting = 0;
+        for (const HungThread& t : threads) waiting += hung_waits(t.frames);
+        if (!cycles.empty()) return notify("Deadlock: " + std::to_string(cycles.front().size()) + " threads wait for mutexes each other holds", 1);
+        notify(std::to_string(threads.size()) + (threads.size() == 1 ? " thread" : " threads") + (waiting ? ", " + std::to_string(waiting) + " waiting for a mutex" : std::string()));
     });
 }
 

@@ -335,6 +335,63 @@ static void test_spectrum() {
     check("spectrum: a 1 kHz sine's peak, full scale (amplitude 1) at 0 dB", got, "ok peak 1000 Hz 0 dB, 32768 points");
 }
 
+static std::vector<double> adc_samples(double second, int bits) {
+    // A sine of 997 Hz at 48 kHz (and a 2nd harmonic `second` of it), as an
+    // ADC of `bits` reads it.
+    std::vector<double> s;
+    const double full = std::ldexp(1.0, bits - 1) - 1;
+    for (int i = 0; i < 9000; ++i) {
+        const double t = i / 48000.0;
+        const double v = 0.999 * std::sin(2 * 3.14159265358979 * 997 * t) + second * std::sin(2 * 3.14159265358979 * 1994 * t);
+        s.push_back(std::round(v * full) / full);
+    }
+    return s;
+}
+
+static std::string tone_figures(const WaveTone& t) {
+    char got[160];
+    std::snprintf(got, sizeof got, "%.0f Hz at %.0f Hz, SNR %.0f, THD %.0f, SINAD %.0f, SFDR %.0f, ENOB %.1f, %llu points", t.hz, t.rate_hz, t.snr, t.thd, t.sinad,
+                  t.sfdr, t.enob, static_cast<unsigned long long>(t.points));
+    return got;
+}
+
+static void test_tone() {
+    WaveTone t;
+    std::string why;
+    // A 12-bit ADC's: SNR near 6.02 N + 1.76 = 74 dB, ENOB near 12.
+    check("tone: a 12-bit ADC's", spectrum_tone(adc_samples(0, 12), 48000, &t, &why) ? tone_figures(t) : why, "997 Hz at 48000 Hz, SNR 74, THD -91, SINAD 74, SFDR 97, ENOB 12.0, 8192 points");
+    // A 2nd harmonic 40 dB down: THD -40, SINAD 40, ENOB 6.4.
+    check("tone: a harmonic", spectrum_tone(adc_samples(0.01, 12), 48000, &t, &why) ? tone_figures(t) : why, "997 Hz at 48000 Hz, SNR 74, THD -40, SINAD 40, SFDR 40, ENOB 6.4, 8192 points");
+    check("tone: too few", spectrum_tone(std::vector<double>(40, 0.0), 48000, &t, &why) ? "ok" : why, "fewer than 64 evenly spaced samples");
+    // As a dump has them (a 4-bit ADC's: its values come again, which is
+    // no change), every 20 us: the same figures as the samples themselves.
+    const std::vector<double> s = adc_samples(0, 4);
+    std::string vcd = "$timescale 1us $end\n$scope module tb $end\n$var real 64 ! adc $end\n$upscope $end\n$enddefinitions $end\n";
+    double last = 1e9;
+    size_t end = 0;  // (the last change's)
+    for (size_t i = 0; i < s.size(); ++i) {
+        if (s[i] == last) continue;
+        end = i;
+        char b[64];
+        std::snprintf(b, sizeof b, "#%zu\nr%.9f !\n", i * 20, s[i]);
+        vcd += b;
+        last = s[i];
+    }
+    Wave w;
+    read(vcd, &w);
+    WaveTone a, b;
+    spectrum_tone(std::span(s).first(end + 1), 50000, &a, &why);
+    const bool ok = wave_tone(w, w.lanes[0], [](const Lane& l, u64 i, const void*, double* out) { return *out = l.real(i), true; }, nullptr, 0, w.end, &b, &why);
+    check("tone: a dump's changes, a value held where it came again", ok ? tone_figures(b) : why, tone_figures(a));
+    // Uneven: no figures.
+    std::string uneven = "$timescale 1us $end\n$scope module tb $end\n$var real 64 ! adc $end\n$upscope $end\n$enddefinitions $end\n";
+    for (int i = 0; i < 100; ++i) uneven += "#" + std::to_string(i * 10 + (i % 3 == 1 ? 4 : 0)) + "\nr" + std::to_string(i % 7) + " !\n";
+    Wave u;
+    read(uneven, &u);
+    check("tone: uneven, none", wave_tone(u, u.lanes[0], [](const Lane& l, u64 i, const void*, double* out) { return *out = l.real(i), true; }, nullptr, 0, u.end, &b, &why) ? "ok" : why,
+          "the samples are not evenly spaced (a gap of 14 beside a period of 6)");
+}
+
 static void test_saleae() {
     const std::string csv = "Time [s],Channel 0,SCL\n-0.000001,1,1\n0.000000,0,1\n0.0000025,1,0\n0.000004,1,1\n";
     check("saleae: told", is_saleae_csv(csv) ? "yes" : "no", "yes");
@@ -407,6 +464,7 @@ int main() {
     test_axi_lite();
     test_guess();
     test_spectrum();
+    test_tone();
     test_saleae();
     test_sigrok();
     if (failed) {

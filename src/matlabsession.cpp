@@ -582,8 +582,55 @@ switch what
     case 'publish'
         p = publish(args{1}, 'format', args{2}, 'outputDir', args{3});
         write_text(answer, jsonencode(struct('path', p)));
+    case 'depends'
+        % (FILE) the files and products it needs, the Dependency Analyzer's
+        [files, prods] = matlab.codetools.requiredFilesAndProducts(args{1});
+        write_text(answer, jsonencode(struct('files', {cellstr(files)}, 'products', {products_of(prods)})));
+    case 'package'
+        % (FOLDER, NAME, VERSION, IDENTIFIER, OUTPUT, a toolbox .prj or '')
+        if ~isempty(args{6})
+            opts = matlab.addons.toolbox.ToolboxOptions(args{6});
+        else
+            opts = matlab.addons.toolbox.ToolboxOptions(args{1}, args{4});
+            opts.ToolboxName = args{2};
+            opts.ToolboxVersion = args{3};
+            files = string(opts.ToolboxFiles);
+            rel = erase(files, string(args{1}) + filesep);
+            keep = ~contains(filesep + rel, filesep + ".") & ~startsWith(rel, ["release" + filesep, "build" + filesep, "resources" + filesep + "project"]) & ~endsWith(rel, [".asv", ".mltbx"]);
+            opts.ToolboxFiles = files(keep);
+            if isempty(opts.ToolboxMatlabPath)
+                opts.ToolboxMatlabPath = string(args{1});
+            end
+        end
+        opts.OutputFile = args{5};
+        code = cellstr(string(opts.ToolboxFiles));
+        code = code(endsWith(code, {'.m', '.mlx'}));
+        prods = [];
+        if ~isempty(code)
+            try
+                [~, prods] = matlab.codetools.requiredFilesAndProducts(code);
+            catch
+            end
+        end
+        if ~isempty(prods) && isprop(opts, 'ProductDependencies')
+            others = string({prods.Name});
+            others = others(others ~= "MATLAB");
+            if ~isempty(others)
+                opts.ProductDependencies = others;
+            end
+        end
+        matlab.addons.toolbox.packageToolbox(opts);
+        write_text(answer, jsonencode(struct('path', char(opts.OutputFile), 'name', char(opts.ToolboxName), 'version', char(opts.ToolboxVersion), ...
+            'files', {cellstr(string(opts.ToolboxFiles))}, 'products', {products_of(prods)})));
     otherwise
         error('blit_session: no such question: %s', what);
+end
+end
+
+function p = products_of(prods)
+p = {};
+for k = 1:numel(prods)
+    p{end + 1} = struct('name', prods(k).Name, 'version', prods(k).Version, 'certain', logical(prods(k).Certain)); %#ok<AGROW>
 end
 end
 

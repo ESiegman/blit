@@ -496,6 +496,46 @@ def test_publish_import_and_viewers(t):
     t.check("the systems in the workspace; each plot", got[-2:], ["pick [] 1 : >G  1x1 tf", "3 plots G: step response* G: Bode* >G: poles and zeros*"])
 
 
+def test_toolbox_and_what_it_needs(t):
+    # "Package the MATLAB toolbox (.mltbx)": the project packaged by MATLAB
+    # (the stand-in zips it), its version from Contents.m, hidden files and
+    # release/ left out; "Show what the MATLAB function needs": the files it
+    # calls and the toolboxes, MATLAB's own answer.
+    setup(t)
+    P = project(t)
+    t.write("p/Contents.m", "% P  The lab's code\n% Version 1.3 (R2026b) 09-Dec-2026\n")
+    t.write("p/filt.m", "function y = filt(x)\n  y = filter(fir1(8, 0.2), 1, x);\nend\n")
+    t.write("p/run_it.m", "y = filt(solve(1));\n")
+    t.write("p/.hidden/x.m", "x = 1;\n")
+    got = session(t, "workdir:%s;frame;matlabwait;command:Package the MATLAB toolbox (.mltbx);matlabanswered;wait:100;settle;frame;docdump:30" % P, P + "/main.m")
+    j = " / ".join(got)
+    t.check("packaged, said", "Packaged p.mltbx" in j, True)
+    t.check("its page: name, version, where", "Toolbox p 1.3.0" in j and "release/p.mltbx" in j, True)
+    import zipfile
+    names = zipfile.ZipFile(t.path("p/release/p.mltbx")).namelist() if os.path.exists(t.path("p/release/p.mltbx")) else []
+    t.check("its files, not the hidden ones", ("fsroot/filt.m" in names, "fsroot/.hidden/x.m" in names), (True, False))
+    got = session(t, "workdir:%s;frame;matlabwait;command:Show what the MATLAB function needs (files and toolboxes);matlabanswered;wait:100;settle;frame;docdump:30" % P, P + "/run_it.m")
+    j = " / ".join(got)
+    t.check("said", "run_it.m needs 2 other files and 1 toolbox" in j or "run_it.m needs 3 other files and 1 toolbox" in j, True)
+    t.check("the page: the toolbox, the project's files", "Signal Processing Toolbox" in j and "filt.m" in j and "solve.m" in j, True)
+
+
+def test_simulink_model(t):
+    # "Show the Simulink model": an .slx (made here as Simulink lays one
+    # out) read without Simulink: its systems drawn, its blocks' parameters.
+    setup(t)
+    P = project(t)
+    import zipfile
+    with zipfile.ZipFile(t.path("p/plant.slx"), "w") as z:
+        z.writestr("simulink/blockdiagram.xml", '<ModelInformation><Model Name="plant"><P Name="Solver">ode45</P></Model></ModelInformation>')
+        z.writestr("simulink/systems/system_root.xml", '<System><Block BlockType="Sin" Name="Sine Wave" SID="1"><P Name="Amplitude">2</P></Block>'
+                   '<Block BlockType="SubSystem" Name="Controller" SID="3"><System Ref="system_3"/></Block><Block BlockType="Scope" Name="Scope" SID="2"/>'
+                   '<Line><P Name="Src">1#out:1</P><Branch><P Name="Dst">3#in:1</P></Branch><Branch><P Name="Dst">2#in:1</P></Branch></Line></System>')
+        z.writestr("simulink/systems/system_3.xml", '<System><Block BlockType="Gain" Name="Kp" SID="5"><P Name="Gain">0.5</P></Block></System>')
+    got = run(t, "workdir:%s;frame;command:Show the Simulink model;settle;frame;docdump:40" % P, P + "/main.m", n=40)
+    t.check("the page: the model, its systems, a block's parameters", "Simulink model plant" in got and "plant/Controller" in got and "Amplitude = 2" in got and "Gain = 0.5" in got, True)
+
+
 def test_run_configuration(t):
     # run.json's "matlab": the statement, run by the MATLAB found, its
     # figures sent after it.
@@ -748,6 +788,20 @@ def test_live_script(t):
     got = run(t, "frame;lua:print(table.concat(blit.lines(0, 1, 8), ' / '));lua:print(blit.info(0).language);text:zz;lua:print(blit.lines(0, 1, 1)[1])", t.path("waves.mlx"), n=3)
     t.check("its code, its text as comments; MATLAB; typing changes nothing", got,
             "%% Waves / % A sine, plotted & saved. / x = linspace(0, 2*pi, 100); / if x(1) < 1 && true /     plot(x, sin(x)); / end / %% Next / disp(\"done\") ;; matlab ;; %% Waves")
+    # Saved as MATLAB's plain-text live script (a .m), to edit as text.
+    got = run(t, "frame;command:Save the live script as plain text (.m)…;key:Return;frame;lua:print(table.concat(blit.lines(0, 1, 14), ' / '))", t.path("waves.mlx"))
+    t.check("as a plain-text live script", got.split(" ;; ")[-1],
+            "%[text] # Waves / %[text] A sine, plotted & saved. / x = linspace(0, 2*pi, 100); / if x(1) < 1 && true /     plot(x, sin(x)); / end / %[text] ## Next / disp(\"done\") /  / "
+            "%[appendix]{\"version\":\"1.0\"} / %--- / %[metadata:view] / %   data: {\"layout\":\"inline\"} / %---")
+    t.check("written as wavesLive.m", os.path.exists(t.path("wavesLive.m")), True)
+    # An App Designer app: its classdef, shown read-only the same way.
+    import zipfile
+    with zipfile.ZipFile(t.path("app1.mlapp"), "w") as z:
+        z.writestr("[Content_Types].xml", "<Types/>")
+        z.writestr("matlab/document.xml", '<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:pPr><w:pStyle w:val="code"/></w:pPr>'
+                   '<w:r><w:t><![CDATA[classdef app1 < matlab.apps.AppBase\n    properties (Access = public)\n        UIFigure  matlab.ui.Figure\n    end\nend]]></w:t></w:r></w:p></w:body></w:document>')
+    got = run(t, "frame;lua:print(table.concat(blit.lines(0, 1, 5), ' / '));lua:print(blit.info(0).language)", t.path("app1.mlapp"), n=2)
+    t.check("an app's code", got, "classdef app1 < matlab.apps.AppBase /     properties (Access = public) /         UIFigure  matlab.ui.Figure /     end / end ;; matlab")
     t.write("broken.mlx", "not a zip\n")
     t.check("one that cannot be read: said in its place", run(t, "frame;lua:print(blit.lines(0, 1, 1)[1])", t.path("broken.mlx")).split(":")[0], "% This live script could not be read")
 

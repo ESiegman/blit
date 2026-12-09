@@ -1,0 +1,169 @@
+#include "misra.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <cstdio>
+#include <map>
+#include <set>
+
+
+namespace blit {
+
+namespace {
+
+std::string qw(std::string_view w) {
+    bool plain = !w.empty();
+    for (const char c : w)
+        plain &= (std::isalnum(static_cast<unsigned char>(c)) || c == '/' || c == '.' || c == '_' || c == '-' || c == ':' || c == '=' || c == '+' || c == ',');
+    if (plain) return std::string(w);
+    std::string out = "'";
+    for (const char c : w) out += c == '\'' ? std::string("'\\''") : std::string(1, c);
+    return out + "'";
+}
+
+// "10.4" before "10.10", "2.1" before "10.1".
+bool rule_less(const std::string& a, const std::string& b) {
+    auto parts = [](const std::string& s) {
+        std::vector<long> v;
+        size_t i = 0;
+        while (i < s.size()) {
+            if (s[i] >= '0' && s[i] <= '9') {
+                long n = 0;
+                while (i < s.size() && s[i] >= '0' && s[i] <= '9') n = n * 10 + (s[i++] - '0');
+                v.push_back(n);
+            } else {
+                ++i;
+            }
+        }
+        return v;
+    };
+    const auto pa = parts(a), pb = parts(b);
+    if (pa.empty() != pb.empty()) return !pa.empty();  // (MISRA's rules before cppcheck's own checks)
+    if (pa != pb) return pa < pb;
+    return a < b;
+}
+
+std::string json_str(const std::string& s) {
+    std::string o = "\"";
+    for (char c : s) {
+        if (c == '"' || c == '\\') o += '\\';
+        o += c;
+    }
+    return o + "\"";
+}
+
+}  // namespace
+
+std::vector<std::string> misra_vendor_dirs(const std::vector<std::string>& entries, bool (*is_dir)(const std::string&, const void*), const void* ctx) {
+    static const std::set<std::string> kVendor = {"Drivers", "Middlewares", "managed_components", "pico-sdk", "CMSIS", "third_party", "ThirdParty", "thirdparty",
+                                                  "vendor", "external", "extern", "esp-idf", ".pio", ".git"};
+    std::vector<std::string> out;
+    for (const std::string& e : entries) {
+        const bool build = e == "build" || e.starts_with("build-") || e.starts_with("build_") || e.starts_with("cmake-build-");
+        if ((build || kVendor.contains(e)) && is_dir(e, ctx)) out.push_back(e);
+    }
+    std::ranges::sort(out);
+    return out;
+}
+
+std::string misra_addon_json(const std::string& rule_texts) {
+    std::string j = "{\"script\": \"misra.py\"";
+    if (!rule_texts.empty()) j += ", \"args\": [" + json_str("--rule-texts=" + rule_texts) + "]";
+    return j + "}\n";
+}
+
+std::string misra_command(const MisraInputs& in) {
+    // (Said, not piped into the findings: tee's status would hide it.)
+    std::string c = "command -v cppcheck >/dev/null 2>&1 || { echo 'cppcheck is not installed' >&2; exit 127; }; cppcheck --addon=" + qw(in.rule_texts.empty() ? std::string("misra") : in.addon_json) +
+                    " --inline-suppr --quiet -j " + std::to_string(std::max(1, in.jobs)) +
+                    " --template='{file}:{line}:{column}: warning: {message} [{id}]'";
+    if (!in.suppressions.empty()) c += " --suppressions-list=" + qw(in.suppressions);
+    for (const std::string& s : in.skip) {
+        c += " -i " + qw(in.root + "/" + s);
+        c += " --suppress=" + qw("*:" + in.root + "/" + s + "/*");
+    }
+    // (A header outside the project, the toolchain's or a vendor's, isn't the project's to fix.)
+    c += " --suppress=missingIncludeSystem";
+    if (!in.db_dir.empty())
+        c += " --project=" + qw(in.db_dir + "/compile_commands.json");
+    else
+        c += " " + qw(in.root);
+    return c + " 2>&1 | tee " + qw(in.out);
+}
+
+MisraTally misra_tally(std::string_view out, const std::string& root) {
+    MisraTally t;
+    std::map<std::string, MisraRule> by;
+    std::set<std::string> files;
+    size_t at = 0;
+    while (at < out.size()) {
+        size_t nl = out.find('\n', at);
+        if (nl == std::string_view::npos) nl = out.size();
+        std::string_view line = out.substr(at, nl - at);
+        at = nl + 1;
+        if (line.find("--rule-texts") != std::string_view::npos) t.no_texts = true;
+        const size_t lb = line.rfind(" ["), w = line.find(": warning: ");
+        if (lb == std::string_view::npos || w == std::string_view::npos || line.back() != ']' || lb < w) continue;
+        std::string id(line.substr(lb + 2, line.size() - lb - 3));
+        if (id == "missingIncludeSystem" || id == "checkersReport") continue;
+        std::string rule = id;
+        if (const size_t m = id.find("misra-c20"); m == 0) {
+            const size_t dash = id.find('-', 6);
+            rule = dash == std::string::npos ? id : id.substr(dash + 1);
+        }
+        std::string where(line.substr(0, w));  // file:line:col
+        if (const size_t c = where.rfind(':'); c != std::string::npos) where.resize(c);
+        if (!root.empty() && where.starts_with(root + "/")) where = where.substr(root.size() + 1);
+        const std::string file = where.substr(0, where.rfind(':'));
+        MisraRule& r = by[rule];
+        if (r.count++ == 0) {
+            r.rule = rule;
+            r.first = where;
+            r.message = std::string(line.substr(w + 11, lb - w - 11));
+        }
+        if (std::ranges::find(r.files, file) == r.files.end()) r.files.push_back(file);
+        files.insert(file);
+        ++t.total;
+    }
+    for (auto& [k, r] : by) t.rules.push_back(std::move(r));
+    std::ranges::sort(t.rules, [](const MisraRule& a, const MisraRule& b) { return rule_less(a.rule, b.rule); });
+    t.files = files.size();
+    return t;
+}
+
+std::string misra_markdown(const MisraTally& t, const MisraInputs& in) {
+    std::string md = "# MISRA C\n\n";
+    char buf[160];
+    if (t.total == 0) {
+        md += "cppcheck's misra addon found nothing";
+    } else {
+        std::snprintf(buf, sizeof buf, "%llu findings of %zu rules in %llu files", static_cast<unsigned long long>(t.total), t.rules.size(),
+                      static_cast<unsigned long long>(t.files));
+        md += buf;
+    }
+    md += in.db_dir.empty() ? std::string(", the project's folder checked (no compile_commands.json found).") : ", from " + in.db_dir + "/compile_commands.json.";
+    if (!in.skip.empty()) {
+        md += " Left out:";
+        for (size_t i = 0; i < in.skip.size(); ++i) md += (i ? ", " : " ") + in.skip[i];
+        md += ".";
+    }
+    md += "\n\n";
+    if (!t.rules.empty()) {
+        md += "| Rule | Findings | First | Files | What it says |\n|---|---:|---|---:|---|\n";
+        for (const MisraRule& r : t.rules) {
+            std::string msg = r.message;
+            for (char& c : msg)
+                if (c == '|') c = '/';
+            md += "| " + r.rule + " | " + std::to_string(r.count) + " | " + r.first + " | " + std::to_string(r.files.size()) + " | " + msg + " |\n";
+        }
+        md += "\n";
+    }
+    if (in.rule_texts.empty() || t.no_texts)
+        md += "Without MISRA's rule texts, cppcheck can only give each rule's number. Put the rule texts (from the MISRA C:2012 or :2023 PDF, as cppcheck's "
+              "misra.py reads them) in misra.txt in the project, or name the file in BLIT_MISRA_RULES.\n\n";
+    md += "Each finding is in the Problems tab. A deviation is kept with the code as `// cppcheck-suppress misra-c2012-R.N` on the line before it, or in "
+          "cppcheck-suppressions.txt in the project.\n";
+    return md;
+}
+
+}  // namespace blit

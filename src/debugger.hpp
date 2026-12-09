@@ -19,6 +19,7 @@
 
 #include "build.hpp"
 #include "common.hpp"
+#include "hungstacks.hpp"
 #include "look.hpp"
 
 namespace blit {
@@ -230,6 +231,7 @@ public:
     // Live watch (livewatch.hpp): expressions read while the board runs, in a tab of their own.
     void debug_live_open();                   // "Show the live watch"
     void debug_live_add(const std::string& typed = {});  // "Watch live..."
+    void debug_live_add_many(const std::vector<std::string>& exprs);  // (each not watched yet, the tab opened)
     void debug_live_fill(i64 at);
     void debug_live_refill();
     void debug_live_resolve();               // (at a stop: the expressions' addresses, sizes and types)
@@ -418,6 +420,10 @@ public:
     void debug_send_exceptions();
     void debug_exception_info(i64 thread);
     void debug_signal_info(i64 thread);  // (gdb's: the signal its stop names none of, from $_siginfo)
+    // Every thread of the program paused, its stack (64 frames), its system
+    // id, and for one waiting in a mutex's lock that mutex and its holder's
+    // LWP where they can be read (hungstacks.hpp); why not, if it cannot.
+    void debug_all_threads(std::function<void(std::vector<HungThread>, const std::string& why)> done);
     void debug_cond_failed();
     bool debug_console_doc(u64 doc) const;
     bool debug_console_key(const SDL_KeyboardEvent& k);

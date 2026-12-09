@@ -71,6 +71,7 @@ const std::vector<Recipe>& recipes() {
         {"ruff", {{"uv", "ruff"}, {"pacman", "ruff"}, {"dnf", "ruff"}, {"apk", "ruff"}, {"brew", "ruff"}}},
         {"esptool", {{"uv", "esptool"}, {"pacman", "esptool"}, {"apt", "esptool"}, {"dnf", "esptool"}, {"apk", "esptool"}, {"brew", "esptool"}, {"port", "esptool"}}},
         {"esptool.py", {{"uv", "esptool"}, {"pacman", "esptool"}, {"apt", "esptool"}, {"dnf", "esptool"}, {"apk", "esptool"}, {"brew", "esptool"}, {"port", "esptool"}}},
+        {"cppcheck", {{"pacman", "cppcheck"}, {"apt", "cppcheck"}, {"dnf", "cppcheck"}, {"zypper", "cppcheck"}, {"apk", "cppcheck"}, {"brew", "cppcheck"}, {"port", "cppcheck"}}},
         {"picotool", {{"apt", "picotool"}, {"zypper", "picotool"}, {"brew", "picotool"}}},
         {"openocd", {{"pacman", "openocd"}, {"apt", "openocd"}, {"dnf", "openocd"}, {"zypper", "openocd"}, {"apk", "openocd"}, {"brew", "open-ocd"}, {"port", "openocd"}}},
         {"probe-rs", {{"pacman", "probe-rs"}, {"brew", "probe-rs-tools"}}},

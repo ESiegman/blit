@@ -232,6 +232,12 @@ bool Elf::parse(std::string* why) {
                     continue;
                 }
                 if (y.bind == 0) y.file = file, y.unnamed_file = file_seen && file.empty();
+                if (y.shndx == 0xfff1 && (y.type == 0 || y.type == 2) && y.bind != 0 && name < names.size()) {  // (SHN_ABS, global)
+                    const std::string_view r = names.substr(name);
+                    y.name = r.substr(0, std::min(r.find('\0'), r.size()));
+                    if (!y.name.empty()) absolutes_.push_back(y);
+                    continue;
+                }
                 if (y.shndx == 0 || y.shndx >= 0xff00 || (y.type != 0 && y.type != 1 && y.type != 2 && y.type != 10) || name >= names.size()) continue;
                 const std::string_view rest = names.substr(name);
                 y.name = rest.substr(0, std::min(rest.find('\0'), rest.size()));

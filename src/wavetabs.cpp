@@ -2197,13 +2197,28 @@ void WaveTabs::Impl::act(WaveView& v, int act) {
             }
             const std::string unit = sp.per_sample ? "cycles a sample" : "Hz";
             std::string tsv = std::string(sp.per_sample ? "cycles/sample" : "Hz") + "\tdB\n";
-            char buf[96];
+            char buf[160];
             for (size_t k = 0; k < sp.hz.size(); ++k) {
                 std::snprintf(buf, sizeof buf, "%.6g\t%.2f\n", sp.hz[k], sp.db[k]);
                 tsv += buf;
             }
             std::snprintf(buf, sizeof buf, "%.6g %s at %.1f dB, %llu points", sp.peak_hz, unit.c_str(), sp.peak_db, static_cast<unsigned long long>(sp.points));
             v.decoded = std::string("Spectrum of ") + wave_var_name(w, sig->var) + ": peak " + buf;
+            // An ADC's figures, where the changes are samples evenly spaced.
+            WaveTone tone;
+            std::string no_tone;
+            if (wave_tone(
+                    w, lane, [](const Lane& l, u64 i, const void* f, double* out) { return wave_number(l, i, *static_cast<const WaveFormat*>(f), out); }, &fmt, t0, t1,
+                    &tone, &no_tone)) {
+                std::snprintf(buf, sizeof buf, "; SNR %.1f dB, THD %.1f dB, SINAD %.1f dB, SFDR %.1f dB, ENOB %.2f bits", tone.snr, tone.thd, tone.sinad, tone.sfdr,
+                              tone.enob);
+                v.decoded += buf;
+                if (sp.per_sample)
+                    std::snprintf(buf, sizeof buf, " (a tone of %.4g cycles a sample, %llu samples)", tone.hz, static_cast<unsigned long long>(tone.points));
+                else
+                    std::snprintf(buf, sizeof buf, " (a tone of %.6g Hz, %llu samples at %.6g Hz)", tone.hz, static_cast<unsigned long long>(tone.points), tone.rate_hz);
+                v.decoded += buf;
+            }
             host.open_rows("Spectrum: " + w.vars[sig->var].name, std::move(tsv));
             host.notify(v.decoded);
             return;

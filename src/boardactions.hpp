@@ -38,6 +38,12 @@ std::vector<BoardValue> parse_option_bytes(std::string_view out);
 // espefuse's `summary`: "Config fuses:" sections, "NAME (BLOCK0)  words = value R/W (0x0)" values.
 std::vector<BoardValue> parse_efuses(std::string_view out);
 
+// What a tool that failed said, in a line: esptool's and espefuse's "A
+// fatal error occurred: ..." or a click "Error: ..." first, else the last
+// line with words in it (rich-click's boxes, their borders and the blank
+// lines they are padded with left out).
+std::string tool_error_line(std::string_view out);
+
 // Whether writing an option byte so cannot be undone, and what it does
 // for good ("" when it can be).
 std::string option_byte_effect(std::string_view chip, std::string_view name, std::string_view value);

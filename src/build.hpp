@@ -35,6 +35,10 @@ struct Board {
     // Renode's platform (else the chip), Renode's script, and the function
     // F5 runs to (else main; app_main on an ESP32).
     std::string debug_gdb, debug_port, debug_machine, debug_script, debug_main;
+    // debug.symbols: another image's ELF whose symbols gdb adds once attached
+    // (a TrustZone project's other half: the non-secure image beside the
+    // secure one, or the other way round), from the project's folder.
+    std::string debug_symbols;
     // The rest of the flash object (flash.cpp): where a raw .bin goes
     // (address), openFPGALoader's board (-b) or cable (-c), OpenOCD's
     // interface and target scripts, J-Link's and pyOCD's device (else the

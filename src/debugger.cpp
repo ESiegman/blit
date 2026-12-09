@@ -3867,6 +3867,7 @@ bool Debugger::debug_board_plan(bool attach, BuildTask* c, std::string* elf, Boa
         streams.qemu_words += " -icount " + sh_word("shift=auto,rr=replay,rrfile=" + r + "/rec.bin,rrsnapshot=init") + " -drive " + sh_word("file=" + r + "/snap.qcow2,if=none,id=rr") + " -net none";
     }
     *plan = board_debug(b, remote ? there : *elf, attach, load, &streams);  // (as its machine has it)
+    if (!remote) board_add_symbols(b, root, plan);
     return true;
 }
 
@@ -9068,6 +9069,17 @@ void Debugger::debug_live_add(const std::string& typed) {
     });
 }
 
+void Debugger::debug_live_add_many(const std::vector<std::string>& exprs) {
+    State& u = *s_;
+    for (const std::string& e : exprs)
+        if (!e.empty() && std::ranges::none_of(u.live, [&](const State::LiveVar& l) { return l.expr == e; })) {
+            u.live.push_back({});
+            u.live.back().expr = e;
+        }
+    debug_live_open();
+    debug_live_resolve();
+}
+
 namespace {
 bool is_identifier(const std::string& e) {
     if (e.empty() || std::isdigit(static_cast<unsigned char>(e[0]))) return false;
@@ -9629,6 +9641,80 @@ std::string Debugger::debug_live_dump() {
     for (char& c : out)
         if (c == '\n') c = '|';
     return out;
+}
+
+void Debugger::debug_all_threads(std::function<void(std::vector<HungThread>, const std::string&)> done) {
+    State& u = *s_;
+    if (!u.dap || u.state != State::kStopped) return done({}, "the program is not paused");
+    struct Job {
+        std::vector<HungThread> threads;
+        size_t waiting = 0;
+        std::function<void(std::vector<HungThread>, const std::string&)> done;
+    };
+    auto job = std::make_shared<Job>();
+    job->done = std::move(done);
+    auto finish = [job] {
+        if (--job->waiting == 0) job->done(std::move(job->threads), {});
+    };
+    u.dap->request("threads", "{}", [this, job, finish](const Dap::Message& r) {
+        State& v = *s_;
+        if (!r.success || !v.dap) return job->done({}, "the debugger did not list its threads");
+        for (json::Value t : r.body()["threads"]) {
+            HungThread h;
+            h.id = t["id"].integer();
+            h.name = std::string(t["name"].str());
+            h.lwp = v.gdb ? 0 : h.id;  // (lldb's ids are the system's)
+            job->threads.push_back(std::move(h));
+        }
+        if (job->threads.empty()) return job->done({}, "the program has no threads");
+        job->waiting = 1;  // (released at the end, so that answers to come are waited for)
+        if (v.gdb) {
+            ++job->waiting;
+            v.dap->request("evaluate", "{\"expression\":\"info threads\",\"context\":\"repl\"}", [job, finish](const Dap::Message& m) {
+                if (m.success) {
+                    const auto ids = gdb_thread_ids(m.body()["result"].str());
+                    for (HungThread& h : job->threads)
+                        if (const auto it = ids.find(h.id); it != ids.end()) h.lwp = it->second;
+                }
+                finish();
+            });
+        }
+        for (size_t i = 0; i < job->threads.size(); ++i) {
+            ++job->waiting;
+            v.dap->request("stackTrace", "{\"threadId\":" + std::to_string(job->threads[i].id) + ",\"startFrame\":0,\"levels\":64}", [this, job, finish, i](const Dap::Message& m) {
+                State& w = *s_;
+                HungThread& h = job->threads[i];
+                if (m.success)
+                    for (json::Value f : m.body()["stackFrames"]) {
+                        const bool own = f["source"]["sourceReference"].integer() == 0;
+                        h.frames.push_back({std::string(f["name"].str()), own ? w.here(f["source"]["path"].str()) : std::string(), static_cast<u32>(f["line"].integer()), f["id"].integer()});
+                    }
+                // (Waiting in a lock: the mutex and its holder asked of the frame that has them.)
+                if (const auto ask = hung_lock_ask(h.frames); ask && w.dap) {
+                    const i64 frame = h.frames[ask->frame].id;
+                    auto eval = [&w, frame](const std::string& e, std::function<void(const Dap::Message&)> then) {
+                        w.dap->request("evaluate", "{\"expression\":" + quoted(e) + ",\"frameId\":" + std::to_string(frame) + ",\"context\":\"watch\"}", std::move(then));
+                    };
+                    job->waiting += 2;
+                    eval(ask->address, [job, finish, i](const Dap::Message& a) {
+                        if (a.success) {
+                            std::string said(a.body()["result"].str());
+                            const size_t x = said.find("0x");
+                            if (x != std::string::npos) said = said.substr(x, said.find_first_of(" >)", x) == std::string::npos ? std::string::npos : said.find_first_of(" >)", x) - x);
+                            job->threads[i].mutex = said;
+                        }
+                        finish();
+                    });
+                    eval(ask->owner, [job, finish, i](const Dap::Message& o) {
+                        if (o.success) job->threads[i].owner_lwp = std::atoll(std::string(o.body()["result"].str()).c_str());
+                        finish();
+                    });
+                }
+                finish();
+            });
+        }
+        finish();
+    });
 }
 
 }  // namespace blit

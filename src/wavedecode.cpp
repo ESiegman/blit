@@ -689,6 +689,34 @@ bool wave_decode_run(const Wave& w, const WaveDecode& d, std::vector<WaveDecoded
 
 // ---------------------------------------------------------------- spectrum
 
+namespace {
+
+// (Radix 2, in place: x.size() a power of two.)
+void fft(std::vector<std::complex<double>>& x) {
+    const u64 n = x.size();
+    for (u64 i = 1, j = 0; i < n; ++i) {
+        u64 bit = n >> 1;
+        for (; j & bit; bit >>= 1) j ^= bit;
+        j ^= bit;
+        if (i < j) std::swap(x[i], x[j]);
+    }
+    for (u64 len = 2; len <= n; len <<= 1) {
+        const double a = -2 * std::numbers::pi / static_cast<double>(len);
+        const std::complex<double> wl(std::cos(a), std::sin(a));
+        for (u64 i = 0; i < n; i += len) {
+            std::complex<double> wk(1, 0);
+            for (u64 j = 0; j < len / 2; ++j) {
+                const std::complex<double> u = x[i + j], v = x[i + j + len / 2] * wk;
+                x[i + j] = u + v;
+                x[i + j + len / 2] = u - v;
+                wk *= wl;
+            }
+        }
+    }
+}
+
+}  // namespace
+
 bool wave_spectrum(const Wave& w, const Lane& lane, bool (*values)(const Lane&, u64, const void*, double*), const void* ctx, u64 t0, u64 t1,
                    WaveSpectrum* out, std::string* why) {
     *out = {};
@@ -721,26 +749,7 @@ bool wave_spectrum(const Wave& w, const Lane& lane, bool (*values)(const Lane&, 
         x[k] = (x[k].real() - mean) * hann;
         wsum += hann;
     }
-    // (Radix 2, in place.)
-    for (u64 i = 1, j = 0; i < n; ++i) {
-        u64 bit = n >> 1;
-        for (; j & bit; bit >>= 1) j ^= bit;
-        j ^= bit;
-        if (i < j) std::swap(x[i], x[j]);
-    }
-    for (u64 len = 2; len <= n; len <<= 1) {
-        const double a = -2 * std::numbers::pi / static_cast<double>(len);
-        const std::complex<double> wl(std::cos(a), std::sin(a));
-        for (u64 i = 0; i < n; i += len) {
-            std::complex<double> wk(1, 0);
-            for (u64 j = 0; j < len / 2; ++j) {
-                const std::complex<double> u = x[i + j], v = x[i + j + len / 2] * wk;
-                x[i + j] = u + v;
-                x[i + j + len / 2] = u - v;
-                wk *= wl;
-            }
-        }
-    }
+    fft(x);
     out->per_sample = w.samples;
     const double seconds = w.samples ? static_cast<double>(span) : static_cast<double>(span) * w.unit_mult * std::pow(10.0, w.unit_exp);
     const double fs = static_cast<double>(n) / seconds;
@@ -755,5 +764,110 @@ bool wave_spectrum(const Wave& w, const Lane& lane, bool (*values)(const Lane&, 
     }
     return true;
 }
+
+bool spectrum_tone(std::span<const double> samples, double rate_hz, WaveTone* out, std::string* why) {
+    *out = {};
+    u64 n = 1;
+    while (n * 2 <= samples.size() && n < 65536) n *= 2;
+    if (n < 64) return *why = "fewer than 64 evenly spaced samples", false;
+    // (The last n: the newest of a capture.)
+    samples = samples.subspan(samples.size() - n);
+    double mean = 0;
+    for (double v : samples) mean += v;
+    mean /= static_cast<double>(n);
+    // A 7-term Blackman-Harris window: its side lobes 180 dB down, so a tone
+    // that is not a whole number of cycles leaks nothing a 20-bit ADC's
+    // noise would not hide; its main lobe 8 bins each side.
+    static constexpr double kBh[] = {0.27105140069342, 0.43329793923448, 0.21812299954311, 0.06592544638803, 0.01081174209837, 0.00077658482522, 0.00001388721735};
+    std::vector<std::complex<double>> x(n);
+    double wsum = 0;
+    for (u64 k = 0; k < n; ++k) {
+        double win = 0;
+        for (size_t j = 0; j < std::size(kBh); ++j) win += (j % 2 ? -1 : 1) * kBh[j] * std::cos(2 * std::numbers::pi * static_cast<double>(j * k) / static_cast<double>(n));
+        x[k] = (samples[k] - mean) * win;
+        wsum += win;
+    }
+    fft(x);
+    // Each bin's power, one-sided.
+    const u64 half = n / 2;
+    std::vector<double> p(half + 1);
+    for (u64 k = 0; k <= half; ++k) p[k] = std::norm(x[k]) * (k == 0 || k == half ? 1 : 2);
+    constexpr u64 kLobe = 8, kDc = 8;  // (bins each side of a tone that are its, under the window; bins next to 0 left out)
+    u64 k0 = kDc + 1;
+    for (u64 k = kDc + 1; k <= half; ++k)
+        if (p[k] > p[k0]) k0 = k;
+    if (k0 + kLobe > half) return *why = "the tone is too near half the sample rate", false;
+    std::vector<u8> taken(half + 1, 0);
+    for (u64 k = 0; k <= kDc; ++k) taken[k] = 1;
+    auto lobe = [&](u64 c, u8 mark) {
+        double sum = 0;
+        for (u64 k = c > kLobe ? c - kLobe : 0; k <= std::min(half, c + kLobe); ++k)
+            if (!taken[k]) sum += p[k], taken[k] = mark;
+        return sum;
+    };
+    const double fund = lobe(k0, 2);
+    double harm = 0;
+    for (u64 h = 2; h <= 6; ++h) {
+        u64 k = (h * k0) % n;
+        if (k > half) k = n - k;
+        if (k <= kDc) continue;
+        harm += lobe(k, 3);
+    }
+    double noise = 0, spur = 0;
+    for (u64 k = 0; k <= half; ++k) {
+        if (taken[k] == 0) noise += p[k];
+        if (taken[k] != 2 && k > kDc) spur = std::max(spur, p[k]);
+    }
+    if (fund <= 0) return *why = "no tone", false;
+    auto db = [](double v) { return 10 * std::log10(std::max(v, 1e-300)); };
+    out->points = n;
+    out->rate_hz = rate_hz;
+    // (Its frequency: the lobe's centre of power, finer than a bin.)
+    double kw = 0, pw = 0;
+    for (u64 k = k0 - kLobe; k <= k0 + kLobe; ++k) kw += static_cast<double>(k) * p[k], pw += p[k];
+    out->hz = kw / pw * rate_hz / static_cast<double>(n);
+    out->db = db(2 * p[k0]) - 20 * std::log10(wsum);  // (a sine of amplitude 1 at 0 dB: the window's gain taken out)
+    out->snr = db(fund) - db(noise);
+    out->thd = db(harm) - db(fund);
+    out->sinad = db(fund) - db(noise + harm);
+    out->sfdr = db(p[k0]) - db(spur);
+    out->enob = (out->sinad - 1.76) / 6.02;
+    return true;
+}
+
+bool wave_tone(const Wave& w, const Lane& lane, bool (*values)(const Lane&, u64, const void*, double*), const void* ctx, u64 t0, u64 t1, WaveTone* out,
+               std::string* why) {
+    *out = {};
+    // The changes in [t0, t1], and the value in force at t0.
+    const u64 from = lane.count_before(t0), to = lane.count_through(t1);
+    if (to < from + 8) return *why = "fewer than 8 changes in the stretch", false;
+    std::vector<u64> times(to - from);
+    times.resize(lane.times(from, times));
+    // The samples' period: the least gap between changes; each gap a whole
+    // number of them (a value that came again is no change in a dump).
+    u64 period = ~0ull;
+    for (size_t i = 1; i < times.size(); ++i)
+        if (times[i] > times[i - 1]) period = std::min(period, times[i] - times[i - 1]);
+    if (period == ~0ull || period == 0) return *why = "the changes are all at one time", false;
+    std::vector<double> samples;
+    double held = 0;
+    for (size_t i = 0; i < times.size(); ++i) {
+        double v = 0;
+        if (!values(lane, from + i, ctx, &v)) return *why = "a value in the stretch is not a number (x, z)", false;
+        if (i > 0) {
+            const u64 gap = times[i] - times[i - 1];
+            const u64 m = (gap + period / 2) / period;
+            if (m == 0 || gap * 10 < m * period * 9 || gap * 10 > m * period * 11)
+                return *why = "the samples are not evenly spaced (a gap of " + std::to_string(gap) + " beside a period of " + std::to_string(period) + ")", false;
+            if (samples.size() + m > (1u << 20)) break;
+            for (u64 r = 1; r < m; ++r) samples.push_back(held);
+        }
+        samples.push_back(v);
+        held = v;
+    }
+    const double unit = w.samples ? 1.0 : w.unit_mult * std::pow(10.0, w.unit_exp);
+    return spectrum_tone(samples, 1.0 / (static_cast<double>(period) * unit), out, why);
+}
+
 
 }  // namespace blit

@@ -45,7 +45,9 @@ std::string hex4(unsigned v) {
 }
 std::string bcd(u16 v) {
     char b[40];
-    std::snprintf(b, sizeof b, "%x.%x%s", v >> 8, (v >> 4) & 0xF, (v & 0xF) ? ("." + std::to_string(v & 0xF)).c_str() : "");
+    // (As USB writes them: 0x0201 is 2.01, 0x0110 is 1.1, 0x0200 is 2.0.)
+    if (v & 0xF) std::snprintf(b, sizeof b, "%x.%x%x", v >> 8, (v >> 4) & 0xF, v & 0xF);
+    else std::snprintf(b, sizeof b, "%x.%x", v >> 8, (v >> 4) & 0xF);
     return b;
 }
 

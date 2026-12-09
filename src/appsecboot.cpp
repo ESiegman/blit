@@ -7,6 +7,7 @@
 #include <cstdio>
 
 #include "app.hpp"
+#include "boardactions.hpp"
 #include "build.hpp"
 #include "espparts.hpp"
 #include "fsio.hpp"
@@ -67,9 +68,8 @@ void App::secboot_check_show() {
                 in->efuses_read = !in->efuses.empty();
                 if (!in->efuses_read) in->efuses_why = "espefuse's summary had no fuses in it";
             } else {
-                std::string why = err.empty() ? out : err;
-                while (!why.empty() && (why.back() == '\n' || why.back() == '\r')) why.pop_back();
-                if (const size_t nl = why.rfind('\n'); nl != std::string::npos) why = why.substr(nl + 1);
+                std::string why = tool_error_line(err);
+                if (why.empty()) why = tool_error_line(out);
                 in->efuses_why = code == 127 ? std::string("espefuse is not installed") : "espefuse could not reach the board" + (why.empty() ? std::string() : " (" + why + ")");
             }
             show();

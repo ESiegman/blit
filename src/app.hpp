@@ -2640,6 +2640,33 @@ private:
     bool scpi_key(const SDL_KeyboardEvent& k);
     void secboot_check_show();  // ESP32 secure boot and flash encryption checked (appsecboot.cpp)
     void secboot_make_key();
+    void misra_check();  // cppcheck's misra addon over the project, the findings by rule after (appmisra.cpp)
+    void ulp_show();   // the ESP-IDF project's ULP programs, their variables and memory (appulp.cpp)
+    void ulp_watch();  // their shared variables in the live watch
+    bool ulp_read(struct UlpReport* r);
+    bool wokwi_ready(std::string* root);  // wokwi.toml and the token there (appwokwi.cpp)
+    void wokwi_run();
+    void wokwi_scenario();
+    void pyasync_show();  // a running Python program's asyncio tasks (apppyasync.cpp)
+    void cython_annotate();  // cython -a on the file in front: its lines that call into Python (appcython.cpp)
+    u64 cython_problems_ = 0;
+    void py_imports_show();  // the project's Python import graph, cycles and import-linter contracts (apppyimports.cpp)
+    u64 py_imports_problems_ = 0;
+    void regex_test();  // a regular expression tried with Python's re on the selection or the file (apppyimports.cpp)
+    std::string regex_last_;
+    void matlab_toolbox_package();  // the project packaged as an .mltbx by MATLAB (appmltbx.cpp)
+    void matlab_depends();          // the files and toolboxes the function in front needs (appmltbx.cpp)
+    void slx_pick(std::function<void(const std::string&)> then);  // the .slx in front, else the project's (appslx.cpp)
+    void slx_show();  // a Simulink model's systems, read without Simulink (appslx.cpp)
+    void slx_run();   // sim() in MATLAB, its logged signals plotted (appslx.cpp)
+    void cxx_fuzz_pick();   // "Fuzz a target…": the build's fuzz targets, the one picked fuzzed (applibfuzz.cpp)
+    void cxx_fuzz_run(const std::string& bin, const std::string& root, int seconds);
+    void cxx_fuzz_debug();  // "Debug a fuzzing crash…": the target run on a crash's input in the debugger
+    std::string fuzz_seconds_ = "600";
+    void debug_threads_show();  // the paused program's threads grouped by stack, its locks and their holders (appdebug.cpp)
+    void lint_waive();  // "Waive the Verilator warning…": in the source or in the waiver file (applintwaive.cpp)
+    void secret_scan_show();  // the changes looked at for keys and tokens: gitleaks, and blit's rules (appsecrets.cpp)
+    u64 secret_problems_ = 0;
     void heap_trace_show();  // ESP-IDF's heap trace dump in the tab in front (appheaptrace.cpp)
     // Filesystem images (appfsimage.cpp): built, flashed, unpacked and listed.
     std::string fs_root();
@@ -2674,6 +2701,8 @@ private:
     // MCUboot (appmcuboot.cpp): an image signed, one shown, the slots read.
     std::string mcuboot_key();
     void mcuboot_sign();
+    void tz_check_show();  // a TrustZone project's secure and non-secure images checked against each other (apptrustzone.cpp)
+    void tz_check_files(const std::string& first, const std::string& second);
     void mcuboot_pick();
     void mcuboot_show_file(const std::string& path);
     void mcuboot_slots();
@@ -2961,6 +2990,7 @@ private:
     void matlab_export_figure();
     void matlab_publish(const std::string& format);
     void matlab_import_mlx();
+    void matlab_mlx_live();  // the .mlx in front as a plain-text live script (appmatlabui.cpp)
     void matlab_viewer(int what);  // 0 an LTI system's responses, 1 a filter's or a signal's
     void matlab_test_diff_show(const std::string& name, const std::string& message);
     bool nb_save(Doc& d, std::string* err);
@@ -3301,6 +3331,7 @@ private:
     std::string debug_periph_dump();
     void debug_live_open();  // "Show the live watch" (livewatch.hpp)
     void debug_live_add();   // "Watch live..."
+    void debug_live_add_many(const std::vector<std::string>& exprs);
     bool debug_live_key(const SDL_KeyboardEvent& k);
     std::string debug_live_dump();
     void debug_probe_here();   // "Probe this": the name at the cursor (or the selection), drawn in the source while the board runs

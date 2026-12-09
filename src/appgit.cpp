@@ -16,6 +16,7 @@
 #include <unistd.h>
 
 #include "app.hpp"
+#include "secretscan.hpp"
 #include "build.hpp"
 #include "fsio.hpp"
 #include "texdata.hpp"
@@ -179,6 +180,15 @@ struct App::GitUi final : GitPanel::Host {
     }
     void notify(const std::string& text, int level) override { app.notify(text, level); }
     bool confirm(const std::string& question, const char* yes) override { return app.confirm(question, yes); }
+    std::string secret_in_commit(const std::string& root, bool staged) override {
+        if (!app.cfg_.secret_scan || root.empty()) return {};
+        std::string diff;
+        if (!fs_run(root, staged ? "git diff --cached -U0 --no-color --no-ext-diff" : "git diff HEAD -U0 --no-color --no-ext-diff", &diff, 10000)) return {};
+        const std::vector<SecretHit> hits = secret_scan_diff(diff);
+        if (hits.empty()) return {};
+        return hits[0].rule + " in " + hits[0].path + ":" + std::to_string(hits[0].line) + " (" + hits[0].shown + ")" +
+               (hits.size() > 1 ? " and " + std::to_string(hits.size() - 1) + " more" : std::string());
+    }
     bool open_path(const std::string& path) override { return app.open_path(path.c_str()); }
     u64 front_doc(bool* read_only) override {
         *read_only = app.pane_->doc->read_only || app.pane_->doc->rebase;  // (a rebase's to-do, typed in, is nobody's project either)

@@ -859,6 +859,29 @@ void App::matlab_import_mlx() {
     notify("Imported as " + to.substr(to.rfind('/') + 1));
 }
 
+// "Save the live script as plain text (.m)…": the .mlx in front written as
+// MATLAB's plain-text live script (mlx_live_m: R2025a's Live Code format),
+// to a name asked for (NAMELive.m first: the same name as the .mlx's would
+// shadow it on MATLAB's path), and opened, to edit as text. MATLAB opens
+// it in the Live Editor.
+void App::matlab_mlx_live() {
+    const Doc& d = *pane_->doc;
+    if (!d.mlx || d.ed.path.empty()) return notify("Save as plain text: a live script (.mlx) here", 1);
+    const std::string from = full_path(d.ed.path);
+    find_choose(kFindInput, "Save the live script as plain text (.m)", from.substr(0, from.size() - 4) + "Live.m", [this, from](const std::string& typed) {
+        if (typed.empty()) return;
+        std::string to = full_path(typed);
+        if (!to.ends_with(".m")) to += ".m";
+        if (fs_kind(to) != 0) return notify(to.substr(to.rfind('/') + 1) + " is there already: not written over", 1);
+        std::string bytes, script, why, err;
+        if (!fs_read(from, &bytes, 256u << 20)) return notify("Not read: " + from, 1);
+        if (!mlx_live_m(std::move(bytes), &script, &why)) return notify("Not saved: " + why, 1);
+        if (!fs_write(to, script, &err)) return notify("Not written: " + err, 1);
+        open_path(to.c_str());
+        notify("Saved as " + to.substr(to.rfind('/') + 1) + ", a plain-text live script (MATLAB R2025a or later opens it in the Live Editor)");
+    });
+}
+
 // ---------------------------------------------------------------- control and DSP viewers
 
 // A variable of the workspace chosen, and drawn by MATLAB into the Plots

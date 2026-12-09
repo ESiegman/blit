@@ -87,6 +87,13 @@ int main() {
     cut[9 + 8 + 9] = 100;
     d.configs = {cut};
     check("a length past the end", problems(usb_desc_check(d)).substr(0, 82), "E: a descriptor at byte 26 has bLength 100, past the configuration's end | E: inte");
+    // (USB 2.01, as an ESP32-S3's USB Serial/JTAG says it is, and release 1.01: two digits after the point.)
+    d.configs = {config()}, d.device = device(), d.device[2] = 0x01, d.device[12] = 0x01, d.device[13] = 0x01;
+    {
+        const UsbDescReport v = usb_desc_check(d);
+        check("2.01", v.summary.substr(0, 8), "USB 2.01");
+        check("release 1.01", v.tree.find("release 1.01,") != std::string::npos ? "yes" : v.tree.substr(0, 200), "yes");
+    }
     if (!failed) std::printf("usbdesc: all passed\n");
     return failed ? 1 : 0;
 }
