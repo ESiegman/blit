@@ -903,3 +903,31 @@ def test_regex_tester(t):
     t.check("the page: lines and groups", "alpha=1" in j and "beta" in j and "22" in j and "key" in j, True)
     got = t.once("workdir:%s;frame;command:Try a regular expression (Python's re)…;text:(a;key:Return;wait:500;settle;frame;statusdump" % t.path("rx"), f)
     t.check("a pattern that will not compile, said", "does not compile: missing )" in " / ".join(got), True)
+
+
+def test_known_vulnerable_packages(t):
+    # pip-audit over the requirements file (a stand-in printing what
+    # pip-audit 2.9 printed for these pins, cut down: tests/vulnscan), each
+    # advisory a Problems row at the line that names its package, and the
+    # page; neither tool installed: said how to get one.
+    t.init(INIT)
+    here = os.path.dirname(os.path.abspath(__file__))
+    fixture = os.path.join(here, "..", "vulnscan")
+    with open(os.path.join(fixture, "requirements.txt")) as f:
+        t.write("va/requirements.txt", f.read())
+    t.write("bin/pip-audit", '#!/bin/sh\necho "$*" >> "%s"\ncase "$*" in *--disable-pip*) cat "%s"; exit 1 ;; esac\nexit 2\n' % (t.path("pa.log"), os.path.join(fixture, "pip-audit.json")), 0o755)
+    t.write("bin/git", "#!/bin/sh\nexit 1\n", 0o755)  # (not a repository: the folder worked in)
+    env = {"PATH": t.path("bin") + ":/usr/bin:/bin"}
+    P = t.path("va")
+    out = t.once("workdir:%s;frame;command:Check the packages for known vulnerabilities;messagewait:advisories;settle;problemsdump;docdump:8" % P, P + "/requirements.txt", env=env)
+    t.check("said", [l for l in out if l.startswith("blit: 4")], ["blit: 4 advisories in 3 packages (pip-audit): see Problems"])
+    rows = [l for l in out if l.startswith("button:")][-1:]
+    t.check("each at its package's line", rows[0].split("| file ")[-1][:120] if rows else out,
+            "requirements.txt | >W 2 jinja2 2.10: PYSEC-2021-66 (CVE-2020-28493), This affects the package jinja2 from 0.0.0 and before 2.11.3"[:120])
+    t.check("the page", [l.lstrip("> |") for l in out if l.lstrip("> |").startswith(("# Known", "Checked by", "4 advisories"))][:3],
+            ["# Known-vulnerable packages", "Checked by pip-audit (requirements.txt).", "4 advisories in 3 packages."])
+    t.check("pip-audit given the pinned file as it is", open(t.path("pa.log")).read().split("\n")[0], "-f json --progress-spinner off --no-deps --disable-pip -r requirements.txt")
+    os.remove(t.path("bin/pip-audit"))
+    out = t.once("workdir:%s;frame;command:Check the packages for known vulnerabilities;messagewait:installed" % P, P + "/requirements.txt", env=env)
+    t.check("neither installed", [l for l in out if l.startswith("blit: Neither")],
+            ["blit: Neither osv-scanner nor pip-audit is installed (brew install osv-scanner, or pip install pip-audit for Python's packages)"])

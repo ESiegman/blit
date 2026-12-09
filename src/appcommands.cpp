@@ -764,6 +764,9 @@ void App::commands_create() {
     own("Show the threads by stack and their locks", {}, [this] { debug_threads_show(); });
     own("Waive the Verilator warning\xE2\x80\xA6", {}, [this] { lint_waive(); });
     own("Git: Scan the changes for secrets", {}, [this] { secret_scan_show(); });
+    own("CI: Check the workflows (actionlint)", {}, [this] { gh_workflow_check(); });
+    own("CI: Run a workflow's job here (act)\xE2\x80\xA6", {}, [this] { gh_workflow_run_job(); });
+    own("Check the packages for known vulnerabilities", {}, [this] { vuln_scan(); });
     own("Plot a system's step, Bode and pole-zero\xE2\x80\xA6", {}, [this] { matlab_viewer(0); });
     own("Plot a filter's response or a signal's spectrum\xE2\x80\xA6", {}, [this] { matlab_viewer(1); });
     own("Open the Tcl console\xE2\x80\xA6", {}, [this] { tcl_open(); });
@@ -975,6 +978,7 @@ void App::commands_create() {
     own("Compare the sizes with an earlier build\xE2\x80\xA6", {}, [this] { size_compare_pick(); });
     own("Run the tests", {}, [this] { test_run({}); });
     own("Run the failed tests again", {}, [this] { test_run_failed(); });
+    own("Run the tests the change touches", {}, [this] { test_run_touched(); });
     own("Run the tests with coverage", {}, [this] { test_run({}, true); });
     own("Show or hide coverage", {}, [this] { test_coverage_toggle(); });
     own("Locate the fault (each test alone, with coverage)", {}, [this] { test_locate_fault(); });

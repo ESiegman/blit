@@ -2667,6 +2667,7 @@ private:
     void lint_waive();  // "Waive the Verilator warning…": in the source or in the waiver file (applintwaive.cpp)
     void secret_scan_show();  // the changes looked at for keys and tokens: gitleaks, and blit's rules (appsecrets.cpp)
     u64 secret_problems_ = 0;
+    u64 vuln_problems_ = 0;  // (appvulns.cpp's rows)
     void heap_trace_show();  // ESP-IDF's heap trace dump in the tab in front (appheaptrace.cpp)
     // Filesystem images (appfsimage.cpp): built, flashed, unpacked and listed.
     std::string fs_root();
@@ -3453,7 +3454,11 @@ private:
     bool tests_stale();  // never looked for, or looked for in another folder than the one worked in
     bool tests_unready();  // being looked for, never looked for, or looked for in another folder: a run waits for them (looked for again)
     void test_sync();
-    void test_run(const std::vector<size_t>& which, bool coverage = false);  // (none: all of them; coverage: and what lines they ran)
+    void test_run(const std::vector<size_t>& which, bool coverage = false);
+    void test_run_touched();  // the tests the change touches (testpick.hpp)
+    void gh_workflow_check();    // actionlint (appghactions.cpp)
+    void gh_workflow_run_job();  // a workflow's job run here by act
+    void vuln_scan();            // known-vulnerable packages (appvulns.cpp)  // (none: all of them; coverage: and what lines they ran)
     void test_run_failed();
     void test_run_here();
     void test_debug(size_t i);

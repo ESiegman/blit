@@ -1,0 +1,39 @@
+#pragma once
+// Known-vulnerable packages: a lockfile's (or requirements file's)
+// packages checked against the vulnerability databases, by osv-scanner
+// (OSV's, any ecosystem it reads: requirements.txt, poetry.lock, uv.lock,
+// package-lock.json, Cargo.lock, go.sum, conanfile, vcpkg's...) or by
+// pip-audit (PyPI's, Python's). Their JSON read into one shape: each
+// package's advisories, the versions that fix them, and the line of the
+// file that names it, for the Problems tab.
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "common.hpp"
+
+namespace blit {
+
+struct VulnHit {
+    std::string source;     // the file that names the package (as the tool gave it)
+    std::string name, version, ecosystem;
+    std::string id;                    // the advisory (GHSA-..., PYSEC-..., RUSTSEC-...)
+    std::vector<std::string> aliases;  // its other names (CVE-...)
+    std::string summary;               // a line of it
+    std::vector<std::string> fixed;    // the versions that fix it ("" none known)
+    std::string severity;              // osv-scanner's group's max severity (a CVSS score), else ""
+};
+// osv-scanner's JSON (`osv-scanner scan source --format json`): each
+// group of advisories that are one (its ids) one hit, under the first id.
+std::vector<VulnHit> vuln_osv(std::string_view json);
+// pip-audit's JSON (`pip-audit -f json`: {"dependencies": [...]}, or the
+// bare list older ones print), for SOURCE (the file it was given).
+std::vector<VulnHit> vuln_pip_audit(std::string_view json, const std::string& source);
+// The line (from 1) of a lockfile or requirements file that names a
+// package (its name as PyPI compares them: case and -_. alike), 0 if none.
+u32 vuln_line(std::string_view text, std::string_view name);
+// A page: the packages and their advisories, the highest severity first,
+// what fixes each, and how to read one (osv.dev's page for it).
+std::string vuln_markdown(const std::vector<VulnHit>& hits, const std::string& tool, const std::vector<std::string>& sources);
+
+}  // namespace blit

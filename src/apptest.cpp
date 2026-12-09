@@ -35,6 +35,7 @@
 #include "fsio.hpp"
 #include "cmakeproj.hpp"
 #include "formal.hpp"
+#include "testpick.hpp"
 #include "look.hpp"
 #include "matlabsession.hpp"
 #include "missing.hpp"
@@ -65,6 +66,26 @@ std::string exactly(std::string_view name) {
 }
 
 bool python_path(std::string_view p) { return p.ends_with(".py"); }
+
+// The tests a file's definitions (find_test_defs's) are, each line with
+// its test's index (-1: none known). A parametrised pytest test is a case
+// for each of its parameters, "test_x[1-2]": each is the def's, one after
+// another. Its id matched whole: a module's test_x is not its TestK::test_x.
+void match_defs(const std::vector<TestCase>& tests, const std::string& full, bool py, const std::vector<std::pair<u32, std::string>>& defs, std::vector<std::pair<u32, int>>* at) {
+    auto unparametrised = [](std::string_view id) { return id.ends_with(']') ? id.substr(0, id.find('[', id.find("::"))) : id; };
+    for (const auto& [line, name] : defs) {
+        const size_t before = at->size();
+        for (size_t i = 0; i < tests.size(); ++i) {
+            const TestCase& t = tests[i];
+            if (py ? t.runner == TestCase::kPytest && unparametrised(t.id) == t.group + "::" + name && full.ends_with("/" + t.group)
+                   : t.runner != TestCase::kPytest && (t.id == name || t.id.ends_with("." + name) || t.id.ends_with("/" + name))) {
+                at->emplace_back(line, static_cast<int>(i));
+                if (!py) break;
+            }
+        }
+        if (at->size() == before) at->emplace_back(line, -1);
+    }
+}
 
 // A path as a command run in a folder on another machine names it: without
 // ssh://host. (One here, as it is.)
@@ -216,6 +237,7 @@ struct App::TestUi {
     // for (empty: all), run once they are.
     std::optional<std::vector<std::string>> pending;
     bool pending_here = false;  // (or the one at the cursor)
+    bool pending_touched = false;  // (or those the change touches)
     bool pending_debug = false;  // (or the one at the cursor, debugged)
     bool pending_coverage = false;  // (and whether with coverage)
     // Coverage: the reports a run with coverage writes (gcov's from a build
@@ -578,6 +600,7 @@ void App::test_sync() {
         if (ids->empty() || !which.empty()) test_run(which, std::exchange(u.pending_coverage, false));
     }
     if (std::exchange(u.pending_here, false)) test_run_here();
+    if (std::exchange(u.pending_touched, false)) test_run_touched();
     if (std::exchange(u.pending_debug, false)) test_debug_here();
 }
 
@@ -914,6 +937,54 @@ void App::test_run(const std::vector<size_t>& which, bool coverage) {
     };
     if (std::ranges::all_of(pick, [&](size_t i) { return u.tests[i].runner == TestCase::kHdl || u.tests[i].runner == TestCase::kFormal; })) return go();
     build_first("the tests", std::move(go));
+}
+
+// The tests the change touches (testpick.hpp): what git says changed (staged,
+// not, and new files), the files that include or import it, and the tests
+// defined in those.
+void App::test_run_touched() {
+    const std::string root = git_root();
+    if (root.empty() || is_remote(root)) return notify("The tests a change touches: a git repository on this machine", 1);
+    if (tests_unready()) {  // (found first; then they run)
+        testui_->pending_touched = true;
+        test_find();
+        return notify("Looking for the tests\xE2\x80\xA6");
+    }
+    host_run({}, {"sh", "-c", "git diff HEAD --name-only --no-renames 2>/dev/null || git diff --name-only; git ls-files -o --exclude-standard | sed 's/^/?/'"}, root, [this, root](int, const std::string& out, const std::string&) {
+        // (A new file counts when it is a source file of the project's, not a
+        // cache a run left: __pycache__, .pytest_cache.)
+        const std::vector<ArchFile> files = arch_files(root);
+        std::vector<std::string> changed;
+        for (size_t at = 0; at < out.size();) {
+            size_t nl = out.find('\n', at);
+            if (nl == std::string::npos) nl = out.size();
+            std::string f = out.substr(at, nl - at);
+            at = nl + 1;
+            const bool fresh = f.starts_with('?');
+            if (fresh) f.erase(0, 1);
+            if (f.empty() || std::ranges::find(changed, f) != changed.end()) continue;
+            if (fresh && std::ranges::none_of(files, [&](const ArchFile& a) { return a.path == f; })) continue;
+            changed.push_back(std::move(f));
+        }
+        if (changed.empty()) return notify("Nothing has changed since the last commit");
+        const std::vector<std::string> touched = files_touched(changed, arch_deps(files));
+        TestUi& u = *testui_;
+        std::vector<size_t> which;
+        for (const ArchFile& f : files) {
+            if (!std::ranges::binary_search(touched, f.path)) continue;
+            const bool py = python_path(f.path);
+            if (!py && !cpp_path(f.path)) continue;
+            std::vector<std::pair<u32, int>> at;
+            match_defs(u.tests, root + "/" + f.path, py, find_test_defs(f.text, py), &at);
+            for (const auto& [line, i] : at)
+                if (i >= 0 && std::ranges::find(which, static_cast<size_t>(i)) == which.end()) which.push_back(static_cast<size_t>(i));
+        }
+        const std::string n = std::to_string(changed.size()) + (changed.size() == 1 ? " file" : " files") + " changed";
+        if (which.empty()) return notify("No test reaches what changed (" + n + ")");
+        std::ranges::sort(which);
+        notify("Running the " + std::to_string(which.size()) + (which.size() == 1 ? " test" : " tests") + " the change touches (" + n + ")");
+        test_run(which);
+    });
 }
 
 void App::test_run_failed() {
@@ -1470,22 +1541,7 @@ const std::vector<std::pair<u32, int>>& App::test_defs(const Doc& d) {
     const std::string full = full_path(path);
     const std::vector<std::pair<u32, std::string>> defs = find_test_defs(text, py);
     if (!defs.empty() && tests_stale()) test_find();  // (a file with tests in it: the project's are looked for)
-    // (A parametrised pytest test is a case for each of its parameters,
-    // "test_x[1-2]": each is the def's, one after another. Its id matched
-    // whole: a module's test_x is not its TestK::test_x.)
-    auto unparametrised = [](std::string_view id) { return id.ends_with(']') ? id.substr(0, id.find('[', id.find("::"))) : id; };
-    for (const auto& [line, name] : defs) {
-        const size_t before = x.at.size();
-        for (size_t i = 0; i < u.tests.size(); ++i) {
-            const TestCase& t = u.tests[i];
-            if (py ? t.runner == TestCase::kPytest && unparametrised(t.id) == t.group + "::" + name && full.ends_with("/" + t.group)
-                   : t.runner != TestCase::kPytest && (t.id == name || t.id.ends_with("." + name) || t.id.ends_with("/" + name))) {
-                x.at.emplace_back(line, static_cast<int>(i));
-                if (!py) break;
-            }
-        }
-        if (x.at.size() == before) x.at.emplace_back(line, -1);
-    }
+    match_defs(u.tests, full, py, defs, &x.at);
     return x.at;
 }
 

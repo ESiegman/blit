@@ -770,3 +770,33 @@ def test_cocotb(t):
     # Debugged: a breakpoint on the line after the count is read, its value there.
     got = run(t, P, py, "testdump;break:14;command:Show Tests;frame;key:d;buildtextwait:waiting for blit;debugwait:stopped;debugdump")
     t.check("debugged: stopped at the breakpoint in the testbench, its locals", re.sub(r"dut=.*seen", "dut=... seen", got), "stopped (breakpoint); stack: counts_up@14; vars: dut=... seen=4")
+
+
+def test_the_tests_a_change_touches(t):
+    # pytest-testmon's idea, by imports: core.py changed reaches api.py,
+    # which test_api.py imports; test_other.py imports neither and is not
+    # run. Nothing changed: said, nothing run. (A C++ source reaching the
+    # tests that include its header: tests/testpick_test.cpp.)
+    t.init(INIT.replace("blit.opt.git.enabled = false\n", ""))
+    if not has_pytest():
+        t.skip("no pytest")
+    t.write("tc/pkg/__init__.py", "")
+    t.write("tc/pkg/core.py", "def two():\n    return 2\n")
+    t.write("tc/pkg/api.py", "from pkg.core import two\n\n\ndef four():\n    return two() * 2\n")
+    t.write("tc/pkg/other.py", "def one():\n    return 1\n")
+    t.write("tc/tests/test_api.py", "from pkg.api import four\n\n\ndef test_four():\n    assert four() == 4\n")
+    t.write("tc/tests/test_other.py", "from pkg.other import one\n\n\ndef test_one():\n    assert one() == 1\n")
+    t.write("tc/conftest.py", "")
+    P = t.path("tc")
+    env = dict(t.env)
+    env.update({"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_SYSTEM": "/dev/null"})
+    for args in (["init", "-q", "-b", "main"], ["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "Start"]):
+        subprocess.run(["git", "-C", P] + args, env=env, check=True, stdout=subprocess.DEVNULL)
+    f = P + "/pkg/core.py"
+    got = out(t, "workdir:%s;frame;testdump;command:Run the tests the change touches;messagewait:Nothing has changed" % P, f)
+    t.check("nothing changed: said", last(got, said), "blit: Nothing has changed since the last commit")
+    t.write("tc/pkg/core.py", "def two():\n    return 1 + 1\n")
+    t.write("tc/pkg/new.py", "X = 1\n")  # (a new source file: changed too, though nothing imports it)
+    got = out(t, "workdir:%s;frame;testdump;command:Run the tests the change touches;wait:300;testdump" % P, f)
+    t.check("core.py changed: test_api.py's test, not test_other.py's", last(got, unsaid), "tests/test_api.py: +test_four | tests/test_other.py: .test_one")
+    t.check("and said so", [l for l in got if "the change touches" in l][-1:], ["blit: Running the 1 test the change touches (2 files changed)"])
