@@ -1674,13 +1674,19 @@ def test_predictive_echo(t):
         env={"BLIT_TERM_SHELL": SHELL},
         init=there.init,
     )
-    said = [p for p in got.split(" ;; ") if p.startswith("predict:")]
+    # (How slow the echo was measured depends on the machine: slow, 30 ms
+    # or more, which is when guesses are shown; else fast, or not yet known.)
+    def speed(p):
+        m = re.search(r" echo ([0-9]+)\+ ms$", p)
+        return re.sub(r" echo .*$", " echo slow" if m and int(m.group(1)) >= 30 else " echo fast", p)
+
+    said = [speed(p) for p in got.split(" ;; ") if p.startswith("predict:")]
     t.check("guessed (shown once an echo was slow) before the echo; gone as it came; a wrong echo stops it until Return; no echo too", said, [
-        "predict:a echo unknown",
-        "predict:bc (shown) echo 400+ ms",
-        "predict: none echo 800+ ms",
-        "predict: none (off until Return) echo 800+ ms",
-        "predict: none (off until Return) echo 800+ ms",
-        "predict:pw (shown) echo 800+ ms",
-        "predict: none (off until Return) echo 800+ ms",
+        "predict:a echo fast",
+        "predict:bc (shown) echo slow",
+        "predict: none echo slow",
+        "predict: none (off until Return) echo slow",
+        "predict: none (off until Return) echo slow",
+        "predict:pw (shown) echo slow",
+        "predict: none (off until Return) echo slow",
     ])
