@@ -69,7 +69,7 @@ auto cov_counts(R* r, S*, int) -> decltype((r->__Vcoverage)) { return r->__Vcove
 template <class R, class S>
 auto cov_counts(R*, S* s, long) -> decltype((s->__Vcoverage)) { return s->__Vcoverage; }
 using CovArray = std::remove_reference_t<decltype(cov_counts((V@TOP@___024root*)nullptr, (V@TOP@__Syms*)nullptr, 0))>;
-constexpr size_t kPoints = std::extent_v<CovArray>;
+constexpr size_t kPoints = std::extent<CovArray>::value;  // (C++14: what Verilator builds with on a Mac)
 struct Port { int at, bytes; };
 const Port kPorts[] = {@PORTS@};
 const uint64_t kConstants[] = {@CONSTANTS@};

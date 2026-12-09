@@ -1668,7 +1668,7 @@ def test_predictive_echo(t):
     got = run(
         there,
         "remotewait;key:ctrl+`;frame;termwait:$;key:space;text:python3 slow.py echo;key:Return;termwait:ready;text:a;termpredict;wait:900;text:bc;termpredict;wait:1500;termpredict;termwait:abc;"
-        "key:Return;termwait:bye;text:python3 slow.py upper;key:Return;termwait:ready;text:x;wait:900;termpredict;text:y;termpredict;"
+        "key:Return;termwait:bye;text:python3 slow.py upper;key:Return;termwait:ready;text:x;termwait:X;termpredict;text:y;termpredict;"
         "key:Return;termwait:bye;text:python3 slow.py none;key:Return;termwait:ready;text:pw;termpredict;wait:3000;termpredict",
         r + "/notes.txt",
         env={"BLIT_TERM_SHELL": SHELL},
