@@ -1919,7 +1919,7 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
                                                              : "byte " + std::to_string(mine->offset));
                             kv("size", bits_of(*mine));
                         } else if (own && (field || var)) {
-                            kv("size", bits_of(*own) + (refers ? " (what it refers to)" : ""));
+                            kv(refers ? "refers to" : "size", bits_of(*own));  // (a reference: what it refers to)
                         }
                         // (A variable or field of a record's type: that record's layout, from the probe.)
                         if (!lay && probe && own && own->bit_from < 0) {
