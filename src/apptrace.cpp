@@ -17,6 +17,7 @@
 #include <thread>
 
 #include "app.hpp"
+#include "uipaint.hpp"
 #include "profile.hpp"
 #include "remote.hpp"
 #include "textbox.hpp"
@@ -172,7 +173,84 @@ void App::trace_layout(FrameDesc& fd) {
         q.border_px = 0;
         q.bg = theme_.bg;
         q.tones = &traceui_->tones[0][0];
+        if (ui_ && ui_->ok() && t.v.ix && t.v.lane_rows) trace_paint(t, fd.popup_count, x + t.pad_x, y + t.pad_y);
     }
+}
+
+// The tracks in pixels, over their cells: each span a rounded box from where
+// it starts to where it ends, its name in it where it fits; columns too busy
+// to tell spans apart as bars as tall as they are busy; a counter as an area
+// with a line along its top; an instant a dot; the cursor a line down them all.
+void App::trace_paint(const TraceTab& t, u32 after, int left, int top) {
+    UiPaint& ui = *ui_;
+    const TraceView& v = t.v;
+    const int cw = font_->cell_w(), ch = font_->cell_h();
+    const int px = std::max(1, static_cast<int>(std::lround(scale_)));
+    const int lx0 = left + static_cast<int>(v.lane_col) * cw, ly0 = top + static_cast<int>(v.lane_row) * ch;
+    const int lw = static_cast<int>(v.lanes) * cw, lh = static_cast<int>(v.lane_rows) * ch;
+    const float* muted = theme_.palette[kInkMuted];
+    const float* accent = theme_.palette[kInkAccent];
+    static const float kInkDark[4] = {0.09f, 0.09f, 0.11f, 1}, kInkLight[4] = {0.97f, 0.97f, 0.98f, 1};
+    const float label_pt = std::clamp(font_->px() / std::max(scale_, 0.5f) * 0.84f, 9.5f, 15.0f);
+    ui.after(after);
+    // (The minimap's row: its cells hidden too, then drawn as the tracks are.)
+    const int my = top + static_cast<int>(v.mini_row) * ch;
+    ui.rect(lx0, my, lw, ch, theme_.bg);
+    ui.rect(lx0, my + ch - 2 * px, lw, px, muted, 0, 0.3f);
+    for (const TraceView::Shape& s : v.shapes)
+        if (s.row == v.mini_row) {
+            const int x0 = lx0 + static_cast<int>(std::lround(s.c0 * static_cast<float>(cw))), x1 = lx0 + static_cast<int>(std::lround(s.c1 * static_cast<float>(cw)));
+            if (s.kind == TraceView::Shape::kWindow) {
+                ui.rect(x0, my, std::max(2 * px, x1 - x0), ch, accent, 3.0f * scale_, 0.16f);
+            } else {
+                const int most = ch - 4 * px, hgt = std::max(px, static_cast<int>(std::lround(std::clamp(s.level, 0.0f, 1.0f) * static_cast<float>(most))));
+                ui.rect(x0, my + ch - 2 * px - hgt, std::max(px, x1 - x0), hgt, accent, 0, 0.55f);
+            }
+        }
+    ui.clip(lx0, ly0, lx0 + lw, ly0 + lh);
+    ui.rect(lx0, ly0, lw, lh, theme_.bg);  // (the cells under it, hidden)
+    if (v.line >= v.top && v.line < v.top + v.lane_rows) ui.rect(lx0, ly0 + static_cast<int>(v.line - v.top) * ch, lw, ch, muted, 0, 0.07f);
+    for (const TraceView::Shape& s : v.shapes) {
+        if (s.row == v.mini_row) continue;
+        const int y = top + static_cast<int>(s.row) * ch;
+        const int x0 = lx0 + static_cast<int>(std::lround(s.c0 * static_cast<float>(cw)));
+        const int x1 = lx0 + static_cast<int>(std::lround(s.c1 * static_cast<float>(cw)));
+        switch (s.kind) {
+            case TraceView::Shape::kSpan: {
+                const int w = std::max(px, x1 - x0 - (x1 - x0 > 3 * px ? px : 0));
+                const float* fill = traceui_->tones[std::min<u8>(s.tone, 7)];
+                ui.rect(x0, y + px, w, ch - px, fill, std::min(2.5f * scale_, w / 2.0f));
+                if (w > cw * 2) {
+                    const float lum = 0.2126f * fill[0] + 0.7152f * fill[1] + 0.0722f * fill[2];
+                    const int pad = 4 * px;
+                    ui.text(x0 + pad, y + px, ch - px, s.name, label_pt, lum > 0.5f ? kInkDark : kInkLight, s.tone == 7, w - 2 * pad);
+                }
+                break;
+            }
+            case TraceView::Shape::kBusy: {
+                const int most = ch - 3 * px, hgt = std::max(px, static_cast<int>(std::lround(std::clamp(s.level, 0.0f, 1.0f) * static_cast<float>(most))));
+                ui.rect(x0, y + ch - px - hgt, std::max(px, x1 - x0), hgt, muted, 0, 0.5f);
+                break;
+            }
+            case TraceView::Shape::kLevel: {
+                const int most = ch - 3 * px, hgt = std::max(px, static_cast<int>(std::lround(std::clamp(s.level, 0.0f, 1.0f) * static_cast<float>(most))));
+                ui.rect(x0, y + ch - px - hgt, std::max(px, x1 - x0), hgt, accent, 0, 0.25f);
+                ui.rect(x0, y + ch - px - hgt, std::max(px, x1 - x0), 2 * px, accent);
+                break;
+            }
+            case TraceView::Shape::kWindow: break;
+            case TraceView::Shape::kInstant: {
+                const int d = std::max(4 * px, ch * 2 / 5);
+                ui.rect(x0 - d / 2, y + (ch - d) / 2, d, d, accent, d / 2.0f);
+                break;
+            }
+        }
+    }
+    if (v.t1 > v.t0) {  // (the cursor)
+        const int cx = lx0 + static_cast<int>(std::lround((v.cursor - v.t0) / (v.t1 - v.t0) * static_cast<double>(lw)));
+        if (cx >= lx0 && cx < lx0 + lw) ui.rect(cx, ly0, px, lh, accent, 0, 0.85f);
+    }
+    ui.unclip();
 }
 
 void App::trace_go_source(TraceTab& t) {

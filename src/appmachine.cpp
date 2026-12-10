@@ -41,6 +41,7 @@
 #include "missing.hpp"
 #include "remote.hpp"
 #include "sample.hpp"
+#include "uipaint.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -136,6 +137,16 @@ struct MachineTab {
         std::string command;
     };
     std::vector<Row> lines;
+    // What is drawn in pixels over its cells (whose text stays, for the
+    // dumps and a copy): a meter (value, 0 to 100), a strip of values over
+    // time, a column for each core; at a line, from a column, so many wide.
+    struct Meter {
+        enum Kind : u8 { kBar, kStrip, kCores } kind = kBar;
+        u32 line = 0, col = 0, cells = 0;
+        float value = 0;
+        std::vector<float> values;
+    };
+    std::vector<Meter> meters;
     u32 count = 0;  // (a count typed before K: 9 is SIGKILL)
     std::atomic<bool> on_show{false};
     std::mutex mu;
@@ -306,6 +317,21 @@ void App::machine_fill(Doc& d) {
     std::vector<u32> off;
     std::vector<u8> style;
     t.lines.clear();
+    t.meters.clear();
+    using Meter = MachineTab::Meter;
+    // (A line of a meter, its percentage, and its strip: each marked where it is.)
+    auto meter_line = [&](const std::string& head, double pct, const std::string& said, const std::deque<float>* hist, const std::string& after) {
+        const u32 line = static_cast<u32>(t.lines.size()), col = width_of(head);
+        t.meters.push_back({Meter::kBar, line, col, 24, static_cast<float>(std::clamp(pct, 0.0, 100.0)), {}});
+        std::string out = head + bar(pct, 24) + " " + said + "   ";
+        if (hist && !hist->empty()) {
+            const std::string st = strip(*hist, 60);
+            // (Nothing after it: drawn as wide as a full one from the first look, filling from the right.)
+            t.meters.push_back({Meter::kStrip, line, width_of(out), after.empty() ? std::max<u32>(width_of(st), 40) : width_of(st), 0, std::vector<float>(hist->begin(), hist->end())});
+            out += st;
+        }
+        return out + after;
+    };
     auto put = [&](const std::string& line, u8 st, MachineTab::Row row = {}) {
         off.push_back(static_cast<u32>(text.size()));
         style.push_back(st);
@@ -324,24 +350,29 @@ void App::machine_fill(Doc& d) {
             (t.why.empty() ? std::string() : "  \xC2\xB7 " + t.why),
         4);
     put("", 0);
-    put("CPU      " + bar(s.cpu, 24) + " " + pct_text(s.cpu) + "   " + strip(t.cpu_hist, 60), 0);
+    put(meter_line("CPU      ", s.cpu, pct_text(s.cpu), &t.cpu_hist, ""), 0);
     std::string cores = "cores    ";
     static const char* const h[] = {"\xE2\x96\x81", "\xE2\x96\x82", "\xE2\x96\x83", "\xE2\x96\x84", "\xE2\x96\x85", "\xE2\x96\x86", "\xE2\x96\x87", "\xE2\x96\x88"};
     for (const double c : s.cores) cores += h[std::clamp(static_cast<int>(c / 100.0 * 7.999), 0, 7)];
+    if (!s.cores.empty()) {
+        Meter m{Meter::kCores, static_cast<u32>(t.lines.size()), 9, static_cast<u32>(s.cores.size()), 0, {}};
+        for (const double c : s.cores) m.values.push_back(static_cast<float>(c));
+        t.meters.push_back(std::move(m));
+    }
     put(cores, 4);
     const double mem = s.mem_total ? 100.0 * static_cast<double>(s.mem_used) / static_cast<double>(s.mem_total) : 0;
-    put("Memory   " + bar(mem, 24) + " " + pct_text(mem) + "   " + strip(t.mem_hist, 60), 0);
+    put(meter_line("Memory   ", mem, pct_text(mem), &t.mem_hist, ""), 0);
     put("         " + bytes_text(s.mem_used) + " of " + bytes_text(s.mem_total) + " used, " + bytes_text(s.mem_cached) + " cached", 4);
     if (s.swap_total) {
         const double sw = 100.0 * static_cast<double>(s.swap_used) / static_cast<double>(s.swap_total);
-        put("Swap     " + bar(sw, 24) + " " + pct_text(sw) + "   " + bytes_text(s.swap_used) + " of " + bytes_text(s.swap_total), 0);
+        put(meter_line("Swap     ", sw, pct_text(sw), nullptr, bytes_text(s.swap_used) + " of " + bytes_text(s.swap_total)), 0);
     }
     if (!t.root.empty()) {
         struct statvfs v{};
         if (::statvfs(t.root.c_str(), &v) == 0 && v.f_blocks) {
             const u64 total = static_cast<u64>(v.f_blocks) * v.f_frsize, free = static_cast<u64>(v.f_bavail) * v.f_frsize;
             const double used = 100.0 * static_cast<double>(total - free) / static_cast<double>(total);
-            put("Disk     " + bar(used, 24) + " " + pct_text(used) + "   " + bytes_text(free) + " free of " + bytes_text(total) + " where the project is", 0);
+            put(meter_line("Disk     ", used, pct_text(used), nullptr, bytes_text(free) + " free of " + bytes_text(total) + " where the project is"), 0);
         }
     }
     // The GPUs, each a line of figures and its busy over time, then the processes on them.
@@ -356,7 +387,7 @@ void App::machine_fill(Doc& d) {
             char b[64];
             std::snprintf(b, sizeof b, "GPU %-4d ", g.gpu);
             const double busy = std::max(0.0, g.busy);
-            put(b + bar(busy, 24) + " " + (g.busy >= 0 ? pct_text(g.busy) : std::string(" N/A")) + "   " + (i < t.gpu_hist.size() ? strip(t.gpu_hist[i], 60) : std::string()), 0);
+            put(meter_line(b, busy, g.busy >= 0 ? pct_text(g.busy) : std::string(" N/A"), i < t.gpu_hist.size() ? &t.gpu_hist[i] : nullptr, ""), 0);
             std::string more = "         ";
             if (g.vram_total > 0) more += bytes_text(static_cast<u64>(g.vram_used * 1048576.0)) + " of " + bytes_text(static_cast<u64>(g.vram_total * 1048576.0)) + " VRAM";
             auto add = [&](double v, const std::string& before, const std::string& after) {
@@ -530,6 +561,77 @@ void App::machine_wait(u64 n) {
         Doc* d = pane_->doc;
         return !d || !d->machine || d->machine->looks >= n || !d->machine->why.empty();
     }, 15'000);
+}
+
+// The Machine tabs on show: each meter a rounded bar on a faint track (amber
+// past 80%, red past 95%), each strip an area with a line along its top, each
+// core a column; drawn over their cells' glyphs, which a patch of the
+// background hides.
+void App::machine_marks(FrameDesc& fd) {
+    if (!ui_ || !ui_->ok()) return;
+    UiPaint& ui = *ui_;
+    const float* bg = theme_.bg;
+    const float* muted = theme_.palette[kInkMuted];
+    const float* accent = theme_.palette[kInkAccent];
+    const float* warn = theme_.palette[kInkDiagnostic + 1];
+    const float* bad = theme_.palette[kInkDiagnostic];
+    for (u32 vi = 0; vi < fd.view_count && vi < kMaxViews; ++vi) {
+        const TextView& v = fd.views[vi];
+        Doc* d = find_doc(v.grid.doc);
+        if (!d || !d->machine || d->machine->meters.empty()) continue;
+        const MachineTab& t = *d->machine;
+        const Font& f = v.font ? *v.font : *font_;
+        const int cw = f.cell_w(), ch = f.cell_h();
+        const int x0 = v.x - static_cast<int>(v.origin[0]) + static_cast<int>(v.grid.lead) * cw - static_cast<int>(v.grid.first_col) * cw;
+        const int y0 = v.y - static_cast<int>(v.origin[1]);
+        const int px = std::max(1, static_cast<int>(std::lround(scale_)));
+        ui.after(fd.popup_count);
+        ui.clip(v.x, v.y, v.x + v.w, v.y + v.h);
+        for (const MachineTab::Meter& m : t.meters) {
+            const i64 row = v.grid.row_of(m.line);
+            if (row < 0 || !m.cells) continue;
+            const int x = x0 + static_cast<int>(m.col) * cw, y = y0 + static_cast<int>(row) * ch, w = static_cast<int>(m.cells) * cw;
+            ui.rect(x, y, w, ch, bg);  // (the glyphs under it, hidden)
+            if (m.kind == MachineTab::Meter::kBar) {
+                const int bh = std::max(4 * px, ch * 2 / 5), by = y + (ch - bh) / 2;
+                const float r = bh / 2.0f;
+                ui.rect(x, by, w, bh, muted, r, 0.18f);
+                const float* hue = m.value > 95 ? bad : m.value > 80 ? warn : accent;
+                const int fw = static_cast<int>(std::lround(m.value / 100.0f * static_cast<float>(w)));
+                if (fw > 0) ui.rect(x, by, std::max(fw, bh), bh, hue, r);
+            } else if (m.kind == MachineTab::Meter::kStrip) {
+                // (the newest at the right; as many columns as there are pixels to give each two)
+                const int base = y + ch - 2 * px, most = ch - 4 * px;
+                ui.rect(x, base, w, px, muted, 0, 0.30f);
+                const size_t n = m.values.size();
+                if (!n) continue;
+                const int cols = std::max(1, std::min<int>(static_cast<int>(n), w / (2 * px)));
+                const float step = static_cast<float>(w) / static_cast<float>(cols);
+                const size_t first = n > static_cast<size_t>(cols) ? n - static_cast<size_t>(cols) : 0;
+                const int lead = cols - static_cast<int>(n - first);  // (a strip not yet full: from the right)
+                int prev_h = -1;
+                for (size_t k = first; k < n; ++k) {
+                    const int c = lead + static_cast<int>(k - first);
+                    const int cx = x + static_cast<int>(std::lround(c * step)), cx1 = x + static_cast<int>(std::lround((c + 1) * step));
+                    const int hgt = std::max(px, static_cast<int>(std::lround(std::clamp(m.values[k], 0.0f, 100.0f) / 100.0f * static_cast<float>(most))));
+                    ui.rect(cx, base - hgt, cx1 - cx, hgt, accent, 0, 0.22f);
+                    ui.rect(cx, base - hgt, cx1 - cx, 2 * px, accent);
+                    if (prev_h >= 0 && prev_h != hgt) ui.rect(cx, base - std::max(prev_h, hgt), 2 * px, std::abs(prev_h - hgt) + 2 * px, accent);
+                    prev_h = hgt;
+                }
+            } else {  // (the cores: a column each, a gap between)
+                const int base = y + ch - px, most = ch - 3 * px;
+                for (size_t k = 0; k < m.values.size(); ++k) {
+                    const int cx = x + static_cast<int>(k) * cw;
+                    ui.rect(cx + px, base - most, cw - 2 * px, most, muted, 1.5f * scale_, 0.14f);
+                    const int hgt = std::max(px, static_cast<int>(std::lround(std::clamp(m.values[k], 0.0f, 100.0f) / 100.0f * static_cast<float>(most))));
+                    const float* hue = m.values[k] > 95 ? bad : m.values[k] > 80 ? warn : accent;
+                    ui.rect(cx + px, base - hgt, cw - 2 * px, hgt, hue, std::min(1.5f * scale_, hgt / 2.0f));
+                }
+            }
+        }
+        ui.unclip();
+    }
 }
 
 }  // namespace blit

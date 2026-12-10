@@ -1464,6 +1464,7 @@ private:
     bool machine_busy() const;
     void machine_done();
     void machine_fill(Doc& d);
+    void machine_marks(FrameDesc& fd);  // (each frame) the Machine tab's meters and strips, painted over their cells
     bool machine_key(const SDL_KeyboardEvent& k);
     void machine_shown();
     std::string machine_dump(const std::string& arg);
@@ -2443,6 +2444,7 @@ private:
     void triton_open(const TritonKernel& k);
     bool trace_loading() const;
     void trace_layout(FrameDesc& fd);
+    void trace_paint(const struct TraceTab& t, u32 after, int left, int top);  // (its tracks in pixels, over their cells)
     void trace_go_source(struct TraceTab& t);
     void trace_range_profile(struct TraceTab& t);
     bool trace_key(const SDL_KeyboardEvent& k);

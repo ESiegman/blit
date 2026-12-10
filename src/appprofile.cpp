@@ -334,6 +334,16 @@ struct ProfView {
     u32 lane_col = 0, heap_col = 0;
     u32 bar_col = 0, bar_w = 0;
     std::vector<std::pair<u32, float>> list_bars;  // (row, share)
+    // Words drawn in the interface's face over the cells, not in them
+    // (the heading, the lanes' names, the crumbs, the list's heading):
+    // tone 0 text, 1 muted, 2 accent.
+    struct Word {
+        u32 row, col;
+        std::string text;
+        u8 tone;
+        bool bold, right;  // (right: its end where the cells' text would end)
+    };
+    std::vector<Word> words;
 };
 
 struct App::ProfUi {
@@ -1710,6 +1720,24 @@ void paint_profile(UiPaint& ui, const ProfView& v, const ProfPaint& k, int cw, i
         static const float kHeap[4] = {0.62f, 0.48f, 0.86f, 1};
         lane(v.heap_row - 1, v.heap_col, v.heap_levels, kHeap, true);
     }
+    // The words in the interface's face: one that follows another on its
+    // row straight after it (the face is narrower than the cells).
+    {
+        const u32* last_row = nullptr;
+        u32 last_end = 0;
+        int last_px = 0;
+        for (const ProfView::Word& w : v.words) {
+            const float* ink = w.tone == 1 ? k.muted : w.tone == 2 ? k.accent : k.fg;
+            const int y = top + static_cast<int>(w.row) * ch;
+            const u32 end = w.col + width_of(w.text);
+            int x = left + static_cast<int>(w.col) * cw;
+            if (w.right) x = left + static_cast<int>(end) * cw - ui.text_w(w.text, label_pt, w.bold);
+            else if (last_row && *last_row == w.row && last_end == w.col) x = last_px;
+            const int most = std::max(0, clip_x1 - x);
+            last_px = x + ui.text(x, y, ch, w.text, label_pt, ink, w.bold, most);
+            last_row = &w.row, last_end = end;
+        }
+    }
     // The list's bars: each function's own time, on a faint track.
     if (v.bar_w)
         for (const auto& [row, share] : v.list_bars) {
@@ -1763,14 +1791,22 @@ void App::prof_layout(FrameDesc& fd) {
             v.lane_levels.clear();
             v.heap_levels.clear();
             v.list_bars.clear();
+            v.words.clear();
             v.bar_w = 0;
             TextBox& box = v.box;
+            // (Painted, words that are not code nor numbers in a column are
+            // drawn in the interface's face: prof_paint.)
+            auto say = [&](u32 r, u32 col, std::string_view t, u32 ink, u32 style = 0, bool right = false) -> u32 {
+                if (!paint || r >= box.rows || col >= box.cols) return box.put(font, r, col, t, ink, style);
+                v.words.push_back({r, col, std::string(t), static_cast<u8>(ink == kInkMuted ? 1 : ink == kInkAccent ? 2 : 0), style == Font::kBold, right});
+                return std::min<u32>(box.cols, col + width_of(t));
+            };
 
             // The heading: what ran, where, and how much was seen.
-            u32 c = box.put(font, 0, 1, short_path(p.program), 0, Font::kBold);
-            if (!p.args.empty()) c = box.put(font, 0, c + 1, clip(p.args, cols > c + 30 ? cols - c - 30 : 1), kInkMuted);
+            u32 c = say(0, 1, short_path(p.program), 0, Font::kBold);
+            if (!p.args.empty()) c = say(0, c + 1, clip(p.args, cols > c + 30 ? cols - c - 30 : 1), kInkMuted);
             const std::string where = p.backend + (p.host.empty() ? "" : " on " + p.host) + " \xC2\xB7 " + p.when;
-            if (c + width_of(where) + 3 < cols) box.put(font, 0, cols - width_of(where) - 1, where, kInkMuted);
+            if (c + width_of(where) + 3 < cols) say(0, cols - width_of(where) - 1, where, kInkMuted, 0, true);
             char sum[160];
             if (p.kind == "memory")  // (bytes first touched, from the faults that touched them)
                 std::snprintf(sum, sizeof sum, "%.1f MB new \xC2\xB7 %s faults \xC2\xB7 %u thread%s", static_cast<double>(p.weight) / 1048576.0, with_commas(p.samples).c_str(), p.threads, p.threads == 1 ? "" : "s");
@@ -1797,17 +1833,17 @@ void App::prof_layout(FrameDesc& fd) {
             else
                 std::snprintf(sum, sizeof sum, "%s samples \xC2\xB7 %.2f s \xC2\xB7 %u thread%s", with_commas(p.samples).c_str(), p.seconds, p.threads, p.threads == 1 ? "" : "s");
             v.sum = sum;
-            c = box.put(font, 1, 1, sum, kInkMuted);
-            if (v.thread >= 0) c = box.put(font, 1, c, " \xC2\xB7 " + v.root_name() + " " + percent(v.whole, p.weight), 0);
-            if (v.bottom_up) c = box.put(font, 1, c, " \xC2\xB7 bottom-up", 0);
+            c = say(1, 1, sum, kInkMuted);
+            if (v.thread >= 0) c = say(1, c, " \xC2\xB7 " + v.root_name() + " " + percent(v.whole, p.weight), 0);
+            if (v.bottom_up) c = say(1, c, " \xC2\xB7 bottom-up", 0);
             if (v.t0 >= 0) {
                 char stretch[96];
                 std::snprintf(stretch, sizeof stretch, " \xC2\xB7 %.2f\xE2\x80\x93%.2f s of %.2f", v.t0, v.t1, v.full->seconds);
-                c = box.put(font, 1, c, stretch, 0);
+                c = say(1, c, stretch, 0);
             }
             if (v.base) {
-                c = box.put(font, 1, c, " \xC2\xB7 compared with " + v.base->when + (v.base->program != p.program ? " (" + short_path(v.base->program) + ")" : std::string()), 0);
-                if (v.diff && v.diff->comparable) c = box.put(font, 1, c, ": " + diff_headline(*v.diff), 0, Font::kBold);
+                c = say(1, c, " \xC2\xB7 compared with " + v.base->when + (v.base->program != p.program ? " (" + short_path(v.base->program) + ")" : std::string()), 0);
+                if (v.diff && v.diff->comparable) c = say(1, c, ": " + diff_headline(*v.diff), 0, Font::kBold);
             }
             // The note after it, or on a row of its own when it would be cut
             // short there (a program not installed, said in full).
@@ -1827,7 +1863,7 @@ void App::prof_layout(FrameDesc& fd) {
                     v.tl_span = span;
                     v.lane_ids.clear();
                     for (size_t k = 0; k < whole.by_thread.size() && k < 6; ++k) v.lane_ids.push_back(whole.by_thread[k].id);
-                    v.tl_row = above;
+                    v.tl_row = above - 1;  // (the crumbs go under the lanes, over the graph they are of)
                     v.tl_rows = static_cast<u32>(v.lane_ids.size());
                     const u32 label = std::min<u32>(16, cols / 5);
                     v.tl_col = label + 2;
@@ -1844,7 +1880,7 @@ void App::prof_layout(FrameDesc& fd) {
                     for (u32 l = 0; l < v.tl_rows; ++l) {
                         const u32 r = v.tl_row + l;
                         const ProfileThread& t = whole.by_thread[l];
-                        box.put(font, r, 1, clip(t.name, label), kInkMuted);
+                        say(r, 1, clip(t.name, label), kInkMuted);
                         const u64 most = *std::ranges::max_element(lanes[l]);
                         if (paint) v.lane_levels.emplace_back(v.tl_cols, -1.0f);
                         for (u32 b = 0; b < v.tl_cols; ++b) {
@@ -1869,11 +1905,11 @@ void App::prof_layout(FrameDesc& fd) {
                 for (const Profile::HeapPoint& pt : whole.heap) hspan = std::max(hspan, pt.t), peak = std::max(peak, pt.bytes);
                 if (hspan > 0 && peak) {
                     const u32 label = std::min<u32>(16, cols / 5), col0 = label + 2, n = cols > col0 + 2 ? cols - col0 - 1 : 1;
-                    const u32 r = above + v.tl_rows;
+                    const u32 r = above - 1 + v.tl_rows;
                     v.heap_row = r + 1;
                     char text[48];
                     std::snprintf(text, sizeof text, "heap %.1f MB", static_cast<double>(peak) / 1048576.0);
-                    box.put(font, r, 1, clip(text, label), kInkMuted);
+                    say(r, 1, clip(text, label), kInkMuted);
                     std::vector<u64> most(n, 0);
                     for (size_t k = 0; k < whole.heap.size(); ++k) {  // (held from each point to the next)
                         const double a = whole.heap[k].t, b = k + 1 < whole.heap.size() ? whole.heap[k + 1].t : a;
@@ -1896,14 +1932,15 @@ void App::prof_layout(FrameDesc& fd) {
 
             // Where in the graph the view is: the frames above the one zoomed into.
             const u32 lanes_rows = v.tl_rows + (v.heap_row ? 1 : 0);
-            const u32 top_rows = above + (lanes_rows ? lanes_rows + 1 : 0);
+            const u32 crumb_row = above - 1 + lanes_rows;  // (right over the flame graph)
+            const u32 top_rows = crumb_row + 1;
             {
                 std::vector<u32> path;
                 for (u32 n = v.zoom; n != v.root; n = p.nodes[n].parent) path.push_back(n);
                 std::string crumbs = v.root_name();
                 for (size_t k = path.size(); k-- > 0;) crumbs += " \xE2\x80\xBA " + std::string(short_name(p.funcs[p.nodes[path[k]].func].name));
-                c = box.put(font, above - 1, 1, clip(crumbs, cols / 2), v.zoom != v.root ? 0 : kInkMuted);
-                if (v.zoom != v.root) box.put(font, above - 1, c + 2, "Esc: zoom out", kInkMuted);
+                c = say(crumb_row, 1, clip(crumbs, cols / 2), v.zoom != v.root ? 0 : kInkMuted);
+                if (v.zoom != v.root) say(crumb_row, c + 2, "Esc: zoom out", kInkMuted);
             }
 
             // The flame graph: the root at the bottom, each function above
@@ -1959,7 +1996,7 @@ void App::prof_layout(FrameDesc& fd) {
                                   : v.shift      ? std::to_string(v.shift) + " level" + (v.shift == 1 ? "" : "s") + " below"
                                                  : std::to_string(over) + " level" + (over == 1 ? "" : "s") + " above";
                 out += " out of view (the wheel scrolls)";
-                if (width_of(out) + 2 < cols / 2) box.put(font, above - 1, cols - width_of(out) - 1, out, kInkMuted);
+                if (width_of(out) + 2 < cols / 2) say(crumb_row, cols - width_of(out) - 1, out, kInkMuted, 0, true);
             }
             const u32 bottom = v.flame_row + v.flame_rows - 1;  // the row of depth 0 (scrolled: shift levels pushed off the top)
             const u32 zoom_depth = v.depth[v.zoom];
@@ -2032,12 +2069,12 @@ void App::prof_layout(FrameDesc& fd) {
                 auto said = [&](double f) { return df.by_share ? share_text(f) : amount_text(f * aw, df.unit); };
                 auto moved_by = [&](double d) { return df.by_share ? change_text(d) : amount_text(d * aw, df.unit, true); };
                 if (head < rows) {
-                    box.put(font, head, 1, "Before", kInkMuted);
-                    box.put(font, head, colw + 2, "After", kInkMuted);
-                    box.put(font, head, 2 * colw + 3, "Change", kInkMuted);
-                    const u32 fc = box.put(font, head, 3 * colw + 5, "Function", kInkMuted);
+                    say(head, 1, "Before", kInkMuted);
+                    say(head, colw + 2, "After", kInkMuted);
+                    say(head, 2 * colw + 3, "Change", kInkMuted);
+                    const u32 fc = say(head, 3 * colw + 5, "Function", kInkMuted);
                     const std::string how = df.by_share ? "each one's share of its whole" + std::string(df.comparable ? " (s: by time)" : "") : "by time (s: by share)";
-                    if (fc + width_of(how) + 4 < cols) box.put(font, head, cols - width_of(how) - 1, how, kInkMuted);
+                    if (fc + width_of(how) + 4 < cols) say(head, cols - width_of(how) - 1, how, kInkMuted, 0, true);
                 }
                 v.dsel = nd ? std::min(v.dsel, nd - 1) : 0;
                 if (v.dsel < v.dtop) v.dtop = v.dsel;
@@ -2083,10 +2120,10 @@ void App::prof_layout(FrameDesc& fd) {
             const u32 fn_col = name_col + (bar_w ? bar_w + 2 : 0);
             v.bar_col = name_col, v.bar_w = bar_w;
             if (!v.relations && !v.diff && head < rows) {
-                box.put(font, head, 2, "Self", kInkMuted);
-                box.put(font, head, 9, "Total", kInkMuted);
-                box.put(font, head, fn_col, "Function", kInkMuted);
-                if (src_col < cols) box.put(font, head, src_col, "Source", kInkMuted);
+                say(head, 2, "Self", kInkMuted, 0, true);
+                say(head, 9, "Total", kInkMuted, 0, true);
+                say(head, fn_col, "Function", kInkMuted);
+                if (src_col < cols) say(head, src_col, "Source", kInkMuted);
             }
             const u64 heaviest = n ? std::max<u64>(1, v.self(v.order[0])) : 1;
             for (u32 k = 0; !v.relations && !v.diff && k < v.list_rows && v.top + k < n; ++k) {

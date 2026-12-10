@@ -399,6 +399,7 @@ std::string TraceView::status() const {
 void TraceView::render(TraceGrid& g, u32 cols, u32 rows) {
     g.cols = cols, g.rows = rows;
     g.cells.assign(static_cast<size_t>(cols) * rows, TraceGridCell{});
+    shapes.clear();
     if (!ix || cols < 20 || rows < 8) return;
     const auto& tracks = ix->tracks();
     const auto& spans = ix->spans();
@@ -439,8 +440,10 @@ void TraceView::render(TraceGrid& g, u32 cols, u32 rows) {
                 ix->window(t, r, 0, static_cast<u64>(len), lanes, &cells);
                 for (u32 k = 0; k < lanes; ++k) busy[k] = std::max<double>(busy[k], cells[k].busy);
             }
+        shapes.push_back({Shape::kWindow, mini_row, static_cast<float>(std::max(0.0, t0) / len * lanes), static_cast<float>(std::min(len, t1) / len * lanes), 0, 0, {}});
         for (u32 k = 0; k < lanes; ++k) {
             TraceGridCell& cell = g.at(mini_row, lane_col + k);
+            if (busy[k] > 0) shapes.push_back({Shape::kBusy, mini_row, static_cast<float>(k), static_cast<float>(k + 1), static_cast<float>(busy[k]), 0, {}});
             if (busy[k] > 0) cell.ch = kLower[std::clamp(static_cast<int>(std::ceil(busy[k] * 8)) - 1, 0, 7)], cell.ink = 1;
             const double a = len * k / lanes, b = len * (k + 1) / lanes;
             if (b > t0 && a < t1) cell.tone = 8;
@@ -521,7 +524,10 @@ void TraceView::render(TraceGrid& g, u32 cols, u32 rows) {
                         break;
                     }
             for (u32 k = 0; k < lanes; ++k)
-                if (busy[k] > 0) g.at(row, lane_col + k).ch = kLower[std::clamp(static_cast<int>(std::ceil(busy[k] * 8)) - 1, 0, 7)], g.at(row, lane_col + k).ink = 1;
+                if (busy[k] > 0) {
+                    g.at(row, lane_col + k).ch = kLower[std::clamp(static_cast<int>(std::ceil(busy[k] * 8)) - 1, 0, 7)], g.at(row, lane_col + k).ink = 1;
+                    shapes.push_back({Shape::kBusy, row, static_cast<float>(k), static_cast<float>(k + 1), static_cast<float>(busy[k]), 0, {}});
+                }
         } else if (tr.kind == TraceKind::kCounter) {  // a strip: each column's mean, from the window's least to its most
             double lo = 0, hi = 0;
             ix->counter_window(l.track, w0, std::max<u64>(w1, w0 + 1), lanes > lead_cols ? lanes - lead_cols : 1, &mean, &lo, &hi);
@@ -530,6 +536,8 @@ void TraceView::render(TraceGrid& g, u32 cols, u32 rows) {
                 const int level = hi > lo ? static_cast<int>(std::lround((mean[k] - lo) / (hi - lo) * 7)) : 3;
                 TraceGridCell& cell = g.at(row, lane_col + lead_cols + k);
                 cell.ch = kLower[std::clamp(level, 0, 7)], cell.ink = 2;
+                const float at = static_cast<float>(lead_cols + k);
+                shapes.push_back({Shape::kLevel, row, at, at + 1, hi > lo ? static_cast<float>((mean[k] - lo) / (hi - lo)) : 0.5f, 0, {}});
             }
         } else {
             window_of(l.track, l.row);
@@ -556,10 +564,27 @@ void TraceView::render(TraceGrid& g, u32 cols, u32 rows) {
                     prev_span = tc.span, prev_tone = tone;
                 } else if (tc.busy > 0) {
                     cell.ch = kLower[std::clamp(static_cast<int>(std::ceil(tc.busy * 8)) - 1, 0, 7)], cell.ink = 1;
+                    shapes.push_back({Shape::kBusy, row, static_cast<float>(k), static_cast<float>(k + 1), static_cast<float>(tc.busy), 0, {}});
                     prev_span = -1, prev_tone = 0;
                 } else {
                     prev_span = -1, prev_tone = 0;
                 }
+            }
+            // As shapes: each run of cells of one span, from where it starts to where it ends (within the run).
+            for (u32 k = 0; k < lanes;) {
+                const i64 sp = cells[k].span;
+                u32 e = k + 1;
+                while (e < lanes && cells[e].span == sp) ++e;
+                if (sp >= 0) {
+                    const TraceSpan& s = spans[static_cast<size_t>(sp)];
+                    const float a = static_cast<float>(std::max<double>(k, (static_cast<double>(s.t0) - t0) / cw));
+                    const float b = static_cast<float>(std::min<double>(e, (static_cast<double>(s.t1) - t0) / cw));
+                    u8 tone = static_cast<u8>(1 + hash_of(ix->name_of(s.name)) % 6);
+                    if (!shapes.empty() && shapes.back().kind == Shape::kSpan && shapes.back().row == row && shapes.back().tone == tone && shapes.back().c1 >= a - 0.5f) tone = static_cast<u8>(1 + tone % 6);
+                    if (sp == f) tone = 7;
+                    shapes.push_back({Shape::kSpan, row, a, std::max(b, a + 0.12f), 0, tone, trace_short_name(ix->name_of(s.name))});
+                }
+                k = e;
             }
             // Names where they fit: a run of four cells or more of one span.
             for (u32 k = 0; k < lanes;) {
@@ -587,7 +612,11 @@ void TraceView::render(TraceGrid& g, u32 cols, u32 rows) {
             // Instants, on the track's first row.
             if (l.row == 0)
                 for (const auto& [t, n] : ix->instants(l.track))
-                    if (const i64 k = col_of(static_cast<double>(t)); k >= 0 && k < static_cast<i64>(lanes)) g.at(row, lane_col + static_cast<u32>(k)).ch = "\xE2\x97\x86", g.at(row, lane_col + static_cast<u32>(k)).ink = 2;
+                    if (const i64 k = col_of(static_cast<double>(t)); k >= 0 && k < static_cast<i64>(lanes)) {
+                        g.at(row, lane_col + static_cast<u32>(k)).ch = "\xE2\x97\x86", g.at(row, lane_col + static_cast<u32>(k)).ink = 2;
+                        const float at = static_cast<float>((static_cast<double>(t) - t0) / cw);
+                        shapes.push_back({Shape::kInstant, row, at, at, 0, 0, {}});
+                    }
         }
         // The cursor's column on the line chosen.
         if (chosen)
