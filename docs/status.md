@@ -1,5 +1,7 @@
 # Limits, and what was tried for real
 
+What blit doesn't do yet, and which features have been run against the real tool or board rather than only the test suite's stand-ins.
+
 ## Limits
 
 - Monospace fonts only.
@@ -10,7 +12,7 @@
   32 MB (`syntax.max_file_mb`) stay plain, and say so as they open:
   "Highlight this large file anyway" (`\uh`) colours one regardless. A
   large file opened far from its start is plain until its first
-  parse finishes (about 13 MB of C++ a second).
+  parse finishes.
 - Ligatures form between ASCII characters only, and are not split apart
   where the cursor sits.
 - Characters missing from the font fall back to a few system fonts. Emoji
@@ -42,7 +44,7 @@
   tab stops). Inlay hints are not drawn on the cursor's line,
   and a click on a line with hints lands as if they were not there. A
   rename or fix that creates, renames or deletes a file does its edits and
-  says what it left undone. Not available on Windows yet. Tried most with
+  says what it left undone. Tried most with
   clangd, basedpyright, Ruff and the test server; less with
   lua-language-server, taplo, bash-language-server,
   vscode-json-language-server and verible.
@@ -64,12 +66,8 @@
   not turned (a turned page's links may be off). Find ignores case for A to Z only;
   choosing text does not scroll the view past its edge; the outline box
   is for the mouse and the wheel.
-- Waves: a VCD dump is read whole, in one pass (about 600 MB a second on
-  an M5 Pro; one of 1 GB or more in parts at once, 2.3 times as fast on 4
-  cores; a `#` line inside a `$comment` can be taken for a cut, and a time
-  that goes back at a cut is taken as it is, not said), and an FST file whole through libfst (about 40 million
-  changes a second: Verilator's 180 MB of a million cycles in 3.3
-  seconds), every variable's changes kept in memory (one or two
+- Waves: a VCD dump is read whole, in one pass (one of 1 GB or more in parts at once; a `#` line inside a `$comment` can be taken for a cut, and a time
+  that goes back at a cut is taken as it is, not said), and an FST file whole through libfst, every variable's changes kept in memory (one or two
   bytes a change of a one-bit signal, five or six of a 32-bit bus), up to
   `blit.opt.timeline.max_mb` (2048 MB): past that, reading stops, keeps
   what it read, and says how far into the run it got. An FST file is
@@ -108,7 +106,7 @@
   password, a passphrase): set up a credential helper or an ssh agent, as
   for any program that runs git for you. The changed-line marks compare
   with the last commit, not with what is staged (a staged change keeps its
-  mark, a thinner one; its offer is to unstage it). Not on Windows yet.
+  mark, a thinner one; its offer is to unstage it).
 - Regular expressions: Vim's, without `\z(` and the `\%` items about the
   cursor, the Visual area, marks and display columns (see [Modal
   editing](editing.md#modal-editing)); a pattern that would take more steps than its
@@ -127,7 +125,7 @@
   folder opened to work in (its session), not for files opened on their
   own.
 - Linux: the Vulkan renderer and the keys above; no momentum after a
-  flick (as below). Windows has no renderer.
+  flick (as below).
 - Scripts: mappings are for every buffer (none of one buffer's own), and
   their right-hand side is keys or a function (no `<expr>` mappings).
   Marks stay on their line and column when the text around them changes:
@@ -135,7 +133,7 @@
   boxes show text and never take the keyboard. There is no API for the
   language server or git yet (a script can run git with `blit.system`);
   the side panel has one (`blit.panel`, see [Panels, buttons and the
-  menu](plugins.md#panels-buttons-and-the-menu)). `blit.system` is not on Windows yet.
+  menu](plugins.md#panels-buttons-and-the-menu)).
 - Momentum after a touchpad flick comes from the system and is macOS only;
   elsewhere a touchpad stops when the fingers do, unless the system adds a
   glide of its own.
@@ -174,8 +172,32 @@ may differ from it in a way the stand-in does not show.
 | FPGA flash progress | Digilent Basys 3, openFPGALoader | Dec 2026 | A flash's progress and time |
 | ESP-IDF flash progress | ESP32-S3, ESP-IDF 6.1 (`idf.py flash`) | Dec 2026 | Progress, and esptool's fast reflash of only the changed sectors |
 | QEMU boards, gdb, Icarus, Verilator, Yosys | The real programs, in CI on Linux and macOS | Each change | The suites that drive them (they skip where a program is missing) |
+| Release signatures | SLH-DSA signatures made by OpenSSL 3.5 | Dec 2026 | Good signatures taken; changed files, comments, keys and cut-short signatures refused |
+| Several windows | Real SDL windows on Xvfb, in CI on Linux | Each change | Tabs moved out and back, windows closed each way, blit still running |
+| cocotb tests | cocotb 2.1 with Icarus Verilog | Dec 2026 | Tests run, and a breakpoint in the testbench stopped at |
+| MEX debugging, MATLAB coverage | MATLAB R2026b on macOS | Dec 2026 | The MEX build, lldb stopping in `mexFunction`, coverage's Cobertura output, a figure's data |
+| Jupyter kernels | ipykernel and jupyter_server | Dec 2026 | A kernelspec and a token-protected server, with no kernel left behind |
+| Causal profiling | Coz, in CI on Linux | Each change | A two-thread program's busy loop ranked first |
+| GPU memory accesses | Omniprobe on an MI300X, ROCm 7.2 | Dec 2026 | A strided read and an LDS bank conflict flagged at their lines, a coalesced kernel left clean |
+| Fuzzing, deadlocks, TrustZone | clang's libFuzzer, a two-mutex deadlock under the debugger, arm-none-eabi-gcc `-mcmse` | Dec 2026 | A crashing target found, the deadlock shown, the two images built |
+| Workflows and vulnerable packages | actionlint 1.7, pip-audit 2.9 against PyPI, act 0.2 | Dec 2026 | Problems found and shown; a workflow run locally with blit's arguments |
+| Verilator profiling, FuseSoC | Verilator 5.032 (gprof, `verilator_profcfunc`, `verilator_gantt`), FuseSoC 2.4.7 | Dec 2026 | The profile read; FuseSoC's file lists matched and the configuration built and run |
+| C++20 modules, PGO, SPICE | clang 21 with CMake 4.2, GCC's PGO, ngspice 45.2 | Dec 2026 | The modules built, PGO's whole path, a netlist run |
+| KiCad schematics | kicad-cli 9.0.8, KiCad 9's symbol libraries | Dec 2026 | The nets blit reads match kicad-cli's |
+| Mutation testing | mutmut 3.10, a StrykerJS 9 report | Dec 2026 | Surviving mutants shown at their lines |
+| CPU energy | perf 7.0, with and without permission | Dec 2026 | perf's output read (the machine's RAPL counter read 0, so no real figure yet) |
 
 Not yet tried with the real tool: Vivado and xsim, Questa and its WLF
 files, Quartus, Slurm, J-Link, STM32CubeProgrammer, probe-rs, Black Magic
-Probe, ITM and RTT on a board, Zephyr's `west`, Lauterbach, Keil and IAR,
-and Windows.
+Probe, ITM and RTT on a board, Zephyr's `west`, Lauterbach, Keil and IAR.
+
+Newer features met only stand-ins so far: rr recordings, the RP2040 and
+RP2350 PIO tab on a real board, arduino-cli and mpremote, SymbiYosys
+counterexamples explained, Vitis HLS, VIO, Triton, rocprofv3 across ranks,
+nvc and vhdl_ls, probes on a real board, glab and GitLab, latexmk, Typst,
+texlab and tinymist, git calling blit as its difftool and mergetool,
+esptool's `read_flash`, CAN tools, predictive echo over a real connection,
+imgtool and MCUboot slots, SCPI instruments, BLE devices, the filesystem
+image tools, espefuse and espsecure, cppcheck's MISRA addon, Wokwi, AFL++,
+gitleaks, osv-scanner, Bender, BOLT, clangd's module support, mull, Podman
+and Kubernetes.

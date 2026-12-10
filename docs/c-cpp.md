@@ -1,5 +1,7 @@
 # C and C++
 
+What is particular to C and C++: clangd, CMake's cache, C++20 modules, profile-guided optimization and BOLT, one file on its own, the compiler's assembly beside the file, and MISRA C checks.
+
 ## C and C++ with clangd
 
 A header has no command of its own in `compile_commands.json`; clangd

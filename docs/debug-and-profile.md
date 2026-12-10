@@ -1,5 +1,7 @@
 # Debugging and profiling
 
+The debugger (lldb-dap, gdb, rocgdb or debugpy), recordings you can run backwards and ask questions of (rr), and the Profile tab: flame graphs, causal profiles (Coz), counters, energy, and sweeps over parameters.
+
 ## Debugging
 
 **F9** puts a breakpoint on the cursor's line (a red dot in the gutter),
@@ -470,6 +472,8 @@ as a picture…" read what an expression points at, whole, as a shape:
 height by channels) as a NumPy array in the picture inspector. Both are
 files in blit's cache (`memory/`).
 
+### Recording and replay (rr)
+
 **rr** (Linux). "Record the program with rr" records a run of the program
 F5 debugs in a terminal tab (its input and output are the terminal's),
 into blit's cache; "Replay an rr recording…" replays one in gdb, the same
@@ -533,6 +537,8 @@ first on the path for the session), which stops as an uncaught exception
 does. Apple's and most Arm processors have no trap for it, so a native
 program there runs on (Python's NumPy still raises). MATLAB has its own,
 "MATLAB: stop on NaN or Inf".
+
+### Crashes
 
 **Crashes.** "Open a crash…" lists macOS's crash reports
 (`~/Library/Logs/DiagnosticReports/*.ips`) and opens the one chosen in the
@@ -764,6 +770,8 @@ Each recording opens in a tab of its own:
 processes and records the one chosen (`perf record -p`, `xctrace record
 --attach`) until **Stop**; the profile opens as a recording does.
 
+### Causal profiling (Coz)
+
 **Causal profiling.** "Profile with Coz: which lines would speed the
 program up (causal profiling)…" (`\pC`, Linux) asks for the program and
 its arguments (the Debug tab's, else the one the build made) and runs it
@@ -786,6 +794,8 @@ measurements are shown, as the viewer's slider lowers to them, and said
 so. "Open a Coz profile…" (`\pQ`) shows one made before
 (`profile.coz` or `profile.jsonl`, either of Coz's formats, or several
 runs' appended); "Open a profile…" passes a `.coz` file to it.
+
+### Events, energy and the CPU
 
 **Counting events.** "Count the Profile tab's program's events (perf
 stat)" (Linux) runs the program under `perf stat` and opens its counters
@@ -861,6 +871,8 @@ and opens it with each instruction's share of the function's own time
 before it. A program built since the recording disassembles as it is now,
 so record again after building.
 
+### Build times and parameter sweeps
+
 **A build's times.** "Read the build's times…" reads a build folder: every
 Clang `-ftime-trace` JSON in it as one profile, each file compiled on a
 lane of its own and what its compile spent its time on (parsing which
@@ -923,6 +935,8 @@ absolute and relative differences with their index in the array's shape
 and the worst twenty. For two dimensions or more, |A - B| is written as a
 `.npy` in blit's cache and opened as a picture, where the differences
 are.
+
+### Tracy
 
 **Tracy.** "Capture with Tracy…" asks how many seconds, runs
 `tracy-capture` against a program built with Tracy on this machine, and

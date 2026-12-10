@@ -1,5 +1,7 @@
 # Python and notebooks
 
+One Python per project (uv, `.venv`, conda, or one you choose) runs everything: the language servers, the console, pytest, debugpy and the profilers. Figures land in the Plots tab, and notebooks run cell by cell.
+
 ## The Plots tab
 
 What a Python process blit starts shows (matplotlib's figures, PIL's
@@ -71,7 +73,7 @@ title: the line's label (else "Line 1"), x and y, and which point it is,
 on a live figure or one whose process has ended. Dragging with Shift
 held brushes the points in the rectangle drawn out: they are copied, x
 and y a line each, separated by a tab (a MATLAB figure's go to MATLAB's
-workspace: see [MATLAB](matlab.md#matlab-1)).
+workspace: see [MATLAB](matlab.md)).
 
 ## The project's Python
 

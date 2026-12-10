@@ -1,5 +1,7 @@
 # Working on blit
 
+For working on blit itself: what it keeps where, how the source is laid out, the GPU backends, and the tests and CI.
+
 ## blit's own state
 
 **Show blit's own state** (`\ xs`) opens a tab of what blit is using and
@@ -12,184 +14,6 @@ that took longer than `diag.slow_ms` (100), with what it was and when.
 **Stop a background job…** (`\ xj`) stops one of those that can be
 stopped: a task or run, a debug session, a profile recording, or the
 programs plugins run.
-
-## How it is fast
-
-**Text is never copied.** The file is memory mapped and the document is a
-tree of pieces, each a pointer and a length into the mapped file or into an
-append-only block of typed text ([src/buffer.hpp](../src/buffer.hpp)). The tree
-carries byte and newline counts, so finding a line, inserting and deleting
-are O(log n) on any size of file. A 1 GB file opens in 18 ms and its tree
-takes 4 MB.
-
-**A frame is one draw call.** The CPU turns the visible text into a grid of
-32-bit cells ([src/grid.cpp](../src/grid.cpp)), uploads it, and draws a single
-triangle. The fragment shader ([shaders/grid.frag](../shaders/grid.frag)) finds
-each pixel's cell, reads the glyph slot, and blends from a glyph atlas. For
-ASCII the cell value is the byte itself, so filling the grid is close to a
-widening copy: about 1 µs for a full 4K window.
-
-**The looks are paid for only where they show.** Round corners, shadows
-and rounded highlights are drawn by the same two shaders, each built more
-than once: a view with nothing selected and a box with nothing rounded get
-the plain build, which is the shader as it was. Where a selection's
-outline turns, and where a lit row starts and ends, is marked in spare bits
-of the cells by the CPU, so that no pixel has to look at its neighbours. A
-box that casts a shadow is written straight and only the strips of shadow
-around it are blended. With the default look a scrolling frame costs 3.8%
-more than with square corners and no shadows; with the look switched off
-it costs what it did.
-
-**Nothing happens unless something changed.** The loop blocks in the OS
-until an event arrives. Idle is zero frames and zero CPU. Scrolling eases
-toward its target and stops drawing when it gets there.
-
-**Never more frames than the display shows.** While something is moving,
-blit draws one frame per refresh of the monitor the window is on (it asks
-again when the window changes monitor) and no more. Normally the window
-system does the holding back; where it does not, blit waits out the rest of
-the refresh itself. A frame costs well under a millisecond, so the rest of
-each refresh the program is asleep.
-
-**A key is on the screen in about 15 ms.** The window has two images to draw
-into, not the usual three, so that a frame drawn after a pause (a key typed,
-the cursor moved) is shown at the next refresh or the one after, not two
-later: 15 against 40 ms from the frame being handed over to it being on
-the screen. While the view scrolls it has three again, so that frames drawn
-one after another keep the display's pace. And the wait for the display
-comes before input is read, not after, so a key typed while something
-moves is in the frame drawn next.
-
-**An operation on many lines is a few edits, not one a line.** A `:%s`,
-`>`, `<` or `J` over thousands of lines changes them a megabyte at a time
-(lines close together in one edit), so that a whole large file is hundreds
-of edits and undo records, not millions.
-
-**Undo keeps pieces, not text.** Removed text stays where it was in memory;
-undo and redo swap piece lists in and out of the tree.
-
-**Highlighting never runs on the main thread.** A worker thread owns the
-tree-sitter parser. After an edit the main thread hands it a snapshot of the
-document, which is just a copy of the piece list (the text itself is never
-copied, and never changes under the worker). The worker reparses, recolours
-the lines on screen first, and sends back a list of style runs. Until that
-arrives, a millisecond or so later, the previous colours are kept lined up
-with the text. Typing and scrolling cost the same with highlighting on.
-
-**A language server cannot slow the editor down.** Each server is a child
-process, and a thread of its own does all the talking to it: starting it,
-writing messages, reading and parsing the answers
-([src/lsp.cpp](../src/lsp.cpp)). The main thread queues a small message per
-edit (under a microsecond) and picks up results that are already parsed,
-from every server at once with one lock. A server that takes a second to
-answer, or never does, costs nothing; the popup just arrives later or not
-at all. The servers are started after the first frame is on screen, so
-launch time is the same with or without them. The document in front goes
-over as the list of pieces it is made of and is turned into JSON on that
-thread, so opening a large file does not copy it on the main thread either
-(the other tabs' files are copied once, when they are opened). A column
-counted in UTF-16, as most servers want, is counted on from the last one
-worked out on the same line, so typing far along a long line does not walk
-it from its start at every key. Inlay hints are put between the characters
-after the grid is filled, and the servers' colours are laid over
-tree-sitter's for the lines on show only, so neither costs the fill
-anything.
-
-**Popups are more cell grids.** A completion list is a small grid of cells
-drawn by one more triangle, cut to the popup's box, reading its cells from
-the same buffer as the text. The text view's shader is untouched by them:
-squiggles ride on the "this cell needs more than a glyph" bit the cursor
-already used, so a pixel of ordinary text does the same work as before.
-
-**The tab bar and the line numbers are grids too.** Each is one more
-triangle over its own strip of the window, and the text view is cut to what
-is left, so again no pixel is shaded twice. The tab bar's cells are rebuilt
-when a tab changes; the numbers when the top line does. The numbers' grid is
-shifted by the same part of a row as the text is scrolled by, which keeps
-the two level while scrolling smoothly. A file in a tab that is not in front
-costs nothing per frame: its text is a memory-mapped file and a small tree,
-and its highlighter is asleep.
-
-**Git costs the editor nothing.** Every `git` runs on one background
-thread, which also does the comparing: a document's text is handed over as
-its list of pieces (not copied), turned into a number per line and compared
-with the committed text's numbers (18 µs for a 1 MB file with twenty
-changes). The editor asks one question at a time per document and draws a
-frame only when an answer changes something on screen. Idle in a repository
-is still zero frames.
-
-**A split is one more text view.** Each split's text is its own grid of
-cells in the same buffer, drawn by the same triangle and the same shader as
-an unsplit window's, cut to the split's rectangle. Nothing is composited and
-no pixel is shaded twice, so four splits draw within a few percent of the
-speed of one. What a
-frame makes for each split is kept apart (which lines are long, how they are
-indented), and each file's colours come from its own worker, so the splits
-do not get in each other's way.
-
-**A zoomed split is a page of the same atlas.** A split with a text size
-of its own ([Splits](editing.md#splits)) has a font of that size, whose glyphs are
-drawn into a page of the one atlas texture below the window's: its first
-row starts on a row of its own cells, so its slots, moved by that many
-rows, land on it, and the shader, which takes each view's cell size and
-slots per row from its uniforms, needs nothing new. The split's grid is
-filled in its font; what the rest of blit lays over its text (notes after
-lines, its line numbers) is made in the window's font as everywhere and
-put in the split's as it is copied in, a character at a time, ASCII as it
-is. While no split is zoomed there are no pages: the atlas is the window
-font's alone and a frame does no more than it did before.
-
-**Indent lines cost a third of a microsecond.** A line's indentation is read
-off the cells the frame has just made (leading spaces are cells holding a
-space), not from the text, and a cell that carries a line is flagged with the
-"more than a glyph" bit that the cursor and squiggles already use. The
-shader's path for ordinary text is unchanged.
-
-**The widest line is found when it is wanted.** Limiting sideways scrolling
-needs the width of the widest line in the file. Nothing measures it until
-the view is first scrolled sideways; then a small file is measured on the
-spot (30 µs for 100 KB) and a big one on a thread of its own (a 1 GB log in
-90 ms) while scrolling carries on.
-
-**The side panel is one more grid.** It is drawn like a popup, by one extra
-triangle, and the text view is cut to the area beside it, so no pixel is
-shaded twice. Its cells are rebuilt only when something it shows changes.
-Folders are read on a thread of their own: opening one with ten thousand
-entries does not hold up a frame. Closed, the panel costs one comparison a
-frame.
-
-**Ligatures stay on the grid.** A ligature font draws `->` as a blank glyph
-followed by one wide glyph reaching back over it. blit cuts such a glyph into
-cell-wide slices in the atlas, so a cell still shows exactly one slot and the
-shader does not change. Only runs of characters the font says can join are
-shaped, and each distinct run is shaped once and then served from a cache.
-
-**Long lines stay cheap to edit.** Finding display column N of a line
-means walking it from its start; on a minified file, millions of columns
-long, that walk would be every frame's and every key's. The grid remembers
-a place every 65,536 columns of the long lines it has drawn, and the editor
-where it last counted the cursor's column (and a place at least 4 KB
-before that). An edit keeps everything before it, so typing at the far end
-of a 64 MB line costs what it does on a short one (4.4 ms a key before, now
-under 0.3 ms).
-
-**A screen always fits the glyph atlas.** The atlas has 8,191 slots, as
-many as a cell can name: a screen of distinct wide characters (CJK) at a
-usual size on a 2560-pixel display fits. A frame that runs out starts the
-atlas over and is made again; that second time the atlas is held, and a
-glyph that still does not fit is drawn as a box, never in a slot another
-glyph had earlier in the frame.
-
-**Italic and bold are free in the frame.** Each style has its own block of
-128 atlas slots after the regular one, so an ASCII character in style `s` is
-slot `byte | s << 7`. The grid already ors a colour into each run of cells;
-the style rides in the same value, and the shader does not know styles exist.
-The extra faces are loaded on the font thread during startup, which finishes
-long before the window is up. A line under or through text is a style too:
-its glyphs are the face's with the line drawn over them, in slots of their
-own (a space has the line alone, so it runs on between words), looked up as
-the run is filled; a cell still shows one slot, and the cell's bits and the
-shader are as they were.
 
 ## Layout
 
@@ -298,7 +122,7 @@ third_party/libfst/ libfst, which reads FST files (compiled in as C, for blit an
 Formula/           the Homebrew formula (this repository is its own tap)
 .github/workflows/ tests on every push (macOS), the formula built and installed when it changes, blit.app on the Releases page for a tag
 shaders/        GLSL sources (grid: the text; popup: boxes over it; image: pictures), build script, compiled blobs (gen/)
-bench/          benchmark tools; see BENCH.md (Debug builds)
+bench/          benchmark tools (Debug builds)
 tests/          fuzz and unit tests, and a language server that answers predictably (Debug builds)
 ```
 
@@ -461,3 +285,39 @@ function.
 Do not add `-g` to that build. With GCC on macOS, `-g` together with
 link-time optimization makes the link run `dsymutil`, which on these programs
 does not finish and takes all the memory the machine has.
+
+## CI and releases
+
+Four workflows in `.github/workflows/` run on GitHub Actions:
+
+- **tests** (every push to main and every pull request): one Mac build, then
+  the suites split across four Macs at once, each part about as long as the
+  others (`.github/ci/part.py`, from the last runs' times). Linux builds and
+  runs them in a container made from `.github/ci/linux.Dockerfile`, with the
+  real tools in it (Icarus, Verilator, yosys, QEMU, gdb and more). The
+  installer is tried on both. A pull request's new push cancels its last run.
+- **nightly** (on main): every test under AddressSanitizer and
+  UndefinedBehaviorSanitizer, the threaded tests under ThreadSanitizer,
+  each libFuzzer target in `fuzz/` for a few minutes, a speed comparison
+  with the night before, and on Sundays a coverage report. Nothing here
+  gates a merge.
+- **pass rates** (each morning): every test's pass rate over main's last 30
+  runs, to show which suites are flaky.
+- **release** (a version tag such as `v1.2.3`, or by hand): `blit.app`, the
+  AppImage and the tarball, with the installer, on the Releases page.
+  **formula** builds and installs the Homebrew formula when it changes.
+
+**Caching.** Builds go through ccache, kept between runs (a pull request
+starts from main's), so a run compiles only what changed. The tree-sitter
+grammars are kept the same way and built again only when their list
+changes. The Linux image is kept in the GitHub Container Registry, tagged
+with a hash of its Dockerfile, so it is built once per version of the
+Dockerfile and every run after pulls it
+(`.github/actions/linux-image`). To rebuild it with newer packages and
+nothing else changed, edit the Dockerfile; a comment is enough.
+
+**Signing a release.** With `packaging/release-key.pub` in the sources,
+the release workflow leaves the release a draft. `packaging/sign.sh` signs
+its files with minisign 2.0's SLH-DSA key, whose secret half is never on
+GitHub, and publishes it. A released blit installs only files signed by
+that key ([Installing blit](install.md) has what it checks).

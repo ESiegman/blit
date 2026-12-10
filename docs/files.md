@@ -1,5 +1,7 @@
 # Files that aren't code
 
+Files blit shows as more than text: Markdown, pictures, PDFs, LaTeX and Typst, tables and data files (CSV, SQLite, Parquet, HDF5, MAT-files), and the workbench's other tools.
+
 ## Markdown preview
 
 **Cmd+Shift+V** in a Markdown file opens its preview in a split to the

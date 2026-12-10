@@ -1,6 +1,6 @@
 # Installing blit
 
-## Getting it
+How to install blit on a Mac or on Linux, how it keeps itself up to date with signed releases, how to remove it, and where it keeps its files.
 
 **The installer.** On an Apple silicon Mac or x86-64 Linux:
 
@@ -196,7 +196,7 @@ mode is the user's alone, and blit checks the caller's user id too): what
 `--remote-eval` runs is no more than init.lua could. `--remote-query
 network` gives the network log (below) as JSON.
 
-### Where blit keeps things
+## Where blit keeps things
 
 Settings are in `~/.config/blit` (`$XDG_CONFIG_HOME/blit`), data blit
 installs (grammars, local history, plugins) in `~/.local/share/blit`
@@ -218,7 +218,7 @@ another machine keeps it in its `.blit/` there. `.blit/run.json`,
 settings, written by you, and stay where they are. `blit --doctor` prints
 the folders and, for the folder it is started in, its state folder.
 
-### When blit crashes
+## When blit crashes
 
 `blit.opt.crash.reports = true` keeps a report of each crash of blit's
 own (a bad address, an abort, an exception nobody caught): what ended it
@@ -231,9 +231,9 @@ built with debug information), written beside it as a `.txt`. It is off
 unless turned on. Nothing is sent anywhere: the report stays on this
 machine until you attach it to a bug report yourself. The system's own
 report is made as before (macOS's `.ips` in Console, a core where the
-system keeps them). Not on Windows yet.
+system keeps them).
 
-### On a Linux desktop
+## On a Linux desktop
 
 **Typing with an input method.** Chinese, Japanese and Korean input
 methods (fcitx5, IBus) work in the text and in the terminal: what is being
@@ -260,7 +260,7 @@ user may watch (`fs.inotify.max_user_watches`, as low as 8192 on some
 systems). When it is reached blit says so once, with the `sysctl` line
 that raises it, and looks at the folders it could not watch every two
 seconds instead. Folders on NFS, SMB, sshfs and other FUSE mounts, 9p (a
-virtual machine's or WSL's shared folders) and the like are looked at the
+virtual machine's shared folders) and the like are looked at the
 same way, since inotify does not hear what other machines change there:
 
 ```lua

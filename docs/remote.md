@@ -1,5 +1,7 @@
 # Another machine, a container
 
+A folder on another machine (`ssh://`) or in a container (`docker://`, `podman://`, `k8s://`) opens as a project, with everything running there through a small agent blit copies over.
+
 ## Working on another machine
 
 blit edits files on another machine over ssh, with the tree, the finder,

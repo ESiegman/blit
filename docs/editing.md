@@ -1,5 +1,7 @@
 # Editing and the window
 
+The start screen and sessions, Vim's modes (or none), the window and its strips, tabs and splits, undo and local history, scrolling, looks, and the terminals.
+
 ## Using it
 
 Started with no file, blit shows its start screen: its name, what can be
@@ -388,9 +390,9 @@ as in Vim. `\%V` matches only inside the last Visual selection (the
 selection under way, in Visual mode), by its lines, columns or block:
 `:'<,'>s/\%Va/b/g` changes the `a`s in a block selected and none beside
 it. A pattern with nothing special in it is looked for as text, the
-fastest way (about 5 ms for something not there in 1 GB, on several
-threads); any other runs on blit's own engine, where the text lies: a DFA
-built as it goes finds the lines (about 0.7 GB a second a core), and a
+fastest way, on several
+threads; any other runs on blit's own engine, where the text lies: a DFA
+built as it goes finds the lines, and a
 Pike VM where on them, so no pattern can take exponential time. Those with
 back-references or look-around (and any after `\%#=1`) run on a
 backtracker, with lines ruled out first by the text every match must have
@@ -684,17 +686,6 @@ unsaved changes (on a Mac the dot is the system's, in the close button,
 and Cmd-click on the title shows where the file is). Before the side panel
 has a folder, it is the one the panel would open at for that file.
 
-On a Mac the menu bar has every command of the command menu, by what they
-are for: File, Edit, View, Search, Go, Code, Git, Run, Debug, Terminal,
-Hardware and Help, each with its keys beside it. The command menu's groups
-inside them are submenus (Code ▸ C and C++, Git ▸ GitHub, Hardware ▸ FPGA
-and Vivado), and what cannot be used where the keyboard is, or in this
-project, is hidden, as it is in the command menu. A click
-runs the command as the command search would; the keys themselves stay
-the window's, so Cmd+C in a terminal or a box still does what it does
-there. Settings… and Quit in the blit menu are blit's own (Quit asks about
-unsaved files first).
-
 Each level of indentation has a thin coloured line down it, a different
 colour per level, carried through the blank lines inside a block. How many
 columns make a level is worked out from each file (two spaces, four, a
@@ -898,8 +889,7 @@ split's size is kept in the folder's session and comes back with it.
 0: the window's size), and `blit.pane.get()` says what it is.
 
 Each size in use is a font of its own, drawn into a part of the one glyph
-atlas the GPU has (a page below the window's glyphs: see [How it is
-fast](development.md#how-it-is-fast)); a size no split has any more is kept half a
+atlas the GPU has (a page below the window's glyphs); a size no split has any more is kept half a
 minute, for a split zoomed back to it, then let go. A zoomed split's
 colour emoji are drawn from an outline font when one has them (the colour
 pictures are the window's size's alone). Up to four sizes fit beside the
@@ -1036,9 +1026,7 @@ blit.opt.look.dim_inactive = 0      -- how far a split without the keyboard is d
 ```
 
 With `rounding = 0`, `shadows = false`, `animations = false` and
-`cursor_glide_ms = 0` blit draws as it did before any of this, and as fast:
-[How it is fast](development.md#how-it-is-fast) and BENCH.md say what each part costs
-when it is on.
+`cursor_glide_ms = 0` blit draws as it did before any of this, and as fast.
 
 ### High contrast, colour and motion
 
@@ -1060,12 +1048,6 @@ GNOME's "Reduce animation" (`enable-animations`), KDE's animation speed
 set to instant, or macOS's Reduce motion. `blit.opt.look.reduce_motion =
 "on"` stops them whatever the desktop says, `"off"` keeps them, and
 `BLIT_REDUCE_MOTION=1` does the same as `"on"` for one run.
-
-**Screen readers.** blit does not work with a screen reader yet. It draws
-its own text with the GPU, and SDL3, which it is built on, has no way to
-tell the system's accessibility tree (AT-SPI on Linux, NSAccessibility on a
-Mac) what is on the screen, so Orca and VoiceOver hear nothing in its
-window. `blit --doctor` says so too.
 
 ## Terminal
 

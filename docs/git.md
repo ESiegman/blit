@@ -1,6 +1,6 @@
 # Git
 
-## Git
+Git is built in: changed lines in the gutter, blame, the Git tab for staging, history, merges, rebases and the rest, pull requests on GitHub and merge requests on GitLab, and blit as Git's difftool and mergetool.
 
 ![the Git tab and a diff in two columns](media/git.png)
 

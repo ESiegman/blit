@@ -1,5 +1,7 @@
 # Commands and keys
 
+Everything blit does is a command with a key. The command menu (`\` in Normal mode, or Cmd+; in any mode; Ctrl+; on Linux) shows them grouped by what they are for, and the command search (Cmd+Shift+P) finds any by its name. This page lists the keys.
+
 ## Keys
 
 Everything blit does can be done from the keyboard. **Cmd+Shift+P**
@@ -194,3 +196,16 @@ another key for the menu, or `"none"`; set to the same key as
 Vim's own prefixes (`g`, `z`, `[`, `]`, Ctrl-W, `gr` and the operators)
 show the same kind of menu once they have waited a moment, of what can
 follow them; the keys still go to Vim as they always did.
+
+## The Mac menu bar
+
+On a Mac the menu bar has every command of the command menu, by what they
+are for: File, Edit, View, Search, Go, Code, Git, Run, Debug, Terminal,
+Hardware and Help, each with its keys beside it. The command menu's groups
+inside them are submenus (Code ▸ C and C++, Git ▸ GitHub, Hardware ▸ FPGA
+and Vivado), and what cannot be used where the keyboard is, or in this
+project, is hidden, as it is in the command menu. A click
+runs the command as the command search would; the keys themselves stay
+the window's, so Cmd+C in a terminal or a box still does what it does
+there. Settings… and Quit in the blit menu are blit's own (Quit asks about
+unsaved files first).

@@ -13,3 +13,6 @@ docs/review.md
 __pycache__/
 .ci-home/
 .ccache/
+
+# Benchmark notes: local only, never committed
+BENCH.md

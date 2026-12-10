@@ -1,5 +1,7 @@
 # GPUs: HIP, ROCm and Triton
 
+HIP and ROCm: each kernel's GPU code beside the source with its registers and occupancy, the project's GPUs, traces across processes and ranks, rocprof-compute's analysis, and memory access checks with Omniprobe.
+
 ## The ISA beside a HIP file
 
 "Show the assembly beside the file" on a HIP file (a `.hip` file, or one
@@ -236,6 +238,8 @@ have them.
   and `CUDA_VISIBLE_DEVICES` numbering what is left from 0, so that a
   program that asks for device 0 gets the GPU chosen; the Machine tab's
   GPUs heading says which.
+
+### Memory accesses (Omniprobe)
 
 **Memory accesses (Omniprobe).** "Check the GPU kernels' memory
 accesses (Omniprobe)…" asks for the program and its arguments (the Debug

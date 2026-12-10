@@ -1,5 +1,7 @@
 # Embedded: boards, probes and firmware
 
+Boards and probes found over USB, flashing, debugging on the chip, fault reports, RTOS tasks and timelines, the serial monitor, RTT and SWO. Also ESP-IDF, PlatformIO, Arduino and MicroPython, STM32CubeMX and KiCad, power traces, firmware images, MCUboot, CAN, BLE, USB and bench instruments.
+
 ## ESP-IDF and PlatformIO
 
 A folder that is an ESP-IDF project, a PlatformIO one, an Arduino sketch or a MicroPython board's files has its tasks
@@ -1689,8 +1691,7 @@ project (`.pio` included). blit reads it itself (ELF32 and ELF64,
 DWARF 2 to 5, sections compressed with zlib; no `addr2line` is run), when
 a dump first needs it, and keeps it until it changes; a unit's line
 table and functions are read the first time an address in it is asked
-about (a 4 MB ESP32 ELF: under a millisecond to open, a few microseconds
-an address). In a project on another machine the ELF is read through
+about. In a project on another machine the ELF is read through
 the connection. An address the ELF has no code at (the ROM's) is left
 out; with no ELF at all, one line under the first dump says why. A
 frame's file is the project's own when it is under the project and not

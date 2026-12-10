@@ -1,5 +1,194 @@
 # Verilog, SystemVerilog and VHDL
 
+Verilog, SystemVerilog and VHDL: checks as you type, testbenches, simulations, formal runs, schematics drawn by yosys, waves that answer questions, and verification with UVM, regressions and coverage. FPGA builds have a page of their own.
+
+## Sources: structure, checks, instances and testbenches
+
+**SystemVerilog's structure.** In SystemVerilog and Verilog, the
+outline, breadcrumbs and sticky lines know modules, interfaces, programs,
+packages, classes, functions, tasks, `always`, `initial` and named
+`begin : label` blocks, generate blocks and instances (by their instance
+names). Blocks of words fold as braces do: `module`…`endmodule`,
+`begin`…`end`, `case`…`endcase`, `fork`…`join`, `function`…`endfunction`
+and the like. `%` on either word goes to the other, and with the cursor
+in one, both words are marked as a bracket and its pair are. In Vim,
+`aB` and `iB` take the block of such words around the cursor (`case`
+to `endcase`, `begin` to `end`) where it is nearer in than the braces
+around it: `iB` takes the lines inside whole when the words are on lines
+of their own (a `begin : label`'s label stays with it), and a count the
+block around that.
+
+**Verilog file lists.** A project's file list (the one
+`blit.opt.hdl.filelist` names, a path or a name in the working folder such
+as `"lists/sim.f"`; else `files.f`, `rtl.f`, `sources.f`, `filelist.f`, or
+any other `.f` in the working folder) is read
+as simulators read one: sources, `+incdir+`, `-I`, `+define+`, `-D`, `-y`,
+`-v`, `+libext+`, `--top`, nested `-f` (paths from the first list's
+folder) and `-F` (from its own), `$VAR` and comments. verible is handed
+what it says (a flat copy in blit's cache, as `--file_list_path`, since
+verible's own lists have no `-f`), unless the list is `verible.filelist`,
+which it reads itself. slang-server is given a flat copy too, a `.f` it
+reads, with its `slang.setBuildFile` command once it is up (and again
+when the list changes), so its macros, include folders and files are the
+list's. In a list, `gf` on a word opens what it names
+(`+incdir+rtl/inc` names its folder, `-F sub.f` the list). A file or
+folder a list names that isn't there, a list that includes itself, and a
+switch without its value are problems, under "File list" and the list's
+name, found as the list is opened and each time it is saved. Another
+machine's list (a working folder there, `ssh://host/...`) is read there,
+with its design's sources, so that the hierarchy, the path map and the
+schematic work on its design as they do here; its servers there are not
+handed it (slang-server and verible find a list there themselves).
+A project with simulation configurations (`.blit/sim.json`) has the
+active configuration's lists as its file list instead (see
+[SystemVerilog verification](#systemverilog-verification)).
+
+**Checks of Verilog sources.** A `.sv` or `.v` file is checked as it is
+opened and each time it is saved, its problems in the Problems tab (and
+at their lines) under three headings:
+
+- **Checks** and the file's name: blit's own, of its `always` blocks. A
+  combinational block (`always @*`, `always @(*)`, `always @(a or b)`,
+  `always_comb`) that leaves a variable unassigned on some path keeps its
+  value there, a latch: said at the `if` with no `else` or the `case` with
+  no `default` that lets it through, unless the variable was given a value
+  before them. A blocking assignment (`=`) in a clocked block
+  (`always_ff`, `always @(posedge clk)`) and a non-blocking one (`<=`) in a
+  combinational block are said too; a variable the block declares itself
+  is left alone. `blit.opt.hdl.checks = false` turns them off.
+- **Instances' ports**: each instance of a module the design has, against
+  that module's ports as they are now: a port the instance leaves out
+  (one added to the module since, say), and one it connects that the
+  module has not got. An instance connected by position is only checked
+  for its count; one with `.*` for the ports it names. They are the
+  whole design's, looked at again whenever one of its sources is saved.
+- **Lint**: Verilator's `--lint-only -Wall` on the project's file list
+  (`-f`, in the list's folder), else on the file, with the modules beside
+  it found by `-y`; where Verilator is not installed, verible's
+  `verible-verilog-lint` on the file. It runs on a worker; a file saved
+  while it runs is linted once it ends. Each line is a problem with
+  Verilator's code (`UNUSEDSIGNAL`) or verible's rule. The project's
+  waiver files (`.vlt`, Verilator's configuration, in its folder or one
+  below) are given to Verilator with the sources.
+  **Waive the Verilator warning…** (`\ h u W`), on a warning picked in
+  Problems or on its line, writes the waiver either in the source,
+  `// verilator lint_off CODE` before the line and `lint_on` after it,
+  indented as it is, or in the project's waiver file (a `.vlt` it has, else
+  a new `verilator_waivers.vlt` at its root): `lint_off -rule CODE -file
+  "*PATH" -lines N`. A build of your own takes that file when it is given
+  to Verilator with the sources.
+  `blit.opt.hdl.lint` is `"auto"` (the default: Verilator, else verible,
+  else none, quietly), `"verilator"` or `"verible"` (said when it is not
+  installed) or `"none"`.
+
+**Instances.** **Insert an instance of a module…** (`\ h v I`) lists the
+design's modules (the index the hierarchy is read from, with their ports)
+and writes the one chosen at the cursor's line (on it, when it is blank,
+indented as the line above; else after it): its parameters with their
+defaults by name (`.W(4)`), its name `u_MODULE` (with a number where the
+file has one already), and its ports by name, each connected to a signal
+of its own name, lined up. **Connect the instance's ports to same-named
+signals** (`\ h v C`), with the cursor in an instance, adds each port it
+leaves out that the module around it has a signal of the same name for
+(`.irq(irq)`), after its last connection, as that one is written (a line
+each, or on its line). **Add the instance's missing ports** (`\ h v M`)
+adds the others too, left open (`.irq()`): the fix for an Instances' ports
+problem.
+
+### VHDL
+
+**VHDL.** `.vhd`, `.vhdl` and `.vho` files are VHDL: coloured by the
+tree-sitter grammar (`blit --install-grammar vhdl`), `--` the comment for
+`gc`, and given to `vhdl_ls` (rust_hdl) where it is installed. blit
+writes `vhdl_ls` a configuration of its own (in its cache, as
+`VHDL_LS_CONFIG`) unless the project has a `vhdl_ls.toml`: the
+project's VHDL files as the `work` library and, where Vivado is
+installed, its `unisim` library as a third party's, so `BUFG` and
+`MMCME2_ADV` are found. A VHDL design is simulated through a simulation
+configuration whose simulator is `ghdl` or `nvc` (see [SystemVerilog
+verification](#systemverilog-verification)).
+
+### Testbenches and rerun on save
+
+**Testbenches.** A module written with no ports (`module counter_tb;`,
+parameters allowed) in a file that has an `initial` block is a
+testbench: an open triangle in the gutter beside its `module` line runs
+it when clicked, as **Run this testbench** (`\ h v b`) does for the one
+the cursor is in. It is simulated in the Build tab's output terminal, in
+the working folder, with the design's sources: the file list's (and its
+include folders) where there is one, else the Verilog sources beside it
+and in the project's `rtl/`, `src/` and `hdl/`. `blit.opt.hdl.simulator`
+says by what: `"auto"` (the default: Icarus Verilog where it is
+installed, else Verilator, else Vivado's xsim), `"icarus"` (`iverilog
+-g2012 -s TB`, then `vvp`), `"verilator"` (`--binary`, its program run)
+or `"xsim"` (`xvlog`, `xelab -debug typical`, then `xsim -tclbatch` with
+a script of blit's that logs every signal into `build/TB.vcd`, runs it to
+the end and quits). The run is a
+simulation: what it says is read for problems, and the dump it writes
+(`$dumpfile`, or xsim's VCD) opens in a wave tab as it ends (see [Waves](#waves)).
+
+**Rerun on save.** **Rerun the simulation on each save** (`\ h u s`, again
+to turn it off) does the last simulation run again (a testbench's, or a
+task's that simulates) whenever a Verilog source is saved. Just before,
+the run on show in its wave tab is kept to compare with (as **Waves:
+keep this run to compare** keeps it), so as the new dump is read in the
+same tab, with its view, cursor and markers, each signal that changed is
+marked `differs`, its old value beside the new one at the cursor, and
+`]c` and `[c` go to the differences. Each run is a whole run from the
+start: there are no checkpoints to start from near the cursor.
+
+### Fuzzing a design (Verilator)
+
+**Fuzzing a design.** **Fuzz the design with coverage (Verilator)…**
+(`\ h u z`) asks for a module with inputs (the one the cursor is in
+first) and how many seconds, then writes a harness for it in the
+project's state folder (`hdl/fuzz-MODULE`), builds it with Verilator
+(`--coverage-line --assert --trace`) and runs it as a simulation task,
+as RFUZZ fuzzes RTL. Each input is 32 clock cycles of bytes driving the
+module's inputs (clocks toggled, a reset held for two cycles then let go,
+as a written testbench does); an input that reaches a branch no other
+did (an `if`'s, a `case` item's) is kept and mutated in turn: bits
+flipped, bytes changed, and the design's own constants (`8'h42`, `255`)
+put into an input at a cycle, which is how it gets past comparisons with
+them. The Build tab says how far it has got each second. As it ends, the
+coverage over time opens as a table plotted, the coverage of the inputs
+kept shows in the sources' gutters, and when an assertion failed (or
+`$error`, `$stop`), the inputs that failed it are kept (`crash-N.bin`)
+and the shortest is run again: its message is said with its place, and
+its waves open. Inputs of a type it cannot size (a struct) are left 0.
+
+### Generated testbenches, clocks and IP
+
+**Write a testbench for a module…** (`\ h v B`) lists the design's
+modules that have ports and writes `MODULE_tb` for the one chosen, in the
+project's `tb/` where it has one, else beside the module: its parameters
+as localparams (given to the instance), its ports as signals with their
+ranges as written, the instance by name, a clock input (`clk`, `clock`,
+`*_clk`) toggled every 5 ns, a reset (`rst*`, `reset*`; low when its name
+ends in `_n`) held for two clock edges then let go, its other inputs 0,
+its waves to `build/MODULE_tb.vcd`, and a place for its checks before
+`$finish`. It is added to the file list where there is one, and opened.
+
+**Clocks and IP.** **Make a clock (MMCM)…** (`\ h v k`) asks for the
+clock in and those wanted out, in MHz (`100 -> 25, 40`; up to seven out),
+and works out a 7-series MMCM's settings for them within the -1 speed
+grade's limits (the VCO 600 to 1200 MHz, the phase detector 10 to 450,
+the multiplier 2 to 64 in eighths, the first output's divider in eighths,
+the others' whole): those whose outputs come nearest, then with the
+fastest VCO. It writes them as a module of their own, `clk_mmcm.v` beside
+the file in front (an `MMCME2_BASE`, each output through a `BUFG`, and
+`locked`), its first line saying what each output gives (and what was
+asked where that differs), adds it to the file list, and puts an instance
+of it at the cursor, its clock in the module's clock input and a wire for
+each output named by its frequency (`clk_25mhz`). An FPGA project's
+`build.tcl` reads IP made in Vivado's catalog and kept as sources
+(`ip/NAME/NAME.xci`) with `read_ip`; **Regenerate the IP (.xci)** (`\ h v
+G`) makes the IP's output products again: the `.xci` in front, else every
+one under the working folder, read into an in-memory project for the part
+it names (else `build.tcl`'s), upgraded where it is an older Vivado's,
+generated and synthesized out of context, by `vivado -mode batch` in the
+output terminal (`.blit/ip.tcl`, the script, is left for a look).
+
 ## HDL tests and formal runs
 
 **Formal runs**: each SymbiYosys file (`*.sby`) in the project's folder,
@@ -271,8 +460,7 @@ bottom says the file, the stretch of time it covers, how many signals it
 has and how large it is, how much of it is read while it is being read,
 and how much time the view spans.
 
-The dump is read on a thread of its own (as fast as the disk gives it,
-about 600 MB a second), and what has arrived shows while the rest comes.
+The dump is read on a thread of its own (as fast as the disk gives it), and what has arrived shows while the rest comes.
 A VCD of 1 GB or more on this machine is read in parts at once: once its
 signals are read, the rest is cut at lines that start a time (`#`), every
 64 MB or so, the parts read on as many threads as there are cores (less
@@ -444,6 +632,8 @@ and the stretch on show. It is written once the view has been changed by hand,
 and it comes back when the dump is opened again; a row whose signal the
 dump no longer has is left out, and the bottom row says how many were.
 
+### Captures, protocol decoders and spectrum
+
 **ILA captures.** A capture from Vivado's hardware manager, written by
 `write_hw_ila_data` as VCD (`-vcd_file`) or as CSV (`-csv_file`), opens
 here too: a `.csv` whose first line is the ILA's (`Sample in
@@ -550,6 +740,8 @@ capture's sample at its samplerate, rounded to the picosecond; a Saleae
 export's times in seconds), an analog channel (sigrok's, or a Saleae
 column with values other than 0 and 1) a real, which `a` draws as a
 plot. The decoders above read them as they read a simulation's.
+
+### Waves from simulation runs
 
 **Times in a terminal.** While a wave tab is open, **Cmd+click** on a
 time in a terminal tab (a simulation's output, say) sets that tab's
@@ -672,7 +864,7 @@ opens it, made first with one to fill in from the project's file list;
 ```
 
 A configuration's `filelists` are read as simulators read them (see
-[Verilog file lists](code.md#language-servers): nested `-f` and `-F`,
+[Verilog file lists](#sources-structure-checks-instances-and-testbenches): nested `-f` and `-F`,
 `+incdir+`, `+define+`, `-y`, `-v`, `$VAR`), from the project's folder,
 and put together with its own `files`, `defines` and `incdirs` after
 theirs. While the project has a `.blit/sim.json`, the active
@@ -705,6 +897,8 @@ section of the evaluation loop (the first thousand evaluations, so that
 the records cost little). It needs gprof and Verilator's own
 `verilator_profcfunc` and `verilator_gantt`. A configuration with a
 command of its own is not profiled. (Tested with Verilator 5.032.)
+
+### FuseSoC, Bender and SPICE
 
 **FuseSoC cores and Bender packages.** "Show the HDL cores (FuseSoC,
 Bender)" (`\hu F`) lists the project's CAPI2 `.core` files and
@@ -759,6 +953,8 @@ runs it with `--fst=waves.fst`; nvc analyses and elaborates them
 Their FST opens in a wave tab as the run ends. (GHDL's run is tested with
 GHDL 5; nvc's command line is written from its manual and has not been
 run.)
+
+### Regressions, logs, coverage and UVM
 
 **Regressions.** A regression file, JSON or YAML (the plain part of YAML:
 maps and lists, by indentation or in brackets, `#` comments), says which
@@ -894,6 +1090,8 @@ its fields under it. Enter opens its place in the file, `s` writes a SV
 package of UVM register classes (`NAME_ral_pkg.sv`, a `uvm_reg` for
 each register and a `uvm_reg_block` for the map) and `h` a C header of
 offsets, shifts, masks and resets (`NAME_regs.h`), beside the map.
+
+### Questions the waves answer: X sources, why this value, virtual signals, pipelines
 
 **Where an X comes from.** With the signal that is X chosen in a wave
 tab, "Trace the X at the waves' cursor back" (`\hux`) follows it back

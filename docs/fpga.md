@@ -1,5 +1,7 @@
 # FPGAs
 
+FPGA builds (Vivado, yosys and nextpnr) read into timing and resource use, high-level synthesis, Vivado's Tcl console, the Timing, Pins and ILA tabs, and block designs.
+
 ## FPGA reports
 
 A tool's report (`.rpt`, `.twr`, `.mrp`, `.summary`, `.utilization`,

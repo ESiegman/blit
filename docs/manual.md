@@ -5,7 +5,7 @@ Each section of the old single page is on the page below.
 
 | Section | Now on |
 |---|---|
-| Getting it | [install.md](install.md#getting-it) |
+| Getting it | [install.md](install.md) |
 | Using it | [editing.md](editing.md#using-it) |
 | Modal editing | [editing.md](editing.md#modal-editing) |
 | The window | [editing.md](editing.md#the-window) |
@@ -13,7 +13,7 @@ Each section of the old single page is on the page below.
 | Local history | [editing.md](editing.md#local-history) |
 | Spelling | [editing.md](editing.md#spelling) |
 | Splits | [editing.md](editing.md#splits) |
-| Git | [git.md](git.md#git-1) |
+| Git | [git.md](git.md) |
 | Finding files and text | [code.md](code.md#finding-files-and-text) |
 | Scrolling | [editing.md](editing.md#scrolling) |
 | Looks | [editing.md](editing.md#looks) |
@@ -47,7 +47,6 @@ Each section of the old single page is on the page below.
 | blit's own state | [development.md](development.md#blits-own-state) |
 | The network | [remote.md](remote.md#the-network) |
 | SystemVerilog verification | [hdl.md](hdl.md#systemverilog-verification) |
-| How it is fast | [development.md](development.md#how-it-is-fast) |
 | Layout | [development.md](development.md#layout) |
 | Shaders and GPU backends | [development.md](development.md#shaders-and-gpu-backends) |
 | Testing | [development.md](development.md#testing) |

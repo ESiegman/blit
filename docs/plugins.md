@@ -1,5 +1,7 @@
 # Settings and plugins
 
+Settings, keys, commands and plugins live in `~/.config/blit/init.lua`, in Lua 5.5, built in. A project can have its own `.blit/init.lua`. [init.example.lua](../init.example.lua) lists every setting with its default.
+
 ## Settings
 
 There is no settings file: settings are made in `init.lua`
