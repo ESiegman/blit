@@ -1696,9 +1696,9 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
                     in_params = false;
                     continue;
                 }
-                auto after = [&](std::string_view lead, const char* key) {
+                auto after = [&](std::string_view lead, const char* label) {
                     if (!t.starts_with(lead)) return false;
-                    facts.push_back({key, strip(t.substr(lead.size()))});
+                    facts.push_back({label, strip(t.substr(lead.size()))});
                     return true;
                 };
                 if (after("\xE2\x86\x92 ", "returns") || after("Type: ", "type") || after("Value = ", "value") || after("Value: ", "value") || after("Offset: ", "offset") ||
@@ -1754,12 +1754,12 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
             }
             // Where it is, each a place to go to.
             const std::string here_path = path;
-            auto place = [&](const char* key, const LspLocation& at) {
+            auto place = [&](const char* label, const LspLocation& at) {
                 if (!at.valid()) return;
                 const bool here = at.path == here_path && at.line == line;
                 std::string shown = fs::path(at.path).filename().string() + ":" + std::to_string(at.line + 1);
                 if (here) shown += "  (here)";
-                ILine l{ILine::kLink, key, shown, {}, at.path, kTMuted, here ? kTMuted : kTAccent};
+                ILine l{ILine::kLink, label, shown, {}, at.path, kTMuted, here ? kTMuted : kTAccent};
                 l.line = at.line + 1, l.col = at.character + 1;
                 L.push_back(std::move(l));
             };

@@ -249,6 +249,13 @@ public:
     std::string debug_probe_words(size_t i) const;
     void debug_probe_marks(std::span<const View> views);
     std::string debug_probe_dump();
+    // The probes' notes in view vi as last drawn: each one's line, column and words ("â " first, as put).
+    struct ProbeNote {
+        u64 line;
+        u32 col;
+        std::string text;
+    };
+    std::vector<ProbeNote> debug_probe_notes(u32 vi) const;
     void debug_live_plot();            // "Plot the live watch" (or stop plotting it)
     void debug_live_trigger();         // "Set the live watch's trigger..."
     void debug_live_rearm();           // (a single capture's: armed again)

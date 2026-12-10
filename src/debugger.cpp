@@ -9143,8 +9143,8 @@ void live_run(LivePoller* p, std::string kind, u16 port, std::stop_token stop) {
             if (p->scope && !got.empty() && p->samples.size() < 100000) p->samples.emplace_back(began, got);
             news = got != p->got || why != p->why || (p->scope && !p->samples.empty());
             if (news) p->got = std::move(got), p->why = std::move(why), p->news = true;
+            ++p->reads;  // (with what it read, under the lock: debug_live_take takes the two together)
         }
-        ++p->reads;
         if (news) wake();
         const u64 period = 1'000'000 / static_cast<u64>(std::clamp(p->hz.load(), 1, 1000)), took = (now_ns() - began) / 1000ull;
         const u64 left_us = took < period ? period - took : 0;
@@ -9470,6 +9470,18 @@ std::string Debugger::debug_probe_dump() {
     return out.empty() ? "no probe notes" : out;
 }
 
+std::vector<Debugger::ProbeNote> Debugger::debug_probe_notes(u32 vi) const {
+    std::vector<ProbeNote> out;
+    const State& u = *s_;
+    if (vi >= kMaxViews || u.state != State::kRunning) return out;
+    const State::Inline& c = u.probe_inline[vi];
+    for (size_t k = 0; k < c.notes.size() && k < c.texts.size(); ++k) {
+        const size_t colon = c.texts[k].find(": ");
+        if (colon != std::string::npos) out.push_back({c.notes[k].line, c.notes[k].col, "\xE2\x97\x8F " + c.texts[k].substr(colon + 2)});
+    }
+    return out;
+}
+
 // The reader told what to read: the known expressions' spans.
 void Debugger::debug_live_spans() {
     State& u = *s_;
@@ -9489,13 +9501,16 @@ void Debugger::debug_live_take() {
     LivePoller& p = *u.live_poller;
     const bool front = u.live_doc && host_.tab_width(u.live_doc) > 0;
     p.want = front || u.live_plot || std::ranges::any_of(u.live, [](const State::LiveVar& l) { return l.probe; });  // (plotted: read whatever is in front, the plot most likely; probed: drawn in the source)
-    debug_probe_sample(p.reads.load());
+    // (The probes sampled after the values just read are taken in, so that
+    // the range and sparkline drawn hold the value drawn beside them.)
+    u64 reads = 0;
     std::map<u64, std::string> got;
     std::string why;
     std::vector<std::pair<u64, std::map<u64, std::string>>> samples;
     {
         std::lock_guard l(p.mu);
-        if (!p.news) return;
+        reads = p.reads.load();
+        if (!p.news) return debug_probe_sample(reads);
         p.news = false;
         got = p.got;
         why = p.why;
@@ -9512,6 +9527,7 @@ void Debugger::debug_live_take() {
         if (bytes != l.bytes) changed = true;
         if (!bytes.empty()) l.bytes = std::move(bytes);
     }
+    debug_probe_sample(reads);
     if (why != u.live_why && (u.live_why.empty() || !u.live_poller->got.empty() || !why.empty())) u.live_why = why, changed = true;
     if (changed && front) debug_live_refill(), host_.redraw();
 }

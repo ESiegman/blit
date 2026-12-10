@@ -458,6 +458,7 @@ void App::debug_probe_here() {
 }
 void App::debug_probes_clear() { debugui_->dbg.debug_probes_clear(); }
 std::string App::debug_probe_dump() { return debugui_->dbg.debug_probe_dump(); }
+std::vector<Debugger::ProbeNote> App::debug_probe_notes(u32 vi) const { return debugui_ ? debugui_->dbg.debug_probe_notes(vi) : std::vector<Debugger::ProbeNote>{}; }
 void App::debug_live_plot() { debugui_->dbg.debug_live_plot(); }
 void App::debug_live_trigger() { debugui_->dbg.debug_live_trigger(); }
 std::string App::debug_live_scope_dump() { return debugui_->dbg.debug_live_scope_dump(); }

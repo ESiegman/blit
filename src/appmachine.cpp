@@ -653,6 +653,22 @@ void App::glyph_marks(FrameDesc& fd) {
         const TextView& v = fd.views[vi];
         Doc* d = find_doc(v.grid.doc);
         if (!d || d->machine || d->prof || d->trace || d->term || d->loading) continue;
+        // (A live probe's note after its line, with its last values as a sparkline: that drawn.)
+        for (const Debugger::ProbeNote& n : debug_probe_notes(vi)) {
+            if (std::ranges::none_of(v.grid.notes, [&](const GridNote& o) { return o.row < 0 && o.line == n.line && o.col == n.col; })) continue;
+            const i64 r0 = v.grid.row_of(n.line);
+            if (r0 < 0) continue;
+            u32 r = static_cast<u32>(r0);
+            while (v.grid.row_cols && r + 1 < v.grid.rows && v.grid.line_at(r + 1) == n.line) ++r;
+            const u32 at = v.grid.col_at(r);
+            const u32 width = width_of(n.text);
+            if (n.col < at || n.col + width > at + v.grid.cols) continue;  // (moved back to be read, or cut: left as it is)
+            const Font& f = v.font ? *v.font : *font_;
+            const int cw = f.cell_w(), ch = f.cell_h();
+            ui.after(fd.popup_count), ui.clip(v.x, v.y, v.x + v.w, v.y + v.h);
+            glyph_line(n.text, v.x - static_cast<int>(v.origin[0]) + static_cast<int>(v.grid.lead + n.col - at) * cw, v.y - static_cast<int>(v.origin[1]) + static_cast<int>(r) * ch, cw, ch);
+            ui.unclip();
+        }
         if (!d->read_only && (cache.empty() || !d->ed.path.starts_with(cache))) continue;
         const Font& f = v.font ? *v.font : *font_;
         const int cw = f.cell_w(), ch = f.cell_h();
@@ -699,8 +715,43 @@ void App::glyph_line(std::string_view text, int x0, int y, int cw, int ch) {
     auto lower = [](u32 c) { return c >= 0x2581 && c <= 0x2588; };
     auto left = [](u32 c) { return c >= 0x2588 && c <= 0x258F; };  // (█, then ▉ 7/8 down to ▏ 1/8)
     auto eighths_left = [](u32 c) { return c == 0x2588 ? 8u : 8u - (c - 0x2588); };
+    // A GPU wave's lanes ("Lanes of g/i: ████··██ ████████  lane 3 of 64"): a
+    // cell a lane, lit or not, eight to a group; a square each, the current
+    // lane ringed. A run that goes from · back to █ is lanes too, not a bar.
+    const bool lanes_line = text.starts_with("Lanes of ");
+    int lane_cur = -1;
+    if (const size_t at = text.find("  lane "); lanes_line && at != std::string_view::npos) lane_cur = std::atoi(std::string(text.substr(at + 7, 6)).c_str());
+    auto mask_end = [&](size_t k) {  // (the end of a run of █ and ·, groups a space apart; k itself if it is no mask)
+        size_t e = k;
+        bool off = false, back = false;
+        while (e < cs.size()) {
+            const u32 cp = cs[e].cp;
+            if (cp == 0x2588) back |= off, ++e;
+            else if (cp == 0xB7) off = true, ++e;
+            else if (cp == ' ' && e + 1 < cs.size() && (cs[e + 1].cp == 0x2588 || cs[e + 1].cp == 0xB7) && e > k) ++e;
+            else break;
+        }
+        while (e > k && cs[e - 1].cp == ' ') --e;
+        return lanes_line || back ? e : k;
+    };
+    int lane = 0;
     for (size_t k = 0; k < cs.size();) {
         const u32 c = cs[k].cp;
+        if (const size_t m = (c == 0x2588 || c == 0xB7) ? mask_end(k) : k; m > k + 1) {
+            const int x = x0 + static_cast<int>(cs[k].col) * cw, w = static_cast<int>(cs[m - 1].col + 1 - cs[k].col) * cw;
+            ui.rect(x, y, w, ch, bg);
+            const int side = std::max(3 * px, std::min(cw - 4 * px, ch / 2)), sy = y + (ch - side) / 2;
+            for (size_t q = k; q < m; ++q) {
+                if (cs[q].cp == ' ') continue;
+                const int sx = x0 + static_cast<int>(cs[q].col) * cw + (cw - side) / 2;
+                if (cs[q].cp == 0x2588) ui.rect(sx, sy, side, side, accent, static_cast<float>(px));
+                else ui.rect(sx, sy, side, side, muted, static_cast<float>(px), 0.28f);
+                if (lane == lane_cur) ui.frame(sx - 2 * px, sy - 2 * px, side + 4 * px, side + 4 * px, theme_.fg, bg, static_cast<float>(2 * px), px), ui.rect(sx, sy, side, side, cs[q].cp == 0x2588 ? accent : muted, static_cast<float>(px), cs[q].cp == 0x2588 ? 1.0f : 0.28f);
+                ++lane;
+            }
+            k = m;
+            continue;
+        }
         // A sparkline: lower blocks, some not full.
         size_t s = k;
         bool part = false;
