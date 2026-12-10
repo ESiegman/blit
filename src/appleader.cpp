@@ -117,6 +117,7 @@ std::vector<Leaf> leader_tree() {
     cmd("fA", "add folder to session\xE2\x80\xA6", "Add a folder beside the project\xE2\x80\xA6");
     cmd("fD", "remove folder from session\xE2\x80\xA6", "Remove a folder added beside the project\xE2\x80\xA6");
     cmd("fW", "folder in new window\xE2\x80\xA6", "Open a folder in a new window\xE2\x80\xA6");
+    cmd("fm", "folder on this machine\xE2\x80\xA6", "Open a folder on this machine\xE2\x80\xA6");
     cmd("ff", "find file", "Go to file");
     cmd("fs", "save", "Save");
     cmd("fS", "save as\xE2\x80\xA6", "Save as\xE2\x80\xA6");
@@ -514,6 +515,7 @@ std::vector<Leaf> leader_tree() {
     cmd("dRp", "replay\xE2\x80\xA6", "Replay an rr recording\xE2\x80\xA6");
     cmd("dRq", "record firmware (QEMU)", "Record the firmware under QEMU");
     cmd("dRQ", "replay QEMU recording\xE2\x80\xA6", "Replay a QEMU recording\xE2\x80\xA6");
+    cmd("dRd", "debug firmware (QEMU)\xE2\x80\xA6", "Debug the firmware under QEMU\xE2\x80\xA6");
     cmd("dRn", "step back", "Step back (rr)");
     cmd("dRi", "step back into", "Step back into (rr)");
     cmd("dRo", "step back out", "Step back out of the function (rr)");
@@ -692,6 +694,7 @@ std::vector<Leaf> leader_tree() {
     cmd("hvy", "HLS synthesis", "Run HLS synthesis");
     cmd("hvz", "HLS co-simulation", "Run the HLS C/RTL co-simulation");
     cmd("hvx", "HLS report", "Show the HLS report");
+    cmd("hvq", "clangd for HLS headers", "Point clangd at Vitis HLS's headers");
     cmd("hvc", "schematic", "Show the schematic");
     cmd("hvm", "state machines", "Show the state machines");
     cmd("hvh", "hierarchy", "Show the design hierarchy");

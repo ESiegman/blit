@@ -465,7 +465,7 @@ ProjectPlan cmake_plan(const ProjectValues& values, Lang lang) {
              t + "Targets NAMESPACE " + t + ":: DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/" + t + ")\n";
 
     // A Python module, made with pybind11 or nanobind, of the library's API.
-    if (const std::string py = v["python"]; lang == Lang::kCxx && !hip && (py == "pybind11" || py == "nanobind")) {
+    if (const std::string py = v["pymodule"]; lang == Lang::kCxx && !hip && (py == "pybind11" || py == "nanobind")) {
         const std::string mod = id + "_py";
         const bool nb = py == "nanobind";
         c += "\n# The Python module " + mod + " (python/" + mod + ".cpp), with " + py + ": import " + mod + "\n";
@@ -1382,7 +1382,7 @@ def test_counter():
                                                           {{"SIM", csim}, {"EXT", ext}, {"WAVES", waves ? "True" : "False"}})});
         p.files.push_back({"requirements.txt", "cocotb>=2.0\npytest\n"});
     }
-    if (v.on("git")) p.files.push_back({".gitignore", "build/\n*.vcd\n*.fst\n" + std::string(v.on("cocotb") ? "__pycache__/\nresults.xml\nsim_build/\n" : "")});
+    if (v.on("git")) p.files.push_back({".gitignore", "build/\n.blit/sim/\n*.vcd\n*.fst\n" + std::string(v.on("cocotb") ? "__pycache__/\nresults.xml\nsim_build/\n" : "")});
     if (v.on("readme"))
         p.files.push_back({"README.md", "# " + name + "\n\nRTL in `rtl/`, its testbench in `tb/`, simulated with " + sim + ".\n\n```sh\nmake        # the testbench\n" +
                                              (v.on("lint") ? "make lint   # Verilator's lint\n" : "") + "```\n" +
@@ -1853,7 +1853,7 @@ const std::vector<ProjectKind>& project_kinds() {
                          choice("tuning", "Release tuning", {"Portable", "This machine (-march=native)"}),
                          flag("lto", "Link-time optimization (release)", false),
                          flag("openmp", "OpenMP", false),
-                         choice("python", "Python module", {"None", "pybind11", "nanobind"}),
+                         choice("pymodule", "Python module", {"None", "pybind11", "nanobind"}),
                          choice("generator", "Generator", {"Ninja", "Unix Makefiles", "CMake's default"}),
                          flag("presets", "CMakePresets.json (debug, release, ci)", true),
                          flag("install", "Install rules", true, {"target", {"Static library", "Shared library", "Header-only library"}}),
