@@ -852,11 +852,23 @@ void Builds::build_first(const std::string& what, std::function<void()> go, cons
         if (it == u.tasks.end()) return host_.notify("No task called " + c->before + " to build before " + what);
         t = &*it;
     } else {  // (the Build tab's Build, or make's make: not a Run, nor autotools' Configure)
+        // (A preset's or another folder's build is named "Build (debug)",
+        // "Build (build-asan)": a build all the same. The default one first,
+        // else the one the Run button would run: a run or a test that skipped it ran the last binary.)
+        auto building = [](const BuildTask& b) {
+            return !b.config && (b.name == "Build" || b.name.starts_with("Build (") || (b.system == "Make" && b.name == "make"));
+        };
         for (const BuildTask& b : u.tasks)
-            if (!b.config && b.def && (b.name == "Build" || (b.system == "Make" && b.name == "make"))) {
+            if (building(b) && b.def) {
                 t = &b;
                 break;
             }
+        if (!t)
+            for (const BuildTask& b : u.tasks)
+                if (building(b) && task_key(b) == u.current) {
+                    t = &b;
+                    break;
+                }
     }
     if (!t) return go();
     const BuildTask b = *t;
@@ -958,9 +970,12 @@ void Builds::run_config_edit() {
         std::string list;
         for (const std::string& a : split_args(args)) list += std::string(list.empty() ? "" : ", ") + json_quote(a);
         const std::string dir = cwd.empty() || cwd == root ? std::string(".") : within(cwd);
-        const bool build = std::ranges::any_of(s_->tasks, [](const BuildTask& t) { return !t.config && t.name == "Build"; });
+        // (Built first by the folder's build: a preset's is "Build (debug)".)
+        std::string build;
+        for (const BuildTask& t : s_->tasks)
+            if (!t.config && (t.name == "Build" || t.name.starts_with("Build (")) && (build.empty() || t.def)) build = t.name;
         const std::string text = "{\n  \"configurations\": [\n    {\n      \"name\": " + json_quote(name) + ",\n      \"program\": " + json_quote(rel) +
-                                 ",\n      \"args\": [" + list + "],\n      \"env\": {},\n      \"cwd\": " + json_quote(dir) + (build ? ",\n      \"build\": \"Build\"" : "") + "\n    }\n  ]\n}\n";
+                                 ",\n      \"args\": [" + list + "],\n      \"env\": {},\n      \"cwd\": " + json_quote(dir) + (build.empty() ? "" : ",\n      \"build\": " + json_quote(build)) + "\n    }\n  ]\n}\n";
         std::string why;
         if (!fs_mkdirs(root + "/.blit", &why) || !fs_write(path, text, &why)) return host_.notify("Cannot write " + path + ": " + why);
     }
@@ -1117,6 +1132,34 @@ const BuildTask* Builds::board_config_on(const SerialPortId& port) {
     for (const BuildTask& t : u.tasks)
         if (t.config && t.board.set && on(t.board)) return &t;
     return nullptr;
+}
+
+// The folder's build: its default Build task (a preset's "Build (debug)"
+// too), not the run configuration the Run button may have chosen, so that
+// "Build the project" only ever builds.
+void Builds::build_default() {
+    State& u = *s_;
+    if (!u.looked && !is_remote(host_.root())) build_settle();
+    auto building = [](const BuildTask& b) {
+        return !b.config && b.action.empty() && (b.name == "Build" || b.name.starts_with("Build (") || (b.system == "Make" && b.name == "make"));
+    };
+    int at = -1;
+    for (int pass = 0; pass < 3 && at < 0; ++pass)
+        for (size_t i = 0; i < u.tasks.size() && at < 0; ++i) {
+            const BuildTask& b = u.tasks[i];
+            if (pass == 0 ? building(b) && b.def : pass == 1 ? building(b) && task_key(b) == u.current : building(b)) at = static_cast<int>(i);
+        }
+    if (at < 0) {  // (no build of its own: the Run button's task, when that is no run)
+        for (size_t i = 0; i < u.tasks.size() && at < 0; ++i)
+            if (!u.tasks[i].config && task_key(u.tasks[i]) == u.current) at = static_cast<int>(i);
+    }
+    if (at < 0) {
+        host_.notify("Nothing here builds: the Build tab lists what this folder has", 1);
+        if (!host_.panel_px()) host_.panel_toggle();
+        host_.panel_show_build();
+        return;
+    }
+    build_run(at);
 }
 
 // A task of the Build tab's (-1: the one the Run button runs).

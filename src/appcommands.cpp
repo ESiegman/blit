@@ -834,7 +834,8 @@ void App::commands_create() {
     own("Show the debug console", {key(SDLK_Y, kP | kA)}, [this] { debug_console(true); });
     tab("Show Debug", {key(SDLK_D, kP | kS)}, Commands::kDebug);
     // Building.
-    own("Run the build task", {key(SDLK_B, kP | kS)}, [this] { build_run(-1); });
+    own("Run the chosen task", {key(SDLK_B, kP | kS)}, [this] { build_run(-1); });
+    own("Build the project", {}, [this] { build_default(); });
     own("Run with arguments\xE2\x80\xA6", {}, [this] { run_args_pick(); });
     own("Stop the build", {key(SDLK_PERIOD, kP)}, [this] { build_stop(); });
     tab("Show Build", {key(SDLK_U, kP | kS)}, Commands::kBuild);
@@ -854,7 +855,19 @@ void App::commands_create() {
     own("Attach to debugpy listening\xE2\x80\xA6", {}, [this] { debug_py_listen_pick(); });
     own("Attach debugpy to a Python process\xE2\x80\xA6", {}, [this] { debug_py_attach_pick(); });
     own("Attach the native debugger to the Python program", {}, [this] { debug_native_too(); });
-    own("Debug Python and native together", {}, [this] { dbg().debug_mixed_start(); });
+    own("Debug Python and native together", {}, [this] {
+        // (A pytest file in front: the test at the cursor, under debugpy with
+        // the native debugger beside it. Started as a program, its pytest
+        // script went to lldb, "not a valid executable".)
+        const std::string f = pane_ && pane_->doc ? pane_->doc->ed.path : std::string();
+        const std::string leaf = f.substr(f.rfind('/') + 1);
+        if (leaf.ends_with(".py") && (leaf.starts_with("test_") || leaf.ends_with("_test.py") || leaf == "conftest.py")) {
+            dbg().debug_mixed_arm();
+            command_by_title("Debug the test at the cursor");
+            return;
+        }
+        dbg().debug_mixed_start();
+    });
     own("Show the signals the debugger stops at", {}, [this] { dbg().debug_signals_open(); });
     own("Stop at sanitizer reports (on or off)", {}, [this] { dbg().debug_sanitizer_toggle(); });
     own("Hold the other threads while stepping (on or off)", {}, [this] { dbg().debug_freeze_toggle(); });
@@ -866,6 +879,7 @@ void App::commands_create() {
     own("Debug a core file\xE2\x80\xA6", {}, [this] { debug_core_pick(); });
     own("Record the program with rr", {}, [this] { debug_rr_record(); });
     own("Replay an rr recording\xE2\x80\xA6", {}, [this] { debug_rr_pick(); });
+    own("Debug the firmware under QEMU\xE2\x80\xA6", {}, [this] { qemu_debug_pick(); });
     own("Record the firmware under QEMU", {}, [this] { qemu_record(); });
     own("Replay a QEMU recording\xE2\x80\xA6", {}, [this] { qemu_replay_pick(); });
     // (The forward keys with Shift, or Ctrl and Shift where Shift is taken already.)
@@ -1281,9 +1295,23 @@ std::vector<std::string> App::commands_with_key(const SDL_KeyboardEvent& k) cons
     return out;
 }
 
+// Commands that were renamed: an init.lua, a plugin or a key mapping written
+// with the old name still finds the command.
+namespace {
+std::string_view command_renamed(std::string_view title) {
+    static constexpr std::pair<std::string_view, std::string_view> kRenamed[] = {
+        {"Run the build task", "Run the chosen task"},  // (it runs a run configuration too, once one is chosen)
+    };
+    for (const auto& [was, now] : kRenamed)
+        if (title == was) return now;
+    return title;
+}
+}  // namespace
+
 // A command by its name, as the command search lists it (else one whose
 // name starts so, any case): run as the search would. False if none is.
 bool App::command_run_named(std::string_view title) {
+    title = command_renamed(title);
     const std::vector<PaletteItem> items = palette_items();
     auto lower = [](std::string_view x) {
         std::string out(x);
@@ -1344,6 +1372,7 @@ bool App::command_key_now(std::string_view title, SDL_KeyboardEvent* out) {
 }
 
 bool App::command_exists(std::string_view title) const {
+    title = command_renamed(title);
     if (script_)  // (a plugin's command, by its title)
         for (const ScriptUi::Command& c : script_->commands)
             if (!c.title.empty() && c.title == title) return true;
@@ -1352,6 +1381,7 @@ bool App::command_exists(std::string_view title) const {
 }
 
 bool App::command_by_title(std::string_view title) {
+    title = command_renamed(title);
     if (script_)
         for (u32 i = 0; i < script_->commands.size(); ++i)
             if (!script_->commands[i].title.empty() && script_->commands[i].title == title) {
@@ -1699,7 +1729,7 @@ void App::menu_create() {
         {"Code", "c >C >y >n >m", {}},
         {"Git", "g", {}},
         {"Run", "r >p",
-         {"Run the build task", "Stop the build", "Edit the run configurations", "-", "Run the tests", "Run the test at the cursor", "Debug the test at the cursor", "-",
+         {"Build the project", "Run the chosen task", "Stop the build", "Edit the run configurations", "-", "Run the tests", "Run the test at the cursor", "Debug the test at the cursor", "-",
           "Record a profile of the Profile tab's program"}},
         {"Debug", "d",
          {"Start or continue debugging", "Stop debugging", "Restart debugging", "Pause the program being debugged", "Add or remove a breakpoint", "Step over", "Step into",

@@ -68,6 +68,29 @@ void App::timing_show() {
     std::string name, dir;
     std::vector<TimingPath> paths;
     if (fpga_paths(&paths, &name, &dir)) return timing_set(std::move(paths), "the last run of " + name, dir, true);
+    // (A build blit did not run itself, as the FPGA template's make bit:
+    // the timing report it wrote, the newest of build/'s and a Vivado
+    // project's routed run's. Here or on another machine.)
+    if (const std::string* root = panel_root()) {
+        std::vector<std::string> reports;
+        auto look = [&](const std::string& folder, auto want) {
+            for (const FsEntry& e : fs_list(folder))
+                if (!e.dir && want(e.name)) reports.push_back(folder + "/" + e.name);
+        };
+        look(*root + "/build", [](const std::string& n) { return n.ends_with(".rpt") && n.find("timing") != std::string::npos; });
+        look(*root, [](const std::string& n) { return n.ends_with(".rpt") && n.find("timing") != std::string::npos; });
+        for (const FsEntry& e : fs_list(*root))
+            if (e.dir && e.name.ends_with(".runs")) look(*root + "/" + e.name + "/impl_1", [](const std::string& n) { return n.ends_with("_timing_summary_routed.rpt"); });
+        // (the summary first: report_timing_summary's has the worst paths)
+        std::ranges::stable_sort(reports, [](const std::string& a, const std::string& b) { return (a.find("summary") != std::string::npos) > (b.find("summary") != std::string::npos); });
+        for (const std::string& r : reports) {
+            std::string text;
+            if (!fs_read(r, &text, 64u << 20)) continue;
+            std::vector<TimingPath> found = timing_paths(text);
+            if (found.empty()) continue;
+            return timing_set(std::move(found), r.substr(r.rfind('/') + 1), r.substr(0, r.rfind('/')), false);
+        }
+    }
     notify("No timing paths: open a timing report (report_timing, nextpnr's --report JSON), or run the FPGA build", 1);
 }
 

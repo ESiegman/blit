@@ -167,6 +167,7 @@ public:
     u64 build_run_on(const std::string& row, const std::string& dir, const BuildTask& task);
     void build_note(const std::string& row, const std::string& words);
     void build_run(int index, const std::string& chosen = {});
+    void build_default();  // the folder's build (its default Build task), whatever the Run button runs
     bool build_run_named(const std::string& name, bool choose = false);  // (choose: made the Run button's too, as Space then Enter)
     bool run_with_args(const std::string& args);  // the Run button's run configuration run once with these arguments in place of its own (false: none chosen)
     void build_stop();

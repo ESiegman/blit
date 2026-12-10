@@ -672,7 +672,7 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
     // (Flash, or Program, only for a board the project has: no gap for one it has not.)
     if (flash_button) button(UiIcon::kBolt, kHFlash, c.amber, false, true, tk == kFpga ? "Program the FPGA" : "Flash the board  " + command_keys("Flash the board"));
     button(UiIcon::kBug, kHDebug, c.green, debugging, true, "Debug  " + command_keys("Start or continue debugging"));
-    button(UiIcon::kPlay, kHRun, c.green, false, true, "Run  " + command_keys("Run the build task"), 15);
+    button(UiIcon::kPlay, kHRun, c.green, false, true, "Run  " + command_keys("Run the chosen task"), 15);
     button(UiIcon::kHammer, kHBuild, c.blue, running, true, "Build", 16);
     r -= pt(6);
     // The run chooser: the task, then the target, as one field in two halves.

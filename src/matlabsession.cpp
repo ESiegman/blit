@@ -345,6 +345,28 @@ switch varargin{1}
         rng('default');
         diary([s.run '.out']);
         out = strjoin(lines(3:end), newline);
+        % (Its figures drawn into the Plots tab as it goes, from a timer that
+        % runs at its drawnow and pause calls: an animation plays there, not
+        % only its last frame.)
+        if ~isempty(lines{2})
+            try
+                t = timer('Name', 'blit_live', 'ExecutionMode', 'fixedSpacing', 'Period', 0.25, 'StartDelay', 0.25, 'BusyMode', 'drop', ...
+                    'TimerFcn', @(~, ~) live_figures());
+                start(t);
+            catch
+            end
+        end
+        % (A statement that ends MATLAB, as a -batch run's exit(STATUS) does:
+        % the run ends there with that status, and this MATLAB stays. It ended
+        % the MATLAB kept here, and a passing test was said to have failed.)
+        out = regexprep(out, '(^|[;,\s])(exit|quit)\s*\(', '$1blit_session(''exit'', ');
+        out = regexprep(out, '(^|[;,\s])(exit|quit)\s*(?=$|[;,])', '$1blit_session(''exit'', 0)');
+    case 'exit'
+        status = 0;
+        if nargin > 1 && ~isempty(varargin{2}) && (isnumeric(varargin{2}) || islogical(varargin{2}))
+            status = double(varargin{2}(1));
+        end
+        error('blit:exit', '%d', status);
     case {'ran', 'interrupted'}
         if isempty(s.run)
             return
@@ -352,9 +374,21 @@ switch varargin{1}
         failed = 130;
         if strcmp(varargin{1}, 'ran')
             failed = double(isa(varargin{2}, 'MException'));
-            if failed
+            if failed && strcmp(varargin{2}.identifier, 'blit:exit')  % (exit(STATUS): its status, nothing to report)
+                failed = str2double(varargin{2}.message);
+            elseif failed
                 fprintf(2, '%s\n', getReport(varargin{2}, 'extended', 'hyperlinks', 'off'));
             end
+        end
+        try
+            delete(timerfindall('Name', 'blit_live'));
+            figs = findall(groot, 'Type', 'figure');  % (a figure kept open: the next run's picture its own)
+            for k = 1:numel(figs)
+                if isappdata(figs(k), 'blit_live')
+                    rmappdata(figs(k), 'blit_live');
+                end
+            end
+        catch
         end
         diary off
         evalin('base', 'clear');
@@ -738,6 +772,16 @@ for k = 1:numel(objs)
         end
     catch
     end
+end
+end
+
+% The run's figures drawn into the Plots tab as it goes (its timer's).
+function live_figures()
+try
+    if exist('blit_figures', 'file')
+        blit_figures('live');
+    end
+catch
 end
 end
 

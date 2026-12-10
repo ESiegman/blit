@@ -870,7 +870,7 @@ def test_new_board_projects(t):
         return run(t, none, "newproject;project:where=%s;project:kind=%s;project:git=false%s;project:name=%s;projectcreate;projectwait;frame;statusdump" % (p, kind, extra, name)).split(" | ")[0].split()[-1]
 
     t.check("FPGA: made, its top open", make("FPGA", "blinky"), "src/top.sv")
-    t.check("its files", files_in(p + "/blinky"), "./.blit/run.json ./Makefile ./README.md ./build.tcl ./constraints/basys3.xdc ./src/top.sv ./tb/top_tb.sv ")
+    t.check("its files", files_in(p + "/blinky"), "./.blit/run.json ./Makefile ./README.md ./build.tcl ./constraints/basys3.xdc ./files.f ./src/top.sv ./tb/top_tb.sv ")
     t.check("the Basys 3's clock and LEDs", sum(1 for l in read(p + "/blinky/constraints/basys3.xdc").splitlines() if "PACKAGE_PIN" in l), 33)
     t.check("Run programs the bitstream with openFPGALoader; make builds it", run(t, p + "/blinky", "buildwait;builddump;flashdump", n=2, sep="\n"),
             "Run: >blinky | Make: make make bit make test make lint make clean\nblinky: tool openfpgaloader | board basys3 | cable  | interface  | target  | device  | address  | bitstream build/top.bit")
@@ -881,7 +881,7 @@ def test_new_board_projects(t):
         got = subprocess.run(["make", "-s", "lint"], cwd=p + "/blinky", capture_output=True, text=True)
         t.check("and Verilator's lint finds nothing", (got.returncode, [l for l in got.stderr.splitlines() if l.startswith("%")]), (0, []))
     t.check("Verilog, no testbench", make("FPGA", "plain", ";project:hdl=Verilog;project:sim=None;project:lint=false"), "src/top.v")
-    t.check("its files", files_in(p + "/plain"), "./.blit/run.json ./Makefile ./README.md ./build.tcl ./constraints/basys3.xdc ./src/top.v ")
+    t.check("its files", files_in(p + "/plain"), "./.blit/run.json ./Makefile ./README.md ./build.tcl ./constraints/basys3.xdc ./files.f ./src/top.v ")
 
     # Another board, every peripheral it has: its part and pins, the top's
     # ports for them, its testbench; and one with a 12 MHz clock, no

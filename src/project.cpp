@@ -1126,6 +1126,16 @@ std::string fpga_tb(const FpgaBoard& b, const FpgaUse& u) {
 }
 
 // A design with no board: RTL, its testbench, and a simulator (no Vivado).
+// Vivado for a Makefile: the PATH's, else the newest where AMD's installer
+// puts it (FOLDER/VERSION/Vivado/bin from 2025.1, FOLDER/Vivado/VERSION/bin
+// before), which a non-login shell over ssh does not have on its PATH; its
+// folder put on the PATH too, for xvlog, xelab and xsim.
+constexpr const char* kMakeVivado =
+    "# Vivado: the PATH's, else the newest where AMD installs it (a shell over ssh has no settings64.sh sourced).\n"
+    "VIVADO ?= $(firstword $(shell command -v vivado 2>/dev/null) $(lastword $(sort $(wildcard /tools/Xilinx/*/Vivado/bin/vivado /tools/Xilinx/Vivado/*/bin/vivado "
+    "/opt/Xilinx/*/Vivado/bin/vivado /opt/Xilinx/Vivado/*/bin/vivado $(HOME)/Xilinx/*/Vivado/bin/vivado $(HOME)/Xilinx/Vivado/*/bin/vivado))) vivado)\n"
+    "ifneq ($(filter /%,$(VIVADO)),)\nexport PATH := $(dir $(VIVADO)):$(PATH)\nendif\n";
+
 ProjectPlan verilog_plan(const ProjectValues& values) {
     const Get v{values};
     ProjectPlan p;
@@ -1258,7 +1268,8 @@ endmodule
                                                      {{"WAVES", waves ? "        $dumpfile(\"build/counter_tb.vcd\");\n        $dumpvars(0, counter_tb);\n" : ""}})});
     }
     p.open = "rtl/counter" + ext;
-    std::string m = "# make (or make test): the testbench; make lint: Verilator's lint; make clean.\nRTL := $(wildcard rtl/*" + ext + ")\nTB := tb/counter_tb" + ext + "\n\n";
+    std::string m = "# make (or make test): the testbench; make lint: Verilator's lint; make clean.\n" + std::string(sim == "Vivado xsim" ? kMakeVivado : "") + "RTL := $(wildcard rtl/*" + ext +
+                    ")\nTB := tb/counter_tb" + ext + "\n\n";
     if (icarus)
         m += "test:\n\tmkdir -p build\n\tiverilog " + std::string(sv ? "-g2012" : "-g2005") + " -Wall -s counter_tb -o build/counter_tb $(RTL) $(TB)\n\tvvp -n build/counter_tb" +
              (sv ? "" : " | tee build/sim.log && ! grep -q '^\\(ERROR\\|FAIL\\)' build/sim.log") + "\n\n";
@@ -1313,7 +1324,10 @@ write_bitstream -force build/top.bit
 )",
                                            {{"NAME", name}, {"PART", b.part}, {"READ", sv ? "read_verilog -sv" : "read_verilog"}, {"EXT", ext}, {"XDC", xdc}})});
     if (sim != "None") p.files.push_back({"tb/top_tb.sv", fpga_tb(b, u)});
-    std::string m = "# make bit: the bitstream (Vivado); make test: the testbench; make lint: Verilator's lint.\nVIVADO ?= vivado\nSRC := $(wildcard src/*" + ext + ")\n\n";
+    // (The design's file list: what the Pins, Timing and schematic views
+    // read the design from, its top named.)
+    p.files.push_back({"files.f", "// The design's sources, for blit's views (Pins, Timing, the schematic); build.tcl reads src/ itself.\n--top top\nsrc/top" + ext + "\n"});
+    std::string m = "# make bit: the bitstream (Vivado); make test: the testbench; make lint: Verilator's lint.\n" + std::string(kMakeVivado) + "SRC := $(wildcard src/*" + ext + ")\n\n";
     m += "bit: build/top.bit\n\nbuild/top.bit: build.tcl " + xdc + " $(SRC)\n\tmkdir -p build\n\t$(VIVADO) -mode batch -nojournal -log build/vivado.log -source build.tcl\n\n";
     if (sim == "Icarus Verilog") m += "test:\n\tmkdir -p build\n\tiverilog -g2012 -s top_tb -o build/top_tb $(SRC) tb/top_tb.sv\n\tvvp -n build/top_tb\n\n";
     else if (sim == "Verilator") m += "test:\n\tverilator --binary -Wno-fatal --top-module top_tb --Mdir build/obj -o top_tb $(SRC) tb/top_tb.sv\n\tbuild/obj/top_tb\n\n";
@@ -1336,11 +1350,126 @@ write_bitstream -force build/top.bit
 ] }
 )",
                                                 {{"NAME", name}, {"PART", b.part}, {"OFL", b.ofl}})});
-    if (v.on("git")) p.files.push_back({".gitignore", "build/\n.Xil/\n*.jou\n*.log\n*.str\n"});
+    if (v.on("git")) p.files.push_back({".gitignore", "build/\n.Xil/\n*.jou\n*.log\n*.str\n*.backup.jou\n*.backup.log\nusage_statistics_webtalk.*\nwebtalk*\nclockInfo.txt\n.cache/\n*.cache/\n*.hw/\n*.runs/\n*.sim/\n*.ip_user_files/\n"});
     if (v.on("readme"))
         p.files.push_back({"README.md", "# " + name + "\n\nFor the " + b.name + " (" + b.part + ").\n\n```sh\nmake bit    # build/top.bit, with Vivado\n" +
                                              std::string(sim != "None" ? "make test   # the testbench\n" : "") + (v.on("lint") ? "make lint   # Verilator's lint\n" : "") +
                                              "openFPGALoader -b " + b.ofl + " build/top.bit\n```\n"});
+    return p;
+}
+
+// Vitis HLS: a C++ function synthesized to RTL (the unified flow,
+// v++ --mode hls with an hls_config.cfg), its C testbench, a Makefile for
+// each step, and a .clangd that finds Vitis's own headers (ap_int.h) where
+// AMD installs them, so that clangd does not mark every HLS type an error.
+ProjectPlan hls_plan(const ProjectValues& values) {
+    const Get v{values};
+    ProjectPlan p;
+    const std::string name = v["name"], top = project_ident(v["top"].empty() ? std::string("fir") : v["top"]);
+    std::string part = v["part"];
+    if (const FpgaBoard* b = fpga_board(part); b && part == b->name) part = b->part;  // (a board's name: its part)
+    p.files.push_back({"src/" + top + ".h", filled(R"(#pragma once
+// @TOP@: a 16-tap FIR filter, one sample in and one out each call.
+constexpr int kTaps = 16;
+using sample_t = int;
+using coef_t = int;
+using acc_t = long long;
+
+void @TOP@(sample_t x, sample_t* y);
+)",
+                                                   {{"TOP", top}})});
+    p.files.push_back({"src/" + top + ".cpp", filled(R"(#include "@TOP@.h"
+
+// The coefficients, and the delay line shifted one place a sample: fully
+// partitioned, so that each tap is a register and the loop is one cycle.
+static const coef_t kCoef[kTaps] = {1, 2, 3, 4, 5, 6, 7, 8, 8, 7, 6, 5, 4, 3, 2, 1};
+
+void @TOP@(sample_t x, sample_t* y) {
+#pragma HLS INTERFACE mode=ap_none port=x
+#pragma HLS INTERFACE mode=ap_vld port=y
+#pragma HLS PIPELINE II=1
+    static sample_t shift[kTaps];
+#pragma HLS ARRAY_PARTITION variable=shift type=complete
+    acc_t acc = 0;
+taps:
+    for (int i = kTaps - 1; i >= 0; --i) {
+#pragma HLS UNROLL
+        shift[i] = i == 0 ? x : shift[i - 1];
+        acc += static_cast<acc_t>(shift[i]) * kCoef[i];
+    }
+    *y = static_cast<sample_t>(acc);
+}
+)",
+                                                     {{"TOP", top}})});
+    p.open = "src/" + top + ".cpp";
+    p.files.push_back({"tb/" + top + "_tb.cpp", filled(R"(// @TOP@'s C testbench: an impulse in, the coefficients out (C simulation
+// and C/RTL co-simulation both run it; 0 is a pass).
+#include <cstdio>
+
+#include "../src/@TOP@.h"
+
+int main() {
+    int errors = 0;
+    const int want[kTaps] = {1, 2, 3, 4, 5, 6, 7, 8, 8, 7, 6, 5, 4, 3, 2, 1};
+    for (int n = 0; n < kTaps + 4; ++n) {
+        sample_t y = 0;
+        @TOP@(n == 0 ? 1 : 0, &y);
+        const int expect = n < kTaps ? want[n] : 0;
+        if (y != expect) {
+            std::printf("ERROR: sample %d: %d, not %d\n", n, y, expect);
+            ++errors;
+        }
+    }
+    std::printf(errors ? "FAIL: %d\n" : "PASS\n", errors);
+    return errors ? 1 : 0;
+}
+)",
+                                                       {{"TOP", top}})});
+    p.files.push_back({"hls_config.cfg", filled(R"(# Vitis HLS's unified flow: v++ -c --mode hls --config hls_config.cfg (make synth).
+part=@PART@
+
+[hls]
+flow_target=vivado
+package.output.format=ip_catalog
+syn.top=@TOP@
+syn.file=src/@TOP@.cpp
+tb.file=tb/@TOP@_tb.cpp
+clock=@CLOCK@
+)",
+                                                {{"PART", part}, {"TOP", top}, {"CLOCK", v["clock"].empty() ? std::string("10ns") : v["clock"]}})});
+    p.files.push_back({"Makefile", R"(# make (or make csim): C simulation; make synth: synthesis to RTL; make cosim: C/RTL co-simulation.
+# (Vitis's tools where AMD installs them, when the PATH has none: a shell over ssh has no settings64.sh sourced.)
+VITIS_BIN := $(lastword $(sort $(wildcard /tools/Xilinx/*/Vitis/bin /tools/Xilinx/Vitis/*/bin /opt/Xilinx/*/Vitis/bin /opt/Xilinx/Vitis/*/bin $(HOME)/Xilinx/*/Vitis/bin)))
+ifeq ($(shell command -v vitis-run 2>/dev/null),)
+ifneq ($(VITIS_BIN),)
+export PATH := $(VITIS_BIN):$(PATH)
+endif
+endif
+CFG := --config hls_config.cfg --work_dir hls
+
+csim:
+	vitis-run --mode hls --csim $(CFG)
+
+synth:
+	v++ -c --mode hls $(CFG)
+
+cosim: synth
+	vitis-run --mode hls --cosim $(CFG)
+
+clean:
+	rm -rf hls *.log logs .Xil
+
+.PHONY: csim synth cosim clean
+)"});
+    // (Run once it is made, where it is made: Vitis's include folder for clangd.)
+    p.then = "inc=; for d in /tools/Xilinx/*/Vitis/include /tools/Xilinx/Vitis/*/include /tools/Xilinx/Vitis_HLS/*/include /opt/Xilinx/*/Vitis/include /opt/Xilinx/Vitis/*/include "
+             "\"$HOME\"/Xilinx/*/Vitis/include; do [ -f \"$d/ap_int.h\" ] && inc=\"$d\"; done; "
+             "{ printf 'CompileFlags:\\n  Add: [-xc++, -std=c++14, -Isrc'; [ -n \"$inc\" ] && printf ', -I%s' \"$inc\"; printf ']\\n'; } > .clangd";
+    if (v.on("git")) p.files.push_back({".gitignore", "hls/\nlogs/\n*.log\n.Xil/\n"});
+    if (v.on("readme"))
+        p.files.push_back({"README.md", "# " + name + "\n\n`" + top + "` in `src/`, synthesized by Vitis HLS for " + part + ", tested by `tb/" + top +
+                                             "_tb.cpp`.\n\n```sh\nmake          # C simulation\nmake synth    # synthesis (hls/" + top +
+                                             "/syn/report)\nmake cosim    # C/RTL co-simulation\n```\n\nblit's HLS commands (C sim, synthesis, co-simulation, Show the HLS report) run the same steps.\n"});
     return p;
 }
 
@@ -1725,6 +1854,20 @@ const std::vector<ProjectKind>& project_kinds() {
                          flag("readme", "README.md", true),
                      },
                      fpga_plan});
+        k.push_back({"Vitis HLS",
+                     "C++ synthesized to RTL, a C testbench",
+                     {
+                         text("top", "Top function", "fir"),
+                         choice("part", "Part or board", [] {
+                             std::vector<std::string> parts = board_names();
+                             parts.push_back("xczu3eg-sbva484-1-e");
+                             parts.push_back("xcvu9p-flga2104-2-i");
+                             return parts;
+                         }()),
+                         text("clock", "Clock", "10ns"),
+                         flag("readme", "README.md", true),
+                     },
+                     hls_plan});
         k.push_back({"STM32",
                      "STM32H743 firmware, CMake, Arm's GCC",
                      {

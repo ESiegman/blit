@@ -936,6 +936,16 @@ void App::test_run(const std::vector<size_t>& which, bool coverage) {
         dirty_ = true;
     };
     if (std::ranges::all_of(pick, [&](size_t i) { return u.tests[i].runner == TestCase::kHdl || u.tests[i].runner == TestCase::kFormal; })) return go();
+    // (Nor pytest's in an HDL design's folder: cocotb's runner under pytest
+    // builds its simulation itself, and the folder's make is the FPGA's
+    // bitstream, which a test then waited minutes for and failed before.)
+    auto cocotb = [&](size_t i) {  // (a pytest file that runs cocotb: here or on another machine)
+        const TestCase& c = u.tests[i];
+        if (c.runner != TestCase::kPytest || c.group.empty()) return false;
+        std::string text;
+        return fs_read(c.group.starts_with("/") || is_remote(c.group) ? c.group : u.root + "/" + c.group, &text, 1u << 20) && text.find("cocotb") != std::string::npos;
+    };
+    if (std::ranges::all_of(pick, [&](size_t i) { return u.tests[i].runner == TestCase::kHdl || (u.tests[i].runner == TestCase::kPytest && (lab_hdl() || cocotb(i))); })) return go();
     build_first("the tests", std::move(go));
 }
 

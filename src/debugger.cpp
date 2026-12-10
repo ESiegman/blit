@@ -127,7 +127,10 @@ std::string native(std::string_view want) {
         "if [ -n \"$BLIT_DEBUG_PROGRAM\" ] && grep -q -a -m1 'hipFatBinSegmen[t]' \"$BLIT_DEBUG_PROGRAM\" 2>/dev/null; then "
         // (The HIP runtime's code objects loaded at once, so that breakpoints in
         // kernels are placed before they run; the debug agent's support on. A
-        // run configuration's env, exported before, wins.)
+        // run configuration's env, exported before, wins. A kernel's line is
+        // not known until its code object is loaded, after the program has
+        // started: rocgdb is told to keep such a breakpoint pending, which in
+        // DAP it refused, so kernel breakpoints never stopped.)
         ": \"${HIP_ENABLE_DEFERRED_LOADING:=0}\" \"${HSA_ENABLE_DEBUG:=1}\"; export HIP_ENABLE_DEFERRED_LOADING HSA_ENABLE_DEBUG; "
         // (Loaded at once, the runtime wants code for every GPU, and aborts in
         // __hipRegisterFunction on one the program was not built for: a
@@ -141,7 +144,7 @@ std::string native(std::string_view want) {
         "i=0; v=; all=1; for a in $(\"$e\" 2>/dev/null | grep -v '^gfx000$'); do "
         "if printf '%s\\n' $t | grep -qx \"$a\"; then v=${v:+$v,}$i; else all=0; fi; i=$((i+1)); done; "
         "if [ $all = 0 ] && [ -n \"$v\" ]; then ROCR_VISIBLE_DEVICES=$v; export ROCR_VISIBLE_DEVICES; fi; fi; fi; "
-        "for d in rocgdb ${ROCM_PATH:+\"$ROCM_PATH/bin/rocgdb\"} /opt/rocm/bin/rocgdb $(ls -d /opt/rocm-*/bin/rocgdb 2>/dev/null | sort -t- -k2 -V | tail -n 1); do if command -v $d >/dev/null 2>&1; then echo 'blit-debugger: gdb (rocgdb)' >&2; command -v stdbuf >/dev/null 2>&1 && exec stdbuf -oL $d -q -i dap; exec $d -q -i dap; fi; done; fi; ";
+        "for d in rocgdb ${ROCM_PATH:+\"$ROCM_PATH/bin/rocgdb\"} /opt/rocm/bin/rocgdb $(ls -d /opt/rocm-*/bin/rocgdb 2>/dev/null | sort -t- -k2 -V | tail -n 1); do if command -v $d >/dev/null 2>&1; then echo 'blit-debugger: gdb (rocgdb)' >&2; command -v stdbuf >/dev/null 2>&1 && exec stdbuf -oL $d -q -iex 'set breakpoint pending on' -i dap; exec $d -q -iex 'set breakpoint pending on' -i dap; fi; done; fi; ";
     // (By its path: lldb-dap asks for itself to be run in a terminal, runInTerminal, by
     // the name it was started with, made a path from the folder it was started in.)
     const std::string lldb = "for d in lldb-dap lldb-vscode; do p=$(command -v $d 2>/dev/null) && [ -n \"$p\" ] && exec \"$p\"; done; ";
@@ -377,6 +380,17 @@ std::string laid_over(const std::string& base, const std::string& over) {
     std::string out;
     laid_over(out, b.root(), o.root());
     return out;
+}
+
+// A Python program that is not a .py: a script whose first line runs
+// Python (uv's and pip's console scripts in .venv/bin: pytest, a project's
+// own command). Debugged with debugpy, as its file; lldb said "not a valid
+// executable". Here alone.
+bool python_script(const std::string& path) {
+    if (path.empty() || is_remote(path) || path.ends_with(".py") || path.find('/') == std::string::npos) return false;
+    std::string head;
+    if (!fs_read(path, &head, 256) || !head.starts_with("#!")) return false;
+    return head.substr(0, head.find('\n')).find("python") != std::string::npos;
 }
 
 // Whether a program reads what is typed to it (its input given a terminal
@@ -2645,6 +2659,12 @@ void Debugger::debug_native_too() {
 // "Debug Python and native together": the Python program F5 debugs, under
 // debugpy; once debugpy says which process it is, the native debugger
 // (lldb-dap, gdb) attached to it too.
+void Debugger::debug_mixed_arm() {
+    State& u = *s_;
+    if (u.state != State::kIdle) debug_park();
+    u.mixed_next = true;
+}
+
 void Debugger::debug_mixed_start() {
     State& u = *s_;
     if (u.state != State::kIdle && !u.python.empty() && !u.mixed) return debug_native_too();  // (one under way: the native debugger beside it)
@@ -3760,7 +3780,7 @@ void Debugger::debug_launch() {
     if (u.state != State::kIdle || u.program.empty()) return;  // (started meanwhile, another way)
     const BuildTask::Debug& how = u.conf;
     const bool as_module = u.program.starts_with("-m ");  // (python -m's: from the folder)
-    const bool python = how.adapter == "debugpy" || (how.adapter.empty() && (u.program.ends_with(".py") || as_module));
+    const bool python = how.adapter == "debugpy" || (how.adapter.empty() && (u.program.ends_with(".py") || as_module || python_script(u.program)));
     // (A Python file of the project's runs from the project's folder, as
     // its relative paths mean: as other IDEs run it. A program, from its own.)
     const std::string folder = host_.folder();

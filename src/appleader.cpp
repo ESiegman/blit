@@ -389,7 +389,8 @@ std::vector<Leaf> leader_tree() {
     cmd("CG", "debug a fuzz crash\xE2\x80\xA6", "Debug a fuzzing crash\xE2\x80\xA6");
 
     group("r", "run / build");
-    cmd("rb", "build", "Run the build task");
+    cmd("rb", "build", "Build the project");
+    cmd("rB", "run the chosen task (Run button)", "Run the chosen task");
     cmd("rs", "stop", "Stop the build");
     cmd("rl", "build log", "Show Build");
     cmd("rc", "CMake config\xE2\x80\xA6", "Choose the CMake configuration\xE2\x80\xA6");

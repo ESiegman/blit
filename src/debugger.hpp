@@ -294,6 +294,7 @@ public:
     // (the Python frames where the interpreter's frames run them, between
     // the C and C++ frames), the keys going to whichever side has stopped.
     void debug_mixed_start();
+    void debug_mixed_arm();  // (the next Python session, a test's too, gets the native debugger beside it)
     std::string debug_mixed_dump();  // (the tests: that stack, inner first)
     // The debugger's signals (gdb's `info signals`, lldb's `process handle`)
     // in a tab: each stops the program, is said, is passed to it or not.

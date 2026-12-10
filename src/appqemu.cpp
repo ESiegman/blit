@@ -78,4 +78,92 @@ void App::qemu_replay_pick() {
     });
 }
 
+// "Debug the firmware under QEMU…": with no run configuration for it, the
+// ELF and QEMU's machine chosen, and a configuration with the qemu debug
+// preset added to .blit/run.json, then debugged at once (F5 after that).
+// (A run.json written by hand was the only way, and nothing said so.)
+namespace {
+
+// QEMU's Arm machines a Cortex-M firmware runs on (qemu-system-arm -M help).
+constexpr const char* kQemuMachines[] = {"mps2-an385 (Cortex-M3)", "mps2-an386 (Cortex-M4)", "mps2-an500 (Cortex-M7)", "mps2-an505 (Cortex-M33)", "netduinoplus2 (STM32F405)",
+                                         "olimex-stm32-h405 (STM32F405)", "stm32vldiscovery (STM32F100)", "lm3s6965evb (Cortex-M3)", "microbit (nRF51)"};
+
+// A configuration put in run.json's "configurations": appended after the
+// others, or a new file with it alone.
+bool run_json_add(const std::string& path, const std::string& config, std::string* why) {
+    std::string text;
+    if (!fs_read(path, &text, 4u << 20) || text.find_first_not_of(" \t\r\n") == std::string::npos)
+        return fs_mkdirs(parent_of(path), why) && fs_write(path, "{ \"configurations\": [\n  " + config + "\n] }\n", why);
+    const size_t key = text.find("\"configurations\"");
+    const size_t open = key == std::string::npos ? std::string::npos : text.find('[', key);
+    if (open == std::string::npos) return *why = "it has no \"configurations\" list", false;
+    int depth = 0;
+    bool str = false, any = false;
+    for (size_t i = open; i < text.size(); ++i) {
+        const char c = text[i];
+        if (str) {
+            if (c == '\\') ++i;
+            else if (c == '"') str = false;
+            continue;
+        }
+        if (c == '"') str = true;
+        if (c == '[' || c == '{') ++depth;
+        else if (c == ']' || c == '}') {
+            if (--depth == 0) {
+                text.insert(i, std::string(any ? "," : "") + "\n  " + config + "\n");
+                return fs_write(path, text, why);
+            }
+        }
+        if (depth >= 1 && i > open && c != ' ' && c != '\n' && c != '\t' && c != '\r') any = true;
+    }
+    return *why = "its \"configurations\" list does not end", false;
+}
+
+}  // namespace
+
+void App::qemu_debug_pick() {
+    const std::string root = build_root();
+    if (root.empty()) return notify("Open the firmware's folder first", 1);
+    if (!build_ready_for(root)) return build_when_ready([this] { qemu_debug_pick(); });
+    // (One there already: debugged.)
+    if (const BuildTask* c = run_config(); c && c->board.set && board_preset(c->board) == "qemu") return command_by_title("Start or continue debugging");
+    std::vector<std::string> elfs;
+    for (const std::string& p : build_programs())
+        if (p.ends_with(".elf") || p.ends_with(".axf") || p.find('.') == std::string::npos || p.rfind('/') > p.rfind('.')) elfs.push_back(p);
+    auto with_elf = [this, root](const std::string& elf) {
+        if (elf.empty()) return;
+        std::vector<std::string> machines(std::begin(kQemuMachines), std::end(kQemuMachines));
+        find_choose_item("QEMU's machine for " + elf.substr(elf.rfind('/') + 1), machines, [this, root, elf, machines](int i) {
+            if (i < 0 || static_cast<size_t>(i) >= machines.size()) return;
+            const std::string machine = machines[static_cast<size_t>(i)].substr(0, machines[static_cast<size_t>(i)].find(' '));
+            const std::string rel = elf.starts_with(root + "/") ? elf.substr(root.size() + 1) : elf;
+            std::string name = rel.substr(rel.rfind('/') + 1);
+            if (const size_t dot = name.rfind('.'); dot != std::string::npos && dot > 0) name.resize(dot);
+            name += " (QEMU " + machine + ")";
+            auto q = [](const std::string& s) {
+                std::string o = "\"";
+                for (const char c : s) o += c == '"' || c == '\\' ? std::string("\\") + c : std::string(1, c);
+                return o + "\"";
+            };
+            const std::string config = "{ \"name\": " + q(name) + ", \"program\": " + q(rel) + ",\n    \"board\": { \"elf\": " + q(rel) + ", \"debug\": { \"preset\": \"qemu\", \"machine\": " + q(machine) + " } } }";
+            const std::string path = root + "/" + kRunConfigs;
+            std::string why;
+            if (!run_json_add(path, config, &why)) return notify("Cannot add the configuration to " + std::string(kRunConfigs) + ": " + why, 1);
+            notify("Added " + name + " to " + std::string(kRunConfigs) + ": F5 debugs it under QEMU from now on");
+            build_changed();
+            build_when_ready([this, name] {
+                run_config_choose(name);
+                command_by_title("Start or continue debugging");
+            });
+        });
+    };
+    if (elfs.empty()) return find_choose(kFindInput, "The firmware's ELF (build it first)", root + "/", [with_elf](const std::string& typed) { with_elf(typed); });
+    if (elfs.size() == 1) return with_elf(elfs[0]);
+    std::vector<std::string> items;
+    for (const std::string& e : elfs) items.push_back(e.starts_with(root + "/") ? e.substr(root.size() + 1) : e);
+    find_choose_item("The firmware to run under QEMU", items, [elfs, with_elf](int i) {
+        if (i >= 0 && static_cast<size_t>(i) < elfs.size()) with_elf(elfs[static_cast<size_t>(i)]);
+    });
+}
+
 }  // namespace blit

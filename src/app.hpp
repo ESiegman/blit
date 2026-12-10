@@ -3116,6 +3116,7 @@ private:
     std::string bench_variants_;
     // Firmware under QEMU recorded, and replayed stepping back (appqemu.cpp).
     void qemu_record();
+    void qemu_debug_pick();  // "Debug the firmware under QEMU…": an ELF and a machine chosen, a run configuration written for it, F5
     void qemu_replay_pick();  // (a task's run's benchmark results being kept: its scripts' variants)
     u64 nb_spent_ns_ = 0;  // (for the tests: the main thread's time taking in what kernels said)
     // The terminals' split along the bottom, the one the build's output
@@ -3584,6 +3585,7 @@ private:
     void build_note(const std::string& row, const std::string& words);
     const BuildTask* board_config();  // the Run button's run configuration if it has a board, else the first that has one
     const BuildTask* board_config_on(const SerialPortId& port);  // the one whose board's serial port that is (its serial.port, or its probe's serial number), if one is
+    void build_default();  // the folder's build, never a run configuration (the Run button may run one)
     void build_run(int index, const std::string& chosen = {});  // (chosen: the command of a task that asks which, the one chosen)
     void build_option(int row);  // a task of the Build tab's (-1: the Run button's)
     void build_environment_apply();              // the environment chosen, laid over each run configuration's variables
@@ -4047,6 +4049,7 @@ public:  // (the leader's menu and the card painters ask these from outside the 
     void lab_tick();
     bool lab_watch_usb() const;
     bool lab_has(int kind) const;
+    bool lab_hdl() const;  // the folder has HDL sources (an FPGA's or a testbench's), as the targets were looked for
     // The right strip's tool windows other than the Inspector (appright.cpp).
     enum : int { kRightOutline = 1, kRightHistory = 2, kRightMessages = 3, kRightScript = 4 };
     struct RightUi;

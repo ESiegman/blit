@@ -474,7 +474,7 @@ def test_what_each_preset_starts(t):
     t.check(
         "probe-rs (an ST-LINK's): its gdb server",
         plan(t, "{ %s }" % STLINK),
-        'probe-rs | gdb: arm-none-eabi-gdb gdb-multiarch gdb:arm | server: {probe-rs} gdb --chip STM32F411CEUx --probe 0483:374e:004D00283133510F37363734 --non-interactive --gdb-connection-string 127.0.0.1:1337 | target: 127.0.0.1:1337 | after: monitor reset halt; maintenance flush register-cache | to main | flashed first | {"program":"@/fw/cm.elf","target":"127.0.0.1:1337"} ;; probe-rs | gdb: arm-none-eabi-gdb gdb-multiarch gdb:arm | server: {probe-rs} gdb --chip STM32F411CEUx --probe 0483:374e:004D00283133510F37363734 --non-interactive --gdb-connection-string 127.0.0.1:1337 | target: 127.0.0.1:1337 | after:  | {"program":"@/fw/cm.elf","target":"127.0.0.1:1337"}',
+        'probe-rs | gdb: arm-none-eabi-gdb gdb-multiarch gdb:arm | server: {probe-rs} gdb --chip STM32F411CEUx --probe 0483:374e:004D00283133510F37363734 --non-interactive --gdb-connection-string 127.0.0.1:1337 | target: 127.0.0.1:1337 | after: set mem inaccessible-by-default off; monitor reset halt; maintenance flush register-cache | to main | flashed first | {"program":"@/fw/cm.elf","target":"127.0.0.1:1337"} ;; probe-rs | gdb: arm-none-eabi-gdb gdb-multiarch gdb:arm | server: {probe-rs} gdb --chip STM32F411CEUx --probe 0483:374e:004D00283133510F37363734 --non-interactive --gdb-connection-string 127.0.0.1:1337 | target: 127.0.0.1:1337 | after: set mem inaccessible-by-default off | {"program":"@/fw/cm.elf","target":"127.0.0.1:1337"}',
     )
     # Wokwi: wokwi-cli's GDB server, from the project's folder, the simulation paused for gdb; gdb waits a minute for its port.
     got = first(plan(t, '{ "chip": "esp32s3", "debug": "wokwi" }'))
@@ -530,7 +530,7 @@ def test_what_each_preset_starts(t):
     t.check(
         "a board with no flash tool: gdb loads it",
         first(plan(t, '{ "chip": "STM32F411CEUx", "debug": "probe-rs" }')),
-        'probe-rs | gdb: arm-none-eabi-gdb gdb-multiarch gdb:arm | server: {probe-rs} gdb --chip STM32F411CEUx --non-interactive --gdb-connection-string 127.0.0.1:1337 | target: 127.0.0.1:1337 | after: monitor reset halt; maintenance flush register-cache; load | to main | flashed first | {"program":"@/fw/cm.elf","target":"127.0.0.1:1337"}',
+        'probe-rs | gdb: arm-none-eabi-gdb gdb-multiarch gdb:arm | server: {probe-rs} gdb --chip STM32F411CEUx --non-interactive --gdb-connection-string 127.0.0.1:1337 | target: 127.0.0.1:1337 | after: set mem inaccessible-by-default off; monitor reset halt; maintenance flush register-cache; load | to main | flashed first | {"program":"@/fw/cm.elf","target":"127.0.0.1:1337"}',
     )
     t.check("what a preset needs and the board lacks: said", plan(t, '{ "debug": "probe-rs" }'), "probe-rs: probe-rs needs the board's chip ;; probe-rs: probe-rs needs the board's chip")
     board(t, '{ "chip": "x", "debug": "gdbserver" }')
