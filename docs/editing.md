@@ -595,7 +595,12 @@ defined and declared and its type is (each a link to go to), its
 references by file (each a link to the first), how often this file names
 it and how many of those read or write it, what calls it and what it
 calls, the types it derives from and those that derive from it (each a
-link), how many overrides it has, a pin or clock of a CubeMX project, an
+link), how many overrides it has; in C and C++, where it is in memory
+as Clang lays it out: a struct's, class's or union's size, alignment and
+padding, a field's offset (and a bit-field's bits) and size, a
+variable's size, and the record's layout under it, a bar of its bytes
+with the holes hatched and each field's offset, type and size, a
+member's own fields a level down; a pin or clock of a CubeMX project, an
 HDL module and its ports, a peripheral's registers), the **Outline** (the
 file's symbols as a tree, namespaces over classes over their members:
 the chevron by a symbol folds it, and with the keyboard in it `j` and `k`

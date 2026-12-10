@@ -42,6 +42,7 @@
 
 #include "app.hpp"
 #include "cmakeproj.hpp"
+#include "cxxtext.hpp"
 #include "engine.hpp"
 #include "fsio.hpp"
 #include "look.hpp"
@@ -700,13 +701,18 @@ enum Tint : u8 { kTText, kTMuted, kTAccent, kTGreen, kTRed, kTAmber, kTFaint };
 struct ILine {
     // (kItem: a place in a list (a caller, a base class), its name in the
     // code font in a, where it is in b, the file to go to in d.)
-    enum Kind : u8 { kHead, kKv, kText, kPort, kTitle, kCode, kLink, kKvCode, kItem } kind = kText;
+    // (kLayRow: a row of a record's layout, its offset in a, field in b,
+    // type in c, size in d; kBar: the record's bytes, each field's share in segs.)
+    enum Kind : u8 { kHead, kKv, kText, kPort, kTitle, kCode, kLink, kKvCode, kItem, kLayRow, kBar } kind = kText;
     std::string a, b, c, d;
     Tint ta = kTText, tb = kTText, tc = kTMuted;
     bool bold = false;
     u64 line = 0, col = 0;  // (kLink, kItem: where in d to go, from 1)
     // (kCode, kKvCode: its code's colours as the editor has them, each run's end in bytes; none: one colour.)
     std::vector<std::pair<u32, std::array<float, 4>>> runs = {};
+    // (kBar: each stretch's start and end, as shares of the record, and what
+    // it is: 0 or 1 a field (taking turns), 2 padding, 3 the one at the cursor.)
+    std::vector<std::array<float, 3>> segs = {};
 };
 
 }  // namespace
@@ -746,6 +752,11 @@ struct App::LabUi {
     u64 text_pane = 0;  // (the split with text last in front)
     std::string word;
     Lsp::Inspected insp;  // what the language servers said of the word at the cursor (insp.offset: where; ~0 nothing yet)
+    // The symbol's layout in memory (Clang's, App::struct_layout_ask): asked
+    // once for each text and name, and what came back.
+    std::string layout_key, layout_why;
+    bool layout_busy = false;
+    std::vector<RecordLayout> layouts;
     u64 hover_gen = 0;
     // What happens: a build's end, the debugger's stop.
     bool ev_live = false, ev_stopped = false, by_stop = false;
@@ -1781,6 +1792,7 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
                 }
             }
             if (!scope.empty()) kv("in", scope, kTMuted);
+            const size_t facts_at = L.size();  // (clangd's size and offset rows: dropped below for the layout's, which say more)
             for (const auto& f : facts) {
                 const bool codey = f[0] == "type" || f[0] == "returns" || f[0] == "value";
                 L.push_back({codey ? ILine::kKvCode : ILine::kKv, f[0], f[1], {}, {}, kTMuted, codey ? kTAccent : kTText});
@@ -1818,6 +1830,114 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
                     std::string t;
                     for (const std::string& word : traits) t += (t.empty() ? "" : " \xC2\xB7 ") + word;
                     kv("is", t);
+                }
+            }
+            // Where it is in memory (C and C++, from Clang's layout of its
+            // record): a type's size, alignment and padding; a field's offset,
+            // size and bits; a variable's size; and below, the record's
+            // fields, each byte accounted for.
+            const RecordLayout* lay = nullptr;  // (the record to lay out)
+            const LayoutRow* mine = nullptr;     // (the field at the cursor in it, or the variable's own)
+            u64 lay_size = 0;
+            {
+                const bool cxx = lang == "cpp" || lang == "c" || lang == "cuda" || lang == "objc";
+                const bool record = kind == "struct" || kind == "class" || kind == "union";
+                const bool field = kind == "field";
+                const bool var = kind == "variable" || kind == "param" || kind == "parameter";
+                std::string type;
+                for (const auto& f : facts)
+                    if (f[0] == "type") type = f[1];
+                if (const size_t aka = type.find(" (aka "); aka != std::string::npos) type.resize(aka);
+                const bool refers = !type.empty() && type.find('&') != std::string::npos && type.find('(') == std::string::npos;  // (a reference: its type's size, not the reference's)
+                while (!type.empty() && (type.back() == '&' || type.back() == ' ')) type.pop_back();
+                std::string container = scope;
+                if (const size_t lt = container.find('<'); lt != std::string::npos) container.clear();  // (a template's member: no one record)
+                std::vector<std::string> names, types;
+                if (record && !name.empty() && name.find('<') == std::string::npos) names.push_back(name);
+                if (field && !container.empty()) names.push_back(container);
+                if ((field || var) && !type.empty() && type.find("auto") == std::string::npos) types.push_back("__typeof__(" + type + ")");
+                if (cxx && answered && (!names.empty() || !types.empty())) {
+                    std::string lk = std::to_string(d.id) + "\x1f" + std::to_string(ed.revision()) + "\x1f";
+                    for (const std::string& n : names) lk += n + "\x1f";
+                    for (const std::string& t : types) lk += t + "\x1f";
+                    if (lk != u.layout_key && !u.layout_busy) {
+                        u.layout_key = lk;
+                        u.layouts.clear();
+                        u.layout_why.clear();
+                        std::string why;
+                        u.layout_busy = struct_layout_ask(d, names, types, "-inspector", [this, lk](std::vector<RecordLayout> all, std::string first) {
+                            if (!lab_) return;
+                            LabUi& v = *lab_;
+                            v.layout_busy = false;
+                            if (v.layout_key != lk) return;
+                            v.layouts = std::move(all);
+                            v.layout_why = first;
+                            ++v.hover_gen;
+                            dirty_ = true;
+                        }, &why);
+                        if (!u.layout_busy) u.layout_why = why;
+                    }
+                    if (lk == u.layout_key) {
+                        auto named = [&](const std::string& n) -> const RecordLayout* {
+                            for (const RecordLayout& x : u.layouts)
+                                if (x.name == n || x.name.ends_with("::" + n) || x.name == "struct " + n) return &x;
+                            return nullptr;
+                        };
+                        const RecordLayout* probe = nullptr;
+                        for (const RecordLayout& x : u.layouts)
+                            if (x.name == "__blit_layout_of0") probe = &x;
+                        if (record) lay = named(name);
+                        if (field && !container.empty() && (lay = named(container)))
+                            for (const LayoutRow& r : lay->rows)
+                                if (r.depth == 0 && !r.padding && r.name == name) mine = &r;
+                        const LayoutRow* own = nullptr;  // (the variable's or field's own type, from the probe)
+                        if (probe)
+                            for (const LayoutRow& r : probe->rows)
+                                if (r.depth == 0 && r.name == "__blit_v") own = &r;
+                        if (lay) {
+                            lay_size = lay->size;
+                        } else if (probe && own) {
+                            // (A variable: its type's layout is the probe's, a level down.)
+                            lay_size = own->bit_from >= 0 ? 0 : own->size;
+                        }
+                        auto bytes = [](u64 n) { return std::to_string(n) + (n == 1 ? " byte" : " bytes"); };
+                        auto bits_of = [&](const LayoutRow& r) {
+                            if (r.bit_from >= 0) return std::to_string(r.bit_to - r.bit_from + 1) + " bits";
+                            return bytes(r.size) + " \xC2\xB7 " + std::to_string(r.size * 8) + " bits";
+                        };
+                        if ((record && lay) || (field && mine) || (own && (field || var))) {
+                            const auto from = L.begin() + static_cast<std::ptrdiff_t>(std::min(facts_at, L.size()));
+                            L.erase(std::remove_if(from, L.end(), [](const ILine& x) { return x.kind == ILine::kKv && (x.a == "size" || x.a == "offset"); }), L.end());
+                        }
+                        if (record && lay) {
+                            kv("size", bytes(lay->size) + " \xC2\xB7 align " + std::to_string(lay->align));
+                            if (const u64 pad = lay->padding(); pad) kv("padding", bytes(pad) + " (" + std::to_string(pad * 100 / std::max<u64>(1, lay->size)) + "%)", kTAmber);
+                            else kv("padding", "none", kTMuted);
+                        }
+                        if (field && mine) {
+                            kv("offset", mine->bit_from >= 0 ? "byte " + std::to_string(mine->offset) + ", bits " + std::to_string(mine->bit_from) + "\xE2\x80\x93" + std::to_string(mine->bit_to)
+                                                             : "byte " + std::to_string(mine->offset));
+                            kv("size", bits_of(*mine));
+                        } else if (own && (field || var)) {
+                            kv("size", bits_of(*own) + (refers ? " (what it refers to)" : ""));
+                        }
+                        // (A variable or field of a record's type: that record's layout, from the probe.)
+                        if (!lay && probe && own && own->bit_from < 0) {
+                            static RecordLayout of_type;  // (only for this build of the lines: copied into L below)
+                            of_type = {};
+                            of_type.kind = "type";
+                            of_type.name = own->type;
+                            of_type.size = own->size;
+                            of_type.align = probe->align;
+                            for (const LayoutRow& r : probe->rows)
+                                if (r.depth >= 1) {
+                                    LayoutRow c2 = r;
+                                    c2.depth -= 1;
+                                    of_type.rows.push_back(std::move(c2));
+                                }
+                            if (!of_type.rows.empty()) lay = &of_type;
+                        }
+                    }
                 }
             }
             if (!docs.empty()) {
@@ -1885,6 +2005,49 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
             items("calls", in.callees);
             items("derives from", in.supertypes);
             items("derived by", in.subtypes);
+            // The record's layout: a bar of its bytes, then each field's offset,
+            // name, type and size, and each hole among them.
+            if (lay && !lay->rows.empty() && lay_size) {
+                std::string shown_name = lay->name;
+                if (shown_name.size() > 28) shown_name = shown_name.substr(0, 27) + "\xE2\x80\xA6";
+                heading("Layout", shown_name);
+                ILine bar{ILine::kBar, {}, {}, {}, {}};
+                bool odd = false;
+                const float total = static_cast<float>(lay_size);
+                for (const LayoutRow& r : lay->rows) {
+                    if (r.depth != 0) continue;
+                    const u64 sz = r.bit_from >= 0 ? 0 : r.size;
+                    const float a0 = static_cast<float>(r.offset) / total + (r.bit_from >= 0 ? static_cast<float>(r.bit_from) / 8.0f / total : 0.0f);
+                    const float a1 = r.bit_from >= 0 ? a0 + static_cast<float>(r.bit_to - r.bit_from + 1) / 8.0f / total : static_cast<float>(r.offset + sz) / total;
+                    const float what = r.padding ? 2.0f : &r == mine ? 3.0f : (odd = !odd) ? 0.0f : 1.0f;
+                    if (a1 > a0) bar.segs.push_back({a0, std::min(1.0f, a1), what});
+                }
+                L.push_back(std::move(bar));
+                size_t shown = 0;
+                // (A member's own fields under it, one level down, unless they
+                // are a library's insides: std::'s, or one with no name.)
+                bool inside_library = false;
+                for (const LayoutRow& r : lay->rows) {
+                    if (r.depth == 0) inside_library = r.type.find("std::") != std::string::npos || r.type.find("__") != std::string::npos;
+                    if (r.depth > 1 || (r.depth == 1 && (inside_library || r.name.find('/') != std::string::npos || (!r.padding && !r.size && r.bit_from < 0)))) continue;
+                    if (++shown > 40) {
+                        prose("and more: \"Show the struct's layout\" has every row", kTMuted, 1);
+                        break;
+                    }
+                    std::string off = std::to_string(r.offset);
+                    if (r.bit_from >= 0) off += ":" + std::to_string(r.bit_from) + "\xE2\x80\x93" + std::to_string(r.bit_to);
+                    const std::string size = r.bit_from >= 0 ? std::to_string(r.bit_to - r.bit_from + 1) + " bits" : std::to_string(r.size) + " B";
+                    std::string type = r.type;
+                    for (const char* q : {"class ", "struct ", "union ", "enum "})
+                        if (type.starts_with(q)) type.erase(0, std::strlen(q));
+                    ILine row{ILine::kLayRow, off, std::string(r.depth * 2, ' ') + (r.padding ? std::string("padding") : r.base ? type : r.name), r.padding || r.base ? std::string() : type, size};
+                    row.ta = r.padding ? kTAmber : &r == mine ? kTAccent : r.base || r.depth ? kTMuted : kTText;
+                    row.bold = &r == mine;
+                    L.push_back(std::move(row));
+                }
+            } else if (u.layout_busy && !u.layout_key.empty()) {
+                prose("Laying it out with Clang\xE2\x80\xA6", kTMuted, 1);
+            }
             // The problem at the name, if any.
             if (const std::vector<Diagnostic>* diags = lsp_.diagnostics_of(d.id))
                 for (const Diagnostic& x : *diags) {
@@ -2047,6 +2210,39 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
                 code_runs(lx + pt(84), y, lh, l, tint(c, l.tb), lr - lx - pt(84), true);
                 y += lh;
                 break;
+            case ILine::kBar: {
+                // The record's bytes as a bar: its fields taking turns in two
+                // tones, holes amber and hatched, the one at the cursor lit.
+                const int bh = pt(14), by = y + pt(3), bw = lr - lx;
+                ui.rect(lx, by, bw, bh, c.faint, static_cast<float>(pt(3)), 0.25f);
+                for (const auto& sg : l.segs) {
+                    const int a = lx + static_cast<int>(std::lround(sg[0] * static_cast<float>(bw))), b = lx + static_cast<int>(std::lround(sg[1] * static_cast<float>(bw)));
+                    const int sw = std::max(1, b - a - (b - a > pt(3) ? std::max(1, pt(1)) : 0));
+                    if (sg[2] == 2.0f) {
+                        ui.rect(a, by, sw, bh, c.amber, static_cast<float>(pt(2)), 0.22f);
+                        for (int hx = a - bh; hx < a + sw; hx += pt(5))  // (hatched)
+                            for (int k = 0; k < bh; k += std::max(1, pt(1))) {
+                                const int px2 = hx + k;
+                                if (px2 >= a && px2 < a + sw) ui.rect(px2, by + bh - 1 - k, std::max(1, pt(1)), std::max(1, pt(1)), c.amber, 0, 0.55f);
+                            }
+                    } else {
+                        ui.rect(a, by, sw, bh, sg[2] == 3.0f ? c.accent : c.blue, static_cast<float>(pt(2)), sg[2] == 3.0f ? 1.0f : sg[2] == 0.0f ? 0.55f : 0.32f);
+                    }
+                }
+                y += bh + pt(10);
+                break;
+            }
+            case ILine::kLayRow: {
+                // Offset | field (and its type, quiet) | size.
+                const int ow = pt(46), sw = pt(52);
+                ui.code(lx, y, lh, l.a, 10.5f, c.muted, ow - pt(6));
+                const int nx = lx + ow;
+                const int nw = ui.code(nx, y, lh, l.b, 11, tint(c, l.ta), lr - sw - nx - pt(6));
+                if (!l.c.empty() && nx + nw + pt(10) < lr - sw - pt(20)) ui.code(nx + nw + pt(8), y, lh, l.c, 10.5f, c.faint, lr - sw - (nx + nw + pt(8)) - pt(6));
+                ui.text_end(lr, y, lh, l.d, 10.5f, l.ta == kTAmber ? c.amber : c.muted);
+                y += lh;
+                break;
+            }
             case ILine::kItem: {
                 // A place in a list: its name in the code font, where it is at the right; a click goes there.
                 const int loc_w = l.b.empty() ? 0 : ui.text_w(l.b, 10.5f);

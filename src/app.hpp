@@ -57,6 +57,7 @@ struct FileList;
 struct HdlIndex;
 struct KicadDesign;
 struct MutationReport;
+struct RecordLayout;
 struct Netlist;  // netlist.hpp
 struct HdlModule;
 struct HdlPlace;
@@ -2317,6 +2318,8 @@ private:
     void define_set_pick();
     void macro_expand_here();
     void struct_layout_show();
+    bool struct_layout_ask(const Doc& d, const std::vector<std::string>& names, const std::vector<std::string>& types, const std::string& tag,
+                           std::function<void(std::vector<RecordLayout>, std::string)> then, std::string* why);
     i64 build_problem_here();
     i64 problem_picked() const;  // the build's problem picked in the Problems tab while it has the keyboard (-1: none)
     u64 build_problem_doc(size_t i) const;
