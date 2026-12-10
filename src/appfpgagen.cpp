@@ -600,7 +600,10 @@ void App::hdl_run_testbench(const std::string& which) {
         std::string opts;
         for (const std::string& o : sim_options)
             if (o != "--trace" && o != "-Wno-fatal") opts += " " + sh_word(o);
-        cmd = "mkdir -p build && verilator --binary --trace -j 0 -Wno-fatal -Wno-MULTITOP" + opts + " --top-module " + top + " --Mdir build/" + top + ".obj -o " + top + incs + srcs + " && build/" + top + ".obj/" + top;
+        // (The Verilator blit found, as its checks run it: the terminal's
+        // login shell may put another first on its PATH.)
+        const std::string vl = is_remote(root) ? std::string() : Lsp::find_program("verilator");
+        cmd = "mkdir -p build && " + (vl.empty() ? std::string("verilator") : sh_word(vl)) + " --binary --trace -j 0 -Wno-fatal -Wno-MULTITOP" + opts + " --top-module " + top + " --Mdir build/" + top + ".obj -o " + top + incs + srcs + " && build/" + top + ".obj/" + top;
     } else if (sim == "xsim")
         // (its waves logged into build/TOP.vcd by a Tcl script of blit's, as xsim writes none unless told)
         cmd = "mkdir -p build && xvlog --nolog" + std::string(sv ? " --sv" : "") + incs + srcs + " && xelab --nolog -debug typical " + top + " -s " + top + "_sim && " +

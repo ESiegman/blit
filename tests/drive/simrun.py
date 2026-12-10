@@ -261,7 +261,7 @@ def test_a_testbench_by_the_projects_simulator(t):
     def ran():
         if os.path.exists(t.path("ran.txt")):
             os.remove(t.path("ran.txt"))
-        t.once("workdir:%s;panel;frame;command:Run this testbench;%s" % (P, ENDED), P + "/tb.v", size="1600x900", env=env)
+        t.once("workdir:%s;panel;frame;command:Run this testbench;%s;builddump" % (P, ENDED), P + "/tb.v", size="1600x900", env=env)
         said = open(t.path("ran.txt")).read().split("\n") if os.path.exists(t.path("ran.txt")) else []
         return [l.replace(P + "/", "") for l in said if l and not l.startswith("verilator --lint-only")]  # (its checks as you type left out)
 
