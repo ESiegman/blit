@@ -587,8 +587,10 @@ plugged in (Rescan looks again), the speeds as chips, Open, and "Open a
 port by path…".
 
 **The right strip** opens docked tool windows down the right of the
-splits: the **Inspector** (what is under the cursor: the symbol and what
-the language server says of it, a pin or clock of a CubeMX project, an
+splits: the **Inspector** (what is under the cursor: the symbol and all
+the language server says of it, its kind, declaration, type, parameters
+and docs, where it is defined and declared and its type is (each a link
+to go to), how many references and overrides it has, a pin or clock of a CubeMX project, an
 HDL module and its ports, a peripheral's registers), the **Outline** (the
 file's symbols as a tree, namespaces over classes over their members:
 the chevron by a symbol folds it, and with the keyboard in it `j` and `k`

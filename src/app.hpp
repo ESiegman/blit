@@ -3350,6 +3350,7 @@ private:
     void debug_live_trigger();  // "Set the live watch's trigger..."
     std::string debug_live_scope_dump();
     bool debug_periph_hover(const std::string& periph, const std::string& reg, std::function<void(std::vector<std::string>)> then);
+    bool debug_hover_value(const std::string& expr, std::function<void(std::string, std::string)> then);
     void debug_fault_goto(u64 addr);
     std::string debug_fault_dump(bool report);  // (the tests: the Debug tab's line, or the report's lines)
     bool debug_fault_line(const std::string& name);  // (the tests: the report's cursor on a register's line)
@@ -4045,6 +4046,8 @@ public:  // (the leader's menu and the card painters ask these from outside the 
     void lab_sync();
     int lab_wait_ms() const;
     void lab_tick();
+    void value_palette(float out[32][4]) const;  // the theme's palette, with values' inks (look.hpp)
+    void lab_inspected();  // (an answer to the Inspector's questions: Lsp::kInspect)
     bool lab_watch_usb() const;
     bool lab_has(int kind) const;
     // The right strip's tool windows other than the Inspector (appright.cpp).

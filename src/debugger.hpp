@@ -227,6 +227,7 @@ public:
     void debug_periph_stopped();
     bool debug_periph_key(const SDL_KeyboardEvent& k);
     bool debug_periph_hover(const std::string& periph, const std::string& reg, std::function<void(std::vector<std::string>)> then);
+    bool debug_hover_value(const std::string& expr, std::function<void(std::string, std::string)> then);  // (a name's value under the mouse, while stopped)
     std::string debug_periph_dump();  // (the tests: the tab's lines)
     // Live watch (livewatch.hpp): expressions read while the board runs, in a tab of their own.
     void debug_live_open();                   // "Show the live watch"

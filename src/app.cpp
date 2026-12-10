@@ -3083,6 +3083,32 @@ void App::on_mouse_motion(const SDL_MouseMotionEvent& m) {
     scroll_to_cursor();
 }
 
+// The theme's palette with the inks values are shown in (look.hpp's
+// kInkValue*) in place of the syntax colours: the theme's own colours for
+// numbers, strings, constants and types, so a value reads as it would in
+// the code; a pointer and what is quiet a step toward the background.
+void App::value_palette(float out[32][4]) const {
+    std::memcpy(out, theme_.palette, sizeof theme_.palette);
+    const ThemeColors& tc = cfg_.theme(dark());
+    auto set = [&](u32 ink, const Rgb& c) { out[ink][0] = c.r, out[ink][1] = c.g, out[ink][2] = c.b, out[ink][3] = 1; };
+    auto mix = [&](u32 ink, const float* a, const float* b, float k) {
+        for (int i = 0; i < 3; ++i) out[ink][i] = a[i] + (b[i] - a[i]) * k;
+        out[ink][3] = 1;
+    };
+    auto same = [](const Rgb& a, const Rgb& b) { return a.r == b.r && a.g == b.g && a.b == b.b; };
+    const Rgb fg = tc.foreground;
+    const Rgb num = tc.syntax_color("number"), str = tc.syntax_color("string"), con = tc.syntax_color("boolean"), typ = tc.syntax_color("type");
+    set(kInkValueNumber, same(num, fg) ? tc.info : num);
+    set(kInkValueString, same(str, fg) ? tc.hint : str);
+    set(kInkValueConst, same(con, fg) ? (same(num, fg) ? tc.warning : num) : con);
+    set(kInkValueType, same(typ, fg) ? tc.muted : typ);
+    mix(kInkValueType, out[kInkValueType], theme_.popup_bg, 0.3f);  // (a type is quieter than a value)
+    set(kInkValuePlain, fg);
+    mix(kInkValueAddress, theme_.palette[kInkMuted], theme_.fg, 0.25f);
+    std::memcpy(out[kInkValueChanged], theme_.palette[kInkChanged], sizeof out[0]);
+    std::memcpy(out[kInkValueQuiet], theme_.palette[kInkMuted], sizeof out[0]);
+}
+
 void App::loop() {
     while (running_) loop_once(-1);
 }
@@ -3098,6 +3124,11 @@ bool App::loop_once(int block_ms) {
     bool happened = false;
     if (dirty_ || animating_ || fx_moving_) {
         while (SDL_PollEvent(&e)) handle_timed(e), happened = true;
+        // (While frames follow one another, a cursor gliding, a box fading,
+        // a spinner: the mouse's hover and the Inspector's question still
+        // come when they are due, not once everything has stopped moving.)
+        lsp_tick();
+        lab_tick();
     } else {
         // Idle: block here, using no CPU, until something happens, or
         // until the mouse has rested long enough for a hover popup, or a

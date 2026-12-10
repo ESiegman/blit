@@ -687,23 +687,22 @@ std::vector<LabAction> card_actions(const std::vector<LabTarget>& targets, const
     return out;
 }
 
-size_t lines_hash(const std::vector<InfoLine>& v) {
-    size_t h = v.size();
-    for (const InfoLine& l : v) h = h * 1000003 ^ std::hash<std::string>{}(l.text);
-    return h;
-}
-
 // The colours the Inspector's and the cards' words are in.
 enum Tint : u8 { kTText, kTMuted, kTAccent, kTGreen, kTRed, kTAmber, kTFaint };
 
 // One line of the Inspector: a heading (a, and c at its right), a fact (a
 // the key, b its value), words (a), or an HDL port (a its direction's
-// arrow, b its name, d its width, c the pin at the right).
+// arrow, b its name, d its width, c the pin at the right); a symbol's
+// title (a its name, c its kind as a badge), a line of code (a, in the
+// code font, on a well; c "first", "last" or "only" where the well's
+// corners round), a fact whose value is a place (a the key, b the place
+// as shown, d the path and line to go to), a fact in the code font (kKvCode).
 struct ILine {
-    enum Kind : u8 { kHead, kKv, kText, kPort, kTitle } kind = kText;
+    enum Kind : u8 { kHead, kKv, kText, kPort, kTitle, kCode, kLink, kKvCode } kind = kText;
     std::string a, b, c, d;
     Tint ta = kTText, tb = kTText, tc = kTMuted;
     bool bold = false;
+    u64 line = 0, col = 0;  // (kLink: where in d to go, from 1)
 };
 
 }  // namespace
@@ -741,9 +740,8 @@ struct App::LabUi {
     std::vector<ILine> lines;
     u64 word_doc = 0, word_off = ~0ull, word_ns = 0, asked_off = ~0ull;
     u64 text_pane = 0;  // (the split with text last in front)
-    size_t asked_hash = 0;
     std::string word;
-    std::vector<InfoLine> hover_lines;
+    Lsp::Inspected insp;  // what the language servers said of the word at the cursor (insp.offset: where; ~0 nothing yet)
     u64 hover_gen = 0;
     // What happens: a build's end, the debugger's stop.
     bool ev_live = false, ev_stopped = false, by_stop = false;
@@ -971,18 +969,28 @@ void App::lab_tick() {
             post_wake(Wake::kLab);
         }).detach();
     }
-    // The symbol at the cursor: the language server asked about it once it has rested there.
-    if (u.inspector && u.asked_off == ~0ull && u.word_ns && u.word_off != ~0ull && now >= u.word_ns + 350'000'000ull && lsp_.can_hover() && pane_->doc->id == u.word_doc) {
+    // The symbol at the cursor: the language servers asked about it once it
+    // has rested there (on a channel of their own: the mouse's hover and F12
+    // do not cancel it, nor it them). Their answers: lab_inspected().
+    if (u.inspector && u.asked_off == ~0ull && u.word_ns && u.word_off != ~0ull && now >= u.word_ns + 350'000'000ull && pane_->doc->id == u.word_doc &&
+        lsp_doc_ == pane_->doc && (lsp_.can_hover() || lsp_.can_define() || lsp_.can_references())) {
         u.asked_off = u.word_off;
-        u.asked_hash = lines_hash(lsp_.hover_lines());
-        lsp_.hover(u.word_off);
-    }
-    if (u.asked_off != ~0ull && lsp_.hover_offset() == u.asked_off && lines_hash(lsp_.hover_lines()) != u.asked_hash) {
-        u.hover_lines = lsp_.hover_lines();
-        u.asked_hash = lines_hash(u.hover_lines);
-        ++u.hover_gen;
+        lsp_.inspect(u.word_off);
+        ++u.hover_gen;  // ("asking…")
         dirty_ = true;
     }
+}
+
+// An answer to the Inspector's questions (Lsp::kInspect): taken in, if it
+// is about where the cursor still is.
+void App::lab_inspected() {
+    if (!lab_) return;
+    LabUi& u = *lab_;
+    const Lsp::Inspected& in = lsp_.inspected();
+    if (u.asked_off == ~0ull || in.offset != u.asked_off) return;
+    u.insp = in;
+    ++u.hover_gen;
+    dirty_ = true;
 }
 
 // The target a file belongs to: the one whose folder holds it (the
@@ -1488,7 +1496,7 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
         u.word_ns = now_ns();
         u.asked_off = ~0ull;
         u.word = w1 > w0 ? ed.buf.text(w0, w1 - w0) : std::string();
-        if (!u.hover_lines.empty()) u.hover_lines.clear(), ++u.hover_gen;
+        if (u.insp.offset != ~0ull) u.insp = {}, ++u.hover_gen;
     }
     const u64 line = src->cur_line;
     u64 key = 1469598103934665603ull;
@@ -1643,33 +1651,139 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
                 break;
             }
         }
-        // A symbol: what the language server says of it.
+        // A symbol: what the language servers say of it. Hover's words
+        // taken apart: its kind and name for the title, the declaration in
+        // the code font, the facts clangd (and others) write as "Type: …",
+        // "→ …", "Size: …" as rows, the parameters each a row, the
+        // comment; then where it is defined, declared and its type is
+        // (each a place to click), how many references and
+        // implementations it has, and the problem at it.
         if (!said && !u.word.empty() && !std::isdigit(static_cast<unsigned char>(u.word[0]))) {
             std::string server;
             bool ready = false;
             if (const std::string* s = lsp_.server_of(d.id, &ready)) server = *s;
+            const Lsp::Inspected& in = u.insp;
+            const bool answered = in.offset != ~0ull && in.offset == u.word_off;
             heading("Symbol", server);
-            if (!u.hover_lines.empty()) {
-                size_t n = 0;
-                for (const InfoLine& l : u.hover_lines) {
-                    if (n > 16) break;
-                    if (l.kind == InfoLine::kRule || l.text.empty()) continue;
-                    Tint in = l.kind == InfoLine::kProse ? kTMuted : kTText;
-                    bool bold = l.kind == InfoLine::kHeading;
-                    std::string text = l.text;
-                    if (text.starts_with("\xE2\x86\x92 ")) text = "returns " + text.substr(4);
-                    else if (text == "Parameters:") text = "parameters", in = kTMuted, bold = true;
-                    else if (text.starts_with("- ")) text = "\xC2\xB7 " + text.substr(2), in = kTText;
-                    else if (text.starts_with("// In ")) text = "member of " + text.substr(6);
-                    else if (text.starts_with("Type: ")) text = "type  " + text.substr(6);
-                    prose(text, in, 4, bold);
-                    ++n;
+            std::string kind, name = u.word, scope;
+            std::vector<std::string> code, docs;
+            std::vector<std::array<std::string, 2>> facts, params;
+            bool in_params = false;
+            auto strip = [](std::string t) {
+                while (!t.empty() && (t.back() == ' ' || t.back() == ':')) t.pop_back();
+                size_t a = 0;
+                while (a < t.size() && t[a] == ' ') ++a;
+                return t.substr(a);
+            };
+            for (const InfoLine& l : in.hover) {
+                std::string t = strip(l.text);
+                if (l.kind == InfoLine::kRule) {
+                    in_params = false;
+                    continue;
                 }
-            } else {
-                title_line(u.word);
+                if (l.kind == InfoLine::kHeading && kind.empty() && !t.empty()) {  // ("function step", "field position", "class Body")
+                    const size_t sp = t.find(' ');
+                    if (sp != std::string::npos && sp < 24) kind = t.substr(0, sp), name = strip(t.substr(sp + 1));
+                    else name = t;
+                    continue;
+                }
+                if (l.kind == InfoLine::kCode) {
+                    if (l.text.starts_with("// In ")) scope = l.text.substr(6);
+                    else if (!strip(l.text).empty() && code.size() < 40) code.push_back(l.text);
+                    continue;
+                }
+                if (t.empty()) {
+                    in_params = false;
+                    continue;
+                }
+                auto after = [&](std::string_view lead, const char* key) {
+                    if (!t.starts_with(lead)) return false;
+                    facts.push_back({key, strip(t.substr(lead.size()))});
+                    return true;
+                };
+                if (after("\xE2\x86\x92 ", "returns") || after("Type: ", "type") || after("Value = ", "value") || after("Value: ", "value") || after("Offset: ", "offset") ||
+                    after("Size: ", "size") || after("Provided by ", "from") || after("provided by ", "from") || after("Passed ", "passed"))
+                    continue;
+                if (t == "Parameters" || t == "Template parameters") {
+                    in_params = true;
+                    continue;
+                }
+                if (in_params && t.starts_with("- ")) {  // ("- double dt", "- int n = 3")
+                    std::string p = strip(t.substr(2)), def;
+                    if (const size_t eq = p.find(" = "); eq != std::string::npos) def = p.substr(eq), p = p.substr(0, eq);
+                    size_t sp = p.find_last_of(" &*");
+                    if (sp == std::string::npos || sp + 1 >= p.size()) params.push_back({"", p + def});
+                    else params.push_back({p.substr(sp + 1), strip(p.substr(0, sp + 1)) + def});
+                    continue;
+                }
+                if (docs.size() < 24) docs.push_back(t);
+            }
+            for (char& ch : kind) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+            L.push_back({ILine::kTitle, name, {}, kind, {}});
+            // The declaration, wrapped at the column's width in the code font's characters.
+            if (!code.empty()) {
+                const int cw = std::max(1, ui.code_w("M", 11));
+                const size_t per = static_cast<size_t>(std::max(12, (inner - pt(16)) / cw));
+                std::vector<std::string> rows;
+                for (const std::string& c0 : code) {
+                    std::string c1 = c0;
+                    while (c1.size() > per && rows.size() < 12) {
+                        size_t cut = c1.find_last_of(" ,(", per);
+                        if (cut == std::string::npos || cut < per / 3) cut = per;
+                        else ++cut;
+                        rows.push_back(c1.substr(0, cut));
+                        c1 = "    " + strip(c1.substr(cut));
+                    }
+                    if (rows.size() < 12) rows.push_back(c1);
+                }
+                for (size_t k = 0; k < rows.size(); ++k)
+                    L.push_back({ILine::kCode, rows[k], {}, rows.size() == 1 ? "only" : k == 0 ? "first" : k + 1 == rows.size() ? "last" : "", {}});
+            }
+            if (!scope.empty()) kv("in", scope, kTMuted);
+            for (const auto& f : facts) {
+                const bool codey = f[0] == "type" || f[0] == "returns" || f[0] == "value";
+                L.push_back({codey ? ILine::kKvCode : ILine::kKv, f[0], f[1], {}, {}, kTMuted, codey ? kTAccent : kTText});
+            }
+            if (!params.empty()) {
+                L.push_back({ILine::kText, "parameters", {}, {}, {}, kTMuted, kTText, kTMuted, true});
+                for (const auto& p : params) L.push_back({ILine::kKvCode, p[0], p[1], "param", {}, kTMuted, kTText});
+            }
+            if (!docs.empty()) {
+                L.push_back({ILine::kText, "", {}, {}, {}});
+                for (const std::string& t : docs) prose(t, kTText, 6);
+            }
+            // Where it is, each a place to go to.
+            const std::string here_path = path;
+            auto place = [&](const char* key, const LspLocation& at) {
+                if (!at.valid()) return;
+                const bool here = at.path == here_path && at.line == line;
+                std::string shown = fs::path(at.path).filename().string() + ":" + std::to_string(at.line + 1);
+                if (here) shown += "  (here)";
+                ILine l{ILine::kLink, key, shown, {}, at.path, kTMuted, here ? kTMuted : kTAccent};
+                l.line = at.line + 1, l.col = at.character + 1;
+                L.push_back(std::move(l));
+            };
+            if (in.def.valid() || in.decl.valid() || in.type.valid() || in.refs >= 0 || in.impls > 0) {
+                L.push_back({ILine::kText, "", {}, {}, {}});
+                place("defined", in.def);
+                if (in.decl.valid() && (in.decl.path != in.def.path || in.decl.line != in.def.line)) place("declared", in.decl);
+                if (in.type.valid() && (in.type.path != in.def.path || in.type.line != in.def.line)) place("its type", in.type);
+                if (in.refs >= 0) kv("references", in.refs == 0 ? std::string("none") : std::to_string(in.refs), in.refs ? kTText : kTMuted);
+                if (in.impls > 1 || (in.impls == 1 && kind == "method")) kv("overrides", std::to_string(in.impls));
+            }
+            // The problem at the name, if any.
+            if (const std::vector<Diagnostic>* diags = lsp_.diagnostics_of(d.id))
+                for (const Diagnostic& x : *diags) {
+                    if (x.start > u.word_off + u.word.size() || std::max(x.end, x.start + 1) <= u.word_off) continue;
+                    prose((x.severity == 1 ? "error: " : x.severity == 2 ? "warning: " : "") + x.message, x.severity == 1 ? kTRed : x.severity == 2 ? kTAmber : kTMuted, 4);
+                    break;
+                }
+            if (!answered) {
                 if (server.empty()) prose("No language server for this file.", kTMuted);
                 else if (!ready) prose(server + " is starting\xE2\x80\xA6", kTMuted);
-                else prose("Rest the cursor on a name to see what " + server + " says of it.", kTMuted, 2);
+                else if (u.asked_off != ~0ull) prose("Asking " + server + "\xE2\x80\xA6", kTMuted);
+            } else if (in.hover.empty() && !in.def.valid() && !in.decl.valid() && in.refs <= 0 && in.waiting == 0) {
+                prose(server + " knows nothing of " + u.word + " here.", kTMuted, 2);
             }
             said = true;
         }
@@ -1740,6 +1854,12 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
     const int lx = x0 + pt(14), lr = x0 + width - pt(14);
     int y = y0 + hh + pt(8);
     const int lh = pt(19);
+    // (The places to go to, as last drawn: a click on one opens it.)
+    u.spots.erase(std::remove_if(u.spots.begin(), u.spots.end(), [](const LabUi::Spot& s) { return s.command.starts_with("\x05"); }), u.spots.end());
+    // A code well's colour: a little of the way from the panel to the text.
+    float well[4];
+    for (int k = 0; k < 3; ++k) well[k] = c.chrome[k] + (c.text[k] - c.chrome[k]) * (c.dark ? 0.06f : 0.045f);
+    well[3] = 1;
     for (size_t i = 0; i < u.lines.size() && y < y1; ++i) {
         const ILine& l = u.lines[i];
         switch (l.kind) {
@@ -1757,15 +1877,57 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
                 y += pt(20);
                 break;
             }
-            case ILine::kTitle:
-                ui.text(lx, y, pt(22), l.a, 14, c.text, true, lr - lx);
-                y += pt(24);
+            case ILine::kTitle: {
+                // Its kind as a small badge before the name ("function", "field").
+                int at = lx;
+                if (!l.c.empty()) {
+                    const int bw = ui.text_w(l.c, 9.5f, true) + pt(10), bh = pt(16), by = y + (pt(22) - bh) / 2;
+                    const float* hue = l.c == "function" || l.c == "method" || l.c == "constructor" ? c.blue
+                                       : l.c == "class" || l.c == "struct" || l.c == "type" || l.c == "enum" || l.c == "union" || l.c == "alias" ? c.purple
+                                       : l.c == "macro" ? c.amber
+                                                        : c.green;
+                    ui.rect(at, by, bw, bh, hue, static_cast<float>(pt(4)), 0.16f);
+                    ui.text(at + pt(5), by, bh, l.c, 9.5f, hue, true);
+                    at += bw + pt(7);
+                }
+                ui.text(at, y, pt(22), l.a, 14, c.text, true, lr - at);
+                y += pt(26);
                 break;
+            }
+            case ILine::kCode: {
+                // A row of the declaration, on a well that rounds at its first and last rows.
+                const int ch2 = pt(17), pad = pt(8);
+                const bool first = l.c == "first" || l.c == "only", last = l.c == "last" || l.c == "only";
+                const int top = y - (first ? pt(5) : 0), bottom = y + ch2 + (last ? pt(5) : 0);
+                const int r4 = pt(4);  // (a row that does not end the well reaches into the next, which covers its rounding)
+                ui.rect(lx, top, lr - lx, bottom - top + (last ? 0 : r4), well, first || last ? static_cast<float>(r4) : 0);
+                ui.code(lx + pad, y, ch2, l.a, 11, c.text, lr - lx - 2 * pad);
+                y = bottom + (last ? pt(6) : 0);
+                break;
+            }
             case ILine::kKv:
                 ui.text(lx, y, lh, l.a, 11.5f, c.muted, false, pt(78));
                 ui.text(lx + pt(84), y, lh, l.b, 11.5f, tint(c, l.tb), false, lr - lx - pt(84));
                 y += lh;
                 break;
+            case ILine::kKvCode:
+                ui.text(lx + (l.c == "param" ? pt(8) : 0), y, lh, l.a, 11.5f, c.muted, false, pt(72));  // (a parameter: under its heading)
+                ui.code(lx + pt(84), y, lh, l.b, 11, tint(c, l.tb), lr - lx - pt(84));
+                y += lh;
+                break;
+            case ILine::kLink: {
+                ui.text(lx, y, lh, l.a, 11.5f, c.muted, false, pt(78));
+                const bool go = l.tb == kTAccent;
+                const int tw = ui.text(lx + pt(84), y, lh, l.b, 11.5f, tint(c, l.tb), false, lr - lx - pt(84));
+                if (go) {
+                    const size_t me = u.spots.size();
+                    const bool hot = u.hover >= 0 && static_cast<size_t>(u.hover) == me;
+                    if (hot) ui.rect(lx + pt(84), y + lh - pt(3), tw, std::max(1, pt(1)), c.accent);
+                    u.spots.push_back({lx + pt(84) - pt(2), y, lx + pt(84) + tw + pt(2), y + lh, 0, "\x05" + std::to_string(l.line) + ":" + std::to_string(l.col) + ":" + l.d});
+                }
+                y += lh;
+                break;
+            }
             case ILine::kText:
                 ui.text(lx, y, lh, l.a, 11.5f, tint(c, l.ta), l.bold, lr - lx);
                 y += lh;
@@ -1795,8 +1957,22 @@ bool App::lab_mouse_down(int px, int py) {
     if (!iw) return false;
     const int x0 = px_w_ - rstrip_px() - iw;
     if (px < x0 || px >= px_w_ - rstrip_px() || py < toolbar_px() || py >= px_h_ - status_px()) return false;
-    for (const LabUi::Spot& s : u.spots)
-        if (s.command == "\x02" && px >= s.x0 && px < s.x1 && py >= s.y0 && py < s.y1) lab_toggle_inspector();
+    for (const LabUi::Spot& s : u.spots) {
+        if (px < s.x0 || px >= s.x1 || py < s.y0 || py >= s.y1) continue;
+        if (s.command == "\x02") {
+            lab_toggle_inspector();
+            break;
+        }
+        if (s.command.starts_with("\x05")) {  // a place the symbol is: "\x05LINE:COL:PATH"
+            const size_t a = s.command.find(':'), b = s.command.find(':', a + 1);
+            if (a != std::string::npos && b != std::string::npos) {
+                const OpenAsk at{s.command.substr(b + 1), std::strtoull(s.command.c_str() + 1, nullptr, 10), std::strtoull(s.command.c_str() + a + 1, nullptr, 10)};
+                jump_record();  // (Ctrl+- comes back here)
+                open_place(at);
+            }
+            break;
+        }
+    }
     dirty_ = true;
     return true;
 }

@@ -624,6 +624,7 @@ enum : u8 {
     kInPull, kInWorkspacePull, kInApplyEdit, kInRefresh, kInIgnore, kInPlaces, kInHighlight, kInOutline, kInSymbols, kInSwitch,
     kInHierarchy, kInCount, kInProgress, kInItemResolve, kInWatch, kInUnwatch, kInLenses, kInLensResolve, kInLinks, kInLinkResolve,
     kInCommand, kInShowDocument,
+    kInInspHover, kInInspDef, kInInspDecl, kInInspType, kInInspRefs, kInInspImpls,  // (the Inspector's: Lsp::inspect)
 };
 
 struct RawLens {
@@ -1686,9 +1687,9 @@ struct Lsp::Conn::Worker {
         c.push(std::move(m));
     }
 
-    void on_hover(u32 id, Value result) {
+    void on_hover(u32 id, Value result, u8 kind = kInHover) {
         In m;
-        m.kind = kInHover;
+        m.kind = kind;
         m.id = id;
         const Value contents = result["contents"];
         // (and as Markdown, whole, for the Docs tab: m.text)
@@ -1777,9 +1778,9 @@ struct Lsp::Conn::Worker {
         c.push(std::move(m));
     }
 
-    void on_definition(u32 id, Value result) {
+    void on_definition(u32 id, Value result, u8 kind = kInDefinition) {
         In m;
-        m.kind = kInDefinition;
+        m.kind = kind;
         m.id = id;
         const Value first = result.is_array() ? result.at(0) : result;
         if (first.is_object()) {
@@ -2226,6 +2227,19 @@ struct Lsp::Conn::Worker {
         switch (w.kind) {
             case kInCompletion: on_completion(n, result); break;
             case kInHover: on_hover(n, result); break;
+            case kInInspHover: on_hover(n, result, kInInspHover); break;
+            case kInInspDef:
+            case kInInspDecl:
+            case kInInspType: on_definition(n, result, w.kind); break;
+            case kInInspRefs:
+            case kInInspImpls: {  // (how many: a list, one place, or none)
+                In m;
+                m.kind = w.kind;
+                m.id = n;
+                m.version = result.is_array() ? static_cast<i64>(result.size()) : result.is_object() ? 1 : 0;
+                c.push(std::move(m));
+                break;
+            }
             case kInSignature: on_signature(n, result); break;
             case kInDefinition: on_definition(n, result); break;
             case kInReferences: on_references(n, result); break;
@@ -3790,6 +3804,37 @@ void Lsp::count_references(u64 offset, u64 tag) {
     if (id) counting_[id] = {{tag, offset, 0}, d->server};
 }
 
+void Lsp::inspect(u64 offset) {
+    insp_ids_.clear();  // (answers to what was asked before are let go of as they come)
+    insp_ = {};
+    insp_.offset = offset;
+    struct Q {
+        bool (*can)(const Server&);
+        const char* method;
+        u8 kind;
+        const char* extra;
+        bool Inspected::*asked;
+    };
+    static const Q kQs[] = {
+        {caps_hover, "textDocument/hover", kInInspHover, "", &Inspected::asked_hover},
+        {caps_definition, "textDocument/definition", kInInspDef, "", &Inspected::asked_def},
+        {caps_declaration, "textDocument/declaration", kInInspDecl, "", &Inspected::asked_decl},
+        {caps_type_definition, "textDocument/typeDefinition", kInInspType, "", &Inspected::asked_type},
+        {caps_references, "textDocument/references", kInInspRefs, R"(,"context":{"includeDeclaration":false})", &Inspected::asked_refs},
+        {caps_implementation, "textDocument/implementation", kInInspImpls, "", &Inspected::asked_impls},
+    };
+    for (const Q& q : kQs) {
+        Document* d = asked_doc(q.can);
+        if (!d) continue;
+        u32 id = 0;  // (one of several under way: none cancelled for another)
+        ask(d, q.method, offset, q.kind, q.extra, &id);
+        if (!id) continue;
+        insp_ids_.push_back(id);
+        insp_.*q.asked = true;
+        ++insp_.waiting;
+    }
+}
+
 void Lsp::hierarchy_expand(const std::string& raw, HierKind kind) {
     if (!can_hierarchy(kind >= kSupertypes)) return;
     static const char* const kMethods[] = {"callHierarchy/incomingCalls", "callHierarchy/outgoingCalls", "typeHierarchy/supertypes", "typeHierarchy/subtypes"};
@@ -4604,6 +4649,26 @@ u32 Lsp::poll() {
                     p.text = std::move(line);
                 }
                 news |= refs ? kReferences : kPlaces;
+                break;
+            }
+            case kInInspHover:
+            case kInInspDef:
+            case kInInspDecl:
+            case kInInspType:
+            case kInInspRefs:
+            case kInInspImpls: {
+                const auto it = std::ranges::find(insp_ids_, m.id);
+                if (it == insp_ids_.end()) break;
+                insp_ids_.erase(it);
+                if (insp_.waiting) --insp_.waiting;
+                ++insp_.serial;
+                if (m.kind == kInInspHover) insp_.hover = std::move(m.lines), insp_.markdown = std::move(m.text);
+                else if (m.kind == kInInspDef) insp_.def = std::move(m.loc);
+                else if (m.kind == kInInspDecl) insp_.decl = std::move(m.loc);
+                else if (m.kind == kInInspType) insp_.type = std::move(m.loc);
+                else if (m.kind == kInInspRefs) insp_.refs = std::max<i64>(0, m.version);
+                else insp_.impls = std::max<i64>(0, m.version);
+                news |= kInspect;
                 break;
             }
             case kInCount:

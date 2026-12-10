@@ -461,6 +461,7 @@ std::string App::debug_probe_dump() { return debugui_->dbg.debug_probe_dump(); }
 void App::debug_live_plot() { debugui_->dbg.debug_live_plot(); }
 void App::debug_live_trigger() { debugui_->dbg.debug_live_trigger(); }
 std::string App::debug_live_scope_dump() { return debugui_->dbg.debug_live_scope_dump(); }
+bool App::debug_hover_value(const std::string& expr, std::function<void(std::string, std::string)> then) { return debugui_->dbg.debug_hover_value(expr, std::move(then)); }
 bool App::debug_periph_hover(const std::string& periph, const std::string& reg, std::function<void(std::vector<std::string>)> then) { return debugui_->dbg.debug_periph_hover(periph, reg, std::move(then)); }
 void App::debug_fault_goto(u64 addr) { debugui_->dbg.debug_fault_goto(addr); }
 std::string App::debug_fault_dump(bool report) { return debugui_->dbg.debug_fault_dump(report); }

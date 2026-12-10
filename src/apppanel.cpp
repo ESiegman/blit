@@ -393,6 +393,7 @@ struct App::Side {
     };
     std::vector<Label> labels;
     float tones[8][4] = {};  // Popup::tones: [kFieldTone] the fields'
+    float values[32][4] = {};  // Popup::palette for the Debug tab: the theme's, and its values' inks (App::value_palette)
     u64 drawn_script = 0;  // (the plugins' panels' generation: their tabs, and the rows of the one shown)
     u64 state = 1, drawn_state = 0, drawn_tree = ~0ull, drawn_diag = ~0ull, drawn_git = 0, drawn_prof = 0, drawn_debug = 0, drawn_build = 0, drawn_bprob = 0, drawn_tests = 0;
     std::string drawn_made;  // (the program the build made, which the Debug and Profile tabs offer)
@@ -2547,6 +2548,10 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
     p.border_px = 0;
     p.ui = true;  // (in the UI face, in the studio frame: App::ui_cells)
     p.code_from = s.box.code_rows();
+    if (s.tab == kTabDebug) {  // (its values each in their kind's ink)
+        value_palette(s.values);
+        p.palette = &s.values[0][0];
+    }
     // A field typed into is a tone of its own: the text's background, where
     // that is not the panel's; else a little of the way to the text's colour.
     float apart = 0;

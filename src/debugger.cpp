@@ -520,6 +520,7 @@ struct DebugSession {
         bool data_breaks = false, set_variable = false, goto_targets = false, function_breaks = false, log_points = false;
         bool disassemble = false, read_memory = false, write_memory = false, instruction_breaks = false, granularity = false;
         bool exception_options = false, exception_info = false;  // (conditions on its exception filters; what it says of an exception)
+        bool hover_evaluate = false;  // (evaluate takes the "hover" context: a value for the mouse)
     } can;
     // The exceptions it can stop at (initialize's exceptionBreakpointFilters),
     // each as it has it unless chosen otherwise (State::exceptions).
@@ -625,6 +626,7 @@ struct DebugSession {
         i64 named = 0;   // how many members it has, where the debugger says (DAP's namedVariables: read a page at a time)
         bool unreadable = false;  // the debugger could not read it
         bool changed = false;     // its value is not what it was at the stop before (in the same frame): drawn in the accent
+        std::string was = {};     // (changed: what it was)
     };
     // The values of the frame shown as the program went on (a step,
     // continue), by the frame and each variable's path ("Locals/p/x"): the
@@ -658,6 +660,7 @@ struct DebugSession {
             for (const std::string& p : path) key += "/" + p;
             const auto it = values_before.find(key);
             v.changed = v.depth > 0 && !v.unreadable && it != values_before.end() && it->second != v.value;
+            v.was = v.changed ? it->second : std::string();
         }
     }
     // Data breakpoints: a variable's writes watched, by the debugger's id for it.
@@ -1088,6 +1091,11 @@ struct Debugger::State : DebugSession {
         u32 indent = 0;
         std::string mark, after, key;
         Ink mark_ink = ink::kMuted;
+        // A value's row (a variable, a watch): its name is text, then its
+        // value in the code font, in its kind's ink, in a column of its own;
+        // its type at the right, quietly; what it was, where it changed.
+        bool is_value = false, changed = false;
+        std::string value = {}, type = {}, was = {};
     };
     std::vector<Row> rows;
     u32 sel = 0, top = 0;
@@ -5143,6 +5151,7 @@ void Debugger::debug_begin(const std::string& request, const std::string& args_i
                                 c["supportsSteppingGranularity"].boolean()};
                        v.can.exception_options = c["supportsExceptionFilterOptions"].boolean();
                        v.can.exception_info = c["supportsExceptionInfoRequest"].boolean();
+                       v.can.hover_evaluate = c["supportsEvaluateForHovers"].boolean();
                        v.can_cancel = c["supportsCancelRequest"].boolean();
                        v.filters.clear();
                        for (const json::Value f : c["exceptionBreakpointFilters"])
@@ -7234,12 +7243,22 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
             if (!f.path.empty()) r.after = base_name(f.path) + ":" + std::to_string(f.line);
         }
     }
+    // A value's row: its name, then its value and type apart (drawn in columns below).
+    auto valued = [&](Row& r, const std::string& text, bool changed, const std::string& was) {
+        auto [value, type] = value_and_type(text);
+        r.is_value = true;
+        r.value = std::move(value);
+        r.type = std::move(type);
+        r.changed = changed;
+        if (changed) r.was = value_and_type(was).first;
+    };
     if (!u.vars.empty()) {
         heading("Variables", 0);
         for (u32 i = 0; i < u.vars.size(); ++i) {
             const State::Var& v = u.vars[i];
-            Row& r = add(State::kVar, i, v.name + (v.value.empty() || v.unreadable ? "" : " = " + v.value), v.depth == 0 || v.unreadable ? ink::kMuted : v.changed ? ink::kAccent : ink::kText, 2 * v.depth);
+            Row& r = add(State::kVar, i, v.name, v.depth == 0 || v.unreadable ? ink::kMuted : ink::kText, 2 * v.depth);
             if (v.unreadable) r.after = v.value;  // (why the debugger could not read it, quieter)
+            else if (v.depth > 0 && !v.value.empty() && v.value != "(read when opened)") valued(r, v.value, v.changed, v.was);
             r.mark = v.ref > 0 ? (v.open ? "\xE2\x96\xBE" : "\xE2\x96\xB8") : " ";  // a small triangle, down or right
         }
     }
@@ -7252,14 +7271,16 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
     for (u32 i = 0; i < u.watches.size(); ++i) {
         const State::Watch& w = u.watches[i];
         const bool known = u.state == State::kStopped && !w.value.empty();
-        Row& r = add(State::kWatch, i, known && !w.failed ? w.expr + " = " + w.value : w.expr, !known ? ink::kMuted : w.changed ? ink::kAccent : ink::kText);
+        Row& r = add(State::kWatch, i, w.expr, !known ? ink::kMuted : ink::kText);
         r.mark = known && w.ref > 0 ? (w.open ? "\xE2\x96\xBE" : "\xE2\x96\xB8") : " ";  // (one with members: a triangle, as a variable's; else under the add row's +)
         if (known && w.failed) r.after = w.value;
+        else if (known) valued(r, w.value, w.changed, w.before);
         if (!known) continue;
         for (u32 k = 0; k < w.kids.size() && k < 0xFFFF; ++k) {
             const State::Var& v = w.kids[k];
-            Row& kr = add(State::kWatchKid, (i << 16) | k, v.name + (v.value.empty() || v.unreadable ? "" : " = " + v.value), v.unreadable ? ink::kMuted : ink::kText, 2 * v.depth);
+            Row& kr = add(State::kWatchKid, (i << 16) | k, v.name, v.unreadable ? ink::kMuted : ink::kText, 2 * v.depth);
             if (v.unreadable) kr.after = v.value;
+            else if (!v.value.empty()) valued(kr, v.value, false, {});
             kr.mark = v.ref > 0 ? (v.open ? "\xE2\x96\xBE" : "\xE2\x96\xB8") : " ";
         }
     }
@@ -7462,9 +7483,38 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
     // (A field's value is lit, not its heading: one row lit.)
     const State::Act chosen = u.sel < out.size() ? out[u.sel].act : State::kNone;
     const bool field = chosen == State::kProgram || chosen == State::kArgs || chosen == State::kCwd || chosen == State::kBoard;
+    // Values' rows: their values start in one column, past the longest
+    // name on show (to two fifths of the tab at most), so that they read
+    // down as a column; a type at the right where it fits.
+    u32 value_col = 0;
+    for (u32 r = 0; r < body && u.top + r < out.size(); ++r)
+        if (const Row& row = out[u.top + r]; row.is_value) value_col = std::max(value_col, row.indent + 2 + width_of(row.text) + 2);
+    value_col = std::min(value_col, std::max<u32>(cols * 2 / 5, 8));
     for (u32 r = 0; r < body && u.top + r < out.size(); ++r) {
         const Row& row = out[u.top + r];
         u32 c = row.indent;
+        if (row.is_value) {
+            if (!row.mark.empty()) c = put(box, font, 2 + r, c, row.mark, row.mark_ink) + 1;
+            const u32 vc = std::max(value_col, c + 1);
+            c = put(box, font, 2 + r, c, fit_text(row.text, vc > c + 2 ? vc - c - 1 : 1), row.ink);
+            if (vc >= cols) continue;
+            // The type, quiet, at the right, where the value leaves it room.
+            const u32 room = cols - vc;
+            std::string type = row.type;
+            const u32 vw = width_of(row.value) + (row.changed && !row.was.empty() ? width_of(row.was) + 3 : 0);
+            if (!type.empty()) {  // (cut short at its end, not dropped, where it is long)
+                const u32 most = std::min(vw + 3 < room ? room - vw - 3 : 0u, room * 2 / 5);
+                if (width_of(type) > most) type = most >= 6 ? fit_text(type, most) : std::string();
+            }
+            const u32 tw = type.empty() ? 0 : width_of(type) + 1;
+            const u32 vroom = room > tw ? room - tw : 1;
+            const Ink vin{row.changed ? kInkValueChanged : value_ink(row.value), row.changed ? static_cast<u32>(Font::kBold) : 0u};
+            u32 e = put(box, font, 2 + r, vc, fit_text(row.value, vroom), vin);
+            if (row.changed && !row.was.empty() && e + 4 < vc + vroom) put(box, font, 2 + r, e + 1, fit_text("\xE2\x86\x90 " + row.was, vc + vroom - e - 1), Ink{kInkValueQuiet, 0});
+            if (!type.empty()) put(box, font, 2 + r, cols - tw + 1, type, Ink{kInkValueType, 0});
+            if (u.top + r == u.sel) light_row(box, 2 + r, focused);
+            continue;
+        }
         if (!row.mark.empty()) c = put(box, font, 2 + r, c, row.mark, row.mark_ink) + 1;
         const u32 key_w = row.key.empty() ? 0 : width_of(row.key) + 2;
         const u32 room = cols > c + key_w ? cols - c - key_w : 0;
@@ -8469,11 +8519,20 @@ std::string Debugger::debug_breaks_dump() {
 
 // The Debug tab's rows as last drawn, from the heading `from`, `n` of them
 // (those with something in them): each its mark, text and what is after it.
+namespace {
+// A row's words as one line (a value's: "name = value  (type)", as it was written before its columns).
+template <class Row>
+std::string row_words(const Row& r) {
+    if (!r.is_value) return r.text;
+    return r.text + " = " + r.value + (r.type.empty() ? std::string() : "  (" + r.type + ")");
+}
+}  // namespace
+
 std::string Debugger::debug_rows_text() const {
     const State& u = *s_;
     std::string out;
     for (const State::Row& r : u.rows) {
-        const std::string& text = r.act == State::kThread && r.text.empty() && r.index < u.threads.size() ? u.threads[r.index].name : r.text;
+        const std::string text = r.act == State::kThread && r.text.empty() && r.index < u.threads.size() ? u.threads[r.index].name : row_words(r);
         const bool heading = r.ink.ink == ink::kHeading.ink && r.ink.style == ink::kHeading.style;
         if (heading && !out.empty()) out += '\n';
         out += std::string(heading ? "" : "  ") + (r.mark.empty() || r.mark == " " ? std::string() : r.mark + " ") + text + (r.after.empty() ? "" : "  " + r.after) + "\n";
@@ -8489,7 +8548,7 @@ std::string Debugger::debug_rows_dump(const std::string& from, u32 n) {
         on |= r.ink.ink == ink::kHeading.ink && r.ink.style == ink::kHeading.style && r.text == from;
         if (!on || (r.text.empty() && r.act != State::kThread)) continue;
         if (n-- == 0) break;
-        const std::string& text = r.act == State::kThread && r.text.empty() && r.index < u.threads.size() ? u.threads[r.index].name : r.text;
+        const std::string text = r.act == State::kThread && r.text.empty() && r.index < u.threads.size() ? u.threads[r.index].name : row_words(r);
         out += (out.empty() ? "" : " | ") + (r.mark.empty() || r.mark == " " ? std::string() : r.mark + " ") + text + (r.after.empty() ? "" : " " + r.after);
     }
     return out.empty() ? "no " + from : out;
@@ -8507,7 +8566,7 @@ bool Debugger::debug_pick(const std::string& section, u32 n, const std::string& 
                              : section == "origins" ? State::kOrigin : section == "operands" ? State::kOperand : section == "hits" ? State::kHit : State::kNone;
     u32 seen = 0;
     for (u32 i = 0; i < u.rows.size(); ++i)
-        if (act != State::kNone && u.rows[i].act == act && (name.empty() ? ++seen == std::max(1u, n) : u.rows[i].text.starts_with(name + " "))) {
+        if (act != State::kNone && u.rows[i].act == act && (name.empty() ? ++seen == std::max(1u, n) : (u.rows[i].text == name || u.rows[i].text.starts_with(name + " ")))) {
             u.sel = i;
             if (section == "watchopen") debug_watch_open(u.rows[i].index, -1);  // (as Right does)
             else debug_do(i);
@@ -8897,6 +8956,24 @@ void Debugger::debug_periph_write(const SvdPeripheral& p, const SvdRegister& r, 
     }
     const std::string now = !have ? std::string() : f ? periph_number(svd_field_value(*f, static_cast<u64>(it->second)), f->width, 16) : periph_number(static_cast<u64>(it->second), r.size, 16);
     host_.ask(Host::kText, (f ? rname + "." + f->name + " (" + std::to_string(f->width) + (f->width == 1 ? " bit" : " bits") + ")" : periph + "->" + rname) + " =", now, typed_value);
+}
+
+// The value of an expression in the code (the name under the mouse, with
+// the members before it: p->pos.x) while stopped, in the frame shown, as
+// the debugger evaluates it for a hover: then(value, type). False when
+// nothing is stopped to ask.
+bool Debugger::debug_hover_value(const std::string& expr, std::function<void(std::string, std::string)> then) {
+    State& u = *s_;
+    if (!u.dap || u.state != State::kStopped || u.frames.empty() || expr.empty()) return false;
+    const std::string frame = u.frame < u.frames.size() ? ",\"frameId\":" + std::to_string(u.frames[u.frame].id) : std::string();
+    const char* context = u.can.hover_evaluate ? "hover" : "watch";
+    u.dap->request("evaluate", "{\"expression\":" + quoted(expr) + frame + ",\"context\":\"" + context + "\"}", [then = std::move(then)](const Dap::Message& m) {
+        if (!m.success) return;
+        const std::string value(m.body()["result"].str());
+        if (value.empty()) return;
+        then(value, std::string(m.body()["type"].str()));
+    });
+    return true;
 }
 
 // A register named in the source (PERIPH->REG, as CMSIS's headers name them)

@@ -810,6 +810,7 @@ void App::sync_lsp() {
     } else if (news & Lsp::kCompletion) {
         dirty_ = true;  // (an item's documentation filled in)
     }
+    if (news & Lsp::kInspect) lab_inspected();  // (the Inspector's answers: apptargets.cpp)
     if ((news & Lsp::kHover) && a.hover_pending && lsp_.hover_offset() == a.hover_off) {
         a.hover_pending = false;
         const std::vector<InfoLine>& lines = lsp_.hover_lines();
@@ -2551,6 +2552,50 @@ void App::show_hover(u64 off, bool at_cursor) {
     }
     a.hover_open = !a.hover_lines.empty();
     if (periph_hover(off)) a.hover_pending = true;
+    // Stopped in the debugger: the value of what the name is (with the
+    // members before it: p->pos.x), first, as the debugger has it now.
+    if (w1 > w0 && debug_stopped()) {
+        const Buffer& tb = pane_->doc->ed.buf;
+        const u64 ls = tb.line_start(tb.line_of(w0));
+        const std::string before = tb.text(ls, w0 - ls);
+        size_t e0 = before.size();
+        for (;;) {  // (back over ".name" and "->name")
+            size_t k = e0;
+            if (k >= 1 && before[k - 1] == '.') k -= 1;
+            else if (k >= 2 && before[k - 2] == '-' && before[k - 1] == '>') k -= 2;
+            else break;
+            size_t n = k;
+            while (n > 0 && word_byte(static_cast<u8>(before[n - 1]))) --n;
+            if (n == k) break;
+            e0 = n;
+        }
+        const std::string expr = before.substr(e0) + tb.text(w0, w1 - w0);
+        const u64 asked = off;
+        if (!expr.empty() && !std::isdigit(static_cast<unsigned char>(expr[0])))
+            if (debug_hover_value(expr, [this, asked, expr](std::string value, std::string type) {
+                    Assist& h = *assist_;
+                    if (h.hover_off != asked) return;
+                    std::vector<Line> lines;
+                    for (char& ch : value)
+                        if (ch == '\n' || ch == '\r') ch = ' ';
+                    if (value.size() > 400) value = value.substr(0, 400) + "\xE2\x80\xA6";
+                    Line l;
+                    l.text = expr + " = " + value;
+                    l.ink = ink::kStrong.ink, l.style = ink::kStrong.style;
+                    lines.push_back(std::move(l));
+                    if (!type.empty()) {
+                        Line t;
+                        t.text = type + "  \xC2\xB7  the debugger's value now";
+                        t.ink = kInkMuted;
+                        lines.push_back(std::move(t));
+                    }
+                    if (!h.hover_lines.empty()) lines.push_back({"", 0, 0, true, 0, 0, 0, 0});
+                    h.hover_lines.insert(h.hover_lines.begin(), lines.begin(), lines.end());
+                    h.hover_open = true;
+                    dirty_ = true;
+                }))
+                a.hover_pending = true;
+    }
     if (lsp_.can_hover() && w1 > w0) {
         lsp_.hover(off);
         a.hover_pending = true;
@@ -2612,7 +2657,7 @@ void App::lsp_tick() {
     }
     if (!a.hover_due_ns || now_ns() < a.hover_due_ns) return;
     a.hover_due_ns = 0;
-    if ((!lsp_.ready() && !script_sources(true)) || a.comp_open || dragging_ || a.mouse_line < 0) return;
+    if ((!lsp_.ready() && !script_sources(true) && !debug_stopped()) || a.comp_open || dragging_ || a.mouse_line < 0) return;
     if (static_cast<u64>(a.mouse_line) >= pane_->doc->ed.buf.line_count()) return;
     const u64 line = static_cast<u64>(a.mouse_line);
     const u64 start = pane_->doc->ed.buf.line_start(line), end = pane_->doc->ed.line_end(line);
@@ -2634,7 +2679,7 @@ void App::hover_quiet() {
 
 void App::lsp_mouse(float x, float y) {
     Assist& a = *assist_;
-    if (!lsp_.ready() && !script_sources(true)) return;
+    if (!lsp_.ready() && !script_sources(true) && !debug_stopped()) return;
     a.mouse_x = x;
     a.mouse_y = y;
     const int cw = text_cw(), ch = text_ch();
