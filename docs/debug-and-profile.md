@@ -772,6 +772,8 @@ processes and records the one chosen (`perf record -p`, `xctrace record
 
 ### Causal profiling (Coz)
 
+![a causal profile: the lines ranked by how much faster the program would go, each with its curve](media/causal.png)
+
 **Causal profiling.** "Profile with Coz: which lines would speed the
 program up (causal profiling)…" (`\pC`, Linux) asks for the program and
 its arguments (the Debug tab's, else the one the build made) and runs it

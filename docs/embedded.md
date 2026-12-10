@@ -1410,6 +1410,8 @@ read.
 
 ## RTOS timeline (SystemView)
 
+![the RTOS timeline from a SystemView recording: each task's and interrupt's runs, and the marks](media/systemview.png)
+
 The Kernel tab shows the tasks as they are when the board stops. To see
 them over time, as the program runs, blit reads SEGGER SystemView's
 recordings. The program records with SEGGER's SystemView target code
@@ -1564,6 +1566,8 @@ project's `Core` copied in first, so that its USER CODE is kept as it
 would be), then compares it with the project's files (`diff -ru`, ST's
 `Drivers` and `Middlewares` left out) in the Build tab: what the next
 "Generate code" would change, without changing anything.
+
+![a KiCad schematic checked against the CubeMX .ioc: the pins that disagree](media/kicad.png)
 
 **KiCad schematics.** **Show the schematic (KiCad)** (`\hhk`) takes the
 project's root schematic: the `.kicad_sch` beside the folder's

@@ -176,6 +176,8 @@ does). `blit --help` lists the options (`--config`, `--font`, `--size`,
 
 ## The command menu
 
+![the command menu, opened with Cmd+; in Insert mode: its groups and keys](media/cmdmenu.png)
+
 **The command menu.** `\` in Normal mode opens a menu of keys grouped by
 what they are for: `f` files, `E` editing, `b` tabs, `g` Git, `c` code, `C` C and C++, `r` run and
 build, `d` debug, `y` Python, `n` notebook cells, `h` hardware, `s` search, `w` windows, `t`

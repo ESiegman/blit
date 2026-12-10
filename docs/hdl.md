@@ -97,6 +97,8 @@ problem.
 
 ### VHDL
 
+![a VHDL UART transmitter, coloured by its grammar](media/vhdl.png)
+
 **VHDL.** `.vhd`, `.vhdl` and `.vho` files are VHDL: coloured by the
 tree-sitter grammar (`blit --install-grammar vhdl`), `--` the comment for
 `gc`, and given to `vhdl_ls` (rust_hdl) where it is installed. blit
@@ -668,6 +670,8 @@ value). A CSV capture shows once it is read to its end, as a probe is
 known to have names only once one comes. Lattice Reveal's captures are VCD and
 open as any VCD does (not checked with one: their times are in the unit
 their VCD gives).
+
+![a UART line decoded under its signal: each byte in hex with its character](media/decoder.png)
 
 **Protocol decoders.** "Waves: decode a protocol…" reads signals as the
 transactions they carry and adds a row of them at the end of the list,

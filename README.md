@@ -113,7 +113,7 @@ colours, and Search in files across a whole tree
 as a graph, three-way merges, interactive rebase, GitHub and GitLab, and
 blit as Git's difftool and mergetool ([Git](docs/git.md)).
 
-<img src="docs/media/menu.gif" alt="the command menu, its groups, then the Git keys" width="49%"> <img src="docs/media/everywhere.png" alt="Search everywhere: files, symbols and commands under their headings" width="49%">
+<img src="docs/media/cmdmenu.png" alt="the command menu, opened with Cmd+; in Insert mode: its groups and keys" width="49%"> <img src="docs/media/everywhere.png" alt="Search everywhere: files, symbols and commands under their headings" width="49%">
 
 Keys are a Mac's; on Linux, Ctrl takes Cmd's place, and with Vim's modes
 on, a Ctrl key Vim knows stays Vim's
@@ -153,6 +153,8 @@ the real thing.
 - [Tests that locate the fault](docs/build-and-test.md#tests), and
   [mutation testing](docs/build-and-test.md#mutation-testing) with mutmut,
   mull or Stryker reports.
+
+<img src="docs/media/causal.png" alt="a causal profile from Coz: the lines ranked by how much faster the program would go" width="49%"> <img src="docs/media/decoder.png" alt="a UART line decoded under its signal in the waves" width="49%">
 
 ## Plugins in Lua
 
