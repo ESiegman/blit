@@ -1,0 +1,942 @@
+# Files that aren't code
+
+## Markdown preview
+
+**Cmd+Shift+V** in a Markdown file opens its preview in a split to the
+right: the file drawn, in the theme's colours. It is drawn again as the
+file is typed in, and scrolls to where the file's cursor is. Cmd+Shift+V
+again brings it to the front; from the preview, it (or Esc) goes back to
+the file. In the preview the arrows, `j` and `k`, Page Up and Page Down
+(or Space and `b`), Home and End (or `g` and `G`) and the wheel scroll it;
+a click on a link opens a web address in the browser, another file beside
+this one in a tab, and `#heading` goes to that heading. In a file that is
+not Markdown (by its name, or the language chosen in the status bar), a
+notebook or an SVG, it draws nothing and says so on the bottom line; a new
+file of no language yet is taken as Markdown.
+
+![the preview of a note: a sequence diagram, a table, coloured code and a pie](media/markdown.png)
+
+It draws headings (each level its own, below), **bold**, *italic*, `code`,
+~~struck~~ text, links and autolinks (and links defined elsewhere with
+`[name]: url`), lists (nested, numbered from any number in a column,
+`- [ ]` tasks as a square, crossed when done),
+quotes (nested), tables (aligned as their `:--:` says, cells wrapped to
+fit, below), fenced and indented code (on a tinted band, the language at its
+top right; a block in a language blit has a grammar for, by its name,
+`c++`, `py`, `sh`, `yml` or another file ending, is coloured by that
+grammar in the theme's colours, on the preview's thread; a `diff` or
+`patch` block has its added lines in the colour the Git views give them,
+its removed ones in the errors' colour, a hunk's `@@` header in the accent
+and a file's header quiet), rules, line breaks, HTML (below; comments
+left out), math (below), `==highlighted==` text, definition lists (a
+term on a line of its own, then `: what it means` lines: the term bold,
+each definition indented under it, numbered quietly when there are more
+than one), and leaves out front matter.
+
+**Headings** are told apart by what a grid of cells has. The top three
+levels have a colour each and the lower three share a fourth. Levels one
+to four are bold, the fifth bold and slanted, the sixth slanted only. The
+first has a heavy line under it in its own colour, the second a light,
+quiet one; those two have two blank rows above them, the others one. The
+colours are the theme's: `markup.heading.1` to `markup.heading.4` (the
+last for levels four to six) where it names them. Where it names only
+`markup.heading`, as the built-in themes do, or none, the first level has
+that colour and each level under it the first of the theme's other
+colours (its functions', types', keywords', strings') that no level above
+has taken.
+
+**Tables** have quiet lines (the theme's muted colour) and a tinted
+header, one band across all its cells. One too wide for the preview
+gives each column room for its longest word and shares out the rest as
+each would take it, so that a column of long text wraps least. When a
+cell's text wraps, a line
+between the rows below the header keeps each row's lines apart; a table
+whose cells all fit on a line has none. Columns stay in line with wide
+characters and emoji (a family or a flag in one cell's width) in them.
+
+**Math** is drawn as text, in italics, by GitHub's rules: `$...$` and
+`` $`...`$ `` within a paragraph, not past a hard line break (not `$5
+and $6`, nor with a space just inside a `$`, nor in code), `\(...\)` too, and display math (`$$...$$` or
+`\[...\]`, on lines of their own) on rows of its own, each of its rows
+(TeX's `\\`) in the middle. Greek letters, operators, relations and
+arrows are Unicode's (`\alpha` α, `\le` ≤, `\to` →, `\int` ∫); a power or
+an index is raised or lowered where Unicode has a character for all of
+it and the font draws them (x², aᵢⱼ, ∑ₙ₌₁), else written `x^(n+1)`;
+`\frac{a}{b}` is a/b (in brackets where a part needs them), `\sqrt` √
+(∛, ∜), `\mathbb{R}` ℝ, `\binom{n}{k}` C(n,k), `\text{...}` its words, and
+accents go over one letter (x̂, v⃗). Sizing, `\left`/`\right` and
+environments' names go; what blit does not know stays as it was written.
+
+**HTML** in the text is drawn as GitHub draws it, in blit's own way:
+`<kbd>` is a key, on the code's tint; `<sub>` and `<sup>` are lowered and
+raised in Unicode's characters where it has them all and the font draws
+them (H₂O, x², 1ˢᵗ), else written `_2` and `^2`; `<mark>` (and
+`==text==`) is on a highlighter's tint; `<b>`, `<strong>`, `<i>`, `<em>`,
+`<u>`, `<ins>`, `<s>`, `<del>` and `<code>` look as their Markdown does;
+`<a href>` is a link; `<br>` breaks the line; other tags go and their
+text stays. In blocks of HTML, `<h1>` to `<h6>` are headings, a `<p>`,
+`<div>` or heading with `align="center"` (and `<center>`) is in the
+middle, `<hr>` is a rule, and `<details>` is open: its `<summary>` bold
+after a `▾`, what it holds under that, indented (Markdown in it too).
+
+**Alerts** (GitHub's: a quote whose first line is `[!NOTE]`, `[!TIP]`,
+`[!IMPORTANT]`, `[!WARNING]` or `[!CAUTION]`, in any case, alone on its
+line) are callouts: a heavier bar and a bold title, both in the kind's
+colour (the theme's blue, green, purple and yellow, and its colour for
+errors), and what the alert says under the title in the text's colour,
+its lists and code as anywhere else. A quote with any other tag, or with
+nothing after its tag, stays a quote.
+
+**Footnotes** (`[^1]` or `[^name]` in the text, and `[^1]: what it says`
+anywhere, with more lines or paragraphs indented under it) are numbered
+in the order the text first refers to them, whatever they are called.
+Each reference is a small raised number (`¹`; `[1]` in a font that has
+no raised digits), and a link: a click on it goes to the footnote. The
+footnotes are drawn at the end under a short rule, each with its number
+and its text as Markdown, then `↩`, a link back to the first place that
+referred to it. A footnote nothing refers to is not shown, as on GitHub;
+a reference to one that is not defined stays as it was typed.
+
+**Pictures** that are a paragraph of their own (`![alt](file.png)`, or a
+row of them; one inside a link too) and HTML's `<img src=... width=...>`
+are drawn, from files beside the Markdown file or anywhere on its machine
+(another machine's, for a file opened over ssh): one pixel of the picture
+to a point, or the size `width`/`height` ask for, made smaller to fit
+across the preview and within its height, in the middle where the HTML
+says `align="center"`. A click opens the picture in its own tab (or
+follows the link it is in). An SVG is drawn at the size it takes there; an
+animation plays while its rows are on show, and waits where it was while
+they are not. A picture in the middle of a sentence shows its alt text, as
+a link, and so does one that cannot be read.
+
+**Pictures on the web** (`![](https://...)`) are not fetched unless
+`blit.opt.markdown.web_pictures = true`: until then their alt text shows,
+as a link. With it, the system fetches them (on a thread of their own,
+20 seconds at most, no cookies kept) and blit keeps them in its cache
+folder (`~/Library/Caches/blit/pictures`), fetching one again after a day;
+one that cannot be fetched then is shown from the copy kept.
+
+**Graphviz's DOT** files (`.dot`, `.gv`: CMake's `--graphviz`, a
+compiler's call graph) preview as the flowchart they say, drawn as Mermaid's
+are (below): their nodes with their shapes and labels, their edges with
+theirs, `rankdir`, and each `cluster` subgraph as a subgraph. A file that
+is not a graph says why.
+
+**Mermaid diagrams** (` ```mermaid ` blocks) are laid out and drawn by
+blit itself, with no browser, no JavaScript and no SVG library.
+The kinds below are pictures, in the middle of the preview:
+blit lays them out in points, draws the shapes with its own anti-aliased
+rasterizer and the text from the editor's font's own outlines, at the
+size they are shown at (the display's density, the preview's width), so
+they are the same pixels on a Mac and on Linux. Their colours are the
+theme's (the boxes in its type colour, the text in its text colour, the
+lines a little quieter), the text the editor's font at its size, and a
+character it lacks from the editor's fallback fonts (one in no font, an
+emoji, is a box). One wider than the preview is made smaller to fit (a
+left-to-right one is laid out top to bottom first, and then closer
+together, if that fits better), never cut off; it is drawn again when
+the width, the theme, the font or the display changes.
+The pictures drawn lately are kept, so that typing elsewhere in the file
+never lays one out again. A click on one does nothing.
+
+- `graph` / `flowchart`, in any direction (TD/TB, BT, LR, RL): every node
+  shape (`[ ]` rectangle, `( )` rounded, `([ ])` stadium, `[[ ]]`
+  subroutine, `[( )]` cylinder, `(( ))` circle, `((( )))` double circle,
+  `{ }` diamond, `{{ }}` hexagon, `[/ /]` and `[\ \]` parallelograms,
+  `[/ \]` and `[\ /]` trapezoids, `> ]` flag; `A@{ shape: ... }` by
+  name), edges plain, dotted (`-.->`), thick (`==>`), hidden (`~~~`),
+  without heads (`---`), with circles or crosses, both ways (`<-->`),
+  longer for each dash more (`--->`), with text (`-->|yes|`,
+  `-- yes -->`, on a pill over the line), chains (`A --> B --> C`) and
+  `&`. Subgraphs are titled boxes round their nodes, nested (32 deep at
+  most), each in its own `direction` when no edge goes into it (as
+  Mermaid's rule is); an edge may go to a subgraph itself, from it to
+  something in it, or round from it to itself, and edges that come in at
+  its title pass beside it. `classDef`, `class`, `:::name`,
+  `style` and `linkStyle` colours (fill, stroke, its width and dashes, the
+  text's colour) are used; `%%` comments and a front matter `title:` too.
+  Nodes go in ranks (Sugiyama's way, as Mermaid's dagre does), ordered to
+  cross as little as they can and placed in balance with their
+  neighbours; edges are smooth curves that leave and meet their nodes'
+  borders (a decision's from its tip, or a corner when they go off to
+  the side), spread along a side when several share it, and go round
+  what is in their way; an edge back up a loop goes round beside the
+  others, and a loop on a node is a round one beside it. Long text
+  wraps; a Markdown string's `**bold**` and `*italic*` are drawn so. One
+  too large to lay out in good time (many thousands of edges' worth of
+  ranks) says so.
+- `stateDiagram` / `stateDiagram-v2`: states (`state "..." as X`,
+  `X : text`), `[*]` as start and end dots (each composite state's its
+  own), transitions with what they say, composite states as boxes with
+  their name in a band (nested, with their own `direction`), choices as
+  small diamonds, forks and joins as bars, notes (`note left of`,
+  `note right of`, on one line or up to `end note`) beside their state,
+  `classDef` and `class` colours. (Concurrent regions, `--`, are laid out
+  as one.)
+- `classDiagram`: classes as boxes of three parts (the name, with its
+  annotations such as `<<interface>>` over it; the attributes; the
+  methods, `name(args) : type`), visibility marks as written, generics
+  (`List~T~` as `List<T>`), static members underlined and abstract ones
+  (and an `<<abstract>>` class's name) slanted. Members come from
+  `class A { ... }` blocks or `A : +member` lines; `class A["Label"]`
+  names one. Every relation, with its ends: inheritance (`<|--`) and
+  realization (`<|..`) with a hollow triangle, composition (`*--`) a
+  filled diamond, aggregation (`o--`) a hollow one, association (`-->`)
+  and dependency (`..>`) an arrowhead, an interface (`()--`) a ring,
+  links (`--`, `..`); dotted ones dashed; both ends at once
+  (`<|--|>`); how many at either end (`A "1" --> "*" B`, beside the line
+  by its box) and what it says (`: label`, on a pill). `namespace`s are
+  titled boxes round their classes; `note` and `note for A` are notes
+  (beside their class); `direction`, `style`, `classDef`, `cssClass` and
+  `:::` colours too. Laid out in ranks as flowcharts are, each parent
+  over its children.
+- `erDiagram`: entities as tables (the name in a band, then a row for
+  each attribute: its type, name, keys `PK`, `FK`, `UK` and comment, in
+  columns, rows in turn a little stronger), `p[Person]` and `"a name"`
+  names. Relations end in crow's feet for each cardinality (`||` only
+  one, `|o` zero or one, `}|` one or more, `}o` zero or more; or in
+  words, `one or more`, `zero or one`, `1+`, ...), solid when
+  identifying (`--`, `to`), dashed when not (`..`, `optionally to`),
+  with what they say on a pill. `direction`, `style`, `classDef` and
+  `class` too.
+- `sequenceDiagram`: participants in a row across the top and again at
+  the bottom, a lifeline down from each; `participant`, `actor` (a stick
+  figure), `as` names, `A@{ "type": "database" }` (a cylinder) and
+  `"collections"`; `box` round participants, in its colour, with its
+  label; `create` (the box drawn where the message that makes it arrives)
+  and `destroy` (its lifeline ended with a cross). Messages of every
+  kind: solid and dotted, with an arrowhead (`->>`), none (`->`), a cross
+  (`-x`), an open head (`-)`, async), both ways (`<<->>`); to oneself, a
+  loop out and back. Activations (`+` and `-` on a message, `activate`
+  and `deactivate`) are bars on the lifeline, nested ones beside each
+  other, and messages end on their edges. Notes left of, right of or over
+  one or two participants; `loop`, `alt`/`else`, `opt`, `par`/`and`,
+  `critical`/`option` and `break` frames, nested, with a tab saying what
+  they are and their conditions; `rect` colours behind what is in them;
+  `autonumber` (with a start and a step, and `off`) in circles at each
+  message's start; `title`. The gaps between participants are as wide as
+  what passes between them needs; long text wraps; a lifeline stops for
+  the text over it. Colours a box or a `rect` names are made quieter in a
+  dark theme, so that the text on them stays readable. One too wide for
+  the preview is laid out narrower (text wrapped shorter, boxes and gaps
+  smaller) before it is made smaller.
+- `pie`: wedges round from the top, each slice's share on it where it
+  fits, a legend beside it (under it, when that fits the preview better)
+  with each slice's colour, name and share, the title over it (`pie title
+  ...` or `title ...`, wrapped to the preview); `showData` puts each
+  value in the legend too. The colours are the theme's own, those not too
+  like one another (then the same again, quieter).
+- `gantt`: a task a row, as a bar from its start to its end against a
+  date axis, in its section's band (the sections' names at the left, the
+  bands in turn lighter and darker, each in a colour of its own); `title`,
+  `dateFormat` (Day.js's tokens: `YYYY-MM-DD`, `DD/MM/YYYY HH:mm`, `X`,
+  `MMM D YYYY`, ...), `axisFormat` (strftime's: `%Y-%m-%d`, `%b %e`,
+  `%H:%M`, ...), `tickInterval` (else the ticks are as close as their
+  labels let them be, on days, weeks, months or years), `topAxis`. Tasks
+  are `done` (grey), `active` (outlined), `crit` (red) or `milestone` (a
+  diamond at its date); they start at a date, `after` other tasks (the
+  latest of their ends) or after the task before, and end at a date,
+  `until` other tasks, or after a length (`3d`, `2w`, `12h`, `30m`, `1M`).
+  `excludes` (`weekends`, days' names, dates) shades those days, and a
+  length skips them (as Mermaid's does); `includes`, `weekend friday`,
+  `weekday`, `inclusiveEndDates` too. A task's name is in its bar when it
+  fits, else beside it (wrapped if it must be). Today is marked only when
+  `todayMarker` asks for it (with its `stroke`, `stroke-width` and
+  `opacity`). Dates are the calendar's own, with no time zones.
+- `mindmap`: nested by indentation, from the root out to both sides (half
+  of its branches to the right, by how tall each is), or to the right
+  only when that is narrower and both do not fit; each branch in a colour
+  of the theme's, joined by curves thinner the further out. Shapes:
+  `[square]`, `(rounded)`, `((circle))`, `))bang((`, `)cloud(`,
+  `{{hexagon}}`, and plain text (a box with a line under it). Long text
+  wraps, narrower while the mindmap is too wide. (`::icon()` is left out.)
+- `timeline`: a `title`, `section`s as bands over their periods, periods in
+  a row along an arrow, each with its events (`2004 : Facebook : Google`,
+  or `: Google` on a line of its own) in boxes under it, joined by a dashed
+  line. Columns are as wide as the text needs (within bounds; longer text
+  wraps), and a timeline wider than the preview goes on in rows under it,
+  a section kept whole on a row where it can be.
+
+A `wavedrom` block is a WaveDrom timing diagram, its WaveJSON written as
+WaveDrom's own examples write it (keys bare, strings in single quotes,
+comments, a comma after the last element all read). Each signal is a row,
+its name at the left and its wave a cell a character: `0` `1` (`l` `h`,
+and `L` `H` with an arrow at the edge) its levels, `p` `n` (`P` `N`) a
+clock's period, `x` not known (hatched), `z` floating (the middle line),
+`=` and `2` to `9` a value in a box with its text from `data` in turn
+(smaller in a narrow box, left out where it does not fit), `.` the one
+before held, `|` a gap. `period` stretches a character over several cells,
+`phase` moves it left, `config`'s `hscale` widens the cells. `{}` is an
+empty row, a list in `signal` a group (its name first, over its rows,
+which are set in), and `head`'s and `foot`'s text go above and under.
+A diagram source that is WaveJSON in a `mermaid` block is drawn the same.
+
+A diagram with a mistake in it shows its code, under a line that says
+what and where (`mermaid: line 3: ...`). Other kinds show as code, with a
+line that says so.
+
+## Pictures
+
+An image file (PNG, JPEG, GIF, BMP, TIFF, WebP, HEIC, AVIF, ICO, PSD and
+the other kinds macOS reads; on Linux PNG, JPEG, GIF and WebP) opens in a tab of its own, from the side
+panel, the finder, a drop, the command line or a link in the Markdown
+preview, here or on another machine. The picture is fitted to the tab; a
+small one (an icon, pixel art) is drawn larger by whole steps, its pixels
+sharp squares, to about half the room; see-through parts show over a
+checkerboard; the row at the bottom says what it is, how large, and how
+far it is zoomed.
+
+| | |
+|---|---|
+| Zoom in / out | `+` / `-` (or Cmd+= / Cmd+-), a pinch, Cmd+wheel (about the mouse) |
+| Fit it to the tab / its actual size | `0` (or Cmd+0) / `1`; a double click switches between them |
+| Move it (zoomed in) | drag it, the wheel, the arrows or `h` `j` `k` `l` |
+
+Zoomed in far, its pixels show as squares. Pictures are read on a thread
+of their own (the system's ImageIO; on Linux libpng, libjpeg-turbo, giflib
+and libwebp), turned the right way up as the camera says, and drawn by the GPU from textures of their own, with smaller copies
+for when they are drawn small. A picture whose file changes is read again
+when blit comes back to the front. A picture larger than 4096 pixels on a
+side is read at 4096 (the row at the bottom says its own size), and one
+not drawn for a minute is let go.
+
+**Animations** (GIF, animated PNG and WebP, HEIC sequences on a Mac) play, as many
+times as the file says, each frame for as long as it says (one that says
+10 ms or less, as browsers do, for 100). Their frames are read together on
+the pictures' thread (smaller, if all of them would take more than 128 MB)
+and go up to the GPU as each is first shown. A timer wakes blit for the
+next frame only while one is on show, in its tab in front or in the rows
+of a Markdown preview on show: then the frame drawn is the only work done,
+and nothing at all while it is not on show (it goes on from where it was
+when it comes back). The row at the bottom says how many frames it has.
+
+**SVG** is text, and opens as text; **Cmd+Shift+V** (Ctrl+Alt+V
+elsewhere) shows its picture in a split beside it (as it does a Markdown
+file's preview), drawn again each time the file is saved, and the same key
+there goes back to the text. The picture is drawn by macOS itself
+(AppKit's own SVG, nothing added to blit), or on Linux by librsvg (loaded
+the first time an SVG is shown), on the pictures' thread, at the size it is shown, and again at the
+new size when it is zoomed, so that it stays sharp (up to 4096 pixels a
+side); the drawing it had stands in, stretched, meanwhile. Its own size is
+the one its `width` and `height` (or `viewBox`) give, a pixel of it to a
+point.
+
+### Pictures as data: the inspector
+
+A picture whose values matter more than its colours opens in the
+**inspector** instead: OpenEXR (`.exr`: every lossless compression, lines
+and tiles, half and float; OpenEXR is in `third_party`), Radiance HDR
+(`.hdr`), PFM (`.pfm`), NumPy arrays (`.npy`: float, integer and bool,
+either byte order, C or Fortran order, rows and columns with up to four
+channels) and a 16-bit PNG (blit's own PNG reader, which keeps the 16 bits
+and applies no gamma, so a depth map or a mask reads as its numbers). It
+is the same tab as a picture's, with the same keys to zoom and move it,
+and these:
+
+| | |
+|---|---|
+| The channels shown | `c`: all of them, then R, G, B and A each alone (one channel through viridis), then all again |
+| Exposure | `e` / `E`: half a stop brighter / darker |
+| The range | `r`: the data's own (one channel's alone), or that of the part on show |
+| Colour map / sRGB's curve / NaN marks | `m` viridis or grey, `s` sRGB's curve or the values as they are, `n` NaN magenta and Inf yellow, or not |
+
+The row at the bottom says its size and channels, the value of the pixel
+under the mouse (with its place), the view (the channel, the exposure, the
+range, the colour map) and what the file is. Values are kept as floats;
+the colour ones are shown as they are, scaled by the exposure (HDR values
+above 1 are white until it is brought down), through sRGB's curve unless
+the file's values are already for display (a PNG's or a JPEG's).
+
+The file is read on a thread of its own, here or on another machine. What
+is on show is made into tiles of 512 texels a side, each a texture of its
+own, on as many threads as there are cores (up to sixteen): zoomed out,
+tiles of every second, fourth... pixel, so that a texel is drawn at least
+a pixel wide; zoomed in, each pixel a square (its value, not a blend of
+its neighbours'). A change of the view makes the tiles on show again in
+place on the GPU (their textures kept, not made anew), and those not on
+show when they come into view. A picture whose file changes is read again
+when blit comes back to the front.
+
+**Arrays as pictures.** "Show the array at the cursor as a picture" works
+out the expression chosen (or the name under the cursor) and shows it in
+the inspector, named by it and its shape: in a notebook (or a file of `#
+%%` cells), in its kernel; with a Python program paused in the debugger,
+in the program itself, in the frame chosen (by an evaluate of numpy's
+`save`, so it needs numpy there). Rows and columns, or rows, columns and
+up to four channels; channels first (3 × H × W, as torch has them) are
+moved last; a torch tensor is taken from wherever it is (the GPU too).
+On another machine the array is saved there and fetched; one from a
+notebook's kernel there that is larger than 1024 pixels a side is kept
+there, and only what is on show is fetched: first the whole of it at
+every second, fourth... pixel (an overview no larger than 1024 a side),
+then, zoomed in, the part on show at the step it is drawn at (and an
+eighth of it more each way), drawn over the overview. The range keys use
+the whole array's range; the value under the mouse is the finest one
+fetched there.
+
+**Comparing two pictures.** "Compare the picture with another…" (from a
+picture's tab, or with a picture's file in front) shows it and the one
+chosen in an inspector tab of their own, A and B; the diff of a picture
+in git (a changed PNG in the Git tab, its staged changes, or "Git: Compare
+the file with" a commit) shows its two versions the same way, the
+index's (or HEAD's, or the commit's) against the file now (or the
+index's), instead of text. Any picture can be compared: those the
+inspector reads, and the others as the system reads them.
+
+| | |
+|---|---|
+| A, then B | `f` or the space bar |
+| Their difference | `d`: \|B − A\| over 0 to the largest difference; again, B − A signed, over that each way; again, A |
+| A swipe | `w`: A left of the mouse, B right of it |
+| Side by side | `b`: B beside A, moved and zoomed together; the value under the mouse is that of the side it is over |
+| A threshold | `t`, then a number: the pixels that differ by more than it in any channel marked red over A dimmed, and how many; `t` again, A |
+
+The row at the bottom says the error figures: the mean squared
+difference (MSE), the PSNR (over A's range of values, or 1 for a PNG's or
+a JPEG's), the largest difference, and how many pixels differ in any
+channel; "the same" where none does. Two of different sizes are not
+compared (A is shown, and the row says why).
+
+## PDFs
+
+A PDF opens in a tab of its own too (here or on another machine): its
+pages one under another, fitted to the width of the widest, on the
+theme's background. The row at the bottom says which page is in the
+middle of the view, of how many, and the zoom.
+
+![a PDF with the matches of Cmd+F lit up](media/pdf.png)
+
+| | |
+|---|---|
+| Scroll | the wheel or touchpad, `j` `k` and the arrows, Space and `b` (or Page Down and Page Up) a screen, `gg` / `G` (or Home / End) the start and the end |
+| The next / previous page | `n` / `p` |
+| Go to a page | `:` (or "Go to page…"), its number, Enter |
+| Back / forward | Ctrl-O to where the view was before a jump (a page gone to, a link, an outline's entry, `g` / `G`), Ctrl-I forward again |
+| Zoom in / out | `+` / `-` (or Cmd+= / Cmd+-), a pinch, Cmd+wheel (about the mouse) |
+| Fit the width / the whole page / its own size | `0` (or Cmd+0) / `9` / `1` |
+| Move it | drag it where there is no text; `h` `l` and Left / Right sideways when it is wider than the tab |
+| Choose text | drag over it; two clicks a word, three a line; Cmd+A all of it; Esc lets go |
+| Copy it | Cmd+C |
+| Find | Cmd+F, then Enter / Shift+Enter (or Cmd+G / Cmd+Shift+G) the next / the one before; Esc done; while finding, Alt+C its case as typed, Alt+W whole words only, Alt+R a pattern (Vim's, as `/` takes it), each marked after Find while it is on |
+| Marks | `m` and a letter marks where the view is; `'` (or `` ` ``) and the letter goes back there (a jump, as Ctrl-O knows), while blit runs |
+| Dark pages | `i`: the pages drawn with their colours turned, white the theme's background and black its text, a colour's hue kept (pictures too: `i` again turns them back) |
+| Choose text by keys | `v` from the first line on show; `h` `l` a character, `j` `k` a line (to the next page's too), `w` `b` a word, `0` `$` the line's start and end; `y` copies it, `gy` copies it as a table (its columns by where they start across the page, a tab between them, a row a line: a register map or a pin table for the table view or a C array); Esc lets go |
+| Follow a link | click it |
+| The outline | `o` shows it in a box at the side, or hides it; `j` / `k` (or the arrows) along it from the entry the view is in, Enter (or a click) to go there, Esc puts it away |
+
+A thread of its own reads the document and draws the pages as they come
+into view, at the size they are shown (macOS's own PDF drawing; on Linux
+poppler's `pdftoppm`, run for each, a file of blit's own holding the
+document for it while it is open): a page
+not drawn yet is white, and one drawn at another zoom stands in, stretched,
+until it is drawn again. A page is drawn whole up to 4096 pixels on a side;
+zoomed in further, the part of it on show is drawn again, sharp, over it.
+Pages more than three away from the view are let go. A PDF whose file
+changes is read again (keeping the page) when blit comes back to the front.
+
+The same thread reads each page's text as it comes into view (PDFKit's,
+or on Linux `pdftotext`'s word boxes, each character a word's share of
+its box as wide as Helvetica has it, and its links from `pdftohtml`, which on Linux go to the top of
+their page, as its outline's entries do; a locked document's password is
+given to them on their command line):
+where each character and line is, and the links on it. What is chosen is
+washed in the theme's selection colour, a box a line; Cmd+C copies it
+(the thread puts it together, from pages on show or not). **Cmd+F** opens a
+field in the row at the bottom: what is typed is found in all the pages
+(A to Z in either case), on the thread a few milliseconds at a time between
+the pages it draws; the row says which of how many is the current one, the
+matches on the pages on show are washed in the theme's warning colour and
+the current one in its accent, and the view moves to it. A **link** within
+the document goes to its place; one to the web opens in the browser (the
+system's own opener). The **outline**, when the document has one, is a
+list in a box at the left, each entry indented by how deep it is, the one
+the view is in lit; the wheel scrolls it.
+
+A PDF **locked with a password** asks for it in its tab (a dot a letter):
+Enter tries it on the reading thread, and the tab says so if it does not
+open it. The password is not written anywhere, said in any message, kept
+in the session, or kept in memory once tried (its bytes are wiped).
+
+### The document library
+
+Datasheets, reference manuals and errata kept as PDFs can be searched
+from blit, and opened where a name is. `docs.pdfs` in Settings names the
+folders (or files) they are in:
+
+```lua
+blit.opt.docs.pdfs = { "~/Documents/Datasheets", "docs/vendor" }
+```
+
+Each setting of it adds its folders (a project's `.blit/init.lua` to the
+user's own); a relative one is the working folder's. The PDFs in them
+(and in the folders inside, eight deep) are read in the background, page
+by page (PDFKit's text, or `pdftotext`'s, all of a document's pages in one run), into a full-text index in blit's
+cache, which is kept from one run to the next: a file is read again only
+when its size or time changes, and one no longer there is taken out. A
+locked one, or one that cannot be read, is left until it changes (the
+search's footer, which says what the library holds or is reading, names
+the last). Folders on another machine are not read.
+
+- **Search the document library…** lists the pages that have every word
+  typed (the last one as the start of a word, as it is being typed), the
+  best first, each with its document, its page and its words in their
+  place; with nothing typed, the documents. One chosen opens at its page,
+  with its longest word found there.
+- **`K` on a register's name** (capitals, digits and `_`, as datasheets
+  write them: `RCC_AHB1ENR`, `MODER`, `CR1`) opens the page that is its
+  section: of the pages that have it, those where it is in brackets or
+  after a `_` (the heading "… register (RCC_AHB1ENR)") first, then where it
+  is most. On `AHB1ENR` in `RCC->AHB1ENR` (or `RCC.AHB1ENR`), `RCC_AHB1ENR`
+  is tried first. The page opens in a split to the right (where the Docs
+  tab is, if there is one), the name found on it. A name the library does
+  not have goes on to the language server's hover as before.
+- **`DOCID#page=N` links** (or `DOCID#N`), in a comment or a Markdown
+  file, open that page of the document whose file's name is `DOCID`, or
+  starts with it and then `_`, `-`, `.` or a space (`RM0090#page=123` opens
+  page 123 of `RM0090_rev19.pdf`), in any case: `gx` on one, or a click on
+  one in the Markdown preview.
+
+**Find the pack for this chip…** brings a chip's books and SVD file from
+its CMSIS-Pack (the packs Arm's index lists, which chip makers publish
+their datasheets, reference manuals and register descriptions in). The
+chip is the board's of the run configuration the Run button runs (or the
+folder's first; see Debugging), else it is asked for. The index is
+fetched (and kept a day), and its packs are listed with the start of the
+chip's name typed (`STM32F4` for `STM32F407VGT6`). The one chosen: its
+description is fetched and the chip found in it (its device, or the
+variant whose name it fits, an `x` there standing for any character);
+then the pack, of which only that chip's books and SVD file are kept
+(the pack itself is not), and its books that are web addresses. They go
+into blit's cache, whose packs folder the document library reads with
+its own folders, and the SVD file becomes that configuration's
+`board.svd` in `.blit/run.json`. Nothing is fetched but on this command.
+`docs.packs` in Settings is another index's address (a mirror's):
+
+```lua
+blit.opt.docs.packs = "https://mirror.example/pack/index.pidx"
+```
+
+### LaTeX and Typst
+
+`.tex`, `.sty`, `.cls`, `.ltx`, `.dtx` and `.bib` files are LaTeX's (and
+BibTeX's), with `texlab` as their language server; `.typ` files are
+Typst's, with `tinymist`. Neither has colours of its own yet (no
+tree-sitter grammar is built in for them); tinymist's semantic colours
+show where `lsp.semantic_colors` is on.
+
+**Build the document (LaTeX or Typst)** (`\ r d`) saves the file and
+builds the document it is part of in a terminal tab, its problems in the
+Problems (LaTeX's `file:line: message`, Typst's errors and warnings), and
+shows the PDF in a split beside the source (in the other split, if there
+is one), read again each time it changes. The document is the file's
+`% !TEX root = main.tex` (in its first lines, relative to its folder),
+else the file itself where it has a `\documentclass`, else the folder's
+`main.tex` (or first `.tex` that has one); `% !TEX program = xelatex` (or
+`lualatex`) picks the engine. LaTeX is built with `latexmk -pdf -synctex=1
+-interaction=nonstopmode -file-line-error` where latexmk is on the PATH,
+else the engine once; Typst with `typst compile`. Once a document has been
+built, saving any of its files builds it again, for as long as its PDF is
+open (closing the PDF stops that).
+
+With SyncTeX (LaTeX's: TeX Live's `synctex` program, and the
+`.synctex.gz` the build writes), **Show the place in the PDF (SyncTeX)**
+(`\ r P`) shows the cursor's line in the PDF, a third of the way down
+its split, and **Cmd+click** (Ctrl+click elsewhere) on the PDF goes to
+the line of the source it came from. A Typst PDF has no SyncTeX: Typst
+files are built and shown, not jumped between.
+
+## Tables
+
+A CSV or TSV file opens as a table in a tab of its own (here or on another
+machine): the columns' names along the top with a mark for what each
+holds (`#` whole numbers, `.` numbers, `T` text), each row's number in the
+file down the left, numbers to the right in the theme's colour for them,
+and empty cells left blank. The separator is found from the first line (a
+comma, a tab, a semicolon or a bar outside quotes; a `.tsv` is tab
+separated), and quoted fields may hold separators, quotes written twice
+and line breaks. The row at the bottom says where the cursor is, of how
+many rows, how they are sorted and filtered, and what is being worked on.
+
+| | |
+|---|---|
+| Move | `h` `j` `k` `l` and the arrows (`w` / `b` a column too), a count before them; `0` / `$` the first and last column; `gg` / `G` the first and last row, `NG` row N; Ctrl+D / Ctrl+U half a screen, Ctrl+F / Ctrl+B and Page Down / Up a screen; the wheel (Shift, or sideways, the columns) |
+| Find | `/` in every column, `g/` in the cursor's (smart case: a capital makes it exact), then `n` / `N` |
+| Sort | `s` on a column: up, then down, then the file's order again; or click its name |
+| Filter | `f` on a column, then what to keep: `> 3`, `<= 1e-3`, `== Rome` (or `== "two words"`), `!= x`, `~ regex`, `null`, `!null`; filters add up, and `F` clears them |
+| A column's figures | `i`: its rows, empty ones, distinct values, and of numbers the least, most, mean and spread with a histogram; `i` again or Esc hides them |
+| Widths, hiding | `<` / `>` narrower and wider; `-` hides the column, `=` shows them all |
+| Copy | `y` the cell, `Y` the row (tab separated), Ctrl+V then a move and `y` a block; `gy` the block (or the row) as a Markdown table |
+| Open | Enter (or two clicks) on a cell naming `path:line` goes there; on one longer than its column, its text opens in a tab of its own; `gd` in a report's table goes to what the cell names in the design (see FPGA reports) |
+| Plot | `p` on a column, or on a Ctrl+V block, plots it under the rows; `p` again or Esc closes it |
+
+The command "Show the CSV or TSV file as a table, or as text" opens the
+same file the other way, beside it.
+
+The file is read on a thread of its own: where each row starts is found
+once (about a second for 1 GB), and a row's cells are read when it comes
+into view. Sorting, filtering, finding and counting run on another thread,
+a newer one stopping the one before, with what is under way on the bottom
+row; the rows sorted or filtered keep the cursor on the row it was on.
+Another machine's file up to 64 MB is fetched whole, in parts, as its
+text would be. A larger one is read there, by blit's agent: it indexes
+the file, and sorts, filters, finds and counts there, and only the rows
+on show come here, a few hundred at a time as they come into view (a row
+on its way is drawn empty for that moment). A plot or a copied cell
+fetches the rows it needs. An agent from an older blit's build can't do
+that, and the table says so.
+
+### Plots
+
+`p` plots the cursor's column under the rows, the table taking the top
+half of the tab. A column of numbers is drawn as a line against the rows'
+places. A text column is drawn as bars counting its 30 commonest values.
+On a Ctrl+V block, the block's first column runs along the bottom and
+each column of numbers after it is a series, with a legend. Numbers along
+the bottom are joined by a line while they rise, and are drawn as points
+when they don't. A text column along the bottom names each bar, for up to
+400 rows. The plot follows the rows as they are sorted and filtered, and
+a ring marks the cursor's row on it. Point at a point to read its row and
+numbers on the bottom row; click it to put the cursor on its row. The plot
+is drawn on a thread of its own, in the Markdown preview's colours and
+the editor's font. A long line is thinned to the points that change its
+shape at the plot's width.
+
+### TensorBoard's logs
+
+"Open TensorBoard's logs…" asks for a folder (the project's `runs/`,
+`logs/`, `lightning_logs/` or `tb_logs/` offered, where it has one) and
+reads the TensorBoard events files under it (`events.out.tfevents.*`)
+without TensorFlow: the scalars PyTorch's `SummaryWriter` and TF1 log,
+and TF2's `tf.summary.scalar` tensors. Each folder they are in is a run.
+They open in the table view, a row for each step and a column for each
+run's tag (`run/tag`; the tag alone for one run), empty where a run
+logged nothing at that step: `p` plots a column, and a Ctrl+V block from
+`step` across the columns plots them together with a legend (see Plots,
+above). A run still writing is read as far as it has got; open the logs
+again for its newer steps (the same tab is read again). Opening an events
+file itself (from the side panel, the finder or the command line) reads
+its folder's. Images, histograms and graphs are left out.
+
+### Benchmark results
+
+**Keep the benchmark results…** keeps a run's results (the file in front,
+else one asked for) in `bench/` of [the folder blit keeps for the project](install.md#where-blit-keeps-things), named by when,
+the commit and whether the tree was dirty, with the machine's power state
+then beside it: on a Mac whether it ran on battery and in Low Power Mode
+(`pmset`), on Linux the CPU's governor, the platform profile and whether
+it was on AC. blit reads Google Benchmark's JSON (`--benchmark_out`, each
+repetition a run of its own), hyperfine's `--export-json`,
+pytest-benchmark's `--benchmark-json` and blit's own bench tool's JSONL
+(`bench/run.sh`: each case's timings' means; its "before" and "after"
+sides are two runs).
+
+A task's run (the Build tab's, or `.blit/tasks.json`'s) that ends well
+and wrote benchmark results has them kept the same way by itself, with
+the power state as it ends: the file its command names for them
+(`--benchmark_out`, `--export-json`, `--benchmark-json`) where this run
+wrote it, else its output, where that is a run's JSON (Google Benchmark's
+`--benchmark_format=json`) or blit's bench tool's lines. blit says what
+it kept. A run on another machine keeps nothing by itself.
+
+**Compare benchmark results…** asks for the base and the new run (the
+kept ones, the newest first, or a file; a file of blit's bench tool with
+two sides is compared with itself, before against after) and shows each
+benchmark in the table view: its base and new means, the unit, the change
+in percent, and a verdict, faster or slower only beyond the noise, else
+the same. The change and the verdict are drawn in the theme's colours:
+faster in its colour for added lines, slower in its colour for errors,
+the same muted. With at least five runs a side it is a Mann-Whitney U test (p
+under 0.05, as Google Benchmark's `compare.py`); else a band of twice
+their spread (at least 1%), or 2% where no spread is known; the last
+column says which. The tab's name says how many got faster and slower,
+and when the two runs were made in different power states, which.
+
+### Databases
+
+A SQLite database (`.db`, `.db3`, `.sqlite`, `.sqlite3`) opens in the same
+kind of tab, as a list of its tables and views: each one's name, kind,
+rows (a table's, counted) and columns. Enter on one opens it as a table,
+with all that tables have above; Backspace goes back to the list, the
+cursor where it was. `:` asks the database in SQL, one statement that
+reads, and shows its answer as a table (an error is said on the bottom
+row). A column's mark comes from the values in it: SQLite's whole
+numbers, other numbers or text; an empty cell is a null, and a blob shows
+its first bytes as hex. The database is opened read only, and nothing is
+written to it. Up to 5,000,000 rows of a table or an answer are held,
+the bottom row saying so when there were more. Another machine's database
+is asked there, by blit's agent: only the answers cross, however large
+the file is. (An agent from before this, from an older blit's build, can't
+do that: the file is fetched whole then, up to 512 MB, and asked here.)
+
+`Q` in a database's tab opens its query buffer: a `.sql` file in blit's
+cache whose first line, `-- blit: query PATH`, names the database (any
+`.sql` file whose first line says so is one). Cmd+Enter (Ctrl+Enter off
+a Mac) runs the statement the cursor is in, its answer in the database's
+tab in a split under it, the keyboard left in the buffer. Statements end
+at a `;` outside quotes and comments; on a blank line between two, the
+one before it runs, and so does the one a `;` ends when the cursor is
+after it on its line. "Query this database in a buffer" does the same from
+the command list. The database is still opened read only: a statement
+that would write is answered "only what reads".
+
+### Arrays and data files
+
+NumPy's `.npy` opens as a table: one dimension a column named `value`,
+two its rows and columns, more a slice at a time (the last two axes),
+`]` and `[` stepping through the slices (a count before them: that many),
+the bottom row naming the slice. Its numbers, booleans, complex numbers
+and fixed-length text are read; an array of Python objects (or dates, or
+named fields) is said not to be. A picture-shaped array (two dimensions,
+or three with 1 to 4 channels last) opens in the inspector instead, as a
+picture of data (see Pictures); in a table, `P` shows the array, or the
+slice, there. An `.npz` opens as a list of its arrays (name, type, shape):
+Enter reads one, Backspace goes back.
+
+Parquet, Feather and Arrow files are read through DuckDB's command line
+where `duckdb` is installed, else Python's pyarrow, polars or pandas;
+spreadsheets (`.xlsx`, `.xlsm`) through Python's openpyxl (DuckDB's
+excel extension where it is already installed; blit installs nothing), a
+workbook's sheets listed first; HDF5 through a short h5py script (libhdf5
+is not linked): its groups and datasets listed with their types, shapes
+and attributes, Enter reading a dataset's rows (a slice at a time, as an
+array's, past two dimensions), `P` its picture. Each runs where the file
+is, here or on its machine through blit's agent, and hands over the first
+1,000,000 rows (the bottom row says how many there were). The Python is
+the project's (see The project's Python), else `python3`. A module that is
+not there is said, with what to install, and not installed.
+
+### MAT-files
+
+A MATLAB MAT-file (`.mat`, of MATLAB 5 to 7: what `save` writes unless
+told `-v7.3` or `-v4`, compressed or not) opens in a table tab as a list
+of its variables: each one's name, class, size and a glance at its value
+(a number, a short vector, a row of characters, a struct's fields). Enter
+on one opens it: a matrix (numbers, logicals, characters, complex
+numbers) as a table of its rows and columns, a row vector as a column, an
+N-D array's pages side by side (`(:,:,2) 1` the second page's first
+column), a struct's fields and a cell array's cells (`{2,1}`) as a list
+like the variables', a struct array's elements (`(3)`) as one of those
+each, a sparse matrix as its rows, columns and values. Backspace goes back
+up, the cursor where it was, and the bottom row says where the table is
+(`s.data{2}`). All that tables have works in each. MATLAB 4's files
+(`save -v4`: matrices, text and sparse matrices) are read the same way. A
+v7.3 file is an HDF5 file, and opens as one does ([Arrays and data files](#arrays-and-data-files), through
+Python's h5py), read as MATLAB has it: its variables listed with their
+MATLAB class and size (`2x3`, not HDF5's reversed shape; MATLAB's own
+`#refs#` and `#subsystem#` left out), each matrix the right way round, its
+pages one at a time (`]` and `[`), text as rows of text, a logical as
+`true` and `false`, a row vector as a column, a cell array's items read
+through their references (text as text, a number as itself, anything
+larger as `<3x3 double>`), and a struct as a group. MATLAB's newer objects
+(`string`, `datetime`, `duration`, `categorical`, `table`), which MATLAB
+keeps in a part of the file of its own (each variable a reference into
+it), are read from there in both kinds of file and shown as MATLAB shows
+them: a string in quotes (`<missing>` for a missing one), a datetime in
+its own format and time zone (with none, `dd-MMM-uuuu HH:mm:ss`, or the
+date alone when every one is at midnight; `NaT` for none), a duration's
+digits (`01:30:15`), a categorical's category (`<undefined>` for none),
+and a table as a table: its row names, then its variables as columns,
+each value as MATLAB writes it in one (`{'p'}` a cell's). A scalar's value
+is on its row; Enter on an array or a table opens it; inside a struct or a
+cell they read the same. An object of another class opens as its
+properties. Another machine's file is fetched whole first, up to 64 MB.
+
+## The workbench
+
+### JSON as a tree
+
+"Show as a tree", or the preview key (Cmd+Shift+V) on a `.json` file,
+opens its values as a tree in a tab, a line each: an object's or array's
+line says how many keys or items it has, and its children are made only
+when it is opened (up to 5,000 of them shown). The status bar's place
+says the path of the line, `$.modules.top.cells[3]`.
+
+| | |
+|---|---|
+| Open, close | Enter or `za` the line's object or array; `zo` / `zc`; `zR` all (to a limit), `zM` none |
+| Copy | `yp` the line's path, `yy` its value as JSON |
+| Filter | `f`: a jq expression, where jq is installed on the file's machine (the file's text given it), else blit's own paths (`.a.b[3]`, `.a[].name`, `.["a key"]`, `.[]`); `F` the whole file again |
+| Table | `t` on an array of objects: a table, their keys its columns |
+
+### The system log
+
+"Show the system log" follows this machine's log, or the machine of the
+file in front through blit's agent: `journalctl -f -o json` where there
+is journalctl, else macOS's `log stream --style ndjson`, the last 200
+entries first. Each entry is a line: its time, level, process and
+message, the last 20,000 kept. `v` steps through the least level shown,
+`f` shows only entries with some text in their process's name or message
+(`F` all again), Space pauses and goes on, and Enter opens an entry whole
+in a tab to read. The lines
+are made again only while the tab is on show.
+
+### Containers
+
+"Show the containers" opens docker's containers, compose projects and
+images on the machine of the file in front, through docker's command line
+(`$BLIT_DOCKER` names another program), never its socket. Where there is
+no docker but there is podman (`$BLIT_PODMAN`), Podman's containers and
+images are listed instead, read from its own JSON. The tab then says
+Podman, and every key asks podman. While the tab is
+open docker's events are followed and the list looked at again when one
+comes; while it is on show (and the window is), each running container's
+CPU and memory are asked every 2 seconds, and not otherwise.
+
+| | |
+|---|---|
+| Enter | a container's logs (`docker logs -f`) in a terminal tab; a compose project's; an image's history |
+| `x` | a shell in the container, in a terminal tab |
+| `o` | the container opened as a folder (`docker://NAME/`, or `podman://NAME/`) |
+| `s`, `r` | start or stop it, restart it (a compose project too) |
+| `D` | remove the container or image, asked first |
+| `i` | `docker inspect` as a JSON tree |
+| `R` | look again |
+
+### The machine
+
+"Show the machine" opens a tab of this machine, or of a host blit is
+connected to (asked which, when there is one): its CPU in all and each
+core's, the load, memory used and cached, swap, the free space where the
+project is, the last ten minutes of CPU and memory as a strip, and the
+twelve processes using most CPU and most memory (pid, user, CPU, memory,
+command). It is looked at once a second while the tab is on show and the
+window is, and not at all otherwise. `K` on a process's line ends it
+(SIGTERM), `9K` kills it (SIGKILL), each asked first with the process
+named; on a host, through `kill` there.
+
+Where the machine has AMD GPUs, a **GPUs** section comes after the disk:
+each GPU's busy (and the last ten minutes of it as a strip), memory busy,
+VRAM used of all, power, temperature and clock, from `amd-smi metric
+--json`, then the processes on the GPUs (pid, GPU, VRAM, CU occupancy,
+command) from `amd-smi process --json`, looked at every other second;
+`K` ends one of those as it does any process, for the forgotten kernel
+holding the GPU. **Enter** on a GPU's line makes it the one the project's
+runs see ([the project's ROCm and GPUs](gpu.md#the-projects-rocm-and-gpus)).
+Where amd-smi is not there, the driver's own files say
+the busy and VRAM. A machine with neither (a Mac) has no such section.
+
+"Show the GPU machine's report" looks at the project's machine once, for
+telling a changed machine from a regression: ROCm's version (`$ROCM_PATH/.info/version`),
+the GPU agents rocminfo names (`gfx942 × 8`), amd-smi's version, then
+`amd-smi static` (devices, partitions, driver and firmware), its bad
+pages, its ECC counts, and the driver's last lines in the kernel's log,
+in a tab of its own.
+
+### Comparing files
+
+"Compare with another file…" compares the file in front with one chosen
+(from its own folder), as suits it: two notebooks as their cells (in the
+percent format, each code cell's output in a `#>` line under it, so that
+the JSON's lines and execution counts do not show), counted as changed,
+added and taken out (a cell whose output alone changed is not counted
+changed); two PDFs as their text page by page (PDFKit's on a Mac,
+poppler's `pdftotext` elsewhere), the pages counted likewise; two binary
+files as their bytes; and other files as their lines. "Compare the bytes
+with another file…" compares any two as bytes. Git's diff of a notebook,
+a PDF or a binary file (one with a NUL in its first 8,000 bytes, or an
+object, library or program by its name) is shown the same way, rather
+than as git's own.
+
+A bytes diff finds where they part and meet again (bytes put in or taken
+out do not make all that follows differ), each change's rows of both in
+hex and as text, its bytes in the accent where they differ, and what is
+the same between changes folded to a line. Two ELF files also get the
+sections whose sizes changed, the symbols whose sizes changed (most
+first, new and gone ones too) and their build ids, and each change says
+the section it is in and the function at it (`.text · in main+0x10`).
+`]c` and `[c` go to the next change and the one before.
+
+**Two folders.** "Compare two folders…" (`\ f F`) asks for one folder,
+then the other, and lists in a tab of its own (from `diff -rq`, where the
+folders are, another machine too, leaving `.git` out) the files that differ,
+those only in A, those only in B, and any name that is a file on one side
+and a folder on the other. Enter on a file that differs compares the two as
+above; on one that is only on one side, opens it. r compares them again.
+
+**blit as git's difftool and mergetool.** `blit --diff A B` compares two
+files as "Compare with another file…" does (two folders as "Compare two
+folders…" does) in the blit running, and waits until that tab is closed;
+a third name, the file's own, is shown in place of git's temporary names.
+`blit --merge LOCAL REMOTE BASE MERGED` opens the three in a merge tab, as
+a conflicted file's (theirs, the result, yours, with the same keys: t, y,
+b, e, a, ] and [), and Cmd+S writes the result to MERGED; closing the tab
+hands it back to git. Nothing is staged: `git mergetool` does that.
+
+```sh
+git config --global diff.tool blit
+git config --global difftool.blit.cmd 'blit --diff "$LOCAL" "$REMOTE" "$MERGED"'
+git config --global merge.tool blit
+git config --global mergetool.blit.cmd 'blit --merge "$LOCAL" "$REMOTE" "$BASE" "$MERGED"'
+git config --global mergetool.blit.trustExitCode false
+```
+
+`git difftool -d` hands it two folders, compared as above.
+
+### The hex view
+
+"Open the file as hex" (`\fX`, `:Hex`, `:Hex PATH`) shows a file's bytes
+in a tab of their own, a row of 16 to a line: the offset, the bytes in hex
+and the same bytes as text (a `.` for one that is not printable). The hex
+digits can be typed over, with every key of the editor and Vim (`r`, `R`,
+`.`); Cmd+S writes the bytes back, the file's text tab, if open, reading
+them again. The text column is only to be read: a row's bytes are its hex.
+"Go to an offset in the hex view…" takes an offset as an expression
+(`0x1f40`, `512+16`). "Lay a C struct over the bytes…" takes a struct's
+name, looked for in the open files and then in the project's sources
+(the file's own folder, when no folder is open; `hdr big` reads it
+big-endian), or
+a struct typed out (`struct { u32 magic; u16 version; u8 flags[2]; }`),
+and lists in a tab beside it each field's offset, type and value read
+from the byte at the cursor on; `packed` and `big` before the brace
+lay it out without padding or read it big-endian. The fields' types are
+C's and `<stdint.h>`'s (`uint32_t`, `u32`, `int16_t`, `float`, `double`,
+`char`, arrays of them, pointers as 8 bytes); a struct with a field of
+another struct's type, or an enum's, is refused, naming the type. The
+fields are drawn over the bytes too: each field's hex digits and its
+characters in the text column in an ink of their own, the fields taking
+turns, every other one on a tint, so where one ends and the next starts
+is seen; and after each row, beside it, the fields that start on that row
+with their values (`magic=0x7f454c46  version=2`), in the same inks. They
+follow the bytes as they are typed over. "Take the struct off the bytes"
+stops drawing it; laying another moves it to the cursor's byte.
+
+### Numbers and the calculator
+
+The hover over a number literal (Vim's `K`, or the mouse) shows it in
+hexadecimal, decimal, binary and octal, signed and unsigned, and as a
+character where it is one, under what the language server says.
+"Change the number's base" (`\cb`) writes the literal at the cursor in the
+next base: `0x10` to `16` to `0b10000` to `0o20` and back (`020` in C and
+C++, Verilog's `8'h10` to `8'd16` and on). "Calculator…" (`\c=`,
+`:Calc 1<<12`, or the command search) works out an expression: `+ - * / %`,
+`**`, `<< >> & | ^ ~` and brackets, numbers in any base, integers as 64
+bits, or floating point once one number has a point. The answer is listed
+in decimal, hexadecimal and binary; Enter puts the one chosen in at the
+cursor (after it, in Vim's Normal mode).
+
+### Scratch tabs
+
+An untitled tab (Cmd+N, "New scratch tab", `\f.`, `:Scratch`) with text in
+it is kept when blit quits, without asking whether to save it, and is back
+at the next start, as it was. Closing the tab, and saying not to save it,
+is what lets it go. They are kept in blit's data folder
+(`~/.local/share/blit/scratch`), up to 16 MB each;
+`blit.opt.editor.keep_scratch = false` asks about them at quit as about any
+other unsaved tab.
+
+### Docsets
+
+The docsets Dash or Zeal has downloaded (Dash's `DocSets` folder on a
+Mac, Zeal's `docsets` folder) are read where they are: their entries are
+among "Search the documentation"'s, "Search the docsets…" lists them
+alone, and K looks a name up in them after DevDocs' sets. A page is read
+as the Docs tab reads HTML, its links to the docset's other pages
+followed in it. blit downloads none: Dash or Zeal does.
+
+### Other markups
+
+The preview key on reStructuredText (`.rst`) reads it through docutils'
+`rst2html` (else pandoc), on Org, Textile and MediaWiki files through
+pandoc, and on AsciiDoc through asciidoctor, each run where the file is,
+its HTML shown in the Docs tab. One that is not installed is said to be,
+and not installed.

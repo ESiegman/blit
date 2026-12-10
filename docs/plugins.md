@@ -1,0 +1,552 @@
+# Settings and plugins
+
+## Settings
+
+There is no settings file: settings are made in `init.lua`
+(`~/.config/blit/init.lua`; `$XDG_CONFIG_HOME` is honoured, and
+`--config FILE` or `$BLIT_INIT` names another), with `blit.opt` and the
+same names throughout. Without an `init.lua` everything is at its default.
+"Open init.lua" opens it in blit, making it the first time from a template in which
+every setting is listed with its default and commented out. Saving it in
+blit applies it at once, and the bottom line says "Settings applied", or
+what is wrong and on which line (`init.lua:12: unknown setting
+editor.tabbar (did you mean editor.tab_bar?)`); edits made in another program apply the next time a blit
+window gets focus.
+
+Cmd+, (Ctrl+,) opens the settings screen: a tab of every setting, under
+the template's headings, each with its value (in green where it is not the
+default) and what it does. Enter (or Space) changes the one under the
+cursor: a switch flips, a theme is picked from a list, anything else is
+typed (a list's items with commas between). Delete puts it back to its
+default, and O opens init.lua at its line. A change is written into
+init.lua as a line, over the statement that sets it (on a line of its own,
+after another statement, or inside an `if`; the value as far as Lua takes
+it, over lines if it goes on), else over the template's commented-out one
+(its comment kept), else at the end, and applied at once; Delete comments
+the statement out (what follows it on its line goes to a line of its own).
+With init.lua open and changes in it not saved, the line is put there
+instead, to be saved with them. init.lua stays what counts: the screen
+only reads and writes it.
+
+After a setting's value the screen says where it was set: `init.lua:12`,
+`.blit/init.lua:3` or `.blit/local.lua:2` for the project's own files, or
+`system /etc/xdg/blit/init.lua:4` for the system's. `:set NAME?` says it
+too (`editor.tab_width=2 (set in .blit/local.lua:2)`).
+
+**The system's settings.** Before init.lua, blit runs a system-wide
+`init.lua` if there is one, for an administrator or a lab's machines to
+set defaults: `/etc/xdg/blit/init.lua` (each folder of
+`$XDG_CONFIG_DIRS`, the first that has one), or `/Library/Application
+Support/blit/init.lua` on macOS (`$BLIT_SYSTEM_INIT` names another, or
+none when empty). What it sets, init.lua and the project's files can set
+over.
+
+**A project's own settings.** When the working folder becomes a project's
+(at start, or with a folder opened), its `.blit/init.lua`, if it has one,
+runs after init.lua, with the same `blit`, and then its
+`.blit/local.lua`: settings of your own for that project that are not to
+be shared (where the project's `.blit/init.lua` is in git, for everyone).
+When git would commit `.blit/local.lua`, blit offers to ignore it (it
+writes `local.lua` into `.blit/.gitignore`); "Open the project's private
+settings (.blit/local.lua)" (`\ fL`) makes it, ignored from the start.
+What they set with
+`blit.opt` is over init.lua's while that folder is the working folder,
+and taken away when another is; what else it sets up (keys, commands,
+handlers, servers) stays until init.lua runs again, which runs the
+project's file again too.
+
+**A folder from elsewhere.** A folder that came from elsewhere (a git work
+tree with a remote: a clone) does not run its own files until you trust
+it: its `.blit/init.lua` and `.blit/local.lua`, the environment of
+`.blit/env`, and the tasks and run configurations of `.blit/tasks.json`
+and `.blit/run.json`, as with VS Code's. blit says what is held back, with
+a **Trust** button, once a run; closing the message is "not now", and
+nothing is run. "Trust this folder" (`\ fT`) asks again. A folder trusted
+is remembered (in blit's cache, by the work tree's top folder), with every
+folder in its work tree. A folder made here (no remote) is yours and runs as it is.
+`blit.opt.trust.projects = false` trusts every folder, as before.
+
+**.editorconfig.** A file's `.editorconfig` properties (from the
+`.editorconfig` files in its folder and those above it, up to one with
+`root = true`; the nearest file's last matching section wins, a section
+with no `/` matching its name at any depth) are taken when it is first
+shown: `indent_style` and `indent_size` (`tab`: as wide as a tab) over
+`editor.indent_width` and the guess from its text, as if chosen from the
+status bar (which still changes them); `tab_width` its tabs' width;
+`end_of_line` a new, empty file's line ends (a file with lines keeps its
+own); and, as it is saved, `trim_trailing_whitespace` takes the spaces and
+tabs off the ends of the lines changed (since the last commit, in a
+repository, or else since it was read; a new file's every line) and `insert_final_newline` puts a newline
+at its end (`false` leaves a file without one as it is). With no
+`.editorconfig` saying, a file is saved with a newline at its end, as
+Vim's `fixendofline` has it; `blit.opt.editor.final_newline = false`
+saves it as typed. `blit.opt.editor.trim_trailing = true` trims the lines
+changed where no `.editorconfig` says (one that says `false` wins), and
+`blit.opt.editor.trim_whole_file = true` makes either trim every line of
+the file, not only those changed. Globs: `*`, `**`, `?`, `[abc]`, `[!abc]`, `{a,b}`, `{1..9}`.
+
+```lua
+blit.opt.font.family = "Victor Mono"   -- a family name, or the path of a font file
+blit.opt.font.size = 14
+blit.opt.font.ligatures = true
+blit.opt.theme.dark = "rose-pine"       -- while the system is in dark mode
+blit.opt.theme.light = "rose-pine-dawn" -- while it is in light mode
+```
+
+[init.example.lua](../init.example.lua), the template, documents every
+setting: font family, style, size, line height, ligatures and OpenType
+features; themes and token styles; tab width, the tab bar, line numbers
+and indent lines; scrolling; window size. The same file holds mappings,
+commands and anything else that needs a program; see
+[Scripts and plugins](#scripts-and-plugins). `:set` changes a setting
+while blit runs (`:set tab_width=2`), until it starts again. Tab completes
+the setting's name there (Tab again: the next that fits, Shift+Tab the one
+before; `no` before a switch's), and after `=` its value: true or false,
+a theme's name, or what it is now.
+
+**Fonts** are found by family name in the system font folders, so the name
+you would type in any other editor works; close matches count ("Victor Mono"
+finds "VictorMono Nerd Font Mono"). The font has to be monospace. With
+none set, the Mac's is SF Mono; on Linux it is the desktop's own monospace
+font (GNOME's "Monospace text" setting, or KDE's fixed-width font), else
+fontconfig's `monospace`, unless that is one of the print faces a bare
+system falls back to (FreeMono, Courier): then the first of JetBrains Mono,
+Adwaita Mono, Cascadia, Fira Code, Source Code Pro, Hack, DejaVu Sans Mono
+and Noto Sans Mono that is installed. `blit --info` says which, and why.
+
+Box-drawing lines, block elements and Powerline's arrows (`─ ┼ ━ ╭ ▀ █ ░`)
+are drawn by blit to fill the cell whatever the font, so frames and tables
+join without gaps, in the text and in terminals (htop, tmux, lazygit).
+Other icons in the private use area, a prompt's (starship's, Nerd Fonts'),
+come from the font, else from a Nerd Font installed anywhere in the font
+folders, found by its file's name (Symbols Nerd Font Mono is the one made
+for this).
+
+**Themes** built in: `blit-dark`, `blit-light` (the defaults), `rose-pine`,
+`rose-pine-moon`, `rose-pine-dawn`, `graphite` and `paper` (a warm ground and
+its ink). The window's frame takes its colours from the theme too: its
+accent marks what is lit, its selection what is chosen. `blit.opt.themes.NAME = { ... }` defines your own from
+five colours (background, foreground, selection, cursor, scrollbar), or
+changes single colours of a built-in one. "Choose a theme…" in the command
+search lists every theme, each marked light or dark (by its background)
+and the one in use so; each is put on as the choice comes to it, Esc
+puts back the one there was, and Enter keeps it and writes
+`blit.opt.theme.dark = "…"` (or `light`, by the system's appearance) into
+init.lua, in its tab and not saved: over the line that sets it, else over
+the template's commented-out one, else at the end.
+
+**Ligatures** are shaped with HarfBuzz, compiled in; a font is read for it
+only when the font asks for them. `blit.opt.font.features = { "ss01", "zero" }` turns on other OpenType features.
+
+**Syntax colours and styles** come from tree-sitter (see below). Each theme
+says, per kind of token, a colour and whether it is italic, bold,
+underlined or struck through (`underline`, `strikethrough`):
+
+```lua
+blit.opt.themes["rose-pine"].syntax = {          -- one theme
+  comment = "#908caa italic",
+  ["keyword.return"] = "bold",                   -- keeps the colour it had
+}
+blit.opt.syntax.styles = {                       -- every theme (a theme's own wins)
+  keyword = "italic",
+  variable = "regular",                          -- neither italic nor bold
+}
+```
+
+A dotted name takes whatever it does not set itself from its parent
+(`keyword.return` from `keyword`). `blit.opt.syntax.italic = false` or
+`bold = false` switches one of them off everywhere. The Rosé Pine themes use the styles the
+theme's editor ports use: italic comments, variables, parameters and properties, bold builtins.
+Every built-in theme underlines a link's address (`markup.link.url`) and
+strikes struck-out text (`markup.strikethrough`); the Markdown preview
+underlines its links and strikes `~~text~~`, and a terminal draws SGR 4 and 9
+(underlined, struck) as programs ask.
+
+**Italic and bold** use the font family's own faces ("Victor Mono Italic"),
+found next to the regular one. Where a family has no bold face but the font
+has a weight axis, the axis is used; failing that, the regular outlines are
+slanted or thickened. `blit --info` says which it was. Ligatures work in
+every style.
+
+## Scripts and plugins
+
+blit runs Lua 5.5. At startup it runs `init.lua`
+(`~/.config/blit/init.lua`; `$BLIT_INIT` names another), then every file in
+`plugin/` there, then each plugin's. Modules are required from `lua/`
+beside `init.lua` and from each plugin's `lua/`. Without any of these there
+is no Lua in the process at all, and nothing costs anything.
+
+```lua
+-- ~/.config/blit/init.lua
+blit.opt.font.size = 14                 -- every setting (init.example.lua lists them)
+blit.opt.keys.leader = " "
+
+blit.map("i", "jk", "<Esc>")            -- keys to keys
+blit.map("n", "<leader>w", ":w<CR>")
+blit.map("n", "<leader>t", function()   -- keys to a function
+  print(blit.info().name .. ", line " .. (blit.cursor()))
+end, { desc = "where am I" })
+
+blit.command("Upper", function(a)       -- :Upper, :'<,'>Upper
+  local lines = blit.lines(0, a.line1, a.line2)
+  for i, l in ipairs(lines) do lines[i] = l:upper() end
+  blit.set_lines(0, a.line1, a.line2, lines)
+end, { range = true })
+
+blit.on("BufWritePre", { pattern = "*.lua" }, function(e)   -- trailing spaces go on save
+  local lines = blit.lines(e.buf)
+  for i, l in ipairs(lines) do lines[i] = l:gsub("%s+$", "") end
+  blit.set_lines(e.buf, 1, -1, lines)
+end)
+
+blit.plug("someone/a-plugin")           -- :PlugInstall fetches it
+```
+
+Saving `init.lua` (or anything in `lua/` and `plugin/` beside it) in blit
+runs it all again from the start (a plugin's own files run just that
+plugin again: see [Reloading a plugin](#reloading-a-plugin)), and so do `:Reload` and an `init.lua` edited elsewhere
+once the window has focus again. Each time, settings start from their
+defaults and what `blit.opt` sets goes on top.
+
+**Mappings** work as Neovim's do: a run of keys in some modes (`n`, `i`,
+`v` or `x`, `o`, `c`; `""` for n, v and o) stands for other keys or calls
+a function. Keys are written in Vim's notation: `<leader>`, `<C-s>`,
+`<M-j>` (Option), `<D-k>` (Cmd), `<S-Tab>`, `<F5>`, `<Space>`, `<CR>`,
+`<Esc>`. The first keys of a mapping wait up to `keys.timeout_ms` for the
+rest, and go through as typed if the rest does not come; while they wait,
+the bottom line shows them on its right (`<Space>f`), as it does the keys
+of a Vim command under way. A count typed
+before a mapping is `blit.count()`. Keys a mapping types are not mapped
+again unless `{ remap = true }`. With `modal = false` the `i` mappings are
+the ones that apply. All the changes a function makes to a document are
+one undo step. A mapping of one chord (`<D-b>`, `<F5>`, `<M-j>`) is in the
+command search as "Mapping <D-b> (n): …", its description or its keys,
+and keys looked up there name it first: where it takes a command's key,
+the command comes after it. To find what a key does, Option+K (Alt+K) in
+the command search, or `\ ?`, then the keys.
+
+**Keys in one place (contexts).** `blit.map("n", "<C-y>", fn, { context =
+"terminal" })` maps the keys only where that has the keyboard, beside (not
+over) the text's mapping of the same keys. A context is `terminal` (a
+terminal tab), a side panel tab by its name (`files` or `tree`, `git`,
+`problems`, `debug`, `build`, `tests`, `profile`), a plugin's panel by its
+id, or a kind of tab (`image`, `pdf`, `table`, `wave`, `profile`); `text`
+(or none) is the text, in the modes given. A context's mapping takes a
+plain letter too, before the panel or the terminal sees it, so map only
+what you mean to take there. `blit.unmap` takes the same `context`, and
+`blit.maps()` says each mapping's.
+
+**Key conflicts.** "Show the key conflicts" (`\ sK`) opens a tab of what
+each mapping takes from another: a mapping made over one of a plugin's (or
+init.lua's), one that is the start of a longer one (and so waits
+`keys.timeout_ms` before it runs), one over a key of blit's own commands,
+one over a key of Vim's own, a plugin's key in the command menu over
+blit's, and two of blit's commands on one chord.
+
+**The API**, in the table `blit` (lines are numbered from 1, -1 is the
+last; columns are bytes from 1; `buf` is a number, 0 or nil for the file in
+front):
+
+| | |
+|---|---|
+| `blit.opt.SECTION.NAME` | read and set any setting (`blit.opt.lsp.servers.x = { command = {...} }`) |
+| `blit.map(mode, lhs, rhs, opts)`, `blit.unmap(mode, lhs, opts)`, `blit.maps()` | mappings; opts: `desc`, `remap`, `context` (where: `terminal`, `files`, `git`, a panel's id; see above), `buffer` (`true` or a buffer: only in it, over everyone's; they go when it shuts) |
+| `blit.command(name, fn_or_line, opts)`, `blit.delcommand(name)` | `:Name`; opts: `nargs` (`0`, `1`, `?`, `+`, `*`), `bang`, `range`, `desc`, `title` (its name in the command search, which `blit.run` and the command menu find it by); fn gets `args`, `fargs`, `bang`, `line1`, `line2` |
+| `blit.snippet(trigger, body, opts)` | a snippet of one's own (Tab after `trigger` puts it in); opts: `lang` (a language or a list of them; none: every one), `desc` |
+| `blit.on(events, opts, fn)` → id, `blit.off(id or group)`, `blit.group(name)`, `blit.emit(name, data)` | events; opts: `pattern`, `once`, `group`; fn gets `event`, `buf`, `file`, `match`, `data` |
+| `blit.cmd(line)`, `blit.normal(keys)`, `blit.feed(keys, remap)` | a command line, Vim keys, keys as if typed |
+| `blit.run(name)` | a command of the command search's, by its name (or the start of it); false if there is none |
+| `blit.mode()`, `blit.count()` | `n`, `no`, `i`, `R`, `v`, `V`, `"\x16"`, `c` |
+| `blit.buf()`, `blit.bufs()`, `blit.info(buf)` | info: `id`, `path`, `name`, `language`, `lines`, `bytes`, `modified`, `readonly` |
+| `blit.lines(buf, first, last)`, `blit.set_lines(buf, first, last, lines)`, `blit.text(buf)` | `set_lines` with `last = first - 1` puts lines in before `first` |
+| `blit.cursor()`, `blit.set_cursor(line, col)`, `blit.selection()`, `blit.insert(text)` | |
+| `blit.open(path)`, `blit.save(buf)`, `blit.close(buf, force)` | |
+| `blit.workdir()`, `blit.set_workdir(dir)`, `blit.fs.list(dir)`, `blit.fs.exists(path)` | |
+| `blit.fs.read(path, most)`, `blit.fs.write(path, text)`, `blit.fs.mkdir(path)` | a file's text, written, a folder made (with those above it); here or `ssh://`; nil and why when they cannot |
+| `blit.build.add(name, spec)`, `blit.build.remove(name)`, `blit.build.systems()`, `blit.build.tasks()`, `blit.build.run(name)` | build systems for the Build tab; see [Building](build-and-test.md#building) |
+| `blit.build.matcher(name, spec)` | a pattern for a tool's messages, read as problems; see [Patterns of your own](build-and-test.md#patterns-of-your-own) |
+| `blit.build.compile_command(path)` | the command a C or C++ file is compiled with (a header's through its context): its words, and `dir`, `source`, `header`; nil and why for none. See [One C or C++ file](c-cpp.md#one-c-or-c-file) |
+| `blit.serial.decoder(name, fn)` | a decoder of a serial port's bytes into frames, chosen with "Decode the port's frames…": `fn(bytes)` gives back its frames and the bytes it used; see [Binary frames](embedded.md#the-serial-monitor) |
+| `blit.serial.decoders()` | the names of the decoders given |
+| `blit.debug.view(type, fn)`, `blit.debug.views()` | a view of a debugged program's values of a type, and the types given one; see [A value in its own view](debug-and-profile.md#debugging) |
+| `blit.project.add(name, spec)`, `blit.project.remove(name)` | kinds of project for the New project tab; see [New projects](build-and-test.md#new-projects) |
+| `blit.tests.add(name, spec)`, `blit.tests.remove(name)`, `blit.tests.runners()` | test runners for the Tests tab; see [HDL tests and formal runs](hdl.md#hdl-tests-and-formal-runs) |
+| `blit.share.start(opts)`, `blit.share.join(join)`, `blit.share.stop()`, `blit.share.follow(name)`, `blit.share.state()` | a shared session (see [Sharing a session](remote.md#sharing-a-session)): start takes `port`, `lan`, `unix` or `ssh` (a host) and gives the join string (`""` while the ssh host is still to listen; nil when it could not); state gives `role` (`host`, `guest` or `none`), `join`, `host`, `peers` and `files` (names) |
+| `blit.vivado.explain(id, says, why)`, `blit.vivado.messages()` | a Vivado message explained (or one of blit's said in your words), and those explained: `{["Synth 8-327"] = {says =, why =}}`; see [FPGA build results](fpga.md#fpga-build-results) |
+| `blit.defer(ms, fn)`, `blit.every(ms, fn)`, `blit.schedule(fn)`, `blit.stop(id)` | timers |
+| `blit.system(argv, opts, on_exit)`, `blit.kill(id)` | a program in the background, on this machine, or with `host` (a host as `ssh://HOST/…` names it) on that one, by blit's agent there; opts: `cwd` (a folder here, or there; one that is not there is said), `stdin`, `env`, `stdout` and `stderr` (functions: output as it comes, a line at a time from a host), `timeout`; on_exit gets `code`, `stdout`, `stderr`. Without on_exit it is waited for and that is returned |
+| `blit.machine(opts)` | one look at this machine, or with `host` at another (by blit's agent there): `cpu` (percent of all its cores since the look before; the first look measures a tenth of a second), `cores` (each one's), `memory` and `swap` (`total`, `used`, and memory's `cached`, in bytes), `load` (1, 5 and 15 minutes), `procs` (how many), and `by_cpu` and `by_mem` (the `most` processes using most of each, 5 unless said: `pid`, `user`, `command`, `cpu`, `rss`) |
+| `blit.secret.get(key)`, `blit.secret.set(key, value)`, `blit.secret.delete(key)` | a secret (a token, a password) kept by the system: the login keychain on a Mac (`security`), the Secret Service elsewhere (`secret-tool`, GNOME Keyring or KWallet), under the service `blit`; get gives nil when there is none; each gives nil and why when the keychain cannot be asked |
+| `blit.notify(text, level)`, `print(...)`, `blit.messages()` | levels `info`, `warn`, `error`; `:messages` shows the last ones |
+| `blit.ui.float(text_or_lines, opts)` → id, `blit.ui.set(id, text)`, `blit.ui.close(id)` | a box; opts: `title`, `at` (`cursor`, `center`, `editor` with `row`/`col`, `top-right`, `bottom-right`), `width`, `height`, `close` (`esc`, `move`, `never`), `timeout`, `ink` |
+| `blit.ui.select(items, opts, fn)`, `blit.ui.input(opts, fn)` | the finder box as a picker (fuzzy, as Cmd+P) or a line to type; opts: `prompt`, `format`, `default` |
+| `blit.ui.status(text)` | text on the right of the status bar (of Vim's bottom line, with the bar off) |
+| `blit.ns(name)`, `blit.mark(buf, ns, line, col1, col2, opts)`, `blit.clear_marks(buf, ns)` | marks over the text; opts: `kind` (`match`, `select`, `error`, `warning`, `info`, `hint`), `note` (text after the end of the line; after a line longer than the split is wide, moved back to a cell after its text and cut at the edge, never drawn over it), `note_ink`, `sign` (a character in the gutter beside the line; a click on it is `SignClick`) and `sign_ink` |
+| `blit.panel.add(id, spec)` and the rest of `blit.panel` | a view of a plugin's own: a tab of the side panel or a tool window of the right strip; see [Panels, buttons and the menu](#panels-buttons-and-the-menu) |
+| `blit.toolbar.add(id, spec)`, `blit.toolbar.set(id, fields)`, `blit.toolbar.remove(id)` | a button on the toolbar (the studio frame's); spec: `icon`, `text`, `tip`, `ink`, `run`, `lit`, `enabled` |
+| `blit.status.add(id, text_or_spec)`, `blit.status.set(id, text_or_fields)`, `blit.status.remove(id)` | an item of the status bar; spec: `text`, `ink`, `side` (`right`, the default, or `left`), `priority` (0 to 9: on the right, the lowest goes first when there is no room), `run` (a click) |
+| `blit.menu.add(keys, label, fn_or_title)`, `blit.menu.group(keys, label)`, `blit.menu.remove(keys)` | a key of the command menu (\\ in Normal mode), after the menu's key; also `blit.menu.add(keys, { label =, run = fn or command = title or vim = keys })` |
+| `blit.menu.context(where, id, spec)`, `blit.menu.context_remove(where, id)` | an item of a right-click menu (`editor` or `tree`); see [Menus, the gutter and the tree](#menus-the-gutter-and-the-tree) |
+| `blit.doc.new(opts)` → buf, `blit.doc.show(buf, opts)`, `blit.doc.is_open(buf)` | a document of the plugin's: in a tab, a split, or the dock along the bottom; see [Documents, completion and hover](#documents-completion-and-hover) |
+| `blit.complete.add(id, fn_or_spec)`, `blit.complete.remove(id)` | words to complete with, beside the server's (or the file's words) |
+| `blit.hover.add(id, fn_or_spec)`, `blit.hover.remove(id)` | lines for the hover box (Cmd+I, `K`, the mouse resting on a word) |
+| `blit.tree.decorate(path, spec)`, `blit.tree.clear()`, `blit.tree.root()`, `blit.tree.selected()`, `blit.tree.refresh()` | words beside a file in the tree; spec: `text`, `ink`, `name_ink`; nil takes it away |
+| `blit.layout.save(name)`, `blit.layout.restore(name)`, `blit.layout.names()`, `blit.layout.delete(name)` | layouts by name, the working folder's (see [Splits](editing.md#splits)); true if done |
+| `blit.pane.zoom(n)` → n, `blit.pane.get()` | the split with the keyboard's own text size, n points more than the window's (fewer below 0; 0: the window's size; no n: as it is); get gives `zoom`, `size` (points) and `cell` (`w`, `h`, in pixels); see [Splits](editing.md#splits) |
+| `blit.layout.get()`, `blit.layout.set(spec)`, `blit.layout.equalize()` | what is on show: `panel` (`open`, `tab`, `width`), `right`, `dock`, `splits`; set takes `panel` (true, false or a tab: `files`, `git`, a plugin's panel), `width`, `right` (`outline`, `history`, `messages`, a plugin's panel, or false), `dock` |
+| `blit.quickfix.get()`, `blit.quickfix.set(items, title)`, `blit.quickfix.go(n)` | the quickfix list (`]q`, `:cnext`): get gives `title`, `index` (the entry gone to last, from 1; 0 none) and `items`, each `{path, line, col, text}` (from 1); set makes the list from such items (a linter's output, a script's search); go goes to entry n |
+| `blit.theme.name()`, `blit.theme.dark()`, `blit.theme.colors(name)`, `blit.theme.list()` | the theme in use, whether the system is dark, a theme's colours as `#rrggbb` (`background`, `foreground`, `accent`, `muted`, `error`, …, and `syntax` by capture) |
+| `blit.theme.add(name, colours)`, `blit.theme.use(name, mode)` | a theme of one's own (the fields of `[themes.NAME]`; what it leaves out is blit-dark's), and the theme used (`mode` `dark` or `light`; none: both) |
+| `blit.plugin.name()`, `blit.plugin.dir(name)`, `blit.plugin.list()` | the plugin calling (nil from init.lua), a plugin's folder, every plugin (`name`, `dir`, `loaded`, `by_path`) |
+| `blit.plugin.reload(name)`, `blit.plugin.unload(name)`, `blit.plugin.load(name_or_folder)` | a plugin run again or taken out (no name: the one calling), or one loaded; see [Reloading a plugin](#reloading-a-plugin) |
+| `blit.plugin.state(defaults)`, `blit.plugin.on_unload(fn)` | the calling plugin's table that is kept when it is run again; a function called before it is taken out |
+| `blit.plug(spec)`, `blit.reload()`, `blit.inspect(v)`, `blit.split(s, sep)`, `blit.trim(s)`, `blit.g` | |
+| `blit.calc(expr)` → number or nil, why; `blit.clipboard_history()` → texts | the calculator's answer (see [Numbers and the calculator](files.md#numbers-and-the-calculator)); what was copied and yanked, newest first |
+
+**Events**, by Neovim's names: `BufReadPost`, `BufNewFile`, `BufEnter`,
+`BufLeave`, `BufWritePre`, `BufWritePost`, `BufDelete`, `FileType`,
+`ModeChanged` (`match` is `"n:i"`), `InsertEnter`, `InsertLeave`,
+`TextChanged`, `TextChangedI`, `CursorMoved`, `CursorMovedI`, `VimEnter`,
+`VimLeavePre`, `FocusGained`, `FocusLost`, `DirChanged`, `User` (from
+`blit.emit`, and blit's own `ShareJoined`, `ShareLeft` and `ShareEnded`
+from a shared session, `data.name` being who joined or left, or why it
+ended; see [Sharing a session](remote.md#sharing-a-session)), and blit's own `BuildStart` and `BuildDone` (a task of the
+Build tab's; see [The folder's own tasks](build-and-test.md#the-folders-own-tasks)),
+`ColorScheme` (the theme in use changed; `match` is its name),
+`PanelShow` and `PanelHide` (a plugin's panel; `match` is its id),
+`PluginLoad` and `PluginUnload` (`match` is the plugin's name), and
+`SignClick` (a click on a mark's sign; `match` is its namespace's name,
+`data` is `{ line =, ns = }`). A
+pattern is a glob on the file's name (`*.lua`), on its path if it has a
+slash, on the language for `FileType`, on the name for `User` and on the
+task's name for `BuildStart` and `BuildDone`, and on the name for the
+rest of blit's own. `BufWritePre` runs before the file is written, so what it changes
+is saved; the others run just after the input that caused them.
+
+**Commands on the `:` line**: `:lua CODE`, `:lua =EXPR` and `:=EXPR`
+(prints it), `:'<,'>lua` (runs those lines), `:luafile FILE`, `:source
+FILE`, `:messages` (the scripts' messages, the editor's notices and Vim's
+errors, E492 and the like); `:set name=value` (`:set tab_width=2`, `:set
+noligatures`, `:set font.size?`, and Vim's `ts`, `sw`, `nu`); `:map`,
+`:nmap`, `:inoremap`, `:nunmap` and the rest; `:command Name line`.
+
+**Plugins** are folders in `~/.local/share/blit/plugins/` (beside the
+grammars), each with `plugin/*.lua` to run and `lua/` to require from.
+`blit.plug("owner/name")` (GitHub), `blit.plug("https://…")` or
+`blit.plug({ "owner/name", rev = "v1.2" })` names one; `:PlugInstall`
+clones the ones that are not there with git (in the background) and runs
+them, `:PlugUpdate` pulls them all, `:PlugList` shows them. Each one's
+commit is kept in `plugins.lock` beside init.lua (JSON, a line each: keep
+it in git with init.lua): `:PlugInstall` writes it, and on another machine
+fetches each plugin at the commit it has (a `rev` given wins), not
+whatever its branch has by then; `:PlugUpdate` locks the commits it comes
+to and says what changed (`a-plugin: 1c2d3e4 to 5f6a7b8`); `:PlugRestore`
+puts every plugin back at the commit locked (after an update that broke
+something, or a lock file changed in git). `:PlugLoad
+NAME` loads one from that folder, and `:PlugLoad ~/Dev/my-plugin` one from
+anywhere (a plugin being written, kept in its own repository). Plugins are
+trusted as init.lua is: they can do anything Lua and blit can.
+
+### Reloading a plugin
+
+Everything a plugin makes is its own: mappings, commands, snippets,
+handlers of events, timers, programs it started, boxes, its picker, marks
+of its namespaces, settings it set, build systems, test runners and kinds
+of project, its panels, buttons, status items and menu keys, its items of
+the right-click menus, completion and hover sources, the tree's words it
+put beside files, and its documents (they are shut). Running
+it again takes all of that out first, so a plugin is reloaded while blit
+runs, with nothing left over from the run before:
+
+- saving one of a plugin's `.lua` files in blit runs that plugin again
+  (and only it; init.lua's own files still run everything again);
+- a plugin whose files changed elsewhere runs again when blit's window has
+  focus again;
+- `:PlugReload NAME` and `:PlugUnload NAME` do it by hand (with no name,
+  they offer the plugins to choose from), and so do
+  `blit.plugin.reload(name)` and `blit.plugin.unload(name)`.
+
+Before it is taken out, `PluginUnload` fires and the plugin's own
+`blit.plugin.on_unload` functions are called; its modules are forgotten
+(`package.loaded`), so `require` runs their new text. A panel of its that
+was on show is shown again, at the row that was chosen, if the new run
+makes it again. What should outlive a reload (a cache, a count, where a
+connection got to) goes in `blit.plugin.state()`:
+
+```lua
+local st = blit.plugin.state({ seen = {} })  -- the same table on every run
+st.seen[#st.seen + 1] = os.time()
+```
+
+A reload asked for from inside the plugin's own Lua waits until that Lua
+has finished.
+
+### Panels, buttons and the menu
+
+A plugin's view is a panel: a tab of the side panel (`side = "left"`, the
+default) or a tool window of the right strip (`side = "right"`), each with
+a button on the studio frame's strips. What it shows is rows. The panel's
+`render` function gives them when the panel is shown and when
+`blit.panel.refresh(id)` asks; `blit.panel.set(id, { rows = … })` gives
+them at any time.
+
+```lua
+local servers = {}
+
+blit.panel.add("servers", {
+  title = "Servers", icon = "server", subtitle = "3 running",
+  render = function()
+    local rows = { { text = "Running", heading = true } }
+    for _, s in ipairs(servers) do
+      rows[#rows + 1] = { text = s.name, detail = s.region, icon = "server", icon_ink = "added", id = s.id }
+    end
+    return rows
+  end,
+  open = function(row) blit.notify("open " .. row.id) end,        -- Enter, a double click
+  select = function(row, i) end,                                 -- the arrows moved to it
+  menu = function(row)                                           -- m, a right click
+    return { { "Reboot", function(r) reboot(r.id) end }, { label = "Destroy", run = function(r) destroy(r.id) end } }
+  end,
+  keys = { { "r", function(row) reboot(row.id) end, "reboot" },  -- the third: in the hint line
+           { "<C-r>", function() blit.panel.refresh("servers") end } },
+  actions = { { icon = "refresh", tip = "Refresh", run = function() blit.panel.refresh("servers") end } },
+  empty = "No servers",
+})
+
+blit.toolbar.add("servers", { icon = "server", tip = "Servers", run = function() blit.panel.toggle("servers") end })
+blit.status.add("servers", { text = "3 up", ink = "added", run = function() blit.panel.show("servers", { focus = true }) end })
+blit.menu.group("S", "servers")
+blit.menu.add("Ss", "show servers", function() blit.panel.show("servers", { focus = true }) end)
+```
+
+A row is text, or a table: `text`, `detail` (after it, quieter), `icon`
+(below), `ink` and `detail_ink` and `icon_ink`, `indent` (levels),
+`heading` (a row the arrows pass over: bold and muted unless `ink` says otherwise), `spans` (text in pieces of
+their own ink: `{ {"main", "strong"}, {" 3 files", "muted"} }`), and any
+fields of one's own; the functions are given the row as it was given and
+its number. The panel's options: `title`, `icon`, `side`, `order` (among
+the plugins' panels on that side), `subtitle` (the line over the rows),
+`empty`, `badge` and `badge_ink` (on its button), `render`, `rows`, `open`,
+`select`, `menu`, `keys` (a list as above, or `{ x = fn }`), `actions`
+(buttons in its header), `hints` (`{ {"Enter", "open"}, … }`; none: the
+keys' third fields), `on_show` and `on_hide`. `blit.panel.add` again with
+the same id makes it again (the row chosen stays); `blit.panel.set(id,
+fields)` changes what it is given; `blit.panel.show(id, { focus = true })`,
+`hide`, `toggle` and `visible` show it; `select(id, n)` and `selected(id)`
+are the row chosen; `badge(id, text, ink)`; `remove(id)`; `list()`. With
+the keyboard in a panel the arrows, `j` and `k`, Home, End and the page
+keys move, Enter opens, `m` is the menu, and Esc leaves it.
+
+**Inks** are the theme's, by name: `muted`, `accent`, `error`, `warning`,
+`info`, `hint`, `added`, `changed`, and for text `heading`, `strong`,
+`removed`, `accent-strong`. **Icons**, by name: `folder`, `folder-open`,
+`file`, `branch`, `warning`, `error`, `hammer`, `play`, `bug`, `bolt`,
+`stop`, `terminal`, `plug`, `flask`, `chart`, `search`, `gear`, `list`,
+`bell`, `close`, `plus`, `minus`, `more`, `refresh`, `chip`, `cube`, `gpu`,
+`monitor`, `check`, `download`, `server`, `dot`, `book`, `wave`, `history`,
+`inspect`, `keyboard`, `sidebar`; any other text is drawn as its first
+letter.
+
+### Menus, the gutter and the tree
+
+```lua
+-- The editor's right-click menu: blit's items (Cut, Copy, Paste, Go to the
+-- definition, Find references, Rename), then the plugins'.
+blit.menu.context("editor", "blame-line", {
+  label = "Who wrote this line",
+  when = function(c) return c.file ~= "" end,   -- offered only when true (or nil)
+  run = function(c) blit.notify(c.file .. ":" .. c.line) end,
+})
+-- The file tree's: after New file, Rename and the rest.
+blit.menu.context("tree", "size", {
+  label = "Show its size", when = function(c) return not c.dir end,
+  run = function(c) blit.notify(c.path) end,
+})
+
+-- A sign in the gutter beside a line, and what a click on it does.
+local bm = blit.ns("bookmarks")
+blit.mark(0, bm, 12, 1, 0, { sign = "\u{25CF}", sign_ink = "accent", note = "bookmark" })
+blit.on("SignClick", { pattern = "bookmarks" }, function(e) blit.clear_marks(e.buf, bm) end)
+
+-- Words beside a file in the tree (a path from the project's folder, or whole).
+blit.tree.decorate("src/main.c", { text = "2 TODO", ink = "warning" })
+```
+
+What a menu item's functions are given: in the editor `buf`, `file`,
+`line`, `col` and `selection` (the text chosen, if any: a right click in it
+keeps it); in the tree `path`, `dir` and `root`. An item runs `run`, or
+`command`, a command's title as the command search has it; `keys` is shown
+on its right. The menu is moved through with the arrows (or `j` and `k`),
+Enter or a click runs the item, and Esc shuts it.
+
+A sign is the first character of `sign`, drawn in the gutter's first cell
+(a breakpoint or a test's mark drawn there wins, and gets the click).
+
+The **command menu**'s keys of a plugin go on top of blit's: a key blit
+has is the plugin's while the plugin is there, and a key under a group
+blit has joins that group. A key's function is called, a command's title
+is run as the command search would, and `vim` keys are typed.
+
+### Documents, completion and hover
+
+```lua
+-- A document of the plugin's: in front, for reading (the plugin still fills it).
+local out = blit.doc.new({
+  name = "Report", where = "bottom", filetype = "markdown",
+  lines = { "# Report", "", "Nothing yet" },
+  keys = { { "q", function() blit.close(out) end, "close" },     -- only in it
+           { "r", function() refresh(out) end, "refresh" } },
+})
+blit.set_lines(out, 3, -1, { "Done" })
+
+-- Completions: given back, or later to done (from a program's output).
+blit.complete.add("emoji", { filetypes = { "markdown", "text" }, provide = function(c)
+  if c.word:sub(1, 1) ~= "e" then return {} end
+  return { { label = "emoji", detail = "\u{1F600}", insert = "\u{1F600}", kind = "text" } }
+end })
+blit.complete.add("tickets", function(c, done)
+  blit.system({ "tickets", "--prefix", c.word }, {}, function(r) done(blit.split(r.stdout, "\n")) end)
+end)
+
+-- Hover: lines for the box, under the server's (and a problem's).
+blit.hover.add("units", function(c)
+  if c.word == "MHz" then return { "megahertz", { text = "10^6 Hz", ink = "muted" } } end
+end)
+```
+
+`blit.doc.new`'s options: `name` (its tab's), `lines` or `text`,
+`readonly` (true unless said: the user cannot change it, the plugin can),
+`where` (`tab`, the default: in the split in front; `right` or `below`: a
+split of its own; `bottom`: the dock along the bottom, with the
+terminals), `filetype` (a language, for its colours), `focus` (false:
+made behind), and `keys` (`{lhs, fn or keys, desc}`, mappings in Normal
+mode only in it; `mode =` for others). It is a buffer like any other:
+`blit.set_lines`, `blit.mark`, `blit.close` and `BufDelete` work on it.
+
+A completion source is called whenever the list is (as one types in code,
+or with Ctrl+Space) with `buf`, `file`, `filetype`, `line`, `col`, `word`
+(typed so far) and `before` (the line up to the cursor), and its `done`.
+An item is a string or a table: `label`, `detail`, `doc`, `insert` (what
+goes in; a snippet with `snippet = true`), `filter`, and `kind` (the
+protocol's names: `function`, `variable`, `keyword`, `snippet`, …). Its
+items go after the server's, and before the file's words where there is no
+server. A hover source is given `buf`, `file`, `filetype`, `line`, `col`,
+`word` and `mouse`; a line is a string (`---` is a rule) or `{ text =,
+ink = }`. Either kind of source takes `{ filetypes = {...}, provide = fn }`
+in place of the function, for some languages only.
+
+**When a script goes wrong** the editor carries on. An error is shown at
+the bottom right with where it happened, and the traceback is in
+`:messages`. A script that runs longer than `script.timeout_ms` (3 s) in
+one go is stopped, and the message names the plugin it was ("stopped: the
+plugin demo ran for longer than script.timeout_ms"). That holds for a
+command it waits for too: `blit.system` without a callback, and Lua's own
+`os.execute` and `io.popen`, which blit runs the same way (the command
+stopped at that limit, an error saying so; `io.popen`'s handle has the
+command's whole output, and one opened with `"w"` runs it when it is
+closed, with what was written as its input). `io.read` reads nothing:
+blit's own input is not a script's. A script that took
+long enough to hold up typing (`diag.slow_ms`) is in "Show blit's own
+state". A mapping that types itself is stopped 20 deep. Things
+`init.lua` asks for that need the window (`blit.open`, `blit.cmd`) happen
+once the window is there.

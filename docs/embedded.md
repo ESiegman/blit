@@ -1,0 +1,2056 @@
+# Embedded: boards, probes and firmware
+
+## ESP-IDF and PlatformIO
+
+A folder that is an ESP-IDF project, a PlatformIO one, an Arduino sketch or a MicroPython board's files has its tasks
+in the Build tab with nothing to set up: blit reads the project's own
+files, and finds the SDK on the folder's machine (here, or the host of
+an ssh project) without its export script being sourced first.
+
+**ESP-IDF.** A project is ESP-IDF's when a line of its `CMakeLists.txt`,
+spaces left out, begins with `include($ENV{IDF_PATH}/tools/cmake/project.cmake)`
+(or v2's `tools/cmakev2/idf.cmake`), as idf.py itself tests (v6.1). Such a
+`CMakeLists.txt` is not offered to CMake as well. Its tasks, under
+**ESP-IDF**:
+
+| Task | What runs |
+|---|---|
+| Build (the Run button's) | `idf.py build` |
+| Flash | "Flash the board" (below): esptool with the files and addresses the build wrote in `build/flasher_args.json`, built first |
+| Monitor | the board's serial port in a [serial tab](#the-serial-monitor), at the project's speed (its sdkconfig's `CONFIG_ESPTOOLPY_MONITOR_BAUD`, else `CONFIG_ESP_CONSOLE_UART_BAUDRATE`, else 115200) |
+| Menuconfig | `idf.py menuconfig`, in a tab of its own that has the keyboard (a long task) |
+| Size | `idf.py size` |
+| Set target | `idf.py set-target TARGET`, the target chosen from ESP-IDF's own list (its preview ones with `--preview`) |
+| Reconfigure, Clean, Full clean | `idf.py reconfigure`, `clean`, `fullclean` |
+
+ESP-IDF is looked for in `IDF_PATH` (blit's environment here; the login
+shell's on a host), then where Espressif's installation manager says it
+put it (`~/.espressif/eim_idf.json`, the one chosen there first), then
+`~/esp/esp-idf`, then `~/esp/esp-idf-v6.1` or `~/esp/v6.1/esp-idf` (the
+newest); its Python environment where `install.sh` makes it
+(`~/.espressif/python_env/idf6.1_py3.14_env`, for that ESP-IDF's version
+and the newest Python, or where `IDF_TOOLS_PATH` says), or the manager's.
+Each command then runs after ESP-IDF's environment is set up as
+`export.sh` would (`idf_tools.py export`, run by that Python, puts its
+toolchains, its Python environment and its own tools on the PATH; about a
+tenth of a second, where sourcing `export.sh` takes most of one; what it
+says besides is shown when it fails, as a toolchain not installed, and
+not on every run). What
+was found is kept for the machine while blit runs (looked for again
+a few seconds on if it was not). Where it is not installed, that is said once, under
+the ESP-IDF heading, and again on a task's row when it is run: `ESP-IDF is not installed on this
+Mac (not in IDF_PATH, ~/esp or ~/.espressif)`, or `ESP-IDF's Python
+environment is not installed on lab: ~/esp/esp-idf/install.sh sets it
+up`. Errors in the build's output (GCC's, the linker's, CMake's) are
+problems, as any build's.
+
+**PlatformIO.** A folder with a `platformio.ini`. It is read as
+PlatformIO reads it: sections, `key = value` (or `key: value`), values
+going on over indented lines, `;` and `#` comments (inline ones after a
+space), each env's options through its `extends` and `[env]`,
+`${section.option}`, `${this.option}`, `${this.__env__}` and
+`${sysenv.NAME}` put in, and `[platformio]`'s `extra_configs` (paths from
+the folder, a wildcard in the last part). Each `[env:NAME]` has its
+tasks, those of `default_envs` first, the first env's Build the Run
+button's; with more than one env, each is named after its task, `Build
+(pico)`:
+
+| Task | What runs |
+|---|---|
+| Build | `pio run -e NAME` |
+| Upload | for an RP2040 or RP2350 (the `raspberrypi` platform, or a board whose MCU is one) uploaded with picotool (PlatformIO's default for it) or `mbed`: "Flash the board", picotool with `.pio/build/NAME/firmware.elf` (or the `.uf2` copied to the boot ROM's volume, for `mbed`), built first; any other: `pio run -e NAME -t upload` |
+| Monitor | the board's serial port in a serial tab, at the env's `monitor_speed` (PlatformIO's default, 9600, when none), its port its `monitor_port`, else `upload_port` (when either is a path and no wildcard) |
+| Test | `pio test -e NAME` (when the project has a `test` folder, or its `test_dir`) |
+| Clean | `pio run -e NAME -t clean` |
+| Compile database | `pio run -e NAME -t compiledb`, the `compile_commands.json` clangd reads |
+
+A board whose manifest (in the installed platform:
+`~/.platformio/platforms/raspberrypi/boards/pico.json`) says
+`use_1200bps_touch`, as Arduino's cores for the RP2040 do, runs firmware
+picotool cannot reset into BOOTSEL. Its upload first opens and closes its
+serial port at 1200 baud (`Resetting into BOOTSEL: /dev/cu.usbmodem1101
+at 1200 baud`), which such firmware takes as "into the boot ROM", and
+waits for the boot ROM (5 s at most) before picotool loads it.
+
+pio is the one on the PATH, else PlatformIO's own
+(`~/.platformio/penv/bin/pio`, as its installer and VS Code's extension
+put it) or `~/.local/bin/pio` (uv tool's, pipx's), put on the PATH for
+each task. Where there is none, its heading says (and a task run says again) `PlatformIO is not
+installed on this Mac (no pio on the PATH, nor in
+~/.platformio/penv/bin)`.
+
+**Flash and Monitor** are blit's own: the board flashed as [Flashing the
+board](#flashing-the-board) says, progress and all, and its port opened as
+"Open the board's serial monitor" does. With no run configuration that
+has a board, the project's own is the board: its chip (ESP-IDF's target,
+or the PlatformIO board's MCU), its ELF and speed, and no probe; "Flash
+the board" and "Open the board's serial monitor" take it too. A board
+chosen with "Choose the probe…" (a run configuration's) is the one
+flashed and monitored, its probe and port first, what it does not say
+(its ELF, chip, speed) the project's. With no port known, Monitor opens
+the one port plugged in that a board of that chip could be on (for an
+ESP32, Espressif's USB-Serial/JTAG or a CP210x or CH34x bridge; for an
+RP2040 or RP2350, Raspberry Pi's devices); with several, they are offered
+to choose from (the choice kept for the folder while blit runs); with
+none, it says `No serial port of an ESP32's is plugged in to this Mac`.
+esptool with no port given is left to find the board itself, unless just
+one such port is plugged in. ESP-IDF's own esptool, in its Python
+environment (the version its build wrote `flasher_args.json` for, as
+`idf.py flash` takes it), is run before the PATH's. A serial tab on the
+board's port lets go of it while a flash runs, and has it back after; so
+it does while PlatformIO's own upload (`pio run -t upload`) or its tests
+on the board (`pio test`, any env but a `native` one) run, the port being
+the board's as Monitor finds it.
+
+**Arduino sketches.** A folder holding `NAME.ino`, `NAME` the folder's
+own name, as arduino-cli and the Arduino IDE make a sketch (and with no
+`platformio.ini`, whose `src` may hold one), is built by arduino-cli.
+`.ino` files are C++ to the editor and to clangd. Its board is
+`sketch.yaml`'s (`default_fqbn`, `default_port`, and
+`default_port_config`'s `baudrate`), as `arduino-cli board attach`
+writes it; or each of its `profiles`, the `default_profile`'s first,
+built with `--profile NAME` and named after its task (`Build (pico)`).
+The build goes to `build/` in the sketch, its `compile_commands.json`
+there, where clangd looks for it. Its tasks, under **Arduino**:
+
+| Task | What runs |
+|---|---|
+| Build (the Run button's) | `arduino-cli compile --build-path build --fqbn FQBN .` |
+| Upload | an RP2040's or RP2350's (Earle Philhower's `rp2040` core, Arduino's `mbed_rp2040`): "Flash the board", picotool with `build/NAME.ino.elf`, built first (its core's firmware reset into BOOTSEL by a 1200 baud touch); any other: `arduino-cli upload --input-dir build --fqbn FQBN -p PORT .` |
+| Monitor | the board's serial port in a serial tab, at `sketch.yaml`'s baud rate, else 115200 |
+| Compile database | `arduino-cli compile --only-compilation-database --build-path build ...` |
+| Install the core | `arduino-cli core update-index` and `core install VENDOR:ARCH`, with the core's package index where it is not Arduino's own (Espressif's for `esp32`, Earle Philhower's for `rp2040`, STMicroelectronics' for `STMicroelectronics`) |
+| Choose the board | (when `sketch.yaml` names none) `arduino-cli board attach -b FQBN .`, the board chosen from an ESP32's, an ESP32-S3's, -C3's and -C6's, the Pico's, Pico W's and Pico 2's, and STM32 ones, written to `sketch.yaml` |
+| Clean | `rm -rf build` |
+
+The board's chip, for debugging and the serial port's choice, is its
+FQBN's (`esp32:esp32:esp32s3` an ESP32-S3; `rp2040:rp2040:rpipico2` an
+RP2350), its ELF `build/NAME.ino.elf`. arduino-cli is the PATH's, else
+`~/bin`'s or `~/.local/bin`'s (where its install script leaves it, and a
+login shell finds it but blit may not); where there is none, its heading
+says so.
+
+**MicroPython.** A folder whose `main.py`, `boot.py` or `code.py` imports
+`machine` (or `micropython`, or CircuitPython's `board`), or a MicroPico
+or Pymakr project (`.micropico`, `pymakr.conf`), is a board's files,
+run on it by mpremote. Its tasks, under **MicroPython**, each letting go
+of the board's port while it runs (a serial tab on it has it back
+after):
+
+| Task | What runs |
+|---|---|
+| Run main.py on the board (the Run button's) | `mpremote run main.py`: the board runs it from here, its output in the task's tab, nothing written to its flash |
+| Run the file on the board | `mpremote run FILE`, the file in front |
+| Copy to the board | `mpremote cp -r FILES :`: the folder's `.py`, `.mpy` and `.json` files and its `lib` folder, onto the board's filesystem |
+| Files on the board | `mpremote fs ls :` |
+| Reset the board | `mpremote reset` |
+| REPL | the board's serial port in a serial tab, at 115200 baud: its `>>>` prompt, what is typed going to the board as it is |
+
+mpremote finds the board itself (the first USB serial port that answers
+as one); it is the PATH's, else `~/.local/bin`'s (pipx's, uv tool's).
+
+These replace the `blit.build.add` systems the embedded trial wrote for
+PlatformIO in init.lua; `blit.build.remove("ESP-IDF")` or
+`blit.build.remove("PlatformIO")` turns either off (an ESP-IDF project's
+`CMakeLists.txt` is then CMake's).
+
+## The board: probe and port
+
+"Choose the probe…" (Command search, or Enter on **Board** in the Debug
+tab) lists what is plugged in over USB, read by blit itself (IOKit on a
+Mac, `/sys/bus/usb` on Linux; no tool is run), one row each:
+
+```
+ST-LINK V3E  004D00283133510F37363734  /dev/cu.usbmodem14203
+Black Magic Probe  7BB180B4  /dev/cu.usbmodem7BB180B43  gdb /dev/cu.usbmodem7BB180B41
+Digilent FT2232 (FPGA)  210183A8F2C1  /dev/cu.usbserial-210183A8F2C11
+CP210x serial bridge (CP2102N USB to UART Bridge Controller)  0001  /dev/cu.usbserial-0001
+```
+
+Debug probes and FPGA programmers come first (ST-LINK V1 to V3 and the
+ST-LINKs on Nucleo and Discovery boards, SEGGER J-Link, the Raspberry Pi
+Debug Probe and any other CMSIS-DAP, Espressif's USB-Serial/JTAG on the
+ESP32-S3, C3 and C6, Black Magic, FTDI chips and Digilent's boards), then
+the RP2040's and RP2350's boot ROMs (an RP2040's with no serial number:
+its boot ROM's is its version, the same on every RP2040) and an STM32's
+DFU boot ROM, then serial ports alone (CP210x,
+CH340, FTDI's serial chips, a Pico's USB serial, any other). A probe and
+its serial port are one row: its name, its serial number (with two of
+the same probe, that is what tells them apart), and its port; a Black
+Magic Probe's GDB server port follows. Hubs never show, and other
+devices (a keyboard, a camera) only when nothing else is plugged in. In
+a project on another machine the devices are that machine's, listed by
+blit's agent there (`blit-agent --usb`), each row ending `on HOST`.
+
+Enter writes the one chosen into the `board` of the run configuration
+the Run button runs (else the file's first; a folder with no
+`.blit/run.json` gets one), keeping the rest of the file as you wrote
+it:
+
+```json
+{ "name": "fw", "program": "build/fw.elf",
+  "board": {
+    "probe": { "kind": "stlink", "serial": "004D00283133510F37363734", "usb": "0483:374e" },
+    "serial": { "port": "/dev/cu.usbmodem14203", "baud": 115200 },
+    "chip": "STM32F411CEUx",
+    "elf": "build/fw.elf",
+    "svd": "svd/STM32F411.svd",
+    "flash": "probe-rs",
+    "debug": "probe-rs" } }
+```
+
+- `probe`: the probe's `kind` (`stlink`, `jlink`, `cmsis-dap`,
+  `esp-usb-jtag`, `blackmagic`, `ftdi`, `rp-boot`, ...), its `serial`
+  number as the tools take it (an ST-LINK V2's binary one in hex, as
+  probe-rs writes it), its `usb` vendor and product ids, and for Black
+  Magic its `gdb` port. `"probe": "stlink"` (a kind's name) is read
+  as its kind, and `"probe": "SERIAL"` as its serial number.
+- `serial`: its console's `port`, and the `baud` you give it
+  (`"serial": "PORT"` is read too). Choosing a serial port alone (a
+  CP210x on an ESP32 board) sets the port and takes the probe out;
+  choosing a probe with no port takes the port out, and keeps the baud.
+  A Pico's USB serial (the Pico SDK's) is the board itself: choosing it
+  sets the port and a probe of kind `pico-serial` with its serial number,
+  which picotool finds the board by.
+- `chip`, `elf`, `svd` (paths from the folder), `flash` (the tool:
+  `"esptool"`, `"openocd"`, `"probe-rs"`, `"jlink"`, `"picotool"`,
+  `"uf2"`, `"dfu-util"`, `"pyocd"`, `"stm32cubeprogrammer"`,
+  `"openfpgaloader"`, `"vivado"`, `"iceprog"`, `"ecpprog"` or `"pgrcmd"`;
+  `{ "tool": ... }` too) and `debug` (a preset's
+  name; `{ "preset": ... }` too) are yours to write; choosing a probe
+  leaves them as they are.
+- `rtt` and `semihosting` (`true`, or an object) open the board's RTT
+  channels and its semihosting output as tabs with its debug session:
+  see "RTT, semihosting and defmt".
+- The `flash` object may also say where a raw `.bin` goes (`"address":
+  "0x08000000"`), openFPGALoader's `board` (`"basys3"`) or `cable`
+  (`"digilent"`), OpenOCD's `interface` and `target` scripts
+  (`"interface/stlink.cfg"`, `"target/stm32f4x.cfg"`), J-Link's and
+  pyOCD's `device` (else the `chip` is), dfu-util's `alt` (the alternate
+  setting, else 0), pgrcmd's `xcf` (its chain file, else the newest
+  `.xcf` under the folder) and the chip's erase `sectors` (see "Only the
+  sectors that changed" under Flashing the board); `bitstream` beside it
+  is an FPGA's.
+
+The Debug tab shows the board's probe, its serial number and its port
+under **Board** for a configuration that has one, each on a row of its own,
+and **Firmware** (its ELF) in place of a program's arguments and folder. A
+board whose probe has no debugger to go through (a DFU or other boot ROM)
+says so there, and F5 says what to do (a `"debug"` on the board, or an SWD
+probe) rather than debug the firmware as a program of this machine's.
+
+**The Boards view**: where openFPGALoader is installed (on the project's
+machine), the same list has the FPGA boards and cables it sees, each
+after the row of the USB device it is on. Its `--scan-usb` lists the
+cables; for each FTDI chip (and each JTAG cable of another maker's it
+knows) its `--detect` (through Digilent's cable for a Digilent board, by
+the chip's serial number) says which FPGA is on it, and each board in
+openFPGALoader's own list with that FPGA on a Digilent cable is a row of
+its own, as no USB string tells a Basys 3 from a Cmod A7-35T. Where an
+FPGA's cable is plugged in and openFPGALoader is not installed, the list
+has the cable alone and blit says so (`openFPGALoader is not installed on
+this Mac: the boards on its cables are not named`):
+
+```
+Digilent FT2232 (FPGA)  210183A8F2C1  /dev/cu.usbserial-210183A8F2C11
+Basys 3 (xc7a35t)  210183A8F2C1  /dev/cu.usbserial-210183A8F2C11
+Arty A7-35T (xc7a35t)  210183A8F2C1  /dev/cu.usbserial-210183A8F2C11
+Cmod A7-35T (xc7a35t)  210183A8F2C1  /dev/cu.usbserial-210183A8F2C11
+```
+
+Enter on one writes it as the probe picker writes a probe, and its
+`flash` too: `{ "tool": "openfpgaloader", "board": "basys3" }` (an FPGA
+on a board openFPGALoader does not name: its `cable`), keeping the flash
+object's other members. A cable with no FPGA answering adds nothing.
+
+**Permissions on Linux.** A probe or a serial adapter that is not yours
+to open fails with `LIBUSB_ERROR_ACCESS`, `insufficient permissions` or
+`Permission denied`; after a flash fails that way blit points to **Check
+the probe and serial port permissions** (`\hn`). It opens a
+**Permissions** tab that lists the probes and serial adapters plugged in
+(ST-LINK, J-Link, CMSIS-DAP and the Raspberry Pi Debug Probe, FTDI,
+Espressif's USB-Serial/JTAG, WCH and Silicon Labs bridges), whether each
+is yours to open and whether a udev rule covers it; the serial ports
+(`/dev/ttyACM*`, `/dev/ttyUSB*`) and their group; whether you are in
+that group (`dialout`, or `uucp` on Arch) and in `plugdev`; and the
+commands that fix what is missing:
+
+```
+sudo cp ~/.cache/blit/60-blit-probes.rules /etc/udev/rules.d/
+sudo udevadm control --reload-rules && sudo udevadm trigger
+sudo usermod -aG dialout,plugdev $USER
+```
+
+with the rules themselves (written to that file, `MODE="0660"`,
+`GROUP="plugdev"`, `TAG+="uaccess"`). blit runs none of them: they need
+`sudo`, and a group joined counts from the next login.
+
+## Flashing the board
+
+"Flash the board" (Command search; **Cmd+Ctrl+B**, Alt+Shift+B where
+Ctrl is the editor's key; `gB` in Normal mode) flashes the board of the
+run configuration the Run button runs (else the first configuration that
+has a board). Its build runs first (the configuration's `build`, else
+the Build tab's Build or `make`; when there is none, nothing), and if
+that went well, the board's tool, in the output terminal, as a task of
+kind `flash`: the Run button and the configuration's row show its stage
+and percent as it goes, then what it came to (`Flashed 40.2 KB in 1.8 s,
+verified`), and a failure is a problem in the tool's own words.
+
+The tool is the board's `flash`, else the one its probe's kind says:
+esptool for Espressif's USB-Serial/JTAG (and for a board with no probe
+whose `chip` is an ESP32, or that is only a serial port, such as the
+DevKit's USB serial bridge chosen in the probe picker, when an ESP-IDF
+build wrote `flasher_args.json`, whose chip it takes), openFPGALoader for an FTDI
+chip (a Digilent board), probe-rs for an ST-LINK or a CMSIS-DAP, J-Link
+Commander for a J-Link, picotool for an RP2040 or RP2350 (its boot ROM,
+or a Pico SDK program's USB serial; and for a board with no probe, or
+only a serial port, whose ELF a Pico SDK build made: its `CMakeCache.txt`
+says so), dfu-util for an STM32's DFU boot ROM. pyOCD,
+STM32CubeProgrammer, iceprog, ecpprog and pgrcmd are run where the
+board's `flash` names them. Each is run by its path on the machine the
+project is on, and blit says so when it is not there. **Program the
+FPGA's flash** asks first ("Don't" the first answer), with the command it
+runs under the question: what is written stays, and the board starts
+from it from then on.
+
+| Tool | What runs |
+|---|---|
+| esptool | `esptool --chip esp32s3 -p PORT --before default-reset --after hard-reset write-flash --flash-mode dio … 0x0 build/bootloader/bootloader.bin 0x8000 … 0x10000 build/app.bin` (write-flash reads back what it wrote) |
+| OpenOCD | `openocd -f interface/stlink.cfg -c 'adapter serial SERIAL' -f target/stm32f4x.cfg -c 'program build/fw.elf verify reset exit'`; an ST-LINK V2 by where it is plugged in, `adapter usb location 6-3`, found by its serial number when the run starts (its serial number is binary, which OpenOCD reads otherwise than the system does: a clone gives it another one); for an ESP32, Espressif's `openocd-esp32` with `program_esp FILE ADDRESS verify` for each file |
+| probe-rs | `probe-rs download --chip CHIP --probe VID:PID:SERIAL --non-interactive --verify --reset build/fw.elf` (a `.bin` with `--binary-format bin --base-address ADDRESS`) |
+| J-Link | `JLinkExe -NoGui 1 -ExitOnError 1 -USB SERIAL -CommandFile FILE`, the file made for the run: `device CHIP`, `si SWD`, `speed 4000`, `connect`, `loadfile build/fw.elf`, `r`, `g`, `exit` (loadfile reads back what it wrote) |
+| openFPGALoader | `openFPGALoader -b basys3 --usb-serial-num SERIAL build/top.bit` (or `-c digilent`), into SRAM; `-f --verify` for the FPGA's flash |
+| Vivado (`"flash": "vivado"`) | `vivado -mode batch -nojournal -nolog -notrace -source FILE`, the file made for the run: the hardware manager, the cable whose name has the probe's serial number, the device whose part begins the board's `chip` (`xc7a35t` for `xc7a35tcpg236-1`; else the first of AMD's), `program_hw_devices` with the bitstream into SRAM; for the FPGA's flash, `write_cfgmem` (an `.mcs` beside the file, the bitstream's own SPI bus width as `-interface`), `create_hw_cfgmem` with the board's flash part, `program_hw_cfgmem` (erase, program, verify), then `boot_hw_device` |
+| picotool | `picotool load -v -x build/blinky.elf --ser SERIAL -f`: read back, then run; `--ser` the board's serial number (left out for an RP2040's boot ROM, which has none of its own); `-f` always, which reboots a board running the Pico SDK's USB serial into BOOTSEL first and leaves one in BOOTSEL as it is; a `.uf2`, or a `.bin` with `-o ADDRESS` (the flash object's `address`, else the start of flash) |
+| UF2 copy (`"flash": "uf2"`) | the `.uf2` beside the ELF copied to the boot ROM's volume, then done once the board restarts (below) |
+| dfu-util | `dfu-util -d VID:PID -S SERIAL -a 0 -s ADDRESS:leave -D build/fw.bin` (DfuSe, the flash object's `address`; without one, `-R` after), the `.bin` (or `.dfu`) beside the ELF; it reads nothing back. For an STM32's DFU boot ROM (DfuSe) with no `address`, where the ELF loads first (`objcopy -O binary` starts the `.bin` there: 0x08000000 on most); the board gone to run what was written before dfu-util's last question, which dfu-util then calls an error (exit code 74), is flashed, the code said in the tab |
+| pyOCD (`"flash": "pyocd"`) | `pyocd load -W -t TARGET -u SERIAL build/fw.elf` (a `.bin` with `-a ADDRESS --format bin`), the target the flash object's `device`, else the `chip`, in lower case; it reads nothing back |
+| STM32CubeProgrammer (`"flash": "stm32cubeprogrammer"`) | `STM32_Programmer_CLI -c port=SWD sn=SERIAL -w build/fw.elf [ADDRESS] -v -rst` |
+| iceprog, ecpprog | `iceprog -d s:0x0403:0x6010:SERIAL -S build/top.bin` into SRAM; without `-S` the flash, read back after (ecpprog the same, for an ECP5 or a CrossLink-NX) |
+| pgrcmd (`"flash": "pgrcmd"`) | `pgrcmd -infile impl/top.xcf`: what it does (the device, the bitstream, the cable, SRAM or flash) is the chain file's to say, so it is run every time |
+
+What is written is the board's `elf` (else the configuration's
+`program`); for an ESP-IDF project (esptool, or OpenOCD for an ESP32),
+the files and addresses its build wrote in `flasher_args.json` beside the
+ELF (else in `build/`), with its flash options and chip; a `.bin` goes to
+the flash object's `address`. An FPGA's is the board's `bitstream`, else
+the newest `.bit` under the folder (else the newest `.bin`). A tool that
+writes another kind of file than the ELF takes the one beside it of the
+same name, as the Pico SDK writes them (`build/blinky.uf2` and
+`build/blinky.bin` beside `build/blinky.elf`); a configuration's program
+named without its `.elf` (`build/blinky`, as one made for a folder is)
+is the `.elf` beside it. What is written is read before the tool runs:
+one that is not there is said, and the board is not touched (picotool
+with `-f` would have rebooted it into BOOTSEL first).
+
+**The UF2 copy.** Where picotool is not installed (or the board's
+`flash` is `"uf2"`), an RP2040 or RP2350 in BOOTSEL is flashed by copying
+the `.uf2` to its boot ROM's volume, found by the `INFO_UF2.TXT` its boot
+ROM writes (`Board-ID: RPI-RP2`, `RP2350`), not by its name: in
+`/Volumes` on a Mac, `/media`, `/media/USER` and `/run/media/USER` on
+Linux. It is copied a piece at a time, each flushed, the Run button
+showing the bytes that go into the flash (`Program 52% 16.0/30.8 KB`,
+half the file's: a UF2 block carries 256 bytes of flash), and is done
+when the volume goes, the boot ROM restarting the board once it has every
+block (`Flashed 30.8 KB in 3.0 s`); still there 10 s after, it failed. A
+`.uf2` that is not a UF2, or that has no block of the RP2040's family
+for an RP2040, is said before anything is copied. With no picotool and no
+volume, blit says so (`picotool is not installed on this Mac, and no
+RPI-RP2 volume is mounted: hold BOOTSEL while plugging the board in`);
+with two such volumes, which one is the board's is not known, and it
+says that. macOS may say the volume was not ejected properly as the
+board restarts.
+
+Vivado, when it is not on the PATH (its `settings64.sh` not sourced),
+is looked for where AMD installs it, the newest version there:
+`/tools/Xilinx/VERSION/Vivado/bin/vivado` (2025.1 on) or
+`/tools/Xilinx/Vivado/VERSION/bin/vivado` (before), and the same under
+`/opt/Xilinx`. A `hw_server` it starts (none was running) is ended with
+it, so that openFPGALoader can use the cable at once; one that was
+running already is left as it was, and one left by a run that failed or was
+stopped keeps the cable for about a minute. Choosing
+the board again in the probe picker keeps a board set to Vivado so.
+
+OpenOCD's, esptool's, openFPGALoader's, Vivado's, picotool's,
+dfu-util's and iceprog's output reaches the terminal through a pipe, where
+each prints the same progress as on a terminal; probe-rs (whose bars are
+not drawn at all when its output is not a terminal), pyOCD (whose bar has
+no percent there), ecpprog (whose IDCODE and status lines a pipe holds
+back until it ends), J-Link Commander, STM32CubeProgrammer and pgrcmd are
+given the terminal itself.
+
+
+**Only if changed.** A flash that went well is remembered for the board,
+for as long as blit runs: a hash of what the image puts into the target
+(an ELF's loadable segments, so a build that changed only its debug
+information is the same image; any other file whole), with the tool,
+the probe and the target. "Flash the board" with the same again does
+not run the tool, and the row and the button say `Not flashed: unchanged
+since the last flash`. "Flash anyway" flashes it whatever was flashed
+before. A flash that failed, was stopped or whose tab was closed is never
+remembered as done, and the board's flash before it is forgotten too.
+
+**Only the sectors that changed.** Flashed once well, a board flashed
+again with a changed image (the same tool, probe and target) has only
+the flash sectors written whose contents changed. Each sector the new
+image puts bytes into is compared with the same sector as the last image
+left it (the image's bytes, 0xff where it has none, as an erased sector
+reads); those that differ are written whole as `.bin` files in the
+project's `.blit/flash/` (ignored by git), next ones joined, and the
+summary says how many: `Flashed 40.2 KB in 1.2 s, verified · 1 of 3
+sectors written, 2 unchanged`. OpenOCD is given `program FILE ADDRESS
+verify` for each run of sectors (each erases only the sectors it
+covers), probe-rs a download of each `.bin` at its base address, pyOCD
+`FILE@ADDRESS` for each, STM32CubeProgrammer `-w FILE ADDRESS -v` for
+each. When every sector changed, none did, the image has bytes outside
+the flash (an ELF that loads into RAM), or the tool is another
+(esptool, J-Link, picotool, dfu-util, OpenOCD for an ESP32), the image
+is flashed whole, as is the first flash after blit starts (what is on
+the board is not known before) and "Flash anyway".
+
+The sectors are those blit knows for the board's `chip`: an
+STM32H742/743/750/753's 128 KB sectors, eight a bank, bank 2 at
+0x08100000 (H72x/H73x one bank; H7A3/B3 8 KB), F2/F4's 16, 64 and 128
+KB, F7's, and for the families with small pages (F0, F1, F3, G0, G4,
+L0 to L5, U0, U5, WB, WL, C0, H5) 8 KB, a multiple of each of their
+pages; an RP2040's and RP2350's 4 KB from 0x10000000; an nRF5x's 4 KB
+from 0. The flash object's `sectors` gives another layout, as spans of
+COUNTxSIZE from a start, a bank after a `;`
+(`"0x08000000:4x16K,1x64K,7x128K;0x08100000:4x16K,1x64K,7x128K"`), and
+`"sectors": false` always flashes the whole image.
+
+**Connecting under reset.** Firmware that turns its SWD pins into GPIO,
+sleeps in a low-power mode, or faults as soon as it starts leaves the
+probe nothing to connect to: the tool says so (`unable to connect to the
+target`, `Error: init mode failed`, `No STM32 target found`,
+`DP initialisation failed`). When a flash fails that way, blit says that
+**Flash the board, connecting under reset** (`\hU`) holds the chip in
+reset while the probe connects, so that none of the firmware has run.
+That command flashes the whole image once, through the board's tool's own
+words for it: OpenOCD `reset_config srst_only srst_nogate
+connect_assert_srst`, probe-rs `--connect-under-reset`, pyOCD
+`--connect under-reset`, STM32CubeProgrammer `mode=UR`. The probe's
+reset line has to reach the chip's NRST (an ST-LINK on a Nucleo's does).
+For a board that always needs it, the flash object's `"under_reset":
+true` does it on every flash. A tool with no such word (esptool,
+picotool, dfu-util) says so instead of flashing. When even that cannot
+reach the chip, **Board actions…** has **Mass-erase a chip that will not
+connect** (below).
+
+**Programming an FPGA.** For a board flashed with openFPGALoader,
+"Flash the board" and "Program the FPGA (SRAM)" load the bitstream into
+its SRAM (a task of kind `program`), every time: what is in SRAM is gone
+when the board's power is, which blit cannot see. "Program the FPGA's
+flash" writes it into the board's flash (`-f --verify`), and is not run
+again with the same bitstream, as a flash is not.
+
+Through Vivado, the board's flash is written as the part it is, which
+Vivado cannot find out by itself: the flash object's `cfgmem`, named as
+Vivado's `get_cfgmem_parts` lists it, else the one blit knows for the
+board (`"board": "basys3"`: `mx25l3273f-spi-x1_x2_x4`, the Macronix
+MX25L3233F of today's Basys 3, which Vivado names so; an older Basys 3
+has a Spansion `s25fl032p-spi-x1_x2_x4`). With neither, blit says the
+flash part is needed. A part that is not the one on the board fails
+before anything is erased, in Vivado's words (`Flash Programming
+Unsuccessful. Part selected s25fl032p, but part mx25l3273f detected.`).
+The bitstream is written for the SPI bus width it was made with
+(`BITSTREAM.CONFIG.SPI_BUSWIDTH`, 1 unless set), which blit reads from it,
+as `write_cfgmem` takes no other. After, the FPGA boots from its flash,
+and the summary is `Flashed in 54.0 s, verified` (the time
+`program_hw_cfgmem` gives itself).
+
+```json
+"board": {
+  "probe": {"kind": "ftdi", "serial": "210183BF7C78", "usb": "0403:6010"},
+  "chip": "xc7a35tcpg236-1",
+  "flash": {"tool": "vivado", "board": "basys3", "cfgmem": "mx25l3273f-spi-x1_x2_x4"}
+}
+```
+
+## Debugging the board
+
+F5 on a run configuration with a board (one whose `debug` names no
+debugger of its own) debugs the board through its **preset**: the board's
+`debug`, else the one its probe's kind says (probe-rs for an ST-LINK or a
+CMSIS-DAP probe, `jlink` for a J-Link, `esp` for Espressif's
+USB-Serial/JTAG, `blackmagic` for a Black Magic Probe). It builds the
+configuration (its `build`, as Run does), flashes the board as [Flashing
+the board](#flashing-the-board) does (only if the image changed: else the
+row says `Not flashed: unchanged since the last flash`), then starts the
+preset's gdb server and the cross gdb, resets and halts the board, and
+runs to `main` (`app_main` on an ESP32), where it stops. The Debug tab
+says *Flashing the board…* meanwhile, and a flash that fails starts
+nothing. After a flash the probe is waited for, up to 10 s, until it is
+on the USB again (an ESP32's USB-Serial/JTAG comes back only once the
+program flashed has started). A board with no flash tool is loaded by gdb itself (`load`,
+after the reset). From there it is a debugging session as any other:
+breakpoints, steps, the call stack, the variables and the registers, the
+debug console (where `monitor ...` reaches the gdb server). An RTOS's
+tasks that the gdb server lists (OpenOCD's FreeRTOS support, on by default
+in Espressif's) are the Debug tab's threads. Restart builds, flashes (if
+changed), resets and runs to `main` again, the breakpoints kept (the last
+session's gdb server is gone before the next starts). Shift+F5 lets the
+board go, and it runs on; the gdb server ends with the session: none is
+left behind.
+
+*Attach to the running board* (Command search, or **Attach to the board**
+in the Debug tab) connects to the board as it is: nothing built, flashed
+or reset; it stops where it is, to look at a hung program, and Shift+F5
+lets it run on. (On an ESP32, Espressif's OpenOCD resets the chip as gdb
+connects when the program has turned on memory protection, as ESP-IDF's
+do, unless it is told the flash's size is 0; attaching tells it so, which
+leaves only the core's own breakpoints, two on an ESP32-S3.)
+
+```json
+"board": {
+  "probe": { "kind": "stlink", "serial": "004D00283133510F37363734", "usb": "0483:374e" },
+  "chip": "STM32F411CEUx",
+  "elf": "build/fw.elf",
+  "debug": { "preset": "openocd", "gdb": "arm-none-eabi-gdb", "port": 3333, "main": "main" }
+}
+```
+
+| Preset | What it starts |
+|---|---|
+| `probe-rs` | `probe-rs gdb --chip CHIP --probe VID:PID:SERIAL --non-interactive --gdb-connection-string 127.0.0.1:1337`, gdb attached to it; reset with `monitor reset halt` |
+| `openocd` | started by gdb itself through a pipe (`target remote \| openocd -c 'gdb_port pipe' -c 'tcl_port disabled' -c 'telnet_port disabled' -f INTERFACE -c 'adapter serial SERIAL' -f TARGET`, an ST-LINK V2 by `adapter usb location` as in flashing, and the target resumed when gdb lets go), the same scripts as flashing takes (the flash object's `interface` and `target`, else the probe's and the chip's) |
+| `jlink` | `JLinkGDBServerCLExe -device CHIP -if SWD -speed 4000 -port 2331 -swoport 2332 -telnetport 2333 -select USB=SERIAL -singlerun -nogui`; reset with `monitor reset` |
+| `esp` | Espressif's OpenOCD (`openocd-esp32`, else `openocd`) through a pipe, as `openocd`, with `interface/esp_usb_jtag.cfg` and `target/esp32s3.cfg`; Espressif's gdb for the chip (`xtensa-esp32s3-elf-gdb`, `riscv32-esp-elf-gdb`); two hardware watchpoints; to `app_main` |
+| `blackmagic` | no server: the probe's own GDB port (`probe.gdb`, which the probe picker writes) as `-iex 'target extended-remote PORT' -iex 'monitor swd_scan'` on gdb's command line, then `attach 1`; loaded by gdb |
+| `pyocd` | `pyocd gdbserver -t CHIP -u SERIAL -p 3333 -T 3334` (the chip as pyOCD's target type, in lower case) |
+| `qemu` | QEMU started by gdb through a pipe: `qemu-system-arm -M MACHINE -nographic -monitor none -serial none -kernel ELF -S -gdb stdio` (`qemu-system-riscv32` for a RISC-V ELF); ended with the session. With semihosting or RTT shown, QEMU runs beside gdb with its gdb stub on a Unix socket of the session's own in `/tmp` on the machine it runs on (`debug.port` given: that TCP port), so that two sessions at once never meet. Attaching: to a QEMU already running with its gdb port (`-s`, or `-gdb tcp::PORT`) |
+| `renode` | `renode --disable-gui SCRIPT -e 'machine StartGdbServer 3333'`, or with no script `-e 'mach create' -e 'machine LoadPlatformDescription @PLATFORM' -e 'sysbus LoadELF @ELF'`; `monitor start`; ended with the session |
+| `wokwi` | `wokwi-cli --timeout 0 --gdb-server-port 3333 --elf ELF .` from the project's folder (its `wokwi.toml` and `diagram.json`): Wokwi's simulator on its servers, with the token in `WOKWI_CLI_TOKEN`, paused until gdb attaches (gdb waits up to a minute for its port); ended with the session. Attaching: to a `wokwi-cli -g PORT` already running |
+
+The `debug` object's other members: `gdb`, the gdb to use (else the one
+for the ELF's machine: `arm-none-eabi-gdb` or `gdb-multiarch` for Arm,
+Espressif's for the chip for Xtensa, `riscv32-esp-elf-gdb`,
+`riscv64-unknown-elf-gdb`, `riscv-none-elf-gdb`, `riscv64-elf-gdb` or
+`gdb-multiarch` for RISC-V, and last the plain `gdb` where it is built
+for that architecture too, as Arch Linux's and Fedora's are; read from
+the ELF's header, else guessed from
+the chip); `port`, the gdb server's (the defaults above); `machine`,
+QEMU's machine (`mps2-an385`, `netduinoplus2`, `olimex-stm32-h405`, ...)
+or Renode's platform (a `.repl`), else the chip; `script`, Renode's
+`.resc`, which loads the ELF; `main`, where F5 runs to; and `symbols`,
+another image's ELF (from the project's folder) whose symbols gdb adds
+once attached (`add-symbol-file`), so that a TrustZone project's secure
+and non-secure images are debugged together: `elf` the one flashed and
+run, `symbols` the other (flashed by its own run configuration). The run
+configuration's own `debug.arguments` and `debug.after`, where it has
+them, are laid over the preset's and run after its commands.
+
+**Time travel under QEMU.** *Record the firmware under QEMU* (`\dRq`)
+runs the run configuration's board (its debug preset `qemu`) in QEMU's
+record mode in a terminal tab: the guest runs deterministically
+(`-icount shift=auto,rr=record`), its inputs logged to a file and its
+first state kept as a snapshot in a small qcow2 of its own, until the
+run is stopped (*Stop the build*) once the bug has happened. The ELF it
+ran is kept beside the log, in blit's cache (`qemu-rr/`), so a rebuild
+does not spoil the recording. *Replay a QEMU recording…* (`\dRQ`, the
+newest, or chosen where there are several) debugs it again with QEMU in
+replay mode: the run goes as it went, and Step back, Step back into,
+Step back out and Continue backwards work as for rr, QEMU going back to
+the snapshot and replaying forward to the step before. A HardFault
+caught in a recording can be stepped back to the store that caused it.
+QEMU models few of an STM32's peripherals, so this suits logic more
+than drivers; ESP32 and RP2040 are not in upstream QEMU. It needs
+`qemu-img` beside QEMU.
+
+**Chained sessions.** A run configuration's `debug.chain` names other
+run configurations, in order, whose sessions start after its own: a
+second core, the network core of an nRF53, a bootloader and its
+application. F5 starts the configuration's session; once it has first
+stopped (at `main`), it is kept aside and the next one in the chain is
+built, flashed and started as F5 would start it, and so on. All of them
+are then listed under *Sessions* in the Debug tab, with the last in
+front, and the configuration that began the chain is chosen again. If a
+session in the chain ends before it stops, the rest are not started, and
+blit says which one ended.
+
+```json
+{ "name": "m7", "program": "build/cm7.elf", "board": { ... },
+  "debug": { "chain": ["m4"] } },
+{ "name": "m4", "program": "build/cm4.elf", "board": { ... } }
+```
+
+The gdb must be 14 or later, built with Python (gdb's DAP is written in
+it): where it is not installed, too old, or built without Python, F5 says
+so with the machine (`arm-none-eabi-gdb is not installed on this Mac (nor
+gdb-multiarch, a gdb built for Arm)`, `arm-none-eabi-gdb on this Mac was built without
+Python, which gdb -i dap needs`: the Arm GNU Toolchain's own
+`arm-none-eabi-gdb` is one; its `arm-none-eabi-gdb-py`, or a package
+manager's `arm-none-eabi-gdb`, has Python), and the same for the gdb
+server. When the attach fails, what the server last said as an error
+follows gdb's words. In a project on another machine the gdb, the server
+and the probe are that machine's.
+
+### The fault report
+
+When the board stops in a fault, wherever it stopped (paused in a hung
+board's fault handler, at a breakpoint there, or on its own), a **Fault**
+section at the top of the Debug tab says what it is in a line, and the
+line that faulted says it too:
+
+```
+UsageFault: UNDEFINSTR, undefined instruction; thread stack (PSP); no FPU frame; stacked PC 0x08001a3c in motor.c:212
+```
+
+**Peripherals.** A board whose run configuration names its SVD (`"svd":
+"STM32H743.svd"` in its `board`, from the folder) has its peripheral
+registers to look at while it is stopped. **Show the peripherals** opens a
+tab of the chip's peripherals (from the SVD: `derivedFrom`, `dim` arrays
+and clusters as it says), a line each with its base address. Enter on one
+opens it: each register read with the debugger (`readMemory`, the word it
+is in), its value, and under it each field, its bits, its value and the
+name the SVD gives that value (`IMPLEMENTER [31:24] = 0x41  ARM`). A
+register that reading changes (the SVD's `readAction`: a status register
+that clears as it is read) is never read, and says so; a write-only one is
+not either. Those open are read again at each stop. While the board is
+stopped, **Cmd+I** (Vim's `K`) on `PERIPH->REG` in the source (as CMSIS's
+headers name them: `USART2->CR1`) shows that register: its address, size,
+access and description, its value now and its fields (in hex, as the tab
+writes them).
+
+Without `board.svd`, the SVD of the chip's pack is used when *Find the
+pack for this chip…* has fetched it before. On a Cortex-M (as the SVD's
+`<cpu>` says, else as its registers say at a stop) the core's own
+peripherals are added after the chip's, at the architecture's addresses,
+so a board with no SVD at all still has them: **NVIC**, each interrupt's
+enable, pending, active and priority (as wide as the SVD's
+`nvicPrioBits`), named from the SVD's interrupts (`USART2`); **SCB**, with
+CPUID, ICSR, VTOR, AIRCR, the handler priorities and the fault status
+registers; **SysTick**; and the **MPU** (the v6-M, v7-M or v8-M layout:
+RNR chooses the region RBAR and the rest show). A chip's own SCB, SysTick
+or MPU, where its SVD has one, stays in their place; its NVIC gives way.
+
+The tab's keys, while the board is stopped:
+
+- **F2** on a register writes it whole (a number: `0x1234`, `0b101`,
+  `42`); on a field, its named values to choose from (or a number), and
+  only that field is written: the register is read, the field changed in
+  it, and written back, with the bits of the other fields that a 1 clears
+  or a 0 sets (the SVD's `modifiedWriteValues`: `oneToClear`, ...)
+  written as the value that leaves them as they are. Read-only fields and
+  registers, and a field of a register that cannot be read, say why not.
+  The register is read again after.
+- **Right** and **Left** open and shut a peripheral (Enter too); **Enter**
+  on a register reads it again, even one that reading changes.
+- **r** reads the open peripherals again, and the register under the
+  cursor even where reading it changes it.
+- **h** shows values in hex, binary or decimal in turn.
+- **p** pins the peripheral to the top (kept in the folder's session).
+- **/** filters by the name of a peripheral, its group or a register;
+  nothing typed shows them all.
+
+Values that changed since the stop before are in the accent colour.
+
+**Live watch.** **Watch live…** adds an expression, a global's or a
+static's (`motor.speed`, `samples[3]`, `state`), to the **Live watch**
+tab, whose values update by themselves while the board runs:
+
+```
+Live watch · 10 Hz · OpenOCD's Tcl port · running
+total  = 2726724423  unsigned int  0x20000000
+mode   = RUN (1)  enum mode  0x20000004
+gains  = {1, 0.5, 0.25}  float [3]  0x20000008
+```
+
+At a stop, the debugger says what each expression is: its address, its
+size and its type (gdb's `ptype`, typedefs resolved); then its bytes are
+read through a second connection to the board's server, which gdb cannot
+give while the board runs: OpenOCD's Tcl port (`read_memory`; OpenOCD
+serves gdb and this at once, and a Cortex-M reads its memory while it
+runs), or QEMU's QMP (`xp`). A session started while the tab has
+expressions opens that connection; one started with none reads from the
+next session on. probe-rs's gdb server holds the probe alone, so for an
+ST-LINK or CMSIS-DAP board live watch needs `"debug": "openocd"` in its
+`board`; J-Link and pyOCD are not had yet. Values are read only while the
+tab is in front, and the tab is drawn again only when one changes; those
+that changed in the last read are in the accent colour. Expressions are
+kept in the folder's session.
+
+The tab's keys: **a** adds an expression, **Enter** changes the one under
+the cursor (nothing typed takes it away), **d** or **Delete** takes it
+away, **h** shows values in hex or not, **+** and **-** change the rate
+(1, 2, 5, 10, 20, 50, 100, 200, 500 or 1000 reads a second; 10 at
+first; how fast the server answers is the real limit), **p** plots the
+values (or stops plotting them), **t** sets the trigger, **r** arms a
+single capture again.
+
+**Probes in the source.** **Probe this** (`\dl`) on a global or a
+static in the editor (the name the cursor is in, a member's path with
+it, or the selection) adds it to the live watch and draws it in the
+source: while the board runs, each line in view that names it ends with
+its value, the least and most it has been since the session began, and a
+sparkline of its last 24 reads, taken at the live watch's rate. At a
+stop the inline values take their place. Probes are read whatever tab is
+in front. A local can't be probed, since its address is only its frame's
+or it lives in a register: blit asks gdb where the name lives and says
+so on its lines instead of showing a stale value. **Probe this** on a
+probed name removes it; **Remove the probes** (`\du`) removes them all.
+Probes last as long as blit runs, as the live watch's expressions do.
+
+**The live watch as a scope.** **Plot the live watch** (**p** in its tab,
+`\hw`) writes every read's values to a VCD in blit's cache, which a wave
+tab beside it follows, each value an analog lane (an array's elements one
+each, `gains_0`, `gains_1`, ...; a struct's bytes are not plotted). While
+it is plotted, the values are read whatever tab is in front. With no
+trigger it rolls: each read is added at the end, as the serial monitor's
+plot does. **Set the live watch's trigger…** (**t**, `\hW`) takes one of
+its expressions, an edge and a level, and how many samples to keep
+before the edge and to take from it:
+
+```
+total rises 2147483648 pre 50 post 200 single
+motor.speed falls 0
+error crosses 10 pre 0 post 500
+```
+
+`rises` is a read below the level followed by one at or above it,
+`falls` the other way, `crosses` either. The plot then shows only the
+capture: the samples before the edge (as many as were read, up to
+`pre`), the one that met it and those after it, its time 0 the first of
+them, with a `trigger` lane that steps to 1 at the edge. In normal mode
+(the default) each new edge's capture takes the last one's place; with
+`single` the first is kept and the trigger waits until **r** arms it
+again. An empty trigger goes back to rolling. The tab's first line says
+the trigger, how many samples were read and how many captures made.
+Reads come no faster than the server answers each (a few hundred a
+second through OpenOCD's Tcl port at best), so an edge shorter than
+that between two reads is not seen.
+
+**Show the fault report** (that section's row, or Command search) opens
+it wide in a tab: every bit set in words, the stacked frame and the
+faulting address where it is valid. Enter on the stacked PC (or LR,
+mepc, EPC1, A0) shows its source and its instructions: the faulting
+frame chosen in the call stack where gdb unwound through the exception,
+else the line the ELF names, with the disassembly in the tab beside it.
+The section goes when the board runs on.
+
+- **Cortex-M.** A stop with IPSR 3 to 7 (HardFault, MemManage, BusFault,
+  UsageFault, SecureFault), or in a fault handler by its name (CMSIS's
+  `HardFault_Handler` and the rest, the Pico SDK's `isr_hardfault`,
+  libopencm3's `hard_fault_handler`). The report reads CPUID, CFSR, HFSR,
+  MMFAR, BFAR and AFSR (`0xE000ED28` to `0xE000ED3C`), and on ARMv8-M
+  with the Security Extension SFSR and SFAR; EXC_RETURN from LR, else
+  from gdb's frame for the exception: which stack the core stacked the
+  frame on (PSP, or MSP at the exception's entry) and whether it stacked
+  the FPU's state (26 words, not 8); then the stacked R0 to R3, R12, LR,
+  PC and xPSR, and the stack pointer before the exception. A HardFault
+  forced from a configurable fault says which. An imprecise bus fault
+  on a Cortex-M3 or M4 says that `ACTLR.DISDEFWBUF` makes such faults
+  precise (or that it is set already). A Cortex-M0, M0+ or M23 has no
+  fault status registers: the report says so and gives the stacked
+  frame.
+- **RISC-V.** A stop in the trap handler (its PC in the function at
+  mtvec's base) for an exception: mcause named from the privileged
+  specification, mepc, and mtval (the faulting address, or the
+  instruction's bits, as the cause has it).
+- **Xtensa (ESP32, ESP32-S3).** With a debugger attached, ESP-IDF's panic
+  handler sets a breakpoint at the instruction that faulted and returns
+  to it, so the board stops there: EXCCAUSE (named as ESP-IDF names it,
+  `StoreProhibited`), EPC1 and EXCVADDR, from the core's registers.
+  Stopped in the panic handler itself, they come from the frame it was
+  given (`xt_unhandled_exception`'s or `panicHandler`'s `frame`), with
+  A0's return address; ESP-IDF's own causes (an interrupt watchdog, a
+  double exception) are named. On a RISC-V ESP32 (C3, C6) the same:
+  stopped at the breakpoint ESP-IDF's panic handler has the debugger set
+  (the PC at mepc, by a trigger), mcause, mepc and mtval from the core's
+  registers; in the panic handler, from its frame.
+
+The registers come from the debugger's Registers scope and the memory
+from its readMemory, so any of the presets' gdbs gives them; the names
+come from the board's ELF, read off the main thread. On QEMU every bus
+fault is precise, a store's too (a real Cortex-M3's write buffer makes a
+store's imprecise).
+
+### Cycles, pins and clocks
+
+**Count cycles between stops (DWT), or stop counting** (`\hy`), at a
+stop of a board's session, starts the Cortex-M's cycle counter (DEMCR's
+TRCENA, DWT_CTRL's CYCCNTENA) from zero; at the next stop (F5 on to a
+breakpoint on the second line) blit says how many cycles ran, and the
+time at the core's clock: `Since the last stop: 12345 cycles, 30.9 µs at
+400 MHz`. The counter is zeroed again at each stop, so each breakpoint
+after says the cycles since the one before, until the command is run
+again. The clock is the board's `swo.cpu_hz`, else the firmware's
+`SystemCoreClock` read at the first stop. The counter runs through
+interrupts and is 32 bits (10.7 s at 400 MHz); an M0 or M0+ has none.
+
+**Measure cycles over the selected lines (DWT)** (`\hY`) does the same
+between two lines without placing breakpoints by hand: it puts
+breakpoints of its own (hollow until the debugger takes them, and never
+saved with the folder's session) on the first and the last line selected.
+At the stop on the first it starts the counter and goes on by itself; at
+the stop on the second it says the count after that line, *4210 cycles,
+10.5 µs at 400 MHz from line 12*, and takes its breakpoints away. Its breakpoint on the first line goes as
+soon as counting starts, so a line that runs again before the second,
+such as a `for` line whose loop test is at the bottom (at `-O1` gdb puts
+that line at the loop's start and at its back edge), does not stop on
+each pass: every stop's halt and resume would add some 35 cycles to the
+count. A line that already had a breakpoint of yours keeps it; its stops
+before the second line go on counting, and the count says how many there
+were. The count includes the few
+cycles the core takes to leave the first line's breakpoint: on an H743,
+26005 from the `for` line of a loop the chip itself timed at 25997, and
+26012 from the line before it. **Measure cycles from this line**
+(`\hA`) and **Measure cycles to this line** (`\hE`) choose the two
+lines one at a time, from the cursor, for lines too far apart to select.
+If the session is already stopped on the first line, counting starts at
+once. Ending the session takes the breakpoints away too.
+
+**Show the GPIO pins** (`\hg`) opens a **GPIO** tab that reads each
+port's registers at every stop (MODER, OTYPER, OSPEEDR, PUPDR, IDR, ODR,
+AFRL, AFRH) and lists each pin: its mode (input, output, analog, an
+alternate function by number), output type, speed and pull, and its
+input and output levels (`PA5   output push-pull, low speed  in 1  out
+1`). The addresses are those of the board's `chip` (STM32H7, F2/F4/F7,
+and the families with GPIO on AHB2); `r` reads them again.
+
+**Show the PIO state machines** (`\hI`) opens a **PIO** tab for an
+RP2040 or RP2350 (the board's `chip`; or any chip whose SVD names PIO0,
+PIO1 and PIO2), read at every stop: for each block its IRQ flags, and for
+each of its four state machines whether it runs (or is stalled), its
+program counter and the instruction there, disassembled as pioasm's
+disassembler writes it with the side-set and delay the machine is set up
+for (`jmp !x, 11 side 1 [1]`), its FIFOs' levels against their depth (8
+when joined), its clock divider, wrap and autopush or autopull
+thresholds, and what FDEBUG says has gone wrong since it was cleared (a
+pull from an empty TX FIFO, a push to a full RX one). The RX FIFOs are
+never read (a read pops one), nor the instruction memory (it cannot be
+read). The program a machine runs is found among the project's: pioasm's
+headers (`ws2812.pio.h`, which the Pico SDK's `pico_generate_pio_header`
+writes in the build folder, or one kept beside the source), and a `.pio`
+with none, assembled by pioasm for this; the one whose wrap the
+machine's lies at, holding the machine's instruction where the machine is
+(a jump's target moved by where it was loaded). Its name and its
+instruction's line in the `.pio` follow (`· ws2812 +1 (ws2812.pio:12)`);
+Enter goes there. `r` reads it all again.
+
+**PIO programs.** A `.pio` file is coloured by the assembly grammar (its
+directives, labels, instructions, `;` comments), and checked by pioasm
+as it is opened and saved: its errors in the Problems tab, under
+"PIO (pioasm)", at their line and column. pioasm is the PATH's, else the
+one the Pico SDK's CMake built in the build folder (`build/pioasm`), the
+Pico extension for VS Code's (`~/.pico-sdk/tools/VERSION/pioasm`), or
+PlatformIO's (`tool-pioasm-rp2040-earlephilhower`); with none, nothing is
+said.
+
+**Show the clock tree** (`\hc`) opens a **Clock tree** tab: the CubeMX
+project's RCC settings in the folder (the oscillators, PLL1's /M, ×N and
+P, Q, R, SYSCLK and its source, the AHB and APB dividers, with the
+frequencies CubeMX stored), and, at a stop of an STM32H7 board's
+session, the same worked out from RCC's registers as the firmware left
+them (CR, CFGR, D1CFGR to D3CFGR, PLLCKSELR, PLL1DIVR, read at every
+stop): what CubeMX was told and what the chip runs at, one above the
+other. HSE's frequency comes from the .ioc's `HSE_VALUE`.
+
+## Where the bytes are
+
+**Show where the bytes are** reads the board's firmware (the run
+configuration's `board.elf`, else its program) and the map the linker
+wrote beside it (`fw.map` or `fw.elf.map`, else the newest `.map` in its
+folder; GNU ld's and LLD's are both read), and shows them in a **Sizes**
+tab as a tree, with a **Treemap** tab beside it:
+
+```
+FLASH 4.0 KB of 512.0 KB (0.8%) · RAM 352 B of 128.0 KB (0.3%)
+from fw.map (GNU ld map)
+▾ FLASH  4.0 KB
+  ▾ .text  3.9 KB  97.7%
+    ▾ libg_nano.a(libc_a-nano-svfprintf.o)  1.1 KB  27.1%
+        pulled in by libg_nano.a(libc_a-snprintf.o) (_svfprintf_r)
+      ▸ .text  1.0 KB  94.7%
+    ▸ main.o  74 B  1.9%
+    .data (its load copy)  84 B  2.1%
+▾ RAM  352 B
+  ▸ .bss  268 B  76.1%
+  ▸ .data  84 B  23.9%
+▸ Discarded input sections  390 B
+```
+
+Each memory region holds its output sections, each section the objects
+and archive members in it (a member says which file and symbol pulled it
+in), each of those its input sections, and those their symbols. A
+section copied from flash to RAM at startup is in both: where it runs,
+and as its load copy where it is stored. With no map, the ELF's sections
+and symbols are shown.
+
+In the Sizes tab, **Enter** opens or shuts a node, and the treemap shows
+the children of the one opened, two levels deep; on a symbol or input
+section it opens the source the ELF says it is from. **Backspace** shows
+the treemap's parent, **s** sorts by name or by size, and **/** shows only
+the nodes whose names have what is typed, with those above them.
+
+Each showing keeps the map in `sizes/<configuration>/` of [the folder blit keeps for the project](install.md#where-blit-keeps-things)
+(the last ten that differ). **Compare the sizes with an earlier build…**
+lists them by when they were made; the one chosen is compared with this
+build, and each node says how much it grew or shrank (new or gone), the
+biggest movers first.
+
+## Linker scripts
+
+In a GNU ld script (`.ld`, `.lds`), the Outline lists its MEMORY
+regions, each with its origin and length, and its output sections, each
+with the region it goes to and the one it is loaded from (`.data  >
+RAM_D1 AT> FLASH`). Go to definition (F12, Vim's `gd`) goes from a
+region's name after `>` or in `ORIGIN(RAM)` to its line in MEMORY, from a
+symbol to where the script assigns it (`_estack = ...`, `PROVIDE(end =
+.)`). The hover over a region says its origin, length and end, how much
+of it the newest linker map uses (beside the board's ELF, else under the
+folder: `used 212.4 KB of 512.0 KB (41.5%)`), and the sections in it; over
+a section, where it is placed and loaded from; over a symbol, what it is
+set to. Completion offers the script's own regions, sections and symbols
+first (each with what it is: `RAM_D1  region 0x24000000, 512K`), then
+ld's commands and functions (`KEEP`, `ALIGN`, `ORIGIN`, `PROVIDE`...). No
+language server is needed.
+
+## Board actions
+
+**Board actions…** lists what can be done to the board without a debug
+session, using the tool the board's run configuration flashes with:
+
+| Tool | Actions |
+|---|---|
+| probe-rs | erase the chip; recover a locked chip (`--allow-erase-all`); reset |
+| OpenOCD | erase (`flash erase_sector 0 0 last`); reset; halt; resume |
+| J-Link | erase; reset; halt; resume |
+| pyOCD | erase; reset |
+| esptool (ESP32) | erase the flash; reset; show the eFuses (`espefuse summary`) |
+| STM32CubeProgrammer | erase (`-e all`); reset (`-rst`) |
+
+An STM32 board also gets **Show the option bytes** and **Remove
+read-out protection** (level 1 to 0, which erases the flash), through
+STM32CubeProgrammer's CLI. An nRF board gets **Recover a locked chip**
+(`nrfutil device recover`). Each action runs in the Build tab's
+output. The probe and port are the board's.
+
+The option bytes and eFuses each open as a table of name, value and
+meaning, grouped as the tool groups them. Press `r` to read them again.
+In the option bytes, Enter writes the value you type (`-ob NAME=VALUE`),
+then reads the table again.
+
+**Actions that cannot be undone are not listed unless the board opts
+in.** These are read-out protection level 2 (RDP `0xCC`, which turns the
+debug port off for good) and burning an eFuse; the list says which it
+leaves out, and why. Opting in means adding
+`"actions": { "irreversible": true }` to the board in `.blit/run.json`.
+Even then blit asks once, stating the effect in words, with "Don't" as
+the first answer and the command it runs under the question. Without the
+opt-in, the eFuses table is read only, and writing RDP `0xCC` in the
+option bytes is refused. An erase (and Remove read-out protection, which
+erases) asks first too, the command shown. A board flashed through the
+STM32 DFU boot ROM gets its STM32 actions over USB (`-c port=usb1`), not
+through a probe it may not have.
+
+**Mass erase, connecting under reset.** For a board flashed with
+probe-rs, OpenOCD, pyOCD or STM32CubeProgrammer, Board actions… also lists
+**Mass-erase a chip that will not connect**: the whole flash erased with
+the probe connecting under reset (probe-rs `erase --allow-erase-all
+--connect-under-reset`, OpenOCD `connect_assert_srst` then `flash
+erase_sector 0 0 last`, pyOCD `erase --chip --connect under-reset`,
+STM32CubeProgrammer `mode=UR -e all`), which gets past firmware that
+locks the probe out as it starts. blit asks first: "Mass erase: the
+whole flash goes, the program and any data or keys kept in it, and
+cannot be had back", with "Don't" first and the command under it.
+STM32CubeProgrammer also gets **Reset the board, connecting under
+reset** (`mode=UR -rst`).
+
+## An ESP32's partition table and NVS
+
+**Show the partition table (ESP-IDF)** (`\ h e p`) shows the
+project's partition table on a page: the CSV in front, else the one
+sdkconfig names (`CONFIG_PARTITION_TABLE_CUSTOM_FILENAME`) or ESP-IDF's
+built-in table it picks (single app, large single app, two OTA), else
+`partitions.csv`. Offsets left out are worked out as ESP-IDF's
+`gen_esp32part.py` does (after the table at `CONFIG_PARTITION_TABLE_OFFSET`,
+apps on 64 KB boundaries, data on 4 KB), sizes may have K and M, and each
+row has its offset, end and size; partitions that overlap, an app not on a
+64 KB boundary, and one that runs past the flash's end (sdkconfig's
+`CONFIG_ESPTOOLPY_FLASHSIZE`) are said on their rows.
+
+**Read the NVS from the board (ESP-IDF)** (`\ h e n`) reads the nvs
+partition off the board with esptool (`read_flash`, with the board's port
+and chip from its run configuration) in a terminal tab, then shows its
+keys on a page: namespace, key, type and value (numbers, strings, and
+blobs as their first bytes in hex with their size), and how many pages
+are active, full and empty. **Show an NVS image…** (`\ h e N`) does
+the same for a file: a dump, or one `nvs_partition_gen.py` made.
+
+## Bench instruments (SCPI)
+
+**Connect to an instrument (SCPI)…** (`\ h h c`) opens a tab on a
+bench supply, multimeter, scope or load that speaks SCPI. Type its address:
+
+- a LAN instrument by its host (`192.168.1.50`, port 5025 unless you give
+  one: `scope.lab:5555`), or VISA's `TCPIP0::HOST::PORT::SOCKET`. This needs
+  nothing installed;
+- a USBTMC device file (`/dev/usbtmc0`, Linux) or a serial port
+  (`/dev/ttyUSB0@9600`; 9600 baud unless given);
+- any other VISA resource (`USB0::0x1AB1::0x04CE::DS1ZA1::INSTR`,
+  `TCPIP::host::INSTR`, `GPIB0::5::INSTR`), opened through PyVISA (`pip
+  install pyvisa pyvisa-py`; `BLIT_VISA_BACKEND=@py` picks pyvisa-py over a
+  system VISA, `BLIT_SCPI_PYTHON` the Python).
+
+The tab asks `*IDN?` first, and keeps a transcript. `i` (or Enter) sends a
+command; a query (one whose header ends with `?`) has its answer shown under
+it, with a 3-second timeout. **Send the lines to the instrument**
+(`\ h h s`) sends the editor's selection, or the line the cursor is on
+(the cursor then moves down a line), to the instrument connected last.
+That way a file of SCPI lines is a script you step through; `#` starts a
+comment. `l` logs a reading: type a query and how often (`MEAS:VOLT? every
+0.5`). Its number goes into a wave tab beside the transcript as it comes,
+to measure and compare there (a supply's current next to the firmware's
+own trace); `x` stops. Each instrument's link runs on its own thread, so a
+slow one never holds up the window. Closing its tab closes the link.
+
+## A USB device's descriptors
+
+**Show a USB device's descriptors…** (`\ h h u`) lists the USB devices
+plugged in (the board's first, when its run configuration names its serial
+port) and shows what the one picked enumerated as. On Linux the
+descriptors come from sysfs; on macOS from the device through IOKit. No
+tool is needed either way. The page has the device (vendor and product ids,
+strings, USB version and speed, class, EP0's size), each configuration
+(length, power, attributes), its interface associations, interfaces (class
+named: CDC ACM, HID, mass storage, DFU, USBTMC…), their class-specific
+descriptors (CDC's header, call management, ACM and union, HID's report
+length, DFU's transfer size) and endpoints (address, type, packet size,
+interval).
+
+Above the tree come the mistakes device firmware makes, as errors and
+warnings: lengths that don't add up (`wTotalLength`, a `bLength` past the
+end), counts that don't match (`bNumInterfaces`, `bNumEndpoints`,
+`bNumConfigurations`), interface numbers that skip, an endpoint used by
+two interfaces, packet sizes and intervals the speed doesn't allow (a
+full-speed bulk endpoint on a high-speed device), a CDC function in a
+composite device without an interface association (the serial port that
+never appears on Windows), a CDC union naming an interface that isn't
+there, and a missing serial number string.
+
+## BLE devices
+
+**Scan for BLE devices…** (`\ h h b`) listens for five seconds and
+lists what is advertising nearby: name, address, signal strength (the
+nearest first) and the services it advertises. The one picked is connected
+to in a tab of its GATT: each service, and under it each characteristic
+with its UUID, name and properties. In the tab, Enter (or `r`) reads the
+characteristic at the cursor, and its value is shown in hex, as text when
+it is text, and as a number when it is 1 to 4 bytes. `w` writes one (bytes
+in hex, `01ff`, or `"text"`), and `n` turns its notifications on or off,
+the values coming in as they change, with a count. One device at a time:
+connecting to another lets the first go, as does closing the tab. This is
+for checking an ESP32's or a Pico W's GATT server from the machine you
+work on.
+
+The radio is reached through bleak (MIT), in a helper of blit's own
+(`blit_ble.py`), run with a Python venv blit makes for it
+(`~/.local/share/blit/venvs/blit-ble`) when you first scan and agree to
+install it. On macOS the first scan asks for Bluetooth permission for
+blit; on Linux it goes through BlueZ.
+
+## Filesystem images
+
+**Build the filesystem image…** (`\ h H b`) makes a LittleFS, SPIFFS or
+FAT image from a folder of files (`data/` when there is one, else the one
+picked) for the board's flash:
+
+- In an ESP-IDF project it is for a partition of the table that holds a
+  filesystem (a `data` partition of subtype `spiffs`, `littlefs` or `fat`;
+  the one picked, when there are several), which gives its size and offset.
+  A `spiffs` partition holds LittleFS when the project uses esp_littlefs
+  (its component in `idf_component.yml`, `managed_components` or
+  `components`). The image is built with `mklittlefs`, ESP-IDF's
+  `spiffsgen.py` (else `mkspiffs`), or ESP-IDF's `wl_fatfsgen.py` (FAT in
+  its wear-levelling layer, as `esp_vfs_fat_spiflash` mounts it).
+- For an RP2040 or RP2350 (or any other board) type its kind, size and
+  flash address (`littlefs 1M 0x10100000`, for arduino-pico's or
+  littlefs-lib's region). FAT without ESP-IDF is made with mtools.
+
+The image goes in `build/`, and **Flash the filesystem image**
+(`\ h H f`) writes the last one built to the board: with esptool at the
+partition's offset (the board's chip and port from its run configuration),
+or with picotool at the flash address.
+
+**Show a filesystem image…** (`\ h H s`) unpacks an image (LittleFS and
+FAT are told by their bytes; for SPIFFS, which has no magic, you're asked)
+with mklittlefs, mkspiffs or mtools into a folder of blit's, and lists its
+files with their sizes; each opens with a click. **Read the filesystem from
+the board (ESP-IDF)** (`\ h H r`) reads the partition off the board
+with esptool first. A FAT partition the board has written to may be
+shifted by wear levelling, and then can't be read as it is.
+
+## Signed images and MCUboot's slots
+
+**Sign the image (MCUboot)…** (`\ h V s`) runs MCUboot's `imgtool
+sign` on the board's image. Its command line is guessed from the project
+and shown in the box first, to change before Enter runs it: the `.pem` key
+in the project, the `.bin` beside the board's ELF, a 0x200-byte header,
+version 1.0.0 and a 0x60000-byte slot. Set these to your bootloader's
+layout; add `--confirm` for an image that needs no test boot, or `--pad`
+to fill the slot. The line is remembered for next time. When it's signed,
+the image is shown as **Show an MCUboot image…** (`\ h V i`) shows one:
+its version, sizes, flags (encrypted, non-bootable, RAM-loaded…) and its
+TLVs in a table. Its SHA-256 is checked against its bytes here, and with
+imgtool and a key in the project its signature is checked by `imgtool
+verify`, which is said at the bottom of the window. (`pip install imgtool`
+installs it; `imgtool keygen -k root-ec-p256.pem -t ecdsa-p256` makes a
+key.)
+
+**Read the MCUboot slots from the board…** (`\ h V r`) asks for the
+primary slot's address, the secondary's and their size (from your
+bootloader's flash map), and reads each slot's header and trailer: through
+the debugger while the board is stopped in a session, else OpenOCD, or
+esptool for an ESP32. The page says what is in each slot (its version, or
+erased), each trailer's magic, `image_ok` and `copy_done`, and what MCUboot
+does at the next reset: nothing, a test swap (reverted unless the new image
+confirms itself), a permanent one, or a revert of an unconfirmed test.
+
+## Wokwi
+
+[Wokwi](https://wokwi.com) simulates ESP32, STM32 and RP2040 boards
+with the parts wired to them in its `diagram.json` (LEDs, displays,
+buttons, sensors). blit runs it through `wokwi-cli`, from the project's
+folder, which needs a `wokwi.toml` (`wokwi-cli init` writes it and the
+diagram) and the token from Wokwi's CI dashboard in `WOKWI_CLI_TOKEN`:
+the simulation runs on Wokwi's servers. blit says so when either is
+missing.
+
+- **Simulate the board in Wokwi** (`\ h h w`) runs it in a terminal
+  with its serial port shown there, and what you type goes to it, until
+  you stop it.
+- **Run a Wokwi scenario…** (`\ h h W`) offers the project's scenarios
+  (YAML files of a `name`, a `version` and `steps`) and runs the one
+  picked, for 2 minutes of simulated time at most. When it ends, blit
+  says whether it passed, failed or timed out, and opens what the
+  diagram's logic analyser captured (`build/wokwi.vcd`) as waves.
+- **F5** on a board whose `debug` is `"wokwi"` debugs the simulation,
+  as any board is (see the presets above).
+
+## TrustZone's two images
+
+**Check the TrustZone images (secure and non-secure)…** (`\ h V t`)
+checks an Armv8-M project's two images against each other (STM32L5, U5
+and H5; RP2350's Arm cores). They are the board's `elf` and
+`debug.symbols` where its run configuration has both, else the two asked
+for, in either order: the secure one is the one with entry functions.
+A page says:
+
+- **Entry functions**: each `cmse_nonsecure_entry` function
+  (`__acle_se_NAME` in the secure image), its veneer (`NAME`), whether
+  the veneer starts with an SG instruction and is in `.gnu.sgstubs`,
+  and where the non-secure image calls it. A function with no veneer
+  means the secure image wasn't linked with `--cmse-implib`.
+- **Stale calls**: the non-secure image has each veneer's address from
+  the import library it was linked against (`--out-implib`). When the
+  secure image is built again and its veneers move, a non-secure image
+  not linked again calls where a veneer no longer is, and faults with
+  INVEP. blit marks such a call stale and says to build the non-secure
+  image again.
+- **Where they load**: each image's code, data and RAM. Overlap is a
+  problem; STM32's secure alias (address bit 28 set: flash at
+  `0x0C000000`, SRAM at `0x30000000`) counts as the same memory as its
+  non-secure address.
+- **The SAU**, as the project's CMSIS partition header sets it up
+  (`partition_<device>.h`'s `SAU_INIT_*`, as STM32CubeMX writes it; one
+  under a `Secure` folder first): each veneer must be in a non-secure
+  callable region, and the non-secure image's memory in non-secure
+  regions. Where the SAU is set up in code instead (the Pico SDK's
+  RP2350), this part is left out.
+
+## A CAN bus
+
+**Watch the CAN bus…** (`\ h q w`) asks for the interface and records
+what goes by on it: a SocketCAN one (`can0`, `vcan0`) through can-utils'
+`candump -L`, or an adapter python-can drives, typed as
+`INTERFACE:CHANNEL` (`slcan:/dev/tty.usbmodem1`, `pcan:PCAN_USBBUS1`,
+`gs_usb:0`; on a Mac, where there is no SocketCAN, this is the way).
+**Open a CAN log…** (`\ h q o`) reads a log instead: `candump -L`'s
+lines, candump's own layout, python-can's logger's, or a Vector ASC log.
+
+Either way the frames go through the project's DBC (the `.dbc` there is,
+or the one picked when there are several; with none they are shown raw)
+into the **CAN bus** tab: a row for each id, with its message's name, how
+many frames came, their period and the last one's bytes, and under it its
+signals decoded (Intel and Motorola byte orders, signed ones, factor,
+offset and unit, multiplexed signals by their multiplexer's value, and
+value tables' names: `Gear = Drive`). The same frames go into a VCD in a
+wave tab beside it, each message's signals a trace (with the bus's id,
+length and data), so a signal can be measured and compared there as any
+other. While watching, the tab and the wave read on as frames come.
+
+In the tab, `s` (or **Send a CAN frame…**, `Space h q s`) sends one, typed
+as cansend takes it (`123#DEADBEEF`, `18FEF100#01`, `123#R`; put the
+interface first for another bus), with `cansend` or python-can; `x` (or
+**Stop watching the CAN bus**) stops watching.
+
+**Show the ULP programs (ESP-IDF)** (`\ h e u`) shows the programs
+the project's build made for the ultra-low-power coprocessor (the
+ESP32's FSM ULP, the S2's and S3's ULP RISC-V, the LP core on the C5,
+C6 and P4), each from its folder under `build/esp-idf` (what
+`ulp_embed_binary` makes: `NAME.ld` and `NAME.elf`). For each, the page
+says how much RTC memory it takes against what sdkconfig reserves
+(`CONFIG_ULP_COPROC_RESERVE_MEM`; more is a problem), and lists the
+variables it shares with the main core (`ulp_NAME`) with their
+addresses, sizes and the lines of the main core's code that use them.
+On the FSM ULP, which writes only the low 16 bits of a variable (the
+high half holds the address of the instruction that wrote it), a read
+in the main core's code that doesn't mask it (`& UINT16_MAX`,
+`& 0xFFFF`, a `uint16_t` cast) is warned of. **Watch the ULP's
+variables live (ESP-IDF)** (`\ h e U`) puts them all in the live
+watch, so you can see them change while the board runs.
+
+**Show the heap trace (ESP-IDF)** (`\ h e h`) reads what ESP-IDF's
+heap tracing printed. Have the firmware call `heap_trace_init_standalone()`
+with a buffer of records, then `heap_trace_start(HEAP_TRACE_LEAKS)` (or
+`HEAP_TRACE_ALL`) and `heap_trace_stop()` around the code in question, then
+`heap_trace_dump()`; with the serial monitor (or a saved log) in front, the
+command takes the last dump in it. Each record's callers are found in the
+board's ELF, and the records are put together by call site: the first
+caller outside the heap's own functions (malloc, heap_caps_*, operator
+new…). The page has a row for each site (allocations, bytes, and how many
+are still allocated, the leaks first) and the largest site's callers. The
+sites with allocations not freed go in the quickfix list, to step through
+in the source. When the records filled up, the page says so: later
+allocations were not recorded.
+
+**Check secure boot and flash encryption (ESP-IDF)** (`\ h e s`)
+puts what the project's sdkconfig asks for (secure boot v1 or v2, or
+signed apps alone; flash encryption in development or release mode) next
+to what the chip has burnt, read with `espefuse summary` when there is an
+ESP32 board in the run configurations. Under that come plain findings,
+dangers first:
+
+- a chip that will not boot this build (secure boot or encryption burnt,
+  and the project built without it);
+- what the next boot burns for good (secure boot's key digest, release
+  mode's encryption key), and how many turns development mode's count
+  has left;
+- the signing key not there, or committed to git, or in the folder and
+  not in `.gitignore`;
+- a partition table too early for a secure boot bootloader, `nvs` marked
+  encrypted, NVS left unencrypted, and the insecure options left on.
+
+Nothing here burns an eFuse. **Make a secure boot signing key
+(espsecure)** (`\ h e K`) makes the key sdkconfig names (the
+`espsecure` command line shown first), and never over a key that's
+already there, which boards may trust.
+
+## DMA buffers, caches and the MPU (STM32H7)
+
+**Check the DMA buffers, caches and MPU (STM32H7)** (`\hC`) finds the
+mistakes that make an H7's DMA transfers read stale or wrong bytes
+without any fault, and lists them in the Problems tab, each at the HAL
+call that uses the buffer, with why:
+
+- a buffer in DTCM (0x20000000), which DMA1, DMA2 and MDMA's AXI port
+  cannot reach (an error);
+- a buffer used by BDMA (LPUART1, SPI6, I2C4, SAI4, ADC3, DFSDM2, as the
+  handle's `Instance` says) outside SRAM4 (0x38000000), the only RAM
+  BDMA reaches (an error);
+- with the data cache on (`SCB_EnableDCache` in the sources), a buffer
+  in cacheable RAM (AXI SRAM, SRAM1 to SRAM4) that no non-cacheable MPU
+  region covers (the regions `HAL_MPU_ConfigRegion` sets, read from the
+  assignments before each call) and that is not 32-byte aligned and
+  sized, or that the sources never clean (`SCB_CleanDCache_by_Addr`,
+  before a transmit) or invalidate (`SCB_InvalidateDCache_by_Addr`,
+  after a receive) (warnings);
+- a buffer that is not a global or static in the ELF (a local's address
+  given to DMA, gone by the time the transfer ends: a warning).
+
+The buffers' addresses and sizes come from the board's ELF (else the
+newest `.elf` under the folder); the calls (`HAL_xxx_..._DMA(&h, buf,
+n)`, `HAL_DMA_Start`'s source and destination), MPU regions and cache
+calls from the project's own `.c` and `.cpp` files (ST's `Drivers/` and
+`Middlewares/` left out), read off the main thread. The check knows an
+H7's memory map; another chip is read as one, which blit says.
+
+## Stack depth
+
+**Show the stack depth** reads the stack usage files that GCC writes
+when the firmware is compiled with `-fstack-usage` (a `.su` file for
+each object, with each function's frame) and `-fcallgraph-info=su` (a
+`.ci` file for each object, with its calls; GCC 10 and later). blit looks
+for them under the build folder of the board's ELF (else the folder's
+`build/`, else the folder itself). For CMake, add
+`add_compile_options(-fstack-usage -fcallgraph-info=su)`.
+
+The **Stack depth** tab lists each entry point, meaning each function that
+nothing calls (`main`, the interrupt handlers), with its worst-case
+depth: its own frame plus the deepest path through what it calls. The
+deepest entry point is opened along the path that reaches that depth.
+Each function also shows its own frame. Next to a depth, blit says when it
+cannot be bounded:
+
+- recursive (a call back into a function on the path, marked `↻`);
+- a frame of unbounded size (`alloca`, a variable-length array);
+- calls through a pointer (not followed);
+- calls code with no stack data (a library built without `-fstack-usage`,
+  counted as zero).
+
+Enter goes to the function in its source, and Tab opens or shuts its
+calls. `/` filters by name and also lists matching functions that are
+called from elsewhere. With only `.su` files, the tab lists each
+function's frame, largest first.
+
+## A register's number as its fields
+
+**Show the bit fields of the number at the cursor** (`\cB`) splits a
+number written to a peripheral's register (`USART1->CR1 = 0x200C;`,
+`WRITE_REG(USART1->CR1, 0x200C)`, `SET_BIT`, `CLEAR_BIT`, `MODIFY_REG`)
+into the register's fields from the board's SVD (the session's, else
+the run configuration's `board.svd`): each field's bits, its value, the
+SVD's name for it and its description, the highest bits first. Choosing
+a field flips a one-bit field, offers a field's named values, or asks
+for a wider field's number; the number is written again as it was (`0x`
+and its digits, more where needed, `u` or `UL`; C++'s `'` groups), as
+one step to undo, and the list comes back for the next field.
+
+The same works in SystemVerilog for a constant of a packed struct's type
+(`localparam cfg_t CFG = 7'h2D;`, `cfg_t c = ...`, `cfg_t'(...)`): its
+fields from the typedef in the files open, an enum's names for a field of
+that enum type, the number written again as `7'h..`.
+
+## Which interrupts and tasks share which globals
+
+**Show which interrupts and tasks share which globals** (`\hh`) reads the
+project's C and C++ and finds its entry points:
+
+- `main`, `app_main`, and Arduino's `setup` and `loop`.
+- Interrupt handlers by name (`*_IRQHandler`, `*_Handler`, `*_isr`), by
+  an interrupt attribute, or by registration (`irq_set_exclusive_handler`,
+  `gpio_set_irq_enabled_with_callback`, `add_repeating_timer_ms`,
+  `gpio_isr_handler_add`, `esp_intr_alloc`, `attachInterrupt`, ...).
+  STM32 HAL callbacks (`HAL_*Callback`) count too, since they run in the
+  interrupt that calls them.
+- Tasks: `xTaskCreate` and its forms, `osThreadNew`, `k_thread_create`,
+  `multicore_launch_core1`, and a FreeRTOS timer's callback.
+
+From each entry point it follows the calls to the project's functions
+and notes every global read and written on the way, and whether
+interrupts were off (a critical section) or a mutex was held. The report
+lists the candidate races first: a global an interrupt writes and a task
+reads or writes with interrupts on, one that isn't `volatile` though an
+interrupt writes it, two tasks using one with no critical section or
+mutex, and, as worth a look, a task writing one an interrupt reads (a
+problem for anything wider than one word). Then comes a grid of entry
+points against the globals two or more of them use, with R and W, `!`
+where some use is with interrupts on and `·` where all of it is
+protected. Each line links to its place in the source. `_Atomic`
+globals are left out of the candidates.
+
+These are candidates, not proof. The sources are read by their words,
+with no preprocessor and no types, so code under `#if` counts whichever
+branch it's in, calls through function pointers aren't followed, and a
+local is told from a global only by being declared in the function.
+
+## RTOS tasks and queues
+
+**Show the RTOS's tasks and queues** opens the **Kernel** tab, which
+reads FreeRTOS's state (or Zephyr's or ThreadX's, below) each time a
+board's session stops. gdb is asked
+for the layouts of the kernel's structures from the firmware's debug
+information, and the kernel's lists are then read from the board's
+memory. The tab lists:
+
+- each task, highest priority first, with its state (running, ready,
+  blocked, suspended, deleted) and priority. An inherited priority is
+  shown with the task's own priority beside it.
+- what a blocked task waits on: receiving from or sending to a queue,
+  taking a semaphore or mutex, a notification, or a delay.
+- each task's stack: the bytes free now, the least it has had free (the
+  part of FreeRTOS's 0xA5 fill still untouched), and its size where the
+  build records `pxEndOfStack`.
+- the queues, semaphores and mutexes that the queue registry names
+  (`vQueueAddToRegistry`, with `configQUEUE_REGISTRY_SIZE` above 0): how
+  many items each holds, who waits on it, and which task holds a mutex.
+
+**Enter** on a task goes to what it waits on, and on a mutex to the task
+that holds it. **r** reads everything again. Once the session ends, the
+tab keeps what it read at the last stop. Builds with more than one core
+(ESP-IDF's FreeRTOS, FreeRTOS SMP) mark the task running on each core.
+tasks.c must be built with debug information (`-g`), and the board must
+use gdb, as all of blit's board presets do.
+
+Under **Heap** it shows FreeRTOS's heap, found by the variables each
+heap_N.c keeps:
+
+- heap_4 and heap_5: the bytes free now (`xFreeBytesRemaining`), the
+  least there have ever been (`xMinimumEverFreeBytesRemaining`), the
+  allocations and frees made, and the free list walked from `xStart` to
+  `pxEnd`, each free block with its address and size, the largest and the
+  sum. heap_4's size is its `ucHeap`'s; heap_5's regions are given at run
+  time, so its size is not known. FreeRTOS 11's heap protector
+  (`configENABLE_HEAP_PROTECTOR`) is undone with the build's
+  `xHeapCanary`. A list that runs into a block that was given out, or
+  past 4096 blocks, is cut there and said to be.
+- heap_2: the bytes free and its free list (which it keeps by size and
+  never joins); it keeps no least-ever free.
+- heap_1: the bytes left of `ucHeap`; it never frees.
+- heap_3 is the C library's `malloc`, which keeps nothing FreeRTOS's own
+  that can be read: the tab says so, as for a build with no heap.
+
+The same tab lists **Zephyr**'s and **ThreadX**'s threads. For Zephyr,
+the list in `_kernel.threads` (kept only with `CONFIG_THREAD_MONITOR=y`,
+which `CONFIG_DEBUG_THREAD_INFO` turns on; without it the tab says so),
+each thread's name (`CONFIG_THREAD_NAME`; else its address), priority
+(below 0 a cooperative thread), state (running, ready, blocked on a wait
+queue, sleeping, suspended, dead) and stack (free now from its saved
+stack pointer, and the least it has had free from the 0xAA fill of
+`CONFIG_INIT_STACKS`). For ThreadX, the ring of created threads from
+`_tx_thread_created_ptr`, each with its priority, state, the queue,
+semaphore, mutex, event flags or pool it waits on by name, and its stack
+(the 0xEF fill of ThreadX's stack checking). Both are sorted with the
+most urgent first, the lowest number. Their queues and heaps are not
+read.
+
+## RTOS timeline (SystemView)
+
+The Kernel tab shows the tasks as they are when the board stops. To see
+them over time, as the program runs, blit reads SEGGER SystemView's
+recordings. The program records with SEGGER's SystemView target code
+(FreeRTOS, Zephyr, embOS and ThreadX all have its hooks; ESP-IDF's
+`apptrace` writes the same format) and sends its packets over RTT, on a
+channel named `SysView`.
+
+- **Live, over RTT.** "Open the board's RTT" opens the `SysView` channel
+  as a tab like the others, but sends it SystemView's start command (and
+  asks for the task list and the system's description, as SEGGER's own
+  host does) and keeps the packets instead of printing them. The tab
+  shows one line that counts what has come: `SystemView: 1,834 events, 5
+  tasks, 2.40 s`. It keeps 256 MB at most. With probe-rs, whose RTT
+  cannot send down a channel before it is open, the program must call
+  `SEGGER_SYSVIEW_Start()` itself.
+- **Show the RTOS timeline (SystemView)** (Space h L) writes what the
+  channel has sent so far to blit's cache, as a `.SVDat` file that
+  SystemView itself opens too, and opens it in the **Trace** tab. With no
+  SysView channel open, it asks for a recording to open. Opening a
+  `.SVDat` file (from the tree, Go to file, or the command line) does the
+  same.
+- **Restart the SystemView recording** (Space h Q) stops the recording on
+  the target, drops what was kept, and starts it again: a timeline from
+  now.
+
+In the Trace tab, the system (from the description's `N=`) is a group
+with a track for each task, in the order they were created, named from
+the task list. A task's track has two rows: the times it was ready, and
+inside them the times it ran. A ready span says why the task stopped
+being ready (`blocked, cause N`, SystemView's cause code). Interrupts
+have a track of their own, named from the description (`I#15=SysTick`)
+or by number. There are tracks for the timers (when there are any),
+idle time, the program's marks (`SEGGER_SYSVIEW_MarkStart`/`Stop`, and
+`SEGGER_SYSVIEW_Mark` as instants), and a **CPU load %** counter: the
+time not idle in each millisecond. What a task printed with
+`SEGGER_SYSVIEW_Print*` is an instant on its track, and the target's
+overflow (packets it dropped) is an instant on the group, with the
+count in the tab's line.
+
+The reader was written from SEGGER's published target source (the
+packet IDs, the variable-length numbers, the timestamp deltas). The
+tests feed it recordings encoded by blit's own test code from that
+source, not ones made by SystemView on a board, so a recording that
+reads wrongly is worth a report with the `.SVDat`.
+
+## Firmware images
+
+An ELF (`.elf`, `.axf`), Intel HEX (`.hex`), S-records (`.srec`, `.s19`,
+`.s28`, `.s37`, `.mot`), a UF2 or a `.bin` opens as what it is: a tab of
+the address ranges it puts bytes into, with its size and entry, and what
+its header says (a UF2's family and blocks, an S-record's header; an
+ESP32 app image, a `.bin` starting with 0xE9, its chip, flash mode and
+size, and each segment's load address and where that is). An ELF's tab
+also lists its loadable segments, its sections (code, data, read-only,
+zeroed) and its symbols, biggest first (**s** sorts them by address).
+**Enter** on a range, a section or a symbol shows its bytes in a hex tab;
+a section's as it is where it runs. A `.hex` or `.srec` that is not one
+opens as text.
+
+**Compare with another image…** compares the image in front (else the
+board's firmware) with one chosen: a tab says they are the same, or lists
+the address ranges where bytes differ and those only one of them has.
+Enter on one shows both images' bytes there.
+
+**Read the flash back and compare** reads what the board holds where its
+firmware goes, and compares the two: through the board's session while it
+is stopped (F5, then F6), else through OpenOCD's `dump_image` (the board
+running on), with the probe and target its flash settings name. It
+answers "is what is on the chip what I built".
+
+## Kconfig (ESP-IDF)
+
+**Configure the project (Kconfig)** shows an ESP-IDF project's
+configuration in a tab, the way menuconfig does, without a terminal:
+blit runs `idf.py confserver` (ESP-IDF's JSON server for IDEs) with the
+same environment as the Build tab's ESP-IDF tasks, reads the menus from
+`build/config/kconfig_menus.json` (which CMake writes as it configures,
+the first thing confserver does), and asks the server for every value.
+
+Each line is a menu (`▸` shut, `▾` open), a choice (its option chosen
+after it, the options under it as `( )` and `(•)`), a switch (`[ ]`,
+`[x]`), or a number or text (`Title: value`), with its symbol's name
+after it; `•` marks a value that is not its default. Only what the
+server says is visible is shown, so a setting that depends on a switch
+appears when the switch is turned on.
+
+| Key | What it does |
+|---|---|
+| Enter | turns a switch on or off, chooses an option, opens or shuts a menu or choice, or asks for a number or text (checked against its range) |
+| Tab | opens or shuts the line's children (a switch that has some, too) |
+| `/` | filters by title or symbol name; the menus above each match are opened |
+| `?` | shows the line's help, whether it has its default value, and what it depends on |
+| `d` | puts its default back (ESP-IDF's confserver protocol 3) |
+| `s` | saves to `sdkconfig` |
+
+Each change is sent to the server as it is made and the tab shows what
+it changed; nothing is written until `s`. The first line says whether
+there are changes not saved. Closing the tab ends the server. A project
+on another machine is configured with its Menuconfig task instead.
+
+## STM32CubeMX projects (.ioc)
+
+Opening a `.ioc`, or **Show the CubeMX project's pins and clocks** (the
+`.ioc` in front, else the folder's), shows the project in two tabs.
+**Pins** lists every pin of the package in order of position, with what
+CubeMX assigned it (`GPIO_Output`, `USART2_TX`, `SYS_JTMS-SWDIO`), its
+label, and its mode; power, reset and boot pins are dimmed. Below them
+come the modes that have no pin (SysTick), the peripherals in use, and
+the clocks as CubeMX stored them in the file (`SYSCLK 72 MHz`, `APB1
+36 MHz`), followed by RCC's sources, multipliers and dividers. blit does
+not solve the clock tree: these are the values CubeMX worked out when it
+last saved the project. **Package** draws the chip, with each pin in its
+place, coloured by what it is used for (GPIO, a peripheral, the system's
+debug and oscillator pins, power), and its name and label beside it; a
+BGA's or WLCSP's balls are drawn as a grid. "Open as text" shows the
+file itself.
+
+| Key (in Pins) | What it does |
+|---|---|
+| Enter | assigns the pin: `GPIO_Output`, `GPIO_Input`, `GPIO_Analog`, one of the signals the pin can carry, or `Reset_State` to free it |
+| `l` | sets the pin's label (its `GPIO_Label`) |
+| `g` | runs CubeMX's code generator on the project (`STM32CubeMX -q` with `config load` and `project generate`), its output in the Build tab |
+| `f` | fetches the MCU's pin data, when it is not here (it asks first) |
+
+Each change is written to the `.ioc` at once. Only the pin's own keys
+and the pin list change; every other line is kept as it was, so CubeMX
+opens the file as before. A peripheral signal assigned this way still
+needs its peripheral's mode set in CubeMX.
+
+The package and each pin's signals come from ST's pin data: the MCU's
+file from [STM32_open_pin_data](https://github.com/STMicroelectronics/STM32_open_pin_data)
+(BSD-3-Clause), which holds the same files as CubeMX's own `db/mcu`.
+blit looks for it in `BLIT_STM32_PIN_DATA`, in
+`~/.local/share/blit/stm32-pins`, and where CubeMX is installed
+(`~/STM32CubeMX`, `/Applications/STMicroelectronics/STM32CubeMX.app`,
+`/opt/st/stm32cubemx`). If none has it, the Pins tab still lists the
+assigned pins, and `f` offers to fetch the one file (15 to 150 KB) into
+`~/.local/share/blit/stm32-pins`, naming it and where it comes from
+before anything is fetched. CubeMX itself is found on the `PATH`, in
+those same places, or through `BLIT_CUBEMX`; ST's installer needs an
+account on st.com, so blit does not offer to install it.
+
+**USER CODE blocks.** In a C file CubeMX generates (one with
+`/* USER CODE BEGIN ... */` and `/* USER CODE END ... */` lines), the
+lines inside each block are marked in the gutter with a green bar: what
+is kept when CubeMX generates the code again. The first edit outside the
+blocks in such a file says that it will be lost, once a file.
+
+**Preview CubeMX's generation** (`\hG`) generates the code from a copy
+of the project's .ioc into a folder of its own under blit's cache (the
+project's `Core` copied in first, so that its USER CODE is kept as it
+would be), then compares it with the project's files (`diff -ru`, ST's
+`Drivers` and `Middlewares` left out) in the Build tab: what the next
+"Generate code" would change, without changing anything.
+
+**KiCad schematics.** **Show the schematic (KiCad)** (`\hhk`) takes the
+project's root schematic: the `.kicad_sch` beside the folder's
+`.kicad_pro`, or the one in front (its project's root if it is a sheet).
+It lists the parts and nets on a page and, where KiCad's `kicad-cli` is
+installed (on the PATH, or in KiCad's Mac app), opens the root sheet drawn
+as SVG in an image tab. **Check the schematic against the CubeMX pins
+(KiCad)** (`\hhK`) finds the MCU (the part with the most port pins, `PA0`
+and on, preferring one whose value names the `.ioc`'s part) and compares
+each of its pins with the `.ioc`. A pin the `.ioc` assigns that the
+schematic connects to nothing, and a pin wired in the schematic that the
+`.ioc` leaves free, are warnings. So are SDA and SCL, or MOSI and MISO,
+crossed between net name and signal. A UART net named TX on an RX pin
+(often named from the other end), and a net whose name doesn't match the
+pin's label, are notes. They show on a page and as problems on the
+`.ioc`'s line for the pin. The nets come from `kicad-cli sch export
+netlist` when it is there. Without it, blit reads the schematic files
+itself:
+
+- symbols from the schematic's embedded library, rotated, then mirrored;
+- wires joined at their ends and at junctions (a wire end on another wire's middle needs a junction, as in KiCad);
+- labels local to their sheet, global labels everywhere;
+- power symbols named by their value;
+- hierarchical labels joined to their sheet's pins, with sheets followed.
+
+Buses are not followed. On the test project (KiCad 9, two sheets) the
+files read this way give the same nets as `kicad-cli`.
+
+## Power traces (PPK2)
+
+**Record the board's current with a PPK2…** records a Nordic Power
+Profiler Kit II: the board's current, and the PPK2's eight logic inputs,
+in a wave tab beside what you were in that follows them as they come.
+Choose the way the PPK2 is wired: as an ampere meter (the board powered
+on its own, at the voltage you choose, which the PPK2's calibration
+takes) or as a source meter (the PPK2 powers the board at that voltage,
+and stops powering it when the recording stops); `source 1800` or
+`ampere 3000` typed sets any voltage from 0.8 V to 5 V. **Stop recording
+the PPK2** ends it; the tab keeps what it has.
+
+The current is the PPK2's 100,000 samples a second averaged to 10,000,
+in microamps (`current_uA`), with the lowest and highest sample of each
+(`lowest_uA`, `highest_uA`) so that a spike shorter than 0.1 ms still
+shows; each is a plot (see "Plots" under Waves), and the logic inputs
+are `D0` to `D7`. The markers, `v` and the cursor measure between
+edges as in any dump; the recording is a VCD in blit's cache
+(`numbers/`, dropped after a day).
+
+The PPK2 is talked to through [ppk2-api](https://github.com/IRNAS/ppk2-api-python)
+(IRNAS, GPL-2.0), run by a helper of blit's (`blit_ppk2.py`, written to
+`~/.local/share/blit/ppk2/`) in a process of its own: blit neither links
+nor ships it. The first time, blit offers to install it and pyserial
+(ppk2-api 0.9.2, 16 KB, and pyserial 3.5, 91 KB, from PyPI) into a venv
+of its own (`~/.local/share/blit/venvs/blit-ppk2`), saying so before
+anything is fetched. The first PPK2 plugged in is used.
+
+**Energy per region.** To measure what a piece of code costs, drive a
+GPIO high around it and wire the GPIO to one of the PPK2's logic inputs:
+
+```c
+HAL_GPIO_WritePin(GPIOA, GPIO_PIN_5, GPIO_PIN_SET);    // STM32 HAL
+radio_send(packet);
+HAL_GPIO_WritePin(GPIOA, GPIO_PIN_5, GPIO_PIN_RESET);
+// ESP-IDF: gpio_set_level(GPIO_NUM_5, 1) ... 0; Pico SDK: gpio_put(5, 1) ... 0
+```
+
+The board can name the inputs in its run configuration, `"board": { ...,
+"ppk2": { "D0": "radio send", "D3": "sensor read" } }`. **Show the
+energy per region** (`\he`) reads the last recording (this session's, or
+the newest in blit's cache) and writes a table. For each input that went
+high it gives the passes, the energy of each on average, the time high,
+the energy in all, its share and the mean current. A last row covers the
+time in no region. The voltage is the one the recording was made at,
+and energy is current times that voltage over time, from the samples
+averaged to 0.1 ms, so a region shorter than that is measured only as
+well as its share of a 0.1 ms bin. This works the same on ESP32, RP2040
+and STM32, since it needs only a GPIO. Energy per function, from the
+SWO's PC samples lined up against the current, isn't done yet: blit's
+SWO reader hasn't been tried on a board.
+
+## Crash dumps decoded
+
+When a firmware crashes and its dump comes out in a task's or a run's
+output, or in a serial tab (see "The serial monitor"), each address in
+it is told as its function and line of source,
+in dim lines under the line that gave it, and the innermost frame of the
+project's own code is a problem (`Crash at motor.c:9 in store
+(StoreProhibited)`), its frames the problem's notes:
+
+```
+Backtrace: 0x4200d676:0x3fc9a0a0 0x42009135:0x3fc9a0c0 0x42009121:0x3fc9a0e0
+0x4200d676: store at /home/me/crash/main/motor.c:8
+ (inlined by) pid_step at /home/me/crash/main/motor.c:14
+0x42009135: motor_run at /home/me/crash/main/motor.c:21
+0x42009121: app_main at /home/me/crash/main/crash_main.c:10
+```
+
+The lines are written into the terminal after the dump's, as `idf.py
+monitor` writes its own, so the transcript and a saved log keep them;
+Cmd+click on one opens its place. The dumps read:
+
+- **ESP-IDF** (and Arduino-ESP32, which is ESP-IDF underneath): `Guru
+  Meditation Error: Core  0 panic'ed (...)`, every PC of its `Backtrace:`
+  on Xtensa (ESP32, -S2, -S3), the register dump's `MEPC` and `RA` on
+  RISC-V (-C3, -C6, -H2, -P4), and `abort() was called at PC 0x...`. A
+  backtrace with no crash (the task watchdog's, `esp_backtrace_print`'s)
+  is decoded too, and is no problem.
+- **Your own format**: `crash` in a run configuration, a Lua pattern
+  (as `blit.build.matcher` takes them) or a list of them. A line one of
+  them takes is a dump's, and the hexadecimal numbers in its first
+  capture (the whole match, with no capture) are its addresses,
+  innermost first; lines one after another that they take are one dump:
+
+```json
+{ "name": "fw", "program": "build/fw.elf",
+  "board": { "elf": "build/fw.elf" },
+  "crash": "^bt:(.*)$" }
+```
+
+The ELF is the board's `elf` of the task's run configuration (for a
+task of the Build tab's, of the one the Run button runs, else the first
+with a board; for a serial tab, of the configuration whose board's port
+it is), else the newest `*.elf` or `*.axf` the build made in the
+project (`.pio` included). blit reads it itself (ELF32 and ELF64,
+DWARF 2 to 5, sections compressed with zlib; no `addr2line` is run), when
+a dump first needs it, and keeps it until it changes; a unit's line
+table and functions are read the first time an address in it is asked
+about (a 4 MB ESP32 ELF: under a millisecond to open, a few microseconds
+an address). In a project on another machine the ELF is read through
+the connection. An address the ELF has no code at (the ROM's) is left
+out; with no ELF at all, one line under the first dump says why. A
+frame's file is the project's own when it is under the project and not
+in `build`, `managed_components`, `.pio` or `_deps`; with none of its
+own, the problem is at the innermost frame with a place. The same crash
+again (a board that crashes at each start) is the one problem, its count
+on its row. A task whose command is `idf.py ... monitor` (or
+esp-idf-monitor), which decodes its own, has no lines added, and a
+program whose own decoded lines are seen after a dump has none added to
+the dumps after; the problems are still added.
+
+## The serial monitor
+
+A serial port is a terminal tab whose program is the device: what the
+board sends is drawn as a terminal draws it (ANSI colours, Cmd+click on a
+`file:line`, Cmd+F, Shift+Page Up into the history, "Open the terminal's
+lines as text"), and what you type goes to the board. It opens in the
+terminals' split along the bottom, with the keyboard on it. blit opens
+the port itself, through termios, on both systems; no monitor program is
+run.
+
+- **"Open a serial port…"** lists the ports of the USB devices plugged
+  in, named as the probe picker names them, with their serial numbers
+  (`cu.usbmodem1101  Pico SDK USB serial (RP2040) (Pico)
+  A58565170D696C53`). On Linux each row ends with its
+  `/dev/serial/by-id` name, which the tab opens it by. A port already
+  open in a tab says `(open)`, and Enter on it shows that tab. A path
+  typed (`/dev/ttyAMA0`) opens that port. On a project on another machine
+  that machine's ports come first, each ending `on box` (listed by blit's
+  agent there), then this machine's; a path typed is on the project's
+  machine, and `ssh://box/dev/ttyUSB1` names a port there from anywhere.
+- **"Open the board's serial monitor"** opens the port of the board of
+  the run configuration the Run button runs (`serial.port`, else the
+  port of the device with the probe's serial number), at `serial.baud`,
+  in one step; a second time, it shows the tab it opened. On a project on
+  another machine the board's port is that machine's.
+
+The tab is named for its port and speed (`cu.usbmodem1101 115200`;
+`ttyACM0 230400 8E1` when the framing is not 8N1; `ttyACM0 on box
+115200` for a port on another machine), and says `(opening)`,
+`(gone)` or `(released)` while the port is not open. A line from the
+board ending in LF alone starts a new line, as CR LF does; CR alone goes
+back along the line (a count written over itself). The port is opened
+for blit alone: another program that opens it (esptool, a second
+monitor) is refused, and a port another program has is said on the tab
+(`[ttyACM0 is in use by another program, trying again]`) and tried again
+until it is free. A port the user may not open says which group owns it
+(`it belongs to the uucp group, and eren is not in it`).
+
+**Resets and flashing.** When the board leaves USB (a reset, a flash, a
+cable pulled) the tab stays, says `[gone at 14:02:03.120 (hung up);
+waiting for A58565170D696C53]`, and waits for a device with the same
+serial number (and the same interface) to come back, at whatever path it
+comes back at, then opens it again; that line becomes `[gone from
+14:02:03.120 to 14:02:05.880, 2.8 s (hung up)]`. "Flash the board" lets
+go of the board's port (by its probe's serial number, or its port) before
+the flash tool starts, so the tool can open it, and opens it again when
+the tool has ended (`[released for flashing from ... to ..., 6.3 s]`).
+
+**On another machine.** A port on the machine of an ssh project (the lab
+box the board is plugged into) is as one here: blit's agent there runs as
+the port's pump (`blit-agent --serial PORT SPEED`, see "Working on
+another machine"), which opens the port there, waits there for the same
+serial number after a hang-up, lets go of it for a flash run there (the
+board's flash runs its tool on that machine) and takes it again, and
+sets DTR, RTS, the speed and breaks as they are asked for, each step of a
+reset at its own time there, whatever the connection's delay. What the
+board sends comes back as the pump's output, under the connection's flow
+control, and what is typed goes as it is (a 0xFF byte too). When the
+connection goes, the pump goes with it, so the port is free there
+meanwhile; once connected again the tab opens it again, and one line
+marks the gap (`[gone from ... to ..., 4.1 s (connection to box lost)]`).
+
+**Commands** (Command search; they act on the serial tab in front, else
+the one on show, else the only one open):
+
+| Command | |
+|---|---|
+| Change the port's speed and framing… | the speed (74880 typed, or any other), the framing (`8N1`, `8E1`, `7E1`, ...) and flow control (none, RTS/CTS, XON/XOFF); `115200 8E1` typed sets both |
+| Change what Return sends to the port… | CR (a terminal's own), LF, or CR LF, for this tab; a paste's line ends are sent the same way |
+| Show or hide the serial port's times | the host's time before each line (`14:02:03.120`), taken as the line's first byte came, so turning it on shows the times of what came before too |
+| Show the serial port's bytes as hex, or as text | the same bytes as hex rows (16 a row, 8 in a narrow tab, a row ending at the line's LF), with the place and the bytes as text after each |
+| Log the serial port to a file… | from now on, each line with its date and time before it (`2026-11-23 14:02:03.120 tick 5`), and the gaps' lines; "Stop logging the serial port" ends it |
+| Plot the numbers in the tab's lines | its lines of numbers plotted in a wave tab beside it (see "Plots of its numbers" below); "Save the plot's numbers as CSV…", "Stop plotting the tab's numbers" |
+| Send a file to the serial port… | the file's bytes, raw, as fast as the port takes them |
+| Turn the port's DTR on or off, Turn the port's RTS on or off | the modem lines (both on when a port opens); set again when the port comes back |
+| Reset the board through DTR/RTS (ESP32) | both off, then RTS on with DTR off (EN low, IO0 high) for 0.2 s, then RTS off: esptool's hard reset, through a bridge's transistors (a CH343, a CP2102) or the ESP32-S3's USB-Serial/JTAG |
+| Reset the board through DTR (Arduino) | DTR and RTS off for 0.25 s, then on: the auto-reset capacitor's edge, as avrdude makes it |
+| Send a break to the serial port | a break condition |
+
+**Crash dumps** the board prints are decoded in place, as in a run's
+output (see "Crash dumps decoded"): each address of an ESP-IDF panic's
+backtrace (or of the board's own format, `crash` in its run
+configuration) told as its function and line, in dim lines under the
+dump's line, each a Cmd+click place; they are kept with what the tab
+keeps, drawn again with times or hex turned off and on, and written
+into its log right under the dump's line. The ELF is the board's `elf`
+of the run configuration whose board's monitor the tab is ("Open the
+board's serial monitor"), or, for a port chosen from the picker or
+typed, of the configuration whose board's `serial.port` (or probe's
+serial number) it is; else the newest ELF the build made. The crash is
+a problem in the Problems tab under the tab's own heading
+(`cu.usbmodem1101 115200`), apart from the runs', counted again each
+time it comes again (a board that crashes at each start), counted in
+the status bar and gone to with F8 (F8 is blit's in a serial tab, not
+the board's); its problems stay while the tab is open, the port gone or
+not, and go when it closes. The dump is read on the port's own thread,
+before the tab is drawn, so reading a large ELF the first time never
+holds up drawing.
+
+**Plots of its numbers.** "Plot the numbers in the tab's lines" (a
+serial tab's, or an RTT channel's) plots each line of numbers the board
+prints from then on, in a wave tab beside it that follows them as they
+come. A line of numbers is one the Arduino IDE's serial plotter draws
+(numbers apart by spaces, tabs or commas, each alone or after a label
+and `:` or `=`: `21.5 40`, `temp:21.5, hum:40`) or Teleplot's
+(`>temp:21.5`, `>temp:TIME:21.5`, a unit after `§` and flags after `|`
+left out); other lines are left out, so a board's log and its numbers
+can share the port. Each name is a row (one with no label is named for
+its place: `value1`, `value2`), drawn as a plot (see "Plots" under
+Waves), at the time the host had the line (Teleplot's own times are
+not used). A name that first comes later adds its row. "Save the plot's
+numbers as CSV…" writes every line's numbers so far (the seconds from
+the first line, then a column a name), and "Stop plotting the tab's
+numbers" stops (the wave tab keeps what it has). The numbers go to a VCD
+in blit's cache (`numbers/`, dropped after a day), so the wave tab's
+markers, zoom and cursor work on them as on any dump.
+
+Cmd+K clears the tab and what it keeps (the board is sent nothing). The
+tab keeps the last 8 MB the board sent, with when each part came, which
+is what times and hex draw from; Cmd+F never sends what you type in the
+box to the board. There is no default key for any of these.
+
+**Binary frames.** **Decode the port's frames…** (`\hj`) chooses a
+decoder for the tab's bytes: one described in the project's
+`.blit/serial.json`, or one a script gives (`blit.serial.decoder`). Each
+frame found is a dim line after what brought it (`telemetry  id=3
+temp=21.5 volts=3.31`, and `(CRC wrong)` when its CRC does not match);
+**Show the port's frames** (`\hD`) opens them as a table (a CSV under
+blit's cache: the seconds since the first, each field, the CRC), the
+last 20000 kept. A decoder describes a frame's layout:
+
+```json
+{
+  "decoders": {
+    "telemetry": {
+      "start": "AA 55",
+      "fields": [
+        {"name": "len", "type": "u8", "length": true},
+        {"name": "id", "type": "u8"},
+        {"name": "temp", "type": "i16le", "scale": 0.1},
+        {"name": "volts", "type": "f32be"},
+        {"name": "rest", "type": "bytes", "size": "rest"}
+      ],
+      "crc": {"type": "crc16-ccitt", "endian": "big"}
+    }
+  }
+}
+```
+
+`start` is the bytes a frame starts with (hex); each field has a type,
+`u8`, `i8`, `u16`, `i16`, `u32`, `i32`, `u64`, `i64`, `f32` or `f64`,
+little-endian unless it ends in `be` (`le` may be written), or `bytes`
+(as hex), `text` or `skip` with a `size` in bytes or `"rest"` (what is
+left before the CRC); `scale` multiplies a number as shown. A field with
+`"length": true` counts the bytes after it up to the CRC (`"adjust"`
+added, for a count that includes itself or the CRC). `crc` is `crc8`
+(poly 0x07), `crc16-ccitt` (0x1021, from 0xFFFF), `crc16-xmodem`
+(0x1021, from 0), `crc16-modbus` or `crc32` (IEEE), over the bytes after
+the start (`"start": true` in the crc object: from the start bytes), in
+the frame little-endian unless `"endian": "big"`. Bytes before a start
+are skipped; a frame with a wrong CRC is shown, and the search goes on
+from the byte after its start; a frame longer than `most` (1024) is
+none.
+
+A script's decoder is given what has come and not yet been used, and
+gives back its frames and how many bytes it used (what is left comes
+again with the next bytes):
+
+```lua
+blit.serial.decoder("lines of key=value", function(bytes)
+  local frames, used = {}, 0
+  for line, stop in bytes:gmatch("([^\n]*)\n()") do
+    local f = {}
+    for k, v in line:gmatch("(%w+)=(%S+)") do f[k] = v end
+    frames[#frames + 1] = f
+    used = stop - 1
+  end
+  return frames, used
+end)
+```
+
+Each frame is a string (shown as it is) or a table of named values
+(shown by name, in order of name).
+
+**Macros.** `.blit/serial.json`'s `macros` names bytes to send:
+
+```json
+{
+  "macros": [
+    {"name": "status", "send": "AT+STATUS?\r\n", "key": "F2"},
+    {"name": "ping", "send": "hex: AA 55 01 00 3C", "key": "Ctrl+F3"},
+    {"name": "heartbeat", "send": "\\x02HB\\x03", "every": 500}
+  ]
+}
+```
+
+`send` is text with `\r`, `\n`, `\t`, `\0`, `\\` and `\xNN`, or
+`hex:` and hex bytes. **Send a macro to the port…** (`\hM`) lists them;
+a macro's `key` (as blit writes keys: `F2`, `Ctrl+Shift+1`, `Cmd+1` on a
+Mac) sends it while its serial tab is in front, before the key would go
+to the port. One with `every` (milliseconds) is sent again and again from
+when it is chosen until it is chosen again ("Stop sending heartbeat") or
+the tab closes. Each one-off send is a dim `sent status` line in the
+tab. The file is read again when it changes.
+
+**Settings:** `blit.opt.serial.baud` (115200: the speed when the board's
+configuration gives none) and `blit.opt.serial.line_end` (`"cr"`, `"lf"`
+or `"crlf"`: what Return sends in a new tab).
+
+**Limits:** USB serial ports are listed, other ports (a Pi's
+`/dev/ttyAMA0`) are opened by typing their path, and such a port, having
+no serial number, is waited for at its path after a hang-up. A port on
+another machine is that of the machine the agent runs on: a port on a
+third machine beyond it is not reached.
+
+## RTT, semihosting and defmt
+
+A board's RTT channels and its semihosting output are tabs of the same
+kind as the serial monitor's: a terminal tab whose program is the
+stream, in the terminals' split, its ANSI colours drawn, Cmd+click on a
+`file:line`, the host's times, hex, a log to a file and Cmd+K as the
+serial tab's commands give them (those commands act on whichever of
+these tabs is in front), and crash dumps decoded in place with the
+board's ELF, their crashes in Problems under the tab's heading.
+
+- **An RTT channel** is a tab of its own, named from the control block
+  (`RTT 0: Terminal`, `RTT 1: defmt`) where the tool reads the names, else
+  by number (`RTT 0`). What you type goes down the matching down-channel
+  (a shell over RTT), Return as LF ("Change what Return sends to the
+  port…" changes it for the tab).
+- **The board's semihosting output** (the program's `SYS_WRITE0`,
+  `SYS_WRITEC`, and `SYS_WRITE` to `:tt`: newlib's rdimon `printf`) is a
+  tab called `Board output`.
+- **defmt.** When the ELF has a `.defmt` section, the channel named
+  `defmt` goes through `defmt-print -e ELF --json` (the engine: `cargo
+  install defmt-print`; its JSON is schema 1), and each log is drawn as
+  a line: the target's timestamp, the level in its colour (as defmt
+  colours it: trace grey, debug white, info green, warn yellow, error
+  red), the message, and its place, dim, a Cmd+click place. defmt-print
+  is looked for on the PATH, then where `cargo install` puts it
+  (`$CARGO_HOME/bin`, else `~/.cargo/bin`). In that tab
+  the keys `1` to `5` show trace and up, debug and up, info and up, warn
+  and up, or errors alone; the logs hidden are kept, and come back. A
+  `defmt-print` missing or ending (a defmt version it does not read) is
+  said on the tab's last line.
+
+**With a debug session.** In the board object of `.blit/run.json`:
+
+```json
+"board": { ..., "rtt": true, "semihosting": true }
+"board": { ..., "rtt": { "port": 19021, "channels": [0, 1], "address": "0x20000400", "defmt": true },
+               "semihosting": { "port": 19020, "defmt": true } }
+```
+
+F5 (or "Attach to the running board") then tells the preset's server to
+serve them, and opens the tabs before the debugger starts. Each server
+a tool is told to start is on a port no one listens on, chosen as the
+session starts, so that two boards at once (or another program on
+J-Link's 19021) are not in each other's way; a board's `port` puts
+channel *n* on `port` + *n* instead, and `semihosting.port` its
+semihosting.
+
+**An ST-LINK board** names no preset of its own and is debugged through
+probe-rs; with `rtt` or `semihosting` on, it is debugged through
+`openocd` instead (`interface/stlink.cfg` and the chip's target script),
+which serves them while gdb debugs. A `"debug": "probe-rs"` written in
+the board is kept, and the session says RTT cannot run beside it.
+
+| Preset | RTT | Semihosting |
+|---|---|---|
+| `openocd` | its Tcl port opened on a free port; blit sets RTT up there at the ELF's `_SEGGER_RTT` (`rtt setup`), starts it again every 0.3 s until the program has made its control block (`rtt start` looks once), lists the channels and starts a server for each (`rtt server start`), and a tab connects to each. An OpenOCD whose RTT has only its server (Espressif's for the ESP32 chips) is said to have none, once | `arm semihosting enable` and `arm semihosting_redirect tcp PORT stdio` once attached, and the tab connects there |
+| `pyocd` | a config file for its gdb server (`--config`) with the control block and a server per channel in `channels` (pyOCD looks for the block itself while the board runs) | `-S`, its console on the telnet port (the gdb port + 1) |
+| `jlink` | `-RTTTelnetPort` on a free port (its own 19021 is left alone); `monitor exec SetRTTAddr` at the ELF's block; a tab per channel in `channels`, a channel other than 0 chosen by J-Link's config string as the tab connects | `monitor semihosting enable` and `monitor semihosting IOClient 1`, its output on the telnet port (the gdb port + 2) |
+| `qemu` | none (QEMU has no RTT) | QEMU runs beside gdb with semihosting its own, its output in a file the tab reads as it grows (QEMU sends a `SYS_WRITE` to `:tt` to its own stdout alone) |
+| `probe-rs` (named in the board) | none: its gdb server has neither, and one probe-rs at a time has the probe; said as the session starts | none |
+
+`address` gives the control block's address where the ELF has no
+`_SEGGER_RTT`; `channels` the up-channels a tool that does not list them
+serves (pyOCD, J-Link: `[0]` unless said); `defmt` makes channel 0 (or the
+one named `defmt`) a defmt tab, or not, whatever the ELF has;
+`semihosting.defmt` makes the board's output defmt's frames
+(defmt-semihosting). The tabs stay when the session ends: each says it
+is waiting (`RTT 0: Terminal (waiting)`, and a dim last line, `[gone at
+14:02:03.120 (closed by the other end); trying 127.0.0.1:52817]`), and
+takes up again, one line marking the gap, when the next session serves
+it (at the ports that session chose).
+
+**On their own.** "Open the board's RTT" starts the preset's tool for RTT
+alone, for a board that runs, not halted and not reset: OpenOCD with its
+Tcl port and no gdb port, J-Link's GDB server with `-nohalt`, pyOCD's
+gdb server with `-M attach`, or probe-rs's DAP server (its RTT and
+semihosting come as events; its defmt channels are decoded by probe-rs
+itself, and its down-channels take nothing). With the board's debug
+session under way, it shows that session's tabs. "Stop the board's RTT
+server" ends it. A tool that is not installed is said, naming it and the
+machine (`openocd is not installed on this Mac`).
+
+**Settings:** `blit.opt.rtt.line_end` (`"lf"`: what Return sends down an
+RTT channel in a new tab).
+
+**On another machine.** A board plugged into the machine of an ssh
+project is reached as one here: its tool runs there (the session's
+server, or the one "Open the board's RTT" starts, its missing program
+said with that machine's name), and each tab, and OpenOCD's driver,
+connects to its port there through blit's agent run as a TCP pump
+(`blit-agent --connect`; a channel nothing serves yet says `[waiting
+for 127.0.0.1:19021: connection refused on box, trying again]`). Its ELF
+is fetched here first, on a thread of its own, for the block's address,
+`defmt-print` and crash dumps; pyOCD's config is written there, in the
+agent's cache. The ports are chosen free here and taken to be free there
+too: a tool that finds one taken says so (`couldn't bind`), which is
+said. QEMU's output, written to a file there, and probe-rs's RTT, which
+comes as its DAP server's events, are not reached there: blit says so.
+
+**Limits:** checked against stand-ins shaped as each tool serves its
+ports, and on QEMU's mps2-an385 (semihosting, and defmt over it through
+`defmt-print`); a board on another machine against the stand-ins through
+the stand-in ssh.
+
+## SWO: ITM text, exception trace, PC sampling
+
+A Cortex-M's SWO pin, read through OpenOCD (the `openocd` preset; an
+ST-LINK board with `swo` on gets it by default):
+
+```json
+"board": { ..., "swo": { "cpu_hz": 168000000 } }
+```
+
+`cpu_hz` is the core's clock, which the TPIU divides down to the pin's
+speed (`baud`, 2,000,000 unless given); `port` is where OpenOCD serves
+the trace (else a free one), and `"pc_sampling": false` or
+`"exceptions": false` leaves either out. Once the session's gdb has
+attached (or with "Open the board's RTT", once OpenOCD has started), blit
+has OpenOCD serve what comes out of the pin on that port (its TPIU
+`configure -protocol uart -formatter off -output :PORT`, then `enable`),
+turns the ITM's ports on, and sets the DWT to send an exception's entries
+and exits and a PC sample every 16,384 cycles, with local timestamps.
+
+The **SWO** tab shows what the program writes to the ITM's stimulus
+ports: port 0's characters as they are (`ITM_SendChar`, a `_write` that
+calls it), another port's lines after `[N] `; it has the serial tab's
+times, hex, log and crash decoding. **Show the SWO trace's exceptions and
+PC samples** opens a tab of what the DWT has said since the session
+began: each exception by its entries (`SysTick`, `HardFault`, `IRQ 37`)
+and, where timestamps came, the ticks spent inside it; and where the PC
+samples fell, by the ELF's functions, the most first (`(asleep)`: the
+core in WFI or WFE). Ask again to see it brought up to date.
+
+**Limits:** checked against a stand-in OpenOCD that serves ITM packets as
+the ARMv7-M manual lays them out; not yet on a board. J-Link's,
+pyOCD's and probe-rs's SWO are not read yet (said, when `swo` is on with
+their preset).

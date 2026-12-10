@@ -1,0 +1,587 @@
+# Another machine, a container
+
+## Working on another machine
+
+blit edits files on another machine over ssh, with the tree, the finder,
+git and the language server all working there, and nothing to install on
+it first:
+
+```bash
+./build/blit ssh://devbox/home/me/project      # a folder there: the working directory
+./build/blit ssh://devbox/home/me/notes.txt    # or one file
+```
+
+The host is anything `ssh` itself takes (a name from `~/.ssh/config`, or
+`user@host`), with a port after a colon if it is not ssh's own
+(`ssh://devbox:2222/home/me`, given to ssh as `-p 2222`). With no `ssh`
+on this machine (no `docker`, for a container), the status bar says so
+where it would name the host. From the start screen, `r` (Connect to a
+server…) opens the box that chooses a folder at `ssh://` (its field says
+Server), which lists the
+hosts `~/.ssh/config` names, each with ⇄ (not a folder's sign) (and the files it includes, `Include`): those
+gone to lately first, each followed by the last three folders opened
+there, then the rest by name; one it does not name is typed
+(`ssh://me@devbox`) and offered as it is.
+Going into a host (Enter or Tab) connects and lists
+its home folder, and Enter on its first row ("this folder") works there. In that box, and
+in the one that opens files, `ssh://` typed anywhere starts the path again
+there, and `~` is the home folder on the other machine.
+
+The first time it connects, blit copies its agent (a small static program,
+about 2 MB) to `~/.cache/blit` on that machine and starts it; blit carries
+one for Linux on x86_64, on 64-bit ARM, on 32-bit ARM (a Raspberry Pi's
+32-bit system: armv7l, and armv8l) and on RISC-V (riscv64), and for the
+machine blit itself runs on. After that
+it is only started. A new build of blit brings a new agent, kept next to
+the old one. The agents of older builds are deleted as blit connects,
+in the background, once none has been used for a day and nothing there is
+running one (where the machine has `/proc` to tell). Everything blit does with those files goes through the agent,
+over the one ssh connection:
+
+- **Files** are read and written whole by the agent. The tab appears at
+  once, read only and marked *loading*, and fills in when the text has
+  come. Saving writes the text on a thread: the status bar says *saving…*
+  until it is written there, typing goes on meanwhile (what is typed after
+  stays unsaved), and a save that fails says why on the bottom line.
+  Closing the tab or quitting while a save is under way waits for it in a
+  box: Enter goes on without waiting (the save still lands), Esc stays.
+  Nothing on the main thread waits for the network. A big file goes in
+  parts, with what else is sent going between them, so that keys typed into
+  a terminal there are not held up behind a save. A big file read from
+  there comes the same way, in parts of about 1 MB, with a terminal's
+  output and the language server's answers going between them: the status
+  bar says how much has come (*loading 12 of 40 MB…*, or *fetching
+  name 12 of 40 MB…* for a picture, a PDF or another file that is not
+  the one in front), and a click there stops it, as closing a file's tab
+  does. No message from the agent is larger than a few MB.
+  Writing goes through a temporary file and keeps the
+  file's permissions. A file changed there (a `git pull` in a terminal on
+  that machine) is read again when blit's window comes back to the front,
+  as a local one is; under unsaved changes it is left alone, as a local
+  one is, and saving asks first. The agent there watches the working
+  folder for what changes in it (see [Side panel](code.md#side-panel)),
+  so a file another program writes there is read again a moment later.
+  "Save a copy on this machine…" saves the file in front, as it is on
+  disk there, under a name here (`~/Downloads` to start with), and "Save
+  a copy on another machine…" saves one from here (or from a third
+  machine) there; the tab keeps its own file. The copy is made on a
+  thread, the bottom line says when it is done, and a picture, a PDF or
+  any other file goes as it is, up to 4 GB.
+  Files dragged from the system's file manager onto a folder there in the
+  tree are copied into it (a folder with all it holds), on a thread,
+  said when done; dropped elsewhere they open, as ever. "Download from
+  another machine…" (`\ R u`) copies the file or folder there chosen in the
+  tree (or the file in front) into a folder here, `~/Downloads` to start
+  with.
+  The end of something blit ran there (a task or run configuration, the
+  tests, a debug session, a notebook cell) is looked for too: a moment
+  later (once for all that end meanwhile) the tree's open folders there
+  are read again, the open files there are looked at (on a thread) and
+  read again if the program wrote them, and git there is asked again. A save also
+  looks first whether the file there changed since it was read, and asks
+  if it has.
+- **The tree** lists folders there; new, rename and delete work as they do
+  here (delete moves to the freedesktop Trash of the user the agent runs
+  as), on the tree's own thread: the tree shows them when they are done,
+  and one that fails says why on the bottom line. A folder there in the
+  tree, and in the boxes that open files and folders, says *Listing…*
+  until its names come. One that cannot be listed for want of the
+  connection says why (*The connection to box was lost*), not that it is
+  empty, and the tree keeps what it last knew of its folders meanwhile.
+- **Finding files and text** (Cmd+P, Cmd+Shift+F): the agent walks the
+  folder and searches the files on that machine, on as many threads as it
+  has cores, and sends back the names and the lines found; the files
+  themselves never cross the connection. With no connection to it, they
+  say why (*The connection to box was lost*), not that nothing matches;
+  Search everywhere (Cmd+K) says so above what it can still find (the
+  commands and settings), and finds the files there again once the
+  connection is back.
+- **Git** is that machine's own git, run there. A worktree opened from
+  the Git tab, or made by New worktree, is a folder there too.
+- **Programs** run there (a terminal, a build, a language server) send
+  their output as they write it. Their tabs name the machine (`Terminal:
+  box`, `make (box)`, `notes.txt (changes, box)`, `notes.txt (against
+  disk, box)`). A terminal, a task, a profiling run and the notebook's
+  kernel keep running there while the connection is down (see below); one
+  whose program the machine lost meanwhile (it restarted, or its agent
+  was stopped) ends with *[connection to box lost]*, not an exit code,
+  and one opened while the connection is down says *the connection to box
+  was lost*. One that writes faster than blit reads it
+  (`yes` in a terminal) is paused there after a few MB rather than filling
+  memory, and a language server's error output stays there. The other way
+  round too: a program there that does not take what it is sent (a paste
+  into a terminal whose program is busy) has a few MB of it held there, and
+  the rest waits here.
+- **An editor there opens here.** A terminal there has `EDITOR` and
+  `VISUAL` set to blit's agent, so `git commit`, `crontab -e` or a
+  pager's `v` opens the file as a tab in this window, and goes on once
+  the tab is closed, as `blit -w` does here. One that your shell's own
+  files set (`export EDITOR=vim` in `~/.bashrc`) is kept. With no blit
+  connected to the terminal (a shell that outlived its agent), the file
+  opens in `vi` there.
+- **Language servers** are found and run there: the first server for the
+  file's language that is on the `PATH` a login shell there would have, and
+  the project folder is found there too. The status bar names it with its
+  host (`clangd@devbox`).
+
+The status bar starts with the host of the tab in front (a file's own, a
+terminal's, none for one on this machine; for a tab with neither, the
+working folder's), and says while
+it is connecting (and copying the agent, the first time). A connection
+that is lost is made again by itself while something is open there (a
+tab, the folder) or running there: at once, then after 2, 5, 10, 20, 30
+and then every 60 seconds, and at once when blit's window comes back to
+the front or the Mac wakes. No more than four connections are begun in 30
+seconds, the first one counted, since a firewall's limit on new
+connections (ufw's `LIMIT` blocks after six) counts them too. Meanwhile
+the status bar says *reconnecting to box…*; click it to try now. A
+connection that was refused (the key, a password, a second factor) is not
+tried again by itself, so that a login that asks is not asked over and
+over: it says so in red, and a click connects again. A save made just
+after the connection went waits for it to come back (ten seconds at most),
+and goes then. One that could not be made when a file or folder there was
+opened (from the command line, say): connected again, it opens then
+(unless another file or folder has been opened since, which the status
+bar then shows instead).
+
+**Saved while the machine is away.** A save that cannot be made because
+the connection is down (after the ten seconds above) is kept: the bottom
+line says *box cannot be reached: notes.txt is saved there once it is back
+(its changes stay here meanwhile)*, the status bar says *saved once box is
+back*, and the tab keeps its changes. When the connection is back it is
+saved then (*box is back: saving notes.txt*), looking first, as every save
+there does, whether the file there changed since it was read: if it did,
+blit asks (save over it, or compare) rather than writing over it.
+
+**How far away it is.** While connected, blit asks the agent something
+small every three seconds, and the time the answer took is after the
+host's name on the status bar (`box 38 ms`), in the warning colour from
+300 ms.
+
+**Each machine's colour.** Each machine has a colour, made from its name
+(the same each time and on every computer), which tints its tabs' icons
+on the tab bar, a line along the foot of its tabs in the studio frame,
+and its name on the status bar, so that a file on `prod` is not taken for
+one on `dev`. `blit.opt.remote.hosts.NAME.color` gives one of your own
+(`"#d04040"`, or `"none"`), and `blit.opt.remote.host_colors = false`
+turns them off.
+
+**Room on its disk.** As each connection is made, blit looks (on a
+thread) at the disk under home, the working folder and `/tmp` there with
+`df`, and at the user's quota with `quota` where there is one, and says
+so when one has less than 1 GB free or is 95% full, or a quota is 90% used
+or past it: *box: 820 MB left on /home (97% full)*. Said once a
+connection.
+
+**The agent outlives the connection.** What ssh runs is only a go-between
+(`blit-agent --attach`): the agent itself runs apart from it, in a session
+of its own (and on Linux, where systemd would end it with the login, in a
+`systemd-run --user` scope of its own), and the go-between finds it by a
+socket in `/tmp/blit-UID`, a folder only that user can enter. Where that
+folder cannot be made so, the agent is the connection's own, as it was
+before, and ends with it. Terminals, tasks (the Build tab, run
+configurations, the tests), profiling runs and the notebook's kernel keep
+running while the connection is down: what they write is kept there, the
+latest 4 MB of each, and when blit connects again they are its own again,
+with what they wrote meanwhile shown as if it had come at once (a task's
+problems read from it, its paths clicked as usual) and what they write
+from then on following. What is typed into such a terminal while the
+connection is down goes when it is back. What else blit started there (a
+language server, git, the debugger) ends with the connection, as before,
+and is started again when needed. Each program's environment is the
+connection's, so a `PATH` changed in a login file there is seen by what is
+started once connected again.
+
+**Ports on that machine.** A board plugged into it is reached as one
+here. Its serial ports are listed by "Open a serial port…", and a serial
+tab on one is as one here is (see "The serial monitor"): the agent runs
+there as the port's pump (`blit-agent --serial PORT SPEED`), which opens
+it, finds it again by its serial number after a hang-up, lets go of it
+for a flash there, and sets its lines and speed, each at its time there.
+A TCP port there (a gdb server's, OpenOCD's telnet and RTT ports, a
+server on the board's network) is reached from here with "Reach a port on
+the project's machine…": `8000` listens at `localhost:8000` here (at a
+port the system gives, said, when 8000 is taken here), `host:8000` is a
+host as that machine names it, and `9000:localhost:8000` names the port
+here first, as `ssh -L` takes it. Each connection made to it here starts
+the agent there as a pump (`blit-agent --connect HOST:PORT`), joined to it
+over blit's own connection, each way on its own; it lasts until "Stop
+reaching a port on another machine…" (which lists them) or quitting, and
+a connection that cannot be made there is said (`box: Cannot connect to
+localhost:8000: Connection refused`). A pump is not kept while the
+connection is down, so the port there is let go of meanwhile, and is not
+work: quitting does not ask about it.
+
+The other way, as `ssh -R`: `-R 9000` listens at `localhost:9000` there
+and joins each connection made to it to `localhost:9000` here; `-R
+9000:3000` to `localhost:3000` here, `-R 9000:host:3000` to a host as
+this machine names it (`-R 0:3000`: a port that machine gives). The agent
+there listens (`blit-agent --accept PORT`), and every connection to it
+comes over blit's own connection; it says *localhost:9000 on box reaches
+localhost:3000 here* once it listens, listens again when the connection
+is made again, and says why when the port there cannot be listened on
+(*box: Cannot listen on port 9000: Address already in use*) or nothing
+answers here.
+
+**The Ports tab.** "Show the ports" (`\ R o`) opens a tab of the ports
+listening on the project's machine (with the program, where it can be
+seen) and the ports reached from here, each way. Enter on a port reached
+opens it in the browser when it serves HTTP, and on one listening there
+reaches it; Delete stops reaching one; `a` reaches another. While a
+machine is connected blit looks every five seconds (on a thread) at the
+ports listening there, and one that starts listening after it first
+looked (a dev server, Jupyter, TensorBoard just started) is said with a
+**Reach it** button: *Port 8888 (jupyter) is listening on box*.
+What a terminal or a run there prints is read for addresses too: a local
+one (`http://localhost:PORT`, `127.0.0.1`, `0.0.0.0:PORT`, a notebook's
+URL with its token) or *listening on port N* is said at once, before the
+next look, with the same button, which reaches the port and opens the
+address in the browser here, its token kept:
+*http://0.0.0.0:8888/lab?token=… was printed on box*.
+`blit.opt.remote.ports_detect = false` stops the looking.
+
+The box lists, as you type, what you have typed (when it is a port), the
+named ports that have it, and the ports listening on that machine, with
+the program listening where it can be seen (`ss -ltnp` on Linux, `lsof`
+on a Mac): Enter on one reaches it. Named ports are init.lua's:
+
+```lua
+blit.opt.remote.ports.jupyter = { host = "gpu", forward = "8888" }
+blit.opt.remote.ports.web = { forward = "-R 9000:3000" }  -- no host: the project's machine
+```
+
+The machine's USB devices are listed
+by `blit-agent --usb` (the probe picker's rows, and the port picker's); a
+USB device there is not passed through to tools here, as usbip would:
+the tools (flashing, a gdb server) run on the machine the board is on.
+
+The agent ends:
+
+- when nothing has been working and no blit has been attached for
+  `blit.opt.remote.agent_idle` minutes (10). Working: a task while it
+  runs, a profiling run, the kernel while it runs a cell, a terminal while
+  a program is in front of its shell (a shell at its prompt is not
+  working, and is closed then);
+- when blit quits, at once if nothing is working there. If something is,
+  quitting asks *2 jobs are running on box: keep them running, or end
+  them?*: Keep Running leaves them to their end (the agent then ends as in
+  the first case), End Them ends them (a terminal hung up on, and the
+  program in front of its shell, whatever the shell), Cancel stays;
+- on *Stop the agent on the server* (Command search), which asks first
+  and ends everything the agent runs there, for every blit (the server of
+  the tab in front, or of the folder). It is not made again by itself
+  then: the status bar says *agent stopped*, and a click connects again,
+  with a new agent;
+- with a new build of blit: the new agent is another program, so the old
+  one finishes its own jobs and ends as in the first case, while the new
+  one takes what is started from then on;
+- with the machine;
+- and in any case once no blit has been attached for
+  `blit.opt.remote.agent_keep` hours (24), what it kept running ended
+  first, so that a forgotten run does not keep an hourly machine's bill
+  going.
+
+When it ends, or the connection does with the agent of one connection,
+it ends what it started there, each program with all that program
+started in turn, and kills what has not ended two seconds later.
+
+**Show the remote log** (Command search) opens, in a tab of its own, each
+host's connection as it went since blit started: the ssh command (but for
+the script it runs there), connecting, the agent copied, up (the agent's
+version, the machine, whether it outlives the connection, and how long its
+first answer took), gone or failed and why, and every line ssh wrote on its
+error stream. Asked again, it is read again in the same tab.
+
+**A host's own settings.** In init.lua, `blit.opt.remote.hosts.NAME`
+(NAME as `ssh://NAME/` writes it: `me@box:2222`, `box`, or
+`login.cluster.org`) gives that machine:
+
+```lua
+blit.opt.remote.hosts.gpu = {
+    env = { HSA_OVERRIDE_GFX_VERSION = "11.0.0" },  -- every program blit starts there has these
+    wrap = { "apptainer", "exec", "--rocm", "/scratch/me/rocm.sif" },  -- and is started under this
+    agent_dir = "/scratch/$USER/blit",  -- the agent and blit's cache there, in place of ~/.cache/blit
+}
+```
+
+`env` and `wrap` are every program's there: language servers, the
+debugger, the kernel, tasks, terminals, tests, git, `blit.system`, and the
+project's environment as it is asked (a run configuration's own `env` is
+over the host's). The agent's own pumps are not wrapped. `agent_dir` is a
+whole path, or one from home; `$USER` and the like are the shell's there.
+It takes effect at the next connection; `env` and `wrap`, for each
+program started from then on. The remote log says what a connection was
+given (*the agent kept in /scratch/$USER/blit*, *programs started under
+apptainer exec … with 1 variable*).
+
+Two more: `color` (above) and `forward_agent = true`, which has ssh
+forward the ssh agent here (`ForwardAgent=yes`), so that git there pushes
+and pulls over ssh, and signs, with the keys on this computer, which
+never leave it. Only for machines you trust: whoever is root there can
+use the forwarded agent while the connection lasts.
+
+**Passwords asked there.** What blit starts on another machine (git,
+tasks and builds, run configurations, `blit.system`, language servers) is
+given blit's agent as its askpass: `GIT_ASKPASS`, `SSH_ASKPASS` (with
+`SSH_ASKPASS_REQUIRE=force`, so that ssh asks through it with or without a
+terminal) and `SUDO_ASKPASS`. What such a program asks, git's password for
+an HTTPS server, a key's passphrase when git there pushes over ssh,
+whether to trust a host ssh there has not seen, `sudo -A`'s password,
+comes to blit's own box (the one ssh's questions come to when connecting),
+with the host in its footer and the program that asks before the
+question; the typing is hidden but for a yes or no, or a name. Enter sends
+it to the program there, over the connection; Esc tells it nobody
+answered, and it fails as it would at a terminal left alone. A question
+left unanswered for `blit.opt.remote.askpass_timeout` seconds (120) is
+given up, and one whose program went meanwhile (ssh gave up, a task was
+stopped) closes its box. A key's passphrase can be kept in the system's
+keychain, as `remote.remember_passwords` keeps ssh's own: Tab in the box
+says so before Enter (with `remember_passwords` on, it starts that way),
+and the next time it is asked it is answered from there; a wrong one is
+taken out and asked for again. Interactive terminals there keep their own
+prompts unless `blit.opt.remote.askpass_terminals = true`;
+`blit.opt.remote.askpass = false` gives no program an askpass, here or
+there. A program's own askpass, set in its environment, is kept. ssh
+there must be OpenSSH 8.4 or later for `SSH_ASKPASS_REQUIRE`; an older one
+asks through the askpass only when `DISPLAY` is set.
+
+gpg's passphrase for signing commits there can come to the box too: in
+`~/.gnupg/gpg-agent.conf` there, `pinentry-program
+/home/me/.cache/blit/blit-pinentry` (the agent's folder there, `agent_dir`
+if the host has one), then `gpgconf --kill gpg-agent`. That pinentry is a
+link to the agent, kept pointing at the newest one; it asks the blit
+attached there that connected last. With no blit attached it answers
+"cancelled", and gpg fails: it is for a machine you work on through blit.
+
+**On a cluster's compute node.** `via` starts blit's agent itself under
+other words there, so that everything blit does on that host happens on a
+node of a job you hold (an `salloc`, or a job that sleeps):
+
+```lua
+blit.opt.remote.hosts["gpu-node"] = { via = { "srun", "--jobid=48211", "--overlap" } }
+```
+
+`ssh://gpu-node/...` then connects to the login node as `gpu-node` is
+reached (a `Host gpu-node` in `~/.ssh/config` naming the login node), and
+the agent runs where srun puts it, with the job's GPUs and its
+`$SLURM_*` variables; the remote log says *the agent started under srun
+--jobid=48211 --overlap*. A notebook's kernel can go there alone with
+`blit.opt.python.kernel_wrap` (see [Notebooks](python.md#notebooks)).
+
+**Batch jobs.** "Submit the file as a Slurm job" runs `sbatch --parsable`
+on the file in front (saved), in its folder, on its machine: the bottom
+line says *Submitted batch job 48211*, and the job is a row of a Jobs
+section in the Build tab (its id, its state as squeue writes it short,
+`PD`, `R`, `CD`, and its name), with one word on the status bar while it
+is in the queue (`48211 R`). blit asks `squeue --me --json` every few
+seconds while one of its jobs is in the queue, and not at all after: once
+the queue lets a job go, `scontrol show job` says how it ended (*Job
+48211 (train): done*, or its state). Enter on a job's row opens its log
+(scontrol's `StdOut=`), which is read again as it grows; Delete cancels
+it with `scancel`, after asking. An array's tasks are one row,
+`48211_%a`, counted by state (`2 R 8 PD`). An `#SBATCH` line after the
+script's first command, which sbatch takes no notice of, is said when the
+file is submitted. Slurm 21 and later are read (their JSON changed in 23;
+both forms are). For a GPU job whose kernel hangs, *Dump a batch job's GPU
+waves* sends its steps SIGQUIT (`scancel --signal=QUIT`, after asking):
+a program run with ROCm's rocr-debug-agent (`HSA_TOOLS_LIB` in the
+script) writes every wave to its log, which then opens as a *GPU dump*,
+its places problems; one without the agent ends.
+
+**An interactive allocation.** "Slurm: An interactive allocation…" (`\ R
+a`) asks for salloc's options (`blit.opt.slurm.salloc`, `--nodes=1
+--time=1:00:00`, to start with; the last ones typed after that) and opens a
+terminal on the project's machine running `salloc OPTIONS srun --pty
+$SHELL -l`: once the queue grants it, that terminal is a shell on the
+node, and the allocation ends with it.
+
+What it needs:
+
+- ssh. Without a key, what ssh asks (a password, a key's passphrase,
+  whether to trust a new host) is asked in a box in blit, the typing
+  hidden for secrets; Esc cancels connecting. With
+  `blit.opt.remote.remember_passwords = true`, a password or passphrase
+  typed there is kept in the system's keychain (the login keychain on a
+  Mac, with `security`; the Secret Service elsewhere, GNOME Keyring or
+  KWallet, with `secret-tool`) and answered from it the next time without
+  asking; one that turns out wrong is taken out and asked for again.
+  (A `ControlMaster` in `~/.ssh/config` makes connecting again quicker.)
+- A Linux machine (x86-64 or ARM64) or a Mac of the same kind as this one.
+  The Linux agents are built with GCC 16 in Docker by `src/agent/build.sh`
+  and kept in `src/agent/bin/`; blit carries them inside itself (`#embed`).
+  The Mac's own is built with blit.
+- `/bin/sh`, `uname`, `head` and `mkdir` there, which every such machine has.
+
+### Dev containers
+
+A running container is another machine too: `docker://NAME/path` is a
+file or a folder in it, reached through `docker exec` instead of ssh, with
+blit's agent copied in the same way (into the container's `$HOME`, so the
+first open in a new container takes a moment). A container on another
+machine is `docker://NAME@HOST/path` (`docker://dev@me@box:2222/work`):
+that machine's agent, over the connection blit has to it, runs `docker
+exec` there, so nothing is asked twice (a second ssh login, a second
+code); the remote log says *docker exec on box, by its agent*.
+
+Podman's containers are `podman://NAME/path` (and `podman://NAME@HOST/path`),
+reached through `podman exec` the same way (`$BLIT_PODMAN` names another
+program). A Kubernetes pod is `k8s://POD/path`, reached through `kubectl
+exec -i` with kubectl's current context and namespace. `k8s://NAMESPACE+POD/path`
+names its namespace, and `k8s://NAMESPACE+POD+CONTAINER/path` also names
+which of its containers (`kubectl exec -n NAMESPACE POD -c CONTAINER`).
+blit's agent is copied into the pod's `$HOME` as into a container's, so the
+container needs a shell and a writable home. kubectl exec has no user to
+give, so it runs as the container's own user. (Tested with stand-ins for
+podman and kubectl that answer as their command lines do; neither was run
+against a real Podman or cluster here.)
+
+"Open in the dev container" opens the working folder in the container its
+`.devcontainer/devcontainer.json` (or `.devcontainer.json`) describes. The
+first time, the container is made: its `image`, or one built from its
+`build.dockerfile` (`dockerFile`) with `build.context` (`context`; by
+default the Dockerfile's folder). The folder is mounted at
+`workspaceFolder` (by default `/workspaces/NAME`, or as `workspaceMount`
+says), with `mounts`, `containerEnv`, `containerUser`, `privileged`,
+`init`, `capAdd`, `securityOpt` and `runArgs`; with `overrideCommand`
+false the image's own command runs, else one that waits. After that the
+same container is started again if it has stopped, and opened as it is if
+it runs. "Rebuild the dev container" removes it and makes it anew. A
+folder on another machine has its container made there, by docker there,
+and is opened as `docker://NAME@HOST/workspace`.
+
+The lifecycle commands run in turn, each a string (for a shell), a
+program and its arguments, or an object of either: `initializeCommand` on
+the folder's machine before anything else; in the container, as
+`remoteUser`, in the workspace, `onCreateCommand`, `updateContentCommand`
+and `postCreateCommand` once, when it is made, `postStartCommand` each
+time it is started, and `postAttachCommand` each time it is opened. One
+that fails is said, and the rest go on. `remoteEnv` and `remoteUser` are
+blit's agent's there, and so every program blit starts in it;
+`forwardPorts` are reached from here as "Reach a port…" reaches one
+(`3000`, or `db:5432`). The keys blit takes no notice of (`features`,
+`customizations`, a `dockerComposeFile`, `hostRequirements`) are named
+when it is opened. When docker's daemon is not running, opening says
+*docker is not running* (and docker's own words), not that the image did
+not build. Comments and trailing commas in devcontainer.json are fine.
+
+### Sharing a session
+
+Two blits can edit the same files at once: one shares its session (the
+host), the other joins it (a guest). There is no account and no server in
+between: the guest connects to the host's blit. The commands are under
+`\RS` in the command menu (share / pair) and in the command search.
+
+**Sharing.** "Share this session…" (`\RSs`) asks how it is reached:
+
+- on this machine, at 127.0.0.1 on a port the system gives, or on one you
+  choose (for a guest on the same machine, or one that comes in through
+  its own ssh tunnel: `ssh -L 4000:127.0.0.1:PORT you@here`);
+- on a Unix socket, in a folder of its own that only your user can enter;
+- over ssh to a host: a port on that machine's loopback reaches the
+  listener here, through blit's agent there (as "Reach a port…" with `-R`
+  does), for a colleague logged in on that machine;
+- on the local network: every address of this machine, after asking.
+
+blit then listens, and says the join string, which it also copies:
+`127.0.0.1:41234#9f3c…` (the address, and a token made for this sharing
+alone), `unix:/tmp/blit-share-x1Yz/socket#…`, or for ssh the address as
+that machine names it. "Copy the join string" (`\RSc`) copies it again.
+The status bar says *Sharing*, and how many guests have joined.
+
+**Joining.** "Join a shared session…" (`\RSj`) takes the join string
+(one just copied is offered). `ssh://HOST/PORT#TOKEN` joins a host's
+session that listens on HOST's loopback, through ssh from here. The host's
+open files come over the connection as tabs of their own (`main.c · ada`),
+not from the guest's disk; files the host opens later come too, and one it
+closes is left read only, *(closed)*. Typing in a copy goes to the host,
+which applies it and sends it on to everyone; saving a copy (Cmd+S) asks
+the host to save its file, and says so when it has. Undo takes back your
+own edits, not the others': it stops at an edit someone else made over
+yours.
+
+**How edits meet.** The host's file is the true one. Each edit is sent
+as what it puts in and takes out at byte offsets, with the version of the
+file it was made on. An edit made on an older version is moved over the
+edits the host has applied since (two pieces of text put in at one place:
+the host's first; text typed inside what someone else took out is kept),
+then numbered and sent to the others, who move it over what they have
+typed meanwhile. A guest has one edit at a time on its way; what it types
+meanwhile follows when that one is answered. An edit the host cannot place
+(older than the last few thousand it keeps), or a file read again from
+disk at the host, is not guessed at: the file is sent whole again, and
+what a guest had typed that was not yet taken is lost.
+
+**Seeing each other.** Each one's cursor and selection is drawn in the
+others' views of the same file, with their name after the line their
+cursor is on, in their own colour. "Follow someone in the session…"
+(`\RSf`) makes your view go to the file they are in and keep their
+scroll; typing, or choosing "Stop following" there, ends it.
+
+**The terminal.** "Show the terminal to the session's guests, or stop"
+(`\RSt`), with a terminal in front at the host, shows it to the guests as
+a read-only tab (`Terminal · ada`): what it prints, sent again whenever it
+changes. Nothing a guest types reaches it.
+
+**Ending.** "Stop sharing, or leave the shared session" (`\RSx`): at the
+host, every guest is told and nothing listens any more; at a guest, the
+session is left. When a guest's connection goes for any reason (the host
+stopped, quit, or the network went), its copies stay as they were, read
+only, *(disconnected)*, and it is said why. `blit.opt.share.name` is the
+name the others see you by (your user name unless set). The listener and
+its token are described under [The network](#the-network); the Lua side
+is `blit.share` (see [Scripts and plugins](plugins.md#scripts-and-plugins)).
+
+## The network
+
+blit sends no telemetry, has no account and works offline. Nothing it
+does needs the network, and it asks for nothing until something you do
+needs it. Every request blit itself makes is in the network log (**Show
+the network log**, `\ xN`; kept across runs in blit's cache as
+`network.log`, the last megabyte), with when, what asked and where:
+
+- the update check: blit.app's look for a newer release on GitHub
+  (`blit.opt.updates.check = false` turns it off);
+- grammars fetched for highlighting a language
+  (see [Syntax highlighting](code.md#syntax-highlighting));
+- documentation pages and docsets, devdocs, the document library's
+  downloads (only when asked for);
+- chip packs and their pins, CubeMX's data, libraries and Python's
+  debugpy, the validation spec (each when a feature needs it, and asked);
+- plugins installed or updated with `:PlugInstall` (git clone, pull,
+  fetch) and pictures from the web in Markdown;
+- GitHub through `gh` (issues, pull requests, CI runs) and git's own pull,
+  push and fetch from the Git tab;
+- connections to other machines with ssh, and blit's agent copied there.
+
+**Sharing a session is the one thing that listens.** Nothing in blit
+accepts a connection until "Share this session…" is chosen
+([Sharing a session](#sharing-a-session)), and the listener closes when
+sharing stops (or blit quits). By default it listens on 127.0.0.1 alone,
+or on a Unix socket in a folder only your user can enter; every address of
+the machine only when asked for, after a warning. Each connection must
+prove within three seconds that it knows the token in the join string: a
+random 128-bit one from the system's random source, made anew for each
+sharing; proofs are compared in a time that does not depend on how much
+of a guess was right. After
+five wrong tokens the listener closes for good (those joined stay; share
+again for a new token).
+
+The token itself never goes over the connection, and nothing goes over it
+in the clear. The guest's first message holds a key made for this
+connection alone (X25519) and a proof that it knows the token (BLAKE2b
+keyed by the token); the host checks the proof and answers with a key and
+a proof of its own; every message after that is sealed with
+XChaCha20-Poly1305, with a key for each way made from the two keys and the
+token. Someone on the network who watches sees how much goes and when, but
+not what; one who does not know the token can neither read a message nor
+put one in, and since the connection's keys go with it, learning the
+token later does not open a session that was recorded. Guests and hosts
+from before this (sharing's version 1, which sent the token as it is) are
+told "another version of blit's sharing" and not let in. What goes over it is the shared files' text, the edits, where each one's
+cursor is, and the terminal shown, if one is; nothing is kept anywhere
+but in the two blits.
+
+Programs blit starts (a language server, a build, a terminal's shell) and
+what plugins run with `blit.system` reach the network or not as they
+would anywhere; they are not in the log. Installing a missing program goes
+through the system's package manager, which says what it fetches first.

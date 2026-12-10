@@ -16,7 +16,7 @@ inline constexpr SDL_Keymod kWordMod = SDL_KMOD_CTRL;
 // Ctrl is both the editor's key and Vim's (everywhere but on a Mac). With
 // modes on, Vim keeps its Ctrl keys while the text has the keyboard, and
 // the editor's commands it takes them from are on Ctrl+Shift or Alt as well
-// (README.md, "Keys without Cmd"; vim_owns_key() in appvim.cpp).
+// (docs/commands.md, "Keys without Cmd"; vim_owns_key() in appvim.cpp).
 inline constexpr bool kCtrlShared = kPrimaryMod == SDL_KMOD_CTRL;
 
 }  // namespace blit

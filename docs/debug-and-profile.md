@@ -1,0 +1,943 @@
+# Debugging and profiling
+
+## Debugging
+
+**F9** puts a breakpoint on the cursor's line (a red dot in the gutter),
+or takes it away; so does a click in the gutter left of a line's number,
+where the dot goes (on a test's mark or a fold's, the mark's own click).
+The breakpoints and the expressions watched are kept in the folder's
+session. **F5** starts debugging: the first time it asks which
+program, and the side panel's **Debug** tab (Cmd+Shift+D) keeps it, with
+its arguments and working directory. Where no run configuration or choice
+says, and the folder's build has made a program (the newest under
+`build*/`, `cmake-build-*/`, `builddir/` or `out/` that this machine runs,
+not a library and not a test by its name), that is what F5 debugs, and
+the tab shows it as `build/debug/ring · the build's`; the Profile tab's
+Record takes it too. Where the folder has a build (the
+[run configuration](build-and-test.md#run-configurations)'s `build`, else the Build tab's
+Build, or make's `make`), F5 runs it first, in the output terminal, and
+debugs only if it went well (one that fails says so, and nothing starts).
+
+![stopped at a breakpoint: the call stack, the variables and the line in front](media/debug.png)
+
+| | |
+|---|---|
+| Start, or continue | F5 |
+| Stop | Shift+F5 |
+| Restart | Cmd+Shift+F5 |
+| Pause | F6 |
+| Step over / into / out | F10 / F7 or F11 / Shift+F11 (F11 is macOS's Show Desktop unless that is turned off) |
+| Breakpoint on this line, or not | F9 |
+| A breakpoint's condition, hit count and log message | Shift+F9 |
+| A breakpoint disabled, or enabled again | Space on it in the Debug tab, Alt+click on its dot |
+| Run to the cursor | Ctrl+F10 |
+| Evaluate an expression where it stopped (Tab completes what is typed) | Cmd+Shift+Y |
+| The Debug tab | Cmd+Shift+D |
+| The debug console (and from there, back to the file) | Cmd+Option+Y |
+| In the Debug tab, on a variable: set its value / watch its writes / its memory / as a table | F2 / W / M / T |
+
+The Debug tab's top says what F5 debugs and with what: under
+**Configuration**, the run configuration it is from and the file it is
+written in (*inventory (run.json)*, *app (launch.json)*, a CMake target's
+*inventory (CMake)*), then the debugger (*· gdb*, *· lldb-dap*, *·
+debugpy*, a board's *· gdb with probe-rs*); a program chosen in the box
+has the debugger beside **Program**. A run configuration written in
+`.blit/run.json` (or `.vscode/launch.json`) while the Run button runs a
+build task or one of CMake's targets becomes what Run and F5 run, and blit
+says so; one chosen with Space is kept.
+
+Where it stops, the line has an arrow in the gutter and says why, and its
+file comes to the front. The Debug tab shows the threads (when there is
+more than one: Enter on one shows its call stack, and the steps step it),
+the call stack (Enter on a frame shows its source and its variables), the
+variables (Right or Enter opens one a level, Left shuts it; gdb gives a
+scope's members all or none, so where one cannot be read, a register
+QEMU's RISC-V does not give, the rest are read in pages and that one is
+shown as *cannot be read*, with the debugger's reason), the
+expressions watched, the breakpoints (Enter goes to one, Space disables
+it, Delete takes it away), and what the program printed.
+
+- **Restart** (Cmd+Shift+F5, or the Debug tab's Restart) starts the
+  program again as the session began, built again first as F5 builds (a
+  build that fails leaves the session as it was): in the same session,
+  its breakpoints and watches kept, where the debugger can restart one
+  (lldb-dap), else the session is ended and begun again.
+- **A program that reads what is typed to it** (C's `stdin`, `scanf`,
+  `getchar`, C++'s `std::cin`, Python's `input()`) is given a terminal tab
+  in the terminals' split: its input and output are the tab's, and what
+  is typed there is the program's (the keyboard stays where it was: click
+  the tab to type). Other programs' output is in the Debug tab, as it was.
+  A run configuration's `debug.console` says which (`"terminal"`,
+  `"debug"`). With lldb-dap or gdb on this machine the program is started
+  on the tab's terminal itself (lldb's `target.input-path` and the like,
+  gdb's `inferior-tty`); debugpy, and a debugger on another machine, are
+  asked to run it in one and ask blit for the tab (`runInTerminal`). Once
+  the session is over the tab says it is done.
+- **A condition and a hit count.** Shift+F9 asks for a breakpoint's
+  condition (`x == 2`: it stops only where that holds), then its hit count
+  (`3`: it stops the third time it gets there), each as it is now; nothing
+  typed in either is a plain breakpoint. On the cursor's line (which gets
+  a breakpoint if it has none), or, with the Debug tab's keyboard on one,
+  on that breakpoint. One that waits for something is a diamond in the
+  gutter, and the tab says what it waits for (`count.c:8 if x == 2, hit 3`).
+  A condition the debugger cannot evaluate (lldb and gdb then stop there as
+  if there were none) is said as the stop's reason, *Stopped (the condition
+  strlen(name) >= 16 could not be evaluated: 'strlen' has unknown return
+  type; ...)*, and on the breakpoint's row, until Shift+F9 changes it.
+- **What the debugger says of them.** A breakpoint it has not verified
+  (in a library not loaded yet, or on a line it has no code for) is
+  hollow in the gutter and in the Debug tab, which says *not verified*
+  and why, where the debugger says; it fills in when the debugger says it
+  is (a library loaded as the program runs). One the debugger puts on
+  another line (a blank line's goes on the next that has code) is on
+  that line from then on, kept there, and the tab says *moved from line
+  N*; one moved onto a line that has one is one with it.
+- **Disabled.** Space on a breakpoint in the Debug tab, Alt and a click on
+  its dot, or *Enable or disable the breakpoint* (the cursor's line's)
+  disables it: it stays, quiet in the gutter and *disabled* in the tab,
+  and is not given to the debugger, until it is enabled the same way.
+- **Watch.** *Add expression…* in the Debug tab keeps an expression there,
+  evaluated each time the program stops, in the frame shown (and again
+  when another frame is chosen); one that cannot be says why. Enter on one
+  changes it (nothing typed takes it away), Delete takes it away.
+- **Logpoints.** Shift+F9's third question is a message: a breakpoint
+  with one does not stop, it says the message (each `{expression}` in it
+  filled in with its value) in what the program printed. A diamond in a
+  diamond in the gutter.
+- **A function's breakpoint.** *Break at a function…* stops where the
+  function named starts, wherever it is; the Debug tab lists them under
+  *Function breakpoints* (Enter changes the name, Delete takes one away).
+- **Setting a value.** F2 on a variable in the Debug tab asks for its new
+  value; the program goes on with it, and the watches are evaluated again.
+- **Watching a variable's writes.** W on a variable stops the program where
+  it is next written, wherever that is (W again, or Delete under *Writes
+  watched*, no longer). The machine has only a few of these (four on most).
+- **A Python value as a table.** T on a variable of a Python program
+  stopped under debugpy (one of the frame's, not a member of one) opens it
+  in the table view, as a notebook's value at the cursor opens: a pandas or
+  polars DataFrame, a Series, a NumPy array or a tensor of one or two
+  dimensions, a dict of columns, a list of rows or of values. The program
+  writes it, in the frame it stopped in, to a CSV in the temporary folder.
+  "Show the value at the cursor" does the same for the expression chosen
+  (else the name under the cursor) while the program is stopped, and "Plot
+  the array at the cursor" plots it.
+- **Run to the cursor** (Ctrl+F10) goes on to the cursor's line and stops
+  there, the breakpoints as they were. *Jump to the cursor's line* moves
+  the program there without running what is between, where the debugger
+  can (gdb can; Apple's `lldb-dap` cannot, and says so).
+- **Attaching and core files.** *Attach the debugger to a process…* lists
+  your processes, narrowed by name as you type; it stops at the
+  breakpoints as one started with F5 would, and Shift+F5 lets the process
+  go on. *Debug a core file…* asks for the program, then the core: it shows
+  where it stopped, the stack and the variables, as a stop would.
+- **Sharing what the debugger shows.** *Save the debug state as a bundle
+  to share…* (`\ d X`) asks where (`blit-debug-WHEN.tar.gz` in the project,
+  or in home for one on another machine, to start with) and writes one file to attach to a bug report or send to a
+  colleague: the Debug tab as text (threads, the stack, the variables as
+  they are open), the breakpoints and watches, the project's
+  `.blit/run.json`, `CMakePresets.json` and `.vscode/launch.json`, the
+  build folder and its last output, the run's output and the debug
+  console, and blit's messages, with a README that says what each is
+  and blit's version. Nothing is sent anywhere: look at it before you
+  share it, since a program's output can hold anything.
+- **Python, attached to.** *Attach to debugpy listening…* asks for
+  `host:port` (nothing: `localhost:5678`) and connects to a program
+  started with `python -m debugpy --listen 5678` (here, or on the
+  folder's machine), stopping at its breakpoints; its paths are taken to
+  be the folder's, unless the run configuration's `debug` maps them
+  (`"pathMappings": [{"localRoot": ".", "remoteRoot": "/app"}]`), or
+  `paths.map` does (below).
+  *Attach debugpy to a Python process…* lists your Python processes there
+  and puts debugpy into the one chosen (debugpy does that through gdb or
+  lldb, which must be installed and allowed to attach: on Linux,
+  `kernel.yama.ptrace_scope` 0). A child process the program starts
+  (`subprocess`, `multiprocessing`) is a session of its own in the Debug
+  tab, beside its parent's, stopping at the same breakpoints. *Attach the
+  native debugger to the Python program* attaches lldb-dap or gdb to the
+  process the Python session in front runs, as another session beside it,
+  for the C and C++ code under the Python.
+- **Sources built elsewhere.** A program built in another folder (a
+  container's `/build/src`, a build machine's) names its sources there.
+  The folders in `paths.map` (see [Terminal](editing.md#terminal)), and those learnt
+  from the project's files, are told to the debugger as it starts (gdb's
+  `set substitute-path`, lldb's `target.source-map`, debugpy's
+  `pathMappings`), so its breakpoints are found and its frames open here.
+  A frame whose source is still not here asks, once a session, "Where is
+  count.c here?", with the box that opens a file: the folders the two
+  paths differ in are mapped from then on, kept in the folder's session,
+  told to the debugger, and the frame opens.
+- **What a Python process is doing.** *Show what this process is doing…*
+  lists your Python processes on the folder's machine and shows py-spy's
+  dump of the one chosen (`py-spy dump --json --locals`) as a stop is
+  shown: its threads, each one's stack, each frame's locals. Nothing is
+  attached and the process goes on; ask again for another look. py-spy
+  must be installed (`pip install py-spy`, or `uv tool install py-spy`;
+  `~/.local/bin` is looked in), and one that may not read the process
+  says why.
+- **Python and native together.** *Debug Python and native together*
+  (`\` d N) starts the Python program under debugpy as F5 would, and once
+  debugpy says which process it is, attaches lldb-dap or gdb to it too, a
+  second session beside the first (its stop as it attaches is gone on
+  from). While the Python side is stopped, the native side is paused a
+  moment to read the stack of the same thread (debugpy tells which, as
+  the system numbers it), and the Debug tab's *Call stack (Python and
+  native)* is the two as one, inner first: the Python frames where the
+  interpreter frames that run them are, the C and C++ of an extension
+  between the Python frames it calls and is called by, marked `py` and
+  `C`, and the interpreter's own frames folded into a quiet row
+  ("3 interpreter frames"; debugpy's own, as it waits, are left out).
+  Enter on a frame of the session's own chooses it, its variables shown;
+  on the other side's, its source opens. Stopped at a breakpoint in the C
+  code, the native session comes to the front, and its stack is merged
+  with the Python frames py-spy reads of the process (`py-spy dump
+  --nonblocking`, as debugpy cannot answer while the process is held; it
+  must be installed, and the Debug tab's stack is the native one alone
+  where it is not). Before Python 3.11 each Python frame has an
+  interpreter frame of its own; from 3.11 one runs the Python calls
+  Python makes itself, which are told apart by the caller's line calling
+  the callee by name. *Attach the native debugger to the Python program*,
+  with a Python session under way, makes the same pair.
+- **Values that changed.** At a stop, a variable (or a member opened)
+  whose value is not what it was at the stop before, in the same frame,
+  is in the accent colour in the Variables, as is a watched expression
+  whose value changed, and so is the value in the notes after the lines
+  of the code. The first stop in a frame has nothing to differ from.
+- **Signals.** *Show the signals the debugger stops at* (`\` d s) opens a
+  tab of gdb's `info signals` (lldb's `process handle`): each signal,
+  whether the debugger stops at it, says it, and passes it to the
+  program. On a signal's line **s**, **p** and **a** toggle stop, print
+  and pass (gdb's `handle SIGUSR1 nostop`; stopping at one says it, too),
+  **r** reads the table again. What was changed is given to each session
+  as it starts.
+- **Holding the other threads.** *Hold the other threads while stepping
+  (on or off)* (`\` d z) makes a step or a continue run the thread shown
+  alone (DAP's `singleThread`; gdb's `set scheduler-locking on` too), so
+  another thread's breakpoint does not take the stop away from the one
+  being followed. While it is on, the Debug tab's Threads say so; Enter
+  there turns it off.
+- **A program that hangs.** Pause it (F6), then *Show the threads by
+  stack and their locks* (`\` d T): a page of its threads grouped as
+  Visual Studio's Parallel Stacks groups them (the threads that share the
+  outer part of their stacks in one box, split where they go different
+  ways; the system's frames between the program's own folded away). Each
+  thread waiting in a mutex's lock is listed with the mutex and the thread
+  that holds it (glibc's mutexes name their owner; libstdc++'s
+  `std::mutex` is read in the program's own debug information, a bare
+  `pthread_mutex_lock` needs glibc's), and where in the program it locks.
+  Threads that wait for mutexes each other holds are said first, as the
+  deadlock they are. On macOS the waits are found but not their holders
+  (its mutexes do not say).
+- **Sanitizer reports.** A program built with AddressSanitizer,
+  UndefinedBehaviorSanitizer or ThreadSanitizer (its runtime is looked
+  for in it) stops where the sanitizer reports, at a breakpoint blit puts
+  on the runtime's report hooks (`__asan_on_error`, `__ubsan_on_report`,
+  `__tsan_on_report`, `__sanitizer::Die`); the stop is called *sanitizer
+  report*, and the frame shown is the project's own one it is about, past
+  the runtime's. The report itself is printed as the program goes on
+  (UBSan's before the stop). The Debug tab's Exceptions have *Sanitizer
+  reports*, on or off (Enter); *Stop at sanitizer reports (on or off)*
+  (`\` d S) does the same, for a program whose runtime was not found too.
+- **Debug info from debuginfod.** Where `DEBUGINFOD_URLS` names servers
+  (as Fedora, Ubuntu, Debian and Arch set it), gdb is told to fetch the
+  debug info and source that a system library was shipped without, so a
+  stop in libc has names and lines; a fetch is said at the window's
+  foot as it happens. `blit.opt.debug.debuginfod = false` turns it off;
+  without servers, gdb is told it is off (it would otherwise ask, and
+  nothing can answer it). lldb uses debuginfod by its own settings.
+- **Valgrind.** *Run the program under Valgrind's memcheck* (`\` d V)
+  runs the program the Debug tab would start (else the build's), after
+  building it, under `valgrind --leak-check=full --track-origins=yes`, as
+  a task in the Build tab. Each error it reports (an invalid read, a use
+  of an uninitialised value, a leak) is put in the Problems tab at its
+  stack's first frame in a file of the project's, with the rest of the
+  stack under it. Valgrind runs on Linux; where it is not installed, the
+  task says so.
+- **The disassembly.** *Show the disassembly* opens a tab of the
+  instructions around where it stopped, under headings of the source lines
+  they are of (the function, the file and line, and its text), the
+  instruction it stopped at marked as the line is. There F10 and F11 step
+  an instruction at a time, and F9 puts a breakpoint at an instruction (the
+  Debug tab lists them under *Instruction breakpoints*). It follows the
+  frame chosen. *Show the disassembly at…* shows it at an address, a
+  function or what an expression points to instead, until the next stop.
+- **Memory.** *Show memory at…* opens a page of memory (4 KB) where an
+  expression points (`&total`, `p`, `0x16fdfe0c8`), the cursor on that
+  byte; a length after a comma shows that much instead (`buf, 64`,
+  `0x20000000, 0x400`). M on a variable in the Debug tab opens where the
+  variable is. Each line is sixteen bytes, as numbers and as characters,
+  `??` where it cannot be read. It is read again at each stop, what changed
+  since in the accent. *Show memory as bytes or words…* shows it as bytes
+  or as words of 2, 4 or 8 bytes (little-endian, the most significant digit
+  first). *Write to memory at the cursor…* writes bytes typed as hex (`2a
+  00`) where the cursor is, or with words shown, the word under it typed as
+  a number; *Next page of memory* and *Previous page of memory* turn the
+  pages, as long as what is shown; *Save the memory shown…* writes its
+  bytes to a file (those that could not be read as 0, and said).
+- **Registers.** A frame's Registers scope shows whole numbers in hex, and
+  a core's status registers in words after their values: on a Cortex-M
+  `xpsr` as its flags (upper case set, lower case clear: `nZCvq`), T and
+  the exception it is in (`Thread mode`, `HardFault (3)`, `IRQ 21`),
+  `control` (`privileged, MSP`), `primask`, `basepri` and `faultmask`; on
+  RISC-V `mstatus` (`MIE mpie MPP=M`) and `mcause` (`illegal
+  instruction`). A scope the debugger calls expensive is listed shut, and
+  read only when it is opened.
+- **The values in the code.** While it is stopped, each line of the
+  function it stopped in, from its start to where it stopped, has after it
+  the values of the variables it names (those of the frame shown; not in a
+  comment or a string, not a member's), quietly. `debug.inline_values =
+  false` leaves them out.
+- **Several sessions at once.** "Start another debugging session" (or
+  attaching to a process, or opening a core file, while a session is
+  under way) keeps the session under way aside and starts another. The
+  Debug tab lists them under *Sessions*: Enter shows one as it was left,
+  Delete stops one. The breakpoints are every session's; one that stops
+  while another is shown comes to the front, and one that ends gives its
+  place to another. Each has its own threads, stack, variables, output,
+  writes watched and breakpoints at instructions.
+  *Debug each MPI rank* attaches a session to each rank of a running MPI
+  job, named for its rank (`rank 0`, `rank 1`…): the processes whose
+  environment names their rank (Open MPI's `OMPI_COMM_WORLD_RANK`, PMIx's,
+  MPICH's `PMI_RANK`, Slurm's `SLURM_PROCID`), launchers and shells left
+  out, of the Run button's program (else the one most of them run), on
+  the project's machine; a HIP program's with rocgdb. On Linux.
+- **Completing what is evaluated.** Tab in the Evaluate box completes
+  what is typed as the debugger would: one answer goes in, several that
+  share more than is typed that much, else a list of them to choose from.
+  (lldb-dap and debugpy complete; gdb does not.)
+- **The debug console.** *Show the debug console* (Cmd+Option+Y) opens a
+  tab in the terminals' split (Ctrl+` hides it and brings it back with
+  them): what the program and the debugger print (the program's errors in
+  red, the debugger's own word quieter: what it says of itself before the
+  program runs, as lldb-dap's greeting, is the console's alone, not in the
+  Debug tab's output), and at the bottom a line for the debugger's own
+  command line. Enter sends it, in the frame shown (lldb-dap takes an
+  expression or one of lldb's commands, gdb its commands alone, so an
+  expression goes with `print`, debugpy Python), and the answer comes
+  under it; a value with members is opened a level, and Enter on a member,
+  from the lines above, opens it further or shuts it. Up and Down go
+  through the lines typed before (kept in the folder's session), Tab
+  completes as the debugger would (lldb's commands too), Cmd+F finds in
+  the lines. A line that starts `monitor` goes to the gdb server as it is
+  (OpenOCD's or a probe's own commands: `monitor reset halt`): gdb passes
+  it on, and to lldb-dap it goes as lldb's
+  `process plugin packet monitor`. The function keys stay the debugger's:
+  F10 there steps, the source showing in the split above (and so they do
+  in a terminal tab while a session is under way: F5 to F7, F10, F11,
+  with Shift or Cmd, are the debugger's, not the terminal's). With Vim's keys,
+  Esc leaves the line for the lines above (Vim's keys move over them), and
+  i or a comes back to it.
+- **Exceptions.** The Debug tab lists the exceptions the debugger can stop
+  at under *Exceptions* (lldb-dap: C++'s, Objective-C's and Swift's throws
+  and catches; gdb: Ada's assertions and exceptions, C++'s thrown,
+  re-thrown and caught; debugpy: those raised, those uncaught, and those
+  that reach a library's code): Enter turns one on or off, and Shift+F9
+  gives it a condition where the debugger takes one (lldb-dap, gdb). Each
+  is as the debugger has it (debugpy: uncaught on, raised off) until it is
+  changed; those changed are kept in the folder's session. Stopped at an
+  exception, the Debug tab says what it is (at one of these, its name, at
+  gdb's too, which calls its stop a breakpoint) and what the debugger says
+  of it (its message, its stack trace, the exceptions it was raised while
+  handling), and the line it stopped on says so after it.
+- **The standard library's containers** read as they should: a vector's
+  or a map's size, its elements under it, a string as text (lldb's
+  formatters for libc++ and libstdc++, gdb's printers as the system
+  installs them). With lldb, a value whose type has no summary of its own
+  gets one made from its members (a map's entries read `{first:"a",
+  second:1}`); with gdb, a map's entries read `["a"] = 1`.
+- **Breakpoints move with their lines** as the file is edited, as marks
+  do: a line put above one takes it down, lines taken away above it take it
+  up, and one whose own line is taken away stays where that line was. A
+  session under way keeps the lines it was given (the program running is
+  the one built from the file as it was); the next start, or F9 in the file,
+  gives it the new ones.
+
+The debugger is the one the machine has: Xcode's `lldb-dap` on a Mac
+(full Xcode), `lldb-dap` on Linux where there is one, else gdb 14 or
+later (`gdb -i dap`: it speaks the Debug Adapter Protocol itself; a
+run configuration's `debug.adapter` asks for one or the other, below),
+and debugpy for a `.py` program, run
+with the [project's Python](python.md#the-projects-python) (the program's
+folder's: its project's or subproject's), which runs the program too.
+Where none is installed on the program's machine, starting says which
+(`No debugger: neither lldb-dap nor gdb is installed on this Mac`, or
+`arm-none-eabi-gdb is not installed on lab` for a `debug.adapter` of
+another, or the Python or uv a `.py` program's adapter needs).
+Where that Python has no debugpy of its own, blit fetches its own copy
+the first time one is needed (debugpy's wheel from PyPI, at the version
+blit names, checked against its SHA-256, its Python files only) into
+blit's data folder (`~/.local/share/blit/debugpy/VERSION`), and runs
+debugpy from there; for a program on another machine, the wheel is
+copied there and unpacked in blit's cache there
+(`~/.cache/blit/debugpy/VERSION`). Where the copy cannot be had (no
+network), starting says why. "Debug the test at the cursor", the Tests
+tab's **d** and Option-click on a test's mark debug a pytest test this
+way too: debugpy runs pytest on it in the project's folder
+(`python -m pytest path::Class::test -x -q`; a parametrised test at the
+cursor, all its cases, as running it there does), and it stops at
+breakpoints in the test and in the code it calls. A program with HIP's code for the GPU in it is debugged with
+ROCm's `rocgdb`, where there is one (on the PATH, in `$ROCM_PATH/bin`,
+`/opt/rocm/bin` or the newest `/opt/rocm-*/bin`): a breakpoint in a kernel stops a GPU wave there, with the
+kernel's frame and variables. The GPU's waves, named by their work-group
+and number ("GPU wave (0,0,0)/0"), are one row under the program's own
+threads, *GPU waves* and how many (there may be thousands): Right or Enter
+lists them below the variables (Left shuts the list), and the wave that
+stopped, and the one whose stack is shown, are under that row all the
+same. While it is stopped in a wave, the status bar says which, and its
+lane: `wave (3,0,0)/1 lane 5`. *Show memory at…* reads a GPU address
+space too, written as rocgdb writes one (`local#0x10` for the work-group's
+LDS, `private_lane#0x0` for the lane's scratch, `private_wave#`), at the
+current wave and lane; a pointer rocgdb prints in one opens there.
+"Show the GPU's waves" lists them in a tab of their own, grouped by
+dispatch, kernel and place (file and line) with how many are at each, the
+one that stopped first, and under the heading the current wave's lanes as
+a row of cells, lit where its exec mask has the lane; Enter on a wave
+makes it the current thread, Enter on a lane's cell the current lane (its
+variables then that work-item's), and `/` keeps only the waves whose
+work-group has what is typed. "Show the GPU's vector registers" shows the
+current wave's `v` registers as rows and its lanes as columns (`f` as
+floats, `x` hex again), the lanes exec leaves out muted. "Show the GPU's
+dispatches" lists rocgdb's dispatches, agents and queues.
+
+**A value in each lane.** "Show a value in each GPU lane…" asks for
+expressions (`i; a[i]; acc`, `;` between them) and prints each for every
+active lane of the current wave, in a *GPU lanes* tab: a lane a line,
+with its work-item (`[5,0,0]`, from rocgdb's `info lanes`) and its
+values, a value that differs from what most lanes have in the accent, so
+that the lane that went its own way stands out, and the lanes the exec
+mask leaves out muted, with no value. Each lane is chosen in turn
+(rocgdb's `lane N`) and the expressions printed there, then the lane it
+was on chosen again; at each stop while the tab is open it is asked
+again. Enter on a lane makes it the current lane. A program on another machine (`ssh://host/...`) is
+debugged there, with that machine's debugger, its source opened from
+there; F5 waits for nothing there: the Debug tab says *Starting on host…*,
+and F5 again (or Shift+F5) calls it off. Stopping never waits for the
+debugger to end. Build what is debugged with `-g` (and `-O0` to step
+through it as written).
+
+**The project's own debugger commands.** A `.lldbinit` in the project's
+folder is read by lldb-dap as it starts (its `initCommands`), and a
+`.gdbinit` there by gdb before the program runs: breakpoints, settings and
+pretty printers of the project's own.
+
+**Watches opened.** A watch with members (a struct, a class, an array)
+opens as a variable does: Right or Enter shows its members under it, Left
+shuts it, and it stays open at the next stop.
+
+**A value in its own view.** Stopped, "Show the value at the cursor in its
+own view" (`\ d T`) reads the name at the cursor (or what is selected)
+whole: its members, and what each pointer points at, each place once (a
+pointer back to one already read is left closed), 400 values at most. A
+script gives a type a view of its own with `blit.debug.view(type, fn)`:
+`fn(value)` gets the value as a table (`name`, `type`, `value`, `address`,
+`points` for a pointer, `members` in order and `fields` by name, each the
+same again) and gives back what to show: text, or a table with a `kind`.
+
+| `kind` | what else it has | shown as |
+| --- | --- | --- |
+| `"table"` | `columns`, and `rows`: lists of cells, or tables of them by column | a table |
+| `"plot"` | `values` (a list of numbers, with `title`), or `columns` and `rows` | a table, its columns plotted against the first |
+| `"tree"` | `label` and `children` (each the same, or a string), or a list of them | a tree |
+| `"text"` | `text` | text as it is |
+
+A type's name is given without `const`, `struct` or `*`, and takes any
+template's arguments and namespace: `"Ring"` is `dsp::Ring<int, 8>` too.
+With no view for its type, the value is shown as a tree. A ring buffer
+shown from its head:
+
+```lua
+blit.debug.view("ring", function(v)
+  local rows, data = {}, v.fields.data.members
+  local head, count = tonumber(v.fields.head.value), tonumber(v.fields.count.value)
+  for i = 0, count - 1 do
+    rows[#rows + 1] = {i, data[(head + i) % #data + 1].value}
+  end
+  return {kind = "table", columns = {"#", "value"}, rows = rows}
+end)
+```
+
+**Linked structures as a graph.** "Show the value at the cursor as a graph
+of its links" (`\ d G`) reads it the same way and draws a diagram: each
+place a box (its type, address and the members that are not pointers),
+and each pointer an arrow to the place it points at, named by the
+member. A list's next and prev, a tree's children and parent, a graph's
+edges: each node once, however many point at it (60 at most).
+
+**Memory as values.** "Show the memory as…" shows the memory tab as values
+of a type (`i8` to `u64`, `f32`, `f64`, little-endian), from the address
+asked for, or as bytes again. "Show memory as a table…" and "Show memory
+as a picture…" read what an expression points at, whole, as a shape:
+`f32 8x8` (columns by rows) opens as a table, `u8 640x480x3` (width by
+height by channels) as a NumPy array in the picture inspector. Both are
+files in blit's cache (`memory/`).
+
+**rr** (Linux). "Record the program with rr" records a run of the program
+F5 debugs in a terminal tab (its input and output are the terminal's),
+into blit's cache; "Replay an rr recording…" replays one in gdb, the same
+run every time, as often as you like. Breakpoints, stepping and continuing
+work as they do in a live program, and so does going backwards: **Step
+back**, **Step back into**, **Step back out of the function** and
+**Continue backwards** (gdb's `reverse-next`, `reverse-step`,
+`reverse-finish` and `reverse-continue`). rr needs gdb 14 or later, and
+`perf_event_paranoid` at 1 or less to record.
+
+**Recording without rr.** Stopped in a gdb session (`debug.adapter` set to
+`gdb`, on Linux), "Record the run from here, to step back" turns on gdb's
+own recording (`record full`): from then on, Step back and Continue
+backwards go back as far as where it started. It is much slower than rr
+(every instruction is recorded), so it suits a function or a short loop,
+not a whole program; the same command again stops it.
+
+**Where did this value come from?** In a replay or a recording,
+"Where did this value come from?" (`\ d R w`) on a name at the cursor, or
+`O` on a variable or watch in the Debug tab, goes back to the last line
+that wrote it: gdb watches where the value is in memory (`watch -l`) and
+continues backwards, with the other breakpoints let be on the way. The
+Debug tab's *Where it came from* keeps the trail: each value with the
+line that wrote it, and under the last one the names that line read
+(`total += last` read `total` and `last`). Enter on one of those asks
+where *it* came from, one more step back; Enter on a step of the trail
+opens its line, and Delete forgets the trail. A value never written
+since the recording began says so (its first value was what it started
+with). It also finds "who wrote this garbage?": the store that last
+touched a corrupted field.
+
+**A logpoint over the whole recording.** A logpoint (Shift+F9 gives a
+breakpoint a message, with values in `{braces}`) in a replay or recording
+can be run over all of it: "Run the logpoint over the whole recording"
+(`\ d R l`) goes back to the start and forward to the end with the
+logpoint's expressions read at every hit, through gdb's Python, nothing
+stopping on the way. The hits are listed in the Debug tab (*Logpoint
+hits*: one row a hit, its values), Enter on one goes to that moment (back
+to the start, then forward to that hit), and "Open the logpoint's hits as
+a table" opens them as a `.csv` in the table view, where a column can be
+plotted. A breakpoint without a message counts its hits.
+
+**Until it fails, recorded.** "Record the program until it fails (rr chaos
+mode)" records the program F5 debugs under rr's chaos mode (threads
+scheduled at random, so a failure that comes once in a hundred runs comes
+within a few), again and again, `test.max_runs` times at most, until a
+run fails; only that run's recording is kept, and "Replay an rr recording"
+replays it (newest first). "Record the test until it fails (rr chaos
+mode)" does the same for a C or C++ test (a test program's, or CTest's:
+the test's own process is what is replayed), as "Run the test until it
+fails" does. Linux, where rr can record.
+
+**Stop at the first NaN.** "Stop at the first NaN (on or off)" (`\ d F`)
+makes the next sessions stop at the first floating-point operation that
+makes a NaN, divides by zero or overflows, at its line: on x86-64 those
+exceptions are unmasked as `main` starts (in MXCSR, which the program's
+later threads inherit), and the program stops on the signal (SIGFPE), with
+gdb and lldb-dap alike. A Python program's NumPy raises
+`FloatingPointError` there instead (blit puts a `sitecustomize` of its own
+first on the path for the session), which stops as an uncaught exception
+does. Apple's and most Arm processors have no trap for it, so a native
+program there runs on (Python's NumPy still raises). MATLAB has its own,
+"MATLAB: stop on NaN or Inf".
+
+**Crashes.** "Open a crash…" lists macOS's crash reports
+(`~/Library/Logs/DiagnosticReports/*.ips`) and opens the one chosen in the
+Problems tab: the crash at the program's own frame, why it crashed (the
+exception and signal), and the crashed thread's frames under it. On Linux
+it lists systemd's cores (`coredumpctl`), and debugs the one chosen as a
+core file.
+
+A run configuration with a [board](embedded.md#the-board-probe-and-port) is
+debugged on the board, through its preset: F5 builds it, flashes it,
+resets it and runs to `main`, and *Attach to the running board* looks at
+it as it is ([Debugging the board](embedded.md#debugging-the-board)).
+
+## Profiling
+
+The side panel's **Profile** tab records a program with the system's
+profiler and shows where its time went, where its memory came from, or
+where its threads waited:
+
+![a profile of the demo program: its flame graph and the functions by time](media/profile.png)
+
+- **perf** on Linux, **xctrace** (Instruments' Time Profiler) on macOS.
+  Nothing else is needed; on a Mac, xctrace comes with Xcode.
+- A **Python program** (a `.py` file, or a run configuration's
+  `"module"`) is recorded by Python's own profilers instead, run with the
+  [project's Python](python.md#the-projects-python): its time on the CPU by
+  **Tachyon** (`python -m profiling.sampling run`, in Python 3.15 and
+  later) where that Python has it, else by **py-spy** (`py-spy record
+  --subprocesses`, so a `uv run` is followed into its Python; looked for
+  on the PATH and in `~/.local/bin`; on Linux, x86-64 and ARM64, with
+  `--native` too, so a C extension's frames are in the flame graph between
+  the Python ones that call it and that it calls; `BLIT_PY_SPY_NATIVE=0`
+  leaves them out); its memory by **memray** (`python -m
+  memray run`, then `memray transform speedscope`: the allocations that
+  make up its high-water mark), installed in that Python or on the PATH.
+  Where neither can, its time is recorded by the standard library's
+  **cProfile** (`python -m cProfile`), which every Python has: it times
+  every call, so calls cost more than they do, and the profile's heading
+  says so. Tachyon and py-spy are passed over on a Mac unless blit runs
+  as root (they must read the program's memory), so there cProfile is
+  what records; `BLIT_PY_PROFILER=py-spy`, `tachyon` or `cprofile` in
+  blit's environment chooses one. The Profile tab says which will record
+  (and has no Call stack row: the stacks are Python's). Where memray is
+  not installed, Record says what to install. **Measure** offers only
+  the program's time and its memory.
+- **Program**: chosen in the box that opens files. An `ssh://host/path`
+  program is recorded on that machine, with that machine's profiler (see
+  [Working on another machine](remote.md#working-on-another-machine)).
+- **Arguments** and **Working directory** (the program's folder unless
+  set), then **Record**. **Stop** ends the recording early and keeps what
+  was recorded. Where the folder has a build (its run configuration's
+  `build`, else the Build tab's Build), Record runs it first, and records
+  only if it went well.
+- **Call stack**: frame pointers (the default) or DWARF, for perf and
+  programs built without frame pointers.
+- **Inline performance labels**: on or off.
+- **Measure**: what the next recording is of, chosen in turn:
+  - **Time on the CPU**: samples of what runs (the Time Profiler; perf).
+  - **Memory first touched**: every page the program writes for the
+    first time, by where it was written, in bytes: its new memory, as the
+    system sees it (Instruments' Virtual Memory Trace, its "zero fill"
+    faults; perf's page faults, a page each, with transparent huge pages
+    off for the program run here). Neither needs Developer Mode on a Mac,
+    as Instruments' Allocations would; and what is counted is memory
+    used, not every allocation.
+  - **Time waiting**: where the threads were blocked, and for how long.
+    On a Mac, Instruments' System Call Trace: each system call by how
+    long it took (a sleep, a read, a lock's wait). On Linux, perf's
+    context switches, each by the time until its thread ran again (a
+    thread only preempted is left out); this needs
+    `kernel.perf_event_paranoid` at 1 or lower, and blit says so when it
+    is not.
+  - **Every allocation**: blit's own sampler put in front of the
+    program's allocator (`DYLD_INSERT_LIBRARIES` on a Mac, `LD_PRELOAD`
+    on Linux; a small library blit carries and writes out when it is
+    wanted). It samples allocations by bytes, one about every 64 KB, a
+    larger block always, each with its stack, and forgets a sampled block
+    that is freed again; when the program ends (or Stop ends it) blit
+    names the stacks with `atos` or `addr2line`, source lines and all
+    (where that is not installed, each profile's heading says so, and its
+    stacks have the names the sampler found alone), and opens two
+    profiles: **Allocations**, every allocation by where it was
+    made, in bytes, and **Held at the end**, those never freed: the leaks.
+    `BLIT_ALLOC_RATE` in the program's environment sets another rate. On
+    this machine only, and not for a program the system protects (one in
+    `/usr/bin`, or signed to refuse it).
+
+  - **GPU trace**, **GPU PC samples**, **GPU counters**: offered after
+    those four for a program with HIP's code in it (its file has a
+    `.hip_fatbin`), on its machine. Each runs one of ROCm's tools there:
+    - **GPU trace**: `rocprofv3 --runtime-trace --kernel-trace
+      --memory-copy-trace --marker-trace --output-format rocpd`. It opens
+      as **GPU time**, the same as a rocpd database opened with "Open a
+      profile…" (below).
+    - **GPU PC samples**: rocprofv3's PC sampling, stochastic where the GPU
+      can (an MI300, every 65,536 cycles: fewer lose samples there), else
+      by host traps (an MI200), with the kernels traced beside them. Each
+      sample counts once for the kernel it was in, at its source line (the
+      kernel's own line where the code was inlined into it), so the source gets `●` labels as a CPU profile's
+      does (with the code built with `-g`). Its tab is "GPU samples". A GPU
+      that cannot be sampled (a Radeon RX 7900, say) gets rocprofv3's own
+      words for why.
+    - **GPU counters**: rocprof-compute's `profile` step, which runs the
+      program once for each pass of counters and measures the roofline,
+      then its `analyze` step into a database. The database opens as the
+      [Compute tab](gpu.md#the-compute-tab). rocprof-compute's errors are shown
+      without their colours: "gfx1100 is currently NOT supported by the
+      profile mode", for one.
+
+    What they make is kept on the program's machine: in the `profiles/gpu`
+    of [the folder blit keeps for the project](install.md#where-blit-keeps-things) when the program runs on this one, else in the project's
+    `.blit/profiles/gpu` there (or beside the working directory): the rocpd database, the CSV files, or the
+    analysis database with the workload folder beside it, which
+    [comparing runs](gpu.md#the-compute-tab) uses. blit looks for the tools on
+    the PATH and then in `/opt/rocm/bin`, and says which is missing, and on
+    which machine, with an Install button where blit can install it there.
+    rocprof-compute runs with blit's venv of its Python packages where
+    blit made one, and with `ROCM_VER` set from ROCm's own version file
+    where ROCm 10's layout keeps it (`/opt/rocm/core-10.1/.info`) and
+    `/opt/rocm/.info` is missing. `blit.gpu.engines` in init.lua gives a
+    machine's own commands, by the machine's name (`here` for this one):
+
+    ```lua
+    blit.gpu.engines.mi300 = {
+      rocprof_compute = { "env", "ROCM_VER=10.1.0", "rocprof-compute" },
+      analyze = { "/root/rcvenv/bin/python3", "/opt/rocm/bin/rocprof-compute" },
+    }
+    ```
+
+    Each is the words a command starts with: `rocprofv3`, `rocprof_compute`,
+    and `analyze` (rocprof-compute's analyze step, which may want a Python
+    environment of its own; without one it is `rocprof_compute`'s).
+
+  The command search has "Record a memory profile…" and "Record a
+  profile… waiting" beside "Record a profile…". A memory or waiting
+  profile is a profile like the others: a flame graph and the functions
+  by their share, its tab named "Memory: …" or "Waiting: …", its summary
+  in megabytes or seconds waited.
+
+Each recording opens in a tab of its own:
+
+- A **flame graph**: each function above what called it, as wide as its
+  share of the time. Click a frame to zoom into it; Esc zooms back out.
+  The line at the bottom names the frame under the mouse with its total
+  and self time. A graph deeper than its rows starts scrolled past the
+  trunk every sample goes through (`_start`, the runtime, `main` when it
+  only calls one thing), so what it branches into and the hottest frames
+  are in view; the line above the graph says how many levels are out of
+  view, and the wheel over the graph scrolls it. A frame's name is short:
+  no namespaces, classes or arguments (an operator keeps its class,
+  `vector::operator[]`).
+- The **functions**, by self time, with total time and source line. Up
+  and Down choose one (its frames light up in the graph); Enter or a
+  double click opens its source. A name is whole, without libc++'s
+  `__1::` and `[abi:…]` or a container's default allocator; in a narrow
+  tab the source column goes before the name is cut short.
+- **Bottom-up**: `b` turns the graph over: the functions the time was
+  spent in at the bottom, each as wide as its own time, with what called
+  them above, out to the outermost caller. `b` again goes back.
+- **Callers and callees**: `c` shows, in place of the list, the chosen
+  function's callers and the functions it calls, each with the share it
+  had there; Enter on one (or a double click) makes it the function
+  chosen. `c` or Esc goes back to the list.
+- **The timeline**, under the heading: a lane for each of the heaviest
+  threads (six at most) across the time recorded, how much each ran in
+  each stretch as a bar, a dot where it did not. Drag across it to choose
+  a stretch: the graph and the list are then of that stretch alone (the
+  heading says which); a click or Esc gives all of it back.
+- **Comparing**: "Compare with a profile…" in a profile's tab chooses
+  another of those made or opened as the earlier, and opens the two
+  compared. The heading says what it came to in all ("0.72 s → 0.09 s
+  (−87%)"). They are compared by time: the later's flame graph has each
+  frame coloured by how much more or less time it took: red where it
+  grew, blue where it shrank, the stronger the more, grey where it stayed
+  about the same (a path the earlier had not counts as grown), so a
+  program made 8x faster is blue all over. In place of the list, each
+  function's own time before and after and the change, those that moved
+  most first, with any the later no longer has. `s` compares by share
+  instead (where the time went, whatever it came to: after a speedup,
+  what was left takes a bigger share), and back. Profiles that count
+  different things (time and bytes) are compared by share only.
+- **Threads.** The Profile tab lists the threads of the profile shown
+  (when it has more than one), the heaviest first, with each one's share:
+  Enter on one shows its own flame graph and its own functions in the
+  profile's tab (the heading says which, and its share); *All threads*
+  shows them all together again. Thread names are the program's own
+  (`pthread_setname_np`), or what the profiler calls them.
+- **Other tools' profiles.** "Open a profile…" reads a file, here or on
+  another machine, as whichever of these it is, and opens it as blit's own,
+  so every view above works on it, Compare included:
+  - a rocpd database (rocprofv3's, or rocprof-sys's): the GPU's time, each
+    kernel dispatch weighing how long it ran, with a lane for each GPU
+    queue, and each memory copy on a lane of copies. The heading names the
+    GPU. rocprof-sys's CPU samples are read too: each sample's stack, without
+    rocprof-sys's own frames and its signal handler, weighing its thread's
+    time between samples, on a lane for the thread (a trace with no GPU
+    work opens as CPU time). Another machine's is asked there by blit's
+    agent. Comparing two runs shows which kernel got slower.
+  - rocprofv3's PC samples (`…_pc_sampling_stochastic.csv` or
+    `…_host_trap.csv`), the kernels' names read from the
+    `…_kernel_trace.csv` beside them.
+  - speedscope's JSON: each profile in it a thread, sampled or evented.
+  - collapsed stacks (`outer;inner;leaf 12`, a line each), as perf's
+    stackcollapse, py-spy and `heaptrack_print -F` write them; a frame
+    written `name (file.py:12)` keeps its file and line.
+  - perf script's text, and blit's own kept profiles.
+  - Python's own: cProfile's pstats file (`.prof`, `.pstats`), as a call
+    tree shared out among each function's callers by what each call of it
+    took; line_profiler's `.lprof`, each line's time and how often it ran
+    beside its label (`● 48% · 5000 hits`); and Scalene's JSON, its stacks
+    with their Python and native time (an older Scalene's, its lines),
+    its memory's peak in the note. The first two are read by a small
+    helper run with the Python where the file is (its folder's venv, else
+    `python3`): line_profiler need not be installed to read its file.
+  - a recording as the profiler left it: `perf.data` (read with `perf
+    script`) or an Instruments `.trace` folder (chosen whole; its Time
+    Profiler, Virtual Memory or System Call table exported with `xctrace
+    export`, and the frames xctrace left unnamed named with `atos`).
+  - Valgrind's: massif's `massif.out.*` (where the heap's peak came from,
+    with the heap over time as a memory lane under the timeline) and
+    callgrind's `callgrind.out.*` (its call graph as stacks, weighed in
+    instructions).
+  - heaptrack's `heaptrack.*.gz` or `.zst`, through `heaptrack_print`: the
+    peak heap by where it was allocated.
+  - Tracy's: a `.tracy` capture (exported with `tracy-csvexport`) or that
+    CSV, each zone on its thread's lane.
+
+**Attaching.** "Attach the profiler to a running program…" lists your
+processes and records the one chosen (`perf record -p`, `xctrace record
+--attach`) until **Stop**; the profile opens as a recording does.
+
+**Causal profiling.** "Profile with Coz: which lines would speed the
+program up (causal profiling)…" (`\pC`, Linux) asks for the program and
+its arguments (the Debug tab's, else the one the build made) and runs it
+under [Coz](https://github.com/plasma-umass/coz) as a task, in the
+program's folder. A sampling profile says where the time goes; a causal
+profile says what making a line faster would do to the whole program, which
+differs wherever threads wait for each other. Coz measures it by slowing
+everything else down while a line runs, a different line and amount each
+half second. The program says what progress is with Coz's `COZ_PROGRESS`
+(from `coz.h`, a request done, a frame drawn) and is built with `-g`;
+the longer it runs, the surer the result. As it ends, a report opens (the
+project's state folder, `profile/causal-profile.md`), read as Coz's own
+viewer reads it: the line to optimize first, every line by impact (the
+largest normalized area under its speedup curve, as the viewer sorts them),
+the best speedup measured and its samples, each linked to its place, then
+each line's curve as a sparkline with its points ("50% → +33%": that line
+made 50% faster, the progress point 33% faster). A line made faster that
+slows the program (contention) shows its lowest point too. Few
+measurements are shown, as the viewer's slider lowers to them, and said
+so. "Open a Coz profile…" (`\pQ`) shows one made before
+(`profile.coz` or `profile.jsonl`, either of Coz's formats, or several
+runs' appended); "Open a profile…" passes a `.coz` file to it.
+
+**Counting events.** "Count the Profile tab's program's events (perf
+stat)" (Linux) runs the program under `perf stat` and opens its counters
+(cycles, instructions, branch and cache misses, each with its rate) as a
+table.
+
+**Energy.** "Measure the Profile tab's program's energy (RAPL)" (`\pe`,
+Linux) runs the program five times under `perf stat -a`. It reads every
+energy counter the CPU's power PMU has: `energy-pkg` (the whole package),
+`energy-cores`, `energy-ram`, `energy-gpu` and `energy-psys`. Then it
+counts them again while the machine sits idle for as long as one run
+took. RAPL measures the whole machine, so the idle reading is subtracted.
+The page shows, for each domain, the joules per run and their spread, the
+idle's share, the program's own share, and its mean power. When the same
+program was measured before, it also shows the change since then, so a
+change can be judged in joules as well as in time. Counting the whole
+machine needs `kernel.perf_event_paranoid` at 0 or lower, or root; when
+it isn't, the page says so. Virtual machines often expose the counters
+but read them as 0. (The script's parsing was tested with perf 7.0's own
+output; the counts themselves were not read on a real RAPL machine.)
+
+**Where the pipeline's slots go.** "Show where the Profile tab's
+program's pipeline slots go (top-down)" (`\pT`, Linux) runs the program
+under `perf stat -M` with the CPU's top-down metrics, two levels of them:
+on AMD's Zen, perf's `PipelineL1` and `PipelineL2` groups (frontend
+bound, bad speculation, backend bound, retiring, then what each of those
+comes to); on Intel's, `TopdownL1` and `TopdownL2`. It opens them as a
+table, each with its share and a bar, the second level under the first,
+and says which first-level one is largest. A CPU perf has neither for is
+said to have none.
+
+**OpenMP.** "Show the profile's OpenMP regions" (`\pO`) reads the CPU
+profile in front for OpenMP: its parallel regions (the functions the
+compiler outlines for each, GCC's `main._omp_fn.0` and Clang's
+`.omp_outlined.`) and the OpenMP runtime (GCC's libgomp, LLVM's libomp,
+Intel's libiomp5, known by the library each sample was in, so a runtime
+without symbols is still found). It opens a report with a row for each
+region: its time, the work done in its own code, the time spent waiting
+in the runtime (spinning at a barrier or a lock, or the runtime's own
+work), and its imbalance, (most − mean) / most of the threads' work, so
+0% is an even share. Below that, each region's threads are drawn as bars
+of work and waiting. A worker that waits at the barrier that ends a
+region, after the region's function has returned, is counted to the
+region it was last in. A CPU profile sees a thread only while it runs:
+with `OMP_WAIT_POLICY=passive`, or once a thread's spin has run out and
+it sleeps, its waiting is not counted. Kernels offloaded with `omp
+target` run on the GPU, and the GPU's trace shows them (their names start
+with `__omp_offloading_`).
+
+**The CPU's layout, and where threads ran.** "Show the CPU topology"
+(`\pU`) opens a tab that describes the machine's CPUs, read from Linux's
+`/sys/devices/system/cpu`. The cores are grouped by the last-level cache
+they share (on AMD's Ryzen and EPYC, each CCD's L3). Each core is listed
+with its hardware threads (the CPU numbers the system gives them) and
+its L2 and L1 caches, followed by the NUMA nodes. When the groups' caches
+differ, as on a 9950X3D, where one CCD has 96 MB of L3 and the other 32
+MB, the tab says so and gives the `taskset -c` CPU list that keeps a
+program on the larger. With a CPU profile in front, the tab is about the
+machine the profile was recorded on (another machine's, over its
+connection), and adds where each of the profile's threads ran: its share
+in each group and the CPUs it ran on most. blit's perf recordings keep
+each sample's CPU (`--sample-cpu`); a `perf.data` recorded elsewhere
+without it says so. On a Mac the tab lists the kinds of core (performance
+and efficiency) and their caches from `sysctl`. macOS chooses where each
+thread runs and has no CPU numbers to pin to.
+
+**What each instruction cost.** perf records where in its function each
+sample was (`symoff`), and xctrace where in its image; **I** in a
+profile's tab (or "Show the profiled function's instructions by cost")
+disassembles the function chosen in its list from its program
+(`nm` finds it, `objdump -d -l` disassembles it, with its source lines)
+and opens it with each instruction's share of the function's own time
+before it. A program built since the recording disassembles as it is now,
+so record again after building.
+
+**A build's times.** "Read the build's times…" reads a build folder: every
+Clang `-ftime-trace` JSON in it as one profile, each file compiled on a
+lane of its own and what its compile spent its time on (parsing which
+header, instantiating which template, which optimisation pass) as the
+flame graph; and ninja's `.ninja_log` as another, its steps (compiles,
+archives, links) on lanes as they ran at once.
+
+**Sweeping parameters.** "Sweep a command over parameters…" runs a
+command over a grid of values, for the work-group size or the problem
+size that runs fastest: the grid and the command typed as
+`BLOCK=64,128,256 N=1000..100000*10 : ./bench -n {N}` (each parameter a
+name and its values, a range as `1..8` or `1..8+2` counting, `64..1024*2`
+doubling; `{NAME}` in the command its value, and each also in the run's
+environment as `$NAME`), then a [Lua pattern](https://www.lua.org/manual/5.4/manual.html#6.4.1)
+for a number to read from each run's output (`GB/s: ([%d.]+)`, its last
+line that has it; empty for the time alone). Each point runs in turn, in
+the project's folder on its machine with the project's environment, and
+a *Sweep* tab shows each as it ends: its values, its time, the number
+read and how it exited, the fastest in the accent. At the end the table
+is written as CSV in the project's `.blit/sweeps` (another machine's in
+blit's cache) and opened as a table, where `p` plots a column against
+the rows. "Stop the sweep" stops it after the run going.
+
+**A sweep of FPGA builds.** When the runs are FPGA builds (Vivado,
+nextpnr, yosys, Lattice: their utilization and timing in the run's
+output, or in reports it wrote under the project's folder), the sweep
+also shows their trade-offs. Each point's resources (LUTs, FFs, BRAM,
+URAM, DSPs) and timing (the design's WNS, else the slowest clock's Fmax)
+are read as the Results tab reads them, and the points no other beats on
+every count, the Pareto front, are marked ★. A report (`pareto.md`)
+lists the front first, each point linked to its own results, and its
+table (`pareto.csv`) opens plotted as a scatter of the first resource
+against timing, the front a series of its own. Only for a project on
+this machine.
+
+**Tuning a GPU kernel.** "Sweep a GPU kernel over parameters…" (`\dgK`)
+is the same sweep with each run's kernels traced (`rocprofv3
+--kernel-trace --output-format csv`, from the PATH or `$ROCM_PATH/bin`):
+beside its time, each point has the kernel that took the most GPU time,
+its dispatches and GPU milliseconds, its VGPRs, SGPRs, LDS and
+work-group size, and the occupancy they allow (waves a SIMD, and what
+limits them) on the project's architecture (`blit.opt.gpu.arch`, or the
+first the build names). The CSV has them all as columns (`kernel`,
+`dispatches`, `gpu_ms`, `vgprs`, `agprs`, `sgprs`, `lds`, `scratch`,
+`workgroup`, `occupancy`). (Tested with a stand-in for rocprofv3 written
+to its documented CSV columns.)
+
+**Comparing two arrays.** "Compare two arrays…" (`\dgA`) checks a result
+against a reference, a GPU's against the CPU's or a run's against one
+saved: two files (NumPy's `.npy`; `.csv`, `.txt` or `.tsv` of numbers, a
+header line skipped, rows by lines; raw `.f32`, `.f64` or `.bin`, float32
+unless `dtype=f8`, `i4`, `u2`... is typed), then a tolerance:
+`rtol=1e-5 atol=1e-8` (numpy's `allclose`, and its defaults: |A - B| ≤
+atol + rtol · |B|, B being the reference), or `ulp=4` (within so many
+units in the last place, for two float32 or two float64 arrays); NaN
+equals NaN unless `nan=0`. The report opens in the Docs tab: how many
+values differ and what share, how many are NaN in one alone, the largest
+absolute and relative differences with their index in the array's shape
+(`[1, 17]`) and both values, the most ULPs apart, the mean difference,
+and the worst twenty. For two dimensions or more, |A - B| is written as a
+`.npy` in blit's cache and opened as a picture, where the differences
+are.
+
+**Tracy.** "Capture with Tracy…" asks how many seconds, runs
+`tracy-capture` against a program built with Tracy on this machine, and
+opens the capture.
+
+Each profile is **kept** in the `profiles` of [the folder blit keeps for the project](install.md#where-blit-keeps-things)
+being worked in (or the program's folder when none is), as
+`program-date-time.blitprofile`. The Profile tab lists those it finds there
+under the ones made since blit started, and Enter opens one again in its
+tab, threads and source labels and all.
+
+The profile shown also labels the code: a function that took time gets
+`◆ 52% total, 48% self` after its definition, and a line that took more
+than half a percent gets `● 52%`. Labels need debug information (build
+with `-g`); without it the tab still shows the functions.
+
+perf records user-space call stacks only (`--user-callchains`), which
+works at the default `perf_event_paranoid` of 2 without root.

@@ -449,7 +449,7 @@ SSH readiness check and a status bar item, is on the right:
 
 <img src="docs/media/plugin.gif" alt="the droplets plugin edited and saved, and its side panel tab changing at once" width="49%"> <img src="docs/media/plugin.png" alt="a Droplets tab in blit's left strip, listing one MI300X droplet with its address, uptime and cost" width="49%">
 
-The manual's [Scripts and plugins](docs/manual.md#scripts-and-plugins)
+The manual's [Scripts and plugins](docs/plugins.md#scripts-and-plugins)
 section has the whole API.
 
 ## Keys
@@ -457,7 +457,7 @@ section has the whole API.
 Keys are a Mac's; on Linux, Ctrl is the editor's key where Cmd is here,
 except that with Vim's modes on, a Ctrl key Vim knows is Vim's (the editor's
 command moves to Ctrl+Shift or Alt; the manual's
-[Keys without Cmd](docs/manual.md#keys-without-cmd) has the list).
+[Keys without Cmd](docs/commands.md#keys-without-cmd) has the list).
 
 | | |
 |---|---|
@@ -481,7 +481,7 @@ command moves to Ctrl+Shift or Alt; the manual's
 another.
 
 <img src="docs/media/keys.png" alt="the key conflicts: what each mapping in init.lua takes from another, beside the init.lua that made them" width="49%">
- [docs/manual.md](docs/manual.md) has every key, section by section.
+ [Commands and keys](docs/commands.md) has every key.
 
 ## Fast
 
@@ -503,7 +503,7 @@ round since the first.
 
 Language servers, Git, builds, profilers and flash tools all run as
 separate processes or on their own threads, so none of them can hold up
-typing. [How it is fast](docs/manual.md#how-it-is-fast) explains the design.
+typing. [How it is fast](docs/development.md#how-it-is-fast) explains the design.
 
 ## Building from source
 
@@ -529,11 +529,11 @@ cmake --build build
 Lua 5.5, tree-sitter, HarfBuzz, Hunspell, SQLite and the rest are vendored
 in `third_party` at pinned versions and compiled in. A Release build is the
 editor alone; the tests and benchmarks are built in a Debug build (see the
-manual's [Testing](docs/manual.md#testing)).
+manual's [Testing](docs/development.md#testing)).
 
 ## More
 
-- [docs/manual.md](docs/manual.md): every feature and every key.
+- [docs](docs/README.md): every feature and every key, a page for each kind of work.
 - [BENCH.md](BENCH.md): every speed decision, with its numbers.
 - [init.example.lua](init.example.lua): every setting, with its default.
 - [docs/media/make.sh](docs/media/make.sh) makes every picture and animation

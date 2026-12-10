@@ -1,0 +1,305 @@
+# C and C++
+
+## C and C++ with clangd
+
+A header has no command of its own in `compile_commands.json`; clangd
+guesses one from a source near it, and a header used by more than one
+program may be read with the wrong flags. "Choose the header's context…"
+(`\Ch`) lists the translation units that include the header, nearest
+first, and the one chosen is the one the header is read with: clangd is
+told at once (`compilationDatabaseChanges` in
+`workspace/didChangeConfiguration`) and at each start (its
+`initializationOptions`), and blit keeps the choice for the project. "As
+clangd chooses" at the top of the list goes back to clangd's guess.
+"Compile this file" and "Show this file's compile command" use the same
+context for a header.
+
+Define sets are named lists of `-D` flags kept in `.blit/defines.json`
+in the project's folder:
+
+```json
+{
+  "sets": {
+    "release": ["-DNDEBUG"],
+    "feature-x": ["-DFEATURE_X=1", "-DLOG_LEVEL=2"]
+  }
+}
+```
+
+"Choose the preprocessor defines…" (`\Cd`) picks one (or none, the
+build's own flags); its last entry makes the file with the example above
+if there is none. clangd is started again with every command of its
+compile database given the set's flags (a copy of the database in blit's
+cache), so the code `#if` leaves out is dimmed as that set has it; with no
+database, the flags become clangd's `fallbackFlags`. "Compile this file"
+and "Show the struct's layout" use the set too.
+
+"Add the missing #include" (`\Ca`) offers clangd's fixes that include a
+header for the name at the cursor (one alone is made at once). "Remove the
+unused #includes" (`\Cu`) deletes, as one undo step, each line clangd
+marks as an include not used directly. "Refactor…" (`\cx`) lists the
+server's refactorings at the cursor, by name, without its fixes. "Rename
+the symbol, showing each edit…" (`\cv`) asks for the new name as Rename
+does, then shows each edit as a hit in a results tab (each with the text
+it becomes): `dd` drops one, and "Replace in the hits left" makes those
+left.
+
+"Expand the macro here" (`\Ce`) opens a box at the cursor with the macro
+call at the cursor expanded a step at a time (each step one round of
+replacement, from the definitions the preprocessor has at that line with
+the file's own command), then the whole expansion as `-E` gives it.
+
+"Show the struct's layout" (`\Cl`) lays out the struct, class or union
+whose name is at the cursor (or whose body the cursor is in) with Clang's
+`-fdump-record-layouts` and the file's own flags, and shows a table of
+each field's offset, size and type, bases and nested members indented
+under it, and a row for each hole of padding; the notice says the size,
+alignment and the padding in all. It needs `clang` (or `clang++`) on the
+PATH, or a database whose compiler is Clang.
+
+"Show who includes this file" (`\Cw`) reads the project's `#include`
+lines (from the files of the compile database, with each one's include
+folders, on a background thread) and lists in a results tab the files that
+include this one, directly and through others; the notice says how many
+translation units a change to it rebuilds. "Show the file's include tree"
+(`\Ct`) shows, in a read-only tab, the project headers the file includes,
+indented by depth, a header met again marked `(above)` and the system's
+headers quieter.
+
+## C++20 modules
+
+Module units (`.cppm`, `.ixx`, `.mpp`, `.cxxm`, `.ccm`) are C++ to the
+editor. "Show the C++ module graph" (`\CU`) reads every source's module
+declaration and imports (`export module math;`, `module math:ops;`,
+`module math;` for an implementation unit, `import :ops;` as the module's
+own partition) and lists each module with its interface, partitions and
+implementation units, linked, and the files that import it; then any
+cycle between modules (which the build cannot order) and any import no
+unit in the project declares. `import std;` is said to need C++23 and a
+standard library that ships it. "Go to the imported module" (`\CO`) opens
+the interface the import at the cursor names. The project's dependency
+model counts imports as it counts includes, so "Run the tests the change
+touches" and the architecture views follow a module's importers. Where the
+compile database builds modules (CMake's `.modmap` files, `-fmodule-file`,
+a module unit's entry) and clangd is 19 or newer, clangd is started with
+`--experimental-modules-support`, so that it understands the imports;
+an older clangd is started as before. (Tested against a project clang 21
+and CMake 4.2 build; clangd itself was not run with it here.)
+
+## Profile-guided optimization and BOLT
+
+"Build with profile-guided optimization (PGO, BOLT)" (`\CP`) takes the
+run configuration's program, if a CMake build makes it, and in
+`build-pgo` beside the source: builds it as it is in Release (the
+baseline); builds it instrumented (`-fprofile-generate`) and runs it once
+with the configuration's arguments as the training workload; builds it
+again with the profile (`-fprofile-use`: clang's `.profraw` merged by
+`llvm-profdata`, GCC's `.gcda` read in the same build folder, built
+again); and on Linux, where `llvm-bolt` is installed, has BOLT instrument
+that binary, runs it, and lays it out by what it saw. Each is timed on the
+same workload (three runs, the median), and a page compares them against
+the baseline. The compilers and generator are the build's own, from its
+CMakeCache.txt. (Tested with GCC 16 and clang 21; BOLT was not available
+to test.)
+
+## One C or C++ file
+
+"Compile this file" (`\Cc`) compiles the file in front alone, with its own
+command from the compile database (the active CMake configuration's
+first), in the output terminal as a build is: its problems are read into
+the Problems tab, its notes under them. Nothing is written: the object goes
+to `/dev/null` and no dependency file is made. A header is compiled
+through a source that includes it (its chosen context, see "C and C++ with
+clangd", else one the include index finds, else the source with its name),
+and the run's title says which. The file is saved first. In Lua,
+`blit.build.compile_command(path)` gives the same command as a table of
+its words. "Show this file's
+compile command" (`\Cm`) opens a read-only tab with the command as a shell
+line (to copy), the folder it runs in, the database it came from and, for
+a header, the source it was read through.
+
+The run asks the compiler for its fixes (`-fdiagnostics-parseable-fixits`,
+which GCC and Clang both take); a problem with a fix can then be fixed with
+"Apply the compiler's fix" (`\Cf`), on the problem's line in the file or
+on its row in the Problems tab. "Show the problem's line in the build
+output" (`\Cr`) brings the output terminal to the line the problem was
+read from, to see it as the compiler wrote it.
+
+The standard library's types are given by the names code writes them with:
+`std::string` for `std::__cxx11::basic_string<char, std::char_traits<char>,
+std::allocator<char> >`, `std::vector<int>` without its allocator, libc++'s
+`std::__1::` as `std::`. A problem with a long chain of template
+instantiation notes ("required from", "in instantiation of") shows the
+first and the last of the run and a row `⋯ N more "required from"` between;
+Enter (or a click) on it shows them all. "Show the overload's candidates"
+(`\Co`) opens a table of an overload resolution's candidates, from the
+problem's notes: each one's signature, where it is declared and why it was
+not viable; Enter on a row goes to the candidate.
+
+"Merge the build's and the language servers' problems, or keep them apart"
+(`\xb`) lists every problem in one list by file and line, each row tagged
+with what said it (the run's name, or the server's name or source, such as
+`clang-tidy`); a problem that the build and a server both say, on the same
+line and in much the same words, is listed once (the build's). Again goes
+back to the runs' groups.
+
+When the build goes through ccache or sccache (a `*_COMPILER_LAUNCHER` in
+the CMake cache, or the tool named in the command), a run's summary in the
+Build tab ends with the cache's hits for that run, such as `ccache 41/45
+hits (91%)`.
+
+"Find the library that defines the undefined symbol" (`\Cs`), on a
+linker's "undefined reference" (or with one among the problems), runs `nm`
+over the build folder's objects and libraries and lists those that define
+the symbol, each with the `target_link_libraries` line that would link it
+(the target the failing file belongs to, and the target that makes the
+library or object); Enter copies the line.
+
+"Inspect an ELF file" (`\Ci`) shows the file in front, or one chosen, as a
+table: its sections (address, size, type, flags), segments, the libraries
+it needs and its functions and objects, largest first. "Compare two
+builds' sizes…" (`\CI`) asks for two ELF files (the older first) and
+lists each allocated section and each symbol whose size changed, the
+largest change first; the notice says the change in all.
+
+"Compare compilers' assembly…" (`\Cx`) asks for two compilers from
+those on the PATH (`g++`, `clang++`, `gcc-14`, ...) and shows the
+assembly each makes of the text in front (saved or not, a scratch buffer
+too), side by side in splits to its right, with the file's own `-I`, `-D`,
+`-std`, `-O`, `-m` and `-f` flags (`-O2` without one). "Add a compiler to
+the comparison…" (`\CX`) adds a column: a compiler, then options of its
+own after the file's (`-O3 -march=native`); the same compiler again with
+other options compares those (`g++ -O0` beside `g++ -O3`). "Change the
+compiler's options for the assembly…" in a column changes its options,
+and "Remove the compiler from the comparison" (`\CR`) takes the column in
+front out (with the file in front, one chosen). Each column is an
+assembly tab of the file, as "Show the assembly" makes: made again when
+the file is saved, and linked to it line by line; the cursor on a line of
+one column marks the file's line and that line's code in every other
+column.
+
+## CMake's cache, variables and targets
+
+"Show CMake's cache" (`\Ck`) shows the active configuration's
+`CMakeCache.txt` as a table (name, value, type, whether it is advanced,
+its help); Enter on a variable asks for a new value (`ON`/`OFF` for a
+`BOOL`) and configures again with `-DNAME:TYPE=value` in the output
+terminal. In a CMake file, "Show the CMake variable's value" (`\Cv`) shows
+the cached value of the `${VARIABLE}` (or the name) at the cursor, and
+"Work out the generator expression" (`\Cg`) works out the `$<...>` at the
+cursor for the configuration's build type and this platform (`$<CONFIG>`,
+`$<IF:...>`, `$<BOOL:...>`, `$<AND:...>`, `$<STREQUAL:...>` and the
+like); what depends on a target's properties is left as written.
+
+"Show the CMake targets and their sources" (`\CT`) lists each target's
+sources with its type and what it makes; Enter opens the source. "Add this
+file to a CMake target…" (`\CA`) adds the file in front to the
+`target_sources`, `add_executable` or `add_library` call of the target
+chosen, in the `CMakeLists.txt` nearest the file, on a line of its own
+where the sources are one to a line, named from that file's folder.
+
+A project with `conanfile.txt` or `conanfile.py` has a "Conan install"
+task (`conan install . --output-folder=build --build=missing`, given `-s
+build_type=` as the Build menu's type is), also "Install the Conan
+dependencies" (`\Cn`); with Conan's CMake toolchain, the presets it writes
+are offered as the other presets are. A project with `vcpkg.json` has each
+configure given vcpkg's toolchain file when `VCPKG_ROOT` is set.
+
+**Debugging the configure.** "Debug the CMake configure" (`\` C D) runs the
+active build folder's configure (else `build`) under CMake's own
+debugger (`cmake --debugger`, CMake 3.27 and later) as a debug session:
+breakpoints in `CMakeLists.txt` and `.cmake` files stop it, its call
+stack is the files and functions it is in, its variables (the cache's,
+the directory's, a target's properties) are read as a program's are, and
+it is stepped and continued as one is. cmake's own output goes to the
+Debug console as it configures.
+
+## The assembly beside the file
+
+"Show the assembly beside the file" opens a read-only tab in a split to
+its right with what the compiler makes of the file (C, C++, Objective-C,
+and what a `compile_commands.json` has a command for): the file's own
+command, from a `compile_commands.json` in its folder, one above it, or a
+`build*` folder of one or a folder in that (a preset's `build/debug`; the
+one a `.clangd` beside it names first), with `-S -g` and its object, its dependency files
+and link-time optimization left out; with none, `cc` or `c++ -O2`. The
+compiler runs in the background, and its output is read on a thread of
+its own (a large file's is many megabytes). Shown are the code's labels
+and instructions, each instruction's name and then its operands, its
+comment quieter; the directives, the debug information's sections and
+the compiler's own labels for them are left out. Each time the file is
+saved, it is made again. A file that does not compile shows the
+compiler's errors instead.
+
+The two are linked: with the cursor in the file, the instructions of its
+line are marked in the assembly, and the first of them is brought into
+view; with the cursor in the assembly, its line of the file is marked and
+brought into view. (Instructions of an inlined function from a header are
+of the header's lines, so none of the file's.) The command again, from
+the assembly, goes back to the file.
+
+C++'s names are demangled as the source writes them ("Show the
+assembly's names mangled or demangled" switches). "Change the compiler's
+options for the assembly…" adds options of your own after the file's
+(`-O3 -march=native`), kept for the file until changed. "Show the file
+preprocessed beside it" opens what the preprocessor makes of it (`-E`, the
+same command), linked to the file line by line as the assembly is, by its
+line markers, which are taken out.
+
+**Throughput.** "Analyze the throughput of the selected instructions
+(llvm-mca)" (`\` C M) gives LLVM's machine-code analyzer the instructions selected
+in the assembly tab (with none selected, the block the cursor is in, from
+its label to the next), or, from the file, the instructions of its
+selected lines (with none selected, the cursor's line), once the assembly
+is shown beside it. They are modelled
+for the CPU the file's command builds for (its `-mcpu`, `-march` or
+`-mtune`; `native` where it builds for this machine; for an Arm
+Cortex-M's, an AArch64's or a RISC-V's command, that target), a hundred
+iterations of them. What it comes to is said (cycles an iteration, the
+best it could be, instructions a cycle, and what holds it back most: a
+dependency on a register or memory, or a busy unit), and its whole
+report opens in a tab: the resources each instruction uses, its
+bottlenecks, and a timeline of the first iterations. llvm-mca is looked
+for on the PATH, with its version after its name too (`llvm-mca-21`).
+An ESP32's Xtensa is not one llvm-mca models, and is said so.
+
+## MISRA C
+
+**Check the packages for known vulnerabilities** (`\ x v`) runs
+`osv-scanner` over the project, which reads every lockfile it knows
+(requirements.txt, poetry.lock, uv.lock, package-lock.json, Cargo.lock,
+go.sum and others) and asks OSV's database; without it, `pip-audit` over
+the project's requirements files (else its pyproject.toml), which asks
+PyPI's. A pinned requirements file is checked as it is; one with ranges is
+resolved by pip-audit first. Each advisory is a row of the Problems tab
+at the line that names its package, with its CVE and the versions that
+fix it, and a page lists them by package, each linked to its page on
+osv.dev. Both need the network. (pip-audit's report is a real one's;
+osv-scanner's is the shape its documentation gives, not yet checked
+against a run.)
+
+**Check the code against MISRA C (cppcheck)** (`\ x C`) runs cppcheck's
+misra addon over the project as a build runs: over its
+compile_commands.json (the active CMake build's, else `build/`'s or the
+folder's, as ESP-IDF, STM32CubeMX's CMake projects and the Pico SDK
+write it), else over the folder. Vendor folders and builds are left out,
+and so are their findings in headers: `Drivers` and `Middlewares`
+(STM32Cube's HAL and middleware), `managed_components`, `pico-sdk`,
+`CMSIS`, `third_party`, `vendor`, `external`, and `build*`. Each
+finding goes into the Problems tab under its rule (`misra-c2012-10.4`),
+and once cppcheck ends a page lists them by rule, in the rules' order:
+how many, where the first is, in how many files, and what the rule
+says.
+
+cppcheck can't print a rule's words without MISRA's own rule texts,
+which come with the MISRA C PDF and can't be shipped with blit. Put them
+in `misra.txt` (or `misra_rules.txt`, `.misra.txt`) in the project, as
+cppcheck's `misra.py --rule-texts` reads them, or name the file in
+`BLIT_MISRA_RULES`; blit writes the addon's JSON for it. A deviation is
+kept with the code as `// cppcheck-suppress misra-c2012-R.N` on the line
+before (cppcheck is run with `--inline-suppr`), or in
+`cppcheck-suppressions.txt` (or `.cppcheck-suppressions`) in the
+project, which blit passes as `--suppressions-list`. cppcheck isn't a
+certified checker, and its addon covers most of MISRA C:2012's rules,
+not all of them. Install cppcheck from your package manager; its misra
+addon comes with it.
