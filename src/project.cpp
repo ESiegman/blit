@@ -1743,6 +1743,274 @@ int main(void) {
     return p;
 }
 
+// FreeRTOS on QEMU's mps2-an385 (a Cortex-M3): the kernel fetched by CMake,
+// two tasks and a queue between them, debugged under QEMU with the RTOS and
+// fault views; no board needed. (configMAX_SYSCALL_INTERRUPT_PRIORITY is
+// 5 << 5 = 160: the M3 there has 3 priority bits, and the kernel's port
+// asserts on a value it cannot hold.)
+ProjectPlan freertos_qemu_plan(const ProjectValues& values) {
+    const Get v{values};
+    ProjectPlan p;
+    const std::string name = v["name"], t = target_name(name);
+    p.files.push_back({"CMakeLists.txt", filled(R"(cmake_minimum_required(VERSION 3.24)
+# The cross compiler first: before project() looks for one.
+set(CMAKE_TOOLCHAIN_FILE ${CMAKE_CURRENT_SOURCE_DIR}/cmake/arm-none-eabi.cmake CACHE FILEPATH "")
+project(@NAME@ C ASM)
+
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+
+# FreeRTOS's kernel, from its repository: its port for the Cortex-M3, heap_4,
+# configured by include/FreeRTOSConfig.h.
+include(FetchContent)
+add_library(freertos_config INTERFACE)
+target_include_directories(freertos_config SYSTEM INTERFACE include)
+set(FREERTOS_PORT GCC_ARM_CM3 CACHE STRING "")
+set(FREERTOS_HEAP 4 CACHE STRING "")
+FetchContent_Declare(freertos_kernel GIT_REPOSITORY https://github.com/FreeRTOS/FreeRTOS-Kernel.git GIT_TAG V11.1.0 GIT_SHALLOW TRUE)
+FetchContent_MakeAvailable(freertos_kernel)
+
+add_executable(@T@ src/main.c src/startup.c)
+set_target_properties(@T@ PROPERTIES SUFFIX .elf)
+target_include_directories(@T@ PRIVATE include)
+target_link_libraries(@T@ PRIVATE freertos_kernel freertos_config)
+target_compile_options(@T@ PRIVATE -Wall -Wextra $<$<CONFIG:Debug>:-Og -g3>)
+target_link_options(@T@ PRIVATE -T${CMAKE_CURRENT_SOURCE_DIR}/mps2-an385.ld -nostartfiles -Wl,--no-warn-rwx-segments -Wl,-Map=$<TARGET_FILE_DIR:@T@>/@T@.map)
+add_custom_command(TARGET @T@ POST_BUILD COMMAND ${CMAKE_SIZE} $<TARGET_FILE:@T@>)
+)",
+                                                {{"NAME", name}, {"T", t}})});
+    p.files.push_back({"cmake/arm-none-eabi.cmake", R"(# Arm's GNU toolchain for the Cortex-M3 (QEMU's mps2-an385): on the PATH,
+# under $ARM_TOOLCHAIN, or where Arm's installers put it.
+set(CMAKE_SYSTEM_NAME Generic)
+set(CMAKE_SYSTEM_PROCESSOR arm)
+set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+
+file(GLOB _arm_bins $ENV{HOME}/.local/opt/arm-gnu-toolchain-*/bin /Applications/ArmGNUToolchain/*/arm-none-eabi/bin /opt/arm-gnu-toolchain-*/bin)
+find_program(ARM_GCC arm-none-eabi-gcc HINTS $ENV{ARM_TOOLCHAIN}/bin ${_arm_bins} REQUIRED)
+get_filename_component(_arm_bin ${ARM_GCC} DIRECTORY)
+set(CMAKE_C_COMPILER ${_arm_bin}/arm-none-eabi-gcc)
+set(CMAKE_ASM_COMPILER ${_arm_bin}/arm-none-eabi-gcc)
+set(CMAKE_OBJCOPY ${_arm_bin}/arm-none-eabi-objcopy CACHE FILEPATH "")
+set(CMAKE_SIZE ${_arm_bin}/arm-none-eabi-size CACHE FILEPATH "")
+
+set(_cpu "-mcpu=cortex-m3 -mthumb")
+# (No -ffunction-sections and --gc-sections: the code starts at address 0
+# here, and the debug information of a function the linker dropped says 0
+# too, which gdb would name the faulting code by.)
+set(CMAKE_C_FLAGS_INIT "${_cpu}")
+set(CMAKE_ASM_FLAGS_INIT "${_cpu}")
+set(CMAKE_EXE_LINKER_FLAGS_INIT "${_cpu} -specs=nano.specs -specs=nosys.specs")
+)"});
+    p.files.push_back({"mps2-an385.ld", R"(/* QEMU's mps2-an385: 4 MB of code memory at 0, 4 MB of RAM at 0x20000000. */
+ENTRY(Reset_Handler)
+
+MEMORY
+{
+    FLASH (rx)  : ORIGIN = 0x00000000, LENGTH = 4M
+    RAM   (rwx) : ORIGIN = 0x20000000, LENGTH = 4M
+}
+
+_estack = ORIGIN(RAM) + LENGTH(RAM);
+
+SECTIONS
+{
+    .isr_vector : { KEEP(*(.isr_vector)) } > FLASH
+    .text : { *(.text*) *(.rodata*) . = ALIGN(4); } > FLASH
+    .ARM.exidx : { *(.ARM.exidx*) } > FLASH
+
+    _sidata = LOADADDR(.data);
+    .data : { _sdata = .; *(.data*) . = ALIGN(4); _edata = .; } > RAM AT > FLASH
+    .bss (NOLOAD) : { _sbss = .; *(.bss*) *(COMMON) . = ALIGN(4); _ebss = .; } > RAM
+    PROVIDE(end = _ebss);
+}
+)"});
+    p.files.push_back({"include/FreeRTOSConfig.h", R"(// FreeRTOS for QEMU's mps2-an385: a Cortex-M3 at 25 MHz with 3 bits of
+// interrupt priority. What blit's Kernel view reads is kept on: the trace
+// facility, the queue registry, the stacks' high-water marks.
+#ifndef FREERTOS_CONFIG_H
+#define FREERTOS_CONFIG_H
+
+#define configCPU_CLOCK_HZ 25000000UL
+#define configTICK_RATE_HZ 1000
+#define configUSE_PREEMPTION 1
+#define configUSE_TIME_SLICING 1
+#define configMAX_PRIORITIES 5
+#define configMINIMAL_STACK_SIZE 128
+#define configTOTAL_HEAP_SIZE (32 * 1024)
+#define configMAX_TASK_NAME_LEN 16
+#define configUSE_16_BIT_TICKS 0
+#define configUSE_IDLE_HOOK 0
+#define configUSE_TICK_HOOK 0
+#define configUSE_MUTEXES 1
+#define configUSE_RECURSIVE_MUTEXES 1
+#define configUSE_COUNTING_SEMAPHORES 1
+#define configQUEUE_REGISTRY_SIZE 8
+#define configUSE_TRACE_FACILITY 1
+#define configRECORD_STACK_HIGH_ADDRESS 1
+#define configCHECK_FOR_STACK_OVERFLOW 2
+#define configUSE_MALLOC_FAILED_HOOK 1
+#define configSUPPORT_DYNAMIC_ALLOCATION 1
+#define configSUPPORT_STATIC_ALLOCATION 0
+#define configUSE_TIMERS 1
+#define configTIMER_TASK_PRIORITY (configMAX_PRIORITIES - 1)
+#define configTIMER_QUEUE_LENGTH 8
+#define configTIMER_TASK_STACK_DEPTH (configMINIMAL_STACK_SIZE * 2)
+
+// The priorities: 3 bits on this core. The kernel's own at the lowest;
+// an interrupt that calls FreeRTOS's FromISR functions must be at
+// configMAX_SYSCALL_INTERRUPT_PRIORITY (5 << 5 = 160) or lower in urgency.
+#define configPRIO_BITS 3
+#define configKERNEL_INTERRUPT_PRIORITY (7 << (8 - configPRIO_BITS))
+#define configMAX_SYSCALL_INTERRUPT_PRIORITY (5 << (8 - configPRIO_BITS))
+
+#define INCLUDE_vTaskDelay 1
+#define INCLUDE_vTaskDelayUntil 1
+#define INCLUDE_vTaskDelete 1
+#define INCLUDE_vTaskSuspend 1
+#define INCLUDE_uxTaskPriorityGet 1
+#define INCLUDE_uxTaskGetStackHighWaterMark 1
+#define INCLUDE_xTaskGetCurrentTaskHandle 1
+
+// A failed assertion stops where it failed: the debugger shows the line.
+#define configASSERT(x) \
+    if (!(x)) {         \
+        __asm volatile("cpsid i");     \
+        for (;;) {      \
+        }               \
+    }
+
+// The kernel's handlers are the vector table's (src/startup.c).
+#define vPortSVCHandler SVC_Handler
+#define xPortPendSVHandler PendSV_Handler
+#define xPortSysTickHandler SysTick_Handler
+
+#endif
+)"});
+    p.files.push_back({"src/startup.c", R"(// The reset: .data copied, .bss zeroed, then main. The Cortex-M3's 16
+// vectors; the kernel's SVC, PendSV and SysTick handlers are in them by
+// FreeRTOSConfig.h's names. A fault spins in its handler: blit's fault
+// report says what it was.
+#include <stdint.h>
+
+extern uint32_t _sidata, _sdata, _edata, _sbss, _ebss, _estack;
+int main(void);
+void SVC_Handler(void);
+void PendSV_Handler(void);
+void SysTick_Handler(void);
+
+void Reset_Handler(void) {
+    for (uint32_t *from = &_sidata, *to = &_sdata; to < &_edata;) *to++ = *from++;
+    for (uint32_t* to = &_sbss; to < &_ebss;) *to++ = 0;
+    *(volatile uint32_t*)0xE000ED24u |= 7u << 16;  // SHCSR: MemManage, BusFault and UsageFault on (else all are HardFaults)
+    main();
+    for (;;) {
+    }
+}
+
+void Default_Handler(void) {
+    for (;;) {
+    }
+}
+
+void NMI_Handler(void) __attribute__((weak, alias("Default_Handler")));
+void HardFault_Handler(void) __attribute__((weak, alias("Default_Handler")));
+void MemManage_Handler(void) __attribute__((weak, alias("Default_Handler")));
+void BusFault_Handler(void) __attribute__((weak, alias("Default_Handler")));
+void UsageFault_Handler(void) __attribute__((weak, alias("Default_Handler")));
+void DebugMon_Handler(void) __attribute__((weak, alias("Default_Handler")));
+
+typedef void (*Vector)(void);
+__attribute__((section(".isr_vector"), used)) const Vector vectors[16] = {
+    (Vector)(uintptr_t)&_estack, Reset_Handler,    NMI_Handler,    HardFault_Handler, MemManage_Handler, BusFault_Handler,
+    UsageFault_Handler,          0,                0,              0,                 0,                 SVC_Handler,
+    DebugMon_Handler,            0,                PendSV_Handler, SysTick_Handler,
+};
+)"});
+    p.files.push_back({"src/main.c", filled(R"(// @NAME@: FreeRTOS on QEMU. "sampler" makes a reading every 10 ms and
+// sends it on the queue "samples"; "filter" takes them and keeps a running
+// average. Pause (F6) to see both in the Kernel view (Show the RTOS's tasks
+// and queues); set FAULT to 1 to see the fault report name the task.
+#include <stdint.h>
+
+#include "FreeRTOS.h"
+#include "queue.h"
+#include "task.h"
+
+#define FAULT 0
+
+static QueueHandle_t samples;
+static volatile int32_t average;
+
+static void sampler(void* arg) {
+    (void)arg;
+    TickType_t last = xTaskGetTickCount();
+    for (int32_t n = 0;; ++n) {
+        const int32_t reading = (n * 37) % 100;
+        xQueueSend(samples, &reading, portMAX_DELAY);
+        vTaskDelayUntil(&last, pdMS_TO_TICKS(10));
+    }
+}
+
+static void filter(void* arg) {
+    (void)arg;
+    int32_t reading = 0, count = 0;
+    for (;;) {
+        if (xQueueReceive(samples, &reading, portMAX_DELAY) != pdPASS) continue;
+        ++count;
+        average += (reading - average) / (count < 16 ? count : 16);
+#if FAULT
+        if (count == 50) *(volatile int32_t*)0x5FF00000u = average;  // (nothing there: a bus fault, in this task)
+#endif
+    }
+}
+
+int main(void) {
+    samples = xQueueCreate(8, sizeof(int32_t));
+    vQueueAddToRegistry(samples, "samples");
+    xTaskCreate(sampler, "sampler", configMINIMAL_STACK_SIZE * 2, NULL, 2, NULL);
+    xTaskCreate(filter, "filter", configMINIMAL_STACK_SIZE * 2, NULL, 1, NULL);
+    vTaskStartScheduler();
+    for (;;) {  // (only if the heap could not hold the idle task)
+    }
+}
+
+// A task's stack overflowed, or the heap ran out: stopped here, the task named.
+void vApplicationStackOverflowHook(TaskHandle_t task, char* name) {
+    (void)task, (void)name;
+    __asm volatile("cpsid i");
+    for (;;) {
+    }
+}
+
+void vApplicationMallocFailedHook(void) {
+    __asm volatile("cpsid i");
+    for (;;) {
+    }
+}
+)",
+                                            {{"NAME", name}})});
+    p.open = "src/main.c";
+    p.files.push_back({".blit/run.json", filled(R"({ "configurations": [
+  { "name": "@NAME@ on QEMU", "program": "build/@T@.elf",
+    "board": {
+      "chip": "mps2-an385",
+      "elf": "build/@T@.elf",
+      "debug": { "preset": "qemu" } } }
+] }
+)",
+                                                {{"NAME", name}, {"T", t}})});
+    if (v.on("clangd")) p.files.push_back({".clangd", "CompileFlags:\n  CompilationDatabase: build\n"});
+    if (v.on("git")) p.files.push_back({".gitignore", "build/\n.cache/\n"});
+    if (v.on("readme"))
+        p.files.push_back({"README.md", "# " + name +
+                                             "\n\nFreeRTOS on QEMU's mps2-an385 (a Cortex-M3), with Arm's GNU toolchain (arm-none-eabi-gcc) and qemu-system-arm. "
+                                             "The kernel is fetched by CMake.\n\n```sh\ncmake -S . -B build -DCMAKE_BUILD_TYPE=Debug\ncmake --build build\n"
+                                             "qemu-system-arm -M mps2-an385 -nographic -kernel build/" +
+                                             t + ".elf\n```\n\nIn blit, F5 builds it and debugs it under QEMU; F6 pauses, and Show the RTOS's tasks and queues lists the tasks and the queue.\n"});
+    if (v.on("configure")) p.then = "cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DCMAKE_EXPORT_COMPILE_COMMANDS=ON";
+    return p;
+}
+
 ProjectPlan esp_idf_plan(const ProjectValues& values) {
     const Get v{values};
     ProjectPlan p;
@@ -1978,6 +2246,14 @@ const std::vector<ProjectKind>& project_kinds() {
                          flag("configure", "Configure once made", true),
                      },
                      stm32_plan});
+        k.push_back({"FreeRTOS",
+                     "FreeRTOS on QEMU (Cortex-M3), no board needed",
+                     {
+                         flag("clangd", "compile_commands.json for clangd", true),
+                         flag("readme", "README.md", true),
+                         flag("configure", "Configure once made", true),
+                     },
+                     freertos_qemu_plan});
         k.push_back({"ESP-IDF",
                      "ESP32 firmware, Espressif's IDF",
                      {

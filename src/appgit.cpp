@@ -588,8 +588,11 @@ void App::git_want(Doc& d) {
         if (!d.rebase->items.empty() && !d.rebase->asked && d.rebase->coloured != d.ed.revision()) git_rebase_colour(d);
         return;
     }
-    if (d.merge) {  // (laid out again for another width)
-        if (d.merge->m && text_cols(*pane_, pane_font(*pane_).cell_w(), minimap_px(*pane_)) != d.merge->cols && pane_->doc == &d) git_merge_lay(d, -1);
+    if (d.merge) {  // (laid out again for another width: its own split's, focused or not, as a side panel opens beside it)
+        Pane* where = nullptr;
+        find_doc(d.id, &where);
+        const Pane& at = where ? *where : *pane_;
+        if (d.merge->m && at.doc == &d && text_cols(at, pane_font(at).cell_w(), minimap_px(at)) != d.merge->cols) git_merge_lay(d, -1);
         return;
     }
     if (!d.blame_at.empty()) {  // a blame tab: its commit's version blamed, once it has come

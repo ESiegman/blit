@@ -346,6 +346,8 @@ void App::hdl_far_done() {
     std::vector<std::function<void()>> then = std::exchange(h.far_then, {});
     if (why.empty())
         for (auto& f : then) f();
+    // (Waves opened before the design was read there: their enum states named now.)
+    if (why.empty()) wave_names_again();
     dirty_ = true;
 }
 

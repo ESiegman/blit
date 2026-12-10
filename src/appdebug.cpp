@@ -15,6 +15,7 @@
 #include <unistd.h>
 
 #include "app.hpp"
+#include "svd.hpp"
 #include "tabletabs.hpp"
 #include "cmakeproj.hpp"
 #include "applua.hpp"
@@ -416,7 +417,13 @@ void App::debug_fault_open() { debugui_->dbg.debug_fault_open(); }
 void App::debug_fault_fill(bool fresh) { debugui_->dbg.debug_fault_fill(fresh); }
 void App::debug_fault_relayout() { debugui_->dbg.debug_fault_relayout(); }
 bool App::debug_fault_key(const SDL_KeyboardEvent& k) { return debugui_->dbg.debug_fault_key(k); }
-void App::debug_periph_open() { debugui_->dbg.debug_periph_open(); }
+void App::debug_periph_open() {
+    debugui_->dbg.debug_periph_open();
+    // (No SVD for the chip: its core's registers alone. The chip's pack has
+    // its SVD, a button away, rather than a command to know of.)
+    if (const Svd* s = debug_svd_now(); s && s->device.starts_with("Cortex-M core (no SVD"))
+        notify_act("Only the core's registers: there is no SVD for this chip yet. Its CMSIS pack has one", 0, "Find the pack", [this] { pack_find(); });
+}
 bool App::debug_periph_key(const SDL_KeyboardEvent& k) {
     if (!debugui_->dbg.debug_periph_key(k)) return false;
     term_drop_text_ = true;  // (a key's text, h, r, p or /, is not typed after it)
@@ -424,6 +431,7 @@ bool App::debug_periph_key(const SDL_KeyboardEvent& k) {
 }
 std::string App::debug_periph_dump() { return debugui_->dbg.debug_periph_dump(); }
 bool App::debug_board_stopped() { return debugui_ && debugui_->dbg.debug_board_stopped(); }
+std::string App::debug_fault_title() { return debugui_ ? debugui_->dbg.debug_fault_title() : std::string(); }
 const Svd* App::debug_svd_now() { return debugui_ && debugui_->dbg.debug_board_stopped() ? debugui_->dbg.debug_svd() : nullptr; }
 void App::debug_read_bytes(u64 addr, u64 len, std::function<void(std::string, u64)> then) { debugui_->dbg.debug_read_bytes(addr, len, std::move(then)); }
 void App::debug_repl(const std::string& line, std::function<void(bool, std::string)> then) { debugui_->dbg.debug_repl(line, std::move(then)); }

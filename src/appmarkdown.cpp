@@ -952,6 +952,83 @@ bool App::md_hit(int px, int py, Pane** pane, u32* row, u32* col) {
 // and on to the next; Ctrl+Enter: run it; z: undo; Enter: edit it (the
 // keyboard to the script, at the cell). Escape in the script (not in Vim's
 // keys) comes back here.
+// Presentation mode on a Markdown file (or its preview): the preview, in
+// the file's own split as a tab in front of it, so the window shows the
+// rendered document, not its source; its tab is put back after.
+void App::md_present() {
+    Doc& d = *pane_->doc;
+    if (d.md) return;  // (the preview in front already)
+    if (d.term || d.prof || d.image || d.pdf || d.table || d.wave || file_language() != "markdown") return;
+    const u64 id = d.id;
+    for (size_t i = 0; i < pane_->docs.size(); ++i)  // (its preview a tab of this split already)
+        if (pane_->docs[i]->md && pane_->docs[i]->md->source == id && !pane_->docs[i]->md->notebook) {
+            focus_md_source_ = id;
+            tab_show(i);
+            return;
+        }
+    const std::string name = d.ed.path.empty() ? std::string("untitled") : d.ed.path.substr(d.ed.path.find_last_of('/') + 1);
+    Doc* v = add_doc(pane_->tab + 1);
+    v->title = "Preview: " + name;
+    v->read_only = true;
+    v->md = std::make_shared<MdView>();
+    v->md->source = id;
+    for (size_t i = 0; i < pane_->docs.size(); ++i)
+        if (pane_->docs[i].get() == v) tab_show(i);
+    focus_md_source_ = id;
+    dirty_ = true;
+}
+
+// Slides: the rows a `---` line starts (a thematic break, outside the
+// front matter and code), else those of its headings of the first two
+// levels; the preview's top put at the next one, or the one before.
+bool App::md_slide(Doc& view, int by) {
+    MdView& v = *view.md;
+    Doc* src = find_doc(v.source);
+    if (!src || v.rows.empty()) return false;
+    const std::string text = src->ed.buf.text(0, src->ed.buf.size());
+    std::vector<u32> breaks, heads;
+    bool fence = false, front = text.starts_with("---\n");
+    u32 line = 0;
+    for (size_t at = 0; at <= text.size(); ++line) {
+        const size_t nl = text.find('\n', at);
+        std::string_view l = std::string_view(text).substr(at, nl == std::string::npos ? std::string::npos : nl - at);
+        while (!l.empty() && (l.back() == '\r' || l.back() == ' ')) l.remove_suffix(1);
+        if (l.starts_with("```") || l.starts_with("~~~")) fence = !fence;
+        else if (!fence) {
+            if (line > 0 && front && (l == "---" || l == "...")) front = false;
+            else if (!front && (l == "---" || l == "***" || l == "___")) breaks.push_back(line);
+            else if (!front && (l.starts_with("# ") || l.starts_with("## "))) heads.push_back(line);
+        }
+        if (nl == std::string::npos) break;
+        at = nl + 1;
+    }
+    std::vector<u32> starts;  // (the rows each slide starts at)
+    const std::vector<u32>& marks = breaks.empty() ? heads : breaks;
+    starts.push_back(0);
+    for (const u32 m : marks) {
+        u32 r = 0;
+        while (r < v.rows.size() && (breaks.empty() ? v.rows[r].line < m : v.rows[r].line <= m)) ++r;  // (after the break; at the heading)
+        if (r < v.rows.size() && r > starts.back()) starts.push_back(r);
+    }
+    u32 to = v.top;
+    if (by > 0) {
+        for (const u32 s : starts)
+            if (s > v.top) {
+                to = s;
+                break;
+            }
+    } else {
+        for (const u32 s : starts)
+            if (s < v.top) to = s;
+        if (to == v.top) to = 0;
+    }
+    if (to == v.top) return true;
+    v.top = to;
+    v.at_cell = false;
+    dirty_ = true;
+    return true;
+}
+
 bool App::md_key(const SDL_KeyboardEvent& k) {
     if (pane_->doc->md && pane_->doc->md->notebook && !(k.mod & (SDL_KMOD_GUI | SDL_KMOD_ALT))) {
         MdView& v = *pane_->doc->md;
@@ -1004,6 +1081,24 @@ bool App::md_key(const SDL_KeyboardEvent& k) {
         }
     }
     if (!pane_->doc->md || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT))) return false;
+    // (Presenting: a slide at a time, as a presentation's keys go.)
+    if (focus_mode_ == kFocusShow && !pane_->doc->md->notebook) {
+        switch (k.key) {
+            case SDLK_RIGHT:
+            case SDLK_PAGEDOWN:
+            case SDLK_SPACE:
+            case SDLK_N:
+                if (md_slide(*pane_->doc, (k.key == SDLK_SPACE && (k.mod & SDL_KMOD_SHIFT)) ? -1 : 1)) return term_drop_text_ = true, true;
+                break;
+            case SDLK_LEFT:
+            case SDLK_PAGEUP:
+            case SDLK_BACKSPACE:
+            case SDLK_P:
+                if (md_slide(*pane_->doc, -1)) return term_drop_text_ = true, true;
+                break;
+            default: break;
+        }
+    }
     MdView& v = *pane_->doc->md;
     const u32 page = v.shown > 3 ? v.shown - 2 : 1;
     const u32 last = static_cast<u32>(v.rows.size());

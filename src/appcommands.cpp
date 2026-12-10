@@ -1778,6 +1778,52 @@ void App::menu_create() {
         {"n", "Notebook cells"}, {"m", "MATLAB"}, {"p", "Profile"}, {"gG", "GitHub and GitLab"}, {"gK", "Git LFS"}, {"gv", "Bisect"}, {"dR", "rr"}, {"dg", "GPU"},
         {"dM", "Memory"}, {"he", "ESP32"}, {"hq", "CAN bus"}, {"hV", "MCUboot and TrustZone"}, {"hH", "Filesystem images"}, {"hh", "Bench, USB, BLE and Wokwi"}, {"hv", "FPGA and Vivado"}, {"hu", "Simulation and UVM"}, {"hi", "Serial port"}, {"sQ", "Quickfix"},
     };
+    // The File menu's rarer commands in submenus of their own, by what they
+    // are for (the menu alone: their keys in the command menu stay as they
+    // are), so that what is used every day is not lost in fifty items.
+    static const std::pair<const char*, const char*> kFileSubs[] = {
+        {"Add a folder beside the project\xE2\x80\xA6", "Folders"},
+        {"Remove a folder added beside the project\xE2\x80\xA6", "Folders"},
+        {"Open a folder in a new window\xE2\x80\xA6", "Folders"},
+        {"Open a folder on this machine\xE2\x80\xA6", "Folders"},
+        {"Edit the folder as text", "Folders"},
+        {"Reveal in the file manager", "Folders"},
+        {"Extract the archive chosen in Files to\xE2\x80\xA6", "Folders"},
+        {"Trust this folder", "Folders"},
+        {"Open the project's private settings (.blit/local.lua)", "Folders"},
+        {"Compare with disk", "Compare"},
+        {"Compare with another file\xE2\x80\xA6", "Compare"},
+        {"Compare the bytes with another file\xE2\x80\xA6", "Compare"},
+        {"Compare two folders\xE2\x80\xA6", "Compare"},
+        {"Compare the picture with another\xE2\x80\xA6", "Compare"},
+        {"Compare with another image\xE2\x80\xA6", "Compare"},
+        {"Open the file as hex", "View the file as"},
+        {"Go to an offset in the hex view\xE2\x80\xA6", "View the file as"},
+        {"Show as a tree", "View the file as"},
+        {"Show the CSV or TSV file as a table, or as text", "View the file as"},
+        {"Query this database in a buffer", "View the file as"},
+        {"Go to page\xE2\x80\xA6", "View the file as"},
+        {"Show the file's local history", "View the file as"},
+        {"Show the undo tree", "View the file as"},
+        {"Show the TODOs", "View the file as"},
+        {"Change the encoding\xE2\x80\xA6", "Encoding and line endings"},
+        {"Change the line endings\xE2\x80\xA6", "Encoding and line endings"},
+        {"Allow editing this vendored file", "Encoding and line endings"},
+        {"Save with sudo", "Save a copy"},
+        {"Save a copy on this machine\xE2\x80\xA6", "Save a copy"},
+        {"Save a copy on another machine\xE2\x80\xA6", "Save a copy"},
+        {"Open init.lua", "Setup"},
+        {"Choose a theme\xE2\x80\xA6", "Setup"},
+        {"Install the grammar for this file's language", "Setup"},
+        {"Install a missing program\xE2\x80\xA6", "Setup"},
+        {"Put the blit command on the PATH", "Setup"},
+        {"Check for updates", "Setup"},
+    };
+    auto file_sub = [&](const std::string& title) -> const char* {
+        for (const auto& [t, sub] : kFileSubs)
+            if (title == t) return sub;
+        return nullptr;
+    };
     const std::vector<CommandLeaf> tree = command_tree();
     auto group_name = [&](const std::string& keys) {
         for (const auto& [k, n] : kNames)
@@ -1843,6 +1889,7 @@ void App::menu_create() {
                 std::string menu = base;
                 for (size_t n = g.size() + 1; !root && n < l.keys.size(); ++n)
                     if (const std::string pre = l.keys.substr(0, n); is_group(pre)) menu += "/" + group_name(pre);
+                if (const char* fs = name == "File" && !sub ? file_sub(l.command) : nullptr) menu = name + "/" + fs;
                 add(menu, l.command, false);
             }
             rule(name);

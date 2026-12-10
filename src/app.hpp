@@ -813,6 +813,7 @@ private:
     void fwimage_readback();
     std::string fwimage_dump();
     bool debug_board_stopped();
+    std::string debug_fault_title();
     void debug_read_bytes(u64 addr, u64 len, std::function<void(std::string, u64)> then);
     void debug_repl(const std::string& line, std::function<void(bool, std::string)> then);
     // Device actions without a debug session (appactions.cpp).
@@ -1714,6 +1715,7 @@ private:
     float focus_pt_ = 0;
     bool focus_full_ = false;
     bool focus_dock_ = false;  // the terminals' split was on show before presentation mode hid it
+    u64 focus_md_source_ = 0;  // presenting a Markdown file: its source, whose tab comes back after (its preview presented)
     // Soft wrap (appwrap.cpp).
     bool wrap_wanted(const Pane& p, const Doc* d = nullptr) const;  // (d: one of its files not in front)
     u32 wrap_width(const Pane& p) const;
@@ -2267,6 +2269,8 @@ private:
     // The Markdown preview (appmarkdown.cpp, markdown.cpp, diagram.cpp): a tab
     // beside a Markdown file that shows it drawn, Mermaid diagrams and all.
     void md_open();
+    void md_present();             // presentation mode on a Markdown file: its preview in its own split, in front
+    bool md_slide(Doc& view, int by);  // presenting a preview: to the next (1) or the one before (-1) of its slides (--- between them, else its headings)
     // The project's shape (apparch.cpp, archmodel.hpp): what changes with
     // the file in front, files that change together with no link, the
     // folders' dependency matrix, the code against a sketch of its
@@ -2572,6 +2576,7 @@ private:
     // Waves (appwave.cpp): a dump in a tab of its own (wavetabs.hpp: what
     // it shows and is asked); Waves lends it the app's services.
     struct Waves;
+    void wave_names_again();
     std::vector<WaveView*> wave_views(bool front) const;  // in their tabs' order (front: those in front of their splits)
     void wave_compare_pick();  // "Waves: compare with another wave tab…"
     // A dump in a tab of its own: after the one in front, or (`in`) in place
@@ -4352,6 +4357,7 @@ private:
     void script_expire();
     int script_wait_ms() const;
     void script_jobs();
+    void script_system_done(const std::string& owner, const std::string& program, bool show, int code, std::string_view out, std::string_view err);
     void script_close_floats();
     void script_replace(Doc& d, u64 start, u64 end, std::string_view text);
     void script_group(Doc& d);

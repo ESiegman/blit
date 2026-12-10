@@ -746,7 +746,7 @@ struct DebugSession {
     // is read (none while the stop is not at a fault).
     std::string elf;
     u64 fault_gen = 0;
-    bool fault_looked = false, fault_busy = false, at_break = false;
+    bool fault_looked = false, fault_busy = false, at_break = false, fault_task_asked = false;
     FaultFacts fault_facts;
     struct FaultNames {
         std::atomic<bool> done{false};
@@ -761,7 +761,7 @@ struct DebugSession {
         fault_names.reset();
         fault_where.clear();
         fault.reset();
-        fault_looked = fault_busy = false;
+        fault_looked = fault_busy = fault_task_asked = false;
     }
     // F5's: the program's environment given in the launch's arguments too,
     // the run configuration's own laid over them (`over`), its input and
@@ -4186,6 +4186,7 @@ void Debugger::debug_read_words(u64 addr, u32 count, std::function<void(std::vec
 }
 
 bool Debugger::debug_board_stopped() const { return s_->dap && s_->board && s_->state == State::kStopped; }
+std::string Debugger::debug_fault_title() const { return s_->fault && s_->state == State::kStopped ? s_->fault->title : std::string(); }
 
 // Bytes read in pieces of 4 KB, one after the other, until all are or one
 // cannot be.
@@ -4356,6 +4357,11 @@ void Debugger::debug_fault_done(u64 gen) {
     const std::vector<u64> addrs = fault_addresses(f);
     // (RISC-V's needs the names to say whether it is in the trap handler at all; the others' do not.)
     const bool maybe = f.arch == FaultFacts::kRiscV || fault_report(f, {}).fault;
+    // (A fault: the task that was running asked of the kernel first, for the report's top line.)
+    if (maybe && !u.fault_task_asked && u.dap && !u.frames.empty()) {
+        u.fault_task_asked = true;
+        return debug_fault_task(gen, 0);
+    }
     if (!maybe || addrs.empty() || u.elf.empty()) {
         job->done = true;
         return debug_fault_take();
@@ -4370,6 +4376,33 @@ void Debugger::debug_fault_done(u64 gen) {
         job->done = true;
         wake();
     }).detach();
+}
+
+// The running task's name, by each kernel's current-task pointer in turn
+// (FreeRTOS's, its SMP build's, Zephyr's, ThreadX's): the first that
+// evaluates is it; none, and the report names no task.
+void Debugger::debug_fault_task(u64 gen, size_t i) {
+    static constexpr const char* kExprs[] = {"pxCurrentTCB->pcTaskName", "pxCurrentTCBs[0]->pcTaskName", "_kernel.cpus[0].current->name",
+                                             "_tx_thread_current_ptr->tx_thread_name"};
+    State& u = *s_;
+    if (gen != u.fault_gen) return;
+    if (i >= std::size(kExprs) || !u.dap || u.frames.empty()) return debug_fault_done(gen);
+    ++u.asking;
+    u.dap->request("evaluate", "{\"expression\":" + quoted(kExprs[i]) + ",\"frameId\":" + std::to_string(u.frames[0].id) + ",\"context\":\"watch\"}",
+                   [this, gen, i](const Dap::Message& m) {
+                       State& v = *s_;
+                       if (v.asking) --v.asking;
+                       if (gen != v.fault_gen) return;
+                       // (gdb's: "sampler", '\000' <repeats 7 times>; or 0x20000a10 "producer")
+                       const std::string_view r = m.success ? m.body()["result"].str() : std::string_view();
+                       const size_t open = r.find('"');
+                       if (open == std::string_view::npos) return debug_fault_task(gen, i + 1);
+                       const size_t end = r.find_first_of("\"\\", open + 1);
+                       const std::string name(r.substr(open + 1, end == std::string_view::npos ? std::string_view::npos : end - open - 1));
+                       if (name.empty()) return debug_fault_task(gen, i + 1);
+                       v.fault_facts.task = name;
+                       debug_fault_done(gen);
+                   });
 }
 
 // The names come: the report made, shown in the Debug tab (and in its own

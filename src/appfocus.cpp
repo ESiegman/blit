@@ -27,8 +27,13 @@ void App::focus_toggle(u8 mode) {
     if (focus_mode_ == kFocusShow && was != kFocusShow) {
         focus_dock_ = dock_pane() != nullptr;
         if (focus_dock_) dock_hide();
-    } else if (was == kFocusShow && focus_mode_ != kFocusShow && std::exchange(focus_dock_, false)) {
-        dock_show(pane_);
+        md_present();  // (a Markdown file: presented as its preview, slide by slide)
+    } else if (was == kFocusShow && focus_mode_ != kFocusShow) {
+        if (std::exchange(focus_dock_, false)) dock_show(pane_);
+        // (The Markdown file's own tab in front again, where it is in this split.)
+        if (const u64 src = std::exchange(focus_md_source_, 0); src && pane_)
+            for (size_t i = 0; i < pane_->docs.size(); ++i)
+                if (pane_->docs[i]->id == src) tab_show(i);
     }
     if (focus_mode_ == kFocusNone) {
         if (win_ && !focus_full_) SDL_SetWindowFullscreen(win_, false);

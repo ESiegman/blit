@@ -925,6 +925,10 @@ def test_new_board_projects(t):
     make("STM32", "fw2", ";project:configure=false;project:flash=ST-LINK (probe-rs)")
     t.check("ST-LINK: probe-rs", run(t, p + "/fw2", "buildwait;flashdump"), "fw2: tool probe-rs | board  | cable  | interface  | target  | device  | address  | bitstream ")
 
+    t.check("FreeRTOS on QEMU: made, main.c open", make("FreeRTOS", "rtos", ";project:configure=false"), "src/main.c")
+    t.check("its files", files_in(p + "/rtos"), "./.blit/run.json ./.clangd ./CMakeLists.txt ./README.md ./cmake/arm-none-eabi.cmake ./include/FreeRTOSConfig.h ./mps2-an385.ld ./src/main.c ./src/startup.c ")
+    t.check("QEMU's machine, and the syscall priority its Cortex-M3 can hold", ('"chip": "mps2-an385"' in read(p + "/rtos/.blit/run.json"), "#define configMAX_SYSCALL_INTERRUPT_PRIORITY (5 << (8 - configPRIO_BITS))" in read(p + "/rtos/include/FreeRTOSConfig.h")), (True, True))
+
     t.check("ESP-IDF: made, main.c open", make("ESP-IDF", "hello", ";project:chip=esp32c3"), "main/main.c")
     t.check("its files", files_in(p + "/hello"), "./.clangd ./CMakeLists.txt ./README.md ./main/CMakeLists.txt ./main/main.c ./sdkconfig.defaults ")
     t.check("the chip", read(p + "/hello/sdkconfig.defaults"), 'CONFIG_IDF_TARGET="esp32c3"\n')
@@ -974,13 +978,15 @@ blit.project.add("Notes", {description = "Markdown notes",
   create = function(dir, v)
     blit.fs.write(dir .. "/notes.md", "# " .. v.title .. (v.toc and "\\n\\n[TOC]\\n" or "\\n"))
     return "notes.md"
-  end})
+  end,
+  build = "make", test = "make check"})
 blit.project.remove("Python")
 """,
     )
     t.check('a kind taken away is not there', run(t, none, "newproject;project:where=%s;project:kind=Python;projectdump" % p, init=kind), 'kind=C++ name= where=~/projects git=on | target=Program std=23 libraries= tests=CTest warnings=Standard sanitizers=Address + undefined tuning=Portable lto=false openmp=false pymodule=None generator=Ninja presets=true clangd=true tidy=false format=None readme=true configure=true | at 0')
     t.check('blit.project.add: its create made it, and its file is open', run(t, none, "newproject;project:where=%s;project:kind=Notes;project:title=Ideas;project:git=false;project:name=notes;projectcreate;projectwait;frame;statusdump" % p, init=kind), 'NORMAL notes.md | Ln 1, Col 1 Spaces: 4 LF Markdown')
     t.check('with the values set', read(p + "/notes/notes.md").replace("\n", "|"), '# Ideas||[TOC]|')
+    t.check("the kind's build and test commands: the project's own tasks", read(p + "/notes/.blit/tasks.json"), '{ "tasks": [\n  { "label": "Build", "command": "make" },\n  { "label": "Test", "command": "make check" }\n] }\n')
 
 
 def test_run_configurations(t):
