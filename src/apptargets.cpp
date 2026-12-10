@@ -754,6 +754,8 @@ struct App::LabUi {
     Lsp::Inspected insp;  // what the language servers said of the word at the cursor (insp.offset: where; ~0 nothing yet)
     // The symbol's layout in memory (Clang's, App::struct_layout_ask): asked
     // once for each text and name, and what came back.
+    int insp_scroll = 0, insp_content = 0, insp_room = 0;
+    u64 insp_key_shown = ~0ull;  // (the Inspector's text: scrolled by, its height, the room for it, px)
     std::string layout_key, layout_why;
     bool layout_busy = false;
     std::vector<RecordLayout> layouts;
@@ -1911,6 +1913,7 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
                         }
                         if (record && lay) {
                             kv("size", bytes(lay->size) + " \xC2\xB7 align " + std::to_string(lay->align));
+                            if (lay->size > 64) kv("cache lines", std::to_string((lay->size + 63) / 64) + " (64 bytes each)");
                             if (const u64 pad = lay->padding(); pad) kv("padding", bytes(pad) + " (" + std::to_string(pad * 100 / std::max<u64>(1, lay->size)) + "%)", kTAmber);
                             else kv("padding", "none", kTMuted);
                         }
@@ -2022,28 +2025,67 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
                     const float what = r.padding ? 2.0f : &r == mine ? 3.0f : (odd = !odd) ? 0.0f : 1.0f;
                     if (a1 > a0) bar.segs.push_back({a0, std::min(1.0f, a1), what});
                 }
+                // (Where each cache line of 64 bytes starts, when there are few enough to tell apart.)
+                if (lay_size > 64 && lay_size <= 64 * 32)
+                    for (u64 b = 64; b < lay_size; b += 64) bar.segs.push_back({static_cast<float>(b) / total, static_cast<float>(b) / total, 4.0f});
                 L.push_back(std::move(bar));
-                size_t shown = 0;
                 // (A member's own fields under it, one level down, unless they
                 // are a library's insides: std::'s, or one with no name.)
+                std::vector<const LayoutRow*> listed;
                 bool inside_library = false;
                 for (const LayoutRow& r : lay->rows) {
                     if (r.depth == 0) inside_library = r.type.find("std::") != std::string::npos || r.type.find("__") != std::string::npos;
                     if (r.depth > 1 || (r.depth == 1 && (inside_library || r.name.find('/') != std::string::npos || (!r.padding && !r.size && r.bit_from < 0)))) continue;
-                    if (++shown > 40) {
-                        prose("and more: \"Show the struct's layout\" has every row", kTMuted, 1);
-                        break;
-                    }
+                    listed.push_back(&r);
+                }
+                std::map<const LayoutRow*, std::string> hole_after;
+                auto lay_row = [&](const LayoutRow& r, bool flat) {
                     std::string off = std::to_string(r.offset);
                     if (r.bit_from >= 0) off += ":" + std::to_string(r.bit_from) + "\xE2\x80\x93" + std::to_string(r.bit_to);
                     const std::string size = r.bit_from >= 0 ? std::to_string(r.bit_to - r.bit_from + 1) + " bits" : std::to_string(r.size) + " B";
                     std::string type = r.type;
                     for (const char* q : {"class ", "struct ", "union ", "enum "})
                         if (type.starts_with(q)) type.erase(0, std::strlen(q));
-                    ILine row{ILine::kLayRow, off, std::string(r.depth * 2, ' ') + (r.padding ? std::string("padding") : r.base ? type : r.name), r.padding || r.base ? std::string() : type, size};
+                    const auto af = flat && r.padding ? hole_after.find(&r) : hole_after.end();
+                    ILine row{ILine::kLayRow, off, std::string(flat ? 0 : r.depth * 2, ' ') + (r.padding ? std::string("padding") : r.base ? type : r.name),
+                              r.padding ? (af != hole_after.end() && !af->second.empty() ? "after " + af->second : std::string()) : r.base ? std::string() : type, size};
                     row.ta = r.padding ? kTAmber : &r == mine ? kTAccent : r.base || r.depth ? kTMuted : kTText;
                     row.bold = &r == mine;
                     L.push_back(std::move(row));
+                };
+                // A big record: first what matters in it (its largest fields,
+                // its holes, largest first), then its first rows, and the rest
+                // in a table a click away.
+                constexpr size_t kMost = 30, kFirst = 16, kTop = 5;
+                if (listed.size() > kMost) {
+                    std::vector<const LayoutRow*> fields, holes;
+                    u64 hole_bytes = 0;
+                    std::map<const LayoutRow*, std::string> after;  // (a hole: the field it comes after)
+                    std::string last;
+                    for (const LayoutRow& r : lay->rows) {
+                        if (r.depth != 0) continue;
+                        if (r.padding) holes.push_back(&r), hole_bytes += r.size, after[&r] = last;
+                        else if (r.bit_from < 0) fields.push_back(&r);
+                        if (!r.padding) last = r.name;
+                    }
+                    hole_after = std::move(after);
+                    auto by_size = [](const LayoutRow* x, const LayoutRow* y) { return x->size > y->size; };
+                    std::ranges::stable_sort(fields, by_size);
+                    std::ranges::stable_sort(holes, by_size);
+                    L.push_back({ILine::kText, "largest fields", {}, {}, {}, kTMuted, kTText, kTMuted, true});
+                    for (size_t k = 0; k < fields.size() && k < kTop; ++k) lay_row(*fields[k], true);
+                    if (!holes.empty()) {
+                        L.push_back({ILine::kText, std::to_string(holes.size()) + (holes.size() == 1 ? " hole, " : " holes, ") + std::to_string(hole_bytes) + " bytes", {}, {}, {}, kTAmber, kTText, kTMuted, true});
+                        for (size_t k = 0; k < holes.size() && k < kTop; ++k) lay_row(*holes[k], true);
+                    }
+                    L.push_back({ILine::kText, "in order", {}, {}, {}, kTMuted, kTText, kTMuted, true});
+                }
+                const size_t first = listed.size() > kMost ? kFirst : listed.size();
+                for (size_t k = 0; k < first; ++k) lay_row(*listed[k], false);
+                if (listed.size() > first) {
+                    // (The rest, and every row deeper down: the command's table.)
+                    ILine all{ILine::kItem, "All " + std::to_string(listed.size()) + " rows, in a table", "", "command", "layout"};
+                    L.push_back(std::move(all));
                 }
             } else if (u.layout_busy && !u.layout_key.empty()) {
                 prose("Laying it out with Clang\xE2\x80\xA6", kTMuted, 1);
@@ -2129,10 +2171,16 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
     ui.rect(x0, y0 + hh - 1, width, 1, c.line);
     ui.clip(x0 + pt(1), y0 + hh, x0 + width, y1);
     const int lx = x0 + pt(14), lr = x0 + width - pt(14);
-    int y = y0 + hh + pt(8);
+    // (Scrolled by the wheel when it is taller than the room: lab_wheel. A
+    // symbol of another place starts at the top.)
+    if (u.insp_key_shown != u.word_off) u.insp_key_shown = u.word_off, u.insp_scroll = 0;
+    u.insp_room = y1 - (y0 + hh);
+    u.insp_scroll = std::clamp(u.insp_scroll, 0, std::max(0, u.insp_content - u.insp_room + pt(16)));
+    const int y_top = y0 + hh + pt(8) - u.insp_scroll;
+    int y = y_top;
     const int lh = pt(19);
     // (The places to go to, as last drawn: a click on one opens it.)
-    u.spots.erase(std::remove_if(u.spots.begin(), u.spots.end(), [](const LabUi::Spot& s) { return s.command.starts_with("\x05"); }), u.spots.end());
+    u.spots.erase(std::remove_if(u.spots.begin(), u.spots.end(), [](const LabUi::Spot& s) { return s.command.starts_with("\x05") || s.command.starts_with("\x06"); }), u.spots.end());
     // A code well's colour: a little of the way from the panel to the text.
     float well[4];
     for (int k = 0; k < 3; ++k) well[k] = c.chrome[k] + (c.text[k] - c.chrome[k]) * (c.dark ? 0.06f : 0.045f);
@@ -2155,8 +2203,12 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
         }
         if (at < text.size()) ui.code(px, y_, h_, std::string_view(text).substr(at), 11, plain);
     };
-    for (size_t i = 0; i < u.lines.size() && y < y1; ++i) {
+    for (size_t i = 0; i < u.lines.size(); ++i) {
         const ILine& l = u.lines[i];
+        if (y > y1 + pt(40)) {  // (below the room: only how tall it is counted)
+            y += l.kind == ILine::kHead ? pt(36) : l.kind == ILine::kTitle ? pt(26) : l.kind == ILine::kBar ? pt(27) : lh;
+            continue;
+        }
         switch (l.kind) {
             case ILine::kHead: {
                 if (i > 0) {
@@ -2213,22 +2265,52 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
             case ILine::kBar: {
                 // The record's bytes as a bar: its fields taking turns in two
                 // tones, holes amber and hatched, the one at the cursor lit.
-                const int bh = pt(14), by = y + pt(3), bw = lr - lx;
+                // Each stretch at least a few pixels (a big array does not hide
+                // the small fields), the rest shared by their sizes; the cache
+                // lines' starts cut across it.
+                const int bh = pt(14), by = y + pt(3), bw = lr - lx, least = std::max(2, pt(3));
                 ui.rect(lx, by, bw, bh, c.faint, static_cast<float>(pt(3)), 0.25f);
-                for (const auto& sg : l.segs) {
-                    const int a = lx + static_cast<int>(std::lround(sg[0] * static_cast<float>(bw))), b = lx + static_cast<int>(std::lround(sg[1] * static_cast<float>(bw)));
+                std::vector<const std::array<float, 3>*> parts;
+                float sum = 0;
+                for (const auto& sg : l.segs)
+                    if (sg[2] < 4.0f) parts.push_back(&sg), sum += sg[1] - sg[0];
+                const int n = static_cast<int>(parts.size());
+                const bool room = n * least < bw;
+                std::vector<int> xs(parts.size() + 1, lx);
+                for (int k = 0; k < n; ++k) {
+                    const float share = sum > 0 ? ((*parts[static_cast<size_t>(k)])[1] - (*parts[static_cast<size_t>(k)])[0]) / sum : 0;
+                    const float wk = room ? static_cast<float>(least) + static_cast<float>(bw - n * least) * share : static_cast<float>(bw) * share;
+                    xs[static_cast<size_t>(k) + 1] = lx + static_cast<int>(std::lround(static_cast<float>(xs[static_cast<size_t>(k)] - lx) + wk));
+                }
+                if (n) xs.back() = lx + bw;
+                auto px_of = [&](float f) {  // (a share of the record, where it falls on the bar)
+                    for (int k = 0; k < n; ++k) {
+                        const auto& sg = *parts[static_cast<size_t>(k)];
+                        if (f >= sg[0] && f <= sg[1] && sg[1] > sg[0]) return xs[static_cast<size_t>(k)] + static_cast<int>(std::lround((f - sg[0]) / (sg[1] - sg[0]) * static_cast<float>(xs[static_cast<size_t>(k) + 1] - xs[static_cast<size_t>(k)])));
+                        if (f < sg[0]) return xs[static_cast<size_t>(k)];
+                    }
+                    return lx + bw;
+                };
+                for (int k = 0; k < n; ++k) {
+                    const auto& sg = *parts[static_cast<size_t>(k)];
+                    const int a = xs[static_cast<size_t>(k)], b = xs[static_cast<size_t>(k) + 1];
                     const int sw = std::max(1, b - a - (b - a > pt(3) ? std::max(1, pt(1)) : 0));
                     if (sg[2] == 2.0f) {
                         ui.rect(a, by, sw, bh, c.amber, static_cast<float>(pt(2)), 0.22f);
                         for (int hx = a - bh; hx < a + sw; hx += pt(5))  // (hatched)
-                            for (int k = 0; k < bh; k += std::max(1, pt(1))) {
-                                const int px2 = hx + k;
-                                if (px2 >= a && px2 < a + sw) ui.rect(px2, by + bh - 1 - k, std::max(1, pt(1)), std::max(1, pt(1)), c.amber, 0, 0.55f);
+                            for (int q = 0; q < bh; q += std::max(1, pt(1))) {
+                                const int px2 = hx + q;
+                                if (px2 >= a && px2 < a + sw) ui.rect(px2, by + bh - 1 - q, std::max(1, pt(1)), std::max(1, pt(1)), c.amber, 0, 0.55f);
                             }
                     } else {
                         ui.rect(a, by, sw, bh, sg[2] == 3.0f ? c.accent : c.blue, static_cast<float>(pt(2)), sg[2] == 3.0f ? 1.0f : sg[2] == 0.0f ? 0.55f : 0.32f);
                     }
                 }
+                for (const auto& sg : l.segs)
+                    if (sg[2] == 4.0f) {
+                        const int tx = px_of(sg[0]);
+                        ui.rect(tx, by - pt(2), std::max(1, pt(1)), bh + pt(4), c.text, 0, 0.7f);
+                    }
                 y += bh + pt(10);
                 break;
             }
@@ -2249,10 +2331,10 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
                 const size_t me = u.spots.size();
                 const bool hot = u.hover >= 0 && static_cast<size_t>(u.hover) == me;
                 if (hot) ui.rect(lx - pt(4), y, lr - lx + pt(8), lh, c.hover, static_cast<float>(pt(4)));
-                if (l.c == "file") ui.text(lx + pt(8), y, lh, l.a, 11.5f, c.accent, false, lr - lx - pt(16) - loc_w);
+                if (l.c == "file" || l.c == "command") ui.text(lx + pt(8), y, lh, l.a, 11.5f, c.accent, false, lr - lx - pt(16) - loc_w);
                 else ui.code(lx + pt(8), y, lh, l.a, 11, c.accent, lr - lx - pt(16) - loc_w);
                 if (!l.b.empty()) ui.text_end(lr, y, lh, l.b, 10.5f, c.muted);
-                u.spots.push_back({lx - pt(4), y, lr + pt(4), y + lh, 0, "\x05" + std::to_string(l.line) + ":" + std::to_string(l.col) + ":" + l.d});
+                u.spots.push_back({lx - pt(4), y, lr + pt(4), y + lh, 0, l.c == "command" ? "\x06" + l.d : "\x05" + std::to_string(l.line) + ":" + std::to_string(l.col) + ":" + l.d});
                 y += lh;
                 break;
             }
@@ -2287,7 +2369,21 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
             }
         }
     }
+    u.insp_content = y + u.insp_scroll - (y0 + hh + pt(8));
     ui.unclip();
+}
+
+// The wheel over the Inspector scrolls its text.
+bool App::lab_wheel(const SDL_MouseWheelEvent& w) {
+    if (!lab_ || !lab_->inspector) return false;
+    LabUi& u = *lab_;
+    const int iw = inspector_px();
+    const int px = static_cast<int>(mouse_x_ * density_), py = static_cast<int>(mouse_y_ * density_);
+    const int x0 = px_w_ - rstrip_px() - iw;
+    if (!iw || px < x0 || px >= px_w_ - rstrip_px() || py < toolbar_px() || py >= px_h_ - status_px()) return false;
+    u.insp_scroll = std::clamp(u.insp_scroll - static_cast<int>(w.y * static_cast<float>(pt(19)) * 3), 0, std::max(0, u.insp_content - u.insp_room + pt(16)));
+    dirty_ = true;
+    return true;
 }
 
 // A click on the Inspector: its hide button; the rest of it is its own.
@@ -2302,6 +2398,10 @@ bool App::lab_mouse_down(int px, int py) {
         if (px < s.x0 || px >= s.x1 || py < s.y0 || py >= s.y1) continue;
         if (s.command == "\x02") {
             lab_toggle_inspector();
+            break;
+        }
+        if (s.command == "\x06layout") {  // the record's every row: the command's table
+            struct_layout_show();
             break;
         }
         if (s.command.starts_with("\x05")) {  // a place the symbol is: "\x05LINE:COL:PATH"

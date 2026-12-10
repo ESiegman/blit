@@ -2997,6 +2997,7 @@ void App::on_wheel(const SDL_MouseWheelEvent& w) {
     if (find_open_ && find_wheel(w)) return;   // the box that finds things is open: its list turns
     if (chrome_here() && panel_wheel(w)) return;  // the mouse is over the side panel
     if (chrome_here() && right_wheel(w)) return;  // or the right strip's tool window
+    if (chrome_here() && lab_wheel(w)) return;   // or the Inspector
     if (prof_wheel(w)) return;   // or over a profile's tab
     if (trace_wheel(w)) return;  // or a trace's
     if (md_wheel(w)) return;     // or a Markdown preview

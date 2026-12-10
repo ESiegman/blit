@@ -4117,6 +4117,7 @@ public:  // (the leader's menu and the card painters ask these from outside the 
     int right_px();  // the right strip and the Inspector beside it
     void lab_inspector_layout(int w, int h, FrameDesc& fd);
     bool lab_mouse_down(int px, int py);
+    bool lab_wheel(const SDL_MouseWheelEvent& w);  // the Inspector's text scrolled
     void events_tick();
 
     // The leader (appleader.cpp): a key (editor.leader, Space unless set)
