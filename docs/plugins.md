@@ -552,3 +552,64 @@ long enough to hold up typing (`diag.slow_ms`) is in "Show blit's own
 state". A mapping that types itself is stopped 20 deep. Things
 `init.lua` asks for that need the window (`blit.open`, `blit.cmd`) happen
 once the window is there.
+
+## Example: a droplets panel
+
+A plugin is a folder in `~/.local/share/blit/plugins/` with `plugin/*.lua`
+to run. This one lists DigitalOcean droplets through `doctl` in a tab of
+the side panel, with keys to refresh and destroy, and a command menu entry
+(`\ D d`) to toggle it:
+
+```lua
+-- ~/.local/share/blit/plugins/droplets/plugin/droplets.lua
+local st = blit.plugin.state({ droplets = {} })   -- kept across reloads
+
+local function refresh()
+  blit.system({ "doctl", "compute", "droplet", "list",
+                "--format", "ID,Name,PublicIPv4,Status", "--no-header" }, {}, function(r)
+    if r.code ~= 0 then return blit.notify("doctl: " .. r.stderr, "error") end
+    st.droplets = {}
+    for line in r.stdout:gmatch("[^\n]+") do
+      local id, name, ip, status = line:match("^(%S+)%s+(%S+)%s+(%S+)%s+(%S+)")
+      if id then st.droplets[#st.droplets + 1] = { id = id, name = name, ip = ip, status = status } end
+    end
+    blit.panel.refresh("droplets")
+    blit.panel.badge("droplets", #st.droplets > 0 and tostring(#st.droplets) or nil)
+  end)
+end
+
+blit.panel.add("droplets", {
+  title = "Droplets", icon = "server", empty = "No droplets",
+  render = function()
+    local rows = {}
+    for _, d in ipairs(st.droplets) do
+      rows[#rows + 1] = { text = d.name, detail = d.status, icon = "server",
+                          detail_ink = d.status == "active" and "added" or "warning", droplet = d }
+      rows[#rows + 1] = { text = d.ip, indent = 1, ink = "muted", droplet = d }
+    end
+    return rows
+  end,
+  open = function(row) blit.notify("ssh root@" .. row.droplet.ip) end,
+  keys = {
+    { "r", refresh, "refresh" },
+    { "x", function(row)
+        blit.ui.select({ "No, keep it", "Yes, destroy " .. row.droplet.name }, { prompt = "Destroy?" },
+          function(_, i)
+            if i ~= 2 then return end
+            blit.system({ "doctl", "compute", "droplet", "delete", row.droplet.id, "--force" }, {}, refresh)
+          end)
+      end, "destroy" },
+  },
+  actions = { { icon = "refresh", tip = "Refresh", run = refresh } },
+  on_show = refresh,
+})
+
+blit.menu.group("D", "droplets")
+blit.menu.add("Dd", "show droplets", function() blit.panel.toggle("droplets") end)
+```
+
+Saving the file reloads it, and the tab changes while blit runs (left). A
+fuller version of the plugin, with creating MI300X droplets, cost so far, an
+SSH readiness check and a status bar item, is on the right:
+
+<img src="media/plugin.gif" alt="the droplets plugin edited and saved, and its side panel tab changing at once" width="49%"> <img src="media/plugin.png" alt="a Droplets tab in blit's left strip, listing one MI300X droplet with its address, uptime and cost" width="49%">

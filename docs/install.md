@@ -162,9 +162,7 @@ brew tap ESiegman/blit https://github.com/ESiegman/blit
 brew install --HEAD ESiegman/blit/blit
 ```
 
-That builds blit.app from `main` and puts `blit` on the PATH (the
-repository is private: brew's git needs to reach it, which `gh auth
-setup-git` sees to).
+That builds blit.app from `main` and puts `blit` on the PATH.
 
 **`blit` in a terminal.** With a blit already running, `blit file` opens
 the file as a tab in its window and returns at once; with none running it
