@@ -44,7 +44,7 @@ def hdl(t):
     machines these tests run on, so these lines are not any simulator's
     real output."""
     setup(t)
-    with open(os.path.join(t.here, "..", "docs", "manual.md")) as f:
+    with open(os.path.join(t.here, "..", "docs", "build-and-test.md")) as f:
         manual = f.read().split("\n")
     section, on = [], False
     for l in manual:

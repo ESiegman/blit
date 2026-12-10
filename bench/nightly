@@ -19,7 +19,7 @@ spread (the median absolute deviation, scaled to a standard deviation) and
 2%, it prints a regression notice, and exits with 3. Improvements past the
 noise the same way are printed too. Fewer than 5 nights: nothing is judged.
 
-It installs nothing itself: a cron line runs it (see BENCH.md).
+It installs nothing itself: a cron line runs it (see the local BENCH.md).
 """
 import argparse
 import datetime

@@ -240,7 +240,7 @@ jobs:
           fontconfig and FreeType come from the system.
 
           Keys on Linux: Ctrl where a Mac has Cmd, with Vim's own Ctrl keys
-          kept while its modes are on (docs/manual.md, "Keys without Cmd").
+          kept while its modes are on (docs/commands.md, "Keys without Cmd").
           Syntax colours come from grammars blit builds itself
           (\`blit --install-grammar all\`), which needs a C compiler.
 

@@ -7,7 +7,7 @@
 -- focus. A setting that is wrong is reported with its line number, and the
 -- default stays.
 --
--- `blit --info` prints what blit ended up using. README.md, "Scripts and
+-- `blit --info` prints what blit ended up using. docs/plugins.md, "Scripts and
 -- plugins", lists everything else this file can do: mappings, commands,
 -- events, timers, programs, boxes, plugins.
 

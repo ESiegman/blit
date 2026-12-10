@@ -1,0 +1,369 @@
+# FPGAs
+
+FPGA builds (Vivado, yosys and nextpnr) read into timing and resource use, high-level synthesis, Vivado's Tcl console, the Timing, Pins and ILA tabs, and block designs.
+
+## FPGA reports
+
+A tool's report (`.rpt`, `.twr`, `.mrp`, `.summary`, `.utilization`,
+`.par`, `.tws`) opens as text, and blit reads it as its sections and
+tables: Vivado's and Radiant's boxed tables (`+---+` and `|`) and the
+`| Key : Value` block at their top, Quartus's tables (`;`), columns set out
+under a row of dashes (Vivado's timing summary), blocks of `Key : Value`
+lines (Vivado's settings; Diamond's and Radiant's `.mrp`, "Number of ...: N
+out of M (P%)" as used, available and percent), nextpnr's "Device
+utilisation" (used of total) and yosys's stat (each module's counts and
+its cells). Its sections are the numbered headings ("1. Slice Logic",
+"1.1 ..."), an underlined line ("Design Summary"), a heading in a box of
+dashes ("| Timer Settings") and yosys's `=== name ===`.
+
+- `gO` lists the sections; one chosen is gone to.
+- **Enter** on a table's line opens that table in the table view, to sort
+  and filter, named by the report and its section. Enter on another line
+  goes to what the word under the cursor names in the design's sources (a
+  cell, a net, a register; a pin's `/C` left off), as the path map finds
+  it (see Waves).
+- **`gd`** on a cell of such a table goes to what the cell names in the
+  design's sources, as Enter on that word in the report does: an
+  instance in a utilization's hierarchy (`u_cnt`), a register or a net
+  (`u_cnt/q_reg[2]/Q`). A cell of words names nothing and is said so.
+- **Show the report's tables** (and Cmd+Shift+V in a report) lists every
+  table, its section, rows and line; one chosen opens.
+
+## FPGA build results
+
+When an FPGA build ends (a task of kind `synthesis` in `.blit/tasks.json`,
+or one whose command runs `vivado`, `yosys`, `nextpnr-*`, `radiantc`,
+`diamondc` or `pnmainc`, or whose output gave nextpnr's or Vivado's
+timing), blit reads what it came to from its output and the reports it
+wrote during the run (under the folder it ran in, six folders deep:
+`.rpt`, `.twr`, `.mrp`, `.json`, `.txt`, `.summary`, `.log`, `.stat`,
+`.utilization`; on another machine through its `find`):
+
+| Tool | Timing | Resources |
+|---|---|---|
+| Vivado | `report_timing_summary`: the design's WNS, TNS, WHS and THS and failing endpoints, each clock's (the Intra Clock Table) and its frequency (the Clock Summary) | `report_utilization`: each table's top rows (Slice or CLB LUTs and Registers, Block RAM Tile, URAM, DSPs, Bonded IOB, BUFGCTRL), used of available |
+| nextpnr | `--report` JSON's `fmax` (achieved and asked for, by clock), else its log's "Max frequency for clock" | its `utilization` (used and available by bel type), else its log's "Device utilisation" |
+| yosys | | `stat` (text or `-json`): the cells by type, counted |
+| Radiant, Diamond | Diamond's `.twr`: each `FREQUENCY` preference's maximum, its timing errors | the `.mrp`'s "Number of ...: N out of M" |
+
+Of reports from several stages of one run (Vivado's after synthesis,
+placing and routing), the latest stage's is taken, by its Design State.
+
+Vivado's checks are read too, where the run wrote them: `report_power`
+(the total on-chip power, its dynamic and the device's static part, the
+junction temperature and how confident Vivado is in the figure),
+`report_methodology` and `report_drc` (each rule's ID, severity, what it
+checks and how many times it was broken) and `report_cdc` (the clock
+domain crossings found, by ID and severity). The project template and
+the generated `build.tcl` write all three to `build/`. (The readers were
+written from Vivado 2026.2's documented layout; the test reports are
+written by hand in it, not saved by Vivado.)
+
+The task's row (and the Run button, where it has room) then reads, for
+example, `WNS +6.900 ns (-0.516), TNS +0.000 ns, WHS +0.280 ns · LUT 0.04%
+(+2), FF 0.07%`: the design's slacks (nextpnr's: each clock's fastest and
+its slack), then the use of LUTs, registers, block RAM, URAM and DSPs
+(those with none used left out), each with its change since the task's
+run before, then the power (`0.072 W`) and how many critical and other
+CDC and methodology findings there were. What each task's last run came to is kept in blit's cache, so
+the first run after blit starts is set against the last one before.
+
+**Show the run's results** opens them whole in the Docs tab (the Run
+button's task's, else the last FPGA build's): the tool, part and stage;
+timing for the design and per clock; every resource used, with what is
+available, its percent, the run before's figure and the change; the power
+(now, and its change); the clock domain crossings, methodology and DRC
+findings, each rule with its count and change; the run's
+errors and warnings; and the files read. `gO` lists its headings.
+
+**Show the placed design** and **Show the routed design** show nextpnr's
+pictures of the device (what `--placed-svg FILE` and `--routed-svg FILE`
+wrote during the run; a name with "rout" in it is the routed one) in a
+tab of their own, as pictures that zoom and move as an image's do. blit
+keeps a copy of each in its cache, so another machine's are shown too,
+and an open tab is drawn again when the next run writes them.
+
+**Vivado's messages.** **Explain the Vivado message** (`\hve`) opens the
+problem picked in the Problems tab (or the build's at the cursor's line)
+in a tab of its own: its ID and words, what it means in plain words and
+what to do about it, then the 45 or so common messages blit explains
+(latches, unconnected ports, multi-driven nets, unplaced or
+unstandardised ports, a clock on a pin that is not clock-capable, failed
+timing, `get_ports` that matched nothing...). **Show Vivado's messages
+explained** opens that list alone. A message blit does not know is said
+to be not, with its ID to look up. init.lua adds its own, or says one of
+blit's its own way: `blit.vivado.explain("Synth 8-7137", "register has
+both set and reset", "Our flops have one or the other: ...")`.
+
+A project hides the messages it does not want to see in
+`.blit/messages.txt`, a rule a line: an ID (`Synth 8-7080`), or an ID and
+words its message must have (`Synth 8-3331: u_debug`, or as Vivado
+writes it, `[Synth 8-3331] u_debug`); `#` starts a comment. A build's
+problems are read through them: those hidden are left out, and the run's
+heading in the Problems tab says how many (`Synth (2 hidden)`). **Hide
+the picked Vivado message in the project** (`\hvH`) adds the picked
+problem's ID. **Write the hidden messages for Vivado (set_msg_config)**
+writes the rules as Vivado's own (`set_msg_config -id {Synth 8-3331}
+-string {u_debug} -suppress`) to `.blit/msg_config.tcl`, for the build's
+script to `source` first, and sends them to the Tcl console's Vivado
+where one runs, so Vivado's own log and reports leave them out too.
+
+**Importing a Vivado project.** **Import a Vivado project (.xpr)…**
+(`\ h v X`) reads the `.xpr` in front, else the one under the working
+folder (asked which where there are several): its part, its design's
+and simulation's tops, and its files by their file sets (`$PPRDIR` and
+`$PSRCDIR` as Vivado has them, a file outside the project's folder
+too). Beside it, it writes `files.f` (the Verilog sources, then the
+simulation's, and `--top`), so the hierarchy, the checks and the
+testbenches find the design; `build.tcl`, the project in non-project mode
+(its part, `read_verilog`, `read_vhdl`, `read_ip` for its IP, `read_xdc`,
+to `build/TOP.bit` with the reports the Build tab reads; block designs
+and other files it names but cannot read that way are listed in it as
+comments); and `.blit/tasks.json` with **Vivado build** (that script),
+**Vivado project's runs** (`open_project`, then `launch_runs impl_1
+-to_step write_bitstream`, the `.xpr` kept as it is and still Vivado's
+to open) and **Simulate TB** (its simulation's top in xsim). A file that
+is there already is kept, and said.
+
+## High-level synthesis (Vitis HLS)
+
+A project with Vitis HLS's `hls_config.cfg` (or another `.cfg` with a
+`[hls]` section; the shallowest one), or a classic Vitis HLS or Vivado
+HLS project (its `hls.app` and a solution folder beside it), runs its
+steps in the output terminal:
+
+| Command | Unified flow (2024.1 on) | Classic project |
+|---|---|---|
+| **Run the HLS C simulation** (`\hvj`) | `vitis-run --mode hls --csim --config hls_config.cfg --work_dir hls` | `csim_design` |
+| **Run HLS synthesis** (`\hvy`) | `v++ -c --mode hls --config hls_config.cfg --work_dir hls` | `csynth_design` |
+| **Run the HLS C/RTL co-simulation** (`\hvz`) | `vitis-run --mode hls --cosim --config hls_config.cfg --work_dir hls` | `cosim_design` |
+
+The unified flow's steps run in the config's folder; a classic project's
+opens the project and its solution in a script given to `vitis_hls -f`
+(`vivado_hls` for a `vivado_hls.app`). The C simulation says whether it
+passed. Synthesis and co-simulation open what they reported in the Docs
+tab, as **Show the HLS report** (`\hvx`) does for the last run:
+
+- the top function, the tool's version, the part and the solution;
+- **To look at**: each loop or module whose initiation interval (II)
+  asked for was not met, or whose timing was not, and each loop that is
+  not pipelined, with how many iterations it runs one after another;
+- **Modules and loops**: each module and its loops, nested, with their
+  latency in cycles and ns, iteration latency, II, trip count, whether
+  pipelined, the tool's issue and slack, and BRAM, DSP, FF, LUT and URAM;
+- **C/RTL co-simulation**: each RTL simulated, passed or failed, its
+  latency and interval (min, average and max) and total cycles.
+
+(Tested with stand-ins for `v++` and `vitis-run` and reports written by
+hand in Vitis HLS's layout, not with Vitis HLS itself.)
+
+## The Tcl console
+
+**Open the Tcl console…** starts an FPGA tool's Tcl shell in the project's
+folder (on the project's machine, if it is on another) and keeps it
+running, so that what it has open (a checkpoint, a design) stays open
+between commands: Vivado (`vivado -mode tcl`, from the PATH or else the
+newest in `/tools/Xilinx` or `/opt/Xilinx`), yosys (`yosys -C`), Radiant
+(`radiantc`) or `tclsh`. A tool that is not installed is said to be not,
+and on which machine. Its tab is in the terminals' split:
+
+- The bottom line is typed on; **Enter** sends it, **Up** and **Down** go
+  through what was typed before, **Tab** completes a command's name from
+  the session's own (`info commands`, asked once). With Vim's keys, Esc
+  leaves the line and `i` or `a` comes back to it.
+- What a command printed comes under it, then what it came to; an error in
+  the error colour. What the tool says between commands is quieter.
+- What `get_cells`, `get_nets`, `get_ports`, `get_pins` or `get_clocks`
+  gives is a list of objects, one a line, and how many. **Enter** on one
+  goes to its place in the sources: a Vivado cell's `FILE_NAME` and
+  `LINE_NUMBER`, asked of the session; else where the HDL path map finds
+  its name.
+- What a `report_` command prints, with tables in it, opens in the Report
+  view too (see FPGA reports).
+
+**Send the lines to the Tcl console** sends a file's selected lines (or the
+cursor's line, the cursor then going to the next) as one command; with no
+session yet, it asks which tool, starts it, and sends them. **End the Tcl
+session** ends it (its input closed, then ended if it lingers).
+
+While Vivado's session runs, a task's Vivado build is run in it rather than
+in a fresh Vivado (see [Building](build-and-test.md#building): builds in the Tcl console's
+Vivado).
+
+## The Timing tab
+
+**Show the timing paths** lists a design's worst paths in the Timing tab:
+those of the timing report in front (Vivado's `report_timing` or
+`report_timing_summary`, or nextpnr's `--report` JSON), else those the
+last FPGA build wrote (the Run button's task's, else the last one's). A
+tab that shows a build's paths shows the next build's when it ends.
+
+Setup's paths come first, then hold's, the worst first. Each line is a
+path: its slack (in the error colour when it fails; nextpnr's from the
+clock's constraint), a bar of ten cells for how its delay is split (logic
+solid, routing light), its logic levels, where it starts and where it
+ends, and its clock.
+
+- **Enter** on a path opens its hops under it, and closes them: each its
+  delay, the path's time after it, the cell's pin or the net, and what
+  the tool calls it (nextpnr's also where in the sources it was made).
+  **Right** (`l`) opens them too, and **Left** (`h`) closes them, on the
+  path or on one of its hops.
+- **F8** goes to the next path that fails (Shift+F8 the one before), and
+  opens it; with none failing it says so.
+- **Enter** on a hop, or `gd` on any line, goes to its place in the
+  sources: where nextpnr says (yosys's source places), else where the HDL
+  path map finds the cell or net (`n_reg[1]/Q` is the register `n`). A
+  path's is where it ends.
+- `g w` adds the path's registers (or the hop's) to the wave tab, as the
+  schematic's `g w` does.
+- `g s` opens the schematic's gate view as a cone back from where the path
+  ends (or from the hop), in the instance its name is in.
+
+## The Pins tab
+
+**Show the pins** lists the top module's ports in the Pins tab, a row for
+each bit (`led[3]`), with what the project's constraint files set for it:
+its pin, I/O standard, bank, drive and slew, and the line that set its pin.
+The files are every `.xdc`, `.sdc`, `.pcf`, `.lpf`, `.pdc`, `.cst` and
+`.qsf` under the working folder, read as their tabs have them when they
+are open: XDC and SDC as Tcl (`set_property PACKAGE_PIN`, `-dict`, a
+pattern such as `{sw[*]}`, lines continued with `\`), nextpnr's `set_io`,
+Lattice's `LOCATE COMP` and `IOBUF PORT`, Radiant's `ldc_set_location`
+and `ldc_set_port`, Gowin's `IO_LOC` and `IO_PORT`, Quartus's
+`set_location_assignment` and `IO_STANDARD`.
+
+Under the ports come the checks, which are in the Problems tab too: a name
+the constraints use that no port of the top has, a port with no pin, a
+port an XDC file gives a pin but no I/O standard (`write_bitstream` stops
+at that, as `NSTD-1`), two ports on one pin, a pin the package does not
+have or that is not a user I/O, and two I/O standards in one bank that
+need different voltages. They are made again each time a constraint file
+in the working folder is saved, whether the Pins tab is open or not.
+
+**XDC files and the RTL.** In an `.xdc` or `.sdc` file, the top's ports
+complete first (with their direction and range), then XDC's commands
+(`set_property`, `create_clock`, `get_ports`...), properties
+(`PACKAGE_PIN`, `IOSTANDARD`, `SLEW`...) and values (`LVCMOS33`...). The
+hover (`K`, Cmd+I) on a port's name says its declaration as the source
+writes it and where; `gd`, or **Go to the port's declaration in the RTL**
+(`\ h v g`), goes there.
+
+The part is the one the project names (in a Vivado project, a Tcl script,
+a Makefile or a task). Its package is drawn under the checks: a BGA's
+balls in their rows (A to Y, then AA, without I, O, Q, S, X and Z) and
+columns, each a cell coloured by its bank: a port's initial where one is
+assigned, a dot where a user I/O is free, `+` and `-` for power and
+ground. A 7-series part's pins (Artix-7, Kintex-7, Zynq-7000,
+Spartan-7) are fetched from prjxray-db (f4pga's, on GitHub) the first
+time the part is shown, its own speed grade's or, where prjxray-db has
+not got that one, another grade's of the same package (the pins are the
+same), and kept in blit's cache (`parts/` in it): blit asks for nothing
+after that. **Read the part's pins from Vivado** asks Vivado's Tcl
+session (started if it is not running) for the package's pins and keeps
+them in blit's cache, for any part.
+
+| | |
+|---|---|
+| Enter | on a port: the line that set its pin; on a ball: the line that put a port there |
+| `a` | on a port: choose it, and go to its ball (or the first) |
+| Enter | on a ball, with a port chosen: put the port there |
+| `h` `j` `k` `l`, arrows | over the balls |
+| a port's row dragged onto a ball or a board's element | put the port there |
+
+**The board.** Where the project is for a board blit knows (its run
+configuration's openFPGALoader board, `basys3`, `nexys_a7_100`,
+`arty_a7_35t`, `cmoda7_35t`, `zybo_z7_20`...; else a constraint file named
+as the new project's are, or the first of those boards with its part),
+the board is drawn above the package: a line for each group of its
+elements (the LEDs and switches the leftmost first, as they sit on it;
+the buttons; the 7-segment display's segments and digits; the USB-UART;
+VGA; a Pmod port's pins), each a cell with a port's initial where one is
+on its pin. The line under it says what the element at the cursor is
+(`LD3 · V19 · led[3]`); Enter on one with a port chosen (`a`) puts the
+port there, and Enter on one without goes to the line that put a port on
+it. A port's row dragged with the mouse onto an element, or onto a ball
+of the package, puts it there too.
+
+Putting a port on a ball changes the line that set its pin (or adds one
+at the end of the constraint file it is set in, else the first one) in
+that file's tab, unsaved: one undo, and in the diff. The line under the
+package says what the ball at the cursor is: its name, function, bank and
+port.
+
+## The ILA tab
+
+**Marking signals.** **Mark the signal for debug** (`\ h v D`), with the
+cursor on a signal's name, puts `(* mark_debug = "true" *)` before the
+statement that declares it in the module around it (a port in the
+module's header too); on one marked, it takes it off. The other names
+that statement declares are marked with it, as Verilog has it. **Set up an
+ILA for the signals marked for debug…** (`\ h v L`) asks which clock the
+ILA samples on (the top's clock input to begin with) and writes `ila.tcl`
+in the working folder: after `synth_design` it makes an ILA (1024
+samples deep, `u_ila_0`) of every net Vivado has marked, each signal a
+probe with its bits in order, on that clock's net (`clk_IBUF_BUFG`, else
+the first global buffer's). Where `build.tcl` has a `synth_design`, it
+is made to `source ila.tcl` after it, and to `write_debug_probes` the
+probes file beside the bitstream (`build/top.ltx`), in its tab, unsaved,
+so the ILA tab finds both after the next build.
+
+**Show the ILA** opens the ILA tab: an ILA (Vivado's Integrated Logic
+Analyzer) in the FPGA on the board, through Vivado's
+[Tcl session](#the-tcl-console) (started if none is running). It
+connects to the hw_server (started by Vivado if none is running), opens
+the first hardware target and its first FPGA, and gives it the project's
+newest probes file (`.ltx`). The first line names the ILA, the FPGA, its
+part and the ILA's status; the second the probes file and the bitstream
+beside it (the `.bit` of the same name, else the newest).
+
+Each probe is a row: its name, its bits, and its trigger condition as
+the ILA has it: `any`, `== 0x40`, `!= 0b1x0x`, `< 12`, and for a one-bit
+probe `rising`, `falling` or `either edge`; a probe for data only says
+`data`. Left and Right (h and l) step the operator; Enter types the
+value: `0x40`, `0b1x0x` (an x is any), `8'h4x`, or decimal digits. Under
+the probes, Samples (the data depth), Windows, Trigger at (the trigger's
+place in a window) and Wait (how many minutes to wait for the trigger),
+Enter typing each. Each change is sent to Vivado as it is made
+(`set_property TRIGGER_COMPARE_VALUE eq8'h40` on the probe, and the
+ILA's `CONTROL.` properties), then read back: what the tab shows is what
+the ILA has.
+
+**r** arms the ILA and waits for the trigger (`run_hw_ila`, then
+`wait_on_hw_ila`; the seconds waited are shown), **t** captures at once
+(`-trigger_now`). The capture is written in Vivado's CSV form in the
+`ila` folder of [the folder blit keeps for the project](install.md#where-blit-keeps-things) (`capture-001.csv`, the next number each
+time) and opened in a [wave tab](hdl.md#waves), the cursor at the trigger; the
+captures are listed under the form, newest first, Enter opening one.
+**p** programs the FPGA with the bitstream (its configuration memory: a
+power cycle brings back what the board's flash has), and **R** connects
+and reads it all again. Vivado's errors are said on the line above the
+captures. Vivado's Basic licence allows an ILA of five probes.
+
+**VIO.** A design with a VIO (Virtual Input/Output) has its probes under
+the ILA's settings in the same tab, a heading for each VIO: each probe's
+name, bits, `in` or `out`, and its value in the probe's radix (`0xA`,
+`0b1`, `12`). An input's value is read from the FPGA (`refresh_hw_vio`)
+each time the tab reads the board; Enter on one reads them again. Enter
+on a one-bit output flips it; on a wider one it asks for the value
+(`0x40`, `0b0110`, `8'h40` or decimal), which is set in that radix
+(`OUTPUT_VALUE_RADIX`, `OUTPUT_VALUE`) and committed (`commit_hw_vio`).
+**Show the VIO probes** (`\hvv`) opens the tab with the cursor on them.
+(Tested with a stand-in for Vivado's Tcl, not a board.)
+
+### Block designs
+
+A Vivado block design (`.bd`, the JSON Vivado has written since 2017)
+opens in the Markdown preview as a picture and tables. **Show the block
+design…** (`\hvu`) opens the one in front, else the project's (a list to
+choose from when there are several). The picture is a flowchart: each
+block with its IP (`axi_gpio_0 · axi_gpio`; a hierarchy said so), the
+design's own ports in round boxes, its interface connections (AXI, GPIO,
+DDR) as thick arrows and its single nets to three pins or fewer as thin
+ones, labelled with the pin. Under it: the blocks with their IP and
+version, the address map (each master's address space, what is in it,
+its offset and range, by offset) and the nets to more pins (clocks and
+resets), each with its driver and where it goes. An XML block design
+(Vivado before 2017) is said to be one, to open in Vivado and save again.
+(The test design is written by hand in Vivado 2026.2's layout, not saved
+by Vivado.)

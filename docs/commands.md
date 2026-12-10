@@ -1,0 +1,213 @@
+# Commands and keys
+
+Everything blit does is a command with a key. The command menu (`\` in Normal mode, or Cmd+; in any mode; Ctrl+; on Linux) shows them grouped by what they are for, and the command search (Cmd+Shift+P) finds any by its name. This page lists the keys.
+
+## Keys
+
+Everything blit does can be done from the keyboard. **Cmd+Shift+P**
+(Ctrl+Shift+P elsewhere) searches every command by its name or its keys,
+shows the keys of each, and runs the one chosen; typing `cmd+b` finds what
+Cmd+B does, and Option+K (Alt+K elsewhere), then any keys, looks those keys
+up. The scripts' commands are there too.
+
+blit is a modal editor: it starts in Normal mode, where keys are commands,
+and `i` is what makes typing type. The modes and keys are Neovim's defaults;
+[Modal editing](editing.md#modal-editing) says what is there. `blit.opt.editor.modal = false`
+in init.lua makes it an editor without modes, where the table below is
+all there is to know. With modes on, the table is still true of Insert mode,
+and everything in it that has Cmd in it works in every mode. Without a Cmd
+key (Linux), Vim's own Ctrl keys come first in its modes, and the editor's
+commands they would take are on Ctrl+Shift or Alt there: see [Keys without
+Cmd](#keys-without-cmd). The "elsewhere" column is without modes.
+
+| | macOS | elsewhere |
+|---|---|---|
+| Move | arrows, Home/End, Page Up/Down | same |
+| By word | Option+Left/Right | Ctrl+Left/Right |
+| Line start/end | Cmd+Left/Right | Home/End |
+| Document start/end | Cmd+Up/Down | Ctrl+Home/End |
+| Select | Shift with any movement, drag, double-click (word), triple-click (line) | same |
+| Delete word | Option+Backspace/Delete | Ctrl+Backspace/Delete |
+| Delete to line start | Cmd+Backspace | |
+| Copy / cut / paste | Cmd+C / X / V | Ctrl+C / X / V (or Ctrl+Shift+C / X / V) |
+| Undo / redo | Cmd+Z / Shift+Cmd+Z | Ctrl+Z / Ctrl+Y or Ctrl+Shift+Z |
+| Select all | Cmd+A | Ctrl+A (or Ctrl+Shift+A) |
+| Expand the selection to what the syntax tree has around it / shrink it back | Ctrl+Shift+Cmd+Right / Left | Alt+Shift+= / - |
+| Fold / unfold the block at the cursor | Cmd+Option+[ / ] | Ctrl+Alt+[ / ] |
+| Move the line (or the lines chosen) up / down; copy them below / above | Option+Up / Down; Option+Shift+Down / Up | Alt+Up / Down; Alt+Shift+Down / Up |
+| Select the word, then add the next match as a caret / add every match | Cmd+D / Cmd+Shift+L | Ctrl+D or Alt+D (Ctrl+D is Vim's in its modes) / Ctrl+Shift+L |
+| Add a caret on the line above / below | Ctrl+Shift+Up / Down | Ctrl+Alt+K / J |
+| Add a caret (or take one away) / a column of carets | Option+click / Option+drag | Alt+click / Alt+drag |
+| Skip this match for the next / take back the caret added last | Cmd+Option+Shift+D / Cmd+U | Ctrl+Alt+Shift+D / Ctrl+U or Alt+U |
+| A caret at the end of each line selected | Option+Shift+I | Alt+Shift+I |
+| Save / open (in a new tab) | Cmd+S / Cmd+O | Ctrl+S / Ctrl+O (or Alt+O) |
+| Save as… / save all | Cmd+Shift+S / Cmd+Option+S | Ctrl+Shift+S / Ctrl+Alt+S |
+| Open a folder | Cmd+Shift+O | Ctrl+Shift+O |
+| Command search: every command, by its name or its keys; in it, look up the keys pressed next | Cmd+Shift+P; Option+K | Ctrl+Shift+P; Alt+K |
+| Search everywhere: files, the project's symbols, commands and settings | Cmd+K | Ctrl+K or Ctrl+Shift+K (Ctrl+K is Vim's in Normal mode) |
+| Go to file / Search in files (from one to the other, keeping what is typed) | Cmd+P / Cmd+Shift+F | Ctrl+P / Ctrl+Shift+F |
+| Pin the file in front (or unpin it) / go to pinned file 1 to 4 | Option+0 / Option+1 ... Option+4 | Alt+0 / Alt+1 ... Alt+4 |
+| Find in this file; the next / previous match | Cmd+F; Cmd+G / Cmd+Shift+G | Ctrl+F (or Alt+F); F3 / Shift+F3 |
+| Replace in this file / in files (in Find or Search in files, the field Replace with) | Cmd+Option+F / Cmd+Shift+H | Ctrl+Alt+F / Ctrl+Shift+H |
+| The next / previous hit of Search in files (or of the references found, after them) | F4 / Shift+F4 | F4 / Shift+F4 |
+| The next / previous problem: the open runs' of the Build tab, across runs and files (else the language servers', across files) | F8 / Shift+F8 | F8 / Shift+F8 |
+| Go to the definition; peek at it; find references; rename | F12; Option+Shift+F12; Shift+F12; F2 | F12; Alt+Shift+F12; Shift+F12; F2 |
+| Soft wrap on or off, for the file in front | Option+Z | Alt+Z |
+| Go to the implementation / the type definition; the header or source | Cmd+F12 / Cmd+Shift+F12; Option+F12 | Ctrl+F12 / Ctrl+Shift+F12; Alt+F12 |
+| The file's outline / a symbol in the project | Cmd+Option+O / Cmd+Option+P | Ctrl+Alt+O / Ctrl+Alt+P |
+| Format the file (or the lines selected); fixes and refactorings here | Option+Shift+F; Option+Enter | Alt+Shift+F; Alt+Enter |
+| New file / close tab | Cmd+N (or Cmd+T) / Cmd+W | Ctrl+N (or Ctrl+T) / Ctrl+W (or Ctrl+F4) |
+| Next / previous tab | Ctrl+Tab / Ctrl+Shift+Tab, or Cmd+Shift+] / [ | Ctrl+Tab / Ctrl+Shift+Tab, or Ctrl+PageDown / PageUp |
+| Tab 1 to 8, last tab | Cmd+1 ... Cmd+8, Cmd+9 | Ctrl+1 ... Ctrl+8, Ctrl+9 |
+| Move the tab left / right | Cmd+Option+Shift+[ / ], or Ctrl+Shift+PageUp / PageDown | Ctrl+Alt+Shift+[ / ], or Ctrl+Shift+PageUp / PageDown |
+| Split right / split down (Go to file for what goes in it) | Cmd+\ / Cmd+Shift+\ | Ctrl+\ / Ctrl+Shift+\ |
+| Close the split (its tabs join the one beside it) | Cmd+Shift+W | Ctrl+Shift+W |
+| Keyboard to the split on that side | Cmd+Option+arrow | Ctrl+Alt+arrow |
+| The tab to the split on that side (a new one if there is none; a split's only tab takes its split beside the one next to it) | Cmd+Option+Shift+arrow | Ctrl+Alt+Shift+arrow |
+| The split wider / narrower, taller / shorter | Cmd+Ctrl+Right / Left, Down / Up | Ctrl+Alt+Shift+L / H, J / K (Vim's Ctrl-W > <, + - too) |
+| The terminal along the bottom, with the keyboard; from there, back to the text (it hides, still running) | Ctrl+\` | Ctrl+\` |
+| Another terminal there | Ctrl+Shift+\` | Ctrl+Shift+\` |
+| The Problems / Git / Profile tab of the side panel (again: the keyboard back to the text) | Cmd+Shift+M / Ctrl+Shift+G / Cmd+Shift+R | Ctrl+Shift+M / G / R |
+| The Build tab; run its chosen task (the Run button); stop it | Cmd+Shift+U; Cmd+Shift+B; Cmd+. | Ctrl+Shift+U; Ctrl+Shift+B; Ctrl+. |
+| Flash the board (the run configuration's) | Cmd+Ctrl+B | Alt+Shift+B |
+| A new project (the start screen's New project tab, in a tab of its own) | Cmd+Option+N | Ctrl+Alt+N |
+| Markdown preview, a notebook's view, or an SVG's picture, beside the file | Cmd+Shift+V | Ctrl+Alt+V (Ctrl+Shift+V pastes) |
+| Blame column on or off | Cmd+Option+B | Ctrl+Alt+B |
+| Back / forward through the places jumps started from (Go to file, Search in files, a problem, a definition or any place a name leads, Vim's G, a search, a mark) | Ctrl+- / Ctrl+Shift+- | Alt+Left / Alt+Right |
+| Font size | Cmd+= / Cmd+- / Cmd+0 | Ctrl+= / Ctrl+- / Ctrl+0 |
+| The split with the keyboard's own text size (see [Splits](editing.md#splits)) | Cmd+Option+= / Cmd+Option+- / Cmd+Option+0 | Ctrl+Alt+= / Ctrl+Alt+- / Ctrl+Alt+0 |
+| The settings | Cmd+, | Ctrl+, |
+| Quit | Cmd+Q | Ctrl+Q |
+
+The [side panel](code.md#side-panel):
+
+| | macOS | elsewhere |
+|---|---|---|
+| Show or hide it | Cmd+B | Ctrl+B (or Alt+B) |
+| Keyboard to the file tree, and back | Cmd+Shift+E (Esc goes back) | Ctrl+Shift+E |
+| In the tree | Up/Down, Page Up/Down, Home/End; Right opens a folder, Left closes it; Enter opens; a name's first letters pick it | same |
+| New file / new folder | Cmd+N / Cmd+Shift+N | Ctrl+N / Ctrl+Shift+N |
+| Rename (the name is selected, not its extension: typing replaces it; an arrow key types onto it; Cmd+A selects it all) | F2 | F2 (Ctrl+A) |
+| Move to Trash (all those chosen) | Delete or Cmd+Backspace | Delete |
+| Choose one more / the rows from the selected one | Cmd+click / Shift+click | Ctrl+click / Shift+click |
+| Read the folders again | Cmd+R | Ctrl+R |
+| The menu a right click opens (then Up/Down, Enter) | Shift+F10 or the Menu key | same |
+| The folder above the working folder | Cmd+Up | Ctrl+Up |
+| Next tab of the panel (while it has the keyboard) | Ctrl+Tab | Ctrl+Tab |
+
+With a [language server](code.md#language-servers) running:
+
+| | macOS | elsewhere |
+|---|---|---|
+| Complete here | Ctrl+Space or Option+Esc | Ctrl+Space or Alt+Esc |
+| In the list | Up/Down, Page Up/Down; Enter or Tab accepts; a click picks | same |
+| Describe what is under the cursor | Cmd+I | Ctrl+I (or Ctrl+Shift+I) |
+| Signature of the call being typed | Ctrl+Shift+Space | same |
+| Go to definition (Ctrl+- comes back, Alt+Left elsewhere) | F12 or Cmd+click | F12 or Ctrl+click |
+| Close popups | Esc | Esc |
+
+**Back.** Every jump goes into one list, across files, with or without a
+language server: Go to file (and its `:120`), Search in files and F4, a
+problem (F8, or a row of the Problems tab), a file opened from the side
+panel, a definition, and Vim's own long moves (`G`, `gg`, a search, `%`,
+a mark). Ctrl+- walks back through it in any mode, and Ctrl+Shift+-
+forward again (Alt+Left and Alt+Right elsewhere); Vim's Ctrl-O and Ctrl-I
+walk the same list. As in Vim, a
+line is in it once, and walking back from the end first notes where the
+cursor is, for forward to come back to.
+
+In a profile's tab: Up/Down choose a function, Enter opens its source,
+Space zooms the flame graph into it (again: back out), Esc zooms out. In a
+terminal: Cmd+A selects all of it, history included, for Cmd+C (elsewhere
+Ctrl+Shift+A and Ctrl+Shift+C: Ctrl alone is the program's there).
+
+### Keys without Cmd
+
+Where there is no Cmd key (Linux), Ctrl is the editor's key, as Cmd is on a
+Mac, and Ctrl also moves by words (Ctrl+Left and Right, Ctrl+Backspace and
+Delete), as Option does on a Mac. Vim needs Ctrl as well, and the rule is
+the one Zed and VS Code's Vim extension keep: **with modes on, while the
+text has the keyboard, a Ctrl key Vim knows is Vim's**, in Normal, Visual,
+Insert and Command-line mode. In Normal and Visual mode those are Ctrl-O and
+Ctrl-I, Ctrl-W (then h, j, k, l, s, v, c ...), Ctrl-V, Ctrl-R, Ctrl-F, B,
+D, U, E and Y, Ctrl-A and Ctrl-X, Ctrl-T, Ctrl-C, Ctrl-[ and Ctrl-]; in
+Insert mode Ctrl-W, U, H, R, O, J, M, N, P, T, D, A, V, Q, E and Y; on the
+command line Ctrl-W, U, H, R, J, M and C. Ctrl+N and Ctrl+P outside Insert
+mode are the exception: in Vim they are only j and k by other names, so
+they stay a new file and Go to file. An editor's command whose Ctrl key
+Vim takes is on **Ctrl+Shift** as well, as a terminal's copy and paste
+are, or on **Alt** where Ctrl+Shift already has a command of its own; those
+work without modes too. In the box that finds things, the side panel, the
+start screen, and with modes off, Ctrl is the editor's throughout, and a
+command run from the command search is always the editor's. The command
+search lists first the key that works in the tab in front, and keys looked
+up there (Alt+K) that are Vim's say so: "Ctrl+W is Vim's in Normal mode
+here: Close the tab is Ctrl+F4".
+
+| | Without modes | In Vim's modes |
+|---|---|---|
+| Copy / cut / paste | Ctrl+C / X / V | Ctrl+Shift+C / X / V (or y, d, p) |
+| Select all | Ctrl+A | Ctrl+Shift+A |
+| Redo | Ctrl+Y or Ctrl+Shift+Z | Ctrl+Shift+Z (or Ctrl-R) |
+| Close the tab | Ctrl+W | Ctrl+F4 (or `:q`) |
+| Open a file | Ctrl+O | Alt+O |
+| Find in this file | Ctrl+F | Alt+F (or `/`) |
+| Show or hide the side panel | Ctrl+B | Alt+B |
+| Describe what is under the cursor | Ctrl+I | Ctrl+Shift+I |
+| New file / Go to file | Ctrl+N or Ctrl+T / Ctrl+P | Ctrl+N / Ctrl+P (not in Insert mode, where they complete) |
+
+Ctrl+Shift+V pastes in any tab, the terminals' too, so the Markdown preview
+is Ctrl+Alt+V; every arrow chord is taken (Ctrl with one moves by words,
+Ctrl+Alt between splits, Alt+Shift copies lines), so a split is made wider
+or taller with Ctrl+Alt+Shift and H, J, K, L, the selection is expanded
+and shrunk with Alt+Shift+= and Alt+Shift+-, and a caret is added above or
+below with Ctrl+Alt+K and J; Ctrl+Home and Ctrl+End go to
+the ends of the file (Vim's gg and G outside Insert mode). In a terminal
+tab Ctrl alone is the program's: copying, pasting, choosing all and
+clearing are Ctrl+Shift+C, V, A and K there, Ctrl+Shift and Ctrl+Alt+Shift
+keys are the editor's, as are Ctrl+Alt and the arrows (the splits),
+Ctrl+Tab, Ctrl+\` and Ctrl+F4. Shortcuts the editor shows are written in
+words (Ctrl+Shift+P), not in a Mac's symbols.
+
+Scroll with the wheel or touchpad, or drag the bar at the right edge. Drop a
+file on the window to open it in a tab, or a folder to work in it (as `d`
+does). `blit --help` lists the options (`--config`, `--font`, `--size`,
+`--line`, `--info`, `-n`, `-w`).
+
+## The command menu
+
+![the command menu, opened with Cmd+; in Insert mode: its groups and keys](media/cmdmenu.png)
+
+**The command menu.** `\` in Normal mode opens a menu of keys grouped by
+what they are for: `f` files, `E` editing, `b` tabs, `g` Git, `c` code, `C` C and C++, `r` run and
+build, `d` debug, `y` Python, `n` notebook cells, `h` hardware, `s` search, `w` windows, `t`
+terminals, `W` waves and more. Every command blit has is in it (the tests
+fail for one that is not), and only what can be used where the keyboard
+is: the waves' keys with waves in front, an FPGA's with an FPGA project.
+Each key runs a command or opens a group of further keys, and the
+menu shows what the next key does, so the keys are learnt by using them;
+`\ :` is the command search. Cmd+; (Ctrl+; off a Mac) opens it in any mode,
+with Vim's modes off too (Vim's own keys are left out of it then), and
+shuts it again; so do the toolbar's menu button and View ▸ Open the
+command menu. Each row is a button as well: a click takes its key, a
+click on a key in its heading goes back up to it, and a click outside it
+shuts it. Space stays Vim's: `<leader>` in your
+mappings is Space (`blit.opt.keys.leader`). `blit.opt.editor.leader` sets
+another key for the menu, or `"none"`; set to the same key as
+`keys.leader`, the menu does not open and the mappings have the key.
+Vim's own prefixes (`g`, `z`, `[`, `]`, Ctrl-W, `gr` and the operators)
+show the same kind of menu once they have waited a moment, of what can
+follow them; the keys still go to Vim as they always did.
+
+## The Mac menu bar
+
+On a Mac the menu bar has every command of the command menu, by what they
+are for: File, Edit, View, Search, Go, Code, Git, Run, Debug, Terminal,
+Hardware and Help, each with its keys beside it. The command menu's groups
+inside them are submenus (Code ▸ C and C++, Git ▸ GitHub, Hardware ▸ FPGA
+and Vivado), and what cannot be used where the keyboard is, or in this
+project, is hidden, as it is in the command menu. A click
+runs the command as the command search would; the keys themselves stay
+the window's, so Cmd+C in a terminal or a box still does what it does
+there. Settings… and Quit in the blit menu are blit's own (Quit asks about
+unsaved files first).

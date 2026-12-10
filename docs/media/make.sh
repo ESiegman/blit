@@ -10,7 +10,8 @@
 # first time) for the Python and MATLAB shots' packages; yosys for the
 # schematic; Icarus Verilog for the simulation; tclsh for the Vivado stand-in;
 # Arm's GNU toolchain, QEMU and arm-none-eabi-gdb for the firmware shots;
-# defmt-print for RTT. A shot whose tool is missing is skipped. Where no real
+# defmt-print for RTT; vhdl_ls and the VHDL grammar for the VHDL shot. A
+# shot whose tool is missing is skipped. Where no real
 # tool or board is at hand (MATLAB, hipcc, rocprof, Vivado, sby, ssh, docker,
 # a probe, a PPK2, a serial port) the stand-ins in tests/ are used, as the
 # tests use them. Nothing outside a scratch folder is touched: HOME, the
@@ -214,6 +215,9 @@ ANIM_FILE="$demo/src/main.cpp"
 want vimdot && anim vimdot 2 "frame" "text:/gravity;key:Return;frame" "text:ciw;frame" "text:g;frame" "key:Escape;frame" \
     "text:n;frame" "text:.;frame" "text:n;frame" "text:.;frame" "text:n;frame" "text:.;frame" "frame"
 
+# Vim's Visual Block mode: a block chosen across four lines (the bodies' names).
+want vim && shot vim "open:$demo/src/main.cpp;frame;vim:11G;text:^;text:l;key:ctrl+V;text:3j;text:6l;frame;frame"
+
 # Several carets: the next match added to them, each taking the change.
 ANIM_FILE="$demo/src/body.cpp"
 want carets && anim carets 2 "frame" "text:/bodies;key:Return;frame" "command:Add the next match to the carets;frame" \
@@ -267,6 +271,9 @@ fi
 # The command menu: \ in Vim's Normal mode, its groups, then the keys of one.
 ANIM_FILE=
 want menu && anim menu 1 "folder:$demo;open:$demo/src/body.cpp;wait:500;frame" "text:\\;frame;wait:600;frame" "text:g;frame;wait:600;frame" "frame"
+
+# The command menu opened with Cmd+; while typing (Insert mode): its groups.
+want cmdmenu && shot cmdmenu "folder:$demo;open:$demo/src/body.cpp;wait:500;vim:14G;text:A;frame;key:cmd+semicolon;frame;wait:600;frame;frame"
 
 # Search everywhere (Cmd+K): the files, the language server's symbols and
 # the commands that have what is typed, each under its heading.
@@ -700,6 +707,28 @@ if want waves; then
     (cd "$HOME/counter" && shot waves "workdir:$HOME/counter;open:$HOME/counter/icarus.vcd;frame;wavewait;key:=;key:=;key:=;key:j;key:j;key:j;key:j;key:c;text:keyword;findwait;key:Return;key:Return;key:n;key:n;key:m;key:a;key:n;key:n;key:n;key:n;key:n;key:m;key:b;key:n;key:n;frame;wavewait;frame;frame")
 fi
 
+# A protocol decoder: a UART line in a simulation's dump decoded into its
+# bytes, a row under the signal, a box a byte.
+if want decoder; then
+    mkdir -p "$HOME/uart"
+    python3 - "$HOME/uart/uart.vcd" <<'EOF'
+import sys
+out = ["$timescale 1ns $end", "$scope module tb $end", "$var wire 1 ! tx $end", "$var wire 1 \" busy $end",
+       "$var wire 8 # data [7:0] $end", "$upscope $end", "$enddefinitions $end", "#0", "1!", "0\"", "b0 #"]
+t = 2000
+for ch in b"Hi, blit!\n":
+    out += ["#%d" % (t - 500), "b{:b} #".format(ch), "1\""]
+    for b in [0] + [(ch >> k) & 1 for k in range(8)] + [1]:
+        out += ["#%d" % t, "%d!" % b]
+        t += 1000
+    out += ["#%d" % t, "0\""]
+    t += 2000
+out += ["#%d" % t, "1!"]
+open(sys.argv[1], "w").write("\n".join(out) + "\n")
+EOF
+    (cd "$HOME/uart" && shot decoder "workdir:$HOME/uart;open:$HOME/uart/uart.vcd;frame;wavewait;command:Waves: decode a protocol…;findwait;text:UART;findwait;key:Return;text:uart rx=tb.tx baud=1M;key:Return;settle;frame;wavewait;frame;frame")
+fi
+
 # A UART receiver's schematic, made by yosys: its registers, muxes and the
 # logic between them, one of them chosen.
 if want schematic && command -v yosys >/dev/null; then
@@ -735,6 +764,102 @@ endmodule
 EOF
     echo uart_rx.sv >"$HOME/uart/files.f"
     (cd "$HOME/uart" && shot schematic "workdir:$HOME/uart;command:Show the schematic;schematicwait;frame;schematicwait;key:l;key:l;key:l;schematicwait;frame;wait:6500;frame;frame" "$HOME/uart/uart_rx.sv")
+fi
+
+# VHDL: a UART transmitter, coloured by its grammar, and its outline (the
+# entity, the architecture, its signals and processes) from vhdl_ls.
+# (Needs the grammar: blit --install-grammar vhdl.)
+if want vhdl && [ -f "$HOME/.local/share/blit/parsers/vhdl.so" ]; then
+    mkdir -p "$HOME/uartv"
+    cat >"$HOME/uartv/uart_tx.vhd" <<'EOF'
+-- A UART transmitter: 8N1, a bit each CLKS_PER_BIT clocks.
+library ieee;
+use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
+
+entity uart_tx is
+    generic (CLKS_PER_BIT : positive := 868);  -- 100 MHz / 115200
+    port (
+        clk   : in  std_logic;
+        rst   : in  std_logic;
+        start : in  std_logic;
+        data  : in  std_logic_vector(7 downto 0);
+        tx    : out std_logic;
+        busy  : out std_logic
+    );
+end entity uart_tx;
+
+architecture rtl of uart_tx is
+    type state_t is (IDLE, START_BIT, DATA_BITS, STOP_BIT);
+    signal state : state_t := IDLE;
+    signal ticks : natural range 0 to CLKS_PER_BIT - 1 := 0;
+    signal index : natural range 0 to 7 := 0;
+    signal shift : std_logic_vector(7 downto 0) := (others => '0');
+
+    function bit_done(n : natural) return boolean is
+    begin
+        return n = CLKS_PER_BIT - 1;
+    end function;
+begin
+    fsm : process (clk)
+    begin
+        if rising_edge(clk) then
+            if rst = '1' then
+                state <= IDLE;
+                ticks <= 0;
+            else
+                case state is
+                    when IDLE =>
+                        if start = '1' then
+                            shift <= data;
+                            state <= START_BIT;
+                        end if;
+                    when START_BIT =>
+                        if bit_done(ticks) then
+                            ticks <= 0;
+                            index <= 0;
+                            state <= DATA_BITS;
+                        else
+                            ticks <= ticks + 1;
+                        end if;
+                    when DATA_BITS =>
+                        if bit_done(ticks) then
+                            ticks <= 0;
+                            if index = 7 then
+                                state <= STOP_BIT;
+                            else
+                                index <= index + 1;
+                            end if;
+                        else
+                            ticks <= ticks + 1;
+                        end if;
+                    when STOP_BIT =>
+                        if bit_done(ticks) then
+                            ticks <= 0;
+                            state <= IDLE;
+                        else
+                            ticks <= ticks + 1;
+                        end if;
+                end case;
+            end if;
+        end if;
+    end process fsm;
+
+    with state select tx <=
+        '0'          when START_BIT,
+        shift(index) when DATA_BITS,
+        '1'          when others;
+    busy <= '0' when state = IDLE else '1';
+end architecture rtl;
+EOF
+    # (With vhdl_ls, rust_hdl's server, the outline beside it; without, the colours alone.)
+    if command -v vhdl_ls >/dev/null; then
+        export BLIT_INIT="$HOME/.config/blit/lsp.lua"
+        (cd "$HOME/uartv" && shot vhdl "workdir:$HOME/uartv;open:$HOME/uartv/uart_tx.vhd;ready;lspsettle;wait:1500;vim:32G;command:Show the file's outline;wait:1500;frame;frame")
+        unset BLIT_INIT
+    else
+        (cd "$HOME/uartv" && shot vhdl "workdir:$HOME/uartv;open:$HOME/uartv/uart_tx.vhd;frame;vim:32G;frame;frame")
+    fi
 fi
 
 # FPGA: the worst paths of Vivado's timing report, one opened into its
@@ -777,6 +902,15 @@ if want ioc; then
     export BLIT_STM32_PIN_DATA="$here/../../tests/stm32"
     (cd "$HOME/blinky" && shot ioc "workdir:$HOME/blinky;open:$HOME/blinky/blinky.ioc;iocwait:Pins;key:cmd+shift+];command:Move the tab to the split on the right;frame;iocwait:Pins;key:cmd+alt+Left;key:cmd+shift+[;key:cmd+w;frame;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Down;key:Return;key:Return;iocwait:8 of 37;key:l;findwait;text:LD2;key:Return;iocwait:LD2;frame;frame")
     unset BLIT_STM32_PIN_DATA
+fi
+
+# A KiCad schematic checked against the CubeMX project's pins: each pin the
+# .ioc assigns or the schematic wires, and those that disagree (tests/kicad's
+# project: two sheets, an STM32F103C8; read from its files, no kicad-cli).
+if want kicad; then
+    mkdir -p "$HOME/sensor"
+    for f in board.kicad_pro board.kicad_sch sensor.kicad_sch board.ioc; do cp "$here/../../tests/kicad/$f" "$HOME/sensor/"; done
+    (cd "$HOME/sensor" && shot kicad "workdir:$HOME/sensor;frame;command:Check the schematic against the CubeMX pins (KiCad);settle;command:Close the other splits;frame;wait:6000;frame;frame")
 fi
 
 # Where the bytes are: a Cortex-M firmware's ELF and its linker map as a
@@ -1079,6 +1213,17 @@ JSON
     shot rtt "folder:$motor;open:$motor/src/main.rs;frame;text::24;key:Return;command:Open the board's RTT;rttwait:records 6;rttwait:RTT 0: Terminal: open;key:ctrl+\`;text:\`;frame;frame;frame"
     export PATH=$oldpath
     unset FAKE_RTT_FRAMES FAKE_RTT_LINES
+fi
+
+# SystemView: a FreeRTOS board's recording (.SVDat) as an RTOS timeline:
+# each task's runs inside the times it was ready, the interrupts by name,
+# idle, the marks and the CPU's load. (The recording tests/drive/trace.py
+# codes as SEGGER's target code does: three tasks on an STM32H743.)
+if want systemview; then
+    mkdir -p "$HOME/h743"
+    python3 -c 'import importlib.util, sys; s = importlib.util.spec_from_file_location("trace_fixture", sys.argv[1]); m = importlib.util.module_from_spec(s); s.loader.exec_module(m); open(sys.argv[2], "wb").write(m.sysview_bytes())' \
+        "$here/../../tests/drive/trace.py" "$HOME/h743/blinky.SVDat" &&
+        (cd "$HOME/h743" && shot systemview "workdir:$HOME/h743;frame;open:$HOME/h743/blinky.SVDat;tracewait;frame;key:j;key:w;key:=;key:=;frame;wait:500;frame;frame")
 fi
 
 # ESP-IDF's Kconfig, as menuconfig has it but in a tab: menus opened, a
@@ -1718,6 +1863,29 @@ if want profcompare; then
         shot profcompare "folder:$demo;prof:program=$demo/build/orbits;prof:args=40000000;profpanel;frame;profwait;frame;profpick:profiles:2;profwait;frame;profpick:profiles:2;profwait;frame;command:Compare with a profile…;frame;key:Return;frame;frame"
     rm -rf "$kept"
     rmdir "$demo/.blit" 2>/dev/null || true
+fi
+
+# A causal profile (Coz's): the lines of step() ranked by how much faster the
+# program goes if each is made faster, each with its curve. (Written here in
+# Coz's own lines rather than recorded: Coz runs on Linux.)
+if want causal; then
+    python3 - "$demo/profile.coz" "$demo/src" <<'EOF'
+import sys
+src = sys.argv[2]
+curves = {"body.cpp:14": lambda s: min(0.62 * s, 0.38), "body.cpp:13": lambda s: 0.21 * s, "body.cpp:5": lambda s: min(0.15 * s, 0.07),
+          "body.cpp:8": lambda s: 0.03 * s, "body.cpp:18": lambda s: 0.0}
+samples = {"body.cpp:14": 412, "body.cpp:13": 268, "body.cpp:5": 151, "body.cpp:8": 37, "body.cpp:18": 64}
+out = ["startup\ttime=1000"]
+for rnd in range(3):
+    for line, f in curves.items():
+        for s in range(0, 101, 10):
+            out.append("experiment\tselected=%s/%s\tspeedup=%.2f\tduration=500000000\tselected-samples=%d" % (src, line, s / 100, samples[line] // 10))
+            out.append("throughput-point\tname=step\tdelta=%d" % round(5000 * (1 + f(s / 100))))
+out += ["runtime\ttime=30000000000"] + ["samples\tlocation=%s/%s\tcount=%d" % (src, l, n) for l, n in samples.items()]
+open(sys.argv[1], "w").write("\n".join(out) + "\n")
+EOF
+    shot causal "folder:$demo;panel;frame;command:Open a Coz profile…;key:ctrl+U;text:$demo/profile.coz;key:Return;messagewait:Causal profile;mdwait;key:cmd+alt+Right;command:Move the tab to the split on the left;frame;mdwait;wait:6000;frame;frame"
+    rm -f "$demo/profile.coz"
 fi
 
 # The Python demo (pyorbits/ beside this file: the same orbits in Python,

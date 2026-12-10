@@ -1,0 +1,1152 @@
+# Building, running and testing
+
+The Build tab runs the folder's tasks and reads what they print into problems. Run configurations, tests (with fault location, mutation testing and fuzzing) and new projects are here too. Each kind of work has a page of its own for what is particular to it.
+
+## Building
+
+The side panel's **Build** tab (Cmd+Shift+U) lists what the working
+folder builds with, found from its files: CMake (its presets, and each
+folder it was configured in: `build*`, `cmake-build-*`, `out`), Meson,
+make (with its targets), autotools and Ninja for C, C++ and HIP,
+[ESP-IDF and PlatformIO](embedded.md#esp-idf-and-platformio) for firmware, and uv
+or pip for Python (its `.venv`, `pytest` when there are tests, `python -m`
+for a package with a `__main__`, and `uv run --script` for a script with
+PEP 723's `# /// script` block, which names its own dependencies). Other languages' build systems are
+init.lua's to add, with `blit.build.add` (below). A build preset whose
+folder has not been configured yet (a fresh clone) configures it first
+(`cmake --preset debug && cmake --build --preset debug`). Its folder may
+be outside the project (an absolute `binaryDir`), and its configure
+preset may be the other presets file's; one whose `binaryDir` has a macro
+blit cannot know (`$env{}`, `$penv{}`) is built alone.
+A make project also has a `compile_commands.json` task, for clangd:
+`compiledb -n make` (make's dry run: nothing is built) where compiledb is
+installed, else Bear watching a build of everything (`bear -- make -B`);
+with neither, it says so.
+
+Each task is a command run by the shell. Enter runs the one chosen; Space
+makes it the one the **Run button** on the toolbar runs
+(`▶ Build (debug)`, or `■ Stop` while it runs), and **Cmd+Shift+B** runs
+that one from anywhere. Only Space (and a folder's first run, when none is
+chosen yet) changes what the button runs: a task run with Enter, a
+configure blit runs for a CMake configuration, or the tests' build leave
+it as it was. A configuration whose program is for another machine (a
+board's firmware) is never run here: one with a `board` is flashed and its
+console opened. The output is in a terminal tab in the
+[terminals' split](editing.md#terminal) below the text (brought back if Ctrl+\` hid
+it), used again by the next run (a run still going there is ended), and the
+keyboard stays where it was. When it ends the tab says how, and
+the folder is looked at again (a configure makes a build folder, whose
+tasks then show). Each task's row says how its last run went ("running…",
+"done", "failed: exited with code 2"), with what its output said it came
+to (below: "done · 12 passed, 1 failed, 2 skipped").
+
+When a run fails and its first problem has scrolled off the top of the
+output, the output is scrolled back to show the line that says it, two
+rows below the top. The output's end is a scroll away (or a key typed to
+the terminal). The terminals' split opens at 30% of the space it is put
+under; `terminal.split_height` sets that, as a share (`0.5`) or a number
+of rows (`20`). A height you set by dragging or "Make the split
+taller" is kept for the next runs.
+
+**Stop** (`■ Stop`, or Cmd+.) ends the run's program as Ctrl+C in a
+terminal would (a tool's own way to stop, which lets go of a probe), and
+a second Stop kills one that will not end. Its tab stays, with what it
+wrote and the problems found in it, and says `[stopped after 4.2 s]`;
+its row says "stopped", and a run that was stopped is not a failure.
+
+When a run ends while blit is behind another window, the system says so
+in a notification: the task's name, and "Done in 3.2 s" or "Failed with
+exit code 2 after 3.2 s · 3 errors". On macOS blit.app's own (the first
+one asks for leave to show them, as the system does); a blit that is no
+app bundle (one run from its build folder) hands it to `osascript`. On
+Linux freedesktop's Notify over D-Bus, through `gdbus` (or else
+`notify-send`), found on PATH. Where there is none of those, blit says
+so once, in its own window. `blit.opt.build.notify = false` stops
+them. A click on the notification brings blit to the front with the run's
+tab (on Linux through the notification's default action, which gdbus
+listens for; on macOS through blit.app's notification centre). A profile
+recording that ends behind another window says so too, once it has run for
+`notify.job_seconds` (10; 0 turns these off).
+
+**Where a file came from.** Each run of a task or a script from blit, in
+a folder on this machine, is kept if it wrote any of the project's files.
+Those are the files changed while it ran, leaving out build folders and
+dot folders. Each run is kept with its command, the git commit (and
+whether the tree had changes not committed), and the variants its scripts
+had active. It also keeps a hash of each file it read and each file it
+wrote. What it read is the scripts it ran, the files its command names,
+and the files named in quotes in those scripts' text. The last thousand
+runs are kept in the project's state folder. "Where did this file come
+from?" (`\` n W), on a figure, a CSV or any other file, opens a report.
+It names the run that last wrote the file, and says whether the file is
+still as that run left it. It lists what that run read, and whether each
+file is the same now or has changed. Against the run before that wrote
+the file, it shows what differs: the command, the commit, the variants,
+each input's hash, and the file's own. When only the file differs, what
+it depends on is something blit does not see. `blit.opt.build.provenance
+= false` keeps no runs.
+
+What the build prints is read for problems as it comes, on the terminal's
+own reading thread (nothing per frame): GCC's and Clang's
+`path:line:col: error: message` (and `warning`, `fatal error`; Clang's
+message wrapped to the terminal's width onto the lines under it is
+joined, but not the source line above the carets, which without line
+numbers looks the same), CMake's
+`CMake Error at path:line (command):` with the paragraph under it (one in
+a file outside the project, as a module of CMake's own, is placed at the
+first frame of its `Call Stack` in the project, saying where it was), make's
+`path:line: *** message`, Python's tracebacks (the innermost frame in a
+file of the program's own, with the exception) and its warnings, and
+pytest's `path.py:line: AssertionError`, and the sanitizers' reports
+(below). Colours are no matter, nor
+Ninja's progress line written over itself; the same problem twice (a
+header's, from each file that includes it) is one. A relative path is
+taken from the folder the task runs in, or one make or Ninja says it
+entered, or one `make -C` was told to go into: the one the file is in.
+They fill the run's group in the side panel's Problems tab (above), F8
+goes through them (and every other open run's), the status bar counts
+all the open runs', and the Run button says how many its last run has:
+`▶ Build (debug) · 3 errors` (warnings, when there are no errors). A run
+that failed with no error in its output says so instead: `▶ make · failed
+(exit 2)` on the Run button (with its warnings' count, if it has some),
+`make · failed (exit 2)` over "no problem found in its output" in the
+Problems tab (with warnings, "no error found in its output", over them),
+and "make failed with exit code 2: no problem found in its output" from
+F8, which then has nowhere to go; never "No problems" under a red button.
+One whose program the shell could not find (its exit code 127) names it
+instead: `▶ Build · failed (cmake is not installed)`, "cmake is not
+installed on this Mac" (or on the host the folder is on) under its
+heading in the Problems tab, "Build failed: cmake is not installed on
+this Mac" from F8 and at the end of its tab, and "cmake is not installed"
+on its row; a program behind `nice`, `env`, `timeout`, `taskset` or
+`time` is named the same way. A file that is not there is said as that
+(`failed (build/inventory is not there (not built yet?))`), and one that
+cannot be run (126) as that (`failed (run.py cannot be run (not
+executable; ...))`). A task or a run on this machine also finds the
+programs blit finds by itself where they are installed though the PATH has
+not got them (MATLAB in `/Applications`, Vivado in `/tools/Xilinx`): their
+folders go after its PATH. On another machine, `~/.local/bin`,
+`~/.cargo/bin` and the like go after the login shell's PATH there where
+it has not got them. In the text they are marked as
+the language server's problems are, in the split with the keyboard: a
+wavy underline in the colour of the kind, from the column the tool gave
+over the word there (the line's text, where it gave no column), and the
+cursor's line's first error in words after it (the server's, where the
+server has one on that line; `blit.opt.lsp.inline_diagnostics = false`
+leaves the words out). A mark moves with its line as lines are put in or
+taken out above it, and goes once its own line is changed: what the build
+said of it no longer stands. A run's marks go with its problems: when
+its tab is closed, or it runs again (and the next run in the shared
+terminal closes the last one's tab). A compiler's notes (`note:`), the include chain before
+its problem (`In file included from c.h:2`, GCC's lines of `from` under
+it, Clang's a line each) and GCC's instantiation context (`In
+instantiation of ...`, `required from here`) are that problem's notes, in
+the Problems tab under it (where a chain comes just before a note, it is
+the note's, and so the problem's). Validation messages (below) with no
+place are listed under **No file**; one whose file is nowhere (Metal's
+run-time `program_source` with no `.metal` file to be, below) is listed
+and counted, and F8 says it without going anywhere. **Cmd+click**
+on a `path:line` (or `path:line:col`, or Python's `File "path", line N`)
+in any terminal tab opens the file there, in a split with text: a
+relative path from the shell's folder, the folders the build went into,
+or the one the terminal started in. A file that is not there is said so
+("No file NAME"; on another machine, when its answer comes) and opens no
+tab. While a wave tab is open, a simulation time there (`@ 306500000`,
+`93.00 ns`) sets its cursor instead (Waves, below). Cmd+R in the
+tab looks again by hand; with nothing found the tab says so, and how to
+add a system (below). On another
+machine (`ssh://`) the folder is looked at, and the tasks run, there.
+
+A sanitizer's report, in a build's output or a run's, is a problem too:
+AddressSanitizer's, LeakSanitizer's, ThreadSanitizer's and
+MemorySanitizer's (`==4242==ERROR: AddressSanitizer: heap-buffer-overflow`)
+at the first frame of its stack in the program's own files (not the
+system's or the compiler's), saying what was wrong and what was read or
+written ("READ of size 4"); each leak of a leak report is one of its own.
+Every frame of its stacks is a note of it, under the line over each stack
+("READ of size 4 thread T0", "allocated by thread T0 here"): a
+ThreadSanitizer data race is one problem, with both accesses' stacks (and
+where each thread was made). UndefinedBehaviorSanitizer's `path:line:col: runtime error:` lines are
+read as they come. Each frame of a stack is a `path:line` to Cmd+click. A
+bare file name in none of the folders tried (macOS's ASan symbolises with
+`atos`, into `ring.cpp:16`) is the project's one file of that name, from
+a list of the folder's files made on the reading thread the first time
+one is needed (none when several have it).
+
+A program a task, a run configuration or a terminal's build runs may
+print **validation** messages, and each is a problem too. Vulkan's (on
+Linux) come from the Khronos validation layer
+(`VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation`), as it prints them
+(`Validation Error: [ VUID-vkCmdDraw-None-08606 ] ...` with the message on
+the lines under it; before layer 1.3.290 all on one line; after a
+messenger's own words, as `validation layer: `) or as JSON
+(`VK_LAYER_MESSAGE_FORMAT_JSON=1`). An error is an error, a warning or a
+performance warning a warning; information is left out. The layer knows
+the call, not where in the program it was made, so a Vulkan message has
+no place in a file: it is listed under **No file**, without a line. GPU-assisted
+validation (`VK_LAYER_GPUAV_ENABLE=1`) names the shader's own line when
+the shader was built with debug info (`glslangValidator -g`): the problem
+is at that line. Metal's (on the Mac) are its API validation's
+(`MTL_DEBUG_LAYER=1`: the failed assertion, or with
+`MTL_DEBUG_LAYER_ERROR_MODE=nslog` each logged one) and its shader
+validation's (`MTL_SHADER_VALIDATION=1` with
+`MTL_SHADER_VALIDATION_REPORT_TO_STDERR=1`, at the first frame of the GPU
+stack). The same message again, as one said every frame (its objects'
+handles aside), is the one row, its count at the row's end (`×120`), and
+counted once on the Run button. Enter (or a click) on a Vulkan message's row
+shows the spec's own statement of its VUID in a read-only tab: the VUID,
+its command, the statement, and where it was read from. **Show the Vulkan
+spec's statement of the picked problem's VUID** does the same for the row
+picked, one with a place (a shader's line, where Enter goes) included.
+Statements are read from Vulkan-Headers' `registry/validusage.json`: the
+system's (`/usr/share/vulkan/registry`, `/usr/local` or `/opt/homebrew`'s,
+`$VULKAN_SDK`'s, the newest `~/VulkanSDK`'s), else a copy of Vulkan-Headers'
+own (tag v1.4.363) fetched once, the first time one is asked for, into
+blit's data folder (`~/.local/share/blit/vulkan`); `BLIT_VALIDUSAGE` names
+another file. Where the copy cannot be had blit says why: curl's own
+words (a host it could not find, the server's status), or `curl is not
+installed on this Mac`. It is indexed once, on a thread of its own, and statements
+read from it there. Metal's messages have no such file: their row is what
+there is.
+
+The other tools a build runs are read too, each problem with the tool's
+own code for it where it gives one (shown in brackets) and the other
+places it names as notes:
+
+- **Linkers and assemblers.** GNU ld's `undefined reference`, `multiple
+  definition` (the first definition a note) and its other errors and
+  warnings, at the source line the debug information names, else the
+  object's source (CMake's `CMakeFiles/app.dir/src/a.c.o` is `src/a.c`; a
+  bare `a.c` the project's one file of that name) with the function; macOS's
+  ld's `Undefined symbols` and `duplicate symbol` listings, a problem for
+  each symbol. collect2's `ld returned 1 exit status` and Clang's `linker
+  command failed` are a problem only when no line of the linker's was. GNU
+  as's `a.s:5: Error:` and `Warning:`.
+- **HDL tools.** Verilator's `%Warning-WIDTH: a.v:3:5:` (code `WIDTH`; its
+  `In instance` and other locations notes), Yosys's `a.v:3: ERROR:` and
+  `Warning:`, Icarus's `syntax error`, `sorry:` and `error:`, vvp's
+  `ERROR:`, `WARNING:` and `FATAL: a.v:12:` (from `$error`, `$warning`,
+  `$fatal`), verible-verilog-lint's lines (its rule the code), Vivado's
+  `ERROR: [Synth 8-439] message [path:line]` and `CRITICAL WARNING` (as
+  warnings), nextpnr's `ERROR:` and `Warning:` (an `(on line 3)` at that line
+  of the `.pcf` its command named).
+- **Shader compilers.** glslang's `ERROR: a.frag:12: 'x' : message`, qsb's
+  (glslang's, with no file: the one its command named), spirv-val's `error:
+  line 12:` (its VUID the code, the instruction a note, the module its
+  command named), Metal's run-time `program_source:12:5:` (the `.metal`
+  file a command named, or the project's one `.metal` file), slangc's
+  `a.slang(12): error 30015:`, DXC's and FXC's MSVC form `a.hlsl(12,5):
+  error X3000:`, naga's diagrams (`┌─ a.wgsl:12:5` under the message, its `=`
+  lines notes) and tint's `a.wgsl:12:5 error:` with its notes.
+- **Python's tools.** Ruff's concise, full and pylint forms (its rules as
+  warnings, `invalid-syntax` as errors), `ruff format --check`, pyright's
+  `path:line:col - error:` (its rule the code, a message's lines joined) and
+  pre-commit's failed hooks: the files a fixing hook fixed, and the
+  `path:line:` lines a hook printed.
+
+What names no file at all is listed under the tool's name (`ld`, `yosys`,
+`nextpnr`, `vivado`): ld's `cannot find -lfoo`, Yosys's `ERROR:` with no
+place (taken only after Yosys's banner or command, as a bare `ERROR:` line
+is anybody's). Yosys's warnings that name no place are not listed. The
+commands named are those make echoes, or Ninja shows under `FAILED:`.
+
+A test framework's output is read too, from a task that runs a test
+program: GoogleTest's (`path:line: Failure` and the expectation under it),
+Catch2's (v3: `path:line: FAILED:` with the expression and its expansion),
+doctest's (`path:line: ERROR: CHECK( x ) is NOT correct!` with its values,
+and `path(line):` as it writes it for MSVC) and Unity's
+(`path:line:test:FAIL: message`). Each failure is a problem at its place,
+the test's name and what its framework said under it in the message
+("Math.Breaks: Expected equality of these values: add(1, 2); Which is: 3;
+4"). Each test's result goes to the [Tests tab](#tests) as it comes, and
+their count (GoogleTest's `[  PASSED  ] 1 test.`, Catch2's and doctest's
+`test cases: 3 | 1 passed | 1 failed | 1 skipped`, Unity's `3 Tests 1
+Failures 1 Ignored`; CTest's own count when it ran them, theirs not added
+to it) is what the run came to: "1 passed, 1 failed, 1 skipped".
+
+So are sizes and timing. size's table (`text data bss dec hex filename`,
+GNU's or arm-none-eabi's: the last file's row, or `-t`'s totals) comes to
+"text 4 KB, data 4 B, bss 3 KB"; the linker's `--print-memory-usage`
+table, where there is one, to "FLASH 4.1 KB / 256 KB (1.6%), RAM 3 KB /
+64 KB (4.7%)". Each size says how much it grew or shrank since the same
+task's last run that printed it ("+120 B"): kept in memory for the
+session, so a run's first after blit starts has nothing to set itself
+against. nextpnr's `Max frequency for clock 'clk': 122.73 MHz (PASS at
+12.00 MHz)` (the last of its two, after routing) comes to "clk 122.7 MHz,
+slack +75.19 ns", and Vivado's timing summary (its `WNS(ns) TNS(ns) ...`
+table) to "WNS -0.842 ns, TNS -12.375 ns, WHS +0.124 ns". Timing that is
+not met is a problem: nextpnr's clock that failed ("Timing not met: clock
+'clk' at 122.73 MHz, 400.00 MHz asked for (slack -5.65 ns)"), an error
+where nextpnr stopped for it (its `ERROR: Max frequency ...`), a warning
+where it was let fail (`--timing-allow-fail`); Vivado's `Timing
+constraints are not met.`, a warning, with its worst slack. Neither names a
+place in the design: it is at the constraints file the output named
+(Vivado's `Parsing XDC File [path]`, not an IP's own; nextpnr's `--sdc`,
+`--pre-pack` or `--pcf`, as make echoes its command), else under the
+tool's name, a file that is nowhere (as Metal's `program_source` above).
+What a run came to shows on its task's row, and after the Run button's
+words where that leaves the tabs beside it room (`▶ make test · 2 errors ·
+1 passed, 1 failed`); it goes when the task runs again, and comes back as
+the new run's output says it.
+
+A task that flashes a board or programs an FPGA shows how far it has got
+while it runs, read from the tool's output as it comes, the bar it is
+redrawing in place included: OpenOCD's `program` (and Espressif's
+`program_esp`), probe-rs's download, J-Link Commander's `loadfile`,
+esptool's write-flash (each file of ESP-IDF's under way again from 0%),
+openFPGALoader's loads into SRAM and flash, picotool's `load` (`Reboot ✓
+· Program 52%` when `-f` rebooted the board into BOOTSEL first) and blit's
+own copy of a `.uf2` to a boot ROM's volume, dfu-util's download, pyOCD's
+`load`, STM32CubeProgrammer's (its lines saying the download is complete
+and verified: its bar is not read), iceprog and ecpprog (into SRAM, or
+the flash written and read back), and
+Vivado's hardware manager (its steps: `Connect ✓ · Load`, and into the
+FPGA's flash `Load ✓ · Erase ✓ · Program`, then `Boot`). The Run button reads the stage under way, its percent
+and the bytes where the tool prints them (`■ Program 62% 12.0/22.0 KB`;
+a click still stops it), and the task's row the stages done before it
+(`Erase ✓ · Program 62% 25.0 KB`); both are drawn again only when the
+stage or its percent changes. Where the side panel is too narrow for
+the whole row, the stage under way and its percent stay: the stages done
+are counted first (`flash · ✓ 2 · Program 62%`), then left out, then the
+kind of work, then the stage's bytes. After, what it came to is kept on the row
+and the button: `Flashed 40.2 KB in 1.8 s, verified` (the tool's own time
+where it says one), `Loaded into SRAM in 2.1 s`, `Unchanged, verified`
+(the tool found all of it there already, as Espressif's OpenOCD says), or,
+for a failed or stopped one, where it stopped (`stopped in Program at
+38%`). (The button has a third of the window at most: when
+the whole does not fit, it has it without the time, `Flashed 40.2 KB,
+verified`, else the words before the time, `Flashed 40.2 KB`.) A failure is a problem with the tool's own words
+(`OpenOCD init failed: open failed`, `JTAG init failed with: unable to
+open ftdi device`), placed at the program's name; where the tool goes on
+after it (picotool's devices it saw, and its advice), that is a note on
+the problem. Lattice's pgrcmd prints nothing documented: its return code
+is said in Lattice's words after it (`pgrcmd: cable not detected (return
+code -5)`). Whose output it is
+comes from the task's command (or the command make echoes), and from the
+tool's own first lines.
+
+A Vivado build (batch or Tcl mode, `synth_design` to `write_bitstream`)
+shows its stages the same way: `Synth`, `Opt`, `Place`, `Phys opt`,
+`Route` and `Bitstream`, each begun at its `Command: ...` line and done at
+its "completed successfully". The percent is the step under way among
+the stage's (synthesis's `Start ...` steps, about 19; the other commands'
+`Phase N ...`, Place's 5, Route's about 10), and the task's row has that
+step's name after it: `Synth ✓ · Opt ✓ · Place 20% (Global Placement)`.
+A build's `ERROR:` lines are problems at their file and line (the HDL
+tools' reading), not at the program's name.
+
+**Builds in the Tcl console's Vivado.** Vivado takes half a minute or
+more to start. While the [Tcl console](fpga.md#the-tcl-console) runs Vivado on
+this machine, a task's `vivado -mode batch -source build.tcl` (written
+in the task or run by its Makefile) is sourced in that session, which
+has Vivado loaded already: what it had open is closed first (as a fresh
+Vivado has nothing open), the script is sourced in the task's folder with
+its `-tclargs` as `argv`, and the session goes back to its folder after.
+The build's log comes in the task's terminal as it is printed (its first
+line says the session builds it), with its progress, problems and results
+as for any build, and an error in the script fails the task (exit 1). The
+console says that a task's build is running in it; while one does, what
+is typed there waits behind it. The task's command finds Vivado through a
+stand-in `vivado` that blit puts first on its PATH: anything other than
+a batch run with `-source` is the real vivado's, as is a build the session
+does not take within five seconds. `blit.opt.fpga.warm_build` says when:
+`"auto"` (the default) while a Vivado session runs, `"always"` also
+starting one for a task whose command or Makefile names `vivado`, and
+`"never"`. A task on another machine always runs its own Vivado.
+
+Under **CMake** the tab has two rows of its own. **Build type**: Enter goes
+from the project's own (what the build folder was configured with) to
+Debug, Release, RelWithDebInfo, MinSizeRel and round. **Target**: Enter
+lists the build folder's targets, as CMake's `help` target has them
+(CMake's own, and one for each file, left out; with Ninja, whose `help`
+has phony names alone, the executables `ninja -t targets` adds); the first, "all", builds
+everything. CMake's tasks run with them: a configure is given
+`-DCMAKE_BUILD_TYPE`, a build `--target` (and, with a type chosen, is
+configured first, so that the folder has that type), and each task's row
+shows its command as it will run. A preset's tasks keep the preset's
+build type; a preset's build is given the target
+(`cmake --build --preset debug --target app`). The targets are listed on
+a thread of their own (on another machine, a round trip), and the
+picker opens once they are.
+
+**Choose the CMake configuration…** (Command search) makes one of the
+project's build folders its active configuration: a configure preset (as
+`cmake --list-presets` lists them, else as the presets files name them)
+or a folder it was configured in. blit leaves a query of its own in that
+folder for CMake's file API (`.cmake/api/v1/query/client-blit`), which
+CMake answers at each configure; a folder configured before the query was
+there is configured again at once, with its Configure task, so that it
+does. From the answer, and kept per project until another is chosen:
+clangd is given the folder's `compile_commands.json` (one written from
+the answer into blit's cache when the folder exports none) and
+`--query-driver` for its compilers, so a cross compiler's own headers and
+target are clangd's too; the test list has that folder's CTest tests
+alone; the assembly view takes that folder's commands first; each of its
+executables has a **Run NAME** task under CMake, which F5 debugs; and the
+Target row lists its targets from the answer, without running anything.
+
+### Patterns of your own
+
+A tool whose messages blit does not read is init.lua's to describe, with
+`blit.build.matcher(name, spec)`: a [Lua pattern](https://www.lua.org/manual/5.4/manual.html#6.4.1)
+for its lines, and which of the pattern's captures (by number, from 1)
+are the problem's `file`, `line`, `col`, `severity`, `message` and
+`code` (the tool's own name for it). `file` may instead be the one file
+every problem is in (for a tool that names none), and `severity` how bad
+each is (`"error"`, the default, or `"warning"`); a captured severity is
+an error when it says error, fatal or fail (or is `E` or `F`), a warning
+when it says warn (or is `W`), and anything else (`Note`, `UVM_INFO`) is
+no problem at all, so that the line is left to the next pattern. With no
+`message` the line is the message. `next` is a pattern for the lines
+after the first that go on with it (as many as 16): what they capture
+fills in what the first did not (a simulator's message, with its file
+and line on the line under it), and their `message` goes after the
+first's; a problem no line gave a file to is none. The patterns are
+made ready once, when init.lua runs (a pattern that is not one is said
+so there), and run on the thread that reads the output, before the
+built-in kinds, in the order they were given; a line taken by one is
+read no further. A line without the pattern's plain text (`"** "`
+below, or `UVM_`) costs a search for that text, so a pattern with some is
+cheap. A task's output is read with all of them, unless the task names
+some (`problems = {"questa", "uvm"}`, in `blit.build.add` or
+`.blit/run.json`) or none at all (`problems = "none"`: nothing in its
+output is a problem, the built-in kinds' included).
+
+These are for the commercial simulators, which blit does not read itself:
+
+```lua
+-- Questa and ModelSim: "** Error: tb.sv(12): (vlog-2730) Undefined variable: 'x'."
+-- (also "** Error (suppressible):", and "# ** Error:" in vsim's transcript)
+blit.build.matcher("questa", {
+  pattern = "^#? ?%*%* (%a+)[^:]*: ([^:(]+)%((%d+)%): (.*)$",
+  severity = 1, file = 2, line = 3, message = 4,
+})
+-- Its run-time messages, the place on the line under them:
+-- "# ** Error: Assertion error." then "#    Time: 50 ns ... File: tb.sv Line: 12"
+blit.build.matcher("questa-run", {
+  pattern = "^# %*%* (%a+): (.*)$", severity = 1, message = 2,
+  next = {pattern = "^#%s+Time: .- File: (.-) Line: (%d+)", file = 1, line = 2},
+})
+-- Xcelium: "xmvlog: *E,UNDIDN (./tb.sv,12|5): 'x': undeclared identifier [12.5(IEEE)]."
+blit.build.matcher("xcelium", {
+  pattern = "^%w+: %*(%u),(%w+) %(([^,]+),(%d+)|?(%d*)%): (.*)$",
+  severity = 1, code = 2, file = 3, line = 4, col = 5, message = 6,
+})
+-- UVM (any simulator): "UVM_ERROR ./tb.sv(42) @ 100: uvm_test_top.env [SCBD] got 3, expected 4"
+blit.build.matcher("uvm", {
+  pattern = "UVM_(%u+) ([^%s%(]+)%((%d+)%) @ [^:]*: [^%[]*%[([^%]]+)%] (.*)$",
+  severity = 1, file = 2, line = 3, code = 4, message = 5,
+})
+```
+
+**Porting CUDA.** A task that runs `hipify-clang --print-stats` has its
+statistics in a *HIPIFY statistics* tab when it ends (the one tab, filled
+again by the next such run): references converted and not, for each file
+and all of them, then by API, by kind and by name, those not converted
+first. What hipify-clang could not convert it says as clang's warnings,
+which are problems at their places as any compiler's are.
+
+"Port the file from CUDA (hipify, shown first)" ports the file in front
+with hipify-perl (else hipify-clang) on its machine, and shows what it
+would make of it as a diff against the file, in a *HIPIFY* tab, before
+anything is changed; in that tab **a** applies it to the file (one change,
+which undo takes back as one) and **w** writes it beside the file as
+`NAME.hip` and opens that. Either way the result is linted. The file must
+be saved first, as hipify reads it from disk.
+
+hipify converts names; it leaves what CUDA's code assumes of the
+hardware, which on AMD's GPUs is wrong without a word: a warp is 32
+lanes, where a CDNA wavefront is 64. "Look for CUDA's assumptions in the
+file (porting lint)" finds them in the file in front, as warnings in the
+Problems tab under *Porting lint*, each with its code:
+
+| code | what | why it is wrong on a wave64 GPU |
+| --- | --- | --- |
+| `warp-32` | `__shfl*(…, 32)` with a width of 32; `WARP_SIZE 32`; `warpSize == 32` | shuffles within each half of the wave; the wave is not 32 |
+| `lane-mask` | `0xffffffff` as a `*_sync` or ballot mask | leaves lanes 32 to 63 out; HIP's masks are 64 bits |
+| `lane-math` | `threadIdx.x % 32`, `& 31`, `/ 32`, `>> 5` | the lane and the warp's number for a warp of 32 (`% warpSize`, `__lane_id()`) |
+| `mask-32bit` | `unsigned int m = __activemask()` (or `__ballot`) | the mask is 64 bits: its top half is lost |
+| `popc-32` | `__popc` or `__ffs` of a mask | count 32 bits of it (`__popcll`, `__ffsll`) |
+| `compute-capability` | `prop.major`, `prop.minor` | the GPU's own version (9.0 for gfx90a), not a CUDA compute capability (`gcnArchName`) |
+| `cuda-arch` | `__CUDA_ARCH__ >= 700` | not defined for AMD's GPUs: the branch is left out (`__HIP_DEVICE_COMPILE__`) |
+
+Comments are left out; each kind is said once a line.
+
+### Problems from a file
+
+**Read the problems from this file…** (in the command search) reads a
+file a tool wrote into the Problems tab, as a group of its own under the
+file's name after the open runs' (the box that opens files starts at the file in front,
+so a SARIF file open in a tab is Enter away; the file is read on a
+thread of its own, here or on another machine). It may be:
+
+- **SARIF 2.1** (`g++ -fdiagnostics-format=sarif-file`,
+  `clang --analyze --analyzer-output sarif`, Verilator's
+  `--diagnostics-sarif`, cppcheck, clang-tidy): each result at its first
+  location, its rule as its code, its level as how bad (a `note` result
+  is a note of the one before it, as GCC writes them), and its related
+  locations (GCC's include chain among them) and code flows (the
+  analyzer's path) as its notes. A relative path is from its
+  `originalUriBaseIds` folder when the file is there, else from the
+  folder of the file read (one made on another machine, or in CI).
+- **GCC's JSON diagnostics** (`-fdiagnostics-format=json` and
+  `json-file`, GCC 15 and before): each diagnostic, its option as its
+  code, its children (and a `note` after it) as its notes; paths from
+  the file's folder. A build's log of them (an array for each file
+  compiled, make's lines between) is read too.
+- **a macOS crash report** (`.ips`): the crash at the program's own
+  frame, as an error, why it crashed (the exception, the signal, the
+  address) as its message, and the crashed thread's frames as its notes.
+- **a folder**: every SARIF file and optimisation record in it, at once.
+- **anything else**, a log (a run in tmux, a CI step's, a Vivado log),
+  read as a build's output is, from the log's folder.
+
+The bottom line says what it was read as and how many it had. Another
+file read, or the next run, takes their place.
+
+### The folder's own tasks
+
+Commands of the project's own (flash the board, program the FPGA, run
+the simulation) live beside it in `.blit/tasks.json`, read with the rest
+when the folder is looked at (Cmd+R in the Build tab looks again). They
+are the Build tab's first tasks, under **Tasks**:
+
+```json
+{ "tasks": [
+  { "label": "Flash", "command": "esptool.py --chip esp32s3 write_flash 0x0",
+    "args": ["build/app.bin"], "kind": "flash" },
+  { "label": "Program", "command": "openFPGALoader -b basys3",
+    "args": ["build/${fileBasenameNoExtension}.bit"], "kind": "program" },
+  { "label": "Simulate", "command": "make sim TOP=${word}", "cwd": "sim",
+    "env": { "SEED": "7" }, "long": true, "kind": "simulation" }
+] }
+```
+
+(A list of tasks alone, as Zed writes it, is read too.)
+
+- `label` and `command` are needed: the command is a line for the shell,
+  as written.
+- `args`: words put after it, each one word whatever is in it (quoted as
+  it needs).
+- `cwd`: the folder it runs in, from the project's; `env`: its
+  environment, on top of blit's; `problems`: the patterns its output is
+  read with, as a task's (above).
+- `long`: see below.
+- `kind`: the kind of work it is: `flash`, `program` (an FPGA),
+  `synthesis`, `simulation` or `gpu-profile`, shown on its row before its
+  command (and given to `BuildStart` and `BuildDone`). A task whose
+  command runs Verilator (`verilator --binary`, or the program it built,
+  `obj_dir/Vtop`), Icarus (`iverilog`, `vvp`), SymbiYosys (`sby`) or
+  Vivado's xsim (`xvlog`, `xelab`, `xsim`) is a `simulation` without
+  saying so; as a run of one ends, the waves it
+  wrote open (see [Waves](hdl.md#waves)).
+
+A file that is not JSON, a task without its `label` or `command`, or a
+`kind` that is none of those is said, as for `run.json`.
+
+**Variables** in a command or its arguments are put in as it runs:
+`${file}` (the file in front, or, with a terminal in front, the first
+split's file), `${fileDirname}`, `${fileBasename}`,
+`${fileBasenameNoExtension}`, `${line}` (the cursor's, from 1), `${word}`
+(the word at the cursor), `${selection}` (what is selected; empty when
+nothing is) and `${workdir}` (the project's folder). In a project on
+another machine the paths are the ones there. Each is quoted for the
+shell as the place it is in needs: bare, it is one word (a name with
+spaces or quotes in it stays whole); inside `'...'` or `"..."` it is
+part of that string. `\${file}` and names that are not these
+(`${HOME}`) are left for the shell.
+
+**A long task** (`"long": true`: a simulation, a synthesis, a GPU
+profile) has an output tab of its own beside the other runs' terminal:
+the next run does not end it or take its place, its row keeps
+saying how it goes, and its problems keep their group in the Problems
+tab. While it runs the Run button and its row show its time
+(`■ Stop Simulate 1:23`, "running… 1:23"), drawn again when a line comes
+or once a second while blit is in front (nothing ticks behind another
+window). Once it has run more than 10 s, anything that would end
+it asks first: Stop, running it again (its last run's tab goes with
+it), closing its tab or quitting.
+
+**Events** for init.lua: `BuildStart` as a task of the Build tab starts,
+`BuildDone` as it ends. The pattern is matched against the task's name,
+and `e.data` has `name`, `kind` and `command`, and for `BuildDone` also
+`status` (the exit code; -1 for a run whose tab was closed while it ran,
+which ends it with no code to give), `errors`, `warnings`, `stopped` and
+`seconds`:
+
+```lua
+blit.on("BuildDone", { pattern = "Flash" }, function(e)
+  if e.data.status == 0 then blit.notify("Flashed in " .. string.format("%.1f s", e.data.seconds)) end
+end)
+```
+
+### Run configurations
+
+What to run, with what, lives beside the project in `.blit/run.json`
+(made with one to fill in by "Edit the run configurations"; saving it
+reads it again):
+
+```json
+{ "configurations": [
+  { "name": "orbits", "program": "build/orbits",
+    "args": ["--steps", "100"],
+    "env": { "ORBITS_LOG": "debug" },
+    "cwd": ".",
+    "build": "Build" }
+] }
+```
+
+A Python module is run as `python -m` runs it: `"module": "pkg.tool"` in
+place of `program` (with the [project's Python](python.md#the-projects-python);
+under F5, debugpy's `-m`).
+
+`program` and `cwd` are from the project's folder (in a project on
+another machine, a whole path for `program` is one there, and it runs
+there); `args` may also be one
+line (`"--steps 100"`), split as a shell splits it; `build`, a task of
+the Build tab's to run first, may be left out; `problems` names the
+patterns its output is read with, as a task's (above); `crash`, a
+firmware's own panic format (see "Crash dumps decoded").
+`envFile` names a file of variables (`.env`'s lines: `NAME=value`,
+`export`, `#` comments, quoted values) from the project's folder, read
+each time the configurations are, under `env` (which wins); one that is
+not there is a problem in `.blit/run.json`. VS Code's `launch.json` may
+have one too.
+
+**Run with arguments…** (in the command search, `\ra`) runs the
+configuration chosen with other arguments, once: it lists those it was run
+with last (the configuration's own among them) and "New arguments…", which
+asks for a line of them (split as a shell splits it). Its `build` runs
+first, as for Run. The last twelve of each configuration's are kept in the
+folder's session.
+
+They are the Build tab's first tasks, under **Run**, and the first is the
+Run button's: Cmd+Shift+B runs its `build` task, then, if that went well,
+the program, in the output terminal. The one chosen is also what
+**Debug** (F5) and **Profile** run, with its arguments, folder and
+environment (given to the debugger, which the program inherits; to perf
+through `env`, to Instruments with `--env`), and the environment the
+tests run with.
+
+How F5 debugs it is its `debug`, where it has one (all of it may be left
+out):
+
+```json
+{ "name": "orbits", "program": "build/orbits", "build": "Build",
+  "debug": {
+    "adapter": "gdb",
+    "arguments": { "stopAtBeginningOfMainSubprogram": true },
+    "after": ["set print pretty on"],
+    "console": "terminal" } }
+```
+
+- `adapter`: the debugger. `"lldb-dap"` or `"gdb"` (`gdb -i dap`, 14 or
+  later) for that one, wherever the machine has it; `"debugpy"`; or a
+  command line of your own, run by the shell as written
+  (`"arm-none-eabi-gdb -i dap"`, or a list of its words). Left out: the
+  machine's own, as above.
+- `request`: `"launch"` (the default: blit starts the program) or
+  `"attach"` (to what `arguments` name: a process, a gdb server; Shift+F5
+  then lets it go rather than ending it).
+- `arguments`: laid over what blit sends the debugger for the
+  configuration (`program`, `args`, `cwd`, and `env`: an object for gdb and
+  debugpy, a list of `NAME=value` for lldb-dap), in the debugger's own
+  names: yours take the place of blit's, and an object yours and blit's
+  both have is merged member by member. So `"stopOnEntry": true` for
+  lldb-dap, `"stopAtBeginningOfMainSubprogram": true` for gdb,
+  `"justMyCode": false` for debugpy, lldb-dap's `"initCommands"`.
+- `after`: commands for the debugger once the session has started (for a
+  launch, before the breakpoints are set and the program runs; for an
+  attach, once it is attached, to the target it names too, so that
+  `monitor ...` and `load` reach the gdb server), each run as if typed at
+  its console (DAP's `evaluate`, in its `repl` context): lldb's
+  `settings set ...`, gdb's `set ...`, `monitor ...`. What each says, or
+  why it could not, is among what the program printed.
+- `console`: where the program's input and output go: `"terminal"`, a
+  terminal tab; `"debug"`, the Debug tab. Left out: a terminal for a
+  program that reads what is typed to it, the Debug tab for others.
+
+A board on a gdb server (OpenOCD's, on port 3333), flashed and halted as
+the session starts:
+
+```json
+{ "name": "blinky", "program": "build/blinky.elf", "build": "Build",
+  "debug": {
+    "adapter": "arm-none-eabi-gdb -i dap",
+    "request": "attach",
+    "arguments": { "target": "localhost:3333" },
+    "after": ["monitor reset halt", "load"] } }
+```
+
+(gdb's `attach` connects to its `target` as `target remote` would. With
+lldb-dap, the same board is `"arguments": { "gdb-remote-port": 3333 }`,
+or `"attachCommands": ["gdb-remote 3333"]`. A configuration with a
+`board` needs none of this: its [preset](embedded.md#debugging-the-board) says it.)
+
+**Environments.** Sets of variables kept once, beside the
+configurations, and laid over whichever configuration runs, so that
+validation, a HUD or a trace is a choice rather than a copy of each
+configuration:
+
+```json
+{ "environments": {
+    "validation": { "VK_INSTANCE_LAYERS": "VK_LAYER_KHRONOS_validation",
+                    "VK_LAYER_ENABLES": "VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT" },
+    "hud": { "MTL_HUD_ENABLED": "1" },
+    "frames": { "capture": "metal" } },
+  "configurations": [ ... ] }
+```
+
+The Build tab's **Environment** row, under Run, chooses one (Enter: none,
+then each in turn). Its variables go after the configuration's own `env`
+(one of the same name takes its place, as `env` would) for what the Run
+button runs, Debug, Profile and the tests. One kind is a capture preset,
+`"capture": "metal"`: the program runs with `MTL_CAPTURE_ENABLED=1`, and
+*Capture a frame* (Command search) takes one of it, as it runs from the
+Run button, with Xcode's `gpucapture` (`gpucapture start -p PID -o
+FILE`), into `captures/NAME-DATE-TIME.gputrace` in [the folder blit keeps for the project](install.md#where-blit-keeps-things), and says where.
+The program must be using a Metal device; on a Mac only.
+
+The other, `"capture": "rocm"`, is for a HIP program on an AMD GPU: the
+Run button runs it with ROCm's rocr-debug-agent (`HSA_TOOLS_LIB` names
+`librocm-debug-agent.so.2`, looked for under `$ROCM_PATH/lib` (the
+environment's own `ROCM_PATH`, if it sets one),
+`/opt/rocm*/lib` and `/opt/rocm/core-*/lib` on the machine it runs on,
+after any tools already named), which writes every wave of a GPU fault to
+`gpu-dumps/NAME.txt` in [the folder blit keeps for the project](install.md#where-blit-keeps-things) (`.blit/gpu-dumps` of the
+project on another machine). When the run fails, that dump opens as a *GPU
+dump* tab, as *Open a GPU dump…* would: the waves grouped by kernel,
+reason and place, each group a problem at its line (F8). For a kernel
+that hangs instead, *Dump the GPU's waves* (Command search) sends the
+running program SIGQUIT, on which the agent writes every wave there, and
+opens that dump the same way (on Linux, where the agent is). Debug runs
+without it, since rocgdb does the agent's work there. A configuration
+whose own `env` runs the agent (`HSA_TOOLS_LIB`, and
+`ROCM_DEBUG_AGENT_OPTIONS` with `--output=FILE`) has its dump opened the
+same way.
+
+### Another editor's tasks and launch configurations
+
+A folder with VS Code's `.vscode/tasks.json` or `.vscode/launch.json` (as
+STM32Cube's, ESP-IDF's and PlatformIO's extensions write them) has them
+in the Build tab too, under **VS Code**: each task a task (a shell task's
+command as a line, a process's words quoted, `options.cwd` and
+`options.env`, its first `dependsOn` run first), and each launch
+configuration a run configuration F5 debugs: `cppdbg` with gdb (its
+`miDebuggerPath`, `-i dap`; a `miDebuggerServerAddress` is a target
+attached to, `setupCommands` run once it has; `MIMode: lldb` is
+lldb-dap), `lldb` (lldb-dap), `debugpy` and `python`, and `cortex-debug`
+against an `external` server (`gdbTarget`, `gdbPath`, its `svdFile` for
+the Peripherals tab); its `preLaunchTask` runs first. They are read as VS
+Code reads them: comments and trailing commas, the platform's own part
+(`osx`, `linux`) over the rest, `${workspaceFolder}`,
+`${workspaceFolderBasename}`, `${userHome}`, `${env:NAME}` filled in, and
+`${file}` and the rest of the file in front's at run time. A task that
+names `${input:...}` or `${command:...}`, or a configuration of a
+debugger blit has not, says so on its row and is not run.
+
+They are not yours, so none runs before the folder is trusted: the first
+time one is run (or F5 debugs one), blit asks, showing what it runs, and
+remembers the answer for that folder (and those in it) on that machine,
+in its cache (`trusted-folders`). Your own `.blit/` files run without
+asking.
+
+## Tests
+
+The side panel's **Tests** tab lists the project's tests, found on a
+thread: CTest's in every build folder that has been configured (the
+project's own folders, and one level into `build*`, `cmake-build*` and
+`out`, as a preset's `build/debug`; so the
+GoogleTest, Catch2 and doctest tests registered with it too:
+`ctest --show-only=json-v1`), and pytest's (`--collect-only`; `-m
+pytest` of the [project's Python](python.md#the-projects-python), so its
+`.venv`'s or `uv run`'s; with none, the `pytest` on the PATH, else
+`python3 -m pytest`). A Build tab task that runs the tests (`make
+test`, `make check`, `npm test`: one whose name ends in "test", "tests"
+or "check", not CMake's or Python's, whose runners list theirs) is an
+entry of its own, under "Build tab": running it runs the task, and it is
+marked by how the task ended. They are
+grouped by build folder and by file, each with how its last run went: a
+tick, a cross with the failure's message, a dash for one skipped, a dot
+for one not run. Where none are found, the tab says what pytest (or the
+Python) last said. Where a build folder has been configured and ctest is
+not installed, the tab says so (`ctest is not installed on this Mac`),
+above pytest's tests when it found some.
+
+Enter runs the test chosen, **a** all of them,
+**f** the failed ones again, **v** shows its failure (below), **u** runs
+it until it fails, **w** shows its waves (below), **d** debugs a CTest test (its own command,
+as CTest has it) or a pytest test (under debugpy: see
+[Debugging](debug-and-profile.md#debugging)), **c** runs them all with coverage, **v** shows a
+failed test's values in a tab of their own (for a matlab.unittest
+comparison such as `verifyEqual`: the elements that differ, as its failure
+table lists them or as found from the Actual and Expected values, then
+those values, then what the report said; for another, what its report
+said, whole), and Cmd+R looks for them again. The commands "Run the tests", "Run the failed tests again",
+"Run the test at the cursor" and "Debug the test at the cursor" do the
+same from anywhere. "Run the tests the change touches" (`\ r g`) runs only
+those that what changed since the last commit reaches: the files git
+says changed (and new source files), a C or C++ source's own header with
+it, every file that includes or imports one of those however indirectly,
+and the tests defined in them. A change to `core.py` runs the tests whose
+files import a module that imports it, and none of the others. A run goes to the output terminal, where its output
+shows, after the folder's build where it has one (as F5's: below), and
+only if that went well; each runner writes a JUnit report, read when it ends (a module
+pytest could not collect, which stops its run, is said, with why). Where
+a test is defined (`TEST(A, B)`, `TEST_F`, `TEST_CASE("x")`, `SCENARIO`;
+`def test_x`, in a `Test` class or not: each its own, though a module and
+its class have one of the same name) its mark beside the line number
+shows how it went, and a click on it runs it (Option-click debugs it); a
+parametrised test's mark is all its cases', a cross if one failed, and
+they all run. The test at the cursor is the one defined nearest above it
+("No test here" if that is not one the runner has). A run
+asked for before the tests are found runs once they are; opening a file
+with tests in it looks for them. In a project on another machine they
+are found and run there, and the reports are written in blit's cache
+there and read back (on a thread) when the run ends.
+
+pytest's results come as each test ends, not only when the run does: blit
+gives pytest a small plugin of its own (`-p`, written to blit's cache, and
+on another machine there) that says each test's outcome to the terminal
+as it ends, so the tab's marks and the marks beside the line numbers move
+while the run goes on, and a failure is put at the line it failed at
+(its assertion's, in the test's file) in the file and in the Problems
+tab, with its message. In the tab a test class's tests, and a
+parametrised test's cases, are a level in under it, each case with its
+own mark. "Test on each save" (again: no longer) runs them again
+whenever a file in the project is saved: those that failed in the last
+run, else all that it ran. `blit.opt.python.pytest_args` adds words of
+your own to each pytest run (`"-x --tb=short"`, `"-k 'not slow'"`, `"-p
+xdist -n 4"`), after blit's and before the tests' ids; a test debugged
+(**d** in the tab, "Debug the test at the cursor") gets them too, after
+blit's `-x -q`.
+
+**A failure as a diff.** **v** on a failed test, or "Show the test's
+failure" (`\` r F: the failed test at the cursor, else the one chosen,
+else the first), opens a tab with the two values its assertion compared,
+as its report says them: pytest's `assert L == R`, unittest's `X != Y`,
+GoogleTest's "Expected equality of these values" (each expression and
+what it is) and its older "Actual / Expected", Catch2's "with expansion",
+numpy.testing's `x:` and `y:`, pandas' `[left]` and `[right]`. Two short
+values are each on a line, under each other, the part where they differ
+lit; longer ones, or values over several lines (a long list or dict a line
+an item), are a line diff, `-` the first's and `+` the second's. The
+failure's whole text (the traceback, what the test printed) is below.
+
+**Until it fails.** **u**, or "Run the test until it fails" (`\` r u),
+runs the test at the cursor (or the one chosen in the tab) again and
+again, at most `blit.opt.test.max_runs` times (100), stopping at the first
+run that fails; then it says which run that was ("test_x failed on run
+37 of 100"), or that all passed. A test that fails after passing the runs
+before it is marked *flaky* in the tab, as is one that passed after
+failing with nothing saved in between.
+
+**On-target tests and other reports**: "Read test results from a JUnit
+report…" reads a JUnit XML file into the tab, listing its tests under the
+file's name. Examples are the report from `pio test
+--junit-output-path`, Zephyr's twister, or a board's test runner. blit
+remembers the report and reads it again after any task's run that
+changes it, so a task that runs the tests on the board updates the
+marks. Twister's own report (`twister-out/twister_report.xml` in the
+folder) is read whenever a run writes it, without being asked.
+Running such a test from the tab says what wrote the report, since blit
+cannot run those tests itself.
+
+**Coverage**: "Run the tests with coverage" runs them, then reads what
+they ran. For C and C++ that is GCC's gcov, over a build folder built
+with `--coverage` (`-DCMAKE_CXX_FLAGS=--coverage`; its old `.gcda` files
+are cleared first, and the gcov is the one beside the compiler CMake
+chose; with Clang, Apple's included, a build with
+`-fprofile-instr-generate -fcoverage-mapping` has each test's profile
+merged with `llvm-profdata` and exported as lcov with `llvm-cov`, from the
+PATH or else Xcode's, and one built with `--coverage` is read through
+LLVM's gcov's text); for Python, coverage.py, with the same Python as pytest
+(and the run configuration's environment). Lines that ran have green
+numbers and lines that did not red, while the file is as it was then; the
+Tests tab lists each file's share, Enter opening it, and "Show or hide
+coverage" switches it. On another machine the build folder's compiler is
+read there first, and a run asked for while that is on its way is not
+started again.
+
+MATLAB's tests run with coverage through matlab.unittest's
+`CodeCoveragePlugin`, over the folder the tests are in (or the one above
+it, where that is `tests` or `test`), written as Cobertura's XML; the test
+files themselves, which it counts as code, are left out.
+
+"Load coverage from a file…" shows coverage made elsewhere (in CI, by
+another tool) as a run's is: an lcov tracefile, Cobertura's XML
+(coverage.py's `coverage xml`, gcovr's `--cobertura`, MATLAB's), gcov's
+JSON or its text (`.gcov`), or coverage.py's JSON, here or on another
+machine, the project's own files of it.
+
+**Locate the fault.** "Locate the fault (each test alone, with coverage)"
+(`\` r L) runs each test that coverage can be read for, one at a time:
+CTest's, pytest's, and a test program's own. It reads what each one ran.
+Each line then gets an Ochiai score, *ef* / √(*F* × (*ef* + *ep*)). Here
+*ef* and *ep* are the failing and passing tests that ran the line, and *F*
+is all the failing ones. A line that only the failing tests ran scores
+1.00. A line that every test ran scores less. The line numbers show the
+result as a heat: red for the most suspect lines, amber and blue for less.
+A "Most suspect lines" tab lists the top ten, each with its score and how
+many failing and passing tests ran it, and the Tests tab lists the files
+they are in. It says how many tests it used. More than 200 are not run:
+those that failed last come first, and it says how many it left out. The
+build needs coverage, as for "Run the tests with coverage". A fault that
+one test alone shows, as when every test runs the same lines, gets no
+clear answer. More tests, each covering less, give a sharper one.
+
+**The lines only one test runs.** "Show the lines only this test runs…"
+(`\` r o) takes the test at the cursor (or the one chosen in the Tests
+tab). It asks what to compare that test with: another test, or all the
+others. Each test runs alone with coverage. The lines the first test ran
+and the others did not are numbered in the accent colour and listed in a
+tab. Those lines are its feature's own code, a place to start reading
+when changing what it tests.
+
+**Property-based tests.** A pytest run from the Tests tab sets
+`HYPOTHESIS_EXPERIMENTAL_OBSERVABILITY`, so Hypothesis writes each test
+case it tries to `.hypothesis/observed/` in the project. Afterwards blit
+reads the cases from that run. Beside each property in the Tests tab, it
+shows how many cases ran, how many differed, and how many gave up (an
+`assume()` or a filter turned them away). "Show the property-based tests'
+statistics" (`\` r h) opens a report. It lists each property's cases by
+phase, and its `event()`s as a histogram with each one's share of the
+cases. It also lists each `target()`'s highest value, and how often each
+`assume()` held. It warns when more than a tenth of the cases gave up, or
+when fewer than nine in ten differ, since a strategy like that tests less
+than it seems to. `blit.opt.test.hypothesis_stats = false` leaves
+observability off. On another machine, the run's time is this machine's
+clock, so a clock far off there can miss cases.
+
+**Reduce a failure.** "Reduce this failure…" (`\` r z) makes the file in
+front as small as it can be while a command still fails the same way. It
+first asks for the command, filled in from the failed test: its pytest
+node, or its CTest test after a build. It then asks for text the output
+must have, filled in from the test's message (with none, any failure
+counts). blit writes an interestingness script from the two. A candidate
+counts if the command exits with an error and its output has the text.
+The reduction runs in a terminal. A C or C++ file uses C-Vise and a
+SystemVerilog file uses sv-bugpoint, where they are installed. Anything
+else, or where they are not installed, uses delta debugging over the
+file's lines (ddmin). Each candidate is written over the file and tried.
+The file is put back as it was however the run ends, even when it is
+stopped. What is left is written beside it as FILE.reduced and shown
+against the original in a "Reduced" tab. When the file as it is doesn't
+fail that way, it says so and reduces nothing. It works on this machine's
+files only.
+
+A CTest test that is a GoogleTest, Catch2 or doctest program (registered
+whole, with `add_test`) is listed as its own tests, as the program lists
+them (`--gtest_list_tests`, `--list-tests`, `--list-test-cases`); each
+runs alone by the program's own filter, and the program's JUnit report
+says how each went.
+
+A task of the [Build tab](#building)'s that runs a GoogleTest, Catch2,
+doctest or Unity program (or CTest) marks its tests here as its output
+says how each went: the folder's CTest test of that name, or one listed
+under the task's name and its framework ("make test (GoogleTest)") if no
+runner here has it. Catch2 and doctest name only the tests that failed or
+were skipped, unless told to say more (Catch2's `--durations yes` names
+each, doctest's `-s` each assertion's). Running one of those (Enter, a
+click on its mark) runs its task again; with tests of the runners here,
+they run and it is left out.
+
+### Mutation testing
+
+**Mutation testing.** "Run mutation testing (mutmut, mull)" (`\ r m`)
+changes the code on purpose, one small change at a time, runs the tests
+on each change, and shows which changes no test noticed. Coverage only
+says a line ran; a surviving change means the tests ran that line without
+checking what it does. In a Python project (one with a `pyproject.toml`,
+`setup.cfg` or `setup.py`), it runs `mutmut run`, found on the PATH or in
+`.venv`/`venv`, in a terminal. Configure mutmut as usual, under
+`[tool.mutmut]`. Elsewhere, it runs mull's `mull-runner` on the run
+configuration's program, which must be a test built with mull's compiler
+plugin (`clang -fpass-plugin=mull-ir-frontend-N`); mull writes an Elements
+report. Each surviving change becomes a warning on its line, showing what
+the line was changed to. A change no test reaches at all becomes a note.
+A page scores the tests (the share of changes they caught) and gives each
+survivor's change, the tests that ran its code, and per-file counts. "Show
+a mutation report (Stryker, mull)" (`\ r M`) opens any
+mutation-testing-elements JSON the same way: the one in front, or
+Stryker's `reports/mutation/mutation.json`. (Tested with mutmut 3.10 and
+a StrykerJS report; mull itself was not run here, only the schema it
+writes was read.)
+
+### Fuzzing
+
+"Fuzz a target…" (`\ C F`) lists the project's fuzz targets: the
+programs in its build folders (`build*`, `cmake-build-*`, `out`) that
+have libFuzzer's entry point, `LLVMFuzzerTestOneInput`, built with
+`-fsanitize=fuzzer` (libFuzzer) or with AFL++'s `afl-clang-fast` (run by
+`afl-fuzz`). It asks how long to fuzz the one picked (0: until it is
+stopped) and runs it in a terminal. Its corpus is the project's
+(`fuzz/corpus/NAME`, or one it has already under `fuzz/NAME/corpus`,
+`corpus/NAME` or `NAME_corpus`), so each run starts where the last left
+off; `fuzz/seeds/NAME`, if there is one, is read as well and never
+written. What crashed it is kept in `fuzz/crashes/NAME` (AFL++'s whole
+output in `fuzz/afl/NAME`). A sanitizer's report goes into Problems as
+any run's does. When it ends, a page says how many runs it made, how far
+its coverage grew and when, and lists each input that crashed it, leaked,
+or ran out of time or memory. "Debug a fuzzing crash…" (`\ C G`) lists
+those inputs and runs the target on the one picked in the debugger.
+
+## New projects
+
+The start screen's **New project** tab (`p`, or Ctrl+Tab) makes a project
+from a form; once the start screen has gone, Cmd+Option+N (or "New
+project…" in the command search) brings it back in a tab of its own. The
+form has its kind, name, location (any folder, or `ssh://host/...` to
+make it on another machine), whether it is a git repository, and the
+kind's own choices. Up and Down move, Left and Right (or Space) change a
+choice or a switch, Enter types into a line or looks up libraries, and
+Cmd+Enter (or Enter on Create) makes it. Under the chosen row, set in a
+little, is what that row is for (a kind's description, what a choice
+does). Under the form it says which
+files it writes and what it runs once they are written. Creating happens on
+a thread: Create says *Creating…*, the form keeps answering, and the main
+file opens when the project is made; one that cannot be made says why on
+the form's bottom line. On another machine a Libraries row says
+*Looking…* until what the machine has has come, and Enter there opens the
+search when it does.
+
+![the New project form](media/newproject.png)
+
+| Kind | What it is | Its choices |
+|---|---|---|
+| C++ | CMake | program or library (static, shared, header-only), standard, libraries from vcpkg, tests (CTest, Catch2, GoogleTest, doctest), warnings, sanitizers, release tuning, link-time optimization, generator, presets, install rules, clangd, clang-tidy, clang-format |
+| HIP | CMake with `LANGUAGES HIP` | program or library, GPU targets (those of the machine's GPUs, from `rocm_agent_enumerator`), standard, ROCm libraries (those installed), host libraries from vcpkg, GPU tests (skipped where there is no GPU), sanitizers, a rocprofv3 script |
+| C | CMake, Meson or make | program or library, standard, libraries from vcpkg (CMake) or pkg-config, tests, warnings, sanitizers, hardening |
+| Python | uv or pip | application, library or script (PEP 723), Python version, layout, build backend, dependencies and dev dependencies from PyPI, a command, pytest or unittest, Ruff, a type checker |
+| Verilog | RTL and a testbench, no board: make | SystemVerilog or Verilog, Icarus Verilog, Verilator or Vivado's xsim (run in `build/`), waves (a VCD), Verilator's lint |
+| FPGA | a Digilent board, Vivado in non-project mode, make | the board (Basys 3, Nexys A7-100T or -50T, Arty A7-35T or -100T, Cmod A7-35T, Zybo Z7-20 or -10), its peripherals (switches, LEDs, buttons, the 7-segment display, the USB-UART, VGA, a Pmod port: those it has), SystemVerilog or Verilog, a testbench run by Icarus Verilog, Verilator or Vivado's xsim, Verilator's lint |
+| STM32 | STM32H743 firmware, CMake with Arm's GCC | the LED's pin, flashed through the DFU boot ROM (dfu-util) or an ST-LINK (probe-rs), clangd |
+| ESP-IDF | Espressif's IDF | the chip (ESP32-S3, ESP32, ESP32-C3, ESP32-C6), clangd |
+| MATLAB | a package, `buildtool` | tests (`functiontests`), code checks, a run configuration |
+
+Headers go in `include/NAME/`, sources in `src/`; a program is a library
+of what it does and a small `main`, so its tests have something to link.
+Flags are a target's own (never global), and a CMake project has presets
+(debug with the sanitizers, release, and ci with warnings as errors; a
+HIP project's release comes first, the one it configures, builds with the
+Run button and points `.clangd` at).
+Once the files are written blit runs `git init` and the configure (or
+the venv, or `uv add`) in the Build tab's output terminal, opens the main
+file, and makes the folder the working folder.
+
+**Verilog without a board.** A Verilog project is a counter in `rtl/`
+and its testbench in `tb/` (it counts, holds, wraps and resets, and says
+`PASS`, or each check that failed), a Makefile (`make` runs the
+testbench, `make lint` Verilator's lint) and a **Simulate** task in
+`.blit/tasks.json` of kind `simulation`, so the VCD the testbench writes
+opens in a wave tab as it ends.
+
+**The boards' kinds.** An FPGA project is for the board chosen, and its
+top module has a port for each of the board's peripherals ticked (a
+peripheral the board has not got is not offered): the switches on the
+LEDs, the last blinking once a second (buttons flip their switches'
+LEDs, or are on the LEDs where there are no switches); the seconds
+counted in hex on the 7-segment display, a digit at a time; what comes
+in on the USB-UART sent back out; colour bars on VGA (640x480 at 60
+Hz); the seconds on a Pmod port's eight pins (JA, the Zybo's JB). The
+board's pins for them are in `constraints/BOARD.xdc`, as Digilent's
+master file has them (a 1.8 V bank's pins LVCMOS18), with its clock's
+`create_clock` (12 MHz on the Cmod A7, 125 on the Zybo, else 100) and,
+but on a Zynq, the configuration's voltage and SPI flash. Then
+`build.tcl` (synthesis for the board's part to `build/top.bit`, with
+the timing and utilization reports the Build tab reads: see FPGA build
+results), a testbench that checks the LEDs (and the UART's echo), and
+a Makefile: `make` builds the bitstream with Vivado (`VIVADO=...` for
+another), `make test` runs the testbench, `make lint` Verilator's lint.
+Its run configuration has the board, so the Run button builds, then
+programs the FPGA with openFPGALoader (`-b basys3`, `-b nexys_a7_100`,
+`-b arty_a7_35t`, `-b cmoda7_35t`, `-b zybo_z7_20`...).
+
+An STM32 project is firmware with no vendor library: a linker script
+for the STM32H743's flash and DTCM, a startup file (the FPU on, `.data`
+and `.bss` set up), and a `main` that blinks the LED's pin (PB0, the
+Nucleo-H743ZI's LD1, unless another is typed). Its CMake toolchain file
+finds `arm-none-eabi-gcc` on the `PATH`, under `$ARM_TOOLCHAIN`, or where
+Arm's installers put it (`~/.local/opt/arm-gnu-toolchain-*`,
+`/Applications/ArmGNUToolchain/*`, `/opt/arm-gnu-toolchain-*`); the
+build writes the `.bin` beside the ELF. Its run configuration has the
+board: Run builds and flashes it, by dfu-util (BOOT0 high and a reset
+first) or by probe-rs, which F5 debugs it with too.
+
+An ESP-IDF project is the IDF's own layout (`main/`, `sdkconfig.defaults`
+with the chip), which the Build tab finds with its Flash and Monitor; it
+needs `IDF_PATH` (the IDF's `export.sh`) as `idf.py` does. A MATLAB
+project is a package (`+NAME/`), `main.m` (the run configuration's), tests
+in `tests/` and a `buildfile.m` whose default tasks check the code and
+run the tests.
+
+**Libraries are looked up, not ticked from a list of a few.** Enter on a
+Libraries row opens a search of them; choosing one adds it (or takes it
+away) and the search comes back for the next. Where they come from:
+
+- **vcpkg**: its ports, from its folder (`VCPKG_ROOT`, or `~/vcpkg`,
+  `~/Dev/vcpkg`, `/opt/vcpkg`, the one on the `PATH`). Each chosen port
+  goes in `vcpkg.json` (with the commit vcpkg is at as its baseline), and
+  its `find_package` and `target_link_libraries` come from the port's
+  usage notes; a port without them gets a line saying vcpkg will say what
+  to write when it installs it. The CMakeLists uses vcpkg's toolchain when
+  `VCPKG_ROOT` is set.
+- **ROCm**: the packages in its `lib/cmake` (`ROCM_PATH`, `/opt/rocm`, the
+  newest `/opt/rocm-*`), each linked by the targets its targets file
+  makes, to the GPU code alone.
+- **pkg-config**: its modules (`pkg-config --list-all`), as
+  `pkg_check_modules`, Meson's `dependency()`, or make's flags. The row
+  says `pkg-config is not installed on this Mac` where neither it nor
+  pkgconf is, and "pkg-config has no modules" where it lists none.
+- **PyPI**: its 15,000 most downloaded packages (fetched once a week into
+  blit's data folder), and any other by its exact name. Where the list
+  cannot be fetched, the search says why under it (curl's own words, or
+  `curl is not installed on this Mac`).
+
+A kind whose tools the machine has not got says so beside the kind and
+under it, once what the machine has has been looked at: HIP where ROCm
+is not (`No ROCm on this Mac`); FPGA without Vivado; Verilog and FPGA
+without the testbench's simulator, or without Verilator while its lint is
+on; STM32 without Arm's GCC (where its toolchain file looks for it, below)
+or the flasher chosen (dfu-util, probe-rs); ESP-IDF without the IDF (in
+`IDF_PATH`, `~/esp` or `~/.espressif`); MATLAB without MATLAB. Such a
+project is made all the same; a Location of `ssh://host/...` makes it on
+a machine that has them.
+A Python project's manager is uv where uv is installed, else pip, and the
+Manager row then says so (`uv is not installed on this Mac, so pip is
+used`). On another machine all of this is that machine's: its vcpkg,
+ROCm, GPUs, uv and pkg-config.
+
+**vcpkg in a project.** "Show vcpkg's state" opens a table of what
+`vcpkg.json` asks for (each port's version constraint or override, its
+features and platform) beside what each build folder's `vcpkg_installed`
+has, a column for each triplet, ports pulled in by others under them.
+"Chain-load a preset's toolchain through vcpkg…" lists the configure
+presets with a toolchain file of their own (a cross compiler's) and adds,
+for the one chosen, a preset `NAME-vcpkg` to `CMakeUserPresets.json`: it
+inherits the preset, uses vcpkg's toolchain, loads the preset's own after
+it (`VCPKG_CHAINLOAD_TOOLCHAIN_FILE`), and builds the libraries for the
+triplet the toolchain says (`CMAKE_SYSTEM_NAME` and
+`CMAKE_SYSTEM_PROCESSOR`: `arm64-linux`). The Build tab then has its
+Configure.
+
+```lua
+-- In init.lua: a kind of your own, and a built-in one taken away.
+blit.project.add("Notes", {
+  description = "Markdown notes",
+  fields = {
+    {key = "title", label = "Title", default = "untitled"},
+    {key = "toc", label = "Contents", kind = "switch", default = true},
+    {key = "style", label = "Style", kind = "choice", choices = {"plain", "fancy"},
+     when = {toc = true}},              -- shown only while Contents is on
+  },
+  create = function(dir, values)        -- dir is made already; values.name, values.git too
+    blit.fs.write(dir .. "/notes.md", "# " .. values.title .. "\n")
+    return "notes.md", "echo made"      -- the file to open, a command to run there
+  end,
+})
+blit.project.remove("Python")
+```
+
+A field's `kind` is `text` (the default), `switch`, `choice`, or
+`libraries` with a `source` (`vcpkg`, `rocm`, `pkg-config`, `pypi`).

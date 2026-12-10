@@ -222,8 +222,8 @@ def draft(a, repo, before, after, chosen, rows, failed, power_note, loads, drive
 
 
 def insert(repo, text):
-    path = os.path.join(repo, "BENCH.md")
-    body = open(path).read()
+    path = os.path.join(repo, "BENCH.md")  # local only: .gitignore keeps it out of the repo
+    body = open(path).read() if os.path.exists(path) else "# blit's benchmarks\n"
     mark = "### Tried and dropped"
     at = body.find(mark)
     if at < 0:

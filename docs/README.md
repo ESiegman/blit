@@ -1,0 +1,24 @@
+# blit's documentation
+
+Everything blit does and every key it has, one page for each kind of work.
+The [README](../README.md) is the tour.
+
+- [Installing blit](install.md): the installer, updates and signed releases, uninstalling, where blit keeps its files, Linux desktops.
+- [Editing and the window](editing.md): the start screen and sessions, Vim's modes, the window, tabs, splits, local history and undo, scrolling, looks, terminals.
+- [Commands and keys](commands.md): every key, keys on Linux, and the command menu.
+- [Code](code.md): language servers, syntax highlighting, the side panel, finding files and text, the project's shape.
+- [Git](git.md): the Git tab, diffs, history, merges, rebases and pull requests.
+- [Another machine, a container](remote.md): ssh and container workspaces, dev containers, sharing a session, the network.
+- [Building, running and testing](build-and-test.md): the Build tab, problems from tool output, tasks and run configurations, tests, new projects.
+- [Debugging and profiling](debug-and-profile.md): the debugger, recordings and replay, the Profile tab.
+- [C and C++](c-cpp.md): clangd, CMake, C++20 modules, PGO and BOLT, the assembly beside the file, MISRA C.
+- [Python and notebooks](python.md): the project's Python and packages, the Python console, the Plots tab, notebooks.
+- [MATLAB](matlab.md): MATLAB's tasks, command window, figures, MEX files and Simulink.
+- [Verilog, SystemVerilog and VHDL](hdl.md): HDL tests and formal runs, schematics, waves, verification.
+- [FPGAs](fpga.md): build results, HLS, the Tcl console, the Timing, Pins and ILA tabs, block designs.
+- [GPUs](gpu.md): HIP's ISA, ROCm, GPU traces and the Compute tab.
+- [Embedded](embedded.md): ESP-IDF and PlatformIO, probes, flashing, board debugging, RTOS, the serial monitor, RTT and SWO, and more.
+- [Files that aren't code](files.md): Markdown, pictures, PDFs, LaTeX and Typst, tables and data files, the workbench.
+- [Settings and plugins](plugins.md): settings, init.lua and the Lua API.
+- [Working on blit](development.md): blit's own state, how it is built, its layout, GPU backends, testing.
+- [Limits, and what was tried for real](status.md): what blit doesn't do yet, and which tools it has been run against.
