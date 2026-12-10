@@ -483,7 +483,7 @@ def test_what_each_preset_starts(t):
     # A TrustZone project's other image (debug.symbols): its symbols added once attached.
     got = plan(t, '{ %s, "debug": { "symbols": "ns/ns.elf" } }' % STLINK)
     t.check("debug.symbols: the other image's symbols added, F5's and attaching's", re.findall(r"after: [^|]*", got),
-            ['after: add-symbol-file "@/fw/ns/ns.elf"; monitor reset halt; maintenance flush register-cache ', 'after: add-symbol-file "@/fw/ns/ns.elf" '])
+            ['after: add-symbol-file "@/fw/ns/ns.elf"; set mem inaccessible-by-default off; monitor reset halt; maintenance flush register-cache ', 'after: add-symbol-file "@/fw/ns/ns.elf"; set mem inaccessible-by-default off '])
     t.check(
         "openocd: started by gdb through a pipe",
         plan(t, '{ %s, "debug": "openocd" }' % STLINK),

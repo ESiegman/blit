@@ -78,7 +78,6 @@ void App::timing_show() {
                 if (!e.dir && want(e.name)) reports.push_back(folder + "/" + e.name);
         };
         look(*root + "/build", [](const std::string& n) { return n.ends_with(".rpt") && n.find("timing") != std::string::npos; });
-        look(*root, [](const std::string& n) { return n.ends_with(".rpt") && n.find("timing") != std::string::npos; });
         for (const FsEntry& e : fs_list(*root))
             if (e.dir && e.name.ends_with(".runs")) look(*root + "/" + e.name + "/impl_1", [](const std::string& n) { return n.ends_with("_timing_summary_routed.rpt"); });
         // (the summary first: report_timing_summary's has the worst paths)
