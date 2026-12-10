@@ -433,17 +433,19 @@ void TraceView::render(TraceGrid& g, u32 cols, u32 rows) {
     g.put(mini_row, 1, "whole trace", 1, label - 1);
     {
         std::vector<double> busy(lanes, 0);
+        std::vector<u32> rows_busy(lanes, 0);  // (and how many rows are busy in each column: the shape the minimap is drawn with)
         std::vector<TraceCell> cells;
         u32 n = 0;
         for (u32 t = 0; t < tracks.size() && n < 64; ++t)
             for (u32 r = 0; r < tracks[t].rows && n < 64; ++r, ++n) {
                 ix->window(t, r, 0, static_cast<u64>(len), lanes, &cells);
-                for (u32 k = 0; k < lanes; ++k) busy[k] = std::max<double>(busy[k], cells[k].busy);
+                for (u32 k = 0; k < lanes; ++k) busy[k] = std::max<double>(busy[k], cells[k].busy), rows_busy[k] += cells[k].busy > 0 || cells[k].span >= 0;
             }
+        const u32 most_rows = std::max<u32>(1, *std::ranges::max_element(rows_busy));
         shapes.push_back({Shape::kWindow, mini_row, static_cast<float>(std::max(0.0, t0) / len * lanes), static_cast<float>(std::min(len, t1) / len * lanes), 0, 0, {}});
         for (u32 k = 0; k < lanes; ++k) {
             TraceGridCell& cell = g.at(mini_row, lane_col + k);
-            if (busy[k] > 0) shapes.push_back({Shape::kBusy, mini_row, static_cast<float>(k), static_cast<float>(k + 1), static_cast<float>(busy[k]), 0, {}});
+            if (rows_busy[k]) shapes.push_back({Shape::kBusy, mini_row, static_cast<float>(k), static_cast<float>(k + 1), static_cast<float>(rows_busy[k]) / static_cast<float>(most_rows), 0, {}});
             if (busy[k] > 0) cell.ch = kLower[std::clamp(static_cast<int>(std::ceil(busy[k] * 8)) - 1, 0, 7)], cell.ink = 1;
             const double a = len * k / lanes, b = len * (k + 1) / lanes;
             if (b > t0 && a < t1) cell.tone = 8;

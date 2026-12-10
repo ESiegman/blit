@@ -467,4 +467,9 @@ private:
     bool nan_traps_ = false;  // "Stop at the first NaN": each native session's floating-point exceptions trapped, a Python one's NumPy made to raise
 };
 
+// A value's ink among an editor's or a popup's (the theme's palette, whose
+// syntax inks are given out as the documents on show use them): its kind's
+// syntax colour where the palette has it, an address quiet, the rest plain.
+Ink value_ink_in_editor(const TabLooks& looks, std::string_view value);
+
 }  // namespace blit

@@ -64,6 +64,7 @@
 #include "probes.hpp"
 #include "svd.hpp"
 #include "corereg.hpp"
+#include "config.hpp"
 #include "packs.hpp"
 #include "remote.hpp"
 #include "render.hpp"
@@ -102,6 +103,25 @@ void light_row(TextBox& box, u32 row, bool focused) {
     if (focused) return box.select_row(row);
     if (row >= box.rows) return;
     for (u32 c = 0; c < box.cols; ++c) box.cells[static_cast<size_t>(row) * box.cols + c] |= kCellHover;
+}
+
+// A value's ink among an editor's (whose syntax inks are given out as the
+// documents on show use them): its kind's syntax colour where the palette
+// has it (a number's, a string's, a constant's), an address quiet, the
+// rest plain.
+Ink editor_value_ink(const TabLooks& lk, std::string_view value) {
+    const u32 k = value_ink(value);
+    if (k == kInkValueAddress || k == kInkValueQuiet) return ink::kMuted;
+    if (!lk.colours || !lk.theme) return ink::kText;
+    static constexpr std::string_view kNumber[] = {"number", "constant.numeric"}, kString[] = {"string"}, kConst[] = {"boolean", "constant.builtin", "constant"};
+    const std::span<const std::string_view> caps = k == kInkValueNumber ? std::span<const std::string_view>(kNumber) : k == kInkValueString ? std::span<const std::string_view>(kString)
+                                                 : k == kInkValueConst  ? std::span<const std::string_view>(kConst) : std::span<const std::string_view>();
+    for (const std::string_view cap : caps) {
+        const Rgb c = lk.colours->syntax_color(cap);
+        for (u32 i = 1; i < kInkSyntaxEnd; ++i)
+            if (lk.theme->palette[i][0] == c.r && lk.theme->palette[i][1] == c.g && lk.theme->palette[i][2] == c.b) return {i, 0};
+    }
+    return ink::kText;
 }
 
 // What native() says, then the debuggers it found none of, when it found none.
@@ -488,6 +508,8 @@ bool reads_input(const std::string& path) {
 }
 
 }  // namespace
+
+Ink value_ink_in_editor(const TabLooks& looks, std::string_view value) { return editor_value_ink(looks, value); }
 
 // One debugging session: its debugger and what it says, the program's
 // threads, stack, variables and output, and what it has of its own (data
@@ -1094,8 +1116,9 @@ struct Debugger::State : DebugSession {
         // A value's row (a variable, a watch): its name is text, then its
         // value in the code font, in its kind's ink, in a column of its own;
         // its type at the right, quietly; what it was, where it changed.
-        bool is_value = false, changed = false;
-        std::string value = {}, type = {}, was = {};
+        bool is_value = false, changed = false, reg = false;  // (reg: a register's, a number however it looks)
+        std::string value = {}, type = {}, was = {}, note = {};
+        std::string words = {};  // (a value's row as one line, as the debugger wrote it: the dumps')  // (note: what follows a register's value, its flags in words)
     };
     std::vector<Row> rows;
     u32 sel = 0, top = 0;
@@ -6828,8 +6851,9 @@ void Debugger::debug_memory_show(u64 addr, std::vector<i32> now, i64 line, i32 b
                 digits += kDigits[b >> 4], digits += kDigits[b & 15];
                 changed |= compare && v.mem_last[row * 16 + j + k] != b;
             }
+            // (zero quiet, so the bytes that hold something stand out; changed ones in the accent)
             if (unread) out.add(std::string(2 * unit, '?'), 4);
-            else out.add(digits, changed ? 3 : 0);
+            else out.add(digits, changed ? 3 : digits.find_first_not_of('0') == std::string::npos ? 4 : 0);
         }
         for (u64 j = 0; j < 16; ++j) {
             const i32 b = now[row * 16 + j];
@@ -7237,7 +7261,12 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
                 }
             }
             const State::Frame& f = u.frames[i];
-            Row& r = add(State::kFrame, i, display_name(f.name), i == u.frame ? ink::kStrong : f.path.empty() ? ink::kMuted : ink::kText);
+            // (Its name without its parameters, which in C++ would push the
+            // name off the row; the dumps keep the whole of it.)
+            const std::string whole = display_name(f.name);
+            const std::string_view bare = fn_name(whole);
+            Row& r = add(State::kFrame, i, bare.empty() ? whole : std::string(bare), i == u.frame ? ink::kStrong : f.path.empty() ? ink::kMuted : ink::kText);
+            if (bare != whole) r.words = whole;
             r.mark = i == u.frame ? "\xE2\x96\xB8" : " ";  // (the one shown: where you are)
             r.mark_ink = ink::kAccent;
             if (!f.path.empty()) r.after = base_name(f.path) + ":" + std::to_string(f.line);
@@ -7246,6 +7275,7 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
     // A value's row: its name, then its value and type apart (drawn in columns below).
     auto valued = [&](Row& r, const std::string& text, bool changed, const std::string& was) {
         auto [value, type] = value_and_type(text);
+        r.words = r.text + " = " + text;
         r.is_value = true;
         r.value = std::move(value);
         r.type = std::move(type);
@@ -7254,11 +7284,20 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
     };
     if (!u.vars.empty()) {
         heading("Variables", 0);
+        bool in_registers = false;
         for (u32 i = 0; i < u.vars.size(); ++i) {
             const State::Var& v = u.vars[i];
+            if (v.depth == 0) in_registers = v.name.find("egister") != std::string::npos;
             Row& r = add(State::kVar, i, v.name, v.depth == 0 || v.unreadable ? ink::kMuted : ink::kText, 2 * v.depth);
             if (v.unreadable) r.after = v.value;  // (why the debugger could not read it, quieter)
-            else if (v.depth > 0 && !v.value.empty() && v.value != "(read when opened)") valued(r, v.value, v.changed, v.was);
+            else if (v.depth > 0 && !v.value.empty() && v.value != "(read when opened)") {
+                valued(r, v.value, v.changed, v.was);
+                if (in_registers) {  // (a register: its number bright, its flags in words after it, quiet; no "long")
+                    r.reg = true;
+                    if (const size_t gap = r.value.find("  "); gap != std::string::npos) r.note = r.value.substr(gap + 2), r.value.resize(gap);
+                    if (r.type == "long" || r.type == "unsigned long" || r.type == "int" || r.type == "uint32_t" || r.type == "uint64_t") r.type.clear();
+                }
+            }
             r.mark = v.ref > 0 ? (v.open ? "\xE2\x96\xBE" : "\xE2\x96\xB8") : " ";  // a small triangle, down or right
         }
     }
@@ -7501,15 +7540,16 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
             // The type, quiet, at the right, where the value leaves it room.
             const u32 room = cols - vc;
             std::string type = row.type;
-            const u32 vw = width_of(row.value) + (row.changed && !row.was.empty() ? width_of(row.was) + 3 : 0);
+            const u32 vw = width_of(row.value) + (row.changed && !row.was.empty() ? width_of(row.was) + 3 : 0) + (row.note.empty() ? 0 : width_of(row.note) + 2);
             if (!type.empty()) {  // (cut short at its end, not dropped, where it is long)
                 const u32 most = std::min(vw + 3 < room ? room - vw - 3 : 0u, room * 2 / 5);
                 if (width_of(type) > most) type = most >= 6 ? fit_text(type, most) : std::string();
             }
             const u32 tw = type.empty() ? 0 : width_of(type) + 1;
             const u32 vroom = room > tw ? room - tw : 1;
-            const Ink vin{row.changed ? kInkValueChanged : value_ink(row.value), row.changed ? static_cast<u32>(Font::kBold) : 0u};
+            const Ink vin{row.changed ? kInkValueChanged : row.reg ? kInkValueNumber : value_ink(row.value), row.changed ? static_cast<u32>(Font::kBold) : 0u};
             u32 e = put(box, font, 2 + r, vc, fit_text(row.value, vroom), vin);
+            if (!row.note.empty() && e + 3 < vc + vroom) e = put(box, font, 2 + r, e + 2, fit_text(row.note, vc + vroom - e - 2), Ink{kInkValueQuiet, 0});
             if (row.changed && !row.was.empty() && e + 4 < vc + vroom) put(box, font, 2 + r, e + 1, fit_text("\xE2\x86\x90 " + row.was, vc + vroom - e - 1), Ink{kInkValueQuiet, 0});
             if (!type.empty()) put(box, font, 2 + r, cols - tw + 1, type, Ink{kInkValueType, 0});
             if (u.top + r == u.sel) light_row(box, 2 + r, focused);
@@ -7869,6 +7909,7 @@ void Debugger::debug_marks(std::span<const View> views) {
             c.texts.clear();
             std::vector<std::pair<u64, std::string>> lines;  // (each line's values)
             std::vector<std::vector<std::pair<size_t, size_t>>> lit;  // (and in each, where those changed since the stop before are: the accent)
+            std::vector<std::vector<std::pair<size_t, size_t>>> vals;  // (and where each value is, for its colour)
             if (!instructions && host_.inline_values()) {
                 // The frame's variables, by name (the first of a name: the innermost block's).
                 std::map<std::string, std::string, std::less<>> values;
@@ -7911,7 +7952,7 @@ void Debugger::debug_marks(std::span<const View> views) {
                     const u64 start = buf.line_start(line);
                     const std::string text = buf.text(start, d->line_end(line) - start);
                     std::string said;
-                    std::vector<std::pair<size_t, size_t>> said_lit;
+                    std::vector<std::pair<size_t, size_t>> said_lit, said_vals;
                     std::vector<std::string_view> seen;
                     for (size_t i = 0; i < text.size();) {
                         const auto word = [](char ch) { return std::isalnum(static_cast<unsigned char>(ch)) || ch == '_'; };
@@ -7928,16 +7969,19 @@ void Debugger::debug_marks(std::span<const View> views) {
                             seen.push_back(name);
                             said += said.empty() ? "" : ", ";
                             const size_t from = said.size();
-                            said += std::string(name) + " = " + v->second;
+                            said += std::string(name) + " = ";
+                            said_vals.emplace_back(said.size(), said.size() + v->second.size());
+                            said += v->second;
                             if (changed.contains(name)) said_lit.emplace_back(from, said.size());
                         }
                         i = e;
                     }
                     for (const std::string_view n : seen) named.emplace(n);
-                    if (!said.empty()) lines.emplace_back(line, std::move(said)), lit.push_back(std::move(said_lit));
+                    if (!said.empty()) lines.emplace_back(line, std::move(said)), lit.push_back(std::move(said_lit)), vals.push_back(std::move(said_vals));
                 }
                 std::ranges::reverse(lines);
                 std::ranges::reverse(lit);
+                std::ranges::reverse(vals);
                 if (vi == 0) {
                     u.inline_lit.clear();
                     for (size_t k = 0; k < lines.size(); ++k)
@@ -7946,17 +7990,21 @@ void Debugger::debug_marks(std::span<const View> views) {
             }
             Font& font = *host_.looks().font;
             const bool faulted = u.fault && f.ip && f.ip == u.fault->pc;  // (the frame that faulted, a board's)
-            auto note = [&](u64 line, const std::string& stop, const std::string& said, const std::vector<std::pair<size_t, size_t>>& accent) {
+            auto note = [&](u64 line, const std::string& stop, const std::string& said, const std::vector<std::pair<size_t, size_t>>& accent, const std::vector<std::pair<size_t, size_t>>& values_at) {
                 TextBox box;
                 const std::string gap = stop.empty() || said.empty() ? "" : "   ";
                 box.resize(std::min<u32>(width_of(stop) + width_of(gap) + width_of(said), 120), 1);
                 const u32 col = put(box, font, 0, 0, stop, u.exception.empty() && !faulted ? ink::kAccent : ink::kError);  // (upright: the font's italic may be a script)
-                // (The values, quiet; those changed since the stop before in the accent.)
+                // (The names quiet; each value in its kind's colour, those
+                // changed since the stop before bold in the accent.)
                 u32 at = col + width_of(gap);
                 size_t from = 0;
-                for (const auto& [a, b] : accent) {
+                const TabLooks lk = host_.looks();
+                for (const auto& [a, b] : values_at) {
+                    if (a < from || b > said.size()) continue;
+                    const bool lit_up = std::ranges::any_of(accent, [&](const auto& r) { return r.first <= a && b <= r.second; });
                     at = put(box, font, 0, at, said.substr(from, a - from), ink::kMuted);
-                    at = put(box, font, 0, at, said.substr(a, b - a), ink::kAccent);
+                    at = put(box, font, 0, at, said.substr(a, b - a), lit_up ? ink::kAccentStrong : editor_value_ink(lk, said.substr(a, b - a)));
                     from = b;
                 }
                 put(box, font, 0, at, said.substr(from), ink::kMuted);
@@ -7972,10 +8020,10 @@ void Debugger::debug_marks(std::span<const View> views) {
             bool stopped_said = false;
             for (size_t k = 0; k < lines.size(); ++k) {
                 const auto& [line, said] = lines[k];
-                note(line, line == l ? stop : std::string(), said, lit[k]);
+                note(line, line == l ? stop : std::string(), said, lit[k], vals[k]);
                 stopped_said |= line == l;
             }
-            if (!stopped_said && l >= g.top_line && l < g.bottom()) note(l, stop, {}, {});
+            if (!stopped_said && l >= g.top_line && l < g.bottom()) note(l, stop, {}, {}, {});
             for (size_t k = 0; k < c.notes.size(); ++k) c.notes[k].cells = c.cells[k].data();  // (once they have stopped moving)
         }
         if (c.notes.empty()) continue;
@@ -8523,6 +8571,7 @@ namespace {
 // A row's words as one line (a value's: "name = value  (type)", as it was written before its columns).
 template <class Row>
 std::string row_words(const Row& r) {
+    if (!r.words.empty()) return r.words;
     if (!r.is_value) return r.text;
     return r.text + " = " + r.value + (r.type.empty() ? std::string() : "  (" + r.type + ")");
 }
@@ -9376,7 +9425,27 @@ void Debugger::debug_probe_marks(std::span<const View> views) {
                 if (said.empty()) continue;
                 TextBox box;
                 box.resize(std::min<u32>(width_of(said) + 2, 160), 1);
-                put(box, font, 0, put(box, font, 0, 0, "\xE2\x97\x8F ", ink::kAccent), said, ink::kMuted);
+                // (Each value in its kind's colour, its sparkline in the accent, the rest quiet.)
+                u32 at = put(box, font, 0, 0, "\xE2\x97\x8F ", ink::kAccent);
+                const TabLooks lk = host_.looks();
+                auto quiet_part = [&](size_t a, size_t b) {
+                    while (a < b) {
+                        const bool spark = a + 2 < b && said.compare(a, 2, "\xE2\x96") == 0 && static_cast<u8>(said[a + 2]) >= 0x81 && static_cast<u8>(said[a + 2]) <= 0x88;
+                        size_t e = a;
+                        while (e < b && (e + 2 < b && said.compare(e, 2, "\xE2\x96") == 0 && static_cast<u8>(said[e + 2]) >= 0x81 && static_cast<u8>(said[e + 2]) <= 0x88) == spark) e += spark ? 3 : 1;
+                        at = put(box, font, 0, at, said.substr(a, e - a), spark ? ink::kAccent : ink::kMuted);
+                        a = e;
+                    }
+                };
+                for (size_t pos = 0; pos < said.size();) {
+                    const size_t eq = said.find(" = ", pos);
+                    const size_t seg = eq == std::string::npos ? said.size() : eq + 3;
+                    quiet_part(pos, seg);
+                    if (eq == std::string::npos) break;
+                    const size_t v1 = std::min({said.find("  [", seg), said.find("   ", seg), said.size()});
+                    at = put(box, font, 0, at, said.substr(seg, v1 - seg), editor_value_ink(lk, said.substr(seg, v1 - seg)));
+                    pos = v1;
+                }
                 c.cells.push_back(std::move(box.cells));
                 c.texts.push_back(std::to_string(line + 1) + ": " + said);
                 c.notes.push_back({line, d->col_between(start, d->line_end(line)) + 3, nullptr, static_cast<u32>(c.cells.back().size())});

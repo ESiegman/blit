@@ -42,6 +42,7 @@
 #include "remote.hpp"
 #include "sample.hpp"
 #include "uipaint.hpp"
+#include "utf8.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -355,7 +356,9 @@ void App::machine_fill(Doc& d) {
     static const char* const h[] = {"\xE2\x96\x81", "\xE2\x96\x82", "\xE2\x96\x83", "\xE2\x96\x84", "\xE2\x96\x85", "\xE2\x96\x86", "\xE2\x96\x87", "\xE2\x96\x88"};
     for (const double c : s.cores) cores += h[std::clamp(static_cast<int>(c / 100.0 * 7.999), 0, 7)];
     if (!s.cores.empty()) {
-        Meter m{Meter::kCores, static_cast<u32>(t.lines.size()), 9, static_cast<u32>(s.cores.size()), 0, {}};
+        // (Nothing after them on their line: drawn wider than a cell each, up to the meters' width.)
+        const u32 per = std::clamp<u32>(24 / static_cast<u32>(s.cores.size()), 1, 3);
+        Meter m{Meter::kCores, static_cast<u32>(t.lines.size()), 9, static_cast<u32>(s.cores.size()) * per, 0, {}};
         for (const double c : s.cores) m.values.push_back(static_cast<float>(c));
         t.meters.push_back(std::move(m));
     }
@@ -621,17 +624,138 @@ void App::machine_marks(FrameDesc& fd) {
                 }
             } else {  // (the cores: a column each, a gap between)
                 const int base = y + ch - px, most = ch - 3 * px;
+                const int each = m.values.empty() ? cw : w / static_cast<int>(m.values.size());
                 for (size_t k = 0; k < m.values.size(); ++k) {
-                    const int cx = x + static_cast<int>(k) * cw;
-                    ui.rect(cx + px, base - most, cw - 2 * px, most, muted, 1.5f * scale_, 0.14f);
-                    const int hgt = std::max(px, static_cast<int>(std::lround(std::clamp(m.values[k], 0.0f, 100.0f) / 100.0f * static_cast<float>(most))));
+                    const int cx = x + static_cast<int>(k) * each;
+                    ui.rect(cx + px, base - most, each - 2 * px, most, muted, 1.5f * scale_, 0.22f);
+                    const int hgt = std::max(2 * px, static_cast<int>(std::lround(std::clamp(m.values[k], 0.0f, 100.0f) / 100.0f * static_cast<float>(most))));
                     const float* hue = m.values[k] > 95 ? bad : m.values[k] > 80 ? warn : accent;
-                    ui.rect(cx + px, base - hgt, cw - 2 * px, hgt, hue, std::min(1.5f * scale_, hgt / 2.0f));
+                    ui.rect(cx + px, base - hgt, each - 2 * px, hgt, hue, std::min(1.5f * scale_, hgt / 2.0f));
                 }
             }
         }
         ui.unclip();
     }
+}
+
+// Bars and sparklines written in block characters, in a text blit wrote
+// itself (a tab of the debugger's or the timing report's, read only; a report
+// written to the cache and opened: the top-down shares, OpenMP's threads):
+// drawn over their cells as the Machine tab's meters are. A bar is █ cells and
+// an eighth (▏ to ▉) at its end, then its track (·), or what is stacked after
+// it (░: the rest of a whole, as an OpenMP thread's waiting); a sparkline is
+// three or more of ▁ to █ with heights that differ.
+void App::glyph_marks(FrameDesc& fd) {
+    if (!ui_ || !ui_->ok()) return;
+    UiPaint& ui = *ui_;
+    static const std::string cache = cache_dir();
+    for (u32 vi = 0; vi < fd.view_count && vi < kMaxViews; ++vi) {
+        const TextView& v = fd.views[vi];
+        Doc* d = find_doc(v.grid.doc);
+        if (!d || d->machine || d->prof || d->trace || d->term || d->loading) continue;
+        if (!d->read_only && (cache.empty() || !d->ed.path.starts_with(cache))) continue;
+        const Font& f = v.font ? *v.font : *font_;
+        const int cw = f.cell_w(), ch = f.cell_h();
+        const int x0 = v.x - static_cast<int>(v.origin[0]) + static_cast<int>(v.grid.lead) * cw - static_cast<int>(v.grid.first_col) * cw;
+        const int y0 = v.y - static_cast<int>(v.origin[1]);
+        const Buffer& buf = d->ed.buf;
+        bool clipped = false;
+        for (u32 r = 0; r < v.grid.rows; ++r) {
+            const u64 line = v.grid.line_at(r);
+            if (line == ~0ull || line >= buf.line_count()) continue;
+            if (v.grid.row_cols && v.grid.row_cols[r] != v.grid.first_col) continue;  // (a wrapped line's later rows: left as they are)
+            const u64 a = buf.line_start(line), e = d->ed.line_end(line);
+            if (e - a > 4096) continue;
+            const std::string text = buf.text(a, e - a);
+            if (text.find("\xE2\x96") == std::string::npos) continue;
+            if (!clipped) ui.after(fd.popup_count), ui.clip(v.x, v.y, v.x + v.w, v.y + v.h), clipped = true;
+            glyph_line(text, x0, y0 + static_cast<int>(r) * ch, cw, ch);
+        }
+        if (clipped) ui.unclip();
+    }
+}
+
+// A line's bars and sparklines of block characters, drawn over its cells
+// (glyph_marks; a Markdown preview's rows too): x0 the left of its column 0.
+void App::glyph_line(std::string_view text, int x0, int y, int cw, int ch) {
+    if (!ui_ || !ui_->ok() || text.find("\xE2\x96") == std::string_view::npos) return;
+    UiPaint& ui = *ui_;
+    const float* bg = theme_.bg;
+    const float* muted = theme_.palette[kInkMuted];
+    const float* accent = theme_.palette[kInkAccent];
+    const int px = std::max(1, static_cast<int>(std::lround(scale_)));
+    // Its characters, each with its column.
+    struct C {
+        u32 cp, col;
+    };
+    std::vector<C> cs;
+    u32 col = 0;
+    for (size_t k = 0; k < text.size();) {
+        const Decoded dc = decode_utf8(reinterpret_cast<const u8*>(text.data()) + k, text.size() - k);
+        cs.push_back({dc.cp, col});
+        col += dc.cp == '\t' ? 4 : std::max<u32>(1, cp_width(dc.cp));
+        k += std::max<size_t>(1, dc.len);
+    }
+    auto lower = [](u32 c) { return c >= 0x2581 && c <= 0x2588; };
+    auto left = [](u32 c) { return c >= 0x2588 && c <= 0x258F; };  // (█, then ▉ 7/8 down to ▏ 1/8)
+    auto eighths_left = [](u32 c) { return c == 0x2588 ? 8u : 8u - (c - 0x2588); };
+    for (size_t k = 0; k < cs.size();) {
+        const u32 c = cs[k].cp;
+        // A sparkline: lower blocks, some not full.
+        size_t s = k;
+        bool part = false;
+        while (s < cs.size() && lower(cs[s].cp)) part |= cs[s].cp != 0x2588, ++s;
+        if (s - k >= 3 && part) {
+            const int x = x0 + static_cast<int>(cs[k].col) * cw, w = static_cast<int>(cs[s - 1].col + 1 - cs[k].col) * cw;
+            ui.rect(x, y, w, ch, bg);
+            const int base = y + ch - 2 * px, most = ch - 4 * px;
+            ui.rect(x, base, w, px, muted, 0, 0.3f);
+            int prev = -1;
+            for (size_t q = k; q < s; ++q) {
+                const int cx = x0 + static_cast<int>(cs[q].col) * cw;
+                const int hgt = std::max(px, static_cast<int>(std::lround(static_cast<float>(cs[q].cp - 0x2580) / 8.0f * static_cast<float>(most))));
+                ui.rect(cx, base - hgt, cw, hgt, accent, 0, 0.25f);
+                ui.rect(cx, base - hgt, cw, 2 * px, accent);
+                if (prev >= 0 && prev != hgt) ui.rect(cx, base - std::max(prev, hgt), 2 * px, std::abs(prev - hgt) + 2 * px, accent);
+                prev = hgt;
+            }
+            k = s;
+            continue;
+        }
+        // A bar: full blocks and an eighth, then its track or what is stacked after it.
+        if (!left(c)) {
+            ++k;
+            continue;
+        }
+        size_t b = k;
+        u32 eighths = 0;
+        while (b < cs.size() && cs[b].cp == 0x2588) eighths += 8, ++b;
+        if (b < cs.size() && left(cs[b].cp) && cs[b].cp != 0x2588) eighths += eighths_left(cs[b].cp), ++b;
+        size_t t = b, shade = 0;
+        while (t < cs.size() && cs[t].cp == 0x2591) ++t, ++shade;
+        while (t < cs.size() && cs[t].cp == 0xB7) ++t;
+        // (A progress bar between bars, tqdm's "|████      |": the spaces up to the closing one its track.)
+        if (t == b && k > 0 && cs[k - 1].cp == '|') {
+            size_t q = t;
+            while (q < cs.size() && cs[q].cp == ' ') ++q;
+            if (q < cs.size() && cs[q].cp == '|') t = q;
+        }
+        if (t - k < 2) {  // (one block alone: a glyph in words, not a bar)
+            k = t;
+            continue;
+        }
+        const int x = x0 + static_cast<int>(cs[k].col) * cw, w = static_cast<int>(cs[t - 1].col + 1 - cs[k].col) * cw;
+        ui.rect(x, y, w, ch, bg);
+        const int bh = std::max(4 * px, ch * 2 / 5), by = y + (ch - bh) / 2;
+        const float rad = bh / 2.0f;
+        ui.rect(x, by, w, bh, muted, rad, 0.16f);
+        const int fill = static_cast<int>(std::lround(static_cast<float>(eighths) / 8.0f * static_cast<float>(cw)));
+        const int stacked = static_cast<int>(shade) * cw;
+        if (fill + stacked > 0) ui.rect(x, by, std::max(fill + stacked, bh), bh, muted, rad, 0.55f);  // (the stacked part, under the bar's own)
+        if (fill > 0) ui.rect(x, by, std::max(fill, bh), bh, accent, rad);
+        k = t;
+    }
+
 }
 
 }  // namespace blit

@@ -323,6 +323,7 @@ struct ProfView {
         BoxKind kind;
         float heat;
         std::string label;
+        bool own = false;  // (the program's: the colour a frame chosen keeps)
     };
     std::vector<Box> boxes;
     // The timeline's lanes and the memory lane as bars: each column's
@@ -1648,7 +1649,7 @@ void paint_profile(UiPaint& ui, const ProfView& v, const ProfPaint& k, int cw, i
         out[3] = 1;
     };
     auto lum = [](const float* c) { return 0.2126f * c[0] + 0.7152f * c[1] + 0.0722f * c[2]; };
-    static const float kOwn[3] = {0.96f, 0.50f, 0.20f}, kSand[3] = {0.78f, 0.64f, 0.50f}, kLib[3] = {0.47f, 0.58f, 0.76f};
+    static const float kOwn[3] = {0.96f, 0.50f, 0.20f}, kSand[3] = {0.60f, 0.57f, 0.53f}, kLib[3] = {0.47f, 0.58f, 0.76f};
     static const float kGrew[3] = {0.89f, 0.30f, 0.27f}, kShrank[3] = {0.27f, 0.52f, 0.92f};
     static const float kInkDark[4] = {0.09f, 0.09f, 0.11f, 1}, kInkLight[4] = {0.97f, 0.97f, 0.98f, 1};
     ui.after(after);
@@ -1670,20 +1671,32 @@ void paint_profile(UiPaint& ui, const ProfView& v, const ProfPaint& k, int cw, i
                 const float t = std::sqrt(heat);
                 float hue[3];
                 for (int i = 0; i < 3; ++i) hue[i] = kSand[i] + (kOwn[i] - kSand[i]) * t;
-                mixed(fill, hue, (k.dark ? 0.46f : 0.40f) + 0.46f * t);
+                mixed(fill, hue, (k.dark ? 0.40f : 0.34f) + 0.52f * t);
                 break;
             }
             case ProfView::kLib: mixed(fill, kLib, (k.dark ? 0.30f : 0.24f) + 0.36f * std::sqrt(heat)); break;
-            case ProfView::kFocus: mixed(fill, k.accent, 0.72f); break;
+            case ProfView::kFocus: break;  // (its own colour, below: the ring says it is the one chosen)
             case ProfView::kDiff1: mixed(fill, kGrew, 0.80f); break;
             case ProfView::kDiff2: mixed(fill, kGrew, 0.42f); break;
             case ProfView::kDiff3: mixed(fill, k.muted, 0.26f); break;
             case ProfView::kDiff4: mixed(fill, kShrank, 0.42f); break;
             case ProfView::kDiff5: mixed(fill, kShrank, 0.80f); break;
         }
-        if (hot) ui.rect(x0 - gap, y0 - gap, w + 2 * gap, h + 2 * gap, k.accent, radius + static_cast<float>(gap));
+        if (b.kind == ProfView::kFocus) {  // (the function chosen: as its kind would be, ringed)
+            const float t = std::sqrt(heat);
+            if (b.own) {
+                float hue[3];
+                for (int i = 0; i < 3; ++i) hue[i] = kSand[i] + (kOwn[i] - kSand[i]) * t;
+                mixed(fill, hue, (k.dark ? 0.40f : 0.34f) + 0.52f * t);
+            } else {
+                mixed(fill, kLib, (k.dark ? 0.30f : 0.24f) + 0.36f * t);
+            }
+        }
+        const int ring = std::max(2, 2 * gap);
+        if (hot || b.kind == ProfView::kFocus) ui.rect(x0 - ring, y0 - ring, w + 2 * ring, h + 2 * ring, hot ? k.fg : k.accent, radius + static_cast<float>(ring));
+        if (hot && b.kind == ProfView::kFocus) ui.rect(x0 - gap, y0 - gap, w + 2 * gap, h + 2 * gap, k.accent, radius + static_cast<float>(gap));
         ui.rect(x0, y0, w, h, fill, std::min(radius, w / 2.0f));
-        if (w < cw * 2 + 2 * text_pad) return;
+        if (w < cw * 4 + 2 * text_pad) return;  // (room for a few letters and "…", or none: no "m…")
         const float* ink = lum(fill) > 0.5f ? kInkDark : kInkLight;
         const int lw = ui.text(x0 + text_pad, y0, h, b.label, label_pt, ink, b.kind == ProfView::kFocus, w - 2 * text_pad);
         (void)lw;
@@ -1691,9 +1704,11 @@ void paint_profile(UiPaint& ui, const ProfView& v, const ProfPaint& k, int cw, i
     const ProfView::Box* hot = nullptr;
     for (const ProfView::Box& b : v.boxes) {
         if (static_cast<int>(b.node) == v.hover) hot = &b;
-        else frame(b, false);
+        else if (b.kind != ProfView::kFocus) frame(b, false);
     }
-    if (hot) frame(*hot, true);  // (last: its ring over its neighbours)
+    for (const ProfView::Box& b : v.boxes)  // (then the function chosen, its rings over its neighbours)
+        if (b.kind == ProfView::kFocus && &b != hot) frame(b, false);
+    if (hot) frame(*hot, true);  // (last: its ring over everything)
     // The timeline's lanes: an area as tall as the thread ran in each
     // stretch (of the most it ran in one), a line along its top, over a
     // hairline where it did not run.
@@ -2028,7 +2043,7 @@ void App::prof_layout(FrameDesc& fd) {
                     if (v.diff) kind = static_cast<B::BoxKind>(B::kDiff1 + std::clamp<u32>(diff_tone(v.diff->node_before[node], p.weight ? static_cast<double>(p.nodes[node].total) / static_cast<double>(p.weight) : 0), 1, 5) - 1);
                     const ProfileNode& pn = p.nodes[node];
                     const float heat = pn.total ? static_cast<float>(static_cast<double>(pn.self) / static_cast<double>(pn.total)) : 0;
-                    v.boxes.push_back({r, fx0, fx1, node, kind, heat, label});
+                    v.boxes.push_back({r, fx0, fx1, node, kind, heat, label, f.own && !ancestor && node != 0});
                     v.hits.push_back({r, c0, c1, node, fx0, fx1});
                     return;
                 }

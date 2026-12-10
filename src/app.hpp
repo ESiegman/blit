@@ -1465,6 +1465,8 @@ private:
     void machine_done();
     void machine_fill(Doc& d);
     void machine_marks(FrameDesc& fd);  // (each frame) the Machine tab's meters and strips, painted over their cells
+    void glyph_marks(FrameDesc& fd);    // (each frame) bars and sparklines of block characters in blit's own reports, painted over their cells
+    void glyph_line(std::string_view text, int x0, int y, int cw, int ch);  // (one line's, from the left of its column 0)
     bool machine_key(const SDL_KeyboardEvent& k);
     void machine_shown();
     std::string machine_dump(const std::string& arg);

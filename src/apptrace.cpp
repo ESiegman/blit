@@ -202,16 +202,30 @@ void App::trace_paint(const TraceTab& t, u32 after, int left, int top) {
             const int x0 = lx0 + static_cast<int>(std::lround(s.c0 * static_cast<float>(cw))), x1 = lx0 + static_cast<int>(std::lround(s.c1 * static_cast<float>(cw)));
             if (s.kind == TraceView::Shape::kWindow) {
                 ui.rect(x0, my, std::max(2 * px, x1 - x0), ch, accent, 3.0f * scale_, 0.16f);
-            } else {
+            } else {  // (an area, a line along its top)
                 const int most = ch - 4 * px, hgt = std::max(px, static_cast<int>(std::lround(std::clamp(s.level, 0.0f, 1.0f) * static_cast<float>(most))));
-                ui.rect(x0, my + ch - 2 * px - hgt, std::max(px, x1 - x0), hgt, accent, 0, 0.55f);
+                ui.rect(x0, my + ch - 2 * px - hgt, std::max(px, x1 - x0), hgt, accent, 0, 0.30f);
+                ui.rect(x0, my + ch - 2 * px - hgt, std::max(px, x1 - x0), 2 * px, accent);
             }
         }
     ui.clip(lx0, ly0, lx0 + lw, ly0 + lh);
     ui.rect(lx0, ly0, lw, lh, theme_.bg);  // (the cells under it, hidden)
     if (v.line >= v.top && v.line < v.top + v.lane_rows) ui.rect(lx0, ly0 + static_cast<int>(v.line - v.top) * ch, lw, ch, muted, 0, 0.07f);
+    bool busy_open = false;
+    u32 busy_row = 0;
+    int busy_x0 = 0, busy_x1 = 0;
+    float busy_level = 0;
+    auto flush_busy = [&] {
+        if (!busy_open) return;
+        busy_open = false;
+        const int y = top + static_cast<int>(busy_row) * ch;
+        const int most = ch - 3 * px, hgt = std::max(2 * px, static_cast<int>(std::lround(std::clamp(busy_level, 0.0f, 1.0f) * static_cast<float>(most))));
+        const int w = std::max(px, busy_x1 - busy_x0 - (busy_x1 - busy_x0 > 3 * px ? px : 0));
+        ui.rect(busy_x0, y + ch - px - hgt, w, hgt, muted, std::min(2.0f * scale_, w / 2.0f), 0.38f);
+    };
     for (const TraceView::Shape& s : v.shapes) {
         if (s.row == v.mini_row) continue;
+        if (s.kind != TraceView::Shape::kBusy) flush_busy();
         const int y = top + static_cast<int>(s.row) * ch;
         const int x0 = lx0 + static_cast<int>(std::lround(s.c0 * static_cast<float>(cw)));
         const int x1 = lx0 + static_cast<int>(std::lround(s.c1 * static_cast<float>(cw)));
@@ -220,16 +234,20 @@ void App::trace_paint(const TraceTab& t, u32 after, int left, int top) {
                 const int w = std::max(px, x1 - x0 - (x1 - x0 > 3 * px ? px : 0));
                 const float* fill = traceui_->tones[std::min<u8>(s.tone, 7)];
                 ui.rect(x0, y + px, w, ch - px, fill, std::min(2.5f * scale_, w / 2.0f));
-                if (w > cw * 2) {
+                if (w > cw * 4) {  // (room for a few letters and "…", or no name)
                     const float lum = 0.2126f * fill[0] + 0.7152f * fill[1] + 0.0722f * fill[2];
                     const int pad = 4 * px;
                     ui.text(x0 + pad, y + px, ch - px, s.name, label_pt, lum > 0.5f ? kInkDark : kInkLight, s.tone == 7, w - 2 * pad);
                 }
                 break;
             }
-            case TraceView::Shape::kBusy: {
-                const int most = ch - 3 * px, hgt = std::max(px, static_cast<int>(std::lround(std::clamp(s.level, 0.0f, 1.0f) * static_cast<float>(most))));
-                ui.rect(x0, y + ch - px - hgt, std::max(px, x1 - x0), hgt, muted, 0, 0.5f);
+            case TraceView::Shape::kBusy: {  // (a run of busy columns side by side: one rounded block, as tall as its busiest)
+                if (busy_open && busy_row == s.row && std::abs(busy_x1 - x0) <= px) {
+                    busy_x1 = x1, busy_level = std::max(busy_level, s.level);
+                    break;
+                }
+                flush_busy();
+                busy_open = true, busy_row = s.row, busy_x0 = x0, busy_x1 = x1, busy_level = s.level;
                 break;
             }
             case TraceView::Shape::kLevel: {
@@ -246,6 +264,7 @@ void App::trace_paint(const TraceTab& t, u32 after, int left, int top) {
             }
         }
     }
+    flush_busy();
     if (v.t1 > v.t0) {  // (the cursor)
         const int cx = lx0 + static_cast<int>(std::lround((v.cursor - v.t0) / (v.t1 - v.t0) * static_cast<double>(lw)));
         if (cx >= lx0 && cx < lx0 + lw) ui.rect(cx, ly0, px, lh, accent, 0, 0.85f);

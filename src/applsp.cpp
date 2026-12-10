@@ -2582,6 +2582,10 @@ void App::show_hover(u64 off, bool at_cursor) {
                     Line l;
                     l.text = expr + " = " + value;
                     l.ink = ink::kStrong.ink, l.style = ink::kStrong.style;
+                    // (the value in its kind's colour, the name bold before it)
+                    const Ink vin = value_ink_in_editor(tab_looks(), value);
+                    l.mark0 = static_cast<u32>(expr.size() + 3), l.mark1 = static_cast<u32>(l.text.size());
+                    l.mark_ink = vin.ink, l.mark_style = vin.style;
                     lines.push_back(std::move(l));
                     if (!type.empty()) {
                         Line t;

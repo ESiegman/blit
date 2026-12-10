@@ -1861,6 +1861,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     pdf_layout(fd);    // (and a PDF's)
     table_layout(fd);  // (and a table's)
     machine_marks(fd);  // (and a Machine tab's meters)
+    glyph_marks(fd);    // (and the block-character bars in blit's own reports)
     if (first) workbench_layout();  // (the live tabs on show: containers, machines)
     wave_layout(fd);   // (and a dump's waves')
     minimap_layout(fd);  // (and each split's minimap, down its right)
