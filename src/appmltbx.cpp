@@ -147,10 +147,10 @@ void App::matlab_codegen() {
                 size_t errors = 0;
                 std::string listed;
                 for (const json::Value m : doc.root()["messages"]) {
-                    const std::string sev(m["severity"].str()), text(m["text"].str()), where(m["file"].str());
+                    const std::string sev(m["severity"].str()), said(m["text"].str()), where(m["file"].str());
                     const int line = static_cast<int>(m["line"].integer());
                     errors += sev == "Error" || sev == "error";
-                    listed += "- **" + (sev.empty() ? std::string("Note") : sev) + "**: " + text;
+                    listed += "- **" + (sev.empty() ? std::string("Note") : sev) + "**: " + said;
                     if (!where.empty()) listed += " ([" + where.substr(where.rfind('/') + 1) + (line > 0 ? ":" + std::to_string(line) : std::string()) + "](" + where + (line > 0 ? "#L" + std::to_string(line) : std::string()) + "))";
                     listed += "\n";
                 }

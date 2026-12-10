@@ -126,7 +126,10 @@ void App::qemu_debug_pick() {
     if (root.empty()) return notify("Open the firmware's folder first", 1);
     if (!build_ready_for(root)) return build_when_ready([this] { qemu_debug_pick(); });
     // (One there already: debugged.)
-    if (const BuildTask* c = run_config(); c && c->board.set && board_preset(c->board) == "qemu") return command_by_title("Start or continue debugging");
+    if (const BuildTask* c = run_config(); c && c->board.set && board_preset(c->board) == "qemu") {
+        command_by_title("Start or continue debugging");
+        return;
+    }
     std::vector<std::string> elfs;
     for (const std::string& p : build_programs())
         if (p.ends_with(".elf") || p.ends_with(".axf") || p.find('.') == std::string::npos || p.rfind('/') > p.rfind('.')) elfs.push_back(p);
