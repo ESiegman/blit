@@ -261,15 +261,15 @@ def test_a_testbench_by_the_projects_simulator(t):
     def ran():
         if os.path.exists(t.path("ran.txt")):
             os.remove(t.path("ran.txt"))
-        t.once("workdir:%s;panel;frame;command:Run this testbench;buildwait" % P, P + "/tb.v", size="1600x900", env=env)
+        t.once("workdir:%s;panel;frame;command:Run this testbench;%s" % (P, ENDED), P + "/tb.v", size="1600x900", env=env)
         said = open(t.path("ran.txt")).read().split("\n") if os.path.exists(t.path("ran.txt")) else []
-        return [l.split(" ")[0] + (" --trace --top-module tb" if "--trace" in l and "--top-module tb" in l else "") for l in said if l]
+        return [l.replace(P + "/", "") for l in said if l and not l.startswith("verilator --lint-only")]  # (its checks as you type left out)
 
     t.write("proj/.blit/sim.json", '{ "active": "v", "configs": [ { "name": "v", "simulator": "verilator", "top": "tb", "files": ["counter.sv", "tb.v"] } ] }\n')
-    t.check("by .blit/sim.json's configuration", ran(), ["verilator --trace --top-module tb"])
+    t.check("by .blit/sim.json's configuration", ran(), ["verilator --binary --trace -j 0 -Wno-fatal -Wno-MULTITOP --top-module tb --Mdir build/tb.obj -o tb counter.sv tb.v"])
     os.remove(t.path("proj/.blit/sim.json"))
     t.write("proj/Makefile", "test:\n\tverilator --binary --trace --top-module tb counter.sv tb.v\n\tverilator --lint-only counter.sv\n")
-    t.check("else by what its Makefile runs", ran(), ["verilator --trace --top-module tb"])
+    t.check("else by what its Makefile runs", ran(), ["verilator --binary --trace -j 0 -Wno-fatal -Wno-MULTITOP --top-module tb --Mdir build/tb.obj -o tb counter.sv tb.v"])
 
 
 def test_rerun_on_save(t):
