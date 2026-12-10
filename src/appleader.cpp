@@ -599,6 +599,8 @@ std::vector<Leaf> leader_tree() {
     cmd("mL", "save .mlx as plain text\xE2\x80\xA6", "Save the live script as plain text (.m)\xE2\x80\xA6");
     cmd("mT", "package toolbox (.mltbx)", "Package the MATLAB toolbox (.mltbx)");
     cmd("md", "what it needs", "Show what the MATLAB function needs (files and toolboxes)");
+    cmd("mg", "generate C (Coder)\xE2\x80\xA6", "Generate C from the MATLAB function (MATLAB Coder)\xE2\x80\xA6");
+    cmd("mI", "install toolbox\xE2\x80\xA6", "Install a MATLAB toolbox\xE2\x80\xA6");
     cmd("mk", "simulink model", "Show the Simulink model");
     cmd("mK", "simulink run (sim)", "Run the Simulink model (sim)");
     cmd("mt", "system plots\xE2\x80\xA6", "Plot a system's step, Bode and pole-zero\xE2\x80\xA6");

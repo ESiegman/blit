@@ -509,6 +509,9 @@ try
     w = str2double(said{1}); h = str2double(said{2}); scale = str2double(said{3});
 catch
 end
+% (A tall tab's figure drawn landscape, 4:3, not at the tab's shape: drawn
+% 748 by 1507, a plot was squeezed flat.)
+h = min(h, round(w * 3 / 4));
 figs = findall(groot, 'Type', 'figure');
 numbers = zeros(1, numel(figs));
 for k = 1:numel(figs)
@@ -532,6 +535,26 @@ for k = 1:numel(order)
     f.PaperPositionMode = 'manual';
     f.PaperPosition = [0 0 w h] / scale / ppi;
     called = f.Name;
+    if isempty(called)  % (a whole figure's title: sgtitle's, a tiled layout's)
+        try
+            sup = [findall(f, 'Type', 'subplottext'); findall(f, 'Type', 'tiledlayout')];
+            for i = 1:numel(sup)
+                if isprop(sup(i), 'String')
+                    said = sup(i).String;
+                else
+                    said = sup(i).Title.String;
+                end
+                if iscell(said)
+                    said = strjoin(said, ' ');
+                end
+                if ~isempty(strtrim(char(said)))
+                    called = strtrim(char(said));
+                    break
+                end
+            end
+        catch
+        end
+    end
     if isempty(called)
         ax = findobj(f, 'Type', 'axes');
         if ~isempty(ax)

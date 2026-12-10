@@ -2304,7 +2304,10 @@ void Debugger::debug_pyspy(i64 pid) {
         std::string why = out;
         while (!why.empty() && (why.back() == '\n' || why.back() == ' ')) why.pop_back();
         why = why.substr(why.rfind('\n') == std::string::npos ? 0 : why.rfind('\n') + 1);
-        if (why.find("not found") != std::string::npos && why.find("py-spy") != std::string::npos) why = "py-spy is not installed (pip install py-spy)";
+        if (why.find("not found") != std::string::npos && why.find("py-spy") != std::string::npos) {
+            std::string ph, pt;
+            why = not_installed("py-spy", split_remote(dir, &ph, &pt) ? ph : std::string());
+        }
         return host_.notify("py-spy dump of " + std::to_string(pid) + ": " + (why.empty() ? std::string("it said nothing") : why), 2);
     }
     if (u.state != State::kIdle && !(u.snapshot() && u.pid == pid)) debug_park();  // (beside the session under way; a dump of the same process, in its place)
@@ -3003,7 +3006,7 @@ void Debugger::debug_mix_sync() {
                 std::string why = job->out;
                 while (!why.empty() && (why.back() == '\n' || why.back() == ' ')) why.pop_back();
                 why = why.substr(why.rfind('\n') == std::string::npos ? 0 : why.rfind('\n') + 1);
-                if (why.find("not found") != std::string::npos && why.find("py-spy") != std::string::npos) why = "py-spy is not installed (pip install py-spy)";
+                if (why.find("not found") != std::string::npos && why.find("py-spy") != std::string::npos) why = not_installed("py-spy", "");
                 p->py_snap_why = why.empty() ? "py-spy said nothing" : why;
             } else {
                 for (const json::Value t : doc.root()) {

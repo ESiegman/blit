@@ -616,6 +616,56 @@ switch what
     case 'publish'
         p = publish(args{1}, 'format', args{2}, 'outputDir', args{3});
         write_text(answer, jsonencode(struct('path', p)));
+    case 'codegen'
+        % (FILE, ITS -ARGS as MATLAB, KIND: lib, ert (Embedded Coder's) or
+        % mex, FOLDER) MATLAB Coder's C for the function, its messages and files
+        [folder, fn] = fileparts(args{1});
+        old = cd(folder);
+        back = onCleanup(@() cd(old));
+        switch args{3}
+            case 'ert'
+                cfg = coder.config('lib', 'ecoder', true);
+            case 'mex'
+                cfg = coder.config('mex');
+            otherwise
+                cfg = coder.config('lib');
+        end
+        if ~strcmp(args{3}, 'mex')
+            cfg.TargetLang = 'C';
+            cfg.GenCodeOnly = true;
+            try
+                cfg.GenerateExampleMain = 'DoNotGenerate';
+            catch
+            end
+        end
+        cfg.GenerateReport = true;
+        inputs = eval(args{2});
+        [info, failed] = codegen_info(cfg, fn, inputs, args{4});
+        msgs = {};
+        try
+            for m = info.Messages(:)'
+                r = struct('text', '', 'severity', '', 'file', '', 'line', 0);
+                r.text = char(m.Text);
+                r.severity = char(m.Severity);
+                try
+                    r.file = char(m.File.Path);
+                catch
+                end
+                try
+                    r.line = double(m.StartLine);
+                catch
+                end
+                msgs{end + 1} = r; %#ok<AGROW>
+            end
+        catch
+        end
+        report = '';
+        try
+            report = char(info.Summary.ReportPath);
+        catch
+        end
+        listed = [dir(fullfile(args{4}, '*.c')); dir(fullfile(args{4}, '*.h'))];
+        write_text(answer, jsonencode(struct('folder', args{4}, 'error', failed, 'messages', {msgs}, 'files', {{listed.name}}, 'report', report)));
     case 'depends'
         % (FILE) the files and products it needs, the Dependency Analyzer's
         [files, prods] = matlab.codetools.requiredFilesAndProducts(args{1});
@@ -830,6 +880,7 @@ try
     w = str2double(said{1}); h = str2double(said{2}); scale = str2double(said{3});
 catch
 end
+h = min(h, round(w * 3 / 4));  % (a tall tab's: landscape, not the tab's shape)
 name = getappdata(f, 'blit_name');
 if isempty(name) || ~strcmp(getappdata(f, 'blit_folder'), folder)
     name = sprintf('%d-%d-%d', round(posixtime(datetime('now', 'TimeZone', 'UTC')) * 1000), feature('getpid'), double(f.Number));
@@ -921,6 +972,18 @@ end
 write_text(fullfile(folder, [name '.title']), called);
 png = fullfile(folder, [name '.png']);
 movefile(tmp, png);
+end
+
+% codegen, its report's information kept where it failed too (-reportinfo
+% names a variable of the workspace it is called from: this one's).
+function [info, failed] = codegen_info(cfg, fn, inputs, folder)
+info = [];
+failed = '';
+try
+    codegen('-config', cfg, fn, '-args', inputs, '-d', folder, '-reportinfo', 'info');
+catch err
+    failed = err.message;
+end
 end
 
 function write_text(file, text)

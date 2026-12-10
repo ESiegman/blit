@@ -769,6 +769,8 @@ void App::commands_create() {
     own("Save the live script as plain text (.m)\xE2\x80\xA6", {}, [this] { matlab_mlx_live(); });
     own("Package the MATLAB toolbox (.mltbx)", {}, [this] { matlab_toolbox_package(); });
     own("Show what the MATLAB function needs (files and toolboxes)", {}, [this] { matlab_depends(); });
+    own("Generate C from the MATLAB function (MATLAB Coder)\xE2\x80\xA6", {}, [this] { matlab_codegen(); });
+    own("Install a MATLAB toolbox\xE2\x80\xA6", {}, [this] { matlab_toolbox_install(); });
     own("Show the Simulink model", {}, [this] { slx_show(); });
     own("Run the Simulink model (sim)", {}, [this] { slx_run(); });
     own("Fuzz a target\xE2\x80\xA6", {}, [this] { cxx_fuzz_pick(); });
