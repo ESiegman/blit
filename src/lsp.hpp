@@ -465,6 +465,14 @@ public:
         std::string markdown;
         LspLocation def, decl, type;
         i64 refs = -1, impls = -1;    // (-1: not asked, or not answered yet)
+        std::vector<LspLocation> ref_at;  // (the references themselves, as many as were found)
+        // Its calls (a function's: what calls it, what it calls) and its
+        // types (a type's: what it derives from, what derives from it), each
+        // item where it is; and in this document, the places it is read and
+        // written (documentHighlight's kinds; -1: not answered).
+        std::vector<LspHierItem> callers, callees, supertypes, subtypes;
+        bool calls_known = false, types_known = false;
+        i32 reads = -1, writes = -1, mentions = -1;
     };
     void inspect(u64 offset);
     const Inspected& inspected() const { return insp_; }

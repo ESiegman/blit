@@ -589,8 +589,13 @@ port by path…".
 **The right strip** opens docked tool windows down the right of the
 splits: the **Inspector** (what is under the cursor: the symbol and all
 the language server says of it, its kind, declaration, type, parameters
-and docs, where it is defined and declared and its type is (each a link
-to go to), how many references and overrides it has, a pin or clock of a CubeMX project, an
+and docs in the editor's colours, what it is (static, const, a member,
+from the standard library, as the server's colours say), where it is
+defined and declared and its type is (each a link to go to), its
+references by file (each a link to the first), how often this file names
+it and how many of those read or write it, what calls it and what it
+calls, the types it derives from and those that derive from it (each a
+link), how many overrides it has, a pin or clock of a CubeMX project, an
 HDL module and its ports, a peripheral's registers), the **Outline** (the
 file's symbols as a tree, namespaces over classes over their members:
 the chevron by a symbol folds it, and with the keyboard in it `j` and `k`

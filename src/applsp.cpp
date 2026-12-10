@@ -113,7 +113,24 @@ struct Line {
     bool rule = false;  // a horizontal line instead of text
     // A stretch to draw differently (the argument being typed).
     u32 mark0 = 0, mark1 = 0, mark_ink = 0, mark_style = 0;
+    // Or runs of their own (code in its colours): each one's end in bytes, ink and style.
+    std::vector<std::array<u32, 3>> runs = {};
 };
+
+// A line's runs from byte `from` for `len` bytes, after `pre` bytes of the
+// line's own ink (a wrapped line's piece, indented).
+std::vector<std::array<u32, 3>> runs_of(const Line& l, size_t pre, size_t from, size_t len) {
+    std::vector<std::array<u32, 3>> out;
+    if (l.runs.empty()) return out;
+    if (pre) out.push_back({static_cast<u32>(pre), l.ink, l.style});
+    u32 at = 0;
+    for (const auto& r : l.runs) {
+        const size_t a = std::max<size_t>(at, from), b = std::min<size_t>(r[0], from + len);
+        if (b > a) out.push_back({static_cast<u32>(pre + b - from), r[1], r[2]});
+        at = r[0];
+    }
+    return out;
+}
 
 // Breaks lines that are wider than `width`, at spaces where there are any.
 // At most max_rows lines come back; a last line of "…" says there was more.
@@ -147,6 +164,7 @@ std::vector<Line> wrap(const std::vector<Line>& in, u32 width, size_t max_rows) 
             Line piece = l;
             piece.mark0 = piece.mark1 = 0;
             piece.text = (first ? std::string() : std::string(indent, ' ')) + std::string(rest.substr(0, fit));
+            piece.runs = runs_of(l, first ? 0 : indent, static_cast<size_t>(rest.data() - l.text.data()), fit);
             out.push_back(std::move(piece));
             rest.remove_prefix(fit);
             while (!rest.empty() && rest.front() == ' ') rest.remove_prefix(1);
@@ -169,6 +187,14 @@ void set_lines(TextBox& box, Font& font, const std::vector<Line>& lines, u32 min
         const Line& l = lines[r];
         if (l.rule) {
             for (u32 c = 0; c < box.cols; ++c) box.put(font, r, c, "\xE2\x94\x80", kInkMuted);  // a box-drawing dash
+        } else if (!l.runs.empty()) {
+            u32 at = 0, c = 0;
+            for (const auto& run : l.runs) {
+                if (run[0] <= at || run[0] > l.text.size()) continue;
+                c = box.put(font, r, c, std::string_view(l.text).substr(at, run[0] - at), run[1], run[2]);
+                at = run[0];
+            }
+            if (at < l.text.size()) box.put(font, r, c, std::string_view(l.text).substr(at), l.ink, l.style);
         } else if (l.mark1 > l.mark0 && l.mark1 <= l.text.size()) {
             u32 c = box.put(font, r, 0, std::string_view(l.text).substr(0, l.mark0), l.ink, l.style);
             c = box.put(font, r, c, std::string_view(l.text).substr(l.mark0, l.mark1 - l.mark0), l.mark_ink, l.mark_style);
@@ -816,13 +842,88 @@ void App::sync_lsp() {
         const std::vector<InfoLine>& lines = lsp_.hover_lines();
         if (!lines.empty()) {
             if (!a.hover_lines.empty()) a.hover_lines.push_back({"", 0, 0, true, 0, 0, 0, 0});
+            // Drawn to be read at a glance: the heading's kind quiet and its
+            // name bold in the colour the editor gives that kind of name; the
+            // declaration, types and parameters in the code's colours; the
+            // labels of the rest ("Type:", "provided by") quiet.
+            const Doc& doc = *pane_->doc;
+            const std::string lang = doc.syntax.language();
+            const ThemeColors tc = cfg_.theme(dark());
+            auto ink_of = [&](std::string_view cap) -> std::array<u32, 2> {
+                const std::vector<std::string>& names = doc.syntax.style_names();
+                for (std::string_view c = cap; !c.empty(); c = c.substr(0, c.rfind('.') == std::string_view::npos ? 0 : c.rfind('.'))) {
+                    for (size_t k = 1; k < names.size() && k < 256; ++k)
+                        if (names[k] == c && doc.style_bits[k]) return {(doc.style_bits[k] >> kCellInkShift) & 31u, (doc.style_bits[k] >> Font::kStyleShift) & (Font::kStyles - 1)};
+                    if (c.find('.') == std::string_view::npos) break;
+                }
+                const Rgb want = tc.syntax_color(cap);
+                for (u32 k = 1; k < kInkSyntaxEnd; ++k)
+                    if (theme_.palette[k][0] == want.r && theme_.palette[k][1] == want.g && theme_.palette[k][2] == want.b) return {k, 0};
+                return {0, 0};
+            };
+            auto code_runs = [&](std::string_view code, size_t at, std::vector<std::array<u32, 3>>* runs) {
+                const auto caps = code_captures(lang, code);
+                if (caps.empty()) {
+                    runs->push_back({static_cast<u32>(at + code.size()), 0, 0});
+                    return;
+                }
+                for (const auto& [end, cap] : caps) {
+                    const std::array<u32, 2> k = cap.empty() ? std::array<u32, 2>{0, 0} : ink_of(cap);
+                    runs->push_back({static_cast<u32>(at + end), k[0], k[1]});
+                }
+            };
+            bool headed = false, in_params = false;
             for (const InfoLine& l : lines) {
                 Line out;
                 out.text = l.text;
                 out.rule = l.kind == InfoLine::kRule;
+                const std::string_view t = l.text;
                 if (l.kind == InfoLine::kHeading) {
                     out.ink = ink::kHeading.ink;
                     out.style = ink::kHeading.style;
+                    // ("function step", "field mass", "class Body": the kind, then the name.)
+                    if (const size_t sp = t.find(' '); !headed && sp != std::string_view::npos && sp < 24 && t.find(' ', sp + 1) == std::string_view::npos) {
+                        static const std::pair<std::string_view, std::string_view> kKinds[] = {
+                            {"function", "function"}, {"method", "function.method"}, {"constructor", "constructor"}, {"destructor", "function.method"}, {"field", "property"},
+                            {"property", "property"}, {"variable", "variable"}, {"param", "variable.parameter"}, {"parameter", "variable.parameter"}, {"class", "type"},
+                            {"struct", "type"}, {"union", "type"}, {"enum", "type"}, {"type-alias", "type"}, {"typedef", "type"}, {"type", "type"}, {"concept", "type"},
+                            {"macro", "function.macro"}, {"namespace", "module"}, {"enumerator", "constant"}, {"constant", "constant"}, {"template", "type"}};
+                        std::string_view cap = "variable";
+                        for (const auto& [k, c] : kKinds)
+                            if (t.substr(0, sp) == k) cap = c;
+                        std::array<u32, 2> k = ink_of(cap);
+                        out.runs = {{static_cast<u32>(sp + 1), kInkMuted, 0}, {static_cast<u32>(t.size()), k[0], k[1] | Font::kBold}};
+                    }
+                    headed = true;
+                } else if (l.kind == InfoLine::kCode) {
+                    code_runs(t, 0, &out.runs);
+                } else if (l.kind == InfoLine::kProse) {
+                    // (clangd's facts, a label and a value; a parameter of the list after "Parameters:".)
+                    static const std::string_view kCodeAfter[] = {"Type: ", "\xE2\x86\x92 ", "Value = ", "Value: "};
+                    static const std::string_view kQuiet[] = {"provided by ", "Provided by ", "Parameters", "Template parameters", "Size: ", "Offset: ", "Passed ", "// In "};
+                    bool done = false;
+                    for (const std::string_view lead : kCodeAfter)
+                        if (!done && t.starts_with(lead) && t.size() > lead.size()) {
+                            out.runs.push_back({static_cast<u32>(lead.size()), kInkMuted, 0});
+                            code_runs(t.substr(lead.size()), lead.size(), &out.runs);
+                            done = true;
+                        }
+                    if (!done && in_params && t.starts_with("- ")) {
+                        out.runs.push_back({2, kInkMuted, 0});
+                        code_runs(t.substr(2), 2, &out.runs);
+                        done = true;
+                    }
+                    for (const std::string_view lead : kQuiet)
+                        if (!done && t.starts_with(lead)) {
+                            const size_t colon = t.find(": ");
+                            if (lead.ends_with(": ") && colon != std::string_view::npos) out.runs = {{static_cast<u32>(colon + 2), kInkMuted, 0}, {static_cast<u32>(t.size()), 0, 0}};
+                            else out.ink = kInkMuted;
+                            done = true;
+                        }
+                    if (t.starts_with("Parameters") || t.starts_with("Template parameters")) in_params = true;
+                    else if (!t.starts_with("- ")) in_params = false;
+                } else {
+                    in_params = false;
                 }
                 a.hover_lines.push_back(std::move(out));
             }

@@ -698,11 +698,15 @@ enum Tint : u8 { kTText, kTMuted, kTAccent, kTGreen, kTRed, kTAmber, kTFaint };
 // corners round), a fact whose value is a place (a the key, b the place
 // as shown, d the path and line to go to), a fact in the code font (kKvCode).
 struct ILine {
-    enum Kind : u8 { kHead, kKv, kText, kPort, kTitle, kCode, kLink, kKvCode } kind = kText;
+    // (kItem: a place in a list (a caller, a base class), its name in the
+    // code font in a, where it is in b, the file to go to in d.)
+    enum Kind : u8 { kHead, kKv, kText, kPort, kTitle, kCode, kLink, kKvCode, kItem } kind = kText;
     std::string a, b, c, d;
     Tint ta = kTText, tb = kTText, tc = kTMuted;
     bool bold = false;
-    u64 line = 0, col = 0;  // (kLink: where in d to go, from 1)
+    u64 line = 0, col = 0;  // (kLink, kItem: where in d to go, from 1)
+    // (kCode, kKvCode: its code's colours as the editor has them, each run's end in bytes; none: one colour.)
+    std::vector<std::pair<u32, std::array<float, 4>>> runs = {};
 };
 
 }  // namespace
@@ -1665,6 +1669,17 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
             const Lsp::Inspected& in = u.insp;
             const bool answered = in.offset != ~0ull && in.offset == u.word_off;
             heading("Symbol", server);
+            // (Code in the file's language, in the editor's colours.)
+            const std::string lang = d.syntax.language();
+            const ThemeColors tc = cfg_.theme(dark());
+            auto coloured = [&](const std::string& code) {
+                std::vector<std::pair<u32, std::array<float, 4>>> runs;
+                for (const auto& [end, cap] : code_captures(lang, code)) {
+                    const Rgb rgb = cap.empty() ? tc.foreground : tc.syntax_color(cap);
+                    runs.push_back({end, {rgb.r, rgb.g, rgb.b, 1}});
+                }
+                return runs;
+            };
             std::string kind, name = u.word, scope;
             std::vector<std::string> code, docs;
             std::vector<std::array<std::string, 2>> facts, params;
@@ -1724,29 +1739,86 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
             if (!code.empty()) {
                 const int cw = std::max(1, ui.code_w("M", 11));
                 const size_t per = static_cast<size_t>(std::max(12, (inner - pt(16)) / cw));
+                // (Each row with its colours, cut from those of its whole line,
+                // which the highlighter reads better than a piece of it.)
                 std::vector<std::string> rows;
+                std::vector<std::vector<std::pair<u32, std::array<float, 4>>>> row_runs;
+                const Rgb fg = tc.foreground;
                 for (const std::string& c0 : code) {
+                    const auto whole = coloured(c0);
+                    auto cut_runs = [&](size_t pre, size_t from, size_t len) {
+                        std::vector<std::pair<u32, std::array<float, 4>>> out;
+                        if (whole.empty()) return out;
+                        if (pre) out.push_back({static_cast<u32>(pre), {fg.r, fg.g, fg.b, 1}});
+                        u32 at = 0;
+                        for (const auto& [end, rgb] : whole) {
+                            const size_t a = std::max<size_t>(at, from), b = std::min<size_t>(end, from + len);
+                            if (b > a) out.push_back({static_cast<u32>(pre + b - from), rgb});
+                            at = end;
+                        }
+                        return out;
+                    };
                     std::string c1 = c0;
+                    size_t pre = 0, from = 0;
                     while (c1.size() > per && rows.size() < 12) {
                         size_t cut = c1.find_last_of(" ,(", per);
                         if (cut == std::string::npos || cut < per / 3) cut = per;
                         else ++cut;
                         rows.push_back(c1.substr(0, cut));
-                        c1 = "    " + strip(c1.substr(cut));
+                        row_runs.push_back(cut_runs(pre, from, cut - pre));
+                        std::string rest = c1.substr(cut);
+                        size_t lead = 0;
+                        while (lead < rest.size() && rest[lead] == ' ') ++lead;
+                        from += cut - pre + lead;
+                        pre = 4;
+                        c1 = "    " + strip(rest);
                     }
-                    if (rows.size() < 12) rows.push_back(c1);
+                    if (rows.size() < 12) rows.push_back(c1), row_runs.push_back(cut_runs(pre, from, c1.size() - pre));
                 }
-                for (size_t k = 0; k < rows.size(); ++k)
+                for (size_t k = 0; k < rows.size(); ++k) {
                     L.push_back({ILine::kCode, rows[k], {}, rows.size() == 1 ? "only" : k == 0 ? "first" : k + 1 == rows.size() ? "last" : "", {}});
+                    L.back().runs = std::move(row_runs[k]);
+                }
             }
             if (!scope.empty()) kv("in", scope, kTMuted);
             for (const auto& f : facts) {
                 const bool codey = f[0] == "type" || f[0] == "returns" || f[0] == "value";
                 L.push_back({codey ? ILine::kKvCode : ILine::kKv, f[0], f[1], {}, {}, kTMuted, codey ? kTAccent : kTText});
+                if (codey) L.back().runs = coloured(f[1]);
             }
             if (!params.empty()) {
                 L.push_back({ILine::kText, "parameters", {}, {}, {}, kTMuted, kTText, kTMuted, true});
-                for (const auto& p : params) L.push_back({ILine::kKvCode, p[0], p[1], "param", {}, kTMuted, kTText});
+                for (const auto& p : params) {
+                    L.push_back({ILine::kKvCode, p[0], p[1], "param", {}, kTMuted, kTText});
+                    L.back().runs = coloured(p[1]);
+                }
+            }
+            // What the editor's colours say of the name (the server's kind of
+            // token and its modifiers there): static, const, virtual, a member, ...
+            {
+                std::vector<std::string> traits;
+                const std::vector<SemanticToken>* toks = lsp_.tokens(d.id);
+                const std::vector<std::string>* mods = lsp_.token_modifiers(d.id);
+                if (toks && mods)
+                    for (const SemanticToken& tk : *toks) {
+                        if (tk.start > u.word_off || tk.end <= u.word_off) continue;
+                        static const std::pair<std::string_view, std::string_view> kWords[] = {
+                            {"static", "static"}, {"readonly", "const"}, {"virtual", "virtual"}, {"abstract", "abstract"}, {"deprecated", "deprecated"},
+                            {"async", "async"}, {"defaultLibrary", "standard library"}, {"classScope", "a member"}, {"functionScope", "local"},
+                            {"fileScope", "this file only"}, {"globalScope", "global"}, {"usedAsMutableReference", "passed to change"},
+                            {"usedAsMutablePointer", "passed to change"}, {"constructorOrDestructor", "constructor or destructor"}, {"dependentName", "dependent name"}};
+                        for (size_t b = 0; b < mods->size() && b < 32; ++b) {
+                            if (!((tk.mods >> b) & 1)) continue;
+                            for (const auto& [mod, word] : kWords)
+                                if ((*mods)[b] == mod && std::ranges::find(traits, word) == traits.end()) traits.emplace_back(word);
+                        }
+                        break;
+                    }
+                if (!traits.empty()) {
+                    std::string t;
+                    for (const std::string& word : traits) t += (t.empty() ? "" : " \xC2\xB7 ") + word;
+                    kv("is", t);
+                }
             }
             if (!docs.empty()) {
                 L.push_back({ILine::kText, "", {}, {}, {}});
@@ -1769,8 +1841,50 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
                 if (in.decl.valid() && (in.decl.path != in.def.path || in.decl.line != in.def.line)) place("declared", in.decl);
                 if (in.type.valid() && (in.type.path != in.def.path || in.type.line != in.def.line)) place("its type", in.type);
                 if (in.refs >= 0) kv("references", in.refs == 0 ? std::string("none") : std::to_string(in.refs), in.refs ? kTText : kTMuted);
+                // (Where they are: each file, with how many, its first a place to go to.)
+                {
+                    std::vector<std::pair<std::string, std::vector<const LspLocation*>>> by_file;
+                    for (const LspLocation& r : in.ref_at) {
+                        auto it = std::ranges::find(by_file, r.path, &std::pair<std::string, std::vector<const LspLocation*>>::first);
+                        if (it == by_file.end()) by_file.push_back({r.path, {}}), it = by_file.end() - 1;
+                        it->second.push_back(&r);
+                    }
+                    std::ranges::stable_sort(by_file, [&](const auto& x, const auto& y) { return (x.first == here_path) > (y.first == here_path) || ((x.first == here_path) == (y.first == here_path) && x.second.size() > y.second.size()); });
+                    for (size_t k = 0; k < by_file.size() && k < 8; ++k) {
+                        const LspLocation& first = *by_file[k].second.front();
+                        ILine l{ILine::kItem, fs::path(first.path).filename().string(), by_file[k].second.size() == 1 ? "line " + std::to_string(first.line + 1) : std::to_string(by_file[k].second.size()) + " here, first at " + std::to_string(first.line + 1), "file", first.path};
+                        l.line = first.line + 1, l.col = first.character + 1;
+                        L.push_back(std::move(l));
+                    }
+                    if (by_file.size() > 8) prose("and in " + std::to_string(by_file.size() - 8) + " more files", kTMuted, 1);
+                }
+                // (This file's: every place it is named, and of those the ones the server says read or write it.)
+                if (const i32 all = std::max(0, in.mentions) + std::max(0, in.reads) + std::max(0, in.writes); all > 0) {
+                    std::string t = std::to_string(all) + (all == 1 ? " mention" : " mentions");
+                    if (in.writes > 0) t += " \xC2\xB7 " + std::to_string(in.writes) + (in.writes == 1 ? " writes it" : " write it");
+                    if (in.reads > 0) t += " \xC2\xB7 " + std::to_string(in.reads) + (in.reads == 1 ? " reads it" : " read it");
+                    kv("in this file", t);
+                }
                 if (in.impls > 1 || (in.impls == 1 && kind == "method")) kv("overrides", std::to_string(in.impls));
             }
+            // Its calls and its types: each a place to go to.
+            auto items = [&](const char* title, const std::vector<LspHierItem>& list) {
+                if (list.empty()) return;
+                L.push_back({ILine::kText, "", {}, {}, {}});
+                L.push_back({ILine::kText, title + std::string(" (") + std::to_string(list.size()) + ")", {}, {}, {}, kTMuted, kTText, kTMuted, true});
+                for (size_t k = 0; k < list.size() && k < 12; ++k) {
+                    const LspHierItem& item = list[k];
+                    ILine l{ILine::kItem, item.name, fs::path(item.at.path).filename().string() + ":" + std::to_string(item.at.line + 1), {}, item.at.path};
+                    l.line = item.at.line + 1, l.col = item.at.character + 1;
+                    L.push_back(std::move(l));
+                }
+                if (list.size() > 12) prose("and " + std::to_string(list.size() - 12) + " more", kTMuted, 1);
+            };
+            const bool callable = kind == "function" || kind == "method" || kind == "constructor" || kind == "destructor" || kind == "operator";
+            items(callable ? "called by" : "used in", in.callers);
+            items("calls", in.callees);
+            items("derives from", in.supertypes);
+            items("derived by", in.subtypes);
             // The problem at the name, if any.
             if (const std::vector<Diagnostic>* diags = lsp_.diagnostics_of(d.id))
                 for (const Diagnostic& x : *diags) {
@@ -1860,6 +1974,24 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
     float well[4];
     for (int k = 0; k < 3; ++k) well[k] = c.chrome[k] + (c.text[k] - c.chrome[k]) * (c.dark ? 0.06f : 0.045f);
     well[3] = 1;
+    // A line of code in its colours (one, with none known), cut at `most` pixels.
+    auto code_runs = [&](int x, int y_, int h_, const ILine& l, const float* plain, int most, bool value = false) {
+        const std::string& text = value ? l.b : l.a;
+        if (l.runs.empty() || ui.code_w(text, 11) > most) {
+            ui.code(x, y_, h_, text, 11, plain, most);
+            return;
+        }
+        u32 at = 0;
+        int px = x;
+        for (const auto& [end, rgb] : l.runs) {
+            if (end <= at || end > text.size()) continue;
+            const std::string_view part = std::string_view(text).substr(at, end - at);
+            ui.code(px, y_, h_, part, 11, rgb.data());
+            px += ui.code_w(part, 11);
+            at = end;
+        }
+        if (at < text.size()) ui.code(px, y_, h_, std::string_view(text).substr(at), 11, plain);
+    };
     for (size_t i = 0; i < u.lines.size() && y < y1; ++i) {
         const ILine& l = u.lines[i];
         switch (l.kind) {
@@ -1901,7 +2033,7 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
                 const int top = y - (first ? pt(5) : 0), bottom = y + ch2 + (last ? pt(5) : 0);
                 const int r4 = pt(4);  // (a row that does not end the well reaches into the next, which covers its rounding)
                 ui.rect(lx, top, lr - lx, bottom - top + (last ? 0 : r4), well, first || last ? static_cast<float>(r4) : 0);
-                ui.code(lx + pad, y, ch2, l.a, 11, c.text, lr - lx - 2 * pad);
+                code_runs(lx + pad, y, ch2, l, c.text, lr - lx - 2 * pad);
                 y = bottom + (last ? pt(6) : 0);
                 break;
             }
@@ -1912,9 +2044,22 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
                 break;
             case ILine::kKvCode:
                 ui.text(lx + (l.c == "param" ? pt(8) : 0), y, lh, l.a, 11.5f, c.muted, false, pt(72));  // (a parameter: under its heading)
-                ui.code(lx + pt(84), y, lh, l.b, 11, tint(c, l.tb), lr - lx - pt(84));
+                code_runs(lx + pt(84), y, lh, l, tint(c, l.tb), lr - lx - pt(84), true);
                 y += lh;
                 break;
+            case ILine::kItem: {
+                // A place in a list: its name in the code font, where it is at the right; a click goes there.
+                const int loc_w = l.b.empty() ? 0 : ui.text_w(l.b, 10.5f);
+                const size_t me = u.spots.size();
+                const bool hot = u.hover >= 0 && static_cast<size_t>(u.hover) == me;
+                if (hot) ui.rect(lx - pt(4), y, lr - lx + pt(8), lh, c.hover, static_cast<float>(pt(4)));
+                if (l.c == "file") ui.text(lx + pt(8), y, lh, l.a, 11.5f, c.accent, false, lr - lx - pt(16) - loc_w);
+                else ui.code(lx + pt(8), y, lh, l.a, 11, c.accent, lr - lx - pt(16) - loc_w);
+                if (!l.b.empty()) ui.text_end(lr, y, lh, l.b, 10.5f, c.muted);
+                u.spots.push_back({lx - pt(4), y, lr + pt(4), y + lh, 0, "\x05" + std::to_string(l.line) + ":" + std::to_string(l.col) + ":" + l.d});
+                y += lh;
+                break;
+            }
             case ILine::kLink: {
                 ui.text(lx, y, lh, l.a, 11.5f, c.muted, false, pt(78));
                 const bool go = l.tb == kTAccent;

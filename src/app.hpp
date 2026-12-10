@@ -936,6 +936,11 @@ private:
     std::string size_treemap_dump();
     bool toast_mouse_down(const SDL_MouseButtonEvent& b);           // a message's action
     bool grammar_missing();  // that language has none installed: its colours are missing
+    // A snippet of code in a language (a hover's declaration, the
+    // Inspector's), coloured as the editor colours it: each run's end in
+    // bytes and its capture ("" plain). Remembered for the snippets asked
+    // again; none for a language with no grammar installed.
+    std::vector<std::pair<u32, std::string>> code_captures(const std::string& lang, std::string_view code);
     void open_config();
     // The text's shape from its syntax tree (appshape.cpp).
     void shape_marks(FrameDesc& fd);

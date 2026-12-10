@@ -674,6 +674,31 @@ bool App::grammar_missing() {
     return !Syntax::installed(lang, so);
 }
 
+std::vector<std::pair<u32, std::string>> App::code_captures(const std::string& lang, std::string_view code) {
+    static std::unordered_map<std::string, std::vector<std::pair<u32, std::string>>> kept;
+    if (lang.empty() || code.empty() || code.size() > 4096 || !cfg_.syntax) return {};
+    std::string key = lang + '\n';
+    key += code;
+    if (const auto it = kept.find(key); it != kept.end()) return it->second;
+    SyntaxOptions so;
+    so.parser_dirs = cfg_.parser_dirs;
+    so.query_dirs = cfg_.query_dirs;
+    so.parsers = grammar_parsers(grammar_list(cfg_.grammars));
+    std::vector<std::pair<u32, std::string>> runs;
+    std::vector<u8> styles;
+    std::vector<std::string> names;
+    if (Syntax::installed(lang, so) && Syntax::highlight_text(lang, code, so, &styles, &names))
+        for (size_t k = 0; k < styles.size();) {
+            size_t e = k;
+            while (e < styles.size() && styles[e] == styles[k]) ++e;
+            runs.push_back({static_cast<u32>(e), styles[k] < names.size() && styles[k] ? names[styles[k]] : std::string()});
+            k = e;
+        }
+    if (kept.size() > 512) kept.clear();
+    kept.emplace(std::move(key), runs);
+    return runs;
+}
+
 // The grammar of the file in front's language, fetched and built by the
 // installer on its thread, as the settings' syntax.install would have it;
 // the bottom line says when it is in (sync_grammars), and the file is
