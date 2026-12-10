@@ -906,6 +906,13 @@ struct ScriptApi {
         c.range = field_bool(L, 3, "range", false);
         c.title = field_str(L, 3, "title");
         c.owner = owner(L);
+        // (A title blit's own command has: the plugin's said apart, and why,
+        // rather than one of the two run without a word.)
+        if (!c.title.empty() && app(L).command_builtin(c.title)) {
+            const std::string was = c.title;
+            c.title += " (" + (c.owner.empty() ? std::string("plugin") : c.owner) + ")";
+            app(L).notify("blit.command: \"" + was + "\" is blit's own command's title: the plugin's is \"" + c.title + "\"", 1);
+        }
         for (App::ScriptUi::Command& have : s.commands)
             if (have.name == c.name) {
                 s.unref(have.fn);

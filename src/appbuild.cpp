@@ -390,6 +390,7 @@ void App::build_ended(u64 doc, int status, const std::string& missing) {
     buildui_->builds.build_ended(doc, status, missing);
     cache_stats_end(doc);
     test_junit_again();  // (a run that wrote a JUnit report: its results)
+    test_after_build(doc, status);  // (a build that made test programs: their tests listed, as they list them)
     sv_run_ended(doc, status);  // (a simulation configuration's run: its log's assertions)
     // (A command's run that something waits for: told how it ended.)
     if (const auto it = ended_then_.find(doc); it != ended_then_.end()) {
@@ -398,6 +399,7 @@ void App::build_ended(u64 doc, int status, const std::string& missing) {
         then(status);
     }
 }
+std::string App::build_run_command(u64 doc) const { return buildui_ ? buildui_->builds.run_command(doc) : std::string(); }
 void App::build_forget(u64 doc) {
     if (buildui_) buildui_->builds.build_forget(doc);
 }

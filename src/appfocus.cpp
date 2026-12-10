@@ -22,6 +22,14 @@ void App::focus_toggle(u8 mode) {
     // The text's size: larger for showing, as it was otherwise.
     const float want = focus_mode_ == kFocusShow ? (cfg_.presentation_size > 0 ? cfg_.presentation_size : std::round(focus_pt_ * 1.6f)) : focus_pt_;
     if (focus_mode_ == kFocusShow || was == kFocusShow) zoom(want - pt_);
+    // (Presenting, the terminals' split goes: with no tab bar or divider, the
+    // build's output read as part of the file. Back as it was after.)
+    if (focus_mode_ == kFocusShow && was != kFocusShow) {
+        focus_dock_ = dock_pane() != nullptr;
+        if (focus_dock_) dock_hide();
+    } else if (was == kFocusShow && focus_mode_ != kFocusShow && std::exchange(focus_dock_, false)) {
+        dock_show(pane_);
+    }
     if (focus_mode_ == kFocusNone) {
         if (win_ && !focus_full_) SDL_SetWindowFullscreen(win_, false);
     }

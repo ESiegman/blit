@@ -1711,6 +1711,7 @@ private:
     u8 focus_mode_ = kFocusNone;
     float focus_pt_ = 0;
     bool focus_full_ = false;
+    bool focus_dock_ = false;  // the terminals' split was on show before presentation mode hid it
     // Soft wrap (appwrap.cpp).
     bool wrap_wanted(const Pane& p, const Doc* d = nullptr) const;  // (d: one of its files not in front)
     u32 wrap_width(const Pane& p) const;
@@ -3806,6 +3807,9 @@ private:
     void git_history(bool lines);
     void git_permalink();  // a web link to the lines chosen, on the clipboard
     void git_compare_pick();
+    void test_after_build(u64 doc, int status);  // (apptest.cpp)
+    std::string build_run_command(u64 doc) const;  // (appbuild.cpp: the command a run's tab ran)
+    void git_branch_pick(const std::string& prompt, std::string_view action);  // the repository's branches listed (a name typed too), then the git command on the one chosen
     void git_compare(const std::string& rev, const std::string& rel);
     // The whole project's diff (appgit.cpp): against a commit (the files as
     // they are), or a branch's since it left another (`base`...HEAD).
@@ -4133,6 +4137,7 @@ public:  // (the leader's menu and the card painters ask these from outside the 
     bool leader_mouse_motion(const SDL_MouseMotionEvent& m);
     bool leader_click(const std::string& key);  // (the tests) a click on the card's row for that key, as the mouse would
     bool command_exists(std::string_view title) const;
+    bool command_builtin(std::string_view title) const;  // (one of blit's own, not a plugin's)
 
 private:
     std::string command_keys(std::string_view title, size_t which = 0);  // its first chord (or its `which`th, else its last), as macOS writes it ("" if none)

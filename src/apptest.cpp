@@ -314,6 +314,19 @@ void App::test_create() {
 // The tests are not the folder's worked in: never looked for, or looked
 // for in another (the working folder chosen since: a file opened first,
 // then its project).
+// A build that worked: the tests looked for again (a Catch2 or GoogleTest
+// program's own cases are asked of it, which it can answer only once it is
+// built), where they had been looked for and no tests are running.
+void App::test_after_build(u64 doc, int status) {
+    if (status != 0 || !testui_) return;
+    const TestUi& u = *testui_;
+    if (!u.looked || u.looking || u.running) return;
+    const std::string cmd = build_run_command(doc);
+    if (cmd.find("ctest") != std::string::npos || cmd.find("pytest") != std::string::npos) return;
+    if (cmd.find("cmake --build") == std::string::npos && cmd.find("ninja") == std::string::npos && !cmd.starts_with("make") && cmd.find("&& make") == std::string::npos) return;
+    test_find();
+}
+
 bool App::tests_stale() {
     const TestUi& u = *testui_;
     return !u.looking && (!u.looked || u.root != build_root());
@@ -359,14 +372,27 @@ void App::test_find() {
         std::vector<std::string> dirs;
         if (configured(root)) dirs.push_back(root);
         bool python = false;
+        // (pytest's tests: its own files, pytest's section in pyproject.toml,
+        // setup.cfg or tox.ini, test_*.py or *_test.py at the top or in a
+        // tests folder and the folders in it, tests/python/ in a CMake
+        // project that has Python bindings beside its C++.)
+        const auto py_test = [](const std::string& n) { return n.ends_with(".py") && (n.starts_with("test_") || n.ends_with("_test.py") || n == "conftest.py"); };
         for (const FsEntry& e : fs_list(root)) {
             if (!e.dir) {
-                python = python || e.name == "pytest.ini" || e.name == "conftest.py" || (e.name.starts_with("test_") && e.name.ends_with(".py"));
+                python = python || e.name == "pytest.ini" || py_test(e.name);
+                if (!python && (e.name == "pyproject.toml" || e.name == "setup.cfg" || e.name == "tox.ini")) {
+                    std::string text;
+                    python = fs_read(root + "/" + e.name, &text, 1u << 20) && (text.find("[tool.pytest") != std::string::npos || text.find("[tool:pytest]") != std::string::npos || text.find("[pytest]") != std::string::npos);
+                }
                 continue;
             }
             const std::string d = root + "/" + e.name;
-            if (e.name == "tests" || e.name == "test")
-                for (const FsEntry& t : fs_list(d)) python = python || (t.name.starts_with("test_") && t.name.ends_with(".py"));
+            if (e.name == "tests" || e.name == "test" || e.name == "python")
+                for (const FsEntry& t : fs_list(d)) {
+                    python = python || py_test(t.name);
+                    if (!python && t.dir && (t.name == "python" || t.name == "py" || t.name == "tests" || t.name == "unit"))
+                        for (const FsEntry& u2 : fs_list(d + "/" + t.name)) python = python || py_test(u2.name);
+                }
             if (configured(d)) dirs.push_back(d);
             else if (e.name.starts_with("build") || e.name.starts_with("cmake-build") || e.name == "out")  // (one level in: a preset's build/debug)
                 for (const FsEntry& s : fs_list(d))

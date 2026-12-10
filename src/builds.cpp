@@ -297,6 +297,8 @@ struct Builds::State {
         i64 started_at = 0;  // (the clock's time, in seconds: for the files it wrote)
         bool timing = false;  // its output gave an FPGA's timing (nextpnr's, Vivado's): what it came to is read as it ends
         u32 hidden = 0;       // its problems the project's rules hid (appfpgamsg.cpp)
+        u32 tests_failed = 0;  // its output's tests that failed (CTest's, a framework's), and the first of them
+        std::string first_failed;
     };
     std::vector<Run> runs;
     Run* run_of(u64 id) {
@@ -1345,6 +1347,11 @@ bool Builds::run_config_choose(const std::string& name) {
     return false;
 }
 
+std::string Builds::run_command(u64 doc) const {
+    const State::Run* r = s_->run_of(doc);
+    return r ? r->cmd : std::string();
+}
+
 bool Builds::run_with_args(const std::string& args) {
     State& u = *s_;
     build_settle();
@@ -1676,6 +1683,9 @@ std::string Builds::State::failure_of(const Run& r) {
          r.cmd.find("clang-tidy") != std::string::npos || r.cmd.find("shellcheck") != std::string::npos))
         return {};
     if (!r.missing.empty()) return r.name + " failed: " + r.missing;
+    // (Its tests said why: those, not "no problem found in its output".)
+    if (r.tests_failed)
+        return r.name + ": " + std::to_string(r.tests_failed) + (r.tests_failed == 1 ? " test failed" : " tests failed") + (r.first_failed.empty() ? std::string() : " (" + r.first_failed + ")");
     const std::string how = ended_words(r.status);
     return r.name + (how.starts_with("exit") ? " failed with exit code " + std::to_string(r.status) : " " + how + " (exit " + std::to_string(r.status) + ")") + ": no " + (r.warnings ? "error" : "problem") + " found in its output";
 }
@@ -1713,7 +1723,9 @@ const std::vector<BuildGroup>& Builds::build_groups() {
             g.state = State::state_of(r);
             g.failed = !r.running && !r.stopped && r.status > 0;
             if (!State::failure_of(r).empty())
-                g.why = !r.missing.empty() ? r.missing : std::string("no ") + (r.warnings ? "error" : "problem") + " found in its output";
+                g.why = !r.missing.empty() ? r.missing
+                        : r.tests_failed     ? std::to_string(r.tests_failed) + (r.tests_failed == 1 ? " test failed" : " tests failed") + (r.first_failed.empty() ? std::string() : ": " + r.first_failed)
+                                             : std::string("no ") + (r.warnings ? "error" : "problem") + " found in its output";
         }
         if (g.count || !g.why.empty() || (h != &u.held_read && !port_titles.contains(h) && static_cast<const State::Run&>(*h).hidden)) u.group_list.push_back(std::move(g));
     }
@@ -1725,6 +1737,12 @@ const std::vector<BuildGroup>& Builds::build_groups() {
 void Builds::build_outcome(u64 doc, std::vector<BuildScan::TestResult> results, const BuildScan::Outcome* outcome) {
     State& u = *s_;
     if (State::Run* r = u.run_of(doc); r && outcome && !outcome->timing.empty()) r->timing = true;
+    if (State::Run* r = u.run_of(doc); r && !results.empty()) {
+        r->tests_failed = 0, r->first_failed.clear();
+        for (const BuildScan::TestResult& t : results)
+            if (t.result == 2 && r->tests_failed++ == 0) r->first_failed = t.name + (t.message.empty() ? std::string() : ": " + t.message.substr(0, std::min<size_t>(t.message.find('\n'), 120)));
+        ++c_.prob_gen;  // (its group's words)
+    }
     if (doc != u.doc || u.last_key.empty()) return;
     if (outcome) {
         if (!outcome->sizes.empty()) u.sizes[u.last_key] = outcome->sizes;

@@ -173,7 +173,8 @@ public:
     void build_run(int index, const std::string& chosen = {});
     void build_default();  // the folder's build (its default Build task), whatever the Run button runs
     bool build_run_named(const std::string& name, bool choose = false);  // (choose: made the Run button's too, as Space then Enter)
-    bool run_with_args(const std::string& args);  // the Run button's run configuration run once with these arguments in place of its own (false: none chosen)
+    bool run_with_args(const std::string& args);
+    std::string run_command(u64 doc) const;  // the command a run's tab ran ("": none known)  // the Run button's run configuration run once with these arguments in place of its own (false: none chosen)
     void build_stop();
     bool build_left(u64 doc) const;
     void build_ended(u64 doc, int status, const std::string& missing);

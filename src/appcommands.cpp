@@ -1079,11 +1079,17 @@ void App::commands_create() {
     git("Git: Fetch", "fetch");
     git("Git: Stage all", "stageall");
     git_named("Git: New branch\xE2\x80\xA6", "New branch", "branch");
-    git_named("Git: Switch branch\xE2\x80\xA6", "Switch to branch", "switch");
+    own("Git: Switch branch\xE2\x80\xA6", {}, [this] {
+        if (Commands::git_ready(*this)) git_branch_pick("Switch to branch", "switch");
+    });
     git("Git: Stash", "stash");
     git("Git: Pop the latest stash", "pop");
-    git_named("Git: Rebase onto branch\xE2\x80\xA6", "Rebase onto branch", "rebase");
-    git_named("Git: Merge another branch\xE2\x80\xA6", "Merge branch", "merge");
+    own("Git: Rebase onto branch\xE2\x80\xA6", {}, [this] {
+        if (Commands::git_ready(*this)) git_branch_pick("Rebase onto branch", "rebase");
+    });
+    own("Git: Merge another branch\xE2\x80\xA6", {}, [this] {
+        if (Commands::git_ready(*this)) git_branch_pick("Merge branch", "merge");
+    });
     git_named("Git: Cherry-pick a commit\xE2\x80\xA6", "Cherry-pick commit", "pick");
     git("Git: Continue the rebase or cherry-pick", "continue");
     git_named("Git: New tag\xE2\x80\xA6", "New tag", "tag");
@@ -1095,9 +1101,15 @@ void App::commands_create() {
     // (A bisect: started, the commit checked out marked, run by a command
     // or a task, ended; in History, g, b and s mark the commit picked.)
     git("Git: Bisect: start", "bisect");
-    git("Git: Bisect: the commit checked out is good", "good");
-    git("Git: Bisect: the commit checked out is bad", "bad");
-    git("Git: Bisect: skip the commit checked out", "skip");
+    // (Of the commit checked out, as they say: not of the one picked in
+    // History, which g, b and s there are for.)
+    for (const auto& [title, verb] : {std::pair{"Git: Bisect: the commit checked out is good", "good"}, std::pair{"Git: Bisect: the commit checked out is bad", "bad"},
+                                      std::pair{"Git: Bisect: skip the commit checked out", "skip"}})
+        own(title, {}, [this, v = std::string(verb)] {
+            if (!Commands::git_ready(*this)) return;
+            Commands::show_tab(*this, Commands::kGit, false);
+            git_command(v, "HEAD");
+        });
     git("Git: Bisect: run a task or a command\xE2\x80\xA6", "bisectrun");
     git("Git: Bisect: end", "bisectreset");
     // (In a diff tab, Enter stages the hunk or the lines chosen, or
@@ -1387,6 +1399,10 @@ bool App::command_exists(std::string_view title) const {
             if (!c.title.empty() && c.title == title) return true;
     if (!commands_) return false;
     return std::ranges::any_of(commands_->all, [&](const Commands::Command& c) { return c.title == title; });
+}
+
+bool App::command_builtin(std::string_view title) const {
+    return commands_ && std::ranges::any_of(commands_->all, [&](const Commands::Command& c) { return c.title == title; });
 }
 
 bool App::command_by_title(std::string_view title) {
