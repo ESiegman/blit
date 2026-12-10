@@ -992,11 +992,35 @@ void App::watch_tick() {
         if (cfg_.git && on(git_folder())) git_command("look", {});  // (a repository made there too)
         dirty_ = true;
     }
+    if (!front_ && behind_due_ns_ && now_ns() >= behind_due_ns_) {
+        behind_due_ns_ = now_ns() + 2'000'000'000ull;
+        reload_behind();
+    }
     if (!watch_due_ns_ || now_ns() < watch_due_ns_) return;
     watch_due_ns_ = 0;
     reload_changed();  // (an open file another program wrote)
     if (cfg_.git) git_.refresh();
     if (std::exchange(project_heard_, false)) project_files_check();
+}
+
+// Behind other windows, the open files on this machine looked at every two
+// seconds: those outside the project (init.lua, a log in /tmp) have no
+// watcher, and focus coming back was all that read them again. Only a tab
+// with no edits of its own is read again; the rest wait for focus, which
+// asks.
+void App::reload_behind() {
+    bool any = false;
+    for (const std::unique_ptr<Pane>& p : panes_)
+        for (const std::shared_ptr<Doc>& d : p->docs) {
+            if (d->ed.path.empty() || d->read_only || d->gone || is_remote(d->ed.path) || d->ed.modified()) continue;
+            SDL_PathInfo info;  // (as reload_changed stamps them: appgit.cpp)
+            const i64 stamp = SDL_GetPathInfo(d->ed.path.c_str(), &info) ? static_cast<i64>(info.modify_time) : 0;
+            if (!stamp || stamp == d->disk_stamp) continue;
+            d->disk_stamp = stamp;
+            reread(*p, *d, nullptr);
+            any = true;
+        }
+    if (any) dirty_ = true;
 }
 
 void App::project_files_check(const std::string& saved) {
@@ -1201,7 +1225,8 @@ void App::panel_marks() {
 }
 
 int App::watch_wait_ms() const {
-    const u64 due = watch_due_ns_ && ran_due_ns_ ? std::min(watch_due_ns_, ran_due_ns_) : watch_due_ns_ | ran_due_ns_;
+    u64 due = watch_due_ns_ && ran_due_ns_ ? std::min(watch_due_ns_, ran_due_ns_) : watch_due_ns_ | ran_due_ns_;
+    if (!front_ && behind_due_ns_) due = due ? std::min(due, behind_due_ns_) : behind_due_ns_;
     if (!due) return -1;
     const u64 now = now_ns();
     return due <= now ? 0 : static_cast<int>((due - now) / 1'000'000 + 1);

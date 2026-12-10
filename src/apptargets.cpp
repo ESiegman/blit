@@ -1032,6 +1032,11 @@ std::vector<App::TargetChoice> App::lab_choices() const {
     for (const LabTarget& t : lab_->targets) {
         if (t.kind == LabTarget::kAdd) continue;
         if (t.kind == LabTarget::kHost) {
+            // (A remote project's host is the machine it runs on, not this one.)
+            if (std::string host, there; split_remote(lab_->root, &host, &there)) {
+                out.push_back({static_cast<u8>(t.kind), host, t.name});
+                continue;
+            }
 #if defined(__APPLE__)
             out.push_back({static_cast<u8>(t.kind), "My Mac", t.name});
 #else

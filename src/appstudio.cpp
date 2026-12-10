@@ -180,6 +180,10 @@ UiIcon target_icon(Target t) {
 // What the project can run on: this machine, and the boards and devices its files are for.
 std::vector<FoundTarget> find_targets(const std::string& root) {
     std::vector<FoundTarget> out;
+    if (std::string host, there; split_remote(root, &host, &there)) {  // (the machine the project is on)
+        out.push_back({kHost, host, "the project's machine"});
+        return out;
+    }
 #if defined(__APPLE__)
     out.push_back({kHost, "My Mac", "this machine"});
 #else

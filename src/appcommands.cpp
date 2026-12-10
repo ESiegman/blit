@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdlib>
 #include <cstdint>
 #include <cstring>
 #include <unordered_map>
@@ -233,6 +234,11 @@ void App::commands_create() {
     own("Add a folder beside the project\xE2\x80\xA6", {}, [this] { session_folder_add(); });
     own("Remove a folder added beside the project\xE2\x80\xA6", {}, [this] { session_folder_remove(); });
     own("Open a folder in a new window\xE2\x80\xA6", {}, [this] { session_folder_window(); });
+    // (From a remote project's window too: its folders are this machine's, not the server's.)
+    own("Open a folder on this machine\xE2\x80\xA6", {}, [this] {
+        const char* home = std::getenv("HOME");
+        find_open(kFindFolder, std::string(home && *home ? home : "/") + "/");
+    });
     own("Extract the archive chosen in Files to\xE2\x80\xA6", {}, [this] { archive_extract_to(panel_selected()); });
     own("New project\xE2\x80\xA6", {key(SDLK_N, kP | kA)}, [this] { project_anywhere(); });
     own("Connect to a server\xE2\x80\xA6", {}, [this] { find_open(kFindFolder, "ssh://"); });

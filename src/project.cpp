@@ -313,7 +313,11 @@ ProjectPlan cmake_plan(const ProjectValues& values, Lang lang) {
     const bool println = lang == Lang::kCxx && (std_level == "23" || std_level == "26");
     const std::vector<std::string> libs = words(v["libraries"]), rocm_libs = words(v["rocm_libraries"]), modules = words(v["pkgconfig"]);
     const bool framework = tests == "GoogleTest" || tests == "Catch2" || tests == "doctest";
-    const bool vcpkg = !libs.empty() || framework;
+    // (No vcpkg on the machine and no libraries but the test framework's:
+    // CMake's FetchContent brings that, rather than a find_package that fails.)
+    const bool no_vcpkg = values.contains("vcpkg_root") && v["vcpkg_root"].empty();
+    const bool fetch = framework && libs.empty() && no_vcpkg;
+    const bool vcpkg = (!libs.empty() || framework) && !fetch;
     const std::string lib = program ? t + "_core" : t;  // what the libraries are linked to
     const std::string scope = header_only ? "INTERFACE" : "PUBLIC";
     const std::string sanitizers = v["sanitizers"];
@@ -358,9 +362,25 @@ ProjectPlan cmake_plan(const ProjectValues& values, Lang lang) {
             uses.push_back("target_link_libraries(" + lib + " " + scope + " PkgConfig::" + var + ")");
         }
     }
-    if (tests == "GoogleTest") finds.push_back("find_package(GTest CONFIG REQUIRED)");
-    if (tests == "Catch2") finds.push_back("find_package(Catch2 3 CONFIG REQUIRED)");
-    if (tests == "doctest") finds.push_back("find_package(doctest CONFIG REQUIRED)");
+    // OpenMP, for C++ (not HIP: its own runtime).
+    if (lang == Lang::kCxx && !hip && v.on("openmp")) {
+        finds.push_back("find_package(OpenMP REQUIRED)");
+        uses.push_back("target_link_libraries(" + lib + " " + scope + " OpenMP::OpenMP_CXX)");
+    }
+    if (fetch) {
+        const char* repo = tests == "GoogleTest" ? "https://github.com/google/googletest.git v1.17.0"
+                           : tests == "Catch2"   ? "https://github.com/catchorg/Catch2.git v3.8.1"
+                                                 : "https://github.com/doctest/doctest.git v2.4.12";
+        const std::string_view r = repo;
+        const std::string pkg = tests == "GoogleTest" ? "googletest" : tests;
+        finds.push_back("# (No vcpkg here: the test framework comes from its repository.)\ninclude(FetchContent)\nFetchContent_Declare(" + pkg + " GIT_REPOSITORY " +
+                        std::string(r.substr(0, r.find(' '))) + " GIT_TAG " + std::string(r.substr(r.find(' ') + 1)) + " GIT_SHALLOW TRUE)\n" +
+                        (tests == "GoogleTest" ? "set(INSTALL_GTEST OFF CACHE BOOL \"\" FORCE)\n" : "") + "FetchContent_MakeAvailable(" + pkg + ")");
+    } else {
+        if (tests == "GoogleTest") finds.push_back("find_package(GTest CONFIG REQUIRED)");
+        if (tests == "Catch2") finds.push_back("find_package(Catch2 3 CONFIG REQUIRED)");
+        if (tests == "doctest") finds.push_back("find_package(doctest CONFIG REQUIRED)");
+    }
 
     // CMakeLists.txt
     std::string c = "cmake_minimum_required(VERSION 3.25)\n\n";
@@ -443,6 +463,23 @@ ProjectPlan cmake_plan(const ProjectValues& values, Lang lang) {
     if (!program && v.on("install"))
         c += "\ninclude(GNUInstallDirs)\ninstall(TARGETS " + t + " EXPORT " + t + "Targets)\ninstall(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})\ninstall(EXPORT " +
              t + "Targets NAMESPACE " + t + ":: DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/" + t + ")\n";
+
+    // A Python module, made with pybind11 or nanobind, of the library's API.
+    if (const std::string py = v["python"]; lang == Lang::kCxx && !hip && (py == "pybind11" || py == "nanobind")) {
+        const std::string mod = id + "_py";
+        const bool nb = py == "nanobind";
+        c += "\n# The Python module " + mod + " (python/" + mod + ".cpp), with " + py + ": import " + mod + "\n";
+        c += "find_package(Python 3.9 REQUIRED COMPONENTS Interpreter Development.Module)\ninclude(FetchContent)\n";
+        c += nb ? "FetchContent_Declare(nanobind GIT_REPOSITORY https://github.com/wjakob/nanobind.git GIT_TAG v2.10.2 GIT_SHALLOW TRUE GIT_SUBMODULES_RECURSE TRUE)\n"
+                  "FetchContent_MakeAvailable(nanobind)\n"
+                : "FetchContent_Declare(pybind11 GIT_REPOSITORY https://github.com/pybind/pybind11.git GIT_TAG v3.0.1 GIT_SHALLOW TRUE)\nFetchContent_MakeAvailable(pybind11)\n";
+        if (!header_only) c += "set_target_properties(" + lib + " PROPERTIES POSITION_INDEPENDENT_CODE ON)\n";
+        c += std::string(nb ? "nanobind_add_module(" : "pybind11_add_module(") + mod + " python/" + mod + ".cpp)\ntarget_link_libraries(" + mod + " PRIVATE " + lib + ")\n";
+        const std::string inc = "#include \"" + id + "/" + id + ".hpp\"\n\n";
+        p.files.push_back({"python/" + mod + ".cpp",
+                           nb ? "#include <nanobind/nanobind.h>\n\n" + inc + "NB_MODULE(" + mod + ", m) {\n    m.def(\"add\", &" + id + "::add, \"Adds two numbers.\");\n}\n"
+                              : "#include <pybind11/pybind11.h>\n\n" + inc + "PYBIND11_MODULE(" + mod + ", m) {\n    m.def(\"add\", &" + id + "::add, \"Adds two numbers.\");\n}\n"});
+    }
 
     // Tests.
     if (testing) {
@@ -1815,6 +1852,8 @@ const std::vector<ProjectKind>& project_kinds() {
                          choice("sanitizers", "Sanitizers (debug)", {"Address + undefined", "Thread", "None"}),
                          choice("tuning", "Release tuning", {"Portable", "This machine (-march=native)"}),
                          flag("lto", "Link-time optimization (release)", false),
+                         flag("openmp", "OpenMP", false),
+                         choice("python", "Python module", {"None", "pybind11", "nanobind"}),
                          choice("generator", "Generator", {"Ninja", "Unix Makefiles", "CMake's default"}),
                          flag("presets", "CMakePresets.json (debug, release, ci)", true),
                          flag("install", "Install rules", true, {"target", {"Static library", "Shared library", "Header-only library"}}),

@@ -1698,6 +1698,8 @@ private:
     std::unique_ptr<RemoteWatch> rwatch_;  // (the working folder when it is on another machine: remotewatch.hpp)
     std::string watch_real_;
     u64 watch_due_ns_ = 0, watch_events_ = 0;
+    u64 behind_due_ns_ = 0;  // (behind other windows: the open files looked at every so often, see watch_tick)
+    void reload_behind();
     // (Another machine has no watcher: a task, a debug session or a kernel's
     // cell that ran there and has ended stands in for one.)
     bool ran_there(const std::string& path);
