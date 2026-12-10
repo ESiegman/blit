@@ -7,6 +7,8 @@
 #include <functional>
 #include <string_view>
 
+#include "hls.hpp"
+
 namespace blit {
 
 bool ProjectField::shown(const ProjectValues& v) const {
@@ -493,7 +495,11 @@ ProjectPlan cmake_plan(const ProjectValues& values, Lang lang) {
     }
 
     // Presets: debug (with the sanitizers), release, and ci (warnings as errors).
-    const std::string first = hip ? "release" : "debug";
+    // (HIP's debug build first too, unless it has ASan, which on the GPU
+    // needs xnack, that most GPUs, a Radeon's, have not: a release build's
+    // locals were optimized away under rocgdb.)
+    const bool hip_release = hip && sanitizers == "Address";
+    const std::string first = hip_release ? "release" : "debug";
     if (v.on("presets")) {
         std::string arch;
         for (const std::string& a : words(v["gpu"])) arch += (arch.empty() ? "" : ";") + a;
@@ -508,7 +514,7 @@ ProjectPlan cmake_plan(const ProjectValues& values, Lang lang) {
         Preset presets[] = {{"debug", "Debug", "Debug", false},
                             {"release", hip ? "Release, with debug information" : "Release", hip ? "RelWithDebInfo" : "Release", false},
                             {"ci", "CI (warnings are errors)", "Release", true}};
-        if (hip) std::swap(presets[0], presets[1]);  // (the one configured comes first: the Run button builds the first build preset)
+        if (hip_release) std::swap(presets[0], presets[1]);  // (the one configured comes first: the Run button builds the first build preset)
         std::string pr = "{\n  \"version\": 6,\n  \"configurePresets\": [\n";
         for (size_t i = 0; i < std::size(presets); ++i) {
             const Preset& s = presets[i];
@@ -1284,11 +1290,67 @@ endmodule
     p.files.push_back({"Makefile", m});
     // (The Build tab's Simulate: a simulation, so its waves open as it ends.)
     p.files.push_back({".blit/tasks.json", "{ \"tasks\": [\n  { \"label\": \"Simulate\", \"command\": \"make test\", \"kind\": \"simulation\" }\n] }\n"});
-    if (v.on("git")) p.files.push_back({".gitignore", "build/\n*.vcd\n*.fst\n"});
+    // (The simulation configuration: what "Run this testbench" and the
+    // regression run, the testbench named, whichever file is in front.)
+    const std::string tool = icarus ? "icarus" : sim == "Vivado xsim" ? "xsim" : "verilator";
+    p.files.push_back({".blit/sim.json", "{\n  \"active\": \"" + tool + "\",\n  \"configs\": [\n    { \"name\": \"" + tool + "\", \"simulator\": \"" + tool +
+                                             "\", \"top\": \"counter_tb\",\n      \"files\": [\"rtl/counter" + ext + "\", \"tb/counter_tb" + ext + "\"]" +
+                                             (tool == "verilator" ? std::string(",\n      \"options\": [\"--timing\", \"-Wno-fatal\"]") : std::string()) + " }\n  ]\n}\n"});
+    // A cocotb test of the counter, in Python: pytest builds the design with
+    // the simulator (cocotb's runner) and runs the coroutines in it.
+    if (v.on("cocotb")) {
+        const std::string csim = sim == "Verilator" ? "verilator" : "icarus";
+        p.files.push_back({"tests/test_counter.py", filled(R"(# The counter's test in Python (cocotb 2): `pytest tests` builds the design
+# with the simulator (SIM=icarus or verilator) and runs the tests below in it.
+import os
+from pathlib import Path
+
+import cocotb
+from cocotb.clock import Clock
+from cocotb.triggers import RisingEdge, Timer
+
+LIMIT = 5
+
+
+@cocotb.test()
+async def counts_and_wraps(dut):
+    cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
+    dut.rst.value = 1
+    dut.en.value = 0
+    await RisingEdge(dut.clk)
+    await Timer(1, unit="ns")
+    dut.rst.value = 0
+    dut.en.value = 1
+    for want in [1, 2, 3, 4, 0]:
+        await RisingEdge(dut.clk)
+        await Timer(1, unit="ns")
+        assert int(dut.count.value) == want, f"count {int(dut.count.value)}, not {want}"
+
+
+def test_counter():
+    from cocotb_tools.runner import get_runner
+
+    root = Path(__file__).resolve().parent.parent
+    runner = get_runner(os.getenv("SIM", "@SIM@"))
+    runner.build(
+        sources=[root / "rtl" / "counter@EXT@"],
+        hdl_toplevel="counter",
+        parameters={"WIDTH": 4, "LIMIT": LIMIT},
+        build_dir=root / "build" / "cocotb",
+        timescale=("1ns", "1ps"),
+        always=True,
+    )
+    runner.test(hdl_toplevel="counter", test_module="test_counter", test_dir=Path(__file__).parent, waves=@WAVES@)
+)",
+                                                          {{"SIM", csim}, {"EXT", ext}, {"WAVES", waves ? "True" : "False"}})});
+        p.files.push_back({"requirements.txt", "cocotb>=2.0\npytest\n"});
+    }
+    if (v.on("git")) p.files.push_back({".gitignore", "build/\n*.vcd\n*.fst\n" + std::string(v.on("cocotb") ? "__pycache__/\nresults.xml\nsim_build/\n" : "")});
     if (v.on("readme"))
         p.files.push_back({"README.md", "# " + name + "\n\nRTL in `rtl/`, its testbench in `tb/`, simulated with " + sim + ".\n\n```sh\nmake        # the testbench\n" +
                                              (v.on("lint") ? "make lint   # Verilator's lint\n" : "") + "```\n" +
-                                             (waves ? "\nThe testbench writes `build/counter_tb.vcd`; blit's Simulate task (`.blit/tasks.json`) opens it in a wave tab when it ends.\n" : "")});
+                                             (waves ? "\nThe testbench writes `build/counter_tb.vcd`; blit's Simulate task (`.blit/tasks.json`) opens it in a wave tab when it ends.\n" : "") +
+                                             (v.on("cocotb") ? "\n`tests/test_counter.py` is a cocotb test of the counter: `pip install -r requirements.txt`, then `pytest tests` (SIM=verilator for Verilator).\n" : "")});
     return p;
 }
 
@@ -1462,9 +1524,7 @@ clean:
 .PHONY: csim synth cosim clean
 )"});
     // (Run once it is made, where it is made: Vitis's include folder for clangd.)
-    p.then = "inc=; for d in /tools/Xilinx/*/Vitis/include /tools/Xilinx/Vitis/*/include /tools/Xilinx/Vitis_HLS/*/include /opt/Xilinx/*/Vitis/include /opt/Xilinx/Vitis/*/include "
-             "\"$HOME\"/Xilinx/*/Vitis/include; do [ -f \"$d/ap_int.h\" ] && inc=\"$d\"; done; "
-             "{ printf 'CompileFlags:\\n  Add: [-xc++, -std=c++14, -Isrc'; [ -n \"$inc\" ] && printf ', -I%s' \"$inc\"; printf ']\\n'; } > .clangd";
+    p.then = kHlsClangd;
     if (v.on("git")) p.files.push_back({".gitignore", "hls/\nlogs/\n*.log\n.Xil/\n"});
     if (v.on("readme"))
         p.files.push_back({"README.md", "# " + name + "\n\n`" + top + "` in `src/`, synthesized by Vitis HLS for " + part + ", tested by `tb/" + top +
@@ -1834,6 +1894,7 @@ const std::vector<ProjectKind>& project_kinds() {
                          choice("sim", "Simulator", {"Icarus Verilog", "Verilator", "Vivado xsim"}),
                          flag("waves", "Waves (VCD, opened when it ends)", true),
                          flag("lint", "Verilator lint (make lint)", true),
+                         flag("cocotb", "cocotb test in Python (pytest)", false, {"sim", {"Icarus Verilog", "Verilator"}}),
                          flag("readme", "README.md", true),
                      },
                      verilog_plan});

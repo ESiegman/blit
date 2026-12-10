@@ -738,12 +738,44 @@ void App::prof_topdown() {
 // regions, each thread's work and waiting in each (openmp.hpp), as text in
 // a tab of its own.
 void App::prof_openmp() {
-    if (!pane_->doc->prof) return notify("Open a CPU profile first (Record a profile of the Profile tab's program)");
-    const ProfView& v = *pane_->doc->prof;
+    // (The profile in front, else the one open last: not only from its tab.)
+    const Doc* pd = pane_->doc && pane_->doc->prof ? pane_->doc : nullptr;
+    if (!pd)
+        for (const std::unique_ptr<Pane>& p : panes_)
+            for (const std::shared_ptr<Doc>& d : p->docs)
+                if (d->prof && (!pd || d->id > pd->id)) pd = d.get();
+    if (!pd) return notify("Open a CPU profile first (Record a profile of the Profile tab's program)");
+    const ProfView& v = *pd->prof;
     const Profile& whole = v.full ? *v.full : *v.orig;
     const OmpReport r = openmp_report(whole);
     if (r.runtime.empty()) return notify("No OpenMP in this profile: no parallel region's function and no OpenMP runtime (built with -fopenmp?)", 1);
-    const std::string text = openmp_text(r, whole);
+    std::string text = openmp_text(r, whole);
+    // (An atomic or a critical section the threads fight over is spent in
+    // the region's own code, spinning in the CPU, so it counts as work: said
+    // where its source has one and the region seemed to wait for nothing.)
+    for (const OmpRegion& g : r.regions) {
+        if (g.file.empty() || is_remote(g.file) || g.work == 0 || g.wait * 10 > g.work + g.wait) continue;
+        std::string src;
+        if (!fs_read(g.file, &src, 8u << 20)) continue;
+        u32 n = 0, found = 0;
+        std::string what;
+        for (size_t at = 0; at < src.size() && !found;) {
+            const size_t nl = std::min(src.find('\n', at), src.size());
+            const std::string_view l(src.data() + at, nl - at);
+            ++n;
+            if (n + 3 >= g.line && n <= g.line + 300) {
+                if (l.find("omp atomic") != std::string_view::npos) found = n, what = "#pragma omp atomic";
+                else if (l.find("omp critical") != std::string_view::npos) found = n, what = "#pragma omp critical";
+                else if (l.find("omp_set_lock") != std::string_view::npos) found = n, what = "omp_set_lock";
+                else if (l.find("std::atomic") != std::string_view::npos || l.find("fetch_add") != std::string_view::npos) found = n, what = "an atomic";
+            }
+            at = nl + 1;
+        }
+        if (!found) continue;
+        text += "\nContention? " + g.name + " has " + what + " at " + g.file.substr(g.file.rfind('/') + 1) + ":" + std::to_string(found) +
+                ". Threads waiting on it spin in the region's own code, so that time counts as work here, not waiting. If the region gets slower with more threads, "
+                "give each thread its own copy (reduction(+:x), or a per-thread sum added once at the end).\n";
+    }
     const std::string folder = cache_dir() + "/openmp";
     std::string err;
     fs_mkdirs(folder, &err);

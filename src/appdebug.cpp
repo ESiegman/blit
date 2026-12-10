@@ -366,7 +366,9 @@ void App::debug_breaks_said(const std::string& path, const std::vector<u32>& ask
 void App::debug_breaks_moved(const std::string& path, const std::vector<std::pair<u32, u32>>& moves) { debugui_->dbg.debug_breaks_moved(path, moves); }
 void App::debug_break_event(const json::Value& body) { debugui_->dbg.debug_break_event(body); }
 std::string App::debug_session_text() const { return debugui_->dbg.debug_session_text(); }
-void App::debug_session_take(const std::vector<std::string>& lines) { debugui_->dbg.debug_session_take(lines); }
+void App::debug_session_take(const std::vector<std::string>& lines) {
+    if (debugui_) debugui_->dbg.debug_session_take(lines);
+}
 void App::debug_start() {
     // (Another tool's launch configuration: debugged only in a trusted folder.)
     if (const BuildTask* c = run_config(); c && c->foreign && !debug_running() && !trusted_for(build_root(), *c)) return;

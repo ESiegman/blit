@@ -2664,6 +2664,7 @@ private:
     std::string regex_last_;
     void matlab_toolbox_package();  // the project packaged as an .mltbx by MATLAB (appmltbx.cpp)
     void matlab_depends();          // the files and toolboxes the function in front needs (appmltbx.cpp)
+    void hls_clangd();              // a .clangd for an HLS project, with Vitis's include folder (apphls.cpp)
     void matlab_codegen();          // MATLAB Coder's C for the function in front (appmltbx.cpp)
     void matlab_codegen_handoff(const std::string& folder, const std::string& fn);  // that C copied into a firmware project
     void matlab_toolbox_install();  // a MATLAB product added with mpm (install.hpp's "matlab:" keys)

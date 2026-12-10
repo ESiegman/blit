@@ -771,6 +771,7 @@ void App::commands_create() {
     own("Show what the MATLAB function needs (files and toolboxes)", {}, [this] { matlab_depends(); });
     own("Generate C from the MATLAB function (MATLAB Coder)\xE2\x80\xA6", {}, [this] { matlab_codegen(); });
     own("Install a MATLAB toolbox\xE2\x80\xA6", {}, [this] { matlab_toolbox_install(); });
+    own("Point clangd at Vitis HLS's headers", {}, [this] { hls_clangd(); });
     own("Show the Simulink model", {}, [this] { slx_show(); });
     own("Run the Simulink model (sim)", {}, [this] { slx_run(); });
     own("Fuzz a target\xE2\x80\xA6", {}, [this] { cxx_fuzz_pick(); });
@@ -830,7 +831,13 @@ void App::commands_create() {
     own("Enable or disable the breakpoint", {}, [this] { debug_enable_break(); });
     own("Step over", {key(SDLK_F10)}, [this] { debug_command("next"); });
     // (F11 shows the desktop on a Mac as it comes: F7 too.)
+    // (F10, F11, Shift+F11 as one scheme, Visual Studio's, shown first; F7 too,
+    // shown first on a Mac, where F11 is Show Desktop unless that is turned off.)
+#if defined(__APPLE__)
     own("Step into", {key(SDLK_F7), key(SDLK_F11)}, [this] { debug_command("stepIn"); });
+#else
+    own("Step into", {key(SDLK_F11), key(SDLK_F7)}, [this] { debug_command("stepIn"); });
+#endif
     own("Step out", {key(SDLK_F11, kS)}, [this] { debug_command("stepOut"); });
     own("Evaluate an expression while stopped\xE2\x80\xA6", {key(SDLK_Y, kP | kS)}, [this] { debug_evaluate(); });
     own("Show the debug console", {key(SDLK_Y, kP | kA)}, [this] { debug_console(true); });

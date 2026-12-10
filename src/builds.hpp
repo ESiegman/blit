@@ -24,6 +24,10 @@
 
 namespace blit {
 
+// A configuration (its JSON object) put in run.json's "configurations":
+// appended after the others, or a new file with it alone (appqemu.cpp).
+bool run_json_add(const std::string& path, const std::string& config, std::string* why);
+
 class Editor;
 struct FrameDesc;
 struct GridSpec;

@@ -1428,10 +1428,11 @@ void Debugger::debug_edit_break() {
     State::Break was;
     if (auto f = u.breaks.find(path); f != u.breaks.end())
         if (auto b = f->second.find(line); b != f->second.end()) was = b->second;
-    host_.ask(Host::kText, "Condition", was.cond, [this, path, line, hits = was.hits, log = was.log](const std::string& cond) {
-        host_.ask(Host::kText, "Hit count", hits, [this, path, line, log, cond = trimmed(cond)](const std::string& typed) {
+    // (Each prompt says what it takes, and which of the three it is.)
+    host_.ask(Host::kText, "Condition, 1 of 3: stops only when true, as the language writes it (i == 2); empty for always", was.cond, [this, path, line, hits = was.hits, log = was.log](const std::string& cond) {
+        host_.ask(Host::kText, "Hit count, 2 of 3: stops from the Nth time on (3, or >= 3, % 2 where the debugger takes it); empty for every time", hits, [this, path, line, log, cond = trimmed(cond)](const std::string& typed) {
             // Last, a message to log in place of stopping ({x} for x's value).
-            host_.ask(Host::kText, "Log message", log, [this, path, line, cond, hits = trimmed(typed)](const std::string& message) {
+            host_.ask(Host::kText, "Log message, 3 of 3: printed in place of stopping, {x} for x's value; empty to stop", log, [this, path, line, cond, hits = trimmed(typed)](const std::string& message) {
                 State& v = *s_;
                 State::Break& b = v.breaks[path][line];
                 b.cond = cond, b.hits = hits, b.log = trimmed(message);
@@ -5172,6 +5173,36 @@ void Debugger::debug_begin(const std::string& request, const std::string& args_i
                            if (!f["filter"].str().empty())
                                v.filters.push_back({std::string(f["filter"].str()), std::string(f["label"].str().empty() ? f["filter"].str() : f["label"].str()), f["default"].boolean(),
                                                     f["supportsCondition"].boolean()});
+                       // (Only the languages the program can be in: gdb lists Ada's and
+                       // C++'s for a C firmware, lldb Objective-C's off a Mac.)
+                       if (v.python.empty()) {
+                           const std::string root = host_.build_root();
+                           bool cxx = root.empty() || is_remote(root), ada = false;
+                           if (!cxx)
+                               for (const std::string& dir : {root, root + "/src", root + "/Core/Src", root + "/source", root + "/app", root + "/main"})
+                                   for (const FsEntry& e : fs_list(dir)) {
+                                       const std::string& n = e.name;
+                                       cxx |= n.ends_with(".cpp") || n.ends_with(".cc") || n.ends_with(".cxx") || n.ends_with(".hip") || n.ends_with(".cu") || n.ends_with(".mm");
+                                       ada |= n.ends_with(".adb") || n.ends_with(".ads") || n.ends_with(".gpr");
+                                   }
+                           auto low = [](std::string t) {
+                               for (char& ch : t) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+                               return t;
+                           };
+                           std::erase_if(v.filters, [&](const State::Filter& f) {
+                               const std::string t = low(f.id + " " + f.label);
+                               if (t.find("ada") != std::string::npos && (t.find("ada ") != std::string::npos || t.starts_with("ada") || t.find(" ada") != std::string::npos)) return !ada;
+                               if (t.find("objc") != std::string::npos || t.find("objective-c") != std::string::npos) {
+#if defined(__APPLE__)
+                                   return false;
+#else
+                                   return true;
+#endif
+                               }
+                               if (t.find("cpp") != std::string::npos || t.find("c++") != std::string::npos) return !cxx;
+                               return false;
+                           });
+                       }
                        // (A test debugged under pytest: the exception pytest catches
                        // to report is stopped at where the test's code raised it,
                        // as debugpy's "User Uncaught Exceptions" has it, unless chosen otherwise.)

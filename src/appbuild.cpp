@@ -216,7 +216,29 @@ std::string App::path_mapped(const std::string& path) {
 
 void App::run_args_pick() {
     const BuildTask* rc = run_config();
-    if (!rc) return notify("No run configuration is chosen: the Build tab's Run button runs one (.blit/run.json)", 1);
+    if (!rc) {
+        // (None chosen, and the build made one program: a configuration for
+        // it, chosen, then its arguments asked.)
+        std::vector<std::string> progs = build_programs();
+        if (progs.empty() && !build_program().empty()) progs.push_back(build_program());
+        const std::string root = build_root();
+        if (progs.size() != 1 || root.empty()) return notify(progs.empty() ? "Nothing to run yet: build the project first" : "Choose the program to run first: the Build tab's Run button lists them", 1);
+        const std::string rel = progs[0].starts_with(root + "/") ? progs[0].substr(root.size() + 1) : progs[0];
+        const std::string leaf = rel.substr(rel.rfind('/') + 1);
+        auto json_quote = [](const std::string& v) {
+            std::string o = "\"";
+            for (const char c : v) o += c == '"' || c == '\\' ? std::string("\\") + c : std::string(1, c);
+            return o + "\"";
+        };
+        std::string why;
+        if (!run_json_add(root + "/" + kRunConfigs, "{ \"name\": " + json_quote(leaf) + ", \"program\": " + json_quote(rel) + ", \"args\": [], \"cwd\": \".\" }", &why))
+            return notify("Cannot add a configuration to " + std::string(kRunConfigs) + ": " + why, 1);
+        build_changed();
+        build_when_ready([this, leaf] {
+            if (run_config_choose(leaf)) run_args_pick();
+        });
+        return;
+    }
     const std::string name = rc->name;
     std::vector<std::string> past = run_args_[name];
     if (std::ranges::find(past, rc->args) == past.end() && !rc->args.empty()) past.push_back(rc->args);  // (its own, last)

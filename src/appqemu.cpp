@@ -88,8 +88,8 @@ namespace {
 constexpr const char* kQemuMachines[] = {"mps2-an385 (Cortex-M3)", "mps2-an386 (Cortex-M4)", "mps2-an500 (Cortex-M7)", "mps2-an505 (Cortex-M33)", "netduinoplus2 (STM32F405)",
                                          "olimex-stm32-h405 (STM32F405)", "stm32vldiscovery (STM32F100)", "lm3s6965evb (Cortex-M3)", "microbit (nRF51)"};
 
-// A configuration put in run.json's "configurations": appended after the
-// others, or a new file with it alone.
+}  // namespace
+
 bool run_json_add(const std::string& path, const std::string& config, std::string* why) {
     std::string text;
     if (!fs_read(path, &text, 4u << 20) || text.find_first_not_of(" \t\r\n") == std::string::npos)
@@ -118,6 +118,8 @@ bool run_json_add(const std::string& path, const std::string& config, std::strin
     }
     return *why = "its \"configurations\" list does not end", false;
 }
+
+namespace {
 
 }  // namespace
 

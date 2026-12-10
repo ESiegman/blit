@@ -723,6 +723,7 @@ struct App::LabUi {
     bool scanning = false, scanned = false;
     bool hdl = false;  // the folder has HDL sources
     bool hls = false;  // the folder is a Vitis HLS project (hls_config.cfg, hls.app)
+    std::string hls_told;  // the HLS project told clangd cannot read ap_int.h without a .clangd (once)
     std::vector<LabTarget> targets;
     u64 gen = 1;  // counts up when the targets or what they show change
     // The USB devices: looked at every few seconds while a board target is known.
@@ -874,6 +875,12 @@ void App::lab_sync() {
                 u.targets = std::move(sh.targets);
                 u.hdl = sh.hdl;
                 u.hls = sh.hls;
+                // (An HLS project with no .clangd: clangd finds no ap_int.h and
+                // marks every HLS type an error. Offered once a folder.)
+                if (u.hls && u.hls_told != u.root && !is_remote(u.root) && fs_kind(u.root + "/.clangd") == 0) {
+                    u.hls_told = u.root;
+                    notify_act("clangd cannot find Vitis HLS's headers (ap_int.h) here: a .clangd points it at them", 0, "Write .clangd", [this] { hls_clangd(); });
+                }
                 // This machine is always one, if the project builds nothing for it yet.
                 if (std::ranges::none_of(u.targets, [](const LabTarget& t) { return t.kind == LabTarget::kHost; })) {
                     LabTarget t;

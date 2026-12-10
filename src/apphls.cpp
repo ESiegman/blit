@@ -94,4 +94,20 @@ void App::hls_show_in(const std::string& dir) {
     docs_open("HLS: " + r.top, hls_markdown(r));
 }
 
+// "Point clangd at Vitis HLS's headers": a .clangd for the project in its
+// folder (kHlsClangd), where it has none; one there already is not written
+// over, and what to add to it is said.
+void App::hls_clangd() {
+    const std::string* rootp = panel_root();
+    if (!rootp) return notify("Open the HLS project's folder first", 1);
+    const std::string root = *rootp;
+    if (fs_kind(root + "/.clangd") != 0) return notify("The project has a .clangd already: add -I<Vitis>/include (where ap_int.h is) to its CompileFlags' Add", 1);
+    std::string out;
+    fs_run(root, kHlsClangd, &out, 20000);
+    if (fs_kind(root + "/.clangd") == 0) return notify("No .clangd written" + (out.empty() ? std::string() : ": " + out.substr(0, out.find('\n'))), 1);
+    if (out.find("no Vitis include") != std::string::npos) return notify("Wrote .clangd, but found no Vitis include folder (ap_int.h): add -I<Vitis>/include to it", 1);
+    notify("Wrote .clangd: clangd reads ap_int.h and the HLS types from Vitis's include folder");
+    lsp_restart();
+}
+
 }  // namespace blit

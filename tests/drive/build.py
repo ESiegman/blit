@@ -851,7 +851,7 @@ def test_new_projects(t):
     run(t, none, "newproject;project:where=%s;project:kind=HIP;project:configure=false;project:git=false;project:name=stencil;projectcreate;projectwait" % p)
     got = run(t, p + "/stencil", "builddump")
     db = re.search(r"(?m)^ *CompilationDatabase: (.*)$", read(p + "/stencil/.clangd"))
-    t.check('HIP: the Run button builds release, the preset it configures and .clangd reads', "%s | %s" % (got, db.group(1) if db else ""), 'CMake: Configure (release) Configure (debug) Configure (ci) >Build (release) Build (debug) Build (ci) Test (release) Test (debug) Test (ci) | build/release')
+    t.check('HIP: the Run button builds debug (no ASan: its locals readable under rocgdb), the preset it configures and .clangd reads', "%s | %s" % (got, db.group(1) if db else ""), 'CMake: Configure (debug) Configure (release) Configure (ci) >Build (debug) Build (release) Build (ci) Test (debug) Test (release) Test (ci) | build/debug')
 
     t.write("notes.txt", "notes\n")
     t.check('New project (Cmd+Option+N) once a file is open: the form, in a tab of its own', run(t, none, "open:%s;frame;key:cmd+alt+n;frame;startdump" % t.path("notes.txt")), 'new project: kind=C++ name= where=~/Dev git=on | target=Program std=23 libraries= tests=CTest warnings=Standard sanitizers=Address + undefined tuning=Portable lto=false generator=Ninja presets=true clangd=true tidy=false format=None readme=true configure=true | at 0')
@@ -906,7 +906,7 @@ def test_new_board_projects(t):
             t.check("and its testbench passes (Icarus): " + d, (got.returncode, got.stdout.splitlines()[:1]), (0, ["PASS"]))
 
     t.check("Verilog (no board): made, its RTL open", make("Verilog", "counter"), "rtl/counter.sv")
-    t.check("its files", files_in(p + "/counter"), "./.blit/tasks.json ./Makefile ./README.md ./rtl/counter.sv ./tb/counter_tb.sv ")
+    t.check("its files", files_in(p + "/counter"), "./.blit/sim.json ./.blit/tasks.json ./Makefile ./README.md ./rtl/counter.sv ./tb/counter_tb.sv ")
     t.check("the Build tab: Simulate, and make's", run(t, p + "/counter", "buildwait;builddump"), "Tasks: Simulate | Make: >make make test make lint make clean")
     if shutil.which("iverilog") and shutil.which("vvp"):
         t.check("Simulate passes, and its waves open as it ends", run(t, p + "/counter", "buildwait;buildrun:Simulate;buildwait;settle;frame;tabsdump"), "counter_tb.vcd")
@@ -914,7 +914,7 @@ def test_new_board_projects(t):
         got = subprocess.run(["make", "-s", "lint"], cwd=p + "/counter", capture_output=True, text=True)
         t.check("Verilator's lint finds nothing", (got.returncode, [l for l in got.stderr.splitlines() if l.startswith("%")]), (0, []))
     make("Verilog", "plainv", ";project:hdl=Verilog;project:sim=Verilator;project:waves=false")
-    t.check("Verilog-2005 for Verilator", files_in(p + "/plainv"), "./.blit/tasks.json ./Makefile ./README.md ./rtl/counter.v ./tb/counter_tb.v ")
+    t.check("Verilog-2005 for Verilator", files_in(p + "/plainv"), "./.blit/sim.json ./.blit/tasks.json ./Makefile ./README.md ./rtl/counter.v ./tb/counter_tb.v ")
     t.check("built by verilator --binary, failures found in its output", [l.strip() for l in read(p + "/plainv/Makefile").splitlines() if l.startswith("\t")][:3],
             ["mkdir -p build", "verilator --binary -j 0 -Wno-fatal --top-module counter_tb --Mdir build/obj -o counter_tb $(RTL) $(TB)", "build/obj/counter_tb | tee build/sim.log && ! grep -q '^\\(ERROR\\|FAIL\\)' build/sim.log"])
 

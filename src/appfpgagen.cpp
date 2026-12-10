@@ -514,7 +514,37 @@ bool App::hdl_bench_at(const Doc& d, u64 line, std::string* name) {
 // its dump opens in a wave tab as it ends.
 void App::hdl_run_testbench(const std::string& which) {
     Doc* d = pane_->doc;
-    if (!d || !hdl_source(d->ed.path)) return notify("Open a testbench (a Verilog module with no ports)", 1);
+    // (No testbench in front: the project's, opened, as "Run this testbench"
+    // did only with the testbench focused. One open in a tab first, else
+    // those in tb/, test/, sim/ (or tb_*, *_tb anywhere at the top).)
+    if (!d || !hdl_source(d->ed.path) || hdl_benches(*d).empty()) {
+        std::vector<std::string> found;
+        for (const std::unique_ptr<Pane>& p : panes_)
+            for (const std::shared_ptr<Doc>& o : p->docs)
+                if (o.get() != d && !o->ed.path.empty() && hdl_source(o->ed.path) && !hdl_benches(*o).empty() && std::ranges::find(found, full_path(o->ed.path)) == found.end())
+                    found.push_back(full_path(o->ed.path));
+        if (found.empty())
+            if (const std::string* rootp = panel_root())
+                for (const std::string& dir : {*rootp + "/tb", *rootp + "/test", *rootp + "/tests", *rootp + "/sim", *rootp})
+                    for (const FsEntry& e : fs_list(dir)) {
+                        const std::string& n = e.name;
+                        if (e.dir || !(n.ends_with(".sv") || n.ends_with(".v"))) continue;
+                        if (dir == *rootp && n.find("_tb.") == std::string::npos && !n.starts_with("tb_")) continue;
+                        found.push_back(dir + "/" + n);
+                    }
+        if (found.empty()) return notify("Open a testbench (a Verilog module with no ports)", 1);
+        auto run = [this, which](const std::string& path) {
+            if (!open_path(path.c_str())) return;
+            if (pane_->doc && hdl_source(pane_->doc->ed.path) && !hdl_benches(*pane_->doc).empty()) hdl_run_testbench(which);
+            else notify("No testbench in " + path.substr(path.rfind('/') + 1) + ": a module with no ports, and an initial block", 1);
+        };
+        if (found.size() == 1) return run(found[0]);
+        std::vector<std::string> items;
+        for (const std::string& f : found) items.push_back(f.substr(f.rfind('/') + 1));
+        return find_choose_item("Run which testbench", items, [found, run](int i) {
+            if (i >= 0 && static_cast<size_t>(i) < found.size()) run(found[static_cast<size_t>(i)]);
+        });
+    }
     std::string top = which;
     if (top.empty()) {
         const u64 line = d->ed.buf.line_of(d->ed.cursor());
