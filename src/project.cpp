@@ -2246,14 +2246,6 @@ const std::vector<ProjectKind>& project_kinds() {
                          flag("configure", "Configure once made", true),
                      },
                      stm32_plan});
-        k.push_back({"FreeRTOS",
-                     "FreeRTOS on QEMU (Cortex-M3), no board needed",
-                     {
-                         flag("clangd", "compile_commands.json for clangd", true),
-                         flag("readme", "README.md", true),
-                         flag("configure", "Configure once made", true),
-                     },
-                     freertos_qemu_plan});
         k.push_back({"ESP-IDF",
                      "ESP32 firmware, Espressif's IDF",
                      {
@@ -2271,6 +2263,14 @@ const std::vector<ProjectKind>& project_kinds() {
                          flag("readme", "README.md", true),
                      },
                      matlab_plan});
+        k.push_back({"FreeRTOS",
+                     "FreeRTOS on QEMU (Cortex-M3), no board needed",
+                     {
+                         flag("clangd", "compile_commands.json for clangd", true),
+                         flag("readme", "README.md", true),
+                         flag("configure", "Configure once made", true),
+                     },
+                     freertos_qemu_plan});
         return k;
     }();
     return kinds;

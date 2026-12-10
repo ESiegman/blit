@@ -507,6 +507,8 @@ def test_the_core_without_an_svd(t):
     got = run(t, "cm.c", "key:F5;debugwait:stopped;command:Show the peripherals;frame;periphdump;key:Down;key:Down;key:Return;debugwait:answers;frame;periphdump;"
               "debugpanel;debugpick:vars:1;debugwait:answers;debugrows:Variables:60;key:shift+F5;debugwait:idle")
     parts = got.split(" ;; ")
+    t.check("no SVD: said, with where to find one", parts[0] if parts else "", "blit: Only the core's registers: there is no SVD for this chip yet. Its CMSIS pack has one")
+    parts = parts[1:]
     part = lambda i: parts[i] if len(parts) > i else ""
     t.check("the core's peripherals, with no SVD", part(0),
             "Cortex-M core (no SVD: board.svd names the chip's) \u00b7 4 peripherals|\u25b8 NVIC  0xe000e100  Nested Vectored Interrupt Controller: each line's enable, pending, active and priority|\u25b8 SCB  0xe000ed00  System Control Block (the core's)|\u25b8 SysTick  0xe000e010  System Timer (the core's)|\u25b8 MPU  0xe000ed90  Memory Protection Unit (the core's; RNR chooses the region RBAR and the rest show)")

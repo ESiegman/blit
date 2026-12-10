@@ -1021,9 +1021,9 @@ search when it does.
 | Verilog | RTL and a testbench, no board: make | SystemVerilog or Verilog, Icarus Verilog, Verilator or Vivado's xsim (run in `build/`), waves (a VCD), Verilator's lint |
 | FPGA | a Digilent board, Vivado in non-project mode, make | the board (Basys 3, Nexys A7-100T or -50T, Arty A7-35T or -100T, Cmod A7-35T, Zybo Z7-20 or -10), its peripherals (switches, LEDs, buttons, the 7-segment display, the USB-UART, VGA, a Pmod port: those it has), SystemVerilog or Verilog, a testbench run by Icarus Verilog, Verilator or Vivado's xsim, Verilator's lint |
 | STM32 | STM32H743 firmware, CMake with Arm's GCC | the LED's pin, flashed through the DFU boot ROM (dfu-util) or an ST-LINK (probe-rs), clangd |
-| FreeRTOS | FreeRTOS on QEMU's mps2-an385 (a Cortex-M3), CMake with Arm's GCC, the kernel fetched by CMake | two tasks and a queue, debugged under QEMU with the Kernel view and the fault report (no board needed), clangd |
 | ESP-IDF | Espressif's IDF | the chip (ESP32-S3, ESP32, ESP32-C3, ESP32-C6), clangd |
 | MATLAB | a package, `buildtool` | tests (`functiontests`), code checks, a run configuration |
+| FreeRTOS | FreeRTOS on QEMU's mps2-an385 (a Cortex-M3), CMake with Arm's GCC, the kernel fetched by CMake | two tasks and a queue, debugged under QEMU with the Kernel view and the fault report (no board needed), clangd |
 
 Headers go in `include/NAME/`, sources in `src/`; a program is a library
 of what it does and a small `main`, so its tests have something to link.
