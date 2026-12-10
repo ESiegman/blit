@@ -16,7 +16,7 @@ It is made for one person's actual work: C and C++, Python, MATLAB,
 Verilog, SystemVerilog and VHDL on a Basys 3, HIP on AMD GPUs, STM32, ESP32
 and RP2040 firmware, often on another machine over SSH.
 
-<!-- the promo video (a github.com/user-attachments link) goes here -->
+https://github.com/user-attachments/assets/dd4e35dd-b817-4fee-9f48-7951fa0520fe
 
 ![blit with a C++ project, an STM32 board, a Basys 3 and HIP kernels as targets, and the Inspector showing a SystemVerilog module's ports and pins](docs/media/targets.png)
 
