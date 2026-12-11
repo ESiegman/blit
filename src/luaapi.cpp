@@ -695,6 +695,12 @@ struct ScriptApi {
             name = cut == std::string::npos ? base : base.substr(cut + 1);
             if (name.ends_with(".git")) name.resize(name.size() - 4);
         }
+        // (Its name is the folder it is kept in, under blit's plugins: one
+        // name, nothing that climbs out. Its rev and URL go to git as such,
+        // not as options.)
+        if (name.empty() || name == "." || name == ".." || name.find_first_of("/\\") != std::string::npos || name.starts_with("-"))
+            return fail("blit.plug: \"%s\" is not a plugin's name (one folder's name: no / or ..)", name.c_str());
+        if (url.starts_with("-") || rev.starts_with("-")) return fail("blit.plug: a URL or rev that starts with - is not taken");
         ui(L).declared.push_back({name, url, rev});
         lua_pushlstring(L, name.data(), name.size());
         return 1;
@@ -1638,10 +1644,30 @@ struct ScriptApi {
     // not be asked); blit.secret.set(key, value) and blit.secret.delete(key)
     // -> true, or nil and why. Kept by the system (secret.hpp): the
     // keychain on macOS, the Secret Service elsewhere, under "blit".
+    // The key a script's secret is kept under: a plugin's own ("plugin:NAME:
+    // key"), a project's .blit/init.lua's own ("project:FOLDER:key"), so
+    // that neither reads another's nor blit's (its saved ssh passwords); the
+    // user's own init.lua's as it is, but not one of blit's own keys.
+    static bool secret_key(lua_State* L, std::string* key) {
+        const std::string who = owner(L);
+        if (!who.empty()) return *key = "plugin:" + who + ":" + *key, true;
+        lua_Debug ar;
+        for (int level = 1; lua_getstack(L, level, &ar); ++level) {
+            lua_getinfo(L, "S", &ar);
+            if (!ar.source || ar.source[0] != '@') continue;
+            const std::string_view src = ar.source + 1;
+            if (src.ends_with("/.blit/init.lua")) return *key = "project:" + std::string(src.substr(0, src.size() - 15)) + ":" + *key, true;
+            break;
+        }
+        for (const char* own : {"ssh ", "askpass ", "plugin:", "project:"})
+            if (key->starts_with(own)) return false;
+        return true;
+    }
     static int secret_get(lua_State* L) {
         if (!is_str(L, 1)) return fail("blit.secret.get: a key is wanted");
-        std::string value, why;
-        if (!::blit::secret_get(std::string(str_at(L, 1)), &value, &why)) {
+        std::string key(str_at(L, 1)), value, why;
+        if (!secret_key(L, &key)) return fail("blit.secret.get: that key is blit's own");
+        if (!::blit::secret_get(key, &value, &why)) {
             lua_pushnil(L);
             if (why.empty()) return 1;
             lua_pushstring(L, why.c_str());
@@ -1652,8 +1678,9 @@ struct ScriptApi {
     }
     static int secret_set(lua_State* L) {
         if (!is_str(L, 1) || !is_str(L, 2)) return fail("blit.secret.set: a key and its secret are wanted");
-        std::string why;
-        if (!::blit::secret_set(std::string(str_at(L, 1)), std::string(str_at(L, 2)), &why)) {
+        std::string key(str_at(L, 1)), why;
+        if (!secret_key(L, &key)) return fail("blit.secret.set: that key is blit's own");
+        if (!::blit::secret_set(key, std::string(str_at(L, 2)), &why)) {
             lua_pushnil(L);
             lua_pushstring(L, why.c_str());
             return 2;
@@ -1663,8 +1690,9 @@ struct ScriptApi {
     }
     static int secret_delete(lua_State* L) {
         if (!is_str(L, 1)) return fail("blit.secret.delete: a key is wanted");
-        std::string why;
-        if (!::blit::secret_delete(std::string(str_at(L, 1)), &why)) {
+        std::string key(str_at(L, 1)), why;
+        if (!secret_key(L, &key)) return fail("blit.secret.delete: that key is blit's own");
+        if (!::blit::secret_delete(key, &why)) {
             lua_pushnil(L);
             lua_pushstring(L, why.c_str());
             return 2;
