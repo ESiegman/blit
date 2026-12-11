@@ -14,6 +14,14 @@
 
 namespace blit {
 
+// The shell that writes a .clangd for an HLS project (in its folder): C++14
+// (Vitis's), src/, and Vitis's include folder (ap_int.h) where AMD installs it.
+inline constexpr const char* kHlsClangd =
+    "inc=; for d in /tools/Xilinx/*/Vitis/include /tools/Xilinx/Vitis/*/include /tools/Xilinx/Vitis_HLS/*/include /opt/Xilinx/*/Vitis/include /opt/Xilinx/Vitis/*/include "
+    "\"$HOME\"/Xilinx/*/Vitis/include; do [ -f \"$d/ap_int.h\" ] && inc=\"$d\"; done; "
+    "{ printf 'CompileFlags:\\n  Add: [-xc++, -std=c++14, -Isrc'; [ -n \"$inc\" ] && printf ', -I%s' \"$inc\"; printf ']\\n'; } > .clangd; "
+    "[ -n \"$inc\" ] || echo 'no Vitis include folder found (ap_int.h): add -I<Vitis>/include to .clangd' >&2";
+
 struct HlsRow {
     int depth = 0;      // (0: the top; a module's loops one in)
     bool loop = false;  // ('o' in the report; '+' a module)

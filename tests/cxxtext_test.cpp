@@ -184,6 +184,9 @@ static void layouts() {
     check("a C struct's holes", rows_of(l[1]), "struct S 32/8: 0+1 a 1+3 hole 4+4 b 8+1 c 9+3 hole 12+8 in 20.0+0 f1 20.3+0 f2 21+3 hole 24+8 d pad 9");
     check("a class with bases (one in the other's tail)", rows_of(l[4]), "struct D 40/8: 0+12  0+0  12+1 c 13+3 hole 16+8 d 24+1 f 25+3 buf 28+4 hole 32+8 p pad 7");
     check("an empty one's name", l[3].name, "E");
+    const std::vector<RecordLayout> probe = read_record_layouts(
+        "*** Dumping AST Record Layout\n         0 | struct __blit_layout_of0\n         0 |   typeof(const double) __blit_v\n           | [sizeof=8, dsize=8, align=8,\n           |  nvsize=8, nvalign=8]\n");
+    check("a probe's type as written (typeof)", probe.empty() ? std::string("none") : rows_of(probe[0]), "struct __blit_layout_of0 8/8: 0+8 __blit_v pad 0");
 }
 
 static void cmake() {

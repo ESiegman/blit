@@ -57,6 +57,9 @@ struct FileList;
 struct HdlIndex;
 struct KicadDesign;
 struct MutationReport;
+struct RecordLayout;
+struct Remark;
+class StackGraph;
 struct Netlist;  // netlist.hpp
 struct HdlModule;
 struct HdlPlace;
@@ -815,6 +818,7 @@ private:
     void fwimage_readback();
     std::string fwimage_dump();
     bool debug_board_stopped();
+    std::string debug_fault_title();
     void debug_read_bytes(u64 addr, u64 len, std::function<void(std::string, u64)> then);
     void debug_repl(const std::string& line, std::function<void(bool, std::string)> then);
     // Device actions without a debug session (appactions.cpp).
@@ -832,6 +836,10 @@ private:
     // Static stack depth from GCC's call graphs and stack usage files (appstack.cpp).
     struct StackUi;
     std::shared_ptr<StackUi> stackui_;
+    std::shared_ptr<const StackGraph> stack_graph() const;  // (appstack.cpp: the stack depths last worked out, if any)
+    // The optimisation remarks last read ("Read the optimisation remarks…"),
+    // each with its target: kept for the Inspector's "what the optimiser did".
+    std::shared_ptr<const std::vector<std::pair<std::string, Remark>>> remarks_kept_;
     void stack_show();
     void stack_done();
     bool stack_busy() const;
@@ -936,8 +944,18 @@ private:
     bool size_key(const SDL_KeyboardEvent& k);
     std::string size_dump();
     std::string size_treemap_dump();
+    // (The Inspector's: where the program's sizes, as last read, put a
+    // symbol (by its name as the program has it, or demangled): the region,
+    // section and object above it, what pulled its archive member in, and
+    // how full its region is. False: not read, or not there.)
+    bool size_symbol(const std::string& raw, const std::string& nice, std::string* place, std::string* why, std::string* region);
     bool toast_mouse_down(const SDL_MouseButtonEvent& b);           // a message's action
     bool grammar_missing();  // that language has none installed: its colours are missing
+    // A snippet of code in a language (a hover's declaration, the
+    // Inspector's), coloured as the editor colours it: each run's end in
+    // bytes and its capture ("" plain). Remembered for the snippets asked
+    // again; none for a language with no grammar installed.
+    std::vector<std::pair<u32, std::string>> code_captures(const std::string& lang, std::string_view code);
     void open_config();
     // The text's shape from its syntax tree (appshape.cpp).
     void shape_marks(FrameDesc& fd);
@@ -1298,6 +1316,7 @@ private:
     void lens_marks(FrameDesc& fd);
     void lens_saved();
     bool lens_click(const SDL_MouseButtonEvent& b);
+    void lens_do(u64 doc, size_t k);  // a document's k-th lens carried out (its command run, or its references shown)
     void lens_run(size_t i);  // the notes' i-th piece, as clicked (tests: lensclick:I)
     bool client_command(const std::string& command, u32 server);  // slang.quickPick and the like, carried out here
     void lsp_run_command();
@@ -1467,6 +1486,9 @@ private:
     bool machine_busy() const;
     void machine_done();
     void machine_fill(Doc& d);
+    void machine_marks(FrameDesc& fd);  // (each frame) the Machine tab's meters and strips, painted over their cells
+    void glyph_marks(FrameDesc& fd);    // (each frame) bars and sparklines of block characters in blit's own reports, painted over their cells
+    void glyph_line(std::string_view text, int x0, int y, int cw, int ch);  // (one line's, from the left of its column 0)
     bool machine_key(const SDL_KeyboardEvent& k);
     void machine_shown();
     std::string machine_dump(const std::string& arg);
@@ -1706,6 +1728,8 @@ private:
     std::unique_ptr<RemoteWatch> rwatch_;  // (the working folder when it is on another machine: remotewatch.hpp)
     std::string watch_real_;
     u64 watch_due_ns_ = 0, watch_events_ = 0;
+    u64 behind_due_ns_ = 0;  // (behind other windows: the open files looked at every so often, see watch_tick)
+    void reload_behind();
     // (Another machine has no watcher: a task, a debug session or a kernel's
     // cell that ran there and has ended stands in for one.)
     bool ran_there(const std::string& path);
@@ -1719,6 +1743,8 @@ private:
     u8 focus_mode_ = kFocusNone;
     float focus_pt_ = 0;
     bool focus_full_ = false;
+    bool focus_dock_ = false;  // the terminals' split was on show before presentation mode hid it
+    u64 focus_md_source_ = 0;  // presenting a Markdown file: its source, whose tab comes back after (its preview presented)
     // Soft wrap (appwrap.cpp).
     bool wrap_wanted(const Pane& p, const Doc* d = nullptr) const;  // (d: one of its files not in front)
     u32 wrap_width(const Pane& p) const;
@@ -2297,6 +2323,8 @@ private:
     // The Markdown preview (appmarkdown.cpp, markdown.cpp, diagram.cpp): a tab
     // beside a Markdown file that shows it drawn, Mermaid diagrams and all.
     void md_open();
+    void md_present();             // presentation mode on a Markdown file: its preview in its own split, in front
+    bool md_slide(Doc& view, int by);  // presenting a preview: to the next (1) or the one before (-1) of its slides (--- between them, else its headings)
     // The project's shape (apparch.cpp, archmodel.hpp): what changes with
     // the file in front, files that change together with no link, the
     // folders' dependency matrix, the code against a sketch of its
@@ -2342,6 +2370,8 @@ private:
     void define_set_pick();
     void macro_expand_here();
     void struct_layout_show();
+    bool struct_layout_ask(const Doc& d, const std::vector<std::string>& names, const std::vector<std::string>& types, const std::string& tag,
+                           std::function<void(std::vector<RecordLayout>, std::string)> then, std::string* why);
     i64 build_problem_here();
     i64 problem_picked() const;  // the build's problem picked in the Problems tab while it has the keyboard (-1: none)
     u64 build_problem_doc(size_t i) const;
@@ -2449,6 +2479,8 @@ private:
     void sim_saved(const std::string& path);
     std::string gpukit_dump(const std::string& what);
     int isa_bracket_ = 0;  // (] or [ typed in an ISA tab: s next)
+    const struct Profile* prof_build_times() const;  // (a build's times open in a tab, if one is: kind "build")
+    void prof_show_func(u32 func);  // the profile whose times are in the code, in its tab, with that function chosen
     const struct Profile* prof_shown() const;  // (appprofile.cpp: the profile whose times are in the code, if any)
     void gpu_run_ended(u64 term, const std::string& dir, const std::string& cmd, int status, bool stopped, i64 started_at);
     void run_crashed(const std::string& cmd, const std::string& dir, const std::string& how, i64 started_at);  // (appcpp.cpp) its core, or crash report, offered
@@ -2476,6 +2508,7 @@ private:
     void triton_open(const TritonKernel& k);
     bool trace_loading() const;
     void trace_layout(FrameDesc& fd);
+    void trace_paint(const struct TraceTab& t, u32 after, int left, int top);  // (its tracks in pixels, over their cells)
     void trace_go_source(struct TraceTab& t);
     void trace_range_profile(struct TraceTab& t);
     bool trace_key(const SDL_KeyboardEvent& k);
@@ -2602,6 +2635,7 @@ private:
     // Waves (appwave.cpp): a dump in a tab of its own (wavetabs.hpp: what
     // it shows and is asked); Waves lends it the app's services.
     struct Waves;
+    void wave_names_again();
     std::vector<WaveView*> wave_views(bool front) const;  // in their tabs' order (front: those in front of their splits)
     void wave_compare_pick();  // "Waves: compare with another wave tab…"
     // A dump in a tab of its own: after the one in front, or (`in`) in place
@@ -2673,6 +2707,7 @@ private:
     void scpi_ask(ScpiUi& u);
     void scpi_log(ScpiUi& u);
     void scpi_stop_log(ScpiUi& u);
+    void scpi_log_values(ScpiUi& u, const std::vector<std::pair<double, double>>& values);
     void scpi_send_lines();
     bool scpi_key(const SDL_KeyboardEvent& k);
     void secboot_check_show();  // ESP32 secure boot and flash encryption checked (appsecboot.cpp)
@@ -2697,6 +2732,10 @@ private:
     std::string regex_last_;
     void matlab_toolbox_package();  // the project packaged as an .mltbx by MATLAB (appmltbx.cpp)
     void matlab_depends();          // the files and toolboxes the function in front needs (appmltbx.cpp)
+    void hls_clangd();              // a .clangd for an HLS project, with Vitis's include folder (apphls.cpp)
+    void matlab_codegen();          // MATLAB Coder's C for the function in front (appmltbx.cpp)
+    void matlab_codegen_handoff(const std::string& folder, const std::string& fn);  // that C copied into a firmware project
+    void matlab_toolbox_install();  // a MATLAB product added with mpm (install.hpp's "matlab:" keys)
     void slx_pick(std::function<void(const std::string&)> then);  // the .slx in front, else the project's (appslx.cpp)
     void slx_show();  // a Simulink model's systems, read without Simulink (appslx.cpp)
     void slx_run();   // sim() in MATLAB, its logged signals plotted (appslx.cpp)
@@ -3149,6 +3188,7 @@ private:
     std::string bench_variants_;
     // Firmware under QEMU recorded, and replayed stepping back (appqemu.cpp).
     void qemu_record();
+    void qemu_debug_pick();  // "Debug the firmware under QEMU…": an ELF and a machine chosen, a run configuration written for it, F5
     void qemu_replay_pick();  // (a task's run's benchmark results being kept: its scripts' variants)
     u64 nb_spent_ns_ = 0;  // (for the tests: the main thread's time taking in what kernels said)
     // The terminals' split along the bottom, the one the build's output
@@ -3321,6 +3361,7 @@ private:
     void debug_create();
     bool debug_running() const;
     bool debug_stopped() const;
+    u64 debug_stops() const;  // (one stop told from the next)
     std::string debug_gpu_focus() const;
     void debug_toggle_break(i64 line = -1);  // (-1: the cursor's)
     void debug_edit_break();
@@ -3379,10 +3420,13 @@ private:
     void debug_probe_here();   // "Probe this": the name at the cursor (or the selection), drawn in the source while the board runs
     void debug_probes_clear();
     std::string debug_probe_dump();
+    std::vector<Debugger::ProbeNote> debug_probe_notes(u32 vi) const;
     void debug_live_plot();     // "Plot the live watch" (its scope: debugger.cpp)
     void debug_live_trigger();  // "Set the live watch's trigger..."
     std::string debug_live_scope_dump();
     bool debug_periph_hover(const std::string& periph, const std::string& reg, std::function<void(std::vector<std::string>)> then);
+    bool debug_hover_value(const std::string& expr, std::function<void(std::string, std::string)> then);
+    bool debug_inspect_value(const std::string& expr, std::function<void(bool, std::string, std::string)> then);
     void debug_fault_goto(u64 addr);
     std::string debug_fault_dump(bool report);  // (the tests: the Debug tab's line, or the report's lines)
     bool debug_fault_line(const std::string& name);  // (the tests: the report's cursor on a register's line)
@@ -3449,6 +3493,7 @@ private:
     void debug_thread(u32 i);
     void debug_name_waves();
     void debug_watch_eval();
+    void debug_watch_add(const std::string& expr);  // (the Inspector's "Watch it")
     void debug_expand(u32 i);
     void debug_sync();
     void debug_evaluate(const std::string& start = {});
@@ -3547,6 +3592,14 @@ private:
     void test_saved(const std::string& path);  // (a file saved: the tests run again, when that is on)
     void test_on_save_toggle();
     std::vector<size_t> test_at_cursor();
+    // (The Inspector's: the tests about a word (named after it, defined at
+    // the cursor, or failing in the file), each its index, name and last
+    // result (TestCase::Result), at most `most`; the most suspect line a
+    // located fault scored in lines first..last of a file, and its score
+    // (0: none); a number that changes whenever the tests or their results do.)
+    std::vector<std::tuple<size_t, std::string, u8>> tests_about(const std::string& word, const std::string& path, size_t most);
+    double test_suspect_in(const std::string& path, u32 first, u32 last, u32* line);
+    u64 test_gen() const;
     const std::vector<std::pair<u32, int>>& test_defs(const Doc& d);
     u32 test_gutter(const Doc& d, u64 line);
     bool test_gutter_click(const SDL_MouseButtonEvent& b);
@@ -3617,6 +3670,7 @@ private:
     void build_note(const std::string& row, const std::string& words);
     const BuildTask* board_config();  // the Run button's run configuration if it has a board, else the first that has one
     const BuildTask* board_config_on(const SerialPortId& port);  // the one whose board's serial port that is (its serial.port, or its probe's serial number), if one is
+    void build_default();  // the folder's build, never a run configuration (the Run button may run one)
     void build_run(int index, const std::string& chosen = {});  // (chosen: the command of a task that asks which, the one chosen)
     void build_option(int row);  // a task of the Build tab's (-1: the Run button's)
     void build_environment_apply();              // the environment chosen, laid over each run configuration's variables
@@ -3831,8 +3885,12 @@ private:
     std::string git_searched() const;  // what History is searched for
     std::string git_upstream() const;  // the branch the one checked out follows, if any
     void git_history(bool lines);
+    void git_history_of(const Doc& d, u64 first, u64 last);  // (lines first..last, from 0: git log -L's)
     void git_permalink();  // a web link to the lines chosen, on the clipboard
     void git_compare_pick();
+    void test_after_build(u64 doc, int status);  // (apptest.cpp)
+    std::string build_run_command(u64 doc) const;  // (appbuild.cpp: the command a run's tab ran)
+    void git_branch_pick(const std::string& prompt, std::string_view action);  // the repository's branches listed (a name typed too), then the git command on the one chosen
     void git_compare(const std::string& rev, const std::string& rel);
     // The whole project's diff (appgit.cpp): against a commit (the files as
     // they are), or a branch's since it left another (`base`...HEAD).
@@ -4078,8 +4136,11 @@ public:  // (the leader's menu and the card painters ask these from outside the 
     void lab_sync();
     int lab_wait_ms() const;
     void lab_tick();
+    void value_palette(float out[32][4]) const;  // the theme's palette, with values' inks (look.hpp)
+    void lab_inspected();  // (an answer to the Inspector's questions: Lsp::kInspect)
     bool lab_watch_usb() const;
     bool lab_has(int kind) const;
+    bool lab_hdl() const;  // the folder has HDL sources (an FPGA's or a testbench's), as the targets were looked for
     // The right strip's tool windows other than the Inspector (appright.cpp).
     enum : int { kRightOutline = 1, kRightHistory = 2, kRightMessages = 3, kRightScript = 4 };
     struct RightUi;
@@ -4134,6 +4195,27 @@ public:  // (the leader's menu and the card painters ask these from outside the 
     int right_px();  // the right strip and the Inspector beside it
     void lab_inspector_layout(int w, int h, FrameDesc& fd);
     bool lab_mouse_down(int px, int py);
+    bool lab_wheel(const SDL_MouseWheelEvent& w);  // the Inspector's text scrolled
+    // The Inspector's sections beyond what the language servers say
+    // (apptargets.cpp): of the symbol, its cost in the profile, its stack,
+    // what the optimiser did, its value while stopped, its tests and
+    // coverage, its bytes in the program, the problems and notes inside it,
+    // the servers' lenses and actions, who changed it; of the file, how it
+    // is compiled and what includes or imports it.
+    struct InspectorFacts;
+    // How a C or C++ file is compiled, as its compile command says (the Inspector's).
+    struct CompileFacts {
+        std::string path, why;  // (why: no command, when ok is false)
+        bool ok = false, header = false, debug = false;
+        std::string source, compiler, standard, opt, target, arch, sanitize;
+        std::vector<std::string> defines;
+        u32 includes = 0;
+    };
+    const CompileFacts* compile_facts(const std::string& path);
+    void inspector_symbol_more(InspectorFacts& f);
+    void inspector_file_more(InspectorFacts& f);
+    void inspector_bin_ask(const std::string& image);
+    void inspector_deps_ask(const std::string& root);
     void events_tick();
 
     // The leader (appleader.cpp): a key (editor.leader, Space unless set)
@@ -4159,6 +4241,7 @@ public:  // (the leader's menu and the card painters ask these from outside the 
     bool leader_mouse_motion(const SDL_MouseMotionEvent& m);
     bool leader_click(const std::string& key);  // (the tests) a click on the card's row for that key, as the mouse would
     bool command_exists(std::string_view title) const;
+    bool command_builtin(std::string_view title) const;  // (one of blit's own, not a plugin's)
 
 private:
     std::string command_keys(std::string_view title, size_t which = 0);  // its first chord (or its `which`th, else its last), as macOS writes it ("" if none)
@@ -4371,6 +4454,7 @@ private:
     void script_expire();
     int script_wait_ms() const;
     void script_jobs();
+    void script_system_done(const std::string& owner, const std::string& program, bool show, int code, std::string_view out, std::string_view err);
     void script_close_floats();
     void script_replace(Doc& d, u64 start, u64 end, std::string_view text);
     void script_group(Doc& d);

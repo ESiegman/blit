@@ -58,6 +58,20 @@ struct TraceView {
     std::vector<TraceLine> lines;
     // As last drawn: the tracks' area, in cells.
     u32 label = 0, lane_col = 0, lanes = 1, lane_row = 0, lane_rows = 0, mini_row = 0;
+    // And the tracks as shapes, for a frontend that draws in pixels (the
+    // grid has them in cells, for one that does not, and for the tests): a
+    // span from c0 to c1 (columns of the lanes, fractions of one), its tone
+    // (as the grid's; 7 the cursor's span) and name; a column busy with
+    // spans too small to tell apart, or a counter's level (level 0 to 1);
+    // an instant.
+    struct Shape {
+        enum Kind : u8 { kSpan, kBusy, kLevel, kInstant, kWindow } kind = kSpan;  // (kWindow: the minimap's part on show)
+        u32 row = 0;
+        float c0 = 0, c1 = 0, level = 0;
+        u8 tone = 0;
+        std::string name;
+    };
+    std::vector<Shape> shapes;
 
     void init();          // lines built, the whole trace in the window
     void build_lines();   // (after a fold or a hide)

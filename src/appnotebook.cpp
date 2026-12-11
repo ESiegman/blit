@@ -1303,8 +1303,18 @@ void App::nb_tick() {
 
 // "Run all the cells": each code cell of the notebook in turn.
 void App::nb_run_all() {
+    // (A MATLAB script's sections, %% or none: run in MATLAB as a
+    // notebook's cells are. "Run all the MATLAB sections" said "Not a
+    // notebook" of every plain .m.)
+    if (Doc& front = *pane_->doc; !front.nb && !front.term && !front.read_only && doc_language(front) == "matlab") {
+        if (!nb_matlab_here(front)) {  // (no %% sections: the whole script, as MATLAB's Run does)
+            if (!build_run_named("Run the file")) notify("The script has no %% sections, and the Build tab has no MATLAB \"Run the file\"", 1);
+            return;
+        }
+        nb_matlab_begin(front);
+    }
     Doc* d = nb_of(*pane_->doc);
-    if (!d) return notify("Not a notebook");
+    if (!d) return notify(doc_language(*pane_->doc) == "matlab" ? "MATLAB could not take the file's sections (is MATLAB installed? File > Install a missing program\xE2\x80\xA6)" : "Not a notebook", 1);
     std::vector<size_t> all;
     const std::vector<NotebookCell> now = notebook_cells(d->ed.buf.text(0, d->ed.buf.size()));
     for (size_t i = 0; i < now.size(); ++i) all.push_back(i);

@@ -12,8 +12,11 @@ namespace blit {
 namespace {
 
 constexpr int kTicksMost = 8;
-constexpr float kLineWidth = 1.5f;     // (a series' line, points)
-constexpr float kMarkRadius = 2.6f;    // (a marker's)
+constexpr float kLineWidth = 2.0f;     // (a series' line, points)
+constexpr float kMarkRadius = 3.6f;    // (a marker's: big enough to see and to point at)
+constexpr float kRing = 1.6f;          // (the ring of the background round a marker, where it crosses a line or another)
+constexpr float kBarMost = 24.0f;      // (a bar is no thicker than this: the rest of its band is air)
+constexpr float kBarEnd = 3.0f;        // (a bar's rounded data end; its baseline end square)
 constexpr size_t kMarksMost = 200'000;  // (marks kept for the pointer, at most)
 
 bool usable(double v, bool log) { return std::isfinite(v) && (!log || v > 0); }
@@ -228,7 +231,9 @@ bool chart_layout(const Chart& c, const DiagramStyle& style, float w, float h, D
     f.px = left, f.py = top, f.pw = w - left - right, f.ph = h - top - bottom;
     if (f.pw < s * 4 || f.ph < s * 3) return *err = "too small to plot in", false;
 
-    const DiagramColour grid = pal.tone(kMdMuted, 0.18f), axis = pal.tone(kMdMuted, 0.6f), muted = pal.of(kMdMuted), text = pal.of(kMdText);
+    // (Recessive: hairlines a step off the background, across only; the
+    // baseline a little stronger; the data the one thing that is loud.)
+    const DiagramColour grid = pal.tone(kMdMuted, 0.13f), axis = pal.tone(kMdMuted, 0.42f), muted = pal.of(kMdMuted), text = pal.of(kMdText);
     // The grid, and the ticks' words.
     {
         RasterPath g;
@@ -243,7 +248,6 @@ bool chart_layout(const Chart& c, const DiagramStyle& style, float w, float h, D
         for (size_t i = 0; i < xt.size(); ++i) {
             const float x = f.to_x(xt[i]);
             if (x < f.px - 0.5f || x > f.px + f.pw + 0.5f) continue;
-            if (!cats) g.move_to(x, f.py), g.line_to(x, f.py + f.ph);
             const float tw = font.width(xl[i], small);
             if (x - tw / 2 < last_end + s * 0.8f) continue;
             out->text(xl[i], x, f.py + f.ph + line * 0.95f, small, muted, font, 1);
@@ -252,7 +256,6 @@ bool chart_layout(const Chart& c, const DiagramStyle& style, float w, float h, D
         out->shape(std::move(g), {}, grid, 1);
         RasterPath box;
         box.move_to(f.px, f.py + f.ph), box.line_to(f.px + f.pw, f.py + f.ph);
-        box.move_to(f.px, f.py), box.line_to(f.px, f.py + f.ph);
         out->shape(std::move(box), {}, axis, 1);
     }
 
@@ -359,14 +362,20 @@ bool chart_layout(const Chart& c, const DiagramStyle& style, float w, float h, D
         };
         if (se.kind == ChartSeries::kBars) {
             const double band = (cats ? 1.0 : (f.x1 - f.x0) / std::max<size_t>(n, 1)) * 0.8;
-            const float bw = std::max(1.0f, static_cast<float>(band / std::max<size_t>(nbars, 1) * f.pw / (f.x1 - f.x0)));
-            const float off = (static_cast<float>(bar_k) - static_cast<float>(nbars) / 2) * bw;
+            const float slot = std::max(1.0f, static_cast<float>(band / std::max<size_t>(nbars, 1) * f.pw / (f.x1 - f.x0)));
+            const float off = (static_cast<float>(bar_k) - static_cast<float>(nbars) / 2) * slot;
+            const float bw = std::min(slot - std::min(2.0f, slot * 0.25f), kBarMost);  // (a gap of the background between bars side by side)
             RasterPath p;
             for (const P& q : pts) {
-                const float x = q.x + off;
+                const float x = q.x + off + (slot - bw) / 2;
                 const float y0 = std::min(q.y, base_y), y1 = std::max(q.y, base_y);
                 if (x + bw < f.px || x > f.px + f.pw) continue;
-                p.rect(std::max(x, f.px), std::max(y0, f.py), std::min(bw * 0.92f, f.px + f.pw - std::max(x, f.px)), std::min(y1, f.py + f.ph) - std::max(y0, f.py));
+                const float bx = std::max(x, f.px), by = std::max(y0, f.py), w2 = std::min(bw, f.px + f.pw - bx), h2 = std::min(y1, f.py + f.ph) - by;
+                if (w2 <= 0 || h2 <= 0) continue;
+                // Rounded at its data end, square where it stands on the baseline.
+                const float r = std::min({kBarEnd, w2 / 2, h2});
+                p.rect(bx, by, w2, h2, r);
+                if (h2 > r) p.rect(bx, q.y < base_y ? by + h2 / 2 : by, w2, h2 / 2);
                 mark(x + bw / 2, q.y, q.i);
             }
             out->shape(std::move(p), col);
@@ -374,12 +383,15 @@ bool chart_layout(const Chart& c, const DiagramStyle& style, float w, float h, D
             continue;
         }
         if (se.kind == ChartSeries::kMarkers) {
-            RasterPath p;
+            RasterPath p, ring;
+            const bool few = pts.size() <= 4000;  // (rings only where the dots are few enough to be told apart)
             for (const P& q : pts) {
                 if (!f.inside(q.x, q.y)) continue;
+                if (few) ring.ellipse(q.x, q.y, kMarkRadius + kRing, kMarkRadius + kRing);
                 p.ellipse(q.x, q.y, kMarkRadius, kMarkRadius);
                 mark(q.x, q.y, q.i);
             }
+            if (few) out->shape(std::move(ring), DiagramColour{pal.bg[0], pal.bg[1], pal.bg[2], 1});
             out->shape(std::move(p), col);
             continue;
         }
@@ -397,7 +409,7 @@ bool chart_layout(const Chart& c, const DiagramStyle& style, float w, float h, D
             a.line_to(line_pts.back().x, base_y);
             a.close();
             DiagramColour fill = col;
-            fill.a = 0.25f;
+            fill.a = 0.14f;  // (a wash under the line, not a block)
             out->shape(std::move(a), fill);
         }
         RasterPath p;
@@ -412,8 +424,15 @@ bool chart_layout(const Chart& c, const DiagramStyle& style, float w, float h, D
             p.line_to(seg[2], seg[3]);
             open = seg[2] == line_pts[k].x && seg[3] == line_pts[k].y;
         }
-        if (line_pts.size() == 1 && f.inside(line_pts[0].x, line_pts[0].y)) p.ellipse(line_pts[0].x, line_pts[0].y, kMarkRadius, kMarkRadius);
         out->shape(std::move(p), {}, col, kLineWidth, {}, RasterStroke::kRound);
+        // Its last point a dot, ringed in the background: where the line ends up.
+        if (const RasterPoint& e = line_pts.back(); f.inside(e.x, e.y)) {
+            RasterPath ring, dot;
+            ring.ellipse(e.x, e.y, kMarkRadius + kRing, kMarkRadius + kRing);
+            dot.ellipse(e.x, e.y, kMarkRadius, kMarkRadius);
+            out->shape(std::move(ring), DiagramColour{pal.bg[0], pal.bg[1], pal.bg[2], 1});
+            out->shape(std::move(dot), col);
+        }
     }
 
     // The words: the title, the y axis' over it, the legend at the right, the x axis' under it.
@@ -431,8 +450,11 @@ bool chart_layout(const Chart& c, const DiagramStyle& style, float w, float h, D
             if (x - tw - s * 1.6f < pad + font.width(c.y.title, small) + s) break;
             out->text(name, x, y, small, text, font, 2);
             x -= tw + s * 0.4f;
-            RasterPath sw;
-            sw.rect(x - s * 0.8f, y - small * 0.6f, s * 0.8f, small * 0.6f, s * 0.12f);
+            RasterPath sw;  // (its key: a short line for a line, a swatch for bars and areas, a dot for markers)
+            const ChartSeries::Kind k = c.series[i].kind;
+            if (k == ChartSeries::kLine || k == ChartSeries::kStep) sw.rect(x - s * 0.9f, y - small * 0.38f, s * 0.9f, std::max(kLineWidth, small * 0.16f), small * 0.08f);
+            else if (k == ChartSeries::kMarkers) sw.ellipse(x - s * 0.45f, y - small * 0.3f, kMarkRadius, kMarkRadius);
+            else sw.rect(x - s * 0.8f, y - small * 0.7f, s * 0.8f, small * 0.7f, small * 0.15f);
             out->shape(std::move(sw), colour[i]);
             x -= s * 0.8f + s * 1.2f;
         }

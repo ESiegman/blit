@@ -11,6 +11,7 @@
 #include "coz.hpp"
 #include "fsio.hpp"
 #include "lsp.hpp"
+#include "missing.hpp"
 
 namespace blit {
 
@@ -28,7 +29,7 @@ CozLast& coz_last() {
 }  // namespace
 
 void App::coz_profile() {
-    if (Lsp::find_program("coz").empty()) return notify("Causal profiling needs Coz (github.com/plasma-umass/coz), which is not on the PATH", 1);
+    if (Lsp::find_program("coz").empty()) return notify("Causal profiling needs Coz (github.com/plasma-umass/coz): " + not_installed("coz", ""), 1);
     // (The program the Debug tab runs, with its arguments; else the one the folder's build made.)
     std::string program, args, cwd;
     debug_target(&program, &args, &cwd);
