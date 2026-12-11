@@ -1,5 +1,7 @@
 #include "look.hpp"
 
+#include <cctype>
+#include <cstring>
 #include <vector>
 
 #include "utf8.hpp"
@@ -149,6 +151,49 @@ std::vector<Hint> fit_hints(std::span<const Hint> hints, u32 cols, Font& font) {
         else out.pop_back();
     }
     return out;
+}
+
+u32 value_ink(std::string_view v) {
+    while (!v.empty() && v.front() == ' ') v.remove_prefix(1);
+    if (v.empty()) return kInkValueQuiet;
+    // (A pointer with what it points at after it, lldb's: 0x... "text".)
+    std::string_view head = v.substr(0, v.find(' '));
+    const char c = v.front();
+    if (c == '"' || c == '\'' || v.starts_with("L\"") || v.starts_with("u8\"") || v.starts_with("u\"") || v.starts_with("U\"") || v.starts_with("b'") || v.starts_with("f'"))
+        return kInkValueString;
+    static constexpr std::string_view kConsts[] = {"true", "false", "nullptr", "NULL", "None", "True", "False", "nil", "null", "NaN", "nan", "inf", "-inf", "Inf"};
+    for (std::string_view k : kConsts)
+        if (head == k) return kInkValueConst;
+    if (c == '{' || c == '[' || c == '(' || c == '<' || v.starts_with("size=") || v.starts_with("std::")) return kInkValueQuiet;
+    // A number: decimal, with a sign, a point, an exponent; or hexadecimal,
+    // binary or octal; a char's value and its letter ("65 'A'") too.
+    std::string_view n = head;
+    if (!n.empty() && (n.front() == '-' || n.front() == '+')) n.remove_prefix(1);
+    if (n.starts_with("0x") || n.starts_with("0X")) {
+        const std::string_view digits = n.substr(2);
+        if (!digits.empty() && digits.find_first_not_of("0123456789abcdefABCDEF'") == std::string_view::npos)
+            return digits.size() >= 8 && head == n ? kInkValueAddress : kInkValueNumber;  // (eight digits or more, unsigned: an address)
+        return kInkValuePlain;
+    }
+    if (!n.empty() && (std::isdigit(static_cast<unsigned char>(n.front())) || (n.front() == '.' && n.size() > 1))) {
+        bool digit = false;
+        for (const char d : n) {
+            if (std::isdigit(static_cast<unsigned char>(d))) digit = true;
+            else if (!std::strchr(".eE+-'_fFlLuUjb", d)) return kInkValuePlain;
+        }
+        if (digit) return kInkValueNumber;
+    }
+    return kInkValuePlain;
+}
+
+std::pair<std::string, std::string> value_and_type(std::string_view text) {
+    // ("42  (int)": the type in brackets after two spaces, at the end.)
+    if (text.ends_with(")"))
+        if (const size_t at = text.rfind("  ("); at != std::string_view::npos && at > 0) {
+            const std::string_view type = text.substr(at + 3, text.size() - at - 4);
+            if (!type.empty() && type.find("  (") == std::string_view::npos) return {std::string(text.substr(0, at)), std::string(type)};
+        }
+    return {std::string(text), {}};
 }
 
 std::string fit_text(std::string_view s, u32 cols, bool path) {

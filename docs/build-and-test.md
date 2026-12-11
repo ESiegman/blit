@@ -1015,7 +1015,7 @@ search when it does.
 
 | Kind | What it is | Its choices |
 |---|---|---|
-| C++ | CMake | program or library (static, shared, header-only), standard, libraries from vcpkg, tests (CTest, Catch2, GoogleTest, doctest), warnings, sanitizers, release tuning, link-time optimization, generator, presets, install rules, clangd, clang-tidy, clang-format |
+| C++ | CMake | program or library (static, shared, header-only), standard, libraries from vcpkg, tests (CTest, Catch2, GoogleTest, doctest: from vcpkg, or fetched by CMake where vcpkg is not installed), warnings, sanitizers, release tuning, link-time optimization, OpenMP, a Python module of the library (pybind11 or nanobind, fetched by CMake), generator, presets, install rules, clangd, clang-tidy, clang-format |
 | HIP | CMake with `LANGUAGES HIP` | program or library, GPU targets (those of the machine's GPUs, from `rocm_agent_enumerator`), standard, ROCm libraries (those installed), host libraries from vcpkg, GPU tests (skipped where there is no GPU), sanitizers, a rocprofv3 script |
 | C | CMake, Meson or make | program or library, standard, libraries from vcpkg (CMake) or pkg-config, tests, warnings, sanitizers, hardening |
 | Python | uv or pip | application, library or script (PEP 723), Python version, layout, build backend, dependencies and dev dependencies from PyPI, a command, pytest or unittest, Ruff, a type checker |
@@ -1024,6 +1024,7 @@ search when it does.
 | STM32 | STM32H743 firmware, CMake with Arm's GCC | the LED's pin, flashed through the DFU boot ROM (dfu-util) or an ST-LINK (probe-rs), clangd |
 | ESP-IDF | Espressif's IDF | the chip (ESP32-S3, ESP32, ESP32-C3, ESP32-C6), clangd |
 | MATLAB | a package, `buildtool` | tests (`functiontests`), code checks, a run configuration |
+| FreeRTOS | FreeRTOS on QEMU's mps2-an385 (a Cortex-M3), CMake with Arm's GCC, the kernel fetched by CMake | two tasks and a queue, debugged under QEMU with the Kernel view and the fault report (no board needed), clangd |
 
 Headers go in `include/NAME/`, sources in `src/`; a program is a library
 of what it does and a small `main`, so its tests have something to link.
@@ -1145,9 +1146,15 @@ blit.project.add("Notes", {
     blit.fs.write(dir .. "/notes.md", "# " .. values.title .. "\n")
     return "notes.md", "echo made"      -- the file to open, a command to run there
   end,
+  build = "make", test = "make check",  -- its Build and Test tasks
 })
 blit.project.remove("Python")
 ```
+
+`build` and `test`, the commands the project builds and tests with, are
+written to its `.blit/tasks.json` as the tasks **Build** and **Test**
+(unless create wrote that file itself), so the Build tab has them from the
+start.
 
 A field's `kind` is `text` (the default), `switch`, `choice`, or
 `libraries` with a `source` (`vcpkg`, `rocm`, `pkg-config`, `pypi`).

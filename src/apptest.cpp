@@ -315,6 +315,19 @@ void App::test_create() {
 // The tests are not the folder's worked in: never looked for, or looked
 // for in another (the working folder chosen since: a file opened first,
 // then its project).
+// A build that worked: the tests looked for again (a Catch2 or GoogleTest
+// program's own cases are asked of it, which it can answer only once it is
+// built), where they had been looked for and no tests are running.
+void App::test_after_build(u64 doc, int status) {
+    if (status != 0 || !testui_) return;
+    const TestUi& u = *testui_;
+    if (!u.looked || u.looking || u.running) return;
+    const std::string cmd = build_run_command(doc);
+    if (cmd.find("ctest") != std::string::npos || cmd.find("pytest") != std::string::npos) return;
+    if (cmd.find("cmake --build") == std::string::npos && cmd.find("ninja") == std::string::npos && !cmd.starts_with("make") && cmd.find("&& make") == std::string::npos) return;
+    test_find();
+}
+
 bool App::tests_stale() {
     const TestUi& u = *testui_;
     return !u.looking && (!u.looked || u.root != build_root());
@@ -360,14 +373,27 @@ void App::test_find() {
         std::vector<std::string> dirs;
         if (configured(root)) dirs.push_back(root);
         bool python = false;
+        // (pytest's tests: its own files, pytest's section in pyproject.toml,
+        // setup.cfg or tox.ini, test_*.py or *_test.py at the top or in a
+        // tests folder and the folders in it, tests/python/ in a CMake
+        // project that has Python bindings beside its C++.)
+        const auto py_test = [](const std::string& n) { return n.ends_with(".py") && (n.starts_with("test_") || n.ends_with("_test.py") || n == "conftest.py"); };
         for (const FsEntry& e : fs_list(root)) {
             if (!e.dir) {
-                python = python || e.name == "pytest.ini" || e.name == "conftest.py" || (e.name.starts_with("test_") && e.name.ends_with(".py"));
+                python = python || e.name == "pytest.ini" || py_test(e.name);
+                if (!python && (e.name == "pyproject.toml" || e.name == "setup.cfg" || e.name == "tox.ini")) {
+                    std::string text;
+                    python = fs_read(root + "/" + e.name, &text, 1u << 20) && (text.find("[tool.pytest") != std::string::npos || text.find("[tool:pytest]") != std::string::npos || text.find("[pytest]") != std::string::npos);
+                }
                 continue;
             }
             const std::string d = root + "/" + e.name;
-            if (e.name == "tests" || e.name == "test")
-                for (const FsEntry& t : fs_list(d)) python = python || (t.name.starts_with("test_") && t.name.ends_with(".py"));
+            if (e.name == "tests" || e.name == "test" || e.name == "python")
+                for (const FsEntry& t : fs_list(d)) {
+                    python = python || py_test(t.name);
+                    if (!python && t.dir && (t.name == "python" || t.name == "py" || t.name == "tests" || t.name == "unit"))
+                        for (const FsEntry& u2 : fs_list(d + "/" + t.name)) python = python || py_test(u2.name);
+                }
             if (configured(d)) dirs.push_back(d);
             else if (e.name.starts_with("build") || e.name.starts_with("cmake-build") || e.name == "out")  // (one level in: a preset's build/debug)
                 for (const FsEntry& s : fs_list(d))
@@ -937,6 +963,16 @@ void App::test_run(const std::vector<size_t>& which, bool coverage) {
         dirty_ = true;
     };
     if (std::ranges::all_of(pick, [&](size_t i) { return u.tests[i].runner == TestCase::kHdl || u.tests[i].runner == TestCase::kFormal; })) return go();
+    // (Nor pytest's in an HDL design's folder: cocotb's runner under pytest
+    // builds its simulation itself, and the folder's make is the FPGA's
+    // bitstream, which a test then waited minutes for and failed before.)
+    auto cocotb = [&](size_t i) {  // (a pytest file that runs cocotb: here or on another machine)
+        const TestCase& c = u.tests[i];
+        if (c.runner != TestCase::kPytest || c.group.empty()) return false;
+        std::string text;
+        return fs_read(c.group.starts_with("/") || is_remote(c.group) ? c.group : u.root + "/" + c.group, &text, 1u << 20) && text.find("cocotb") != std::string::npos;
+    };
+    if (std::ranges::all_of(pick, [&](size_t i) { return u.tests[i].runner == TestCase::kHdl || (u.tests[i].runner == TestCase::kPytest && (lab_hdl() || cocotb(i))); })) return go();
     build_first("the tests", std::move(go));
 }
 
@@ -1604,6 +1640,50 @@ std::vector<size_t> App::test_at_cursor() {
         if (i >= 0) out.push_back(static_cast<size_t>(i));
     }
     return out;
+}
+
+std::vector<std::tuple<size_t, std::string, u8>> App::tests_about(const std::string& word, const std::string& path, size_t most) {
+    std::vector<std::tuple<size_t, std::string, u8>> out;
+    if (!testui_) return out;
+    const TestUi& u = *testui_;
+    auto add = [&](size_t i) {
+        if (out.size() >= most || i >= u.tests.size()) return;
+        for (const auto& t : out)
+            if (std::get<0>(t) == i) return;
+        out.emplace_back(i, u.tests[i].name.empty() ? u.tests[i].id : u.tests[i].name, static_cast<u8>(u.tests[i].result));
+    };
+    // (Defined at the cursor; then named after the word; then failing in this file.)
+    if (pane_->doc && !pane_->doc->ed.path.empty() && full_path(pane_->doc->ed.path) == path)
+        for (const size_t i : test_at_cursor()) add(i);
+    std::string w = word;
+    for (char& ch : w) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    if (w.size() >= 3)
+        for (size_t i = 0; i < u.tests.size(); ++i) {
+            std::string n = u.tests[i].name.empty() ? u.tests[i].id : u.tests[i].name;
+            for (char& ch : n) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+            if (n.find(w) != std::string::npos) add(i);
+        }
+    for (size_t i = 0; i < u.tests.size(); ++i)
+        if (!u.tests[i].fail_path.empty() && u.tests[i].fail_path.starts_with(path)) add(i);
+    return out;
+}
+
+double App::test_suspect_in(const std::string& path, u32 first, u32 last, u32* line) {
+    if (!testui_) return 0;
+    for (const Suspect& s : testui_->located)  // (most suspect first)
+        if (s.path == path && s.line >= first && s.line <= last) {
+            *line = s.line;
+            return s.score;
+        }
+    return 0;
+}
+
+u64 App::test_gen() const {
+    if (!testui_) return 0;
+    const TestUi& u = *testui_;
+    u64 g = u.runs * 1000003ull + u.tests.size() * 7919ull + u.located.size() * 31ull + u.coverage.size();
+    for (const TestCase& t : u.tests) g = g * 3 + t.result;
+    return g;
 }
 
 void App::test_run_here() {

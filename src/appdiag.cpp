@@ -1084,7 +1084,18 @@ void App::layout_debug_follow() {
             place_panes(px_w_, px_h_);
         }
     } else if (!layout_before_debug_.empty()) {
+        // (The layout before back, but the file and line the session
+        // stopped at kept in front: ending the session is no jump away
+        // from where it was looked at.)
+        std::string path;
+        u64 at = 0;
+        if (pane_ && pane_ != dock_pane() && pane_->doc && !pane_->doc->ed.path.empty() && !debug_console_doc(*pane_->doc))
+            path = pane_->doc->ed.path, at = pane_->doc->ed.cursor();
         layout_apply_text(std::exchange(layout_before_debug_, std::string()));
+        if (!path.empty() && open_path(path.c_str()) && pane_->doc && !pane_->doc->loading) {
+            pane_->doc->ed.move_to(std::min<u64>(at, pane_->doc->ed.buf.size()), false);
+            scroll_to_cursor(true);
+        }
     }
     dirty_ = true;
 }

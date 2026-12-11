@@ -741,6 +741,8 @@ std::vector<RecordLayout> read_record_layouts(std::string_view dump) {
         if (r.rows.size() == 1 && r.rows[0].type.ends_with("*")) pointer = r.size;
     if (pointer == 4) long_size = 4;
     std::function<u64(const std::string&)> size_of = [&](const std::string& type) -> u64 {
+        for (const char* wrap : {"typeof(", "__typeof__(", "const typeof(", "const __typeof__("})  // (a probe's type as written: typeof(const double))
+            if (type.starts_with(wrap) && type.ends_with(")")) return size_of(std::string(trim(std::string_view(type).substr(std::strlen(wrap), type.size() - std::strlen(wrap) - 1))));
         if (type.ends_with(']')) {
             const size_t open = type.rfind('[');
             const u64 n = number(std::string_view(type).substr(open + 1));

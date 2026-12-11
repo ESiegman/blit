@@ -19,6 +19,7 @@
 #include "fsio.hpp"
 #include "gitpanel.hpp"
 #include "json.hpp"
+#include "missing.hpp"
 #include "regex.hpp"
 #include "remote.hpp"
 
@@ -417,7 +418,7 @@ void App::structural_run(const std::string& dir, const std::string& pat, const s
             int code = 0;
             if (!prog.empty() && (!run_in(dir, {prog, "--version"}, stop, &out, &err, &code, &why) || code != 0 || out.find("ast-grep") == std::string::npos)) prog.clear();
         }
-        if (prog.empty()) return [](App& a) { a.notify("Structural search needs ast-grep, and it is not installed (no ast-grep or sg on the PATH): https://ast-grep.github.io", 1); };
+        if (prog.empty()) return [host](App& a) { a.notify("Structural search needs ast-grep, and it is not installed (no ast-grep or sg on the PATH): " + not_installed("ast-grep", host), 1); };
         std::vector<std::string> argv = {prog, "run", "--pattern", pat};
         if (!rewrite.empty()) argv.insert(argv.end(), {"--rewrite", rewrite});
         if (apply) argv.push_back("--update-all");

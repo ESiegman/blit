@@ -852,7 +852,10 @@ made); on a Mac, every folder under it.
   text and Markdown only on Ctrl+Space, since Return there ends a line.
   `blit.opt.editor.word_completion = false` leaves it out.
 - **Hover**: rest the mouse on a name (or press Cmd+I) for its type and
-  documentation, above the line or below it; one taller than the room
+  documentation, above the line or below it. Its kind is quiet and its
+  name bold in the colour the editor gives that kind of name; the
+  declaration, types and parameters are in the code's colours, and the
+  labels of the rest ("Type:", "provided by") quiet. One taller than the room
   on either side is cut short to the room there is, with "…" at its end.
   In Vim, `K` shows it, and a second `K` on the same place opens what it
   says in the Docs tab (as does "Show the hover in the Docs tab").

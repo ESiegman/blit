@@ -144,10 +144,15 @@ void App::rtos_fill(i64 at) {
             return s;
         };
         add(freertos ? "Tasks" : "Threads", 3), line();
+        // (Stopped at a fault: the task that was running is the one that
+        // faulted, and says so, not "running".)
+        const std::string fault = debug_fault_title();
         for (size_t i = 0; i < v.tasks.size(); ++i) {
-            const RtosTask& t = v.tasks[i];
-            add("  " + pad(t.name) + "  ", t.state == "running" ? 3 : 0);
-            add(rtos_task_words(t), t.state == "deleted" || t.state == "dead" || t.state == "terminated" || t.state == "completed" ? 4 : 0);
+            RtosTask t = v.tasks[i];
+            const bool faulted = !fault.empty() && t.state == "running";
+            if (faulted) t.state = "faulted (" + fault + ")";
+            add("  " + pad(t.name) + "  ", t.state == "running" || faulted ? 3 : 0);
+            add(rtos_task_words(t), faulted ? 5 : t.state == "deleted" || t.state == "dead" || t.state == "terminated" || t.state == "completed" ? 4 : 0);
             line(1, i);
         }
         if (v.tasks.empty()) add("  (none: the scheduler has made none yet)", 4), line();
@@ -169,6 +174,7 @@ void App::rtos_fill(i64 at) {
     }
     if (!text.empty() && text.back() == '\n') text.pop_back(), ui.lines.pop_back();
     debug_tab_fill(*d, std::move(text), std::move(off), std::move(style), std::min<i64>(at, static_cast<i64>(ui.lines.size()) - 1), 0);
+    d->style_bits[5] = kInkDiagnostic << kCellInkShift;  // (a task that faulted)
 }
 
 bool App::rtos_key(const SDL_KeyboardEvent& k) {

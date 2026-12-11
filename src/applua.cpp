@@ -560,8 +560,9 @@ bool App::script_project_create(const std::string& kind, const std::string& dir,
     if (!script_ || !script_->L) return *err = "init.lua is not running", false;
     lua_State* const L = script_->L;
     int fn = LUA_NOREF;
+    std::string build, test;
     for (const ScriptUi::ProjectHook& h : script_->project_hooks)
-        if (h.name == kind) fn = h.create;
+        if (h.name == kind) fn = h.create, build = h.build, test = h.test;
     if (fn == LUA_NOREF) return *err = "no kind of project called " + kind, false;
     lua_rawgeti(L, LUA_REGISTRYINDEX, fn);
     lua_pushlstring(L, dir.data(), dir.size());
@@ -575,6 +576,25 @@ bool App::script_project_create(const std::string& kind, const std::string& dir,
     if (lua_type(L, -2) == LUA_TSTRING) *open = std::string(script::str_at(L, -2));
     if (lua_type(L, -1) == LUA_TSTRING) *then = std::string(script::str_at(L, -1));
     lua_pop(L, 2);
+    // The kind's build and test commands: the Build tab's first tasks, as a
+    // built-in kind's are (unless create wrote tasks of its own).
+    const std::string tasks = dir + "/.blit/tasks.json";
+    if ((!build.empty() || !test.empty()) && fs_kind(tasks) == 0) {
+        std::string text = "{ \"tasks\": [";
+        bool first = true;
+        for (const auto& [label, command] : {std::pair<const char*, const std::string*>{"Build", &build}, {"Test", &test}}) {
+            if (command->empty()) continue;
+            text += first ? "\n  { \"label\": " : ",\n  { \"label\": ";
+            json::quote(text, label);
+            text += ", \"command\": ";
+            json::quote(text, *command);
+            text += " }";
+            first = false;
+        }
+        text += "\n] }\n";
+        std::string why;
+        if (!fs_mkdirs(dir + "/.blit", &why) || !fs_write(tasks, text, &why)) return *err = "cannot write .blit/tasks.json: " + why, false;
+    }
     return true;
 }
 
@@ -2322,6 +2342,8 @@ void App::script_jobs() {
         s.job_calls.erase(it);
         s.unref(calls.out);
         s.unref(calls.err);
+        script_system_done(calls.owner, calls.program, calls.show, e.code, e.out, e.err);
+        if (!script_ || !script_->L) return;
         if (calls.exit == LUA_NOREF) continue;
         lua_rawgeti(L, LUA_REGISTRYINDEX, calls.exit);
         luaL_unref(L, LUA_REGISTRYINDEX, calls.exit);
@@ -2334,6 +2356,27 @@ void App::script_jobs() {
         lua_setfield(L, -2, "stderr");
         script_call(1, 0, "blit.system");
     }
+}
+
+// A plugin's program (blit.system) ended, where it can be seen: a failure
+// is kept for :messages whatever the plugin does with it, and with
+// show = true its output is too, and a failure is a toast.
+void App::script_system_done(const std::string& owner, const std::string& program, bool show, int code, std::string_view out, std::string_view err) {
+    auto trimmed = [](std::string_view t) {
+        while (!t.empty() && (t.back() == '\n' || t.back() == '\r')) t.remove_suffix(1);
+        return std::string(t);
+    };
+    const std::string who = (owner.empty() ? std::string("init.lua") : owner) + ": " + program;
+    const std::string o = trimmed(out), e = trimmed(err);
+    if (code == 0) {
+        if (show && (!o.empty() || !e.empty())) keep_message(who + ":\n" + o + (o.empty() || e.empty() ? "" : "\n") + e, kInfo);
+        return;
+    }
+    const std::string text = who + (code < 0 ? " could not run" : " exited with code " + std::to_string(code));
+    const std::string& why = e.empty() ? o : e;
+    const std::string detail = why.empty() ? text : text + ":\n" + why;
+    if (show) notify(text, kWarn, detail);
+    else keep_message(detail, kWarn);
 }
 
 // At the end: VimLeavePre, then everything goes.
