@@ -1028,6 +1028,21 @@ def test_restart_and_log(t):
     t.check("restarted: said, and the file on a server again", ("messagewait:" not in got), True)
 
 
+def test_one_server_for_nested_projects(t):
+    # A folder with its own marker inside a project a server already has
+    # (a docs/requirements.txt, a vendored submodule): the file goes to that
+    # server, not a second one.
+    setup(t)
+    fake = os.path.join(os.path.dirname(t.binary), "blit_fakelsp")
+    t.init(one("fakec", fake))
+    t.write("top/.root", "")
+    t.write("top/a.cpp", "int a;\n")
+    t.write("top/vendor/.root", "")
+    t.write("top/vendor/v.cpp", "int v;\n")
+    out = t.once("lspwait;frame;open:%s;lspwait;lspsettle;lspdump" % t.path("top/vendor/v.cpp"), t.path("top/a.cpp"))
+    t.check("one server, both files on it", out[-1].split(" | ")[0], "fakec top 2")
+
+
 def test_server_messages(t):
     # What a server says to the user: its errors and warnings shown, each
     # once; its notes only in its log; its question shown with its action,

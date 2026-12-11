@@ -3083,7 +3083,28 @@ bool Lsp::open(u64 key, Editor& ed, const std::string& path, const std::string& 
 // folder, and where nothing marks a project, is the folder worked in when
 // the file is in it, else one of its servers' already started above it.
 std::string Lsp::root_for(const LspServer& server, const std::string& dir) const {
-    if (!for_matlab(server)) return find_root(dir, server.roots);
+    if (!for_matlab(server)) {
+        // The nearest folder with a marker, but a git submodule (its .git a
+        // file) inside a project that has a marker of its own above it
+        // (compile_commands.json, .clangd) is the project's: vendored code,
+        // the STM32 HAL or an ESP-IDF component, is not a project of its own.
+        std::string root = find_root(dir, server.roots);
+        if (struct stat st{}; stat((root + "/.git").c_str(), &st) == 0 && S_ISREG(st.st_mode) && root.rfind('/') != std::string::npos && root.rfind('/') > 0) {
+            std::vector<std::string> own;
+            for (const std::string& m : server.roots)
+                if (m != ".git") own.push_back(m);
+            bool found = false;
+            const std::string above = own.empty() ? root : find_root(root.substr(0, root.rfind('/')), own, &found);
+            if (found) root = above;
+        }
+        // And a server of its kind already running for a folder holding it
+        // (a docs/requirements.txt inside a project pyright has): that one,
+        // not a second one with its own index.
+        const std::string* holder = nullptr;
+        for (const std::unique_ptr<Server>& have : servers_)
+            if (have->remote.empty() && have->name == server.name && root.starts_with(have->root + "/") && (!holder || have->root.size() > holder->size())) holder = &have->root;
+        return holder ? *holder : root;
+    }
     std::string at = dir;
     for (size_t slash; (slash = at.rfind('/')) != std::string::npos && slash > 0;) {
         const std::string_view name = std::string_view(at).substr(slash + 1);
