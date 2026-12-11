@@ -792,7 +792,7 @@ void App::a11y_sync() {
         f.editable = !d.read_only && !d.term;
         if (!d.term) {
             const Editor& ed = d.ed;
-            constexpr u64 kMost = 1u << 20;  // (a file's first megabyte: past it, the caret's place is the end)
+            static constexpr u64 kMost = 1u << 20;  // (a file's first megabyte: past it, the caret's place is the end)
             f.rev = ed.revision();
             f.text = [&ed] { return ed.buf.text(0, std::min<u64>(ed.buf.size(), kMost)); };
             f.caret = std::min<u64>(ed.cursor(), kMost);

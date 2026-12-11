@@ -24,6 +24,7 @@
 
 #if defined(__linux__)
 #include <dlfcn.h>
+#include <unistd.h>
 #endif
 
 namespace blit {
@@ -74,7 +75,6 @@ struct DBusObjectPathVTable {
 };
 enum : int { kHandled = 0, kNotYetHandled = 1 };
 enum : int { kMethodCall = 1, kMethodReturn = 2, kError = 3, kSignal = 4 };
-enum : int { kSessionBus = 0 };
 
 struct Dbus {
     void* lib = nullptr;
@@ -83,7 +83,6 @@ struct Dbus {
     BLIT_DBUS(void, error_init, (DBusError*))                                                                                  \
     BLIT_DBUS(void, error_free, (DBusError*))                                                                                  \
     BLIT_DBUS(dbool, threads_init_default, ())                                                                                 \
-    BLIT_DBUS(DBusConnection*, bus_get_private, (int, DBusError*))                                                             \
     BLIT_DBUS(DBusConnection*, connection_open_private, (const char*, DBusError*))                                             \
     BLIT_DBUS(dbool, bus_register, (DBusConnection*, DBusError*))                                                              \
     BLIT_DBUS(const char*, bus_get_unique_name, (DBusConnection*))                                                             \
@@ -214,6 +213,7 @@ public:
     ~AtSpi() override {
         stop_ = true;
         if (thread_.joinable()) thread_.join();
+        for (DBusMessage* m : outbox_) dbus().message_unref(m);
         if (conn_) {
             dbus().connection_close(conn_);
             dbus().connection_unref(conn_);
@@ -293,6 +293,8 @@ private:
     std::thread thread_;
     std::atomic<bool> stop_{false};
     std::mutex mu_;
+    std::mutex out_mu_;
+    std::vector<DBusMessage*> outbox_;  // (events said on the App's thread, for the bridge's to send)
     A11yFocus now_;  // (without its text function: text_ is its text)
     std::string text_;
     u64 caret_ = 0, sel0_ = 0, sel1_ = 0;  // (in characters)
@@ -301,10 +303,20 @@ private:
 
     static std::string path_of(u64 id) { return std::string(kPathBase) + "/f" + std::to_string(id); }
 
+    // (Sent by the bridge's thread, the one that reads and writes the
+    // connection: another thread's flush would wait on it for its turn.)
     void send(std::vector<DBusMessage*>& said) {
+        std::lock_guard lock(out_mu_);
         for (DBusMessage* m : said)
-            if (m) dbus().connection_send(conn_, m, nullptr), dbus().message_unref(m);
-        if (!said.empty()) dbus().connection_flush(conn_);
+            if (m) outbox_.push_back(m);
+    }
+    void send_queued() {
+        std::vector<DBusMessage*> out;
+        {
+            std::lock_guard lock(out_mu_);
+            out.swap(outbox_);
+        }
+        for (DBusMessage* m : out) dbus().connection_send(conn_, m, nullptr), dbus().message_unref(m);
     }
 
     // An event as AT-SPI's are: org.a11y.atspi.Event.Object, its kind's detail and two numbers, what it is about, no properties.
@@ -358,8 +370,9 @@ private:
             dbus().error_free(&err);
             dbus().message_unref(m);
         }
-        while (!stop_ && dbus().connection_read_write_dispatch(conn_, 100)) {
-        }
+        while (!stop_ && dbus().connection_read_write_dispatch(conn_, 40)) send_queued();
+        send_queued();
+        dbus().connection_flush(conn_);
     }
 
     static int on_message(DBusConnection*, DBusMessage* m, void* self) { return static_cast<AtSpi*>(self)->answer(m); }
@@ -671,9 +684,20 @@ std::unique_ptr<A11y> A11y::start(const std::string& app_name, std::string* why)
     std::string address;
     if (const char* a = std::getenv("AT_SPI_BUS_ADDRESS"); a && *a) address = a;
     if (address.empty()) {
+        // (The session bus where it is said to be, or the usual place:
+        // never one started for the asking, as libdbus would on X.)
+        std::string session_at;
+        if (const char* s = std::getenv("DBUS_SESSION_BUS_ADDRESS"); s && *s) session_at = s;
+        else if (const char* run = std::getenv("XDG_RUNTIME_DIR"); run && *run && access((std::string(run) + "/bus").c_str(), F_OK) == 0) session_at = "unix:path=" + std::string(run) + "/bus";
+        if (session_at.empty()) return no("no session bus");
         DBusError err;
         dbus().error_init(&err);
-        DBusConnection* session = dbus().bus_get_private(kSessionBus, &err);
+        DBusConnection* session = dbus().connection_open_private(session_at.c_str(), &err);
+        if (session && !dbus().bus_register(session, &err)) {
+            dbus().connection_close(session);
+            dbus().connection_unref(session);
+            session = nullptr;
+        }
         dbus().error_free(&err);
         if (!session) return no("no session bus");
         dbus().connection_set_exit_on_disconnect(session, 0);

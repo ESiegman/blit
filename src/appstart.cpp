@@ -1272,7 +1272,8 @@ void App::start_studio(FrameDesc& fd) {
         // there, words elsewhere; the recent ones' numbers only with some.)
         const std::string keys = key_symbols("Enter", *font_) + "  Open      \xE2\x86\x90\xE2\x86\x91\xE2\x86\x93\xE2\x86\x92  Move      " +
                                  (recents ? std::string("1\xE2\x80\x93") + std::to_string(std::min<size_t>(9, recents)) + "  Recent      " : std::string()) +
-                                 key_symbols("Ctrl+Tab", *font_) + "  New project      Esc  Empty file";
+                                 key_symbols("Ctrl+Tab", *font_) + "  New project      Esc  Empty file" +
+                                 (command_keys_now("Open the manual").empty() ? std::string() : "      " + command_keys_now("Open the manual") + "  The manual");
         ui.text_mid((X0 + X1) / 2, Y1 - pt(34), pt(22), keys, 11.5f, c.muted);
     }
     ui.unclip();

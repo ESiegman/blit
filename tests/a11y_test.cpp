@@ -24,6 +24,10 @@ using namespace blit;
 static int failed = 0;
 
 static void check(const char* what, const std::string& got, const std::string& want) {
+    if (std::getenv("A11Y_TEST_TIMES")) {
+        static const auto t0 = std::chrono::steady_clock::now();
+        std::printf("%6lld ms  %s\n", static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count()), what);
+    }
     if (got == want) return;
     std::printf("FAIL: %s\n    expected %s\n    got      %s\n", what, want.c_str(), got.c_str());
     ++failed;
@@ -157,7 +161,7 @@ std::string ask(const char* path, const char* iface, const char* member, std::ve
     dbus_message_unref(m);
     std::string out;
     if (!r) {
-        out = std::string("error: ") + (err.message ? err.message : "?");
+        out = std::string("error: ") + (err.name ? err.name : "?");
         dbus_error_free(&err);
         return out;
     }

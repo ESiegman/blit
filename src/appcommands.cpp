@@ -344,8 +344,8 @@ struct App::Commands {
         bool term = false;              // a terminal's: listed only while one is in front (its keys are the terminal's own: termtabs.cpp)
         bool cells = false;             // a "# %%" cell's: listed only for a notebook or a file of a language with cells (Python, Julia, R, MATLAB)
         u32 needs = 0;                  // what it needs to be offered (App::CommandNeed: kNeeds below, and the three above)
-        std::function<int()> state;     // one that turns something on or off: whether it is on (the command search says)
-        std::vector<Chord> builtin;     // the keys blit gives it (`keys` are init.lua's blit.keys where it set them)
+        std::function<int()> state{};    // one that turns something on or off: whether it is on (the command search says)
+        std::vector<Chord> builtin{};    // the keys blit gives it (`keys` are init.lua's blit.keys where it set them)
         bool user = false;              // its keys are init.lua's: command_key runs it by them, whoever handled them before
     };
     std::vector<Command> all;
@@ -606,8 +606,9 @@ void App::commands_create() {
     sent("Split below", {key(SDLK_BACKSLASH, kP | kS)});
     sent("Close the split", {key(SDLK_W, kP | kS)});
     // (Off a Mac the desktop often has Ctrl+Alt+arrows for its workspaces,
-    // GNOME's, Xfce's, Cinnamon's: Alt with Vim's h j k l goes there too.)
-    auto go = [&](SDL_Keycode arrow, SDL_Keycode letter) { return mac ? std::vector<Chord>{key(arrow, kP | kA)} : std::vector<Chord>{key(arrow, kP | kA), key(letter, kA)}; };
+    // GNOME's, Xfce's, Cinnamon's: Alt+Shift with Vim's h j k l goes there too;
+    // plain Alt+K is the command search's find by keys.)
+    auto go = [&](SDL_Keycode arrow, SDL_Keycode letter) { return mac ? std::vector<Chord>{key(arrow, kP | kA)} : std::vector<Chord>{key(arrow, kP | kA), key(letter, kA | kS)}; };
     own("Go to the split on the left", go(SDLK_LEFT, SDLK_H), [this] { focus_towards(kEdgeLeft); });
     own("Go to the split on the right", go(SDLK_RIGHT, SDLK_L), [this] { focus_towards(kEdgeRight); });
     own("Go to the split above", go(SDLK_UP, SDLK_K), [this] { focus_towards(kEdgeTop); });
@@ -1611,6 +1612,7 @@ void App::comment_lines() {
     if (!has_text(d) || d.settings) return;
     if (panel_has_keyboard()) panel_focus(false);
     vim_attach();
+    vim_language();  // (the file's comment syntax)
     if (vim_.comment_left.empty()) return notify("No comment syntax is known for " + (file_language().empty() ? std::string("this file") : file_language()));
     Editor& ed = d.ed;
     if (cfg_.modal && vim_.mode() != Vim::kInsert && vim_.mode() != Vim::kReplace) {  // (as gc and gcc are, Visual mode left)
@@ -1783,6 +1785,7 @@ bool App::command_key_now(std::string_view title, SDL_KeyboardEvent* out) {
         return e;
     };
     *out = event(found->keys[0]);
+    if (!pane_ || !pane_->doc) return true;  // (asked while a split is being made: nothing in it for Vim yet)
     for (const Chord& ch : found->keys)
         if (const SDL_KeyboardEvent e = event(ch); !vim_owns_key(e)) {
             *out = e;

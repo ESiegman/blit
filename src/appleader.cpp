@@ -894,7 +894,7 @@ std::vector<Leaf> leader_tree() {
     cmd("xb", "merge build + LSP", "Merge the build's and the language servers' problems, or keep them apart");
     cmd("xg", "system log", "Show the system log");
     cmd("xu", "unmute messages\xE2\x80\xA6", "Unmute messages\xE2\x80\xA6");
-    cmd("xd", "dismiss messages", "Dismiss the messages");
+    cmd("xc", "dismiss messages", "Dismiss the messages");
     cmd("xo", "press message's button", "Press the message's button");
 
     group("p", "profile");

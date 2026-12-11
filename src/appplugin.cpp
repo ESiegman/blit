@@ -1394,7 +1394,7 @@ void App::editor_context(float mx, float my) {
             own("Format the file, or the selected lines");
         }
     }
-    if (writable) vim_attach();  // (its comment syntax: the language's)
+    if (writable) vim_attach(), vim_language();  // (its comment syntax: the language's)
     if (writable && !vim_.comment_left.empty()) {
         if (items.empty() || !items.back().label.empty()) items.push_back({});
         own("Comment or uncomment the lines");

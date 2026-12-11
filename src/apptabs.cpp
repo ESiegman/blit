@@ -988,6 +988,7 @@ void App::gutter_layout(int w, int h, FrameDesc& fd) {
 // row each: its number (none on a wrapped line's later rows), then its
 // change mark (+ added, ~ changed, - lines taken out), or "." for neither.
 std::string App::gutter_dump() {
+    if (gutter_px() == 0) return "gutter none";  // (none drawn: the box is the last one's)
     const TextBox& box = pane_->bar->gutter;
     std::string out = "gutter";
     for (u32 r = 0; r < box.rows; ++r) {

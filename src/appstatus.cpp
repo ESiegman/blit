@@ -591,7 +591,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
                 u.colours_key = colours;
                 u.no_colours = grammar_missing();
             }
-            if (text && d.report) u.right.push_back({"Report, read only", ink::kMuted, kNone, 2, 3});
+            if (text && d.report) u.right.push_back({"Report", ink::kMuted, kNone, 2, 3});
             if (text && !page) {
                 // (HIP's files are C++'s to the grammar and clangd: named as what they are.)
                 const bool hip = u.lang == "cpp" && (ed.path.ends_with(".hip") || ed.path.ends_with(".hip.cpp"));

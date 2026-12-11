@@ -177,7 +177,7 @@ words (Ctrl+Shift+P), not in a Mac's symbols.
 **Keys the desktop takes first.** Some desktops keep chords for themselves,
 and blit never sees them: GNOME, Xfce and Cinnamon switch workspaces with
 Ctrl+Alt+Left and Right (and move a window there with Ctrl+Alt+Shift and
-the arrows), so the splits are also reached with **Alt+H, J, K and L**.
+the arrows), so the splits are also reached with **Alt+Shift+H, J, K and L**.
 IBus, which blit's typing goes through, opens its emoji box on Ctrl+. and
 Ctrl+; (Stop the build, the command menu: the menu is also on `\` in
 Normal mode) and its Unicode box on Ctrl+Shift+U (Show Build); older IBus

@@ -578,7 +578,7 @@ def test_toolbar_status_and_menu(t):
     t.check(
         "the command menu: a plugin's group and key",
         run(t, "leader:x;leader:?;leader:d;paneldump:demo"),
-        "\\x: x=problems n=next problem p=previous problem t=as a buffer r=read from file\u2026 C=MISRA C (cppcheck) v=vulnerable packages q=as quickfix list m=messages M=mute messages like… s=blit's own state j=stop a job… N=network log l=language servers f=files not read b=merge build + LSP g=system log u=unmute messages\u2026 d=demo panel ; shown ; demo left shown [Demo] | run 1 | #Machines | >alpha (up) | beta (off) | gamma",
+        "\\x: x=problems n=next problem p=previous problem t=as a buffer r=read from file\u2026 C=MISRA C (cppcheck) v=vulnerable packages q=as quickfix list m=messages M=mute messages like… s=blit's own state j=stop a job… N=network log l=language servers f=files not read b=merge build + LSP g=system log u=unmute messages\u2026 c=dismiss messages o=press message's button d=demo panel ; shown ; demo left shown [Demo] | run 1 | #Machines | >alpha (up) | beta (off) | gamma",
     )
     fresh(t)
     demo(t)
@@ -752,7 +752,7 @@ def test_context_menus(t):
     t.check(
         "the editor's right-click menu: blit's items, then a plugin's (those whose when says so), called with where it was opened",
         run(t, lua + "frame;rclick:@1,2;contextdump;contextpick:Shout;contextdump"),
-        "menu editor: >Cut | Copy | Paste | - | Go to the definition | Peek the definition | Find references | Rename the symbol… | - | Shout ; shout 2 3 a.txt none ; no menu",
+        "menu editor: >Paste | Select all | - | Add or remove a breakpoint | - | Shout ; shout 2 3 a.txt none ; no menu",
     )
     fresh(t)
     t.check(

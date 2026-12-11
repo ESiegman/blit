@@ -25,7 +25,7 @@ MAC = {
 }
 OTHER = {
     # (Make the split wider is Ctrl+Alt+Shift+L here: no "right" in its key, so not found by it.)
-    "split_keys": "Split to the right (Ctrl+\\) Go to the split on the right (Ctrl+Alt+Right  Alt+L) Move the tab to the split on the right (Ctrl+Alt+Shift+Right)",
+    "split_keys": "Split to the right (Ctrl+\\) Go to the split on the right (Ctrl+Alt+Right  Alt+Shift+L) Move the tab to the split on the right (Ctrl+Alt+Shift+Right)",
     "wider": "ctrl+alt+shift+l",
     "panel_typed": "ctrl+b",
     "panel_keys": "Show or hide the side panel (Ctrl+B  Alt+B)",
@@ -86,7 +86,7 @@ def test_desktop_keys(t):
         return
     setup(t)
     t.env["BLIT_DESKTOP_KEYS"] = "the desktop's switch-to-workspace-left=<Control><Alt>Left;IBus's hotkey=<Control>period"
-    out = " ".join(t.once("command:Show the key conflicts;frame;dump", t.path("work/notes.txt"), size="1200x700"))
+    out = " ".join(t.once("command:Show the key conflicts;frame;lua:print(table.concat(blit.lines(0, 1, -1), '|'))", t.path("work/notes.txt"), size="1200x700"))
     t.check("the workspace key over the split's: listed", "Ctrl+Alt+Left: the desktop's switch-to-workspace-left has it, before \"Go to the split on the left\"" in out, True)
     t.check("IBus's emoji key over Stop the build: listed", "IBus's hotkey has it, before" in out, True)
 

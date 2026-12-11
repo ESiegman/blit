@@ -1781,7 +1781,6 @@ void App::Find::load_commands(App& a) {
             {"Go to a symbol in the project", " workspace symbol"},
             {"Show the file's outline", " document symbol breadcrumbs"},
             {"Format the file, or the selected lines", " format document prettier"},
-            {"Fixes and refactorings here (code actions)", " quick fix lightbulb"},
             {"Rename the symbol\xE2\x80\xA6", " refactor"},
             {"Move the lines up", " move line up"},
             {"Move the lines down", " move line down"},

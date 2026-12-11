@@ -34,7 +34,7 @@ def test_version(t):
 
 def test_help(t):
     setup(t)
-    t.check("Show the keys: a tab of every command's keys", last(t, "command:Show the keys;frame;dump"), "[a.txt Keys*]")
+    t.check("Show the keys: a tab of every command's keys", last(t, "command:Show the keys;frame;dump"), ">[a.txt Keys*]")
     keys = " ".join(run(t, "command:Show the keys;frame;lua:print(table.concat(blit.lines(0, 1, -1), '|'))"))
     t.check("...Go to line among them", "Go to line" in keys, True)
     t.check("Open the manual: its first page, in the preview", "manual.md" in last(t, "command:Open the manual;frame;dump"), True)
@@ -46,8 +46,8 @@ def test_help(t):
 def test_reports(t):
     setup(t)
     status = last(t, "command:Show the keys;frame;statusdump")
-    t.check("a report: no mode, no Ln, Col, no language; said to be a report", ("NORMAL" in status, "Ln " in status, "Plain text" in status, "Report, read only" in status), (False, False, False, True))
-    t.check("...and no line numbers", re.search(r"[0-9]", last(t, "command:Show the keys;frame;gutterdump")) is None, True)
+    t.check("a report: no mode, no Ln, Col, no language; said to be a report", ("NORMAL" in status, "Ln " in status, "Plain text" in status, status.endswith("| Report")), (False, False, False, True))
+    t.check("...and no line numbers", last(t, "command:Show the keys;frame;gutterdump"), "gutter none")
 
 
 def test_right_click(t):

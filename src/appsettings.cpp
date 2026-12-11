@@ -727,10 +727,6 @@ bool App::settings_key(const SDL_KeyboardEvent& k) {
         case SDLK_DELETE:
             if (k.mod & SDL_KMOD_SHIFT) return false;
             if (key.empty()) break;
-            if (config_lua(config_get(cfg_, key)) == config_lua(config_get(defaults(), key))) {
-                notify(key + " is its default already");
-                break;
-            }
             if (confirm("Put " + key + " back to its default (" + config_lua(config_get(defaults(), key)) + ")? Its line in init.lua goes.", "Reset to the default"))
                 settings_write(key, nullptr);
             break;
