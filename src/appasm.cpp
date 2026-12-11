@@ -252,6 +252,7 @@ void App::asm_ask(Doc& d) {
         const bool ok = column_command(t, build_root(), &argv, &dir);
         return asm_run(d, ok, std::move(argv), std::move(dir));
     }
+    if (t.kind == AsmKind::kAssembly && t.listing.empty() && t.path.ends_with(".hip")) t.gpu = true;  // (the GPU's, as asm_run will find: said at once, its command still to come)
     {
         // Its compile_commands.json read (another machine's there) on a
         // worker: a big project's is tens of MB of JSON, and the main thread

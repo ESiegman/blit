@@ -632,6 +632,7 @@ void App::test_run(const std::vector<size_t>& which, bool coverage) {
     // (One run at a time: two over the same build folder and coverage
     // files would spoil each other's, and the first's reports go unread.)
     if (u.running || u.preparing) return notify("Tests are running: s in the Tests tab stops them", 1);
+    if (u.reading) return notify("The last run's reports are still being read: ask again in a moment", 1);
     // A task's output's tests: the task run again (with others, it is left out).
     auto run_task = [this, &u, &which](const std::string& key) {
         if (key.empty()) {  // (a report's: run by what wrote it)
@@ -2270,7 +2271,7 @@ std::string App::test_dump(const std::string& how) {
     if (how.starts_with("live:")) {  // (as the run goes on: N tests marked, its end not waited for)
         const size_t want = static_cast<size_t>(std::atoi(how.c_str() + 5));
         auto marked = [&] { return static_cast<size_t>(std::ranges::count_if(u.tests, [](const TestCase& t) { return t.result != TestCase::kNotRun; })); };
-        settle_until([&] { return marked() >= want || (!u.running && !build_first_busy() && u.looked); }, 30'000);
+        settle_until([&] { return marked() >= want || (!u.running && !u.reading && !build_first_busy() && u.looked); }, 30'000);
         std::string out = u.running ? "running:" : "ended:";
         for (const TestCase& t : u.tests)
             if (t.result != TestCase::kNotRun)

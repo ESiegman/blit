@@ -861,15 +861,15 @@ def test_fake_a_refused_step_big_arrays_deep_stacks(t):
     # A vector of 250: rows of a hundred, each read when opened, by its range; never all at once.
     got = fake(t, "debug:program=%s/prog;key:F5;debugwait:stopped;debugpick:vars:big;debugwait:answers;debugpick:vars:[100..199];debugwait:answers;debugdump" % F, env={"BLIT_FAKE_DAP_BIG": "1"})
     v = got.split(" ;; ")[-1]
-    check(t, "its rows, the second opened", ("[0..99]= [100..199]= [100]=10000 [101]=10201" in v, "[199]=39601 [200..249]= df=DataFrame" in v), (True, True))
+    check(t, "its rows, the second opened", "yes" if "[0..99]= [100..199]= [100]=10000 [101]=10201" in v and "[199]=39601 [200..249]= df=DataFrame" in v else v, "yes")
     asked = [l for l in logged(t, "variables") if '"variablesReference":4' in l]
-    check(t, "the elements asked for by their range alone", asked, ['variables {"variablesReference":4,"filter":"indexed","start":100,"count":100}'])
+    check(t, "the elements asked for by their range alone", " ;; ".join(asked), 'variables {"variablesReference":4,"filter":"indexed","start":100,"count":100}')
     # A stack 100 deep: 64 frames read at the stop, a row for the rest, which reads them.
     got = fake(t, "debug:program=%s/prog;key:F5;debugwait:stopped;debugrows:Call stack:1000;debugpick:more:1;debugwait:answers;debugrows:Call stack:1000" % F, env={"BLIT_FAKE_DAP_DEEP": "100"})
     parts = got.split(" ;; ")
-    check(t, "64 frames, then the rest to read", "36 more frames" in parts[-2] and parts[-2].count("down") == 64, True)
-    check(t, "all 100 once read", parts[-1].count("down") + parts[-1].count("main") >= 100 and "more frames" not in parts[-1], True)
-    check(t, "asked 64, then from there", [sub(r".*(\"startFrame\":\d+,\"levels\":\d+).*", r"\1", l) for l in logged(t, "stackTrace")], ['"startFrame":0,"levels":64', '"startFrame":64,"levels":200'])
+    check(t, "64 frames, then the rest to read", "yes" if "36 more frames" in parts[-2] and parts[-2].count("down") == 64 else parts[-2], "yes")
+    check(t, "all 100 once read", "yes" if parts[-1].count("down") == 99 and "more frames" not in parts[-1] else parts[-1], "yes")
+    check(t, "asked 64, then from there", " ".join(sub(r".*(\"startFrame\":\d+,\"levels\":\d+).*", r"\1", l) for l in logged(t, "stackTrace")), '"startFrame":0,"levels":64 "startFrame":64,"levels":200')
 
 
 def test_fake_stopping_and_starting(t):

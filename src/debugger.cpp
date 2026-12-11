@@ -974,7 +974,7 @@ struct Debugger::State : DebugSession {
     std::string refused(const Break& b) const {
         if (!b.log.empty() && !can.log_points) return "this debugger has no logpoints";
         if (!b.hits.empty() && !can.hit_counts) return "this debugger takes no hit count";
-        if (!b.hits.empty() && python.empty() && !hit_number(b.hits)) return "this debugger takes a hit count as a number (the hit it stops from)";
+        if (!b.hits.empty() && python.empty() && used != "debugpy" && !hit_number(b.hits)) return "this debugger takes a hit count as a number (the hit it stops from)";
         return {};
     }
     std::vector<std::string> functions;  // breakpoints by a function's name
