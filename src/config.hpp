@@ -255,6 +255,11 @@ struct Config {
     // underlined until the machine's echo says it; "auto" once an echo has
     // taken 30 ms or more, "on", "off". Never for a full-screen program.
     std::string term_predict = "auto";
+    // commands.fpga, .hdl, .mcu, .esp32, .stm32, .gpu, .matlab: each kind's
+    // commands offered when the project has that kind ("auto"), always
+    // ("on") or never ("off"), in the command search, the command menu and
+    // the menu bar.
+    std::string cmd_fpga = "auto", cmd_hdl = "auto", cmd_mcu = "auto", cmd_esp = "auto", cmd_stm = "auto", cmd_gpu = "auto", cmd_matlab = "auto";
     bool term_paste_confirm = true;  // a paste of several lines into a shell that has not asked for bracketed paste is asked about first
     // What a new terminal's shell is given besides the login shell's own: the
     // project's environment (.blit/env, direnv, mise), the CMake preset's,

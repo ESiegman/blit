@@ -173,6 +173,18 @@
 -- blit.opt.python.autoreload = true  -- a notebook's kernel imports again, before each cell, its folder's modules changed since
 -- blit.opt.python.activate = true    -- a terminal in a project with a venv has it activated
 
+---------------------------------------------------------------- the commands
+-- Each kind's commands (in the command search, the command menu and the
+-- macOS menu bar): offered when the project has that kind of target or
+-- code ("auto"), always ("on") or never ("off").
+-- blit.opt.commands.fpga = "auto"    -- an FPGA's: Vivado, the timing paths, the pins, programming it
+-- blit.opt.commands.hdl = "auto"     -- HDL's: simulation, waves, UVM, register maps
+-- blit.opt.commands.mcu = "auto"     -- a microcontroller's: flashing, the probe, RTT, the RTOS, the peripherals
+-- blit.opt.commands.esp32 = "auto"   -- ESP-IDF's: Kconfig, NVS, partitions, secure boot
+-- blit.opt.commands.stm32 = "auto"   -- STM32's: CubeMX, SWO
+-- blit.opt.commands.gpu = "auto"     -- a GPU's: ISA, waves, Omniprobe
+-- blit.opt.commands.matlab = "auto"  -- MATLAB's and Simulink's
+
 ---------------------------------------------------------------- the side panel
 -- The side panel (Cmd+B): tabs along its top, the first of them a tree of
 -- the files in the working directory.

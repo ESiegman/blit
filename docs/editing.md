@@ -621,8 +621,13 @@ program and debug commands are offered (on the toolbar, in the command
 search, on the command menu and in the macOS menu bar's Hardware menu)
 only once it can be used. A target whose tools are not here (no Arm
 toolchain, no Vivado or openFPGALoader, no ROCm here or on a machine
-connected) says "Not set up" and offers to set them up. On macOS the menu
-bar's items for kinds of target the project has none of are hidden.
+connected) says "Not set up" and offers to set them up. The commands for
+a kind of target or code the project has none of are left out of the
+command search, the command menu and the macOS menu bar (an RP2040's, an
+nRF's or another Cortex-M's sources count as a microcontroller's). To
+offer a kind's commands always, or never, whatever the project has:
+`blit.opt.commands.fpga`, `.hdl`, `.mcu`, `.esp32`, `.stm32`, `.gpu` or
+`.matlab` = `"on"` or `"off"` (`"auto"`, the default, follows the project).
 
 `blit.opt.editor.toolbar = false` (or `tab_bar = false`) gives the plain frame instead: no
 toolbar or strips, the side panel's tools as a row of tabs along its top,

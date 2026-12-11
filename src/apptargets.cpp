@@ -1132,7 +1132,14 @@ std::string App::lab_dump() {
 // folder, everything: nothing is taken away before it is known. The files
 // open count too (an .xdc or HDL file open is an FPGA's).
 u32 App::lab_have(bool ready) const {
-    if (!lab_ || !lab_scanned() || (lab_->scanning && lab_->targets.empty())) return kNeedProject;
+    // (init.lua's commands.*: a kind's commands always, or never, whatever the project has.)
+    const std::pair<const std::string*, u32> forced[] = {{&cfg_.cmd_fpga, kNeedFpga}, {&cfg_.cmd_hdl, kNeedHdl}, {&cfg_.cmd_mcu, kNeedMcu}, {&cfg_.cmd_esp, kNeedEsp},
+                                                         {&cfg_.cmd_stm, kNeedStm},   {&cfg_.cmd_gpu, kNeedGpu}, {&cfg_.cmd_matlab, kNeedMatlab}};
+    auto force = [&](u32 have) {
+        for (const auto& [mode, bit] : forced) have = *mode == "on" ? have | bit : *mode == "off" ? have & ~bit : have;
+        return have;
+    };
+    if (!lab_ || !lab_scanned() || (lab_->scanning && lab_->targets.empty())) return force(kNeedProject);
     bool fpga = lab_has(LabTarget::kFpga), stm = lab_has(LabTarget::kStm32), esp = lab_has(LabTarget::kEsp32), gpu = lab_has(LabTarget::kGpu);
     bool mcu = lab_->mcu, matlab = lab_->matlab, waves = false;
     for (const std::unique_ptr<Pane>& p : panes_)
@@ -1158,7 +1165,7 @@ u32 App::lab_have(bool ready) const {
     if (stm) have |= kNeedStm;
     if (gpu) have |= kNeedGpu;
     if (matlab) have |= kNeedMatlab;
-    return have;
+    return force(have);
 }
 
 // Whether a command's kind of target or code is the project's (or an open

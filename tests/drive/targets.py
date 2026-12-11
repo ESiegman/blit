@@ -65,6 +65,17 @@ def test_hip_kernels(t):
     t.check("its kernels found", "saxpy" in gpu[0], True)
 
 
+def test_kinds_forced_on_or_off(t):
+    # init.lua's commands.*: a kind's commands offered always, or never,
+    # whatever the project has (UX-5, FEAT-10).
+    t.init('blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.commands.fpga = "on"\nblit.opt.commands.gpu = "off"\n')
+    d = t.path("forced")
+    t.write("forced/CMakeLists.txt", CMAKE)
+    t.write("forced/kernels/saxpy.hip", HIP)
+    out = scan(t, d, "allows:Show the pins;allows:Show the GPU's waves;allows:Show the peripherals")
+    t.check("an FPGA's on with no FPGA, a GPU's off with kernels, a board's as the project has", out[-3:], ["yes", "no", "no"])
+
+
 def test_fixtures_and_scratch_are_not_targets(t):
     # A project's tests' fixtures, what it vendors, and scratch folders are
     # not its targets (blit's own repository: an STM32's, a Basys 3's and

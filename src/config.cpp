@@ -546,6 +546,21 @@ struct Parser {
             if (!as_bool(v, &c.path_auto)) warn("paths.auto should be true or false");
             return;
         }
+        if (key == "commands.fpga" || key == "commands.hdl" || key == "commands.mcu" || key == "commands.esp32" || key == "commands.stm32" || key == "commands.gpu" ||
+            key == "commands.matlab") {
+            std::string m;
+            bool b = false;
+            if (as_bool(v, &b)) m = b ? "on" : "off";
+            else if (!as_string(v, &m) || (m != "auto" && m != "on" && m != "off")) return warn(std::string(key) + " should be \"auto\", \"on\" or \"off\"");
+            (key == "commands.fpga"    ? c.cmd_fpga
+             : key == "commands.hdl"   ? c.cmd_hdl
+             : key == "commands.mcu"   ? c.cmd_mcu
+             : key == "commands.esp32" ? c.cmd_esp
+             : key == "commands.stm32" ? c.cmd_stm
+             : key == "commands.gpu"   ? c.cmd_gpu
+                                       : c.cmd_matlab) = m;
+            return;
+        }
         if (key == "terminal.predict") {
             std::string m;
             bool b = false;
@@ -1403,6 +1418,13 @@ const Getter kGetters[] = {
     BLIT_GET("terminal.notify", flag(c.term_notify)),
     BLIT_GET("terminal.paste_confirm", flag(c.term_paste_confirm)),
     BLIT_GET("terminal.predict", str(c.term_predict)),
+    BLIT_GET("commands.fpga", str(c.cmd_fpga)),
+    BLIT_GET("commands.hdl", str(c.cmd_hdl)),
+    BLIT_GET("commands.mcu", str(c.cmd_mcu)),
+    BLIT_GET("commands.esp32", str(c.cmd_esp)),
+    BLIT_GET("commands.stm32", str(c.cmd_stm)),
+    BLIT_GET("commands.gpu", str(c.cmd_gpu)),
+    BLIT_GET("commands.matlab", str(c.cmd_matlab)),
     BLIT_GET("paths.auto", flag(c.path_auto)),
     BLIT_GET("terminal.env_project", flag(c.term_env_project)),
     BLIT_GET("terminal.env_preset", flag(c.term_env_preset)),
@@ -1521,7 +1543,7 @@ std::span<const char* const> config_choices(std::string_view key) {
     static constexpr const char* kEnds[] = {"cr", "lf", "crlf"};
     static constexpr const char* kMotion[] = {"system", "on", "off"};
     static constexpr const char* kPoll[] = {"network", "always", "never"};
-    if (key == "terminal.predict") return kOnOff;
+    if (key == "terminal.predict" || key.starts_with("commands.")) return kOnOff;
     if (key == "serial.line_end" || key == "rtt.line_end") return kEnds;
     if (key == "look.reduce_motion") return kMotion;
     if (key == "panel.watch_poll") return kPoll;
