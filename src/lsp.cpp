@@ -4147,7 +4147,7 @@ void Lsp::format(u64 lo, u64 hi, bool whole, u64 key, u32 indent, bool spaces) {
     format_failed_ = false;
 }
 
-void Lsp::code_actions(u64 lo, u64 hi, u64 also_lo, u64 also_hi) {
+void Lsp::code_actions(u64 lo, u64 hi, u64 also_lo, u64 also_hi, const std::vector<std::string>& only, bool automatic) {
     if (!can_act()) return;
     Document* d = front_;
     cancel(d->server, &actions_id_);
@@ -4176,7 +4176,18 @@ void Lsp::code_actions(u64 lo, u64 hi, u64 also_lo, u64 also_hi) {
             first = false;
             m += x.raw;
         }
-        m += "]}}}";
+        m += "]";
+        // (Of these kinds only, "source.organizeImports" say; and asked by
+        // the user, or by blit itself, as before a save.)
+        if (!only.empty()) {
+            m += R"(,"only":[)";
+            for (size_t k = 0; k < only.size(); ++k) {
+                if (k) m += ',';
+                json::quote(m, only[k]);
+            }
+            m += "]";
+        }
+        m += automatic ? R"(,"triggerKind":2}}})" : R"(,"triggerKind":1}}})";
         send(*on->server->conn, std::move(m), id, kInActions);
         ++sent_;
         return id;

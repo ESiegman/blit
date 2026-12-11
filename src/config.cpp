@@ -611,6 +611,10 @@ struct Parser {
             else if (key == "lsp.reference_counts") c.lsp_ref_counts_set = true;
             return;
         }
+        if (key == "lsp.code_actions_on_save") {  // lsp.code_actions_on_save = { "source.organizeImports", "source.fixAll" }
+            if (!as_string_array(v, &c.lsp_actions_on_save)) warn("lsp.code_actions_on_save should be a list like {\"source.organizeImports\", \"source.fixAll\"}");
+            return;
+        }
         if (key.starts_with("format.programs.")) {  // format.programs.LANGUAGE = { "ruff", "format", "-" }
             const std::string lang(key.substr(16));
             std::vector<std::string> words;
@@ -1392,6 +1396,7 @@ const Getter kGetters[] = {
     BLIT_GET("lsp.highlight_uses", flag(c.lsp_uses)),
     BLIT_GET("lsp.reference_counts", flag(c.lsp_ref_counts)),
     BLIT_GET("lsp.code_lenses", flag(c.lsp_code_lenses)),
+    BLIT_GET("lsp.code_actions_on_save", list(c.lsp_actions_on_save)),
     BLIT_GET("git.enabled", flag(c.git)),
     BLIT_GET("git.working_set", flag(c.working_set)),
     BLIT_GET("git.change_coupling", flag(c.change_coupling)),

@@ -531,7 +531,9 @@ public:
     // insertSpaces; 0: guessed from the text.
     void format(u64 lo, u64 hi, bool whole, u64 key = 0, u32 indent = 0, bool spaces = true);
     // The actions for the bytes lo..hi, with the problems there.
-    void code_actions(u64 lo, u64 hi, u64 also_lo = ~0ull, u64 also_hi = 0);
+    // only: of these kinds alone ("source.organizeImports"); automatic: blit
+    // asks, not the user (before a save: the protocol's triggerKind 2).
+    void code_actions(u64 lo, u64 hi, u64 also_lo = ~0ull, u64 also_hi = 0, const std::vector<std::string>& only = {}, bool automatic = false);
     void resolve_action(const LspAction& a);  // its edit filled in: arrives as kActions
     // The rest of completions()[i] (its documentation, its detail), asked of
     // the server once, when it is selected: arrives as kCompletion with the

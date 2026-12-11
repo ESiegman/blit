@@ -297,6 +297,9 @@ struct Config {
     bool lsp_ref_counts = true;      // how many references each definition on show has, after its line
     bool lsp_ref_counts_set = false; // (set in the settings: then asked of servers that search the whole project for each, as pyright, too)
     bool lsp_code_lenses = true;     // the servers' code lenses, after their lines
+    // The kinds of code action made before a file is written, in order
+    // ("source.organizeImports", "source.fixAll"): none unless set.
+    std::vector<std::string> lsp_actions_on_save;
     std::vector<LspServer> lsp_servers;  // [lsp.servers.NAME], tried before the built-in ones
 
     // [git]

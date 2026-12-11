@@ -121,7 +121,9 @@
 //   formatting   blanks at the ends of lines go, and runs of blanks in them
 //                become one; a line with FMTOPTS in it says the options sent
 //                (tabSize, spaces or tabs)
-//   code actions WARN to NOTE (a fix, with an edit), the word in capitals
+//   code actions (only source.organizeImports asked for: IMPORTS to SORTEDn,
+//                n the triggerKind)
+//                WARN to NOTE (a fix, with an edit), the word in capitals
 //                (resolved on asking), and a comment above the line (a
 //                command, whose edit the server asks for with applyEdit)
 //   inlay hints  "first:", "second:", "third:" before call's arguments, and
@@ -962,6 +964,29 @@ std::string titled(const char* t) {
 }
 
 void code_actions(Value id, Value params) {
+    // Asked for one kind (Organize imports): an edit that says so on each
+    // line with IMPORTS in it, and the triggerKind it was asked with.
+    if (params["context"]["only"].size() > 0) {
+        const std::string kind(params["context"]["only"].at(0).str());
+        std::string r = "[";
+        if (kind == "source.organizeImports") {
+            r += "{" + titled("Organize imports") + R"(,"kind":"source.organizeImports","edit":{"changes":{)";
+            json::quote(r, uri);
+            r += ":[";
+            bool any = false;
+            for (const size_t at : places_of(text, "IMPORTS")) {
+                if (any) r += ',';
+                any = true;
+                r += R"({"range":)";
+                range_json(r, at, at + 7);
+                r += ",\"newText\":";
+                json::quote(r, "SORTED" + std::to_string(params["context"]["triggerKind"].integer(1)));
+                r += "}";
+            }
+            r += "]}}}";
+        }
+        return reply(id, r + "]");
+    }
     const size_t a = offset_of(params["range"]["start"]);
     size_t start = 0;
     const std::string w = word_at(a, &start);

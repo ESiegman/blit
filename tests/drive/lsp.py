@@ -44,6 +44,7 @@ def setup(t):
         "init": s + "blit.opt.editor.modal = false\n",
         "vim": s + "blit.opt.editor.modal = true\n",
         "save": s + "blit.opt.editor.modal = false\nblit.opt.lsp.format_on_save = true\n",
+        "saveactions": s + 'blit.opt.editor.modal = false\nblit.opt.lsp.code_actions_on_save = { "source.organizeImports" }\n',
         "hints": s + "blit.opt.editor.modal = false\nblit.opt.lsp.inlay_hints = true\n",
         "plain": s + "blit.opt.editor.modal = false\nblit.opt.lsp.semantic_colors = false\n",
         "themed": s + 'blit.opt.editor.modal = false\nblit.opt.syntax.styles["lsp.parameter"] = "#ff0000 italic"\n',
@@ -109,6 +110,7 @@ def fresh(t):
         "ring.cpp": "struct Ring {\n    void push(int v);\n    int pop();\n};\nvoid Ring::push(int v) {\n}\nint Ring::pop() {\n    return 0;\n}\nint drain(Ring& r) {\n    return r.pop();\n}\n",
         "notes.txt": "plain words\n",
         "ind.cpp": "int f() {\n  int k;\n  FMTOPTS\n}\n",
+        "imp.cpp": "// IMPORTS\nint i;\n",
         "r.cpp": "void DECL();\nint main() { NOVIABLE(1); }\n",
         "fmt.hpp": "int format_record(int n);\n",
         "fmt.cpp": "int format_record(int n) {\n    return n;\n}\n",
@@ -562,6 +564,10 @@ def test_formatting_and_completion(t):
     t.check("Vim's gqq formats the line", got(t, "text:j;text:g;text:q;text:q;lspwait;lsptext", init="vim"), "int shared = 1; // ERROR / call(1, 2, 3); / WARN shared   / ")
     t.check("and gq with a motion, the lines it covers", got(t, "text:g;text:q;text:G;lspwait;lsptext", init="vim"), "int shared = 1; // ERROR / call(1, 2, 3); / WARN shared / ")
     # The file's own indentation sent (a level 2 spaces wide, tabs drawn 4 wide), not the tab width.
+    # Organize imports, by the command and before a save (lsp.code_actions_on_save).
+    t.check("Organize imports: the server's action of that kind, made", got(t, "command:Organize imports;lspwait;lsptext", P + "/imp.cpp"), "// SORTED1 / int i; / ")
+    g = got(t, "text:x;key:cmd+S;lspwait;lsptext", P + "/imp.cpp", init="saveactions") + " / " + read(P + "/imp.cpp").replace("\n", "|")
+    t.check("and before a save, asked for as blit's own (triggerKind 2)", g, "x// SORTED2 / int i; /  / x// SORTED2|int i;|")
     t.check("formatted with the file's indentation, not the tab width", got(t, "key:alt+shift+F;lspwait;lsptext", P + "/ind.cpp"), "int f() { /   int k; /   FMTOPTS tabSize 2 spaces / } / ")
     g = got(t, "text:x;key:cmd+S;lspwait;lsptext", init="save") + " / " + read(P + "/a.cpp").replace("\n", "|")
     t.check("with lsp.format_on_save, a save formats first", g, "xint shared = 1; // ERROR / call(1, 2, 3); / WARN shared /  / xint shared = 1; // ERROR|call(1, 2, 3);|WARN shared|")

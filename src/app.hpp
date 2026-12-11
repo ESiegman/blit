@@ -4636,7 +4636,9 @@ private:
     // once (applsp.cpp).
     void definition_missing();  // the server found none: the syntax tree's in this file, else said (applsp.cpp)
     void lsp_restart();  // every server stopped and started again for the open files
-    std::pair<u32, bool> format_indent();  // the file in front's indentation for a server's formatting: a level's columns, and whether in spaces
+    std::pair<u32, bool> format_indent();
+    void lsp_source_action(const std::string& kind);  // "Organize imports", "Fix all in file": the server's action of that kind for the file, made
+    void lsp_actions_on_save();  // lsp.code_actions_on_save's kinds, made before the file in front is written  // the file in front's indentation for a server's formatting: a level's columns, and whether in spaces
     void lsp_restart_one();  // the front file's server (or the one it went without) started again
     void lsp_restart_server(const std::string& shown, const std::string& root);  // that one, by name and project
     void lsp_down_choose();  // what to do about the front file's server that stopped (its status mark's click)

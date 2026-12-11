@@ -521,6 +521,11 @@ struct App::Assist {
     bool format_pending = false, format_quiet = false;
     // Code actions asked for, and one being resolved before it is applied.
     bool actions_pending = false, resolving = false;
+    // (Asked for actions of one kind, "source.organizeImports" say, to be
+    // made at once, the first the server offers: by the command, or before
+    // a save, quietly.)
+    std::string source_kind;
+    bool source_quiet = false, resolving_quiet = false;
     u8 actions_only = 0;          // (lsp_actions_only: 1 the refactorings, 2 an #include added)
     bool rename_preview = false;  // (lsp_rename_preview: the edits as a results tab first)
     std::string command_asked;  // the name of a command run for its answer (Run a language server command…), until it comes
@@ -1122,16 +1127,43 @@ void App::sync_lsp() {
         const bool resolved = a.resolving;
         a.actions_pending = a.resolving = false;
         const std::vector<LspAction>& acts = lsp_.actions();
+        const bool quiet = std::exchange(a.resolving_quiet, false);
         if (resolved) {
             if (!acts.empty() && !acts[0].disabled.empty()) {
-                notify(acts[0].title + ": " + acts[0].disabled);
+                if (!quiet) notify(acts[0].title + ": " + acts[0].disabled);
             } else if (!acts.empty()) {
                 std::string said;
                 if (!acts[0].edit.empty()) lsp_apply(acts[0].edit, &said);
-                if (!acts[0].command.empty()) {
+                if (quiet) {
+                } else if (!acts[0].command.empty()) {
                     if (!client_command(acts[0].command, acts[0].server)) lsp_.execute(acts[0]);
                 } else {
                     notify(acts[0].title);
+                }
+            }
+        } else if (!a.source_kind.empty()) {  // (one kind, made at once: Organize imports, Fix all, or before a save)
+            const std::string kind = std::exchange(a.source_kind, {});
+            const bool still = std::exchange(a.source_quiet, false);
+            const LspAction* pick = nullptr;
+            for (const LspAction& x : acts)
+                if (x.disabled.empty() && (x.kind == kind || x.kind.starts_with(kind + "."))) {
+                    pick = &x;
+                    break;
+                }
+            if (!pick) {
+                if (!still) notify(kind == "source.organizeImports" ? "Nothing to organize in the imports" : kind == "source.fixAll" ? "Nothing to fix in this file" : "No " + kind + " here", 1);
+            } else if (pick->edit.empty() && pick->command.empty() && !pick->resolve.empty()) {  // (its edit filled in when asked)
+                a.resolving = true;
+                a.resolving_quiet = still;
+                lsp_.resolve_action(*pick);
+            } else {
+                std::string said;
+                if (!pick->edit.empty()) lsp_apply(pick->edit, &said);
+                if (still) {  // (before a save: a command's edit would come after the file is written)
+                } else if (!pick->command.empty()) {
+                    if (!client_command(pick->command, pick->server)) lsp_.execute(*pick);
+                } else {
+                    notify(pick->title);
                 }
             }
         } else if (lsp_.front() != a.actions_doc || (acts.empty() && lsp_imports_missing().empty())) {
@@ -1859,6 +1891,51 @@ std::vector<std::pair<std::string, std::string>> App::lsp_symbol_rows() const {
     return rows;
 }
 
+// "Organize imports" and "Fix all in file": the server's action of that
+// kind for the whole file, made at once.
+void App::lsp_source_action(const std::string& kind) {
+    Assist& a = *assist_;
+    if (!lsp_.ready() || lsp_doc_ != pane_->doc || !lsp_.can_act()) {
+        if (server_text(*pane_->doc))
+            notify(lsp_.ready() ? lsp_.server_name() + " offers no actions" : why_no_server(cfg_, lsp_, lsp_doc_ == pane_->doc, a.failed, *pane_->doc));
+        return;
+    }
+    lsp_close(kPopAll);
+    a.actions_pending = true;
+    a.actions_doc = pane_->doc->id;
+    a.source_kind = kind;
+    a.source_quiet = false;
+    lsp_.code_actions(0, pane_->doc->ed.buf.size(), ~0ull, 0, {kind});
+}
+
+// Before the file in front is written: the kinds of action
+// lsp.code_actions_on_save names, each made in turn (its edit; a command,
+// whose edit would come after the file is written, is not run), a second
+// at most for all of them.
+void App::lsp_actions_on_save() {
+    Assist& a = *assist_;
+    if (!cfg_.lsp || cfg_.lsp_actions_on_save.empty()) return;
+    Doc& d = *pane_->doc;
+    if (!lsp_.is_open(d.id)) return;
+    lsp_.follow(d.id);
+    lsp_doc_ = &d;
+    const u64 until = now_ns() + 1'000'000'000ull;
+    for (const std::string& kind : cfg_.lsp_actions_on_save) {
+        if (!lsp_.ready() || !lsp_.can_act() || now_ns() >= until) break;
+        a.actions_pending = true;
+        a.actions_doc = d.id;
+        a.source_kind = kind;
+        a.source_quiet = true;
+        lsp_.code_actions(0, d.ed.buf.size(), ~0ull, 0, {kind}, true);
+        while ((a.actions_pending || a.resolving) && now_ns() < until) {
+            lsp_.wait(10);
+            sync_lsp();
+        }
+    }
+    a.actions_pending = a.resolving = a.resolving_quiet = a.source_quiet = false;
+    a.source_kind.clear();
+}
+
 void App::lsp_actions_only(u8 what) {
     lsp_actions();
     if (assist_->actions_pending) assist_->actions_only = what;
@@ -2039,6 +2116,7 @@ std::pair<u32, bool> App::format_indent() {
 // in as usual).
 void App::lsp_format_on_save() {
     Assist& a = *assist_;
+    lsp_actions_on_save();  // (imports organized, fixes made: then formatted)
     format_changed_ = cfg_.format_changed_lines;
     if ((cfg_.format_on_save || cfg_.lsp_format_on_save) && format_with_program()) return void(format_changed_ = false);  // (its language's program first)
     if (!cfg_.lsp || !cfg_.lsp_format_on_save) return;
