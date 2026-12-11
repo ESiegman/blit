@@ -280,7 +280,7 @@ jobs:
           restore-keys: ccache-linux-debugopt-
 
       - name: Build
-        run: docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src" -w /src blit-ci .github/ci/linux.sh build
+        run: docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src" -w /src blit-ci .github/ci/linux.sh build -DBLIT_WERROR=ON
 
       - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0

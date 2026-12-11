@@ -256,6 +256,12 @@ neither reads nor writes the list of files and folders opened lately;
 `--script` replays input through the real event handlers and `--shot` saves
 what the renderer drew, with no window involved.
 
+`-DBLIT_PCH=ON` precompiles `src/app.hpp` for the App files (about 185
+of them include it), for a faster full build; with ccache, set
+`CCACHE_SLOPPINESS=pch_defines,time_macros`. `-DBLIT_WERROR=ON` makes
+a warning in blit's own code an error, as the Linux build in tests.yml
+does.
+
 `-DBLIT_OPTIMIZE_DEBUG=ON` compiles the Debug build with a release's
 optimization, as every CI job does: an unoptimized build is slow enough
 for the suites' timed checks to fail. Without the grammars (no network,

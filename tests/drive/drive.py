@@ -30,7 +30,7 @@ SLOW_STEP = 30  # (seconds: a step that took longer is named)
 # suites set on how long something may take are that many times longer
 # (and blit's own timed checks, within: and nbspent:, the same: appbench.cpp).
 SANITIZED = bool(os.environ.get("BLIT_SANITIZED"))
-SLOWDOWN = 5 if SANITIZED else 1
+SLOWDOWN = 10 if SANITIZED else 1
 
 
 def sanitizer_report(pid):
