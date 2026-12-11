@@ -278,6 +278,7 @@ struct Config {
     float wave_remote_fetch_mb = 512;  // a dump on another machine up to this is fetched here and read (in parts, its progress on the bottom row); past it, not shown
     float timeline_max_mb = 2048;    // the memory a timeline's lanes (a dump's waves) may take: reading one stops there, and says so (wave.hpp)
     float presentation_size = 0;     // the text's size in presentation mode (0: 1.6 times what it is)
+    float ui_scale = 1;              // the interface (bars, panels, menus, messages) this many times its size; the text has its own (Cmd+=)
     bool soft_wrap = false;          // long lines go on in the rows under them, in every file (appwrap.cpp)
     std::vector<std::string> soft_wrap_languages = {"markdown"};  // and in these languages' files
     bool minimap = true;             // the file's lines small down the right of a wide enough split (appminimap.cpp)
@@ -429,6 +430,7 @@ ConfigValue config_get(const Config& c, std::string_view key);
 std::string config_set(Config& c, const ConfigSetting& s);
 // Every key config_get() answers for.
 std::span<const char* const> config_keys();
+std::span<const char* const> config_choices(std::string_view key);  // the words a setting can be, for one of a few (empty: any)
 // A setting's value as init.lua writes it: true, 13, "Menlo", { "a", "b" }.
 std::string config_lua(const ConfigValue& v);
 // A string as a setting's literal value, quotes and all.

@@ -15,6 +15,7 @@
 #include <unistd.h>
 
 #include "app.hpp"
+#include "applua.hpp"
 #include "crash.hpp"
 #include "imagetabs.hpp"
 #include "inspect.hpp"
@@ -1565,6 +1566,8 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", toast_dump().c_str());
         } else if (verb == "toastclick") {  // the newest message with a button: its button
             toast_click_newest();
+        } else if (verb == "a11ydump") {  // whether a screen reader is told, and what has the keyboard as it was told
+            std::fprintf(stderr, "a11y: %s\n", a11y_dump().c_str());
         } else if (verb == "contrastdump") {  // the worst contrast of the frame's muted, faint, amber and red on its surfaces (WCAG's ratio)
             std::fprintf(stderr, "%s\n", contrast_dump().c_str());
         } else if (verb == "toastboxes") {  // each message's box, close button and button, in points, newest first (held: its time stands still)

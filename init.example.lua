@@ -237,6 +237,7 @@
 -- blit.opt.look.cursor_glide_ms = 60  -- how long the cursor takes from one place to the next; 0 = it jumps
 -- blit.opt.look.dim_inactive = 0      -- how far a split without the keyboard is dimmed toward the background (0 to 0.6)
 -- blit.opt.look.presentation_size = 0 -- the text's size in points in presentation mode; 0 = 1.6 times what it is
+-- blit.opt.look.ui_scale = 1          -- the interface (bars, panels, menus, messages) this many times its size, 0.75 to 2.5; the text has its own size
 
 ---------------------------------------------------------------- files
 -- blit.opt.files.native_dialogs = false  -- Open a file, Open a folder and Save as in the system's dialogs (on Linux the desktop portal's)

@@ -251,6 +251,33 @@ void blit_mac_menu_add(const char* menu, const char* title, int id, unsigned key
     }
 }
 
+static void blit_menu_key_in(NSMenu* m, NSInteger tag, NSString* equivalent, NSEventModifierFlags flags) {
+    for (NSMenuItem* item in m.itemArray) {
+        if (item.submenu != nil) blit_menu_key_in(item.submenu, tag, equivalent, flags);
+        else if (item.target == g_menu_target && item.tag == tag) {
+            item.keyEquivalent = equivalent;
+            item.keyEquivalentModifierMask = flags;
+        }
+    }
+}
+
+void blit_mac_menu_key(int id, unsigned key, unsigned mods) {
+    @autoreleasepool {
+        if (NSApp == nil || [NSApp mainMenu] == nil) return;
+        NSString* equivalent = @"";
+        if (key) {
+            unichar c = (unichar)key;
+            equivalent = [NSString stringWithCharacters:&c length:1];
+        }
+        NSEventModifierFlags flags = 0;
+        if (mods & 1) flags |= NSEventModifierFlagCommand;
+        if (mods & 2) flags |= NSEventModifierFlagShift;
+        if (mods & 4) flags |= NSEventModifierFlagOption;
+        if (mods & 8) flags |= NSEventModifierFlagControl;
+        blit_menu_key_in([NSApp mainMenu], id, equivalent, flags);
+    }
+}
+
 void blit_mac_menu_done(void) {
     @autoreleasepool {
         if (NSApp == nil) return;

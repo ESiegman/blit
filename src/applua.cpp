@@ -773,6 +773,7 @@ void App::script_shutdown() {
     }
     s.backlog.clear();
     s.maps.clear();
+    command_keys_reset();  // (init.lua's blit.keys: set again as it runs)
     s.pending.clear();
     s.has_exact = false;
     s.commands.clear();
@@ -869,9 +870,9 @@ std::string App::script_set(const std::string& key, const std::string& value, co
     return {};
 }
 
-// Messages: in the bottom line for a short one with Vim's modes on, in a
-// box at the bottom right otherwise; and on the standard error, and in
-// the list :messages shows.
+// Messages: in a box at the bottom right, with Vim's modes on or off (the
+// bottom line is Vim's own, for what its commands say); and on the
+// standard error, and in the list :messages shows.
 void App::notify(const std::string& text, int level, const std::string& detail) {
     const std::string& full = detail.empty() ? text : detail;
     std::fprintf(stderr, "blit: %s\n", full.c_str());
@@ -879,9 +880,8 @@ void App::notify(const std::string& text, int level, const std::string& detail) 
     ScriptUi& s = *script_;
     if (level == kError) ++s.errors;
     if (!cfg_.notify_muted.empty() && notify_muted(text)) return;  // (muted: in the history only)
-    if (level == kInfo && cfg_.modal && text.find('\n') == std::string::npos && width_of(text) < 120 && win_) {
-        vim_.say(text, false);  // (kept already)
-    } else {
+    a11y_say(text, level == kError);  // (a screen reader reads it out)
+    {
         ScriptUi::Toast t;
         t.text = text;
         t.level = level;
@@ -923,6 +923,7 @@ void App::notify(const std::string& text, int level, const std::string& detail) 
 // length, as an offer to install is.
 void App::notify_act(const std::string& text, int level, const std::string& action, std::function<void()> act) {
     std::fprintf(stderr, "blit: %s\n", text.c_str());
+    a11y_say(text + " (" + action + ": Press the message's button)", level >= kError);
     keep_message(text);
     ScriptUi& s = *script_;
     std::erase_if(s.toasts, [&](const ScriptUi::Toast& t) { return t.text == text; });

@@ -370,6 +370,33 @@ std::string first_line(const char* command) {
     return out;
 }
 
+// A key as GTK writes it ("<Control><Alt>Left", "<Primary>period"), as
+// SDL's key and mods; false for one this cannot say.
+bool gtk_chord(std::string_view s, SDL_Keycode* key, SDL_Keymod* mod) {
+    int m = 0;
+    while (s.starts_with("<")) {
+        const size_t close = s.find('>');
+        if (close == std::string_view::npos) return false;
+        const std::string_view name = s.substr(1, close - 1);
+        if (name == "Control" || name == "Ctrl" || name == "Primary") m |= SDL_KMOD_CTRL;
+        else if (name == "Alt" || name == "Mod1") m |= SDL_KMOD_ALT;
+        else if (name == "Shift") m |= SDL_KMOD_SHIFT;
+        else if (name == "Super" || name == "Meta" || name == "Mod4") m |= SDL_KMOD_GUI;
+        else return false;
+        s.remove_prefix(close + 1);
+    }
+    static constexpr std::pair<std::string_view, SDL_Keycode> kNames[] = {
+        {"Left", SDLK_LEFT}, {"Right", SDLK_RIGHT}, {"Up", SDLK_UP}, {"Down", SDLK_DOWN}, {"Page_Up", SDLK_PAGEUP}, {"Page_Down", SDLK_PAGEDOWN},
+        {"Home", SDLK_HOME}, {"End", SDLK_END}, {"space", SDLK_SPACE}, {"Tab", SDLK_TAB}, {"period", SDLK_PERIOD}, {"semicolon", SDLK_SEMICOLON},
+        {"comma", SDLK_COMMA}, {"slash", SDLK_SLASH}, {"minus", SDLK_MINUS}, {"equal", SDLK_EQUALS}, {"grave", SDLK_GRAVE}, {"Return", SDLK_RETURN}};
+    *key = 0;
+    for (const auto& [n, k] : kNames)
+        if (s == n) *key = k;
+    if (!*key && s.size() == 1 && std::isalnum(static_cast<unsigned char>(s[0]))) *key = static_cast<SDL_Keycode>(std::tolower(static_cast<unsigned char>(s[0])));
+    *mod = static_cast<SDL_Keymod>(m);
+    return *key != 0;
+}
+
 // Whether the desktop asks for less motion: 1 yes, 0 no. $BLIT_REDUCE_MOTION
 // (1 or 0) says so in its place (the tests).
 int system_reduces_motion() {
@@ -392,6 +419,65 @@ int system_reduces_motion() {
 }
 
 }  // namespace
+
+// The desktop's keys (GNOME's workspaces and input sources, as gsettings
+// has them) and IBus's (its emoji and Unicode boxes) that are a command's
+// keys too: the desktop takes them first, so blit never sees them. A line
+// each. $BLIT_DESKTOP_KEYS ("what=<Control><Alt>Left;...") stands in for
+// gsettings (the tests). Off Linux, nothing.
+std::string App::desktop_key_clashes() const {
+#if defined(__linux__)
+    std::vector<std::pair<std::string, std::string>> taken;  // (what has it, the key as GTK writes it)
+    if (const char* e = std::getenv("BLIT_DESKTOP_KEYS"); e) {
+        const std::string all = e;
+        for (size_t at = 0; at < all.size();) {
+            const size_t semi = std::min(all.find(';', at), all.size());
+            const std::string one = all.substr(at, semi - at);
+            if (const size_t eq = one.find('='); eq != std::string::npos) taken.emplace_back(one.substr(0, eq), one.substr(eq + 1));
+            at = semi + 1;
+        }
+    } else {
+        static const std::vector<std::pair<std::string, std::string>> asked = [] {
+            std::vector<std::pair<std::string, std::string>> out;
+            if (first_line("command -v gsettings 2>/dev/null").empty()) return out;
+            static constexpr std::pair<const char*, const char*> kKeys[] = {
+                {"org.gnome.desktop.wm.keybindings", "switch-to-workspace-left"}, {"org.gnome.desktop.wm.keybindings", "switch-to-workspace-right"},
+                {"org.gnome.desktop.wm.keybindings", "switch-to-workspace-up"},   {"org.gnome.desktop.wm.keybindings", "switch-to-workspace-down"},
+                {"org.gnome.desktop.wm.keybindings", "move-to-workspace-left"},   {"org.gnome.desktop.wm.keybindings", "move-to-workspace-right"},
+                {"org.gnome.desktop.wm.keybindings", "move-to-workspace-up"},     {"org.gnome.desktop.wm.keybindings", "move-to-workspace-down"},
+                {"org.gnome.desktop.wm.keybindings", "switch-input-source"},      {"org.freedesktop.ibus.panel.emoji", "hotkey"},
+                {"org.freedesktop.ibus.panel.emoji", "unicode-hotkey"},
+            };
+            for (const auto& [schema, key] : kKeys) {
+                const std::string got = first_line(("gsettings get " + std::string(schema) + " " + key + " 2>/dev/null").c_str());
+                const std::string what = std::string(std::string_view(schema).ends_with("emoji") ? "IBus's " : "the desktop's ") + key;
+                for (size_t at = 0; (at = got.find('<', at)) != std::string::npos;) {  // (['<Control><Alt>Left', '<Super>Page_Up'])
+                    const size_t end = got.find_first_of("',]", at);
+                    out.emplace_back(what, got.substr(at, end == std::string::npos ? std::string::npos : end - at));
+                    if (end == std::string::npos) break;
+                    at = end;
+                }
+            }
+            return out;
+        }();
+        taken = asked;
+    }
+    std::string out;
+    for (const auto& [what, chord] : taken) {
+        SDL_KeyboardEvent k{};
+        if (!gtk_chord(chord, &k.key, &k.mod)) continue;
+        const std::vector<std::string> cmds = commands_with_key(k);
+        if (cmds.empty()) continue;
+        std::string also;
+        for (const std::string& c : cmds) also += (also.empty() ? "\"" : ", \"") + c + "\"";
+        out += chord_text(k.key, k.mod) + ": " + what + " has it, before " + also + "\n";
+    }
+    return out;
+#else
+    return {};
+#endif
+}
+
 
 // The desktop asked again (as blit starts, and each time it comes to the
 // front: the setting may have been changed meanwhile), on a thread, as it
@@ -491,6 +577,15 @@ void App::doctor() {
                 env_or("QT_IM_MODULE").c_str(), env_or("SDL_IM_MODULE").c_str());
     std::printf("            running: %s%s\n", fcitx ? "fcitx5" : ibus ? "ibus" : "no fcitx5 nor ibus",
                 fcitx || ibus ? " (blit shows what it composes at the cursor, and its candidates open there)" : " (dead keys and Compose still work)");
+    if (!commands_) commands_create();  // (--doctor stops before they are made: their keys, to compare)
+    if (const std::string clashes = desktop_key_clashes(); !clashes.empty()) {
+        std::printf("keys        the desktop's that blit never sees (blit.keys in init.lua gives a command others):\n");
+        for (size_t at = 0; at < clashes.size();) {
+            const size_t nl = std::min(clashes.find('\n', at), clashes.size());
+            std::printf("          %s\n", clashes.substr(at, nl - at).c_str());
+            at = nl + 1;
+        }
+    }
 #endif
     std::printf("drawing     %s\n", !gpu_.software()          ? "the GPU's driver (--software or BLIT_SOFTWARE=1: with the CPU, lavapipe)"
                                      : gpu_.gpu_failed().empty() ? "with the CPU (lavapipe), as asked"
@@ -647,5 +742,78 @@ std::string App::ime_dump() const {
     return "ime \"" + ime_text_ + "\" start " + std::to_string(ime_start_) + " length " + std::to_string(ime_len_) + " area " + std::to_string(ime_area_.x) + "," +
            std::to_string(ime_area_.y) + " " + std::to_string(ime_area_.w) + "x" + std::to_string(ime_area_.h);
 }
+
+}  // namespace blit
+
+#include "a11y.hpp"
+
+namespace blit {
+
+// ---------------------------------------------------------------- screen readers
+
+// What has the keyboard, told to the screen reader (a11y.hpp), if one
+// listens: the box that finds things (what it is for and what is typed;
+// the row chosen, read out as it changes), the side panel's row, else the
+// tab in front (a file's text, its caret and selection). Started at the
+// first turn with a window (or with the tests' bus).
+void App::a11y_sync() {
+    if (!a11y_tried_) {
+        if (!win_ && !std::getenv("AT_SPI_BUS_ADDRESS")) return;
+        a11y_tried_ = true;
+        a11y_ = A11y::start("blit");
+    }
+    if (!a11y_ || !pane_ || !pane_->doc) return;
+    A11yFocus f;
+    std::string key;
+    std::string chosen;
+    if (find_open_) {
+        std::string heading, typed;
+        find_a11y(&heading, &typed, &chosen);
+        f.kind = A11yFocus::kEntry;
+        f.name = heading;
+        f.description = chosen;
+        f.rev = std::hash<std::string>{}(typed);
+        f.text = [typed] { return typed; };
+        f.caret = typed.size();
+        f.editable = true;
+        key = "find " + heading;
+    } else if (panel_has_keyboard()) {
+        static const char* const kTabs[] = {"Files", "Problems", "Git", "Profile", "Debug", "Build", "Tests", "Targets"};
+        const u32 tab = panel_tab();
+        f.kind = A11yFocus::kListItem;
+        const std::string row = tab == 0 ? panel_selected() : std::string();
+        f.name = std::string(tab < std::size(kTabs) ? kTabs[tab] : "Side panel") + (row.empty() ? "" : ": " + row.substr(row.rfind('/') + 1));
+        key = "panel " + std::to_string(tab) + " " + row;
+    } else {
+        Doc& d = *pane_->doc;
+        f.kind = d.term ? A11yFocus::kTerminal : A11yFocus::kText;
+        f.name = d.title.empty() ? (d.ed.path.empty() ? std::string("Untitled") : d.ed.path.substr(d.ed.path.rfind('/') + 1)) : d.title;
+        f.description = d.read_only ? "read only" : "";
+        f.editable = !d.read_only && !d.term;
+        if (!d.term) {
+            const Editor& ed = d.ed;
+            constexpr u64 kMost = 1u << 20;  // (a file's first megabyte: past it, the caret's place is the end)
+            f.rev = ed.revision();
+            f.text = [&ed] { return ed.buf.text(0, std::min<u64>(ed.buf.size(), kMost)); };
+            f.caret = std::min<u64>(ed.cursor(), kMost);
+            u64 lo = ed.sel_min(), hi = ed.sel_max();
+            if (vim_selection(&lo, &hi) || hi > lo) f.sel0 = std::min<u64>(lo, kMost), f.sel1 = std::min<u64>(hi, kMost);
+        }
+        key = "doc " + std::to_string(d.id);
+    }
+    if (key != a11y_key_) a11y_key_ = key, ++a11y_id_;
+    f.id = a11y_id_;
+    a11y_->update(f);
+    if (chosen != a11y_chosen_) {
+        a11y_chosen_ = chosen;
+        if (!chosen.empty()) a11y_->announce(chosen, false);
+    }
+}
+
+void App::a11y_say(const std::string& text, bool urgent) {
+    if (a11y_) a11y_->announce(text, urgent);
+}
+
+std::string App::a11y_dump() const { return a11y_ ? "on: " + a11y_key_ : "off"; }
 
 }  // namespace blit

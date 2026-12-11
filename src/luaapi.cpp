@@ -210,6 +210,34 @@ struct ScriptApi {
         return opt_put(L, opt_name(L, 2), 3, where);
     }
 
+    // blit.keys["Show Build"] = "<C-S-y>" (a list for more than one, false
+    // for none): a command's keys, wherever they are shown and run.
+    static int keys_newindex(lua_State* L) {
+        if (!is_str(L, 2)) return fail("blit.keys: a command's name (as the command search has it) is a string");
+        const std::string title(str_at(L, 2));
+        std::vector<std::string> chords;
+        bool none = false;
+        if (lua_isboolean(L, 3) && !lua_toboolean(L, 3)) none = true;
+        else if (is_str(L, 3)) chords.emplace_back(str_at(L, 3));
+        else if (lua_istable(L, 3)) {
+            for (lua_Integer i = 1;; ++i) {
+                lua_rawgeti(L, 3, i);
+                if (lua_isnil(L, -1)) {
+                    lua_pop(L, 1);
+                    break;
+                }
+                if (!is_str(L, -1)) return fail("blit.keys[\"%s\"]: each key is a string, as \"<C-S-y>\"", title.c_str());
+                chords.emplace_back(str_at(L, -1));
+                lua_pop(L, 1);
+            }
+        } else {
+            return fail("blit.keys[\"%s\"]: a key (\"<C-S-y>\"), a list of them, or false for none", title.c_str());
+        }
+        const std::string wrong = app(L).command_keys_set(title, none ? nullptr : &chords);
+        if (!wrong.empty()) return fail("%s", wrong.c_str());
+        return 0;
+    }
+
     // ------------------------------------------------ text, for showing
 
     // tostring(v), protected (its __tostring may fail): "?" if it does.
@@ -643,6 +671,13 @@ struct ScriptApi {
         lua_setfield(L, -2, "opt");
         lua_newtable(L);
         lua_setfield(L, -2, "g");
+        // blit.keys (its own table, empty: each key set goes to the command).
+        lua_newtable(L);
+        lua_createtable(L, 0, 1);
+        lua_pushcfunction(L, api<keys_newindex>);
+        lua_setfield(L, -2, "__newindex");
+        lua_setmetatable(L, -2);
+        lua_setfield(L, -2, "keys");
         // blit.gpu.engines[host] (data only): the GPU's tools on that machine
         // ("here": this one), each the words its command starts with.
         // blit.gpu.insns[prefix] (data only): words of your own for the ISA

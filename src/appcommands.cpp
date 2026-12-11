@@ -113,6 +113,7 @@ constexpr std::pair<std::string_view, std::string_view> kRenamed[] = {
     {"Show the CI runs", "CI: Show the runs"},
     {"Cancel the CI run", "CI: Cancel the run"},
     {"Submit the file as a Slurm job", "Slurm: Submit the file as a job"},
+    {"Broadcast typing to this terminal (or stop)", "Broadcast typing to this terminal (on or off)"},
 };
 
 constexpr NeedOf kNeeds[] = {
@@ -344,8 +345,11 @@ struct App::Commands {
         bool cells = false;             // a "# %%" cell's: listed only for a notebook or a file of a language with cells (Python, Julia, R, MATLAB)
         u32 needs = 0;                  // what it needs to be offered (App::CommandNeed: kNeeds below, and the three above)
         std::function<int()> state;     // one that turns something on or off: whether it is on (the command search says)
+        std::vector<Chord> builtin;     // the keys blit gives it (`keys` are init.lua's blit.keys where it set them)
+        bool user = false;              // its keys are init.lua's: command_key runs it by them, whoever handled them before
     };
     std::vector<Command> all;
+    bool rebound = false;  // init.lua's blit.keys changed some
     std::unordered_map<std::string_view, u32> by_title;  // (each title's place in `all`, made once the list is)
     // The side panel's tabs a command shows (the panel's own numbers are one
     // more: its first tab, Files, has a command of its own).
@@ -572,6 +576,19 @@ void App::commands_create() {
     sent("Make the text bigger", {key(SDLK_EQUALS, kP)});
     sent("Make the text smaller", {key(SDLK_MINUS, kP)});
     sent("Reset text size", {key(SDLK_0, kP)});
+    // The interface's size (the bars, panels, menus and messages), the text
+    // as it is: look.ui_scale, kept for this run (init.lua keeps it).
+    auto ui_size = [this](float to) {
+        to = std::clamp(std::round(to * 20) / 20, 0.75f, 2.5f);
+        char num[16];
+        std::snprintf(num, sizeof num, "%g", static_cast<double>(to));
+        if (const std::string wrong = script_set("look.ui_scale", num, "command"); !wrong.empty()) return notify(wrong, kError);
+        notify("The interface at " + std::to_string(static_cast<int>(std::lround(to * 100))) + "% (blit.opt.look.ui_scale = " + num + " in init.lua keeps it)");
+        dirty_ = true;
+    };
+    own("Make the interface bigger", {}, [this, ui_size] { ui_size(cfg_.ui_scale + 0.1f); });
+    own("Make the interface smaller", {}, [this, ui_size] { ui_size(cfg_.ui_scale - 0.1f); });
+    own("Reset the interface size", {}, [ui_size] { ui_size(1); });
     // (One split's own text size, the window's keys with Option or Alt: appzoom.cpp.)
     own("Make this split's text bigger", {key(SDLK_EQUALS, kP | kA)}, [this] { pane_zoom_step(1); });
     own("Make this split's text smaller", {key(SDLK_MINUS, kP | kA)}, [this] { pane_zoom_step(-1); });
@@ -588,10 +605,13 @@ void App::commands_create() {
     sent("Split to the right", {key(SDLK_BACKSLASH, kP)});
     sent("Split below", {key(SDLK_BACKSLASH, kP | kS)});
     sent("Close the split", {key(SDLK_W, kP | kS)});
-    sent("Go to the split on the left", {key(SDLK_LEFT, kP | kA)});
-    sent("Go to the split on the right", {key(SDLK_RIGHT, kP | kA)});
-    sent("Go to the split above", {key(SDLK_UP, kP | kA)});
-    sent("Go to the split below", {key(SDLK_DOWN, kP | kA)});
+    // (Off a Mac the desktop often has Ctrl+Alt+arrows for its workspaces,
+    // GNOME's, Xfce's, Cinnamon's: Alt with Vim's h j k l goes there too.)
+    auto go = [&](SDL_Keycode arrow, SDL_Keycode letter) { return mac ? std::vector<Chord>{key(arrow, kP | kA)} : std::vector<Chord>{key(arrow, kP | kA), key(letter, kA)}; };
+    own("Go to the split on the left", go(SDLK_LEFT, SDLK_H), [this] { focus_towards(kEdgeLeft); });
+    own("Go to the split on the right", go(SDLK_RIGHT, SDLK_L), [this] { focus_towards(kEdgeRight); });
+    own("Go to the split above", go(SDLK_UP, SDLK_K), [this] { focus_towards(kEdgeTop); });
+    own("Go to the split below", go(SDLK_DOWN, SDLK_J), [this] { focus_towards(kEdgeBottom); });
     own("Move the tab to the split on the left", {key(SDLK_LEFT, kP | kA | kS)}, [this] { tab_to_split(kEdgeLeft); });
     own("Move the tab to the split on the right", {key(SDLK_RIGHT, kP | kA | kS)}, [this] { tab_to_split(kEdgeRight); });
     own("Move the tab to the split above", {key(SDLK_UP, kP | kA | kS)}, [this] { tab_to_split(kEdgeTop); });
@@ -897,7 +917,7 @@ void App::commands_create() {
     in_term("Go to the next prompt", also({key(SDLK_DOWN, kP)}, {key(SDLK_DOWN, kP | kS)}), [this] { term_prompt(1); });
     in_term("Select the command's output", mac ? std::vector<Chord>{key(SDLK_A, kP | kS)} : std::vector<Chord>{}, [this] { term_select_output(); });
     own("Copy mode in the terminal (Vim's keys over its lines)", {}, [this] { term_copy_mode(); });
-    own("Broadcast typing to this terminal (or stop)", {}, [this] { term_broadcast(0); });
+    own("Broadcast typing to this terminal (on or off)", {}, [this] { term_broadcast(0); });
     own("Broadcast typing to every terminal", {}, [this] { term_broadcast(1); });
     own("Stop broadcasting typing", {}, [this] { term_broadcast(-1); });
     own("Send the lines to the terminal", {}, [this] { term_send_lines(); });
@@ -1256,7 +1276,7 @@ void App::commands_create() {
     own("Debug the test at the cursor", {}, [this] { test_debug_here(); });
     own("Look for the tests again", {}, [this] { test_find(); });
     own("Show the test's waves", {}, [this] { test_waves_chosen(); });
-    own("Show Targets", {key(SDLK_H, kP | kA)}, [this] { panel_show_tab(7); });
+    own("Show Targets", {key(SDLK_G, kP | kA)}, [this] { panel_show_tab(7); });
     own("Show or hide the Inspector", {key(SDLK_I, kP | kA)}, [this] { lab_toggle_inspector(); });
     own("Look for targets again", {}, [this] { lab_rescan(); });
     own("Show Tests", {key(SDLK_J, kP | kS)}, [this] {
@@ -1444,8 +1464,88 @@ void App::commands_create() {
     state("Show or hide the Inspector", [this] { return lab_inspector_on() ? 1 : 0; });
     state("Show or hide the terminal", [this] { return dock_pane() ? 1 : 0; });
     state("Show or hide who changed each line (git blame)", [this] { return pane_->doc->blame_on ? 1 : 0; });
+    for (Commands::Command& cmd : c) cmd.builtin = cmd.keys;
     for (const auto& [was, now] : kRenamed)  // (a name it had finds it too)
         if (const auto it = commands_->by_title.find(now); it != commands_->by_title.end()) commands_->by_title.emplace(was, it->second);
+}
+
+// A chord in Vim's notation, as init.lua's blit.keys writes it: "<C-S-y>",
+// "<D-k>" (Cmd on a Mac; Ctrl, the editor's own key, elsewhere), "<A-z>",
+// "<F5>". False, saying why in *err, if it is not one key with its mods.
+static bool chord_of(std::string_view notation, Chord* out, std::string* err) {
+    std::vector<MapKey> keys;
+    if (!parse_keys(notation, "\\", &keys, err)) return false;
+    if (keys.size() != 1) return *err = "\"" + std::string(notation) + "\" is not one key (a run of keys is a mapping's: blit.map)", false;
+    const MapKey& k = keys[0];
+    int mod = 0;
+    if (k.mods & MapKey::kCmd) mod |= kPrimaryMod;
+    if (k.mods & MapKey::kCtrl) mod |= SDL_KMOD_CTRL;
+    if (k.mods & MapKey::kAlt) mod |= SDL_KMOD_ALT;
+    if (k.mods & MapKey::kShift) mod |= SDL_KMOD_SHIFT;
+    SDL_Keycode key = 0;
+    switch (k.kind) {
+        case MapKey::kEsc: key = SDLK_ESCAPE; break;
+        case MapKey::kEnter: key = SDLK_RETURN; break;
+        case MapKey::kBackspace: key = SDLK_BACKSPACE; break;
+        case MapKey::kTab: key = SDLK_TAB; break;
+        case MapKey::kLeft: key = SDLK_LEFT; break;
+        case MapKey::kRight: key = SDLK_RIGHT; break;
+        case MapKey::kUp: key = SDLK_UP; break;
+        case MapKey::kDown: key = SDLK_DOWN; break;
+        case MapKey::kHome: key = SDLK_HOME; break;
+        case MapKey::kEnd: key = SDLK_END; break;
+        case MapKey::kPageUp: key = SDLK_PAGEUP; break;
+        case MapKey::kPageDown: key = SDLK_PAGEDOWN; break;
+        case MapKey::kDelete: key = SDLK_DELETE; break;
+        case MapKey::kFn: key = k.ch >= 1 && k.ch <= 12 ? static_cast<SDL_Keycode>(SDLK_F1 + k.ch - 1) : 0; break;
+        default:
+            if (k.ch >= 'A' && k.ch <= 'Z') key = static_cast<SDL_Keycode>(k.ch - 'A' + 'a'), mod |= SDL_KMOD_SHIFT;  // (a capital: Shift and its letter)
+            else if (k.ch > ' ' && k.ch < 0x7F) key = static_cast<SDL_Keycode>(k.ch);
+            else if (k.ch == ' ') key = SDLK_SPACE;
+    }
+    if (!key) return *err = "\"" + std::string(notation) + "\" is not a key a command can have", false;
+    if (!(mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) && k.kind != MapKey::kFn)
+        return *err = "\"" + std::string(notation) + "\" has no Ctrl, Alt or Cmd: it is the text's (give it one, or map it with blit.map)", false;
+    out->key = key;
+    out->mods = mods_of(static_cast<SDL_Keymod>(mod));
+    return true;
+}
+
+// init.lua's blit.keys["Show Build"] = "<C-S-y>" (or a list of them, or
+// false for none): the command's keys, wherever they are shown, and the
+// keys that run it; another command that had one of them no longer does.
+// "" if done, else what was wrong.
+std::string App::command_keys_set(std::string_view title, const std::vector<std::string>* chords) {
+    if (!commands_) return "the commands are not made yet";
+    const u32 id = command_id(title);
+    if (id == ~0u) return "blit.keys: no command is called \"" + std::string(title) + "\" (the command search's names)";
+    std::vector<Chord> keys;
+    for (const std::string& n : chords ? *chords : std::vector<std::string>()) {
+        Chord ch;
+        std::string err;
+        if (!chord_of(n, &ch, &err)) return "blit.keys[\"" + std::string(title) + "\"]: " + err;
+        keys.push_back(ch);
+    }
+    auto same = [](const Chord& a, const Chord& b) { return a.key == b.key && a.mods == b.mods; };
+    for (Commands::Command& c : commands_->all) {  // (one key, one command)
+        const size_t had = c.keys.size();
+        std::erase_if(c.keys, [&](const Chord& o) { return std::ranges::any_of(keys, [&](const Chord& k) { return same(k, o); }); });
+        if (c.keys.size() != had) c.user = true;
+    }
+    Commands::Command& c = commands_->all[id];
+    c.keys = std::move(keys);
+    c.user = commands_->rebound = true;
+    menu_keys_sync();
+    dirty_ = true;
+    return {};
+}
+
+// init.lua read again: every command's keys blit's own once more.
+void App::command_keys_reset() {
+    if (!commands_ || !commands_->rebound) return;
+    for (Commands::Command& c : commands_->all) c.keys = c.builtin, c.user = false;
+    commands_->rebound = false;
+    menu_keys_sync();
 }
 
 u32 App::command_needs(std::string_view title) const {
@@ -1565,6 +1665,25 @@ bool App::command_key(const SDL_KeyboardEvent& k) {
     if (git_view_key(k)) return true;  // a diff tab's own keys, and those of what a change's mark offers (appgit.cpp)
     const u8 m = mods_of(k.mod);
     const SDL_Keycode key = key_of(k);
+    // init.lua's keys (blit.keys) first, whoever had them before; and a key
+    // blit gives a command that init.lua took away (or gave to another)
+    // does nothing (Vim, a terminal and a mapping that want it have had it).
+    if (commands_->rebound && !command_sending_) {
+        for (u32 i = 0; i < commands_->all.size(); ++i) {
+            const Commands::Command& c = commands_->all[i];
+            if (!c.user) continue;
+            for (const Chord& ch : c.keys)
+                if (ch.key == key && ch.mods == m) {
+                    palette_run(i);
+                    return true;
+                }
+        }
+        for (const Commands::Command& c : commands_->all) {
+            if (!c.user) continue;
+            for (const Chord& ch : c.builtin)
+                if (ch.key == key && ch.mods == m && std::ranges::none_of(c.keys, [&](const Chord& o) { return o.key == key && o.mods == m; })) return true;
+        }
+    }
     // (The panel's own keys for another of its tabs: which tab a command
     // showed last no longer says which has the keyboard.)
     for (const Commands::Command& c : commands_->all) {
@@ -1784,11 +1903,11 @@ void App::palette_run(u32 id) {
     const Commands::Command& c = commands_->all[id];
     if (c.run) {
         c.run();
-    } else if (!c.keys.empty()) {  // the very key, through the handlers that own it
+    } else if (!c.builtin.empty()) {  // the very key blit gives it, through the handlers that own it
         SDL_KeyboardEvent ev{};
         ev.type = SDL_EVENT_KEY_DOWN;
-        ev.key = c.keys[0].key;
-        ev.mod = keymod_of(c.keys[0].mods);
+        ev.key = c.builtin[0].key;
+        ev.mod = keymod_of(c.builtin[0].mods);
         ev.down = true;
         command_sending_ = true;  // (the editor's, even where Vim has the key)
         on_key(ev);
@@ -2020,7 +2139,7 @@ void App::menu_create() {
         {"Edit", "E", {"Undo", "Redo", "-", "Cut", "Copy", "Paste", "Select all", "-", "Find in this file", "Replace in this file"}},
         {"View", "u >x >w >W",
          {"Open the command menu", "Command search", "-", "Show or hide the side panel", "Show Files", "Show Problems", "Show Git", "Show Build", "Show Tests", "Show Targets",
-          "Show or hide the Inspector", "Show Debug", "Show Profile", "Show or hide the terminal", "-", "Make the text bigger", "Make the text smaller", "Reset text size",
+          "Show or hide the Inspector", "Show Debug", "Show Profile", "Show or hide the terminal", "-", "Make the text bigger", "Make the text smaller", "Reset text size", "Make the interface bigger", "Make the interface smaller", "Reset the interface size",
           "Make this split's text bigger", "Make this split's text smaller", "Reset this split's text size", "Soft wrap (on or off)", "Distraction-free mode (on or off)",
           "Choose a theme\xE2\x80\xA6"}},
         {"Search", "s", {"Search in files", "Replace in files", "Search everywhere"}},
@@ -2187,10 +2306,22 @@ void App::menu_take() {
     dirty_ = true;
 }
 
+// The menu bar's keys as the commands have them now (init.lua's blit.keys).
+void App::menu_keys_sync() {
+    if (!commands_) return;
+    for (const int id : menu_ids()) {
+        const auto& keys = commands_->all[static_cast<size_t>(id)].keys;
+        unsigned key = 0, mods = 0;
+        if (!keys.empty()) key = menu_key(keys.front(), &mods);
+        blit_mac_menu_key(id, key, key ? mods : 0);
+    }
+}
+
 }  // namespace blit
 #else
 namespace blit {
 void App::menu_create() {}
+void App::menu_keys_sync() {}
 void App::menu_take() {}
 void App::menu_filter() {}
 }  // namespace blit

@@ -1374,14 +1374,45 @@ void App::editor_context(float mx, float my) {
         if (!command_exists(title)) return;
         items.push_back({label.empty() ? title : label, command_keys(title), [this, title] { command_by_title(title); }});
     };
-    own("Cut");
-    own("Copy");
-    own("Paste");
-    items.push_back({});
-    own("Go to the definition");
-    own("Peek the definition");
-    own("Find references");
-    own("Rename the symbol\xE2\x80\xA6");
+    // (What can be done here: a language server's only with one on the
+    // file, the debugger's while it runs, git's on a line it changed.)
+    const bool writable = !d.read_only && !d.vendor_locked();
+    if (writable && hi > lo) own("Cut");
+    if (hi > lo) own("Copy");
+    if (writable) own("Paste");
+    own("Select all");
+    bool server_ready = false;
+    if (lsp_.server_of(d.id, &server_ready) && server_ready) {
+        items.push_back({});
+        own("Show what this is");
+        own("Go to the definition");
+        own("Peek the definition");
+        own("Find references");
+        if (writable) {
+            own("Rename the symbol\xE2\x80\xA6");
+            own("Fixes and refactorings here (code actions)");
+            own("Format the file, or the selected lines");
+        }
+    }
+    if (writable) vim_attach();  // (its comment syntax: the language's)
+    if (writable && !vim_.comment_left.empty()) {
+        if (items.empty() || !items.back().label.empty()) items.push_back({});
+        own("Comment or uncomment the lines");
+    }
+    if (!ed.path.empty()) {
+        items.push_back({});
+        own("Add or remove a breakpoint");
+        if (debug_running()) own("Run to the cursor");
+    }
+    const u64 here = ed.buf.line_of(ed.cursor());
+    if (std::ranges::any_of(d.hunks, [&](const GitHunk& h) {
+            return (h.kind == GitHunk::kDeleted && h.line == here) || (h.kind != GitHunk::kDeleted && here >= h.line && here < u64(h.line) + h.count);
+        })) {
+        items.push_back({});
+        own("Git: Stage the change at the cursor");
+        own("Git: Show the old text of the change at the cursor");
+        if (writable) own("Git: Revert the change at the cursor");
+    }
     std::vector<ContextField> ctx = {{"buf", static_cast<i64>(d.id)}, {"file", ed.path}};
     const u64 at = ed.cursor(), line = ed.buf.line_of(at);
     ctx.push_back({"line", static_cast<i64>(line + 1)});

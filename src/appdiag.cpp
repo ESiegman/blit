@@ -60,7 +60,7 @@ void App::text_tab(const std::string& title, const std::string& text) {
             }
     Doc* d = add_doc(pane_->tab + 1);
     d->title = title;
-    d->read_only = true;
+    d->read_only = d->report = d->no_numbers = true;  // (a report: read as one)
     d->ed.open_bytes({}, text);
     d->ed.mark_saved();
     tab_show(pane_->tab + 1);
@@ -179,7 +179,10 @@ std::string App::keys_conflict_text() {
         }
         return body;
     }());
+    // The desktop's and the input method's keys over blit's (GNOME's workspaces, IBus's emoji).
+    section("The desktop's keys (blit never sees these)", desktop_key_clashes());
     if (!found) out += "\nNo binding shadows another.\n";
+    out += "\nTo give a command other keys, or none: blit.keys[\"Show Build\"] = \"<C-S-y>\" (or false) in init.lua.\n";
     out += "\nContexts: blit.map(mode, keys, what, { context = \"terminal\" }) maps keys only where that has the keyboard (see the manual's Keys).\n";
     return out;
 }

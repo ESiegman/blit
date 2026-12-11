@@ -40,6 +40,8 @@ int blit_mac_notify_for(const char* title, const char* body, unsigned long long 
 // separator.
 void blit_mac_menu_handler(void (*handler)(int id));
 void blit_mac_menu_add(const char* menu, const char* title, int id, unsigned key, unsigned mods);
+// Every item of blit's command `id`: its key equivalent now (key 0: none).
+void blit_mac_menu_key(int id, unsigned key, unsigned mods);
 // The application menu's item whose title starts so ("Settings", "Quit")
 // runs blit's command `id`: Quit asks about unsaved changes as Cmd+Q does.
 void blit_mac_menu_app_item(const char* starts, int id);

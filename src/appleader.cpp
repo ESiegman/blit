@@ -864,7 +864,7 @@ std::vector<Leaf> leader_tree() {
     cmd("ts", "send lines \xE2\x86\x92 python", "Send the lines to the Python console");
     cmd("tr", "send lines \xE2\x86\x92 terminal", "Send the lines to the terminal");
     cmd("tc", "copy mode", "Copy mode in the terminal (Vim's keys over its lines)");
-    cmd("tb", "broadcast on/off", "Broadcast typing to this terminal (or stop)");
+    cmd("tb", "broadcast on/off", "Broadcast typing to this terminal (on or off)");
     cmd("tB", "broadcast to all", "Broadcast typing to every terminal");
     cmd("tx", "stop broadcasting", "Stop broadcasting typing");
     cmd("ty", "choose python\xE2\x80\xA6", "Choose the project's Python\xE2\x80\xA6");
@@ -1012,6 +1012,9 @@ std::vector<Leaf> leader_tree() {
     cmd("u>", "split's text bigger", "Make this split's text bigger");
     cmd("u<", "split's text smaller", "Make this split's text smaller");
     cmd("u=", "split's text size reset", "Reset this split's text size");
+    cmd("uL", "bigger interface", "Make the interface bigger");
+    cmd("uS", "smaller interface", "Make the interface smaller");
+    cmd("uR", "reset interface size", "Reset the interface size");
     cmd("uh", "highlight large file", "Highlight this large file anyway");
     cmd("ui", "inspector", "Show or hide the Inspector");
 
@@ -1103,6 +1106,12 @@ struct App::LeaderUi {
     };
     std::vector<Spot> rows, caps;
     std::string hover;  // the row's key under the pointer
+    // A group with more keys than the window has room for: shown a page
+    // at a time (PageDown or Tab the next, PageUp or Shift+Tab the one
+    // before), which page of how many, and the keys it was for.
+    int page = 0, pages = 1;
+    std::string paged;
+    int win_h = 0;  // (the tests: the window's height then, px)
 };
 
 namespace {
@@ -1316,6 +1325,12 @@ bool App::leader_key(const SDL_KeyboardEvent& k) {
         return true;
     }
     if (k.key == SDLK_RETURN && !mods) return true;
+    if (!mods && (k.key == SDLK_PAGEDOWN || k.key == SDLK_PAGEUP || k.key == SDLK_TAB)) {  // (another page of a long group)
+        const bool back = k.key == SDLK_PAGEUP || (k.key == SDLK_TAB && (k.mod & SDL_KMOD_SHIFT));
+        if (u.pages > 1) u.page = (u.page + (back ? u.pages - 1 : 1)) % u.pages;
+        dirty_ = true;
+        return true;
+    }
     // Keys with text come as text; chords close it, and go where they would
     // have (but the menu's own chord only closes it).
     if (mods) {
@@ -1340,7 +1355,8 @@ std::string App::leader_dump(bool want_box) {
     if (want_box) {  // (where the card was drawn, beside what: in points)
         auto p = [&](int px) { return std::to_string(static_cast<int>(std::lround(px / density_))); };
         const int* b = leader_->box;
-        return "card " + p(b[0]) + "-" + p(b[0] + b[2]) + " | room " + p(chrome_left()) + "-" + p(px_w_ - right_px()) + " | window " + p(px_w_);
+        return "card " + p(b[0]) + "-" + p(b[0] + b[2]) + " | room " + p(chrome_left()) + "-" + p(px_w_ - right_px()) + " | window " + p(px_w_) + " | height " + p(b[1]) +
+               "-" + p(b[1] + b[3]) + " of " + p(leader_->win_h) + " | page " + std::to_string(leader_->page + 1) + " of " + std::to_string(leader_->pages);
     }
     tree_sync(*this);
     const std::string lc = leader_char(cfg_.leader);
@@ -1481,10 +1497,26 @@ void App::leader_layout(int w, int h, FrameDesc& fd) {
     const int room = std::max(right - left, pt(200));
     const int most = std::min(room - pt(80), pt(1180)) - 2 * pad;
     const int ncol = std::clamp(most / std::max(1, col_w), 1, 6);
+    const int head_h = pt(30), foot_h = pt(26);
+    // (Rows as many as the window has room for under the toolbar; more
+    // than that go to further pages.)
+    const int chrome_h = pad + head_h + pt(12) + pt(10) + foot_h + pt(12);
+    const int fit = std::max(3, (h - status_px() - vim_px() - toolbar_px() - pt(28) - chrome_h) / std::max(1, row_h));
+    const size_t per_page = static_cast<size_t>(ncol) * static_cast<size_t>(fit);
+    const std::string page_of = (u.open ? u.path : u.prefix) + "/" + std::to_string(rows.size());
+    if (u.paged != page_of) u.paged = page_of, u.page = 0;
+    u.pages = std::max<int>(1, static_cast<int>((rows.size() + per_page - 1) / per_page));
+    u.page = std::clamp(u.page, 0, u.pages - 1);
+    const size_t total = rows.size();
+    if (u.pages > 1) {
+        const size_t from = static_cast<size_t>(u.page) * per_page;
+        rows.erase(rows.begin(), rows.begin() + static_cast<std::ptrdiff_t>(std::min(from, rows.size())));
+        if (rows.size() > per_page) rows.resize(per_page);
+    }
     const int nrow = std::max(1, static_cast<int>((rows.size() + static_cast<size_t>(ncol) - 1) / static_cast<size_t>(ncol)));
     const int card_w = std::min(std::max(pt(420), ncol * col_w - pt(22) + 2 * pad), std::max(room - pt(16), pt(200)));
-    const int head_h = pt(30), foot_h = pt(26);
-    const int card_h = pad + head_h + pt(12) + nrow * row_h + pt(10) + foot_h + pt(12);
+    const int card_h = chrome_h + (u.pages > 1 ? fit : nrow) * row_h;
+    u.win_h = h;
     const int x0 = std::clamp(left + (right - left - card_w) / 2, 0, std::max(0, w - card_w)), y0 = std::max(toolbar_px(), h - status_px() - vim_px() - card_h - pt(14));
     u.box[0] = x0, u.box[1] = y0, u.box[2] = card_w, u.box[3] = card_h;
     u.rows.clear();
@@ -1522,7 +1554,8 @@ void App::leader_layout(int w, int h, FrameDesc& fd) {
             x += cw2 + pt(5);
         }
         ui.text(x + pt(6), y, head_h, title, 15, c.text, true, card_w / 2);
-        const std::string n = std::to_string(rows.size()) + (rows.size() == 1 ? " key" : " keys");
+        const std::string n = std::to_string(total) + (total == 1 ? " key" : " keys") +
+                              (u.pages > 1 ? " \xC2\xB7 page " + std::to_string(u.page + 1) + " of " + std::to_string(u.pages) : std::string());
         ui.text_end(x0 + card_w - pad, y, head_h, n, 11.5f, c.muted);
         ui.rect(x0 + pad, y + head_h + pt(5), card_w - 2 * pad, std::max(1, pt(1)), c.line);
     }
@@ -1553,9 +1586,10 @@ void App::leader_layout(int w, int h, FrameDesc& fd) {
         const std::string say = u.open ? (u.path.empty() ? "Every command, by its first letter: type it or click it" : "Backspace or the key above goes up a level") : "Vim is waiting for the next key";
         ui.text(x0 + pad, y, foot_h, say, 11.5f, c.muted, false, card_w / 2);
         int x = x0 + card_w - pad;
-        const std::vector<std::pair<std::string, std::string>> keys =
+        std::vector<std::pair<std::string, std::string>> keys =
             u.open ? std::vector<std::pair<std::string, std::string>>{{lead + " :", "every command"}, {"Esc", "close"}, {"\xE2\x8C\xAB", "back"}}
                    : std::vector<std::pair<std::string, std::string>>{{"Esc", "cancel"}};
+        if (u.open && u.pages > 1) keys.insert(keys.begin(), {"Tab", "more"});
         for (const auto& [k, what] : keys) {
             const int ww = ui.text_w(what, 11.5f);
             x -= ww;

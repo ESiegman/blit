@@ -475,6 +475,12 @@ struct Parser {
             h.env.push_back(var + "=" + s);
             return;
         }
+        if (key == "look.ui_scale") {
+            double n = 0;
+            if (!as_number(v, &n) || n < 0.75 || n > 2.5) return warn("look.ui_scale should be a number from 0.75 to 2.5 (1 is the usual size)");
+            c.ui_scale = static_cast<float>(n);
+            return;
+        }
         if (key == "look.presentation_size") {
             double n = 0;
             if (!as_number(v, &n) || n < 0 || n > 96) return warn("look.presentation_size should be a size from 6 to 96, or 0");
@@ -1365,6 +1371,7 @@ const Getter kGetters[] = {
     BLIT_GET("updates.auto", flag(c.update_auto)),
     BLIT_GET("crash.reports", flag(c.crash_reports)),
     BLIT_GET("look.presentation_size", num(c.presentation_size)),
+    BLIT_GET("look.ui_scale", num(c.ui_scale)),
     BLIT_GET("editor.soft_wrap_languages", list(c.soft_wrap_languages)),
     BLIT_GET("editor.modal", flag(c.modal)),
     BLIT_GET("syntax.enabled", flag(c.syntax)),
@@ -1512,6 +1519,19 @@ std::string config_lua(const ConfigValue& v) {
         }
         default: return {};
     }
+}
+
+// The words a setting can be, for one that is one of a few ("" none: any value of its kind).
+std::span<const char* const> config_choices(std::string_view key) {
+    static constexpr const char* kOnOff[] = {"auto", "on", "off"};
+    static constexpr const char* kEnds[] = {"cr", "lf", "crlf"};
+    static constexpr const char* kMotion[] = {"system", "on", "off"};
+    static constexpr const char* kPoll[] = {"network", "always", "never"};
+    if (key == "terminal.predict") return kOnOff;
+    if (key == "serial.line_end" || key == "rtt.line_end") return kEnds;
+    if (key == "look.reduce_motion") return kMotion;
+    if (key == "panel.watch_poll") return kPoll;
+    return {};
 }
 
 std::span<const char* const> config_keys() {

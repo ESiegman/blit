@@ -334,6 +334,7 @@ struct Doc {
     bool vendor_allowed = false;
     bool vendor_locked() const { return !vendored.empty() && !vendor_allowed; }
     bool no_numbers = false;  // drawn with no line numbers (the debug console: its lines are not a file's)
+    bool report = false;      // a report blit wrote (a text tab, a .txt in its cache): read, not edited; no numbers, mode or Ln, Col
     bool loading = false;  // a file on another machine, on its way (read only until it is here: see appremote.cpp)
     bool must_exist = false;  // (and asked for as one that is there, by gf or a click: if it is not, its tab goes)
     u64 goto_line = ~0ull;  // and where the cursor goes when it is (a line from 0, and a byte in it)
@@ -1256,6 +1257,18 @@ private:
     std::string find_dump();
     std::string find_edge_dump();  // (tests: the box's lower edge against the start screen's rows)
     std::string find_heading() const;  // (the tests: what the box says it lists, "References (4)")
+    void find_a11y(std::string* heading, std::string* typed, std::string* chosen) const;  // (a screen reader's: the box's purpose, what is typed, the row chosen)
+    // Screen readers (a11y.hpp; AT-SPI on Linux): told what has the keyboard
+    // each turn of the loop, and the messages as they come (appdesktop.cpp).
+    std::shared_ptr<class A11y> a11y_;
+    bool a11y_tried_ = false;
+    u64 a11y_id_ = 0;
+    std::string a11y_key_, a11y_chosen_;
+    void a11y_sync();
+    std::string a11y_dump() const;  // (tests) what a reader is told has the keyboard
+public:
+    void a11y_say(const std::string& text, bool urgent);  // a message, read out
+private:
     std::string find_scroll() const;   // (the tests: the box's first row on show, the chosen one, of how many)
     std::string find_inks_dump();  // (tests) the inks of the rows' secondary text
     std::string find_preview_dump();  // (tests) the preview: where, its file and first lines, whether coloured
@@ -1657,7 +1670,9 @@ private:
     void container_open(bool anew);
     // Updates (appupdate.cpp).
     static std::string version();
+public:
     static std::string build_line();  // "blit 1.2.3 · Linux x86_64 · GCC 16.1": --version, --info, About blit
+private:
     static std::string manual_dir();  // blit's own manual (docs/*.md) beside the program, or the sources'; "" none
     void manual_open(const std::string& page);  // a page of it ("" the first, "commands" ...) in the Markdown preview (appupdate.cpp)
     void manual_help(const std::string& topic);  // :help TOPIC
@@ -3216,6 +3231,7 @@ private:
     bool command_key_now(std::string_view title, SDL_KeyboardEvent* out);
     std::string command_clashes();  // (for the tests: chords two commands have)
     std::vector<std::string> commands_with_key(const SDL_KeyboardEvent& k) const;  // the commands a chord is a key of
+    std::string desktop_key_clashes() const;  // the desktop's and the input method's keys that are blit's commands' too, a line each (appdesktop.cpp)
     std::string leader_conflicts() const;  // the \ menu's keys a plugin put over blit's own (appleader.cpp)
     // appdiag.cpp: the keys' conflicts, the self-diagnostics view, the network log.
     std::string keys_conflict_text();
@@ -3293,6 +3309,7 @@ private:
     void palette_run(u32 id);
     void menu_create();  // the macOS menu bar's File, Edit, View, Go, Run and Help
     void menu_take();    // what was clicked in it, run
+    void menu_keys_sync();  // its keys as the commands have them now (init.lua's blit.keys)
     void menu_filter();  // its items for kinds of target the project has not, hidden (and shown again)
     static std::string chord_text(SDL_Keycode key, SDL_Keymod mod);
     void tab_shift(int by);
@@ -4204,6 +4221,8 @@ public:
         kNeedText = 1u << 19,    // a tab with text of its own in front (not a terminal, a picture, a PDF ...)
     };
     u32 command_needs(std::string_view title) const;  // (0: offered wherever; a plugin's too)
+    std::string command_keys_set(std::string_view title, const std::vector<std::string>* chords);  // init.lua's blit.keys (nullptr: none); "" or what was wrong
+    void command_keys_reset();  // every command's keys blit's own again (init.lua read again)
     u32 lab_have(bool ready) const;                   // the project's needs met now (all of them until it is looked through)
     u32 front_have() const;                           // the front's needs met now
     bool command_offered(std::string_view title) const;  // lab_allows and command_here: what the menus list

@@ -202,7 +202,8 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
     static const std::string cache = cache_dir();
     const bool generated = (d.read_only && (ed.path.empty() || ed.path.starts_with(cache))) || debug_console_doc(d);
     const bool start = start_shown();  // the start screen, or its New project tab: the project folder and the settings file
-    const bool modal = cfg_.modal && text && !start;
+    const bool page = d.report || d.settings;  // (a report blit wrote, the settings screen: read, no mode, place or language to show)
+    const bool modal = cfg_.modal && text && !start && !page;
     const bool round = l.pill > 0;
     const std::string* root = panel_root();
     // In the studio frame its words are in the UI typeface over empty cells,
@@ -568,7 +569,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
             bool py_missing = false;
             if (const std::string py = start ? std::string() : py_status(d, &py_missing); !py.empty())
                 u.right.push_back({py, py_missing ? ink::kWarning : ink::kMuted, kPython, 2, 3});  // (a click: another chosen)
-            if (text) {
+            if (text && !page) {
                 // (Room kept for the file's longest line number and a column of
                 // two figures: what is beside it does not come and go as it moves.)
                 Seg at{at_text(), ink::kMuted, kGoLine, 2, 5};
@@ -590,7 +591,8 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
                 u.colours_key = colours;
                 u.no_colours = grammar_missing();
             }
-            if (text) {
+            if (text && d.report) u.right.push_back({"Report, read only", ink::kMuted, kNone, 2, 3});
+            if (text && !page) {
                 // (HIP's files are C++'s to the grammar and clangd: named as what they are.)
                 const bool hip = u.lang == "cpp" && (ed.path.ends_with(".hip") || ed.path.ends_with(".hip.cpp"));
                 u.right.push_back({hip ? std::string("HIP") : u.c_header ? std::string("C") : u.lang.empty() ? std::string("Plain text") : language_name(u.lang, cfg_.grammars), ink::kMuted, kLanguage, 2, 3});

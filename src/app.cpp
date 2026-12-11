@@ -929,6 +929,9 @@ bool App::open_path(const char* p, bool must_exist) {
     }
     if (!remote && SDL_GetPathInfo(p, nullptr)) recent_add(p, false);  // (one that is there: a new one is not, yet)
     if (!remote) fresh->disk_stamp = file_stamp(p);
+    // (A text report blit wrote in its cache, OpenMP's, a topology's ...: read as one.)
+    static const std::string cache = cache_dir() + "/";
+    if (!remote && full.starts_with(cache) && full.ends_with(".txt")) fresh->report = fresh->read_only = fresh->no_numbers = true;
     fresh->id = next_doc_id_++;
     const bool reuse = pane_->doc->ed.path.empty() && !pane_->doc->ed.modified() && pane_->doc->ed.buf.size() == 0 && !pane_->doc->read_only;  // (not a profile's tab)
     size_t at = pane_->tab + 1;
@@ -3139,6 +3142,7 @@ bool App::loop_once(int block_ms) {
     }
     use_note();      // (a file come to the front since: counted for Go to file's ranking)
     install_sync();  // (a program found missing since: offered)
+    a11y_sync();     // (a screen reader told what has the keyboard now: appdesktop.cpp)
     emb_tick();  // (a Lua decoder's bytes given to it, macros sent every so often, the DMA check's worker done: appemb.cpp)
     if (script_) {
         const u64 t0 = now_ns();

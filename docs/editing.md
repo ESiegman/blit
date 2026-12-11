@@ -1063,6 +1063,28 @@ set to instant, or macOS's Reduce motion. `blit.opt.look.reduce_motion =
 "on"` stops them whatever the desktop says, `"off"` keeps them, and
 `BLIT_REDUCE_MOTION=1` does the same as `"on"` for one run.
 
+The quieter words of the interface (hints, what is off, a path) are drawn
+at 4.5:1 against the bars and panels or more, and its rules and resting
+icons at 3:1, in every theme: a theme's colour that reads less well is
+moved toward its text's colour until it does.
+
+**The interface's size.** `blit.opt.look.ui_scale` (0.75 to 2.5; 1 the
+usual) makes the bars, panels, menus and messages bigger or smaller, the
+text as it is (its own size is Cmd+= and Cmd+-). **Make the interface
+bigger**, **Make the interface smaller** and **Reset the interface size**
+(`\ u L`, `\ u S`, `\ u R`) change it for the run.
+
+**Screen readers.** On Linux, blit tells a screen reader (Orca, through
+AT-SPI) what has the keyboard: the text of the file in front (its first
+megabyte), its caret and selection, with what is typed and taken out as it
+changes; the box that finds things, what is typed in it and the row
+chosen (read out as it moves); the side panel's tab and row; and every
+message, read out as it comes (an error's at once). It starts when the
+desktop's screen reader is on (`BLIT_A11Y=1` starts it anyway, `0` never),
+and costs nothing otherwise. Where things are on the screen is not told
+yet, nor a terminal's text, the panels' rows other than the Files tab's,
+or the menus; on a Mac, VoiceOver gets nothing yet.
+
 ## Terminal
 
 **Ctrl+\`** opens a terminal in a split along the bottom (the one the

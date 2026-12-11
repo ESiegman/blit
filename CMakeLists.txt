@@ -463,6 +463,11 @@ target_sources(blit PRIVATE src/appmatlab.cpp src/appmatlabui.cpp src/matlabdap.
 target_sources(blit PRIVATE src/appvalidusage.cpp)
 # Living on a desktop: saving as root, the environment report, the system's settings.
 target_sources(blit PRIVATE src/appdesktop.cpp)
+# Screen readers: AT-SPI on Linux (libdbus opened as blit starts, not linked).
+target_sources(blit PRIVATE src/atspi.cpp)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  target_link_libraries(blit PRIVATE ${CMAKE_DL_LIBS})
+endif()
 # The system's notifications (a task that ended behind another window).
 target_sources(blit PRIVATE src/notify.cpp)
 # What blit says about itself: the keys' conflicts, its own state, what it
@@ -655,6 +660,19 @@ if(BLIT_DEV)
   add_executable(blit_livewatch_test tests/livewatch_test.cpp src/livewatch.cpp src/loopback.cpp)
   target_link_libraries(blit_livewatch_test PRIVATE blit_core blit_lsp)
   add_test(NAME livewatch COMMAND blit_livewatch_test)
+  # Screen readers: the AT-SPI bridge against a D-Bus server of the test's own (tests/a11y_test.cpp).
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    find_package(PkgConfig QUIET)
+    if(PkgConfig_FOUND)
+      pkg_check_modules(BLIT_DBUS_TEST QUIET IMPORTED_TARGET dbus-1)
+    endif()
+    if(BLIT_DBUS_TEST_FOUND)
+      add_executable(blit_a11y_test tests/a11y_test.cpp src/atspi.cpp)
+      target_include_directories(blit_a11y_test PRIVATE src)
+      target_link_libraries(blit_a11y_test PRIVATE PkgConfig::BLIT_DBUS_TEST ${CMAKE_DL_LIBS} Threads::Threads)
+      add_test(NAME a11y COMMAND blit_a11y_test)
+    endif()
+  endif()
   # Live sharing's transforms, join strings, tokens and listener (tests/drive/share.py drives two blits).
   add_executable(blit_share_test tests/share_test.cpp src/share.cpp src/loopback.cpp)
   target_link_libraries(blit_share_test PRIVATE blit_core blit_lsp blit_monocypher)
@@ -970,6 +988,7 @@ if(BLIT_DEV)
   blit_drive_test(trace)
   blit_drive_test(install)
   blit_drive_test(toasts)
+  blit_drive_test(surface)
   blit_drive_test(hdl)
     blit_drive_test(debug PARTS 2)
     # Questions asked of a recording (gdb's record, rr's replay): where a value came from, a logpoint over the whole run; rr's chaos mode until a run fails; the first NaN stopped at.

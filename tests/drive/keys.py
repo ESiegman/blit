@@ -25,7 +25,7 @@ MAC = {
 }
 OTHER = {
     # (Make the split wider is Ctrl+Alt+Shift+L here: no "right" in its key, so not found by it.)
-    "split_keys": "Split to the right (Ctrl+\\) Go to the split on the right (Ctrl+Alt+Right) Move the tab to the split on the right (Ctrl+Alt+Shift+Right)",
+    "split_keys": "Split to the right (Ctrl+\\) Go to the split on the right (Ctrl+Alt+Right  Alt+L) Move the tab to the split on the right (Ctrl+Alt+Shift+Right)",
     "wider": "ctrl+alt+shift+l",
     "panel_typed": "ctrl+b",
     "panel_keys": "Show or hide the side panel (Ctrl+B  Alt+B)",
@@ -64,6 +64,31 @@ def test_the_command_search(t):
     if got.startswith("commands [] "):
         got = "nothing looked up"
     t.check("Tab does not look keys up", got, "nothing looked up")
+
+
+def test_blit_keys(t):
+    # init.lua's blit.keys: a command's keys, wherever they are shown and run.
+    k = setup(t)
+    mine = "lua:blit.keys['Show Build'] = '<C-S-y>'"
+    t.check("the command search shows the key init.lua gave it", "Show Build (Ctrl+Shift+Y)" in run(t, mine + ";key:cmd+shift+p;text:show build;finddump"), True)
+    t.check("keys looked up: that command", run(t, mine + ";key:cmd+shift+p;key:alt+K;key:ctrl+shift+y;finddump"), "commands [Ctrl+Shift+Y] 1 : >Show Build (Ctrl+Shift+Y)")
+    t.check("the key runs it", run(t, "lua:blit.keys['Dismiss the messages'] = '<C-S-y>';lua:blit.notify('hello there');frame;key:ctrl+shift+y;toastdump"), "no messages")
+    t.check("false: no keys", "Show Build (" in run(t, "lua:blit.keys['Show Build'] = false;key:cmd+shift+p;text:show build;finddump"), False)
+    gone = run(t, "lua:blit.keys['Show Build'] = '<C-S-y>';lua:blit.keys['Show Problems'] = '<C-S-y>';key:cmd+shift+p;text:show build;finddump")
+    t.check("a key given to another command: no longer the first's", "Show Build (" in gone, False)
+    t.check("a name that is no command: said", "no command is called" in " ".join(t.once("lua:blit.keys['No such thing'] = '<C-x>'", t.path("work/notes.txt"))), True)
+    t.check("a key with no Ctrl, Alt or Cmd: said", "it is the text's" in " ".join(t.once("lua:blit.keys['Show Build'] = 'x'", t.path("work/notes.txt"))), True)
+
+
+def test_desktop_keys(t):
+    # The desktop's chords (gsettings, IBus) that are a command's too: in Show the key conflicts.
+    if t.mac:
+        return
+    setup(t)
+    t.env["BLIT_DESKTOP_KEYS"] = "the desktop's switch-to-workspace-left=<Control><Alt>Left;IBus's hotkey=<Control>period"
+    out = " ".join(t.once("command:Show the key conflicts;frame;dump", t.path("work/notes.txt"), size="1200x700"))
+    t.check("the workspace key over the split's: listed", "Ctrl+Alt+Left: the desktop's switch-to-workspace-left has it, before \"Go to the split on the left\"" in out, True)
+    t.check("IBus's emoji key over Stop the build: listed", "IBus's hotkey has it, before" in out, True)
 
 
 def test_a_mapping_that_takes_a_key(t):

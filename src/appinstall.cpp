@@ -97,6 +97,7 @@ void App::install_sync() {
         t.action = "Install";
         t.act = [this, key = m.key, host = m.host] { install_offer(key, host); };
         keep_message(t.text, kWarn);
+        a11y_say(t.text + " (Install: Press the message's button)", false);
         script_->toasts.push_back(std::move(t));
         toast_room();
         dirty_ = true;
