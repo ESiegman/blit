@@ -719,6 +719,7 @@ std::vector<Leaf> leader_tree() {
     cmd("hvW", "copy as WaveDrom", "Copy as WaveDrom");
     cmd("hvo", "report's tables", "Show the report's tables");
     cmd("hvV", "pins from Vivado", "Read the part's pins from Vivado");
+    cmd("hvO", "routed checkpoint in Tcl", "Open the routed checkpoint in the Tcl console");
     cmd("hvE", "end Tcl session", "End the Tcl session");
     cmd("hvA", "messages explained", "Show Vivado's messages explained");
     cmd("hvQ", "hidden msgs for Vivado", "Write the hidden messages for Vivado (set_msg_config)");
@@ -969,6 +970,8 @@ std::vector<Leaf> leader_tree() {
     cmd("Wb", "decode a protocol\xE2\x80\xA6", "Waves: decode a protocol\xE2\x80\xA6");
     cmd("WE", "signal from expression\xE2\x80\xA6", "Waves: add a signal from an expression\xE2\x80\xA6");
     cmd("Ww", "why this value", "Waves: why the signal has its value at the cursor");
+    cmd("W<", "narrower names", "Waves: narrow the names column");
+    cmd("W>", "wider names", "Waves: widen the names column");
 
     group("R", "remote");
     cmd("Rc", "connect\xE2\x80\xA6", "Connect to a server\xE2\x80\xA6");
