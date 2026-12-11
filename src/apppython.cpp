@@ -125,6 +125,7 @@ $sig
 if [ -x "$py" ]; then set -- "$py"
 elif [ "$from" = uv ]; then set -- "$(uv python find 2>/dev/null)"; [ -n "$1" ] || set -- python3
 else set -- $py; fi
+[ "$own" = 1 ] || set -- "$@" -I  # (isolated: nothing of the folder's imported in place of Python's own)
 info=$("$@" -c "$probe" 2>/dev/null </dev/null)
 miss=
 if [ "$from" = uv ]; then command -v uv >/dev/null 2>&1 || miss=uv

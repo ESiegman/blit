@@ -36,6 +36,7 @@
 #include "spawn.hpp"
 #include "trust.hpp"
 #include "utf8.hpp"
+#include "wake.hpp"
 
 extern char** environ;
 
@@ -302,7 +303,7 @@ std::vector<std::string> held_files(const std::string& dir) {
     const bool here = !is_remote(dir);
     auto is_file = [&](const std::string& rel) { return fs_kind(dir + "/" + rel) == 1; };
     for (const char* f : {".blit/init.lua", ".blit/local.lua", ".blit/env", ".blit/run.json", ".blit/tasks.json"})
-        if ((here || std::string_view(f) != ".blit/init.lua" && std::string_view(f) != ".blit/local.lua") && is_file(f)) out.emplace_back(f);
+        if ((here || (std::string_view(f) != ".blit/init.lua" && std::string_view(f) != ".blit/local.lua")) && is_file(f)) out.emplace_back(f);
     if (is_file(".vscode/tasks.json") || is_file(".vscode/launch.json")) out.emplace_back(".vscode's tasks");
     for (const char* v : {".venv", "venv"})
         if (is_file(std::string(v) + "/bin/python")) {

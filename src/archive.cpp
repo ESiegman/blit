@@ -292,13 +292,14 @@ bool archive_take(const Archive& a, const ArchiveEntry& e, std::string* out, std
     if (e.dir) return *why = e.path + " is a folder", false;
     const std::string& b = a.bytes;
     if (a.kind != "zip") {  // (a tar's bytes are as they are)
-        if (e.at + e.size > b.size()) return *why = "cut short", false;
+        if (e.at > b.size() || e.size > b.size() - e.at) return *why = "cut short", false;
         out->assign(b, e.at, e.size);
         return true;
     }
-    if (e.at + 30 > b.size() || le32(b, e.at) != 0x04034b50) return *why = "damaged at " + e.path, false;
+    if (e.at > b.size() || b.size() - e.at < 30 || le32(b, e.at) != 0x04034b50) return *why = "damaged at " + e.path, false;
     const u64 data = e.at + 30 + le16(b, e.at + 26) + le16(b, e.at + 28);
-    if (data + e.packed > b.size()) return *why = "cut short at " + e.path, false;
+    // (Compared without adding to it: a zip64 size near 2^64 would wrap.)
+    if (data > b.size() || e.packed > b.size() - data) return *why = "cut short at " + e.path, false;
     if (e.method == 0) {
         out->assign(b, data, e.packed);
         return true;
