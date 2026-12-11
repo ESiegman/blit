@@ -385,8 +385,18 @@ if(NOT WIN32)
   target_link_libraries(blit_core PUBLIC ZLIB::ZLIB)
   add_dependencies(blit_core blit-agent)
   set_property(SOURCE src/remote.cpp APPEND PROPERTY COMPILE_DEFINITIONS BLIT_AGENT_HERE="${CMAKE_BINARY_DIR}/blit-agent")
-  set_source_files_properties(src/remote.cpp PROPERTIES OBJECT_DEPENDS
-    "${CMAKE_BINARY_DIR}/blit-agent;${CMAKE_SOURCE_DIR}/src/agent/bin/blit-agent-linux-x86_64;${CMAKE_SOURCE_DIR}/src/agent/bin/blit-agent-linux-aarch64;${CMAKE_SOURCE_DIR}/src/agent/bin/blit-agent-linux-armv7;${CMAKE_SOURCE_DIR}/src/agent/bin/blit-agent-linux-riscv64")
+  set(blit_agent_files "${CMAKE_BINARY_DIR}/blit-agent;${CMAKE_SOURCE_DIR}/src/agent/bin/blit-agent-linux-x86_64;${CMAKE_SOURCE_DIR}/src/agent/bin/blit-agent-linux-aarch64;${CMAKE_SOURCE_DIR}/src/agent/bin/blit-agent-linux-armv7;${CMAKE_SOURCE_DIR}/src/agent/bin/blit-agent-linux-riscv64")
+  # (The agents' sums, in a header remote.cpp includes: ccache does not
+  # know of the files #embed reads, and would give back a remote.cpp
+  # carrying the agents as they were. src/agent/sums.cmake.)
+  set(blit_agent_sums "${CMAKE_BINARY_DIR}/agent_sums/agent_sums.h")
+  add_custom_command(OUTPUT "${blit_agent_sums}"
+    COMMAND ${CMAKE_COMMAND} "-DOUT=${blit_agent_sums}" "-DFILES=${blit_agent_files}" -P "${CMAKE_SOURCE_DIR}/src/agent/sums.cmake"
+    DEPENDS blit-agent ${blit_agent_files} "${CMAKE_SOURCE_DIR}/src/agent/sums.cmake"
+    VERBATIM)
+  target_sources(blit_core PRIVATE "${blit_agent_sums}")
+  set_property(SOURCE src/remote.cpp APPEND PROPERTY INCLUDE_DIRECTORIES "${CMAKE_BINARY_DIR}/agent_sums")
+  set_source_files_properties(src/remote.cpp PROPERTIES OBJECT_DEPENDS "${blit_agent_files};${blit_agent_sums}")
   # The allocation sampler a profile of allocations puts into the program
   # (src/alloc): a shared library built here, which blit carries
   # (profile.cpp embeds it, and writes it out when it is wanted).
