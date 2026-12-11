@@ -49,8 +49,10 @@ public:
 
     // Called on a job's thread whenever take() has something new.
     void set_notify(std::function<void()> fn);
-    // Starts a program. The number is the job's from then on.
-    u64 start(JobSpec spec);
+    // Starts a program. The number is the job's from then on. `now`: even
+    // while held (one waited for by the thread that sets the environment,
+    // which does nothing else until it ends).
+    u64 start(JobSpec spec, bool now = false);
     // Jobs started meanwhile are kept, and started on release: while blit
     // starts up and still sets its own environment (setenv, which no other
     // thread may be reading or spawning with as it does).
@@ -71,6 +73,7 @@ private:
         std::atomic<bool> done{false};
         int wake[2] = {-1, -1};  // a pipe that stop() writes to: the thread is waiting on the program's pipes
         std::optional<JobSpec> held;  // (started while held: run on release)
+        bool held_stopped = false;    // (and asked to end before that: never run)
         std::jthread thread;
         ~Job();
     };
