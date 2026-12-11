@@ -277,6 +277,9 @@ private:
     std::vector<u32> kept_;
     u32 kept_cols_ = 0;
     SDL_Window* win_ = nullptr;  // the window drawn into now
+#if defined(__APPLE__)
+    void* view_ = nullptr;  // the window's Metal view, made by SDL (Vulkan has none)
+#endif
     SDL_Window* first_ = nullptr;  // init()'s
     struct Extra {
         int id = 0;
