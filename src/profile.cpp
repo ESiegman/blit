@@ -517,12 +517,22 @@ bool parse_perf_script(std::string_view text, const std::string& prefix, Profile
         // An inlined frame is in the module of the frame it was inlined into (the next one out).
         for (size_t k = frames.size(); k-- > 0;)
             if (frames[k].module.empty() && k + 1 < frames.size()) frames[k].module = frames[k + 1].module;
-        // One perf has no name for is named after where it is ("[libc.so.6]").
-        for (F& f : frames)
-            if (f.name == "[unknown]" && !f.module.empty()) {
-                files.push_back("[" + std::string(base_name(f.module)) + "]");
-                f.name = files.back();
+        // One perf has no name for is named after where it is, and the
+        // function with a name that called into it ("[libc.so.6] under
+        // main"): a stripped library's start-up code and a hot leaf of it
+        // that main calls are not one function. (Outermost first, so that a
+        // run of them is named after the one function above them all.)
+        std::string_view caller;
+        for (size_t k = frames.size(); k-- > 0;) {
+            F& f = frames[k];
+            if (f.name != "[unknown]") {
+                caller = f.name;
+                continue;
             }
+            if (f.module.empty()) continue;
+            files.push_back("[" + std::string(base_name(f.module)) + "]" + (caller.empty() ? std::string() : " under " + std::string(caller)));
+            f.name = files.back();
+        }
         pf.clear();
         for (const F& f : frames) pf.push_back({f.name, f.module, f.file, f.line, f.addr});
         out->add(pf, period * scale, tid, comm, when, cpu);
@@ -1082,6 +1092,24 @@ std::unordered_map<u64, AllocPlace> alloc_places(std::string_view text) {
     return out;
 }
 
+namespace {
+
+// A frame of the allocator itself: malloc and its kin, operator new (by its
+// name or as mangled), and the standard library's allocators around it.
+// Folded into the frame that called them (the program's own), as a time
+// profile's leaf would be the program's.
+bool allocator_frame(std::string_view n) {
+    for (const std::string_view exact : {"malloc", "calloc", "realloc", "reallocf", "posix_memalign", "aligned_alloc", "memalign", "valloc", "pvalloc", "free"})
+        if (n == exact) return true;
+    for (const std::string_view start : {"operator new", "_Znw", "_Zna", "_malloc_type_", "malloc_type_", "__libc_malloc", "__libc_calloc", "__libc_realloc", "__libc_memalign",
+                                         "_int_malloc", "std::allocator", "std::__1::allocator", "std::__new_allocator", "__gnu_cxx::new_allocator", "std::__1::__libcpp_allocate",
+                                         "std::__1::__libcpp_operator_new", "std::__libcpp_allocate", "std::__1::__allocate_at_least", "std::__allocate_at_least"})
+        if (n.starts_with(start)) return true;
+    return false;
+}
+
+}  // namespace
+
 bool parse_alloc(std::string_view text, const std::unordered_map<u64, AllocName>& names, Profile* all, Profile* held, std::string* err) {
     if (!text.starts_with("blit-alloc 1")) {
         if (err) *err = "not what blit's allocation sampler writes";
@@ -1107,6 +1135,7 @@ bool parse_alloc(std::string_view text, const std::unordered_map<u64, AllocName>
         return it->second;
     };
     std::vector<Profile::Frame> frames;
+    bool folded = false;
     size_t at = 0;
     while (at < text.size()) {
         size_t nl = text.find('\n', at);
@@ -1138,6 +1167,10 @@ bool parse_alloc(std::string_view text, const std::unordered_map<u64, AllocName>
             const AllocName& n = name_of(std::strtoull(std::string(words[k]).c_str(), nullptr, 16));
             frames.push_back({n.name, n.module, n.file, n.line});
         }
+        // (The allocator's own frames, innermost, folded into their caller: one kept.)
+        size_t inner = 0;
+        while (inner + 1 < frames.size() && allocator_frame(frames[inner].name)) ++inner;
+        if (inner) frames.erase(frames.begin(), frames.begin() + static_cast<std::ptrdiff_t>(inner)), folded = true;
         const std::string_view who = base_name(all->program);
         all->add(frames, weight, 0, who);
         if (live) held->add(frames, weight, 0, who);
@@ -1147,8 +1180,15 @@ bool parse_alloc(std::string_view text, const std::unordered_map<u64, AllocName>
         return false;
     }
     all->unit = held->unit = "bytes";
-    all->note = std::format("{} allocations, {:.1f} MB; sampled every {} KB", count, static_cast<double>(bytes) / 1048576.0, rate / 1024);
+    // (The sampling's interval in words: "64 KB", or "byte" for every one.)
+    const std::string every = rate >= 1024 ? std::to_string(rate / 1024) + " KB" : rate > 1 ? std::to_string(rate) + " bytes" : std::string("byte");
+    all->note = std::format("{} allocations, {:.1f} MB; sampled every {}", count, static_cast<double>(bytes) / 1048576.0, every);
+    if (folded) all->note += "; malloc and operator new folded into their callers";
+    // (What is held, where it is little: leaks smaller than the interval
+    // may not have been sampled at all, said with how to sample them all.)
     held->note = std::format("{:.1f} MB still held at the end (sampled)", static_cast<double>(held->weight) / 1048576.0);
+    if (rate > 1 && held->weight < 4 * rate)
+        held->note += std::format(": leaks smaller than {} may be missed (one allocation is sampled for each {} allocated); BLIT_ALLOC_RATE=1 in the run's environment samples every one", every, every);
     return true;
 }
 

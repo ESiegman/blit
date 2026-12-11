@@ -1322,6 +1322,17 @@ void timeline_test() {
     bool big = false, small = false;
     for (const ProfileFunc& f : all.funcs) big |= f.name == "big" && f.file == "/t/prog.c" && f.line == 9, small |= f.name == "small";
     check(big && small, "allocations: named by atos's names, else dladdr's");
+    // The allocator's own frames (malloc, operator new): folded into the
+    // program's function that called them; a small leak's note says it may be missed.
+    const std::string alloc2 = "blit-alloc 1\nrate 65536\ntotal 300 3\ns 65536 100 1 40 50 10 20\n"
+                               "a 40 0 /usr/lib/libc.so.6\tmalloc\na 50 0 /usr/lib/libstdc++.so.6\t_Znwm\na 10 0 /t/prog\tsmall\na 20 0 /t/prog\tmain\n";
+    Profile all2, held2;
+    all2.program = held2.program = "/t/prog";
+    check(parse_alloc(alloc2, {}, &all2, &held2, &why), "allocations through malloc: read");
+    all2.finish();
+    bool leaf_small = false, any_malloc = false;
+    for (const ProfileFunc& f : all2.funcs) leaf_small |= f.name == "small" && f.self == 65536, any_malloc |= f.name == "malloc" || f.name == "_Znwm";
+    check(leaf_small && !any_malloc && held2.note.find("may be missed") != std::string::npos, "allocations: the allocator folded into its caller; a small leak said may be missed");
 }
 
 void carets_test(int seeds) {
@@ -5141,6 +5152,20 @@ void profile_test() {
         check(blit::parse_perf_script(text, "ssh://box", &q, &err), "perf, another machine's: parsed");
         q.finish();
         check(q.lines.count("ssh://box/work/burn.c") == 1, "perf: another machine's paths have its host");
+    }
+    // A stripped library's frames: named apart by the function that called
+    // into them, its start-up code not one with a hot leaf main calls.
+    {
+        const std::string text =
+            "prog 7 1.0: 10 \n\t 7f01 [unknown] (/usr/lib/libc.so.6)\n\t 401 main+0x4 (/work/prog)\n\t 7f02 [unknown] (/usr/lib/libc.so.6)\n"
+            "\t 7f03 __libc_start_main+0x80 (/usr/lib/libc.so.6)\n\n"
+            "prog 7 1.1: 10 \n\t 7f02 [unknown] (/usr/lib/libc.so.6)\n\t 7f03 __libc_start_main+0x80 (/usr/lib/libc.so.6)\n\n";
+        blit::Profile p;
+        std::string err;
+        check(blit::parse_perf_script(text, "", &p, &err), "perf, no symbols: parsed (" + err + ")");
+        p.finish();
+        check(find(p, "[libc.so.6] under main") && find(p, "[libc.so.6] under __libc_start_main") && !find(p, "[libc.so.6]"),
+              "perf: a library's frames without symbols, apart by their caller");
     }
     {
         blit::Profile p;
