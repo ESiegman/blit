@@ -117,12 +117,11 @@ GitHub (`.github/workflows/release.yml`) and attaches, with their SHA-256:
 
 - `blit-VERSION-macos-arm64.zip`: blit.app for macOS 14 and later, with
   SDL3 and FreeType (built from their sources for macOS 14) copied inside
-  it, so it runs on a Mac without them. Where the repository has a
-  Developer ID certificate it is signed with it and notarized by Apple,
-  and opens like any other app; otherwise it is signed ad hoc, and macOS
-  stops the first start of a downloaded copy: right-click it and choose
-  Open, or `xattr -dr com.apple.quarantine /Applications/blit.app`. The
-  release notes say which.
+  it, so it runs on a Mac without them. It is signed ad hoc (not
+  notarized), so macOS stops the first start of a downloaded copy:
+  right-click it and choose Open, or
+  `xattr -dr com.apple.quarantine /Applications/blit.app`. install.sh
+  does this for you.
 - `blit-VERSION-x86_64.AppImage` and `blit-VERSION-linux-x86_64.tar.gz`:
   the same files for any Linux with glibc 2.35 or later (Ubuntu 22.04,
   Debian 12, Fedora 36 and newer) and for RHEL 9 and its rebuilds (Rocky,

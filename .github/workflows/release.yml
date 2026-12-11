@@ -29,8 +29,10 @@ name: release
 # commit), which packaging/sign.sh checks before it signs anything. Only the
 # publish job can write to the repository's releases.
 #
-# The secrets for a notarized Mac release (Settings, Secrets and variables,
-# Actions), all or none:
+# Mac releases are signed ad hoc; that is the normal path and needs nothing.
+# Only if the repository ever has an Apple Developer account, these secrets
+# (Settings, Secrets and variables, Actions; all or none) sign it with a
+# Developer ID and notarize it instead:
 #   MACOS_CERTIFICATE        a Developer ID Application certificate with its
 #                            private key, exported as .p12, in base64
 #   MACOS_CERTIFICATE_PWD    the .p12's password
@@ -171,7 +173,7 @@ jobs:
         run: |
           app=build/blit.app
           if [ -z "$MACOS_CERTIFICATE" ]; then
-            echo "::notice title=Signing::no MACOS_CERTIFICATE secret: signed ad hoc, not notarized"
+            echo "Signed ad hoc (the normal path: no Developer ID secrets are set)"
             codesign --force --deep --sign - "$app"
             echo adhoc > signing.txt
           else
@@ -202,7 +204,7 @@ jobs:
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
         run: |
           if [ "$(cat signing.txt)" != developer-id ] || [ -z "$APPLE_API_KEY" ]; then
-            echo "::notice title=Notarizing::not notarized (no Developer ID signature, or no APPLE_API_KEY secret)"
+            echo "Not notarized: signed ad hoc, the normal path"
             exit 0
           fi
           printf '%s' "$APPLE_API_KEY" | base64 --decode > "$RUNNER_TEMP/key.p8"

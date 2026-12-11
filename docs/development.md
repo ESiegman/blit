@@ -385,10 +385,11 @@ existing signatures are not good for its files (a release workflow run
 again over it) unless told `--resign`. The release workflow will not
 upload over a published release unless run by hand with `force`.
 
-**A notarized Mac release.** The release workflow signs blit.app with a
-Developer ID and has Apple notarize it when the repository has these
-secrets (Settings, Secrets and variables, Actions); without them it is
-signed ad hoc, as before:
+**Mac signing.** Mac releases are signed ad hoc, which is the normal path
+and needs no setup. Only for a repository with an Apple Developer account
+(this one has none), the release workflow signs blit.app with a Developer
+ID and has Apple notarize it when these secrets exist (Settings, Secrets
+and variables, Actions):
 
 - `MACOS_CERTIFICATE`: a "Developer ID Application" certificate with its
   private key, exported from Keychain Access as .p12, in base64
