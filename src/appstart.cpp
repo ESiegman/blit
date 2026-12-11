@@ -1303,14 +1303,21 @@ void App::project_page(bool on) {
             for (const auto& [k, d] : project_defaults(s.kinds[i].fields)) v.try_emplace(k, d);
         }
         if (s.where.empty()) {
-            // (The folder blit was started in, where that is one of the
-            // user's and no repository's own: a folder to make projects in.
-            // Else ~/Dev, else home.)
+            // (The folder the window has open, or the one a repository open
+            // there is in; else the folder blit was started in (from Finder
+            // or `open` that is /): where that is one of the user's and no
+            // repository's own, a folder to make projects in. Else ~/Dev,
+            // else home.)
             const char* home = SDL_getenv("HOME");
             const std::string h = home && *home ? home : "/";
+            auto fits = [&](const std::string& d) { return h != "/" && d.starts_with(h + "/") && fs_kind(d) == 2 && fs_kind(d + "/.git") == 0; };
+            std::string open = panel_root() && !is_remote(*panel_root()) ? *panel_root() : std::string();
+            while (open.size() > 1 && open.ends_with('/')) open.pop_back();
+            if (!open.empty() && fs_kind(open + "/.git") != 0) open = open.substr(0, open.rfind('/'));
             char here[4096];
             const std::string cwd = ::getcwd(here, sizeof here) ? here : "";
-            if (h != "/" && cwd.starts_with(h + "/") && fs_kind(cwd) == 2 && fs_kind(cwd + "/.git") == 0) s.where = cwd;
+            if (fits(open)) s.where = open;
+            else if (fits(cwd)) s.where = cwd;
             else s.where = fs_kind(h + "/Dev") == 2 ? h + "/Dev" : h;
         }
         // (A name already made into a project there: not offered again; and
