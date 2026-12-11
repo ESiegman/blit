@@ -265,7 +265,7 @@ void App::plug_install() {
         ++wanted;
         std::string at = p.rev;
         if (auto it = locked.find(p.name); at.empty() && it != locked.end() && (it->second.url.empty() || it->second.url == p.url)) at = it->second.commit;
-        script_run({"git", "clone", "--quiet", p.url, dir}, {}, [this, p, dir, at](int code, const std::string& out, const std::string& err) {
+        script_run({"git", "clone", "--quiet", "--", p.url, dir}, {}, [this, p, dir, at](int code, const std::string& out, const std::string& err) {
             if (code != 0) return notify(p.name + ": " + said_of(out, err, code), kError);
             auto done = [this, p, dir](const std::string& how) {
                 plug_lock(p.name, p.url, dir, [this, p, how](const std::string& commit) {
@@ -274,7 +274,7 @@ void App::plug_install() {
                 });
             };
             if (at.empty()) return done("");
-            script_run({"git", "checkout", "--quiet", at}, dir, [this, p, at, done](int code2, const std::string& out2, const std::string& err2) {
+            script_run({"git", "checkout", "--quiet", at, "--"}, dir, [this, p, at, done](int code2, const std::string& out2, const std::string& err2) {
                 if (code2 != 0) return notify(p.name + ": " + said_of(out2, err2, code2), kError);
                 done(" at " + (at == p.rev ? at : short_commit(at) + ", as plugins.lock has it"));
             });
@@ -326,7 +326,7 @@ void App::plug_restore() {
         }
         const std::string n = name, commit = l.commit;
         auto checkout = [this, n, dir, commit] {
-            script_run({"git", "checkout", "--quiet", commit}, dir, [this, n, commit](int code, const std::string& out, const std::string& err) {
+            script_run({"git", "checkout", "--quiet", commit, "--"}, dir, [this, n, commit](int code, const std::string& out, const std::string& err) {
                 if (code != 0) return notify(n + ": " + said_of(out, err, code), kError);
                 notify(n + ": at " + short_commit(commit) + ", as plugins.lock has it (:Reload uses it)");
             });
