@@ -243,8 +243,8 @@ void App::log_file_open() {
     // (Its last 20,000 lines, numbered from where they start, then what is
     // added to it; a file that is written again from its start, read again.)
     es.argv = {"/bin/sh", "-c",
-               "f="$1"; [ -r "$f" ] || { echo "blit-no-log cannot read $f" >&2; exit 1; }; n=$(wc -l < "$f"); s=1; [ "$n" -gt " + std::to_string(kKept) +
-                   " ] && s=$((n - " + std::to_string(kKept - 1) + ")); echo "blit-log-from $s"; exec tail -n +"$s" -F "$f" 2>/dev/null",
+               "f=\"$1\"; [ -r \"$f\" ] || { echo \"blit-no-log cannot read $f\" >&2; exit 1; }; n=$(wc -l < \"$f\"); s=1; [ \"$n\" -gt " + std::to_string(kKept) +
+                   " ] && s=$((n - " + std::to_string(kKept - 1) + ")); echo \"blit-log-from $s\"; exec tail -n +\"$s\" -F \"$f\" 2>/dev/null",
                "sh", there};
     auto take = [ui, doc](std::vector<LogEntry> entries, bool ended, std::string why) {
         std::lock_guard lock(ui->mu);

@@ -4526,7 +4526,7 @@ private:
     bool pins_ball_here(u32* row, u32* col);
     void pins_info();
     bool pins_doc(const Doc& d) const;
-    void pins_assign_here(std::string pin);  // (by value: the package it names is read again inside)
+    void pins_assign_here(std::string pin, std::string port = {}, bool asked = false);  // (by value: the package it names is read again inside; port: the one chosen; asked: put there even if another is on it)
     bool pins_key(const SDL_KeyboardEvent& k);
     bool pins_mouse_up();  // (a port's row dragged onto a ball or a board's element)
     const PinCell* pins_cell_at(u64 off);

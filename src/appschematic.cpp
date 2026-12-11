@@ -102,6 +102,8 @@ std::string module_of_text(const std::string& text) {
     return {};
 }
 
+std::string source_module(std::string module);
+const NlModule* shown_module(const SchView& v);
 }  // namespace
 
 // The design's sources, as yosys is to read them: the project's file list,

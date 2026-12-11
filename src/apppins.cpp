@@ -432,6 +432,10 @@ void App::pins_fill(i64 line) {
             }
             nl();
         }
+        // (What the marks mean: a port's first letter on its ball, a free
+        // user pin, power, ground, another; a free pin coloured by its bank.)
+        add("    a port's initial: on it  \xC2\xB7 free I/O (by bank)  o other  + power  - ground", 4);
+        nl();
         nl();
         u.info_line = lines;
         add(" ", 4);  // (what the ball at the cursor is: pins_info)
@@ -502,10 +506,26 @@ void App::pins_info() {
 bool App::pins_doc(const Doc& d) const { return pinsui_ && pinsui_->doc && d.id == pinsui_->doc; }
 
 // The chosen port put on the ball at the cursor: its pin's line changed (or one added) in its constraint file's tab.
-void App::pins_assign_here(std::string pin) {
+void App::pins_assign_here(std::string pin, std::string port, bool asked) {
     PinsUi& u = *pinsui_;
-    const std::string port = std::exchange(u.chosen, {});
+    if (port.empty()) port = std::exchange(u.chosen, {});
     const auto r = std::ranges::find_if(u.rows, [&](const PinRow& x) { return x.port.name == port; });
+    // (A pin another port is on already: asked first, to swap them or put
+    // this one there too, as one Enter is easily on the wrong ball.)
+    if (const auto other = std::ranges::find_if(u.rows, [&](const PinRow& x) { return x.pin == pin && x.port.name != port; }); !asked && other != u.rows.end()) {
+        const std::string had = r != u.rows.end() ? r->pin : std::string(), them = other->port.name;
+        std::vector<std::string> items;
+        if (!had.empty()) items.push_back("Swap them: " + them + " to " + had);
+        items.push_back("Put " + port + " on " + pin + " anyway (both on it)");
+        items.push_back("Leave it");
+        const bool swap = !had.empty();
+        find_choose_item(pin + " has " + them + " on it", std::move(items), [this, pin, port, had, them, swap](int i) {
+            if (i < 0 || (swap && i == 2) || (!swap && i == 1)) return;
+            pins_assign_here(pin, port, true);
+            if (swap && i == 0) pins_assign_here(had, them, true);
+        });
+        return;
+    }
     std::string file = r != u.rows.end() ? r->file : std::string();
     if (file.empty() && !u.files.empty()) file = u.files.front();
     if (file.empty()) return notify("No constraint file to put it in: add an .xdc (or .pcf, .lpf, .pdc, .cst, .qsf) to the project", 1);

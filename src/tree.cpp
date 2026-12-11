@@ -1,7 +1,6 @@
 #include "tree.hpp"
 
 #include "remote.hpp"
-#include "engine.hpp"
 #include "fsio.hpp"
 
 #include <dirent.h>
@@ -302,20 +301,15 @@ void carry_out(FileTree::Change& c, bool as_folder, bool same_but_for_case) {
                 break;
             }
             {  // (deleted for good, as asked where the Trash would not take it: rm there)
-                std::string host;
-                split_remote(c.path, &host, &there);
-                EngineSpec es;
-                es.host = host;
-                es.argv = {"rm", "-rf", "--", there};
-                es.timeout_ms = 120'000;
-                auto code = std::make_shared<int>(-1);
-                auto said = std::make_shared<std::string>();
-                const std::shared_ptr<Engine> e = Engine::run(
-                    std::move(es), [said](std::string_view line, Engine::Stream s) {
-                        if (s == Engine::kErr && said->size() < 2000) said->append(line);
-                    },
-                    [code](const EngineExit& x) { *code = x.started && !x.cancelled ? x.code : -1; });
-                if (!e->wait(130'000) || *code != 0) c.error = "cannot delete " + base_name(c.path) + (said->empty() ? std::string() : ": " + *said);
+                RemoteProc p;
+                p.errors = false;
+                if (!r->spawn({"rm", "-rf", "--", there}, "/", {}, &p, &err)) {
+                    c.error = err;
+                    break;
+                }
+                for (const int fd : {p.in, p.out})
+                    if (fd >= 0) ::close(fd);
+                if (r->wait(p.id, 120'000) != 0) c.error = "cannot delete " + base_name(c.path);
             }
             break;
         default: break;

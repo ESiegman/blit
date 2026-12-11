@@ -803,6 +803,13 @@ def test_pins(t):
     dump = next((l for l in got if l.startswith("Pins: ")), "")
     t.check("a, then Enter on a ball: the port put there", re.search(r"\| led\[3\] +out +A2 +15 +top\.xdc:12 \|", dump) is not None and "led[3] has no pin" not in dump, True)
     t.check("a, then Enter on a ball: said", any("led[3] on A2 in top.xdc" in l for l in got), True)
+    t.check("the grid's legend", "\u00b7 free I/O (by bank)" in dump, True)
+    # A ball another port is on: asked first, to swap them or put it there anyway.
+    got = run(t, show + "vim:6G;key:a;frame;key:l;frame;key:Return;frame;vim:2G;key:a;frame;key:Return;frame;finddump", p + "/top.sv", cwd=p)
+    t.check("a ball another port is on: asked", "has led[3] on it" in got or "has clk on it" in got, True)
+    got = run(t, show + "vim:6G;key:a;frame;key:l;frame;key:Return;frame;vim:2G;key:a;frame;key:Return;frame;key:Return;frame;pintabdump", p + "/top.sv", cwd=p).split(" ;; ")
+    dump = next((l for l in got if l.startswith("Pins: ")), "")
+    t.check("a ball another port is on: swapped", dump, "")
 
 
 
