@@ -6629,6 +6629,29 @@ void vim_test() {
         {"|a\na\na", "jV<Esc>:%s/\\%Va/b/<CR>", "a\n|b\na"},
         {"foo |foo foo", "ve<Esc>gg/\\%Vfoo<CR>", "foo |foo foo"},
         {"|foo foo", "/\\%Vfoo<CR>", "|foo foo"},
+        // A count before / and ?, and a search's offsets (lines, end, start), kept for n; searches after it with ;.
+        {"|a x a x a", "2/a<CR>", "a x a x |a"},
+        {"a x a x |a", "2?a<CR>", "|a x a x a"},
+        {"|foo bar", "/bar/e<CR>", "foo ba|r"},
+        {"|foo bar", "/bar/e-1<CR>", "foo b|ar"},
+        {"|foo bar", "/bar/s+1<CR>", "foo b|ar"},
+        {"|foo bar", "/bar/b-1<CR>", "foo| bar"},
+        {"|a\nb\nc", "/b/+1<CR>", "a\nb\n|c"},
+        {"|a\nb\nc", "/c/-<CR>", "a\n|b\nc"},
+        {"|a b c b", "/b/;/c<CR>", "a b |c b"},
+        {"|xab xab xab", "/ab/e<CR>n", "xab xa|b xab"},
+        {"|foo bar baz", "d/bar/e<CR>", "| baz"},
+        {"|a\nb\nc\nd", "d/c/0<CR>", "|d"},
+        {"|a/b c", "/a\\/b/e<CR>", "a/|b c"},
+        {"|a/b c", "/[/]b/e<CR>", "a/|b c"},
+        // The undo tree in the order its states were made: g- and g+ across branches, :earlier and :later.
+        {"|abc", "xxuix<Esc>g-", "|c"},
+        {"|abc", "xxuix<Esc>g-g-", "|bc"},
+        {"|abc", "xxuix<Esc>g-g-g+g+", "x|bc"},
+        {"|abc", "xxx:earlier 2<CR>", "|bc"},
+        {"|abc", "xxx:earlier 2<CR>:later<CR>", "|c"},
+        {"|abc", "xx:earlier 1f<CR>", "|abc"},
+        {"|abc", "xx:earlier 1h<CR>", "|"},  // (every change made in the last hour: here, the text put in too)
     };
     int wrong = 0;
     for (const Case& c : cases) {
@@ -6678,6 +6701,10 @@ void vim_test() {
             {"a\r\n|b", "ddP", "|b\r\na"},
             {"|a\r\nb", "ccx<Esc>", "|x\r\nb"},
             {"a\r\n|b", "gUU", "a\r\n|B"},  // (the last line, with no line break of its own)
+            // (\n in a pattern takes the whole "\r\n"; a Visual paste of lines puts "\r\n" in.)
+            {"|a\r\nb\r\nc", ":%s/a\\nb/X/<CR>", "|X\r\nc"},
+            {"|a\r\nb", "/a\\_.b<CR>", "|a\r\nb"},
+            {"|ab\r\ncd", "yyjlvp", "ab\r\n|c\r\nab\r\n"},
         };
         for (const Case& c : crlf) {
             std::string text = c.before, want = c.after;
@@ -8669,6 +8696,117 @@ void editor_parts_test() {
     check(Syntax::injection_for("markdown", "string", "SELECT 1 FROM t", "").empty(), "injection: not in every language");
 }
 
+// The Vim engine at scale (EDIT-3, EDIT-13, EDIT-14): :%norm and :g over
+// 80,000 lines, typing at 20,000 carets, and a back-reference on a 40,000
+// character line, each in well under the seconds they took when each edit
+// moved every line mark (or caret) after it, or the budget missed the
+// back-reference's comparisons.
+void vim_scale_test() {
+    auto seconds = [](auto&& f) {
+        const auto t0 = std::chrono::steady_clock::now();
+        f();
+        return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    };
+    std::string text;
+    for (int i = 0; i < 80000; ++i) text += i % 3 ? "keep line\n" : "drop line\n";
+    {
+        Editor ed;
+        ed.open_bytes({}, text);
+        Vim vim;
+        vim.resume(ed);
+        ed.watch = &vim;
+        const double s = seconds([&] { vim.keys(ed, ":%norm A;<CR>"); });
+        const std::string got = ed.buf.text(0, ed.buf.size());
+        if (std::count(got.begin(), got.end(), ';') != 80000 || !got.starts_with("drop line;\nkeep line;\n")) fail((":%norm over 80,000 lines: every line: " + got.substr(0, 40)).c_str(), static_cast<u64>(std::count(got.begin(), got.end(), ';')), 0);
+        if (s > 6.0) fail(":%norm over 80,000 lines: in a few seconds at most", static_cast<u64>(s * 1000), 0);
+        ed.undo();
+        if (ed.buf.text(0, ed.buf.size()) != text) fail(":%norm over 80,000 lines: one undo", 0, 0);
+    }
+    {
+        Editor ed;
+        ed.open_bytes({}, text);
+        Vim vim;
+        vim.resume(ed);
+        ed.watch = &vim;
+        const double s = seconds([&] { vim.keys(ed, ":g/drop/d<CR>"); });
+        if (ed.buf.line_count() != 53334 || ed.buf.text(0, ed.buf.size()).find("drop") != std::string::npos) fail(":g/drop/d over 80,000 lines: every one", ed.buf.line_count(), 0);
+        if (s > 6.0) fail(":g/drop/d over 80,000 lines: in a few seconds at most", static_cast<u64>(s * 1000), 0);
+    }
+    {
+        std::string words;
+        for (int i = 0; i < 20000; ++i) words += "word x\n";
+        Editor ed;
+        ed.open_bytes({}, words);
+        std::vector<Editor::Caret> cs;
+        for (u64 i = 1; i < 20000; ++i) cs.push_back({i * 7 + 4, i * 7, ~0u});
+        ed.move_to(0, false);
+        ed.move_to(4, true);
+        ed.add_carets(cs);
+        const double s = seconds([&] {
+            ed.each_caret([&] { ed.insert("ab"); });
+            ed.each_caret([&] { ed.backspace(); });
+        });
+        std::string want;
+        for (int i = 0; i < 20000; ++i) want += "a x\n";
+        if (ed.buf.text(0, ed.buf.size()) != want || ed.carets().size() != 19999) fail("typing at 20,000 carets: at each", ed.carets().size(), 0);
+        if (s > 3.0) fail("typing at 20,000 carets: at once", static_cast<u64>(s * 1000), 0);
+    }
+    {
+        Editor ed;
+        ed.open_bytes({}, std::string(40000, 'a'));
+        Vim vim;
+        vim.resume(ed);
+        ed.watch = &vim;
+        const double s = seconds([&] { vim.keys(ed, "/\\v(.*)\\1x<CR>"); });
+        if (vim.status().find("E363") == std::string::npos) fail("a back-reference on a 40,000 character line: stopped, and said so", 0, 0);
+        if (s > 3.0) fail("a back-reference on a 40,000 character line: stopped in time", static_cast<u64>(s * 1000), 0);
+    }
+}
+
+// Random Vim key streams (EDIT-15): after each command the piece tree is
+// sound and the cursor in the text; then undoing everything gives back the
+// text it began with, and redoing everything the text it ended with.
+void vim_keys_property_test(int seeds) {
+    static const char* const kCmds[] = {
+        "x", "dd", "dw", "D", "p", "P", "yyp", "u", "<C-r>", "o", "O", "A", "I", "iab<Esc>", "a\n<Esc>", "J", "~", "r-", "cwz<Esc>",
+        "ciw()<Esc>", "di(", "da\"", ">>", "<<", ".", "w", "b", "e", "j", "k", "h", "l", "gg", "G", "$", "0", "%", "*", "n", "N",
+        "/a<CR>", "?b<CR>", "/b/e<CR>", "vjd", "Vjy", "<C-v>jlx", "<C-v>jIq<Esc>", ":s/a/b/g<CR>", ":%s/\\n//<CR>", ":g/a/d<CR>",
+        ":%norm Ax<CR>", ":2,3m0<CR>", ":t.<CR>", ":sort<CR>", "g-", "g+", ":earlier 2<CR>", ":later 1<CR>", "U", "3x", "2dd",
+        "\"ayy\"ap", "qaxjq@a", "gUiw", "guu", "<C-a>", "<C-x>", "cc<Esc>", "S<Esc>", "s<Esc>", "Rzz<Esc>", "xp", "ddkP",
+    };
+    constexpr size_t kN = sizeof kCmds / sizeof kCmds[0];
+    u64 seed = 7;
+    auto next = [&] { return seed = seed * 6364136223846793005ull + 1442695040888963407ull, static_cast<u32>(seed >> 33); };
+    for (int round = 0; round < seeds; ++round) {
+        std::string text;
+        for (u32 n = next() % 60 + 1; n-- > 0;) text += "ab (\"1\n x"[next() % 11];
+        Editor ed;
+        ed.open_bytes({}, text);
+        Vim vim;
+        vim.resume(ed);
+        ed.watch = &vim;
+        std::string said;
+        for (u32 k = next() % 30 + 1; k-- > 0;) {
+            const char* c = kCmds[next() % kN];
+            said += c;
+            vim.keys(ed, c);
+            ed.buf.verify();
+            if (ed.cursor() > ed.buf.size()) fail(("vim keys: the cursor past the end after " + said).c_str(), static_cast<u64>(round), 0);
+        }
+        vim.keys(ed, "<Esc><Esc>");
+        const std::string last = ed.buf.text(0, ed.buf.size());
+        u64 last_id = 0;
+        for (const Editor::UndoState& st : ed.undo_states())
+            if (st.current) last_id = st.id;
+        for (int guard = 0; ed.undo() && guard < 100000; ++guard) {}
+        if (ed.buf.text(0, ed.buf.size()) != text) fail(("vim keys: undoing everything gives back the text (" + said + ")").c_str(), static_cast<u64>(round), 0);
+        // (Redone to the state it ended in, wherever on the undo tree: u, g- and :earlier leave it short of a branch's end.)
+        ed.undo_to(last_id);
+        if (ed.buf.text(0, ed.buf.size()) != last) fail(("vim keys: redoing everything gives the last text (" + said + ")").c_str(), static_cast<u64>(round), 0);
+        ed.buf.verify();
+    }
+}
+
 int main(int argc, char** argv) {
     int seeds = argc > 1 ? std::atoi(argv[1]) : 200;
     int steps = argc > 2 ? std::atoi(argv[2]) : 600;
@@ -8697,6 +8835,8 @@ int main(int argc, char** argv) {
     if (only("atlas_test")) atlas_test();
     if (only("long_line_test")) long_line_test();
     if (only("vim_test")) vim_test();
+    if (only("vim_scale_test")) vim_scale_test();
+    if (only("vim_keys_property_test")) vim_keys_property_test(seeds * 5);
     if (only("carets_test")) carets_test(seeds);
     if (only("timeline_test")) timeline_test();
     if (only("snippets_test")) snippets_test();
