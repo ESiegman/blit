@@ -2666,6 +2666,7 @@ private:
     void scpi_ask(ScpiUi& u);
     void scpi_log(ScpiUi& u);
     void scpi_stop_log(ScpiUi& u);
+    void scpi_log_values(ScpiUi& u, const std::vector<std::pair<double, double>>& values);
     void scpi_send_lines();
     bool scpi_key(const SDL_KeyboardEvent& k);
     void secboot_check_show();  // ESP32 secure boot and flash encryption checked (appsecboot.cpp)
