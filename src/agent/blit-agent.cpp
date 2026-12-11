@@ -773,19 +773,44 @@ bool trash(const std::string& path, std::string* err) {
     const std::string name = path.substr(path.find_last_of('/') + 1);
     std::string target = name;
     for (int k = 2; ::access((files + "/" + target).c_str(), F_OK) == 0; ++k) target = std::format("{} {}", name, k);
-    if (::rename(path.c_str(), (files + "/" + target).c_str()) != 0) {
-        *err = std::format("cannot move {} to the trash: {}", path, std::strerror(errno));
+    auto note = [](const std::string& file, const std::string& from) {  // (its .trashinfo: where it came from, and when)
+        if (FILE* f = std::fopen(file.c_str(), "wb")) {
+            char when[32];
+            const time_t now = ::time(nullptr);
+            struct tm t;
+            ::localtime_r(&now, &t);
+            std::strftime(when, sizeof when, "%Y-%m-%dT%H:%M:%S", &t);
+            std::fprintf(f, "[Trash Info]\nPath=%s\nDeletionDate=%s\n", from.c_str(), when);
+            std::fclose(f);
+        }
+    };
+    if (::rename(path.c_str(), (files + "/" + target).c_str()) == 0) {
+        note(info + "/" + target + ".trashinfo", path);
+        return true;
+    }
+    const int was = errno;
+    *err = std::format("cannot move {} to the trash: {}", path, std::strerror(was));
+    // (On another file system than the home folder's, /tmp's tmpfs, a disk
+    // mounted: that one's own Trash, .Trash-UID at its top, as the desktop's
+    // file managers use, the path in its note from that top.)
+    struct stat at{}, up{};
+    if (was != EXDEV || ::stat(path.c_str(), &at) != 0) return false;
+    std::string top = path.substr(0, path.find_last_of('/'));
+    while (!top.empty()) {
+        const std::string parent = top.substr(0, top.find_last_of('/'));
+        if (::stat(parent.empty() ? "/" : parent.c_str(), &up) != 0 || up.st_dev != at.st_dev) break;
+        top = parent;
+    }
+    const std::string vol = top + "/.Trash-" + std::to_string(::getuid()), vfiles = vol + "/files", vinfo = vol + "/info";
+    ::mkdir(vol.c_str(), 0700), ::mkdir(vfiles.c_str(), 0700), ::mkdir(vinfo.c_str(), 0700);
+    target = name;
+    for (int k = 2; ::access((vfiles + "/" + target).c_str(), F_OK) == 0 && k < 10000; ++k) target = std::format("{} {}", name, k);
+    if (::rename(path.c_str(), (vfiles + "/" + target).c_str()) != 0) {
+        *err += std::format(" (nor to {}: {})", vol, std::strerror(errno));
         return false;
     }
-    if (FILE* f = std::fopen((info + "/" + target + ".trashinfo").c_str(), "wb")) {
-        char when[32];
-        const time_t now = ::time(nullptr);
-        struct tm t;
-        ::localtime_r(&now, &t);
-        std::strftime(when, sizeof when, "%Y-%m-%dT%H:%M:%S", &t);
-        std::fprintf(f, "[Trash Info]\nPath=%s\nDeletionDate=%s\n", path.c_str(), when);
-        std::fclose(f);
-    }
+    note(vinfo + "/" + target + ".trashinfo", path.substr(top.size() + 1));
+    err->clear();
     return true;
 }
 

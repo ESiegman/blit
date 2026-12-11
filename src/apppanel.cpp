@@ -839,7 +839,13 @@ void App::sync_panel() {
         watch_follow();  // (a folder read: watched too)
     }
     for (FileTree::Change& c : s.tree.take_changes()) {
-        if (!c.error.empty()) {
+        if (!c.error.empty() && c.kind == FileTree::Change::kTrashed && !c.forever) {
+            // (Another machine's that its Trash would not take: deleted for good, if wanted.)
+            if (FileTree::Node* n = s.tree.find(c.path); n && confirm(c.error + ".\n\nDelete \"" + n->name + "\" for good? This cannot be undone.", "Delete")) {
+                std::string err;
+                if (!s.tree.trash(n, &err, true) && !err.empty()) notify(err, 1);
+            }
+        } else if (!c.error.empty()) {
             notify(c.error);
         } else if (c.kind == FileTree::Change::kRenamed) {
             renamed_on_disk(c.path, c.to);
@@ -1379,7 +1385,11 @@ void App::panel_commit_input() {
     bool ok = true;
     if (kind == Side::kRename) {
         FileTree::Node* node = s.tree.find(s.input_at);
-        const std::string to = parent_of(s.input_at) + "/" + s.input_text;
+        std::string to = s.input_text.starts_with('/') ? s.input_text : parent_of(s.input_at) + "/" + s.input_text;
+        if (!is_remote(to) && s.input_text.find('/') != std::string::npos) {  // (a path typed, "../x.c": a move, to where it leads)
+            to = std::filesystem::path(to).lexically_normal().string();
+            while (to.size() > 1 && to.back() == '/') to.pop_back();
+        }
         ok = node && s.tree.rename(node, s.input_text, &err);
         if (ok && !is_remote(s.input_at)) {  // (another machine's is renamed on the tree's thread: see sync_panel)
             renamed_on_disk(s.input_at, to);  // an open file, or a folder above one, may be what was renamed
@@ -1429,7 +1439,13 @@ void App::panel_trash(const std::string& path) {
         if (std::ranges::any_of(all, [&](const std::string& other) { return p.starts_with(other + "/"); })) continue;
         FileTree::Node* n = s.tree.find(p);
         if (n && p != s.tree.root() && !s.tree.trash(n, &err)) {
-            tell(SDL_MESSAGEBOX_ERROR, err.c_str());
+            // (The Trash would not take it, on another file system than any
+            // Trash's, say: deleted for good, if that is what is wanted.)
+            if (bin && !err.empty() && confirm(err + ".\n\nDelete \"" + n->name + "\" for good? This cannot be undone.", "Delete")) {
+                err.clear();
+                if (s.tree.trash(n, &err, true)) continue;
+            }
+            if (!err.empty()) tell(SDL_MESSAGEBOX_ERROR, err.c_str());
             break;
         }
     }
@@ -1736,6 +1752,13 @@ bool App::panel_key(const SDL_KeyboardEvent& k) {
             return true;
         case SDLK_BACKSPACE:
             if (cmd && node) panel_trash(s.selected);
+            else if (!cmd && !s.selected.empty()) {  // (nothing selected: a new file or folder goes at the folder's top)
+                s.selected.clear();
+                s.chosen.clear();
+                notify("Nothing selected: a new file or folder goes at the top of the folder");
+                s.touch();
+                dirty_ = true;
+            }
             return true;
         case SDLK_ESCAPE:
             if (!s.chosen.empty()) {  // (what was chosen let go of, the selected row kept)

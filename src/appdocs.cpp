@@ -838,7 +838,7 @@ void App::matlab_help(const std::string& name) {
         if (const std::string* root = panel_root(); root && !is_remote(*root)) dirs.push_back(*root);
         for (const std::string& dir : dirs)
             for (const std::string& f : files_under(dir, {name + ".m"}, 6, 64)) {
-                if (base_name(f) != name + ".m") continue;
+                if (f.substr(f.rfind('/') + 1) != name + ".m") continue;
                 std::string text;
                 if (!fs_read(f, &text, 4u << 20)) continue;
                 const std::string help = matlab_help_block(text);

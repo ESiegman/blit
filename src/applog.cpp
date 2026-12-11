@@ -231,7 +231,7 @@ void App::log_file_open() {
     std::shared_ptr<LogUi> ui = log_ui_;
     u64& id = ui->tabs["file:" + path];
     const bool had = id && find_doc(id);
-    const std::string title = "Log: " + base_name(path);
+    const std::string title = "Log: " + path.substr(path.rfind('/') + 1);
     Doc* d = debug_tab(id, title.c_str());
     if (had && d->log && !d->log->ended) return;
     auto t = std::make_shared<LogTab>();

@@ -1,6 +1,7 @@
 #include "tree.hpp"
 
 #include "remote.hpp"
+#include "engine.hpp"
 #include "fsio.hpp"
 
 #include <dirent.h>
@@ -15,6 +16,7 @@
 #include <condition_variable>
 #include <cstdio>
 #include <deque>
+#include <filesystem>
 #include <cstdlib>
 #include <ctime>
 #include <mutex>
@@ -295,7 +297,26 @@ void carry_out(FileTree::Change& c, bool as_folder, bool same_but_for_case) {
             break;
         }
         case FileTree::Change::kTrashed:
-            if (!r->trash(there, &err)) c.error = err;  // (into the Trash there, of the user blit's agent runs as)
+            if (!c.forever) {
+                if (!r->trash(there, &err)) c.error = err;  // (into the Trash there, of the user blit's agent runs as)
+                break;
+            }
+            {  // (deleted for good, as asked where the Trash would not take it: rm there)
+                std::string host;
+                split_remote(c.path, &host, &there);
+                EngineSpec es;
+                es.host = host;
+                es.argv = {"rm", "-rf", "--", there};
+                es.timeout_ms = 120'000;
+                auto code = std::make_shared<int>(-1);
+                auto said = std::make_shared<std::string>();
+                const std::shared_ptr<Engine> e = Engine::run(
+                    std::move(es), [said](std::string_view line, Engine::Stream s) {
+                        if (s == Engine::kErr && said->size() < 2000) said->append(line);
+                    },
+                    [code](const EngineExit& x) { *code = x.started && !x.cancelled ? x.code : -1; });
+                if (!e->wait(130'000) || *code != 0) c.error = "cannot delete " + base_name(c.path) + (said->empty() ? std::string() : ": " + *said);
+            }
             break;
         default: break;
     }
@@ -766,6 +787,7 @@ bool FileTree::create(Node* folder, const std::string& name, bool as_folder, std
 bool FileTree::rename(Node* node, const std::string& new_name, std::string* err) {
     if (!node || node == root_.get() || !node->parent) return false;
     if (node->archive == 2) return *err = "what an archive holds is only to read", false;
+    if (new_name.find('/') != std::string::npos) return rename_to(node, new_name, err);
     if (!usable_name(new_name, err)) return false;
     if (new_name == node->name) return true;
     const std::string from = path_of(node), to = path_of(node->parent) + "/" + new_name;
@@ -799,6 +821,65 @@ bool FileTree::rename(Node* node, const std::string& new_name, std::string* err)
     rows_stale_ = true;
     ++generation_;
     request(node->parent);
+    return true;
+}
+
+// A rename with a path in it ("../python", "src/x.c"): a move, from the
+// folder it is in, to a place inside the tree's folder; folders that are
+// not there yet made (on this machine).
+bool FileTree::rename_to(Node* node, const std::string& rel, std::string* err) {
+    const std::string from = path_of(node), top = path_of(root_.get());
+    std::vector<std::string> parts;
+    {
+        const std::string base = path_of(node->parent);
+        std::string_view all = rel.starts_with('/') ? std::string_view() : std::string_view(base);
+        std::string joined = std::string(all) + "/" + rel;
+        if (is_remote(joined)) {  // (ssh://host/...: its path's parts after the host)
+            std::string host, there;
+            split_remote(joined, &host, &there);
+            joined = there;
+        }
+        size_t at = 0;
+        while (at <= joined.size()) {
+            const size_t slash = std::min(joined.find('/', at), joined.size());
+            const std::string part = joined.substr(at, slash - at);
+            at = slash + 1;
+            if (part.empty() || part == ".") continue;
+            if (part == "..") {
+                if (!parts.empty()) parts.pop_back();
+                continue;
+            }
+            if (!usable_name(part, err)) return *err = "\"" + rel + "\" cannot be used as a name", false;
+            parts.push_back(part);
+        }
+    }
+    std::string to;
+    for (const std::string& p : parts) to += "/" + p;
+    if (is_remote(top)) {
+        std::string host, there;
+        split_remote(top, &host, &there);
+        to = top.substr(0, top.size() - there.size()) + to;
+    }
+    if (!to.starts_with(top + "/")) return *err = "\"" + rel + "\" is outside " + base_name(top) + ": a file is moved only within the folder", false;
+    if (to == from) return true;
+    if (to.starts_with(from + "/")) return *err = "\"" + node->name + "\" cannot go inside itself", false;
+    if (is_remote(from)) {  // (on the reader's thread: the folder it is in read again when it is done)
+        Op op;
+        op.change = {Change::kRenamed, from, to, {}};
+        op.folder = path_of(node->parent);
+        queue(std::move(op));
+        return true;
+    }
+    if (exists(to)) return *err = "\"" + to.substr(top.size() + 1) + "\" is already there", false;
+    std::string why;
+    if (!fs_mkdirs(to.substr(0, to.rfind('/')), &why)) return *err = why, false;
+    if (!SDL_RenamePath(from.c_str(), to.c_str())) return *err = std::string("cannot move: ") + SDL_GetError(), false;
+    rows_stale_ = true;
+    ++generation_;
+    // (Both folders read again: it goes from one, comes in the other, where that one is shown.)
+    Node* was_in = node->parent;
+    if (Node* into = find(to.substr(0, to.rfind('/')))) request(into);
+    request(was_in);
     return true;
 }
 
@@ -930,7 +1011,7 @@ bool trash_here(const std::string& from, bool plain, std::string* err) {
                 }
                 if (::rename(from.c_str(), (vfiles + "/" + vname).c_str()) == 0) return err->clear(), true;
                 std::remove((vinfo + "/" + vname + ".trashinfo").c_str());
-                *err += " (nor to " + vol + ": delete it from a terminal to delete it for good)";
+                *err += " (nor to " + vol + ")";
             }
 #endif
             return false;
@@ -939,18 +1020,24 @@ bool trash_here(const std::string& from, bool plain, std::string* err) {
     return true;
 }
 
-bool FileTree::trash(Node* node, std::string* err) {
+bool FileTree::trash(Node* node, std::string* err, bool forever) {
     if (!node || node == root_.get() || !node->parent) return false;
     if (node->archive == 2) return *err = "what an archive holds is only to read", false;
     const std::string from = path_of(node);
     if (is_remote(from)) {  // (on the reader's thread; the node goes when it is done)
         Op op;
-        op.change = {Change::kTrashed, from, {}, {}};
+        op.change = {Change::kTrashed, from, {}, {}, forever};
         op.folder = path_of(node->parent);
         queue(std::move(op));
         return true;
     }
-    if (!trash_here(from, node->dir && !node->archive, err)) return false;
+    if (forever) {
+        std::error_code ec;
+        std::filesystem::remove_all(from, ec);
+        if (ec) return *err = "cannot delete " + node->name + ": " + ec.message(), false;
+    } else if (!trash_here(from, node->dir && !node->archive, err)) {
+        return false;
+    }
     Node* parent = node->parent;
     std::erase_if(parent->kids, [&](const std::unique_ptr<Node>& k) { return k.get() == node; });
     rows_stale_ = true;
