@@ -25,6 +25,7 @@
 #include "build.hpp"
 #include "highlight.hpp"
 #include "rtt.hpp"
+#include "trust.hpp"
 
 namespace blit {
 
@@ -370,6 +371,17 @@ void App::debug_session_take(const std::vector<std::string>& lines) { debugui_->
 void App::debug_start() {
     // (Another tool's launch configuration: debugged only in a trusted folder.)
     if (const BuildTask* c = run_config(); c && c->foreign && !debug_running() && !trusted_for(build_root(), *c)) return;
+    // (The folder's .gdbinit or .lldbinit, in a folder not trusted: asked,
+    // what it gives the debugger shown; Not now debugs without it, trust.hpp.)
+    if (const std::string* root = panel_root(); root && !root->empty() && !is_remote(*root) && !debug_running() && folder_held_back(*root))
+        for (const char* f : {".gdbinit", ".lldbinit"}) {
+            std::string text;
+            if (!fs_read(*root + "/" + f, &text, 2048)) continue;
+            const std::string asked = "Trust " + *root + "?\n\nIts " + f + " gives the debugger these commands, which can run any program as you:\n\n" + text +
+                                      "\n\nTrusting the folder lets them, and its other files, run, now and from now on. Not now debugs without them.";
+            if (confirm(asked, "Trust and debug", "Not now", false)) trust_folder(*root);
+            break;
+        }
     // F5 in a Python file with breakpoints that the run configuration does
     // not run (a module's, another file's): which, asked, not the
     // configuration's taken without a word while the breakpoints never stop.

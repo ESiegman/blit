@@ -1,7 +1,7 @@
 """blit asked from outside and about itself: a script's asks of the blit
 running (--remote-query, --remote-eval, --remote-command) and stdin handed
-over (`blit -`), through the instance socket; a cloned folder's own files
-held back until it is trusted; messages muted by kind; and the views of
+over (`blit -`), through the instance socket; a folder's own files held
+back until it is trusted (and git's settings of its own); messages muted by kind; and the views of
 what blit is doing (its own state, the network log, the language servers).
 """
 
@@ -81,23 +81,59 @@ def cloned(t):
 
 
 def test_trust(t):
-    cloned(t)
+    # Trust is the user's choice alone: a folder with no git remote (a ZIP
+    # unpacked) waits as a clone does; the message's button asks, in a box
+    # with Trust and Not now; a changed .blit/init.lua asks again.
+    real = {"BLIT_TRUST_PROJECTS": None}  # (the real thing: not every folder trusted, as the other tests have it)
+    t.write("proj/a.txt", "x\n")
+    t.write("proj/.blit/init.lua", "blit.opt.editor.tab_width = 3\n")
     show = "lua:print(blit.opt.editor.tab_width)"
-    out = t.once("workdir:%s;frame;settle;%s;toastdump" % (t.path("proj"), show), t.path("proj/a.txt"))
-    asked = [l for l in out if "[Trust]" in l]
-    t.check("a cloned folder's .blit/init.lua: not run", out[-2:-1], ["blit: 4"])
-    t.check("and the folder asked to be trusted", asked[0].split(" | ")[0].replace(t.dir, "~") if asked else out, '~/proj came from elsewhere (it has a git remote), so its own files wait until you trust it: .blit/init.lua. Not now: close this ("Trust this folder" in the command search asks again). [Trust]')
-    out = t.once("workdir:%s;frame;settle;toastclick;settle;%s" % (t.path("proj"), show), t.path("proj/a.txt"))
+    out = t.once("workdir:%s;frame;settle;%s;toastdump" % (t.path("proj"), show), t.path("proj/a.txt"), env=real)
+    asked = [l for l in out if "[Trust\u2026]" in l]
+    t.check("an unpacked folder's .blit/init.lua: not run", out[-2:-1], ["blit: 4"])
+    t.check("and the folder offered to be trusted", asked[0].split(" | ")[0].replace(t.dir, "~") if asked else out,
+            '~/proj is not trusted, so blit runs none of its own files: .blit/init.lua. Trust\u2026 shows them, with Trust and Not now ("Trust this folder" in the command search asks again). [Trust\u2026]')
+    out = t.once("workdir:%s;frame;settle;toastclick;settle;asked;%s" % (t.path("proj"), show), t.path("proj/a.txt"), env=real)
+    box = "\n".join(out).replace(t.dir, "~")
+    t.check("its button: a box that asks, what would run shown", ("Trust ~/proj?" in box, ".blit/init.lua:\n    blit.opt.editor.tab_width = 3" in box), (True, True))
     t.check("Trust: run", out[-1:], ["blit: 3"])
-    out = t.once("workdir:%s;frame;settle;%s" % (t.path("proj"), show), t.path("proj/a.txt"))
+    out = t.once("workdir:%s;frame;settle;%s" % (t.path("proj"), show), t.path("proj/a.txt"), env=real)
     t.check("and remembered", out[-1:], ["blit: 3"])
+    t.write("proj/.blit/init.lua", "blit.opt.editor.tab_width = 5\n")
+    out = t.once("workdir:%s;frame;settle;%s;toastdump" % (t.path("proj"), show), t.path("proj/a.txt"), env=real)
+    t.check("changed since (a pull): not run", out[-2:-1], ["blit: 4"])
+    t.check("and asked again", [l.split(" | ")[0].replace(t.dir, "~") for l in out if "[Trust\u2026]" in l],
+            ["~/proj/.blit/init.lua changed since you trusted the folder, so it waits. Trust\u2026 shows it, with Trust and Not now. [Trust\u2026]"])
+    out = t.once("workdir:%s;frame;settle;toastclick;settle;%s" % (t.path("proj"), show), t.path("proj/a.txt"), env=real)
+    t.check("trusted again: run", out[-1:], ["blit: 5"])
+    # A project's own init.lua cannot say folders are trusted.
+    t.write("proj/.blit/init.lua", "blit.opt.trust.projects = false\n")
+    out = t.once("workdir:%s;frame;settle;toastclick;settle;lua:print(blit.opt.trust.projects)" % t.path("proj"), t.path("proj/a.txt"), env=real)
+    t.check("trust.projects from a project's file: refused", out[-1:], ["blit: true"])
     t.write("init.lua", "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.trust.projects = false\n")
     t.write("other/a.txt", "x\n")
     t.write("other/.blit/init.lua", "blit.opt.editor.tab_width = 2\n")
-    git(t, "init", "-q", t.path("other"))
-    git(t, "-C", t.path("other"), "remote", "add", "origin", "https://example.invalid/other.git")
-    out = t.once("workdir:%s;frame;settle;%s" % (t.path("other"), show), t.path("other/a.txt"))
+    out = t.once("workdir:%s;frame;settle;%s" % (t.path("other"), show), t.path("other/a.txt"), env=real)
     t.check("trust.projects off: every folder's run", out[-1:], ["blit: 2"])
+
+
+def test_trust_git(t):
+    # A folder not trusted whose own .git/config names a program (a tarball
+    # can carry one): git runs without it, until the folder is trusted.
+    t.tool("git")
+    real = {"BLIT_TRUST_PROJECTS": None}
+    t.write("init.lua", "blit.opt.lsp.enabled = false\n")
+    t.write("repo/a.txt", "x\n")
+    git(t, "init", "-q", t.path("repo"))
+    marker = t.path("fsmonitor-ran")
+    git(t, "-C", t.path("repo"), "config", "core.fsmonitor", "touch '%s'; true" % marker)
+    t.write("repo/.git/hooks/post-checkout", "#!/bin/sh\ntouch '%s.hook'\n" % marker, 0o755)
+    out = t.once("workdir:%s;frame;gitwait;settle;toastdump" % t.path("repo"), t.path("repo/a.txt"), env=real)
+    t.check("its fsmonitor: not run", os.path.exists(marker), False)
+    t.check("said in the offer", [l.split(" | ")[0].replace(t.dir, "~") for l in out if "[Trust\u2026]" in l],
+            ['~/repo is not trusted, so blit runs none of its own files: its git hooks and programs its .git/config names. Trust\u2026 shows them, with Trust and Not now ("Trust this folder" in the command search asks again). [Trust\u2026]'])
+    t.once("workdir:%s;frame;gitwait;settle;toastclick;settle;gitwait" % t.path("repo"), t.path("repo/a.txt"), env=real)
+    t.check("trusted: git as the folder has it", os.path.exists(marker), True)
 
 
 def test_local_settings(t):

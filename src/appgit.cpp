@@ -28,6 +28,7 @@
 #include "look.hpp"
 #include "remote.hpp"
 #include "textbox.hpp"
+#include "trust.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -263,7 +264,11 @@ struct App::GitUi final : GitPanel::Host {
     } before;
 };
 
-void App::git_create() { gitui_ = std::make_shared<GitUi>(*this); }
+void App::git_create() {
+    gitui_ = std::make_shared<GitUi>(*this);
+    // (Git in a folder not trusted runs none of what its own .git/config and hooks name: git.hpp.)
+    git_trust_check([](const std::string& root) { return folder_held_back(root); });
+}
 
 // The top of the repository being worked in (empty: none).
 std::string App::git_root() const { return gitui_ && gitui_->m().status.repo ? gitui_->m().status.root : std::string(); }
@@ -271,10 +276,10 @@ std::string App::git_origin() const { return gitui_ && gitui_->m().status.repo ?
 // The folder git looks at, a repository or not ("": none yet).
 std::string App::git_folder() const { return gitui_ ? gitui_->m().dir : std::string(); }
 
-bool App::confirm(const std::string& what, const char* yes) {
+bool App::confirm(const std::string& what, const char* yes, const char* no, bool enter_yes) {
     const SDL_MessageBoxButtonData buttons[] = {
-        {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, yes},
-        {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Cancel"},
+        {enter_yes ? SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT : 0u, 1, yes},
+        {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT | (enter_yes ? 0u : SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT), 0, no},
     };
     SDL_MessageBoxData box{};
     box.flags = SDL_MESSAGEBOX_WARNING;

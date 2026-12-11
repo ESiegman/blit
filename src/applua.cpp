@@ -138,6 +138,11 @@ void App::script_run(std::vector<std::string> argv, std::string cwd, std::functi
             if (a.find("://") != std::string::npos || a.starts_with("git@")) url = a;
         net_log("plugin (git " + argv[1] + ")", url.empty() ? cwd : url);
     }
+    // (git in a folder not trusted: none of what its own .git/config and hooks name run, git.hpp.)
+    if (!argv.empty() && argv[0] == "git" && !cwd.empty()) {
+        const std::vector<std::string> guard = git_guard("git", cwd);
+        argv.insert(argv.begin() + 1, guard.begin(), guard.end());
+    }
     JobSpec spec;
     spec.argv = std::move(argv);
     spec.cwd = std::move(cwd);
@@ -698,11 +703,15 @@ void App::script_dir(const std::string& dir) {
 // settings taken away), then the new one's: .blit/init.lua (committed with
 // the project) and .blit/local.lua (the user's own, kept out of git: over
 // it), each run if it is there (files of the user's own, as .blit/run.json
-// is). A folder that came from elsewhere runs them once it is trusted
-// (trust.hpp): until then they wait, and a message offers to trust it.
+// is). They run once the folder is trusted, and as they were when it was
+// (trust.hpp): until then they wait, and a message offers to trust it
+// (trust_check, which offers it for what else of the folder's waits too:
+// its tasks, its .venv, its git hooks, a folder on another machine's).
 // What else they set up (keys, hooks, servers) stays until init.lua runs
 // again.
 void App::project_script(const std::string& dir) {
+    trust_projects_set(cfg_.trust_projects);
+    trust_check(dir);
     auto file_at = [&](const char* name) {
         if (dir.empty() || is_remote(dir)) return std::string();
         const std::string f = dir + "/.blit/" + name;
@@ -718,11 +727,7 @@ void App::project_script(const std::string& dir) {
     }
     project_lua_.clear();
     if (key.empty()) return;
-    trust_projects_set(cfg_.trust_projects);
-    if (folder_held_back(dir)) {
-        trust_offer(dir);
-        return;
-    }
+    if (!folder_scripts_ok(dir)) return;  // (offered: trust_check)
     if (!script_ensure()) return;
     project_lua_ = key;
     project_running_ = true;
@@ -850,6 +855,8 @@ void App::script_restart() {
 // A setting from a script: checked, kept (it is made again on top of the
 // settings file whenever that is read), and put into effect.
 std::string App::script_set(const std::string& key, const std::string& value, const std::string& from) {
+    // (Whether folders are trusted is the user's to say, never a folder's own.)
+    if (project_running_ && key == "trust.projects") return "trust.projects is yours to set (init.lua), not a project's";
     const bool starting = script_ && script_->starting;
     if (starting) {
         // While init.lua runs: straight in (a wrong one changes nothing),
@@ -1515,6 +1522,11 @@ void App::script_focus(bool gained) {
 }
 
 void App::script_saved(const std::string& path) {
+    // A trusted folder's .blit/init.lua or .blit/env saved here: the user's
+    // own change, trusted as it is now (not asked about as a pulled one is).
+    for (const char* f : {"/.blit/init.lua", "/.blit/env"})
+        if (path.ends_with(f))
+            if (const std::string dir = path.substr(0, path.size() - std::strlen(f)); folder_trusted(dir)) folder_scripts_approve(dir);
     // A plugin's file: that plugin alone again, everything it made gone first.
     if (path.ends_with(".lua") && script_ && script_->L)
         if (const std::string name = plugin_of_path(path); !name.empty()) {

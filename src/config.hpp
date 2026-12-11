@@ -366,7 +366,7 @@ struct Config {
     std::vector<std::string> notify_muted;  // kinds of message not shown in a box (their words kept in the history): notify_kind()
     float notify_job_seconds = 10;    // a test run, task or job longer than this that ends behind another window says so in a system notification
     bool layout_debug = true;         // the "debug" layout (or else the debugger's tabs) switched in while a debug session runs, and back after
-    bool trust_projects = true;       // a cloned folder's own files (.blit/init.lua, .blit/env, .blit/run.json ...) wait until the folder is trusted
+    bool trust_projects = true;       // a folder's own files (.blit/init.lua, .blit/env, .blit/run.json, its .venv, its git hooks ...) wait until the user trusts it (trust.hpp)
     float slow_ms = 100;              // a turn of the main loop longer than this is noted in the slow-operation log
 
     std::string warnings;  // one per line; empty when every setting was right

@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <chrono>
 #include <climits>
 #include <condition_variable>
 #include <cstdio>
@@ -1448,6 +1449,113 @@ std::string stage_lines(std::string_view head, std::string_view index, std::stri
     return out;
 }
 
+// ---------------------------------------------------------------- git in a folder not trusted
+
+namespace {
+
+std::mutex g_trust_mu;
+std::function<bool(const std::string&)> g_held_back;  // (g_trust_mu)
+
+// A setting the folder's own configuration may set that runs a program
+// (git-config(1)), and what it is set back to with no value of the user's:
+// "" for none (an empty command, which git runs nothing for), or a value
+// of git's own. Key: as `git config --list` prints it (its section and
+// name lower case, a subsection as written).
+bool runs_a_program(const std::string& key, std::string* none) {
+    const size_t dot = key.find('.'), last = key.rfind('.');
+    if (dot == std::string::npos) return false;
+    const std::string section = key.substr(0, dot), name = key.substr(last + 1);
+    const bool sub = last != dot;  // (section.subsection.name)
+    *none = {};
+    if (section == "core" && !sub) {
+        // (core.fsmonitor and core.hooksPath: off always, git_guard_words.)
+        if (name == "pager") return *none = "cat", true;
+        if (name == "editor") return *none = "true", true;
+        if (name == "sshcommand") return *none = "ssh", true;
+        return name == "askpass" || name == "gitproxy" || name == "alternaterefscommand";
+    }
+    if (section == "sequence" && !sub && name == "editor") return *none = "true", true;
+    if (section == "diff") return sub ? name == "command" || name == "textconv" : name == "external";
+    if (section == "merge") return sub && name == "driver";
+    if (section == "filter") {
+        if (sub && name == "required") return *none = "false", true;
+        return sub && (name == "clean" || name == "smudge" || name == "process");
+    }
+    if (section == "credential") return name == "helper";
+    if (section == "gpg") return name == "program" || name == "defaultkeycommand";
+    if (section == "remote") return sub && (name == "uploadpack" || name == "receivepack");
+    if (section == "submodule" && sub && name == "update") return *none = "checkout", true;
+    if (section == "lfs") return sub && (name == "path" || name == "args");  // (lfs.customtransfer.<name>.path: git-lfs runs it)
+    if (section == "interactive" && !sub && name == "difffilter") return true;
+    if (section == "pager" || section == "alias") return false;  // (no pager is ever started; blit runs no aliases)
+    if (section == "difftool" || section == "mergetool" || section == "man" || section == "browser") return sub && (name == "cmd" || name == "path");
+    if (section == "web" && !sub && name == "browser") return true;
+    return false;
+}
+
+}  // namespace
+
+void git_trust_check(std::function<bool(const std::string& root)> held_back) {
+    std::lock_guard l(g_trust_mu);
+    g_held_back = std::move(held_back);
+}
+
+bool git_held_back(const std::string& root) {
+    std::function<bool(const std::string&)> held;
+    {
+        std::lock_guard l(g_trust_mu);
+        held = g_held_back;
+    }
+    return held && !root.empty() && held(root);
+}
+
+std::vector<std::string> git_guard_words(std::string_view config_z) {
+    // Always: fsmonitor and hooks off, and no ext:: transport (a URL that
+    // runs a command).
+    std::vector<std::string> out = {"-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "protocol.ext.allow=never"};
+    std::vector<std::string> own;                              // (the folder's settings that run a program, each once, in order)
+    std::unordered_map<std::string, std::vector<std::string>> users;  // (the user's own values of them)
+    std::vector<std::pair<std::string, std::pair<std::string, std::string>>> entries;
+    for (size_t at = 0; at < config_z.size();) {
+        size_t z = config_z.find('\0', at);
+        if (z == std::string_view::npos) break;
+        const std::string scope(config_z.substr(at, z - at));
+        at = z + 1;
+        z = config_z.find('\0', at);
+        if (z == std::string_view::npos) z = config_z.size();
+        const std::string_view entry = config_z.substr(at, z - at);
+        at = z + 1;
+        const size_t nl = entry.find('\n');
+        entries.push_back({scope, {std::string(entry.substr(0, nl)), nl == std::string_view::npos ? std::string() : std::string(entry.substr(nl + 1))}});
+    }
+    for (const auto& [scope, kv] : entries) {
+        std::string none;
+        if (!runs_a_program(kv.first, &none)) continue;
+        if (scope == "local" || scope == "worktree") {
+            if (std::ranges::find(own, kv.first) == own.end()) own.push_back(kv.first);
+        } else if (scope == "global" || scope == "system") {
+            users[kv.first].push_back(kv.second);
+        }
+    }
+    for (const std::string& key : own) {
+        // (A key `-c` cannot carry, a subsection with a '=' in it: passed
+        // over. Only credential URLs could have one.)
+        if (key.find('=') != std::string::npos) continue;
+        std::string none;
+        runs_a_program(key, &none);
+        const auto u = users.find(key);
+        const bool listed = key.starts_with("credential.");  // (a list: emptied, then the user's own again)
+        if (listed) {
+            out.insert(out.end(), {"-c", key + "="});
+            if (u != users.end())
+                for (const std::string& v : u->second) out.insert(out.end(), {"-c", key + "=" + v});
+        } else {
+            out.insert(out.end(), {"-c", key + "=" + (u != users.end() ? u->second.back() : none)});
+        }
+    }
+    return out;
+}
+
 // ---------------------------------------------------------------- running git
 
 #if !defined(_WIN32)
@@ -1522,8 +1630,11 @@ void pump(int in, int out, int err, std::string_view input, Ran& r) {
     if (err_open) close(err);
 }
 
+std::vector<std::string> guard_words_for(const std::string& program, const std::string& root);
+
 // Git on another machine (root is "ssh://host/path"), run there by blit's agent.
-Ran run_git_remote(Child& child, const std::string& root, const std::vector<std::string>& args, std::string_view input) {
+// (guarded: with git_guard's words where the folder is not trusted.)
+Ran run_git_remote(Child& child, const std::string& root, const std::vector<std::string>& args, std::string_view input, bool guarded = true) {
     Ran r;
     std::string there;
     const std::shared_ptr<Remote> conn = remote_for(root, &there, kRemoteWaitMs);
@@ -1532,6 +1643,8 @@ Ran run_git_remote(Child& child, const std::string& root, const std::vector<std:
         return r;
     }
     std::vector<std::string> words = {"git", "--no-pager", "-c", "core.quotepath=off", "-c", "color.ui=false", "-C", there};
+    if (guarded)
+        for (std::string& w : guard_words_for("git", root)) words.push_back(std::move(w));
     words.insert(words.end(), args.begin(), args.end());
     RemoteProc p;
     if (!conn->spawn(words, there, {"GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "GIT_EDITOR=true", "GIT_PAGER=cat"}, &p, &r.err)) return r;
@@ -1557,8 +1670,8 @@ Ran run_git_remote(Child& child, const std::string& root, const std::vector<std:
 // Runs git and waits for it. Its output and its complaints are collected
 // together as they come (one at a time would let the other's pipe fill up).
 Ran run_git(Child& child, const std::string& program, const std::string& root, const std::vector<std::string>& args,
-            std::string_view input) {
-    if (is_remote(root)) return run_git_remote(child, root, args, input);
+            std::string_view input, bool guarded = true) {
+    if (is_remote(root)) return run_git_remote(child, root, args, input, guarded);
     Ran r;
     int in[2], out[2], err[2];
     if (pipe(in) != 0) return r;
@@ -1582,6 +1695,8 @@ Ran run_git(Child& child, const std::string& program, const std::string& root, c
     for (const int fd : {in[0], out[1], err[1]}) posix_spawn_file_actions_addclose(&fa, fd);
 
     std::vector<std::string> words = {program, "--no-pager", "-c", "core.quotepath=off", "-c", "color.ui=false"};
+    if (guarded && !root.empty())
+        for (std::string& w : guard_words_for(program, root)) words.push_back(std::move(w));
     if (!root.empty()) {
         words.push_back("-C");
         words.push_back(root);
@@ -1649,6 +1764,50 @@ Ran run_git(Child& child, const std::string& program, const std::string& root, c
     return r;
 }
 
+// The folder's settings as git there gives them, each with its scope:
+// asked of git 2.26 and later's --show-scope, else (an older git) of the
+// repository's own file alone, its entries taken as the folder's. Kept a
+// little while, and for a folder here until its .git or .git/config changes.
+std::vector<std::string> guard_words_for(const std::string& program, const std::string& root) {
+    if (!git_held_back(root)) return {};
+    struct Kept {
+        std::chrono::steady_clock::time_point at;
+        std::string stamp;
+        std::vector<std::string> words;
+    };
+    static std::mutex mu;
+    static std::unordered_map<std::string, Kept> kept;
+    std::string stamp;
+    if (!is_remote(root))
+        for (const std::string& f : {root + "/.git", root + "/.git/config"}) {
+            struct stat st;
+            if (::stat(f.c_str(), &st) == 0) stamp += std::to_string(static_cast<long long>(st.st_mtime)) + ":" + std::to_string(static_cast<long long>(st.st_size)) + ";";
+        }
+    const auto now = std::chrono::steady_clock::now();
+    {
+        std::lock_guard l(mu);
+        if (const auto it = kept.find(root); it != kept.end() && it->second.stamp == stamp && now - it->second.at < std::chrono::seconds(30)) return it->second.words;
+    }
+    Child child;
+    Ran r = run_git(child, program, root, {"config", "--list", "--show-scope", "-z"}, {}, false);
+    std::string listed = r.code == 0 ? r.out : std::string();
+    if (r.code != 0) {
+        Child old;
+        const Ran o = run_git(old, program, root, {"config", "--local", "--includes", "--list", "-z"}, {}, false);
+        for (size_t at = 0; o.code == 0 && at < o.out.size();) {
+            size_t z = o.out.find('\0', at);
+            if (z == std::string::npos) z = o.out.size();
+            listed += std::string("local") + '\0' + o.out.substr(at, z - at) + '\0';
+            at = z + 1;
+        }
+    }
+    std::vector<std::string> words = git_guard_words(listed);
+    std::lock_guard l(mu);
+    if (kept.size() > 64) kept.clear();
+    kept[root] = {now, stamp, words};
+    return words;
+}
+
 // The log a status lists: its most commits, and each one's fields (parse_log).
 const char* const kLogMost = "100";
 const char* const kLogFormat = "--format=%h%x1f%an%x1f%ar%x1f%s%x1f%H%x1f%P%x1f%D%x1f%ct";
@@ -1697,6 +1856,18 @@ std::string joined(std::span<const Piece> pieces) {
 
 }  // namespace
 #endif
+
+std::vector<std::string> git_guard(const std::string& program, const std::string& root) {
+#if !defined(_WIN32)
+    if (!git_held_back(root)) return {};
+    if (is_remote(root)) return git_guard_words({});
+    const std::string git = program.find('/') != std::string::npos ? program : Lsp::find_program(program.empty() ? "git" : program);
+    return git.empty() ? git_guard_words({}) : guard_words_for(git, root);
+#else
+    (void)program, (void)root;
+    return {};
+#endif
+}
 
 struct Git::Worker {
     struct Job {

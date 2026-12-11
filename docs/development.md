@@ -111,7 +111,7 @@ src/appcmake.cpp   the active CMake configuration: chosen, kept, and given to cl
 src/editorconfig.* .editorconfig read: its files up to the root, its sections' globs, a file's properties
 src/appeditorconfig.cpp a file's .editorconfig in its tab: indentation and tabs when shown, trimming and a last newline when saved
 src/vscode.*       VS Code's tasks.json and launch.json read (JSON with comments), as tasks and run configurations of another tool's
-src/trust.*        folders trusted to run another tool's files, remembered
+src/trust.*        folders trusted (by the user alone) to run their own files, remembered with a hash of .blit/init.lua and .blit/env
 src/appdevdocs.cpp DevDocs' sets: listed and downloaded on request, then read offline (K, the search, their pages)
 src/htmldoc.*      the HTML reader: a page parsed with lexbor (third_party/lexbor) and written as the Docs tab's Markdown
 src/projenv.*      a project's environment: what its folder adds to a login shell there (.blit/env, direnv, mise), for its servers, debugger and kernel; .env files read

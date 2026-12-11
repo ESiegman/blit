@@ -119,8 +119,14 @@ std::vector<SvdField> fields_of(const X* fields) {
     return out;
 }
 
+// (An array's elements, and all the registers of a file, at most: a file's
+// dim is any number it says, and clusters of clusters multiply.)
+constexpr u64 kMostDim = 4096;
+constexpr size_t kMostRegisters = 1u << 20;
+
 // A registers element's registers and clusters, at `base` (a cluster's own address added).
 void registers_of(const X& regs, u64 base, const std::string& prefix, Defaults d, std::vector<SvdRegister>* out) {
+    if (out->size() >= kMostRegisters) return;
     std::map<std::string, const X*> by_name;
     for (const auto& r : regs.kids)
         if (r->name == "register") by_name[r->get("name")] = r.get();
@@ -128,12 +134,12 @@ void registers_of(const X& regs, u64 base, const std::string& prefix, Defaults d
         const X& r = *rp;
         if (r.name == "cluster") {
             const u64 off = num(r.get("addressOffset"));
-            const u32 dim = static_cast<u32>(num(r.get("dim")));
+            const u32 dim = static_cast<u32>(std::min<u64>(num(r.get("dim")), kMostDim));
             const u64 inc = num(r.get("dimIncrement"));
             const Defaults cd = defaults_of(r, d);
             if (dim > 1) {
                 const std::vector<std::string> names = dim_names(r, r.get("name"), dim);
-                for (u32 k = 0; k < dim; ++k) registers_of(r, base + off + inc * k, prefix + names[k] + ".", cd, out);
+                for (u32 k = 0; k < dim && out->size() < kMostRegisters; ++k) registers_of(r, base + off + inc * k, prefix + names[k] + ".", cd, out);
             } else {
                 std::string n = r.get("name");
                 if (const size_t p = n.find("[%s]"); p != std::string::npos) n.erase(p);
@@ -159,11 +165,11 @@ void registers_of(const X& regs, u64 base, const std::string& prefix, Defaults d
         if (!fields && like) fields = like->kid("fields");
         one.fields = fields_of(fields);
         const u64 off = num(get("addressOffset"));
-        const u32 dim = static_cast<u32>(num(r.get("dim")));
+        const u32 dim = static_cast<u32>(std::min<u64>(num(r.get("dim")), kMostDim));
         if (dim > 1) {
             const u64 inc = num(r.get("dimIncrement"));
             const std::vector<std::string> names = dim_names(r, get("name"), dim);
-            for (u32 k = 0; k < dim; ++k) {
+            for (u32 k = 0; k < dim && out->size() < kMostRegisters; ++k) {
                 SvdRegister e = one;
                 e.name = prefix + names[k];
                 e.address = base + off + inc * k;

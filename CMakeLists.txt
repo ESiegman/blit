@@ -270,8 +270,10 @@ target_include_directories(blit_slhdsa SYSTEM PUBLIC third_party/slh-dsa)
 target_compile_options(blit_slhdsa PRIVATE -O2 -w)
 
 # Release signatures (src/sign.hpp): packaging/release-key.pub, the
-# release key's public half, built in when it is there. A build without it
-# checks updates by their SHA-256 alone, as before there were signatures.
+# release key's public half, built in when it is there, with any backup
+# keys after it in the same file (each its comment line and its base64
+# line: a release signed by any is taken). A build without it checks
+# updates by their SHA-256 alone, as before there were signatures.
 add_library(blit_sign STATIC src/sign.cpp)
 target_link_libraries(blit_sign PUBLIC blit_monocypher blit_slhdsa)
 target_include_directories(blit_sign PUBLIC src)
@@ -280,7 +282,7 @@ set(BLIT_RELEASE_KEY_FILE ${CMAKE_SOURCE_DIR}/packaging/release-key.pub)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${BLIT_RELEASE_KEY_FILE})
 if(EXISTS ${BLIT_RELEASE_KEY_FILE})
   file(STRINGS ${BLIT_RELEASE_KEY_FILE} blit_key_lines REGEX "^[A-Za-z0-9+/=]+$")
-  list(GET blit_key_lines 0 blit_key)
+  list(JOIN blit_key_lines "," blit_key)
   target_compile_definitions(blit_sign PRIVATE BLIT_RELEASE_KEY="${blit_key}")
 endif()
 
@@ -763,6 +765,10 @@ if(BLIT_DEV)
   add_executable(blit_slx_test tests/slx_test.cpp src/slx.cpp src/xmltree.cpp)
   target_link_libraries(blit_slx_test PRIVATE blit_archive blit_lsp blit_core)
   add_test(NAME slx COMMAND blit_slx_test)
+  # Readers of files from anywhere given files made to hurt them: HTML, XML and SVD nested or sized past reason (tests/untrusted_test.cpp).
+  add_executable(blit_untrusted_test tests/untrusted_test.cpp src/htmldoc.cpp src/xmltree.cpp src/svd.cpp)
+  target_link_libraries(blit_untrusted_test PRIVATE blit_lexbor blit_core)
+  add_test(NAME untrusted COMMAND blit_untrusted_test)
   # A project's fuzz targets: their kind, command, progress and crashes (tests/libfuzz_test.cpp).
   add_executable(blit_libfuzz_test tests/libfuzz_test.cpp src/libfuzz.cpp)
   target_link_libraries(blit_libfuzz_test PRIVATE blit_core)

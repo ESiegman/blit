@@ -419,7 +419,9 @@ through it as written).
 **The project's own debugger commands.** A `.lldbinit` in the project's
 folder is read by lldb-dap as it starts (its `initCommands`), and a
 `.gdbinit` there by gdb before the program runs: breakpoints, settings and
-pretty printers of the project's own.
+pretty printers of the project's own. Their commands can run any program
+(`shell`, `python`, `script`), so only in a folder you trust: in one you
+have not, F5 asks first, showing them, and Not now debugs without them.
 
 **Watches opened.** A watch with members (a struct, a class, an array)
 opens as a variable does: Right or Enter shows its members under it, Left

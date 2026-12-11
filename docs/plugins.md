@@ -57,16 +57,29 @@ and taken away when another is; what else it sets up (keys, commands,
 handlers, servers) stays until init.lua runs again, which runs the
 project's file again too.
 
-**A folder from elsewhere.** A folder that came from elsewhere (a git work
-tree with a remote: a clone) does not run its own files until you trust
-it: its `.blit/init.lua` and `.blit/local.lua`, the environment of
-`.blit/env`, and the tasks and run configurations of `.blit/tasks.json`
-and `.blit/run.json`, as with VS Code's. blit says what is held back, with
-a **Trust** button, once a run; closing the message is "not now", and
-nothing is run. "Trust this folder" (`\ fT`) asks again. A folder trusted
-is remembered (in blit's cache, by the work tree's top folder), with every
-folder in its work tree. A folder made here (no remote) is yours and runs as it is.
-`blit.opt.trust.projects = false` trusts every folder, as before.
+**Trusting a folder.** A folder runs none of its own files until you
+trust it, wherever it came from (a clone, a ZIP or tarball unpacked, a
+share, a folder on another machine, which runs as your account there):
+its `.blit/init.lua` and `.blit/local.lua`, the environment of
+`.blit/env`, the tasks and run configurations of `.blit/tasks.json` and
+`.blit/run.json` (as with VS Code's), its `.venv`'s Python (PATH's
+`python3` meanwhile, and no venv first on a terminal's PATH), its
+`.gdbinit` or `.lldbinit`, the compilers its `compile_commands.json`
+names for clangd, and what its own `.git/config` and hooks would run
+(fsmonitor, hooks, a pager, diff and merge drivers, filters, credential
+helpers, its ssh: git runs without them). blit says what is held back
+once a run, in a message whose **Trust…** button opens a box showing what
+would run, with **Trust** and **Not now**; letting the message go is "not
+now", and nothing is run. "Trust this folder" (`\ fT`) trusts it. A
+folder trusted is remembered (in blit's cache, by the work tree's top
+folder; on another machine by its `ssh://` path), with every folder in
+it. A project made with New project is trusted as it is made.
+
+A trusted folder's `.blit/init.lua` and `.blit/env` are trusted as they
+were: changed since (a pull, a checkout), they wait and blit asks again.
+Saving one in blit is your own change and keeps it trusted.
+`blit.opt.trust.projects = false` (in your init.lua: a project's own
+file cannot set it) trusts every folder, as before.
 
 **.editorconfig.** A file's `.editorconfig` properties (from the
 `.editorconfig` files in its folder and those above it, up to one with

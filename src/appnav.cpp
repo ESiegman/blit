@@ -42,7 +42,11 @@ bool run_in(const std::string& folder, std::vector<std::string> argv, std::stop_
     std::string host, there = folder;
     if (!split_remote(folder, &host, &there)) host.clear(), there = folder;
     // (git takes its folder with -C; anything else is run through sh, in it.)
-    if (!argv.empty() && argv[0] == "git") argv.insert(argv.begin() + 1, {"-C", there});
+    if (!argv.empty() && argv[0] == "git") {
+        argv.insert(argv.begin() + 1, {"-C", there});
+        const std::vector<std::string> guard = git_guard("git", folder);  // (in a folder not trusted: git.hpp)
+        argv.insert(argv.begin() + 1, guard.begin(), guard.end());
+    }
     else {
         std::string line = "cd " + shell_quote(there) + " && exec";
         for (const std::string& a : argv) line += " " + shell_quote(a);

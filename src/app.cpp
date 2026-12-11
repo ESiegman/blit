@@ -29,6 +29,7 @@
 #include "picture.h"
 #include "qos.hpp"
 #include "remote.hpp"
+#include "trust.hpp"
 #include "wake.hpp"
 #if defined(__APPLE__)
 #include "macapp.h"
@@ -757,6 +758,7 @@ void App::apply_config(Config next) {
     const bool python_changed = next.python_interpreter != cfg_.python_interpreter;
     const bool crash_changed = next.crash_reports != cfg_.crash_reports;
     cfg_ = std::move(next);
+    trust_projects_set(cfg_.trust_projects);  // (trust.hpp: for the threads that ask, too)
     if (crash_changed) crash_start();
     if (python_changed) py_pin();  // (every folder's Python looked for again)
     remote_settings();  // (the next connection's hello says the times)

@@ -1163,6 +1163,18 @@ def test_database_without_a_configuration(t):
     t.once("workdir:%s;lspwait;frame" % W, W + "/a.cpp", env={"BLIT_CACHE_DIR": cache})
     args = read(started).splitlines()[:-1]
     t.check("as they are: its compilers alone", [a for a in args if a.startswith(("--query-driver", "--compile-commands-dir"))], ["--query-driver=/opt/gcc/bin/g++-16"])
+    # (A "compiler" that is an interpreter, which clangd's `-E -v -x c++ -`
+    # would have run a file of the project's with: never one; and in a
+    # folder not trusted, none of the database's at all: trust.hpp.)
+    t.write("gcc/build/compile_commands.json", json.dumps([
+        {"directory": W + "/build", "file": W + "/a.cpp", "command": "/opt/gcc/bin/g++-16 -O2 -c %s/a.cpp" % W},
+        {"directory": W + "/build", "file": W + "/b.cpp", "command": "/usr/bin/python3 -c %s/b.cpp" % W}]))
+    t.once("workdir:%s;lspwait;frame" % W, W + "/a.cpp", env={"BLIT_CACHE_DIR": cache})
+    args = read(started).splitlines()[:-1]
+    t.check("an interpreter named as the compiler: left out", [a for a in args if a.startswith("--query-driver")], ["--query-driver=/opt/gcc/bin/g++-16"])
+    t.once("workdir:%s;lspwait;frame" % W, W + "/a.cpp", env={"BLIT_CACHE_DIR": cache, "BLIT_TRUST_PROJECTS": None})
+    args = read(started).splitlines()[:-1]
+    t.check("a folder not trusted: no compiler of its database's run", [a for a in args if a.startswith("--query-driver")], [])
 
 
 def test_a_database_made(t):

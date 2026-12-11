@@ -3213,9 +3213,12 @@ private:
     void mute_choose();
     void unmute_choose();
     bool toast_menu(const SDL_MouseButtonEvent& b);  // a right click on a message: mute its kind
-    // A cloned folder's own files wait for trust (trust.hpp): offered once
-    // a run, without stopping anything; trusted, they are read again.
-    void trust_offer(const std::string& dir);
+    // A folder's own files wait for trust (trust.hpp): offered once a run,
+    // without stopping anything, in a message whose button opens a box with
+    // Trust and Not now; trusted, they are read again.
+    void trust_check(const std::string& dir);  // (the folder worked in, as it becomes that)
+    void trust_offer(const std::string& dir, const std::vector<std::string>& found, bool looked = false);
+    void trust_ask(const std::string& dir, const std::vector<std::string>& files);
     void trust_folder(const std::string& dir);
     void trust_here();
     void local_ignored_check(const std::string& dir);  // .blit/local.lua kept out of git, or offered to be
@@ -3749,7 +3752,7 @@ private:
     // the new text now (a read-only tab is not read again on its own).
     void reread_written(const std::string& path, const std::string& text);
     void git_note(FrameDesc& fd);
-    bool confirm(const std::string& what, const char* yes);
+    bool confirm(const std::string& what, const char* yes, const char* no = "Cancel", bool enter_yes = true);  // (enter_yes false: Return is `no`, as for trusting a folder)
     void git_rows();
     void git_panel_draw(struct TextBox& box, bool focused);
     bool git_panel_key(const SDL_KeyboardEvent& k);
