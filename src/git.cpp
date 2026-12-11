@@ -2215,7 +2215,10 @@ struct Git::Worker {
             if (here != res.worktrees.end()) std::rotate(res.worktrees.begin(), here, here + 1);
         }
         if (modules) {  // (the submodules' status: when their records in this one, .gitmodules or the refs have changed)
-            const std::string key = submodule_records(st.out) + "\x1f" + modules_stamp + "\x1f" + refs.out + "\x1f" + head_file;
+            // (And each one's .git, which a submodule deinit takes away and an update puts back, in a terminal too.)
+            std::string key = submodule_records(st.out) + "\x1f" + modules_stamp + "\x1f" + refs.out + "\x1f" + head_file;
+            if (subs_kept.have)
+                for (const GitSubmodule& m : parse_submodules(subs_kept.ran.out)) key += "\x1f" + stamp(L.root + "/" + m.path + "/.git");
             if (!subs_kept.have || subs_kept.key != key || modules_stamp == "?") {
                 const Ran subs = git(L, {"submodule", "status"});
                 subs_kept = Kept{key, subs.code == 0, subs, {}, false};
@@ -2555,9 +2558,10 @@ struct Git::Worker {
                 L.root = found_root;
                 L.gitdir = found_gitdir;
             }
-            if (reader && stale.exchange(false)) {  // (an action changed what is committed or staged)
+            if (reader && stale.exchange(false)) {  // (an action changed what is committed or staged, or the submodules)
                 bases.clear();
                 staged.clear();
+                subs_kept = Kept{};
             }
             std::vector<Result> results;
             const bool then_status = work(L, job, results);

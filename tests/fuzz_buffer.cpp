@@ -7685,6 +7685,27 @@ void git_test(int seeds) {
         check(b.size() == 3 && b[0].name == "main" && b[0].current && !b[0].remote && b[1].name == "feature/x" && !b[1].current &&
                   b[2].name == "origin/main" && b[2].remote,
               "branches");
+        const std::vector<GitBranch> third = parse_branches("*\trefs/heads/main\t0123abcd\n \trefs/stash\tfeed\n");
+        check(third.size() == 1 && third[0].name == "main" && third[0].current, "branches: the commit each is at, a third field, left out of the name");
+        // A line of .gitignore for one file: from the top, its wildcards and trailing spaces escaped.
+        check(gitignore_line("a[1].txt") == "/a\\[1\\].txt" && gitignore_line("#notes") == "/#notes" && gitignore_line("!x") == "/!x" &&
+                  gitignore_line("sub/*.o") == "/sub/\\*.o" && gitignore_line("end  ") == "/end\\ \\ " && gitignore_line("a b") == "/a b" &&
+                  gitignore_line("build/") == "/build/" && gitignore_line("x\ny").empty() && gitignore_line("").empty(),
+              "gitignore_line");
+        std::vector<std::string> remotes;
+        std::string push_default;
+        parse_remotes("remote.upstream.url https://example.org/a.git\nremote.upstream.fetch +refs/heads/*:refs/remotes/upstream/*\n"
+                      "remote.My.Fork.url git@example.org:me/a.git\nremote.pushdefault upstream\n",
+                      &remotes, &push_default);
+        check(remotes == std::vector<std::string>{"upstream", "My.Fork"} && push_default == "upstream", "parse_remotes: the remotes' names, and remote.pushDefault");
+        // Which kind of server a remote is on: named by its host, or not (taken for GitHub's).
+        check(forge_host("git@git.Example.edu:group/p.git") == "git.example.edu" && forge_host("https://gitlab.com/a/b") == "gitlab.com" && forge_host("").empty(),
+              "forge_host");
+        check(forge_named("https://github.com/a/b") && forge_named("git@gitlab.example.org:a/b.git") && forge_named("https://codeberg.org/a/b") &&
+                  !forge_named("https://git.example.edu/a/b") && forge_of("https://git.example.edu/a/b") == "github",
+              "forge_named");
+        check(permalink("https://git.example.edu/g/p.git", "gitlab", "abc", "src/x.c", 2, 3).find("/-/blob/abc/src/x.c#L2-3") != std::string::npos,
+              "permalink: a host taken for GitLab's by the setting");
         const std::vector<GitCommit> log = parse_log("abc1234\x1f" "Ada\x1f" "2 days ago\x1f" "Fix the thing\ndef5678\x1f" "Bo\x1f" "3 weeks ago\x1f" "Start\n");
         check(log.size() == 2 && log[0].hash == "abc1234" && log[0].author == "Ada" && log[0].when == "2 days ago" && log[0].subject == "Fix the thing" &&
                   log[1].subject == "Start",
