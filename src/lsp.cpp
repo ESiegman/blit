@@ -690,6 +690,58 @@ size_t column_in(std::string_view s, u32 col, bool utf16) {
     return s.size();
 }
 
+// A full answer of semantic tokens (five numbers each: lines down from the
+// last, the column (from the last one's, on the same line), length, type,
+// modifiers) as byte ranges in the text it is about. Made on the worker
+// thread, against a copy of the text taken when they were asked for, in
+// one pass forward: a line's columns walked from the last token's, not
+// from the line's start.
+std::vector<SemanticToken> decode_tokens(std::string_view text, const std::vector<u32>& data, bool utf16) {
+    std::vector<SemanticToken> out;
+    out.reserve(data.size() / 5);
+    u32 line = 0, col = 0;
+    size_t ls = 0, le = text.find('\n');
+    if (le == std::string_view::npos) le = text.size();
+    size_t walk_at = 0;  // (UTF-16: where the walk along the line is, in bytes, and its column)
+    u32 walk_col = 0;
+    auto byte_of = [&](u32 c) -> size_t {  // (the byte in the line of a column, as the server counts)
+        if (!utf16) return std::min<size_t>(ls + c, le);
+        if (c < walk_col) walk_at = ls, walk_col = 0;
+        while (walk_at < le && walk_col < c) {
+            const u8 b = static_cast<u8>(text[walk_at]);
+            const size_t n = b < 0x80 ? 1 : b >= 0xF0 ? 4 : b >= 0xE0 ? 3 : b >= 0xC0 ? 2 : 1;
+            walk_col += b >= 0xF0 ? 2 : 1;
+            walk_at = std::min(walk_at + n, le);
+        }
+        return walk_at;
+    };
+    for (size_t i = 0; i + 5 <= data.size(); i += 5) {
+        const u32 dl = data[i], dc = data[i + 1], len = data[i + 2];
+        if (dl) {
+            for (u32 k = 0; k < dl; ++k) {  // (down that many lines)
+                if (le >= text.size()) return out;
+                ls = le + 1;
+                le = text.find('\n', ls);
+                if (le == std::string_view::npos) le = text.size();
+            }
+            line += dl;
+            col = dc;
+            walk_at = ls, walk_col = 0;
+        } else {
+            col += dc;
+        }
+        SemanticToken t;
+        t.start = byte_of(col);
+        t.end = byte_of(col + len);
+        if (t.end <= t.start) continue;
+        t.type = static_cast<u16>(std::min<u32>(data[i + 3], 0xFFFF));
+        t.mods = data[i + 4];
+        out.push_back(t);
+    }
+    (void)line;
+    return out;
+}
+
 u64 steady_ms() {
     return static_cast<u64>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
 }
@@ -862,7 +914,7 @@ struct In {
     LspWorkspaceEdit wedit;
     std::vector<LspAction> actions;
     std::vector<RawHint> hints;
-    std::vector<u32> tokens;
+    std::vector<SemanticToken> decoded;  // (kInTokens: decoded on the worker, against the text as asked)
     std::string result_id;
     std::vector<LspSymbol> symbols;
     std::vector<LspHierItem> hier;
@@ -981,6 +1033,7 @@ struct Lsp::Conn {
         bool dead = false;                                 // superseded while queued: not to be sent
         bool forget = false;                               // not a message: the worker forgets what it kept about `about`
         bool configure = false;                            // the server's settings are `head` from now on: told so
+        std::shared_ptr<const std::string> against;        // (a request for semantic tokens) the text, as it was asked, to decode the answer against
     };
 
     std::mutex mu;
@@ -1139,6 +1192,7 @@ struct Lsp::Conn::Worker {
     struct Waiting {
         u8 kind;
         std::string about;
+        std::shared_ptr<const std::string> against;  // (semantic tokens: the text they are about)
     };
     std::unordered_map<u32, Waiting> waiting;  // request id -> what kind of answer it gets
     json::Doc settings;
@@ -2194,7 +2248,7 @@ struct Lsp::Conn::Worker {
 
     // Semantic tokens: the whole list, or the changes to the last one
     // (applied here, to the copy kept for that document).
-    void on_tokens(u32 id, Value result, const std::string& uri) {
+    void on_tokens(u32 id, Value result, const std::string& uri, const std::string* against) {
         In m;
         m.kind = kInTokens;
         m.id = id;
@@ -2221,7 +2275,7 @@ struct Lsp::Conn::Worker {
         }
         t.result = result["resultId"].str();
         m.result_id = t.result;
-        if (!m.flag) m.tokens = t.data;
+        if (!m.flag && against) m.decoded = decode_tokens(*against, t.data, utf16);  // (the main thread takes them as they are)
         c.push(std::move(m));
     }
 
@@ -2366,7 +2420,7 @@ struct Lsp::Conn::Worker {
                 break;
             }
             case kInHints: on_hints(n, result, v["error"].exists()); break;
-            case kInTokens: on_tokens(n, result, w.about); break;
+            case kInTokens: on_tokens(n, result, w.about, w.against.get()); break;
             case kInPull: on_pull(n, result, from_uri(w.about)); break;
             case kInWorkspacePull: on_workspace_pull(n, result); break;
             case kInCommand: {  // (a command run for its answer: the answer as JSON, or the error's message)
@@ -2465,7 +2519,7 @@ struct Lsp::Conn::Worker {
                 settings.parse(std::move(o.head));
                 continue;
             }
-            if (o.id) waiting[o.id] = {o.kind, std::move(o.about)};
+            if (o.id) waiting[o.id] = {o.kind, std::move(o.about), std::move(o.against)};
             if (!o.pieces && !o.text) {
                 frame(o.head);
                 continue;
@@ -4560,7 +4614,13 @@ void Lsp::ask_tokens(u64 key) {
         json::quote(m, d->tokens_result);
     }
     m += "}}";
-    send(*d->server->conn, std::move(m), id, kInTokens, d->uri);
+    Lsp::Conn::Out o;
+    o.head = std::move(m);
+    o.id = id;
+    o.kind = kInTokens;
+    o.about = d->uri;
+    o.against = std::make_shared<const std::string>(d->buf->text(0, d->buf->size()));  // (a copy, quick beside decoding: that is the worker's)
+    queue(*d->server->conn, std::move(o));
     ++sent_;
     d->tokens_id = id;
     d->tokens_version = d->version;
@@ -5262,44 +5322,10 @@ u32 Lsp::poll() {
                     d->tokens_version = -1;
                     break;
                 }
-                // Each token is five numbers: lines down from the last, the
-                // column (from the last one's, on the same line), length,
-                // type and modifiers.
-                d->tokens.clear();
-                d->tokens.reserve(m.tokens.size() / 5);
+                // (Decoded on the worker, against the text as it was when
+                // asked, which it still is: the version is the same.)
                 const Buffer& b = *d->buf;
-                const bool utf16 = s->caps.utf16;
-                u32 line = 0, col = 0;
-                u64 ls = 0, le = 0;
-                std::string text;  // (the line, when columns are UTF-16)
-                const u64 lines = b.line_count();
-                for (size_t i = 0; i + 5 <= m.tokens.size(); i += 5) {
-                    const u32 dl = m.tokens[i], dc = m.tokens[i + 1], len = m.tokens[i + 2];
-                    if (dl) {
-                        line += dl;
-                        col = dc;
-                    } else {
-                        col += dc;
-                    }
-                    if (i == 0 || dl) {
-                        if (line >= lines) break;
-                        ls = b.line_start(line);
-                        le = line + 1 < lines ? b.line_start(line + 1) - 1 : b.size();
-                        if (utf16) text = b.text(ls, std::min<u64>(le - ls, 1u << 20));
-                    }
-                    SemanticToken t;
-                    if (utf16) {
-                        t.start = ls + column_in(text, col, true);
-                        t.end = ls + column_in(text, col + len, true);
-                    } else {
-                        t.start = std::min(ls + col, le);
-                        t.end = std::min(ls + col + len, le);
-                    }
-                    if (t.end <= t.start) continue;
-                    t.type = static_cast<u16>(std::min<u32>(m.tokens[i + 3], 0xFFFF));
-                    t.mods = m.tokens[i + 4];
-                    d->tokens.push_back(t);
-                }
+                d->tokens = std::move(m.decoded);
                 if (auto c = std::ranges::find(s->caps.token_types, std::string_view("comment")); c != s->caps.token_types.end())
                     drop_device_lines(b, d->tokens, static_cast<u16>(c - s->caps.token_types.begin()));
                 ++d->tokens_gen;
