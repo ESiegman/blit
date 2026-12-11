@@ -6623,9 +6623,9 @@ void Debugger::debug_value_tree(const std::string& expr, std::function<void(std:
         const i64 ref = b["variablesReference"].integer(), named = b["namedVariables"].integer(), indexed = b["indexedVariables"].integer();
         if (ref <= 0) return done(w->root, {});
         auto start = [w, ref, named, indexed] {
-            const ValueNode& r = *w->root;
-            if (r.points) w->seen.insert(r.points);
-            else if (r.addr) w->seen.insert(r.addr);
+            const ValueNode& top = *w->root;
+            if (top.points) w->seen.insert(top.points);
+            else if (top.addr) w->seen.insert(top.addr);
             ++w->left;  // (held while the first is asked for)
             w->open(w->root, ref, named, 0, false, indexed);
             if (--w->left == 0 && w->done) std::exchange(w->done, nullptr)(w->root, {});
