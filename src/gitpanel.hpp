@@ -79,6 +79,11 @@ enum : u32 {
     kActBisectRun,    // git bisect run with a command (none: which is asked, Host::bisect_pick)
     kActBisectReset,  // the bisect ended, back where it started
     kActIgnore,       // a file git does not know (a build's output) added to the repository's .gitignore
+    kActMoreHistory,  // History: more of it (a hundred commits more)
+    kActForcePush,    // the branch pushed over what the server has (--force-with-lease --force-if-includes), asked first
+    kActStashAll,     // a stash of the changes and the files git does not know yet (stash -u)
+    kActStashKeep,    // a stash of the changes that leaves what is staged staged (stash --keep-index)
+    kActUnstageAll,   // nothing staged any more (the changes kept in the files)
 };
 
 // What a diff tab shows: a file's changes not staged yet, what of it is
@@ -135,6 +140,7 @@ struct GitModel {
     std::vector<GitCommit> log;
     std::string log_of;  // the branch History shows (empty: the one checked out; "--all": every one)
     std::string log_find;  // what History is searched for (empty: none)
+    bool log_more = false;  // History has more commits than it lists (kActMoreHistory)
     std::vector<GitGraphRow> graph;  // History's lanes, a row a commit (none while searched: what is found is not one line of descent)
     std::vector<std::string> tags;
     std::vector<GitStash> stashes;
@@ -149,6 +155,11 @@ struct GitModel {
     std::string note;   // how the last one went
     std::string said;   // all git said when it failed (Enter or a click on the note shows it), when the note is less
     std::string new_tree;  // the working tree New worktree is making (opened once it is made)
+    std::string ignoring;  // the file Ignore just added to .gitignore: checked in the next status (still listed: the pattern did not take)
+    // A change of branch asked for here (not in a terminal): when it was,
+    // so that the working set of the branch comes back without asking
+    // (appworkset.cpp). 0: none.
+    u64 switching_ns = 0;
     bool note_bad = false;
     bool two_columns = false;  // diff tabs open in two columns (as the last one was turned to)
 };

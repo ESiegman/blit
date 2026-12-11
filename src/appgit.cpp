@@ -358,6 +358,7 @@ void App::sync_git() {
                         if (any_staged ? e.staged() : e.unstaged() && e.index != '?') files.push_back(e.path);
                     git_hook_failed(r.text, files, st.root);
                 }
+                if (!r.ok) g.m().switching_ns = 0;  // (a change of branch that did not happen: the next one seen is not taken for it)
                 if (const std::string tree = g.panel.take_action(r); !tree.empty()) worktree_open(tree, std::string(g.m().status.root));
                 shows = true;
                 reload_changed();  // a pull, a merge, a change of branch: files may be other files now
@@ -544,10 +545,21 @@ const std::vector<GitCommit>* App::git_log_known() const {
     return &gitui_->m().log;
 }
 
+const std::vector<GitBranch>* App::git_branches_known() const {
+    if (!cfg_.git || !gitui_ || !gitui_->m().status.repo) return nullptr;
+    return &gitui_->m().branches;
+}
+
+const std::vector<GitStash>* App::git_stashes_known() const {
+    if (!cfg_.git || !gitui_ || !gitui_->m().status.repo) return nullptr;
+    return &gitui_->m().stashes;
+}
+
 // A command that changes the repository, run as the Git tab's are: the tab
 // says it is busy, then how it went, and the status is read again.
 void App::git_act(std::vector<std::string> args, const std::string& label, std::string input) {
     GitUi& g = *gitui_;
+    if (!args.empty() && (args[0] == "checkout" || args[0] == "switch")) git_switch_mark();  // (its working set back without asking)
     g.m().busy = label;
     g.m().note.clear();
     git_.run(std::move(args), label, std::move(input));
@@ -562,6 +574,28 @@ void App::git_ask(std::vector<std::string> args, const std::string& label, std::
     const u64 id = (1ull << 62) + ++git_asked_;  // (above any document's number)
     git_asks_[id] = std::move(then);
     git_.text(id, std::move(args), label);
+}
+
+void App::git_switch_mark() {
+    if (gitui_) gitui_->m().switching_ns = now_ns();
+}
+
+bool App::git_switched_here() {
+    if (!gitui_) return false;
+    u64& at = gitui_->m().switching_ns;
+    const bool ours = at && now_ns() - at < 120'000'000'000ull;
+    at = 0;
+    return ours;
+}
+
+std::string App::git_forge() const {
+    const GitStatus* st = git_status_known();
+    const std::string url = st ? st->origin : std::string();
+    if (const std::string host = forge_host(url); !host.empty())
+        for (const auto& [h, forge] : cfg_.git_forges)
+            if (h == host) return forge;
+    if (cfg_.git_forge != "auto") return cfg_.git_forge;
+    return forge_of(url);
 }
 
 App::GitSummary App::git_summary() const {
@@ -614,7 +648,7 @@ void App::git_want(Doc& d) {
         d.ed.buf.snapshot(&pieces);
         d.git = &git_;
         d.hunks_asked = rev;
-        git_.hunks(d.id, rev, full_path(d.ed.path), std::move(pieces));
+        git_.hunks(d.id, rev, full_path(d.ed.path), std::move(pieces), d.encoding);
     }
     if (blame_shown(d) && d.blame_asked != rev && d.blame_asked == d.blame_rev) {  // (git is not asked until blame is turned on)
         if (now - d.changed_ns < kBlameAfterNs) {  // still typing: come back to it
@@ -627,7 +661,7 @@ void App::git_want(Doc& d) {
         d.git = &git_;
         d.blame_asked = rev;
         git_.set_blame_ignore_revs(cfg_.git_blame_ignore_revs);
-        git_.blame(d.id, rev, full_path(d.ed.path), std::move(pieces));
+        git_.blame(d.id, rev, full_path(d.ed.path), std::move(pieces), d.encoding);
     }
 }
 
@@ -1056,7 +1090,7 @@ void App::git_stage_here(bool stage) {
                 d.git = &git_;
                 g.m().busy = label;
                 g.m().note.clear();
-                git_.stage(d.id, full_path(d.ed.path), std::move(pieces), h.line, h.line + h.count, stage, label);
+                git_.stage(d.id, full_path(d.ed.path), std::move(pieces), h.line, h.line + h.count, stage, label, d.encoding);
                 ++git_gen_;
                 dirty_ = true;
                 return;
@@ -1452,7 +1486,7 @@ bool App::git_view_key(const SDL_KeyboardEvent& k) {
                         const bool stage = a == kActStageHere;
                         g.m().busy = stage ? "Stage" : "Unstage";
                         g.m().note.clear();
-                        git_.stage(d->id, full_path(d->ed.path), std::move(pieces), h.line, h.line + h.count, stage, g.m().busy);
+                        git_.stage(d->id, full_path(d->ed.path), std::move(pieces), h.line, h.line + h.count, stage, g.m().busy, d->encoding);
                         ++git_gen_;
                     }
                 }
@@ -2474,7 +2508,8 @@ void App::git_permalink() {
     const u32 first = static_cast<u32>(d.ed.buf.line_of(a));
     u32 last = static_cast<u32>(d.ed.buf.line_of(b));
     if (last > first && b == d.ed.buf.line_start(last)) --last;  // (a selection to the start of a line ends on the line before)
-    const std::string link = permalink(url, {}, sha, rel, first + 1, last + 1);
+    const std::string forge = git_forge();
+    const std::string link = permalink(url, forge, sha, rel, first + 1, last + 1);
     if (link.empty()) return notify("Cannot make a web address of origin's URL (" + url + ")", 1);
     if (win_) SDL_SetClipboardText(link.c_str());
     std::string note;
@@ -2483,6 +2518,11 @@ void App::git_permalink() {
             if (h.line <= last && h.line + std::max<u32>(h.count, 1) > first) note = " (these lines have changed since the commit: the link shows them as it has them)";
         if (note.empty() && st.ahead > 0) note = " (the commit is not on the server until it is pushed)";
     }
+    // (A server blit cannot tell the kind of from its name: the link is in
+    // GitHub's form, the commonest, and how to say otherwise is said.)
+    const std::string host = forge_host(url);
+    if (note.empty() && cfg_.git_forge == "auto" && !forge_named(url) && std::ranges::none_of(cfg_.git_forges, [&](const auto& f) { return f.first == host; }))
+        note = " (" + host + " is taken for a GitHub server: if it is GitLab's, Gitea's or Bitbucket's, say so with git.forges[\"" + host + "\"] = \"gitlab\" in init.lua)";
     notify("Copied " + link + note);
 }
 

@@ -418,6 +418,7 @@ struct App::ScriptUi {
         int fn = LUA_NOREF;
         bool once = false;
         std::string owner;
+        u32 fails = 0;  // failures in a row (script_strike: three, and it is turned off)
     };
     std::vector<Handler> handlers;
     u64 next_handler = 1;
@@ -444,6 +445,7 @@ struct App::ScriptUi {
         u64 id = 0, due = 0, every = 0;
         int fn = LUA_NOREF;
         std::string owner;
+        u32 fails = 0;  // (a repeating one that keeps failing is stopped)
     };
     std::vector<Timer> timers;
     u64 next_timer = 1;
@@ -618,6 +620,7 @@ struct App::ScriptUi {
     };
     std::vector<PluginInfo> plugins;
     std::vector<std::string> reload_wanted;  // plugins to run again once no script is running ("" none)
+    std::map<std::string, u32> plugin_fails;  // each plugin's functions' failures so far (script_strike)
     std::vector<std::string> unload_wanted;
     PluginInfo* plugin(std::string_view name) {
         for (PluginInfo& p : plugins)
@@ -722,6 +725,7 @@ struct App::ScriptUi {
         std::vector<std::string> filetypes;
         int fn = LUA_NOREF;
         bool hover = false;
+        u32 fails = 0;
     };
     std::vector<Source> sources;
     std::vector<std::pair<u64, std::string>> docs;  // the plugins' documents (blit.doc.new) and whose (they go with it)

@@ -110,13 +110,24 @@ from outside that repository gets no marks and no blame. From the top:
   field empty, its own message; with nothing staged and the field empty it
   puts the last commit's message in the field to change first (then Amend
   again). A commit already on the branch it follows is asked about first,
-  as pushing it again needs `--force`. Then **Pull, Push, Fetch, Stage all,
-  Stash, New branch…, New tag…** and **Blame**, each a row that Up and Down
-  reach. **Stash**
+  as pushing it again needs `--force`. Then **Pull, Push, Fetch, Stage all
+  (with new files), Stash, New branch…, New tag…** and **Blame**, each a row
+  that Up and Down reach. **Stash**
   puts the changes to files git knows away (files it does not know stay);
-  a new tag is made on the commit checked out. While one runs its name
-  shows there, with Cancel. A branch that follows nothing yet is pushed to
-  `origin` under its own name and follows that from then on. Pull, Push
+  a right click on it also has **Stash, with the new files too** (`stash
+  -u`) and **Stash, keeping what is staged** (`--keep-index`), and on Stage
+  all, **Unstage all**. A new tag is made on the commit checked out. While
+  one runs its name shows there, with Cancel; the marks beside the lines,
+  blame and the rest go on meanwhile (a push waiting on the network or on
+  a password runs on a thread of its own). A branch that follows nothing
+  yet is pushed under its own name to `remote.pushDefault`, the only
+  remote, or `origin` (the row says which; with several and none of
+  those, which is asked), and follows that from then on. A push the server
+  turns down because its branch has commits this one has not (after an
+  amend, a fixup or a rebase here) offers a **force push with a lease**
+  (`--force-with-lease --force-if-includes`: it stops if the server has
+  commits not fetched here), or a pull first; a right click on Push, and
+  "Git: Force push (with lease)", ask for one directly. Pull, Push
   and Fetch are offered only where there is a remote, and Amend, Stash and
   New tag… only once there is a commit; until then the branch is listed as
   having "no commits yet". How it went
@@ -159,7 +170,8 @@ from outside that repository gets no marks and no blame. From the top:
   `U` in a conflict) and its commit. Enter opens one that is checked out as
   the folder worked in; `u` (and "Git: Update the submodules") checks them
   all out at the commits the repository wants, the ones in them too.
-- **History**: the last hundred commits, as a graph: before each, the
+- **History**: the last hundred commits (scrolled to its end, the next
+  hundred, and so on: **More history…**), as a graph: before each, the
   lanes of the lines of descent it is on, worked out from the commits'
   parents (a branch meeting the line it started from, a merge's other
   parent joining), each in a colour of its own; beside it, the branches
@@ -203,7 +215,15 @@ file's history", "Git: The history of the lines chosen", "Git: History of
 all branches", "Git: Search the history…", "Git: Rebase interactively
 onto…", "Git: Merge the file's conflicts", "Git: Resolve the simple
 conflicts", "Git: Compare the file with…", "Git: New worktree…", "Git:
-Update the submodules" and "Git: Pull requests…".
+Update the submodules" and "Git: Pull requests…"; and the Git tab's own,
+on the file or branch in front or asked for: "Git: Abort the merge,
+rebase or cherry-pick", "Git: Delete a branch…", "Git: Discard the file's
+changes", "Git: Unstage all", "Git: Apply a stash…", "Git: Pop a stash…",
+"Git: Drop a stash…", "Git: Show a stash…", "Git: Stash including new
+files", "Git: Stash, keeping what is staged" and "Git: Force push (with
+lease)". "Git: Rebase interactively onto…" lists the branch it follows,
+the other branches and the last few commits (`HEAD~5`); anything else
+can be typed.
 
 **Comparing with any revision**: "Git: Compare the file with…" lists the
 branches (but the one checked out), the tags, History's commits and
@@ -277,9 +297,13 @@ module's instance), so two functions of the same name are taken as one.
 **A working set per branch.** The files and the places in them you visit
 while a branch is checked out are kept for that branch (up to 40 files
 and four places in each, in the project's state folder). Checking out
-another branch brings its set back: its files open again, the one you
-were last in comes to the front at the place you left it, and the status
-bar says so ("On feature (from main): its working set back, 2 files").
+another branch from blit (the Git tab, a command, a pull request checked
+out) brings its set back: its files open again, the one you were last in
+comes to the front at the place you left it, and the status bar says so
+("On feature (from main): its working set back, 2 files"). A branch
+checked out elsewhere (`git switch` in a terminal, a script) does not take
+the editor away from what you are reading: a message offers the set, and
+its **Bring Back** button opens it.
 Go to file lists them under **This branch**. "Git: Go to a place in this
 branch's working set…" (`\gKg`) lists each place, "Git: Narrow the tree
 to this branch's working set (or not)" (`\gKn`) shows only those files

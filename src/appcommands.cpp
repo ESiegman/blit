@@ -1126,10 +1126,7 @@ void App::commands_create() {
         git_command("allbranches", {});
     });
     own("Git: Rebase interactively onto\xE2\x80\xA6", {}, [this] {
-        if (!Commands::git_ready(*this)) return;
-        find_choose(kFindInput, "Rebase onto", git_upstream(), [this](const std::string& base) {
-            if (!base.empty()) git_rebase_open(base);
-        });
+        if (Commands::git_ready(*this)) git_rebase_onto_pick();
     });
     own("Git: Merge the file's conflicts", {}, [this] {
         if (!Commands::git_ready(*this)) return;
@@ -1172,6 +1169,26 @@ void App::commands_create() {
     own("Git: Read the failed CI jobs' logs into Problems", {}, [this] {
         if (Commands::git_ready(*this)) ci_failed_logs();
     });
+    // (The Git tab's actions on a row, as commands, to find and to bind:
+    // on the file or branch in front, or asked for.)
+    own("Git: Abort the merge, rebase or cherry-pick", {}, [this] {
+        if (Commands::git_ready(*this)) git_abort();
+    });
+    own("Git: Delete a branch\xE2\x80\xA6", {}, [this] {
+        if (Commands::git_ready(*this)) git_branch_delete_pick();
+    });
+    own("Git: Discard the file's changes", {}, [this] {
+        if (Commands::git_ready(*this)) git_discard_front();
+    });
+    git("Git: Unstage all", "unstageall");
+    git("Git: Stash including new files", "stashall");
+    git("Git: Stash, keeping what is staged", "stashkeep");
+    git("Git: Force push (with lease)", "forcepush");
+    for (const auto& [title, verb] : {std::pair{"Git: Apply a stash\xE2\x80\xA6", "apply"}, std::pair{"Git: Pop a stash\xE2\x80\xA6", "pop"},
+                                      std::pair{"Git: Drop a stash\xE2\x80\xA6", "drop"}, std::pair{"Git: Show a stash\xE2\x80\xA6", "showstash"}})
+        own(title, {}, [this, v = std::string(verb)] {
+            if (Commands::git_ready(*this)) git_stash_pick(v);
+        });
     // The command menu, opened in any mode (Vim's \ opens it in Normal mode too).
     own("Open the command menu", {key(SDLK_SEMICOLON, kP)}, [this] { leader_toggle(); });
     for (u32 i = 0; i < c.size(); ++i) commands_->by_title.emplace(c[i].title, i);  // (the first of a title, as the search finds it)
