@@ -351,7 +351,7 @@ def test_merge_message_and_amend(t):
     got = run(t, poem, "frame;gitwait;git:amend;gitwait;gitdump") + " / " + git(t, "ada", "show", "--stat", "--format=%s", "HEAD").split("\n")[0] + " " + str("new.txt" in git(t, "ada", "show", "--stat", "HEAD"))
     check(t, "with what is staged and no words: its own message kept", got, 'main +1 | branches *main origin/main | commits 2 "Six lines" | lines | note Amend: done / Six lines True')
     git(t, "ada", "push", "-q")
-    check(t, "one already pushed: asked first", run(t, poem, "frame;gitwait;git:amend:Again;asked"), "The last commit is on origin/main already. Amend it anyway? (Pushing it again then needs --force.)")
+    check(t, "one already pushed: asked first", run(t, poem, "frame;gitwait;git:amend:Again;asked"), "The last commit is on origin/main already. Amend it anyway? (Pushing it again then needs --force: Push offers a force push with a lease.)")
 
 
 def six_commits_one_bad(t):

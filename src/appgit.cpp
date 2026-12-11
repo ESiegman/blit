@@ -370,6 +370,10 @@ void App::sync_git() {
             case Git::kHunks: {
                 Doc* d = find_doc(r.doc);
                 if (!d) break;
+                // (Asked again since it was asked, as another commit is
+                // checked out or the file was read again: this answer may
+                // be against what was, and the one asked for comes.)
+                if (d->hunks_asked == ~0ull) break;
                 d->hunks_rev = r.revision;
                 d->hunks_base = std::move(r.base);
                 if (r.hunks != d->hunks) {
@@ -382,6 +386,7 @@ void App::sync_git() {
             case Git::kBlame: {
                 Doc* d = find_doc(r.doc);
                 if (!d) break;
+                if (d->blame_asked == ~0ull) break;  // (so too)
                 d->blame_rev = r.revision;
                 if (!r.ok && !d->blame_at.empty()) notify("git blame: " + gitui::first_line(r.text), 1);
                 d->blame = r.ok ? std::move(r.blame) : nullptr;
