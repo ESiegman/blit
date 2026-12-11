@@ -150,6 +150,7 @@ struct GitModel {
     std::string said;   // all git said when it failed (Enter or a click on the note shows it), when the note is less
     std::string new_tree;  // the working tree New worktree is making (opened once it is made)
     bool note_bad = false;
+    bool scanning = false;     // a commit's changes being looked at for secrets (the commit made when they have been)
     bool two_columns = false;  // diff tabs open in two columns (as the last one was turned to)
 };
 
@@ -165,8 +166,14 @@ public:
         virtual bool mouse_at(int* px, int* py) = 0;  // where the mouse is over the window, in pixels (false: not over it)
         virtual void notify(const std::string& text, int level = 0) = 0;
         virtual bool confirm(const std::string& question, const char* yes) = 0;
-        // What a commit would take, looked at for keys and tokens (git.secret_scan): the first found, said ("": none, or not looked).
-        virtual std::string secret_in_commit(const std::string& root, bool staged) { (void)root, (void)staged; return {}; }
+        // What a commit would take, looked at for keys and tokens
+        // (git.secret_scan), off the main thread: then is called on it
+        // with the first found, said ("": none, or not looked). False: not
+        // looked at all (then is not called).
+        virtual bool secret_in_commit(const std::string& root, bool staged, std::function<void(const std::string&)> then) {
+            (void)root, (void)staged, (void)then;
+            return false;
+        }
         virtual bool open_path(const std::string& path) = 0;
         // The document in front (its id, and whether it is only to read: a
         // diff tab's, nobody's project), the folder worked in ("": none),
@@ -207,6 +214,7 @@ public:
     bool take_status(Git::Result& r);
     std::string take_action(Git::Result& r);
     bool take_busy(const std::string& busy);  // (whether it changed)
+    bool scanning() const;                     // (a commit waits for its changes to be looked at for secrets)
 
     void git_follow();
     void git_do(u32 action, const std::string& arg = {});

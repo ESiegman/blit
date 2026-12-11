@@ -1987,6 +1987,36 @@ void Remote::stop_fetch(u64 id) {
         if (f.f.id == id) f.stop = true;
 }
 
+u64 Remote::transfer_shown(const std::string& path, u64 total) {
+    u64 id;
+    {
+        std::lock_guard lock(fetches_mu);
+        id = next_fetch++;
+        fetches_shown.push_back({{id, path, 0, total}});
+    }
+    if (notify_fn) notify_fn();
+    return id;
+}
+
+bool Remote::transfer_done(u64 id, u64 done) {
+    bool stopped = false;
+    {
+        std::lock_guard lock(fetches_mu);
+        for (FetchShown& f : fetches_shown)
+            if (f.f.id == id) f.f.done = done, stopped = f.stop;
+    }
+    if (notify_fn) notify_fn();
+    return !stopped;
+}
+
+void Remote::transfer_end(u64 id) {
+    {
+        std::lock_guard lock(fetches_mu);
+        std::erase_if(fetches_shown, [&](const FetchShown& f) { return f.f.id == id; });
+    }
+    if (notify_fn) notify_fn();
+}
+
 u64 Remote::frame_most() const { return impl_->frame_most.load(); }
 
 bool Remote::write(const std::string& path, std::string data, std::string* err, i64* modified_ns) {
@@ -2034,6 +2064,67 @@ bool Remote::write(const std::string& path, std::string data, std::string* err, 
     if (!ok && err) *err = e;
     if (modified_ns) *modified_ns = when;
     return ok;
+}
+
+bool Remote::write_parts(const std::string& path, const std::function<bool(std::string* part, bool* last)>& next, std::string* err) {
+    Impl& m = *impl_;
+    u32 level;
+    {
+        std::lock_guard lock(m.mu);
+        level = m.agent_level;
+    }
+    if (level < 3) {  // (an older agent: the file whole)
+        std::string all, part;
+        for (bool last = false; !last;) {
+            if (!next(&part, &last)) return false;
+            all += part;
+        }
+        return write(path, std::move(all), err);
+    }
+    // Each part goes behind what else is waiting (kWritePart, as a save in
+    // parts does), and waits for room (kBulkMost) before it is read: what
+    // is held here is a part or two. The agent writes them into a file
+    // beside the one named and puts it in its place with the last; a copy
+    // that stops before its last leaves that file (".blit-tmp"), and the
+    // one named as it was.
+    u32 number;
+    {
+        std::lock_guard lock(m.out_mu);
+        number = m.next_write++;
+    }
+    std::string part, a;
+    bool first = true;
+    for (bool last = false; !last;) {
+        if (!next(&part, &last)) return false;
+        // (A part no larger than kSavePart, as the agent's frames are cut.)
+        for (size_t at = 0; at < part.size() || (at == 0 && part.empty());) {
+            const size_t n = std::min(kSavePart, part.size() - at);
+            const bool end = last && at + n == part.size();
+            const u8 flags = (first ? kFirst : 0) | (end ? kLast : 0);
+            first = false;
+            Writer w;
+            w.u32(number).u8(flags).str(path).u32(static_cast<u32>(n));
+            std::string piece = part.substr(at, n);
+            at += n;
+            if (end) {
+                if (!m.call(kWritePart, w.b, &a, 300'000, std::move(piece), true)) {
+                    if (err) *err = std::format("no connection to {}", host_);
+                    return false;
+                }
+                Reader r(a.data(), a.size());
+                const bool ok = r.u8() != 0;
+                const std::string e = r.str();
+                if (!ok && err) *err = e;
+                return ok;
+            }
+            if (!m.enqueue(frame_head(kWritePart, 0, w.b, n), std::move(piece), true, true)) {
+                if (err) *err = std::format("no connection to {}", host_);
+                return false;
+            }
+            if (n == 0) break;
+        }
+    }
+    return false;
 }
 
 bool Remote::list(const std::string& path, std::vector<RemoteEntry>* out) {

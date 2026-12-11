@@ -881,6 +881,8 @@ private:
     void pio_show();                // "Show the PIO state machines"
     void pio_stopped(bool stopped); // (a board's stop: the PIO tab read again)
     void pio_read();
+    void pio_programs_find(const std::string& root);  // (on a worker; kept until pio_programs_forget)
+    void pio_programs_forget();                       // (a build has ended: its .pio.h headers may be new)
     void pio_fill(i64 at);
     bool pio_key(const SDL_KeyboardEvent& k);
     std::string pio_dump();
@@ -2155,13 +2157,24 @@ private:
     std::mutex copy_mu_;
     std::vector<std::pair<std::string, int>> copy_said_;  // (copy_mu_) what each copy that ended has to say, and how loudly
     std::atomic<int> copies_{0};                          // copies on their way
-    std::vector<std::jthread> copy_threads_;              // (stopped and joined as blit goes)
+    // A thread of the copies' kind (a copy, a folder tab read or changed, a
+    // machine's room looked at), kept until it ends: those that have are
+    // let go as the next starts, and all are stopped and joined as blit
+    // goes (copy_threads_end, from ~App), before what they hand their news
+    // to is gone.
+    void copy_thread(std::function<void(std::stop_token)> work);
+    void copy_threads_end();
     // A program run on a machine (host "": this one), what it said given to
     // `done` on the main thread: a dev container's docker on another machine.
     void host_run(const std::string& host, std::vector<std::string> argv, std::string cwd, std::function<void(int, const std::string&, const std::string&)> done);
     std::mutex later_mu_;
     std::vector<std::function<void()>> later_;           // (later_mu_) for the main thread (remote_sync)
     std::vector<std::shared_ptr<class Engine>> host_runs_;  // (main thread) host_run's, until they end
+    struct CopyThread {
+        std::shared_ptr<std::atomic<bool>> ended;
+        std::jthread thread;
+    };
+    std::vector<CopyThread> copy_threads_;  // (after later_ and copy_said_, which they write to: joined before those go)
     std::string remote_log_text() const;
     // Quitting, with programs kept working on other machines: whether they
     // are kept running or ended, asked (false: quitting is called off).
@@ -2230,6 +2243,7 @@ private:
     void tracy_capture_ask();  // "Capture with Tracy…" (appcpp.cpp)
     void tracy_capture(int seconds);
     void crash_pick();  // "Open a crash…" (appcpp.cpp)
+    void crash_cores(bool ok, const std::string& listed);  // (Linux: coredumpctl's list, read on a worker, to choose from)
     void vcpkg_state_open(const std::string& root);  // "Show vcpkg's state" (appcpp.cpp)
     void vcpkg_chain_pick();  // "Chain-load a preset's toolchain through vcpkg…" (appcpp.cpp)
     void vcpkg_chain(const std::string& root, const std::string& preset);
@@ -2409,6 +2423,8 @@ private:
     bool sweep_kernels_ = false;  // (the sweep being asked for traces its kernels)
     void sweep_start(const struct Sweep& sw, const std::string& pattern);
     void sweep_stop();
+    bool sweep_running() const;
+    void sweep_end();  // (as blit goes: stopped, and its thread joined)
     void sweep_fill();
     void sweep_done();
     std::string sweep_pareto_dump();
@@ -3554,11 +3570,14 @@ private:
     void py_add_dependency(const std::string& module = {});  // (none: the import at the cursor)
     void py_build_dist();
     void py_wheel_contents(const std::string& path = {});  // (none: asked, the dist folder's newest first)
+    static bool py_wheel_list(const std::string& dir, const std::string& path, std::string* out);  // (on a worker)
+    void py_wheel_show(const std::string& path, bool ok, const std::string& listed);
     void py_fixture_goto();
     void nb_strip_filter();  // (git's filter that strips a notebook's outputs as it is staged, set up in the repository)
     void valgrind_run();
     void valgrind_take(const std::string& xml, const std::string& dir);
     void git_hook_failed(const std::string& said, const std::vector<std::string>& staged, const std::string& root);
+    void git_hook_show(const std::string& said, const std::vector<std::string>& staged, const std::string& root);  // (there is a hook: what it said, in a tab)
     void git_hook_again();  // the files the hook fixed staged again, and the commit tried again
     // A command run in the output terminal (build_command), and what is done once it ends, by its tab.
     std::unordered_map<u64, std::function<void(int)>> ended_then_;
@@ -3840,6 +3859,8 @@ private:
     void git_colour_code(Doc& d, std::vector<GitCode> codes, std::vector<GitCodeRun> runs, bool all, const std::string& path);
     void git_colours_take();
     bool gitui_colouring_idle() const;  // (no tab's code is being coloured)
+    bool gitui_scanning() const;        // (a commit waits for its changes to be looked at for secrets, or a git job on a worker is not done)
+    u32 git_jobs_ = 0;                  // (git's work on cpp_job's workers not yet heard: a hook looked for, files staged again)
     void git_before_show();
     void git_revert_here();
     void git_before_layout(FrameDesc& fd);
@@ -4346,6 +4367,9 @@ private:
     bool script_busy() const;  // programs running, timers waiting (not ones that repeat), keys held
     void apply_config(Config next);
     std::shared_ptr<ScriptUi> script_;  // null until there is a script (or a message)
+    // (Whether init has set blit's own environment (PYTHONPATH, MATLABPATH,
+    // ...): until then the plugins' programs wait to start, Jobs::hold.)
+    bool env_settled_ = false;
     std::vector<ConfigSetting> script_settings_;  // made on top of the settings file's
     // The project's own Lua file (<working folder>/.blit/init.lua), run when
     // the working folder becomes its project's; its settings, over

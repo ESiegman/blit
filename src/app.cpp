@@ -239,6 +239,12 @@ bool App::init(std::string* err) {
     crash_start();  // (crash.reports on: blit's own crashes written down, from now: appblitcrash.cpp)
     plots_start();  // (blit_mpl for the Python processes started from here on: appplots.cpp)
     matlab_helpers();  // (blit_figures for MATLAB's: appplots.cpp)
+    // blit's own environment is set (setenv, above): no thread of blit's
+    // may read it or spawn with it as that happens, so the programs
+    // init.lua and the plugins started meanwhile start only now. (blit
+    // sets nothing in it after this.)
+    env_settled_ = true;
+    if (script_ && script_->jobs) script_->jobs->release();
     session_create();  // (the start screen's Recent: how many tabs each folder brings back, read meanwhile)
     pane_->doc->ed.tab_width = cfg_.tab_width;
     pt_ = opt_.pt > 0 ? opt_.pt : cfg_.font_size;

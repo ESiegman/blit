@@ -123,6 +123,7 @@ void App::script_run(std::vector<std::string> argv, std::string cwd, std::functi
         s.jobs->set_notify([] {
             post_wake(Wake::kScript);
         });
+        if (!env_settled_) s.jobs->hold();  // (started once blit's environment is set: App::init)
     }
     // (What of it goes to the network, in its log: curl's address (the
     // update check's), a plugin's git clone and pull.)

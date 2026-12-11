@@ -254,8 +254,20 @@ public:
     // (Told with set_notify when one begins or ends, and a few times a second as it comes.)
     static std::vector<RemoteFetch> fetches();
     static void stop_fetch(u64 id);
+    // A copy of blit's own between here and there (fs_copy), shown with the
+    // fetches as it goes: listed (path, its size), how far it has come
+    // (false: stopped from the bottom row), and taken off.
+    static u64 transfer_shown(const std::string& path, u64 total);
+    static bool transfer_done(u64 id, u64 done);
+    static void transfer_end(u64 id);
     // (The text is moved into the request as it is: a big file is not copied again.)
     bool write(const std::string& path, std::string data, std::string* err, i64* modified_ns = nullptr);
+    // A file written there a part at a time, as next gives them (false: it
+    // cannot, and the file there is left as it was; *last with the last),
+    // with no more than about a MB of it waiting here to go at once: a
+    // file larger than blit should hold. (An agent older than 3 takes a
+    // file whole: there the parts are gathered first.)
+    bool write_parts(const std::string& path, const std::function<bool(std::string* part, bool* last)>& next, std::string* err);
     bool list(const std::string& path, std::vector<RemoteEntry>* out);
     bool make_dir(const std::string& path, bool parents, std::string* err);
     bool create(const std::string& path, std::string* err);

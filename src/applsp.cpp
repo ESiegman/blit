@@ -575,6 +575,10 @@ App::App() : assist_(std::make_unique<Assist>()) {
 // document needs to tell it anything on the way out.)
 App::~App() {
     if (update_timer_) SDL_RemoveTimer(update_timer_);
+    // (The threads that hand their news to the main thread through later_,
+    // capturing this: stopped and joined while all they touch is here.)
+    sweep_end();
+    copy_threads_end();
     for (const std::unique_ptr<Pane>& p : panes_)
         for (const std::shared_ptr<Doc>& d : p->docs) d->git = nullptr;
 }

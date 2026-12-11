@@ -34,6 +34,7 @@
 #include <fstream>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <regex>
 #include <string>
 #include <thread>
@@ -558,6 +559,12 @@ std::vector<LabTarget> lab_scan(const std::string& root_s, bool* hdl, const std:
 
 struct LabShared {
     std::mutex mu;
+    // (The folder to look through next, with the machines connected, and
+    // whether the one worker that does it is running: a folder changed
+    // again while one is looked through waits its turn, and one changed
+    // past before its turn is never looked through.)
+    std::optional<std::pair<std::string, std::vector<std::string>>> next;
+    bool working = false;
     bool scanned = false;
     std::string root;
     std::vector<LabTarget> targets;
@@ -827,18 +834,34 @@ void App::lab_follow() {
         std::vector<std::string> hosts;  // (the machines connected: a GPU target's kernels may run there)
         for (const std::shared_ptr<Remote>& r : Remote::all())
             if (r->state() == Remote::kReady) hosts.push_back(r->host());
-        std::thread([sh, want, hosts = std::move(hosts)] {
-            bool hdl = false;
-            std::vector<LabTarget> t = want.empty() ? std::vector<LabTarget>() : lab_scan(want, &hdl, hosts);
-            {
-                std::lock_guard<std::mutex> g(sh->mu);
-                sh->hdl = hdl;
-                sh->scanned = true;
-                sh->root = want;
-                sh->targets = std::move(t);
-            }
-            post_wake(Wake::kLab);
-        }).detach();
+        std::lock_guard<std::mutex> g(sh->mu);
+        sh->next.emplace(want, std::move(hosts));
+        if (!std::exchange(sh->working, true))
+            std::thread([sh] {  // (it holds only what it shares with the Targets tab)
+                for (;;) {
+                    std::pair<std::string, std::vector<std::string>> job;
+                    {
+                        std::lock_guard<std::mutex> l(sh->mu);
+                        if (!sh->next) {
+                            sh->working = false;
+                            return;
+                        }
+                        job = std::move(*sh->next);
+                        sh->next.reset();
+                    }
+                    bool hdl = false;
+                    std::vector<LabTarget> t = job.first.empty() ? std::vector<LabTarget>() : lab_scan(job.first, &hdl, job.second);
+                    {
+                        std::lock_guard<std::mutex> l(sh->mu);
+                        if (sh->next) continue;  // (another folder wanted since: this one's targets are stale)
+                        sh->hdl = hdl;
+                        sh->scanned = true;
+                        sh->root = job.first;
+                        sh->targets = std::move(t);
+                    }
+                    post_wake(Wake::kLab);
+                }
+            }).detach();
     }
     const bool live = build_live();
     if (u.was_live && !live) {  // a run ended: when, and how
@@ -1535,11 +1558,15 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
         bool said = false;
         std::smatch m;
         // An FPGA's constraint: the pin, and what the board wires it to.
+        // (The patterns made once, not at each cursor move: std::regex's
+        // making costs more than its search of a line.)
         if (e == ".xdc") {
+            static const std::regex kPackagePin(R"(PACKAGE_PIN\s+(\w+))"), kIoStandard(R"(IOSTANDARD\s+(\w+))"),
+                kGetPorts(R"(get_ports\s+\{?\s*(\w+(?:\[\d+\])?))"), kCreateClock(R"(create_clock\s+-period\s+([0-9.]+)\s+-name\s+(\w+))");
             std::string pin, port, iostd;
-            if (std::regex_search(text_line, m, std::regex(R"(PACKAGE_PIN\s+(\w+))"))) pin = m[1];
-            if (std::regex_search(text_line, m, std::regex(R"(IOSTANDARD\s+(\w+))"))) iostd = m[1];
-            if (std::regex_search(text_line, m, std::regex(R"(get_ports\s+\{?\s*(\w+(?:\[\d+\])?))"))) port = m[1];
+            if (std::regex_search(text_line, m, kPackagePin)) pin = m[1];
+            if (std::regex_search(text_line, m, kIoStandard)) iostd = m[1];
+            if (std::regex_search(text_line, m, kGetPorts)) port = m[1];
             if (!pin.empty()) {
                 heading("Pin", pin);
                 const auto& board = basys3_pins();
@@ -1549,7 +1576,7 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
                 if (!iostd.empty()) kv("standard", iostd + (iostd == "LVCMOS33" ? " \xC2\xB7 3.3 V" : ""));
                 if (it != board.end()) kv("board", it->second, kTAccent);
                 said = true;
-            } else if (std::regex_search(text_line, m, std::regex(R"(create_clock\s+-period\s+([0-9.]+)\s+-name\s+(\w+))"))) {
+            } else if (std::regex_search(text_line, m, kCreateClock)) {
                 heading("Clock", std::string(m[2]));
                 char f[32];
                 std::snprintf(f, sizeof f, "%.2f MHz", 1000.0 / std::atof(std::string(m[1]).c_str()));
@@ -1571,18 +1598,32 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
         }
         // An HDL module: its ports, and where the constraints put each.
         if (!said && (e == ".sv" || e == ".v")) {
+            // (The module's head found by hand: std::regex's search of 64 KB
+            // for it, at each keystroke, took milliseconds when it came late.
+            // Its ports and parameters are looked for in the head alone, by
+            // patterns made once.)
             const std::string all = ed.buf.text(0, std::min<u64>(ed.buf.size(), 1 << 16));
-            if (std::regex_search(all, m, std::regex(R"(\bmodule\s+(\w+))"))) {
-                const std::string mod = m[1];
-                const size_t at = static_cast<size_t>(m.position(0));
+            auto word_char = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; };
+            size_t at = std::string::npos;
+            std::string mod;
+            for (size_t k = all.find("module"); k != std::string::npos && mod.empty(); k = all.find("module", k + 1)) {
+                if (k > 0 && word_char(all[k - 1])) continue;
+                size_t q = k + 6;
+                if (q >= all.size() || !std::isspace(static_cast<unsigned char>(all[q]))) continue;
+                while (q < all.size() && std::isspace(static_cast<unsigned char>(all[q]))) ++q;
+                size_t r = q;
+                while (r < all.size() && word_char(all[r])) ++r;
+                if (r > q) at = k, mod = all.substr(q, r - q);
+            }
+            if (!mod.empty()) {
                 const size_t end = all.find(");", at);
                 const std::string header = all.substr(at, end == std::string::npos ? 4000 : end - at);
                 heading("Module", fpga ? fpga->name : std::string());
                 title_line(mod);
                 std::vector<std::array<std::string, 3>> ports;  // direction, width, name
-                const std::regex port(R"((input|output|inout)\s+(?:wire|logic|reg)?\s*(\[[^\]]+\])?\s*(\w+))");
+                static const std::regex port(R"((input|output|inout)\s+(?:wire|logic|reg)?\s*(\[[^\]]+\])?\s*(\w+))");
                 for (auto it = std::sregex_iterator(header.begin(), header.end(), port); it != std::sregex_iterator(); ++it) ports.push_back({(*it)[1], (*it)[2], (*it)[3]});
-                const std::regex param(R"(parameter\s+(?:int\s+)?(\w+)\s*=\s*([^,\)\n]+))");
+                static const std::regex param(R"(parameter\s+(?:int\s+)?(\w+)\s*=\s*([^,\)\n]+))");
                 for (auto it = std::sregex_iterator(header.begin(), header.end(), param); it != std::sregex_iterator(); ++it)
                     kv("parameter", std::string((*it)[1]) + " = " + std::string((*it)[2]), kTMuted);
                 heading("Ports", std::to_string(ports.size()));

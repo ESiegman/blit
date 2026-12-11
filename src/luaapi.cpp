@@ -1248,6 +1248,7 @@ struct ScriptApi {
             s.jobs->set_notify([] {
                 post_wake(Wake::kScript);
             });
+            if (!a.env_settled_) s.jobs->hold();  // (init.lua's: started once blit's environment is set)
         }
         if (lua_isfunction(L, 3)) {
             lua_pushvalue(L, 3);

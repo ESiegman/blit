@@ -334,11 +334,13 @@ void App::py_build_dist() {
     const u64 doc = build_command(py->root, cmd, "Build the package");
     ended_then_[doc] = [this, root = py->root](int status) {
         if (status != 0) return;
-        std::string out;
-        if (fs_run(root, "ls -t dist/*.whl 2>/dev/null | head -n 1", &out, 10000)) {
+        cpp_job([root](std::stop_token) -> std::function<void(App&)> {
+            std::string out;
+            if (!fs_run(root, "ls -t dist/*.whl 2>/dev/null | head -n 1", &out, 10000)) return {};
             while (!out.empty() && (out.back() == '\n' || out.back() == '\r')) out.pop_back();
-            if (!out.empty()) py_wheel_contents(out.starts_with('/') ? out : root + "/" + out);
-        }
+            if (out.empty()) return {};
+            return [path = out.starts_with('/') ? out : root + "/" + out](App& a) { a.py_wheel_contents(path); };
+        });
     };
 }
 
@@ -350,14 +352,25 @@ void App::py_wheel_contents(const std::string& given) {
     const std::string& front = pane_->doc->ed.path;
     if (path.empty() && (front.ends_with(".whl") || front.ends_with(".tar.gz"))) path = front;
     const std::string dir = python_dir(panel_root(), default_workdir(), front);
-    if (path.empty()) {
-        std::string out;
-        if (fs_run(dir, "ls -t dist/*.whl dist/*.tar.gz 2>/dev/null | head -n 1", &out, 10000)) {
-            while (!out.empty() && (out.back() == '\n' || out.back() == '\r')) out.pop_back();
-            if (!out.empty()) path = out.starts_with('/') ? out : dir + "/" + out;
+    // (The newest in dist/ found, and the wheel read by Python, on a worker:
+    // each through a login shell, the reading up to 30 s.)
+    cpp_job([dir, path](std::stop_token) mutable -> std::function<void(App&)> {
+        if (path.empty()) {
+            std::string out;
+            if (fs_run(dir, "ls -t dist/*.whl dist/*.tar.gz 2>/dev/null | head -n 1", &out, 10000)) {
+                while (!out.empty() && (out.back() == '\n' || out.back() == '\r')) out.pop_back();
+                if (!out.empty()) path = out.starts_with('/') ? out : dir + "/" + out;
+            }
         }
-    }
-    if (path.empty()) return notify("No wheel: build one (Build the Python package), or open a .whl");
+        if (path.empty()) return [](App& a) { a.notify("No wheel: build one (Build the Python package), or open a .whl"); };
+        std::string out;
+        const bool ok = py_wheel_list(dir, path, &out);
+        return [path, ok, out = std::move(out)](App& a) { a.py_wheel_show(path, ok, out); };
+    });
+}
+
+// (On a worker: the wheel's or sdist's metadata and files, as Python lists them.)
+bool App::py_wheel_list(const std::string& dir, const std::string& path, std::string* out) {
     std::string host, there;
     const std::string local = split_remote(path, &host, &there) ? there : path;
     static constexpr std::string_view kList =
@@ -380,8 +393,11 @@ void App::py_wheel_contents(const std::string& given) {
         "        print('#' + l)\n"
         "for n, s in sorted(files):\n"
         "    print('%d\\t%s' % (s, n))\n";
-    std::string out;
-    if (!fs_run(dir, "python3 -c " + sh_word(kList) + " " + sh_word(local) + " 2>&1", &out, 30000)) return notify("Cannot read " + path + ": " + out.substr(0, 200), 1);
+    return fs_run(dir, "python3 -c " + sh_word(kList) + " " + sh_word(local) + " 2>&1", out, 30000);
+}
+
+void App::py_wheel_show(const std::string& path, bool ok, const std::string& out) {
+    if (!ok) return notify("Cannot read " + path + ": " + out.substr(0, 200), 1);
     Runs r;
     const std::string name = path.substr(path.rfind('/') + 1);
     r.put(name + "\n", 3);
@@ -514,10 +530,16 @@ void App::nb_strip_filter() {
                             "git config filter.blit-strip-outputs.clean \"python3 '$gd/blit-strip-outputs.py'\" && "
                             "git config filter.blit-strip-outputs.smudge cat && "
                             "mkdir -p \"$gd/info\" && { grep -qx '\\*.ipynb filter=blit-strip-outputs' \"$gd/info/attributes\" 2>/dev/null || echo '*.ipynb filter=blit-strip-outputs' >> \"$gd/info/attributes\"; } && echo blit";
-    std::string out;
-    if (!fs_run(root, cmd, &out, 30000)) return notify("Cannot set the filter up: " + out.substr(0, 300), 1);
-    notify(out.find("nbstripout") != std::string::npos ? "Notebooks are committed without their outputs (nbstripout --install)"
-                                                         : "Notebooks are committed without their outputs (a git filter of blit's, in .git/info/attributes)");
+    // (Run on a worker: a login shell, git, maybe nbstripout, up to 30 s.)
+    cpp_job([root, cmd](std::stop_token) -> std::function<void(App&)> {
+        std::string out;
+        const bool ok = fs_run(root, cmd, &out, 30000);
+        return [ok, out = std::move(out)](App& a) {
+            if (!ok) return a.notify("Cannot set the filter up: " + out.substr(0, 300), 1);
+            a.notify(out.find("nbstripout") != std::string::npos ? "Notebooks are committed without their outputs (nbstripout --install)"
+                                                                   : "Notebooks are committed without their outputs (a git filter of blit's, in .git/info/attributes)");
+        };
+    });
 }
 
 // ---------------------------------------------------------------- Valgrind
@@ -605,8 +627,20 @@ bool has_commit_hook(const std::string& root) {
 // checks' lines coloured as it went (pre-commit's "Passed", "Failed",
 // "Skipped"), in a tab; the files the commit was of kept, for "Re-stage the
 // hook's fixes and commit again".
+// (Whether there is a hook looked at on a worker: a login shell and git.)
 void App::git_hook_failed(const std::string& said, const std::vector<std::string>& staged, const std::string& root) {
-    if (root.empty() || !has_commit_hook(root)) return;
+    if (root.empty()) return;
+    ++git_jobs_;
+    cpp_job([said, staged, root](std::stop_token) -> std::function<void(App&)> {
+        const bool hook = has_commit_hook(root);
+        return [hook, said, staged, root](App& a) {
+            --a.git_jobs_;
+            if (hook) a.git_hook_show(said, staged, root);
+        };
+    });
+}
+
+void App::git_hook_show(const std::string& said, const std::vector<std::string>& staged, const std::string& root) {
     PyTools& t = pytools();
     t.hook_root = root;
     t.hook_files = staged;
@@ -645,10 +679,22 @@ void App::git_hook_again() {
     if (t.hook_root.empty()) return notify("No commit has been stopped by its pre-commit hook");
     std::string cmd = "git add -A --";
     for (const std::string& f : t.hook_files) cmd += " " + sh_word(f);
-    std::string out;
-    if (!t.hook_files.empty() && !fs_run(t.hook_root, cmd, &out, 20000)) return notify("git add: " + out, 1);
-    t.hook_root.clear();
-    git_command("commit", {});
+    const std::string root = std::exchange(t.hook_root, {});
+    if (t.hook_files.empty()) return git_command("commit", {});
+    // (git add on a worker, through a login shell; the commit when it is done.)
+    ++git_jobs_;
+    cpp_job([root, cmd](std::stop_token) -> std::function<void(App&)> {
+        std::string out;
+        const bool ok = fs_run(root, cmd, &out, 20000);
+        return [ok, root, out = std::move(out)](App& a) {
+            --a.git_jobs_;
+            if (!ok) {
+                a.pytools().hook_root = root;  // (still there to try again)
+                return a.notify("git add: " + out, 1);
+            }
+            a.git_command("commit", {});
+        };
+    });
 }
 
 }  // namespace blit

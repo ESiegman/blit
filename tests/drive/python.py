@@ -471,7 +471,7 @@ def test_what_this_process_is_doing(t):
         t.write("dump.json", PYSPY_DUMP.replace("PID", str(target.pid)).replace("@", t.dir))
         t.write("bin/py-spy", "#!/bin/sh\necho \"$@\" >> %s\ncat %s\n" % (t.path("asked"), t.path("dump.json")), mode=0o755)
         env = {"PATH": t.path("bin") + ":" + os.environ["PATH"]}
-        pick = "command:Show what this process is doing…;text:%d  python3;key:Return;settle;" % target.pid
+        pick = "command:Show what this process is doing…;settle;text:%d  python3;key:Return;settle;" % target.pid  # (the processes are listed on a worker)
         got = run(t, pick + "debugdump;debugrows:Threads:3;debugrows:Variables:4;debugpick:threads:2;debugdump;debugrows:Call stack:3;key:shift+F5;debugdump", env=env)
         t.check("its threads, the main one's stack and the frame's locals",
                 got.split(" ;; ")[:3],
@@ -819,7 +819,7 @@ def test_notebook_outputs_stripped(t):
     t.write("nb/n.ipynb", nb)
     g = lambda *a: subprocess.run(["git", "-C", p] + list(a), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env=dict(os.environ, GIT_CONFIG_GLOBAL="/dev/null")).stdout
     g("init", "-q")
-    run(t, "workdir:%s;frame;gitwait;command:Strip notebook outputs in commits" % p, t.path("nb/n.ipynb"), env={"BLIT_NO_NBSTRIPOUT": "1"})
+    run(t, "workdir:%s;frame;gitwait;command:Strip notebook outputs in commits;messagewait:committed without their outputs" % p, t.path("nb/n.ipynb"), env={"BLIT_NO_NBSTRIPOUT": "1"})
     g("add", "n.ipynb")
     g("-c", "user.name=a", "-c", "user.email=a@example.invalid", "commit", "-q", "-m", "nb")
     import json as _json

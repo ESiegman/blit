@@ -501,14 +501,20 @@ void App::prof_record(bool built) {
 // allocations or the GPU, which are recorded only from a program's start).
 void App::prof_attach_pick() {
     if (profui_->job) return notify("A recording is under way: stop it first");
-    std::vector<std::pair<std::string, i64>> procs;
-    if (!user_processes(default_workdir(), &procs)) return notify("Cannot list the processes");
-    std::vector<std::string> items;
-    for (const auto& [text, pid] : procs) items.push_back(text);
-    find_choose_item("Profile", std::move(items), [this, procs](int i) {
-        if (i < 0 || static_cast<size_t>(i) >= procs.size()) return;
-        const std::string& text = procs[static_cast<size_t>(i)].first;
-        prof_attach(procs[static_cast<size_t>(i)].second, text.substr(text.rfind("  ") + 2));
+    // (Listed on a worker: ps through a login shell, on the folder's machine.)
+    cpp_job([dir = default_workdir()](std::stop_token) -> std::function<void(App&)> {
+        std::vector<std::pair<std::string, i64>> procs;
+        const bool ok = user_processes(dir, &procs);
+        return [ok, procs = std::move(procs)](App& a) {
+            if (!ok) return a.notify("Cannot list the processes");
+            std::vector<std::string> items;
+            for (const auto& [text, pid] : procs) items.push_back(text);
+            a.find_choose_item("Profile", std::move(items), [&a, procs](int i) {
+                if (i < 0 || static_cast<size_t>(i) >= procs.size()) return;
+                const std::string& text = procs[static_cast<size_t>(i)].first;
+                a.prof_attach(procs[static_cast<size_t>(i)].second, text.substr(text.rfind("  ") + 2));
+            });
+        };
     });
 }
 

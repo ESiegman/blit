@@ -871,14 +871,19 @@ struct Lsp::Inbox {
     std::atomic<bool> any{false};
     std::function<void()> notify;
 
+    // (The main thread is woken once for what has come since it last took
+    // the inbox, not for each message: a server's thousands of progress
+    // reports and diagnostics while it indexes are one event in SDL's
+    // queue at a time, not thousands, as a terminal's output is.)
     void push(In&& m) {
+        bool was;
         {
             std::lock_guard lock(mu);
             in.push_back(std::move(m));
-            any.store(true, std::memory_order_release);
+            was = any.exchange(true, std::memory_order_acq_rel);
         }
         arrived.notify_all();
-        if (notify) notify();
+        if (notify && !was) notify();
     }
 };
 
@@ -1155,8 +1160,38 @@ struct Lsp::Conn::Worker {
         if (std::FILE* f = std::fopen(path.c_str(), big ? "w" : "a")) {
             const std::time_t now = std::time(nullptr);
             char when[32];
-            std::strftime(when, sizeof when, "%Y-%m-%d %H:%M:%S", std::localtime(&now));
+            std::tm local{};
+            ::localtime_r(&now, &local);  // (this is a server's thread: std::localtime's buffer is shared)
+            std::strftime(when, sizeof when, "%Y-%m-%d %H:%M:%S", &local);
             std::fprintf(f, "--- %s (%s) started in %s at %s\n", c.server.name.c_str(), c.program.c_str(), c.root.c_str(), when);
+            std::fclose(f);
+        }
+    }
+    // The log kept from growing while the server runs (its own stderr is
+    // appended to it as it goes: clangd's line a request, for a week): looked
+    // at every few seconds as messages come, and past 8 MB begun again from
+    // its last MB. (The server's writes, O_APPEND's, go on at its new end.)
+    u64 log_looked_ns = 0;
+    void log_trim() {
+        if (log_file.empty() || log_file == "/dev/null") return;
+        const u64 now = now_ns();
+        if (now - log_looked_ns < 5'000'000'000ull) return;
+        log_looked_ns = now;
+        struct stat st;
+        if (::stat(log_file.c_str(), &st) != 0 || st.st_size <= (8 << 20)) return;
+        std::string tail;
+        if (std::FILE* f = std::fopen(log_file.c_str(), "rb")) {
+            constexpr long kKeep = 1 << 20;
+            std::fseek(f, -kKeep, SEEK_END);
+            tail.resize(kKeep);
+            tail.resize(std::fread(tail.data(), 1, tail.size(), f));
+            std::fclose(f);
+        }
+        if (const size_t nl = tail.find('\n'); nl != std::string::npos) tail.erase(0, nl + 1);  // (from a whole line)
+        if (::truncate(log_file.c_str(), 0) != 0) return;
+        if (std::FILE* f = std::fopen(log_file.c_str(), "a")) {
+            std::fprintf(f, "--- (the log grew past 8 MB: its last MB kept)\n");
+            std::fwrite(tail.data(), 1, tail.size(), f);
             std::fclose(f);
         }
     }
@@ -2193,6 +2228,7 @@ struct Lsp::Conn::Worker {
     }
 
     void handle(std::string body) {
+        log_trim();
         json::Doc doc;
         if (!doc.parse(std::move(body))) return;
         const Value v = doc.root();
