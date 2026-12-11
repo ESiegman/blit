@@ -74,6 +74,10 @@ std::string blit_data_dir();
 // ~/.local/state/blit); on a Mac ~/Library/Application Support/blit.
 // BLIT_STATE_DIR overrides it (the tests).
 std::string blit_state_dir();
+// blit's cache, data and state folders (and `more`, its settings' folder)
+// made if they are not there, and made the user's alone (0700): they keep
+// copies of what the user works on, saved passwords' names, sessions.
+void fs_private_roots(const std::string& more);
 // Where blit keeps what it makes for the project at `root` (`what`: its
 // "profiles", "sizes", "bench", "waves", "ila", "captures", "gpu-dumps"):
 // not in the project, which blit does not write into uninvited, but in
