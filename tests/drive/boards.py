@@ -459,10 +459,34 @@ esac
         end_qemus(t)
 
 
+# The gdb server's port, which blit picks free for each session (probe-rs's,
+# pyOCD's, the J-Link GDB Server's, a Wokwi session's), written as the
+# preset's usual one, with the ports after it, so that the lines compare.
+USUAL_PORT = {"probe-rs": 1337, "pyocd": 3333, "jlink": 2331, "wokwi": 3333, "renode": 3333}
+
+
+def usual_ports(got):
+    out = []
+    for part in got.split(" ;; "):
+        m = re.search(r"127\.0\.0\.1:([0-9]+)", part)
+        usual = USUAL_PORT.get(part.split(" | ")[0].strip())
+        if m and usual and int(m.group(1)) >= 10000:  # (a free port is one of the system's ephemeral ones; a board's debug.port is kept)
+            p = int(m.group(1))
+            for k in (2, 1, 0):
+                part = re.sub(r"(?<![0-9])%d(?![0-9])" % (p + k), str(usual + k), part)
+        out.append(part)
+    return " ;; ".join(out)
+
+
+def run_board(t, json):
+    board(t, json)
+    return run(t, "boardplan")
+
+
 def plan(t, json):
     """What the board's preset starts, F5's and attaching's."""
     board(t, json)
-    return run(t, "boardplan;boardplan:attach")
+    return usual_ports(run(t, "boardplan;boardplan:attach"))
 
 
 def first(got):
@@ -478,6 +502,10 @@ def test_what_each_preset_starts(t):
         plan(t, "{ %s }" % STLINK),
         'probe-rs | gdb: arm-none-eabi-gdb gdb-multiarch gdb:arm | server: {probe-rs} gdb --chip STM32F411CEUx --probe 0483:374e:004D00283133510F37363734 --non-interactive --gdb-connection-string 127.0.0.1:1337 | target: 127.0.0.1:1337 | after: monitor reset halt; maintenance flush register-cache | to main | flashed first | {"program":"@/fw/cm.elf","target":"127.0.0.1:1337"} ;; probe-rs | gdb: arm-none-eabi-gdb gdb-multiarch gdb:arm | server: {probe-rs} gdb --chip STM32F411CEUx --probe 0483:374e:004D00283133510F37363734 --non-interactive --gdb-connection-string 127.0.0.1:1337 | target: 127.0.0.1:1337 | after:  | {"program":"@/fw/cm.elf","target":"127.0.0.1:1337"}',
     )
+    # (A port of the session's own, free when it starts: not probe-rs's 1337,
+    # which a server a crashed session left, or another window's, may hold.)
+    t.check("probe-rs: a port of the session's own", "127.0.0.1:1337" in run(t, "boardplan"), False)
+    t.check("debug.port given: that one", "127.0.0.1:4242" in (run_board(t, '{ %s, "debug": { "port": "4242" } }' % STLINK)), True)
     # Wokwi: wokwi-cli's GDB server, from the project's folder, the simulation paused for gdb; gdb waits a minute for its port.
     got = first(plan(t, '{ "chip": "esp32s3", "debug": "wokwi" }'))
     t.check("wokwi: wokwi-cli's gdb server", re.sub(r"^.*?(server: [^|]*\| target: [^|]*\| gdb: [^|]*\| after: [^|]*\| to \w+).*$", r"\1", got),

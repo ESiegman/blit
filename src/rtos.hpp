@@ -133,7 +133,8 @@ void rtos_walk(const RtosLayout& layout, RtosMemory& memory, RtosView* view);
 bool cortex_m_saved(std::string_view bytes, u64 top, std::vector<std::pair<std::string, u64>>* regs);
 // The gdb command (one line: Python) that unwinds each of those tasks
 // (tcb, its registers): the core's registers set to the task's, its frames
-// read, then the core's put back, whatever happens. Each frame a line,
+// read (those in a function the debug information knows, up to the first
+// that is not), then the core's put back, whatever happens. Each a line,
 // "W TCB DEPTH FUNCTION FILE:LINE"; nothing on a core that is not an Arm.
 std::string rtos_where_command(const std::vector<std::pair<u64, std::vector<std::pair<std::string, u64>>>>& tasks);
 // Its answer: each task's frames in a line, by its TCB.
