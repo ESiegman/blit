@@ -529,9 +529,9 @@ void board_read(json::Value b, const std::string& config, Board* out, std::strin
     const json::Value probe = b["probe"];
     if (probe.is_string()) {
         // ("probe": "stlink", a kind's name, is the kind; anything else, its serial number.)
-        static constexpr std::string_view kKinds[] = {"stlink", "jlink", "cmsis-dap", "esp-usb-jtag", "esp-usb-bridge", "blackmagic", "ftdi", "rp-boot", "pico-serial", "dfu"};
+        static constexpr std::string_view kKindNames[] = {"stlink", "jlink", "cmsis-dap", "esp-usb-jtag", "esp-usb-bridge", "blackmagic", "ftdi", "rp-boot", "pico-serial", "dfu"};
         const std::string p = text_of(probe);
-        if (std::ranges::find(kKinds, std::string_view(p)) != std::end(kKinds)) out->probe_kind = p;
+        if (std::ranges::find(kKindNames, std::string_view(p)) != std::end(kKindNames)) out->probe_kind = p;
         else out->probe = p;
     } else {
         out->probe = text_of(probe["serial"]);

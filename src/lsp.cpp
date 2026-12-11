@@ -1179,7 +1179,7 @@ struct Lsp::Conn::Worker {
     }
 
     // Runs a program on the other machine and gives what it printed (false if it could not be run).
-    bool run_there(const std::vector<std::string>& argv, std::string* out, int* status) {
+    bool run_there(const std::vector<std::string>& argv, std::string* printed, int* status) {
         RemoteProc p;
         p.errors = false;  // (not read: not sent)
         std::string err;
@@ -1188,7 +1188,7 @@ struct Lsp::Conn::Worker {
         close(p.err);
         char buf[4096];
         for (ssize_t n; (n = read(p.out, buf, sizeof buf)) != 0;) {
-            if (n > 0) out->append(buf, static_cast<size_t>(n));
+            if (n > 0) printed->append(buf, static_cast<size_t>(n));
             else if (errno != EINTR) break;
         }
         close(p.out);
@@ -1231,9 +1231,9 @@ struct Lsp::Conn::Worker {
                                          "case $d in /|'') exit 1;; esac; d=${d%/*}; [ -n \"$d\" ] || d=/; done",
                                          "sh", dir};
         argv.insert(argv.end(), c.server.roots.begin(), c.server.roots.end());
-        std::string out;
+        std::string found;
         int status = 0;
-        if (!c.server.roots.empty() && run_there(argv, &out, &status) && status == 0 && out.starts_with('/')) dir = out;
+        if (!c.server.roots.empty() && run_there(argv, &found, &status) && status == 0 && found.starts_with('/')) dir = found;
         c.root = c.remote + dir;
         return true;
     }
@@ -1321,8 +1321,8 @@ struct Lsp::Conn::Worker {
         for (std::string& e : env_store) envp.push_back(e.data());
         envp.push_back(nullptr);
 
-        pid_t pid = 0;
-        const int rc = posix_spawn(&pid, c.program.c_str(), &fa, &attr, argv.data(), envp.data());
+        pid_t child = 0;
+        const int rc = posix_spawn(&child, c.program.c_str(), &fa, &attr, argv.data(), envp.data());
         posix_spawnattr_destroy(&attr);
         posix_spawn_file_actions_destroy(&fa);
         close(in_pipe[0]);
@@ -1336,7 +1336,7 @@ struct Lsp::Conn::Worker {
                    (rc == ENOENT && runnable(c.program) ? "the interpreter named on its first line is missing" : std::strerror(rc));
             return false;
         }
-        c.pid = pid;
+        c.pid = child;
         to_fd = in_pipe[1];
         from_fd = out_pipe[0];
         fcntl(to_fd, F_SETFL, fcntl(to_fd, F_GETFL) | O_NONBLOCK);
@@ -1801,8 +1801,8 @@ struct Lsp::Conn::Worker {
         m.kind = kInHierarchy;
         m.id = id;
         for (const Value e : result) {
-            const bool in = e["from"].exists(), out = e["to"].exists();
-            const Value item = in ? e["from"] : out ? e["to"] : e;
+            const bool in = e["from"].exists(), outgoing = e["to"].exists();
+            const Value item = in ? e["from"] : outgoing ? e["to"] : e;
             LspHierItem h;
             h.name = std::string(item["name"].str());
             h.detail = std::string(item["detail"].str());
@@ -1885,33 +1885,33 @@ struct Lsp::Conn::Worker {
     }
 
     std::vector<LspTextEdit> text_edits(Value list) {
-        std::vector<LspTextEdit> out;
+        std::vector<LspTextEdit> edits;
         for (Value e : list) {
             LspTextEdit t;
             const RawRange r = range_of(e["range"]);
             t.l0 = r.l0, t.c0 = r.c0, t.l1 = r.l1, t.c1 = r.c1;
             t.text = e["newText"].str();
             if (e["insertTextFormat"].integer(1) == 2) t.text = strip_snippet(t.text);  // (a SnippetTextEdit's)
-            out.push_back(std::move(t));
+            edits.push_back(std::move(t));
         }
-        return out;
+        return edits;
     }
 
     LspWorkspaceEdit workspace_edit(Value e) {
-        LspWorkspaceEdit out;
-        out.utf16 = utf16;
+        LspWorkspaceEdit edit;
+        edit.utf16 = utf16;
         auto file = [&](const std::string& path) -> LspFileEdit& {
-            for (LspFileEdit& f : out.files)
+            for (LspFileEdit& f : edit.files)
                 if (f.path == path) return f;
-            out.files.push_back({path, {}});
-            return out.files.back();
+            edit.files.push_back({path, {}});
+            return edit.files.back();
         };
         const Value changes = e["documentChanges"];
         if (changes.is_array()) {
             for (Value ch : changes) {
                 const std::string_view kind = ch["kind"].str();
                 if (!kind.empty()) {  // create, rename or delete a file
-                    out.unsupported = std::string(kind) + " " + uri_to_path(kind == "rename" ? ch["oldUri"].str() : ch["uri"].str());
+                    edit.unsupported = std::string(kind) + " " + uri_to_path(kind == "rename" ? ch["oldUri"].str() : ch["uri"].str());
                     continue;
                 }
                 const std::string path = from_uri(ch["textDocument"]["uri"].str());
@@ -1929,26 +1929,26 @@ struct Lsp::Conn::Worker {
                 f.edits.insert(f.edits.end(), std::make_move_iterator(edits.begin()), std::make_move_iterator(edits.end()));
             }
         }
-        std::erase_if(out.files, [](const LspFileEdit& f) { return f.edits.empty(); });
-        return out;
+        std::erase_if(edit.files, [](const LspFileEdit& f) { return f.edits.empty(); });
+        return edit;
     }
 
     LspAction action(Value a) {
-        LspAction out;
-        out.title = a["title"].str();
+        LspAction act;
+        act.title = a["title"].str();
         if (a["command"].is_string()) {  // a bare Command
             json::Writer w;
             w.begin_object().member("command", a["command"].str()).key("arguments");
             std::string args;
             json::dump(args, a["arguments"].exists() ? a["arguments"] : Value());
             w.raw(a["arguments"].exists() ? args : "[]").end_object();
-            out.command = std::move(w.out);
-            return out;
+            act.command = std::move(w.out);
+            return act;
         }
-        out.kind = a["kind"].str();
-        out.preferred = a["isPreferred"].boolean(false);
-        out.disabled = a["disabled"]["reason"].str();
-        if (a["edit"].is_object()) out.edit = workspace_edit(a["edit"]);
+        act.kind = a["kind"].str();
+        act.preferred = a["isPreferred"].boolean(false);
+        act.disabled = a["disabled"]["reason"].str();
+        if (a["edit"].is_object()) act.edit = workspace_edit(a["edit"]);
         const Value cmd = a["command"];
         if (cmd.is_object()) {
             json::Writer w;
@@ -1956,10 +1956,10 @@ struct Lsp::Conn::Worker {
             std::string args;
             if (cmd["arguments"].exists()) json::dump(args, cmd["arguments"]);
             w.raw(args.empty() ? "[]" : args).end_object();
-            out.command = std::move(w.out);
+            act.command = std::move(w.out);
         }
-        if (!a["edit"].exists() && cmd.exists() == false && a["data"].exists()) json::dump(out.resolve, a);
-        return out;
+        if (!a["edit"].exists() && cmd.exists() == false && a["data"].exists()) json::dump(act.resolve, a);
+        return act;
     }
 
     // The uses of a symbol in one document: their ranges.
@@ -2375,17 +2375,17 @@ struct Lsp::Conn::Worker {
     void take_outgoing() {
         // (text_mu first, then mu: the order the main thread takes them in too.)
         std::lock_guard text_lock(c.text_mu);
-        std::vector<Out> out;
+        std::vector<Out> queued;
         {
             std::lock_guard lock(c.mu);
-            out.swap(c.out);
+            queued.swap(c.out);
         }
         // Of several whole-document changes with nothing between that
         // needs the older one, only the newest is worth sending.
         bool later_whole = false;
         const void* later_doc = nullptr;
-        for (size_t i = out.size(); i-- > 0;) {
-            Out& o = out[i];
+        for (size_t i = queued.size(); i-- > 0;) {
+            Out& o = queued[i];
             if (o.whole) {
                 if (later_whole && later_doc == o.doc) o.dead = true;
                 later_whole = true;
@@ -2395,7 +2395,7 @@ struct Lsp::Conn::Worker {
             }
         }
         std::string body, text;
-        for (Out& o : out) {
+        for (Out& o : queued) {
             if (o.dead) continue;
             if (o.forget) {
                 tokens.erase(o.about);
@@ -2520,21 +2520,21 @@ struct Lsp::Conn::Worker {
             return;
         }
         // The server gets a moment to leave by itself, then is made to.
-        const pid_t pid = c.pid.load();
+        const pid_t server_pid = c.pid.load();
         auto gone = [&](int ms) {
             const u64 until = steady_ms() + static_cast<u64>(ms);
             for (;;) {
                 int status;
-                const pid_t r = waitpid(pid, &status, WNOHANG);
-                if (r == pid || (r < 0 && errno != EINTR)) return true;
+                const pid_t r = waitpid(server_pid, &status, WNOHANG);
+                if (r == server_pid || (r < 0 && errno != EINTR)) return true;
                 if (steady_ms() >= until) return false;
                 usleep(5000);
             }
         };
         if (!gone(250)) {
-            kill(pid, SIGTERM);
+            kill(server_pid, SIGTERM);
             if (!gone(400)) {
-                kill(pid, SIGKILL);
+                kill(server_pid, SIGKILL);
                 gone(2000);
             }
         }
