@@ -986,7 +986,7 @@ def test_remembered_by_the_chip(t):
     t.check(
         "erased where blit did not see it: read back, flashed whole, and said",
         grep(got, "^button", "^probe-rs"),
-        FLASHED + "\n" + FLASHED.replace("verified", "verified · all of it written: the chip no longer held what blit flashed last") + "\n" + PROBE_RS + "\n" + PROBE_RS,
+        FLASHED + "\n" + "button: ▶ fw · Flashed 1 KB | row: done · Flashed 1 KB in N s, verified · all of it written: the chip no longer held what blit flashed last" + "\n" + PROBE_RS + "\n" + PROBE_RS,
     )
 
 

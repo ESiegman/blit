@@ -114,8 +114,8 @@ def test_generate(t):
     t.check("no CubeMX: said where it was looked for", last(t, p, OPEN + ";key:g"), "blit: STM32CubeMX is not installed (not on the PATH, in ~/STM32CubeMX, /Applications/STMicroelectronics or /opt/st; BLIT_CUBEMX names it): ST's installer is at st.com/stm32cubemx")
     t.env["BLIT_CUBEMX"] = t.path("bin/cubemx")
     t.check("g: asked first, the safe answer first", last(t, p, OPEN + ";key:g;finddump"),
-            "pick [] () 2 : >Don't Generate it")
-    t.check("Don't: nothing run", last(t, p, OPEN + ";key:g;key:Return;frame;builddump:text"), "")
+            "pick [] 2 : >Don't Generate it")
+    t.check("Don't: nothing run", last(t, p, OPEN + ";key:g;key:Return;frame;builddump:text"), "no output")
     got = last(t, p, OPEN + ";key:g;key:Down;key:Return;buildwait;builddump:text")
     got = got.replace(t.path("").rstrip("/"), "~")
     import re

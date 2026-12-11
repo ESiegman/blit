@@ -112,7 +112,7 @@ def test_option_bytes(t):
     t.check("through the board's probe", logged(t), ["STM32_Programmer_CLI -c port=SWD sn=066D -ob displ"])
     got = run(t, p, OPEN + ";text:option bytes;key:Return;boardtablewait;key:Down;key:Down;key:Down;key:Down;key:Down;key:Return;findwait;text:0x0;key:Return;finddump;key:Down;key:Return;boardtablewait;boardtabledump")
     t.check("asked first, what it does in words and the command under", [l for l in got if l.startswith("pick")][-1],
-            "pick [] (Runs: STM32_Programmer_CLI -c port=SWD sn=066D -ob WDG_SW=0x0) 2 : >Don't The watchdog's start: started by hardware, firmware that does not feed it resets the chip over and over. Write it.")
+            "pick [] (Runs: STM32_Programmer_CLI -c port=SWD sn=066D -ob 'WDG_SW=0x0') 2 : >Don't The watchdog's start: started by hardware, firmware that does not feed it resets the chip over and over. Write it.")
     t.check("one written, then all read again", (got[-1].split("|")[5], [l for l in got if l.startswith("blit: ")][-1]), ("  WDG_SW      0x0   Software watchdog", "blit: Option byte written"))
     t.check("written as -ob NAME=VALUE", logged(t)[-2:], ["STM32_Programmer_CLI -c port=SWD sn=066D -ob WDG_SW=0x0", "STM32_Programmer_CLI -c port=SWD sn=066D -ob displ"])
     got = run(t, p, OPEN + ";text:option bytes;key:Return;boardtablewait;key:Down;key:Down;key:Down;key:Return;findwait;text:0xCC;key:Return")
