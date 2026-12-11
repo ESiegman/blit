@@ -55,6 +55,7 @@
 #include "fault.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 
 namespace blit {
@@ -751,14 +752,94 @@ std::vector<u64> fault_addresses(const FaultFacts& f) {
     return out;
 }
 
+// Cortex-M's cause in a plain sentence: what the program did, from the
+// first status bit that says it (a stack that could not take the frame
+// first: that is usually the stack overflowing, and the bits after it
+// follow from it).
+static std::string cm_cause(const FaultFacts& f) {
+    const i64 cfsr = word(f.scb, 0x28 / 4), hfsr = word(f.scb, 0x2C / 4), mmfar = word(f.scb, 0x34 / 4), bfar = word(f.scb, 0x38 / 4);
+    const i64 cpuid = word(f.scb, 0);
+    if (cpuid >= 0 && !fault_cm_has_status(static_cast<u32>(cpuid))) return "A HardFault: this core keeps no record of why, so the stacked PC below is where it happened";
+    if (hfsr >= 0 && (hfsr & 2)) return "A bus error reading the vector table (VTOR, or the table's address, is wrong)";
+    if (f.sfsr > 0) return "A SecureFault: the non-secure code reached secure memory or state it may not";
+    if (cfsr < 0) return {};
+    const u32 c = static_cast<u32>(cfsr);
+    const std::string mm_at = (c & (1u << 7)) && mmfar >= 0 ? " at " + hex8(static_cast<u64>(mmfar)) : std::string();
+    const std::string bf_at = (c & (1u << 15)) && bfar >= 0 ? " at " + hex8(static_cast<u64>(bfar)) : std::string();
+    struct Why {
+        u32 bit;
+        const char* words;
+        int at;  // 1 MMFAR's address after it, 2 BFAR's
+    };
+    static constexpr Why kWhy[] = {
+        {20, "The stack went past its limit (MSPLIM or PSPLIM): a stack overflow", 0},
+        {4, "The core could not push the exception frame{}: the stack has most likely overflowed", 1},
+        {12, "The core could not push the exception frame{}: the stack has most likely overflowed", 2},
+        {3, "Returning from an exception, the stacked frame could not be read back{}: a corrupted stack pointer", 1},
+        {11, "Returning from an exception, the stacked frame could not be read back{}: a corrupted stack pointer", 2},
+        {0, "The program ran code from memory{} it may not execute: a bad function pointer, or a return address the stack overwrote", 1},
+        {1, "The program read or wrote memory{} that the MPU forbids", 1},
+        {8, "The program fetched instructions from an address{} with no memory behind it: a bad function pointer, or a corrupted return address", 2},
+        {9, "The program read or wrote an address{} with nothing there: a stray or uninitialized pointer", 2},
+        {10, "A write before the stacked PC failed on the bus{}: imprecise, as the write buffer let the program run on past it", 2},
+        {17, "The program jumped to an address without the Thumb bit: a function pointer that is not one", 0},
+        {18, "An exception returned with a bad EXC_RETURN: the stack or LR was overwritten", 0},
+        {16, "The core ran an undefined instruction: data executed as code, or code built for another core", 0},
+        {19, "A floating-point instruction ran with the FPU off (CPACR), or a coprocessor that is not there", 0},
+        {24, "An unaligned access, with unaligned accesses set to trap (CCR.UNALIGN_TRP)", 0},
+        {25, "A division by zero (CCR.DIV_0_TRP traps it)", 0},
+        {5, "The floating-point state could not be stacked{} (lazy FP stacking)", 1},
+        {13, "The floating-point state could not be stacked{} (lazy FP stacking)", 2},
+    };
+    for (const Why& w : kWhy)
+        if (c & (1u << w.bit)) {
+            std::string out = w.words;
+            const std::string at = w.at == 1 ? mm_at : w.at == 2 ? bf_at : std::string();
+            if (const size_t hole = out.find("{}"); hole != std::string::npos) out.replace(hole, 2, at);
+            return out;
+        }
+    if (hfsr >= 0 && (hfsr & (1ll << 30))) return "A configurable fault escalated to a HardFault, and its status says no more";
+    return {};
+}
+
 FaultReport fault_report(const FaultFacts& f, const std::map<u64, SourceFrame>& where) {
+    FaultReport r;
     switch (f.arch) {
-        case FaultFacts::kCortexM: return cm_report(f, where);
-        case FaultFacts::kRiscV: return rv_report(f, where);
-        case FaultFacts::kXtensa: return xt_report(f, where);
+        case FaultFacts::kCortexM: r = cm_report(f, where), r.cause = r.fault ? cm_cause(f) : std::string(); break;
+        case FaultFacts::kRiscV: r = rv_report(f, where); break;
+        case FaultFacts::kXtensa: r = xt_report(f, where); break;
         case FaultFacts::kUnknown: break;
     }
-    return {};
+    if (!r.fault) return r;
+    // The report's top line: the cause in a sentence, where (the faulting
+    // instruction's function and line), and the task that was running.
+    if (r.cause.empty()) {  // (RISC-V's and Xtensa's commonest, in words; else the title)
+        static constexpr std::pair<std::string_view, std::string_view> kPlain[] = {
+            {"LoadProhibited", "The program read through a bad pointer: there is no memory at that address"},
+            {"StoreProhibited", "The program wrote through a bad pointer: there is no memory at that address"},
+            {"InstrFetchProhibited", "The program jumped to an address with no code: a bad function pointer, or a corrupted return address"},
+            {"IllegalInstruction", "The core ran an illegal instruction: data executed as code, or a corrupted return address"},
+            {"IntegerDivideByZero", "A division by zero"},
+            {"LoadStoreAlignment", "An unaligned access"},
+            {"Load access fault", "The program read an address with nothing there: a stray or uninitialized pointer"},
+            {"Store/AMO access fault", "The program wrote an address with nothing there: a stray or uninitialized pointer"},
+            {"Instruction access fault", "The program jumped to an address with no code: a bad function pointer, or a corrupted return address"},
+            {"Illegal instruction", "The core ran an illegal instruction: data executed as code, or a corrupted return address"},
+            {"Load address misaligned", "An unaligned read"},
+            {"Store/AMO address misaligned", "An unaligned write"},
+        };
+        for (const auto& [head, words] : kPlain)
+            if (r.title.starts_with(head)) r.cause = std::string(words);
+        if (r.cause.empty()) r.cause = r.title;
+    }
+    if (!r.cause.empty()) r.cause[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(r.cause[0])));
+    if (!r.cause.empty() && r.cause.back() != '.') r.cause += '.';
+    std::string tail = r.pc ? named(where, r.pc) : std::string();
+    if (!tail.empty()) tail = "At " + tail;
+    if (!f.task.empty()) tail += (tail.empty() ? "In task \"" : ", in task \"") + f.task + "\"";
+    if (!tail.empty()) r.cause += " " + tail + ".";
+    r.lines.insert(r.lines.begin(), {{"Cause: " + r.cause, 2, r.pc}, {}});
+    return r;
 }
 
 }  // namespace blit

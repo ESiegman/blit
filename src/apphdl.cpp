@@ -302,13 +302,17 @@ bool App::hdl_far(const std::string& root, std::function<void()> then, bool agai
                 }
                 f.list = prefix + list;
                 f.fl = std::make_shared<const FileList>(std::move(fl));
-            } else {  // (no list: the sources beside the file in front, else in the folder)
-                std::string dir = there;
-                if (std::string fh, ft; !front.empty() && split_remote(front, &fh, &ft) && fh == host) dir = ft.substr(0, ft.rfind('/'));
-                std::vector<RemoteEntry> in;
-                if (r->list(dir, &in))
-                    for (const RemoteEntry& e : in)
-                        if (!e.dir && hdl_source_name(e.name)) files.push_back(dir + "/" + e.name);
+            } else {  // (no list: the sources beside the file in front, and in the folder's src/, rtl/, hdl/ and itself)
+                std::vector<std::string> dirs;
+                if (std::string fh, ft; !front.empty() && split_remote(front, &fh, &ft) && fh == host) dirs.push_back(ft.substr(0, ft.rfind('/')));
+                for (const char* sub : {"", "/src", "/rtl", "/hdl"})
+                    if (std::ranges::find(dirs, there + sub) == dirs.end()) dirs.push_back(there + sub);
+                for (const std::string& dir : dirs) {
+                    std::vector<RemoteEntry> in;
+                    if (r->list(dir, &in))
+                        for (const RemoteEntry& e : in)
+                            if (!e.dir && hdl_source_name(e.name)) files.push_back(dir + "/" + e.name);
+                }
             }
             // (each source's time there: those unchanged since the last reading kept)
             bool same = had.index && had.texts && had.stamps.size() == files.size();
@@ -372,6 +376,8 @@ void App::hdl_far_done() {
     std::vector<std::function<void()>> then = std::exchange(h.far_then, {});
     if (why.empty())
         for (auto& f : then) f();
+    // (Waves opened before the design was read there: their enum states named now.)
+    if (why.empty()) wave_names_again();
     dirty_ = true;
 }
 
@@ -505,11 +511,19 @@ std::shared_ptr<const HdlIndex> App::hdl_index_now() {
     if (const std::shared_ptr<const FileList> fl = hdl_project_list(); fl && !fl->files.empty()) {
         files = fl->files;
     } else {
+        // (No list: the sources beside the file in front, and those in the
+        // folder's usual places for them, so that the Pins and Timing views
+        // find the design with its .xdc or a report in front, as the
+        // FPGA template lays it out: src/, rtl/, hdl/.)
         const std::string here = full_path(pane_->doc->ed.path);
-        if (here.empty() || is_remote(here)) return nullptr;
-        const std::string dir = here.substr(0, here.rfind('/'));
-        for (const FsEntry& e : fs_list(dir))
-            if (!e.dir && (e.name.ends_with(".sv") || e.name.ends_with(".v") || e.name.ends_with(".svh") || e.name.ends_with(".vh"))) files.push_back(dir + "/" + e.name);
+        std::vector<std::string> dirs;
+        if (!here.empty() && !is_remote(here)) dirs.push_back(here.substr(0, here.rfind('/')));
+        if (const std::string* root = panel_root(); root && !is_remote(*root))
+            for (const char* sub : {"", "/src", "/rtl", "/hdl"})
+                if (std::ranges::find(dirs, *root + sub) == dirs.end()) dirs.push_back(*root + sub);
+        for (const std::string& dir : dirs)
+            for (const FsEntry& e : fs_list(dir))
+                if (!e.dir && hdl_source_name(e.name)) files.push_back(dir + "/" + e.name);
     }
     if (files.empty()) return nullptr;
     if (h.index_busy) return h.index;  // (being made again: the one before it meanwhile)

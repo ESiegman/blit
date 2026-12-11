@@ -7,6 +7,8 @@
 #include <functional>
 #include <string_view>
 
+#include "hls.hpp"
+
 namespace blit {
 
 bool ProjectField::shown(const ProjectValues& v) const {
@@ -311,7 +313,11 @@ ProjectPlan cmake_plan(const ProjectValues& values, Lang lang) {
     const bool println = lang == Lang::kCxx && (std_level == "23" || std_level == "26");
     const std::vector<std::string> libs = words(v["libraries"]), rocm_libs = words(v["rocm_libraries"]), modules = words(v["pkgconfig"]);
     const bool framework = tests == "GoogleTest" || tests == "Catch2" || tests == "doctest";
-    const bool vcpkg = !libs.empty() || framework;
+    // (No vcpkg on the machine and no libraries but the test framework's:
+    // CMake's FetchContent brings that, rather than a find_package that fails.)
+    const bool no_vcpkg = values.contains("vcpkg_root") && v["vcpkg_root"].empty();
+    const bool fetch = framework && libs.empty() && no_vcpkg;
+    const bool vcpkg = (!libs.empty() || framework) && !fetch;
     const std::string lib = program ? t + "_core" : t;  // what the libraries are linked to
     const std::string scope = header_only ? "INTERFACE" : "PUBLIC";
     const std::string sanitizers = v["sanitizers"];
@@ -356,9 +362,25 @@ ProjectPlan cmake_plan(const ProjectValues& values, Lang lang) {
             uses.push_back("target_link_libraries(" + lib + " " + scope + " PkgConfig::" + var + ")");
         }
     }
-    if (tests == "GoogleTest") finds.push_back("find_package(GTest CONFIG REQUIRED)");
-    if (tests == "Catch2") finds.push_back("find_package(Catch2 3 CONFIG REQUIRED)");
-    if (tests == "doctest") finds.push_back("find_package(doctest CONFIG REQUIRED)");
+    // OpenMP, for C++ (not HIP: its own runtime).
+    if (lang == Lang::kCxx && !hip && v.on("openmp")) {
+        finds.push_back("find_package(OpenMP REQUIRED)");
+        uses.push_back("target_link_libraries(" + lib + " " + scope + " OpenMP::OpenMP_CXX)");
+    }
+    if (fetch) {
+        const char* repo = tests == "GoogleTest" ? "https://github.com/google/googletest.git v1.17.0"
+                           : tests == "Catch2"   ? "https://github.com/catchorg/Catch2.git v3.8.1"
+                                                 : "https://github.com/doctest/doctest.git v2.4.12";
+        const std::string_view r = repo;
+        const std::string pkg = tests == "GoogleTest" ? "googletest" : tests;
+        finds.push_back("# (No vcpkg here: the test framework comes from its repository.)\ninclude(FetchContent)\nFetchContent_Declare(" + pkg + " GIT_REPOSITORY " +
+                        std::string(r.substr(0, r.find(' '))) + " GIT_TAG " + std::string(r.substr(r.find(' ') + 1)) + " GIT_SHALLOW TRUE)\n" +
+                        (tests == "GoogleTest" ? "set(INSTALL_GTEST OFF CACHE BOOL \"\" FORCE)\n" : "") + "FetchContent_MakeAvailable(" + pkg + ")");
+    } else {
+        if (tests == "GoogleTest") finds.push_back("find_package(GTest CONFIG REQUIRED)");
+        if (tests == "Catch2") finds.push_back("find_package(Catch2 3 CONFIG REQUIRED)");
+        if (tests == "doctest") finds.push_back("find_package(doctest CONFIG REQUIRED)");
+    }
 
     // CMakeLists.txt
     std::string c = "cmake_minimum_required(VERSION 3.25)\n\n";
@@ -442,6 +464,23 @@ ProjectPlan cmake_plan(const ProjectValues& values, Lang lang) {
         c += "\ninclude(GNUInstallDirs)\ninstall(TARGETS " + t + " EXPORT " + t + "Targets)\ninstall(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})\ninstall(EXPORT " +
              t + "Targets NAMESPACE " + t + ":: DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/" + t + ")\n";
 
+    // A Python module, made with pybind11 or nanobind, of the library's API.
+    if (const std::string py = v["pymodule"]; lang == Lang::kCxx && !hip && (py == "pybind11" || py == "nanobind")) {
+        const std::string mod = id + "_py";
+        const bool nb = py == "nanobind";
+        c += "\n# The Python module " + mod + " (python/" + mod + ".cpp), with " + py + ": import " + mod + "\n";
+        c += "find_package(Python 3.9 REQUIRED COMPONENTS Interpreter Development.Module)\ninclude(FetchContent)\n";
+        c += nb ? "FetchContent_Declare(nanobind GIT_REPOSITORY https://github.com/wjakob/nanobind.git GIT_TAG v2.10.2 GIT_SHALLOW TRUE GIT_SUBMODULES_RECURSE TRUE)\n"
+                  "FetchContent_MakeAvailable(nanobind)\n"
+                : "FetchContent_Declare(pybind11 GIT_REPOSITORY https://github.com/pybind/pybind11.git GIT_TAG v3.0.1 GIT_SHALLOW TRUE)\nFetchContent_MakeAvailable(pybind11)\n";
+        if (!header_only) c += "set_target_properties(" + lib + " PROPERTIES POSITION_INDEPENDENT_CODE ON)\n";
+        c += std::string(nb ? "nanobind_add_module(" : "pybind11_add_module(") + mod + " python/" + mod + ".cpp)\ntarget_link_libraries(" + mod + " PRIVATE " + lib + ")\n";
+        const std::string inc = "#include \"" + id + "/" + id + ".hpp\"\n\n";
+        p.files.push_back({"python/" + mod + ".cpp",
+                           nb ? "#include <nanobind/nanobind.h>\n\n" + inc + "NB_MODULE(" + mod + ", m) {\n    m.def(\"add\", &" + id + "::add, \"Adds two numbers.\");\n}\n"
+                              : "#include <pybind11/pybind11.h>\n\n" + inc + "PYBIND11_MODULE(" + mod + ", m) {\n    m.def(\"add\", &" + id + "::add, \"Adds two numbers.\");\n}\n"});
+    }
+
     // Tests.
     if (testing) {
         const std::string tt = t + "_tests";
@@ -493,7 +532,11 @@ ProjectPlan cmake_plan(const ProjectValues& values, Lang lang) {
     }
 
     // Presets: debug (with the sanitizers), release, and ci (warnings as errors).
-    const std::string first = hip ? "release" : "debug";
+    // (HIP's debug build first too, unless it has ASan, which on the GPU
+    // needs xnack, that most GPUs, a Radeon's, have not: a release build's
+    // locals were optimized away under rocgdb.)
+    const bool hip_release = hip && sanitizers == "Address";
+    const std::string first = hip_release ? "release" : "debug";
     if (v.on("presets")) {
         std::string arch;
         for (const std::string& a : words(v["gpu"])) arch += (arch.empty() ? "" : ";") + a;
@@ -508,7 +551,7 @@ ProjectPlan cmake_plan(const ProjectValues& values, Lang lang) {
         Preset presets[] = {{"debug", "Debug", "Debug", false},
                             {"release", hip ? "Release, with debug information" : "Release", hip ? "RelWithDebInfo" : "Release", false},
                             {"ci", "CI (warnings are errors)", "Release", true}};
-        if (hip) std::swap(presets[0], presets[1]);  // (the one configured comes first: the Run button builds the first build preset)
+        if (hip_release) std::swap(presets[0], presets[1]);  // (the one configured comes first: the Run button builds the first build preset)
         std::string pr = "{\n  \"version\": 6,\n  \"configurePresets\": [\n";
         for (size_t i = 0; i < std::size(presets); ++i) {
             const Preset& s = presets[i];
@@ -1129,6 +1172,16 @@ std::string fpga_tb(const FpgaBoard& b, const FpgaUse& u) {
 }
 
 // A design with no board: RTL, its testbench, and a simulator (no Vivado).
+// Vivado for a Makefile: the PATH's, else the newest where AMD's installer
+// puts it (FOLDER/VERSION/Vivado/bin from 2025.1, FOLDER/Vivado/VERSION/bin
+// before), which a non-login shell over ssh does not have on its PATH; its
+// folder put on the PATH too, for xvlog, xelab and xsim.
+constexpr const char* kMakeVivado =
+    "# Vivado: the PATH's, else the newest where AMD installs it (a shell over ssh has no settings64.sh sourced).\n"
+    "VIVADO ?= $(firstword $(shell command -v vivado 2>/dev/null) $(lastword $(sort $(wildcard /tools/Xilinx/*/Vivado/bin/vivado /tools/Xilinx/Vivado/*/bin/vivado "
+    "/opt/Xilinx/*/Vivado/bin/vivado /opt/Xilinx/Vivado/*/bin/vivado $(HOME)/Xilinx/*/Vivado/bin/vivado $(HOME)/Xilinx/Vivado/*/bin/vivado))) vivado)\n"
+    "ifneq ($(filter /%,$(VIVADO)),)\nexport PATH := $(dir $(VIVADO)):$(PATH)\nendif\n";
+
 ProjectPlan verilog_plan(const ProjectValues& values) {
     const Get v{values};
     ProjectPlan p;
@@ -1261,7 +1314,8 @@ endmodule
                                                      {{"WAVES", waves ? "        $dumpfile(\"build/counter_tb.vcd\");\n        $dumpvars(0, counter_tb);\n" : ""}})});
     }
     p.open = "rtl/counter" + ext;
-    std::string m = "# make (or make test): the testbench; make lint: Verilator's lint; make clean.\nRTL := $(wildcard rtl/*" + ext + ")\nTB := tb/counter_tb" + ext + "\n\n";
+    std::string m = "# make (or make test): the testbench; make lint: Verilator's lint; make clean.\n" + std::string(sim == "Vivado xsim" ? kMakeVivado : "") + "RTL := $(wildcard rtl/*" + ext +
+                    ")\nTB := tb/counter_tb" + ext + "\n\n";
     if (icarus)
         m += "test:\n\tmkdir -p build\n\tiverilog " + std::string(sv ? "-g2012" : "-g2005") + " -Wall -s counter_tb -o build/counter_tb $(RTL) $(TB)\n\tvvp -n build/counter_tb" +
              (sv ? "" : " | tee build/sim.log && ! grep -q '^\\(ERROR\\|FAIL\\)' build/sim.log") + "\n\n";
@@ -1276,11 +1330,67 @@ endmodule
     p.files.push_back({"Makefile", m});
     // (The Build tab's Simulate: a simulation, so its waves open as it ends.)
     p.files.push_back({".blit/tasks.json", "{ \"tasks\": [\n  { \"label\": \"Simulate\", \"command\": \"make test\", \"kind\": \"simulation\" }\n] }\n"});
-    if (v.on("git")) p.files.push_back({".gitignore", "build/\n*.vcd\n*.fst\n"});
+    // (The simulation configuration: what "Run this testbench" and the
+    // regression run, the testbench named, whichever file is in front.)
+    const std::string tool = icarus ? "icarus" : sim == "Vivado xsim" ? "xsim" : "verilator";
+    p.files.push_back({".blit/sim.json", "{\n  \"active\": \"" + tool + "\",\n  \"configs\": [\n    { \"name\": \"" + tool + "\", \"simulator\": \"" + tool +
+                                             "\", \"top\": \"counter_tb\",\n      \"files\": [\"rtl/counter" + ext + "\", \"tb/counter_tb" + ext + "\"]" +
+                                             (tool == "verilator" ? std::string(",\n      \"options\": [\"--timing\", \"-Wno-fatal\"]") : std::string()) + " }\n  ]\n}\n"});
+    // A cocotb test of the counter, in Python: pytest builds the design with
+    // the simulator (cocotb's runner) and runs the coroutines in it.
+    if (v.on("cocotb")) {
+        const std::string csim = sim == "Verilator" ? "verilator" : "icarus";
+        p.files.push_back({"tests/test_counter.py", filled(R"(# The counter's test in Python (cocotb 2): `pytest tests` builds the design
+# with the simulator (SIM=icarus or verilator) and runs the tests below in it.
+import os
+from pathlib import Path
+
+import cocotb
+from cocotb.clock import Clock
+from cocotb.triggers import RisingEdge, Timer
+
+LIMIT = 5
+
+
+@cocotb.test()
+async def counts_and_wraps(dut):
+    cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
+    dut.rst.value = 1
+    dut.en.value = 0
+    await RisingEdge(dut.clk)
+    await Timer(1, unit="ns")
+    dut.rst.value = 0
+    dut.en.value = 1
+    for want in [1, 2, 3, 4, 0]:
+        await RisingEdge(dut.clk)
+        await Timer(1, unit="ns")
+        assert int(dut.count.value) == want, f"count {int(dut.count.value)}, not {want}"
+
+
+def test_counter():
+    from cocotb_tools.runner import get_runner
+
+    root = Path(__file__).resolve().parent.parent
+    runner = get_runner(os.getenv("SIM", "@SIM@"))
+    runner.build(
+        sources=[root / "rtl" / "counter@EXT@"],
+        hdl_toplevel="counter",
+        parameters={"WIDTH": 4, "LIMIT": LIMIT},
+        build_dir=root / "build" / "cocotb",
+        timescale=("1ns", "1ps"),
+        always=True,
+    )
+    runner.test(hdl_toplevel="counter", test_module="test_counter", test_dir=Path(__file__).parent, waves=@WAVES@)
+)",
+                                                          {{"SIM", csim}, {"EXT", ext}, {"WAVES", waves ? "True" : "False"}})});
+        p.files.push_back({"requirements.txt", "cocotb>=2.0\npytest\n"});
+    }
+    if (v.on("git")) p.files.push_back({".gitignore", "build/\n.blit/sim/\n*.vcd\n*.fst\n" + std::string(v.on("cocotb") ? "__pycache__/\nresults.xml\nsim_build/\n" : "")});
     if (v.on("readme"))
         p.files.push_back({"README.md", "# " + name + "\n\nRTL in `rtl/`, its testbench in `tb/`, simulated with " + sim + ".\n\n```sh\nmake        # the testbench\n" +
                                              (v.on("lint") ? "make lint   # Verilator's lint\n" : "") + "```\n" +
-                                             (waves ? "\nThe testbench writes `build/counter_tb.vcd`; blit's Simulate task (`.blit/tasks.json`) opens it in a wave tab when it ends.\n" : "")});
+                                             (waves ? "\nThe testbench writes `build/counter_tb.vcd`; blit's Simulate task (`.blit/tasks.json`) opens it in a wave tab when it ends.\n" : "") +
+                                             (v.on("cocotb") ? "\n`tests/test_counter.py` is a cocotb test of the counter: `pip install -r requirements.txt`, then `pytest tests` (SIM=verilator for Verilator).\n" : "")});
     return p;
 }
 
@@ -1319,7 +1429,10 @@ write_bitstream -force build/top.bit
 )",
                                            {{"NAME", name}, {"PART", b.part}, {"READ", sv ? "read_verilog -sv" : "read_verilog"}, {"EXT", ext}, {"XDC", xdc}})});
     if (sim != "None") p.files.push_back({"tb/top_tb.sv", fpga_tb(b, u)});
-    std::string m = "# make bit: the bitstream (Vivado); make test: the testbench; make lint: Verilator's lint.\nVIVADO ?= vivado\nSRC := $(wildcard src/*" + ext + ")\n\n";
+    // (The design's file list: what the Pins, Timing and schematic views
+    // read the design from, its top named.)
+    p.files.push_back({"files.f", "// The design's sources, for blit's views (Pins, Timing, the schematic); build.tcl reads src/ itself.\n--top top\nsrc/top" + ext + "\n"});
+    std::string m = "# make bit: the bitstream (Vivado); make test: the testbench; make lint: Verilator's lint.\n" + std::string(kMakeVivado) + "SRC := $(wildcard src/*" + ext + ")\n\n";
     m += "bit: build/top.bit\n\nbuild/top.bit: build.tcl " + xdc + " $(SRC)\n\tmkdir -p build\n\t$(VIVADO) -mode batch -nojournal -log build/vivado.log -source build.tcl\n\n";
     if (sim == "Icarus Verilog") m += "test:\n\tmkdir -p build\n\tiverilog -g2012 -s top_tb -o build/top_tb $(SRC) tb/top_tb.sv\n\tvvp -n build/top_tb\n\n";
     else if (sim == "Verilator") m += "test:\n\tmkdir -p build\n\tverilator --binary --trace -Wno-fatal --top-module top_tb --Mdir build/obj -o top_tb $(SRC) tb/top_tb.sv\n\tbuild/obj/top_tb\n\n";
@@ -1342,11 +1455,124 @@ write_bitstream -force build/top.bit
 ] }
 )",
                                                 {{"NAME", name}, {"PART", b.part}, {"OFL", b.ofl}})});
-    if (v.on("git")) p.files.push_back({".gitignore", "build/\n.Xil/\n*.jou\n*.log\n*.str\n"});
+    if (v.on("git")) p.files.push_back({".gitignore", "build/\n.Xil/\n*.jou\n*.log\n*.str\n*.backup.jou\n*.backup.log\nusage_statistics_webtalk.*\nwebtalk*\nclockInfo.txt\n.cache/\n*.cache/\n*.hw/\n*.runs/\n*.sim/\n*.ip_user_files/\n"});
     if (v.on("readme"))
         p.files.push_back({"README.md", "# " + name + "\n\nFor the " + b.name + " (" + b.part + ").\n\n```sh\nmake bit    # build/top.bit, with Vivado\n" +
                                              std::string(sim != "None" ? "make test   # the testbench\n" : "") + (v.on("lint") ? "make lint   # Verilator's lint\n" : "") +
                                              "openFPGALoader -b " + b.ofl + " build/top.bit\n```\n"});
+    return p;
+}
+
+// Vitis HLS: a C++ function synthesized to RTL (the unified flow,
+// v++ --mode hls with an hls_config.cfg), its C testbench, a Makefile for
+// each step, and a .clangd that finds Vitis's own headers (ap_int.h) where
+// AMD installs them, so that clangd does not mark every HLS type an error.
+ProjectPlan hls_plan(const ProjectValues& values) {
+    const Get v{values};
+    ProjectPlan p;
+    const std::string name = v["name"], top = project_ident(v["top"].empty() ? std::string("fir") : v["top"]);
+    std::string part = v["part"];
+    if (const FpgaBoard* b = fpga_board(part); b && part == b->name) part = b->part;  // (a board's name: its part)
+    p.files.push_back({"src/" + top + ".h", filled(R"(#pragma once
+// @TOP@: a 16-tap FIR filter, one sample in and one out each call.
+constexpr int kTaps = 16;
+using sample_t = int;
+using coef_t = int;
+using acc_t = long long;
+
+void @TOP@(sample_t x, sample_t* y);
+)",
+                                                   {{"TOP", top}})});
+    p.files.push_back({"src/" + top + ".cpp", filled(R"(#include "@TOP@.h"
+
+// The coefficients, and the delay line shifted one place a sample: fully
+// partitioned, so that each tap is a register and the loop is one cycle.
+static const coef_t kCoef[kTaps] = {1, 2, 3, 4, 5, 6, 7, 8, 8, 7, 6, 5, 4, 3, 2, 1};
+
+void @TOP@(sample_t x, sample_t* y) {
+#pragma HLS INTERFACE mode=ap_none port=x
+#pragma HLS INTERFACE mode=ap_vld port=y
+#pragma HLS PIPELINE II=1
+    static sample_t shift[kTaps];
+#pragma HLS ARRAY_PARTITION variable=shift type=complete
+    acc_t acc = 0;
+taps:
+    for (int i = kTaps - 1; i >= 0; --i) {
+#pragma HLS UNROLL
+        shift[i] = i == 0 ? x : shift[i - 1];
+        acc += static_cast<acc_t>(shift[i]) * kCoef[i];
+    }
+    *y = static_cast<sample_t>(acc);
+}
+)",
+                                                     {{"TOP", top}})});
+    p.open = "src/" + top + ".cpp";
+    p.files.push_back({"tb/" + top + "_tb.cpp", filled(R"(// @TOP@'s C testbench: an impulse in, the coefficients out (C simulation
+// and C/RTL co-simulation both run it; 0 is a pass).
+#include <cstdio>
+
+#include "../src/@TOP@.h"
+
+int main() {
+    int errors = 0;
+    const int want[kTaps] = {1, 2, 3, 4, 5, 6, 7, 8, 8, 7, 6, 5, 4, 3, 2, 1};
+    for (int n = 0; n < kTaps + 4; ++n) {
+        sample_t y = 0;
+        @TOP@(n == 0 ? 1 : 0, &y);
+        const int expect = n < kTaps ? want[n] : 0;
+        if (y != expect) {
+            std::printf("ERROR: sample %d: %d, not %d\n", n, y, expect);
+            ++errors;
+        }
+    }
+    std::printf(errors ? "FAIL: %d\n" : "PASS\n", errors);
+    return errors ? 1 : 0;
+}
+)",
+                                                       {{"TOP", top}})});
+    p.files.push_back({"hls_config.cfg", filled(R"(# Vitis HLS's unified flow: v++ -c --mode hls --config hls_config.cfg (make synth).
+part=@PART@
+
+[hls]
+flow_target=vivado
+package.output.format=ip_catalog
+syn.top=@TOP@
+syn.file=src/@TOP@.cpp
+tb.file=tb/@TOP@_tb.cpp
+clock=@CLOCK@
+)",
+                                                {{"PART", part}, {"TOP", top}, {"CLOCK", v["clock"].empty() ? std::string("10ns") : v["clock"]}})});
+    p.files.push_back({"Makefile", R"(# make (or make csim): C simulation; make synth: synthesis to RTL; make cosim: C/RTL co-simulation.
+# (Vitis's tools where AMD installs them, when the PATH has none: a shell over ssh has no settings64.sh sourced.)
+VITIS_BIN := $(lastword $(sort $(wildcard /tools/Xilinx/*/Vitis/bin /tools/Xilinx/Vitis/*/bin /opt/Xilinx/*/Vitis/bin /opt/Xilinx/Vitis/*/bin $(HOME)/Xilinx/*/Vitis/bin)))
+ifeq ($(shell command -v vitis-run 2>/dev/null),)
+ifneq ($(VITIS_BIN),)
+export PATH := $(VITIS_BIN):$(PATH)
+endif
+endif
+CFG := --config hls_config.cfg --work_dir hls
+
+csim:
+	vitis-run --mode hls --csim $(CFG)
+
+synth:
+	v++ -c --mode hls $(CFG)
+
+cosim: synth
+	vitis-run --mode hls --cosim $(CFG)
+
+clean:
+	rm -rf hls *.log logs .Xil
+
+.PHONY: csim synth cosim clean
+)"});
+    // (Run once it is made, where it is made: Vitis's include folder for clangd.)
+    p.then = kHlsClangd;
+    if (v.on("git")) p.files.push_back({".gitignore", "hls/\nlogs/\n*.log\n.Xil/\n"});
+    if (v.on("readme"))
+        p.files.push_back({"README.md", "# " + name + "\n\n`" + top + "` in `src/`, synthesized by Vitis HLS for " + part + ", tested by `tb/" + top +
+                                             "_tb.cpp`.\n\n```sh\nmake          # C simulation\nmake synth    # synthesis (hls/" + top +
+                                             "/syn/report)\nmake cosim    # C/RTL co-simulation\n```\n\nblit's HLS commands (C sim, synthesis, co-simulation, Show the HLS report) run the same steps.\n"});
     return p;
 }
 
@@ -1523,6 +1749,274 @@ int main(void) {
     return p;
 }
 
+// FreeRTOS on QEMU's mps2-an385 (a Cortex-M3): the kernel fetched by CMake,
+// two tasks and a queue between them, debugged under QEMU with the RTOS and
+// fault views; no board needed. (configMAX_SYSCALL_INTERRUPT_PRIORITY is
+// 5 << 5 = 160: the M3 there has 3 priority bits, and the kernel's port
+// asserts on a value it cannot hold.)
+ProjectPlan freertos_qemu_plan(const ProjectValues& values) {
+    const Get v{values};
+    ProjectPlan p;
+    const std::string name = v["name"], t = target_name(name);
+    p.files.push_back({"CMakeLists.txt", filled(R"(cmake_minimum_required(VERSION 3.24)
+# The cross compiler first: before project() looks for one.
+set(CMAKE_TOOLCHAIN_FILE ${CMAKE_CURRENT_SOURCE_DIR}/cmake/arm-none-eabi.cmake CACHE FILEPATH "")
+project(@NAME@ C ASM)
+
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+
+# FreeRTOS's kernel, from its repository: its port for the Cortex-M3, heap_4,
+# configured by include/FreeRTOSConfig.h.
+include(FetchContent)
+add_library(freertos_config INTERFACE)
+target_include_directories(freertos_config SYSTEM INTERFACE include)
+set(FREERTOS_PORT GCC_ARM_CM3 CACHE STRING "")
+set(FREERTOS_HEAP 4 CACHE STRING "")
+FetchContent_Declare(freertos_kernel GIT_REPOSITORY https://github.com/FreeRTOS/FreeRTOS-Kernel.git GIT_TAG V11.1.0 GIT_SHALLOW TRUE)
+FetchContent_MakeAvailable(freertos_kernel)
+
+add_executable(@T@ src/main.c src/startup.c)
+set_target_properties(@T@ PROPERTIES SUFFIX .elf)
+target_include_directories(@T@ PRIVATE include)
+target_link_libraries(@T@ PRIVATE freertos_kernel freertos_config)
+target_compile_options(@T@ PRIVATE -Wall -Wextra $<$<CONFIG:Debug>:-Og -g3>)
+target_link_options(@T@ PRIVATE -T${CMAKE_CURRENT_SOURCE_DIR}/mps2-an385.ld -nostartfiles -Wl,--no-warn-rwx-segments -Wl,-Map=$<TARGET_FILE_DIR:@T@>/@T@.map)
+add_custom_command(TARGET @T@ POST_BUILD COMMAND ${CMAKE_SIZE} $<TARGET_FILE:@T@>)
+)",
+                                                {{"NAME", name}, {"T", t}})});
+    p.files.push_back({"cmake/arm-none-eabi.cmake", R"(# Arm's GNU toolchain for the Cortex-M3 (QEMU's mps2-an385): on the PATH,
+# under $ARM_TOOLCHAIN, or where Arm's installers put it.
+set(CMAKE_SYSTEM_NAME Generic)
+set(CMAKE_SYSTEM_PROCESSOR arm)
+set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+
+file(GLOB _arm_bins $ENV{HOME}/.local/opt/arm-gnu-toolchain-*/bin /Applications/ArmGNUToolchain/*/arm-none-eabi/bin /opt/arm-gnu-toolchain-*/bin)
+find_program(ARM_GCC arm-none-eabi-gcc HINTS $ENV{ARM_TOOLCHAIN}/bin ${_arm_bins} REQUIRED)
+get_filename_component(_arm_bin ${ARM_GCC} DIRECTORY)
+set(CMAKE_C_COMPILER ${_arm_bin}/arm-none-eabi-gcc)
+set(CMAKE_ASM_COMPILER ${_arm_bin}/arm-none-eabi-gcc)
+set(CMAKE_OBJCOPY ${_arm_bin}/arm-none-eabi-objcopy CACHE FILEPATH "")
+set(CMAKE_SIZE ${_arm_bin}/arm-none-eabi-size CACHE FILEPATH "")
+
+set(_cpu "-mcpu=cortex-m3 -mthumb")
+# (No -ffunction-sections and --gc-sections: the code starts at address 0
+# here, and the debug information of a function the linker dropped says 0
+# too, which gdb would name the faulting code by.)
+set(CMAKE_C_FLAGS_INIT "${_cpu}")
+set(CMAKE_ASM_FLAGS_INIT "${_cpu}")
+set(CMAKE_EXE_LINKER_FLAGS_INIT "${_cpu} -specs=nano.specs -specs=nosys.specs")
+)"});
+    p.files.push_back({"mps2-an385.ld", R"(/* QEMU's mps2-an385: 4 MB of code memory at 0, 4 MB of RAM at 0x20000000. */
+ENTRY(Reset_Handler)
+
+MEMORY
+{
+    FLASH (rx)  : ORIGIN = 0x00000000, LENGTH = 4M
+    RAM   (rwx) : ORIGIN = 0x20000000, LENGTH = 4M
+}
+
+_estack = ORIGIN(RAM) + LENGTH(RAM);
+
+SECTIONS
+{
+    .isr_vector : { KEEP(*(.isr_vector)) } > FLASH
+    .text : { *(.text*) *(.rodata*) . = ALIGN(4); } > FLASH
+    .ARM.exidx : { *(.ARM.exidx*) } > FLASH
+
+    _sidata = LOADADDR(.data);
+    .data : { _sdata = .; *(.data*) . = ALIGN(4); _edata = .; } > RAM AT > FLASH
+    .bss (NOLOAD) : { _sbss = .; *(.bss*) *(COMMON) . = ALIGN(4); _ebss = .; } > RAM
+    PROVIDE(end = _ebss);
+}
+)"});
+    p.files.push_back({"include/FreeRTOSConfig.h", R"(// FreeRTOS for QEMU's mps2-an385: a Cortex-M3 at 25 MHz with 3 bits of
+// interrupt priority. What blit's Kernel view reads is kept on: the trace
+// facility, the queue registry, the stacks' high-water marks.
+#ifndef FREERTOS_CONFIG_H
+#define FREERTOS_CONFIG_H
+
+#define configCPU_CLOCK_HZ 25000000UL
+#define configTICK_RATE_HZ 1000
+#define configUSE_PREEMPTION 1
+#define configUSE_TIME_SLICING 1
+#define configMAX_PRIORITIES 5
+#define configMINIMAL_STACK_SIZE 128
+#define configTOTAL_HEAP_SIZE (32 * 1024)
+#define configMAX_TASK_NAME_LEN 16
+#define configUSE_16_BIT_TICKS 0
+#define configUSE_IDLE_HOOK 0
+#define configUSE_TICK_HOOK 0
+#define configUSE_MUTEXES 1
+#define configUSE_RECURSIVE_MUTEXES 1
+#define configUSE_COUNTING_SEMAPHORES 1
+#define configQUEUE_REGISTRY_SIZE 8
+#define configUSE_TRACE_FACILITY 1
+#define configRECORD_STACK_HIGH_ADDRESS 1
+#define configCHECK_FOR_STACK_OVERFLOW 2
+#define configUSE_MALLOC_FAILED_HOOK 1
+#define configSUPPORT_DYNAMIC_ALLOCATION 1
+#define configSUPPORT_STATIC_ALLOCATION 0
+#define configUSE_TIMERS 1
+#define configTIMER_TASK_PRIORITY (configMAX_PRIORITIES - 1)
+#define configTIMER_QUEUE_LENGTH 8
+#define configTIMER_TASK_STACK_DEPTH (configMINIMAL_STACK_SIZE * 2)
+
+// The priorities: 3 bits on this core. The kernel's own at the lowest;
+// an interrupt that calls FreeRTOS's FromISR functions must be at
+// configMAX_SYSCALL_INTERRUPT_PRIORITY (5 << 5 = 160) or lower in urgency.
+#define configPRIO_BITS 3
+#define configKERNEL_INTERRUPT_PRIORITY (7 << (8 - configPRIO_BITS))
+#define configMAX_SYSCALL_INTERRUPT_PRIORITY (5 << (8 - configPRIO_BITS))
+
+#define INCLUDE_vTaskDelay 1
+#define INCLUDE_vTaskDelayUntil 1
+#define INCLUDE_vTaskDelete 1
+#define INCLUDE_vTaskSuspend 1
+#define INCLUDE_uxTaskPriorityGet 1
+#define INCLUDE_uxTaskGetStackHighWaterMark 1
+#define INCLUDE_xTaskGetCurrentTaskHandle 1
+
+// A failed assertion stops where it failed: the debugger shows the line.
+#define configASSERT(x) \
+    if (!(x)) {         \
+        __asm volatile("cpsid i");     \
+        for (;;) {      \
+        }               \
+    }
+
+// The kernel's handlers are the vector table's (src/startup.c).
+#define vPortSVCHandler SVC_Handler
+#define xPortPendSVHandler PendSV_Handler
+#define xPortSysTickHandler SysTick_Handler
+
+#endif
+)"});
+    p.files.push_back({"src/startup.c", R"(// The reset: .data copied, .bss zeroed, then main. The Cortex-M3's 16
+// vectors; the kernel's SVC, PendSV and SysTick handlers are in them by
+// FreeRTOSConfig.h's names. A fault spins in its handler: blit's fault
+// report says what it was.
+#include <stdint.h>
+
+extern uint32_t _sidata, _sdata, _edata, _sbss, _ebss, _estack;
+int main(void);
+void SVC_Handler(void);
+void PendSV_Handler(void);
+void SysTick_Handler(void);
+
+void Reset_Handler(void) {
+    for (uint32_t *from = &_sidata, *to = &_sdata; to < &_edata;) *to++ = *from++;
+    for (uint32_t* to = &_sbss; to < &_ebss;) *to++ = 0;
+    *(volatile uint32_t*)0xE000ED24u |= 7u << 16;  // SHCSR: MemManage, BusFault and UsageFault on (else all are HardFaults)
+    main();
+    for (;;) {
+    }
+}
+
+void Default_Handler(void) {
+    for (;;) {
+    }
+}
+
+void NMI_Handler(void) __attribute__((weak, alias("Default_Handler")));
+void HardFault_Handler(void) __attribute__((weak, alias("Default_Handler")));
+void MemManage_Handler(void) __attribute__((weak, alias("Default_Handler")));
+void BusFault_Handler(void) __attribute__((weak, alias("Default_Handler")));
+void UsageFault_Handler(void) __attribute__((weak, alias("Default_Handler")));
+void DebugMon_Handler(void) __attribute__((weak, alias("Default_Handler")));
+
+typedef void (*Vector)(void);
+__attribute__((section(".isr_vector"), used)) const Vector vectors[16] = {
+    (Vector)(uintptr_t)&_estack, Reset_Handler,    NMI_Handler,    HardFault_Handler, MemManage_Handler, BusFault_Handler,
+    UsageFault_Handler,          0,                0,              0,                 0,                 SVC_Handler,
+    DebugMon_Handler,            0,                PendSV_Handler, SysTick_Handler,
+};
+)"});
+    p.files.push_back({"src/main.c", filled(R"(// @NAME@: FreeRTOS on QEMU. "sampler" makes a reading every 10 ms and
+// sends it on the queue "samples"; "filter" takes them and keeps a running
+// average. Pause (F6) to see both in the Kernel view (Show the RTOS's tasks
+// and queues); set FAULT to 1 to see the fault report name the task.
+#include <stdint.h>
+
+#include "FreeRTOS.h"
+#include "queue.h"
+#include "task.h"
+
+#define FAULT 0
+
+static QueueHandle_t samples;
+static volatile int32_t average;
+
+static void sampler(void* arg) {
+    (void)arg;
+    TickType_t last = xTaskGetTickCount();
+    for (int32_t n = 0;; ++n) {
+        const int32_t reading = (n * 37) % 100;
+        xQueueSend(samples, &reading, portMAX_DELAY);
+        vTaskDelayUntil(&last, pdMS_TO_TICKS(10));
+    }
+}
+
+static void filter(void* arg) {
+    (void)arg;
+    int32_t reading = 0, count = 0;
+    for (;;) {
+        if (xQueueReceive(samples, &reading, portMAX_DELAY) != pdPASS) continue;
+        ++count;
+        average += (reading - average) / (count < 16 ? count : 16);
+#if FAULT
+        if (count == 50) *(volatile int32_t*)0x5FF00000u = average;  // (nothing there: a bus fault, in this task)
+#endif
+    }
+}
+
+int main(void) {
+    samples = xQueueCreate(8, sizeof(int32_t));
+    vQueueAddToRegistry(samples, "samples");
+    xTaskCreate(sampler, "sampler", configMINIMAL_STACK_SIZE * 2, NULL, 2, NULL);
+    xTaskCreate(filter, "filter", configMINIMAL_STACK_SIZE * 2, NULL, 1, NULL);
+    vTaskStartScheduler();
+    for (;;) {  // (only if the heap could not hold the idle task)
+    }
+}
+
+// A task's stack overflowed, or the heap ran out: stopped here, the task named.
+void vApplicationStackOverflowHook(TaskHandle_t task, char* name) {
+    (void)task, (void)name;
+    __asm volatile("cpsid i");
+    for (;;) {
+    }
+}
+
+void vApplicationMallocFailedHook(void) {
+    __asm volatile("cpsid i");
+    for (;;) {
+    }
+}
+)",
+                                            {{"NAME", name}})});
+    p.open = "src/main.c";
+    p.files.push_back({".blit/run.json", filled(R"({ "configurations": [
+  { "name": "@NAME@ on QEMU", "program": "build/@T@.elf",
+    "board": {
+      "chip": "mps2-an385",
+      "elf": "build/@T@.elf",
+      "debug": { "preset": "qemu" } } }
+] }
+)",
+                                                {{"NAME", name}, {"T", t}})});
+    if (v.on("clangd")) p.files.push_back({".clangd", "CompileFlags:\n  CompilationDatabase: build\n"});
+    if (v.on("git")) p.files.push_back({".gitignore", "build/\n.cache/\n"});
+    if (v.on("readme"))
+        p.files.push_back({"README.md", "# " + name +
+                                             "\n\nFreeRTOS on QEMU's mps2-an385 (a Cortex-M3), with Arm's GNU toolchain (arm-none-eabi-gcc) and qemu-system-arm. "
+                                             "The kernel is fetched by CMake.\n\n```sh\ncmake -S . -B build -DCMAKE_BUILD_TYPE=Debug\ncmake --build build\n"
+                                             "qemu-system-arm -M mps2-an385 -nographic -kernel build/" +
+                                             t + ".elf\n```\n\nIn blit, F5 builds it and debugs it under QEMU; F6 pauses, and Show the RTOS's tasks and queues lists the tasks and the queue.\n"});
+    if (v.on("configure")) p.then = "cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DCMAKE_EXPORT_COMPILE_COMMANDS=ON";
+    return p;
+}
+
 ProjectPlan esp_idf_plan(const ProjectValues& values) {
     const Get v{values};
     ProjectPlan p;
@@ -1632,6 +2126,8 @@ const std::vector<ProjectKind>& project_kinds() {
                          choice("sanitizers", "Sanitizers (debug)", {"Address + undefined", "Thread", "None"}),
                          choice("tuning", "Release tuning", {"Portable", "This machine (-march=native)"}),
                          flag("lto", "Link-time optimization (release)", false),
+                         flag("openmp", "OpenMP", false),
+                         choice("pymodule", "Python module", {"None", "pybind11", "nanobind"}),
                          choice("generator", "Generator", {"Ninja", "Unix Makefiles", "CMake's default"}),
                          flag("presets", "CMakePresets.json (debug, release, ci)", true),
                          flag("install", "Install rules", true, {"target", {"Static library", "Shared library", "Header-only library"}}),
@@ -1711,6 +2207,7 @@ const std::vector<ProjectKind>& project_kinds() {
                          choice("sim", "Simulator", {"Icarus Verilog", "Verilator", "Vivado xsim"}),
                          flag("waves", "Waves (VCD, opened when it ends)", true),
                          flag("lint", "Verilator lint (make lint)", true),
+                         flag("cocotb", "cocotb test in Python (pytest)", false, {"sim", {"Icarus Verilog", "Verilator"}}),
                          flag("readme", "README.md", true),
                      },
                      verilog_plan});
@@ -1731,6 +2228,20 @@ const std::vector<ProjectKind>& project_kinds() {
                          flag("readme", "README.md", true),
                      },
                      fpga_plan});
+        k.push_back({"Vitis HLS",
+                     "C++ synthesized to RTL, a C testbench",
+                     {
+                         text("top", "Top function", "fir"),
+                         choice("part", "Part or board", [] {
+                             std::vector<std::string> parts = board_names();
+                             parts.push_back("xczu3eg-sbva484-1-e");
+                             parts.push_back("xcvu9p-flga2104-2-i");
+                             return parts;
+                         }()),
+                         text("clock", "Clock", "10ns"),
+                         flag("readme", "README.md", true),
+                     },
+                     hls_plan});
         k.push_back({"STM32",
                      "STM32H743 firmware, CMake, Arm's GCC",
                      {
@@ -1758,6 +2269,14 @@ const std::vector<ProjectKind>& project_kinds() {
                          flag("readme", "README.md", true),
                      },
                      matlab_plan});
+        k.push_back({"FreeRTOS",
+                     "FreeRTOS on QEMU (Cortex-M3), no board needed",
+                     {
+                         flag("clangd", "compile_commands.json for clangd", true),
+                         flag("readme", "README.md", true),
+                         flag("configure", "Configure once made", true),
+                     },
+                     freertos_qemu_plan});
         return k;
     }();
     return kinds;

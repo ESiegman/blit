@@ -267,6 +267,32 @@ def test_a_testbench_with_no_dump(t):
         t.skip("neither Icarus Verilog nor Verilator")
 
 
+def test_a_testbench_by_the_projects_simulator(t):
+    # "Run this testbench" with blit.opt.hdl.simulator left "auto" in a
+    # project that simulates with Verilator (its .blit/sim.json, else its
+    # Makefile): Verilator, though Icarus is installed too, so the
+    # project's own waves are not written over by Icarus's.
+    setup(t)
+    P = fresh(t)
+    for name in ("verilator", "iverilog"):
+        t.write("bin/" + name, '#!/bin/sh\necho "%s $*" >> %s\nexec sh "%s" %s "$@"\n' % (name, t.path("ran.txt"), os.path.join(t.here, "fake-sim.sh"), name), 0o755)
+    t.init("blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\n")
+    env = {"PATH": t.path("bin") + ":" + os.environ.get("PATH", "")}
+
+    def ran():
+        if os.path.exists(t.path("ran.txt")):
+            os.remove(t.path("ran.txt"))
+        t.once("workdir:%s;panel;frame;command:Run this testbench;%s;builddump" % (P, ENDED), P + "/tb.v", size="1600x900", env=env)
+        said = open(t.path("ran.txt")).read().split("\n") if os.path.exists(t.path("ran.txt")) else []
+        return [l.replace(P + "/", "") for l in said if l and not l.startswith(("verilator --lint-only", "verilator --version"))]  # (its checks as you type left out)
+
+    t.write("proj/.blit/sim.json", '{ "active": "v", "configs": [ { "name": "v", "simulator": "verilator", "top": "tb", "files": ["counter.sv", "tb.v"] } ] }\n')
+    t.check("by .blit/sim.json's configuration", ran(), ["verilator --binary --trace -j 0 -Wno-fatal -Wno-MULTITOP --top-module tb --Mdir build/tb.obj -o tb counter.sv tb.v"])
+    os.remove(t.path("proj/.blit/sim.json"))
+    t.write("proj/Makefile", "test:\n\tverilator --binary --trace --top-module tb counter.sv tb.v\n\tverilator --lint-only counter.sv\n")
+    t.check("else by what its Makefile runs", ran(), ["verilator --binary --trace -j 0 -Wno-fatal -Wno-MULTITOP --top-module tb --Mdir build/tb.obj -o tb counter.sv tb.v"])
+
+
 def test_rerun_on_save(t):
     # "Rerun the simulation on each save": a testbench run with Icarus, then,
     # with rerunning on, a change to the counter saved: the run is done

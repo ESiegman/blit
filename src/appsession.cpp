@@ -468,6 +468,10 @@ bool App::project_open(const std::string& path) {
     u.folder = dir;
     pins_.clear();  // (the last folder's: kept in its session)
     run_args_.clear(), path_learned_.clear(), path_chosen_.clear();  // (and these)
+    // (Its breakpoints and watches too: another project's main.c stopped in
+    // this one's, matched by the file's name, and a folder with no session
+    // kept the last folder's.)
+    debug_session_take({});
     std::erase_if(uses_, [&](const auto& kv) { return !kv.first.starts_with(dir + "/"); });
     if (!cfg_.restore || u.dir.empty()) return false;
     // Its Vim state (registers, marks, history, jumps), if it has one: before

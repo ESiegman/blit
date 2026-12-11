@@ -9,6 +9,7 @@
 #include "app.hpp"
 #include "fsio.hpp"
 #include "ghactions.hpp"
+#include "missing.hpp"
 
 namespace blit {
 
@@ -27,7 +28,7 @@ void App::gh_workflow_check() {
     const u64 term = build_command(root, cmd, "Check the workflows (actionlint)");
     ended_then_[term] = [this](int status) {
         if (status == 0) notify("No problem in the workflows (actionlint)");
-        else if (status == 127) notify("actionlint is not installed: its tab says how to get it", 1);
+        else if (status == 127) notify(not_installed("actionlint", "") + ": its tab says how to get it", 1);
         else notify("actionlint found problems in the workflows: see Problems", 1);
     };
 }
@@ -78,7 +79,7 @@ void App::gh_workflow_run_job() {
         const u64 term = build_command(root, cmd, "act: " + p.job.id);
         ended_then_[term] = [this, id = p.job.id](int status) {
             if (status == 0) notify("act: " + id + " passed");
-            else notify(status == 127 ? std::string("act is not installed: its tab says how to get it") : "act: " + id + " failed: its tab has its output", 1);
+            else notify(status == 127 ? not_installed("act", "") + ": its tab says how to get it" : "act: " + id + " failed: its tab has its output", 1);
         };
     });
 }

@@ -867,6 +867,19 @@ void WaveTabs::changed(WaveView& v) {
 }
 
 namespace {
+bool source_name(WaveView& v, const Wave& w, WaveTabs::Host& host, bool kept);
+}
+
+void WaveTabs::names_again(WaveView& v) {
+    if (!v.started || !v.wave) return;
+    std::shared_lock lock(v.wave->mu, std::try_to_lock);
+    if (!lock.owns_lock()) return;
+    if (!source_name(v, *v.wave, impl_->host, false)) return;
+    v.rows = wave_rows(v.items, *v.wave);
+    ++v.gen;
+}
+
+namespace {
 
 // How far the dump is read, as the load has it now; false if the load has
 // the lock (a moment: it is taken again at its next news).
@@ -884,6 +897,32 @@ bool peek(WaveView& v) {
         p.bytes != was.bytes)
         ++v.gen;
     return true;
+}
+
+// Names for values from the design's source (a signal of an enum type,
+// a state machine's localparams), where none were given by hand: its
+// rows in them, unless the kept view has them in another radix. (Asked
+// again when the design's index comes later: another machine's is read
+// on a worker, and was not there yet when the dump was.)
+bool source_name(WaveView& v, const Wave& w, WaveTabs::Host& host, bool kept) {
+    bool any = false;
+    for (auto& [path, e] : host.source_names(w))
+        if (v.enums.try_emplace(path, e).second) v.source_named.insert(path);
+    if (!v.source_named.empty()) {
+        auto give = [&](WaveSignal& s) {
+            if (s.fmt.names || s.var >= w.vars.size()) return;
+            const auto it = v.enums.find(w.path(s.var));
+            if (it == v.enums.end() || !v.source_named.contains(it->first)) return;
+            s.fmt.names = it->second;
+            if (!kept) s.fmt.radix = WaveRadix::kEnum;
+            any = true;
+        };
+        for (WaveItem& it : v.items) {
+            if (!it.group) give(it.sig);
+            for (WaveSignal& m : it.members) give(m);
+        }
+    }
+    return any;
 }
 
 // The rows made, once the dump's header and the kept view (if there is one) are here.
@@ -943,11 +982,9 @@ void start(WaveView& v, WaveTabs::Host& host) {
             }
         }
     }
-    // Names for values from the design's source (a signal of an enum type,
-    // a state machine's localparams), where none were given by hand: its
-    // rows in them, unless the kept view has them in another radix.
     v.source_named.clear();
-    // (The dump's own names first, an FST's enum tables: then the design's, for the rest.)
+    // (The dump's own names first, an FST's enum tables: then the design's,
+    // for the rest, by source_name.)
     std::vector<std::shared_ptr<const WaveEnum>> tables(w.names.size());
     for (u32 var = 0; var < w.vars.size(); ++var)
         if (const u32 t = w.vars[var].names; t && t <= w.names.size()) {
@@ -958,21 +995,7 @@ void start(WaveView& v, WaveTabs::Host& host) {
             }
             if (v.enums.try_emplace(w.path(var), tables[t - 1]).second) v.source_named.insert(w.path(var));
         }
-    for (auto& [path, e] : host.source_names(w))
-        if (v.enums.try_emplace(path, e).second) v.source_named.insert(path);
-    if (!v.source_named.empty()) {
-        auto give = [&](WaveSignal& s) {
-            if (s.fmt.names || s.var >= w.vars.size()) return;
-            const auto it = v.enums.find(w.path(s.var));
-            if (it == v.enums.end() || !v.source_named.contains(it->first)) return;
-            s.fmt.names = it->second;
-            if (!kept) s.fmt.radix = WaveRadix::kEnum;
-        };
-        for (WaveItem& it : v.items) {
-            if (!it.group) give(it.sig);
-            for (WaveSignal& m : it.members) give(m);
-        }
-    }
+    source_name(v, w, host, kept);
     v.rows = wave_rows(v.items, w);
     v.started = true;
     ++v.gen;
