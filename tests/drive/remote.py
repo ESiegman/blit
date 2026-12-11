@@ -461,6 +461,7 @@ def test_programs_there_ask_in_the_box(t):
     git(repo, T, "init", "-q", "-b", "main")
     git(repo, T, "add", "-A")
     git(repo, T, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "first")
+    git(repo, T, "remote", "add", "origin", "https://box.example/r.git")  # (a push with no remote is not tried)
     asked = t.path("asked")
     t.write("fakebin/git", "#!/bin/sh\n"
             'for a in "$@"; do\n'

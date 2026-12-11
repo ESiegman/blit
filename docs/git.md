@@ -232,9 +232,10 @@ rebase or cherry-pick", "Git: Delete a branch…", "Git: Discard the file's
 changes", "Git: Unstage all", "Git: Apply a stash…", "Git: Pop a stash…",
 "Git: Drop a stash…", "Git: Show a stash…", "Git: Stash including new
 files", "Git: Stash, keeping what is staged" and "Git: Force push (with
-lease)". "Git: Rebase interactively onto…" lists the branch it follows,
-the other branches and the last few commits (`HEAD~5`); anything else
-can be typed.
+lease)" (in the menu under `\g$`, the stashes, and `\g-`, force /
+undo). "Git: Rebase interactively onto…" lists the branch it follows, the
+other branches and the last few commits (`HEAD~5`); anything else can be
+typed.
 
 **Comparing with any revision**: "Git: Compare the file with…" lists the
 branches (but the one checked out), the tags, History's commits and
