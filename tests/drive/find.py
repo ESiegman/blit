@@ -4,6 +4,7 @@ dialogs are no longer what opens, saves and chooses a folder.
 """
 
 import os
+import re
 import shutil
 
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\n"
@@ -203,6 +204,11 @@ def test_on_another_machine(t):
         got += " | " + f.read().rstrip("\n")
     got += " | " + line(there + "/work/b.txt", 2)
     t.check("a folder on another machine: its files read and written there", got, "NORMAL | Replaced 3 hits in 2 files | 1:1 |  | the pin | pin two pin")
+    # The preview of a line found there: read there by its agent.
+    t.write("there/work/src/a.txt", "the needle\n")
+    got = last(t.once("remotewait;find:text;text:needle;findwait;findpreview", "ssh://box%s/work" % there, size="1400x800",
+                      env={"BLIT_SSH": os.path.join(t.here, "fake-ssh.sh"), "BLIT_FAKE_HOME": there}))
+    t.check("its preview: the file around the line, read there", re.search(r"\| ?>\d+ .*needle", got) is not None and "not previewed" not in got, True)
 
 
 def test_a_line_put_there_is_selected(t):

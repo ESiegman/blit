@@ -110,7 +110,7 @@ constexpr u32 kPreviewUnder = 6;            // and else, under them, so many row
 struct FindPreview {
     struct Ask {
         u64 serial = 0;
-        std::string path;   // a file on this machine
+        std::string path;   // a file here, or on another machine (ssh://host/...)
         i64 line = -1;      // the line found (from 0); -1: the file's top
         u32 rows = 14;      // how many lines are shown
         SyntaxOptions syntax;
@@ -185,22 +185,41 @@ struct FindPreview {
         g->path = a.path;
         g->line = a.line;
         std::string text;
-        FILE* fp = std::fopen(a.path.c_str(), "rb");
-        if (!fp) {
-            g->note = "Not read: " + std::string(std::strerror(errno));
-            return publish(std::move(g));
-        }
         // Read on until the lines wanted are in (and, for colours, from the
         // start of the file: a fragment begun inside a comment colours badly).
         const u64 want_lines = static_cast<u64>(a.line < 0 ? 0 : a.line) + a.rows + kPreviewLines;
         u64 lines = 0;
-        char buf[65536];
-        for (size_t n; (n = std::fread(buf, 1, sizeof buf, fp)) > 0;) {
-            lines += static_cast<u64>(std::count(buf, buf + n, '\n'));
-            text.append(buf, n);
-            if (lines > want_lines || text.size() >= kPreviewReadMost) break;
+        std::string there;
+        if (is_remote(a.path)) {  // (another machine's: asked of its agent a part at a time, as far as the lines wanted)
+            const std::shared_ptr<Remote> r = remote_for(a.path, &there, 5'000);
+            RemoteStat st;
+            if (!r || !r->stat(there, &st) || st.kind != 1) {
+                g->note = !r ? "Not read: " + remote_error(a.path) : "Not read: not a file there";
+                return publish(std::move(g));
+            }
+            constexpr u64 kPart = 256u << 10;
+            for (u64 at = 0; at < st.size && lines <= want_lines && text.size() < kPreviewReadMost && !overtaken();) {
+                std::string part;
+                if (r->fetch(there, at, std::min(kPart, st.size - at), kPart, &part) != 0 || part.empty()) break;
+                lines += static_cast<u64>(std::ranges::count(part, '\n'));
+                text += part;
+                at += part.size();
+            }
+            if (overtaken()) return;
+        } else {
+            FILE* fp = std::fopen(a.path.c_str(), "rb");
+            if (!fp) {
+                g->note = "Not read: " + std::string(std::strerror(errno));
+                return publish(std::move(g));
+            }
+            char buf[65536];
+            for (size_t n; (n = std::fread(buf, 1, sizeof buf, fp)) > 0;) {
+                lines += static_cast<u64>(std::count(buf, buf + n, '\n'));
+                text.append(buf, n);
+                if (lines > want_lines || text.size() >= kPreviewReadMost) break;
+            }
+            std::fclose(fp);
         }
-        std::fclose(fp);
         if (std::memchr(text.data(), 0, std::min<size_t>(text.size(), 8192))) {
             g->note = "A binary file";
             return publish(std::move(g));
@@ -879,8 +898,8 @@ void App::Find::list_near(App& a) {
 }
 
 // The chosen row's file, for the preview: asked of its reader when it is
-// another file or line than the one last asked for. One on another machine
-// is not read for it (what the preview says instead).
+// another file or line than the one last asked for (one on another
+// machine: read there by its agent, as far as the lines shown).
 void App::Find::preview_ask(App& a) {
     Find& f = *a.find_;
     std::string path;
@@ -899,10 +918,6 @@ void App::Find::preview_ask(App& a) {
     f.pv_note.clear();
     f.touch();
     if (path.empty()) return;
-    if (is_remote(path)) {
-        f.pv_note = "A file on another machine: not previewed";
-        return;
-    }
     if (!f.preview) f.preview = std::make_shared<FindPreview>();
     FindPreview::Ask ask;
     ask.serial = ++f.pv_serial;
