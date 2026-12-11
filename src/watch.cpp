@@ -12,6 +12,8 @@
 #include <map>
 #include <memory>
 
+#include <sys/stat.h>
+
 extern "C" {
 void* blit_watch_start(const char* dir, void (*heard)(void* ctx, const char* path, int what), void* ctx);
 void blit_watch_stop(void* w);
@@ -150,7 +152,9 @@ struct DirWatch::Impl {
     // its own stream, whose events are for those files alone.
     struct FileDir {
         Impl* self = nullptr;
-        std::string real;                          // (the folder, as FSEvents names it)
+        std::string real;                          // (the folder, every link in it followed)
+        dev_t dev = 0;                             // (and which it is: FSEvents may name it otherwise,
+        ino_t ino = 0;                             // through /System/Volumes/Data)
         std::map<std::string, std::string> names;  // (mu) a file's name there: the folder as it was asked for
         void* mac = nullptr;
     };
@@ -169,9 +173,15 @@ struct DirWatch::Impl {
             std::lock_guard lock(f->self->mu);
             if (what & 2) {  // (events lost: every file's folder looked at again)
                 for (const auto& [name, dir] : f->names) told.push_back(dir);
-            } else if (parent(p) == f->real) {
-                if (const auto it = f->names.find(p.substr(p.find_last_of('/') + 1)); it != f->names.end()) told.push_back(it->second);
+            } else if (const auto it = f->names.find(p.substr(p.find_last_of('/') + 1)); it != f->names.end()) {
+                told.push_back(it->second);
             }
+        }
+        // (One of the files' names, in a folder under this one, or another
+        // folder's name for it: only the folder itself, by its real name.)
+        if (!(what & 2) && !told.empty() && parent(p) != f->real) {
+            struct stat st;
+            if (::stat(parent(p).c_str(), &st) != 0 || st.st_dev != f->dev || st.st_ino != f->ino) told.clear();
         }
         for (const std::string& dir : told) f->self->heard(dir);
     }
@@ -200,6 +210,8 @@ struct DirWatch::Impl {
             f = std::make_unique<FileDir>();
             f->self = this;
             f->real = real;
+            struct stat st;
+            if (::stat(real.c_str(), &st) == 0) f->dev = st.st_dev, f->ino = st.st_ino;
         }
         {
             std::lock_guard lock(mu);
