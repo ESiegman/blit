@@ -44,6 +44,7 @@ Font* App::zoom_font(float pt, std::string* err) {
         if (font_->has_style(st)) s.styles |= 1u << st;
     auto f = std::make_unique<Font>();
     if (!f->init(s, err)) return nullptr;
+    f->set_gamma(text_gamma_);
     zoom_fonts_.push_back({px, std::move(f), now_ns()});
     return zoom_fonts_.back().font.get();
 }
@@ -58,6 +59,12 @@ bool App::zoom_sync(bool tight) {
         if (in_use(z.font.get())) z.used_ns = now;
     std::ranges::stable_sort(zoom_fonts_, [](const ZoomFont& a, const ZoomFont& b) { return a.used_ns > b.used_ns; });
     std::vector<Font*> keep;
+    // (A window's on a display of another scale: window_font. While one is
+    // laid out or handled its font is font_, the first window's put aside
+    // in its place: the atlas's own, which is no page.)
+    keep.push_back(font_.get());
+    for (const std::unique_ptr<AppWindow>& w : windows_)
+        if (w->font) keep.push_back(w->font.get());
     size_t kept = 0;
     for (const ZoomFont& z : zoom_fonts_) {
         const bool used = in_use(z.font.get());

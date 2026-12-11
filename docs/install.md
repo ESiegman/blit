@@ -308,9 +308,10 @@ says so on the bottom line; nothing is lost.
 
 **Window decorations on Wayland.** GNOME's compositor draws no title bar
 for other programs: SDL draws one with libdecor (`libdecor-0-0` on Debian
-and Ubuntu, `libdecor` on Fedora and Arch). Without it the window has no
-title bar or borders there. `blit --doctor` says whether the compositor
-draws them and whether libdecor is installed.
+and Ubuntu, `libdecor` on Fedora and Arch). Without it blit opens its
+window through XWayland instead, which has a title bar, and says so
+(`SDL_VIDEO_DRIVER=wayland` keeps Wayland, with no title bar or borders).
+`blit --doctor` says who draws the frame and whether libdecor is installed.
 
 **`blit --doctor`** prints what blit sees of this machine and stops: the
 video driver (Wayland or X11) and each display's size, scale and refresh

@@ -366,6 +366,7 @@ struct Parser {
         if (key == "editor.leader") return text(key, v, &c.leader);
         if (key == "font.size") return number(key, v, 4, 200, &c.font_size);
         if (key == "font.line_height") return number(key, v, 0.5, 4, &c.line_height);
+        if (key == "font.contrast") return number(key, v, 0, 2, &c.font_contrast);
         if (key == "font.ligatures") {
             if (!as_bool(v, &c.ligatures)) warn("font.ligatures should be true or false");
             return;
@@ -1317,6 +1318,7 @@ const Getter kGetters[] = {
     BLIT_GET("font.style", str(c.font_style)),
     BLIT_GET("font.size", num(c.font_size)),
     BLIT_GET("font.line_height", num(c.line_height)),
+    BLIT_GET("font.contrast", num(c.font_contrast)),
     BLIT_GET("font.ligatures", flag(c.ligatures)),
     BLIT_GET("font.features", list(c.font_features)),
     BLIT_GET("theme.dark", str(c.theme_dark)),

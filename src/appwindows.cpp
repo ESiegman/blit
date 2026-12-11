@@ -21,6 +21,8 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <bit>
+#include <cstdio>
 
 #include "app.hpp"
 
@@ -64,6 +66,13 @@ App::WindowScope::WindowScope(App& app, int win) : a(app) {
     if (w) {
         if (w->px_w > 0) a.px_w_ = w->px_w, a.px_h_ = w->px_h;
         a.density_ = w->density;
+        // (On a display of another scale: its own font and scale while it
+        // is laid out or handled, the first window's put aside.)
+        if (w->font && w->scale > 0) {
+            std::swap(a.font_, w->font);
+            std::swap(a.scale_, w->scale);
+            swapped = true;
+        }
     }
     // The keyboard is in another window's split: this one's last focused
     // split stands in for it.
@@ -79,6 +88,13 @@ App::WindowScope::WindowScope(App& app, int win) : a(app) {
 void App::WindowScope::end() {
     if (!on) return;
     on = false;
+    if (swapped) {  // (the first window's font and scale back)
+        if (AppWindow* w = a.window_of(a.win_on_)) {
+            std::swap(a.font_, w->font);
+            std::swap(a.scale_, w->scale);
+        }
+        swapped = false;
+    }
     if (AppWindow* w = a.window_of(a.win_on_); w && a.win_on_) w->px_w = a.px_w_, w->px_h = a.px_h_;
     if (a.keys_) {  // (the keyboard stayed where it was)
         a.pane_ = a.keys_;
@@ -156,7 +172,7 @@ bool App::window_event(const SDL_Event& e) {
             drag_cancel();
             text_press_ = false;
             break;
-        case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
+        case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:  // (its font made again at its new scale as it is next drawn: window_font)
             if (w->sdl) w->density = std::max(1.0f, SDL_GetWindowPixelDensity(w->sdl));
             break;
         case SDL_EVENT_WINDOW_MOUSE_LEAVE: {
@@ -166,6 +182,7 @@ bool App::window_event(const SDL_Event& e) {
         }
         default: break;
     }
+    w->dirty = true;
     dirty_ = true;
     return true;
 }
@@ -393,19 +410,94 @@ void App::windows_tick() {
 
 // The windows besides the first, each drawn (off a display, only the one a
 // script has chosen, by frame()).
+// Its own font: the first window's family, styles and size, at its
+// display's scale, where that is not the first window's; kept as a page of
+// the glyph atlas (zoom_sync). Null: it draws with the first window's.
+Font* App::window_font(AppWindow& w) {
+    if (w.sdl && !opt_.scale) {
+        const float s = SDL_GetWindowDisplayScale(w.sdl);
+        if (s > 0) w.scale = s;
+    }
+    if (opt_.scale || w.scale <= 0 || w.scale == scale_) {
+        if (w.font) {
+            w.font.reset();
+            zoom_sync(false);
+        }
+        return nullptr;
+    }
+    const float px = pt_ * w.scale;
+    if (w.font && w.font->px() == px) return w.font.get();
+    FontSpec s = font_spec(w.scale);
+    s.px = px;
+    s.colour = false;  // (colour glyphs are the atlas font's: the first window's)
+    s.styles = 0;
+    for (u32 st = 1; st < Font::kStyles; ++st)
+        if (font_->has_style(st)) s.styles |= 1u << st;
+    auto f = std::make_unique<Font>();
+    std::string err;
+    if (!f->init(s, &err)) {
+        std::fprintf(stderr, "blit: a window on a display of scale %g draws at the first window's: %s\n", static_cast<double>(w.scale), err.c_str());
+        w.scale = scale_;
+        return nullptr;
+    }
+    f->set_gamma(text_gamma_);
+    w.font = std::move(f);
+    if (!zoom_sync(false)) {  // (no room in the atlas for its page: drawn at the first window's)
+        w.font.reset();
+        w.scale = scale_;
+        zoom_sync(false);
+        return nullptr;
+    }
+    w.dirty = true;
+    return w.font.get();
+}
+
+void App::windows_touch() {
+    for (const std::unique_ptr<AppWindow>& w : windows_) w->dirty = true;
+}
+
+// Each other window, drawn when something it shows has changed: an event
+// in it, news any window may show (windows_touch), the keyboard in it, or
+// its splits' files, text, cursors, places or the theme changed since.
+// (Not on every frame of the first window: a key typed there would cost
+// every window a whole frame.)
 void App::windows_draw() {
     for (size_t i = 0; i < windows_.size(); ++i) {
         AppWindow& w = *windows_[i];
         if (!w.sdl || !w.split) continue;
-        if (SDL_GetWindowFlags(w.sdl) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN | SDL_WINDOW_OCCLUDED)) continue;  // (not drawn while it cannot be seen: SHOWN, RESTORED or EXPOSED draws it again)
+        if (SDL_GetWindowFlags(w.sdl) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN | SDL_WINDOW_OCCLUDED)) {
+            w.dirty = true;  // (not drawn while it cannot be seen: drawn as it can be again)
+            continue;
+        }
+        window_font(w);  // (before the frame: the atlas may be made again)
+        u64 key = 1469598103934665603ull;
+        auto mix = [&](u64 v) { key = (key ^ v) * 1099511628211ull; };
+        mix(theme_gen_);
+        mix(font_->generation());
+        mix(static_cast<u64>(animating_));
+        for (const std::unique_ptr<Pane>& p : panes_) {
+            if (p->win != w.id) continue;
+            mix(reinterpret_cast<uintptr_t>(p->doc));
+            mix(p->tab);
+            mix(p->docs.size());
+            mix(static_cast<u64>(p->x0) << 32 ^ static_cast<u32>(p->y0));
+            mix(static_cast<u64>(p->x1) << 32 ^ static_cast<u32>(p->y1));
+            mix(std::bit_cast<u64>(p->scroll_x));
+            mix(std::bit_cast<u64>(p->scroll_y));
+            if (p->doc) mix(p->doc->ed.revision()), mix(p->doc->ed.cursor()), mix(p->doc->ed.modified());
+        }
+        const bool keyboard = pane_ && (pane_->win == w.id || (keys_ && keys_->win == w.id));
+        if (!w.dirty && !keyboard && key == w.key) continue;
         if (!gpu_.use_window(w.gpu)) continue;
         WindowScope s(*this, static_cast<int>(w.id));
         if (!s.on) continue;
         FrameStats st;
-        if (gpu_.draw(*font_, [this](int pw, int ph, FrameDesc& fd) { layout(pw, ph, fd); }, &st) == Renderer::kLost) {
+        const Renderer::Result r = gpu_.draw(*font_, [this](int pw, int ph, FrameDesc& fd) { layout(pw, ph, fd); }, &st);
+        if (r == Renderer::kLost) {
             window_lost_ = true;  // (frame() makes the device again)
             break;
         }
+        if (r == Renderer::kDrawn) w.dirty = false, w.key = key;
         // Its title: its own file in front (the first window's is its own, update_title).
         if (pane_ && pane_->doc && pane_->win == w.id) {
             std::string title = window_title_of(*pane_);

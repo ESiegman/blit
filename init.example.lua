@@ -19,6 +19,7 @@
 --                                     -- (italic and bold tokens use the matching faces of the same family)
 -- blit.opt.font.size = 13             -- points
 -- blit.opt.font.line_height = 1.0     -- 1.2 adds 20% to the font's own line spacing
+-- blit.opt.font.contrast = 1.0        -- how much heavier the edges of the code's letters are drawn, as the menus' and status bar's are (0: as the font draws them; 2: heavier still)
 -- blit.opt.font.ligatures = false     -- draw -> != => <= and friends joined, if the font can
 -- blit.opt.font.features = {}         -- OpenType features, for example { "ss01", "zero" }
 

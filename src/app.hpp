@@ -494,6 +494,16 @@ struct AppWindow {
     int px_w = 0, px_h = 0;      // its size in pixels, as last drawn
     float density = 1;           // pixels per window coordinate
     std::string title;           // as last set (its file in front)
+    // Its display's text scale, where it is not the first window's (a
+    // Retina laptop's beside a monitor of 1x): its text drawn in a font of
+    // its own at that scale, a page of the glyph atlas (App::window_font),
+    // in place of the first window's while it is laid out or handled.
+    float scale = 0;
+    std::unique_ptr<Font> font;
+    // Drawn again: something in it, or something it shows, has changed
+    // since (windows_draw; not on every frame of the first window).
+    bool dirty = true;
+    u64 key = 0;  // (what it showed when last drawn: its splits' files, their text, cursors and places)
 };
 
 // A hit a results tab shows (appresults.cpp), and what a search's hits are
@@ -1757,6 +1767,7 @@ private:
     // Local history (apphistory.cpp).
     std::string history_folder(const Doc& d) const;
     bool history_wanted(const Doc& d) const;
+    u64 history_written() const;  // versions written to the local history so far, this session
     void history_keep_doc(Doc& d, bool saved, std::string text);
     void history_before_save(Doc& d);
     void history_saved(Doc& d);
@@ -3887,6 +3898,7 @@ private:
         u32 was_on = 0;
         int px_w = 0, px_h = 0;
         float density = 1;
+        bool swapped = false;  // (the window's own font and scale in place of the first window's)
         std::vector<std::pair<size_t, std::unique_ptr<Pane>>> aside;
         WindowScope(App& app, int win);  // win: -1 none (every split)
         ~WindowScope() { end(); }
@@ -3904,6 +3916,8 @@ private:
     void window_close(u32 id);  // its tabs to the first window, and it goes
     void windows_fold();        // every window's tabs to the first, and they go (the scope on ended first)
     void windows_draw();
+    Font* window_font(AppWindow& w);  // its own font, where its scale is not the first window's (null: the first window's)
+    void windows_touch();             // every window drawn again at the next frame (news that any may show)
     void windows_tick();        // (windows left with no splits closed; asked-for moves done)
     std::string window_dump();
     std::vector<std::unique_ptr<AppWindow>> windows_;
@@ -4640,6 +4654,7 @@ private:
     std::jthread motion_probe_;
     void desktop_probe();
     void doctor();                 // blit --doctor's report, after --info's
+    void wayland_frames_check();   // (before SDL starts: XWayland where Wayland would give the window no frame, GNOME without libdecor)
     std::string doctor_display_;   // (why the display's own driver could not start, if it could not)
     void desktop_sync();  // (each frame: what the settings say put where the rest of blit reads it)
     bool motion_reduced() const { return cfg_.reduce_motion == "on" || (cfg_.reduce_motion == "system" && system_motion_.load(std::memory_order_relaxed) == 1); }
@@ -4724,6 +4739,7 @@ private:
     bool dragging_thumb_ = false;
     bool text_press_ = false;  // the text area took the left-button press that is held
     u32 guide_inks_ = 0;  // how many colours the theme has for indent lines
+    float text_gamma_ = 1;  // the code's glyph edges' weight (Font::set_gamma), as pick_theme works it out
     u64 theme_gen_ = 0;   // counts up each time pick_theme() sets the colours (for what is drawn from them and kept)
     bool quit_after_save_ = false;
     bool close_after_save_ = false;  // the tab whose new file is being named closes once it is saved

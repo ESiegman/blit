@@ -149,6 +149,7 @@ struct Config {
     std::string font_style = "Regular";
     float font_size = 13;      // points
     float line_height = 1.0f;  // multiplies the font's own line spacing
+    float font_contrast = 1.0f;  // how much heavier the code's glyph edges are drawn, as the UI's text is (0: as FreeType draws them)
     bool ligatures = false;
     std::vector<std::string> font_features;  // OpenType features: "ss01", "zero", "-calt"
 

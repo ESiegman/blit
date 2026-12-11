@@ -294,6 +294,7 @@ bool App::init(std::string* err) {
     SDL_SetAppMetadata("blit", nullptr, "blit");
     SDL_SetHint(SDL_HINT_APP_ID, "blit");
     SDL_SetHint(SDL_HINT_VIDEO_WAYLAND_PREFER_LIBDECOR, "0");
+    if (!offscreen) wayland_frames_check();
     if (!SDL_Init(SDL_INIT_VIDEO)) {
         if (opt_.doctor) doctor_display_ = SDL_GetError();
         if (!opt_.doctor || !SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy") || !SDL_Init(SDL_INIT_VIDEO)) {
@@ -344,6 +345,7 @@ bool App::init(std::string* err) {
     }
     t_window_ = now_ns();
     menu_create();  // (offscreen too: the tests' menudump)
+    blit_gpu_prefer(cfg_.window_gpu.c_str());  // (window.gpu: the GPU built in, or one of its own)
     if (!gpu_.init(win_, opt_.frames_in_flight, opt_.debug, err)) return false;
     if (gpu_.software() && !gpu_.gpu_failed().empty()) notify("The GPU could not be used (" + gpu_.gpu_failed() + "): drawing with the CPU, which is slower. blit --doctor says more", 1);
     t_gpu_ = now_ns();
@@ -494,6 +496,7 @@ bool App::load_font(std::string* err) {
     auto f = std::make_unique<Font>();
     std::string warnings;
     if (!f->init(font_spec(scale_), err, &warnings)) return false;
+    f->set_gamma(text_gamma_);
     print_warnings("font", warnings);
     return adopt_font(std::move(f), err);
 }
@@ -508,6 +511,17 @@ void App::pick_theme() {
     const ThemeColors& tc = shown;
     theme_ = make_theme(tc);
     ++theme_gen_;
+    // The code's glyph edges as heavy as the UI's text (UiPaint: light text
+    // on a dark ground a little heavier, as the system draws it), as much as
+    // font.contrast says.
+    {
+        const float lum = tc.foreground.r * 0.3f + tc.foreground.g * 0.59f + tc.foreground.b * 0.11f;
+        text_gamma_ = 1.0f - cfg_.font_contrast * (1.0f - (lum > 0.5f ? 0.78f : 0.92f));
+        if (font_) font_->set_gamma(text_gamma_);
+        for (const ZoomFont& z : zoom_fonts_) z.font->set_gamma(text_gamma_);
+        for (const std::unique_ptr<AppWindow>& w : windows_)
+            if (w->font) w->font->set_gamma(text_gamma_);
+    }
     script_theme_seen();
     guide_inks_ = static_cast<u32>(std::min<size_t>(tc.guides.size(), kInkGuides));
     // The documents on show (the one in front in each split) share the
@@ -2098,7 +2112,12 @@ void App::update_refresh() {
 void App::pace() {
     if (frame_period_ns_ && !last_frame_paced_) {
         const u64 now = now_ns(), earliest = last_frame_ns_ + frame_period_ns_;
-        if (now < earliest) SDL_DelayPrecise(earliest - now);
+        // (One sleep, to half a millisecond before: the frame is shown at the
+        // display's next refresh anyway. SDL_DelayPrecise sleeps a
+        // millisecond at a time and spins the end: five wakes a frame, and
+        // a busy CPU, at 160 Hz, for nothing that shows.)
+        constexpr u64 kEarly = 500'000;
+        if (now + kEarly < earliest) SDL_DelayNS(earliest - now - kEarly);
     }
     last_frame_ns_ = now_ns();
 }
@@ -2252,6 +2271,11 @@ bool App::event_watch(void* self, SDL_Event* e) {
 }
 
 void App::handle(const SDL_Event& e) {
+    if (!windows_.empty()) {  // (the windows an event may change drawn again: its own; any, for a worker's news but a terminal's)
+        if (e.type == SDL_EVENT_USER && e.user.code != static_cast<Sint32>(Wake::kTerm)) windows_touch();
+        else if (const int win = event_window(e); win > 0)
+            if (AppWindow* w = window_of(static_cast<u32>(win))) w->dirty = true;
+    }
     if (!window_event(e)) {  // (another window's own, closed or focused: appwindows.cpp)
         WindowScope scope(*this, event_window(e));  // (an event in a window: with its splits alone)
         handle_event(e);
