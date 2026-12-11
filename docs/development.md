@@ -260,7 +260,9 @@ what the renderer drew, with no window involved.
 of them include it), for a faster full build; with ccache, set
 `CCACHE_SLOPPINESS=pch_defines,time_macros`. `-DBLIT_WERROR=ON` makes
 a warning in blit's own code an error, as the Linux build in tests.yml
-does.
+does. The editor's files that a test program, `blit_fuzz` or
+`blit_bench` also uses are compiled once, as the editor's, into
+`blit_shared`, which those programs link (the end of CMakeLists.txt).
 
 `-DBLIT_OPTIMIZE_DEBUG=ON` compiles the Debug build with a release's
 optimization, as every CI job does: an unoptimized build is slow enough

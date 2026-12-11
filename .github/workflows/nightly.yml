@@ -102,13 +102,15 @@ jobs:
       # more time and leave out what a sanitizer changes on purpose, such
       # as how blit's own crash handler sees a crash. Each sanitizer's
       # report goes to a file of its own (log_path) as well as to the
-      # suite's output, and is kept with the run.)
+      # suite's output, and is kept with the run. verify_asan_link_order=0:
+      # the fake debug adapter, a checked program too, is started as gdb
+      # is, under stdbuf, whose library is preloaded ahead of ASan's.)
       - name: Test
         run: >
           mkdir -p sanitizer-logs && docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src" -w /src
           --cap-add SYS_PTRACE --security-opt seccomp=unconfined --shm-size 1g
           -e GITHUB_STEP_SUMMARY=/src/summary.md -e GITHUB_SHA -e GITHUB_REF -e GITHUB_RUN_ID -e BLIT_SANITIZED=asan
-          -e ASAN_OPTIONS=detect_leaks=0:abort_on_error=1:log_path=/src/sanitizer-logs/asan:log_exe_name=1
+          -e ASAN_OPTIONS=detect_leaks=0:abort_on_error=1:verify_asan_link_order=0:log_path=/src/sanitizer-logs/asan:log_exe_name=1
           -e UBSAN_OPTIONS=print_stacktrace=1:log_path=/src/sanitizer-logs/ubsan:log_exe_name=1
           blit-ci .github/ci/linux.sh test ${{ matrix.part }} 4 asan --timeout 1800
       - name: Summary
