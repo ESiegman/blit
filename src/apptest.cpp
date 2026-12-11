@@ -631,7 +631,10 @@ void App::test_run(const std::vector<size_t>& which, bool coverage) {
     TestUi& u = *testui_;
     // (One run at a time: two over the same build folder and coverage
     // files would spoil each other's, and the first's reports go unread.)
-    if (u.running || u.preparing) return notify("Tests are running: s in the Tests tab stops them", 1);
+    // (Asked again while a run is on its way, being readied on another
+    // machine: that run is the one asked for, so nothing to say.)
+    if (u.preparing) return;
+    if (u.running) return notify("Tests are running: s in the Tests tab stops them", 1);
     if (u.reading) return notify("The last run's reports are still being read: ask again in a moment", 1);
     // A task's output's tests: the task run again (with others, it is left out).
     auto run_task = [this, &u, &which](const std::string& key) {
@@ -685,7 +688,6 @@ void App::test_run(const std::vector<size_t>& which, bool coverage) {
     bool darwin = false;
 #endif
     if (remote) {
-        if (u.preparing) return;  // (a run is on its way: pressed again meanwhile, it would run twice)
         if (coverage && !dirs.empty() && !u.caches) {  // (the folders' compilers first, read there: then it runs)
             u.preparing = true;
             remote_errand([this, dirs, which, coverage](std::stop_token stop) -> std::function<void()> {

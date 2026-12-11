@@ -483,6 +483,10 @@ std::vector<Leaf> leader_tree() {
     cmd("db", "breakpoint", "Add or remove a breakpoint");
     cmd("dB", "condition\xE2\x80\xA6", "Set a breakpoint's condition and hit count\xE2\x80\xA6");
     cmd("dE", "enable / disable bp", "Enable or disable the breakpoint");
+    cmd("dh", "conditional bp\xE2\x80\xA6", "Add a conditional breakpoint\xE2\x80\xA6");
+    cmd("de", "logpoint\xE2\x80\xA6", "Add a logpoint\xE2\x80\xA6");
+    cmd("dH", "disable / enable all", "Disable every breakpoint (or enable them)");
+    cmd("dZ", "remove all bps", "Remove every breakpoint");
     cmd("df", "break at function", "Break at a function\xE2\x80\xA6");
     cmd("dn", "step over", "Step over");
     cmd("di", "step into", "Step into");
