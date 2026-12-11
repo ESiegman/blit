@@ -1603,7 +1603,7 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
             // Its ports and parameters are looked for in the head alone, by
             // patterns made once.)
             const std::string all = ed.buf.text(0, std::min<u64>(ed.buf.size(), 1 << 16));
-            auto word_char = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; };
+            auto word_char = [](char ch) { return std::isalnum(static_cast<unsigned char>(ch)) || ch == '_'; };
             size_t at = std::string::npos;
             std::string mod;
             for (size_t k = all.find("module"); k != std::string::npos && mod.empty(); k = all.find("module", k + 1)) {

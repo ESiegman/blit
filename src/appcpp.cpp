@@ -287,8 +287,8 @@ void App::crash_pick() {
 }
 
 #if !defined(__APPLE__)
-void App::crash_cores(bool ok, const std::string& out) {
-    if (!ok) return notify("No cores: coredumpctl has none (or systemd-coredump does not keep them here)");
+void App::crash_cores(bool listed, const std::string& out) {
+    if (!listed) return notify("No cores: coredumpctl has none (or systemd-coredump does not keep them here)");
     json::Doc doc;
     if (!doc.parse(out) || !doc.root().is_array()) return notify("coredumpctl said what blit cannot read");
     struct Core {

@@ -205,9 +205,9 @@ bool fs_write(const std::string& path, std::string_view text, std::string* err) 
         return r->write(there, std::string(text), err);
     }
     FILE* f = std::fopen(path.c_str(), "wb");
-    if (!f) return *err = errno_text(errno), false;
+    if (!f) return *err = std::strerror(errno), false;
     const bool ok = std::fwrite(text.data(), 1, text.size(), f) == text.size();
-    if (std::fclose(f) != 0 || !ok) return *err = errno_text(errno), false;
+    if (std::fclose(f) != 0 || !ok) return *err = std::strerror(errno), false;
     return true;
 }
 
