@@ -233,6 +233,12 @@ public:
     // Changes whenever previously returned slots became invalid; never the
     // same as another font's (one that takes this one's place).
     u32 generation() const { return generation_; }
+    // How heavy the glyphs' edges are: their coverage raised to this power
+    // (1: as FreeType draws them; less: heavier), as the UI's text has it
+    // (UiPaint), so that the code is not thinner than the chrome beside it.
+    // A change starts the atlas over.
+    void set_gamma(float g);
+    float gamma() const { return gamma_; }
     // A frame's last try (render.cpp): the atlas starts over first, and may
     // not start over again while held. A glyph that does not fit then is a
     // box, never a slot another glyph had earlier in the frame. full() says
@@ -278,6 +284,7 @@ private:
     u32 compose_mark(u32 base, u32 cp, u32 half);
     u32 alloc_slots(u32 width);
     void reset_atlas();
+    void reset_colour();  // the colour glyphs' rows alone started over (theirs full: the rest of the atlas kept)
     bool render(const Style& st, u32 gid);
     void put_glyph(FT_Face f, u32 slot, u32 width, bool centred);
     void blit_glyph(FT_Face f, u32 gid, u32 slot, u32 width, bool centred);
@@ -290,8 +297,8 @@ private:
     bool draw_box(u32 cp, u32 slot);
     void draw_icon(u32 id, u32 slot);
     FT_Face face_for(u32 cp, u32* glyph_index);
-#if BLIT_FONTCONFIG
-    FT_Face fallback_for(u32 cp);  // a font fontconfig knows that has it (font.cpp)
+#if BLIT_FONTCONFIG || defined(__APPLE__)
+    FT_Face fallback_for(u32 cp);  // a font fontconfig (CoreText on a Mac) knows that has it (font.cpp)
 #endif
     FT_Face open_face(const std::string& path, int index);
     void open_style(u32 style);
@@ -324,13 +331,19 @@ private:
     std::vector<FT_Face> fallbacks_;
     bool fallbacks_loaded_ = false;
     bool nerd_tried_ = false;  // (a Nerd Font looked for, for the private use area's icons: once)
-#if BLIT_FONTCONFIG
-    std::unordered_set<u32> asked_;  // characters fontconfig has been asked for a font for
+#if BLIT_FONTCONFIG || defined(__APPLE__)
+    std::unordered_set<u32> asked_;  // characters fontconfig (CoreText) has been asked for a font for
+#endif
+#if defined(__APPLE__)
+    std::vector<std::pair<std::string, FT_Face>> chosen_;  // the faces CoreText chose (by file and PostScript name), looked in first
 #endif
     std::string path_, family_, why_;
     int index_ = 0;
     float px_ = 0;
     int load_flags_ = 0;
+    float gamma_ = 1;
+    u8 gamma_lut_[256] = {};  // (coverage through gamma_: set_gamma)
+    bool gamma_set_ = false;
 
     int cell_w_ = 0, cell_h_ = 0, baseline_ = 0;
     int x_height_ = 0;  // how far above the baseline a lower-case letter reaches, in pixels
