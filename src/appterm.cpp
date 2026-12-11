@@ -1000,8 +1000,11 @@ void App::term_end() {
 
 // Cmd+click on the first place this text shows in a terminal on show (in
 // front in its split), its first letter, as a real click would be: on the
-// screen, else in the history, scrolled to the top of the view.
+// screen, else in the history, scrolled to the top of the view. A new size
+// held while it settles (termtabs.cpp's layout) is waited for first: the
+// lines are where they are once it has, as a person sees them.
 bool App::term_click_text(const std::string& text) {
+    settle_until([&] { return !terms().tabs.held_until(); }, 2'000);
     for (TermView* const v : term_views()) {
         float x = 0, y = 0;
         if (!terms().tabs.text_at(*v, text, &x, &y)) continue;

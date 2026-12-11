@@ -3352,23 +3352,46 @@ bool TermTabs::last_row_is(TermView& v, const std::string& text) {
 }
 
 // The first place this text shows (its first letter): on the screen, else
-// in the history, scrolled to the top of the view.
+// in the history, scrolled to the top of the view. A long line a wrap went
+// on across rows is looked in whole, as Cmd+click reads it.
 bool TermTabs::text_at(TermView& v, const std::string& text, float* x, float* y) {
     u32 row = 0, col = 0;
     bool found = false;
     {
         std::lock_guard lock(v.mu);
         v.scroll = 0;
-        for (u32 r = 0; r < v.term.rows() && !found; ++r) {
-            const std::string t = v.term.row_text(r);
-            if (const size_t at = t.find(text); at != std::string::npos) row = r, col = static_cast<u32>(at), found = true;  // (ASCII before it: a byte a column)
+        const Term& t = v.term;
+        const u64 hist = t.history(), end = hist + t.rows();
+        auto cells_of = [&](u64 l, u32* n) {
+            *n = l < hist ? static_cast<u32>(std::min<size_t>(t.history_line(l).size(), t.cols())) : t.cols();
+            return l < hist ? t.history_line(l).data() : &t.at(static_cast<u32>(l - hist), 0);
+        };
+        u64 in_history = end;  // (the first found there, if none is on the screen)
+        u32 history_col = 0;
+        std::string line;
+        std::vector<std::pair<u64, u32>> cell_of;  // (each byte of the line: its row and column)
+        for (u64 first = 0; first < end && !found;) {
+            line.clear(), cell_of.clear();
+            u64 l = first;
+            for (;; ++l) {
+                u32 n = 0;
+                const TermCell* cells = cells_of(l, &n);
+                for (u32 c = 0; c < n; ++c) {
+                    if (cells[c].attr & TermCell::kWideTail) continue;
+                    if (cells[c].cp <= ' ') line += ' ';
+                    else line += Term::line_text(cells + c, 1);
+                    cell_of.resize(line.size(), {l, c});
+                }
+                if (l + 1 >= end || l - first >= 64 || !n || !(cells[n - 1].attr & TermCell::kWrapped)) break;
+            }
+            first = l + 1;
+            const size_t at = line.find(text);
+            if (at == std::string::npos) continue;
+            const auto [r, c] = cell_of[at];
+            if (r >= hist) row = static_cast<u32>(r - hist), col = c, found = true;
+            else if (in_history == end) in_history = r, history_col = c;
         }
-        const size_t hist = v.term.history();
-        for (size_t i = 0; i < hist && !found; ++i) {
-            const std::vector<TermCell>& l = v.term.history_line(i);
-            const std::string t = Term::line_text(l.data(), static_cast<u32>(l.size()));
-            if (const size_t at = t.find(text); at != std::string::npos) row = 0, col = static_cast<u32>(at), found = true, v.scroll = hist - i;
-        }
+        if (!found && in_history != end) row = 0, col = history_col, found = true, v.scroll = hist - in_history;
     }
     if (!found || !v.cols) return false;
     const TabLooks tl = host_.looks();
