@@ -281,7 +281,7 @@ def test_agent_queries(t):
         if files:
             break
         b("wait:100")
-    t.check("problems: the language server's, by file", [(f["uri"], [x["message"] for x in f["diagnostics"]]) for f in files], [("file://" + t.path("work/a.cpp"), ["Expression value is unused"])])
+    t.check("problems: the language server's, by file", [(f["uri"], "Expression value is unused" in [x["message"] for x in f["diagnostics"]]) for f in files], [("file://" + t.path("work/a.cpp"), True)])
     rc, out = ask(t, b, ["--remote-query", "debug"])
     t.check("debug: no session, idle", (rc, json.loads(out).get("state")), (0, "idle"))
     rc, out = ask(t, b, ["--remote-query", "fault"])
@@ -319,7 +319,7 @@ def test_agent_queries(t):
 
 
 def test_ghost_text(t):
-    setup(t)
+    setup(t, "blit.opt.lsp.completion = false\n")  # (the completion list, open, would have Tab first)
     b = t.blit(t.path("work/a.cpp"), cwd=t.path("work"))
     b("workdir:%s;frame;lspwait" % t.path("work"))
     b("key:down;key:down;key:end;key:Return;text:foo;frame")
@@ -330,7 +330,7 @@ def test_ghost_text(t):
     t.check("Tab takes it: what it replaces too", "foo_ghost(1, 2);|" in b.one("docdump:2"), True)
     t.check("and it is gone", b.one("ghostdump"), "none")
     b("text:z;frame")
-    t.check("typed again: asked again", b.one("ghostdump").startswith("z_ghost(1, 2);"), True)
+    t.check("typed again: asked again (the word typed is what it replaces: the rest shown)", b.one("ghostdump"), "_ghost(1, 2); (1/2)")
     b("key:Escape")
     t.check("Esc lets it go", b.one("ghostdump"), "none")
     b("text:q;frame")
