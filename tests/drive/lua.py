@@ -123,7 +123,10 @@ def test_choosing_a_theme(t):
     if os.path.exists(path):
         with open(path) as f:
             n = str(sum(1 for l in f if 'theme.dark = "blit-dark"' in l))
-    t.check("no init.lua: made from the template, the commented-out line taken, not saved", "%s / %s" % (got, n), 'NORMAL |  | 29:1 | blit.opt.theme.dark = "rose-pine-moon" / 1')
+    # The template's commented-out line, wherever the template has it.
+    with open(os.path.join(t.here, "..", "init.example.lua")) as f:
+        line = next(i for i, l in enumerate(f, 1) if l.startswith('-- blit.opt.theme.dark = '))
+    t.check("no init.lua: made from the template, the commented-out line taken, not saved", "%s / %s" % (got, n), 'NORMAL |  | %d:1 | blit.opt.theme.dark = "rose-pine-moon" / 1' % line)
     fresh(t)
     init(t, 'print("hello")\n')
     t.check("an init.lua without it: a line at the end", run(t, "command:Choose a theme;text:dawn;key:Return;vimdump"), 'hello ; NORMAL |  | 2:1 | blit.opt.theme.dark = "rose-pine-dawn"')

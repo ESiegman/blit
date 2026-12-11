@@ -1727,6 +1727,7 @@ private:
     std::unique_ptr<RemoteWatch> rwatch_;  // (the working folder when it is on another machine: remotewatch.hpp)
     std::string watch_real_;
     u64 watch_due_ns_ = 0, watch_events_ = 0;
+    bool watch_files_ = false;  // (what is due is the files' look: open files read again, git's status; not only a project file's, see watch_take)
     // (Another machine has no watcher: a task, a debug session or a kernel's
     // cell that ran there and has ended stands in for one.)
     bool ran_there(const std::string& path);

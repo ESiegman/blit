@@ -994,8 +994,11 @@ void App::watch_take() {
         }
     }
     lsp_files_heard(lsp_dirs, lsp_trees);
+    // (A database written in build/<preset>, a quiet folder, is looked for
+    // too, without the files' look: open files read again, git's status.)
+    if ((files || project_heard_) && !watch_due_ns_) watch_due_ns_ = now_ns() + 300'000'000ull;
+    watch_files_ |= files;
     if (!files && !shown) return;
-    if (files && !watch_due_ns_) watch_due_ns_ = now_ns() + 300'000'000ull;
     ++watch_events_;
     dirty_ = true;
 }
@@ -1021,8 +1024,10 @@ void App::watch_tick() {
     }
     if (!watch_due_ns_ || now_ns() < watch_due_ns_) return;
     watch_due_ns_ = 0;
-    reload_changed();  // (an open file another program wrote)
-    if (cfg_.git) git_.refresh();
+    if (std::exchange(watch_files_, false)) {
+        reload_changed();  // (an open file another program wrote)
+        if (cfg_.git) git_.refresh();
+    }
     if (std::exchange(project_heard_, false)) project_files_check();
 }
 
