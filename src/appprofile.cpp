@@ -25,6 +25,7 @@
 #include "topdown.hpp"
 #include "build.hpp"
 #include "fsio.hpp"
+#include "git.hpp"
 #include "look.hpp"
 #include "openmp.hpp"
 #include "topology.hpp"
@@ -368,6 +369,11 @@ struct App::ProfUi {
         std::vector<std::pair<u64, std::vector<u32>>> lines;  // line (from 0), cells
         std::vector<char> kinds;                               // 'F' a function's line, 'L' a hot line
         std::vector<u64> hits;                                 // how often each ran, where counted (for the tests)
+        // The file's lines (line_hashes) when this profile was first shown on
+        // it: the labels kept on their lines as the file is edited after,
+        // through the changes since (one on a line changed itself goes).
+        const Profile* base_p = nullptr;
+        std::vector<u64> base;
     };
     std::unordered_map<u64, Notes> notes;
     // Where each document's file is in the profile shown (looked for once, not each frame).
@@ -787,6 +793,39 @@ std::string kept_shown(const std::string& name) {
     return name;
 }
 
+// A program built without optimisation, said ("" if it is not, or that is
+// not known): a CMake build folder's CMAKE_BUILD_TYPE above it (Debug, or
+// none, which is no optimisation either), else GCC's own record of the
+// options a file was compiled with (DW_AT_producer, "GNU C17 ... -O0 -g";
+// GCC with no -O at all optimises nothing).
+std::string unoptimised_build(const std::string& program) {
+    if (program.empty() || is_remote(program) || program.ends_with(".py") || program.ends_with(".m")) return {};
+    const std::string said = "an unoptimised build (-O0): its times are no guide to an optimised one's";
+    std::string dir = parent_of(program);
+    for (int up = 0; up < 4 && dir.size() > 1; ++up, dir = parent_of(dir)) {
+        std::string cache;
+        if (!fs_read(dir + "/CMakeCache.txt", &cache, 16u << 20)) continue;
+        const size_t at = cache.find("\nCMAKE_BUILD_TYPE:");
+        if (at == std::string::npos) return {};
+        const size_t eq = cache.find('=', at), nl = cache.find('\n', at + 1);
+        const std::string type = eq == std::string::npos || eq > nl ? std::string() : cache.substr(eq + 1, nl - eq - 1);
+        if (type.empty()) return "a CMake build with no build type, " + said;
+        return type == "Debug" ? "a Debug build, " + said : std::string();
+    }
+    std::string bytes;
+    if (!fs_read(program, &bytes, 256u << 20)) return {};
+    bool gcc = false, o0 = false;
+    for (size_t at = bytes.find("GNU C"), n = 0; at != std::string::npos && n < 64; at = bytes.find("GNU C", at + 5), ++n) {
+        const size_t end = bytes.find('\0', at);
+        const std::string_view producer = std::string_view(bytes).substr(at, end == std::string::npos ? 512 : std::min<size_t>(end - at, 4096));
+        if (producer.find(" -g") == std::string_view::npos && producer.find(" -O") == std::string_view::npos) continue;  // (not a producer's options)
+        gcc = true;
+        if (producer.find(" -O") == std::string_view::npos || producer.find(" -O0") != std::string_view::npos) o0 = true;
+        else return {};  // (one file optimised: the program is taken to be)
+    }
+    return gcc && o0 ? said : std::string();
+}
+
 }  // namespace
 
 // The folder profiles are kept in: those blit keeps for the folder being
@@ -968,6 +1007,11 @@ void App::prof_sync() {
         prof_keep(held);
         prof_open(held);
     }
+    // (A program built without optimisation: said in the heading, its times
+    // being no guide to an optimised build's.)
+    if (const std::string un = unoptimised_build(p->program); !un.empty())
+        for (Profile* q : {p.get(), held.get()})
+            if (q && q->note.find(un) == std::string::npos) q->note = q->note.empty() ? un : un + "; " + q->note;
     u.done.insert(u.done.begin(), p);
     prof_keep(p);
     if (u.done.size() > 20) u.done.resize(20);
@@ -2287,19 +2331,40 @@ void App::prof_marks(FrameDesc& fd) {
         const std::string& path = at.full;
         ProfUi::Notes& nt = u.notes[d->id];
         if (nt.rev != d->ed.revision() || nt.p != &p || nt.font != font.generation()) {
+            const bool edited = nt.base_p == &p && nt.rev != d->ed.revision();
             nt.rev = d->ed.revision();
             nt.p = &p;
             nt.font = font.generation();
             nt.lines.clear();
             nt.kinds.clear();
             nt.hits.clear();
+            const std::string text = d->ed.buf.text(0, d->ed.buf.size());
+            if (nt.base_p != &p) nt.base_p = &p, nt.base = line_hashes(text);
+            // (Where each line the profile names is now: none, for one changed.)
+            std::vector<GitHunk> changes;
+            if (edited) changes = diff_lines(nt.base, line_hashes(text));
+            auto now_at = [&](u64 l) -> i64 {
+                i64 shift = 0;
+                for (const GitHunk& h : changes) {
+                    if (l < h.old_line) break;
+                    if (l < static_cast<u64>(h.old_line) + h.removed || (h.kind == GitHunk::kModified && l < static_cast<u64>(h.old_line) + std::max(h.removed, 1u))) return -1;
+                    shift += static_cast<i64>(h.count) - static_cast<i64>(h.removed);
+                }
+                return static_cast<i64>(l) + shift;
+            };
             std::map<u64, std::pair<std::string, u32>> by_line;  // line -> text, ink
             std::map<u64, u64> hits;
             const u64 min_func = p.weight / 500, min_line = p.weight / 200;  // (0.2% and 0.5%)
             for (u32 fi = 1; fi < p.funcs.size(); ++fi) {
                 const ProfileFunc& f = p.funcs[fi];
                 if (f.file != path || f.total <= min_func) continue;
-                const u64 l = prof_definition(*d, f);
+                ProfileFunc moved = f;  // (its first line with time, where the edits since have put it)
+                if (!changes.empty() && f.line) {
+                    const i64 at = now_at(f.line - 1);
+                    if (at < 0) continue;
+                    moved.line = static_cast<u32>(at + 1);
+                }
+                const u64 l = prof_definition(*d, moved);
                 std::string text = "\xE2\x97\x86 " + percent(f.total, p.weight) + " total";
                 if (f.self) text += ", " + percent(f.self, p.weight) + " self";
                 if (by_line.contains(l)) by_line[l].first = text + " \xC2\xB7 " + by_line[l].first;
@@ -2307,7 +2372,9 @@ void App::prof_marks(FrameDesc& fd) {
             }
             for (const auto& [line, w] : *at.lines) {
                 if (w.self <= min_line || line == 0) continue;
-                const u64 l = line - 1;
+                const i64 at = changes.empty() ? static_cast<i64>(line) - 1 : now_at(line - 1);
+                if (at < 0) continue;  // (a line changed since: its time is no longer its)
+                const u64 l = static_cast<u64>(at);
                 std::string text = "\xE2\x97\x8F " + percent(w.self, p.weight);
                 if (w.hits) {  // (line_profiler's: how often it ran)
                     text += " \xC2\xB7 " + std::to_string(w.hits) + (w.hits == 1 ? " hit" : " hits");
