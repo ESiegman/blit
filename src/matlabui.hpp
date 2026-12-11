@@ -33,7 +33,20 @@ struct App::MatlabUi {
         int code = 0;
         std::string said;  // its last words, for why it ended before it was ready
         std::string out;   // what it wrote, not taken yet
+        // (Another machine's, once started there: its input, its folder there, MATLAB's process once its ready file says.)
+        int far_in = -1;
+        std::string far_dir;
+        long far_pid = 0;
     };
+    // MATLAB on another machine, the project's (over SSH, through blit's
+    // agent there, as a notebook's kernel is): started and read on a thread
+    // of its own (appmatlab.cpp).
+    struct Far;
+    std::unique_ptr<Far> far;
+    std::string host;          // the machine it runs on ("" this one); dir is then ssh://host/..., `there` the same as MATLAB names it
+    std::string there;
+    std::string far_host, far_program = "?";  // (that machine's MATLAB, as looked for there: "" none; "?" not looked for yet)
+    bool far_looking = false;
     Jobs jobs;
     u64 job = 0;
     std::shared_ptr<Shared> shared = std::make_shared<Shared>();
@@ -95,10 +108,8 @@ struct App::MatlabUi {
     u64 path_doc = 0, shadow_doc = 0;
     bool figures_asked = false;  // (the Plots tab's new limits: asked of it, not answered yet)
 
-    ~MatlabUi() {
-        if (!dir.empty()) std::remove((dir + "/ready").c_str());  // (it goes on its own: Jobs ends it too, and its input closes)
-        if (in >= 0) ::close(in);
-    }
+    MatlabUi();
+    ~MatlabUi();
 };
 
 }  // namespace blit

@@ -39,6 +39,7 @@
 #include "matfile.hpp"
 #include "matlabsession.hpp"
 #include "matlabui.hpp"
+#include "remote.hpp"
 #include "mlx.hpp"
 #include "table.hpp"
 
@@ -119,7 +120,10 @@ void App::matlab_console() {
         u.doc = d->id;
         pane_ = from;
         const std::string program = matlab_program();
-        if (program.empty()) {
+        std::string host, there;
+        if (split_remote(build_root(), &host, &there)) {  // (the project's machine's MATLAB, through blit's agent there)
+            u.lines.push_back({"MATLAB on " + host + (u.ready ? "" : std::string(MatlabUi::kStartingNote)), 4, {}});
+        } else if (program.empty()) {
             u.lines.push_back({"No MATLAB on this machine (blit looks on the PATH, in /Applications, /usr/local/MATLAB, /opt/MATLAB and ~/MATLAB)", 2, {}});
         } else {
             const std::string root = program.substr(0, program.size() - 11);
@@ -139,7 +143,7 @@ void App::matlab_console() {
     u.typing = true;
     matlab_console_fill(true);
     // (Started now, if it is not running: it is ready sooner.)
-    if (!u.interactive && u.waiting.empty() && u.running.empty() && !matlab_program().empty()) matlab_eval("", {});
+    if (!u.interactive && u.waiting.empty() && u.running.empty() && (!matlab_program().empty() || is_remote(build_root()))) matlab_eval("", {});
     dirty_ = true;
 }
 
@@ -459,7 +463,7 @@ void App::matlab_stopped() {
         m.where = std::string(f["name"].str()) + " (line " + std::to_string(f["line"].integer()) + ")";
         matlab_console_said("Stopped in " + m.where + ": dbstep, dbcont, dbquit; dbup and dbdown choose the frame commands run in", 4,
                             std::string(f["file"].str()) + ":" + std::to_string(f["line"].integer()));
-        if (const std::string file(f["file"].str()); !file.empty() && fs_kind(file) == 1) {
+        if (const std::string file = matlab_here(std::string(f["file"].str())); !file.empty() && fs_kind(file) == 1) {
             Pane* const keep = pane_;
             matlab_main_pane();
             go_to_place(file, static_cast<u32>(std::max<i64>(1, f["line"].integer())), 0);
@@ -545,7 +549,7 @@ void App::matlab_value(const std::string& name, const std::string& slice) {
         if (!why.empty()) return notify("MATLAB could not give it: " + why, 1);
         json::Doc doc;
         if (!doc.parse(json)) return;
-        const std::string path(doc.root()["path"].str()), dims(doc.root()["size"].str()), cls(doc.root()["class"].str());
+        const std::string path = matlab_here(std::string(doc.root()["path"].str())), dims(doc.root()["size"].str()), cls(doc.root()["class"].str());
         if (path.empty()) return notify("MATLAB could not give it", 1);
         // (The variable itself, opened: its rows and columns, or a struct's fields and a cell's cells as a tree, Enter going in and Backspace out.)
         auto make = [path](std::stop_token, std::function<void()>, std::string* reason) -> std::unique_ptr<TableSource> {
@@ -611,7 +615,7 @@ void App::matlab_path_add() {
         while (f.size() > 1 && f.ends_with('/')) f.pop_back();
         if (f.empty()) return;
         if (fs_kind(f) != 2) return notify("No such folder: " + f, 1);
-        matlab_command("addpath(" + matlab_quote(f) + ")");
+        matlab_command("addpath(" + matlab_quote(matlab_there(f)) + ")");
         if (matlabui_ && matlabui_->path_doc && find_doc(matlabui_->path_doc)) matlab_path();
     });
 }
@@ -621,9 +625,9 @@ void App::matlab_path_add() {
 // MATLAB runs when it starts in the project's folder, as blit's does),
 // between blit's lines, in place of what blit wrote there before.
 void App::matlab_path_save() {
-    const std::string root = build_root();
-    if (root.empty() || is_remote(root)) return notify("No project folder here to keep MATLAB's path for", 1);
-    matlab_question("path", {}, [this, root](const std::string& json, const std::string& why) {
+    const std::string root_here = build_root();
+    if (root_here.empty()) return notify("No project folder here to keep MATLAB's path for", 1);
+    matlab_question("path", {}, [this, root_here, root = matlab_there(root_here)](const std::string& json, const std::string& why) {
         if (!why.empty()) return notify("MATLAB's path: " + why, 1);
         json::Doc doc;
         if (!doc.parse(json)) return;
@@ -643,7 +647,7 @@ void App::matlab_path_save() {
             if (!f.empty() && std::ranges::find(now, f) == now.end()) block += "rmpath(" + where(f) + ");\n", ++n;
         block += "% blit: end\n";
         std::string text, err;
-        const std::string file = root + "/startup.m";
+        const std::string file = root_here + "/startup.m";
         fs_read(file, &text, 1u << 20);
         const size_t a = text.find("% blit: the path"), b = a == std::string::npos ? a : text.find("% blit: end\n", a);
         if (a != std::string::npos && b != std::string::npos) text.replace(a, b + 12 - a, block);
@@ -657,9 +661,9 @@ void App::matlab_path_save() {
 // path (a toolbox's, a built-in): which -all of each .m's name.
 void App::matlab_shadows() {
     const std::string root = build_root();
-    if (root.empty() || is_remote(root)) return notify("No project folder here to look in", 1);
+    if (root.empty()) return notify("No project folder here to look in", 1);
     notify("Asking MATLAB which of the project's functions shadow others\xE2\x80\xA6");
-    matlab_question("shadows", {root}, [this](const std::string& json, const std::string& why) {
+    matlab_question("shadows", {matlab_there(root)}, [this](const std::string& json, const std::string& why) {
         if (!why.empty()) return notify("Shadowing: " + why, 1);
         json::Doc doc;
         if (!doc.parse(json)) return;
@@ -684,7 +688,7 @@ void App::matlab_shadows() {
         MatlabUi& u = matlab_ui();
         Doc* there = u.shadow_doc ? find_doc(u.shadow_doc) : nullptr;
         const std::string name = "Shadowing (" + std::to_string(n) + ")";
-        auto enter = [this](const std::string& file) { open_path(file.c_str()); };
+        auto enter = [this](const std::string& file) { open_path(matlab_here(file).c_str()); };
         if (there && there->table) return void(table_open_source(name, std::move(make), std::move(enter), there->id));
         table_open_source(name, std::move(make), std::move(enter));
         u.shadow_doc = pane_->doc->id;
@@ -813,7 +817,7 @@ void App::matlab_export_figure() {
         find_choose(kFindInput, std::string("Export as ") + p.fmt, (root.empty() ? default_workdir() : root) + "/" + base + "." + p.fmt, [this, name, p](const std::string& to) {
             const std::string file = trimmed_line(to);
             if (file.empty()) return;
-            matlab_question("export", {name, file, p.fmt, std::to_string(p.w), std::to_string(p.h), std::to_string(p.dpi)}, [this, file](const std::string&, const std::string& why) {
+            matlab_question("export", {name, matlab_there(file), p.fmt, std::to_string(p.w), std::to_string(p.h), std::to_string(p.dpi)}, [this, file](const std::string&, const std::string& why) {
                 if (!why.empty()) return notify("Not exported: " + why, 1);
                 notify("Exported " + file);
             });
@@ -828,9 +832,11 @@ void App::matlab_export_figure() {
 // folder's html/ (publish's own place); a PDF opened.
 void App::matlab_publish(const std::string& format) {
     const Doc& d = *pane_->doc;
-    if (d.ed.path.empty() || !d.ed.path.ends_with(".m") || is_remote(d.ed.path)) return notify("Publish: a MATLAB script (.m) here, saved", 1);
+    if (d.ed.path.empty() || !d.ed.path.ends_with(".m")) return notify("Publish: a MATLAB script (.m) here, saved", 1);
     if (d.ed.modified()) return notify("Save the script first: MATLAB publishes the file", 1);
-    const std::string file = full_path(d.ed.path), out = parent_of(file) + "/html";
+    if (std::string host, there; split_remote(d.ed.path, &host, &there) && !split_remote(build_root(), &host, &there))
+        return notify("Publish: the script is on another machine, and blit's MATLAB runs on this one (open its project there)", 1);
+    const std::string file = matlab_there(full_path(d.ed.path)), out = parent_of(file) + "/html";
     notify("MATLAB publishes " + file.substr(file.rfind('/') + 1) + " as " + (format == "pdf" ? "PDF" : "HTML") + "\xE2\x80\xA6");
     matlab_question("publish", {file, format, out}, [this, format](const std::string& json, const std::string& why) {
         if (!why.empty()) return notify("Not published: " + why, 1);
@@ -838,7 +844,7 @@ void App::matlab_publish(const std::string& format) {
         if (!doc.parse(json)) return;
         const std::string path(doc.root()["path"].str());
         notify("Published: " + path);
-        if (format == "pdf") open_path(path.c_str());  // (blit's own view of it; the HTML's for a browser, said where)
+        if (format == "pdf") open_path(matlab_here(path).c_str());  // (blit's own view of it; the HTML's for a browser, said where)
     });
 }
 

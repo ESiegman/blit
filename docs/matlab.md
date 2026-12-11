@@ -44,6 +44,18 @@ of their own again. It goes a minute after the last MATLAB file is closed
 and the folder is no MATLAB project, and when blit quits.
 `blit.opt.matlab.session = false` keeps none.
 
+**On another machine.** With the project folder on another machine (over
+SSH), the MATLAB kept running for blit's own features (the command window,
+a script's %% sections, the workspace, the path, shadowing, Publish,
+stopping on errors) is that machine's: blit looks for it there as it does
+here (its login shell's `PATH`, else the newest in `/usr/local/MATLAB`,
+`/opt/MATLAB` and `~/MATLAB`; the release pinned, if one is), and starts
+it through blit's agent there, as a notebook's kernel is, in a session
+folder in blit's cache there. Its figures are copied to the Plots tab here
+as they are drawn (their pan and zoom, which MATLAB draws again, only for
+this machine's MATLAB); Ctrl+C interrupts it there. Runs of `matlab -batch`
+there have a MATLAB of their own.
+
 **Which MATLAB.** blit finds the MATLABs installed: the `PATH`'s, and
 each release under `/Applications` and `~/Applications` (on a Mac),
 `/usr/local/MATLAB`, `/opt/MATLAB`, `~/MATLAB` and `~/.local/MATLAB`, the
