@@ -39,6 +39,8 @@
 
 namespace blit {
 
+std::string command_former_names(std::string_view title);  // (appcommands.cpp)
+
 namespace {
 
 constexpr u32 kMaxRows = 14;  // results shown at once
@@ -1789,6 +1791,7 @@ void App::Find::load_commands(App& a) {
         };
         for (const auto& [title, also] : kAlso)
             if (it.title == title) words += also;
+        words += command_former_names(it.title);
         for (char& ch : words)
             if (ch == '+') ch = ' ';
         // (One that turns something on or off says which it is now, before its keys.)

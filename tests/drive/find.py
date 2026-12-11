@@ -309,7 +309,7 @@ def test_search_everywhere(t):
     # finds them: findwait.)
     t.init(INIT + "blit.opt.editor.modal = false\n")
     t.check("Cmd+K with nothing typed: the files open and opened lately", run(t, "key:cmd+K;finddump"), "everywhere [] 1 : Open: >README.md")
-    t.check("a file by its name", run(t, "key:cmd+K;text:help;findwait;frame;finddump"), "everywhere [help] 1 : Files: >src/helper.hpp")
+    t.check("a file by its name", run(t, "key:cmd+K;text:help;findwait;frame;finddump"), "everywhere [help] 2 : Files: >src/helper.hpp Commands: Open the manual")  # (and the manual, by its other words)
     t.check(
         "each kind under its heading",
         run(t, "key:cmd+K;text:wid;findwait;frame;finddump"),

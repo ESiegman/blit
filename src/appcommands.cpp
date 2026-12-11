@@ -316,6 +316,15 @@ constexpr NeedOf kNeeds[] = {
 
 }  // namespace
 
+// The names a command had (kRenamed), after a space each: the command
+// search finds it by them too ("toggle soft wrap").
+std::string command_former_names(std::string_view title) {
+    std::string out;
+    for (const auto& [was, now] : kRenamed)
+        if (now == title) out += " " + std::string(was);
+    return out;
+}
+
 // A chord in words, as the docs (docs/commands.md) write them: "Cmd+Shift+P", "Ctrl+`".
 std::string App::chord_text(SDL_Keycode key, SDL_Keymod mod) {
     const bool mac = kPrimaryMod == SDL_KMOD_GUI;
