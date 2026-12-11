@@ -34,6 +34,7 @@
 #include "remote.hpp"
 #include "textbox.hpp"
 #include "uipaint.hpp"
+#include "wake.hpp"
 #include "utf8.hpp"
 
 namespace blit {
@@ -601,11 +602,11 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
                     notify_act(language_name(u.lang, cfg_.grammars) + " shows no colours: its grammar is not installed (blit builds it with the C compiler, cc)", 0,
                                "Install colours", [this, lang = u.lang] {
                                    const std::vector<GrammarSource> list = grammar_list(cfg_.grammars);
-                                   const GrammarSource* g = find_grammar(list, grammar_parser(list, lang));
-                                   if (!g || g->repo.empty()) return notify("No grammar is known for " + language_name(lang, cfg_.grammars), 1);
+                                   const GrammarSource* src = find_grammar(list, grammar_parser(list, lang));
+                                   if (!src || src->repo.empty()) return notify("No grammar is known for " + language_name(lang, cfg_.grammars), 1);
                                    grammars_.set_notify([] { post_wake(Wake::kGrammar); });
                                    grammars_.forgive();
-                                   grammars_.request(list, g->name);
+                                   grammars_.request(list, src->name);
                                    notify("Installing the " + language_name(lang, cfg_.grammars) + " grammar\xE2\x80\xA6");
                                });
                 }

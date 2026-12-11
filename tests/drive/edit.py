@@ -226,6 +226,7 @@ def test_spelling(t):
     # spellings, colour or initialise), of Markdown's text (not its code);
     # Option+Enter on one, its suggestions. Where there is no English
     # checker, skipped.
+    t.grammar("c", "markdown")
     setup(t)
     t.write("sp.c", '// This functon adds the numbrs, see http://example.com/teh_page\n// malloc the testbench colour, initialise its behaviour\nint totl_count = 0;  // HTTP and getValue are fine\nconst char* s = "a mispelled string";\n')
     t.write("sp.md", "# Notes\n\nSome recieved text with `codde` in it.\n")

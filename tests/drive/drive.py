@@ -25,6 +25,44 @@ import time
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # tests/
 SLOW_STEP = 30  # (seconds: a step that took longer is named)
+# A build that checks itself as it runs (the nightly's AddressSanitizer
+# build says so: BLIT_SANITIZED) is several times slower: the limits the
+# suites set on how long something may take are that many times longer
+# (and blit's own timed checks, within: and nbspent:, the same: appbench.cpp).
+SANITIZED = bool(os.environ.get("BLIT_SANITIZED"))
+SLOWDOWN = 5 if SANITIZED else 1
+
+
+def sanitizer_report(pid):
+    """What a sanitizer wrote of the blit with this pid, where its reports go
+    to files (ASAN_OPTIONS and UBSAN_OPTIONS' log_path, as the nightly sets
+    them): the first lines, to say why it ended."""
+    out = []
+    for var in ("ASAN_OPTIONS", "UBSAN_OPTIONS", "TSAN_OPTIONS"):
+        for opt in os.environ.get(var, "").split(":"):
+            if opt.startswith("log_path="):
+                for f in glob.glob(opt[len("log_path="):] + "*.%d" % pid):
+                    try:
+                        with open(f, errors="replace") as h:
+                            out += h.read().splitlines()[:40]
+                    except OSError:
+                        pass
+    return out
+
+
+_GRAMMARS = None
+
+
+def installed_grammars(binary):
+    """The grammars `blit --grammars` says are installed (or carried), once."""
+    global _GRAMMARS
+    if _GRAMMARS is None:
+        try:
+            out = subprocess.run([binary, "--grammars"], capture_output=True, text=True, timeout=60).stdout
+        except (OSError, subprocess.SubprocessError):
+            out = ""
+        _GRAMMARS = {l.split()[0] for l in out.splitlines() if l.startswith("  ") and len(l.split()) > 1 and l.split()[1] == "installed"}
+    return _GRAMMARS
 
 
 
@@ -59,7 +97,7 @@ class Blit:
 
     def __init__(self, test, binary, args, env, cwd, size, timeout):
         self.test = test
-        self.timeout = timeout
+        self.timeout = timeout * SLOWDOWN
         self.transcript = []  # (what was sent, what came back), in order
         cmd = [binary, "--offscreen", size, "--drive"] + list(args)
         self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env, cwd=cwd, text=True, bufsize=1)
@@ -73,7 +111,8 @@ class Blit:
         line = self.proc.stdout.readline()
         if not line:
             code = self.proc.poll()
-            raise Failed("blit ended (exit %s)" % code)
+            report = sanitizer_report(self.proc.pid)
+            raise Failed("blit ended (exit %s)" % code + "".join("\n      " + l for l in report))
         return _plain_signs(json.loads(line))
 
     def _send(self, obj):
@@ -157,6 +196,8 @@ class Test:
         self.blits = []
         self.mac = sys.platform == "darwin"
         self.machine = "this Mac" if self.mac else "this machine"
+        self.sanitized = SANITIZED  # (a sanitizer's build: drive.py's SANITIZED)
+        self.slowdown = SLOWDOWN  # (how many times longer a limit on time is)
         self.write("init.lua", "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\n")
         self.env = dict(os.environ)
         self.env.update(
@@ -167,6 +208,7 @@ class Test:
                 "BLIT_SYSTEM_INIT": "",  # (no system-wide init.lua: not /etc/xdg/blit's, if this machine has one)
                 "BLIT_STATE_DIR": self.path("state"),  # (what blit keeps for a project: src/fsio.cpp's project_state, state())
                 "BLIT_PRJXRAY_URL": "file://" + self.path("prjxray"),  # (never GitHub's: tests/drive/hdl.py writes one there)
+                "BLIT_DEVDOCS_URL": "file://" + self.path("devdocs"),  # (never devdocs.io: a command the tests run (keys' every_command) fetches nothing)
                 "BLIT_APPEARANCE": "dark",
                 "BLIT_REDUCE_MOTION": "0",  # (the desktop not asking for less motion, whatever this machine's accessibility settings say: a Mac's CI runner asks)
                 "BLIT_CELL": "16x31",
@@ -241,6 +283,11 @@ class Test:
         if self.printing:
             print("%s\n    %s" % (what, got))
             return
+        # (The status bar's "(no colours)" is this machine's: whether a
+        # grammar is installed. A check that is not about it reads it as if
+        # it were, so that it checks what it is for without the grammars.)
+        if got != want and isinstance(want, str) and isinstance(got, str) and "(no colours)" not in want:
+            got = got.replace(" (no colours)", "")
         if got != want:
             self.failures.append((what, want, got))
 
@@ -252,6 +299,15 @@ class Test:
 
     def skip(self, why):
         raise Skip(why)
+
+    def grammar(self, *names):
+        """Skipped unless these languages' grammars are installed (`blit
+        --install-grammar all`, which fetches them from GitHub): what shows
+        a syntax tree (colours, brackets, folds, breadcrumbs, a diff by
+        syntax) needs them, and without them that is not what is tested."""
+        missing = [n for n in names if n not in installed_grammars(self.binary)]
+        if missing:
+            raise Skip("no %s grammar (blit --install-grammar %s)" % (" or ".join(missing), ",".join(missing)))
 
     def tool(self, *names):
         """The first of these programs on the PATH, else the test is skipped."""

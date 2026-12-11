@@ -44,6 +44,23 @@ namespace blit {
 
 namespace {
 float script_mouse_x = 0, script_mouse_y = 0;  // (where the scripted mouse last was)
+
+// How many times longer the scripts' timed checks (within:, nbspent:) may
+// take: 1, but 5 in a build that checks itself as it runs (a sanitizer's,
+// several times slower: BLIT_SANITIZE, BLIT_TSAN) or when BLIT_SANITIZED
+// says it is one (the nightly's), so that a check of speed there checks
+// that it ends, not how fast. What is printed is the same either way.
+u64 drive_slowdown() {
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
+    return 5;
+#else
+    static const u64 k = [] {
+        const char* v = std::getenv("BLIT_SANITIZED");
+        return v && *v ? 5 : 1;
+    }();
+    return k;
+#endif
+}
 }  // namespace
 
 namespace {
@@ -1396,7 +1413,7 @@ void App::run_script(const char* script) {
             clock_ns = now;
         } else if (verb == "within") {  // (the time the main thread took, since clock: what waits for the network does not count against it)
             const u64 ms = (now_ns() - clock_ns) / 1'000'000, most = static_cast<u64>(std::atoll(arg.c_str()));
-            if (ms <= most) std::fprintf(stderr, "within %llu ms\n", static_cast<unsigned long long>(most));
+            if (ms <= most * drive_slowdown()) std::fprintf(stderr, "within %llu ms\n", static_cast<unsigned long long>(most));
             else std::fprintf(stderr, "took %llu ms (over %llu)\n", static_cast<unsigned long long>(ms), static_cast<unsigned long long>(most));
         } else if (verb == "alive") {
             std::fprintf(stderr, "%s\n", running_ ? "running" : "quitting");
@@ -1755,7 +1772,7 @@ void App::run_script(const char* script) {
             if (!(arg == "ended" ? nb_kernel_end_wait() : nb_kernel_wait(arg == "started"))) std::fprintf(stderr, "nbwait: timed out\n");
         } else if (verb == "nbspent") {  // nbspent:MS, whether the main thread took in what kernels said (since clock) within that many ms
             const u64 ms = nb_spent_ns_ / 1'000'000, most = static_cast<u64>(std::atoll(arg.c_str()));
-            if (ms <= most) std::fprintf(stderr, "kernels taken in within %llu ms\n", static_cast<unsigned long long>(most));
+            if (ms <= most * drive_slowdown()) std::fprintf(stderr, "kernels taken in within %llu ms\n", static_cast<unsigned long long>(most));
             else std::fprintf(stderr, "kernels taken in in %llu ms (over %llu)\n", static_cast<unsigned long long>(ms), static_cast<unsigned long long>(most));
         } else if (verb == "nbkernel") {  // the kernel of the notebook in front: ipython or python, its pid, running or idle, how many cells wait
             std::fprintf(stderr, "%s\n", nb_kernel_dump().c_str());
