@@ -31,6 +31,8 @@ option(BLIT_OPTIMIZE_DEBUG "Compile a Debug build with Release's optimization, f
 option(BLIT_SANITIZE "Compile a Debug build with AddressSanitizer, UndefinedBehaviorSanitizer and libstdc++'s checks, for the tests" OFF)
 option(BLIT_TSAN "Compile a Debug build with ThreadSanitizer, for the tests (not with BLIT_SANITIZE)" OFF)
 option(BLIT_COVERAGE "Compile a Debug build that counts the lines it runs (gcov), for a coverage report" OFF)
+option(BLIT_PCH "Precompile src/app.hpp for the editor's App files (a faster full build)" OFF)
+option(BLIT_WERROR "Make the compiler's warnings errors in blit's own sources (CI)" OFF)
 
 # Tests and benchmarks are development tools, and only a Debug build has
 # them: the test program, the benchmark tools, and the editor's own benchmark
@@ -51,6 +53,11 @@ endif()
 # (GCC's flags are for the C++: the Metal side is Objective-C, built by
 # Apple's compiler, below.)
 add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:-Wall;-Wextra;-Wshadow;-fno-exceptions;-fno-rtti>")
+# (CI's builds fail on a warning in blit's own code, -DBLIT_WERROR=ON:
+# third_party's libraries are compiled with -w, so never fail for theirs.)
+if(BLIT_WERROR)
+  add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:-Werror>")
+endif()
 # A Debug build warns of more that is likely a mistake: an else-if whose
 # condition is one already tested, an if (or a ?:) whose two branches are
 # the same, && and || that cannot be what was meant, a format that is not
@@ -385,6 +392,11 @@ if(NOT WIN32)
   target_link_libraries(blit_core PUBLIC ZLIB::ZLIB)
   add_dependencies(blit_core blit-agent)
   set_property(SOURCE src/remote.cpp APPEND PROPERTY COMPILE_DEFINITIONS BLIT_AGENT_HERE="${CMAKE_BINARY_DIR}/blit-agent")
+  if(BLIT_DEV AND NOT APPLE)
+    # (The tests' builds use the Linux agent built here, from these sources,
+    # rather than the one kept in src/agent/bin: src/remote.cpp.)
+    set_property(SOURCE src/remote.cpp APPEND PROPERTY COMPILE_DEFINITIONS BLIT_AGENT_PREFER_HERE=1)
+  endif()
   set_source_files_properties(src/remote.cpp PROPERTIES OBJECT_DEPENDS
     "${CMAKE_BINARY_DIR}/blit-agent;${CMAKE_SOURCE_DIR}/src/agent/bin/blit-agent-linux-x86_64;${CMAKE_SOURCE_DIR}/src/agent/bin/blit-agent-linux-aarch64;${CMAKE_SOURCE_DIR}/src/agent/bin/blit-agent-linux-armv7;${CMAKE_SOURCE_DIR}/src/agent/bin/blit-agent-linux-riscv64")
   # The allocation sampler a profile of allocations puts into the program
@@ -1045,4 +1057,31 @@ if(BLIT_DEV)
     target_link_libraries(blit_null PRIVATE SDL3::SDL3)
     blit_static_runtime(blit_null)
   endif()
+endif()
+
+# src/app.hpp, which about 185 of the editor's files include (each App
+# feature's), parsed once rather than in each (-DBLIT_PCH=ON): its own
+# files, app*.cpp and main.cpp, get it precompiled; the others, which do not
+# all include it, compile as before. With ccache, set
+# CCACHE_SLOPPINESS=pch_defines,time_macros so that it caches them.
+if(BLIT_PCH)
+  get_target_property(blit_sources blit SOURCES)
+  foreach(f ${blit_sources})
+    get_filename_component(n ${f} NAME)
+    if(NOT n MATCHES "^(app[a-z0-9_]*|main)\\.cpp$")
+      set_source_files_properties(${f} TARGET_DIRECTORY blit PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+    endif()
+  endforeach()
+  target_precompile_headers(blit PRIVATE src/app.hpp)
+endif()
+
+# Every program a test that is not driven runs (ctest -LE drive: the unit
+# tests and blit_fuzz, with the fake servers they start), built by
+# `cmake --build BUILD --target blit_unit_tests` without the editor (the
+# nightly's ThreadSanitizer job).
+if(BLIT_DEV)
+  get_property(blit_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+  list(FILTER blit_targets INCLUDE REGEX "^blit_(.*_test|fuzz|fake.*|exr_fixture)$")
+  add_custom_target(blit_unit_tests)
+  add_dependencies(blit_unit_tests ${blit_targets})
 endif()
