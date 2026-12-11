@@ -255,6 +255,9 @@ struct Config {
     // underlined until the machine's echo says it; "auto" once an echo has
     // taken 30 ms or more, "on", "off". Never for a full-screen program.
     std::string term_predict = "auto";
+    // What a terminal's program may do to the clipboard (OSC 52, as tmux
+    // and Vim over ssh set it): "allow" (and say so), "ask" first, "off".
+    std::string term_osc52 = "allow";
     bool term_paste_confirm = true;  // a paste of several lines into a shell that has not asked for bracketed paste is asked about first
     // What a new terminal's shell is given besides the login shell's own: the
     // project's environment (.blit/env, direnv, mise), the CMake preset's,

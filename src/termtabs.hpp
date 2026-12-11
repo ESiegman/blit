@@ -66,6 +66,10 @@ public:
         // The system's clipboard: false where there is none (a scripted run
         // has its own, here).
         virtual bool clipboard_set(const std::string& text) = 0;
+        // Text a terminal's program sent for the clipboard (OSC 52): put
+        // there, asked about, or not, as terminal.osc52 says; false where
+        // there is no system clipboard (a scripted run's own, then).
+        virtual bool clipboard_from_program(const std::string& text) { return clipboard_set(text); }
         virtual bool clipboard_get(std::string* text) = 0;
         // A search's matches lit in tab `doc` (0: none), and those in its
         // view's rows (first: the line at its top, counted as the search does).

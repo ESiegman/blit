@@ -1279,7 +1279,7 @@ TermTabs::News TermTabs::sync(TermView& v) {
             n.clipboard = v.term.take_clipboard(&clip);
             notes = v.term.take_notes();
         }
-        if (n.clipboard && !host_.clipboard_set(clip)) clip_ = std::move(clip);
+        if (n.clipboard && !host_.clipboard_from_program(clip)) clip_ = std::move(clip);
         for (TermNote& t : notes) n.notes.emplace_back(std::move(t.title), std::move(t.body));
     }
     if (v.printed_news.exchange(false)) {
