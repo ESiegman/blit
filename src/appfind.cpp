@@ -2114,7 +2114,7 @@ void App::find_term_lit(u64 doc, u64 top, u32 rows, u32 cols, bool alt, std::vec
         u32 col = 0;
         for (u64 i = from; i < at && i < text.size();) {
             const Decoded c = decode_utf8(reinterpret_cast<const u8*>(text.data()) + i, text.size() - i);
-            col += term_width(c.cp) == 2 ? 2 : 1;
+            col += static_cast<u32>(term_width(c.cp));  // (a mark is in the cell of the character before it)
             i += std::max<u32>(c.len, 1);
         }
         return col;

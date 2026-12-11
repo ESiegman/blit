@@ -203,9 +203,10 @@ struct TermView {
             const Guess& g = guesses.front();
             if (g.row >= term.rows() || g.col >= term.cols()) return guess_stop(true);
             const u32 r = term.cursor_row();
-            const bool passed = r > g.row || (r == g.row && (term.cursor_col() > g.col || (term.cursor_col() == g.col && term.at(g.row, g.col).cp == g.cp && g.col + 1 == term.cols())));
+            const u32 there = term.at(g.row, g.col).cp & kTermCpMask;
+            const bool passed = r > g.row || (r == g.row && (term.cursor_col() > g.col || (term.cursor_col() == g.col && there == g.cp && g.col + 1 == term.cols())));
             if (!passed) return;
-            if (term.at(g.row, g.col).cp != g.cp) return guess_stop(true);
+            if (there != g.cp) return guess_stop(true);
             echo_ns = now - g.at;
             guesses.erase(guesses.begin());
             ++guess_gen;
@@ -291,6 +292,9 @@ struct TermView {
     bool ctrl_backslash = false;  // Ctrl+\ was typed: Ctrl+N next is copy mode, anything else sends it on
     // Typing broadcast to every terminal that has this on.
     bool broadcast = false;
+    // A program's text for the clipboard (OSC 52): said the first time; and
+    // allowed from now on (terminal.osc52 = "ask", answered so).
+    bool clip_said = false, clip_allowed = false;
     // The mouse, told to a program that asked for it: the button held (-1:
     // none), the cell it was last told of, and the wheel's part notches.
     int mouse_button = -1;
@@ -389,8 +393,11 @@ struct TermView {
         in = p.in;
         say("\x1b[K");
         {
-            std::lock_guard lock(mu);  // (the size may have changed while connecting)
-            if (term.rows() != h || term.cols() != w) conn->resize(proc.id, term.rows(), term.cols());
+            // The size again, in pixels too (kitten's icat, timg and yazi
+            // ask; kSpawnPty carries none), and as it is now: it may have
+            // changed while connecting.
+            std::lock_guard lock(mu);
+            conn->resize(proc.id, term.rows(), term.cols(), term.cols() * term.cell_w(), term.rows() * term.cell_h());
         }
         return true;
     }
@@ -1279,7 +1286,19 @@ TermTabs::News TermTabs::sync(TermView& v) {
             n.clipboard = v.term.take_clipboard(&clip);
             notes = v.term.take_notes();
         }
-        if (n.clipboard && !host_.clipboard_set(clip)) clip_ = std::move(clip);
+        if (n.clipboard) {
+            // (terminal.osc52: off, nothing; "ask", the person asked first;
+            // else set, and said the first time in each terminal: any program
+            // it runs, one on another machine too, can set it unseen.)
+            const int how = v.clip_allowed ? 2 : host_.osc52();
+            if (how != 2) {
+                n.clipboard = false;
+                if (how == 1) n.clipboard_asked = std::move(clip);
+            } else {
+                if (!std::exchange(v.clip_said, true)) n.clipboard_said = std::max<u64>(clip.size(), 1);
+                if (!host_.clipboard_set(clip)) clip_ = std::move(clip);
+            }
+        }
         for (TermNote& t : notes) n.notes.emplace_back(std::move(t.title), std::move(t.body));
     }
     if (v.printed_news.exchange(false)) {
@@ -1452,8 +1471,8 @@ void TermTabs::flush_python(TermView& v) {
     }
     const bool late = now_ns() - v.started_ns > 5'000'000'000ull;  // (a Python that never asks for pastes: line by line)
     if (!bracketed && !late) return;
-    std::string code;
-    code.swap(v.waiting);
+    std::string code = Term::paste_safe(v.waiting);  // (as a paste is: nothing in it ends the paste early)
+    v.waiting.clear();
     std::string out;
     bool indented = false;  // (the last line in a block: a blank line ends it)
     size_t at = 0;
@@ -1621,7 +1640,7 @@ struct ViRows {
         if (p.c >= vi_len(t, p.i)) return 0;
         u32 at = p.c;
         if ((c[at].attr & TermCell::kWideTail) && at > 0) --at;
-        return vi_class(c[at].cp);
+        return vi_class(c[at].cp & kTermCpMask);
     }
     bool tail(ViPos p) const {
         u32 n = 0;
@@ -1659,7 +1678,8 @@ std::string vi_row_text(const Term& t, u64 i, std::vector<u32>* col_of) {
     const TermCell* c = vi_cells(t, i, &n);
     for (u32 k = 0; k < n; ++k) {
         if (c[k].attr & TermCell::kWideTail) continue;
-        append_utf8(&s, (c[k].attr & TermCell::kHidden) || c[k].cp < 0x20 ? ' ' : c[k].cp);
+        if ((c[k].attr & TermCell::kHidden) || (c[k].cp & kTermCpMask) < 0x20) s += ' ';
+        else term_append_utf8(&s, c[k].cp);  // (with its marks)
         col_of->resize(s.size(), k);
     }
     return s;
@@ -1989,7 +2009,7 @@ void TermTabs::vi_text(TermView& v, const char* text) {
                     u32 nn = 0;
                     const TermCell* c = vi_cells(t, p.i, &nn);
                     p.c = 0;
-                    while (p.c < vi_len(t, p.i) && vi_class(c[p.c].cp) == 0) ++p.c;
+                    while (p.c < vi_len(t, p.i) && vi_class(c[p.c].cp & kTermCpMask) == 0) ++p.c;
                     put(p);
                     break;
                 }
@@ -2320,9 +2340,42 @@ void TermTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
                     }
                     u32 style = (tc.attr & TermCell::kBold ? Font::kBold : 0) | (tc.attr & TermCell::kItalic ? Font::kItalic : 0) |
                                 (tc.attr & TermCell::kUnderline ? Font::kUnderline : 0) | (tc.attr & TermCell::kStrike ? Font::kStrike : 0);
-                    const u32 cp = (tc.attr & TermCell::kHidden) || tc.cp < 0x20 ? ' ' : tc.cp;
+                    const u32 cp = (tc.attr & TermCell::kHidden) || (tc.cp & kTermCpMask) < 0x20 ? ' ' : tc.cp & kTermCpMask;
                     u32 g = font.glyph(cp, style && font.ensure_style(style) ? style : 0);
-                    const u32 slot = g & (Font::kWide - 1);
+                    u32 slot = g & (Font::kWide - 1);
+                    u32 slot2 = slot + 1;  // (a wide one's right half)
+                    if ((tc.cp >> kTermClusterShift) && cp != ' ') {
+                        // A cluster: an emoji sequence (a skin tone, VS16) as the
+                        // colour font's one picture of it, where it has one;
+                        // else each mark drawn over the character, as the
+                        // editor draws them (textbox.hpp).
+                        const std::u32string all = term_cluster(tc.cp);
+                        const bool wide = (g & Font::kWide) || (tc.attr & TermCell::kWide);
+                        u32 whole = 0;
+                        if (wide && all.size() <= 12) {
+                            u32 seq[12];
+                            for (size_t k = 0; k < all.size(); ++k) seq[k] = static_cast<u32>(all[k]);
+                            whole = font.sequence_glyph(seq, all.size());
+                        }
+                        if (whole) {
+                            slot = whole, slot2 = whole + 1;
+                            g |= Font::kWide;
+                        } else {
+                            u32 right = (g & Font::kWide) ? slot + 1 : font.glyph(' ') & (Font::kWide - 1);
+                            for (size_t k = 1; k < all.size(); ++k) {
+                                const u32 m = static_cast<u32>(all[k]);
+                                if (m == 0x200D || m - 0xFE00 < 16 || m - 0x1F3FB < 5 || m == 0x200B || m == 0x200C) continue;  // (joiners, selectors, skin tones: nothing drawn)
+                                if (!wide) {
+                                    slot = font.mark(slot, m) & (Font::kWide - 1);
+                                } else {
+                                    slot = font.mark(slot, m, 1) & (Font::kWide - 1);
+                                    right = font.mark(right, m, 2) & (Font::kWide - 1);
+                                }
+                            }
+                            slot2 = right;
+                            if (wide) g |= Font::kWide;
+                        }
+                    }
                     u32 cell = slot | pal.ink(fg) << kCellInkShift;
                     if (const u32 tone = pal.back(bg, bg0)) cell |= kCellSelected | tone << kCellDecoShift;
                     // Selected: its own tone.
@@ -2335,7 +2388,7 @@ void TermTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
                     if (in_selection(c)) cell = (cell & ~(kCellDecoMask)) | kCellSelected | kSelectionTone << kCellDecoShift;
                     out[c] = cell;
                     if ((g & Font::kWide) || (tc.attr & TermCell::kWide)) {
-                        if (c + 1 < cols) out[c + 1] = (cell & ~0xFFFFu) | ((g & Font::kWide) ? slot + 1 : font.glyph(' ') & (Font::kWide - 1));
+                        if (c + 1 < cols) out[c + 1] = (cell & ~0xFFFFu) | ((g & Font::kWide) ? slot2 : font.glyph(' ') & (Font::kWide - 1));
                     }
                 }
                 // The rest of a line from the history that is shorter than the view.
@@ -2452,7 +2505,10 @@ void TermTabs::paste(TermView& v) {
     paste_text(v, text);
 }
 
-void TermTabs::paste_text(TermView& v, const std::string& text, bool run) {
+void TermTabs::paste_text(TermView& v, const std::string& given, bool run) {
+    // (No escape or control characters: a clipboard holding ESC [ 2 0 1 ~
+    // would end a bracketed paste and run what follows it as typed.)
+    const std::string text = Term::paste_safe(given);
     if (text.empty() && !run) return;
     vi_leave(v);
     std::string out;
@@ -2476,6 +2532,12 @@ void TermTabs::paste_text(TermView& v, const std::string& text, bool run) {
     v.scroll = 0;
     v.selected = false;
     type(v, out);
+}
+
+void TermTabs::clipboard_allow(TermView& v, const std::string& text, bool always) {
+    v.clip_allowed |= always;
+    v.clip_said = true;
+    if (!host_.clipboard_set(text)) clip_ = text;
 }
 
 void TermTabs::type(TermView& v, std::string_view bytes) {
@@ -2817,7 +2879,7 @@ void TermTabs::mouse_down(TermView& v, const SDL_MouseButtonEvent& b, int px, in
             if (b.clicks >= 3) {
                 v.sel_col0 = 0, v.sel_col1 = n;
             } else {
-                auto word = [&](u32 c) { const u32 cp = cells[c].cp; return cp > ' ' && !std::strchr("\"'`()[]{}<>,;|", static_cast<int>(cp < 0x80 ? cp : 'a')); };
+                auto word = [&](u32 c) { const u32 cp = cells[c].cp & kTermCpMask; return cp > ' ' && !std::strchr("\"'`()[]{}<>,;|", static_cast<int>(cp < 0x80 ? cp : 'a')); };
                 u32 a = std::min(col, n ? n - 1 : 0), e = a;
                 while (a > 0 && word(a - 1)) --a;
                 while (e < n && word(e)) ++e;
@@ -3275,7 +3337,8 @@ bool TermTabs::lines(TermView& v, TermLines* out) {
         size_t end = out->text.size();
         for (u32 c = 0; c < w; ++c) {
             if ((cells[c].attr & TermCell::kWideTail) || (c == w - 1 && (cells[c].attr & TermCell::kPad))) continue;
-            append_utf8(&out->text, (cells[c].attr & TermCell::kHidden) || cells[c].cp < 0x20 ? ' ' : cells[c].cp);
+            if ((cells[c].attr & TermCell::kHidden) || (cells[c].cp & kTermCpMask) < 0x20) out->text += ' ';
+            else term_append_utf8(&out->text, cells[c].cp);  // (with its marks)
             if (cells[c].cp != ' ') end = out->text.size();
         }
         if (!wrapped) out->text.resize(end);

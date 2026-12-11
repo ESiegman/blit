@@ -60,6 +60,9 @@ std::string container_program_word(std::string_view host);
 // the host ssh is given, and the port ("" for ssh's own), ssh -p's.
 void host_port(const std::string& written, std::string* host, std::string* port);
 
+// POSIX cksum's checksum of the bytes (what the bootstrap checks a copied agent against).
+u32 remote_cksum(std::string_view bytes);
+
 class Remote;
 // How long a worker thread waits for a machine's connection.
 inline constexpr int kRemoteWaitMs = 30'000;
@@ -167,8 +170,9 @@ public:
     // Every connection there is, for the status bar and the tests.
     static std::vector<std::shared_ptr<Remote>> all();
     static void reconnect(const std::string& host);  // one that failed, made again now (even one refused, or whose agent was stopped)
-    // One that went and is being made again by itself, tried now (the
-    // window has come to the front: the network may be back).
+    // One that went and is being made again by itself, tried now; one that
+    // is up, pinged at once and waited for less (the window has come to the
+    // front: the network may be back, or may have changed).
     static void nudge();
     // The hosts something is open on (a tab, the folder): a connection to
     // one is made again by itself when it goes, as one with programs kept
@@ -257,6 +261,16 @@ public:
     // (The text is moved into the request as it is: a big file is not copied again.)
     bool write(const std::string& path, std::string data, std::string* err, i64* modified_ns = nullptr);
     bool list(const std::string& path, std::vector<RemoteEntry>* out);
+    // What folders hold, with each entry's time and size (kSnapshot, agent
+    // 13: false from an older one): the folder, and with deep those under
+    // it (not .git, nor those named in skip), at most `most` entries in all.
+    struct Stamped {
+        std::string name;
+        bool dir = false;
+        i64 modified_ns = 0, size = 0;
+    };
+    bool snapshot(const std::string& path, bool deep, u32 most, const std::vector<std::string>& skip,
+                  std::vector<std::pair<std::string, std::vector<Stamped>>>* folders);
     bool make_dir(const std::string& path, bool parents, std::string* err);
     bool create(const std::string& path, std::string* err);
     bool rename(const std::string& from, const std::string& to, std::string* err);
@@ -287,8 +301,10 @@ public:
     bool query(const std::string& path, const std::string& sql, u64 most, std::string* answer);
     // The finder's work, done there: a folder's files, and text searched for in them.
     bool walk(const std::string& root, const FinderOptions& o, FileIndex* out, u32* walk_id);
+    // (stopped: asked as it waits, a search no longer wanted, which the agent
+    // is told to stop (kCancel, agent 13): false at once.)
     bool grep(u32 walk_id, const std::vector<u32>* only, const std::string& typed, u64 most_bytes, u32 most_lines, std::vector<FindHit>* hits,
-              std::vector<u32>* hit_files, bool* capped);
+              std::vector<u32>* hit_files, bool* capped, const std::function<bool()>& stopped = {});
 
     // A program, run in `cwd` there.
     // (rows and cols: on a pseudo-terminal of that size there; its output and

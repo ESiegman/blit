@@ -1187,6 +1187,9 @@ key, `"off"` never.
   bracketed (where each line would run as it comes) asks first, "Paste the
   N lines", "Paste them as one line" (the line breaks as spaces) or
   "Cancel". `terminal.paste_confirm = false` pastes them as they are.
+- What is pasted loses its escape and control characters (tabs and line
+  breaks stay). So text copied from a web page, or put on the clipboard by
+  a program, cannot end a bracketed paste early and run a command.
 - **Send the lines to the terminal** (`\tr`) sends the lines selected in
   the file (in Vim, Visual mode's), else the cursor's line (and the cursor
   to the next), to the terminal that had the keyboard last, and runs them;
@@ -1236,7 +1239,10 @@ is guessed.
   from here first and opened at the port here that reaches it.
 - A program can set the clipboard (OSC 52, as tmux, vim and ssh sessions
   do): what it sets is pasted next. It cannot read it, and what it sets is
-  at most 1 MB.
+  at most 1 MB. The first time a program in a terminal sets it, the
+  bottom line says so. `terminal.osc52 = "ask"` asks first each time
+  ("Allow", "Allow this terminal from now on", "Do not allow"), and
+  `"off"` never lets a program set it.
 - A program's notification (OSC 9, OSC 777 `notify`) is the system's while
   blit is behind another window, else said on the bottom line.
   `terminal.notify = false` keeps them all on the bottom line.

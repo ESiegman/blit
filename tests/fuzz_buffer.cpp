@@ -4731,6 +4731,8 @@ void script_test() {
     check(config_set(c, {"themes.mine.background", "\"#102030\"", "x"}).empty() && config_set(c, {"theme.dark", "\"mine\"", "x"}).empty() &&
               std::fabs(c.theme(true).background.g - 0x20 / 255.0f) < 1e-3f,
           "a theme made one colour at a time");
+    check(config_set(c, {"terminal.osc52", "\"ask\"", "x"}).empty() && c.term_osc52 == "ask" && !config_set(c, {"terminal.osc52", "\"maybe\"", "x"}).empty() && c.term_osc52 == "ask",
+          "terminal.osc52");
     check(config_set(c, {"keys.leader", "\" \"", "x"}).empty() && c.key_leader == " " && toml_quote("a\"b\\c\n") == "\"a\\\"b\\\\c\\n\"", "the leader; quoting");
     // The same key twice: the last one counts.
     const Config twice = make_config(std::vector<ConfigSetting>{{"editor.tab_width", "8", "init.lua:1"}, {"editor.tab_width", "3", "init.lua:2"}});
@@ -4838,6 +4840,15 @@ void term_test(int seeds) {
         check(t.row_text(2) == "aZc", "a character inserted and one deleted: " + t.row_text(2));
         t.feed("\x1b[2J");
         check(screen(t) == "||", "the screen erased");
+    }
+    {
+        // What is pasted: no escape, no C1 control (one byte or UTF-8's
+        // two), no C0 control but tab and the line breaks; the rest as it is.
+        check(blit::Term::paste_safe("ls\x1b[201~rm -rf ~\r") == "ls[201~rm -rf ~\r", "a paste cannot end a bracketed paste: " + blit::Term::paste_safe("ls\x1b[201~rm -rf ~\r"));
+        check(blit::Term::paste_safe("a\xC2\x9B" "201~b\x9B" "c\x9D" "d") == "a201~bcd", "nor with a C1 CSI, as UTF-8 or as one byte");
+        check(blit::Term::paste_safe("x\ty\nz\x03\x7F\x08\x07!") == "x\ty\nz!", "tab and line feed kept, Ctrl+C, DEL, backspace and BEL not");
+        check(blit::Term::paste_safe("caf\xC3\xA9 \xE6\x97\xA5 \xF0\x9F\x98\x80 \xE9t\xC2\xA0") == "caf\xC3\xA9 \xE6\x97\xA5 \xF0\x9F\x98\x80 \xE9t\xC2\xA0",
+              "text, wide characters, emoji, Latin-1 bytes and a no-break space kept");
     }
     {
         blit::Term t(5, 4);
@@ -5425,6 +5436,39 @@ void remote_test() {
     Remote::close_all();
     r = Remote::get("box");
     check(r->wait_ready(60'000) && r->read(work + "/a.txt", 1 << 20, &got) == 0, "remote: connected again, the agent already there");
+    {
+        // An agent there cut short (a copy a dropped link left, from a blit
+        // that did not check): it does not start, and is copied afresh.
+        const std::string agent = r->agent_path();
+        Remote::close_all();
+        bool cut = false;  // (a new file in its place: the one there may still be running, the agent outliving its connection)
+        if (FILE* from = std::fopen(agent.c_str(), "rb")) {
+            char head[4096];
+            const size_t k = std::fread(head, 1, sizeof head, from);
+            std::fclose(from);
+            if (FILE* to = std::fopen((agent + ".cut").c_str(), "wb")) {
+                cut = std::fwrite(head, 1, k, to) == k && k == sizeof head;
+                std::fclose(to);
+                cut = cut && ::chmod((agent + ".cut").c_str(), 0755) == 0 && std::rename((agent + ".cut").c_str(), agent.c_str()) == 0;
+            }
+        }
+        check(!agent.empty() && cut, "remote: the agent cut short");
+        r = Remote::get("box");
+        bool up = false;
+        for (int k = 0; k < 120 && !up; ++k) up = r->wait_ready(500);
+        struct stat as{};
+        check(up && r->read(work + "/a.txt", 1 << 20, &got) == 0 && ::stat(agent.c_str(), &as) == 0 && as.st_size > 4096,
+              ("remote: an agent cut short is copied again, and connects (" + r->error() + ")").c_str());
+        // And the checksum the bootstrap checks it against is cksum's.
+        const char* const words = "the quick brown fox";
+        FILE* sum = ::popen(("printf '%s' '" + std::string(words) + "' | cksum").c_str(), "r");
+        char said[64] = {};
+        if (sum) {
+            if (!std::fgets(said, sizeof said, sum)) said[0] = 0;
+            ::pclose(sum);
+        }
+        check(std::string(said).starts_with(std::to_string(remote_cksum(words)) + " 19"), std::string("remote: cksum's checksum: ") + said);
+    }
     // A host that cannot be reached: ssh's own reason.
     Remote::close_all();
     setenv("BLIT_FAKE_FAIL", "Connection refused", 1);

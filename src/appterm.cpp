@@ -63,6 +63,7 @@ struct App::Terms final : TermTabs::Host {
     }
     void broadcast(const TermView& from, std::string_view bytes) override { app.term_broadcast_to(from, bytes); }
     int predict() override { return app.cfg_.term_predict == "off" ? 0 : app.cfg_.term_predict == "on" ? 2 : 1; }
+    int osc52() override { return app.cfg_.term_osc52 == "off" ? 0 : app.cfg_.term_osc52 == "ask" ? 1 : 2; }
 };
 
 App::Terms& App::terms() {
@@ -324,6 +325,12 @@ void App::term_sync() {
                 if (!front_ && cfg_.term_notify && notify_missing().empty()) system_notify(head, body, d.id);  // (a click on it: this terminal)
                 else notify(body.empty() ? head : head + ": " + body);
             }
+            // A program's text for the clipboard (OSC 52): said the first
+            // time (any program can set it unseen), or asked about first.
+            if (n.clipboard_said)
+                notify("A program in " + d.title + " set the clipboard (" + std::to_string(n.clipboard_said) + (n.clipboard_said == 1 ? " byte" : " bytes") +
+                       "): terminal.osc52 = \"ask\" asks first, \"off\" never lets it");
+            if (n.clipboard_asked) term_clipboard_ask(d.id, std::move(*n.clipboard_asked));
             if (!n.printed.empty()) ports_printed(TermTabs::host(v), std::move(n.printed));  // (there: addresses its programs printed, offered)
             if (n.follow) {  // (a follow-file tab's: the problems in its lines under its name in the Problems tab; its end said, its tab kept)
                 if (n.found_new) build_crashes(d.id, d.title, std::move(n.found));
@@ -1204,6 +1211,24 @@ void App::term_paste_ask(u64 doc, const std::string& text) {
             t = std::move(one);
         }
         terms().tabs.paste_text(*d->term, t);
+        dirty_ = true;
+    });
+}
+
+// A program's text for the clipboard (OSC 52, terminal.osc52 = "ask"):
+// asked about first, its start shown.
+void App::term_clipboard_ask(u64 doc, std::string text) {
+    size_t cut = std::min<size_t>(text.size(), 40);
+    while (cut > 0 && cut < text.size() && (static_cast<unsigned char>(text[cut]) & 0xC0) == 0x80) --cut;  // (not part way into a character)
+    std::string start = text.substr(0, cut);
+    for (char& c : start)
+        if (static_cast<unsigned char>(c) < 0x20 || c == 0x7F) c = ' ';
+    const std::string said = "A program in the terminal wants to set the clipboard (" + std::to_string(text.size()) + (text.size() == 1 ? " byte: \"" : " bytes: \"") + start +
+                             (cut < text.size() ? "\xE2\x80\xA6\")" : "\")");
+    find_choose_item(said, {"Allow", "Allow this terminal from now on", "Do not allow"}, [this, doc, text = std::move(text)](int i) {
+        Doc* d = term_doc(doc);
+        if (!d || (i != 0 && i != 1)) return;
+        terms().tabs.clipboard_allow(*d->term, text, i == 1);
         dirty_ = true;
     });
 }
