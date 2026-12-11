@@ -5262,7 +5262,7 @@ void Debugger::debug_begin(const std::string& request, const std::string& args_i
                                    // (The probe could not reach the core: firmware that sleeps,
                                    // takes the debug pins or faults at once is reached under reset.)
                                    if (flash_connect_failed(said) || flash_connect_failed(r.message))
-                                       s_->error += ". \"Debug the board, connecting under reset\" holds the chip in reset while the probe connects";
+                                       s_->error += ". \"Debug the board, connecting under reset\" (\\dH) holds the chip in reset while the probe connects";
                                }
                                s_->end_soon = true;
                            } else if (s_->how == "attach") {

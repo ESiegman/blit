@@ -477,8 +477,8 @@ reach the chip, **Board actions…** has **Mass-erase a chip that will not
 connect** (below).
 
 Debugging such firmware needs the same. **Debug the board, connecting
-under reset** is F5 with the chip held in reset as the probe connects
-(and its flash, if F5 flashes it, so too): probe-rs's gdb server
+under reset** (`\dH`) is F5 with the chip held in reset as the probe
+connects (and its flash, if F5 flashes it, so too): probe-rs's gdb server
 `--connect-under-reset`, OpenOCD `reset_config srst_only srst_nogate
 connect_assert_srst`, pyOCD's gdb server `-O connect_mode=under-reset`.
 A board session that fails to attach because the probe could not reach
