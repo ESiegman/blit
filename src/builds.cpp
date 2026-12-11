@@ -852,8 +852,11 @@ void Builds::build_first(const std::string& what, std::function<void()> go, cons
         if (it == u.tasks.end()) return host_.notify("No task called " + c->before + " to build before " + what);
         t = &*it;
     } else {  // (the Build tab's Build, or make's make: not a Run, nor autotools' Configure)
+        // (Not one that is a simulation: an HDL folder's make that runs its
+        // testbench, whose traced run is no build of what Record or Debug
+        // runs, as the Tests tab leaves it out too: apptest.cpp.)
         for (const BuildTask& b : u.tasks)
-            if (!b.config && b.def && (b.name == "Build" || (b.system == "Make" && b.name == "make"))) {
+            if (!b.config && b.def && b.kind != "simulation" && (b.name == "Build" || (b.system == "Make" && b.name == "make"))) {
                 t = &b;
                 break;
             }
@@ -2441,6 +2444,8 @@ std::string Builds::build_label(int window_w) const {
 std::string Builds::build_activity(int window_w) const {
     const State& u = *s_;
     const State::Run* r = u.run_of(u.doc);
+    // (A build run first, for something that waits on it: said so, "make, then Record".)
+    if (u.running && u.first && !u.first->ended && u.doc == u.first->doc) return "\xE2\x96\xA0 " + fit_text(u.first->task, 24) + ", then " + u.first->what;
     if (u.running || !r || r->running) return build_label(window_w);
     // (The task that ran, not the one chosen now: a Test run is not "Build".)
     std::string label = "\xE2\x96\xB6 " + fit_text(r->name, 24);
