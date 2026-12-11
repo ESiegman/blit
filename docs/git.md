@@ -281,10 +281,10 @@ another branch brings its set back: its files open again, the one you
 were last in comes to the front at the place you left it, and the status
 bar says so ("On feature (from main): its working set back, 2 files").
 Go to file lists them under **This branch**. "Git: Go to a place in this
-branch's working set…" (`\gKg`) lists each place, "Git: Narrow the tree
-to this branch's working set (or not)" (`\gKn`) shows only those files
+branch's working set…" (`\bWg`) lists each place, "Git: Narrow the tree
+to this branch's working set (or not)" (`\bWn`) shows only those files
 and the folders that hold them, and "Git: Forget this branch's working
-set" (`\gKf`) starts it again. `blit.opt.git.working_set = false` keeps
+set" (`\bWf`) starts it again. `blit.opt.git.working_set = false` keeps
 none.
 
 **Pull requests** go through GitHub's own command, `gh`, signed in as it

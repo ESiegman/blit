@@ -201,6 +201,10 @@ std::vector<Leaf> leader_tree() {
     cmd("bw", "wrap on/off", "Toggle soft wrap");
     cmd("bo", "go back", "Go back");
     cmd("bi", "go forward", "Go forward");
+    group("bW", "branch's working set");
+    cmd("bWg", "go to a place\xE2\x80\xA6", "Git: Go to a place in this branch's working set\xE2\x80\xA6");
+    cmd("bWn", "narrow the tree", "Git: Narrow the tree to this branch's working set (or not)");
+    cmd("bWf", "forget", "Git: Forget this branch's working set");
 
     group("g", "git");
     cmd("gg", "status", "Show Git");
@@ -272,10 +276,6 @@ std::vector<Leaf> leader_tree() {
     cmd("gvr", "run\xE2\x80\xA6", "Git: Bisect: run a task or a command\xE2\x80\xA6");
     cmd("gve", "end", "Git: Bisect: end");
     cmd("gq", "compare by syntax\xE2\x80\xA6", "Git: Compare the file by its syntax with a commit\xE2\x80\xA6");
-    group("gK", "working set");
-    cmd("gKg", "go to a place\xE2\x80\xA6", "Git: Go to a place in this branch's working set\xE2\x80\xA6");
-    cmd("gKn", "narrow the tree", "Git: Narrow the tree to this branch's working set (or not)");
-    cmd("gKf", "forget", "Git: Forget this branch's working set");
     cmd("gGv", "review in call order\xE2\x80\xA6", "Git: Review the changes in call order\xE2\x80\xA6");
     cmd("gGV", "mark reviewed\xE2\x80\xA6", "Git: Mark a function of the review as reviewed (or not)\xE2\x80\xA6");
     cmd("gGi", "issues", "Git: Issues\xE2\x80\xA6");
@@ -530,7 +530,7 @@ std::vector<Leaf> leader_tree() {
     cmd("dD", "disassembly at\xE2\x80\xA6", "Show the disassembly at\xE2\x80\xA6");
     cmd("dK", "open a crash\xE2\x80\xA6", "Open a crash\xE2\x80\xA6");
     cmd("dI", "array as picture", "Show the array at the cursor as a picture");
-    cmd("dT", "value in its view", "Show the value at the cursor in its own view");
+    cmd("de", "value in its view", "Show the value at the cursor in its own view");
     cmd("dG", "value as a graph", "Show the value at the cursor as a graph of its links");
     cmd("dW", "what is it doing\xE2\x80\xA6", "Show what this process is doing\xE2\x80\xA6");
     cmd("dU", "each MPI rank", "Debug each MPI rank");
@@ -624,7 +624,6 @@ std::vector<Leaf> leader_tree() {
     cmd("hk", "fault report", "Show the fault report");
     cmd("hz", "sizes", "Show where the bytes are");
     cmd("hd", "stack depth", "Show the stack depth");
-    cmd("hh", "shared globals (irq, tasks)", "Show which interrupts and tasks share which globals");
     cmd("hU", "flash under reset", "Flash the board, connecting under reset");
     cmd("hj", "decode frames\xE2\x80\xA6", "Decode the port's frames\xE2\x80\xA6");
     cmd("hD", "frames table", "Show the port's frames");
@@ -639,10 +638,15 @@ std::vector<Leaf> leader_tree() {
     cmd("hI", "PIO state machines", "Show the PIO state machines");
     cmd("hn", "permissions", "Check the probe and serial port permissions");
     cmd("hG", "preview CubeMX generation", "Preview CubeMX's generation");
-    cmd("ho", "RTOS tasks", "Show the RTOS's tasks and queues");
+    group("ho", "rtos");
+    cmd("hoo", "tasks and queues", "Show the RTOS's tasks and queues");
+    cmd("hog", "shared globals (irq, tasks)", "Show which interrupts and tasks share which globals");
     cmd("hK", "Kconfig", "Configure the project (Kconfig)");
     cmd("hm", "CubeMX pins", "Show the CubeMX project's pins and clocks");
-    cmd("hP", "PPK2 current\xE2\x80\xA6", "Record the board's current with a PPK2\xE2\x80\xA6");
+    group("hP", "ppk2 (current)");
+    cmd("hPr", "record current\xE2\x80\xA6", "Record the board's current with a PPK2\xE2\x80\xA6");
+    cmd("hPs", "stop recording", "Stop recording the PPK2");
+    cmd("hPe", "energy per region", "Show the energy per region (the PPK2's logic inputs)");
     cmd("hR", "read back & compare", "Read the flash back and compare");
     group("he", "esp32");
     cmd("hep", "partition table", "Show the partition table (ESP-IDF)");
@@ -727,10 +731,8 @@ std::vector<Leaf> leader_tree() {
     cmd("hN", "look for targets again", "Look for targets again");
     cmd("hX", "stop plotting", "Stop plotting the tab's numbers");
     cmd("hZ", "plot as CSV\xE2\x80\xA6", "Save the plot's numbers as CSV\xE2\x80\xA6");
-    cmd("hI", "stop RTT server", "Stop the board's RTT server");
+    cmd("hJ", "stop RTT server", "Stop the board's RTT server");
     cmd("hO", "live watch", "Show the live watch");
-    cmd("hJ", "stop PPK2", "Stop recording the PPK2");
-    cmd("he", "energy per region", "Show the energy per region (the PPK2's logic inputs)");
     group("hi", "serial port");
     cmd("hir", "Return sends\xE2\x80\xA6", "Change what Return sends to the port\xE2\x80\xA6");
     cmd("hit", "times on / off", "Show or hide the serial port's times");
@@ -1349,6 +1351,21 @@ std::string App::leader_check() {
     tree_sync(*this);
     for (const Leaf& l : tree())
         if (!l.command.empty() && !command_exists(l.command)) out += l.keys + ": " + l.command + "\n";
+    // Every key in it once (a second entry with the same keys could never be
+    // reached: the first one found is the one run), and every key's shorter
+    // keys a group (a command there would run before the rest is typed).
+    {
+        std::unordered_map<std::string_view, const Leaf*> seen;
+        for (const Leaf& l : tree())
+            if (const auto [it, fresh] = seen.emplace(l.keys, &l); !fresh)
+                out += "twice: " + key_name(l.keys) + " is \"" + it->second->label + "\" and \"" + l.label + "\"\n";
+        for (const Leaf& l : tree())
+            for (size_t n = 1; n < l.keys.size(); ++n) {
+                const auto g = seen.find(std::string_view(l.keys).substr(0, n));
+                if (g == seen.end()) out += "no group: " + l.keys.substr(0, n) + " (over " + l.keys + ")\n";
+                else if (!g->second->group()) out += "under a command: " + l.keys + " is under \"" + g->second->label + "\" (" + l.keys.substr(0, n) + ")\n";
+            }
+    }
     // ...and every command that the menu leaves out: none (the menu's own
     // chord and the menu bar open it, so it needs no key in it).
     std::unordered_set<std::string_view> have;
