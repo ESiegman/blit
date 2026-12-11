@@ -37,6 +37,7 @@ debugs only if it went well (one that fails says so, and nothing starts).
 | The Debug tab | Cmd+Shift+D |
 | The debug console (and from there, back to the file) | Cmd+Option+Y |
 | In the Debug tab, on a variable: set its value / watch its writes / its memory / as a table | F2 / W / M / T |
+| In the Debug tab, on a variable or a watch: its value in hex, then binary, then as the debugger writes it | X |
 
 The Debug tab's top says what F5 debugs and with what: under
 **Configuration**, the run configuration it is from and the file it is
@@ -109,6 +110,13 @@ it, Delete takes it away), and what the program printed.
 - **A function's breakpoint.** *Break at a function…* stops where the
   function named starts, wherever it is; the Debug tab lists them under
   *Function breakpoints* (Enter changes the name, Delete takes one away).
+- **Hex and binary.** X on a variable or a watch in the Debug tab shows
+  its value in hex, again in binary (grouped by four bits), and again as
+  the debugger writes it. It is an integer's that changes (a char's
+  `65 'A'` is `0x41 'A'`, a negative one its two's complement in 32 bits);
+  a struct's or a scope's members follow it unless they have one of
+  their own. The choice is kept for each variable and watch, in the
+  folder's session.
 - **Setting a value.** F2 on a variable in the Debug tab asks for its new
   value; the program goes on with it, and the watches are evaluated again.
 - **Watching a variable's writes.** W on a variable stops the program where
