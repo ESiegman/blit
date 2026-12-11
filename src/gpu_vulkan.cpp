@@ -105,12 +105,20 @@ struct Picture {
 constexpr size_t kSpareStagings = 4;
 constexpr VkDeviceSize kSpareStagingMost = 4 << 20;
 
-// A copy to the GPU that is not waited for (a picture's): freed once done.
+// Copies to the GPU that are not waited for (pictures'): freed once done.
+// The copies made between two frames are one command buffer, one fence and
+// one submit, made just before the next frame's (a theme's or a scale's
+// change makes hundreds of labels at once: one submit each was hundreds of
+// kernel calls on the main thread).
 struct Upload {
     VkCommandBuffer cmd = VK_NULL_HANDLE;
     VkFence done = VK_NULL_HANDLE;
-    Buffer staging;
+    std::vector<Buffer> staging;
+    VkDeviceSize bytes = 0;
 };
+// Past this much staged, the copies go to the GPU without waiting for a
+// frame (a window not drawn while it is hidden, pictures still being made).
+constexpr VkDeviceSize kBatchMost = 32 << 20;
 
 // What each frame under way has of its own.
 struct Frame {
@@ -222,6 +230,7 @@ struct BlitGpu {
     std::vector<Picture> dropped;  // done with, but perhaps still drawn by frames under way
     uint32_t next_picture = 0;
     std::vector<Upload> uploads;
+    Upload batch;  // the copies recorded since the last submit (cmd null: none)
     std::vector<Buffer> spare_stagings;  // (see kSpareStagings)
 
     char name[288] = "vulkan";  // (room for the longest name a device may have)
@@ -368,9 +377,13 @@ VkFence fence(BlitGpu* g) {
     return f;
 }
 
+bool gone(BlitGpu* g, VkResult r);
+bool batch_send(BlitGpu* g);
+
 // Commands outside the frames (setting things up, reading the offscreen
 // image back), run now and waited for.
 bool run_now(BlitGpu* g, VkCommandBuffer cmd) {
+    batch_send(g);  // (the pictures' copies first, in the order they were asked for)
     vkEndCommandBuffer(cmd);
     VkFence f = fence(g);
     VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
@@ -448,7 +461,7 @@ void collect(BlitGpu* g) {
             if (p.upload == u.done) p.upload = VK_NULL_HANDLE;
         vkDestroyFence(g->dev, u.done, nullptr);
         vkFreeCommandBuffers(g->dev, g->commands, 1, &u.cmd);
-        spare_staging(g, u.staging);
+        for (Buffer& b : u.staging) spare_staging(g, b);
         g->uploads[i] = g->uploads.back();
         g->uploads.pop_back();
     }
@@ -462,6 +475,51 @@ void collect(BlitGpu* g) {
         g->dropped[i] = g->dropped.back();
         g->dropped.pop_back();
     }
+}
+
+// The command buffer the copies to the GPU are recorded into until the next
+// frame (batch_send): made with its fence if there is none. Null if it
+// cannot be.
+VkCommandBuffer batch_cmd(BlitGpu* g) {
+    Upload& b = g->batch;
+    if (b.cmd) return b.cmd;
+    b.cmd = command_buffer(g);
+    b.done = fence(g);
+    if (!b.cmd || !b.done) {
+        if (b.cmd) vkFreeCommandBuffers(g->dev, g->commands, 1, &b.cmd);
+        if (b.done) vkDestroyFence(g->dev, b.done, nullptr);
+        b = Upload{};
+    }
+    return b.cmd;
+}
+
+// The copies recorded since the last frame, sent to the GPU: before the
+// next frame's submit (and anything else on the queue that may read them).
+// False if they could not be (the pictures they were for are then drawn
+// as whatever their memory has).
+bool batch_send(BlitGpu* g) {
+    Upload& b = g->batch;
+    if (!b.cmd) return true;
+    vkEndCommandBuffer(b.cmd);
+    VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+    si.commandBufferCount = 1;
+    si.pCommandBuffers = &b.cmd;
+    const VkResult r = vkQueueSubmit(g->queue, 1, &si, b.done);
+    if (r != VK_SUCCESS) {
+        gone(g, r);
+        for (auto& [id, p] : g->pictures)
+            if (p.upload == b.done) p.upload = VK_NULL_HANDLE;
+        for (Picture& p : g->dropped)
+            if (p.upload == b.done) p.upload = VK_NULL_HANDLE;
+        vkFreeCommandBuffers(g->dev, g->commands, 1, &b.cmd);
+        vkDestroyFence(g->dev, b.done, nullptr);
+        for (Buffer& x : b.staging) buffer_free(g, x);
+        b = Upload{};
+        return false;
+    }
+    g->uploads.push_back(std::move(b));
+    b = Upload{};
+    return true;
 }
 
 // A result that says the device or a window's surface is gone: noted
@@ -1244,9 +1302,10 @@ void blit_gpu_destroy(BlitGpu* g) {
             idle(g);
         }
         vkDeviceWaitIdle(g->dev);
+        if (g->batch.cmd) g->uploads.push_back(std::move(g->batch));  // (recorded, never sent)
         for (Upload& u : g->uploads) {  // (copies a lost device never finished)
             if (u.done) vkDestroyFence(g->dev, u.done, nullptr);
-            buffer_free(g, u.staging);
+            for (Buffer& b : u.staging) buffer_free(g, b);
         }
         g->uploads.clear();
         for (auto& [id, p] : g->pictures) picture_free(g, p);
@@ -1576,9 +1635,9 @@ uint32_t image_add(BlitGpu* g, const uint8_t* rgba, int w, int h, bool mips) {
             p.set = VK_NULL_HANDLE;
         }
     }
-    Upload u;
+    Buffer staging;
     const VkDeviceSize bytes = static_cast<VkDeviceSize>(w) * static_cast<VkDeviceSize>(h) * 4;
-    if (!p.set || !take_staging(g, u.staging, bytes)) {
+    if (!p.set || !take_staging(g, staging, bytes)) {
         picture_free(g, p);
         return 0;
     }
@@ -1590,46 +1649,34 @@ uint32_t image_add(BlitGpu* g, const uint8_t* rgba, int w, int h, bool mips) {
     wr.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     wr.pImageInfo = &ii;
     vkUpdateDescriptorSets(g->dev, 1, &wr, 0, nullptr);
-    std::memcpy(u.staging.map, rgba, static_cast<size_t>(bytes));
+    std::memcpy(staging.map, rgba, static_cast<size_t>(bytes));
 
     // Copied, and its copies made, by the GPU ahead of the frames that draw
-    // it (one queue: they come after this). Not waited for. (A wait here
-    // once hid a lost device on an AMD card with RADV, Nov 2026; the cause
-    // was a frame's uniform buffer made larger with the old one's handle,
-    // its descriptor set never written again, not the upload.)
-    u.cmd = command_buffer(g);
-    u.done = fence(g);
-    if (!u.cmd || !u.done) {
-        if (u.cmd) vkFreeCommandBuffers(g->dev, g->commands, 1, &u.cmd);
-        if (u.done) vkDestroyFence(g->dev, u.done, nullptr);
-        buffer_free(g, u.staging);
+    // it (one queue: the copies since the last frame go before the next).
+    // Not waited for. (A wait here once hid a lost device on an AMD card
+    // with RADV, Nov 2026; the cause was a frame's uniform buffer made
+    // larger with the old one's handle, its descriptor set never written
+    // again, not the upload.)
+    VkCommandBuffer cmd = batch_cmd(g);
+    if (!cmd) {
+        buffer_free(g, staging);
         picture_free(g, p);
         return 0;
     }
-    VkCommandBuffer cmd = u.cmd;
     barrier(cmd, p.im.img, 0, levels, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, VK_ACCESS_TRANSFER_WRITE_BIT,
             VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
     VkBufferImageCopy c{};
     c.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
     c.imageExtent = {static_cast<uint32_t>(w), static_cast<uint32_t>(h), 1};
-    vkCmdCopyBufferToImage(cmd, u.staging.buf, p.im.img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
+    vkCmdCopyBufferToImage(cmd, staging.buf, p.im.img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
     picture_levels(cmd, p.im.img, w, h, levels);
-    vkEndCommandBuffer(cmd);
-    VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
-    si.commandBufferCount = 1;
-    si.pCommandBuffers = &cmd;
-    if (vkQueueSubmit(g->queue, 1, &si, u.done) != VK_SUCCESS) {
-        vkFreeCommandBuffers(g->dev, g->commands, 1, &u.cmd);
-        vkDestroyFence(g->dev, u.done, nullptr);
-        buffer_free(g, u.staging);
-        picture_free(g, p);
-        return 0;
-    }
-    p.upload = u.done;
+    p.upload = g->batch.done;
     p.w = w, p.h = h, p.levels = levels;
-    g->uploads.push_back(u);
+    g->batch.staging.push_back(staging);
+    g->batch.bytes += bytes;
     const uint32_t id = ++g->next_picture;
     g->pictures.emplace(id, p);
+    if (g->batch.bytes > kBatchMost) batch_send(g);
     return id;
 }
 
@@ -1643,42 +1690,30 @@ int blit_gpu_image_update(BlitGpu* g, uint32_t id, int x, int y, int w, int h, c
     if (it == g->pictures.end() || !rgba || w <= 0 || h <= 0 || x < 0 || y < 0 || x + w > it->second.w || y + h > it->second.h) return 0;
     collect(g);
     Picture& p = it->second;
-    Upload u;
+    Buffer staging;
     const VkDeviceSize bytes = static_cast<VkDeviceSize>(w) * static_cast<VkDeviceSize>(h) * 4;
-    if (!take_staging(g, u.staging, bytes)) return 0;
-    std::memcpy(u.staging.map, rgba, static_cast<size_t>(bytes));
-    u.cmd = command_buffer(g);
-    u.done = fence(g);
-    if (!u.cmd || !u.done) {
-        if (u.cmd) vkFreeCommandBuffers(g->dev, g->commands, 1, &u.cmd);
-        if (u.done) vkDestroyFence(g->dev, u.done, nullptr);
-        buffer_free(g, u.staging);
+    if (!take_staging(g, staging, bytes)) return 0;
+    std::memcpy(staging.map, rgba, static_cast<size_t>(bytes));
+    VkCommandBuffer cmd = batch_cmd(g);
+    if (!cmd) {
+        buffer_free(g, staging);
         return 0;
     }
     // On the one queue, after the frames submitted before it: the barrier
     // waits for their fragment shaders to have read it (a write after reads),
     // and the frames after it wait for the copy (and its smaller copies).
-    VkCommandBuffer cmd = u.cmd;
     barrier(cmd, p.im.img, 0, p.levels, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, VK_ACCESS_TRANSFER_WRITE_BIT,
             VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
     VkBufferImageCopy c{};
     c.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
     c.imageOffset = {x, y, 0};
     c.imageExtent = {static_cast<uint32_t>(w), static_cast<uint32_t>(h), 1};
-    vkCmdCopyBufferToImage(cmd, u.staging.buf, p.im.img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
+    vkCmdCopyBufferToImage(cmd, staging.buf, p.im.img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
     picture_levels(cmd, p.im.img, p.w, p.h, p.levels);
-    vkEndCommandBuffer(cmd);
-    VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
-    si.commandBufferCount = 1;
-    si.pCommandBuffers = &cmd;
-    if (vkQueueSubmit(g->queue, 1, &si, u.done) != VK_SUCCESS) {
-        vkFreeCommandBuffers(g->dev, g->commands, 1, &u.cmd);
-        vkDestroyFence(g->dev, u.done, nullptr);
-        buffer_free(g, u.staging);
-        return 0;
-    }
-    p.upload = u.done;  // (the latest: one queue, so it is done last; kept until then if dropped)
-    g->uploads.push_back(u);
+    p.upload = g->batch.done;  // (the latest: one queue, so it is done last; kept until then if dropped)
+    g->batch.staging.push_back(staging);
+    g->batch.bytes += bytes;
+    if (g->batch.bytes > kBatchMost) batch_send(g);
     return 1;
 }
 
@@ -1918,6 +1953,7 @@ int blit_gpu_end(BlitGpu* g, const void* uniforms, size_t stride, size_t blocks,
         si.signalSemaphoreCount = 1;
         si.pSignalSemaphores = &g->t->drawn[g->index];
     }
+    batch_send(g);  // (the pictures' copies since the last frame, before it: it may draw them)
     const VkResult r = vkQueueSubmit(g->queue, 1, &si, f.done);
     if (r != VK_SUCCESS) {
         g->begun = false;
