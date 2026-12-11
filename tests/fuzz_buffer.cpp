@@ -8316,12 +8316,12 @@ void git_test(int seeds) {
                   "git config core.fsmonitor \"touch '" + marker + "'; true\" && printf '#!/bin/sh\\ntouch \"" + marker + ".hook\"\\n' > .git/hooks/pre-commit && "
                   "chmod +x .git/hooks/pre-commit && echo x > a.txt"),
               "an untrusted repository for the git test");
-        // (Asked about by the real path git gives: a Mac's temporary folder
-        // is in /var, a link to /private/var.)
+        // (Asked about by the path as given, or by the real path git gives:
+        // a Mac's temporary folder is in /var, a link to /private/var.)
         char real[PATH_MAX];
         const std::string treal = realpath(tdir.c_str(), real) ? std::string(real) : tdir;
         std::atomic<bool> held{true};
-        git_trust_check([&](const std::string& root) { return held.load() && root.starts_with(treal); });
+        git_trust_check([&](const std::string& root) { return held.load() && (root.starts_with(tdir) || root.starts_with(treal)); });
         auto ran = [&](const std::string& f) { return std::system(("test -e '" + f + "'").c_str()) == 0; };
         {
             Git git;
