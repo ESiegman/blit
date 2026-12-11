@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdlib>
 #include <cstdint>
 #include <cstring>
 #include <unordered_map>
@@ -233,6 +234,11 @@ void App::commands_create() {
     own("Add a folder beside the project\xE2\x80\xA6", {}, [this] { session_folder_add(); });
     own("Remove a folder added beside the project\xE2\x80\xA6", {}, [this] { session_folder_remove(); });
     own("Open a folder in a new window\xE2\x80\xA6", {}, [this] { session_folder_window(); });
+    // (From a remote project's window too: its folders are this machine's, not the server's.)
+    own("Open a folder on this machine\xE2\x80\xA6", {}, [this] {
+        const char* home = std::getenv("HOME");
+        find_open(kFindFolder, std::string(home && *home ? home : "/") + "/");
+    });
     own("Extract the archive chosen in Files to\xE2\x80\xA6", {}, [this] { archive_extract_to(panel_selected()); });
     own("New project\xE2\x80\xA6", {key(SDLK_N, kP | kA)}, [this] { project_anywhere(); });
     own("Connect to a server\xE2\x80\xA6", {}, [this] { find_open(kFindFolder, "ssh://"); });
@@ -769,6 +775,9 @@ void App::commands_create() {
     own("Save the live script as plain text (.m)\xE2\x80\xA6", {}, [this] { matlab_mlx_live(); });
     own("Package the MATLAB toolbox (.mltbx)", {}, [this] { matlab_toolbox_package(); });
     own("Show what the MATLAB function needs (files and toolboxes)", {}, [this] { matlab_depends(); });
+    own("Generate C from the MATLAB function (MATLAB Coder)\xE2\x80\xA6", {}, [this] { matlab_codegen(); });
+    own("Install a MATLAB toolbox\xE2\x80\xA6", {}, [this] { matlab_toolbox_install(); });
+    own("Point clangd at Vitis HLS's headers", {}, [this] { hls_clangd(); });
     own("Show the Simulink model", {}, [this] { slx_show(); });
     own("Run the Simulink model (sim)", {}, [this] { slx_run(); });
     own("Fuzz a target\xE2\x80\xA6", {}, [this] { cxx_fuzz_pick(); });
@@ -828,13 +837,20 @@ void App::commands_create() {
     own("Enable or disable the breakpoint", {}, [this] { debug_enable_break(); });
     own("Step over", {key(SDLK_F10)}, [this] { debug_command("next"); });
     // (F11 shows the desktop on a Mac as it comes: F7 too.)
+    // (F10, F11, Shift+F11 as one scheme, Visual Studio's, shown first; F7 too,
+    // shown first on a Mac, where F11 is Show Desktop unless that is turned off.)
+#if defined(__APPLE__)
     own("Step into", {key(SDLK_F7), key(SDLK_F11)}, [this] { debug_command("stepIn"); });
+#else
+    own("Step into", {key(SDLK_F11), key(SDLK_F7)}, [this] { debug_command("stepIn"); });
+#endif
     own("Step out", {key(SDLK_F11, kS)}, [this] { debug_command("stepOut"); });
     own("Evaluate an expression while stopped\xE2\x80\xA6", {key(SDLK_Y, kP | kS)}, [this] { debug_evaluate(); });
     own("Show the debug console", {key(SDLK_Y, kP | kA)}, [this] { debug_console(true); });
     tab("Show Debug", {key(SDLK_D, kP | kS)}, Commands::kDebug);
     // Building.
-    own("Run the build task", {key(SDLK_B, kP | kS)}, [this] { build_run(-1); });
+    own("Run the chosen task", {key(SDLK_B, kP | kS)}, [this] { build_run(-1); });
+    own("Build the project", {}, [this] { build_default(); });
     own("Run with arguments\xE2\x80\xA6", {}, [this] { run_args_pick(); });
     own("Stop the build", {key(SDLK_PERIOD, kP)}, [this] { build_stop(); });
     tab("Show Build", {key(SDLK_U, kP | kS)}, Commands::kBuild);
@@ -854,7 +870,19 @@ void App::commands_create() {
     own("Attach to debugpy listening\xE2\x80\xA6", {}, [this] { debug_py_listen_pick(); });
     own("Attach debugpy to a Python process\xE2\x80\xA6", {}, [this] { debug_py_attach_pick(); });
     own("Attach the native debugger to the Python program", {}, [this] { debug_native_too(); });
-    own("Debug Python and native together", {}, [this] { dbg().debug_mixed_start(); });
+    own("Debug Python and native together", {}, [this] {
+        // (A pytest file in front: the test at the cursor, under debugpy with
+        // the native debugger beside it. Started as a program, its pytest
+        // script went to lldb, "not a valid executable".)
+        const std::string f = pane_ && pane_->doc ? pane_->doc->ed.path : std::string();
+        const std::string leaf = f.substr(f.rfind('/') + 1);
+        if (leaf.ends_with(".py") && (leaf.starts_with("test_") || leaf.ends_with("_test.py") || leaf == "conftest.py")) {
+            dbg().debug_mixed_arm();
+            command_by_title("Debug the test at the cursor");
+            return;
+        }
+        dbg().debug_mixed_start();
+    });
     own("Show the signals the debugger stops at", {}, [this] { dbg().debug_signals_open(); });
     own("Stop at sanitizer reports (on or off)", {}, [this] { dbg().debug_sanitizer_toggle(); });
     own("Hold the other threads while stepping (on or off)", {}, [this] { dbg().debug_freeze_toggle(); });
@@ -866,6 +894,7 @@ void App::commands_create() {
     own("Debug a core file\xE2\x80\xA6", {}, [this] { debug_core_pick(); });
     own("Record the program with rr", {}, [this] { debug_rr_record(); });
     own("Replay an rr recording\xE2\x80\xA6", {}, [this] { debug_rr_pick(); });
+    own("Debug the firmware under QEMU\xE2\x80\xA6", {}, [this] { qemu_debug_pick(); });
     own("Record the firmware under QEMU", {}, [this] { qemu_record(); });
     own("Replay a QEMU recording\xE2\x80\xA6", {}, [this] { qemu_replay_pick(); });
     // (The forward keys with Shift, or Ctrl and Shift where Shift is taken already.)
@@ -1056,11 +1085,17 @@ void App::commands_create() {
     git("Git: Fetch", "fetch");
     git("Git: Stage all", "stageall");
     git_named("Git: New branch\xE2\x80\xA6", "New branch", "branch");
-    git_named("Git: Switch branch\xE2\x80\xA6", "Switch to branch", "switch");
+    own("Git: Switch branch\xE2\x80\xA6", {}, [this] {
+        if (Commands::git_ready(*this)) git_branch_pick("Switch to branch", "switch");
+    });
     git("Git: Stash", "stash");
     git("Git: Pop the latest stash", "pop");
-    git_named("Git: Rebase onto branch\xE2\x80\xA6", "Rebase onto branch", "rebase");
-    git_named("Git: Merge another branch\xE2\x80\xA6", "Merge branch", "merge");
+    own("Git: Rebase onto branch\xE2\x80\xA6", {}, [this] {
+        if (Commands::git_ready(*this)) git_branch_pick("Rebase onto branch", "rebase");
+    });
+    own("Git: Merge another branch\xE2\x80\xA6", {}, [this] {
+        if (Commands::git_ready(*this)) git_branch_pick("Merge branch", "merge");
+    });
     git_named("Git: Cherry-pick a commit\xE2\x80\xA6", "Cherry-pick commit", "pick");
     git("Git: Continue the rebase or cherry-pick", "continue");
     git_named("Git: New tag\xE2\x80\xA6", "New tag", "tag");
@@ -1072,9 +1107,15 @@ void App::commands_create() {
     // (A bisect: started, the commit checked out marked, run by a command
     // or a task, ended; in History, g, b and s mark the commit picked.)
     git("Git: Bisect: start", "bisect");
-    git("Git: Bisect: the commit checked out is good", "good");
-    git("Git: Bisect: the commit checked out is bad", "bad");
-    git("Git: Bisect: skip the commit checked out", "skip");
+    // (Of the commit checked out, as they say: not of the one picked in
+    // History, which g, b and s there are for.)
+    for (const auto& [title, verb] : {std::pair{"Git: Bisect: the commit checked out is good", "good"}, std::pair{"Git: Bisect: the commit checked out is bad", "bad"},
+                                      std::pair{"Git: Bisect: skip the commit checked out", "skip"}})
+        own(title, {}, [this, v = std::string(verb)] {
+            if (!Commands::git_ready(*this)) return;
+            Commands::show_tab(*this, Commands::kGit, false);
+            git_command(v, "HEAD");
+        });
     git("Git: Bisect: run a task or a command\xE2\x80\xA6", "bisectrun");
     git("Git: Bisect: end", "bisectreset");
     // (In a diff tab, Enter stages the hunk or the lines chosen, or
@@ -1281,9 +1322,23 @@ std::vector<std::string> App::commands_with_key(const SDL_KeyboardEvent& k) cons
     return out;
 }
 
+// Commands that were renamed: an init.lua, a plugin or a key mapping written
+// with the old name still finds the command.
+namespace {
+std::string_view command_renamed(std::string_view title) {
+    static constexpr std::pair<std::string_view, std::string_view> kRenamed[] = {
+        {"Run the build task", "Run the chosen task"},  // (it runs a run configuration too, once one is chosen)
+    };
+    for (const auto& [was, now] : kRenamed)
+        if (title == was) return now;
+    return title;
+}
+}  // namespace
+
 // A command by its name, as the command search lists it (else one whose
 // name starts so, any case): run as the search would. False if none is.
 bool App::command_run_named(std::string_view title) {
+    title = command_renamed(title);
     const std::vector<PaletteItem> items = palette_items();
     auto lower = [](std::string_view x) {
         std::string out(x);
@@ -1344,6 +1399,7 @@ bool App::command_key_now(std::string_view title, SDL_KeyboardEvent* out) {
 }
 
 bool App::command_exists(std::string_view title) const {
+    title = command_renamed(title);
     if (script_)  // (a plugin's command, by its title)
         for (const ScriptUi::Command& c : script_->commands)
             if (!c.title.empty() && c.title == title) return true;
@@ -1351,7 +1407,12 @@ bool App::command_exists(std::string_view title) const {
     return std::ranges::any_of(commands_->all, [&](const Commands::Command& c) { return c.title == title; });
 }
 
+bool App::command_builtin(std::string_view title) const {
+    return commands_ && std::ranges::any_of(commands_->all, [&](const Commands::Command& c) { return c.title == title; });
+}
+
 bool App::command_by_title(std::string_view title) {
+    title = command_renamed(title);
     if (script_)
         for (u32 i = 0; i < script_->commands.size(); ++i)
             if (!script_->commands[i].title.empty() && script_->commands[i].title == title) {
@@ -1699,7 +1760,7 @@ void App::menu_create() {
         {"Code", "c >C >y >n >m", {}},
         {"Git", "g", {}},
         {"Run", "r >p",
-         {"Run the build task", "Stop the build", "Edit the run configurations", "-", "Run the tests", "Run the test at the cursor", "Debug the test at the cursor", "-",
+         {"Build the project", "Run the chosen task", "Stop the build", "Edit the run configurations", "-", "Run the tests", "Run the test at the cursor", "Debug the test at the cursor", "-",
           "Record a profile of the Profile tab's program"}},
         {"Debug", "d",
          {"Start or continue debugging", "Stop debugging", "Restart debugging", "Pause the program being debugged", "Add or remove a breakpoint", "Step over", "Step into",
@@ -1716,6 +1777,52 @@ void App::menu_create() {
         {"R", "Remote"}, {"RS", "Share and pair"}, {"x", "Problems"}, {"w", "Splits"}, {"W", "Waves"}, {"C", "C and C++"}, {"y", "Python"},
         {"n", "Notebook cells"}, {"m", "MATLAB"}, {"p", "Profile"}, {"gG", "GitHub and GitLab"}, {"gK", "Git LFS"}, {"gv", "Bisect"}, {"dR", "rr"}, {"dg", "GPU"},
         {"dM", "Memory"}, {"he", "ESP32"}, {"hq", "CAN bus"}, {"hV", "MCUboot and TrustZone"}, {"hH", "Filesystem images"}, {"hh", "Bench, USB, BLE and Wokwi"}, {"hv", "FPGA and Vivado"}, {"hu", "Simulation and UVM"}, {"hi", "Serial port"}, {"sQ", "Quickfix"},
+    };
+    // The File menu's rarer commands in submenus of their own, by what they
+    // are for (the menu alone: their keys in the command menu stay as they
+    // are), so that what is used every day is not lost in fifty items.
+    static const std::pair<const char*, const char*> kFileSubs[] = {
+        {"Add a folder beside the project\xE2\x80\xA6", "Folders"},
+        {"Remove a folder added beside the project\xE2\x80\xA6", "Folders"},
+        {"Open a folder in a new window\xE2\x80\xA6", "Folders"},
+        {"Open a folder on this machine\xE2\x80\xA6", "Folders"},
+        {"Edit the folder as text", "Folders"},
+        {"Reveal in the file manager", "Folders"},
+        {"Extract the archive chosen in Files to\xE2\x80\xA6", "Folders"},
+        {"Trust this folder", "Folders"},
+        {"Open the project's private settings (.blit/local.lua)", "Folders"},
+        {"Compare with disk", "Compare"},
+        {"Compare with another file\xE2\x80\xA6", "Compare"},
+        {"Compare the bytes with another file\xE2\x80\xA6", "Compare"},
+        {"Compare two folders\xE2\x80\xA6", "Compare"},
+        {"Compare the picture with another\xE2\x80\xA6", "Compare"},
+        {"Compare with another image\xE2\x80\xA6", "Compare"},
+        {"Open the file as hex", "View the file as"},
+        {"Go to an offset in the hex view\xE2\x80\xA6", "View the file as"},
+        {"Show as a tree", "View the file as"},
+        {"Show the CSV or TSV file as a table, or as text", "View the file as"},
+        {"Query this database in a buffer", "View the file as"},
+        {"Go to page\xE2\x80\xA6", "View the file as"},
+        {"Show the file's local history", "View the file as"},
+        {"Show the undo tree", "View the file as"},
+        {"Show the TODOs", "View the file as"},
+        {"Change the encoding\xE2\x80\xA6", "Encoding and line endings"},
+        {"Change the line endings\xE2\x80\xA6", "Encoding and line endings"},
+        {"Allow editing this vendored file", "Encoding and line endings"},
+        {"Save with sudo", "Save a copy"},
+        {"Save a copy on this machine\xE2\x80\xA6", "Save a copy"},
+        {"Save a copy on another machine\xE2\x80\xA6", "Save a copy"},
+        {"Open init.lua", "Setup"},
+        {"Choose a theme\xE2\x80\xA6", "Setup"},
+        {"Install the grammar for this file's language", "Setup"},
+        {"Install a missing program\xE2\x80\xA6", "Setup"},
+        {"Put the blit command on the PATH", "Setup"},
+        {"Check for updates", "Setup"},
+    };
+    auto file_sub = [&](const std::string& title) -> const char* {
+        for (const auto& [t, sub] : kFileSubs)
+            if (title == t) return sub;
+        return nullptr;
     };
     const std::vector<CommandLeaf> tree = command_tree();
     auto group_name = [&](const std::string& keys) {
@@ -1782,6 +1889,7 @@ void App::menu_create() {
                 std::string menu = base;
                 for (size_t n = g.size() + 1; !root && n < l.keys.size(); ++n)
                     if (const std::string pre = l.keys.substr(0, n); is_group(pre)) menu += "/" + group_name(pre);
+                if (const char* fs = name == "File" && !sub ? file_sub(l.command) : nullptr) menu = name + "/" + fs;
                 add(menu, l.command, false);
             }
             rule(name);

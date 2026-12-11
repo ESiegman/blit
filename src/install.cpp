@@ -5,8 +5,12 @@
 #include <cstdlib>
 #include <mutex>
 
+#include <unistd.h>
+
 #include "engine.hpp"
+#include "matlab.hpp"
 #include "missing.hpp"
+#include "mltbx.hpp"
 
 namespace blit {
 
@@ -81,6 +85,22 @@ const std::vector<Recipe>& recipes() {
         {"openFPGALoader", {{"pacman", "openfpgaloader"}, {"apt", "openfpgaloader"}, {"apk", "openfpgaloader"}, {"brew", "openfpgaloader"}}},
         {"yosys", {{"pacman", "yosys"}, {"apt", "yosys"}, {"dnf", "yosys"}, {"apk", "yosys"}, {"brew", "yosys"}}},
         {"verilator", {{"pacman", "verilator"}, {"apt", "verilator"}, {"dnf", "verilator"}, {"zypper", "verilator"}, {"apk", "verilator"}, {"brew", "verilator"}, {"port", "verilator"}}},
+        // Profilers, fuzzers and the tools a command runs that it says are
+        // missing (each its own toast's Install).
+        {"py-spy", {{"uv", "py-spy"}, {"pacman", "py-spy"}, {"apk", "py-spy"}, {"brew", "py-spy"}}},
+        {"coz", {{"apt", "coz-profiler"}}},
+        {"afl-fuzz", {{"pacman", "afl++"}, {"apt", "afl++"}, {"dnf", "american-fuzzy-lop"}, {"brew", "afl++"}}},
+        {"llvm-mca", {{"pacman", "llvm"}, {"apt", "llvm"}, {"dnf", "llvm"}, {"zypper", "llvm"}, {"apk", "llvm"}, {"brew", "llvm"}}},
+        {"qemu-system-arm", {{"pacman", "qemu-system-arm"}, {"apt", "qemu-system-arm"}, {"dnf", "qemu-system-arm"}, {"zypper", "qemu-arm"}, {"apk", "qemu-system-arm"}, {"brew", "qemu"}, {"port", "qemu"}}},
+        {"pandoc", {{"pacman", "pandoc-cli"}, {"apt", "pandoc"}, {"dnf", "pandoc"}, {"apk", "pandoc-cli"}, {"brew", "pandoc"}, {"port", "pandoc"}}},
+        {"asciidoctor", {{"pacman", "asciidoctor"}, {"apt", "asciidoctor"}, {"dnf", "rubygem-asciidoctor"}, {"brew", "asciidoctor"}}},
+        {"ast-grep", {{"uv", "ast-grep-cli"}, {"pacman", "ast-grep"}, {"brew", "ast-grep"}}},
+        {"actionlint", {{"pacman", "actionlint"}, {"apk", "actionlint"}, {"brew", "actionlint"}}},
+        {"act", {{"brew", "act"}}},
+        {"glab", {{"pacman", "glab"}, {"dnf", "glab"}, {"apk", "glab"}, {"brew", "glab"}}},
+        {"imgtool", {{"uv", "imgtool"}}},
+        {"fusesoc", {{"uv", "fusesoc"}}},
+        {"candump", {{"pacman", "can-utils"}, {"apt", "can-utils"}, {"dnf", "can-utils"}, {"apk", "can-utils"}}},
         {"iverilog", {{"pacman", "iverilog"}, {"apt", "iverilog"}, {"dnf", "iverilog"}, {"zypper", "iverilog"}, {"apk", "iverilog"}, {"brew", "icarus-verilog"}, {"port", "iverilog"}}},
         // ROCm's: AMD's own repositories (apt, dnf, zypper) name them by
         // ROCm's version from 10 on (amdrocm-profiler10.1), as before by the tool.
@@ -289,9 +309,12 @@ bool install_probe(const std::string& host, InstallHost* out, std::string* why) 
     return true;
 }
 
-bool install_known(std::string_view key) { return recipe(key) != nullptr; }
+// A MATLAB product ("matlab:Robotics System Toolbox"): added to the MATLAB
+// here by MathWorks' installer, mpm (mltbx.hpp).
+bool install_known(std::string_view key) { return recipe(key) != nullptr || (key.starts_with("matlab:") && key.size() > 7); }
 
 std::string install_title(std::string_view key) {
+    if (key.starts_with("matlab:")) return std::string(key.substr(7));
     const Recipe* r = recipe(key);
     return r && r->title ? std::string(r->title) : std::string(key);
 }
@@ -303,6 +326,19 @@ bool InstallPlan::root() const {
 InstallPlan install_plan(const std::string& host, const InstallHost& h, const std::string& key) {
     InstallPlan p;
     p.key = key, p.host = host, p.title = install_title(key);
+    if (key.starts_with("matlab:")) {  // (a MATLAB product: into the MATLAB blit runs, by mpm)
+        const std::string root = matlab_root();
+        if (!host.empty()) return p.why = p.title + ": blit adds MATLAB's products to the MATLAB on this machine only", p;
+        if (root.empty()) return p.why = p.title + ": no MATLAB found here to add it to", p;
+        std::string release;
+        for (const MatlabInstall& m : matlab_installs(std::getenv("PATH") ? std::getenv("PATH") : "", std::getenv("HOME") ? std::getenv("HOME") : ""))
+            if (m.root == root) release = m.release;
+        if (!release.starts_with("R20")) return p.why = p.title + ": which release " + root + " is was not found (its folder is named by it, as R2025b)", p;
+        const bool writable = ::access(root.c_str(), W_OK) == 0;
+        p.steps.push_back({"mpm install --release=" + release + " --products " + mpm_product(p.title), mpm_install_script(release, root, {p.title}), !writable});
+        p.froms.push_back(mpm_product(p.title) + " for MATLAB " + release + " from MathWorks (mpm, into " + root + "; your license must include it)");
+        return p;
+    }
     const Recipe* r = recipe(key);
     if (!r) return p.why = "blit knows no way to install " + p.title, p;
     const std::string mm = h.rocm.substr(0, h.rocm.find('.', h.rocm.find('.') + 1));  // ("10.1.0": "10.1")

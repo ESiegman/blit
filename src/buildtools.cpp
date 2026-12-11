@@ -304,7 +304,8 @@ bool BuildScan::tool_place(std::string_view text) {
                     if (m.starts_with("Error: ") || m.starts_with("ERROR: ")) sev = 1, m.remove_prefix(7);
                     else if (m.starts_with("Warning: ") || m.starts_with("WARNING: ")) sev = 2, m.remove_prefix(9);
                 }
-                if (!sev && (m == "syntax error" || m.starts_with("sorry: "))) sev = 1;  // Icarus's
+                if (!sev && m == "syntax error") sev = 1;  // Icarus's
+                if (!sev && m.starts_with("sorry: ")) sev = 2;  // (Icarus's "not supported here" note: it goes on, so a passing run is not failed by it; one it cannot go past fails the build by its status)
                 if (!sev && hdl(ext) && p.col) {  // Verible's: "a.sv:4:1-9: syntax error at token ...", "a.sv:2:1: message [Style: tabs] [no-tabs]"
                     if (m.starts_with("syntax error at ") || m.starts_with("preprocessing error at ")) sev = 1;
                     else if (const size_t open = m.rfind(" ["); m.ends_with(']') && open != std::string_view::npos) {

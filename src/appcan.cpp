@@ -21,6 +21,7 @@
 #include "can.hpp"
 #include "fsio.hpp"
 #include "job.hpp"
+#include "missing.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -290,7 +291,7 @@ void App::can_done() {
     if (const size_t nl = err.rfind('\n'); nl != std::string::npos) err = err.substr(nl + 1);
     std::string interface, channel;
     const bool py = python_can(u.iface, &interface, &channel);
-    if (code == -1 || code == 127) notify(py ? "python3 could not start, or has no python-can (pip install python-can)" : "candump is not installed (can-utils)", 1);
+    if (code == -1 || code == 127) notify(py ? "python3 could not start, or has no python-can (pip install python-can)" : not_installed("candump", "") + " (can-utils)", 1);
     else if (code != 0 && code != 128 + 15 && code != 128 + 2) notify("Watching " + u.iface + " stopped" + (err.empty() ? " (status " + std::to_string(code) + ")" : ": " + err), 1);
     else notify("Stopped watching " + u.iface + ": " + std::to_string(u.frames) + (u.frames == 1 ? " frame" : " frames"));
 }

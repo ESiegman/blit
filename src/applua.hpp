@@ -451,6 +451,8 @@ struct App::ScriptUi {
     struct JobCalls {
         int out = LUA_NOREF, err = LUA_NOREF, exit = LUA_NOREF;
         std::string owner;
+        std::string program;  // (its argv[0], and show: its output kept for :messages, a failure a toast)
+        bool show = false;
     };
     std::unordered_map<u64, JobCalls> job_calls;
     // Programs run on another machine (blit.system's host): each's run, and
@@ -583,6 +585,7 @@ struct App::ScriptUi {
         std::string name, description;
         std::vector<ProjectField> fields;
         int create = LUA_NOREF;  // create(dir, values) -> the file to open, a command to run there
+        std::string build, test;  // the commands the project builds and tests with, its .blit/tasks.json's "Build" and "Test"
         std::string owner;
     };
     std::vector<ProjectHook> project_hooks;

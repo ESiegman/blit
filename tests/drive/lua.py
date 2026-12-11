@@ -288,6 +288,21 @@ blit.kill(id)
     fresh(t)
     init(t, 'local r = blit.system({ "sh", "-c", "yes | head -1" })\nprint(r.code .. " " .. (r.stdout:gsub("\\n", "")) .. " [" .. r.stderr .. "]")\n')
     t.check("its signals as a shell gives them (blit ignores SIGPIPE, the program does not): a pipe's reader gone ends the writer quietly", run(t, "luawait"), "0 y []")
+    fresh(t)
+    init(
+        t,
+        """blit.system({ "sh", "-c", "echo boom >&2; exit 3" }, { show = true })
+blit.system({ "sh", "-c", "exit 4" })
+local kept = {}
+for _, m in ipairs(blit.messages()) do if m:find("exited") then kept[#kept + 1] = (m:gsub("\\n", "|")) end end
+print(table.concat(kept, " / "))
+""",
+    )
+    t.check(
+        "a program that fails: kept for :messages; with show, a toast with what it said",
+        run(t, "luawait"),
+        "init.lua: sh exited with code 3: ; boom ; init.lua: sh exited with code 3:|boom / init.lua: sh exited with code 4",
+    )
 
 
 def test_the_documents(t):
