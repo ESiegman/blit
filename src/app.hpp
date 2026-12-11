@@ -565,6 +565,7 @@ private:
     std::vector<GridDeco> snippet_decos_;
     bool snippet_live();
     void snippet_end();
+    void snippet_pop();  // the snippet in front done: the one it was put in (if any) goes on
     void snippet_expand(std::string_view body, u64 from, u64 to, const std::string& selected);
     void snippet_go(size_t k);
     bool snippet_key(const SDL_KeyboardEvent& k);
@@ -1187,6 +1188,7 @@ private:
     std::string hover_dump(bool text = false);  // (tests) the hover's rows, and where it is down the window (text: what they say)
     std::string lsp_extras_dump(bool colours = false);  // (tests) the inlay hints and the servers' colours on show (with what each colour is)
     std::string completion_dump();  // (tests) the completion list's rows, as label and detail
+    std::string signature_dump();   // (tests) the signature shown: its label, the argument being typed, which overload of how many
     void lsp_go_problem(size_t i);  // (apppanel.cpp) the language servers' problem i, counted across files
 
     // The open files and their tab bar (apptabs.cpp).
@@ -4632,8 +4634,13 @@ private:
     std::shared_ptr<HdlUi> hdl_;
     // A C or C++ source clangd has without a compile command for it: said
     // once (applsp.cpp).
+    void definition_missing();  // the server found none: the syntax tree's in this file, else said (applsp.cpp)
     void lsp_restart();  // every server stopped and started again for the open files
+    void lsp_restart_one();  // the front file's server (or the one it went without) started again
+    void lsp_restart_server(const std::string& shown, const std::string& root);  // that one, by name and project
+    void lsp_down_choose();  // what to do about the front file's server that stopped (its status mark's click)
     void lsp_log();      // the front file's server's log, opened
+    void lsp_log_of(const std::string& name);  // a server's log, by name, opened
     bool format_with_program();  // the file in front by its language's format.programs entry (false: none)
     // Formatting of only the lines changed since the last commit (the
     // command, and format.changed_lines on save): the formatter's text put

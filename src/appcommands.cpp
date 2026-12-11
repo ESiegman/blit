@@ -413,6 +413,7 @@ void App::commands_create() {
     own("Install the grammar for this file's language", {}, [this] { grammar_install(); });
     own("Install a missing program\xE2\x80\xA6", {}, [this] { install_list(); });
     own("Restart the language server", {}, [this] { lsp_restart(); });
+    own("Restart this file's language server", {}, [this] { lsp_restart_one(); });
     own("Show the language server's log", {}, [this] { lsp_log(); });
     own("Show the schematic", {}, [this] { schematic_open(); });
     own("Show the state machines", {}, [this] { schematic_open(true); });

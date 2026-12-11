@@ -84,6 +84,10 @@ struct GrammarSource {
     // has none: "owner/name@commit:folder" on GitHub, the folder holding
     // highlights.scm (built-in grammars only).
     std::string queries{};
+    // Grammars installed along with it: the languages its files have inside
+    // them that it cannot do without (Markdown's inline text: emphasis,
+    // code spans, links). They are no language a file is in.
+    std::vector<std::string> with{};
     bool operator==(const GrammarSource&) const = default;
 };
 
@@ -291,6 +295,7 @@ struct Config {
     float clipboard_history = 50;    // copies and yanks kept for the clipboard history's list (0: none)
     bool keep_scratch = true;        // the untitled tabs kept through a quit and back at the next start (appscratch.cpp)
     bool lsp_ref_counts = true;      // how many references each definition on show has, after its line
+    bool lsp_ref_counts_set = false; // (set in the settings: then asked of servers that search the whole project for each, as pyright, too)
     bool lsp_code_lenses = true;     // the servers' code lenses, after their lines
     std::vector<LspServer> lsp_servers;  // [lsp.servers.NAME], tried before the built-in ones
 

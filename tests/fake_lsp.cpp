@@ -11,6 +11,9 @@
 // --late MS     wait that long before answering with edits (a rename, code
 //               actions, an action resolved), reading nothing meanwhile
 // --die-after N exit without a word after N messages
+// --crash-once FILE  the first time (FILE not there yet: it is made), crash
+//               (abort) after the document opens; started again, a server
+//               as any other
 // --items N     pad completion lists to N items
 // --quiet       send diagnostics when a document opens, but not on changes
 // --pull        send no diagnostics: they are asked for (textDocument/diagnostic)
@@ -73,6 +76,7 @@
 //                candidate (the first DECL) a related place, where the
 //                client takes those
 //   completion   a fixed vocabulary, replacing the word before the cursor
+//                (and a closing quote after it, put back after the word)
 //                (delta's documentation given only by completionItem/resolve)
 //   code lenses  on each line with LENS in it: "Comment above" (fake.comment,
 //                its own command), "Show uses" (filled in by codeLens/resolve:
@@ -93,7 +97,7 @@
 //   hover        a description of the word under the cursor (thirty rows of
 //                it for "tall")
 //   signature    one signature, for the call the cursor is in
-//   definition   the first place the word appears
+//   definition   the first place the word appears ("twice": every place, a list)
 //   references   every place the word appears, in the open documents and in
 //                the files of the project's folder that are not open
 //   implementation  every place after the first, as LocationLinks
@@ -155,6 +159,7 @@ int sync_kind = 2;
 int slow_ms = 0, late_ms = 0, close_input_ms = 0, index_ms = -1;
 long long index_end = -1;  // when the indexing under way ends (ms of the steady clock; -1: none under way)
 long die_after = -1;
+std::string crash_once;  // --crash-once
 long pad_items = 0;
 bool quiet = false, pull = false, workspace = false, prepare = true, by_changes = false, noise = false, default_rename = false, hints_once = false, log_lines = false;
 bool comment_tokens = false;
@@ -481,7 +486,10 @@ void completion(Value id, Value params) {
                  {"r\xC3\xA9sum\xC3\xA9", 6, "text"}};
     std::string r = "{\"isIncomplete\":false,\"items\":[";
     std::string range;  // the same for every item: the word before the cursor
-    range_json(range, start, off);
+    // (Before a closing quote, as an #include's: the quote too, put back
+    // after the name, as clangd's include completion does.)
+    const bool quoted = off < text.size() && text[off] == '"';
+    range_json(range, start, quoted ? off + 1 : off);
     bool first = true;
     auto item = [&](const std::string& label, int kind, const std::string& detail, int order) {
         if (!first) r += ',';
@@ -500,7 +508,7 @@ void completion(Value id, Value params) {
             r += R"(,"insertTextFormat":2,"insertText":"for (${1:i} = 0; ${1:i} < ${2:n}; ++${1:i}) {$0}")";
         } else {
             r += ",\"textEdit\":{\"range\":" + range + ",\"newText\":";
-            json::quote(r, label);
+            json::quote(r, quoted ? label + "\"" : label);
             r += "}";
         }
         if (label == "vector")
@@ -544,11 +552,33 @@ void hover(Value id, Value params) {
 
 void signature(Value id, Value params) {
     const size_t off = offset_of(params["position"]);
+    // The call the cursor is in: the "(" not closed before it, inner calls
+    // passed over, over lines (not past a statement's end).
     size_t open = off;
-    while (open > 0 && text[open - 1] != '(' && text[open - 1] != '\n' && text[open - 1] != ')') --open;
-    if (open == 0 || text[open - 1] != '(') return reply(id, "null");
+    int depth = 0;
+    for (; open > 0; --open) {
+        const char ch = text[open - 1];
+        if (ch == ')') ++depth;
+        else if (ch == '(' && depth-- == 0) break;
+        else if (ch == ';' || ch == '{' || ch == '}') return reply(id, "null");
+    }
+    if (open == 0) return reply(id, "null");
     long commas = 0;
-    for (size_t i = open; i < off; ++i) commas += text[i] == ',';
+    depth = 0;
+    for (size_t i = open; i < off; ++i) {
+        depth += text[i] == '(' ? 1 : text[i] == ')' ? -1 : 0;
+        commas += depth == 0 && text[i] == ',';
+    }
+    // (over(...) has two overloads, the second named back as active when
+    // the client says which it shows: activeSignatureHelp.)
+    size_t name = open - 1;
+    while (name > 0 && word_char(text[name - 1])) --name;
+    if (text.compare(name, open - 1 - name, "over") == 0) {
+        const long shown = params["context"]["activeSignatureHelp"]["activeSignature"].integer(0);
+        return reply(id, R"x({"signatures":[{"label":"void over(int a)","parameters":[{"label":"int a"}]},)x"
+                         R"x({"label":"void over(int a, int b)","parameters":[{"label":"int a"},{"label":"int b"}]}],"activeSignature":)x" +
+                             std::to_string(shown) + R"x(,"activeParameter":)x" + std::to_string(commas) + "}");
+    }
     // The first two parameters are given by position, the third by its text.
     reply(id, R"x({"signatures":[{"label":"void call(int first, const char* second, double third)",)x"
               R"x("documentation":"Calls it.",)x"
@@ -581,6 +611,18 @@ void definition(Value id, Value params) {
     }
     const std::vector<size_t> at = places_of(text, word_at(off));
     if (at.empty()) return reply(id, "null");
+    if (word_at(off) == "twice") {  // (an overloaded name: every place it is)
+        std::string r = "[";
+        for (const size_t a : at) {
+            if (r.size() > 1) r += ',';
+            r += "{\"uri\":";
+            json::quote(r, uri);
+            r += ",\"range\":";
+            range_json(r, a, a + 5);
+            r += "}";
+        }
+        return reply(id, r + "]");
+    }
     std::string r = "[{\"uri\":";
     json::quote(r, uri);
     r += ",\"range\":";
@@ -1465,6 +1507,7 @@ int main(int argc, char** argv) {
         else if (a == "--slow" && i + 1 < argc) slow_ms = std::atoi(argv[++i]);
         else if (a == "--late" && i + 1 < argc) late_ms = std::atoi(argv[++i]);
         else if (a == "--die-after" && i + 1 < argc) die_after = std::atol(argv[++i]);
+        else if (a == "--crash-once" && i + 1 < argc) crash_once = argv[++i];
         else if (a == "--items" && i + 1 < argc) pad_items = std::atol(argv[++i]);
         else if (a == "--quiet") quiet = true;
         else if (a == "--pull") pull = true;
@@ -1502,6 +1545,10 @@ int main(int argc, char** argv) {
         const std::string_view method = v["method"].str();
         const Value id = v["id"], params = v["params"];
         if (params["textDocument"]["uri"].is_string() && method != "textDocument/didOpen") select(std::string(params["textDocument"]["uri"].str()));
+        if (!crash_once.empty() && method != "initialize" && method != "initialized" && method != "textDocument/didOpen" && access(crash_once.c_str(), F_OK) != 0) {
+            if (FILE* f = std::fopen(crash_once.c_str(), "w")) std::fclose(f);
+            std::abort();
+        }
         if (method == "initialize" && !started_log.empty())
             if (FILE* f = std::fopen(started_log.c_str(), "w")) {
                 for (const std::string& w : rest_args) std::fprintf(f, "%s\n", w.c_str());

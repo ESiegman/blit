@@ -204,7 +204,7 @@ int App::run(const Options& opt) {
                                               : ("no grammar installed for " + lang).c_str());
         std::string program;
         const std::vector<LspServer> servers = lsp_server_list(cfg_.lsp_servers);
-        const LspServer* server = cfg_.lsp && !pane_->doc->ed.path.empty() ? Lsp::pick(servers, lang, &program) : nullptr;
+        const LspServer* server = cfg_.lsp && !pane_->doc->ed.path.empty() ? Lsp::pick(servers, lsp_language(lang), &program) : nullptr;
         std::printf("lsp         %s\n", server             ? (server->name + "  (" + program + ")").c_str()
                                         : !cfg_.lsp          ? "off"
                                         : pane_->doc->ed.path.empty()   ? "no file"
@@ -625,6 +625,10 @@ void App::want_grammars() {
         const std::string lang = file_language();
         if (!lang.empty() && find_grammar(list, lang)) wanted.push_back(lang);
     }
+    // (And what each is installed along with, which one installed before it was may lack.)
+    for (size_t i = 0, n = wanted.size(); i < n; ++i)
+        if (const GrammarSource* g = find_grammar(list, grammar_parser(list, wanted[i])))
+            for (const std::string& w : g->with) wanted.push_back(w);
     bool asked = false;
     for (std::string& name : wanted) {
         name = grammar_parser(list, name);  // (an alias: the grammar it uses)
@@ -651,7 +655,10 @@ void App::sync_grammars() {
         // An open file may have been waiting for it (an alias's file too).
         const std::vector<GrammarSource> list = grammar_list(cfg_.grammars);
         for_each_doc([&] {
-            if (d.name != grammar_parser(list, file_language()) || (pane_->doc->syntax.active() && pane_->doc->syntax.language() == d.name)) return;
+            const std::string own = grammar_parser(list, file_language());
+            const GrammarSource* g = find_grammar(list, own);
+            const bool along = g && std::ranges::find(g->with, d.name) != g->with.end() && pane_->doc->syntax.active();  // (what it is installed along with: painted again, with it)
+            if (!along && (d.name != own || (pane_->doc->syntax.active() && pane_->doc->syntax.language() == d.name))) return;
             stop_syntax();
             start_syntax(static_cast<u64>(std::max(0.0, pane_->doc->scroll_y)) / static_cast<u64>(text_ch()));
         });

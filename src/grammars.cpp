@@ -34,7 +34,7 @@ const std::vector<GrammarSource>& builtin_grammars() {
     // when this list was written (the tag is in the comment). A commit
     // names exact contents, so what gets compiled is what was looked at.
     static const std::vector<GrammarSource> list = {
-        // The languages blit has built in: C, C++ (HIP files too) and Python.
+        // The languages blit has built in: C, C++ and Python.
         {.name = "c", .repo = "tree-sitter/tree-sitter-c", .rev = "b780e47fc780ddc8da13afa35a3f4ed5c157823d"},                         // v0.24.2
         {.name = "cpp", .repo = "tree-sitter/tree-sitter-cpp", .rev = "f41e1a044c8a84ea9fa8577fdd2eab92ec96de02", .inherits = {"c"}},  // v0.23.4
         {.name = "python", .repo = "tree-sitter/tree-sitter-python", .rev = "293fdc02038ee2bf0e2e206711b69c90ac0d413f"},               // v0.25.0
@@ -44,8 +44,12 @@ const std::vector<GrammarSource>& builtin_grammars() {
         {.name = "json", .repo = "tree-sitter/tree-sitter-json", .rev = "ee35a6ebefcef0c5c416c0d1ccec7370cfca5a24"},                   // v0.24.8
         {.name = "toml", .repo = "tree-sitter-grammars/tree-sitter-toml", .rev = "64b56832c2cffe41758f28e05c756a3a98d16f41"},          // v0.7.0
         {.name = "yaml", .repo = "tree-sitter-grammars/tree-sitter-yaml", .rev = "7708026449bed86239b1cd5bce6e3c34dbca6415"},          // v0.7.2
+        // (Markdown is two grammars: the blocks, and the text inside them,
+        // emphasis, code spans and links, which the first injects.)
         {.name = "markdown", .repo = "tree-sitter-grammars/tree-sitter-markdown", .rev = "41ff24a6c775492c543b09228aeb98d1cd2b3a0f",
-         .path = "tree-sitter-markdown"},                                                                                              // v0.5.4
+         .path = "tree-sitter-markdown", .with = {"markdown_inline"}},                                                                 // v0.5.4
+        {.name = "markdown_inline", .repo = "tree-sitter-grammars/tree-sitter-markdown", .rev = "41ff24a6c775492c543b09228aeb98d1cd2b3a0f",
+         .path = "tree-sitter-markdown-inline", .display = "Markdown (inline)"},                                                       // v0.5.4
         {.name = "bash", .repo = "tree-sitter/tree-sitter-bash", .rev = "a06c2e4415e9bc0346c6b86d401879ffb44058f7"},                   // v0.25.1
         {.name = "lua", .repo = "tree-sitter-grammars/tree-sitter-lua", .rev = "10fe0054734eec83049514ea2e718b2a56acd0c9"},            // v0.5.0
         // Hardware: SystemVerilog, with Verilog (a subset) parsed by its
@@ -75,6 +79,9 @@ const std::vector<GrammarSource>& builtin_grammars() {
         // GPU kernels.
         {.name = "cuda", .repo = "tree-sitter-grammars/tree-sitter-cuda", .rev = "d58080a327756e4d1d16ec329ba7cb2048f6c6cd", .inherits = {"cpp"},
          .display = "CUDA"},                                                                                                           // v0.21.2
+        // HIP: CUDA's grammar reads its kernels' qualifiers (__global__,
+        // __shared__) and launches (<<<...>>>), which C++'s makes errors of.
+        {.name = "hip", .parser = "cuda", .display = "HIP"},
         // Firmware: assembly (GNU as and the like), linker scripts, devicetree and Kconfig.
         {.name = "asm", .repo = "RubixDev/tree-sitter-asm", .rev = "5bb5b03e3c1ce5853b5282b9fba060f7c7bbf11e", .display = "Assembly"},  // v0.24.0
         // The RP2040's and RP2350's PIO programs (.pio): no grammar of their
@@ -121,6 +128,7 @@ std::vector<GrammarSource> grammar_list(const std::vector<GrammarSource>& from_s
             if (g.inherits.empty()) g.inherits = b.inherits;
             if (g.comment.empty()) g.comment = b.comment;
             if (g.display.empty()) g.display = b.display;
+            if (g.with.empty()) g.with = b.with;
         }
         list.push_back(std::move(g));
     }
@@ -338,6 +346,12 @@ bool install_one(const GrammarSource& g, std::string* err, const std::function<v
         *err = "no queries/highlights.scm in " + g.repo;
         return false;
     }
+    // Its injections, where it says what other languages its files have in
+    // them (Markdown's code blocks and inline text): beside its highlights.
+    std::string injections;
+    for (const std::string& q : {base + "/queries/injections.scm", top + "/queries/injections.scm",
+                                 base + "/queries/" + g.name + "/injections.scm", top + "/queries/" + g.name + "/injections.scm"})
+        if (g.queries.empty() && read_file(q, &injections)) break;
 
     // Compile. The scanner, when a grammar has one, is C, or C++ in a few
     // older grammars.
@@ -401,6 +415,12 @@ bool install_one(const GrammarSource& g, std::string* err, const std::function<v
         query = head + "\n" + query;
     }
     const std::string query_path = dir + "/queries/" + g.name + "/highlights.scm", parser_path = dir + "/parsers/" + g.name + ".so";
+    const std::string injections_path = dir + "/queries/" + g.name + "/injections.scm";
+    if (injections.empty()) std::remove(injections_path.c_str());
+    else if (!write_file(injections_path + ".new", injections) || rename((injections_path + ".new").c_str(), injections_path.c_str()) != 0) {
+        *err = "cannot write into " + dir;
+        return false;
+    }
     if (!write_file(query_path + ".new", query) || rename((query_path + ".new").c_str(), query_path.c_str()) != 0 ||
         rename(built.c_str(), parser_path.c_str()) != 0 || !write_file(dir + "/parsers/" + g.name + ".rev", stamp_of(g))) {
         *err = "cannot write into " + dir;
@@ -438,7 +458,14 @@ bool install_with_parents(const std::vector<GrammarSource>& list, const std::str
             return false;
         }
     }
-    return install_one(*g, err, say);
+    if (!install_one(*g, err, say)) return false;
+    // (What it is installed along with: its file still coloured without one that fails.)
+    for (const std::string& w : g->with) {
+        const GrammarSource* x = find_grammar(list, w);
+        std::string ignored;
+        if (x && grammar_state(*x) != GrammarState::kInstalled) install_one(*x, &ignored, say);
+    }
+    return true;
 #endif
 }
 

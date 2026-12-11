@@ -200,13 +200,18 @@ std::string why_no_server(const Config& cfg, const Lsp& lsp, bool following, con
     if (following && lsp.attached() && !lsp.ready()) return lsp.server_name() + " is still starting";
     const std::string why = "No language server for this file: ";
     if (!cfg.lsp) return why + "language servers are off (lsp.enabled in Settings)";
+    if (const Lsp::Down* down = lsp.down_of(d.id)) {
+        if (!down->crashed) return why + down->shown + " would not start (Restart this file's language server tries it again)";
+        if (!down->held) return down->shown + " stopped and is starting again";
+        return why + down->shown + " stopped too often (Restart this file's language server)";
+    }
     if (d.ed.path.empty()) return why + "it has no name yet";
     if (static_cast<double>(d.ed.buf.size()) > static_cast<double>(cfg.lsp_max_mb) * 1048576.0) return why + "it is larger than lsp.max_file_mb (Settings)";
     if (is_remote(d.ed.path)) return why + "none started on its machine";
     char head[128];
     const u64 n = d.ed.buf.read(0, head, sizeof head);
     const std::string_view first(head, static_cast<size_t>(std::min<u64>(n, std::string_view(head, n).find('\n'))));
-    const std::string lang = Syntax::language_for(d.ed.path, first, cfg.grammars);
+    const std::string lang = lsp_language(Syntax::language_for(d.ed.path, first, cfg.grammars));
     if (lang.empty()) return why + "its language is not one blit knows";
     const std::vector<LspServer> servers = lsp_server_list(cfg.lsp_servers);
     const LspServer *missing = nullptr, *broke = nullptr;
@@ -418,7 +423,6 @@ struct App::Assist {
 
     // Signature help.
     bool sig_open = false;
-    u64 sig_line = 0;
     TextBox sig_box;
 
     // Squiggles and the message at the end of the cursor's line, as last
@@ -466,10 +470,16 @@ struct App::Assist {
     // the document in front as of a version of it (the tag the answers
     // come with), by where the name is; what has been asked; when to ask
     // (typing has paused); the notes drawn of them.
+    // Each definition is known by its name, its kind and which of the
+    // definitions so named and so kind it is (lens_name): its count stays
+    // through edits elsewhere, and is asked again only for one whose name
+    // changed or that is new, or for all once the file is saved.
     u64 lens_doc = 0, lens_rev = ~0ull, lens_tag = 0, lens_due_ns = 0;
     bool lens_partial = false;  // (none while the server knows the open files only: counted afresh once it knows more)
-    std::map<u64, u32> lens_counts;
-    std::set<u64> lens_asked;
+    bool lens_reask = false;    // (all to be asked again: saved, or the server knows more)
+    std::map<std::string, u32> lens_counts;
+    std::set<std::string> lens_asked;
+    std::map<u64, std::string> lens_pending;  // asked, by the offset asked at (the answer's): for which definition
     std::vector<GridNote> lens_notes;
     std::vector<std::vector<u32>> lens_cells;
     std::vector<std::string> lens_texts;
@@ -622,7 +632,7 @@ void App::lsp_reconcile() {
             char head[128];
             const u64 n = d.ed.buf.read(0, head, sizeof head);
             const std::string_view first(head, static_cast<size_t>(std::min<u64>(n, std::string_view(head, n).find('\n'))));
-            const std::string lang = Syntax::language_for(d.ed.path, first, cfg_.grammars);
+            const std::string lang = lsp_language(Syntax::language_for(d.ed.path, first, cfg_.grammars));
             std::string host, there;
             const bool remote = split_remote(d.ed.path, &host, &there);
             std::vector<LspServer> theirs;
@@ -771,6 +781,19 @@ void App::sync_lsp() {
     if (news & Lsp::kState) {
         const std::string msg = lsp_.take_message();
         if (!msg.empty()) std::fprintf(stderr, "blit: %s\n", msg.c_str());
+        // A server that stopped by itself: said, and started again (Lsp
+        // waits a moment first), or, too often, held back with a way back.
+        for (const Lsp::Down& c : lsp_.take_crashes()) {
+            const std::string project = c.root.substr(c.root.rfind('/') + 1);
+            if (!c.held) {
+                notify(c.why + ": starting it again", 1);
+                continue;
+            }
+            const std::string shown = c.shown, root = c.root;
+            notify_act(c.why + ", " + std::to_string(c.at.size()) + " times in " + std::to_string(Lsp::kRestartWindowNs / 60'000'000'000ull) +
+                           " minutes: not started again for " + project + " (Show the language server's log says why)",
+                       2, "Restart", [this, shown, root] { lsp_restart_server(shown, root); });
+        }
         // Those servers are out; another one for the language may do.
         for (std::string& name : lsp_.take_failed()) a.failed.push_back(std::move(name));
         for (const Lsp::Missing& m : lsp_.take_missing())
@@ -796,7 +819,7 @@ void App::sync_lsp() {
     if (news & Lsp::kLenses) assist_->lens_key[0] = ~0ull;  // (drawn again)
     if ((news & (Lsp::kState | Lsp::kProgress)) && a.lens_partial != lsp_.partial()) {
         a.lens_partial = lsp_.partial();
-        a.lens_rev = ~0ull;  // (the counts it had asked again, or none)
+        a.lens_reask = true;  // (the counts it had asked again, or none)
     }
     if (news & Lsp::kDiagnostics) {  // (the gutter's marks of fixes, looked at again)
         a.action_lines.clear();
@@ -835,7 +858,6 @@ void App::sync_lsp() {
         const bool open = !lsp_.signature_info().empty();
         if (open || a.sig_open) dirty_ = true;
         a.sig_open = open;
-        if (open) a.sig_line = pane_->doc->ed.buf.line_of(pane_->doc->ed.cursor());
     }
     if ((news & Lsp::kDefinition) && peek_pending_) {  // (asked for a peek: the place in a box, apppeek.cpp)
         peek_pending_ = false;
@@ -878,7 +900,11 @@ void App::sync_lsp() {
     if ((news & Lsp::kHierarchy) && a.hier_waiting) hier_take();
     if (news & Lsp::kCounts) {
         for (const Lsp::RefCount& r : lsp_.take_counts())
-            if (r.tag == a.lens_tag) a.lens_counts[r.offset] = r.count;
+            if (const auto it = a.lens_pending.find(r.offset); r.tag == a.lens_tag && it != a.lens_pending.end()) {
+                a.lens_counts[it->second] = r.count;
+                a.lens_pending.erase(it);
+                a.lens_due_ns = now_ns();  // (room for another to be asked, if any on show is still to be)
+            }
         a.lens_key[0] = ~0ull;  // (drawn again)
         dirty_ = true;
     }
@@ -2107,6 +2133,14 @@ std::string App::lsp_extras_dump(bool colours) {
     return out;
 }
 
+std::string App::signature_dump() {
+    if (!assist_->sig_open) return "no signature";
+    const SignatureInfo& s = lsp_.signature_info();
+    std::string out = s.label;
+    if (s.param_end > s.param_start && s.param_end <= out.size()) out = out.substr(0, s.param_start) + "[" + out.substr(s.param_start, s.param_end - s.param_start) + "]" + out.substr(s.param_end);
+    return out + " " + std::to_string(s.index + 1) + "/" + std::to_string(s.count);
+}
+
 std::string App::completion_dump() {
     const Assist& a = *assist_;
     if (!a.comp_open) return "no completions";
@@ -2363,9 +2397,20 @@ bool App::filter_completions() {
             if (score >= 0) a.shown.push_back({i, score});
         }
     }
-    // The best first; of equals, the server's order.
+    // The best class of match first; within a class, the server's order
+    // where it gave one (it ranks by scope, type and use: the member before
+    // libc's name of the same length), its preselected item first, else the
+    // closer match.
     if (!prefix.empty())
-        std::sort(a.shown.begin(), a.shown.end(), [](const Assist::Shown& x, const Assist::Shown& y) { return x.score != y.score ? x.score > y.score : x.item < y.item; });
+        std::sort(a.shown.begin(), a.shown.end(), [&](const Assist::Shown& x, const Assist::Shown& y) {
+            const int cx = lsp_match_class(x.score), cy = lsp_match_class(y.score);
+            if (cx != cy) return cx > cy;
+            const CompletionItem &ix = items[x.item], &iy = items[y.item];
+            if (ix.preselect != iy.preselect) return ix.preselect;
+            if (ix.sorted != iy.sorted) return ix.sorted;  // (a server's ranked items before the words of the open files)
+            if (!ix.sorted && x.score != y.score) return x.score > y.score;
+            return x.item < y.item;
+        });
     a.comp_prefix = prefix;
     a.comp_from = a.comp_anchor;
     a.comp_serial = comp_items_serial();
@@ -2383,7 +2428,7 @@ bool App::completion_is_typed() {
     Assist& a = *assist_;
     if (!a.comp_open || a.sel >= a.shown.size()) return false;
     const CompletionItem& item = comp_items()[a.shown[a.sel].item];
-    if (!item.extra.empty()) return false;
+    if (!item.extra.empty() || item.replace_tail) return false;
     const Editor& ed = pane_->doc->ed;
     const u64 cur = ed.cursor();
     u64 from = item.replace_from != ~0ull ? std::min(item.replace_from, cur) : a.comp_anchor;
@@ -2401,8 +2446,10 @@ void App::accept_completion() {
     const u64 cur = pane_->doc->ed.cursor();
     u64 from = item.replace_from != ~0ull ? std::min(item.replace_from, cur) : a.comp_anchor;
     if (from > cur) from = cur;
+    // (and what of the line after the cursor its edit covers: the rest of a word, a closing quote)
+    const u64 to = item.replace_tail ? std::min<u64>(cur + item.replace_tail, pane_->doc->ed.line_end(pane_->doc->ed.buf.line_of(cur))) : cur;
     if (item.snippet) {  // with its tab stops: the edits elsewhere first (all before it), then it
-        u64 at = from, end = cur;
+        u64 at = from, end = to;
         std::vector<CompletionItem::Extra> extra = item.extra;
         std::sort(extra.begin(), extra.end(), [](const auto& x, const auto& y) { return x.start > y.start; });
         for (const CompletionItem::Extra& x : extra) {
@@ -2414,7 +2461,7 @@ void App::accept_completion() {
         snippet_expand(item.insert, at, end, {});
         return;
     }
-    pane_->doc->ed.replace(from, cur, item.insert);
+    pane_->doc->ed.replace(from, to, item.insert);
     // Edits elsewhere (an import, say), last first so earlier ones stay put.
     if (!item.extra.empty()) {
         u64 end = pane_->doc->ed.cursor();
@@ -2588,7 +2635,10 @@ int App::lsp_wait_ms() const {
 
 void App::lsp_tick() {
     Assist& a = *assist_;
-    if (const u64 stop = lsp_.next_tick_ns(); stop && now_ns() >= stop) lsp_.tick();
+    if (const u64 stop = lsp_.next_tick_ns(); stop && now_ns() >= stop && lsp_.tick()) {  // (a server that stopped: its pause is over)
+        lsp_pending_ = true;
+        dirty_ = true;
+    }
     if (a.extras_due_ns && now_ns() >= a.extras_due_ns) {  // (a frame asks for the hints and colours now due)
         a.extras_due_ns = 0;
         dirty_ = true;
@@ -2676,7 +2726,14 @@ void App::goto_definition() {
     // (Python, and the server finds nothing, or only a stub or a library's
     // file: the C++ the name is bound to, from the project's bindings.)
     if (bindings_definition(&loc)) return;
-    if (!loc.valid()) return;
+    // Several (an overloaded name, a virtual call, a module defined in two
+    // places): listed, to choose from, as the references are.
+    if (lsp_.definition_places().size() > 1) {
+        remember_place();
+        lsp_show_places(lsp_.definition_places(), "Definition");
+        return;
+    }
+    if (!loc.valid()) return definition_missing();
     const bool utf16 = lsp_.counts_utf16();
     const Assist::Place here{lsp_.path(), pane_->doc->ed.cursor()};
     jump_record();  // (Ctrl+- comes back here: app.cpp)
@@ -2691,6 +2748,30 @@ void App::goto_definition() {
     }
     pane_->doc->ed.move_to(Lsp::offset_at(pane_->doc->ed.buf, loc.line, loc.character, utf16), false);
     scroll_to_cursor(true);
+}
+
+// The server found no definition: one the syntax tree has in this file,
+// by its name, else said, with the project searched for the name offered.
+void App::definition_missing() {
+    Doc& d = *pane_->doc;
+    const u64 cur = d.ed.cursor();
+    u64 a = cur, b = cur;
+    char ch = 0;
+    while (a > 0 && cur - a < 256 && d.ed.buf.read(a - 1, &ch, 1) == 1 && word_byte(static_cast<u8>(ch))) --a;
+    while (b < d.ed.buf.size() && b - cur < 256 && d.ed.buf.read(b, &ch, 1) == 1 && word_byte(static_cast<u8>(ch))) ++b;
+    const std::string word = d.ed.buf.text(a, b - a);
+    if (word.empty()) return notify("No definition found", 1);
+    for (const SyntaxScope& sc : d.syntax.structure().scopes) {
+        const std::string_view name = sc.name;
+        const bool same = name == word || (name.size() > word.size() + 2 && name.ends_with(word) && name.substr(0, name.size() - word.size()).ends_with("::"));
+        if (!same || sc.name_at >= d.ed.buf.size() || (cur >= sc.name_at && cur <= sc.name_at + name.size())) continue;
+        jump_record();
+        assist_->back.push_back({lsp_.path(), cur});
+        d.ed.move_to(sc.name_at, false);
+        scroll_to_cursor(true);
+        return notify("The server found no definition of '" + word + "': this one is the syntax tree's, in this file");
+    }
+    notify_act("No definition found for '" + word + "'", 1, "Search the project", [this, word] { find_open(kFindText, word); });
 }
 
 // A place a server names (a line and a column from 0, the column as the
@@ -2764,12 +2845,11 @@ void App::lsp_typed(std::string_view text) {
         if (text.size() == 1 && lsp_.completion_trigger(c)) request_completion(c);
         else if (ident) request_completion(0);
     }
-    if (text.size() == 1 && lsp_.signature_trigger(c)) {
-        lsp_.signature(pane_->doc->ed.cursor());
-    } else if (a.sig_open) {
-        if (c == ')') lsp_close(kPopSignature);
-        else lsp_.signature(pane_->doc->ed.cursor());
-    }
+    // Signature help: asked when a character the server names is typed,
+    // and again as typing goes on while it shows (an inner call's ")" too:
+    // it closes when the server says the cursor has left the call).
+    if (text.size() == 1 && lsp_.signature_trigger(c)) lsp_.signature(pane_->doc->ed.cursor(), c, a.sig_open);
+    else if (a.sig_open) lsp_.signature(pane_->doc->ed.cursor(), 0, true);
 }
 
 bool App::lsp_completing() const { return assist_->comp_open; }
@@ -2783,6 +2863,13 @@ bool App::lsp_key(const SDL_KeyboardEvent& k) {
     if (k.key == SDLK_ESCAPE && !alt) {
         if (!(a.comp_open || a.comp_pending || a.hover_open || a.sig_open)) return false;
         lsp_close(kPopAll);
+        return true;
+    }
+    // Option+Up and Option+Down: the overloads of the call, while its
+    // signature shows and it has more than one (else the line moves).
+    if (a.sig_open && !a.comp_open && alt && !ctrl && !cmd && !shift && (k.key == SDLK_UP || k.key == SDLK_DOWN) &&
+        lsp_.signature_next(k.key == SDLK_DOWN ? 1 : -1)) {
+        dirty_ = true;
         return true;
     }
     if (a.comp_open) {
@@ -2908,10 +2995,9 @@ void App::lsp_after_key(SDL_Keycode key) {
         if (!still || (a.comp_open && !filter_completions())) lsp_close(kPopCompletion);
         dirty_ = true;
     }
-    if (a.sig_open) {
-        if (pane_->doc->ed.buf.line_of(pane_->doc->ed.cursor()) != a.sig_line) lsp_close(kPopSignature);
-        else lsp_.signature(pane_->doc->ed.cursor());
-    }
+    // (On another line too, as in an argument list one argument a line:
+    // the server says when the cursor is out of the call.)
+    if (a.sig_open) lsp_.signature(pane_->doc->ed.cursor(), 0, true);
 }
 
 // A mouse press. True if it was used up here: a click on the completion
@@ -3779,55 +3865,91 @@ std::string App::hier_dump() {
 
 // ---------------------------------------------------------------- reference counts
 
+// Whether a server finds references by searching the whole project each
+// time, with no index (pyright and its kin, pylsp): counts after every
+// definition would keep it busy, so they are not asked of it unless
+// lsp.reference_counts is set on.
+static bool references_unindexed(const std::string& server) {
+    const std::string name = server.substr(0, server.find('@'));
+    return name == "pyright" || name == "basedpyright" || name == "pylsp" || name == "jedi" || name == "jedi-language-server";
+}
+
 // After each definition on show in the split in front (a function, a
 // method, a class, a struct, as the syntax tree has them), how many
 // references the server finds to it, muted. Asked for once typing has
-// paused, a definition at a time as it comes into view; all asked again
-// when the text changes or a file is saved.
+// paused, a few at a time as they come into view; through edits each
+// keeps its count (asked again only for a definition that is new or
+// renamed), and all are asked again when the file is saved.
 void App::lens_marks(FrameDesc& fd) {
     Assist& a = *assist_;
     if (focus_view_ >= fd.view_count || !lsp_.ready() || lsp_doc_ != pane_->doc) return;
     Doc& d = *pane_->doc;
     // (Counts: none while clangd knows the open files only, which would count those alone.)
-    const bool counts = cfg_.lsp_ref_counts && lsp_.can_references() && !lsp_.partial();
+    const bool counts = cfg_.lsp_ref_counts && lsp_.can_references() && !lsp_.partial() && (cfg_.lsp_ref_counts_set || !references_unindexed(lsp_.server_name()));
     const bool lenses = cfg_.lsp_code_lenses && lsp_.can_lens(d.id);
     if (!counts && !lenses) return;
     const u64 now = now_ns();
-    if (a.lens_doc != d.id || a.lens_rev != d.ed.revision()) {  // (another file, or this one changed: the counts it had are gone)
+    constexpr size_t kInFlight = 3;  // (references asked at once: the server's workers are left for the file being typed in)
+    if (a.lens_doc != d.id) {  // (another file: the counts it had are gone)
         a.lens_doc = d.id;
         a.lens_rev = d.ed.revision();
         ++a.lens_tag;
         a.lens_counts.clear();
         a.lens_asked.clear();
+        a.lens_pending.clear();
+        a.lens_reask = false;
+        a.lens_due_ns = now + 400'000'000ull;
+        a.lens_key[0] = ~0ull;
+    } else if (a.lens_reask) {  // (saved, or the server knows more: each asked again, its count shown meanwhile)
+        a.lens_reask = false;
+        a.lens_rev = d.ed.revision();
+        ++a.lens_tag;
+        a.lens_asked.clear();
+        a.lens_pending.clear();
+        a.lens_due_ns = now + 150'000'000ull;
+        a.lens_key[0] = ~0ull;
+    } else if (a.lens_rev != d.ed.revision()) {  // (typed in: the new and renamed ones asked once typing has paused)
+        a.lens_rev = d.ed.revision();
         a.lens_due_ns = now + 400'000'000ull;
         a.lens_key[0] = ~0ull;
     }
     GridSpec& g = fd.views[focus_view_].grid;
     const std::vector<SyntaxScope>& scopes = d.syntax.structure().scopes;
     auto counted = [](u8 kind) { return kind == 12 || kind == 6 || kind == 5 || kind == 23 || kind == 9 || kind == 11 || kind == 10; };
-    const bool due = a.lens_due_ns && now >= a.lens_due_ns;
-    if (due) {
-        a.lens_due_ns = 0;
-        size_t asked = 0;
+    // Each counted definition on show, by its name (see Assist::lens_counts).
+    std::vector<std::pair<const SyntaxScope*, std::string>> shown;
+    {
+        std::map<std::string, u32> seen;
         for (const SyntaxScope& sc : scopes) {
-            if (!counts) break;
-            if (!counted(sc.kind) || sc.name_at >= d.ed.buf.size() || a.lens_asked.contains(sc.name_at)) continue;
+            if (!counted(sc.kind) || sc.name_at >= d.ed.buf.size()) continue;
+            std::string name = sc.name + '\x1f' + std::to_string(sc.kind);
+            name += '\x1f' + std::to_string(seen[name]++);
             const u64 line = d.ed.buf.line_of(sc.name_at);
-            if (line < g.top_line || line >= g.bottom()) continue;
-            a.lens_asked.insert(sc.name_at);
-            lsp_.count_references(last_name_part(d.ed.buf, sc.name_at), a.lens_tag);  // (a member defined out of its class: its own count, not the class's)
-            if (++asked == 40) break;
+            if (line >= g.top_line && line < g.bottom()) shown.emplace_back(&sc, std::move(name));
         }
-    } else if (!a.lens_due_ns && counts) {  // (scrolled to more: asked for in a moment)
-        for (const SyntaxScope& sc : scopes)
-            if (counted(sc.kind) && sc.name_at < d.ed.buf.size() && !a.lens_asked.contains(sc.name_at)) {
-                const u64 line = d.ed.buf.line_of(sc.name_at);
-                if (line >= g.top_line && line < g.bottom()) {
-                    a.lens_due_ns = now + 150'000'000ull;
-                    break;
-                }
-            }
     }
+    // (While the server says it is busy, an index being built: asked once it is done.)
+    const bool busy = lsp_.progress_of(d.id) != nullptr;
+    const bool due = a.lens_due_ns && now >= a.lens_due_ns;
+    if (due && counts && !busy) {
+        a.lens_due_ns = 0;
+        for (const auto& [sc, name] : shown) {
+            if (lsp_.counts_asked() >= kInFlight) break;
+            if (a.lens_asked.contains(name)) continue;
+            a.lens_asked.insert(name);
+            const u64 at = last_name_part(d.ed.buf, sc->name_at);  // (a member defined out of its class: its own count, not the class's)
+            a.lens_pending[at] = name;
+            lsp_.count_references(at, a.lens_tag);
+        }
+    } else if (due) {
+        a.lens_due_ns = 0;
+    }
+    if (!a.lens_due_ns && counts && !busy)  // (more on show to ask for, or scrolled to more: asked for as the answers come, or in a moment)
+        for (const auto& [sc, name] : shown)
+            if (!a.lens_asked.contains(name)) {
+                if (lsp_.counts_asked() < kInFlight) a.lens_due_ns = now + 150'000'000ull;
+                break;
+            }
     // The server's lenses: the whole file's, once typing has paused.
     if (lenses && !a.lens_due_ns && !lsp_.lenses_current(d.id)) lsp_.ask_lenses(d.id);
     const std::vector<CodeLens>* server = lenses ? lsp_.lenses(d.id) : nullptr;
@@ -3837,7 +3959,10 @@ void App::lens_marks(FrameDesc& fd) {
         a.lens_texts.clear();
         return;
     }
-    const u64 key[6] = {a.lens_tag, g.top_line, g.bottom(), a.lens_counts.size(), font_->generation(), server ? lsp_.lenses_generation(d.id) + 1 : 0};
+    u64 counted_sum = a.lens_counts.size();  // (what the counts on show are: drawn again when any changes)
+    for (const auto& [sc, name] : shown)
+        if (const auto it = a.lens_counts.find(name); it != a.lens_counts.end()) counted_sum = counted_sum * 1000003 + it->second + sc->name_at;
+    const u64 key[6] = {a.lens_rev, g.top_line, g.bottom(), counted_sum, font_->generation(), server ? lsp_.lenses_generation(d.id) + 1 : 0};
     if (!std::equal(std::begin(key), std::end(key), std::begin(a.lens_key))) {
         std::copy(std::begin(key), std::end(key), std::begin(a.lens_key));
         a.lens_notes.clear();
@@ -3846,10 +3971,12 @@ void App::lens_marks(FrameDesc& fd) {
         a.lens_hits.clear();
         // Each line's pieces: its definition's count first, then the server's lenses, in order.
         std::map<u64, std::vector<std::pair<std::string, Assist::LensHit>>> lines;
-        for (const auto& [at, n] : a.lens_counts) {
-            if (at >= d.ed.buf.size()) continue;
-            const u64 line = d.ed.buf.line_of(at);
-            if (line < g.top_line || line >= g.bottom() || lines.contains(line)) continue;
+        for (const auto& [sc, name] : shown) {
+            const auto it = a.lens_counts.find(name);
+            if (it == a.lens_counts.end()) continue;
+            const u64 at = last_name_part(d.ed.buf, sc->name_at), line = d.ed.buf.line_of(sc->name_at);
+            if (lines.contains(line)) continue;
+            const u32 n = it->second;
             lines[line].push_back({n == 1 ? "1 reference" : std::to_string(n) + " references", {line, 0, 0, false, at}});
         }
         if (server)
@@ -4123,7 +4250,7 @@ void App::command_answer(const std::string& name, const std::string& result, boo
 
 // A file saved: what refers to what may have changed.
 void App::lens_saved() {
-    if (assist_) assist_->lens_rev = ~0ull;
+    if (assist_) assist_->lens_reask = true;
 }
 
 // (Tests: lspwait.) Something asked of the language servers not answered,
@@ -4140,7 +4267,7 @@ bool App::lsp_asking() const {
 // Counts due to be asked for, or asked for and not yet answered.
 bool App::lens_waiting() const {
     const Assist& a = *assist_;
-    return a.lens_due_ns || a.lens_asked.size() > a.lens_counts.size() || lsp_.asking();
+    return a.lens_due_ns || !a.lens_pending.empty() || lsp_.asking();
 }
 
 // For the tests: the counts drawn in the split in front, or none.
@@ -4331,14 +4458,59 @@ void App::lsp_restart() {
     notify(cfg_.lsp ? "Language servers started again" : "Language servers are off (lsp.enabled in Settings)");
 }
 
-std::vector<std::string> App::lsp_failed() const { return assist_ ? assist_->failed : std::vector<std::string>(); }
+// "Restart this file's language server": that one alone stopped (if it
+// runs) and started again, forgiven if it had stopped too often; the
+// other servers, the other projects' too, go on as they are.
+void App::lsp_restart_one() {
+    if (!cfg_.lsp) return notify("Language servers are off (lsp.enabled in Settings)");
+    Doc* d = pane_->doc;
+    stop_lsp(true);
+    const std::string name = lsp_.restart(d->id);
+    assist_->tried.clear();
+    start_lsp();
+    notify(name.empty() ? "No language server for this file" : name + " started again", name.empty() ? 1 : 0);
+}
+
+void App::lsp_restart_server(const std::string& shown, const std::string& root) {
+    stop_lsp(true);
+    const bool any = lsp_.restart_server(shown, root);
+    assist_->tried.clear();
+    start_lsp();
+    if (any) notify(shown + " started again");
+}
+
+// A click on the status bar's "clangd (stopped)": start it again, its log,
+// or every server's state.
+void App::lsp_down_choose() {
+    const Lsp::Down* d = lsp_.down_of(pane_->doc->id);
+    if (!d) return lsp_servers_show();
+    const std::string name = d->name, shown = d->shown;
+    find_choose_item(d->why.empty() ? shown : d->why, {"Restart " + shown, "Show " + shown + "'s log", "Show the language servers"}, [this, name](int i) {
+        if (i == 0) lsp_restart_one();
+        else if (i == 1) lsp_log_of(name);
+        else if (i == 2) lsp_servers_show();
+    });
+}
+
+std::vector<std::string> App::lsp_failed() const {
+    std::vector<std::string> out = assist_ ? assist_->failed : std::vector<std::string>();
+    for (const Lsp::Down& d : lsp_.downs())
+        if (d.remote.empty() && (!d.crashed || d.held)) out.push_back(d.shown);
+    return out;
+}
 
 // "Show the language server's log": the log of the server the file in
-// front has (else the last one started), opened as a file.
+// front has (else the last one started, or the one it went without),
+// opened as a file.
 void App::lsp_log() {
     std::string name = lsp_.attached() ? lsp_.server_name() : std::string();
+    if (const Lsp::Down* d = name.empty() ? lsp_.down_of(pane_->doc->id) : nullptr) name = d->name;
     if (const size_t at = name.find('@'); at != std::string::npos) name.resize(at);  // (another machine's: name@host)
     if (name.empty()) return notify("No language server for this file", 1);
+    lsp_log_of(name);
+}
+
+void App::lsp_log_of(const std::string& name) {
     const std::string path = Lsp::log_path(name);
     if (fs_kind(path) != 1) return notify("No log of " + name + " yet", 1);
     open_path(path.c_str(), true);

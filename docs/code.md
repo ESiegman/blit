@@ -1053,11 +1053,15 @@ made); on a Mac, every folder under it.
   method, class and struct on show (as the syntax tree finds them), how
   many references the server finds to it, muted ("3 references", the
   definition itself not counted). They are asked for once typing has
-  paused for a moment, each as its definition comes into view, and again
-  when the text changes or a file is saved. A click on one lists those
-  references, as Find references does. None are shown while clangd knows
-  only the open files (they would count those alone), and all come once
-  its index is built.
+  paused for a moment, a few at a time as their definitions come into
+  view. Each keeps its count while you type (only a new or renamed
+  definition is asked for), and all are asked again when the file is
+  saved. A click on one lists those references, as Find references does.
+  None are shown while clangd knows only the open files (they would count
+  those alone), and all come once its index is built; none are asked
+  while a server says it is busy (indexing). pyright, basedpyright and
+  pylsp search the whole project for each, so they are asked only when
+  the settings set `lsp.reference_counts = true` themselves.
 - **Code lenses**, with `lsp.code_lenses`: what a server says about a
   stretch of the file (rust-analyzer's "Run" and "Debug" over a test, a
   count of implementations) after its line, muted, beside the reference

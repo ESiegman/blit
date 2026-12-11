@@ -501,6 +501,31 @@ def test_rename(t):
 TEXT_END = "cmd+Down" if sys.platform == "darwin" else "ctrl+End"
 
 
+def test_several_definitions(t):
+    # A name the server finds several definitions of: listed to choose from;
+    # none: said, not nothing.
+    setup(t)
+    P = t.path("proj")
+    t.write("proj/two.cpp", "int twice(int);\nint twice(double);\nint x = twice(1);\n")
+    t.check("several: listed", got(t, "diagwait;key:Down;key:Down;key:End;key:Left;key:Left;key:Left;key:Left;key:F12;lspwait;finddump", P + "/two.cpp"),
+            "pick [] 3 : >two.cpp:1  int twice(int); two.cpp:2  int twice(double); two.cpp:3  int x = twice(1);")
+    t.check("none: said", run(t, "diagwait;key:%s;key:F12;lspwait;frame" % TEXT_END)[1], "blit: No definition found")
+
+
+def test_signature_help(t):
+    # Signature help stays through an inner call's ")" and onto the next line
+    # of an argument list; Option+Down goes to the next overload, which is
+    # named back to the server as typing goes on.
+    setup(t)
+    typed = lambda w: ";".join("text:" + c for c in w)
+    t.check("an inner call closed: still the outer one's, its second argument", got(t, "key:%s;%s;lspwait;%s;lspwait;sigdump" % (TEXT_END, typed("call("), typed("1,f(x)"))), "void call(int first, [const char* second], double third) 1/1")
+    t.check("a new line in the arguments: still shown", got(t, "key:%s;%s;lspwait;%s;key:Return;lspwait;sigdump" % (TEXT_END, typed("call("), typed("1,"))), "void call(int first, [const char* second], double third) 1/1")
+    t.check("the call left: gone", got(t, "key:%s;%s;lspwait;key:End;lspwait;sigdump" % (TEXT_END, typed("call("))), "no signature")
+    over = "key:%s;%s;lspwait;key:alt+Down;sigdump" % (TEXT_END, typed("over("))
+    t.check("Option+Down: the next overload", got(t, over), "void over([int a], int b) 2/2")
+    t.check("and kept as typing goes on", got(t, over + ";%s;lspwait;sigdump" % typed("1,")), "void over(int a, [int b]) 2/2")
+
+
 def test_formatting_and_completion(t):
     # Formatting: the file, the lines selected, Vim's gq, and before a save.
     # A completion that is a snippet: put in with its tab stops, the first
@@ -509,11 +534,22 @@ def test_formatting_and_completion(t):
     P = t.path("proj")
     t.check("a snippet completed: its stops, the first in three places", got(t, "key:%s;text:for_l;key:ctrl+space;lspwait;key:Return;snippetdump" % TEXT_END), "[4:6-4:7,4:13-4:14,4:22-4:23] 4:17-4:18 4:26-4:26")
     t.check("filled in at each stop", got(t, "key:%s;text:for_l;key:ctrl+space;lspwait;key:Return;text:j;key:Tab;text:10;key:Tab;text:go();lsptext" % TEXT_END), "int shared = 1; // ERROR / call(1,   2, 3);    / WARN shared   / for (j = 0; j < 10; ++j) {go()}")
+    # A snippet completed at a stop of another: filled in first; at its end
+    # the outer one goes on from that stop (its next stop on Tab).
+    nested = "key:%s;text:for_l;key:ctrl+space;lspwait;key:Return;key:Tab;text:for_l;key:ctrl+space;lspwait;key:Return;key:Tab;key:Tab" % TEXT_END
+    t.check("a snippet in a snippet: done, the outer one at the stop it was put in", got(t, nested + ";snippetdump"), "4:6-4:7,4:13-4:14,4:47-4:48 [4:17-4:43] 4:51-4:51")
+    t.check("and Tab on to the outer one's next", got(t, nested + ";key:Tab;text:X;lsptext"), "int shared = 1; // ERROR / call(1,   2, 3);    / WARN shared   / for (i = 0; i < for (i = 0; i < n; ++i) {}; ++i) {X}")
     # (A word typed whole, the list offering just it: Return is a new line,
     # not the word put in again with none, as `end` then `end` was `endend`.)
     t.check("(listed first, as typed, a longer one after)", got(t, "key:%s;text:beta;key:ctrl+space;lspwait;frame;compdump" % TEXT_END).split(" || ")[0], "beta  void beta() | betaMax  int betaMax(int)")
     t.check("Return on a completion that is what is typed: a new line", got(t, "key:%s;text:beta;key:ctrl+space;lspwait;frame;key:Return;text:x;lsptext" % TEXT_END), "int shared = 1; // ERROR / call(1,   2, 3);    / WARN shared   / beta / x")
     t.check("(Tab puts it in all the same)", got(t, "key:%s;text:beta;key:ctrl+space;lspwait;frame;key:Tab;text:x;lsptext" % TEXT_END), "int shared = 1; // ERROR / call(1,   2, 3);    / WARN shared   / betax")
+    # Prefixes alike: in the server's order (its sortText ranks by scope and
+    # use), not the shortest first.
+    t.check("the server's order kept among matches alike", got(t, "key:%s;text:al;key:ctrl+space;lspwait;frame;compdump" % TEXT_END).split(" || ")[0], "alpha  int | alphabet  std::string | alpine  const int")
+    # An edit that goes on past the cursor (the closing quote of an #include):
+    # what it covers goes too, not left after what it puts in.
+    t.check("a completion's edit past the cursor: what it covers goes", got(t, 'key:%s;text:#include "al";key:Left;key:ctrl+space;lspwait;frame;key:Return;lsptext' % TEXT_END), 'int shared = 1; // ERROR / call(1,   2, 3);    / WARN shared   / #include "alpha"')
     # One name offered from two modules to import: each row says which.
     t.check("completions alike but for their module: the module beside each", got(t, "key:%s;text:kepler;key:ctrl+space;lspwait;compdump" % TEXT_END).split(" || ")[0], "kepler_dv  orbit.kepler · Auto-import | kepler_dv  orbit.other · Auto-import")
     # An item sent without its documentation: asked for when it is selected.
@@ -987,6 +1023,26 @@ def test_restart_and_log(t):
     t.check("its log: started where and when, what it printed for people, the messages it logged", ("clangd.log" in got) and ("fake: indexing 3 files" in got) and ("[info] fake: ready" in got), True)
     got = " ;; ".join(t.once("lspwait;frame;command:Restart the language server;frame;lspwait;frame;messagewait:Language servers started again;lspdump", t.path("a.cpp"), env={"BLIT_CACHE_DIR": t.path("cache")}))
     t.check("restarted: said, and the file on a server again", ("messagewait:" not in got), True)
+
+
+def test_a_server_that_crashes(t):
+    # A server that stops by itself once up is said to have stopped and is
+    # started again after a moment, the file on it again; one that keeps
+    # stopping is held back (for its project), marked on the status bar,
+    # and started again by hand, alone.
+    setup(t)
+    fake = os.path.join(os.path.dirname(t.binary), "blit_fakelsp")
+    t.init(one("fakec", fake, "--crash-once", t.path("crashed")))
+    t.write(".root", "")
+    t.write("a.cpp", "int main() { WARN }\n")
+    got = " ;; ".join(t.once("lspwait;frame;messagewait:fakec stopped;messagewait:starting it again;lspdumpwait:fakec;lspsettle;lspdump", t.path("a.cpp")))
+    t.check("a crash: said, with how it ended", "fakec stopped (Aborted): starting it again" in got, True)
+    t.check("and started again, the file on it", re.search(r"fakec \S+ 1 \| a\.cpp\+", got) is not None, True)
+    t.init(one("fakec", fake, "--die-after", "3"))
+    got = " ;; ".join(t.once("lspwait;frame;messagewait:not started again;frame;statusdump;lspdump;command:Restart this file's language server;messagewait:fakec started again;lspdumpwait:fakec", t.path("a.cpp")))
+    t.check("stopping again and again: held back, said once", got.count("not started again for") == 1 and "5 times in 3 minutes" in got, True)
+    t.check("and marked on the status bar", "\u00b7 fakec (stopped)" in got, True)
+    t.check("restarted by hand: said", "messagewait:" not in got and "lspdumpwait:" not in got, True)
 
 
 def test_watched_files(t):

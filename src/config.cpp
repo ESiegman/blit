@@ -608,6 +608,7 @@ struct Parser {
                         : key == "lsp.code_lenses"    ? &c.lsp_code_lenses
                                                       : &c.lsp_inline;
             if (!as_bool(v, out)) warn(std::string(key) + " should be true or false");
+            else if (key == "lsp.reference_counts") c.lsp_ref_counts_set = true;
             return;
         }
         if (key.starts_with("format.programs.")) {  // format.programs.LANGUAGE = { "ruff", "format", "-" }

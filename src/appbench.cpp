@@ -950,6 +950,8 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", lsp_extras_dump(arg == "colours").c_str());
         } else if (verb == "lensclick") {  // lensclick:I, the I-th piece of the notes after the lines, clicked
             lens_run(static_cast<size_t>(std::atoll(arg.c_str())));
+        } else if (verb == "sigdump") {  // the signature shown: its label with the argument being typed in [], which overload of how many; or none
+            std::fprintf(stderr, "%s\n", signature_dump().c_str());
         } else if (verb == "compdump") {  // the completion list's rows: label and detail
             std::fprintf(stderr, "%s\n", completion_dump().c_str());
         } else if (verb == "ecdump") {  // the file in front's .editorconfig properties, and where each came from

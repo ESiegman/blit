@@ -527,6 +527,21 @@ def test_language_inside_another(t):
     t.check("a Python block in Markdown: Python's keywords coloured", "keyword" in tokens[-1] or "keyword.function" in tokens[-1], True)
 
 
+def test_markdown_inline_text(t):
+    """Markdown's inline text (emphasis, strong, code spans) coloured by its
+    inline grammar, which the block grammar injects, where it is installed."""
+    setup(t)
+    data = os.environ.get("XDG_DATA_HOME") or os.path.join(os.path.expanduser("~"), ".local", "share")
+    if not os.path.exists(os.path.join(data, "blit", "parsers", "markdown_inline.so")):
+        t.skip("the Markdown inline grammar is not installed")
+    t.write("i.md", "# T\n\nSome **bold** and *slanted* and `code` here.\n")
+    tokens = t.once("frame;settle;tokensdump", t.path("i.md"), size="1000x600")
+    if not tokens or not tokens[-1].startswith("markdown "):
+        t.skip("the Markdown grammar is not installed")
+    got = tokens[-1]
+    t.check("strong text, emphasis and a code span coloured", all(any(n in got for n in w) for w in (("text.strong", "markup.strong"), ("text.emphasis", "markup.italic"), ("text.literal", "markup.raw"))), True)
+
+
 def test_undo_in_a_region_only(t):
     """Undo in the selection only (here, the cursor's line): the newest edit
     there undone where it is now, an edit made later elsewhere (one that
