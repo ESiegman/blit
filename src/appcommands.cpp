@@ -316,12 +316,27 @@ constexpr NeedOf kNeeds[] = {
 
 }  // namespace
 
-// The names a command had (kRenamed), after a space each: the command
-// search finds it by them too ("toggle soft wrap").
+// The words of the names a command had (kRenamed) that its name now has
+// not, after a space each: the command search finds it by them too
+// ("toggle soft wrap"), and only by them, the longer ones (not by every
+// letter of the old name over again, which fuzzy matching finds too much in).
 std::string command_former_names(std::string_view title) {
+    auto words = [](std::string_view s) {
+        std::vector<std::string> out;
+        std::string w;
+        for (const char ch : s) {
+            if (std::isalnum(static_cast<unsigned char>(ch))) w += static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+            else if (!w.empty()) out.push_back(std::move(w)), w.clear();
+        }
+        if (!w.empty()) out.push_back(std::move(w));
+        return out;
+    };
+    const std::vector<std::string> has = words(title);
     std::string out;
     for (const auto& [was, now] : kRenamed)
-        if (now == title) out += " " + std::string(was);
+        if (now == title)
+            for (const std::string& w : words(was))
+                if (w.size() > 3 && std::ranges::find(has, w) == has.end() && out.find(" " + w) == std::string::npos) out += " " + w;  // (not "or not": short words find too much)
     return out;
 }
 
