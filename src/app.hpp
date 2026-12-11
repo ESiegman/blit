@@ -3290,7 +3290,8 @@ private:
     bool debug_stopped() const;
     std::string debug_gpu_focus() const;
     void debug_toggle_break(i64 line = -1);  // (-1: the cursor's)
-    void debug_edit_break();
+    void debug_edit_break(int part = 0);  // (0: its condition, hit count and log message in turn; 1: its condition alone; 2: its log message alone)
+    void debug_breaks_every(bool remove);  // every breakpoint removed, or disabled (all disabled: enabled)
     void debug_send_breaks(const std::string& path);
     bool debug_chosen_break(i64 at, std::string* path, u32* line);
     void debug_enable_break(i64 line = -1);  // (-1: the cursor's, or the Debug tab's chosen)

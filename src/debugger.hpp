@@ -11,6 +11,7 @@
 #include <SDL3/SDL.h>
 
 #include <functional>
+#include <stop_token>
 #include <map>
 #include <memory>
 #include <span>
@@ -139,6 +140,12 @@ public:
         virtual void plot_show(const std::string&) {}     // (a VCD the live watch's scope writes: a wave tab following it)
         virtual void unnotify_starting(const std::string&) {}  // (the messages on show that start so, taken down)
         virtual void plot_changed(const std::string&) {}  // (written to since: the wave tab told)
+        virtual void clip_set(const std::string& text) { SDL_SetClipboardText(text.c_str()); }  // (copied: a value, a call stack)
+        // Work on a worker (a command that may take a while: the main
+        // thread waits on none); what it gives back run on the main thread.
+        virtual void job(std::function<std::function<void()>(std::stop_token)> work) {
+            if (std::function<void()> then = work({})) then();
+        }
     };
 
     Debugger(Host& host, u64& gen);
@@ -151,7 +158,8 @@ public:
     std::string debug_gpu_focus() const;  // ("wave (3,0,0)/1 lane 5" while stopped in a GPU wave; "" otherwise)
     void debug_target(std::string* program, std::string* args, std::string* cwd) const;  // (the Debug tab's program, its arguments and folder)
     void debug_toggle_break(i64 line = -1);  // (-1: the cursor's)
-    void debug_edit_break();
+    void debug_edit_break(int part = 0);  // (0: its condition, hit count and log message in turn; 1: its condition alone; 2: its log message alone)
+    void debug_breaks_every(bool remove);  // every breakpoint removed, or disabled (all disabled: enabled)
     void debug_send_breaks(const std::string& path);
     bool debug_chosen_break(i64 at, std::string* path, u32* line);
     void debug_enable_break(i64 line = -1);  // (-1: the cursor's, or the Debug tab's chosen)
@@ -206,8 +214,16 @@ public:
         i64 ref = 0, named = 0;
         u64 addr = 0;
         bool unreadable = false;  // the debugger could not read it: `value` says why
+        i64 indexed = 0;          // how many elements it has (an array's: DAP's indexedVariables)
+        // A row of `ref`'s elements, not a member: [chunk, chunk + chunk_count),
+        // read when it is opened (an array's of more than a hundred).
+        i64 chunk = -1, chunk_count = 0;
+        std::string expr;  // how to name it in an expression, where the debugger says (DAP's evaluateName)
     };
-    void debug_variables(i64 ref, i64 named, std::function<void(std::vector<DebugVar>)> then);
+    // `ref`'s members; an array's (`indexed` elements) more than a hundred
+    // given as rows of them (DebugVar::chunk), each read when opened by
+    // asking for that range (start, count).
+    void debug_variables(i64 ref, i64 named, std::function<void(std::vector<DebugVar>)> then, i64 indexed = 0, i64 start = -1, i64 count = 0);
     void debug_registers(i64 frame, std::function<void(std::map<std::string, u64, std::less<>>)> then);
     void debug_read_words(u64 addr, u32 count, std::function<void(std::vector<i64>)> then);
     void debug_fault_look();
@@ -329,7 +345,9 @@ public:
     void debug_send_functions();
     void debug_break_function();
     void debug_set_value(u32 var);
-    void debug_watch_writes(u32 var);
+    void debug_watch_writes(u32 var, const std::string& access = "write");  // ("read", "readWrite": its reads, or both)
+    void debug_watch_pick(u32 var);
+    void debug_data_drop(size_t i);
     void debug_send_data();
     void debug_run_to_cursor();
     void debug_jump_to_cursor();
@@ -348,8 +366,11 @@ public:
     void debug_lanevals_ask(u64 gen, size_t row, size_t expr);
     void debug_disp_open();   // "Show the GPU's dispatches"
     void debug_pause_overdue();
+    void debug_request_overdue();  // (a request not answered after a while, while stopped: said, and asked about)
     void debug_toggle_hip_errors();
     void debug_disasm_ask(bool from_ip = false);
+    void debug_disasm_render(u64 at);
+    void debug_disasm_more(int dir);  // (more instructions before (dir < 0) or after those shown)
     void debug_send_instructions();
     void debug_memory_pick();
     void debug_memory_at(const std::string& expr, const std::string& name, const std::string& space = {});
@@ -375,6 +396,9 @@ public:
     void debug_command(const std::string& what);
     void debug_frame(u32 i, bool show);
     void debug_stack();
+    void debug_more_frames();  // more of the call stack, past the 64 frames read at a stop
+    void debug_threads();
+    void debug_refused(u64 stops, const std::string& what, const std::string& why);
     void debug_thread(u32 i);
     void debug_name_waves();
     void debug_watch_eval();
@@ -406,6 +430,7 @@ public:
     void debug_panel_click(int row, int col, const SDL_MouseButtonEvent& b);
     bool debug_panel_key(const SDL_KeyboardEvent& k);
     void debug_panel_wheel(float dy);  // (the mouse wheel over it)
+    void debug_copy(char what);  // the Debug tab's row chosen copied: 'v' its value, 'n' name = value, 'e' it as an expression; on the stack, 's' it, 'a' every thread's
     void debug_set(const std::string& what, const std::string& value);
     std::string debug_dump();
     std::string debug_breaks_dump();
