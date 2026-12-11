@@ -7947,12 +7947,12 @@ void git_test(int seeds) {
             std::string got;
             check(archive_read(z, "big.zip", &b, &why) && b.entries.size() == 1 && !archive_take(b, b.entries[0], &got, &why) && got.empty(),
                   "archives: a zip entry's size it cannot have, refused");
-            // Names that climb out of where they are taken out to: no "..".
+            // Names that climb out of where they are taken out to: not listed.
             Archive c;
-            check(archive_read(zip({{"a/../../../.bashrc", "x"}, {"../up.txt", "y"}}), "up.zip", &c, &why), "archives: names with .. read");
+            check(archive_read(zip({{"a/../../../.bashrc", "x"}, {"../up.txt", "y"}, {"ok.txt", "z"}}), "up.zip", &c, &why), "archives: names with .. read");
             std::string names;
             for (const ArchiveEntry& e : c.entries) names += e.path + " ";
-            check(names == "a/.bashrc up.txt a ", ("archives: .. left out of names: " + names).c_str());
+            check(names == "ok.txt ", ("archives: names with .. left out: " + names).c_str());
         }
         {
             const auto lc = parse_lcov("TN:\nSF:src/a.c\nDA:1,3\nDA:2,0\nDA:3,0,abc\nend_of_record\nSF:/w/b.c\nDA:5,1\nDA:5,0\n", "/r");
@@ -8316,8 +8316,12 @@ void git_test(int seeds) {
                   "git config core.fsmonitor \"touch '" + marker + "'; true\" && printf '#!/bin/sh\\ntouch \"" + marker + ".hook\"\\n' > .git/hooks/pre-commit && "
                   "chmod +x .git/hooks/pre-commit && echo x > a.txt"),
               "an untrusted repository for the git test");
+        // (Asked about by the real path git gives: a Mac's temporary folder
+        // is in /var, a link to /private/var.)
+        char real[PATH_MAX];
+        const std::string treal = realpath(tdir.c_str(), real) ? std::string(real) : tdir;
         std::atomic<bool> held{true};
-        git_trust_check([&](const std::string& root) { return held.load() && root.starts_with(tdir); });
+        git_trust_check([&](const std::string& root) { return held.load() && root.starts_with(treal); });
         auto ran = [&](const std::string& f) { return std::system(("test -e '" + f + "'").c_str()) == 0; };
         {
             Git git;

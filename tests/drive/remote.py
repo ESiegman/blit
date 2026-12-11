@@ -1582,16 +1582,27 @@ def test_passwords_kept_in_the_keychain(t):
                    '  clear) rm -f "$f" ;;\n'
                    'esac\n' % kept, mode=0o755)
     # (On a Mac, security is the tool: a stand-in for it too, so that the
-    # machine's own keychain is not written to.)
-    t.write("bin/security", '#!/bin/sh\n'
-            'cmd=$1; shift; key=; value=\n'
-            'while [ $# -gt 0 ]; do case $1 in -a) key=$2; shift ;; -w) [ $# -gt 1 ] && { value=$2; shift; } ;; esac; shift; done\n'
-            'f="%s/$(printf %%s "$key" | tr -c "A-Za-z0-9" _)"\n'
-            'case $cmd in\n'
-            '  add-generic-password) printf %%s "$value" >"$f" ;;\n'
-            '  find-generic-password) [ -f "$f" ] && { cat "$f"; echo; } ;;\n'
-            '  delete-generic-password) [ -f "$f" ] && rm -f "$f" ;;\n'
-            'esac\n' % kept, mode=0o755)
+    # machine's own keychain is not written to. A password is given to
+    # `security -i` as a line on its standard input, its words quoted, so
+    # that it is not seen in the list of processes.)
+    t.write("bin/security", '#!/usr/bin/env python3\n'
+            'import os, re, shlex, sys\n'
+            'args = sys.argv[1:]\n'
+            'if args == ["-i"]:\n'
+            '    args = shlex.split(sys.stdin.readline())\n'
+            'cmd, key, value = args[0], "", ""\n'
+            'for i, a in enumerate(args):\n'
+            '    if a == "-a" and i + 1 < len(args): key = args[i + 1]\n'
+            '    if a == "-w" and i + 1 < len(args): value = args[i + 1]\n'
+            'f = os.path.join(%r, re.sub("[^A-Za-z0-9]", "_", key))\n'
+            'if cmd == "add-generic-password":\n'
+            '    open(f, "w").write(value)\n'
+            'elif cmd == "find-generic-password" and os.path.exists(f):\n'
+            '    print(open(f).read())\n'
+            'elif cmd == "delete-generic-password" and os.path.exists(f):\n'
+            '    os.remove(f)\n'
+            'else:\n'
+            '    sys.exit(44)\n' % kept, mode=0o755)
     env = {"BLIT_FAKE_PASSWORD": pw, "PATH": os.path.dirname(tool) + ":" + os.environ["PATH"]}
     init = t.write("keep.lua", INIT + "blit.opt.remote.remember_passwords = true\n")
     try:

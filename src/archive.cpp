@@ -32,9 +32,9 @@ u32 le32(const std::string& b, u64 at) { return at + 4 <= b.size() ? le16(b, at)
 u64 le64(const std::string& b, u64 at) { return static_cast<u64>(le32(b, at)) | static_cast<u64>(le32(b, at + 4)) << 32; }
 
 // A path as an archive names it, made plain: '\' as '/', no "./" or '/' at
-// either end, no empty parts, and no ".." (a name that climbs out of the
-// folder it is taken out to, or out of blit's cache as a file is opened:
-// "a/../../.bashrc" is listed as a/.bashrc).
+// either end, no empty parts. A name with a ".." part comes back empty, and
+// so is not listed at all: it would climb out of the folder it is taken out
+// to, or out of blit's cache as a file is opened ("a/../../.bashrc").
 std::string plain_path(std::string_view p) {
     std::string out;
     size_t at = 0;
@@ -42,7 +42,8 @@ std::string plain_path(std::string_view p) {
         size_t end = p.find_first_of("/\\", at);
         if (end == std::string_view::npos) end = p.size();
         const std::string_view part = p.substr(at, end - at);
-        if (!part.empty() && part != "." && part != "..") out += (out.empty() ? "" : "/") + std::string(part);
+        if (part == "..") return {};
+        if (!part.empty() && part != ".") out += (out.empty() ? "" : "/") + std::string(part);
         at = end + 1;
     }
     return out;
