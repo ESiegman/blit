@@ -1080,11 +1080,41 @@ std::string App::lab_dump() {
 
 // ---------------------------------------------------------------- what the project has
 
+// The family beyond the daily work a command is of (init.lua's
+// commands.<family>, Config::cmd_family), or null.
+namespace {
+const char* command_family_of(std::string_view title) {
+    struct Family {
+        const char* name;
+        std::initializer_list<std::string_view> has;
+    };
+    static const Family kFamilies[] = {
+        {"verification", {"UVM", "uvm_config_db", "regression", "functional coverage", "register map", "constraints of the class", "Fuzz the design"}},
+        {"instruments", {"(SCPI)", "to the instrument", "PPK2", "CAN bus", "CAN log", "CAN frame", "BLE devices", "USB device's descriptors", "MCUboot", "TrustZone", "Wokwi"}},
+        {"share", {"Share this session", "shared session"}},
+        {"architecture", {"architecture against its sketch", "dependency structure matrix", "files that change together", "hotspot map", "decision record", "cites this decision", "docs' code references"}},
+        {"eda", {"(KiCad)", "SPICE", "Simulink"}},
+        {"analysis", {"mutation", "Coz", "(RAPL)", "Triton", "projection boxes", "variant", "VUID", "(GitLab)", "Query this database in a buffer"}},
+    };
+    for (const Family& f : kFamilies)
+        for (const std::string_view s : f.has)
+            if (title.find(s) != std::string_view::npos) return f.name;
+    return nullptr;
+}
+}  // namespace
+
 // Whether a command belongs to a kind of target the project (or a file
 // open) has: an FPGA's only with an FPGA project, a board's only with a
 // microcontroller's sources, a GPU's only with kernels. Until the folder
 // has been looked through, and with no folder, what the open files are.
 bool App::lab_allows(std::string_view title) const {
+    // (A family beyond the daily work: init.lua's commands.<family> "off"
+    // hides it, "on" offers it whatever the project has.)
+    if (const char* family = command_family_of(title)) {
+        const std::string mode = command_family(cfg_, family);
+        if (mode == "off") return false;
+        if (mode == "on") return true;
+    }
     auto has = [&](std::string_view s) { return title.find(s) != std::string_view::npos; };
     enum { kAny, kFpgaOnly, kHdl, kMcu, kEspOnly, kStmOnly, kGpuOnly } need = kAny;
     if (has("FPGA") || has("Vivado") || has("timing paths") || has("Show the pins") || has("the ILA") || has("Tcl console") || has("send the lines to the Tcl") ||

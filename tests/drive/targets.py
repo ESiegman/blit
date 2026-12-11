@@ -155,3 +155,16 @@ def test_a_board_named_by_the_run_configuration(t):
     out = scan(t, d, "studiodump")
     t.check("the run configuration's chip: a target", "STM32H743" in names(out), True)
     t.check("and the one picked", [l[2:].split(" | ")[0] for l in out if l.startswith("* ")], ["STM32H743"])
+
+
+def test_command_families(t):
+    """init.lua's commands.<family>: a family beyond the daily work offered
+    as without the setting ("auto"), never ("off"), or always ("on") even
+    where the project's kind would leave it out (UVM's with no HDL)."""
+    d = t.path("plain2")
+    t.write("plain2/CMakeLists.txt", CMAKE)
+    t.write("plain2/main.cpp", "int main() {}\n")
+    ask = "allows:Share this session…;allows:Show the Simulink model;allows:Show the UVM class hierarchy"
+    t.check("auto: as without it", scan(t, d, ask)[-3:], ["yes", "yes", "no"])
+    off = 'lua:blit.opt.commands.share = "off";lua:blit.opt.commands.eda = false;lua:blit.opt.commands.verification = "on";'
+    t.check("off hides a family, on offers it anyway", scan(t, d, off + ask)[-3:], ["no", "no", "yes"])
