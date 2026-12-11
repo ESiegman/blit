@@ -322,7 +322,7 @@ def test_the_installers_folder(t):
     # the new one unpacked beside it and the two swapped, nothing left beside.
     setup(t)
     release(t, "99.0.0")
-    t.write("apps/blit/bin/blit", "old\n")
+    t.write("apps/blit/bin/blit", "old\n", 0o755)  # (a program, as the installer leaves it)
     t.write("apps/blit/share/blit/install.sh", "#!/bin/sh\n")
     t.env["BLIT_UPDATE_TARGET"] = t.path("apps/blit")
     got = run(t, "command:Check for updates")
