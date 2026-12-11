@@ -813,6 +813,7 @@ private:
     void fwimage_readback();
     std::string fwimage_dump();
     bool debug_board_stopped();
+    std::string debug_fault_title();
     void debug_read_bytes(u64 addr, u64 len, std::function<void(std::string, u64)> then);
     void debug_repl(const std::string& line, std::function<void(bool, std::string)> then);
     // Device actions without a debug session (appactions.cpp).
@@ -1698,6 +1699,8 @@ private:
     std::unique_ptr<RemoteWatch> rwatch_;  // (the working folder when it is on another machine: remotewatch.hpp)
     std::string watch_real_;
     u64 watch_due_ns_ = 0, watch_events_ = 0;
+    u64 behind_due_ns_ = 0;  // (behind other windows: the open files looked at every so often, see watch_tick)
+    void reload_behind();
     // (Another machine has no watcher: a task, a debug session or a kernel's
     // cell that ran there and has ended stands in for one.)
     bool ran_there(const std::string& path);
@@ -1711,6 +1714,8 @@ private:
     u8 focus_mode_ = kFocusNone;
     float focus_pt_ = 0;
     bool focus_full_ = false;
+    bool focus_dock_ = false;  // the terminals' split was on show before presentation mode hid it
+    u64 focus_md_source_ = 0;  // presenting a Markdown file: its source, whose tab comes back after (its preview presented)
     // Soft wrap (appwrap.cpp).
     bool wrap_wanted(const Pane& p, const Doc* d = nullptr) const;  // (d: one of its files not in front)
     u32 wrap_width(const Pane& p) const;
@@ -2264,6 +2269,8 @@ private:
     // The Markdown preview (appmarkdown.cpp, markdown.cpp, diagram.cpp): a tab
     // beside a Markdown file that shows it drawn, Mermaid diagrams and all.
     void md_open();
+    void md_present();             // presentation mode on a Markdown file: its preview in its own split, in front
+    bool md_slide(Doc& view, int by);  // presenting a preview: to the next (1) or the one before (-1) of its slides (--- between them, else its headings)
     // The project's shape (apparch.cpp, archmodel.hpp): what changes with
     // the file in front, files that change together with no link, the
     // folders' dependency matrix, the code against a sketch of its
@@ -2569,6 +2576,7 @@ private:
     // Waves (appwave.cpp): a dump in a tab of its own (wavetabs.hpp: what
     // it shows and is asked); Waves lends it the app's services.
     struct Waves;
+    void wave_names_again();
     std::vector<WaveView*> wave_views(bool front) const;  // in their tabs' order (front: those in front of their splits)
     void wave_compare_pick();  // "Waves: compare with another wave tab…"
     // A dump in a tab of its own: after the one in front, or (`in`) in place
@@ -2664,6 +2672,10 @@ private:
     std::string regex_last_;
     void matlab_toolbox_package();  // the project packaged as an .mltbx by MATLAB (appmltbx.cpp)
     void matlab_depends();          // the files and toolboxes the function in front needs (appmltbx.cpp)
+    void hls_clangd();              // a .clangd for an HLS project, with Vitis's include folder (apphls.cpp)
+    void matlab_codegen();          // MATLAB Coder's C for the function in front (appmltbx.cpp)
+    void matlab_codegen_handoff(const std::string& folder, const std::string& fn);  // that C copied into a firmware project
+    void matlab_toolbox_install();  // a MATLAB product added with mpm (install.hpp's "matlab:" keys)
     void slx_pick(std::function<void(const std::string&)> then);  // the .slx in front, else the project's (appslx.cpp)
     void slx_show();  // a Simulink model's systems, read without Simulink (appslx.cpp)
     void slx_run();   // sim() in MATLAB, its logged signals plotted (appslx.cpp)
@@ -3116,6 +3128,7 @@ private:
     std::string bench_variants_;
     // Firmware under QEMU recorded, and replayed stepping back (appqemu.cpp).
     void qemu_record();
+    void qemu_debug_pick();  // "Debug the firmware under QEMU…": an ELF and a machine chosen, a run configuration written for it, F5
     void qemu_replay_pick();  // (a task's run's benchmark results being kept: its scripts' variants)
     u64 nb_spent_ns_ = 0;  // (for the tests: the main thread's time taking in what kernels said)
     // The terminals' split along the bottom, the one the build's output
@@ -3584,6 +3597,7 @@ private:
     void build_note(const std::string& row, const std::string& words);
     const BuildTask* board_config();  // the Run button's run configuration if it has a board, else the first that has one
     const BuildTask* board_config_on(const SerialPortId& port);  // the one whose board's serial port that is (its serial.port, or its probe's serial number), if one is
+    void build_default();  // the folder's build, never a run configuration (the Run button may run one)
     void build_run(int index, const std::string& chosen = {});  // (chosen: the command of a task that asks which, the one chosen)
     void build_option(int row);  // a task of the Build tab's (-1: the Run button's)
     void build_environment_apply();              // the environment chosen, laid over each run configuration's variables
@@ -3800,6 +3814,9 @@ private:
     void git_history(bool lines);
     void git_permalink();  // a web link to the lines chosen, on the clipboard
     void git_compare_pick();
+    void test_after_build(u64 doc, int status);  // (apptest.cpp)
+    std::string build_run_command(u64 doc) const;  // (appbuild.cpp: the command a run's tab ran)
+    void git_branch_pick(const std::string& prompt, std::string_view action);  // the repository's branches listed (a name typed too), then the git command on the one chosen
     void git_compare(const std::string& rev, const std::string& rel);
     // The whole project's diff (appgit.cpp): against a commit (the files as
     // they are), or a branch's since it left another (`base`...HEAD).
@@ -4047,6 +4064,7 @@ public:  // (the leader's menu and the card painters ask these from outside the 
     void lab_tick();
     bool lab_watch_usb() const;
     bool lab_has(int kind) const;
+    bool lab_hdl() const;  // the folder has HDL sources (an FPGA's or a testbench's), as the targets were looked for
     // The right strip's tool windows other than the Inspector (appright.cpp).
     enum : int { kRightOutline = 1, kRightHistory = 2, kRightMessages = 3, kRightScript = 4 };
     struct RightUi;
@@ -4126,6 +4144,7 @@ public:  // (the leader's menu and the card painters ask these from outside the 
     bool leader_mouse_motion(const SDL_MouseMotionEvent& m);
     bool leader_click(const std::string& key);  // (the tests) a click on the card's row for that key, as the mouse would
     bool command_exists(std::string_view title) const;
+    bool command_builtin(std::string_view title) const;  // (one of blit's own, not a plugin's)
 
 private:
     std::string command_keys(std::string_view title, size_t which = 0);  // its first chord (or its `which`th, else its last), as macOS writes it ("" if none)
@@ -4338,6 +4357,7 @@ private:
     void script_expire();
     int script_wait_ms() const;
     void script_jobs();
+    void script_system_done(const std::string& owner, const std::string& program, bool show, int code, std::string_view out, std::string_view err);
     void script_close_floats();
     void script_replace(Doc& d, u64 start, u64 end, std::string_view text);
     void script_group(Doc& d);

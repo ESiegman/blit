@@ -213,6 +213,7 @@ public:
     void debug_fault_look();
     void debug_fault_cm(u64 gen);
     void debug_fault_done(u64 gen);
+    void debug_fault_task(u64 gen, size_t i);  // (the RTOS task that was running, by its kernel's current-task pointer)
     void debug_fault_take();
     void debug_fault_open();  // "Show the fault report"
     // A board's peripherals (its SVD): their tab, a register's hover.
@@ -255,6 +256,7 @@ public:
     // A board's memory read while its session is stopped (the flash read back: appfwimage.cpp):
     // `then` given the bytes, and how many of them were read before one could not be.
     bool debug_board_stopped() const;
+    std::string debug_fault_title() const;  // (the fault stopped at, in a few words; "" for none)
     void debug_read_bytes(u64 addr, u64 len, std::function<void(std::string bytes, u64 read)> then);
     // A line to the debugger as its console takes it (gdb: one of its commands), while stopped: `then` given its output.
     void debug_repl(const std::string& line, std::function<void(bool ok, std::string out)> then);
@@ -294,6 +296,7 @@ public:
     // (the Python frames where the interpreter's frames run them, between
     // the C and C++ frames), the keys going to whichever side has stopped.
     void debug_mixed_start();
+    void debug_mixed_arm();  // (the next Python session, a test's too, gets the native debugger beside it)
     std::string debug_mixed_dump();  // (the tests: that stack, inner first)
     // The debugger's signals (gdb's `info signals`, lldb's `process handle`)
     // in a tab: each stops the program, is said, is passed to it or not.

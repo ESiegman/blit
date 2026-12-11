@@ -588,8 +588,11 @@ void App::git_want(Doc& d) {
         if (!d.rebase->items.empty() && !d.rebase->asked && d.rebase->coloured != d.ed.revision()) git_rebase_colour(d);
         return;
     }
-    if (d.merge) {  // (laid out again for another width)
-        if (d.merge->m && text_cols(*pane_, pane_font(*pane_).cell_w(), minimap_px(*pane_)) != d.merge->cols && pane_->doc == &d) git_merge_lay(d, -1);
+    if (d.merge) {  // (laid out again for another width: its own split's, focused or not, as a side panel opens beside it)
+        Pane* where = nullptr;
+        find_doc(d.id, &where);
+        const Pane& at = where ? *where : *pane_;
+        if (d.merge->m && at.doc == &d && text_cols(at, pane_font(at).cell_w(), minimap_px(at)) != d.merge->cols) git_merge_lay(d, -1);
         return;
     }
     if (!d.blame_at.empty()) {  // a blame tab: its commit's version blamed, once it has come
@@ -1065,7 +1068,12 @@ void App::git_stage_here(bool stage) {
         return;
     }
     GitView& v = *d.gitview;
-    if (!v.diff || v.kind == kViewOther || (v.kind == kViewChanges) != stage) return;
+    // ("All changes", git diff HEAD: what has not been committed, which is
+    // staged as the changes' tab's is, where nothing of the file is staged yet.)
+    const bool all = v.kind == kViewOther && d.title == "All changes";
+    if (all && !stage) return notify("Unstage from the Git tab's staged files, or their (staged) diff: All changes shows staged and not as one");
+    if (!v.diff || (v.kind == kViewOther && !all) || (!all && (v.kind == kViewChanges) != stage))
+        return notify(std::string("Nothing to ") + (stage ? "stage" : "unstage") + " in this tab: a file's changes, or its (changes) or (staged) diff, can be");
     // The lines chosen: those selected (with Vim, Visual mode's), else the
     // hunk the cursor is in.
     std::vector<u8> chosen(v.diff->lines(), 0);
@@ -2299,6 +2307,33 @@ void App::git_compare_pick() {
     find_take_typed([this, rel](const std::string& typed) {
         const size_t a = typed.find_first_not_of(" \t"), b = typed.find_last_not_of(" \t");
         if (a != std::string::npos) git_compare(typed.substr(a, b + 1 - a), rel);
+    });
+}
+
+// "Git: Merge another branch…", "Switch branch…", "Rebase onto branch…":
+// the branches listed, local ones first (a name not listed may be typed).
+void App::git_branch_pick(const std::string& prompt, std::string_view action) {
+    GitUi& g = *gitui_;
+    std::vector<std::string> names, rows;
+    for (const bool remote : {false, true})
+        for (const GitBranch& b : g.m().branches) {
+            if (b.current || b.remote != remote) continue;
+            names.push_back(b.name);
+            rows.push_back(b.name + "  \xC2\xB7 " + (b.remote ? "remote branch" : "branch"));
+        }
+    const std::string act(action);
+    auto go = [this, act](const std::string& name) {
+        if (name.empty()) return;
+        panel_show_git();
+        git_command(act, name);
+    };
+    if (names.empty()) return find_choose(kFindInput, prompt, {}, go);
+    find_choose_item(prompt, std::move(rows), [names, go](int i) {
+        if (i >= 0 && static_cast<size_t>(i) < names.size()) go(names[static_cast<size_t>(i)]);
+    });
+    find_take_typed([go](const std::string& typed) {
+        const size_t a = typed.find_first_not_of(" \t"), b = typed.find_last_not_of(" \t");
+        if (a != std::string::npos) go(typed.substr(a, b + 1 - a));
     });
 }
 

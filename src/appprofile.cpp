@@ -418,6 +418,56 @@ std::string App::prof_target() const {
 
 // ---------------------------------------------------------------- recording
 
+namespace {
+
+// A Python program: a .py, a module (-m NAME), or a script whose first line
+// runs Python, as uv's and pip's console scripts in .venv/bin are. (One of
+// those was recorded as the interpreter's C frames: xctrace, not Python's
+// profilers.)
+bool python_program(const std::string& program) {
+    if (program.ends_with(".py") || program.starts_with("-m ")) return true;
+    if (program.empty() || program.find('/') == std::string::npos || is_remote(program)) return false;  // (another machine's not read: this is asked as the tab is drawn)
+    std::string head;
+    if (!fs_read(program, &head, 256)) return false;
+    return head.starts_with("#!") && head.substr(0, head.find('\n')).find("python") != std::string::npos;
+}
+
+// A program built with the sanitizers (its CMake build folder's cache
+// says -fsanitize): the same program in a build folder of the project's
+// without them, optimized (a preset's release, RelWithDebInfo), when one
+// has been built. "" when there is none, or the program is no such build's.
+// (Profiles of the template's Debug build were half sanitizer frames.)
+std::string unsanitized(const std::string& root, const std::string& program, bool* sanitized) {
+    *sanitized = false;
+    if (root.empty() || is_remote(root) || !program.starts_with(root + "/")) return {};
+    // (its build folder: the nearest folder above it with a CMakeCache.txt)
+    std::string dir = parent_of(program), cache;
+    while (dir.size() > root.size() && !fs_read(dir + "/CMakeCache.txt", &cache, 4u << 20)) dir = parent_of(dir);
+    if (dir.size() <= root.size() || cache.empty()) return {};
+    auto sanitizing = [](const std::string& c) { return c.find("-fsanitize=") != std::string::npos; };
+    if (!sanitizing(cache)) return {};
+    *sanitized = true;
+    const std::string rel = program.substr(dir.size());
+    std::vector<std::string> dirs;
+    for (const FsEntry& e : fs_list(root))
+        if (e.dir && (e.name.starts_with("build") || e.name.starts_with("cmake-build") || e.name == "out")) {
+            dirs.push_back(root + "/" + e.name);
+            for (const FsEntry& in : fs_list(root + "/" + e.name))
+                if (in.dir) dirs.push_back(root + "/" + e.name + "/" + in.name);
+        }
+    for (const std::string& d : dirs) {
+        if (d == dir) continue;
+        std::string c;
+        if (!fs_read(d + "/CMakeCache.txt", &c, 4u << 20) || sanitizing(c)) continue;
+        const bool optimized = c.find("CMAKE_BUILD_TYPE:STRING=Release") != std::string::npos || c.find("CMAKE_BUILD_TYPE:STRING=RelWithDebInfo") != std::string::npos ||
+                               c.find("CMAKE_BUILD_TYPE:STRING=MinSizeRel") != std::string::npos;
+        if (optimized && fs_kind(d + rel) == 1) return d + rel;
+    }
+    return {};
+}
+
+}  // namespace
+
 // (None chosen: the program the folder's build made, if it has made one;
 // looked for each time, so that it is never another folder's.)
 std::string App::prof_program() {
@@ -433,12 +483,26 @@ void App::prof_record(bool built) {
         if (!program.empty() && !program.starts_with("-m ")) u.program = program, u.args = args, u.cwd = cwd;
         else u.program = build_program();
     }
-    const std::string program = u.program;
+    std::string program = u.program;
     if (u.job || program.empty()) return;
     if (!built) return build_first("Record", [this] { prof_record(true); });  // (the folder's build first, where it has one)
+    // (A sanitizers' build: its optimized twin where the project has built
+    // one, else said, as half of what such a profile shows is theirs.)
+    if (u.matlab.empty() && !u.given) {
+        bool sanitized = false;
+        if (const std::string twin = unsanitized(build_root(), program, &sanitized); !twin.empty()) {
+            notify("Profiling " + twin.substr(build_root().size() + 1) + ": the optimized build, not the one with the sanitizers");
+            program = twin;
+        } else if (sanitized) {
+            notify("This program is the build with AddressSanitizer: much of its time is the sanitizer's. A release build's program profiles truer (the Build type row, or a preset)", 1);
+        }
+    }
     ProfileRequest r;
     r.program = program;
-    r.cwd = u.cwd;
+    // (None given: the project's folder, as a run there has it, not the
+    // program's own: a console script's is .venv/bin, where relative
+    // arguments are not.)
+    r.cwd = !u.cwd.empty() ? u.cwd : build_root();
     r.env = project_env(u.cwd.empty() ? build_root() : u.cwd, 0).vars;  // (the project's, then the run configuration's over them)
     r.env.insert(r.env.end(), u.env.begin(), u.env.end());
     r.frequency = u.frequency;
@@ -450,8 +514,8 @@ void App::prof_record(bool built) {
         r.reader = read_profile_file;
     }
     // (A Python program: its Python's profilers, with the project's Python.)
-    if (program.ends_with(".py") || program.starts_with("-m ")) {
-        const std::string dir = !u.cwd.empty() ? u.cwd : program.starts_with("-m ") ? build_root() : parent_of(program);
+    if (python_program(program)) {
+        const std::string dir = !u.cwd.empty() ? u.cwd : !build_root().empty() ? build_root() : program.starts_with("-m ") ? build_root() : parent_of(program);
         const std::optional<PyFound> py = py_known(dir);
         r.python = py && !py->command.empty() ? py->command : "python3";
         r.reader = read_profile_file;
@@ -674,12 +738,44 @@ void App::prof_topdown() {
 // regions, each thread's work and waiting in each (openmp.hpp), as text in
 // a tab of its own.
 void App::prof_openmp() {
-    if (!pane_->doc->prof) return notify("Open a CPU profile first (Record a profile of the Profile tab's program)");
-    const ProfView& v = *pane_->doc->prof;
+    // (The profile in front, else the one open last: not only from its tab.)
+    const Doc* pd = pane_->doc && pane_->doc->prof ? pane_->doc : nullptr;
+    if (!pd)
+        for (const std::unique_ptr<Pane>& p : panes_)
+            for (const std::shared_ptr<Doc>& d : p->docs)
+                if (d->prof && (!pd || d->id > pd->id)) pd = d.get();
+    if (!pd) return notify("Open a CPU profile first (Record a profile of the Profile tab's program)");
+    const ProfView& v = *pd->prof;
     const Profile& whole = v.full ? *v.full : *v.orig;
     const OmpReport r = openmp_report(whole);
     if (r.runtime.empty()) return notify("No OpenMP in this profile: no parallel region's function and no OpenMP runtime (built with -fopenmp?)", 1);
-    const std::string text = openmp_text(r, whole);
+    std::string text = openmp_text(r, whole);
+    // (An atomic or a critical section the threads fight over is spent in
+    // the region's own code, spinning in the CPU, so it counts as work: said
+    // where its source has one and the region seemed to wait for nothing.)
+    for (const OmpRegion& g : r.regions) {
+        if (g.file.empty() || is_remote(g.file) || g.work == 0 || g.wait * 10 > g.work + g.wait) continue;
+        std::string src;
+        if (!fs_read(g.file, &src, 8u << 20)) continue;
+        u32 n = 0, found = 0;
+        std::string what;
+        for (size_t at = 0; at < src.size() && !found;) {
+            const size_t nl = std::min(src.find('\n', at), src.size());
+            const std::string_view l(src.data() + at, nl - at);
+            ++n;
+            if (n + 3 >= g.line && n <= g.line + 300) {
+                if (l.find("omp atomic") != std::string_view::npos) found = n, what = "#pragma omp atomic";
+                else if (l.find("omp critical") != std::string_view::npos) found = n, what = "#pragma omp critical";
+                else if (l.find("omp_set_lock") != std::string_view::npos) found = n, what = "omp_set_lock";
+                else if (l.find("std::atomic") != std::string_view::npos || l.find("fetch_add") != std::string_view::npos) found = n, what = "an atomic";
+            }
+            at = nl + 1;
+        }
+        if (!found) continue;
+        text += "\nContention? " + g.name + " has " + what + " at " + g.file.substr(g.file.rfind('/') + 1) + ":" + std::to_string(found) +
+                ". Threads waiting on it spin in the region's own code, so that time counts as work here, not waiting. If the region gets slower with more threads, "
+                "give each thread its own copy (reduction(+:x), or a per-thread sum added once at the end).\n";
+    }
     const std::string folder = cache_dir() + "/openmp";
     std::string err;
     fs_mkdirs(folder, &err);
@@ -1100,7 +1196,10 @@ void App::prof_panel_draw(TextBox& box, bool focused) {
     u.rows.assign(rows, {});
     // Where it runs, and with what.
     std::string host, there;
-    const bool remote = split_remote(u.program, &host, &there);
+    // (No program chosen yet: the project's machine, not this one's. A remote
+    // project's tab said "xctrace, local" until a program was chosen.)
+    const std::string root_now = build_root();
+    const bool remote = split_remote(u.program, &host, &there) || (u.program.empty() && split_remote(root_now, &host, &there));
     std::string tool;
     if (remote) {
         for (const std::shared_ptr<Remote>& r : Remote::all())
@@ -1116,7 +1215,7 @@ void App::prof_panel_draw(TextBox& box, bool focused) {
     prof_kind_default();
     // (A Python program's: what records it, as the recording will choose.)
     const std::string shown_program = prof_program();
-    const bool python = shown_program.ends_with(".py") || shown_program.starts_with("-m ");
+    const bool python = python_program(shown_program);
     const bool matlab = !u.matlab.empty();  // (a MATLAB run configuration's: MATLAB's profiler, of its time)
     if ((python && u.kind != ProfileRequest::kMemory) || matlab) u.kind = ProfileRequest::kTime;
     std::string py_by;
@@ -1143,7 +1242,10 @@ void App::prof_panel_draw(TextBox& box, bool focused) {
                            : tool.empty()                           ? std::string("Profiler")
                            : tool == "perf"                         ? "perf"
                                                                     : "xctrace";
-    put(box, font, 1, 0, fit_text(by + (remote ? " on " + host : ", local"), cols), ink::kMuted);
+    // (A GPU's kinds are offered once the program is known to have HIP's
+    // code: said, while none is chosen, so that rocprofv3 is not missed.)
+    const bool unchosen = u.program.empty() && shown_program.empty();
+    put(box, font, 1, 0, fit_text(by + (remote ? " on " + host : ", local") + (unchosen && !python && !matlab ? " \xC2\xB7 choose the program (a HIP program's kernels: rocprofv3)" : ""), cols), ink::kMuted);
     u32 r = 2;
     // A field: its heading, and under it its value, or (quietly) what it is when not set.
     auto field = [&](const char* label, const std::string& value, const char* none, ProfUi::Act act, const std::string& made = {}, const std::string& note = {}) {
@@ -1343,7 +1445,7 @@ void App::prof_do(u32 row) {
             std::lock_guard lock(u.gpu_code->mu);
             if (!u.matlab.empty()) break;  // (a MATLAB run configuration's: its time alone)
             u.kind_chosen = true;
-            if (const std::string p = prof_program(); p.ends_with(".py") || p.starts_with("-m ")) {  // (a Python program's: its time, or its memory)
+            if (const std::string p = prof_program(); python_program(p)) {  // (a Python program's: its time, or its memory)
                 u.kind = u.kind == ProfileRequest::kTime ? ProfileRequest::kMemory : ProfileRequest::kTime;
                 break;
             }

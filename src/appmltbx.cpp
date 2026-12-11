@@ -2,9 +2,13 @@
 // (files and toolboxes)" (mltbx.hpp): both asked of the MATLAB kept at its
 // prompt (blit_session's 'package' and 'depends').
 
+#include <algorithm>
+
 #include "app.hpp"
 #include "fsio.hpp"
 #include "json.hpp"
+#include "matlab.hpp"
+#include "missing.hpp"
 #include "mltbx.hpp"
 
 namespace blit {
@@ -88,6 +92,137 @@ void App::matlab_depends() {
         for (const MlProduct& p : products) others += p.name != "MATLAB";
         notify(name + " needs " + std::to_string(files.empty() ? 0 : files.size() - 1) + (files.size() == 2 ? " other file" : " other files") + " and " +
                (others == 0 ? std::string("no toolbox") : std::to_string(others) + (others == 1 ? " toolbox" : " toolboxes")));
+    });
+}
+
+// "Generate C from the MATLAB function (MATLAB Coder)…": its inputs asked
+// (as codegen's -args, the file's "% codegen -args {...}" first), then
+// what to make: a C library for a firmware (Embedded Coder's, where it is
+// licensed), MATLAB Coder's plain C library, or a MEX to test it with. The
+// kept MATLAB runs codegen into codegen/<kind>/<function> beside it; its
+// messages go to a page with their places, and the C can be copied into a
+// firmware project from there.
+void App::matlab_codegen() {
+    if (!pane_ || !pane_->doc || pane_->doc->ed.path.empty() || !pane_->doc->ed.path.ends_with(".m")) return notify("MATLAB Coder: a MATLAB function (.m) in front", 1);
+    const Doc& d = *pane_->doc;
+    if (is_remote(d.ed.path)) return notify("MATLAB Coder: asked of the MATLAB here, on this machine's files", 1);
+    if (d.ed.modified()) return notify("Save the function first: MATLAB Coder reads the file", 1);
+    const std::string file = full_path(d.ed.path);
+    const std::string text = d.ed.buf.text(0, d.ed.buf.size());
+    const std::string fn = file.substr(file.rfind('/') + 1, file.size() - file.rfind('/') - 3);
+    find_choose(kFindInput, "Its inputs, as examples (codegen -args)", codegen_default_args(text), [this, file, fn](const std::string& args) {
+        const std::vector<std::string> kinds = {"C for a firmware (Embedded Coder)", "C library (MATLAB Coder)", "MEX, to test it in MATLAB"};
+        find_choose_item("Generate", kinds, [this, file, fn, args](int i) {
+            if (i < 0) return;
+            const std::string kind = i == 0 ? "ert" : i == 1 ? "lib" : "mex";
+            const std::string dir = file.substr(0, file.rfind('/'));
+            const std::string out = dir + "/codegen/" + (kind == "mex" ? "mex" : "lib") + "/" + fn;
+            // (codegen/ is what MATLAB Coder made: kept out of git, as a build's folder is.)
+            const std::string git = git_root();
+            if (!git.empty() && dir.starts_with(git)) {
+                std::string ignore;
+                fs_read(git + "/.gitignore", &ignore);
+                if (ignore.find("codegen/") == std::string::npos) {
+                    std::string err;
+                    if (!ignore.empty() && ignore.back() != '\n') ignore += '\n';
+                    fs_write(git + "/.gitignore", ignore + "# MATLAB Coder's output\ncodegen/\n", &err);
+                }
+            }
+            const std::string busy = "MATLAB Coder: generating " + fn + "\xE2\x80\xA6";
+            notify(busy);
+            matlab_question("codegen", {file, args, kind, out}, [this, busy, fn, out, kind, dir](const std::string& json, const std::string& why) {
+                unnotify(busy);
+                if (!why.empty()) {
+                    // (A product that is not installed: its Install.)
+                    for (const std::string& p : matlab_missing_products(why)) missing_note("matlab:" + p, "");
+                    if (why.find("License checkout failed") != std::string::npos || why.find("license") != std::string::npos)
+                        return notify("MATLAB Coder: " + why.substr(0, why.find('\n')) + (kind == "ert" ? " (Embedded Coder's C needs its license: \"C library\" needs MATLAB Coder's only)" : ""), 1);
+                    return notify("MATLAB Coder: " + why.substr(0, why.find('\n')), 1);
+                }
+                json::Doc doc;
+                if (!doc.parse(json)) return notify("MATLAB Coder: MATLAB's answer could not be read", 1);
+                const std::string failed(doc.root()["error"].str());
+                std::string md = "# MATLAB Coder: " + fn + "\n\n";
+                md += failed.empty() ? "Generated into [" + out.substr(dir.size() + 1) + "](" + out + ").\n\n" : "**Not generated:** " + failed + "\n\n";
+                size_t errors = 0;
+                std::string listed;
+                for (const json::Value m : doc.root()["messages"]) {
+                    const std::string sev(m["severity"].str()), said(m["text"].str()), where(m["file"].str());
+                    const int line = static_cast<int>(m["line"].integer());
+                    errors += sev == "Error" || sev == "error";
+                    listed += "- **" + (sev.empty() ? std::string("Note") : sev) + "**: " + said;
+                    if (!where.empty()) listed += " ([" + where.substr(where.rfind('/') + 1) + (line > 0 ? ":" + std::to_string(line) : std::string()) + "](" + where + (line > 0 ? "#L" + std::to_string(line) : std::string()) + "))";
+                    listed += "\n";
+                }
+                if (!listed.empty()) md += "## Messages\n\n" + listed + "\n";
+                std::vector<std::string> files;
+                for (const json::Value f : doc.root()["files"]) files.emplace_back(f.str());
+                if (!files.empty()) {
+                    md += "## Files (" + std::to_string(files.size()) + ")\n\n";
+                    for (const std::string& f : files) md += "- [" + f + "](" + out + "/" + f + ")\n";
+                }
+                const std::string report(doc.root()["report"].str());
+                if (!report.empty()) md += "\nMATLAB's report: " + report + " (opens in MATLAB's Report Viewer).\n";
+                docs_open("Coder: " + fn, md);
+                if (!failed.empty() || errors) return notify("MATLAB Coder could not generate " + fn + ": its page says why", 1);
+                if (kind == "mex") return notify("Generated " + fn + "_mex: call it in MATLAB as you call " + fn);
+                notify_act("Generated " + fn + "'s C (" + std::to_string(files.size()) + " files)", 0, "Copy into a firmware", [this, out, fn] { matlab_codegen_handoff(out, fn); });
+            });
+        });
+    });
+}
+
+// The C MATLAB Coder made, copied into a firmware project's <fn>_coder/
+// (its .c and headers, and MATLAB's tmwtypes.h where they include it), and
+// added to its CMakeLists.txt where it has one (CubeMX's names its target
+// for the project); else said what to add to its build.
+void App::matlab_codegen_handoff(const std::string& folder, const std::string& fn) {
+    std::string typed = std::getenv("HOME") ? std::string(std::getenv("HOME")) + "/" : std::string();
+    find_choose(kFindFolder, "Copy " + fn + "'s C into the firmware project", typed, [this, folder, fn](const std::string& to) {
+        if (to.empty()) return;
+        std::string target = to;
+        while (target.size() > 1 && target.back() == '/') target.pop_back();
+        const std::string sub = fn + "_coder";
+        const std::string dest = target + "/" + sub;
+        std::string err;
+        if (!fs_mkdirs(dest, &err)) return notify("Not copied: " + err, 1);
+        size_t copied = 0;
+        bool tmw = false;
+        for (const FsEntry& e : fs_list(folder)) {
+            if (e.dir || !codegen_copied(e.name)) continue;
+            std::string bytes;
+            if (!fs_read(folder + "/" + e.name, &bytes, 64u << 20)) continue;
+            tmw = tmw || bytes.find("tmwtypes.h") != std::string::npos;
+            if (fs_write(dest + "/" + e.name, bytes, &err)) ++copied;
+        }
+        if (copied == 0) return notify("Nothing copied from " + folder + ": no C there", 1);
+        if (tmw && fs_kind(dest + "/tmwtypes.h") == 0) {
+            std::string bytes;
+            if (const std::string root = matlab_root(); !root.empty() && fs_read(root + "/extern/include/tmwtypes.h", &bytes, 1u << 20)) fs_write(dest + "/tmwtypes.h", bytes, &err), ++copied;
+        }
+        std::string cmake;
+        if (fs_read(target + "/CMakeLists.txt", &cmake, 4u << 20)) {
+            if (cmake.find(sub + "/") == std::string::npos) {
+                if (!cmake.empty() && cmake.back() != '\n') cmake += '\n';
+                if (!fs_write(target + "/CMakeLists.txt", cmake + codegen_cmake_block(sub), &err)) return notify("Copied, but CMakeLists.txt not written: " + err, 1);
+            }
+            return notify("Copied " + std::to_string(copied) + " files into " + sub + "/ and added them to its CMakeLists.txt: call " + fn + "() from the firmware (#include \"" + fn + ".h\")");
+        }
+        notify("Copied " + std::to_string(copied) + " files into " + dest + ": add " + sub + "/*.c to its build and " + sub + " to its include folders", 1);
+    });
+}
+
+// "Install a MATLAB toolbox…": one MathWorks names (as its product's
+// name, "Robotics System Toolbox"), added to the MATLAB blit runs by mpm.
+void App::matlab_toolbox_install() {
+    if (matlab_root().empty()) return notify("No MATLAB here to add a toolbox to", 1);
+    find_choose(kFindInput, "The product, as MathWorks names it (Robotics System Toolbox, MATLAB Coder)", {}, [this](const std::string& typed) {
+        std::string name = typed;
+        while (!name.empty() && name.back() == ' ') name.pop_back();
+        while (!name.empty() && name.front() == ' ') name.erase(0, 1);
+        if (name.empty()) return;
+        std::ranges::replace(name, '_', ' ');
+        install_offer("matlab:" + name, "");
     });
 }
 

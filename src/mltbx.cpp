@@ -1,5 +1,6 @@
 #include "mltbx.hpp"
 
+#include <algorithm>
 #include <cctype>
 #include <cstdio>
 
@@ -107,6 +108,122 @@ std::string mldeps_markdown(const std::string& file, const std::vector<std::stri
         for (const std::string& f : others) md += "- " + link(f, root) + "\n";
     }
     return md;
+}
+
+std::string codegen_default_args(std::string_view source) {
+    size_t at = 0;
+    std::string_view fn;
+    while (at < source.size()) {
+        size_t end = source.find('\n', at);
+        if (end == std::string_view::npos) end = source.size();
+        std::string_view line = source.substr(at, end - at);
+        at = end + 1;
+        while (!line.empty() && (line.front() == ' ' || line.front() == '\t')) line.remove_prefix(1);
+        if (line.starts_with("%") && line.find("codegen") != std::string_view::npos) {
+            if (const size_t a = line.find("-args"); a != std::string_view::npos) {
+                std::string_view rest = line.substr(a + 5);
+                while (!rest.empty() && rest.front() == ' ') rest.remove_prefix(1);
+                if (rest.starts_with('{') && rest.rfind('}') != std::string_view::npos) return std::string(rest.substr(0, rest.rfind('}') + 1));
+            }
+        }
+        if (fn.empty() && line.starts_with("function")) fn = line;
+    }
+    if (fn.empty()) return "{}";
+    const size_t open = fn.find('('), close = fn.rfind(')');
+    if (open == std::string_view::npos || close == std::string_view::npos || close < open) return "{}";
+    const std::string_view inside = fn.substr(open + 1, close - open - 1);
+    int n = 0;
+    bool word = false;
+    for (const char c : inside) {
+        if (c == ',') word = false;
+        else if (c != ' ' && c != '\t' && !word) word = true, ++n;
+    }
+    if (inside.find("varargin") != std::string_view::npos) --n;
+    std::string s = "{";
+    for (int i = 0; i < n; ++i) s += i ? ", 0" : "0";
+    return s + "}";
+}
+
+bool codegen_copied(std::string_view name) {
+    if (!(name.ends_with(".c") || name.ends_with(".h") || name.ends_with(".cpp") || name.ends_with(".hpp"))) return false;
+    return !name.starts_with("_coder_") && name.find("_mex") == std::string_view::npos && name != "main.c" && name != "main.h";
+}
+
+std::string codegen_cmake_block(std::string_view folder) {
+    const std::string f(folder);
+    std::string v = f;
+    for (char& c : v) c = std::isalnum(static_cast<unsigned char>(c)) ? static_cast<char>(std::toupper(static_cast<unsigned char>(c))) : '_';
+    return "\n# MATLAB Coder's C, copied by blit from the MATLAB project (" + f + "/)\n"
+           "file(GLOB " + v + "_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/" + f + "/*.c)\n"
+           "target_sources(${CMAKE_PROJECT_NAME} PRIVATE ${" + v + "_SOURCES})\n"
+           "target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/" + f + ")\n";
+}
+
+namespace {
+
+bool product_name(std::string_view s) {
+    if (s.empty() || s.size() > 80 || s.find_first_of("'\"/\\()") != std::string_view::npos) return false;
+    return s.ends_with("Toolbox") || s.ends_with("Coder") || s.ends_with("Blockset") || s.starts_with("Simulink") || s.ends_with("Toolkit") || s.ends_with("Library");
+}
+
+std::string_view trimmed(std::string_view s) {
+    while (!s.empty() && (s.front() == ' ' || s.front() == '\t')) s.remove_prefix(1);
+    while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r' || s.back() == '.')) s.remove_suffix(1);
+    return s;
+}
+
+}  // namespace
+
+std::vector<std::string> matlab_missing_products(std::string_view out) {
+    std::vector<std::string> found;
+    auto add = [&](std::string_view p) {
+        p = trimmed(p);
+        if (product_name(p) && std::ranges::find(found, p) == found.end()) found.emplace_back(p);
+    };
+    for (size_t at = out.find("' requires "); at != std::string_view::npos; at = out.find("' requires ", at + 1)) {
+        const size_t from = at + 11;
+        size_t end = out.find('\n', from);
+        if (end == std::string_view::npos) end = out.size();
+        std::string_view rest = out.substr(from, end - from);
+        if (rest.starts_with("one of the following")) {  // (the products on the lines under it: the first)
+            size_t next = end + 1;
+            while (next < out.size()) {
+                size_t e = out.find('\n', next);
+                if (e == std::string_view::npos) e = out.size();
+                const std::string_view line = trimmed(out.substr(next, e - next));
+                if (!line.empty()) {
+                    add(line);
+                    break;
+                }
+                next = e + 1;
+            }
+            continue;
+        }
+        add(rest);
+    }
+    return found;
+}
+
+std::string mpm_product(std::string_view name) {
+    std::string s(name);
+    std::ranges::replace(s, ' ', '_');
+    return s;
+}
+
+std::string mpm_install_script(std::string_view release, std::string_view root, const std::vector<std::string>& products) {
+    auto sq = [](std::string_view v) {
+        std::string o = "'";
+        for (const char c : v) o += c == '\'' ? std::string("'\\''") : std::string(1, c);
+        return o + "'";
+    };
+    std::string s = "set -e; m=$(command -v mpm || true); if [ -z \"$m\" ]; then "
+                    "case \"$(uname -s)-$(uname -m)\" in Darwin-*) a=maca64 ;; *) a=glnxa64 ;; esac; "
+                    "m=\"$HOME/.cache/blit/mpm/mpm\"; mkdir -p \"${m%/*}\"; "
+                    "if [ ! -x \"$m\" ]; then echo \"Fetching mpm (MathWorks' installer) from www.mathworks.com/mpm/$a/mpm\"; "
+                    "curl -fsSL -o \"$m.part\" \"https://www.mathworks.com/mpm/$a/mpm\"; chmod +x \"$m.part\"; mv \"$m.part\" \"$m\"; fi; fi; "
+                    "\"$m\" install --release=" + sq(release) + " --destination=" + sq(root) + " --products";
+    for (const std::string& p : products) s += " " + sq(mpm_product(p));
+    return s;
 }
 
 }  // namespace blit

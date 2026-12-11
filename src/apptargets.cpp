@@ -272,7 +272,7 @@ bool not_targets(const std::string& name) {
 }
 
 // The targets in a project folder on this machine (on a worker).
-std::vector<LabTarget> lab_scan(const std::string& root_s, bool* hdl, const std::vector<std::string>& hosts) {
+std::vector<LabTarget> lab_scan(const std::string& root_s, bool* hdl, const std::vector<std::string>& hosts, bool* hls) {
     std::vector<LabTarget> out;
     const fs::path root(root_s);
     std::vector<fs::path> files;
@@ -296,6 +296,15 @@ std::vector<LabTarget> lab_scan(const std::string& root_s, bool* hdl, const std:
     auto ext = [](const fs::path& p) { return lower(p.extension().string()); };
     for (const fs::path& f : files)
         if (const std::string e = ext(f); e == ".sv" || e == ".v" || e == ".vhd" || e == ".vhdl") *hdl = true;  // (an HDL design: its waves, its signals)
+    // (A Vitis HLS project: its C++ is an FPGA's, so the HLS commands are
+    // offered with fir.cpp in front, which has no .xdc or HDL beside it.)
+    for (const fs::path& f : files) {
+        const std::string name = f.filename().string(), e = ext(f);
+        if (name == "hls_config.cfg" || name == "hls.app" || e == ".aps" || (e == ".cfg" && read_head(f, 1 << 16).find("[hls]") != std::string::npos)) {
+            *hls = true;
+            break;
+        }
+    }
     // What a build made under a folder, newest first: files with these endings.
     auto made = [&](const fs::path& under, std::initializer_list<const char*> ends, LabTarget& t) {
         i64 best = 0;
@@ -561,7 +570,7 @@ struct LabShared {
     bool scanned = false;
     std::string root;
     std::vector<LabTarget> targets;
-    bool hdl = false;
+    bool hdl = false, hls = false;
     bool usb_done = false;
     std::vector<UsbDevice> usb;
 };
@@ -577,13 +586,13 @@ struct LabAction {
 std::vector<LabAction> actions_of(LabTarget::Kind k) {
     switch (k) {
         case LabTarget::kHost:
-            return {{"Build", 'b', "Run the build task"}, {"Debug", 'd', "Start or continue debugging"}, {"Test", 't', "Run the tests"}, {"Profile", 'p', "Show Profile"}};
+            return {{"Build", 'b', "Build the project"}, {"Debug", 'd', "Start or continue debugging"}, {"Test", 't', "Run the tests"}, {"Profile", 'p', "Show Profile"}};
         case LabTarget::kStm32:
-            return {{"Build", 'b', "Run the build task"}, {"Flash", 'f', "Flash the board"}, {"Debug", 'd', "Start or continue debugging"}, {"Monitor", 'm', "Open the board's serial monitor"}};
+            return {{"Build", 'b', "Build the project"}, {"Flash", 'f', "Flash the board"}, {"Debug", 'd', "Start or continue debugging"}, {"Monitor", 'm', "Open the board's serial monitor"}};
         case LabTarget::kEsp32:
-            return {{"Build", 'b', "Run the build task"}, {"Flash", 'f', "Flash the board"}, {"Monitor", 'm', "Open the board's serial monitor"}, {"Config", 'c', "Configure the project (Kconfig)"}};
+            return {{"Build", 'b', "Build the project"}, {"Flash", 'f', "Flash the board"}, {"Monitor", 'm', "Open the board's serial monitor"}, {"Config", 'c', "Configure the project (Kconfig)"}};
         case LabTarget::kFpga:
-            return {{"Build", 'b', "Run the build task"}, {"Program", 'p', "Program the FPGA (SRAM)"}, {"Timing", 't', "Show the timing paths"}, {"Pins", 'i', "Show the pins"}};
+            return {{"Build", 'b', "Build the project"}, {"Program", 'p', "Program the FPGA (SRAM)"}, {"Timing", 't', "Show the timing paths"}, {"Pins", 'i', "Show the pins"}};
         case LabTarget::kGpu:
             return {{"ISA", 'i', "Show a program's GPU code (ISA)\xE2\x80\xA6"}, {"Profile", 'p', "Show Profile"}, {"Remote", 'r', "Connect to a server\xE2\x80\xA6"}};
         case LabTarget::kRemote: return {{"Connect", 'c', "Connect to a server\xE2\x80\xA6"}, {"Machine", 'm', "Show the machine"}, {"Terminal", 't', "New terminal"}};
@@ -596,19 +605,19 @@ std::vector<LabAction> actions_of(LabTarget::Kind k) {
 std::vector<std::pair<const char*, const char*>> menu_of(LabTarget::Kind k) {
     switch (k) {
         case LabTarget::kHost:
-            return {{"Build", "Run the build task"}, {"Stop the build", "Stop the build"}, {"Debug", "Start or continue debugging"}, {"Run the tests", "Run the tests"},
+            return {{"Build", "Build the project"}, {"Stop the build", "Stop the build"}, {"Debug", "Start or continue debugging"}, {"Run the tests", "Run the tests"},
                     {"Profile", "Record a profile of the Profile tab's program"}, {"Count events (perf stat)", "Count the Profile tab's program's events (perf stat)"},
                     {"Choose the CMake configuration\xE2\x80\xA6", "Choose the CMake configuration\xE2\x80\xA6"}, {"Edit the run configurations", "Edit the run configurations"}};
         case LabTarget::kStm32:
-            return {{"Build", "Run the build task"}, {"Flash", "Flash the board"}, {"Flash anyway", "Flash anyway"}, {"Debug", "Start or continue debugging"},
+            return {{"Build", "Build the project"}, {"Flash", "Flash the board"}, {"Flash anyway", "Flash anyway"}, {"Debug", "Start or continue debugging"},
                     {"Attach to the running board", "Attach to the running board"}, {"Serial monitor", "Open the board's serial monitor"}, {"RTT", "Open the board's RTT"},
                     {"Peripherals", "Show the peripherals"}, {"Fault report", "Show the fault report"}, {"Where the bytes are", "Show where the bytes are"},
                     {"Choose the probe\xE2\x80\xA6", "Choose the probe\xE2\x80\xA6"}};
         case LabTarget::kEsp32:
-            return {{"Build", "Run the build task"}, {"Flash", "Flash the board"}, {"Serial monitor", "Open the board's serial monitor"}, {"Configure (Kconfig)", "Configure the project (Kconfig)"},
+            return {{"Build", "Build the project"}, {"Flash", "Flash the board"}, {"Serial monitor", "Open the board's serial monitor"}, {"Configure (Kconfig)", "Configure the project (Kconfig)"},
                     {"Where the bytes are", "Show where the bytes are"}, {"Choose the probe\xE2\x80\xA6", "Choose the probe\xE2\x80\xA6"}};
         case LabTarget::kFpga:
-            return {{"Synthesize & implement", "Run the build task"}, {"Program (SRAM)", "Program the FPGA (SRAM)"}, {"Program the flash", "Program the FPGA's flash"},
+            return {{"Synthesize & implement", "Build the project"}, {"Program (SRAM)", "Program the FPGA (SRAM)"}, {"Program the flash", "Program the FPGA's flash"},
                     {"Timing paths", "Show the timing paths"}, {"Pins", "Show the pins"}, {"ILA", "Show the ILA"}, {"Last run's waves", "Open the last run's waves"},
                     {"Run results", "Show the run's results"}, {"Tcl console\xE2\x80\xA6", "Open the Tcl console\xE2\x80\xA6"}};
         case LabTarget::kGpu:
@@ -713,6 +722,8 @@ struct App::LabUi {
     std::string root = "\x01";  // the folder the targets were looked for in
     bool scanning = false, scanned = false;
     bool hdl = false;  // the folder has HDL sources
+    bool hls = false;  // the folder is a Vitis HLS project (hls_config.cfg, hls.app)
+    std::string hls_told;  // the HLS project told clangd cannot read ap_int.h without a .clangd (once)
     std::vector<LabTarget> targets;
     u64 gen = 1;  // counts up when the targets or what they show change
     // The USB devices: looked at every few seconds while a board target is known.
@@ -828,11 +839,12 @@ void App::lab_follow() {
         for (const std::shared_ptr<Remote>& r : Remote::all())
             if (r->state() == Remote::kReady) hosts.push_back(r->host());
         std::thread([sh, want, hosts = std::move(hosts)] {
-            bool hdl = false;
-            std::vector<LabTarget> t = want.empty() ? std::vector<LabTarget>() : lab_scan(want, &hdl, hosts);
+            bool hdl = false, hls = false;
+            std::vector<LabTarget> t = want.empty() ? std::vector<LabTarget>() : lab_scan(want, &hdl, hosts, &hls);
             {
                 std::lock_guard<std::mutex> g(sh->mu);
                 sh->hdl = hdl;
+                sh->hls = hls;
                 sh->scanned = true;
                 sh->root = want;
                 sh->targets = std::move(t);
@@ -862,6 +874,13 @@ void App::lab_sync() {
                 const std::string was = u.sel < u.targets.size() ? u.targets[u.sel].name : std::string();
                 u.targets = std::move(sh.targets);
                 u.hdl = sh.hdl;
+                u.hls = sh.hls;
+                // (An HLS project with no .clangd: clangd finds no ap_int.h and
+                // marks every HLS type an error. Offered once a folder.)
+                if (u.hls && u.hls_told != u.root && !is_remote(u.root) && fs_kind(u.root + "/.clangd") == 0) {
+                    u.hls_told = u.root;
+                    notify_act("clangd cannot find Vitis HLS's headers (ap_int.h) here: a .clangd points it at them", 0, "Write .clangd", [this] { hls_clangd(); });
+                }
                 // This machine is always one, if the project builds nothing for it yet.
                 if (std::ranges::none_of(u.targets, [](const LabTarget& t) { return t.kind == LabTarget::kHost; })) {
                     LabTarget t;
@@ -903,6 +922,8 @@ void App::lab_sync() {
     ++u.gen;
     dirty_ = true;
 }
+
+bool App::lab_hdl() const { return lab_ && (lab_->hdl || lab_->hls); }
 
 bool App::lab_has(int kind) const {
     if (!lab_) return false;
@@ -1011,6 +1032,11 @@ std::vector<App::TargetChoice> App::lab_choices() const {
     for (const LabTarget& t : lab_->targets) {
         if (t.kind == LabTarget::kAdd) continue;
         if (t.kind == LabTarget::kHost) {
+            // (A remote project's host is the machine it runs on, not this one.)
+            if (std::string host, there; split_remote(lab_->root, &host, &there)) {
+                out.push_back({static_cast<u8>(t.kind), host, t.name});
+                continue;
+            }
 #if defined(__APPLE__)
             out.push_back({static_cast<u8>(t.kind), "My Mac", t.name});
 #else
@@ -1112,6 +1138,11 @@ bool App::lab_allows(std::string_view title) const {
         need = kGpuOnly;
     if (need == kAny) return true;
     if (!lab_scanned() || (lab_->scanning && lab_->targets.empty())) return true;  // (not looked through yet: nothing taken away before it is known)
+    // (Another machine's folder is not looked through for targets: what it
+    // has is not known here, so nothing is taken away. An HLS project over
+    // ssh had every HLS command hidden with its fir.cpp in front.)
+    if (const std::string* r = panel_root(); r ? is_remote(*r) : pane_ && pane_->doc && is_remote(pane_->doc->ed.path)) return true;
+    if (need == kFpgaOnly && lab_->hls && has("HLS")) return true;
     // The files open count too: an .xdc or HDL file open is an FPGA's.
     bool fpga = lab_has(LabTarget::kFpga), stm = lab_has(LabTarget::kStm32), esp = lab_has(LabTarget::kEsp32), gpu = lab_has(LabTarget::kGpu);
     for (const std::unique_ptr<Pane>& p : panes_)

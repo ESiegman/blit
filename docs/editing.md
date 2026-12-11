@@ -718,6 +718,14 @@ one mode to the other; the same one again leaves it. Asking for the side
 panel (showing it, or one of its tabs) leaves the mode too, so that the
 panel is there to be used.
 
+Presenting a Markdown file shows its preview rather than its source, as
+a tab in front of the file in its split (the file's own tab comes back
+when the mode is left), and the terminals' split is hidden meanwhile.
+The preview goes a slide at a time: Right, Page Down, Space or `n` to
+the next, Left, Page Up, Backspace or `p` to the one before. Slides are
+separated by `---` lines, as Marp and most Markdown slide tools write
+them; a file with none goes from heading to heading (`#` and `##`).
+
 ## Local history
 
 Each file's text is kept, by its path, at every save (and at the first

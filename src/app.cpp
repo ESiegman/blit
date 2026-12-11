@@ -2240,6 +2240,7 @@ void App::handle_event(const SDL_Event& e) {
             break;
         case SDL_EVENT_WINDOW_FOCUS_LOST:
             front_ = false;  // (a task that ends now says so in a notification: appbuild.cpp)
+            behind_due_ns_ = now_ns() + 2'000'000'000ull;  // (and open files changed meanwhile read again: reload_behind)
             ime_text_.clear();
             drag_cancel();
             text_press_ = false;

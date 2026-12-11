@@ -490,8 +490,15 @@ for _d in sys.path:
 // exportgraphics, which crops to what is drawn: the whole figure, laid out
 // at the tab's size. Named by the time in UTC, as blit_mpl names Python's (datetime's
 // 'now' is the local time, and posixtime takes a time with no zone as UTC).
-constexpr const char* kBlitFigures = R"M(function blit_figures()
+constexpr const char* kBlitFigures = R"M(function blit_figures(mode)
 %BLIT_FIGURES The open figures into blit's Plots tab (written by blit).
+% blit_figures('live'), from a timer while a run goes on: each figure's
+% picture drawn again in place as the run changes it, so that an animation
+% (a drawnow or pause loop) plays in the tab; the run's end draws the last.
+if nargin < 1
+    mode = '';
+end
+live = strcmp(mode, 'live');
 folder = getenv('BLIT_PLOTS');
 if isempty(folder) || exist(folder, 'dir') ~= 7
     return
@@ -502,6 +509,9 @@ try
     w = str2double(said{1}); h = str2double(said{2}); scale = str2double(said{3});
 catch
 end
+% (A tall tab's figure drawn landscape, 4:3, not at the tab's shape: drawn
+% 748 by 1507, a plot was squeezed flat.)
+h = min(h, round(w * 3 / 4));
 figs = findall(groot, 'Type', 'figure');
 numbers = zeros(1, numel(figs));
 for k = 1:numel(figs)
@@ -525,6 +535,26 @@ for k = 1:numel(order)
     f.PaperPositionMode = 'manual';
     f.PaperPosition = [0 0 w h] / scale / ppi;
     called = f.Name;
+    if isempty(called)  % (a whole figure's title: sgtitle's, a tiled layout's)
+        try
+            sup = [findall(f, 'Type', 'subplottext'); findall(f, 'Type', 'tiledlayout')];
+            for i = 1:numel(sup)
+                if isprop(sup(i), 'String')
+                    said = sup(i).String;
+                else
+                    said = sup(i).Title.String;
+                end
+                if iscell(said)
+                    said = strjoin(said, ' ');
+                end
+                if ~isempty(strtrim(char(said)))
+                    called = strtrim(char(said));
+                    break
+                end
+            end
+        catch
+        end
+    end
     if isempty(called)
         ax = findobj(f, 'Type', 'axes');
         if ~isempty(ax)
@@ -538,17 +568,52 @@ for k = 1:numel(order)
     if isempty(called)
         called = sprintf('Figure %d', numbers(order(k)));
     end
-    name = sprintf('%s-%d', stamp, k);
+    % (A figure drawn live keeps its name: the same picture, drawn again.)
+    name = getappdata(f, 'blit_live');
+    if isempty(name)
+        name = sprintf('%s-%d', stamp, k);
+        if live
+            setappdata(f, 'blit_live', name);
+        end
+    end
     fid = fopen(fullfile(folder, [name '.title']), 'w', 'n', 'UTF-8');
     fprintf(fid, '%s', called);
     fclose(fid);
     png = fullfile(part, [name '.png']);
-    print(f, png, '-dpng', sprintf('-r%d', round(ppi * scale)));  % (w by h of the tab's pixels)
+    picture(f, png, w, h, scale, ppi);
     movefile(png, fullfile(folder, [name '.png']));
 end
 if exist(part, 'dir') == 7
     [~] = rmdir(part);  % (only if empty: another run's may be in it)
 end
+end
+
+% The figure as a PNG, w by h of the tab's pixels: print, which lays it out
+% at that size; but a figure with a 3-D view or transforms (the Robotics
+% Toolbox's show(robot), view(2) over a 3-D scene) as it is rendered
+% (getframe), as print left the robot's links out and the view as it was.
+function picture(f, png, w, h, scale, ppi)
+rendered = false;
+ax = findobj(f, 'Type', 'axes');
+for i = 1:numel(ax)
+    [az, el] = view(ax(i));
+    if el ~= 90 || az ~= 0 || ~isempty(findobj(ax(i), 'Type', 'hgtransform')) || ~isempty(findobj(ax(i), 'Type', 'light'))
+        rendered = true;
+    end
+end
+if rendered
+    try
+        u = f.Units;
+        f.Units = 'pixels';
+        f.Position(3:4) = [w h] / scale;
+        f.Units = u;
+        frame = getframe(f);
+        imwrite(frame.cdata, png);
+        return
+    catch
+    end
+end
+print(f, png, '-dpng', sprintf('-r%d', round(ppi * scale)));
 end
 )M";
 
