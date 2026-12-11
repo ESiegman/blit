@@ -35,11 +35,11 @@ std::string parent_dir(const std::string& path) {
 }
 
 #if !defined(_WIN32)
-// The file a path names: through every link (to a file not there yet too:
-// the one the last link names, to be made).
+// The file a path names: through every link it ends in (to a file not
+// there yet too: the one the last link names, to be made). The folders on
+// the way are left as they were named (a Mac's /tmp is not made
+// /private/tmp): the file is the same, and its name the one the user knows.
 std::string resolved(std::string path) {
-    char real[PATH_MAX];
-    if (::realpath(path.c_str(), real)) return real;
     for (int hops = 0; hops < 40; ++hops) {
         struct stat st;
         if (::lstat(path.c_str(), &st) != 0 || !S_ISLNK(st.st_mode)) break;
@@ -164,6 +164,16 @@ bool file_read_only(std::string_view path) {
 #else
     struct stat st;
     return ::stat(resolved(std::string(path)).c_str(), &st) == 0 && read_only(st);
+#endif
+}
+
+bool read_only_writable(std::string_view path) {
+#if defined(_WIN32)
+    (void)path;
+    return true;
+#else
+    const std::string file = resolved(std::string(path));
+    return ::access(parent_dir(file).c_str(), W_OK) == 0 || ::access(file.c_str(), W_OK) == 0;
 #endif
 }
 

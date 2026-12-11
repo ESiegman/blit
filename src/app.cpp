@@ -1114,9 +1114,11 @@ bool App::save() {
         return false;
     }
     // (A file made read-only on purpose: asked first, as Vim's E45 is; :w!
-    // and "Save anyway" write it, keeping its mode.)
-    const unsigned force = std::exchange(pane_->doc->save_read_only, false) ? SafeWrite::kForce : 0;
-    if (!force && !is_remote(pane_->doc->ed.path) && file_read_only(full_path(pane_->doc->ed.path))) {
+    // and "Save anyway" write it, keeping its mode. One this user cannot
+    // write even so, in a folder it cannot write in either: saving fails,
+    // and saving as root is offered, save_denied.)
+    const unsigned force = std::exchange(pane_->doc->save_read_only, false) ? static_cast<unsigned>(SafeWrite::kForce) : 0u;
+    if (const std::string full = full_path(pane_->doc->ed.path); !force && !is_remote(pane_->doc->ed.path) && file_read_only(full) && read_only_writable(full)) {
         save_ask_read_only(id);
         return false;
     }

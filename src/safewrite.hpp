@@ -75,4 +75,10 @@ int safe_write(std::string_view path, std::string_view data, std::string* err, u
 // cannot write is not: saving it fails, and saving as root is offered.)
 bool file_read_only(std::string_view path);
 
+// Whether this user can write a read-only file anyway (kForce): its folder
+// can be written in, so a new file can take its place, or the file itself
+// can be (root). False where only root could (a read-only file in /etc):
+// saving it as root is what is offered then.
+bool read_only_writable(std::string_view path);
+
 }  // namespace blit

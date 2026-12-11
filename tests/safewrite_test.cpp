@@ -125,15 +125,17 @@ int main() {
     // A link: written through, to the file it names; it stays a link.
     write_file(at("target.txt"), "t\n");
     ::symlink("target.txt", at("link.txt").c_str());
+    const std::string link_mode = mode_of(at("link.txt"));  // (a link's own mode: 777 on Linux, the umask's on a Mac)
     {
         const std::string first = result(safe_write(at("link.txt"), "via link\n", &err));
-        check("through a link", first + " " + read_file(at("target.txt")) + mode_of(at("link.txt")), "written via link\nlink 777");
+        check("through a link", first + " " + read_file(at("target.txt")) + mode_of(at("link.txt")), "written via link\n" + link_mode);
     }
     // A link to a file not there yet: that file made, the link kept.
     ::symlink("made.txt", at("dangling.txt").c_str());
+    const std::string dangling_mode = mode_of(at("dangling.txt"));
     {
         const std::string first = result(safe_write(at("dangling.txt"), "made\n", &err));
-        check("through a link to a file not there", first + " " + read_file(at("made.txt")) + mode_of(at("dangling.txt")), "written made\nlink 777");
+        check("through a link to a file not there", first + " " + read_file(at("made.txt")) + mode_of(at("dangling.txt")), "written made\n" + dangling_mode);
     }
 
     // A planted link where an old fixed name (x.blit-tmp) would be, and at

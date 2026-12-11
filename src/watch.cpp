@@ -7,6 +7,11 @@
 #include <utility>
 
 #if defined(__APPLE__)
+#include <climits>
+#include <cstdlib>
+#include <map>
+#include <memory>
+
 extern "C" {
 void* blit_watch_start(const char* dir, void (*heard)(void* ctx, const char* path, int what), void* ctx);
 void blit_watch_stop(void* w);
@@ -140,16 +145,68 @@ struct DirWatch::Impl {
         self->heard(parent(p));  // (what changed in a folder: that folder)
         if (what & 1) self->heard(p);
     }
+    std::string root_real;  // (the top folder, every link in it followed: FSEvents' names)
+    // A folder with open files in it outside the top folder (or with none):
+    // its own stream, whose events are for those files alone.
+    struct FileDir {
+        Impl* self = nullptr;
+        std::string real;                          // (the folder, as FSEvents names it)
+        std::map<std::string, std::string> names;  // (mu) a file's name there: the folder as it was asked for
+        void* mac = nullptr;
+    };
+    std::map<std::string, std::unique_ptr<FileDir>> file_dirs;  // (by the folder's real name)
+
+    static std::string real_of(const std::string& path) {
+        char real[PATH_MAX];
+        return ::realpath(path.c_str(), real) ? std::string(real) : std::string();
+    }
+    static void heard_file(void* ctx, const char* path, int what) {
+        FileDir* f = static_cast<FileDir*>(ctx);
+        std::string p = path;
+        while (p.size() > 1 && p.back() == '/') p.pop_back();
+        std::vector<std::string> told;
+        {
+            std::lock_guard lock(f->self->mu);
+            if (what & 2) {  // (events lost: every file's folder looked at again)
+                for (const auto& [name, dir] : f->names) told.push_back(dir);
+            } else if (parent(p) == f->real) {
+                if (const auto it = f->names.find(p.substr(p.find_last_of('/') + 1)); it != f->names.end()) told.push_back(it->second);
+            }
+        }
+        for (const std::string& dir : told) f->self->heard(dir);
+    }
     void start(const std::string& dir) {
         stop();
+        root_real = dir.empty() ? std::string() : real_of(dir);
         if (!dir.empty()) mac = blit_watch_start(dir.c_str(), &Impl::heard_mac, this);
     }
     void stop() {
         blit_watch_stop(mac);
         mac = nullptr;
+        for (auto& [real, f] : file_dirs) blit_watch_stop(f->mac);  // (each waits for what its stream was doing)
+        file_dirs.clear();
     }
     void add(const std::string&) {}
-    void file(const std::string&) {}
+    // (The top folder's stream hears a file in it already.)
+    void file(const std::string& path) {
+        const size_t slash = path.find_last_of('/');
+        const std::string dir = slash == std::string::npos ? std::string(".") : parent(path);
+        const std::string name = slash == std::string::npos ? path : path.substr(slash + 1);
+        const std::string real = real_of(dir);
+        if (real.empty() || name.empty()) return;
+        if (!root_real.empty() && (real == root_real || real.starts_with(root_real == "/" ? root_real : root_real + "/"))) return;
+        std::unique_ptr<FileDir>& f = file_dirs[real];
+        if (!f) {
+            f = std::make_unique<FileDir>();
+            f->self = this;
+            f->real = real;
+        }
+        {
+            std::lock_guard lock(mu);
+            f->names[name] = slash == std::string::npos ? std::string() : dir;
+        }
+        if (!f->mac) f->mac = blit_watch_start(real.c_str(), &Impl::heard_file, f.get());
+    }
     void set_poll(int, int) {}
     std::string warning() { return {}; }
     size_t polled() const { return 0; }
