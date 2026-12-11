@@ -651,7 +651,7 @@ private:
     std::vector<std::string> hdl_hier_texts();
     bool hdl_hier_side(int index, bool right);
     void hdl_hier_tops();
-    void hdl_go_path(const std::string& path);
+    void hdl_go_path(const std::string& path, const std::string& file = {}, u32 line = 0);  // (file, line: where a dump says it is declared, for a design with no index)
     void hdl_server_args(LspServer* s);
     void bd_show();  // "Show the block design…" (apphdl.cpp)
     // SystemVerilog verification (appsv.cpp): the project's simulation
@@ -1284,6 +1284,10 @@ private:
     // (`moved` hears each, from 0), starting on `at`: Enter is `chose`, Esc
     // `cancelled` (appfind.cpp; the theme picker's).
     void find_on_side(std::function<bool(int, bool)> fn);
+    // The list just opened: several rows may be marked with Tab (a mark at
+    // the right of each), and Enter with any marked gives those, in their
+    // order, to `marked` (with none, the row chosen goes as before).
+    void find_on_mark(std::function<void(std::vector<int>)> marked);
     // A list of blit's own: which of its items are headings (not chosen,
     // left out once something is typed); Option and a key, for the list
     // (true: it was its); and what of the typed its rows are matched with

@@ -49,6 +49,11 @@ public:
         virtual void notify(const std::string& text, int level = 0) = 0;
         virtual void copy(const std::string& text) = 0;  // into the system's clipboard
         virtual void source_of(const std::string& path) = 0;  // gd: a signal's place in the source, by its path in the dump (the HDL path map)
+        // The same, with the place the dump itself gives ("": none), for where the design's sources say nothing of it.
+        virtual void source_at(const std::string& path, const std::string& file, u32 line) {
+            (void)file, (void)line;
+            source_of(path);
+        }
         virtual void drivers_of(const std::string& path) = 0;  // gD: what drives and reads it there
         virtual void why_of(const std::string& path) { (void)path; }  // w: why it has its value at the cursor
         // A question about tab `doc` (its view given to the answer, if the
@@ -57,6 +62,10 @@ public:
         virtual void ask_choice(u64 doc, const std::string& title, std::vector<std::string> items, std::vector<std::array<float, 4>> swatches,
                                 std::function<void(WaveView&, int)> answer) = 0;
         virtual void ask_text(u64 doc, const std::string& title, const std::string& typed, std::function<void(WaveView&, const std::string&)> answer) = 0;
+        // The same, any number of `items` chosen at once (marked with Tab), in their order.
+        virtual void ask_choices(u64 doc, const std::string& title, std::vector<std::string> items, std::function<void(WaveView&, std::vector<int>)> answer) {
+            ask_choice(doc, title, std::move(items), {}, [answer = std::move(answer)](WaveView& v, int i) { answer(v, {i}); });
+        }
         // Names for signals' values from the design's source, by path in the
         // dump (a signal of an enum type, a state machine's localparams);
         // asked once the dump's signals are known, its lock held.

@@ -60,8 +60,18 @@ Lane::Lane(LaneKind kind, u32 width) : kind_(kind) {
     if (kind == LaneKind::kText) texts_ = std::make_unique<Texts>();
 }
 
+char lane_letter(Bit b, u32 code) {
+    switch (b) {
+        case Bit::k0: return code ? 'L' : '0';
+        case Bit::k1: return code ? 'H' : '1';
+        case Bit::kZ: return 'z';
+        case Bit::kX: return code == 1 ? 'U' : code == 2 ? 'W' : code == 3 ? '-' : 'x';
+    }
+    return 'x';
+}
+
 size_t Lane::bytes() const {
-    size_t n = sizeof(Lane) + times_.capacity() + blocks_.capacity() * sizeof(Block) + (bits_.capacity() + xz_.capacity()) * sizeof(u64);
+    size_t n = sizeof(Lane) + times_.capacity() + blocks_.capacity() * sizeof(Block) + (bits_.capacity() + xz_.capacity() + ext_.capacity()) * sizeof(u64);
     if (texts_) n += sizeof(Texts) + texts_->bytes + texts_->list.capacity() * sizeof(void*);
     return n;
 }
@@ -89,13 +99,19 @@ void Lane::put(std::vector<u64>& plane, u64 at, u32 n, const u64* src) {
     }
 }
 
-bool Lane::equal(u64 i, const u64* val, const u64* xz) const {
+bool Lane::equal(u64 i, const u64* val, const u64* xz, const u64* ext) const {
     for (u32 k = 0; k < stride_; k += 64) {
         const u32 m = std::min<u32>(64, stride_ - k);
         if (get(bits_, i * stride_ + k, m) != (val[k / 64] & mask(m))) return false;
         const u64 have = xz_.empty() ? 0 : get(xz_, i * stride_ + k, m);
         if (have != (xz ? xz[k / 64] & mask(m) : 0)) return false;
     }
+    if (!ext_.empty() || ext)
+        for (u32 k = 0; k < 2 * stride_; k += 64) {
+            const u32 m = std::min<u32>(64, 2 * stride_ - k);
+            const u64 have = ext_.empty() ? 0 : get(ext_, 2 * i * stride_ + k, m);
+            if (have != (ext ? ext[k / 64] & mask(m) : 0)) return false;
+        }
     return true;
 }
 
@@ -108,6 +124,10 @@ size_t Lane::room_bits(u64 words) {
     if (!xz_.empty() && xz_.size() < words) {
         grew += room(xz_, words - xz_.size());
         xz_.resize(words);
+    }
+    if (!ext_.empty() && ext_.size() < 2 * words) {
+        grew += room(ext_, 2 * words - ext_.size());
+        ext_.resize(2 * words);
     }
     return grew;
 }
@@ -148,17 +168,22 @@ void Lane::pop() {
     last_t_ = count_ ? time(count_ - 1) : 0;
 }
 
-size_t Lane::add_bits(u64 t, const u64* val, const u64* xz) { return kind_ == LaneKind::kBits ? add_value(t, val, xz) : 0; }
+size_t Lane::add_bits(u64 t, const u64* val, const u64* xz, const u64* ext) { return kind_ == LaneKind::kBits ? add_value(t, val, xz, ext) : 0; }
 
-size_t Lane::add_value(u64 t, const u64* val, const u64* xz) {
+size_t Lane::add_value(u64 t, const u64* val, const u64* xz, const u64* ext) {
     if (xz) {
         bool any = false;
         for (u32 k = 0; k < stride_ && !any; k += 64) any = (xz[k / 64] & mask(std::min<u32>(64, stride_ - k))) != 0;
         if (!any) xz = nullptr;
     }
+    if (ext) {
+        bool any = false;
+        for (u32 k = 0; k < 2 * stride_ && !any; k += 64) any = (ext[k / 64] & mask(std::min<u32>(64, 2 * stride_ - k))) != 0;
+        if (!any) ext = nullptr;
+    }
     if (count_ > 0) {
-        if (equal(count_ - 1, val, xz)) return 0;
-        if (t <= last_t_ && count_ >= 2 && equal(count_ - 2, val, xz)) {
+        if (equal(count_ - 1, val, xz, ext)) return 0;
+        if (t <= last_t_ && count_ >= 2 && equal(count_ - 2, val, xz, ext)) {
             pop();
             return 0;
         }
@@ -171,8 +196,13 @@ size_t Lane::add_value(u64 t, const u64* val, const u64* xz) {
         grew += room(xz_, bits_.capacity());
         xz_.assign(bits_.size(), 0);
     }
+    if (ext && ext_.empty()) {
+        grew += room(ext_, 2 * bits_.capacity());
+        ext_.assign(2 * bits_.size(), 0);
+    }
     put(bits_, i * stride_, stride_, val);
     if (!xz_.empty()) put(xz_, i * stride_, stride_, xz);
+    if (!ext_.empty()) put(ext_, 2 * i * stride_, 2 * stride_, ext);
     if (!same) ++count_;
     return grew;
 }
@@ -214,7 +244,7 @@ size_t Lane::append(Lane&& more) {
         return bytes() > before ? bytes() - before : 0;
     }
     size_t grew = 0;
-    std::vector<u64> val((stride_ + 63) / 64), xz(val.size());
+    std::vector<u64> val((stride_ + 63) / 64), xz(val.size()), ext(2 * val.size());
     for (u64 b = 0; b < more.blocks_.size(); ++b) {
         u64 t = more.blocks_[b].t0;
         const u8* p = more.times_.data() + more.blocks_[b].at;
@@ -225,14 +255,18 @@ size_t Lane::append(Lane&& more) {
                 case LaneKind::kEvent: grew += add_event(t); break;
                 case LaneKind::kText: grew += add_text(t, more.text(i)); break;
                 default: {
-                    bool any = false;
+                    bool any = false, nine = false;
                     for (u32 k = 0; k < stride_; k += 64) {
                         const u32 m = std::min<u32>(64, stride_ - k);
                         val[k / 64] = get(more.bits_, i * stride_ + k, m);
                         xz[k / 64] = more.xz_.empty() ? 0 : get(more.xz_, i * stride_ + k, m);
                         any |= xz[k / 64] != 0;
                     }
-                    grew += add_value(t, val.data(), any ? xz.data() : nullptr);
+                    for (u32 k = 0; k < 2 * stride_ && !more.ext_.empty(); k += 64) {
+                        ext[k / 64] = get(more.ext_, 2 * i * stride_ + k, std::min<u32>(64, 2 * stride_ - k));
+                        nine |= ext[k / 64] != 0;
+                    }
+                    grew += add_value(t, val.data(), any ? xz.data() : nullptr, nine ? ext.data() : nullptr);
                 }
             }
         }
@@ -245,7 +279,7 @@ Lane Lane::slice(u64 from, u64 to) const {
     Lane out(kind_, width_);
     to = std::min(to, count_);
     if (from >= to) return out;
-    std::vector<u64> val((stride_ + 63) / 64), xz(val.size());
+    std::vector<u64> val((stride_ + 63) / 64), xz(val.size()), ext(2 * val.size());
     for (u64 b = from / kBlock; b < blocks_.size() && b * kBlock < to; ++b) {
         u64 t = blocks_[b].t0;
         const u8* p = times_.data() + blocks_[b].at;
@@ -257,14 +291,18 @@ Lane Lane::slice(u64 from, u64 to) const {
                 case LaneKind::kEvent: out.add_event(t); break;
                 case LaneKind::kText: out.add_text(t, text(i)); break;
                 default: {
-                    bool any = false;
+                    bool any = false, nine = false;
                     for (u32 k = 0; k < stride_; k += 64) {
                         const u32 m = std::min<u32>(64, stride_ - k);
                         val[k / 64] = get(bits_, i * stride_ + k, m);
                         xz[k / 64] = xz_.empty() ? 0 : get(xz_, i * stride_ + k, m);
                         any |= xz[k / 64] != 0;
                     }
-                    out.add_value(t, val.data(), any ? xz.data() : nullptr);
+                    for (u32 k = 0; k < 2 * stride_ && !ext_.empty(); k += 64) {
+                        ext[k / 64] = get(ext_, 2 * i * stride_ + k, std::min<u32>(64, 2 * stride_ - k));
+                        nine |= ext[k / 64] != 0;
+                    }
+                    out.add_value(t, val.data(), any ? xz.data() : nullptr, nine ? ext.data() : nullptr);
                 }
             }
         }
@@ -311,8 +349,11 @@ bool take_words(std::string_view* in, std::vector<u64>* w) {
 
 // kind, width, changes, the last time; the times (bytes), the blocks (time
 // and where), the planes (words), a string lane's strings in their order.
+// A lane with a third plane (VHDL's values) has 0x80 in its kind, and the
+// plane after the other two: every other lane is as it was before there
+// was one, for another machine's blit.
 void Lane::encode(std::string* out) const {
-    out->push_back(static_cast<char>(kind_));
+    out->push_back(static_cast<char>(static_cast<u8>(kind_) | (ext_.empty() ? 0 : 0x80)));
     put_u32(out, width_);
     put_u64(out, count_);
     put_u64(out, last_t_);
@@ -322,6 +363,7 @@ void Lane::encode(std::string* out) const {
     for (const Block& b : blocks_) put_u64(out, b.t0), put_u64(out, b.at);
     put_words(out, bits_);
     put_words(out, xz_);
+    if (!ext_.empty()) put_words(out, ext_);
     const u64 texts = texts_ ? texts_->list.size() : 0;
     put_u64(out, texts);
     for (u64 k = 0; k < texts; ++k) {
@@ -332,8 +374,10 @@ void Lane::encode(std::string* out) const {
 }
 
 bool Lane::decode(std::string_view* in) {
-    if (in->empty() || static_cast<u8>((*in)[0]) > static_cast<u8>(LaneKind::kEvent)) return false;
-    const LaneKind kind = static_cast<LaneKind>((*in)[0]);
+    if (in->empty() || (static_cast<u8>((*in)[0]) & 0x7f) > static_cast<u8>(LaneKind::kEvent)) return false;
+    const LaneKind kind = static_cast<LaneKind>(static_cast<u8>((*in)[0]) & 0x7f);
+    const bool nine = (static_cast<u8>((*in)[0]) & 0x80) != 0;
+    if (nine && kind != LaneKind::kBits) return false;
     in->remove_prefix(1);
     u32 width = 0;
     u64 count = 0, last = 0, n = 0;
@@ -346,7 +390,8 @@ bool Lane::decode(std::string_view* in) {
     if (!take_u64(in, &n) || n > in->size() / 16 || n != (count + kBlock - 1) / kBlock) return false;
     l.blocks_.resize(static_cast<size_t>(n));
     for (Block& b : l.blocks_) take_u64(in, &b.t0), take_u64(in, &b.at);
-    if (!take_words(in, &l.bits_) || !take_words(in, &l.xz_)) return false;
+    if (!take_words(in, &l.bits_) || !take_words(in, &l.xz_) || (nine && !take_words(in, &l.ext_))) return false;
+    if (nine && l.ext_.size() != 2 * l.bits_.size()) return false;
     // (Every change's time and value where they are said to be: nothing read past an end.)
     if (l.stride_ && (count > (~0ull - 63) / l.stride_ || l.bits_.size() < (count * l.stride_ + 63) / 64)) return false;
     if (!l.xz_.empty() && l.xz_.size() != l.bits_.size()) return false;
@@ -383,6 +428,7 @@ void Lane::shrink() {
     blocks_.shrink_to_fit();
     bits_.shrink_to_fit();
     xz_.shrink_to_fit();
+    ext_.shrink_to_fit();
     if (texts_) texts_->list.shrink_to_fit();
 }
 
@@ -520,11 +566,20 @@ u64 Lane::same_prev(u64 i, u32 from, u32 n) const { return same_run(i, from, n, 
 u64 Lane::same_run(u64 i, u32 from, u32 n, bool next) const {
     if (kind_ == LaneKind::kEvent || i >= count_ || n == 0 || from >= stride_ || n > stride_ - from) return ~0ull;
     const bool xz = !xz_.empty();
+    // (VHDL's values, where it has them: U and X are not the same value, nor L and 0.)
+    auto ext_same = [&](u64 j) {
+        if (ext_.empty()) return true;
+        for (u32 k = 0; k < 2 * n; k += 64) {
+            const u32 m = std::min<u32>(64, 2 * n - k);
+            if (get(ext_, 2 * (j * stride_ + from) + k, m) != get(ext_, 2 * (i * stride_ + from) + k, m)) return false;
+        }
+        return true;
+    };
     if (n <= 64) {  // (a word of each plane a change)
         const u64 v = get(bits_, i * stride_ + from, n), q = xz ? get(xz_, i * stride_ + from, n) : 0;
         auto same = [&](u64 j) {
             const u64 at = j * stride_ + from;
-            return get(bits_, at, n) == v && (!xz || get(xz_, at, n) == q);
+            return get(bits_, at, n) == v && (!xz || get(xz_, at, n) == q) && ext_same(j);
         };
         return next ? run_after(i, count_, same) : run_before(i, same);
     }
@@ -539,7 +594,7 @@ u64 Lane::same_run(u64 i, u32 from, u32 n, bool next) const {
             const u32 m = std::min<u32>(64, n - k);
             if (get(bits_, at + k, m) != v[k / 64] || (xz && get(xz_, at + k, m) != q[k / 64])) return false;
         }
-        return true;
+        return ext_same(j);
     };
     return next ? run_after(i, count_, same) : run_before(i, same);
 }
@@ -563,7 +618,7 @@ void Lane::format(u64 i, std::string* out) const {
     switch (kind_) {
         case LaneKind::kBits:
             out->resize(width_);
-            for (u32 b = 0; b < width_; ++b) (*out)[width_ - 1 - b] = "01zx"[static_cast<u32>(bit(i, b))];
+            for (u32 b = 0; b < width_; ++b) (*out)[width_ - 1 - b] = ext_.empty() ? "01zx"[static_cast<u32>(bit(i, b))] : letter(i, b);
             break;
         case LaneKind::kReal: {
             char buf[32];

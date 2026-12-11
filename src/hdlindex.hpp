@@ -127,12 +127,17 @@ std::vector<HdlParamValue> hdl_param_values(const HdlModule& m, const HdlInstanc
 // unassigned on some path (an if with no else, a case with no default,
 // and no value given before them), a blocking assignment (=) in a clocked
 // block (always_ff, always @(posedge ...)), a non-blocking one (<=) in a
-// combinational block.
+// combinational block. A case with no default is no latch where it is
+// unique or priority, or its items name every value of what it is on (a
+// signal whose width the text gives, all 2^w of them; one of an enum's
+// type, the text's or a package's in `ix`, all its names); where blit
+// cannot tell (casez's wildcards, a width that is a parameter), it says
+// nothing, and the lint has the last word.
 struct HdlCheck {
     u32 line = 0, col = 0;  // from 1
     std::string message;
 };
-std::vector<HdlCheck> hdl_checks(std::string_view text);
+std::vector<HdlCheck> hdl_checks(std::string_view text, const HdlIndex* ix = nullptr);
 
 // An instance's text for a module: its parameters with their defaults,
 // its ports each by name and lined up, `ind` before each line.

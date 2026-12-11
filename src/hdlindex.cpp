@@ -713,6 +713,90 @@ struct Flow {
     std::set<std::string> all, any;
 };
 
+// What the text says of the names a case may be on, for whether its items
+// cover every value (a case with no default that does needs none): each
+// signal's width, where its declaration gives it as numbers (none: 1 bit),
+// the type a signal is declared with by name, the enum typedefs (the
+// text's, and the design's packages'), and parameters' values that are
+// literals.
+struct CaseFacts {
+    std::map<std::string, u32> widths;
+    std::map<std::string, std::string> types;
+    std::map<std::string, HdlEnum> enums;
+    std::map<std::string, u64> consts;
+    const HdlIndex* ix = nullptr;
+
+    const HdlEnum* enum_of(const std::string& type) const {
+        if (const auto e = enums.find(type); e != enums.end()) return &e->second;
+        if (ix)
+            if (const auto e = ix->enums.find(type); e != ix->enums.end()) return &e->second;
+        return nullptr;
+    }
+    bool value(const Tok& k, u64* v) const {
+        if (HdlExpr::literal(k.text, v)) return true;
+        if (const auto c = consts.find(k.text); c != consts.end()) return *v = c->second, true;
+        return false;
+    }
+};
+
+CaseFacts case_facts(const std::vector<Tok>& t, const HdlIndex* ix) {
+    CaseFacts f;
+    f.ix = ix;
+    const size_t n = t.size();
+    for (size_t i = 0; i < n; ++i)
+        if (t[i].text == "typedef") i = typedef_at(t, i, n, "", nullptr, &f.enums);
+    auto skip = [&](size_t k) { return k < n && (t[k].text == "(" || t[k].text == "[" || t[k].text == "{") ? skip_group(t, k) + 1 : k + 1; };
+    for (size_t i = 0; i < n; ++i) {
+        const std::string& w = t[i].text;
+        if (w == "parameter" || w == "localparam") {  // (NAME = literal, each one)
+            for (size_t k = i + 1; k < n && t[k].text != ";" && t[k].text != ")"; k = skip(k))
+                if (u64 v = 0; t[k].ident && !keyword(t[k].text) && k + 3 < n && t[k + 1].text == "=" && HdlExpr::literal(t[k + 2].text, &v) &&
+                               (t[k + 3].text == "," || t[k + 3].text == ";" || t[k + 3].text == ")"))
+                    f.consts.try_emplace(t[k].text, v);
+            continue;
+        }
+        const bool bits = w == "input" || w == "output" || w == "inout" || w == "wire" || w == "reg" || w == "logic" || w == "bit" || w == "var";
+        if (bits) {
+            size_t k = i + 1;
+            while (k < n && (t[k].text == "wire" || t[k].text == "reg" || t[k].text == "logic" || t[k].text == "bit" || t[k].text == "var" || t[k].text == "signed" || t[k].text == "unsigned")) ++k;
+            u32 width = 1;
+            bool known = true;
+            if (k < n && t[k].text == "[") {
+                u64 hi = 0, lo = 0;
+                const size_t close = skip_group(t, k);
+                known = close == k + 4 && t[k + 2].text == ":" && f.value(t[k + 1], &hi) && f.value(t[k + 3], &lo);
+                if (known) width = static_cast<u32>(std::min<u64>((hi > lo ? hi - lo : lo - hi) + 1, 64));
+                k = close + 1;
+                if (k < n && t[k].text == "[") known = false, k = skip_group(t, k) + 1;  // (more packed dimensions)
+            } else if (k < n && t[k].ident && !keyword(t[k].text) && k + 1 < n && t[k + 1].ident && !keyword(t[k + 1].text)) {
+                f.types.try_emplace(t[k + 1].text, t[k].text);  // (input state_t s)
+                known = false;
+                ++k;
+            }
+            for (; k < n; k = skip(k)) {
+                const std::string& x = t[k].text;
+                if (x == ";" || x == ")" || (t[k].ident && decl_word(x))) break;
+                if (x == "=") {  // (its value given: to the next , or ;)
+                    while (k + 1 < n && t[k + 1].text != "," && t[k + 1].text != ";" && t[k + 1].text != ")") k = skip(k + 1) - 1;
+                    continue;
+                }
+                if (t[k].ident && !keyword(x) && known) f.widths.try_emplace(x, width);
+            }
+            continue;
+        }
+        // TYPE name, name; (or pkg::TYPE): a signal of an enum's type, by name.
+        size_t k = i;
+        if (k + 3 < n && t[k].ident && t[k + 1].text == ":" && t[k + 2].text == ":" && t[k + 3].ident) k += 3;
+        if (t[k].ident && !keyword(t[k].text) && (f.enums.contains(t[k].text) || (ix && ix->enums.contains(t[k].text))) && k + 1 < n && t[k + 1].ident &&
+            !keyword(t[k + 1].text) && (i == 0 || t[i - 1].text == ";" || t[i - 1].text == "begin" || t[i - 1].text == "(" || t[i - 1].text == ",")) {
+            const std::string& type = t[k].text;
+            for (size_t q = k + 1; q < n && t[q].text != ";" && t[q].text != ")"; q = skip(q))
+                if (t[q].ident && !keyword(t[q].text) && (t[q - 1].text == type || t[q - 1].text == ",")) f.types.try_emplace(t[q].text, type);
+        }
+    }
+    return f;
+}
+
 struct Checker {
     explicit Checker(const std::vector<Tok>& toks) : t(toks) {}
     const std::vector<Tok>& t;
@@ -727,6 +811,42 @@ struct Checker {
     };
     std::vector<Open> open;
     std::set<std::string> locals;  // (declared in the block: a blocking one is fine there)
+    const CaseFacts* facts = nullptr;
+    bool full_next = false;  // (the case that comes next is unique or priority: every value is one of its items, or it is an error)
+
+    // Whether a case with no default covers every value of what it is on:
+    // its items the labels [from, to) (each list's, to its colon), on the
+    // tokens of the parenthesis at sel. In doubt (a name blit cannot size,
+    // a label it cannot read, casez's ?), it is taken as covered: the lint
+    // says the rest.
+    bool covers(size_t sel, const std::vector<std::pair<size_t, size_t>>& labels) const {
+        if (!facts || !is(sel, "(")) return true;
+        const size_t close = group_end(sel) - 1;
+        if (close != sel + 2 || !t[sel + 1].ident) return true;
+        const std::string& on = t[sel + 1].text;
+        std::set<u64> values;
+        std::set<std::string> names;
+        for (const auto& [a, b] : labels)
+            for (size_t k = a; k < b;) {
+                size_t e = k;
+                while (e < b && t[e].text != ",") e = group_end(e) == e ? e + 1 : group_end(e);
+                if (e != k + 1) return true;  // (an expression, a range: not read)
+                if (u64 v = 0; facts->value(t[k], &v)) values.insert(v);
+                else if (t[k].ident) names.insert(t[k].text);
+                else return true;
+                k = e + 1;
+            }
+        if (const auto ty = facts->types.find(on); ty != facts->types.end()) {
+            const HdlEnum* e = facts->enum_of(ty->second);
+            if (!e) return true;
+            return std::ranges::all_of(*e, [&](const std::pair<u64, std::string>& m) { return names.contains(m.second) || values.contains(m.first); });
+        }
+        const auto wd = facts->widths.find(on);
+        if (wd == facts->widths.end() || wd->second > 16 || !names.empty()) return true;
+        u64 in = 0;
+        for (const u64 v : values) in += v < (u64{1} << wd->second);
+        return in == (u64{1} << wd->second);
+    }
 
     bool is(size_t i, std::string_view w) const { return i < stop && t[i].text == w; }
     size_t group_end(size_t i) const { return i < stop && (t[i].text == "(" || t[i].text == "[" || t[i].text == "{") ? std::min(skip_group(t, i), stop - 1) + 1 : i; }
@@ -753,7 +873,11 @@ struct Checker {
             if (is(k, ":")) k += 2;
             return *next = k, f;
         }
-        if (w == "unique" || w == "unique0" || w == "priority") return stmt(i + 1, next);
+        if (w == "unique" || w == "priority") {  // (a full case: no value left out, or the simulation says so; unique0's may leave some out)
+            full_next = true;
+            return stmt(i + 1, next);
+        }
+        if (w == "unique0") return stmt(i + 1, next);
         if (w == "#") return stmt(group_end(i + 1) == i + 1 ? i + 2 : group_end(i + 1), next);
         if (w == "@") return stmt(is(i + 1, "*") ? i + 2 : group_end(i + 1), next);
         if (w == "if") {
@@ -772,16 +896,20 @@ struct Checker {
             return *next = k, f;
         }
         if (w == "case" || w == "casez" || w == "casex") {
+            const bool marked_full = std::exchange(full_next, false);
             size_t k = group_end(i + 1);
             if (is(k, "inside")) ++k;
             bool deflt = false, first = true;
+            std::vector<std::pair<size_t, size_t>> labels;
             while (k < stop && !is(k, "endcase")) {
                 if (is(k, "default")) {
                     deflt = true;
                     ++k;
                     if (is(k, ":")) ++k;
                 } else {  // (its labels, to the : that ends them)
+                    const size_t from = k;
                     while (k < stop && !(is(k, ":") && !is(k + 1, ":") && !(k > 0 && t[k - 1].text == ":")) && !is(k, "endcase")) k = group_end(k) == k ? k + 1 : group_end(k);
+                    labels.emplace_back(from, k);
                     ++k;
                 }
                 const size_t was = k;
@@ -792,7 +920,8 @@ struct Checker {
                 f.any.insert(c.any.begin(), c.any.end());
                 if (k == was) ++k;
             }
-            if (!deflt) {
+            // (No default, and not every value one of its items: what it assigns kept where none is, a latch.)
+            if (!deflt && !marked_full && !covers(i + 1, labels)) {
                 f.all.clear();
                 if (!f.any.empty()) open.push_back({i, true, f.any});
             }
@@ -846,15 +975,17 @@ struct Checker {
 
 }  // namespace
 
-std::vector<HdlCheck> hdl_checks(std::string_view text) {
+std::vector<HdlCheck> hdl_checks(std::string_view text, const HdlIndex* ix) {
     std::vector<HdlCheck> out;
     const std::vector<Tok> t = tokens(text);
+    const CaseFacts facts = case_facts(t, ix);
     for (size_t i = 0; i < t.size(); ++i) {
         const std::string& w = t[i].text;
         if (w != "always" && w != "always_comb" && w != "always_ff") continue;
         Checker c(t);
         c.stop = t.size();
         c.out = &out;
+        c.facts = &facts;
         size_t k = i + 1;
         std::string kind = w;
         if (w == "always_comb") {

@@ -34,11 +34,13 @@
 
 #include <SDL3/SDL.h>
 #include <sys/stat.h>
+#include <zlib.h>
 #include <unistd.h>
 
 #include <algorithm>
 #include <cstdlib>
 #include <atomic>
+#include <condition_variable>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -75,6 +77,7 @@ constexpr size_t kTileBudget = 128ull << 20;   // the tiles kept on the GPU, at 
 constexpr double kMostZoom = 1.0 / 64;         // time a device pixel, at the closest: 64 pixels a unit
 constexpr size_t kUndo = 100;                  // changes to the rows that u can undo
 constexpr u32 kRulerRows = 2, kBottomRows = 1;
+constexpr u32 kNamesLeast = 8;  // cells of the names column, at the narrowest
 
 constexpr Ink kMarkInk{kInkDiagnostic + 3, 0};  // markers and their deltas (the hints' ink: apart from the cursor's accent)
 constexpr Ink kTriggerInk{kInkDiagnostic, 0};    // an ILA capture's triggers (the errors' ink, as Vivado draws them red)
@@ -84,6 +87,15 @@ constexpr u32 kColourInk = 0;
 
 void wake() {
     post_wake(Wake::kWave);
+}
+
+// Text cut in its middle to at most `cols` columns ("tb.u_soc…u_uart.rx"):
+// a heading's two ends, both of which say which it is.
+std::string fit_middle(std::string_view s, u32 cols) {
+    if (width_of(s) <= cols || cols < 5) return fit_text(s, cols);
+    std::string head = fit_text(s, cols - cols / 2);  // (its start, and an ellipsis)
+    head.resize(head.size() - 3);
+    return head + fit_text(s, cols / 2 + 1, true);  // (an ellipsis, and its end)
 }
 
 std::string leaf_of(const std::string& path) {
@@ -130,7 +142,7 @@ enum WaveAct : u8 {
     kWaveRange, kWaveZoomRange, kWaveRadix, kWaveOpen, kWaveRows, kWaveGroup, kWaveRemove, kWaveUndo,
     kWaveCopyPath, kWaveCopyValue, kWaveSource, kWaveNames, kWaveFixed, kWaveRename, kWaveColour, kWaveDrivers, kWavePlot,
     kWaveKeep, kWaveUnkeep, kWaveDiffNext, kWaveDiffPrev, kWaveFindNext, kWaveFindPrev, kWaveFindAgain, kWaveFindBack,
-    kWaveFailNext, kWaveFailPrev, kWaveDecode, kWaveSpectrum, kWaveVirtual, kWaveWhy,
+    kWaveFailNext, kWaveFailPrev, kWaveDecode, kWaveSpectrum, kWaveVirtual, kWaveWhy, kWaveNarrow, kWaveWiden,
 };
 
 namespace {
@@ -194,6 +206,8 @@ constexpr WaveKey kWaveKeys[] = {
     {{"Waves: spectrum of the row", 0, false}, kWaveSpectrum},
     {{"Waves: add a signal from an expression\xE2\x80\xA6", SDLK_E, false}, kWaveVirtual},
     {{"Waves: why the signal has its value at the cursor", SDLK_W, false}, kWaveWhy},
+    {{"Waves: narrow the names column", SDLK_LESS, false}, kWaveNarrow},   // < (Shift+, too)
+    {{"Waves: widen the names column", SDLK_GREATER, false}, kWaveWiden},  // > (Shift+. too)
 };
 
 // One-pixel pictures of a colour, stretched for the cursor, markers, ticks and what is chosen.
@@ -302,18 +316,45 @@ struct WaveView {
     std::map<u64, std::shared_ptr<const WaveRange>> pyramids;
     // A run kept to compare this one with (this dump's before it was read
     // again, or another tab's), its marker a (lined up with this one's),
-    // and each signal's counterpart in it and whether the two differ (as of
-    // the two's sizes: worked out again as either grows).
+    // and each signal's counterpart in it and whether the two differ: worked
+    // out on a thread of its own (Comparing) once both runs are read (or
+    // read as far as a followed one has come), over the stretch both reach.
     std::shared_ptr<Wave> kept;
     std::string kept_name;
     u64 kept_a = 0;
     bool kept_has_a = false;
     struct Counterpart {
         i64 var = -1;
-        u64 key = 0;
+        bool found = false;  // (var looked for)
+        u64 key = 0;         // (the runs, lanes, offset and bit `differ` is of; 0: not known)
+        u64 asked = 0;       // (the same, asked of the thread)
         bool differ = false;
     };
     std::map<std::pair<u32, i32>, Counterpart> counterparts;  // (by variable and bit)
+    // The thread: the signals asked for, and what came of each, by key.
+    struct Comparing {
+        struct Job {
+            std::pair<u32, i32> sig;
+            u64 key = 0;
+            std::shared_ptr<Wave> a, b;
+            u32 la = 0, lb = 0;
+            i64 offset = 0;
+            WaveFormat f;
+            u64 lo = 0, hi = 0;
+        };
+        struct Done {
+            std::pair<u32, i32> sig;
+            u64 key = 0;
+            bool differ = false;
+        };
+        std::mutex mu;
+        std::condition_variable_any cv;
+        std::deque<Job> jobs;
+        std::vector<Done> done;
+        bool working = false;
+        std::jthread thread;  // (last: it stops first)
+    };
+    std::unique_ptr<Comparing> comparing;
     std::deque<std::vector<WaveItem>> undo;
     u32 sel = 0, top = 0;
     i64 vrow = -1;  // V: rows chosen, from this one to sel
@@ -343,6 +384,11 @@ struct WaveView {
     int x = 0, y = 0, w = 0, h = 0, pad_x = 0, pad_y = 0;
     int tx0 = 0, tx1 = 0, ty0 = 0, ty1 = 0, ry0 = 0;  // traces [tx0, tx1), rows from ty0 to ty1, the ruler from ry0
     u32 cols = 0, lane_rows = 0, name_cols = 0, value_cols = 0, trace_col = 0;
+    // The names column: as wide as chosen (< > or its line dragged, kept
+    // with the view; 0: none chosen), else as its longest name wants, once
+    // the rows are made (no narrower than a fifth of the tab).
+    u32 names_want = 0, names_fit = 0;
+    int names_x = 0, names_cw = 1;  // (as laid out: where the column starts, in pixels, and a cell's width)
     TextBox box;
     u64 key = 0;
     // Dragging: the cursor across the traces, or a stretch on the ruler.
@@ -373,6 +419,7 @@ struct WaveView {
         t.image = 0;
     }
     ~WaveView() {
+        comparing.reset();  // (its thread stopped, and waited for)
         for (auto& [k, t] : tiles) drop(t);
         fetch_stop.request_stop();
         again.reset();
@@ -518,6 +565,7 @@ struct WaveTabs::Impl {
     void layout(WaveView& v, int x, int y, int w, int h, FrameDesc& fd, std::vector<WaveTileJob>& want, std::vector<WaveTileJob>& later);
     void act(WaveView& v, int act);
     void add(WaveView& v, u32 var);
+    void add_chosen(WaveView& v, u32 vars, const std::vector<std::pair<u32, bool>>& scopes, const std::vector<int>& chosen);
     void mark(WaveView& v, char letter, bool go);
     void difference(WaveView& v, bool back);
     void format(WaveView& v, bool names, const std::string& text);
@@ -542,6 +590,14 @@ bool WaveTabs::is_csv_path(std::string_view path) { return ext4(path) == ".csv";
 
 namespace {
 
+// A VCD packed by gzip (.vcd.gz), as archived runs are.
+bool is_vcd_gz(std::string_view path) {
+    if (path.size() < 7) return false;
+    std::string tail(path.substr(path.size() - 7));
+    for (char& c : tail) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return tail == ".vcd.gz";
+}
+
 bool is_sr(std::string_view path) {
     const std::string ext = ext4(path);
     return ext.size() == 4 && ext.substr(1) == ".sr";
@@ -562,6 +618,7 @@ bool saleae_file(std::string_view path) {
 bool WaveTabs::is_wave_path(std::string_view path) {
     const std::string ext = ext4(path);
     if (is_sr(path)) return true;  // (sigrok's session: a logic analyser's capture, wavecapture.hpp)
+    if (is_vcd_gz(path) || ext == ".ghw") return true;  // (a gzipped VCD, an archived run's; GHDL's GHW, opened to say what to do instead)
     // (Questa's WLF, read through its wlf2vcd; Vivado's WDB, which nothing
     // outside Vivado reads, opened to say so and what to do instead.)
     if (ext == ".vcd" || ext == ".fst" || ext == ".wlf" || ext == ".wdb") return true;
@@ -678,6 +735,40 @@ WaveLoad::Fetch wlf_dump(const std::string& path, u64 fetch_most) {
 
 bool ext_is(const std::string& path, std::string_view ext) { return ext4(path) == ext; }
 
+// A gzipped VCD, here or there: its bytes fetched (up to fetch_most) and
+// unpacked (up to `most`, the dump's own budget's worth) on the load's
+// thread, then read as a VCD is.
+WaveLoad::Fetch gz_dump(const std::string& path, u64 most, u64 fetch_most) {
+    return [path, most, fetch_most](std::stop_token stop, std::string* bytes, std::string* why) {
+        std::string packed, err;
+        if (!fs_read_range(path, 0, ~0ull, fetch_most, &packed, &err, stop)) {
+            *why = err.starts_with("the file is too big") ? "gzipped dumps larger than " + std::to_string(fetch_most >> 20) + " MB are not shown" : err;
+            return false;
+        }
+        z_stream z{};
+        if (inflateInit2(&z, 16 + MAX_WBITS) != Z_OK) return *why = "zlib could not start", false;
+        z.next_in = reinterpret_cast<Bytef*>(packed.data());
+        z.avail_in = static_cast<uInt>(std::min<size_t>(packed.size(), 0xFFFFFFFFu));
+        bytes->clear();
+        int r = Z_OK;
+        char buf[1 << 16];
+        while (r == Z_OK && !stop.stop_requested()) {
+            z.next_out = reinterpret_cast<Bytef*>(buf);
+            z.avail_out = sizeof buf;
+            r = inflate(&z, Z_NO_FLUSH);
+            bytes->append(buf, sizeof buf - z.avail_out);
+            if (most && bytes->size() > most) {
+                inflateEnd(&z);
+                return *why = "its VCD, unpacked, needs more memory than timeline.max_mb allows", false;
+            }
+            if (r == Z_BUF_ERROR && z.avail_in == 0) break;  // (cut short: what came is read)
+        }
+        inflateEnd(&z);
+        if (r != Z_STREAM_END && r != Z_BUF_ERROR && r != Z_OK) return *why = "not a gzipped file, or a damaged one", false;
+        return true;
+    };
+}
+
 // A logic analyser's capture (sigrok's .sr, a Saleae export), here or
 // there: its bytes fetched (up to fetch_most) and made a VCD
 // (wavecapture.hpp), which is then read as one is.
@@ -705,6 +796,11 @@ std::unique_ptr<WaveLoad> load_of(const std::string& full, const std::shared_ptr
         *why = "a WDB is Vivado's own format, which nothing outside Vivado reads: have xsim write a VCD (open_vcd waves.vcd; log_vcd /*), as blit's own xsim runs do";
         return nullptr;
     }
+    if (ext_is(full, ".ghw")) {
+        *why = "a GHW is GHDL's own format, which blit does not read: have GHDL write an FST (ghdl -r TB --fst=waves.fst), which keeps std_logic's nine values, or a VCD";
+        return nullptr;
+    }
+    if (is_vcd_gz(full)) return std::make_unique<WaveLoad>(into, gz_dump(full, most, std::max(fetch_most, most)), scratch_dir(), most, wake);
     if (ext_is(full, ".wlf")) return std::make_unique<WaveLoad>(into, wlf_dump(full, std::max(fetch_most, most)), scratch_dir(), most, wake);
     if (is_sr(full)) return std::make_unique<WaveLoad>(into, capture_dump(full, std::max(fetch_most, most), true), scratch_dir(), most, wake);
     if (ext_is(full, ".csv") && !is_remote(full) && saleae_file(full)) return std::make_unique<WaveLoad>(into, capture_dump(full, std::max(fetch_most, most), false), scratch_dir(), most, wake);
@@ -808,6 +904,7 @@ void start(WaveView& v, WaveTabs::Host& host) {
         std::copy(std::begin(saved.marks), std::end(saved.marks), v.marks);
         v.marked = saved.marked;
         if (saved.has_cursor) v.cursor = saved.cursor;
+        v.names_want = saved.names;
         if (saved.to > saved.from) v.want_from = saved.from, v.want_to = saved.to, v.fit = false;
         v.decoders.clear();
         for (std::string& d : saved.decoders) {
@@ -850,6 +947,17 @@ void start(WaveView& v, WaveTabs::Host& host) {
     // a state machine's localparams), where none were given by hand: its
     // rows in them, unless the kept view has them in another radix.
     v.source_named.clear();
+    // (The dump's own names first, an FST's enum tables: then the design's, for the rest.)
+    std::vector<std::shared_ptr<const WaveEnum>> tables(w.names.size());
+    for (u32 var = 0; var < w.vars.size(); ++var)
+        if (const u32 t = w.vars[var].names; t && t <= w.names.size()) {
+            if (!tables[t - 1]) {
+                auto e = std::make_shared<WaveEnum>();
+                e->names = w.names[t - 1];
+                tables[t - 1] = std::move(e);
+            }
+            if (v.enums.try_emplace(w.path(var), tables[t - 1]).second) v.source_named.insert(w.path(var));
+        }
     for (auto& [path, e] : host.source_names(w))
         if (v.enums.try_emplace(path, e).second) v.source_named.insert(path);
     if (!v.source_named.empty()) {
@@ -900,6 +1008,7 @@ WaveSaved saved_of(const WaveView& v) {
     std::copy(std::begin(v.marks), std::end(v.marks), s.marks);
     s.marked = v.marked;
     s.cursor = v.cursor, s.has_cursor = true;
+    s.names = v.names_want;
     s.from = v.left, s.to = v.left + v.trace_w() * v.tpp;
     if (v.fit) s.from = s.to = 0;
     // (Decoders' rows are made again from their lines, the rows put back as they were then.)
@@ -1139,29 +1248,143 @@ i64 kept_offset(const WaveView& v) {
     return v.kept && v.kept_has_a && (v.marked & 1u) ? static_cast<i64>(v.marks[0]) - static_cast<i64>(v.kept_a) : 0;
 }
 
+// The stretch both runs reach, in this run's time (both runs' locks held,
+// shared); false if they have none in common.
+bool kept_overlap(const WaveView& v, u64* lo, u64* hi) {
+    return v.kept && wave_overlap(v.wave->start, v.wave->end, v.kept->start, v.kept->end, kept_offset(v), lo, hi);
+}
+
+// Where the comparison stops short of this run's end (the kept run ended
+// sooner: a failing run kept, a passing one now), said: ", compared up to
+// 410 ns (where run.vcd ends)"; "" where it does not. Both locks held.
+std::string compared_upto(const WaveView& v, const std::function<std::string(u64)>& time) {
+    u64 lo = 0, hi = 0;
+    if (!v.kept || v.kept == v.wave || !v.kept->header) return {};
+    if (!kept_overlap(v, &lo, &hi)) return ", which has no time in common with this run";
+    if (hi >= v.wave->end) return {};
+    return ", compared up to " + time(hi) + " (where " + v.kept_name + " ends)";
+}
+
+// The comparing thread: each signal asked for compared over the stretch
+// both runs reach, its runs' locks held shared (a load holds them only a
+// piece at a time), and what came of it handed back for sync to take.
+void compare_work(WaveView::Comparing& c, std::stop_token st) {
+    for (;;) {
+        WaveView::Comparing::Job job;
+        {
+            std::unique_lock l(c.mu);
+            c.cv.wait(l, st, [&] { return !c.jobs.empty(); });
+            if (st.stop_requested()) return;
+            job = std::move(c.jobs.front());
+            c.jobs.pop_front();
+            c.working = true;
+        }
+        bool differ = false;
+        {
+            std::shared_lock la(job.a->mu), lb(job.b->mu);
+            if (job.la < job.a->lanes.size() && job.lb < job.b->lanes.size())
+                differ = wave_lanes_differ(job.a->lanes[job.la], job.b->lanes[job.lb], job.offset, job.f, job.lo, job.hi);
+        }
+        {
+            std::lock_guard l(c.mu);
+            c.done.push_back({job.sig, job.key, differ});
+            c.working = false;
+        }
+        wake();
+    }
+}
+
 // A row's signal in the kept run (both runs' locks held, shared), and whether
-// the two differ anywhere: null where the kept run has no signal of its path.
-const WaveView::Counterpart* counterpart(WaveView& v, const WaveRow& row, const Lane** a, const Lane** b) {
+// the two differ anywhere both runs reach: null where the kept run has no
+// signal of its path. Worked out on the comparing thread once both runs are
+// read (`differ` false until then); `now`, here and at once, as far as they
+// are read (a question that waits for no frame: the tests', ]c).
+const WaveView::Counterpart* counterpart(WaveView& v, const WaveRow& row, const Lane** a, const Lane** b, bool now = false) {
     const WaveSignal* s = wave_row_signal(v.items, row);
     if (!v.kept || !s || s->var >= v.wave->vars.size() || !v.kept->header) return nullptr;
     const Wave& w = *v.wave;
     const Wave& k = *v.kept;
     const WaveFormat f = wave_row_format(v.items, row);
-    WaveView::Counterpart& c = v.counterparts[{s->var, f.bit}];
-    if (c.var < 0 && c.key == 0) {
+    const std::pair<u32, i32> sig{s->var, f.bit};
+    WaveView::Counterpart& c = v.counterparts[sig];
+    if (!c.found) {
         c.var = k.find(w.path(s->var));
-        c.key = 1;
+        c.found = true;
     }
     if (c.var < 0 || static_cast<size_t>(c.var) >= k.vars.size()) return nullptr;
-    *a = &w.lanes[w.vars[s->var].lane];
-    *b = &k.lanes[k.vars[static_cast<size_t>(c.var)].lane];
+    const u32 la = w.vars[s->var].lane, lb = k.vars[static_cast<size_t>(c.var)].lane;
+    *a = &w.lanes[la];
+    *b = &k.lanes[lb];
     const i64 off = kept_offset(v);
-    const u64 key = ((*a)->size() * 1099511628211ull ^ (*b)->size()) * 31 + static_cast<u64>(off) + static_cast<u64>(f.radix) * 7 + 2;
-    if (c.key != key) {
-        c.differ = wave_lanes_differ(**a, **b, off, f);
+    // (Which runs, which lanes, lined up how, which bit: not their sizes, so
+    // that a run being read is not compared again at every frame. How far
+    // a followed one has come, as it grows.)
+    u64 key = 1469598103934665603ull;
+    for (const u64 x : {static_cast<u64>(reinterpret_cast<uintptr_t>(&w)), static_cast<u64>(reinterpret_cast<uintptr_t>(&k)), static_cast<u64>(la), static_cast<u64>(lb),
+                        static_cast<u64>(off), static_cast<u64>(static_cast<i64>(f.bit)), w.done ? 0 : w.reached, k.done ? 0 : k.reached})
+        key = (key ^ x) * 1099511628211ull;
+    key |= 1;  // (0 is "not known")
+    if (c.key == key) return &c;
+    u64 lo = 0, hi = 0;
+    const bool both = kept_overlap(v, &lo, &hi);
+    if (now) {
+        c.differ = both && wave_lanes_differ(**a, **b, off, f, lo, hi);
         c.key = key;
+        return &c;
     }
+    // (Not yet read, either of them: nothing said until both are.)
+    const bool read = (w.done || w.settled) && (k.done || k.settled);
+    if (!read || c.asked == key) return &c;
+    if (!both) {
+        c.differ = false, c.key = c.asked = key;
+        return &c;
+    }
+    if (!v.comparing) {
+        v.comparing = std::make_unique<WaveView::Comparing>();
+        WaveView::Comparing* cp = v.comparing.get();
+        cp->thread = std::jthread([cp](std::stop_token st) { compare_work(*cp, st); });
+    }
+    c.asked = key;
+    {
+        std::lock_guard l(v.comparing->mu);
+        v.comparing->jobs.push_back({sig, key, v.wave, v.kept, la, lb, off, f, lo, hi});
+    }
+    v.comparing->cv.notify_one();
     return &c;
+}
+
+// What the comparing thread worked out, taken (true if any came).
+bool compare_take(WaveView& v) {
+    if (!v.comparing) return false;
+    std::vector<WaveView::Comparing::Done> done;
+    {
+        std::lock_guard l(v.comparing->mu);
+        done.swap(v.comparing->done);
+    }
+    bool any = false;
+    for (const WaveView::Comparing::Done& d : done)
+        if (const auto it = v.counterparts.find(d.sig); it != v.counterparts.end() && it->second.asked == d.key) {
+            it->second.differ = d.differ, it->second.key = d.key;
+            any = true;
+        }
+    if (any) ++v.gen;
+    return any;
+}
+
+// Signals still being compared (asked, and not yet come back).
+bool comparing(const WaveView& v) {
+    if (!v.comparing) return false;
+    std::lock_guard l(v.comparing->mu);
+    return !v.comparing->jobs.empty() || v.comparing->working || !v.comparing->done.empty();
+}
+
+// The comparing thread's questions dropped (the kept run, or this one, has changed).
+void compare_forget(WaveView& v) {
+    v.counterparts.clear();
+    if (!v.comparing) return;
+    std::lock_guard l(v.comparing->mu);
+    v.comparing->jobs.clear();
+    v.comparing->done.clear();
 }
 
 void put_in_place(WaveView& v) {
@@ -1184,8 +1407,9 @@ void put_in_place(WaveView& v) {
     v.items.clear();
     v.rows.clear();
     v.dropped = 0;
+    v.names_fit = 0;
     v.pyramids.clear();      // (the new reading's lanes)
-    v.counterparts.clear();
+    compare_forget(v);
     for (auto& [k, t] : v.tiles) t.upto = 0;  // (painted again, from the new reading)
     v.again_note.clear();
     ++v.agains;
@@ -1299,6 +1523,7 @@ void WaveTabs::sync(std::span<WaveView* const> all) {
         // (A followed VCD written again from its start: read again whole.)
         if (!v.again && v.load && v.load->rewritten()) m.again(v, true);
         peek(v);
+        compare_take(v);
         start(v, m.host);
         decode(v, m.host);
         to_trigger(v);
@@ -1408,7 +1633,22 @@ void WaveTabs::Impl::layout(WaveView& v, int x, int y, int w, int h, FrameDesc& 
     v.pad_x = pad_x, v.pad_y = pad_y, v.cols = cols;
     // Columns: names, values at the cursor, then the traces to the right edge.
     const u32 edge = static_cast<u32>(std::max(1, (lk.look.edge - pad_x + cw - 1) / cw));
-    v.name_cols = std::clamp<u32>(cols / 5, 12, 40);
+    if (v.started && !v.names_fit) {  // (the longest name, as the column says it: once, as the rows are first made)
+        u32 longest = 0;
+        for (size_t r = 0; r < v.rows.size() && r < 4096; ++r) {
+            const WaveRow& row = v.rows[r];
+            if (row.kind == WaveRow::kPlot) continue;
+            std::string name = wave_row_name(v.items, row, *v.wave);
+            if (row.kind == WaveRow::kSignal && row.member != ~0u && row.item < v.items.size())
+                if (const std::string& g = v.items[row.item].name; !g.empty() && name.size() > g.size() + 1 && name.starts_with(g) && name[g.size()] == '.') name = name.substr(g.size() + 1);
+            longest = std::max<u32>(longest, width_of(name) + row.depth * 2u + (row.kind == WaveRow::kGroup ? 2 : 0) + 2);
+        }
+        v.names_fit = std::max<u32>(longest, 1);
+    }
+    const u32 names_auto = std::clamp<u32>(cols / 5, 12, 40);
+    v.name_cols = v.names_want ? std::clamp<u32>(v.names_want, kNamesLeast, std::max(kNamesLeast, cols / 2))
+                               : std::max(names_auto, std::min<u32>(v.names_fit, std::max(names_auto, cols / 3)));
+    v.names_x = x + pad_x + static_cast<int>(edge) * cw, v.names_cw = cw;
     v.value_cols = std::clamp<u32>(cols / 9, 8, 24);
     v.trace_col = edge + v.name_cols + 1 + v.value_cols + 1;
     // (A row of the assertions' failures under the ruler, once any are known.)
@@ -1480,6 +1720,15 @@ void WaveTabs::Impl::layout(WaveView& v, int x, int y, int w, int h, FrameDesc& 
                 if (!err.empty() && err != "stopped") c = put(v.box, font, bottom, c + 3, fit_text("Stopped: " + err, cols > c + 3 + edge ? cols - c - 3 - edge : 1), ink::kError);
                 if (v.dropped) c = put(v.box, font, bottom, c + 3, std::to_string(v.dropped) + " kept rows not in the dump", ink::kWarning);
                 if (!v.again_note.empty()) c = put(v.box, font, bottom, c + 3, fit_text(v.again_note, cols > c + 3 + edge ? cols - c - 3 - edge : 1), ink::kWarning);
+                if (v.kept && v.kept != v.wave) {  // (compared with a run kept: how far, and whether it is still being worked out)
+                    std::shared_lock klock(v.kept->mu, std::try_to_lock);
+                    if (klock.owns_lock()) {
+                        const std::string upto = compared_upto(v, [&](u64 t) { return wv.time_text(t); });
+                        if (upto.starts_with(", which")) part(v.kept_name + " has no time in common with this run", ink::kWarning);
+                        else if (!upto.empty()) part("Compared" + upto.substr(std::string_view(", compared").size()), ink::kWarning);
+                    }
+                    if (comparing(v)) part("Comparing with " + v.kept_name + "\xE2\x80\xA6", ink::kMuted);
+                }
                 const std::string across = wv.time_text(static_cast<u64>(std::llround(v.trace_w() * v.tpp))) + (wv.samples ? " samples across" : " across");
                 if (c + 3 + width_of(across) + edge <= cols) put(v.box, font, bottom, cols - edge - width_of(across), across, ink::kMuted);
             }
@@ -1601,7 +1850,7 @@ void WaveTabs::Impl::layout(WaveView& v, int x, int y, int w, int h, FrameDesc& 
                                 ink = ink::kWarning;
                             }
                     }
-                    put(v.box, font, at, edge + indent, fit_text(name, v.name_cols - indent, row.kind == WaveRow::kSignal), ink);
+                    put(v.box, font, at, edge + indent, row.kind == WaveRow::kGroup ? fit_middle(name, v.name_cols - indent) : fit_text(name, v.name_cols - indent, row.kind == WaveRow::kSignal), ink);
                     if (const WaveSignal* s = wave_row_signal(v.items, row); s && s->var < wv.vars.size() && wv.vars[s->var].lane < v.absent.size() && v.absent[wv.vars[s->var].lane]) {
                         put(v.box, font, at, vc, fit_text("\xE2\x80\xA6", v.value_cols), ink::kMuted);  // (another machine's, coming)
                     } else if (s && s->var < wv.vars.size() && lock.owns_lock()) {
@@ -2224,10 +2473,20 @@ void WaveTabs::Impl::act(WaveView& v, int act) {
             return;
         }
         case kWaveAdd: {
-            std::vector<std::string> paths;
-            paths.reserve(w.vars.size());
-            for (u32 i = 0; i < w.vars.size(); ++i) paths.push_back(wave_var_name(w, i));
-            host.ask_choice(v.doc, "Add a signal", std::move(paths), {}, [this](WaveView& d, int i) { add(d, static_cast<u32>(i)); });
+            // (Each signal, then each scope's: its own signals (.*), and those of
+            // the scopes inside it too (.**), each scope a group. Tab marks several.)
+            std::vector<std::string> items;
+            const u32 nv = static_cast<u32>(w.vars.size());
+            items.reserve(nv + w.scopes.size());
+            for (u32 i = 0; i < nv; ++i) items.push_back(wave_var_name(w, i));
+            std::vector<std::pair<u32, bool>> scopes;
+            for (u32 sc = 1; sc < w.scopes.size(); ++sc) {
+                const u32 own = static_cast<u32>(w.scopes[sc].vars.size()), all = wave_scope_count(w, sc, true);
+                const std::string p = wave_scope_path(w, sc);
+                if (own) items.push_back(p + ".*  (its " + std::to_string(own) + (own == 1 ? " signal)" : " signals)")), scopes.push_back({sc, false});
+                if (all > own) items.push_back(p + ".**  (" + std::to_string(all) + " signals, with the scopes inside it)"), scopes.push_back({sc, true});
+            }
+            host.ask_choices(v.doc, "Add a signal, or a scope's (.*)", std::move(items), [this, nv, scopes = std::move(scopes)](WaveView& d, std::vector<int> chosen) { add_chosen(d, nv, scopes, chosen); });
             return;
         }
         case kWaveMark: case kWaveGoMark: {
@@ -2273,12 +2532,12 @@ void WaveTabs::Impl::act(WaveView& v, int act) {
             v.kept = v.wave;
             v.kept_name = leaf_of(v.path);
             v.kept_has_a = (v.marked & 1u) != 0, v.kept_a = v.marks[0];
-            v.counterparts.clear();
+            compare_forget(v);
             host.notify("Kept this run to compare");
             break;
         case kWaveUnkeep:
             v.kept.reset();
-            v.counterparts.clear();
+            compare_forget(v);
             break;
         case kWaveDiffNext: case kWaveDiffPrev: difference(v, act == kWaveDiffPrev); break;
         case kWaveFailNext: case kWaveFailPrev: {
@@ -2387,13 +2646,20 @@ void WaveTabs::Impl::act(WaveView& v, int act) {
             edited();
             break;
         case kWaveSource:
-            if (sig) host.source_of(w.path(sig->var));
+            if (sig) {  // (with where the dump says the source declares it, an FST's source stem, for a design blit has no index of)
+                const WaveVar& var = w.vars[sig->var];
+                host.source_at(w.path(sig->var), var.src && var.src <= w.sources.size() ? w.sources[var.src - 1] : std::string(), var.line);
+            }
             break;
         case kWaveDrivers:
             if (sig) host.drivers_of(w.path(sig->var));
             break;
         case kWaveWhy:
             if (sig) host.why_of(w.path(sig->var));
+            break;
+        case kWaveNarrow: case kWaveWiden:  // (kept with the view; dragging the line after the names does the same)
+            v.names_want = std::clamp<u32>((v.names_want ? v.names_want : v.name_cols) + (act == kWaveWiden ? 4 : 0) - (act == kWaveNarrow ? 4 : 0), kNamesLeast, std::max(kNamesLeast, v.cols / 2));
+            v.touched = true;
             break;
         case kWaveCopyPath: case kWaveCopyValue: {
             if (!sig) break;
@@ -2479,6 +2745,63 @@ void WaveTabs::Impl::add(WaveView& v, u32 var) {
     host.redraw();
 }
 
+// What the add picker gave (`vars` signals, then `scopes`' rows): one
+// signal as add() adds it; else each signal chosen a row of its own and
+// each scope its groups, after the row chosen, none on show already.
+void WaveTabs::Impl::add_chosen(WaveView& v, u32 vars, const std::vector<std::pair<u32, bool>>& scopes, const std::vector<int>& chosen) {
+    if (!v.started || v.wave->vars.size() != vars) return;
+    if (chosen.size() == 1 && chosen[0] >= 0 && static_cast<u32>(chosen[0]) < vars) return add(v, static_cast<u32>(chosen[0]));
+    std::vector<WaveItem> more;
+    {
+        std::shared_lock lock(v.wave->mu);
+        const Wave& w = *v.wave;
+        std::vector<u8> shown(w.lanes.size(), 0);
+        for (const WaveRow& r : v.rows)
+            if (const WaveSignal* s = wave_row_signal(v.items, r); s && s->var < w.vars.size() && w.vars[s->var].lane < shown.size()) shown[w.vars[s->var].lane] = 1;
+        for (const int c : chosen) {
+            if (c < 0) continue;
+            if (static_cast<u32>(c) < vars) {
+                const WaveVar& var = w.vars[static_cast<u32>(c)];
+                if (var.lane < shown.size() && shown[var.lane]) continue;
+                if (var.lane < shown.size()) shown[var.lane] = 1;
+                WaveItem it;
+                it.sig.var = static_cast<u32>(c);
+                it.sig.fmt.radix = wave_radix_default(var);
+                more.push_back(std::move(it));
+            } else if (const size_t k = static_cast<u32>(c) - vars; k < scopes.size()) {
+                for (WaveItem& g : wave_scope_items(w, scopes[k].first, scopes[k].second, shown)) {
+                    for (const WaveSignal& m : g.members) shown[w.vars[m.var].lane] = 1;
+                    more.push_back(std::move(g));
+                }
+            }
+        }
+        for (WaveItem& it : more) {  // (names for values, as the view has them)
+            auto give = [&](WaveSignal& s) {
+                if (const auto e = v.enums.find(w.path(s.var)); e != v.enums.end()) s.fmt.names = e->second;
+            };
+            if (it.group)
+                for (WaveSignal& m : it.members) give(m);
+            else
+                give(it.sig);
+        }
+    }
+    if (more.empty()) return host.notify("All of those are on show already");
+    v.remember();
+    const WaveRow* row = v.sel < v.rows.size() ? &v.rows[v.sel] : nullptr;
+    const u32 at = row ? row->item + 1 : static_cast<u32>(v.items.size());
+    const size_t n = more.size();
+    v.items.insert(v.items.begin() + std::min<size_t>(at, v.items.size()), std::make_move_iterator(more.begin()), std::make_move_iterator(more.end()));
+    rows_again(v);
+    for (u32 r = 0; r < v.rows.size(); ++r)
+        if (v.rows[r].item == std::min<size_t>(at, v.items.size() - n)) {
+            v.sel = r;
+            break;
+        }
+    v.show_sel(v.lane_rows);
+    v.touched = true;
+    host.redraw();
+}
+
 // m{a-z}: a marker at the cursor; '{a-z}: the cursor to it.
 void WaveTabs::Impl::mark(WaveView& v, char letter, bool go) {
     const u32 k = static_cast<u32>(letter - 'a');
@@ -2510,10 +2833,10 @@ void WaveTabs::Impl::difference(WaveView& v, bool back) {
     for (u32 r = 0; r < v.rows.size(); ++r) {
         if (v.rows[r].kind == WaveRow::kGroup) continue;
         const Lane *la = nullptr, *lb = nullptr;
-        const WaveView::Counterpart* c = counterpart(v, v.rows[r], &la, &lb);
+        const WaveView::Counterpart* c = counterpart(v, v.rows[r], &la, &lb, true);
         if (!c || !c->differ) continue;
-        u64 t = 0;
-        if (!wave_next_difference(*la, *lb, off, wave_row_format(v.items, v.rows[r]), v.cursor, back, &t)) continue;
+        u64 t = 0, lo = 0, hi = 0;
+        if (!kept_overlap(v, &lo, &hi) || !wave_next_difference(*la, *lb, off, wave_row_format(v.items, v.rows[r]), v.cursor, back, lo, hi, &t)) continue;
         if (!found || (back ? t > best : t < best)) found = true, best = t, best_row = r;
     }
     if (!found) return host.notify(back ? "No difference from the run kept before the cursor" : "No difference from the run kept after the cursor");
@@ -2635,6 +2958,12 @@ WaveTabs::Key WaveTabs::key(WaveView& v, const SDL_KeyboardEvent& k, bool modal)
             if (!shift) break;
             m.act(v, k.key == SDLK_8 ? kWaveSameNext : kWaveSamePrev);
             return took();
+        case SDLK_LESS: m.act(v, kWaveNarrow); return took();
+        case SDLK_GREATER: m.act(v, kWaveWiden); return took();
+        case SDLK_COMMA: case SDLK_PERIOD:
+            if (!shift) break;
+            m.act(v, k.key == SDLK_COMMA ? kWaveNarrow : kWaveWiden);
+            return took();
         default: break;
     }
     for (const WaveKey& w : kWaveKeys)
@@ -2688,6 +3017,11 @@ void WaveTabs::pinch(WaveView& v, float by, float mx) {
 void WaveTabs::mouse_down(WaveView& v, const SDL_MouseButtonEvent& b, float px, float py) {
     if (b.button != SDL_BUTTON_LEFT || !v.started) return;
     const int ch = impl_->host.looks().font->cell_h();
+    // (The line after the names column, the cell between it and the values: dragged, the column as wide as it is left.)
+    if (const int line = v.names_x + static_cast<int>(v.name_cols) * v.names_cw; px >= line - v.names_cw / 2 && px < line + v.names_cw + v.names_cw / 2 && py >= v.ry0 && py < v.ty1) {
+        v.drag = 3;
+        return;
+    }
     if (py >= v.ty0 && py < v.ty1) {
         const u32 r = v.top + static_cast<u32>((py - v.ty0) / ch);
         if (r < v.rows.size()) v.sel = r;
@@ -2727,6 +3061,13 @@ void WaveTabs::mouse_down(WaveView& v, const SDL_MouseButtonEvent& b, float px, 
 bool WaveTabs::dragging(const WaveView& v) { return v.drag != 0; }
 
 void WaveTabs::mouse_motion(WaveView& v, float px) {
+    if (v.drag == 3) {
+        const double cells = std::round((px - v.names_x) / std::max(1, v.names_cw));
+        v.names_want = std::clamp<u32>(static_cast<u32>(std::max(0.0, cells)), kNamesLeast, std::max(kNamesLeast, v.cols / 2));
+        v.touched = true;
+        ++v.gen;
+        return;
+    }
     v.cursor = v.time_at(std::clamp<double>(px, v.tx0, v.tx1 - 1));
     ++v.gen;
 }
@@ -2758,7 +3099,7 @@ bool WaveTabs::busy(std::span<WaveView* const> all, std::span<WaveView* const> o
                 if (d.on != v.wave.get() || d.upto != v.now.reached) return true;
     }
     for (const WaveView* const v : on_show)
-        if (v->changed || (v->started && v->missing)) return true;
+        if (v->changed || (v->started && v->missing) || comparing(*v)) return true;
     {
         std::lock_guard l(impl_->mu);
         if (!impl_->ops.empty() || impl_->io_busy || !impl_->reads.empty()) return true;
@@ -3040,6 +3381,10 @@ std::string WaveTabs::dump(WaveView& v, std::string_view what) {
         return l;
     };
     if (v.kept) out += ", compared with " + v.kept_name + (v.kept == v.wave ? " as kept" : "") + (kept_offset(v) ? ", lined up at marker a (" + std::string(kept_offset(v) > 0 ? "+" : "-") + exact_text(w, static_cast<u64>(std::llabs(kept_offset(v)))) + ")" : "");
+    if (v.kept && v.kept != v.wave) {
+        std::shared_lock klock(v.kept->mu);
+        out += compared_upto(v, [&](u64 t) { return exact_text(w, t); });
+    }
     if (!w.triggers.empty()) out += ", triggers at " + list(w.triggers);
     if (!v.flags.empty()) {
         std::string f;
@@ -3079,7 +3424,7 @@ std::string WaveTabs::dump(WaveView& v, std::string_view what) {
         if (v.kept && v.kept != v.wave) {  // (and the kept run's value, where it differs)
             std::shared_lock klock(v.kept->mu);
             const Lane *la = nullptr, *lb = nullptr;
-            if (const WaveView::Counterpart* c = counterpart(v, row, &la, &lb)) {
+            if (const WaveView::Counterpart* c = counterpart(v, row, &la, &lb, true)) {
                 if (wave_differ_at(*la, *lb, kept_offset(v), f, v.cursor)) {
                     const i64 kt = static_cast<i64>(v.cursor) - kept_offset(v);
                     const u64 ki = kt < 0 ? ~0ull : lb->at(static_cast<u64>(kt));
@@ -3115,7 +3460,7 @@ void WaveTabs::compare(WaveView& v, const WaveView& other) {
     v.kept = other.wave;
     v.kept_name = leaf_of(other.path);
     v.kept_has_a = (other.marked & 1u) != 0, v.kept_a = other.marks[0];
-    v.counterparts.clear();
+    compare_forget(v);
     ++v.gen;
 }
 

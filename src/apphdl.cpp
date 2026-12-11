@@ -18,6 +18,7 @@
 #include "lsp.hpp"
 #include "remote.hpp"
 #include "wake.hpp"
+#include "wavetabs.hpp"
 
 namespace blit {
 
@@ -709,11 +710,29 @@ bool App::hdl_hier_side(int index, bool right) {
     return true;
 }
 
-void App::hdl_go_path(const std::string& path) {
-    if (hdl_wait_far([this, path] { hdl_go_path(path); })) return;
+void App::hdl_go_path(const std::string& path, const std::string& file, u32 line) {
+    if (hdl_wait_far([this, path, file, line] { hdl_go_path(path, file, line); })) return;
     const std::shared_ptr<const HdlIndex> ix = hdl_index_now();
     HdlPlace at;
     std::string what;
+    // (Not in the design's index, or no index: where the dump says, an FST's
+    // source stem, its path as the simulator had it, else beside the dump
+    // or the working folder.)
+    if ((!ix || !hdl_path_place(*ix, path, &at, &what)) && !file.empty()) {
+        std::string f = file;
+        if (f[0] != '/') {
+            const std::string* root = panel_root();
+            std::string dump;
+            if (pane_ && pane_->doc && pane_->doc->wave) dump = WaveTabs::path(*pane_->doc->wave);
+            for (const std::string& dir : {dump.substr(0, dump.rfind('/') == std::string::npos ? 0 : dump.rfind('/')), root ? *root : std::string()})
+                if (!dir.empty() && fs_kind(dir + "/" + f) == 1) {
+                    f = dir + "/" + f;
+                    break;
+                }
+        }
+        if (is_remote(f) || fs_kind(f) == 1) return go_to_place(f, std::max<u32>(line, 1), 1);
+        return notify("No source declares " + path + " here: the dump says " + file + ":" + std::to_string(line) + ", which is not here", 1);
+    }
     if (!ix || !hdl_path_place(*ix, path, &at, &what)) return notify("No source declares " + path + (ix ? std::string() : ": no Verilog sources found (a file list, files.f, in the working folder)"), 1);
     go_to_place(at.file, at.line, at.col);
     if (what.find("not declared") != std::string::npos) notify(what, 1);

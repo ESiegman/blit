@@ -11,6 +11,7 @@
 #include <memory>
 
 #include "app.hpp"
+#include "filelist.hpp"
 #include "fsio.hpp"
 #include "hdlindex.hpp"
 #include "textbox.hpp"
@@ -211,6 +212,25 @@ bool App::hdl_name_here(std::string* module, std::string* name, bool instances) 
     *name = text.substr(b, e - b);
     const HdlModule* m = ix ? module_at(*ix, file, static_cast<u32>(line + 1), nullptr) : nullptr;
     if (!m) {
+        // (A file the project's file list leaves out, a testbench beside it:
+        // the design's index has none of it. Said, with the list put right
+        // at a click: the file added at its end, relative to the list.)
+        std::string list;
+        const std::shared_ptr<const FileList> fl = hdl_project_list(&list);
+        if (fl && !list.empty() && std::ranges::find(fl->files, file) == fl->files.end() && !is_remote(list)) {
+            const std::string leaf = file.substr(file.rfind('/') + 1), list_leaf = list.substr(list.rfind('/') + 1);
+            notify_act(leaf + " isn't in " + list_leaf + ", so the design's index leaves it out", 1, "Add it to " + list_leaf, [this, list, file] {
+                const std::string dir = list.substr(0, list.rfind('/') + 1);
+                const std::string entry = file.starts_with(dir) ? file.substr(dir.size()) : file;
+                std::string text, why;
+                if (!fs_read(list, &text)) return notify("Cannot read " + list, 1);
+                if (!text.empty() && text.back() != '\n') text += '\n';
+                text += entry + "\n";
+                if (!fs_write(list, text, &why)) return notify("Cannot write " + list + ": " + why, 1);
+                notify("Added " + entry + " to " + list.substr(list.rfind('/') + 1));
+            });
+            return false;
+        }
         notify("No module of the design here", 1);
         return false;
     }
