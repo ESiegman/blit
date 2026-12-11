@@ -67,6 +67,14 @@ def frame_cpu():
             Measure("frame_cpu_us.p99", "a frame's CPU, p99", "µs")]
 
 
+def frame_whole():
+    # What a frame costs the main thread, not the renderer's part alone:
+    # App::frame (the syncs, the other windows, the renderer), and a whole
+    # turn of the main loop that draws one.
+    return [Measure("frame_app_us.p50", "App::frame, p50", "µs"),
+            Measure("loop_us.p50", "a main loop turn that draws, p50", "µs")]
+
+
 def gpu_fps():
     return [Measure("fps_gpu_done", "frames a second, GPU done", "fps", higher=True)]
 
@@ -115,7 +123,7 @@ add("core", 1, "The text core on the 100 MB C file", ["run", "{data}/code-100m.t
 
 # Frames, offscreen: drawn into a texture with no window.
 add("scroll", 1, "Scrolling the 100 MB C file", off("--bench", "scroll", "{data}/code-100m.txt"),
-    frame_cpu() + gpu_fps(), default=True)
+    frame_cpu() + frame_whole() + gpu_fps(), default=True)
 add("scroll_log", 1, "Scrolling the 1 GB log", off("--bench", "scroll", "{data}/log-1g.txt"), frame_cpu())
 add("scroll_utf8", 1, "Scrolling 16 MB of mixed-script UTF-8", off("--bench", "scroll", "{data}/utf8-16m.txt"), frame_cpu())
 add("select", 1, "Scrolling the 100 MB C file, all selected", off("--bench", "select", "{data}/code-100m.txt"), frame_cpu())
@@ -135,7 +143,7 @@ add("type_log", 1, "Typing into the 1 GB log", off("--bench", "type", "{data}/lo
 # Typing as it arrives, a text event a frame through the real handlers:
 # without Vim, in Vim's Insert mode, and keys that are Normal-mode commands.
 add("keys", 1, "Keys into the 100 MB C file", off("--bench", "keys", "{data}/code-100m.txt"),
-    frame_cpu(), default=True)
+    frame_cpu() + frame_whole(), default=True)
 add("keys_insert", 1, "Keys in Vim's Insert mode", off("--bench", "keys", "--script", "text:i", "{data}/code-100m.txt"),
     frame_cpu(), init="modal", label="keys_insert")
 add("keys_normal", 1, "Vim's Normal-mode motions", off("--bench", "keys", "{data}/code-100m.txt"),
@@ -143,6 +151,12 @@ add("keys_normal", 1, "Vim's Normal-mode motions", off("--bench", "keys", "{data
 # The same scroll with the tab bar, line numbers and indent lines on.
 add("scroll_full", 1, "Scrolling with the tab bar, numbers and indent lines", off("--bench", "scroll", "{data}/code-100m.txt"),
     frame_cpu(), init="full", label="scroll_full")
+# As blit looks out of the box (the "bench" settings above turn the chrome
+# off): the tab bar, numbers and indent lines, the side panel's files, the
+# status bar and the toolbar, each a label or picture of its own to draw.
+add("scroll_studio", 1, "Scrolling with the chrome and the side panel on",
+    off("--bench", "scroll", "--script", "key:cmd+B;panel", "{data}/code-100m.txt"),
+    frame_cpu() + frame_whole(), init="full", label="scroll_studio", default=True)
 # And everything on: colours, the language server, the looks, Vim's modes.
 add("scroll_everything", 1, "Scrolling C++ with everything on",
     off("--bench", "scroll", "--script", "ready;diag", "{data}/real-200k.cpp"),
@@ -235,12 +249,22 @@ add("pace", 1, "Frame pacing in a window", ["--bench", "pace", "{data}/code-100m
     window=True)
 add("idle_window", 1, "Idle in a window", ["--bench", "idle", "{data}/code-100m.txt"],
     [Measure("frames_drawn", "frames drawn", "frames"), Measure("cpu_percent", "CPU", "%")], window=True)
+# Idle as an IDE idles (idle_window has no language server, no repository
+# activity, no terminal): a minute in a window on blit's own repository
+# (bench runs in the source folder) with git on, the test language server
+# attached and its diagnostics in, a shell at its prompt in a terminal, and
+# the History tool open.
+add("idle_everything_window", 1, "A minute idle in a window, everything on",
+    ["--bench", "idle", "--frames", "60", "--script", "ready;diag;term;right:history", "{data}/real-200k.cpp"],
+    [Measure("frames_drawn", "frames drawn", "frames"), Measure("cpu_percent", "CPU", "%")],
+    init="everything", window=True, needs=("real",))
 
 # The order bench/run.sh writes them in (it runs the text core itself).
 SUITE_OFFSCREEN = ["assist", "popups", "scroll", "scroll_log", "scroll_utf8", "select", "jump", "hscroll", "hscroll_long",
                    "hscroll_far", "type", "type_log", "keys", "keys_insert", "keys_normal", "scroll_full",
                    "scroll_everything", "keys_everything", "scroll_4_splits", "scroll_4k"]
-SUITE_WINDOW = ["startup_window", "startup_window_log", "startup_floor", "keypress", "scroll_window", "pace", "idle_window"]
+SUITE_WINDOW = ["startup_window", "startup_window_log", "startup_floor", "keypress", "scroll_window", "pace", "idle_window",
+                "idle_everything_window"]
 
 GROUPS = {
     "default": [s.name for s in SCENARIOS.values() if s.default],
