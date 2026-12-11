@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdlib>
 #include <vector>
 
 namespace blit {
@@ -123,17 +124,79 @@ std::vector<BoardValue> parse_efuses(std::string_view out) {
     return rows;
 }
 
+namespace {
+
+std::string upper(std::string_view s) {
+    std::string out(s);
+    for (char& c : out) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    return out;
+}
+
+// An option byte's value as a number, as STM32CubeProgrammer reads it
+// ("0xCC", "0x00cc", "0XCC", "204"; "cc", hex digits alone, too); false
+// when it is not one.
+bool ob_number(std::string_view value, unsigned long long* out) {
+    std::string v(value);
+    for (char& c : v) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    if (v.empty()) return false;
+    char* end = nullptr;
+    *out = std::strtoull(v.c_str(), &end, 0);
+    if (end && *end == '\0') return true;
+    if (v.find_first_not_of("0123456789abcdef") != std::string::npos) return false;
+    *out = std::strtoull(v.c_str(), &end, 16);
+    return end && *end == '\0';
+}
+
+bool chip_is(std::string_view chip, std::string_view family) {
+    std::string c;
+    for (const char ch : chip)
+        if (ch != '-' && ch != '_' && ch != ' ') c += static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    return c.starts_with(family);
+}
+
+}  // namespace
+
 std::string option_byte_effect(std::string_view chip, std::string_view name, std::string_view value) {
-    (void)chip;
-    std::string n(name), val(value);
-    for (char& c : n) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    const std::string n = upper(name);
+    std::string val(value);
     for (char& c : val) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    unsigned long long v = 0;
+    const bool number = ob_number(value, &v);
     // (Read-out protection level 2 is 0xCC on every STM32 with RDP; on the
     // H7 it is RDP too. Level 2 turns the debug port off and freezes the
     // option bytes: there is no way back, not even for ST.)
-    if (n == "RDP" && (val == "0xcc" || val == "cc" || val == "204" || val == "level2" || val == "2"))
+    if (n == "RDP" && ((number && (v == 0xCC || v == 2)) || val == "level2"))
         return "Read-out protection level 2 turns the chip's debug port off and freezes its option bytes for good: no debugger or programmer can reach it again, and no erase undoes it";
+    // (An STM32H7's SECURITY: secure access mode, set once, never cleared
+    // (RM0433, "Secure access mode"). An STM32H5's PRODUCT_STATE only moves
+    // on, Open to Provisioning to Closed or Locked (RM0481).)
+    if (n == "SECURITY" && chip_is(chip, "stm32h7") && (!number || v != 0))
+        return "The SECURITY bit turns the STM32H7's secure access mode on for good: it cannot be turned off again, by any erase or by ST";
+    if (n == "PRODUCT_STATE" && chip_is(chip, "stm32h5"))
+        return "The product state only moves on (Open, Provisioning, Closed, Locked): it does not go back, and a closed or locked chip's debug port stays shut";
     return {};
+}
+
+std::string option_byte_question(std::string_view chip, std::string_view name, std::string_view value) {
+    const std::string n = upper(name);
+    unsigned long long v = 0;
+    const bool number = ob_number(value, &v);
+    if (n == "RDP" || n == "RDPRT") {
+        if (number && v == 0xAA) return "Read-out protection back to level 0: from level 1 the whole flash is erased, the program and any data kept in it";
+        return "Read-out protection level 1: the debugger can no longer read the flash, and going back to level 0 erases all of it";
+    }
+    if (n.starts_with("BOOT_ADD") || n.starts_with("NSBOOTADD") || n.starts_with("SECBOOTADD") || n.starts_with("BOOTADD"))
+        return "It decides where the chip starts: a wrong address leaves it starting nothing (as if dead) until it is reached under reset and set back";
+    if (n.starts_with("NBOOT") || n.starts_with("NSWBOOT") || n.starts_with("BOOT_SEL") || n.starts_with("NBOOT_SEL") || n == "BOOT_LOCK")
+        return "It decides whether the chip starts from its flash or from ST's boot ROM: a wrong one leaves the firmware not running at reset";
+    if (n.starts_with("WRP") || n.starts_with("NWRP") || n.starts_with("PCROP") || n.starts_with("PROT_AREA") || n.starts_with("SEC_AREA") || n.starts_with("HDP"))
+        return "It protects flash sectors: protected ones cannot be flashed or erased until the protection is taken off, and a protected vector table breaks every flash";
+    if (n == "TZEN") return "TrustZone on or off: turning it off again takes a read-out protection regression, which erases the whole flash";
+    if (n.starts_with("SWAP_BANK") || n == "BFB2" || n == "DUALBANK" || n == "DBANK" || n == "NDBANK" || n == "DB1M")
+        return "It changes how the flash banks are laid out or which one the chip starts from: what blit flashed may no longer be where the chip looks";
+    if (n.find("WDG") != std::string::npos) return "The watchdog's start: started by hardware, firmware that does not feed it resets the chip over and over";
+    if (n == "SECURITY" && chip_is(chip, "stm32h7")) return "The SECURITY bit, once set, is never cleared";
+    return "Option bytes set how the chip starts and what it protects: a wrong value can keep it from starting until it is reached under reset";
 }
 
 std::string tool_error_line(std::string_view out) {

@@ -99,7 +99,7 @@ public:
         // true where the folder is trusted, or is now (asked, its command shown).
         virtual bool trusted_for(const std::string& root, const BuildTask& t) = 0;
         virtual void flash_task(const BuildTask& t) = 0;
-        virtual void flash_ended(u64 doc, bool ok) = 0;
+        virtual void flash_ended(u64 doc, bool ok, const std::string& kind) = 0;
         virtual void firmware_monitor(const BuildTask& t) = 0;
         virtual void hold_board(const BuildTask& t, u64 doc) = 0;  // (the serial tabs on its board's port let go of while it runs)
         virtual void firmware_ended(u64 doc) = 0;

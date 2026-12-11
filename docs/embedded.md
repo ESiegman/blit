@@ -383,15 +383,28 @@ back until it ends), J-Link Commander, STM32CubeProgrammer and pgrcmd are
 given the terminal itself.
 
 
-**Only if changed.** A flash that went well is remembered for the board,
-for as long as blit runs: a hash of what the image puts into the target
-(an ELF's loadable segments, so a build that changed only its debug
+**Only if changed.** A flash that went well is remembered for the chip
+(its probe, or its port), whichever run configuration flashed it, for as
+long as blit runs: a hash of what the image puts into the target (an
+ELF's loadable segments, so a build that changed only its debug
 information is the same image; any other file whole), with the tool,
 the probe and the target. "Flash the board" with the same again does
 not run the tool, and the row and the button say `Not flashed: unchanged
-since the last flash`. "Flash anyway" flashes it whatever was flashed
-before. A flash that failed, was stopped or whose tab was closed is never
-remembered as done, and the board's flash before it is forgotten too.
+since the last flash`. Another configuration flashed through the same
+probe replaces what is remembered, so flashing A, then B, then A again
+flashes A. "Flash anyway" flashes it whatever was flashed before. A
+flash that failed, was stopped or whose tab was closed is never
+remembered as done, and the board's flash before it is forgotten too;
+so is it after anything else that writes the chip: Board actions' erase,
+recover and option-byte or eFuse writes, gdb's `load` (a board with no
+flash tool, or typed in the console, as are the server's `monitor flash`
+commands), and another task that flashes (an ESP-IDF or PlatformIO
+project's own Flash). With probe-rs, OpenOCD, pyOCD and
+STM32CubeProgrammer, before a flash is skipped or only its changed
+sectors are written, the chip is read back (the image's first 16 bytes,
+its vector table): one that no longer holds what blit flashed last
+(erased, or flashed from a terminal) is flashed whole, and the summary
+says `all of it written: the chip no longer held what blit flashed last`.
 
 **Only the sectors that changed.** Flashed once well, a board flashed
 again with a changed image (the same tool, probe and target) has only
@@ -439,6 +452,16 @@ true` does it on every flash. A tool with no such word (esptool,
 picotool, dfu-util) says so instead of flashing. When even that cannot
 reach the chip, **Board actions…** has **Mass-erase a chip that will not
 connect** (below).
+
+Debugging such firmware needs the same. **Debug the board, connecting
+under reset** is F5 with the chip held in reset as the probe connects
+(and its flash, if F5 flashes it, so too): probe-rs's gdb server
+`--connect-under-reset`, OpenOCD `reset_config srst_only srst_nogate
+connect_assert_srst`, pyOCD's gdb server `-O connect_mode=under-reset`.
+A board session that fails to attach because the probe could not reach
+the core says so. The debug object's `"under_reset": true` does it for
+every session; with none, the flash object's `under_reset` counts for
+debugging too.
 
 **Programming an FPGA.** For a board flashed with openFPGALoader,
 "Flash the board" and "Program the FPGA (SRAM)" load the bitstream into

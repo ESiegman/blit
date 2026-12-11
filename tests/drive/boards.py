@@ -406,9 +406,11 @@ def test_flashed_first(t):
     t.write(
         "bin/probe-rs",
         """#!/bin/sh
+# (blit's read-back of what it flashed last: the stand-in chip's, unlogged.)
+[ "$1" = read ] && exec "%s" "%s/drive/fakechip.py" read probe-rs "$@"
 echo "probe-rs $*" >>"$LOG"
 case $1 in
-    download) exec sh "%s/replay.sh" "${SAMPLE:-%s/progress/probe-rs.txt}" ;;
+    download) sh "%s/replay.sh" "${SAMPLE:-%s/progress/probe-rs.txt}" && exec "%s" "%s/drive/fakechip.py" write "$@" ;;
     gdb) while [ $# -gt 1 ]; do [ "$1" = --gdb-connection-string ] && a=$2; shift; done
          [ -z "${SLOW_END:-}" ] && exec qemu-system-arm -M mps2-an385 -nographic -monitor none -serial none -kernel "%s/cm.elf" -S -gdb tcp:$a
          # (SLOW_END: a server that takes a second to end once told to.)
@@ -417,7 +419,7 @@ case $1 in
          wait $q ;;
 esac
 """
-        % (t.here, t.here, P, P),
+        % (sys.executable, t.here, t.here, t.here, sys.executable, t.here, P, P),
         0o755,
     )
     t.write("fw/.blit/tasks.json", '{ "tasks": [ { "label": "Build", "command": "echo built >>\\"$LOG\\"" } ] }\n')

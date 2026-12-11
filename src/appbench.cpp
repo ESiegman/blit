@@ -2110,6 +2110,9 @@ void App::run_script(const char* script) {
         } else if (verb == "testdump") {  // the tests found (finding and running them waited for), and how each went; testdump:rows, the Tests tab's rows; testdump:live:N, once N are marked while the run goes on
             if (arg == "rows") frame();
             std::fprintf(stderr, "%s\n", test_dump(arg).c_str());
+        } else if (verb == "runconfchoose") {  // runconfchoose:NAME, the Run button set to that run configuration
+            build_settle();
+            if (!run_config_choose(arg)) std::fprintf(stderr, "runconfchoose: no \"%s\"\n", arg.c_str());
         } else if (verb == "runconfdump") {  // the run configuration chosen, and what Debug and Profile would run
             build_settle();
             const BuildTask* t = run_config();

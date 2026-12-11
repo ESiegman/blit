@@ -1,0 +1,100 @@
+// A chip's peripherals from its CMSIS-SVD file (svd.hpp): registers whose
+// read changes them that the file leaves unmarked (a UART's DR, an ADC's)
+// not read unasked; a file whose dim is too large to be real refused with
+// a reason, not expanded until memory runs out; derivedFrom followed down
+// a chain, and into another peripheral ("TIM1.CR1").
+#include <cstdio>
+#include <string>
+
+#include "svd.hpp"
+
+using namespace blit;
+
+static int failed = 0;
+
+static void check(const char* what, const std::string& got, const std::string& want) {
+    if (got == want) return;
+    std::printf("FAIL: %s\n    expected %s\n    got      %s\n", what, want.c_str(), got.c_str());
+    ++failed;
+}
+
+static std::string clears(const Svd& s, const char* p) {
+    std::string out;
+    const SvdPeripheral* per = s.peripheral(p);
+    if (!per) return "no " + std::string(p);
+    for (const SvdRegister& r : per->registers) out += r.name + (r.read_clears ? "!" : "") + " ";
+    return out;
+}
+
+static const char* kHead = "<?xml version=\"1.0\"?><device><name>X</name><peripherals>";
+static const char* kTail = "</peripherals></device>";
+
+int main() {
+    {
+        // (ST's SVDs: no readAction on USART2's DR, SPI1's DR, ADC1's DR.)
+        const std::string xml = std::string(kHead) +
+                                "<peripheral><name>USART2</name><groupName>USART</groupName><baseAddress>0x40004400</baseAddress><registers>"
+                                "<register><name>SR</name><addressOffset>0x0</addressOffset></register>"
+                                "<register><name>DR</name><addressOffset>0x4</addressOffset></register>"
+                                "<register><name>BRR</name><addressOffset>0x8</addressOffset></register></registers></peripheral>"
+                                "<peripheral derivedFrom=\"USART2\"><name>UART4</name><baseAddress>0x40004C00</baseAddress></peripheral>"
+                                "<peripheral><name>ADC1</name><groupName>ADC</groupName><baseAddress>0x40012000</baseAddress><registers>"
+                                "<register><name>SR</name><addressOffset>0x0</addressOffset></register>"
+                                "<register><name>DR</name><addressOffset>0x4C</addressOffset></register></registers></peripheral>"
+                                "<peripheral><name>CRC</name><baseAddress>0x40023000</baseAddress><registers>"
+                                "<register><name>DR</name><addressOffset>0x0</addressOffset></register></registers></peripheral>"
+                                "<peripheral><name>TIM2</name><baseAddress>0x40000000</baseAddress><registers>"
+                                "<register><name>CNT</name><addressOffset>0x24</addressOffset></register></registers></peripheral>" +
+                                kTail;
+        Svd s;
+        std::string why;
+        check("read", svd_read(xml, &s, &why) ? "ok" : why, "ok");
+        check("a UART's DR: not read unasked", clears(s, "USART2"), "SR DR! BRR ");
+        check("(and one derived from it)", clears(s, "UART4"), "SR DR! BRR ");
+        check("an ADC's DR", clears(s, "ADC1"), "SR DR! ");
+        check("the CRC's DR is read", clears(s, "CRC"), "DR ");
+        svd_mark_reads_change(&s, {"tim2.cnt"});
+        check("the board's own (svd.no_read)", clears(s, "TIM2"), "CNT! ");
+    }
+    {
+        Svd s;
+        std::string why;
+        const std::string xml = std::string(kHead) +
+                                "<peripheral><name>P</name><baseAddress>0</baseAddress><registers><register><name>R%s</name><dim>4000000000</dim><dimIncrement>4</dimIncrement>"
+                                "<addressOffset>0</addressOffset></register></registers></peripheral>" +
+                                kTail;
+        check("a dim too large: refused, with why", svd_read(xml, &s, &why) ? "read" : why, "not a usable SVD: R%s's dim (4000000000) is more than 4096");
+        const std::string nested = std::string(kHead) +
+                                   "<peripheral><name>P</name><baseAddress>0</baseAddress><registers><cluster><name>C%s</name><dim>4096</dim><dimIncrement>0x1000</dimIncrement><addressOffset>0</addressOffset>"
+                                   "<cluster><name>D%s</name><dim>4096</dim><dimIncrement>0x10</dimIncrement><addressOffset>0</addressOffset>"
+                                   "<register><name>R</name><addressOffset>0</addressOffset></register></cluster></cluster></registers></peripheral>" +
+                                   kTail;
+        Svd n;
+        check("clusters' dims multiplied: refused", svd_read(nested, &n, &why) ? "read" : why, "not a usable SVD: it has more than 131072 registers");
+    }
+    {
+        // (NXP's and Microchip's files chain derivedFrom.)
+        const std::string xml = std::string(kHead) +
+                                "<peripheral><name>TIM1</name><description>Timer</description><baseAddress>0x40010000</baseAddress><registers>"
+                                "<register><name>CR1</name><description>control</description><addressOffset>0x0</addressOffset><resetValue>0x5</resetValue></register>"
+                                "<register derivedFrom=\"CR1\"><name>CR2</name><addressOffset>0x4</addressOffset></register>"
+                                "<register derivedFrom=\"CR2\"><name>CR3</name><addressOffset>0x8</addressOffset></register></registers></peripheral>"
+                                "<peripheral derivedFrom=\"TIM1\"><name>TIM8</name><baseAddress>0x40010400</baseAddress></peripheral>"
+                                "<peripheral derivedFrom=\"TIM8\"><name>TIM20</name><baseAddress>0x40015000</baseAddress></peripheral>"
+                                "<peripheral><name>LPTIM</name><baseAddress>0x40007C00</baseAddress><registers>"
+                                "<register derivedFrom=\"TIM1.CR1\"><name>CTL</name><addressOffset>0x10</addressOffset></register></registers></peripheral>" +
+                                kTail;
+        Svd s;
+        std::string why;
+        check("read (chained)", svd_read(xml, &s, &why) ? "ok" : why, "ok");
+        const SvdPeripheral* t20 = s.peripheral("TIM20");
+        check("a peripheral derived from a derived one: its registers", t20 ? std::to_string(t20->registers.size()) + " " + t20->description : "none", "3 Timer");
+        const SvdRegister* cr3 = s.reg("TIM1", "CR3");
+        check("a register derived from a derived one", cr3 ? cr3->description + " " + std::to_string(cr3->reset) : "none", "control 5");
+        const SvdRegister* ctl = s.reg("LPTIM", "CTL");
+        check("derived from another peripheral's (TIM1.CR1)", ctl ? ctl->description + " " + std::to_string(ctl->address) : "none", "control " + std::to_string(0x40007C10));
+    }
+    if (failed) std::printf("%d failed\n", failed);
+    else std::printf("svd: all passed\n");
+    return failed ? 1 : 0;
+}

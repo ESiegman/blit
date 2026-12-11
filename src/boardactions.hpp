@@ -45,7 +45,13 @@ std::vector<BoardValue> parse_efuses(std::string_view out);
 std::string tool_error_line(std::string_view out);
 
 // Whether writing an option byte so cannot be undone, and what it does
-// for good ("" when it can be).
+// for good ("" when it can be): read-out protection level 2 (0xCC, however
+// it is written: 0x00CC, 204), an STM32H7's SECURITY bit set, an STM32H5's
+// PRODUCT_STATE moved on.
 std::string option_byte_effect(std::string_view chip, std::string_view name, std::string_view value);
+// What writing an option byte does, as every write is asked about first
+// (where the chip starts, write protection, TrustZone, the watchdogs, read-
+// out protection's level 1 and its way back): in words, never "".
+std::string option_byte_question(std::string_view chip, std::string_view name, std::string_view value);
 
 }  // namespace blit

@@ -537,6 +537,11 @@ private:
     bool serial_lines_busy() const;  // (a serial tab's line changes under way: SerialTab::busy)
     bool capture_busy() const;
     bool debug_board_ending() const;  // the last board session's debugger, and its gdb server, still going (appdebug.cpp)
+    void debug_board_free(std::function<void()> then);  // then, once that has let go of the probe (at once if it has)
+    // A board session holds the probe that a flash or a Board action needs:
+    // asked first, "Stop debugging, WHAT" (and debug again, `again`); then
+    // `go` once the probe is let go of. False: no session holds it, go now.
+    bool debug_board_holding(const std::string& what, bool again, std::function<void()> go);
     bool find_busy() const;
     bool md_busy() const;
     bool py_busy() const;
@@ -858,6 +863,7 @@ private:
     std::shared_ptr<EmbUi> embui_;
     EmbUi& emb();
     void flash_under_reset();       // "Flash the board, connecting under reset" (appflash.cpp)
+    void debug_under_reset();       // "Debug the board, connecting under reset": flashed (if it is) and debugged so (appflash.cpp)
     void serial_frames_pick();      // "Decode the port's frames..."
     void serial_frames_show();      // "Show the port's frames" (a table)
     void serial_macro_pick();       // "Send a macro..."
@@ -3317,6 +3323,7 @@ private:
     void debug_launch();   // (F5's, once what it builds first has been built)
     const BuildTask* debug_board_config();  // the run configuration F5 debugs as a board, through its preset
     void debug_board(bool attach);          // F5 on a board (built, flashed, reset, run to main), or the running board attached to
+    void debug_board_under_reset();         // (the same, its probe connecting under reset)
     bool debug_board_plan(bool attach, BuildTask* c, std::string* elf, BoardDebug* plan);
     std::string debug_board_dump(bool attach);  // (the tests: what its preset starts)
     void debug_board_begin(const BuildTask& c, const BoardDebug& plan, const std::string& elf, bool attach);
@@ -4445,7 +4452,8 @@ private:
     void flash_board(FlashMode mode, bool force, std::function<void(bool)> then = {}, const BuildTask* config = nullptr);
     bool flash_busy() const;  // an image being found, or a flash running
     void flash_sync();
-    void flash_ended(u64 doc, bool well);  // a run has ended (well: it exited 0, was not stopped, and said no failure)
+    void flash_ended(u64 doc, bool well, const std::string& kind);  // a run has ended (well: it exited 0, was not stopped, and said no failure; kind: its task's)
+    void flash_forget();  // the chip was written by something else (an erase, a debugger's load): what blit flashed last is not known to be there
     bool flash_settle();                   // (the tests: the build first, and the image found, waited for; false: not at its limit)
     std::string flash_dump();              // (the tests: the board's flash object as read)
     // ESP-IDF's and PlatformIO's tasks that are blit's own (appfirmware.cpp:

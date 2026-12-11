@@ -48,6 +48,20 @@ int main(int argc, char** argv) {
     check("RDP level 2: for good", option_byte_effect("STM32F103C8", "RDP", "0xCC").substr(0, 40), "Read-out protection level 2 turns the ch");
     check("RDP level 1: not", option_byte_effect("STM32F103C8", "rdp", "0xBB"), "");
     check("another byte: not", option_byte_effect("STM32F103C8", "WDG_SW", "0x0"), "");
+    // (However the number is written: STM32CubeProgrammer reads them as numbers.)
+    check("RDP 0x00CC: for good", option_byte_effect("STM32F103C8", "RDP", "0x00CC").substr(0, 29), "Read-out protection level 2 t");
+    check("RDP 0XCC: for good", option_byte_effect("STM32F103C8", "RDP", "0XCC").substr(0, 29), "Read-out protection level 2 t");
+    check("RDP 0xAA: not", option_byte_effect("STM32F103C8", "RDP", "0x00AA"), "");
+    check("H7 SECURITY set: for good", option_byte_effect("STM32H743ZI", "SECURITY", "1").substr(0, 30), "The SECURITY bit turns the STM");
+    check("H7 SECURITY cleared: not", option_byte_effect("STM32H743ZI", "SECURITY", "0"), "");
+    check("H5 PRODUCT_STATE: for good", option_byte_effect("STM32H563ZI", "PRODUCT_STATE", "0x17").substr(0, 17), "The product state");
+    // Every write is asked about, in words.
+    check("BOOT_ADD0 asked", option_byte_question("STM32H743ZI", "BOOT_ADD0", "0x0800").substr(0, 33), "It decides where the chip starts:");
+    check("nSWBOOT0 asked", option_byte_question("STM32G071RB", "nSWBOOT0", "0").substr(0, 41), "It decides whether the chip starts from i");
+    check("WRP asked", option_byte_question("STM32F103C8", "WRP0", "0x00").substr(0, 27), "It protects flash sectors: ");
+    check("TZEN asked", option_byte_question("STM32L552ZE", "TZEN", "1").substr(0, 13), "TrustZone on ");
+    check("RDP level 1 asked", option_byte_question("STM32F411CE", "RDP", "0xBB").substr(0, 28), "Read-out protection level 1:");
+    check("anything else asked", option_byte_question("STM32F411CE", "nRST_STOP", "0").substr(0, 24), "Option bytes set how the");
     // (espefuse 5 with no -p: rich-click's box, a blank line padded with spaces after it.)
     check("rich-click's box", tool_error_line("Usage: espefuse [OPTIONS] COMMAND1 [ARGS]...\nTry 'espefuse -h' for help.\n\xE2\x95\xAD\xE2\x94\x80 Error \xE2\x94\x80\xE2\x94\x80\xE2\x95\xAE\n"
                                               "\xE2\x94\x82 Missing option '--port' / '-p'.  \xE2\x94\x82\n\xE2\x95\xB0\xE2\x94\x80\xE2\x94\x80\xE2\x95\xAF\n          \n"),

@@ -162,7 +162,8 @@ BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool
         if (b.chip.empty()) return d.why = "probe-rs needs the board's chip", d;
         const std::string probe = b.probe_usb.size() == 9 ? (b.probe.empty() ? b.probe_usb : b.probe_usb + ":" + b.probe) : std::string();
         server_named("probe-rs");
-        server = "\"$BLIT_SERVER\" gdb" + words({"--chip", b.chip}) + (probe.empty() ? std::string() : words({"--probe", probe})) + words({"--non-interactive", "--gdb-connection-string", here});
+        server = "\"$BLIT_SERVER\" gdb" + words({"--chip", b.chip}) + (probe.empty() ? std::string() : words({"--probe", probe})) + words({"--non-interactive", "--gdb-connection-string", here}) +
+                 (b.debug_under_reset ? words({"--connect-under-reset"}) : std::string());
         target = here;
     } else if (p == "openocd" || p == "esp") {
         // OpenOCD started by gdb itself through a pipe (gdb's manual,
@@ -187,6 +188,9 @@ BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool
                  words({"-c", "telnet_port disabled"}) +
                  (esp && attach ? words({"-c", "set ESP_FLASH_SIZE 0"}) : std::string()) + words({"-f", iface}) +
                  (openocd_adapter(b).empty() ? std::string() : words({"-c", openocd_adapter(b)})) + words({"-f", tgt}) +
+                 // (Connecting under reset: the reset line held while the probe
+                 // connects, as the flash's own does: flash.cpp.)
+                 (b.debug_under_reset ? words({"-c", "reset_config srst_only srst_nogate connect_assert_srst"}) : std::string()) +
                  // (Let go of, the board runs on: Espressif's left the ESP32-S3
                  // halted where it stopped when gdb detached, on the lab box.)
                  words({"-c", "[target current] configure -event gdb-detach { resume }"});
@@ -201,6 +205,8 @@ BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool
         // ends when gdb lets go). `monitor reset` resets and halts.
         const std::string device = !b.flash_device.empty() ? b.flash_device : b.chip;
         if (device.empty()) return d.why = "The J-Link GDB Server needs the board's chip (its device), or flash.device", d;
+        // (Connecting under reset: no word of the server's for it here; a
+        // J-Link tries a reset of its own when the core will not halt.)
         const int n = std::atoi(port.c_str());
         server_named("JLinkGDBServerCLExe JLinkGDBServer");
         server = "\"$BLIT_SERVER\"" + words({"-device", device, "-if", "SWD", "-speed", "4000", "-port", port, "-swoport", std::to_string(n + 1), "-telnetport", std::to_string(n + 2)}) +
@@ -217,7 +223,7 @@ BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool
         for (const char c : b.chip) type += c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
         server_named("pyocd");
         server = "\"$BLIT_SERVER\" gdbserver" + words({"-t", type}) + (b.probe.empty() ? std::string() : words({"-u", probe_serial_bytes(b)})) +
-                 words({"-p", port, "-T", std::to_string(std::atoi(port.c_str()) + 1)}) + st.server_words;
+                 words({"-p", port, "-T", std::to_string(std::atoi(port.c_str()) + 1)}) + (b.debug_under_reset ? words({"-O", "connect_mode=under-reset"}) : std::string()) + st.server_words;
         target = here;
     } else if (p == "blackmagic") {
         // The probe is the gdb server: its GDB port, as extended-remote,
@@ -328,8 +334,14 @@ BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool
     // none (Espressif's OpenOCD, after esptool on the lab's ESP32-S3).
     // Found by its ids and serial number: /sys/bus/usb on Linux, IOKit's
     // USB plane (ioreg) on a Mac. (10 s by the clock, not 100 looks: an
-    // ioreg of a busy Mac's whole USB tree takes most of a second.)
-    if (!attach && !sim && b.probe_usb.size() == 9) {
+    // ioreg of a busy Mac's whole USB tree takes most of a second.) Only a
+    // probe that goes away with a flash: an ESP32's own USB, a Pico's (its
+    // boot ROM's, its SDK's serial), a DFU boot ROM's. An ST-LINK, a
+    // CMSIS-DAP or a J-Link stays; and an ST-LINK V2's serial number, as
+    // blit writes it (hex), is never what the system shows (its bytes as
+    // text), so every F5 waited all 10 s for it.)
+    const bool comes_back = b.probe_kind.starts_with("esp-") || b.probe_kind == "pico-serial" || b.probe_kind == "rp-boot" || b.probe_kind == "dfu" || p == "esp";
+    if (!attach && !sim && b.probe_usb.size() == 9 && comes_back) {
         const std::string vid = b.probe_usb.substr(0, 4), pid = b.probe_usb.substr(5);
         const std::string mac = !b.probe.empty() ? "ioreg -p IOUSB -l -w0 | grep -q " + sh_word("\"USB Serial Number\" = \"" + b.probe + "\"")
                                                  : "ioreg -p IOUSB -l -w0 | grep -q " + sh_word("\"idProduct\" = " + std::to_string(std::strtoul(pid.c_str(), nullptr, 16)));

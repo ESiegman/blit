@@ -115,6 +115,7 @@ public:
         virtual void build_when_ready(std::function<void()> go) = 0;
         virtual void flash_board(std::function<void(bool)> then) = 0;
         virtual bool flash_busy() = 0;
+        virtual void flash_forget() = 0;  // (the chip written by gdb's load: what blit flashed last is not known to be there)
         virtual void probe_choose() = 0;
         virtual BoardStreams rtt_streams(const BuildTask& c, const std::string& elf, const std::string& preset, bool standalone) = 0;
         virtual void rtt_session(const BuildTask& c, const std::string& elf, bool attach, BoardDebug* plan) = 0;
@@ -182,6 +183,7 @@ public:
     void debug_launch();   // (F5's, once what it builds first has been built)
     const BuildTask* debug_board_config();  // the run configuration F5 debugs as a board, through its preset
     void debug_board(bool attach);          // F5 on a board (built, flashed, reset, run to main), or the running board attached to
+    void debug_board_under_reset();         // "Debug the board, connecting under reset": F5's, its probe connecting with the chip held in reset
     bool debug_board_plan(bool attach, BuildTask* c, std::string* elf, BoardDebug* plan);
     std::string debug_board_dump(bool attach);  // (the tests: what its preset starts)
     void debug_board_begin(const BuildTask& c, const BoardDebug& plan, const std::string& elf, bool attach);
@@ -450,6 +452,10 @@ public:
     u64 debug_disasm_doc() const;  // the disassembly's tab (0: none)
     u64 debug_console_back() const;  // the split the keyboard came to the console from
     bool debug_board_ending() const;  // the last board session's debugger, and its gdb server, still going
+    // `then` once that has let go of the probe (at once if it has): run
+    // from debug_sync on a wake, the main thread never waiting for it.
+    void debug_board_free(std::function<void()> then);
+    void debug_board_freed();
     // (The tests: a board's build and flash under way, the session after
     // them; the session as `state` says ("answers", "stopped", else ended),
     // and what was asked of its debugger answered.)

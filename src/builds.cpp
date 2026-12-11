@@ -1377,7 +1377,7 @@ void Builds::build_ended(u64 doc, int status, const std::string& missing) {
     State& u = *s_;
     ++u.ended;  // (what it made: built_program looks again)
     // (A flash: remembered as done only if it went well.)
-    if (const State::Run* r = u.run_of(doc); r && r->running) host_.flash_ended(doc, status == 0 && !r->stopped && !(doc == u.doc && u.progress.failed));
+    if (const State::Run* r = u.run_of(doc); r && r->running) host_.flash_ended(doc, status == 0 && !r->stopped && !(doc == u.doc && u.progress.failed), r->kind);
     host_.firmware_ended(doc);  // (a finder's upload: the serial tabs let go of for it, given back)
     // How it went: for init.lua's BuildDone, and, behind another window, in
     // a notification of the system's.
@@ -1465,7 +1465,7 @@ void Builds::build_ended(u64 doc, int status, const std::string& missing) {
 void Builds::build_forget(u64 doc) {
     State& u = *s_;
     if (State::Run* r = u.run_of(doc); r && r->running) {
-        host_.flash_ended(doc, false);
+        host_.flash_ended(doc, false, r->kind);
         host_.firmware_ended(doc);
         r->running = false;
         r->stopped = true;

@@ -80,6 +80,7 @@ struct RtosTask {
     u64 event_list = 0;  // the list its event item is in (what it waits on)
     std::string waiting; // "receiving from rx", "taking lock", "a notification", "delayed"
     i64 run_time = -1;
+    std::string at;      // where it is, unwound from its saved context ("xQueueReceive (queue.c:1572) <- rx_task (main.c:88)"; "" not read)
 };
 
 struct RtosQueue {
@@ -120,6 +121,23 @@ void zephyr_walk(const RtosLayout& layout, RtosMemory& memory, RtosView* view);
 void threadx_walk(const RtosLayout& layout, RtosMemory& memory, RtosView* view);
 // The walk of the kernel the layout has: FreeRTOS, Zephyr or ThreadX.
 void rtos_walk(const RtosLayout& layout, RtosMemory& memory, RtosView* view);
+
+// A task that is not running, where it is: the registers FreeRTOS's
+// Cortex-M ports saved on its stack when it was switched out (`bytes`
+// read from its pxTopOfStack, `top`; 160 bytes is enough): r4-r11 by
+// PendSV, EXC_RETURN with them on the ARM_CM4F/CM7 and ARMv8-M (CM33,
+// CM23) ports (and the FPU's s16-s31 when its bit 4 is clear), then the
+// core's own frame, r0-r3, r12, lr, pc, xPSR; sp as it was before the
+// switch. Names as gdb's ("r4", "sp", "pc"); false when the bytes do not
+// hold such a frame.
+bool cortex_m_saved(std::string_view bytes, u64 top, std::vector<std::pair<std::string, u64>>* regs);
+// The gdb command (one line: Python) that unwinds each of those tasks
+// (tcb, its registers): the core's registers set to the task's, its frames
+// read, then the core's put back, whatever happens. Each frame a line,
+// "W TCB DEPTH FUNCTION FILE:LINE"; nothing on a core that is not an Arm.
+std::string rtos_where_command(const std::vector<std::pair<u64, std::vector<std::pair<std::string, u64>>>>& tasks);
+// Its answer: each task's frames in a line, by its TCB.
+std::map<u64, std::string> rtos_where_read(std::string_view out);
 
 // A task's or queue's line, as the Kernel tab shows it (the tests read these too).
 std::string rtos_task_words(const RtosTask& t);

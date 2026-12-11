@@ -548,7 +548,8 @@ void board_read(json::Value b, const std::string& config, Board* out, std::strin
     }
     out->chip = text_of(b["chip"]);
     out->elf = text_of(b["elf"]);
-    out->svd = text_of(b["svd"]);
+    out->svd = b["svd"].is_object() ? text_of(b["svd"]["path"]) : text_of(b["svd"]);
+    for (const json::Value r : b["svd"]["no_read"]) out->svd_no_read.push_back(text_of(r));
     out->flash = b["flash"].is_string() ? text_of(b["flash"]) : text_of(b["flash"]["tool"]);
     if (const json::Value f = b["flash"]; f.is_object()) {
         out->flash_address = text_of(f["address"]);
@@ -573,6 +574,10 @@ void board_read(json::Value b, const std::string& config, Board* out, std::strin
         out->debug_main = text_of(d["main"]);
         out->debug_symbols = text_of(d["symbols"]);
     }
+    // (Firmware that needs it to be flashed needs it to be debugged: the
+    // flash's, unless the debug object says.)
+    const json::Value dur = b["debug"]["under_reset"];
+    out->debug_under_reset = dur.type() == json::Type::Bool ? dur.boolean() : out->under_reset;
     if (const json::Value r = b["rtt"]; r.exists()) {  // (rtt.hpp's)
         out->rtt = r.is_object() || r.boolean();
         out->rtt_port = static_cast<int>(r["port"].integer());

@@ -57,6 +57,27 @@ int main() {
     check("nvs marked encrypted", has(r, 2, "Partition nvs is marked encrypted") ? "yes" : levels(r), "yes");
     check("NVS not encrypted", has(r, 1, "NVS is not encrypted") ? "yes" : levels(r), "yes");
 
+    // What a flash of this build is asked about first: both burn for good;
+    // none once the chip has them; development mode is asked, not for good.
+    {
+        SecInputs f;
+        f.chip = "esp32s3";
+        f.sdkconfig = "CONFIG_SECURE_BOOT=y\nCONFIG_SECURE_BOOT_V2_ENABLED=y\nCONFIG_SECURE_FLASH_ENC_ENABLED=y\nCONFIG_SECURE_FLASH_ENCRYPTION_MODE_RELEASE=y\n";
+        bool for_good = false;
+        const std::string e = secboot_flash_effect(secboot_check(f), f, &for_good);
+        check("a flash: secure boot and release encryption, for good", e.substr(0, 63) + (for_good ? " | for good" : ""), "At its first boot, the bootloader burns secure boot on for good | for good");
+        check("(both said)", e.find("release mode, for good") != std::string::npos ? "yes" : e, "yes");
+        f.efuses_read = true;
+        f.efuses = {{"Security fuses", "SECURE_BOOT_EN", "True", "", false}, {"Security fuses", "SPI_BOOT_CRYPT_CNT", "0b001", "", true}};
+        check("a flash: the chip has both already", secboot_flash_effect(secboot_check(f), f, &for_good) + (for_good ? "for good" : ""), "");
+        f.efuses_read = false, f.efuses.clear();
+        f.sdkconfig = "CONFIG_SECURE_FLASH_ENC_ENABLED=y\nCONFIG_SECURE_FLASH_ENCRYPTION_MODE_DEVELOPMENT=y\n";
+        const std::string dev = secboot_flash_effect(secboot_check(f), f, &for_good);
+        check("a flash: development-mode encryption, asked, not for good", (for_good ? "for good " : "") + dev.substr(0, 59), "At its first boot, the chip encrypts its flash and burns its");
+        f.sdkconfig = "CONFIG_IDF_TARGET=\"esp32s3\"\n";
+        check("a flash: neither", secboot_flash_effect(secboot_check(f), f, &for_good), "");
+    }
+
     // The key not there; development mode with one turn left.
     in.key_exists = false, in.key_in_git = false;
     in.sdkconfig = "CONFIG_SECURE_BOOT=y\nCONFIG_SECURE_BOOT_V2_ENABLED=y\nCONFIG_SECURE_BOOT_SIGNING_KEY=\"k.pem\"\nCONFIG_SECURE_FLASH_ENC_ENABLED=y\nCONFIG_PARTITION_TABLE_OFFSET=0xD000\nCONFIG_NVS_ENCRYPTION=y\n";
