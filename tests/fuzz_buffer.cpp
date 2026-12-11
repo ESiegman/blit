@@ -1554,6 +1554,9 @@ void config_test() {
               Syntax::language_for("top.sv", "") == "systemverilog" && Syntax::language_for("boot.S", "") == "asm" &&
               Syntax::language_for("esp/main/Kconfig.projbuild", "") == "kconfig" && Syntax::language_for("nrf_defconfig", "") == "kconfig",
           "built-in languages");
+    check(Syntax::language_for("p/.clangd", "") == "yaml" && Syntax::language_for(".clang-format", "") == "yaml" &&
+              Syntax::language_for("p/.clang-tidy", "") == "yaml" && Syntax::language_for("_clang-format", "") == "yaml",
+          "clangd's, clang-format's and clang-tidy's settings are YAML");
     check(Syntax::language_for("main.rs", "").empty() && Syntax::language_for("app.ts", "").empty() &&
               Syntax::language_for("Main.java", "").empty() && Syntax::language_for("m.go", "").empty() &&
               Syntax::language_for("s", "#!/usr/bin/env node").empty() && Syntax::language_for("defconfig.txt", "").empty(),

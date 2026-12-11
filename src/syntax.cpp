@@ -1683,6 +1683,9 @@ std::string Syntax::language_for(std::string_view path, std::string_view first_l
         // (Kconfig's own files, and the configurations made with it, which its grammar reads too.)
         {"Kconfig", "kconfig"}, {"Kconfig.*", "kconfig"}, {"sdkconfig", "kconfig"}, {"sdkconfig.*", "kconfig"},
         {"defconfig", "kconfig"}, {"*_defconfig", "kconfig"},
+        // (clangd's, clang-format's and clang-tidy's settings are YAML: coloured
+        // as it, and yaml-language-server checks them against their schemas.)
+        {".clangd", "yaml"}, {".clang-format", "yaml"}, {"_clang-format", "yaml"}, {".clang-tidy", "yaml"},
     };
     for (const auto& e : by_name)
         if (name_fits(name, e.name)) return e.lang;

@@ -14,6 +14,9 @@
 // --crash-once FILE  the first time (FILE not there yet: it is made), crash
 //               (abort) after the document opens; started again, a server
 //               as any other
+// --say         say an error to the user (twice), a note, and ask a question
+//               with an action (window/showMessage, showMessageRequest),
+//               then say what was chosen
 // --items N     pad completion lists to N items
 // --quiet       send diagnostics when a document opens, but not on changes
 // --pull        send no diagnostics: they are asked for (textDocument/diagnostic)
@@ -116,7 +119,8 @@
 //                include/ too (null when the file is neither)
 //   rename       those places, renamed (not ERROR, which cannot be)
 //   formatting   blanks at the ends of lines go, and runs of blanks in them
-//                become one
+//                become one; a line with FMTOPTS in it says the options sent
+//                (tabSize, spaces or tabs)
 //   code actions WARN to NOTE (a fix, with an edit), the word in capitals
 //                (resolved on asking), and a comment above the line (a
 //                command, whose edit the server asks for with applyEdit)
@@ -160,6 +164,7 @@ int slow_ms = 0, late_ms = 0, close_input_ms = 0, index_ms = -1;
 long long index_end = -1;  // when the indexing under way ends (ms of the steady clock; -1: none under way)
 long die_after = -1;
 std::string crash_once;  // --crash-once
+bool say = false;        // --say
 long pad_items = 0;
 bool quiet = false, pull = false, workspace = false, prepare = true, by_changes = false, noise = false, default_rename = false, hints_once = false, log_lines = false;
 bool comment_tokens = false;
@@ -928,6 +933,9 @@ void formatting(Value id, Value params, bool range) {
             }
             while (now.size() > lead && now.back() == ' ') now.pop_back();
             if (lead == was.size()) now.clear();  // (a line of blanks alone: they are all at its end)
+            if (was.find("FMTOPTS") != std::string::npos)  // (the options it was sent, said in the line)
+                now = was.substr(0, lead) + "FMTOPTS tabSize " + std::to_string(params["options"]["tabSize"].integer()) +
+                      (params["options"]["insertSpaces"].boolean(true) ? " spaces" : " tabs");
             if (now != was && signed_answers) now += " // " + source;
             if (now != was) {
                 if (!first) r += ',';
@@ -1508,6 +1516,7 @@ int main(int argc, char** argv) {
         else if (a == "--late" && i + 1 < argc) late_ms = std::atoi(argv[++i]);
         else if (a == "--die-after" && i + 1 < argc) die_after = std::atol(argv[++i]);
         else if (a == "--crash-once" && i + 1 < argc) crash_once = argv[++i];
+        else if (a == "--say") say = true;
         else if (a == "--items" && i + 1 < argc) pad_items = std::atol(argv[++i]);
         else if (a == "--quiet") quiet = true;
         else if (a == "--pull") pull = true;
@@ -1593,6 +1602,17 @@ int main(int argc, char** argv) {
             if (pull) caps += std::string(R"(,"diagnosticProvider":{"interFileDependencies":false,"workspaceDiagnostics":)") + (workspace ? "true" : "false") + "}";
             caps += "}}";
             reply(id, caps);
+        } else if (method == "initialized" && say) {  // (an error said twice, a note, and a question with an action)
+            for (const char* m : {R"({"type":1,"message":"fake: cannot load the workspace"})", R"({"type":1,"message":"fake: cannot load the workspace"})",
+                                  R"({"type":3,"message":"fake: a note for the log"})"})
+                send(std::string(R"({"jsonrpc":"2.0","method":"window/showMessage","params":)") + m + "}");
+            send(R"({"jsonrpc":"2.0","id":9100,"method":"window/showMessageRequest","params":{"type":2,"message":"fake: use the other settings?","actions":[{"title":"Use them"}]}})");
+            continue;
+        } else if (method.empty() && id.integer() == 9100) {  // (its answer, said back)
+            std::string m = R"({"jsonrpc":"2.0","method":"window/showMessage","params":{"type":2,"message":)";
+            json::quote(m, "fake: chose " + std::string(v["result"].is_object() ? v["result"]["title"].str() : "nothing"));
+            send(m + "}}");
+            continue;
         } else if (method == "initialized" && !watch_log.empty()) {
             std::string base;
             json::quote(base, "file://" + root_path);

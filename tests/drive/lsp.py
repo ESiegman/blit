@@ -108,6 +108,7 @@ def fresh(t):
         "calls.cpp": "struct Shape {\n};\nstruct Circle : public Shape {\n};\nstruct Square : Shape {\n};\nint leaf(int n) {\n    return n;\n}\nint middle(int n) {\n    return leaf(n) + leaf(1);\n}\nint top() {\n    return middle(2);\n}\n",
         "ring.cpp": "struct Ring {\n    void push(int v);\n    int pop();\n};\nvoid Ring::push(int v) {\n}\nint Ring::pop() {\n    return 0;\n}\nint drain(Ring& r) {\n    return r.pop();\n}\n",
         "notes.txt": "plain words\n",
+        "ind.cpp": "int f() {\n  int k;\n  FMTOPTS\n}\n",
         "r.cpp": "void DECL();\nint main() { NOVIABLE(1); }\n",
         "fmt.hpp": "int format_record(int n);\n",
         "fmt.cpp": "int format_record(int n) {\n    return n;\n}\n",
@@ -560,6 +561,8 @@ def test_formatting_and_completion(t):
     t.check("with a selection, its lines alone", got(t, "key:Down;key:Down;key:shift+End;key:alt+shift+F;lspwait;lsptext"), "int shared = 1; // ERROR / call(1,   2, 3);    / WARN shared / ")
     t.check("Vim's gqq formats the line", got(t, "text:j;text:g;text:q;text:q;lspwait;lsptext", init="vim"), "int shared = 1; // ERROR / call(1, 2, 3); / WARN shared   / ")
     t.check("and gq with a motion, the lines it covers", got(t, "text:g;text:q;text:G;lspwait;lsptext", init="vim"), "int shared = 1; // ERROR / call(1, 2, 3); / WARN shared / ")
+    # The file's own indentation sent (a level 2 spaces wide, tabs drawn 4 wide), not the tab width.
+    t.check("formatted with the file's indentation, not the tab width", got(t, "key:alt+shift+F;lspwait;lsptext", P + "/ind.cpp"), "int f() { /   int k; /   FMTOPTS tabSize 2 spaces / } / ")
     g = got(t, "text:x;key:cmd+S;lspwait;lsptext", init="save") + " / " + read(P + "/a.cpp").replace("\n", "|")
     t.check("with lsp.format_on_save, a save formats first", g, "xint shared = 1; // ERROR / call(1, 2, 3); / WARN shared /  / xint shared = 1; // ERROR|call(1, 2, 3);|WARN shared|")
 
@@ -1023,6 +1026,22 @@ def test_restart_and_log(t):
     t.check("its log: started where and when, what it printed for people, the messages it logged", ("clangd.log" in got) and ("fake: indexing 3 files" in got) and ("[info] fake: ready" in got), True)
     got = " ;; ".join(t.once("lspwait;frame;command:Restart the language server;frame;lspwait;frame;messagewait:Language servers started again;lspdump", t.path("a.cpp"), env={"BLIT_CACHE_DIR": t.path("cache")}))
     t.check("restarted: said, and the file on a server again", ("messagewait:" not in got), True)
+
+
+def test_server_messages(t):
+    # What a server says to the user: its errors and warnings shown, each
+    # once; its notes only in its log; its question shown with its action,
+    # the answer sent back.
+    setup(t)
+    fake = os.path.join(os.path.dirname(t.binary), "blit_fakelsp")
+    t.init(one("fakec", fake, "--say"))
+    t.write(".root", "")
+    t.write("a.cpp", "int main() {}\n")
+    out = t.once("lspwait;frame;messagewait:cannot load the workspace;messagewait:use the other settings;frame;toastdump;toastclick;messagewait:fake: chose Use them;frame", t.path("a.cpp"))
+    got = " ;; ".join(out)
+    t.check("an error and a question said", "messagewait:" not in got, True)
+    toasts = [line for line in out if "use the other settings" in line]
+    t.check("the error once, the note not at all", bool(toasts) and toasts[0].count("cannot load the workspace") == 1 and "a note for the log" not in got, True)
 
 
 def test_a_server_that_crashes(t):

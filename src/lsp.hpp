@@ -495,7 +495,7 @@ public:
     void places(u64 offset, PlaceKind kind);    // the answer, place_list(), comes as kPlaces
     void highlight(u64 offset);                 // highlights(), as kHighlights
     void outline();                             // outline_list(), as kOutline
-    void find_symbols(const std::string& query);  // found_symbols(), as kSymbols
+    void find_symbols(const std::string& query, const std::string& root = {});  // found_symbols(), as kSymbols: every server's for the project at root
     void switch_header();                       // switch_target(), as kSwitch
     // A call (or type) hierarchy: the items at a place, then those under one
     // of them; hierarchy_list(), as kHierarchy.
@@ -526,7 +526,10 @@ public:
     void rename(u64 offset, const std::string& name);
     // The whole document, or the lines from lo to hi (bytes). With `key`,
     // that document rather than the one in front.
-    void format(u64 lo, u64 hi, bool whole, u64 key = 0);
+    // indent: the columns of a level of indentation, and spaces: whether it
+    // is spaces (else a tab, `indent` wide), sent as tabSize and
+    // insertSpaces; 0: guessed from the text.
+    void format(u64 lo, u64 hi, bool whole, u64 key = 0, u32 indent = 0, bool spaces = true);
     // The actions for the bytes lo..hi, with the problems there.
     void code_actions(u64 lo, u64 hi, u64 also_lo = ~0ull, u64 also_hi = 0);
     void resolve_action(const LspAction& a);  // its edit filled in: arrives as kActions
@@ -612,6 +615,19 @@ public:
     u64 format_key() const { return format_key_; }
     bool format_failed() const { return format_failed_; }
     const std::vector<LspAction>& actions() const { return actions_; }
+    // What servers said to the user (window/showMessage: errors and
+    // warnings, each distinct text once a server; the rest is only in their
+    // logs) and asked (window/showMessageRequest, with actions to choose
+    // from: answer it with answer_message(), its serial and the choice).
+    struct ServerMessage {
+        std::string server;  // its name as shown
+        u8 type = 3;         // 1 error, 2 warning, 3 info, 4 log
+        std::string text;
+        std::vector<std::string> actions;
+        u64 serial = 0;      // (a question: what answer_message() takes; 0: none)
+    };
+    std::vector<ServerMessage> take_server_messages() { return std::exchange(server_messages_, {}); }
+    void answer_message(u64 serial, int choice, const std::vector<std::string>& actions);
     // What a server asked to have changed (workspace/applyEdit); answer it
     // with answer_apply() once it is done (or not).
     bool take_apply(LspWorkspaceEdit* edit, std::string* label);
@@ -731,6 +747,8 @@ private:
     u32 complete_id_ = 0, hover_id_ = 0, sig_id_ = 0, def_id_ = 0, refs_id_ = 0, prepare_id_ = 0, rename_id_ = 0, format_id_ = 0,
         actions_id_ = 0, resolve_id_ = 0, place_id_ = 0, highlight_id_ = 0, outline_id_ = 0, found_id_ = 0, switch_id_ = 0;
     Server* asked_ = nullptr;  // the server the front's questions went to
+    std::map<u32*, Server*> holder_;  // each question slot's (complete_id_, hover_id_...): the server its question under way went to
+    void cancel_held(u32* latest);
     u64 complete_at_ = 0, hover_at_ = 0;
     u64 complete_first_edit_ = ~0ull;  // the earliest place the text changed since completion was asked for
     u64 complete_typed_ = 0;  // where what has been typed since it was asked ends, all of it inserted at complete_at_ on (~0: other edits)
@@ -764,6 +782,8 @@ private:
     std::vector<std::pair<u64, u64>> highlights_;
     u64 highlight_at_ = 0;
     std::vector<LspSymbol> outline_, found_;
+    std::vector<std::pair<u32, Server*>> found_more_;  // the project's symbols asked of each server, not yet answered
+    u32 found_parts_ = 0;  // answers to the query had
     const void* highlight_doc_ = nullptr;  // (the documents those were asked about: an answer for another is dropped)
     const void* outline_doc_ = nullptr;
     std::string found_query_, found_asked_, switch_;
@@ -801,6 +821,14 @@ private:
         std::string label;
         LspWorkspaceEdit edit;
     };
+    std::vector<ServerMessage> server_messages_;
+    struct Asking {
+        u64 serial = 0;
+        Server* server = nullptr;
+        std::string id;  // the request's id (JSON)
+    };
+    std::vector<Asking> asking_;  // servers' questions to the user not yet answered
+    u64 message_serial_ = 0;
     std::vector<Apply> applies_;  // asked for, not yet taken
     std::vector<u32> executing_;  // commands run (workspace/executeCommand) not yet answered
     Apply applying_;              // taken, not yet answered

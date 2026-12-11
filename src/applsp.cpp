@@ -794,6 +794,32 @@ void App::sync_lsp() {
                            " minutes: not started again for " + project + " (Show the language server's log says why)",
                        2, "Restart", [this, shown, root] { lsp_restart_server(shown, root); });
         }
+        // What a server says to the user (its errors and warnings: a
+        // configuration it cannot use, a workspace it cannot load), and its
+        // questions, whose answers are chosen from a list (a button opens it,
+        // rather than a list taking the keys from the typing).
+        for (Lsp::ServerMessage& m : lsp_.take_server_messages()) {
+            const std::string text = m.server + ": " + m.text;
+            const int level = m.type == 1 ? 2 : m.type == 2 ? 1 : 0;
+            if (!m.serial) {
+                notify(text, level);
+                continue;
+            }
+            if (m.actions.empty()) {
+                notify(text, level);
+                lsp_.answer_message(m.serial, -1, {});
+                continue;
+            }
+            const u64 serial = m.serial;
+            std::vector<std::string> actions = std::move(m.actions);
+            const std::string prompt = m.text;
+            if (actions.size() == 1)
+                notify_act(text, level, actions[0], [this, serial, actions] { lsp_.answer_message(serial, 0, actions); });
+            else
+                notify_act(text, level, "Choose\xE2\x80\xA6", [this, serial, actions, prompt] {
+                    find_choose_item(prompt, actions, [this, serial, actions](int i) { lsp_.answer_message(serial, i, actions); });
+                });
+        }
         // Those servers are out; another one for the language may do.
         for (std::string& name : lsp_.take_failed()) a.failed.push_back(std::move(name));
         for (const Lsp::Missing& m : lsp_.take_missing())
@@ -908,13 +934,29 @@ void App::sync_lsp() {
         a.lens_key[0] = ~0ull;  // (drawn again)
         dirty_ = true;
     }
+    // (An empty outline, as a server gives while it starts or indexes: the
+    // syntax tree's definitions instead, where it has some.)
+    auto outline_of = [&](bool* from_tree) {
+        std::vector<LspSymbol> list = lsp_.outline_list();
+        *from_tree = false;
+        if (!list.empty() || lsp_doc_ != pane_->doc) return list;
+        Doc& d = *pane_->doc;
+        SyntaxStructure all;
+        if (d.syntax.active() && d.syntax.ask_all(d.ed.buf, &all)) list = tree_symbols(d, all);
+        *from_tree = !list.empty();
+        return list;
+    };
     if ((news & Lsp::kOutline) && a.outline_dock) {  // (the docked Outline's: appright.cpp)
         a.outline_dock = false;
-        right_outline_take(lsp_.outline_list(), true);
+        bool tree = false;
+        right_outline_take(outline_of(&tree), true);
     }
     if ((news & Lsp::kOutline) && a.outline_pending) {
         a.outline_pending = false;
-        outline_show(lsp_.outline_list(), ~0ull);
+        bool tree = false;
+        std::vector<LspSymbol> list = outline_of(&tree);
+        if (tree) notify(lsp_.server_name() + " gave no symbols (yet): these are the syntax tree's");
+        outline_show(std::move(list), ~0ull);
     }
     if ((news & Lsp::kSymbols) && find_everywhere_open()) {  // (Search everywhere's)
         a.symbol_rows = lsp_.found_symbols();
@@ -1699,7 +1741,7 @@ std::string App::lsp_uses_dump() {
 
 void App::lsp_find_symbols() {
     Assist& a = *assist_;
-    if (!lsp_.ready() || !lsp_.can_find_symbols()) {
+    if (!lsp_.can_find_symbols()) {
         // No server that finds them: the definitions the syntax tree has in
         // the files that are open.
         std::vector<LspSymbol> rows;
@@ -1740,7 +1782,8 @@ void App::lsp_find_symbols() {
         Assist& x = *assist_;
         std::string name;
         x.symbol_kinds = symbol_kinds_typed(typed, &name);
-        lsp_.find_symbols(name);
+        const std::string* top = panel_root();
+        lsp_.find_symbols(name, top ? *top : std::string());
     };
     auto footer = [this] {
         find_ask_footer(std::string("fn: type: var: macro: ns: narrow by kind  \xC2\xB7  ") + key_symbols(kPrimaryMod == SDL_KMOD_GUI ? "Option+D" : "Alt+D", *font_) +
@@ -1795,11 +1838,12 @@ void App::lsp_go_symbol(size_t i) {
 void App::lsp_everywhere_ask(const std::string& typed) {
     Assist& a = *assist_;
     a.symbols_live = false;
-    if (typed.empty() || !lsp_.ready() || !lsp_.can_find_symbols()) {
+    if (typed.empty() || !lsp_.can_find_symbols()) {
         a.symbol_rows.clear();
         return;
     }
-    lsp_.find_symbols(typed);  // (the rows there are stay, those that still match, until the answer comes)
+    const std::string* top = panel_root();
+    lsp_.find_symbols(typed, top ? *top : std::string());  // (the rows there are stay, those that still match, until the answer comes)
 }
 
 std::vector<std::pair<std::string, std::string>> App::lsp_symbol_rows() const {
@@ -1974,7 +2018,20 @@ void App::lsp_format_lines(u64 l0, u64 l1) {
     }
     a.format_pending = true;
     a.format_quiet = false;
-    lsp_.format(lo, hi, whole);
+    const auto [width, spaces] = format_indent();
+    lsp_.format(lo, hi, whole, 0, width, spaces);
+}
+
+// The indentation a server is to format the file in front with (its
+// tabSize and insertSpaces): the file's own, as the status bar has it (a
+// level's width, not how wide a tab is drawn), and tabs or spaces as it
+// is indented.
+std::pair<u32, bool> App::format_indent() {
+    Doc& d = *pane_->doc;
+    const u32 step = indent_step();
+    bool tabs = d.indent_tabs;
+    if (!d.indent_chosen && d.indent_rev == ~0ull) d.ed.guess_indent(&tabs);  // (the width from the settings: tabs or spaces as the text has them)
+    return {tabs ? std::max<u32>(1, d.ed.tab_width) : step, !tabs};
 }
 
 // Before the file in front is written: formatted, if its server formats,
@@ -1992,7 +2049,8 @@ void App::lsp_format_on_save() {
     if (!lsp_.can_format(false)) return;
     a.format_pending = true;
     a.format_quiet = true;
-    lsp_.format(0, 0, true, d.id);
+    const auto [width, spaces] = format_indent();
+    lsp_.format(0, 0, true, d.id, width, spaces);
     const u64 until = now_ns() + 1'000'000'000ull;
     while (a.format_pending && now_ns() < until) {
         lsp_.wait(10);
