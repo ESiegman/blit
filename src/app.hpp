@@ -3156,6 +3156,7 @@ private:
     bool term_lines(const Doc& d, TermLines* out);
     void term_view_line(const Doc& d, u64 line);
     void term_lines_tab();
+    void term_report_problems(u64 doc = 0);  // what a terminal printed read as a build's output: a sanitizer's report, as problems (appterm.cpp)
     bool term_click_text(const std::string& text);       // (tests) Cmd+click on this text in a terminal on show
     void term_end();
     // Its shell's commands (OSC 133): the prompt before or after the one
