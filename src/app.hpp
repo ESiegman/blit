@@ -1305,6 +1305,7 @@ private:
     void docs_open(const std::string& title, std::string markdown, const std::string& url = {});
     bool docs_key(const SDL_KeyboardEvent& k);
     void docs_from_hover(const std::string& word);
+    void matlab_help(const std::string& name);  // K on a MATLAB name: its help, the project's file's or MATLAB's (appdocs.cpp)
     bool docs_k();
     bool hover_to_docs();
     bool periph_hover(u64 off, bool ask = true);  // (ask false: only whether there is one there)
