@@ -1083,7 +1083,9 @@ message, read out as it comes (an error's at once). It starts when the
 desktop's screen reader is on (`BLIT_A11Y=1` starts it anyway, `0` never),
 and costs nothing otherwise. Where things are on the screen is not told
 yet, nor a terminal's text, the panels' rows other than the Files tab's,
-or the menus; on a Mac, VoiceOver gets nothing yet.
+or the menus. On a Mac, VoiceOver is told the same (the thing with the
+keyboard, as one text element in the window, and the messages as
+announcements) when it is on at blit's start.
 
 ## Terminal
 

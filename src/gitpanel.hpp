@@ -187,6 +187,7 @@ public:
         virtual void merge_open(const std::string& full) = 0;
         virtual void stage_here(bool stage) = 0;
         virtual void blame_toggle() = 0;  // (the file in front's blame, shown or not)
+        virtual std::string blame_keys() { return "Cmd+Option+B"; }  // (its key as the command has it now, "Cmd+Option+B" written: "" if none)
         virtual void bisect_pick() = 0;   // (what git bisect run runs, asked: a task, its exit status or its benchmark results deciding)
         // A row's right-click menu: what it can do, by name, one chosen (-1: none).
         virtual void choose_item(const std::string& title, std::vector<std::string> items, std::function<void(int)> chose) = 0;

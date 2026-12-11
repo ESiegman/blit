@@ -3,8 +3,8 @@
 // of the file in front, its caret and selection; the box that finds things,
 // as what is typed and the row chosen; a side panel's row), and the
 // messages, as announcements. On Linux through AT-SPI (atspi.cpp: Orca
-// asks the a11y bus, blit answers on a thread of its own); elsewhere,
-// nothing yet. It knows nothing of the App: the App hands it what has the
+// asks the a11y bus, blit answers on a thread of its own); on macOS through
+// one NSAccessibility element VoiceOver reads (macapp.m); elsewhere, nothing yet. It knows nothing of the App: the App hands it what has the
 // keyboard as it changes (App::a11y_sync, appdesktop.cpp).
 #include <functional>
 #include <memory>

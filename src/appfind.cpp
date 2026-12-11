@@ -56,7 +56,6 @@ constexpr size_t kMostRecent = 8;  // Go to file with nothing typed: how many fi
 
 // The keys the footer names, by what the box is for.
 constexpr std::string_view kCmdEnter = kPrimaryMod == SDL_KMOD_GUI ? "Cmd+Enter" : "Ctrl+Enter";
-constexpr std::string_view kCmdShiftO = kPrimaryMod == SDL_KMOD_GUI ? "Cmd+Shift+O" : "Ctrl+Shift+O";
 constexpr std::string_view kCmdShiftF = kPrimaryMod == SDL_KMOD_GUI ? "Cmd+Shift+F" : "Ctrl+Shift+F";
 constexpr std::string_view kCmdShiftH = kPrimaryMod == SDL_KMOD_GUI ? "Cmd+Shift+H" : "Ctrl+Shift+H";
 constexpr std::string_view kCmdOptionF = kPrimaryMod == SDL_KMOD_GUI ? "Cmd+Option+F" : "Ctrl+Alt+F";
@@ -2871,7 +2870,7 @@ void App::find_step(int by) {
     Find& f = *find_;
     const std::shared_ptr<const FindResults> r = f.last;
     if (!r || !r->index || r->hits.empty()) {
-        Find::say(*this, "No search in files yet: " + key_symbols(kCmdShiftF, *font_));
+        Find::say(*this, "No search in files yet: " + command_keys_now("Search in files"));
         return;
     }
     const i64 n = static_cast<i64>(r->hits.size());
@@ -3424,7 +3423,7 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
                 empty = reading && !files   ? std::string("Reading the folder\xE2\x80\xA6")
                         : f.shown && !f.shown->note.empty() ? f.shown->note  // (another machine's that cannot be listed: why)
                         : !asked.empty()    ? "No file matches " + quoted
-                        : !panel_root()     ? "Choose a project folder: " + key_symbols(kCmdShiftO, font)
+                        : !panel_root()     ? "Choose a project folder: " + command_keys_now("Open a folder\xE2\x80\xA6")
                                             : "No files in " + tilde(f.root);
             } else if (text) {
                 empty = f.pattern.bad()                                                                   ? std::string("Not a pattern: see below")

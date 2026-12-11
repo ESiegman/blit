@@ -992,7 +992,7 @@ void GitPanel::git_panel_draw(TextBox& box, bool focused) {
     // on the right its key, if it has one.
     auto action = [&](u32 r, u32 a) {
         std::string label;
-        const char* key = "";
+        std::string key;
         Ink in = ink::kText;
         switch (a) {
             case kActCommit:
@@ -1013,7 +1013,7 @@ void GitPanel::git_panel_draw(TextBox& box, bool focused) {
             case kActStash: label = g.message.find_first_not_of(" \t\n") == std::string::npos ? "Stash" : "Stash, named by the message"; break;
             case kActNewBranch: label = "New branch\xE2\x80\xA6"; break;
             case kActNewTag: label = "New tag\xE2\x80\xA6"; break;
-            case kActBlame: label = "Blame"; key = "Cmd+Option+B"; break;
+            case kActBlame: label = "Blame"; key = host_.blame_keys(); break;
             case kActAbortMerge: label = "Abort merge"; break;
             case kActContinue: label = g.status.rebasing ? "Continue rebase" : "Continue cherry-pick"; break;
             case kActAbortRebase: label = "Abort rebase"; break;

@@ -173,6 +173,10 @@ struct App::GitUi final : GitPanel::Host {
     bool git_on() override { return app.cfg_.git; }
     int panel_px() override { return app.panel_px(); }
     u32 guide_inks() override { return app.guide_inks_; }
+    std::string blame_keys() override {  // (as init.lua's blit.keys may have changed it)
+        SDL_KeyboardEvent e{};
+        return app.command_key_now("Show or hide who changed each line (git blame)", &e) ? chord_text(e.key, e.mod) : std::string();
+    }
     bool mouse_at(int* px, int* py) override {
         if (!app.win_ || SDL_GetMouseFocus() != app.win_ || app.mouse_x_ < 0) return false;
         *px = static_cast<int>(app.mouse_x_ * app.density_) - app.panel_x0(), *py = static_cast<int>(app.mouse_y_ * app.density_) - app.panel_y0();

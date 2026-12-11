@@ -64,6 +64,17 @@ int blit_mac_menu_press(const char* menu, const char* title);
 // (Cmd-click on its title): "" or null, none.
 void blit_mac_window_edited(void* window, int edited, const char* path);
 
+// Screen readers (VoiceOver), src/atspi.cpp's A11y on macOS: whether
+// VoiceOver is on; the thing that has the keyboard, as one accessibility
+// element in the key window (kind: 0 a file's text, 1 a terminal, 2 a box
+// typed in, 3 a list's row, 4 a label; text NULL: the same as last time;
+// caret and selection in UTF-8 bytes of the text); a message read out
+// (urgent: an error's, at once). On the main thread.
+int blit_mac_voiceover_on(void);
+void blit_mac_a11y_focus(unsigned long long id, int kind, const char* name, const char* description, const char* text, unsigned long long caret,
+                         unsigned long long sel0, unsigned long long sel1, int editable);
+void blit_mac_a11y_announce(const char* text, int urgent);
+
 #ifdef __cplusplus
 }
 #endif

@@ -1,4 +1,4 @@
-// Screen readers on Linux: AT-SPI, the protocol Orca reads GTK's and Qt's
+// Screen readers (macOS: VoiceOver, at the end). On Linux: AT-SPI, the protocol Orca reads GTK's and Qt's
 // windows by, spoken over D-Bus on the accessibility bus. blit draws its
 // own window, so it answers for itself: an application (the root), its
 // window (a frame), and in it the thing with the keyboard (a text with its
@@ -25,6 +25,8 @@
 #if defined(__linux__)
 #include <dlfcn.h>
 #include <unistd.h>
+#elif defined(__APPLE__)
+#include "macapp.h"
 #endif
 
 namespace blit {
@@ -724,10 +726,45 @@ std::unique_ptr<A11y> A11y::start(const std::string& app_name, std::string* why)
     return bridge;
 }
 
+#elif defined(__APPLE__)
+
+// On macOS: VoiceOver, through one accessibility element in the window
+// (src/macapp.m), told what has the keyboard on the App's (the main) thread.
+class MacA11y final : public A11y {
+public:
+    void update(const A11yFocus& f) override {
+        const bool again = f.id != id_ || f.rev != rev_;  // (the text asked for only when it changed)
+        std::string text;
+        if (again) text = f.text ? f.text() : std::string();
+        if (!again && f.caret == caret_ && f.sel0 == sel0_ && f.sel1 == sel1_ && f.name == name_ && f.description == description_) return;
+        id_ = f.id, rev_ = f.rev, caret_ = f.caret, sel0_ = f.sel0, sel1_ = f.sel1, name_ = f.name, description_ = f.description;
+        blit_mac_a11y_focus(f.id, static_cast<int>(f.kind), f.name.c_str(), f.description.c_str(), again ? text.c_str() : nullptr, f.caret, f.sel0, f.sel1,
+                            f.editable ? 1 : 0);
+    }
+    void announce(const std::string& text, bool urgent) override { blit_mac_a11y_announce(text.c_str(), urgent ? 1 : 0); }
+
+private:
+    u64 id_ = ~0ull, rev_ = 0, caret_ = 0, sel0_ = 0, sel1_ = 0;
+    std::string name_, description_;
+};
+
+std::unique_ptr<A11y> A11y::start(const std::string&, std::string* why) {
+    const char* asked = std::getenv("BLIT_A11Y");  // (1: anyway; 0: never)
+    if (asked && *asked == '0') {
+        if (why) *why = "BLIT_A11Y=0";
+        return nullptr;
+    }
+    if (!blit_mac_voiceover_on() && !(asked && *asked && *asked != '0')) {
+        if (why) *why = "VoiceOver is off";
+        return nullptr;
+    }
+    return std::make_unique<MacA11y>();
+}
+
 #else
 
 std::unique_ptr<A11y> A11y::start(const std::string&, std::string* why) {
-    if (why) *why = "screen readers are told only on Linux (AT-SPI) so far";
+    if (why) *why = "screen readers are told only on Linux (AT-SPI) and macOS (VoiceOver) so far";
     return nullptr;
 }
 
