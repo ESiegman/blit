@@ -1122,15 +1122,15 @@ struct Remote::Impl {
         const std::string boot = bootstrap(hs.agent_dir);
         std::vector<std::string> words = {ssh_env && *ssh_env ? ssh_env : "ssh", "-T", "-o", asking ? "BatchMode=no" : "BatchMode=yes", "-o", "ServerAliveInterval=15",
                                           "-o", "ServerAliveCountMax=2", "-o", "ConnectTimeout=20"};
-        if (!port.empty()) words.insert(words.end(), {"-p", port});
-        // (The ssh agent here forwarded: git's pushes and ssh there use the
-        // keys on this computer, which never leave it.)
-        if (hs.forward_agent) words.insert(words.end(), {"-o", "ForwardAgent=yes"});
         // (No ControlMaster of ~/.ssh/config's, unless the host's settings
         // say so: after a change of network a persisted master keeps its dead
         // connection, and each new ssh would wait on it. blit keeps one ssh
         // and a lasting agent, so a master gains it little.)
         if (!hs.control_master) words.insert(words.end(), {"-o", "ControlMaster=no", "-o", "ControlPath=none"});
+        if (!port.empty()) words.insert(words.end(), {"-p", port});
+        // (The ssh agent here forwarded: git's pushes and ssh there use the
+        // keys on this computer, which never leave it.)
+        if (hs.forward_agent) words.insert(words.end(), {"-o", "ForwardAgent=yes"});
         std::string via;  // (the agent started under these: srun into a job's node; no ' in them)
         for (const std::string& w : hs.via) via += "'" + w + "' ";
         words.insert(words.end(), {"--", ssh_host, std::format("exec {}/bin/sh -c '{}'", via, boot)});
@@ -1315,23 +1315,27 @@ struct Remote::Impl {
         u32 idle = agent_idle_s;
         if (const char* e = std::getenv("BLIT_AGENT_IDLE"); e && *e) idle = static_cast<u32>(std::max(1, std::atoi(e)));  // (the tests')
         w.u32(kVersion).u32(kBlitLevel).str(session).u32(idle).u32(agent_keep_s);
+        // One that was there already and broke off at once (it could not
+        // run, or said what is not a frame): copied afresh next time. (A
+        // link that drops is slower to be seen than this.) Looked at with mu
+        // held, whether its end is seen before hello is asked or after.
+        const u64 asked_ns = now_ns();
+        auto broke_off = [&] {
+            if (had && !recopied && !closing && gone && now_ns() - asked_ns < 10'000'000'000ull) {
+                recopy = true;
+                retry_ns = ~0ull;  // (made again by itself: decided once the connection has been let go of)
+                log_line(host, "the agent there did not start: it is copied again");
+            }
+        };
         {
             std::lock_guard lock(mu);
-            if (gone) return;  // (closed meanwhile)
+            if (gone) return broke_off();  // (closed meanwhile, or the agent ended at once)
             state = kReady;  // (for the call: set back below if it fails)
         }
-        const u64 asked_ns = now_ns();
         if (!call(kHello, w.b, &body, 30'000)) {
-            // One that was there already and broke off at once (it could not
-            // run, or said what is not a frame): copied afresh next time. (A
-            // link that drops is slower to be seen than this.)
             {
                 std::lock_guard lock(mu);
-                if (had && !recopied && !closing && gone && now_ns() - asked_ns < 10'000'000'000ull) {
-                    recopy = true;
-                    retry_ns = ~0ull;  // (made again by itself: decided once the connection has been let go of)
-                    log_line(host, "the agent there did not start: it is copied again");
-                }
+                broke_off();
             }
             return fail(why(std::format("blit's agent on {} did not answer", host)));
         }

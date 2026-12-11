@@ -5525,11 +5525,14 @@ void remote_test() {
         }
         check(!agent.empty() && cut, "remote: the agent cut short");
         r = Remote::get("box");
-        bool up = false;
-        for (int k = 0; k < 120 && !up; ++k) up = r->wait_ready(500);
+        bool up = false;  // (a failed one says so at once: waited for by time, as it is made again by itself)
+        for (int k = 0; k < 240 && !up; ++k)
+            if (!(up = r->wait_ready(500))) std::this_thread::sleep_for(std::chrono::milliseconds(250));
         struct stat as{};
+        std::string said_log;  // (what the remote log says, should it fail)
+        for (const std::string& l : Remote::log("box")) said_log += "\n    " + l;
         check(up && r->read(work + "/a.txt", 1 << 20, &got) == 0 && ::stat(agent.c_str(), &as) == 0 && as.st_size > 4096,
-              ("remote: an agent cut short is copied again, and connects (" + r->error() + ")").c_str());
+              ("remote: an agent cut short is copied again, and connects (" + r->error() + ")" + said_log).c_str());
         // And the checksum the bootstrap checks it against is cksum's.
         const char* const words = "the quick brown fox";
         FILE* sum = ::popen(("printf '%s' '" + std::string(words) + "' | cksum").c_str(), "r");
@@ -5539,6 +5542,33 @@ void remote_test() {
             ::pclose(sum);
         }
         check(std::string(said).starts_with(std::to_string(remote_cksum(words)) + " 19"), (std::string("remote: cksum's checksum: ") + said).c_str());
+    }
+    {
+        // A link that has gone quiet (the agent there stopped, as a link is
+        // that a laptop's sleep or a change of network left): an unanswered
+        // ping lets go of it in seconds, not ssh's minute, and it is made
+        // again once the far end answers.
+        const u32 was = r->connection();
+        const std::string agent = r->agent_path();
+        Remote::set_wanted({"box"});  // (made again by itself, as one whose files are open is)
+        // (Its last letter in brackets: the shell that runs pkill, whose words have the pattern, does not match it.)
+        const std::string pattern = agent.empty() ? "" : agent.substr(0, agent.size() - 1) + "[" + agent.back() + "]";
+        const std::string stop = "pkill -STOP -f '" + pattern + "'", go = "pkill -CONT -f '" + pattern + "'";
+        check(!agent.empty() && std::system(stop.c_str()) == 0, "remote: the agent stopped");
+        const auto from = std::chrono::steady_clock::now();
+        bool seen = false;
+        while (!seen && std::chrono::steady_clock::now() - from < std::chrono::seconds(30)) {
+            seen = r->connection() != was || r->state() != Remote::kReady;
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        }
+        const auto took = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - from).count();
+        [[maybe_unused]] const int cont = std::system(go.c_str());
+        check(seen && took <= 20, ("remote: a quiet link let go of in " + std::to_string(took) + " s").c_str());
+        bool up = false;
+        for (int k = 0; k < 240 && !up; ++k)
+            if (!(up = r->wait_ready(500) && r->read(work + "/a.txt", 1 << 20, &got) == 0)) std::this_thread::sleep_for(std::chrono::milliseconds(250));
+        check(up, ("remote: made again once it answers (" + r->error() + ")").c_str());
+        Remote::set_wanted({});
     }
     // A host that cannot be reached: ssh's own reason.
     Remote::close_all();
