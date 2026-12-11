@@ -351,6 +351,7 @@ void App::debug_forget(const std::string& was, const std::string& now) { debugui
 // ---------------------------------------------------------------- the debugger's own (debugger.hpp)
 
 bool App::debug_running() const { return debugui_->dbg.debug_running(); }
+u64 App::debug_stops() const { return debugui_ ? debugui_->dbg.debug_stops() : 0; }
 bool App::debug_stopped() const { return debugui_ && debugui_->dbg.debug_stopped(); }
 std::string App::debug_gpu_focus() const { return debugui_->dbg.debug_gpu_focus(); }
 void App::debug_toggle_break(i64 line) { debugui_->dbg.debug_toggle_break(line); }
@@ -468,9 +469,12 @@ void App::debug_probe_here() {
 }
 void App::debug_probes_clear() { debugui_->dbg.debug_probes_clear(); }
 std::string App::debug_probe_dump() { return debugui_->dbg.debug_probe_dump(); }
+std::vector<Debugger::ProbeNote> App::debug_probe_notes(u32 vi) const { return debugui_ ? debugui_->dbg.debug_probe_notes(vi) : std::vector<Debugger::ProbeNote>{}; }
 void App::debug_live_plot() { debugui_->dbg.debug_live_plot(); }
 void App::debug_live_trigger() { debugui_->dbg.debug_live_trigger(); }
 std::string App::debug_live_scope_dump() { return debugui_->dbg.debug_live_scope_dump(); }
+bool App::debug_inspect_value(const std::string& expr, std::function<void(bool, std::string, std::string)> then) { return debugui_->dbg.debug_inspect_value(expr, std::move(then)); }
+bool App::debug_hover_value(const std::string& expr, std::function<void(std::string, std::string)> then) { return debugui_->dbg.debug_hover_value(expr, std::move(then)); }
 bool App::debug_periph_hover(const std::string& periph, const std::string& reg, std::function<void(std::vector<std::string>)> then) { return debugui_->dbg.debug_periph_hover(periph, reg, std::move(then)); }
 void App::debug_fault_goto(u64 addr) { debugui_->dbg.debug_fault_goto(addr); }
 std::string App::debug_fault_dump(bool report) { return debugui_->dbg.debug_fault_dump(report); }
@@ -545,6 +549,7 @@ void App::debug_stack() { debugui_->dbg.debug_stack(); }
 void App::debug_thread(u32 i) { debugui_->dbg.debug_thread(i); }
 void App::debug_name_waves() { debugui_->dbg.debug_name_waves(); }
 void App::debug_watch_eval() { debugui_->dbg.debug_watch_eval(); }
+void App::debug_watch_add(const std::string& expr) { debugui_->dbg.debug_watch_add(expr); }
 void App::debug_expand(u32 i) { debugui_->dbg.debug_expand(i); }
 void App::debug_sync() { debugui_->dbg.debug_sync(); }
 void App::debug_evaluate(const std::string& start) { debugui_->dbg.debug_evaluate(start); }

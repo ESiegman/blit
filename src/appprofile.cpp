@@ -34,6 +34,7 @@
 #include "projenv.hpp"
 #include "remote.hpp"
 #include "textbox.hpp"
+#include "uipaint.hpp"
 #include "utf8.hpp"
 #include "wake.hpp"
 
@@ -305,8 +306,45 @@ struct ProfView {
     u32 flame_row = 0, flame_rows = 0, list_row = 0, list_rows = 0;
     struct Hit {
         u32 row, c0, c1, node;
+        double x0 = 0, x1 = 0;  // (the frame's edges, in cells: as drawn)
     };
     std::vector<Hit> hits;
+    // The flame graph's frames as drawn (in the UI's painter, over the
+    // cells: App::prof_paint): each frame's row, its edges in cells, its
+    // node, what it is (kAncestor above the frame zoomed into, kOwn the
+    // program's own code, kLib a library's, kFocus the function chosen;
+    // compared, kDiff1 to kDiff5 how it moved), how much of its time is its
+    // own (0 to 1: its heat), and its label.
+    enum BoxKind : u8 { kAncestor, kOwn, kLib, kFocus, kDiff1, kDiff2, kDiff3, kDiff4, kDiff5 };
+    struct Box {
+        u32 row;
+        double x0, x1;
+        u32 node;
+        BoxKind kind;
+        float heat;
+        std::string label;
+        bool own = false;  // (the program's: the colour a frame chosen keeps)
+    };
+    std::vector<Box> boxes;
+    // The timeline's lanes and the memory lane as bars: each column's
+    // level (0 to 1; below 0: nothing ran), by lane; the memory lane last
+    // (heap_levels). And the list's own-time bars: the column they start
+    // at and how wide they are (0: none), each row's share of the most.
+    std::vector<std::vector<float>> lane_levels;
+    std::vector<float> heap_levels;
+    u32 lane_col = 0, heap_col = 0;
+    u32 bar_col = 0, bar_w = 0;
+    std::vector<std::pair<u32, float>> list_bars;  // (row, share)
+    // Words drawn in the interface's face over the cells, not in them
+    // (the heading, the lanes' names, the crumbs, the list's heading):
+    // tone 0 text, 1 muted, 2 accent.
+    struct Word {
+        u32 row, col;
+        std::string text;
+        u8 tone;
+        bool bold, right;  // (right: its end where the cells' text would end)
+    };
+    std::vector<Word> words;
 };
 
 struct App::ProfUi {
@@ -1689,6 +1727,150 @@ u32 diff_tone(double before, double after) {
 
 }  // namespace
 
+// The flame graph, the timeline's lanes and the list's bars, drawn in
+// pixels over the tab's cells (its words stay the cells'): each frame a
+// box at its exact width, rounded, a gap between it and its neighbours,
+// its name inside where it fits and its share of the time after that.
+// What a frame is decides its colour: the program's own code warm, a
+// library's a cool grey-blue, each the deeper the more of its time is its
+// own (where the time goes reads as heat); the frames above the one zoomed
+// into quiet; the function chosen in the accent; compared, a scale from
+// red (grown) through grey to blue (shrunk). Each mixed into the
+// background, so a light theme and a dark one both read; its name in
+// whichever of dark and light text reads on it.
+namespace {
+
+struct ProfPaint {
+    float bg[4], fg[4], muted[4], accent[4];
+    bool dark = true;
+};
+
+void paint_profile(UiPaint& ui, const ProfView& v, const ProfPaint& k, int cw, int ch, float scale, float label_pt, u32 after, int clip_x1, int clip_y1) {
+    auto mixed = [&](float out[4], const float* hue, float t) {
+        for (int i = 0; i < 3; ++i) out[i] = k.bg[i] + (hue[i] - k.bg[i]) * t;
+        out[3] = 1;
+    };
+    auto lum = [](const float* c) { return 0.2126f * c[0] + 0.7152f * c[1] + 0.0722f * c[2]; };
+    static const float kOwn[3] = {0.96f, 0.50f, 0.20f}, kSand[3] = {0.60f, 0.57f, 0.53f}, kLib[3] = {0.47f, 0.58f, 0.76f};
+    static const float kGrew[3] = {0.89f, 0.30f, 0.27f}, kShrank[3] = {0.27f, 0.52f, 0.92f};
+    static const float kInkDark[4] = {0.09f, 0.09f, 0.11f, 1}, kInkLight[4] = {0.97f, 0.97f, 0.98f, 1};
+    ui.after(after);
+    ui.clip(v.x, v.y, clip_x1, clip_y1);
+    const int left = v.x + v.pad_x, top = v.y + v.pad_y;
+    const int gap = std::max(1, static_cast<int>(std::lround(scale)));
+    const float radius = 2.5f * scale;
+    const int text_pad = static_cast<int>(std::lround(5 * scale));
+    // A frame: its box, and its words.
+    auto frame = [&](const ProfView::Box& b, bool hot) {
+        const int x0 = left + static_cast<int>(std::lround(b.x0 * cw)), x1 = left + static_cast<int>(std::lround(b.x1 * cw)) - gap;
+        const int y0 = top + static_cast<int>(b.row) * ch + gap, h = ch - gap;
+        const int w = std::max(1, x1 - x0);
+        float fill[4];
+        const float heat = std::clamp(b.heat, 0.0f, 1.0f);
+        switch (b.kind) {
+            case ProfView::kAncestor: mixed(fill, k.muted, k.dark ? 0.24f : 0.18f); break;
+            case ProfView::kOwn: {  // (sand where little of its time is its own, to a full orange where all of it is)
+                const float t = std::sqrt(heat);
+                float hue[3];
+                for (int i = 0; i < 3; ++i) hue[i] = kSand[i] + (kOwn[i] - kSand[i]) * t;
+                mixed(fill, hue, (k.dark ? 0.40f : 0.34f) + 0.52f * t);
+                break;
+            }
+            case ProfView::kLib: mixed(fill, kLib, (k.dark ? 0.30f : 0.24f) + 0.36f * std::sqrt(heat)); break;
+            case ProfView::kFocus: break;  // (its own colour, below: the ring says it is the one chosen)
+            case ProfView::kDiff1: mixed(fill, kGrew, 0.80f); break;
+            case ProfView::kDiff2: mixed(fill, kGrew, 0.42f); break;
+            case ProfView::kDiff3: mixed(fill, k.muted, 0.26f); break;
+            case ProfView::kDiff4: mixed(fill, kShrank, 0.42f); break;
+            case ProfView::kDiff5: mixed(fill, kShrank, 0.80f); break;
+        }
+        if (b.kind == ProfView::kFocus) {  // (the function chosen: as its kind would be, ringed)
+            const float t = std::sqrt(heat);
+            if (b.own) {
+                float hue[3];
+                for (int i = 0; i < 3; ++i) hue[i] = kSand[i] + (kOwn[i] - kSand[i]) * t;
+                mixed(fill, hue, (k.dark ? 0.40f : 0.34f) + 0.52f * t);
+            } else {
+                mixed(fill, kLib, (k.dark ? 0.30f : 0.24f) + 0.36f * t);
+            }
+        }
+        const int ring = std::max(2, 2 * gap);
+        if (hot || b.kind == ProfView::kFocus) ui.rect(x0 - ring, y0 - ring, w + 2 * ring, h + 2 * ring, hot ? k.fg : k.accent, radius + static_cast<float>(ring));
+        if (hot && b.kind == ProfView::kFocus) ui.rect(x0 - gap, y0 - gap, w + 2 * gap, h + 2 * gap, k.accent, radius + static_cast<float>(gap));
+        ui.rect(x0, y0, w, h, fill, std::min(radius, w / 2.0f));
+        if (w < cw * 4 + 2 * text_pad) return;  // (room for a few letters and "…", or none: no "m…")
+        const float* ink = lum(fill) > 0.5f ? kInkDark : kInkLight;
+        const int lw = ui.text(x0 + text_pad, y0, h, b.label, label_pt, ink, b.kind == ProfView::kFocus, w - 2 * text_pad);
+        (void)lw;
+    };
+    const ProfView::Box* hot = nullptr;
+    for (const ProfView::Box& b : v.boxes) {
+        if (static_cast<int>(b.node) == v.hover) hot = &b;
+        else if (b.kind != ProfView::kFocus) frame(b, false);
+    }
+    for (const ProfView::Box& b : v.boxes)  // (then the function chosen, its rings over its neighbours)
+        if (b.kind == ProfView::kFocus && &b != hot) frame(b, false);
+    if (hot) frame(*hot, true);  // (last: its ring over everything)
+    // The timeline's lanes: an area as tall as the thread ran in each
+    // stretch (of the most it ran in one), a line along its top, over a
+    // hairline where it did not run.
+    auto lane = [&](u32 row, u32 col0, const std::vector<float>& levels, const float* hue, bool solid) {
+        const int y_base = top + static_cast<int>(row + 1) * ch - gap;
+        const int x_from = left + static_cast<int>(col0) * cw, x_to = left + static_cast<int>(col0 + levels.size()) * cw;
+        ui.rect(x_from, y_base - gap, x_to - x_from, gap, k.muted, 0, 0.35f);
+        const int most = ch - 3 * gap, cap = std::max(2, static_cast<int>(std::lround(2 * scale)));
+        for (size_t c = 0; c < levels.size(); ++c) {
+            if (levels[c] < 0) continue;
+            const int hgt = std::max(cap, static_cast<int>(std::lround(levels[c] * static_cast<float>(most))));
+            const int x = left + static_cast<int>(col0 + c) * cw;
+            ui.rect(x, y_base - hgt, cw, hgt, hue, 0, solid ? 0.55f : 0.28f);
+            ui.rect(x, y_base - hgt, cw, cap, hue, 0, 1.0f);
+            // (a step up or down from the stretch before: the line goes along it too)
+            if (c > 0 && levels[c - 1] >= 0) {
+                const int prev = std::max(cap, static_cast<int>(std::lround(levels[c - 1] * static_cast<float>(most))));
+                if (prev != hgt) ui.rect(x, y_base - std::max(prev, hgt), cap, std::abs(prev - hgt) + cap, hue, 0, 1.0f);
+            }
+        }
+    };
+    for (size_t l = 0; l < v.lane_levels.size(); ++l) lane(v.tl_row + static_cast<u32>(l), v.lane_col, v.lane_levels[l], k.accent, false);
+    if (!v.heap_levels.empty() && v.heap_row) {
+        static const float kHeap[4] = {0.62f, 0.48f, 0.86f, 1};
+        lane(v.heap_row - 1, v.heap_col, v.heap_levels, kHeap, true);
+    }
+    // The words in the interface's face: one that follows another on its
+    // row straight after it (the face is narrower than the cells).
+    {
+        const u32* last_row = nullptr;
+        u32 last_end = 0;
+        int last_px = 0;
+        for (const ProfView::Word& w : v.words) {
+            const float* ink = w.tone == 1 ? k.muted : w.tone == 2 ? k.accent : k.fg;
+            const int y = top + static_cast<int>(w.row) * ch;
+            const u32 end = w.col + width_of(w.text);
+            int x = left + static_cast<int>(w.col) * cw;
+            if (w.right) x = left + static_cast<int>(end) * cw - ui.text_w(w.text, label_pt, w.bold);
+            else if (last_row && *last_row == w.row && last_end == w.col) x = last_px;
+            const int most = std::max(0, clip_x1 - x);
+            last_px = x + ui.text(x, y, ch, w.text, label_pt, ink, w.bold, most);
+            last_row = &w.row, last_end = end;
+        }
+    }
+    // The list's bars: each function's own time, on a faint track.
+    if (v.bar_w)
+        for (const auto& [row, share] : v.list_bars) {
+            const int x = left + static_cast<int>(v.bar_col) * cw, full = static_cast<int>(v.bar_w) * cw;
+            const int bh = std::max(3 * gap, ch * 2 / 5), y = top + static_cast<int>(row) * ch + (ch - bh) / 2;
+            ui.rect(x, y, full, bh, k.muted, 1.5f * scale, 0.16f);
+            float fill[4];
+            mixed(fill, share >= 0 ? kOwn : kLib, 0.85f);
+            const int w = std::max(gap * 2, static_cast<int>(std::lround(std::fabs(share) * static_cast<float>(full))));
+            ui.rect(x, y, w, bh, fill, 1.5f * scale);
+        }
+    ui.unclip();
+}
+
+}  // namespace
+
 // Draws the profile tabs in front in their panes: over the pane's text
 // area, a box with the heading, the flame graph and the list of
 // functions, and a box for each colour of frame on top of it.
@@ -1716,17 +1898,32 @@ void App::prof_layout(FrameDesc& fd) {
         mix(cols), mix(rows), mix(font.generation()), mix(v.zoom), mix(static_cast<u64>(v.hover + 1)), mix(v.sel), mix(v.top), mix(v.shift), mix(static_cast<u64>(v.thread + 1));
         mix(v.bottom_up), mix(v.relations), mix(v.rel_sel), mix(v.rel_top), mix(v.rel_of), mix(v.dsel), mix(v.dtop);
         mix(std::bit_cast<u64>(v.t0)), mix(std::bit_cast<u64>(v.t1));
+        const bool paint = ui_ && ui_->ok();  // (the graph, the lanes and the bars drawn in pixels, over the cells: prof_paint)
+        mix(paint);
         if (key != v.key) {
             v.key = key;
             v.box.resize(cols, rows);
             v.hits.clear();
+            v.boxes.clear();
+            v.lane_levels.clear();
+            v.heap_levels.clear();
+            v.list_bars.clear();
+            v.words.clear();
+            v.bar_w = 0;
             TextBox& box = v.box;
+            // (Painted, words that are not code nor numbers in a column are
+            // drawn in the interface's face: prof_paint.)
+            auto say = [&](u32 r, u32 col, std::string_view t, u32 ink, u32 style = 0, bool right = false) -> u32 {
+                if (!paint || r >= box.rows || col >= box.cols) return box.put(font, r, col, t, ink, style);
+                v.words.push_back({r, col, std::string(t), static_cast<u8>(ink == kInkMuted ? 1 : ink == kInkAccent ? 2 : 0), style == Font::kBold, right});
+                return std::min<u32>(box.cols, col + width_of(t));
+            };
 
             // The heading: what ran, where, and how much was seen.
-            u32 c = box.put(font, 0, 1, short_path(p.program), 0, Font::kBold);
-            if (!p.args.empty()) c = box.put(font, 0, c + 1, clip(p.args, cols > c + 30 ? cols - c - 30 : 1), kInkMuted);
+            u32 c = say(0, 1, short_path(p.program), 0, Font::kBold);
+            if (!p.args.empty()) c = say(0, c + 1, clip(p.args, cols > c + 30 ? cols - c - 30 : 1), kInkMuted);
             const std::string where = p.backend + (p.host.empty() ? "" : " on " + p.host) + " \xC2\xB7 " + p.when;
-            if (c + width_of(where) + 3 < cols) box.put(font, 0, cols - width_of(where) - 1, where, kInkMuted);
+            if (c + width_of(where) + 3 < cols) say(0, cols - width_of(where) - 1, where, kInkMuted, 0, true);
             char sum[160];
             if (p.kind == "memory")  // (bytes first touched, from the faults that touched them)
                 std::snprintf(sum, sizeof sum, "%.1f MB new \xC2\xB7 %s faults \xC2\xB7 %u thread%s", static_cast<double>(p.weight) / 1048576.0, with_commas(p.samples).c_str(), p.threads, p.threads == 1 ? "" : "s");
@@ -1753,17 +1950,17 @@ void App::prof_layout(FrameDesc& fd) {
             else
                 std::snprintf(sum, sizeof sum, "%s samples \xC2\xB7 %.2f s \xC2\xB7 %u thread%s", with_commas(p.samples).c_str(), p.seconds, p.threads, p.threads == 1 ? "" : "s");
             v.sum = sum;
-            c = box.put(font, 1, 1, sum, kInkMuted);
-            if (v.thread >= 0) c = box.put(font, 1, c, " \xC2\xB7 " + v.root_name() + " " + percent(v.whole, p.weight), 0);
-            if (v.bottom_up) c = box.put(font, 1, c, " \xC2\xB7 bottom-up", 0);
+            c = say(1, 1, sum, kInkMuted);
+            if (v.thread >= 0) c = say(1, c, " \xC2\xB7 " + v.root_name() + " " + percent(v.whole, p.weight), 0);
+            if (v.bottom_up) c = say(1, c, " \xC2\xB7 bottom-up", 0);
             if (v.t0 >= 0) {
                 char stretch[96];
                 std::snprintf(stretch, sizeof stretch, " \xC2\xB7 %.2f\xE2\x80\x93%.2f s of %.2f", v.t0, v.t1, v.full->seconds);
-                c = box.put(font, 1, c, stretch, 0);
+                c = say(1, c, stretch, 0);
             }
             if (v.base) {
-                c = box.put(font, 1, c, " \xC2\xB7 compared with " + v.base->when + (v.base->program != p.program ? " (" + short_path(v.base->program) + ")" : std::string()), 0);
-                if (v.diff && v.diff->comparable) c = box.put(font, 1, c, ": " + diff_headline(*v.diff), 0, Font::kBold);
+                c = say(1, c, " \xC2\xB7 compared with " + v.base->when + (v.base->program != p.program ? " (" + short_path(v.base->program) + ")" : std::string()), 0);
+                if (v.diff && v.diff->comparable) c = say(1, c, ": " + diff_headline(*v.diff), 0, Font::kBold);
             }
             // The note after it, or on a row of its own when it would be cut
             // short there (a program not installed, said in full).
@@ -1783,7 +1980,7 @@ void App::prof_layout(FrameDesc& fd) {
                     v.tl_span = span;
                     v.lane_ids.clear();
                     for (size_t k = 0; k < whole.by_thread.size() && k < 6; ++k) v.lane_ids.push_back(whole.by_thread[k].id);
-                    v.tl_row = above;
+                    v.tl_row = above - 1;  // (the crumbs go under the lanes, over the graph they are of)
                     v.tl_rows = static_cast<u32>(v.lane_ids.size());
                     const u32 label = std::min<u32>(16, cols / 5);
                     v.tl_col = label + 2;
@@ -1796,14 +1993,18 @@ void App::prof_layout(FrameDesc& fd) {
                         lanes[static_cast<size_t>(lane - v.lane_ids.begin())][b] += s.w;
                     }
                     static const char* const kLevel[] = {"\xE2\x96\x81", "\xE2\x96\x82", "\xE2\x96\x83", "\xE2\x96\x84", "\xE2\x96\x85", "\xE2\x96\x86", "\xE2\x96\x87", "\xE2\x96\x88"};
+                    v.lane_col = v.tl_col;
                     for (u32 l = 0; l < v.tl_rows; ++l) {
                         const u32 r = v.tl_row + l;
                         const ProfileThread& t = whole.by_thread[l];
-                        box.put(font, r, 1, clip(t.name, label), kInkMuted);
+                        say(r, 1, clip(t.name, label), kInkMuted);
                         const u64 most = *std::ranges::max_element(lanes[l]);
+                        if (paint) v.lane_levels.emplace_back(v.tl_cols, -1.0f);
                         for (u32 b = 0; b < v.tl_cols; ++b) {
                             const u64 ran = lanes[l][b];
-                            if (!ran) box.put(font, r, v.tl_col + b, "\xC2\xB7", kInkMuted);  // (not running)
+                            if (paint) {  // (a bar as tall as it ran, drawn over the cells)
+                                if (ran && most) v.lane_levels.back()[b] = static_cast<float>(static_cast<double>(ran) / static_cast<double>(most));
+                            } else if (!ran) box.put(font, r, v.tl_col + b, "\xC2\xB7", kInkMuted);  // (not running)
                             else box.put(font, r, v.tl_col + b, kLevel[std::min<u64>(7, (ran * 8 + most - 1) / most - 1)], kInkAccent);
                             const double b0 = static_cast<double>(b) / static_cast<double>(v.tl_cols) * span, b1 = static_cast<double>(b + 1) / static_cast<double>(v.tl_cols) * span;
                             if (v.t0 >= 0 && b1 > v.t0 && b0 <= v.t1) box.cells[static_cast<size_t>(r) * cols + v.tl_col + b] |= kCellSelected;
@@ -1821,11 +2022,11 @@ void App::prof_layout(FrameDesc& fd) {
                 for (const Profile::HeapPoint& pt : whole.heap) hspan = std::max(hspan, pt.t), peak = std::max(peak, pt.bytes);
                 if (hspan > 0 && peak) {
                     const u32 label = std::min<u32>(16, cols / 5), col0 = label + 2, n = cols > col0 + 2 ? cols - col0 - 1 : 1;
-                    const u32 r = above + v.tl_rows;
+                    const u32 r = above - 1 + v.tl_rows;
                     v.heap_row = r + 1;
                     char text[48];
                     std::snprintf(text, sizeof text, "heap %.1f MB", static_cast<double>(peak) / 1048576.0);
-                    box.put(font, r, 1, clip(text, label), kInkMuted);
+                    say(r, 1, clip(text, label), kInkMuted);
                     std::vector<u64> most(n, 0);
                     for (size_t k = 0; k < whole.heap.size(); ++k) {  // (held from each point to the next)
                         const double a = whole.heap[k].t, b = k + 1 < whole.heap.size() ? whole.heap[k + 1].t : a;
@@ -1833,7 +2034,13 @@ void App::prof_layout(FrameDesc& fd) {
                         for (u32 b2 = c0; b2 <= c1; ++b2) most[b2] = std::max(most[b2], whole.heap[k].bytes);
                     }
                     static const char* const kHeapLevel[] = {"\xE2\x96\x81", "\xE2\x96\x82", "\xE2\x96\x83", "\xE2\x96\x84", "\xE2\x96\x85", "\xE2\x96\x86", "\xE2\x96\x87", "\xE2\x96\x88"};
-                    for (u32 b2 = 0; b2 < n; ++b2) {
+                    if (paint) {
+                        v.heap_col = col0;
+                        v.heap_levels.assign(n, -1.0f);
+                        for (u32 b2 = 0; b2 < n; ++b2)
+                            if (most[b2]) v.heap_levels[b2] = static_cast<float>(static_cast<double>(most[b2]) / static_cast<double>(peak));
+                    }
+                    for (u32 b2 = 0; b2 < n && !paint; ++b2) {
                         if (!most[b2]) box.put(font, r, col0 + b2, "\xC2\xB7", kInkMuted);
                         else box.put(font, r, col0 + b2, kHeapLevel[std::min<u64>(7, (most[b2] * 8 + peak - 1) / peak - 1)], kInkAccent);
                     }
@@ -1842,14 +2049,15 @@ void App::prof_layout(FrameDesc& fd) {
 
             // Where in the graph the view is: the frames above the one zoomed into.
             const u32 lanes_rows = v.tl_rows + (v.heap_row ? 1 : 0);
-            const u32 top_rows = above + (lanes_rows ? lanes_rows + 1 : 0);
+            const u32 crumb_row = above - 1 + lanes_rows;  // (right over the flame graph)
+            const u32 top_rows = crumb_row + 1;
             {
                 std::vector<u32> path;
                 for (u32 n = v.zoom; n != v.root; n = p.nodes[n].parent) path.push_back(n);
                 std::string crumbs = v.root_name();
                 for (size_t k = path.size(); k-- > 0;) crumbs += " \xE2\x80\xBA " + std::string(short_name(p.funcs[p.nodes[path[k]].func].name));
-                c = box.put(font, above - 1, 1, clip(crumbs, cols / 2), v.zoom != v.root ? 0 : kInkMuted);
-                if (v.zoom != v.root) box.put(font, above - 1, c + 2, "Esc: zoom out", kInkMuted);
+                c = say(crumb_row, 1, clip(crumbs, cols / 2), v.zoom != v.root ? 0 : kInkMuted);
+                if (v.zoom != v.root) say(crumb_row, c + 2, "Esc: zoom out", kInkMuted);
             }
 
             // The flame graph: the root at the bottom, each function above
@@ -1905,13 +2113,13 @@ void App::prof_layout(FrameDesc& fd) {
                                   : v.shift      ? std::to_string(v.shift) + " level" + (v.shift == 1 ? "" : "s") + " below"
                                                  : std::to_string(over) + " level" + (over == 1 ? "" : "s") + " above";
                 out += " out of view (the wheel scrolls)";
-                if (width_of(out) + 2 < cols / 2) box.put(font, above - 1, cols - width_of(out) - 1, out, kInkMuted);
+                if (width_of(out) + 2 < cols / 2) say(crumb_row, cols - width_of(out) - 1, out, kInkMuted, 0, true);
             }
             const u32 bottom = v.flame_row + v.flame_rows - 1;  // the row of depth 0 (scrolled: shift levels pushed off the top)
             const u32 zoom_depth = v.depth[v.zoom];
             const u32 focus_func = v.sel < v.order.size() ? v.order[v.sel] : ~0u;
             std::vector<u32> last_end(rows, ~0u), last_layer(rows, ~0u);
-            auto put_frame = [&](u32 node, u32 depth, u32 c0, u32 c1, bool ancestor) {
+            auto put_frame = [&](u32 node, u32 depth, u32 c0, u32 c1, bool ancestor, double fx0, double fx1) {
                 const i64 row = static_cast<i64>(bottom) - static_cast<i64>(depth) + static_cast<i64>(v.shift);
                 if (row < static_cast<i64>(v.flame_row) || row > static_cast<i64>(bottom) || c1 <= c0) return;
                 const u32 r = static_cast<u32>(row);
@@ -1928,23 +2136,33 @@ void App::prof_layout(FrameDesc& fd) {
                     tone = tone <= kOwnTones ? 1 + tone % kOwnTones : 1 + kOwnTones + (tone - kOwnTones) % kLibTones;
                 last_end[r] = c1;
                 last_layer[r] = tone;
-                TextBox& l = v.box;
-                if (c1 - c0 >= 4) {
-                    const std::string label = node == v.root ? v.root_name() : std::string(short_name(f.name));
-                    l.put(font, r, c0 + 1, clip(label, c1 - c0 - 2), 0);
+                const std::string label = node == v.root ? v.root_name() : std::string(short_name(f.name));
+                if (paint) {  // (drawn in pixels, at its exact width: prof_paint)
+                    using B = ProfView;
+                    B::BoxKind kind = ancestor ? B::kAncestor : f.own ? B::kOwn : B::kLib;
+                    if (node == 0) kind = B::kAncestor;  // (the root: every sample, nobody's code)
+                    if (!v.diff && node != 0 && p.nodes[node].func == focus_func) kind = B::kFocus;
+                    if (v.diff) kind = static_cast<B::BoxKind>(B::kDiff1 + std::clamp<u32>(diff_tone(v.diff->node_before[node], p.weight ? static_cast<double>(p.nodes[node].total) / static_cast<double>(p.weight) : 0), 1, 5) - 1);
+                    const ProfileNode& pn = p.nodes[node];
+                    const float heat = pn.total ? static_cast<float>(static_cast<double>(pn.self) / static_cast<double>(pn.total)) : 0;
+                    v.boxes.push_back({r, fx0, fx1, node, kind, heat, label, f.own && !ancestor && node != 0});
+                    v.hits.push_back({r, c0, c1, node, fx0, fx1});
+                    return;
                 }
+                TextBox& l = v.box;
+                if (c1 - c0 >= 4) l.put(font, r, c0 + 1, clip(label, c1 - c0 - 2), 0);
                 for (u32 k = c0; k < c1 && k < cols; ++k) l.cells[static_cast<size_t>(r) * cols + k] |= kCellSelected | tone << kCellDecoShift;
-                v.hits.push_back({r, c0, c1, node});
+                v.hits.push_back({r, c0, c1, node, static_cast<double>(c0), static_cast<double>(c1)});
             };
             // Above the frame zoomed into: what led to it, across the whole width.
             for (u32 n = v.zoom, d = zoom_depth; n != v.root;) {
                 n = p.nodes[n].parent;
                 --d;
-                put_frame(n, d, 0, cols, true);
+                put_frame(n, d, 0, cols, true, 0.0, static_cast<double>(cols));
             }
             // It and what it called, by their share of its time.
             std::ranges::sort(placed, [](const Item& a, const Item& b) { return a.x0 < b.x0; });  // (left to right: neighbours of one tone are told apart)
-            for (const Item& it : placed) put_frame(it.node, v.depth[it.node], static_cast<u32>(std::lround(it.x0)), static_cast<u32>(std::lround(it.x1)), false);
+            for (const Item& it : placed) put_frame(it.node, v.depth[it.node], static_cast<u32>(std::lround(it.x0)), static_cast<u32>(std::lround(it.x1)), false, it.x0, it.x1);
 
             // The functions, the heaviest by their own time first.
             v.list_row = bottom + 2;
@@ -1968,12 +2186,12 @@ void App::prof_layout(FrameDesc& fd) {
                 auto said = [&](double f) { return df.by_share ? share_text(f) : amount_text(f * aw, df.unit); };
                 auto moved_by = [&](double d) { return df.by_share ? change_text(d) : amount_text(d * aw, df.unit, true); };
                 if (head < rows) {
-                    box.put(font, head, 1, "Before", kInkMuted);
-                    box.put(font, head, colw + 2, "After", kInkMuted);
-                    box.put(font, head, 2 * colw + 3, "Change", kInkMuted);
-                    const u32 fc = box.put(font, head, 3 * colw + 5, "Function", kInkMuted);
+                    say(head, 1, "Before", kInkMuted);
+                    say(head, colw + 2, "After", kInkMuted);
+                    say(head, 2 * colw + 3, "Change", kInkMuted);
+                    const u32 fc = say(head, 3 * colw + 5, "Function", kInkMuted);
                     const std::string how = df.by_share ? "each one's share of its whole" + std::string(df.comparable ? " (s: by time)" : "") : "by time (s: by share)";
-                    if (fc + width_of(how) + 4 < cols) box.put(font, head, cols - width_of(how) - 1, how, kInkMuted);
+                    if (fc + width_of(how) + 4 < cols) say(head, cols - width_of(how) - 1, how, kInkMuted, 0, true);
                 }
                 v.dsel = nd ? std::min(v.dsel, nd - 1) : 0;
                 if (v.dsel < v.dtop) v.dtop = v.dsel;
@@ -2012,12 +2230,19 @@ void App::prof_layout(FrameDesc& fd) {
                     if (src_col < cols && !f.file.empty()) box.put(font, r, src_col, clip(short_path(f.file) + ":" + std::to_string(f.line), src_w), kInkMuted);
                     if (v.rel_top + k == v.rel_sel) box.select_row(r);
                 }
-            } else if (head < rows) {
-                box.put(font, head, 2, "Self", kInkMuted);
-                box.put(font, head, 9, "Total", kInkMuted);
-                box.put(font, head, name_col, "Function", kInkMuted);
-                if (src_col < cols) box.put(font, head, src_col, "Source", kInkMuted);
             }
+            // (Drawn in pixels: a bar for each function's own time, after
+            // its numbers, as long as its share of the heaviest's.)
+            const u32 bar_w = paint && src_col > 16 + 12 + 30 ? std::min<u32>(12, cols / 10) : 0;
+            const u32 fn_col = name_col + (bar_w ? bar_w + 2 : 0);
+            v.bar_col = name_col, v.bar_w = bar_w;
+            if (!v.relations && !v.diff && head < rows) {
+                say(head, 2, "Self", kInkMuted, 0, true);
+                say(head, 9, "Total", kInkMuted, 0, true);
+                say(head, fn_col, "Function", kInkMuted);
+                if (src_col < cols) say(head, src_col, "Source", kInkMuted);
+            }
+            const u64 heaviest = n ? std::max<u64>(1, v.self(v.order[0])) : 1;
             for (u32 k = 0; !v.relations && !v.diff && k < v.list_rows && v.top + k < n; ++k) {
                 const u32 r = v.list_row + k;
                 const u32 fi = v.order[v.top + k];
@@ -2026,7 +2251,8 @@ void App::prof_layout(FrameDesc& fd) {
                 const std::string self = percent(f_self, v.whole), total = percent(f_total, v.whole);
                 box.put(font, r, 7 - std::min<u32>(7, width_of(self)), self, f.own && f_self ? kInkAccent : f_self ? 0 : kInkMuted, f.own && f_self ? Font::kBold : 0);
                 box.put(font, r, 14 - std::min<u32>(14, width_of(total)), total, kInkMuted);
-                box.put(font, r, name_col, clip(tidy_name(f.name), src_col > name_col + 2 ? src_col - name_col - 2 : 1), f.own ? 0 : kInkMuted);
+                if (bar_w && f_self) v.list_bars.push_back({r, static_cast<float>(static_cast<double>(f_self) / static_cast<double>(heaviest)) * (f.own ? 1.0f : -1.0f)});  // (negative: a library's)
+                box.put(font, r, fn_col, clip(tidy_name(f.name), src_col > fn_col + 2 ? src_col - fn_col - 2 : 1), f.own ? 0 : kInkMuted);
                 if (src_col < cols && !f.file.empty()) box.put(font, r, src_col, clip(short_path(f.file) + ":" + std::to_string(f.line), src_w), kInkMuted);
                 if (v.top + k == v.sel) box.select_row(r);
             }
@@ -2066,6 +2292,16 @@ void App::prof_layout(FrameDesc& fd) {
         q.pill = std::max(2.0f, lk.pill * 0.5f);
         q.pill_dx = std::max(1.0f, std::round(scale_));
         q.pill_dy = std::max(1.0f, std::round(scale_));
+        if (ui_ && ui_->ok()) {
+            ProfPaint k;
+            std::copy(theme_.bg, theme_.bg + 4, k.bg);
+            std::copy(theme_.fg, theme_.fg + 4, k.fg);
+            std::copy(theme_.palette[kInkMuted], theme_.palette[kInkMuted] + 4, k.muted);
+            std::copy(theme_.palette[kInkAccent], theme_.palette[kInkAccent] + 4, k.accent);
+            k.dark = 0.299f * theme_.bg[0] + 0.587f * theme_.bg[1] + 0.114f * theme_.bg[2] < 0.5f;
+            const float label_pt = std::clamp(font.px() / std::max(scale_, 0.5f) * 0.86f, 9.5f, 15.0f);
+            paint_profile(*ui_, v, k, cw, ch, scale_, label_pt, fd.popup_count, x + w, y + h);
+        }
     }
 }
 
@@ -2107,9 +2343,11 @@ bool App::prof_mouse_motion(const SDL_MouseMotionEvent& m) {
             continue;
         }
         hover = -1;
-        if (over && pane == p.get())
+        if (over && pane == p.get()) {
+            const double fc = (m.x * density_ - v.x - v.pad_x) / std::max(1, font_->cell_w());  // (the column, and how far into it: frames are drawn at their exact widths)
             for (const ProfView::Hit& h : v.hits)
-                if (h.row == row && col >= h.c0 && col < h.c1) hover = static_cast<int>(h.node);
+                if (h.row == row && fc >= h.x0 && fc < h.x1) hover = static_cast<int>(h.node);
+        }
         if (v.hover != hover) {
             v.hover = hover;
             dirty_ = true;
@@ -2155,8 +2393,9 @@ bool App::prof_mouse_down(const SDL_MouseButtonEvent& b) {
         v.key = 0;
         return true;
     }
+    const double fc = (b.x * density_ - v.x - v.pad_x) / std::max(1, font_->cell_w());
     for (const ProfView::Hit& h : v.hits)
-        if (h.row == row && col >= h.c0 && col < h.c1) {
+        if (h.row == row && fc >= h.x0 && fc < h.x1) {
             // A frame: the graph zooms into it (or back out to it), and
             // its function is chosen in the list; twice opens its source.
             v.zoom = h.node;
@@ -2444,6 +2683,29 @@ void App::prof_marks(FrameDesc& fd) {
         }
         g.notes = notes;
     }
+}
+
+const Profile* App::prof_build_times() const {
+    for (const std::unique_ptr<Pane>& pane : panes_)
+        for (const std::shared_ptr<Doc>& d : pane->docs)
+            if (d->prof && d->prof->orig && d->prof->orig->kind == "build") return d->prof->orig.get();
+    return nullptr;
+}
+
+void App::prof_show_func(u32 func) {
+    if (!profui_ || !profui_->shown) return;
+    prof_open(profui_->shown);
+    ProfView* v = pane_->doc->prof.get();
+    if (!v) return;
+    v->relations = false;
+    for (u32 k = 0; k < v->order.size(); ++k)
+        if (v->order[k] == func) {
+            v->sel = k;
+            if (v->sel < v->top || v->sel >= v->top + 8) v->top = v->sel > 2 ? v->sel - 2 : 0;
+            break;
+        }
+    ++prof_gen_;
+    dirty_ = true;
 }
 
 const Profile* App::prof_shown() const { return profui_ && profui_->annotate ? profui_->shown.get() : nullptr; }

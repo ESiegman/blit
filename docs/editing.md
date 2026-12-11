@@ -587,9 +587,66 @@ plugged in (Rescan looks again), the speeds as chips, Open, and "Open a
 port by path…".
 
 **The right strip** opens docked tool windows down the right of the
-splits: the **Inspector** (what is under the cursor: the symbol and what
-the language server says of it, a pin or clock of a CubeMX project, an
-HDL module and its ports, a peripheral's registers), the **Outline** (the
+splits: the **Inspector** (what is under the cursor: the symbol and all
+the language server says of it, its kind, declaration, type, parameters
+and docs in the editor's colours, what it is (static, const, a member,
+from the standard library, as the server's colours say), where it is
+defined and declared and its type is (each a link to go to), its
+references by file (each a link to the first), how often this file names
+it and how many of those read or write it, what calls it and what it
+calls, the types it derives from and those that derive from it (each a
+link), how many overrides it has; in C and C++, where it is in memory
+as Clang lays it out: a struct's, class's or union's size, alignment and
+padding, a field's offset (and a bit-field's bits) and size, a
+variable's size, and the record's layout under it, a bar of its bytes
+with the holes hatched and each field's offset, type and size, a
+member's own fields a level down; a macro's expansion at the cursor and
+the `-D` that sets it; while the program is stopped, the name's value,
+type, address and size (repr, type and length in Python), what it was at
+the stop before, and Watch it (Watch it live on a board); with a profile's
+times in the code, the function's own and total share as bars, its
+hottest line and a link to it in the profile; with the stack depths
+worked out, its frame, the deepest it goes and by what path, and what
+makes that uncertain (recursion, calls through a pointer, dynamic
+frames); its instructions in the file's assembly tab, a GPU kernel's
+registers, occupancy, LDS, scratch and spills, and a link to the
+assembly; its bytes in the target's program (size, section and address,
+the memory region and how full it is and what pulled its archive member
+in when the program's sizes have been read, its mangled name, whether it
+links as local, global or weak) and the link errors that name it; what
+the optimiser did (calls to it inlined or not, and the remarks in its
+lines, when they have been read); how much of it the last run with
+coverage ran (a bar, and the lines not run), the most suspect line a
+located fault found in it, and the tests about it with their last result
+(a click runs one); the problems and TODO, FIXME, HACK and XXX notes
+inside it; the server's lenses on its line and its fixes as buttons; who
+changed its lines last (a click shows the commit) and their history; a
+pin or clock of a CubeMX project, an HDL module and its ports, a
+peripheral's registers and, while the board is stopped, a register's
+value and each of its fields; and of the file, how it is compiled (its
+context for a header, the standard, optimisation, target, sanitizers,
+defines, include folders, its parse time from a build's times open in a
+tab, how many of the project's files include it), or, in another
+language, what its project file says of how it is built (Cargo's crate,
+edition and Rust version; go.mod's module and Go version; pyproject's
+project, Python version, build backend and tools; package.json's and
+tsconfig's target, module and strictness; Maven's or Gradle's Java
+version; a .csproj's framework; Package.swift, build.zig.zon,
+Project.toml, pubspec.yaml, composer.json, Gemfile, mix.exs, fpm.toml, a
+Haskell project's), and what the file imports of the project's files and
+what imports it (Python, Rust's `mod` and `use crate::`, Go's packages,
+JavaScript and TypeScript, Java, Kotlin, Scala, Ruby, Lua, Zig, Haskell,
+Julia, Dart, PHP, MATLAB, Verilog). The sections work in any language as
+far as its tools say: names are matched as each language writes them
+(Rust's, Go's, Java's, Fortran's, GCC's clones), the value while stopped
+is asked in the debugger's own language (an address and `sizeof` in C,
+C++, Zig and D, `loc` in Fortran, `len` in Go, the type and length in
+Python, JavaScript, Ruby, Lua, Julia and R, the class in Java, Kotlin and
+C#), a function's lines are found from the editor's tree, else its
+braces, its indentation or its `end`, rust-analyzer's and gopls's sizes,
+alignments and offsets are rows, rust-analyzer expands a macro call, and
+a server that gives the kind only in its code (pyright, TypeScript,
+gopls, rust-analyzer) still gets its badge), the **Outline** (the
 file's symbols as a tree, namespaces over classes over their members:
 the chevron by a symbol folds it, and with the keyboard in it `j` and `k`
 move, `h` (Left) folds or goes to the parent and `l` (Right) opens; the

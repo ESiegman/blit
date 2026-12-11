@@ -42,6 +42,7 @@
 #include <thread>
 
 #include "app.hpp"
+#include "uipaint.hpp"
 #include "blockdesign.hpp"
 #include "dot.hpp"
 #include "fsio.hpp"
@@ -65,6 +66,7 @@ struct MdDiagramPicture {
 };
 
 struct MdView {
+    std::vector<std::string> row_texts;  // (each row of the box as text, at its columns: for its block-character bars, App::glyph_line)
     u64 source = 0;  // the document it shows
     bool notebook = false;  // a notebook's view (the source is the script of its cells)
     std::vector<MdRow> rows;
@@ -865,6 +867,7 @@ void App::md_layout(FrameDesc& fd) {
             v.key = key;
             v.box.resize(cols, all_rows);
             v.hits.clear();
+            v.row_texts.assign(all_rows, std::string());
             if (!src) v.box.put(font, top_row, kMargin, "The file this showed has been closed.", kMdMuted, 0);
             for (u32 k = 0; src && k < rows && v.top + k < v.rows.size(); ++k) {
                 const MdRow& row = v.rows[v.top + k];
@@ -879,6 +882,11 @@ void App::md_layout(FrameDesc& fd) {
                                 (run.style & kMdStrike ? Font::kStrike : 0) | (run.link.empty() && !(run.style & kMdUnderline) ? 0 : Font::kUnderline);
                     if (!font.ensure_style(style)) style &= Font::kFaces - 1;
                     const u32 end = v.box.put(font, r, c, run.text, run.ink, style);
+                    if (std::string& rt = v.row_texts[r]; run.text.find("\xE2\x96") != std::string::npos || !rt.empty()) {
+                        if (rt.empty() && c) rt.assign(c, ' ');
+                        else if (width_of(rt) < c) rt.append(c - width_of(rt), ' ');
+                        rt += run.text;
+                    }
                     if (run.tone)
                         for (u32 cell = c; cell < end; ++cell) line[cell] = (line[cell] & ~kCellDecoMask) | kCellSelected | static_cast<u32>(run.tone) << kCellDecoShift;
                     if (!run.link.empty()) v.hits.push_back({r, c, end, run.link});
@@ -898,6 +906,13 @@ void App::md_layout(FrameDesc& fd) {
         q.bg = theme_.bg;
         q.palette = &v.palette[0][0];
         q.tones = &v.tones[0][0];
+        if (ui_ && ui_->ok()) {  // (bars and sparklines of block characters, drawn)
+            ui_->after(fd.popup_count);
+            ui_->clip(x, y, x + w, y + h);
+            for (u32 r = 0; r < v.row_texts.size() && r < v.box.rows; ++r)
+                if (!v.row_texts[r].empty()) glyph_line(v.row_texts[r], x + v.pad_x, y + v.pad_y + static_cast<int>(r) * ch, cw, ch);
+            ui_->unclip();
+        }
         // The pictures on show, over the rows kept for them (each from its
         // first row, or the first row shown if that is above the view).
         for (u32 k = 0; src && k < rows && v.top + k < v.rows.size(); ++k)

@@ -619,7 +619,7 @@ void App::git_want(Doc& d) {
         d.hunks_asked = rev;
         git_.hunks(d.id, rev, full_path(d.ed.path), std::move(pieces));
     }
-    if (blame_shown(d) && d.blame_asked != rev && d.blame_asked == d.blame_rev) {  // (git is not asked until blame is turned on)
+    if ((blame_shown(d) || (lab_inspector_on() && &d == pane_->doc)) && d.blame_asked != rev && d.blame_asked == d.blame_rev) {  // (git is not asked until blame is turned on, or the Inspector shows who changed a line last)
         if (now - d.changed_ns < kBlameAfterNs) {  // still typing: come back to it
             const u64 due = d.changed_ns + kBlameAfterNs;
             if (!git_due_ns_ || due < git_due_ns_) git_due_ns_ = due;
@@ -2474,13 +2474,24 @@ void App::git_history(bool lines) {
         const u64 first = d.ed.buf.line_of(a);
         u64 last = d.ed.buf.line_of(b);
         if (last > first && b == d.ed.buf.line_start(last)) --last;  // (a selection to the start of a line ends on the line before)
-        const std::string span = std::to_string(first + 1) + "," + std::to_string(last + 1);
-        args.push_back("-L" + span + ":" + rel);
-        title += ":" + std::to_string(first + 1) + (last > first ? "-" + std::to_string(last + 1) : std::string()) + " (history)";
+        return git_history_of(d, first, last);
     } else {
         args.insert(args.end(), {"--follow", "--patch", "--", rel});
         title += " (history)";
     }
+    git_open_view(std::move(args), title, kViewOther, {});
+}
+
+void App::git_history_of(const Doc& d, u64 first, u64 last) {
+    GitUi& g = *gitui_;
+    if (!cfg_.git || !g.m().status.repo) return notify(g.m().status.missing.empty() ? "Not in a git repository" : g.m().status.missing, g.m().status.missing.empty() ? 0 : 1);
+    if (d.ed.path.empty()) return notify("Not a file in the repository");
+    const std::string rel = in_repo(g.m().status.root, full_path(d.ed.path));
+    if (rel.empty()) return notify("Not in the repository");
+    std::vector<std::string> args{"log", "--pretty=medium", "--no-ext-diff"};
+    const std::string span = std::to_string(first + 1) + "," + std::to_string(last + 1);
+    args.push_back("-L" + span + ":" + rel);
+    const std::string title = std::string(name_of(rel)) + ":" + std::to_string(first + 1) + (last > first ? "-" + std::to_string(last + 1) : std::string()) + " (history)";
     git_open_view(std::move(args), title, kViewOther, {});
 }
 
