@@ -84,6 +84,7 @@ void App::qf_set(std::string title, std::vector<ResultHit> items, const void* fr
     qf_.at = -1;
     qf_.from = from;
     // (Its tab, if it is open, shows the new list.)
+    if (loc_in_) return;
     if (const auto it = results_tabs_.find(kQuickfixTab); it != results_tabs_.end() && find_doc(it->second)) results_show(kQuickfixTab, qf_.items, nullptr);
 }
 
@@ -228,8 +229,80 @@ void App::qf_filter(const std::string& arg, bool invert) {
     qf_say(std::to_string(qf_.items.size()) + " of " + std::to_string(was) + (was == 1 ? " entry" : " entries") + " kept");
 }
 
+// The location list's commands: the split's own list, gone through as the
+// quickfix list is (each :l one is its :c one, on it). :lvimgrep /pat/ and
+// :lgrep pat fill it with the matches in the file in front (Vim's
+// pattern); :lopen and :lwindow list it as :llist does.
+bool App::loc_ex(const VimRequest& q) {
+    static constexpr std::pair<std::string_view, std::string_view> kAs[] = {
+        {"lne", "cnext"},    {"lnext", "cnext"},   {"lp", "cprev"},     {"lprev", "cprev"},   {"lprevious", "cprev"}, {"lN", "cprev"},     {"lNext", "cprev"},
+        {"lNe", "cprev"},    {"lfir", "cfirst"},   {"lfirst", "cfirst"}, {"lr", "cfirst"},    {"lrewind", "cfirst"},  {"lla", "clast"},    {"llast", "clast"},
+        {"ll", "cc"},        {"lop", "clist"},     {"lopen", "clist"},  {"lw", "clist"},      {"lwindow", "clist"},   {"lli", "clist"},    {"llist", "clist"},
+        {"ldo", "cdo"},      {"lfdo", "cfdo"},     {"lfil", "cfilter"}, {"lfilter", "cfilter"}, {"Lfilter", "cfilter"}, {"lcl", "cclose"}, {"lclose", "cclose"}};
+    const std::string& n = q.name;
+    Pane* const p = pane_;
+    Quickfix& loc = loc_[p->id];
+    if (n == "lv" || n == "lvimgrep" || n == "lvim" || n == "lgr" || n == "lgrep") {
+        // (/pat/ with its flags, or the pattern alone; the file in front, `%` or nothing.)
+        std::string arg = q.arg, pat;
+        while (!arg.empty() && arg.front() == ' ') arg.erase(0, 1);
+        if (!arg.empty() && !std::isalnum(static_cast<u8>(arg[0])) && arg[0] != '\\') {
+            const char sep = arg[0];
+            const size_t end = arg.find(sep, 1);
+            pat = arg.substr(1, end == std::string::npos ? std::string::npos : end - 1);
+            arg = end == std::string::npos ? std::string() : arg.substr(end + 1);
+            while (!arg.empty() && (arg.front() == 'g' || arg.front() == 'j' || arg.front() == 'f')) arg.erase(0, 1);
+        } else {
+            const size_t sp = arg.find(' ');
+            pat = arg.substr(0, sp);
+            arg = sp == std::string::npos ? std::string() : arg.substr(sp);
+        }
+        while (!arg.empty() && arg.front() == ' ') arg.erase(0, 1);
+        while (!arg.empty() && arg.back() == ' ') arg.pop_back();
+        if (pat.empty()) return qf_say("E35: No previous regular expression", true), true;
+        if (!arg.empty() && arg != "%") return qf_say("A location list is of the file in front here: :" + n + " /" + pat + "/ %", true), true;
+        const Vim::Pattern pt = Vim::make_pattern(pat, true, !cfg_.ignore_case);
+        if (pt.bad()) return qf_say(pt.error, true), true;
+        const Editor& ed = p->doc->ed;
+        const std::string path = ed.path.empty() ? std::string() : full_path(ed.path);
+        if (path.empty()) return qf_say("E32: No file name", true), true;
+        std::vector<ResultHit> hits;
+        for (u64 l = 0, lines = ed.buf.line_count(); l < lines && hits.size() < 10000; ++l) {
+            const std::string t = ed.buf.text(ed.buf.line_start(l), std::min<u64>(ed.line_end(l) - ed.buf.line_start(l), 1u << 16));
+            if (const size_t at = Vim::match_in(t, pt, 0); at != std::string_view::npos) {
+                ResultHit h;
+                h.path = path, h.line = static_cast<u32>(l), h.col = static_cast<u32>(at), h.text = t;
+                hits.push_back(std::move(h));
+            }
+        }
+        if (hits.empty()) return qf_say("E480: No match: " + pat, true), true;
+        loc.title = ":" + n + " /" + pat + "/";
+        loc.items = std::move(hits);
+        loc.at = -1;
+        loc_in_ = true;
+        std::swap(qf_, loc);
+        qf_go(0);
+        std::swap(qf_, loc_[p->id]);
+        loc_in_ = false;
+        return true;
+    }
+    const auto it = std::ranges::find_if(kAs, [&](const auto& a) { return a.first == n; });
+    if (it == std::end(kAs)) return false;
+    if (it->second == "cclose") return true;  // (listed in a box, which goes by itself)
+    if (loc.items.empty()) return qf_say("E776: No location list", true), true;
+    VimRequest as = q;
+    as.name = std::string(it->second);
+    loc_in_ = true;
+    std::swap(qf_, loc);
+    qf_ex(as);
+    std::swap(qf_, loc_[p->id]);  // (the split it is of: going to an entry may have brought another to the front)
+    loc_in_ = false;
+    return true;
+}
+
 bool App::qf_ex(const VimRequest& q) {
     const std::string& n = q.name;
+    if (!loc_in_ && n.size() >= 2 && (n[0] == 'l' || n[0] == 'L') && loc_ex(q)) return true;
     auto is = [&](std::initializer_list<const char*> names) { return std::ranges::any_of(names, [&](const char* x) { return n == x; }); };
     const i64 count = q.arg.empty() ? 1 : std::max<i64>(1, std::strtoll(q.arg.c_str(), nullptr, 10));
     if (is({"cn", "cne", "cnext"})) return qf_step(count), true;

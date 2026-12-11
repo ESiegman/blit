@@ -1576,6 +1576,12 @@ private:
         const void* from = nullptr;  // (what it was made from, not to be made again from the same)
     };
     Quickfix qf_;
+    // Each split's location list (Vim's window's own quickfix list), by the
+    // split's id: :lvimgrep fills it from the file in front, and :lnext,
+    // ]l, :llist, :ldo and the rest go through it as the c ones do qf_.
+    std::unordered_map<u64, Quickfix> loc_;
+    bool loc_in_ = false;  // (qf_ is a split's location list just now: its tab is not the quickfix's)
+    bool loc_ex(const VimRequest& q);
     void qf_set(std::string title, std::vector<ResultHit> items, const void* from = nullptr);
     bool qf_go(i64 index);           // to that entry (from 0), said on the bottom line
     void qf_step(i64 by, bool ends = false);  // by entries on (or back); ends: the first (by < 0) or the last

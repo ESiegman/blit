@@ -576,3 +576,13 @@ def test_manual_folds(t):
     t.check("zd: gone, zc has nothing to shut", run(t, "frame;text:zfj;text:zd;text:zc;frame;folddump"), "folds none | rows 1 2 3 4")
     t.check("Visual zf", run(t, "frame;text:Vjjzf;frame;folddump"), "folds 1-3 | rows 1 4")
     t.check("3zF", run(t, "frame;text:3zF;frame;folddump"), "folds 1-3 | rows 1 4")
+
+
+def test_location_list(t):
+    """:lvimgrep fills the split's location list from the file in front;
+    ]l [l :lnext :lfirst go through it, as ]q and :cnext the quickfix list."""
+    setup(t)
+    t.check(":lvimgrep: to the first match", run(t, "frame;text::lvimgrep /e/ %;key:Return;vimdump"), "NORMAL | (1 of 2) hello world | 1:2 | hello world")
+    t.check("]l: the next", run(t, "frame;text::lvimgrep /e/ %;key:Return;text:]l;vimdump"), "NORMAL | (2 of 2) second line | 2:2 | second line")
+    t.check(":lfirst", run(t, "frame;text::lvimgrep /e/;key:Return;text:]l;text::lfirst;key:Return;vimdump"), "NORMAL | (1 of 2) hello world | 1:2 | hello world")
+    t.check("none: E776", run(t, "frame;text:]l;vimdump"), "NORMAL | E776: No location list | 1:1 | hello world")

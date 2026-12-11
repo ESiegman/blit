@@ -412,6 +412,12 @@ mode completes the path before the cursor from the file's folder (one
 written from `/` or `~/` from there), a folder's name with its slash, so
 that the next Ctrl-X Ctrl-F goes into it; Return takes the first.
 
+**The location list**, each split's own: `:lvimgrep /pat/` (or `:lgrep
+pat`, with `%` or nothing after) fills it with the lines of the file in front
+that match, and goes to the first; `]l [l` (`]L [L` the last and first),
+`:lnext :lprev :lfirst :llast :ll N`, `:llist` (`:lopen`), `:ldo`, `:lfdo`
+and `:lfilter` go through it as their `c` ones do the quickfix list.
+
 **The command line**: `:w`, `:q` (closes the tab), `:q!`, `:wq`, `:x`, `:wa`,
 `:qa`, `:wqa`, `:e FILE` (a new file, made when it is saved, but not in a
 folder that is not there: "No file NAME"), `:e!` (the file read again from
@@ -520,7 +526,7 @@ them); Select mode and
 `virtualedit`; some seldom used `g` and `z` commands (`gI`, `ga`,
 `zh`, `zl`); `U` across more than the one line last changed; Ctrl-W beyond the keys named above. Of the keys newer
 versions of Neovim set up by default, those that need something blit does
-not have are missing: `[l ]l [t ]t [a ]a` (there are no location, tag or
+not have are missing: `[t ]t [a ]a` (there are no tag or
 argument lists), and Ctrl-W `d`. (`[q ]q` go through the quickfix list:
 see [Finding files and text](code.md#finding-files-and-text).) `gd`
 and `gD` ask the language server; Neovim's look for a declaration in the file.

@@ -5459,6 +5459,16 @@ u32 Vim::normal_key(Editor& ed, const VimKey& k) {
         // ([c ]c: to the git change before and after, as in Vim's diff mode.)
         case kLB | 'c': requests_.push_back({VimRequest::kChange, {}, -static_cast<i64>(times)}); return done();
         case kRB | 'c': requests_.push_back({VimRequest::kChange, {}, static_cast<i64>(times)}); return done();
+        // ([l ]l, [L ]L: the same for the location list, as :lprev :lnext :lfirst :llast.)
+        case kLB | 'l':
+        case kRB | 'l':
+        case kLB | 'L':
+        case kRB | 'L': {
+            VimRequest q{VimRequest::kEx, c == (kLB | 'l') || c == (kRB | 'l') ? std::to_string(times) : std::string()};
+            q.name = c == (kLB | 'l') ? "lprev" : c == (kRB | 'l') ? "lnext" : c == (kLB | 'L') ? "lfirst" : "llast";
+            requests_.push_back(std::move(q));
+            return done();
+        }
         // ([q ]q: the quickfix list's entry before and after, [Q ]Q its first and last, as :cprev :cnext :cfirst :clast.)
         case kLB | 'q':
         case kRB | 'q':
@@ -6544,7 +6554,8 @@ void Vim::run_one(Editor& ed, std::string line) {
                    "nnoremap", "inoremap", "vnoremap", "xnoremap", "onoremap", "unmap", "nunmap", "iunmap", "vunmap", "xunmap", "ounmap", "command", "com", "delcommand", "delc",
                    "ls", "buffers", "files", "reg", "registers", "di", "display", "marks", "ju", "jumps", "cn", "cne", "cnext", "cp", "cpr", "cprev", "cprevious", "cN",
                    "cNe", "cNext", "cfir", "cfirst", "cr", "crewind", "cla", "clast", "cc", "cope", "copen", "cw", "cwindow", "ccl", "cclose", "cdo", "cfdo", "cfil", "Cfilter",
-                   "cfilter", "cl", "clist"})) {
+                   "cfilter", "cl", "clist", "lne", "lnext", "lp", "lprev", "lprevious", "lN", "lNext", "lNe", "lfir", "lfirst", "lr", "lrewind", "lla", "llast", "ll",
+                   "lop", "lopen", "lw", "lwindow", "lli", "llist", "ldo", "lfdo", "lfil", "lfilter", "Lfilter", "lcl", "lclose", "lv", "lvim", "lvimgrep", "lgr", "lgrep"})) {
         outside(name, arg, bang);
     } else {
         message_ = "E492: Not an editor command: " + line;
