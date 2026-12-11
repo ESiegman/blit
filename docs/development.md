@@ -288,7 +288,7 @@ does not finish and takes all the memory the machine has.
 
 ## CI and releases
 
-Four workflows in `.github/workflows/` run on GitHub Actions:
+The workflows in `.github/workflows/` run on GitHub Actions:
 
 - **tests** (every push to main and every pull request): one Mac build, then
   the suites split across four Macs at once, each part about as long as the
@@ -306,6 +306,15 @@ Four workflows in `.github/workflows/` run on GitHub Actions:
 - **release** (a version tag such as `v1.2.3`, or by hand): `blit.app`, the
   AppImage and the tarball, with the installer, on the Releases page.
   **formula** builds and installs the Homebrew formula when it changes.
+- **vendored** (Mondays): what `third_party/` keeps, asked of OSV for
+  advisories at the version kept, and checked for newer releases
+  (`.github/ci/vendored.py`); an advisory opens an issue.
+
+**Vendored code.** Each library in `third_party/` has a `VERSION` file:
+the version or commit, where it came from, its sum, and what was kept or
+left out. To update one, copy the new release over it as that file says,
+write the new version, URL and sum there and in `THIRD_PARTY_NOTICES.md`,
+and add the library to `.github/ci/vendored.py` if it is new.
 
 **Caching.** Builds go through ccache, kept between runs (a pull request
 starts from main's), so a run compiles only what changed. The tree-sitter
