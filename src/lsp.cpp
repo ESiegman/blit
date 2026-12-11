@@ -624,6 +624,8 @@ enum : u8 {
     kInPull, kInWorkspacePull, kInApplyEdit, kInRefresh, kInIgnore, kInPlaces, kInHighlight, kInOutline, kInSymbols, kInSwitch,
     kInHierarchy, kInCount, kInProgress, kInItemResolve, kInWatch, kInUnwatch, kInLenses, kInLensResolve, kInLinks, kInLinkResolve,
     kInCommand, kInShowDocument,
+    kInInspHover, kInInspDef, kInInspDecl, kInInspType, kInInspRefs, kInInspImpls,  // (the Inspector's: Lsp::inspect)
+    kInInspCallPrep, kInInspTypePrep, kInInspCallers, kInInspCallees, kInInspSupers, kInInspSubs, kInInspHighlight, kInInspExpand,
 };
 
 struct RawLens {
@@ -1698,9 +1700,9 @@ struct Lsp::Conn::Worker {
         c.push(std::move(m));
     }
 
-    void on_hover(u32 id, Value result) {
+    void on_hover(u32 id, Value result, u8 kind = kInHover) {
         In m;
-        m.kind = kInHover;
+        m.kind = kind;
         m.id = id;
         const Value contents = result["contents"];
         // (and as Markdown, whole, for the Docs tab: m.text)
@@ -1789,9 +1791,9 @@ struct Lsp::Conn::Worker {
         c.push(std::move(m));
     }
 
-    void on_definition(u32 id, Value result) {
+    void on_definition(u32 id, Value result, u8 kind = kInDefinition) {
         In m;
-        m.kind = kInDefinition;
+        m.kind = kind;
         m.id = id;
         const Value first = result.is_array() ? result.at(0) : result;
         if (first.is_object()) {
@@ -1808,9 +1810,9 @@ struct Lsp::Conn::Worker {
     // A hierarchy's items: an item's own (where its name is), or a call's
     // (coming in: the caller, gone to where it calls; going out: the one
     // called, gone to where it is), each with its JSON to send back.
-    void on_hierarchy(u32 id, Value result) {
+    void on_hierarchy(u32 id, Value result, u8 kind = kInHierarchy) {
         In m;
-        m.kind = kInHierarchy;
+        m.kind = kind;
         m.id = id;
         for (const Value e : result) {
             const bool in = e["from"].exists(), out = e["to"].exists();
@@ -2238,6 +2240,57 @@ struct Lsp::Conn::Worker {
         switch (w.kind) {
             case kInCompletion: on_completion(n, result); break;
             case kInHover: on_hover(n, result); break;
+            case kInInspHover: on_hover(n, result, kInInspHover); break;
+            case kInInspDef:
+            case kInInspDecl:
+            case kInInspType: on_definition(n, result, w.kind); break;
+            case kInInspRefs:
+            case kInInspImpls: {  // (how many: a list, one place, or none; and the references, where)
+                In m;
+                m.kind = w.kind;
+                m.id = n;
+                m.version = result.is_array() ? static_cast<i64>(result.size()) : result.is_object() ? 1 : 0;
+                if (w.kind == kInInspRefs && result.is_array())
+                    for (const Value loc : result) {
+                        if (m.hier.size() >= 2000) break;
+                        LspHierItem h;
+                        const Value uri = loc["uri"].exists() ? loc["uri"] : loc["targetUri"];
+                        h.at.path = from_uri(uri.str());
+                        const RawRange r = range_of(loc["range"].exists() ? loc["range"] : loc["targetSelectionRange"]);
+                        h.at.line = r.l0, h.at.character = r.c0;
+                        if (!h.at.path.empty()) m.hier.push_back(std::move(h));
+                    }
+                c.push(std::move(m));
+                break;
+            }
+            case kInInspCallPrep:
+            case kInInspTypePrep:
+            case kInInspCallers:
+            case kInInspCallees:
+            case kInInspSupers:
+            case kInInspSubs:
+                on_hierarchy(n, result, w.kind);
+                break;
+            case kInInspExpand: {  // (rust-analyzer's: the macro call at the place, expanded)
+                In m;
+                m.kind = kInInspExpand;
+                m.id = n;
+                if (result.is_object()) m.text = std::string(result["expansion"].str());
+                c.push(std::move(m));
+                break;
+            }
+            case kInInspHighlight: {  // (how many places of each kind: text, read, write)
+                In m;
+                m.kind = kInInspHighlight;
+                m.id = n;
+                m.tokens.assign(4, 0);
+                for (const Value h : result) {
+                    const i64 k = h["kind"].exists() ? h["kind"].integer() : 1;
+                    ++m.tokens[static_cast<size_t>(std::clamp<i64>(k, 1, 3))];
+                }
+                c.push(std::move(m));
+                break;
+            }
             case kInSignature: on_signature(n, result); break;
             case kInDefinition: on_definition(n, result); break;
             case kInReferences: on_references(n, result); break;
@@ -3622,6 +3675,7 @@ bool caps_hover(const Lsp::Server& s) { return s.caps.hover; }
 bool caps_definition(const Lsp::Server& s) { return s.caps.definition; }
 bool caps_references(const Lsp::Server& s) { return s.caps.references; }
 bool caps_highlight(const Lsp::Server& s) { return s.caps.highlight; }
+bool caps_expand_macro(const Lsp::Server& s) { return s.name == "rust-analyzer"; }  // (its own request: a macro call expanded)
 bool caps_outline(const Lsp::Server& s) { return s.caps.outline; }
 bool caps_symbols(const Lsp::Server& s) { return s.caps.symbols; }
 bool caps_links(const Lsp::Server& s) { return s.caps.links; }
@@ -3800,6 +3854,41 @@ void Lsp::count_references(u64 offset, u64 tag) {
     Document* d = asked_doc(caps_references);
     ask(d, "textDocument/references", offset, kInCount, R"(,"context":{"includeDeclaration":false})", &id);
     if (id) counting_[id] = {{tag, offset, 0}, d->server};
+}
+
+void Lsp::inspect(u64 offset) {
+    insp_ids_.clear();  // (answers to what was asked before are let go of as they come)
+    insp_ = {};
+    insp_.offset = offset;
+    struct Q {
+        bool (*can)(const Server&);
+        const char* method;
+        u8 kind;
+        const char* extra;
+        bool Inspected::*asked;
+    };
+    static const Q kQs[] = {
+        {caps_hover, "textDocument/hover", kInInspHover, "", &Inspected::asked_hover},
+        {caps_definition, "textDocument/definition", kInInspDef, "", &Inspected::asked_def},
+        {caps_declaration, "textDocument/declaration", kInInspDecl, "", &Inspected::asked_decl},
+        {caps_type_definition, "textDocument/typeDefinition", kInInspType, "", &Inspected::asked_type},
+        {caps_references, "textDocument/references", kInInspRefs, R"(,"context":{"includeDeclaration":false})", &Inspected::asked_refs},
+        {caps_implementation, "textDocument/implementation", kInInspImpls, "", &Inspected::asked_impls},
+        {caps_calls, "textDocument/prepareCallHierarchy", kInInspCallPrep, "", nullptr},
+        {caps_types, "textDocument/prepareTypeHierarchy", kInInspTypePrep, "", nullptr},
+        {caps_highlight, "textDocument/documentHighlight", kInInspHighlight, "", nullptr},
+        {caps_expand_macro, "rust-analyzer/expandMacro", kInInspExpand, "", nullptr},
+    };
+    for (const Q& q : kQs) {
+        Document* d = asked_doc(q.can);
+        if (!d) continue;
+        u32 id = 0;  // (one of several under way: none cancelled for another)
+        ask(d, q.method, offset, q.kind, q.extra, &id);
+        if (!id) continue;
+        insp_ids_.push_back(id);
+        if (q.asked) insp_.*q.asked = true;
+        ++insp_.waiting;
+    }
 }
 
 void Lsp::hierarchy_expand(const std::string& raw, HierKind kind) {
@@ -4620,6 +4709,58 @@ u32 Lsp::poll() {
                     p.text = std::move(line);
                 }
                 news |= refs ? kReferences : kPlaces;
+                break;
+            }
+            case kInInspHover:
+            case kInInspDef:
+            case kInInspDecl:
+            case kInInspType:
+            case kInInspRefs:
+            case kInInspImpls:
+            case kInInspCallPrep:
+            case kInInspTypePrep:
+            case kInInspCallers:
+            case kInInspCallees:
+            case kInInspSupers:
+            case kInInspSubs:
+            case kInInspHighlight:
+            case kInInspExpand: {
+                const auto it = std::ranges::find(insp_ids_, m.id);
+                if (it == insp_ids_.end()) break;
+                insp_ids_.erase(it);
+                if (insp_.waiting) --insp_.waiting;
+                ++insp_.serial;
+                if (m.kind == kInInspHover) insp_.hover = std::move(m.lines), insp_.markdown = std::move(m.text);
+                else if (m.kind == kInInspDef) insp_.def = std::move(m.loc);
+                else if (m.kind == kInInspDecl) insp_.decl = std::move(m.loc);
+                else if (m.kind == kInInspType) insp_.type = std::move(m.loc);
+                else if (m.kind == kInInspRefs) {
+                    insp_.refs = std::max<i64>(0, m.version);
+                    for (LspHierItem& h : m.hier) insp_.ref_at.push_back(std::move(h.at));
+                } else if (m.kind == kInInspImpls) insp_.impls = std::max<i64>(0, m.version);
+                else if (m.kind == kInInspExpand) insp_.expansion = std::move(m.text);
+                else if (m.kind == kInInspHighlight) insp_.mentions = static_cast<i32>(m.tokens[1]), insp_.reads = static_cast<i32>(m.tokens[2]), insp_.writes = static_cast<i32>(m.tokens[3]);
+                else if (m.kind == kInInspCallPrep || m.kind == kInInspTypePrep) {
+                    // (The item at the name: what comes in and goes out of it asked next, of the same server.)
+                    const bool types = m.kind == kInInspTypePrep;
+                    if (types) insp_.types_known = true;
+                    else insp_.calls_known = true;
+                    Document* d = asked_doc(types ? caps_types : caps_calls);
+                    if (!m.hier.empty() && d && d->server && d->server->conn) {
+                        const std::string params = "{\"item\":" + m.hier.front().raw + "}";
+                        for (const auto& [method, kind] : types ? std::initializer_list<std::pair<const char*, u8>>{{"typeHierarchy/supertypes", kInInspSupers}, {"typeHierarchy/subtypes", kInInspSubs}}
+                                                                : std::initializer_list<std::pair<const char*, u8>>{{"callHierarchy/incomingCalls", kInInspCallers}, {"callHierarchy/outgoingCalls", kInInspCallees}}) {
+                            u32 id = 0;  // (one of several under way: none cancelled for another)
+                            ask_with(d->server, method, params, kind, &id);
+                            insp_ids_.push_back(id);
+                            ++insp_.waiting;
+                        }
+                    }
+                } else if (m.kind == kInInspCallers) insp_.callers = std::move(m.hier);
+                else if (m.kind == kInInspCallees) insp_.callees = std::move(m.hier);
+                else if (m.kind == kInInspSupers) insp_.supertypes = std::move(m.hier);
+                else if (m.kind == kInInspSubs) insp_.subtypes = std::move(m.hier);
+                news |= kInspect;
                 break;
             }
             case kInCount:
