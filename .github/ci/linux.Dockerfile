@@ -37,14 +37,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       gdb gdb-multiarch gcc-arm-none-eabi libnewlib-arm-none-eabi binutils-arm-none-eabi \
       gcc-riscv64-unknown-elf qemu-system-arm qemu-system-misc qemu-system-riscv qemu-utils \
       iverilog verilator yosys tcl ngspice ghdl openfpgaloader \
-      linux-tools-generic rr \
+      linux-perf rr \
       clang lld llvm lldb libclang-rt-dev zsh poppler-utils cvise \
     && rm -rf /var/lib/apt/lists/* \
     && sed -i 's/^# *en_US.UTF-8/en_US.UTF-8/' /etc/locale.gen && locale-gen
-# perf: Ubuntu's /usr/bin/perf looks for the one built for the running
-# kernel (linux-tools-$(uname -r)), which the runner's never is; the generic
-# kernel's perf works on it, so that one is on the PATH by name.
-RUN ln -sf "$(ls -d /usr/lib/linux-tools/*/perf | sort -V | tail -1)" /usr/local/bin/perf && perf --version
+# perf: Ubuntu 26.04's linux-perf, a perf that runs on any kernel (the
+# runner's included), not linux-tools' wrapper that looks for the one built
+# for the running kernel.
+RUN perf --version
 # pyarrow (tests/drive/data.py's Parquet through Python) and uv (the
 # debugger's live pytest and debugpy cases), not packaged.
 RUN pip install --break-system-packages --no-cache-dir pyarrow uv
