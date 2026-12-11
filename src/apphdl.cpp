@@ -730,7 +730,10 @@ void App::hdl_go_path(const std::string& path, const std::string& file, u32 line
                     break;
                 }
         }
-        if (is_remote(f) || fs_kind(f) == 1) return go_to_place(f, std::max<u32>(line, 1), 1);
+        if (is_remote(f) || fs_kind(f) == 1) {
+            go_to_place(f, std::max<u32>(line, 1), 1);
+            return;
+        }
         return notify("No source declares " + path + " here: the dump says " + file + ":" + std::to_string(line) + ", which is not here", 1);
     }
     if (!ix || !hdl_path_place(*ix, path, &at, &what)) return notify("No source declares " + path + (ix ? std::string() : ": no Verilog sources found (a file list, files.f, in the working folder)"), 1);

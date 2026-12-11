@@ -1183,6 +1183,37 @@ module top (input logic clk, input logic a);
     );
 
 endmodule
+
+typedef enum logic [1:0] {IDLE, RUN, STOP, DONE} st_t;
+module full (input logic [1:0] sel, input st_t st, output logic m, output logic e, output logic u, output logic p);
+    always @* begin
+        case (sel)
+            2'b00: m = 1'b0;
+            2'b01: m = 1'b1;
+            2'b10: m = 1'b0;
+            2'b11: m = 1'b1;
+        endcase
+    end
+    always_comb begin
+        case (st)
+            IDLE: e = 1'b0;
+            RUN, STOP: e = 1'b1;
+            DONE: e = 1'b0;
+        endcase
+    end
+    always_comb begin
+        unique case (sel)
+            2'b00: u = 1'b1;
+            2'b01: u = 1'b0;
+        endcase
+    end
+    always_comb begin
+        case (sel)
+            2'b00: p = 1'b1;
+            2'b01: p = 1'b0;
+        endcase
+    end
+endmodule
 """
 
 
@@ -1209,6 +1240,8 @@ def test_checks_and_instances(t):
                  "W chk.sv:2:15 [UNUSEDSIGNAL] Signal is not used: 'r'"):
         t.check("a problem: " + what, what in got, True)
     t.check("no latch for z (given a value first) or w", "to z" in got or "Latch: z" in got or "Latch: w" in got, False)
+    t.check("no latch for a full case: every value of a 2-bit select, every name of an enum, unique", ("Latch: m" in got, "Latch: e" in got, "Latch: u" in got), (False, False, False))
+    t.check("a latch for a case that leaves values out", "Latch: p keeps its value where this case has no default" in got, True)
     got = run(t, "workdir:%s;vim:23G;command:Connect the instance's ports to same-named signals;frame;vim:Gk;command:Insert an instance of a module…;frame;text:chk;key:Return;frame;vim::w<CR>;frame" % p, p + "/chk.sv", cwd=p, env=env)
     text = open(p + "/chk.sv").read()
     t.check("connected: each left-out port by its signal, after the last", "        .foo(b),\n        .b(b),\n        .y(y),\n        .z(z),\n        .w(w)\n    );" in text, True)

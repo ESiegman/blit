@@ -165,6 +165,8 @@ void App::hdl_source_check(const std::string& path) {
     if (full.empty()) return;
     const bool remote = is_remote(full);
     const bool vhdl = full.ends_with(".vhd") || full.ends_with(".vhdl");
+    // (Another machine's file: once its design has been read there, said while it is.)
+    if (remote && !vhdl && hdl_wait_far([this, full] { hdl_source_check(full); })) return;
     if (!hdlcheck_) hdlcheck_ = std::make_shared<HdlCheckUi>();
     HdlCheckUi& u = *hdlcheck_;
     // (Its text: as it is in its tab, else from the disk, or as another machine's design was read there.)
