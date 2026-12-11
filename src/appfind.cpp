@@ -993,8 +993,8 @@ void App::command_used(const std::string& title) {
         std::string out;
         for (const std::string& t : recent_commands_) out += t + "\n";
         if (const size_t slash = file.find_last_of('/'); slash != std::string::npos) SDL_CreateDirectory(file.substr(0, slash).c_str());
-        const std::string tmp = file + ".tmp";
-        if (SDL_SaveFile(tmp.c_str(), out.data(), out.size())) std::rename(tmp.c_str(), file.c_str());
+        std::string err;
+        fs_write(file, out, &err);  // (beside it, then in its place)
     }
 }
 
@@ -4032,6 +4032,22 @@ void App::vendor_note(Doc& d) {
     d.vendored = vendor_reason(full_path(d.ed.path), head);
 }
 
+// A file with a NUL in its first 8 KB (and not UTF-16, whose NULs are its
+// ASCII's other halves): an object file, a firmware image, a .dat opened by
+// a click or gf. Not typed in until allowed ("Allow editing this vendored
+// file"; "Open the file as hex" edits its bytes), and, typed in or not,
+// saved with its bytes as they are (no last newline put on, nothing
+// trimmed). (Open as text: the text_open_ of a command that asked for its
+// text is let be.)
+void App::binary_note(Doc& d) {
+    if (d.ed.path.empty() || d.encoding == static_cast<u8>(Encoding::kUtf16Le) || d.encoding == static_cast<u8>(Encoding::kUtf16Be)) return;
+    char head[8192];
+    const u64 n = d.ed.buf.read(0, head, sizeof head);
+    if (std::memchr(head, '\0', static_cast<size_t>(n)) == nullptr) return;
+    d.binary = true;
+    if (!text_open_ && d.vendored.empty()) d.vendored = "binary";
+}
+
 // An edit to a document that is vendored code: refused, and said why (once
 // a second at most: a held key says it once).
 bool App::vendor_refuse(Doc& d) {
@@ -4040,8 +4056,11 @@ bool App::vendor_refuse(Doc& d) {
     if (now_ns() - said_ns > 1'000'000'000ull) {
         said_ns = now_ns();
         const std::string name = d.ed.path.substr(d.ed.path.rfind('/') + 1);
-        notify(name + (d.vendored == "generated" ? " says it was generated" : " is vendored code (" + d.vendored + ")") +
-                   ": not changed here. \"Allow editing this vendored file\" lets you change it", 1);
+        if (d.vendored == "binary")
+            notify(name + " looks binary (it has NUL bytes): not changed here. \"Open the file as hex\" changes its bytes; \"Allow editing this vendored file\" lets you type in it as text", 1);
+        else
+            notify(name + (d.vendored == "generated" ? " says it was generated" : " is vendored code (" + d.vendored + ")") +
+                       ": not changed here. \"Allow editing this vendored file\" lets you change it", 1);
     }
     dirty_ = true;
     return true;

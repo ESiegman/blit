@@ -476,8 +476,8 @@ void App::ask_kept(const std::string& key, bool kept) {
         std::string out;
         for (const std::string& k : asks_kept_) out += k + "\n";
         if (const size_t slash = file.find_last_of('/'); slash != std::string::npos) SDL_CreateDirectory(file.substr(0, slash).c_str());
-        const std::string tmp = file + ".tmp";
-        if (SDL_SaveFile(tmp.c_str(), out.data(), out.size())) std::rename(tmp.c_str(), file.c_str());
+        std::string err;
+        fs_write(file, out, &err);  // (beside it, then in its place)
     }
 }
 

@@ -897,11 +897,28 @@ void App::watch_follow() {
         watch_real_ = !root.empty() && ::realpath(root.c_str(), real) ? real : root;
         project_files_check();  // (what it has now: what a change is told from)
     }
-    if (root.empty()) return;
-    for (const FileTree::Row& r : s.tree.rows())
-        if (r.node->dir && r.node->open && !r.node->archive) watch_->add(s.tree.path_of(r.node));
-    watch_->add(root);
+    if (!root.empty()) {
+        for (const FileTree::Row& r : s.tree.rows())
+            if (r.node->dir && r.node->open && !r.node->archive) watch_->add(s.tree.path_of(r.node));
+        watch_->add(root);
+    }
+    watch_files();
     if (const std::string why = watch_->warning(); !why.empty()) notify(why, 1);  // (inotify's watches ran out: the rest polled, and how to raise the limit)
+}
+
+// Every open file on this machine watched by itself, wherever it is: in a
+// folder the tree has not read (or with the panel closed), outside the
+// project, with no project at all. A file written by another program is
+// read again (or, with changes here, the next save asks first) without
+// waiting for the window to be focused again. Asked again after each save
+// and each time the open files are looked at, since a file put in the
+// place of another (a save, a formatter's) is another file to watch.
+void App::watch_files() {
+    if (!cfg_.watch) return;
+    if (!watch_) return watch_follow();  // (made there, and back here)
+    for (const std::unique_ptr<Pane>& p : panes_)
+        for (const std::shared_ptr<Doc>& d : p->docs)
+            if (!d->ed.path.empty() && !d->read_only && !is_remote(d->ed.path)) watch_->file(d->ed.path);
 }
 
 namespace {

@@ -21,6 +21,8 @@
 
 namespace blit {
 
+class SafeWrite;  // (safewrite.hpp)
+
 struct Piece {
     const char* p;
     u32 len;
@@ -173,8 +175,9 @@ public:
     // Writes the contents to path through a temp file and an atomic rename
     // (keeping the file's owner, group, extended attributes and mode), or
     // in place where a rename would lose something: a file with hard links,
-    // one in a folder that cannot be written in.
-    bool save_file(const char* path, std::string* err);
+    // one in a folder that cannot be written in (safewrite.hpp). A
+    // read-only file is refused unless flags has SafeWrite::kForce.
+    bool save_file(const char* path, std::string* err, unsigned flags = 0);
 
     u64 size() const { return bytes_; }
     u64 line_count() const { return nls_ + 1; }
@@ -231,7 +234,7 @@ private:
     void clear();
     void drop_map();
     void own_map();
-    bool write_pieces(FILE* f) const;
+    bool write_pieces(SafeWrite& w) const;
     void free_tree(Node* nd, int depth);
 
     Node* root_ = nullptr;

@@ -449,9 +449,25 @@ private:
     void ex_sort(Editor& ed, u64 line0, u64 line1, std::string_view arg, bool reverse);
     void ex_move(Editor& ed, u64 line0, u64 line1, std::string_view arg, bool copy);
     // Lines that :g and :normal are to visit, by their start and line break,
-    // moved by edits (edited()); a line taken away is ~0.
+    // moved by edits (edited()); a line taken away is passed over. In order,
+    // so an edit finds by halving the few it cuts across, and moves all
+    // those after it at once: what each has moved by is kept in a Fenwick
+    // tree, not added to each (an edit on every one of 80,000 lines would
+    // otherwise move every line after it, each time).
     // (One list for each :g and :normal under way, the innermost last.)
-    std::vector<std::vector<std::pair<u64, u64>>> line_marks_;
+    struct LineMarks {
+        std::vector<u64> ls, nl;  // each line's start and line break, less what shift() adds
+        std::vector<u64> moved;   // (Fenwick: what each from an index on has moved by, wrapping)
+        std::vector<bool> gone;
+        size_t next = 0;    // the first not visited yet
+        bool here = false;  // (:normal with no range: once, where the cursor is)
+        void add(u64 start, u64 nl_at);
+        u64 shift(size_t k) const;
+        void move_from(size_t k, u64 by);
+        void edited(u64 start, u64 old_end, u64 new_end);
+        bool take(u64* start);  // the next line's start (~0 for one gone, or the cursor's place), visited; false: none left
+    };
+    std::vector<LineMarks> line_marks_;
     int ex_depth_ = 0;
     bool in_global_ = false;
     void substitute(Editor& ed, u64 line0, u64 line1, std::string_view rest, bool flags = true);
@@ -576,6 +592,20 @@ private:
     // The command line.
     Mode cmd_return_ = kNormal;      // the mode a search was begun in, to go back to
     char cmd_op_ = 0, cmd_reg_ = 0;  // "d/word": the operator a search is the motion of
+    u32 cmd_count_ = 1;              // "3/word": the count a search was begun with
+    // A search's offset (Vim's search-offset): /pat/+N /pat/-N lines on
+    // (linewise), /pat/e+N from its end (inclusive), /pat/s-N /pat/b+N from
+    // its start; kept with the pattern for n and N.
+    struct SearchOffset {
+        char kind = 0;  // 0 none, 'l' lines, 'e' end, 's' start
+        i64 n = 0;
+    };
+    SearchOffset search_off_;
+    // Where a search's offset starts in what was typed (after the first `/`,
+    // or `?`, not escaped nor in a [] collection): npos for none.
+    static size_t search_offset_at(std::string_view typed, char sep);
+    // The offset (false: not one), and a search after it (;/pat).
+    static bool parse_search_offset(std::string_view s, SearchOffset* o, std::string_view* chain);
     char cmd_kind_ = ':';
     std::string cmd_;
     bool cmd_selected_ = false;  // what is on it is selected: typing takes its place

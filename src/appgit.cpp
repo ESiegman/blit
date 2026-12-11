@@ -679,6 +679,7 @@ void App::reload_changed() {
     picture_recheck();  // (and pictures, for their tabs and the Markdown preview)
     pdf_recheck();      // (and PDFs)
     wave_recheck();     // (and dumps: a rerun, or a simulation still writing one)
+    watch_files();      // (one replaced by another program's save: the new file watched)
     pick_theme();
     dirty_ = true;
 }

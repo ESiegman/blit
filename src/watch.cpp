@@ -181,6 +181,7 @@ struct DirWatch::Impl {
     std::string warn;        // (mu) said once by warning()
     std::condition_variable_any poll_cv;
     std::jthread poller;
+    std::vector<std::string> stale_files;  // (mu) (overflowed(), with no top folder)
 
     void set_poll(int mode, int ms) {
         poll_mode = mode;
@@ -240,6 +241,12 @@ struct DirWatch::Impl {
     void start(const std::string& dir) {
         stop();
         if (dir.empty()) return;
+        begin(dir);
+        add(dir);
+    }
+    // The threads (and inotify) started: for a top folder, or for files
+    // asked for with none (an open file outside any project).
+    void begin(const std::string& dir) {
         poller = std::jthread([this](std::stop_token st) { poll_loop(st); });
         fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
         no_inotify = fd < 0;
@@ -252,7 +259,6 @@ struct DirWatch::Impl {
             fd = -1;
             no_inotify = true;
         }
-        add(dir);
         if (fd < 0) return;
         thread = std::jthread([this, dir](std::stop_token st) {
             alignas(inotify_event) char buf[16384];
@@ -311,7 +317,7 @@ struct DirWatch::Impl {
     // is asked whether it is still the one at its name (one that went, or
     // moved, may have said so in what was lost), and everything is looked
     // at again.
-    void overflowed(const std::string& top) {
+    void overflowed(std::string top) {
         {
             std::lock_guard lock(mu);
             std::vector<int> stale;
@@ -325,6 +331,24 @@ struct DirWatch::Impl {
                 if (d.paths.empty()) stale.push_back(wd);
             }
             for (const int wd : stale) forget(wd, true);
+            if (top.empty()) {  // (no top folder: the folders of the files watched)
+                std::set<std::string> in;
+                for (const auto& [wd, d] : dirs)
+                    if (d.file)
+                        for (const std::string& path : d.paths) in.insert(parent(path));
+                for (const auto& [path, p] : polls)
+                    if (p.file) in.insert(parent(path));
+                stale_files.assign(in.begin(), in.end());
+            }
+        }
+        if (top.empty()) {
+            std::vector<std::string> in;
+            {
+                std::lock_guard lock(mu);
+                in.swap(stale_files);
+            }
+            for (const std::string& dir : in) heard(dir);
+            return;
         }
         heard(top, true);
     }
@@ -367,7 +391,7 @@ struct DirWatch::Impl {
         watched[dir] = wd;
     }
     void file(const std::string& path) {
-        if (!poller.joinable()) return;
+        if (!poller.joinable()) begin({});
         struct stat st;
         if (::stat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) return;
         const bool poll = polls_it(parent(path));

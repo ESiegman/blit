@@ -21,6 +21,7 @@
 #include <memory>
 
 #include "remote.hpp"
+#include "safewrite.hpp"
 #include "spawn.hpp"
 
 extern char** environ;
@@ -197,18 +198,14 @@ i64 fs_remote_stamp(const std::string& path) {
     return r && r->stat(there, &st) && st.kind == 1 ? st.modified_ns : 0;
 }
 
-bool fs_write(const std::string& path, std::string_view text, std::string* err) {
+bool fs_write(const std::string& path, std::string_view text, std::string* err, unsigned flags) {
     if (is_remote(path)) {
         std::string there;
         const std::shared_ptr<Remote> r = remote_for(path, &there);
         if (!r) return *err = remote_error(path), false;
         return r->write(there, std::string(text), err);
     }
-    FILE* f = std::fopen(path.c_str(), "wb");
-    if (!f) return *err = std::strerror(errno), false;
-    const bool ok = std::fwrite(text.data(), 1, text.size(), f) == text.size();
-    if (std::fclose(f) != 0 || !ok) return *err = std::strerror(errno), false;
-    return true;
+    return safe_write(path, text, err, flags) == SafeWrite::kOpen;  // (beside it, then in its place: safewrite.hpp)
 }
 
 bool fs_mkdirs(const std::string& path, std::string* err) {

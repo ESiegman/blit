@@ -90,16 +90,20 @@ void Editor::opened(const std::string& file) {
     redo_.clear();
     branches_.clear();
     saved_id_ = 0;
+    saves_.clear();
     ++revision_;
     edits_.note(revision_, 0);  // (all of it)
-    // The first line break decides what Enter inserts.
-    char head[4096];
-    u64 n = buf.read(0, head, sizeof head);
-    const char* nl = static_cast<const char*>(std::memchr(head, '\n', n));
-    crlf_ = nl && nl > head && nl[-1] == '\r';
+    // The first line break decides what Enter inserts, however long the
+    // first line is (minified JSON, a CSV's header).
+    crlf_ = false;
+    if (buf.line_count() > 1) {
+        const u64 nl = buf.line_start(1) - 1;
+        char before = 0;
+        crlf_ = nl > 0 && buf.read(nl - 1, &before, 1) == 1 && before == '\r';
+    }
 }
 
-bool Editor::save(std::string* err, i64* modified_ns) {
+bool Editor::save(std::string* err, i64* modified_ns, unsigned flags) {
     if (path.empty()) {
         if (err) *err = "no file name";
         return false;
@@ -112,9 +116,10 @@ bool Editor::save(std::string* err, i64* modified_ns) {
         if (!r->write(there, buf.text(0, buf.size()), err, modified_ns)) return false;
     } else
 #endif
-        if (!buf.save_file(path.c_str(), err)) return false;
+        if (!buf.save_file(path.c_str(), err, flags)) return false;
     if (!undo_.empty()) undo_.back().sealed = true;
     saved_id_ = state_id();
+    note_save();
     return true;
 }
 
@@ -748,11 +753,53 @@ void Editor::apply(u64 off, u64 remove_len, std::string_view text, Kind kind) {
 
 // The other carets, through an edit: a place after what was taken out
 // moves with the text, one inside it goes to the end of what was put in.
+void Editor::lazy_begin() {
+    caret_lazy_ = caret_done_max_ = 0;
+    caret_next_ = 0;
+    caret_lazy_on_ = true;
+    lazy_rest_min();
+}
+
+void Editor::lazy_rest_min() {
+    const size_t n = caret_order_.size();
+    caret_rest_min_.assign(n + 1, ~0ull);
+    for (size_t k = n; k-- > caret_next_;) {
+        const Caret& c = carets_[caret_order_[k]];
+        caret_rest_min_[k] = std::min({caret_rest_min_[k + 1], c.cursor, c.anchor});
+    }
+}
+
 void Editor::shift_carets(u64 off, u64 remove_len, u64 insert_len) {
     auto move = [&](u64& p) {
         if (p >= off + remove_len) p = p - remove_len + insert_len;
         else if (p > off) p = off + insert_len;
     };
+    if (caret_lazy_on_) {
+        // In each_caret: an edit after every caret worked at and before
+        // every one still to be moves those all alike, at once.
+        const size_t n = caret_order_.size();
+        const bool none_done = caret_next_ <= 1;
+        const u64 rest = caret_next_ < n ? caret_rest_min_[caret_next_] + caret_lazy_ : ~0ull;
+        if ((none_done || caret_done_max_ < off) && rest >= off + remove_len) {
+            caret_lazy_ += insert_len - remove_len;
+            return;
+        }
+        // (Else each one moved: what they have moved by first.)
+        for (size_t k = caret_next_; k < n; ++k) {
+            Caret& c = carets_[caret_order_[k]];
+            c.cursor += caret_lazy_, c.anchor += caret_lazy_;
+        }
+        caret_lazy_ = 0;
+        for (size_t i = 0; i < carets_.size(); ++i) {
+            if (static_cast<i64>(i) == active_) continue;
+            move(carets_[i].cursor);
+            move(carets_[i].anchor);
+        }
+        caret_done_max_ = 0;
+        for (size_t k = 0; k + 1 < caret_next_; ++k) caret_done_max_ = std::max({caret_done_max_, carets_[caret_order_[k]].cursor, carets_[caret_order_[k]].anchor});
+        lazy_rest_min();
+        return;
+    }
     for (size_t i = 0; i < carets_.size(); ++i) {
         if (static_cast<i64>(i) == active_) continue;
         move(carets_[i].cursor);

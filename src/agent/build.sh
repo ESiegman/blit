@@ -47,7 +47,7 @@ for pair in amd64:x86_64 arm64:aarch64 arm/v7:armv7 riscv64:riscv64; do
         g++ -std=c++26 -O2 -static -s -pthread -DBLIT_AGENT=1 -I/src -I/sql -isystem /fst -o "/out/blit-agent-linux-$name" \
             /src/agent/blit-agent.cpp /src/finder.cpp /src/fuzzy.cpp /src/pty.cpp /src/usb.cpp \
             /src/serial.cpp /src/serial_linux.cpp /src/pump.cpp /src/sample.cpp \
-            /src/table.cpp /src/regex.cpp /src/buffer.cpp \
+            /src/table.cpp /src/regex.cpp /src/buffer.cpp /src/safewrite.cpp \
             /src/timeline.cpp /src/wave.cpp /src/waveila.cpp /src/wavefst.cpp /src/wavewire.cpp \
             /obj/fstapi.o /obj/lz4.o /obj/fastlz.o /obj/sqlite3.o -lz
 done

@@ -86,7 +86,7 @@ public:
     // The file's bytes, read already (from another machine: see remote.hpp).
     void open_bytes(const std::string& file, std::string_view bytes);
     // (*modified_ns: when the file was written, for one on another machine.)
-    bool save(std::string* err, i64* modified_ns = nullptr);
+    bool save(std::string* err, i64* modified_ns = nullptr, unsigned flags = 0);  // (flags: SafeWrite's, kForce a read-only file)
     bool modified() const { return state_id() != saved_id_; }
     bool crlf() const { return crlf_; }  // its lines end in "\r\n" (as its first line did)
     void set_crlf(bool on) { crlf_ = on; }  // (once they have all been made to: Enter puts that in)
@@ -95,6 +95,7 @@ public:
     void mark_saved() {
         if (!undo_.empty()) undo_.back().sealed = true;
         saved_id_ = state_id();
+        note_save();
     }
     // A save made elsewhere (a copy of the text written on another thread,
     // while typing goes on): where the history is as the copy is taken (what
@@ -104,7 +105,10 @@ public:
         if (!undo_.empty()) undo_.back().sealed = true;
         return state_id();
     }
-    void mark_saved_at(u64 point) { saved_id_ = point; }
+    void mark_saved_at(u64 point) {
+        saved_id_ = point;
+        note_save();
+    }
     // Changes whenever the text changes; the renderer keys its caches on it.
     u64 revision() const { return revision_; }
     // Where the text changed, revision by revision (the last 64).
@@ -181,12 +185,22 @@ public:
         std::vector<size_t> order(carets_.size());
         for (size_t i = 0; i < order.size(); ++i) order[i] = i;
         std::ranges::sort(order, [&](size_t x, size_t y) { return carets_[x].cursor < carets_[y].cursor; });
-        for (const size_t i : order) {
+        // (The carets after the one at work move by what its edits add,
+        // all at once: see shift_carets. Typing at 20,000 carets is then
+        // not 20,000 moves for each of them.)
+        caret_order_ = std::move(order);
+        lazy_begin();
+        for (size_t k = 0; k < caret_order_.size(); ++k) {
+            const size_t i = caret_order_[k];
+            caret_next_ = k + 1;
+            carets_[i].cursor += caret_lazy_, carets_[i].anchor += caret_lazy_;
             active_ = static_cast<i64>(i);
             set_caret(carets_[i]);
             f();
             carets_[i] = caret();
+            caret_done_max_ = std::max({caret_done_max_, carets_[i].cursor, carets_[i].anchor});
         }
+        caret_lazy_on_ = false;
         active_ = -1;
         const Caret p = carets_[primary];
         carets_.erase(carets_.begin() + static_cast<std::ptrdiff_t>(primary));
@@ -349,6 +363,14 @@ public:
     // branch point): false if there is none so named.
     bool undo_to(u64 id);
     size_t undo_branches() const { return branches_.size(); }
+    // The text taken through its states in the order they were made,
+    // whatever branch each is on, as Vim's g-, g+, :earlier and :later
+    // do: n back (n < 0) or on, counted in states (unit 0), in seconds
+    // ('s': to the newest state made at most that long before or after
+    // the one it is in), or in saves ('f': to the nth saved state, the
+    // text as opened past the first, the newest past the last). False:
+    // nowhere to go.
+    bool undo_time(i64 n, char unit = 0);
     // All of the undo history, as bytes to keep in a file (no more than
     // `most`: the branches go first, then the oldest steps), and read back.
     // undo_load is for the text it was kept with: the caller makes sure of
@@ -407,6 +429,17 @@ private:
     std::vector<Caret> carets_;
     i64 primary_at_ = -1;  // (each_caret: which of carets_ the primary is, for the while)
     i64 active_ = -1;  // (each_caret: the one of carets_ in cursor_ now, which edits do not move)
+    // (each_caret's, while it works: the carets in the order worked at, the
+    // index of the first not yet worked at, what all those have moved by
+    // since it began (wrapping) and the smallest start of each run of them
+    // to the end before that, and the largest end of those worked at.)
+    std::vector<size_t> caret_order_;
+    std::vector<u64> caret_rest_min_;
+    size_t caret_next_ = 0;
+    u64 caret_lazy_ = 0, caret_done_max_ = 0;
+    bool caret_lazy_on_ = false;
+    void lazy_begin();
+    void lazy_rest_min();
     u32 want_col_ = ~0u;  // column kept across vertical moves
     u64 revision_ = 0;
     EditLog edits_;
@@ -422,6 +455,11 @@ private:
     mutable ColMemo col_near_, col_far_;
     u64 next_id_ = 1;
     u64 saved_id_ = 0;
+    std::vector<u64> saves_;  // (each state the text was saved in, oldest first: :earlier Nf)
+    void note_save() {
+        if (saves_.empty() || saves_.back() != saved_id_) saves_.push_back(saved_id_);
+        if (saves_.size() > 1000) saves_.erase(saves_.begin());
+    }
     bool crlf_ = false;
     std::vector<Edit> undo_;
     std::vector<Edit> redo_;

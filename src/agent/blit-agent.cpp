@@ -83,6 +83,7 @@
 #include "protocol.hpp"
 #include "pty.hpp"
 #include "pump.hpp"
+#include "safewrite.hpp"
 #include "sample.hpp"
 #include "table.hpp"
 #include "usb.hpp"
@@ -691,54 +692,37 @@ uint8_t read_part(const std::string& path, uint64_t offset, uint64_t length, std
     return failed ? 4 : 0;
 }
 
-// A file being written: through a temporary file beside it, so that it is
-// never seen half written; through a link to the file it names; keeping its
-// mode. Its text comes whole (kWrite) or a part at a time (kWritePart).
+// A file being written as safewrite.hpp says: through a new file beside it
+// (made under a random name with O_EXCL and O_NOFOLLOW, readable only by its
+// owner until it has the file's owner and mode), so that it is never seen
+// half written and nobody can plant a link that makes the save write
+// somewhere else; through a link to the file it names; where it is when
+// that keeps what a new file would lose (hard links, another owner's file, a
+// folder that cannot be written in). A read-only file is written all the
+// same, as a save from blit asks for (blit asks first on this machine).
+// Its text comes whole (kWrite) or a part at a time (kWritePart).
 struct Writing {
-    std::string path, tmp, err;  // (err: why it failed, once it has: what comes after is dropped)
-    int fd = -1;
+    blit::SafeWrite file;
+    std::string path, err;  // (err: why it failed, once it has: what comes after is dropped)
 
     bool begin(std::string p) {
-        char real[PATH_MAX];
-        path = ::realpath(p.c_str(), real) ? std::string(real) : std::move(p);
-        tmp = path + ".blit-tmp";
-        struct stat st{};
-        const bool had = ::stat(path.c_str(), &st) == 0;
-        fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, had ? 0600 : 0644);
-        if (fd < 0) {
-            err = std::format("cannot write {}: {}", tmp, std::strerror(errno));
+        path = std::move(p);
+        err.clear();
+        if (file.begin(path, blit::SafeWrite::kForce) != blit::SafeWrite::kOpen) {
+            err = std::format("cannot save {}: {}", path, file.why());
             return false;
         }
-        if (had) ::fchmod(fd, st.st_mode & 07777);  // (the mode it is to have, before any of its text is in it)
         return true;
     }
     void add(std::string_view data) {
-        for (size_t done = 0; fd >= 0 && done < data.size();) {
-            const ssize_t n = ::write(fd, data.data() + done, data.size() - done);
-            if (n > 0) done += static_cast<size_t>(n);
-            else if (n < 0 && errno == EINTR) continue;
-            else fail();
-        }
-    }
-    void fail() {
-        err = std::format("cannot save {}: {}", path, std::strerror(errno));
-        ::close(fd);
-        fd = -1;
-        ::unlink(tmp.c_str());
+        if (err.empty() && !file.add(data)) err = std::format("cannot save {}: {}", path, file.why());
     }
     bool finish(std::string* why, int64_t* modified) {
-        if (fd >= 0 && ::close(fd) != 0) {
-            fd = -1;
-            fail();
-        }
-        fd = -1;
-        if (err.empty() && ::rename(tmp.c_str(), path.c_str()) != 0) {
-            err = std::format("cannot save {}: {}", path, std::strerror(errno));
-            ::unlink(tmp.c_str());
-        }
+        if (err.empty() && !file.commit()) err = std::format("cannot save {}: {}", path, file.why());
+        file.abort();
         if (!err.empty()) return *why = err, false;
         struct stat st{};
-        if (::stat(path.c_str(), &st) == 0) *modified = mtime_ns(st);
+        if (::stat(file.path().c_str(), &st) == 0) *modified = mtime_ns(st);
         return true;
     }
 };

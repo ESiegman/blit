@@ -501,8 +501,8 @@ void App::recent_add(const std::string& path, bool dir) {
     for (const Recent& r : s.recent) out += std::string(r.dir ? "d\t" : "f\t") + r.path + "\n";
     const size_t slash = file.find_last_of('/');
     if (slash != std::string::npos) SDL_CreateDirectory(file.substr(0, slash).c_str());
-    const std::string tmp = file + ".tmp";
-    if (SDL_SaveFile(tmp.c_str(), out.data(), out.size())) std::rename(tmp.c_str(), file.c_str());
+    std::string err;
+    fs_write(file, out, &err);  // (beside it, then in its place)
     for (Recent& r : s.recent) r.there = -1;  // (the list has changed: each is asked about again when next wanted)
     s.key = 0;  // (shown afresh)
 }

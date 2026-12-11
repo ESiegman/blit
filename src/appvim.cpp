@@ -9,6 +9,7 @@
 
 #include "app.hpp"
 #include "fsio.hpp"
+#include "safewrite.hpp"
 #include "applua.hpp"
 #include "engine.hpp"
 #include "wake.hpp"
@@ -299,7 +300,7 @@ void App::vim_attach() {
     }
     vim_.buffer_id = d.id;
     vim_.read_only = d.read_only || d.vendor_locked();
-    vim_.read_only_why = d.vendor_locked() ? std::string(d.vendored == "generated" ? "This file says it was generated" : "Vendored code (" + d.vendored + ")") +
+    vim_.read_only_why = d.vendor_locked() ? std::string(d.vendored == "generated" ? "This file says it was generated" : d.vendored == "binary" ? "A binary file (it has NUL bytes)" : "Vendored code (" + d.vendored + ")") +
                                                  ": not changed here (\"Allow editing this vendored file\" lets you change it)"
                                            : std::string();
     const u64 ch = static_cast<u64>(text_ch());
@@ -625,11 +626,22 @@ void App::vim_after(u32 result) {
     keep_errors();
     for (const VimRequest& q : vim_.take()) {
         switch (q.kind) {
-            case VimRequest::kSave:
+            case VimRequest::kSave: {
                 if (q.n == 2) {  // :saveas, no name: asked for
                     save_as();
                     break;
                 }
+                // (:w!: written over what changed on disk, or a read-only
+                // file, without asking; let go of after, whatever the save did.)
+                const u64 id = pane_->doc->id;
+                if (q.force) pane_->doc->save_over = pane_->doc->save_read_only = true;
+                struct Unforce {
+                    App& a;
+                    u64 id;
+                    ~Unforce() {
+                        if (Doc* d = a.find_doc(id)) d->save_over = d->save_read_only = false;
+                    }
+                } unforce{*this, id};
                 if (!q.arg.empty()) {  // :w NAME, from the project folder when it is not a whole path
                     std::string path = q.arg;
                     if (path[0] == '~' && SDL_getenv("HOME")) path = std::string(SDL_getenv("HOME")) + path.substr(1);
@@ -646,8 +658,9 @@ void App::vim_after(u32 result) {
                 }
                 save();
                 if (q.then_close && (!pane_->doc->ed.modified() || remote_saving(pane_->doc->id))) tab_close(pane_->tab);  // (another machine's: once written)
-                else if (q.then_close && pane_->doc->disk_moved) close_after_ask_ = pane_->doc->id;  // (asked first: closed once saved over what is on disk)
+                else if (q.then_close && (pane_->doc->disk_moved || (!is_remote(pane_->doc->ed.path) && file_read_only(full_path(pane_->doc->ed.path))))) close_after_ask_ = pane_->doc->id;  // (asked first: closed once saved over what is on disk, or the read-only file written)
                 break;
+            }
             case VimRequest::kSaveAll:
                 save_all();
                 if (q.then_close) request_quit();
