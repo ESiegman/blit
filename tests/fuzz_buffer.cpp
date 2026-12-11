@@ -8330,6 +8330,11 @@ void git_test(int seeds) {
             got = git_wait(git, Git::kStatus);
             check(!got.empty() && got.back().log.size() == 1, "git: an untrusted repository's commit");
             check(!ran(marker) && !ran(marker + ".hook"), "git: an untrusted repository's fsmonitor and hooks not run");
+            // (A shell's git, and any program's it runs, by git's environment.)
+            const std::string sh = git_guard_sh(tdir);
+            check(sh.starts_with("export GIT_CONFIG_COUNT=") && sh.find("'core.fsmonitor'") != std::string::npos, "git: the guard as a shell's words");
+            tsh(sh + "git status --porcelain && sh -c 'git diff HEAD'");
+            check(!ran(marker), "git: a shell's git in an untrusted repository runs no fsmonitor");
             held = false;
             git.refresh();
             git_wait(git, Git::kStatus);

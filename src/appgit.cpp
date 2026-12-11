@@ -16,6 +16,7 @@
 #include <unistd.h>
 
 #include "app.hpp"
+#include "git.hpp"
 #include "secretscan.hpp"
 #include "build.hpp"
 #include "fsio.hpp"
@@ -184,7 +185,7 @@ struct App::GitUi final : GitPanel::Host {
     std::string secret_in_commit(const std::string& root, bool staged) override {
         if (!app.cfg_.secret_scan || root.empty()) return {};
         std::string diff;
-        if (!fs_run(root, staged ? "git diff --cached -U0 --no-color --no-ext-diff" : "git diff HEAD -U0 --no-color --no-ext-diff", &diff, 10000)) return {};
+        if (!fs_run(root, git_guard_sh(root) + (staged ? "git diff --cached -U0 --no-color --no-ext-diff --no-textconv" : "git diff HEAD -U0 --no-color --no-ext-diff --no-textconv"), &diff, 10000)) return {};
         const std::vector<SecretHit> hits = secret_scan_diff(diff);
         if (hits.empty()) return {};
         return hits[0].rule + " in " + hits[0].path + ":" + std::to_string(hits[0].line) + " (" + hits[0].shown + ")" +

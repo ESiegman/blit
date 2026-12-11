@@ -30,16 +30,10 @@ void App::secret_scan_show() {
     // (In a folder not trusted, with what keeps its own git settings from
     // running anything, git.hpp: on blit's git, and for the git gitleaks
     // runs, in git's environment too.)
-    std::string git = "git", env;
+    std::string git = "git";
     const std::vector<std::string> guard = git_guard("git", root);
     for (const std::string& w : guard) git += " " + sh_word(w);
-    int n = 0;
-    for (size_t i = 0; i + 1 < guard.size(); i += 2, ++n) {
-        const size_t eq = guard[i + 1].find('=');
-        env += "GIT_CONFIG_KEY_" + std::to_string(n) + "=" + sh_word(guard[i + 1].substr(0, eq)) + " GIT_CONFIG_VALUE_" + std::to_string(n) + "=" +
-               sh_word(eq == std::string::npos ? std::string() : guard[i + 1].substr(eq + 1)) + " ";
-    }
-    if (n) env = "export GIT_CONFIG_COUNT=" + std::to_string(n) + " " + env + "; ";
+    const std::string env = git_guard_sh(root);
     const std::string cmd = env + "if " + git + " diff --cached --quiet; then " + git + " diff HEAD -U0 --no-color --no-ext-diff --no-textconv; else " + git +
                             " diff --cached -U0 --no-color --no-ext-diff --no-textconv; fi; "
                             "if command -v gitleaks >/dev/null 2>&1; then "

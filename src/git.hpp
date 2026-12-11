@@ -317,6 +317,10 @@ std::vector<std::string> git_guard_words(std::string_view config_z);
 // settings are (asked, and kept a little while). Here only: for another
 // machine's, git_guard_words({}) (Git's own worker asks there itself).
 std::vector<std::string> git_guard(const std::string& program, const std::string& root);
+// The same as a shell's words to put first ("" where it is trusted): git's
+// GIT_CONFIG_COUNT settings exported (git 2.31 and later), for every git
+// the shell runs, a program's (gitleaks', pre-commit's) too.
+std::string git_guard_sh(const std::string& root);
 
 class Git {
 public:

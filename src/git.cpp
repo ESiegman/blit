@@ -1857,6 +1857,24 @@ std::string joined(std::span<const Piece> pieces) {
 }  // namespace
 #endif
 
+std::string git_guard_sh(const std::string& root) {
+    const std::vector<std::string> guard = git_guard("git", root);
+    auto word = [](std::string_view w) {
+        std::string q = "'";
+        for (const char c : w) q += c == '\'' ? std::string("'\\''") : std::string(1, c);
+        return q + "'";
+    };
+    std::string env;
+    int n = 0;
+    for (size_t i = 0; i + 1 < guard.size(); i += 2, ++n) {
+        const std::string& kv = guard[i + 1];
+        const size_t eq = kv.find('=');
+        env += " GIT_CONFIG_KEY_" + std::to_string(n) + "=" + word(kv.substr(0, eq)) + " GIT_CONFIG_VALUE_" + std::to_string(n) + "=" +
+               word(eq == std::string::npos ? std::string_view() : std::string_view(kv).substr(eq + 1));
+    }
+    return n ? "export GIT_CONFIG_COUNT=" + std::to_string(n) + env + "; " : std::string();
+}
+
 std::vector<std::string> git_guard(const std::string& program, const std::string& root) {
 #if !defined(_WIN32)
     if (!git_held_back(root)) return {};
