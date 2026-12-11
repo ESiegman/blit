@@ -29,7 +29,11 @@ over what is there; `sh -s -- --version v0.2.0` installs that release,
 `--dir` and `--bin` choose other folders, `--no-menu` leaves out the
 Linux menu entry, and `--system` (as root, Linux) installs for everyone
 in `/opt/blit` and `/usr/local` (blit cannot update itself there; run the
-installer again for a new release).
+installer again for a new release). On Linux `--dir` names a folder of
+blit's own (`--dir ~/opt/blit`, not `--dir ~/opt`): each update replaces
+it whole, so the installer refuses a folder that has other things in it,
+and marks the one it fills (`share/blit/installed-by-blit`) so that
+updates and `--uninstall` only ever replace or remove that folder.
 
 **Uninstalling.** `blit --uninstall` takes out what the installer put in:
 blit.app or `~/.local/opt/blit`, the `blit` command (only if it is a link

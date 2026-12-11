@@ -26,7 +26,10 @@
 # Options:
 #   --version VERSION  that release (v0.3.0, or 0.3.0), not the latest
 #   --dir DIR          macOS: the folder blit.app goes in; Linux: the folder
-#                      that is blit's (its bin, lib and share)
+#                      of blit's own (its bin, lib and share), which each
+#                      update replaces whole: a new or empty folder, or one
+#                      blit is in already (never ~/opt or ~/.local itself:
+#                      ~/opt/blit)
 #   --bin DIR          where the `blit` command is linked
 #   --no-menu          (Linux) no entry in the applications menu, no icon
 #   --system           (Linux, as root) for everyone: /opt/blit, and
@@ -95,6 +98,9 @@ else
     cache_dir=${XDG_CACHE_HOME:-$HOME/.cache}/blit
 fi
 manifest=$data_dir/installed
+# (In each folder of blit's own on Linux, written by the installer and by
+# blit's updater: what says that the folder may be replaced whole.)
+marker=share/blit/installed-by-blit
 
 # A path with ~ for the home folder, as it is shown.
 shown() {
@@ -107,6 +113,20 @@ shown() {
 
 # The folder a path names, with its links followed (for comparing).
 real_dir() { (cd "$1" 2>/dev/null && pwd -P); }
+
+# Whether a folder is blit's own, to be replaced or taken out whole: one the
+# installer or the updater put there (it has the marker), or, from before
+# the marker, one named blit laid out as a release is. Never a folder that
+# merely has blit in it, such as ~/.local or /usr/local.
+ours() {
+    d=$1
+    case "$d" in
+    *.app) [ "$(basename "$d")" = blit.app ] && [ -d "$d/Contents/MacOS" ] && return 0 ;;
+    esac
+    [ -d "$d" ] && [ ! -L "$d" ] || return 1
+    [ -f "$d/$marker" ] && return 0
+    [ "$(basename "$d")" = blit ] && [ -x "$d/bin/blit" ] && [ -f "$d/share/blit/install.sh" ]
+}
 
 # Whether a folder can be written to, or would be made where it can.
 writable() {
@@ -169,7 +189,13 @@ uninstall() {
             file=*) if [ -f "$v" ]; then rm -f "$v" && say "removed $(shown "$v")"; fi ;;
             esac
         done <"$manifest"
-        if [ -n "$home_of" ]; then remove_tree "$home_of"; fi
+        if [ -n "$home_of" ]; then
+            if ours "$home_of"; then
+                remove_tree "$home_of"
+            elif [ -e "$home_of" ]; then
+                warn "$(shown "$home_of") is not a folder of blit's own (it has no $marker): it was left as it is; take blit's files out of it by hand"
+            fi
+        fi
         rm -f "$manifest"
     else
         # (No list: installed by hand from the Releases page, or before the
@@ -183,7 +209,7 @@ uninstall() {
             done
         else
             for p in "$HOME/.local/opt/blit" /opt/blit; do
-                [ -x "$p/bin/blit" ] || continue
+                [ -x "$p/bin/blit" ] && ours "$p" || continue
                 found=1
                 for l in /usr/local/bin/blit "$HOME/.local/bin/blit"; do unlink_ours "$l" "$p"; done
                 remove_tree "$p"
@@ -351,6 +377,12 @@ else
     mkdir -p "$parent" || die "could not make $(shown "$parent")"
     writable "$parent" || die "$(shown "$parent") cannot be written to (--dir names another folder)"
     dir=$(real_dir "$parent")/$(basename "$dir")
+    # (What is in DIR goes at each update and at --uninstall: so only a
+    # folder of blit's own, never ~/opt or ~/.local with others' files.)
+    if [ -e "$dir" ] && [ ! -d "$dir" ]; then die "$(shown "$dir") is a file, not a folder: nothing installed (--dir names a folder of blit's own)"; fi
+    if [ -d "$dir" ] && [ -n "$(ls -A "$dir" 2>/dev/null)" ] && ! ours "$dir"; then
+        die "$(shown "$dir") has other things in it, and blit's folder is replaced whole at each update: nothing installed. --dir names a folder of blit's own, such as --dir $(shown "$dir")/blit"
+    fi
     fresh=$dir.blit-new
     rm -rf "$fresh"
     mkdir "$fresh"
@@ -358,6 +390,8 @@ else
     top=
     for t in "$fresh"/blit-*; do if [ -x "$t/bin/blit" ]; then top=$t; fi; done
     [ -n "$top" ] || { rm -rf "$fresh"; die "$asset had no bin/blit in it"; }
+    mkdir -p "$top/share/blit"
+    printf '%s\n' "This folder is blit's own: its installer and its updates replace it whole, and blit --uninstall takes it out. Keep nothing else in it." >"$top/$marker"
     swap_in "$top" "$dir"
     rm -rf "$fresh"
     say "prefix=$dir" >>"$list"

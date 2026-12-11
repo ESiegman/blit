@@ -210,5 +210,48 @@ if [ "$os" != Darwin ]; then
     check "no list: the menu entry gone" "$(yes_no "[ -e '$HOME/.local/share/applications/blit.desktop' ]")" no
 fi
 
+# --dir (Linux: the folder of blit's own, replaced whole at each update):
+# never one with others' files in it, which would go with it.
+if [ "$os" != Darwin ]; then
+    "$shell" "$script" --uninstall --purge >/dev/null 2>&1
+    mkdir -p "$HOME/opt/othertool"
+    echo keep >"$HOME/opt/othertool/data"
+    if install --dir "$HOME/opt"; then r=0; else r=$?; fi
+    check "--dir with others' files: refused" "$r" 1
+    check "--dir with others' files: kept" "$(cat "$HOME/opt/othertool/data")" keep
+    check "--dir with others' files: said" "$(grep -c 'has other things in it' "$t/out")" 1
+    check "--dir with others' files: nothing listed" "$(yes_no "[ -e '$HOME/.local/share/blit/installed' ]")" no
+    # shellcheck disable=SC2012
+    check "--dir with others' files: nothing beside them" "$(ls -A "$HOME/opt" | tr '\n' ' ')" "othertool "
+    install --dir "$HOME/opt/blit" || { cat "$t/out"; exit 1; }
+    check "--dir of its own: installed" "$(yes_no "[ -x '$HOME/opt/blit/bin/blit' ]")" yes
+    check "--dir of its own: marked" "$(yes_no "[ -f '$HOME/opt/blit/share/blit/installed-by-blit' ]")" yes
+    check "--dir of its own: the others' kept" "$(cat "$HOME/opt/othertool/data")" keep
+    release 9.0.4
+    install --dir "$HOME/opt/blit" || { cat "$t/out"; exit 1; }
+    [ -n "${BLIT_ASSET:-}" ] || check "--dir of its own: updated" "$(blit)" "blit 9.0.4"
+    "$shell" "$script" --uninstall >"$t/out" 2>&1
+    check "--dir of its own: uninstalled" "$(yes_no "[ -e '$HOME/opt/blit' ]")" no
+    check "--dir of its own, uninstalled: the others' kept" "$(cat "$HOME/opt/othertool/data")" keep
+    # An empty folder: blit's from then on.
+    mkdir -p "$HOME/empty"
+    install --dir "$HOME/empty" || { cat "$t/out"; exit 1; }
+    check "--dir empty: installed" "$(yes_no "[ -x '$HOME/empty/bin/blit' ]")" yes
+    "$shell" "$script" --uninstall >/dev/null 2>&1
+    # A file there: refused.
+    echo mine >"$HOME/afile"
+    if install --dir "$HOME/afile"; then r=0; else r=$?; fi
+    check "--dir a file: refused" "$r" 1
+    check "--dir a file: kept" "$(cat "$HOME/afile")" mine
+    # A list (from an older installer's --dir ~/opt) naming a folder that is
+    # not blit's own: the uninstaller leaves it, and says so.
+    mkdir -p "$HOME/.local/share/blit" "$HOME/opt/bin"
+    echo old >"$HOME/opt/bin/blit"
+    printf 'prefix=%s\n' "$HOME/opt" >"$HOME/.local/share/blit/installed"
+    "$shell" "$script" --uninstall >"$t/out" 2>&1
+    check "a listed folder not blit's own: kept" "$(cat "$HOME/opt/othertool/data")" keep
+    check "a listed folder not blit's own: said" "$(grep -c 'not a folder of blit' "$t/out")" 1
+fi
+
 echo "$checks checks, $fails failed ($shell, $os)"
 [ "$fails" = 0 ]
