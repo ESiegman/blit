@@ -299,9 +299,38 @@ std::string_view last_word(std::string_view t) {
     return t.substr(n);
 }
 
+// C's: a label ("public:", "protected:", "case 1:", "default:"; not "a::b").
+bool c_label(std::string_view t) {
+    if (t.size() < 2 || t.back() != ':' || t[t.size() - 2] == ':') return false;
+    const std::string_view w = first_word(t);
+    if (w == "case") return true;
+    return (w == "public" || w == "private" || w == "protected" || w == "default") && t.size() == w.size() + 1;
+}
+
+std::string_view trim_left(std::string_view t) {
+    while (!t.empty() && (t[0] == ' ' || t[0] == '\t')) t.remove_prefix(1);
+    return t;
+}
+
+// C's: a head with no brace, whose one statement is on the next line ("if
+// (x)", "} else if (x)", "for (...)", "while (...)", "else", "do").
+bool c_bare_head(std::string_view t) {
+    while (!t.empty() && (t[0] == '}' || t[0] == ' ' || t[0] == '\t')) t.remove_prefix(1);
+    const std::string_view w = first_word(t);
+    if (w != "if" && w != "for" && w != "while" && w != "else" && w != "do") return false;
+    if (t.ends_with('{') || t.ends_with(';') || t.ends_with('}') || t.ends_with(',')) return false;
+    if (w == "do" || (w == "else" && first_word(trim_left(t.substr(4))) != "if")) return t.size() == w.size();
+    if (w == "else") t = trim_left(t.substr(4));  // ("else if (x)": as "if (x)")
+    // (Its condition closed on this line: "if (a &&" goes on, its own continuation.)
+    int depth = 0;
+    for (const char c : t) depth += c == '(' ? 1 : c == ')' ? -1 : 0;
+    return depth == 0 && t.ends_with(')');
+}
+
 // Whether the line after this code is a level further in.
 bool opens(const IndentRules& r, std::string_view t) {
     if (t.empty()) return false;
+    if (r.c_like && (c_label(t) || c_bare_head(t))) return true;
     const char e = t.back();
     if (r.brackets && (e == '(' || e == '[' || e == '{')) return true;
     if (r.colon && e == ':') return true;
@@ -349,6 +378,7 @@ bool opens(const IndentRules& r, std::string_view t) {
 // Whether this code starts by closing a level.
 bool closes(const IndentRules& r, std::string_view t) {
     if (t.empty()) return false;
+    if (r.c_like && c_label(t)) return true;
     if (r.brackets && (t[0] == ')' || t[0] == ']' || t[0] == '}')) return true;
     return one_of(r.closers, first_word(t));
 }
@@ -3567,12 +3597,33 @@ std::string indent_after(const IndentRules& r, const Editor& ed, u64 line, u64 e
     const std::string code = code_of(ed, line, end, marker);
     if (opens(r, code)) return indent.append(unit);
     if (one_of(r.enders, first_word(code))) return outdent(ed, std::move(indent), unit);
+    // (C's: the one statement under "if (x)" ended, back as far as the head,
+    // the outermost of heads one in the other.)
+    if (r.c_like && (code.ends_with(';') || code.ends_with('}'))) {
+        for (u64 at = line; at > 0;) {
+            u64 above = at - 1;
+            while (above > 0 && first_nonblank(ed, above) == ed.line_end(above)) --above;
+            const u64 above_text = first_nonblank(ed, above);
+            if (above_text == ed.line_end(above) || !c_bare_head(code_of(ed, above, ed.line_end(above), marker))) break;
+            const std::string head = ed.buf.text(ed.buf.line_start(above), above_text - ed.buf.line_start(above));
+            if (head.size() >= indent.size()) break;
+            indent = head;
+            at = above;
+        }
+    }
     return indent;
 }
 
 bool closer_typed(const IndentRules& r, const Editor& ed, u64 sign, u32 ch) {
     if (ch >= 0x80 || word_byte(static_cast<char>(ch))) return false;
     // (With no closing words, as in the C-like languages, only a closing bracket itself can be one: nothing read.)
+    if (r.c_like && (ch == ':' || ch == '{')) {  // (C's label, its ":" typed; a "{" alone under a head with no brace)
+        const u64 line = ed.buf.line_of(sign), text = first_nonblank(ed, line);
+        if (ch == '{') return text == sign;
+        if (sign <= text || sign - text > 64) return false;
+        std::string t = ed.buf.text(text, sign - text);
+        return c_label(t + ':');
+    }
     if (!*r.closers) return r.brackets && (ch == ')' || ch == ']' || ch == '}') && first_nonblank(ed, ed.buf.line_of(sign)) == sign;
     // (Looked for in the few bytes before it, read at once: most signs are typed far from a line's start.)
     char w[64];
@@ -3597,13 +3648,19 @@ bool closer_typed(const IndentRules& r, const Editor& ed, u64 sign, u32 ch) {
 bool closer_indent(const IndentRules& r, const Editor& ed, u64 line, std::string_view unit, std::string_view marker, std::string* want) {
     if (line == 0) return false;
     const u64 start = ed.buf.line_start(line), text = first_nonblank(ed, line);
-    if (!closes(r, code_of(ed, line, ed.line_end(line), marker))) return false;
+    const std::string code = code_of(ed, line, ed.line_end(line), marker);
+    const bool brace = r.c_like && code.starts_with('{');  // (C's "{" alone under "if (x)": as far in as the head)
+    if (!brace && !closes(r, code)) return false;
     u64 above = line - 1;
     while (above > 0 && first_nonblank(ed, above) == ed.line_end(above)) --above;
     const u64 above_start = ed.buf.line_start(above), above_text = first_nonblank(ed, above);
     if (above_text == ed.line_end(above)) return false;  // (no code above it)
     *want = ed.buf.text(above_start, above_text - above_start);
-    if (!opens(r, code_of(ed, above, ed.line_end(above), marker))) *want = outdent(ed, std::move(*want), unit);
+    if (brace) {
+        if (!c_bare_head(code_of(ed, above, ed.line_end(above), marker))) return false;
+    } else if (!opens(r, code_of(ed, above, ed.line_end(above), marker))) {
+        *want = outdent(ed, std::move(*want), unit);
+    }
     u32 cols = 0;
     for (const char c : *want) cols = c == '\t' ? (cols / ed.tab_width + 1) * ed.tab_width : cols + 1;
     return cols < ed.col_between(start, text);
