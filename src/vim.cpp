@@ -12,6 +12,7 @@
 #include "casemap.hpp"
 #include "fuzzy.hpp"
 #include "threads.hpp"
+#include "calc.hpp"
 #include "utf8.hpp"
 
 namespace blit {
@@ -57,6 +58,19 @@ int kind_of(u8 c, bool big) {
     if (c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == 0) return 0;
     if (big) return 2;
     return std::isalnum(c) || c == '_' || c >= 0x80 ? 2 : 1;
+}
+
+// The same for the character at `at` (or the one a byte in the middle of
+// a character is in), by its code point: past ASCII as Vim's utf_class()
+// has it (word_class), so an em dash or a curly quote is punctuation, an
+// emoji a word of its own, and a run of CJK ideographs a word.
+int kind_at(Peek& p, u64 at, bool big) {
+    u8 c = p.at(at);
+    if (c < 0x80) return kind_of(c, big);
+    for (int k = 0; k < 3 && is_cont(c) && at > 0; ++k) c = p.at(--at);
+    const u8 b[4] = {c, p.at(at + 1), p.at(at + 2), p.at(at + 3)};
+    const u32 w = word_class(decode_utf8(b, 4).cp);
+    return w == 0 ? 0 : big ? 2 : static_cast<int>(w);
 }
 
 std::string utf8_of(u32 cp) {
@@ -398,7 +412,7 @@ struct Walk {
     bool empty() { return bol() && eol(); }    // on an empty line
     u8 ch() { return eol() ? 0 : p.at(at); }  // (0 at a line's end, as Vim's gchar_pos() has it)
     bool white() { return ch() == ' ' || ch() == '\t'; }
-    int cls(bool big) { return kind_of(ch(), big); }
+    int cls(bool big) { return eol() ? 0 : kind_at(p, at, big); }
     bool last_line() {
         const u64 e = ed.line_end(ed.buf.line_of(at));
         return e >= ed.buf.size() || e + (p.at(e) == '\r' ? 2 : 1) >= ed.buf.size();
@@ -1437,6 +1451,13 @@ void Vim::store(char name, std::string text, bool linewise, bool yank, const cha
         regs_[name] = r;
     }
     if (yank && !name) regs_['0'] = r;
+    // (With 'clipboard': a yank or delete with no register on the system's
+    // clipboard too, "+ for unnamedplus and "* for unnamed.)
+    if (!name && clipboard) {
+        if ((clipboard & 2 || !primary_set) && clipboard_set) clipboard_set(r->text);
+        if (clipboard & 1 && primary_set) primary_set(r->text);
+        clip_put_ = r->text;
+    }
     regs_['"'] = std::move(r);
 }
 
@@ -1454,6 +1475,16 @@ std::shared_ptr<const Vim::Register> Vim::fetch(char name) {
         else if (clipboard_get) r.text = clipboard_get();
         r.linewise = !r.text.empty() && r.text.back() == '\n';
         return std::make_shared<const Register>(std::move(r));
+    }
+    if ((!name || name == '"') && clipboard) {
+        // (With 'clipboard': what another program copied since the last
+        // yank here is what p puts; else the register, linewise or blockwise as it was.)
+        std::string now = (clipboard & 2 || !primary_get) ? (clipboard_get ? clipboard_get() : std::string()) : primary_get();
+        if (!now.empty() && now != clip_put_) {
+            Register r{std::move(now)};
+            r.linewise = r.text.back() == '\n';
+            return std::make_shared<const Register>(std::move(r));
+        }
     }
     if (name == '.') return made(last_inserted_);
     if (name == '/') return made(pattern_.text);
@@ -1872,31 +1903,31 @@ bool Vim::motion(Editor& ed, u32 c, bool ctrl, u32 count, bool counted, Motion* 
         for (u32 i = 0; i < count; ++i) {
             if (how == 0) {
                 const u64 from = at;
-                const int k = kind_of(p.at(at), big);
+                const int k = kind_at(p, at, big);
                 if (k != 0)
-                    while (at < size && kind_of(p.at(at), big) == k) at = ed.next_char(at);
-                while (at < size && kind_of(p.at(at), big) == 0) {
+                    while (at < size && kind_at(p, at, big) == k) at = ed.next_char(at);
+                while (at < size && kind_at(p, at, big) == 0) {
                     if (p.at(at) == '\n' && at > from && (at == 0 || p.at(at - 1) == '\n')) break;  // an empty line is a word
                     at = char_after(ed, p, at);
                 }
             } else if (how == 1) {
                 if (at < size) at = ed.next_char(at);
-                while (at < size && kind_of(p.at(at), big) == 0) at = char_after(ed, p, at);
-                const int k = kind_of(p.at(at), big);
-                while (at < size && ed.next_char(at) < size && kind_of(p.at(ed.next_char(at)), big) == k) at = ed.next_char(at);
+                while (at < size && kind_at(p, at, big) == 0) at = char_after(ed, p, at);
+                const int k = kind_at(p, at, big);
+                while (at < size && ed.next_char(at) < size && kind_at(p, ed.next_char(at), big) == k) at = ed.next_char(at);
             } else if (how == 2) {
                 if (at > 0) at = ed.prev_char(at);
-                while (at > 0 && kind_of(p.at(at), big) == 0) {
+                while (at > 0 && kind_at(p, at, big) == 0) {
                     if (p.at(at) == '\n' && p.at(at - 1) == '\n') break;
                     at = char_before(ed, p, at);
                 }
-                const int k = kind_of(p.at(at), big);
-                while (k != 0 && at > 0 && kind_of(p.at(ed.prev_char(at)), big) == k) at = ed.prev_char(at);
+                const int k = kind_at(p, at, big);
+                while (k != 0 && at > 0 && kind_at(p, ed.prev_char(at), big) == k) at = ed.prev_char(at);
             } else {
-                const int k = kind_of(p.at(at), big);
+                const int k = kind_at(p, at, big);
                 if (k != 0)
-                    while (at > 0 && kind_of(p.at(at), big) == k) at = ed.prev_char(at);
-                while (at > 0 && kind_of(p.at(at), big) == 0) {
+                    while (at > 0 && kind_at(p, at, big) == k) at = ed.prev_char(at);
+                while (at > 0 && kind_at(p, at, big) == 0) {
                     if (p.at(at) == '\n' && p.at(at - 1) == '\n') break;
                     at = char_before(ed, p, at);
                 }
@@ -2312,18 +2343,18 @@ bool Vim::motion(Editor& ed, u32 c, bool ctrl, u32 count, bool counted, Motion* 
                 // (or next), to the next blank, as they stand (as Vim does).
                 u64 at = cur;
                 const u64 end = ed.line_end(line);
-                while (at < end && kind_of(p.at(at), false) != 2) ++at;
+                while (at < end && kind_at(p, at, false) < 2) ++at;
                 const bool keyword = at < end;
                 if (!keyword)
-                    for (at = cur; at < end && kind_of(p.at(at), false) == 0;) ++at;
+                    for (at = cur; at < end && kind_at(p, at, false) == 0;) ++at;
                 if (at >= end) {
                     message_ = "E348: No string under cursor";
                     return m.ok = false, true;
                 }
-                const int kind = kind_of(p.at(at), false);
+                const int kind = kind_at(p, at, false);
                 u64 lo = at, hi = at;
-                while (lo > ed.buf.line_start(line) && kind_of(p.at(lo - 1), false) == kind) --lo;
-                while (hi < end && (keyword ? kind_of(p.at(hi), false) == 2 : kind_of(p.at(hi), false) != 0)) ++hi;
+                while (lo > ed.buf.line_start(line) && kind_at(p, lo - 1, false) == kind) --lo;
+                while (hi < end && (keyword ? kind_at(p, hi, false) >= 2 : kind_at(p, hi, false) != 0)) ++hi;
                 // (A mark on the sign or space before the word is that character's, not the word's.)
                 if (!at_char(ed, p, lo)) lo = ed.next_char(ed.prev_char(lo));
                 if (lo >= hi) return m.ok = false, true;
@@ -3880,8 +3911,49 @@ u32 Vim::insert_key(Editor& ed, const VimKey& k) {
     }
     if (read_only) return kHandled;
     if (insert_count_ > 1 && !retyping_) insert_keys_.push_back(k);  // (only with a count: they are to be typed again)
+    if (await_ == kExprRegister) {
+        // <C-r>= then an expression and Enter: its value put in, worked out
+        // as the calculator does (+ - * / % ** << >> & | ^ ~, any base);
+        // Esc, nothing.
+        if (k.kind == VimKey::kEsc) {
+            await_ = kNothing;
+            message_.clear();
+            return kHandled;
+        }
+        if (k.kind == VimKey::kBackspace) {
+            if (expr_.empty()) await_ = kNothing;
+            else expr_.pop_back();
+            message_ = await_ == kNothing ? std::string() : "=" + expr_;
+            return kHandled;
+        }
+        if (k.kind == VimKey::kEnter) {
+            await_ = kNothing;
+            CalcValue v;
+            std::string why;
+            if (!calc_eval(expr_, &v, &why)) {
+                message_ = "E15: Invalid expression: \"" + expr_ + "\"" + (why.empty() ? std::string() : " (" + why + ")");
+                return kHandled;
+            }
+            message_.clear();
+            const std::vector<std::string> rows = calc_rows(v);
+            typed_ = rows.empty() ? std::string() : rows[0];
+            if (!typed_.empty()) ed.insert(typed_);
+            return typed_.empty() ? static_cast<u32>(kHandled) : static_cast<u32>(kHandled) | static_cast<u32>(kTyped);
+        }
+        if (k.kind == VimKey::kChar && !k.ctrl) {
+            expr_ += utf8_of(k.ch);
+            message_ = "=" + expr_;
+        }
+        return kHandled;
+    }
     if (await_ == kInsertRegister) {  // <C-r> and a register's name: its text, as if typed
         await_ = kNothing;
+        if (k.kind == VimKey::kChar && k.ch == '=' && !k.ctrl) {
+            await_ = kExprRegister;
+            expr_.clear();
+            message_ = "=";
+            return kHandled;
+        }
         if (k.kind != VimKey::kChar) return kHandled;
         typed_ = k.ch < 128 ? fetch(static_cast<char>(k.ch))->text : std::string();
         if (!typed_.empty()) ed.insert(typed_);
@@ -3916,9 +3988,9 @@ u32 Vim::insert_key(Editor& ed, const VimKey& k) {
                     if (k.ch == 'w') {
                         Peek p(ed.buf);
                         at = cur;
-                        while (at > floor && kind_of(p.at(char_before(ed, p, at)), false) == 0) at = char_before(ed, p, at);
-                        const int kind = at > floor ? kind_of(p.at(char_before(ed, p, at)), false) : 0;
-                        while (at > floor && kind_of(p.at(char_before(ed, p, at)), false) == kind) at = char_before(ed, p, at);
+                        while (at > floor && kind_at(p, char_before(ed, p, at), false) == 0) at = char_before(ed, p, at);
+                        const int kind = at > floor ? kind_at(p, char_before(ed, p, at), false) : 0;
+                        while (at > floor && kind_at(p, char_before(ed, p, at), false) == kind) at = char_before(ed, p, at);
                     }
                     if (at < cur) ed.replace(at, cur, "");
                 }
@@ -4880,7 +4952,7 @@ u32 Vim::normal_key(Editor& ed, const VimKey& k) {
         // word's last character the first step stays where it is).
         Peek pk(ed.buf);
         const u64 next = ed.next_char(cur);
-        const bool big = c == 'W', last = next >= ed.buf.size() || kind_of(pk.at(next), big) != kind_of(pk.at(cur), big);
+        const bool big = c == 'W', last = next >= ed.buf.size() || kind_at(pk, next, big) != kind_at(pk, cur, big);
         if (last && times == 1) {
             m.to = cur;
             m.inclusive = true;
@@ -5876,6 +5948,7 @@ void Vim::preview_command(Editor& ed) {
         o.smart_case = icase < 0 && smart_case;
         o.last_sub = last_with_;
         p = compiled(parts[0].find("%V") != std::string::npos && ed_now_ ? visual_area_atoms(*ed_now_, parts[0]) : parts[0], o);
+        if (p.re) p.text = parts[0];  // (said as typed)
     }
     if (p.empty() || p.bad()) return;
     pattern_ = p;
@@ -5946,7 +6019,9 @@ void Vim::substitute(Editor& ed, u64 line0, u64 line1, std::string_view rest, bo
         o.ignore_case = icase == 1 || (icase < 0 && ignore_case);
         o.smart_case = icase < 0 && smart_case;
         o.last_sub = last_with_;
-        p = compiled(parts[0].empty() ? pattern_.text : parts[0].find("%V") != std::string::npos && ed_now_ ? visual_area_atoms(*ed_now_, parts[0]) : parts[0], o);
+        const std::string src = parts[0].empty() ? pattern_.text : parts[0];
+        p = compiled(src.find("%V") != std::string::npos && ed_now_ ? visual_area_atoms(*ed_now_, src) : src, o);
+        if (p.re) p.text = src;  // (said as typed)
     }
     if (p.empty()) {
         message_ = "E35: No previous regular expression";
@@ -6111,7 +6186,11 @@ Vim::Pattern Vim::typed_pattern(std::string_view typed, bool smart) const {
     o.ignore_case = ignore_case;
     o.smart_case = smart && smart_case;
     o.last_sub = last_with_;
-    if (typed.find("%V") != std::string_view::npos && ed_now_) return compiled(visual_area_atoms(*ed_now_, typed), o);
+    if (typed.find("%V") != std::string_view::npos && ed_now_) {
+        Pattern p = compiled(visual_area_atoms(*ed_now_, typed), o);
+        if (p.re) p.text = std::string(typed);  // (said as typed: E486 names \%V, not the lines it was written out as)
+        return p;
+    }
     return compiled(typed, o);
 }
 
@@ -6426,6 +6505,10 @@ void Vim::run_one(Editor& ed, std::string line) {
     if (line[at] == 's' && at + 1 < line.size() && !std::isalpha(static_cast<u8>(line[at + 1])) && line[at + 1] != ' ' && line[at + 1] != '!')
         return substitute(ed, line0, line1, std::string_view(line).substr(at + 1));
     if ((line[at] == '&' || line.substr(at) == "s") && !last_sub_.empty()) return substitute(ed, line0, line1, last_sub_, line.substr(at) == "&&");  // :s and :& again, :&& with its flags
+    if ((line[at] == '&' || line.substr(at) == "s") && last_sub_.empty()) {
+        message_ = "E35: No previous regular expression";
+        return;
+    }
     if (line[at] == '>' || line[at] == '<') {
         // :> and :>>> (a level each), with a count after: that many lines from the last.
         const char op = line[at];
@@ -6625,8 +6708,15 @@ void Vim::run_one(Editor& ed, std::string line) {
                    "nnoremap", "inoremap", "vnoremap", "xnoremap", "onoremap", "unmap", "nunmap", "iunmap", "vunmap", "xunmap", "ounmap", "command", "com", "delcommand", "delc",
                    "ls", "buffers", "files", "reg", "registers", "di", "display", "marks", "ju", "jumps", "cn", "cne", "cnext", "cp", "cpr", "cprev", "cprevious", "cN",
                    "cNe", "cNext", "cfir", "cfirst", "cr", "crewind", "cla", "clast", "cc", "cope", "copen", "cw", "cwindow", "ccl", "cclose", "cdo", "cfdo", "cfil", "Cfilter",
-                   "cfilter", "cl", "clist"})) {
+                   "cfilter", "cl", "clist", "pw", "pwd", "cd", "chd", "chdir", "lcd", "lch", "lchdir", "tcd", "tch", "tchdir", "te", "ter", "term", "terminal",
+                   "windo", "wind", "bufdo", "bufd", "tabdo", "tabd", "mak", "make", "changes"})) {
         outside(name, arg, bang);
+    } else if (is({"ret", "retab"})) {
+        if (refuse()) return;
+        if (!ranged) line0 = 0, line1 = n - 1;
+        retab(ed, line0, line1, bang, arg);
+    } else if (is({"let"})) {
+        let(ed, arg);
     } else {
         message_ = "E492: Not an editor command: " + line;
     }
@@ -7044,6 +7134,138 @@ std::vector<std::string> Vim::registers_list(std::string_view which) const {
         const auto it = regs_.find(key);
         if (it != regs_.end() && it->second) row(r, *it->second);
     }
+    return out;
+}
+
+// :retab[!] [N]: the runs of blanks with a tab in them made again, at the
+// same columns: as spaces where the file is indented with spaces, else as
+// tabs (and spaces to make up the rest); with !, runs of spaces too. N: the
+// tab width they are made for, which the text has from then on (the runs
+// read at the width it had).
+void Vim::retab(Editor& ed, u64 line0, u64 line1, bool bang, std::string_view arg) {
+    u32 to = ed.tab_width;
+    if (!arg.empty()) {
+        u32 n = 0;
+        for (const char c : arg) {
+            if (!std::isdigit(static_cast<u8>(c)) || n > 1000) {
+                message_ = "E475: Invalid argument: " + std::string(arg);
+                return;
+            }
+            n = n * 10 + static_cast<u32>(c - '0');
+        }
+        if (n == 0) {
+            message_ = "E487: Argument must be positive";
+            return;
+        }
+        to = n;
+    }
+    bool tabs = false;
+    ed.guess_indent(&tabs);
+    const u32 from = std::max<u32>(1, ed.tab_width);
+    ed.begin_group();
+    for (u64 l = std::min(line1, lines_of(ed) - 1) + 1; l-- > line0;) {
+        const u64 ls = ed.buf.line_start(l);
+        const std::string text = ed.buf.text(ls, ed.line_end(l) - ls);
+        // (The runs, from the line's end: each made again where it is.)
+        std::vector<std::pair<size_t, size_t>> runs;
+        for (size_t i = 0; i < text.size();) {
+            if (text[i] != ' ' && text[i] != '\t') {
+                ++i;
+                continue;
+            }
+            size_t j = i;
+            bool tab = false;
+            while (j < text.size() && (text[j] == ' ' || text[j] == '\t')) tab = tab || text[j++] == '\t';
+            if (tab || (bang && tabs && j - i > 1)) runs.push_back({i, j});
+            i = j;
+        }
+        for (size_t k = runs.size(); k-- > 0;) {
+            const auto [i, j] = runs[k];
+            ed.tab_width = from;
+            u64 c0 = ed.col_between(ls, ls + i), c1 = c0;
+            for (size_t x = i; x < j; ++x) c1 = text[x] == '\t' ? (c1 / from + 1) * from : c1 + 1;
+            std::string made;
+            if (!tabs) {
+                made.assign(c1 - c0, ' ');
+            } else {
+                u64 c = c0;
+                while ((c / to + 1) * to <= c1) made += '\t', c = (c / to + 1) * to;
+                made.append(c1 - c, ' ');
+            }
+            if (made != std::string_view(text).substr(i, j - i)) ed.replace(ls + i, ls + j, made);
+        }
+    }
+    ed.tab_width = to;
+    ed.end_group();
+    go(ed, std::min(ed.cursor(), ed.buf.size()));
+}
+
+// :let @r = 'text' (or "text", with its escapes; or @s, another register):
+// a register given text, as Vim's :let does. (Registers only: blit has no
+// Vim script variables.)
+void Vim::let(Editor& ed, std::string_view arg) {
+    (void)ed;
+    std::string_view a = trimmed(arg);
+    if (a.size() < 2 || a[0] != '@') {
+        message_ = "E15: Only registers can be set with :let here (:let @r = 'text')";
+        return;
+    }
+    const char reg = a[1] == '@' ? '"' : a[1];
+    a = trimmed(a.substr(2));
+    bool append = false;
+    if (a.starts_with(".=")) append = true, a.remove_prefix(2);
+    else if (a.starts_with("=")) a.remove_prefix(1);
+    else return void(message_ = "E15: Invalid expression: " + std::string(arg));
+    a = trimmed(a);
+    std::string text;
+    if (a.size() >= 2 && a.front() == '\'' && a.back() == '\'') {
+        for (size_t i = 1; i + 1 < a.size(); ++i) {
+            text += a[i];
+            if (a[i] == '\'' && a[i + 1] == '\'') ++i;  // ('' is a quote)
+        }
+    } else if (a.size() >= 2 && a.front() == '"' && a.back() == '"') {
+        for (size_t i = 1; i + 1 < a.size(); ++i) {
+            if (a[i] != '\\' || i + 2 >= a.size()) {
+                text += a[i];
+                continue;
+            }
+            const char e = a[++i];
+            text += e == 'n' ? '\n' : e == 't' ? '\t' : e == 'r' ? '\r' : e == 'e' ? '\x1b' : e;
+        }
+    } else if (a.size() == 2 && a[0] == '@') {
+        text = fetch(a[1] == '@' ? '"' : a[1])->text;
+    } else {
+        message_ = "E15: Invalid expression: " + std::string(a) + " (a string in quotes, or a register: @a)";
+        return;
+    }
+    if (reg == '/') {
+        pattern_ = Pattern{text, ignore_case, false, nullptr, {}};
+        search_off_ = {};
+        highlight_on_ = true;
+        return;
+    }
+    const bool upper = reg >= 'A' && reg <= 'Z';
+    if (!(reg == '"' || reg == '+' || reg == '*' || reg == '-' || (reg >= 'a' && reg <= 'z') || upper || (reg >= '0' && reg <= '9'))) {
+        message_ = "E354: Invalid register name: '" + std::string(1, reg) + "'";
+        return;
+    }
+    if (append) text = fetch(upper ? static_cast<char>(reg - 'A' + 'a') : reg)->text + text;
+    const bool linewise = !text.empty() && text.back() == '\n';
+    store(upper && append ? static_cast<char>(reg - 'A' + 'a') : reg == '"' ? 0 : reg, std::move(text), linewise, true, "\n");
+}
+
+// :changes: the change list, the newest last, `>` where g; and g, are.
+std::vector<std::string> Vim::changes_list(const Editor& ed) const {
+    std::vector<std::string> out{"change line  col text"};
+    for (size_t i = 0; i < changes_.size(); ++i) {
+        const u64 at = std::min(changes_[i], ed.buf.size());
+        const u64 l = ed.buf.line_of(at), s0 = ed.buf.line_start(l);
+        char head[48];
+        const size_t back = changes_.size() - i;
+        std::snprintf(head, sizeof head, "%c%6zu %5llu %4llu ", i == change_at_ ? '>' : ' ', back, static_cast<unsigned long long>(l + 1), static_cast<unsigned long long>(at - s0));
+        out.push_back(head + shown_text(ed.buf.text(s0, std::min<u64>(ed.line_end(l) - s0, 200))));
+    }
+    if (change_at_ >= changes_.size()) out.push_back(">");
     return out;
 }
 

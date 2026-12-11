@@ -1881,6 +1881,30 @@ private:
     // open files it changed saved where they had no changes of their own;
     // the others named, in words to add to what is said (empty: none).
     std::string save_changed(const std::vector<u64>& clean, const std::vector<u64>& dirty);
+    // Changes made to many files at once (Replace in files, a rename's
+    // workspace edit): the text each file not open had before and has after,
+    // and the undo states of each open one, so that "Undo the last change to
+    // files" puts all of them back (appfind.cpp).
+    struct FilesUndo {
+        std::string what;  // ("the replace in files", "the rename")
+        struct File {
+            std::string path, before, after;
+        };
+        std::vector<File> files;
+        struct Open {
+            u64 doc = 0, before = 0, after = 0;  // (its undo states before and after)
+            bool saved = false;                  // (and saved after, as it had no changes of its own)
+        };
+        std::vector<Open> open;
+    };
+    FilesUndo files_undo_;
+    // Those files not open written (as safewrite.hpp says). all: each looked
+    // at first, and none written if one cannot be, and those written put
+    // back if one then fails (half a rename is worse than none); else each
+    // that fails is passed over. *failed: those not written, and why.
+    bool files_write(std::vector<FilesUndo::File>& files, bool all, std::vector<std::string>* failed);
+    void files_undo();
+    static std::string files_said(const std::vector<std::string>& names);  // "a, b and c" (the first 5, then how many more)
     void find_in_file(bool replace = false);     // appcommands.cpp: a search in the file in front (Vim's /, or a box without modes; with "Replace with", the box), from the word or selection
     // The box that finds in the file in front (kFindFile), with "Replace
     // with" under it if asked; Search in files with that field (Cmd+Shift+H);

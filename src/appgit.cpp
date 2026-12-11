@@ -18,6 +18,7 @@
 #include "app.hpp"
 #include "secretscan.hpp"
 #include "build.hpp"
+#include "encoding.hpp"
 #include "fsio.hpp"
 #include "texdata.hpp"
 #include "imagetabs.hpp"
@@ -694,8 +695,79 @@ void App::reread_written(const std::string& path, const std::string& text) {
     d.disk_stamp = stamp_of(d.ed.path);
 }
 
-// Reads a file again (or takes these bytes for it), keeping the cursor's line and the view.
+namespace {
+
+// The lines of `now` that differ from the editor's text put in their place,
+// as one step that undo takes back, the text then marked saved: its undo
+// history, marks, folds and carets kept, and the cursor on the same text
+// (Vim's 'undoreload'). False, with nothing done, where the lines cannot be
+// lined up to make `now` exactly (a last line that lost its line break).
+bool reread_lines(Editor& ed, std::string_view now) {
+    const std::string was = ed.buf.text(0, ed.buf.size());
+    const std::vector<GitHunk> hunks = diff_lines(line_hashes(was), line_hashes(now));
+    auto starts = [](std::string_view t) {
+        std::vector<u64> s{0};
+        for (size_t i = 0; i < t.size(); ++i)
+            if (t[i] == '\n') s.push_back(i + 1);
+        return s;
+    };
+    const std::vector<u64> a = starts(was), b = starts(now);
+    auto at = [](const std::vector<u64>& s, u64 size, i64 l) { return l >= 0 && static_cast<size_t>(l) < s.size() ? s[static_cast<size_t>(l)] : size; };
+    struct Cut {
+        u64 a0, a1, b0, b1;
+    };
+    std::vector<Cut> cuts;
+    i64 shift = 0;  // (a line of `now`, less this, is that line of the editor's)
+    for (const GitHunk& h : hunks) {
+        const i64 b0 = h.line, b1 = b0 + h.count, a0 = b0 - shift, a1 = a0 + h.removed;
+        cuts.push_back({at(a, was.size(), a0), at(a, was.size(), a1), at(b, now.size(), b0), at(b, now.size(), b1)});
+        shift += static_cast<i64>(h.count) - static_cast<i64>(h.removed);
+    }
+    std::string made;
+    u64 from = 0;
+    for (const Cut& c : cuts) {
+        if (c.a0 < from || c.a1 < c.a0 || c.b1 < c.b0) return false;
+        made.append(was, from, c.a0 - from);
+        made.append(now.substr(c.b0, c.b1 - c.b0));
+        from = c.a1;
+    }
+    if (from > was.size()) return false;
+    made.append(was, from);
+    if (made != now) return false;
+    ed.begin_group();
+    for (size_t k = cuts.size(); k-- > 0;) ed.replace(cuts[k].a0, cuts[k].a1, now.substr(cuts[k].b0, cuts[k].b1 - cuts[k].b0));
+    ed.end_group();
+    ed.mark_saved();
+    return true;
+}
+
+}  // namespace
+
+// Reads a file again (or takes these bytes for it), keeping the cursor's
+// line and the view. A plain UTF-8 file of up to 8 MB keeps more: only its
+// lines that changed are put in their place, as one step that undo takes
+// back (reread_lines), so its undo history, marks, folds and carets
+// outlive another program's change (a formatter's, git checkout's, an
+// agent's), and the language server and the syntax hear of the lines that
+// changed, as they would of typing.
 void App::reread(Pane& p, Doc& d, const std::string* bytes) {
+    constexpr u64 kInPlaceMost = 8u << 20;
+    if (!d.nb && !d.mlx && d.encoding == 0 && !d.binary && !d.loading && d.ed.buf.size() <= kInPlaceMost && (bytes || !is_remote(d.ed.path))) {
+        std::string read;
+        const std::string* now = bytes;
+        if (!now && fs_read(d.ed.path, &read, kInPlaceMost + 1) && read.size() <= kInPlaceMost) now = &read;
+        if (now && now->size() <= kInPlaceMost && encoding_guess(std::string_view(*now).substr(0, 64u << 10), now->size() <= (64u << 10)) == Encoding::kUtf8 &&
+            reread_lines(d.ed, *now)) {
+            git_.forget(d.id);
+            d.disk_moved = false;  // (what is on disk is what it has now)
+            d.hunks_asked = d.hunks_rev = d.blame_asked = d.blame_rev = d.widest_rev = d.indent_rev = ~0ull;
+            d.blame.reset();
+            ++d.blame_gen;
+            p.cache_rev = ~0ull;
+            dirty_ = true;
+            return;
+        }
+    }
     Pane* const focused = pane_;
     Doc* const front = p.doc;
     const u64 line = d.ed.buf.line_of(d.ed.cursor());

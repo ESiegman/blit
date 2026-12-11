@@ -7,6 +7,7 @@
 #include <dirent.h>
 #include <glob.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <set>
@@ -21,6 +22,8 @@
 #include <thread>
 
 #include "app.hpp"
+#include "applua.hpp"
+#include "safewrite.hpp"
 #include "secret.hpp"
 #include "remote.hpp"
 #include "encoding.hpp"
@@ -1307,7 +1310,8 @@ void App::Find::files_ask(App& a) {
 // Every hit replaced. A file open in a tab is changed there (one undo step)
 // and saved, unless it had changes of its own, which are not written for
 // it (the bottom line names it); any other is read, changed and written,
-// here or on another machine.
+// here or on another machine, what it had kept: "Undo the last change to
+// files" puts every one of them back.
 void App::Find::files_replace(App& a) {
     Find& f = *a.find_;
     f.asking = false;
@@ -1321,8 +1325,10 @@ void App::Find::files_replace(App& a) {
     const bool rules = f.regex;
     const u64 most = f.walked_opt.max_file_bytes;
     u64 hits = 0, changed = 0;
-    std::string failed;
+    std::vector<std::string> failed;
     std::vector<u64> clean, dirty;  // (the open files changed: saved after, unless they had changes of their own)
+    FilesUndo undo{"the replace in files", {}, {}};
+    std::vector<u64> counts;  // (the hits in each of undo.files)
     for (const u32 i : files) {
         const std::string rel(r->index->path(i));
         const std::string full = index_path(*r->index, rel);
@@ -1332,33 +1338,149 @@ void App::Find::files_replace(App& a) {
         if (a.find_open(full_path(full), &where, &at)) {
             Doc& d = *where->docs[at];
             if (d.read_only || d.loading) {
-                failed = rel;
+                failed.push_back(rel + (d.read_only ? " (read only)" : " (still loading)"));
                 continue;
             }
             const bool had_changes = d.ed.modified();
+            const u64 before = d.ed.save_point();
             n = Vim::replace_all(d.ed, p, with, rules, 0, d.ed.buf.size() + 1);
             where->cache_rev = ~0ull;
-            if (n) (had_changes ? dirty : clean).push_back(d.id);
+            if (n) {
+                (had_changes ? dirty : clean).push_back(d.id);
+                undo.open.push_back({d.id, before, d.ed.save_point(), !had_changes});
+            }
         } else {
-            std::string text, err;
+            std::string text;
             if (!fs_read(full, &text, most + 1) || text.size() > most) {
-                failed = rel;
+                failed.push_back(rel + (text.size() > most ? " (too large)" : " (cannot be read)"));
                 continue;
             }
-            const std::string out = Vim::replace_text(text, p, with, rules, &n);
-            if (n && !fs_write(full, out, &err)) {
-                failed = rel + " (" + err + ")";
-                continue;
+            std::string out = Vim::replace_text(text, p, with, rules, &n);
+            if (n) {
+                undo.files.push_back({full, std::move(text), std::move(out)});
+                counts.push_back(n);
             }
+            continue;
         }
         hits += n;
         changed += n ? 1 : 0;
     }
+    {
+        std::vector<FilesUndo::File> want = undo.files;
+        std::vector<std::string> unwritten;
+        a.files_write(undo.files, false, &unwritten);
+        for (size_t k = 0, w = 0; k < want.size(); ++k) {  // (the hits of those written counted)
+            if (w < undo.files.size() && undo.files[w].path == want[k].path) {
+                hits += counts[k];
+                ++changed;
+                ++w;
+            }
+        }
+        for (std::string& u : unwritten) failed.push_back(std::move(u));
+    }
     a.find_close(true);
     const std::string unsaved = a.save_changed(clean, dirty);
+    for (FilesUndo::Open& o : undo.open)
+        if (o.saved && a.find_doc(o.doc) && a.find_doc(o.doc)->ed.modified()) o.saved = false;  // (not saved after all: a question, a failure)
+    if (!undo.files.empty() || !undo.open.empty()) a.files_undo_ = std::move(undo);
     if (a.cfg_.modal) a.vim_attach();
     say(a, "Replaced " + std::to_string(hits) + (hits == 1 ? " hit in " : " hits in ") + std::to_string(changed) + (changed == 1 ? " file" : " files") +
-               (failed.empty() ? std::string() : "; not in " + failed) + unsaved);
+               (failed.empty() ? std::string() : "; not in " + std::to_string(failed.size()) + (failed.size() == 1 ? " file: " : " files: ") + files_said(failed)) + unsaved);
+}
+
+std::string App::files_said(const std::vector<std::string>& names) {
+    std::string out;
+    const size_t shown = std::min<size_t>(names.size(), 5);
+    for (size_t i = 0; i < shown; ++i) out += (i == 0 ? "" : i + 1 == names.size() ? " and " : ", ") + names[i];
+    if (names.size() > shown) out += " and " + std::to_string(names.size() - shown) + " more";
+    return out;
+}
+
+bool App::files_write(std::vector<FilesUndo::File>& files, bool all, std::vector<std::string>* failed) {
+    const size_t failed_before = failed->size();
+    auto name = [](const std::string& path) { return std::string(base_name(path)); };
+    if (all) {
+        // (Each looked at first: one that is read-only, or cannot be
+        // written, and none is.)
+        for (const FilesUndo::File& f : files) {
+            if (is_remote(f.path)) continue;
+            if (file_read_only(f.path)) failed->push_back(name(f.path) + " (read-only)");
+            else if (::access(f.path.c_str(), W_OK) != 0) failed->push_back(name(f.path) + " (" + std::strerror(errno) + ")");
+        }
+        if (failed->size() != failed_before) {
+            files.clear();
+            return false;
+        }
+    }
+    std::vector<FilesUndo::File> written;
+    for (FilesUndo::File& f : files) {
+        std::string err;
+        if (fs_write(f.path, f.after, &err)) {
+            written.push_back(std::move(f));
+            continue;
+        }
+        failed->push_back(name(f.path) + " (" + err + ")");
+        if (all) {  // (those written put back: none changed)
+            for (const FilesUndo::File& w : written) fs_write(w.path, w.before, &err);
+            written.clear();
+            break;
+        }
+    }
+    files = std::move(written);
+    return failed->size() == failed_before;
+}
+
+// The last change to many files at once put back: each file not open that
+// still has what it was given, its text before written again (read again
+// in a tab opened since, as a step undo takes back); each open one taken
+// back to its undo state before, if it is still in the one after (and
+// saved again if it was saved then). One changed since is let be, and said.
+void App::files_undo() {
+    FilesUndo u = std::exchange(files_undo_, {});
+    if (u.files.empty() && u.open.empty()) return notify("No change to files to undo", 1);
+    std::vector<std::string> since, failed;
+    std::vector<u64> save;
+    size_t done = 0;
+    for (const FilesUndo::Open& o : u.open) {
+        Doc* d = find_doc(o.doc);
+        if (!d) continue;
+        if (d->ed.save_point() != o.after || !d->ed.undo_to(o.before)) {
+            since.push_back(base_name(d->ed.path));
+            continue;
+        }
+        for (const std::unique_ptr<Pane>& p : panes_) p->cache_rev = ~0ull;
+        if (o.saved) save.push_back(d->id);
+        ++done;
+    }
+    for (const FilesUndo::File& f : u.files) {
+        const std::string name(base_name(f.path));
+        Pane* where = nullptr;
+        size_t at = 0;
+        Doc* open = find_open(is_remote(f.path) ? f.path : full_path(f.path), &where, &at) ? where->docs[at].get() : nullptr;
+        std::string now, err;
+        if (open ? open->ed.modified() || open->ed.buf.size() != f.after.size() || open->ed.buf.text(0, open->ed.buf.size()) != f.after
+                 : !fs_read(f.path, &now, f.after.size() + 1) || now != f.after) {
+            since.push_back(name);
+            continue;
+        }
+        if (!fs_write(f.path, f.before, &err)) {
+            failed.push_back(name + " (" + err + ")");
+            continue;
+        }
+        if (open) {
+            reread(*where, *open, &f.before);
+            open->disk_stamp = stamp_of(open->ed.path);
+        }
+        ++done;
+    }
+    save_docs(save);
+    if (cfg_.modal) vim_attach();
+    find_stale();
+    dirty_ = true;
+    std::string said = "Put back " + std::to_string(done) + (done == 1 ? " file" : " files") + " (" + u.what + ")";
+    if (!since.empty()) said += "; changed since, so let be: " + files_said(since);
+    if (!failed.empty()) said += "; not written: " + files_said(failed);
+    notify(said, since.empty() && failed.empty() ? 0 : 1);
 }
 
 // Search in files' hits for a results tab (appresults.cpp): those on show

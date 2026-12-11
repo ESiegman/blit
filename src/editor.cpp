@@ -484,6 +484,9 @@ u64 Editor::off_at(u64 line, u32 want, bool nearest) const {
 // ---------------------------------------------------------------- movement
 
 void Editor::move_to(u64 off, bool select) {
+    // (A move that is not an edit's ends a typing run: what is typed after
+    // it is a step of its own, even back where the run ended.)
+    if (!undo_.empty() && std::min(off, buf.size()) != cursor_) undo_.back().sealed = true;
     cursor_ = std::min(off, buf.size());
     if (!select) anchor_ = cursor_;
     want_col_ = ~0u;
@@ -567,7 +570,15 @@ u64 Editor::word_edge(u64 off, int dir) const {
             next = c < 0x80 ? off - 1 : prev_char(off);
             if (c >= 0x80) c = byte(next);
         }
-        const bool word = char_class(c) == 1;
+        // (Past ASCII by its code point, as Vim's word motions have it: an
+        // em dash or a curly quote is no part of a word.)
+        bool word = char_class(c) == 1;
+        if (c >= 0x80) {
+            u8 b[4] = {};
+            const u64 at = dir > 0 ? off : next;
+            buf.read(at, reinterpret_cast<char*>(b), 4);
+            word = word_class(decode_utf8(b, 4).cp) >= 2;
+        }
         if (in_word && !word) return off;
         in_word = in_word || word;
         off = next;
@@ -603,26 +614,26 @@ void Editor::select_word(u64 off) {
         move_to(off, false);
         return;
     }
-    int cls = char_class(static_cast<u8>(c));
-    u64 lo = off, hi = off + 1;
-    char win[256];
-    for (bool going = true; going && lo > 0;) {
-        const u64 n = buf.read(lo - std::min<u64>(lo, sizeof win), win, std::min<u64>(lo, sizeof win));
-        going = false;
-        for (u64 k = n; k > 0; --k) {
-            if (win[k - 1] == '\n' || char_class(static_cast<u8>(win[k - 1])) != cls) break;
-            --lo;
-            going = k == 1;
-        }
+    // (The run of characters of the class of the one there: a word, signs or
+    // blanks; past ASCII by code point, so a CJK run or an emoji is one.)
+    auto cls_at = [&](u64 at) -> u32 {
+        u8 b[4] = {};
+        const u64 n = buf.read(at, reinterpret_cast<char*>(b), 4);
+        if (n == 0 || b[0] == '\n') return ~0u;
+        if (b[0] < 0x80) return static_cast<u32>(char_class(b[0]));
+        const u32 w = word_class(decode_utf8(b, static_cast<size_t>(n)).cp);
+        return w == 0 ? 0u : w == 1 ? 2u : w == 2 ? 1u : 0x100u + w;  // (char_class's numbers: 1 a word, 2 a sign)
+    };
+    const u32 cls = cls_at(off);
+    u64 lo = off, hi = next_char(off);
+    for (int guard = 0; lo > 0 && guard < (1 << 20); ++guard) {
+        const u64 b = prev_char(lo);
+        if (cls_at(b) != cls) break;
+        lo = b;
     }
-    for (bool going = true; going;) {
-        const u64 n = buf.read(hi, win, sizeof win);
-        going = false;
-        for (u64 k = 0; k < n; ++k) {
-            if (win[k] == '\n' || char_class(static_cast<u8>(win[k])) != cls) break;
-            ++hi;
-            going = k + 1 == n;
-        }
+    for (int guard = 0; hi < buf.size() && guard < (1 << 20); ++guard) {
+        if (cls_at(hi) != cls) break;
+        hi = next_char(hi);
     }
     anchor_ = cluster_edge(lo, off + 1);
     cursor_ = cluster_edge(hi, ~0ull);
@@ -702,7 +713,9 @@ void Editor::apply(u64 off, u64 remove_len, std::string_view text, Kind kind) {
     // Runs of typing, backspace and forward delete fold into one undo step.
     if (!undo_.empty() && !undo_.back().sealed && undo_.back().kind == kind) {
         Edit& p = undo_.back();
-        if (kind == kTyping && remove_len == 0 && p.off + p.cur_len == off && text != "\n" && text != "\r\n") {
+        // (Typing joins the run before it, unless it comes after a pause
+        // of a second or more: a run is what was typed in one go.)
+        if (kind == kTyping && remove_len == 0 && p.off + p.cur_len == off && text != "\n" && text != "\r\n" && e.when_ms - p.when_ms < 1000) {
             p.cur_len += text.size();
             p.cursor1 = e.cursor1;
             p.when_ms = e.when_ms;
@@ -749,6 +762,67 @@ void Editor::apply(u64 off, u64 remove_len, std::string_view text, Kind kind) {
     }
     e.id = next_id_++;
     undo_.push_back(std::move(e));
+    if (group_depth_ == 0) undo_trim();
+}
+
+// Typing at several carets: the step a key's edits made (from `from` on)
+// joined to the step of the key before when that was typing at as many
+// carets and each caret goes on where it left off, as one caret's typing
+// run is joined. One undo then takes back what was typed at each, not one
+// character of it. (A line break, a pause of a second, a caret moved: a
+// step of its own.)
+void Editor::caret_typing_join(size_t from) {
+    const size_t n = undo_.size() - std::min(from, undo_.size());
+    if (n < 2 || from < n || redo_.size()) return;
+    const u64 g = undo_[from].group, pg = undo_[from - 1].group;
+    if (g == 0 || pg == 0 || g == pg) return;
+    u64 shift = 0;  // (what the carets before this one put in, in this step)
+    for (size_t k = 0; k < n; ++k) {
+        const Edit& e = undo_[from + k];
+        const Edit& p = undo_[from - n + k];
+        if (e.group != g || p.group != pg || e.kind != kTyping || p.kind != kTyping || !e.stash.empty() || !p.stash.empty() || e.cur_len == 0) return;
+        if (e.off != p.off + p.cur_len + shift || e.when_ms - p.when_ms >= 1000) return;
+        char c[8];
+        const u64 got = buf.read(e.off, c, std::min<u64>(e.cur_len, sizeof c));
+        if (e.cur_len > sizeof c || std::memchr(c, '\n', static_cast<size_t>(got))) return;
+        shift += e.cur_len;
+    }
+    for (size_t k = from; k < undo_.size(); ++k) undo_[k].group = pg;
+}
+
+// The oldest undo steps let go of, past undo_levels (a group of edits is
+// one step), and the branches that fork from them. The text as it was
+// after the last one let go of is where undo stops now (the saved state,
+// if it was that one).
+void Editor::undo_trim() {
+    if (group_depth_ > 0 || undo_levels == 0 || undo_.size() <= undo_levels) return;
+    auto starts = [&](size_t i) { return i == 0 || undo_[i].group == 0 || undo_[i - 1].group != undo_[i].group; };
+    size_t steps = 0;
+    for (size_t i = 0; i < undo_.size(); ++i) steps += starts(i);
+    if (steps <= undo_levels) return;
+    size_t cut = 0;
+    for (size_t left = steps - undo_levels; cut < undo_.size(); ++cut)
+        if (starts(cut) && left-- == 0) break;
+    if (cut == 0 || cut >= undo_.size()) return;
+    if (saved_id_ == undo_[cut - 1].id) saved_id_ = 0;
+    // (A branch forking before the cut, or from one that does, goes; the rest fork as far from the new start less.)
+    std::vector<bool> gone(branches_.size());
+    for (size_t b = 0; b < branches_.size(); ++b) gone[b] = branches_[b].depth < cut;
+    for (bool more = true; more;) {
+        more = false;
+        for (size_t b = 0; b < branches_.size(); ++b)
+            if (!gone[b] && branches_[b].parent >= 0 && gone[static_cast<size_t>(branches_[b].parent)]) gone[b] = more = true;
+    }
+    std::vector<i64> index(branches_.size(), -1);
+    std::vector<Branch> kept;
+    for (size_t b = 0; b < branches_.size(); ++b)
+        if (!gone[b]) index[b] = static_cast<i64>(kept.size()), kept.push_back(std::move(branches_[b]));
+    for (Branch& k : kept) {
+        if (k.parent >= 0) k.parent = index[static_cast<size_t>(k.parent)];
+        k.depth -= cut;
+    }
+    branches_ = std::move(kept);
+    undo_.erase(undo_.begin(), undo_.begin() + static_cast<std::ptrdiff_t>(cut));
 }
 
 // The other carets, through an edit: a place after what was taken out

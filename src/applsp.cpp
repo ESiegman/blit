@@ -1169,62 +1169,79 @@ void App::sync_lsp() {
 
 // A workspace edit (a rename, a fix): a file open in a tab is changed there,
 // as one step that undo takes back; any other is read, changed and written,
-// here or on another machine. *said: how much changed, in words.
+// here or on another machine, what it had kept for "Undo the last change to
+// files". All or nothing: each file is read, changed and looked at first,
+// and if one cannot be (read-only, not readable, still loading), none is
+// changed; one whose write then fails has those written before it put
+// back. *said: how much changed, in words.
 bool App::lsp_apply(const LspWorkspaceEdit& e, std::string* said) {
     size_t edits = 0, files = 0;
-    std::string failed;
+    std::vector<std::string> failed;
+    std::vector<FilesUndo::File> closed;
+    for (const LspFileEdit& f : e.files) {
+        if (const Doc* d = lsp_edit_doc(f.path)) {
+            if (d->read_only || d->loading) failed.push_back(std::string(base_name(f.path)) + (d->read_only ? " (read only)" : " (still loading)"));
+            continue;
+        }
+        std::string text;
+        if (!fs_read(f.path, &text, 64u << 20)) {
+            failed.push_back(std::string(base_name(f.path)) + " (cannot be read)");
+            continue;
+        }
+        std::vector<Change> c;
+        for (const LspTextEdit& t : f.edits) {
+            const u64 a0 = Lsp::offset_in(text, t.l0, t.c0, e.utf16), a1 = Lsp::offset_in(text, t.l1, t.c1, e.utf16);
+            if (a1 >= a0) c.push_back({a0, a1, t.text});
+        }
+        if (c.empty()) continue;
+        sort_changes(c);
+        std::string out = text;
+        for (const Change& x : c) out.replace(x.start, x.end - x.start, x.text);
+        closed.push_back({f.path, std::move(text), std::move(out)});
+        edits += c.size();
+        ++files;
+    }
+    if (failed.empty()) files_write(closed, true, &failed);
+    if (!failed.empty()) {
+        *said = "nothing changed, as " + std::to_string(failed.size()) + (failed.size() == 1 ? " file cannot be: " : " files cannot be: ") + files_said(failed);
+        if (!e.unsupported.empty()) *said += "; not done either: " + e.unsupported;
+        return false;
+    }
+    FilesUndo undo{"the language server's edit", std::move(closed), {}};
     for (const LspFileEdit& f : e.files) {
         Doc* d = lsp_edit_doc(f.path);
+        if (!d) continue;
         std::vector<Change> c;
-        if (d) {
-            if (d->read_only || d->loading) {
-                failed = f.path;
-                continue;
-            }
-            for (const LspTextEdit& t : f.edits) {
-                const u64 a0 = Lsp::offset_at(d->ed.buf, t.l0, t.c0, e.utf16), a1 = Lsp::offset_at(d->ed.buf, t.l1, t.c1, e.utf16);
-                if (a1 >= a0) c.push_back({a0, a1, t.text});
-            }
-            sort_changes(c);
-            Editor& ed = d->ed;
-            u64 cur = ed.cursor();
-            ed.begin_group();
-            for (const Change& x : c) {
-                ed.replace(x.start, x.end, x.text);
-                if (x.end <= cur) cur = cur + x.text.size() - (x.end - x.start);
-                else if (x.start < cur) cur = x.start + std::min<u64>(x.text.size(), cur - x.start);
-            }
-            ed.end_group();
-            ed.move_to(std::min(cur, ed.buf.size()), false);
-        } else {
-            std::string text, out, err;
-            if (!fs_read(f.path, &text, 64u << 20)) {
-                failed = f.path;
-                continue;
-            }
-            for (const LspTextEdit& t : f.edits) {
-                const u64 a0 = Lsp::offset_in(text, t.l0, t.c0, e.utf16), a1 = Lsp::offset_in(text, t.l1, t.c1, e.utf16);
-                if (a1 >= a0) c.push_back({a0, a1, t.text});
-            }
-            sort_changes(c);
-            out = text;
-            for (const Change& x : c) out.replace(x.start, x.end - x.start, x.text);
-            if (!fs_write(f.path, out, &err)) {
-                failed = f.path + " (" + err + ")";
-                continue;
-            }
+        for (const LspTextEdit& t : f.edits) {
+            const u64 a0 = Lsp::offset_at(d->ed.buf, t.l0, t.c0, e.utf16), a1 = Lsp::offset_at(d->ed.buf, t.l1, t.c1, e.utf16);
+            if (a1 >= a0) c.push_back({a0, a1, t.text});
         }
+        if (c.empty()) continue;
+        sort_changes(c);
+        Editor& ed = d->ed;
+        const u64 before = ed.save_point();
+        u64 cur = ed.cursor();
+        ed.begin_group();
+        for (const Change& x : c) {
+            ed.replace(x.start, x.end, x.text);
+            if (x.end <= cur) cur = cur + x.text.size() - (x.end - x.start);
+            else if (x.start < cur) cur = x.start + std::min<u64>(x.text.size(), cur - x.start);
+        }
+        ed.end_group();
+        ed.move_to(std::min(cur, ed.buf.size()), false);
+        undo.open.push_back({d->id, before, ed.save_point(), false});
         edits += c.size();
-        files += c.empty() ? 0 : 1;
+        ++files;
     }
+    const bool closed_changed = !undo.files.empty();
+    if (closed_changed || undo.open.size() > 1) files_undo_ = std::move(undo);
     for (const std::unique_ptr<Pane>& p : panes_) p->cache_rev = ~0ull;
     if (cfg_.modal) vim_attach();
     find_stale();
     dirty_ = true;
     *said = std::to_string(edits) + (edits == 1 ? " edit in " : " edits in ") + std::to_string(files) + (files == 1 ? " file" : " files");
-    if (!failed.empty()) *said += "; not in " + failed;
     if (!e.unsupported.empty()) *said += "; not done: " + e.unsupported;
-    return failed.empty();
+    return true;
 }
 
 Doc* App::lsp_edit_doc(const std::string& path) {

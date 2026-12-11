@@ -151,13 +151,20 @@ struct Mapping {
     std::atomic<char*> base{nullptr};
     std::atomic<size_t> len{0};
 };
-constinit Mapping g_maps[64];
+// (64 at a time, in chunks that are added as more files are open and never
+// freed: the signal handler walks them with no lock and no allocation.)
+struct MapChunk {
+    Mapping slots[64];
+    std::atomic<MapChunk*> next{nullptr};
+};
+constinit MapChunk g_maps;
 constinit std::atomic<bool> g_guard_installed{false};
 struct sigaction g_old_bus, g_old_segv;
 
 void on_bad_page(int sig, siginfo_t* info, void* ctx) {
     char* addr = static_cast<char*>(info->si_addr);
-    for (Mapping& m : g_maps) {
+    for (MapChunk* c = &g_maps; c; c = c->next.load(std::memory_order_acquire))
+    for (Mapping& m : c->slots) {
         char* base = m.base.load(std::memory_order_acquire);
         if (!base || addr < base || addr >= base + m.len.load(std::memory_order_acquire)) continue;
         const size_t page = static_cast<size_t>(sysconf(_SC_PAGESIZE));
@@ -184,18 +191,28 @@ void guard_mapping(char* base, size_t len) {
         sigaction(SIGBUS, &sa, &g_old_bus);
         sigaction(SIGSEGV, &sa, &g_old_segv);  // some systems report it this way
     }
-    for (Mapping& m : g_maps) {
-        char* expected = nullptr;
-        if (m.base.load() == nullptr) {
-            m.len.store(len);
-            if (m.base.compare_exchange_strong(expected, base)) return;
+    for (MapChunk* c = &g_maps;;) {
+        for (Mapping& m : c->slots) {
+            char* expected = nullptr;
+            if (m.base.load() == nullptr) {
+                m.len.store(len);
+                if (m.base.compare_exchange_strong(expected, base)) return;
+            }
         }
+        MapChunk* next = c->next.load(std::memory_order_acquire);
+        if (!next) {  // (all taken: another chunk)
+            auto* more = new MapChunk;
+            if (c->next.compare_exchange_strong(next, more, std::memory_order_acq_rel)) next = more;
+            else delete more;
+        }
+        c = next;
     }
 }
 
 void unguard_mapping(char* base) {
-    for (Mapping& m : g_maps)
-        if (m.base.load() == base) m.base.store(nullptr);
+    for (MapChunk* c = &g_maps; c; c = c->next.load(std::memory_order_acquire))
+        for (Mapping& m : c->slots)
+            if (m.base.load() == base) m.base.store(nullptr);
 }
 
 }  // namespace
@@ -205,7 +222,22 @@ void unguard_mapping(char* base) {
 
 Buffer::Buffer() { root_ = leaves_.alloc(); }
 
+// A large file's pages copied on a thread of their own (own_map): the copy,
+// then put in the mapping's place in one step (mremap), as own_map does on
+// the main thread for a smaller one.
+struct MapCopy {
+    std::thread thread;
+};
+
+void Buffer::map_copy_wait() {
+    if (!map_copy_) return;
+    map_copy_->thread.join();
+    delete map_copy_;
+    map_copy_ = nullptr;
+}
+
 void Buffer::drop_map() {
+    map_copy_wait();
 #if !defined(_WIN32)
     if (map_ && map_is_mmap_) {
         unguard_mapping(static_cast<char*>(map_));
@@ -232,6 +264,32 @@ void Buffer::own_map() {
 #if !defined(_WIN32)
     char* base = static_cast<char*>(map_);
 #if defined(__linux__)
+    // (A large one on a thread of its own: the first key typed in a 1 GB
+    // log does not wait for it. The edits meanwhile go to the buffer's own
+    // blocks, never to the mapping, and its pages read the same until the
+    // copy takes their place; one cut short meanwhile reads as zeros, as
+    // guard_mapping has it.)
+    if (map_len_ >= (64u << 20) && !map_copy_) {
+        const size_t len = map_len_;
+        map_copy_ = new MapCopy;
+        map_copy_->thread = std::thread([base, len] {
+            void* own = mmap(nullptr, len, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+            if (own != MAP_FAILED) {
+                std::memcpy(own, base, len);
+                mprotect(own, len, PROT_READ);
+                if (mremap(own, len, len, MREMAP_MAYMOVE | MREMAP_FIXED, base) != MAP_FAILED) return;
+                munmap(own, len);
+            }
+            if (mprotect(base, len, PROT_READ | PROT_WRITE) != 0) return;  // (else each page written to, as below)
+            const size_t page = static_cast<size_t>(sysconf(_SC_PAGESIZE));
+            for (size_t at = 0; at < len; at += page) {
+                std::atomic_ref<char> c(base[at]);
+                c.store(c.load(std::memory_order_relaxed), std::memory_order_relaxed);
+            }
+            mprotect(base, len, PROT_READ);
+        });
+        return;
+    }
     // Copied into memory of its own, put in the mapping's place in one step.
     void* own = mmap(nullptr, map_len_, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (own != MAP_FAILED) {
@@ -254,6 +312,7 @@ void Buffer::own_map() {
 }
 
 Buffer::~Buffer() {
+    map_copy_wait();
     for (char* b : blocks_) std::free(b);
     drop_map();
 }
@@ -422,6 +481,7 @@ bool Buffer::save_file(const char* path, std::string* err, unsigned flags) {
     const int got = w.begin(path, flags);
     if (got == SafeWrite::kOpen) {
         if (w.in_place() && map_is_mmap_ && !map_owned_) own_map();
+        if (w.in_place()) map_copy_wait();  // (its own before the file is written over)
         if (write_pieces(w) && w.commit()) return true;
     }
     if (err) *err = "cannot save: " + (w.path().empty() ? std::string(path) : w.path()) + " (" + w.why() + ")";

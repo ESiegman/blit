@@ -16,6 +16,7 @@
 #include <limits>
 #include <map>
 #include <chrono>
+#include <memory>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -1105,6 +1106,39 @@ void wrap_test() {
     Wrap::breaks("short", 10, 4, &b);
     check(b.empty(), "wrap: a line that fits");
 
+    // Random texts, widths and edits (EDIT-19): a width change that measures
+    // only the lines that may not fit, and lines put in or taken out (the
+    // sums made again only from there), give what a Wrap made afresh does.
+    {
+        u64 seed = 5;
+        auto next = [&] { return seed = seed * 6364136223846793005ull + 1442695040888963407ull, static_cast<u32>(seed >> 33); };
+        for (int round = 0; round < 200; ++round) {
+            std::string text;
+            for (u32 n = next() % 400; n-- > 0;) text += "ab \n\t\xC3\xA9xyz "[next() % 12];
+            Editor ed;
+            ed.open_bytes({}, text);
+            Wrap w;
+            u32 width = 8 + next() % 40;
+            w.set(&ed, 1, nullptr, 0, width, 4);
+            for (int step = 0; step < 20; ++step) {
+                if (next() % 2) {
+                    width = 8 + next() % 40;
+                    w.set(&ed, 1, nullptr, 0, width, 4);
+                } else {
+                    const u64 at = next() % (ed.buf.size() + 1);
+                    ed.move_to(at, false);
+                    ed.move_to(std::min<u64>(ed.buf.size(), at + next() % 6), true);
+                    ed.insert(std::string("\n\nxx yy zz qq\n", next() % 14));
+                }
+                Wrap fresh;
+                fresh.set(&ed, 2, nullptr, 0, width, 4);
+                bool same = fresh.rows() == w.rows();
+                for (u64 l = 0; same && l < ed.buf.line_count(); ++l) same = fresh.row_of(l) == w.row_of(l) && fresh.rows_of(l) == w.rows_of(l);
+                if (!same) fail("wrap: kept through width changes and edits as a fresh one is", static_cast<u64>(round), step);
+            }
+        }
+    }
+
     Editor ed;
     ed.insert("one\ntwo three four five six seven\nend\n");
     Wrap w;
@@ -1414,6 +1448,26 @@ void truncated_file_test() {
         }
         std::fclose(f);
         if (e.text(0, e.size()) != "mine " + body) fail(cut ? "an edited file cut short on disk" : "an edited file written over on disk", 0, 0);
+    }
+    // More files open than one chunk of the guard holds (64, EDIT-21): the
+    // 80th, cut short on disk, still reads (as zeros) instead of killing
+    // the program.
+    {
+        std::vector<std::unique_ptr<Buffer>> open;
+        std::vector<std::string> paths;
+        for (int i = 0; i < 80; ++i) {
+            paths.push_back(path + "." + std::to_string(i));
+            f = std::fopen(paths.back().c_str(), "wb");
+            std::fwrite(body.data(), 1, 1u << 16, f);
+            std::fclose(f);
+            open.push_back(std::make_unique<Buffer>());
+            if (!open.back()->load_file(paths.back().c_str(), &err)) fail("load for the many-files guard test", static_cast<u64>(i), 0);
+        }
+        f = std::fopen(paths.back().c_str(), "wb");
+        std::fclose(f);
+        if (open.back()->text(0, open.back()->size()).size() != (1u << 16)) fail("the 80th file cut short on disk: read, not a crash", 0, 0);
+        open.clear();
+        for (const std::string& p : paths) std::remove(p.c_str());
     }
     std::remove(path.c_str());
 #endif
@@ -6644,6 +6698,12 @@ void vim_test() {
         {"|a\nb\nc\nd", "d/c/0<CR>", "|d"},
         {"|a/b c", "/a\\/b/e<CR>", "a/|b c"},
         {"|a/b c", "/[/]b/e<CR>", "a/|b c"},
+        // Word motions past ASCII by code point, as Vim's: an em dash is punctuation, an emoji and a CJK run each a word.
+        {"|foo\xE2\x80\x94" "bar baz", "dw", "|\xE2\x80\x94" "bar baz"},
+        {"|a\xF0\x9F\x98\x80" "b c", "dw", "|\xF0\x9F\x98\x80" "b c"},
+        {"|\xE3\x80\x8C\xE6\x97\xA5\xE6\x9C\xAC\xE3\x80\x8D", "dw", "|\xE6\x97\xA5\xE6\x9C\xAC\xE3\x80\x8D"},
+        {"|\xE6\x97\xA5\xE6\x9C\xAC\xE3\x81\xA7\xE3\x81\x99", "w", "\xE6\x97\xA5\xE6\x9C\xAC|\xE3\x81\xA7\xE3\x81\x99"},
+        {"|caf\xC3\xA9 bar", "dw", "|bar"},
         // The undo tree in the order its states were made: g- and g+ across branches, :earlier and :later.
         {"|abc", "xxuix<Esc>g-", "|c"},
         {"|abc", "xxuix<Esc>g-g-", "|bc"},

@@ -761,6 +761,14 @@ void App::apply_config(Config next) {
     if (crash_changed) crash_start();
     if (python_changed) py_pin();  // (every folder's Python looked for again)
     remote_settings();  // (the next connection's hello says the times)
+    Editor::undo_levels = cfg_.undo_levels;  // (each text's oldest steps let go of past it, at its next edit)
+    vim_.clipboard = 0;  // (editor.clipboard: "unnamed", "unnamedplus", or both, a comma between)
+    for (size_t at = 0; at <= cfg_.clipboard.size();) {
+        const size_t comma = std::min(cfg_.clipboard.find(',', at), cfg_.clipboard.size());
+        const std::string_view one = std::string_view(cfg_.clipboard).substr(at, comma - at);
+        vim_.clipboard |= one == "unnamed" ? 1 : one == "unnamedplus" ? 2 : 0;
+        at = comma + 1;
+    }
     for (const std::unique_ptr<Pane>& p : panes_) {
         for (const std::shared_ptr<Doc>& d : p->docs) d->ed.tab_width = cfg_.tab_width;
         p->cache_rev = ~0ull;  // columns depend on the tab width

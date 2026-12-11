@@ -552,6 +552,7 @@ void App::commands_create() {
     own("Toggle soft wrap", {key(SDLK_Z, kA)}, [this] { wrap_toggle(); });
     own("Show the file's local history", {}, [this] { history_show(); });
     own("Show the undo tree", {}, [this] { undo_tree_show(); });
+    own("Undo the last change to files (Replace in files, a rename)", {}, [this] { files_undo(); });
     own("Undo in the selection only (later edits elsewhere kept)", {}, [this] { undo_region(); });
     own("Show the clipboard history", {}, [this] { clip_history_show(); });
     own("Calculator\xE2\x80\xA6", {}, [this] { calc_open({}); });

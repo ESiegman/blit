@@ -1206,6 +1206,83 @@ bool App::vim_list(const VimRequest& q) {
         vim_float("Jumps", jump_lines());
         return true;
     }
+    if (is({"changes"})) {
+        vim_float("Changes", vim_.changes_list(pane_->doc->ed));
+        return true;
+    }
+    if (is({"pw", "pwd"})) {  // the folder worked in (relative names are from it)
+        const std::string* root = panel_root();
+        notify(root ? *root : full_path("."));
+        return true;
+    }
+    if (is({"cd", "chd", "chdir", "lcd", "lch", "lchdir", "tcd", "tch", "tchdir"})) {
+        // :cd DIR: that folder worked in, as Open a folder does (a relative
+        // one from the folder worked in now; none, home; -, the one before).
+        static std::string before;
+        const std::string* root = panel_root();
+        const std::string now = root ? *root : full_path(".");
+        const char* home = std::getenv("HOME");
+        std::string to = q.arg;
+        if (to.empty() || to == "~") to = home ? home : "";
+        else if (to.starts_with("~/") && home) to = home + to.substr(1);
+        else if (to == "-") to = before;
+        else if (to[0] != '/' && !is_remote(to)) to = now + (now.ends_with("/") ? "" : "/") + to;
+        while (to.size() > 1 && to.ends_with("/")) to.pop_back();
+        SDL_PathInfo info;
+        if (to.empty()) return notify(q.arg == "-" ? "E186: No previous directory" : "E472: Command failed", 1), true;
+        if (!is_remote(to) && (!SDL_GetPathInfo(to.c_str(), &info) || info.type != SDL_PATHTYPE_DIRECTORY)) return notify("E344: Can't find directory \"" + q.arg + "\"", 1), true;
+        before = now;
+        project_open(to);
+        return true;
+    }
+    if (is({"te", "ter", "term", "terminal"})) {  // a terminal (with a command, running it), in the terminals' split
+        const std::string* root = panel_root();
+        if (q.arg.empty()) return term_new(), true;
+        if (Pane* dock = dock_show(pane_)) focus_pane(dock);
+        term_open(root ? *root : std::string(), q.arg, q.arg);
+        return true;
+    }
+    if (is({"mak", "make"})) {  // the build task; with arguments, make with them in a terminal
+        if (q.arg.empty()) return build_run(-1), true;
+        const std::string* root = panel_root();
+        if (Pane* dock = dock_show(pane_)) focus_pane(dock);
+        term_open(root ? *root : std::string(), "make " + q.arg, "make " + q.arg);
+        return true;
+    }
+    if (is({"windo", "wind", "bufdo", "bufd", "tabdo", "tabd"})) {
+        // :windo CMD: the command in each split, on the file in front of it;
+        // :bufdo (and :tabdo) in each tab of this split. Stopped by an error
+        // (but not by a pattern not found); left in the last one, as Vim.
+        if (q.arg.empty()) return notify("E471: Argument required", 1), true;
+        const bool splits = name.starts_with("wind");
+        std::vector<std::pair<u64, u64>> where;  // (each split's id and the file's)
+        if (splits) {
+            for (const std::unique_ptr<Pane>& p : panes_)
+                if (p->doc && !p->doc->term) where.push_back({p->id, p->doc->id});
+        } else {
+            for (const std::shared_ptr<Doc>& d : pane_->docs)
+                if (!d->term) where.push_back({pane_->id, d->id});
+        }
+        const std::string cmd = q.arg;
+        for (const auto& [pane_id, doc_id] : where) {
+            Pane* p = nullptr;
+            for (const std::unique_ptr<Pane>& x : panes_)
+                if (x->id == pane_id) p = x.get();
+            if (!p) continue;
+            focus_pane(p);
+            bool shown = false;
+            for (size_t i = 0; i < pane_->docs.size(); ++i)
+                if (pane_->docs[i]->id == doc_id) tab_show(i), shown = true;
+            if (!shown || pane_->doc->loading) continue;
+            vim_attach();
+            vim_.say({});
+            vim_.ex(pane_->doc->ed, cmd);
+            vim_after(Vim::kHandled);
+            const std::string& said = vim_.message();
+            if (said.size() > 2 && said[0] == 'E' && std::isdigit(static_cast<u8>(said[1])) && !said.starts_with("E486")) break;
+        }
+        return true;
+    }
     return false;
 }
 

@@ -255,6 +255,8 @@ private:
     size_t map_len_ = 0;
     bool map_is_mmap_ = false;
     bool map_owned_ = false;  // its pages copied, at the first edit (own_map)
+    struct MapCopy* map_copy_ = nullptr;  // (a large file's pages being copied on a thread of their own: own_map)
+    void map_copy_wait();  // (that copy finished, and in the mapping's place)
 
     mutable std::vector<Piece> scratch_;
 };

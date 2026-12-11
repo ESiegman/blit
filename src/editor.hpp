@@ -64,6 +64,10 @@ public:
     Buffer buf;
     std::string path;
     u32 tab_width = 4;  // columns between tab stops
+    // The most undo steps a text keeps (editor.undo_levels, Vim's
+    // 'undolevels'): past it the oldest go (and the branches that fork
+    // from them), and with them the deleted text only they held.
+    static inline u32 undo_levels = 1000;
     EditWatch* watch = nullptr;
     // A second one, for the other splits that show this text: each keeps its
     // own cursor while one of them has the editor (see App::place_view()).
@@ -178,6 +182,7 @@ public:
     template <class F>
     void each_caret(F&& f) {
         if (carets_.empty()) return f();
+        const size_t step_from = group_depth_ == 0 ? undo_.size() : ~size_t{0};
         begin_group();
         carets_.push_back(caret());
         const size_t primary = carets_.size() - 1;
@@ -207,6 +212,7 @@ public:
         set_caret(p);
         merge_carets();
         end_group();
+        if (step_from != ~size_t{0}) caret_typing_join(step_from);
     }
     // The same at every caret but the primary (and any where it is), the
     // primary left as it is: a change made at the primary, made again at
@@ -336,6 +342,7 @@ public:
             for (size_t i = group_from_; i < undo_.size(); ++i) undo_[i].group = g;
         }
         if (!undo_.empty()) undo_.back().sealed = true;
+        undo_trim();
     }
 
     // The undo tree. An edit made after some undos does not lose what was
@@ -420,6 +427,8 @@ private:
 
     bool listening() const { return !listeners_.empty(); }
     void merge_carets();
+    void caret_typing_join(size_t from);  // (typing at several carets: a key's step joined to the one before, as one caret's run is)
+    void undo_trim();                     // (the oldest steps let go of, past undo_levels)
     void shift_carets(u64 off, u64 remove_len, u64 insert_len);
     void shift_spans(u64 off, u64 remove_len, u64 insert_len);
 

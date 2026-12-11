@@ -168,6 +168,13 @@ def test_replacing_in_files(t):
         run(t, "open:%s/src/main.cpp;key:cmd+shift+F;text:needle;key:cmd+shift+H;text:pin;findwait;key:cmd+Return;key:Return;text:j;text:u;text:j;vimdump" % w),
         "NORMAL |  | 2:1 | the needle is here",
     )
+    got = run(t, "open:%s/src/main.cpp;key:cmd+shift+F;text:needle;key:cmd+shift+H;text:pin;findwait;key:cmd+Return;key:Return;command:Undo the last change to files (Replace in files, a rename);vimdump" % w)
+    got += " | %s | %s | %s" % (line(w + "/src/main.cpp", 2), line(w + "/src/helper.hpp", 2), line(w + "/src/deep/inner.txt", 2))
+    t.check(
+        "Undo the last change to files: the files not open put back, and the open one (saved again)",
+        got,
+        "NORMAL | Put back 3 files (the replace in files) | 1:1 | alpha line | the needle is here | // another needle, with a capital |     indented needle line",
+    )
 
 
 def test_find_and_replace_in_the_file(t):
