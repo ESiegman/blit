@@ -1055,6 +1055,12 @@ def test_run_configurations(t):
     t.check('a configuration without its program: said', said[-1] if said else "", 'blit: .blit/run.json: a configuration needs a "name" and a "program" (or "matlab", or a Python "module")')
     t.write("fresh/Makefile", "all:\n\ttrue\n")
     t.check('Edit the run configurations: made, with one to fill in', run(t, t.path("fresh"), "command:Edit the run configurations;frame;lsptext"), '{ /   "configurations": [ /     { /       "name": "fresh", /       "program": "build/fresh", /       "args": [], /       "env": {}, /       "cwd": "." /     } /   ] / } / ')
+    # Firmware (a cross compiler's build): a board to fill in, its chip the linker script's.
+    t.write("fw/Makefile", "all:\n\ttrue\n")
+    t.write("fw/build/CMakeCache.txt", "CMAKE_C_COMPILER:FILEPATH=/opt/arm/bin/arm-none-eabi-gcc\n")
+    t.write("fw/STM32H743ZITX_FLASH.ld", "/* */\n")
+    got = run(t, t.path("fw"), "command:Edit the run configurations;frame;lsptext")
+    t.check('and for firmware, with a board', '"board": { /         "chip": "STM32H743ZITX", /         "elf": "build/fw" /       }' in got, True)
 
 
 SUM_C = "// sums\nint sum(const int* a, int n) {\n    int s = 0;\n    for (int i = 0; i < n; ++i) s += a[i];\n    return s;\n}\n#ifndef STEP\n#error no STEP\n#endif\n"
