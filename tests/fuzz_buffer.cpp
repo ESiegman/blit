@@ -4731,8 +4731,6 @@ void script_test() {
     check(config_set(c, {"themes.mine.background", "\"#102030\"", "x"}).empty() && config_set(c, {"theme.dark", "\"mine\"", "x"}).empty() &&
               std::fabs(c.theme(true).background.g - 0x20 / 255.0f) < 1e-3f,
           "a theme made one colour at a time");
-    check(config_set(c, {"terminal.osc52", "\"ask\"", "x"}).empty() && c.term_osc52 == "ask" && !config_set(c, {"terminal.osc52", "\"maybe\"", "x"}).empty() && c.term_osc52 == "ask",
-          "terminal.osc52");
     check(config_set(c, {"keys.leader", "\" \"", "x"}).empty() && c.key_leader == " " && toml_quote("a\"b\\c\n") == "\"a\\\"b\\\\c\\n\"", "the leader; quoting");
     // The same key twice: the last one counts.
     const Config twice = make_config(std::vector<ConfigSetting>{{"editor.tab_width", "8", "init.lua:1"}, {"editor.tab_width", "3", "init.lua:2"}});

@@ -554,12 +554,6 @@ struct Parser {
             c.term_predict = m;
             return;
         }
-        if (key == "terminal.osc52") {
-            std::string m;
-            if (!as_string(v, &m) || (m != "write" && m != "ask" && m != "off")) return warn("terminal.osc52 should be \"write\", \"ask\" or \"off\"");
-            c.term_osc52 = m;
-            return;
-        }
         if (key == "terminal.paste_confirm" || key == "terminal.env_project" || key == "terminal.env_preset" || key == "terminal.env_run" || key == "terminal.env_file") {
             bool* out = key == "terminal.paste_confirm" ? &c.term_paste_confirm
                         : key == "terminal.env_project" ? &c.term_env_project
@@ -1408,7 +1402,6 @@ const Getter kGetters[] = {
     BLIT_GET("terminal.notify", flag(c.term_notify)),
     BLIT_GET("terminal.paste_confirm", flag(c.term_paste_confirm)),
     BLIT_GET("terminal.predict", str(c.term_predict)),
-    BLIT_GET("terminal.osc52", str(c.term_osc52)),
     BLIT_GET("paths.auto", flag(c.path_auto)),
     BLIT_GET("terminal.env_project", flag(c.term_env_project)),
     BLIT_GET("terminal.env_preset", flag(c.term_env_preset)),

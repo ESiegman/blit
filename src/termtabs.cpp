@@ -292,9 +292,6 @@ struct TermView {
     bool ctrl_backslash = false;  // Ctrl+\ was typed: Ctrl+N next is copy mode, anything else sends it on
     // Typing broadcast to every terminal that has this on.
     bool broadcast = false;
-    // A program's text for the clipboard (OSC 52): said the first time; and
-    // allowed from now on (terminal.osc52 = "ask", answered so).
-    bool clip_said = false, clip_allowed = false;
     // The mouse, told to a program that asked for it: the button held (-1:
     // none), the cell it was last told of, and the wheel's part notches.
     int mouse_button = -1;
@@ -1286,19 +1283,7 @@ TermTabs::News TermTabs::sync(TermView& v) {
             n.clipboard = v.term.take_clipboard(&clip);
             notes = v.term.take_notes();
         }
-        if (n.clipboard) {
-            // (terminal.osc52: off, nothing; "ask", the person asked first;
-            // else set, and said the first time in each terminal: any program
-            // it runs, one on another machine too, can set it unseen.)
-            const int how = v.clip_allowed ? 2 : host_.osc52();
-            if (how != 2) {
-                n.clipboard = false;
-                if (how == 1) n.clipboard_asked = std::move(clip);
-            } else {
-                if (!std::exchange(v.clip_said, true)) n.clipboard_said = std::max<u64>(clip.size(), 1);
-                if (!host_.clipboard_set(clip)) clip_ = std::move(clip);
-            }
-        }
+        if (n.clipboard && !host_.clipboard_set(clip)) clip_ = std::move(clip);
         for (TermNote& t : notes) n.notes.emplace_back(std::move(t.title), std::move(t.body));
     }
     if (v.printed_news.exchange(false)) {
@@ -2532,12 +2517,6 @@ void TermTabs::paste_text(TermView& v, const std::string& given, bool run) {
     v.scroll = 0;
     v.selected = false;
     type(v, out);
-}
-
-void TermTabs::clipboard_allow(TermView& v, const std::string& text, bool always) {
-    v.clip_allowed |= always;
-    v.clip_said = true;
-    if (!host_.clipboard_set(text)) clip_ = text;
 }
 
 void TermTabs::type(TermView& v, std::string_view bytes) {

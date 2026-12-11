@@ -3164,8 +3164,6 @@ private:
     void term_copy_mode();
     // A paste of several lines into a shell asked about first (terminal.paste_confirm).
     void term_paste_ask(u64 doc, const std::string& text);
-    // A program's text for the clipboard asked about first (terminal.osc52 = "ask").
-    void term_clipboard_ask(u64 doc, std::string text);
     // Typing broadcast to several terminals: the one in front on or off, all of them, none.
     void term_broadcast(int how);  // 0 the one in front toggled, 1 every terminal, -1 none
     void term_broadcast_to(const TermView& from, std::string_view bytes);

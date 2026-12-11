@@ -1239,10 +1239,7 @@ is guessed.
   from here first and opened at the port here that reaches it.
 - A program can set the clipboard (OSC 52, as tmux, vim and ssh sessions
   do): what it sets is pasted next. It cannot read it, and what it sets is
-  at most 1 MB. The first time a program in a terminal sets it, the
-  bottom line says so. `terminal.osc52 = "ask"` asks first each time
-  ("Allow", "Allow this terminal from now on", "Do not allow"), and
-  `"off"` never lets a program set it.
+  at most 1 MB.
 - A program's notification (OSC 9, OSC 777 `notify`) is the system's while
   blit is behind another window, else said on the bottom line.
   `terminal.notify = false` keeps them all on the bottom line.

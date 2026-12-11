@@ -89,8 +89,6 @@ public:
         virtual void broadcast(const TermView& from, std::string_view bytes) = 0;
         // Predictive echo for a terminal on another machine (terminal.predict): 0 off, 1 once echoes are slow, 2 on.
         virtual int predict() { return 1; }
-        // What a program's text for the clipboard (OSC 52) does (terminal.osc52): 0 nothing, 1 asked about first, 2 the clipboard set.
-        virtual int osc52() { return 2; }
     };
 
     TermTabs(Host& host, Renderer& gpu);
@@ -165,9 +163,6 @@ public:
     // Text pasted, as Cmd+V pastes it (bracketed when the program asked for
     // it), and Return after it if `run` (a line sent from a file's tab).
     void paste_text(TermView& v, const std::string& text, bool run = false);
-    // Text a program asked to put on the clipboard (News::clipboard_asked),
-    // allowed: put there; `always`, and what it asks from now on too.
-    void clipboard_allow(TermView& v, const std::string& text, bool always);
 
     // Copy mode: Vim's Normal mode over the lines the terminal keeps
     // (Ctrl+\ Ctrl+N); left with i, a, q or Esc.
@@ -197,8 +192,6 @@ public:
         bool follow = false;  // (a follow-file tab's: problems and crashes found, and its end)
         std::vector<std::pair<std::string, std::string>> notes;  // notifications its programs asked for (OSC 9, 777): title, text
         bool clipboard = false;  // its program put text on the clipboard (OSC 52): done
-        u64 clipboard_said = 0;  // (and the first time in this terminal: how many bytes, to be said)
-        std::optional<std::string> clipboard_asked;  // (terminal.osc52 = "ask": the text, for the person to allow first: clipboard_allow)
         std::vector<PrintedPort> printed;  // (on another machine) ports its programs printed they listen on (forward.hpp)
     };
     News sync(TermView& v);

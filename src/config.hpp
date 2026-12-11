@@ -256,9 +256,6 @@ struct Config {
     // taken 30 ms or more, "on", "off". Never for a full-screen program.
     std::string term_predict = "auto";
     bool term_paste_confirm = true;  // a paste of several lines into a shell that has not asked for bracketed paste is asked about first
-    // What a program's text for the clipboard (OSC 52) does: "write" puts it
-    // there (said the first time in each terminal), "ask" asks first, "off" drops it.
-    std::string term_osc52 = "write";
     // What a new terminal's shell is given besides the login shell's own: the
     // project's environment (.blit/env, direnv, mise), the CMake preset's,
     // the run configuration's, and the folder's .env file (appterm.cpp).
