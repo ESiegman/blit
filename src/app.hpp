@@ -809,6 +809,7 @@ private:
     void fwimage_done();
     bool fwimage_busy() const;
     bool fwimage_key(const SDL_KeyboardEvent& k);
+    void fwimage_disassemble(const std::string& elf, u16 machine, const std::string& name, u64 addr, u64 len);  // (d on a function: its instructions, by the toolchain's objdump, in a tab)
     std::string fwimage_board_image();
     void fwimage_compare_ask();
     void fwimage_readback();
@@ -3361,6 +3362,7 @@ private:
     void debug_restart();  // the session ended and started again as it was (built again first, as F5 builds)
     std::string debug_in_terminal(const std::string& arguments);  // (the debugger's runInTerminal: a terminal tab running it; what blit answers)
     u64 debug_terminal(const std::string& dir, const std::string& command, const std::string& title);  // (a terminal tab for the program's input and output)
+    std::unordered_map<u64, std::function<void(int status)>> term_ended_;  // (a terminal's program ended: told, once, by term_sync)
     void debug_attach_pick();
     void debug_attach(i64 pid);
     void debug_ranks();
@@ -4497,6 +4499,8 @@ private:
     void tcl_enter();
     void tcl_command(const std::string& cmd);
     void tcl_sync();
+    std::map<std::string, i64> tcl_reports(const std::string& dir);
+    void tcl_reports_taken(const std::string& cmd, const std::string& output);
     void tcl_object_go(const std::string& name, const std::string& kind);
     void tcl_complete();
     bool tcl_doc(const Doc& d) const;

@@ -77,8 +77,9 @@ def test_the_images(t):
         b("workdir:" + p)
         b("open:" + p + "/fw.elf;settle")
         lines = b.one("fwdump").split("|")
-        t.check("the ELF: its kind, ranges, header", [hashed(l) for l in lines[:2]],
+        t.check("the ELF: its kind, ranges, header", [hashed(l) for l in lines[:1]] + lines[1].split(" · ")[:1],
                 ["fw.elf · ELF · # in 1 range · entry 0x08000" + lines[0][-3:], "32-bit, ARM, little-endian"])
+        t.check("its CPU, instruction set and floats (.ARM.attributes)", re.search(r" · (Cortex-M4|Armv7E-M), Thumb-2, soft-float$", lines[1]) is not None, True)
         elf_range = lines[3] if len(lines) > 3 else ""
         t.check("its range: .text and .data's load copy as one", re.fullmatch(r"  0x08000000–0x080000[0-9a-f]{2}  \d+ B", lines[3] if len(lines) > 3 else "") is not None, True)
         t.check("its sections", [hashed(l) for l in lines if re.match(r"  \.(text|data|bss) ", l)], ["  .text  0x08000000  #  code", "  .data  0x20000000  #  data", "  .bss  0x20000004  #  zeroed"])
@@ -126,5 +127,35 @@ def test_the_images(t):
         t.write("fw/broken.hex", "\n".join(hexl))
         b("open:" + p + "/broken.hex;settle")
         t.check("a record whose checksum is wrong", b.one("fwdump"), "broken.hex: line 3: its checksum is wrong")
+    finally:
+        b.close()
+
+
+def test_an_elfs_symbols(t):
+    # tests/elf's Cortex-M0+ ELF (DWARF 5, its sources' paths mapped to
+    # /blit-fixture): its CPU and floats in its header; Enter on a function
+    # goes to its source (beside the ELF, as the path it was built at is not
+    # here); x shows its bytes; d its instructions, where an objdump for Arm is.
+    t.init(INIT)
+    p = t.path("m")
+    os.makedirs(p)
+    for f in ("motor-m0.elf", "motor.c", "main.c", "motor.h"):
+        shutil.copy(os.path.join(t.here, "elf", f), p)
+    b = t.blit(p + "/main.c", size="1600x900", cwd=p)
+    try:
+        b("workdir:" + p)
+        b("open:" + p + "/motor-m0.elf;settle")
+        lines = b.one("fwdump").split("|")
+        t.check("its CPU, instruction set and floats", lines[1].split(" · ")[1] if " · " in lines[1] else lines[1], "Armv6S-M, Thumb, soft-float")
+        n = [i for i, l in enumerate(lines) if l.startswith("  motor_run ")][0]
+        go = "key:ctrl+Home;" + "key:Down;" * n
+        b(go + "key:Return;frame")
+        t.check("Enter on a function: its source", re.search(r"^motor\.c \|.* Ln 20,", b.one("statusdump")) is not None, True)
+        b("key:ctrl+w;frame;open:" + p + "/motor-m0.elf;settle;" + go + "key:x;frame")
+        t.check("x: its bytes", re.match(r"0000804[0c]  ", b.one("fwdump")) is not None, True)
+        if shutil.which("arm-none-eabi-objdump") or shutil.which("llvm-objdump"):
+            b("key:ctrl+w;frame;open:" + p + "/motor-m0.elf;settle;" + go + "key:d;settle;frame")
+            got = b.one("fwdump")
+            t.check("d: its instructions", "<motor_run>:" in got and "motor.c:20" in got, True)
     finally:
         b.close()

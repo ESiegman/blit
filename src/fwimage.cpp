@@ -1,6 +1,7 @@
 #include "fwimage.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <map>
 
@@ -263,6 +264,99 @@ std::string fw_kind(std::string_view name, std::string_view head) {
     return {};
 }
 
+// An Arm ELF's build attributes (.ARM.attributes, the "aeabi" vendor's,
+// as Arm's ABI addenda lay them out): the CPU it is built for, its
+// instruction set and how floats are passed, in words ("Cortex-M7,
+// Thumb-2, hard-float (FPv5-D16)"); "" for none.
+std::string arm_attributes(const Elf& e) {
+    const std::string_view a = e.machine() == 40 ? e.data(".ARM.attributes") : std::string_view();
+    if (a.size() < 6 || a[0] != 'A') return {};
+    std::string cpu;
+    u64 arch = ~0ull, thumb = 0, fp = 0, vfp_args = 0;
+    bool any = false;
+    auto u32_at = [&](size_t at) {
+        u32 v = 0;
+        for (int i = 0; i < 4; ++i) v |= static_cast<u32>(static_cast<u8>(a[at + (e.little() ? i : 3 - i)])) << (8 * i);
+        return v;
+    };
+    for (size_t sub = 1; sub + 4 <= a.size();) {
+        const u32 len = u32_at(sub);
+        if (len < 4 || sub + len > a.size()) break;
+        const std::string_view body = a.substr(sub + 4, len - 4);
+        sub += len;
+        const size_t nul = body.find('\0');
+        if (nul == std::string_view::npos || body.substr(0, nul) != "aeabi") continue;
+        for (size_t at = nul + 1; at + 5 <= body.size();) {  // (each: a tag, its size, its attributes)
+            const u8 tag = static_cast<u8>(body[at]);
+            u32 n = 0;
+            for (int i = 0; i < 4; ++i) n |= static_cast<u32>(static_cast<u8>(body[at + 1 + (e.little() ? i : 3 - i)])) << (8 * i);
+            if (n < 5 || at + n > body.size()) break;
+            if (tag == 1) {  // (Tag_File: the whole file's)
+                const std::string_view t = body.substr(at + 5, n - 5);
+                size_t i = 0;
+                auto uleb = [&] {
+                    u64 v = 0;
+                    for (int shift = 0; i < t.size() && shift < 64; shift += 7) {
+                        const u8 b = static_cast<u8>(t[i++]);
+                        v |= static_cast<u64>(b & 0x7f) << shift;
+                        if (!(b & 0x80)) break;
+                    }
+                    return v;
+                };
+                auto ntbs = [&] {
+                    const size_t z = t.find('\0', i);
+                    const std::string_view v = t.substr(i, (z == std::string_view::npos ? t.size() : z) - i);
+                    i = z == std::string_view::npos ? t.size() : z + 1;
+                    return v;
+                };
+                while (i < t.size()) {
+                    const u64 k = uleb();
+                    any = true;
+                    if (k == 4 || k == 5 || k == 65 || k == 67) {  // (strings: the CPU's raw and own names, and others)
+                        const std::string_view v = ntbs();
+                        if (k == 5 || (k == 4 && cpu.empty())) cpu = std::string(v);
+                    } else if (k == 32) {  // (Tag_compatibility: a flag, then a string)
+                        uleb(), ntbs();
+                    } else if (k > 32 && (k & 1)) {  // (unknown odd tags past 32: strings)
+                        ntbs();
+                    } else {
+                        const u64 v = uleb();
+                        if (k == 6) arch = v;
+                        else if (k == 9) thumb = v;
+                        else if (k == 10) fp = v;
+                        else if (k == 28) vfp_args = v;
+                    }
+                }
+            }
+            at += n;
+        }
+    }
+    if (!any) return {};
+    static constexpr const char* kArch[] = {"Armv4 (before)", "Armv4", "Armv4T", "Armv5T", "Armv5TE", "Armv5TEJ", "Armv6", "Armv6KZ", "Armv6T2", "Armv6K", "Armv7",
+                                            "Armv6-M", "Armv6S-M", "Armv7E-M", "Armv8-A", "Armv8-R", "Armv8-M baseline", "Armv8-M mainline", "Armv8.1-A", "Armv8.2-A",
+                                            "Armv8.3-A", "Armv8.1-M mainline", "Armv9-A"};
+    static constexpr const char* kFp[] = {"", "VFPv1", "VFPv2", "VFPv3", "VFPv3-D16", "VFPv4", "VFPv4-D16", "FP-ARMv8", "FPv5-D16"};
+    std::string words;
+    if (!cpu.empty() && cpu[0] >= '0' && cpu[0] <= '9') {  // (an architecture's name, -march's: "7E-M")
+        words = "Armv" + cpu;
+    } else if (!cpu.empty()) {  // (-mcpu's: "cortex-m7" as Arm writes it)
+        bool start = true;
+        for (const char c : cpu) {
+            words += start ? static_cast<char>(std::toupper(static_cast<unsigned char>(c))) : c;
+            start = c == '-';
+        }
+        if (words.starts_with("Cortex-")) words[7] = static_cast<char>(std::toupper(static_cast<unsigned char>(words[7])));
+    } else if (arch < std::size(kArch)) {
+        words = kArch[arch];
+    }
+    if (thumb == 1) words += std::string(words.empty() ? "" : ", ") + "Thumb";
+    else if (thumb >= 2) words += std::string(words.empty() ? "" : ", ") + "Thumb-2";
+    const std::string unit = fp < std::size(kFp) ? kFp[fp] : "FP " + std::to_string(fp);
+    words += std::string(words.empty() ? "" : ", ") + (vfp_args == 1 ? "hard-float" : fp ? "softfp" : "soft-float");
+    if (fp) words += " (" + unit + ")";
+    return words;
+}
+
 bool fw_read(std::string bytes, const std::string& kind, FwImage* out, std::string* why) {
     *out = {};
     if (kind == "ihex") return read_ihex(bytes, out, why);
@@ -281,6 +375,7 @@ bool fw_read(std::string bytes, const std::string& kind, FwImage* out, std::stri
         out->format = "ELF";
         out->entry = e->entry(), out->has_entry = true;
         out->facts.push_back(std::string(e->wide() ? "64-bit" : "32-bit") + ", " + e->machine_name() + ", " + (e->little() ? "little-endian" : "big-endian"));
+        if (const std::string arm = arm_attributes(*e); !arm.empty()) out->facts.push_back(arm);
         if (const std::string id = e->build_id(); !id.empty()) out->facts.push_back("build id " + id);
         // (What it loads: its PT_LOAD segments' bytes in the file, at their physical addresses, as a flasher writes them.)
         Filler f;
