@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cctype>
 #include <cerrno>
 #include <climits>
@@ -691,6 +692,7 @@ struct Remote::Impl {
     size_t held_most = 0;
     std::atomic<u64> frame_most{0};  // the largest frame the agent has sent (with its length), since the connection was made
     std::jthread live_thread, reader, err_reader;
+    std::atomic<bool> live_done{false};  // (live_thread's work is over: it can be joined at once)
 
     // The questions programs there asked (kAsk) that `which` picks, of this
     // host's: taken out (their boxes close), and answered `how` (kAnswer's)
@@ -1527,7 +1529,27 @@ Remote::~Remote() {
         m.out_done = true;
     }
     m.out_cv.notify_all();
-    if (m.live_thread.joinable()) m.live_thread.join();
+    // (ssh ends once the agent has gone, at once on a live link. A dead
+    // one, the Wi-Fi or a VPN dropped, it would notice only after its
+    // keep-alives went unanswered for a minute, with blit's window gone
+    // and its process lingering meanwhile: half a second, then ssh is
+    // ended, and two more, then killed.)
+    if (m.live_thread.joinable()) {
+        auto wait = [&](int ms) {
+            for (int waited = 0; waited < ms && !m.live_done.load(); waited += 10) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            return m.live_done.load();
+        };
+        auto end = [&](int sig) {
+            std::lock_guard lock(m.mu);
+            if (m.ssh > 0) ::kill(m.ssh, sig);
+            if (m.carrier && m.carried) m.carrier->kill(m.carried, sig);
+        };
+        if (!wait(500)) {
+            end(SIGTERM);
+            if (!wait(2000)) end(SIGKILL);
+        }
+        m.live_thread.join();
+    }
     for (auto& [id, p] : m.procs) {
         if (p->pump_out.joinable()) p->pump_out.join();
         p->pump_in.request_stop();
@@ -1569,7 +1591,10 @@ std::shared_ptr<Remote> Remote::get(const std::string& host) {
     }
     registry[host] = r;
     Remote* raw = r.get();
-    raw->impl_->live_thread = std::jthread([raw] { raw->impl_->live(); });
+    raw->impl_->live_thread = std::jthread([raw] {
+        raw->impl_->live();
+        raw->impl_->live_done = true;
+    });
     return r;
 }
 

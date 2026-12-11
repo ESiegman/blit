@@ -1858,27 +1858,15 @@ void App::lsp_rename_checked(const std::vector<LspPlace>& found, bool defined) {
 // The file in front formatted by its language's program (format.programs):
 // its text on the program's input, the program's output in its place as one
 // undo step, only what changed replaced (the cursor and marks stay put).
-// False if its language has no program. On its machine, a few seconds at most.
+// False if its language has no program. Waited for here: a save that is
+// not asked for by a key (one before a build, saving all as blit quits),
+// whose file must be written when it returns, waits 2 s at most and is
+// written unformatted after that (Cmd+S and :w do not wait: format_soon).
 bool App::format_with_program() {
     Doc& d = *pane_->doc;
-    const std::string lang = file_language();
-    const auto it = cfg_.format_programs.find(lang);
-    if (it == cfg_.format_programs.end() || it->second.empty()) return false;
-    std::string host, there;
-    const std::string full = full_path(d.ed.path);
-    const bool remote = split_remote(full, &host, &there);
-    const std::string file = remote ? there : full;
-    std::vector<std::string> argv;
-    for (std::string w : it->second) {
-        for (size_t at = w.find("{file}"); at != std::string::npos; at = w.find("{file}", at + file.size())) w.replace(at, 6, file);
-        argv.push_back(std::move(w));
-    }
     EngineSpec spec;
-    spec.host = host;
-    spec.argv = argv;
-    spec.cwd = file.empty() ? std::string() : parent_of(file);
-    spec.input = d.ed.buf.text(0, d.ed.buf.size());
-    spec.timeout_ms = 10'000;
+    if (!format_program_spec(d, &spec)) return false;
+    const std::string program = spec.argv[0], host = spec.host;
     std::string out, err;
     std::mutex mu;
     EngineExit ex;
@@ -1892,34 +1880,140 @@ bool App::format_with_program() {
             std::lock_guard l(mu);
             ex = x;
         });
-    e->wait(11'000);
-    if (!ex.started || ex.code == 127) {
-        notify(!ex.error.empty() ? ex.error : not_installed(argv[0], host), 1);
-        return true;
+    if (!e->wait(2'000)) {
+        e->cancel();
+        e->wait(1'000);
+        std::lock_guard l(mu);
+        return notify(program + " took too long to format it: saved unformatted", 1), true;
     }
-    if (ex.timed_out) return notify(argv[0] + " took too long to format it", 1), true;
+    std::lock_guard l(mu);
+    format_program_take(d, ex, std::move(out), err, program, host);
+    return true;
+}
+
+// The program for the document's language and how it is run (false: it
+// has none), its text on its input: on its machine, from its folder.
+bool App::format_program_spec(const Doc& d, EngineSpec* spec) {
+    const std::string lang = file_language();
+    const auto it = cfg_.format_programs.find(lang);
+    if (it == cfg_.format_programs.end() || it->second.empty()) return false;
+    std::string host, there;
+    const std::string full = full_path(d.ed.path);
+    const bool remote = split_remote(full, &host, &there);
+    const std::string file = remote ? there : full;
+    std::vector<std::string> argv;
+    for (std::string w : it->second) {
+        for (size_t at = w.find("{file}"); at != std::string::npos; at = w.find("{file}", at + file.size())) w.replace(at, 6, file);
+        argv.push_back(std::move(w));
+    }
+    spec->host = host;
+    spec->argv = std::move(argv);
+    spec->cwd = file.empty() ? std::string() : parent_of(file);
+    spec->input = d.ed.buf.text(0, d.ed.buf.size());
+    spec->timeout_ms = 10'000;
+    return true;
+}
+
+// What the program gave back, put in (or why not, said).
+void App::format_program_take(Doc& d, const EngineExit& ex, std::string out, const std::string& err, const std::string& program, const std::string& host) {
+    if (!ex.started || ex.code == 127) return notify(!ex.error.empty() ? ex.error : not_installed(program, host), 1);
+    if (ex.timed_out) return notify(program + " took too long to format it", 1);
     if (ex.code != 0) {
         std::string why = err.empty() ? out : err;
         while (!why.empty() && why.back() == '\n') why.pop_back();
         if (const size_t nl = why.rfind('\n'); nl != std::string::npos) why = why.substr(nl + 1);
-        return notify(argv[0] + " could not format it" + (why.empty() ? std::string() : ": " + why), 2), true;
+        return notify(program + " could not format it" + (why.empty() ? std::string() : ": " + why), 2);
     }
     // (lines came a line at a time: the file's last newline as it was)
     const std::string was = d.ed.buf.text(0, d.ed.buf.size());
     if (!was.ends_with('\n') && out.ends_with('\n')) out.pop_back();
-    if (out == was) return true;
-    if (format_changed_ && format_only_changed(d, out)) return true;
+    if (out == was) return;
+    if (format_changed_ && format_only_changed(d, out)) return;
     size_t pre = 0;
     while (pre < out.size() && pre < was.size() && out[pre] == was[pre]) ++pre;
     size_t post = 0;
     while (post < out.size() - pre && post < was.size() - pre && out[out.size() - 1 - post] == was[was.size() - 1 - post]) ++post;
     d.ed.replace(pre, was.size() - post, std::string_view(out).substr(pre, out.size() - pre - post));
     dirty_ = true;
+}
+
+// The file in front formatted by its program off the main thread, the
+// window going on meanwhile (the status bar says "formatting…"), and then
+// saved if asked (Cmd+S, :w, with format.on_save). Typed into meanwhile,
+// the program's text is of a text that is no longer there: the file is
+// saved as it is now, unformatted. False if its language has no program.
+bool App::format_soon(bool then_save, bool changed_only) {
+    Doc& d = *pane_->doc;
+    EngineSpec spec;
+    if (!format_program_spec(d, &spec)) return false;
+    const u64 id = d.id;
+    if (const auto it = formatting_.find(id); it != formatting_.end()) {  // (one on its way already: it saves, if asked now, when it is done)
+        it->second = it->second || then_save;
+        return true;
+    }
+    formatting_[id] = then_save;
+    ++remote_gen_;  // (the status bar says "formatting…")
+    dirty_ = true;
+    const std::string program = spec.argv[0], host = spec.host;
+    const u64 rev = d.ed.revision();
+    auto out = std::make_shared<std::string>(), err = std::make_shared<std::string>();
+    auto self = std::make_shared<std::shared_ptr<Engine>>();
+    *self = Engine::run(
+        std::move(spec), [out, err](std::string_view line, Engine::Stream st) { (st == Engine::kErr ? *err : *out).append(line).push_back('\n'); },
+        [this, out, err, self, id, rev, changed_only, program, host](const EngineExit& x) {
+            {
+                std::lock_guard lock(later_mu_);
+                later_.push_back([this, out, err, self, id, rev, changed_only, program, host, x] {
+                    std::erase(host_runs_, *self);
+                    self->reset();  // (it held itself, through this)
+                    const bool save_after = formatting_[id];
+                    formatting_.erase(id);
+                    ++remote_gen_;
+                    dirty_ = true;
+                    Pane* where = nullptr;
+                    size_t at = 0;
+                    Doc* d = find_doc(id, &where, &at);
+                    if (!d || !where) return;
+                    // (The document in front of its split for now, as a
+                    // save takes the one in front: the view as it was after.)
+                    Pane* const focused = pane_;
+                    Doc* const front = where->doc;
+                    pane_ = where, where->doc = d;
+                    if (d->ed.revision() == rev) {
+                        format_changed_ = changed_only;
+                        format_program_take(*d, x, std::move(*out), *err, program, host);
+                        format_changed_ = false;
+                    } else if (save_after) {
+                        notify("Changed while " + program + " formatted it: saved unformatted", 1);
+                    }
+                    if (save_after) {
+                        format_saving_ = true;  // (formatted already: not again)
+                        save();
+                        format_saving_ = false;
+                    }
+                    if (std::ranges::any_of(panes_, [&](const std::unique_ptr<Pane>& p) { return p.get() == where; }) && where->doc == d) where->doc = front;
+                    if (std::ranges::any_of(panes_, [&](const std::unique_ptr<Pane>& p) { return p.get() == focused; })) pane_ = focused;
+                });
+            }
+            post_wake(Wake::kRemote);
+        });
+    host_runs_.push_back(*self);
     return true;
 }
 
+bool App::formatting(u64 doc) const { return formatting_.contains(doc); }
+
+// Cmd+S, :w: the file in front saved, formatted first by its program
+// (format.on_save) without the window waiting for it.
+void App::save_key() {
+    if ((cfg_.format_on_save || cfg_.lsp_format_on_save) && !pane_->doc->ed.path.empty() && !pane_->doc->read_only && pane_->doc->title.empty() &&
+        format_soon(true, cfg_.format_changed_lines))
+        return;
+    save();
+}
+
 void App::lsp_format() {
-    if (format_with_program()) return;  // (its language's program, where it has one)
+    if (format_soon(false, false)) return;  // (its language's program, where it has one, off the main thread)
     Doc& d = *pane_->doc;
     u64 lo = d.ed.sel_min(), hi = d.ed.sel_max();
     if (cfg_.modal) {
@@ -1960,6 +2054,7 @@ void App::lsp_format_lines(u64 l0, u64 l1) {
 // in as usual).
 void App::lsp_format_on_save() {
     Assist& a = *assist_;
+    if (format_saving_) return;  // (formatted already, off the main thread: format_soon)
     format_changed_ = cfg_.format_changed_lines;
     if ((cfg_.format_on_save || cfg_.lsp_format_on_save) && format_with_program()) return void(format_changed_ = false);  // (its language's program first)
     if (!cfg_.lsp || !cfg_.lsp_format_on_save) return;
@@ -1984,8 +2079,8 @@ void App::lsp_format_on_save() {
 // program, else its server), and only what touches the lines changed since
 // the last commit taken. A file with no committed version is all new.
 void App::format_changed() {
+    if (format_soon(false, true)) return;  // (its language's program, off the main thread)
     format_changed_ = true;
-    if (format_with_program()) return void(format_changed_ = false);
     lsp_format_lines(~0ull, ~0ull);
     if (!assist_->format_pending) format_changed_ = false;
 }

@@ -30,5 +30,13 @@ bool history_read(const std::string& file, std::string* text);
 bool history_keep(const std::string& dir, const std::string& path, std::string_view text, bool saved, i64 when_ms, size_t most, std::string* err);
 // A text's hash, as the versions are named by.
 u64 history_hash(std::string_view text);
+// The same, of a text in parts (a document's pieces: no copy of it made):
+// history_hash_more(history_hash_more(history_hash_start(), a), b) is
+// history_hash(a + b).
+constexpr u64 history_hash_start() { return 1469598103934665603ull; }
+inline u64 history_hash_more(u64 h, std::string_view part) {
+    for (const unsigned char c : part) h = (h ^ c) * 1099511628211ull;
+    return h;
+}
 
 }  // namespace blit

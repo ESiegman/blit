@@ -44,6 +44,15 @@ std::string undo_file(const std::string& path, bool window) {
     return dir + name;
 }
 
+// A document's text's hash, from its pieces (no copy of the text made).
+u64 text_hash(const Buffer& b) {
+    std::vector<Piece> pieces;
+    b.snapshot(&pieces);
+    u64 h = history_hash_start();
+    for (const Piece& p : pieces) h = history_hash_more(h, std::string_view(p.p, p.len));
+    return h;
+}
+
 // The folder kept under its cap: the files least lately written go first.
 void undo_folder_trim(const std::string& dir) {
     struct Kept {
@@ -84,14 +93,34 @@ void App::undo_keep(const Doc& d) {
     if (d.ed.undo_states().size() <= 1) return;  // (nothing to keep; one kept before stays, for the text it goes with)
     std::string blob = d.ed.undo_save(kUndoMost);
     if (blob.empty()) return;
-    const std::string text = d.ed.buf.text(0, d.ed.buf.size());
     char head[64];
-    std::snprintf(head, sizeof head, "%016llx\n", static_cast<unsigned long long>(history_hash(text)));
+    std::snprintf(head, sizeof head, "%016llx\n", static_cast<unsigned long long>(text_hash(d.ed.buf)));
     std::string out = full_path(d.ed.path) + "\n" + head + blob;
-    std::string err;
-    const std::string dir = parent_of(file);
-    if (fs_kind(dir) == 0 && !fs_mkdirs(dir, &err)) return;
-    if (fs_write(file, out, &err)) undo_folder_trim(dir);
+    // (Written, and the folder kept under its cap, on the session's writer:
+    // a save, a tab closed or quitting does not wait for the disk, nor for
+    // the folder's thousands of files to be looked at, which is done once
+    // a minute at most.)
+    const bool trim = now_ns() - undo_trimmed_ns_ >= 60'000'000'000ull;
+    if (trim) undo_trimmed_ns_ = now_ns();
+    state_run([file, out = std::move(out), trim] {
+        const std::string dir = parent_of(file);
+        std::string err;
+        if (fs_kind(dir) == 0 && !fs_mkdirs(dir, &err)) return;
+        if (state_file_write(file, out) && trim) undo_folder_trim(dir);
+    });
+}
+
+// The histories of a session's tabs (undo_later_), a few at a time after
+// each frame: each one's, if its tab is still there with the text it came
+// back with (nothing undone or typed since: a history kept with that text
+// would not be this one's).
+void App::undo_later_take() {
+    for (int n = 0; n < 4 && !undo_later_.empty(); ++n) {
+        const u64 id = undo_later_.front();
+        undo_later_.erase(undo_later_.begin());
+        if (Doc* d = find_doc(id); d && !d->ed.modified() && d->ed.undo_states().size() <= 1) undo_restore(*d);
+    }
+    if (!undo_later_.empty()) dirty_ = true;  // (another frame for the rest)
 }
 
 // A file just read: its kept history back, if it was kept with this text.
@@ -103,7 +132,7 @@ void App::undo_restore(Doc& d) {
     const size_t a = kept.find('\n'), b = a == std::string::npos ? a : kept.find('\n', a + 1);
     if (b == std::string::npos || kept.compare(0, a, full) != 0) return;
     char head[32];
-    std::snprintf(head, sizeof head, "%016llx", static_cast<unsigned long long>(history_hash(d.ed.buf.text(0, d.ed.buf.size()))));
+    std::snprintf(head, sizeof head, "%016llx", static_cast<unsigned long long>(text_hash(d.ed.buf)));
     if (kept.compare(a + 1, b - a - 1, head) != 0 || !d.ed.undo_load(std::string_view(kept).substr(b + 1))) {
         std::remove(file.c_str());  // (the file has changed since: what was kept is of no use)
         return;

@@ -73,7 +73,7 @@ def gpu_fps():
 
 class Scenario:
     def __init__(self, name, version, title, args, measures, program="blit", init="bench", env=None,
-                 label=None, repeat=1, window=False, suite=True, default=False, nightly=True, needs=()):
+                 label=None, repeat=1, window=False, suite=True, default=False, nightly=True, needs=(), prepare=None):
         self.name = name          # unique, what the tools are asked for by
         self.version = version    # up by one whenever what it does changes
         self.title = title        # what it does, for tables
@@ -89,6 +89,7 @@ class Scenario:
         self.default = default    # run by bench/compare when no scenario is named
         self.nightly = nightly and not window
         self.needs = needs        # test files made on demand: "real", "wave"
+        self.prepare = prepare    # blit's arguments for a run before each, not measured (a session to come back to)
 
 
 SCENARIOS = {}
@@ -221,6 +222,13 @@ add("session_memory", 1, "A working session's memory: 30 tabs, a language server
 add("startup_window", 1, "Starting on the 1 MB C file, in a window", ["--bench", "startup", "{data}/code-1m.txt"],
     [Measure("exec_to_first_frame_ms", "exec to the first frame", "ms"), Measure("ms.sdl_init", "SDL_Init", "ms")],
     program="launch", repeat=7, window=True)
+# Starting on a folder whose session brings back 30 tabs (the sources the
+# session_memory scenario opens), as a day starts: the session written by a
+# run before each, in the scratch folder.
+add("startup_session", 1, "Starting on a folder that brings back 30 tabs, in a window", ["--bench", "startup", "."],
+    [Measure("exec_to_first_frame_ms", "exec to the first frame", "ms")], program="launch", repeat=7, window=True,
+    env={"BLIT_RECENT_FILE": "{tmp}/recent"},
+    prepare=off("--script", "".join("open:src/%s.cpp;" % f for f in SESSION_FILES) + "frame", "."))
 add("startup_window_log", 1, "Starting on the 1 GB log, in a window", ["--bench", "startup", "{data}/log-1g.txt"],
     [Measure("exec_to_first_frame_ms", "exec to the first frame", "ms")], program="launch", repeat=3, window=True)
 add("startup_floor", 1, "Starting an SDL program that draws nothing", [],
@@ -359,6 +367,11 @@ def run_once(s, build, data, tmp, cwd, timeout=900):
     """Runs a scenario once: (its JSON lines, as text, relabelled; its stderr)."""
     argv, env = command(s, build, data, tmp)
     os.makedirs(tmp, exist_ok=True)
+    if s.prepare:
+        ready = [argv[0] if s.program == "blit" else os.path.join(os.path.abspath(build), "blit")] + [a.replace("{data}", data).replace("{tmp}", tmp).replace("{size}", SIZE) for a in s.prepare]
+        q = subprocess.run(ready, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout)
+        if q.returncode != 0:
+            raise RuntimeError("%s's preparation exited with %d: %s" % (s.name, q.returncode, q.stderr.decode("utf-8", "replace").strip()[-600:]))
     p = subprocess.run(argv, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout)
     out, err = p.stdout.decode("utf-8", "replace"), p.stderr.decode("utf-8", "replace")
     if p.returncode != 0:

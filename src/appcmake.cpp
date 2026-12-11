@@ -16,6 +16,8 @@
 #include <map>
 #include <mutex>
 
+#include <sys/stat.h>
+
 #include "app.hpp"
 #include "build.hpp"
 #include "cmakeproj.hpp"
@@ -117,9 +119,60 @@ std::vector<std::string> App::build_programs() {
 // The compile_commands.json clangd is given for the project: the active
 // folder's own, else one written from CMake's answer (in blit's cache);
 // "" for none. And the compilers it was made with.
+namespace {
+
+// A file's or a folder's size and time of change, as a key ("" if it is not there).
+std::string file_sig(const std::string& path) {
+    struct stat st;
+    if (::stat(path.c_str(), &st) != 0) return {};
+#if defined(__APPLE__)
+    const long long ns = static_cast<long long>(st.st_mtimespec.tv_sec) * 1'000'000'000ll + st.st_mtimespec.tv_nsec;
+#else
+    const long long ns = static_cast<long long>(st.st_mtim.tv_sec) * 1'000'000'000ll + st.st_mtim.tv_nsec;
+#endif
+    return std::to_string(ns) + ":" + std::to_string(static_cast<long long>(st.st_size));
+}
+
+// (What cmake_compile_db_dir keeps: worked out again.)
+std::string cmake_compile_db_dir_read(const std::string& build, std::vector<std::string>* compilers);
+
+}  // namespace
+
 std::string cmake_compile_db_dir(const std::string& root, std::vector<std::string>* compilers) {
     const std::string build = cmake_active_build(root);
     if (build.empty()) return {};
+    // (Kept from the last time it was worked out, while CMake's answer and
+    // the folder's own database are as they were: each language server
+    // started (each file opened) asks again, and reading CMake's answer is
+    // a file a target, the database made from it up to 256 MB. Its index's
+    // name changes at each configure, and the reply folder's time with it.)
+    struct Kept {
+        std::string key, dir;
+        std::vector<std::string> compilers;
+    };
+    static std::mutex kept_mu;
+    static std::map<std::string, Kept> kept;
+    const std::string key = file_sig(build + "/.cmake/api/v1/reply") + "|" + file_sig(build + "/compile_commands.json") + "|" + cache_dir();
+    {
+        std::lock_guard lock(kept_mu);
+        if (const auto it = kept.find(build); it != kept.end() && it->second.key == key && (it->second.dir.empty() || fs_kind(it->second.dir) == 2)) {
+            if (compilers) compilers->insert(compilers->end(), it->second.compilers.begin(), it->second.compilers.end());
+            return it->second.dir;
+        }
+    }
+    std::vector<std::string> found;
+    const std::string dir = cmake_compile_db_dir_read(build, &found);
+    {
+        std::lock_guard lock(kept_mu);
+        kept[build] = {key, dir, found};
+    }
+    if (compilers) compilers->insert(compilers->end(), found.begin(), found.end());
+    return dir;
+}
+
+namespace {
+
+std::string cmake_compile_db_dir_read(const std::string& build, std::vector<std::string>* compilers) {
     CmakeModel m;
     std::string why;
     const bool known = cmake_read(build, &m, &why);
@@ -134,6 +187,8 @@ std::string cmake_compile_db_dir(const std::string& root, std::vector<std::strin
         if (!fs_mkdirs(dir, &err) || !fs_write(dir + "/compile_commands.json", db, &err)) return {};
     return dir;
 }
+
+}  // namespace
 
 namespace {
 

@@ -2,6 +2,8 @@
 // Cursor, selection, movement, edits and undo on top of a Buffer.
 // Knows nothing about windows, pixels or the GPU.
 #include <algorithm>
+#include <atomic>
+#include <memory>
 #include <span>
 #include <stop_token>
 #include <map>
@@ -62,6 +64,25 @@ protected:
 class Editor {
 public:
     Buffer buf;
+    // Threads reading a copy of the buffer's pieces (buf.snapshot: the
+    // session's unsaved snapshots, written on its writer's thread): the
+    // bytes they point at are let go (the file opened again, the editor
+    // gone) only once each has said it is done. Taken with hold() on the
+    // main thread as the snapshot is; let go on the reader's thread.
+    struct PieceReaders {
+        std::shared_ptr<std::atomic<int>> n = std::make_shared<std::atomic<int>>(0);
+        PieceReaders() = default;
+        PieceReaders(const PieceReaders&) : PieceReaders() {}  // (a copy's readers are not the original's)
+        PieceReaders& operator=(const PieceReaders&) { return *this; }
+        ~PieceReaders() { wait(); }
+        // One more reader; the token lets it go when it is destroyed (or reset).
+        std::shared_ptr<void> hold() const {
+            n->fetch_add(1);
+            return std::shared_ptr<void>(nullptr, [n = n](void*) { n->fetch_sub(1); });
+        }
+        void wait() const;
+    };
+    PieceReaders piece_readers;  // (after buf: gone, waited for, before it)
     std::string path;
     u32 tab_width = 4;  // columns between tab stops
     EditWatch* watch = nullptr;

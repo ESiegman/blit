@@ -363,7 +363,7 @@ def test_format_with_a_program(t):
     t.write("f.py", "x = 1\ny = 2\n")
     prog = 'import sys; sys.stdout.write(sys.stdin.read().replace("y", "why"))'
     t.write("fmt.lua", BASE + "\nblit.opt.editor.modal = false\nblit.opt.format.programs.python = { \"python3\", \"-c\", %s }\n" % lua_str(prog))
-    got = run(t, "key:Down;key:End;frame;command:Format the file, or the selected lines;frame", t.path("f.py"), init="fmt")
+    got = run(t, "key:Down;key:End;frame;command:Format the file, or the selected lines;settle;frame", t.path("f.py"), init="fmt")  # (formatted off the main thread)
     t.check("Format the file: the language's program, only what changed replaced", got.split(" @ ")[0], "x = 1 / why = 2 / ")
     bad = 'import sys; sys.stderr.write("bad indent\\n"); sys.exit(1)'
     t.write("bad.lua", BASE + "\nblit.opt.editor.modal = false\nblit.opt.format.programs.python = { \"python3\", \"-c\", %s }\n" % lua_str(bad))

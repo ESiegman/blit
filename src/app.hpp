@@ -2063,6 +2063,13 @@ private:
     int term_guess_wait_ms() const;
     bool snap_settled() const;  // (tests: no snapshot due, and the session writer idle)
     void snap_restore(const Session& st);
+    void snap_remote_opened(Doc& d);  // (another machine's file come: its snapshot put back, if one waits for it)
+    static bool state_file_write(const std::string& path, std::string_view text);  // (beside it, then in its place)
+    void state_run(std::function<void()> f);           // (on the session's writer thread, in turn)
+    void state_write(std::string file, std::string text);  // (a state file written there)
+    u64 undo_trimmed_ns_ = 0;  // (when the undo folder was last kept under its cap: once a minute at most)
+    std::vector<u64> undo_later_;  // (a session's tabs whose undo histories are read once the window is up)
+    void undo_later_take();
     u64 snap_due_ns_ = 0;
     bool quit_discard_ = false;  // quitting after "Don't Save": what is unsaved goes
     int session_tabs(const std::string& dir, bool wait = false);  // how many tabs its session brings back; -1: none
@@ -4658,7 +4665,14 @@ private:
     // once (applsp.cpp).
     void lsp_restart();  // every server stopped and started again for the open files
     void lsp_log();      // the front file's server's log, opened
-    bool format_with_program();  // the file in front by its language's format.programs entry (false: none)
+    bool format_with_program();  // the file in front by its language's format.programs entry (false: none), waited for (2 s at most)
+    bool format_program_spec(const Doc& d, struct EngineSpec* spec);
+    void format_program_take(Doc& d, const struct EngineExit& ex, std::string out, const std::string& err, const std::string& program, const std::string& host);
+    bool format_soon(bool then_save, bool changed_only);  // the same off the main thread, then saved if asked (false: no program)
+    bool formatting(u64 doc) const;  // (its program is formatting it: the status bar says so)
+    void save_key();                 // Cmd+S, :w: save(), formatted first without waiting (format_soon)
+    std::map<u64, bool> formatting_;  // (the documents format_soon is formatting: saved once it has, or not)
+    bool format_saving_ = false;     // (a save of a document format_soon has formatted: not formatted again)
     // Formatting of only the lines changed since the last commit (the
     // command, and format.changed_lines on save): the formatter's text put
     // in only where it touches those (false: the file has no committed
