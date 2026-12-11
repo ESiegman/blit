@@ -846,10 +846,12 @@ void App::settings_write(const std::string& key, const ConfigValue* v) {
     dirty_ = true;
 }
 
-// The switches left alone: init.lua run again (which makes the settings
-// tabs again), and what it makes otherwise than the screen asked said.
-void App::settings_tick() {
-    if (!settings_restart_due_ns_ || now_ns() < settings_restart_due_ns_) return;
+// The switches left alone (or now: a script's steps take no time, where a
+// person's pause would let it come): init.lua run again (which makes the
+// settings tabs again), and what it makes otherwise than the screen asked
+// said.
+void App::settings_tick(bool now) {
+    if (!settings_restart_due_ns_ || (!now && now_ns() < settings_restart_due_ns_)) return;
     settings_restart_due_ns_ = 0;
     script_restart();
     for (const auto& [key, want] : std::exchange(settings_unlike_, {}))

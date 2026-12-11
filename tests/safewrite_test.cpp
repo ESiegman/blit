@@ -92,12 +92,18 @@ int main() {
 
     // A new file: made with the mode new files have here.
     const mode_t mask = ::umask(022);
-    check("a new file", result(safe_write(at("new.txt"), "hello\n", &err)) + " " + read_file(at("new.txt")) + mode_of(at("new.txt")), "written hello\n644");
+    {
+        const std::string first = result(safe_write(at("new.txt"), "hello\n", &err));
+        check("a new file", first + " " + read_file(at("new.txt")) + mode_of(at("new.txt")), "written hello\n644");
+    }
     ::umask(mask);
 
     // An old one: its text replaced, its mode kept, nothing left beside it.
     write_file(at("old.txt"), "old text that is longer\n", 0640);
-    check("an old one, its mode kept", result(safe_write(at("old.txt"), "new\n", &err)) + " " + read_file(at("old.txt")) + mode_of(at("old.txt")), "written new\n640");
+    {
+        const std::string first = result(safe_write(at("old.txt"), "new\n", &err));
+        check("an old one, its mode kept", first + " " + read_file(at("old.txt")) + mode_of(at("old.txt")), "written new\n640");
+    }
     check("no temporary file left", leftovers(), "");
 
     // While it is written: the temporary file beside it, readable by its
@@ -119,24 +125,39 @@ int main() {
     // A link: written through, to the file it names; it stays a link.
     write_file(at("target.txt"), "t\n");
     ::symlink("target.txt", at("link.txt").c_str());
-    check("through a link", result(safe_write(at("link.txt"), "via link\n", &err)) + " " + read_file(at("target.txt")) + mode_of(at("link.txt")), "written via link\nlink 777");
+    {
+        const std::string first = result(safe_write(at("link.txt"), "via link\n", &err));
+        check("through a link", first + " " + read_file(at("target.txt")) + mode_of(at("link.txt")), "written via link\nlink 777");
+    }
     // A link to a file not there yet: that file made, the link kept.
     ::symlink("made.txt", at("dangling.txt").c_str());
-    check("through a link to a file not there", result(safe_write(at("dangling.txt"), "made\n", &err)) + " " + read_file(at("made.txt")) + mode_of(at("dangling.txt")), "written made\nlink 777");
+    {
+        const std::string first = result(safe_write(at("dangling.txt"), "made\n", &err));
+        check("through a link to a file not there", first + " " + read_file(at("made.txt")) + mode_of(at("dangling.txt")), "written made\nlink 777");
+    }
 
     // A planted link where an old fixed name (x.blit-tmp) would be, and at
     // every name of the new kind: never followed (O_EXCL, O_NOFOLLOW).
     write_file(at("victim.txt"), "victim\n");
     write_file(at("s.txt"), "s\n");
     ::symlink("victim.txt", at("s.txt.blit-tmp").c_str());
-    check("a planted link: not followed", result(safe_write(at("s.txt"), "mine\n", &err)) + " " + read_file(at("s.txt")) + read_file(at("victim.txt")) + mode_of(at("s.txt")), "written mine\nvictim\n644");
+    {
+        const std::string first = result(safe_write(at("s.txt"), "mine\n", &err));
+        check("a planted link: not followed", first + " " + read_file(at("s.txt")) + read_file(at("victim.txt")) + mode_of(at("s.txt")), "written mine\nvictim\n644");
+    }
     ::unlink(at("s.txt.blit-tmp").c_str());
 
     // A read-only file: refused, as it was; forced, written, still read-only.
     write_file(at("ro.txt"), "ro\n", 0444);
     check("read-only: said", file_read_only(at("ro.txt")) ? "yes" : "no", "yes");
-    check("read-only: refused", result(safe_write(at("ro.txt"), "changed\n", &err)) + " " + err + " " + read_file(at("ro.txt")), "read-only it is read-only ro\n");
-    check("forced: written, its mode kept", result(safe_write(at("ro.txt"), "changed\n", &err, SafeWrite::kForce)) + " " + read_file(at("ro.txt")) + mode_of(at("ro.txt")), "written changed\n444");
+    {
+        const std::string first = result(safe_write(at("ro.txt"), "changed\n", &err));
+        check("read-only: refused", first + " " + err + " " + read_file(at("ro.txt")), "read-only it is read-only ro\n");
+    }
+    {
+        const std::string first = result(safe_write(at("ro.txt"), "changed\n", &err, SafeWrite::kForce));
+        check("forced: written, its mode kept", first + " " + read_file(at("ro.txt")) + mode_of(at("ro.txt")), "written changed\n444");
+    }
     check("a writable one is not read-only", file_read_only(at("old.txt")) ? "yes" : "no", "no");
     check("nor one not there", file_read_only(at("nothing.txt")) ? "yes" : "no", "no");
 
@@ -144,8 +165,14 @@ int main() {
     write_file(at("hard1.txt"), "one\n");
     ::link(at("hard1.txt").c_str(), at("hard2.txt").c_str());
     const std::string ino = inode_of(at("hard1.txt"));
-    check("a hard link: written in place", result(safe_write(at("hard1.txt"), "both\n", &err)) + " " + read_file(at("hard2.txt")) + (inode_of(at("hard1.txt")) == ino ? "same" : "another"), "written both\nsame");
-    check("and cut to its new length", result(safe_write(at("hard1.txt"), "b\n", &err)) + " " + read_file(at("hard2.txt")), "written b\n");
+    {
+        const std::string first = result(safe_write(at("hard1.txt"), "both\n", &err));
+        check("a hard link: written in place", first + " " + read_file(at("hard2.txt")) + (inode_of(at("hard1.txt")) == ino ? "same" : "another"), "written both\nsame");
+    }
+    {
+        const std::string first = result(safe_write(at("hard1.txt"), "b\n", &err));
+        check("and cut to its new length", first + " " + read_file(at("hard2.txt")), "written b\n");
+    }
 
     // A FIFO: written into, not replaced by a file.
     ::mkfifo(at("fifo").c_str(), 0600);
@@ -159,10 +186,16 @@ int main() {
 
     // A folder: refused, nothing made.
     ::mkdir(at("sub").c_str(), 0755);
-    check("a folder is not written", result(safe_write(at("sub"), "x", &err)) + " " + err, "failed Is a directory");
+    {
+        const std::string first = result(safe_write(at("sub"), "x", &err));
+        check("a folder is not written", first + " " + err, "failed Is a directory");
+    }
 
     // A folder not there: failed, said why.
-    check("in a folder not there", result(safe_write(at("none/x.txt"), "x", &err)) + " " + err, "failed No such file or directory");
+    {
+        const std::string first = result(safe_write(at("none/x.txt"), "x", &err));
+        check("in a folder not there", first + " " + err, "failed No such file or directory");
+    }
 
     // Given up half way: the original as it was, nothing left beside it.
     write_file(at("keep.txt"), "kept\n");
@@ -191,8 +224,14 @@ int main() {
         ::mkdir(at("locked").c_str(), 0755);
         write_file(at("locked/f.txt"), "f\n", 0666);
         ::chmod(at("locked").c_str(), 0555);
-        check("a folder not to be written in: the file in place", result(safe_write(at("locked/f.txt"), "in place\n", &err)) + " " + read_file(at("locked/f.txt")), "written in place\n");
-        check("a new file there: failed", result(safe_write(at("locked/g.txt"), "g", &err)) + " " + err, "failed Permission denied");
+        {
+            const std::string first = result(safe_write(at("locked/f.txt"), "in place\n", &err));
+            check("a folder not to be written in: the file in place", first + " " + read_file(at("locked/f.txt")), "written in place\n");
+        }
+        {
+            const std::string first = result(safe_write(at("locked/g.txt"), "g", &err));
+            check("a new file there: failed", first + " " + err, "failed Permission denied");
+        }
         ::chmod(at("locked").c_str(), 0755);
     }
 
@@ -204,11 +243,20 @@ int main() {
         Buffer b;
         b.load_file(at("buf.txt").c_str(), &err);
         b.insert(0, "X");
-        check("Buffer::save_file", (b.save_file(at("buf.txt").c_str(), &err) ? "saved " : err) + read_file(at("buf.txt")), "saved Xabc\n");
+        {
+            const std::string first = (b.save_file(at("buf.txt").c_str(), &err) ? "saved " : err);
+            check("Buffer::save_file", first + read_file(at("buf.txt")), "saved Xabc\n");
+        }
         ::chmod(at("buf.txt").c_str(), 0444);
         b.insert(0, "Y");
-        check("Buffer::save_file: read-only refused", (b.save_file(at("buf.txt").c_str(), &err) ? "saved" : err) + " " + read_file(at("buf.txt")), "cannot save: " + at("buf.txt") + " (it is read-only) Xabc\n");
-        check("and forced", (b.save_file(at("buf.txt").c_str(), &err, SafeWrite::kForce) ? "saved " : err) + read_file(at("buf.txt")) + mode_of(at("buf.txt")), "saved YXabc\n444");
+        {
+            const std::string first = (b.save_file(at("buf.txt").c_str(), &err) ? "saved" : err);
+            check("Buffer::save_file: read-only refused", first + " " + read_file(at("buf.txt")), "cannot save: " + at("buf.txt") + " (it is read-only) Xabc\n");
+        }
+        {
+            const std::string first = (b.save_file(at("buf.txt").c_str(), &err, SafeWrite::kForce) ? "saved " : err);
+            check("and forced", first + read_file(at("buf.txt")) + mode_of(at("buf.txt")), "saved YXabc\n444");
+        }
         std::string text = "0123456789\n";
         for (int i = 0; i < 2000; ++i) text += "a line of the mapped file " + std::to_string(i) + "\n";
         write_file(at("mapped.txt"), text);
@@ -217,9 +265,11 @@ int main() {
         m.load_file(at("mapped.txt").c_str(), &err);
         m.erase(0, 5);
         const std::string want = m.text(0, m.size());
-        check("a mapped hard link written in place", (m.save_file(at("mapped.txt").c_str(), &err) ? "saved" : err) + (read_file(at("mapped2.txt")) == want ? " same" : " differs") +
-                                                         (m.text(0, m.size()) == want ? " kept" : " changed"),
-              "saved same kept");
+        {
+            const std::string first = (m.save_file(at("mapped.txt").c_str(), &err) ? "saved" : err);
+            check("a mapped hard link written in place", first + (read_file(at("mapped2.txt")) == want ? " same" : " differs") + (m.text(0, m.size()) == want ? " kept" : " changed"),
+                  "saved same kept");
+        }
     }
 
     // (The folder taken away.)

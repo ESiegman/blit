@@ -1667,7 +1667,7 @@ private:
     void settings_open();
     void settings_lay(Doc& d);
     void settings_relay();
-    void settings_tick();  // (the switches left alone a moment: init.lua run again)
+    void settings_tick(bool now = false);  // (the switches left alone a moment, or now: init.lua run again)
     int settings_wait_ms() const;
     u64 settings_restart_due_ns_ = 0;  // when init.lua is to be run again for the settings screen's changes (0: not)
     std::vector<std::pair<std::string, std::string>> settings_unlike_;  // (each key changed since, and the value it is to have then)

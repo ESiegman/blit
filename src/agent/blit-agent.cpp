@@ -1114,7 +1114,7 @@ void detach(Session& s) {
         else end_child(c);
     }
     for (auto& [n, w] : s.writings)
-        if (w.fd >= 0) w.fail();  // (half written: let go of)
+        w.file.abort();  // (half written: let go of)
     s.writings.clear();
 }
 

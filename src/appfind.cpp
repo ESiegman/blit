@@ -23,6 +23,7 @@
 #include "app.hpp"
 #include "secret.hpp"
 #include "remote.hpp"
+#include "encoding.hpp"
 #include "finder.hpp"
 #include "fsio.hpp"
 #include "git.hpp"
