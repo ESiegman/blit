@@ -574,6 +574,18 @@ and its lines after the first start as far in as the line it goes into.
 selection has it as `TM_SELECTED_TEXT`. A trigger inside a longer word
 does nothing.
 
+**Documentation comments.** `/**` and Enter on the line above a C or C++
+function writes its Doxygen block (`@brief`, a `@param` for each
+parameter, `@return` unless it returns `void`); `"""` and Enter on the
+first line of a Python def writes its docstring (its parameters, but not
+`self` or `cls`; Returns where it is annotated or returns a value;
+Raises where it raises), in Google style, or NumPy or Sphinx style with
+`blit.opt.docstring.style = "numpy"` or `"sphinx"`; `%` and Enter on the
+line after a MATLAB `function` line writes its help block (its inputs
+and outputs). Each is a snippet: Tab goes from one place to type to the
+next. "Document the function (Doxygen, docstring or help block)" (`\ c O`)
+writes the one for the function at the cursor.
+
 **Marks along the scroll bar**, down the right edge of a file longer than
 its view, show where in the whole file the cursor is, and the problems,
 breakpoints, matches of Find in this file and lines changed since the last

@@ -321,6 +321,7 @@ std::vector<Leaf> leader_tree() {
     cmd("cE", "preprocessed", "Show the file preprocessed beside it");
     cmd("cA", "static analyzer", "Run the static analyzer on the file");
     cmd("cn", "snippet\xE2\x80\xA6", "Insert a snippet\xE2\x80\xA6");
+    cmd("cO", "doc comment", "Document the function (Doxygen, docstring or help block)");
     cmd("c=", "calculator\xE2\x80\xA6", "Calculator\xE2\x80\xA6");
     cmd("cb", "number base", "Change the number's base (hex, decimal, binary, octal)");
     cmd("cz", "fold / unfold", "Fold or unfold the block at the cursor");

@@ -782,6 +782,12 @@ struct Parser {
             c.hdl_simulator = w;
             return;
         }
+        if (key == "docstring.style") {
+            std::string w;
+            if (!as_string(v, &w) || (w != "google" && w != "numpy" && w != "sphinx")) return warn(std::string(key) + " should be \"google\", \"numpy\" or \"sphinx\"");
+            c.docstring_style = w;
+            return;
+        }
         if (key == "hdl.drivers") {
             std::string w;
             if (!as_string(v, &w) || (w != "design" && w != "text")) return warn(std::string(key) + " should be \"design\" or \"text\"");
@@ -1437,6 +1443,7 @@ const Getter kGetters[] = {
     BLIT_GET("hdl.filelist", str(c.hdl_filelist)),
     BLIT_GET("hdl.lint", str(c.hdl_lint)),
     BLIT_GET("hdl.checks", flag(c.hdl_checks)),
+    BLIT_GET("docstring.style", str(c.docstring_style)),
     BLIT_GET("hdl.drivers", str(c.hdl_drivers)),
     BLIT_GET("hdl.simulator", str(c.hdl_simulator)),
     BLIT_GET("fpga.warm_build", str(c.fpga_warm_build)),

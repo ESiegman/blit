@@ -981,6 +981,8 @@ private:
     // is typed between them.
     bool pair_text(const char* text);
     bool pair_key(const SDL_KeyboardEvent& k);
+    bool doc_comment_key(const SDL_KeyboardEvent& k);  // Enter after /**, """ or %: a documentation comment from the function's signature (appdoccomment.cpp)
+    void doc_comment_insert();
     void pairs_follow(u64 cursor_before, u64 size_before, u64 rev_before);
     // Without Vim, by the language's indentation rules (appedit.cpp): Enter
     // at a caret, and a closer typed at the start of a line.
