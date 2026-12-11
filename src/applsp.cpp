@@ -2492,7 +2492,7 @@ void App::own_completions(u64 start, u64 cur) {
     }
 }
 
-void App::request_completion(char trigger) {
+void App::request_completion(char trigger, bool again) {
     Assist& a = *assist_;
     a.kernel_items.clear();
     a.kernel_anchor = ~0ull;
@@ -2523,11 +2523,15 @@ void App::request_completion(char trigger) {
         char b;
         while (start > 0 && cur - start < 200 && pane_->doc->ed.buf.read(start - 1, &b, 1) == 1 && word_byte(static_cast<u8>(b))) --start;
     }
-    a.comp_anchor = start;
-    a.comp_trigger = trigger;
+    // (Asked again for a list the server said was incomplete: the list on
+    // show stays until the fuller one comes, its anchor and trigger kept.)
+    if (!again || !a.comp_open) {
+        a.comp_anchor = start;
+        a.comp_trigger = trigger;
+        a.comp_open = false;
+    }
     a.comp_pending = true;
-    a.comp_open = false;
-    lsp_.complete(cur, trigger);
+    lsp_.complete(cur, again ? a.comp_trigger : trigger, again);
     nb_complete_ask(start);  // (a notebook's: its kernel's too)
     script_complete_ask(start);  // (and the plugins')
 }
@@ -2997,8 +3001,23 @@ void App::lsp_typed(std::string_view text) {
     if (a.own) {
         // (done above)
     } else if (a.comp_open) {
-        if (!ident || !filter_completions()) lsp_close(kPopCompletion);
-        else if (lsp_.completions_incomplete()) request_completion(0), a.comp_open = true;  // keep showing; a fuller list is coming
+        // (A list the server said was incomplete: asked again at once, as
+        // TriggerForIncompleteCompletions, the rows that still match kept
+        // meanwhile; none left, the popup waits for the answer rather than
+        // closing until the next key.)
+        const bool incomplete = lsp_.completions_incomplete();
+        if (!ident) {
+            lsp_close(kPopCompletion);
+        } else if (!filter_completions()) {
+            if (incomplete) {
+                a.comp_open = false;
+                request_completion(0, true);
+            } else {
+                lsp_close(kPopCompletion);
+            }
+        } else if (incomplete) {
+            request_completion(0, true);
+        }
         dirty_ = true;
     } else if (a.comp_pending && !ident) {
         lsp_close(kPopCompletion);
@@ -3154,7 +3173,9 @@ void App::lsp_after_key(SDL_Keycode key) {
     if (a.comp_open || a.comp_pending) {
         const u64 cur = pane_->doc->ed.cursor();
         const bool still = key == SDLK_BACKSPACE && cur >= a.comp_anchor && (cur > a.comp_anchor || a.comp_trigger);
-        if (!still || (a.comp_open && !filter_completions())) lsp_close(kPopCompletion);
+        if (!still) lsp_close(kPopCompletion);
+        else if (a.comp_open && lsp_.completions_incomplete()) request_completion(0, true);  // (fewer letters: what the server left out may match now)
+        else if (a.comp_open && !filter_completions()) lsp_close(kPopCompletion);
         dirty_ = true;
     }
     // (On another line too, as in an argument list one argument a line:

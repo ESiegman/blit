@@ -1091,7 +1091,7 @@ private:
     void sync_lsp();
     void lsp_close(u32 what);
     void hover_quiet();
-    void request_completion(char trigger);
+    void request_completion(char trigger, bool again = false);
     bool filter_completions();
     void accept_completion();
     bool completion_is_typed();

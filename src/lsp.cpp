@@ -3935,12 +3935,14 @@ u32 Lsp::ask(Document* d, const char* method, u64 offset, u8 kind, std::string_v
 void Lsp::complete(u64 offset, char trigger, bool again) {
     if (!can_complete()) return;
     std::string context;
-    if (trigger) {
-        context = again ? R"(,"context":{"triggerKind":3,"triggerCharacter":)" : R"(,"context":{"triggerKind":2,"triggerCharacter":)";
+    if (again) {  // (TriggerForIncompleteCompletions: no character with it)
+        context = R"(,"context":{"triggerKind":3})";
+    } else if (trigger) {
+        context = R"(,"context":{"triggerKind":2,"triggerCharacter":)";
         json::quote(context, std::string_view(&trigger, 1));
         context += '}';
     } else {
-        context = again ? R"(,"context":{"triggerKind":3})" : R"(,"context":{"triggerKind":1})";
+        context = R"(,"context":{"triggerKind":1})";
     }
     ask(front_, "textDocument/completion", offset, kInCompletion, context, &complete_id_);
     complete_at_ = offset;
