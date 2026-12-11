@@ -312,7 +312,7 @@ def test_search_everywhere(t):
     t.check("a file by its name", run(t, "key:cmd+K;text:help;findwait;frame;finddump"), "everywhere [help] 2 : Files: >src/helper.hpp Commands: Open the manual")  # (and the manual, by its other words)
     t.check(
         "each kind under its heading",
-        run(t, "key:cmd+K;text:wid;findwait;frame;finddump"),
+        run(t, "buildsettle;key:cmd+K;text:wid;findwait;frame;finddump"),  # (the folder looked through first: no ESP-IDF commands without ESP-IDF)
         "everywhere [wid] 7 : Commands: >Make the split wider Compare with disk Show what this process is doing\u2026 Settings: editor.tab_width=4 editor.indent_width=0 panel.width=32 window.width=1100",
     )
     # ("line_num": "line num" also finds "Plot the numbers in the tab's lines" by its words' starts.)
@@ -329,7 +329,7 @@ def test_search_everywhere(t):
     t.check("an open file outside the folder", run(t, "open:%s;key:cmd+K;text:plugin_xq;findwait;frame;finddump" % elsewhere), "everywhere [plugin_xq] 1 : Files: >" + elsewhere)
     t.check(
         "Tab goes to the next kind",
-        run(t, "key:cmd+K;text:wid;findwait;frame;key:Tab;finddump"),
+        run(t, "buildsettle;key:cmd+K;text:wid;findwait;frame;key:Tab;finddump"),
         "everywhere [wid] 7 : Commands: Make the split wider Compare with disk Show what this process is doing\u2026 Settings: >editor.tab_width=4 editor.indent_width=0 panel.width=32 window.width=1100",
     )
     t.check("Enter opens a file (the files waited for)", run(t, "key:cmd+K;text:help;key:Return;dump"), ">[README.md helper.hpp*]")

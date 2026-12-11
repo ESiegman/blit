@@ -933,7 +933,7 @@ def test_fake_debug_console(t):
     # A line the program has not ended yet (its prompt) is shown above the
     # line typed on, as it is; and the console has no line numbers.
     got = fake(t, "debug:program=%s;key:F5;debugwait:stopped;key:cmd+alt+y;frame;docdump:3;gutterdump" % prog, prog, env={"BLIT_FAKE_DAP_PROMPT": "Name? "})
-    check(t, "the debug console: a line not ended shown, and no line numbers", got, "Debug console ;;   red plain ;;   Name?  ;; > › | ;; gutter")
+    check(t, "the debug console: a line not ended shown, and no line numbers", got, "Debug console ;;   red plain ;;   Name?  ;; > › | ;; gutter none")
     # What the debugger says of itself ("console" output: lldb-dap 23's
     # lines as it starts, on Linux) is the debug console's alone, not the
     # program's output; and a breakpoint's stop is "breakpoint", without the
