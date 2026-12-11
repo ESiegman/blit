@@ -69,6 +69,11 @@ Cmd](#keys-without-cmd). The "elsewhere" column is without modes.
 | Another terminal there | Ctrl+Shift+\` | Ctrl+Shift+\` |
 | The Problems / Git / Profile tab of the side panel (again: the keyboard back to the text) | Cmd+Shift+M / Ctrl+Shift+G / Cmd+Shift+R | Ctrl+Shift+M / G / R |
 | The Build tab; run its chosen task (the Run button); stop it | Cmd+Shift+U; Cmd+Shift+B; Cmd+. | Ctrl+Shift+U; Ctrl+Shift+B; Ctrl+. |
+| The Tests tab / the Targets tab / the Inspector on or off | Cmd+Shift+J / Cmd+Option+H / Cmd+Option+I | Ctrl+Shift+J / Ctrl+Alt+H / Ctrl+Alt+I |
+| Comment or uncomment the lines (the selection's, or the cursor's) | Cmd+/ | Ctrl+/ |
+| Go to a line of the file | Ctrl+G | Ctrl+G |
+| Shut the messages (bottom right) / press the newest one's button | Esc / Cmd+Shift+Enter | Esc / Ctrl+Shift+Enter |
+| blit's manual (in the Markdown preview); every key as it is now: **Show the keys** | F1 | F1 |
 | Flash the board (the run configuration's) | Cmd+Ctrl+B | Alt+Shift+B |
 | A new project (the start screen's New project tab, in a tab of its own) | Cmd+Option+N | Ctrl+Alt+N |
 | Markdown preview, a notebook's view, or an SVG's picture, beside the file | Cmd+Shift+V | Ctrl+Alt+V (Ctrl+Shift+V pastes) |

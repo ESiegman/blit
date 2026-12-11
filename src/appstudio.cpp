@@ -23,6 +23,7 @@
 #include <cmath>
 #include <cstring>
 #include <filesystem>
+#include <initializer_list>
 #include <fstream>
 #include <regex>
 #include <set>
@@ -64,7 +65,7 @@ struct ToolDef {
     int panel_tab;  // the side panel's tab, or -1
 };
 constexpr ToolDef kToolDefs[kTools] = {
-    {"Project", UiIcon::kFolder, 0}, {"Git", UiIcon::kBranch, 2},       {"Problems", UiIcon::kWarning, 1}, {"Build", UiIcon::kHammer, 5},
+    {"Files", UiIcon::kFolder, 0},   {"Git", UiIcon::kBranch, 2},       {"Problems", UiIcon::kWarning, 1}, {"Build", UiIcon::kHammer, 5},
     {"Debug", UiIcon::kBug, 4},      {"Tests", UiIcon::kFlask, 6},      {"Profile", UiIcon::kChart, 3},    {"Terminal", UiIcon::kTerminal, -1},
     {"Serial", UiIcon::kPlug, -1},   {"Console", UiIcon::kList, -1},    {"Outline", UiIcon::kList, -1},    {"History", UiIcon::kHistory, -1},
     {"Messages", UiIcon::kBell, -1},  {"Targets", UiIcon::kChip, 7},     {"Inspector", UiIcon::kInspect, -1},
@@ -72,7 +73,7 @@ constexpr ToolDef kToolDefs[kTools] = {
 constexpr Tool kLeftTop[] = {kTProject, kTTargets, kTGit, kTProblems, kTBuild, kTDebug, kTTests, kTProfile};
 constexpr Tool kLeftFoot[] = {kTTerminal, kTSerial, kTConsole};
 constexpr Tool kRight[] = {kTInspector, kTOutline, kTHistory, kTMessages};
-const char* const kPanelTitles[] = {"Project", "Problems", "Git", "Profiler", "Debug", "Build", "Tests", "Targets"};
+const char* const kPanelTitles[] = {"Files", "Problems", "Git", "Profile", "Debug", "Build", "Tests", "Targets"};
 
 // The targets a project can be run on, found from its files.
 enum Target : u8 { kHost, kStm32, kEsp32, kFpga, kHip, kRemote };  // (as apptargets.cpp numbers them)
@@ -94,6 +95,23 @@ float ratio(const float* a, const float* b) {
     };
     const float x = lum(a), y = lum(b);
     return (std::max(x, y) + 0.05f) / (std::min(x, y) + 0.05f);
+}
+
+// A colour moved toward `toward` (the text's) by the least that makes it
+// read at `want`:1 or better on each of the surfaces given.
+void lift(float* c, const float* toward, std::initializer_list<const float*> on, float want) {
+    auto worst = [&](const float* x) {
+        float w = 21;
+        for (const float* s : on) w = std::min(w, ratio(x, s));
+        return w;
+    };
+    if (worst(c) >= want) return;
+    float from[4];
+    copy4(from, c);
+    for (int step = 1; step <= 40; ++step) {
+        mix(c, from, toward, static_cast<float>(step) / 40.0f);
+        if (worst(c) >= want) return;
+    }
 }
 
 std::string lower(std::string s) {
@@ -288,11 +306,18 @@ App::Chrome App::chrome() const {
     mix(c.toolbar, c.chrome, c.text, c.dark ? 0.045f : 0.035f);
     if (c.dark) mix(c.field, c.chrome, c.bg, 0.6f);
     else copy4(c.field, c.bg);
+    // What is read reads (WCAG): the quieter text 4.5:1 on the frame's
+    // surfaces and the text's, the faint (rules, icons at rest, what is
+    // off) 3:1; a theme's own that already does is left as it is.
+    lift(c.muted, c.text, {c.chrome, c.bg, c.toolbar, c.field}, 4.5f);
+    lift(c.faint, c.text, {c.chrome, c.bg, c.toolbar}, 3.0f);
     // Words on the accent: the background or the text, whichever reads better there.
     copy4(c.on_accent, ratio(theme_.bg, c.accent) >= ratio(theme_.fg, c.accent) ? theme_.bg : theme_.fg);
     copy4(c.green, theme_.palette[kInkAdded]);
     copy4(c.red, theme_.palette[kInkDiagnostic]);
     copy4(c.amber, theme_.palette[kInkDiagnostic + 1]);
+    lift(c.amber, c.text, {c.chrome, c.bg}, 3.0f);  // (a warning's lamp and words: amber on white is pale)
+    lift(c.red, c.text, {c.chrome, c.bg}, 4.5f);    // (an error's words)
     copy4(c.blue, theme_.palette[kInkDiagnostic + 2]);
     copy4(c.purple, theme_.palette[kInkDiagnostic + 3]);
     {
@@ -304,6 +329,20 @@ App::Chrome App::chrome() const {
     for (int i = 0; i < 3; ++i) c.shadow[i] = theme_.bg[i] * 0.25f;
     c.shadow[3] = theme_.shadow * (c.dark ? 0.8f : 0.6f);
     return c;
+}
+
+// For the tests: how well the frame's quieter colours read, the worst
+// contrast of each on the frame's surfaces (muted, faint, amber, red).
+std::string App::contrast_dump() const {
+    const Chrome c = chrome();
+    auto worst = [&](const float* x) {
+        float w = 21;
+        for (const float* s : {c.chrome, c.bg, c.toolbar}) w = std::min(w, ratio(x, s));
+        char buf[16];
+        std::snprintf(buf, sizeof buf, "%.2f", static_cast<double>(w));
+        return std::string(buf);
+    };
+    return "muted " + worst(c.muted) + " faint " + worst(c.faint) + " amber " + worst(c.amber) + " red " + worst(c.red);
 }
 
 // ---------------------------------------------------------------- drawing
@@ -650,7 +689,10 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
     r -= pt(8);
     // (Its keys as they work where the keyboard is: in a terminal Cmd+K
     // clears it, as a Mac's terminals do, and Cmd+Shift+K is the search's.)
-    const std::string search_keys = command_keys("Search everywhere", pane_ && pane_->doc && pane_->doc->term && !panel_has_keyboard() ? 1 : 0);
+    // (Elsewhere, the first of its keys that works here: in Normal mode
+    // Ctrl+K is Vim's off a Mac, so Ctrl+Shift+K is shown.)
+    const std::string search_keys =
+        pane_ && pane_->doc && pane_->doc->term && !panel_has_keyboard() ? command_keys("Search everywhere", 1) : command_keys_now("Search everywhere");
     if (search_w == 0) {
         button(UiIcon::kSearch, kHSearch, c.muted, false, true, "Search everywhere  " + search_keys, 15);
         r -= pt(12);
@@ -662,8 +704,10 @@ void App::studio_layout(int w, int h, FrameDesc& fd) {
         ui.icon(UiIcon::kSearch, r + pt(9), by + (bh - pt(13)) / 2, pt(13), c.muted);
         const std::string& keys = search_keys;
         const int kw = keys.empty() ? 0 : ui.text_w(keys, small_pt);
-        ui.text(r + pt(28), by, bh, "Search everywhere", title_pt, c.muted, false, fw - pt(36) - kw);
-        if (!keys.empty()) ui.text_end(r + fw - pt(9), by, bh, keys, small_pt, c.faint);
+        // (Too narrow for its words whole: "Search", never cut mid-word.)
+        const int room = fw - pt(36) - kw;
+        ui.text(r + pt(28), by, bh, ui.text_w("Search everywhere", title_pt) <= room ? "Search everywhere" : "Search", title_pt, c.muted, false, room);
+        if (!keys.empty()) ui.text_end(r + fw - pt(9), by, bh, keys, small_pt, c.muted);
         spot(r, by, r + fw, by + bh, kHSearch, 0, {});
         r -= pt(14);
     }

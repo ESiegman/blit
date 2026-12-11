@@ -318,7 +318,7 @@ def test_soft_wrap(t):
     t.check("each break after a space", ok, "wrapped")
     t.check("a C file does not", wr(t, "wrapdump", c)[-1], "off")
     t.check("Option+Z: it does, then not", "".join(re.sub(r"^width .*", "on", l) + " " for l in wr(t, "key:alt+z;wrapdump;key:alt+z;wrapdump", c)[-2:]), "on off ")
-    out = t.once("frame;settingsopen;command:Toggle soft wrap;wrapdump", c, size="900x500", env={"BLIT_INIT": t.path("vim.lua")})
+    out = t.once("frame;settingsopen;command:Soft wrap (on or off);wrapdump", c, size="900x500", env={"BLIT_INIT": t.path("vim.lua")})
     t.check("a tab that does not wrap (the settings screen): said, and off", "".join(l + " " for l in out[-2:]), "blit: This tab does not wrap off ")
     got = [ln_col(l) for l in wr(t, "vim:3G;vim:5l;frame;statusdump;vim:gj;frame;statusdump;vim:gk;frame;statusdump;vim:j;frame;statusdump", md)[-4:]]
     first, second, back, next_ = (got + ["", "", "", ""])[:4]

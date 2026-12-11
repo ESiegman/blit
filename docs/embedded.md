@@ -1471,7 +1471,7 @@ zeroed) and its symbols, biggest first (**s** sorts them by address).
 a section's as it is where it runs. A `.hex` or `.srec` that is not one
 opens as text.
 
-**Compare with another image…** compares the image in front (else the
+**Compare the firmware image with another build…** compares the image in front (else the
 board's firmware) with one chosen: a tab says they are the same, or lists
 the address ranges where bytes differ and those only one of them has.
 Enter on one shows both images' bytes there.

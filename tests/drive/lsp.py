@@ -612,7 +612,7 @@ def wrapped(t, script, want="2"):
     width, and then the wrap's rows (line@column)."""
     P = fresh(t)
     t.write("proj/wrap.cpp", "int x;\n%s\nauto width = p_size;\n" % LONG)
-    out = [l for l in t.once("workdir:%s;frame;lspsettle;frame;lspwait;frame;command:Toggle soft wrap;frame;%s;wrapdump;rowsdump:16" % (P, script), P + "/wrap.cpp", size="700x800", env={"BLIT_INIT": t.path("hints.lua")}) if not l.startswith("blit: ")][-2:]
+    out = [l for l in t.once("workdir:%s;frame;lspsettle;frame;lspwait;frame;command:Soft wrap (on or off);frame;%s;wrapdump;rowsdump:16" % (P, script), P + "/wrap.cpp", size="700x800", env={"BLIT_INIT": t.path("hints.lua")}) if not l.startswith("blit: ")][-2:]
     width, at, lines, rows, over = 0, "", [], [], False
     for l in out:
         if l.startswith("width "):
@@ -670,7 +670,7 @@ def test_hints_with_soft_wrap(t):
     # (The file opened by the script, as a shell suite's run of --script had
     # it opened at once: wrapped before its server is up, so that no hints
     # have come for it before.)
-    out = t.once("workdir:%s;open:%s/many.cpp;frame;command:Toggle soft wrap;frame;lspsettle;frame;lspwait;frame;line:1000;frame;wrapdump;lspsettle;frame;lspwait;frame;wrapdump" % (P, P), size="400x400", env={"BLIT_INIT": t.path("hintsnow.lua")})
+    out = t.once("workdir:%s;open:%s/many.cpp;frame;command:Soft wrap (on or off);frame;lspsettle;frame;lspwait;frame;line:1000;frame;wrapdump;lspsettle;frame;lspwait;frame;wrapdump" % (P, P), size="400x400", env={"BLIT_INIT": t.path("hintsnow.lua")})
     g = "".join(re.sub(r".*rows: ([0-9]*@[0-9]*).*", r"\1", l, count=1) + " " for l in out if l.startswith("width "))
     t.check("soft wrap: the hints near the view come after a scroll, and the view stays where it was", "kept" if g == "199@0 199@0 " else g, "kept")
     # The same where the row at the top is part of the way through its line
@@ -678,7 +678,7 @@ def test_hints_with_soft_wrap(t):
     # down to the middle of one): the hints for that line give it rows, and
     # the row at the top is still the same, not the one as far through its
     # rows. (It was: 197@26 then 197@20.)
-    out = t.once("workdir:%s;frame;lspsettle;frame;lspwait;command:Toggle soft wrap;frame;lspwait;frame;line:1000;frame;wrapdump;lspwait;frame;wrapdump" % P, P + "/many.cpp", size="400x400", env={"BLIT_INIT": t.path("hintsnow.lua")})
+    out = t.once("workdir:%s;frame;lspsettle;frame;lspwait;command:Soft wrap (on or off);frame;lspwait;frame;line:1000;frame;wrapdump;lspwait;frame;wrapdump" % P, P + "/many.cpp", size="400x400", env={"BLIT_INIT": t.path("hintsnow.lua")})
     tops = [re.sub(r".*rows: ([0-9]*@[0-9]*).*", r"\1", l, count=1) for l in out if l.startswith("width ")]
     g = " ".join(tops)
     if len(tops) == 2 and tops[0] == tops[1]:

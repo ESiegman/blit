@@ -100,15 +100,16 @@ std::vector<Leaf> leader_tree() {
 
     // The top: what is done most, a key each.
     cmd(" ", "find file", "Go to file");
-    fn(",", "buffers", [](App& a) { a.leader_buffers(); });
+    fn(",", "tabs", [](App& a) { a.leader_buffers(); });
     cmd("/", "grep project", "Search in files");
     cmd(":", "all commands", "Command search");
     cmd("?", "keys \xE2\x86\x92 command", "Command search: find by keys");
-    cmd(".", "scratch buffer", "New file");
-    cmd("e", "explorer", "Show Files");
+    cmd(".", "new file", "New file");
+    cmd("e", "files", "Show Files");
     cmd("-", "split below", "Split below");
     cmd("|", "split right", "Split to the right");
     for (char n = '1'; n <= '4'; ++n) cmd(std::string(1, n), std::string("pinned file ") + n, std::string("Go to pinned file ") + n);
+    cmd("l", "go to line\xE2\x80\xA6", "Go to line\xE2\x80\xA6");
 
     group("f", "file");
     cmd("fn", "new file", "New file");
@@ -152,13 +153,14 @@ std::vector<Leaf> leader_tree() {
     cmd("fH", "hex: go to offset\xE2\x80\xA6", "Go to an offset in the hex view\xE2\x80\xA6");
     cmd("fV", "CSV as table / text", "Show the CSV or TSV file as a table, or as text");
     cmd("fI", "compare picture\xE2\x80\xA6", "Compare the picture with another\xE2\x80\xA6");
-    cmd("fM", "compare image\xE2\x80\xA6", "Compare with another image\xE2\x80\xA6");
+    cmd("fM", "compare image\xE2\x80\xA6", "Compare the firmware image with another build\xE2\x80\xA6");
     cmd("fB", "blit on the PATH", "Put the blit command on the PATH");
     cmd("fk", "copy here\xE2\x80\xA6", "Save a copy on this machine\xE2\x80\xA6");
     cmd("fK", "copy elsewhere\xE2\x80\xA6", "Save a copy on another machine\xE2\x80\xA6");
     cmd("fz", "TODOs", "Show the TODOs");
 
     group("E", "edit");
+    cmd("Et", "comment / uncomment", "Comment or uncomment the lines");
     cmd("Eu", "undo", "Undo");
     cmd("Er", "redo", "Redo");
     cmd("EU", "undo here only", "Undo in the selection only (later edits elsewhere kept)");
@@ -188,9 +190,9 @@ std::vector<Leaf> leader_tree() {
     cmd("EM", "fold every block", "Fold every block");
     cmd("ER", "unfold every block", "Unfold every block");
 
-    group("b", "buffer");
-    fn("bb", "pick buffer", [](App& a) { a.leader_buffers(); });
-    cmd("bd", "delete buffer", "Close the tab");
+    group("b", "tab");
+    fn("bb", "pick tab", [](App& a) { a.leader_buffers(); });
+    cmd("bd", "close tab", "Close the tab");
     cmd("bn", "next", "Go to the next tab");
     cmd("bp", "previous", "Go to the previous tab");
     cmd("bl", "last", "Go to the last tab");
@@ -198,12 +200,12 @@ std::vector<Leaf> leader_tree() {
     vim("ba", "alternate", "<C-^>");
     cmd("bH", "move left", "Move the tab left");
     cmd("bL", "move right", "Move the tab right");
-    cmd("bw", "wrap on/off", "Toggle soft wrap");
+    cmd("bw", "wrap on/off", "Soft wrap (on or off)");
     cmd("bo", "go back", "Go back");
     cmd("bi", "go forward", "Go forward");
     group("bW", "branch's working set");
     cmd("bWg", "go to a place\xE2\x80\xA6", "Git: Go to a place in this branch's working set\xE2\x80\xA6");
-    cmd("bWn", "narrow the tree", "Git: Narrow the tree to this branch's working set (or not)");
+    cmd("bWn", "narrow the tree", "Git: Narrow the tree to this branch's working set (on or off)");
     cmd("bWf", "forget", "Git: Forget this branch's working set");
 
     group("g", "git");
@@ -277,12 +279,12 @@ std::vector<Leaf> leader_tree() {
     cmd("gve", "end", "Git: Bisect: end");
     cmd("gq", "compare by syntax\xE2\x80\xA6", "Git: Compare the file by its syntax with a commit\xE2\x80\xA6");
     cmd("gGv", "review in call order\xE2\x80\xA6", "Git: Review the changes in call order\xE2\x80\xA6");
-    cmd("gGV", "mark reviewed\xE2\x80\xA6", "Git: Mark a function of the review as reviewed (or not)\xE2\x80\xA6");
+    cmd("gGV", "mark reviewed\xE2\x80\xA6", "Git: Mark a function of the review as reviewed (on or off)\xE2\x80\xA6");
     cmd("gGi", "issues", "Git: Issues\xE2\x80\xA6");
     cmd("gGn", "new issue", "Git: New issue\xE2\x80\xA6");
     cmd("gGp", "pull requests", "Git: Pull requests\xE2\x80\xA6");
     cmd("gGc", "create PR", "Git: Make a pull request of this branch\xE2\x80\xA6");
-    cmd("gGr", "CI runs", "Show the CI runs");
+    cmd("gGr", "CI runs", "CI: Show the runs");
     cmd("gGw", "check workflows (actionlint)", "CI: Check the workflows (actionlint)");
     cmd("gGj", "run a job here (act)\xE2\x80\xA6", "CI: Run a workflow's job here (act)\xE2\x80\xA6");
     cmd("gGf", "failed CI logs", "Git: Read the failed CI jobs' logs into Problems");
@@ -296,7 +298,7 @@ std::vector<Leaf> leader_tree() {
     cmd("gGl", "line comment (review)\xE2\x80\xA6", "Git: Add a line comment to the pending review\xE2\x80\xA6");
     cmd("gGs", "send review\xE2\x80\xA6", "Git: Send the pending review\xE2\x80\xA6");
     cmd("gGR", "re-run failed CI jobs", "Run the CI run's failed jobs again");
-    cmd("gGX", "cancel CI run", "Cancel the CI run");
+    cmd("gGX", "cancel CI run", "CI: Cancel the run");
 
     group("c", "code");
     cmd("ca", "code action", "Fixes and refactorings here (code actions)");
@@ -408,7 +410,7 @@ std::vector<Leaf> leader_tree() {
     cmd("rx", "tests panel", "Show Tests");
     cmd("rw", "last run's waves", "Open the last run's waves");
     cmd("rr", "rescan builds", "Look for build systems again");
-    cmd("rj", "submit Slurm job", "Submit the file as a Slurm job");
+    cmd("rj", "submit Slurm job", "Slurm: Submit the file as a job");
     cmd("rn", "run cell (# %%)", "Run the cell (# %%)");
     cmd("rN", "run all cells", "Run all the cells");
     cmd("rJ", "JUnit report\xE2\x80\xA6", "Read test results from a JUnit report\xE2\x80\xA6");
@@ -809,8 +811,8 @@ std::vector<Leaf> leader_tree() {
     cmd("sX", "regex on / off", "Find: regular expressions on or off");
     cmd("sU", "match case on / off", "Find: match case on or off");
     cmd("sW", "whole words on / off", "Find: whole words on or off");
-    cmd("sP", "replace keeps case", "Replace: keep each match's case, or not");
-    cmd("sv", "vendored code in / out", "Search in files: leave vendored code out, or not");
+    cmd("sP", "replace keeps case", "Replace: keep each match's case (on or off)");
+    cmd("sv", "vendored code in / out", "Search in files: leave vendored code out (on or off)");
     cmd("sL", "in every file", "Search in files: in every file");
     cmd("sT", "references as a buffer", "Open the references as a tab");
     cmd("sH", "call hierarchy as buffer", "Open the call hierarchy as a tab");
@@ -849,7 +851,7 @@ std::vector<Leaf> leader_tree() {
     cmd("wr", "switch layout\xE2\x80\xA6", "Switch to a layout\xE2\x80\xA6");
     cmd("wD", "forget layout\xE2\x80\xA6", "Forget a layout\xE2\x80\xA6");
     cmd("w=", "same size", "Make the splits the same size");
-    cmd("wf", "whole window / back", "Give the split the whole window, or not");
+    cmd("wf", "whole window / back", "Give the split the whole window (on or off)");
     cmd("wo", "close the others", "Close the other splits");
     cmd("wn", "tab to new window", "Move the tab to a new window");
     cmd("wb", "tab to first window", "Move the tab to the first window");
@@ -892,6 +894,8 @@ std::vector<Leaf> leader_tree() {
     cmd("xb", "merge build + LSP", "Merge the build's and the language servers' problems, or keep them apart");
     cmd("xg", "system log", "Show the system log");
     cmd("xu", "unmute messages\xE2\x80\xA6", "Unmute messages\xE2\x80\xA6");
+    cmd("xd", "dismiss messages", "Dismiss the messages");
+    cmd("xo", "press message's button", "Press the message's button");
 
     group("p", "profile");
     cmd("pr", "record", "Record a profile of the Profile tab's program");
@@ -995,9 +999,9 @@ std::vector<Leaf> leader_tree() {
     cmd("RSx", "stop / leave", "Stop sharing, or leave the shared session");
 
     group("u", "ui");
-    cmd("uw", "wrap", "Toggle soft wrap");
-    cmd("uz", "zen", "Toggle distraction-free mode");
-    cmd("up", "presentation", "Toggle presentation mode");
+    cmd("uw", "wrap", "Soft wrap (on or off)");
+    cmd("uz", "zen", "Distraction-free mode (on or off)");
+    cmd("up", "presentation", "Presentation mode (on or off)");
     cmd("ub", "blame", "Show or hide who changed each line (git blame)");
     cmd("ut", "theme\xE2\x80\xA6", "Choose a theme\xE2\x80\xA6");
     cmd("ue", "side panel", "Show or hide the side panel");
@@ -1011,10 +1015,15 @@ std::vector<Leaf> leader_tree() {
     cmd("uh", "highlight large file", "Highlight this large file anyway");
     cmd("ui", "inspector", "Show or hide the Inspector");
 
+    group("H", "help");
+    cmd("Hm", "the manual", "Open the manual");
+    cmd("Hk", "the keys", "Show the keys");
+    cmd("Ha", "about blit", "About blit");
+
     group("q", "quit / session");
     cmd("qq", "quit", "Quit");
     cmd("qw", "save all", "Save all");
-    cmd("qc", "close buffer", "Close the tab");
+    cmd("qc", "close tab", "Close the tab");
     return t;
 }
 
@@ -1118,7 +1127,7 @@ bool App::leader_open() const { return leader_ && leader_->open; }
 // keyboard is (the wave tab's with one in front); Vim's keys with modes on;
 // a group, while anything under it is.
 static bool leaf_offered(const App& a, const Leaf& l, bool modal) {
-    if (!l.command.empty()) return a.lab_allows(l.command) && a.command_here(l.command);
+    if (!l.command.empty()) return a.command_offered(l.command);
     if (!l.vim.empty()) return modal;
     return true;
 }
@@ -1375,6 +1384,7 @@ std::string App::leader_check() {
         const std::string& t = command_title(i);
         if (t != "Open the command menu" && !have.contains(t)) out += "not in the menu: " + t + "\n";
     }
+    out += command_needs_check();  // (and every name the table of what commands need names is a command)
     return out;
 }
 

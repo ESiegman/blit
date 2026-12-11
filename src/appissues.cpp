@@ -138,7 +138,7 @@ void App::issue_tell(const std::string& what) {
     } else if (what == "close") {
         find_choose_item("Close issue " + tag, {"Completed", "Not planned"}, [this, n, tag, again](int k) {
             if (k < 0 || k > 1) return;
-            if (!confirm("Close issue " + tag + " on GitHub (" + std::string(k == 0 ? "completed" : "not planned") + ")?", "Close It")) return;
+            if (!confirm("Close issue " + tag + " on GitHub (" + std::string(k == 0 ? "completed" : "not planned") + ")?", "Close it")) return;
             pr_run({"issue", "close", std::to_string(n), "--reason", k == 0 ? "completed" : "not planned"}, again);
         });
     } else if (what == "reopen") {
@@ -153,7 +153,7 @@ void App::issue_create() {
     find_choose(kFindInput, "The issue's title", {}, [this](const std::string& title) {
         if (title.empty()) return;
         find_choose(kFindInput, "Its description", {}, [this, title](const std::string& body) {
-            if (!confirm("Make an issue on GitHub: \xE2\x80\x9C" + title + "\xE2\x80\x9D?", "Make It")) return;
+            if (!confirm("Make an issue on GitHub: \xE2\x80\x9C" + title + "\xE2\x80\x9D?", "Make it")) return;
             pr_run({"issue", "create", "--title", title, "--body", body}, [this](int code, const std::string& out, const std::string& err) {
                 if (code != 0) return notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
                 const std::string url = first_line(out);

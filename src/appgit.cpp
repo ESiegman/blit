@@ -271,10 +271,22 @@ std::string App::git_origin() const { return gitui_ && gitui_->m().status.repo ?
 // The folder git looks at, a repository or not ("": none yet).
 std::string App::git_folder() const { return gitui_ ? gitui_->m().dir : std::string(); }
 
+// Whether saying yes loses something that cannot be had back (a change
+// thrown away, a branch, a stash, a file written over, a program ended) or
+// lets a folder's own code run: by the word on its button. Then Return is
+// Cancel's, not yes's: Enter pressed by habit never does it.
+bool App::confirm_destructive(std::string_view yes) {
+    for (const std::string_view w : {"Discard", "Delete", "Drop", "Remove", "Write over", "Overwrite", "Reset", "Force", "Trust", "Quit", "Close", "Stop", "Undo",
+                                     "Throw", "Clear", "Run again", "Cancel it", "Rebase", "Amend"})
+        if (yes.starts_with(w)) return true;
+    return false;
+}
+
 bool App::confirm(const std::string& what, const char* yes) {
+    const bool careful = confirm_destructive(yes);
     const SDL_MessageBoxButtonData buttons[] = {
-        {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, yes},
-        {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Cancel"},
+        {careful ? 0u : SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, yes},
+        {careful ? SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT | SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT : SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Cancel"},
     };
     SDL_MessageBoxData box{};
     box.flags = SDL_MESSAGEBOX_WARNING;
@@ -285,7 +297,7 @@ bool App::confirm(const std::string& what, const char* yes) {
     box.buttons = buttons;
     int hit = 0;
 #if BLIT_DEV
-    if (!win_) return asked_ = what, true;  // scripted runs have nobody to ask (the tests read what was asked)
+    if (!win_) return asked_ = what, asked_default_ = careful ? "Cancel" : yes, true;  // scripted runs have nobody to ask (the tests read what was asked, and what Return would do)
 #endif
     SDL_ShowMessageBox(&box, &hit);
     return hit == 1;

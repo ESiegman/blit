@@ -391,12 +391,6 @@ void App::term_sync() {
 
 namespace {
 
-// (In the Mac's symbols, as its other hints are; in words elsewhere.)
-#if defined(__APPLE__)
-constexpr std::string_view kDockHint = "\xE2\x8C\x83` back to the file";
-#else
-constexpr std::string_view kDockHint = "Ctrl+` back to the file";
-#endif
 
 }  // namespace
 
@@ -515,7 +509,11 @@ void App::TermDock::enter(App& a, bool fresh, const std::string& dir_given) {
         }
     }
     a.pane_ = p;
-    const bool opened = at != SIZE_MAX ? (a.tab_show(at), true) : a.term_open(dir, {}, {}, kDockHint) != 0;
+    // (Its hint: the key that hides it again, as the command has it now, in
+    // the Mac's symbols there and in words elsewhere.)
+    const std::string back = a.command_keys_now("Show or hide the terminal");
+    const std::string hint = back.empty() ? std::string() : back + " back to the file";
+    const bool opened = at != SIZE_MAX ? (a.tab_show(at), true) : a.term_open(dir, {}, {}, hint) != 0;
     a.pane_ = from;
     if (!opened && p->docs.empty()) {  // (it could not start, and said why)
         a.remove_pane(p);

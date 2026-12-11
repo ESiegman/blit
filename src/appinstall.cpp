@@ -5,6 +5,8 @@
 // installs with and whether its package lists have it, then asks the owner
 // with where it comes from and how big it is; the steps run there on a
 // thread, sudo's password (where it needs one) typed into blit's box.
+#include <algorithm>
+#include <cmath>
 #include <map>
 #include <mutex>
 #include <set>
@@ -94,25 +96,143 @@ void App::install_sync() {
         t.level = kWarn;
         t.action = "Install";
         t.act = [this, key = m.key, host = m.host] { install_offer(key, host); };
+        keep_message(t.text, kWarn);
         script_->toasts.push_back(std::move(t));
-        if (script_->toasts.size() > 4) script_->toasts.erase(script_->toasts.begin());
+        toast_room();
         dirty_ = true;
     }
 }
 
+// A click on a message: its close button shuts it; its button (only the
+// button: a click to get rid of a message must never do what it offers)
+// does what it says; anywhere else on it, nothing (the click is the
+// message's, not the text's under it).
 bool App::toast_mouse_down(const SDL_MouseButtonEvent& b) {
     if (!script_ || b.button != SDL_BUTTON_LEFT) return false;
     const int x = static_cast<int>(b.x * density_), y = static_cast<int>(b.y * density_);
+    auto in = [&](const int* r) { return r[2] > 0 && x >= r[0] && x < r[0] + r[2] && y >= r[1] && y < r[1] + r[3]; };
     auto& ts = script_->toasts;
     for (size_t i = ts.size(); i-- > 0;) {
         const ScriptUi::Toast& t = ts[i];
-        if (!t.act || t.w <= 0 || x < t.x || x >= t.x + t.w || y < t.y || y >= t.y + t.h) continue;
-        auto act = t.act;
-        ts.erase(ts.begin() + static_cast<std::ptrdiff_t>(i));
+        if (t.w <= 0 || x < t.x || x >= t.x + t.w || y < t.y || y >= t.y + t.h) continue;
+        if (in(t.close_box)) {
+            toast_drop(i, false);
+        } else if (t.act && in(t.act_box)) {
+            auto act = t.act;
+            ts.erase(ts.begin() + static_cast<std::ptrdiff_t>(i));
+            toast_hover(-1, -1);
+            act();
+        }
         dirty_ = true;
-        act();
         return true;
     }
+    return false;
+}
+
+// A message gone from the boxes: closed, pushed out by others, or its time
+// up. An offer on it not taken (Install, Trust, Debug the core) stays with
+// the message in the Messages list, where its button still works.
+void App::toast_drop(size_t i, bool taken) {
+    if (!script_ || i >= script_->toasts.size()) return;
+    ScriptUi& s = *script_;
+    ScriptUi::Toast t = std::move(s.toasts[i]);
+    s.toasts.erase(s.toasts.begin() + static_cast<std::ptrdiff_t>(i));
+    if (!taken && t.act && t.action != "All of it") {
+        std::erase_if(s.offers, [&](const ScriptUi::Offer& o) { return o.text == t.text; });
+        s.offers.push_back({t.text, t.action, t.act});
+        if (s.offers.size() > 20) s.offers.erase(s.offers.begin());
+    }
+    if (s.toasts.empty()) toast_hover(-1, -1);
+    dirty_ = true;
+}
+
+// Room for the message just added: three on show at most. The one just
+// added always shows; of the others a plain note goes first, then a
+// warning, then an error, and a message with a button last (its offer
+// kept: toast_drop), the oldest first of each.
+void App::toast_room() {
+    if (!script_) return;
+    auto& ts = script_->toasts;
+    while (ts.size() > 3) {
+        size_t victim = 0;
+        int low = 99;
+        for (size_t i = 0; i + 1 < ts.size(); ++i) {
+            const int rank = ts[i].act && ts[i].action != "All of it" ? 9 : ts[i].level;
+            if (rank < low) low = rank, victim = i;
+        }
+        toast_drop(victim, false);
+    }
+}
+
+// The pointer over the messages (px; -1 -1 for nowhere): their time stands
+// still while it is, and starts again (with a moment more) once it leaves.
+void App::toast_hover(int px, int py) {
+    if (!script_) return;
+    bool over = false;
+    for (const ScriptUi::Toast& t : script_->toasts)
+        if (t.w > 0 && px >= t.x && px < t.x + t.w && py >= t.y && py < t.y + t.h) over = true;
+    const u64 now = now_ns();
+    for (ScriptUi::Toast& t : script_->toasts) {
+        if (over && !t.held) {
+            t.held = true;
+            t.left = t.until > now ? t.until - now : 0;
+        } else if (!over && t.held) {
+            t.held = false;
+            if (t.until) t.until = now + std::max<u64>(t.left, 2'000'000'000ull);
+        }
+    }
+}
+
+// Esc, or "Dismiss the messages": every box shut (their offers kept).
+bool App::toasts_dismiss() {
+    if (!script_ || script_->toasts.empty()) return false;
+    while (!script_->toasts.empty()) toast_drop(script_->toasts.size() - 1, false);
+    return true;
+}
+
+// "Do what the message offers": the newest message with a button, its
+// button; else the newest offer kept from one that went.
+bool App::toast_act_newest() {
+    if (!script_) return false;
+    auto& ts = script_->toasts;
+    for (size_t i = ts.size(); i-- > 0;)
+        if (ts[i].act) {
+            auto act = ts[i].act;
+            ts.erase(ts.begin() + static_cast<std::ptrdiff_t>(i));
+            toast_hover(-1, -1);
+            dirty_ = true;
+            act();
+            return true;
+        }
+    if (!script_->offers.empty()) {
+        auto act = std::move(script_->offers.back().act);
+        script_->offers.pop_back();
+        dirty_ = true;
+        if (act) act();
+        return true;
+    }
+    return false;
+}
+
+// The word of the offer kept with a message (by its text), or "".
+std::string App::toast_offer(const std::string& text) const {
+    if (!script_) return {};
+    for (size_t i = script_->offers.size(); i-- > 0;)
+        if (script_->offers[i].text == text) return script_->offers[i].action;
+    return {};
+}
+
+// The kept offer of a message (by its text) taken: done, and kept no more.
+bool App::toast_offer_take(const std::string& text) {
+    if (!script_) return false;
+    for (size_t i = script_->offers.size(); i-- > 0;)
+        if (script_->offers[i].text == text) {
+            auto act = std::move(script_->offers[i].act);
+            script_->offers.erase(script_->offers.begin() + static_cast<std::ptrdiff_t>(i));
+            dirty_ = true;
+            if (act) act();
+            return true;
+        }
     return false;
 }
 
@@ -255,6 +375,23 @@ void App::toast_click_newest() {
             act();
             return;
         }
+}
+
+// For the tests: each message on show, newest first: where its box, its
+// close button and its button were drawn (points), and whether its time
+// stands still.
+std::string App::toast_boxes_dump() {
+    if (!script_ || script_->toasts.empty()) return "no messages";
+    auto p = [&](int px) { return std::to_string(static_cast<int>(std::lround(px / density_))); };
+    auto box = [&](const int* r) { return r[2] > 0 ? p(r[0]) + "," + p(r[1]) + " " + p(r[2]) + "x" + p(r[3]) : std::string("none"); };
+    std::string out;
+    for (size_t i = script_->toasts.size(); i-- > 0;) {
+        const ScriptUi::Toast& t = script_->toasts[i];
+        const int whole[4] = {t.x, t.y, t.w, t.h};
+        out += (out.empty() ? "" : " | ") + t.text.substr(0, t.text.find('\n')) + ": box " + box(whole) + " close " + box(t.close_box) + " button " + box(t.act_box) +
+               (t.held ? " held" : "");
+    }
+    return out;
 }
 
 bool App::install_idle() const { return !install_ || install_->pending == 0 || find_ask_id() != 0; }  // (or waiting for sudo's password)

@@ -130,7 +130,21 @@ A message (bottom right) wraps to as many lines as it has, twelve at
 most, broken between words or after a path's `/`, the home folder as `~`;
 one longer than that ends in "…" and has an **All of it** button. Three
 are on show at most, and one said again while it is on show is counted
-("(2×)") rather than shown twice.
+("(2×)") rather than shown twice. When a fourth comes, a plain note goes
+first, then a warning, then an error; a message with a button (Install,
+Trust, Debug the core) goes last. Messages sit over the text, above a
+terminal or a run's output along the bottom right, so they never hide
+the last lines of what ran.
+
+Each message has a close button (×) at its top right. Its own button (the
+word with an arrow) is the only part that does what it offers: a click
+anywhere else on it does nothing. While the pointer is over the messages
+their time stands still. Esc in Normal mode (or with no modes), or
+**Dismiss the messages**, shuts them all; **Press the message's button**
+(Cmd+Shift+Enter, Ctrl+Shift+Enter elsewhere) presses the newest one's
+button. A message whose button was not pressed before it went keeps the
+button in the Messages tool window: choose the message there and press
+its button, or Enter.
 Every message is kept whole: **Show the messages** (in the command search
 and the Help menu; `:messages` with Vim's keys) shows the last forty. The
 Git tab's line on how a command went wraps too, and where git said more
@@ -708,10 +722,10 @@ blit.opt.themes["rose-pine"].guides = { "#786168", "#7c6449", "#546a75" }   -- o
 
 ### Distraction-free and presentation modes
 
-"Toggle distraction-free mode" leaves the text alone: the window goes full
+"Distraction-free mode (on or off)" leaves the text alone: the window goes full
 screen (if it was not), and the tab bars, the breadcrumbs, the line
 numbers, the status bar, the side panel and the minimap go, each coming
-back as it was when the mode is left. "Toggle presentation mode" does the
+back as it was when the mode is left. "Presentation mode (on or off)" does the
 same with the text larger, for showing: `blit.opt.look.presentation_size`
 points, or 1.6 times its size (0, the default). Either command goes from
 one mode to the other; the same one again leaves it. Asking for the side
@@ -930,7 +944,7 @@ character is kept whole, on the next row). Markdown files wrap as they
 open (`blit.opt.editor.soft_wrap_languages = {"markdown"}`, a list of
 languages as the status bar names them, `text` for plain text);
 `blit.opt.editor.soft_wrap = true` wraps every file, and **Option+Z**
-("Toggle soft wrap", Alt+Z elsewhere) turns it on or off for the file in
+("Soft wrap (on or off)", Alt+Z elsewhere) turns it on or off for the file in
 front, whatever the settings say. A file larger than 16 MB does not wrap.
 While a file wraps, nothing scrolls sideways.
 

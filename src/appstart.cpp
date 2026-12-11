@@ -1184,7 +1184,7 @@ void App::start_studio(FrameDesc& fd) {
         if (!recents) {
             ui.frame(x0, ly, lw, pt(84), c.line, c.bg, static_cast<float>(pt(10)), std::max(1, pt(1) / 2));
             ui.text_mid(x0 + lw / 2, ly + pt(18), pt(22), "Nothing opened yet", 13, c.muted, true);
-            ui.text_mid(x0 + lw / 2, ly + pt(42), pt(20), "Folders and files you open are listed here.", 12, c.faint);
+            ui.text_mid(x0 + lw / 2, ly + pt(42), pt(20), "Folders and files you open are listed here.", 12, c.muted);
         }
         const int rh = pt(46);
         for (size_t i = 0; i < s.items.size(); ++i) {
@@ -1268,8 +1268,12 @@ void App::start_studio(FrameDesc& fd) {
     }
     // The keys, along the bottom.
     {
-        const std::string keys = "\xE2\x86\xB5  Open      \xE2\x86\x90\xE2\x86\x91\xE2\x86\x93\xE2\x86\x92  Move      1\xE2\x80\x93" "9  Recent      \xE2\x8C\x83\xE2\x87\xA5  New project      Esc  Empty file";
-        ui.text_mid((X0 + X1) / 2, Y1 - pt(34), pt(22), keys, 11.5f, c.faint);
+        // (Written as the rest of blit writes keys here: the Mac's symbols
+        // there, words elsewhere; the recent ones' numbers only with some.)
+        const std::string keys = key_symbols("Enter", *font_) + "  Open      \xE2\x86\x90\xE2\x86\x91\xE2\x86\x93\xE2\x86\x92  Move      " +
+                                 (recents ? std::string("1\xE2\x80\x93") + std::to_string(std::min<size_t>(9, recents)) + "  Recent      " : std::string()) +
+                                 key_symbols("Ctrl+Tab", *font_) + "  New project      Esc  Empty file";
+        ui.text_mid((X0 + X1) / 2, Y1 - pt(34), pt(22), keys, 11.5f, c.muted);
     }
     ui.unclip();
 }

@@ -115,7 +115,7 @@ def test_a_job_submitted_watched_and_done(t):
         left["at"] = asked(t)
 
     got = steps(t, t.path("proj/job.sh"), [
-        "command:Submit the file as a Slurm job;jobswait:PD;jobsdump", running, "jobswait: R;jobsdump;buildpanel;frame;builddump:rows",
+        "command:Slurm: Submit the file as a job;jobswait:PD;jobsdump", running, "jobswait: R;jobsdump;buildpanel;frame;builddump:rows",
         ended, "jobswait:CD;jobsdump", quiet, "frame;frame;frame",
     ])
     t.check("submitted: said, its row and the status bar's word as the queue has it", [l for l in got if "48211" in l or "train" in l][:4],
@@ -132,7 +132,7 @@ def test_following_and_cancelling(t):
     t.write("slurm/show-48211.txt", show("48211", "RUNNING", log))
     queue(t, [{"job_id": 48211, "name": "train", "job_state": "RUNNING", "array_job_id": 0, "array_task_id": 0}])  # (Slurm 21 and 22's form)
     got = steps(t, t.path("proj/job.sh"), [
-        "command:Submit the file as a Slurm job;jobswait: R;buildpanel;frame;builddump:rows;key:Return;frame;tabsdump;dump",
+        "command:Slurm: Submit the file as a job;jobswait: R;buildpanel;frame;builddump:rows;key:Return;frame;tabsdump;dump",
         "buildpanel;frame;key:Delete;asked;jobswait:CA;jobsdump",
     ])
     t.check("Enter: the log opened", [l for l in got if "slurm-48211.out" in l][:1], ["job.sh | slurm-48211.out"])
@@ -150,21 +150,21 @@ def test_an_array(t):
         {"job_id": 48302, "name": "sweep", "job_state": ["RUNNING"], "array_job_id": {"set": True, "number": 48300}, "array_task_id": {"set": True, "number": 2}},
         {"job_id": 48300, "name": "sweep", "job_state": ["PENDING"], "array_job_id": {"set": True, "number": 48300}, "array_task_id": {"set": False, "number": 0}, "array_task_string": "3-10%2"},
     ])
-    got = steps(t, t.path("proj/job.sh"), ["command:Submit the file as a Slurm job;jobswait:PD;jobsdump"])
+    got = steps(t, t.path("proj/job.sh"), ["command:Slurm: Submit the file as a job;jobswait:PD;jobsdump"])
     t.check("an array's tasks: one row, counted by state", [l for l in got if "48300" in l and ";;" in l], ["48300_%a 2 R 8 PD sweep ;; 48300 2 R 8 PD"])
 
 
 def test_late_directives_and_failures(t):
     setup(t)
     t.write("proj/late.sh", "#!/bin/bash\n#SBATCH --time=1:00\necho start\n#SBATCH --mem=4G\n")
-    got = steps(t, t.path("proj/late.sh"), ["command:Submit the file as a Slurm job;jobswait"])
+    got = steps(t, t.path("proj/late.sh"), ["command:Slurm: Submit the file as a job;jobswait"])
     t.check("#SBATCH after the first command: said", [l for l in got if "SBATCH" in l], ["blit: #SBATCH on line 4 comes after the first command: sbatch takes no notice of it"])
     os.remove(t.path("bin/sbatch"))
     t.write("bin/sbatch", "#!/bin/sh\necho 'sbatch: error: Batch job submission failed: Invalid account or account/partition combination specified' >&2\nexit 1\n", 0o755)
-    got = steps(t, t.path("proj/job.sh"), ["command:Submit the file as a Slurm job;jobswait;jobsdump"])
+    got = steps(t, t.path("proj/job.sh"), ["command:Slurm: Submit the file as a job;jobswait;jobsdump"])
     t.check("refused: why, and no row", [l for l in got if "sbatch" in l or "jobs" in l],
             ["blit: Not submitted: sbatch: error: Batch job submission failed: Invalid account or account/partition combination specified", "no jobs ;; no word"])
-    got = steps(t, t.path("proj/job.sh"), ["vim:Gox<Esc>;command:Submit the file as a Slurm job"])
+    got = steps(t, t.path("proj/job.sh"), ["vim:Gox<Esc>;command:Slurm: Submit the file as a job"])
     t.check("changes not saved: said", got[-1:], ["blit: job.sh has changes not saved: sbatch reads the file"])
 
 
@@ -180,7 +180,7 @@ def test_a_hung_jobs_gpu_waves(t):
     t.write("slurm/show-48211.txt", show("48211", "RUNNING", log))
     queue(t, [{"job_id": 48211, "name": "train", "job_state": ["RUNNING"], "array_job_id": {"set": False, "number": 0}, "array_task_id": {"set": False, "number": 0}}])
     got = steps(t, t.path("proj/job.sh"), [
-        "command:Submit the file as a Slurm job;jobswait: R;command:Dump a batch job's GPU waves;asked;problemswait:MEMORY_VIOLATION;frame;tabsdump;problemsdump",
+        "command:Slurm: Submit the file as a job;jobswait: R;command:Dump a batch job's GPU waves;asked;problemswait:MEMORY_VIOLATION;frame;tabsdump;problemsdump",
     ])
     t.check("asked first", [l for l in got if l.startswith("Send job")], ["Send job 48211's steps SIGQUIT?"])
     t.check("scancel --signal=QUIT, the job's steps", open(t.path("slurm/signalled")).read().strip(), "--signal=QUIT 48211")

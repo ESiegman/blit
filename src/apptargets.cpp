@@ -272,7 +272,15 @@ bool not_targets(const std::string& name) {
 }
 
 // The targets in a project folder on this machine (on a worker).
-std::vector<LabTarget> lab_scan(const std::string& root_s, bool* hdl, const std::vector<std::string>& hosts) {
+// What else the folder has, beyond its targets: what commands need (App::lab_have).
+struct LabSeen {
+    bool hdl = false;     // HDL sources
+    bool mcu = false;     // a microcontroller's sources blit has no target card for: an RP2040's, an nRF's, a Cortex-M's
+    bool matlab = false;  // MATLAB code
+};
+
+std::vector<LabTarget> lab_scan(const std::string& root_s, LabSeen* seen, const std::vector<std::string>& hosts) {
+    bool* hdl = &seen->hdl;
     std::vector<LabTarget> out;
     const fs::path root(root_s);
     std::vector<fs::path> files;
@@ -296,6 +304,34 @@ std::vector<LabTarget> lab_scan(const std::string& root_s, bool* hdl, const std:
     auto ext = [](const fs::path& p) { return lower(p.extension().string()); };
     for (const fs::path& f : files)
         if (const std::string e = ext(f); e == ".sv" || e == ".v" || e == ".vhd" || e == ".vhdl") *hdl = true;  // (an HDL design: its waves, its signals)
+    // MATLAB code (an .m that is not Objective-C's), and a microcontroller's
+    // sources of a kind with no card of its own: an RP2040's (the Pico SDK),
+    // an nRF's (nrfx, the nRF Connect SDK), a Cortex-M's (CMSIS's core header).
+    {
+        size_t looked = 0;
+        for (const fs::path& f : files) {
+            const std::string e = ext(f), name = f.filename().string();
+            if (e == ".mlx" || e == ".slx" || e == ".mdl") seen->matlab = true;
+            if (name == "platformio.ini" || e == ".ino") seen->mcu = true;  // (a PlatformIO or an Arduino sketch's board)
+            if (name == "CMakeLists.txt" || name == "prj.conf") {
+                const std::string head = read_head(f, 16384);
+                if (head.find("pico_sdk_init") != std::string::npos || head.find("pico_sdk_import") != std::string::npos || head.find("CONFIG_SOC_NRF") != std::string::npos ||
+                    head.find("nrfx") != std::string::npos || head.find("BOARD nrf") != std::string::npos)
+                    seen->mcu = true;
+                continue;
+            }
+            const bool m = e == ".m";
+            if ((!m && e != ".c" && e != ".h" && e != ".cpp") || looked >= 400 || (seen->mcu && (seen->matlab || !m))) continue;
+            ++looked;
+            const std::string head = read_head(f, 4096);
+            if (m) {
+                if (head.find("#import") == std::string::npos && head.find("@interface") == std::string::npos && head.find("@implementation") == std::string::npos) seen->matlab = true;
+                continue;
+            }
+            for (const char* sign : {"pico/stdlib.h", "hardware/pio.h", "nrf.h", "nrfx", "core_cm0.h", "core_cm0plus.h", "core_cm3.h", "core_cm4.h", "core_cm7.h", "core_cm33.h", "cmsis_gcc.h"})
+                if (head.find(sign) != std::string::npos) seen->mcu = true;
+        }
+    }
     // What a build made under a folder, newest first: files with these endings.
     auto made = [&](const fs::path& under, std::initializer_list<const char*> ends, LabTarget& t) {
         i64 best = 0;
@@ -562,6 +598,8 @@ struct LabShared {
     std::string root;
     std::vector<LabTarget> targets;
     bool hdl = false;
+    bool mcu = false;     // another microcontroller's sources: an RP2040's (the Pico SDK), an nRF's, a Cortex-M's (CMSIS)
+    bool matlab = false;  // MATLAB code: .m (not Objective-C), .mlx, .slx
     bool usb_done = false;
     std::vector<UsbDevice> usb;
 };
@@ -713,6 +751,8 @@ struct App::LabUi {
     std::string root = "\x01";  // the folder the targets were looked for in
     bool scanning = false, scanned = false;
     bool hdl = false;  // the folder has HDL sources
+    bool mcu = false;     // (LabShared's: another microcontroller's sources)
+    bool matlab = false;  // (and MATLAB code)
     std::vector<LabTarget> targets;
     u64 gen = 1;  // counts up when the targets or what they show change
     // The USB devices: looked at every few seconds while a board target is known.
@@ -828,11 +868,13 @@ void App::lab_follow() {
         for (const std::shared_ptr<Remote>& r : Remote::all())
             if (r->state() == Remote::kReady) hosts.push_back(r->host());
         std::thread([sh, want, hosts = std::move(hosts)] {
-            bool hdl = false;
-            std::vector<LabTarget> t = want.empty() ? std::vector<LabTarget>() : lab_scan(want, &hdl, hosts);
+            LabSeen seen;
+            std::vector<LabTarget> t = want.empty() ? std::vector<LabTarget>() : lab_scan(want, &seen, hosts);
             {
                 std::lock_guard<std::mutex> g(sh->mu);
-                sh->hdl = hdl;
+                sh->hdl = seen.hdl;
+                sh->mcu = seen.mcu;
+                sh->matlab = seen.matlab;
                 sh->scanned = true;
                 sh->root = want;
                 sh->targets = std::move(t);
@@ -862,6 +904,8 @@ void App::lab_sync() {
                 const std::string was = u.sel < u.targets.size() ? u.targets[u.sel].name : std::string();
                 u.targets = std::move(sh.targets);
                 u.hdl = sh.hdl;
+                u.mcu = sh.mcu;
+                u.matlab = sh.matlab;
                 // This machine is always one, if the project builds nothing for it yet.
                 if (std::ranges::none_of(u.targets, [](const LabTarget& t) { return t.kind == LabTarget::kHost; })) {
                     LabTarget t;
@@ -1080,67 +1124,53 @@ std::string App::lab_dump() {
 
 // ---------------------------------------------------------------- what the project has
 
-// Whether a command belongs to a kind of target the project (or a file
-// open) has: an FPGA's only with an FPGA project, a board's only with a
-// microcontroller's sources, a GPU's only with kernels. Until the folder
-// has been looked through, and with no folder, what the open files are.
-bool App::lab_allows(std::string_view title) const {
-    auto has = [&](std::string_view s) { return title.find(s) != std::string_view::npos; };
-    enum { kAny, kFpgaOnly, kHdl, kMcu, kEspOnly, kStmOnly, kGpuOnly } need = kAny;
-    if (has("FPGA") || has("Vivado") || has("timing paths") || has("Show the pins") || has("the ILA") || has("Tcl console") || has("send the lines to the Tcl") ||
-        has("Send the lines to the Tcl") || has("schematic") || has("placed design") || has("routed design") || has("design hierarchy") || has("state machines") || has("block diagram") || has("clock domains") ||
-        has("run's results") || has("bitstream") || has("Synthesize") || has("(MMCM)") || has("the IP (.xci)") || has("an ILA") || has("signal for debug") || has("Tcl session") ||
-        has("VIO") || has("HLS") || has("block design"))
-        need = kFpgaOnly;
-    else if (has("GPU") || has("HIP") || has("(ISA)"))
-        need = kGpuOnly;
-    else if (has("waves") || has("signal at the cursor") || has("drivers and loads") || has("testbench") || has("Verilog") || has("simulation") || has("regression") ||
-             has("UVM") || has("uvm_config_db") || has("assertions") || has("functional coverage") || has("register map") || has("constraints of the class") ||
-             has("instance of a module") || has("the instance's") || has("declaration in the RTL") || has("WaveDrom") || has("report's tables"))
-        need = kHdl;
-    else if (has("Kconfig") || has("eFuse") || has("ESP-IDF") || has("NVS") || has("espsecure"))
-        need = kEspOnly;
-    else if (has("CubeMX") || has("SWO") || has("option bytes") || has("(STM32H7)"))
-        need = kStmOnly;
-    else if (has("Flash the board") || has("Flash anyway") || has("the probe") || has("board's serial monitor") || has("board's RTT") || has("peripherals") ||
-             has("fault report") || has("Attach to the running board") || has("Board actions") || has("Read the flash back") || has("PPK2") || has("RTOS") ||
-             has("stack depth") || has("where the bytes are") || has("(DWT)") || has("clock tree") || has("GPIO pins") ||
-             has("interrupts and tasks") || has("while the board runs") || has("Remove the probes") || has("MCUboot") || has("TrustZone") || has("Wokwi") ||
-             has("filesystem image"))
-        need = kMcu;
-    else if (has("GPU") || has("HIP") || has("(ISA)"))
-        need = kGpuOnly;
-    if (need == kAny) return true;
-    if (!lab_scanned() || (lab_->scanning && lab_->targets.empty())) return true;  // (not looked through yet: nothing taken away before it is known)
-    // The files open count too: an .xdc or HDL file open is an FPGA's.
+// What the project has that commands need (App::CommandNeed's project
+// bits): an FPGA, HDL, a microcontroller (an STM32, an ESP32, or another:
+// an RP2040, an nRF, a Cortex-M with CMSIS), a GPU's kernels, MATLAB code.
+// With `ready`, only the kinds whose tools are here (to flash, program, run
+// on the GPU). Until the folder has been looked through, and with no
+// folder, everything: nothing is taken away before it is known. The files
+// open count too (an .xdc or HDL file open is an FPGA's).
+u32 App::lab_have(bool ready) const {
+    if (!lab_ || !lab_scanned() || (lab_->scanning && lab_->targets.empty())) return kNeedProject;
     bool fpga = lab_has(LabTarget::kFpga), stm = lab_has(LabTarget::kStm32), esp = lab_has(LabTarget::kEsp32), gpu = lab_has(LabTarget::kGpu);
+    bool mcu = lab_->mcu, matlab = lab_->matlab, waves = false;
     for (const std::unique_ptr<Pane>& p : panes_)
         for (const auto& d : p->docs) {
             const std::string e = lower(fs::path(d->ed.path).extension().string());
             if (e == ".xdc" || e == ".sv" || e == ".v" || e == ".vhd" || e == ".bit") fpga = true;
             else if (e == ".ioc" || e == ".elf" || e == ".hex") stm = true;
             else if (e == ".hip" || e == ".cu") gpu = true;
+            else if (e == ".m" || e == ".mlx" || e == ".slx" || e == ".mdl") matlab = true;
+            if (d->wave) waves = true;  // (a dump open: its waves)
         }
-    // Doing something with the target (programming it, flashing, a GPU's
-    // code): only once it can be, here. (Its views stay: its pins, its waves.)
-    const bool act = has("Flash") || has("Program the FPGA") || has("Synthesize") || has("bitstream") || has("Attach to the running board") ||
-                     has("Read the flash back") || has("board's serial monitor") || has("board's RTT") || has("the probe") || has("(ISA)") || has("eFuse") || has("option bytes");
-    if (act) {
+    if (ready) {  // (doing something with the target: only once it can be, here)
         fpga = fpga && lab_ready(LabTarget::kFpga), stm = stm && lab_ready(LabTarget::kStm32), esp = esp && lab_ready(LabTarget::kEsp32), gpu = gpu && lab_ready(LabTarget::kGpu);
+        // (An RP2040's, an nRF's, a PlatformIO or Arduino board's: no card of
+        // its own says whether its tools are here, so flashing it is offered,
+        // and says what it lacks, offering to install it, when it is tried.)
     }
-    switch (need) {
-        case kFpgaOnly: return fpga;
-        case kHdl: return fpga || lab_->hdl || [&] {
-            for (const std::unique_ptr<Pane>& p : panes_)
-                if (p->doc && p->doc->wave) return true;  // (a dump open: its waves)
-            return false;
-        }();
-        case kEspOnly: return esp;
-        case kStmOnly: return stm;
-        case kMcu: return stm || esp;
-        case kGpuOnly: return gpu;
-        default: return true;
-    }
+    u32 have = 0;
+    if (fpga) have |= kNeedFpga;
+    if (fpga || lab_->hdl || waves) have |= kNeedHdl;
+    if (stm || esp || mcu) have |= kNeedMcu;
+    if (esp) have |= kNeedEsp;
+    if (stm) have |= kNeedStm;
+    if (gpu) have |= kNeedGpu;
+    if (matlab) have |= kNeedMatlab;
+    return have;
+}
+
+// Whether a command's kind of target or code is the project's (or an open
+// file's): what it needs, by command_needs (appcommands.cpp's table, by its
+// name: never words in its title).
+bool App::lab_allows(std::string_view title) const {
+    const u32 needs = command_needs(title);
+    const u32 project = needs & kNeedProject;
+    if (!project) return true;
+    const u32 have = lab_have((needs & kNeedReady) != 0);
+    // (Any one of the kinds it names will do: a board's command with an STM32 or an ESP32.)
+    return (project & have) != 0;
 }
 
 // ---------------------------------------------------------------- what happens

@@ -1,5 +1,5 @@
 // CI runs, through GitHub's own command, gh (as pull requests are,
-// apppr.cpp): "Show the CI runs" lists the repository's latest; one chosen
+// apppr.cpp): "CI: Show the runs" lists the repository's latest; one chosen
 // opens a tab of its jobs and their steps; Enter on a job (or a step of
 // it) opens its log in a tab of its own, read as a build's output is
 // (BuildScan), its paths on the runner (/home/runner/work/REPO/REPO/...)
@@ -128,7 +128,7 @@ std::string ci_path_map(std::string_view line, const std::string& root) {
     return out;
 }
 
-// "Show the CI runs": the latest, the newest first.
+// "CI: Show the runs": the latest, the newest first.
 void App::ci_runs() {
     if (gitlab_origin()) return gitlab_pipelines();  // (GitLab's: through glab, appgitlab.cpp)
     pr_run({"run", "list", "--limit", "30", "--json", "databaseId,number,status,conclusion,workflowName,displayTitle,headBranch,event,createdAt"},
@@ -433,7 +433,7 @@ void App::ci_rerun(bool cancel) {
     const i64 run = d->ci->run;
     const std::string title = d->ci->title;
     const std::string q = cancel ? "Cancel " + title + "?" : "Run the failed jobs of " + title + " again?";
-    if (!confirm(q, cancel ? "Cancel It" : "Run Again")) return;
+    if (!confirm(q, cancel ? "Cancel it" : "Run again")) return;
     std::vector<std::string> args = cancel ? std::vector<std::string>{"run", "cancel", std::to_string(run)} : std::vector<std::string>{"run", "rerun", std::to_string(run), "--failed"};
     pr_run(std::move(args), [this, title, cancel](int code, const std::string& out, const std::string& err) {
         if (code != 0) return notify(gh_failed(code, out, err), code < 0 ? 1 : 0);

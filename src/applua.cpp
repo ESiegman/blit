@@ -914,7 +914,7 @@ void App::notify(const std::string& text, int level, const std::string& detail) 
                 break;
             }
         s.toasts.push_back(std::move(t));
-        if (s.toasts.size() > 3) s.toasts.erase(s.toasts.begin());  // (more go to :messages, kept there already)
+        toast_room();  // (more go to :messages, kept there already)
     }
     dirty_ = true;
 }
@@ -932,7 +932,7 @@ void App::notify_act(const std::string& text, int level, const std::string& acti
     t.action = action;
     t.act = std::move(act);
     s.toasts.push_back(std::move(t));
-    if (s.toasts.size() > 3) s.toasts.erase(s.toasts.begin());
+    toast_room();
     dirty_ = true;
 }
 
@@ -1575,6 +1575,7 @@ void App::script_ex(const VimRequest& q) {
         return;
     }
     if (is({"mes", "messages"})) return messages_show();
+    if (is({"h", "help"})) return manual_help(q.arg);  // (blit's own manual)
     if (is({"se", "set"})) return script_set_command(q.arg);
     if (is({"setl", "setlocal"})) return script_set_command(q.arg, true);
     const bool is_map = [&] {
@@ -2250,7 +2251,8 @@ void App::script_expire() {
     if (s.toasts.empty() && s.floats.empty()) return;
     const u64 now = now_ns();
     const size_t toasts = s.toasts.size(), floats = s.floats.size();
-    std::erase_if(s.toasts, [&](const ScriptUi::Toast& t) { return t.until && now >= t.until; });
+    for (size_t i = s.toasts.size(); i-- > 0;)  // (one with an offer: kept with its message: toast_drop)
+        if (s.toasts[i].until && !s.toasts[i].held && now >= s.toasts[i].until) toast_drop(i, false);
     std::erase_if(s.floats, [&](const ScriptUi::Float& f) { return f.until && now >= f.until; });
     if (s.toasts.size() != toasts || s.floats.size() != floats) dirty_ = true;
 }
@@ -2263,7 +2265,7 @@ int App::script_wait_ms() const {
     if (!s.pending.empty()) next = std::min(next, s.pending_until);
     for (const ScriptUi::Timer& t : s.timers) next = std::min(next, t.due);
     for (const ScriptUi::Toast& t : s.toasts)
-        if (t.until) next = std::min(next, t.until);
+        if (t.until && !t.held) next = std::min(next, t.until);
     for (const ScriptUi::Float& f : s.floats)
         if (f.until) next = std::min(next, f.until);
     if (next == ~0ull) return -1;
@@ -2489,8 +2491,19 @@ void App::script_layout(int w, int h, FrameDesc& fd) {
         fx_float(p, kFxScript);
     }
 
-    // Messages, from the bottom right upward.
+    // Messages, from the bottom right upward: over the text, not over the
+    // newest lines of a terminal or a run's output along the bottom right
+    // (above that split, if it leaves room), where what failed is said.
     int y = h - vim_px() - status_px() - gap;
+    {
+        const u32 win = pane_ ? pane_->win : 0;
+        const int base = y;
+        for (const std::unique_ptr<Pane>& p : panes_) {
+            if (p->floating || p->win != win || !p->doc || !p->doc->term) continue;
+            if (p->x1 < w - right_px() - pt(40) || p->y1 < base - pt(40) || p->y0 < h / 3) continue;
+            y = std::min(y, p->y0 - gap);
+        }
+    }
     const u64 now = now_ns();
     for (size_t i = s.toasts.size(); i-- > 0;) {
         if (fd.popup_count >= kMaxPopups) break;
@@ -2542,10 +2555,11 @@ void App::script_layout(int w, int h, FrameDesc& fd) {
             }
             const std::string button = t.action.empty() ? std::string() : "[ " + t.action + " ]";
             u32 widest = std::max<u32>(1, width_of(button));
-            for (const std::string& l : lines) widest = std::max(widest, width_of(l));
+            for (size_t r = 0; r < lines.size(); ++r) widest = std::max(widest, width_of(lines[r]) + (r == 0 ? 2 : 0));  // (the first: room for its x)
             t.box.resize(widest, static_cast<u32>(lines.size() + (button.empty() ? 0 : 1)));
             const u32 ink = t.level == kError ? kInkDiagnostic : t.level == kWarn ? kInkDiagnostic + 1 : 0;
             for (u32 r = 0; r < lines.size(); ++r) t.box.put(font, r, 0, lines[r], ink);
+            t.box.put(font, 0, widest - 1, "\xC3\x97", kInkMuted);  // (its close button)
             if (!button.empty()) t.box.put(font, static_cast<u32>(lines.size()), widest - width_of(button), button, kInkAccent, Font::kBold);
         }
         if (!t.until) t.until = now + (t.act ? 20'000'000'000ull : t.level == kError ? 10'000'000'000ull : t.level == kWarn ? 6'000'000'000ull : 4'000'000'000ull);
@@ -2587,9 +2601,10 @@ void App::script_layout(int w, int h, FrameDesc& fd) {
                 while (t.ui_lines.size() > 1 && t.ui_lines.back().empty()) t.ui_lines.pop_back();
             }
             static constexpr u32 kNone = 0;
-            int widest = t.action.empty() ? 0 : ui.text_w(t.action, text_pt, true);
+            const int close_room = pt(22);  // (its close button, at the top right)
+            int widest = t.action.empty() ? 0 : ui.text_w(t.action + " \xE2\x86\x92", text_pt, true);
             for (const std::string& l : t.ui_lines) widest = std::max(widest, std::min(inner, ui.text_w(l, text_pt)));
-            const int cw_px = px + dot_room + widest + px;
+            const int cw_px = px + dot_room + widest + close_room + pt(4);
             const int ch_px = pt(10) * 2 + static_cast<int>(t.ui_lines.size()) * lh + (t.action.empty() ? 0 : pt(22));
             Popup& p = fd.popups[fd.popup_count++];
             p.cols = p.rows = 1;
@@ -2617,7 +2632,18 @@ void App::script_layout(int w, int h, FrameDesc& fd) {
                 ui.text(p.x + px + dot_room, ty, lh, t.ui_lines[li], text_pt, li == 0 ? c.text : c.muted, false, inner);
                 ty += lh;
             }
-            if (!t.action.empty()) ui.text(p.x + px + dot_room, ty + pt(3), pt(19), t.action + " \xE2\x86\x92", text_pt, c.accent, true);
+            if (!t.action.empty()) {
+                const int bw = ui.text(p.x + px + dot_room, ty + pt(3), pt(19), t.action + " \xE2\x86\x92", text_pt, c.accent, true);
+                t.act_box[0] = p.x + px + dot_room - pt(4), t.act_box[1] = ty, t.act_box[2] = bw + pt(8), t.act_box[3] = pt(22);
+            } else {
+                t.act_box[2] = 0;
+            }
+            // (The close button: a small x, on a wash while the pointer is on it.)
+            const int cs = pt(18), cx = p.x + p.w - pt(4) - cs, cy = p.y + pt(6);
+            t.close_box[0] = cx, t.close_box[1] = cy, t.close_box[2] = cs, t.close_box[3] = cs;
+            const float mx = mouse_x_ * density_, my = mouse_y_ * density_;
+            if (mx >= cx && mx < cx + cs && my >= cy && my < cy + cs) ui.rect(cx, cy, cs, cs, c.hover, static_cast<float>(pt(3)));
+            ui.icon(UiIcon::kClose, cx + (cs - pt(10)) / 2, cy + (cs - pt(10)) / 2, pt(10), c.muted);
             ui.unclip();
             continue;
         }
@@ -2635,6 +2661,14 @@ void App::script_layout(int w, int h, FrameDesc& fd) {
         y -= gap;
         p.border_px = border;
         t.x = p.x, t.y = p.y, t.w = p.w, t.h = p.h;
+        // (Its close button, the last cell of its first row; its button, the last row's end.)
+        t.close_box[0] = p.x + pad_x + static_cast<int>(p.cols - 1) * cw, t.close_box[1] = p.y + pad_y, t.close_box[2] = cw, t.close_box[3] = ch;
+        if (t.act) {
+            const int bw = static_cast<int>(width_of("[ " + t.action + " ]")) * cw;
+            t.act_box[0] = p.x + pad_x + static_cast<int>(p.cols) * cw - bw, t.act_box[1] = p.y + pad_y + static_cast<int>(p.rows - 1) * ch, t.act_box[2] = bw, t.act_box[3] = ch;
+        } else {
+            t.act_box[2] = 0;
+        }
         fx_float(p, kFxToast);
     }
 }

@@ -503,6 +503,10 @@ struct App::ScriptUi {
         std::string action;          // (its button's word: "Install", on its last line)
         std::function<void()> act;   // what the button does
         int x = 0, y = 0, w = 0, h = 0;  // where it was drawn (pixels)
+        int act_box[4] = {};    // its button, x y w h (pixels): only a click there does what it says
+        int close_box[4] = {};  // its close button, the same
+        bool held = false;      // the pointer is over the messages: its time stands still
+        u64 left = 0;           // (held: the time it had left, ns)
         std::vector<std::string> ui_lines;  // (the studio frame's: its words wrapped in the UI typeface)
         int ui_scale = 0;
     };
@@ -510,6 +514,14 @@ struct App::ScriptUi {
     std::vector<std::string> messages;
     std::vector<int> message_levels;  // (each one's: kInfo, kWarn, kError)
     std::vector<i64> message_times;   // (when it was said: milliseconds since 1970)
+    // An offer a message made (its button's word, and what it does) that
+    // went before it was taken: kept with that message, by the message's
+    // text, so the Messages list can still do it.
+    struct Offer {
+        std::string text, action;
+        std::function<void()> act;
+    };
+    std::vector<Offer> offers;
     struct Mark {
         u32 ns = 0;
         u64 line = 0;

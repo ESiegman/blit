@@ -6445,7 +6445,7 @@ void Vim::run_one(Editor& ed, std::string line) {
                    "nnoremap", "inoremap", "vnoremap", "xnoremap", "onoremap", "unmap", "nunmap", "iunmap", "vunmap", "xunmap", "ounmap", "command", "com", "delcommand", "delc",
                    "ls", "buffers", "files", "reg", "registers", "di", "display", "marks", "ju", "jumps", "cn", "cne", "cnext", "cp", "cpr", "cprev", "cprevious", "cN",
                    "cNe", "cNext", "cfir", "cfirst", "cr", "crewind", "cla", "clast", "cc", "cope", "copen", "cw", "cwindow", "ccl", "cclose", "cdo", "cfdo", "cfil", "Cfilter",
-                   "cfilter", "cl", "clist"})) {
+                   "cfilter", "cl", "clist", "h", "help"})) {
         outside(name, arg, bang);
     } else {
         message_ = "E492: Not an editor command: " + line;

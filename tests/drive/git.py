@@ -630,7 +630,7 @@ def test_a_changes_mark(t):
     # on the first alone.
     changed(t)
     t.write("ada/long.txt", CHANGED.replace("TWO\n", "TWO" + " and a good many more words" * 8 + "\n", 1))
-    got = " ".join(run(t, lng, "frame;gitwait;command:Toggle soft wrap;frame;gutterdump").split(" ")[:9])
+    got = " ".join(run(t, lng, "frame;gitwait;command:Soft wrap (on or off);frame;gutterdump").split(" ")[:9])
     check(t, "soft wrap: a change's bar beside each row of its line", got, "gutter 1 2~ ~ ~ ~ 3 4 5")
 
 
@@ -681,6 +681,7 @@ def test_stashes(t):
     check(t, "a stash shown in a tab", run(t, lng, "frame;gitwait;git:showstash:stash@{0};gitwait;dump"), ">[long.txt stash@{0}*]")
     check(t, "popped: the changes back, the stash gone", run(t, lng, "frame;gitwait;git:pop;gitdump"), 'main +2 | changes M:long.txt | branches *main origin/main | commits 3 "Code" | lines 2~ 11+3 | note Pop stash: done')
     check(t, "applied, then dropped (after asking)", run(t, lng, "frame;gitwait;git:stash;git:apply;gitdump:applied;git:drop;asked;gitdump"), 'main +2 | changes M:long.txt | branches *main origin/main | commits 3 "Code" | lines 2~ 11+3 | note Drop stash: done')
+    check(t, "asked whether to drop it, Return is Cancel's (Enter by habit loses nothing)", run(t, lng, "frame;gitwait;git:stash;git:drop;askeddefault"), "Cancel")
 
 
 def side_branch(t):
@@ -1154,7 +1155,7 @@ def test_ci_runs(t):
     t.env.update({"BLIT_GH": os.path.join(t.here, "fake-gh.sh"), "GH_LOG": log})
     t.write("gh.log", "")
     poem = t.path("ada/poem.txt")
-    runs = "frame;gitwait;command:Show the CI runs;luawait;frame"
+    runs = "frame;gitwait;command:CI: Show the runs;luawait;frame"
     got = run(t, poem, runs + ";finddump")
     check(t, "the runs, the newest first", re.sub(r", [0-9]+ [a-z]+ ago", ", AGO", got), "pick [] 2 : >\u2717 tests #12  Louder poem  \u00b7 main, push, AGO \u2713 tests #11  Quieter poem  \u00b7 main, push, AGO")
     got = lines(t, runs + ";key:Return;luawait;frame;statusdump;lsptext", poem)
@@ -1216,7 +1217,7 @@ def test_gitlab(t):
     t.write("glab.log", "")
     check(t, "approved, asked first", run(t, poem, mrs + ";key:Return;frame;key:Down;key:Down;key:Down;key:Return;wait:1500;asked"), "Approve !7 on GitLab?")
     t.check("(glab approved it)", read(log).splitlines()[-1], "mr approve 7")
-    runs = "frame;gitwait;command:Show the CI runs;wait:1500;frame"
+    runs = "frame;gitwait;command:CI: Show the runs;wait:1500;frame"
     got = run(t, poem, runs + ";finddump")
     check(t, "the pipelines", re.sub(r", [0-9]+ [a-z]+ ago", "", got), "pick [] 2 : >\u2717 pipeline #901  \u00b7 main, push \u2713 pipeline #900  \u00b7 main, push")
     got = lines(t, runs + ";key:Return;wait:1500;frame;gitlabdump;statusdump", poem)
@@ -1277,7 +1278,7 @@ def test_gh_for_a_repository_on_another_machine(t):
     out = [l for l in t.once("remotewait;frame;gitwait;command:Git: Issues;luawait;frame", there, env=env) if l.startswith("blit: ")]
     check(t, "an origin that is not GitHub's: said", out[-1] if out else "", "blit: The repository on box has no origin on GitHub, which gh needs")
     git(t, "ada", "remote", "set-url", "origin", "git@github.com:o/r.git")
-    t.once("remotewait;frame;gitwait;command:Git: Issues;luawait;frame;command:Show the CI runs;luawait;frame", there, env=env)
+    t.once("remotewait;frame;gitwait;command:Git: Issues;luawait;frame;command:CI: Show the runs;luawait;frame", there, env=env)
     # (The status bar's pull request and checks, asked as well: "pr view -R
     # o/r", when it comes; left out here, as it may come first or not yet.)
     got = [l for l in read(log).split("\n") if l and not l.startswith("pr view ")]
@@ -1500,7 +1501,7 @@ def test_a_working_set_per_branch(t):
     t.check("on feature: two files, two places in c.txt", [l for l in out if l.startswith("workset feature")], ["workset feature: src/deep/c.txt@5,60 other.txt@1"])
     t.check("back on main: its own", [l for l in out if l.startswith("blit: On ")], ["blit: On feature (from main): nothing visited on it yet", "blit: On main (from feature): its working set back, 1 file"])
     t.check("main's: poem.txt", [l for l in out if l.startswith("workset main")], ["workset main: poem.txt@1"])
-    out = lines(t, "frame;gitwait;git:switch:feature;frame;tabsdump;worksetdump;key:cmd+W;frame;key:cmd+P;finddump;key:Escape;command:Git: Narrow the tree to this branch's working set (or not);treewait;panel;frame;treedump", poem)
+    out = lines(t, "frame;gitwait;git:switch:feature;frame;tabsdump;worksetdump;key:cmd+W;frame;key:cmd+P;finddump;key:Escape;command:Git: Narrow the tree to this branch's working set (on or off);treewait;panel;frame;treedump", poem)
     t.check("feature again, in a new run: its files opened", [l for l in out if l.startswith("blit: On ")], ["blit: On feature (from main): its working set back, 2 files (2 opened)"])
     t.check("the latest in front, at its place", [l for l in out if l.startswith("workset feature")], ["workset feature: src/deep/c.txt@5,60 other.txt@1"])
     t.check("all three open", [l for l in out if "|" in l and "poem.txt" in l], ["poem.txt | other.txt | c.txt"])
@@ -1663,7 +1664,7 @@ def test_a_review_in_call_order(t):
         "called from outside the change: 1 place (srv/main.c:5)",
     ])
     out = lines(t, "frame;gitwait;command:Git: Review the changes in call order…;key:Return;messagewait:Review in call order;mdwait;"
-                "command:Git: Mark a function of the review as reviewed (or not)…;text:parse;key:Return;messagewait:1 reviewed;mdwait;docdump:40", f, size="1600x900")
+                "command:Git: Mark a function of the review as reviewed (on or off)…;text:parse;key:Return;messagewait:1 reviewed;mdwait;docdump:40", f, size="1600x900")
     body = [re.sub(r"\]\([^)]*\)", "]", l.strip("| >").rstrip()) for l in out]
     t.check("marked: kept, and shown", [l for l in body if " **parse**" in l or "reviewed." in l], [
         "The changes since `main` (" + git(t, "ada", "rev-parse", "main").strip()[:7] + "): 4 functions changed in 2 files, 2 independent parts. 1 of 4 reviewed.",

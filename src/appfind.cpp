@@ -1753,12 +1753,47 @@ void App::Find::load_commands(App& a) {
         if (!a.lab_allows(it.title)) continue;  // (a kind of target the project does not have: an FPGA's, with no FPGA)
         std::string words = it.title + " " + it.keys;
         // (Words a command is looked for by that its name does not have.)
-        static constexpr std::pair<std::string_view, std::string_view> kAlso[] = {{"Choose the probe\xE2\x80\xA6", " board cable port"}};
+        // (Other editors' words, VS Code's mostly, for the commands people look for by them.)
+        static constexpr std::pair<std::string_view, std::string_view> kAlso[] = {
+            {"Choose the probe\xE2\x80\xA6", " board cable port"},
+            {"Comment or uncomment the lines", " toggle line comment"},
+            {"Go to line\xE2\x80\xA6", " goto line number"},
+            {"Make the text bigger", " zoom in font size increase"},
+            {"Make the text smaller", " zoom out font size decrease"},
+            {"Reset text size", " zoom reset font size"},
+            {"Make the interface bigger", " zoom ui scale"},
+            {"Make the interface smaller", " zoom ui scale"},
+            {"Show the keys", " keybindings keyboard shortcuts hotkeys"},
+            {"Open the manual", " help documentation docs"},
+            {"About blit", " version"},
+            {"Command search", " command palette"},
+            {"Go to file", " quick open"},
+            {"Search in files", " find in files grep"},
+            {"Replace in files", " find and replace in files"},
+            {"Show or hide the side panel", " toggle sidebar explorer"},
+            {"Show Files", " explorer sidebar tree"},
+            {"Show or hide the terminal", " toggle panel integrated terminal"},
+            {"Soft wrap (on or off)", " word wrap"},
+            {"Settings", " preferences options configuration"},
+            {"Choose a theme\xE2\x80\xA6", " color colour scheme"},
+            {"Go to a symbol in the project", " workspace symbol"},
+            {"Show the file's outline", " document symbol breadcrumbs"},
+            {"Format the file, or the selected lines", " format document prettier"},
+            {"Fixes and refactorings here (code actions)", " quick fix lightbulb"},
+            {"Rename the symbol\xE2\x80\xA6", " refactor"},
+            {"Move the lines up", " move line up"},
+            {"Move the lines down", " move line down"},
+            {"Split to the right", " split editor"},
+            {"Close the tab", " close editor"},
+            {"Show what this is", " hover"},
+        };
         for (const auto& [title, also] : kAlso)
             if (it.title == title) words += also;
         for (char& ch : words)
             if (ch == '+') ch = ' ';
-        f.item_syms.push_back(key_symbols(it.keys, *a.font_));
+        // (One that turns something on or off says which it is now, before its keys.)
+        const std::string syms = key_symbols(it.keys, *a.font_);
+        f.item_syms.push_back(it.state < 0 ? syms : std::string(it.state ? "on" : "off") + (syms.empty() ? "" : "  " + syms));
         f.items.push_back(std::move(it.title));
         f.item_keys.push_back(std::move(it.keys));
         f.item_search.push_back(std::move(words));

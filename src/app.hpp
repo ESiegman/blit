@@ -359,7 +359,7 @@ struct Doc {
     std::shared_ptr<SettingsView> settings;  // the settings screen's: its settings, a line each (appsettings.cpp)
     std::shared_ptr<struct Minimap> minimap;  // its minimap's tiles (appminimap.cpp)
     u64 hl_gen = 0;  // counts up as its syntax colours change
-    signed char wrap_choice = -1;  // its own soft wrap (Toggle soft wrap): 1 on, 0 off, -1 as the settings say
+    signed char wrap_choice = -1;  // its own soft wrap (Soft wrap (on or off)): 1 on, 0 off, -1 as the settings say
     std::shared_ptr<ImageView> image;  // an image file's tab: drawn over it too (imagetabs.hpp)
     std::shared_ptr<SchView> sch;      // a schematic's tab (appschematic.cpp): its picture is `image`'s
     std::shared_ptr<PdfView> pdf;      // a PDF's tab: drawn over it too (pdftabs.hpp)
@@ -620,6 +620,15 @@ private:
     std::string install_plan_dump(const std::string& key, const std::string& host);  // (tests) the way there, asked now
     std::string toast_dump();                                       // (tests) the messages on show, a button's word in brackets
     void toast_click_newest();                                      // (tests) the newest message with a button: its button
+    void toast_drop(size_t i, bool taken);                          // a message out of the boxes (an offer not taken: kept with it)
+    void toast_room();                                              // at most three on show: the least of the others goes
+    void toast_hover(int px, int py);                               // the pointer over the messages: their time stands still
+    bool toasts_dismiss();                                          // Esc: every box shut (false: none was on show)
+    bool toast_act_newest();                                        // the newest offer, done (false: none)
+    std::string toast_offer(const std::string& text) const;         // the word of the offer kept with a message, or ""
+    bool toast_offer_take(const std::string& text);                 // that offer done
+    std::string toast_boxes_dump();                                 // (tests) each message's box, button and close button, in points
+    std::string contrast_dump() const;                              // (tests) the worst contrast of the frame's quieter colours on its surfaces
     // "Compare with a workload…" in a Compute tab (b): another workload in
     // its database, or a workload folder beside it compared by
     // rocprof-compute's analyze -p BASE -p THIS on that machine, whose
@@ -1648,6 +1657,12 @@ private:
     void container_open(bool anew);
     // Updates (appupdate.cpp).
     static std::string version();
+    static std::string build_line();  // "blit 1.2.3 · Linux x86_64 · GCC 16.1": --version, --info, About blit
+    static std::string manual_dir();  // blit's own manual (docs/*.md) beside the program, or the sources'; "" none
+    void manual_open(const std::string& page);  // a page of it ("" the first, "commands" ...) in the Markdown preview (appupdate.cpp)
+    void manual_help(const std::string& topic);  // :help TOPIC
+    void keys_show();   // every command's keys as they are now, in a tab
+    void about_show();  // what this blit is (with a button that copies it)
     void update_check(bool asked);
     // blit's own crashes (crash.reports, appblitcrash.cpp): the handler on or
     // off as the setting is; at the start, a crash since the last offered.
@@ -3027,7 +3042,7 @@ private:
     void value_at_cursor();                     // "Show the value at the cursor": the paused program's, else the notebook's
     void review_calls_pick();                       // "Git: Review the changes in call order…" (appcallorder.cpp)
     void review_calls_show(const std::string& rev);
-    void review_calls_mark();                       // "Git: Mark a function of the review as reviewed (or not)…"
+    void review_calls_mark();                       // "Git: Mark a function of the review as reviewed (on or off)…"
     void debug_value_view(bool graph);  // "Show the value at the cursor in its own view" (blit.debug.view), or as a graph of its links
     void array_picture();  // "Show the array at the cursor as a picture": the debugger's (debugpy, paused) or the notebook's  // picture: the array as a picture, in the inspector
     std::string expr_at_cursor();  // the expression chosen, else the dotted name under the cursor
@@ -3188,12 +3203,13 @@ private:
     struct PaletteItem {
         std::string title, keys;
         u32 id = 0;
+        int state = -1;  // a command that turns something on or off: whether it is on now (-1: not one)
     };
     static constexpr u32 kMappingItem = 0x40000000u;  // (a PaletteItem's id: a script's mapping of one chord, by its place)
     void commands_create();
     bool command_key(const SDL_KeyboardEvent& k);
     bool command_has_key(const SDL_KeyboardEvent& k) const;
-    std::vector<PaletteItem> palette_items();
+    std::vector<PaletteItem> palette_items(bool all = false);  // (all: those for a kind of tab not in front too)
     // The key that does a command now (its title whole, else the first that
     // starts so): the first of its keys that Vim would not take (the tests'
     // keyof:). False if there is no such command or it has no keys.
@@ -3750,6 +3766,7 @@ private:
     void reread_written(const std::string& path, const std::string& text);
     void git_note(FrameDesc& fd);
     bool confirm(const std::string& what, const char* yes);
+    static bool confirm_destructive(std::string_view yes);  // (its Return is Cancel's: a habit's Enter never does it)
     void git_rows();
     void git_panel_draw(struct TextBox& box, bool focused);
     bool git_panel_key(const SDL_KeyboardEvent& k);
@@ -4129,6 +4146,9 @@ public:  // (the leader's menu and the card painters ask these from outside the 
 
 private:
     std::string command_keys(std::string_view title, size_t which = 0);  // its first chord (or its `which`th, else its last), as macOS writes it ("" if none)
+public:
+    std::string command_keys_now(std::string_view title);  // the first of its chords that works where the keyboard is now (not Vim's here), as the hints write it
+private:
 
     // Scripts in Lua (applua.cpp): init.lua, plugins, and what they set up.
 public:
@@ -4154,6 +4174,40 @@ public:
     // tab's only with one in front, a terminal's in a terminal, a cell's in
     // a notebook or a language with cells (as the command search lists them).
     bool command_here(std::string_view title) const;
+    void comment_lines();  // Cmd+/: the selection's lines (or the cursor's) commented, or no longer
+    // What each command needs to be offered (one "when" for each, set in
+    // appcommands.cpp's table and used by the command search, the command
+    // menu and the menu bar alike): a kind of target or code the project
+    // has (lab_allows), and a kind of tab in front or open (command_here).
+    // A command offered nowhere still runs from its keys and by its name.
+    enum CommandNeed : u32 {
+        kNeedFpga = 1u << 0,    // an FPGA project (constraints, Vivado), or an .xdc or HDL file open
+        kNeedHdl = 1u << 1,     // HDL sources, an FPGA project, or waves open
+        kNeedMcu = 1u << 2,     // a microcontroller's sources: STM32, ESP32, RP2040, nRF or another Cortex-M
+        kNeedEsp = 1u << 3,     // an ESP-IDF project
+        kNeedStm = 1u << 4,     // an STM32 project (its device header, a CubeMX .ioc)
+        kNeedGpu = 1u << 5,     // GPU kernels (HIP, CUDA)
+        kNeedReady = 1u << 6,   // (with those: the target's tools here, to act on it: flash, program)
+        kNeedMatlab = 1u << 7,  // MATLAB code (.m, .mlx, .slx) in the project or in front
+        kNeedProject = kNeedFpga | kNeedHdl | kNeedMcu | kNeedEsp | kNeedStm | kNeedGpu | kNeedMatlab,
+        kNeedWaves = 1u << 8,    // waves in front
+        kNeedTerm = 1u << 9,     // a terminal in front
+        kNeedCells = 1u << 10,   // a notebook, or a language with "# %%" cells, in front
+        kNeedPdf = 1u << 11,     // a PDF in front
+        kNeedHex = 1u << 12,     // a hex view in front
+        kNeedJson = 1u << 13,    // a JSON file in front
+        kNeedDb = 1u << 14,      // a database's tables in front
+        kNeedCsv = 1u << 15,     // a CSV or TSV file in front (as a table or as text)
+        kNeedPicture = 1u << 16, // a picture in front
+        kNeedSerial = 1u << 17,  // a serial port's tab open
+        kNeedStream = 1u << 18,  // a serial port's or an RTT channel's tab open
+        kNeedText = 1u << 19,    // a tab with text of its own in front (not a terminal, a picture, a PDF ...)
+    };
+    u32 command_needs(std::string_view title) const;  // (0: offered wherever; a plugin's too)
+    u32 lab_have(bool ready) const;                   // the project's needs met now (all of them until it is looked through)
+    u32 front_have() const;                           // the front's needs met now
+    bool command_offered(std::string_view title) const;  // lab_allows and command_here: what the menus list
+    std::string command_needs_check() const;             // (tests) the table's titles that are no command
     u32 command_id(std::string_view title) const;  // its place in the list (~0u: none)
     size_t command_count() const;
     const std::string& command_title(size_t id) const;
@@ -4585,6 +4639,7 @@ private:
     u64 prof_gen_ = 1;                // counts up whenever what the Profile tab shows may have changed
     bool term_drop_text_ = false;     // the text a key sent to a terminal as itself also brings is not typed again
     std::string asked_;               // (scripted runs: the last question there was nobody to ask, for the tests)
+    std::string asked_default_;       // (and the button Return would have pressed)
     bool answer_save_ = false;        // (and closing or quitting with changes answered Save there, not Don't Save)
     bool answer_keep_ = false;        // (and quitting with jobs on other machines answered Keep Running there, not End Them)
     std::shared_ptr<RemoteUi> remote_;

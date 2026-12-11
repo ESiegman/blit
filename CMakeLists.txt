@@ -561,6 +561,12 @@ if(NOT BLIT_VERSION)
   set(BLIT_VERSION "${PROJECT_VERSION}")
 endif()
 set_source_files_properties(src/appupdate.cpp PROPERTIES COMPILE_DEFINITIONS "BLIT_VERSION=\"${BLIT_VERSION}\"")
+# blit's manual (docs/*.md), which Open the manual, Show the keys and :help
+# open: put beside the program (share/blit/manual; blit.app's
+# Resources/manual); a Debug build reads the sources' own.
+if(BLIT_DEV)
+  set_property(SOURCE src/appupdate.cpp APPEND PROPERTY COMPILE_DEFINITIONS "BLIT_SOURCE_DOCS=\"${CMAKE_SOURCE_DIR}/docs\"")
+endif()
 # blit.app, beside the program, in a Release build: the Dock, Spotlight,
 # "Open With" for text, pictures, PDFs and folders (res/Info.plist.in), the
 # icon (res/icon.py), the license with the libraries' notices, and the
@@ -576,6 +582,7 @@ if(APPLE AND NOT BLIT_DEV)
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_SOURCE_DIR}/res/blit.icns ${BLIT_APP}/Contents/Resources/blit.icns
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_SOURCE_DIR}/LICENSE ${CMAKE_SOURCE_DIR}/NOTICE ${CMAKE_SOURCE_DIR}/THIRD_PARTY_NOTICES.md ${BLIT_APP}/Contents/Resources
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_SOURCE_DIR}/packaging/install.sh ${BLIT_APP}/Contents/Resources/install.sh
+    COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/docs ${BLIT_APP}/Contents/Resources/manual
     COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:blit> ${BLIT_APP}/Contents/MacOS/blit
     COMMAND codesign --force --sign - ${BLIT_APP}
     COMMENT "blit.app"
@@ -597,6 +604,7 @@ if(NOT APPLE AND NOT BLIT_DEV)
   install(FILES ${CMAKE_SOURCE_DIR}/third_party/hunspell/dictionaries/en_US.aff ${CMAKE_SOURCE_DIR}/third_party/hunspell/dictionaries/en_US.dic
           DESTINATION ${CMAKE_INSTALL_DATADIR}/blit/hunspell)
   install(PROGRAMS ${CMAKE_SOURCE_DIR}/packaging/install.sh DESTINATION ${CMAKE_INSTALL_DATADIR}/blit)
+  install(DIRECTORY ${CMAKE_SOURCE_DIR}/docs/ DESTINATION ${CMAKE_INSTALL_DATADIR}/blit/manual)
 endif()
 
 if(BLIT_DEV)
@@ -961,6 +969,7 @@ if(BLIT_DEV)
   blit_drive_test(gpu)
   blit_drive_test(trace)
   blit_drive_test(install)
+  blit_drive_test(toasts)
   blit_drive_test(hdl)
     blit_drive_test(debug PARTS 2)
     # Questions asked of a recording (gdb's record, rr's replay): where a value came from, a logpoint over the whole run; rr's chaos mode until a run fails; the first NaN stopped at.
