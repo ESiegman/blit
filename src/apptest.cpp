@@ -1605,6 +1605,50 @@ std::vector<size_t> App::test_at_cursor() {
     return out;
 }
 
+std::vector<std::tuple<size_t, std::string, u8>> App::tests_about(const std::string& word, const std::string& path, size_t most) {
+    std::vector<std::tuple<size_t, std::string, u8>> out;
+    if (!testui_) return out;
+    const TestUi& u = *testui_;
+    auto add = [&](size_t i) {
+        if (out.size() >= most || i >= u.tests.size()) return;
+        for (const auto& t : out)
+            if (std::get<0>(t) == i) return;
+        out.emplace_back(i, u.tests[i].name.empty() ? u.tests[i].id : u.tests[i].name, static_cast<u8>(u.tests[i].result));
+    };
+    // (Defined at the cursor; then named after the word; then failing in this file.)
+    if (pane_->doc && !pane_->doc->ed.path.empty() && full_path(pane_->doc->ed.path) == path)
+        for (const size_t i : test_at_cursor()) add(i);
+    std::string w = word;
+    for (char& ch : w) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    if (w.size() >= 3)
+        for (size_t i = 0; i < u.tests.size(); ++i) {
+            std::string n = u.tests[i].name.empty() ? u.tests[i].id : u.tests[i].name;
+            for (char& ch : n) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+            if (n.find(w) != std::string::npos) add(i);
+        }
+    for (size_t i = 0; i < u.tests.size(); ++i)
+        if (!u.tests[i].fail_path.empty() && u.tests[i].fail_path.starts_with(path)) add(i);
+    return out;
+}
+
+double App::test_suspect_in(const std::string& path, u32 first, u32 last, u32* line) {
+    if (!testui_) return 0;
+    for (const Suspect& s : testui_->located)  // (most suspect first)
+        if (s.path == path && s.line >= first && s.line <= last) {
+            *line = s.line;
+            return s.score;
+        }
+    return 0;
+}
+
+u64 App::test_gen() const {
+    if (!testui_) return 0;
+    const TestUi& u = *testui_;
+    u64 g = u.runs * 1000003ull + u.tests.size() * 7919ull + u.located.size() * 31ull + u.coverage.size();
+    for (const TestCase& t : u.tests) g = g * 3 + t.result;
+    return g;
+}
+
 void App::test_run_here() {
     TestUi& u = *testui_;
     if (tests_unready()) {  // (found first; then it runs)

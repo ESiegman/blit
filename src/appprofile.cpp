@@ -2583,6 +2583,29 @@ void App::prof_marks(FrameDesc& fd) {
     }
 }
 
+const Profile* App::prof_build_times() const {
+    for (const std::unique_ptr<Pane>& pane : panes_)
+        for (const std::shared_ptr<Doc>& d : pane->docs)
+            if (d->prof && d->prof->orig && d->prof->orig->kind == "build") return d->prof->orig.get();
+    return nullptr;
+}
+
+void App::prof_show_func(u32 func) {
+    if (!profui_ || !profui_->shown) return;
+    prof_open(profui_->shown);
+    ProfView* v = pane_->doc->prof.get();
+    if (!v) return;
+    v->relations = false;
+    for (u32 k = 0; k < v->order.size(); ++k)
+        if (v->order[k] == func) {
+            v->sel = k;
+            if (v->sel < v->top || v->sel >= v->top + 8) v->top = v->sel > 2 ? v->sel - 2 : 0;
+            break;
+        }
+    ++prof_gen_;
+    dirty_ = true;
+}
+
 const Profile* App::prof_shown() const { return profui_ && profui_->annotate ? profui_->shown.get() : nullptr; }
 
 // ---------------------------------------------------------------- for the tests

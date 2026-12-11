@@ -4083,21 +4083,25 @@ void App::lens_run(size_t i) {
             lsp_.references(h.k, false);  // (those counted: not the definition itself)
             return;
         }
-        const std::vector<CodeLens>* list = lsp_.lenses(pane_->doc->id);
-        if (!list || h.k >= list->size()) return;
-        const CodeLens& l = (*list)[h.k];
-        if (l.name.empty()) return;  // (says something, does nothing)
-        if (lsp_.runs_command(l.name)) {
-            LspAction x;
-            x.title = l.title;
-            x.command = l.command;
-            lsp_.execute(x);
-        } else if (l.name == "editor.action.showReferences" || l.name == "editor.action.findReferences" || l.name == "editor.action.peekLocations") {
-            a.refs_pending = true;
-            lsp_.references(l.off, false);
-        } else if (!client_command(l.command, 0)) {
-            notify(l.name + " is a command of another editor's, which blit does not have", 1);
-        }
+        lens_do(pane_->doc->id, h.k);
+    }
+}
+
+void App::lens_do(u64 doc, size_t k) {
+    const std::vector<CodeLens>* list = lsp_.lenses(doc);
+    if (!list || k >= list->size()) return;
+    const CodeLens& l = (*list)[k];
+    if (l.name.empty()) return;  // (says something, does nothing)
+    if (lsp_.runs_command(l.name)) {
+        LspAction x;
+        x.title = l.title;
+        x.command = l.command;
+        lsp_.execute(x);
+    } else if (l.name == "editor.action.showReferences" || l.name == "editor.action.findReferences" || l.name == "editor.action.peekLocations") {
+        assist_->refs_pending = true;
+        lsp_.references(l.off, false);
+    } else if (!client_command(l.command, 0)) {
+        notify(l.name + " is a command of another editor's, which blit does not have", 1);
     }
 }
 

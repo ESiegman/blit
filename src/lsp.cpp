@@ -625,7 +625,7 @@ enum : u8 {
     kInHierarchy, kInCount, kInProgress, kInItemResolve, kInWatch, kInUnwatch, kInLenses, kInLensResolve, kInLinks, kInLinkResolve,
     kInCommand, kInShowDocument,
     kInInspHover, kInInspDef, kInInspDecl, kInInspType, kInInspRefs, kInInspImpls,  // (the Inspector's: Lsp::inspect)
-    kInInspCallPrep, kInInspTypePrep, kInInspCallers, kInInspCallees, kInInspSupers, kInInspSubs, kInInspHighlight,
+    kInInspCallPrep, kInInspTypePrep, kInInspCallers, kInInspCallees, kInInspSupers, kInInspSubs, kInInspHighlight, kInInspExpand,
 };
 
 struct RawLens {
@@ -2259,6 +2259,14 @@ struct Lsp::Conn::Worker {
             case kInInspSubs:
                 on_hierarchy(n, result, w.kind);
                 break;
+            case kInInspExpand: {  // (rust-analyzer's: the macro call at the place, expanded)
+                In m;
+                m.kind = kInInspExpand;
+                m.id = n;
+                if (result.is_object()) m.text = std::string(result["expansion"].str());
+                c.push(std::move(m));
+                break;
+            }
             case kInInspHighlight: {  // (how many places of each kind: text, read, write)
                 In m;
                 m.kind = kInInspHighlight;
@@ -3655,6 +3663,7 @@ bool caps_hover(const Lsp::Server& s) { return s.caps.hover; }
 bool caps_definition(const Lsp::Server& s) { return s.caps.definition; }
 bool caps_references(const Lsp::Server& s) { return s.caps.references; }
 bool caps_highlight(const Lsp::Server& s) { return s.caps.highlight; }
+bool caps_expand_macro(const Lsp::Server& s) { return s.name == "rust-analyzer"; }  // (its own request: a macro call expanded)
 bool caps_outline(const Lsp::Server& s) { return s.caps.outline; }
 bool caps_symbols(const Lsp::Server& s) { return s.caps.symbols; }
 bool caps_links(const Lsp::Server& s) { return s.caps.links; }
@@ -3856,6 +3865,7 @@ void Lsp::inspect(u64 offset) {
         {caps_calls, "textDocument/prepareCallHierarchy", kInInspCallPrep, "", nullptr},
         {caps_types, "textDocument/prepareTypeHierarchy", kInInspTypePrep, "", nullptr},
         {caps_highlight, "textDocument/documentHighlight", kInInspHighlight, "", nullptr},
+        {caps_expand_macro, "rust-analyzer/expandMacro", kInInspExpand, "", nullptr},
     };
     for (const Q& q : kQs) {
         Document* d = asked_doc(q.can);
@@ -4697,7 +4707,8 @@ u32 Lsp::poll() {
             case kInInspCallees:
             case kInInspSupers:
             case kInInspSubs:
-            case kInInspHighlight: {
+            case kInInspHighlight:
+            case kInInspExpand: {
                 const auto it = std::ranges::find(insp_ids_, m.id);
                 if (it == insp_ids_.end()) break;
                 insp_ids_.erase(it);
@@ -4711,6 +4722,7 @@ u32 Lsp::poll() {
                     insp_.refs = std::max<i64>(0, m.version);
                     for (LspHierItem& h : m.hier) insp_.ref_at.push_back(std::move(h.at));
                 } else if (m.kind == kInInspImpls) insp_.impls = std::max<i64>(0, m.version);
+                else if (m.kind == kInInspExpand) insp_.expansion = std::move(m.text);
                 else if (m.kind == kInInspHighlight) insp_.mentions = static_cast<i32>(m.tokens[1]), insp_.reads = static_cast<i32>(m.tokens[2]), insp_.writes = static_cast<i32>(m.tokens[3]);
                 else if (m.kind == kInInspCallPrep || m.kind == kInInspTypePrep) {
                     // (The item at the name: what comes in and goes out of it asked next, of the same server.)

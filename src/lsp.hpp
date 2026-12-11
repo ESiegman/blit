@@ -473,6 +473,7 @@ public:
         std::vector<LspHierItem> callers, callees, supertypes, subtypes;
         bool calls_known = false, types_known = false;
         i32 reads = -1, writes = -1, mentions = -1;
+        std::string expansion;  // (rust-analyzer's: the macro call here, expanded)
     };
     void inspect(u64 offset);
     const Inspected& inspected() const { return insp_; }

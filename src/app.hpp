@@ -58,6 +58,8 @@ struct HdlIndex;
 struct KicadDesign;
 struct MutationReport;
 struct RecordLayout;
+struct Remark;
+class StackGraph;
 struct Netlist;  // netlist.hpp
 struct HdlModule;
 struct HdlPlace;
@@ -831,6 +833,10 @@ private:
     // Static stack depth from GCC's call graphs and stack usage files (appstack.cpp).
     struct StackUi;
     std::shared_ptr<StackUi> stackui_;
+    std::shared_ptr<const StackGraph> stack_graph() const;  // (appstack.cpp: the stack depths last worked out, if any)
+    // The optimisation remarks last read ("Read the optimisation remarks…"),
+    // each with its target: kept for the Inspector's "what the optimiser did".
+    std::shared_ptr<const std::vector<std::pair<std::string, Remark>>> remarks_kept_;
     void stack_show();
     void stack_done();
     bool stack_busy() const;
@@ -935,6 +941,11 @@ private:
     bool size_key(const SDL_KeyboardEvent& k);
     std::string size_dump();
     std::string size_treemap_dump();
+    // (The Inspector's: where the program's sizes, as last read, put a
+    // symbol (by its name as the program has it, or demangled): the region,
+    // section and object above it, what pulled its archive member in, and
+    // how full its region is. False: not read, or not there.)
+    bool size_symbol(const std::string& raw, const std::string& nice, std::string* place, std::string* why, std::string* region);
     bool toast_mouse_down(const SDL_MouseButtonEvent& b);           // a message's action
     bool grammar_missing();  // that language has none installed: its colours are missing
     // A snippet of code in a language (a hover's declaration, the
@@ -1301,6 +1312,7 @@ private:
     void lens_marks(FrameDesc& fd);
     void lens_saved();
     bool lens_click(const SDL_MouseButtonEvent& b);
+    void lens_do(u64 doc, size_t k);  // a document's k-th lens carried out (its command run, or its references shown)
     void lens_run(size_t i);  // the notes' i-th piece, as clicked (tests: lensclick:I)
     bool client_command(const std::string& command, u32 server);  // slang.quickPick and the like, carried out here
     void lsp_run_command();
@@ -2427,6 +2439,8 @@ private:
     void sim_saved(const std::string& path);
     std::string gpukit_dump(const std::string& what);
     int isa_bracket_ = 0;  // (] or [ typed in an ISA tab: s next)
+    const struct Profile* prof_build_times() const;  // (a build's times open in a tab, if one is: kind "build")
+    void prof_show_func(u32 func);  // the profile whose times are in the code, in its tab, with that function chosen
     const struct Profile* prof_shown() const;  // (appprofile.cpp: the profile whose times are in the code, if any)
     void gpu_run_ended(u64 term, const std::string& dir, const std::string& cmd, int status, bool stopped, i64 started_at);
     void run_crashed(const std::string& cmd, const std::string& dir, const std::string& how, i64 started_at);  // (appcpp.cpp) its core, or crash report, offered
@@ -3300,6 +3314,7 @@ private:
     void debug_create();
     bool debug_running() const;
     bool debug_stopped() const;
+    u64 debug_stops() const;  // (one stop told from the next)
     std::string debug_gpu_focus() const;
     void debug_toggle_break(i64 line = -1);  // (-1: the cursor's)
     void debug_edit_break();
@@ -3364,6 +3379,7 @@ private:
     std::string debug_live_scope_dump();
     bool debug_periph_hover(const std::string& periph, const std::string& reg, std::function<void(std::vector<std::string>)> then);
     bool debug_hover_value(const std::string& expr, std::function<void(std::string, std::string)> then);
+    bool debug_inspect_value(const std::string& expr, std::function<void(bool, std::string, std::string)> then);
     void debug_fault_goto(u64 addr);
     std::string debug_fault_dump(bool report);  // (the tests: the Debug tab's line, or the report's lines)
     bool debug_fault_line(const std::string& name);  // (the tests: the report's cursor on a register's line)
@@ -3430,6 +3446,7 @@ private:
     void debug_thread(u32 i);
     void debug_name_waves();
     void debug_watch_eval();
+    void debug_watch_add(const std::string& expr);  // (the Inspector's "Watch it")
     void debug_expand(u32 i);
     void debug_sync();
     void debug_evaluate(const std::string& start = {});
@@ -3528,6 +3545,14 @@ private:
     void test_saved(const std::string& path);  // (a file saved: the tests run again, when that is on)
     void test_on_save_toggle();
     std::vector<size_t> test_at_cursor();
+    // (The Inspector's: the tests about a word (named after it, defined at
+    // the cursor, or failing in the file), each its index, name and last
+    // result (TestCase::Result), at most `most`; the most suspect line a
+    // located fault scored in lines first..last of a file, and its score
+    // (0: none); a number that changes whenever the tests or their results do.)
+    std::vector<std::tuple<size_t, std::string, u8>> tests_about(const std::string& word, const std::string& path, size_t most);
+    double test_suspect_in(const std::string& path, u32 first, u32 last, u32* line);
+    u64 test_gen() const;
     const std::vector<std::pair<u32, int>>& test_defs(const Doc& d);
     u32 test_gutter(const Doc& d, u64 line);
     bool test_gutter_click(const SDL_MouseButtonEvent& b);
@@ -3812,6 +3837,7 @@ private:
     std::string git_searched() const;  // what History is searched for
     std::string git_upstream() const;  // the branch the one checked out follows, if any
     void git_history(bool lines);
+    void git_history_of(const Doc& d, u64 first, u64 last);  // (lines first..last, from 0: git log -L's)
     void git_permalink();  // a web link to the lines chosen, on the clipboard
     void git_compare_pick();
     void git_compare(const std::string& rev, const std::string& rel);
@@ -4118,6 +4144,26 @@ public:  // (the leader's menu and the card painters ask these from outside the 
     void lab_inspector_layout(int w, int h, FrameDesc& fd);
     bool lab_mouse_down(int px, int py);
     bool lab_wheel(const SDL_MouseWheelEvent& w);  // the Inspector's text scrolled
+    // The Inspector's sections beyond what the language servers say
+    // (apptargets.cpp): of the symbol, its cost in the profile, its stack,
+    // what the optimiser did, its value while stopped, its tests and
+    // coverage, its bytes in the program, the problems and notes inside it,
+    // the servers' lenses and actions, who changed it; of the file, how it
+    // is compiled and what includes or imports it.
+    struct InspectorFacts;
+    // How a C or C++ file is compiled, as its compile command says (the Inspector's).
+    struct CompileFacts {
+        std::string path, why;  // (why: no command, when ok is false)
+        bool ok = false, header = false, debug = false;
+        std::string source, compiler, standard, opt, target, arch, sanitize;
+        std::vector<std::string> defines;
+        u32 includes = 0;
+    };
+    const CompileFacts* compile_facts(const std::string& path);
+    void inspector_symbol_more(InspectorFacts& f);
+    void inspector_file_more(InspectorFacts& f);
+    void inspector_bin_ask(const std::string& image);
+    void inspector_deps_ask(const std::string& root);
     void events_tick();
 
     // The leader (appleader.cpp): a key (editor.leader, Space unless set)

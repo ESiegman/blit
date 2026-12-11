@@ -1211,6 +1211,7 @@ void Debugger::State::Mover::on_edit(const TextEdit& e) {
 Debugger::Debugger(Host& host, u64& gen) : host_(host), gen_(gen), s_(std::make_shared<State>()) {}
 Debugger::~Debugger() = default;
 
+u64 Debugger::debug_stops() const { return s_->stops; }
 bool Debugger::debug_stopped() const { return s_ && s_->state == State::kStopped; }
 
 bool Debugger::debug_running() const {
@@ -5507,6 +5508,18 @@ void Debugger::debug_frame(u32 i, bool show) {
     host_.redraw();
 }
 
+void Debugger::debug_watch_add(const std::string& expr) {
+    State& u = *s_;
+    const std::string e = trimmed(expr);
+    if (e.empty()) return;
+    for (const State::Watch& w : u.watches)
+        if (w.expr == e) return;
+    u.watches.push_back({e, {}, false, 0, 0, false, {}});
+    debug_watch_eval();
+    ++gen_;
+    host_.redraw();
+}
+
 // The expressions watched, evaluated where it has stopped, in the frame shown.
 void Debugger::debug_watch_eval() {
     State& u = *s_;
@@ -9021,6 +9034,20 @@ bool Debugger::debug_hover_value(const std::string& expr, std::function<void(std
         const std::string value(m.body()["result"].str());
         if (value.empty()) return;
         then(value, std::string(m.body()["type"].str()));
+    });
+    return true;
+}
+
+// The Inspector's: an expression's value where it has stopped, in the frame
+// shown, as a watch is evaluated; told whether it could be (false: the
+// debugger's message in place of the value).
+bool Debugger::debug_inspect_value(const std::string& expr, std::function<void(bool, std::string, std::string)> then) {
+    State& u = *s_;
+    if (!u.dap || u.state != State::kStopped || u.frames.empty() || expr.empty()) return false;
+    const std::string frame = u.frame < u.frames.size() ? ",\"frameId\":" + std::to_string(u.frames[u.frame].id) : std::string();
+    u.dap->request("evaluate", "{\"expression\":" + quoted(expr) + frame + ",\"context\":\"watch\"}", [then = std::move(then)](const Dap::Message& m) {
+        if (!m.success) return then(false, m.message, std::string());
+        then(true, std::string(m.body()["result"].str()), std::string(m.body()["type"].str()));
     });
     return true;
 }

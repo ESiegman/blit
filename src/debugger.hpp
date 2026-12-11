@@ -148,6 +148,7 @@ public:
 
     bool debug_running() const;
     bool debug_stopped() const;  // (stopped at a breakpoint, a step's end, a fault)
+    u64 debug_stops() const;     // (how many times it has stopped: one stop told from the next)
     std::string debug_gpu_focus() const;  // ("wave (3,0,0)/1 lane 5" while stopped in a GPU wave; "" otherwise)
     void debug_target(std::string* program, std::string* args, std::string* cwd) const;  // (the Debug tab's program, its arguments and folder)
     void debug_toggle_break(i64 line = -1);  // (-1: the cursor's)
@@ -228,6 +229,7 @@ public:
     bool debug_periph_key(const SDL_KeyboardEvent& k);
     bool debug_periph_hover(const std::string& periph, const std::string& reg, std::function<void(std::vector<std::string>)> then);
     bool debug_hover_value(const std::string& expr, std::function<void(std::string, std::string)> then);  // (a name's value under the mouse, while stopped)
+    bool debug_inspect_value(const std::string& expr, std::function<void(bool, std::string, std::string)> then);  // (the Inspector's: told whether it could be)
     std::string debug_periph_dump();  // (the tests: the tab's lines)
     // Live watch (livewatch.hpp): expressions read while the board runs, in a tab of their own.
     void debug_live_open();                   // "Show the live watch"
@@ -386,6 +388,7 @@ public:
     void debug_thread(u32 i);
     void debug_name_waves();
     void debug_watch_eval();
+    void debug_watch_add(const std::string& expr);  // (an expression watched, not watched yet; the Debug tab shown)
     void debug_expand(u32 i);
     void debug_sync();
     void debug_evaluate(const std::string& start = {});
