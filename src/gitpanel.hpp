@@ -160,6 +160,7 @@ struct GitModel {
     // so that the working set of the branch comes back without asking
     // (appworkset.cpp). 0: none.
     u64 switching_ns = 0;
+    std::string merging;   // the branch the last merge was of (offered again with --autostash when changes were in its way)
     bool note_bad = false;
     bool two_columns = false;  // diff tabs open in two columns (as the last one was turned to)
 };

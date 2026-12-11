@@ -117,6 +117,7 @@ std::vector<Leaf> leader_tree() {
     cmd("fA", "add folder to session\xE2\x80\xA6", "Add a folder beside the project\xE2\x80\xA6");
     cmd("fD", "remove folder from session\xE2\x80\xA6", "Remove a folder added beside the project\xE2\x80\xA6");
     cmd("fW", "folder in new window\xE2\x80\xA6", "Open a folder in a new window\xE2\x80\xA6");
+    cmd("fm", "folder on this machine\xE2\x80\xA6", "Open a folder on this machine\xE2\x80\xA6");
     cmd("ff", "find file", "Go to file");
     cmd("fs", "save", "Save");
     cmd("fS", "save as\xE2\x80\xA6", "Save as\xE2\x80\xA6");
@@ -402,7 +403,8 @@ std::vector<Leaf> leader_tree() {
     cmd("CG", "debug a fuzz crash\xE2\x80\xA6", "Debug a fuzzing crash\xE2\x80\xA6");
 
     group("r", "run / build");
-    cmd("rb", "build", "Run the build task");
+    cmd("rb", "build", "Build the project");
+    cmd("rB", "run the chosen task (Run button)", "Run the chosen task");
     cmd("rs", "stop", "Stop the build");
     cmd("rl", "build log", "Show Build");
     cmd("rc", "CMake config\xE2\x80\xA6", "Choose the CMake configuration\xE2\x80\xA6");
@@ -526,6 +528,7 @@ std::vector<Leaf> leader_tree() {
     cmd("dRp", "replay\xE2\x80\xA6", "Replay an rr recording\xE2\x80\xA6");
     cmd("dRq", "record firmware (QEMU)", "Record the firmware under QEMU");
     cmd("dRQ", "replay QEMU recording\xE2\x80\xA6", "Replay a QEMU recording\xE2\x80\xA6");
+    cmd("dRd", "debug firmware (QEMU)\xE2\x80\xA6", "Debug the firmware under QEMU\xE2\x80\xA6");
     cmd("dRn", "step back", "Step back (rr)");
     cmd("dRi", "step back into", "Step back into (rr)");
     cmd("dRo", "step back out", "Step back out of the function (rr)");
@@ -611,6 +614,8 @@ std::vector<Leaf> leader_tree() {
     cmd("mL", "save .mlx as plain text\xE2\x80\xA6", "Save the live script as plain text (.m)\xE2\x80\xA6");
     cmd("mT", "package toolbox (.mltbx)", "Package the MATLAB toolbox (.mltbx)");
     cmd("md", "what it needs", "Show what the MATLAB function needs (files and toolboxes)");
+    cmd("mg", "generate C (Coder)\xE2\x80\xA6", "Generate C from the MATLAB function (MATLAB Coder)\xE2\x80\xA6");
+    cmd("mI", "install toolbox\xE2\x80\xA6", "Install a MATLAB toolbox\xE2\x80\xA6");
     cmd("mk", "simulink model", "Show the Simulink model");
     cmd("mK", "simulink run (sim)", "Run the Simulink model (sim)");
     cmd("mt", "system plots\xE2\x80\xA6", "Plot a system's step, Bode and pole-zero\xE2\x80\xA6");
@@ -702,6 +707,7 @@ std::vector<Leaf> leader_tree() {
     cmd("hvy", "HLS synthesis", "Run HLS synthesis");
     cmd("hvz", "HLS co-simulation", "Run the HLS C/RTL co-simulation");
     cmd("hvx", "HLS report", "Show the HLS report");
+    cmd("hvq", "clangd for HLS headers", "Point clangd at Vitis HLS's headers");
     cmd("hvc", "schematic", "Show the schematic");
     cmd("hvm", "state machines", "Show the state machines");
     cmd("hvh", "hierarchy", "Show the design hierarchy");
