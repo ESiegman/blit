@@ -156,6 +156,27 @@ PlatformIO in init.lua; `blit.build.remove("ESP-IDF")` or
 `blit.build.remove("PlatformIO")` turns either off (an ESP-IDF project's
 `CMakeLists.txt` is then CMake's).
 
+### Adding a library
+
+"Add a library to the project…" (`\ h +`) searches the registry of the
+project's system through its own tool and adds the one chosen the way that
+system adds one, in a terminal: PlatformIO's registry with `pio pkg search
+"type:library …"`, added with `pio pkg install --library owner/name@^version`
+(which writes it into `lib_deps` in platformio.ini); the Arduino library
+index with `arduino-cli lib search`, added with `arduino-cli lib install`;
+the ESP Component Registry (its web API, through `curl` on the project's
+machine), added with `idf.py add-dependency namespace/name^version`
+(which writes main/idf_component.yml). The tools run with the environment
+the project's build tasks use (ESP-IDF's export, PlatformIO's own
+environment), on the project's machine, and the compile database is made
+again after (PlatformIO's and Arduino's "Compile database" task, ESP-IDF's
+reconfigure) so that the language server finds the new headers. On an
+`#include` line the search starts with the header's name, and a header the
+compiler did not find (`'Adafruit_BME280.h' file not found`) offers "Add a
+library for Adafruit_BME280.h to the project…" among its fixes (Option+Enter).
+For ESP-IDF, a name typed whole (`espressif/led_strip`) is added as typed
+if the registry cannot be reached.
+
 ## The board: probe and port
 
 "Choose the probe…" (Command search, or Enter on **Board** in the Debug
