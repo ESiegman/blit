@@ -1,7 +1,9 @@
 name: formula
 
 # The Homebrew formula (Formula/blit.rb) built and installed as a user would,
-# when it or what it builds changes.
+# when it or what it builds changes: on main, and on a pull request before it
+# lands (the release workflow's own, which moves the formula to a release,
+# included: that one installs the release's sources, not main).
 on:
   push:
     branches: [main]
@@ -10,25 +12,44 @@ on:
       - res/**
       - CMakeLists.txt
       - .github/workflows/formula.yml
+  pull_request:
+    paths:
+      - Formula/**
+      - res/**
+      - CMakeLists.txt
+      - .github/workflows/formula.yml
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   install:
     runs-on: macos-26
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Access to this repository for brew's git
         run: git config --global url."https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/".insteadOf "https://github.com/"
       - name: Tap
         run: brew tap ESiegman/blit "$GITHUB_WORKSPACE"
       - name: Style
         run: brew style ESiegman/blit/blit
+      # (A pull request that only moves the formula to a release installs that
+      # release; anything else main, with the formula as the change has it.)
+      - name: Which
+        id: which
+        run: |
+          if [ "${{ github.event_name }}" = pull_request ] && [ "${{ startsWith(github.head_ref, 'formula-v') }}" = true ]; then
+            echo "head=" >> "$GITHUB_OUTPUT"
+          else
+            echo "head=--HEAD" >> "$GITHUB_OUTPUT"
+          fi
       - name: Install
-        run: brew install --HEAD --verbose ESiegman/blit/blit
+        run: brew install ${{ steps.which.outputs.head }} --verbose ESiegman/blit/blit
       - name: Test
         run: |
-          brew test --HEAD ESiegman/blit/blit
+          brew test ${{ steps.which.outputs.head }} ESiegman/blit/blit
           ls "$(brew --prefix blit)/blit.app/Contents"
           codesign -dvv "$(brew --prefix blit)/blit.app" 2>&1 | grep -E "Identifier|Signature|Sealed"
           codesign --verify --strict --verbose "$(brew --prefix blit)/blit.app"

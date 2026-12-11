@@ -13,12 +13,32 @@ name: release
 # here) and publish; a blit built with that key updates only to files
 # signed by it (src/sign.hpp).
 #
-# macOS: blit.app, with the libraries Homebrew gave the build copied inside,
-# so it runs on a Mac without them; signed for no one in particular (ad hoc),
-# so macOS asks once before the first start.
+# macOS: blit.app for macOS 14 and later, with SDL3 and FreeType built from
+# their sources for that macOS and copied inside, so it runs on a Mac without
+# them. Signed with a Developer ID and notarized by Apple when the
+# repository has the secrets for it (below); else signed for no one in
+# particular (ad hoc), so macOS asks once before the first start.
 # Linux: an AppImage and a tarball of the same files, built on AlmaLinux 9
 # for any Linux with glibc 2.35 or later, and RHEL 9 (started on Ubuntu,
 # Debian and Fedora before release).
+# Both carry the grammars for syntax colours, built at the revisions
+# src/grammars.cpp pins (share/blit/parsers, Contents/Resources/parsers), so
+# a fresh install has colours without a C compiler.
+#
+# Each file is attested (actions/attest-build-provenance: this workflow, this
+# commit), which packaging/sign.sh checks before it signs anything. Only the
+# publish job can write to the repository's releases.
+#
+# The secrets for a notarized Mac release (Settings, Secrets and variables,
+# Actions), all or none:
+#   MACOS_CERTIFICATE        a Developer ID Application certificate with its
+#                            private key, exported as .p12, in base64
+#   MACOS_CERTIFICATE_PWD    the .p12's password
+#   MACOS_SIGNING_IDENTITY   its name, "Developer ID Application: NAME (TEAMID)"
+#   APPLE_API_KEY            an App Store Connect API key (.p8) for notarytool,
+#                            in base64
+#   APPLE_API_KEY_ID         its key ID
+#   APPLE_API_ISSUER         its issuer ID
 on:
   push:
     tags: ['v*']
@@ -31,9 +51,13 @@ on:
         description: Release it (off, the files are only kept with the run)
         type: boolean
         default: true
+      force:
+        description: Upload over a release that is published already (it goes back to a draft, its signatures taken off, until packaging/sign.sh signs it again)
+        type: boolean
+        default: false
 
-permissions:
-  contents: write
+# (Nothing by default: each job says what it needs, and only publish writes.)
+permissions: {}
 
 concurrency:
   group: release-${{ github.event.inputs.tag || github.ref_name }}
@@ -44,24 +68,67 @@ env:
 jobs:
   mac:
     runs-on: macos-26
-    timeout-minutes: 75
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    # (The macOS it is for: 14, Sonoma, and later. CMake, Apple's compiler and
+    # GCC all take it from here, and Info.plist's LSMinimumSystemVersion too.)
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '14.0'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - name: Libraries
+      # (GCC 16 by name: gcc@16 once Homebrew's gcc has moved past it.)
+      - name: Tools
         run: |
           brew update --quiet || true
-          brew install sdl3 freetype gcc ninja dylibbundler
+          brew install gcc@16 2>/dev/null || brew install gcc
+          brew install ninja dylibbundler
+          command -v g++-16 || { echo "::error title=GCC::Homebrew gave no g++-16 (gcc@16, or gcc)"; exit 1; }
+
+      # SDL3 and FreeType from their sources, at pinned commits, for macOS 14:
+      # Homebrew's are built for the runner's own macOS, which would make
+      # the app need it.
+      - name: SDL3 and FreeType, for macOS 14
+        run: |
+          deps="$RUNNER_TEMP/deps"
+          src() {  # NAME URL TAG COMMIT
+            git clone -q --depth 1 -b "$3" "$2" "$RUNNER_TEMP/$1"
+            got=$(git -C "$RUNNER_TEMP/$1" rev-parse HEAD)
+            [ "$got" = "$4" ] || { echo "::error title=$1::$3 is $got, not the commit pinned here ($4)"; exit 1; }
+          }
+          src SDL https://github.com/libsdl-org/SDL.git release-3.4.20 f00dc919ca35b9756316e86c4777392de442f9b2
+          cmake -S "$RUNNER_TEMP/SDL" -B "$RUNNER_TEMP/SDL/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$deps" \
+            -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF \
+            -DSDL_AUDIO=OFF -DSDL_CAMERA=OFF -DSDL_JOYSTICK=OFF -DSDL_HAPTIC=OFF -DSDL_HIDAPI=OFF -DSDL_SENSOR=OFF -DSDL_POWER=OFF
+          cmake --build "$RUNNER_TEMP/SDL/build"
+          cmake --install "$RUNNER_TEMP/SDL/build"
+          src freetype https://github.com/freetype/freetype.git VER-2-14-3 0a0221a1347e2f1e07c395263540026e9a0aa7c7
+          cmake -S "$RUNNER_TEMP/freetype" -B "$RUNNER_TEMP/freetype/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$deps" \
+            -DBUILD_SHARED_LIBS=ON -DFT_DISABLE_PNG=TRUE -DFT_DISABLE_BZIP2=TRUE -DFT_DISABLE_BROTLI=TRUE -DFT_DISABLE_HARFBUZZ=TRUE -DFT_REQUIRE_ZLIB=TRUE
+          cmake --build "$RUNNER_TEMP/freetype/build"
+          cmake --install "$RUNNER_TEMP/freetype/build"
+          echo "BLIT_DEPS=$deps" >> "$GITHUB_ENV"
 
       - name: Build
         run: |
-          cmake -S . -B build -G Ninja -DCMAKE_CXX_COMPILER=g++-16 -DCMAKE_BUILD_TYPE=Release -DBLIT_NATIVE=OFF -DBLIT_VERSION="${TAG#v}"
+          cmake -S . -B build -G Ninja -DCMAKE_CXX_COMPILER=g++-16 -DCMAKE_BUILD_TYPE=Release -DBLIT_NATIVE=OFF -DBLIT_VERSION="${TAG#v}" \
+            -DCMAKE_PREFIX_PATH="$BLIT_DEPS" -DCMAKE_OSX_DEPLOYMENT_TARGET="$MACOSX_DEPLOYMENT_TARGET"
           cmake --build build -j 3
+
+      # The grammars, built here at the commits src/grammars.cpp pins, carried
+      # in the app (Contents/Resources/parsers and queries).
+      - name: Grammars inside the app
+        run: |
+          res=build/blit.app/Contents/Resources
+          BLIT_GRAMMAR_INSTALL_DIR="$res" build/blit.app/Contents/MacOS/blit --install-grammar all
+          rm -rf "$res/build"
+          build/blit.app/Contents/MacOS/blit --grammars | head -3
 
       - name: Libraries inside the app
         run: |
           app=build/blit.app
-          dylibbundler -od -b -x "$app/Contents/MacOS/blit" -d "$app/Contents/Frameworks" -p @executable_path/../Frameworks/
+          dylibbundler -od -b -x "$app/Contents/MacOS/blit" -d "$app/Contents/Frameworks" -p @executable_path/../Frameworks/ -s "$BLIT_DEPS/lib"
           # dylibbundler adds the same search path once for each library;
           # dyld refuses a program that names one twice.
           for f in "$app/Contents/MacOS/blit" "$app"/Contents/Frameworks/*.dylib; do
@@ -77,13 +144,75 @@ jobs:
             grep -q "\`$stem\`" THIRD_PARTY_NOTICES.md || { echo "carried without its notice in THIRD_PARTY_NOTICES.md: $stem" >&2; exit 1; }
           done
           ls "$app"/Contents/Resources/LICENSE "$app"/Contents/Resources/NOTICE "$app"/Contents/Resources/THIRD_PARTY_NOTICES.md
-          codesign --force --deep --sign - "$app"
-          codesign --verify --strict --verbose "$app"
           otool -L "$app/Contents/MacOS/blit"
           if otool -L "$app/Contents/MacOS/blit" "$app"/Contents/Frameworks/*.dylib | grep -q '/opt/homebrew'; then
             echo "a library still points into Homebrew" >&2
             exit 1
           fi
+          # Every piece of code in it for macOS 14 or earlier, as Info.plist says.
+          plist=$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$app/Contents/Info.plist")
+          [ "$plist" = "$MACOSX_DEPLOYMENT_TARGET" ] || { echo "Info.plist says macOS $plist, not $MACOSX_DEPLOYMENT_TARGET" >&2; exit 1; }
+          for f in "$app/Contents/MacOS/blit" "$app"/Contents/Frameworks/*.dylib "$app"/Contents/Resources/parsers/*.so; do
+            minos=$(vtool -show-build "$f" 2>/dev/null | awk '/minos/ { print $2; exit }')
+            echo "$f: macOS $minos"
+            [ -n "$minos" ] && [ "$(printf '%s\n%s\n' "$minos" "$MACOSX_DEPLOYMENT_TARGET" | sort -V | tail -1)" = "$MACOSX_DEPLOYMENT_TARGET" ] \
+              || { echo "$f is for macOS $minos, newer than $MACOSX_DEPLOYMENT_TARGET" >&2; exit 1; }
+          done
+
+      # A Developer ID's signature (with the hardened runtime) where the
+      # repository has the certificate, else ad hoc. Each grammar and library
+      # inside first, then the app. (The entitlement lets blit load the
+      # grammars and plugins built on the user's own machine.)
+      - name: Sign
+        env:
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          MACOS_CERTIFICATE_PWD: ${{ secrets.MACOS_CERTIFICATE_PWD }}
+          MACOS_SIGNING_IDENTITY: ${{ secrets.MACOS_SIGNING_IDENTITY }}
+        run: |
+          app=build/blit.app
+          if [ -z "$MACOS_CERTIFICATE" ]; then
+            echo "::notice title=Signing::no MACOS_CERTIFICATE secret: signed ad hoc, not notarized"
+            codesign --force --deep --sign - "$app"
+            echo adhoc > signing.txt
+          else
+            kc="$RUNNER_TEMP/signing.keychain-db"
+            pw=$(openssl rand -hex 16)
+            printf '%s' "$MACOS_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+            security create-keychain -p "$pw" "$kc"
+            security set-keychain-settings -lut 3600 "$kc"
+            security unlock-keychain -p "$pw" "$kc"
+            security import "$RUNNER_TEMP/cert.p12" -k "$kc" -P "$MACOS_CERTIFICATE_PWD" -T /usr/bin/codesign
+            security set-key-partition-list -S apple-tool:,apple: -s -k "$pw" "$kc" >/dev/null
+            security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
+            rm -f "$RUNNER_TEMP/cert.p12"
+            for f in "$app"/Contents/Frameworks/*.dylib "$app"/Contents/Resources/parsers/*.so; do
+              codesign --force --timestamp --options runtime --sign "$MACOS_SIGNING_IDENTITY" "$f"
+            done
+            codesign --force --timestamp --options runtime --entitlements res/blit.entitlements --sign "$MACOS_SIGNING_IDENTITY" "$app"
+            echo developer-id > signing.txt
+          fi
+          codesign --verify --strict --deep --verbose "$app"
+
+      # Apple's notary service, then its ticket stapled to the app, so
+      # Gatekeeper opens it without asking, offline too.
+      - name: Notarize
+        env:
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          if [ "$(cat signing.txt)" != developer-id ] || [ -z "$APPLE_API_KEY" ]; then
+            echo "::notice title=Notarizing::not notarized (no Developer ID signature, or no APPLE_API_KEY secret)"
+            exit 0
+          fi
+          printf '%s' "$APPLE_API_KEY" | base64 --decode > "$RUNNER_TEMP/key.p8"
+          ditto -c -k --keepParent build/blit.app "$RUNNER_TEMP/notarize.zip"
+          xcrun notarytool submit "$RUNNER_TEMP/notarize.zip" --key "$RUNNER_TEMP/key.p8" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER" --wait --timeout 30m
+          rm -f "$RUNNER_TEMP/key.p8"
+          xcrun stapler staple build/blit.app
+          xcrun stapler validate build/blit.app
+          spctl --assess --type execute --verbose build/blit.app
+          echo notarized > signing.txt
 
       - name: It starts
         run: |
@@ -98,8 +227,9 @@ jobs:
           ditto -c -k --keepParent build/blit.app "out/$name"
           (cd out && shasum -a 256 "$name" > "$name.sha256")
           /usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' build/blit.app/Contents/Info.plist > out/macos-minimum.txt
+          cp signing.txt out/macos-signing.txt
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: mac
           path: out/
@@ -109,6 +239,8 @@ jobs:
 
   linux:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     # AlmaLinux 9 is only where the build happens (Red Hat's GCC 16, and a
     # glibc old enough for most systems in use); what comes out is for any
     # Linux with glibc 2.35 or later, and RHEL 9: an AppImage, and a tarball
@@ -122,14 +254,14 @@ jobs:
       - name: Git, for the checkout
         run: dnf -q -y install git
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Build and package
         env:
           APPIMAGE_EXTRACT_AND_RUN: '1'
         run: packaging/linux/build.sh "${TAG#v}"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: linux
           path: out/
@@ -139,58 +271,76 @@ jobs:
   portable:
     needs: linux
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       matrix:
         image: ['ubuntu:22.04', 'ubuntu:24.04', 'debian:12', 'fedora:latest', 'rockylinux:9', 'archlinux:latest']
     container: ${{ matrix.image }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: linux
           path: files
 
-      - name: What a desktop already has
-        run: |
-          if command -v apt-get >/dev/null; then
-            apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q libvulkan1 mesa-vulkan-drivers libfontconfig1 libfreetype6 zlib1g curl
-          elif command -v pacman >/dev/null; then
-            pacman -Syu --noconfirm --needed vulkan-icd-loader vulkan-swrast fontconfig freetype2 zlib curl ttf-dejavu
-          else
-            dnf install -y -q vulkan-loader mesa-vulkan-drivers fontconfig freetype zlib  # (curl: curl-minimal, there already)
-          fi
-
-      - name: It starts
-        run: |
-          tar -xzf files/blit-*-linux-x86_64.tar.gz
-          bin=$(echo blit-*-linux-x86_64)/bin/blit
-          ldd "$bin"
-          if ldd "$bin" | grep -q 'not found'; then echo "a library is missing" >&2; exit 1; fi
-          "$bin" --help | head -1
-          "$bin" --info
-          chmod +x files/blit-*-x86_64.AppImage
-          APPIMAGE_EXTRACT_AND_RUN=1 files/blit-*-x86_64.AppImage --info
-
-      - name: The installer, on it
-        run: BLIT_ASSET=$(ls files/blit-*-linux-x86_64.tar.gz) tests/installer/test.sh
+      - uses: ./.github/actions/portable
+        with:
+          files: files
 
   publish:
     needs: [mac, linux, portable]
     if: github.event_name == 'push' || github.event.inputs.publish == 'true'
     runs-on: ubuntu-latest
+    # (The only job that writes: the release, the attestations (id-token, to
+    # sign them), and the pull request that moves the Homebrew formula.)
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+      pull-requests: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          sparse-checkout: packaging
+          sparse-checkout: |
+            packaging
+            Formula
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           path: files
 
       - name: The installer, beside the files
-        run: mkdir -p files/installer && cp packaging/install.sh files/installer/install.sh
+        run: |
+          mkdir -p files/installer && cp packaging/install.sh files/installer/install.sh
+          (cd files/installer && sha256sum install.sh > install.sh.sha256)
+
+      # A release that is published already is not changed by a run again
+      # (which would put new files beside the old ones' signatures), unless
+      # the run was asked to (force): then it goes back to a draft first.
+      - name: Not over a published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          FORCE: ${{ github.event.inputs.force }}
+        run: |
+          if draft=$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null) && [ "$draft" = false ] && [ "$FORCE" != true ]; then
+            echo "::error title=Released already::$TAG is published: run the workflow by hand with force on to replace its files"
+            exit 1
+          fi
+
+      - name: Side files out
+        run: |
+          cp files/mac/macos-minimum.txt files/mac/macos-signing.txt files/linux/linux-glibc.txt .
+          rm files/mac/macos-minimum.txt files/mac/macos-signing.txt files/linux/linux-glibc.txt
+
+      # Each file's build provenance (this workflow, this commit), which
+      # packaging/sign.sh checks before it signs anything.
+      - uses: actions/attest-build-provenance@96278af6caaf10aea03fd8d33a09a777ca52d62f # v3.2.0
+        with:
+          subject-path: 'files/*/*'
 
       - name: Release
         env:
@@ -198,9 +348,13 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           version="${TAG#v}"
-          macos=$(cat files/mac/macos-minimum.txt)
-          glibc=$(cut -d_ -f2 files/linux/linux-glibc.txt)
-          rm files/mac/macos-minimum.txt files/linux/linux-glibc.txt
+          macos=$(cat macos-minimum.txt)
+          glibc=$(cut -d_ -f2 linux-glibc.txt)
+          if [ "$(cat macos-signing.txt)" = notarized ]; then
+            mac_open="It is signed with a Developer ID and notarized by Apple: it opens like any other app."
+          else
+            mac_open="It is signed ad hoc, not by a developer Apple knows, so macOS stops the first start of a downloaded copy: right-click it, choose Open and confirm, or run xattr -dr com.apple.quarantine /Applications/blit.app."
+          fi
           sums=$(cat files/*/*.sha256 | sed 's/^/    /')
           cat > notes.md <<EOF
           blit $version for macOS (Apple silicon) and Linux (x86-64).
@@ -219,10 +373,7 @@ jobs:
           **macOS** $macos or later (the libraries inside the app are built for it):
 
           1. Unzip \`blit-$version-macos-arm64.zip\` and move **blit.app** to Applications.
-          2. It is signed ad hoc, not by a developer Apple knows, so macOS
-             stops the first start of a downloaded copy. Either right-click
-             it, choose Open and confirm, or run
-             \`xattr -dr com.apple.quarantine /Applications/blit.app\`.
+          2. $mac_open
           3. For \`blit\` in a terminal, run "Put the blit command on the PATH"
              from the command search (Cmd+Shift+P).
 
@@ -241,8 +392,9 @@ jobs:
 
           Keys on Linux: Ctrl where a Mac has Cmd, with Vim's own Ctrl keys
           kept while its modes are on (docs/commands.md, "Keys without Cmd").
-          Syntax colours come from grammars blit builds itself
-          (\`blit --install-grammar all\`), which needs a C compiler.
+          Syntax colours: both carry the grammars, built at the revisions
+          blit pins; \`blit --install-grammar NAME\` builds others (with a C
+          compiler).
 
           blit is free software under the GNU GPL, version 3 or later, with
           an attribution term (NOTICE): forks and modified versions keep
@@ -264,8 +416,36 @@ jobs:
           fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             [ -n "$draft" ] && gh release edit "$TAG" --draft=true
+            # (The signatures of the files there before go with them: new
+            # files are signed again by packaging/sign.sh, never left beside
+            # signatures of others.)
+            for a in $(gh release view "$TAG" --json assets --jq '.assets[].name' | grep -E '\.minisig2?$' || true); do
+              gh release delete-asset "$TAG" "$a" --yes
+            done
             gh release upload "$TAG" files/*/* --clobber
           else
             gh release create "$TAG" files/*/* $draft --target "$GITHUB_SHA" --title "blit $version" --notes-file notes.md
           fi
           [ -z "$draft" ] || echo "::notice title=Sign it::blit $version is a draft until packaging/sign.sh $TAG signs and publishes it" 
+
+      # The Homebrew formula moved to this release's sources (a pull request:
+      # Formula/blit.rb's url and sha256), so `brew install` and `brew
+      # upgrade` follow the releases, not main.
+      - name: The formula, to this release
+        if: ${{ !contains(env.TAG, '-') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          url="https://github.com/$GH_REPO/archive/refs/tags/$TAG.tar.gz"
+          curl -fsSL -o "$RUNNER_TEMP/src.tar.gz" "$url"
+          sum=$(sha256sum "$RUNNER_TEMP/src.tar.gz" | cut -d' ' -f1)
+          sed -i -e "s|^  url \".*\"|  url \"$url\"|" -e "s|^  sha256 \".*\"|  sha256 \"$sum\"|" Formula/blit.rb
+          if git diff --quiet Formula/blit.rb; then echo "the formula is at $TAG already"; exit 0; fi
+          branch="formula-$TAG"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$branch"
+          git commit -qm "Formula: blit $TAG" Formula/blit.rb
+          git push -q origin "$branch"
+          gh pr create --head "$branch" --title "Formula: blit $TAG" --body "Formula/blit.rb's url and sha256 moved to the $TAG release's sources (made by the release workflow)."

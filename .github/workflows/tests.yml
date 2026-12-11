@@ -38,7 +38,7 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Libraries
         run: |
@@ -52,7 +52,7 @@ jobs:
             echo "CCACHE_COMPILERCHECK=content"
           } >> "$GITHUB_ENV"
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.ccache
           key: ccache-macos-26-debugopt-${{ github.sha }}
@@ -80,7 +80,7 @@ jobs:
           cmake --build build-debug -j 3
           ccache --show-stats
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.local/share/blit
           key: grammars-macos-26-${{ hashFiles('src/grammars.cpp', 'third_party/tree-sitter/**') }}
@@ -95,7 +95,7 @@ jobs:
       - name: Pack
         run: tar -cf blit-build.tar --exclude '*.o' build-debug -C "$HOME" .local/share/blit
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: blit-build
           path: blit-build.tar
@@ -112,7 +112,7 @@ jobs:
         part: [1, 2, 3, 4]
     name: test (${{ matrix.part }} of 4)
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       # Spotlight off before anything is poured or unpacked, so it has
       # nothing to index (gcc alone is thousands of files).
@@ -134,7 +134,7 @@ jobs:
             printf '%-20s %s\n' "$t" "$(command -v "$t" || echo missing)"
           done
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: blit-build
 
@@ -194,7 +194,7 @@ jobs:
       # (Each test's result, for .github/ci/passrate.py's pass rates.)
       - name: Keep the results
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: results-macos-${{ matrix.part }}
           path: build-debug/ci-results.json
@@ -203,7 +203,7 @@ jobs:
 
       - name: Keep what the tests left
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: test-output-${{ matrix.part }}
           path: |
@@ -215,7 +215,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Each suite registered
         run: python3 .github/ci/suites.py
 
@@ -227,7 +227,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 75
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       # (Pulled, or built and pushed when this Dockerfile is new:
       # .github/actions/linux-image. The test parts after pull what this pushed.)
@@ -236,7 +236,7 @@ jobs:
         with:
           push: 'true'
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: .ccache
           key: ccache-linux-debugopt-${{ github.sha }}
@@ -248,7 +248,7 @@ jobs:
       - name: Pack
         run: tar -cf blit-build-linux.tar --exclude '*.o' build-debug .ci-home
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: blit-build-linux
           path: blit-build-linux.tar
@@ -265,12 +265,12 @@ jobs:
         part: [1, 2, 3, 4]
     name: linux test (${{ matrix.part }} of 4)
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: The image
         uses: ./.github/actions/linux-image
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: blit-build-linux
 
@@ -303,7 +303,7 @@ jobs:
 
       - name: Keep the results
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: results-linux-${{ matrix.part }}
           path: build-debug/ci-results.json
@@ -312,7 +312,7 @@ jobs:
 
       - name: Keep what the tests left
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: linux-test-output-${{ matrix.part }}
           path: build-debug/Testing/Temporary/LastTest.log
@@ -345,7 +345,7 @@ jobs:
     timeout-minutes: 10
     name: installer (${{ matrix.container || matrix.os }})
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: ShellCheck
         if: matrix.lint
         run: shellcheck -s sh packaging/install.sh tests/installer/test.sh

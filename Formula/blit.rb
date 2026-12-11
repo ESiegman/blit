@@ -1,9 +1,14 @@
 # blit from its sources, with Homebrew: this repository is its own tap.
 #   brew tap ESiegman/blit https://github.com/ESiegman/blit
-#   brew install --HEAD ESiegman/blit/blit
+#   brew install ESiegman/blit/blit          (the latest release)
+#   brew install --HEAD ESiegman/blit/blit   (main)
+# The release workflow moves url and sha256 to each new release's sources
+# (a pull request), so brew upgrade follows the releases.
 class Blit < Formula
   desc "Fast GPU text editor"
   homepage "https://github.com/ESiegman/blit"
+  url "https://github.com/ESiegman/blit/archive/refs/tags/v0.3.0.tar.gz"
+  sha256 "7486b4506d16a2565293d79e28e8da0112237bd4c96e246527e988ac435c9e9d"
   license "GPL-3.0-or-later"
   head "https://github.com/ESiegman/blit.git", branch: "main"
 
@@ -22,6 +27,7 @@ class Blit < Formula
     system "cmake", "-S", ".", "-B", "build", "-G", "Ninja",
                     "-DCMAKE_CXX_COMPILER=#{ENV.cxx}",
                     "-DBLIT_NATIVE=OFF",
+                    "-DBLIT_VERSION=#{build.head? ? "0.0.0" : version}",
                     *std_cmake_args
     system "cmake", "--build", "build"
     prefix.install "build/blit.app"
