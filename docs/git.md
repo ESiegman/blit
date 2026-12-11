@@ -75,6 +75,17 @@ else `origin`. The notice says when the file has changes not committed
 link does not work until it is). In a blame tab the link is to that
 commit's file.
 
+**Which kind of server.** blit tells GitHub, GitLab, Bitbucket, Gitea,
+Forgejo, Codeberg and sourcehut by the host's name; any other host (a
+school's or a company's own, `git.example.edu`) is taken for GitHub's,
+the commonest form, and the link's notice says so. Say which it is in
+init.lua: `blit.opt.git.forges["git.example.edu"] = "gitlab"` for one
+host, or `blit.opt.git.forge = "gitea"` for every remote (`auto`, the
+default, goes by the name; then `github`, `gitlab`, `gitea`, `bitbucket`,
+`sourcehut`). Links to lines, "Git: Pull requests…" and "Show the CI runs"
+go by it: GitLab's through `glab`, GitHub's through `gh`, and the others
+say that blit has no pull requests or CI runs for them.
+
 **The Git tab** (Ctrl+Shift+G, or click "Git" at the top of the side panel)
 is for the repository the working directory is in: the folder the Files tab
 shows (with several folders in the session, see Sessions, the one the file
@@ -423,8 +434,9 @@ a job opens its log in a tab of its own, read as a build's output is, its
 runner's paths (`/builds/GROUP/PROJECT/...`) taken as the repository's
 here, so a compiler's error on CI is a problem in the file here; r runs
 its failed jobs again and x cancels it, each asked first. Where origin is
-on a host named `gitlab` (gitlab.com, gitlab.example.edu), "Git: Pull
-requests" and "Show the CI runs" come here by themselves.
+on a host named `gitlab` (gitlab.com, gitlab.example.edu), or one
+`git.forges` says is GitLab's, "Git: Pull requests" and "Show the CI runs"
+come here by themselves.
 
 **CI on the status bar.** On a branch with a pull request, the status bar
 shows its number and its checks as the Git tab does (`#12 ✓3 ✗1 ●1`, in

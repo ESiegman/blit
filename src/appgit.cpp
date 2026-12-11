@@ -311,6 +311,7 @@ void App::sync_git() {
                 const bool was_merging = g.m().status.merging || g.m().status.picking || g.m().status.rebasing;
                 const bool moved = g.panel.take_status(r);
                 workset_status();  // (another branch checked out: its working set back)
+                script_git_status(g.m().status.root, g.m().status.branch);  // (the scripts' GitStatus handlers: blit.git.on)
                 shows |= panel_px() > 0;
                 // (A merge committed or aborted: its merge tabs, unless they
                 // have edits not saved, say so rather than show what was.)

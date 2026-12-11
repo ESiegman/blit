@@ -1017,7 +1017,7 @@ void App::watch_tick() {
     if (!watch_due_ns_ || now_ns() < watch_due_ns_) return;
     watch_due_ns_ = 0;
     reload_changed();  // (an open file another program wrote)
-    if (const u8 g = std::exchange(watch_git_, 0); cfg_.git && g) git_.refresh(g == 2 ? Git::kRefreshIgnored : 0);
+    if (const u8 g = std::exchange(watch_git_, 0); cfg_.git && g) git_.refresh(g == 2 ? static_cast<u32>(Git::kRefreshIgnored) : 0u);
     if (std::exchange(project_heard_, false)) project_files_check();
 }
 

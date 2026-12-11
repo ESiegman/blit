@@ -169,6 +169,17 @@ void App::plugin_teardown(const std::string& owner) {
         gone(t.fn);
         return true;
     });
+    // (Its language server requests' answers go nowhere; its problems leave the Problems tab.)
+    std::erase_if(s.lsp_asks, [&](auto& a) {
+        if (a.second.owner != owner) return false;
+        gone(a.second.fn);
+        return true;
+    });
+    std::erase_if(s.diag_sets, [&](const auto& d) {
+        if (d.second != owner) return false;
+        build_forget(ScriptUi::kDiagIds | static_cast<u64>(d.first));
+        return true;
+    });
     // Programs: stopped, and nothing more heard of them.
     for (auto it = s.job_calls.begin(); it != s.job_calls.end();) {
         if (it->second.owner != owner) {
@@ -343,6 +354,7 @@ bool App::plugin_unload(const std::string& name) {
 // everything of it gone, and its modules forgotten. Its state() stays.
 void App::plugin_stop(const std::string& name) {
     ScriptUi& s = *script_;
+    s.plugin_fails.erase(name);  // (loaded again, it starts afresh)
     lua_State* L = s.L;
     script_fire(kEvPluginUnload, 0, {}, name);
     if (!script_ || script_->L != L) return;
@@ -1065,7 +1077,7 @@ bool App::script_sources(bool hover) const {
 
 // Each source for the file in front called with what it is asked about and
 // its `done`; what it gives back (or later to `done`) is shown.
-static void ask_sources(App& app, App::ScriptUi& s, bool hover, u64 doc, u64 at, const std::string& lang, const std::function<void(lua_State*)>& push_ctx, const std::function<bool(int, int, const char*)>& call) {
+static void ask_sources(App& app, App::ScriptUi& s, bool hover, u64 doc, u64 at, const std::string& lang, const std::function<void(lua_State*)>& push_ctx, const std::function<bool(int, int, const char*, const std::string&)>& call) {
     lua_State* L = s.L;
     std::vector<App::ScriptUi::Source> list;
     for (const App::ScriptUi::Source& x : s.sources)
@@ -1081,14 +1093,14 @@ static void ask_sources(App& app, App::ScriptUi& s, bool hover, u64 doc, u64 at,
         lua_rawgeti(L, LUA_REGISTRYINDEX, x.fn);
         push_ctx(L);
         push_done();
-        if (!call(2, 1, ((hover ? "hover " : "complete ") + x.id).c_str())) continue;
+        if (!call(2, 1, ((hover ? "hover " : "complete ") + x.id).c_str(), x.id)) continue;
         if (lua_isnil(L, -1)) {  // (it answers later, if at all)
             lua_pop(L, 1);
             continue;
         }
         push_done();  // (what it gave, given to its done)
         lua_insert(L, -2);
-        call(1, 0, ((hover ? "hover " : "complete ") + x.id).c_str());
+        call(1, 0, ((hover ? "hover " : "complete ") + x.id).c_str(), x.id);
     }
     (void)app;
 }
@@ -1115,7 +1127,25 @@ void App::script_complete_ask(u64 anchor) {
         lua_pushlstring(L, before.data(), before.size());
         lua_setfield(L, -2, "before");
     };
-    ask_sources(*this, *script_, false, d.id, anchor, lang, push_ctx, [this](int n, int r, const char* w) { return script_call(n, r, w); });
+    ask_sources(*this, *script_, false, d.id, anchor, lang, push_ctx, [this](int n, int r, const char* w, const std::string& id) { return script_source_call(n, r, w, id); });
+}
+
+// A completion or hover source called: on the way of typing, so in the
+// shorter time (script.input_timeout_ms); one that keeps failing is turned
+// off (script_strike).
+bool App::script_source_call(int nargs, int nres, const char* what, const std::string& id) {
+    const bool ok = script_call(nargs, nres, what, cfg_.script_input_timeout_ms);
+    if (!script_ || !script_->L) return ok;
+    ScriptUi& s = *script_;
+    auto it = std::ranges::find_if(s.sources, [&](const ScriptUi::Source& x) { return x.id == id; });
+    if (it != s.sources.end() && script_strike(ok, it->fails, it->owner, (it->hover ? "its hover source " : "its completion source ") + id)) {
+        it = std::ranges::find_if(s.sources, [&](const ScriptUi::Source& x) { return x.id == id; });
+        if (it != s.sources.end()) {
+            luaL_unref(s.L, LUA_REGISTRYINDEX, it->fn);
+            s.sources.erase(it);
+        }
+    }
+    return ok;
 }
 
 void App::script_hover_ask(u64 off, u64 w0, u64 w1, bool mouse) {
@@ -1140,7 +1170,7 @@ void App::script_hover_ask(u64 off, u64 w0, u64 w1, bool mouse) {
         lua_pushboolean(L, mouse);
         lua_setfield(L, -2, "mouse");
     };
-    ask_sources(*this, *script_, true, d.id, off, lang, push_ctx, [this](int n, int r, const char* w) { return script_call(n, r, w); });
+    ask_sources(*this, *script_, true, d.id, off, lang, push_ctx, [this](int n, int r, const char* w, const std::string& id) { return script_source_call(n, r, w, id); });
 }
 
 // ---------------------------------------------------------------- documents

@@ -4239,6 +4239,7 @@ private:
     // turned off now (said); a plugin whose functions keep failing is
     // unloaded.
     bool script_strike(bool ok, u32& fails, const std::string& owner, const std::string& what);
+    bool script_source_call(int nargs, int nres, const char* what, const std::string& id);  // a completion or hover source's (appplugin.cpp)
     bool script_file(const std::string& path);
     bool script_string(std::string_view code, const char* name);
     bool script_api(const char* name);
@@ -4352,6 +4353,8 @@ private:
     void script_mask();
     std::string doc_language(const Doc& d) const;
     void script_event(u32 event, u64 doc, std::string file = {}, std::string match = {});
+    void script_git_status(const std::string& root, const std::string& branch);  // git's status read again: the GitStatus handlers
+    void script_lsp_answers();  // blit.lsp.request's answers come: each to its function
     void script_fire(u32 event, u64 doc, const std::string& file, const std::string& match, int data = 0);
     bool script_write(bool after, u64 doc);  // false: the document went meanwhile
     void script_opened(u64 doc, bool fresh);

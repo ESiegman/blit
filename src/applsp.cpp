@@ -1147,6 +1147,7 @@ void App::sync_lsp() {
     }
 
     // A command run for its answer: the places it names, else what it says.
+    if (news & Lsp::kRaw) script_lsp_answers();  // (blit.lsp.request's)
     if ((news & Lsp::kCommand) && !a.command_asked.empty()) {
         const std::string name = std::exchange(a.command_asked, {});
         if (auto then = std::exchange(a.command_then, {})) then(lsp_.command_result(), lsp_.command_failed());

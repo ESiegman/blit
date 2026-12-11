@@ -1,6 +1,7 @@
 #include "app.hpp"
 #include "lfs.hpp"
 #include "applua.hpp"
+#include "fsio.hpp"
 
 #include "doclib.hpp"
 #include "projenv.hpp"
@@ -234,7 +235,17 @@ bool App::init(std::string* err) {
     cfg_ = make_config();  // the defaults; init.lua sets the rest
     init_path_ = default_init_path();
     const u64 t_script = now_ns();
+    // (A mark left while they load: still there at the next start, blit
+    // stopped while they loaded, and blit --clean, which runs none of them,
+    // is offered.)
+    const std::string loading = opt_.clean || opt_.info ? std::string() : grammar_dir() + "/scripts-loading";
+    const bool stopped_loading = !loading.empty() && kind_of(loading);
+    if (std::string ignored; !loading.empty()) fs_write(loading, "", &ignored);
     script_start();  // init.lua and the plugins, if there are any: settings, keys, commands (applua.cpp)
+    if (!loading.empty()) std::remove(loading.c_str());
+    if (stopped_loading)
+        notify("blit stopped while init.lua or a plugin was loading, the last time it started: if it does again, blit --clean starts it without them (no init.lua, plugins or project scripts)", 1);
+    if (opt_.clean) notify("Started with --clean: no init.lua, plugins or project scripts ran");
     if (script_) t_script_ns_ = now_ns() - t_script;
     crash_start();  // (crash.reports on: blit's own crashes written down, from now: appblitcrash.cpp)
     plots_start();  // (blit_mpl for the Python processes started from here on: appplots.cpp)

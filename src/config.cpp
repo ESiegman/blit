@@ -721,6 +721,20 @@ struct Parser {
             if (!as_bool(v, &c.secret_scan)) warn(std::string(key) + " should be true or false");
             return;
         }
+        if (key == "git.forge" || key.starts_with("git.forges.")) {
+            // git.forge: every remote's; git.forges.HOST (git.forges["git.example.edu"]: HOST may have dots in it), one host's.
+            std::string f;
+            if (!as_string(v, &f) || (f != "auto" && f != "github" && f != "gitlab" && f != "gitea" && f != "bitbucket" && f != "sourcehut") ||
+                (f == "auto" && key != "git.forge"))
+                return warn(std::string(key) + " should be " + (key == "git.forge" ? "\"auto\", " : "") + "\"github\", \"gitlab\", \"gitea\", \"bitbucket\" or \"sourcehut\"");
+            if (key == "git.forge") c.git_forge = f;
+            else if (key.size() > 11) {
+                std::string host(key.substr(11));
+                for (char& ch : host) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+                c.git_forges[host] = f;
+            } else return warn(std::string(key) + ": the host is missing (git.forges[\"git.example.edu\"] = \"gitlab\")");
+            return;
+        }
         if (key == "git.blame_ignore_revs") {
             if (!as_bool(v, &c.git_blame_ignore_revs)) warn(std::string(key) + " should be true or false");
             return;
@@ -894,6 +908,7 @@ struct Parser {
         if (key == "keys.timeout_ms") return number(key, v, 0, 60000, &c.key_timeout_ms);
         if (key == "keys.leader") return text(key, v, &c.key_leader);
         if (key == "script.timeout_ms") return number(key, v, 100, 600000, &c.script_timeout_ms);
+        if (key == "script.input_timeout_ms") return number(key, v, 10, 600000, &c.script_input_timeout_ms);
         if (key == "notify.muted") {
             if (!as_string_array(v, &c.notify_muted)) warn("notify.muted should be a list of kinds like [\"build\", \"git\"]");
             return;
@@ -1396,6 +1411,7 @@ const Getter kGetters[] = {
     BLIT_GET("git.change_coupling", flag(c.change_coupling)),
     BLIT_GET("git.secret_scan", flag(c.secret_scan)),
     BLIT_GET("git.blame_ignore_revs", flag(c.git_blame_ignore_revs)),
+    BLIT_GET("git.forge", str(c.git_forge)),
     BLIT_GET("build.notify", flag(c.build_notify)),
     BLIT_GET("build.provenance", flag(c.provenance)),
     BLIT_GET("terminal.shell_integration", flag(c.term_integration)),
@@ -1466,6 +1482,7 @@ const Getter kGetters[] = {
     BLIT_GET("keys.timeout_ms", num(c.key_timeout_ms)),
     BLIT_GET("keys.leader", str(c.key_leader)),
     BLIT_GET("script.timeout_ms", num(c.script_timeout_ms)),
+    BLIT_GET("script.input_timeout_ms", num(c.script_input_timeout_ms)),
     BLIT_GET("notify.muted", list(c.notify_muted)),
     BLIT_GET("notify.job_seconds", num(c.notify_job_seconds)),
     BLIT_GET("layout.debug", flag(c.layout_debug)),
