@@ -164,15 +164,22 @@ folder (on the project's machine, if it is on another) and keeps it
 running, so that what it has open (a checkpoint, a design) stays open
 between commands: Vivado (`vivado -mode tcl`, from the PATH or else the
 newest in `/tools/Xilinx` or `/opt/Xilinx`), yosys (`yosys -C`), Radiant
-(`radiantc`) or `tclsh`. A tool that is not installed is said to be not,
-and on which machine. Its tab is in the terminals' split:
+(`radiantc`) or `tclsh`. The list marks the tool whose session is
+running and the tools that are not installed; choosing another tool while
+Vivado's session runs (or any session is busy) asks first, since ending it
+loses what it has open. A tool that is not installed is said to be not,
+and on which machine. **Open the routed checkpoint in the Tcl console**
+opens `build/post_route.dcp` (which blit's `build.tcl` writes, with
+`build/post_synth.dcp`), or a project run's `*_routed.dcp`, in Vivado's
+session, for timing closure at the console. Its tab is in the terminals' split:
 
 - The bottom line is typed on; **Enter** sends it, **Up** and **Down** go
   through what was typed before, **Tab** completes a command's name from
   the session's own (`info commands`, asked once). With Vim's keys, Esc
   leaves the line and `i` or `a` comes back to it.
-- What a command printed comes under it, then what it came to; an error in
-  the error colour. What the tool says between commands is quieter.
+- What a command prints comes under it as it prints it, then what it came
+  to; an error in the error colour. While it runs, the prompt says for how
+  long (`running 0:35`). What the tool says between commands is quieter.
 - What `get_cells`, `get_nets`, `get_ports`, `get_pins` or `get_clocks`
   gives is a list of objects, one a line, and how many. **Enter** on one
   goes to its place in the sources: a Vivado cell's `FILE_NAME` and
