@@ -92,6 +92,8 @@ def test_brackets_and_quotes(t):
             "int f() { /     if (x) /         while (y) /             z(); /     w / } /  @ 5:6")
     t.check("C: a brace alone under it, as far in as the if", run(t, "key:Down;key:End;key:Return;text:if (x);key:Return;text:{", F),
             "int f() { /     g(x); /     if (x) /     {} / } /  @ 4:6")
+    t.check("and in Vim's Insert mode", run(t, "text:jo;text:if (x);key:Return;text:{;key:Escape", F, init="vim"),
+            "int f() { /     g(x); /     if (x) /     {} / } /  @ 4:5")
     t.write("c.cpp", "class A {\n    int x;\n};\n")
     t.check("C++: public: as far out as the class, what is under it a level in", run(t, "key:Down;key:End;key:Return;text:public:;key:Return;text:int y", t.path("c.cpp")),
             "class A { /     int x; / public: /     int y / }; /  @ 4:10")

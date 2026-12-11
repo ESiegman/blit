@@ -208,7 +208,7 @@ def test_on_another_machine(t):
     t.write("there/work/src/a.txt", "the needle\n")
     got = last(t.once("remotewait;find:text;text:needle;findwait;findpreview", "ssh://box%s/work" % there, size="1400x800",
                       env={"BLIT_SSH": os.path.join(t.here, "fake-ssh.sh"), "BLIT_FAKE_HOME": there}))
-    t.check("its preview: the file around the line, read there", re.search(r"\| ?>\d+ .*needle", got) is not None and "not previewed" not in got, True)
+    t.check("its preview: the file around the line, read there", got, "under src/a.txt:1 plain: >1 the needle")
 
 
 def test_a_line_put_there_is_selected(t):
@@ -266,7 +266,7 @@ def test_choosing_the_folder(t):
     t.check(
         "going into a folder and taking it makes it the working directory",
         run(t, "find:folder;text:sr;key:Return;key:Return;key:cmd+P;text:.;finddump"),
-        "names [.] 3 of 3 : >deep/inner.txt helper.hpp main.cpp",
+        "names [.] 4 of 4 : >deep/inner.txt helper.hpp main.cpp ../README.md",  # (README.md, open from the folder before, outside this one: last)
     )
 
 

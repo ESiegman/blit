@@ -158,7 +158,7 @@ Wrote write_board(const std::string& root, std::string config, const ProbeRow& r
         }
         if (program.starts_with(root + "/")) program = program.substr(root.size() + 1);
         if (program.empty()) program = "build/" + config;
-        bitstream = fpga ? program : std::string();
+        bitstream = fpga && program.ends_with(".bit") ? program : std::string();
         std::string name, prog;
         json::quote(name, config);
         json::quote(prog, program);

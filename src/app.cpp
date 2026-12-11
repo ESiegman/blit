@@ -2630,7 +2630,14 @@ void App::on_text(const char* text) {
     const Editor& ed = pane_->doc->ed;
     const u64 cursor = ed.cursor(), size = ed.buf.size(), rev = ed.revision();
     if (cfg_.modal) {  // text, or commands: Vim knows which
-        if (vim_.mode() == Vim::kInsert && !ed.multi() && pair_text(text)) return;
+        if (vim_.mode() == Vim::kInsert && !ed.multi()) {
+            const bool closer = closer_coming(text);
+            const u64 line = ed.buf.line_of(ed.sel_min());
+            if (pair_text(text)) {  // ("{}" under a bare if, as without Vim: out to it)
+                if (closer && ed.buf.size() != size) closer_out(line);
+                return;
+            }
+        }
         vim_text(text);
         pairs_follow(cursor, size, rev);
         return;
@@ -2651,8 +2658,11 @@ void App::on_text(const char* text) {
     }
     const bool closer = closer_coming(text);
     if (closer) pane_->doc->ed.begin_group();
-    if (pair_text(text)) {  // (a closer stepped over: nothing typed)
-        if (closer) pane_->doc->ed.end_group();
+    if (const u64 line = ed.buf.line_of(ed.sel_min()); pair_text(text)) {  // (a closer stepped over: nothing typed; or a pair put in)
+        if (closer) {
+            if (ed.buf.size() != size) closer_out(line);  // ("{}" under a bare if: the brace goes out to it)
+            pane_->doc->ed.end_group();
+        }
         return;
     }
     const u64 at = ed.sel_min();

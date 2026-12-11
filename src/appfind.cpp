@@ -1828,6 +1828,7 @@ void App::Find::build_all(App& a) {
             for (size_t i = 0; i < f.shown->hits.size() && f.near.size() - from < kAllFiles; ++i) {
                 const std::string_view rel = f.shown->index->path(f.shown->hits[i].file);
                 if (!current && fuzzy_path_score(terms, rel) < 0) continue;  // (an earlier search's, until this one's come: those that still match)
+                if (rel.starts_with("../")) continue;  // (an open file outside the folder: below, by its whole path)
                 Near e;
                 e.full = index_path(*f.shown->index, rel);
                 const size_t slash = rel.rfind('/');
