@@ -486,6 +486,7 @@ void App::commands_create() {
     own("Query this database in a buffer", {}, [this] { sql_buffer_open(); });
     own("Show as a tree", {}, [this] { json_tree_open(); });
     own("Show the system log", {}, [this] { log_open(); });
+    own("Read the file as a log", {}, [this] { log_file_open(); });
     own("Show the containers", {}, [this] { containers_open(); });
     own("Show the machine", {}, [this] { machine_choose(); });
     own("Compare the bytes with another file\xE2\x80\xA6", {}, [this] { hexdiff_pick(true); });

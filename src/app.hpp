@@ -1437,6 +1437,7 @@ private:
     struct LogUi;
     std::shared_ptr<LogUi> log_ui_;
     void log_open();
+    void log_file_open();  // "Read the file as a log" (applog.cpp)
     void log_done();
     void log_fill(Doc& d);
     bool log_key(const SDL_KeyboardEvent& k);

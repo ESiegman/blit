@@ -889,6 +889,7 @@ std::vector<Leaf> leader_tree() {
     cmd("xf", "files not read", "Show the files the language servers could not read");
     cmd("xb", "merge build + LSP", "Merge the build's and the language servers' problems, or keep them apart");
     cmd("xg", "system log", "Show the system log");
+    cmd("xL", "file as a log", "Read the file as a log");
     cmd("xu", "unmute messages\xE2\x80\xA6", "Unmute messages\xE2\x80\xA6");
 
     group("p", "profile");
