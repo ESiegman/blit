@@ -1,0 +1,117 @@
+name: agents
+
+# blit's Linux agents (src/agent/bin: x86_64, aarch64, armv7, riscv64),
+# which blit carries and copies to the machines it works on over SSH, built
+# from their sources by src/agent/build.sh (GCC 16 in containers, QEMU for
+# the processors that are not the runner's), and checked against the ones
+# kept in the sources (src/agent/check.sh: the hash of the sources each was
+# built from, which it carries).
+#
+# (Each is started too, listing USB devices: --usb.)
+# - On a pull request that changes the agent's sources: red if the kept
+#   agents were built from other sources; the ones built here are kept
+#   with the run (the "agents" artifact), to be put in src/agent/bin.
+# - On main (and by hand): if the kept agents are stale, a pull request
+#   that puts the ones built here in their place.
+on:
+  push:
+    branches: [main]
+    paths: &agent-paths
+      - src/agent/**
+      - src/finder.*
+      - src/fuzzy.*
+      - src/pty.*
+      - src/usb.*
+      - src/serial.*
+      - src/serial_linux.*
+      - src/pump.*
+      - src/sample.*
+      - src/table.*
+      - src/regex.*
+      - src/buffer.*
+      - src/timeline.*
+      - src/wave.*
+      - src/waveila.*
+      - src/wavefst.*
+      - src/wavewire.*
+      - third_party/libfst/**
+      - third_party/sqlite/**
+      - .github/workflows/agents.yml
+  pull_request:
+    paths: *agent-paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agents-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: docker/setup-qemu-action@29109295f81e9208d7d86ff1c6c12d2833863392 # v3.6.0
+        with:
+          platforms: arm64,arm,riscv64
+      # (gcc:16 has no riscv64 image: Debian sid's g++, as build.sh says.)
+      - name: The RISC-V compiler's image
+        run: |
+          printf 'FROM debian:sid\nRUN apt-get update && apt-get install -y --no-install-recommends g++ zlib1g-dev && rm -rf /var/lib/apt/lists/*\n' |
+            docker build --platform linux/riscv64 -t blit-gcc:riscv64 -
+      - name: What the kept agents were built from
+        id: kept
+        run: |
+          if src/agent/check.sh; then echo "stale=false" >> "$GITHUB_OUTPUT"; else echo "stale=true" >> "$GITHUB_OUTPUT"; fi
+      - name: Build them all (src/agent/build.sh)
+        run: src/agent/build.sh
+      - name: Each starts (under QEMU where it is another processor's)
+        run: |
+          for pair in amd64:x86_64 arm64:aarch64 arm/v7:armv7 riscv64:riscv64; do
+            docker run --rm --platform "linux/${pair%%:*}" -v "$PWD/src/agent/bin:/bin-agent:ro" debian:stable-slim \
+              sh -c "/bin-agent/blit-agent-linux-${pair##*:} --usb" || { echo "::error title=Agent::blit-agent-linux-${pair##*:} does not start"; exit 1; }
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: agents
+          path: src/agent/bin/
+      - name: The kept agents, against their sources
+        if: steps.kept.outputs.stale == 'true' && github.event_name == 'pull_request'
+        run: |
+          echo "::error title=Agents::src/agent/bin was built from other sources than this pull request's: put the agents this run built (its \"agents\" artifact) in src/agent/bin, or run src/agent/build.sh"
+          exit 1
+    outputs:
+      stale: ${{ steps.kept.outputs.stale }}
+
+  # On main: the agents built from main's sources, in a pull request.
+  update:
+    needs: build
+    if: needs.build.outputs.stale == 'true' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: agents
+          path: src/agent/bin
+      - name: A pull request with them
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          chmod +x src/agent/bin/*
+          src/agent/check.sh
+          branch="agents-${GITHUB_SHA:0:7}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$branch"
+          git add src/agent/bin
+          git commit -qm "Linux agents rebuilt from ${GITHUB_SHA:0:7}'s sources"
+          git push -q origin "$branch"
+          gh pr create --head "$branch" --title "Linux agents rebuilt from ${GITHUB_SHA:0:7}" \
+            --body "src/agent/bin built by src/agent/build.sh from ${GITHUB_SHA}'s sources (the agents workflow): the kept ones were built from older ones (src/agent/check.sh)."
