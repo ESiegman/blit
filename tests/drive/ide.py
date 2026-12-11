@@ -259,6 +259,47 @@ def test_claude_code_off(t):
     t.check("...and nothing in a shell's environment", "port=[]" in out, True)
 
 
+def test_claude_code_there(t):
+    """A folder on another machine (tests/fake-ssh.sh standing in for ssh):
+    the lock file is written there, by blit's agent, its port one the agent
+    listens on and passes back to blit, and paths are that machine's."""
+    setup(t, "blit.opt.agents.claude_code = true\nblit.opt.lsp.enabled = false\n")
+    home = t.path("there")
+    t.write("there/work/b.txt", "far\n")
+    t.env.update({"BLIT_SSH": os.path.join(t.here, "fake-ssh.sh"), "BLIT_FAKE_HOME": home})
+    work = os.path.join(home, "work")
+    b = t.blit(cwd=t.path("work"))
+    try:
+        b("folder:ssh://box%s;remotewait;open:ssh://box%s/b.txt;remotewait;frame" % (work, work))
+        there = None
+        end = time.time() + 20
+        while there is None and time.time() < end:
+            for p in glob.glob(t.path("claude", "ide", "*.lock")):
+                info = json.load(open(p))
+                if work in info.get("workspaceFolders", []):
+                    there = (p, info)
+            b("wait:50")
+        t.check("a lock file for the folder there, with its path there", there is not None, True)
+        if there is None:
+            return
+        p, info = there
+        t.check("written by the agent there, as this account's alone", (info.get("pid") != os.getpid(), oct(os.stat(p).st_mode & 0o777)), (True, "0o600"))
+        port = int(os.path.basename(p)[:-5])
+        t.check("refused without the token, there too", Ws(port, None).status, "HTTP/1.1 401 Unauthorized")
+        c = Ws(port, info["authToken"])
+        t.check("connected through the agent", c.status, "HTTP/1.1 101 Switching Protocols")
+        c.call(b, 1, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {}})
+        editors = json.loads((c.tool(b, 2, "getOpenEditors") or ["{}"])[0])
+        t.check("getOpenEditors: the file, as a path there", [x["fileName"] for x in editors.get("tabs", [])], [os.path.join(work, "b.txt")])
+        t.check("connected, and counted", b.one("idedump").split(" clients ")[1].split(" ")[0], "1")
+        b.close()
+        left = [q for q in glob.glob(t.path("claude", "ide", "*.lock")) if work in json.load(open(q)).get("workspaceFolders", [])]
+        t.check("blit gone: the lock file there too", left, [])
+    finally:
+        b.close()
+        subprocess.run(["pkill", "-9", "-f", os.path.join(home, ".cache", "blit", "blit-agent")])
+
+
 def ask(t, b, args):
     p = subprocess.Popen([t.binary] + args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=t.env, text=True)
     end = time.time() + 30
