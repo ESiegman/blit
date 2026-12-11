@@ -24,10 +24,11 @@ class Blit < Formula
   end
 
   def install
+    blit_version = build.head? ? "0.0.0" : version.to_s
     system "cmake", "-S", ".", "-B", "build", "-G", "Ninja",
                     "-DCMAKE_CXX_COMPILER=#{ENV.cxx}",
                     "-DBLIT_NATIVE=OFF",
-                    "-DBLIT_VERSION=#{build.head? ? "0.0.0" : version}",
+                    "-DBLIT_VERSION=#{blit_version}",
                     *std_cmake_args
     system "cmake", "--build", "build"
     prefix.install "build/blit.app"

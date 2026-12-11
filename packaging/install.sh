@@ -253,7 +253,8 @@ uninstall() {
             done
         else
             for p in "$HOME/.local/opt/blit" /opt/blit; do
-                [ -x "$p/bin/blit" ] && ours "$p" || continue
+                [ -x "$p/bin/blit" ] || continue
+                ours "$p" || continue
                 found=1
                 for l in /usr/local/bin/blit "$HOME/.local/bin/blit"; do unlink_ours "$l" "$p"; done
                 remove_tree "$p"
