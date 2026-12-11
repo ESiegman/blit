@@ -715,12 +715,13 @@ bool reread_lines(Editor& ed, std::string_view now) {
     auto at = [](const std::vector<u64>& s, u64 size, i64 l) { return l >= 0 && static_cast<size_t>(l) < s.size() ? s[static_cast<size_t>(l)] : size; };
     struct Cut {
         u64 a0, a1, b0, b1;
+        i64 line_a0, line_b0, line_b1;  // (the lines they start and end on)
     };
     std::vector<Cut> cuts;
     i64 shift = 0;  // (a line of `now`, less this, is that line of the editor's)
     for (const GitHunk& h : hunks) {
         const i64 b0 = h.line, b1 = b0 + h.count, a0 = b0 - shift, a1 = a0 + h.removed;
-        cuts.push_back({at(a, was.size(), a0), at(a, was.size(), a1), at(b, now.size(), b0), at(b, now.size(), b1)});
+        cuts.push_back({at(a, was.size(), a0), at(a, was.size(), a1), at(b, now.size(), b0), at(b, now.size(), b1), a0, b0, b1});
         shift += static_cast<i64>(h.count) - static_cast<i64>(h.removed);
     }
     std::string made;
@@ -734,10 +735,31 @@ bool reread_lines(Editor& ed, std::string_view now) {
     if (from > was.size()) return false;
     made.append(was, from);
     if (made != now) return false;
+    // (The cursor stays by its text: after lines put in before it, or at
+    // its line's start. One in lines that changed stays on the same line
+    // of them, and column, as a whole read keeps it; on the last line of an
+    // empty file, or past a last line break, it stays where the new lines
+    // start. Each replace below would leave it at the end of what it put
+    // in, as typing does.)
+    const u64 cur = ed.cursor();
+    i64 cur_line = -1, delta = 0;
+    u32 cur_col = 0;
+    for (const Cut& c : cuts) {
+        if ((cur >= c.a0 && cur < c.a1) || (c.a0 == c.a1 && cur == c.a0 && cur == was.size())) {
+            const i64 line = static_cast<i64>(ed.buf.line_of(cur));
+            cur_col = ed.col_between(ed.buf.line_start(static_cast<u64>(line)), cur);
+            cur_line = c.line_b1 > c.line_b0 ? std::min(c.line_b0 + (line - c.line_a0), c.line_b1 - 1) : c.line_b0;
+            break;
+        }
+        if (c.a1 > cur) break;
+        delta += static_cast<i64>(c.b1 - c.b0) - static_cast<i64>(c.a1 - c.a0);
+    }
     ed.begin_group();
     for (size_t k = cuts.size(); k-- > 0;) ed.replace(cuts[k].a0, cuts[k].a1, now.substr(cuts[k].b0, cuts[k].b1 - cuts[k].b0));
     ed.end_group();
     ed.mark_saved();
+    if (cur_line >= 0) ed.move_to(ed.off_at(std::min(static_cast<u64>(cur_line), ed.buf.line_count() - 1), cur_col), false);
+    else ed.move_to(std::min(static_cast<u64>(static_cast<i64>(cur) + delta), ed.buf.size()), false);
     return true;
 }
 
