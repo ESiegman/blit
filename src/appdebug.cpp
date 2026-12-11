@@ -90,7 +90,7 @@ struct App::DebugUi final : Debugger::Host {
     void source_chosen(const std::string& from, const std::string& to) override { app.path_choose(from, to); }
     void scroll_to_cursor() override { app.scroll_to_cursor(); }
     void tab(u64& id, const char* title, bool no_numbers) override {
-        if (Doc* d = app.debug_tab(id, title); d && no_numbers) d->no_numbers = true;
+        if (Doc* d = app.debug_tab(id, title)) d->no_numbers = no_numbers;  // (the debugger's own say: a listing keeps its numbers)
     }
     void tab_fill(u64 doc, std::string text, std::vector<u32> off, std::vector<u8> style, i64 line, u64 col, bool errors) override {
         Doc* d = app.find_doc(doc);
@@ -196,6 +196,7 @@ Doc* App::debug_tab(u64& id, const char* title) {
     Doc* d = add_doc(pane_->tab + 1);
     d->title = title;
     d->read_only = true;
+    d->no_numbers = true;  // (a view, not a file: no line numbers; nor a place and a language in the status bar)
     id = d->id;
     tab_show(pane_->tab + 1);
     panel_focus(false);

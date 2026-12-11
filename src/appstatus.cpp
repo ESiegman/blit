@@ -195,8 +195,11 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
     Doc& d = *pane_->doc;
     const Editor& ed = d.ed;
     // (A terminal's tab, a profile's, a picture's, a PDF's and waves' have no
-    // lines and columns of their own, and nothing for Vim's modes to do.)
-    const bool text = !d.term && !d.prof && !d.trace && !d.image && !d.pdf && !d.table && !d.wave;
+    // lines and columns of their own, and nothing for Vim's modes to do; nor
+    // has a view blit made and drew without line numbers, a dashboard, the
+    // Sizes, the stack's depth: its own words, not a file's place and language.)
+    const bool view = d.no_numbers && d.read_only && ed.path.empty() && !d.title.empty();
+    const bool text = !d.term && !d.prof && !d.trace && !d.image && !d.pdf && !d.table && !d.wave && !view;
     // (A view blit made, read only: the debug console, the memory, a dashboard,
     // a listing in its cache: no indentation or line ends of a file's.)
     static const std::string cache = cache_dir();
