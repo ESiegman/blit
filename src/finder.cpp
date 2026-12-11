@@ -478,6 +478,61 @@ std::shared_ptr<FileIndex> Finder::walk(const std::string& root, const FinderOpt
             ix->truncated |= sub->truncated;
         }
     }
+    // (What the build made that one opens by name, in the build folders
+    // left out above: an ELF, its HEX or BIN, the linker's map. A few
+    // levels down, a few hundred at most; after the rest, for Go to file.)
+    if (!ix->truncated && (!epoch || epoch->load(std::memory_order_relaxed) == mine)) {
+        static constexpr std::string_view kOutputs[] = {".elf", ".axf", ".hex", ".ihex", ".bin", ".uf2", ".map", ".srec", ".bit", ".dfu"};
+        auto output = [](std::string_view name) {
+            return std::ranges::any_of(kOutputs, [&](std::string_view e) { return name.size() > e.size() && name.ends_with(e); });
+        };
+        auto build_folder = [](std::string_view name) {
+            return name == "build" || name == "target" || name.starts_with("build-") || name.starts_with("cmake-build-");
+        };
+        std::vector<std::string> made;
+        auto down = [&](auto&& self, const std::string& rel, int depth) -> void {
+            DIR* d = ::opendir((ix->root + "/" + rel).c_str());
+            if (!d) return;
+            std::vector<std::pair<std::string, bool>> here;
+            while (const dirent* e = ::readdir(d)) {
+                const std::string_view name = e->d_name;
+                if (name.starts_with('.')) continue;
+                bool dir = e->d_type == DT_DIR;
+                if (e->d_type == DT_UNKNOWN) {
+                    struct stat st;
+                    if (::lstat((ix->root + "/" + rel + std::string(name)).c_str(), &st) != 0) continue;
+                    dir = S_ISDIR(st.st_mode);
+                    if (!dir && !S_ISREG(st.st_mode)) continue;
+                } else if (!dir && e->d_type != DT_REG) {
+                    continue;
+                }
+                if (dir ? depth < 4 && name != "CMakeFiles" && name != "_deps" : output(name)) here.emplace_back(std::string(name), dir);
+            }
+            ::closedir(d);
+            std::ranges::sort(here);
+            for (const auto& [name, dir] : here) {
+                if (made.size() >= 256) return;
+                if (dir) self(self, rel + name + "/", depth + 1);
+                else made.push_back(rel + name);
+            }
+        };
+        if (DIR* d = ::opendir(ix->root.c_str())) {
+            std::vector<std::string> tops;
+            while (const dirent* e = ::readdir(d))
+                if ((e->d_type == DT_DIR || e->d_type == DT_UNKNOWN) && build_folder(e->d_name)) tops.emplace_back(e->d_name);
+            ::closedir(d);
+            std::ranges::sort(tops);
+            for (const std::string& t : tops) down(down, t + "/", 0);
+        }
+        if (!made.empty()) {
+            ix->outputs = static_cast<u32>(ix->offs.size());
+            for (const std::string& m : made) {
+                ix->offs.push_back(static_cast<u32>(ix->names.size()));
+                ix->names += m;
+            }
+            ix->outputs_end = static_cast<u32>(ix->offs.size());
+        }
+    }
 #endif
     ix->offs.push_back(static_cast<u32>(ix->names.size()));
     return ix;
@@ -549,7 +604,9 @@ void Finder::rank_names(const FileIndex& ix, std::span<const FuzzyTerm> terms, F
         for (const Scored& x : all) matched->push_back(x.file);
     // The best first; of equals, one of the preferred, then the one earlier in the list.
     const size_t keep = std::min(all.size(), kMaxNames);
+    // (What the build made comes after the folder's own files, whatever its score.)
     std::partial_sort(all.begin(), all.begin() + static_cast<std::ptrdiff_t>(keep), all.end(), [&](const Scored& a, const Scored& b) {
+        if (const bool oa = ix.output(a.file), ob = ix.output(b.file); oa != ob) return ob;
         if (a.score != b.score) return a.score > b.score;
         if (!preferred.empty()) {
             const bool pa = std::ranges::binary_search(preferred, a.file), pb = std::ranges::binary_search(preferred, b.file);
@@ -678,6 +735,37 @@ void Finder::search_names(u64 serial, const std::string& typed, std::shared_ptr<
     r->index = ix;
     r->serial = serial;
     const std::vector<FuzzyTerm> terms = fuzzy_terms(typed);
+#if !defined(BLIT_AGENT)
+    // (The files open from outside the folder, on the list's end by their
+    // paths from it, "../../.config/blit/init.lua": a list made again when
+    // they or the folder's list change.)
+    if (ix && ix->error.empty() && !ix->remote_walk && !terms.empty()) {
+        std::vector<std::string> outside;
+        bool again = false;
+        {
+            std::lock_guard lock(mu_);
+            again = outside_done_ != outside_gen_ || outside_of_ != ix;
+            if (again) outside = outside_, outside_done_ = outside_gen_;
+        }
+        if (again) {
+            outside_of_ = ix;
+            outside_ix_ = nullptr;
+            if (!outside.empty()) {
+                auto more = std::make_shared<FileIndex>(*ix);
+                more->offs.pop_back();
+                for (const std::string& full : outside) {
+                    if (full.starts_with(ix->root + "/") || is_remote(full) || !full.starts_with('/')) continue;
+                    more->offs.push_back(static_cast<u32>(more->names.size()));
+                    more->names += relative_to(ix->root, full);
+                }
+                more->offs.push_back(static_cast<u32>(more->names.size()));
+                outside_ix_ = std::move(more);
+            }
+        }
+        if (outside_ix_) ix = outside_ix_;
+    }
+    r->index = ix;
+#endif
     const Base* b = terms.empty() ? nullptr : names_bases_.under(typed, ix, 0, ~0ull);
     // The files to put first among equals, found in this list once (again
     // when they or the list change).
@@ -777,17 +865,17 @@ void Finder::search_text(u64 serial, const std::string& typed, TextQuery how, co
     if (!narrow && scope.any()) {
         if (scope.only) {
             std::unordered_set<std::string_view> wanted(scope.only->begin(), scope.only->end());
-            for (size_t i = 0; i < ix->size(); ++i)
+            for (size_t i = 0; i < ix->sources(); ++i)
                 if (wanted.contains(ix->path(i)) && scope.lets_in(ix->path(i))) scoped.push_back(static_cast<u32>(i));
         } else {
-            for (size_t i = 0; i < ix->size(); ++i) {
+            for (size_t i = 0; i < ix->sources(); ++i) {
                 if ((i & 4095) == 0 && search_epoch_.load(std::memory_order_relaxed) != mine) return;
                 if (scope.lets_in(ix->path(i))) scoped.push_back(static_cast<u32>(i));
             }
         }
     }
     const std::vector<u32>* among = narrow ? &base->files : scope.any() ? &scoped : nullptr;
-    const size_t count = among ? among->size() : ix->size();
+    const size_t count = among ? among->size() : ix->sources();  // (not what the build made: an ELF, a map)
     // Several threads read the files, each taking the next one not yet
     // taken; this one reports what they have found so far, now and then,
     // and at the end.
@@ -969,6 +1057,13 @@ void Finder::set_preferred(std::vector<std::string> paths, std::vector<int> boos
     pref_ = std::move(paths);
     pref_boosts_ = std::move(boosts);
     ++pref_gen_;
+}
+
+void Finder::set_outside(std::vector<std::string> paths) {
+    std::lock_guard lock(mu_);
+    if (paths == outside_) return;
+    outside_ = std::move(paths);
+    ++outside_gen_;
 }
 
 void Finder::index(const std::string& root) {

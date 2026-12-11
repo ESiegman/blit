@@ -5662,6 +5662,24 @@ void find_test() {
     opt = FinderOptions{};
     opt.max_files = 3;
     check(Finder::walk(root, opt)->size() == 3 && Finder::walk(root, opt)->truncated, "a folder with more files than the limit is listed that far");
+    opt = FinderOptions{};
+    {  // (What the build made, in the build folder left out: on the list's end, for Go to file; not searched for text.)
+        put("build/fw.elf", "x");
+        put("build/CMakeFiles/x.bin", "x");
+        put("cmake-build-debug/app/fw.map", "three");
+        const std::shared_ptr<FileIndex> ix = Finder::walk(root, opt);
+        std::string outs;
+        for (size_t i = 0; i < ix->size(); ++i)
+            if (ix->output(i)) outs += std::string(ix->path(i)) + " ";
+        check(outs == "build/fw.elf cmake-build-debug/app/fw.map " && ix->sources() == ix->size() - 2, "the build's outputs listed after the files");
+        FindResults r;
+        const std::vector<FuzzyTerm> t = fuzzy_terms("fw");
+        Finder::rank_names(*ix, t, &r);
+        check(!r.hits.empty() && ix->path(r.hits[0].file) == "build/fw.elf", "an ELF found by its name");
+        std::remove((root + "/build/fw.elf").c_str());
+        std::remove((root + "/build/CMakeFiles/x.bin").c_str());
+        std::remove((root + "/cmake-build-debug/app/fw.map").c_str());
+    }
 
     // Lines in a text.
     {

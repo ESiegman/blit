@@ -868,6 +868,14 @@ void App::Find::list_near(App& a) {
     std::ranges::stable_sort(used, [](const auto& x, const auto& y) { return x.first > y.first; });
     for (const auto& [boost, full] : used) prefer(*full);
     f.engine->set_preferred(std::move(preferred), std::move(boosts));
+    // (The files open from outside the folder: found by name too, as Search
+    // everywhere finds them.)
+    std::vector<std::string> outside;
+    for (const std::unique_ptr<Pane>& p : a.panes_)
+        for (const std::shared_ptr<Doc>& d : p->docs)
+            if (!d->ed.path.empty() && d->title.empty() && !is_remote(d->ed.path))
+                if (std::string full = full_path(d->ed.path); !full.starts_with(f.root + "/") && std::ranges::find(outside, full) == outside.end()) outside.push_back(std::move(full));
+    f.engine->set_outside(std::move(outside));
 }
 
 // The chosen row's file, for the preview: asked of its reader when it is

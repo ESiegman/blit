@@ -9,6 +9,7 @@
 // overtaken: a new search drops the one under way. Nothing here knows about
 // windows; whoever uses it is told (set_notify) when there is something new
 // to show and reads it with results().
+#include <algorithm>
 #include <atomic>
 #include <condition_variable>
 #include <functional>
@@ -44,6 +45,13 @@ struct FileIndex {
     bool truncated = false; // there were more than max_files
     u32 remote_walk = 0;    // a folder on another machine: the list as its agent keeps it (remote.hpp), searched there
     std::string error;      // (one that could not be listed: why, as a search of it says)
+    // From `outputs` to `outputs_end`: what the build made that is opened
+    // by name (an ELF, a HEX or BIN, a map file) in the build folders left
+    // out above. Go to file finds them, after the rest; a search for text
+    // leaves them out (sources()).
+    u32 outputs = ~0u, outputs_end = ~0u;
+    bool output(size_t i) const { return i >= outputs && i < outputs_end; }
+    size_t sources() const { return std::min<size_t>(size(), outputs); }
     size_t size() const { return offs.empty() ? 0 : offs.size() - 1; }
     std::string_view path(size_t i) const { return std::string_view(names).substr(offs[i], offs[i + 1] - offs[i]); }
 };
@@ -135,6 +143,9 @@ public:
     // folder. `boosts`, if given (one for each path), are added to their
     // scores: how much each has been used lately (frecency).
     void set_preferred(std::vector<std::string> paths, std::vector<int> boosts = {});
+    // Files open from outside the folder (init.lua, another project's), by
+    // their whole paths: Go to file finds them too, after the folder's.
+    void set_outside(std::vector<std::string> paths);
     // Reads the folder (again). Searches made meanwhile are answered from
     // the list as it was, and once more when the new one is there.
     void index(const std::string& root);
@@ -197,6 +208,11 @@ private:
     std::shared_ptr<const FileIndex> pref_ix_;
     std::vector<u32> pref_files_;
     std::vector<int> pref_file_boosts_;
+    // set_outside's paths (under mu_), and, kept by the worker thread, the
+    // list with them on its end, for the list it was made from.
+    std::vector<std::string> outside_;
+    u64 outside_gen_ = 0, outside_done_ = ~0ull;
+    std::shared_ptr<const FileIndex> outside_of_, outside_ix_;
     std::shared_ptr<const FileIndex> index_;
     std::shared_ptr<const FindResults> results_;
     // Searches of each kind that were made to the end, kept by the worker
