@@ -835,7 +835,7 @@ std::string App::tcl_dump() const {
     if (!tclui_) return "no session";
     std::string out = tclui_->tool + (tclui_->session && !tclui_->session->ended() ? " running" : " ended");
     for (const TclUi::Said& s : tclui_->lines) out += " | " + std::string(s.style == 2 ? "!" : s.object.empty() ? "" : "@") + s.text;
-    return out + " | > " + tclui_->input;
+    return out + " | " + (tclui_->running_since() ? tclui_->prompt : std::string("> ")) + tclui_->input;  // (while a command runs: for how long)
 }
 
 }  // namespace blit

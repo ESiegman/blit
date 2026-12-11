@@ -950,7 +950,8 @@ void App::fpga_import_xpr() {
         put(".blit/xpr_runs.tcl", "# " + base + "'s own runs, the project kept as it is (blit's \"Vivado project's runs\" task).\nopen_project {" + base + "}\nreset_run synth_1\n"
                                   "launch_runs impl_1 -to_step write_bitstream -jobs 4\nwait_on_run impl_1\nputs \"Bitstream: [get_property DIRECTORY [get_runs impl_1]]\"\n");
         std::string said = "Imported " + base + " (" + std::to_string(x.sources.size()) + " sources, " + std::to_string(x.constraints.size()) + " constraint files" +
-                           (x.ips.empty() ? "" : ", " + std::to_string(x.ips.size()) + " IP") + "; part " + (x.part.empty() ? "not said" : x.part) + ", top " + top + ")";
+                           (x.ips.empty() ? "" : ", " + std::to_string(x.ips.size()) + " IP") +
+                           (x.bds.empty() ? "" : ", " + std::to_string(x.bds.size()) + " block design" + (x.bds.size() == 1 ? "" : "s")) + "; part " + (x.part.empty() ? "not said" : x.part) + ", top " + top + ")";
         if (!kept.empty()) {
             said += "; kept as they were:";
             for (const std::string& k : kept) said += " " + k;

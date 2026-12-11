@@ -246,7 +246,7 @@ void App::hdl_source_check(const std::string& path) {
     std::string host, there = full, list_there = list;
     if (remote) {
         split_remote(full, &host, &there);
-        if (!list.empty()) split_remote(list, nullptr, &list_there);
+        if (std::string list_host; !list.empty()) split_remote(list, &list_host, &list_there);
     }
     const std::string prefix = remote ? remote_prefix(host) : std::string();
     const bool explicit_tool = tool != "auto";
