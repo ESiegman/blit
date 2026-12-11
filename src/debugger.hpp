@@ -100,6 +100,10 @@ public:
         // there); one still being read goes there once read, if `when_read`.
         virtual void open_at(const std::string& path, u64 line, bool beside, bool when_read) = 0;
         virtual u64 terminal(const std::string& dir, const std::string& command, const std::string& title) = 0;
+        // Said once that terminal's program has ended: its exit status (-1: its connection went).
+        virtual void terminal_ended(u64 doc, std::function<void(int status)> fn) = 0;
+        // A notification with a button (what it is labelled, what it does).
+        virtual void notify_act(const std::string& text, int level, const std::string& action, std::function<void()> fn) = 0;
         virtual void console(bool toggle) = 0;
         virtual i64 term_pid(u64 doc) = 0;
         virtual std::string term_tty(u64 doc) = 0;

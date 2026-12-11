@@ -1910,6 +1910,24 @@ struct ProfileJob::Impl {
             if (!start(remote, {"mkdir", "-p", "--", dir}, "", &mk, &err) || finish(mk, &out, &err) != 0)
                 return fail("cannot make " + dir + where + (err.empty() ? std::string() : ": " + last_line(err)));
         }
+        // (rocprofv3's .rocprofv3/ of its own, made in the folder the program
+        // runs in: taken away again when this made it, however it ends.)
+        struct Tidy {
+            std::function<void()> fn;
+            ~Tidy() {
+                if (fn) fn();
+            }
+        } tidy;
+        {
+            Run look;
+            std::string out, err;
+            if (start(remote, {"/bin/sh", "-c", "[ -e \"$1/.rocprofv3\" ]", "sh", cwd}, "", &look, &err) && finish(look, &out, &err) == 1)
+                tidy.fn = [remote, cwd] {
+                    Run rm;
+                    std::string o, e;
+                    if (start(remote, {"rm", "-rf", "--", cwd + "/.rocprofv3"}, "", &rm, &e)) finish(rm, &o, &e);
+                };
+        }
         // What runs the program (in its environment) after a tool's own words.
         std::vector<std::string> program{"--"};
         if (!req.env.empty()) {

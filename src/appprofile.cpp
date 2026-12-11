@@ -328,6 +328,10 @@ struct App::ProfUi {
         std::mutex mu;
         std::string program;
         int has = -1;
+        // (Its GPU's: what rocprofv3-avail says it cannot do, PC sampling,
+        // looked at once the program has the GPU's code; "" it can, or not known.)
+        std::string no_samples;
+        bool samples_known = false;
     };
     std::shared_ptr<GpuCode> gpu_code = std::make_shared<GpuCode>();
     std::unique_ptr<ProfileJob> job;
@@ -768,10 +772,32 @@ const char* kind_name(ProfileRequest::Kind k) {
 }
 
 // The kinds a Record row offers, the one chosen marked.
-std::vector<std::string> kind_items(int n, int chosen) {
+std::vector<std::string> kind_items(int n, int chosen, const std::string& no_samples = {}) {
     std::vector<std::string> items;
-    for (int k = 0; k < n; ++k) items.push_back(std::string(kind_name(static_cast<ProfileRequest::Kind>(k))) + (chosen == k ? "  (chosen)" : ""));
+    for (int k = 0; k < n; ++k)
+        items.push_back(std::string(kind_name(static_cast<ProfileRequest::Kind>(k))) + (chosen == k ? "  (chosen)" : "") +
+                        (k == ProfileRequest::kGpuSamples && !no_samples.empty() ? "  (not on this GPU: " + no_samples + ")" : ""));
     return items;
+}
+
+// Whether the GPU there can sample its PCs, as rocprofv3-avail lists what
+// it can (ROCm 6.4 and later): "" where it can, or that is not known (no
+// rocprofv3-avail); else why not, its own words.
+std::string gpu_no_samples(const std::string& program) {
+    std::string host, there = program;
+    const bool remote = split_remote(program, &host, &there);
+    const size_t slash = there.rfind('/');
+    const std::string dir = (remote ? remote_prefix(host) : std::string()) + (slash == std::string::npos || slash == 0 ? std::string("/") : there.substr(0, slash));
+    std::string out;
+    fs_run(dir, "PATH=\"$PATH:/opt/rocm/bin\"; command -v rocprofv3-avail >/dev/null 2>&1 || { echo blit-none; exit 0; }; rocprofv3-avail info --pc-sampling 2>&1; exit 0", &out, 30'000);
+    if (out.empty() || out.find("blit-none") != std::string::npos) return {};
+    std::string low = out;
+    for (char& c : low) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    if (low.find("stochastic") != std::string::npos || low.find("host_trap") != std::string::npos || low.find("host trap") != std::string::npos) return {};
+    while (!out.empty() && (out.back() == '\n' || out.back() == '\r' || out.back() == ' ')) out.pop_back();
+    std::string why = out.substr(out.rfind('\n') == std::string::npos ? 0 : out.rfind('\n') + 1);
+    if (const size_t at = why.find("] "); at != std::string::npos) why = why.substr(at + 2);  // (glog's "E1201 18:41:27.62 ... tool.cpp:2508] ")
+    return why.empty() || why.size() > 120 ? std::string("rocprofv3-avail lists no PC sampling") : why;
 }
 
 const char* kind_word(ProfileRequest::Kind k) {
@@ -876,14 +902,21 @@ void App::prof_gpu_check() {
         std::lock_guard lock(g->mu);
         if (g->program == program) return;
         g->program = program;
-        g->has = program.empty() ? 0 : -1;
+        g->has = program.empty() ? 0 : -1, g->samples_known = program.empty(), g->no_samples.clear();
         if (program.empty()) return;
     }
     std::thread([g, program] {
         const bool has = program_has_gpu_code(program);
         {
             std::lock_guard lock(g->mu);
-            if (g->program == program) g->has = has;
+            if (g->program == program) g->has = has, g->no_samples.clear(), g->samples_known = !has;
+        }
+        wake();
+        if (!has) return;
+        std::string no = gpu_no_samples(program);  // (what its GPU cannot record: its kind marked so in the list)
+        {
+            std::lock_guard lock(g->mu);
+            if (g->program == program) g->no_samples = std::move(no), g->samples_known = true;
         }
         wake();
     }).detach();
@@ -1394,13 +1427,15 @@ void App::prof_do(u32 row) {
             // (A list of what can be recorded, the one chosen marked: not a
             // cycle read one Enter at a time.)
             const int n = u.gpu_code->has == 1 ? 7 : 4;
-            find_choose_item("Record", kind_items(n, u.kind), [this, n](int k) {
+            const std::string no_samples = u.gpu_code->no_samples;
+            find_choose_item("Record", kind_items(n, u.kind, no_samples), [this, n, no_samples](int k) {
                 if (k < 0 || k >= n) return;
+                if (k == ProfileRequest::kGpuSamples && !no_samples.empty()) return notify("This GPU cannot sample its PCs: " + no_samples, 1);
                 if (profui_->kind != static_cast<ProfileRequest::Kind>(k)) profui_->error.clear();  // (the last kind's failure is not this one's)
                 profui_->kind = static_cast<ProfileRequest::Kind>(k);
                 dirty_ = true;
             });
-            find_set_rows(kind_items(n, u.kind), static_cast<size_t>(u.kind));  // (the choice on the one chosen)
+            find_set_rows(kind_items(n, u.kind, no_samples), static_cast<size_t>(u.kind));  // (the choice on the one chosen)
             break;
         }
         case ProfUi::kAnnotate:
@@ -2360,28 +2395,28 @@ void App::prof_marks(FrameDesc& fd) {
                 if (f.file != path || f.total <= min_func) continue;
                 ProfileFunc moved = f;  // (its first line with time, where the edits since have put it)
                 if (!changes.empty() && f.line) {
-                    const i64 at = now_at(f.line - 1);
-                    if (at < 0) continue;
-                    moved.line = static_cast<u32>(at + 1);
+                    const i64 now = now_at(f.line - 1);
+                    if (now < 0) continue;
+                    moved.line = static_cast<u32>(now + 1);
                 }
                 const u64 l = prof_definition(*d, moved);
-                std::string text = "\xE2\x97\x86 " + percent(f.total, p.weight) + " total";
-                if (f.self) text += ", " + percent(f.self, p.weight) + " self";
-                if (by_line.contains(l)) by_line[l].first = text + " \xC2\xB7 " + by_line[l].first;
-                else by_line[l] = {text, kInkAccent};
+                std::string said = "\xE2\x97\x86 " + percent(f.total, p.weight) + " total";
+                if (f.self) said += ", " + percent(f.self, p.weight) + " self";
+                if (by_line.contains(l)) by_line[l].first = said + " \xC2\xB7 " + by_line[l].first;
+                else by_line[l] = {said, kInkAccent};
             }
             for (const auto& [line, w] : *at.lines) {
                 if (w.self <= min_line || line == 0) continue;
-                const i64 at = changes.empty() ? static_cast<i64>(line) - 1 : now_at(line - 1);
-                if (at < 0) continue;  // (a line changed since: its time is no longer its)
-                const u64 l = static_cast<u64>(at);
-                std::string text = "\xE2\x97\x8F " + percent(w.self, p.weight);
+                const i64 now = changes.empty() ? static_cast<i64>(line) - 1 : now_at(line - 1);
+                if (now < 0) continue;  // (a line changed since: its time is no longer its)
+                const u64 l = static_cast<u64>(now);
+                std::string said = "\xE2\x97\x8F " + percent(w.self, p.weight);
                 if (w.hits) {  // (line_profiler's: how often it ran)
-                    text += " \xC2\xB7 " + std::to_string(w.hits) + (w.hits == 1 ? " hit" : " hits");
+                    said += " \xC2\xB7 " + std::to_string(w.hits) + (w.hits == 1 ? " hit" : " hits");
                     hits[l] = w.hits;
                 }
-                if (by_line.contains(l)) by_line[l].first += "  " + text;
-                else by_line[l] = {text, static_cast<u32>(w.self * 20 > p.weight ? kInkDiagnostic + 1 : kInkMuted)};
+                if (by_line.contains(l)) by_line[l].first += "  " + said;
+                else by_line[l] = {said, static_cast<u32>(w.self * 20 > p.weight ? kInkDiagnostic + 1 : kInkMuted)};
             }
             for (const auto& [l, t] : by_line) {
                 TextBox box;
@@ -2447,7 +2482,7 @@ void App::prof_kind_default() {
 
 bool App::prof_gpu_known() const {
     std::lock_guard lock(profui_->gpu_code->mu);
-    return profui_->gpu_code->has >= 0;
+    return profui_->gpu_code->has >= 0 && profui_->gpu_code->samples_known;  // (and what its GPU cannot record, looked at)
 }
 
 std::string App::prof_kind_word() const { return kind_word(profui_->kind); }

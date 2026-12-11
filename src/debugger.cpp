@@ -850,6 +850,10 @@ struct Debugger::State : DebugSession {
     // singleThread; gdb's scheduler-locking too); and a stop at a
     // sanitizer's report (-1: as the program is, a sanitized one's on).
     bool freeze = false;
+    // The thread a step was asked of, until the stop; and (rocgdb's) the
+    // wave that was stepped when another wave's breakpoint took the stop,
+    // said once the waves are read.
+    i64 stepped = 0, wave_switch = 0;
     int sanitize = -1;
     int sanitized = -1;  // (whether the program is sanitized, as last looked: -1 not looked)
     std::string sanitized_of;
@@ -3034,10 +3038,15 @@ void Debugger::debug_rr_record() {
     // the counters; then where the recording is, and how to replay it.)
     const std::string args = u.args;
     host_.build_first("Record", [this, program, dir, trace, args] {
-        host_.terminal(dir,
-                       "rr record -o " + sh_word(trace) + " " + sh_word(program) + (args.empty() ? "" : " " + args) +
-                           " && printf '\\nRecorded in %s: \"Replay an rr recording\" replays it.\\n' " + sh_word(trace),
-                       "rr: " + base_name(program));
+        const u64 doc = host_.terminal(dir,
+                                       "rr record -o " + sh_word(trace) + " " + sh_word(program) + (args.empty() ? "" : " " + args) +
+                                           " && printf '\\nRecorded in %s: \"Replay an rr recording\" replays it.\\n' " + sh_word(trace),
+                                       "rr: " + base_name(program));
+        // (Recorded: replaying it offered there and then.)
+        if (doc)
+            host_.terminal_ended(doc, [this, trace, program](int status) {
+                if (status == 0 && fs_kind(trace) == 2) host_.notify_act("Recorded " + base_name(program) + " with rr", 0, "Replay", [this, trace] { debug_rr_replay(trace); });
+            });
     });
 }
 
@@ -3868,6 +3877,9 @@ bool Debugger::debug_board_plan(bool attach, BuildTask* c, std::string* elf, Boa
     }
     *plan = board_debug(b, remote ? there : *elf, attach, load, &streams);  // (as its machine has it)
     if (!remote) board_add_symbols(b, root, plan);
+    // (Under QEMU: an ELF linked for another chip's memory said, which QEMU would only hang on.)
+    if (plan->preset == "qemu" && !attach && !remote && s_->qemu_replay.empty())
+        if (const std::string w = qemu_map_check(!b.debug_machine.empty() ? b.debug_machine : b.chip, *elf); !w.empty()) host_.notify(w, 1);
     return true;
 }
 
@@ -4439,7 +4451,9 @@ void Debugger::debug_waves_fill() {
         off = {0}, style = {4};
         u.waves_threads.assign(1, 0);
     } else {
-        text = gpu_waves_text(u.wave_list, u.waves_filter, &u.waves_threads);
+        std::string root = host_.build_root(), host, there;
+        if (split_remote(root, &host, &there)) root = there;  // (rocgdb's paths are its machine's)
+        text = gpu_waves_text(u.wave_list, u.waves_filter, &u.waves_threads, root);
         // The current wave's lanes, under the heading: lit where exec has them, the current one's in the accent.
         u.lanes_line = ~0ull;
         const auto cur = std::ranges::find_if(u.wave_list, [&](const GpuWave& g) { return g.thread == u.thread; });
@@ -5397,6 +5411,7 @@ void Debugger::debug_command(const std::string& what) {
     u.values_keep();  // (the next stop's values that differ, marked changed)
     for (State::Watch& w : u.watches) w.before = w.failed ? std::string() : w.value;
     u.dap->request(what, "{\"threadId\":" + std::to_string(u.thread) + (by_instruction ? ",\"granularity\":\"instruction\"" : "") + (u.freeze ? ",\"singleThread\":true" : "") + "}");
+    u.stepped = what == "continue" || what == "reverseContinue" ? 0 : u.thread;
     u.state = State::kRunning;
     u.frames.clear();
     u.threads.clear();
@@ -5581,6 +5596,18 @@ void Debugger::debug_name_waves() {
         const std::string text(m.body()["result"].str());
         v.wave_list = read_gpu_waves(text);
         v.lane_for = 0, v.vregs_for = 0, v.lanevals_for = 0;  // (a stop: asked again)
+        // (A step of one wave that another's breakpoint stopped: which, said,
+        // as the editor now shows the other's place.)
+        if (const i64 was = std::exchange(v.wave_switch, 0)) {
+            auto named = [&](i64 thread) {
+                const auto g = std::ranges::find(v.wave_list, thread, &GpuWave::thread);
+                return g == v.wave_list.end() ? "thread " + std::to_string(thread) : "wave " + g->group + "/" + std::to_string(g->index);
+            };
+            std::string why = v.reason.starts_with("breakpoint") ? "hit a breakpoint" : "stopped (" + v.reason + ")";
+            std::string text2 = named(v.thread) + " " + why + " while " + named(was) + " was stepped: its place is shown";
+            text2[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(text2[0])));
+            host_.notify(text2 + (v.freeze ? "" : " (\"Hold the other threads while stepping\" keeps a step to its own wave)"));
+        }
         // (Stopped in a wave: its lane, for the status bar's focus.)
         if (std::ranges::any_of(v.wave_list, [&](const GpuWave& g) { return g.thread == v.thread; })) debug_lanes_ask();
         if (v.waves_doc) debug_waves_fill();
@@ -5845,8 +5872,10 @@ void Debugger::debug_sync_session(bool* stopped) {
                 const std::string path = std::exchange(u.run_to_path, {});
                 debug_send_breaks(path);
             }
+            const i64 stepped = std::exchange(u.stepped, 0);
             u.thread = u.stopped_thread = b["threadId"].integer(u.thread);
             u.reason = std::string(b["reason"].str());
+            u.wave_switch = u.rocm && stepped && u.thread != stepped && u.reason != "step" ? stepped : 0;  // (another wave's stop while one was stepped: said, debug_name_waves)
             if (!u.reason_next.empty()) u.reason = std::exchange(u.reason_next, {});
             // (What more there is to say: an exception's name, say. A breakpoint's
             // is only its number, lldb's "breakpoint 1.1": its line is in front.)

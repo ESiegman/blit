@@ -75,6 +75,11 @@ def test_offered_for_gpu_programs(t):
     t.write("here/names", "#!/bin/sh\n# grep -q -a hip_fatbin; llvm-objcopy --dump-section=.hip_fatbin; grep 'hipFatBinSegmen[t]'\necho names\n", 0o755)
     t.check("a program that names .hip_fatbin, without the GPU's code: the four", run(t, "profpanel;prof:program=%s/names;profkind;profkind:next" % t.path("here")),
             "profkind: time ;; profkind: memory")
+    # A GPU that cannot sample its PCs (rocprofv3-avail lists none): its kind said so, and not taken.
+    t.write("bin/rocprofv3-avail", "#!/bin/sh\necho 'PC sampling is not supported on this agent'\n", 0o755)
+    t.check("a GPU with no PC sampling: its kind passed over", run(t, "profpanel;prof:program=%s/saxpy;profkind;profkind:next" % t.path("here")),
+            "profkind: gputrace ;; profkind: gputrace")
+    os.remove(t.path("bin/rocprofv3-avail"))
     t.check("asked on the other machine, for a program there", run(t, "profpanel;prof:program=ssh://box%s/saxpy;profkind;profkind:next;profkind:next;profkind:next;profkind:next" % t.path("there")),
             "profkind: gputrace ;; profkind: gpusamples ;; profkind: gpucounters ;; profkind: time ;; profkind: memory")
 

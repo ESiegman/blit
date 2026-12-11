@@ -352,6 +352,11 @@ void App::term_sync() {
             if (!n.title.empty() && d.title != n.title) d.title = n.title;
             if (!n.ended || d.term_closed) continue;
             d.term_closed = true;
+            if (const auto then = term_ended_.find(d.id); then != term_ended_.end()) {  // (one asked to be told: rr's recording, offered for replay)
+                std::function<void(int)> fn = std::move(then->second);
+                term_ended_.erase(then);
+                fn(n.lost ? -1 : n.status);
+            }
             if (TermTabs::keep(v)) {  // (a build's: how it went, and the time it took; one that never started has said why)
                 // (A flash whose board went to run what was written before
                 // the tool's last question, which the tool calls a failure:

@@ -47,6 +47,8 @@ void App::qemu_record() {
                             "echo \"blit: recording under QEMU into " + dir + ": stop it when the bug has happened\"; exec $Q -M " + sh_word(machine) +
                             " -nographic -monitor none -serial stdio -kernel " + d + "/firmware.elf -icount " + sh_word("shift=auto,rr=record,rrfile=" + dir + "/rec.bin,rrsnapshot=init") +
                             " -drive " + sh_word("file=" + dir + "/snap.qcow2,if=none,id=rr") + " -net none";
+    // (An ELF linked for another chip's memory: said, as QEMU would only hang on it.)
+    if (const std::string w = qemu_map_check(machine, elf); !w.empty()) return notify(w, 1);
     build_first("the firmware", [this, root, cmd, dir] {
         const u64 doc = build_command(root, cmd, "Record under QEMU");
         ended_then_[doc] = [this, dir](int) {

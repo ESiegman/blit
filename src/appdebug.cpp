@@ -141,6 +141,8 @@ struct App::DebugUi final : Debugger::Host {
                 if (p.get() == keep) app.pane_ = keep;
     }
     u64 terminal(const std::string& dir, const std::string& command, const std::string& title) override { return app.debug_terminal(dir, command, title); }
+    void terminal_ended(u64 doc, std::function<void(int)> fn) override { app.term_ended_[doc] = std::move(fn); }
+    void notify_act(const std::string& text, int level, const std::string& action, std::function<void()> fn) override { app.notify_act(text, level, action, std::move(fn)); }
     void console(bool toggle) override { app.debug_console(toggle); }
     i64 term_pid(u64 doc) override { return app.term_pid(doc); }
     std::string term_tty(u64 doc) override { return app.term_tty(doc); }

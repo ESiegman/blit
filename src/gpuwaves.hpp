@@ -33,8 +33,9 @@ std::vector<GpuWave> read_gpu_waves(std::string_view info_threads);
 // ("(x,y,z)/i  thread N"). *thread_of: each line's gdb thread (0 for one
 // that is no wave's, a group's line its first wave's). filter: only the
 // waves whose work-group and number ("(3,0,0)/1") have it in them, or with
-// a colon, a dispatch's ("1:1:2:").
-std::string gpu_waves_text(const std::vector<GpuWave>& waves, const std::string& filter, std::vector<i64>* thread_of);
+// a colon, a dispatch's ("1:1:2:"). root: the project's folder, its files
+// shown from it ("src/saxpy.hip:12", not rocgdb's whole path).
+std::string gpu_waves_text(const std::vector<GpuWave>& waves, const std::string& filter, std::vector<i64>* thread_of, const std::string& root = {});
 
 // rocgdb's `info lanes` (the current wave's): each lane, active or not.
 struct GpuLane {
