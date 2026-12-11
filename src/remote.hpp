@@ -62,6 +62,11 @@ void host_port(const std::string& written, std::string* host, std::string* port)
 
 // POSIX cksum's checksum of the bytes (what the bootstrap checks a copied agent against).
 u32 remote_cksum(std::string_view bytes);
+// Whether a hidden answer to what ssh asks may be kept to answer it next
+// time (remote.remember_passwords): a password's or a passphrase's, never a
+// one-time code's (a verification code, Duo, an OTP, a token): sent again,
+// it would fail, and count toward a lockout.
+bool remote_prompt_keepable(std::string_view prompt);
 
 class Remote;
 // How long a worker thread waits for a machine's connection.
@@ -138,6 +143,7 @@ struct RemoteHost {
     std::vector<std::string> via;   // the agent started under these words there (srun --jobid=48211 --overlap)
     std::string user;               // a container's: whom docker exec runs the agent as (devcontainer.json's remoteUser)
     bool forward_agent = false;     // ssh -A: the ssh agent here answers for git and ssh there
+    bool control_master = false;    // ~/.ssh/config's ControlMaster used; else ssh is told to use none
 };
 
 struct RemoteProc {

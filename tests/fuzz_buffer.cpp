@@ -4810,6 +4810,26 @@ void script_test() {
     }
     check(code_c == 128 + 15 && code_d != 0 && code_d != -9 && runs >= 1 && told.load() >= runs && jobs.running() == 0,
           "stopped; not there to run; told whenever there is something to take");
+    {
+        // A program that shuts its output and runs on, past SIGTERM: its end
+        // is waited for without blocking, and stopping it kills it in a
+        // moment (it held the job's thread, and quitting, before).
+        JobSpec f;
+        f.argv = {"sh", "-c", "exec >/dev/null 2>&1; trap '' TERM; while :; do sleep 0.05; done"};
+        const u64 idf = jobs.start(f);
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        bool ended = false;
+        for (JobEvent& ev : jobs.take()) ended = ended || (ev.id == idf && ev.kind == JobEvent::kExit);
+        check(!ended && jobs.stop(idf), "a program with its pipes closed still runs, and is stopped");
+        int code_f = -9;
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (code_f == -9 && std::chrono::steady_clock::now() < deadline) {
+            for (JobEvent& ev : jobs.take())
+                if (ev.id == idf && ev.kind == JobEvent::kExit) code_f = ev.code;
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        check(code_f == 128 + 9, "one that shut its pipes and does not hear SIGTERM is killed");
+    }
 }
 
 // Another machine's files, through blit's agent, over a stand-in for ssh
@@ -4896,8 +4916,16 @@ void term_test(int seeds) {
         check(screen(t) == "1|3|4||5" && t.history() == 0, "a scrolling region scrolls only itself: " + screen(t));
         t.feed("\x1b[6n\x1b[c");
         check(t.take_reply() == "\x1b[1;1R\x1b[?62;4;22c" && t.take_reply().empty(), "answers: the cursor's place, the kind of terminal (with sixel)");
+        t.set_own_host("host.example.org");
         t.feed("\x1b]0;my title\x07\x1b]7;file://host/home/me/a%20b\x1b\\");
         check(t.title() == "my title" && t.cwd() == "/home/me/a b", "OSC 0 and 7: the title and the folder");
+        t.feed("\x1b]7;file://elsewhere/srv/x\x07\x1b]7;file://localhost/tmp/y\x07");
+        check(t.cwd() == "/tmp/y", "OSC 7: another machine's folder (an ssh's shell) is not this terminal's: " + t.cwd());
+        t.feed("\x1b]7;file://elsewhere/srv/x\x07");
+        check(t.cwd() == "/tmp/y", "nor after a folder of its own");
+        t.set_own_host({});
+        t.feed("\x1b]7;file://elsewhere/srv/x\x07");
+        check(t.cwd() == "/srv/x", "a terminal on another machine: whatever its shell calls its machine");
         t.feed("\x1b(0qx\x1b(Bq");
         check(t.row_text(0) == "\xe2\x94\x80\xe2\x94\x82q", "DEC line drawing: " + t.row_text(0));
         t.feed("\x1b[?2004h\x1b[?1h\x1b[?25l");
@@ -5027,13 +5055,52 @@ void term_test(int seeds) {
         check(t.pictures().size() == 1 && !t.pictures()[0].alt, "which go with it");
     }
     {
+        // Answers a program asks for: DECRQM (modes set or not), the colours
+        // (OSC 10, 11, 4, ending as asked), the kitty keyboard protocol's
+        // flags (only 1 kept: what is done), modifyOtherKeys, the cursor's
+        // shape, focus events, synchronized output; and a reset forgets them.
+        blit::Term t(20, 4);
+        blit::u32 pal[256];
+        for (blit::u32 i = 0; i < 256; ++i) pal[i] = i * 0x010101u;
+        t.set_colours(0xD0D0D0, 0x101820, 0xFFFFFF, pal);
+        t.feed("\x1b[?2004h\x1b[?2004$p\x1b[?1004$p\x1b[?9999$p\x1b]11;?\x07\x1b]10;?\x1b\\\x1b]4;5;?\x07");
+        check(t.take_reply() == "\x1b[?2004;1$y\x1b[?1004;2$y\x1b[?9999;0$y\x1b]11;rgb:1010/1818/2020\x07\x1b]10;rgb:d0d0/d0d0/d0d0\x1b\\\x1b]4;5;rgb:0505/0505/0505\x07",
+              "DECRQM and the colours asked");
+        t.feed("\x1b[>7u\x1b[?u\x1b[>4;2m\x1b[5 q\x1b[?1004h\x1b[?2026h");
+        check(t.take_reply() == "\x1b[?1u" && t.kitty_keys() == 1 && t.modify_other_keys() == 2 && t.cursor_shape() == 5 && t.focus_events() && t.synchronized_since() != 0,
+              "the kitty flags kept (1), modifyOtherKeys, a bar cursor, focus events, synchronized output");
+        t.feed("\x1b[<u\x1b[?2026l");
+        check(t.kitty_keys() == 0 && t.synchronized_since() == 0, "the kitty flags popped; synchronized output done");
+        t.feed("\x1b[>1u\x1b" "c");
+        check(t.kitty_keys() == 0 && t.cursor_shape() == 0 && !t.focus_events() && t.modify_other_keys() == 0, "a reset forgets them");
+    }
+    {
+        // Marks and joiners stay with the character before them (a Mac's
+        // file names, emoji with a skin tone or VS16), and come back out.
+        blit::Term t(10, 2);
+        t.feed("cafe\xcc\x81 \xf0\x9f\x91\x8d\xf0\x9f\x8f\xbd!");
+        check(t.row_text(0) == "cafe\xcc\x81 \xf0\x9f\x91\x8d\xf0\x9f\x8f\xbd!" && t.cursor_col() == 8, "marks kept, with no column of their own: " + t.row_text(0));
+        check(blit::term_width(0x26A1) == 2 && blit::term_width(0x1F7E2) == 2 && blit::term_width(0x0301) == 0 && blit::term_width('a') == 1, "widths as the editor has them");
+    }
+    {
+        // Links past the most that can be numbered: those no cell holds any
+        // more are numbered again, rather than every link after being text.
+        blit::Term t(10, 2, 0);
+        std::string many;
+        for (int k = 0; k < 70000; ++k) many += "\x1b]8;;http://h/" + std::to_string(k) + "\x07x\x1b]8;;\x07\r\n";
+        t.feed(many);
+        check(t.at(0, 0).link != 0 && t.link(t.at(0, 0).link) == "http://h/69999", "a link after 65535 others gone by: " + t.link(t.at(0, 0).link));
+    }
+    {
         // Whatever comes, nothing breaks, and the cursor stays on the screen.
         std::mt19937 gen(7);
         for (int s = 0; s < seeds * 4; ++s) {
             blit::Term t(1 + gen() % 40, 1 + gen() % 12, 50);
             static const char* const pieces[] = {"\x1b[", "\x1b]", "\x1b(0", "\x1bM", "\x1b" "7", "\x1b" "8", ";", ":", "?", "1049h", "1049l", "r", "J", "K", "L", "M",
                                                  "P", "@", "S", "T", "m", "38;2;", "5", "H", "\r\n", "\t", "\b", "\xe6\x97\xa5", "\xf0\x9f\x98\x80", "\x07", "x",
-                                                 "\x1bPq#1;2;50;50;50!20~-~~", "\x1b\\", "\x1b_Ga=T,f=24,s=1,v=1,i=3;AAAA", "\x1b_Gm=1;", "\x1b_Ga=d", "?1049h", "?1049l"};
+                                                 "\x1bPq#1;2;50;50;50!20~-~~", "\x1b\\", "\x1b_Ga=T,f=24,s=1,v=1,i=3;AAAA", "\x1b_Gm=1;", "\x1b_Ga=d", "?1049h", "?1049l",
+                                                 "\xcc\x81", "\xe2\x80\x8d", "\xef\xb8\x8f", "\xf0\x9f\x8f\xbd", "\x1b]8;;http://x\x1b\\", "\x1b]8;;\x07", ">1u", "<u", "?u",
+                                                 "?2026h", "?2026l", "$p", "\x1b]11;?\x07", "\x1b]4;1;?\x07", " q", "\x1b" "c"};
             std::string bytes;
             for (int k = 0; k < 400; ++k) {
                 if (gen() % 3 == 0) bytes += static_cast<char>(gen() % 256);
@@ -5360,6 +5427,12 @@ void remote_test() {
     std::string host, there;
     check(split_remote("ssh://box/home/a", &host, &there) && host == "box" && there == "/home/a" && split_remote("ssh://box", &host, &there) && there == "/",
           "a remote path in its parts");
+    // remote.remember_passwords: a password or passphrase kept, a one-time code never.
+    check(remote_prompt_keepable("tester@box's password: ") && remote_prompt_keepable("Enter passphrase for key '/home/me/.ssh/id_ed25519': ") &&
+              remote_prompt_keepable("(me@login.hpc.org) Password:") && !remote_prompt_keepable("Verification code: ") &&
+              !remote_prompt_keepable("(me@login) Duo two-factor login for me\n\nPasscode or option (1-2): ") && !remote_prompt_keepable("Password + OTP: ") &&
+              !remote_prompt_keepable("Enter TOKEN: ") && !remote_prompt_keepable("Are you sure you want to continue connecting (yes/no)? "),
+          "the answers to ssh's questions that may be kept");
     const char* tmp = std::getenv("TMPDIR");
     char base[] = "/tmp/blit-remote-XXXXXX";
     std::string top = tmp && *tmp ? std::string(tmp) + "/blit-remote-XXXXXX" : base;
@@ -5465,7 +5538,7 @@ void remote_test() {
             if (!std::fgets(said, sizeof said, sum)) said[0] = 0;
             ::pclose(sum);
         }
-        check(std::string(said).starts_with(std::to_string(remote_cksum(words)) + " 19"), std::string("remote: cksum's checksum: ") + said);
+        check(std::string(said).starts_with(std::to_string(remote_cksum(words)) + " 19"), (std::string("remote: cksum's checksum: ") + said).c_str());
     }
     // A host that cannot be reached: ssh's own reason.
     Remote::close_all();

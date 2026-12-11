@@ -6,6 +6,9 @@
 #include <array>
 #include <bit>
 #include <cctype>
+#if !defined(_WIN32)
+#include <unistd.h>
+#endif
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -33,6 +36,8 @@ constexpr size_t kOscMost = 4096, kClipboardMost = 1u << 20, kOsc52Most = kClipb
 }  // namespace
 
 void Term::set_picture_reader(PictureReader r) { g_picture_reader = r; }
+
+constexpr u32 kKittyDone = 1;  // (the kitty keyboard protocol's flags done: 1, keys told apart)
 
 namespace {
 
@@ -126,6 +131,10 @@ Term::Term(u32 cols, u32 rows, size_t scrollback) : cols_(std::max(cols, 1u)), r
     bottom_ = rows_ - 1;
     tabs_.assign(cols_, false);
     for (u32 c = 8; c < cols_; c += 8) tabs_[c] = true;
+#if !defined(_WIN32)
+    char host[256] = {};
+    if (::gethostname(host, sizeof host - 1) == 0) own_host_ = host;
+#endif
 }
 
 TermCell Term::blank() const {
@@ -143,6 +152,8 @@ void Term::reset() {
     graphics_ = insert_ = origin_ = app_cursor_ = bracketed_paste_ = mouse_sgr_ = false;
     mouse_mode_ = 0;
     autowrap_ = cursor_visible_ = true;
+    focus_events_ = false, sync_since_ns_ = 0, cursor_shape_ = 0, modify_other_keys_ = 0;  // (and what the program asked of keys and the screen)
+    kitty_keys_[0].clear(), kitty_keys_[1].clear();
     if (alt_) alt_ = false;
     for (std::vector<TermCell>& r : cells_) std::ranges::fill(r, TermCell{});
     for (std::vector<TermCell>& r : alt_cells_) std::ranges::fill(r, TermCell{});
@@ -153,6 +164,12 @@ void Term::reset() {
     kitty_images_.clear();
     kitty_control_.clear(), kitty_payload_.clear();
     forget_commands(lines_gone_ + history_.size());
+    ++generation_;
+}
+
+void Term::set_scrollback(size_t lines) {
+    scrollback_ = lines;
+    while (history_.size() > scrollback_) history_pop();
     ++generation_;
 }
 
@@ -759,18 +776,21 @@ void Term::csi(u8 final) {
             }
             reply_ += "\x1b[?" + std::to_string(m) + ";" + std::to_string(how) + "$y";
         }
-        // The kitty keyboard protocol: its flags asked (?), pushed (>), popped (<), set (=).
+        // The kitty keyboard protocol: its flags asked (?), pushed (>), popped
+        // (<), set (=). Of its flags only 1 (keys told apart) is done (2 and
+        // on need keys' releases): those kept, and answered, are what is done,
+        // as the protocol has it, so a program knows.
         if (final == 'u') {
             std::vector<u32>& stack = kitty_keys_[alt_ ? 1 : 0];
             if (private_ == '?') {
                 reply_ += "\x1b[?" + std::to_string(stack.empty() ? 0 : stack.back()) + "u";
             } else if (private_ == '>') {
-                stack.push_back(static_cast<u32>(std::max(0, param(0, 0))) & 31);
+                stack.push_back(static_cast<u32>(std::max(0, param(0, 0))) & kKittyDone);
                 if (stack.size() > 64) stack.erase(stack.begin());
             } else if (private_ == '<') {
                 for (int k = std::max(1, param(0, 1)); k > 0 && !stack.empty(); --k) stack.pop_back();
             } else if (private_ == '=') {
-                const u32 flags = static_cast<u32>(std::max(0, param(0, 0))) & 31, mode = static_cast<u32>(param(1, 1));
+                const u32 flags = static_cast<u32>(std::max(0, param(0, 0))) & kKittyDone, mode = static_cast<u32>(param(1, 1));
                 if (stack.empty()) stack.push_back(0);
                 stack.back() = mode == 2 ? stack.back() | flags : mode == 3 ? stack.back() & ~flags : flags;
             }
@@ -1080,6 +1100,16 @@ void Term::osc() {
         std::string path = text;
         if (path.starts_with("file://")) {
             const size_t slash = path.find('/', 7);
+            // (Another machine's folder, said by the shell of an ssh run in
+            // this terminal: not this one's. The same name to its first dot,
+            // as hostnames are written with or without their domain.)
+            const std::string host = path.substr(7, slash == std::string::npos ? std::string::npos : slash - 7);
+            auto first = [](std::string_view h) {
+                std::string out(h.substr(0, h.find('.')));
+                for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                return out;
+            };
+            if (!own_host_.empty() && !host.empty() && first(host) != "localhost" && first(host) != first(own_host_)) return;
             path = slash == std::string::npos ? std::string() : path.substr(slash);
         }
         std::string decoded;  // (%-escapes)
@@ -1165,13 +1195,45 @@ void Term::hyperlink(std::string_view params, std::string_view uri) {
         pen_.link = it->second;
         return;
     }
-    if (links_.size() >= kLinksMost) {  // (as many as are named: what comes is plain text)
+    // (As many as can be numbered: the numbers no cell holds any more, gone
+    // with the history or written over, are used again; with none of those
+    // either, what comes is plain text.)
+    if (links_.size() >= kLinksMost && links_free_.empty()) links_collect();
+    if (links_.size() >= kLinksMost && links_free_.empty()) {
         pen_.link = 0;
         return;
     }
-    links_.emplace_back(uri);
-    pen_.link = static_cast<u16>(links_.size());
+    if (!links_free_.empty()) {
+        pen_.link = links_free_.back();
+        links_free_.pop_back();
+        links_[pen_.link - 1] = uri;
+    } else {
+        links_.emplace_back(uri);
+        pen_.link = static_cast<u16>(links_.size());
+    }
     link_ids_.emplace(std::move(key), pen_.link);
+}
+
+void Term::links_collect() {
+    std::vector<bool> held(links_.size() + 1, false);
+    auto hold = [&](const std::vector<TermCell>& line) {
+        for (const TermCell& c : line)
+            if (c.link && c.link < held.size()) held[c.link] = true;
+    };
+    for (const std::vector<TermCell>& l : cells_) hold(l);
+    for (const std::vector<TermCell>& l : alt_cells_) hold(l);
+    for (const std::vector<TermCell>& l : history_) hold(l);
+    for (const u16 n : {pen_.link, saved_.pen.link, alt_saved_.pen.link})
+        if (n < held.size()) held[n] = true;
+    for (auto it = link_ids_.begin(); it != link_ids_.end();) {
+        if (held[it->second]) {
+            ++it;
+            continue;
+        }
+        links_free_.push_back(it->second);
+        links_[it->second - 1].clear();
+        it = link_ids_.erase(it);
+    }
 }
 
 const std::string& Term::link(u16 n) const {

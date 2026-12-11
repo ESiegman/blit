@@ -1553,12 +1553,14 @@ def test_forward_agent(t):
     r = there.r
     args = t.path("args")
     try:
-        fwd = t.write("fwd.lua", INIT + "blit.opt.remote.hosts.box.forward_agent = true\n")
+        fwd = t.write("fwd.lua", INIT + "blit.opt.remote.hosts.box.forward_agent = true\nblit.opt.remote.hosts.box.control_master = true\n")
         run(there, "remotewait", r + "/notes.txt", init=fwd, env={"BLIT_FAKE_ARGS": args})
         run(there, "remotewait", r + "/notes.txt", env={"BLIT_FAKE_ARGS": args})
         with open(args) as f:
             said = f.read().strip().splitlines()
         t.check("ForwardAgent=yes for the host that asks for it, and only for it", ["ForwardAgent=yes" in l for l in said], [True, False])
+        # (and ~/.ssh/config's ControlMaster not used, unless control_master says so: a stale master would hold up reconnecting)
+        t.check("ControlMaster=no unless the host's control_master", ["ControlMaster=no" in l and "ControlPath=none" in l for l in said], [False, True])
     finally:
         there.end()
 

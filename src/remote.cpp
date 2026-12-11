@@ -501,6 +501,14 @@ std::string remote_prefix(std::string_view host) {
     return std::format("ssh://{}", host);
 }
 
+bool remote_prompt_keepable(std::string_view prompt) {
+    std::string p(prompt);
+    for (char& c : p) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    for (const std::string_view once : {"code", "token", "otp", "verif", "passcode", "duo", "response", "one-time", "one time", "challenge", "yubi", "2fa", "mfa"})
+        if (p.find(once) != std::string::npos) return false;
+    return p.find("password") != std::string::npos || p.find("passphrase") != std::string::npos;
+}
+
 std::string container_program_word(std::string_view host) {
     if (host.starts_with("podman:")) return "\"${BLIT_PODMAN:-podman}\"";
     if (host.starts_with("k8s:")) return "\"${BLIT_KUBECTL:-kubectl}\"";
@@ -1118,6 +1126,11 @@ struct Remote::Impl {
         // (The ssh agent here forwarded: git's pushes and ssh there use the
         // keys on this computer, which never leave it.)
         if (hs.forward_agent) words.insert(words.end(), {"-o", "ForwardAgent=yes"});
+        // (No ControlMaster of ~/.ssh/config's, unless the host's settings
+        // say so: after a change of network a persisted master keeps its dead
+        // connection, and each new ssh would wait on it. blit keeps one ssh
+        // and a lasting agent, so a master gains it little.)
+        if (!hs.control_master) words.insert(words.end(), {"-o", "ControlMaster=no", "-o", "ControlPath=none"});
         std::string via;  // (the agent started under these: srun into a job's node; no ' in them)
         for (const std::string& w : hs.via) via += "'" + w + "' ";
         words.insert(words.end(), {"--", ssh_host, std::format("exec {}/bin/sh -c '{}'", via, boot)});
@@ -1539,10 +1552,10 @@ struct Remote::Impl {
     // went). tail: bytes that end the request, as they are (a file's text);
     // bulk: it goes behind what is small (enqueue). (Until the agent has said
     // hello and given back what it kept, only those go.)
-    // (stopped: looked at as it waits; once true, the request is no longer
+    // (unwanted: looked at as it waits; once true, the request is no longer
     // waited for, and an agent of level 13 is told to stop it: kCancel.)
     bool call(u8 op, const std::string& payload, std::string* answer, int ms = 60'000, std::string tail = {}, bool bulk = false,
-              const std::function<bool()>& stopped = {}) {
+              const std::function<bool()>& unwanted = {}) {
         Slot slot;
         u32 id;
         {
@@ -1554,14 +1567,14 @@ struct Remote::Impl {
         const size_t more = tail.size();
         const bool sent = enqueue(frame_head(op, id, payload, more), std::move(tail), bulk, bulk);
         std::unique_lock lock(mu);
-        if (sent && !stopped) cv.wait_for(lock, std::chrono::milliseconds(ms), [&] { return slot.done; });
+        if (sent && !unwanted) cv.wait_for(lock, std::chrono::milliseconds(ms), [&] { return slot.done; });
         bool given_up = false;
-        if (sent && stopped)
+        if (sent && unwanted)
             for (const u64 until = now_ns() + static_cast<u64>(ms) * 1'000'000; !slot.done && now_ns() < until;) {
                 cv.wait_for(lock, std::chrono::milliseconds(100), [&] { return slot.done; });
                 if (slot.done) break;
                 lock.unlock();
-                given_up = stopped();
+                given_up = unwanted();
                 lock.lock();
                 if (given_up) break;
             }

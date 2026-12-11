@@ -2599,11 +2599,12 @@ void App::find_accept() {
         // (A password or passphrase kept by the system, to be answered from
         // there next time: remote.remember_passwords; a key's passphrase a
         // program asked for, with Tab.)
+        // (Never a one-time code's: remote_prompt_keepable.)
         const bool keep = f.ask_program ? f.ask_keep && f.ask_keeping : cfg_.remember_passwords && f.secret;
         if (keep && !f.typed.empty()) {
             std::string key;
             for (const RemoteAsk& a : Remote::asks())  // (by the prompt as asked: the box's may have its program before it)
-                if (a.id == id) key = ask_key(a.program, a.host, a.prompt);
+                if (a.id == id && (a.program || remote_prompt_keepable(a.prompt))) key = ask_key(a.program, a.host, a.prompt);
             if (std::string why; !key.empty() && !secret_set(key, f.typed, &why)) notify("Not kept in the keychain: " + why, 1);
             else if (!key.empty() && f.ask_program) ask_kept(key, true);
         }

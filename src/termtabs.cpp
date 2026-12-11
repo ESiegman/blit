@@ -292,6 +292,13 @@ struct TermView {
     bool ctrl_backslash = false;  // Ctrl+\ was typed: Ctrl+N next is copy mode, anything else sends it on
     // Typing broadcast to every terminal that has this on.
     bool broadcast = false;
+    // Alt held with a key that types, on Linux: its text, when it comes, sent after ESC (Meta).
+    bool alt_text = false;
+    // The keyboard told the program it has (focus events, 1004), and synchronized
+    // output: whether the screen was last drawn while one was under way.
+    bool focus_told = false;
+    u64 colours_told = 0;
+    u64 size_wanted = 0, size_since = 0;  // (the size its split last asked for, columns << 32 | rows, and since when: a new width waits until it settles)  // (the theme's colours last given the Term, for programs that ask: a hash of them)
     // The mouse, told to a program that asked for it: the button held (-1:
     // none), the cell it was last told of, and the wheel's part notches.
     int mouse_button = -1;
@@ -350,6 +357,10 @@ struct TermView {
             std::lock_guard lock(mu);
             term.feed(what);
         };
+        {
+            std::lock_guard lock(mu);
+            term.set_own_host({});  // (whatever name the shell there gives its machine)
+        }
         say("\x1b[2mConnecting to " + host + "\xE2\x80\xA6\x1b[0m\r");
         if (!told.exchange(true)) wake();
         std::string there;
@@ -1003,6 +1014,7 @@ std::shared_ptr<TermView> TermTabs::open(const Start& s, std::string* why) {
     const std::string& command = s.command;
     const bool console = s.console;
     auto v = std::make_shared<TermView>();
+    v->term.set_scrollback(host_.scrollback());
     std::string host, there;
     const bool remote = split_remote(dir, &host, &there);
     // A login shell, the user's own (there: the one ssh would start), with
@@ -1141,6 +1153,7 @@ struct SerialCrash final : SerialScan {
 // `crash` says.
 std::shared_ptr<TermView> TermTabs::open_serial(const std::string& dir, const SerialPortId& id, const SerialConfig& cfg, SerialReturn ret, const CrashOptions& crash) {
     auto v = std::make_shared<TermView>();
+    v->term.set_scrollback(host_.scrollback());
     v->dir = dir;  // (Cmd+click on a place the device prints: from the project)
     v->started_ns = now_ns();
     v->serial = std::make_shared<SerialTab>(id, cfg, ret, v->mu, v->term);
@@ -1167,6 +1180,7 @@ std::shared_ptr<TermView> TermTabs::open_serial(const std::string& dir, const Se
 // output; its crash dumps decoded as a serial tab's are.
 std::shared_ptr<TermView> TermTabs::open_link(const std::string& dir, LinkSpec spec, SerialReturn ret, const CrashOptions& crash) {
     auto v = std::make_shared<TermView>();
+    v->term.set_scrollback(host_.scrollback());
     v->dir = dir;  // (Cmd+click on a place the board prints: from the project)
     v->started_ns = now_ns();
     v->link = std::make_shared<LinkTab>(std::move(spec), ret, v->mu, v->term);
@@ -2251,6 +2265,8 @@ void TermTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
     const TabLooks tl = host_.looks();
     Font& font = *tl.font;
     const Theme& theme = *tl.theme;
+    held_until_ns_ = 0;
+    std::vector<std::pair<TermView*, bool>> focus_news;  // (told after: not under its lock)
     for (const Placed& at : on_show) {
         if (fd.popup_count >= std::size(fd.popups)) continue;
         TermView& v = *at.view;
@@ -2270,6 +2286,16 @@ void TermTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
         Term& t = v.term;
         const bool px = t.cell_w() != static_cast<u32>(cw) || t.cell_h() != static_cast<u32>(ch);  // (a new font size: the size in pixels is new)
         t.set_cell_px(static_cast<u32>(cw), static_cast<u32>(ch));
+        // A new width wraps the whole history again, under the lock the
+        // program's output waits on: while the size keeps changing (a split
+        // or the window being dragged) that waits until it has settled, and
+        // the screen is drawn at its old size meanwhile.
+        constexpr u64 kSettleNs = 120'000'000ull;
+        if (const u64 wanted = static_cast<u64>(cols) << 32 | rows; wanted != v.size_wanted) v.size_wanted = wanted, v.size_since = now_ns();
+        if (t.cols() != cols && !px && t.history() > 0 && now_ns() - v.size_since < kSettleNs) {
+            held_until_ns_ = held_until_ns_ ? std::min(held_until_ns_, v.size_since + kSettleNs) : v.size_since + kSettleNs;
+            cols = t.cols(), rows = t.rows();
+        }
         if (t.cols() != cols || t.rows() != rows || px) {  // the tab's size: the program is told (in pixels too, for its pictures)
             if (t.cols() != cols) v.selected = v.selecting = false;  // (its lines are wrapped again: the places chosen are not where they were)
             if (t.cols() != cols || t.rows() != rows) t.resize(cols, rows);
@@ -2278,162 +2304,193 @@ void TermTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
         }
         v.scroll = std::min<u64>(v.scroll, t.history());
         if (v.vi.on) v.scroll = t.history() - std::min<u64>(vi_index(t, v.vi.top), t.history());  // (copy mode's view stays on its lines as the program writes)
-        const u64 lit = host_.find_key(v.doc);  // (a search's matches)
-        // Predictive echo: guesses not echoed in time (a password's prompt)
-        // go, and none are made until Return; those left shown once echoes
-        // are slow (terminal.predict "auto": 30 ms), or always ("on").
-        if (!v.guesses.empty() && now_ns() - v.guesses.front().at > std::max<u64>(1'500'000'000ull, 3 * v.echo_ns)) v.guess_stop(true);
-        const int predict = v.conn ? host_.predict() : 0;
-        const bool guesses = !v.guesses.empty() && v.scroll == 0 && !t.alt_screen() && (predict == 2 || (predict == 1 && v.echo_ns >= 30'000'000ull));
-        v.guess_shown = guesses;
-        u64 key = (guesses ? (v.guess_gen + 1) * 0xD6E8FEB86659FD93ull : 0) ^ lit * 0x9E3779B97F4A7C15ull ^ t.generation() * 1000003ull ^ v.scroll * 7919 ^ font.generation() * 31 ^ (focused ? 1 : 0) ^ static_cast<u64>(cols) << 40 ^
-                  (v.selected ? v.sel_line0 * 131 + v.sel_line1 * 137 + v.sel_col0 * 139 + v.sel_col1 * 149 + 1 : 0) ^ static_cast<u64>(pack(theme.fg)) << 8 ^
-                  static_cast<u64>(pack(theme.bg)) << 20 ^ tl.theme_gen * 0x100000001B3ull ^ (v.vi.on ? (v.vi.gen + 1) * 0xC2B2AE3D27D4EB4Full : 0) ^ (v.broadcast ? 0x5bd1e995ull : 0);
-        if (key != v.drawn || v.cols != cols || v.rows != rows) {
-            v.drawn = key;
-            v.cols = cols, v.rows = rows;
-            v.box.resize(cols, rows);
+        // Focus events (1004): the program told as the keyboard comes and goes.
+        if (t.focus_events() && focused != v.focus_told) focus_news.emplace_back(&v, focused);
+        v.focus_told = focused;
+        // The colours it is drawn with, for a program that asks (OSC 10, 11,
+        // 12 and 4: a light or a dark theme), told again as the theme changes.
+        if (const u64 looks = tl.theme_gen * 0x9E3779B97F4A7C15ull ^ static_cast<u64>(pack(theme.fg)) << 24 ^ pack(theme.bg) ^ static_cast<u64>(pack(theme.cursor)) << 40 ^ 1;
+            looks != v.colours_told) {
+            v.colours_told = looks;
             const bool dark = 0.299f * theme.bg[0] + 0.587f * theme.bg[1] + 0.114f * theme.bg[2] < 0.5f;
-            const u32 fg0 = pack(theme.fg), bg0 = pack(theme.bg);
             u32 ansi16[16];
-            const u32* ansi = nullptr;  // (the theme's 16, if it has them)
-            if (tl.colours && tl.colours->ansi.size() == 16) {
-                for (u32 i = 0; i < 16; ++i) {
-                    const Rgb& c = tl.colours->ansi[i];
-                    const float f[4] = {c.r, c.g, c.b, 1};
-                    ansi16[i] = pack(f);
-                }
-                ansi = ansi16;
+            const bool has16 = tl.colours && tl.colours->ansi.size() == 16;
+            for (u32 i = 0; has16 && i < 16; ++i) {
+                const Rgb& c = tl.colours->ansi[i];
+                const float f[4] = {c.r, c.g, c.b, 1};
+                ansi16[i] = pack(f);
             }
-            Colours pal;
-            pal.inks.push_back(fg0);  // ([0] the default text colour)
-            if (lit) pal.most = kMatchTone - 1;
-            const u64 hist = t.history(), first = hist - v.scroll;  // the line at the top of the view, counted from the oldest
-            for (u32 r = 0; r < rows; ++r) {
-                const u64 line = first + r;
-                const TermCell* cells = line < hist ? t.history_line(line).data() : &t.at(static_cast<u32>(line - hist), 0);
-                const u32 n = line < hist ? static_cast<u32>(std::min<size_t>(t.history_line(line).size(), cols)) : cols;
-                u32* out = v.box.cells.data() + static_cast<size_t>(r) * cols;
-                for (u32 c = 0; c < n; ++c) {
-                    const TermCell& tc = cells[c];
-                    if (tc.attr & TermCell::kWideTail) continue;  // (drawn with its left half)
-                    u32 fg = tc.fg == kTermDefault ? fg0 : (tc.fg >> 24) == 1 ? indexed(tc.fg & 0xFF, dark, ansi) : tc.fg & 0xFFFFFF;
-                    u32 bg = tc.bg == kTermDefault ? bg0 : (tc.bg >> 24) == 1 ? indexed(tc.bg & 0xFF, dark, ansi) : tc.bg & 0xFFFFFF;
-                    if (tc.attr & TermCell::kInverse) std::swap(fg, bg);
-                    if (tc.attr & TermCell::kDim) {  // (halfway to the background)
-                        fg = ((fg >> 16 & 0xFF) + (bg >> 16 & 0xFF)) / 2 << 16 | ((fg >> 8 & 0xFF) + (bg >> 8 & 0xFF)) / 2 << 8 | ((fg & 0xFF) + (bg & 0xFF)) / 2;
+            u32 all[256];
+            for (u32 i = 0; i < 256; ++i) all[i] = indexed(i, dark, has16 ? ansi16 : nullptr);
+            t.set_colours(pack(theme.fg), pack(theme.bg), pack(theme.cursor), all);
+        }
+        // Synchronized output (2026): a screen mid-change is not drawn (what
+        // was drawn before stays), for no more than 150 ms; a frame then.
+        constexpr u64 kHeldMostNs = 150'000'000ull;
+        if (const u64 since = t.synchronized_since(); since && v.cols == cols && v.rows == rows && v.drawn && now_ns() - since < kHeldMostNs) {
+            held_until_ns_ = held_until_ns_ ? std::min(held_until_ns_, since + kHeldMostNs) : since + kHeldMostNs;
+        } else {
+            const u64 lit = host_.find_key(v.doc);  // (a search's matches)
+            // Predictive echo: guesses not echoed in time (a password's prompt)
+            // go, and none are made until Return; those left shown once echoes
+            // are slow (terminal.predict "auto": 30 ms), or always ("on").
+            if (!v.guesses.empty() && now_ns() - v.guesses.front().at > std::max<u64>(1'500'000'000ull, 3 * v.echo_ns)) v.guess_stop(true);
+            const int predict = v.conn ? host_.predict() : 0;
+            const bool guesses = !v.guesses.empty() && v.scroll == 0 && !t.alt_screen() && (predict == 2 || (predict == 1 && v.echo_ns >= 30'000'000ull));
+            v.guess_shown = guesses;
+            u64 key = (guesses ? (v.guess_gen + 1) * 0xD6E8FEB86659FD93ull : 0) ^ lit * 0x9E3779B97F4A7C15ull ^ t.generation() * 1000003ull ^ v.scroll * 7919 ^ font.generation() * 31 ^ (focused ? 1 : 0) ^ static_cast<u64>(cols) << 40 ^
+                      (v.selected ? v.sel_line0 * 131 + v.sel_line1 * 137 + v.sel_col0 * 139 + v.sel_col1 * 149 + 1 : 0) ^ static_cast<u64>(pack(theme.fg)) << 8 ^
+                      static_cast<u64>(pack(theme.bg)) << 20 ^ tl.theme_gen * 0x100000001B3ull ^ (v.vi.on ? (v.vi.gen + 1) * 0xC2B2AE3D27D4EB4Full : 0) ^ (v.broadcast ? 0x5bd1e995ull : 0);
+            if (key != v.drawn || v.cols != cols || v.rows != rows) {
+                v.drawn = key;
+                v.cols = cols, v.rows = rows;
+                v.box.resize(cols, rows);
+                const bool dark = 0.299f * theme.bg[0] + 0.587f * theme.bg[1] + 0.114f * theme.bg[2] < 0.5f;
+                const u32 fg0 = pack(theme.fg), bg0 = pack(theme.bg);
+                u32 ansi16[16];
+                const u32* ansi = nullptr;  // (the theme's 16, if it has them)
+                if (tl.colours && tl.colours->ansi.size() == 16) {
+                    for (u32 i = 0; i < 16; ++i) {
+                        const Rgb& c = tl.colours->ansi[i];
+                        const float f[4] = {c.r, c.g, c.b, 1};
+                        ansi16[i] = pack(f);
                     }
-                    u32 style = (tc.attr & TermCell::kBold ? Font::kBold : 0) | (tc.attr & TermCell::kItalic ? Font::kItalic : 0) |
-                                (tc.attr & TermCell::kUnderline ? Font::kUnderline : 0) | (tc.attr & TermCell::kStrike ? Font::kStrike : 0);
-                    const u32 cp = (tc.attr & TermCell::kHidden) || (tc.cp & kTermCpMask) < 0x20 ? ' ' : tc.cp & kTermCpMask;
-                    u32 g = font.glyph(cp, style && font.ensure_style(style) ? style : 0);
-                    u32 slot = g & (Font::kWide - 1);
-                    u32 slot2 = slot + 1;  // (a wide one's right half)
-                    if ((tc.cp >> kTermClusterShift) && cp != ' ') {
-                        // A cluster: an emoji sequence (a skin tone, VS16) as the
-                        // colour font's one picture of it, where it has one;
-                        // else each mark drawn over the character, as the
-                        // editor draws them (textbox.hpp).
-                        const std::u32string all = term_cluster(tc.cp);
-                        const bool wide = (g & Font::kWide) || (tc.attr & TermCell::kWide);
-                        u32 whole = 0;
-                        if (wide && all.size() <= 12) {
-                            u32 seq[12];
-                            for (size_t k = 0; k < all.size(); ++k) seq[k] = static_cast<u32>(all[k]);
-                            whole = font.sequence_glyph(seq, all.size());
+                    ansi = ansi16;
+                }
+                Colours pal;
+                pal.inks.push_back(fg0);  // ([0] the default text colour)
+                if (lit) pal.most = kMatchTone - 1;
+                const u64 hist = t.history(), first = hist - v.scroll;  // the line at the top of the view, counted from the oldest
+                for (u32 r = 0; r < rows; ++r) {
+                    const u64 line = first + r;
+                    const TermCell* cells = line < hist ? t.history_line(line).data() : &t.at(static_cast<u32>(line - hist), 0);
+                    const u32 n = line < hist ? static_cast<u32>(std::min<size_t>(t.history_line(line).size(), cols)) : cols;
+                    u32* out = v.box.cells.data() + static_cast<size_t>(r) * cols;
+                    for (u32 c = 0; c < n; ++c) {
+                        const TermCell& tc = cells[c];
+                        if (tc.attr & TermCell::kWideTail) continue;  // (drawn with its left half)
+                        u32 fg = tc.fg == kTermDefault ? fg0 : (tc.fg >> 24) == 1 ? indexed(tc.fg & 0xFF, dark, ansi) : tc.fg & 0xFFFFFF;
+                        u32 bg = tc.bg == kTermDefault ? bg0 : (tc.bg >> 24) == 1 ? indexed(tc.bg & 0xFF, dark, ansi) : tc.bg & 0xFFFFFF;
+                        if (tc.attr & TermCell::kInverse) std::swap(fg, bg);
+                        if (tc.attr & TermCell::kDim) {  // (halfway to the background)
+                            fg = ((fg >> 16 & 0xFF) + (bg >> 16 & 0xFF)) / 2 << 16 | ((fg >> 8 & 0xFF) + (bg >> 8 & 0xFF)) / 2 << 8 | ((fg & 0xFF) + (bg & 0xFF)) / 2;
                         }
-                        if (whole) {
-                            slot = whole, slot2 = whole + 1;
-                            g |= Font::kWide;
-                        } else {
-                            u32 right = (g & Font::kWide) ? slot + 1 : font.glyph(' ') & (Font::kWide - 1);
-                            for (size_t k = 1; k < all.size(); ++k) {
-                                const u32 m = static_cast<u32>(all[k]);
-                                if (m == 0x200D || m - 0xFE00 < 16 || m - 0x1F3FB < 5 || m == 0x200B || m == 0x200C) continue;  // (joiners, selectors, skin tones: nothing drawn)
-                                if (!wide) {
-                                    slot = font.mark(slot, m) & (Font::kWide - 1);
-                                } else {
-                                    slot = font.mark(slot, m, 1) & (Font::kWide - 1);
-                                    right = font.mark(right, m, 2) & (Font::kWide - 1);
-                                }
+                        u32 style = (tc.attr & TermCell::kBold ? Font::kBold : 0) | (tc.attr & TermCell::kItalic ? Font::kItalic : 0) |
+                                    (tc.attr & TermCell::kUnderline ? Font::kUnderline : 0) | (tc.attr & TermCell::kStrike ? Font::kStrike : 0);
+                        const u32 cp = (tc.attr & TermCell::kHidden) || (tc.cp & kTermCpMask) < 0x20 ? ' ' : tc.cp & kTermCpMask;
+                        u32 g = font.glyph(cp, style && font.ensure_style(style) ? style : 0);
+                        u32 slot = g & (Font::kWide - 1);
+                        u32 slot2 = slot + 1;  // (a wide one's right half)
+                        if ((tc.cp >> kTermClusterShift) && cp != ' ') {
+                            // A cluster: an emoji sequence (a skin tone, VS16) as the
+                            // colour font's one picture of it, where it has one;
+                            // else each mark drawn over the character, as the
+                            // editor draws them (textbox.hpp).
+                            const std::u32string all = term_cluster(tc.cp);
+                            const bool wide = (g & Font::kWide) || (tc.attr & TermCell::kWide);
+                            u32 whole = 0;
+                            if (wide && all.size() <= 12) {
+                                u32 seq[12];
+                                for (size_t k = 0; k < all.size(); ++k) seq[k] = static_cast<u32>(all[k]);
+                                whole = font.sequence_glyph(seq, all.size());
                             }
-                            slot2 = right;
-                            if (wide) g |= Font::kWide;
+                            if (whole) {
+                                slot = whole, slot2 = whole + 1;
+                                g |= Font::kWide;
+                            } else {
+                                u32 right = (g & Font::kWide) ? slot + 1 : font.glyph(' ') & (Font::kWide - 1);
+                                for (size_t k = 1; k < all.size(); ++k) {
+                                    const u32 m = static_cast<u32>(all[k]);
+                                    if (m == 0x200D || m - 0xFE00 < 16 || m - 0x1F3FB < 5 || m == 0x200B || m == 0x200C) continue;  // (joiners, selectors, skin tones: nothing drawn)
+                                    if (!wide) {
+                                        slot = font.mark(slot, m) & (Font::kWide - 1);
+                                    } else {
+                                        slot = font.mark(slot, m, 1) & (Font::kWide - 1);
+                                        right = font.mark(right, m, 2) & (Font::kWide - 1);
+                                    }
+                                }
+                                slot2 = right;
+                                if (wide) g |= Font::kWide;
+                            }
+                        }
+                        u32 cell = slot | pal.ink(fg) << kCellInkShift;
+                        if (const u32 tone = pal.back(bg, bg0)) cell |= kCellSelected | tone << kCellDecoShift;
+                        // Selected: its own tone.
+                        auto in_selection = [&](u32 col) {
+                            if (!v.selected) return false;
+                            const bool after_start = line > v.sel_line0 || (line == v.sel_line0 && col >= v.sel_col0);
+                            const bool before_end = line < v.sel_line1 || (line == v.sel_line1 && col < v.sel_col1);
+                            return after_start && before_end;
+                        };
+                        if (in_selection(c)) cell = (cell & ~(kCellDecoMask)) | kCellSelected | kSelectionTone << kCellDecoShift;
+                        out[c] = cell;
+                        if ((g & Font::kWide) || (tc.attr & TermCell::kWide)) {
+                            if (c + 1 < cols) out[c + 1] = (cell & ~0xFFFFu) | ((g & Font::kWide) ? slot2 : font.glyph(' ') & (Font::kWide - 1));
                         }
                     }
-                    u32 cell = slot | pal.ink(fg) << kCellInkShift;
-                    if (const u32 tone = pal.back(bg, bg0)) cell |= kCellSelected | tone << kCellDecoShift;
-                    // Selected: its own tone.
-                    auto in_selection = [&](u32 col) {
-                        if (!v.selected) return false;
-                        const bool after_start = line > v.sel_line0 || (line == v.sel_line0 && col >= v.sel_col0);
-                        const bool before_end = line < v.sel_line1 || (line == v.sel_line1 && col < v.sel_col1);
-                        return after_start && before_end;
-                    };
-                    if (in_selection(c)) cell = (cell & ~(kCellDecoMask)) | kCellSelected | kSelectionTone << kCellDecoShift;
-                    out[c] = cell;
-                    if ((g & Font::kWide) || (tc.attr & TermCell::kWide)) {
-                        if (c + 1 < cols) out[c + 1] = (cell & ~0xFFFFu) | ((g & Font::kWide) ? slot2 : font.glyph(' ') & (Font::kWide - 1));
+                    // The rest of a line from the history that is shorter than the view.
+                    for (u32 c = n; c < cols; ++c) out[c] = font.glyph(' ') & (Font::kWide - 1);
+                }
+                // The guesses, underlined, where their echo will be.
+                if (guesses)
+                    for (const TermView::Guess& g : v.guesses) {
+                        if (g.row >= rows || g.col >= cols) continue;
+                        const u32 style = font.ensure_style(Font::kUnderline) ? Font::kUnderline : 0;
+                        v.box.cells[static_cast<size_t>(g.row) * cols + g.col] = (font.glyph(g.cp, style) & (Font::kWide - 1)) | pal.ink(fg0) << kCellInkShift;
                     }
+                // A search's matches, the one chosen as what is selected.
+                if (lit) {
+                    std::vector<TermLit> found;
+                    host_.find_lit(v.doc, (t.alt_screen() ? 0 : t.lines_gone()) + first, rows, cols, t.alt_screen(), &found);
+                    for (const TermLit& m : found)
+                        for (u32 c = m.col0; c < m.col1 && c < cols; ++c) {
+                            u32& cell = v.box.cells[static_cast<size_t>(m.row) * cols + c];
+                            cell = (cell & ~kCellDecoMask) | kCellSelected | (m.chosen ? kSelectionTone : kMatchTone) << kCellDecoShift;
+                        }
                 }
-                // The rest of a line from the history that is shorter than the view.
-                for (u32 c = n; c < cols; ++c) out[c] = font.glyph(' ') & (Font::kWide - 1);
-            }
-            // The guesses, underlined, where their echo will be.
-            if (guesses)
-                for (const TermView::Guess& g : v.guesses) {
-                    if (g.row >= rows || g.col >= cols) continue;
-                    const u32 style = font.ensure_style(Font::kUnderline) ? Font::kUnderline : 0;
-                    v.box.cells[static_cast<size_t>(g.row) * cols + g.col] = (font.glyph(g.cp, style) & (Font::kWide - 1)) | pal.ink(fg0) << kCellInkShift;
+                // The cursor: a block where it is, the character on it in the background's colour.
+                // Or the shape the program asked for (DECSCUSR: 3 and 4 an
+                // underline, 5 and 6 a bar, Vim's Insert mode's), in the text's colour.
+                if (v.scroll == 0 && t.cursor_visible() && !v.ended && !v.vi.on) {
+                    u32& cell = v.box.cells[static_cast<size_t>(t.cursor_row()) * cols + t.cursor_col()];
+                    const u32 shape = t.cursor_shape();
+                    if (focused && shape >= 3) cell = (cell & ~0xFFFFu) | (font.mark(cell & 0xFFFFu, shape >= 5 ? Font::kMarkBar : Font::kMarkUnderline) & (Font::kWide - 1));
+                    else if (focused) cell = (cell & 0xFFFFu) | pal.ink(bg0) << kCellInkShift | kCellSelected;
+                    else cell = (cell & ~(kCellDecoMask | kCellSelected)) | kCellSelected | kSelectionTone << kCellDecoShift;  // (an outline would be better: dim)
                 }
-            // A search's matches, the one chosen as what is selected.
-            if (lit) {
-                std::vector<TermLit> found;
-                host_.find_lit(v.doc, (t.alt_screen() ? 0 : t.lines_gone()) + first, rows, cols, t.alt_screen(), &found);
-                for (const TermLit& m : found)
-                    for (u32 c = m.col0; c < m.col1 && c < cols; ++c) {
-                        u32& cell = v.box.cells[static_cast<size_t>(m.row) * cols + c];
-                        cell = (cell & ~kCellDecoMask) | kCellSelected | (m.chosen ? kSelectionTone : kMatchTone) << kCellDecoShift;
+                // Words of blit's own over a row, from a column: in the selection's tone.
+                auto label = [&](u32 row, u32 col, std::string_view text) {
+                    u32* out = v.box.cells.data() + static_cast<size_t>(row) * cols;
+                    for (size_t k = 0; k < text.size() && col < cols;) {
+                        const Decoded d = decode_utf8(reinterpret_cast<const u8*>(text.data()) + k, text.size() - k);
+                        k += d.len;
+                        const u32 cp = d.cp;
+                        out[col++] = (font.glyph(cp) & (Font::kWide - 1)) | pal.ink(fg0) << kCellInkShift | kCellSelected | kSelectionTone << kCellDecoShift;
                     }
-            }
-            // The cursor: a block where it is, the character on it in the background's colour.
-            if (v.scroll == 0 && t.cursor_visible() && !v.ended && !v.vi.on) {
-                u32& cell = v.box.cells[static_cast<size_t>(t.cursor_row()) * cols + t.cursor_col()];
-                if (focused) cell = (cell & 0xFFFFu) | pal.ink(bg0) << kCellInkShift | kCellSelected;
-                else cell = (cell & ~(kCellDecoMask | kCellSelected)) | kCellSelected | kSelectionTone << kCellDecoShift;  // (an outline would be better: dim)
-            }
-            // Words of blit's own over a row, from a column: in the selection's tone.
-            auto label = [&](u32 row, u32 col, std::string_view text) {
-                u32* out = v.box.cells.data() + static_cast<size_t>(row) * cols;
-                for (size_t k = 0; k < text.size() && col < cols;) {
-                    const Decoded d = decode_utf8(reinterpret_cast<const u8*>(text.data()) + k, text.size() - k);
-                    k += d.len;
-                    const u32 cp = d.cp;
-                    out[col++] = (font.glyph(cp) & (Font::kWide - 1)) | pal.ink(fg0) << kCellInkShift | kCellSelected | kSelectionTone << kCellDecoShift;
+                };
+                // Copy mode: its cursor, a block, and its status over the view's last row.
+                if (v.vi.on) {
+                    const u64 cur = vi_index(t, v.vi.line);
+                    if (cur >= first && cur < first + rows) {
+                        u32& cell = v.box.cells[static_cast<size_t>(cur - first) * cols + std::min(v.vi.col, cols - 1)];
+                        cell = (cell & 0xFFFFu) | pal.ink(bg0) << kCellInkShift | kCellSelected;
+                    }
+                    std::string right;
+                    const std::string left = " " + vi_status(v, &right);
+                    right += " ";
+                    u32* out = v.box.cells.data() + static_cast<size_t>(rows - 1) * cols;
+                    for (u32 c = 0; c < cols; ++c) out[c] = (font.glyph(' ') & (Font::kWide - 1)) | kCellSelected | kSelectionTone << kCellDecoShift;
+                    label(rows - 1, 0, left);
+                    if (right.size() + left.size() < cols) label(rows - 1, cols - static_cast<u32>(right.size()), right);
                 }
-            };
-            // Copy mode: its cursor, a block, and its status over the view's last row.
-            if (v.vi.on) {
-                const u64 cur = vi_index(t, v.vi.line);
-                if (cur >= first && cur < first + rows) {
-                    u32& cell = v.box.cells[static_cast<size_t>(cur - first) * cols + std::min(v.vi.col, cols - 1)];
-                    cell = (cell & 0xFFFFu) | pal.ink(bg0) << kCellInkShift | kCellSelected;
-                }
-                std::string right;
-                const std::string left = " " + vi_status(v, &right);
-                right += " ";
-                u32* out = v.box.cells.data() + static_cast<size_t>(rows - 1) * cols;
-                for (u32 c = 0; c < cols; ++c) out[c] = (font.glyph(' ') & (Font::kWide - 1)) | kCellSelected | kSelectionTone << kCellDecoShift;
-                label(rows - 1, 0, left);
-                if (right.size() + left.size() < cols) label(rows - 1, cols - static_cast<u32>(right.size()), right);
+                // Typing broadcast to it: said at its top right.
+                if (v.broadcast && cols > 12) label(0, cols - 11, " BROADCAST ");
+                for (u32 i = 0; i < 32; ++i) rgb_of(i < pal.inks.size() ? pal.inks[i] : fg0, v.palette[i]);
+                for (u32 i = 1; i < kSelectionTone; ++i) rgb_of(i - 1 < pal.backs.size() ? pal.backs[i - 1] : bg0, v.tones[i]);
+                std::memcpy(v.tones[kSelectionTone], theme.sel, sizeof v.tones[kSelectionTone]);
+                if (lit)  // (as a match in the text is lit: the background a way toward the theme's tint)
+                    for (int k = 0; k < 3; ++k) v.tones[kMatchTone][k] = theme.bg[k] + (theme.tint[k] - theme.bg[k]) * 0.4f;
             }
-            // Typing broadcast to it: said at its top right.
-            if (v.broadcast && cols > 12) label(0, cols - 11, " BROADCAST ");
-            for (u32 i = 0; i < 32; ++i) rgb_of(i < pal.inks.size() ? pal.inks[i] : fg0, v.palette[i]);
-            for (u32 i = 1; i < kSelectionTone; ++i) rgb_of(i - 1 < pal.backs.size() ? pal.backs[i - 1] : bg0, v.tones[i]);
-            std::memcpy(v.tones[kSelectionTone], theme.sel, sizeof v.tones[kSelectionTone]);
-            if (lit)  // (as a match in the text is lit: the background a way toward the theme's tint)
-                for (int k = 0; k < 3; ++k) v.tones[kMatchTone][k] = theme.bg[k] + (theme.tint[k] - theme.bg[k]) * 0.4f;
         }
         Popup& q = fd.popups[fd.popup_count++];
         q = Popup{};
@@ -2450,6 +2507,7 @@ void TermTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
         if (!t.pictures().empty() || !v.pics.empty()) pictures(fd, v, x, y, w, h, cw, ch, gpu_);
         if (!t.commands().empty()) marks(fd, v, x, y, w, h, cw, ch, font, theme, at.font);
     }
+    for (const auto& [v, in] : focus_news) v->send(in ? "\x1b[I" : "\x1b[O");
 }
 
 // ---------------------------------------------------------------- keys, text, the mouse
@@ -2534,6 +2592,7 @@ bool TermTabs::broadcasting(const TermView& v) { return v.broadcast; }
 TermTabs::Key TermTabs::key(TermView& v, const SDL_KeyboardEvent& k, bool command) {
     Key took = Key::kTook;
     const bool cmd = k.mod & kPrimaryMod, ctrl = k.mod & SDL_KMOD_CTRL, alt = k.mod & SDL_KMOD_ALT, shift = k.mod & SDL_KMOD_SHIFT;
+    v.alt_text = false;  // (a key's text, Meta's: only the text that comes with this key)
     if ((v.keep || v.stream()) && k.key == SDLK_F8 && !ctrl && !alt && !(k.mod & SDL_KMOD_GUI)) return Key::kNotMine;  // (a build's output, a board's: F8 is the editor's, their problems)
     // The editor's own shortcuts stay its (Cmd+W, Cmd+T, Cmd+1 ...), but for
     // copying, pasting, choosing all and clearing. Where Ctrl is the editor's
@@ -2637,12 +2696,21 @@ TermTabs::Key TermTabs::key(TermView& v, const SDL_KeyboardEvent& k, bool comman
         return Key::kChanged;
     }
     bool app_keys;
+    u32 kitty, other_keys;
     {
         std::lock_guard lock(v.mu);
         app_keys = v.term.app_cursor_keys();
+        kitty = v.term.kitty_keys(), other_keys = v.term.modify_other_keys();
     }
     // A key's modifiers, as xterm numbers them in "\e[1;<n>X".
     const int mods = 1 + (shift ? 1 : 0) + (alt ? 2 : 0) + (ctrl ? 4 : 0);
+    // Keys a program asked to have told apart (Shift+Return from Return,
+    // Ctrl+I from Tab, Esc from the start of a sequence): the kitty keyboard
+    // protocol's (its flag 1: CSI code;mods u), or xterm's modifyOtherKeys 2
+    // (CSI 27;mods;code ~).
+    const bool apart = kitty & 1;
+    auto csi_u = [&](int code) { return "\x1b[" + std::to_string(code) + (mods > 1 ? ";" + std::to_string(mods) : "") + "u"; };
+    auto other = [&](int code) { return "\x1b[27;" + std::to_string(mods) + ";" + std::to_string(code) + "~"; };
     auto cursor = [&](char c) {
         if (mods > 1) return std::string("\x1b[1;") + std::to_string(mods) + c;
         return std::string(app_keys ? "\x1bO" : "\x1b[") + c;
@@ -2651,13 +2719,20 @@ TermTabs::Key TermTabs::key(TermView& v, const SDL_KeyboardEvent& k, bool comman
     std::string s;
     switch (k.key) {
         case SDLK_RETURN:
-        case SDLK_KP_ENTER: s = alt ? "\x1b\r" : v.stream() ? v.stream()->return_bytes() : "\r"; break;  // (a serial tab's: CR, LF or both, as chosen)
-        case SDLK_BACKSPACE: s = ctrl ? "\x08" : alt ? "\x1b\x7f" : "\x7f"; break;
+        case SDLK_KP_ENTER:
+            if (apart && mods > 1) s = csi_u(13);
+            else if (other_keys == 2 && (shift || ctrl)) s = other(13);
+            else s = alt ? "\x1b\r" : v.stream() ? v.stream()->return_bytes() : "\r";  // (a serial tab's: CR, LF or both, as chosen)
+            break;
+        case SDLK_BACKSPACE:
+            if (apart && mods > 1) s = csi_u(127);
+            else s = ctrl ? "\x08" : alt ? "\x1b\x7f" : "\x7f";
+            break;
         case SDLK_TAB:
             if (ctrl) return Key::kNotMine;  // (the editor's: the next tab)
-            s = shift ? "\x1b[Z" : "\t";
+            s = apart && mods > 1 ? csi_u(9) : shift ? "\x1b[Z" : "\t";
             break;
-        case SDLK_ESCAPE: s = "\x1b"; break;
+        case SDLK_ESCAPE: s = apart ? csi_u(27) : "\x1b"; break;
         case SDLK_UP: s = cursor('A'); break;
         case SDLK_DOWN: s = cursor('B'); break;
         case SDLK_RIGHT: s = cursor('C'); break;
@@ -2681,7 +2756,12 @@ TermTabs::Key TermTabs::key(TermView& v, const SDL_KeyboardEvent& k, bool comman
         case SDLK_F11: s = tilde(23); break;
         case SDLK_F12: s = tilde(24); break;
         default:
-            if (ctrl && !(k.mod & SDL_KMOD_GUI)) {  // Ctrl+letter and the like: the control characters
+            if ((ctrl || (alt && kPrimaryMod != SDL_KMOD_GUI)) && !(k.mod & SDL_KMOD_GUI) && (apart || other_keys == 2) && k.key >= 0x20 && k.key < 0x7F) {
+                // (Asked for: Ctrl+ or Alt+ any key told as its own code,
+                // unshifted, with the modifiers; its text not typed after it.)
+                s = apart ? csi_u(static_cast<int>(k.key)) : other(static_cast<int>(k.key));
+                took = Key::kTookKey;
+            } else if (ctrl && !(k.mod & SDL_KMOD_GUI)) {  // Ctrl+letter and the like: the control characters
                 const SDL_Keycode key = k.key;
                 if (key >= SDLK_A && key <= SDLK_Z) s = std::string(1, static_cast<char>(key - SDLK_A + 1));
                 else if (key == SDLK_SPACE || key == SDLK_2) s = std::string(1, '\0');
@@ -2694,6 +2774,11 @@ TermTabs::Key TermTabs::key(TermView& v, const SDL_KeyboardEvent& k, bool comman
             } else if (alt && kPrimaryMod != SDL_KMOD_GUI && k.key >= SDLK_A && k.key <= SDLK_Z) {  // (Alt is Meta; on a Mac, Option types letters of its own)
                 s = std::string("\x1b") + static_cast<char>(shift ? 'A' + (k.key - SDLK_A) : 'a' + (k.key - SDLK_A));
                 took = Key::kTookKey;
+            } else if (alt && kPrimaryMod != SDL_KMOD_GUI && k.key >= 0x20 && k.key < 0x7F) {
+                // Alt with any other key that types (Alt+., Alt+digit, Alt+/):
+                // ESC and its text, as it comes (shifted as the layout has it).
+                v.alt_text = true;
+                return Key::kTook;
             }
             break;
     }
@@ -2726,6 +2811,10 @@ bool TermTabs::text(TermView& v, const char* text) {
     }
     v.scroll = 0;
     v.selected = false;
+    if (std::exchange(v.alt_text, false)) {  // (Meta: ESC before it, and nothing guessed)
+        type(v, std::string("\x1b") + text);
+        return false;
+    }
     const bool guessed = guess(v, text);  // (before it is sent: its echo may come at once)
     type(v, text);
     return guessed;

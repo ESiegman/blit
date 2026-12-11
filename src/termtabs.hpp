@@ -89,6 +89,8 @@ public:
         virtual void broadcast(const TermView& from, std::string_view bytes) = 0;
         // Predictive echo for a terminal on another machine (terminal.predict): 0 off, 1 once echoes are slow, 2 on.
         virtual int predict() { return 1; }
+        // How many lines a terminal keeps above its screen (terminal.scrollback).
+        virtual size_t scrollback() { return 10000; }
     };
 
     TermTabs(Host& host, Renderer& gpu);
@@ -207,6 +209,9 @@ public:
         Font* font = nullptr;  // the size its split is zoomed to (its cells' size); null: the window's
     };
     void layout(std::span<const Placed> on_show, FrameDesc& fd);
+    // When a frame is due next by itself (now_ns()'s time; 0: none): a
+    // terminal whose screen was held mid-change (synchronized output) as laid out.
+    u64 held_until() const { return held_until_ns_; }
     // The cell under a point (line counted from the oldest in the history), as last laid out.
     static bool hit(TermView& v, int px, int py, int cw, int ch, u64* line, u32* col);
     // Where its cursor is, in pixels (its cell's top left), as last laid out: false where it is not on show.
@@ -261,6 +266,7 @@ private:
     Host& host_;
     Renderer& gpu_;
     std::string clip_;  // (a scripted run's clipboard)
+    u64 held_until_ns_ = 0;
     void copy(TermView& v);
     void paste(TermView& v);
     void type(TermView& v, std::string_view bytes);  // as typed: and to the others, while it broadcasts

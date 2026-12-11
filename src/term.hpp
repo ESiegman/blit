@@ -113,6 +113,8 @@ public:
     using PictureReader = bool (*)(std::string_view bytes, std::vector<u8>* rgba, u32* w, u32* h);
     static void set_picture_reader(PictureReader r);
     explicit Term(u32 cols = 80, u32 rows = 24, size_t scrollback = 10000);
+    // How many lines the history keeps (the oldest beyond that go now).
+    void set_scrollback(size_t lines);
 
     void resize(u32 cols, u32 rows);
     // A cell's size in pixels, as it is drawn: what a picture's size is
@@ -162,9 +164,8 @@ public:
     // block, 3 and 4 an underline, 5 and 6 a bar.
     u32 cursor_shape() const { return cursor_shape_; }
     // How keys are to be told (what the program asked for): the kitty
-    // keyboard protocol's flags (1 disambiguate, 2 report event types, 4
-    // alternate keys, 8 every key as an escape code, 16 associated text;
-    // its stack, the screen's own), and xterm's modifyOtherKeys (0, 1, 2).
+    // keyboard protocol's flags (of them only 1, disambiguate, is done; its
+    // stack, the screen's own), and xterm's modifyOtherKeys (0, 1, 2).
     u32 kitty_keys() const { return kitty_keys_[alt_ ? 1 : 0].empty() ? 0 : kitty_keys_[alt_ ? 1 : 0].back(); }
     u32 modify_other_keys() const { return modify_other_keys_; }
     // The colours it is drawn with, for a program that asks (OSC 10, 11, 12
@@ -177,6 +178,10 @@ public:
     void set_pen(const TermCell& p) { pen_ = p; }
     const std::string& title() const { return title_; }
     const std::string& cwd() const { return cwd_; }  // from OSC 7, a path
+    // The machine its shell runs on, by name (this one's, at first; ""
+    // for a terminal on another machine: whatever its shell says). An OSC 7
+    // naming another host (the shell of an ssh run in it) is not its folder.
+    void set_own_host(std::string host) { own_host_ = std::move(host); }
     u64 bells() const { return bells_; }
     u64 generation() const { return generation_; }  // counts up with every change
 
@@ -297,7 +302,7 @@ private:
     u32 utf8_cp_ = 0;
     int utf8_left_ = 0;
 
-    std::string reply_, title_, cwd_;
+    std::string reply_, title_, cwd_, own_host_;
     u64 bells_ = 0, generation_ = 0;
 
     // What a shell says of its commands; links; the clipboard and notifications, until taken.
@@ -306,6 +311,8 @@ private:
     bool marked_ = false;
     std::vector<std::string> links_;       // [n - 1]: link n's address
     std::map<std::string, u16> link_ids_;  // (an address with its id= parameter, to its number)
+    std::vector<u16> links_free_;          // (numbers no cell holds any more: links_collect)
+    void links_collect();
     std::string clipboard_;
     bool clipboard_set_ = false;
     std::vector<TermNote> notes_;

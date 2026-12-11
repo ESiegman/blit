@@ -62,6 +62,7 @@ struct App::Terms final : TermTabs::Host {
         return true;
     }
     void broadcast(const TermView& from, std::string_view bytes) override { app.term_broadcast_to(from, bytes); }
+    size_t scrollback() override { return static_cast<size_t>(app.cfg_.term_scrollback); }
     int predict() override { return app.cfg_.term_predict == "off" ? 0 : app.cfg_.term_predict == "on" ? 2 : 1; }
 };
 
@@ -874,9 +875,11 @@ void App::term_layout(FrameDesc& fd) {
     std::vector<TermTabs::Placed> on_show;
     for (const std::unique_ptr<Pane>& pane : panes_)
         if (pane->doc && pane->doc->term)
-            on_show.push_back({pane->doc->term.get(), pane->x0, pane->text_y, pane->x1 - pane->x0, pane->y1 - pane->text_y, pane.get() == pane_ && !find_open_ && !panel_has_keyboard(), pane->font});
+            on_show.push_back({pane->doc->term.get(), pane->x0, pane->text_y, pane->x1 - pane->x0, pane->y1 - pane->text_y, pane.get() == pane_ && !find_open_ && !panel_has_keyboard() && front_, pane->font});
     if (pane_->doc && pane_->doc->term && !TermTabs::keep(*pane_->doc->term) && !TermTabs::follow(*pane_->doc->term)) term_last_ = pane_->doc->id;  // (where sent lines go)
     if (!on_show.empty()) terms().tabs.layout(on_show, fd);
+    // (A screen held mid-change, synchronized output: drawn by then all the same.)
+    if (const u64 held = on_show.empty() ? 0 : terms().tabs.held_until()) term_guess_due_ns_ = term_guess_due_ns_ ? std::min(term_guess_due_ns_, held) : held;
 }
 
 // The terminals in front of their splits.
@@ -1117,8 +1120,8 @@ void App::term_select_output() {
 std::string App::term_marks_dump() { return pane_->doc->term ? TermTabs::marks_dump(*pane_->doc->term) : "no terminal"; }
 
 // Cmd+click on a link a program put on its text: a file's (file://, on the
-// machine the terminal is on) opened in a split with text; another kind,
-// by the system's opener.
+// machine the terminal is on) opened in a split with text; a web page's or
+// mail's, by the system's opener; another kind, the same once allowed.
 void App::term_open_uri(const std::string& uri, const std::string& dir) {
     if (uri.starts_with("file://")) {
         const size_t slash = uri.find('/', 7);
@@ -1143,7 +1146,19 @@ void App::term_open_uri(const std::string& uri, const std::string& dir) {
     if (std::string host, there; split_remote(dir, &host, &there) && (uri.starts_with("http://") || uri.starts_with("https://")))
         if (const std::vector<PrintedPort> ports = blit::ports_printed(uri); ports.size() == 1 && uri.find(ports[0].url) == 0 && !ports[0].url.empty())
             return forward_browse(host, ports[0].port, uri);
-    open_url(uri);
+    // Any other scheme is asked about first, the whole address shown: a link
+    // in untrusted output (another machine's, a file cat'ed) can hide one
+    // that starts an app (smb:, vscode:, x-apple.systempreferences:) behind
+    // harmless text.
+    std::string scheme = uri.substr(0, uri.find(':'));
+    for (char& c : scheme) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    if (scheme == "http" || scheme == "https" || scheme == "mailto") return open_url(uri);
+    std::string shown = uri.substr(0, 300);
+    for (char& c : shown)
+        if (static_cast<unsigned char>(c) < 0x20 || c == 0x7F) c = ' ';
+    find_choose_item("The link is not a web page's: open " + shown + (uri.size() > 300 ? "\xE2\x80\xA6" : "") + "?", {"Open it", "Cancel"}, [this, uri](int i) {
+        if (i == 0) open_url(uri);
+    });
 }
 
 // ---------------------------------------------------------------- copy mode, pasting, broadcasting, sending lines

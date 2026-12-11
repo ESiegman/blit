@@ -2237,6 +2237,7 @@ void App::handle_event(const SDL_Event& e) {
             py_again(false);  // and the projects' Pythons (a venv made or taken away)
             if (cfg_.git) git_.refresh();
             script_focus(true);  // and init.lua, if it was changed in another program
+            dirty_ = true;       // (a terminal's cursor, and its program told: focus events)
             break;
         case SDL_EVENT_WINDOW_FOCUS_LOST:
             front_ = false;  // (a task that ends now says so in a notification: appbuild.cpp)
@@ -2244,6 +2245,7 @@ void App::handle_event(const SDL_Event& e) {
             drag_cancel();
             text_press_ = false;
             if (script_) script_focus(false);
+            dirty_ = true;
             break;
         case SDL_EVENT_KEY_DOWN:
             on_key(latin_key(e.key));  // (a chord on a Russian or Greek layout as the key in its place on a US one: appdesktop.cpp)

@@ -1217,6 +1217,25 @@ u32 Font::mark(u32 base, u32 cp, u32 half) {
 // accent on a capital, a second accent over the first) goes up until it
 // clears it, as far as the cell allows.
 u32 Font::compose_mark(u32 base, u32 cp, u32 half) {
+    if (cp == kMarkBar || cp == kMarkUnderline) {  // (a cursor's shape: full ink, over a copy of the cell)
+        const u32 gen = generation_;
+        const u32 slot = alloc_slots(1);
+        if (slot == kNoSlot) return base;
+        if (generation_ != gen) {
+            clear_slot(slot);
+            return slot;
+        }
+        copy_slot(base, slot);
+        const int sx = static_cast<int>(slot % cols_) * cell_w_, sy = static_cast<int>(slot / cols_) * cell_h_;
+        const int bar = std::max(1, cell_w_ / 8), line = std::max(1, cell_h_ / 12);
+        for (int y = 0; y < cell_h_; ++y) {
+            u8* row = pixels_ + static_cast<size_t>(sy + y) * atlas_w_ + sx;
+            for (int x = 0; x < cell_w_; ++x)
+                if (cp == kMarkBar ? x < bar : y >= cell_h_ - line) row[x] = 255;
+        }
+        mark_dirty(slot);
+        return slot;
+    }
     if (!cp_extends(cp) || cp == 0x200C || cp == 0x200D || cp - 0xFE00 < 16 || cp - 0x1F3FB < 5 || cp - 0xE0000 < 0x1000) return base;  // (nothing to see)
     u32 gi = 0;
     FT_Face f = face_for(cp, &gi);
