@@ -10,24 +10,44 @@
 # GCC 16 from the GCC project's own image: Ubuntu's g++-16 is a snapshot
 # from before the release, without all of C++26's library that blit uses.
 # Mesa's lavapipe is the Vulkan device (no GPU on CI): what --software
-# picks on a machine that has one.
-FROM gcc:16 AS gcc
+# picks on a machine that has one. SDL3 is built from its sources at the
+# release blit is released with (3.4.20, as packaging/linux/build.sh and the
+# Mac release build it), not Ubuntu's. Weston, headless, is the Wayland
+# compositor tests/xwindows.py opens real windows on, as well as Xvfb.
+# The tools behind the suites' "real tool" cases are all here (perf, rr,
+# QEMU for RISC-V, GHDL, openFPGALoader, Jupyter's kernel, Hypothesis,
+# pyarrow, uv), so that those cases run rather than skip: .github/ci/ctest.py
+# fails a case on its expected list that skips (BLIT_CI_EXPECT).
+#
+# Both images by digest: a tag moves, and this file's hash is the image's
+# tag (.github/actions/linux-image), so a new digest here builds a new one.
+FROM gcc:16@sha256:05005d4d1cb504925eb8241930b9fb8c8ade4b09d031b14943781391d6086cde AS gcc
 
-FROM ubuntu:26.04
+FROM ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
       cmake ninja-build pkg-config ccache git ca-certificates curl file xxd make procps less bsdextrautils locales tzdata \
-      libsdl3-dev libfreetype-dev libfontconfig-dev zlib1g-dev libvulkan-dev mesa-vulkan-drivers vulkan-tools \
+      libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxfixes-dev libxtst-dev \
+      libxkbcommon-dev libwayland-dev wayland-protocols libegl-dev libdecor-0-dev weston \
+      libfreetype-dev libfontconfig-dev zlib1g-dev libvulkan-dev mesa-vulkan-drivers vulkan-tools \
       libpng-dev libturbojpeg0-dev libgif-dev libwebp-dev librsvg2-dev libcairo2-dev libpoppler-glib-dev \
       fonts-dejavu-core xvfb \
       python3 python3-venv python3-pip python3-pytest python3-coverage python3-numpy python3-h5py python3-openpyxl \
-      python3-tqdm python3-matplotlib python3-debugpy \
+      python3-tqdm python3-matplotlib python3-debugpy python3-hypothesis python3-ipykernel python3-jupyter-client \
       gdb gdb-multiarch gcc-arm-none-eabi libnewlib-arm-none-eabi binutils-arm-none-eabi \
-      gcc-riscv64-unknown-elf qemu-system-arm qemu-system-misc qemu-utils \
-      iverilog verilator yosys tcl ngspice \
+      gcc-riscv64-unknown-elf qemu-system-arm qemu-system-misc qemu-system-riscv qemu-utils \
+      iverilog verilator yosys tcl ngspice ghdl openfpgaloader \
+      linux-tools-generic rr \
       clang lld llvm lldb libclang-rt-dev zsh poppler-utils cvise \
     && rm -rf /var/lib/apt/lists/* \
     && sed -i 's/^# *en_US.UTF-8/en_US.UTF-8/' /etc/locale.gen && locale-gen
+# perf: Ubuntu's /usr/bin/perf looks for the one built for the running
+# kernel (linux-tools-$(uname -r)), which the runner's never is; the generic
+# kernel's perf works on it, so that one is on the PATH by name.
+RUN ln -sf "$(ls -d /usr/lib/linux-tools/*/perf | sort -V | tail -1)" /usr/local/bin/perf && perf --version
+# pyarrow (tests/drive/data.py's Parquet through Python) and uv (the
+# debugger's live pytest and debugpy cases), not packaged.
+RUN pip install --break-system-packages --no-cache-dir pyarrow uv
 # cocotb, for the Tests tab's cocotb runner (tests/drive/testing.py's
 # test_cocotb runs a real testbench under Icarus, and debugs it).
 RUN pip install --break-system-packages --no-cache-dir cocotb
@@ -39,6 +59,15 @@ COPY --from=gcc /usr/local/ /usr/local/
 # in: /usr/local/lib64 is not where Ubuntu's loader looks.)
 RUN echo /usr/local/lib64 > /etc/ld.so.conf.d/gcc-16.conf && ldconfig \
     && g++ --version | head -1 && test "$(command -v g++)" = /usr/local/bin/g++
+# SDL3 3.4.20 at its release's commit: the video and events blit uses.
+ARG SDL=f00dc919ca35b9756316e86c4777392de442f9b2
+RUN mkdir /tmp/sdl && cd /tmp/sdl && git init -q && git remote add origin https://github.com/libsdl-org/SDL \
+    && git fetch -q --depth 1 origin "$SDL" && git checkout -q FETCH_HEAD \
+    && cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr/local \
+       -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF \
+       -DSDL_AUDIO=OFF -DSDL_CAMERA=OFF -DSDL_JOYSTICK=OFF -DSDL_HAPTIC=OFF -DSDL_HIDAPI=OFF -DSDL_SENSOR=OFF -DSDL_POWER=OFF >/dev/null \
+    && cmake --build build && cmake --install build >/dev/null && ldconfig && cd / && rm -rf /tmp/sdl \
+    && pkg-config --modversion sdl3
 # sv-bugpoint, for "Reduce this failure" on SystemVerilog (tests/drive/locate.py's
 # test_reduce_with_sv_bugpoint; C-Vise, its C test, is Ubuntu's): not
 # packaged, so built at a fixed commit, Slang with it.

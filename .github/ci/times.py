@@ -1,14 +1,19 @@
 #!/usr/bin/env python3
-"""Writes .github/ci/test-seconds.txt from CI runs: .github/ci/times.py [RUNS]
+"""Writes .github/ci/test-seconds-macos.txt and test-seconds-linux.txt from
+CI runs: .github/ci/times.py [RUNS] [OUT_DIR]
 
-The seconds each test took in the test jobs of the last RUNS runs of the
-tests workflow (default 8) that got as far as testing, the median of the
+The seconds each test took in the test jobs (the Mac's, and Linux's) of the
+last RUNS runs of the tests workflow (default 8) that got as far as testing,
+each kind of machine its own, the median of the
 runs it passed in, so one slow run does not move a test to another part.
 A test that never passed in them (only skipped, or failed) is left out,
 and part.py counts it as the median; so is one the newest of those runs
 did not have (a suite since run in parts, or gone). Reads the jobs' logs
 with `gh api`, so it needs gh signed in to an account that can read the
-repository's Actions.
+repository's Actions. The pass rates workflow runs it each morning and
+keeps the files (its "test-seconds" artifact), which the test jobs fetch
+before they split the tests (part.py); the files kept in the sources are
+what they go by when there is none.
 """
 
 import json
@@ -18,7 +23,9 @@ import statistics
 import subprocess
 import sys
 
-REPO = "ESiegman/blit"
+REPO = os.environ.get("GITHUB_REPOSITORY", "ESiegman/blit")
+# (Each kind of machine: what its test jobs' names start with, and its name.)
+KINDS = (("test (", "macos", "macOS"), ("linux test (", "linux", "Linux"))
 HERE = os.path.dirname(os.path.abspath(__file__))
 PASSED = re.compile(r"Test +#\d+: (\S+) \.+ +Passed +([\d.]+) sec")
 RAN = re.compile(r"Test +#\d+: (\S+) \.+")
@@ -31,36 +38,41 @@ def gh(path, raw=False):
 
 def main(argv):
     want = int(argv[1]) if len(argv) > 1 else 8
+    out_dir = argv[2] if len(argv) > 2 else HERE
     runs = gh("repos/%s/actions/workflows/tests.yml/runs?per_page=50" % REPO)["workflow_runs"]
-    seen = {}
-    current = None
-    used = 0
-    for run in runs:
-        if used == want:
-            break
-        jobs = gh("repos/%s/actions/runs/%d/jobs?per_page=50" % (REPO, run["id"]))["jobs"]
-        tests = [j for j in jobs if j["name"].startswith("test (") and j["conclusion"] in ("success", "failure")]
-        if not tests:
+    for prefix, kind, shown in KINDS:
+        seen = {}
+        current = None
+        used = 0
+        for run in runs:
+            if used == want:
+                break
+            jobs = gh("repos/%s/actions/runs/%d/jobs?per_page=50" % (REPO, run["id"]))["jobs"]
+            tests = [j for j in jobs if j["name"].startswith(prefix) and j["conclusion"] in ("success", "failure")]
+            if not tests:
+                continue
+            used += 1
+            names = set()
+            for j in tests:
+                log = gh("repos/%s/actions/jobs/%d/logs" % (REPO, j["id"]), raw=True)
+                names.update(RAN.findall(log))
+                for name, s in PASSED.findall(log):
+                    seen.setdefault(name, []).append(float(s))
+            if current is None:
+                current = names
+            print("%s: run %d (%s, %s)" % (kind, run["id"], run["head_branch"], run["conclusion"]), file=sys.stderr)
+        times = {name: statistics.median(s) for name, s in seen.items() if max(s) >= 1 and name in (current or set())}
+        if not times:
+            print("%s: no times found: its file is left as it is" % kind, file=sys.stderr)
             continue
-        used += 1
-        names = set()
-        for j in tests:
-            log = gh("repos/%s/actions/jobs/%d/logs" % (REPO, j["id"]), raw=True)
-            names.update(RAN.findall(log))
-            for name, s in PASSED.findall(log):
-                seen.setdefault(name, []).append(float(s))
-        if current is None:
-            current = names
-        print("run %d (%s, %s)" % (run["id"], run["head_branch"], run["conclusion"]), file=sys.stderr)
-    times = {name: statistics.median(s) for name, s in seen.items() if max(s) >= 1 and name in current}
-    with open(os.path.join(HERE, "test-seconds.txt"), "w") as f:
-        f.write("# Seconds each test took on one of GitHub's macOS machines, four at a time:\n")
-        f.write("# the median of the last %d CI runs that tested (.github/ci/times.py). Only\n" % used)
-        f.write("# for .github/ci/part.py to split the tests evenly and start the long ones\n")
-        f.write("# first: a test not here, or a time gone stale, still runs, in whichever\n")
-        f.write("# part is shortest.\n")
-        for name in sorted(times):
-            f.write("%s %d\n" % (name, round(times[name])))
+        with open(os.path.join(out_dir, "test-seconds-%s.txt" % kind), "w") as f:
+            f.write("# Seconds each test took on one of GitHub's %s machines, four at a time:\n" % shown)
+            f.write("# the median of the last %d CI runs that tested (.github/ci/times.py). Only\n" % used)
+            f.write("# for .github/ci/part.py to split the tests evenly and start the long ones\n")
+            f.write("# first: a test not here, or a time gone stale, still runs, in whichever\n")
+            f.write("# part is shortest.\n")
+            for name in sorted(times):
+                f.write("%s %d\n" % (name, round(times[name])))
     return 0
 
 

@@ -120,7 +120,7 @@ src/macapp.*       the application around blit on macOS: coming to the front (Ob
 res/               blit.app: Info.plist, the icon and the script that draws it (icon.py)
 third_party/libfst/ libfst, which reads FST files (compiled in as C, for blit and the Linux agents), at the commit its config.h names
 Formula/           the Homebrew formula (this repository is its own tap)
-.github/workflows/ tests on every push (macOS), the formula built and installed when it changes, blit.app on the Releases page for a tag
+.github/workflows/ tests on every push and pull request (macOS and Linux), the nightly sanitizer, fuzz and release-build runs, the Linux agents built from their sources, the formula built and installed when it changes, the release for a tag
 shaders/        GLSL sources (grid: the text; popup: boxes over it; image: pictures), build script, compiled blobs (gen/)
 bench/          benchmark tools (Debug builds)
 tests/          fuzz and unit tests, and a language server that answers predictably (Debug builds)
@@ -191,8 +191,9 @@ A Release build has neither them nor the `--bench`, `--shot` and `--script`
 options.
 
 ```bash
-cmake -S . -B build-debug -G Ninja -DCMAKE_CXX_COMPILER=g++-16 -DCMAKE_BUILD_TYPE=Debug
+cmake -S . -B build-debug -G Ninja -DCMAKE_CXX_COMPILER=g++-16 -DCMAKE_BUILD_TYPE=Debug -DBLIT_OPTIMIZE_DEBUG=ON -DBLIT_LTO=OFF
 cmake --build build-debug
+./build-debug/blit --install-grammar all  # the grammars the suites' syntax cases need (fetched from GitHub)
 ctest --test-dir build-debug  # random edits and undo against a model, settings,
                               # token styles, pattern matchers, highlighting kept
                               # up to date across edits against highlighting
@@ -255,6 +256,28 @@ neither reads nor writes the list of files and folders opened lately;
 `--script` replays input through the real event handlers and `--shot` saves
 what the renderer drew, with no window involved.
 
+`-DBLIT_OPTIMIZE_DEBUG=ON` compiles the Debug build with a release's
+optimization, as every CI job does: an unoptimized build is slow enough
+for the suites' timed checks to fail. Without the grammars (no network,
+or GitHub down), the cases that need a language's syntax tree skip and
+say "no c grammar"; the rest run.
+
+**Building and testing on any Linux.** blit needs GCC 16 and SDL3, which
+most distributions do not ship yet. The CI image has everything the
+suites drive (`.github/ci/linux.Dockerfile`); pull it (it is tagged with
+a hash of that file, as `.github/actions/linux-image` computes it) or
+build it once (about 15 minutes), then build and test in it:
+
+```bash
+docker build -t blit-ci -f .github/ci/linux.Dockerfile .github/ci   # or: docker pull ghcr.io/esiegman/blit-ci:TAG && docker tag ... blit-ci
+docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src" -w /src blit-ci .github/ci/linux.sh build
+docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src" -w /src --cap-add SYS_PTRACE --security-opt seccomp=unconfined \
+    blit-ci .github/ci/linux.sh test 1 1      # every test (part 1 of 1); "test 2 4" is the second quarter
+```
+
+`linux.sh build` configures `build-debug` as CI does
+(`-DBLIT_OPTIMIZE_DEBUG=ON -DBLIT_LTO=OFF`) and installs the grammars.
+
 A Debug build can check itself as it runs. Configured with
 `-DBLIT_SANITIZE=ON` it is built with AddressSanitizer (memory read or
 written out of bounds, or after it was freed), UndefinedBehaviorSanitizer
@@ -288,27 +311,53 @@ does not finish and takes all the memory the machine has.
 
 ## CI and releases
 
-Four workflows in `.github/workflows/` run on GitHub Actions:
+Six workflows in `.github/workflows/` run on GitHub Actions:
 
 - **tests** (every push to main and every pull request): one Mac build, then
   the suites split across four Macs at once, each part about as long as the
   others (`.github/ci/part.py`, from the last runs' times). Linux builds and
   runs them in a container made from `.github/ci/linux.Dockerfile`, with the
-  real tools in it (Icarus, Verilator, yosys, QEMU, gdb and more). The
-  installer is tried on both. A pull request's new push cancels its last run.
+  real tools in it (Icarus, Verilator, yosys, QEMU, gdb, perf, rr, GHDL
+  and more; a case skipped for want of one of them is red,
+  `BLIT_CI_EXPECT`). Every file of `src/` is compiled again by clang for
+  its warnings (`.github/ci/clang.py`; any is red). The installer is
+  tried on both. A pull request's new push cancels its last run. A test
+  that fails is run again, a driven suite only its cases that failed, and
+  one that passes then is flaky: a warning, not red.
 - **nightly** (on main): every test under AddressSanitizer and
-  UndefinedBehaviorSanitizer, the threaded tests under ThreadSanitizer,
-  each libFuzzer target in `fuzz/` for a few minutes, a speed comparison
-  with the night before, and on Sundays a coverage report. Nothing here
-  gates a merge.
+  UndefinedBehaviorSanitizer (at -O1, with asserts; `BLIT_SANITIZED` tells
+  the suites, which give their timed checks more time), the threaded
+  tests under ThreadSanitizer, each libFuzzer target in `fuzz/` for a few
+  minutes (an input that crashed one before is kept in `fuzz/corpus`), the
+  release's own build (Release with LTO, in AlmaLinux 9) started on the
+  systems it names, an LTO build driven through the pixel suites, a speed
+  comparison with the night before, and on Sundays a coverage report.
+  Nothing here gates a merge, but a red night opens an issue (labelled
+  `nightly`) or adds to the open one.
 - **pass rates** (each morning): every test's pass rate over main's last 30
-  runs, to show which suites are flaky.
+  runs, to show which suites are flaky; a suite under 95% gets an issue
+  (labelled `flaky`). It also writes each test's seconds per OS
+  (`test-seconds-linux.txt`, `test-seconds-macos.txt`), which the next
+  runs split the parts by.
+- **agents** (a change to the Linux agents' sources): the agents built for
+  x86_64, aarch64, armv7 and riscv64 (QEMU for the last three) and checked
+  against the ones kept in `src/agent/bin` (`src/agent/check.sh`: each
+  carries the hash of the sources it was built from). A pull request whose
+  kept agents are stale is red; on main, a pull request with the rebuilt
+  ones is opened.
 - **release** (a version tag such as `v1.2.3`, or by hand): `blit.app`, the
   AppImage and the tarball, with the installer, on the Releases page.
-  **formula** builds and installs the Homebrew formula when it changes.
+  **formula** builds and installs the Homebrew formula when it changes
+  (on main and on a pull request); the release workflow opens a pull
+  request that moves the formula to each release's sources.
+
+The actions they use are pinned by commit (Dependabot proposes newer
+ones), and each job has only the permissions it needs: in the release,
+only the publishing job can write.
 
 **Caching.** Builds go through ccache, kept between runs (a pull request
-starts from main's), so a run compiles only what changed. The tree-sitter
+starts from main's, and only main's runs save it), so a run compiles only
+what changed. The tree-sitter
 grammars are kept the same way and built again only when their list
 changes. The Linux image is kept in the GitHub Container Registry, tagged
 with a hash of its Dockerfile, so it is built once per version of the
@@ -320,4 +369,28 @@ nothing else changed, edit the Dockerfile; a comment is enough.
 the release workflow leaves the release a draft. `packaging/sign.sh` signs
 its files with minisign 2.0's SLH-DSA key, whose secret half is never on
 GitHub, and publishes it. A released blit installs only files signed by
-that key ([Installing blit](install.md) has what it checks).
+that key ([Installing blit](install.md) has what it checks). Before it
+signs, `sign.sh` checks each file's build provenance (`gh attestation
+verify`: attested by this repository's release workflow, from the commit
+the tag names) as well as its SHA-256, and it refuses a release whose
+existing signatures are not good for its files (a release workflow run
+again over it) unless told `--resign`. The release workflow will not
+upload over a published release unless run by hand with `force`.
+
+**A notarized Mac release.** The release workflow signs blit.app with a
+Developer ID and has Apple notarize it when the repository has these
+secrets (Settings, Secrets and variables, Actions); without them it is
+signed ad hoc, as before:
+
+- `MACOS_CERTIFICATE`: a "Developer ID Application" certificate with its
+  private key, exported from Keychain Access as .p12, in base64
+  (`base64 -i cert.p12 | pbcopy`).
+- `MACOS_CERTIFICATE_PWD`: that .p12's password.
+- `MACOS_SIGNING_IDENTITY`: the certificate's name,
+  `Developer ID Application: NAME (TEAMID)`.
+- `APPLE_API_KEY`: an App Store Connect API key (.p8, Users and Access,
+  Integrations, with the Developer role) in base64; `APPLE_API_KEY_ID`
+  and `APPLE_API_ISSUER`: its key ID and issuer ID.
+
+The app is built for macOS 14 and later (`MACOSX_DEPLOYMENT_TARGET`), with
+SDL3 and FreeType built from their sources for it.

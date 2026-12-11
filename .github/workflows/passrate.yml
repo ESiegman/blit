@@ -2,7 +2,10 @@ name: pass rates
 
 # Each test's pass rate over main's last 30 runs of the tests workflow, on
 # the Mac and on Linux (.github/ci/passrate.py): which suites are flaky, and
-# how often, in the run's summary. Every morning, and by hand.
+# how often, in the run's summary, and an issue for each test under 95%
+# (labelled flaky). And each test's seconds on each kind of machine
+# (.github/ci/times.py), kept as the "test-seconds" artifact, which the test
+# jobs split their parts by. Every morning, and by hand.
 on:
   schedule:
     - cron: '17 6 * * *'
@@ -15,6 +18,7 @@ on:
 permissions:
   actions: read
   contents: read
+  issues: write
 
 jobs:
   passrate:
@@ -25,4 +29,13 @@ jobs:
       - name: Pass rates
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 .github/ci/passrate.py ${{ github.event.inputs.runs || '30' }}
+        run: python3 .github/ci/passrate.py ${{ github.event.inputs.runs || '30' }} --issues
+      - name: Each test's seconds, on each kind of machine
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: mkdir -p times && cp .github/ci/test-seconds-*.txt times/ && python3 .github/ci/times.py 8 times
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: test-seconds
+          path: times/
+          retention-days: 30
