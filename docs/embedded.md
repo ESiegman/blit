@@ -284,8 +284,14 @@ sudo usermod -aG dialout,plugdev $USER
 ```
 
 with the rules themselves (written to that file, `MODE="0660"`,
-`GROUP="plugdev"`, `TAG+="uaccess"`). blit runs none of them: they need
-`sudo`, and a group joined counts from the next login.
+`TAG+="uaccess"`, the USB devices for `plugdev` where the machine has that
+group, the serial ports for the serial group it found). The rules also
+keep ModemManager off the probes' serial ports
+(`ENV{ID_MM_DEVICE_IGNORE}="1"`): it otherwise sends AT commands to each
+new `ttyACM` port for several seconds after it appears, so blit's open
+fails with "in use by another program" just after a flash, and firmware
+that reads its UART sees the AT bytes. blit runs none of the commands:
+they need `sudo`, and a group joined counts from the next login.
 
 ## Flashing the board
 

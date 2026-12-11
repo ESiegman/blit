@@ -7120,7 +7120,7 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
         const std::string probe = board_probe_text(b);
         add(State::kBoard, 0, "Board", ink::kHeading);
         const std::string preset = board_preset(b);  // (a simulator's board is the simulator's machine)
-        const std::string sim = preset == "qemu" ? "QEMU " + (!b.debug_machine.empty() ? b.debug_machine : b.chip) : preset == "renode" ? "Renode " + (!b.debug_script.empty() ? b.debug_script : b.debug_machine) : std::string();
+        const std::string sim = preset == "qemu" ? "QEMU " + [&b] { std::string w; const std::string m = qemu_machine(b, &w); return m.empty() ? b.chip : m; }() : preset == "renode" ? "Renode " + (!b.debug_script.empty() ? b.debug_script : b.debug_machine) : std::string();
         // (Each on a row of its own, so that none is cut: the probe, its
         // serial number, its port.)
         Board named = b;

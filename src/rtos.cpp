@@ -659,42 +659,24 @@ std::string rtos_where_command(const std::vector<std::pair<u64, std::vector<std:
         list += "]),";
     }
     const std::string script =
-        "import gdb
-"
-        "if gdb.selected_frame().architecture().name().startswith('arm'):
-"
-        "  for tcb, rs in [" + list + "]:
-"
-        "    old = [(n, int(gdb.parse_and_eval('$' + n))) for n, v in rs]
-"
-        "    try:
-"
-        "      for n, v in rs: gdb.execute('set $%s = %d' % (n, v), to_string=True)
-"
-        "      f = gdb.newest_frame()
-"
-        "      d = 0
-"
-        "      while f is not None and d < 8:
-"
-        "        s = f.find_sal()
-"
-        "        print('W %d %d %s %s:%d' % (tcb, d, f.name() or '??', s.symtab.filename if s.symtab else '??', s.line))
-"
-        "        f = f.older()
-"
-        "        d += 1
-"
-        "    except Exception:
-"
-        "      pass
-"
-        "    finally:
-"
-        "      for n, v in old: gdb.execute('set $%s = %d' % (n, v), to_string=True)
-"
-        "      gdb.execute('maintenance flush register-cache', to_string=True)
-";
+        "import gdb\n"
+        "if gdb.selected_frame().architecture().name().startswith('arm'):\n"
+        "  for tcb, rs in [" + list + "]:\n"
+        "    old = [(n, int(gdb.parse_and_eval('$' + n))) for n, v in rs]\n"
+        "    try:\n"
+        "      for n, v in rs: gdb.execute('set $%s = %d' % (n, v), to_string=True)\n"
+        "      f = gdb.newest_frame()\n"
+        "      d = 0\n"
+        "      while f is not None and d < 8:\n"
+        "        s = f.find_sal()\n"
+        "        print('W %d %d %s %s:%d' % (tcb, d, f.name() or '??', s.symtab.filename if s.symtab else '??', s.line))\n"
+        "        f = f.older()\n"
+        "        d += 1\n"
+        "    except Exception:\n"
+        "      pass\n"
+        "    finally:\n"
+        "      for n, v in old: gdb.execute('set $%s = %d' % (n, v), to_string=True)\n"
+        "      gdb.execute('maintenance flush register-cache', to_string=True)\n";
     std::string s = "python exec(\"";
     for (const char c : script) {
         if (c == '\n') s += "\\n";

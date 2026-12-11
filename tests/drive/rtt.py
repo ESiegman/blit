@@ -736,7 +736,7 @@ def test_presets(t):
         t.check(
             "openocd: its Tcl port open for RTT; semihosting on and to a port of its own, once attached",
             plan(STLINK + ', "debug": "openocd", "rtt": true, "semihosting": true'),
-            "openocd | gdb: arm-none-eabi-gdb gdb-multiarch gdb:arm | target: | exec {openocd} -c 'gdb_port pipe' -c 'tcl_port T' -c 'telnet_port disabled' -f interface/stlink.cfg -c 'adapter serial 004D00283133510F37363734' -f target/stm32f4x.cfg -c '[target current] configure -event gdb-detach { resume }' | after: monitor reset halt; maintenance flush register-cache; monitor arm semihosting enable; monitor arm semihosting_redirect tcp FREE stdio | to main | flashed first",
+            "openocd | gdb: arm-none-eabi-gdb gdb-multiarch gdb:arm | target: | exec {openocd} -c 'gdb_port pipe' -c 'tcl_port T' -c 'telnet_port disabled' -f interface/stlink.cfg -c 'adapter serial 004D00283133510F37363734' -f target/stm32f4x.cfg -c '[target current] configure -rtos auto' -c '[target current] configure -event gdb-detach { resume }' | after: monitor reset halt; maintenance flush register-cache; monitor arm semihosting enable; monitor arm semihosting_redirect tcp FREE stdio | to main | flashed first",
         )
         t.check(
             "pyocd: its RTT config, semihosting on its telnet port",
@@ -753,7 +753,7 @@ def test_presets(t):
         t.check(
             "an ST-LINK board with RTT on, no preset named: openocd, which serves RTT beside gdb",
             re.sub(r" \| after:.*", "", plan(STLINK + ', "rtt": true')),
-            "openocd | gdb: arm-none-eabi-gdb gdb-multiarch gdb:arm | target: | exec {openocd} -c 'gdb_port pipe' -c 'tcl_port T' -c 'telnet_port disabled' -f interface/stlink.cfg -c 'adapter serial 004D00283133510F37363734' -f target/stm32f4x.cfg -c '[target current] configure -event gdb-detach { resume }'",
+            "openocd | gdb: arm-none-eabi-gdb gdb-multiarch gdb:arm | target: | exec {openocd} -c 'gdb_port pipe' -c 'tcl_port T' -c 'telnet_port disabled' -f interface/stlink.cfg -c 'adapter serial 004D00283133510F37363734' -f target/stm32f4x.cfg -c '[target current] configure -rtos auto' -c '[target current] configure -event gdb-detach { resume }'",
         )
         t.check("and with semihosting on", plan(STLINK + ', "semihosting": true').split(" |")[0], "openocd")
         board(s, STLINK + ', "debug": "probe-rs", "rtt": true')

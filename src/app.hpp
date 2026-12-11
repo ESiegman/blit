@@ -848,6 +848,7 @@ private:
     void rtos_stopped(bool stopped);  // (a board's session stopped, or ended)
     void rtos_read();
     void rtos_round();
+    void rtos_where();  // (each task not running: where it is, unwound from its saved registers)
     void rtos_fill(i64 at);
     bool rtos_key(const SDL_KeyboardEvent& k);
     bool rtos_busy() const;

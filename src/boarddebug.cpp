@@ -1,5 +1,6 @@
 #include "boarddebug.hpp"
 
+#include <cctype>
 #include <cstdlib>
 #include <random>
 
@@ -64,6 +65,29 @@ std::string json_of(std::string_view s) {
 }
 
 }  // namespace
+
+std::string qemu_machine(const Board& b, std::string* why) {
+    if (!b.debug_machine.empty()) return b.debug_machine;
+    std::string c;
+    for (const char ch : b.chip)
+        if (ch != '-' && ch != '_' && ch != ' ') c += static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    if (c.empty()) return *why = "QEMU needs the board's machine: debug.machine (as qemu-system-arm -M help names it), or the chip", std::string();
+    // (The microcontroller boards in QEMU 9's qemu-system-arm -M help, by
+    // their chips.)
+    static constexpr std::pair<std::string_view, std::string_view> kMachine[] = {
+        {"stm32f100", "stm32vldiscovery"}, {"stm32f205", "netduino2"}, {"stm32f405", "netduinoplus2"}, {"stm32l475", "b-l475e-iot01a"},
+        {"nrf51", "microbit"},             {"lm3s6965", "lm3s6965evb"}, {"lm3s811", "lm3s811evb"},
+    };
+    for (const auto& [chip, machine] : kMachine)
+        if (c.starts_with(chip)) return std::string(machine);
+    // (An ESP32's, in Espressif's QEMU: esp32, esp32c3, esp32s3, the chip's
+    // own name.)
+    if (c.starts_with("esp32")) return c;
+    const bool mcu = c.starts_with("stm32") || c.starts_with("nrf5") || c.starts_with("rp2") || c.starts_with("samd") || c.starts_with("atsam") || c.starts_with("mimxrt") || c.starts_with("lpc");
+    if (!mcu) return b.chip;  // (perhaps a machine's name itself: as the board says)
+    return *why = "QEMU has no machine for " + b.chip + ": debug.machine names one of qemu-system-arm -M help (mps2-an500 for a generic Cortex-M7, mps2-an386 for a Cortex-M4, mps2-an385 for a Cortex-M3)",
+           std::string();
+}
 
 std::string board_preset(const Board& b) {
     if (!b.debug.empty()) return b.debug;
@@ -191,6 +215,11 @@ BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool
                  // (Connecting under reset: the reset line held while the probe
                  // connects, as the flash's own does: flash.cpp.)
                  (b.debug_under_reset ? words({"-c", "reset_config srst_only srst_nogate connect_assert_srst"}) : std::string()) +
+                 // (An RTOS's tasks as gdb's threads, each with its own call
+                 // stack, where OpenOCD finds the kernel's symbols (FreeRTOS,
+                 // Zephyr, ThreadX...); none, no threads but the core. Espressif's
+                 // has FreeRTOS's on already.)
+                 (esp ? std::string() : words({"-c", "[target current] configure -rtos auto"})) +
                  // (Let go of, the board runs on: Espressif's left the ESP32-S3
                  // halted where it stopped when gdb detached, on the lab box.)
                  words({"-c", "[target current] configure -event gdb-detach { resume }"});
@@ -239,14 +268,14 @@ BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool
     } else if (p == "qemu") {
         // QEMU started by gdb through a pipe (-gdb stdio), halted before its
         // first instruction (-S), the ELF loaded (-kernel); the machine is
-        // debug.machine, else the chip (qemu-system-arm -M help: mps2-an385,
-        // netduinoplus2, olimex-stm32-h405, ...). Attaching: to a QEMU
+        // debug.machine, else the one QEMU has for the chip (qemu_machine). Attaching: to a QEMU
         // already running with its gdb port (-s, or -gdb tcp::PORT).
         if (attach) {
             target = here;
         } else {
-            const std::string machine = !b.debug_machine.empty() ? b.debug_machine : b.chip;
-            if (machine.empty()) return d.why = "QEMU needs the board's machine: debug.machine (as qemu-system-arm -M help names it), or the chip", d;
+            std::string why;
+            const std::string machine = qemu_machine(b, &why);
+            if (machine.empty()) return d.why = why, d;
             sh += "case $(od -An -tu2 -j18 -N2 " + sh_word(elf) + " 2>/dev/null | tr -d ' \\n') in 243) Q='qemu-system-riscv32' ;; 94) Q='qemu-system-xtensa' ;; *) Q='qemu-system-arm' ;; esac; ";
             sh += "BLIT_SERVER=$(pick $Q) || missing \"$Q\"; export BLIT_SERVER; ";
             servers = "qemu-system-*";

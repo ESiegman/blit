@@ -69,11 +69,12 @@ int main() {
         check("(both said)", e.find("release mode, for good") != std::string::npos ? "yes" : e, "yes");
         f.efuses_read = true;
         f.efuses = {{"Security fuses", "SECURE_BOOT_EN", "True", "", false}, {"Security fuses", "SPI_BOOT_CRYPT_CNT", "0b001", "", true}};
-        check("a flash: the chip has both already", secboot_flash_effect(secboot_check(f), f, &for_good) + (for_good ? "for good" : ""), "");
+        const std::string had = secboot_flash_effect(secboot_check(f), f, &for_good);
+        check("a flash: the chip has both already", had + (for_good ? "for good" : ""), "");
         f.efuses_read = false, f.efuses.clear();
         f.sdkconfig = "CONFIG_SECURE_FLASH_ENC_ENABLED=y\nCONFIG_SECURE_FLASH_ENCRYPTION_MODE_DEVELOPMENT=y\n";
         const std::string dev = secboot_flash_effect(secboot_check(f), f, &for_good);
-        check("a flash: development-mode encryption, asked, not for good", (for_good ? "for good " : "") + dev.substr(0, 59), "At its first boot, the chip encrypts its flash and burns its");
+        check("a flash: development-mode encryption, asked, not for good", (for_good ? "for good " : "") + dev.substr(0, 60), "At its first boot, the chip encrypts its flash and burns its");
         f.sdkconfig = "CONFIG_IDF_TARGET=\"esp32s3\"\n";
         check("a flash: neither", secboot_flash_effect(secboot_check(f), f, &for_good), "");
     }

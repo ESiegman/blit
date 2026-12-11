@@ -27,8 +27,9 @@ void App::qemu_record() {
     const std::string root = build_root();
     if (root.empty() || is_remote(root)) return notify("Recording under QEMU works in a folder on this machine");
     const Board& b = c->board;
-    const std::string machine = !b.debug_machine.empty() ? b.debug_machine : b.chip;
-    if (machine.empty()) return notify("QEMU needs the board's machine: debug.machine (as qemu-system-arm -M help names it), or the chip");
+    std::string why;
+    const std::string machine = qemu_machine(b, &why);
+    if (machine.empty()) return notify(why, 1);
     const std::string elf = b.elf.empty() ? c->program : b.elf[0] == '/' ? b.elf : root + "/" + b.elf;
     char stamp[32];
     const std::time_t now = std::time(nullptr);
