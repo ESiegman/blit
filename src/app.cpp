@@ -429,6 +429,7 @@ bool App::init(std::string* err) {
         undo_restore(*pane_->doc);  // (and its undo history)
     }
     if (file_ok && !pane_->doc->ed.path.empty()) recent_add(pane_->doc->ed.path, false);
+    if (file_ok && !pane_->doc->ed.path.empty() && !is_remote(pane_->doc->ed.path)) watch_files();  // (heard of if another program writes it, as a file opened later is: not only once the window is focused)
     if (file_ok) hdl_list_check(pane_->doc->ed.path);  // (a Verilog file list given: its problems; a source: its checks)
     script_started(!file_ok && !folder);
     if (later_file) open_path(opt_.file);
