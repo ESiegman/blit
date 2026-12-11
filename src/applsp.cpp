@@ -23,6 +23,7 @@
 #include <sys/stat.h>
 
 #include "app.hpp"
+#include "fwlibs.hpp"
 #include "cmakeproj.hpp"
 #include "projenv.hpp"
 #include "engine.hpp"
@@ -1066,7 +1067,7 @@ void App::sync_lsp() {
                     notify(acts[0].title);
                 }
             }
-        } else if (lsp_.front() != a.actions_doc || (acts.empty() && lsp_imports_missing().empty())) {
+        } else if (lsp_.front() != a.actions_doc || (acts.empty() && lsp_imports_missing().empty() && lsp_headers_missing().empty())) {
             a.actions_only = 0;
             notify("No actions here");
         } else {
@@ -1087,6 +1088,15 @@ void App::sync_lsp() {
                     x.kind = "quickfix";
                     x.command = R"({"command":"blit.addPackage","arguments":[)";
                     json::quote(x.command, m);
+                    x.command += "]}";
+                    own.push_back(std::move(x));
+                }
+                for (const std::string& h : lsp_headers_missing()) {  // (a firmware project's header not found: a library that has it)
+                    LspAction x;
+                    x.title = "Add a library for " + h + " to the project\xE2\x80\xA6";
+                    x.kind = "quickfix";
+                    x.command = R"({"command":"blit.addLibrary","arguments":[)";
+                    json::quote(x.command, include_wanted("#include <" + h + ">"));
                     x.command += "]}";
                     own.push_back(std::move(x));
                 }
@@ -2062,6 +2072,22 @@ std::vector<std::string> App::lsp_imports_missing() {
     for (const Diagnostic& x : *diags)
         if (d.ed.buf.line_of(std::min(x.start, d.ed.buf.size())) == line)
             if (std::string m = missing_import(x); !m.empty() && std::ranges::find(out, m) == out.end()) out.push_back(std::move(m));
+    return out;
+}
+
+// The headers on the cursor's line the compiler did not find, each once, in
+// a PlatformIO, Arduino or ESP-IDF project (a library may have them).
+std::vector<std::string> App::lsp_headers_missing() {
+    std::vector<std::string> out;
+    const Doc& d = *pane_->doc;
+    const std::vector<Diagnostic>* diags = lsp_.diagnostics_of(d.id);
+    if (!diags) return out;
+    const u64 line = d.ed.buf.line_of(d.ed.cursor());
+    for (const Diagnostic& x : *diags)
+        if (d.ed.buf.line_of(std::min(x.start, d.ed.buf.size())) == line)
+            if (std::string h = header_not_found(x.code, x.message); !h.empty() && std::ranges::find(out, h) == out.end()) out.push_back(std::move(h));
+    BuildTask sys;
+    if (!out.empty() && !fw_lib_system(&sys, nullptr)) out.clear();
     return out;
 }
 
@@ -3997,6 +4023,10 @@ bool App::client_command(const std::string& command, u32 server) {
     const json::Value v = doc.root();
     const std::string name(v["command"].str());
     const json::Value args = v["arguments"];
+    if (name == "blit.addLibrary") {  // (blit's own fix for a firmware header not found: lsp_headers_missing)
+        fw_lib_add(std::string(args.at(0).str()));
+        return true;
+    }
     if (name == "blit.addPackage") {  // (blit's own fix for an import not resolved: lsp_imports_missing)
         py_add_dependency(std::string(args.at(0).str()));
         return true;
@@ -4349,6 +4379,95 @@ void App::lsp_log() {
     const std::string path = Lsp::log_path(name);
     if (fs_kind(path) != 1) return notify("No log of " + name + " yet", 1);
     open_path(path.c_str(), true);
+}
+
+// Vim's Ctrl-X Ctrl-F in Insert mode: the path before the cursor
+// completed from its folder (one written from / or ~/ from there, else
+// from the file's own folder), a folder's name with its slash.
+void App::complete_path() {
+    Assist& a = *assist_;
+    Editor& ed = pane_->doc->ed;
+    const u64 cur = ed.cursor();
+    u64 start = cur;
+    char b;
+    auto path_byte = [](char c) { return word_byte(static_cast<u8>(c)) || c == '/' || c == '.' || c == '-' || c == '~' || c == '+' || c == '@'; };
+    while (start > 0 && cur - start < 1000 && ed.buf.read(start - 1, &b, 1) == 1 && path_byte(b)) --start;
+    const std::string typed = ed.buf.text(start, cur - start);
+    const size_t slash = typed.rfind('/');
+    std::string dir = slash == std::string::npos ? std::string() : typed.substr(0, slash + 1);
+    const std::string here = pane_->doc->ed.path.empty() ? std::string() : full_path(pane_->doc->ed.path);
+    if (dir.starts_with("~/")) {
+        const char* home = SDL_getenv("HOME");
+        dir = std::string(home ? home : "") + dir.substr(1);
+    } else if (!dir.starts_with('/')) {
+        const std::string* root = panel_root();
+        const std::string base = !here.empty() ? here.substr(0, here.rfind('/')) : root ? *root : default_workdir();
+        dir = base + "/" + dir;
+    }
+    if (is_remote(dir)) return notify("Ctrl-X Ctrl-F completes paths on this machine", 1);
+    const std::string name = slash == std::string::npos ? typed : typed.substr(slash + 1);
+    a.kernel_items.clear();
+    a.kernel_anchor = ~0ull;
+    a.script_by.clear();
+    a.script_items.clear();
+    a.script_anchor = ~0ull;
+    a.own_items.clear();
+    ++a.own_serial;
+    std::vector<FsEntry> entries = fs_list(dir);
+    std::ranges::sort(entries, [](const FsEntry& x, const FsEntry& y) { return x.dir != y.dir ? x.dir : x.name < y.name; });
+    const u64 anchor = start + (slash == std::string::npos ? 0 : slash + 1);
+    for (const FsEntry& e : entries) {
+        if (e.name == "." || e.name == ".." || (e.name.starts_with('.') && !name.starts_with('.')) || !e.name.starts_with(name)) continue;
+        CompletionItem it;
+        it.label = e.name + (e.dir ? "/" : "");
+        it.insert = it.label;
+        it.filter = e.name;
+        it.kind = e.dir ? 19 : 17;  // (the protocol's Folder, File)
+        it.detail = e.dir ? "folder" : "file";
+        it.replace_from = anchor;
+        a.own_items.push_back(std::move(it));
+    }
+    // (Shown as they are, by the start of their names: a file's name has
+    // dots and dashes the word filter would stop at.)
+    a.comp_anchor = a.comp_from = anchor;
+    a.comp_prefix = name;
+    a.comp_trigger = 0;
+    a.comp_pending = false;
+    a.own = true;
+    a.shown.clear();
+    for (u32 i = 0; i < a.own_items.size(); ++i) a.shown.push_back({i, 0});
+    if (a.shown.empty() || (a.shown.size() == 1 && a.own_items[0].insert == name)) {
+        lsp_close(kPopCompletion);
+        return notify("No file in " + dir + (name.empty() ? std::string() : " starts with " + name), 1);
+    }
+    a.comp_serial = comp_items_serial();
+    a.sel = a.top = 0;
+    a.moved = false;
+    a.asked = true;  // (Return takes the first)
+    a.comp_open = true;
+    dirty_ = true;
+}
+
+// Ctrl-X in Vim's Insert mode, then what to complete: Ctrl-F a path,
+// Ctrl-N or Ctrl-P the words (as the list has them). Any other key goes
+// on as typed.
+bool App::ctrl_x_key(const SDL_KeyboardEvent& k) {
+    if (!cfg_.modal || vim_.mode() != Vim::kInsert) return ctrl_x_ = false;
+    if (k.key == SDLK_LCTRL || k.key == SDLK_RCTRL || k.key == SDLK_LSHIFT || k.key == SDLK_RSHIFT || k.key == SDLK_LALT || k.key == SDLK_RALT || k.key == SDLK_LGUI ||
+        k.key == SDLK_RGUI)
+        return false;
+    const bool ctrl = (k.mod & SDL_KMOD_CTRL) && !(k.mod & (SDL_KMOD_ALT | SDL_KMOD_GUI | SDL_KMOD_SHIFT));
+    if (std::exchange(ctrl_x_, false)) {
+        if (ctrl && k.key == SDLK_F) return complete_path(), true;
+        if (ctrl && (k.key == SDLK_N || k.key == SDLK_P)) return request_completion(0), true;
+        return false;
+    }
+    if (ctrl && k.key == SDLK_X && !pane_->doc->read_only) {
+        ctrl_x_ = true;
+        notify("-- ^X mode (^F a path, ^N the words)");
+        return true;
+    }
+    return false;
 }
 
 }  // namespace blit

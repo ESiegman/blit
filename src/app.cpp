@@ -1067,6 +1067,7 @@ void App::open_setting(const std::string& key) {
 bool App::save() {
     if (share_save(*pane_->doc)) return true;  // a shared file's copy: the host saves it (appshare.cpp)
     if (pane_->doc->dired) return dired_apply(*pane_->doc);  // (a folder's tab: what its edit asks, done)
+    if (pane_->doc->pins_list) return pins_apply(*pane_->doc);  // (the pinned files' tab: its lines the pins)
     if (pane_->doc->results && !pane_->doc->read_only) return results_save(*pane_->doc);  // a results tab edited in place: its lines to their files (appresults.cpp)
     if (pane_->doc->read_only) return false;  // a diff is not a file
     if (pane_->doc->hex) {  // a hex view: its rows as the file's bytes (apphex.cpp)
@@ -2746,6 +2747,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (fwimage_key(k)) return;        // a firmware image's (appfwimage.cpp)
     }
     if (script_keys_ && script_key(k)) return;  // a mapping of a script's has it (applua.cpp)
+    if (!find_open_ && !panel_has_keyboard() && ctrl_x_key(k)) return;  // Ctrl-X Ctrl-F in Vim's Insert mode: a path completed
     if (!find_open_ && !panel_has_keyboard() && doc_comment_key(k)) return;  // Enter after /** or """: a documentation comment (appdoccomment.cpp)
     if (!find_open_ && !panel_has_keyboard() && pair_key(k)) return;  // Backspace or Enter between a pair
     if (!boxed && peek_key(k)) return;  // Esc in a peek's box: it closes (apppeek.cpp)

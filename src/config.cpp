@@ -384,6 +384,15 @@ struct Parser {
         if (key == "editor.tab_width") return number(key, v, 1, 32, &c.tab_width);
         if (key == "editor.indent_width") return number(key, v, 0, 32, &c.indent_width);
         if (key == "editor.scrolloff") return number(key, v, 0, 999, &c.scrolloff);
+        if (key == "pins.max") return number(key, v, 1, 99, &c.pins_max);
+        if (key.starts_with("commands.") && std::ranges::find(kCommandFamilies, key.substr(9)) != std::end(kCommandFamilies)) {
+            std::string m;
+            bool b = false;
+            if (as_bool(v, &b)) m = b ? "on" : "off";
+            else if (!as_string(v, &m) || (m != "auto" && m != "on" && m != "off")) return warn(std::string(key) + " should be \"auto\", \"on\" or \"off\"");
+            c.cmd_family[std::string(key.substr(9))] = m;
+            return;
+        }
         if (key == "editor.ruler") return number(key, v, 0, 999, &c.ruler);
         if (key == "editor.ignore_case" || key == "editor.smart_case" || key == "editor.whitespace") {
             bool* out = key == "editor.ignore_case" ? &c.ignore_case : key == "editor.smart_case" ? &c.smart_case : &c.whitespace;
@@ -1325,6 +1334,13 @@ const Getter kGetters[] = {
     BLIT_GET("editor.tab_width", num(c.tab_width)),
     BLIT_GET("editor.indent_width", num(c.indent_width)),
     BLIT_GET("editor.scrolloff", num(c.scrolloff)),
+    BLIT_GET("pins.max", num(c.pins_max)),
+    BLIT_GET("commands.verification", str(command_family(c, "verification"))),
+    BLIT_GET("commands.instruments", str(command_family(c, "instruments"))),
+    BLIT_GET("commands.share", str(command_family(c, "share"))),
+    BLIT_GET("commands.architecture", str(command_family(c, "architecture"))),
+    BLIT_GET("commands.eda", str(command_family(c, "eda"))),
+    BLIT_GET("commands.analysis", str(command_family(c, "analysis"))),
     BLIT_GET("editor.ignore_case", flag(c.ignore_case)),
     BLIT_GET("editor.smart_case", flag(c.smart_case)),
     BLIT_GET("editor.whitespace", flag(c.whitespace)),

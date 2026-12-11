@@ -263,8 +263,9 @@ void App::commands_create() {
     own("Find in this file", also({key(SDLK_F, kP)}, {key(SDLK_F, kA)}), [this] { find_in_file(); });
     own("Replace in this file", {key(SDLK_F, kP | kA)}, [this] { find_in_file(true); });
     own("Replace in files", {key(SDLK_H, kP | kS)}, [this] { find_replace_in_files(); });
-    // Pinned files: up to four per project folder, each on a key of its own (g1 to g4 in Normal mode too, kVimCommands).
+    // Pinned files: up to four per project folder (blit.opt.pins.max more), the first four each on a key of its own (g1 to g4 in Normal mode too, kVimCommands).
     own("Pin this file (or unpin it)", {key(SDLK_0, kA)}, [this] { pin_toggle(); });
+    own("Edit the pinned files", {}, [this] { pins_edit(); });
     for (u32 n = 1; n <= 4; ++n) own("Go to pinned file " + std::to_string(n), {key(static_cast<SDL_Keycode>(SDLK_0 + n), kA)}, [this, n] { pin_go(n - 1); });
     // (Their keys work while a find box is open, and are its own then: Option
     // and a letter types a character everywhere else.)
@@ -630,6 +631,7 @@ void App::commands_create() {
     own("Find the project's Python again", {}, [this] { py_again(true); });
     own("Show the Python packages", {}, [this] { py_packages(); });
     own("Add the import's package to the project", {}, [this] { py_add_dependency(); });
+    own("Add a library to the project\xE2\x80\xA6", {}, [this] { fw_lib_add(); });  // (PlatformIO, Arduino, ESP-IDF: appfwlibs.cpp)
     own("Build the Python package", {}, [this] { py_build_dist(); });
     own("Show what is in the wheel", {}, [this] { py_wheel_contents(); });
     own("Go to the pytest fixture", {}, [this] { py_fixture_goto(); });

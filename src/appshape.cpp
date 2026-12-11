@@ -657,6 +657,8 @@ void fold_listen(Doc& d) {
         d.ed.listen(&d.folds, true);
         d.ed.skip = &d.folds;
     }
+    if (d.made.empty()) d.ed.unlisten(&d.made);
+    else d.ed.listen(&d.made);  // (only moved by edits: it hides nothing itself)
 }
 
 // How far a line is indented (-1: blank), for folding without a tree.
@@ -674,10 +676,24 @@ i64 indent_of(const Editor& ed, u64 line) {
 
 // What can fold around a line: the tree's folds of the text on show; or,
 // with no tree, the lines indented further than the one before them.
+// The folds one made with zf are among them.
 std::vector<SyntaxFold> fold_points(const Doc& d, u64 line) {
-    if (d.syntax.active()) return d.syntax.structure().folds;
     std::vector<SyntaxFold> out;
     const Editor& ed = d.ed;
+    for (const Folds::Fold& f : d.made.all()) {
+        const u64 head = ed.buf.line_of(f.head), last = ed.buf.line_of(f.end);
+        if (last > head) out.push_back({static_cast<u32>(head), static_cast<u32>(last)});
+    }
+    auto order = [](std::vector<SyntaxFold>& v) {  // (by header; of the same header, the larger first: later ones are inside earlier ones)
+        std::ranges::sort(v, [](const SyntaxFold& a, const SyntaxFold& b) { return a.header != b.header ? a.header < b.header : a.last > b.last; });
+        return std::move(v);
+    };
+    if (d.syntax.active()) {
+        if (out.empty()) return d.syntax.structure().folds;
+        const std::vector<SyntaxFold>& tree = d.syntax.structure().folds;
+        out.insert(out.end(), tree.begin(), tree.end());
+        return order(out);
+    }
     const u64 lines = ed.buf.line_count();
     auto block = [&](u64 header) {  // the lines after header indented further than it
         const i64 own = indent_of(ed, header);
@@ -701,8 +717,7 @@ std::vector<SyntaxFold> fold_points(const Doc& d, u64 line) {
         limit = in;
         if (in == 0) break;
     }
-    std::ranges::sort(out, [](const SyntaxFold& a, const SyntaxFold& b) { return a.header < b.header; });
-    return out;
+    return order(out);
 }
 
 }  // namespace
@@ -754,6 +769,51 @@ void App::fold_toggle() {
     else fold_close();
 }
 
+// zf: the lines folded, as a fold of one's own that stays (open or shut)
+// until zd or zE takes it away; the cursor to its first line.
+void App::fold_make(u64 line0, u64 line1) {
+    Doc& d = *pane_->doc;
+    Editor& ed = d.ed;
+    if (line1 < line0) std::swap(line0, line1);
+    if (line1 == line0) return notify("A fold needs two lines or more", 1);
+    d.made.attach(&ed);
+    d.made.add(ed.buf, line0, line1);
+    d.folds.add(ed.buf, line0, line1);
+    fold_listen(d);
+    const u64 start = ed.buf.line_start(line0);
+    u64 at = start;
+    char ch = 0;
+    while (at < ed.line_end(line0) && ed.buf.read(at, &ch, 1) == 1 && (ch == ' ' || ch == '\t')) ++at;
+    ed.move_to(at, false);
+    vim_mouse();
+    scroll_to_cursor();
+    dirty_ = true;
+}
+
+// zd: the innermost fold one made around the cursor's line taken away,
+// its lines shown; zE: every one made in the file (and all shut ones opened).
+void App::fold_unmake(bool all) {
+    Doc& d = *pane_->doc;
+    const Buffer& b = d.ed.buf;
+    if (all) {
+        d.made.clear();
+        d.folds.clear();
+    } else {
+        const u64 line = b.line_of(d.ed.cursor());
+        u64 head = ~0ull;
+        for (const Folds::Fold& f : d.made.all()) {
+            const u64 h = b.line_of(f.head);
+            if (h <= line && b.line_of(f.end) >= line && (head == ~0ull || h > head)) head = h;
+        }
+        if (head == ~0ull) return notify("E490: No fold found", 1);
+        d.made.open_header(b, head);
+        d.folds.open_header(b, head);
+    }
+    fold_listen(d);
+    scroll_to_cursor();
+    dirty_ = true;
+}
+
 void App::fold_restore(Doc& d, const std::vector<std::pair<u64, u64>>& folds) {
     const u64 lines = d.ed.buf.line_count();
     for (const auto& [header, last] : folds)
@@ -769,8 +829,9 @@ void App::fold_all(bool close) {
         d.folds.clear();
     } else {
         SyntaxStructure all;
-        if (!d.syntax.active() || !d.syntax.ask_all(d.ed.buf, &all)) return;
+        if ((!d.syntax.active() || !d.syntax.ask_all(d.ed.buf, &all)) && d.made.empty()) return;
         for (const SyntaxFold& f : all.folds) d.folds.add(d.ed.buf, f.header, f.last);
+        for (const Folds::Fold& f : d.made.all()) d.folds.add(d.ed.buf, d.ed.buf.line_of(f.head), d.ed.buf.line_of(f.end));
         fold_reveal();  // (the cursor's line stays on show)
     }
     fold_listen(d);

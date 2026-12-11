@@ -959,7 +959,7 @@ void App::use_note() {
 }
 
 // The file in front pinned (at the end of the pins), or unpinned if it is
-// pinned; at most four. Said on the bottom line.
+// pinned; at most pins.max (four unless set). Said on the bottom line.
 void App::pin_toggle() {
     const Doc& d = *pane_->doc;
     if (d.ed.path.empty() || !d.title.empty()) {
@@ -970,12 +970,12 @@ void App::pin_toggle() {
     if (const auto it = std::ranges::find(pins_, full); it != pins_.end()) {
         pins_.erase(it);
         notify("Unpinned " + name);
-    } else if (pins_.size() >= 4) {
-        notify("Four files are pinned: unpin one first", 1);
+    } else if (pins_.size() >= cfg_.pins_max) {
+        notify(std::to_string(pins_.size()) + " files are pinned: unpin one first, or raise blit.opt.pins.max (Edit the pinned files lists them)", 1);
         return;
     } else {
         pins_.push_back(full);
-        notify("Pinned " + name + " (" + chord_text(static_cast<SDL_Keycode>(SDLK_0 + pins_.size()), SDL_KMOD_ALT) + ")");
+        notify("Pinned " + name + (pins_.size() <= 4 ? " (" + chord_text(static_cast<SDL_Keycode>(SDLK_0 + pins_.size()), SDL_KMOD_ALT) + ")" : " (" + std::to_string(pins_.size()) + ": in Go to file's list)"));
     }
     dirty_ = true;
 }
@@ -988,6 +988,53 @@ void App::pin_go(size_t n) {
     remember_place();  // (Ctrl-O comes back from it)
     open_path(pins_[n].c_str());
     dirty_ = true;
+}
+
+// The pinned files as text, a path a line, in their order: lines moved,
+// taken away or added, then saved, are the pins.
+void App::pins_edit() {
+    for (const std::unique_ptr<Pane>& p : panes_)
+        for (size_t i = 0; i < p->docs.size(); ++i)
+            if (p->docs[i]->pins_list) {
+                focus_pane(p.get());
+                tab_show(i);
+                return;
+            }
+    std::string text;
+    for (const std::string& pin : pins_) text += pin + "\n";
+    Doc* d = add_doc(pane_->tab + 1);
+    d->title = "Pinned files";
+    d->pins_list = true;
+    d->ed.open_bytes({}, text);
+    d->ed.mark_saved();
+    tab_show(pane_->tab + 1);
+    panel_focus(false);
+    notify("A path a line, in order (the first four on Alt-1 to Alt-4): save to keep them");
+}
+
+bool App::pins_apply(Doc& d) {
+    const std::string text = d.ed.buf.text(0, d.ed.buf.size());
+    std::vector<std::string> pins;
+    for (size_t at = 0; at < text.size();) {
+        size_t end = text.find('\n', at);
+        if (end == std::string::npos) end = text.size();
+        std::string line = text.substr(at, end - at);
+        while (!line.empty() && (line.back() == ' ' || line.back() == '\t' || line.back() == '\r')) line.pop_back();
+        line.erase(0, std::min(line.find_first_not_of(" \t"), line.size()));
+        at = end + 1;
+        if (line.empty()) continue;
+        line = full_path(line);
+        if (std::ranges::find(pins, line) == pins.end()) pins.push_back(std::move(line));
+    }
+    if (pins.size() > cfg_.pins_max) {
+        notify(std::to_string(pins.size()) + " files, but blit.opt.pins.max is " + std::to_string(cfg_.pins_max) + ": take some away, or raise it", 1);
+        return false;
+    }
+    pins_ = std::move(pins);
+    d.ed.mark_saved();
+    notify(pins_.empty() ? std::string("No file is pinned") : std::to_string(pins_.size()) + (pins_.size() == 1 ? " file pinned" : " files pinned"));
+    dirty_ = true;
+    return true;
 }
 
 std::string App::pins_dump() const {

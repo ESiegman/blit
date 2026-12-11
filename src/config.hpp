@@ -143,6 +143,9 @@ struct LspServer {
     bool operator==(const LspServer&) const = default;
 };
 
+// The families init.lua's commands.<family> names (Config::cmd_family).
+inline constexpr std::string_view kCommandFamilies[] = {"verification", "instruments", "share", "architecture", "eda", "analysis"};
+
 struct Config {
     // [font]
     std::string font_family;  // family name or file path; empty = a system monospace font
@@ -166,6 +169,16 @@ struct Config {
     bool relative_numbers = true;
     bool indent_guides = true;  // a coloured line down each level of indentation
     u32 indent_width = 0;       // columns per level for those lines; 0 = worked out from each file
+    // commands.verification, .instruments, .share, .architecture, .eda and
+    // .analysis: families of commands beyond the daily work (UVM and
+    // regressions; SCPI, PPK2, CAN, BLE, USB descriptors, MCUboot, TrustZone,
+    // Wokwi; live share; the architecture tools; KiCad, SPICE, Simulink;
+    // mutation testing, Coz, RAPL, Triton and the like), offered as the
+    // project has them ("auto", the default: as without the setting), always
+    // ("on") or never ("off"), in the command search, the command menu and
+    // the menu bar. By the family's name; one not set is "auto".
+    std::map<std::string, std::string, std::less<>> cmd_family;
+    u32 pins_max = 4;           // files that can be pinned in a project folder (Alt-1 to Alt-4 go to the first four)
     u32 scrolloff = 0;          // lines kept in view above and below the cursor (Vim's 'scrolloff')
     // blit's agent on another machine: minutes it waits with nothing working
     // and no blit attached before it ends, and hours it keeps what is working
@@ -441,5 +454,11 @@ bool parse_color(std::string_view s, Rgb* out);
 // "regular" (neither italic nor bold) in any combination, separated by
 // spaces: "#908caa italic", "bold", "regular". Sets only what is named.
 bool parse_token_style(std::string_view s, ThemeColors::Entry* out);
+
+// A family's commands.<family> (Config::cmd_family): "auto", "on" or "off".
+inline std::string command_family(const Config& c, std::string_view family) {
+    const auto it = c.cmd_family.find(family);
+    return it == c.cmd_family.end() ? std::string("auto") : it->second;
+}
 
 }  // namespace blit

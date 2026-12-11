@@ -103,6 +103,10 @@ def test_pinned(t):
     t.check("Option+1 goes to it", run(t, "key:cmd+P;text:notes;key:Return;key:alt+0;key:cmd+P;text:inner;key:Return;key:alt+1;dump"), ">[README.md notes.md* inner.txt]")
     t.check("four at most", run(t, "key:alt+0;key:cmd+P;text:notes;key:Return;key:alt+0;key:cmd+P;text:more;key:Return;key:alt+0;key:cmd+P;text:inner;key:Return;key:alt+0;key:cmd+P;text:main;key:Return;key:alt+0;pinsdump"), "pins: 1=README.md 2=notes.md 3=more.md 4=inner.txt")
     t.check("listed first with nothing typed", run(t, "key:cmd+P;text:notes;key:Return;key:alt+0;key:cmd+P;finddump"), "names [] 2 of 6 : Pinned: >docs/notes.md Open: README.md")
+    five = "lua:blit.opt.pins.max = 5;key:alt+0;key:cmd+P;text:notes;key:Return;key:alt+0;key:cmd+P;text:more;key:Return;key:alt+0;key:cmd+P;text:inner;key:Return;key:alt+0;key:cmd+P;text:main;key:Return;key:alt+0;pinsdump"
+    t.check("pins.max lets more be pinned", run(t, five).rsplit(" ", 1)[0], "pins: 1=README.md 2=notes.md 3=more.md 4=inner.txt")
+    t.check("pins.max: a fifth", run(t, five).count("="), 5)
+    t.check("Edit the pinned files: a line taken away, saved", run(t, "key:alt+0;key:cmd+P;text:notes;key:Return;key:alt+0;command:Edit the pinned files;frame;text:ggdd;text::w;key:Return;pinsdump"), "pins: 1=notes.md")
     W = t.path("work")
     fresh(t)
     t.once("folder:{W};open:{W}/docs/notes.md;key:alt+0;quit".format(W=W), size=NARROW)

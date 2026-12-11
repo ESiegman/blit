@@ -94,8 +94,12 @@ the letters scattered, last.
 **Pinned files.** **Option+0** (Alt+0 elsewhere) pins the file in front,
 or unpins it, and **Option+1** to **Option+4** go to the files pinned, in
 the order they were pinned (with Vim's modes on, `g1` to `g4` too). Up to
-four are pinned in each project folder, kept with its session, and Go to
-file lists them first with nothing typed, each with its key.
+four are pinned in each project folder (`blit.opt.pins.max` more: those
+past the fourth have no key, and Go to file lists them), kept with its
+session, and Go to file lists them first with nothing typed, each with its
+key. "Edit the pinned files" (`\ f m`) opens them as a list, a path a
+line: moved, taken away or added, then saved, the lines are the pins, as
+harpoon's list is.
 
 **Reopen the last finder** (`\ s u` with Vim's modes on, as Telescope's
 resume) opens the last finder shut again as it was: Go to file, Search in

@@ -754,6 +754,24 @@ void App::vim_after(u32 result) {
                 if (!qf_ex(q) && !vim_list(q)) script_ex(q);  // :lua, :set, :map, a script's command (applua.cpp)
                 break;
             case VimRequest::kAlternate: vim_alternate(q.n); break;
+            case VimRequest::kGlobalMark: {  // ('A: the file a capital mark is in, at it)
+                u64 buffer = 0, off = 0, line = 0, col = 0;
+                std::string path;
+                if (q.arg.empty() || !vim_.global_mark(q.arg[0], &buffer, &off, &path, &line, &col)) break;
+                if (buffer) {
+                    Doc* d = find_doc(buffer);
+                    if (!d || d->ed.path.empty()) break;
+                    path = full_path(d->ed.path);
+                    off = std::min(off, d->ed.buf.size());
+                    line = d->ed.buf.line_of(off), col = off - d->ed.buf.line_start(line);
+                    if (q.n == 1) {  // ('A: the line's first character that is not a blank)
+                        const std::string t = d->ed.buf.text(d->ed.buf.line_start(line), d->ed.line_end(line) - d->ed.buf.line_start(line));
+                        col = std::min(t.find_first_not_of(" \t"), t.size());
+                    }
+                }
+                go_to_place(path, static_cast<u32>(line + 1), static_cast<u32>(col + 1));
+                break;
+            }
             case VimRequest::kShell: vim_shell(q); break;
             case VimRequest::kCmdWindow: vim_cmdwin_open(static_cast<char>(q.n), q.arg); break;
             case VimRequest::kDefinition:  // (asked for, as F12 asks: the jump comes with the answer)
@@ -780,6 +798,8 @@ void App::vim_after(u32 result) {
                 if (q.n == 0) fold_close();
                 else if (q.n == 1) fold_open();
                 else if (q.n == 2) fold_toggle();
+                else if (q.n == 5) fold_make(q.line0, q.line1);
+                else if (q.n == 6 || q.n == 7) fold_unmake(q.n == 7);
                 else fold_all(q.n == 3);
                 break;
             case VimRequest::kFormat: lsp_format_lines(q.line0, q.line1); break;

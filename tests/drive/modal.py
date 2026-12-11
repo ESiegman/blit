@@ -537,3 +537,42 @@ def test_undo_kept_and_the_tree(t):
     t.check("the undo tree: a branch, and where the text is", out[-1] if out else "", "pick [] 3 : \u25cb as opened  \u00b7 saved >\u25cf step 1  \u00b7 just now  \u00b7 1 byte   \u25c7 step 1  \u00b7 just now  \u00b7 1 byte")
     out = lines(t, "frame;text:x;text:u;text:A;text:!;key:Escape;command:Show the undo tree;key:Down;frame;lsptext;key:Escape;frame;lsptext")
     t.check("moving shows each state; Esc goes back", "#".join(out[-2:]), "ello world / second line /     third / #hello world! / second line /     third / ")
+
+
+def test_command_line_editing(t):
+    """The command line can be edited where its cursor is: Left and Right,
+    Home and End (Ctrl-B, Ctrl-E), typing, Backspace and Ctrl-W there."""
+    setup(t)
+    t.check("Left back into what was typed, a letter put in there", run(t, "frame;text::;text:s/wor/X/;key:Left;key:Left;key:Left;text:ld;key:Return;vimdump"), "NORMAL |  | 1:1 | hello X")
+    t.check("Ctrl-B to its start, then on to its end with Ctrl-E", run(t, "frame;text::;text:/hello/Y;key:ctrl+b;text:s;key:ctrl+e;text:/;key:Return;vimdump"), "NORMAL |  | 1:1 | Y world")
+    t.check("Backspace and Ctrl-W before the cursor, not at the end", run(t, "frame;text::;text:s/hello junk/Z/;key:Left;key:Left;key:Left;key:ctrl+w;key:BackSpace;key:Return;vimdump"), "NORMAL |  | 1:1 | Z world")
+
+
+def test_global_marks(t):
+    """A mark with a capital letter is one in all the files: 'A from another
+    file goes back to the file it was set in, at its place."""
+    setup(t)
+    t.check("'A from another file: back in a.txt, at the mark's line", run(t, "frame;text:jwmA;open:%s;frame;text:'A;frame;vimdump" % t.path("b.txt")), "NORMAL |  | 2:1 | second line")
+    t.check("`A: at its column", run(t, "frame;text:jwmA;open:%s;frame;text:`A;frame;vimdump" % t.path("b.txt")), "NORMAL |  | 2:8 | second line")
+    t.check("set again in another file: it moves there", run(t, "frame;text:jwmA;open:%s;frame;text:mA;text:'A;vimdump" % t.path("b.txt")), "NORMAL |  | 1:1 | other")
+
+
+def test_path_completion(t):
+    """Ctrl-X Ctrl-F in Insert mode completes the path before the cursor
+    from the file's folder: a folder's name with its slash."""
+    setup(t)
+    os.makedirs(t.path("sub"), exist_ok=True)
+    t.write("sub/deep.txt", "x\n")
+    t.check("a file beside it", run(t, "frame;text:ob.t;key:ctrl+x;key:ctrl+f;frame;key:Return;key:Escape;vimdump"), "NORMAL |  | 2:5 | b.txt")
+    t.check("into a folder", run(t, "frame;text:osu;key:ctrl+x;key:ctrl+f;frame;key:Return;key:ctrl+x;key:ctrl+f;frame;key:Return;key:Escape;vimdump"), "NORMAL |  | 2:12 | sub/deep.txt")
+
+
+def test_manual_folds(t):
+    """zf{motion} folds the lines it goes over (Vim's manual folds); zo
+    opens it and zc shuts it again; zd takes it away; zF folds count lines."""
+    setup(t)
+    t.check("zfj: the line and the next folded", run(t, "frame;text:zfj;frame;folddump"), "folds 1-2 | rows 1 3 4")
+    t.check("zo then zc: the same fold again", run(t, "frame;text:zfj;text:zo;text:zc;frame;folddump"), "folds 1-2 | rows 1 3 4")
+    t.check("zd: gone, zc has nothing to shut", run(t, "frame;text:zfj;text:zd;text:zc;frame;folddump"), "folds none | rows 1 2 3 4")
+    t.check("Visual zf", run(t, "frame;text:Vjjzf;frame;folddump"), "folds 1-3 | rows 1 4")
+    t.check("3zF", run(t, "frame;text:3zF;frame;folddump"), "folds 1-3 | rows 1 4")

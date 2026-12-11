@@ -124,6 +124,7 @@ std::vector<Leaf> leader_tree() {
     cmd("fw", "save all", "Save all");
     cmd("fp", "new project\xE2\x80\xA6", "New project\xE2\x80\xA6");
     cmd("fP", "pin / unpin", "Pin this file (or unpin it)");
+    cmd("fm", "edit pinned files", "Edit the pinned files");
     cmd("fh", "local history", "Show the file's local history");
     cmd("fu", "undo tree", "Show the undo tree");
     cmd("fX", "open as hex", "Open the file as hex");
@@ -607,6 +608,7 @@ std::vector<Leaf> leader_tree() {
 
     group("h", "hardware");
     cmd("hf", "flash board", "Flash the board");
+    cmd("h+", "add library\xE2\x80\xA6", "Add a library to the project\xE2\x80\xA6");
     cmd("hF", "flash anyway", "Flash anyway");
     cmd("hp", "probe\xE2\x80\xA6", "Choose the probe\xE2\x80\xA6");
     cmd("hb", "board actions\xE2\x80\xA6", "Board actions\xE2\x80\xA6");

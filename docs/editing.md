@@ -195,7 +195,10 @@ starts or ends, as the syntax tree has them), `gs` (jump labels, below),
 `]C [C` (to the next or the last cursor), and the marks: `` `a `` and `'a` (set with `ma`), and the
 ones Vim keeps, ``` `` ``` and `''` (where the last jump started), `` `. ``
 (the last change), `` `^ `` (where Insert mode was
-last left), `` `< `` and `` `> `` (the last selection). Marks move with their
+last left), `` `< `` and `` `> `` (the last selection). A mark with a
+capital letter (`mA`) is one in all the files, as Vim's are: `'A` or `` `A ``
+from another file opens the file it was set in, at it (set again in another
+file, it moves there). Marks move with their
 text when text before them changes. `g;` and `g,` go back and on through
 the change list, the places of the last 100 changes in the file (a change
 on the line of the one before takes its place), as Vim's do.
@@ -283,7 +286,9 @@ language server's document link, else an address written there, opened
 with the system's opener, or a file's name, as `gf` takes it),
 `[<Space>` and `]<Space>` (an empty line
 above or below), `ZZ ZQ`, Ctrl-D Ctrl-U Ctrl-F Ctrl-B Ctrl-E Ctrl-Y,
-`zz zt zb`, `zc zo za zM zR` (folding, below), Ctrl-L (as `:noh`, and the cursors go), Ctrl-^ (the file this split showed before, as `:e #`), Ctrl-W with `h j k l w` (to another split),
+`zz zt zb`, `zc zo za zM zR` (folding, below), `zf` with a motion (`zfj`, `zfap`; on a Visual
+selection, its lines) and `zF` (count lines) to fold lines by hand, a fold that stays until `zd`
+takes it away (`zE` all of them; `zo` opens it and `zc` shuts it again), Ctrl-L (as `:noh`, and the cursors go), Ctrl-^ (the file this split showed before, as `:e #`), Ctrl-W with `h j k l w` (to another split),
 `v s` (split, showing the same file; `n` an empty one), `> < + -` (the split's size) and `c q` (close), and with a language server `gd` (or
 Ctrl-], and Ctrl-T back), `gD` (the declaration), `gy` (the type
 definition), `gO` (the file's outline), `K`, Neovim's `gr` keys (`grr` the references,
@@ -399,6 +404,14 @@ backtracker, with lines ruled out first by the text every match must have
 or by the DFA; it has a budget of steps, and a pattern that would take too
 long stops with E363 instead of holding the editor.
 
+**Editing on the command line**: Left and Right move its cursor back into
+what was typed, Home and End (Ctrl-B, Ctrl-E) to its ends, and typing,
+Backspace, Delete, Ctrl-W and Ctrl-U (what is before the cursor), Ctrl-R
+and a register all work where the cursor is. **Ctrl-X Ctrl-F** in Insert
+mode completes the path before the cursor from the file's folder (one
+written from `/` or `~/` from there), a folder's name with its slash, so
+that the next Ctrl-X Ctrl-F goes into it; Return takes the first.
+
 **The command line**: `:w`, `:q` (closes the tab), `:q!`, `:wq`, `:x`, `:wa`,
 `:qa`, `:wqa`, `:e FILE` (a new file, made when it is saved, but not in a
 folder that is not there: "No file NAME"), `:e!` (the file read again from
@@ -501,8 +514,9 @@ An operator followed by a key that is not a motion is cancelled, as in Vim
 What Neovim has and this does not, yet: in patterns, `\z(`, and the `\%`
 items that are about the cursor, marks or display columns
 (`\%#`, `\%'m`, `\%23v`); Ctrl-E and Ctrl-Y while `:s///c`
-asks; `gw`; folds made by hand (`zf`, `zd`) and fold levels; digraphs and Ctrl-X completion in
-Insert mode (completion is the language server's); Select mode and
+asks; `gw`; fold levels; digraphs, and Ctrl-X completion in
+Insert mode other than Ctrl-X Ctrl-F (a path, below) and Ctrl-X Ctrl-N (the words, as the list has
+them); Select mode and
 `virtualedit`; some seldom used `g` and `z` commands (`gI`, `ga`,
 `zh`, `zl`); `U` across more than the one line last changed; Ctrl-W beyond the keys named above. Of the keys newer
 versions of Neovim set up by default, those that need something blit does
@@ -510,10 +524,8 @@ not have are missing: `[l ]l [t ]t [a ]a` (there are no location, tag or
 argument lists), and Ctrl-W `d`. (`[q ]q` go through the quickfix list:
 see [Finding files and text](code.md#finding-files-and-text).) `gd`
 and `gD` ask the language server; Neovim's look for a declaration in the file.
-On the command line the cursor stays at the end (no moving back into what
-was typed). A block that cuts through a tab or a wide character takes
-the whole character. Marks with capital letters belong to their file like
-the others. `>` and `<` shift by the file's own indentation (the same step
+A block that cuts through a tab or a wide character takes
+the whole character. `>` and `<` shift by the file's own indentation (the same step
 the indent lines use), a tab where the file uses tabs. Where Ctrl is the
 key for the application's own shortcuts (everywhere but on a Mac), Ctrl-V
 stays paste.
@@ -609,6 +621,14 @@ only once it can be used. A target whose tools are not here (no Arm
 toolchain, no Vivado or openFPGALoader, no ROCm here or on a machine
 connected) says "Not set up" and offers to set them up. On macOS the menu
 bar's items for kinds of target the project has none of are hidden.
+Families of commands beyond the daily work can be hidden, or offered
+whatever the project has, in init.lua: `blit.opt.commands.verification`
+(UVM, regressions, register maps), `.instruments` (SCPI, PPK2, CAN, BLE,
+USB descriptors, MCUboot, TrustZone, Wokwi), `.share` (live share),
+`.architecture`, `.eda` (KiCad, SPICE, Simulink) and `.analysis` (mutation
+testing, Coz, RAPL, Triton, projection boxes, variants, GitLab and the
+like), each `"auto"` (as the project has them, the default), `"on"` or
+`"off"`.
 
 `blit.opt.editor.toolbar = false` (or `tab_bar = false`) gives the plain frame instead: no
 toolbar or strips, the side panel's tools as a row of tabs along its top,
