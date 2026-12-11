@@ -5502,6 +5502,23 @@ void tests_test() {
     const std::vector<TestCase> ct = parse_ctest_json(R"({"kind":"ctestInfo","tests":[{"name":"Math.Adds","command":["/b/t","--gtest_filter=Math.Adds"],"properties":[{"name":"WORKING_DIRECTORY","value":"/b"}]},{"name":"plain","command":["/b/p"]}]})", "/p/build");
     check(ct.size() == 2 && ct[0].id == "Math.Adds" && ct[0].command.size() == 2 && ct[0].cwd == "/b" && ct[0].group == "build" && ct[0].dir == "/p/build",
           "ctest's tests: name, command, working directory, folder");
+    {  // (a test's ENVIRONMENT and ENVIRONMENT_MODIFICATION, for the debugger and as shell words; a launcher before its program)
+        const std::vector<TestCase> ce = parse_ctest_json(
+            R"({"tests":[{"name":"e","command":["/usr/bin/valgrind","--leak-check=full","/b/t","-v"],"properties":[{"name":"ENVIRONMENT","value":["DATA_DIR=/d","MODE=fast"]},)"
+            R"({"name":"ENVIRONMENT_MODIFICATION","value":["PATH=path_list_prepend:/x/bin","MODE=string_append:-2","GONE=unset:","MODE2=reset:"]}]}]})",
+            "/p/build");
+        check(ce.size() == 1 && ce[0].env.size() == 2 && ce[0].env_changes.size() == 4, "ctest's ENVIRONMENT and ENVIRONMENT_MODIFICATION read");
+        const std::vector<std::string> env = ctest_env(ce[0], [](const std::string& n) { return n == "PATH" ? std::string("/usr/bin") : std::string(); });
+        auto has = [&](const std::string& e) { return std::ranges::find(env, e) != env.end(); };
+        check(has("DATA_DIR=/d") && has("MODE=fast-2") && has("PATH=/x/bin:/usr/bin") && has("GONE="), "a CTest test's environment as the debugger is given it");
+        check(ctest_env_words(ce[0]).starts_with("DATA_DIR='/d' MODE='fast' PATH='/x/bin'\"${PATH:+:$PATH}\" "), "and as words before its command in a shell");
+        std::vector<std::string> more;
+        std::string emulator;
+        check(ctest_launcher(ce[0].command, &more, &emulator) == 2 && emulator.empty(), "valgrind and its options before the program: passed over");
+        check(ctest_launcher({"env", "A=1", "/b/t"}, &more, &emulator) == 2 && more == std::vector<std::string>{"A=1"}, "env's settings taken, the program after them");
+        check(ctest_launcher({"/usr/bin/qemu-arm", "-L", "/sys", "/b/t"}, &more, &emulator) == 0 && emulator == "qemu-arm", "qemu-user: the program is another machine's");
+        check(ctest_launcher({"/b/t", "x"}, &more, &emulator) == 0, "no launcher");
+    }
     const std::vector<TestCase> py = parse_pytest_collect("tests/test_a.py::test_x\ntests/test_a.py::TestK::test_y\n\n2 tests collected in 0.01s\n");
     check(py.size() == 2 && py[1].id == "tests/test_a.py::TestK::test_y" && py[1].name == "test_y" && py[1].group == "tests/test_a.py", "pytest's node ids");
     const std::vector<TestOutcome> ju = parse_junit(R"(<testsuite><testcase name="Math.Adds" classname="Math.Adds" time="0.25"/><testcase name="plain" time="1"><failure message="x &lt; 2">trace</failure></testcase><testcase name="s"><skipped/></testcase></testsuite>)");

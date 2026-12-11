@@ -593,7 +593,7 @@ def test_failure_values(t):
     # (matlab.unittest's JUnit report of a function test whose verifyEqual failed, as MATLAB wrote it.)
     t.write("p/tests/testMain.m", "function tests = testMain\n  tests = functiontests(localfunctions);\nend\n\nfunction testValues(tc)\n  verifyEqual(tc, [1 5 3], [1 3 3])\nend\n")
     t.write("p/tests/junit.xml", real("test-fail.junit.xml", ("@P@/p-fn", os.path.realpath(P))))
-    got = run(t, "workdir:%s;frame;buildsettle;command:Run the tests;testdump;command:Show Tests;frame;key:Down;key:v;frame;dump" % P, P + "/main.m", n=2)
+    got = run(t, "workdir:%s;frame;buildsettle;command:Run the tests;testdump;command:Show Tests;frame;key:v;frame;dump" % P, P + "/main.m", n=2)
     t.check("failed; v: its values, in a tab", (got.split(" ;; ")[0], "testMain.testValues.txt" in got), ("MATLAB in tests: xtestMain.testValues", True))
     f = t.path("cache/matlab/failures/testMain.testValues.txt")
     text = open(f).read() if os.path.exists(f) else ""
@@ -611,7 +611,7 @@ def test_a_test_that_errored(t):
     P = project(t)
     t.write("p/tests/testMain.m", "% A test.\nverifyEqual([1 5 3], [1 3 3])\n")
     t.write("p/tests/junit.xml", real("test-error.junit.xml"))
-    got = run(t, "workdir:%s;frame;buildsettle;command:Run the tests;testdump;command:Show Tests;frame;key:Down;key:v;frame;dump" % P, P + "/main.m", n=2)
+    got = run(t, "workdir:%s;frame;buildsettle;command:Run the tests;testdump;command:Show Tests;frame;key:v;frame;dump" % P, P + "/main.m", n=2)
     t.check("errored: failed; v: what MATLAB said of it, in a tab (no values to compare)", got.split(" ;; ")[:2],
             ["MATLAB in tests: xtestMain", "V(>[main.m Failure: testMain*] / [testMain*])0.70"])
 

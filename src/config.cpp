@@ -815,6 +815,7 @@ struct Parser {
             return;
         }
         if (key == "test.max_runs") return number(key, v, 2, 100000, &c.test_repeat);
+        if (key == "test.jobs") return number(key, v, 0, 1024, &c.test_jobs);
         if (key == "test.hypothesis_stats") {
             if (!as_bool(v, &c.test_hypothesis)) warn(std::string(key) + " should be true or false");
             return;
@@ -1416,6 +1417,7 @@ const Getter kGetters[] = {
     BLIT_GET("debug.inline_values", flag(c.debug_inline_values)),
     BLIT_GET("debug.debuginfod", flag(c.debug_debuginfod)),
     BLIT_GET("test.max_runs", num(c.test_repeat)),
+    BLIT_GET("test.jobs", num(c.test_jobs)),
     BLIT_GET("test.hypothesis_stats", flag(c.test_hypothesis)),
     BLIT_GET("python.pytest_args", str(c.python_pytest_args)),
     BLIT_GET("python.strip_outputs", flag(c.python_strip_outputs)),

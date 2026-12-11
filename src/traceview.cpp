@@ -421,6 +421,7 @@ void TraceView::render(TraceGrid& g, u32 cols, u32 rows) {
     if (about.copies) counts += " " + std::string(kDot) + " " + count_of(about.copies, "copy", "copies");
     if (about.samples) counts += " " + std::string(kDot) + " " + count_of(about.samples, "CPU sample", "CPU samples");
     if (about.markers) counts += " " + std::string(kDot) + " " + count_of(about.markers, "marker", "markers");
+    if (about.skipped) counts += " " + std::string(kDot) + " " + count_of(about.skipped, "event", "events") + " not shown";
     g.put(0, c + 2, counts, 1);
     std::string win = trace_time(std::max(0.0, t0)) + " \xE2\x80\x93 " + trace_time(std::min(len, t1)) + " (" + trace_time(t1 - t0) + " shown)";
     if (double a = 0, b = 0; range(&a, &b)) win += "   range " + trace_time(a) + " \xE2\x80\x93 " + trace_time(b) + " (" + trace_time(b - a) + ") \xC2\xB7 Enter: a profile of it, z: zoom to it";

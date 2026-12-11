@@ -443,21 +443,21 @@ void Adapter::request(const json::Value& req) {
             std::vector<i64> have;
             for (const json::Value l : doc.root()["lines"]) have.push_back(l.integer());
             std::ranges::sort(have);
-            std::string body = "{\"breakpoints\":[";
+            std::string answer = "{\"breakpoints\":[";
             for (size_t i = 0; i < set->lines.size(); ++i) {
-                body += i ? "," : "";
+                answer += i ? "," : "";
                 if (!set->why[i].empty()) {
-                    body += "{\"verified\":false,\"message\":" + jq(set->why[i]) + "}";
+                    answer += "{\"verified\":false,\"message\":" + jq(set->why[i]) + "}";
                     continue;
                 }
                 const auto at = std::ranges::lower_bound(have, set->lines[i]);
-                if (!why.empty()) body += "{\"verified\":true,\"line\":" + std::to_string(set->lines[i]) + "}";  // (dbstatus not answered: as asked)
-                else if (at == have.end()) body += "{\"verified\":false,\"message\":\"no code to stop at on this line or after it\"}";
-                else body += "{\"verified\":true,\"line\":" + std::to_string(*at) + "}";
+                if (!why.empty()) answer += "{\"verified\":true,\"line\":" + std::to_string(set->lines[i]) + "}";  // (dbstatus not answered: as asked)
+                else if (at == have.end()) answer += "{\"verified\":false,\"message\":\"no code to stop at on this line or after it\"}";
+                else answer += "{\"verified\":true,\"line\":" + std::to_string(*at) + "}";
             }
             json::Doc fake;
             fake.parse("{\"seq\":" + std::to_string(req_seq) + ",\"command\":\"setBreakpoints\"}");
-            respond(fake.root(), true, body + "]}");
+            respond(fake.root(), true, answer + "]}");
         });
     } else if (cmd == "setExceptionBreakpoints") {
         std::vector<std::string> on;

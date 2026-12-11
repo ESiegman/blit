@@ -1352,6 +1352,8 @@ std::string alloc_library(std::string* err) {
 #endif
 }
 
+}  // namespace
+
 // Whether most samples' stacks are cut short, as perf walks them by frame
 // pointers through code built without them: the outermost frame of most is
 // not where a program or a thread starts (_start, main, clone, start_thread)
@@ -1369,6 +1371,8 @@ bool stacks_cut(const Profile& p) {
         if (k < p.nodes.size() && p.nodes[k].func < p.funcs.size() && !entry(p.funcs[p.nodes[k].func].name)) cut += p.nodes[k].total;
     return cut * 2 > p.nodes[0].total;
 }
+
+namespace {
 
 // perf script's source lines that perf left as "module[offset]" (perf 7.3.6
 // gives no file and line where 7.3.4 did, built as Arch builds it) found by
@@ -2407,11 +2411,11 @@ struct ProfileJob::Impl {
             clean();
             return fail("Stopped");
         }
-        auto running = [&](const Run& started) {
+        auto running = [&](const Run& now) {
             std::lock_guard lock(mu);
-            run = started;
+            run = now;
             reading = true;
-            if (quit) started.signal(SIGTERM);
+            if (quit) now.signal(SIGTERM);
         };
         // (perf's text, which a long recording with stacks makes gigabytes
         // of, is written to a file as it comes and read from there, mapped:
@@ -2463,7 +2467,7 @@ struct ProfileJob::Impl {
             // flame graph a row of leaves, its totals wrong. Said, with what to do.)
             if (ok && !req.dwarf && stacks_cut(*p))
                 p->note = "Most stacks are cut short: the program (or its libraries) was built without frame pointers, so the totals are not to be trusted. "
-                          "Record again with the Call stack row on DWARF, or build with -fno-omit-frame-pointer." + (p->note.empty() ? std::string() : " " + p->note);
+                          "Record again with DWARF stacks (d in the Profile tab, then r), or build with -fno-omit-frame-pointer." + (p->note.empty() ? std::string() : " " + p->note);
         }
         p->kind = req.kind == ProfileRequest::kMemory ? "memory" : req.kind == ProfileRequest::kWaiting ? "waiting" : "time";
         if (!ok) {

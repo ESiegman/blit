@@ -833,6 +833,19 @@ lit; longer ones, or values over several lines (a long list or dict a line
 an item), are a line diff, `-` the first's and `+` the second's. The
 failure's whole text (the traceback, what the test printed) is below.
 
+**In the tab.** Up and Down go through the tests and their headings
+(a build folder, a file, a class): Enter on a heading runs every test
+under it, Left shuts it and Right opens it again. / shows only the
+tests whose name has what is typed, Shift+F only those that failed,
+Shift+N only those not run; Esc shows them all again. s stops a run
+under way (again: kills it), and one run is had at a time. CTest runs
+its tests at once, as many as the machine has cores
+(`CTEST_PARALLEL_LEVEL` where it is set; `blit.opt.test.jobs = 1` runs
+them one at a time). A run of several runners (CTest and pytest, say)
+fails if any of them failed, not only the last. A CTest test is debugged
+in its `ENVIRONMENT` (and `ENVIRONMENT_MODIFICATION`), past a launcher
+(valgrind, env, timeout) in front of its program.
+
 **Until it fails.** **u**, or "Run the test until it fails" (`\` r u),
 runs the test at the cursor (or the one chosen in the tab) again and
 again, at most `blit.opt.test.max_runs` times (100), stopping at the first

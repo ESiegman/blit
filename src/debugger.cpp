@@ -648,7 +648,7 @@ struct DebugSession {
         bool changed = false;     // its value is not what it was at the stop before (in the same frame): drawn in the accent
         i64 indexed = 0;          // how many elements it has (DAP's indexedVariables: more than a hundred, read a row of them at a time)
         i64 chunk = -1, chunk_count = 0;  // a row of its parent's elements ([chunk, chunk + chunk_count)), not a member: ref is the parent's
-        std::string expr;  // how to name it in an expression, where the debugger says (DAP's evaluateName)
+        std::string expr = {};  // how to name it in an expression, where the debugger says (DAP's evaluateName)
     };
     // The values of the frame shown as the program went on (a step,
     // continue), by the frame and each variable's path ("Locals/p/x"): the
@@ -684,6 +684,13 @@ struct DebugSession {
             v.changed = v.depth > 0 && !v.unreadable && it != values_before.end() && it->second != v.value;
         }
     }
+    // An instruction of the disassembly's, as the debugger gave it (the
+    // file and line gdb gives only where they change, filled in).
+    struct DisIns {
+        u64 addr = 0;
+        std::string symbol, path, text;
+        i64 line = -1;
+    };
     // Data breakpoints: a variable's writes watched, by the debugger's id for it.
     struct Data {
         std::string id, name;
@@ -1020,11 +1027,6 @@ struct Debugger::State : DebugSession {
     // more are asked for (disasm_more: one way at a time) as the cursor
     // comes near either end; an end with no more (the debugger gave none
     // new) is not asked about again.
-    struct DisIns {
-        u64 addr = 0;
-        std::string symbol, path, text;
-        i64 line = -1;
-    };
     std::vector<DisIns> disasm_ins;
     std::string disasm_frame_path;
     bool disasm_more = false, disasm_top = false, disasm_bottom = false;
@@ -2108,7 +2110,7 @@ void Debugger::debug_session_take(const std::vector<std::string>& lines) {
         } else if (f[0] == "function" && f.size() == 1 && !rest.empty()) {
             u.functions.push_back(session_unfield(rest));
         } else if (f[0] == "watch" && f.size() == 1 && !rest.empty()) {
-            u.watches.push_back({session_unfield(rest), {}, false, 0, 0, false, {}});
+            u.watches.push_back({session_unfield(rest), {}, false, 0, 0, 0, false, {}});
         } else if (f[0] == "exception" && f.size() == 3 && !f[1].empty()) {
             u.exceptions[session_unfield(f[1])] = {session_unfield(rest), f[2] == "1"};
         } else if (f[0] == "console" && f.size() == 1 && !rest.empty()) {
@@ -4123,6 +4125,12 @@ bool Debugger::debug_board_plan(bool attach, BuildTask* c, std::string* elf, Boa
     if (!s_->live.empty()) {
         if (remote) s_->live_why = "Live watch on another machine's board is not had yet";
         else board_live(&streams, board_preset(b), loopback_free_port, &s_->live_why);
+    } else if (const std::string p = board_preset(b); !remote && p != "openocd" && p != "esp" && p != "qemu") {
+        // (Nothing to watch live yet: why one added during the session
+        // would not be read either, through this server (probe-rs's), said
+        // now rather than "from the next session on".)
+        BoardStreams none;
+        board_live(&none, p, [] { return u16{0}; }, &s_->live_why);
     }
     // (A QEMU recording replayed: the ELF it ran, and QEMU in replay mode, which steps back.)
     if (!s_->qemu_replay.empty() && !remote) {
@@ -8094,9 +8102,9 @@ void Debugger::debug_do(u32 i) {
             host_.ask(Host::kText, "Watch", fresh || at >= u.watches.size() ? std::string() : u.watches[at].expr, [this, fresh, at](const std::string& typed) {
                 State& v = *s_;
                 const std::string e = trimmed(typed);
-                if (fresh && !e.empty()) v.watches.push_back({e, {}, false, 0, 0, false, {}});
+                if (fresh && !e.empty()) v.watches.push_back({e, {}, false, 0, 0, 0, false, {}});
                 else if (!fresh && at < v.watches.size() && e.empty()) v.watches.erase(v.watches.begin() + at);
-                else if (!fresh && at < v.watches.size()) v.watches[at] = {e, {}, false, 0, 0, false, {}};
+                else if (!fresh && at < v.watches.size()) v.watches[at] = {e, {}, false, 0, 0, 0, false, {}};
                 debug_watch_eval();
                 ++gen_;
                 host_.redraw();

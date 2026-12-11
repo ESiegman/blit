@@ -88,6 +88,9 @@ void set_state_in_repo(bool on);
 // blit's agent), its output collected; false if it could not run, failed,
 // or took longer than `ms`. (For small questions: what is installed where.)
 bool fs_run(const std::string& dir, const std::string& command, std::string* out, int ms = 10000);
+// The same, stopped (killed, it and what it started) once `stop` is asked
+// to: a long measurement on a worker (perf stat, energy) that Stop ends.
+bool fs_run(const std::string& dir, const std::string& command, std::string* out, int ms, std::stop_token stop);
 // The user's processes here (but this one), for a list to choose from:
 // "name  pid  command" each with its pid, by name. False: ps could not be run.
 bool user_processes(const std::string& dir, std::vector<std::pair<std::string, i64>>* out);

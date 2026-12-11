@@ -41,6 +41,14 @@ namespace blit {
 
 namespace {
 
+// A measurement's worker done with its command: whether Stop had ended it;
+// its stop source asked to stop either way, which says it is over.
+bool measure_ended(std::stop_source& s) {
+    const bool stopped = s.stop_requested();
+    s.request_stop();
+    return stopped;
+}
+
 // The frames' tones (Popup::tones): 1-4 the program's own code, 5-6 the
 // libraries', 7 the function chosen or under the mouse.
 constexpr u32 kOwnTones = 4, kLibTones = 2, kFocusTone = 7;
@@ -318,6 +326,10 @@ struct App::ProfUi {
     u32 frequency = 999;
     bool dwarf = false;
     bool annotate = true;
+    // A measurement under way on a worker (perf stat's, the top-down
+    // breakdown's, energy's), which Stop ends: asked to stop once it has
+    // (or once it has ended of itself), so that it is under way while not.
+    std::shared_ptr<std::stop_source> measuring;
     ProfileRequest::Kind kind = ProfileRequest::kTime;  // what it records: time, memory, waiting, allocations, the GPU's
     bool kind_chosen = false;  // (by hand: else a program with the GPU's code is recorded on the GPU, its kernels' trace)
     // Whether the program has HIP's code for the GPU in it, asked on a
@@ -599,9 +611,14 @@ void App::prof_stat() {
     if (remote && !dir.starts_with("ssh://")) dir = "ssh://" + host + (dir.empty() ? parent_of(there) : dir);
     const std::string name = there.substr(there.find_last_of('/') + 1);
     notify("Counting " + name + "'s events (perf stat)\xE2\x80\xA6");
-    cpp_job([cmd, dir, name, host](std::stop_token) -> std::function<void(App&)> {
+    auto measuring = std::make_shared<std::stop_source>();
+    profui_->measuring = measuring;
+    ++prof_gen_;
+    cpp_job([cmd, dir, name, host, measuring](std::stop_token quit) -> std::function<void(App&)> {
+        std::stop_callback ends(quit, [measuring] { measuring->request_stop(); });  // (blit quitting: stopped too)
         std::string out;
-        fs_run(dir, cmd, &out, 600'000);
+        fs_run(dir, cmd, &out, 600'000, measuring->get_token());
+        if (measure_ended(*measuring)) return [name](App& a) { a.notify("Stopped counting " + name + "'s events"); };
         const std::string tsv = perf_stat_tsv(out);
         if (tsv.empty()) {
             const std::string why = out.find("not found") != std::string::npos || out.empty() ? "perf is not installed" + (host.empty() ? std::string() : " on " + host) + ", or it counted nothing" : out.substr(0, out.find('\n'));
@@ -638,9 +655,14 @@ void App::prof_topdown() {
     if (remote && !dir.starts_with("ssh://")) dir = "ssh://" + host + (dir.empty() ? parent_of(there) : dir);
     const std::string name = there.substr(there.find_last_of('/') + 1);
     notify("Running " + name + " under perf stat for its top-down breakdown\xE2\x80\xA6");
-    cpp_job([cmd, dir, name, host](std::stop_token) -> std::function<void(App&)> {
+    auto measuring = std::make_shared<std::stop_source>();
+    profui_->measuring = measuring;
+    ++prof_gen_;
+    cpp_job([cmd, dir, name, host, measuring](std::stop_token quit) -> std::function<void(App&)> {
+        std::stop_callback ends(quit, [measuring] { measuring->request_stop(); });  // (blit quitting: stopped too)
         std::string out;
-        fs_run(dir, cmd, &out, 600'000);
+        fs_run(dir, cmd, &out, 600'000, measuring->get_token());
+        if (measure_ended(*measuring)) return [name](App& a) { a.notify("Stopped the top-down breakdown of " + name); };
         const std::string where = host.empty() ? std::string("this machine") : host;
         if (out.find("blit: no top-down metrics") != std::string::npos)
             return [where](App& a) { a.notify("perf on " + where + " has no top-down metrics for its CPU (PipelineL1 on AMD Zen 4 and later, TopdownL1 on Intel)", 1); };
@@ -732,6 +754,7 @@ void App::cpu_topology() {
 
 void App::prof_stop() {
     if (profui_->job) profui_->job->stop();
+    if (profui_->measuring) profui_->measuring->request_stop(), profui_->measuring = nullptr;  // (a measurement under way: ended)
 }
 
 namespace {
@@ -1182,7 +1205,7 @@ void App::prof_panel_draw(TextBox& box, bool focused) {
     }
     ++r;
     if (r < rows) {  // record, or stop: the button, with its key on the right
-        const bool running = u.job != nullptr;
+        const bool running = u.job != nullptr || (u.measuring && u.measuring->stop_possible() && !u.measuring->stop_requested());
         u.rows[r] = {running ? ProfUi::kStop : ProfUi::kRecord, 0};
         const u32 room = cols > 3 ? cols - 3 : 1;
         u32 c = put(box, font, r, 0, running ? "\xE2\x96\xA0 Stop" : "\xE2\x97\x8F Record", running ? ink::kText : ink::kAccentStrong);
@@ -1419,9 +1442,14 @@ bool App::prof_panel_key(const SDL_KeyboardEvent& k) {
         case SDLK_RETURN:
         case SDLK_KP_ENTER:
         case SDLK_SPACE: prof_do(u.sel); return true;
+        case SDLK_D:  // the Call stack row: frame pointers or DWARF (a profile whose stacks are cut short says to)
+            if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT)) return false;
+            u.dwarf = !u.dwarf;
+            notify(std::string("Call stacks by ") + (u.dwarf ? "DWARF (r records again)" : "frame pointers"));
+            break;
         case SDLK_R:
             if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT)) return false;
-            if (u.job) prof_stop();
+            if (u.job || (u.measuring && !u.measuring->stop_requested())) prof_stop();
             else prof_record();
             break;
         default: return false;
@@ -2524,9 +2552,14 @@ void App::prof_energy() {
     const std::string name = there.substr(there.find_last_of('/') + 1);
     const std::string last = cache_dir() + "/energy/" + std::to_string(std::hash<std::string>{}(program)) + ".json";
     notify("Measuring " + name + "'s energy (" + std::to_string(kRuns) + " runs, then idle as long)\xE2\x80\xA6");
-    cpp_job([cmd, dir, name, last](std::stop_token) -> std::function<void(App&)> {
+    auto measuring = std::make_shared<std::stop_source>();
+    profui_->measuring = measuring;
+    ++prof_gen_;
+    cpp_job([cmd, dir, name, last, measuring](std::stop_token quit) -> std::function<void(App&)> {
+        std::stop_callback ends(quit, [measuring] { measuring->request_stop(); });  // (blit quitting: stopped too)
         std::string out, before_text, err;
-        fs_run(dir, cmd, &out, 1'800'000);
+        fs_run(dir, cmd, &out, 1'800'000, measuring->get_token());
+        if (measure_ended(*measuring)) return [name](App& a) { a.notify("Stopped measuring " + name + "'s energy"); };
         const RaplMeasure m = rapl_output(out);
         fs_read(last, &before_text, 1u << 20);
         const RaplRun before = rapl_perf_json(before_text);

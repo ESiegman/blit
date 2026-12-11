@@ -140,6 +140,17 @@ def test_find_and_fold(t):
     t.check("x: the track hidden", [label(l) for l in got[5:8]], ["▾ app 100", "Markers 100", "▾ GPU 1 · AMD In"])
 
 
+def test_a_gzipped_chrome_trace(t):
+    """A .json.gz (PyTorch's export_chrome_trace, a CI artefact's) is read
+    as the JSON in it."""
+    import gzip
+    setup(t)
+    with open(os.path.join(t.here, "trace", "clang-time-trace.json"), "rb") as f, gzip.open(t.path("proj/k.json.gz"), "wb") as g:
+        g.write(f.read())
+    got = opened(t, t.path("proj/k.json.gz"), "tracedump")
+    t.check("read as Chrome trace JSON", "Chrome trace JSON" in got[1], True)
+
+
 def test_a_chrome_trace(t):
     setup(t)
     import shutil
@@ -161,6 +172,11 @@ def test_the_index(t):
     out = subprocess.run([b, "chrome", os.path.join(t.here, "trace", "clang-time-trace.json"), "3", "Source"], capture_output=True, text=True).stdout.splitlines()
     t.check("clang's -ftime-trace: its spans and length", out[0], "Chrome trace JSON: 219 spans, 193217000 ns")
     t.check("its main thread's spans nested into rows", out[2], "track 1 clang++ parent 0 kind 1 rows 12 order 0")
+    # (A PyTorch trace's flows, joined to the deepest span that holds each:
+    # 200,000 of them read at once, not one span at a time each; and async
+    # spans on a track of their own, those not shown counted.)
+    out = subprocess.run([b, "flows", "200000"], capture_output=True, text=True, timeout=60).stdout.strip()
+    t.check("200,000 flows, each on its deepest span; async spans in rows", out, "flows 200000, wrong 0, async rows 2, not shown 2")
 
 
 def test_an_mi300x_trace(t):

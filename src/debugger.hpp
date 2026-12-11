@@ -218,7 +218,7 @@ public:
         // A row of `ref`'s elements, not a member: [chunk, chunk + chunk_count),
         // read when it is opened (an array's of more than a hundred).
         i64 chunk = -1, chunk_count = 0;
-        std::string expr;  // how to name it in an expression, where the debugger says (DAP's evaluateName)
+        std::string expr = {};  // how to name it in an expression, where the debugger says (DAP's evaluateName)
     };
     // `ref`'s members; an array's (`indexed` elements) more than a hundred
     // given as rows of them (DebugVar::chunk), each read when opened by
