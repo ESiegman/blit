@@ -245,6 +245,7 @@
 ---------------------------------------------------------------- the window
 -- blit.opt.window.width = 1100    -- size of a new window, in points
 -- blit.opt.window.height = 760
+-- blit.opt.window.gpu = "integrated"  -- the GPU that draws, on a machine with two ("discrete": the faster one, which uses more power; read when blit starts)
 
 ---------------------------------------------------------------- other machines
 -- blit.opt.remote.agent_idle = 10   -- minutes blit's agent there waits, with nothing working and no blit attached, before it ends

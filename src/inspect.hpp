@@ -54,6 +54,7 @@ struct InspectTiles {
     };
     std::vector<Tile> tiles;
     u64 made = 0, updated = 0;  // textures made, and made again in place (for the tests)
+    u32 device_gen = 0;         // (the renderer's device they are on)
     void drop(Renderer& gpu);
 };
 

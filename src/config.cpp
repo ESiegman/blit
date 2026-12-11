@@ -891,6 +891,12 @@ struct Parser {
         if (key == "look.dim_inactive") return number(key, v, 0, 0.6, &c.look_dim_inactive);
         if (key == "window.width") return number(key, v, 200, 16000, &c.window_width);
         if (key == "window.height") return number(key, v, 100, 16000, &c.window_height);
+        if (key == "window.gpu") {
+            std::string w;
+            if (!as_string(v, &w) || (w != "integrated" && w != "discrete")) return warn(std::string(key) + " should be \"integrated\" or \"discrete\"");
+            c.window_gpu = w;
+            return;
+        }
         if (key == "keys.timeout_ms") return number(key, v, 0, 60000, &c.key_timeout_ms);
         if (key == "keys.leader") return text(key, v, &c.key_leader);
         if (key == "script.timeout_ms") return number(key, v, 100, 600000, &c.script_timeout_ms);
@@ -1463,6 +1469,7 @@ const Getter kGetters[] = {
     BLIT_GET("look.dim_inactive", num(c.look_dim_inactive)),
     BLIT_GET("window.width", num(c.window_width)),
     BLIT_GET("window.height", num(c.window_height)),
+    BLIT_GET("window.gpu", str(c.window_gpu)),
     BLIT_GET("keys.timeout_ms", num(c.key_timeout_ms)),
     BLIT_GET("keys.leader", str(c.key_leader)),
     BLIT_GET("script.timeout_ms", num(c.script_timeout_ms)),

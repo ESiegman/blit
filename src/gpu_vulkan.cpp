@@ -49,6 +49,13 @@
 namespace {
 
 constexpr int kMaxFrames = 3;
+// The longest a frame's fence is waited for: a GPU that has not finished a
+// frame in this long has stopped (a hang the driver has not reset yet), and
+// is taken as lost, so that the event loop does not wait on it for good.
+constexpr uint64_t kFenceWaitNs = 10'000'000'000ull;
+// The longest an image of a window is waited for: a window that is hidden,
+// or that the compositor is not showing, may never give one back.
+constexpr uint64_t kAcquireWaitNs = 250'000'000ull;
 
 uint64_t now_ns() {
     timespec ts;
@@ -131,6 +138,12 @@ struct Target {
     std::vector<VkSemaphore> drawn;  // per image: signalled when it is drawn, waited for by its present
     std::vector<uint8_t> shown;      // per image: drawn and presented before, on this swapchain
     int sc_w = 0, sc_h = 0;
+    // The size it was made for (the window's, in pixels), which the surface
+    // may have clamped to sc_w, sc_h: made again only when this changes, or
+    // the surface says it no longer fits, not on every frame they differ.
+    int asked_w = 0, asked_h = 0;
+    int images_for = 0;               // (without present waits: the images it was made with, max_images then)
+    VkFormat format = VK_FORMAT_UNDEFINED;  // its images' format: the device's, or that format's sRGB twin (viewed as the device's)
     bool stale = true;                // the swapchain is to be made again before the next frame
     VkPresentModeKHR present = VK_PRESENT_MODE_FIFO_KHR;
     std::vector<VkPresentModeKHR> modes;  // what the surface offers
@@ -158,8 +171,16 @@ struct BlitGpu {
     VkQueue queue = VK_NULL_HANDLE;
     VkPhysicalDeviceMemoryProperties memory{};
     VkDeviceSize ubo_align = 256;
-    VkFormat format = VK_FORMAT_R8G8B8A8_UNORM;
+    VkFormat format = VK_FORMAT_R8G8B8A8_UNORM;  // what is drawn into (the pipelines' and the images' views')
     VkColorSpaceKHR color_space = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
+    // VK_KHR_swapchain_mutable_format: a window whose surface offers only
+    // the format's sRGB twin is given images of that, viewed as the plain
+    // format, so that the colours the shaders give are written as they are
+    // (an sRGB view would encode them a second time: washed out).
+    bool mutable_format = false;
+    bool srgb_only = false;  // (the first window has neither: drawn in its sRGB format, colours too light)
+    bool lost = false;       // the device or a surface is gone (BLIT_FRAME_LOST): nothing more is drawn with it
+    char info[256] = "";
     // (All compatible: the pipelines are made with one. A window's image is
     // drawn from nothing the first time, and from as it was shown after.)
     VkRenderPass pass_window = VK_NULL_HANDLE, pass_shown = VK_NULL_HANDLE, pass_offscreen = VK_NULL_HANDLE;
@@ -355,7 +376,11 @@ bool run_now(BlitGpu* g, VkCommandBuffer cmd) {
     VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
     si.commandBufferCount = 1;
     si.pCommandBuffers = &cmd;
-    const bool ok = f && vkQueueSubmit(g->queue, 1, &si, f) == VK_SUCCESS && vkWaitForFences(g->dev, 1, &f, VK_TRUE, UINT64_MAX) == VK_SUCCESS;
+    VkResult r = f ? vkQueueSubmit(g->queue, 1, &si, f) : VK_ERROR_OUT_OF_HOST_MEMORY;
+    if (r == VK_SUCCESS) r = vkWaitForFences(g->dev, 1, &f, VK_TRUE, kFenceWaitNs);
+    if (r == VK_TIMEOUT) g->lost = true;
+    gone(g, r);
+    const bool ok = r == VK_SUCCESS;
     if (f) vkDestroyFence(g->dev, f, nullptr);
     vkFreeCommandBuffers(g->dev, g->commands, 1, &cmd);
     return ok;
@@ -439,12 +464,29 @@ void collect(BlitGpu* g) {
     }
 }
 
-// Waits for a frame's slot to be free again.
+// A result that says the device or a window's surface is gone: noted
+// (every frame from now on is BLIT_FRAME_LOST). True if it is.
+bool gone(BlitGpu* g, VkResult r) {
+    if (r == VK_ERROR_DEVICE_LOST || r == VK_ERROR_SURFACE_LOST_KHR) {
+        if (!g->lost) std::fprintf(stderr, "blit: vulkan: the %s is lost (VkResult %d)\n", r == VK_ERROR_DEVICE_LOST ? "GPU device" : "window's surface", static_cast<int>(r));
+        g->lost = true;
+    }
+    return g->lost;
+}
+
+// Waits for a frame's slot to be free again (for so long: a GPU that does
+// not finish it is taken as lost).
 void finish(BlitGpu* g, Frame& f) {
     if (!f.pending) return;
-    vkWaitForFences(g->dev, 1, &f.done, VK_TRUE, UINT64_MAX);
-    vkResetFences(g->dev, 1, &f.done);
+    const VkResult r = vkWaitForFences(g->dev, 1, &f.done, VK_TRUE, kFenceWaitNs);
     f.pending = false;
+    if (r != VK_SUCCESS) {
+        if (r == VK_TIMEOUT && !g->lost) std::fprintf(stderr, "blit: vulkan: the GPU has not finished a frame in %llu s: taken as lost\n", static_cast<unsigned long long>(kFenceWaitNs / 1'000'000'000ull));
+        g->lost = true;
+        gone(g, r);
+        return;
+    }
+    vkResetFences(g->dev, 1, &f.done);
     g->done_serial = std::max(g->done_serial, f.serial);
     if (f.acquired) {
         g->free_sems.push_back(f.acquired);
@@ -513,8 +555,12 @@ VkFramebuffer framebuffer(BlitGpu* g, VkRenderPass pass, VkImageView view, int w
 int swapchain_make(BlitGpu* g, int want_w, int want_h) {
     drop_held(g);
     idle(g);
+    g->t->asked_w = want_w, g->t->asked_h = want_h;
     VkSurfaceCapabilitiesKHR caps;
-    if (vkGetPhysicalDeviceSurfaceCapabilitiesKHR(g->phys, g->t->surface, &caps) != VK_SUCCESS) return 0;
+    if (const VkResult r = vkGetPhysicalDeviceSurfaceCapabilitiesKHR(g->phys, g->t->surface, &caps); r != VK_SUCCESS) {
+        gone(g, r);
+        return 0;
+    }
     VkExtent2D extent = caps.currentExtent;
     if (extent.width == 0xFFFFFFFFu) {  // (the window takes the size it is given: Wayland)
         extent.width = static_cast<uint32_t>(std::max(want_w, 1));
@@ -523,13 +569,27 @@ int swapchain_make(BlitGpu* g, int want_w, int want_h) {
     extent.width = std::clamp(extent.width, caps.minImageExtent.width, std::max(caps.minImageExtent.width, caps.maxImageExtent.width));
     extent.height = std::clamp(extent.height, caps.minImageExtent.height, std::max(caps.minImageExtent.height, caps.maxImageExtent.height));
     if (extent.width == 0 || extent.height == 0 || want_w <= 0 || want_h <= 0) return -1;
-    // Three images (as Metal has them), or as near as the surface allows.
-    uint32_t count = std::max(3u, caps.minImageCount);
+    // Three images (as Metal has them), or as near as the surface allows;
+    // without present waits to keep fewer under way, as many as are to be
+    // (blit_gpu_set_images: two but while the view scrolls), so that a key
+    // is not a frame later on the screen than with them.
+    const uint32_t want = g->present_wait ? 3u : static_cast<uint32_t>(g->max_images);
+    g->t->images_for = g->max_images;
+    uint32_t count = std::max(want, caps.minImageCount);
     if (caps.maxImageCount) count = std::min(count, caps.maxImageCount);
     VkSwapchainCreateInfoKHR si{VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR};
     si.surface = g->t->surface;
     si.minImageCount = count;
-    si.imageFormat = g->format;
+    si.imageFormat = g->t->format ? g->t->format : g->format;
+    // (Its images in the sRGB twin of the format drawn in: viewed as that format.)
+    const VkFormat views[2] = {si.imageFormat, g->format};
+    VkImageFormatListCreateInfo list{VK_STRUCTURE_TYPE_IMAGE_FORMAT_LIST_CREATE_INFO};
+    list.viewFormatCount = 2;
+    list.pViewFormats = views;
+    if (si.imageFormat != g->format) {
+        si.flags = VK_SWAPCHAIN_CREATE_MUTABLE_FORMAT_BIT_KHR;
+        si.pNext = &list;
+    }
     si.imageColorSpace = g->color_space;
     si.imageExtent = extent;
     si.imageArrayLayers = 1;
@@ -551,7 +611,10 @@ int swapchain_make(BlitGpu* g, int want_w, int want_h) {
     if (g->t->swapchain) vkDestroySwapchainKHR(g->dev, g->t->swapchain, nullptr);
     g->t->swapchain = made;
     g->t->present_id = 0;
-    if (r != VK_SUCCESS) return 0;
+    if (r != VK_SUCCESS) {
+        gone(g, r);
+        return 0;
+    }
     uint32_t n = 0;
     vkGetSwapchainImagesKHR(g->dev, made, &n, nullptr);
     g->t->images.resize(n);
@@ -630,19 +693,41 @@ VkRenderPass render_pass(BlitGpu* g, bool window, bool shown = false) {
     return pass;
 }
 
+// A plain 8-bit format's sRGB twin, and back (VK_FORMAT_UNDEFINED: none).
+VkFormat srgb_twin(VkFormat f) {
+    return f == VK_FORMAT_B8G8R8A8_UNORM ? VK_FORMAT_B8G8R8A8_SRGB : f == VK_FORMAT_R8G8B8A8_UNORM ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_UNDEFINED;
+}
+VkFormat plain_twin(VkFormat f) {
+    return f == VK_FORMAT_B8G8R8A8_SRGB ? VK_FORMAT_B8G8R8A8_UNORM : f == VK_FORMAT_R8G8B8A8_SRGB ? VK_FORMAT_R8G8B8A8_UNORM : VK_FORMAT_UNDEFINED;
+}
+
 bool has_extension(const std::vector<VkExtensionProperties>& all, const char* name) {
     for (const VkExtensionProperties& e : all)
         if (std::strcmp(e.extensionName, name) == 0) return true;
     return false;
 }
 
-// A device that draws, and shows in the window's surface if there is one;
-// a GPU of its own first, then one built in, then the rest (a CPU's).
+// A device that draws, and shows in the window's surface if there is one.
+// The GPU built in first (it draws an editor many times faster than the
+// display shows, and a laptop's GPU of its own is left asleep, which saves
+// watts), then one of its own, then the rest (a CPU's); a GPU of its own
+// first where window.gpu (or BLIT_GPU_PREFER) is "discrete". Where the GPU is
+// chosen outside blit (DRI_PRIME, Mesa's device-select layer:
+// MESA_VK_DEVICE_SELECT), the loader's order is kept: the first that can.
+char g_prefer[16];  // blit_gpu_prefer's ("": BLIT_GPU_PREFER's)
+
 bool pick_device(BlitGpu* g) {
     uint32_t n = 0;
     vkEnumeratePhysicalDevices(g->instance, &n, nullptr);
     std::vector<VkPhysicalDevice> all(n);
     vkEnumeratePhysicalDevices(g->instance, &n, all.data());
+    auto set = [](const char* name) {
+        const char* v = std::getenv(name);
+        return v && *v;
+    };
+    const char* prefer = g_prefer[0] ? g_prefer : std::getenv("BLIT_GPU_PREFER");
+    const bool discrete = prefer && std::strcmp(prefer, "discrete") == 0;
+    const bool chosen = !discrete && (set("DRI_PRIME") || set("MESA_VK_DEVICE_SELECT"));
     int best = -1;
     for (VkPhysicalDevice pd : all) {
         VkPhysicalDeviceProperties props;
@@ -664,8 +749,9 @@ bool pick_device(BlitGpu* g) {
         const char* soft = std::getenv("BLIT_SOFTWARE");
         const bool cpu_first = soft && *soft && std::strcmp(soft, "0") != 0;
         const int rank = props.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU              ? (cpu_first ? 4 : 0)
-                         : props.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU   ? 3
-                         : props.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ? 2
+                         : chosen                                                     ? 3
+                         : props.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU   ? (discrete ? 3 : 2)
+                         : props.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ? (discrete ? 2 : 3)
                                                                                       : 1;
         if (rank > best) {
             best = rank;
@@ -770,6 +856,10 @@ void record_atlas(BlitGpu* g, VkCommandBuffer cmd, const Buffer& staging) {
 
 extern "C" {
 
+void blit_gpu_prefer(const char* which) {
+    std::snprintf(g_prefer, sizeof g_prefer, "%s", which ? which : "");
+}
+
 BlitGpu* blit_gpu_create(void* view, const BlitGpuShaders* shaders, int frames, int debug, const char* cache_dir, char* err, size_t err_size) {
     BlitGpu* g = new BlitGpu;
     g->targets.push_back(std::make_unique<Target>());
@@ -845,6 +935,50 @@ BlitGpu* blit_gpu_create(void* view, const BlitGpuShaders* shaders, int frames, 
     vkEnumerateDeviceExtensionProperties(g->phys, nullptr, &en, dev_exts.data());
     std::vector<const char*> want_exts;
     if (g->t->surface) want_exts.push_back(VK_KHR_SWAPCHAIN_EXTENSION_NAME);
+    // Images of a format's sRGB twin, viewed as the format (see mutable_format).
+    if (g->t->surface && has_extension(dev_exts, VK_KHR_SWAPCHAIN_MUTABLE_FORMAT_EXTENSION_NAME) &&
+        (props.apiVersion >= VK_API_VERSION_1_2 || has_extension(dev_exts, VK_KHR_IMAGE_FORMAT_LIST_EXTENSION_NAME))) {
+        g->mutable_format = true;
+        want_exts.push_back(VK_KHR_SWAPCHAIN_MUTABLE_FORMAT_EXTENSION_NAME);
+        if (props.apiVersion < VK_API_VERSION_1_2) want_exts.push_back(VK_KHR_IMAGE_FORMAT_LIST_EXTENSION_NAME);
+    }
+    // The window's format: 8-bit BGRA (as Metal's), written as the shaders
+    // give it; offscreen RGBA. Where the surface has only sRGB formats (which
+    // would encode the shaders' colours, sRGB already, a second time), one
+    // of those, viewed as its plain twin; failing that, the first it offers.
+    if (g->t->surface) {
+        uint32_t n = 0;
+        vkGetPhysicalDeviceSurfaceFormatsKHR(g->phys, g->t->surface, &n, nullptr);
+        std::vector<VkSurfaceFormatKHR> formats(n);
+        vkGetPhysicalDeviceSurfaceFormatsKHR(g->phys, g->t->surface, &n, formats.data());
+        if (formats.empty()) return fail("the window's surface has no formats");
+        // (BLIT_GPU_SRGB_ONLY=1, the tests': the plain formats taken as not offered.)
+        const char* test_srgb = std::getenv("BLIT_GPU_SRGB_ONLY");
+        if (test_srgb && std::strcmp(test_srgb, "1") == 0)
+            std::erase_if(formats, [](const VkSurfaceFormatKHR& f) { return f.format == VK_FORMAT_B8G8R8A8_UNORM || f.format == VK_FORMAT_R8G8B8A8_UNORM; });
+        if (formats.empty()) return fail("the window's surface has no formats");
+        g->format = formats[0].format;
+        g->color_space = formats[0].colorSpace;
+        g->t->format = g->format;
+        bool found = false;
+        for (int pass = 0; pass < 2 && !found; ++pass)
+            for (VkFormat want : {VK_FORMAT_B8G8R8A8_UNORM, VK_FORMAT_R8G8B8A8_UNORM}) {
+                if (pass == 1 && !g->mutable_format) break;
+                const VkFormat offered = pass == 0 ? want : srgb_twin(want);
+                const auto it = std::find_if(formats.begin(), formats.end(), [&](const VkSurfaceFormatKHR& f) {
+                    return f.format == offered && f.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
+                });
+                if (it != formats.end()) {
+                    g->format = want;
+                    g->t->format = offered;
+                    g->color_space = it->colorSpace;
+                    found = true;
+                    break;
+                }
+            }
+        g->srgb_only = !found && srgb_twin(g->format) == VK_FORMAT_UNDEFINED && plain_twin(g->format) != VK_FORMAT_UNDEFINED;
+        if (g->srgb_only) std::fprintf(stderr, "blit: vulkan: the window offers only sRGB formats, and the GPU cannot view them as plain ones: colours will look too light\n");
+    }
     const bool feedback = props.apiVersion >= VK_API_VERSION_1_3 || has_extension(dev_exts, VK_EXT_PIPELINE_CREATION_FEEDBACK_EXTENSION_NAME);
     if (feedback && props.apiVersion < VK_API_VERSION_1_3) want_exts.push_back(VK_EXT_PIPELINE_CREATION_FEEDBACK_EXTENSION_NAME);
     VkPhysicalDevicePresentIdFeaturesKHR id_features{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_FEATURES_KHR};
@@ -880,26 +1014,8 @@ BlitGpu* blit_gpu_create(void* view, const BlitGpuShaders* shaders, int frames, 
         g->present_wait = g->wait_for_present != nullptr;
     }
 
-    // The window's format: 8-bit BGRA (as Metal's), written as the shaders
-    // give it; offscreen RGBA.
     if (g->t->surface) {
         uint32_t n = 0;
-        vkGetPhysicalDeviceSurfaceFormatsKHR(g->phys, g->t->surface, &n, nullptr);
-        std::vector<VkSurfaceFormatKHR> formats(n);
-        vkGetPhysicalDeviceSurfaceFormatsKHR(g->phys, g->t->surface, &n, formats.data());
-        if (formats.empty()) return fail("the window's surface has no formats");
-        g->format = formats[0].format;
-        g->color_space = formats[0].colorSpace;
-        for (VkFormat want : {VK_FORMAT_B8G8R8A8_UNORM, VK_FORMAT_R8G8B8A8_UNORM}) {
-            const auto it = std::find_if(formats.begin(), formats.end(), [&](const VkSurfaceFormatKHR& f) {
-                return f.format == want && f.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
-            });
-            if (it != formats.end()) {
-                g->format = it->format;
-                g->color_space = it->colorSpace;
-                break;
-            }
-        }
         vkGetPhysicalDeviceSurfacePresentModesKHR(g->phys, g->t->surface, &n, nullptr);
         g->t->modes.resize(n);
         vkGetPhysicalDeviceSurfacePresentModesKHR(g->phys, g->t->surface, &n, g->t->modes.data());
@@ -1128,6 +1244,11 @@ void blit_gpu_destroy(BlitGpu* g) {
             idle(g);
         }
         vkDeviceWaitIdle(g->dev);
+        for (Upload& u : g->uploads) {  // (copies a lost device never finished)
+            if (u.done) vkDestroyFence(g->dev, u.done, nullptr);
+            buffer_free(g, u.staging);
+        }
+        g->uploads.clear();
         for (auto& [id, p] : g->pictures) picture_free(g, p);
         for (Picture& p : g->dropped) picture_free(g, p);
         for (VkDescriptorPool pool : g->picture_pools) vkDestroyDescriptorPool(g->dev, pool, nullptr);
@@ -1172,6 +1293,39 @@ void blit_gpu_destroy(BlitGpu* g) {
 
 const char* blit_gpu_name(const BlitGpu* g) { return g ? g->name : ""; }
 
+const char* blit_gpu_info(const BlitGpu* g) {
+    if (!g) return "";
+    BlitGpu* m = const_cast<BlitGpu*>(g);
+    auto name = [](VkFormat f) {
+        switch (f) {
+            case VK_FORMAT_B8G8R8A8_UNORM: return "B8G8R8A8_UNORM";
+            case VK_FORMAT_R8G8B8A8_UNORM: return "R8G8B8A8_UNORM";
+            case VK_FORMAT_B8G8R8A8_SRGB: return "B8G8R8A8_SRGB";
+            case VK_FORMAT_R8G8B8A8_SRGB: return "R8G8B8A8_SRGB";
+            default: return "another";
+        }
+    };
+    const Target& t = *g->targets[0];
+    if (!t.surface) {
+        std::snprintf(m->info, sizeof m->info, "offscreen, %s", name(g->format));
+        return m->info;
+    }
+    std::snprintf(m->info, sizeof m->info, "window format %s%s%s; %s", name(t.format),
+                  t.format != g->format ? ", viewed as " : "", t.format != g->format ? name(g->format) : "",
+                  g->srgb_only ? "only sRGB offered: colours too light; " : "");
+    const size_t used = std::strlen(m->info);
+    std::snprintf(m->info + used, sizeof m->info - used, "%s",
+                  g->present_wait ? "2 images under way, 3 while scrolling (VK_KHR_present_wait)"
+                                  : "a swapchain of 2 images, 3 while scrolling (no VK_KHR_present_wait: made again as it changes)");
+    return m->info;
+}
+
+int blit_gpu_lost(const BlitGpu* g) { return g && g->lost; }
+
+void blit_gpu_test_lose(BlitGpu* g) {
+    if (g) g->lost = true;
+}
+
 void blit_gpu_setup_times(const BlitGpu* g, uint64_t* library_ns, uint64_t* pipelines_ns, int* cached) {
     if (library_ns) *library_ns = g->library_ns;
     if (pipelines_ns) *pipelines_ns = g->pipelines_ns;
@@ -1193,8 +1347,13 @@ int blit_gpu_set_present(BlitGpu* g, int mode) {
 }
 
 int blit_gpu_set_images(BlitGpu* g, int n) {
-    if (!g->targets[0]->surface || !g->present_wait || n < 2 || n > 3) return 0;
+    if (!g->targets[0]->surface || n < 2 || n > 3) return 0;
     g->max_images = n;
+    // (Without present waits, the swapchain's own number of images is the
+    // limit: each window's made again with as many, before its next frame.)
+    if (!g->present_wait)
+        for (auto& t : g->targets)
+            if (t->images_for && t->images_for != n) t->stale = true;
     return 1;
 }
 
@@ -1203,15 +1362,24 @@ int blit_gpu_window_add(BlitGpu* g, void* view) {
     auto t = std::make_unique<Target>();
     t->window = static_cast<SDL_Window*>(view);
     if (!SDL_Vulkan_CreateSurface(t->window, g->instance, nullptr, &t->surface)) return 0;
-    // Shown by the device's queue, in the format the pipelines were made for.
+    // Shown by the device's queue, in the format the pipelines were made
+    // for, or in its sRGB twin viewed as that format (a display another
+    // GPU or another compositor's output drives may offer only that).
     VkBool32 shows = VK_FALSE;
     vkGetPhysicalDeviceSurfaceSupportKHR(g->phys, g->family, t->surface, &shows);
     uint32_t n = 0;
     vkGetPhysicalDeviceSurfaceFormatsKHR(g->phys, t->surface, &n, nullptr);
     std::vector<VkSurfaceFormatKHR> formats(n);
     vkGetPhysicalDeviceSurfaceFormatsKHR(g->phys, t->surface, &n, formats.data());
-    const bool fits = std::any_of(formats.begin(), formats.end(), [&](const VkSurfaceFormatKHR& f) { return f.format == g->format && f.colorSpace == g->color_space; });
-    if (!shows || !fits) {
+    auto offers = [&](VkFormat f) {
+        return f != VK_FORMAT_UNDEFINED && std::any_of(formats.begin(), formats.end(), [&](const VkSurfaceFormatKHR& o) { return o.format == f && o.colorSpace == g->color_space; });
+    };
+    const VkFormat first = g->targets[0]->format;
+    if (offers(first)) t->format = first;
+    else if (offers(g->format)) t->format = g->format;
+    else if (g->mutable_format && offers(srgb_twin(g->format))) t->format = srgb_twin(g->format);
+    if (!shows || !t->format) {
+        std::fprintf(stderr, "blit: vulkan: a new window cannot be drawn in: %s\n", !shows ? "the GPU cannot show in it" : "its surface offers none of the formats the GPU draws in");
         vkDestroySurfaceKHR(g->instance, t->surface, nullptr);
         return 0;
     }
@@ -1556,9 +1724,11 @@ void blit_gpu_atlas_rows(BlitGpu* g, const uint8_t* pixels, int y0, int y1) {
 
 int blit_gpu_begin(BlitGpu* g, int want_w, int want_h, int* w, int* h, BlitGpuTimes* t) {
     if (g->begun) blit_gpu_cancel(g);
+    if (g->lost) return BLIT_FRAME_LOST;
     const uint64_t t0 = now_ns();
     Frame& f = g->frames[g->slot];
     finish(g, f);
+    if (g->lost) return BLIT_FRAME_LOST;
     collect(g);
     const uint64_t t1 = now_ns();
     uint64_t t2 = t1;
@@ -1572,11 +1742,11 @@ int blit_gpu_begin(BlitGpu* g, int want_w, int want_h, int* w, int* h, BlitGpuTi
             if (t) t->free_ns = t1 - t0, t->target_ns = 0;
             return BLIT_FRAME_SKIPPED;
         }
-        if (g->t->stale || (want_w != g->t->sc_w || want_h != g->t->sc_h)) {
+        if (g->t->stale || want_w != g->t->asked_w || want_h != g->t->asked_h) {
             const int made = swapchain_make(g, want_w, want_h);
             if (made <= 0) {
                 if (t) t->free_ns = t1 - t0, t->target_ns = now_ns() - t1;
-                return made < 0 ? BLIT_FRAME_SKIPPED : BLIT_FRAME_FAILED;
+                return g->lost ? BLIT_FRAME_LOST : made < 0 ? BLIT_FRAME_SKIPPED : BLIT_FRAME_FAILED;
             }
         }
         if (g->t->held) {
@@ -1592,14 +1762,15 @@ int blit_gpu_begin(BlitGpu* g, int want_w, int want_h, int* w, int* h, BlitGpuTi
             if (g->present_wait && g->t->present_id >= ahead)
                 g->wait_for_present(g->dev, g->t->swapchain, g->t->present_id + 1 - ahead, 100'000'000);
             VkSemaphore sem = semaphore(g);
-            VkResult r = vkAcquireNextImageKHR(g->dev, g->t->swapchain, 1'000'000'000, sem, VK_NULL_HANDLE, &g->index);
+            VkResult r = vkAcquireNextImageKHR(g->dev, g->t->swapchain, kAcquireWaitNs, sem, VK_NULL_HANDLE, &g->index);
             if (r == VK_ERROR_OUT_OF_DATE_KHR && swapchain_make(g, want_w, want_h) > 0)
-                r = vkAcquireNextImageKHR(g->dev, g->t->swapchain, 1'000'000'000, sem, VK_NULL_HANDLE, &g->index);
+                r = vkAcquireNextImageKHR(g->dev, g->t->swapchain, kAcquireWaitNs, sem, VK_NULL_HANDLE, &g->index);
             if (r == VK_SUBOPTIMAL_KHR) g->t->stale = true;  // (drawn and shown, and made again for the next)
             else if (r != VK_SUCCESS) {
                 g->free_sems.push_back(sem);  // (not signalled: nothing was acquired)
                 t2 = now_ns();
                 if (t) t->free_ns = t1 - t0, t->target_ns = t2 - t1;
+                if (gone(g, r)) return BLIT_FRAME_LOST;
                 return r == VK_TIMEOUT || r == VK_NOT_READY || r == VK_ERROR_OUT_OF_DATE_KHR ? BLIT_FRAME_SKIPPED : BLIT_FRAME_FAILED;
             }
             f.acquired = sem;
@@ -1684,6 +1855,7 @@ int blit_gpu_end(BlitGpu* g, const void* uniforms, size_t stride, size_t blocks,
     VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
     bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     vkBeginCommandBuffer(cmd, &bi);
+    const bool staged_rows = g->atlas_pending;
     if (g->atlas_pending) record_atlas(g, cmd, f.staging);
 
     VkRenderPassBeginInfo rp{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
@@ -1749,6 +1921,19 @@ int blit_gpu_end(BlitGpu* g, const void* uniforms, size_t stride, size_t blocks,
     const VkResult r = vkQueueSubmit(g->queue, 1, &si, f.done);
     if (r != VK_SUCCESS) {
         g->begun = false;
+        g->target = VK_NULL_HANDLE;
+        if (gone(g, r)) return BLIT_FRAME_LOST;
+        // (Out of memory, say: the image is kept for the next frame, which
+        // would otherwise wait for one that is never given back, and the
+        // glyph rows staged go with it.)
+        if (g->acquired) {
+            g->t->held = true;
+            g->t->held_index = g->index;
+            g->t->held_sem = f.acquired;
+            f.acquired = VK_NULL_HANDLE;
+            g->acquired = false;
+        }
+        if (staged_rows) g->atlas_pending = true;
         return BLIT_FRAME_FAILED;
     }
     f.pending = true;
@@ -1768,6 +1953,7 @@ int blit_gpu_end(BlitGpu* g, const void* uniforms, size_t stride, size_t blocks,
         const VkResult shown = vkQueuePresentKHR(g->queue, &pi);
         if (shown == VK_SUCCESS || shown == VK_SUBOPTIMAL_KHR) g->t->present_id = id, g->t->shown[g->index] = 1;
         if (shown != VK_SUCCESS) g->t->stale = true;  // (out of date, or no longer the best fit: made again before the next frame)
+        gone(g, shown);  // (or the device or the window's surface is gone: the next frame says so)
     }
     if (t) t->encode_ns = t1 - t0, t->submit_ns = now_ns() - t1;
     g->target = VK_NULL_HANDLE;

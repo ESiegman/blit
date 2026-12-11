@@ -100,6 +100,7 @@ private:
     int clip_[4] = {0, 0, 0, 0};
     u64 frame_ = 0;
     std::unordered_map<u64, Entry> cache_;
+    u32 device_gen_ = 0;  // (the renderer's device its pictures are on: one made again, they are made again)
     std::unordered_map<u64, int> widths_;
 };
 

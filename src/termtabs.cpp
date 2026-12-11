@@ -301,6 +301,7 @@ struct TermView {
     Renderer* gpu = nullptr;
     std::vector<std::pair<std::shared_ptr<const std::vector<u8>>, u32>> pics;
     u64 pics_gen = ~0ull;
+    u32 pics_device = 0;  // (the renderer's device generation they are on)
 
     ~TermView() {
         link.reset();  // (its link's thread stopped: it draws on the screen here)
@@ -2149,6 +2150,11 @@ struct Colours {
 // pixel unless it fills the cells it was given. (v.mu is held.)
 void pictures(FrameDesc& fd, TermView& v, int x, int y, int w, int h, int cw, int ch, Renderer& gpu) {
     const Term& t = v.term;
+    if (v.pics_device != gpu.device_generation()) {  // (the GPU's device made again: its pictures put on the new one)
+        v.pics_device = gpu.device_generation();
+        v.pics.clear();
+        v.pics_gen = ~0ull;
+    }
     if (v.pics_gen != t.pictures_generation()) {
         v.pics_gen = t.pictures_generation();
         std::erase_if(v.pics, [&](const auto& g) {

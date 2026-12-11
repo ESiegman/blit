@@ -43,7 +43,11 @@ enum {
 };
 
 enum { BLIT_PRESENT_VSYNC, BLIT_PRESENT_IMMEDIATE, BLIT_PRESENT_MAILBOX };
-enum { BLIT_FRAME_FAILED = -1, BLIT_FRAME_SKIPPED = 0, BLIT_FRAME_DRAWN = 1 };
+/* BLIT_FRAME_LOST: the device, or the window's surface, is gone (a GPU
+ * reset, a driver after suspend, a compositor that restarted, a GPU that
+ * stopped answering): nothing more can be drawn with it, and it is to be
+ * destroyed and made again. */
+enum { BLIT_FRAME_LOST = -2, BLIT_FRAME_FAILED = -1, BLIT_FRAME_SKIPPED = 0, BLIT_FRAME_DRAWN = 1 };
 
 /* One shader: compiled (a Metal library, SPIR-V) or source (MSL). */
 typedef struct BlitGpuShader {
@@ -80,9 +84,23 @@ typedef struct BlitGpuTimes {
  * many frames may be under way at once (1 to 3). cache_dir: where compiled
  * pipelines are kept from one run to the next (null: they are not). On
  * failure: null, and why in err. */
+/* The GPU to draw with where there are two (window.gpu): "integrated"
+ * (the default) or "discrete". BLIT_GPU_PREFER in the environment says
+ * the same; this, called before blit_gpu_create, wins over it. Metal
+ * draws with the GPU that shows the window and takes no notice. */
+void blit_gpu_prefer(const char* which);
 BlitGpu* blit_gpu_create(void* view, const BlitGpuShaders* shaders, int frames, int debug, const char* cache_dir, char* err, size_t err_size);
 void blit_gpu_destroy(BlitGpu* g);
 const char* blit_gpu_name(const BlitGpu* g);
+/* How it draws, in a line for --doctor: the window's pixel format, how
+ * many of its images are under way, and how it waits for them. */
+const char* blit_gpu_info(const BlitGpu* g);
+/* The device is gone (see BLIT_FRAME_LOST): every frame from now on is
+ * BLIT_FRAME_LOST. */
+int blit_gpu_lost(const BlitGpu* g);
+/* For the tests: the device taken as lost from now on (it is not), so
+ * that what is done when one is lost runs where no GPU can be broken. */
+void blit_gpu_test_lose(BlitGpu* g);
 /* What making the device took: the shader libraries, the pipelines, and
  * whether the pipelines came from the cache. */
 void blit_gpu_setup_times(const BlitGpu* g, uint64_t* library_ns, uint64_t* pipelines_ns, int* cached);
@@ -131,7 +149,8 @@ void blit_gpu_image_drop(BlitGpu* g, uint32_t id);
 
 /* want_w, want_h: the window's size in pixels (ignored offscreen). Returns
  * BLIT_FRAME_DRAWN with the target's size, BLIT_FRAME_SKIPPED when there is
- * nothing to draw into (a minimized window), or BLIT_FRAME_FAILED. */
+ * nothing to draw into (a minimized window), BLIT_FRAME_FAILED, or
+ * BLIT_FRAME_LOST. */
 int blit_gpu_begin(BlitGpu* g, int want_w, int want_h, int* w, int* h, BlitGpuTimes* t);
 /* Memory for this frame's cells, which the shaders read as they are. Null
  * if it cannot be had. */

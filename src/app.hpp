@@ -552,6 +552,25 @@ private:
     Renderer::Result frame(FrameStats* st = nullptr);
     void pace();  // holds the next frame back to the display's rate, where the window system does not
     void choose_images();  // how many images of the window may be under way, for what is drawn now
+    // The GPU's device lost (a reset, a driver after suspend, a compositor
+    // restarted) or frames failing one after another: the unsaved text kept
+    // first, then the device made again (the CPU's driver if the GPU's will
+    // not start), the pictures made again on it, and that said. If none can
+    // be made, said in a box of the system's, and tried again every few
+    // seconds (device_wait_ms, device_tick).
+    void device_recover();
+    int device_wait_ms() const;
+    void device_tick();
+    u64 device_retry_ns_ = 0;  // (no device: when it is tried again; 0: there is one)
+    bool device_box_said_ = false;  // (the system's box said so, once)
+    int frames_failed_ = 0;  // frames in a row the GPU did not draw (not lost: failed)
+    bool window_lost_ = false;  // (another window's frame found the device lost)
+    u64 redraw_ns_ = 0;  // (the window's next image not had in time: a frame tried again then)
+    Renderer::Result no_image_ = Renderer::kDrawn;  // (loop_once asked for the window's next image and had none, for this: the frame draws nothing)
+    // The first window can be seen: not minimized, hidden, nor covered whole
+    // (as its window system says). A frame is not drawn while it cannot be;
+    // one is drawn as it can be again.
+    bool on_screen() const;
     void layout(int w, int h, FrameDesc& fd);
     bool step_scroll(double dt);
     void scroll_to_cursor(bool jump = false);
@@ -1732,6 +1751,7 @@ private:
     void minimap_forget(const Doc& d);
     std::string minimap_dump();
     u32 minimap_box_ = 0, minimap_bg_ = 0, minimap_bg_key_ = ~0u;
+    u32 minimap_device_ = 0;  // (the renderer's device generation those two are on)
     u64 minimap_drag_ = 0, minimap_due_ns_ = 0;
     std::vector<u8> minimap_rgba_;
     // Local history (apphistory.cpp).

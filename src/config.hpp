@@ -356,6 +356,7 @@ struct Config {
 
     // [window]
     int window_width = 1100, window_height = 760;
+    std::string window_gpu = "integrated";  // the GPU that draws, where there are two: "integrated" (less power) or "discrete"
 
     // [keys] and [script]: for init.lua and the plugins (applua.cpp).
     float key_timeout_ms = 1000;      // how long the first keys of a mapping wait for the rest (Vim's 'timeoutlen')

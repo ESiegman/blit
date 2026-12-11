@@ -396,11 +396,16 @@ void App::windows_tick() {
 void App::windows_draw() {
     for (size_t i = 0; i < windows_.size(); ++i) {
         AppWindow& w = *windows_[i];
-        if (!w.sdl || !w.split || !gpu_.use_window(w.gpu)) continue;
+        if (!w.sdl || !w.split) continue;
+        if (SDL_GetWindowFlags(w.sdl) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN | SDL_WINDOW_OCCLUDED)) continue;  // (not drawn while it cannot be seen: SHOWN, RESTORED or EXPOSED draws it again)
+        if (!gpu_.use_window(w.gpu)) continue;
         WindowScope s(*this, static_cast<int>(w.id));
         if (!s.on) continue;
         FrameStats st;
-        gpu_.draw(*font_, [this](int pw, int ph, FrameDesc& fd) { layout(pw, ph, fd); }, &st);
+        if (gpu_.draw(*font_, [this](int pw, int ph, FrameDesc& fd) { layout(pw, ph, fd); }, &st) == Renderer::kLost) {
+            window_lost_ = true;  // (frame() makes the device again)
+            break;
+        }
         // Its title: its own file in front (the first window's is its own, update_title).
         if (pane_ && pane_->doc && pane_->win == w.id) {
             std::string title = window_title_of(*pane_);
