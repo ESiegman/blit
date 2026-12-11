@@ -22,11 +22,20 @@
 # updater takes a signature only for the file it names.
 #
 # Once, to make the key (keep the secret half off GitHub, and its password
-# somewhere safe; a new key means every installed blit must be updated by
-# hand once):
+# somewhere safe; a new key that is not one of those built in means every
+# installed blit must be updated by hand once):
 #
 #   minisign -G -p packaging/release-key.pub -s ~/.minisign/minisign.key
 #   git add packaging/release-key.pub   # the public half, built into blit
+#
+# And a backup key, kept offline apart from the first (another machine, a
+# USB stick in a drawer): its public half after the first's in the same
+# file, so that every blit built from then on takes a release signed by
+# either. Lose the first, and sign with the backup (this script's second
+# argument); no installed blit is stranded.
+#
+#   minisign -G -p backup.pub -s /media/offline/minisign-backup.key
+#   tail -n 2 backup.pub >> packaging/release-key.pub   # (its comment and base64 lines)
 #
 # Needs gh (signed in), minisign (2.0 or later for an SLH-DSA key: brew
 # install minisign; pacman -S minisign) and shasum or sha256sum.
@@ -64,10 +73,18 @@ for f in *; do
     set -- "$@" "$f"
 done
 [ "$#" -gt 0 ] || { echo "nothing to sign in $tag" >&2; exit 1; }
-# (All at once: the password asked once, minisign checking each against the public key before it writes it.)
-minisign -S -s "$key" -p "$pub" -m "$@"
+# (Each public key of the file on its own, the release key first, then any
+# backups: the one the secret key signs for is the one it is checked by.)
+awk -v dir="$work" '/^untrusted comment:/ { n++ } n { print > (dir "/key-" n ".pub") }' "$pub"
+mine=
+for p in "$work"/key-*.pub; do
+    [ -f "$p" ] || continue
+    # (All at once: the password asked once, minisign checking each against the public key before it writes it.)
+    if minisign -S -s "$key" -p "$p" -m "$@"; then mine=$p; break; fi
+done
+[ -n "$mine" ] || { echo "$key is not the secret half of any key in $pub" >&2; exit 1; }
 signed=$#
-for f in "$@"; do minisign -V -p "$pub" -m "$f" >/dev/null; done
+for f in "$@"; do minisign -V -p "$mine" -m "$f" >/dev/null; done
 set --
 for s in ./*.minisig2 ./*.minisig; do [ -f "$s" ] && set -- "$@" "$s"; done
 [ "$#" -eq "$signed" ] || { echo "$signed files, but $# signatures made" >&2; exit 1; }
