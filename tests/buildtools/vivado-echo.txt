@@ -1,0 +1,6 @@
+source build.tcl
+# set part xc7a35tcpg236-1
+# read_verilog top.v
+# synth_design -top top -part $part
+ERROR: [Common 17-69] Command failed: Synthesis failed - please see the console or run log file for details
+INFO: [Common 17-83] Releasing license: Synthesis

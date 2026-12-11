@@ -110,12 +110,33 @@ void App::timing_fill(i64 line) {
     };
     u.rows.clear();
     d->title = "Timing: " + u.source;
+    // (Columns: the start and end points as wide as the widest, to 40
+    // cells, a longer name cut in its middle; a heading over them, the
+    // bar's legend after it.)
+    u32 from_w = 4, to_w = 2;
+    for (const TimingPath& p : u.paths) from_w = std::max(from_w, width_of(p.from)), to_w = std::max(to_w, width_of(p.to));
+    from_w = std::min<u32>(from_w, 40), to_w = std::min<u32>(to_w, 40);
+    auto fit = [](std::string_view s, u32 cols) {  // (cut in its middle, padded to cols)
+        std::string out(s);
+        if (width_of(s) > cols && cols >= 5) {
+            out = fit_text(s, cols - cols / 2);
+            out.resize(out.size() - 3);  // (its ellipsis: one put in the middle)
+            out += fit_text(s, cols / 2 + 1, true);
+        }
+        const u32 w = width_of(out);
+        return w < cols ? out + std::string(cols - w, ' ') : out;
+    };
+    if (!u.paths.empty()) {
+        add(fit("  Slack", 15) + fit("Logic/Route", 12) + fit("Levels", 11) + fit("From", from_w + 3) + fit("To", to_w + 2) + "Clock", 4);
+        add("    (\xE2\x96\x88 logic \xE2\x96\x91 routing)\n", 4);
+        u.rows.push_back({});
+    }
     for (const bool setup : {true, false}) {
         size_t n = 0, failing = 0;
         for (const TimingPath& p : u.paths)
             if (p.setup == setup) n += 1, failing += p.has_slack && p.slack < 0;
         if (n == 0) continue;
-        if (!u.rows.empty()) add("\n", 0), u.rows.push_back({});
+        if (u.rows.size() > 1) add("\n", 0), u.rows.push_back({});
         add(setup ? "Setup" : "Hold", 3);
         add(" \xC2\xB7 " + std::to_string(n) + (n == 1 ? " path" : " paths") + (failing ? ", " + std::to_string(failing) + " failing" : std::string()) + "\n", 4);
         u.rows.push_back({});
@@ -132,8 +153,11 @@ void App::timing_fill(i64 line) {
             std::string bar;
             for (int k = 0; k < 10; ++k) bar += k < solid ? "\xE2\x96\x88" : "\xE2\x96\x91";
             add(bar, 3);
-            add("  " + std::to_string(p.levels) + (p.levels == 1 ? " level  " : " levels  "), 4);
-            add(p.from + " \xE2\x86\x92 " + p.to, 0);
+            add("  " + fit((p.levels < 10 ? " " : "") + std::to_string(p.levels) + (p.levels == 1 ? " level" : " levels"), 9) + "  ", 4);
+            std::string to = fit(p.to, to_w);
+            if (p.group.empty())
+                while (to.ends_with(' ')) to.pop_back();
+            add(fit(p.from, from_w) + " \xE2\x86\x92 " + to, 0);
             if (!p.group.empty()) add("  " + p.group, 4);
             add("\n", 0);
             u.rows.push_back({static_cast<i32>(i), -1});

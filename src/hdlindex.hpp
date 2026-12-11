@@ -11,6 +11,7 @@
 //     TOP.top.gen[3].u, Quartus's top|u_rx) to the place in the source that
 //     declares it.
 #include <map>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -87,6 +88,18 @@ struct HdlIndex {
 
 // The index of these sources (each a path and its text).
 HdlIndex hdl_index(const std::vector<std::pair<std::string, std::string>>& files);
+// The same a file at a time: what one source declares (its modules, its
+// packages' and modules' enum typedefs, in the order written, and the
+// modules it instantiates), kept while the file is unchanged; and the
+// index of a design's files from theirs, in its list's order (where two
+// declare a module, the first's).
+struct HdlFileIndex {
+    std::vector<HdlModule> modules;
+    std::vector<std::pair<std::string, HdlEnum>> enums;
+    std::set<std::string> instantiated;
+};
+HdlFileIndex hdl_index_file(const std::string& path, std::string_view text);
+HdlIndex hdl_index_merge(const std::vector<const HdlFileIndex*>& files);
 
 // The hierarchy from each top, a line each: its depth (0 a top), the
 // instance's name (a top's own name), its module, where it is.

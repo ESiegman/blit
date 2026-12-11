@@ -1306,6 +1306,7 @@ private:
     // (docs_markdown, a free function: Markdown made easy to read as text.)
     Doc* docs_tab(bool make);
     void docs_show(Doc& d);
+    void docs_replace(const std::string& title, std::string markdown);  // (an open page made again, unfocused)
     void docs_open(const std::string& title, std::string markdown, const std::string& url = {});
     bool docs_key(const SDL_KeyboardEvent& k);
     void docs_from_hover(const std::string& word);
@@ -4490,6 +4491,7 @@ private:
     std::shared_ptr<TclUi> tclui_;
     void tcl_open();
     void tcl_start(size_t which);
+    void tcl_open_checkpoint();
     void tcl_tab();
     void tcl_fill(bool to_input);
     void tcl_line();
@@ -4505,6 +4507,7 @@ private:
     void tcl_send_lines();
     void tcl_end();
     bool tcl_busy() const;
+    int tcl_wait_ms() const;  // (till the running command's time on show is a second on)
     std::string tcl_dump() const;
     bool tcl_warm(const std::string& dir, const std::string& command, std::vector<std::string>* path_before, std::vector<std::string>* env);
     void tcl_warm_take();

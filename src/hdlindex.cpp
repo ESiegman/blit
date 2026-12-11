@@ -341,166 +341,174 @@ void case_names(const std::vector<Tok>& t, size_t from, size_t to, HdlModule* m)
 
 }  // namespace
 
-HdlIndex hdl_index(const std::vector<std::pair<std::string, std::string>>& files) {
-    HdlIndex ix;
-    std::set<std::string> known;
-    std::vector<std::pair<std::string, std::vector<Tok>>> toks;
-    for (const auto& [path, text] : files) {
-        toks.push_back({path, tokens(text)});
-        const std::vector<Tok>& t = toks.back().second;
-        for (size_t i = 0; i + 1 < t.size(); ++i)
-            if ((t[i].text == "module" || t[i].text == "macromodule" || t[i].text == "interface" || t[i].text == "program") && t[i + 1].ident) {
-                size_t n = i + 1;
-                if (t[n].text == "automatic" || t[n].text == "static") ++n;
-                if (n < t.size() && t[n].ident) known.insert(t[n].text);
-            }
-    }
-    std::set<std::string> instantiated;
-    for (size_t f = 0; f < toks.size(); ++f) {
-        const std::string& path = toks[f].first;
-        const std::vector<Tok>& t = toks[f].second;
-        const std::string_view src = files[f].second;
-        for (size_t i = 0; i + 1 < t.size(); ++i) {
-            const std::string& w = t[i].text;
-            if (w == "package" && t[i + 1].ident) {  // (a package's enum typedefs, for the modules that import them)
-                size_t stop = i + 2;
-                while (stop < t.size() && t[stop].text != "endpackage") {
-                    if (t[stop].text == "typedef") stop = typedef_at(t, stop, t.size(), path, nullptr, &ix.enums);
-                    ++stop;
+HdlFileIndex hdl_index_file(const std::string& path, std::string_view src) {
+    HdlFileIndex ix;
+    const std::vector<Tok> t = tokens(src);
+    for (size_t i = 0; i + 1 < t.size(); ++i) {
+        const std::string& w = t[i].text;
+        if (w == "package" && t[i + 1].ident) {  // (a package's enum typedefs, for the modules that import them)
+            size_t stop = i + 2;
+            std::map<std::string, HdlEnum> enums;
+            while (stop < t.size() && t[stop].text != "endpackage") {
+                if (t[stop].text == "typedef") {
+                    enums.clear();
+                    stop = typedef_at(t, stop, t.size(), path, nullptr, &enums);
+                    for (auto& e : enums) ix.enums.emplace_back(e.first, std::move(e.second));
                 }
-                i = stop;
+                ++stop;
+            }
+            i = stop;
+            continue;
+        }
+        if (!(w == "module" || w == "macromodule" || w == "interface" || w == "program")) continue;
+        size_t n = i + 1;
+        if (t[n].text == "automatic" || t[n].text == "static") ++n;
+        if (n >= t.size() || !t[n].ident) continue;
+        HdlModule m;
+        m.name = t[n].text;
+        m.at = {path, t[n].line, t[n].col};
+        const std::string end = w == "interface" ? "endinterface" : w == "program" ? "endprogram" : "endmodule";
+        size_t stop = n + 1;
+        while (stop < t.size() && t[stop].text != end) ++stop;
+        declarations(t, n + 1, stop, path, src, &m);
+        // Its instances: at a statement's start, a module's name (one of
+        // the sources', or any word not a keyword followed by #( or a
+        // name and a parenthesis), then the instance's name.
+        std::vector<std::string> scopes;  // (generate blocks' labels as they open)
+        std::vector<bool> labelled;
+        bool start = true;
+        for (size_t k = n + 1; k < stop; ++k) {
+            const std::string& x = t[k].text;
+            if (x == "begin") {
+                const bool lab = k + 2 < stop && t[k + 1].text == ":" && t[k + 2].ident;
+                if (lab) {
+                    scopes.push_back(t[k + 2].text);
+                    m.labels.push_back(t[k + 2].text);
+                    k += 2;
+                }
+                labelled.push_back(lab);
+                start = true;
                 continue;
             }
-            if (!(w == "module" || w == "macromodule" || w == "interface" || w == "program")) continue;
-            size_t n = i + 1;
-            if (t[n].text == "automatic" || t[n].text == "static") ++n;
-            if (n >= t.size() || !t[n].ident) continue;
-            HdlModule m;
-            m.name = t[n].text;
-            m.at = {path, t[n].line, t[n].col};
-            const std::string end = w == "interface" ? "endinterface" : w == "program" ? "endprogram" : "endmodule";
-            size_t stop = n + 1;
-            while (stop < t.size() && t[stop].text != end) ++stop;
-            declarations(t, n + 1, stop, path, src, &m);
-            // Its instances: at a statement's start, a module's name (one of
-            // the sources', or any word not a keyword followed by #( or a
-            // name and a parenthesis), then the instance's name.
-            std::vector<std::string> scopes;  // (generate blocks' labels as they open)
-            std::vector<bool> labelled;
-            bool start = true;
-            for (size_t k = n + 1; k < stop; ++k) {
-                const std::string& x = t[k].text;
-                if (x == "begin") {
-                    const bool lab = k + 2 < stop && t[k + 1].text == ":" && t[k + 2].ident;
-                    if (lab) {
-                        scopes.push_back(t[k + 2].text);
-                        m.labels.push_back(t[k + 2].text);
-                        k += 2;
-                    }
-                    labelled.push_back(lab);
-                    start = true;
-                    continue;
+            if (x == "end") {
+                if (!labelled.empty()) {
+                    if (labelled.back() && !scopes.empty()) scopes.pop_back();
+                    labelled.pop_back();
                 }
-                if (x == "end") {
-                    if (!labelled.empty()) {
-                        if (labelled.back() && !scopes.empty()) scopes.pop_back();
-                        labelled.pop_back();
-                    }
-                    if (k + 2 < stop && t[k + 1].text == ":") k += 2;
-                    start = true;
-                    continue;
-                }
-                if (x == ";" || x == "generate" || x == "endgenerate" || x == "else" || x == ")") {
-                    start = x != ")";
-                    continue;
-                }
-                if (!start) continue;
-                start = false;
-                if (x == "typedef") {  // (a type's name, not a signal)
-                    while (k < stop && t[k].text != ";") ++k;
-                    start = true;
-                    continue;
-                }
-                if (!t[k].ident || keyword(x)) continue;
-                // TYPE name, name; (a type of the source's own: state_t state, next;
-                // or a package's, pkg::state_t)
-                std::string type = x;
-                if (k + 3 < stop && t[k + 1].text == ":" && t[k + 2].text == ":" && t[k + 3].ident) {
-                    k += 3;
-                    type = t[k].text;
-                }
-                if (k + 2 < stop && t[k + 1].ident && !keyword(t[k + 1].text) && (t[k + 2].text == ";" || t[k + 2].text == "," || t[k + 2].text == "=" || t[k + 2].text == "[")) {
-                    size_t q2 = k + 1;
-                    while (q2 < stop) {
-                        if (t[q2].ident) {
-                            m.signals.try_emplace(t[q2].text, HdlPlace{path, t[q2].line, t[q2].col});
-                            m.signal_types.try_emplace(t[q2].text, type);
-                        }
-                        size_t r2 = q2 + 1;
-                        while (r2 < stop && t[r2].text != "," && t[r2].text != ";") {
-                            if (t[r2].text == "(" || t[r2].text == "[" || t[r2].text == "{") r2 = skip_group(t, r2);
-                            ++r2;
-                        }
-                        if (r2 >= stop || t[r2].text == ";") {
-                            k = r2;
-                            break;
-                        }
-                        q2 = r2 + 1;
-                    }
-                    start = true;
-                    continue;
-                }
-                // TYPE [#(...)] NAME [ranges] (
-                size_t q = k + 1, params = 0;
-                if (q < stop && t[q].text == "#") {
-                    ++q;
-                    if (q < stop && t[q].text == "(") params = q, q = skip_group(t, q) + 1;
-                    else if (q < stop) ++q;  // (#8)
-                }
-                if (q >= stop || !t[q].ident || keyword(t[q].text)) continue;
-                size_t r = q + 1;
-                while (r < stop && t[r].text == "[") r = skip_group(t, r) + 1;
-                if (r >= stop || t[r].text != "(") continue;
-                HdlInstance inst;
-                inst.name = t[q].text, inst.module = x;
-                for (size_t s = 0; s < scopes.size(); ++s) inst.scope += (s ? "." : "") + scopes[s];
-                inst.at = {path, t[q].line, t[q].col};
-                inst.start = {path, t[k].line, t[k].col};
-                // (its parameters given: .W(16), or by position; its ports' connections)
-                if (params)
-                    for (const auto& [a, b] : items_of(t, params)) {
-                        if (t[a].text == "." && a + 2 <= b && t[a + 1].ident && t[a + 2].text == "(")
-                            inst.params.emplace_back(t[a + 1].text, text_of(src, t, a + 3, skip_group(t, a + 2) - 1));
-                        else
-                            inst.params.emplace_back(std::string(), text_of(src, t, a, b));
-                    }
-                connections(src, t, r, &inst);
-                m.instances.push_back(std::move(inst));
-                instantiated.insert(x);
-                k = skip_group(t, r);
-                // (more instances of it after a comma: TYPE a(...), b(...);)
-                while (k + 2 < stop && t[k + 1].text == "," && t[k + 2].ident) {
-                    size_t r2 = k + 3;
-                    while (r2 < stop && t[r2].text == "[") r2 = skip_group(t, r2) + 1;
-                    if (r2 >= stop || t[r2].text != "(") break;
-                    HdlInstance more = m.instances.back();
-                    more.name = t[k + 2].text;
-                    more.at = {path, t[k + 2].line, t[k + 2].col};
-                    more.conns.clear(), more.wildcard = false;
-                    connections(src, t, r2, &more);
-                    m.instances.push_back(std::move(more));
-                    k = skip_group(t, r2);
-                }
+                if (k + 2 < stop && t[k + 1].text == ":") k += 2;
+                start = true;
+                continue;
             }
-            case_names(t, n + 1, stop, &m);
-            for (const auto& [type, names] : m.enums) ix.enums.try_emplace(type, names);
-            ix.modules.try_emplace(m.name, std::move(m));
-            i = stop;
+            if (x == ";" || x == "generate" || x == "endgenerate" || x == "else" || x == ")") {
+                start = x != ")";
+                continue;
+            }
+            if (!start) continue;
+            start = false;
+            if (x == "typedef") {  // (a type's name, not a signal)
+                while (k < stop && t[k].text != ";") ++k;
+                start = true;
+                continue;
+            }
+            if (!t[k].ident || keyword(x)) continue;
+            // TYPE name, name; (a type of the source's own: state_t state, next;
+            // or a package's, pkg::state_t)
+            std::string type = x;
+            if (k + 3 < stop && t[k + 1].text == ":" && t[k + 2].text == ":" && t[k + 3].ident) {
+                k += 3;
+                type = t[k].text;
+            }
+            if (k + 2 < stop && t[k + 1].ident && !keyword(t[k + 1].text) && (t[k + 2].text == ";" || t[k + 2].text == "," || t[k + 2].text == "=" || t[k + 2].text == "[")) {
+                size_t q2 = k + 1;
+                while (q2 < stop) {
+                    if (t[q2].ident) {
+                        m.signals.try_emplace(t[q2].text, HdlPlace{path, t[q2].line, t[q2].col});
+                        m.signal_types.try_emplace(t[q2].text, type);
+                    }
+                    size_t r2 = q2 + 1;
+                    while (r2 < stop && t[r2].text != "," && t[r2].text != ";") {
+                        if (t[r2].text == "(" || t[r2].text == "[" || t[r2].text == "{") r2 = skip_group(t, r2);
+                        ++r2;
+                    }
+                    if (r2 >= stop || t[r2].text == ";") {
+                        k = r2;
+                        break;
+                    }
+                    q2 = r2 + 1;
+                }
+                start = true;
+                continue;
+            }
+            // TYPE [#(...)] NAME [ranges] (
+            size_t q = k + 1, params = 0;
+            if (q < stop && t[q].text == "#") {
+                ++q;
+                if (q < stop && t[q].text == "(") params = q, q = skip_group(t, q) + 1;
+                else if (q < stop) ++q;  // (#8)
+            }
+            if (q >= stop || !t[q].ident || keyword(t[q].text)) continue;
+            size_t r = q + 1;
+            while (r < stop && t[r].text == "[") r = skip_group(t, r) + 1;
+            if (r >= stop || t[r].text != "(") continue;
+            HdlInstance inst;
+            inst.name = t[q].text, inst.module = x;
+            for (size_t s = 0; s < scopes.size(); ++s) inst.scope += (s ? "." : "") + scopes[s];
+            inst.at = {path, t[q].line, t[q].col};
+            inst.start = {path, t[k].line, t[k].col};
+            // (its parameters given: .W(16), or by position; its ports' connections)
+            if (params)
+                for (const auto& [a, b] : items_of(t, params)) {
+                    if (t[a].text == "." && a + 2 <= b && t[a + 1].ident && t[a + 2].text == "(")
+                        inst.params.emplace_back(t[a + 1].text, text_of(src, t, a + 3, skip_group(t, a + 2) - 1));
+                    else
+                        inst.params.emplace_back(std::string(), text_of(src, t, a, b));
+                }
+            connections(src, t, r, &inst);
+            m.instances.push_back(std::move(inst));
+            ix.instantiated.insert(x);
+            k = skip_group(t, r);
+            // (more instances of it after a comma: TYPE a(...), b(...);)
+            while (k + 2 < stop && t[k + 1].text == "," && t[k + 2].ident) {
+                size_t r2 = k + 3;
+                while (r2 < stop && t[r2].text == "[") r2 = skip_group(t, r2) + 1;
+                if (r2 >= stop || t[r2].text != "(") break;
+                HdlInstance more = m.instances.back();
+                more.name = t[k + 2].text;
+                more.at = {path, t[k + 2].line, t[k + 2].col};
+                more.conns.clear(), more.wildcard = false;
+                connections(src, t, r2, &more);
+                m.instances.push_back(std::move(more));
+                k = skip_group(t, r2);
+            }
         }
+        case_names(t, n + 1, stop, &m);
+        for (const auto& [type, names] : m.enums) ix.enums.emplace_back(type, names);
+        ix.modules.push_back(std::move(m));
+        i = stop;
+    }
+    return ix;
+}
+
+HdlIndex hdl_index_merge(const std::vector<const HdlFileIndex*>& files) {
+    HdlIndex ix;
+    std::set<std::string_view> instantiated;
+    for (const HdlFileIndex* f : files) {
+        for (const auto& [type, names] : f->enums) ix.enums.try_emplace(type, names);
+        for (const HdlModule& m : f->modules) ix.modules.try_emplace(m.name, m);
+        for (const std::string& x : f->instantiated) instantiated.insert(x);
     }
     for (const auto& [name, m] : ix.modules)
         if (!instantiated.contains(name)) ix.tops.push_back(name);
     return ix;
+}
+
+HdlIndex hdl_index(const std::vector<std::pair<std::string, std::string>>& files) {
+    std::vector<HdlFileIndex> parts;
+    parts.reserve(files.size());
+    for (const auto& [path, text] : files) parts.push_back(hdl_index_file(path, text));
+    std::vector<const HdlFileIndex*> all;
+    for (const HdlFileIndex& p : parts) all.push_back(&p);
+    return hdl_index_merge(all);
 }
 
 std::vector<HdlRow> hdl_tree(const HdlIndex& ix, u32 deepest) {

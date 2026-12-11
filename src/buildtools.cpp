@@ -10,6 +10,7 @@
 #include "buildscan.hpp"
 
 #include <algorithm>
+#include <cstdio>
 
 namespace blit {
 
@@ -152,6 +153,28 @@ bool BuildScan::tool_line(std::string_view text) {
             }
             return true;
         }
+    if (text.starts_with("# ") && text.size() < 4096) tool_echo_.assign(trim(text.substr(2)));
+    // A simulation's end, its simulated time: Icarus's "tb.v:9: $finish
+    // called at 100 (1ns)", Verilator's "- Verilator: $finish at 105ps;
+    // walltime ...", xsim's "$finish called at time : 100 ns : File ...",
+    // and their $fatal's, $stop's. (The line read on.)
+    if (const size_t d = text.find('$'); d != std::string_view::npos && text.size() < 1024)
+        for (const std::string_view call : {"$finish", "$fatal", "$stop"})
+            if (text.substr(d).starts_with(call)) {
+                std::string_view rest = text.substr(d + call.size());
+                if (rest.starts_with('(')) rest = rest.substr(std::min(rest.find(')'), rest.size() - 1) + 1);  // ($fatal(1))
+                for (const std::string_view at : {" called at time : ", " called at ", " at "})
+                    if (rest.starts_with(at)) {
+                        std::string_view when = rest.substr(at.size());
+                        when = when.substr(0, std::min({when.find(';'), when.find(" : "), when.size()}));
+                        if (!when.empty() && digit(when[0]) && sim_end_.empty()) {
+                            sim_end_ = std::string(call) + " at " + std::string(trim(when));
+                            outcome_changed();
+                        }
+                        break;
+                    }
+                break;
+            }  // (Vivado's echo of a command it sources; the line read on)
     switch (text[0]) {
         case '%':  // Verilator's: "%Warning-WIDTH: a.v:3:5: message", "%Error: a.v:4:1: syntax error"
             if (text.starts_with("%Error") || text.starts_with("%Warning")) {
@@ -381,8 +404,8 @@ bool BuildScan::tool_upper(std::string_view rest, u8 sev) {
         const size_t close = rest.find("] ");
         if (close == std::string_view::npos) return false;
         const std::string_view code = rest.substr(1, close - 1);
-        std::string_view m = trim(rest.substr(close + 2)), path = "vivado";
-        u32 line = 1, col = 0;
+        std::string_view m = trim(rest.substr(close + 2)), path;
+        u32 line = 0, col = 0;
         if (const size_t open = m.rfind('['); m.ends_with(']') && open != std::string_view::npos) {
             std::string_view where = m.substr(open + 1, m.size() - open - 2);
             u32 last = 0;
@@ -395,7 +418,41 @@ bool BuildScan::tool_upper(std::string_view rest, u8 sev) {
                 m = trim(m.substr(0, open));
             }
         }
-        if (BuildProblem* added = add(path, std::max(line, 1u), col, sev, m)) added->code = std::string(code);
+        // (No file: the line of the script it sources whose command it echoed
+        // last, where the script is here and has it; else none, as the
+        // Problems tab's "No file".)
+        std::string script;
+        if (path.empty() && !tool_tcl_.empty() && !tool_echo_.empty() && exists_) {
+            const std::string file = resolve(tool_tcl_);
+            if (FILE* f = std::fopen(file.c_str(), "rb")) {
+                std::string text;
+                char buf[8192];
+                for (size_t n; text.size() < (4u << 20) && (n = std::fread(buf, 1, sizeof buf, f)) > 0;) text.append(buf, n);
+                std::fclose(f);
+                u32 at = 1;
+                for (size_t k = 0; k <= text.size(); ++at) {
+                    const size_t nl = std::min(text.find('\n', k), text.size());
+                    if (trim(std::string_view(text).substr(k, nl - k)) == tool_echo_) {
+                        script = file, line = at;
+                        break;
+                    }
+                    k = nl + 1;
+                }
+            }
+            if (!script.empty()) path = script;
+        }
+        if (path.empty() && engine_ && !prog_build_) return true;  // (a board being loaded, not a build: its failure said by its progress, buildprogress.cpp)
+        BuildProblem* added = nullptr;
+        if (!path.empty()) {
+            added = add(path, std::max(line, 1u), col, sev, m);
+        } else if (count_ < kMaxProblems && seen_problems_.insert("\0vivado\0" + std::string(code) + std::string(m)).second) {
+            ++count_;
+            added = &found_.emplace_back();
+            added->severity = sev;
+            added->message = std::string(m.substr(0, 600));  // (as add keeps, buildscan.cpp kMaxMessage)
+            added->out_line = lines_;
+        }
+        if (added) added->code = std::string(code);
         return true;
     }
     if (rest.size() > 1 && rest[0] == ':' && digit(rest[1])) {
@@ -676,6 +733,14 @@ void BuildScan::tool_command(std::string_view text) {
             break;
         case 'y':
             if (w == "yosys") tool_run_ = kRunYosys;
+            break;
+        case 'v':
+            if (w == "vivado")  // (the script it sources: -source build.tcl)
+                if (const size_t at = text.find(" -source "); at != std::string_view::npos) {
+                    const std::string_view s = trim(text.substr(at + 9));
+                    tool_tcl_ = std::string(s.substr(0, s.find(' ')));
+                    tool_echo_.clear();
+                }
             break;
         case 'n':
             if (w.starts_with("nextpnr-")) {

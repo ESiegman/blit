@@ -2400,7 +2400,7 @@ void App::run_script(const char* script) {
             };
             std::string out = "problems: " + std::to_string(build_problems().size());
             for (const BuildProblem& p : build_problems()) {
-                out += std::string("\n") + (p.severity == 1 ? "E " : "W ") + shown(p.path, p.line, p.col) + (p.code.empty() ? "" : " [" + p.code + "]") + " " + p.message;
+                out += std::string("\n") + (p.severity == 1 ? "E " : "W ") + (p.path.empty() ? std::string("(no file)") : shown(p.path, p.line, p.col)) + (p.code.empty() ? "" : " [" + p.code + "]") + " " + p.message;
                 for (const BuildNote& n : p.notes) out += "\n  note " + (n.path.empty() ? "" : shown(n.path, n.line, n.col) + " ") + n.message;
             }
             std::fprintf(stderr, "%s\n", out.c_str());

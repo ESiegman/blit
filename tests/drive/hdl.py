@@ -187,6 +187,15 @@ def test_state_machine(t):
         t.check("the state machine: " + what, what in got, True)
     got = run(t, "workdir:%s;command:Show the state machines;schematicwait;frame;schematicwait;key:j;key:j;schematicwait;key:Return;frame;statusdump" % p, p + "/uart_rx.sv", cwd=p)
     t.check("j j from IDLE is START (yosys's order: IDLE BITS START STOP); Enter: its case item", "Ln 14, Col 13" in got.split(" ;; ")[-1], True)
+    # The same machine in plain Verilog, its states localparams: named from
+    # the case on state, as the design's index has them.
+    t.write("v/uart_rx.sv", UART.replace("    typedef enum logic [1:0] {IDLE, START, BITS, STOP} state_t;\n    state_t state, next;\n",
+                                         "    localparam IDLE = 2'd0, START = 2'd1, BITS = 2'd2, STOP = 2'd3;\n    logic [1:0] state, next;\n"))
+    t.write("v/files.f", "uart_rx.sv\n")
+    q = t.path("v")
+    got = run(t, "workdir:%s;command:Show the state machines;schematicwait;frame;schematicwait;schematicdump" % q, q + "/uart_rx.sv", cwd=q)
+    for what in ("[*] --> IDLE : rst", "IDLE --> START : !rx", "BITS --> STOP : n == 3'd7"):
+        t.check("localparam states named: " + what, what in got, True)
 
 
 
@@ -1375,6 +1384,11 @@ def test_xdc_and_the_rtl(t):
     got = run(t, "workdir:%s;frame;vim::w<CR>;frame;problemsdump" % p, p + "/top.xdc", cwd=p)
     for what in ("W 2 led[0] has no I/O standard (IOSTANDARD): write_bitstream stops", "E 3 sws[0] is not a port of top", "W 1:40 btn has no pin"):
         t.check("XDC: the check " + what, what in got, True)
+    t.check("XDC: clk, a clock's input, has no create_clock", "clk looks like a clock but has no create_clock: Vivado checks no timing on it (Timing 38-313)" in got, True)
+    t.write("x/clocks.xdc", "create_clock -period 10.000 -name sys_clk [get_ports clk]\n")
+    got = run(t, "workdir:%s;frame;vim::w<CR>;frame;problemsdump" % p, p + "/top.xdc", cwd=p)
+    t.check("XDC: with one in another XDC, not said", "has no create_clock" in got, False)
+    os.remove(p + "/clocks.xdc")
     got = run(t, "workdir:%s;frame;vim:2G$F{l;vim:K;frame;hoverdump:text" % p, p + "/top.xdc", cwd=p)
     t.check("XDC: the hover on a port: its declaration", got.split(" ;; ")[-1], "output [3:0] led  (a port of top) / module top (input wire clk, input wire btn, input wire [1:0] sw, output wire [3:0] led); / top.sv:1")
     got = run(t, "workdir:%s;frame;vim:1G$Fc;vim:gd;frame;statusdump" % p, p + "/top.xdc", cwd=p)

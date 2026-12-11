@@ -273,8 +273,12 @@ E /work/fpga/src/top.v:12 [Synth 8-439] module 'child' not found
 E /work/fpga/src/top.v:1 [Synth 8-6156] failed synthesizing module 'top'
 W /work/fpga/src/top.v:12 [Synth 8-7071] port 'q' of module 'child' is unconnected for instance 'u0'
 W /work/fpga/constrs/top.xdc:3 [Constraints 18-619] A clock with name 'clk' already exists, overwriting the previous clock with the same name.
-E vivado:1 [Common 17-69] Command failed: Synthesis failed - please see the console or run log file for details"""
+E (no file) [Common 17-69] Command failed: Synthesis failed - please see the console or run log file for details"""
     t.check('Vivado: its ids, its critical warnings; INFO not', got, expected)
+    t.write("proj/build.tcl", "# The build.\nset part xc7a35tcpg236-1\nread_verilog top.v\nsynth_design -top top -part $part\nwrite_bitstream -force top.bit\n")
+    got = scan(t, 'vivado-echo', "vivado -mode batch -source build.tcl")
+    t.check('Vivado: a message with no file at the line of its script whose command it echoed last', got,
+            "problems: 1\nE build.tcl:4 [Common 17-69] Command failed: Synthesis failed - please see the console or run log file for details")
     pnr = "nextpnr-ice40 --up5k --package sg48 --json blink.json --pcf blink.pcf --asc blink.asc"
     got = scan(t, 'nextpnr-pcf', pnr)
     expected = """\

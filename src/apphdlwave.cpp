@@ -222,11 +222,11 @@ bool App::hdl_name_here(std::string* module, std::string* name, bool instances) 
             notify_act(leaf + " isn't in " + list_leaf + ", so the design's index leaves it out", 1, "Add it to " + list_leaf, [this, list, file] {
                 const std::string dir = list.substr(0, list.rfind('/') + 1);
                 const std::string entry = file.starts_with(dir) ? file.substr(dir.size()) : file;
-                std::string text, why;
-                if (!fs_read(list, &text)) return notify("Cannot read " + list, 1);
-                if (!text.empty() && text.back() != '\n') text += '\n';
-                text += entry + "\n";
-                if (!fs_write(list, text, &why)) return notify("Cannot write " + list + ": " + why, 1);
+                std::string had, why;
+                if (!fs_read(list, &had)) return notify("Cannot read " + list, 1);
+                if (!had.empty() && had.back() != '\n') had += '\n';
+                had += entry + "\n";
+                if (!fs_write(list, had, &why)) return notify("Cannot write " + list + ": " + why, 1);
                 notify("Added " + entry + " to " + list.substr(list.rfind('/') + 1));
             });
             return false;

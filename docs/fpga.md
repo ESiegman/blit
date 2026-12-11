@@ -338,7 +338,12 @@ captures are listed under the form, newest first, Enter opening one.
 **p** programs the FPGA with the bitstream (its configuration memory: a
 power cycle brings back what the board's flash has), and **R** connects
 and reads it all again. Vivado's errors are said on the line above the
-captures. Vivado's Basic licence allows an ILA of five probes.
+captures. Whether an ILA can be built depends on your Vivado licence: with
+a Basic licence, Vivado 2026.2 refuses
+`create_debug_core` ("This license doesn't cover the create_debug_core"),
+so the ILA that **Set up an ILA for the signals marked for debug…**'s
+`ila.tcl` makes after synthesis fails at implementation. Check yours with
+Vivado's licence manager before relying on it.
 
 **VIO.** A design with a VIO (Virtual Input/Output) has its probes under
 the ILA's settings in the same tab, a heading for each VIO: each probe's

@@ -246,6 +246,27 @@ def test_a_testbench_from_its_mark(t):
     t.check("its dump opened as a simulation's", J(l for l in out if re.match(r"^waves.vcd: ", l)), "waves.vcd: read, cursor 0 ps, view 0 ps to 2.772 us")
 
 
+def test_a_testbench_with_no_dump(t):
+    # "Run this testbench" for a testbench that writes no dump ($dumpfile):
+    # one written for it (build/TB.vcd, by a module of blit's beside it),
+    # with Icarus and with Verilator, and opened as the run ends.
+    t.env["HOME"] = t.path("home")
+    os.makedirs(t.path("home"), exist_ok=True)
+    ran = 0
+    for simulator, prog in (("icarus", "iverilog"), ("verilator", "verilator")):
+        if not shutil.which(prog):
+            continue
+        ran += 1
+        P = t.path("n" + simulator)
+        t.write("n%s/counter.v" % simulator, "module counter(input clk, output reg [7:0] q);\n  initial q = 0;\n  always @(posedge clk) q <= q + 1;\nendmodule\n")
+        t.write("n%s/tb.v" % simulator, "module tb;\n  reg clk = 0;\n  always #5 clk = ~clk;\n  wire [7:0] q;\n  counter u(.clk(clk), .q(q));\n  initial #100 $finish;\nendmodule\n")
+        t.init('blit.opt.hdl.simulator = "%s"\nblit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\n' % simulator)
+        out = t.once("workdir:%s;panel;frame;command:Run this testbench;%s;wavedump;tabsdump" % (P, ENDED), P + "/tb.v", size="1600x900")
+        t.check(simulator + ": its waves written and opened", (os.path.exists(P + "/build/tb.vcd"), any(l.startswith("tb.vcd: read") for l in out)), (True, True))
+    if not ran:
+        t.skip("neither Icarus Verilog nor Verilator")
+
+
 def test_rerun_on_save(t):
     # "Rerun the simulation on each save": a testbench run with Icarus, then,
     # with rerunning on, a change to the counter saved: the run is done
