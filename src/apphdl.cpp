@@ -354,6 +354,7 @@ bool App::hdl_far(const std::string& root, std::function<void()> then, bool agai
 void App::hdl_far_done() {
     if (!hdl_) return;
     HdlUi& h = *hdl_;
+    bool came = false;
     {  // (or this machine's design's index made again, on a worker)
         std::lock_guard l(h.mu);
         if (h.index_new_ix) {
@@ -363,8 +364,10 @@ void App::hdl_far_done() {
             h.index_new_ix = nullptr;
             h.index_busy = false;
             dirty_ = true;
+            came = true;
         }
     }
+    if (came) wave_names_again();  // (a state machine new in it: its waves' states named)
     if (!h.far_busy) return;
     h.far_busy = false;
     std::string why;

@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <shared_mutex>
 #include <thread>
 #include <vector>
 
@@ -38,6 +39,7 @@
 #include "macapp.h"
 #endif
 #include "wake.hpp"
+#include "wave.hpp"
 #include "wavetabs.hpp"
 
 namespace blit {
@@ -2046,6 +2048,10 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", swo_dump().c_str());
         } else if (verb == "wavedump") {  // wavedump[:tiles|:at:ROW,TIME|:clip|:load], the wave tab in front (wavetabs.cpp says what each prints)
             std::fprintf(stderr, "%s\n", wave_dump(arg).c_str());
+        } else if (verb == "wavenamesagain") {  // wavenamesagain[:held], the design's names asked again of the open dumps (as when its index comes); held: with the wave tab in front's dump locked meanwhile, as its load locks it for each piece
+            std::unique_lock<std::shared_mutex> hold;
+            if (const auto w = arg == "held" && pane_->doc && pane_->doc->wave ? WaveTabs::dump(*pane_->doc->wave) : nullptr) hold = std::unique_lock(w->mu);
+            wave_names_again();
         } else if (verb == "waveframes") {  // waveframes:MS, MS milliseconds of the main loop: frames drawn, and bytes of the wave tab's dump read
             std::fprintf(stderr, "%s\n", wave_frames(std::atoi(arg.c_str())).c_str());
         } else if (verb == "waveuntil") {  // waveuntil:FILE, the main loop run until FILE is there (a writer done) and nothing more is drawn (20 s at most)

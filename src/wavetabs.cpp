@@ -284,6 +284,7 @@ struct WaveView {
     std::vector<WaveItem> items;
     std::map<std::string, std::shared_ptr<const WaveEnum>> enums;  // by path
     std::set<std::string> source_named;  // (of those, the ones named from the design's source: not kept with the view)
+    bool names_due = false;  // the design's names to be asked again (its index came after the dump), once the load lets go of the dump
     std::string find;                    // the expression last looked for (f)
     // Protocol decoders (wavedecode.hpp): each its line, kept with the view,
     // and what it added to this reading of the dump: a variable a row it
@@ -867,16 +868,16 @@ void WaveTabs::changed(WaveView& v) {
 }
 
 namespace {
-bool source_name(WaveView& v, const Wave& w, WaveTabs::Host& host, bool kept);
+void names_now(WaveView& v, WaveTabs::Host& host);
 }
 
+// (Not lost while the load has the dump, a piece at a time: kept due, and
+// asked at the next sync or layout that finds it free. Before the rows are
+// made, start asks the design itself.)
 void WaveTabs::names_again(WaveView& v) {
-    if (!v.started || !v.wave) return;
-    std::shared_lock lock(v.wave->mu, std::try_to_lock);
-    if (!lock.owns_lock()) return;
-    if (!source_name(v, *v.wave, impl_->host, false)) return;
-    v.rows = wave_rows(v.items, *v.wave);
-    ++v.gen;
+    if (!v.wave) return;
+    v.names_due = true;
+    names_now(v, impl_->host);
 }
 
 namespace {
@@ -923,6 +924,18 @@ bool source_name(WaveView& v, const Wave& w, WaveTabs::Host& host, bool kept) {
         }
     }
     return any;
+}
+
+// The design's names asked again (WaveTabs::names_again), where they are
+// due, the rows made and the load not holding the dump.
+void names_now(WaveView& v, WaveTabs::Host& host) {
+    if (!v.names_due || !v.started) return;
+    std::shared_lock lock(v.wave->mu, std::try_to_lock);
+    if (!lock.owns_lock()) return;
+    v.names_due = false;
+    if (!source_name(v, *v.wave, host, false)) return;
+    v.rows = wave_rows(v.items, *v.wave);
+    ++v.gen;
 }
 
 // The rows made, once the dump's header and the kept view (if there is one) are here.
@@ -1548,6 +1561,7 @@ void WaveTabs::sync(std::span<WaveView* const> all) {
         peek(v);
         compare_take(v);
         start(v, m.host);
+        names_now(v, m.host);
         decode(v, m.host);
         to_trigger(v);
     }
@@ -1686,6 +1700,7 @@ void WaveTabs::Impl::layout(WaveView& v, int x, int y, int w, int h, FrameDesc& 
     if (v.tx1 <= v.tx0 + cw) return;
     peek(v);
     start(v, host);
+    names_now(v, host);
     to_trigger(v);
     if (v.started) {
         if (v.want_to > v.want_from) {  // (the kept view's stretch, now that the width is known)
