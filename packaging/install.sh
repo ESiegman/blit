@@ -1,8 +1,11 @@
 #!/bin/sh
 # blit's installer and uninstaller, for macOS (Apple silicon) and Linux
 # (x86-64): the latest release from GitHub (or the one named), its SHA-256
-# checked against the .sha256 published beside it, put where the person
-# alone can write, so that blit can update itself in place later on.
+# checked against the .sha256 published beside it and, where minisign (2.0
+# or later) is installed, its signature against the release key below (the
+# key every installed blit checks its updates with: key ID 0ACB72C84297816A),
+# put where the person alone can write, so that blit can update itself in
+# place later on.
 #
 #   curl -fsSL https://github.com/ESiegman/blit/releases/latest/download/install.sh | sh
 #   curl -fsSL https://github.com/ESiegman/blit/releases/latest/download/install.sh | sh -s -- --uninstall
@@ -38,12 +41,22 @@
 #   --uninstall        take out what an install put in (blit.app or blit's
 #                      folder, the command, the menu entry and its icons)
 #   --purge            with --uninstall: blit's settings, data (grammars,
-#                      local history, plugins) and caches too
+#                      local history, plugins), state (profiles, captures,
+#                      wave views), caches and the secrets it kept in the
+#                      keychain (Mac) or the Secret Service (Linux) too
+#   --verify           refuse to install what cannot be checked against the
+#                      release key (no minisign, or no signature)
 #   -h, --help         this
 #
 # BLIT_RELEASE_JSON names the release's JSON, as GitHub's API gives it (a
-# file:// URL for the tests); BLIT_REPO another repository to install from.
+# file:// URL for the tests); BLIT_REPO another repository to install from;
+# BLIT_RELEASE_KEY another release key (minisign's base64 line).
 set -eu
+
+# The release key's public half (packaging/release-key.pub, minisign 2.0's
+# SLH-DSA): each release's files are signed with it (FILE.minisig2).
+release_key=${BLIT_RELEASE_KEY-U0xqgZdCyHLLCh0TdEbeJkJCmA2Jwowmv2dxJaYPSU7tGiaS3dD7eWX7}
+release_key_id=0ACB72C84297816A
 
 repo=${BLIT_REPO:-ESiegman/blit}
 version=
@@ -53,6 +66,7 @@ menu=1
 mode=install
 purge=0
 system=0
+verify=0
 
 say() { printf '%s\n' "$*"; }
 warn() { printf 'blit: %s\n' "$*" >&2; }
@@ -75,8 +89,9 @@ while [ $# -gt 0 ]; do
     --system) system=1 ;;
     --uninstall) mode=uninstall ;;
     --purge) purge=1 ;;
+    --verify) verify=1 ;;
     -h | --help)
-        say "usage: install.sh [--version VERSION] [--dir DIR] [--bin DIR] [--no-menu] [--system]"
+        say "usage: install.sh [--version VERSION] [--dir DIR] [--bin DIR] [--no-menu] [--system] [--verify]"
         say "       install.sh --uninstall [--purge]"
         usage
         exit 0
@@ -94,9 +109,13 @@ data_dir=${XDG_DATA_HOME:-$HOME/.local/share}/blit
 config_dir=${XDG_CONFIG_HOME:-$HOME/.config}/blit
 if [ "$os" = Darwin ]; then
     cache_dir=$HOME/Library/Caches/blit
+    state_dir="$HOME/Library/Application Support/blit"
 else
     cache_dir=${XDG_CACHE_HOME:-$HOME/.cache}/blit
+    state_dir=${XDG_STATE_HOME:-$HOME/.local/state}/blit
 fi
+# (BLIT_STATE_DIR, as blit itself takes it: src/fsio.cpp's blit_state_dir.)
+state_dir=${BLIT_STATE_DIR:-$state_dir}
 manifest=$data_dir/installed
 # (In each folder of blit's own on Linux, written by the installer and by
 # blit's updater: what says that the folder may be replaced whole.)
@@ -172,6 +191,29 @@ remove_tree() {
     say "removed $(shown "$1")"
 }
 
+lsreg=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+
+# (Out of Launchpad, Spotlight and "Open With" as it goes.)
+unregister_app() {
+    if [ -x "$lsreg" ]; then "$lsreg" -u "$1" >/dev/null 2>&1 || true; fi
+}
+
+# The secrets blit kept (passphrases, tokens: src/secret.cpp), all under the
+# service "blit": the keychain's on a Mac, the Secret Service's on Linux.
+purge_secrets() {
+    if [ "$os" = Darwin ]; then
+        command -v security >/dev/null 2>&1 || return 0
+        n=0
+        while [ "$n" -lt 200 ] && security delete-generic-password -s blit >/dev/null 2>&1; do n=$((n + 1)); done
+        [ "$n" = 0 ] || say "removed $n secrets blit kept in the keychain"
+    else
+        command -v secret-tool >/dev/null 2>&1 || return 0
+        if secret-tool search --all service blit 2>/dev/null | grep -q .; then
+            secret-tool clear service blit 2>/dev/null && say "removed the secrets blit kept in the Secret Service"
+        fi
+    fi
+}
+
 uninstall() {
     found=0
     if [ -f "$manifest" ]; then
@@ -191,6 +233,7 @@ uninstall() {
         done <"$manifest"
         if [ -n "$home_of" ]; then
             if ours "$home_of"; then
+                case "$home_of" in *.app) unregister_app "$home_of" ;; esac
                 remove_tree "$home_of"
             elif [ -e "$home_of" ]; then
                 warn "$(shown "$home_of") is not a folder of blit's own (it has no $marker): it was left as it is; take blit's files out of it by hand"
@@ -205,6 +248,7 @@ uninstall() {
                 [ -d "$app" ] || continue
                 found=1
                 for l in /usr/local/bin/blit "$HOME/.local/bin/blit"; do unlink_ours "$l" "$app"; done
+                unregister_app "$app"
                 remove_tree "$app"
             done
         else
@@ -234,13 +278,14 @@ uninstall() {
         done
     fi
     if [ "$purge" = 1 ]; then
-        for d in "$config_dir" "$data_dir" "$cache_dir"; do remove_tree "$d"; done
+        for d in "$config_dir" "$data_dir" "$state_dir" "$cache_dir"; do remove_tree "$d"; done
+        purge_secrets
     fi
     if [ "$found" = 0 ]; then
         say "No blit installed by this installer was found."
     else
         say "blit is uninstalled."
-        [ "$purge" = 1 ] || say "Its settings ($(shown "$config_dir")) and data ($(shown "$data_dir")) are kept: --purge takes them out too."
+        [ "$purge" = 1 ] || say "Its settings ($(shown "$config_dir")), data ($(shown "$data_dir")), state ($(shown "$state_dir")) and kept secrets stay: --purge takes them out too."
     fi
     if command -v brew >/dev/null 2>&1 && [ -d "$(brew --prefix 2>/dev/null)/opt/blit" ]; then
         say "A blit from Homebrew is installed too: brew uninstall blit takes it out."
@@ -312,6 +357,40 @@ want=$(tr -s ' \t' '  ' <"$work/$asset.sha256" | cut -d' ' -f1 | tr 'A-F' 'a-f' 
 got=$(sha "$work/$asset")
 [ -n "$want" ] && [ "$got" = "$want" ] || die "$asset came with the wrong SHA-256 (it is $got, the release says $want): nothing installed"
 
+# The signature, against the release key: what the SHA-256 beside it cannot
+# say (anyone who could change the release could change both). minisign
+# checks it; without minisign 2.0 or later it is said that it was not.
+signed=0
+sig_url=$(url_of "$asset.minisig2")
+[ -n "$sig_url" ] || sig_url=$(url_of "$asset.minisig")
+mini_major=0
+if command -v minisign >/dev/null 2>&1; then
+    mini_major=$(minisign -v 2>/dev/null | sed -n 's/^minisign \([0-9]*\).*/\1/p' | head -1)
+    mini_major=${mini_major:-0}
+fi
+if [ -z "$release_key" ]; then
+    say "(No release key: checked by its SHA-256 alone.)"
+elif [ -z "$sig_url" ]; then
+    [ "$verify" = 0 ] || die "blit $v is not signed (no $asset.minisig2 in the release): nothing installed (--verify)"
+    warn "blit $v is not signed (no $asset.minisig2 in the release): checked by its SHA-256 alone"
+elif [ "$mini_major" -lt 2 ]; then
+    [ "$verify" = 0 ] || die "minisign 2.0 or later is needed to check the signature (--verify): nothing installed"
+    say "Signature not checked: install minisign (2.0 or later) to check releases against blit's key, $release_key_id."
+else
+    sig=$work/$asset.sig
+    fetch "$sig_url" "$sig" || die "could not fetch $sig_url"
+    # (-Q: the trusted comment alone, which names the file it was made for.)
+    if ! said=$(minisign -Q -V -P "$release_key" -m "$work/$asset" -x "$sig" 2>&1); then
+        die "$asset's signature is not good ($(printf '%s' "$said" | head -1)): nothing installed"
+    fi
+    case "$said" in
+    *"file:$asset"*) ;;
+    *) die "$asset's signature is for another file ($said): nothing installed" ;;
+    esac
+    signed=1
+    say "Signature good: signed with blit's release key, $release_key_id."
+fi
+
 if [ -z "$bin" ]; then
     if [ "$system" = 1 ]; then bin=/usr/local/bin; else bin=$(default_bin); fi
 fi
@@ -357,8 +436,10 @@ if [ "$kind" = mac ]; then
     mkdir "$fresh"
     ditto -x -k "$work/$asset" "$fresh" || die "could not unpack $asset"
     [ -d "$fresh/blit.app" ] || { rm -rf "$fresh"; die "$asset had no blit.app in it"; }
-    # (Fetched by curl it has no quarantine, but a copy that came another way might.)
-    xattr -dr com.apple.quarantine "$fresh/blit.app" 2>/dev/null || true
+    # (Fetched by curl it has no quarantine, but a copy that came another
+    # way might: taken off only once its signature was checked, so that
+    # Gatekeeper still asks of one that could not be.)
+    if [ "$signed" = 1 ]; then xattr -dr com.apple.quarantine "$fresh/blit.app" 2>/dev/null || true; fi
     app=$(real_dir "$dir")/blit.app
     swap_in "$fresh/blit.app" "$app"
     rm -rf "$fresh"
@@ -366,7 +447,6 @@ if [ "$kind" = mac ]; then
     prog=$app/Contents/MacOS/blit
     link_command "$prog"
     # (In Launchpad, Spotlight and "Open With" now, not at the first start.)
-    lsreg=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
     if [ -x "$lsreg" ]; then "$lsreg" -f "$app" >/dev/null 2>&1 || true; fi
     where=$app
 else
@@ -458,6 +538,16 @@ if [ "$kind" = linux ]; then
         elif command -v dnf >/dev/null 2>&1; then
             warn "on Fedora: sudo dnf install vulkan-loader mesa-vulkan-drivers fontconfig freetype"
         fi
+    fi
+fi
+# Syntax colours: the release's own grammars, carried beside the program;
+# an older release without them builds each with a C compiler.
+if [ "$kind" = linux ]; then carried=$where/share/blit/parsers; else carried=$where/Contents/Resources/parsers; fi
+if ! ls "$carried"/*.so >/dev/null 2>&1; then
+    if command -v cc >/dev/null 2>&1; then
+        say "Syntax colours: blit --install-grammar all fetches and builds the grammars (or each file's, when blit offers it)."
+    else
+        say "Syntax colours: blit builds its grammars with a C compiler, and there is none here (cc): install one (Xcode's command line tools, gcc or clang), then run blit --install-grammar all."
     fi
 fi
 say "blit updates itself from GitHub's releases (blit.opt.updates.auto = false in ~/.config/blit/init.lua to be asked first)."

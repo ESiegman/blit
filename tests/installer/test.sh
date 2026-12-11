@@ -76,6 +76,12 @@ release() {
     fi
     printf '%s  %s\n' "$(sum "$rel/$asset")" "$asset" >"$rel/$asset.sha256"
     u=file://$rel
+    # (Signed with the test's own key, when SIGN_KEY names one.)
+    sig_json=
+    if [ -n "${SIGN_KEY:-}" ]; then
+        minisign -S -s "$SIGN_KEY" -m "$rel/$asset" -x "$rel/$asset.minisig2" >/dev/null
+        sig_json=$(printf ',\n    {\n      "name": "%s.minisig2",\n      "browser_download_url": "%s/%s.minisig2"\n    }' "$asset" "$u" "$asset")
+    fi
     # (Laid out as GitHub lays it out, and the second release all on one line.)
     cat >"$rel/latest.json" <<EOF
 {
@@ -91,7 +97,7 @@ release() {
     {
       "name": "$asset.sha256",
       "browser_download_url": "$u/$asset.sha256"
-    }
+    }$sig_json
   ]
 }
 EOF
@@ -119,6 +125,7 @@ install $extra || { cat "$t/out"; exit 1; }
 check "installed: blit there" "$(yes_no "[ -x '$prog' ]")" yes
 check "installed: the command linked to it" "$(readlink "$HOME/.local/bin/blit")" "$prog"
 check "installed: said" "$(grep -c 'blit 9.0.0 is installed' "$t/out")" 1
+check "installed: not signed, said" "$(grep -c 'is not signed' "$t/out")" 1
 check "installed: listed" "$(grep -c "^link=$HOME/.local/bin/blit\$" "$HOME/.local/share/blit/installed")" 1
 if [ -z "${BLIT_ASSET:-}" ]; then
     check "installed: it runs" "$(blit)" "blit 9.0.0"
@@ -193,8 +200,10 @@ else
     inside=$home_of/share/blit/install.sh
     cache=$HOME/.cache/blit
 fi
-mkdir -p "$cache"
+mkdir -p "$cache" "$HOME/.local/state/blit/profiles"
+if [ "$os" = Darwin ]; then state="$HOME/Library/Application Support/blit"; mkdir -p "$state"; else state=$HOME/.local/state/blit; fi
 "$shell" "$inside" --uninstall --purge >"$t/out" 2>&1 || { cat "$t/out"; exit 1; }
+check "purged: the state gone" "$(yes_no "[ -e '$state' ]")" no
 check "purged: blit gone" "$(yes_no "[ -e '$home_of' ]")" no
 check "purged: the settings gone" "$(yes_no "[ -e '$HOME/.config/blit' ]")" no
 check "purged: the data gone" "$(yes_no "[ -e '$HOME/.local/share/blit' ]")" no
@@ -252,6 +261,41 @@ if [ "$os" != Darwin ]; then
     check "a listed folder not blit's own: kept" "$(cat "$HOME/opt/othertool/data")" keep
     check "a listed folder not blit's own: said" "$(grep -c 'not a folder of blit' "$t/out")" 1
 fi
+
+# The signature: --verify refuses a release it cannot check against the
+# release key; with minisign 2.0 here, a good signature is said and a bad
+# one refused (with the test's own key as the release key).
+"$shell" "$script" --uninstall --purge >/dev/null 2>&1
+release 9.1.0
+# shellcheck disable=SC2086
+if install $extra --verify; then r=0; else r=$?; fi
+check "--verify, not signed: refused" "$r" 1
+check "--verify, not signed: nothing installed" "$(yes_no "[ -e '$prog' ]")" no
+major=$(minisign -v 2>/dev/null | sed -n 's/^minisign \([0-9]*\).*/\1/p' | head -1)
+if [ "${major:-0}" -ge 2 ]; then
+    minisign -G -W -f -p "$t/test.pub" -s "$t/test.key" >/dev/null 2>&1
+    BLIT_RELEASE_KEY=$(tail -1 "$t/test.pub")
+    export BLIT_RELEASE_KEY
+    SIGN_KEY=$t/test.key release 9.1.1
+    # shellcheck disable=SC2086
+    install $extra --verify || { cat "$t/out"; exit 1; }
+    check "signed: said good" "$(grep -c 'Signature good' "$t/out")" 1
+    check "signed: installed" "$(yes_no "[ -x '$prog' ]")" yes
+    # Another key's signature: refused, what was there kept.
+    minisign -G -W -f -p "$t/other.pub" -s "$t/other.key" >/dev/null 2>&1
+    SIGN_KEY=$t/other.key release 9.1.2
+    # shellcheck disable=SC2086
+    if install $extra; then r=0; else r=$?; fi
+    check "another key's signature: refused" "$r" 1
+    check "another key's signature: said" "$(grep -c 'signature is not good' "$t/out")" 1
+    [ -n "${BLIT_ASSET:-}" ] || check "another key's signature: the old one kept" "$(blit)" "blit 9.1.1"
+    unset BLIT_RELEASE_KEY
+else
+    echo "(no minisign 2.0 here: the signature's own checks skipped)"
+    # shellcheck disable=SC2086
+    install $extra || { cat "$t/out"; exit 1; }
+fi
+check "without minisign 2.0, or with: the key named" "$(grep -c '0ACB72C84297816A\|not signed' "$t/out")" 1
 
 echo "$checks checks, $fails failed ($shell, $os)"
 [ "$fails" = 0 ]
