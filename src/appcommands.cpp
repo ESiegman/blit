@@ -386,6 +386,7 @@ void App::commands_create() {
     own("Find the Python name of this C++", {}, [this] { bindings_python_name(); });
     own("Show the file's outline", {key(SDLK_O, kP | kA)}, [this] { lsp_outline(); });
     own("Go to a symbol in the project", {key(SDLK_P, kP | kA)}, [this] { lsp_find_symbols(); });
+    own("Reopen the last finder", {}, [this] { find_resume(); });
     own("Search everywhere", also({key(SDLK_K, kP)}, {key(SDLK_K, kP | kS)}), [this] { find_everywhere(); });  // (Ctrl+K is Vim's in Normal mode)
     // (Where there is no fourth key to hold with the arrows, Alt+Shift with
     // + and -: every Alt+Shift, Ctrl and Ctrl+Alt arrow is taken there.)

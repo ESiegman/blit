@@ -97,6 +97,12 @@ the order they were pinned (with Vim's modes on, `g1` to `g4` too). Up to
 four are pinned in each project folder, kept with its session, and Go to
 file lists them first with nothing typed, each with its key.
 
+**Reopen the last finder** (`\ s u` with Vim's modes on, as Telescope's
+resume) opens the last finder shut again as it was: Go to file, Search in
+files, Search everywhere, the command search or a list of blit's own (a
+symbol picker, a choice of instances), with what was typed and the row it
+was on, so going back and forth between its results costs no retyping.
+
 **Cmd+K**, Search everywhere, finds four kinds of thing at once, each
 under its heading: files (as Go to file finds them, the best eight), the
 project's symbols (from the language server, as Cmd+Option+P has them),

@@ -76,6 +76,17 @@ def test_files_by_name(t):
     t.check("a click beside the box shuts it", run(t, "key:cmd+P;text:inner;click:5,5;release;finddump"), "closed")
 
 
+def test_reopen_the_last_finder(t):
+    # "Reopen the last finder": the last one shut, as it was (what was
+    # typed, the row it was on), after Esc or after a row was chosen; a
+    # list of blit's own too, its choice still doing what it did.
+    t.init(INIT)
+    t.check("Go to file again, its words and its row", run(t, "key:cmd+P;text:src e;key:Down;key:Escape;command:Reopen the last finder;finddump"), "names [src e] 2 of 2 : src/helper.hpp >src/deep/inner.txt")
+    t.check("after a file was opened from it", run(t, "key:cmd+P;text:main;key:Return;command:Reopen the last finder;finddump"), "names [main] 1 of 1 : >src/main.cpp")
+    t.check("a list of blit's own, chosen from again", run(t, "command:Change the encoding…;text:utf;key:Escape;command:Reopen the last finder;finddump").split(" : ")[0].startswith("pick [utf]"), True)
+    t.check("none yet: said so", run(t, "command:Reopen the last finder;finddump"), "closed")
+
+
 def test_text_in_files(t):
     t.init(INIT)
     t.check("Cmd+Shift+F: the lines a word is on, either case, in the order of the files", run(t, "key:cmd+shift+F;text:needle;finddump"), "text [needle] 3 of 3 : >src/deep/inner.txt:2:14 src/helper.hpp:2:12 src/main.cpp:2:5")

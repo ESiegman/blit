@@ -1256,7 +1256,8 @@ private:
     void find_copy_for(const std::string& from, bool here);  // (or the file a copy of it is for)
     // The box as a picker for a script (input: a line to type, no list).
     void find_pick(std::vector<std::string> items, const std::string& prompt, bool input, const std::string& typed);
-    void find_drop_script();  // a script's picker that is open shuts
+    void find_drop_script();
+    void find_resume();  // "Reopen the last finder": as it was shut, what was typed and the row it was on  // a script's picker that is open shuts
     // A question ssh asks while connecting (remote.hpp), in the box: hidden as
     // it is typed if it is secret. The box open before it comes back after.
     void find_ask(const RemoteAsk& a);

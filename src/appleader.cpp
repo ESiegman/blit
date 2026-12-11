@@ -783,6 +783,7 @@ std::vector<Leaf> leader_tree() {
     cmd("ss", "symbols (buffer)", "Show the file's outline");
     cmd("sS", "symbols (project)", "Go to a symbol in the project");
     cmd("se", "everything", "Search everywhere");
+    cmd("su", "resume last finder", "Reopen the last finder");
     cmd("sc", "commands", "Command search");
     cmd("sk", "keymaps", "Command search: find by keys");
     cmd("sK", "key conflicts", "Show the key conflicts");
