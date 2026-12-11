@@ -4118,6 +4118,21 @@ void tree_test() {
     FILE* moved = std::fopen((top + "/src/renamed.py").c_str(), "rb");
     check(moved != nullptr, "the renamed file is on disk");
     if (moved) std::fclose(moved);
+    // A rename with a path in it: a move within the folder, folders made; not out of it.
+    sh("touch '" + top + "/src/mv.c'");
+    tree.refresh();
+    settle();
+    check(tree.rename(tree.find(top + "/src/mv.c"), "../lib/mv2.c", &err) && std::filesystem::is_regular_file(top + "/lib/mv2.c") &&
+              !std::filesystem::exists(top + "/src/mv.c"),
+          "a rename to ../lib/mv2.c moves it, making lib");
+    check(!tree.rename(tree.find(top + "/src/main.cpp"), "../../out.cpp", &err) && err.find("outside") != std::string::npos, "not out of the folder");
+    settle();
+    // Deleted for good (where the Trash would not take it).
+    sh("touch '" + top + "/gone.txt'");
+    tree.refresh();
+    settle();
+    check(tree.trash(tree.find(top + "/gone.txt"), &err, true) && !std::filesystem::exists(top + "/gone.txt"), "deleted for good");
+    settle();
 
     // Trash: gone from the folder, there in the Trash, twice without a clash.
     check(tree.trash(tree.find(top + "/zeta.txt"), &err), "trash a file");
