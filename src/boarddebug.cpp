@@ -189,6 +189,11 @@ BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool
         server = "\"$BLIT_SERVER\" gdb" + words({"--chip", b.chip}) + (probe.empty() ? std::string() : words({"--probe", probe})) + words({"--non-interactive", "--gdb-connection-string", here}) +
                  (b.debug_under_reset ? words({"--connect-under-reset"}) : std::string());
         target = here;
+        // (The memory map probe-rs's server sends has the flash and the RAM
+        // only: gdb then refuses to read anything else, so every peripheral
+        // register (SysTick, the GPIO ports) "could not be read". What is
+        // outside the map is read as any memory is.)
+        d.after.emplace_back("set mem inaccessible-by-default off");
     } else if (p == "openocd" || p == "esp") {
         // OpenOCD started by gdb itself through a pipe (gdb's manual,
         // "Connecting to a Remote Target": target remote | COMMAND), with

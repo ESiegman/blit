@@ -376,4 +376,6 @@ std::string App::stack_dump() {
     return out;
 }
 
+std::shared_ptr<const StackGraph> App::stack_graph() const { return stackui_ ? stackui_->graph : nullptr; }
+
 }  // namespace blit

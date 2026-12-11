@@ -7,6 +7,8 @@
 // level 2 and eFuse burns are refused unless the board's configuration
 // says "actions": {"irreversible": true}, and then asked once, their
 // effect in words.
+#include <cstdio>
+#include <cstdlib>
 #include <mutex>
 #include <thread>
 
@@ -80,6 +82,66 @@ std::string shown_command(const std::string& c) {
     return c.substr(0, p) + c.substr(p + 9, name_end - p - 9) + c.substr(s + 4);
 }
 
+// An STM32's OpenOCD, whatever the board is flashed with: its probe's
+// interface (an ST-Link's when none is said), its target, up to -c init.
+// What reads and writes the option bytes and takes a chip out of read-out
+// protection when STM32CubeProgrammer is not there: probe-rs erases, but
+// cannot take an STM32 back from level 1.
+std::string stm32_openocd(const Board& b) {
+    std::string iface = openocd_interface(b);
+    if (iface.empty()) iface = "interface/stlink.cfg";
+    const std::string target = openocd_target(b);
+    if (target.empty()) return {};
+    return "openocd -f " + sh_word(iface) + (b.probe.empty() && b.probe_location.empty() ? std::string() : " -c " + sh_word(openocd_adapter(b))) + " -f " + sh_word(target) + " -c init";
+}
+
+std::string probe_rs_options(const Board& b) {
+    std::string p = " --chip " + sh_word(b.chip);
+    if (b.probe_usb.size() == 9) p += " --probe " + sh_word(b.probe.empty() ? b.probe_usb : b.probe_usb + ":" + b.probe);
+    return p;
+}
+
+// The option bytes' read: STM32CubeProgrammer's -ob displ where it is
+// installed, else the flash interface's registers through probe-rs or
+// OpenOCD (boardactions.hpp), so that a board flashed with probe-rs reads
+// them with nothing more installed.
+std::string stm32_option_read(const Board& b) {
+    const std::string cli = "STM32_Programmer_CLI" + cubeprog_connect(b) + " -ob displ";
+    const std::string regs = option_registers_read(stm32_options(b.chip), probe_rs_options(b), stm32_openocd(b));
+    if (regs.empty()) return run_of("STM32_Programmer_CLI", "STM32_Programmer_CLI (STM32CubeProgrammer's)") + cubeprog_connect(b) + " -ob displ";
+    return "if command -v STM32_Programmer_CLI >/dev/null 2>&1; then " + cli + "; else " + regs + "; fi";
+}
+
+// After a change of read-out protection: the level read back, and the run
+// failed if it is not the one wanted. (probe-rs's erase --allow-erase-all
+// exited 0 on an H743 at level 1 and left it locked: nothing said so.)
+std::string stm32_rdp_check(const Board& b, int want) {
+    const Stm32Options o = stm32_options(b.chip);
+    if (o.regs.empty()) return {};
+    const std::string read = option_registers_read(o, probe_rs_options(b), stm32_openocd(b));
+    const std::string reg = o.regs[o.rdp_reg].name;
+    std::string level = o.rdp_bits ? "l=$(( (0x$v >> " + std::to_string(o.rdp_shift) + ") & 1 ))"
+                                   : "r=$(( (0x$v >> " + std::to_string(o.rdp_shift) + ") & 255 )); if [ $r -eq 170 ]; then l=0; elif [ $r -eq 204 ]; then l=2; else l=1; fi";
+    return "; out=$( { " + read + "; } 2>&1 ); v=$(printf '%s\n' \"$out\" | sed -n 's/^BLIT-OPT " + reg + " //p' | head -n 1); "
+           "if [ -z \"$v\" ]; then echo \"blit: could not read the option bytes back to check the protection: $out\" >&2; exit 1; fi; " + level + "; "
+           "if [ $l -ne " + std::to_string(want) + " ]; then echo \"blit: read-out protection is at level $l, not " + std::to_string(want) +
+           ": the chip did not change. Power the board off and on, then try again\" >&2; exit 1; fi; echo \"blit: read-out protection is at level " + std::to_string(want) +
+           (want == 0 ? ": the flash was erased, so flash the firmware again" : ": going back to level 0 erases the flash") + "\"";
+}
+
+// Read-out protection to level 0 or 1: STM32CubeProgrammer where it is
+// installed, else OpenOCD's flash driver (unlock, lock); then checked.
+std::string stm32_rdp_set(const Board& b, int level) {
+    const std::string cli = "STM32_Programmer_CLI" + cubeprog_connect(b) + " -ob RDP=" + (level == 0 ? "0xAA" : "0xBB");
+    const Stm32Options o = stm32_options(b.chip);
+    const std::string ocd = stm32_openocd(b);
+    std::string cmd = "if command -v STM32_Programmer_CLI >/dev/null 2>&1; then " + cli + "; ";
+    if (!o.family.empty() && !ocd.empty())
+        cmd += "elif command -v openocd >/dev/null 2>&1; then " + ocd + " -c 'reset halt' -c '" + o.family + (level == 0 ? " unlock 0" : " lock 0") + "' -c 'reset halt' -c exit; ";
+    cmd += "else echo 'Changing read-out protection needs STM32CubeProgrammer or OpenOCD (File > Install a missing program\xE2\x80\xA6 installs OpenOCD)' >&2; exit 127; fi";
+    return "{ " + cmd + "; } || exit $?" + stm32_rdp_check(b, level);
+}
+
 std::vector<BoardAction> actions_for(const Board& b) {
     std::vector<BoardAction> out;
     const std::string chip = chip_lower(b.chip);
@@ -91,6 +153,7 @@ std::vector<BoardAction> actions_for(const Board& b) {
         a.command = cmd.empty() ? std::string() : pre + cmd;
         a.shown = shown_command(cmd);
         a.erases = a.id == "erase" || a.id == "recover" || a.id == "mass-erase";
+        if (a.id == "rdp1") a.effect = "The debugger can no longer read the flash, and going back to level 0 erases all of it";
         out.push_back(std::move(a));
     };
     if (tool == "esptool" || chip.starts_with("esp32")) {
@@ -106,12 +169,13 @@ std::vector<BoardAction> actions_for(const Board& b) {
     if (chip.starts_with("stm32")) {
         const std::string c = cubeprog_connect(b);
         const std::string cli = run_of("STM32_Programmer_CLI", "STM32_Programmer_CLI (STM32CubeProgrammer's)");
-        add("option-bytes", "Show the option bytes (STM32CubeProgrammer)", "STM32_Programmer_CLI", cli + c + " -ob displ");
+        add("option-bytes", "Show the option bytes", "STM32_Programmer_CLI", stm32_option_read(b));
         if (tool == "stm32cubeprogrammer") {
             add("erase", "Erase the chip (STM32CubeProgrammer -e all)", "STM32_Programmer_CLI", cli + c + " -e all");
             add("reset", "Reset the board (STM32CubeProgrammer -rst)", "STM32_Programmer_CLI", cli + c + " -rst");
         }
-        add("recover", "Remove read-out protection, level 1 to 0 (the flash is erased)", "STM32_Programmer_CLI", cli + c + " -ob RDP=0xAA");
+        add("recover", "Remove read-out protection, level 1 to 0 (the flash is erased)", "STM32_Programmer_CLI", stm32_rdp_set(b, 0));
+        add("rdp1", "Set read-out protection to level 1 (going back to level 0 erases the flash)", "STM32_Programmer_CLI", stm32_rdp_set(b, 1));
         // (Connecting under reset: a chip whose firmware takes the debug
         // pins, sleeps or faults at once is reached before it runs.)
         if (tool == "stm32cubeprogrammer") {
@@ -130,7 +194,10 @@ std::vector<BoardAction> actions_for(const Board& b) {
         std::string p = " --chip " + sh_word(b.chip);
         if (b.probe_usb.size() == 9) p += " --probe " + sh_word(b.probe.empty() ? b.probe_usb : b.probe_usb + ":" + b.probe);
         add("erase", "Erase the chip (probe-rs erase)", "probe-rs", run_of("probe-rs", "probe-rs") + " erase" + p);
-        add("recover", "Recover a locked chip (probe-rs erase --allow-erase-all)", "probe-rs", run_of("probe-rs", "probe-rs") + " erase" + p + " --allow-erase-all");
+        // (Not an STM32's: probe-rs erases one at read-out protection level 1
+        // and exits 0, and the chip stays locked. Its "Remove read-out
+        // protection" above takes it back, through OpenOCD.)
+        if (!chip.starts_with("stm32")) add("recover", "Recover a locked chip (probe-rs erase --allow-erase-all)", "probe-rs", run_of("probe-rs", "probe-rs") + " erase" + p + " --allow-erase-all");
         add("reset", "Reset the board (probe-rs reset)", "probe-rs", run_of("probe-rs", "probe-rs") + " reset" + p);
         add("mass-erase", "Mass-erase a chip that will not connect, connecting under reset (probe-rs erase --allow-erase-all --connect-under-reset: everything in its flash goes)",
             "probe-rs", run_of("probe-rs", "probe-rs") + " erase" + p + " --allow-erase-all --connect-under-reset");
@@ -235,6 +302,13 @@ void App::board_action(const BuildTask& config, const BoardAction& a) {
         if (!a.shown.empty()) find_ask_footer("Runs: " + a.shown, true);
         return;
     }
+    if (!a.effect.empty()) {  // (undone only by erasing the flash: asked, its effect in words)
+        find_choose_item(a.title, {"Don't", a.effect + ". Do it."}, [this, a, root](int i) {
+            if (i == 1) build_command(root, a.command, a.title);
+        });
+        if (!a.shown.empty()) find_ask_footer("Runs: " + a.shown, true);
+        return;
+    }
     if (a.erases) {  // (the flash's program and data go: asked, the safe answer first, the command under)
         const bool mass = a.id == "mass-erase";
         find_choose_item(mass ? "Mass erase: the whole flash goes, the program and any data or keys kept in it, and cannot be had back" : a.title,
@@ -295,6 +369,7 @@ void App::board_table_done() {
     }
     ui.busy = false;
     std::vector<BoardValue> rows = ui.kind == "efuses" ? parse_efuses(ui.out) : parse_option_bytes(ui.out);
+    if (rows.empty() && ui.kind != "efuses") rows = decode_option_registers(ui.config.board.chip, ui.out);  // (read through probe-rs or OpenOCD)
     if (rows.empty() || !ui.ok) {
         const std::string last = tool_error_line(ui.out);
         ui.why = (ui.after.empty() ? "Reading " : "Writing ") + std::string(ui.kind == "efuses" ? "the eFuses" : "the option bytes") + " failed" + (last.empty() ? std::string() : ": " + last);
@@ -364,6 +439,8 @@ bool App::board_table_key(const SDL_KeyboardEvent& k) {
         if (ui.kind == "efuses") {
             if (!b.irreversible) return notify("Burning " + r.name + " is refused: an eFuse burnt stays burnt. To allow it, add \"actions\": {\"irreversible\": true} to " + ui.config.name + "'s board in .blit/run.json", 1), true;
             if (!r.writable) return notify(r.name + " is write-protected"), true;
+        } else if (!r.writable) {
+            return notify(r.name + " is read only here"), true;
         }
         find_choose(kFindInput, (ui.kind == "efuses" ? "Burn " : "Write ") + r.name + " (now " + r.value + ")", {}, [this, r](const std::string& typed) {
             if (!actionui_ || typed.empty()) return;
@@ -378,14 +455,35 @@ bool App::board_table_key(const SDL_KeyboardEvent& k) {
                 effect = "Burning " + r.name + " to " + word + " cannot be undone: an eFuse's bits, once set, stay set for the life of the chip";
                 cmd = pre + run_of("espefuse espefuse.py", "espefuse") + " --chip " + sh_word(chip_lower(bb.chip).empty() ? std::string("auto") : chip_lower(bb.chip)) + (bb.port.empty() ? std::string() : " -p " + sh_word(bb.port)) +
                       " --do-not-confirm burn-efuse " + sh_word(r.name) + " " + sh_word(word);
+            } else if (r.mask) {  // (read from the registers, with no STM32CubeProgrammer: written through OpenOCD)
+                effect = option_byte_effect(bb.chip, r.name, word);
+                if (!effect.empty()) return notify("Read-out protection level 2 is set only with STM32CubeProgrammer (the board's \"Set read-out protection to level 2\" action)", 1);
+                char* end = nullptr;
+                const unsigned long v = std::strtoul(word.c_str(), &end, 0);
+                if (!end || *end) return notify(word + " is not a number (0x1F, 31)", 1);
+                const Stm32Options o = stm32_options(bb.chip);
+                const std::string ocd = stm32_openocd(bb);
+                if (o.family.empty() || ocd.empty()) return notify("blit does not know how to write " + r.name + " on " + bb.chip, 1);
+                if (r.reg < 0) {  // (RDP: OpenOCD's lock and unlock)
+                    const int level = r.name == "RDPRT" ? (v ? 1 : 0) : v == 0xAA ? 0 : 1;
+                    cmd = pre + stm32_rdp_set(bb, level);
+                } else {
+                    const u32 value = static_cast<u32>(v << r.shift) & r.mask;
+                    if ((static_cast<u64>(v) << r.shift & ~static_cast<u64>(r.mask)) != 0) return notify(word + " does not fit in " + r.name, 1);
+                    char line[160];
+                    std::snprintf(line, sizeof line, " -c 'reset halt' -c '%s option_write 0 0x%02X 0x%08X 0x%08X'%s -c exit", o.family.c_str(), r.reg, value, r.mask,
+                                  o.family == "stm32l4x" ? " -c 'stm32l4x option_load 0'" : "");
+                    cmd = pre + ocd + line;
+                }
             } else {
                 effect = option_byte_effect(bb.chip, r.name, word);
                 shown = run_of("STM32_Programmer_CLI", "STM32_Programmer_CLI (STM32CubeProgrammer's)") + cubeprog_connect(bb) + " -ob " + sh_word(r.name + "=" + word);
                 cmd = pre + shown;
                 shown = shown_command(shown);
             }
-            // (Any option byte: where the chip starts, what is protected.
-            // Asked first, what it does in words, the command under.)
+            // (Any option byte: where the chip starts, what is protected, RDP
+            // level 1 whose way back erases the flash. Asked first, what it
+            // does in words, the command under.)
             if (effect.empty() && u.kind != "efuses") {
                 find_choose_item(r.name + " = " + word, {"Don't", option_byte_question(bb.chip, r.name, word) + ". Write it."}, [this, cmd](int i) {
                     if (i == 1 && actionui_) board_table_read(cmd);

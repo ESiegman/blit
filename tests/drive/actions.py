@@ -77,7 +77,7 @@ def test_the_list_and_a_run(t):
         "the board's tool's actions, and the STM32's own",
         run(t, p, OPEN + ";finddump")[-1],
         "pick [] (Not listed, as it cannot be undone: Set read-out protection to level 2 (\"actions\": {\"irreversible\": true} on blinky's board in .blit/run.json lists it)) 6 : "
-        ">Show the option bytes (STM32CubeProgrammer) Remove read-out protection, level 1 to 0 (the flash is erased) Erase the chip (probe-rs erase) Recover a locked chip (probe-rs erase --allow-erase-all) Reset the board (probe-rs reset) "
+        ">Show the option bytes Remove read-out protection, level 1 to 0 (the flash is erased) Set read-out protection to level 1 (going back to level 0 erases the flash) Erase the chip (probe-rs erase) Reset the board (probe-rs reset) "
         "Mass-erase a chip that will not connect, connecting under reset (probe-rs erase --allow-erase-all --connect-under-reset: everything in its flash goes)",
     )
     t.check("mass erase: the warning, the safe answer first, the command under", run(t, p, OPEN + ";text:Mass-erase;key:Return;finddump")[-1],

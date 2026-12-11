@@ -24,6 +24,10 @@
 
 namespace blit {
 
+// A configuration (its JSON object) put in run.json's "configurations":
+// appended after the others, or a new file with it alone (appqemu.cpp).
+bool run_json_add(const std::string& path, const std::string& config, std::string* why);
+
 class Editor;
 struct FrameDesc;
 struct GridSpec;
@@ -167,8 +171,10 @@ public:
     u64 build_run_on(const std::string& row, const std::string& dir, const BuildTask& task);
     void build_note(const std::string& row, const std::string& words);
     void build_run(int index, const std::string& chosen = {});
+    void build_default();  // the folder's build (its default Build task), whatever the Run button runs
     bool build_run_named(const std::string& name, bool choose = false);  // (choose: made the Run button's too, as Space then Enter)
-    bool run_with_args(const std::string& args);  // the Run button's run configuration run once with these arguments in place of its own (false: none chosen)
+    bool run_with_args(const std::string& args);
+    std::string run_command(u64 doc) const;  // the command a run's tab ran ("": none known)  // the Run button's run configuration run once with these arguments in place of its own (false: none chosen)
     void build_stop();
     bool build_left(u64 doc) const;
     void build_ended(u64 doc, int status, const std::string& missing);

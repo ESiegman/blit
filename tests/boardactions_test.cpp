@@ -62,6 +62,34 @@ int main(int argc, char** argv) {
     check("TZEN asked", option_byte_question("STM32L552ZE", "TZEN", "1").substr(0, 13), "TrustZone on ");
     check("RDP level 1 asked", option_byte_question("STM32F411CE", "RDP", "0xBB").substr(0, 28), "Read-out protection level 1:");
     check("anything else asked", option_byte_question("STM32F411CE", "nRST_STOP", "0").substr(0, 24), "Option bytes set how the");
+    // The H743's option bytes read through probe-rs (FLASH_OPTSR_CUR as the
+    // review's board had it, 0x0BC6AAF0), with no STM32CubeProgrammer.
+    {
+        const std::string out = "BLIT-OPT OPTSR_CUR 0bc6aaf0\nBLIT-OPT PRAR_CUR1 000000ff\nBLIT-OPT SCAR_CUR1 800000ff\nBLIT-OPT WPSN_CUR1 000000ff\nBLIT-OPT BOOT_CUR 1ff00800\n";
+        const std::vector<BoardValue> v = decode_option_registers("STM32H743ZITx", out);
+        check("H7: RDP", v.empty() ? std::string() : v[0].name + "=" + v[0].value + " " + v[0].words, "RDP=0xAA Level 0, no protection");
+        std::string bor, swap;
+        for (const BoardValue& r : v) {
+            if (r.name == "BOR_LEV") bor = r.value;
+            if (r.name == "SWAP_BANK_OPT") swap = r.value;
+        }
+        check("H7: BOR_LEV", bor, "0x0");
+        check("H7: SWAP_BANK_OPT", swap, "0");
+        check("H7: level 0", std::to_string(option_rdp_level("STM32H743ZITx", out)), "0");
+        check("H7: level 1", std::to_string(option_rdp_level("STM32H743ZITx", "BLIT-OPT OPTSR_CUR 0bc6bbf0\n")), "1");
+        check("H7: level 2", std::to_string(option_rdp_level("STM32H743ZITx", "BLIT-OPT OPTSR_CUR 0bc6ccf0\n")), "2");
+        check("H7: not read", std::to_string(option_rdp_level("STM32H743ZITx", "Error: no probe\n")), "-1");
+        check("H7: OpenOCD's driver", stm32_options("STM32H743ZITx").family, "stm32h7x");
+        check("F4: OpenOCD's driver", stm32_options("STM32F411CEUx").family, "stm32f2x");
+        check("L4: RDP the low byte", std::to_string(option_rdp_level("STM32L476RG", "BLIT-OPT OPTR ffeff8bb\n")), "1");
+        check("F1: RDPRT", std::to_string(option_rdp_level("STM32F103C8", "BLIT-OPT OBR 03fffffe\n")), "1");
+        check("a chip not known: no read", option_registers_read(stm32_options("nRF52840"), "", ""), "");
+    }
+    check("RDP level 1: asked first", option_byte_warning("STM32H743", "RDP", "0xBB").substr(0, 30), "Read-out protection level 1: t");
+    check("RDP level 0: not asked", option_byte_warning("STM32H743", "RDP", "0xAA"), "");
+    check("RDP 0x00AA: not asked", option_byte_warning("STM32H743", "RDP", "0x00AA"), "");
+    check("RDPRT 1: asked first", option_byte_warning("STM32F103C8", "RDPRT", "1").substr(0, 28), "Read-out protection level 1:");
+    check("RDPRT 0: back to level 0", option_byte_question("STM32F103C8", "RDPRT", "0").substr(0, 36), "Read-out protection back to level 0:");
     // (espefuse 5 with no -p: rich-click's box, a blank line padded with spaces after it.)
     check("rich-click's box", tool_error_line("Usage: espefuse [OPTIONS] COMMAND1 [ARGS]...\nTry 'espefuse -h' for help.\n\xE2\x95\xAD\xE2\x94\x80 Error \xE2\x94\x80\xE2\x94\x80\xE2\x95\xAE\n"
                                               "\xE2\x94\x82 Missing option '--port' / '-p'.  \xE2\x94\x82\n\xE2\x95\xB0\xE2\x94\x80\xE2\x94\x80\xE2\x95\xAF\n          \n"),

@@ -30,7 +30,47 @@ struct BoardAction {
 struct BoardValue {
     std::string section, name, value, words;
     bool writable = true;
+    // (Read from the flash interface's registers, not STM32CubeProgrammer:
+    // where a write goes, for OpenOCD's option_write. reg is the offset of
+    // the register written ("_PRG"), mask the field's bits in it, shift its
+    // lowest bit. reg < 0: written only by lock and unlock, RDP's.)
+    int reg = -1;
+    u32 mask = 0, shift = 0;
 };
+
+// An STM32's option bytes read without STM32CubeProgrammer, through the
+// probe the board is flashed with (probe-rs read, or OpenOCD's mdw): the
+// flash interface's option registers, by family. Empty for a chip whose
+// registers are not known here.
+struct OptionRegister {
+    std::string name;  // "OPTSR_CUR"
+    u32 addr = 0;
+};
+struct Stm32Options {
+    std::string family;        // OpenOCD's flash driver: "stm32h7x", "stm32f2x", "stm32l4x", "stm32f1x"
+    std::vector<OptionRegister> regs;
+    // (Where RDP is: the register's index in regs, and its lowest bit. A
+    // byte on every family but the F0/F1/F3's, whose register has the
+    // level as one or two bits, RDPRT.)
+    size_t rdp_reg = 0;
+    u32 rdp_shift = 8;
+    bool rdp_bits = false;  // (F0/F1/F3: OBR's RDPRT, bit 1 set when protected)
+};
+Stm32Options stm32_options(std::string_view chip);
+// The lines the read prints, "BLIT-OPT NAME HEX", as the table's rows:
+// each field of each register in words. Fields with a reg can be written.
+std::vector<BoardValue> decode_option_registers(std::string_view chip, std::string_view out);
+// The read: a shell command that prints "BLIT-OPT NAME HEX" for each
+// register, through probe-rs (probe: its --chip and --probe options) or,
+// with no probe-rs, OpenOCD (openocd: its command up to and with -c init).
+std::string option_registers_read(const Stm32Options& o, const std::string& probe_rs, const std::string& openocd);
+// The read-out protection level the lines say (0, 1 or 2); -1 when they
+// do not say.
+int option_rdp_level(std::string_view chip, std::string_view out);
+// What a write of an option byte does that can be undone, but only by
+// erasing the flash: RDP level 1 (RDP not 0xAA or 0xCC, however written;
+// an STM32F1's RDPRT set). "" otherwise. option_byte_question words it so.
+std::string option_byte_warning(std::string_view chip, std::string_view name, std::string_view value);
 
 // STM32CubeProgrammer's `-ob displ`: "   Read Out Protection:" sections,
 // "     RDP          : 0xAA (Level 0, no protection)" values.

@@ -3,7 +3,9 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdio>
 #include <cstdlib>
+#include <string>
 #include <vector>
 
 namespace blit {
@@ -147,14 +149,194 @@ bool ob_number(std::string_view value, unsigned long long* out) {
     return end && *end == '\0';
 }
 
-bool chip_is(std::string_view chip, std::string_view family) {
-    std::string c;
-    for (const char ch : chip)
-        if (ch != '-' && ch != '_' && ch != ' ') c += static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-    return c.starts_with(family);
+std::string lower_key(std::string_view chip) {
+    std::string out;
+    for (const char c : chip)
+        if (c != '-' && c != '_' && c != ' ') out += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return out;
+}
+
+bool chip_is(std::string_view chip, std::string_view family) { return lower_key(chip).starts_with(family); }
+
+// A field of a register: its bits, and what its values mean.
+struct Field {
+    const char* name;
+    u32 shift, width;
+    const char* words;  // what it is
+    int prg = -2;       // the register written (offset), -1 RDP's lock/unlock, -2 read only
+};
+
+std::string hex(u32 v, int digits) {
+    char b[16];
+    std::snprintf(b, sizeof b, "0x%0*X", digits, v);
+    return b;
+}
+
+std::string rdp_words(u32 v) {
+    if (v == 0xAA) return "Level 0, no protection";
+    if (v == 0xCC) return "Level 2, the debug port off for good";
+    return "Level 1, the flash cannot be read by a debugger; going back to level 0 erases it";
 }
 
 }  // namespace
+
+Stm32Options stm32_options(std::string_view chip) {
+    const std::string c = lower_key(chip);
+    Stm32Options o;
+    if (c.starts_with("stm32h7")) {  // (RM0433: FLASH at 0x52002000; the _CUR registers, written through their _PRG)
+        o.family = "stm32h7x";
+        o.regs = {{"OPTSR_CUR", 0x5200201C}, {"PRAR_CUR1", 0x52002028}, {"SCAR_CUR1", 0x52002030}, {"WPSN_CUR1", 0x52002038}, {"BOOT_CUR", 0x52002040}};
+        o.rdp_reg = 0, o.rdp_shift = 8;
+    } else if (c.starts_with("stm32f2") || c.starts_with("stm32f4") || c.starts_with("stm32f7")) {  // (RM0090: FLASH_OPTCR)
+        o.family = "stm32f2x";
+        o.regs = {{"OPTCR", 0x40023C14}};
+        o.rdp_reg = 0, o.rdp_shift = 8;
+    } else if (c.starts_with("stm32l4") || c.starts_with("stm32g0") || c.starts_with("stm32g4") || c.starts_with("stm32wb") || c.starts_with("stm32wl") ||
+               c.starts_with("stm32l5")) {  // (RM0351: FLASH_OPTR at 0x40022020)
+        o.family = "stm32l4x";
+        o.regs = {{"OPTR", 0x40022020}};
+        if (c.starts_with("stm32l4") || c.starts_with("stm32g4")) o.regs.push_back({"WRP1AR", 0x4002202C}), o.regs.push_back({"WRP1BR", 0x40022030});
+        o.rdp_reg = 0, o.rdp_shift = 0;
+    } else if (c.starts_with("stm32f0") || c.starts_with("stm32f1") || c.starts_with("stm32f3")) {  // (RM0008: FLASH_OBR and FLASH_WRPR)
+        o.family = "stm32f1x";
+        o.regs = {{"OBR", 0x4002201C}, {"WRPR", 0x40022020}};
+        o.rdp_reg = 0, o.rdp_shift = 1, o.rdp_bits = true;
+    }
+    return o;
+}
+
+std::string option_registers_read(const Stm32Options& o, const std::string& probe_rs, const std::string& openocd) {
+    if (o.regs.empty()) return {};
+    // (probe-rs read prints the words in hex, "0bc6aaf0"; OpenOCD's mdw
+    // "0x5200201c: 0bc6aaf0", on its standard error.)
+    std::string rs, ocd, names;
+    for (const OptionRegister& r : o.regs) {
+        char a[16];
+        std::snprintf(a, sizeof a, "0x%08X", r.addr);
+        rs += "v=$(\"$S\" read" + probe_rs + " b32 " + a + " 1 2>&1) || { echo \"$v\" >&2; exit 1; }; echo \"BLIT-OPT " + r.name + " $(printf '%s' \"$v\" | tr -d ' \\n' | tail -c 8)\"; ";
+        ocd += " -c 'mdw " + std::string(a) + "'";
+        names += " " + r.name;
+    }
+    std::string cmd = "if S=$(pick probe-rs); then " + rs;
+    if (!openocd.empty())
+        cmd += "elif command -v openocd >/dev/null 2>&1; then out=$(" + openocd + ocd + " -c exit 2>&1) || { echo \"$out\" >&2; exit 1; }; set --" + names +
+               "; printf '%s\\n' \"$out\" | while read -r a v rest; do case $a in 0x*:) echo \"BLIT-OPT $1 $v\"; shift;; esac; done; ";
+    return cmd + "else echo 'Reading the option bytes needs STM32CubeProgrammer, probe-rs or OpenOCD (File > Install a missing program\xE2\x80\xA6 installs probe-rs or OpenOCD)' >&2; exit 127; fi";
+}
+
+std::vector<BoardValue> decode_option_registers(std::string_view chip, std::string_view out) {
+    const Stm32Options o = stm32_options(chip);
+    std::vector<std::pair<std::string, u32>> got;
+    each_line(out, [&](std::string_view l) {
+        l = trim(l);
+        if (!l.starts_with("BLIT-OPT ")) return;
+        l.remove_prefix(9);
+        const size_t sp = l.find(' ');
+        if (sp == std::string_view::npos) return;
+        const std::string v(trim(l.substr(sp + 1)));
+        if (v.empty() || v.find_first_not_of("0123456789abcdefABCDEFx") != std::string::npos) return;
+        got.emplace_back(std::string(l.substr(0, sp)), static_cast<u32>(std::stoul(v, nullptr, 16)));
+    });
+    std::vector<BoardValue> rows;
+    auto value_of = [&](std::string_view name, u32* v) {
+        for (const auto& [n, x] : got)
+            if (n == name) return *v = x, true;
+        return false;
+    };
+    auto fields = [&](const char* section, std::string_view reg, std::initializer_list<Field> fs) {
+        u32 v = 0;
+        if (!value_of(reg, &v)) return;
+        for (const Field& f : fs) {
+            const u32 mask = f.width >= 32 ? 0xFFFFFFFFu : ((1u << f.width) - 1u);
+            const u32 x = (v >> f.shift) & mask;
+            BoardValue b;
+            b.section = section, b.name = f.name;
+            b.value = f.width == 1 ? std::to_string(x) : hex(x, static_cast<int>((f.width + 3) / 4));
+            b.words = f.words;
+            if (std::string_view(f.name) == "RDP") b.words = rdp_words(x);
+            b.writable = f.prg != -2;
+            b.reg = f.prg;
+            b.mask = mask << f.shift, b.shift = f.shift;
+            rows.push_back(std::move(b));
+        }
+    };
+    if (o.family == "stm32h7x") {
+        fields("Read Out Protection", "OPTSR_CUR", {{"RDP", 8, 8, "", -1}});
+        fields("User Configuration", "OPTSR_CUR",
+               {{"BOR_LEV", 2, 2, "Brown-out reset level (0: off, 1-3: 2.1, 2.4, 2.7 V)", 0x20},
+                {"IWDG1_SW", 4, 1, "1: the watchdog started by software, 0: by hardware", 0x20},
+                {"NRST_STOP_D1", 6, 1, "1: no reset entering Stop mode", 0x20},
+                {"NRST_STBY_D1", 7, 1, "1: no reset entering Standby mode", 0x20},
+                {"FZ_IWDG_STOP", 17, 1, "1: the watchdog runs in Stop mode", 0x20},
+                {"FZ_IWDG_SDBY", 18, 1, "1: the watchdog runs in Standby mode", 0x20},
+                {"ST_RAM_SIZE", 19, 2, "DTCM given to ST's secure code", 0x20},
+                {"SECURITY", 21, 1, "1: secure access mode on (cannot be turned off from here)", -2},
+                {"IO_HSLV", 29, 1, "1: I/O high speed at low voltage", 0x20},
+                {"SWAP_BANK_OPT", 31, 1, "1: banks 1 and 2 swapped", 0x20}});
+        fields("PCROP (bank 1)", "PRAR_CUR1",
+               {{"PROT_AREA_START1", 0, 12, "first 256-byte block protected", 0x2C},
+                {"PROT_AREA_END1", 16, 12, "last block (start > end: none)", 0x2C},
+                {"DMEP1", 31, 1, "1: the area erased with a regression to level 0", 0x2C}});
+        fields("Secure area (bank 1)", "SCAR_CUR1", {{"SEC_AREA_START1", 0, 12, "first block of the secure area", -2}, {"SEC_AREA_END1", 16, 12, "last block (start > end: none)", -2}});
+        fields("Write Protection (bank 1)", "WPSN_CUR1", {{"WRPSN1", 0, 8, "a bit per 128 KB sector: 0 protected, 1 not", 0x3C}});
+        fields("Boot", "BOOT_CUR", {{"BOOT_ADD0", 0, 16, "boot address with BOOT0 low (<< 16)", 0x44}, {"BOOT_ADD1", 16, 16, "boot address with BOOT0 high (<< 16)", 0x44}});
+    } else if (o.family == "stm32f2x") {
+        fields("Read Out Protection", "OPTCR", {{"RDP", 8, 8, "", -1}});
+        fields("User Configuration", "OPTCR",
+               {{"BOR_LEV", 2, 2, "Brown-out reset level (3: off)", -2},
+                {"WDG_SW", 5, 1, "1: the watchdog started by software", -2},
+                {"nRST_STOP", 6, 1, "1: no reset entering Stop mode", -2},
+                {"nRST_STDBY", 7, 1, "1: no reset entering Standby mode", -2}});
+        fields("Write Protection", "OPTCR", {{"nWRP", 16, 12, "a bit per sector: 0 protected", -2}});
+    } else if (o.family == "stm32l4x") {
+        fields("Read Out Protection", "OPTR", {{"RDP", 0, 8, "", -1}});
+        fields("User Configuration", "OPTR",
+               {{"BOR_LEV", 8, 3, "Brown-out reset level (0: 1.7 V ... 4: 2.8 V)", 0x20},
+                {"nRST_STOP", 12, 1, "1: no reset entering Stop mode", 0x20},
+                {"nRST_STDBY", 13, 1, "1: no reset entering Standby mode", 0x20},
+                {"IWDG_SW", 16, 1, "1: the watchdog started by software", 0x20},
+                {"WWDG_SW", 19, 1, "1: the window watchdog started by software", 0x20},
+                {"nBOOT1", 23, 1, "with BOOT0, where it boots", 0x20}});
+        fields("Write Protection", "WRP1AR", {{"WRP1A_STRT", 0, 8, "first page of area A", 0x2C}, {"WRP1A_END", 16, 8, "last page (start > end: none)", 0x2C}});
+        fields("Write Protection", "WRP1BR", {{"WRP1B_STRT", 0, 8, "first page of area B", 0x30}, {"WRP1B_END", 16, 8, "last page (start > end: none)", 0x30}});
+    } else if (o.family == "stm32f1x") {
+        u32 obr = 0;
+        if (value_of("OBR", &obr)) {
+            BoardValue b;
+            b.section = "Read Out Protection", b.name = "RDPRT", b.value = std::to_string((obr >> 1) & 1u);
+            b.words = (obr >> 1) & 1u ? "Level 1, the flash cannot be read by a debugger; going back erases it" : "Level 0, no protection";
+            b.reg = -1, b.mask = 2, b.shift = 1;
+            rows.push_back(std::move(b));
+        }
+        fields("User Configuration", "OBR",
+               {{"WDG_SW", 2, 1, "1: the watchdog started by software", -2}, {"nRST_STOP", 3, 1, "1: no reset entering Stop mode", -2}, {"nRST_STDBY", 4, 1, "1: no reset entering Standby mode", -2},
+                {"Data0", 10, 8, "user data 0", -2}, {"Data1", 18, 8, "user data 1", -2}});
+        fields("Write Protection", "WRPR", {{"WRP", 0, 32, "a bit per group of pages: 0 protected", -2}});
+    }
+    return rows;
+}
+
+int option_rdp_level(std::string_view chip, std::string_view out) {
+    for (const BoardValue& r : decode_option_registers(chip, out)) {
+        if (r.name == "RDPRT") return r.value == "1" ? 1 : 0;
+        if (r.name != "RDP") continue;
+        const u32 v = static_cast<u32>(std::stoul(r.value, nullptr, 16));
+        return v == 0xAA ? 0 : v == 0xCC ? 2 : 1;
+    }
+    return -1;
+}
+
+std::string option_byte_warning(std::string_view chip, std::string_view name, std::string_view value) {
+    (void)chip;
+    const std::string n = upper(name);
+    unsigned long long v = 0;
+    const bool number = ob_number(value, &v);
+    // (Level 0 is RDP 0xAA, or an STM32F1's RDPRT bit cleared; level 2,
+    // 0xCC, is option_byte_effect's.)
+    const bool level1 = (n == "RDP" && !(number && (v == 0xAA || v == 0xCC))) || (n == "RDPRT" && !(number && v == 0));
+    if (level1) return "Read-out protection level 1: the debugger can no longer read the flash, and going back to level 0 erases all of it, the program and any data kept there";
+    return {};
+}
 
 std::string option_byte_effect(std::string_view chip, std::string_view name, std::string_view value) {
     const std::string n = upper(name);
@@ -182,8 +364,8 @@ std::string option_byte_question(std::string_view chip, std::string_view name, s
     unsigned long long v = 0;
     const bool number = ob_number(value, &v);
     if (n == "RDP" || n == "RDPRT") {
-        if (number && v == 0xAA) return "Read-out protection back to level 0: from level 1 the whole flash is erased, the program and any data kept in it";
-        return "Read-out protection level 1: the debugger can no longer read the flash, and going back to level 0 erases all of it";
+        if (std::string warn = option_byte_warning(chip, name, value); !warn.empty()) return warn;
+        if (number && (n == "RDPRT" ? v == 0 : v == 0xAA)) return "Read-out protection back to level 0: from level 1 the whole flash is erased, the program and any data kept in it";
     }
     if (n.starts_with("BOOT_ADD") || n.starts_with("NSBOOTADD") || n.starts_with("SECBOOTADD") || n.starts_with("BOOTADD"))
         return "It decides where the chip starts: a wrong address leaves it starting nothing (as if dead) until it is reached under reset and set back";
