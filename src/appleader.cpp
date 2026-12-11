@@ -162,6 +162,7 @@ std::vector<Leaf> leader_tree() {
     cmd("Eu", "undo", "Undo");
     cmd("Er", "redo", "Redo");
     cmd("EU", "undo here only", "Undo in the selection only (later edits elsewhere kept)");
+    cmd("EF", "undo change to files", "Undo the last change to files (Replace in files, a rename)");
     cmd("Ex", "cut", "Cut");
     cmd("Ec", "copy", "Copy");
     cmd("Ep", "paste", "Paste");

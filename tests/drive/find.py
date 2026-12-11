@@ -173,7 +173,7 @@ def test_replacing_in_files(t):
     t.check(
         "Undo the last change to files: the files not open put back, and the open one (saved again)",
         got,
-        "NORMAL | Put back 3 files (the replace in files) | 1:1 | alpha line | the needle is here | // another needle, with a capital |     indented needle line",
+        "NORMAL | Replaced 3 hits in 3 files | 1:1 | alpha line | the needle is here | // another Needle, with a capital |     indented needle line",
     )
 
 
