@@ -150,6 +150,25 @@ bool App::dired_apply(Doc& d) {
             }
             ++done;
         }
+        {  // (Open files renamed: their tabs go by the new names, before the watcher tells of the old ones gone.)
+            std::vector<std::pair<std::string, std::string>> moved;
+            for (size_t i = 0; i < done; ++i)
+                if (ops[i].kind == DirOp::kRename) {
+                    auto full = [&](std::string name) {
+                        while (!name.empty() && name.back() == '/') name.pop_back();
+                        return held->dir + (held->dir.ends_with('/') ? "" : "/") + name;
+                    };
+                    moved.emplace_back(full(ops[i].from), full(ops[i].to));
+                }
+            if (!moved.empty()) {
+                std::lock_guard lock(later_mu_);
+                later_.push_back([this, moved] {
+                    for (const auto& [from, to] : moved) renamed_on_disk(from, to);
+                    watch_files();  // (watched by their new names)
+                });
+                post_wake(Wake::kRemote);
+            }
+        }
         std::shared_ptr<LspWorkspaceEdit> imports;
         if (failed.empty() && !py_root.empty()) imports = py_renamed_imports(py_root, held->dir, ops);
         {
