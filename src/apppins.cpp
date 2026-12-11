@@ -61,6 +61,17 @@ constexpr u8 kStyleBank = 10;  // (styles 10 to 17: the banks' colours)
 
 }  // namespace
 
+std::string fpga_project_part(const std::string& root) {
+    std::string text;
+    if (is_remote(root)) return {};
+    if (fs_read(root + "/.blit/tasks.json", &text, 1u << 20))
+        if (std::string p = part_in(text); !p.empty()) return p;
+    for (const std::string& f : files_under(root, {".xpr", ".tcl", "Makefile"}, 3, 32))
+        if (fs_read(f, &text, 4u << 20))
+            if (std::string p = part_in(text); !p.empty()) return p;
+    return {};
+}
+
 // A board's element drawn in the tab: its pin, its silkscreen name, where.
 struct PinCell {
     std::string pin, label;
