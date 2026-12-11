@@ -12,6 +12,7 @@
 #include "build.hpp"
 #include "fsio.hpp"
 #include "libfuzz.hpp"
+#include "missing.hpp"
 
 namespace blit {
 
@@ -105,7 +106,7 @@ void App::cxx_fuzz_run(const std::string& bin, const std::string& root, int seco
                 if (!c.kind.empty()) crashes.push_back(std::move(c));
             }
         }
-        if (status == 127 && samples.empty()) return notify(r.kind == FuzzKind::kAfl ? "AFL++ is not installed (afl-fuzz)" : "The fuzz target did not run", 1);
+        if (status == 127 && samples.empty()) return notify(r.kind == FuzzKind::kAfl ? "AFL++ is missing: " + not_installed("afl-fuzz", "") : std::string("The fuzz target did not run"), 1);
         docs_open("Fuzzing " + name, fuzz_markdown(name, r, samples, crashes, root));
         const u64 cov = samples.empty() ? 0 : samples.back().cov;
         notify(name + ": " + (crashes.empty() ? std::string("no crash") : std::to_string(crashes.size()) + (crashes.size() == 1 ? " crash" : " crashes")) + ", coverage " + std::to_string(cov),

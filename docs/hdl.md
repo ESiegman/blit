@@ -142,9 +142,10 @@ the cursor is in. It is simulated in the Build tab's output terminal, in
 the working folder, with the design's sources: the file list's (and its
 include folders) where there is one, else the Verilog sources beside it
 and in the project's `rtl/`, `src/` and `hdl/`. `blit.opt.hdl.simulator`
-says by what: `"auto"` (the default: Icarus Verilog where it is
-installed, else Verilator, else Vivado's xsim), `"icarus"` (`iverilog
--g2012 -s TB`, then `vvp`), `"verilator"` (`--binary`, its program run)
+says by what: `"auto"` (the default: the project's own simulator, the one
+its `.blit/sim.json` configuration or its Makefile names, else Icarus
+Verilog where it is installed, else Verilator, else Vivado's xsim), `"icarus"` (`iverilog
+-g2012 -s TB`, then `vvp`), `"verilator"` (`--binary --trace`, with the configuration's options, its program run)
 or `"xsim"` (`xvlog`, `xelab -debug typical`, then `xsim -tclbatch` with
 a script of blit's that logs every signal into `build/TB.vcd`, runs it to
 the end and quits). The run is a

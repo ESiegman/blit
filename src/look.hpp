@@ -84,6 +84,26 @@ inline constexpr Ink kChanged{kInkChanged, 0};               // git: a changed l
 inline constexpr Ink kRemoved{kInkDiagnostic, 0};            // git: a removed line, a deleted file
 }  // namespace ink
 
+// Values (a debugger's variables and watches, a live watch's): each in its
+// kind's ink, in the code font, so that a number, a string, a pointer and
+// a struct read apart at a glance. The inks are palette entries a box that
+// shows values sets (App::value_palette(): the theme's own colours for
+// numbers, strings, constants and types); they are among the syntax inks,
+// which the UI face leaves in the code font.
+inline constexpr u32 kInkValueNumber = 1;   // 42, -3.5e-2, 0x1f
+inline constexpr u32 kInkValueString = 2;   // "text", 'c'
+inline constexpr u32 kInkValueConst = 3;    // true, false, nullptr, None
+inline constexpr u32 kInkValueType = 4;     // a type's name
+inline constexpr u32 kInkValuePlain = 5;    // what is none of those (a struct's summary, an enum's name)
+inline constexpr u32 kInkValueAddress = 6;  // a pointer: 0x00007ff7bfeff6a8
+inline constexpr u32 kInkValueChanged = 7;  // changed since the last stop
+inline constexpr u32 kInkValueQuiet = 8;    // what it was; {…} and <…> summaries
+// The ink a value is shown in, by what it looks like.
+u32 value_ink(std::string_view value);
+// A value as a debugger writes it ("42  (int)", the type after it where it
+// is short) taken apart: the value, and the type ("" none).
+std::pair<std::string, std::string> value_and_type(std::string_view text);
+
 // Text written into a box in an ink's role. Returns the column after it.
 inline u32 put(TextBox& box, Font& font, u32 row, u32 col, std::string_view s, Ink in) { return box.put(font, row, col, s, in.ink, in.style); }
 

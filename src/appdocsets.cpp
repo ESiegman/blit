@@ -279,7 +279,10 @@ void App::markup_open() {
         std::string err, why;
         int code = 0;
         if (!engine_capture(host, {"/bin/sh", "-c", m->script}, text, 60'000, stop, &done.html, &err, &code, &why)) done.why = why;
-        else if (code == 127) done.why = m->none + machine_name(host);
+        else if (code == 127) {
+            done.why = m->none + machine_name(host);
+            missing_note(std::string_view(m->none).starts_with("asciidoctor") ? "asciidoctor" : "pandoc", host);  // (its Install on this toast)
+        }
         else if (code != 0) {
             std::string e = err;
             if (e.starts_with("blit-engine ")) e = e.substr(e.find('\n') == std::string::npos ? e.size() : e.find('\n') + 1);

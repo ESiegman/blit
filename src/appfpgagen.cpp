@@ -512,15 +512,45 @@ bool App::hdl_bench_at(const Doc& d, u64 line, std::string* name) {
 
 // "Run this testbench": the testbench module the cursor is in (or the
 // file's first), simulated in the output terminal by blit.opt.hdl.simulator
-// ("auto": Icarus Verilog where it is installed, else Verilator, else
-// Vivado's xsim), with the design's sources: the file list's where there is
+// ("auto": the project's own, else Icarus Verilog where it is installed,
+// else Verilator, else Vivado's xsim), with the design's sources: the file list's where there is
 // one, else the Verilog sources beside it and in the project's rtl/, src/
 // and hdl/. A simulation's run: what it writes is read for problems, and
 // its dump opens in a wave tab as it ends.
 void App::hdl_run_testbench(const std::string& which) {
     Doc* d = pane_->doc;
     if (d && vhdl_source_name(d->ed.path)) return hdl_run_vhdl_testbench(which);  // (apphdlvhdl.cpp)
-    if (!d || !hdl_source(d->ed.path)) return notify("Open a testbench (a Verilog module or VHDL entity with no ports)", 1);
+    // (No testbench in front: the project's, opened, as "Run this testbench"
+    // did only with the testbench focused. One open in a tab first, else
+    // those in tb/, test/, sim/ (or tb_*, *_tb anywhere at the top).)
+    if (!d || !hdl_source(d->ed.path) || hdl_benches(*d).empty()) {
+        std::vector<std::string> found;
+        for (const std::unique_ptr<Pane>& p : panes_)
+            for (const std::shared_ptr<Doc>& o : p->docs)
+                if (o.get() != d && !o->ed.path.empty() && hdl_source(o->ed.path) && !hdl_benches(*o).empty() && std::ranges::find(found, full_path(o->ed.path)) == found.end())
+                    found.push_back(full_path(o->ed.path));
+        if (found.empty())
+            if (const std::string* rootp = panel_root())
+                for (const std::string& dir : {*rootp + "/tb", *rootp + "/test", *rootp + "/tests", *rootp + "/sim", *rootp})
+                    for (const FsEntry& e : fs_list(dir)) {
+                        const std::string& n = e.name;
+                        if (e.dir || !(n.ends_with(".sv") || n.ends_with(".v"))) continue;
+                        if (dir == *rootp && n.find("_tb.") == std::string::npos && !n.starts_with("tb_")) continue;
+                        found.push_back(dir + "/" + n);
+                    }
+        if (found.empty()) return notify("Open a testbench (a Verilog module or VHDL entity with no ports)", 1);
+        auto run = [this, which](const std::string& path) {
+            if (!open_path(path.c_str())) return;
+            if (pane_->doc && hdl_source(pane_->doc->ed.path) && !hdl_benches(*pane_->doc).empty()) hdl_run_testbench(which);
+            else notify("No testbench in " + path.substr(path.rfind('/') + 1) + ": a module with no ports, and an initial block", 1);
+        };
+        if (found.size() == 1) return run(found[0]);
+        std::vector<std::string> items;
+        for (const std::string& f : found) items.push_back(f.substr(f.rfind('/') + 1));
+        return find_choose_item("Run which testbench", items, [found, run](int i) {
+            if (i >= 0 && static_cast<size_t>(i) < found.size()) run(found[static_cast<size_t>(i)]);
+        });
+    }
     std::string top = which;
     if (top.empty()) {
         const u64 line = d->ed.buf.line_of(d->ed.cursor());
@@ -548,6 +578,19 @@ void App::hdl_run_testbench(const std::string& which) {
     }
     if (std::ranges::find(files, tb) == files.end()) files.push_back(tb);
     std::string sim = cfg_.hdl_simulator;
+    std::vector<std::string> sim_options;
+    // ("auto": the project's own choice first, as its Simulate task makes
+    // it: .blit/sim.json's configuration, else the simulator its Makefile
+    // runs, so a Verilator project's waves are not written over by Icarus.)
+    if (sim == "auto" && !is_remote(root)) {
+        if (const SimConfigs* cs = sv_configs(root, nullptr))
+            if (const SimConfig* c = sim_config_find(*cs); c && (c->tool == "verilator" || c->tool == "icarus" || c->tool == "xsim")) sim = c->tool, sim_options = c->options;
+        if (std::string mk; sim == "auto" && fs_read(root + "/Makefile", &mk)) {
+            const bool vl = mk.find("verilator --binary") != std::string::npos || mk.find("verilator --cc") != std::string::npos,
+                       iv = mk.find("iverilog") != std::string::npos, xs = mk.find("xvlog") != std::string::npos;
+            if (vl + iv + xs == 1) sim = vl ? "verilator" : iv ? "icarus" : "xsim";
+        }
+    }
     if (sim == "auto") {
         if (is_remote(root)) sim = "icarus";
         else sim = !Lsp::find_program("iverilog").empty() ? "icarus" : !Lsp::find_program("verilator").empty() ? "verilator" : !Lsp::find_program("xvlog").empty() ? "xsim" : "icarus";
@@ -557,9 +600,17 @@ void App::hdl_run_testbench(const std::string& which) {
     for (const std::string& f : files) srcs += " " + sh_word(from_dir(f, root));
     for (const std::string& i : incdirs) incs += (sim == "icarus" ? " -I" : sim == "xsim" ? " -i " : " -I") + sh_word(from_dir(i, root));
     std::string cmd;
-    if (sim == "verilator")
-        cmd = "mkdir -p build && verilator --binary -j 0 -Wno-fatal -Wno-MULTITOP --top-module " + top + " --Mdir build/" + top + ".obj -o " + top + incs + srcs + " && build/" + top + ".obj/" + top;
-    else if (sim == "xsim")
+    if (sim == "verilator") {
+        // (--trace: the testbench's $dumpfile written, as Icarus writes it;
+        // the configuration's own options after blit's.)
+        std::string opts;
+        for (const std::string& o : sim_options)
+            if (o != "--trace" && o != "-Wno-fatal") opts += " " + sh_word(o);
+        // (The Verilator blit found, as its checks run it: the terminal's
+        // login shell may put another first on its PATH.)
+        const std::string vl = is_remote(root) ? std::string() : Lsp::find_program("verilator");
+        cmd = "mkdir -p build && " + (vl.empty() ? std::string("verilator") : sh_word(vl)) + " --binary --trace -j 0 -Wno-fatal -Wno-MULTITOP" + opts + " --top-module " + top + " --Mdir build/" + top + ".obj -o " + top + incs + srcs + " && build/" + top + ".obj/" + top;
+    } else if (sim == "xsim")
         // (its waves logged into build/TOP.vcd by a Tcl script of blit's, as xsim writes none unless told)
         cmd = "mkdir -p build && xvlog --nolog" + std::string(sv ? " --sv" : "") + incs + srcs + " && xelab --nolog -debug typical " + top + " -s " + top + "_sim && " +
               xsim_waves_script("build/" + top + ".vcd", "build/blit_waves.tcl") + " && xsim --nolog " + top + "_sim -tclbatch build/blit_waves.tcl";
