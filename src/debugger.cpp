@@ -9643,6 +9643,92 @@ std::string Debugger::debug_live_dump() {
     return out;
 }
 
+std::string Debugger::agent_json(std::string_view what) {
+    State& u = *s_;
+    json::Writer w;
+    w.begin_object().member("ok", true);
+    auto lines_of = [&](u64 doc, const char* none) {  // (a tab's lines, as shown)
+        const Editor* ed = doc ? host_.editor_of(doc) : nullptr;
+        if (!ed) return void(w.member("note", none));
+        w.key("lines").begin_array();
+        for (u64 l = 0; l < ed->buf.line_count() && l < 20000; ++l) {
+            const u64 a = ed->buf.line_start(l);
+            w.value(ed->buf.text(a, ed->line_end(l) - a));
+        }
+        w.end_array();
+    };
+    if (what == "fault") {
+        if (!u.fault) {
+            w.member("fault", false).member("note", "no fault: the program is not stopped at one (a Cortex-M HardFault, a RISC-V or Xtensa exception)");
+        } else {
+            w.member("fault", u.fault->fault).member("summary", u.fault->line).member("title", u.fault->title).member("pc", u.fault->pc).key("lines").begin_array();
+            for (const FaultReport::Line& l : u.fault->lines) w.value(l.text);
+            w.end_array();
+        }
+        return w.end_object(), w.out;
+    }
+    if (what == "peripherals") return lines_of(u.periph_doc, "the peripherals tab is not open (\\dP, or \"Show the peripherals\")"), w.end_object(), w.out;
+    if (what == "live") return lines_of(u.live_doc, "the live watch is not open (\"Show the live watch\")"), w.end_object(), w.out;
+    static const char* const kState[] = {"idle", "starting", "running", "stopped"};
+    w.member("state", kState[u.state]).member("session", u.name);
+    if (u.state == State::kStopped && !u.reason.empty()) w.member("reason", u.reason);
+    if (!u.error.empty()) w.member("error", u.error);
+    if (!u.exception.empty()) {
+        w.key("exception").begin_object().member("what", u.exception).key("details").begin_array();
+        for (const std::string& l : u.exception_lines) w.value(l);
+        w.end_array().end_object();
+    }
+    w.key("threads").begin_array();
+    for (const State::Thread& t : u.threads) w.begin_object().member("id", t.id).member("name", t.name).member("gpu_wave", t.wave).member("shown", t.id == u.thread).end_object();
+    w.end_array();
+    w.key("stack").begin_array();
+    for (size_t i = 0; i < u.frames.size(); ++i) {
+        const State::Frame& f = u.frames[i];
+        w.begin_object().member("function", f.name);
+        if (!f.path.empty()) w.member("path", f.path).member("line", f.line);
+        else if (!f.away.empty()) w.member("source_not_found", f.away);
+        if (f.ip) w.member("address", f.ip);
+        w.member("selected", i == u.frame).end_object();
+    }
+    w.end_array();
+    w.key("variables").begin_array();  // (the selected frame's, as the Debug tab lists them: depth 0 a scope's heading)
+    for (const State::Var& v : u.vars) {
+        w.begin_object().member("name", v.name).member("value", v.value).member("depth", v.depth);
+        if (v.unreadable) w.member("unreadable", true);
+        if (v.changed) w.member("changed", true);
+        if (v.addr) w.member("address", v.addr);
+        w.end_object();
+    }
+    w.end_array();
+    w.key("watches").begin_array();
+    for (const State::Watch& x : u.watches) {
+        w.begin_object().member("expression", x.expr).member("value", x.value);
+        if (x.failed) w.member("failed", true);
+        if (!x.kids.empty()) {
+            w.key("members").begin_array();
+            for (const State::Var& k : x.kids) w.begin_object().member("name", k.name).member("value", k.value).end_object();
+            w.end_array();
+        }
+        w.end_object();
+    }
+    w.end_array();
+    w.key("breakpoints").begin_array();
+    for (const auto& [path, lines] : u.breaks)
+        for (const auto& [row, b] : lines) {
+            w.begin_object().member("path", path).member("line", row + 1);
+            if (!b.cond.empty()) w.member("condition", b.cond);
+            if (!b.hits.empty()) w.member("hit_count", b.hits);
+            if (!b.log.empty()) w.member("log", b.log);
+            if (b.off) w.member("disabled", true);
+            w.end_object();
+        }
+    for (const std::string& fn : u.functions) w.begin_object().member("function", fn).end_object();
+    w.end_array();
+    if (u.fault) w.member("fault", u.fault->line);
+    w.end_object();
+    return w.out;
+}
+
 void Debugger::debug_all_threads(std::function<void(std::vector<HungThread>, const std::string&)> done) {
     State& u = *s_;
     if (!u.dap || u.state != State::kStopped) return done({}, "the program is not paused");

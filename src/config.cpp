@@ -546,6 +546,16 @@ struct Parser {
             if (!as_bool(v, &c.path_auto)) warn("paths.auto should be true or false");
             return;
         }
+        if (key == "agents.claude_code" || key == "lsp.inline_completion") {
+            const bool agents = key == "agents.claude_code";
+            std::string m;
+            bool b = false;
+            if (as_bool(v, &b)) m = b ? "on" : "off";
+            else if (!as_string(v, &m) || m.empty() || (agents && m != "auto" && m != "on" && m != "off"))
+                return warn(agents ? "agents.claude_code should be \"auto\", true or false" : "lsp.inline_completion should be \"auto\", false or a language server's name");
+            (agents ? c.claude_code : c.lsp_ghost) = m;
+            return;
+        }
         if (key == "terminal.predict") {
             std::string m;
             bool b = false;
@@ -1402,6 +1412,8 @@ const Getter kGetters[] = {
     BLIT_GET("terminal.notify", flag(c.term_notify)),
     BLIT_GET("terminal.paste_confirm", flag(c.term_paste_confirm)),
     BLIT_GET("terminal.predict", str(c.term_predict)),
+    BLIT_GET("agents.claude_code", str(c.claude_code)),
+    BLIT_GET("lsp.inline_completion", str(c.lsp_ghost)),
     BLIT_GET("paths.auto", flag(c.path_auto)),
     BLIT_GET("terminal.env_project", flag(c.term_env_project)),
     BLIT_GET("terminal.env_preset", flag(c.term_env_preset)),

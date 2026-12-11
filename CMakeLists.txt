@@ -496,6 +496,9 @@ endif()
 # A TCP port on another machine reached as one here, through the agent run
 # as a pump there (src/forward.cpp, appforward.cpp).
 target_sources(blit PRIVATE src/forward.cpp src/appforward.cpp)
+# Claude Code's IDE integration: a WebSocket MCP server on 127.0.0.1 and
+# its lock file (src/ideserver.cpp, src/websocket.cpp, appide.cpp).
+target_sources(blit PRIVATE src/websocket.cpp src/ideserver.cpp src/appide.cpp src/mcpstdio.cpp)
 # Two blits editing the same files: the listener, the links and the
 # transforms of concurrent edits (src/share.cpp), and the app's side
 # (appshare.cpp).
@@ -651,6 +654,10 @@ if(BLIT_DEV)
   add_executable(blit_share_test tests/share_test.cpp src/share.cpp src/loopback.cpp)
   target_link_libraries(blit_share_test PRIVATE blit_core blit_lsp blit_monocypher)
   add_test(NAME share_ot COMMAND blit_share_test)
+  # The WebSocket framing and handshake, and the IDE server's token check, over a real socket (tests/drive/ide.py drives Claude Code's side).
+  add_executable(blit_websocket_test tests/websocket_test.cpp src/websocket.cpp src/ideserver.cpp src/loopback.cpp)
+  target_link_libraries(blit_websocket_test PRIVATE blit_core blit_lsp)
+  add_test(NAME websocket COMMAND blit_websocket_test)
   # Release signatures: SHA-512, SHA-256, Ed25519, SLH-DSA, minisign's files, against signatures Python and OpenSSL made (tests/sign_test.cpp).
   add_executable(blit_sign_test tests/sign_test.cpp)
   target_link_libraries(blit_sign_test PRIVATE blit_sign)
@@ -930,6 +937,7 @@ if(BLIT_DEV)
     blit_drive_test(tasks)
     # blit asked from outside (--remote-*, `blit -`), cloned folders held back until trusted, messages muted, blit's own state.
     blit_drive_test(control)
+    blit_drive_test(ide)
     # Vulkan's and Metal's validation messages as problems, and the spec's statements of VUIDs.
     blit_drive_test(validation)
     blit_drive_test(buildtools)

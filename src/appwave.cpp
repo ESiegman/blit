@@ -356,6 +356,15 @@ bool App::wave_until(const std::string& path) {
     return true;
 }
 
+// The wave tab in front (else the first open) for an agent (blit
+// --remote-query waves, blit --mcp): WaveTabs::agent_json.
+std::string App::wave_state_json(std::string_view at) {
+    std::vector<WaveView*> views = waves_ ? wave_views(true) : std::vector<WaveView*>{};
+    if (views.empty() && waves_) views = wave_views(false);
+    if (views.empty()) return R"({"ok":true,"note":"no wave tab is open"})";
+    return waves_->tabs.agent_json(*views.front(), at);
+}
+
 // (The tests: the first wave tab in front, or with "load" the first open.)
 std::string App::wave_dump(std::string_view what) {
     if (what == "load")

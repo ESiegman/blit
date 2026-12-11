@@ -1809,6 +1809,12 @@ void App::run_script(const char* script) {
             frame();  // (the counts asked for as the split is drawn)
             settle_until([&] { return !lens_waiting(); }, 3'000);
             std::fprintf(stderr, "%s\n", lens_dump().c_str());
+        } else if (verb == "idedump") {  // Claude Code's IDE integration: each server's port, the clients connected, the diffs open (what has come taken in first)
+            ide_take();
+            std::fprintf(stderr, "%s\n", ide_dump().c_str());
+        } else if (verb == "ghostdump") {  // the ghost text on show (the answer waited for, a second at most), or none
+            settle_until([&] { return ghost_dump() != "none"; }, 1'000);
+            std::fprintf(stderr, "%s\n", ghost_dump().c_str());
         } else if (verb == "historydump") {  // the versions kept of the file in front, newest first: s saved, t while typing
             std::fprintf(stderr, "%s\n", history_dump().c_str());
         } else if (verb == "minimapdump") {  // each split's minimap: where the file's lines on it start, and its tiles; or none

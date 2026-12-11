@@ -504,7 +504,22 @@ std::string App::remote_answer(const InstanceAsk& ask) {
             w.end_array().end_object();
             return w.out;
         }
-        return failed("unknown query \"" + ask.query + "\" (state, network)");
+        // What an agent may read of the editor, the debugger and the waves
+        // (read only: nothing here changes anything). "waves:TIME" asks for
+        // the shown signals at a time of the dump's, not the cursor's.
+        const size_t colon = ask.query.find(':');
+        const std::string name = ask.query.substr(0, colon), arg = colon == std::string::npos ? std::string() : ask.query.substr(colon + 1);
+        if (name == "problems" || name == "diagnostics") {
+            return R"({"ok":true,"files":)" + problems_json("*", arg) + "}";
+        }
+        if (name == "debug" || name == "fault" || name == "peripherals" || name == "live") return debug_agent_json(name);
+        if (name == "waves") return wave_state_json(arg);
+        if (name == "timing") {
+            json::Writer w;
+            w.begin_object().member("ok", true).member("paths", timing_dump()).end_object();
+            return w.out;
+        }
+        return failed("unknown query \"" + ask.query + "\" (state, network, problems, debug, fault, peripherals, live, waves, waves:TIME, timing)");
     }
     if (!ask.command.empty()) {
         if (ask.command.starts_with(":")) {  // an Ex command, as typed after ":"

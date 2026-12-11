@@ -1009,6 +1009,15 @@ std::vector<Leaf> leader_tree() {
     cmd("uh", "highlight large file", "Highlight this large file anyway");
     cmd("ui", "inspector", "Show or hide the Inspector");
 
+    group("a", "agents / ai");
+    cmd("aa", "accept proposal", "Accept the change Claude Code proposed");
+    cmd("ar", "reject proposal", "Reject the change Claude Code proposed");
+    cmd("am", "send selection", "Send the selection to Claude Code");
+    cmd("as", "connection", "Show Claude Code's connection");
+    cmd("ag", "ghost text", "Suggest a completion as ghost text");
+    cmd("at", "accept ghost text", "Accept the ghost text");
+    cmd("an", "next ghost text", "Show the next ghost text");
+    cmd("ap", "previous ghost text", "Show the previous ghost text");
     group("q", "quit / session");
     cmd("qq", "quit", "Quit");
     cmd("qw", "save all", "Save all");

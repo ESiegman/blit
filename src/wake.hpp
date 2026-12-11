@@ -76,6 +76,7 @@ enum class Wake : Sint32 {
     kUpdate = 145,      // an hour has passed: time to look for a newer release again, if a day has (appupdate.cpp)
     kDesktop = 232,     // a file has been saved as root (or not), a system dialog answered (appdesktop.cpp)
     kShare = 241,       // a shared session: a guest has come, a message, a connection gone (appshare.cpp)
+    kIde = 242,         // Claude Code has connected, asked something, or gone (appide.cpp)
     kCpp = 230,         // a C or C++ tool's results read on a worker (appcpp.cpp): remarks, test lists, ...
 };
 

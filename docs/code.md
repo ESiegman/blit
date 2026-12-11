@@ -1284,3 +1284,82 @@ finish (or turn it on) to rename those.
 
 The server's own output goes nowhere; `BLIT_LSP_LOG=/some/file blit ...`
 keeps it for when a server misbehaves.
+
+## Claude Code and other agents
+
+**Claude Code in blit's terminals.** blit speaks Claude Code's IDE
+protocol, the one its VS Code and JetBrains extensions and Neovim's
+claudecode.nvim speak. Run `claude` in a terminal of blit's and it
+connects to blit by itself (`/ide` shows it as "blit"): it sees the file
+in front and what is selected there (as it changes), the files open and
+whether they have unsaved changes, and the problems the language servers
+and the build found; it can open a file at a place, and save one. A change
+it proposes opens as a diff in a tab of its own, "FILE (proposed by Claude
+Code)", and Claude Code waits: **a** accepts it (Claude Code then writes
+the file), **r** rejects it, and closing the tab rejects it too. The leader
+menu's `\a` group has the same as commands ("Accept the change Claude Code
+proposed", "Reject…"), and `\am` ("Send the selection to Claude Code")
+puts the selection, or the cursor's line, into Claude Code's prompt as an
+@-mention.
+
+How it finds blit: blit listens on a port of 127.0.0.1 (never another
+address) and writes `~/.claude/ide/PORT.lock` (`$CLAUDE_CONFIG_DIR/ide`
+where that is set), readable by your account alone, with a random 128-bit
+token that a connection must bring (a connection without it, or with
+another, is refused before anything is read); a shell blit starts has
+`CLAUDE_CODE_SSE_PORT` and `ENABLE_IDE_INTEGRATION=true` in its
+environment. The lock file goes when blit quits. A terminal on another
+machine (`ssh://`) works the same way: blit's agent there listens on a port
+of that machine's loopback that reaches blit here, and the lock file is
+written there, so `claude` run there connects as well (a terminal opened
+there before that port is up finds blit with `/ide`). Each connection is
+in the network log. Nothing runs because of it: Claude Code asks, and blit
+shows, opens, saves or answers. "Show Claude Code's connection" (`\as`)
+says where blit listens and who is connected.
+
+`agents.claude_code` is `"auto"` (on when Claude Code is installed: `claude`
+on the PATH, or its `~/.claude` folder there), `true` or `false`:
+
+```lua
+blit.opt.agents.claude_code = false  -- no server, no lock file, nothing in the shells' environment
+```
+
+**Agents reading blit's state.** `blit --mcp` is an MCP server on stdin
+and stdout that answers from the blit running, read only: its files and
+cursor, the problems, the debugger (running or stopped and why, threads,
+the stack, the frame's variables, the watches, the breakpoints), a
+firmware fault's report (the fault registers decoded, the stacked
+registers, where it happened), the peripherals tab and the live watch, the
+wave tab's signals at the cursor or at a time, and the FPGA build's timing
+paths. Add it to Claude Code with
+
+```sh
+claude mcp add blit -- blit --mcp
+```
+
+and ask "why did the board HardFault?" or "what is `state` at 1200 ns?".
+`blit --mcp-commands` adds one tool that runs a command of blit's by its
+name, for an agent you let act. The same questions are `blit
+--remote-query` words for scripts: `problems` (or `problems:PATH`),
+`debug`, `fault`, `peripherals`, `live`, `waves` (or `waves:TIME`, in the
+dump's units), `timing`, besides `state` and `network`.
+
+**Ghost text.** A language server that offers LSP 3.18's
+`textDocument/inlineCompletion` is asked for a suggestion when typing
+pauses (in Insert mode, with Vim's modes), and it shows dim after the
+cursor: **Tab** takes it (the completion list, when it is open, has Tab
+first), **Alt+]** and **Alt+[** go through the others, **Esc** or moving
+on lets it go. "Suggest a completion as ghost text" (`\ag`) asks at once.
+blit brings no model: the suggestions are the server's. GitHub Copilot's
+server is known to blit; it sends what you type to GitHub, so it starts
+only once you name it, and signs in with the account Copilot in another
+editor signed in with:
+
+```lua
+blit.opt.lsp.inline_completion = "copilot-language-server"  -- (npm install -g @github/copilot-language-server)
+-- "auto" (the default): any server of the file's that offers it; false: none
+```
+
+A server of your own (a local model behind an LSP shim) is an
+`lsp.servers` entry with `roles = { "inline" }` and `languages = { "*" }`
+for every language, named the same way.
