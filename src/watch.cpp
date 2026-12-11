@@ -7,10 +7,13 @@
 #include <utility>
 
 #if defined(__APPLE__)
+#include <chrono>
 #include <climits>
+#include <condition_variable>
 #include <cstdlib>
 #include <map>
 #include <memory>
+#include <stop_token>
 
 #include <sys/stat.h>
 
@@ -159,6 +162,47 @@ struct DirWatch::Impl {
         void* mac = nullptr;
     };
     std::map<std::string, std::unique_ptr<FileDir>> file_dirs;  // (by the folder's real name)
+    // The same files looked at now and then as well (panel.watch_poll's
+    // time, 2 s), in case their folder's stream says nothing of them: what
+    // each was when last looked at, by the name it was asked for as.
+    struct Seen {
+        std::string dir;
+        long long mtime_ns = 0;
+        long long size = -1;
+        unsigned long long ino = 0;
+    };
+    std::map<std::string, Seen> seen;  // (mu)
+    int poll_ms = 2000;                // (mu)
+    std::condition_variable_any poll_cv;
+    std::jthread poller;
+
+    static Seen look(const std::string& path, const std::string& dir) {
+        Seen now{dir};
+        struct stat st;
+        if (::stat(path.c_str(), &st) == 0) {
+            now.mtime_ns = static_cast<long long>(st.st_mtimespec.tv_sec) * 1'000'000'000ll + st.st_mtimespec.tv_nsec;
+            now.size = static_cast<long long>(st.st_size);
+            now.ino = static_cast<unsigned long long>(st.st_ino);
+        }
+        return now;
+    }
+    void poll_loop(std::stop_token stop) {
+        std::unique_lock lock(mu);
+        while (!stop.stop_requested()) {
+            poll_cv.wait_for(lock, stop, std::chrono::milliseconds(poll_ms), [] { return false; });
+            if (stop.stop_requested()) break;
+            std::vector<std::pair<std::string, Seen>> was(seen.begin(), seen.end());
+            lock.unlock();
+            std::vector<std::pair<std::string, Seen>> changed_now;
+            for (const auto& [path, before] : was)
+                if (const Seen now = look(path, before.dir); now.mtime_ns != before.mtime_ns || now.size != before.size || now.ino != before.ino)
+                    changed_now.emplace_back(path, now);
+            for (const auto& [path, now] : changed_now) heard(now.dir);
+            lock.lock();
+            for (const auto& [path, now] : changed_now)
+                if (const auto it = seen.find(path); it != seen.end()) it->second = now;
+        }
+    }
 
     static std::string real_of(const std::string& path) {
         char real[PATH_MAX];
@@ -195,15 +239,28 @@ struct DirWatch::Impl {
         mac = nullptr;
         for (auto& [real, f] : file_dirs) blit_watch_stop(f->mac);  // (each waits for what its stream was doing)
         file_dirs.clear();
+        if (poller.joinable()) {
+            poller.request_stop();
+            poller.join();
+        }
+        std::lock_guard lock(mu);
+        seen.clear();
     }
     void add(const std::string&) {}
-    // (The top folder's stream hears a file in it already.)
+    // (Looked at now and then wherever it is; its folder's own stream
+    // too outside the top folder, whose stream hears a file in it.)
     void file(const std::string& path) {
         const size_t slash = path.find_last_of('/');
         const std::string dir = slash == std::string::npos ? std::string(".") : parent(path);
         const std::string name = slash == std::string::npos ? path : path.substr(slash + 1);
         const std::string real = real_of(dir);
         if (real.empty() || name.empty()) return;
+        const std::string asked = slash == std::string::npos ? std::string() : dir;
+        {
+            std::lock_guard lock(mu);
+            if (const auto it = seen.find(path); it == seen.end() || it->second.dir != asked) seen[path] = look(path, asked);
+        }
+        if (!poller.joinable()) poller = std::jthread([this](std::stop_token st) { poll_loop(st); });
         if (!root_real.empty() && (real == root_real || real.starts_with(root_real == "/" ? root_real : root_real + "/"))) return;
         std::unique_ptr<FileDir>& f = file_dirs[real];
         if (!f) {
@@ -215,11 +272,14 @@ struct DirWatch::Impl {
         }
         {
             std::lock_guard lock(mu);
-            f->names[name] = slash == std::string::npos ? std::string() : dir;
+            f->names[name] = asked;
         }
         if (!f->mac) f->mac = blit_watch_start(real.c_str(), &Impl::heard_file, f.get());
     }
-    void set_poll(int, int) {}
+    void set_poll(int, int ms) {
+        std::lock_guard lock(mu);
+        if (ms > 0) poll_ms = ms;
+    }
     std::string warning() { return {}; }
     size_t polled() const { return 0; }
     ~Impl() { stop(); }
