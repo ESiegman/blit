@@ -1054,7 +1054,8 @@ void App::perms_check() {
     }
     if (fixes.empty() && !port_denied) out.emplace_back("  nothing: what is plugged in is yours to open");
     out.emplace_back("#The rules (" + rules_path + ")");
-    for (std::string_view r = udev_rules_text(); !r.empty();) {
+    const std::string rules = udev_rules_text();  // (kept: the view below walks it)
+    for (std::string_view r = rules; !r.empty();) {
         const size_t nl = std::min(r.find('\n'), r.size());
         out.push_back("  " + std::string(r.substr(0, nl)));
         r.remove_prefix(std::min(nl + 1, r.size()));
