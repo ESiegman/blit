@@ -1645,9 +1645,9 @@ int main(int argc, char** argv) {
             for (const char* m : {R"({"type":1,"message":"fake: cannot load the workspace"})", R"({"type":1,"message":"fake: cannot load the workspace"})",
                                   R"({"type":3,"message":"fake: a note for the log"})"})
                 send(std::string(R"({"jsonrpc":"2.0","method":"window/showMessage","params":)") + m + "}");
-            send(R"({"jsonrpc":"2.0","id":9100,"method":"window/showMessageRequest","params":{"type":2,"message":"fake: use the other settings?","actions":[{"title":"Use them"}]}})");
+            send(R"({"jsonrpc":"2.0","id":9300,"method":"window/showMessageRequest","params":{"type":2,"message":"fake: use the other settings?","actions":[{"title":"Use them"}]}})");
             continue;
-        } else if (method.empty() && id.integer() == 9100) {  // (its answer, said back)
+        } else if (method.empty() && id.integer() == 9300) {  // (its answer, said back)
             std::string m = R"({"jsonrpc":"2.0","method":"window/showMessage","params":{"type":2,"message":)";
             json::quote(m, "fake: chose " + std::string(v["result"].is_object() ? v["result"]["title"].str() : "nothing"));
             send(m + "}}");

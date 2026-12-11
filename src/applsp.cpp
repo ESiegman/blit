@@ -3037,6 +3037,18 @@ bool App::lsp_completing() const { return assist_->comp_open; }
 
 // A key press, before the editor sees it. True if it was for a popup or a
 // language-server command.
+// Option+Up and Option+Down: the overloads of the call, while its
+// signature shows and it has more than one (else the line moves, as the
+// command has it: so this is asked first).
+bool App::lsp_overload_key(const SDL_KeyboardEvent& k) {
+    const Assist& a = *assist_;
+    const bool ctrl = k.mod & SDL_KMOD_CTRL, alt = k.mod & SDL_KMOD_ALT, shift = k.mod & SDL_KMOD_SHIFT, cmd = k.mod & kPrimaryMod;
+    if (!a.sig_open || a.comp_open || !alt || ctrl || cmd || shift || (k.key != SDLK_UP && k.key != SDLK_DOWN)) return false;
+    if (!lsp_.signature_next(k.key == SDLK_DOWN ? 1 : -1)) return false;
+    dirty_ = true;
+    return true;
+}
+
 bool App::lsp_key(const SDL_KeyboardEvent& k) {
     Assist& a = *assist_;
     const bool ctrl = k.mod & SDL_KMOD_CTRL, alt = k.mod & SDL_KMOD_ALT, shift = k.mod & SDL_KMOD_SHIFT;
@@ -3046,13 +3058,7 @@ bool App::lsp_key(const SDL_KeyboardEvent& k) {
         lsp_close(kPopAll);
         return true;
     }
-    // Option+Up and Option+Down: the overloads of the call, while its
-    // signature shows and it has more than one (else the line moves).
-    if (a.sig_open && !a.comp_open && alt && !ctrl && !cmd && !shift && (k.key == SDLK_UP || k.key == SDLK_DOWN) &&
-        lsp_.signature_next(k.key == SDLK_DOWN ? 1 : -1)) {
-        dirty_ = true;
-        return true;
-    }
+    if (lsp_overload_key(k)) return true;
     if (a.comp_open) {
         const u32 n = static_cast<u32>(a.shown.size()), page = std::max<u32>(1, a.comp_rows);
         auto move = [&](i64 by) {

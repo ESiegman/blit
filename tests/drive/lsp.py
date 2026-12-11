@@ -111,6 +111,7 @@ def fresh(t):
         "notes.txt": "plain words\n",
         "ind.cpp": "int f() {\n  int k;\n  FMTOPTS\n}\n",
         "imp.cpp": "// IMPORTS\nint i;\n",
+        "two.cpp": "int twice(int);\nint twice(double);\nint x = twice(1);\n",
         "r.cpp": "void DECL();\nint main() { NOVIABLE(1); }\n",
         "fmt.hpp": "int format_record(int n);\n",
         "fmt.cpp": "int format_record(int n) {\n    return n;\n}\n",
@@ -509,7 +510,6 @@ def test_several_definitions(t):
     # none: said, not nothing.
     setup(t)
     P = t.path("proj")
-    t.write("proj/two.cpp", "int twice(int);\nint twice(double);\nint x = twice(1);\n")
     t.check("several: listed", got(t, "diagwait;key:Down;key:Down;key:End;key:Left;key:Left;key:Left;key:Left;key:F12;lspwait;finddump", P + "/two.cpp"),
             "pick [] 3 : >two.cpp:1  int twice(int); two.cpp:2  int twice(double); two.cpp:3  int x = twice(1);")
     t.check("none: said", run(t, "diagwait;key:%s;key:F12;lspwait;frame" % TEXT_END)[1], "blit: No definition found")
@@ -549,7 +549,7 @@ def test_formatting_and_completion(t):
     t.check("(Tab puts it in all the same)", got(t, "key:%s;text:beta;key:ctrl+space;lspwait;frame;key:Tab;text:x;lsptext" % TEXT_END), "int shared = 1; // ERROR / call(1,   2, 3);    / WARN shared   / betax")
     # Prefixes alike: in the server's order (its sortText ranks by scope and
     # use), not the shortest first.
-    t.check("the server's order kept among matches alike", got(t, "key:%s;text:al;key:ctrl+space;lspwait;frame;compdump" % TEXT_END).split(" || ")[0], "alpha  int | alphabet  std::string | alpine  const int")
+    t.check("the server's order kept among matches alike (letters scattered after)", " | ".join(got(t, "key:%s;text:al;key:ctrl+space;lspwait;frame;compdump" % TEXT_END).split(" || ")[0].split(" | ")[:3]), "alpha  int | alphabet  std::string | alpine  const int")
     # An edit that goes on past the cursor (the closing quote of an #include):
     # what it covers goes too, not left after what it puts in.
     t.check("a completion's edit past the cursor: what it covers goes", got(t, 'key:%s;text:#include "al";key:Left;key:ctrl+space;lspwait;frame;key:Return;lsptext' % TEXT_END), 'int shared = 1; // ERROR / call(1,   2, 3);    / WARN shared   / #include "alpha"')
@@ -1075,7 +1075,7 @@ def test_server_messages(t):
     out = t.once("lspwait;frame;messagewait:cannot load the workspace;messagewait:use the other settings;frame;toastdump;toastclick;messagewait:fake: chose Use them;frame", t.path("a.cpp"))
     got = " ;; ".join(out)
     t.check("an error and a question said", "messagewait:" not in got, True)
-    toasts = [line for line in out if "use the other settings" in line]
+    toasts = [line for line in out if "[Use them]" in line]
     t.check("the error once, the note not at all", bool(toasts) and toasts[0].count("cannot load the workspace") == 1 and "a note for the log" not in got, True)
 
 

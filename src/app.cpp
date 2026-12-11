@@ -2637,7 +2637,7 @@ void App::on_text(const char* text) {
     const Editor& ed = pane_->doc->ed;
     const u64 cursor = ed.cursor(), size = ed.buf.size(), rev = ed.revision();
     if (cfg_.modal) {  // text, or commands: Vim knows which
-        if (vim_.mode() == Vim::kInsert && !ed.multi() && pair_text(text)) return;
+        if (vim_.mode() == Vim::kInsert && !ed.multi() && pair_text(text)) return lsp_after_key(SDLK_RIGHT);  // (stepped over a closer: as the cursor moving on, the signature asked again)
         vim_text(text);
         pairs_follow(cursor, size, rev);
         return;
@@ -2658,9 +2658,9 @@ void App::on_text(const char* text) {
     }
     const bool closer = closer_coming(text);
     if (closer) pane_->doc->ed.begin_group();
-    if (pair_text(text)) {  // (a closer stepped over: nothing typed)
+    if (pair_text(text)) {  // (a closer stepped over: nothing typed, the cursor moved on: the signature asked again)
         if (closer) pane_->doc->ed.end_group();
-        return;
+        return lsp_after_key(SDLK_RIGHT);
     }
     const u64 at = ed.sel_min();
     pane_->doc->ed.insert(text);
@@ -2759,6 +2759,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         vim_key(k);
         return;
     }
+    if (!find_open_ && lsp_overload_key(k)) return;  // (Option+Up/Down while a signature with overloads shows: before Move the line)
     if (const JumpFrom from = jump_from(); !find_open_ && command_key(k)) {  // the keys of the commands added in appcommands.cpp
         if (k.key == SDLK_F8) jump_if_moved(from);  // (a problem gone to: Ctrl+- comes back from it)
         return;

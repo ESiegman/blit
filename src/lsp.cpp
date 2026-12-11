@@ -1631,7 +1631,11 @@ struct Lsp::Conn::Worker {
             m.id = static_cast<u32>(std::clamp<i64>(params["type"].integer(3), 1, 5));
             m.message = params["message"].str();
             for (Value a : params["actions"])
-                if (a["title"].is_string() && m.actions.size() < 16) m.actions.push_back({.title = std::string(a["title"].str())});
+                if (a["title"].is_string() && m.actions.size() < 16) {
+                    LspAction x;
+                    x.title = a["title"].str();
+                    m.actions.push_back(std::move(x));
+                }
             c.push(std::move(m));
             return;
         } else if (method == "window/workDoneProgress/create") {
@@ -4743,8 +4747,8 @@ std::string Lsp::restart(u64 key) {
     std::string name, remote, root, shown;
     if (const Document* d = doc_of(key)) {
         name = d->server->name, remote = d->server->remote, root = d->server->root, shown = d->server->shown;
-    } else if (const Down* d = down_of(key)) {
-        name = d->name, remote = d->remote, root = d->root, shown = d->shown;
+    } else if (const Down* w = down_of(key)) {
+        name = w->name, remote = w->remote, root = w->root, shown = w->shown;
     } else {
         return {};
     }

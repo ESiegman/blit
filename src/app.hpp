@@ -1126,6 +1126,7 @@ private:
     bool lsp_key(const SDL_KeyboardEvent& k);
     bool lsp_completing() const;  // a completion list is open
     void lsp_after_key(SDL_Keycode key);
+    bool lsp_overload_key(const SDL_KeyboardEvent& k);  // Option+Up/Down: the signature's overloads
     bool lsp_click(float x, float y, bool cmd);
     // gx and Cmd+click: the server's document link at offset, else (gx) the
     // address or file name written there, (a click) the definition.
