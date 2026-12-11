@@ -1637,10 +1637,13 @@ def test_the_ports_tab(t):
         there.end()
 
 
+# (Its "ready" and "bye" name the run, so that a wait for one is not met
+# by the last run's still on the screen: a key typed before tty.setraw()
+# is thrown away by it.)
 SLOW_ECHO = r'''import os, sys, termios, time, tty
 old = termios.tcgetattr(0)
 tty.setraw(0)
-os.write(1, b"ready\r\n")
+os.write(1, b"ready " + sys.argv[1].encode() + b"\r\n")
 try:
     while True:
         c = os.read(0, 1)
@@ -1653,7 +1656,7 @@ try:
             os.write(1, c.upper())
 finally:
     termios.tcsetattr(0, termios.TCSADRAIN, old)
-    os.write(1, b"\r\nbye\r\n")
+    os.write(1, b"\r\nbye " + sys.argv[1].encode() + b"\r\n")
 '''
 
 
@@ -1667,9 +1670,9 @@ def test_predictive_echo(t):
     t.write("there/work/slow.py", SLOW_ECHO)
     got = run(
         there,
-        "remotewait;key:ctrl+`;frame;termwait:$;key:space;text:python3 slow.py echo;key:Return;termwait:ready;text:a;termpredict;wait:900;text:bc;termpredict;wait:1500;termpredict;termwait:abc;"
-        "key:Return;termwait:bye;text:python3 slow.py upper;key:Return;termwait:ready;text:x;termwait:X;termpredict;text:y;termpredict;"
-        "key:Return;termwait:bye;text:python3 slow.py none;key:Return;termwait:ready;text:pw;termpredict;wait:3000;termpredict",
+        "remotewait;key:ctrl+`;frame;termwait:$;key:space;text:python3 slow.py echo;key:Return;termwait:ready echo;text:a;termpredict;wait:900;text:bc;termpredict;wait:1500;termpredict;termwait:abc;"
+        "key:Return;termwait:bye echo;text:python3 slow.py upper;key:Return;termwait:ready upper;text:x;termwait:X;termpredict;text:y;termpredict;"
+        "key:Return;termwait:bye upper;text:python3 slow.py none;key:Return;termwait:ready none;text:pw;termpredict;wait:3000;termpredict",
         r + "/notes.txt",
         env={"BLIT_TERM_SHELL": SHELL},
         init=there.init,

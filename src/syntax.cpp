@@ -662,7 +662,7 @@ struct Syntax::Engine {
     const SyntaxOptions* opt = nullptr;
     std::string lang;
     std::vector<std::string> extra_names;
-    std::shared_ptr<Bundle> inject_waiting;  // (a grammar inside this one still compiling: painted again once it is ready)
+    std::vector<std::shared_ptr<Bundle>> inject_waiting;  // (grammars inside this one still compiling: painted again once they are ready)
     void inject(u32 lo, u32 hi);
     // (The grammar's injections query; an engine for each language inside
     // this one, its parser and queries kept; each injected text's styles
@@ -973,8 +973,11 @@ static std::shared_ptr<const Injections> get_injections(const std::string& lang,
         } else {
             TSQuery* q = inj->qs.query;
             for (u32 i = 0; i < ts_query_capture_count(q); ++i) {
+                // (The name, then its length: the length is only set by the
+                // call, and a constructor's arguments are read in no set order.)
                 u32 len = 0;
-                const std::string_view name(ts_query_capture_name_for_id(q, i, &len), len);
+                const char* s = ts_query_capture_name_for_id(q, i, &len);
+                const std::string_view name(s, len);
                 if (name == "injection.content" || name == "content") inj->content = i;
                 else if (name == "injection.language" || name == "language") inj->language = i;
             }
@@ -1009,7 +1012,7 @@ u64 fnv(std::string_view a, std::string_view b) {
 }  // namespace
 
 void Syntax::Engine::inject(u32 lo, u32 hi) {
-    inject_waiting.reset();
+    inject_waiting.clear();
     if (!opt || !tree || hi <= lo) return;
     const bool markdown = lang == "markdown";
     struct Region {
@@ -1059,8 +1062,11 @@ void Syntax::Engine::inject(u32 lo, u32 hi) {
         }
         std::ranges::stable_sort(regions, {}, &Region::cs);
         size_t keep = 0;  // (two patterns on one stretch: the first)
-        for (Region& r : regions)
-            if (keep == 0 || r.cs >= regions[keep - 1].ce) regions[keep++] = std::move(r);
+        for (size_t i = 0; i < regions.size(); ++i)
+            if (keep == 0 || regions[i].cs >= regions[keep - 1].ce) {
+                if (i != keep) regions[keep] = std::move(regions[i]);  // (not onto itself: a string moved onto itself is left empty)
+                ++keep;
+            }
         regions.resize(keep);
         queried = keep;
     }
@@ -1143,7 +1149,8 @@ void Syntax::Engine::inject(u32 lo, u32 hi) {
                     std::lock_guard lk(other->mu);
                     if (other->whole_done && !other->whole.empty()) pick = &other->whole;
                     else if (other->parts_done && other->parts_usable && !other->parts.empty()) pick = &other->parts;
-                    else if (!(other->whole_done && other->parts_done)) inject_waiting = other;
+                    else if (!(other->whole_done && other->parts_done) && std::ranges::find(inject_waiting, other) == inject_waiting.end())
+                        inject_waiting.push_back(other);
                 }
                 if (!pick) continue;
                 auto e = std::make_unique<Engine>();
@@ -2289,10 +2296,13 @@ void Syntax::work(Job& job) {
     // A language inside this one whose grammar was still compiling (the
     // first Markdown file with a Python block, say): the host's colours are
     // sent without it, and once it is ready the range is painted again.
-    if (const std::shared_ptr<Bundle> other = std::move(e.inject_waiting)) {
-        {
+    // (Every one of them: Markdown's front matter (YAML) and its inline
+    // text, say, each compiling at once.)
+    if (const std::vector<std::shared_ptr<Bundle>> waiting = std::move(e.inject_waiting); !waiting.empty()) {
+        e.inject_waiting.clear();
+        const u64 until = now_ns() + 10'000'000'000ull;
+        for (const std::shared_ptr<Bundle>& other : waiting) {
             std::unique_lock lk(other->mu);
-            const u64 until = now_ns() + 10'000'000'000ull;
             while (!(other->whole_done && !other->whole.empty()) && !(other->parts_done && other->parts_usable && !other->parts.empty()) && !(other->whole_done && other->parts_done)) {
                 other->cv.wait_for(lk, std::chrono::milliseconds(5));
                 if (superseded() || now_ns() > until) return;

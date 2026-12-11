@@ -132,6 +132,25 @@ const std::vector<LspServer>& builtin_lsp_servers() {
     return list;
 }
 
+// A crash's signal in words, the same on every system: strsignal() says
+// "Aborted" on Linux but "Abort trap: 6" on macOS.
+static std::string signal_words(int sig) {
+    switch (sig) {
+    case SIGABRT: return "Aborted";
+    case SIGSEGV: return "Segmentation fault";
+    case SIGBUS: return "Bus error";
+    case SIGILL: return "Illegal instruction";
+    case SIGFPE: return "Floating point exception";
+    case SIGKILL: return "Killed";
+    case SIGTERM: return "Terminated";
+    case SIGTRAP: return "Trace/breakpoint trap";
+    case SIGPIPE: return "Broken pipe";
+    default: break;
+    }
+    const char* s = strsignal(sig);
+    return s ? s : "a signal";
+}
+
 static void merged(std::string& out, json::Value base, json::Value over);
 
 namespace {
@@ -2668,7 +2687,7 @@ struct Lsp::Conn::Worker {
             m.kind = kInStopped;
             m.text = c.server.name + " stopped";
             // (How, where it went by itself: a crash's signal, an exit's code.)
-            if (ended >= 0 && WIFSIGNALED(ended)) m.text += std::string(" (") + (strsignal(WTERMSIG(ended)) ? strsignal(WTERMSIG(ended)) : "a signal") + ")";
+            if (ended >= 0 && WIFSIGNALED(ended)) m.text += " (" + signal_words(WTERMSIG(ended)) + ")";
             else if (ended >= 0 && WIFEXITED(ended) && WEXITSTATUS(ended) != 0) m.text += " (exit code " + std::to_string(WEXITSTATUS(ended)) + ")";
             c.push(std::move(m));
         }

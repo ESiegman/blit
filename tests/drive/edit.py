@@ -542,6 +542,22 @@ def test_markdown_inline_text(t):
     t.check("strong text, emphasis and a code span coloured", all(any(n in got for n in w) for w in (("text.strong", "markup.strong"), ("text.emphasis", "markup.italic"), ("text.literal", "markup.raw"))), True)
 
 
+def test_markdown_front_matter(t):
+    """A Markdown file's front matter coloured as YAML: only the grammar's
+    own injections query says so (blit's code blocks and inline text do not)."""
+    setup(t)
+    data = os.environ.get("XDG_DATA_HOME") or os.path.join(os.path.expanduser("~"), ".local", "share")
+    if not os.path.exists(os.path.join(data, "blit", "queries", "markdown", "injections.scm")):
+        t.skip("the Markdown grammar's injections are not installed")
+    if not os.path.exists(os.path.join(data, "blit", "parsers", "yaml.so")):
+        t.skip("the YAML grammar is not installed")
+    t.write("f.md", "---\ntitle: x\nn: 3\n---\n\n# T\n")
+    tokens = t.once("frame;settle;tokensdump", t.path("f.md"), size="1000x600")
+    if not tokens or not tokens[-1].startswith("markdown "):
+        t.skip("the Markdown grammar is not installed")
+    t.check("its keys and numbers coloured", "property" in tokens[-1] and "number" in tokens[-1], True)
+
+
 def test_undo_in_a_region_only(t):
     """Undo in the selection only (here, the cursor's line): the newest edit
     there undone where it is now, an edit made later elsewhere (one that
