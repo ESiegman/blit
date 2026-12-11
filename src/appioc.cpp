@@ -460,7 +460,13 @@ void App::ioc_done() {
             Doc* d = find_doc(ui.pic_doc);
             ui.picture = "pins:" + std::to_string(ui.pic_doc) + ":" + std::to_string(r.gen) + "/" + d->title;
             picture_made(ui.picture, r.rgba.data(), r.w, r.h, true);
-            if (d->image) ImageTabs::repoint(*d->image, ui.picture);
+            if (d->image) {
+                ImageTabs::repoint(*d->image, ui.picture);
+                size_t used = 0;
+                for (const IocPin& p : ui.ioc.pins()) used += !p.signal.empty();
+                ImageTabs::footer(*d->image, ui.mcu.ref + (ui.mcu.package.empty() ? std::string() : " " + ui.mcu.package) + " \xC2\xB7 " + std::to_string(used) + " of " + std::to_string(ui.mcu.pins.size()) + " pins assigned",
+                                  {{"+ - 0", "zoom"}, {"1", "actual size"}});
+            }
             dirty_ = true;
             continue;
         }

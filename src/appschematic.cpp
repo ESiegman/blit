@@ -536,6 +536,23 @@ void App::schematic_done() {
         picture_made(v.picture, r.rgba.data(), r.w, r.h, true);  // (painted over the theme's background)
         if (d->image) ImageTabs::repoint(*d->image, v.picture);
         v.message = v.sch && !v.sch->note.empty() ? v.sch->note : std::string();
+        // (Its bottom row: what is shown and chosen, and its own keys, not a picture's.)
+        if (d->image) {
+            if (v.fsm_mode) {
+                std::string info = std::to_string(v.fsms.size()) + (v.fsms.size() == 1 ? " state machine" : " state machines");
+                if (v.fsm >= 0 && static_cast<size_t>(v.fsm) < v.fsms.size()) info = v.fsms[static_cast<size_t>(v.fsm)].signal + " \xC2\xB7 " + info;
+                ImageTabs::footer(*d->image, info, {{"j k", "state"}, {"Enter", "its source"}, {"g w", "in the waves"}, {"+ - 0", "zoom"}});
+            } else {
+                std::string info;
+                if (const NlModule* m = shown_module(v)) info = std::to_string(m->cells.size()) + (m->cells.size() == 1 ? " cell" : " cells");
+                if (v.sch && v.lit >= 0 && static_cast<size_t>(v.lit) < v.sch->nodes.size()) {
+                    const SchNode& n = v.sch->nodes[static_cast<size_t>(v.lit)];
+                    info = (n.name.empty() ? n.label : n.label.empty() || n.label == n.name ? n.name : n.label + " " + n.name) + (info.empty() ? "" : " \xC2\xB7 " + info);
+                }
+                ImageTabs::footer(*d->image, info,
+                                  {{"h j k l", "move"}, {"Enter", "into"}, {"Backspace", "up"}, {"g d", "source"}, {"g w", "waves"}, {"v", v.gate ? "RTL" : "gates"}, {"+ - 0", "zoom"}});
+            }
+        }
         if (v.gate)
             if (const NlModule* m = shown_module(v)) {
                 const size_t in = static_cast<size_t>(std::ranges::count(v.cone, true));

@@ -49,6 +49,12 @@ struct ImageView {
     double cx = 0.5, cy = 0.5;  // the point of the picture at the middle of the tab (0 to 1 across it)
     u64 source = 0;             // the text tab this shows the picture of (an SVG's, Cmd+Shift+V), or 0
     std::string name;           // what its bottom row calls it, where that is not its file's name (a plot's title)
+    // A picture blit drew for a view of its own (a schematic, the Sizes'
+    // treemap, a package's pins): what its bottom row says of it in place
+    // of a picture's size and kind, and the view's own keys in place of the
+    // zoom's (ImageTabs::footer).
+    std::string footer;
+    std::vector<std::pair<std::string, std::string>> hints;
     // As drawn: where the picture may be, its size there, and the bottom row.
     int ax = 0, ay = 0, aw = 0, ah = 0;
     double scale = 1;
@@ -193,6 +199,12 @@ void ImageTabs::repoint(ImageView& v, const std::string& full) {
 }
 void ImageTabs::name(ImageView& v, std::string name) { v.name = std::move(name); }
 
+void ImageTabs::footer(ImageView& v, std::string info, std::vector<std::pair<std::string, std::string>> hints) {
+    if (v.footer == info && v.hints == hints) return;
+    v.footer = std::move(info), v.hints = std::move(hints);
+    v.key = 0;  // (its bottom row made again)
+}
+
 u64 ImageTabs::source(const ImageView& v) { return v.source; }
 
 namespace {
@@ -292,6 +304,9 @@ void ImageTabs::layout(std::span<const Placed> on_show, FrameDesc& fd, u64 frame
                 info += "   " + std::to_string(percent) + "%   " + p->kind;
                 if (!p->error.empty()) info = p->error + "   " + info, info_ink = kInkDiagnostic;
                 keys = "c";
+            } else if (!v.footer.empty() || !v.hints.empty()) {  // (a view's own words, and its zoom)
+                info = v.footer + (v.footer.empty() ? "" : "   ") + std::to_string(percent) + "%";
+                keys = "own";
             } else {
                 info = p->kind + "   " + std::to_string(p->full_w) + " × " + std::to_string(p->full_h) + "   " + size_text(p->bytes);
                 if (p->frame_gpu.size() > 1) info += "   " + std::to_string(p->frames) + " frames";
@@ -321,6 +336,13 @@ void ImageTabs::layout(std::span<const Placed> on_show, FrameDesc& fd, u64 frame
             } else if (v.data) {
                 const u32 kw = hints_width(kDataHints, font);
                 if (!keys.empty() && c + 3 + kw + edge < cols) put_hints(v.box, font, r, cols - edge - kw, kDataHints);
+            } else if (keys == "own") {  // (the view's keys, as many as fit)
+                std::vector<Hint> own;
+                for (const auto& [k, what] : v.hints) own.emplace_back(k, what);
+                const u32 room = cols > c + 3 + edge ? cols - c - 3 - edge : 0;
+                const std::vector<Hint> fit = fit_hints(own, room, font);
+                const u32 kw = hints_width(fit, font);
+                if (!fit.empty() && c + 3 + kw + edge <= cols) put_hints(v.box, font, r, cols - edge - kw, fit);
             } else {
                 const u32 kw = hints_width(kHints, font);
                 if (!keys.empty() && c + 3 + kw + edge < cols) put_hints(v.box, font, r, cols - edge - kw, kHints);
