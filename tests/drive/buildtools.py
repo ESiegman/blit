@@ -240,6 +240,13 @@ E sorry.v:2 sorry: Unpacked structs not supported.
 E sorry.v:10 sorry: Overriding the default variable lifetime is not yet supported.
 E sorry.v:15 sorry: concurrent_assertion_item not supported. Try -gno-assertions or -gsupported-assertions to turn this message off."""
     t.check('Icarus: sorry', got, expected)
+    # A covergroup Icarus cannot read: its cascade of syntax errors one problem, and why.
+    t.write("proj/cov.sv", "module tb;\n  logic clk, a;\n  covergroup cg @(posedge clk);\n    coverpoint a;\n  endgroup\n  cg c = new;\nendmodule\n")
+    got = scan(t, 'iverilog-cascade')
+    expected = """\
+problems: 1
+E cov.sv:3 syntax error (and 3 more, to line 6). Icarus has no covergroups: guard them with `ifndef __ICARUS__"""
+    t.check('Icarus: a cascade of syntax errors, one problem', got, expected)
     got = scan(t, 'iverilog-miss')
     expected = """\
 problems: 1
