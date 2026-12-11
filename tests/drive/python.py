@@ -792,7 +792,7 @@ END
 echo built
 """, 0o755)
     env = {"PATH": t.path("bin") + os.pathsep + os.environ["PATH"]}
-    got = run(t, "workdir:%s;frame;pywait;command:Build the Python package;buildwait;frame;pytools:wheel" % t.path("wh"), a, env=env, keep=lambda l: not l.startswith("blit: "))
+    got = run(t, "workdir:%s;frame;pywait;command:Build the Python package;buildwait;settle;frame;pytools:wheel" % t.path("wh"), a, env=env, keep=lambda l: not l.startswith("blit: "))  # (the wheel found and read on workers)
     check(t, "built, and the wheel's contents", got.split(" ;; ")[-1], "wh-0.1-py3-none-any.whl | Name: wh | Version: 0.1 | Requires-Dist: numpy>=1.20 |  | 2 files, 98 bytes |         92  wh-0.1.dist-info/METADATA |          6  wh/__init__.py")
 
 

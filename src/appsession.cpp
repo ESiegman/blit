@@ -117,7 +117,21 @@ std::string read_file(const std::string& path) {
     return out;
 }
 
-void write_file(const std::string& path, const std::string& text) { App::state_file_write(path, text); }
+// A file written whole: beside itself, then put in its place, so that a
+// crash or a full disk as it is written leaves the one before, never half
+// of one (App::state_file_write).
+bool write_whole(const std::string& path, std::string_view text) {
+    if (const size_t slash = path.find_last_of('/'); slash != std::string::npos) SDL_CreateDirectory(path.substr(0, slash).c_str());  // (and the folders above it)
+    const std::string tmp = path + ".tmp" + std::to_string(::getpid());  // (two blits on one folder each write whole files)
+    FILE* f = std::fopen(tmp.c_str(), "wb");
+    if (!f) return false;
+    const bool ok = std::fwrite(text.data(), 1, text.size(), f) == text.size();
+    if (std::fclose(f) == 0 && ok && std::rename(tmp.c_str(), path.c_str()) == 0) return true;
+    std::remove(tmp.c_str());
+    return false;
+}
+
+void write_file(const std::string& path, const std::string& text) { write_whole(path, text); }
 
 // The same, of a document's pieces (buf.snapshot), written as they are.
 void write_pieces(const std::string& path, const std::vector<Piece>& pieces) {
@@ -438,18 +452,8 @@ struct App::SessionUi {
 };
 
 // A state file of blit's (a session, an undo history, the working sets)
-// written whole: beside itself, then put in its place, so that a crash or
-// a full disk as it is written leaves the one before, never half of one.
-bool App::state_file_write(const std::string& path, std::string_view text) {
-    if (const size_t slash = path.find_last_of('/'); slash != std::string::npos) SDL_CreateDirectory(path.substr(0, slash).c_str());  // (and the folders above it)
-    const std::string tmp = path + ".tmp" + std::to_string(::getpid());  // (two blits on one folder each write whole files)
-    FILE* f = std::fopen(tmp.c_str(), "wb");
-    if (!f) return false;
-    const bool ok = std::fwrite(text.data(), 1, text.size(), f) == text.size();
-    if (std::fclose(f) == 0 && ok && std::rename(tmp.c_str(), path.c_str()) == 0) return true;
-    std::remove(tmp.c_str());
-    return false;
-}
+// written whole (write_whole).
+bool App::state_file_write(const std::string& path, std::string_view text) { return write_whole(path, text); }
 
 // Something done in turn on the session's writer thread (quitting waits
 // for it), not on the main thread; here and now before there is one.
