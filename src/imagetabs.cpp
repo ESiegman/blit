@@ -199,6 +199,12 @@ void ImageTabs::repoint(ImageView& v, const std::string& full) {
 }
 void ImageTabs::name(ImageView& v, std::string name) { v.name = std::move(name); }
 
+void ImageTabs::center(ImageView& v, double fx, double fy, double zoom) {
+    v.cx = std::clamp(fx, 0.0, 1.0), v.cy = std::clamp(fy, 0.0, 1.0);
+    if (v.scale < zoom) v.zoom = zoom;
+    else if (v.zoom == 0) v.zoom = v.scale;  // (fitted, but readable: kept at that scale, so that it can be centred)
+}
+
 void ImageTabs::footer(ImageView& v, std::string info, std::vector<std::pair<std::string, std::string>> hints) {
     if (v.footer == info && v.hints == hints) return;
     v.footer = std::move(info), v.hints = std::move(hints);
