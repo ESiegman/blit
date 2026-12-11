@@ -345,7 +345,7 @@ HdlIndex hdl_index(const std::vector<std::pair<std::string, std::string>>& files
     std::set<std::string> known;
     std::vector<std::pair<std::string, std::vector<Tok>>> toks;
     for (const auto& [path, text] : files) {
-        toks.push_back({path, tokens(text)});
+        toks.push_back({path, vhdl_source_name(path) ? std::vector<Tok>() : tokens(text)});  // (VHDL's: read below)
         const std::vector<Tok>& t = toks.back().second;
         for (size_t i = 0; i + 1 < t.size(); ++i)
             if ((t[i].text == "module" || t[i].text == "macromodule" || t[i].text == "interface" || t[i].text == "program") && t[i + 1].ident) {
@@ -497,6 +497,9 @@ HdlIndex hdl_index(const std::vector<std::pair<std::string, std::string>>& files
             i = stop;
         }
     }
+    for (const auto& [path, text] : files)
+        if (vhdl_source_name(path)) vhdl_index_into(path, text, &ix, &instantiated);
+    vhdl_link(&ix, &instantiated);
     for (const auto& [name, m] : ix.modules)
         if (!instantiated.contains(name)) ix.tops.push_back(name);
     return ix;

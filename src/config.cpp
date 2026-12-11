@@ -777,7 +777,8 @@ struct Parser {
         }
         if (key == "hdl.simulator") {
             std::string w;
-            if (!as_string(v, &w) || (w != "auto" && w != "icarus" && w != "verilator" && w != "xsim")) return warn(std::string(key) + " should be \"auto\", \"icarus\", \"verilator\" or \"xsim\"");
+            if (!as_string(v, &w) || (w != "auto" && w != "icarus" && w != "verilator" && w != "xsim" && w != "ghdl" && w != "nvc"))
+                return warn(std::string(key) + " should be \"auto\", \"icarus\", \"verilator\", \"xsim\", \"ghdl\" or \"nvc\"");
             c.hdl_simulator = w;
             return;
         }

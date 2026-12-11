@@ -407,6 +407,58 @@ static void xtrace() {
     check("x starts at a register", got, "tb.y@5|tb.u.y@5|tb.u.q@4 (its driver reads not)|");
 }
 
+static void vhdl() {
+    const std::string rx = "library ieee;\nuse ieee.std_logic_1164.all;\n\n-- a receiver\nentity UART_RX is\n  generic (W : integer := 8; DIV : natural);\n"
+                           "  port (clk, rst : in std_logic;\n        d : in std_logic_vector(W-1 downto 0);\n        q : out unsigned(7 downto 0));\nend entity;\n\n"
+                           "architecture rtl of uart_rx is\n  type state_t is (IDLE, RUN, DONE);\n  signal state, nxt : state_t;\n  constant K : integer := 3;\n"
+                           "  function f(x : integer) return integer is\n  begin\n    if x > 0 then return 1; end if;\n    return 0;\n  end function;\n"
+                           "begin\n  p : process(clk)\n  begin\n    if rising_edge(clk) then state <= nxt; end if;\n  end process;\nend architecture rtl;\n";
+    const std::string top = "entity top is\n  port (clk : in std_logic; o : out unsigned(7 downto 0));\nend top;\n"
+                            "architecture a of top is\n  signal r : std_logic;\nbegin\n  u_rx : entity work.uart_rx generic map (W => 8, DIV => 4)\n"
+                            "    port map (clk => clk, rst => r, d => open, q => o);\n  g : for i in 0 to 1 generate\n    U2 : component Uart_Rx port map (clk, r, open, open);\n"
+                            "  end generate g;\n  v : vmod port map (a => clk);\nend architecture;\n";
+    const std::string vmod = "module vmod(input a);\nendmodule\n";
+    const HdlIndex ix = hdl_index({{"/p/rx.vhd", rx}, {"/p/top.vhdl", top}, {"/p/vmod.v", vmod}});
+    check("vhdl modules", std::to_string(ix.modules.size()), "3");
+    std::string tops;
+    for (const std::string& t : ix.tops) tops += t + " ";
+    check("vhdl tops", tops, "top ");
+    const HdlModule& m = ix.modules.at("uart_rx");
+    check("entity place", std::to_string(m.at.line) + ":" + std::to_string(m.at.col), "5:8");
+    std::string ports;
+    for (const HdlPort& p : m.ports) ports += p.name + "/" + p.dir + "/" + p.type + (p.ranged ? "/" + std::to_string(p.msb) + ":" + std::to_string(p.lsb) : "") + " ";
+    check("entity ports", ports, "clk/input/std_logic rst/input/std_logic d/input/std_logic_vector(W-1 downto 0) q/output/unsigned(7 downto 0)/7:0 ");
+    std::string params;
+    for (const HdlParam& p : m.params) params += p.name + "=" + p.value + (p.local ? "(local)" : "") + " ";
+    check("generics and constants", params, "w=8 div= k=3(local) ");
+    check("signal type", m.signal_types.count("state") ? m.signal_types.at("state") : "", "state_t");
+    HdlEnum names;
+    check("enum names", hdl_signal_names(ix, m, "nxt", &names) && names.size() == 3 ? names[2].second : "", "DONE");
+    check("process label", m.labels.empty() ? "" : m.labels[0], "p");
+    const HdlModule& t = ix.modules.at("top");
+    std::string insts;
+    for (const HdlInstance& in : t.instances) {
+        insts += in.name + ":" + in.module + "@" + in.scope + "(";
+        for (const HdlConn& c : in.conns) insts += c.port + "=" + c.expr + ",";
+        insts += ") ";
+    }
+    check("instances", insts, "u_rx:uart_rx@(clk=clk,rst=r,d=,q=o,) u2:uart_rx@g(=clk,=r,=,=,) v:vmod@(a=clk,) ");
+    check("generic map", t.instances[0].params.size() == 2 ? t.instances[0].params[1].first + "=" + t.instances[0].params[1].second : "", "div=4");
+    check("port map close", std::to_string(t.instances[0].close.line) + ":" + std::to_string(t.instances[0].close.col), "8:54");
+    HdlPlace at;
+    std::string what;
+    check("vhdl path", hdl_path_place(ix, "top.u_rx.state", &at, &what) ? what + "@" + std::to_string(at.line) : "", "signal state in uart_rx@14");
+    check("vhdl instance text", vhdl_instance_text(m, "u", ""), "u : entity work.uart_rx\n    generic map (\n        w   => 8,\n        div => div\n    )\n    port map (\n"
+                                                                  "        clk => clk,\n        rst => rst,\n        d   => d,\n        q   => q\n    );\n");
+    const std::string bench = vhdl_testbench_text(m, "uart_rx_tb", "clk", "rst", false);
+    check("vhdl testbench", bench.find("signal d    : std_logic_vector(W-1 downto 0) := (others => '0');") != std::string::npos &&
+                                bench.find("constant w    : integer := 8;") != std::string::npos && bench.find("clk <= not clk after CLK_PERIOD / 2 when not done else '0';") != std::string::npos
+                            ? "ok" : bench, "ok");
+    std::string benches;
+    for (const auto& [l, n] : vhdl_testbenches("/p/tb.vhd", "entity tb is\nend;\narchitecture s of tb is begin end;\n")) benches += std::to_string(l) + n;
+    check("vhdl testbenches", benches, "0tb");
+}
+
 int main() {
     configs();
     regress();
@@ -415,6 +467,7 @@ int main() {
     uvm();
     regs();
     xtrace();
+    vhdl();
     if (failed) std::printf("%d failed\n", failed);
     else std::printf("sv: all passed\n");
     return failed ? 1 : 0;

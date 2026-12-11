@@ -7,6 +7,7 @@
 // module's source that names its signals, for the instance chosen in the
 // waves (the one the row chosen there is of, else the first).
 #include <algorithm>
+#include <cctype>
 #include <map>
 #include <memory>
 
@@ -46,7 +47,14 @@ struct App::HdlWaves {
 
 namespace {
 
-bool hdl_source(std::string_view path) { return path.ends_with(".sv") || path.ends_with(".v") || path.ends_with(".svh") || path.ends_with(".vh"); }
+bool hdl_source(std::string_view path) { return path.ends_with(".sv") || path.ends_with(".v") || path.ends_with(".svh") || path.ends_with(".vh") || vhdl_source_name(path); }
+
+// A VHDL name as the index keeps it: in lower case.
+std::string lower(std::string_view s) {
+    std::string out(s);
+    for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return out;
+}
 
 bool word_char(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '$'; }
 
@@ -58,7 +66,15 @@ const HdlModule* module_at(const HdlIndex& ix, const std::string& file, u32 line
         if (m.at.file != file) continue;
         if (m.at.line <= line && (!best || m.at.line > best->at.line)) best = &m;
     }
-    if (!best) return nullptr;
+    if (!best) {  // (a VHDL architecture in a file of its own, its entity in another: the entity whose signals it declares there)
+        u32 nearest = 0;
+        for (const auto& [name, m] : ix.modules)
+            if (m.vhdl)
+                for (const auto& [sig, at] : m.signals)
+                    if (at.file == file && at.line <= line && at.line >= nearest) best = &m, nearest = at.line;
+        if (end_line) *end_line = ~0u;
+        return best;
+    }
     for (const auto& [name, m] : ix.modules)
         if (m.at.file == file && m.at.line > best->at.line) next = std::min(next, m.at.line);
     if (end_line) *end_line = next;
@@ -161,7 +177,7 @@ void App::hdl_wave_add(const std::string& module, const std::string& name) {
     if (!v) return notify("No wave tab is open to add " + name + " to", 1);
     const u64 doc = pane->docs[tab]->id;
     const HdlWaveMap* m = hdl_wave_map(*v, doc);
-    if (!m) return notify("No Verilog sources found: no file list (files.f) in the working folder", 1);
+    if (!m) return notify("No Verilog or VHDL sources found: no file list (files.f) in the working folder", 1);
     std::vector<std::pair<std::string, u32>> found;  // (each instance with the signal: its path, its variable)
     if (const auto mod = m->of.find(module); mod != m->of.end())
         for (const auto& [inst, sigs] : mod->second)
@@ -193,7 +209,7 @@ void App::hdl_wave_add(const std::string& module, const std::string& name) {
 bool App::hdl_name_here(std::string* module, std::string* name, bool instances) {
     Doc* d = pane_->doc;
     if (!d || d->wave || d->sch || !hdl_source(d->ed.path)) {
-        notify("Not in a Verilog or SystemVerilog source", 1);
+        notify("Not in a Verilog, SystemVerilog or VHDL source", 1);
         return false;
     }
     const std::shared_ptr<const HdlIndex> ix = hdl_index_now();
@@ -214,6 +230,7 @@ bool App::hdl_name_here(std::string* module, std::string* name, bool instances) 
         notify("No module of the design here", 1);
         return false;
     }
+    if (m->vhdl) *name = lower(*name);
     if (!m->signals.contains(*name) && !(instances && std::ranges::any_of(m->instances, [&](const HdlInstance& in) { return in.name == *name; }))) {
         if (m->types.contains(*name)) notify(*name + " is a type in " + m->name + ", not a signal", 1);
         else if (const auto v = m->values.find(*name); v != m->values.end()) notify(*name + " is a value of " + v->second + ", not a signal", 1);
@@ -275,6 +292,12 @@ void App::hdl_drivers_text(const std::string& module, const std::string& name, c
         std::string line = text.substr(at, nl - at);
         at = nl + 1;
         if (ln < m.at.line) continue;
+        std::string as_written;
+        if (m.vhdl) {  // (VHDL: -- comments blanked, its names in any case)
+            if (const size_t c = line.find("--"); c != std::string::npos) line.resize(c);
+            as_written = line;
+            line = lower(line);
+        }
         // (block comments blanked)
         for (size_t i = 0; i < line.size(); ++i) {
             if (in_block_comment) {
@@ -299,7 +322,40 @@ void App::hdl_drivers_text(const std::string& module, const std::string& name, c
                 ++e;
                 while (e < line.size() && line[e] == ' ') ++e;
             }
-            if (e < line.size() && ((line[e] == '=' && (e + 1 >= line.size() || line[e + 1] != '=')) || line.compare(e, 2, "<=") == 0)) {
+            if (m.vhdl && e < line.size() && line[e] == '(') {  // (a part of it: q(3 downto 0) <=)
+                int depth = 0;
+                for (; e < line.size(); ++e) {
+                    if (line[e] == '(') ++depth;
+                    else if (line[e] == ')' && --depth == 0) break;
+                }
+                ++e;
+                while (e < line.size() && line[e] == ' ') ++e;
+            }
+            if (m.vhdl) {
+                // (`name <=` or `name :=` at a statement's start; else wired
+                // to an instance's output in its port map, `q => name`)
+                size_t s = col;
+                while (s > 0 && (line[s - 1] == ' ' || line[s - 1] == '\t')) --s;
+                const std::string_view head = std::string_view(line).substr(0, s);
+                const bool start = s == 0 || head.ends_with(";") || head.ends_with("begin") || head.ends_with("then") || head.ends_with("else") || head.ends_with("=>") ||
+                                   head.ends_with(":") || head.ends_with("generate") || head.ends_with("loop");
+                if (start && e + 1 < line.size() && (line.compare(e, 2, "<=") == 0 || line.compare(e, 2, ":=") == 0)) driver = true;
+                else if (head.ends_with("=>")) {
+                    size_t q = s - 2;
+                    while (q > 0 && line[q - 1] == ' ') --q;
+                    size_t ps = q;
+                    while (ps > 0 && word_char(line[ps - 1])) --ps;
+                    const HdlInstance* in = nullptr;
+                    for (const HdlInstance* i : insts)
+                        if (i->at.line <= ln) in = i;
+                    if (in && ps < q)
+                        if (const auto pm = ix->modules.find(in->module); pm != ix->modules.end()) {
+                            const std::string port = lower(line.substr(ps, q - ps));
+                            for (const HdlPort& p : pm->second.ports)
+                                if (lower(p.name) == port) driver = p.dir != "input";
+                        }
+                }
+            } else if (e < line.size() && ((line[e] == '=' && (e + 1 >= line.size() || line[e + 1] != '=')) || line.compare(e, 2, "<=") == 0)) {
                 // (`<=` after an `if (` or in a condition is a comparison: only at a statement's start)
                 size_t s = col;
                 while (s > 0 && line[s - 1] == ' ') --s;
@@ -308,7 +364,7 @@ void App::hdl_drivers_text(const std::string& module, const std::string& name, c
                                    head.ends_with("assign") || head.ends_with("{");
                 driver = line[e] == '=' || start;
             }
-            if (!driver) {  // (wired to an instance's output: .q(name))
+            if (!driver && !m.vhdl) {  // (wired to an instance's output: .q(name))
                 size_t p = col;
                 while (p > 0 && line[p - 1] == ' ') --p;
                 if (p > 0 && line[p - 1] == '(') {
@@ -324,7 +380,7 @@ void App::hdl_drivers_text(const std::string& module, const std::string& name, c
                     }
                 }
             }
-            std::string shown = line;
+            std::string shown = m.vhdl ? as_written : line;
             const size_t lead = shown.find_first_not_of(" \t");
             shown = lead == std::string::npos ? std::string() : shown.substr(lead);
             rows.push_back({driver, ln, static_cast<u32>(col + 1), shown});
@@ -418,7 +474,7 @@ void App::hdl_wave_marks(FrameDesc& fd) {
                 std::string said;
                 std::vector<std::string_view> seen;
                 for (const auto& [col, word] : names_in(text)) {
-                    const auto s = sigs->find(std::string(word));
+                    const auto s = sigs->find(m->vhdl ? lower(word) : std::string(word));
                     if (s == sigs->end() || std::ranges::find(seen, word) != seen.end()) continue;
                     seen.push_back(word);
                     std::string value;

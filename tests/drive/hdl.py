@@ -1788,3 +1788,88 @@ def test_a_spice_netlist_run(t):
     t.check("the page", "# SPICE: ac.cir" in got, True)
     t.check("the -3 dB point", re.search(r"\| v\(out\) \| 0\.00 dB \| 1(59|60)(\.\d+)? kHz \|", got) is not None, True)
     t.check("the operating point", "| v(out) | 1 V |" in got, True)
+
+
+VHDL_RX = """library ieee;
+use ieee.std_logic_1164.all;
+
+entity Uart_Rx is
+    generic (W : integer := 8);
+    port (
+        clk : in std_logic;
+        rst : in std_logic;
+        d   : in std_logic_vector(W-1 downto 0);
+        q   : out std_logic_vector(W-1 downto 0)
+    );
+end entity;
+
+architecture rtl of uart_rx is
+    type state_t is (IDLE, RUN);
+    signal state : state_t;
+begin
+    process(clk)
+    begin
+        if rising_edge(clk) then
+            if rst = '1' then state <= IDLE; else state <= RUN; end if;
+            q <= d;
+        end if;
+    end process;
+end architecture;
+"""
+
+VHDL_TOP = """library ieee;
+use ieee.std_logic_1164.all;
+
+entity top is
+    port (clk : in std_logic; o : out std_logic_vector(7 downto 0));
+end entity;
+
+architecture rtl of top is
+    signal r : std_logic;
+    signal x : std_logic_vector(7 downto 0);
+begin
+
+    u_rx : entity work.uart_rx
+        generic map (W => 8)
+        port map (clk => clk, rst => r, d => x, q => o);
+end architecture;
+"""
+
+
+def test_vhdl(t):
+    # A VHDL design gets what a Verilog one does: its hierarchy (entities
+    # and their instances), the path map (a dump's top.u_rx.state to its
+    # declaration), an instance of an entity written at the cursor as VHDL,
+    # its missing ports connected (`clk => clk`), a testbench written in
+    # VHDL, the drivers of a signal from its lines; and the schematic says
+    # plainly that yosys needs GHDL's plugin where it has none (a stand-in
+    # yosys without it here).
+    t.write("v/rtl/uart_rx.vhd", VHDL_RX)
+    t.write("v/rtl/top.vhd", VHDL_TOP)
+    t.write("v/files.f", "rtl/uart_rx.vhd\nrtl/top.vhd\n")
+    t.write("bin/yosys", "#!/bin/sh\ncase \"$*\" in\n*'-m ghdl'*) echo \"ERROR: Can't load module './ghdl'\"; exit 1;;\n*'help ghdl'*) echo 'No such command or cell type: ghdl'; exit 0;;\nesac\nexit 0\n", 0o755)
+    t.init(INIT + "blit.opt.editor.modal = true\nblit.opt.hdl.drivers = \"text\"\n")
+    p = t.path("v")
+    env = {"PATH": t.path("bin") + ":" + os.environ.get("PATH", "")}
+    got = run(t, "workdir:%s;command:Show the design hierarchy;frame;finddump" % p, p + "/rtl/top.vhd", cwd=p)
+    last = got.split(" ;; ")[-1]
+    t.check("the hierarchy: top, and its uart_rx instance", "u_rx : uart_rx" in last and "top" in last, True)
+    got = run(t, "workdir:%s;hdlpath:top.u_rx.state;frame;statusdump" % p, p + "/rtl/top.vhd", cwd=p)
+    t.check("a dump's path to the VHDL declaration: state in uart_rx", "Ln 16, Col 12" in got.split(" ;; ")[-1] and "uart_rx.vhd" in got, True)
+    got = run(t, "workdir:%s;vim:12G;command:Insert an instance of a module…;frame;text:uart_rx;key:Return;frame;vim::w<CR>;frame" % p, p + "/rtl/top.vhd", cwd=p)
+    text = open(p + "/rtl/top.vhd").read()
+    t.check("an instance of the entity, written as VHDL on the blank line",
+            "    u_uart_rx : entity work.uart_rx\n        generic map (\n            w => 8\n        )\n        port map (\n            clk => clk,\n" in text, True)
+    t.write("v/rtl/top.vhd", VHDL_TOP.replace("port map (clk => clk, rst => r, d => x, q => o)", "port map (rst => r, d => x)"))
+    run(t, "workdir:%s;vim:13G;command:Add the instance's missing ports;frame;vim::w<CR>;frame" % p, p + "/rtl/top.vhd", cwd=p)
+    text = open(p + "/rtl/top.vhd").read()
+    t.check("its ports connected, VHDL's way", "port map (rst => r, d => x, clk => clk, q => open)" in text, True)
+    run(t, "workdir:%s;command:Write a testbench for a module…;frame;text:uart_rx;key:Return;frame" % p, p + "/rtl/uart_rx.vhd", cwd=p)
+    tb = open(p + "/rtl/uart_rx_tb.vhd").read()
+    for what, part in (("the entity", "entity uart_rx_tb is\nend entity uart_rx_tb;"), ("its signals", "    signal d    : std_logic_vector(W-1 downto 0) := (others => '0');"),
+                       ("the clock", "    clk <= not clk after CLK_PERIOD / 2 when not done else '0';"), ("the instance", "    dut : entity work.uart_rx\n")):
+        t.check("a VHDL testbench: " + what, part in tb, True)
+    got = run(t, "workdir:%s;vim:21G;vim:31|;command:Show the drivers and loads of the signal at the cursor;frame;finddump" % p, p + "/rtl/uart_rx.vhd", cwd=p)
+    t.check("the drivers of state, from its lines", "drives  21: if rst = '1' then state <= IDLE" in got and "q <= d" not in got, True)
+    got = run(t, "workdir:%s;command:Show the schematic;schematicwait;frame;schematicwait;schematicdump" % p, p + "/rtl/top.vhd", cwd=p, env=env)
+    t.check("no GHDL plugin: said so", "GHDL's yosys plugin" in got, True)

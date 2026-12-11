@@ -729,6 +729,7 @@ private:
     void hdl_ila_setup();
     void hdl_testbench();
     void hdl_run_testbench(const std::string& which = {});
+    void hdl_run_vhdl_testbench(const std::string& which);
     void hdl_fuzz();  // "Fuzz the design with coverage (Verilator)…" (appfuzz.cpp)
     void hdl_fuzz_run(const std::string& top, double seconds);
     void fuzz_ended(const std::string& dir, const std::string& name, int status);

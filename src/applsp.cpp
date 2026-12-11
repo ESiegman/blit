@@ -1859,13 +1859,20 @@ bool App::format_with_program() {
     Doc& d = *pane_->doc;
     const std::string lang = file_language();
     const auto it = cfg_.format_programs.find(lang);
-    if (it == cfg_.format_programs.end() || it->second.empty()) return false;
+    // (VHDL with none set: VSG's fixes where it is installed here, on a copy
+    // of the text, as vsg changes a file in place; what it cannot fix is
+    // left, and is no failure)
+    std::vector<std::string> vsg;
+    if ((it == cfg_.format_programs.end() || it->second.empty()) && lang == "vhdl" && !is_remote(full_path(d.ed.path)) && !Lsp::find_program("vsg").empty())
+        vsg = {"sh", "-c", "d=$(mktemp -d) && cat > \"$d/f.vhd\" && { vsg -f \"$d/f.vhd\" --fix >/dev/null 2>&1; cat \"$d/f.vhd\"; rm -rf \"$d\"; }"};
+    if (vsg.empty() && (it == cfg_.format_programs.end() || it->second.empty())) return false;
+    const std::vector<std::string>& program = vsg.empty() ? it->second : vsg;
     std::string host, there;
     const std::string full = full_path(d.ed.path);
     const bool remote = split_remote(full, &host, &there);
     const std::string file = remote ? there : full;
     std::vector<std::string> argv;
-    for (std::string w : it->second) {
+    for (std::string w : program) {
         for (size_t at = w.find("{file}"); at != std::string::npos; at = w.find("{file}", at + file.size())) w.replace(at, 6, file);
         argv.push_back(std::move(w));
     }

@@ -11,6 +11,7 @@
 //     TOP.top.gen[3].u, Quartus's top|u_rx) to the place in the source that
 //     declares it.
 #include <map>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -77,6 +78,7 @@ struct HdlModule {
     // A state machine's states that are localparams, not an enum: for each
     // signal a `case (signal)` is on, the localparams its items are named by.
     std::map<std::string, HdlEnum> case_names;
+    bool vhdl = false;  // a VHDL entity (with its architectures): its names all in lower case
 };
 
 struct HdlIndex {
@@ -137,5 +139,22 @@ std::vector<HdlCheck> hdl_checks(std::string_view text);
 // An instance's text for a module: its parameters with their defaults,
 // its ports each by name and lined up, `ind` before each line.
 std::string hdl_instance_text(const HdlModule& m, const std::string& name, const std::string& ind);
+
+// VHDL (vhdlindex.cpp), in the same index: an entity is a module (its
+// generics its parameters), its architectures' signals, constants,
+// enumeration types, generate labels and instances (`u : entity work.e
+// port map (...)`, a component's) are its own. hdl_index reads a .vhd or
+// .vhdl source this way.
+bool vhdl_source_name(std::string_view path);
+void vhdl_index_into(const std::string& path, std::string_view text, HdlIndex* ix, std::set<std::string>* instantiated);
+void vhdl_link(HdlIndex* ix, std::set<std::string>* instantiated);  // (after every source: the modules the instances name)
+// An instance of an entity (`u : entity work.e generic map (...) port map
+// (...);`), `ind` before each line; and a testbench for it: its clock
+// toggling (`clock`, "" for none), its reset (`reset`, active low if
+// `reset_low`) held at the start, its inputs at '0'.
+std::string vhdl_instance_text(const HdlModule& m, const std::string& name, const std::string& ind);
+std::string vhdl_testbench_text(const HdlModule& m, const std::string& tb, const std::string& clock, const std::string& reset, bool reset_low);
+// A VHDL source's testbenches: its entities with no ports, each its line (from 0) and name.
+std::vector<std::pair<u32, std::string>> vhdl_testbenches(const std::string& path, std::string_view text);
 
 }  // namespace blit
