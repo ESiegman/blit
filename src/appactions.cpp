@@ -120,7 +120,8 @@ std::string stm32_rdp_check(const Board& b, int want) {
     if (o.regs.empty()) return {};
     const std::string read = option_registers_read(o, probe_rs_options(b), stm32_openocd(b));
     const std::string reg = o.regs[o.rdp_reg].name;
-    std::string level = o.rdp_bits ? "l=$(( (0x$v >> " + std::to_string(o.rdp_shift) + ") & 1 ))"
+    // (RDPRT: 0 level 0, 1 level 1, 3 (on an F0 or F3) level 2.)
+    std::string level = o.rdp_bits ? "x=$(( (0x$v >> " + std::to_string(o.rdp_shift) + ") & " + std::to_string(o.rdp_mask) + " )); if [ $x -ge 2 ]; then l=2; else l=$x; fi"
                                    : "r=$(( (0x$v >> " + std::to_string(o.rdp_shift) + ") & 255 )); if [ $r -eq 170 ]; then l=0; elif [ $r -eq 204 ]; then l=2; else l=1; fi";
     return "; out=$( { " + read + "; } 2>&1 ); v=$(printf '%s\n' \"$out\" | sed -n 's/^BLIT-OPT " + reg + " //p' | head -n 1); "
            "if [ -z \"$v\" ]; then echo \"blit: could not read the option bytes back to check the protection: $out\" >&2; exit 1; fi; " + level + "; "

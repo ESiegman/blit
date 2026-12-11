@@ -180,27 +180,50 @@ std::string rdp_words(u32 v) {
 
 }  // namespace
 
+// (The flash interface's base and the option registers' offsets, each
+// family's own, as ST's CMSIS device headers give them
+// (github.com/STMicroelectronics/cmsis-device-<family>, Include/):
+//   H7  stm32h743xx.h  FLASH_R_BASE 0x52002000: OPTSR_CUR 0x1C, PRAR_CUR1 0x28, SCAR_CUR1 0x30, WPSN_CUR1 0x38, BOOT_CUR 0x40
+//   F2/F4/F7  stm32f207xx.h, stm32f411xe.h, stm32f767xx.h  FLASH_R_BASE 0x40023C00: OPTCR 0x14
+//   L4/G4  stm32l476xx.h, stm32g474xx.h  FLASH_R_BASE 0x40022000: OPTR 0x20, WRP1AR 0x2C, WRP1BR 0x30
+//   G0  stm32g071xx.h  FLASH_R_BASE 0x40022000: the same offsets, OPTR's fields elsewhere
+//   WB  stm32wb55xx.h  FLASH_REG_BASE 0x58004000 (AHB4): OPTR 0x20, WRP1AR 0x2C, WRP1BR 0x30
+//   WL  stm32wl55xx.h  FLASH_REG_BASE 0x58004000 (AHB3): the same
+//   L5  stm32l552xx.h  FLASH_R_BASE_NS 0x40022000: OPTR 0x40, WRP1AR 0x58, WRP1BR 0x5C (the non-secure
+//       alias, which a debugger reads with TrustZone on or off)
+//   F0/F1/F3  stm32f072xb.h, stm32f103xb.h, stm32f303xc.h  FLASH_R_BASE 0x40022000: OBR 0x1C, WRPR 0x20;
+//       OBR's RDPRT one bit on the F1, two on the F0/F3 (3: level 2).)
 Stm32Options stm32_options(std::string_view chip) {
     const std::string c = lower_key(chip);
     Stm32Options o;
-    if (c.starts_with("stm32h7")) {  // (RM0433: FLASH at 0x52002000; the _CUR registers, written through their _PRG)
+    auto at = [&](u32 base, std::initializer_list<std::pair<const char*, u32>> offs) {
+        o.base = base;
+        for (const auto& [name, off] : offs) o.regs.push_back({name, base + off});
+    };
+    if (c.starts_with("stm32h7")) {  // (the _CUR registers, written through their _PRG)
         o.family = "stm32h7x";
-        o.regs = {{"OPTSR_CUR", 0x5200201C}, {"PRAR_CUR1", 0x52002028}, {"SCAR_CUR1", 0x52002030}, {"WPSN_CUR1", 0x52002038}, {"BOOT_CUR", 0x52002040}};
+        at(0x52002000, {{"OPTSR_CUR", 0x1C}, {"PRAR_CUR1", 0x28}, {"SCAR_CUR1", 0x30}, {"WPSN_CUR1", 0x38}, {"BOOT_CUR", 0x40}});
         o.rdp_reg = 0, o.rdp_shift = 8;
-    } else if (c.starts_with("stm32f2") || c.starts_with("stm32f4") || c.starts_with("stm32f7")) {  // (RM0090: FLASH_OPTCR)
+    } else if (c.starts_with("stm32f2") || c.starts_with("stm32f4") || c.starts_with("stm32f7")) {
         o.family = "stm32f2x";
-        o.regs = {{"OPTCR", 0x40023C14}};
+        at(0x40023C00, {{"OPTCR", 0x14}});
         o.rdp_reg = 0, o.rdp_shift = 8;
-    } else if (c.starts_with("stm32l4") || c.starts_with("stm32g0") || c.starts_with("stm32g4") || c.starts_with("stm32wb") || c.starts_with("stm32wl") ||
-               c.starts_with("stm32l5")) {  // (RM0351: FLASH_OPTR at 0x40022020)
+    } else if (c.starts_with("stm32wb") || c.starts_with("stm32wl")) {
         o.family = "stm32l4x";
-        o.regs = {{"OPTR", 0x40022020}};
-        if (c.starts_with("stm32l4") || c.starts_with("stm32g4")) o.regs.push_back({"WRP1AR", 0x4002202C}), o.regs.push_back({"WRP1BR", 0x40022030});
+        at(0x58004000, {{"OPTR", 0x20}, {"WRP1AR", 0x2C}, {"WRP1BR", 0x30}});
         o.rdp_reg = 0, o.rdp_shift = 0;
-    } else if (c.starts_with("stm32f0") || c.starts_with("stm32f1") || c.starts_with("stm32f3")) {  // (RM0008: FLASH_OBR and FLASH_WRPR)
+    } else if (c.starts_with("stm32l5")) {
+        o.family = "stm32l4x";
+        at(0x40022000, {{"OPTR", 0x40}, {"WRP1AR", 0x58}, {"WRP1BR", 0x5C}});
+        o.rdp_reg = 0, o.rdp_shift = 0;
+    } else if (c.starts_with("stm32l4") || c.starts_with("stm32g0") || c.starts_with("stm32g4")) {
+        o.family = "stm32l4x";
+        at(0x40022000, {{"OPTR", 0x20}, {"WRP1AR", 0x2C}, {"WRP1BR", 0x30}});
+        o.rdp_reg = 0, o.rdp_shift = 0;
+    } else if (c.starts_with("stm32f0") || c.starts_with("stm32f1") || c.starts_with("stm32f3")) {
         o.family = "stm32f1x";
-        o.regs = {{"OBR", 0x4002201C}, {"WRPR", 0x40022020}};
-        o.rdp_reg = 0, o.rdp_shift = 1, o.rdp_bits = true;
+        at(0x40022000, {{"OBR", 0x1C}, {"WRPR", 0x20}});
+        o.rdp_reg = 0, o.rdp_shift = 1, o.rdp_bits = true, o.rdp_mask = c.starts_with("stm32f1") ? 1 : 3;
     }
     return o;
 }
@@ -289,28 +312,82 @@ std::vector<BoardValue> decode_option_registers(std::string_view chip, std::stri
                 {"nRST_STDBY", 7, 1, "1: no reset entering Standby mode", -2}});
         fields("Write Protection", "OPTCR", {{"nWRP", 16, 12, "a bit per sector: 0 protected", -2}});
     } else if (o.family == "stm32l4x") {
+        // (Written at the register's own offset: OPTR is 0x20 on most, 0x40
+        // on the L5. The fields of OPTR from each family's CMSIS header.)
+        const std::string c = lower_key(chip);
+        auto off = [&](std::string_view name) {
+            for (const OptionRegister& r : o.regs)
+                if (r.name == name) return static_cast<int>(r.addr - o.base);
+            return -2;
+        };
+        const int optr = off("OPTR"), wrpa = off("WRP1AR"), wrpb = off("WRP1BR");
+        const bool g0 = c.starts_with("stm32g0"), wbl = c.starts_with("stm32wb") || c.starts_with("stm32wl"), l5 = c.starts_with("stm32l5");
         fields("Read Out Protection", "OPTR", {{"RDP", 0, 8, "", -1}});
-        fields("User Configuration", "OPTR",
-               {{"BOR_LEV", 8, 3, "Brown-out reset level (0: 1.7 V ... 4: 2.8 V)", 0x20},
-                {"nRST_STOP", 12, 1, "1: no reset entering Stop mode", 0x20},
-                {"nRST_STDBY", 13, 1, "1: no reset entering Standby mode", 0x20},
-                {"IWDG_SW", 16, 1, "1: the watchdog started by software", 0x20},
-                {"WWDG_SW", 19, 1, "1: the window watchdog started by software", 0x20},
-                {"nBOOT1", 23, 1, "with BOOT0, where it boots", 0x20}});
-        fields("Write Protection", "WRP1AR", {{"WRP1A_STRT", 0, 8, "first page of area A", 0x2C}, {"WRP1A_END", 16, 8, "last page (start > end: none)", 0x2C}});
-        fields("Write Protection", "WRP1BR", {{"WRP1B_STRT", 0, 8, "first page of area B", 0x30}, {"WRP1B_END", 16, 8, "last page (start > end: none)", 0x30}});
+        if (g0) {
+            fields("User Configuration", "OPTR",
+                   {{"BOR_EN", 8, 1, "1: brown-out reset on", optr},
+                    {"BORR_LEV", 9, 2, "Brown-out reset level, rising (0: 2.1 V ... 3: 2.8 V)", optr},
+                    {"BORF_LEV", 11, 2, "Brown-out reset level, falling (0: 2.0 V ... 3: 2.7 V)", optr},
+                    {"nRST_STOP", 13, 1, "1: no reset entering Stop mode", optr},
+                    {"nRST_STDBY", 14, 1, "1: no reset entering Standby mode", optr},
+                    {"IWDG_SW", 16, 1, "1: the watchdog started by software", optr},
+                    {"WWDG_SW", 19, 1, "1: the window watchdog started by software", optr},
+                    {"nBOOT_SEL", 24, 1, "1: BOOT0 from nBOOT0, 0: from the BOOT0 pin", optr},
+                    {"nBOOT1", 25, 1, "with BOOT0, where it boots", optr},
+                    {"nBOOT0", 26, 1, "BOOT0 when nBOOT_SEL is 1", optr}});
+        } else {
+            // (An STM32WB's and WL's BOR_LEV is a bit up, at 9: bit 8 is ESE,
+            // the radio stack's security, which only ST's firmware sets.)
+            if (wbl) fields("User Configuration", "OPTR", {{"ESE", 8, 1, "1: the wireless stack's security on (set by ST's firmware)", -2}});
+            fields("User Configuration", "OPTR",
+                   {{"BOR_LEV", wbl ? 9u : 8u, 3, "Brown-out reset level (0: 1.7 V ... 4: 2.8 V)", optr},
+                    {"nRST_STOP", 12, 1, "1: no reset entering Stop mode", optr},
+                    {"nRST_STDBY", 13, 1, "1: no reset entering Standby mode", optr},
+                    {"IWDG_SW", 16, 1, "1: the watchdog started by software", optr},
+                    {"WWDG_SW", 19, 1, "1: the window watchdog started by software", optr}});
+            if (l5)
+                fields("User Configuration", "OPTR",
+                       {{"SWAP_BANK", 20, 1, "1: banks 1 and 2 swapped", optr},
+                        {"DBANK", 22, 1, "1: the flash as two banks", optr},
+                        {"nSWBOOT0", 26, 1, "0: BOOT0 from nBOOT0, 1: from the BOOT0 pin", optr},
+                        {"nBOOT0", 27, 1, "BOOT0 when nSWBOOT0 is 0", optr},
+                        {"TZEN", 31, 1, "1: TrustZone on (set with STM32CubeProgrammer)", -2}});
+            else
+                fields("User Configuration", "OPTR", {{"nBOOT1", 23, 1, "with BOOT0, where it boots", optr}});
+            if (wbl || c.starts_with("stm32g4"))
+                fields("User Configuration", "OPTR",
+                       {{"nSWBOOT0", 26, 1, "0: BOOT0 from nBOOT0, 1: from the BOOT0 pin", optr}, {"nBOOT0", 27, 1, "BOOT0 when nSWBOOT0 is 0", optr}});
+        }
+        // (The areas' page numbers: 8 bits on the L4 and WB, 7 on the G4, WL
+        // and L5, 6 on the G0.)
+        const u32 pages = g0 ? 6 : (l5 || c.starts_with("stm32g4") || c.starts_with("stm32wl")) ? 7 : 8;
+        const char* a0 = l5 ? "WRP1A_PSTRT" : "WRP1A_STRT";
+        const char* a1 = l5 ? "WRP1A_PEND" : "WRP1A_END";
+        const char* b0 = l5 ? "WRP1B_PSTRT" : "WRP1B_STRT";
+        const char* b1 = l5 ? "WRP1B_PEND" : "WRP1B_END";
+        fields("Write Protection", "WRP1AR", {{a0, 0, pages, "first page of area A", wrpa}, {a1, 16, pages, "last page (start > end: none)", wrpa}});
+        fields("Write Protection", "WRP1BR", {{b0, 0, pages, "first page of area B", wrpb}, {b1, 16, pages, "last page (start > end: none)", wrpb}});
     } else if (o.family == "stm32f1x") {
+        // (The F1's OBR: RDPRT bit 1, the user bits from 2, Data0 at 10. The
+        // F0's and F3's: RDPRT bits 1-2, the user bits from 8, Data0 at 16.)
         u32 obr = 0;
         if (value_of("OBR", &obr)) {
+            const u32 x = (obr >> 1) & o.rdp_mask;
             BoardValue b;
-            b.section = "Read Out Protection", b.name = "RDPRT", b.value = std::to_string((obr >> 1) & 1u);
-            b.words = (obr >> 1) & 1u ? "Level 1, the flash cannot be read by a debugger; going back erases it" : "Level 0, no protection";
-            b.reg = -1, b.mask = 2, b.shift = 1;
+            b.section = "Read Out Protection", b.name = "RDPRT", b.value = std::to_string(x);
+            b.words = x == 0 ? "Level 0, no protection" : x == 1 ? "Level 1, the flash cannot be read by a debugger; going back erases it" : "Level 2, the debug port off for good";
+            b.reg = -1, b.mask = o.rdp_mask << 1, b.shift = 1;
             rows.push_back(std::move(b));
         }
-        fields("User Configuration", "OBR",
-               {{"WDG_SW", 2, 1, "1: the watchdog started by software", -2}, {"nRST_STOP", 3, 1, "1: no reset entering Stop mode", -2}, {"nRST_STDBY", 4, 1, "1: no reset entering Standby mode", -2},
-                {"Data0", 10, 8, "user data 0", -2}, {"Data1", 18, 8, "user data 1", -2}});
+        if (o.rdp_mask == 1)
+            fields("User Configuration", "OBR",
+                   {{"WDG_SW", 2, 1, "1: the watchdog started by software", -2}, {"nRST_STOP", 3, 1, "1: no reset entering Stop mode", -2}, {"nRST_STDBY", 4, 1, "1: no reset entering Standby mode", -2},
+                    {"Data0", 10, 8, "user data 0", -2}, {"Data1", 18, 8, "user data 1", -2}});
+        else
+            fields("User Configuration", "OBR",
+                   {{"WDG_SW", 8, 1, "1: the watchdog started by software", -2}, {"nRST_STOP", 9, 1, "1: no reset entering Stop mode", -2}, {"nRST_STDBY", 10, 1, "1: no reset entering Standby mode", -2},
+                    {"nBOOT1", 12, 1, "with BOOT0, where it boots", -2}, {"VDDA_MONITOR", 13, 1, "1: the analog supply watched", -2},
+                    {"Data0", 16, 8, "user data 0", -2}, {"Data1", 24, 8, "user data 1", -2}});
         fields("Write Protection", "WRPR", {{"WRP", 0, 32, "a bit per group of pages: 0 protected", -2}});
     }
     return rows;
@@ -318,7 +395,7 @@ std::vector<BoardValue> decode_option_registers(std::string_view chip, std::stri
 
 int option_rdp_level(std::string_view chip, std::string_view out) {
     for (const BoardValue& r : decode_option_registers(chip, out)) {
-        if (r.name == "RDPRT") return r.value == "1" ? 1 : 0;
+        if (r.name == "RDPRT") return r.value == "0" ? 0 : r.value == "1" ? 1 : 2;
         if (r.name != "RDP") continue;
         const u32 v = static_cast<u32>(std::stoul(r.value, nullptr, 16));
         return v == 0xAA ? 0 : v == 0xCC ? 2 : 1;
@@ -331,9 +408,9 @@ std::string option_byte_warning(std::string_view chip, std::string_view name, st
     const std::string n = upper(name);
     unsigned long long v = 0;
     const bool number = ob_number(value, &v);
-    // (Level 0 is RDP 0xAA, or an STM32F1's RDPRT bit cleared; level 2,
-    // 0xCC, is option_byte_effect's.)
-    const bool level1 = (n == "RDP" && !(number && (v == 0xAA || v == 0xCC))) || (n == "RDPRT" && !(number && v == 0));
+    // (Level 0 is RDP 0xAA, or RDPRT 0 on an F0/F1/F3; level 2, RDP 0xCC
+    // or RDPRT 3, is option_byte_effect's.)
+    const bool level1 = (n == "RDP" && !(number && (v == 0xAA || v == 0xCC))) || (n == "RDPRT" && !(number && (v == 0 || v >= 2)));
     if (level1) return "Read-out protection level 1: the debugger can no longer read the flash, and going back to level 0 erases all of it, the program and any data kept there";
     return {};
 }
@@ -345,9 +422,10 @@ std::string option_byte_effect(std::string_view chip, std::string_view name, std
     unsigned long long v = 0;
     const bool number = ob_number(value, &v);
     // (Read-out protection level 2 is 0xCC on every STM32 with RDP; on the
-    // H7 it is RDP too. Level 2 turns the debug port off and freezes the
-    // option bytes: there is no way back, not even for ST.)
-    if (n == "RDP" && ((number && (v == 0xCC || v == 2)) || val == "level2"))
+    // H7 it is RDP too; on an F0 or F3, RDPRT's two bits set, 3. Level 2
+    // turns the debug port off and freezes the option bytes: there is no
+    // way back, not even for ST.)
+    if ((n == "RDP" && ((number && (v == 0xCC || v == 2)) || val == "level2")) || (n == "RDPRT" && number && v >= 2))
         return "Read-out protection level 2 turns the chip's debug port off and freezes its option bytes for good: no debugger or programmer can reach it again, and no erase undoes it";
     // (An STM32H7's SECURITY: secure access mode, set once, never cleared
     // (RM0433, "Secure access mode"). An STM32H5's PRODUCT_STATE only moves
