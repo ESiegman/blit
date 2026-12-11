@@ -178,6 +178,7 @@ public:
     // results and how it came out, how far it has got, and its end.
     struct News {
         bool monitor = false;  // (a serial port's or a board's stream's: news, title and crashes)
+        bool output = false;   // what is on its screen may have changed (its programs wrote, it was resized): drawn again if it is on show
         std::vector<std::pair<std::string, int>> notices;
         std::string title;  // what to name its tab ("": as it is)
         bool found_new = false;

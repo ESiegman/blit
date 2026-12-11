@@ -1257,7 +1257,7 @@ std::string TermTabs::tty(const TermView& v) {
 // What the program has written, or that it has ended.
 TermTabs::News TermTabs::sync(TermView& v) {
     News n;
-    v.told = false;
+    n.output = v.told.exchange(false);
     if (StreamTab* s = v.stream()) {  // (a serial monitor's, a board's stream's: named for its port and speed, what its reader has to say, and the crashes it found)
         n.monitor = true;
         n.notices = s->take_news();

@@ -936,6 +936,31 @@ void App::watch_take() {
     if (heard.dirs.empty() && heard.trees.empty()) return;
     const std::string cache = root + "/.cache";
     bool files = false, shown = false;
+    // What a build writes, which git's status and the files open do not
+    // care about: a folder .gitignore leaves out, or one builds write to
+    // (build/, out/, cmake-build-*/, Vivado's .Xil, *.runs and *.cache).
+    // A change there reads again only the tree's folders that are open,
+    // and runs no `git status` (a build writes thousands of files: that
+    // would be three times a second for as long as it runs).
+    const auto quiet = [&](const std::string& dir) {
+        if (!dir.starts_with(root + "/")) return false;
+        for (std::string at = dir; at.size() > root.size(); at = parent_of(at)) {
+            if (side_->ignored.contains(at)) return true;
+            const std::string_view name = std::string_view(at).substr(at.find_last_of('/') + 1);
+            if (name == ".Xil" || name.ends_with(".runs") || name.ends_with(".cache")) return true;
+            if (parent_of(at) == root && (name == "build" || name == "out" || name.starts_with("cmake-build-"))) return true;
+        }
+        return false;
+    };
+    const auto open_in = [&](const std::string& dir, bool tree) {  // (a file open there: read again if another program wrote it)
+        for (const std::unique_ptr<Pane>& p : panes_)
+            for (const std::shared_ptr<Doc>& d : p->docs) {
+                if (d->ed.path.empty() || d->term) continue;
+                const std::string path = full_path(d->ed.path);
+                if (tree ? path.starts_with(dir + "/") : parent_of(path) == dir) return true;
+            }
+        return false;
+    };
     std::vector<std::string> lsp_dirs, lsp_trees;  // (for the servers that watch files)
     for (std::vector<std::string>* list : {&heard.dirs, &heard.trees}) {
         const bool tree = list == &heard.trees;
@@ -950,11 +975,12 @@ void App::watch_take() {
                 shown = true;
                 continue;
             }
-            files = true;
             if (tree && (root.starts_with(dir + "/") || dir == "/")) {  // (above the top folder: all of it)
+                files = true;
                 s.tree.refresh();
                 continue;
             }
+            if (!quiet(dir) || open_in(dir, tree)) files = true;
             if (dir == root || dir == root + "/.blit" || dir == root + "/.vscode" || dir == root + "/build" ||
                 (dir.starts_with(root + "/build/") && dir.find('/', root.size() + 7) == std::string::npos))  // (build/<preset>: a database written there)
                 project_heard_ = true;
@@ -964,6 +990,7 @@ void App::watch_take() {
             if (!node || !node->dir || !node->loaded) continue;
             if (tree) s.tree.refresh_under(node);
             else s.tree.refresh(node);
+            shown = true;
         }
     }
     lsp_files_heard(lsp_dirs, lsp_trees);
