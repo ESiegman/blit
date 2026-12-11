@@ -1189,6 +1189,7 @@ private:
     std::string lsp_extras_dump(bool colours = false);  // (tests) the inlay hints and the servers' colours on show (with what each colour is)
     std::string completion_dump();  // (tests) the completion list's rows, as label and detail
     std::string signature_dump();   // (tests) the signature shown: its label, the argument being typed, which overload of how many
+    std::string tags_dump();        // (tests) the stretches on show drawn faded (not needed) or struck through (deprecated)
     void lsp_go_problem(size_t i);  // (apppanel.cpp) the language servers' problem i, counted across files
 
     // The open files and their tab bar (apptabs.cpp).
@@ -4637,6 +4638,7 @@ private:
     void definition_missing();  // the server found none: the syntax tree's in this file, else said (applsp.cpp)
     void lsp_restart();  // every server stopped and started again for the open files
     std::pair<u32, bool> format_indent();
+    void lsp_tags(FrameDesc& fd);  // code not needed faded, deprecated code struck through (applsp.cpp)
     void lsp_source_action(const std::string& kind);  // "Organize imports", "Fix all in file": the server's action of that kind for the file, made
     void lsp_actions_on_save();  // lsp.code_actions_on_save's kinds, made before the file in front is written  // the file in front's indentation for a server's formatting: a level's columns, and whether in spaces
     void lsp_restart_one();  // the front file's server (or the one it went without) started again

@@ -80,6 +80,13 @@ struct Diagnostic {
     std::string raw;  // as the server sent it (JSON): handed back when its fixes are asked for
     std::vector<DiagRelated> related;
     u32 from = 0;  // (the server that said it: a file's servers each send theirs)
+    // The protocol's tags: the code is not needed (an unused import or
+    // variable: drawn faded, not underlined, when it is a hint), or it uses
+    // what is deprecated (struck through). And where the rule is explained
+    // (codeDescription.href: Ruff's, clang-tidy's pages).
+    static constexpr u8 kUnnecessary = 1, kDeprecated = 2;
+    u8 tags = 0;
+    std::string href;
 };
 
 struct CompletionItem {
@@ -91,6 +98,7 @@ struct CompletionItem {
     // matches of one class (lsp_match_class) its order is kept. And the one
     // it would have chosen (preselect), first among those.
     bool sorted = false, preselect = false;
+    bool deprecated = false;  // (its tag, or the older flag: struck through in the list)
     u8 kind = 0;         // the protocol's CompletionItemKind
     // Start of the text `insert` replaces (it ends at the cursor); ~0 means
     // the word being typed. And the bytes after the cursor it replaces too

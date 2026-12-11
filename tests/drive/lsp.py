@@ -1049,6 +1049,20 @@ def test_one_server_for_nested_projects(t):
     t.check("one server, both files on it", out[-1].split(" | ")[0], "fakec top 2")
 
 
+def test_tagged_code(t):
+    # Code a server tags as not needed is drawn faded (and not underlined),
+    # deprecated code struck through; the rule's page is among the actions.
+    setup(t)
+    fake = os.path.join(os.path.dirname(t.binary), "blit_fakelsp")
+    t.init(one("fakec", fake))
+    t.write(".root", "")
+    t.write("a.cpp", "int a; // NOTNEEDED\nOLDCALL();\n")
+    out = t.once("lspwait;diagwait;frame;tagsdump;key:alt+Return;lspwait;frame;finddump", t.path("a.cpp"))
+    got = " ;; ".join(out)
+    t.check("faded and struck through", "1:10-19 faded 2:0-7 struck" in got, True)
+    t.check("the rule's page offered", "Open the rule's documentation (F401)" in got, True)
+
+
 def test_server_messages(t):
     # What a server says to the user: its errors and warnings shown, each
     # once; its notes only in its log; its question shown with its action,

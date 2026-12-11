@@ -71,7 +71,9 @@
 //               (1 made, 2 changed, 3 taken away) and its path under the folder
 //
 // It keeps every document it is sent. What it does with one:
-//   diagnostics  one for every ERROR, WARN, INFO and HINT in the text, plus a
+//   diagnostics  (NOTNEEDED: a hint tagged Unnecessary, with its rule's page;
+//                OLDCALL: a warning tagged Deprecated)
+//                one for every ERROR, WARN, INFO and HINT in the text, plus a
 //                hint at the very start whose message is "text:" and a hash
 //                of the server's copy of the document, so a test can tell
 //                whether the copy is right; a WARN says it has a fix; a
@@ -385,6 +387,18 @@ std::string diagnostics_of(const std::string& t, const std::string& u) {
         m += R"(,"severity":2,"source":)";
         json::quote(m, source);
         m += R"(,"code":"reportUnusedExpression","message":"Expression value is unused"})";
+    }
+    // (Code not needed, and a deprecated name, tagged so: a hint with its
+    // rule's page, as Ruff says an unused import; a warning, as clangd.)
+    for (size_t at = t.find("NOTNEEDED"); at != std::string::npos; at = t.find("NOTNEEDED", at + 9)) {
+        m += ",{\"range\":";
+        range_json(m, at, at + 9, t);
+        m += R"(,"severity":4,"source":"Ruff","code":"F401","codeDescription":{"href":"https://docs.astral.sh/ruff/rules/unused-import"},"tags":[1],"message":"imported but unused"})";
+    }
+    for (size_t at = t.find("OLDCALL"); at != std::string::npos; at = t.find("OLDCALL", at + 7)) {
+        m += ",{\"range\":";
+        range_json(m, at, at + 7, t);
+        m += R"(,"severity":2,"source":"clang","tags":[2],"message":"'OLDCALL' is deprecated"})";
     }
     m += "]";
     return m;

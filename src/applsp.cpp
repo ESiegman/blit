@@ -564,6 +564,12 @@ struct App::Assist {
         // comments already.
         int comment_type = -1;
         std::vector<bool> ts_comment;
+        // Code not needed (faded) and deprecated (struck through), laid
+        // over whichever marks the view has: its marks and style table.
+        Highlights tagged;
+        u32 tag_lut[256] = {};
+        u64 tag_key = ~0ull;
+        std::string tag_said;  // (for the tests: the stretches, as "LINE:COL-COL faded|struck")
     };
     Extras extras[kMaxViews];
     u64 extras_due_ns = 0;  // when a text will have stood still long enough to ask about it
@@ -1191,6 +1197,21 @@ void App::sync_lsp() {
                     own.push_back(std::move(x));
                 }
                 some.insert(some.begin(), own.begin(), own.end());
+                // (And the page explaining the rule of each problem on the
+                // cursor's line that names one: Ruff's, clang-tidy's.)
+                std::vector<std::string> pages;
+                const Buffer& b = pane_->doc->ed.buf;
+                for (const Diagnostic& x : lsp_.diagnostics())
+                    if (!x.href.empty() && x.start <= b.size() && b.line_of(x.start) == pane_->cur_line && std::ranges::find(pages, x.href) == pages.end()) {
+                        pages.push_back(x.href);
+                        LspAction r;
+                        r.title = "Open the rule's documentation (" + (x.code.empty() ? x.source : x.code) + ")";
+                        r.kind = "blit.rule";
+                        r.command = R"({"command":"blit.openRule","arguments":[)";
+                        json::quote(r.command, x.href);
+                        r.command += "]}";
+                        some.push_back(std::move(r));
+                    }
             }
             if (some.empty()) notify(only == 1 ? "No refactorings here" : "No #include to add here (on a name the compiler does not know)");
             std::vector<std::string> items;
@@ -2269,6 +2290,11 @@ std::string App::lsp_extras_dump(bool colours) {
     return out;
 }
 
+std::string App::tags_dump() {
+    const std::string& said = assist_->extras[pane_->view].tag_said;
+    return said.empty() ? "no tags" : said;
+}
+
 std::string App::signature_dump() {
     if (!assist_->sig_open) return "no signature";
     const SignatureInfo& s = lsp_.signature_info();
@@ -3300,6 +3326,7 @@ void App::lsp_decorate(const GridSpec& g) {
         const Diagnostic& d = diags[i];
         if (d.start >= hi) break;  // sorted by start
         if (std::max(d.end, d.start + 1) <= lo) continue;
+        if (d.severity == 4 && (d.tags & Diagnostic::kUnnecessary)) continue;  // (code not needed: drawn faded instead, lsp_tags)
         const u64 l0 = std::max(first, b.line_of(d.start)), l1 = std::min(last - 1, b.line_of(d.end));
         for (u64 line = l0; line <= l1; ++line) {
             const u64 ls = b.line_start(line);
@@ -3342,6 +3369,7 @@ void App::lsp_layout(int w, int h, FrameDesc& fd) {
     if (a.refs_picker && !find_open_) a.refs_picker = false;
     if (find_open_ && !a.refs_picker) a.refs_live = false;  // (another list in the box: F4 is its)
     lsp_extras(fd);
+    lsp_tags(fd);
     if (!lsp_.attached() && !lsp_.diagnostics_of(pane_->doc->id) && !a.hover_open && !a.comp_open) return;  // (with no server: a hover of a register while a board is stopped; the file's own words to complete)
     // The wave under a problem: about a tenth of a line high.
     const float amp = std::max(1.0f, std::round(1.1f * scale_)), thick = std::max(1.0f, 0.75f * scale_);
@@ -3512,7 +3540,9 @@ void App::lsp_layout(int w, int h, FrameDesc& fd) {
                 const Decoded d = decode_utf8(p + i, it.label.size() - i);
                 while (hit < hits.size() && hits[hit] < i) ++hit;
                 const bool matched = hit < hits.size() && hits[hit] == i;
-                c = put(a.comp_box, *font_, r, c, std::string_view(it.label).substr(i, d.len), matched ? ink::kAccentStrong : ink::kText);
+                Ink in = matched ? ink::kAccentStrong : ink::kText;
+                if (it.deprecated && font_->ensure_style(in.style | Font::kStrike)) in.style |= Font::kStrike;  // (deprecated: struck through)
+                c = put(a.comp_box, *font_, r, c, std::string_view(it.label).substr(i, d.len), in);
                 i += d.len;
             }
             if (detail_w) put(a.comp_box, *font_, r, 2 + label_w + 2, it.detail, ink::kMuted);
@@ -3821,6 +3851,129 @@ void App::lsp_extras(FrameDesc& fd) {
     }
 }
 
+
+// Code the servers say is not needed (an unused import or variable,
+// tagged Unnecessary: faded, as VS Code does) or is deprecated (tagged so,
+// or a semantic token with the "deprecated" modifier: struck through),
+// laid over the colours of each view's lines on show.
+void App::lsp_tags(FrameDesc& fd) {
+    Assist& a = *assist_;
+    if (!cfg_.lsp) return;
+    for (const std::unique_ptr<Pane>& pp : panes_) {
+        Pane& p = *pp;
+        if (!p.doc || p.view >= fd.view_count) continue;
+        Doc& d = *p.doc;
+        GridSpec& g = fd.views[p.view].grid;
+        if (fd.views[p.view].buf != &d.ed.buf || g.doc != d.id || !lsp_.is_open(d.id)) continue;
+        Assist::Extras& x = a.extras[p.view];
+        const Buffer& b = d.ed.buf;
+        const u64 lines = b.line_count(), first = g.top_line, last = std::min<u64>(lines, g.bottom());
+        if (first >= last) continue;
+        const u64 lo = b.line_start(first), hi = last < lines ? b.line_start(last) : b.size();
+        // The stretches on show, each with what it is.
+        struct Run {
+            u64 s, e;
+            u8 tags;
+        };
+        std::vector<Run> runs;
+        if (const std::vector<Diagnostic>* diags = lsp_.diagnostics_of(d.id))
+            for (const Diagnostic& k : *diags) {
+                if (k.start >= hi) break;  // (sorted by start)
+                if (!k.tags || k.end <= lo || k.end <= k.start) continue;
+                runs.push_back({std::max(k.start, lo), std::min(k.end, hi), k.tags});
+            }
+        u32 deprecated = 0;
+        if (cfg_.lsp_semantic && lsp_.can_tokens(d.id))
+            if (const std::vector<std::string>* mods = lsp_.token_modifiers(d.id))
+                for (size_t i = 0; i < mods->size() && i < 32; ++i)
+                    if ((*mods)[i] == "deprecated") deprecated = 1u << i;
+        if (const std::vector<SemanticToken>* toks = deprecated ? lsp_.tokens(d.id) : nullptr) {
+            auto t = std::lower_bound(toks->begin(), toks->end(), lo, [](const SemanticToken& k, u64 off) { return k.end <= off; });
+            for (; t != toks->end() && t->start < hi; ++t)
+                if (t->mods & deprecated) runs.push_back({std::max(t->start, lo), std::min(t->end, hi), Diagnostic::kDeprecated});
+        }
+        if (runs.empty()) {
+            x.tag_said.clear();
+            continue;
+        }
+        std::ranges::sort(runs, {}, &Run::s);
+        const Highlights* base = g.highlights;
+        const u32* bits = g.style_bits;
+        u64 key = (((lsp_.diagnostics_generation() * 1000003 + lsp_.tokens_generation(d.id)) * 1000003 + d.ed.revision()) * 1000003 + lo) * 1000003 + hi;
+        key = ((key * 1000003 + reinterpret_cast<u64>(base)) * 1000003 + (base ? base->size() + base->base : 0)) * 1000003 + reinterpret_cast<u64>(bits);
+        key = key * 1000003 + (bits ? bits[0] + bits[1] * 7 + bits[2] * 13 : 0) + font_->generation();
+        if (key != x.tag_key) {
+            x.tag_key = key;
+            // The table: the view's own, then a faded or struck one of each
+            // style that is under a tag, made as needed.
+            if (bits) std::memcpy(x.tag_lut, bits, sizeof x.tag_lut);
+            else std::fill(std::begin(x.tag_lut), std::end(x.tag_lut), 0u);
+            u32 next = 1;
+            if (base)
+                for (size_t i = base->lower(lo); i < base->size() && base->at(i) < hi; ++i) next = std::max<u32>(next, base->style[i] + 1u);
+            if (base && base->lower(lo) > 0) next = std::max<u32>(next, base->style[base->lower(lo) - 1] + 1u);
+            if (bits && base == &x.merged) next = std::max<u32>(next, x.styles + static_cast<u32>(x.made.size()));
+            std::map<u32, u8> made;  // (a style and its tags: the new style)
+            auto restyle = [&](u8 style, u8 tags) -> u8 {
+                const u32 k = style | (static_cast<u32>(tags) << 8);
+                if (const auto it = made.find(k); it != made.end()) return it->second;
+                if (next >= 256) return style;
+                u32 cell = x.tag_lut[style];
+                if (tags & Diagnostic::kUnnecessary) cell = (cell & ~(31u << kCellInkShift)) | (kInkMuted << kCellInkShift);
+                if (tags & Diagnostic::kDeprecated) {
+                    const u32 face = ((cell & Font::kStyleMask) >> Font::kStyleShift) | Font::kStrike;
+                    if (font_->ensure_style(face)) cell = (cell & ~Font::kStyleMask) | (face << Font::kStyleShift);
+                }
+                x.tag_lut[next] = cell;
+                return made[k] = static_cast<u8>(next++);
+            };
+            // The marks: the view's, each stretch under a tag in its other style.
+            Highlights& m = x.tagged;
+            m.clear();
+            m.base = lo;
+            m.end = hi;
+            auto put_mark = [&](u64 at, u8 style) {
+                if (!m.off.empty() && m.style.back() == style) return;
+                if (!m.off.empty() && m.off.back() == static_cast<u32>(at - lo)) {
+                    m.style.back() = style;
+                    return;
+                }
+                m.off.push_back(static_cast<u32>(at - lo));
+                m.style.push_back(style);
+            };
+            // Every place either changes, in order: the view's marks, and the tags' edges.
+            std::vector<u64> cuts{lo};
+            if (base)
+                for (size_t i = base->lower(lo); i < base->size() && base->at(i) < hi; ++i) cuts.push_back(base->at(i));
+            for (const Run& r : runs) cuts.push_back(r.s), cuts.push_back(r.e);
+            std::ranges::sort(cuts);
+            cuts.erase(std::unique(cuts.begin(), cuts.end()), cuts.end());
+            for (const u64 at : cuts) {
+                if (at >= hi) break;
+                u8 style = 0;
+                if (base && at >= base->base && at < base->end) {
+                    const size_t i = base->upper(at);
+                    style = i > 0 ? base->style[i - 1] : 0;
+                }
+                u8 tags = 0;
+                for (const Run& r : runs) {
+                    if (r.s > at) break;
+                    if (r.e > at) tags |= r.tags;
+                }
+                put_mark(at, tags ? restyle(style, tags) : style);
+            }
+            m.seal();
+            x.tag_said.clear();
+            for (const Run& r : runs) {
+                const u64 line = b.line_of(r.s), ls = b.line_start(line);
+                x.tag_said += (x.tag_said.empty() ? "" : " ") + std::to_string(line + 1) + ":" + std::to_string(r.s - ls) + "-" + std::to_string(r.e - ls) +
+                              ((r.tags & Diagnostic::kUnnecessary) ? " faded" : "") + ((r.tags & Diagnostic::kDeprecated) ? " struck" : "");
+            }
+        }
+        g.highlights = &x.tagged;
+        g.style_bits = x.tag_lut;
+    }
+}
 
 // ---------------------------------------------------------------- call and type hierarchies
 
@@ -4255,6 +4408,10 @@ bool App::client_command(const std::string& command, u32 server) {
     const json::Value args = v["arguments"];
     if (name == "blit.addPackage") {  // (blit's own fix for an import not resolved: lsp_imports_missing)
         py_add_dependency(std::string(args.at(0).str()));
+        return true;
+    }
+    if (name == "blit.openRule") {  // (a problem's rule explained: its codeDescription.href)
+        open_url(std::string(args.at(0).str()));
         return true;
     }
     if (name == "slang.quickPick") {

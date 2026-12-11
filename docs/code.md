@@ -841,7 +841,13 @@ made); on a Mac, every folder under it.
   line has several problems, only warnings, or a message longer than the
   room there), the line's problems are shown in full under it, except
   while typing or when another box is open. Resting the mouse on an
-  underline, or Cmd+I with the cursor there, shows all of it.
+  underline, or Cmd+I with the cursor there, shows all of it. Code a
+  server says is not needed (an unused import or variable, from pyright,
+  Ruff or clangd) is drawn faded rather than underlined when it is a
+  hint, and deprecated code (a problem saying so, or the server's colours
+  marking it) is struck through, in the completion list too. Where a
+  problem names a page explaining its rule (Ruff's, clang-tidy's), Option+Enter
+  offers to open it.
 - **clangd without a compile command.** When a C or C++ source clangd has
   isn't in the `compile_commands.json` clangd would find (beside it, in a
   folder above, in a build folder, or the one `.clangd` names), or there

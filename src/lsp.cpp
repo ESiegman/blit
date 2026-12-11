@@ -603,8 +603,9 @@ struct RawDiag {
     RawRange r;
     u8 severity = 1;
     bool fixes = false;
-    std::string message, source, code, raw;
+    std::string message, source, code, raw, href;
     std::vector<DiagRelated> related;
+    u8 tags = 0;
 };
 
 struct RawItem {
@@ -1426,8 +1427,8 @@ struct Lsp::Conn::Worker {
                  R"("offsetEncoding":["utf-8","utf-16"],)"
                  R"("textDocument":{)"
                  R"("synchronization":{"didSave":true},)"
-                 R"("publishDiagnostics":{"versionSupport":true,"relatedInformation":true,"codeActionsInline":true},)"
-                 R"("completion":{"contextSupport":true,"completionItem":{"snippetSupport":true,"insertReplaceSupport":true,)"
+                 R"("publishDiagnostics":{"versionSupport":true,"relatedInformation":true,"codeActionsInline":true,"tagSupport":{"valueSet":[1,2]},"codeDescriptionSupport":true},)"
+                 R"("completion":{"contextSupport":true,"completionItem":{"snippetSupport":true,"insertReplaceSupport":true,"tagSupport":{"valueSet":[1]},"deprecatedSupport":true,)"
                  R"("labelDetailsSupport":true,"documentationFormat":["plaintext","markdown"],)"
                  R"("resolveSupport":{"properties":["documentation","detail"]}}},)"
                  R"("hover":{"contentFormat":["markdown","plaintext"]},)"
@@ -1651,6 +1652,8 @@ struct Lsp::Conn::Worker {
         if (code.is_string()) r->code = code.str();
         else if (code.is_number()) r->code = std::to_string(code.integer());
         r->fixes = d["codeActions"].size() > 0;
+        for (Value t : d["tags"]) r->tags |= t.integer() == 1 ? Diagnostic::kUnnecessary : t.integer() == 2 ? Diagnostic::kDeprecated : 0;
+        r->href = d["codeDescription"]["href"].str();
         for (Value x : d["relatedInformation"]) {
             if (r->related.size() >= 100) break;
             const Value at = x["location"];
@@ -1736,6 +1739,8 @@ struct Lsp::Conn::Worker {
             r.sort = it["sortText"].str();
             o.sorted = !r.sort.empty();
             o.preselect = it["preselect"].boolean(false);
+            o.deprecated = it["deprecated"].boolean(false);
+            for (Value t : it["tags"]) o.deprecated = o.deprecated || t.integer() == 1;
             if (r.sort.empty()) r.sort = it["label"].str();
             const Value edit = it["textEdit"];
             if (edit.is_object()) {
@@ -4797,6 +4802,8 @@ static void convert_diags(Lsp::Document& from, std::vector<RawDiag>& raw, bool u
         x.code = std::move(r.code);
         x.raw = std::move(r.raw);
         x.related = std::move(r.related);
+        x.tags = r.tags;
+        x.href = std::move(r.href);
         x.from = id;
         // (The same said twice at one place by a server: once. Two servers'
         // are both kept, each with its own fixes.)
