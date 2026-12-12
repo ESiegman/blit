@@ -499,6 +499,16 @@ struct AppWindow {
     int px_w = 0, px_h = 0;      // its size in pixels, as last drawn
     float density = 1;           // pixels per window coordinate
     std::string title;           // as last set (its file in front)
+    // Its display's text scale, where it is not the first window's (a
+    // Retina laptop's beside a monitor of 1x): its text drawn in a font of
+    // its own at that scale, a page of the glyph atlas (App::window_font),
+    // in place of the first window's while it is laid out or handled.
+    float scale = 0;
+    std::unique_ptr<Font> font;
+    // Drawn again: something in it, or something it shows, has changed
+    // since (windows_draw; not on every frame of the first window).
+    bool dirty = true;
+    u64 key = 0;  // (what it showed when last drawn: its splits' files, their text, cursors and places)
 };
 
 // A hit a results tab shows (appresults.cpp), and what a search's hits are
@@ -562,6 +572,25 @@ private:
     Renderer::Result frame(FrameStats* st = nullptr);
     void pace();  // holds the next frame back to the display's rate, where the window system does not
     void choose_images();  // how many images of the window may be under way, for what is drawn now
+    // The GPU's device lost (a reset, a driver after suspend, a compositor
+    // restarted) or frames failing one after another: the unsaved text kept
+    // first, then the device made again (the CPU's driver if the GPU's will
+    // not start), the pictures made again on it, and that said. If none can
+    // be made, said in a box of the system's, and tried again every few
+    // seconds (device_wait_ms, device_tick).
+    void device_recover();
+    int device_wait_ms() const;
+    void device_tick();
+    u64 device_retry_ns_ = 0;  // (no device: when it is tried again; 0: there is one)
+    bool device_box_said_ = false;  // (the system's box said so, once)
+    int frames_failed_ = 0;  // frames in a row the GPU did not draw (not lost: failed)
+    bool window_lost_ = false;  // (another window's frame found the device lost)
+    u64 redraw_ns_ = 0;  // (the window's next image not had in time: a frame tried again then)
+    Renderer::Result no_image_ = Renderer::kDrawn;  // (loop_once asked for the window's next image and had none, for this: the frame draws nothing)
+    // The first window can be seen: not minimized, hidden, nor covered whole
+    // (as its window system says). A frame is not drawn while it cannot be;
+    // one is drawn as it can be again.
+    bool on_screen() const;
     void layout(int w, int h, FrameDesc& fd);
     bool step_scroll(double dt);
     void scroll_to_cursor(bool jump = false);
@@ -1737,6 +1766,7 @@ private:
     std::unique_ptr<RemoteWatch> rwatch_;  // (the working folder when it is on another machine: remotewatch.hpp)
     std::string watch_real_;
     u64 watch_due_ns_ = 0, watch_events_ = 0;
+    bool watch_files_ = false;  // (what is due is the files' look: open files read again, git's status; not only a project file's, see watch_take)
     u64 behind_due_ns_ = 0;  // (behind other windows: the open files looked at every so often, see watch_tick)
     void reload_behind();
     // (Another machine has no watcher: a task, a debug session or a kernel's
@@ -1775,11 +1805,13 @@ private:
     void minimap_forget(const Doc& d);
     std::string minimap_dump();
     u32 minimap_box_ = 0, minimap_bg_ = 0, minimap_bg_key_ = ~0u;
+    u32 minimap_device_ = 0;  // (the renderer's device generation those two are on)
     u64 minimap_drag_ = 0, minimap_due_ns_ = 0;
     std::vector<u8> minimap_rgba_;
     // Local history (apphistory.cpp).
     std::string history_folder(const Doc& d) const;
     bool history_wanted(const Doc& d) const;
+    u64 history_written() const;  // versions written to the local history so far, this session
     void history_keep_doc(Doc& d, bool saved, std::string text);
     void history_before_save(Doc& d);
     void history_saved(Doc& d);
@@ -3997,6 +4029,7 @@ private:
         u32 was_on = 0;
         int px_w = 0, px_h = 0;
         float density = 1;
+        bool swapped = false;  // (the window's own font and scale in place of the first window's)
         std::vector<std::pair<size_t, std::unique_ptr<Pane>>> aside;
         WindowScope(App& app, int win);  // win: -1 none (every split)
         ~WindowScope() { end(); }
@@ -4014,6 +4047,8 @@ private:
     void window_close(u32 id);  // its tabs to the first window, and it goes
     void windows_fold();        // every window's tabs to the first, and they go (the scope on ended first)
     void windows_draw();
+    Font* window_font(AppWindow& w);  // its own font, where its scale is not the first window's (null: the first window's)
+    void windows_touch();             // every window drawn again at the next frame (news that any may show)
     void windows_tick();        // (windows left with no splits closed; asked-for moves done)
     std::string window_dump();
     std::vector<std::unique_ptr<AppWindow>> windows_;
@@ -4780,6 +4815,7 @@ private:
     std::jthread motion_probe_;
     void desktop_probe();
     void doctor();                 // blit --doctor's report, after --info's
+    void wayland_frames_check();   // (before SDL starts: XWayland where Wayland would give the window no frame, GNOME without libdecor)
     std::string doctor_display_;   // (why the display's own driver could not start, if it could not)
     void desktop_sync();  // (each frame: what the settings say put where the rest of blit reads it)
     bool motion_reduced() const { return cfg_.reduce_motion == "on" || (cfg_.reduce_motion == "system" && system_motion_.load(std::memory_order_relaxed) == 1); }
@@ -4871,6 +4907,7 @@ private:
     bool dragging_thumb_ = false;
     bool text_press_ = false;  // the text area took the left-button press that is held
     u32 guide_inks_ = 0;  // how many colours the theme has for indent lines
+    float text_gamma_ = 1;  // the code's glyph edges' weight (Font::set_gamma), as pick_theme works it out
     u64 theme_gen_ = 0;   // counts up each time pick_theme() sets the colours (for what is drawn from them and kept)
     bool quit_after_save_ = false;
     bool close_after_save_ = false;  // the tab whose new file is being named closes once it is saved

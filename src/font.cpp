@@ -8,6 +8,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <mutex>
+#include <thread>
 
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
@@ -60,6 +62,8 @@ const char* const kDefaultFonts[] = {
 // with fontconfig, whatever font it knows that has them).
 const char* const kFallbackFonts[] = {
 #if defined(__APPLE__)
+    // (Font asks CoreText first, by the languages the user prefers, so that
+    // Japanese is not drawn in this Chinese design: Font::fallback_for.)
     "/System/Library/Fonts/Menlo.ttc",
     "/System/Library/Fonts/Hiragino Sans GB.ttc",
     "/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
@@ -448,6 +452,52 @@ bool set_bold_weight(FT_Library lib, FT_Face f) {
     return ok;
 }
 
+#if BLIT_FONTCONFIG
+// Every character some installed font (not a colour one) has, made once,
+// on a thread of its own as the first font is made. fontconfig's sort is
+// then not asked about a character no font has: a Japanese file where no
+// CJK font is installed would otherwise ask once for each ideograph on
+// show, about half a millisecond each with a hundred fonts installed and
+// more with thousands, in the middle of a frame.
+const FcCharSet* installed_chars() {
+    static FcCharSet* const all = [] {
+        FcCharSet* u = FcCharSetCreate();
+        FcPattern* any = FcPatternCreate();
+        FcObjectSet* os = FcObjectSetBuild(FC_CHARSET, FC_COLOR, nullptr);
+        if (FcFontSet* fs = u && any && os ? FcFontList(nullptr, any, os) : nullptr) {
+            for (int i = 0; i < fs->nfont; ++i) {
+                FcCharSet* has = nullptr;
+                FcBool colour = FcFalse;
+                if (FcPatternGetBool(fs->fonts[i], FC_COLOR, 0, &colour) == FcResultMatch && colour) continue;
+                if (FcPatternGetCharSet(fs->fonts[i], FC_CHARSET, 0, &has) == FcResultMatch) FcCharSetMerge(u, has, nullptr);
+            }
+            FcFontSetDestroy(fs);
+        }
+        if (os) FcObjectSetDestroy(os);
+        if (any) FcPatternDestroy(any);
+        return u;
+    }();
+    return all;
+}
+
+// Every installed font's file (fontconfig's list, from its cache: no folder walked).
+std::vector<std::string> installed_files() {
+    std::vector<std::string> out;
+    FcPattern* any = FcPatternCreate();
+    FcObjectSet* os = FcObjectSetBuild(FC_FILE, nullptr);
+    if (FcFontSet* fs = any && os ? FcFontList(nullptr, any, os) : nullptr) {
+        for (int i = 0; i < fs->nfont; ++i) {
+            FcChar8* file = nullptr;
+            if (FcPatternGetString(fs->fonts[i], FC_FILE, 0, &file) == FcResultMatch && file) out.emplace_back(reinterpret_cast<const char*>(file));
+        }
+        FcFontSetDestroy(fs);
+    }
+    if (os) FcObjectSetDestroy(os);
+    if (any) FcPatternDestroy(any);
+    return out;
+}
+#endif
+
 }  // namespace
 
 bool find_font(const std::string& family, const std::string& style, std::string* path, int* face_index) {
@@ -475,6 +525,11 @@ Font::~Font() {
 
 bool Font::init(const FontSpec& spec, std::string* err, std::string* warnings) {
     generation_ = ++g_generation;
+#if BLIT_FONTCONFIG
+    static std::once_flag warm;  // (installed_chars made while blit starts, before a character needs it)
+    std::call_once(warm, [] { std::thread([] { installed_chars(); }).detach(); });
+#endif
+    if (!gamma_set_) set_gamma(1.0f);  // (coverage as drawn, until set_gamma says otherwise)
     auto warn = [&](const std::string& w) {
         if (warnings && !w.empty()) *warnings += w + "\n";
     };
@@ -900,6 +955,46 @@ void Font::reset_atlas() {
     generation_ = ++g_generation;
 }
 
+// The colour glyphs' own rows full (a screen of many emoji): those alone
+// start over, and what pointed at them is forgotten. The monochrome glyphs,
+// slices and ligatures stay, which starting the whole atlas over would
+// draw again (a hitch, and every cache keyed on the generation made again).
+void Font::reset_colour() {
+    if (hold_) {
+        full_ = true;
+        return;
+    }
+    const auto colour = [&](u32 packed) {
+        const u32 s = packed & (kPict - 1);
+        return s >= colour_base_ && s < slots_;
+    };
+    for (u32 cp = 128; cp < 0x10000; ++cp)
+        if (bmp_[cp] && colour(bmp_[cp])) bmp_[cp] = 0;
+    std::vector<Ent> kept;
+    kept.reserve(map_used_);
+    for (const Ent& e : map_)
+        if (e.key != kEmpty && !colour(e.slot)) kept.push_back(e);
+    std::fill(map_.begin(), map_.end(), Ent{kEmpty, 0});
+    const u32 mask = static_cast<u32>(map_.size()) - 1;
+    for (const Ent& e : kept) {
+        u32 h = hash_u32(e.key) & mask;
+        while (map_[h].key != kEmpty) h = (h + 1) & mask;
+        map_[h] = e;
+    }
+    map_used_ = static_cast<u32>(kept.size());
+    std::fill(marks_.begin(), marks_.end(), MarkEnt{kEmptyMark, 0});  // (an emoji's modifier, say)
+    marks_used_ = 0;
+    colour_.clear();
+    std::fill(colour_marks_.begin(), colour_marks_.end(), u8{0});
+    std::fill(colour_px_.begin(), colour_px_.end(), u8{0});
+    colour_dirty0_ = 0, colour_dirty1_ = colour_h_;
+    colour_used_ = 0;
+    colour_lowest_ = ~0u;
+    sequences_.clear();
+    next_colour_ = colour_base_;
+    generation_ = ++g_generation;
+}
+
 void Font::hold_atlas(bool on) {
     hold_ = false;
     if (on) reset_atlas();  // (the whole atlas for the try)
@@ -932,7 +1027,7 @@ u32 Font::alloc_colour(u32 width) {
     };
     align();
     if (next_colour_ + width > slots_) {
-        reset_atlas();
+        reset_colour();
         if (full_) return kNoSlot;
         align();
     }
@@ -1283,7 +1378,7 @@ u32 Font::compose_mark(u32 base, u32 cp, u32 half) {
         u8* dst = pixels_ + static_cast<size_t>(sy + dy) * atlas_w_ + sx;
         for (int x = 0; x < w; ++x) {
             const int dx = x0 + x - from;
-            if (dx >= 0 && dx < cell_w_) dst[dx] = std::max(dst[dx], src[x]);
+            if (dx >= 0 && dx < cell_w_) dst[dx] = std::max(dst[dx], gamma_lut_[src[x]]);
         }
     }
     mark_dirty(slot);
@@ -1424,6 +1519,19 @@ FT_Face Font::face_for(u32 cp, u32* gi) {
             fallbacks_.push_back(f);
         }
     }
+#if defined(__APPLE__)
+    // CoreText's choice before the fixed list: by the languages the user
+    // prefers (a Japanese design for Japanese, where the list's is Chinese),
+    // and any script macOS has a font for.
+    for (const auto& [key, f] : chosen_) {
+        *gi = FT_Get_Char_Index(f, cp);
+        if (*gi) return f;
+    }
+    if (FT_Face f = fallback_for(cp)) {
+        *gi = FT_Get_Char_Index(f, cp);
+        if (*gi) return f;
+    }
+#endif
     for (FT_Face f : fallbacks_) {
         *gi = FT_Get_Char_Index(f, cp);
         if (*gi) return f;
@@ -1447,15 +1555,20 @@ FT_Face Font::face_for(u32 cp, u32* gi) {
             int rank;
         };
         std::vector<File> found;
-        for (const std::string& dir : font_dirs())
-            walk_files(dir, [&](const std::string& full, const std::string& file) {
-                const std::string name = squash(file);
-                if (name.find("nerdfont") == std::string::npos && name.find("nfm") == std::string::npos) return;
-                if (!name.ends_with("ttf") && !name.ends_with("otf")) return;
-                const int rank = (name.find("symbols") != std::string::npos ? 0 : 4) + (name.find("mono") != std::string::npos || name.find("nfm") != std::string::npos ? 0 : 2) +
-                                 (name.find("regular") != std::string::npos ? 0 : 1);
-                found.push_back({full, rank});
-            });
+        const auto consider = [&](const std::string& full, const std::string& file) {
+            const std::string name = squash(file);
+            if (name.find("nerdfont") == std::string::npos && name.find("nfm") == std::string::npos) return;
+            if (!name.ends_with("ttf") && !name.ends_with("otf")) return;
+            const int rank = (name.find("symbols") != std::string::npos ? 0 : 4) + (name.find("mono") != std::string::npos || name.find("nfm") != std::string::npos ? 0 : 2) +
+                             (name.find("regular") != std::string::npos ? 0 : 1);
+            found.push_back({full, rank});
+        };
+#if BLIT_FONTCONFIG
+        // (fontconfig's list of them, from its cache, rather than every font folder walked on the main thread)
+        for (const std::string& full : installed_files()) consider(full, full.substr(full.find_last_of('/') + 1));
+#else
+        for (const std::string& dir : font_dirs()) walk_files(dir, consider);
+#endif
         std::ranges::stable_sort(found, {}, &File::rank);
         for (const File& file : found) {
             FT_Face f;
@@ -1490,6 +1603,38 @@ FT_Face Font::fallback_for(u32 cp) {
     }
     return nullptr;
 }
+#elif defined(__APPLE__)
+// The font CoreText would draw a character with that none of the faces
+// loaded so far has (its cascade for the languages the user prefers: a
+// Japanese one for Japanese text), opened with FreeType; in a collection,
+// the face CoreText named. Each character is asked about once.
+FT_Face Font::fallback_for(u32 cp) {
+    if (!asked_.insert(cp).second) return nullptr;
+    char path[1024], name[256];
+    if (!blit_font_file_for(cp, path, sizeof path, name, sizeof name)) return nullptr;
+    const std::string key = std::string(path) + '\n' + name;
+    for (const auto& [k, f] : chosen_)
+        if (k == key) return f;  // (open already: it has not this one)
+    int faces = 1;
+    if (FT_Face probe; !FT_New_Face(lib_, path, -1, &probe)) {
+        faces = static_cast<int>(probe->num_faces);
+        FT_Done_Face(probe);
+    }
+    for (int i = 0; i < faces; ++i) {
+        FT_Face face;
+        if (FT_New_Face(lib_, path, i, &face)) continue;
+        const char* ps = FT_Get_Postscript_Name(face);
+        if ((faces > 1 && (!ps || std::strcmp(ps, name) != 0)) || !FT_IS_SCALABLE(face) ||
+            FT_Set_Char_Size(face, 0, static_cast<FT_F26Dot6>(std::lround(px_ * 64)), 72, 72) || !FT_Get_Char_Index(face, cp)) {
+            FT_Done_Face(face);
+            continue;
+        }
+        fallbacks_.push_back(face);  // (and let go with them)
+        chosen_.emplace_back(key, face);
+        return face;
+    }
+    return nullptr;
+}
 #endif
 
 const std::vector<FontFile>& font_fallbacks() {
@@ -1508,6 +1653,7 @@ const std::vector<FontFile>& font_fallbacks() {
 std::vector<FontFile> font_fallbacks_for(u32 cp) {
     std::vector<FontFile> out;
 #if BLIT_FONTCONFIG
+    if (const FcCharSet* all = installed_chars(); all && !FcCharSetHasChar(all, cp)) return out;  // (no font has it: a box, without asking)
     FcPattern* want = FcPatternCreate();
     FcCharSet* chars = FcCharSetCreate();
     if (!want || !chars) {
@@ -1550,11 +1696,33 @@ bool Font::draw_box(u32 cp, u32 slot) {
     // Each line character's arms, up, right, down, left: 0 none, 1 light,
     // 2 heavy (U+250C to U+254B in order, four digits each).
     static constexpr const char* kArms = "0110021001200220001100120021002211001200210022001001100220012002111012102110112021202210122022201011101220111021202120121022202201110112021102120121012202210222110111021201120221012102220122021111111212111212211111212121211222111122122122121222212222212222";
+    // The double lines (U+2550 to U+256C): D a double arm, 1 a light one.
+    static constexpr const char* kDouble = "0D0DD0D00D1001D00DD0001D00D100DD1D00D100DD00100DD001D00D1D10D1D0DDD0101DD0D1D0DD0D1D01D10DDD1D0DD101DD0D1D1DD1D1DDDD";
     char arms[5] = {};
     int corner = -1, quads = -1, eighths = 0, shade = 0, powerline = -1;
+    int dashes = 0;      // a dashed line's dashes in a cell (2, 3, 4)
+    int diagonal = 0;    // 1 ╱, 2 ╲, 3 ╳
+    int braille = -1;    // a braille pattern's dots (bit k: dot k + 1)
+    int sextants = -1;   // a sextant's sixths (bit 0 top left, 1 top right, ... 5 bottom right)
     float block[4] = {};  // a block element's rectangle, in eighths: x0, y0, x1, y1
     bool is_block = false;
     if (cp >= 0x250C && cp <= 0x254B) std::memcpy(arms, kArms + (cp - 0x250C) * 4, 4);
+    else if (cp >= 0x2550 && cp <= 0x256C) std::memcpy(arms, kDouble + (cp - 0x2550) * 4, 4);
+    else if (cp >= 0x2504 && cp <= 0x250B) {  // ┄ ┅ ┆ ┇ ┈ ┉ ┊ ┋
+        const u32 k = cp - 0x2504;
+        std::memcpy(arms, (k & 2) ? (k & 1 ? "2020" : "1010") : (k & 1 ? "0202" : "0101"), 4);
+        dashes = k < 4 ? 3 : 4;
+    } else if (cp >= 0x254C && cp <= 0x254F) {  // ╌ ╍ ╎ ╏
+        const u32 k = cp - 0x254C;
+        std::memcpy(arms, (k & 2) ? (k & 1 ? "2020" : "1010") : (k & 1 ? "0202" : "0101"), 4);
+        dashes = 2;
+    } else if (cp >= 0x2571 && cp <= 0x2573) diagonal = static_cast<int>(cp - 0x2570);
+    else if (cp >= 0x2800 && cp <= 0x28FF) braille = static_cast<int>(cp - 0x2800);
+    else if (cp >= 0x1FB00 && cp <= 0x1FB3B) {  // all 64 but none, all, the left half and the right half (which are ▌ and ▐), in order
+        sextants = static_cast<int>(cp - 0x1FB00) + 1;
+        if (sextants >= 21) ++sextants;
+        if (sextants >= 42) ++sextants;
+    }
     else if (cp >= 0x2500 && cp <= 0x2503) std::memcpy(arms, &"0101020210102020"[(cp - 0x2500) * 4], 4);
     else if (cp >= 0x2574 && cp <= 0x257F) std::memcpy(arms, &"000110000100001000022000020000200201102001022010"[(cp - 0x2574) * 4], 4);
     else if (cp >= 0x256D && cp <= 0x2570) corner = static_cast<int>(cp - 0x256D);  // ╭ ╮ ╯ ╰
@@ -1566,7 +1734,7 @@ bool Font::draw_box(u32 cp, u32 slot) {
     else if (cp == 0x2594) is_block = true, block[0] = 0, block[1] = 0, block[2] = 8, block[3] = 1;
     else if (cp == 0x2595) is_block = true, block[0] = 7, block[1] = 0, block[2] = 8, block[3] = 8;
     else if (cp >= 0x2596 && cp <= 0x259F) quads = "\x04\x08\x01\x0D\x09\x07\x0B\x02\x06\x0E"[cp - 0x2596];
-    else if ((cp >= 0xE0B0 && cp <= 0xE0B4) || cp == 0xE0B6) powerline = static_cast<int>(cp - 0xE0B0);
+    else if (cp >= 0xE0B0 && cp <= 0xE0B7) powerline = static_cast<int>(cp - 0xE0B0);
     else return false;
     (void)eighths;
 
@@ -1578,7 +1746,90 @@ bool Font::draw_box(u32 cp, u32 slot) {
     auto lo_of = [](int size, int t) { return (size - t) / 2; };
     const int up = thick(arms[0]), right = thick(arms[1]), down = thick(arms[2]), left = thick(arms[3]);
     const int vt = std::max(up, down), ht = std::max(left, right);
+    const bool dbl = std::strchr(arms, 'D') != nullptr;
+    // A double line's two strokes, light, a light line apart: their middles
+    // dd either side of the cell's middle (mx, my).
+    const float lt = static_cast<float>(light), dd = lt;
+    const float mx = static_cast<float>(lo_of(w, light)) + lt / 2, my = static_cast<float>(lo_of(h, light)) + lt / 2;
+    // Where a stroke running towards the middle stops: at the stroke across
+    // it on its own side, else the far one across, so that corners close and
+    // a line passing through is not cut.
+    auto stop = [&](char same, char other, float c, float sgn) {
+        if (same) return same == 'D' ? c + sgn * dd : c;
+        if (other) return other == 'D' ? c - sgn * dd : c;
+        return c;
+    };
+    auto inside_double = [&](float u, float v) -> bool {
+        auto arm = [&](int k) { return arms[k] == '0' ? '\0' : arms[k]; };  // (0: none)
+        const char U = arm(0), R = arm(1), Dn = arm(2), L = arm(3);
+        auto band = [&](float p, float at) { return p >= at - lt / 2 && p < at + lt / 2; };
+        // Horizontal arms.
+        for (int side = 0; side < 2; ++side) {  // right, left
+            const char a = side == 0 ? R : L;
+            if (!a) continue;
+            const float sgn = side == 0 ? 1.0f : -1.0f;
+            auto reaches = [&](float from) { return side == 0 ? u >= from - lt / 2 : u < from + lt / 2; };
+            if (a == 'D') {
+                if (band(v, my - dd) && reaches(stop(U, Dn, mx, sgn))) return true;
+                if (band(v, my + dd) && reaches(stop(Dn, U, mx, sgn))) return true;
+            } else if (band(v, my)) {
+                const bool through = side == 0 ? L != 0 : R != 0;
+                const bool vd = U == 'D' || Dn == 'D', vpass = U && Dn;
+                const float from = through ? mx : vd ? (vpass ? mx + sgn * dd : mx - sgn * dd) : mx;
+                if (reaches(from)) return true;
+            }
+        }
+        // Vertical arms.
+        for (int side = 0; side < 2; ++side) {  // down, up
+            const char a = side == 0 ? Dn : U;
+            if (!a) continue;
+            const float sgn = side == 0 ? 1.0f : -1.0f;
+            auto reaches = [&](float from) { return side == 0 ? v >= from - lt / 2 : v < from + lt / 2; };
+            if (a == 'D') {
+                if (band(u, mx - dd) && reaches(stop(L, R, my, sgn))) return true;
+                if (band(u, mx + dd) && reaches(stop(R, L, my, sgn))) return true;
+            } else if (band(u, mx)) {
+                const bool through = side == 0 ? U != 0 : Dn != 0;
+                const bool hd = L == 'D' || R == 'D', hpass = L && R;
+                const float from = through ? my : hd ? (hpass ? my + sgn * dd : my - sgn * dd) : my;
+                if (reaches(from)) return true;
+            }
+        }
+        return false;
+    };
     auto inside = [&](float u, float v) -> bool {
+        if (dbl) return inside_double(u, v);
+        if (arms[0] && dashes) {  // a dashed line: the line, with a gap in the middle of each of its parts
+            const bool across = arms[1] != '0';
+            const float along = across ? u : v, size = static_cast<float>(across ? w : h);
+            const float part = size / static_cast<float>(dashes), in = std::fmod(along, part);
+            const float gap = std::max(1.0f, part * 0.35f);
+            if (in < gap / 2 || in >= part - gap / 2) return false;
+            const int th = across ? ht : vt;
+            const float lo = static_cast<float>(lo_of(across ? h : w, th)), at = across ? v : u;
+            return at >= lo && at < lo + static_cast<float>(th);
+        }
+        if (diagonal) {  // ╱ from the top right to the bottom left, ╲ the other way, ╳ both
+            const float fw = static_cast<float>(w), fh = static_cast<float>(h), len = std::sqrt(fw * fw + fh * fh);
+            const bool rising = std::fabs(fh * u + fw * v - fw * fh) / len < lt / 2 + 0.25f;
+            const bool falling = std::fabs(fh * u - fw * v) / len < lt / 2 + 0.25f;
+            return ((diagonal & 1) && rising) || ((diagonal & 2) && falling);
+        }
+        if (braille >= 0) {  // dots 1 2 3 7 down the left, 4 5 6 8 down the right
+            static constexpr int kCol[8] = {0, 0, 0, 1, 1, 1, 0, 1}, kRow[8] = {0, 1, 2, 0, 1, 2, 3, 3};
+            const float cw = static_cast<float>(w) / 2, rh = static_cast<float>(h) / 4;
+            const float r = std::max(0.75f, std::min(cw, rh) * 0.32f);
+            for (int k = 0; k < 8; ++k) {
+                if (!((braille >> k) & 1)) continue;
+                const float dx = u - (static_cast<float>(kCol[k]) + 0.5f) * cw, dy = v - (static_cast<float>(kRow[k]) + 0.5f) * rh;
+                if (dx * dx + dy * dy <= r * r) return true;
+            }
+            return false;
+        }
+        if (sextants >= 0) {
+            const int col = u * 2 >= static_cast<float>(w) ? 1 : 0, row = std::min(2, static_cast<int>(v * 3 / static_cast<float>(h)));
+            return (sextants >> (row * 2 + col)) & 1;
+        }
         if (arms[0]) {
             // Arms meet in the middle: each reaches across the widest line it meets.
             const float cx0 = static_cast<float>(lo_of(w, up)), cy_end = static_cast<float>(lo_of(h, ht ? ht : up) + (ht ? ht : up));
@@ -1623,6 +1874,12 @@ bool Font::draw_box(u32 cp, u32 slot) {
                 }
                 case 4: return x * x + (y - 0.5f) * (y - 0.5f) * 4 <= 1;                   // a half disc on the left
                 case 6: return (1 - x) * (1 - x) + (y - 0.5f) * (y - 0.5f) * 4 <= 1;       // and on the right
+                case 5:
+                case 7: {  // the thin ones: the half circle's edge
+                    const float along = powerline == 5 ? x : 1 - x;
+                    const float r = std::sqrt(along * along + (y - 0.5f) * (y - 0.5f) * 4);
+                    return std::fabs(r - 1 + static_cast<float>(light) / static_cast<float>(w) / 2) * static_cast<float>(w) < static_cast<float>(light) * 0.75f;
+                }
                 default: return false;
             }
         }
@@ -1690,22 +1947,62 @@ bool Font::render(const Style& st, u32 gid) {
 // Copies the glyph a face has just rendered into a slot, clipped to it.
 // Fallback glyphs are centred in the cell; the main font keeps its own side
 // bearings.
+void Font::set_gamma(float g) {
+    g = std::clamp(g, 0.4f, 1.0f);
+    if (gamma_set_ && g == gamma_) return;
+    const bool reset = gamma_set_ || g != 1.0f;
+    gamma_ = g;
+    gamma_set_ = true;
+    for (int i = 0; i < 256; ++i) gamma_lut_[i] = static_cast<u8>(std::lround(std::pow(i / 255.0, static_cast<double>(g)) * 255.0));
+    if (reset && pixels_) reset_atlas();  // (the glyphs drawn so far drawn again, in the new weight)
+}
+
+// Copies the glyph a face has just rendered into a slot, clipped to it.
+// Fallback glyphs (another font's: CJK, symbols, a Nerd Font's icons) are
+// centred in the cell, and one bigger than the cell (wider, or reaching
+// higher or lower than the line has room for) is made smaller to fit it,
+// whole, rather than cut; the main font keeps its own side bearings.
 void Font::put_glyph(FT_Face f, u32 slot, u32 width, bool centred) {
     const FT_Bitmap& bm = f->glyph->bitmap;
     const int sx = static_cast<int>(slot % cols_) * cell_w_, sy = static_cast<int>(slot / cols_) * cell_h_;
     const int w = cell_w_ * static_cast<int>(width), h = cell_h_;
     for (int y = 0; y < h; ++y) std::memset(pixels_ + static_cast<size_t>(sy + y) * atlas_w_ + sx, 0, static_cast<size_t>(w));
 
-    const int ox = centred ? (w - static_cast<int>(bm.width)) / 2 : f->glyph->bitmap_left;
+    const int bw = static_cast<int>(bm.width), bh = static_cast<int>(bm.rows);
+    const int ox = centred ? (w - bw) / 2 : f->glyph->bitmap_left;
     const int oy = baseline_ - f->glyph->bitmap_top;
-    for (int y = 0; y < static_cast<int>(bm.rows); ++y) {
+    if (centred && bw > 0 && bh > 0 && (bw > w || oy < 0 || oy + bh > h)) {
+        // Fitted: the largest it can be in the cell (its proportions kept),
+        // on the baseline if it then fits, else as near it as the cell
+        // allows; each pixel the average of the coverage it takes in.
+        const double k = std::min({1.0, static_cast<double>(w) / bw, static_cast<double>(h) / bh});
+        const int tw = std::max(1, static_cast<int>(bw * k)), th = std::max(1, static_cast<int>(bh * k));
+        const int x0 = (w - tw) / 2;
+        const int y0 = std::clamp(baseline_ - static_cast<int>(std::lround(f->glyph->bitmap_top * k)), 0, h - th);
+        for (int y = 0; y < th; ++y) {
+            const int sy0 = static_cast<int>(y / k), sy1 = std::max(sy0 + 1, std::min(bh, static_cast<int>((y + 1) / k)));
+            u8* dst = pixels_ + static_cast<size_t>(sy + y0 + y) * atlas_w_ + sx + x0;
+            for (int x = 0; x < tw; ++x) {
+                const int sx0 = static_cast<int>(x / k), sx1 = std::max(sx0 + 1, std::min(bw, static_cast<int>((x + 1) / k)));
+                u32 sum = 0, n = 0;
+                for (int yy = sy0; yy < sy1; ++yy) {
+                    const u8* row = bm.buffer + static_cast<ptrdiff_t>(yy) * bm.pitch;
+                    for (int xx = sx0; xx < sx1; ++xx, ++n) sum += row[xx];
+                }
+                dst[x] = gamma_lut_[n ? sum / n : 0];
+            }
+        }
+        mark_dirty(slot);
+        return;
+    }
+    for (int y = 0; y < bh; ++y) {
         int dy = oy + y;
         if (dy < 0 || dy >= h) continue;
         const u8* src = bm.buffer + static_cast<ptrdiff_t>(y) * bm.pitch;
         u8* dst = pixels_ + static_cast<size_t>(sy + dy) * atlas_w_ + sx;
-        for (int x = 0; x < static_cast<int>(bm.width); ++x) {
+        for (int x = 0; x < bw; ++x) {
             int dx = ox + x;
-            if (dx >= 0 && dx < w) dst[dx] = src[x];
+            if (dx >= 0 && dx < w) dst[dx] = gamma_lut_[src[x]];
         }
     }
     mark_dirty(slot);
@@ -1765,7 +2062,7 @@ u32 Font::slice_slot(u32 s, u32 gid, int k, int left, int top) {
         if (dy < 0 || dy >= cell_h_) continue;
         const u8* src = bm.buffer + static_cast<ptrdiff_t>(y) * bm.pitch;
         u8* dst = pixels_ + static_cast<size_t>(sy + dy) * atlas_w_ + sx;
-        for (int x = std::max(0, -ox); x < static_cast<int>(bm.width) && ox + x < cell_w_; ++x) dst[ox + x] = src[x];
+        for (int x = std::max(0, -ox); x < static_cast<int>(bm.width) && ox + x < cell_w_; ++x) dst[ox + x] = gamma_lut_[src[x]];
     }
     mark_dirty(slot);
     return slot;

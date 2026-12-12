@@ -329,9 +329,26 @@ start. When lavapipe is not installed either, blit says which package has
 it (`mesa-vulkan-drivers` on Debian, Ubuntu and Fedora, `vulkan-swrast` on
 Arch). Drawing with the CPU is slower but everything works.
 
+**Laptops with two GPUs.** blit draws with the integrated GPU, which
+uses less power, unless `blit.opt.window.gpu = "discrete"` says the other
+(read when blit starts); `DRI_PRIME=1` or `MESA_VK_DEVICE_SELECT` in the
+environment choose it instead, as for other programs. When the GPU stops
+working (a suspend, a driver's reset or update, an external GPU taken
+away), blit starts it again, falling back to lavapipe if it must, and
+says so on the bottom line; nothing is lost.
+
+**Window decorations on Wayland.** GNOME's compositor draws no title bar
+for other programs: SDL draws one with libdecor (`libdecor-0-0` on Debian
+and Ubuntu, `libdecor` on Fedora and Arch). Without it blit opens its
+window through XWayland instead, which has a title bar, and says so
+(`SDL_VIDEO_DRIVER=wayland` keeps Wayland, with no title bar or borders).
+`blit --doctor` says who draws the frame and whether libdecor is installed.
+
 **`blit --doctor`** prints what blit sees of this machine and stops: the
 video driver (Wayland or X11) and each display's size, scale and refresh
-rate, the input method, whether it draws with the GPU or the CPU, the
+rate, the input method, whether it draws with the GPU or the CPU (and
+which GPU, the window's pixel format and how many images are under way),
+who draws the window's decorations, the
 monospace font fontconfig gives, the inotify limits, the folders above,
 what the login shell's PATH has that blit's lacks, whether motion is
 reduced, how Save with sudo would ask, and whether the desktop portal is

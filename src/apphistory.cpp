@@ -6,6 +6,7 @@
 // against the text as it is now (in a tab beside it), and one chosen is
 // put back, as one edit (one undo takes it back).
 #include <algorithm>
+#include <atomic>
 #include <cstdlib>
 #include <condition_variable>
 #include <ctime>
@@ -21,6 +22,7 @@
 #include "grammars.hpp"
 #include "history.hpp"
 #include "remote.hpp"
+#include "wake.hpp"
 
 namespace blit {
 
@@ -44,6 +46,7 @@ struct HistoryWork {
     std::condition_variable cv;
     std::deque<Job> jobs;
     bool quit = false, writing = false;
+    std::atomic<u64> written{0};  // versions written (the History tool lists them again when this changes)
     std::jthread thread;  // (last: it ends before what it reads goes)
 
     HistoryWork() {
@@ -59,6 +62,8 @@ struct HistoryWork {
                     writing = true;
                 }
                 history_keep(j.dir, j.path, j.text, j.saved, j.when, kMost, nullptr);
+                written.fetch_add(1, std::memory_order_release);
+                post_wake(Wake::kHistory);
                 std::lock_guard lock(mu);
                 writing = false;
             }
@@ -109,6 +114,8 @@ bool App::history_wanted(const Doc& d) const {
     // (Not a file of secrets, .env or a private key: blit keeps no copy of its own of those.)
     return cfg_.local_history && !d.ed.path.empty() && !d.read_only && (!d.nb || nb_script(d)) && d.ed.buf.size() <= kLargest && !secret_file(d.ed.path);
 }
+
+u64 App::history_written() const { return history_work_ ? history_work_->written.load(std::memory_order_acquire) : 0; }
 
 // A version of a document's text kept (on the history's thread).
 void App::history_keep_doc(Doc& d, bool saved, std::string text) {

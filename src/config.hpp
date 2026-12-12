@@ -150,6 +150,7 @@ struct Config {
     std::string font_style = "Regular";
     float font_size = 13;      // points
     float line_height = 1.0f;  // multiplies the font's own line spacing
+    float font_contrast = 1.0f;  // how much heavier the code's glyph edges are drawn, as the UI's text is (0: as FreeType draws them)
     bool ligatures = false;
     std::vector<std::string> font_features;  // OpenType features: "ss01", "zero", "-calt"
 
@@ -368,6 +369,7 @@ struct Config {
 
     // [window]
     int window_width = 1100, window_height = 760;
+    std::string window_gpu = "integrated";  // the GPU that draws, where there are two: "integrated" (less power) or "discrete"
 
     // [keys] and [script]: for init.lua and the plugins (applua.cpp).
     float key_timeout_ms = 1000;      // how long the first keys of a mapping wait for the rest (Vim's 'timeoutlen')

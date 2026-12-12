@@ -107,7 +107,7 @@ struct Bench {
     // Draws `n` frames; `step(i)` moves the view or edits before each one.
     template <class Step>
     void frames(const char* name, int n, Step&& step) {
-        Series fill, lay, cpu, edit, begin, upload, pass, submit;
+        Series fill, lay, cpu, edit, begin, upload, pass, submit, whole, turn;
         a.frame();  // warm up: pipelines, atlas upload, buffers
         a.gpu_.wait_idle();
         const u64 t0 = now_ns();
@@ -116,7 +116,9 @@ struct Bench {
             step(i);
             const u64 e1 = now_ns();
             FrameStats st;
+            const u64 f0 = now_ns();
             a.frame(&st);
+            whole.add(static_cast<double>(now_ns() - f0) * 1e-3);
             fill.add(static_cast<double>(st.fill_ns) * 1e-3);
             lay.add(static_cast<double>(st.layout_ns) * 1e-3);
             cpu.add(static_cast<double>(st.cpu_ns) * 1e-3);
@@ -130,12 +132,26 @@ struct Bench {
         const u64 t1 = now_ns();
         a.gpu_.wait_idle();
         const u64 t2 = now_ns();
+        // Whole turns of the main loop that draw a frame (its events, what
+        // it looks at between frames, App::frame and the renderer), the
+        // steps again from the start: what a frame costs the main thread,
+        // where frame_cpu_us is the renderer's part alone.
+        for (int i = 0; i < std::min(n, 300); ++i) {
+            step(i);
+            a.dirty_ = true;
+            const u64 l0 = now_ns();
+            a.loop_once(0);
+            turn.add(static_cast<double>(now_ns() - l0) * 1e-3);
+        }
+        a.gpu_.wait_idle();
         header(name);
         std::printf(",\"frames\":%d", n);
         edit.print("step_us");
         fill.print("fill_us");
         lay.print("layout_us");
         cpu.print("frame_cpu_us");
+        whole.print("frame_app_us");
+        turn.print("loop_us");
         std::printf(",\"parts_us\":{\"begin\":%.2f,\"upload\":%.2f,\"pass\":%.2f,\"submit\":%.2f}", begin.mean(),
                     upload.mean(), pass.mean(), submit.mean());
         std::printf(",\"fps_submit\":%.0f,\"fps_gpu_done\":%.0f}\n", n / (static_cast<double>(t1 - t0) * 1e-9),
@@ -2100,6 +2116,11 @@ void App::run_script(const char* script) {
             } else {
                 std::fprintf(stderr, "pixel %d,%d: none\n", x, y);
             }
+        } else if (verb == "gpulose") {  // the GPU's device taken as lost, as a GPU reset or a driver after suspend loses it: the next frame finds it so and makes it again
+            gpu_.test_lose();
+            dirty_ = true;
+        } else if (verb == "gpudump") {  // how many times the GPU's device has been made again, and whether frames fail
+            std::fprintf(stderr, "gpu: made again %u, failing %d, waiting %s\n", gpu_.device_generation(), frames_failed_, device_retry_ns_ ? "yes" : "no");
         } else if (verb == "shotnow") {  // shotnow:FILE.bmp, a frame drawn now and written as --shot writes the last (a flash under way, say)
             term_sync();
             dirty_ = true;  // (drawn now, though nothing has changed)

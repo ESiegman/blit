@@ -361,6 +361,7 @@ struct WaveView {
     };
     std::unordered_map<u64, Tile> tiles;
     size_t tile_bytes = 0;
+    u32 device_gen = 0;  // (the renderer's device its tiles are on)
     u64 frames = 0;
     // For the tests: tiles painted, and in the last frame drawn sharp, stretched, still to come.
     u64 painted = 0, paint_ns = 0;
@@ -439,6 +440,7 @@ struct WaveTabs::Impl {
     std::unique_ptr<WavePainter> painter;
     std::shared_ptr<const WaveLooks> looks;
     std::map<u32, u32> dots;
+    u32 device_gen = 0;  // (the renderer's device the dots are on)
     // The rows' colours as the theme has them (as of theme_gen), and the
     // tabs' palette: the theme's, with them in place of its first inks.
     u64 theme_gen = ~0ull;
@@ -1367,6 +1369,16 @@ void WaveTabs::sync(std::span<WaveView* const> all) {
 
 void WaveTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
     Impl& m = *impl_;
+    if (m.device_gen != m.gpu.device_generation()) {  // (the GPU's device made again: every picture is of the one gone)
+        m.device_gen = m.gpu.device_generation();
+        m.dots.clear();
+    }
+    for (const Placed& p : on_show)
+        if (p.view->device_gen != m.gpu.device_generation()) {  // (its tiles painted again, for the new device)
+            p.view->device_gen = m.gpu.device_generation();
+            for (auto& [k, t] : p.view->tiles) p.view->drop(t);
+            p.view->tiles.clear();
+        }
     const TabLooks lk = m.host.looks();
     Font& font = *lk.font;
     const Theme& theme = *lk.theme;

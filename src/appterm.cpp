@@ -323,8 +323,13 @@ void App::term_send(const Doc& d, std::string_view bytes) {
 // problems, results and end go to the build, a monitor's news and crashes
 // to the bottom line and the Problems tab; one whose shell has ended goes
 // (or says how it ended, if that was not well). The terminals of the
-// hidden split too.
+// hidden split too. The window is drawn again only when something on show
+// changed: a terminal in front of a split that wrote, a tab's name, the
+// build's news, a tab gone. Output in a tab behind another, or in the hidden
+// split, draws nothing (a dev server, a log followed, a long build behind
+// would otherwise draw every frame the display has).
 void App::term_sync() {
+    bool shown = false;
     for (size_t k = 0; k <= panes_.size(); ++k) {
         Pane* const p = k < panes_.size() ? panes_[k].get() : dock_ ? dock_->away.get() : nullptr;  // (the hidden one last)
         if (!p) continue;
@@ -333,6 +338,13 @@ void App::term_sync() {
             if (!d.term) continue;
             TermView& v = *d.term;
             TermTabs::News n = terms().tabs.sync(v);
+            if (n.output && k < panes_.size() && p->doc == &d) {  // (on show: term_layout's)
+                shown = true;
+                if (AppWindow* w = p->win ? window_of(p->win) : nullptr) w->dirty = true;
+            }
+            if (!n.notes.empty() || !n.printed.empty() || !n.notices.empty() || !n.found.empty() || n.found_new || !n.results.empty() || n.outcome ||
+                n.progress || n.ended || (!n.title.empty() && n.title != d.title))
+                shown = true;
             // A program's notifications: the system's, while blit is behind
             // another window (terminal.notify), else the bottom line.
             for (auto& [title, body] : n.notes) {
@@ -386,6 +398,7 @@ void App::term_sync() {
                         else if (i < p->tab) --p->tab;
                         p->doc = p->docs[p->tab].get();
                     }
+                    dirty_ = true;
                     return term_sync();
                 }
                 Pane* const focused = pane_;
@@ -400,7 +413,7 @@ void App::term_sync() {
             terms().tabs.say_ended(v, n.status, n.missing);  // (why, if it never started, is on the screen already)
         }
     }
-    dirty_ = true;
+    if (shown) dirty_ = true;
 }
 
 // ---------------------------------------------------------------- the terminals' split

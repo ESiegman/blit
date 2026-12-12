@@ -300,6 +300,7 @@ bool App::init(std::string* err) {
     SDL_SetAppMetadata("blit", nullptr, "blit");
     SDL_SetHint(SDL_HINT_APP_ID, "blit");
     SDL_SetHint(SDL_HINT_VIDEO_WAYLAND_PREFER_LIBDECOR, "0");
+    if (!offscreen) wayland_frames_check();
     if (!SDL_Init(SDL_INIT_VIDEO)) {
         if (opt_.doctor) doctor_display_ = SDL_GetError();
         if (!opt_.doctor || !SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy") || !SDL_Init(SDL_INIT_VIDEO)) {
@@ -350,6 +351,7 @@ bool App::init(std::string* err) {
     }
     t_window_ = now_ns();
     menu_create();  // (offscreen too: the tests' menudump)
+    blit_gpu_prefer(cfg_.window_gpu.c_str());  // (window.gpu: the GPU built in, or one of its own)
     if (!gpu_.init(win_, opt_.frames_in_flight, opt_.debug, err)) return false;
     // blit's own environment is set (setenv: the login shell's, the plots'
     // and MATLAB's helpers', above, and the Vulkan driver chosen by the
@@ -508,6 +510,7 @@ bool App::load_font(std::string* err) {
     auto f = std::make_unique<Font>();
     std::string warnings;
     if (!f->init(font_spec(scale_), err, &warnings)) return false;
+    f->set_gamma(text_gamma_);
     print_warnings("font", warnings);
     return adopt_font(std::move(f), err);
 }
@@ -522,6 +525,17 @@ void App::pick_theme() {
     const ThemeColors& tc = shown;
     theme_ = make_theme(tc);
     ++theme_gen_;
+    // The code's glyph edges as heavy as the UI's text (UiPaint: light text
+    // on a dark ground a little heavier, as the system draws it), as much as
+    // font.contrast says.
+    {
+        const float lum = tc.foreground.r * 0.3f + tc.foreground.g * 0.59f + tc.foreground.b * 0.11f;
+        text_gamma_ = 1.0f - cfg_.font_contrast * (1.0f - (lum > 0.5f ? 0.78f : 0.92f));
+        if (font_) font_->set_gamma(text_gamma_);
+        for (const ZoomFont& z : zoom_fonts_) z.font->set_gamma(text_gamma_);
+        for (const std::unique_ptr<AppWindow>& w : windows_)
+            if (w->font) w->font->set_gamma(text_gamma_);
+    }
     script_theme_seen();
     guide_inks_ = static_cast<u32>(std::min<size_t>(tc.guides.size(), kInkGuides));
     // The documents on show (the one in front in each split) share the
@@ -2181,7 +2195,12 @@ void App::update_refresh() {
 void App::pace() {
     if (frame_period_ns_ && !last_frame_paced_) {
         const u64 now = now_ns(), earliest = last_frame_ns_ + frame_period_ns_;
-        if (now < earliest) SDL_DelayPrecise(earliest - now);
+        // (One sleep, to half a millisecond before: the frame is shown at the
+        // display's next refresh anyway. SDL_DelayPrecise sleeps a
+        // millisecond at a time and spins the end: five wakes a frame, and
+        // a busy CPU, at 160 Hz, for nothing that shows.)
+        constexpr u64 kEarly = 500'000;
+        if (now + kEarly < earliest) SDL_DelayNS(earliest - now - kEarly);
     }
     last_frame_ns_ = now_ns();
 }
@@ -2194,6 +2213,53 @@ void App::pace() {
 // late in some runs). So: three while the view scrolls, two otherwise.
 void App::choose_images() {
     if (win_ && !opt_.present) gpu_.set_images(animating_ ? 3 : 2);
+}
+
+bool App::on_screen() const {
+    return !win_ || !(SDL_GetWindowFlags(win_) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN | SDL_WINDOW_OCCLUDED));
+}
+
+void App::device_recover() {
+    // (The unsaved text kept first, should no device start again.)
+    if (snap_due_ns_) {
+        snap_due_ns_ = now_ns();
+        snap_tick();
+    }
+    const bool was_software = gpu_.software();
+    std::string err;
+    if (!gpu_.recover(&err)) {
+        device_retry_ns_ = now_ns() + 2'000'000'000ull;
+        std::fprintf(stderr, "blit: the GPU could not be started again: %s\n", err.c_str());
+        if (!device_box_said_ && win_) {
+            device_box_said_ = true;
+            const std::string what = "The GPU stopped working, and blit could not start it again (" + err + "). It tries again every two seconds. Your unsaved text has been kept.";
+            tell(SDL_MESSAGEBOX_ERROR, what.c_str());
+        }
+        return;
+    }
+    device_retry_ns_ = 0;
+    device_box_said_ = false;
+    frames_failed_ = 0;
+    window_lost_ = false;
+    picture_sync();  // (the pictures made again on the new device: PictureStore::sync)
+    std::fprintf(stderr, "blit: the GPU stopped working; started again on %s\n", gpu_.driver());
+    notify(std::string("The GPU stopped working (a reset, a suspend or its driver restarted): blit started it again") +
+               (gpu_.software() && !was_software ? ", drawing with the CPU now, which is slower" : ""),
+           1);
+    dirty_ = true;
+}
+
+int App::device_wait_ms() const {
+    const u64 at = device_retry_ns_ ? device_retry_ns_ : redraw_ns_;
+    if (!at) return -1;
+    const u64 now = now_ns();
+    return at <= now ? 0 : static_cast<int>((at - now) / 1'000'000 + 1);
+}
+
+void App::device_tick() {
+    const u64 now = now_ns();
+    if (device_retry_ns_ && now >= device_retry_ns_) device_recover();
+    if (redraw_ns_ && now >= redraw_ns_) redraw_ns_ = 0, dirty_ = true;
 }
 
 Renderer::Result App::frame(FrameStats* st) {
@@ -2218,15 +2284,39 @@ Renderer::Result App::frame(FrameStats* st) {
     windows_tick();  // (windows asked to close, tabs asked to move to one: appwindows.cpp)
     dirty_ = false;
     ++frames_;
-    Renderer::Result r;
-    {
+    // (Not drawn: while the window cannot be seen, when loop_once had no
+    // image of it, and while there is no device, device_tick trying again.)
+    Renderer::Result r = no_image_ != Renderer::kDrawn ? no_image_ : Renderer::kSkipped;
+    const bool draw = on_screen() && no_image_ == Renderer::kDrawn && !device_retry_ns_;
+    no_image_ = Renderer::kDrawn;
+    if (draw) {
         // The first window with its own splits alone (if there are others:
         // appwindows.cpp); off a display, the window a script has chosen.
         WindowScope scope(*this, win_ ? 0 : static_cast<int>(drive_window_));
         r = gpu_.draw(*font_, [this](int w, int h, FrameDesc& fd) { layout(w, h, fd); }, st);
     }
-    if (win_ && !windows_.empty() && !scoped_) windows_draw();
+    if (win_ && !windows_.empty() && !scoped_ && !device_retry_ns_) windows_draw();
     if (r == Renderer::kDrawn) picture_drawn();
+    if (r == Renderer::kLost || window_lost_) {
+        device_recover();
+    } else if (r == Renderer::kFailed) {
+        // Failed, the device not lost: tried again shortly; said once, and
+        // the device made again if it goes on.
+        ++frames_failed_;
+        if (frames_failed_ == 3) {
+            std::fprintf(stderr, "blit: the GPU has failed to draw 3 frames in a row\n");
+            notify("The GPU failed to draw the window 3 times in a row: blit is trying again. blit --doctor says more", 1);
+        }
+        if (frames_failed_ >= 30) device_recover();
+        else if (!redraw_ns_) redraw_ns_ = now_ns() + 100'000'000ull;
+    } else if (r == Renderer::kDrawn) {
+        frames_failed_ = 0;
+    } else if (r == Renderer::kSkipped && win_ && on_screen() && !device_retry_ns_ && !redraw_ns_) {
+        // (On show, and no image of it to be had: a window being resized,
+        // a compositor that is slow to give one back. Tried again shortly,
+        // not at once, which would wait as long again.)
+        redraw_ns_ = now_ns() + 100'000'000ull;
+    }
     last_frame_paced_ = st->wait_ns > frame_period_ns_ / 4;
     pane_->doc->syntax.release();  // the window is up: a big file's full parse may start
     if (lsp_pending_) {  // and so may a language server
@@ -2241,7 +2331,8 @@ Renderer::Result App::frame(FrameStats* st) {
     git_follow();  // and git, about the file in front
     build_follow();  // and what the working folder builds with
     if (r != Renderer::kDrawn) {
-        // Nothing to present to (minimized): settle instead of spinning.
+        // Nothing to present to (minimized, covered, no image of the
+        // window to be had): settle instead of spinning.
         for (const std::unique_ptr<Pane>& p : panes_) {
             p->scroll_x = p->target_x;
             p->scroll_y = p->target_y;
@@ -2264,6 +2355,11 @@ bool App::event_watch(void* self, SDL_Event* e) {
 }
 
 void App::handle(const SDL_Event& e) {
+    if (!windows_.empty()) {  // (the windows an event may change drawn again: its own; any, for a worker's news but a terminal's)
+        if (e.type == SDL_EVENT_USER && e.user.code != static_cast<Sint32>(Wake::kTerm)) windows_touch();
+        else if (const int win = event_window(e); win > 0)
+            if (AppWindow* w = window_of(static_cast<u32>(win))) w->dirty = true;
+    }
     if (!window_event(e)) {  // (another window's own, closed or focused: appwindows.cpp)
         WindowScope scope(*this, event_window(e));  // (an event in a window: with its splits alone)
         handle_event(e);
@@ -2280,6 +2376,8 @@ void App::handle_event(const SDL_Event& e) {
         case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
         case SDL_EVENT_WINDOW_RESIZED:
         case SDL_EVENT_WINDOW_EXPOSED:
+        case SDL_EVENT_WINDOW_SHOWN:
+        case SDL_EVENT_WINDOW_RESTORED:  // (not drawn while it could not be seen: drawn now)
             dirty_ = true;
             break;
         case SDL_EVENT_WINDOW_ENTER_FULLSCREEN:
@@ -3222,7 +3320,7 @@ bool App::loop_once(int block_ms) {
         // until the mouse has rested long enough for a hover popup, or a
         // scroll thumb has been left alone long enough to fade.
         int wait = -1;
-        for (const int ms : {lsp_wait_ms(), git_wait_ms(), fx_wait_ms(), minimap_wait_ms(), spell_wait_ms(), watch_wait_ms(), nb_wait_ms(), proj_wait_ms(), settings_wait_ms(), build_wait_ms(), snap_wait_ms(), term_guess_wait_ms(), ila_wait_ms(), lab_wait_ms(), leader_wait_ms(), right_wait_ms(), matlab_wait_ms(), emb_wait_ms(), script_ ? script_wait_ms() : -1})
+        for (const int ms : {device_wait_ms(), lsp_wait_ms(), git_wait_ms(), fx_wait_ms(), minimap_wait_ms(), spell_wait_ms(), watch_wait_ms(), nb_wait_ms(), proj_wait_ms(), settings_wait_ms(), build_wait_ms(), snap_wait_ms(), term_guess_wait_ms(), ila_wait_ms(), lab_wait_ms(), leader_wait_ms(), right_wait_ms(), matlab_wait_ms(), emb_wait_ms(), script_ ? script_wait_ms() : -1})
             if (ms >= 0 && (wait < 0 || ms < wait)) wait = ms;
         if (block_ms >= 0 && (wait < 0 || block_ms < wait)) wait = block_ms;
         if (wait < 0 ? SDL_WaitEvent(&e) : SDL_WaitEventTimeout(&e, wait)) {
@@ -3230,6 +3328,7 @@ bool App::loop_once(int block_ms) {
             happened = true;
             while (SDL_PollEvent(&e)) handle_timed(e);
         }
+        device_tick();  // (no device: tried again; no image of the window had: a frame tried again)
         lsp_tick();
         git_tick();
         fx_tick();
@@ -3264,15 +3363,17 @@ bool App::loop_once(int block_ms) {
         if (fx_moving_) step_fx(dt);
         last_step_ns_ = now;
     }
-    if (dirty_ && running_ && win_) {
+    if (dirty_ && running_ && win_ && on_screen() && !device_retry_ns_) {
         // The wait for the display comes first, and then whatever input
         // came in during it is taken in, so that it is in this frame
         // and not the next one (a key typed while the view glides or
-        // scrolls shows a frame sooner).
+        // scrolls shows a frame sooner). No image had: the frame draws
+        // nothing (asking again would wait as long again).
         choose_images();
         pace();
-        if (gpu_.acquire() == Renderer::kDrawn)
-            while (running_ && SDL_PollEvent(&e)) handle(e);
+        const Renderer::Result got = gpu_.acquire();
+        if (got == Renderer::kDrawn) while (running_ && SDL_PollEvent(&e)) handle(e);
+        else no_image_ = got;  // (frame() says what is done about it)
         if (!running_) gpu_.release();
     }
     if (dirty_ && running_) {

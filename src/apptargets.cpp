@@ -958,9 +958,11 @@ void App::lab_sync() {
     lab_ensure();
     LabUi& u = *lab_;
     LabShared& sh = *u.shared;
+    bool changed = false;  // (the USB devices listed again, the same as before: nothing drawn again)
     {
         std::lock_guard<std::mutex> g(sh.mu);
         if (sh.scanned) {
+            changed = true;
             sh.scanned = false;
             if (sh.root == u.root) {
                 const std::string was = u.sel < u.targets.size() ? u.targets[u.sel].name : std::string();
@@ -1006,11 +1008,18 @@ void App::lab_sync() {
         }
         if (sh.usb_done) {
             sh.usb_done = false;
+            const auto same = [](const UsbDevice& a, const UsbDevice& b) {
+                return a.vid == b.vid && a.pid == b.pid && a.cls == b.cls && a.location == b.location && a.serial == b.serial && a.product == b.product &&
+                       a.manufacturer == b.manufacturer && a.interfaces == b.interfaces &&
+                       std::ranges::equal(a.ports, b.ports, [](const UsbPort& x, const UsbPort& y) { return x.path == y.path && x.iface == y.iface && x.name == y.name; });
+            };
+            if (!u.usb_known || !std::ranges::equal(u.usb, sh.usb, same)) changed = true;
             u.usb = std::move(sh.usb);
             u.usb_known = true;
             u.usb_busy = false;
         }
     }
+    if (!changed) return;
     ++u.gen;
     dirty_ = true;
 }
@@ -1058,7 +1067,7 @@ int App::lab_wait_ms() const {
         const u64 due = u.word_ns + 350'000'000ull, now = now_ns();
         ms = now >= due ? 0 : static_cast<int>((due - now) / 1'000'000) + 1;
     }
-    if (lab_watch_usb() && !u.usb_busy) {
+    if (lab_watch_usb() && !u.usb_busy && on_screen()) {  // (not while the window cannot be seen: looked at again as it can)
         const u64 due = u.usb_ns + 5'000'000'000ull, now = now_ns();
         const int m = now >= due ? 0 : static_cast<int>((due - now) / 1'000'000) + 1;
         if (ms < 0 || m < ms) ms = m;
@@ -1070,7 +1079,7 @@ void App::lab_tick() {
     if (!lab_) return;
     LabUi& u = *lab_;
     const u64 now = now_ns();
-    if (lab_watch_usb() && !u.usb_busy && now >= u.usb_ns + 5'000'000'000ull) {
+    if (lab_watch_usb() && !u.usb_busy && on_screen() && now >= u.usb_ns + 5'000'000'000ull) {
         u.usb_busy = true;
         u.usb_ns = now;
         std::shared_ptr<LabShared> sh = u.shared;

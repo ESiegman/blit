@@ -366,6 +366,7 @@ struct Parser {
         if (key == "editor.leader") return text(key, v, &c.leader);
         if (key == "font.size") return number(key, v, 4, 200, &c.font_size);
         if (key == "font.line_height") return number(key, v, 0.5, 4, &c.line_height);
+        if (key == "font.contrast") return number(key, v, 0, 2, &c.font_contrast);
         if (key == "font.ligatures") {
             if (!as_bool(v, &c.ligatures)) warn("font.ligatures should be true or false");
             return;
@@ -910,6 +911,12 @@ struct Parser {
         if (key == "look.dim_inactive") return number(key, v, 0, 0.6, &c.look_dim_inactive);
         if (key == "window.width") return number(key, v, 200, 16000, &c.window_width);
         if (key == "window.height") return number(key, v, 100, 16000, &c.window_height);
+        if (key == "window.gpu") {
+            std::string w;
+            if (!as_string(v, &w) || (w != "integrated" && w != "discrete")) return warn(std::string(key) + " should be \"integrated\" or \"discrete\"");
+            c.window_gpu = w;
+            return;
+        }
         if (key == "keys.timeout_ms") return number(key, v, 0, 60000, &c.key_timeout_ms);
         if (key == "keys.leader") return text(key, v, &c.key_leader);
         if (key == "script.timeout_ms") return number(key, v, 100, 600000, &c.script_timeout_ms);
@@ -1330,6 +1337,7 @@ const Getter kGetters[] = {
     BLIT_GET("font.style", str(c.font_style)),
     BLIT_GET("font.size", num(c.font_size)),
     BLIT_GET("font.line_height", num(c.line_height)),
+    BLIT_GET("font.contrast", num(c.font_contrast)),
     BLIT_GET("font.ligatures", flag(c.ligatures)),
     BLIT_GET("font.features", list(c.font_features)),
     BLIT_GET("theme.dark", str(c.theme_dark)),
@@ -1487,6 +1495,7 @@ const Getter kGetters[] = {
     BLIT_GET("look.dim_inactive", num(c.look_dim_inactive)),
     BLIT_GET("window.width", num(c.window_width)),
     BLIT_GET("window.height", num(c.window_height)),
+    BLIT_GET("window.gpu", str(c.window_gpu)),
     BLIT_GET("keys.timeout_ms", num(c.key_timeout_ms)),
     BLIT_GET("keys.leader", str(c.key_leader)),
     BLIT_GET("script.timeout_ms", num(c.script_timeout_ms)),
