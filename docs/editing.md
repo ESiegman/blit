@@ -1282,6 +1282,10 @@ key, `"off"` never.
   bracketed (where each line would run as it comes) asks first, "Paste the
   N lines", "Paste them as one line" (the line breaks as spaces) or
   "Cancel". `terminal.paste_confirm = false` pastes them as they are.
+- A program in a terminal may set the clipboard (OSC 52, as tmux and Vim
+  over ssh do; it may never read it). blit says so each time it does;
+  `terminal.osc52 = "ask"` asks first (a message with Allow), `"off"`
+  never lets it.
 - **Send the lines to the terminal** (`\tr`) sends the lines selected in
   the file (in Vim, Visual mode's), else the cursor's line (and the cursor
   to the next), to the terminal that had the keyboard last, and runs them;

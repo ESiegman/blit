@@ -149,7 +149,9 @@ constexpr std::string_view kBootstrap =
 // shell's there), else ~/.cache/blit.
 std::string bootstrap(const std::string& dir) {
     std::string b(kBootstrap);
-    if (dir.empty()) return b;
+    // (Inside the bootstrap's double quotes, itself in single quotes: no
+    // quote, backslash or backquote of its own, as config.cpp has it for via.)
+    if (dir.empty() || dir.find_first_of("'\"\\`\n") != std::string::npos) return b;
     const std::string d = dir.starts_with("~/") ? "$HOME/" + dir.substr(2) : dir[0] == '/' || dir[0] == '$' ? dir : "$HOME/" + dir;
     const std::string was = "d=\"$HOME/.cache/blit\"";
     b.replace(b.find(was), was.size(), "d=\"" + d + "\"");

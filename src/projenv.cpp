@@ -90,19 +90,21 @@ std::vector<std::string> beyond(const std::vector<std::string>& base, const std:
 
 // The shell line that asks: the environment it starts with, then the login
 // shell's in the folder (the account's own shell where it takes sh's words,
-// else sh), each as hex after its tag.
-std::string asking(const std::string& folder, bool own_env) {
+// else sh), each as hex after its tag. `own_env`: the folder's .blit/env as
+// it was checked to be trusted (trust.hpp), run as that text (not the file
+// read again, which may have changed since); "" for none.
+std::string asking(const std::string& folder, const std::string& own_env) {
     const std::string hex = "env -0 2>/dev/null | od -An -v -tx1 | tr -d ' \\n'";
     const std::string inner =
         "printf '\\nblit-env-login:'; " + hex + "; printf '\\n'; "
         "cd \"$1\" || exit 1; "
-        + std::string(own_env ? "if [ -f .blit/env ]; then . ./.blit/env; fi; " : "") +
+        + std::string(own_env.empty() ? "" : "blit_env=$2; set --; eval \"$blit_env\"; unset blit_env; ") +
         "if command -v direnv >/dev/null 2>&1; then eval \"$(direnv export bash 2>/dev/null)\"; fi; "
         "if command -v mise >/dev/null 2>&1; then eval \"$(mise env -s bash 2>/dev/null)\"; fi; "
         "printf '\\nblit-env:'; " + hex + "; printf '\\n'";
     return "printf 'blit-env-base:'; " + hex + "; printf '\\n'; "
            "s=\"${SHELL:-/bin/sh}\"; case \"${s##*/}\" in bash|zsh|sh|dash|ksh|mksh|yash) ;; *) s=/bin/sh ;; esac; "
-           "exec \"$s\" -lc " + sh_word(inner) + " sh " + sh_word(folder);
+           "exec \"$s\" -lc " + sh_word(inner) + " sh " + sh_word(folder) + (own_env.empty() ? "" : " " + sh_word(own_env));
 }
 
 void ask(const std::string& root, unsigned gen, unsigned wait_ms) {
@@ -121,8 +123,11 @@ void ask(const std::string& root, unsigned gen, unsigned wait_ms) {
         split_remote(root, &host, &folder);
         EngineSpec es;
         es.host = host;
-        // (A cloned folder's .blit/env waits until the folder is trusted: trust.hpp.)
-        es.argv = {"/bin/sh", "-c", asking(folder, !host.empty() || !folder_held_back(root))};
+        // (A folder's .blit/env waits until the folder is trusted, and asks
+        // again once it has changed since: trust.hpp. Here or there.)
+        std::string own;
+        folder_scripts_ok(root, &own);
+        es.argv = {"/bin/sh", "-c", asking(folder, own)};
         es.timeout_ms = 20'000;
         std::string base, login, proj, said;
         std::mutex m;

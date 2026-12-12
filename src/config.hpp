@@ -261,6 +261,9 @@ struct Config {
     // underlined until the machine's echo says it; "auto" once an echo has
     // taken 30 ms or more, "on", "off". Never for a full-screen program.
     std::string term_predict = "auto";
+    // What a terminal's program may do to the clipboard (OSC 52, as tmux
+    // and Vim over ssh set it): "allow" (and say so), "ask" first, "off".
+    std::string term_osc52 = "allow";
     bool term_paste_confirm = true;  // a paste of several lines into a shell that has not asked for bracketed paste is asked about first
     // What a new terminal's shell is given besides the login shell's own: the
     // project's environment (.blit/env, direnv, mise), the CMake preset's,
@@ -372,7 +375,7 @@ struct Config {
     std::vector<std::string> notify_muted;  // kinds of message not shown in a box (their words kept in the history): notify_kind()
     float notify_job_seconds = 10;    // a test run, task or job longer than this that ends behind another window says so in a system notification
     bool layout_debug = true;         // the "debug" layout (or else the debugger's tabs) switched in while a debug session runs, and back after
-    bool trust_projects = true;       // a cloned folder's own files (.blit/init.lua, .blit/env, .blit/run.json ...) wait until the folder is trusted
+    bool trust_projects = true;       // a folder's own files (.blit/init.lua, .blit/env, .blit/run.json, its .venv, its git hooks ...) wait until the user trusts it (trust.hpp)
     float slow_ms = 100;              // a turn of the main loop longer than this is noted in the slow-operation log
 
     std::string warnings;  // one per line; empty when every setting was right

@@ -149,7 +149,11 @@ file (its name, with its version, in the signature's trusted comment, so
 an older release's file cannot pass for a newer one); a release without a
 signature is not even fetched, and one whose signature is not good is
 deleted, each said. `blit --verify-release FILE NAME` makes the same
-check by hand. A build without the key (`packaging/release-key.pub`
+check by hand. `packaging/release-key.pub` may hold backup keys after
+the first, kept offline: a release signed by any key built in is taken,
+so losing one key does not strand an installed blit. Updates are fetched
+over https only (`file:` too only where `BLIT_UPDATES_URL` names where to
+look, as the tests do). A build without the key (`packaging/release-key.pub`
 taken out) goes by the SHA-256 alone. How a release is signed: `packaging/sign.sh` (the release
 workflow leaves the release a draft until it is). The release builds take their version from the tag
 (`-DBLIT_VERSION`); other builds say they are `project()`'s version in
@@ -177,7 +181,9 @@ blit running if there is one. The command
 `/usr/local/bin/blit`, or `~/.local/bin/blit` when that cannot be written
 to. Each program file has its own: a build being worked on never hands its
 files to the blit in Applications. (A socket in the user's temporary
-folder, `blit-UID-HASH.sock`, readable by that user alone.)
+folder on macOS, and on Linux in `$XDG_RUNTIME_DIR` or else a `blit-UID`
+folder of the user's own in `/tmp`: `blit-UID-HASH.sock`, readable by that
+user alone, and each end checks that the other is the same user.)
 
 **Scripts asking a running blit.** `blit --remote-query state` prints the
 running blit's state as a line of JSON: the working folder, every tab

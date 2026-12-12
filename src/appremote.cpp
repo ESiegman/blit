@@ -811,6 +811,10 @@ void App::copy_file(const std::string& from, const std::string& to) {
 
 void App::host_run(const std::string& host, std::vector<std::string> argv, std::string cwd, std::function<void(int, const std::string&, const std::string&)> done) {
     if (host.empty()) return script_run(std::move(argv), std::move(cwd), std::move(done));
+    if (!argv.empty() && argv[0] == "git" && !cwd.empty()) {  // (in a folder not trusted: git.hpp)
+        const std::vector<std::string> guard = git_guard("git", remote_prefix(host) + cwd);
+        argv.insert(argv.begin() + 1, guard.begin(), guard.end());
+    }
     EngineSpec spec;
     spec.host = host;
     spec.argv = std::move(argv);

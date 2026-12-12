@@ -8010,6 +8010,39 @@ void git_test(int seeds) {
             }
         }
         {
+            // A tar whose one header (its checksum right) gives a base-256
+            // size near 2^64: read to an end, not round to the same header
+            // for ever (which ran out of memory and aborted blit).
+            std::string h = tar({{"x.txt", ""}}).substr(0, 512);
+            h[124] = static_cast<char>(0x80);
+            for (int i = 125; i < 136; ++i) h[i] = static_cast<char>(0xFF);
+            h[135] = 0x00, h[134] = static_cast<char>(0xFE);
+            std::memset(h.data() + 148, ' ', 8);
+            unsigned sum = 0;
+            for (unsigned char c : h) sum += c;
+            std::snprintf(h.data() + 148, 8, "%06o", sum);
+            Archive a;
+            std::string why;
+            const bool read = archive_read(h + std::string(1024, '\0'), "x.tar", &a, &why);
+            check(!read && why == "cut short", ("archives: a tar's size near 2^64, refused: " + why).c_str());
+            // A zip whose directory says 4 GB for an entry of two packed
+            // bytes: refused, nothing that size made.
+            std::string z = zip({{"big.bin", std::string("\x03\x00", 2)}});
+            const size_t cd = z.find("PK\x01\x02");
+            z[cd + 10] = 8;  // (deflated)
+            for (int i = 0; i < 4; ++i) z[cd + 24 + i] = static_cast<char>(i == 0 ? 0xF0 : 0xFF);
+            Archive b;
+            std::string got;
+            check(archive_read(z, "big.zip", &b, &why) && b.entries.size() == 1 && !archive_take(b, b.entries[0], &got, &why) && got.empty(),
+                  "archives: a zip entry's size it cannot have, refused");
+            // Names that climb out of where they are taken out to: not listed.
+            Archive c;
+            check(archive_read(zip({{"a/../../../.bashrc", "x"}, {"../up.txt", "y"}, {"ok.txt", "z"}}), "up.zip", &c, &why), "archives: names with .. read");
+            std::string names;
+            for (const ArchiveEntry& e : c.entries) names += e.path + " ";
+            check(names == "ok.txt ", ("archives: names with .. left out: " + names).c_str());
+        }
+        {
             const auto lc = parse_lcov("TN:\nSF:src/a.c\nDA:1,3\nDA:2,0\nDA:3,0,abc\nend_of_record\nSF:/w/b.c\nDA:5,1\nDA:5,0\n", "/r");
             check(lc.size() == 2 && lc[0].first == "/r/src/a.c" && lc[0].second.hit == std::vector<u32>{1} && lc[0].second.missed == std::vector<u32>{2, 3} &&
                       lc[1].first == "/w/b.c" && lc[1].second.hit == std::vector<u32>{5} && lc[1].second.missed.empty(),
@@ -8351,6 +8384,56 @@ void git_test(int seeds) {
         git.open("/");
         const std::vector<Git::Result> got = git_wait(git, Git::kStatus);
         check(!got.empty() && got.back().ok && !got.back().status.repo, "git: a folder that is in no repository");
+    }
+    // A folder not trusted (trust.hpp) whose own .git/config and hooks name
+    // programs, as a tarball's .git can: none of them runs (git.hpp's guard),
+    // and the user's own settings stay. Trusted, they do.
+    {
+        using namespace std::string_literals;
+        const std::vector<std::string> w = git_guard_words(
+            "global\0credential.helper\nstore\0local\0credential.helper\n!evil\0local\0core.sshcommand\nevil\0local\0diff.x.textconv\nevil\0"
+            "global\0core.pager\nless\0local\0core.pager\nevil\0local\0user.name\nTester\0worktree\0filter.x.process\nevil\0command\0core.editor\nmine\0"s);
+        const std::vector<std::string> want = {"-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "protocol.ext.allow=never",
+                                               "-c", "credential.helper=", "-c", "credential.helper=store", "-c", "core.sshcommand=ssh",
+                                               "-c", "diff.x.textconv=", "-c", "core.pager=less", "-c", "filter.x.process="};
+        check(w == want, "git guard: the folder's own settings that run programs set back, the user's own kept");
+        const std::string tdir = dir + "-untrusted", marker = tdir + "-ran";
+        std::system(("rm -rf '" + tdir + "' '" + marker + "' '" + marker + ".hook' && mkdir -p '" + tdir + "'").c_str());
+        auto tsh = [&](const std::string& cmd) { return std::system(("cd '" + tdir + "' && " + cmd + " >/dev/null 2>&1").c_str()) == 0; };
+        check(tsh("git init -q -b main . && git config user.name Tester && git config user.email tester@example.invalid && git config commit.gpgsign false && "
+                  "git config core.fsmonitor \"touch '" + marker + "'; true\" && printf '#!/bin/sh\\ntouch \"" + marker + ".hook\"\\n' > .git/hooks/pre-commit && "
+                  "chmod +x .git/hooks/pre-commit && echo x > a.txt"),
+              "an untrusted repository for the git test");
+        // (Asked about by the path as given, or by the real path git gives:
+        // a Mac's temporary folder is in /var, a link to /private/var.)
+        char real[PATH_MAX];
+        const std::string treal = realpath(tdir.c_str(), real) ? std::string(real) : tdir;
+        std::atomic<bool> held{true};
+        git_trust_check([&](const std::string& root) { return held.load() && (root.starts_with(tdir) || root.starts_with(treal)); });
+        auto ran = [&](const std::string& f) { return std::system(("test -e '" + f + "'").c_str()) == 0; };
+        {
+            Git git;
+            git.open(tdir + "/");
+            std::vector<Git::Result> got = git_wait(git, Git::kStatus);
+            check(!got.empty() && got.back().ok && got.back().status.repo, "git: an untrusted repository's status");
+            git.run({"add", "a.txt"}, "Stage");
+            git_wait(git, Git::kStatus);
+            git.run({"commit", "-q", "-m", "First"}, "Commit");
+            got = git_wait(git, Git::kStatus);
+            check(!got.empty() && got.back().log.size() == 1, "git: an untrusted repository's commit");
+            check(!ran(marker) && !ran(marker + ".hook"), "git: an untrusted repository's fsmonitor and hooks not run");
+            // (A shell's git, and any program's it runs, by git's environment.)
+            const std::string sh = git_guard_sh(tdir);
+            check(sh.starts_with("export GIT_CONFIG_COUNT=") && sh.find("'core.fsmonitor'") != std::string::npos, "git: the guard as a shell's words");
+            tsh(sh + "git status --porcelain && sh -c 'git diff HEAD'");
+            check(!ran(marker), "git: a shell's git in an untrusted repository runs no fsmonitor");
+            held = false;
+            git.refresh();
+            git_wait(git, Git::kStatus);
+            check(ran(marker), "git: trusted, its fsmonitor runs");
+        }
+        git_trust_check(nullptr);
+        std::system(("rm -rf '" + tdir + "' '" + marker + "' '" + marker + ".hook'").c_str());
     }
     std::system(("rm -rf '" + dir + "'").c_str());
 #endif

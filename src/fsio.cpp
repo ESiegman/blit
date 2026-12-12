@@ -249,6 +249,18 @@ std::string blit_state_dir() {
     return {};
 }
 
+void fs_private_roots(const std::string& more) {
+#if !defined(_WIN32)
+    for (const std::string& d : {cache_dir(), blit_data_dir(), blit_state_dir(), more}) {
+        if (d.empty()) continue;
+        std::string err;
+        if (fs_mkdirs(d, &err)) ::chmod(d.c_str(), 0700);
+    }
+#else
+    (void)more;
+#endif
+}
+
 namespace {
 
 std::atomic<bool> g_state_in_repo{false};

@@ -14,6 +14,7 @@
 #include <thread>
 
 #include "app.hpp"
+#include "secretscan.hpp"
 #include "applua.hpp"
 #include "fsio.hpp"
 #include "git.hpp"
@@ -105,7 +106,8 @@ std::string App::history_folder(const Doc& d) const {
 bool App::history_wanted(const Doc& d) const {
     const char* own = own_dir();
     if (!win_ && !(own && *own)) return false;
-    return cfg_.local_history && !d.ed.path.empty() && !d.read_only && (!d.nb || nb_script(d)) && d.ed.buf.size() <= kLargest;
+    // (Not a file of secrets, .env or a private key: blit keeps no copy of its own of those.)
+    return cfg_.local_history && !d.ed.path.empty() && !d.read_only && (!d.nb || nb_script(d)) && d.ed.buf.size() <= kLargest && !secret_file(d.ed.path);
 }
 
 // A version of a document's text kept (on the history's thread).

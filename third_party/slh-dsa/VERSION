@@ -1,0 +1,9 @@
+slh-dsa.h (SLH-DSA-SHA2-128s, FIPS 205), ISC (the licence is at the top of each file)
+from https://github.com/jedisct1/slh-dsa.h, copied 2026-12-08 (#57); the upstream commit was not recorded
+then: when it is next updated, say the commit here. Until then, these sums (and git's blob ids,
+867b27f6d0fb21b89ee5cf14a2dd9d70e313d086 slh-dsa.h, cefe5c6c05f0c38de7e72e8ce422c5e423813921 slh-dsa.c)
+find the commit they match upstream.
+kept, as they are:
+61235e53caf2645eb73c3f063bc4788250479833b9b227e4b4d0e92d8ce29023  slh-dsa.c
+95563fd24a66de8a21bab3edf2cbf56b9b650f819bcfe7e1efd188ef83f26d17  slh-dsa.h
+used for: checking a release's post-quantum signature (sign.cpp)

@@ -315,6 +315,13 @@ def test_signed_post_quantum(t):
     t.check("an Ed25519 signature for an SLH-DSA key: not put in place", cat(t, "apps/blit.AppImage"), "old")
     t.check("an Ed25519 signature: said",
             "blit: blit 99.0.7's signature is not good (an Ed25519 signature, but this blit's key is an SLH-DSA one): not installed" in got, True)
+    # A backup key built in after the release key: a release signed with it is taken.
+    t.env["BLIT_RELEASE_KEY"] = KEY_SL + "," + KEY
+    release(t, "99.0.7")
+    signed(t, "99.0.7", SIGNED["99.0.7"])
+    t.write("apps/blit.AppImage", "old\n")
+    run(t, "command:Check for updates")
+    t.check("signed with the backup key: put in place", cat(t, "apps/blit.AppImage"), "new 99.0.7")
 
 
 def test_the_installers_folder(t):

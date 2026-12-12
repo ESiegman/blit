@@ -49,6 +49,10 @@ namespace blit {
 
 namespace {
 
+// What curl may fetch an update by: https; and file:// only where
+// BLIT_UPDATES_URL names another place to ask (the tests').
+const char* update_protocols() { return std::getenv("BLIT_UPDATES_URL") && *std::getenv("BLIT_UPDATES_URL") ? "=https,file" : "=https"; }
+
 constexpr i64 kDaySeconds = 24 * 60 * 60;
 constexpr Uint32 kHourMs = 60 * 60 * 1000;
 
@@ -242,7 +246,7 @@ void App::update_check(bool asked) {
     }
     update_busy_ = true;
     SDL_CreateDirectory(grammar_dir().c_str());
-    script_run({"curl", "-fsSL", "--proto", "=https,file", "--max-time", "30", "-H", "Accept: application/vnd.github+json", latest_url()}, grammar_dir(),
+    script_run({"curl", "-fsSL", "--proto", update_protocols(), "--max-time", "30", "-H", "Accept: application/vnd.github+json", latest_url()}, grammar_dir(),
                [this, asked](int code, const std::string& out, const std::string& err) {
                    update_busy_ = false;
                    if (code != 0) {
@@ -313,7 +317,7 @@ void App::update_fetch(const std::string& version, const std::string& where, con
     const std::string sig_file = file + (sig.ends_with(".minisig2") ? ".minisig2" : ".minisig");
     update_busy_ = true;
     notify("Fetching blit " + version + "\xE2\x80\xA6");
-    std::vector<std::string> argv = {"curl", "-fsSL", "--proto", "=https,file", "--max-time", "600", "-o", file, url, "-o", file + ".sha256", sum};
+    std::vector<std::string> argv = {"curl", "-fsSL", "--proto", update_protocols(), "--max-time", "600", "-o", file, url, "-o", file + ".sha256", sum};
     if (!sig.empty()) argv.insert(argv.end(), {"-o", sig_file, sig});
     script_run(std::move(argv), dir,
                [this, version, where, file](int code, const std::string& out, const std::string& err) {

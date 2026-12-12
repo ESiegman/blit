@@ -1,0 +1,40 @@
+name: vendored
+
+# What third_party/ keeps, checked each week: advisories OSV knows of for
+# each library at the version kept, and newer releases
+# (.github/ci/vendored.py). An advisory opens an issue (one, updated while
+# it stays open); a newer release alone is only listed in the run's summary.
+# The system libraries the AppImage and the macOS app bundle are taken as
+# they are at release time (release.yml) and are not checked here.
+on:
+  schedule:
+    - cron: '17 6 * * 1'   # (Mondays)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check
+        id: check
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set +e
+          python3 .github/ci/vendored.py > report.md
+          echo "code=$?" >> "$GITHUB_OUTPUT"
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Open an issue
+        if: steps.check.outputs.code == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          title="Advisories for vendored libraries"
+          n=$(gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[0].number')
+          if [ -n "$n" ]; then gh issue comment "$n" --body-file report.md
+          else gh issue create --title "$title" --body-file report.md; fi
