@@ -875,24 +875,8 @@ above; on one that is only on one side, opens it. r compares them again.
 
 #### blit as git's difftool and mergetool
 
-`blit --diff A B` compares two
-files as "Compare with another file…" does (two folders as "Compare two
-folders…" does) in the blit running, and waits until that tab is closed;
-a third name, the file's own, is shown in place of git's temporary names.
-`blit --merge LOCAL REMOTE BASE MERGED` opens the three in a merge tab, as
-a conflicted file's (theirs, the result, yours, with the same keys: t, y,
-b, e, a, ] and [), and Cmd+S writes the result to MERGED; closing the tab
-hands it back to git. Nothing is staged: `git mergetool` does that.
-
-```sh
-git config --global diff.tool blit
-git config --global difftool.blit.cmd 'blit --diff "$LOCAL" "$REMOTE" "$MERGED"'
-git config --global merge.tool blit
-git config --global mergetool.blit.cmd 'blit --merge "$LOCAL" "$REMOTE" "$BASE" "$MERGED"'
-git config --global mergetool.blit.trustExitCode false
-```
-
-`git difftool -d` hands it two folders, compared as above.
+`blit --diff` and `blit --merge` make blit git's difftool and mergetool: see
+[Git's difftool and mergetool](git.md#gits-difftool-and-mergetool).
 
 ### The hex view
 

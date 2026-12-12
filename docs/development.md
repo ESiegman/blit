@@ -6,7 +6,7 @@ On this page:
 
 - [blit's own state](#blits-own-state)
 - [Layout](#layout)
-- [Shaders and GPU backends](#shaders-and-gpu-backends)
+- [Shaders and GPU backends](#shaders-and-gpu-backends): [Characters and emoji](#characters-and-emoji)
 - [Testing](#testing): [Building and testing on any Linux](#building-and-testing-on-any-linux)
 - [CI and releases](#ci-and-releases): [Vendored code](#vendored-code) · [Caching](#caching) · [Signing a release](#signing-a-release) · [Mac signing](#mac-signing)
 
@@ -191,6 +191,29 @@ normal build needs no shader tools.
 
 Built and tried on macOS (Apple silicon, Metal) and on Arch Linux (an AMD
 GPU on Mesa's RADV, under Wayland).
+
+### Characters and emoji
+
+A character is what Unicode says one is to the eye (Unicode 18.0's
+rules): a letter with its accents, an emoji with its skin tone or
+variation selector, a sequence joined by zero-width joiners, a flag, a
+Hangul syllable written in jamo, an Indic conjunct (consonants joined by a
+virama), or a prepended sign with what follows it. The arrows, Backspace,
+Delete and Vim's commands take it whole. It takes the cells Unicode's
+widths say: an accent none (drawn over its letter, lifted clear of a
+capital), an emoji two.
+
+Emoji come from the system's colour font: Apple Color Emoji on a Mac, the
+one fontconfig names for emoji elsewhere (such as Noto Color Emoji). Past
+U+1F000 the colour font is asked first; an older pictograph (a heart, an
+aeroplane) stays text where a font has it. The text shader draws them from
+a colour atlas of their own, the glyph atlas's last rows, so an emoji costs
+no more than a letter. A sequence (a family joined by zero-width joiners,
+an emoji with a skin tone, a flag) draws as the one picture the colour
+font has of it, in its first emoji's two cells: shaped by CoreText on a
+Mac, and by HarfBuzz with the colour font elsewhere. One the font has no
+single picture of, or one that starts with a character one cell wide (as
+the rainbow flag does), draws as its first emoji.
 
 ## Testing
 

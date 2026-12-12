@@ -5,7 +5,7 @@ The debugger (lldb-dap, gdb, rocgdb or debugpy), recordings you can run backward
 On this page:
 
 - [Debugging](#debugging): [Breakpoints, F5 and stepping](#breakpoints-f5-and-stepping) · [Breakpoints of every kind](#breakpoints-of-every-kind) · [Values](#values) · [Running to a place, attaching, Python](#running-to-a-place-attaching-python) · [Threads, signals and crashes](#threads-signals-and-crashes) · [Disassembly, memory and registers](#disassembly-memory-and-registers) · [Sessions, the console and exceptions](#sessions-the-console-and-exceptions) · [Which debugger](#which-debugger) · [A value in each lane](#a-value-in-each-lane) · [The project's own debugger commands](#the-projects-own-debugger-commands) · [Watches opened](#watches-opened) · [A value in its own view](#a-value-in-its-own-view) · [Linked structures as a graph](#linked-structures-as-a-graph) · [Memory as values](#memory-as-values) · [Recording and replay (rr)](#recording-and-replay-rr) · [Crashes](#crashes)
-- [Profiling](#profiling): [Attaching](#attaching) · [Causal profiling (Coz)](#causal-profiling-coz) · [Events, energy and the CPU](#events-energy-and-the-cpu) · [Build times and parameter sweeps](#build-times-and-parameter-sweeps) · [Tracy](#tracy)
+- [Profiling](#profiling): [Attaching](#attaching) · [Causal profiling (Coz)](#causal-profiling-coz) · [Events, energy and the CPU](#events-energy-and-the-cpu) · [Build times and parameter sweeps](#build-times-and-parameter-sweeps) · [Tracy](#tracy) · [Limits of profiling](#limits-of-profiling)
 
 ## Debugging
 
@@ -1078,3 +1078,15 @@ with `-g`); without it the tab still shows the functions.
 
 perf records user-space call stacks only (`--user-callchains`), which
 works at the default `perf_event_paranoid` of 2 without root.
+
+### Limits of profiling
+
+- One recording at a time.
+- Memory first touched counts pages, not allocations: blocks reused from
+  the heap do not show. Every allocation samples them, on this machine
+  only, and not for a program the system protects.
+- Waiting on Linux needs `kernel.perf_event_paranoid` at 1 or lower.
+- A function's label goes on the nearest line, at or above the first of
+  its lines with time on it, that names it with a bracket after it; or on
+  that first line, if none does.
+

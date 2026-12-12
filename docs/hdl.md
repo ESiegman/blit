@@ -7,7 +7,7 @@ On this page:
 - [Sources: structure, checks, instances and testbenches](#sources-structure-checks-instances-and-testbenches): [SystemVerilog's structure](#systemverilogs-structure) · [Verilog file lists](#verilog-file-lists) · [Checks of Verilog sources](#checks-of-verilog-sources) · [Instances](#instances) · [VHDL](#vhdl) · [Testbenches and rerun on save](#testbenches-and-rerun-on-save) · [Fuzzing a design (Verilator)](#fuzzing-a-design-verilator) · [Generated testbenches, clocks and IP](#generated-testbenches-clocks-and-ip)
 - [HDL tests and formal runs](#hdl-tests-and-formal-runs): [Formal runs](#formal-runs) · [Test runners](#test-runners) · [cocotb](#cocotb)
 - [Schematics and state machines](#schematics-and-state-machines)
-- [Waves](#waves): [Values](#values) · [Plots](#plots) · [Two runs compared](#two-runs-compared) · [A value again](#a-value-again) · [Looking for a value](#looking-for-a-value) · [Names from the design](#names-from-the-design) · [Colours](#colours) · [The waves](#the-waves) · [Captures, protocol decoders and spectrum](#captures-protocol-decoders-and-spectrum) · [Waves from simulation runs](#waves-from-simulation-runs)
+- [Waves](#waves): [Values](#values) · [Plots](#plots) · [Two runs compared](#two-runs-compared) · [A value again](#a-value-again) · [Looking for a value](#looking-for-a-value) · [Names from the design](#names-from-the-design) · [Colours](#colours) · [The waves](#the-waves) · [Captures, protocol decoders and spectrum](#captures-protocol-decoders-and-spectrum) · [Waves from simulation runs](#waves-from-simulation-runs) · [Limits of the wave reader](#limits-of-the-wave-reader)
 - [SystemVerilog verification](#systemverilog-verification): [Simulation configurations](#simulation-configurations) · [FuseSoC, Bender and SPICE](#fusesoc-bender-and-spice) · [Regressions, logs, coverage and UVM](#regressions-logs-coverage-and-uvm) · [Questions the waves answer: X sources, why this value, virtual signals, pipelines](#questions-the-waves-answer-x-sources-why-this-value-virtual-signals-pipelines)
 
 ## Sources: structure, checks, instances and testbenches
@@ -931,6 +931,32 @@ as such; a value held is a dot.
 **Open the last run's waves** (`gW` in Normal mode, and in a wave tab;
 Command search) opens the dump the last simulation run wrote again, or,
 with no run yet, the newest dump in the project; with none, it says so.
+
+### Limits of the wave reader
+
+- A VCD dump is read whole, in one pass; one of 1 GB or more is read in
+  parts at once. A `#` line inside a `$comment` can be taken for a cut,
+  and a time that goes back at a cut is taken as it is.
+- An FST file is read whole through libfst. It can be read only once its
+  simulation has closed it (until then it has no list of its signals).
+  One cut short says so; one damaged says so and keeps what libfst could
+  read.
+- Every variable's changes are kept in memory: one or two bytes a change
+  of a one-bit signal, five or six of a 32-bit bus. Past
+  `blit.opt.timeline.max_mb` (2048 MB) reading stops, keeps what it read,
+  and says how far into the run it got.
+- An ILA capture's CSV keeps no radix: a probe in ASCII shows its lowest
+  byte (`x` where Vivado wrote no character), and one with names for its
+  values shows them as written.
+- A dump written again is read again, and one still being written is
+  followed, only while it is in the project folder, on a Mac, or when a
+  task's run ends.
+- A dump on another machine is read there. Its rows are fetched as they
+  come on show, and the rest in order up to `blit.opt.wave.remote_fetch_mb`
+  (512 MB). Finding a value with `*` and `#`, comparing runs and copying
+  values see only the rows that have come.
+- A bus wider than 64 bits has no fixed point, float or names of values:
+  it shows in hex. `*` and `#` take no count.
 
 ## SystemVerilog verification
 

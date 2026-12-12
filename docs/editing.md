@@ -1521,3 +1521,15 @@ typed goes anywhere), and the problems in its lines are in the Problems tab
 under its name, as a build's are. A file on another machine is followed
 there, through blit's agent; when the connection drops, the tab says so and
 goes on from the byte it had got to once the connection is back.
+
+### What the terminal does not do
+
+- It draws no ligatures.
+- A screen with more than 32 text colours or 6 background colours at once
+  draws the rest in the nearest of those (5 while a search's matches are
+  lit).
+- Its search (Cmd+F) looks at the lines as they were at the last key
+  typed in the box, and has no key to go on with once the box is shut.
+- Its lines as text are a copy taken once, with no keys of their own
+  (keys pressed in a terminal are the program's).
+

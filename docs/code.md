@@ -4,9 +4,9 @@ What blit knows about the code: language servers, syntax highlighting, the side 
 
 On this page:
 
-- [Language servers](#language-servers): [The project's environment](#the-projects-environment) · [Problems](#problems) · [Completions, hover and documentation](#completions-hover-and-documentation) · [Going to definitions and references](#going-to-definitions-and-references) · [Renaming, formatting and fixes](#renaming-formatting-and-fixes) · [Hints, lenses and colours](#hints-lenses-and-colours) · [Which server for which language](#which-server-for-which-language) · [TOML and YAML against their schemas](#toml-and-yaml-against-their-schemas) · [Servers beside the file's own](#servers-beside-the-files-own)
+- [Language servers](#language-servers): [The project's environment](#the-projects-environment) · [Problems](#problems) · [Completions, hover and documentation](#completions-hover-and-documentation) · [Going to definitions and references](#going-to-definitions-and-references) · [Renaming, formatting and fixes](#renaming-formatting-and-fixes) · [Hints, lenses and colours](#hints-lenses-and-colours) · [Which server for which language](#which-server-for-which-language) · [TOML and YAML against their schemas](#toml-and-yaml-against-their-schemas) · [Servers beside the file's own](#servers-beside-the-files-own) · [What the servers do not do](#what-the-servers-do-not-do)
 - [Syntax highlighting](#syntax-highlighting): [Brackets and quotes close themselves](#brackets-and-quotes-close-themselves) · [More carets than one](#more-carets-than-one) · [Snippets](#snippets) · [Documentation comments](#documentation-comments)
-- [Finding files and text](#finding-files-and-text): [Pinned files](#pinned-files) · [Which files](#which-files) · [Vendored and generated code](#vendored-and-generated-code) · [The quickfix list](#the-quickfix-list) · [Structural search](#structural-search) · [Results as a tab](#results-as-a-tab) · [No system file dialogs](#no-system-file-dialogs) · [TODOs](#todos)
+- [Finding files and text](#finding-files-and-text): [Pinned files](#pinned-files) · [Which files](#which-files) · [Vendored and generated code](#vendored-and-generated-code) · [The quickfix list](#the-quickfix-list) · [Structural search](#structural-search) · [Results as a tab](#results-as-a-tab) · [No system file dialogs](#no-system-file-dialogs) · [TODOs](#todos) · [Patterns and their limits](#patterns-and-their-limits)
 - [Side panel](#side-panel)
 - [Claude Code and other agents](#claude-code-and-other-agents): [Claude Code in blit's terminals](#claude-code-in-blits-terminals) · [Agents reading blit's state](#agents-reading-blits-state) · [Ghost text](#ghost-text)
 - [The project's shape](#the-projects-shape): [What a file changes with](#what-a-file-changes-with) · [The dependency structure matrix](#the-dependency-structure-matrix) · [The architecture against its sketch](#the-architecture-against-its-sketch) · [The hotspot map](#the-hotspot-map) · [Docs that stay true](#docs-that-stay-true)
@@ -625,6 +625,17 @@ finish (or turn it on) to rename those.
 The server's own output goes nowhere; `BLIT_LSP_LOG=/some/file blit ...`
 keeps it for when a server misbehaves.
 
+### What the servers do not do
+
+- Underlines and completions show in the split that has the keyboard; the
+  other splits get hints and colours.
+- A snippet in a rename's or a fix's edits goes in as plain text (a
+  completion's keeps its tab stops).
+- Inlay hints are not drawn on the cursor's line, and a click on a line
+  with hints lands as if they were not there.
+- A rename or fix that creates, renames or deletes a file does its edits
+  and says what it left undone.
+
 ## Syntax highlighting
 
 Files are coloured with [tree-sitter](https://tree-sitter.github.io) when a
@@ -1231,6 +1242,26 @@ blit.opt.search.preview = true                  -- false: no preview of the file
 blit.opt.search.vendor = { "third_party/", "vendor/", "external/", "_deps/" }  -- vendored code: read only, and Option+V leaves it out
 blit.opt.search.vendor_read_only = true         -- false: vendored and generated files open as any other
 ```
+
+### Patterns and their limits
+
+- Patterns are Vim's, without `\z(` and the `\%` items about the cursor,
+  the Visual area, marks and display columns (see
+  [Modal editing](editing.md#modal-editing)).
+- A pattern that would take more steps than its budget (64 a byte, as
+  `\(.*\)\1` on long lines can) stops with E363. Search in files says so
+  when it found nothing.
+- Search in files reads a line at a time for words, and the whole file
+  for a phrase or a pattern.
+- On another machine, a pattern is asked of that machine by the plain
+  text every match must have (two letters or more; a pattern without any
+  is not looked for there), and its lines are looked through here. A match
+  that runs across lines is not found there, and a look-behind that
+  reaches into the line before is not checked.
+- Replacing in files stops at the 100,000 lines a search keeps, and
+  passes over a file over 8 MB.
+- The in-file count ("3 of 12") says "Not counted: over 64 MB" in a file
+  over 64 MB (8 MB with regular expressions on).
 
 ## Side panel
 

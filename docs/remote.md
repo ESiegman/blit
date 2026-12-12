@@ -4,7 +4,7 @@ A folder on another machine (`ssh://`) or in a container (`docker://`, `podman:/
 
 On this page:
 
-- [Working on another machine](#working-on-another-machine): [Saved while the machine is away](#saved-while-the-machine-is-away) · [How far away it is](#how-far-away-it-is) · [Each machine's colour](#each-machines-colour) · [Room on its disk](#room-on-its-disk) · [The agent outlives the connection](#the-agent-outlives-the-connection) · [Ports on that machine](#ports-on-that-machine) · [The Ports tab](#the-ports-tab) · [A host's own settings](#a-hosts-own-settings) · [Passwords asked there](#passwords-asked-there) · [On a cluster's compute node](#on-a-clusters-compute-node) · [Batch jobs](#batch-jobs) · [An interactive allocation](#an-interactive-allocation) · [Dev containers](#dev-containers) · [Sharing a session](#sharing-a-session)
+- [Working on another machine](#working-on-another-machine): [Saved while the machine is away](#saved-while-the-machine-is-away) · [How far away it is](#how-far-away-it-is) · [Each machine's colour](#each-machines-colour) · [Room on its disk](#room-on-its-disk) · [The agent outlives the connection](#the-agent-outlives-the-connection) · [Ports on that machine](#ports-on-that-machine) · [The Ports tab](#the-ports-tab) · [A host's own settings](#a-hosts-own-settings) · [Passwords asked there](#passwords-asked-there) · [On a cluster's compute node](#on-a-clusters-compute-node) · [Batch jobs](#batch-jobs) · [An interactive allocation](#an-interactive-allocation) · [Dev containers](#dev-containers) · [Sharing a session](#sharing-a-session) · [Limits there](#limits-there)
 - [The network](#the-network): [Sharing a session is the one thing that listens](#sharing-a-session-is-the-one-thing-that-listens)
 
 ## Working on another machine
@@ -593,6 +593,17 @@ only, *(disconnected)*, and it is said why. `blit.opt.share.name` is the
 name the others see you by (your user name unless set). The listener and
 its token are described under [The network](#the-network); the Lua side
 is `blit.share` (see [Scripts and plugins](plugins.md#scripts-and-plugins)).
+
+### Limits there
+
+- The finder lists the whole folder again when it opens, across the
+  connection.
+- A language server's own output there is not kept (`BLIT_LSP_LOG` is for
+  local ones).
+- Programs a script starts run on this machine unless it asks for that one
+  (`blit.system(cmd, { host = ... })`).
+- A file opened there on its own has its own folder as its project folder;
+  opening the project's folder sets it.
 
 ## The network
 

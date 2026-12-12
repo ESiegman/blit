@@ -24,7 +24,7 @@ answered. Where git is not installed on the folder's machine, the Git tab says s
 ("git is not installed on lab") in place of "Not a git repository", and
 so does what needs a repository.
 
-On this page: [In the text](#in-the-text) · [The Git tab](#the-git-tab) · [A file's history](#a-files-history) · [Merging](#merging) · [Rebasing interactively](#rebasing-interactively) · [Fixups](#fixups) · [Where HEAD has been](#where-head-has-been) · [Patches](#patches) · [Pull requests](#pull-requests) · [Issues](#issues) · [CI runs](#ci-runs) · [Workflows written here](#workflows-written-here) · [CI on the status bar](#ci-on-the-status-bar) · [GitLab](#gitlab) · [A link to the lines](#a-link-to-the-lines) · [Which kind of server](#which-kind-of-server) · [Compare the file by its syntax](#compare-the-file-by-its-syntax) · [Review in call order](#review-in-call-order) · [A working set per branch](#a-working-set-per-branch) · [Code colours in diffs and merges](#code-colours-in-diffs-and-merges) · [Git LFS](#git-lfs) · [Secrets before a commit](#secrets-before-a-commit)
+On this page: [In the text](#in-the-text) · [The Git tab](#the-git-tab) · [A file's history](#a-files-history) · [Merging](#merging) · [Rebasing interactively](#rebasing-interactively) · [Fixups](#fixups) · [Where HEAD has been](#where-head-has-been) · [Patches](#patches) · [Git's difftool and mergetool](#gits-difftool-and-mergetool) · [Pull requests](#pull-requests) · [Issues](#issues) · [CI runs](#ci-runs) · [Workflows written here](#workflows-written-here) · [CI on the status bar](#ci-on-the-status-bar) · [GitLab](#gitlab) · [A link to the lines](#a-link-to-the-lines) · [Which kind of server](#which-kind-of-server) · [Compare the file by its syntax](#compare-the-file-by-its-syntax) · [Review in call order](#review-in-call-order) · [A working set per branch](#a-working-set-per-branch) · [Code colours in diffs and merges](#code-colours-in-diffs-and-merges) · [Git LFS](#git-lfs) · [Secrets before a commit](#secrets-before-a-commit)
 
 ## In the text
 
@@ -365,6 +365,27 @@ applied as commits with `git am --3way`, keeping their authors and
 messages; a plain diff is checked first and applied to the files with `git
 apply`. A mailbox that stops at a conflict stops as a rebase does;
 "Git: Stop applying the mailbox (am --abort)" gives it up.
+
+## Git's difftool and mergetool
+
+`blit --diff A B` compares two
+files as "Compare with another file…" does (two folders as "Compare two
+folders…" does; see [Comparing files](files.md#comparing-files)) in the blit running, and waits until that tab is closed;
+a third name, the file's own, is shown in place of git's temporary names.
+`blit --merge LOCAL REMOTE BASE MERGED` opens the three in a merge tab, as
+a conflicted file's (theirs, the result, yours, with the same keys: t, y,
+b, e, a, ] and [), and Cmd+S writes the result to MERGED; closing the tab
+hands it back to git. Nothing is staged: `git mergetool` does that.
+
+```sh
+git config --global diff.tool blit
+git config --global difftool.blit.cmd 'blit --diff "$LOCAL" "$REMOTE" "$MERGED"'
+git config --global merge.tool blit
+git config --global mergetool.blit.cmd 'blit --merge "$LOCAL" "$REMOTE" "$BASE" "$MERGED"'
+git config --global mergetool.blit.trustExitCode false
+```
+
+`git difftool -d` hands it two folders, compared as above.
 
 ## Pull requests
 
