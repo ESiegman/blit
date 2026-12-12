@@ -42,7 +42,9 @@ const std::vector<LspServer>& builtin_lsp_servers();
 // The servers to choose from: those from the settings file first (each
 // filled in from the built-in server of the same name, if there is one),
 // then the remaining built-in ones.
-std::vector<LspServer> lsp_server_list(const std::vector<LspServer>& from_settings);
+std::vector<LspServer> lsp_server_list(const std::vector<LspServer>& from_settings, std::string_view inline_server = {});
+// Whether a server is for a language ("*" among its languages: every one).
+bool lsp_for_language(const LspServer& s, std::string_view language);
 // A server for everything a file asks (no roles, or "all"), and whether a
 // server with these roles is for one thing ("formatting").
 bool lsp_full_server(const LspServer& s);
@@ -285,6 +287,7 @@ public:
         kShow = 67108864,     // a server asks for a file to be shown (window/showDocument): show_document()
         kInspect = 134217728,  // an answer to inspect(): inspected()
         kRaw = 268435456,     // the answer to a script's request_raw(): take_raw()
+        kInline = 536870912,  // ghost text for the document in front (see inline_items())
     };
     // The levels of a hierarchy asked for under an item.
     enum HierKind : u8 { kCallsIn, kCallsOut, kSupertypes, kSubtypes };
@@ -615,6 +618,21 @@ public:
     // Inlay hints for some lines of a document (they come as kHints), and
     // the semantic tokens of a whole one (kTokens).
     void ask_hints(u64 key, u64 first_line, u64 last_line);
+    // Ghost text (LSP 3.18's textDocument/inlineCompletion), asked of the
+    // document in front's server or one beside it that offers it (`only`:
+    // that server alone, by name; "auto" any, "off" none); it comes as
+    // kInline: each item's text, and the bytes it replaces (start = end
+    // = the place asked about, where the server names none).
+    struct InlineItem {
+        std::string text;
+        u64 start = 0, end = 0;
+        bool snippet = false;
+    };
+    bool can_inline(std::string_view only) const;
+    void inline_complete(u64 offset, bool invoked, std::string_view only);
+    const std::vector<InlineItem>& inline_items() const { return inline_items_; }
+    u64 inline_offset() const { return inline_at_; }
+    u64 inline_serial() const { return inline_serial_; }
     void ask_tokens(u64 key);
 
     // Takes in what has arrived; returns which kinds of thing are new.
@@ -762,6 +780,12 @@ private:
     void materialize(Document* d);
     u32 ask(Document* d, const char* method, u64 offset, u8 kind, std::string_view extra, u32* latest);
     void cancel(Server* s, u32* latest);
+    Document* inline_target(std::string_view only) const;
+    u32 inline_id_ = 0;
+    Server* inline_server_ = nullptr;
+    u64 inline_key_ = 0, inline_at_ = 0, inline_serial_ = 0;
+    i64 inline_version_ = -1;
+    std::vector<InlineItem> inline_items_;
     void pull_document(Document* d);
     void pull_workspace(Server* s);
     bool front_ready() const;

@@ -277,6 +277,16 @@ struct Config {
     // ("on") or never ("off"), in the command search, the command menu and
     // the menu bar.
     std::string cmd_fpga = "auto", cmd_hdl = "auto", cmd_mcu = "auto", cmd_esp = "auto", cmd_stm = "auto", cmd_gpu = "auto", cmd_matlab = "auto";
+    // Claude Code's IDE integration (appide.cpp): "auto" (on where Claude
+    // Code is installed: `claude` on the PATH or its ~/.claude folder),
+    // "on", "off".
+    std::string claude_code = "auto";
+    // Ghost text from the language servers (LSP 3.18's
+    // textDocument/inlineCompletion; Tab takes it): "auto" asks any server
+    // of the file's that offers it, "off" none, a server's name that one
+    // alone (started for every file, if it is one with the "inline" role:
+    // copilot-language-server).
+    std::string lsp_ghost = "auto";
     bool term_paste_confirm = true;  // a paste of several lines into a shell that has not asked for bracketed paste is asked about first
     // What a new terminal's shell is given besides the login shell's own: the
     // project's environment (.blit/env, direnv, mise), the CMake preset's,

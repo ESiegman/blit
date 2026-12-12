@@ -279,6 +279,11 @@ public:
     void debug_live_sampled(const std::vector<std::pair<u64, std::map<u64, std::string>>>& samples);
     bool debug_live_key(const SDL_KeyboardEvent& k);
     std::string debug_live_dump();  // (the tests: the tab's lines)
+    // What an agent may read (blit --remote-query, blit --mcp), as JSON:
+    // "debug" (the state, threads, the stack, the frame's variables, the
+    // watches, the breakpoints), "fault" (the fault report), "peripherals"
+    // and "live" (those tabs' lines, as shown).
+    std::string agent_json(std::string_view what);
     // Probes (the live watch drawn in the source while the board runs).
     void debug_probe(const std::string& expr);  // "Probe this" (again: removed)
     void debug_probes_clear();

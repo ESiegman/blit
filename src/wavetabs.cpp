@@ -29,6 +29,7 @@
 //
 // The tabs, their splits and the main loop are the app's (appwave.cpp);
 // what is asked of it is WaveTabs::Host (wavetabs.hpp).
+#include "json.hpp"
 #include "wavetabs.hpp"
 #include "wavevirtual.hpp"
 
@@ -3371,6 +3372,34 @@ std::string WaveTabs::dump_load(const WaveView& v, bool on_show) {
 //            pixels (the middle of the row); and the colours of N pixels
 //            running rightwards from DX, DY away from there
 //   clip     what y copied last
+std::string WaveTabs::agent_json(WaveView& v, std::string_view at) {
+    json::Writer w;
+    w.begin_object().member("ok", true).member("path", v.path).member("summary", dump(v, ""));
+    if (!v.started) return w.end_object(), w.out;
+    u64 t = cursor_time(v);
+    const bool given = !at.empty();
+    if (given) t = std::strtoull(std::string(at).c_str(), nullptr, 10);
+    w.member("time", t).member("time_is", given ? "asked for" : "the cursor's");
+    std::vector<std::pair<u32, std::string>> shown;
+    {
+        std::shared_lock lock(v.wave->mu);
+        for (const WaveRow& r : v.rows)
+            if (const WaveSignal* sig = wave_row_signal(v.items, r); sig && sig->var < v.wave->vars.size() && shown.size() < 2000) shown.emplace_back(sig->var, v.wave->path(sig->var));
+    }
+    w.key("signals").begin_array();
+    for (const auto& [var, name] : shown) {
+        std::string value;
+        u64 since = 0;
+        const bool have = given ? bits_at(v, var, t, &value, &since) : value_at_cursor(v, var, &value);
+        w.begin_object().member("name", name);
+        if (have) w.member(given ? "bits" : "value", value);
+        if (have && given) w.member("since", since);
+        w.end_object();
+    }
+    w.end_array().end_object();
+    return w.out;
+}
+
 std::string WaveTabs::dump(WaveView& v, std::string_view what) {
     const int ch = impl_->host.looks().font->cell_h();
     const Wave& w = *v.wave;

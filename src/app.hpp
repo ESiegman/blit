@@ -1196,6 +1196,17 @@ private:
     bool nb_kernel_up();  // the document in front is a notebook whose kernel is running, and idle
     u64 comp_items_serial() const;
     bool lsp_key(const SDL_KeyboardEvent& k);
+    // Ghost text (LSP 3.18's textDocument/inlineCompletion: applsp.cpp):
+    // asked for as typing pauses, drawn dim after the cursor; Tab takes it,
+    // Alt+] and Alt+[ go through the others, Esc lets it go.
+    void ghost_ask(bool invoked);
+    bool ghost_key(const SDL_KeyboardEvent& k);
+    bool ghost_accept();
+    bool ghost_shown();
+    void ghost_cycle(int by);
+    void ghost_clear();
+    void ghost_layout(FrameDesc& fd);
+    std::string ghost_dump();  // (the tests: the suggestion on show, or "none")
     bool lsp_completing() const;  // a completion list is open
     void lsp_after_key(SDL_Keycode key);
     bool lsp_overload_key(const SDL_KeyboardEvent& k);  // Option+Up/Down: the signature's overloads
@@ -3017,6 +3028,32 @@ private:
     void forward_rows();          // the picker's rows for what is typed
     bool forward_settled() const;  // (the tests: each -R port listening there, or failed)
     std::string forward_dump();  // (the tests: each port reached, and its connections now)
+    // Claude Code's IDE integration (appide.cpp, ideserver.hpp): a
+    // WebSocket server on 127.0.0.1 and its lock file, which `claude` in a
+    // terminal of blit's connects to (on another machine through blit's
+    // agent there, the port reached back here); its tools answered from the
+    // editor (the files open, the selection, the problems, a proposed
+    // change shown as a diff that a accepts and r rejects).
+    struct IdeUi;
+    std::shared_ptr<IdeUi> ide_;
+    void ide_start();
+    void ide_stop();
+    void ide_take();
+    void ide_tick();
+    bool ide_key(const SDL_KeyboardEvent& k);
+    void ide_decide(bool accept);  // the proposed change in front (or the latest) accepted or rejected
+    void ide_mention();            // the selection, or the cursor's line, sent to Claude Code as an @-mention
+    void ide_show();               // where it listens and who is connected, said
+    void ide_term_env(const std::string& dir, std::vector<std::string>* env);  // CLAUDE_CODE_SSE_PORT and ENABLE_IDE_INTEGRATION for a shell there
+    std::string problems_json(const std::string& host, const std::string& only);  // every file's problems as getDiagnostics gives them
+    std::string ide_dump();  // (the tests: the port, the clients, the diffs open)
+    void ide_close_doc(u64 id);         // a tab closed by its id, wherever it is
+    bool pane_alive(const Pane* p) const;  // a split still there
+    // What an agent may read of blit's state (blit --remote-query, blit
+    // --mcp): the debugger's ("debug", "fault", "peripherals", "live":
+    // appdebug.cpp) and the wave tab's at its cursor or a time (appwave.cpp).
+    std::string debug_agent_json(std::string_view what);
+    std::string wave_state_json(std::string_view at);
     // Two blits editing the same files (appshare.cpp, share.hpp): "Share
     // this session…" listens (only then, and only until sharing stops)
     // behind a one-time token, "Join a shared session…" connects with the

@@ -40,6 +40,35 @@
 namespace blit {
 
 constexpr u64 kNoteAfterTyping = 1'500'000'000;  // (the cursor line's note back once typing has paused this long)
+constexpr u64 kGhostAfterNs = 150'000'000;  // (ghost text asked for once typing has paused this long)
+
+// A snippet's text as plain text: ${1:x} as x, $1 and ${1} as nothing, \$ as $.
+static std::string snippet_plain(std::string_view s) {
+    std::string out;
+    int open = 0;  // (placeholders begun whose closing brace is still to come)
+    for (size_t i = 0; i < s.size(); ++i) {
+        if (s[i] == '\\' && i + 1 < s.size()) {
+            out += s[++i];
+        } else if (s[i] == '$' && i + 1 < s.size() && std::isdigit(static_cast<unsigned char>(s[i + 1]))) {
+            while (i + 1 < s.size() && std::isdigit(static_cast<unsigned char>(s[i + 1]))) ++i;
+        } else if (s[i] == '$' && i + 1 < s.size() && s[i + 1] == '{') {
+            size_t j = i + 2;
+            while (j < s.size() && std::isdigit(static_cast<unsigned char>(s[j]))) ++j;
+            if (j < s.size() && s[j] == ':') {
+                ++open;  // (its default goes in)
+                i = j;
+            } else {
+                while (j < s.size() && s[j] != '}') ++j;
+                i = j;
+            }
+        } else if (s[i] == '}' && open > 0) {
+            --open;
+        } else {
+            out += s[i];
+        }
+    }
+    return out;
+}
 
 namespace {
 
@@ -239,7 +268,7 @@ std::string why_no_server(const Config& cfg, const Lsp& lsp, bool following, con
     const std::string_view first(head, static_cast<size_t>(std::min<u64>(n, std::string_view(head, n).find('\n'))));
     const std::string lang = lsp_language(Syntax::language_for(d.ed.path, first, cfg.grammars));
     if (lang.empty()) return why + "its language is not one blit knows";
-    const std::vector<LspServer> servers = lsp_server_list(cfg.lsp_servers);
+    const std::vector<LspServer> servers = lsp_server_list(cfg.lsp_servers, cfg.lsp_ghost);
     const LspServer *missing = nullptr, *broke = nullptr;
     for (const LspServer& s : servers) {
         if (!s.enabled || s.command.empty() || std::find(s.languages.begin(), s.languages.end(), lang) == s.languages.end()) continue;
@@ -460,6 +489,19 @@ struct App::Assist {
     u32 deco_rows = 0, deco_font = ~0u, deco_edge = ~0u;
     bool deco_typing = false;  // (the cursor line's note left out while typing)
     u64 typed_ns = 0;          // when text was last typed (the note comes back once it has paused)
+    // Ghost text (textDocument/inlineCompletion), asked for once typing has
+    // paused: each suggestion as what goes after the cursor and the end of
+    // what it replaces, for the place it was asked about.
+    struct Ghost {
+        std::string text;
+        u64 end = 0;
+    };
+    u64 ghost_due_ns = 0;
+    u64 ghost_doc = 0, ghost_rev = 0, ghost_at = 0;
+    std::vector<Ghost> ghosts;
+    size_t ghost_pick = 0;
+    std::vector<u32> ghost_cells;
+    std::vector<GridNote> ghost_inserts;
     TextBox diag_box;          // the cursor line's problems in full, under it
     u64 deco_key = 0;
 
@@ -646,7 +688,7 @@ void App::lsp_forget_failed(const std::string& suffix) {
 void App::lsp_reconcile() {
     Assist& a = *assist_;
     if (!cfg_.lsp) return lsp_.shutdown();
-    const std::vector<LspServer> all = lsp_server_list(cfg_.lsp_servers);
+    const std::vector<LspServer> all = lsp_server_list(cfg_.lsp_servers, cfg_.lsp_ghost);
     std::vector<LspServer> here;  // (another machine's are filtered by its own failures, below)
     for (const LspServer& s : all)
         if (std::find(a.failed.begin(), a.failed.end(), s.name) == a.failed.end()) {
@@ -867,7 +909,7 @@ void App::sync_lsp() {
             if (a.said_missing.insert(m.language + "@" + m.host).second) {
                 // (Each server there by its program, as here: the entries' names are what the worker knows them by.)
                 std::vector<std::string> programs;
-                const std::vector<LspServer> all = lsp_server_list(cfg_.lsp_servers);
+                const std::vector<LspServer> all = lsp_server_list(cfg_.lsp_servers, cfg_.lsp_ghost);
                 for (const std::string& n : m.names) {
                     const auto it = std::ranges::find(all, n, &LspServer::name);
                     programs.push_back(it != all.end() && !it->command.empty() ? program_of(*it) : n);
@@ -893,6 +935,26 @@ void App::sync_lsp() {
         ++lsp_marks_gen_;
     }
     if (news & Lsp::kWatchers) lsp_files_watch();
+    if (news & Lsp::kInline) {  // (ghost text: kept where it is still for the place asked about, and the text then)
+        a.ghosts.clear();
+        a.ghost_pick = 0;
+        const Editor& ed = pane_->doc->ed;
+        if (pane_->doc->id == a.ghost_doc && ed.revision() == a.ghost_rev && ed.cursor() == a.ghost_at && !ed.has_selection()) {
+            const u64 at = a.ghost_at;
+            for (const Lsp::InlineItem& it : lsp_.inline_items()) {
+                if (it.start > at || it.end < at || it.end > ed.buf.size()) continue;
+                // (What it replaces before the cursor is what is typed there already: the rest is what goes in.)
+                const std::string typed = ed.buf.text(it.start, at - it.start);
+                std::string text = it.snippet ? snippet_plain(it.text) : it.text;
+                if (!text.starts_with(typed)) continue;
+                text.erase(0, typed.size());
+                if (text.empty() && it.end == at) continue;
+                if (std::ranges::any_of(a.ghosts, [&](const Assist::Ghost& g) { return g.text == text && g.end == it.end; })) continue;
+                a.ghosts.push_back({std::move(text), it.end});
+            }
+        }
+        dirty_ = true;
+    }
     if ((news & Lsp::kCompletion) && a.comp_pending) {
         a.comp_pending = false;
         if (!filter_completions()) lsp_close(kPopCompletion);
@@ -3059,6 +3121,7 @@ int App::lsp_wait_ms() const {
     if (a.extras_due_ns && (!due || a.extras_due_ns < due)) due = a.extras_due_ns;
     if (a.uses_due_ns && (!due || a.uses_due_ns < due)) due = a.uses_due_ns;
     if (a.lens_due_ns && (!due || a.lens_due_ns < due)) due = a.lens_due_ns;
+    if (a.ghost_due_ns && (!due || a.ghost_due_ns < due)) due = a.ghost_due_ns;
     // (typing paused: the cursor line's note back then)
     if (const u64 back = a.typed_ns + kNoteAfterTyping; a.typed_ns && back > now_ns() && (!due || back < due)) due = back;
     if (!due) return -1;
@@ -3068,6 +3131,10 @@ int App::lsp_wait_ms() const {
 
 void App::lsp_tick() {
     Assist& a = *assist_;
+    if (a.ghost_due_ns && now_ns() >= a.ghost_due_ns) {  // (typing has paused: ghost text asked for)
+        a.ghost_due_ns = 0;
+        ghost_ask(false);
+    }
     if (const u64 stop = lsp_.next_tick_ns(); stop && now_ns() >= stop && lsp_.tick()) {  // (a server that stopped: its pause is over)
         lsp_pending_ = true;
         dirty_ = true;
@@ -3237,12 +3304,122 @@ void App::go_back() {
     scroll_to_cursor(true);
 }
 
+// ---------------------------------------------------------------- ghost text
+
+// Ghost text on show: for the tab in front, as it was when it was asked
+// for, the cursor where it was (in Insert mode, with Vim's).
+bool App::ghost_shown() {
+    const Assist& a = *assist_;
+    const Doc& d = *pane_->doc;
+    return !a.ghosts.empty() && a.ghost_pick < a.ghosts.size() && d.id == a.ghost_doc && d.ed.revision() == a.ghost_rev && d.ed.cursor() == a.ghost_at &&
+           !d.ed.has_selection() && (!cfg_.modal || vim_.mode() == Vim::kInsert);
+}
+
+void App::ghost_ask(bool invoked) {
+    Assist& a = *assist_;
+    if (!cfg_.lsp || lsp_doc_ != pane_->doc || !lsp_.can_inline(cfg_.lsp_ghost)) {
+        if (invoked) notify(cfg_.lsp_ghost == "off" ? "Ghost text is off (lsp.inline_completion)" : "No language server of this file's offers ghost text (lsp.inline_completion)");
+        return;
+    }
+    const Editor& ed = pane_->doc->ed;
+    a.ghost_doc = pane_->doc->id;
+    a.ghost_rev = ed.revision();
+    a.ghost_at = ed.cursor();
+    lsp_.inline_complete(a.ghost_at, invoked, cfg_.lsp_ghost);
+}
+
+void App::ghost_clear() {
+    Assist& a = *assist_;
+    if (!a.ghosts.empty()) dirty_ = true;
+    a.ghosts.clear();
+    a.ghost_due_ns = 0;
+}
+
+bool App::ghost_accept() {
+    Assist& a = *assist_;
+    if (!ghost_shown() || a.ghost_pick >= a.ghosts.size()) return false;
+    const Assist::Ghost g = a.ghosts[a.ghost_pick];
+    Editor& ed = pane_->doc->ed;
+    ed.replace(a.ghost_at, std::max(g.end, a.ghost_at), g.text);
+    ed.move_to(a.ghost_at + g.text.size(), false);
+    a.ghosts.clear();
+    scroll_to_cursor();
+    dirty_ = true;
+    return true;
+}
+
+void App::ghost_cycle(int by) {
+    Assist& a = *assist_;
+    if (!ghost_shown()) return ghost_ask(true);  // (none on show: asked for)
+    const size_t n = a.ghosts.size();
+    a.ghost_pick = (a.ghost_pick + n + static_cast<size_t>(by < 0 ? n - 1 : 1)) % n;
+    dirty_ = true;
+}
+
+// Tab takes it (unless the completion list is open: that is Tab's first),
+// Alt+] and Alt+[ show the others, Esc lets it go (and does what it does).
+bool App::ghost_key(const SDL_KeyboardEvent& k) {
+    Assist& a = *assist_;
+    if (!ghost_shown()) return false;
+    const bool alt = k.mod & SDL_KMOD_ALT, other = k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_SHIFT);
+    if (k.key == SDLK_TAB && !alt && !other && !a.comp_open) return ghost_accept();
+    if (alt && !other && (k.key == SDLK_RIGHTBRACKET || k.key == SDLK_LEFTBRACKET)) {
+        ghost_cycle(k.key == SDLK_RIGHTBRACKET ? 1 : -1);
+        term_drop_text_ = true;
+        return true;
+    }
+    if (k.key == SDLK_ESCAPE) ghost_clear();
+    return false;
+}
+
+// The suggestion on show, drawn dim after the cursor as a note between
+// characters (an inlay hint's way): its first line, and how many more.
+void App::ghost_layout(FrameDesc& fd) {
+    Assist& a = *assist_;
+    const Doc& d = *pane_->doc;
+    if (!ghost_shown() || a.ghost_pick >= a.ghosts.size() || pane_->view >= fd.view_count) return;
+    GridSpec& g = fd.views[pane_->view].grid;
+    if (g.doc != d.id) return;
+    const std::string& all = a.ghosts[a.ghost_pick].text;
+    std::string text = all.substr(0, all.find('\n'));
+    for (size_t at; (at = text.find('\t')) != std::string::npos;) text.replace(at, 1, std::string(std::max<u32>(1, cfg_.tab_width), ' '));
+    if (text.size() > 400) text.resize(400);
+    if (const size_t more = static_cast<size_t>(std::count(all.begin(), all.end(), '\n')); more)
+        text += "  \xE2\x8F\x8E +" + std::to_string(more) + (more == 1 ? " line" : " lines");
+    if (a.ghosts.size() > 1) text += "  (" + std::to_string(a.ghost_pick + 1) + "/" + std::to_string(a.ghosts.size()) + ")";
+    if (text.empty()) return;
+    TextBox box;
+    box.resize(std::max<u32>(1, width_of(text)), 1);
+    put(box, *font_, 0, 0, text, ink::kMuted);
+    a.ghost_cells = std::move(box.cells);
+    const Buffer& b = d.ed.buf;
+    const u64 line = b.line_of(a.ghost_at);
+    const GridNote note{line, d.ed.col_between(b.line_start(line), a.ghost_at), a.ghost_cells.data(), static_cast<u32>(a.ghost_cells.size())};
+    a.ghost_inserts.assign(g.inserts.begin(), g.inserts.end());
+    const auto at = std::ranges::find_if(a.ghost_inserts, [&](const GridNote& n) { return n.line > note.line || (n.line == note.line && n.col > note.col); });
+    a.ghost_inserts.insert(at, note);
+    g.inserts = a.ghost_inserts;
+}
+
+std::string App::ghost_dump() {
+    Assist& a = *assist_;
+    if (!ghost_shown() || a.ghost_pick >= a.ghosts.size()) return "none";
+    return a.ghosts[a.ghost_pick].text + (a.ghosts.size() > 1 ? " (" + std::to_string(a.ghost_pick + 1) + "/" + std::to_string(a.ghosts.size()) + ")" : std::string());
+}
+
 // ---------------------------------------------------------------- input
 
 // After typed text has gone in.
 void App::lsp_typed(std::string_view text) {
     Assist& a = *assist_;
     a.typed_ns = now_ns();
+    // Ghost text: what was shown goes as the text changes; asked for again
+    // once typing has paused (in Insert mode, with Vim's modes).
+    a.ghosts.clear();
+    a.ghost_due_ns = 0;
+    if (!text.empty() && cfg_.lsp && cfg_.lsp_ghost != "off" && lsp_doc_ == pane_->doc && (!cfg_.modal || vim_.mode() == Vim::kInsert) &&
+        lsp_.can_inline(cfg_.lsp_ghost))
+        a.ghost_due_ns = now_ns() + kGhostAfterNs;
     if (text.empty()) return;
     if (own_completion()) {  // (no server completes it: its words and snippets, from the third letter of a word typed in code)
         const char c = text.back();
@@ -3318,6 +3495,7 @@ bool App::lsp_overload_key(const SDL_KeyboardEvent& k) {
 
 bool App::lsp_key(const SDL_KeyboardEvent& k) {
     Assist& a = *assist_;
+    if (ghost_key(k)) return true;
     const bool ctrl = k.mod & SDL_KMOD_CTRL, alt = k.mod & SDL_KMOD_ALT, shift = k.mod & SDL_KMOD_SHIFT;
     const bool cmd = k.mod & kPrimaryMod;
     if (k.key == SDLK_ESCAPE && !alt) {
@@ -3664,6 +3842,7 @@ void App::lsp_layout(int w, int h, FrameDesc& fd) {
     if (find_open_ && !a.refs_picker) a.refs_live = false;  // (another list in the box: F4 is its)
     lsp_extras(fd);
     lsp_tags(fd);
+    ghost_layout(fd);
     if (!lsp_.attached() && !lsp_.diagnostics_of(pane_->doc->id) && !a.hover_open && !a.comp_open) return;  // (with no server: a hover of a register while a board is stopped; the file's own words to complete)
     // The wave under a problem: about a tenth of a line high.
     const float amp = std::max(1.0f, std::round(1.1f * scale_)), thick = std::max(1.0f, 0.75f * scale_);

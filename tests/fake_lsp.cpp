@@ -171,6 +171,7 @@ std::string crash_once;  // --crash-once
 bool say = false;        // --say
 long pad_items = 0;
 bool quiet = false, pull = false, workspace = false, prepare = true, by_changes = false, noise = false, default_rename = false, hints_once = false, log_lines = false;
+bool inline_ghosts = false;  // --inline: inlineCompletionProvider, two suggestions at any place (a plain one, a snippet)
 bool comment_tokens = false;
 bool signed_answers = false, no_format = false, no_navigation = false;
 std::string commands_log;
@@ -1566,6 +1567,7 @@ int main(int argc, char** argv) {
         else if (a == "--default-rename") default_rename = true;
         else if (a == "--close-input" && i + 1 < argc) close_input_ms = std::atoi(argv[++i]);
         else if (a == "--hints-once") hints_once = true;
+        else if (a == "--inline") inline_ghosts = true;
         else if (a == "--index" && i + 1 < argc) index_ms = std::atoi(argv[++i]);
         else if (a == "--defs" && i + 1 < argc) defs = argv[++i];
         else if (a == "--comments") comment_tokens = true;
@@ -1638,6 +1640,7 @@ int main(int argc, char** argv) {
                     const std::string on = std::string("\"") + what + "Provider\":true";
                     if (const size_t at = caps.find(on); at != std::string::npos) caps.replace(at, on.size(), std::string("\"") + what + "Provider\":false");
                 }
+            if (inline_ghosts) caps += R"(,"inlineCompletionProvider":{})";
             if (pull) caps += std::string(R"(,"diagnosticProvider":{"interFileDependencies":false,"workspaceDiagnostics":)") + (workspace ? "true" : "false") + "}";
             caps += "}}";
             reply(id, caps);
@@ -1799,6 +1802,17 @@ int main(int argc, char** argv) {
             code_lenses(id);
         } else if (method == "codeLens/resolve") {
             resolve_lens(id, params);
+        } else if (method == "textDocument/inlineCompletion" && inline_ghosts) {
+            // (Its range, where it has one, the word typed before the place: it is part of what it puts in.)
+            const size_t off = offset_of(params["position"]);
+            size_t from = off;
+            while (from > 0 && (std::isalnum(static_cast<unsigned char>(text[from - 1])) || text[from - 1] == '_')) --from;
+            const std::string typed = text.substr(from, off - from);
+            const Value pos = params["position"];
+            const std::string line = std::to_string(pos["line"].integer()), at = std::to_string(pos["character"].integer());
+            const std::string start = std::to_string(pos["character"].integer() - static_cast<i64>(typed.size()));
+            reply(id, R"({"items":[{"insertText":")" + typed + R"(_ghost(1, 2);","range":{"start":{"line":)" + line + R"(,"character":)" + start +
+                          R"(},"end":{"line":)" + line + R"(,"character":)" + at + R"(}}},{"insertText":{"kind":"snippet","value":"other(${1:x}) { $0}"}}]})");
         } else if (method == "textDocument/inlayHint") {
             if (hints_once && hints_answered++) reply_error(id, "no hints now");
             else inlay_hints(id, params);

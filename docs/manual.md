@@ -22,6 +22,7 @@ Each section of the old single page is on the page below.
 | Syntax highlighting | [code.md](code.md#syntax-highlighting) |
 | Side panel | [code.md](code.md#side-panel) |
 | Language servers | [code.md](code.md#language-servers) |
+| Claude Code and other agents | [code.md](code.md#claude-code-and-other-agents) |
 | Working on another machine | [remote.md](remote.md#working-on-another-machine) |
 | Profiling | [debug-and-profile.md](debug-and-profile.md#profiling) |
 | Terminal | [editing.md](editing.md#terminal) |

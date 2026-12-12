@@ -208,7 +208,7 @@ int App::run(const Options& opt) {
                                               ? ("no grammar installed for " + lang + "; `blit --install-grammar " + lang + "` gets it").c_str()
                                               : ("no grammar installed for " + lang).c_str());
         std::string program;
-        const std::vector<LspServer> servers = lsp_server_list(cfg_.lsp_servers);
+        const std::vector<LspServer> servers = lsp_server_list(cfg_.lsp_servers, cfg_.lsp_ghost);
         const LspServer* server = cfg_.lsp && !pane_->doc->ed.path.empty() ? Lsp::pick(servers, lsp_language(lang), &program) : nullptr;
         std::printf("lsp         %s\n", server             ? (server->name + "  (" + program + ")").c_str()
                                         : !cfg_.lsp          ? "off"
@@ -230,6 +230,7 @@ int App::run(const Options& opt) {
     loop();
     clip_handoff();  // (Linux: the clipboard to wl-copy or xclip, to outlive blit)
     instance_stop();  // (those waiting on their tabs are told)
+    ide_stop();  // (the lock files gone, here and on the other machines)
     session_save(kSaveQuit);  // (written on its own thread, which is waited for as blit goes)
     script_stop();  // (VimLeavePre for the scripts' handlers)
     return 0;
@@ -466,6 +467,7 @@ bool App::init(std::string* err) {
     scratch_restore();  // (the scratch tabs kept at the last quit)
     instance_remote_edits();  // (and those of EDITOR in a terminal on another machine)
     instance_start();  // (files from a later `blit` come here)
+    ide_start();  // (Claude Code's IDE integration: its server and lock file, where it is wanted)
     update_check(false);  // (a newer release, once a day: appupdate.cpp)
     crash_offer();  // (and a crash of the last run's, said)
     return true;
@@ -2778,6 +2780,10 @@ void App::handle_event(const SDL_Event& e) {
                 instance_take();
                 break;
             }
+            if (e.user.code == static_cast<Sint32>(Wake::kIde)) {  // Claude Code has connected, asked something, or gone (appide.cpp)
+                ide_take();
+                break;
+            }
             if (e.user.code == static_cast<Sint32>(Wake::kMarkdown)) {  // a Markdown preview has been drawn
                 md_sync();
                 break;
@@ -2917,6 +2923,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (sv_key(k)) return;     // a SystemVerilog view's: a regression, a log, assertions, coverage, registers (appsv.cpp)
         if (containers_key(k)) return;  // the containers tab's: Enter, x, o, s, r, D, i, R (appcontainers.cpp)
         if (ports_key(k)) return;       // the Ports tab's: Enter, Delete, a (appforward.cpp)
+        if (ide_key(k)) return;         // a change Claude Code proposed: a accepts, r rejects (appide.cpp)
         if (machine_key(k)) return;     // the Machine tab's: K, 9K (appmachine.cpp)
         if (hexdiff_key(k)) return;     // a hex diff's: ]c, [c (apphexdiff.cpp)
         if (results_key(k)) return;  // a results tab's: ] and [, Enter, dd (appresults.cpp)
@@ -3428,6 +3435,7 @@ bool App::loop_once(int block_ms) {
         gpu_.release();
     }
     if (!instance_waits_.empty()) instance_check_waits();
+    if (ide_) ide_tick();  // (the selection told to Claude Code as it changes, the folders, the diffs closed)
     return happened;
 }
 

@@ -223,7 +223,10 @@ returns (`blit --remote-eval "blit.info().path"`). Each prints
 socket, which takes them only from the account blit runs as (the socket's
 mode is the user's alone, and blit checks the caller's user id too): what
 `--remote-eval` runs is no more than init.lua could. `--remote-query
-network` gives the network log (below) as JSON.
+network` gives the network log (below) as JSON; `problems`, `debug`,
+`fault`, `peripherals`, `live`, `waves` and `timing` give what an agent may
+read ([code.md](code.md#claude-code-and-other-agents), as `blit --mcp`
+does).
 
 ## Where blit keeps things
 

@@ -170,6 +170,10 @@ public:
 
     // (The tests and the benchmarks.)
     std::string dump(WaveView& v, std::string_view what);
+    // For an agent (blit --remote-query waves): the file, the cursor's time
+    // (or `at`, a time in the dump's units), and each signal shown with its
+    // value then, as JSON.
+    std::string agent_json(WaveView& v, std::string_view at);
     static std::string dump_load(const WaveView& v, bool on_show);
     void bench_step(WaveView& v, bool zoom, int i, bool page);
 

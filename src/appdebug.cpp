@@ -505,6 +505,10 @@ bool App::debug_live_key(const SDL_KeyboardEvent& k) {
     return true;
 }
 std::string App::debug_live_dump() { return debugui_->dbg.debug_live_dump(); }
+std::string App::debug_agent_json(std::string_view what) {
+    if (!debugui_) return R"({"ok":true,"state":"idle","note":"no debug session"})";
+    return debugui_->dbg.agent_json(what);
+}
 void App::debug_probe_here() {
     const Editor& ed = pane_->doc->ed;
     std::string e;

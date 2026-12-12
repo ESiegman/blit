@@ -306,6 +306,7 @@ int App::run_drive() {
         answer += "]}\n";
         write_all(answers, answer);
     }
+    ide_stop();  // (as run()'s end: Claude Code's lock files gone, here and on the other machines)
     std::fflush(stdout);
     std::fflush(stderr);
     // A script that quit writes the session, as loop() ending does; ended

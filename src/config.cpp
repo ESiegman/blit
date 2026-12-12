@@ -633,6 +633,16 @@ struct Parser {
                                        : c.cmd_matlab) = m;
             return;
         }
+        if (key == "agents.claude_code" || key == "lsp.inline_completion") {
+            const bool agents = key == "agents.claude_code";
+            std::string m;
+            bool b = false;
+            if (as_bool(v, &b)) m = b ? "on" : "off";
+            else if (!as_string(v, &m) || m.empty() || (agents && m != "auto" && m != "on" && m != "off"))
+                return warn(agents ? "agents.claude_code should be \"auto\", true or false" : "lsp.inline_completion should be \"auto\", false or a language server's name");
+            (agents ? c.claude_code : c.lsp_ghost) = m;
+            return;
+        }
         if (key == "terminal.predict") {
             std::string m;
             bool b = false;
@@ -1358,6 +1368,8 @@ const Getter kGetters[] = {
     BLIT_GET("commands.stm32", str(c.cmd_stm)),
     BLIT_GET("commands.gpu", str(c.cmd_gpu)),
     BLIT_GET("commands.matlab", str(c.cmd_matlab)),
+    BLIT_GET("agents.claude_code", str(c.claude_code)),
+    BLIT_GET("lsp.inline_completion", str(c.lsp_ghost)),
     BLIT_GET("terminal.env_project", flag(c.term_env_project)),
     BLIT_GET("terminal.env_preset", flag(c.term_env_preset)),
     BLIT_GET("terminal.env_run", flag(c.term_env_run)),

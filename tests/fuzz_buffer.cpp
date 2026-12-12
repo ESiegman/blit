@@ -3942,9 +3942,10 @@ void json_test() {
         check(known, "the built-in clangd command has no flag clangd 14 does not know");
     }
     check(Lsp::pick(servers, "markdown", nullptr) == nullptr, "a switched-off server is never picked");
+    // ("*": every language, as Copilot's inline completions are, beside each file's own server.)
     for (const LspServer& s : builtin_lsp_servers())
         for (const std::string& l : s.languages)
-            check(find_grammar(builtin_grammars(), l) != nullptr, "built-in servers are only for the languages built in");
+            check(l == "*" || find_grammar(builtin_grammars(), l) != nullptr, "built-in servers are only for the languages built in");
     check(!settings({{"lsp.enabled", "false"}}).lsp && !settings({{"lsp.servers.x.command", "\"x\""}}).warnings.empty(),
           "lsp off, and a bad server entry warns");
     const Config themed = settings({{"themes.rose-pine.error", "\"#ff0000\""}});
