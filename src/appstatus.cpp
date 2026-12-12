@@ -505,7 +505,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
                 else if (remote_save_queued(d.id)) u.left.push_back({"saved once " + (split_remote(ed.path, &host, &there) ? host : std::string("its machine")) + " is back", ink::kWarning, kNone, 2});
                 else if (d.merge) u.left.push_back({"t theirs  y yours  b both  e each  x undo  a all simple  ] [ conflicts  " + key_symbols("Cmd+S", font) + " save", ink::kMuted, kNone, 2});  // (a merge's keys: read only, but for these)
                 else if (d.read_only && !d.term && !d.prof && !d.image && !d.pdf && !d.table && !d.wave && !d.settings) u.left.push_back({"read only", ink::kMuted, kNone, 2});  // (the settings' page: changed with Enter, not typed into)
-                else if (d.vendor_locked()) u.left.push_back({d.vendored == "generated" ? "generated, read only" : "vendored, read only", ink::kMuted, kNone, 2});
+                else if (d.vendor_locked()) u.left.push_back({d.vendored == "generated" ? "generated, read only" : d.vendored == "binary" ? "binary, read only" : "vendored, read only", ink::kMuted, kNone, 2});
                 else if (ed.modified()) u.left.push_back({font.has(0x25CF) ? "\xE2\x97\x8F" : "*", ink::kAccent, kNone, 1});
                 if (coming && !mine) u.left.push_back({"fetching " + coming->path.substr(coming->path.find_last_of('/') + 1) + " " + how, ink::kMuted, kStopFetch, 2});
                 // (what it usually changes with, by the history: quiet)

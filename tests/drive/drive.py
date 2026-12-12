@@ -218,6 +218,7 @@ class Test:
                 "BLIT_LOGIN_ENV": "0",  # (no login shell's environment taken, as a desktop's launch would: the test's own, but where a test asks)
                 "BLIT_MATLAB_SESSION": "0",  # (no MATLAB kept running for runs, but where a test asks: a Mac's real one is heavy)
                 "BLIT_USB_ROOT": self.path("nousb"),  # (no USB devices but a test's own: not a probe or board plugged in here)
+                "BLIT_TRUST_PROJECTS": "0",  # (every folder trusted, as trust.projects = false has it: src/trust.hpp; a test of trust takes it away)
             }
         )
 

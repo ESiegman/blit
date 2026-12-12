@@ -6,6 +6,7 @@ cases in a comment.
 import os
 import re
 import shutil
+import sys
 import threading
 
 BASE = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.restore = false"
@@ -14,6 +15,7 @@ blit.snippet("pair", "${1:a} = ${1:a} + ${2|one,two|};")
 blit.snippet("wrap", "(${TM_SELECTED_TEXT:nothing})$0")
 blit.snippet("rst", "if (!${1:rst_n}) ${2:q} <= 0; else $2 <= ${1};$0")'''
 
+DOCEND = "key:cmd+Down" if sys.platform == "darwin" else "key:cmd+End"
 UP = "keyof:Move the lines up"
 DOWN = "keyof:Move the lines down"
 
@@ -434,6 +436,46 @@ def test_trimmed_on_save(t):
     t.check("trim_whole_file: every line", saved("ec2", "key:Down;key:End;text:x  ", "blit.opt.editor.trim_whole_file = true"), "a/b__x/c/")
     t.check("blit's own setting, no .editorconfig", saved("ec3", "key:Down;key:End;text:x  ", "blit.opt.editor.trim_trailing = true", ec=False), "a__/b__x/c__/")
     t.check("neither: as typed", saved("ec4", "key:Down;key:End;text:x  ", None, ec=False), "a__/b__x__/c__/")
+
+
+def disk_write(path, text):
+    """A Lua step writing a file as another program would (blit's own terminal, an agent)."""
+    return "lua:local f = io.open('%s', 'w') f:write('%s') f:close()" % (path, text.replace("\n", "\\n"))
+
+
+def test_saved_over_a_change_on_disk_unseen(t):
+    # Another program writes an open file that nothing told blit of (watching
+    # off, the panel closed, the file deep in folders the tree never read):
+    # the save looks at the disk itself, and asks first (Esc: not written;
+    # Save over it: written). With no changes here, it reads the file again
+    # instead. And with watching on, the file is heard of by itself, the
+    # panel closed and outside any project: read again with no focus change.
+    setup(t)
+    off = t.write("off.lua", BASE + "\nblit.opt.editor.modal = false\nblit.opt.panel.watch = false\n")
+    os.makedirs(t.path("deep/er"), exist_ok=True)
+    f = t.write("deep/er/x.txt", "alpha\nbeta\n")
+    ask = "blit: x.txt changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two)"
+    out = t.once("frame;" + DOCEND + ";text:MINE;%s;save;frame;finddump;key:Escape;frame" % disk_write(f, "alpha\nTHERE\n"), f, size="1000x600", env={"BLIT_INIT": off})
+    with open(f) as h:
+        t.check("saved with the panel closed after another program wrote it: asked, and Esc writes nothing", " ;; ".join(out[-2:]) + " | " + h.read().replace("\n", " "),
+                ask + " ;; pick [] (x.txt changed on disk since it was read here) 2 : >Save over it Compare with disk | alpha THERE ")
+    t.write("deep/er/x.txt", "alpha\nbeta\n")
+    t.once("frame;" + DOCEND + ";text:MINE;%s;save;frame;key:Return;frame" % disk_write(f, "alpha\nTHERE\n"), f, size="1000x600", env={"BLIT_INIT": off})
+    with open(f) as h:
+        t.check("and Save over it writes it", h.read().replace("\n", " "), "alpha beta MINE ")
+    t.write("deep/er/x.txt", "alpha\nbeta\n")
+    out = t.once("frame;%s;save;frame;lsptext" % disk_write(f, "alpha\nTHERE\n"), f, size="1000x600", env={"BLIT_INIT": off})
+    with open(f) as h:
+        t.check("no changes here: read again instead of written", " ;; ".join(out[-2:]) + " | " + h.read().replace("\n", " "),
+                "blit: x.txt changed on disk: read again (it had no changes here to save) ;; alpha / THERE /  | alpha THERE ")
+    t.write("deep/er/x.txt", "alpha\nbeta\n")
+    out = t.once("frame;" + DOCEND + ";text:MINE;save;frame;text:X;save;frame;statusdump", f, size="1000x600", env={"BLIT_INIT": off})
+    with open(f) as h:
+        t.check("saved twice, nothing written by another: no question", out[-1] + " | " + h.read().replace("\n", " "), "x.txt | Ln 3, Col 6 Spaces: 4 LF Plain text | alpha beta MINEX ")
+    os.makedirs(t.path("outside"), exist_ok=True)
+    o = t.write("outside/o.txt", "one\n")
+    out = t.once("frame;lua:os.execute('printf \"two\\\\n\" > %s');watchwait;frame;lsptext" % o, o, size="1000x600", cwd=t.path("deep"))
+    t.check("watched by itself (the panel closed, outside the project): read again unasked", out[-1] if out else "", "two / ")
 
 
 def test_encodings_kept(t):

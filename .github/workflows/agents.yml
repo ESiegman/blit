@@ -29,6 +29,7 @@ on:
       - src/table.*
       - src/regex.*
       - src/buffer.*
+      - src/safewrite.*
       - src/timeline.*
       - src/wave.*
       - src/waveila.*

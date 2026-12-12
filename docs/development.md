@@ -111,7 +111,7 @@ src/appcmake.cpp   the active CMake configuration: chosen, kept, and given to cl
 src/editorconfig.* .editorconfig read: its files up to the root, its sections' globs, a file's properties
 src/appeditorconfig.cpp a file's .editorconfig in its tab: indentation and tabs when shown, trimming and a last newline when saved
 src/vscode.*       VS Code's tasks.json and launch.json read (JSON with comments), as tasks and run configurations of another tool's
-src/trust.*        folders trusted to run another tool's files, remembered
+src/trust.*        folders trusted (by the user alone) to run their own files, remembered with a hash of .blit/init.lua and .blit/env
 src/appdevdocs.cpp DevDocs' sets: listed and downloaded on request, then read offline (K, the search, their pages)
 src/htmldoc.*      the HTML reader: a page parsed with lexbor (third_party/lexbor) and written as the Docs tab's Markdown
 src/projenv.*      a project's environment: what its folder adds to a login shell there (.blit/env, direnv, mise), for its servers, debugger and kernel; .env files read
@@ -319,7 +319,7 @@ does not finish and takes all the memory the machine has.
 
 ## CI and releases
 
-Six workflows in `.github/workflows/` run on GitHub Actions:
+The workflows in `.github/workflows/` run on GitHub Actions:
 
 - **tests** (every push to main and every pull request): one Mac build, then
   the suites split across four Macs at once, each part about as long as the
@@ -358,6 +358,15 @@ Six workflows in `.github/workflows/` run on GitHub Actions:
   **formula** builds and installs the Homebrew formula when it changes
   (on main and on a pull request); the release workflow opens a pull
   request that moves the formula to each release's sources.
+- **vendored** (Mondays): what `third_party/` keeps, asked of OSV for
+  advisories at the version kept, and checked for newer releases
+  (`.github/ci/vendored.py`); an advisory opens an issue.
+
+**Vendored code.** Each library in `third_party/` has a `VERSION` file:
+the version or commit, where it came from, its sum, and what was kept or
+left out. To update one, copy the new release over it as that file says,
+write the new version, URL and sum there and in `THIRD_PARTY_NOTICES.md`,
+and add the library to `.github/ci/vendored.py` if it is new.
 
 The actions they use are pinned by commit (Dependabot proposes newer
 ones), and each job has only the permissions it needs: in the release,

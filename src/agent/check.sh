@@ -16,7 +16,7 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 src=$(cd "$here/.." && pwd)
 # (The agent's sources, from src/: as build.sh compiles them.)
-agent_sources="agent/blit-agent.cpp finder.cpp fuzzy.cpp pty.cpp usb.cpp serial.cpp serial_linux.cpp pump.cpp sample.cpp table.cpp regex.cpp buffer.cpp timeline.cpp wave.cpp waveila.cpp wavefst.cpp wavewire.cpp"
+agent_sources="agent/blit-agent.cpp finder.cpp fuzzy.cpp pty.cpp usb.cpp serial.cpp serial_linux.cpp pump.cpp sample.cpp table.cpp regex.cpp buffer.cpp safewrite.cpp timeline.cpp wave.cpp waveila.cpp wavefst.cpp wavewire.cpp"
 hash() {
     (
         cd "$src"

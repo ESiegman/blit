@@ -34,6 +34,11 @@ int main() {
     const auto g = secret_gitleaks(R"([{"File":"src/k.py","StartLine":3,"RuleID":"generic-api-key","Secret":"abcd1234efgh","Match":"key=abcd1234efgh"}])");
     check("gitleaks", g.size() == 1 ? g[0].path + ":" + std::to_string(g[0].line) + " " + g[0].rule + " " + g[0].shown : "none", "src/k.py:3 generic-api-key abcd\xE2\x80\xA6");
     check("gitleaks, nothing", std::to_string(secret_gitleaks("[]").size() + secret_gitleaks("").size()), "0");
+    std::string kept;
+    for (const char* f : {"/p/.env", "/p/.env.local", "/p/.env.example", "/p/prod.env", "/p/certs/server.PEM", "/p/tls.key", "/h/.ssh/id_ed25519", "/h/.ssh/id_ed25519.pub",
+                          "/h/.netrc", "/p/credentials.json", "/p/main.c", "/p/keyboard.c", "/p/environment.py"})
+        kept += std::string(secret_file(f) ? "S " : "- ");
+    check("secret files", kept, "S S - S S S S - S S - - - ");
     if (failed) std::printf("%d failed\n", failed);
     else std::printf("secretscan: all passed\n");
     return failed ? 1 : 0;

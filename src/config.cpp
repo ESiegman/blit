@@ -384,6 +384,14 @@ struct Parser {
         if (key == "editor.tab_width") return number(key, v, 1, 32, &c.tab_width);
         if (key == "editor.indent_width") return number(key, v, 0, 32, &c.indent_width);
         if (key == "editor.scrolloff") return number(key, v, 0, 999, &c.scrolloff);
+        if (key == "editor.undo_levels") return number(key, v, 1, 1'000'000, &c.undo_levels);
+        if (key == "editor.clipboard") {
+            std::string s;
+            if (!as_string(v, &s) || (s != "" && s != "unnamed" && s != "unnamedplus" && s != "unnamed,unnamedplus" && s != "unnamedplus,unnamed"))
+                return warn("editor.clipboard should be \"unnamedplus\", \"unnamed\", \"unnamed,unnamedplus\" or \"\"");
+            c.clipboard = s;
+            return;
+        }
         if (key == "editor.ruler") return number(key, v, 0, 999, &c.ruler);
         if (key == "editor.ignore_case" || key == "editor.smart_case" || key == "editor.whitespace") {
             bool* out = key == "editor.ignore_case" ? &c.ignore_case : key == "editor.smart_case" ? &c.smart_case : &c.whitespace;
@@ -552,6 +560,14 @@ struct Parser {
             if (as_bool(v, &b)) m = b ? "on" : "off";
             else if (!as_string(v, &m) || (m != "auto" && m != "on" && m != "off")) return warn("terminal.predict should be \"auto\", \"on\" or \"off\"");
             c.term_predict = m;
+            return;
+        }
+        if (key == "terminal.osc52") {
+            std::string m;
+            bool b = false;
+            if (as_bool(v, &b)) m = b ? "allow" : "off";
+            else if (!as_string(v, &m) || (m != "allow" && m != "ask" && m != "off")) return warn("terminal.osc52 should be \"allow\", \"ask\" or \"off\"");
+            c.term_osc52 = m;
             return;
         }
         if (key == "terminal.paste_confirm" || key == "terminal.env_project" || key == "terminal.env_preset" || key == "terminal.env_run" || key == "terminal.env_file") {
@@ -1318,6 +1334,8 @@ const Getter kGetters[] = {
     BLIT_GET("editor.tab_width", num(c.tab_width)),
     BLIT_GET("editor.indent_width", num(c.indent_width)),
     BLIT_GET("editor.scrolloff", num(c.scrolloff)),
+    BLIT_GET("editor.undo_levels", num(c.undo_levels)),
+    BLIT_GET("editor.clipboard", str(c.clipboard)),
     BLIT_GET("editor.ignore_case", flag(c.ignore_case)),
     BLIT_GET("editor.smart_case", flag(c.smart_case)),
     BLIT_GET("editor.whitespace", flag(c.whitespace)),
@@ -1402,6 +1420,7 @@ const Getter kGetters[] = {
     BLIT_GET("terminal.notify", flag(c.term_notify)),
     BLIT_GET("terminal.paste_confirm", flag(c.term_paste_confirm)),
     BLIT_GET("terminal.predict", str(c.term_predict)),
+    BLIT_GET("terminal.osc52", str(c.term_osc52)),
     BLIT_GET("paths.auto", flag(c.path_auto)),
     BLIT_GET("terminal.env_project", flag(c.term_env_project)),
     BLIT_GET("terminal.env_preset", flag(c.term_env_preset)),

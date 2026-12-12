@@ -27,11 +27,20 @@
 # updater takes a signature only for the file it names.
 #
 # Once, to make the key (keep the secret half off GitHub, and its password
-# somewhere safe; a new key means every installed blit must be updated by
-# hand once):
+# somewhere safe; a new key that is not one of those built in means every
+# installed blit must be updated by hand once):
 #
 #   minisign -G -p packaging/release-key.pub -s ~/.minisign/minisign.key
 #   git add packaging/release-key.pub   # the public half, built into blit
+#
+# And a backup key, kept offline apart from the first (another machine, a
+# USB stick in a drawer): its public half after the first's in the same
+# file, so that every blit built from then on takes a release signed by
+# either. Lose the first, and sign with the backup (this script's second
+# argument); no installed blit is stranded.
+#
+#   minisign -G -p backup.pub -s /media/offline/minisign-backup.key
+#   tail -n 2 backup.pub >> packaging/release-key.pub   # (its comment and base64 lines)
 #
 # The installer (install.sh) is signed too, so that it can be checked
 # before it is run (README's install section).
@@ -83,6 +92,16 @@ fi
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cd "$work"
+# (Each public key of the file on its own, the release key first, then any
+# backups: the one the secret key signs for is the one it is checked by, and
+# a signature a run before left is good if any of them takes it.)
+awk -v dir="$work" '/^untrusted comment:/ { n++ } n { print > (dir "/key-" n ".pub") }' "$pub"
+good_sig() {
+    for p in "$work"/key-*.pub; do
+        [ -f "$p" ] && minisign -V -p "$p" -m "$1" -x "$2" >/dev/null 2>&1 && return 0
+    done
+    return 1
+}
 gh release download "$tag" --repo "$repo" --dir files
 cd files
 # Signatures a run before left: still good for these very files, or the
@@ -91,7 +110,7 @@ for s in ./*.minisig2 ./*.minisig; do
     [ -f "$s" ] || continue
     f=${s%.minisig2}
     f=${f%.minisig}
-    if [ -f "$f" ] && minisign -V -p "$pub" -m "$f" -x "$s" >/dev/null 2>&1; then continue; fi
+    if [ -f "$f" ] && good_sig "$f" "$s"; then continue; fi
     if [ "$resign" = 0 ]; then
         echo "$tag has a signature that is not good for its file now ($s): its files changed after they were signed. Look at why (a release workflow run again?), then --resign to sign them as they are" >&2
         exit 1
@@ -128,10 +147,15 @@ if [ "$provenance" = 1 ]; then
         [ "$c" = "$tagged" ] || { echo "a file was built from $c, not from $tag ($tagged): not signed" >&2; exit 1; }
     done
 fi
-# (All at once: the password asked once, minisign checking each against the public key before it writes it.)
-minisign -S -s "$key" -p "$pub" -m "$@"
+mine=
+for p in "$work"/key-*.pub; do
+    [ -f "$p" ] || continue
+    # (All at once: the password asked once, minisign checking each against the public key before it writes it.)
+    if minisign -S -s "$key" -p "$p" -m "$@"; then mine=$p; break; fi
+done
+[ -n "$mine" ] || { echo "$key is not the secret half of any key in $pub" >&2; exit 1; }
 signed=$#
-for f in "$@"; do minisign -V -p "$pub" -m "$f" >/dev/null; done
+for f in "$@"; do minisign -V -p "$mine" -m "$f" >/dev/null; done
 set --
 for s in ./*.minisig2 ./*.minisig; do [ -f "$s" ] && set -- "$@" "$s"; done
 [ "$#" -eq "$signed" ] || { echo "$signed files, but $# signatures made" >&2; exit 1; }
