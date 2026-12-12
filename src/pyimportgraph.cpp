@@ -1,4 +1,5 @@
 #include "pyimportgraph.hpp"
+#include "strutil.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -9,11 +10,7 @@ namespace blit {
 
 namespace {
 
-std::string trim(std::string_view s) {
-    while (!s.empty() && (s.front() == ' ' || s.front() == '\t' || s.front() == '\r')) s.remove_prefix(1);
-    while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r')) s.remove_suffix(1);
-    return std::string(s);
-}
+std::string trim(std::string_view s) { return std::string(str_trim(s, " \t\r")); }
 
 std::string cut(const std::string& m, int depth) {
     if (depth <= 0) return m;

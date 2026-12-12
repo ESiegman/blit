@@ -18,6 +18,7 @@
 #include <thread>
 
 #include "addrsrc.hpp"
+#include "strutil.hpp"
 #include "app.hpp"
 #include "diagram.hpp"
 #include "elf.hpp"
@@ -68,10 +69,7 @@ std::string lower(std::string s) {
     return s;
 }
 
-std::string base_name(const std::string& p) {
-    const size_t s = p.find_last_of('/');
-    return s == std::string::npos ? p : p.substr(s + 1);
-}
+std::string base_name(const std::string& p) { return std::string(path_base(p)); }
 
 std::string signed_words(i64 d) { return d == 0 ? "\xC2\xB1" "0" : (d > 0 ? "+" : "\xE2\x88\x92") + size_words(static_cast<u64>(d > 0 ? d : -d)); }
 

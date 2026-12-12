@@ -1,4 +1,5 @@
 #include "mca.hpp"
+#include "strutil.hpp"
 
 #include <cctype>
 #include <cstdio>
@@ -8,16 +9,9 @@ namespace blit {
 
 namespace {
 
-std::string_view trim(std::string_view s) {
-    while (!s.empty() && std::isspace(static_cast<u8>(s.front()))) s.remove_prefix(1);
-    while (!s.empty() && std::isspace(static_cast<u8>(s.back()))) s.remove_suffix(1);
-    return s;
-}
+std::string_view trim(std::string_view s) { return str_trim(s, kIsSpace); }
 
-std::string base_of(std::string_view p) {
-    const size_t slash = p.find_last_of('/');
-    return std::string(slash == std::string_view::npos ? p : p.substr(slash + 1));
-}
+std::string base_of(std::string_view p) { return std::string(path_base(p)); }
 
 }  // namespace
 

@@ -6,6 +6,7 @@
 #include <functional>
 #include <set>
 
+#include "strutil.hpp"
 #include "json.hpp"
 #include "svregress.hpp"
 
@@ -24,11 +25,7 @@ bool blank(std::string_view l) {
     return i == std::string_view::npos || l[i] == '#';
 }
 
-std::string_view trim(std::string_view s) {
-    while (!s.empty() && (s.front() == ' ' || s.front() == '\t')) s.remove_prefix(1);
-    while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r')) s.remove_suffix(1);
-    return s;
-}
+std::string_view trim(std::string_view s) { return str_trim(s, " \t\r"); }
 
 std::string key_of(std::string_view l) {
     l = trim(l);

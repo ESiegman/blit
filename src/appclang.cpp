@@ -33,6 +33,7 @@
 #include <set>
 
 #include "app.hpp"
+#include "strutil.hpp"
 #include "lsp.hpp"
 #include "scripthooks.hpp"
 #include "asm.hpp"
@@ -87,7 +88,7 @@ bool source_file(const std::string& p) {
     return e == "c" || e == "cc" || e == "cpp" || e == "cxx" || e == "c++" || e == "m" || e == "mm" || e == "cu" || e == "hip";
 }
 
-std::string leaf(const std::string& p) { return p.substr(p.find_last_of('/') + 1); }
+std::string leaf(const std::string& p) { return std::string(path_base(p)); }
 
 std::string stem(const std::string& p) {
     const std::string l = leaf(p);

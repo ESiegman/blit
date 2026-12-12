@@ -1,4 +1,6 @@
 #include "libraries.hpp"
+#include "strutil.hpp"
+#include "shell.hpp"
 #include "netlog.hpp"
 
 #include <SDL3/SDL.h>
@@ -23,22 +25,7 @@ namespace {
 
 bool is_root(const std::string& dir) { return fs_kind(dir + "/scripts/buildsystems/vcpkg.cmake") == 1 && fs_kind(dir + "/ports") == 2; }
 
-std::string trim(std::string_view s) {
-    auto space = [](char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; };
-    while (!s.empty() && space(s.front())) s.remove_prefix(1);
-    while (!s.empty() && space(s.back())) s.remove_suffix(1);
-    return std::string(s);
-}
-
-// For sh: in single quotes, with any single quote in it closed and written out.
-std::string sh_quote(std::string_view s) {
-    std::string out = "'";
-    for (const char c : s) {
-        if (c == '\'') out += "'\\''";
-        else out += c;
-    }
-    return out + "'";
-}
+std::string trim(std::string_view s) { return std::string(str_trim(s, kSpace)); }
 
 }  // namespace
 

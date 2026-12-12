@@ -11,6 +11,7 @@
 #include <cstring>
 #include <map>
 
+#include "strutil.hpp"
 #include "fsio.hpp"
 #include "picture.h"
 #include "wake.hpp"
@@ -31,7 +32,7 @@ std::string lower(std::string s) {
 
 bool is_pdf(const std::string& name) { return name.size() > 4 && lower(name.substr(name.size() - 4)) == ".pdf"; }
 
-std::string leaf(const std::string& path) { return path.substr(path.rfind('/') + 1); }
+std::string leaf(const std::string& path) { return std::string(path_base(path)); }
 
 // A document's id: its file's name without ".pdf".
 std::string id_of(const std::string& path) {

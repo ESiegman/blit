@@ -7,16 +7,14 @@
 #include <algorithm>
 #include <utility>
 
+#include "strutil.hpp"
 #include "pump.hpp"
 
 namespace blit {
 
 namespace {
 
-std::string base_name(const std::string& path) {
-    const size_t slash = path.find_last_of('/');
-    return slash == std::string::npos ? path : path.substr(slash + 1);
-}
+std::string base_name(const std::string& path) { return std::string(path_base(path)); }
 
 // What a port is called: its node's name ("cu.usbmodem1101", "ttyACM0"),
 // a /dev/serial/by-id (or by-path) link by the device it leads to.

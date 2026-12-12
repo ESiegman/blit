@@ -10,17 +10,14 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "strutil.hpp"
 #include "json.hpp"
 
 namespace blit {
 
 namespace {
 
-std::string_view trim(std::string_view s) {
-    while (!s.empty() && (s.front() == ' ' || s.front() == '\t' || s.front() == '\r' || s.front() == '\n')) s.remove_prefix(1);
-    while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r' || s.back() == '\n')) s.remove_suffix(1);
-    return s;
-}
+std::string_view trim(std::string_view s) { return str_trim(s, kSpace); }
 
 bool starts_word(std::string_view s, std::string_view w) { return s.starts_with(w) && (s.size() == w.size() || s[w.size()] == ' '); }
 

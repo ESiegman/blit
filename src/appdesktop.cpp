@@ -25,6 +25,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "shell.hpp"
 #include "engine.hpp"
 #include "fsio.hpp"
 #include "gitpanel.hpp"
@@ -545,12 +546,6 @@ std::string proc_line(const char* file) {
 }
 #endif
 
-std::string sh_single(const std::string& s) {
-    std::string out = "'";
-    for (const char c : s) out += c == '\'' ? std::string("'\\''") : std::string(1, c);
-    return out + "'";
-}
-
 }  // namespace
 
 // What blit finds of the desktop it runs on, for a bug report or for
@@ -654,7 +649,7 @@ void App::doctor() {
     // The font as fontconfig would choose it for the family asked for.
     {
         const std::string family = cfg_.font_family.empty() ? std::string("monospace") : cfg_.font_family;
-        const std::string m = first_line(("fc-match " + sh_single(family) + " 2>/dev/null").c_str());
+        const std::string m = first_line(("fc-match " + sh_quote(family) + " 2>/dev/null").c_str());
         std::printf("fontconfig  %s -> %s\n", family.c_str(), m.empty() ? "(no fc-match here)" : m.c_str());
     }
 #if defined(__linux__)

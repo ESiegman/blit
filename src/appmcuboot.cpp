@@ -16,6 +16,7 @@
 #include <memory>
 
 #include "app.hpp"
+#include "strutil.hpp"
 #include "build.hpp"
 #include "flash.hpp"
 #include "fsio.hpp"
@@ -28,7 +29,7 @@ namespace blit {
 
 namespace {
 
-std::string leaf(const std::string& p) { return p.substr(p.rfind('/') + 1); }
+std::string leaf(const std::string& p) { return std::string(path_base(p)); }
 
 std::string hex32(u64 v) {
     char b[24];

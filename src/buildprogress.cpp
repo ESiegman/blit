@@ -21,6 +21,7 @@
 #include <cstdio>
 
 #include "buildscan.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -442,11 +443,7 @@ std::string size_words(u64 done, u64 total) {
     return total ? fig(done) + "/" + fig(total) + name : fig(done) + name;
 }
 
-std::string_view trim(std::string_view s) {
-    while (!s.empty() && (s.front() == ' ' || s.front() == '\t')) s.remove_prefix(1);
-    while (!s.empty() && (s.back() == ' ' || s.back() == '\t')) s.remove_suffix(1);
-    return s;
-}
+std::string_view trim(std::string_view s) { return str_trim(s, " \t"); }
 
 // A pyOCD log line's message: "0001234 I Erasing... [loader]" is
 // "I Erasing..." (pyocd/utility/color_log.py line 28).

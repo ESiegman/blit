@@ -44,6 +44,7 @@
 #include <vector>
 
 #include "addrsrc.hpp"
+#include "strutil.hpp"
 #include "app.hpp"
 #include "archmodel.hpp"
 #include "asmtab.hpp"
@@ -1769,10 +1770,7 @@ bool callable_kind(const std::string& k) {
     return k == "function" || k == "method" || k == "constructor" || k == "destructor" || k == "operator" || k == "fn" || k == "func" || k == "def" || k == "subroutine" ||
            k == "procedure" || k == "lambda";
 }
-std::string leaf_of(const std::string& p) {
-    const size_t s = p.find_last_of('/');
-    return s == std::string::npos ? p : p.substr(s + 1);
-}
+std::string leaf_of(const std::string& p) { return std::string(path_base(p)); }
 std::string percent_text(double share) {
     char b[32];
     if (share > 0 && share < 0.001) return "<0.1%";

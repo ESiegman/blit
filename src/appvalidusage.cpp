@@ -19,6 +19,7 @@
 #include <unordered_map>
 
 #include "app.hpp"
+#include "shell.hpp"
 #include "netlog.hpp"
 #include "fsio.hpp"
 #include "grammars.hpp"
@@ -62,12 +63,6 @@ bool stamp(const std::string& path, i64* size, i64* mtime) {
 std::string env(const char* name) {
     const char* v = std::getenv(name);
     return v ? v : "";
-}
-
-std::string sh_quote(std::string_view s) {
-    std::string out = "'";
-    for (const char c : s) out += c == '\'' ? std::string("'\\''") : std::string(1, c);
-    return out + "'";
 }
 
 // The copy fetched into the data folder.

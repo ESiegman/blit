@@ -1,4 +1,5 @@
 #include "matlabsession.hpp"
+#include "strutil.hpp"
 
 #include <cmath>
 #include <cstdio>
@@ -8,11 +9,7 @@ namespace blit {
 
 namespace {
 
-std::string_view trim(std::string_view s) {
-    while (!s.empty() && (s.front() == ' ' || s.front() == '\t' || s.front() == '\r')) s.remove_prefix(1);
-    while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r')) s.remove_suffix(1);
-    return s;
-}
+std::string_view trim(std::string_view s) { return str_trim(s, " \t\r"); }
 
 // A prompt, as MATLAB writes it before it reads a line: ">> " or "K>> " (with
 // no newline: what is left of the last line when the bytes stop).

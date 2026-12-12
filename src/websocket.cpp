@@ -1,4 +1,5 @@
 #include "websocket.hpp"
+#include "strutil.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -16,11 +17,7 @@ std::string lower(std::string_view s) {
     return out;
 }
 
-std::string_view trim(std::string_view s) {
-    while (!s.empty() && (s.front() == ' ' || s.front() == '\t')) s.remove_prefix(1);
-    while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r')) s.remove_suffix(1);
-    return s;
-}
+std::string_view trim(std::string_view s) { return str_trim(s, " \t\r"); }
 
 // Whether a comma-separated header names `token` (case aside): "keep-alive, Upgrade".
 bool has_token(std::string_view list, std::string_view token) {

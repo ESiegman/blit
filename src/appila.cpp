@@ -18,6 +18,7 @@
 #include <ctime>
 
 #include "app.hpp"
+#include "strutil.hpp"
 #include "fsio.hpp"
 #include "ila.hpp"
 #include "remote.hpp"
@@ -32,7 +33,7 @@ namespace {
 bool is_ltx(std::string_view name) { return name.ends_with(".ltx"); }
 bool is_bit(std::string_view name) { return name.ends_with(".bit"); }
 
-std::string leaf(const std::string& p) { return p.substr(p.find_last_of('/') + 1); }
+std::string leaf(const std::string& p) { return std::string(path_base(p)); }
 
 // A path as Vivado on its machine names it (without ssh://host).
 std::string there_of(const std::string& path) {

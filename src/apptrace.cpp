@@ -19,6 +19,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "strutil.hpp"
 #include "gitpanel.hpp"
 #include "uipaint.hpp"
 #include "profile.hpp"
@@ -48,7 +49,7 @@ struct TraceUi {
 
 namespace {
 
-std::string leaf(std::string_view path) { return std::string(path.substr(path.find_last_of('/') + 1)); }
+std::string leaf(std::string_view path) { return std::string(path_base(path)); }
 
 // Spans' colours: hues mixed into the background, so that the text on them
 // reads in a light theme and a dark one; 7 the accent's, for the span at the cursor.

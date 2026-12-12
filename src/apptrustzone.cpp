@@ -7,6 +7,7 @@
 #include <algorithm>
 
 #include "app.hpp"
+#include "strutil.hpp"
 #include "elf.hpp"
 #include "fsio.hpp"
 #include "trustzone.hpp"
@@ -15,7 +16,7 @@ namespace blit {
 
 namespace {
 
-std::string leaf(const std::string& p) { return p.substr(p.rfind('/') + 1); }
+std::string leaf(const std::string& p) { return std::string(path_base(p)); }
 
 }  // namespace
 

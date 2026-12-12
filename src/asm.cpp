@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <map>
 
+#include "strutil.hpp"
 #include "json.hpp"
 
 namespace blit {
@@ -19,11 +20,7 @@ int number(std::string_view s) {
     return n;
 }
 
-std::string_view trim(std::string_view s) {
-    while (!s.empty() && (s.front() == ' ' || s.front() == '\t')) s.remove_prefix(1);
-    while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r')) s.remove_suffix(1);
-    return s;
-}
+std::string_view trim(std::string_view s) { return str_trim(s, " \t\r"); }
 
 // The quoted words of a directive ("dir" "name", or "path"), joined as a path.
 std::string quoted_path(std::string_view s) {

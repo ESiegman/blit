@@ -23,6 +23,7 @@
 #include <thread>
 
 #include "app.hpp"
+#include "strutil.hpp"
 #include "termtabs.hpp"
 #include "uipaint.hpp"
 #include "build.hpp"
@@ -49,10 +50,7 @@ void wake() {
     post_wake(Wake::kSerialPorts);
 }
 
-std::string base_name(const std::string& path) {
-    const size_t slash = path.find_last_of('/');
-    return slash == std::string::npos ? path : path.substr(slash + 1);
-}
+std::string base_name(const std::string& path) { return std::string(path_base(path)); }
 
 // Each port of each device (a worker's call: IOKit and sysfs are slow):
 // "cu.usbmodem1101  Pico SDK USB serial (RP2040) (Pico)  A58565170D696C53",

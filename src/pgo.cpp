@@ -1,5 +1,6 @@
 // (pgo.hpp)
 #include "pgo.hpp"
+#include "shell.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -8,12 +9,6 @@
 namespace blit {
 
 namespace {
-
-std::string q(std::string_view w) {
-    std::string out = "'";
-    for (const char c : w) out += c == '\'' ? std::string("'\\''") : std::string(1, c);
-    return out + "'";
-}
 
 double median(std::vector<double> v) {
     if (v.empty()) return 0;
@@ -46,35 +41,35 @@ std::string cmake_cache_get(std::string_view cache, std::string_view key) {
 }
 
 std::string pgo_script(const PgoPlan& p) {
-    const std::string O = q(p.out);
-    std::string s = "set -e\ncd " + q(p.source) + "\nO=" + O + "\nrm -rf \"$O\" && mkdir -p \"$O/prof\"\n";
-    s += "CXX=" + q(p.cxx.empty() ? "c++" : p.cxx) + "\nCC=" + q(p.cc.empty() ? "cc" : p.cc) + "\n";
+    const std::string O = sh_quote(p.out);
+    std::string s = "set -e\ncd " + sh_quote(p.source) + "\nO=" + O + "\nrm -rf \"$O\" && mkdir -p \"$O/prof\"\n";
+    s += "CXX=" + sh_quote(p.cxx.empty() ? "c++" : p.cxx) + "\nCC=" + sh_quote(p.cc.empty() ? "cc" : p.cc) + "\n";
     s += "if \"$CXX\" --version 2>&1 | grep -qi clang; then K=clang; else K=gcc; fi\n";
     s += "echo \"compiler: $K ($CXX)\" > \"$O/about.txt\"\n";
     // (Linux, and llvm-bolt here: relocations kept in the binary, as BOLT wants them.)
     s += std::string("BOLT=") + (p.bolt ? "1" : "0") + "\n";
     s += "[ \"$BOLT\" = 1 ] && { [ \"$(uname -s)\" = Linux ] && command -v llvm-bolt >/dev/null 2>&1 || BOLT=0; }\n";
     s += "[ \"$BOLT\" = 1 ] && LD='-Wl,--emit-relocs' || LD=\n";
-    s += "cfg() {\n  cmake -S . -B \"$O/$1\"" + (p.generator.empty() ? std::string() : " -G " + q(p.generator)) +
+    s += "cfg() {\n  cmake -S . -B \"$O/$1\"" + (p.generator.empty() ? std::string() : " -G " + sh_quote(p.generator)) +
          " -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=\"$CXX\" -DCMAKE_C_COMPILER=\"$CC\" \"-DCMAKE_CXX_FLAGS=$2\" \"-DCMAKE_C_FLAGS=$2\" \"-DCMAKE_EXE_LINKER_FLAGS=$3\" >/dev/null\n"
-         "  cmake --build \"$O/$1\" -j" + (p.target.empty() ? std::string() : " --target " + q(p.target)) + "\n}\n";
+         "  cmake --build \"$O/$1\" -j" + (p.target.empty() ? std::string() : " --target " + sh_quote(p.target)) + "\n}\n";
     s += "now() { perl -MTime::HiRes=time -e 'printf \"%.0f\\n\", time*1e9'; }\n";
-    s += "go() { (cd " + q(p.cwd.empty() ? p.source : p.cwd) + " && \"$@\" " + p.args + " >/dev/null); }\n";
-    s += "timed() { for i in $(seq " + std::to_string(std::max(1, p.runs)) + "); do a=$(now); go \"$O/$1/\"" + q(p.program) + "; b=$(now); echo \"$1 $((b-a))\" >> \"$O/times.txt\"; done; }\n";
+    s += "go() { (cd " + sh_quote(p.cwd.empty() ? p.source : p.cwd) + " && \"$@\" " + p.args + " >/dev/null); }\n";
+    s += "timed() { for i in $(seq " + std::to_string(std::max(1, p.runs)) + "); do a=$(now); go \"$O/$1/\"" + sh_quote(p.program) + "; b=$(now); echo \"$1 $((b-a))\" >> \"$O/times.txt\"; done; }\n";
     s += "echo '== baseline (Release)'\ncfg base '' \"$LD\"\n";
     s += "echo '== instrumented (-fprofile-generate)'\ncfg pgo \"-fprofile-generate=$O/prof\" \"$LD\"\n";
-    s += "echo '== training run'\ngo \"$O/pgo/\"" + q(p.program) + "\n";
+    s += "echo '== training run'\ngo \"$O/pgo/\"" + sh_quote(p.program) + "\n";
     // (GCC's .gcda are found where the instrumented objects were: the same build folder, built again.)
     s += "if [ $K = clang ]; then\n  llvm-profdata merge -o \"$O/merged.profdata\" \"$O\"/prof/*.profraw\n  USE=\"-fprofile-use=$O/merged.profdata -Wno-profile-instr-unprofiled\"\n"
          "else\n  USE=\"-fprofile-use=$O/prof -fprofile-partial-training -Wno-missing-profile\"\nfi\n";
     s += "echo '== optimized with the profile (-fprofile-use)'\ncfg pgo \"$USE\" \"$LD\"\n";
     s += "if [ \"$BOLT\" = 1 ]; then\n  echo '== BOLT: instrumented, run, laid out'\n  mkdir -p \"$O/bolt\"\n"
-         "  llvm-bolt \"$O/pgo/\"" + q(p.program) + " -instrument -o \"$O/bolt.inst\" --instrumentation-file=\"$O/bolt.fdata\" >/dev/null\n"
+         "  llvm-bolt \"$O/pgo/\"" + sh_quote(p.program) + " -instrument -o \"$O/bolt.inst\" --instrumentation-file=\"$O/bolt.fdata\" >/dev/null\n"
          "  go \"$O/bolt.inst\"\n"
-         "  llvm-bolt \"$O/pgo/\"" + q(p.program) + " -o \"$O/bolt/\"" + q(p.program.substr(p.program.rfind('/') == std::string::npos ? 0 : p.program.rfind('/') + 1)) +
+         "  llvm-bolt \"$O/pgo/\"" + sh_quote(p.program) + " -o \"$O/bolt/\"" + sh_quote(p.program.substr(p.program.rfind('/') == std::string::npos ? 0 : p.program.rfind('/') + 1)) +
          " -data=\"$O/bolt.fdata\" -reorder-blocks=ext-tsp -reorder-functions=cdsort -split-functions -split-all-cold >/dev/null\nfi\n";
     s += "echo '== timing (" + std::to_string(std::max(1, p.runs)) + " runs each)'\ntimed base\ntimed pgo\n";
-    s += "[ \"$BOLT\" = 1 ] && { b=" + q(p.program.substr(p.program.rfind('/') == std::string::npos ? 0 : p.program.rfind('/') + 1)) +
+    s += "[ \"$BOLT\" = 1 ] && { b=" + sh_quote(p.program.substr(p.program.rfind('/') == std::string::npos ? 0 : p.program.rfind('/') + 1)) +
          "; for i in $(seq " + std::to_string(std::max(1, p.runs)) + "); do a=$(now); go \"$O/bolt/$b\"; c=$(now); echo \"bolt $((c-a))\" >> \"$O/times.txt\"; done; }\n";
     s += "echo '== done'\n";
     return s;

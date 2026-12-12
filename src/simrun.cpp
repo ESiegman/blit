@@ -1,4 +1,5 @@
 #include "simrun.hpp"
+#include "strutil.hpp"
 
 #include <sys/stat.h>
 
@@ -11,10 +12,7 @@ namespace blit {
 
 namespace {
 
-std::string_view base_of(std::string_view path) {
-    const size_t slash = path.find_last_of('/');
-    return slash == std::string_view::npos ? path : path.substr(slash + 1);
-}
+std::string_view base_of(std::string_view path) { return path_base(path); }
 
 std::string lower(std::string_view s) {
     std::string out(s);

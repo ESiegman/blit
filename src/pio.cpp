@@ -1,4 +1,5 @@
 #include "pio.hpp"
+#include "strutil.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -15,11 +16,7 @@ u32 word_at(std::string_view b, size_t off) {
     return v;
 }
 
-std::string_view trim(std::string_view s) {
-    while (!s.empty() && std::isspace(static_cast<u8>(s.front()))) s.remove_prefix(1);
-    while (!s.empty() && std::isspace(static_cast<u8>(s.back()))) s.remove_suffix(1);
-    return s;
-}
+std::string_view trim(std::string_view s) { return str_trim(s, kIsSpace); }
 
 // Runs of spaces as one (pioasm pads its columns).
 std::string squeeze(std::string_view s) {

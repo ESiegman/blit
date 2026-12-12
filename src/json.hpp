@@ -106,6 +106,12 @@ private:
 // Appends s as a JSON string, quotes included. Bytes that are not valid
 // UTF-8 become U+FFFD.
 void quote(std::string& out, std::string_view s);
+// s as a JSON string, quotes included (quote's).
+inline std::string quoted(std::string_view s) {
+    std::string out;
+    quote(out, s);
+    return out;
+}
 // Appends a parsed value as JSON text ("null" for one that does not exist).
 void dump(std::string& out, Value v);
 

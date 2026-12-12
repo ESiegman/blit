@@ -30,6 +30,7 @@
 // The tabs, their splits and the main loop are the app's (appwave.cpp);
 // what is asked of it is WaveTabs::Host (wavetabs.hpp).
 #include "json.hpp"
+#include "strutil.hpp"
 #include "wavetabs.hpp"
 #include "wavevirtual.hpp"
 
@@ -99,10 +100,7 @@ std::string fit_middle(std::string_view s, u32 cols) {
     return head + fit_text(s, cols / 2 + 1, true);  // (an ellipsis, and its end)
 }
 
-std::string leaf_of(const std::string& path) {
-    const size_t slash = path.find_last_of('/');
-    return slash == std::string::npos ? path : path.substr(slash + 1);
-}
+std::string leaf_of(const std::string& path) { return std::string(path_base(path)); }
 
 std::string size_text(u64 bytes) {
     char b[32];

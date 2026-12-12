@@ -14,6 +14,7 @@
 #include <set>
 
 #include "app.hpp"
+#include "strutil.hpp"
 #include "git.hpp"
 #include "archmodel.hpp"
 #include "buildscan.hpp"
@@ -51,7 +52,7 @@ App::ArchUi& App::arch_ui() {
 
 namespace {
 
-std::string leaf_of(const std::string& p) { return p.substr(p.rfind('/') + 1); }
+std::string leaf_of(const std::string& p) { return std::string(path_base(p)); }
 
 i64 arch_now() { return static_cast<i64>(std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count()); }
 

@@ -16,6 +16,7 @@
 #include <thread>
 
 #include "app.hpp"
+#include "strutil.hpp"
 #include "build.hpp"
 #include "buildscan.hpp"
 #include "datafile.hpp"
@@ -55,10 +56,7 @@ struct App::PioUi {
 
 namespace {
 
-std::string base_of(const std::string& p) {
-    const size_t slash = p.rfind('/');
-    return slash == std::string::npos ? p : p.substr(slash + 1);
-}
+std::string base_of(const std::string& p) { return std::string(path_base(p)); }
 
 // pioasm on the folder's machine: on the PATH; else built by the Pico
 // SDK's CMake in the build folder; else where the Pico extension for VS

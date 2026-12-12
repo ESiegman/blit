@@ -31,6 +31,7 @@
 // The same message again (every frame, about another frame's objects: its
 // lines the same but for their handles) is the row it made, counted.
 #include "buildscan.hpp"
+#include "strutil.hpp"
 
 #include <algorithm>
 
@@ -49,11 +50,7 @@ enum Step : u8 { kTaken, kEndTaken, kEndNot };
 
 bool digit(char c) { return c >= '0' && c <= '9'; }
 
-std::string_view trim(std::string_view s) {
-    while (!s.empty() && (s.front() == ' ' || s.front() == '\t')) s.remove_prefix(1);
-    while (!s.empty() && (s.back() == ' ' || s.back() == '\t')) s.remove_suffix(1);
-    return s;
-}
+std::string_view trim(std::string_view s) { return str_trim(s, " \t"); }
 
 u32 number(std::string_view s) {
     u64 n = 0;

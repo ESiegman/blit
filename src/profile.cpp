@@ -1,4 +1,6 @@
 #include "profile.hpp"
+#include "strutil.hpp"
+#include "shell.hpp"
 #include "compat.hpp"  // (BLIT_HAS_EMBED)
 
 #include <fcntl.h>
@@ -41,10 +43,7 @@ namespace blit {
 
 namespace {
 
-std::string_view base_name(std::string_view path) {
-    const size_t slash = path.find_last_of('/');
-    return slash == std::string_view::npos ? path : path.substr(slash + 1);
-}
+std::string_view base_name(std::string_view path) { return path_base(path); }
 
 }  // namespace
 
@@ -481,11 +480,7 @@ std::vector<u32> Profile::by_self() const {
 
 namespace {
 
-std::string_view trim(std::string_view s) {
-    while (!s.empty() && (s.front() == ' ' || s.front() == '\t')) s.remove_prefix(1);
-    while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r')) s.remove_suffix(1);
-    return s;
-}
+std::string_view trim(std::string_view s) { return str_trim(s, " \t\r"); }
 
 // "file:line" (and " (inlined)" after it, or not): the file and line, or false.
 bool split_srcline(std::string_view s, std::string_view* file, u32* line) {
@@ -1805,11 +1800,7 @@ struct ProfileJob::Impl {
             return fail("a Python program's time on the CPU (Tachyon, py-spy) or its memory (memray) is recorded");
         }
         const bool memory = req.kind == ProfileRequest::kMemory;
-        auto q = [](const std::string& w) {
-            std::string out = "'";
-            for (const char c : w) out += c == '\'' ? std::string("'\\''") : std::string(1, c);
-            return out + "'";
-        };
+        const auto q = [](const std::string& w) { return sh_quote(w); };
         const std::string py = req.python, freq = std::to_string(std::clamp<u32>(req.frequency, 1, 20000));
         std::string sh = "PATH=\"$PATH:$HOME/.local/bin\"\nout=\"$1\"; shift\n";
         for (const std::string& e : req.env) sh += "export " + q(e) + "\n";
@@ -1937,11 +1928,7 @@ struct ProfileJob::Impl {
             clean();
             return fail("MATLAB's profiler records a MATLAB program's time");
         }
-        auto q = [](const std::string& w) {
-            std::string out = "'";
-            for (const char c : w) out += c == '\'' ? std::string("'\\''") : std::string(1, c);
-            return out + "'";
-        };
+        const auto q = [](const std::string& w) { return sh_quote(w); };
         auto m_quote = [](const std::string& v) {  // (a MATLAB string)
             std::string out = "'";
             for (const char c : v) out += c == '\'' ? std::string("''") : std::string(1, c);

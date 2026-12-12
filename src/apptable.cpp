@@ -11,6 +11,7 @@
 #include <mutex>
 
 #include "app.hpp"
+#include "strutil.hpp"
 #include "compute.hpp"
 #include "engine.hpp"
 #include "install.hpp"
@@ -422,10 +423,7 @@ std::string compute_said(const std::string& text) {
     return out.empty() ? last : out;
 }
 
-std::string base_of(const std::string& path) {
-    const size_t slash = path.rfind('/');
-    return slash == std::string::npos ? path : path.substr(slash + 1);
-}
+std::string base_of(const std::string& path) { return std::string(path_base(path)); }
 
 // A workload folder's name: its parent's (".../saxpy-2026-12-01-142233/workload").
 std::string workload_name(const std::string& folder) {

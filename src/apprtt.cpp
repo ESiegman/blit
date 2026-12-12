@@ -61,12 +61,6 @@ void wake() {
     post_wake(Wake::kRtt);
 }
 
-std::string quoted(std::string_view s) {
-    std::string out;
-    json::quote(out, s);
-    return out;
-}
-
 std::string hex_of(u64 v) {
     char buf[24];
     std::snprintf(buf, sizeof buf, "0x%llx", static_cast<unsigned long long>(v));
@@ -712,8 +706,8 @@ void App::rtt_probe_rs(const BuildTask& c, const std::string& elf) {
     u.prs_board = c.name;
     u.prs_said.clear();
     const std::string probe = b.probe_usb.size() == 9 ? (b.probe.empty() ? b.probe_usb : b.probe_usb + ":" + b.probe) : std::string();
-    std::string args = "{\"chip\":" + quoted(b.chip) + (probe.empty() ? std::string() : ",\"probe\":" + quoted(probe)) + ",\"cwd\":" + quoted(build_root()) +
-                       ",\"flashingConfig\":{\"flashingEnabled\":false},\"coreConfigs\":[{\"coreIndex\":0,\"programBinary\":" + quoted(elf) + ",\"rttEnabled\":true}]}";
+    std::string args = "{\"chip\":" + json::quoted(b.chip) + (probe.empty() ? std::string() : ",\"probe\":" + json::quoted(probe)) + ",\"cwd\":" + json::quoted(build_root()) +
+                       ",\"flashingConfig\":{\"flashingEnabled\":false},\"coreConfigs\":[{\"coreIndex\":0,\"programBinary\":" + json::quoted(elf) + ",\"rttEnabled\":true}]}";
     u.prs->request("initialize", "{\"clientID\":\"blit\",\"clientName\":\"blit\",\"adapterID\":\"probe-rs-debug\",\"linesStartAt1\":true,\"columnsStartAt1\":true,\"pathFormat\":\"path\"}",
                    [this, args](const Dap::Message& m) {
                        RttUi& v = *rttui_;

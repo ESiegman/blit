@@ -255,6 +255,10 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Each suite registered
         run: python3 .github/ci/suites.py
+      # What blit does in one place only (shell quoting, starting programs)
+      # is not done again by hand elsewhere (.github/ci/greps.py).
+      - name: One place for each
+        run: python3 .github/ci/greps.py
 
   # The same tests on Linux, where the remote agent, Vulkan (Mesa's lavapipe
   # here: no GPU), inotify, perf and the HIP box live: Ubuntu 26.04 with GCC

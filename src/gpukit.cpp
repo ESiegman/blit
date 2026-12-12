@@ -9,6 +9,9 @@
 #include <cstring>
 #include <map>
 
+#include "strutil.hpp"
+#include "csv.hpp"
+#include "shell.hpp"
 #include "isa.hpp"
 #include "json.hpp"
 #include "match.hpp"
@@ -17,11 +20,7 @@ namespace blit {
 
 namespace {
 
-std::string_view trim(std::string_view s) {
-    while (!s.empty() && (s.front() == ' ' || s.front() == '\t')) s.remove_prefix(1);
-    while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r')) s.remove_suffix(1);
-    return s;
-}
+std::string_view trim(std::string_view s) { return str_trim(s, " \t\r"); }
 
 template <typename F>
 void each_line(std::string_view text, F f) {
@@ -50,7 +49,7 @@ std::string lower(std::string_view s) {
 
 bool word_char(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; }
 
-std::string base_name(std::string_view p) { return std::string(p.substr(p.find_last_of('/') == std::string_view::npos ? 0 : p.find_last_of('/') + 1)); }
+std::string base_name(std::string_view p) { return std::string(path_base(p)); }
 
 // ---------------------------------------------------------------- the instructions' families
 
@@ -1208,39 +1207,11 @@ std::string sweep_command(const Sweep& s, const std::vector<std::string>& point)
 }
 
 std::string sweep_kernels_command(const std::string& command) {
-    std::string q = "'";
-    for (const char c : command) q += c == '\'' ? std::string("'\\''") : std::string(1, c);
-    q += "'";
+    const std::string q = sh_quote(command);
     return "blit_t=$(mktemp -d) || exit 1; PATH=\"$PATH:${ROCM_PATH:-/opt/rocm}/bin\" rocprofv3 --kernel-trace --output-format csv -d \"$blit_t\" -o k -- sh -c " + q +
            "; blit_s=$?; printf '@@blit-sweep-kernels@@\\n'; find \"$blit_t\" -name '*kernel_trace.csv' -exec cat {} +; rm -rf \"$blit_t\"; exit $blit_s";
 }
 
-namespace {
-
-std::vector<std::string> csv_record(std::string_view line) {
-    std::vector<std::string> out;
-    std::string f;
-    bool q = false;
-    for (size_t i = 0; i < line.size(); ++i) {
-        const char c = line[i];
-        if (q) {
-            if (c == '"' && i + 1 < line.size() && line[i + 1] == '"') f += '"', ++i;
-            else if (c == '"') q = false;
-            else f += c;
-        } else if (c == '"') {
-            q = true;
-        } else if (c == ',') {
-            out.push_back(std::move(f));
-            f.clear();
-        } else if (c != '\r') {
-            f += c;
-        }
-    }
-    out.push_back(std::move(f));
-    return out;
-}
-
-}  // namespace
 
 std::string sweep_kernels_read(std::string_view output, const GpuArch* arch, SweepKernel* out) {
     const size_t mark = output.find(kSweepKernelsMark);
@@ -1260,7 +1231,7 @@ std::string sweep_kernels_read(std::string_view output, const GpuArch* arch, Swe
         const std::string_view line = csv.substr(at, nl - at);
         at = nl + 1;
         if (line.empty() || line == "\r") continue;
-        std::vector<std::string> f = csv_record(line);
+        std::vector<std::string> f = csv_fields(line);
         if (!f.empty() && f[0] == "Kind") {  // (a header: each file's, found by its names)
             col.clear();
             for (size_t i = 0; i < f.size(); ++i) col[f[i]] = i;

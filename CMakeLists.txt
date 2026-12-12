@@ -231,7 +231,7 @@ set_target_properties(blit_harfbuzz PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF 
 # helpers, starting programs. The libraries above it form layers, each using
 # only those below it (CMakeLists.txt's links; .github/ci/layers.py checks
 # the includes of each library's sources against them).
-add_library(blit_base STATIC src/json.cpp src/match.cpp)
+add_library(blit_base STATIC src/json.cpp src/match.cpp src/shell.cpp src/strutil.cpp src/csv.cpp)
 target_include_directories(blit_base PUBLIC src)
 target_link_libraries(blit_base PUBLIC Threads::Threads)
 
@@ -785,6 +785,11 @@ if(BLIT_DEV)
   add_executable(blit_blockdesign_test tests/blockdesign_test.cpp src/blockdesign.cpp)
   target_link_libraries(blit_blockdesign_test PRIVATE blit_core blit_lsp)
   add_test(NAME blockdesign COMMAND blit_blockdesign_test ${CMAKE_SOURCE_DIR}/tests/blockdesign)
+  # blit_base alone: words for sh, trimming, splitting and paths, CSV
+  # records, JSON strings (tests/base_test.cpp).
+  add_executable(blit_base_test tests/base_test.cpp)
+  target_link_libraries(blit_base_test PRIVATE blit_base)
+  add_test(NAME base COMMAND blit_base_test)
   # A file written safely: beside itself then in its place, links, read-only
   # files, hard links, a FIFO (tests/safewrite_test.cpp).
   if(NOT WIN32)

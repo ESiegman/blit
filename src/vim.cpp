@@ -1,4 +1,5 @@
 #include "vim.hpp"
+#include "strutil.hpp"
 #include "paste.hpp"
 
 #include <algorithm>
@@ -32,11 +33,7 @@ constexpr char kOpPlace = 6;         // "zq": a cursor at each place a motion go
 constexpr char kOpFold = 7;          // "zf": the lines it goes over folded (a fold of one's own, Vim's manual one)
 constexpr u32 kBack = 8;             // the Backspace key, as a motion
 
-std::string_view trimmed(std::string_view s) {
-    while (!s.empty() && (s.front() == ' ' || s.front() == '\t')) s.remove_prefix(1);
-    while (!s.empty() && (s.back() == ' ' || s.back() == '\t')) s.remove_suffix(1);
-    return s;
-}
+std::string_view trimmed(std::string_view s) { return str_trim(s, " \t"); }
 
 // Bytes of the document by offset, read a window at a time.
 struct Peek {

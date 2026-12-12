@@ -39,6 +39,7 @@
 #include <set>
 
 #include "app.hpp"
+#include "strutil.hpp"
 #include "scripthooks.hpp"
 #include "engine.hpp"
 #include "filelist.hpp"
@@ -76,10 +77,7 @@ std::string lower(std::string_view s) {
     return out;
 }
 
-std::string leaf(const std::string& p) {
-    const size_t s = p.find_last_of('/');
-    return s == std::string::npos ? p : p.substr(s + 1);
-}
+std::string leaf(const std::string& p) { return std::string(path_base(p)); }
 
 std::string folder(const std::string& p) {
     const size_t s = p.find_last_of('/');

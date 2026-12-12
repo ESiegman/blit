@@ -24,6 +24,7 @@
 #include <thread>
 
 #include "app.hpp"
+#include "strutil.hpp"
 #include "build.hpp"
 #include "buildscan.hpp"
 #include "datafile.hpp"
@@ -54,10 +55,7 @@ struct App::HdlCheckUi {
 
 namespace {
 
-std::string base_name(const std::string& p) {
-    const size_t slash = p.rfind('/');
-    return slash == std::string::npos ? p : p.substr(slash + 1);
-}
+std::string base_name(const std::string& p) { return std::string(path_base(p)); }
 
 // slang's, GHDL's, nvc's (--messages=compact) and svlint's (--oneline)
 // lines: file:line:col: error: message [-Wcode], file:line:col:warning:

@@ -11,6 +11,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "strutil.hpp"
 #include "lsp.hpp"
 #include "scripthooks.hpp"
 #include "snippet.hpp"
@@ -32,10 +33,7 @@ struct App::SnippetRun {
 
 namespace {
 
-std::string base_of(const std::string& path) {
-    const size_t slash = path.find_last_of('/');
-    return slash == std::string::npos ? path : path.substr(slash + 1);
-}
+std::string base_of(const std::string& path) { return std::string(path_base(path)); }
 
 }  // namespace
 

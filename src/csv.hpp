@@ -1,0 +1,15 @@
+#pragma once
+// CSV as RFC 4180 has it (the tools blit reads write it: rocprofv3,
+// rocprof-compute, a trace's tables): a record's fields.
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace blit {
+
+// One record's fields: a field in double quotes may hold commas, and "" in
+// it is one quote. A \r outside quotes is left out (a CRLF file's line end).
+// (A field with a line end in it is not expected: give it one line at a time.)
+std::vector<std::string> csv_fields(std::string_view line);
+
+}  // namespace blit

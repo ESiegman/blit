@@ -7,6 +7,7 @@
 #include <map>
 #include <vector>
 
+#include "strutil.hpp"
 #include "archive.hpp"
 #include "common.hpp"
 
@@ -14,11 +15,7 @@ namespace blit {
 
 namespace {
 
-std::string trim(std::string_view s) {
-    while (!s.empty() && (s.front() == ' ' || s.front() == '\t' || s.front() == '\r' || s.front() == '"')) s.remove_prefix(1);
-    while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r' || s.back() == '"')) s.remove_suffix(1);
-    return std::string(s);
-}
+std::string trim(std::string_view s) { return std::string(str_trim(s, " \t\r\"")); }
 
 // VCD's identifier codes: '!' to '~', more than one where there are more than 94.
 std::string code_of(size_t i) {

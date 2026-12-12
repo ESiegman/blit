@@ -24,6 +24,7 @@
 #include <thread>
 
 #include "app.hpp"
+#include "strutil.hpp"
 #include "fsio.hpp"
 #include "git.hpp"
 #include "gitpanel.hpp"
@@ -39,10 +40,7 @@ namespace {
 
 constexpr u64 kHexMost = 2ull << 30;  // (bytes of each file compared, at most)
 
-std::string leaf_of(const std::string& path) {
-    const size_t slash = path.find_last_of('/');
-    return slash == std::string::npos ? path : path.substr(slash + 1);
-}
+std::string leaf_of(const std::string& path) { return std::string(path_base(path)); }
 
 bool binary_name(const std::string& rel) {
     static const char* const ext[] = {".o", ".obj", ".a", ".so", ".dylib", ".dll", ".exe", ".elf", ".axf", ".out", ".bin", ".wasm", ".class", ".pyc", ".img", ".uf2", ".dfu", ".lib"};

@@ -1,5 +1,6 @@
 #include "probes.hpp"
 
+#include "json.hpp"
 #include "build.hpp"
 #include "fsio.hpp"
 #include "remote.hpp"
@@ -383,12 +384,6 @@ size_t member_at(std::string_view t, size_t open, std::string_view key) {
     return std::string_view::npos;
 }
 
-std::string quoted(std::string_view s) {
-    std::string out;
-    json::quote(out, s);
-    return out;
-}
-
 std::string text_of(json::Value v) { return std::string(v.str()); }
 
 }  // namespace
@@ -416,16 +411,16 @@ bool board_set_probe(std::string& text, std::string_view config, const ProbeRow&
     // port; nothing else of the board changes.
     std::string probe;
     if ((row.role != ProbeRole::kSerial || row.kind == "pico-serial") && !row.kind.empty()) {
-        probe = "{\"kind\": " + quoted(row.kind);
-        if (!row.serial.empty()) probe += ", \"serial\": " + quoted(row.serial);
-        probe += ", \"usb\": " + quoted(row.usb);
-        if (!row.gdb.empty()) probe += ", \"gdb\": " + quoted(row.gdb);
+        probe = "{\"kind\": " + json::quoted(row.kind);
+        if (!row.serial.empty()) probe += ", \"serial\": " + json::quoted(row.serial);
+        probe += ", \"usb\": " + json::quoted(row.usb);
+        if (!row.gdb.empty()) probe += ", \"gdb\": " + json::quoted(row.gdb);
         probe += "}";
     }
     // (A board of the Boards view's: flashed by openFPGALoader, as its board or on its cable.)
     std::string fpga;
-    if (!row.fpga_board.empty()) fpga = "{\"tool\": \"openfpgaloader\", \"board\": " + quoted(row.fpga_board) + "}";
-    else if (!row.fpga_cable.empty()) fpga = "{\"tool\": \"openfpgaloader\", \"cable\": " + quoted(row.fpga_cable) + "}";
+    if (!row.fpga_board.empty()) fpga = "{\"tool\": \"openfpgaloader\", \"board\": " + json::quoted(row.fpga_board) + "}";
+    else if (!row.fpga_cable.empty()) fpga = "{\"tool\": \"openfpgaloader\", \"cable\": " + json::quoted(row.fpga_cable) + "}";
     size_t board = member_at(t, at, "board");
     if (board == std::string::npos || t[board] != '{') {  // (made whole: a line a member where the configuration has its members so, else on one line)
         std::vector<Item> members;
@@ -434,7 +429,7 @@ bool board_set_probe(std::string& text, std::string_view config, const ProbeRow&
         if (items_of(t, at, &members, &end) && !members.empty()) indent_at(t, members.front().key, &alone);
         std::vector<std::string> parts;
         if (!probe.empty()) parts.push_back("\"probe\": " + probe);
-        if (!row.port.empty()) parts.push_back("\"serial\": {\"port\": " + quoted(row.port) + "}");
+        if (!row.port.empty()) parts.push_back("\"serial\": {\"port\": " + json::quoted(row.port) + "}");
         if (!fpga.empty()) parts.push_back("\"flash\": " + fpga);
         std::string value = "{";
         for (size_t n = 0; n < parts.size(); ++n) value += (n ? (alone ? ",\n  " : ", ") : (alone ? "\n  " : "")) + parts[n];
@@ -450,10 +445,10 @@ bool board_set_probe(std::string& text, std::string_view config, const ProbeRow&
     if (serial != std::string::npos && t[serial] == '{') {  // (its baud, or whatever else it has, kept)
         // (A device with no port of its own, as a DFU boot ROM: the port
         // written there kept, the board's console through another cable.)
-        if (!row.port.empty()) ok = ok && set_member(t, serial, "port", quoted(row.port));
+        if (!row.port.empty()) ok = ok && set_member(t, serial, "port", json::quoted(row.port));
     } else if (row.port.empty()) {
     } else {
-        ok = ok && set_member(t, board, "serial", "{\"port\": " + quoted(row.port) + "}");
+        ok = ok && set_member(t, board, "serial", "{\"port\": " + json::quoted(row.port) + "}");
     }
     if (ok && !fpga.empty()) {
         const size_t flash = member_at(t, board, "flash");
@@ -464,8 +459,8 @@ bool board_set_probe(std::string& text, std::string_view config, const ProbeRow&
             ok = set_member(t, board, "flash", "{\"tool\": \"vivado\"" + fpga.substr(fpga.find(',')));
         } else if (flash != std::string::npos && t[flash] == '{') {  // (its address, or whatever else it has, kept)
             if (!vivado) ok = set_member(t, flash, "tool", "\"openfpgaloader\"");
-            ok = ok && (row.fpga_board.empty() ? remove_member(t, flash, "board") : set_member(t, flash, "board", quoted(row.fpga_board)));
-            ok = ok && (!row.fpga_board.empty() ? remove_member(t, flash, "cable") : set_member(t, flash, "cable", quoted(row.fpga_cable)));
+            ok = ok && (row.fpga_board.empty() ? remove_member(t, flash, "board") : set_member(t, flash, "board", json::quoted(row.fpga_board)));
+            ok = ok && (!row.fpga_board.empty() ? remove_member(t, flash, "cable") : set_member(t, flash, "cable", json::quoted(row.fpga_cable)));
         } else {
             ok = set_member(t, board, "flash", fpga);
         }
@@ -496,8 +491,8 @@ bool board_set_text(std::string& text, std::string_view config, std::string_view
     if (at == std::string::npos) return *why = "it has no configuration called " + std::string(config), false;
     const size_t board = member_at(t, at, "board");
     const std::string member = std::string(key);
-    const bool ok = board == std::string::npos || t[board] != '{' ? set_member(t, at, "board", "{" + quoted(member) + ": " + quoted(value) + "}")
-                                                                  : set_member(t, board, member, quoted(value));
+    const bool ok = board == std::string::npos || t[board] != '{' ? set_member(t, at, "board", "{" + json::quoted(member) + ": " + json::quoted(value) + "}")
+                                                                  : set_member(t, board, member, json::quoted(value));
     json::Doc check;
     if (!ok || !check.parse(t)) return *why = "it is not JSON", false;
     text = std::move(t);

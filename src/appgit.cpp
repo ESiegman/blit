@@ -18,6 +18,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "shell.hpp"
 #include "git.hpp"
 #include "secretscan.hpp"
 #include "datafile.hpp"
@@ -2127,19 +2128,6 @@ bool App::git_rebase_key(const SDL_KeyboardEvent& k) {
     return true;
 }
 
-namespace {
-
-// Text quoted for sh, whatever is in it.
-std::string sh_quote(std::string_view s) {
-    std::string out = "'";
-    for (const char c : s) {
-        if (c == '\'') out += "'\\''";
-        else out += c;
-    }
-    return out + "'";
-}
-
-}  // namespace
 
 // The rebase started, with the tab's to-do: git's sequence editor is `cat >`,
 // which writes it into git's file from what blit sends it (so that it

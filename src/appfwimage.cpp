@@ -15,6 +15,7 @@
 #include <thread>
 
 #include "addrsrc.hpp"
+#include "strutil.hpp"
 #include "app.hpp"
 #include "debugger.hpp"
 #include "elf.hpp"
@@ -64,10 +65,7 @@ struct App::FwUi {
 
 namespace {
 
-std::string base_of(const std::string& p) {
-    const size_t s = p.find_last_of('/');
-    return s == std::string::npos ? p : p.substr(s + 1);
-}
+std::string base_of(const std::string& p) { return std::string(path_base(p)); }
 
 std::string size_text(u64 b) {
     char out[32];

@@ -34,6 +34,7 @@
 #include <unordered_map>
 
 #include "app.hpp"
+#include "strutil.hpp"
 #include "git.hpp"
 #include "buildscan.hpp"
 #include "fsio.hpp"
@@ -2687,7 +2688,7 @@ void App::test_hypothesis_show() {
 // ------------------------------------------------- a failure made smaller
 
 namespace {
-std::string leaf_of(const std::string& path) { return path.substr(path.rfind('/') + 1); }
+std::string leaf_of(const std::string& path) { return std::string(path_base(path)); }
 // Delta debugging over a file's lines (Zeller's ddmin, its complements):
 // a chunk taken away while the file still fails the same way (the
 // interestingness script exits 0); the file put back as it was, whatever

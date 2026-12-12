@@ -14,6 +14,7 @@
 #include <functional>
 
 #include "app.hpp"
+#include "strutil.hpp"
 #include "flash.hpp"
 #include "build.hpp"
 #include "espparts.hpp"
@@ -24,7 +25,7 @@ namespace blit {
 
 namespace {
 
-std::string leaf(const std::string& p) { return p.substr(p.rfind('/') + 1); }
+std::string leaf(const std::string& p) { return std::string(path_base(p)); }
 
 std::string hexs(u32 v) {
     char b[16];

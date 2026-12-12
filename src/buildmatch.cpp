@@ -3,6 +3,7 @@
 
 #include <cctype>
 
+#include "strutil.hpp"
 #include "buildscan.hpp"
 #include "match.hpp"
 
@@ -13,11 +14,7 @@ namespace {
 constexpr size_t kMaxMessage = 600;  // bytes of a problem's message kept (as the built-in kinds')
 constexpr u32 kMaxMore = 16;         // lines after its first that one problem takes
 
-std::string_view trimmed(std::string_view s) {
-    while (!s.empty() && (s.front() == ' ' || s.front() == '\t')) s.remove_prefix(1);
-    while (!s.empty() && (s.back() == ' ' || s.back() == '\t')) s.remove_suffix(1);
-    return s;
-}
+std::string_view trimmed(std::string_view s) { return str_trim(s, " \t"); }
 
 u32 number(std::string_view s) {
     u64 n = 0;

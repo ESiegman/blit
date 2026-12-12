@@ -1,5 +1,6 @@
 // (spice.hpp)
 #include "spice.hpp"
+#include "strutil.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -10,11 +11,7 @@ namespace blit {
 
 namespace {
 
-std::string_view trim(std::string_view s) {
-    while (!s.empty() && (s.front() == ' ' || s.front() == '\t')) s.remove_prefix(1);
-    while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r')) s.remove_suffix(1);
-    return s;
-}
+std::string_view trim(std::string_view s) { return str_trim(s, " \t\r"); }
 
 // An engineer's number: 3.3 V, 1.59 kHz, 2.5 mA.
 std::string eng(double v, const char* unit) {

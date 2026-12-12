@@ -15,6 +15,7 @@
 #include <memory>
 
 #include "app.hpp"
+#include "strutil.hpp"
 #include "fsio.hpp"
 #include "lsp.hpp"
 #include "remote.hpp"
@@ -55,7 +56,7 @@ std::string shown_name(const std::string& path, const std::string* root) {
     return path;
 }
 
-std::string leaf_of(const std::string& path) { return path.substr(path.rfind('/') + 1); }
+std::string leaf_of(const std::string& path) { return std::string(path_base(path)); }
 
 std::string padded(u32 n, u32 width) {
     std::string s = std::to_string(n);

@@ -8,6 +8,7 @@
 #include <algorithm>
 
 #include "app.hpp"
+#include "strutil.hpp"
 #include "docstub.hpp"
 #include "vim.hpp"
 
@@ -15,12 +16,7 @@ namespace blit {
 
 namespace {
 
-std::string trimmed(std::string_view s) {
-    size_t a = 0, b = s.size();
-    while (a < b && (s[a] == ' ' || s[a] == '\t' || s[a] == '\r')) ++a;
-    while (b > a && (s[b - 1] == ' ' || s[b - 1] == '\t' || s[b - 1] == '\r')) --b;
-    return std::string(s.substr(a, b - a));
-}
+std::string trimmed(std::string_view s) { return std::string(str_trim(s, " \t\r")); }
 
 std::string line_text(const Editor& ed, u64 l) { return ed.buf.text(ed.buf.line_start(l), ed.line_end(l) - ed.buf.line_start(l)); }
 

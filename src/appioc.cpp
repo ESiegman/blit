@@ -17,6 +17,7 @@
 #include <thread>
 
 #include "app.hpp"
+#include "strutil.hpp"
 #include "netlog.hpp"
 #include "build.hpp"
 #include "diagram.hpp"
@@ -62,10 +63,7 @@ std::string home() {
     return h && *h ? h : "";
 }
 
-std::string file_name(const std::string& p) {
-    const size_t s = p.find_last_of('/');
-    return s == std::string::npos ? p : p.substr(s + 1);
-}
+std::string file_name(const std::string& p) { return std::string(path_base(p)); }
 
 bool is_file(const std::string& p) {
     struct stat st{};

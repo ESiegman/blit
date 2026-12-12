@@ -10,6 +10,7 @@
 // file (nvs_partition_gen.py's, or a dump).
 
 #include "app.hpp"
+#include "strutil.hpp"
 #include "flash.hpp"
 #include "build.hpp"
 #include "espparts.hpp"
@@ -22,10 +23,7 @@ namespace blit {
 
 namespace {
 
-std::string leaf(const std::string& p) {
-    const size_t slash = p.find_last_of('/');
-    return slash == std::string::npos ? p : p.substr(slash + 1);
-}
+std::string leaf(const std::string& p) { return std::string(path_base(p)); }
 
 }  // namespace
 

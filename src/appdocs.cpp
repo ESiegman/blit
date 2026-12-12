@@ -19,6 +19,7 @@
 #include <zlib.h>
 
 #include "app.hpp"
+#include "shell.hpp"
 #include "netlog.hpp"
 #include "build.hpp"
 #include "engine.hpp"
@@ -494,11 +495,7 @@ namespace {
 // (macOS's man is mandoc's), else man's text, else groff's of the page's
 // file. Its first line says which: "md", "text", or "none".
 std::string man_script(const std::string& name, const std::string& section, int cols) {
-    auto q = [](const std::string& s) {
-        std::string o = "'";
-        for (char c : s) o += c == '\'' ? std::string("'\\''") : std::string(1, c);
-        return o + "'";
-    };
+    const auto q = [](const std::string& s) { return sh_quote(s); };
     // (Sections: one, or several to look in in turn, a space between: "3 2"; none, any.)
     std::string ss;  // (each a word: letters and digits, as man's sections are)
     for (const char c : section) ss += std::isalnum(static_cast<unsigned char>(c)) || c == ' ' ? c : ' ';

@@ -25,6 +25,7 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "strutil.hpp"
 #include "render.hpp"
 #include "remotewatch.hpp"
 #include "watch.hpp"
@@ -103,10 +104,7 @@ std::string missing_import(const Diagnostic& x) {
 }
 
 // A path's last part, its name.
-std::string_view base_name(std::string_view path) {
-    const size_t slash = path.rfind('/');
-    return slash == std::string_view::npos ? path : path.substr(slash + 1);
-}
+std::string_view base_name(std::string_view path) { return path_base(path); }
 
 bool word_byte(u8 b) { return std::isalnum(b) || b == '_' || b >= 0x80; }
 

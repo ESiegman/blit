@@ -1,5 +1,6 @@
 #include "git.hpp"
 
+#include "shell.hpp"
 #include "remote.hpp"
 
 #include <algorithm>
@@ -1967,11 +1968,7 @@ bool goes_out(const std::vector<std::string>& args) {
 
 std::string git_guard_sh(const std::string& root) {
     const std::vector<std::string> guard = git_guard("git", root);
-    auto word = [](std::string_view w) {
-        std::string q = "'";
-        for (const char c : w) q += c == '\'' ? std::string("'\\''") : std::string(1, c);
-        return q + "'";
-    };
+    const auto word = [](std::string_view w) { return sh_quote(w); };
     std::string env;
     int n = 0;
     for (size_t i = 0; i + 1 < guard.size(); i += 2, ++n) {

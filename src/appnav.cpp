@@ -13,6 +13,8 @@
 #include <set>
 
 #include "app.hpp"
+#include "strutil.hpp"
+#include "shell.hpp"
 #include "datafile.hpp"
 #include "engine.hpp"
 #include "finder.hpp"
@@ -31,13 +33,7 @@ namespace {
 
 constexpr const char* kQuickfixTab = "Quickfix";
 
-std::string leaf_of(const std::string& path) { return path.substr(path.rfind('/') + 1); }
-
-std::string shell_quote(std::string_view s) {
-    std::string out = "'";
-    for (const char c : s) out += c == '\'' ? std::string("'\\''") : std::string(1, c);
-    return out + "'";
-}
+std::string leaf_of(const std::string& path) { return std::string(path_base(path)); }
 
 // A program run to its end on the machine a folder is on (in that folder):
 // what it printed, its exit status; false with *why if it could not run.
@@ -51,8 +47,8 @@ bool run_in(const std::string& folder, std::vector<std::string> argv, std::stop_
         argv.insert(argv.begin() + 1, guard.begin(), guard.end());
     }
     else {
-        std::string line = "cd " + shell_quote(there) + " && exec";
-        for (const std::string& a : argv) line += " " + shell_quote(a);
+        std::string line = "cd " + sh_quote(there) + " && exec";
+        for (const std::string& a : argv) line += " " + sh_quote(a);
         argv = {"/bin/sh", "-c", line};
     }
     return engine_capture(host, std::move(argv), {}, timeout_ms, stop, out, err, code, why);

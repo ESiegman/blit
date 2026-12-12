@@ -1,4 +1,5 @@
 #include "mltbx.hpp"
+#include "shell.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -211,11 +212,7 @@ std::string mpm_product(std::string_view name) {
 }
 
 std::string mpm_install_script(std::string_view release, std::string_view root, const std::vector<std::string>& products) {
-    auto sq = [](std::string_view v) {
-        std::string o = "'";
-        for (const char c : v) o += c == '\'' ? std::string("'\\''") : std::string(1, c);
-        return o + "'";
-    };
+    const auto sq = [](std::string_view v) { return sh_quote(v); };
     std::string s = "set -e; m=$(command -v mpm || true); if [ -z \"$m\" ]; then "
                     "case \"$(uname -s)-$(uname -m)\" in Darwin-*) a=maca64 ;; *) a=glnxa64 ;; esac; "
                     "m=\"$HOME/.cache/blit/mpm/mpm\"; mkdir -p \"${m%/*}\"; "

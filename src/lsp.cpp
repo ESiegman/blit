@@ -1,5 +1,6 @@
 #include "lsp.hpp"
 
+#include "shell.hpp"
 #include "remote.hpp"
 
 #include <algorithm>
@@ -288,9 +289,7 @@ bool clangd_modules(const std::string& program, const std::string& root) {
     auto it = majors.find(program);
     if (it == majors.end()) {
         std::string said;
-        std::string quoted = "'";  // (a quote in the path closed, given as \', and opened again)
-        for (const char c : program) quoted += c == '\'' ? std::string("'\\''") : std::string(1, c);
-        if (FILE* p = popen((quoted + "' --version 2>&1").c_str(), "r")) {
+        if (FILE* p = popen((sh_quote(program) + " --version 2>&1").c_str(), "r")) {
             char buf[512];
             size_t n;
             while ((n = std::fread(buf, 1, sizeof buf, p)) > 0) said.append(buf, n);

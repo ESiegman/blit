@@ -10,6 +10,7 @@
 #include <map>
 #include <set>
 
+#include "shell.hpp"
 #include "json.hpp"
 
 namespace blit {
@@ -121,12 +122,6 @@ std::string env_changed(std::string_view op, const std::string& value, const std
     return had;
 }
 
-std::string quoted_word(std::string_view s) {
-    std::string out = "'";
-    for (const char c : s) out += c == '\'' ? std::string("'\\''") : std::string(1, c);
-    return out + "'";
-}
-
 }  // namespace
 
 std::vector<std::string> ctest_env(const TestCase& t, const std::function<std::string(const std::string&)>& now) {
@@ -157,15 +152,15 @@ std::string ctest_env_words(const TestCase& t) {
     std::string out;
     for (const std::string& e : t.env) {
         const size_t eq = e.find('=');
-        out += e.substr(0, eq) + "=" + quoted_word(std::string_view(e).substr(eq + 1)) + " ";
+        out += e.substr(0, eq) + "=" + sh_quote(std::string_view(e).substr(eq + 1)) + " ";
     }
     for (const std::string& e : t.env_changes) {  // (a change to what the variable is there: "$PATH")
         const size_t eq = e.find('='), colon = e.find(':', eq);
         if (eq == std::string::npos || colon == std::string::npos) continue;
-        const std::string name = e.substr(0, eq), op = e.substr(eq + 1, colon - eq - 1), v = quoted_word(std::string_view(e).substr(colon + 1)), had = "\"$" + name + "\"";
+        const std::string name = e.substr(0, eq), op = e.substr(eq + 1, colon - eq - 1), v = sh_quote(std::string_view(e).substr(colon + 1)), had = "\"$" + name + "\"";
         std::string before = had;  // (reset: as before the changes, ENVIRONMENT's or the machine's)
         for (const std::string& x : t.env)
-            if (x.starts_with(name + "=")) before = quoted_word(std::string_view(x).substr(name.size() + 1));
+            if (x.starts_with(name + "=")) before = sh_quote(std::string_view(x).substr(name.size() + 1));
         const std::string to = op == "reset" ? before : op == "set" ? v : op == "unset" ? std::string("''") : op == "string_append" ? had + v : op == "string_prepend" ? v + had
                                : op == "path_list_append" ? "\"${" + name + ":+$" + name + ":}\"" + v : op == "path_list_prepend" ? v + "\"${" + name + ":+:$" + name + "}\""
                                : op == "cmake_list_append" ? "\"${" + name + ":+$" + name + ";}\"" + v : op == "cmake_list_prepend" ? v + "\"${" + name + ":+;$" + name + "}\"" : had;
@@ -304,11 +299,6 @@ std::vector<std::string> parse_test_list(std::string_view text) {
 }
 
 namespace {
-std::string sh_quoted(std::string_view w) {
-    std::string out = "'";
-    for (const char c : w) out += c == '\'' ? std::string("'\\''") : std::string(1, c);
-    return out + "'";
-}
 }  // namespace
 
 std::string test_runner_command(const TestRunner& r, const std::vector<std::string>& ids, const std::string& junit, const std::string& python, const std::string& cobertura) {
@@ -327,24 +317,24 @@ std::string test_runner_command(const TestRunner& r, const std::vector<std::stri
             break;
         }
         const std::string what = cmd.substr(open + 1, close - open - 1);
-        if (what == "junit") out += sh_quoted(junit);
+        if (what == "junit") out += sh_quote(junit);
         else if (what == "coverage") {  // (its coverage's part, with coverage: {cobertura} in it the report's path)
             if (!cobertura.empty())
                 for (std::string c = r.cover; !c.empty();) {
                     const size_t k = c.find("{cobertura}");
                     out += c.substr(0, k);
                     if (k == std::string::npos) break;
-                    out += sh_quoted(cobertura);
+                    out += sh_quote(cobertura);
                     c.erase(0, k + 11);
                 }
         }
         else if (what == "python") out += python.empty() ? std::string("python3") : python;
         else if (what == "tests") {
-            for (size_t i = 0; i < ids.size(); ++i) out += (i ? " " : "") + sh_quoted(ids[i]);
+            for (size_t i = 0; i < ids.size(); ++i) out += (i ? " " : "") + sh_quote(ids[i]);
         } else if (what.starts_with("tests:")) {
             std::string joined;
             for (size_t i = 0; i < ids.size(); ++i) joined += (i ? what.substr(6) : "") + ids[i];
-            out += sh_quoted(joined);
+            out += sh_quote(joined);
         } else {
             out += cmd.substr(open, close - open + 1);  // (not one of these: as it is, a shell's ${...} say)
         }
@@ -352,7 +342,7 @@ std::string test_runner_command(const TestRunner& r, const std::vector<std::stri
     }
     // (Run with none chosen and no `some`: the ids after it, as most runners take them.)
     if (!ids.empty() && r.some.empty() && cmd.find("{tests") == std::string::npos)
-        for (const std::string& id : ids) out += " " + sh_quoted(id);
+        for (const std::string& id : ids) out += " " + sh_quote(id);
     return out;
 }
 

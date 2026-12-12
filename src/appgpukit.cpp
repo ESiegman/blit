@@ -30,6 +30,7 @@
 #include <thread>
 
 #include "app.hpp"
+#include "strutil.hpp"
 #include "tabletabs.hpp"
 #include "fpgapareto.hpp"
 #include "asmtab.hpp"
@@ -95,7 +96,7 @@ std::vector<std::string> overlay(const std::string& root) {
 
 [[maybe_unused]] const bool g_overlaid = (project_env_overlay(overlay), true);
 
-std::string file_name(std::string_view path) { return std::string(path.substr(path.find_last_of('/') + 1)); }
+std::string file_name(std::string_view path) { return std::string(path_base(path)); }
 
 // A line's instruction's name: past the ISA tab's columns of samples (to "│ "), its first word.
 std::string mnemonic_of(std::string_view l) {

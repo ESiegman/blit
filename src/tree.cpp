@@ -1,5 +1,6 @@
 #include "tree.hpp"
 
+#include "strutil.hpp"
 #include "remote.hpp"
 #include "fsio.hpp"
 
@@ -97,7 +98,7 @@ struct Entry {
     u8 archive = 0;  // (as Node's)
 };
 
-std::string base_name(const std::string& path) { return path.substr(path.find_last_of('/') + 1); }
+std::string base_name(const std::string& path) { return std::string(path_base(path)); }
 
 // Archives read, by path, with the time their file had then (a few of them: the last used kept).
 struct ArchiveKept {

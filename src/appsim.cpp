@@ -19,6 +19,7 @@
 #include <thread>
 
 #include "app.hpp"
+#include "shell.hpp"
 #include "fsio.hpp"
 #include "remote.hpp"
 #include "simrun.hpp"
@@ -78,9 +79,7 @@ std::vector<std::pair<std::string, FileCoverage>> coverage_of(const Seek& l, std
     const std::string& f = found.front().path;
     std::string text;
     if (f.ends_with(".dat")) {
-        std::string q;
-        for (const char c : f) q += c == '\'' ? std::string("'\\''") : std::string(1, c);
-        if (!fs_run(l.dir, "verilator_coverage --write-info /dev/stdout '" + q + "'", &text, 30'000) || text.find("SF:") == std::string::npos) return {};
+        if (!fs_run(l.dir, "verilator_coverage --write-info /dev/stdout " + sh_quote(f), &text, 30'000) || text.find("SF:") == std::string::npos) return {};
     } else if (!fs_read(l.dir + "/" + f, &text, 64u << 20)) {
         return {};
     }

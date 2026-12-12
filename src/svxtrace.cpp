@@ -4,6 +4,7 @@
 #include <cctype>
 #include <set>
 
+#include "strutil.hpp"
 #include "hdlexpr.hpp"
 
 namespace blit {
@@ -12,12 +13,7 @@ namespace {
 
 bool word_char(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; }
 
-std::string trim(std::string_view s) {
-    size_t a = 0, b = s.size();
-    while (a < b && std::isspace(static_cast<unsigned char>(s[a]))) ++a;
-    while (b > a && std::isspace(static_cast<unsigned char>(s[b - 1]))) --b;
-    return std::string(s.substr(a, b - a));
-}
+std::string trim(std::string_view s) { return std::string(str_trim(s, kIsSpace)); }
 
 // The text with comments and strings blanked (newlines kept).
 std::string plain(std::string_view s) {

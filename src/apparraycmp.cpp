@@ -3,13 +3,14 @@
 // picture (|A - B| as a .npy, opened in the inspector) for one of two
 // dimensions or more.
 #include "app.hpp"
+#include "strutil.hpp"
 #include "arraycmp.hpp"
 #include "fsio.hpp"
 
 namespace blit {
 
 namespace {
-std::string file_name(std::string_view path) { return std::string(path.substr(path.find_last_of('/') + 1)); }
+std::string file_name(std::string_view path) { return std::string(path_base(path)); }
 }  // namespace
 
 void App::array_compare_ask() {

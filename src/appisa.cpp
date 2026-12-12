@@ -17,6 +17,7 @@
 #include <thread>
 
 #include "app.hpp"
+#include "strutil.hpp"
 #include "asm.hpp"
 #include "asmtab.hpp"
 #include "buildscan.hpp"
@@ -103,7 +104,7 @@ std::string top_stall(const InsnSamples& s) {
     return out;
 }
 
-std::string file_name(std::string_view path) { return std::string(path.substr(path.find_last_of('/') + 1)); }
+std::string file_name(std::string_view path) { return std::string(path_base(path)); }
 
 constexpr int kColumns = 34;  // "  31.2% ███▍    80%  ALU dependency   │"
 

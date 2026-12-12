@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "fsio.hpp"
+#include "shell.hpp"
 
 namespace blit {
 
@@ -223,8 +224,7 @@ std::string gpu_dump_of(std::string_view cmd);
 // then the environment's, and what the Run button runs, as
 // read_run_configs makes it (`root`: the folder, for the captures' place).
 void run_in_environment(BuildTask& t, const RunEnvironment* e, const std::string& root);
-// A word as sh reads it back (in single quotes when it needs them).
-std::string sh_word(std::string_view word);
+// (sh_word: shell.hpp.)
 // A project's configure presets (CMakePresets.json's and
 // CMakeUserPresets.json's, hidden ones left out), and one's binaryDir
 // (relative to the folder, the macros that can be known here filled in;

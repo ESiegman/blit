@@ -3,22 +3,15 @@
 #include <algorithm>
 #include <cctype>
 
+#include "shell.hpp"
 #include "json.hpp"
 
 namespace blit {
 
 namespace {
 
-// A word as sh reads it back: bare when it can be, else in single quotes.
-std::string sh_word(std::string_view w) {
-    bool plain = !w.empty();
-    for (const char c : w)
-        plain = plain && (std::isalnum(static_cast<unsigned char>(c)) || std::string_view("+-_./=:,@%").find(c) != std::string_view::npos);
-    if (plain) return std::string(w);
-    std::string out = "'";
-    for (const char c : w) out += c == '\'' ? std::string("'\\''") : std::string(1, c);
-    return out + "'";
-}
+// A word for sh: as it is when it is plain (+ = , @ % too), else quoted (shell.hpp).
+std::string sim_word(std::string_view w) { return sh_word(w, "+=,@%"); }
 
 std::string lower(std::string_view s) {
     std::string out(s);
@@ -40,7 +33,7 @@ std::string whole(const std::string& p, const std::string& root) {
 // The words, each as sh reads it back, a space before each.
 std::string words(const std::vector<std::string>& v) {
     std::string out;
-    for (const std::string& w : v) out += " " + sh_word(w);
+    for (const std::string& w : v) out += " " + sim_word(w);
     return out;
 }
 
@@ -243,7 +236,7 @@ std::vector<std::string> sim_seed_args(std::string_view tool, std::string_view s
 // (in a subshell of its own, so that what follows it is given the PATH as it was, and an && after it is its)
 static std::string with_bin(const SimConfig& c, std::string cmd) {
     if (c.bin.empty() || cmd.empty()) return cmd;
-    return "(PATH=" + sh_word(c.bin) + ":\"$PATH\"; export PATH; " + cmd + ")";
+    return "(PATH=" + sim_word(c.bin) + ":\"$PATH\"; export PATH; " + cmd + ")";
 }
 
 std::string sim_compile_command(const SimConfig& c, const FileList& fl, const std::string& flat, const std::string& dir) {
@@ -252,32 +245,32 @@ std::string sim_compile_command(const SimConfig& c, const FileList& fl, const st
 
 std::string sim_compile_line(const SimConfig& c, const FileList& fl, const std::string& flat, const std::string& dir) {
     if (!c.command.empty()) return {};
-    const std::string f = " -f " + sh_word(flat);
+    const std::string f = " -f " + sim_word(flat);
     const std::string opts = words(c.options);
     const std::string& t = c.tool;
     const std::string top = c.top;
     if (t == "verilator")
-        return "verilator --binary -Wno-fatal" + (top.empty() ? std::string() : " --top-module " + sh_word(top)) + " --Mdir " + sh_word(dir + "/obj_dir") + opts + f;
-    if (t == "icarus") return "iverilog -g2012" + (top.empty() ? std::string() : " -s " + sh_word(top)) + " -o " + sh_word(dir + "/sim.vvp") + opts + f;
-    if (t == "questa") return "vlib " + sh_word(dir + "/work") + " && vlog -sv -work " + sh_word(dir + "/work") + opts + f;
-    if (t == "xcelium") return "xrun -sv -elaborate -xmlibdirpath " + sh_word(dir) + (top.empty() ? std::string() : " -top " + sh_word(top)) + opts + f;
-    if (t == "vcs") return "vcs -full64 -sverilog" + (top.empty() ? std::string() : " -top " + sh_word(top)) + " -o " + sh_word(dir + "/simv") + opts + f;
+        return "verilator --binary -Wno-fatal" + (top.empty() ? std::string() : " --top-module " + sim_word(top)) + " --Mdir " + sim_word(dir + "/obj_dir") + opts + f;
+    if (t == "icarus") return "iverilog -g2012" + (top.empty() ? std::string() : " -s " + sim_word(top)) + " -o " + sim_word(dir + "/sim.vvp") + opts + f;
+    if (t == "questa") return "vlib " + sim_word(dir + "/work") + " && vlog -sv -work " + sim_word(dir + "/work") + opts + f;
+    if (t == "xcelium") return "xrun -sv -elaborate -xmlibdirpath " + sim_word(dir) + (top.empty() ? std::string() : " -top " + sim_word(top)) + opts + f;
+    if (t == "vcs") return "vcs -full64 -sverilog" + (top.empty() ? std::string() : " -top " + sim_word(top)) + " -o " + sim_word(dir + "/simv") + opts + f;
     // VHDL's: the list's .vhd and .vhdl files (in its order, which is
     // analysis order) as VHDL-2008, analysed into a work library of blit's
     // and the top elaborated. (A path with a space in it is not read.)
-    const std::string vhdl = "$(grep -iE '\\.(vhd|vhdl)$' " + sh_word(flat) + ")";
+    const std::string vhdl = "$(grep -iE '\\.(vhd|vhdl)$' " + sim_word(flat) + ")";
     if (t == "ghdl")
-        return "ghdl -i --std=08 --workdir=" + sh_word(dir) + opts + " " + vhdl + " && ghdl -m --std=08 --workdir=" + sh_word(dir) + opts + " " +
-               sh_word(top.empty() ? std::string("tb") : top);
+        return "ghdl -i --std=08 --workdir=" + sim_word(dir) + opts + " " + vhdl + " && ghdl -m --std=08 --workdir=" + sim_word(dir) + opts + " " +
+               sim_word(top.empty() ? std::string("tb") : top);
     if (t == "nvc")
-        return "nvc --std=2008 --work=" + sh_word("work:" + dir + "/work") + " -a" + opts + " " + vhdl + " -e " + sh_word(top.empty() ? std::string("tb") : top);
+        return "nvc --std=2008 --work=" + sim_word("work:" + dir + "/work") + " -a" + opts + " " + vhdl + " -e " + sim_word(top.empty() ? std::string("tb") : top);
     if (t == "xsim") {  // (xvlog takes no +incdir+ in its -f: they are given as -i, the macros as -d)
         std::string inc;
-        for (const std::string& d : fl.incdirs) inc += " -i " + sh_word(d);
-        for (const std::string& d : fl.defines) inc += " -d " + sh_word(d);
+        for (const std::string& d : fl.incdirs) inc += " -i " + sim_word(d);
+        for (const std::string& d : fl.defines) inc += " -d " + sim_word(d);
         // (-debug typical keeps the signals open_vcd logs; options that say a -debug of their own are left as they are)
         const std::string debug = c.waves && !mentions(c.options, "-debug") ? " -debug typical" : "";
-        return "cd " + sh_word(dir) + " && xvlog -sv" + opts + inc + f + " && xelab " + (top.empty() ? std::string("tb") : sh_word(top)) + debug + " -s blit_snapshot";
+        return "cd " + sim_word(dir) + " && xvlog -sv" + opts + inc + f + " && xelab " + (top.empty() ? std::string("tb") : sim_word(top)) + debug + " -s blit_snapshot";
     }
     return {};
 }
@@ -290,19 +283,19 @@ std::string sim_run_line(const SimConfig& c, const std::string& flat, const std:
     const std::vector<std::string> plus = run_plusargs(c, run);
     if (!c.command.empty()) {
         std::string cmd = c.command;
-        cmd = replaced(cmd, "{test}", sh_word(run.test));
-        cmd = replaced(cmd, "{seed}", sh_word(run.seed));
+        cmd = replaced(cmd, "{test}", sim_word(run.test));
+        cmd = replaced(cmd, "{seed}", sim_word(run.seed));
         cmd = replaced(cmd, "{plusargs}", words(plus).empty() ? std::string() : words(plus).substr(1));
-        cmd = replaced(cmd, "{top}", sh_word(c.top));
-        cmd = replaced(cmd, "{dir}", sh_word(dir));
-        cmd = replaced(cmd, "{filelist}", sh_word(flat));
+        cmd = replaced(cmd, "{top}", sim_word(c.top));
+        cmd = replaced(cmd, "{dir}", sim_word(dir));
+        cmd = replaced(cmd, "{filelist}", sim_word(flat));
         return cmd;
     }
     const std::string& t = c.tool;
     const std::string seed = words(sim_seed_args(t, run.seed));
     const std::string ropts = words(c.run_options);
-    if (t == "verilator") return sh_word(dir + "/obj_dir/V" + (c.top.empty() ? std::string("top") : c.top)) + seed + words(plus) + ropts;
-    if (t == "icarus") return "vvp -n " + sh_word(dir + "/sim.vvp") + seed + words(plus) + ropts;
+    if (t == "verilator") return sim_word(dir + "/obj_dir/V" + (c.top.empty() ? std::string("top") : c.top)) + seed + words(plus) + ropts;
+    if (t == "icarus") return "vvp -n " + sim_word(dir + "/sim.vvp") + seed + words(plus) + ropts;
     if (t == "questa") {
         // (The waves as a VCD the wave tab follows while it is written: every
         // signal (vcd add -r /*), the design's kept by +acc unless the run's
@@ -310,34 +303,34 @@ std::string sim_run_line(const SimConfig& c, const std::string& flat, const std:
         const std::string vcd = sim_waves_file(c, dir);
         const std::string acc = vcd.empty() || mentions(c.run_options, "+acc") || mentions(c.run_options, "-voptargs") ? "" : " -voptargs=+acc";
         const std::string script = vcd.empty() ? "run -all; quit -f" : "vcd file {" + vcd + "}; vcd add -r /*; run -all; vcd flush; quit -f";
-        return "vsim -c -lib " + sh_word(dir + "/work") + " " + sh_word(c.top.empty() ? std::string("tb") : c.top) + acc + " -do " + sh_word(script) + seed + words(plus) + ropts;
+        return "vsim -c -lib " + sim_word(dir + "/work") + " " + sim_word(c.top.empty() ? std::string("tb") : c.top) + acc + " -do " + sim_word(script) + seed + words(plus) + ropts;
     }
-    if (t == "xcelium") return "xrun -R -xmlibdirpath " + sh_word(dir) + seed + words(plus) + ropts;
+    if (t == "xcelium") return "xrun -R -xmlibdirpath " + sim_word(dir) + seed + words(plus) + ropts;
     // (VHDL's: no plusargs nor seed of their own; the waves an FST, every signal.)
     if (t == "ghdl") {
         const std::string w = sim_waves_file(c, dir);
-        return "ghdl -r --std=08 --workdir=" + sh_word(dir) + " " + sh_word(c.top.empty() ? std::string("tb") : c.top) + (w.empty() ? std::string() : " --fst=" + sh_word(w)) + ropts;
+        return "ghdl -r --std=08 --workdir=" + sim_word(dir) + " " + sim_word(c.top.empty() ? std::string("tb") : c.top) + (w.empty() ? std::string() : " --fst=" + sim_word(w)) + ropts;
     }
     if (t == "nvc") {
         const std::string w = sim_waves_file(c, dir);
-        return "nvc --std=2008 --work=" + sh_word("work:" + dir + "/work") + " -r " + sh_word(c.top.empty() ? std::string("tb") : c.top) +
-               (w.empty() ? std::string() : " --format=fst --wave=" + sh_word(w)) + ropts;
+        return "nvc --std=2008 --work=" + sim_word("work:" + dir + "/work") + " -r " + sim_word(c.top.empty() ? std::string("tb") : c.top) +
+               (w.empty() ? std::string() : " --format=fst --wave=" + sim_word(w)) + ropts;
     }
-    if (t == "vcs") return sh_word(dir + "/simv") + seed + words(plus) + ropts;
+    if (t == "vcs") return sim_word(dir + "/simv") + seed + words(plus) + ropts;
     if (t == "xsim") {
         std::string tp;
-        for (const std::string& p : plus) tp += " -testplusarg " + sh_word(p.starts_with('+') ? p.substr(1) : p);
+        for (const std::string& p : plus) tp += " -testplusarg " + sim_word(p.starts_with('+') ? p.substr(1) : p);
         // (With waves: a Tcl script of blit's, beside the snapshot, that logs
         // every signal to a VCD (log_vcd /*: all levels), runs it all and
         // quits, as -R would.)
-        if (sim_waves_file(c, dir).empty()) return "cd " + sh_word(dir) + " && xsim blit_snapshot -R" + seed + tp + ropts;
-        return "cd " + sh_word(dir) + " && " + xsim_waves_script("waves.vcd", "blit_waves.tcl") + " && xsim blit_snapshot -tclbatch blit_waves.tcl" + seed + tp + ropts;
+        if (sim_waves_file(c, dir).empty()) return "cd " + sim_word(dir) + " && xsim blit_snapshot -R" + seed + tp + ropts;
+        return "cd " + sim_word(dir) + " && " + xsim_waves_script("waves.vcd", "blit_waves.tcl") + " && xsim blit_snapshot -tclbatch blit_waves.tcl" + seed + tp + ropts;
     }
     return {};
 }
 
 std::string xsim_waves_script(const std::string& vcd, const std::string& tcl) {
-    return "printf 'open_vcd %s\\nlog_vcd /*\\nrun -all\\nclose_vcd\\nquit\\n' " + sh_word(vcd) + " > " + sh_word(tcl);
+    return "printf 'open_vcd %s\\nlog_vcd /*\\nrun -all\\nclose_vcd\\nquit\\n' " + sim_word(vcd) + " > " + sim_word(tcl);
 }
 
 std::string sim_waves_file(const SimConfig& c, const std::string& dir) {
@@ -351,9 +344,9 @@ std::string sim_submit(std::string_view submit, const std::string& cmd, const st
     if (submit.empty()) return cmd;
     std::string s(submit);
     if (s.find("{cmd}") == std::string::npos) s += " {cmd}";
-    s = replaced(s, "{name}", sh_word(name));
-    s = replaced(s, "{log}", sh_word(log));
-    return replaced(s, "{cmd}", "sh -c " + sh_word(cmd));
+    s = replaced(s, "{name}", sim_word(name));
+    s = replaced(s, "{log}", sim_word(log));
+    return replaced(s, "{cmd}", "sh -c " + sim_word(cmd));
 }
 
 }  // namespace blit

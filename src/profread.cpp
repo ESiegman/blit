@@ -1,4 +1,6 @@
 #include "profread.hpp"
+#include "strutil.hpp"
+#include "shell.hpp"
 #include "isa.hpp"
 
 #include <algorithm>
@@ -28,16 +30,9 @@ namespace {
 constexpr u64 kFileMost = 1ull << 30;     // (a profile's file read whole, at most)
 constexpr u64 kRemoteDbMost = 512ull << 20;  // (a database fetched from an older agent's machine)
 
-std::string_view trim(std::string_view s) {
-    while (!s.empty() && (s.front() == ' ' || s.front() == '\t' || s.front() == '\r' || s.front() == '\n')) s.remove_prefix(1);
-    while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r' || s.back() == '\n')) s.remove_suffix(1);
-    return s;
-}
+std::string_view trim(std::string_view s) { return str_trim(s, kSpace); }
 
-std::string_view base_of(std::string_view path) {
-    const size_t slash = path.find_last_of('/');
-    return slash == std::string_view::npos ? path : path.substr(slash + 1);
-}
+std::string_view base_of(std::string_view path) { return path_base(path); }
 
 // "func (file.py:12)", py-spy's and Tachyon's way of naming a frame with its line.
 Profile::Frame frame_of(std::string_view s) {
@@ -1255,9 +1250,7 @@ bool read_profile_file(const std::string& path, std::stop_token stop, Profile* o
     if (path.ends_with(".tracy")) {
         std::string host, there = path;
         split_remote(path, &host, &there);
-        std::string quoted = "'";
-        for (const char c : there) quoted += c == '\'' ? std::string("'\\''") : std::string(1, c);
-        quoted += "'";
+        const std::string quoted = sh_quote(there);
         std::string said;
         const std::string dir = path.substr(0, path.find_last_of('/'));
         if (!fs_run(dir.empty() ? "/" : dir, "tracy-csvexport -u " + quoted, &said, 300'000) || said.empty())
@@ -1272,9 +1265,7 @@ bool read_profile_file(const std::string& path, std::stop_token stop, Profile* o
     if (const std::string_view name = base_of(path); name.starts_with("heaptrack.") && (name.ends_with(".gz") || name.ends_with(".zst"))) {
         std::string host, there = path;
         split_remote(path, &host, &there);
-        std::string quoted = "'";
-        for (const char c : there) quoted += c == '\'' ? std::string("'\\''") : std::string(1, c);
-        quoted += "'";
+        const std::string quoted = sh_quote(there);
         const std::string cmd = "d=$(mktemp -d) && heaptrack_print -f " + quoted +
                                 " -F \"$d/f\" --flamegraph-cost-type peak -M \"$d/m\" >/dev/null 2>&1; [ -s \"$d/f\" ] && cat \"$d/f\" && echo '#blit-massif' && cat \"$d/m\" 2>/dev/null; e=$?; rm -rf \"$d\"; exit $e";
         std::string said;
