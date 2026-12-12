@@ -2,6 +2,8 @@
 
 #include <fcntl.h>
 #include <poll.h>
+#include <sys/types.h>
+#include <sys/random.h>  // (getentropy: macOS declares it here alone)
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <unistd.h>
