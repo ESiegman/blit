@@ -227,6 +227,7 @@ bool App::image_mouse_down(const SDL_MouseButtonEvent& b) {
     focus_pane(pane);
     dirty_ = true;
     if (plots_mouse_down(*pane, b, px, py)) return true;  // (a live figure's axes: panned in its process)
+    if (b.button == SDL_BUTTON_LEFT && schematic_click(*pane->doc, px, py)) return true;  // (a schematic's node: chosen)
     pictures().tabs.mouse_down(*pane->doc->image, b, px, py);
     return true;
 }

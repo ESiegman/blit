@@ -812,10 +812,6 @@ void App::matlab_interrupt() {
 
 long App::matlab_pid() const { return matlabui_ && matlabui_->job && matlabui_->host.empty() ? matlabui_->pid : 0; }  // (another machine's is no process here)
 
-bool App::matlab_busy() const {
-    return matlabui_ && matlabui_->job && (!matlabui_->running.empty() || !matlabui_->waiting.empty()) && matlabui_->at != MatlabUi::kStopped;
-}
-
 // A command, a section's run or a question's that has not answered yet: the
 // tests' settle waits for them (and for MATLAB at its prompt).
 void App::matlab_answered(u64 limit_ms) {

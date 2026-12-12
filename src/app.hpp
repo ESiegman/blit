@@ -828,7 +828,6 @@ private:
     std::shared_ptr<HdlCheckUi> hdlcheck_;
     void hdl_source_check(const std::string& path);
     void hdl_lint_done();  // (Wake::kHdlLint)
-    bool hdl_lint_busy() const;
     void hdl_insert_instance();
     void hdl_connect_ports(bool all);
     // (appfpgagen.cpp) mark_debug and an ILA from the source; testbenches
@@ -899,8 +898,10 @@ private:
     bool schematic_key(const SDL_KeyboardEvent& k);
     bool schematic_idle() const;                   // (tests) nothing being made
     std::string schematic_dump();                  // (tests) the tab in front's schematic
-    void schematic_paint(u64 doc, SchView& v, bool relayout);
-    void schematic_choose(Doc& d, SchView& v);  // (v.choose_name's node chosen, the view zoomed to it)  // (its module laid out again or not, painted on a thread)
+    bool schematic_click(Doc& d, float px, float py);  // a click on a node (window pixels): it chosen
+    bool schematic_node_at(const std::string& name, float* x, float* y);  // (tests) where a node is in the window, in points
+    void schematic_paint(u64 doc, SchView& v, bool relayout);  // (its module laid out again or not, painted on a thread)
+    void schematic_choose(Doc& d, SchView& v);  // (v.choose_name's node chosen, the view zoomed to it)
     void schematic_make(u64 doc, const SchView& v, int mode);  // (yosys on a thread: 0 RTL, 1 state machines, 2 gates)
     void schematic_cone(SchView& v, bool fresh);                // (the gate view's cone of the module shown, made again from its roots when fresh)
     std::shared_ptr<ImageView> picture_view(const std::string& name);
@@ -3270,7 +3271,6 @@ private:
     void matlab_question(const std::string& what, const std::vector<std::string>& args, std::function<void(const std::string& json, const std::string& why)> done);
     void matlab_raw(const std::string& line, std::function<void(const MatlabSaid&)> each);  // a debugger's command, as it is
     void matlab_interrupt();
-    bool matlab_busy() const;
     void matlab_stopped();  // (it has stopped in its debugger: where, said)
     // The command window.
     void matlab_console();
@@ -4117,7 +4117,6 @@ private:
     bool panel_has_extras() const;
     void panel_extras_set(const std::vector<std::string>& paths);
     std::string panel_extras_top(const std::string& path) const;  // the top folder a path is in (the first's, or another's), or ""
-    std::string session_folder_of(const std::string& path) const;
     void session_folder_add();     // "Add a folder beside the project…"
     void session_folder_remove();  // "Remove a folder added beside the project…"
     void session_folder_window();  // "Open a folder in a new window…"
@@ -4583,7 +4582,6 @@ public:
     u32 command_id(std::string_view title) const;  // its place in the list (~0u: none)
     size_t command_count() const;
     const std::string& command_title(size_t id) const;
-    bool command_has_leaf(std::string_view title) const;  // (appleader.cpp) in the command menu's tree
 private:
     friend struct ScriptApi;
     // Right-click menus (appplugin.cpp): one at a time, over everything.

@@ -39,6 +39,8 @@ namespace blit {
 
 void md_ink_colours(const ThemeColors& tc, const float* bg, float (*ink)[3]);
 
+constexpr float kSchSide = 4096;  // pixels a schematic's picture may have on a side
+
 struct SchView {
     std::string root;                      // where yosys runs, and the sources' paths are from
     std::vector<std::string> files, incdirs, defines;
@@ -622,6 +624,22 @@ void App::schematic_done() {
 // The node of the name asked for (v.choose_name: a signal's or an
 // instance's, else the cell that drives its net) chosen, and the view
 // zoomed to where it can be read, centred on it.
+namespace {
+
+// How the schematic's points are its picture's pixels, as schematic_paint
+// paints it: schematic_draw's margin of twice the text's size around what
+// is drawn, at the display's density, no side more than 4096 pixels.
+struct SchPlace {
+    float margin, scale, density;
+};
+SchPlace sch_place(const Schematic& s, const TabLooks& lk) {
+    const float density = std::max(1.0f, lk.density), margin = 2 * lk.font->px() / density;
+    const float w = s.w + 2 * margin, h = s.h + 2 * margin;
+    return {margin, std::min({density, kSchSide / std::max(1.0f, w), kSchSide / std::max(1.0f, h)}), density};
+}
+
+}  // namespace
+
 void App::schematic_choose(Doc& d, SchView& v) {
     const std::string want = std::exchange(v.choose_name, {});
     int found = -1;
@@ -635,14 +653,47 @@ void App::schematic_choose(Doc& d, SchView& v) {
         ++schui_->busy;
         schematic_paint(d.id, v, false);
     }
-    // (Where it is in the picture, as schematic_draw lays it out: a margin of
-    // twice the text's size around what is drawn.)
     if (!d.image) return;
     const TabLooks lk = tab_looks();
-    const float density = std::max(1.0f, lk.density), margin = 2 * lk.font->px() / density;
+    const SchPlace at = sch_place(*v.sch, lk);
     const SchNode& n = v.sch->nodes[static_cast<size_t>(found)];
-    const float W = v.sch->w + 2 * margin, H = v.sch->h + 2 * margin;
-    if (W > 0 && H > 0) ImageTabs::center(*d.image, (n.x + n.w / 2 + margin) / W, (n.y + n.h / 2 + margin) / H, density);
+    const float W = v.sch->w + 2 * at.margin, H = v.sch->h + 2 * at.margin;
+    if (W > 0 && H > 0) ImageTabs::center(*d.image, (n.x + n.w / 2 + at.margin) / W, (n.y + n.h / 2 + at.margin) / H, at.density);
+}
+
+// A click on a node of the schematic in front chooses it, as h j k l do
+// (gd then goes to its source, Enter into it); a click off the nodes is
+// the picture's (it is dragged). Not a state machine's diagram: Mermaid's
+// layout, not the schematic's.
+bool App::schematic_click(Doc& d, float px, float py) {
+    if (!d.sch || !d.image || !d.sch->sch || d.sch->fsm_mode) return false;
+    SchView& v = *d.sch;
+    double ix = 0, iy = 0;
+    if (!ImageTabs::picture_at(*d.image, px, py, &ix, &iy)) return false;
+    const SchPlace at = sch_place(*v.sch, tab_looks());
+    const int node = schematic_hit(*v.sch, static_cast<float>(ix / at.scale) - at.margin, static_cast<float>(iy / at.scale) - at.margin);
+    if (node < 0) return false;
+    if (node != v.lit) {
+        v.lit = node;
+        ++schui_->busy;
+        schematic_paint(d.id, v, false);
+    }
+    return true;
+}
+
+bool App::schematic_node_at(const std::string& name, float* x, float* y) {
+    Doc* d = pane_->doc;
+    if (!d || !d->sch || !d->sch->sch || !d->image) return false;
+    const Schematic& s = *d->sch->sch;
+    const SchPlace at = sch_place(s, tab_looks());
+    for (const SchNode& n : s.nodes) {
+        if (n.name != name) continue;
+        float wx = 0, wy = 0;
+        if (!ImageTabs::window_at(*d->image, (n.x + n.w / 2 + at.margin) * at.scale, (n.y + n.h / 2 + at.margin) * at.scale, &wx, &wy)) return false;
+        *x = wx / density_, *y = wy / density_;
+        return true;
+    }
+    return false;
 }
 
 namespace {
@@ -715,7 +766,7 @@ void App::schematic_paint(u64 id, SchView& v, bool relayout) {
             if (diagram_make(mermaid, st, &dr, &err) != kDiagramDrawn) {
                 r.why = "The state diagram could not be drawn: " + err;
             } else {
-                const float scale = std::min({density, 4096 / std::max(1.0f, dr.w), 4096 / std::max(1.0f, dr.h)});
+                const float scale = std::min({density, kSchSide / std::max(1.0f, dr.w), kSchSide / std::max(1.0f, dr.h)});
                 RasterImage img(std::max(1, static_cast<int>(std::ceil(dr.w * scale))), std::max(1, static_cast<int>(std::ceil(dr.h * scale))));
                 diagram_paint(dr, scale, font, &img);
                 over_background(img, pal);
@@ -741,7 +792,7 @@ void App::schematic_paint(u64 id, SchView& v, bool relayout) {
             Drawing dr;
             schematic_draw(*sch, st, lit, &dr);
             // (at the display's density, no side more than a picture may have)
-            const float scale = std::min({density, 4096 / std::max(1.0f, dr.w), 4096 / std::max(1.0f, dr.h)});
+            const float scale = std::min({density, kSchSide / std::max(1.0f, dr.w), kSchSide / std::max(1.0f, dr.h)});
             RasterImage img(std::max(1, static_cast<int>(std::ceil(dr.w * scale))), std::max(1, static_cast<int>(std::ceil(dr.h * scale))));
             diagram_paint(dr, scale, font, &img);
             over_background(img, pal);

@@ -60,7 +60,6 @@ public:
     // than it did. False if they do not fit (the texture's height, a cell's
     // 16 bits of slot): nothing changes then.
     bool set_pages(std::span<Font* const> fonts, std::string* err);
-    bool has_page(const Font* f) const;
     bool set_present_mode(int mode);   // false if the GPU has no such mode
     // How many images of the window may be under way (2 or 3; see gpu.h).
     void set_images(int n);

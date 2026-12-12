@@ -98,7 +98,6 @@ bool parse_range(std::string_view s, i32* msb, i32* lsb) {
 
 }  // namespace
 
-std::string_view scope_kind_name(ScopeKind k) { return kScopeKinds[std::min<size_t>(static_cast<size_t>(k), std::size(kScopeKinds) - 1)]; }
 std::string_view var_kind_name(VarKind k) { return kVarKinds[std::min<size_t>(static_cast<size_t>(k), std::size(kVarKinds) - 1)]; }
 
 std::string Wave::path(u32 var) const {

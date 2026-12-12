@@ -96,11 +96,6 @@ CrashScan::CrashScan(CrashOptions o) : o_(std::move(o)) {
     while (o_.root.size() > 1 && o_.root.ends_with('/')) o_.root.pop_back();
 }
 
-bool CrashScan::pattern_ok(std::string_view pattern, std::string* why) {
-    if (pattern.empty()) return *why = "an empty pattern", false;
-    return lua_pattern_check(pattern, why) >= 0;
-}
-
 bool CrashScan::decodes_itself(std::string_view command) {
     const bool idf = command.find("idf.py") != std::string_view::npos && command.find("monitor") != std::string_view::npos;
     return idf || command.find("esp_idf_monitor") != std::string_view::npos || command.find("esp-idf-monitor") != std::string_view::npos;

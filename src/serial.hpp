@@ -46,7 +46,6 @@ bool serial_configure(int fd, const SerialConfig& c, std::string* err);
 // DTR and RTS set together (one change of the lines, not two): 1 on, 0
 // off, -1 as they are.
 bool serial_set_lines(int fd, int dtr, int rts, std::string* err);
-bool serial_get_lines(int fd, bool* dtr, bool* rts);
 bool serial_break(int fd, std::string* err);
 
 // What a port is: its path, and (a port on a USB device) the device's ids,

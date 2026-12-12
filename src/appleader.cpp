@@ -1256,11 +1256,6 @@ std::vector<App::CommandLeaf> App::command_tree() {
     return out;
 }
 
-bool App::command_has_leaf(std::string_view title) const {
-    tree_sync(*this);
-    return std::ranges::any_of(tree(), [&](const Leaf& l) { return l.command == title; });
-}
-
 void App::leader_buffers() {
     // Every split's buffers, the one in front first: its file's name.
     struct Spot {

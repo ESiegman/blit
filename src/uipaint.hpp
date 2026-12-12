@@ -60,9 +60,8 @@ public:
     void clip(int x0, int y0, int x1, int y1);
     void unclip();
 
-    // In pixels: how wide a line of text is at `pt` points, and how tall a line is.
+    // In pixels: how wide a line of text is at `pt` points.
     int text_w(std::string_view s, float pt, bool bold = false);
-    int line_h(float pt);
     // A line of text with its left edge at x, centred down a box (y, h);
     // cut with an ellipsis to `most` pixels. Returns its width.
     int text(int x, int y, int h, std::string_view s, float pt, const float rgba[4], bool bold = false, int most = INT_MAX);

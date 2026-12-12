@@ -41,12 +41,4 @@ std::vector<u64> fuzz_constants(std::string_view source);
 // The harness's C++.
 std::string fuzz_harness(const FuzzPlan& p, const std::vector<u64>& constants);
 
-// What it said last: "fuzz: 12 s, 50321 runs, 7 of 11 points, 3 kept, 0 failing" read.
-struct FuzzSaid {
-    double seconds = 0;
-    u64 runs = 0, covered = 0, points = 0, kept = 0, failing = 0;
-    bool ok = false;
-};
-FuzzSaid fuzz_said(std::string_view line);
-
 }  // namespace blit

@@ -790,6 +790,19 @@ if(BLIT_DEV)
   add_executable(blit_base_test tests/base_test.cpp)
   target_link_libraries(blit_base_test PRIVATE blit_base)
   add_test(NAME base COMMAND blit_base_test)
+
+  # The shell integration's files, built in as src/shell/ has them and
+  # written so by a terminal's command (tests/shellint_test.cpp).
+  add_executable(blit_shellint_test tests/shellint_test.cpp src/shellint.cpp)
+  add_dependencies(blit_shellint_test blit_embed_lists)
+  target_include_directories(blit_shellint_test PRIVATE ${CMAKE_BINARY_DIR})
+  target_compile_definitions(blit_shellint_test PRIVATE BLIT_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+  target_link_libraries(blit_shellint_test PRIVATE blit_base)
+  add_test(NAME shellint COMMAND blit_shellint_test)
+
+  # The syntax-aware diff's tokens (tests/syntaxdiff_test.cpp).
+  add_executable(blit_syntaxdiff_test tests/syntaxdiff_test.cpp src/syntaxdiff.cpp)
+  add_test(NAME syntaxdiff COMMAND blit_syntaxdiff_test)
   # A file written safely: beside itself then in its place, links, read-only
   # files, hard links, a FIFO (tests/safewrite_test.cpp).
   if(NOT WIN32)

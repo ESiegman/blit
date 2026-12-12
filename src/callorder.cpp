@@ -99,8 +99,6 @@ bool co_test_path(std::string_view path) {
            (dot != std::string::npos && (name.find(".test.") != std::string::npos || name.find(".spec.") != std::string::npos));
 }
 
-bool co_calls(std::string_view body, std::string_view name) { return call_at(body, name) != std::string_view::npos; }
-
 std::vector<CoPart> call_order(const std::vector<CoFunc>& fns, std::vector<std::vector<size_t>>* calls_out) {
     const size_t n = fns.size();
     // Each function's calls of the others, in the order its body makes them.

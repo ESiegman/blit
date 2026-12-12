@@ -1606,6 +1606,18 @@ void App::run_script(const char* script) {
             std::fprintf(stderr, "%s\n", hdl_wave_marks_dump().c_str());
         } else if (verb == "schematicwait") {  // the schematic in front: its netlist made and its picture painted (60 s at most)
             if (!settle_until([&] { return schematic_idle(); }, 60'000)) std::fprintf(stderr, "schematicwait: still at it\n");
+        } else if (verb == "schematicclick") {  // schematicclick:NAME, a click on that node of the schematic in front, where it is drawn
+            float x = 0, y = 0;
+            if (!schematic_node_at(arg, &x, &y)) {
+                std::fprintf(stderr, "schematicclick: no node %s on show\n", arg.c_str());
+            } else {
+                e.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+                e.button.button = SDL_BUTTON_LEFT;
+                e.button.x = x, e.button.y = y, e.button.clicks = 1;
+                handle(e);
+                e.type = SDL_EVENT_MOUSE_BUTTON_UP;
+                handle(e);
+            }
         } else if (verb == "schematicdump") {  // the schematic in front: its nodes, wires and stubs, what is lit
             std::fprintf(stderr, "%s\n", schematic_dump().c_str());
         } else if (verb == "installplan") {  // installplan:KEY[@HOST], the way to install it there: where from, then each step

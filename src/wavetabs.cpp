@@ -3190,15 +3190,6 @@ std::vector<std::string> WaveTabs::var_paths(const WaveView& v) {
     return out;
 }
 
-std::vector<std::string> WaveTabs::var_names(const WaveView& v) {
-    std::vector<std::string> out;
-    if (!v.started) return out;
-    std::shared_lock lock(v.wave->mu);
-    out.reserve(v.wave->vars.size());
-    for (const WaveVar& var : v.wave->vars) out.push_back(var.name);
-    return out;
-}
-
 void WaveTabs::add_var(WaveView& v, u32 var) { impl_->add(v, var); }
 
 i64 WaveTabs::chosen_var(const WaveView& v) {

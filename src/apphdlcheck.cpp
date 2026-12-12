@@ -342,12 +342,6 @@ void App::hdl_lint_done() {
     dirty_ = true;
 }
 
-bool App::hdl_lint_busy() const {
-    if (!hdlcheck_) return false;
-    std::lock_guard l(hdlcheck_->mu);
-    return hdlcheck_->busy;
-}
-
 // "Insert an instance of a module…": the design's modules to choose from;
 // the one chosen written at the cursor's line (on it, if it is blank;
 // else after it), named u_MODULE (with a number, if its module has one).

@@ -105,7 +105,4 @@ void App::session_folder_window() {
     });
 }
 
-// The session's folder a file is in (the first's, or one added), or "".
-std::string App::session_folder_of(const std::string& path) const { return panel_root() ? panel_extras_top(path) : std::string(); }
-
 }  // namespace blit

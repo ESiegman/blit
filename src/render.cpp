@@ -566,8 +566,6 @@ const Renderer::Page* Renderer::page_of(const Font* f) const {
     return nullptr;
 }
 
-bool Renderer::has_page(const Font* f) const { return f == base_ || page_of(f); }
-
 // Each font's page starts on a row of its own cells (so that its slots,
 // moved by whole rows, land on it), under the frame font's glyphs and the
 // pages before it; the texture is as wide as the widest.

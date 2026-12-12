@@ -150,9 +150,8 @@ public:
     static bool ended(const TermView& v);
     static bool lasting(const TermView& v);  // run by an agent that keeps it running when blit goes
     static bool follow(const TermView& v);   // a follow-file tab's
-    // (A follow-file tab's) the file, and the byte of it after the last read (from 1; 0 while tail has not said where it started).
+    // (A follow-file tab's) the file.
     static const std::string& follow_path(const TermView& v);
-    static u64 follow_next(const TermView& v);
     // Whether it runs something besides its shell, and what, in words (a
     // build's command; the program in the foreground of a shell here).
     static bool busy_with(const TermView& v, std::string* what);
@@ -174,7 +173,6 @@ public:
     // (Ctrl+\ Ctrl+N); left with i, a, q or Esc.
     void vi_enter(TermView& v);
     static void vi_leave(TermView& v);
-    static bool vi_on(const TermView& v);
     // Typing broadcast: what is typed into one that has it on goes to every other that has it on.
     static void set_broadcast(TermView& v, bool on);
     static bool broadcasting(const TermView& v);

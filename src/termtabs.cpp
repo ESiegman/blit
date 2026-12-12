@@ -1234,7 +1234,6 @@ bool TermTabs::ended(const TermView& v) { return v.ended; }
 bool TermTabs::lasting(const TermView& v) { return v.conn && v.conn->lasting(); }
 bool TermTabs::follow(const TermView& v) { return v.follow; }
 const std::string& TermTabs::follow_path(const TermView& v) { return v.follow_path; }
-u64 TermTabs::follow_next(const TermView& v) { return v.follow_from ? v.follow_from + v.follow_read : 0; }
 
 // Bytes to a terminal's program (a serial tab's device: a file sent to it),
 // as typing goes: what it takes now, the rest as it can.
@@ -1795,8 +1794,6 @@ void TermTabs::vi_leave(TermView& v) {
     v.selected = false;
     v.scroll = 0;
 }
-
-bool TermTabs::vi_on(const TermView& v) { return v.vi.on; }
 
 // The status row copy mode draws over the view's last: its mode, or the
 // search being typed, and a message; and where the cursor is of the lines.

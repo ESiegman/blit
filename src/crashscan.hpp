@@ -84,9 +84,6 @@ public:
     std::vector<BuildProblem>& found() { return found_; }
     // Whether any dump has been seen (for the tests).
     u32 dumps() const { return dumps_; }
-
-    // A pattern the scan can take; false, and why, if not.
-    static bool pattern_ok(std::string_view pattern, std::string* why);
     // Whether a command decodes its own dumps (`idf.py monitor`,
     // esp-idf-monitor), for CrashOptions::quiet.
     static bool decodes_itself(std::string_view command);

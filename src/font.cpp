@@ -495,14 +495,6 @@ std::vector<std::string> installed_files() {
 
 }  // namespace
 
-bool find_font(const std::string& family, const std::string& style, std::string* path, int* face_index) {
-    FT_Library lib;
-    if (FT_Init_FreeType(&lib)) return false;
-    const bool ok = find_font_in(lib, family, style, path, face_index);
-    FT_Done_FreeType(lib);
-    return ok;
-}
-
 // ---------------------------------------------------------------- setup
 
 Font::~Font() {
