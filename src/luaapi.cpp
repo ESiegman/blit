@@ -1,6 +1,8 @@
 // The functions scripts call: the table `blit` and what is in it. How the
 // scripts are run, and why nothing here lets Lua raise an error while one
 // of its variables is alive, is in src/applua.cpp.
+#include <SDL3/SDL.h>
+
 #include "applua.hpp"
 #include "calc.hpp"
 #include "fsio.hpp"

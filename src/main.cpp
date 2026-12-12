@@ -15,6 +15,8 @@
 #endif
 #endif
 
+#include <SDL3/SDL.h>
+
 #include "app.hpp"
 #include "benchres.hpp"
 #include "instance.hpp"

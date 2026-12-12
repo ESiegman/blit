@@ -1,6 +1,6 @@
 #pragma once
 // The keyboard's modifiers as blit uses them on each platform.
-#include <SDL3/SDL.h>
+#include <SDL3/SDL_keycode.h>
 
 namespace blit {
 

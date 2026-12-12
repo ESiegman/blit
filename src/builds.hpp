@@ -9,7 +9,7 @@
 // terminal to run a command in, the board flashed, the tests told, the
 // debugger and the profiler given the run configuration, and the rest).
 // What its workers find wakes the main loop as Wake::kBuild.
-#include <SDL3/SDL.h>
+#include <SDL3/SDL_events.h>
 
 #include <functional>
 #include <memory>

@@ -8,6 +8,8 @@
 // filled in first; at its last stop the outer one goes on from that stop.
 #include <ctime>
 
+#include <SDL3/SDL.h>
+
 #include "app.hpp"
 #include "scripthooks.hpp"
 #include "snippet.hpp"

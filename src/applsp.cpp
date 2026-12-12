@@ -22,6 +22,8 @@
 
 #include <sys/stat.h>
 
+#include <SDL3/SDL.h>
+
 #include "app.hpp"
 #include "fwlibs.hpp"
 #include "cmakeproj.hpp"

@@ -16,6 +16,8 @@
 #include <unordered_set>
 #include <sys/stat.h>
 
+#include <SDL3/SDL.h>
+
 #include "app.hpp"
 #include "cmakeproj.hpp"
 #include "cxxtext.hpp"

@@ -15,6 +15,8 @@
 #include <map>
 #include <set>
 
+#include <SDL3/SDL.h>
+
 #include "app.hpp"
 #include "scripthooks.hpp"
 #include "engine.hpp"

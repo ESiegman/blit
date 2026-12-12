@@ -36,6 +36,8 @@
 #include <thread>
 #include <tuple>
 
+#include <SDL3/SDL.h>
+
 #include "app.hpp"
 #include "grammars.hpp"
 #include "remote.hpp"

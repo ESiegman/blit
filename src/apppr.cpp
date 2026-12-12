@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <cstdlib>
 
+#include <SDL3/SDL.h>
+
 #include "app.hpp"
 #include "fsio.hpp"
 #include "gitpanel.hpp"

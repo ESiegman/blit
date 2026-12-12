@@ -7,7 +7,7 @@
 // A tab's view (WaveView) is the app's to keep, with its tab; it is opaque
 // to it, and given back here to be drawn and asked. What changes wakes the
 // main loop as Wake::kWave.
-#include <SDL3/SDL.h>
+#include <SDL3/SDL_events.h>
 
 #include <array>
 #include <functional>

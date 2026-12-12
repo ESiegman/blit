@@ -8,6 +8,8 @@
 #include <mutex>
 #include <thread>
 
+#include <SDL3/SDL.h>
+
 #include "app.hpp"
 #include "flash.hpp"
 #include "buildscan.hpp"

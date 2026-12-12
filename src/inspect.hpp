@@ -24,7 +24,7 @@
 // pixel wide: zoomed out, a coarser step; zoomed in, step 1, each texel a
 // square. Their textures are the Tiles', which the image tabs own (so that
 // they are let go of before the renderer is), not the view's.
-#include <SDL3/SDL.h>
+#include <SDL3/SDL_events.h>
 
 #include <atomic>
 #include <functional>

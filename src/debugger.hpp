@@ -8,7 +8,8 @@
 // logic; the app around it (appdebug.cpp) has the tabs, the splits, the
 // editor and the frame, and is the Host: what the debugger asks of the rest
 // of blit. What its debuggers say wakes the main loop as Wake::kDebug.
-#include <SDL3/SDL.h>
+#include <SDL3/SDL_clipboard.h>
+#include <SDL3/SDL_events.h>
 
 #include <functional>
 #include <stop_token>

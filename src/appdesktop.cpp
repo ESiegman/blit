@@ -22,6 +22,8 @@
 #include <thread>
 #include <utility>
 
+#include <SDL3/SDL.h>
+
 #include "app.hpp"
 #include "engine.hpp"
 #include "fsio.hpp"

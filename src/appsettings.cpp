@@ -13,6 +13,8 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include <SDL3/SDL.h>
+
 #include "app.hpp"
 #include "scripthooks.hpp"
 #include "fsio.hpp"

@@ -1,3 +1,5 @@
+#include <SDL3/SDL.h>
+
 #include "app.hpp"
 #include "loginpath.hpp"
 #include "lfs.hpp"

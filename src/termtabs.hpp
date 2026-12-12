@@ -11,7 +11,7 @@
 // A tab's view (TermView) is the app's to keep, with its tab; it is opaque
 // to it, and given back here to be drawn and asked. What a program writes
 // wakes the main loop as Wake::kTerm.
-#include <SDL3/SDL.h>
+#include <SDL3/SDL_events.h>
 
 #include <memory>
 #include <optional>

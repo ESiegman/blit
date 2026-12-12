@@ -15,6 +15,8 @@
 
 #include <unistd.h>
 
+#include <SDL3/SDL.h>
+
 #include "app.hpp"
 #include "scripthooks.hpp"
 #include "crash.hpp"

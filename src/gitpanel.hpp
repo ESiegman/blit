@@ -6,7 +6,7 @@
 // commits), its keys and the mouse, and what each action asks of git. The
 // app around it (appgit.cpp) has the diff, merge and rebase tabs, the
 // marks in the text, and is the Host: what the tab asks of the rest of blit.
-#include <SDL3/SDL.h>
+#include <SDL3/SDL_events.h>
 
 #include <functional>
 #include <memory>

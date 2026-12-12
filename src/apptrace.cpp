@@ -16,6 +16,8 @@
 #include <cmath>
 #include <thread>
 
+#include <SDL3/SDL.h>
+
 #include "app.hpp"
 #include "uipaint.hpp"
 #include "profile.hpp"

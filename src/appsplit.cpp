@@ -7,6 +7,8 @@
 #include <cmath>
 #include <cstring>
 
+#include <SDL3/SDL.h>
+
 #include "app.hpp"
 #include "fsio.hpp"
 #include "look.hpp"

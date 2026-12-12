@@ -6,6 +6,8 @@
 #include <cstring>
 #include <ctime>
 
+#include <SDL3/SDL.h>
+
 #include "app.hpp"
 #include "uipaint.hpp"
 #include "tests.hpp"

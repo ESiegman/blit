@@ -3,7 +3,8 @@
 // a triangle that covers the window, cut to a rectangle, whose fragment
 // shader reads the cells and the glyph atlas. The GPU behind it is Metal on
 // Apple's systems and Vulkan elsewhere (gpu.h); SDL has the window.
-#include <SDL3/SDL.h>
+// (SDL_Window: SDL_video.h, small, rather than all of SDL.)
+#include <SDL3/SDL_video.h>
 
 #include <functional>
 #include <memory>

@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include <SDL3/SDL.h>
+
 #include "app.hpp"
 
 namespace blit {
