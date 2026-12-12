@@ -130,6 +130,19 @@ bench/          benchmark tools (Debug builds)
 tests/          fuzz and unit tests, and a language server that answers predictably (Debug builds)
 ```
 
+The app*.cpp files are App's methods, one file per feature, all declared
+in app.hpp. A feature can instead be a class of its own: it owns its
+state and its methods, and reaches the rest of blit only through AppCore
+(src/appcore.hpp: what the user is told, the folders worked in, the file
+in front, running a command, opening a page, a tab or a choice, the
+build's problems, the main thread's queue), which App lends it
+(App::Lent, src/appcore.cpp). Its header (src/appulp.hpp,
+src/appspice.hpp, src/appwokwi.hpp, src/appmutation.hpp,
+src/appkicad.hpp) does not include app.hpp, so a change to App rebuilds
+none of them. A feature moved out of App adds itself to App::Features and
+an accessor beside the others. Work a worker hands to the main thread goes
+through App::main_ (src/mainqueue.hpp), or a feature's own inbox.
+
 ## Shaders and GPU backends
 
 blit draws through a GPU interface of its own (`src/gpu.h`): a window or

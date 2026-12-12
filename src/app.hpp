@@ -53,8 +53,11 @@ struct RemoteAsk;  // remote.hpp
 struct HistoryEntry;  // history.hpp
 struct FileList;
 struct HdlIndex;
-struct KicadDesign;
-struct MutationReport;
+class UlpFeature;
+class SpiceFeature;
+class WokwiFeature;
+class MutationFeature;
+class KicadFeature;
 struct RecordLayout;
 struct Remark;
 class StackGraph;
@@ -2922,19 +2925,9 @@ private:
     void secboot_check_show();  // ESP32 secure boot and flash encryption checked (appsecboot.cpp)
     void secboot_make_key();
     void misra_check();  // cppcheck's misra addon over the project, the findings by rule after (appmisra.cpp)
-    void ulp_show();   // the ESP-IDF project's ULP programs, their variables and memory (appulp.cpp)
-    void ulp_watch();  // their shared variables in the live watch
-    bool ulp_read(struct UlpReport* r);
-    bool wokwi_ready(std::string* root);  // wokwi.toml and the token there (appwokwi.cpp)
-    void wokwi_run();
-    void wokwi_scenario();
     void pyasync_show();  // a running Python program's asyncio tasks (apppyasync.cpp)
     void cython_annotate();  // cython -a on the file in front: its lines that call into Python (appcython.cpp)
     u64 cython_problems_ = 0;
-    u64 kicad_problems_ = 0;  // (appkicad.cpp)
-    u32 kicad_busy_ = 0;      // (kicad-cli running)
-    u64 mutation_problems_ = 0;  // (appmutation.cpp)
-    u32 mutation_busy_ = 0;
     void py_imports_show();  // the project's Python import graph, cycles and import-linter contracts (apppyimports.cpp)
     u64 py_imports_problems_ = 0;
     void regex_test();  // a regular expression tried with Python's re on the selection or the file (apppyimports.cpp)
@@ -3601,6 +3594,22 @@ private:
     void prof_toggle_labels();
 
     // Debugging (appdebug.cpp, dap.hpp): breakpoints, a session, the Debug tab.
+    // The features that are classes of their own (appcore.hpp), each
+    // owning its state and reaching the rest of blit through AppCore, which
+    // App lends them (App::Lent); made together when one is first asked for.
+    struct Lent;
+    struct Features;
+    struct FeaturesGone {
+        void operator()(Features* f) const;
+    };
+    std::unique_ptr<Features, FeaturesGone> features_;
+    Features& features();
+    UlpFeature& ulp();
+    SpiceFeature& spice();
+    WokwiFeature& wokwi();
+    MutationFeature& mutation();
+    KicadFeature& kicad();
+    std::vector<const char*> features_busy() const;  // (busy_now) those at work, by name
     struct DebugUi;  // (debugger.hpp: the debugger's state and logic; DebugUi lends it the app's services)
     Debugger& dbg();  // (the debugger itself: what the commands and the tests ask of it that the app need not wrap)
     void debug_create();
@@ -3800,14 +3809,6 @@ private:
     void cxx_modules_show();     // the C++20 module graph (appcxxmodules.cpp)
     void cxx_module_go();        // the interface the import at the cursor names
     void pgo_run();              // PGO and BOLT for the run configuration's program (apppgo.cpp)  // (none: all of them; coverage: and what lines they ran)
-    void kicad_show();           // the KiCad schematic drawn (kicad-cli), its parts and nets (appkicad.cpp)
-    void kicad_check();          // its MCU's pins against the CubeMX project's
-    void kicad_root(std::function<void(const std::string&)> then);
-    void kicad_design(const std::string& sch, bool svg, std::function<void(const KicadDesign&, bool cli, const std::string& svg_dir)> then);
-    void mutation_run();          // mutmut or mull, the survivors as problems (appmutation.cpp)
-    void mutation_report_open();  // a mutation-testing-elements report's
-    void mutation_show_report(const MutationReport& r, const std::string& root, const std::string& name);
-    void spice_run();            // the netlist in front run by ngspice: the wave tab, a page (appspice.cpp)
     void test_run_failed();
     void test_run_here();
     void test_debug(size_t i);

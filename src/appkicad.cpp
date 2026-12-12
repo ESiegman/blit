@@ -3,8 +3,11 @@
 // or the .kicad_sch in front), drawn by kicad-cli as SVG where KiCad is
 // installed, its parts and nets on a page (kicad-cli's netlist, else read
 // from the files here), and its MCU's pins checked against the .ioc.
-#include "app.hpp"
+#include "appkicad.hpp"
+#include "buildscan.hpp"
 #include "fsio.hpp"
+#include "remote.hpp"
+#include "shell.hpp"
 #include "ioc.hpp"
 #include "kicad.hpp"
 
@@ -24,47 +27,47 @@ std::string stem_of(const std::string& p) {
 
 }  // namespace
 
-void App::kicad_root(std::function<void(const std::string&)> then) {
-    if (pane_ && pane_->doc && pane_->doc->ed.path.ends_with(".kicad_sch")) {
+void KicadFeature::root(std::function<void(const std::string&)> then) {
+    if (const std::string path = core_.front_path(); path.ends_with(".kicad_sch")) {
         // A sheet in front: its project's root, if the folder has one.
-        const std::string path = full_path(pane_->doc->ed.path), dir = parent_of(path);
+        const std::string dir = parent_of(path);
         for (const FsEntry& e : fs_list(dir))
             if (!e.dir && e.name.ends_with(".kicad_pro") && fs_kind(dir + "/" + stem_of(e.name) + ".kicad_sch") == 1) return then(dir + "/" + stem_of(e.name) + ".kicad_sch");
         return then(path);
     }
-    const std::string root = build_root();
-    if (root.empty() || is_remote(root)) return notify("No KiCad project (.kicad_pro) in the folder, nor a schematic in front", 1);
+    const std::string root = core_.build_root();
+    if (root.empty() || is_remote(root)) return core_.notify("No KiCad project (.kicad_pro) in the folder, nor a schematic in front", 1);
     std::vector<std::string> found;
     for (const std::string& pro : files_under(root, {".kicad_pro"}, 4, 40))
         if (fs_kind(pro.substr(0, pro.size() - 4) + "_sch") == 1) found.push_back(pro.substr(0, pro.size() - 4) + "_sch");
-    if (found.empty()) return notify("No KiCad project (.kicad_pro with its .kicad_sch) in the folder, nor a schematic in front", 1);
+    if (found.empty()) return core_.notify("No KiCad project (.kicad_pro with its .kicad_sch) in the folder, nor a schematic in front", 1);
     if (found.size() == 1) return then(found[0]);
     std::vector<std::string> names;
     for (const std::string& f : found) names.push_back(f.substr(root.size() + 1));
-    find_choose_item("KiCad project", names, [found, then](int i) {
+    core_.choose("KiCad project", names, [found, then](int i) {
         if (i >= 0 && static_cast<size_t>(i) < found.size()) then(found[static_cast<size_t>(i)]);
     });
 }
 
 // The design: kicad-cli's netlist where it runs, else read here. svg: drawn too, into the folder.
-void App::kicad_design(const std::string& sch, bool svg, std::function<void(const KicadDesign&, bool cli, const std::string& svg_dir)> then) {
+void KicadFeature::design(const std::string& sch, bool svg, std::function<void(const KicadDesign&, bool cli, const std::string& svg_dir)> then) {
     const std::string dir = cache_dir() + "/kicad/" + std::to_string(std::hash<std::string>{}(sch));
     std::string why;
     const std::string net = dir + "/netlist.net";
-    if (!fs_mkdirs(dir, &why) || !fs_write(net, "", &why)) return notify("Cannot write " + net + ": " + why, 1);
+    if (!fs_mkdirs(dir, &why) || !fs_write(net, "", &why)) return core_.notify("Cannot write " + net + ": " + why, 1);
     std::string cmd = std::string(kFindCli) + "\"$K\" sch export netlist -o " + sh_word(net) + " " + sh_word(sch);
     if (svg) cmd += " && \"$K\" sch export svg -o " + sh_word(dir) + " " + sh_word(sch);
     const std::string name = sch.substr(sch.rfind('/') + 1);
-    notify("Reading " + name + "\xE2\x80\xA6");
-    ++kicad_busy_;
-    host_run({}, {"sh", "-c", cmd}, parent_of(sch), [this, sch, net, dir, name, then](int code, const std::string&, const std::string& errs) {
-        unnotify("Reading " + name + "\xE2\x80\xA6");
-        --kicad_busy_;
+    core_.notify("Reading " + name + "\xE2\x80\xA6");
+    ++busy_;
+    core_.host_run({}, {"sh", "-c", cmd}, parent_of(sch), [this, sch, net, dir, name, then](int code, const std::string&, const std::string& errs) {
+        core_.unnotify("Reading " + name + "\xE2\x80\xA6");
+        --busy_;
         std::string text;
         if (code == 0 && fs_read(net, &text, 64u << 20) && !text.empty()) return then(kicad_netlist(text), true, dir);
-        if (code != 127 && !errs.empty()) notify("kicad-cli: " + errs.substr(0, errs.find('\n')) + " (reading the schematic here instead)", 1);
+        if (code != 127 && !errs.empty()) core_.notify("kicad-cli: " + errs.substr(0, errs.find('\n')) + " (reading the schematic here instead)", 1);
         std::string root;
-        if (!fs_read(sch, &root, 64u << 20)) return notify("Cannot read " + sch, 1);
+        if (!fs_read(sch, &root, 64u << 20)) return core_.notify("Cannot read " + sch, 1);
         const std::string folder = parent_of(sch);
         then(kicad_schematic(root, [folder](const std::string& f) {
                  std::string t;
@@ -75,31 +78,31 @@ void App::kicad_design(const std::string& sch, bool svg, std::function<void(cons
     });
 }
 
-void App::kicad_show() {
-    kicad_root([this](const std::string& sch) {
-        kicad_design(sch, true, [this, sch](const KicadDesign& d, bool cli, const std::string& svg_dir) {
+void KicadFeature::show() {
+    root([this](const std::string& sch) {
+        design(sch, true, [this, sch](const KicadDesign& d, bool cli, const std::string& svg_dir) {
             const std::string name = sch.substr(sch.rfind('/') + 1);
             std::string md = kicad_design_markdown(d, name);
             if (!cli) md.insert(md.find("\n\n") + 2, "Read from the schematic's files: kicad-cli, which draws it, was not found.\n\n");
             // The drawing as a picture, the page in front of it.
             const std::string svg = svg_dir + "/" + stem_of(sch) + ".svg";
-            if (cli && fs_kind(svg) == 1) image_open(svg);
-            docs_open("KiCad: " + name, md);
+            if (cli && fs_kind(svg) == 1) core_.open_picture(svg);
+            core_.open_page("KiCad: " + name, md);
         });
     });
 }
 
-void App::kicad_check() {
-    kicad_root([this](const std::string& sch) {
+void KicadFeature::check() {
+    root([this](const std::string& sch) {
         std::vector<std::string> iocs;
-        const std::string root = build_root().empty() ? parent_of(sch) : build_root();
+        const std::string root = core_.build_root().empty() ? parent_of(sch) : core_.build_root();
         for (const std::string& f : files_under(root, {".ioc"}, 4, 40)) iocs.push_back(f);
-        if (iocs.empty()) return notify("No CubeMX project (.ioc) in the folder to check " + sch.substr(sch.rfind('/') + 1) + " against", 1);
+        if (iocs.empty()) return core_.notify("No CubeMX project (.ioc) in the folder to check " + sch.substr(sch.rfind('/') + 1) + " against", 1);
         auto go = [this, sch](const std::string& ioc_path) {
-            kicad_design(sch, false, [this, sch, ioc_path](const KicadDesign& d, bool, const std::string&) {
+            design(sch, false, [this, sch, ioc_path](const KicadDesign& d, bool, const std::string&) {
                 std::string text, why;
                 Ioc ioc;
-                if (!fs_read(ioc_path, &text, 16u << 20) || !ioc.read(text, &why)) return notify("Cannot read " + ioc_path + (why.empty() ? "" : ": " + why), 1);
+                if (!fs_read(ioc_path, &text, 16u << 20) || !ioc.read(text, &why)) return core_.notify("Cannot read " + ioc_path + (why.empty() ? "" : ": " + why), 1);
                 const KicadIocCheck c = kicad_check_ioc(d, ioc.pins(), ioc.part());
                 const std::string name = sch.substr(sch.rfind('/') + 1), ioc_name = ioc_path.substr(ioc_path.rfind('/') + 1);
                 // Each disagreement on the .ioc's line for the pin (its Signal), else on Mcu.Name's.
@@ -129,17 +132,16 @@ void App::kicad_check() {
                     problems.push_back(std::move(b));
                 }
                 const size_t n = problems.size();
-                if (!kicad_problems_) kicad_problems_ = next_doc_id_++;
-                build_crashes(kicad_problems_, "KiCad", std::move(problems));
-                docs_open("KiCad: " + name + " and " + ioc_name, kicad_check_markdown(c, name, ioc_name));
-                if (c.mcu.empty()) return notify(c.why, 1);
-                notify(n == 0 ? name + " and " + ioc_name + " agree on " + c.mcu + "'s pins" : name + " and " + ioc_name + ": " + std::to_string(n) + (n == 1 ? " pin to look at" : " pins to look at"), n ? 1 : 0);
+                core_.problems(&problems_, "KiCad", std::move(problems));
+                core_.open_page("KiCad: " + name + " and " + ioc_name, kicad_check_markdown(c, name, ioc_name));
+                if (c.mcu.empty()) return core_.notify(c.why, 1);
+                core_.notify(n == 0 ? name + " and " + ioc_name + " agree on " + c.mcu + "'s pins" : name + " and " + ioc_name + ": " + std::to_string(n) + (n == 1 ? " pin to look at" : " pins to look at"), n ? 1 : 0);
             });
         };
         if (iocs.size() == 1) return go(iocs[0]);
         std::vector<std::string> names;
         for (const std::string& f : iocs) names.push_back(f.substr(root.size() + 1));
-        find_choose_item("CubeMX project", names, [iocs, go](int i) {
+        core_.choose("CubeMX project", names, [iocs, go](int i) {
             if (i >= 0 && static_cast<size_t>(i) < iocs.size()) go(iocs[static_cast<size_t>(i)]);
         });
     });

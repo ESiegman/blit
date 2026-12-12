@@ -18,6 +18,11 @@
 
 #include "addrsrc.hpp"
 #include "app.hpp"
+#include "appkicad.hpp"
+#include "appmutation.hpp"
+#include "appspice.hpp"
+#include "appulp.hpp"
+#include "appwokwi.hpp"
 #include "debugger.hpp"
 #include "git.hpp"
 #include "lsp.hpp"
@@ -736,11 +741,11 @@ void App::commands_create() {
     own("Show the C++ module graph", {}, [this] { cxx_modules_show(); });
     own("Build with profile-guided optimization (PGO, BOLT)", {}, [this] { build_when_ready([this] { pgo_run(); }); });  // (the folder's run configurations read first)
     own("Go to the imported module", {}, [this] { cxx_module_go(); });
-    own("Run the SPICE netlist (ngspice)", {}, [this] { spice_run(); });
-    own("Show the schematic (KiCad)", {}, [this] { kicad_show(); });
-    own("Run mutation testing (mutmut, mull)", {}, [this] { mutation_run(); });
-    own("Show a mutation report (Stryker, mull)", {}, [this] { mutation_report_open(); });
-    own("Check the schematic against the CubeMX pins (KiCad)", {}, [this] { kicad_check(); });
+    own("Run the SPICE netlist (ngspice)", {}, [this] { spice().run(); });
+    own("Show the schematic (KiCad)", {}, [this] { kicad().show(); });
+    own("Run mutation testing (mutmut, mull)", {}, [this] { mutation().run(); });
+    own("Show a mutation report (Stryker, mull)", {}, [this] { mutation().report_open(); });
+    own("Check the schematic against the CubeMX pins (KiCad)", {}, [this] { kicad().check(); });
     own("Make a simulation configuration from a core\xE2\x80\xA6", {}, [this] { hdl_core_sim(); });
     own("Fetch the HDL dependencies (bender, fusesoc)", {}, [this] { hdl_deps_fetch(); });
     own("Run a regression\xE2\x80\xA6", {}, [this] { sv_regress_pick(); });
@@ -1293,14 +1298,14 @@ void App::commands_create() {
     own("Read the NVS from the board (ESP-IDF)", {}, [this] { esp_nvs_read(); });
     own("Show an NVS image\xE2\x80\xA6", {}, [this] { esp_nvs_pick(); });
     own("Show the heap trace (ESP-IDF)", {}, [this] { heap_trace_show(); });
-    own("Show the ULP programs (ESP-IDF)", {}, [this] { ulp_show(); });
-    own("Simulate the board in Wokwi", {}, [this] { wokwi_run(); });
+    own("Show the ULP programs (ESP-IDF)", {}, [this] { ulp().show(); });
+    own("Simulate the board in Wokwi", {}, [this] { wokwi().run(); });
     own("Annotate the Cython file (cython -a)", {}, [this] { cython_annotate(); });
     own("Show a Python program's asyncio tasks\xE2\x80\xA6", {}, [this] { pyasync_show(); });
     own("Show the Python import graph", {}, [this] { py_imports_show(); });
     own("Try a regular expression (Python's re)\xE2\x80\xA6", {}, [this] { regex_test(); });
-    own("Run a Wokwi scenario\xE2\x80\xA6", {}, [this] { wokwi_scenario(); });
-    own("Watch the ULP's variables live (ESP-IDF)", {}, [this] { ulp_watch(); });
+    own("Run a Wokwi scenario\xE2\x80\xA6", {}, [this] { wokwi().scenario(); });
+    own("Watch the ULP's variables live (ESP-IDF)", {}, [this] { ulp().watch(); });
     own("Check secure boot and flash encryption (ESP-IDF)", {}, [this] { secboot_check_show(); });
     own("Make a secure boot signing key (espsecure)", {}, [this] { secboot_make_key(); });
     own("Connect to an instrument (SCPI)\xE2\x80\xA6", {}, [this] { scpi_connect(); });
