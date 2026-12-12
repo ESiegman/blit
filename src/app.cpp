@@ -2,6 +2,8 @@
 
 #include "compat.hpp"  // (BLIT_HAS_EMBED)
 #include "app.hpp"
+#include "apprtos.hpp"
+#include "apppio.hpp"
 #include "appppk2.hpp"
 #include "appscpi.hpp"
 #include "appcan.hpp"
@@ -2648,7 +2650,7 @@ void App::handle_event(const SDL_Event& e) {
             }
             if (e.user.code == static_cast<Sint32>(Wake::kHdlLint)) {  // a Verilog source's lint run, or pioasm's check of a .pio, has ended
                 hdl_lint_done();
-                pio_check_done();
+                pio().check_done();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kImage)) {  // a firmware image read, two compared, the flash read back
@@ -3011,9 +3013,9 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (kconfig().key(k)) return;        // the Kconfig view (appkconfig.cpp)
         if (ioc_key(k)) return;            // a CubeMX project's pins (appioc.cpp)
         if (stack_depth().key(k)) return;          // the stack depth (appstack.cpp)
-        if (rtos_key(k)) return;           // the RTOS's kernel objects (apprtos.cpp)
+        if (rtos().key(k)) return;           // the RTOS's kernel objects (apprtos.cpp)
         if (emb_key(k)) return;            // the GPIO and clock tree tabs (appemb.cpp)
-        if (pio_key(k)) return;            // the PIO tab (apppio.cpp)
+        if (pio().key(k)) return;            // the PIO tab (apppio.cpp)
         if (board_table_key(k)) return;    // a board's option bytes or eFuses (appactions.cpp)
         if (fwimage_key(k)) return;        // a firmware image's (appfwimage.cpp)
     }

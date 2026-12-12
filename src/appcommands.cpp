@@ -18,6 +18,8 @@
 
 #include "addrsrc.hpp"
 #include "app.hpp"
+#include "apprtos.hpp"
+#include "apppio.hpp"
 #include "appppk2.hpp"
 #include "appscpi.hpp"
 #include "appcan.hpp"
@@ -1031,7 +1033,7 @@ void App::commands_create() {
     own("Configure the project (Kconfig)", {}, [this] { kconfig().open(); });
     own("Show the CubeMX project's pins and clocks", {}, [this] { ioc_show(); });
     own("Show the stack depth", {}, [this] { stack_depth().show(); });
-    own("Show the RTOS's tasks and queues", {}, [this] { rtos_show(); });
+    own("Show the RTOS's tasks and queues", {}, [this] { rtos().show(); });
     own("Board actions\xE2\x80\xA6", {}, [this] { board_actions(); });
     // Embedded tools (appemb.cpp).
     own("Flash the board, connecting under reset", {}, [this] { flash_under_reset(); });
@@ -1046,7 +1048,7 @@ void App::commands_create() {
     own("Check the DMA buffers, caches and MPU (STM32H7)", {}, [this] { dma_check(); });
     own("Show the clock tree", {}, [this] { clock_tree_show(); });
     own("Show the GPIO pins", {}, [this] { gpio_show(); });
-    own("Show the PIO state machines", {}, [this] { pio_show(); });
+    own("Show the PIO state machines", {}, [this] { pio().show(); });
     own("Check the probe and serial port permissions", {}, [this] { perms_check(); });
     own("Preview CubeMX's generation", {}, [this] { cubemx_preview(); });
     own("Read test results from a JUnit report\xE2\x80\xA6", {}, [this] { test_junit_pick(); });

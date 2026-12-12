@@ -41,6 +41,9 @@
 #include "appcan.hpp"
 #include "appscpi.hpp"
 #include "appppk2.hpp"
+#include "apppio.hpp"
+#include "apprtos.hpp"
+#include "appcrash.hpp"
 #include "buildscan.hpp"
 #include "vim.hpp"
 
@@ -90,6 +93,11 @@ struct App::Lent final : AppCore {
         app.debug_take_once(program, args, cwd, {});
         app.debug_start();
     }
+    bool board_stopped() override { return app.debug_board_stopped(); }
+    std::string fault_title() override { return app.debug_fault_title(); }
+    void read_memory(u64 addr, u64 len, std::function<void(std::string, u64)> then) override { app.debug_read_bytes(addr, len, std::move(then)); }
+    void debugger_line(const std::string& line, std::function<void(bool, std::string)> then) override { app.debug_repl(line, std::move(then)); }
+    const Svd* svd() override { return app.debug_svd_now(); }
     const FileCoverage* coverage_of(const std::string& path) override { return app.test_coverage_file(path); }
     std::string front_path() override {
         const Doc* d = app.pane_ ? app.pane_->doc : nullptr;
@@ -212,6 +220,15 @@ struct App::Lent final : AppCore {
         const Doc* d = id ? app.find_doc(id) : nullptr;
         return d ? static_cast<i64>(d->ed.buf.line_of(d->ed.cursor())) : -1;
     }
+    std::string tab_cursor_text(u64 id) override {
+        const Doc* d = id ? app.find_doc(id) : nullptr;
+        if (!d) return {};
+        const u64 l = d->ed.buf.line_of(d->ed.cursor());
+        return d->ed.buf.text(d->ed.buf.line_start(l), d->ed.line_end(l) - d->ed.buf.line_start(l));
+    }
+    void view_faults(u64 id) override {
+        if (Doc* d = id ? app.find_doc(id) : nullptr) d->style_bits[5] = kInkDiagnostic << kCellInkShift;
+    }
     std::string tab_text(u64 id) override {
         const Doc* d = id ? app.find_doc(id) : nullptr;
         return d ? d->ed.buf.text(0, d->ed.buf.size()) : std::string();
@@ -260,6 +277,7 @@ struct App::Lent final : AppCore {
         if (!*set) *set = app.next_doc_id_++;
         app.build_crashes(*set, title, std::move(found));
     }
+    void forget_problems(u64 set) override { app.build_forget(set); }
     void own_problems(const std::string& name, const std::string& kind, std::vector<BuildProblem> found) override {
         app.build_given(name, kind, std::move(found));
     }
@@ -271,6 +289,7 @@ struct App::Lent final : AppCore {
             return [then = std::move(then)](App&) { then(); };
         });
     }
+    void redraw() override { app.dirty_ = true; }
     MainQueue& main_queue() override { return app.main_; }
 };
 
@@ -281,6 +300,9 @@ struct App::Features {
     WokwiFeature wokwi{core};
     MutationFeature mutation{core};
     KicadFeature kicad{core};
+    CrashFeature crash_decode{core};
+    RtosFeature rtos{core};
+    PioFeature pio{core};
     Ppk2Feature ppk2{core};
     ScpiFeature scpi{core};
     CanFeature can_bus{core};
@@ -329,6 +351,9 @@ SpiceFeature& App::spice() { return features().spice; }
 WokwiFeature& App::wokwi() { return features().wokwi; }
 MutationFeature& App::mutation() { return features().mutation; }
 KicadFeature& App::kicad() { return features().kicad; }
+CrashFeature& App::crash_decode() { return features().crash_decode; }
+RtosFeature& App::rtos() { return features().rtos; }
+PioFeature& App::pio() { return features().pio; }
 Ppk2Feature& App::ppk2() { return features().ppk2; }
 ScpiFeature& App::scpi() { return features().scpi; }
 CanFeature& App::can_bus() { return features().can_bus; }

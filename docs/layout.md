@@ -152,7 +152,7 @@ the editor: App's features (app*.cpp), the window, the GPU, and the engines only
 - `appcore.cpp, appcore.hpp`: AppCore: the narrow part of the App a feature talks to.
 - `appcoz.cpp, appcoz.hpp`: "Profile with Coz: which lines would speed the program up (causal profiling)…" and "Open a Coz profile…" (appcoz.cpp)
 - `appcpp.cpp`: C and C++ depth (milestone 23)
-- `appcrash.cpp`: Crash dumps in a task's or a run's output decoded (crashscan.hpp)
+- `appcrash.cpp, appcrash.hpp`: What crash dumps in a task's or a run's output are decoded with (appcrash.cpp, over crashscan.hpp)
 - `appcxxmodules.cpp, appcxxmodules.hpp`: "Show the C++ module graph" and "Go to the imported module" (appcxxmodules.cpp)
 - `appcxxtools.cpp`: C and C++ projects' tools around the build
 - `appcython.cpp, appcython.hpp`: "Annotate the Cython file (cython -a)" (appcython.cpp)
@@ -242,7 +242,7 @@ the editor: App's features (app*.cpp), the window, the GPU, and the engines only
 - `apppeek.cpp`: Peek: the definition of what the cursor is on, in a box under its line that is a split of its own (its own tab, cursor and scroll, the text editable), floati...
 - `apppgo.cpp, apppgo.hpp`: (apppgo.cpp): a feature of its own, through AppCore.
 - `apppins.cpp`: The Pins tab (native-fpga.md 10, pins.hpp)
-- `apppio.cpp`: The RP2040's and RP2350's PIO (pio.hpp)
+- `apppio.cpp, apppio.hpp`: "Show the PIO state machines" (apppio.cpp)
 - `appplots.cpp`: The Plots tab: what the Python processes blit starts show (matplotlib's figures, PIL's Image.show, OpenCV's imshow) in a tab of its own to the right, instead...
 - `appplugin.cpp`: What plugins add to the window, and plugins taken out and run again while blit runs.
 - `appppk2.cpp, appppk2.hpp`: "Record the board's current with a PPK2…", "Stop recording the PPK2" and "Show the energy per region (the PPK2's logic inputs)" (appppk2.cpp)
@@ -263,7 +263,7 @@ the editor: App's features (app*.cpp), the window, the GPU, and the engines only
 - `appreport.cpp`: The Report view: an FPGA tool's report (Vivado's and Radiant's .rpt, Diamond's and Radiant's .twr and .mrp, nextpnr's and yosys's output kept as a file) read...
 - `appresults.cpp`: Results tabs: what Search in files found, the references, a call hierarchy or the problems, as a tab of the lines they are on, under a heading for each file,...
 - `appright.cpp`: The right strip's tool windows, docked as the Inspector is (apptargets.cpp)
-- `apprtos.cpp`: "Show the RTOS's tasks and queues" (milestone 18)
+- `apprtos.cpp, apprtos.hpp`: "Show the RTOS's tasks and queues" (apprtos.cpp)
 - `apprtt.cpp`: A board's RTT channels and semihosting output as tabs (the embedded design's E6; rtt.hpp says what each tool offers, linktab.hpp what a tab is).
 - `appschematic.cpp`: A Verilog, SystemVerilog or VHDL design's schematic in a tab of its own (schematic.hpp draws it, netlist.hpp reads yosys's netlist).
 - `appscpi.cpp, appscpi.hpp`: "Connect to an instrument (SCPI)…" and "Send the lines to the instrument" (appscpi.cpp)

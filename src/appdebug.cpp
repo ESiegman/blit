@@ -15,6 +15,8 @@
 #include <unistd.h>
 
 #include "app.hpp"
+#include "apprtos.hpp"
+#include "apppio.hpp"
 #include "svd.hpp"
 #include "tabletabs.hpp"
 #include "cmakeproj.hpp"
@@ -185,9 +187,9 @@ struct App::DebugUi final : Debugger::Host {
     std::string python_named(const std::string& python, const std::string& root) override { return App::python_named(python, root); }
     bool ran_there(const std::string& dir) override { return app.ran_there(dir); }
     void board_stopped(bool stopped) override {
-        app.rtos_stopped(stopped);
+        app.rtos().stopped(stopped);
         app.emb_stopped(stopped);
-        app.pio_stopped(stopped);
+        app.pio().stopped(stopped);
     }
     void plot_show(const std::string& path) override { app.wave_show(path, false, false); }
     void plot_changed(const std::string& path) override { app.wave_changed(path); }

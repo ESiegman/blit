@@ -59,6 +59,9 @@ class SpiceFeature;
 class WokwiFeature;
 class MutationFeature;
 class KicadFeature;
+class CrashFeature;
+class RtosFeature;
+class PioFeature;
 class Ppk2Feature;
 class ScpiFeature;
 class CanFeature;
@@ -951,17 +954,6 @@ private:
     // each with its target: kept for the Inspector's "what the optimiser did".
     std::shared_ptr<const std::vector<std::pair<std::string, Remark>>> remarks_kept_;
     // An RTOS's kernel objects at a board's stop (apprtos.cpp, rtos.hpp): the Kernel tab.
-    struct RtosUi;
-    std::shared_ptr<RtosUi> rtosui_;
-    void rtos_show();
-    void rtos_stopped(bool stopped);  // (a board's session stopped, or ended)
-    void rtos_read();
-    void rtos_round();
-    void rtos_where();  // (each task not running: where it is, unwound from its saved registers)
-    void rtos_fill(i64 at);
-    bool rtos_key(const SDL_KeyboardEvent& k);
-    bool rtos_busy() const;
-    std::string rtos_dump(bool cursor = false);
     // Embedded tools (appemb.cpp, embcheck.hpp): a serial port's binary
     // frames and send macros (.blit/serial.json, blit.serial.decoder); DWT's
     // cycle count to the next stop; an STM32H7's DMA buffers checked against
@@ -992,18 +984,6 @@ private:
     void dma_check();               // "Check the DMA buffers, caches and MPU (STM32H7)"
     void clock_tree_show();         // "Show the clock tree"
     void gpio_show();               // "Show the GPIO pins"
-    struct PioUi;                   // the RP2040's and RP2350's PIO (apppio.cpp)
-    std::shared_ptr<PioUi> pioui_;
-    void pio_show();                // "Show the PIO state machines"
-    void pio_stopped(bool stopped); // (a board's stop: the PIO tab read again)
-    void pio_read();
-    void pio_programs_find(const std::string& root);  // (on a worker; kept until pio_programs_forget)
-    void pio_programs_forget();                       // (a build has ended: its .pio.h headers may be new)
-    void pio_fill(i64 at);
-    bool pio_key(const SDL_KeyboardEvent& k);
-    std::string pio_dump();
-    void pio_source_check(const std::string& path);  // a .pio opened or saved: pioasm's errors as problems
-    void pio_check_done();          // (Wake::kHdlLint: pioasm has ended)
     const struct Svd* debug_svd_now();  // the board's SVD, if it has one (appdebug.cpp)
     void emb_stopped(bool stopped); // (a board's session stopped, or ended: the GPIO and clock tabs read again)
     bool emb_key(const SDL_KeyboardEvent& k);
@@ -2902,8 +2882,6 @@ private:
     // What a task's or a run's crash dumps are decoded with: the ELF of its
     // run configuration's board (else the newest the build made), and its
     // panic formats (appcrash.cpp).
-    CrashOptions crash_options(const BuildTask* task, const std::string& cmd);
-    CrashOptions crash_options_of(const BuildTask* config);  // (that run configuration's alone; none: the newest ELF, no patterns)
     i64 term_pid(u64 doc);          // its program's process here, while it runs (0: there, ended, or none)
     std::string term_tty(u64 doc);  // its terminal's device here ("/dev/ttys003"; "": there, or none)
     void term_stop(u64 doc, bool hard);  // its program ended (hard: killed), its tab and text kept, saying it was stopped
@@ -3479,6 +3457,9 @@ private:
     WokwiFeature& wokwi();
     MutationFeature& mutation();
     KicadFeature& kicad();
+    CrashFeature& crash_decode();
+    RtosFeature& rtos();
+    PioFeature& pio();
     Ppk2Feature& ppk2();
     ScpiFeature& scpi();
     CanFeature& can_bus();

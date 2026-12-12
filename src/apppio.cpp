@@ -11,11 +11,12 @@
 //     under "PIO (pioasm)" in the Problems tab.
 #include <algorithm>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <set>
 #include <thread>
 
-#include "app.hpp"
+#include "apppio.hpp"
 #include "strutil.hpp"
 #include "build.hpp"
 #include "buildscan.hpp"
@@ -30,7 +31,7 @@
 
 namespace blit {
 
-struct App::PioUi {
+struct PioFeature::PioUi {
     u64 doc = 0;
     u64 gen = 0;
     bool reading = false, read_once = false;
@@ -139,28 +140,28 @@ std::vector<BuildProblem> pioasm_problems(const std::string& err, const std::str
 
 }  // namespace
 
-void App::pio_show() {
-    if (!pioui_) pioui_ = std::make_shared<PioUi>();
-    debug_tab(pioui_->doc, "PIO");
-    if (debug_board_stopped()) pio_read();
-    else pio_fill(-1);
+void PioFeature::show() {
+    if (!ui_) ui_ = std::make_shared<PioUi>();
+    core_.view_open(&ui_->doc, "PIO");
+    if (core_.board_stopped()) read();
+    else fill(-1);
 }
 
-void App::pio_stopped(bool stopped) {
-    if (!pioui_ || !pioui_->doc || !find_doc(pioui_->doc)) return;
-    if (stopped) return pio_read();
-    if (pioui_->reading) ++pioui_->gen, pioui_->reading = false, pio_fill(-1);
+void PioFeature::stopped(bool stopped) {
+    if (!ui_ || !ui_->doc || !core_.tab_open(ui_->doc)) return;
+    if (stopped) return read();
+    if (ui_->reading) ++ui_->gen, ui_->reading = false, fill(-1);
 }
 
-void App::pio_read() {
-    PioUi& ui = *pioui_;
-    const BuildTask* c = debug_board_config();
-    if (!c) c = board_config();
+void PioFeature::read() {
+    PioUi& ui = *ui_;
+    const BuildTask* c = core_.debug_board_config();
+    if (!c) c = core_.board_config();
     const std::string chip = c ? c->board.chip : std::string();
     std::vector<u64> bases = pio_bases(chip);
     ui.rp2350 = bases.size() == 3;
     // (The SVD's PIO0 to PIO2 where it names them: a chip blit does not know by name.)
-    if (const Svd* svd = debug_svd_now()) {
+    if (const Svd* svd = core_.svd()) {
         std::vector<u64> named;
         for (const char* n : {"PIO0", "PIO1", "PIO2"})
             if (const SvdPeripheral* p = svd->peripheral(n)) named.push_back(p->base);
@@ -171,11 +172,11 @@ void App::pio_read() {
         ui.why = chip.empty() ? "The board's chip is not known (its run configuration's chip): the PIO blocks are the RP2040's and RP2350's"
                               : chip + " has no PIO: the PIO blocks are the RP2040's and RP2350's (or an SVD's PIO0)";
         ui.read_once = true, ui.reading = false;
-        return pio_fill(-1);
+        return fill(-1);
     }
     // The project's programs: found once, on a worker (pio_programs_find).
-    if (const std::string root = build_root(); !ui.programs_known || ui.programs_root != root) {
-        if (!ui.finding || ui.programs_root != root) pio_programs_find(root);
+    if (const std::string root = core_.build_root(); !ui.programs_known || ui.programs_root != root) {
+        if (!ui.finding || ui.programs_root != root) programs_find(root);
     }
 
     // The registers: each block's CTRL to FLEVEL, IRQ, the pads, and the
@@ -184,8 +185,8 @@ void App::pio_read() {
     ui.reading = true;
     ui.blocks.assign(bases.size(), {});
     for (size_t i = 0; i < bases.size(); ++i) ui.blocks[i].index = static_cast<int>(i), ui.blocks[i].base = bases[i];
-    pio_fill(-1);
-    debug_repl("set mem inaccessible-by-default off", [](bool, std::string) {});
+    fill(-1);
+    core_.debugger_line("set mem inaccessible-by-default off", [](bool, std::string) {});
     struct Parts {
         std::string head, irq, pads, sms;
         int left = 4;
@@ -194,31 +195,31 @@ void App::pio_read() {
     for (size_t i = 0; i < bases.size(); ++i) {
         auto parts = std::make_shared<Parts>();
         auto one = [this, gen, i, parts, pending](std::string Parts::* which, std::string bytes) {
-            if (!pioui_ || pioui_->gen != gen) return;
+            if (!ui_ || ui_->gen != gen) return;
             (*parts).*which = std::move(bytes);
             if (--parts->left) return;
-            PioBlock& b = pioui_->blocks[i];
+            PioBlock& b = ui_->blocks[i];
             pio_block_take(parts->head, parts->irq, parts->pads, parts->sms, &b);
-            if (--*pending == 0) pioui_->reading = false, pioui_->read_once = true;
-            pio_fill(-1);
+            if (--*pending == 0) ui_->reading = false, ui_->read_once = true;
+            fill(-1);
         };
         const u64 base = bases[i];
-        debug_read_bytes(base, 16, [one](std::string b, u64) { one(&Parts::head, std::move(b)); });
-        debug_read_bytes(base + 0x30, 4, [one](std::string b, u64) { one(&Parts::irq, std::move(b)); });
-        debug_read_bytes(base + 0x3C, 8, [one](std::string b, u64) { one(&Parts::pads, std::move(b)); });
-        debug_read_bytes(base + 0xC8, 0x60, [one](std::string b, u64) { one(&Parts::sms, std::move(b)); });
+        core_.read_memory(base, 16, [one](std::string b, u64) { one(&Parts::head, std::move(b)); });
+        core_.read_memory(base + 0x30, 4, [one](std::string b, u64) { one(&Parts::irq, std::move(b)); });
+        core_.read_memory(base + 0x3C, 8, [one](std::string b, u64) { one(&Parts::pads, std::move(b)); });
+        core_.read_memory(base + 0xC8, 0x60, [one](std::string b, u64) { one(&Parts::sms, std::move(b)); });
     }
 }
 
 // The project's programs, on a worker: pioasm's headers, and a .pio with
 // none assembled here (pioasm's C output on its standard output), each
 // with its lines in its .pio. Put in the PIO tab when they are found.
-void App::pio_programs_find(const std::string& root) {
-    PioUi& ui = *pioui_;
+void PioFeature::programs_find(const std::string& root) {
+    PioUi& ui = *ui_;
     ui.programs_root = root;
     ui.finding = true;
     const u64 gen = ++ui.finding_gen;
-    cpp_job([root, gen](std::stop_token stop) -> std::function<void(App&)> {
+    core_.job([this, root, gen](std::stop_token stop) -> std::function<void()> {
         std::vector<PioProgram> programs;
         std::string note;
         std::vector<std::string> pios, headers;
@@ -267,27 +268,26 @@ void App::pio_programs_find(const std::string& root) {
             for (const auto& [name, lines] : lines_of[p.source])
                 if (name == p.name && lines.size() == p.words.size()) p.lines = lines;
         }
-        return [gen, programs = std::move(programs), note = std::move(note)](App& app) mutable {
-            if (!app.pioui_ || app.pioui_->finding_gen != gen) return;  // (asked again since)
-            PioUi& u = *app.pioui_;
+        return [this, gen, programs = std::move(programs), note = std::move(note)] mutable {
+            if (!ui_ || ui_->finding_gen != gen) return;  // (asked again since)
+            PioUi& u = *ui_;
             u.finding = false, u.programs_known = true;
             u.programs = std::move(programs), u.note = std::move(note);
-            app.pio_fill(-1);
+            fill(-1);
         };
     });
 }
 
 // Found again when next wanted: after a build (its headers made anew), a
 // .pio saved, or r.
-void App::pio_programs_forget() {
-    if (pioui_) pioui_->programs_known = false;
+void PioFeature::programs_forget() {
+    if (ui_) ui_->programs_known = false;
 }
 
-void App::pio_fill(i64 at) {
-    PioUi& ui = *pioui_;
-    Doc* d = ui.doc ? find_doc(ui.doc) : nullptr;
-    if (!d) return;
-    if (at < 0) at = static_cast<i64>(d->ed.buf.line_of(d->ed.cursor()));
+void PioFeature::fill(i64 at) {
+    PioUi& ui = *ui_;
+    if (!core_.tab_open(ui.doc)) return;
+    if (at < 0) at = core_.tab_cursor_line(ui.doc);
     std::string text;
     std::vector<u32> off;
     std::vector<u8> style;
@@ -319,30 +319,30 @@ void App::pio_fill(i64 at) {
         if (!ui.note.empty()) line(ui.note, 4);
     }
     if (!text.empty() && text.back() == '\n') text.pop_back(), ui.lines.pop_back();
-    debug_tab_fill(*d, std::move(text), std::move(off), std::move(style), std::min<i64>(at, static_cast<i64>(ui.lines.size()) - 1), 0);
+    core_.view_fill(ui.doc, std::move(text), std::move(off), std::move(style), std::min<i64>(at, static_cast<i64>(ui.lines.size()) - 1), 0);
 }
 
-bool App::pio_key(const SDL_KeyboardEvent& k) {
-    if (!pioui_ || !pioui_->doc || pane_->doc->id != pioui_->doc) return false;
+bool PioFeature::key(const SDL_KeyboardEvent& k) {
+    if (!ui_ || !ui_->doc || !core_.tab_in_front(ui_->doc)) return false;
     if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI | SDL_KMOD_SHIFT)) return false;
-    if (cfg_.modal && vim_->mode() != Vim::kNormal) return false;
-    PioUi& ui = *pioui_;
+    if (!core_.view_keys()) return false;
+    PioUi& ui = *ui_;
     if (k.key == SDLK_R) {
-        term_drop_text_ = true;
-        if (!debug_board_stopped()) return notify("The PIO's state machines are read while a board's session is stopped", 1), true;
+        core_.key_taken();
+        if (!core_.board_stopped()) return core_.notify("The PIO's state machines are read while a board's session is stopped", 1), true;
         ui.programs_known = false;  // (and the project's programs found again)
-        pio_read();
+        read();
         return true;
     }
     if (k.key != SDLK_RETURN && k.key != SDLK_KP_ENTER) return false;
-    term_drop_text_ = true;
-    const u64 at = pane_->doc->ed.buf.line_of(pane_->doc->ed.cursor());
+    core_.key_taken();
+    const u64 at = core_.front_cursor_line();
     if (at >= ui.lines.size()) return true;
     const PioLine& l = ui.lines[at];
-    if (l.program < 0 || static_cast<size_t>(l.program) >= ui.programs.size()) return notify("No program of the project's is known to be on this machine (its .pio.h, or a .pio pioasm assembles)"), true;
+    if (l.program < 0 || static_cast<size_t>(l.program) >= ui.programs.size()) return core_.notify("No program of the project's is known to be on this machine (its .pio.h, or a .pio pioasm assembles)"), true;
     const PioProgram& p = ui.programs[static_cast<size_t>(l.program)];
     const i64 src = static_cast<size_t>(l.index) < p.lines.size() ? p.lines[static_cast<size_t>(l.index)] : -1;
-    if (!p.source.empty() && src >= 0) return go_to_place(p.source, static_cast<u32>(src + 1), 0), true;
+    if (!p.source.empty() && src >= 0) return core_.go_to(p.source, static_cast<u32>(src + 1), 0), true;
     // (No .pio found for its header: the header's line of that word.)
     std::string text;
     if (fs_read(p.header, &text, 1u << 20)) {
@@ -353,19 +353,18 @@ bool App::pio_key(const SDL_KeyboardEvent& k) {
             const size_t nl = std::min(text.find('\n', s), text.size());
             const std::string_view ln(text.data() + s, nl - s);
             if (ln.find(p.name + "_program_instructions[]") != std::string_view::npos) in = true;
-            if (in && ln.find(want) != std::string_view::npos) return go_to_place(p.header, n, 0), true;
+            if (in && ln.find(want) != std::string_view::npos) return core_.go_to(p.header, n, 0), true;
             s = nl + 1, ++n;
         }
     }
-    notify(p.name + "'s .pio was not found in the project");
+    core_.notify(p.name + "'s .pio was not found in the project");
     return true;
 }
 
-std::string App::pio_dump() {
-    if (!pioui_ || !pioui_->doc) return "no pio tab";
-    Doc* d = find_doc(pioui_->doc);
-    if (!d) return "no pio tab";
-    std::string out = d->ed.buf.text(0, d->ed.buf.size());
+std::string PioFeature::dump() {
+    if (!ui_ || !ui_->doc) return "no pio tab";
+    if (!core_.tab_open(ui_->doc)) return "no pio tab";
+    std::string out = core_.tab_text(ui_->doc);
     for (char& c : out)
         if (c == '\n') c = '|';
     return out;
@@ -373,9 +372,9 @@ std::string App::pio_dump() {
 
 // ---------------------------------------------------------------- pioasm's check
 
-void App::pio_source_check(const std::string& path) {
-    if (!pioui_) pioui_ = std::make_shared<PioUi>();
-    PioUi& u = *pioui_;
+void PioFeature::source_check(const std::string& path) {
+    if (!ui_) ui_ = std::make_shared<PioUi>();
+    PioUi& u = *ui_;
     const std::string full = full_path(path);
     u.programs_known = false;  // (its program, as the PIO tab knows it, found again next time)
     if (is_remote(full)) return;  // (another machine's: its build checks it)
@@ -388,8 +387,8 @@ void App::pio_source_check(const std::string& path) {
         u.busy = true, u.ended = false;
     }
     if (u.worker.joinable()) u.worker.join();
-    const std::string root = build_root().empty() ? parent_of(full) : build_root();
-    u.worker = std::jthread([&u, full, root](std::stop_token stop) {
+    const std::string root = core_.build_root().empty() ? parent_of(full) : core_.build_root();
+    u.worker = std::jthread([this, &u, full, root](std::stop_token stop) {
         const std::string pioasm = pioasm_find(root);
         std::vector<BuildProblem> found;
         std::string why;
@@ -405,9 +404,9 @@ void App::pio_source_check(const std::string& path) {
     });
 }
 
-void App::pio_check_done() {
-    if (!pioui_) return;
-    PioUi& u = *pioui_;
+void PioFeature::check_done() {
+    if (!ui_) return;
+    PioUi& u = *ui_;
     std::vector<BuildProblem> found;
     std::string again;
     {
@@ -418,11 +417,10 @@ void App::pio_check_done() {
         again = std::exchange(u.again, {});
     }
     if (u.worker.joinable()) u.worker.join();
-    if (!u.heading) u.heading = next_doc_id_++;
-    build_forget(u.heading);
-    if (!found.empty()) build_crashes(u.heading, "PIO (pioasm)", std::move(found));
-    if (!again.empty()) pio_source_check(again);
-    dirty_ = true;
+    if (u.heading) core_.forget_problems(u.heading);
+    if (!found.empty()) core_.problems(&u.heading, "PIO (pioasm)", std::move(found));
+    if (!again.empty()) source_check(again);
+    core_.redraw();
 }
 
 

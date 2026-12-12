@@ -26,6 +26,7 @@ class TableSource;
 struct Config;
 struct FileCoverage;
 struct SyntaxStructure;
+struct Svd;
 struct BuildTask;
 struct BuildProblem;
 
@@ -110,6 +111,15 @@ public:
     // A program started in the debugger, once, the run configuration left
     // as it is.
     virtual void debug_once(const std::string& program, const std::string& args, const std::string& cwd) = 0;
+    // The board being debugged: whether it is stopped, what stopped it (a
+    // fault's name, "" for none), its memory read (`then` given the bytes
+    // and where they were read from), a line given to its debugger (`then`
+    // given whether it took it and what it said), its SVD (null: none).
+    virtual bool board_stopped() = 0;
+    virtual std::string fault_title() = 0;
+    virtual void read_memory(u64 addr, u64 len, std::function<void(std::string, u64)> then) = 0;
+    virtual void debugger_line(const std::string& line, std::function<void(bool, std::string)> then) = 0;
+    virtual const Svd* svd() = 0;
     // The lines the last run with coverage ran in a file (null: none).
     virtual const FileCoverage* coverage_of(const std::string& path) = 0;
 
@@ -195,8 +205,11 @@ public:
     // Whether a tab is open, whether it is the one in front; its text.
     virtual bool tab_open(u64 id) = 0;
     virtual bool tab_in_front(u64 id) = 0;
-    // The line its cursor is on (-1: it is not open).
+    // The line its cursor is on (-1: it is not open), and that line's text.
     virtual i64 tab_cursor_line(u64 id) = 0;
+    virtual std::string tab_cursor_text(u64 id) = 0;
+    // Style 5 in a view's text drawn as a fault is (the problems' red).
+    virtual void view_faults(u64 id) = 0;
     virtual std::string tab_text(u64 id) = 0;
     // Whether a key pressed in a view is the view's to take (not while Vim
     // inserts or selects); the text the key would type dropped, as the view
@@ -228,6 +241,8 @@ public:
     // A set of problems in the Problems list under `title`, in place of the
     // set's last ones (*set 0: a set made, its number kept there).
     virtual void problems(u64* set, const std::string& title, std::vector<BuildProblem> found) = 0;
+    // A set of problems taken out of the Problems list.
+    virtual void forget_problems(u64 set) = 0;
     // Problems blit found itself, a group of their own named `name`, of a
     // kind (`kind`: the tool's, for where they came from).
     virtual void own_problems(const std::string& name, const std::string& kind, std::vector<BuildProblem> found) = 0;
@@ -239,6 +254,8 @@ public:
     // `work` run on a worker thread (stop: blit is closing), what it gives
     // back then run on the main thread.
     virtual void job(std::function<std::function<void()>(std::stop_token)> work) = 0;
+    // The window drawn again: what a feature shows has changed.
+    virtual void redraw() = 0;
     virtual MainQueue& main_queue() = 0;
 };
 

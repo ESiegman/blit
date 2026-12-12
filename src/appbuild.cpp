@@ -9,6 +9,8 @@
 #include <cmath>
 
 #include "app.hpp"
+#include "appcrash.hpp"
+#include "apppio.hpp"
 #include "appcoz.hpp"
 #include "appomniprobe.hpp"
 #include "pathmap.hpp"
@@ -143,7 +145,7 @@ u64 App::build_terminal(u64 near, u64 old, const std::string& dir, const std::st
     if (!near || !find_doc(near, &into)) into = dock_show(editing);
     if (!into) into = editing;  // (no room for another split)
     pane_ = into;
-    const CrashOptions crash = crash_options(task, cmd);
+    const CrashOptions crash = crash_decode().options(task, cmd);
     // (A flash's tool's command first, dim: what writes the chip, seen.)
     const std::string hint = task && !task->shown.empty() ? "$ " + task->shown : std::string();
     const u64 doc = term_open(dir, matlab_warm(cmd, dir), title, hint, false, script_matchers(problems), &crash);
@@ -395,7 +397,7 @@ void App::build_ended(u64 doc, int status, const std::string& missing) {
     test_junit_again();  // (a run that wrote a JUnit report: its results)
     test_after_build(doc, status);  // (a build that made test programs: their tests listed, as they list them)
     sv_run_ended(doc, status);  // (a simulation configuration's run: its log's assertions)
-    pio_programs_forget();      // (pioasm's headers it may have made: the PIO tab's programs found again)
+    pio().programs_forget();      // (pioasm's headers it may have made: the PIO tab's programs found again)
     // (A command's run that something waits for: told how it ended.)
     if (const auto it = ended_then_.find(doc); it != ended_then_.end()) {
         const std::function<void(int)> then = std::move(it->second);

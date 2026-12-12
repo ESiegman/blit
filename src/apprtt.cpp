@@ -36,6 +36,7 @@
 #include <thread>
 
 #include "app.hpp"
+#include "appcrash.hpp"
 #include "boarddebug.hpp"
 #include "crashscan.hpp"
 #include "dap.hpp"
@@ -356,7 +357,7 @@ u64 App::rtt_tab(const BuildTask& c, const std::string& elf, const StreamPlan& p
     spec.dir = build_root();
     std::string host, there;
     if (split_remote(elf, &host, &there) && !p.pushed) spec.dial = forward_dial(host);  // (its port there, through the agent)
-    return term_open_link(std::move(spec), crash_options_of(&c), false);
+    return term_open_link(std::move(spec), crash_decode().options_of(&c), false);
 }
 
 // What the SWO trace's DWT packets have said (itm.hpp): the exceptions by
@@ -831,7 +832,7 @@ void App::rtt_sync() {
                     spec.plan = p;
                     spec.pushed = true;
                     spec.dir = build_root();
-                    doc = term_open_link(std::move(spec), crash_options_of(c), false);
+                    doc = term_open_link(std::move(spec), crash_decode().options_of(c), false);
                 }
                 u.prs_tabs[ch] = doc;
                 u.prs->request("rttWindowOpened", "{\"channelNumber\":" + std::to_string(ch) + ",\"windowIsOpen\":true}");

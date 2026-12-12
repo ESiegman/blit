@@ -7,14 +7,15 @@
 // reads it all again. Zephyr's and ThreadX's threads are read the same
 // way, and FreeRTOS's heap with its tasks.
 #include <algorithm>
+#include <memory>
 
-#include "app.hpp"
+#include "apprtos.hpp"
 #include "rtos.hpp"
 #include "vim.hpp"
 
 namespace blit {
 
-struct App::RtosUi {
+struct RtosFeature::RtosUi {
     u64 doc = 0;
     u64 gen = 0;           // (a read under way: its stop's; a later one drops its answers)
     u64 stops = 0, read_at = 0;  // (the board's stops, and the one last read)
@@ -33,37 +34,37 @@ struct App::RtosUi {
     std::vector<Line> lines;
 };
 
-void App::rtos_show() {
-    if (!rtosui_) rtosui_ = std::make_shared<RtosUi>();
-    debug_tab(rtosui_->doc, "Kernel");
+void RtosFeature::show() {
+    if (!ui_) ui_ = std::make_shared<RtosUi>();
+    core_.view_open(&ui_->doc, "Kernel");
     // (Read at this stop if it has not been: shown again, as it is.)
-    if (debug_board_stopped() && rtosui_->read_at != rtosui_->stops) rtos_read();
-    else rtos_fill(-1);
+    if (core_.board_stopped() && ui_->read_at != ui_->stops) read();
+    else fill(-1);
 }
 
-void App::rtos_stopped(bool stopped) {
-    if (!rtosui_) rtosui_ = std::make_shared<RtosUi>();
-    RtosUi& ui = *rtosui_;
+void RtosFeature::stopped(bool stopped) {
+    if (!ui_) ui_ = std::make_shared<RtosUi>();
+    RtosUi& ui = *ui_;
     if (stopped) ++ui.stops;
-    if (!ui.doc || !find_doc(ui.doc)) return;
-    if (stopped) return rtos_read();
-    if (ui.reading) ++ui.gen, ui.reading = false, rtos_fill(-1);  // (the session ended: what was read is kept)
+    if (!ui.doc || !core_.tab_open(ui.doc)) return;
+    if (stopped) return read();
+    if (ui.reading) ++ui.gen, ui.reading = false, fill(-1);  // (the session ended: what was read is kept)
 }
 
-bool App::rtos_busy() const { return rtosui_ && rtosui_->reading; }
+bool RtosFeature::busy() const { return ui_ && ui_->reading; }
 
-void App::rtos_read() {
-    RtosUi& ui = *rtosui_;
+void RtosFeature::read() {
+    RtosUi& ui = *ui_;
     const u64 gen = ++ui.gen;
     ui.read_at = ui.stops;
     ui.reading = true;
     ui.rounds = 0;
     ui.why.clear();
     ui.memory.clear();
-    rtos_fill(-1);
-    debug_repl(rtos_layout_command(), [this, gen](bool ok, std::string out) {
-        if (!rtosui_ || rtosui_->gen != gen) return;
-        RtosUi& u = *rtosui_;
+    fill(-1);
+    core_.debugger_line(rtos_layout_command(), [this, gen](bool ok, std::string out) {
+        if (!ui_ || ui_->gen != gen) return;
+        RtosUi& u = *ui_;
         u.layout = {};
         if (!ok || !u.layout.read(out)) {
             const size_t nl = out.find('\n');
@@ -73,33 +74,33 @@ void App::rtos_read() {
             u.why = ok ? std::string("This firmware has no FreeRTOS, Zephyr or ThreadX kernel that gdb can see (or its types were built without -g)")
                        : "gdb gave no layout of the kernel's structures" + (out.empty() ? std::string() : ": " + out.substr(0, nl));
             u.reading = false, u.read_once = true;
-            return rtos_fill(-1);
+            return fill(-1);
         }
-        rtos_round();
+        round();
     });
 }
 
 // One pass of the walk; what it wanted read, and another pass once it is.
-void App::rtos_round() {
-    RtosUi& ui = *rtosui_;
+void RtosFeature::round() {
+    RtosUi& ui = *ui_;
     rtos_walk(ui.layout, ui.memory, &ui.view);
     const std::vector<std::pair<u64, u64>> want = ui.memory.wanted();
-    if (want.empty() || ++ui.rounds > 64 || !debug_board_stopped()) {
-        if (want.empty() && debug_board_stopped()) return rtos_where();
+    if (want.empty() || ++ui.rounds > 64 || !core_.board_stopped()) {
+        if (want.empty() && core_.board_stopped()) return where();
         ui.reading = false, ui.read_once = true;
-        return rtos_fill(-1);
+        return fill(-1);
     }
     ui.memory.clear_wanted();
     const u64 gen = ui.gen;
     ui.pending = want.size() + 1;  // (one held until all are asked: an answer can come at once)
     auto one = [this, gen] {
-        if (!rtosui_ || rtosui_->gen != gen) return;
-        if (--rtosui_->pending == 0) rtos_round();
+        if (!ui_ || ui_->gen != gen) return;
+        if (--ui_->pending == 0) round();
     };
     for (const auto& [addr, len] : want)
-        debug_read_bytes(addr, len, [this, gen, addr, len, one](std::string bytes, u64) {
-            if (!rtosui_ || rtosui_->gen != gen) return;
-            rtosui_->memory.take(addr, bytes, len);
+        core_.read_memory(addr, len, [this, gen, addr, len, one](std::string bytes, u64) {
+            if (!ui_ || ui_->gen != gen) return;
+            ui_->memory.take(addr, bytes, len);
             one();
         });
     one();
@@ -110,13 +111,13 @@ void App::rtos_round() {
 // gdb unwinds from them (the core's registers set to them, then put back),
 // so that a blocked task shows the code path that got it there, through
 // probe-rs's gdb server too, which has no RTOS threads of its own.
-void App::rtos_where() {
-    RtosUi& ui = *rtosui_;
+void RtosFeature::where() {
+    RtosUi& ui = *ui_;
     const u64 gen = ui.gen;
     auto done = [this] {
-        RtosUi& u = *rtosui_;
+        RtosUi& u = *ui_;
         u.reading = false, u.read_once = true;
-        rtos_fill(-1);
+        fill(-1);
     };
     std::vector<size_t> tasks;
     if (ui.view.kernel == "FreeRTOS")
@@ -126,21 +127,21 @@ void App::rtos_where() {
     auto saved = std::make_shared<std::vector<std::pair<u64, std::vector<std::pair<std::string, u64>>>>>();
     auto pending = std::make_shared<size_t>(tasks.size() + 1);
     auto one = [this, gen, saved, pending, done] {
-        if (!rtosui_ || rtosui_->gen != gen || --*pending) return;
-        if (saved->empty() || !debug_board_stopped()) return done();
-        debug_repl(rtos_where_command(*saved), [this, gen, done](bool ok, std::string out) {
-            if (!rtosui_ || rtosui_->gen != gen) return;
+        if (!ui_ || ui_->gen != gen || --*pending) return;
+        if (saved->empty() || !core_.board_stopped()) return done();
+        core_.debugger_line(rtos_where_command(*saved), [this, gen, done](bool ok, std::string out) {
+            if (!ui_ || ui_->gen != gen) return;
             if (ok)
                 for (const auto& [tcb, at] : rtos_where_read(out))
-                    for (RtosTask& t : rtosui_->view.tasks)
+                    for (RtosTask& t : ui_->view.tasks)
                         if (t.tcb == tcb) t.at = at;
             done();
         });
     };
     for (const size_t i : tasks) {
         const RtosTask& t = ui.view.tasks[i];
-        debug_read_bytes(t.top, 160, [this, gen, saved, one, tcb = t.tcb, top = t.top](std::string bytes, u64) {
-            if (!rtosui_ || rtosui_->gen != gen) return;
+        core_.read_memory(t.top, 160, [this, gen, saved, one, tcb = t.tcb, top = t.top](std::string bytes, u64) {
+            if (!ui_ || ui_->gen != gen) return;
             std::vector<std::pair<std::string, u64>> regs;
             if (cortex_m_saved(bytes, top, &regs)) saved->emplace_back(tcb, std::move(regs));
             one();
@@ -149,11 +150,10 @@ void App::rtos_where() {
     one();
 }
 
-void App::rtos_fill(i64 at) {
-    RtosUi& ui = *rtosui_;
-    Doc* d = ui.doc ? find_doc(ui.doc) : nullptr;
-    if (!d) return;
-    if (at < 0) at = static_cast<i64>(d->ed.buf.line_of(d->ed.cursor()));
+void RtosFeature::fill(i64 at) {
+    RtosUi& ui = *ui_;
+    if (!core_.tab_open(ui.doc)) return;
+    if (at < 0) at = core_.tab_cursor_line(ui.doc);
     std::string text;
     std::vector<u32> off;
     std::vector<u8> style;
@@ -192,7 +192,7 @@ void App::rtos_fill(i64 at) {
         add(freertos ? "Tasks" : "Threads", 3), line();
         // (Stopped at a fault: the task that was running is the one that
         // faulted, and says so, not "running".)
-        const std::string fault = debug_fault_title();
+        const std::string fault = core_.fault_title();
         for (size_t i = 0; i < v.tasks.size(); ++i) {
             RtosTask t = v.tasks[i];
             const bool faulted = !fault.empty() && t.state == "running";
@@ -219,55 +219,51 @@ void App::rtos_fill(i64 at) {
         }
     }
     if (!text.empty() && text.back() == '\n') text.pop_back(), ui.lines.pop_back();
-    debug_tab_fill(*d, std::move(text), std::move(off), std::move(style), std::min<i64>(at, static_cast<i64>(ui.lines.size()) - 1), 0);
-    d->style_bits[5] = kInkDiagnostic << kCellInkShift;  // (a task that faulted)
+    core_.view_fill(ui.doc, std::move(text), std::move(off), std::move(style), std::min<i64>(at, static_cast<i64>(ui.lines.size()) - 1), 0);
+    core_.view_faults(ui.doc);  // (a task that faulted)
 }
 
-bool App::rtos_key(const SDL_KeyboardEvent& k) {
-    if (!rtosui_ || !rtosui_->doc || pane_->doc->id != rtosui_->doc) return false;
+bool RtosFeature::key(const SDL_KeyboardEvent& k) {
+    if (!ui_ || !ui_->doc || !core_.tab_in_front(ui_->doc)) return false;
     if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI | SDL_KMOD_SHIFT)) return false;
-    if (cfg_.modal && vim_->mode() != Vim::kNormal) return false;
-    RtosUi& ui = *rtosui_;
-    const u64 at = pane_->doc->ed.buf.line_of(pane_->doc->ed.cursor());
+    if (!core_.view_keys()) return false;
+    RtosUi& ui = *ui_;
+    const u64 at = core_.front_cursor_line();
     if (k.key == SDLK_R) {
-        term_drop_text_ = true;
-        if (!debug_board_stopped()) return notify("The kernel's objects are read while a board's session is stopped", 1), true;
-        rtos_read();
+        core_.key_taken();
+        if (!core_.board_stopped()) return core_.notify("The kernel's objects are read while a board's session is stopped", 1), true;
+        read();
         return true;
     }
     if (k.key != SDLK_RETURN && k.key != SDLK_KP_ENTER) return false;
-    term_drop_text_ = true;
+    core_.key_taken();
     if (at >= ui.lines.size()) return true;
     const RtosUi::Line ln = ui.lines[at];
     const RtosView& v = ui.view;
     auto to = [&](int kind, size_t i) {
         for (size_t l = 0; l < ui.lines.size(); ++l)
-            if (ui.lines[l].kind == kind && ui.lines[l].i == i) return rtos_fill(static_cast<i64>(l)), true;
+            if (ui.lines[l].kind == kind && ui.lines[l].i == i) return fill(static_cast<i64>(l)), true;
         return false;
     };
     if (ln.kind == 1) {
         const RtosTask& t = v.tasks[ln.i];
         for (size_t q = 0; q < v.queues.size(); ++q)
             if (t.event_list && (t.event_list == v.queues[q].send_list || t.event_list == v.queues[q].receive_list)) return to(2, q), true;
-        notify(t.name + (t.waiting.empty() ? " waits on nothing" : " waits for " + t.waiting + ", which the registry does not name"));
+        core_.notify(t.name + (t.waiting.empty() ? " waits on nothing" : " waits for " + t.waiting + ", which the registry does not name"));
     } else if (ln.kind == 2) {
         const RtosQueue& q = v.queues[ln.i];
         for (size_t t = 0; t < v.tasks.size(); ++t)
             if (q.holder && v.tasks[t].tcb == q.holder) return to(1, t), true;
-        notify(q.name + (q.kind.ends_with("mutex") ? " is held by no task" : ": no holder (not a mutex)"));
+        core_.notify(q.name + (q.kind.ends_with("mutex") ? " is held by no task" : ": no holder (not a mutex)"));
     }
     return true;
 }
 
-std::string App::rtos_dump(bool cursor) {
-    if (!rtosui_ || !rtosui_->doc) return "no kernel tab";
-    Doc* d = find_doc(rtosui_->doc);
-    if (!d) return "no kernel tab";
-    if (cursor) {
-        const u64 l = d->ed.buf.line_of(d->ed.cursor());
-        return d->ed.buf.text(d->ed.buf.line_start(l), d->ed.line_end(l) - d->ed.buf.line_start(l));
-    }
-    std::string out = d->ed.buf.text(0, d->ed.buf.size());
+std::string RtosFeature::dump(bool cursor) {
+    if (!ui_ || !ui_->doc) return "no kernel tab";
+    if (!core_.tab_open(ui_->doc)) return "no kernel tab";
+    if (cursor) return core_.tab_cursor_text(ui_->doc);
+    std::string out = core_.tab_text(ui_->doc);
     for (char& c : out)
         if (c == '\n') c = '|';
     return out;

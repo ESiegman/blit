@@ -18,6 +18,8 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appcrash.hpp"
+#include "apprtos.hpp"
 #include "appkconfig.hpp"
 #include "appstack.hpp"
 #include "debugger.hpp"
@@ -2106,9 +2108,9 @@ void App::run_script(const char* script) {
             const std::string what = arg.substr(0, eq), want = eq == std::string::npos ? std::string() : arg.substr(eq + 1);
             if (!settle_until([&] { return emb_dump(what).find(want) != std::string::npos; }, 10'000)) std::fprintf(stderr, "embwait: %s\n", emb_dump(what).c_str());
         } else if (verb == "rtosdump") {  // the Kernel tab's lines, joined by |; rtosdump:cursor, its cursor's line (apprtos.cpp)
-            std::fprintf(stderr, "%s\n", rtos_dump(arg == "cursor").c_str());
+            std::fprintf(stderr, "%s\n", rtos().dump(arg == "cursor").c_str());
         } else if (verb == "rtoswait") {  // rtoswait:TEXT, the Kernel tab read, with TEXT in it (30 s at most)
-            if (!settle_until([&] { return !rtos_busy() && rtos_dump().find(arg) != std::string::npos; }, 30'000)) std::fprintf(stderr, "rtoswait: %s\n", rtos_dump().c_str());
+            if (!settle_until([&] { return !rtos().busy() && rtos().dump().find(arg) != std::string::npos; }, 30'000)) std::fprintf(stderr, "rtoswait: %s\n", rtos().dump().c_str());
         } else if (verb == "iocdump") {  // iocdump: the Pins tab's lines, joined by |; iocdump:layout, its package's layout (appioc.cpp)
             std::fprintf(stderr, "%s\n", ioc_dump(arg).c_str());
         } else if (verb == "iocwait") {  // iocwait:TEXT, the Pins tab has TEXT in it, and the package is painted (30 s at most)
@@ -2274,7 +2276,7 @@ void App::run_script(const char* script) {
             }
             spec.plan.name = spec.plan.kind == "rtt" ? "RTT " + std::to_string(std::max(0, spec.plan.channel)) : "Board output";
             spec.dir = build_root().empty() ? default_workdir() : build_root();
-            term_open_link(std::move(spec), crash_options_of(nullptr), true);
+            term_open_link(std::move(spec), crash_decode().options_of(nullptr), true);
         } else if (verb == "rttdump") {  // the board streams' tabs (each "TITLE: state kind port kept gaps ..."), and OpenOCD's drivers' steps
             rtt_sync();
             std::fprintf(stderr, "%s\n", rtt_dump().c_str());
