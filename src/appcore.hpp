@@ -81,6 +81,13 @@ public:
     virtual GitSummary git_summary() = 0;
     virtual void git_ask(std::vector<std::string> args, const std::string& label, std::function<void(bool ok, std::string text)> then) = 0;
     virtual std::string default_workdir() = 0;
+    // The folders added beside the file tree's in the session, and those set
+    // (the file tree shown with them).
+    virtual std::vector<std::string> extra_folders() = 0;
+    virtual void set_extra_folders(const std::vector<std::string>& paths, bool show) = 0;
+    // Whether blit has a window (false: a test run's, which starts nothing
+    // apart).
+    virtual bool windowed() = 0;
     // `then` once the build's targets and configurations are known; the run
     // configuration chosen (null: none).
     virtual void when_built(std::function<void()> then) = 0;
@@ -88,6 +95,12 @@ public:
     // The Run button's run configuration if it has a board, else the first
     // that has one (null: none).
     virtual const BuildTask* board_config() = 0;
+    // The folder's build tasks and run configurations, as the Run button
+    // lists them.
+    virtual std::vector<BuildTask> build_tasks() = 0;
+    // The run configuration F5 debugs as a board (through its preset; null:
+    // none).
+    virtual const BuildTask* debug_board_config() = 0;
     // What Debug and Profile would run (the run configuration's program,
     // its arguments and folder); the program the folder's build made.
     virtual void debug_target(std::string* program, std::string* args, std::string* cwd) = 0;
@@ -105,6 +118,10 @@ public:
     // Its path only if the tab shows the file itself ("" for a page or a
     // version of it, which have titles of their own).
     virtual std::string front_file() = 0;
+    // Its tab's number (0 for none); a tab closed by its number, without
+    // asking (its file is to be opened again).
+    virtual u64 front_id() = 0;
+    virtual void close_tab(u64 id) = 0;
     virtual bool front_save() = 0;
     // Its text, and the line the cursor is on ("" for none).
     virtual std::string front_text() = 0;
@@ -157,6 +174,28 @@ public:
     virtual void open_waves(const std::string& path) = 0;
     virtual void open_trace(const std::string& path) = 0;
     virtual void open_picture(const std::string& path) = 0;
+    // A view of a feature's own in a tab: read-only text coloured in runs,
+    // opened under `title` (or brought to the front), its number kept in
+    // *id; given its text (from off[i] on, style[i]: 3 the accent, 4
+    // quieter), the cursor on `line` (-1: where it was) at byte `col` of it
+    // (false: the tab is closed).
+    virtual void view_open(u64* id, const char* title) = 0;
+    virtual bool view_fill(u64 id, std::string text, std::vector<u32> off, std::vector<u8> style, i64 line, u64 col) = 0;
+    // Whether a tab is open, whether it is the one in front; its text.
+    virtual bool tab_open(u64 id) = 0;
+    virtual bool tab_in_front(u64 id) = 0;
+    virtual std::string tab_text(u64 id) = 0;
+    // Whether a key pressed in a view is the view's to take (not while Vim
+    // inserts or selects); the text the key would type dropped, as the view
+    // took it.
+    virtual bool view_keys() = 0;
+    virtual void key_taken() = 0;
+    // A file opened with the cursor at a line and a byte in it (from 0),
+    // there once it has loaded; a file at a line and column (from 1; 0:
+    // none) in a split with text, a path printed elsewhere mapped to one
+    // here (false: none).
+    virtual void open_at(const std::string& path, u64 line, u64 col) = 0;
+    virtual bool go_to(const std::string& path, u32 line, u32 col) = 0;
     // A table tab named `name` of rows from elsewhere (made by `make` on a
     // worker); `enter` given a row's first cell when Enter is pressed on it.
     using TableMaker = std::function<std::unique_ptr<TableSource>(std::stop_token, std::function<void()>, std::string*)>;

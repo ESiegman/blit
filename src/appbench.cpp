@@ -18,6 +18,8 @@
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
+#include "appkconfig.hpp"
+#include "appstack.hpp"
 #include "debugger.hpp"
 #include "git.hpp"
 #include "lsp.hpp"
@@ -2094,9 +2096,9 @@ void App::run_script(const char* script) {
         } else if (verb == "boardtablewait") {  // the board's table read (or written and read), 30 s at most
             if (!settle_until([&] { return !board_table_busy(); }, 30'000)) std::fprintf(stderr, "boardtablewait: still reading\n");
         } else if (verb == "stackdump") {  // the Stack depth tab's lines, joined by | (appstack.cpp)
-            std::fprintf(stderr, "%s\n", stack_dump().c_str());
+            std::fprintf(stderr, "%s\n", stack_depth().dump().c_str());
         } else if (verb == "stackwait") {  // the stack usage files read (30 s at most)
-            if (!settle_until([&] { return !stack_busy(); }, 30'000)) std::fprintf(stderr, "stackwait: still reading\n");
+            if (!settle_until([&] { return !stack_depth().busy(); }, 30'000)) std::fprintf(stderr, "stackwait: still reading\n");
         } else if (verb == "embdump") {  // embdump:WHAT, appemb.cpp's: dma, cycles, gpio, clock, perms, frames, blocks, hover
             std::fprintf(stderr, "emb: %s\n", emb_dump(arg).c_str());
         } else if (verb == "embwait") {  // embwait:WHAT=TEXT, embdump:WHAT has TEXT in it (10 s at most)
@@ -2112,9 +2114,9 @@ void App::run_script(const char* script) {
         } else if (verb == "iocwait") {  // iocwait:TEXT, the Pins tab has TEXT in it, and the package is painted (30 s at most)
             if (!settle_until([&] { return !ioc_busy() && ioc_dump({}).find(arg) != std::string::npos; }, 30'000)) std::fprintf(stderr, "iocwait: %s\n", ioc_dump({}).c_str());
         } else if (verb == "kconfigdump") {  // the Kconfig tab's lines, joined by | (appkconfig.cpp)
-            std::fprintf(stderr, "%s\n", kconfig_dump().c_str());
+            std::fprintf(stderr, "%s\n", kconfig().dump().c_str());
         } else if (verb == "kconfigwait") {  // kconfigwait:TEXT, the Kconfig tab has TEXT in it (30 s at most)
-            if (!settle_until([&] { return kconfig_dump().find(arg) != std::string::npos; }, 30'000)) std::fprintf(stderr, "kconfigwait: %s\n", kconfig_dump().c_str());
+            if (!settle_until([&] { return kconfig().dump().find(arg) != std::string::npos; }, 30'000)) std::fprintf(stderr, "kconfigwait: %s\n", kconfig().dump().c_str());
         } else if (verb == "sizedump") {  // the Sizes tab's lines, joined by | (appsize.cpp)
             std::fprintf(stderr, "%s\n", size_dump().c_str());
         } else if (verb == "treemapdump") {  // what the treemap shows: its node, and its boxes' names and sizes

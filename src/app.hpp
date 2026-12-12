@@ -59,6 +59,11 @@ class SpiceFeature;
 class WokwiFeature;
 class MutationFeature;
 class KicadFeature;
+class KconfigFeature;
+class StackFeature;
+class FoldersFeature;
+class LfsFeature;
+class EspFeature;
 class ContainerFeature;
 class MatlabToolsFeature;
 class SyntaxDiffFeature;
@@ -938,18 +943,9 @@ private:
     bool board_table_busy() const;
     std::string board_table_dump();
     // Static stack depth from GCC's call graphs and stack usage files (appstack.cpp).
-    struct StackUi;
-    std::shared_ptr<StackUi> stackui_;
-    std::shared_ptr<const StackGraph> stack_graph() const;  // (appstack.cpp: the stack depths last worked out, if any)
     // The optimisation remarks last read ("Read the optimisation remarks…"),
     // each with its target: kept for the Inspector's "what the optimiser did".
     std::shared_ptr<const std::vector<std::pair<std::string, Remark>>> remarks_kept_;
-    void stack_show();
-    void stack_done();
-    bool stack_busy() const;
-    void stack_fill(i64 at);
-    bool stack_key(const SDL_KeyboardEvent& k);
-    std::string stack_dump();
     // An RTOS's kernel objects at a board's stop (apprtos.cpp, rtos.hpp): the Kernel tab.
     struct RtosUi;
     std::shared_ptr<RtosUi> rtosui_;
@@ -1032,14 +1028,6 @@ private:
     bool ioc_key(const SDL_KeyboardEvent& k);
     std::string ioc_dump(const std::string& what);
     // An ESP-IDF project's Kconfig through idf.py confserver (appkconfig.cpp).
-    struct KcUi;
-    std::shared_ptr<KcUi> kcui_;
-    void kconfig_open();
-    void kconfig_done();
-    void kconfig_fill(i64 at);
-    void kconfig_set(u32 item, const KcValue& v);
-    bool kconfig_key(const SDL_KeyboardEvent& k);
-    std::string kconfig_dump();
     struct SizeUi;
     std::shared_ptr<SizeUi> sizeui_;
     void size_open(const std::string& before = {});
@@ -1657,11 +1645,6 @@ private:
     std::map<u64, HexWait> hex_waits_;  // (a binary file's diff tab, by its document: what git show is still to give it)
     void hexdiff_pick(bool bytes);
     // An ESP32's partition table and NVS (appesp.cpp).
-    bool esp_parts_find(std::vector<EspPart>* parts, std::string* from, u32* flash, std::vector<std::string>* errors);
-    void esp_parts_show();
-    void esp_nvs_show_file(const std::string& path);
-    void esp_nvs_pick();
-    void esp_nvs_read();
     // GitLab through glab (appgitlab.cpp): merge requests and pipelines.
     bool gitlab_origin() const;
     void glab_run(std::vector<std::string> args, std::function<void(int, const std::string&, const std::string&)> done);
@@ -2697,10 +2680,6 @@ private:
     void trace_open(const std::string& path);
     void trace_memory();
     void triton_pick();
-    bool lfs_where(std::string* root, std::string* rel);
-    void lfs_fetch(bool all);
-    void lfs_lock(bool lock);
-    void lfs_show();
     void triton_open(const TritonKernel& k);
     bool trace_loading() const;
     void trace_layout(FrameDesc& fd);
@@ -2905,8 +2884,6 @@ private:
     void scpi_log_values(ScpiUi& u, const std::vector<std::pair<double, double>>& values);
     void scpi_send_lines();
     bool scpi_key(const SDL_KeyboardEvent& k);
-    void secboot_check_show();  // ESP32 secure boot and flash encryption checked (appsecboot.cpp)
-    void secboot_make_key();
     void py_imports_show();  // the project's Python import graph, cycles and import-linter contracts (apppyimports.cpp)
     u64 py_imports_problems_ = 0;
     void regex_test();  // a regular expression tried with Python's re on the selection or the file (apppyimports.cpp)
@@ -2914,22 +2891,6 @@ private:
     void debug_threads_show();  // the paused program's threads grouped by stack, its locks and their holders (appdebug.cpp)
     void lint_waive();  // "Waive the Verilator warning…": in the source or in the waiver file (applintwaive.cpp)
     void heap_trace_show();  // ESP-IDF's heap trace dump in the tab in front (appheaptrace.cpp)
-    // Filesystem images (appfsimage.cpp): built, flashed, unpacked and listed.
-    std::string fs_root();
-    bool fs_esp(std::string* chip, std::string* port);
-    void fs_partition_then(std::function<void(const EspPart&, FsKind)> fn);
-    void fs_build();
-    void fs_flash();
-    void fs_pick();
-    void fs_read_board();
-    void fs_unpack(const std::string& image, FsKind kind, u32 size);
-    struct FsLast {
-        FsKind kind{};
-        std::string out;
-        u32 size = 0, offset = 0;
-        bool esp = false;
-        std::string name;
-    } fs_last_;
     // A BLE explorer (appble.cpp): a scan, one device's GATT in a tab.
     struct BleUi;
     std::shared_ptr<BleUi> ble_;
@@ -3562,6 +3523,11 @@ private:
     WokwiFeature& wokwi();
     MutationFeature& mutation();
     KicadFeature& kicad();
+    KconfigFeature& kconfig();
+    StackFeature& stack_depth();
+    FoldersFeature& session_folders();
+    LfsFeature& lfs();
+    EspFeature& esp();
     ContainerFeature& dev_container();
     MatlabToolsFeature& matlab_tools();
     SyntaxDiffFeature& syntax_diff();
@@ -4081,9 +4047,6 @@ private:
     bool panel_has_extras() const;
     void panel_extras_set(const std::vector<std::string>& paths);
     std::string panel_extras_top(const std::string& path) const;  // the top folder a path is in (the first's, or another's), or ""
-    void session_folder_add();     // "Add a folder beside the project…"
-    void session_folder_remove();  // "Remove a folder added beside the project…"
-    void session_folder_window();  // "Open a folder in a new window…"
     std::string git_dump();
     void git_command(std::string_view name, const std::string& arg);  // an action by its name ("stage", "push")
     // Diff tabs whose changes can be staged a hunk or a line at a time, in

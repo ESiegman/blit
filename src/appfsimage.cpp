@@ -13,7 +13,8 @@
 #include <filesystem>
 #include <functional>
 
-#include "app.hpp"
+#include "appesp.hpp"
+#include "remote.hpp"
 #include "strutil.hpp"
 #include "flash.hpp"
 #include "build.hpp"
@@ -49,18 +50,12 @@ std::string size_words(u64 n) {
 
 }  // namespace
 
-std::string App::fs_root() {
-    std::string root = build_root();
-    if (root.empty() && panel_root()) root = *panel_root();
-    return root;
-}
-
 // The ESP32's chip and port (the board's run configuration), "" for none.
-bool App::fs_esp(std::string* chip, std::string* port) {
-    const std::string root = fs_root();
+bool EspFeature::board(std::string* chip, std::string* port) {
+    const std::string root = core_.work_root();
     std::string sdk;
     if (!root.empty()) fs_read(root + "/sdkconfig", &sdk, 1 << 20);
-    if (const BuildTask* c = board_config()) *chip = c->board.chip, *port = c->board.port;
+    if (const BuildTask* c = core_.board_config()) *chip = c->board.chip, *port = c->board.port;
     for (char& ch : *chip) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
     std::erase(*chip, '-');
     if (chip->empty()) *chip = sdkconfig_value(sdk, "CONFIG_IDF_TARGET");
@@ -70,17 +65,17 @@ bool App::fs_esp(std::string* chip, std::string* port) {
 
 // An ESP-IDF project's partitions that hold a filesystem (then fn), the
 // one picked when there are several.
-void App::fs_partition_then(std::function<void(const EspPart&, FsKind)> fn) {
+void EspFeature::fs_partition_then(std::function<void(const EspPart&, FsKind)> fn) {
     std::vector<EspPart> parts, found;
     std::vector<std::string> errors;
     std::string from;
     u32 flash = 0;
-    if (!esp_parts_find(&parts, &from, &flash, &errors)) return;
+    if (!parts_find(&parts, &from, &flash, &errors)) return;
     for (const EspPart& p : parts)
         if (p.type == "data" && (p.subtype == "spiffs" || p.subtype == "littlefs" || p.subtype == "fat" || p.subtype == "0x83")) found.push_back(p);
-    if (found.empty()) return notify("The partition table has no filesystem partition (data, spiffs, littlefs or fat)", 1);
+    if (found.empty()) return core_.notify("The partition table has no filesystem partition (data, spiffs, littlefs or fat)", 1);
     // (A spiffs partition with esp_littlefs in the project holds LittleFS: the component says so.)
-    const std::string root = fs_root();
+    const std::string root = core_.work_root();
     std::string deps;
     fs_read(root + "/main/idf_component.yml", &deps);
     const bool littlefs = deps.find("littlefs") != std::string::npos || fs_kind(root + "/managed_components/joltwallet__littlefs") == 2 ||
@@ -91,21 +86,21 @@ void App::fs_partition_then(std::function<void(const EspPart&, FsKind)> fn) {
     if (found.size() == 1) return fn(found.front(), kind_of(found.front()));
     std::vector<std::string> items;
     for (const EspPart& p : found) items.push_back(p.name + "  \xC2\xB7 " + fs_kind_name(kind_of(p)) + "  \xC2\xB7 " + hexs(p.offset) + ", " + size_words(p.size));
-    find_choose_item("Partition", items, [found, fn, kind_of](int i) {
+    core_.choose("Partition", items, [found, fn, kind_of](int i) {
         if (i >= 0 && static_cast<size_t>(i) < found.size()) fn(found[static_cast<size_t>(i)], kind_of(found[static_cast<size_t>(i)]));
     });
 }
 
-void App::fs_build() {
-    const std::string root = fs_root();
-    if (root.empty()) return notify("Open a project's folder first", 1);
+void EspFeature::fs_build() {
+    const std::string root = core_.work_root();
+    if (root.empty()) return core_.notify("Open a project's folder first", 1);
     std::string chip, port;
-    const bool esp = fs_esp(&chip, &port);
+    const bool esp = board(&chip, &port);
     auto with_folder = [this, root](std::function<void(const std::string&)> fn) {
-        find_choose(kFindFolder, "Files for the image", root + "/" + (fs_kind(root + "/data") == 2 ? "data/" : ""), [this, fn](const std::string& p) {
+        core_.ask_folder("Files for the image", root + "/" + (fs_kind(root + "/data") == 2 ? "data/" : ""), [this, fn](const std::string& p) {
             if (p.empty()) return;
             const std::string dir = full_path(p);
-            if (fs_kind(dir) != 2) return notify(dir + " is not a folder", 1);
+            if (fs_kind(dir) != 2) return core_.notify(dir + " is not a folder", 1);
             fn(dir);
         });
     };
@@ -118,94 +113,90 @@ void App::fs_build() {
         (void)fs_mkdirs(outdir, &why);  // (what is made in it says if this failed)
         b.out = outdir + "/" + name + ".bin";
         fs_last_ = {kind, b.out, size, offset, esp, name};
-        const u64 term = build_command(root, fs_build_command(b), std::string("Build the ") + fs_kind_name(kind) + " image (" + name + ")");
-        ended_then_[term] = [this, b, kind](int status) {
+        core_.run_command(root, fs_build_command(b), std::string("Build the ") + fs_kind_name(kind) + " image (" + name + ")", [this, b, kind](int status) {
             if (status == 127)
-                return notify(std::string(kind == FsKind::kLittlefs ? "mklittlefs" : kind == FsKind::kSpiffs ? "mkspiffs (or ESP-IDF's spiffsgen.py)" : "mtools (or ESP-IDF's fatfsgen.py)") +
+                return core_.notify(std::string(kind == FsKind::kLittlefs ? "mklittlefs" : kind == FsKind::kSpiffs ? "mkspiffs (or ESP-IDF's spiffsgen.py)" : "mtools (or ESP-IDF's fatfsgen.py)") +
                                   " is not installed",
                               1);
-            if (status != 0) return notify("The image was not built: the output is in its tab", 1);
-            notify(std::string(fs_kind_name(kind)) + " image built: " + b.out + " (\"Flash the filesystem image\" writes it)");
-        };
+            if (status != 0) return core_.notify("The image was not built: the output is in its tab", 1);
+            core_.notify(std::string(fs_kind_name(kind)) + " image built: " + b.out + " (\"Flash the filesystem image\" writes it)");
+        });
     };
     if (esp) {
         return fs_partition_then([with_folder, go](const EspPart& p, FsKind kind) {
             with_folder([go, p, kind](const std::string& dir) { go(kind, p.size, p.offset, p.name, dir); });
         });
     }
-    find_choose(kFindInput, "Image: KIND SIZE ADDRESS (littlefs, spiffs or fat; for an RP2040 or RP2350 the flash address, 0x10...)",
+    core_.ask("Image: KIND SIZE ADDRESS (littlefs, spiffs or fat; for an RP2040 or RP2350 the flash address, 0x10...)",
                 fs_last_.out.empty() || fs_last_.esp ? std::string("littlefs 1M 0x10100000")
                                                       : std::string(fs_kind_name(fs_last_.kind)) + " " + std::to_string(fs_last_.size) + " " + hexs(fs_last_.offset),
                 [this, with_folder, go](const std::string& typed) {
                     char kind[32] = "", size[32] = "", addr[32] = "";
-                    if (std::sscanf(typed.c_str(), "%31s %31s %31s", kind, size, addr) != 3) return notify("Type the kind, size and address: littlefs 1M 0x10100000", 1);
+                    if (std::sscanf(typed.c_str(), "%31s %31s %31s", kind, size, addr) != 3) return core_.notify("Type the kind, size and address: littlefs 1M 0x10100000", 1);
                     const FsKind k = fs_kind_of(kind);
                     const u32 s = fs_size_of(size), a = static_cast<u32>(std::strtoul(addr, nullptr, 0));
-                    if (k == FsKind::kUnknown || !s) return notify("Not a kind (littlefs, spiffs, fat) and a size: " + typed, 1);
+                    if (k == FsKind::kUnknown || !s) return core_.notify("Not a kind (littlefs, spiffs, fat) and a size: " + typed, 1);
                     with_folder([go, k, s, a](const std::string& dir) { go(k, s, a, "filesystem", dir); });
                 });
 }
 
-void App::fs_flash() {
-    if (fs_last_.out.empty()) return notify("Build the filesystem image first (Build the filesystem image…)", 1);
-    if (fs_kind(fs_last_.out) != 1) return notify(fs_last_.out + " is not there: build it again", 1);
+void EspFeature::fs_flash() {
+    if (fs_last_.out.empty()) return core_.notify("Build the filesystem image first (Build the filesystem image…)", 1);
+    if (fs_kind(fs_last_.out) != 1) return core_.notify(fs_last_.out + " is not there: build it again", 1);
     std::string chip, port;
-    fs_esp(&chip, &port);
-    if (!fs_last_.esp && fs_last_.offset < 0x10000000) return notify("The image's address " + hexs(fs_last_.offset) + " is not in an RP2040's or RP2350's flash (0x10000000 on)", 1);
-    const u64 term = build_command(fs_root(), fs_flash_command(fs_last_.esp, chip, port, fs_last_.offset, fs_last_.out), "Flash the filesystem image (" + fs_last_.name + ")");
-    ended_then_[term] = [this, esp = fs_last_.esp](int status) {
-        if (status == 127) return notify(esp ? "esptool is not installed" : "picotool is not installed", 1);
-        if (status != 0) return notify("The filesystem image was not written: the output is in its tab", 1);
-        notify("The filesystem image is on the board");
-    };
+    board(&chip, &port);
+    if (!fs_last_.esp && fs_last_.offset < 0x10000000) return core_.notify("The image's address " + hexs(fs_last_.offset) + " is not in an RP2040's or RP2350's flash (0x10000000 on)", 1);
+    core_.run_command(core_.work_root(), fs_flash_command(fs_last_.esp, chip, port, fs_last_.offset, fs_last_.out), "Flash the filesystem image (" + fs_last_.name + ")", [this, esp = fs_last_.esp](int status) {
+        if (status == 127) return core_.notify(esp ? "esptool is not installed" : "picotool is not installed", 1);
+        if (status != 0) return core_.notify("The filesystem image was not written: the output is in its tab", 1);
+        core_.notify("The filesystem image is on the board");
+    });
 }
 
-void App::fs_pick() {
-    const std::string root = fs_root();
-    find_choose(kFindOpen, "Filesystem image", root.empty() ? std::string() : root + "/", [this](const std::string& p) {
+void EspFeature::fs_pick() {
+    const std::string root = core_.work_root();
+    core_.ask_file("Filesystem image", root.empty() ? std::string() : root + "/", [this](const std::string& p) {
         if (p.empty()) return;
         const std::string path = full_path(p);
         std::string head;
-        if (!fs_read(path, &head, 64 * 1024)) return notify("Cannot read " + path, 1);
+        if (!fs_read(path, &head, 64 * 1024)) return core_.notify("Cannot read " + path, 1);
         const u64 size = fs_size(path);
         const FsKind k = fs_image_kind(head);
         if (k != FsKind::kUnknown) return fs_unpack(path, k, static_cast<u32>(size));
         // (no magic: SPIFFS, or one blit cannot tell; asked)
-        find_choose_item("What is " + leaf(path) + "?", {"SPIFFS", "LittleFS", "FAT"}, [this, path, size](int i) {
+        core_.choose("What is " + leaf(path) + "?", {"SPIFFS", "LittleFS", "FAT"}, [this, path, size](int i) {
             if (i >= 0) fs_unpack(path, i == 0 ? FsKind::kSpiffs : i == 1 ? FsKind::kLittlefs : FsKind::kFat, static_cast<u32>(size));
         });
     });
 }
 
-void App::fs_read_board() {
+void EspFeature::fs_read_board() {
     std::string chip, port;
-    if (!fs_esp(&chip, &port)) return notify("Reading the filesystem off a board is for ESP-IDF projects (an RP2040's: picotool save -r, then Show a filesystem image…)", 1);
+    if (!board(&chip, &port)) return core_.notify("Reading the filesystem off a board is for ESP-IDF projects (an RP2040's: picotool save -r, then Show a filesystem image…)", 1);
     fs_partition_then([this, chip, port](const EspPart& p, FsKind kind) {
         const std::string dir = cache_dir() + "/fsimage";
         std::string why;
-        if (cache_dir().empty() || !fs_mkdirs(dir, &why)) return notify("Nowhere to keep the image read", 1);
+        if (cache_dir().empty() || !fs_mkdirs(dir, &why)) return core_.notify("Nowhere to keep the image read", 1);
         const std::string out = dir + "/" + p.name + ".bin";
         const std::string cmd = "if command -v esptool >/dev/null 2>&1; then E=esptool; else E=esptool.py; fi; \"$E\"" +
                                 (chip.starts_with("esp32") ? " --chip " + sh_word(chip) : std::string()) + (port.empty() ? std::string() : " -p " + sh_word(port)) + " read_flash " +
                                 hexs(p.offset) + " " + hexs(p.size) + " " + sh_word(out);
-        const u64 term = build_command(fs_root(), cmd, "Read the " + p.name + " partition");
-        ended_then_[term] = [this, out, kind, size = p.size, name = p.name](int status) {
-            if (status != 0) return notify("esptool could not read the " + name + " partition: its output is in its tab", 1);
+        core_.run_command(core_.work_root(), cmd, "Read the " + p.name + " partition", [this, out, kind, size = p.size, name = p.name](int status) {
+            if (status != 0) return core_.notify("esptool could not read the " + name + " partition: its output is in its tab", 1);
             std::string head;
             fs_read(out, &head, 64 * 1024);
             const FsKind seen = fs_image_kind(head);
             fs_unpack(out, seen != FsKind::kUnknown ? seen : kind, size);
-        };
+        });
     });
 }
 
 // An image unpacked into a folder in the cache, then its files listed on a page.
-void App::fs_unpack(const std::string& image, FsKind kind, u32 size) {
+void EspFeature::fs_unpack(const std::string& image, FsKind kind, u32 size) {
     const std::string dir = cache_dir() + "/fsimage/" + leaf(image) + ".files";
-    const u64 term = build_command(fs_root().empty() ? cache_dir() : fs_root(), fs_unpack_command(kind, image, size, dir), std::string("Unpack the ") + fs_kind_name(kind) + " image");
-    ended_then_[term] = [this, image, kind, dir](int status) {
-        if (status == 127) return notify(std::string(kind == FsKind::kLittlefs ? "mklittlefs" : kind == FsKind::kSpiffs ? "mkspiffs" : "mtools (mcopy)") + " is not installed", 1);
-        if (status != 0) return notify("The image could not be unpacked (not " + std::string(fs_kind_name(kind)) + ", or a different block size): the output is in its tab", 1);
+    core_.run_command(core_.work_root().empty() ? cache_dir() : core_.work_root(), fs_unpack_command(kind, image, size, dir), std::string("Unpack the ") + fs_kind_name(kind) + " image", [this, image, kind, dir](int status) {
+        if (status == 127) return core_.notify(std::string(kind == FsKind::kLittlefs ? "mklittlefs" : kind == FsKind::kSpiffs ? "mkspiffs" : "mtools (mcopy)") + " is not installed", 1);
+        if (status != 0) return core_.notify("The image could not be unpacked (not " + std::string(fs_kind_name(kind)) + ", or a different block size): the output is in its tab", 1);
         std::string md = "# " + leaf(image) + "\n\nA " + std::string(fs_kind_name(kind)) + " image, unpacked into `" + dir + "`.\n\n| File | Size |\n|---|---|\n";
         u64 total = 0;
         size_t n = 0;
@@ -223,8 +214,8 @@ void App::fs_unpack(const std::string& image, FsKind kind, u32 size) {
         };
         walk(dir, "");
         md += "\n" + std::to_string(n) + (n == 1 ? " file, " : " files, ") + size_words(total) + ".\n";
-        docs_open("Files: " + leaf(image), md);
-    };
+        core_.open_page("Files: " + leaf(image), md);
+    });
 }
 
 }  // namespace blit

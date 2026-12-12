@@ -18,6 +18,11 @@
 
 #include "addrsrc.hpp"
 #include "app.hpp"
+#include "appkconfig.hpp"
+#include "appstack.hpp"
+#include "appprojects.hpp"
+#include "applfs.hpp"
+#include "appesp.hpp"
 #include "appcontainer.hpp"
 #include "appmltbx.hpp"
 #include "appsyntaxdiff.hpp"
@@ -527,9 +532,9 @@ void App::commands_create() {
     own("Open a folder\xE2\x80\xA6", {key(SDLK_O, kP | kS)}, [this] {
         if (!native_dialog(kFindFolder)) find_open(kFindFolder);
     });
-    own("Add a folder beside the project\xE2\x80\xA6", {}, [this] { session_folder_add(); });
-    own("Remove a folder added beside the project\xE2\x80\xA6", {}, [this] { session_folder_remove(); });
-    own("Open a folder in a new window\xE2\x80\xA6", {}, [this] { session_folder_window(); });
+    own("Add a folder beside the project\xE2\x80\xA6", {}, [this] { session_folders().add(); });
+    own("Remove a folder added beside the project\xE2\x80\xA6", {}, [this] { session_folders().remove(); });
+    own("Open a folder in a new window\xE2\x80\xA6", {}, [this] { session_folders().window(); });
     // (From a remote project's window too: its folders are this machine's, not the server's.)
     own("Open a folder on this machine\xE2\x80\xA6", {}, [this] {
         const char* home = std::getenv("HOME");
@@ -1019,9 +1024,9 @@ void App::commands_create() {
     own("Git: Forget this branch's working set", {}, [this] { workset_forget(); });
     own("Git: Review the changes in call order\xE2\x80\xA6", {}, [this] { call_order().pick(); });
     own("Git: Mark a function of the review as reviewed (on or off)\xE2\x80\xA6", {}, [this] { call_order().mark(); });
-    own("Configure the project (Kconfig)", {}, [this] { kconfig_open(); });
+    own("Configure the project (Kconfig)", {}, [this] { kconfig().open(); });
     own("Show the CubeMX project's pins and clocks", {}, [this] { ioc_show(); });
-    own("Show the stack depth", {}, [this] { stack_show(); });
+    own("Show the stack depth", {}, [this] { stack_depth().show(); });
     own("Show the RTOS's tasks and queues", {}, [this] { rtos_show(); });
     own("Board actions\xE2\x80\xA6", {}, [this] { board_actions(); });
     // Embedded tools (appemb.cpp).
@@ -1312,18 +1317,18 @@ void App::commands_create() {
     own("Show the trace's GPU memory", {}, [this] { trace_memory(); });
     own("Show a Triton kernel's GPU code\xE2\x80\xA6", {}, [this] { triton_pick(); });
     own("Compare two arrays\xE2\x80\xA6", {}, [this] { array_cmp().compare_ask(); });
-    own("Fetch the Git LFS file", {}, [this] { lfs_fetch(false); });
-    own("Fetch the Git LFS files", {}, [this] { lfs_fetch(true); });
-    own("Lock the file (Git LFS)", {}, [this] { lfs_lock(true); });
-    own("Unlock the file (Git LFS)", {}, [this] { lfs_lock(false); });
-    own("Show the Git LFS files and locks", {}, [this] { lfs_show(); });
+    own("Fetch the Git LFS file", {}, [this] { lfs().fetch(false); });
+    own("Fetch the Git LFS files", {}, [this] { lfs().fetch(true); });
+    own("Lock the file (Git LFS)", {}, [this] { lfs().lock(true); });
+    own("Unlock the file (Git LFS)", {}, [this] { lfs().lock(false); });
+    own("Show the Git LFS files and locks", {}, [this] { lfs().show(); });
     own("Show the TODOs", {}, [this] { todos().show(); });
     own("Compare two folders\xE2\x80\xA6", {}, [this] { folder_compare_ask(); });
     own("Build the document (LaTeX or Typst)", {}, [this] { tex_build(); });
     own("Show the merge requests (GitLab)", {}, [this] { gitlab_mrs(); });
-    own("Show the partition table (ESP-IDF)", {}, [this] { esp_parts_show(); });
-    own("Read the NVS from the board (ESP-IDF)", {}, [this] { esp_nvs_read(); });
-    own("Show an NVS image\xE2\x80\xA6", {}, [this] { esp_nvs_pick(); });
+    own("Show the partition table (ESP-IDF)", {}, [this] { esp().parts_show(); });
+    own("Read the NVS from the board (ESP-IDF)", {}, [this] { esp().nvs_read_board(); });
+    own("Show an NVS image\xE2\x80\xA6", {}, [this] { esp().nvs_pick(); });
     own("Show the heap trace (ESP-IDF)", {}, [this] { heap_trace_show(); });
     own("Show the ULP programs (ESP-IDF)", {}, [this] { ulp().show(); });
     own("Simulate the board in Wokwi", {}, [this] { wokwi().run(); });
@@ -1333,14 +1338,14 @@ void App::commands_create() {
     own("Try a regular expression (Python's re)\xE2\x80\xA6", {}, [this] { regex_test(); });
     own("Run a Wokwi scenario\xE2\x80\xA6", {}, [this] { wokwi().scenario(); });
     own("Watch the ULP's variables live (ESP-IDF)", {}, [this] { ulp().watch(); });
-    own("Check secure boot and flash encryption (ESP-IDF)", {}, [this] { secboot_check_show(); });
-    own("Make a secure boot signing key (espsecure)", {}, [this] { secboot_make_key(); });
+    own("Check secure boot and flash encryption (ESP-IDF)", {}, [this] { esp().secboot_show(); });
+    own("Make a secure boot signing key (espsecure)", {}, [this] { esp().secboot_make_key(); });
     own("Connect to an instrument (SCPI)\xE2\x80\xA6", {}, [this] { scpi_connect(); });
     own("Send the lines to the instrument", {}, [this] { scpi_send_lines(); });
-    own("Build the filesystem image\xE2\x80\xA6", {}, [this] { fs_build(); });
-    own("Flash the filesystem image", {}, [this] { fs_flash(); });
-    own("Show a filesystem image\xE2\x80\xA6", {}, [this] { fs_pick(); });
-    own("Read the filesystem from the board (ESP-IDF)", {}, [this] { fs_read_board(); });
+    own("Build the filesystem image\xE2\x80\xA6", {}, [this] { esp().fs_build(); });
+    own("Flash the filesystem image", {}, [this] { esp().fs_flash(); });
+    own("Show a filesystem image\xE2\x80\xA6", {}, [this] { esp().fs_pick(); });
+    own("Read the filesystem from the board (ESP-IDF)", {}, [this] { esp().fs_read_board(); });
     own("Scan for BLE devices\xE2\x80\xA6", {}, [this] { ble_scan(); });
     own("Show a USB device's descriptors\xE2\x80\xA6", {}, [this] { usb_desc().pick(); });
     own("Sign the image (MCUboot)\xE2\x80\xA6", {}, [this] { mcuboot_sign(); });

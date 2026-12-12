@@ -46,6 +46,7 @@
 #include "addrsrc.hpp"
 #include "strutil.hpp"
 #include "app.hpp"
+#include "appstack.hpp"
 #include "apphls.hpp"
 #include "archmodel.hpp"
 #include "asmtab.hpp"
@@ -2230,7 +2231,7 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
     // remarks, blame, the debugger, the tests, the lenses, the assembly, what came back.)
     {
         const Doc* asm_doc = asm_tab_of(&d);
-        for (u64 v : {u.more_gen, static_cast<u64>(reinterpret_cast<uintptr_t>(prof_shown())), prof_gen_, static_cast<u64>(reinterpret_cast<uintptr_t>(stack_graph().get())),
+        for (u64 v : {u.more_gen, static_cast<u64>(reinterpret_cast<uintptr_t>(prof_shown())), prof_gen_, static_cast<u64>(reinterpret_cast<uintptr_t>(stack_depth().graph().get())),
                       static_cast<u64>(reinterpret_cast<uintptr_t>(remarks_kept_.get())), static_cast<u64>(reinterpret_cast<uintptr_t>(d.blame.get())), d.blame_gen,
                       debug_stopped() ? debug_stops() + 1 + (u.live_retry ? debug_gen_ << 20 : 0) : 0, test_gen(), lsp_->lenses_generation(d.id), asm_doc ? asm_doc->ed.revision() + 1 : 0})
             mixk(v);
@@ -3224,7 +3225,7 @@ bool App::lab_mouse_down(int px, int py) {
             const std::string what = all.substr(0, colon), arg = colon == std::string::npos ? std::string() : all.substr(colon + 1);
             Doc* of = find_doc(u.word_doc);
             if (what == "prof") prof_show_func(static_cast<u32>(std::strtoul(arg.c_str(), nullptr, 10)));
-            else if (what == "stack") stack_show();
+            else if (what == "stack") stack_depth().show();
             else if (what == "asm") asm_open();
             else if (what == "watch") debug_watch_add(arg);
             else if (what == "live") debug_live_add_many({arg});
@@ -3513,7 +3514,7 @@ void App::inspector_symbol_more(InspectorFacts& f) {
     }
 
     // Its stack: its own frame and the deepest it goes from here.
-    if (const std::shared_ptr<const StackGraph> g = stack_graph(); g && (f.callable || f.kind.empty())) {
+    if (const std::shared_ptr<const StackGraph> g = stack_depth().graph(); g && (f.callable || f.kind.empty())) {
         const std::vector<StackFn>& fns = g->fns();
         u32 best = ~0u;
         int best_fit = 0;

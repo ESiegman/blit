@@ -6,6 +6,7 @@
 // server, each change sent as it is made and what it changed shown;
 // saved to sdkconfig when asked (s), as menuconfig's Save. Run with the
 // Build tab's ESP-IDF environment (its Menuconfig task's setup).
+#include <memory>
 #include <poll.h>
 #include <unistd.h>
 
@@ -14,7 +15,8 @@
 #include <mutex>
 #include <thread>
 
-#include "app.hpp"
+#include "appkconfig.hpp"
+#include "build.hpp"
 #include "fsio.hpp"
 #include "kconfig.hpp"
 #include "remote.hpp"
@@ -24,7 +26,7 @@
 
 namespace blit {
 
-struct App::KcUi {
+struct KconfigFeature::KcUi {
     // The server, and what its reader has taken from it.
     Spawned proc;
     std::jthread reader;
@@ -73,34 +75,34 @@ void send_line(int fd, std::string line) {
 
 }  // namespace
 
-void App::kconfig_open() {
+void KconfigFeature::open() {
     // (One open: brought to the front.)
-    if (kcui_ && !kcui_->ended && kcui_->doc && find_doc(kcui_->doc)) {
-        debug_tab(kcui_->doc, "Kconfig");
+    if (ui_ && !ui_->ended && ui_->doc && core_.tab_open(ui_->doc)) {
+        core_.view_open(&ui_->doc, "Kconfig");
         return;
     }
-    const std::string root = build_root();
+    const std::string root = core_.build_root();
     const BuildTask* task = nullptr;
-    const std::vector<BuildTask> tasks = build_tasks();
+    const std::vector<BuildTask> tasks = core_.build_tasks();
     for (const BuildTask& t : tasks)
         if (t.system == "ESP-IDF" && t.name == "Menuconfig") task = &t;
-    if (!task) return notify("The Kconfig view is ESP-IDF's (idf.py confserver): " + (root.empty() ? std::string("no folder is open") : "this folder is no ESP-IDF project"), 1);
-    if (!task->missing.empty()) return notify(task->missing, 1);
-    if (is_remote(root)) return notify("The Kconfig view runs idf.py confserver on this machine; the project is on another (its Menuconfig task works there)", 1);
+    if (!task) return core_.notify("The Kconfig view is ESP-IDF's (idf.py confserver): " + (root.empty() ? std::string("no folder is open") : "this folder is no ESP-IDF project"), 1);
+    if (!task->missing.empty()) return core_.notify(task->missing, 1);
+    if (is_remote(root)) return core_.notify("The Kconfig view runs idf.py confserver on this machine; the project is on another (its Menuconfig task works there)", 1);
     std::string cmd = task->cmd;
     if (const size_t at = cmd.find("menuconfig"); at != std::string::npos) cmd.replace(at, 10, "confserver");
     if (!task->setup.empty()) cmd = task->setup + " && " + cmd;
-    kcui_ = std::make_shared<KcUi>();
-    KcUi& ui = *kcui_;
+    ui_ = std::make_shared<KcUi>();
+    KcUi& ui = *ui_;
     ui.root = root;
     std::string why;
     ui.proc = spawn_piped({"/bin/sh", "-c", cmd}, root, true, true, true, &why);
     if (ui.proc.pid < 0) {
-        kcui_.reset();
-        return notify("Cannot start idf.py confserver: " + why, 1);
+        ui_.reset();
+        return core_.notify("Cannot start idf.py confserver: " + why, 1);
     }
     KcUi* raw = &ui;
-    ui.reader = std::jthread([raw](std::stop_token stop) {
+    ui.reader = std::jthread([this, raw](std::stop_token stop) {
         char buf[8192];
         std::string line;
         bool out = true, err = true;
@@ -139,16 +141,16 @@ void App::kconfig_open() {
         }
         post_wake(Wake::kKconfig);
     });
-    debug_tab(ui.doc, "Kconfig");
-    kconfig_fill(0);
+    core_.view_open(&ui.doc, "Kconfig");
+    fill(0);
 }
 
 // What the server has sent taken in: the first reply all of it (and the
 // menus, which CMake has written by then), each later one what a change
 // did; and its end.
-void App::kconfig_done() {
-    if (!kcui_) return;
-    KcUi& ui = *kcui_;
+void KconfigFeature::done() {
+    if (!ui_) return;
+    KcUi& ui = *ui_;
     std::deque<std::string> replies;
     bool ended = false;
     std::string said;
@@ -158,8 +160,8 @@ void App::kconfig_done() {
         ended = ui.ended;
         if (ended) said = ui.said;
     }
-    if (!ui.doc || !find_doc(ui.doc)) {  // (its tab closed: the server too)
-        kcui_.reset();
+    if (!ui.doc || !core_.tab_open(ui.doc)) {  // (its tab closed: the server too)
+        ui_.reset();
         return;
     }
     i64 at = -1;
@@ -178,7 +180,7 @@ void App::kconfig_done() {
             continue;
         }
         ui.changed = errors.empty() ? std::string() : errors.front();
-        if (!errors.empty()) notify("Kconfig: " + errors.front(), 1);
+        if (!errors.empty()) core_.notify("Kconfig: " + errors.front(), 1);
     }
     if (ended && !ui.started) {
         // (Its own words: the last lines it wrote.)
@@ -195,7 +197,7 @@ void App::kconfig_done() {
             if (ui.lines[i] == ui.asked) at = static_cast<i64>(i);
         ui.asked = kNone;
     }
-    kconfig_fill(at);
+    fill(at);
     if (ended) {
         spawn_end(ui.proc);
         ui.proc = {};
@@ -205,10 +207,9 @@ void App::kconfig_done() {
 // The tab's lines: a heading (the project, what is unsaved, the filter),
 // then the menus' items on show, indented, menus and choices with ▸ or ▾,
 // a value not its default marked •, an item's name after it (muted).
-void App::kconfig_fill(i64 at) {
-    KcUi& ui = *kcui_;
-    Doc* d = ui.doc ? find_doc(ui.doc) : nullptr;
-    if (!d) return;
+void KconfigFeature::fill(i64 at) {
+    KcUi& ui = *ui_;
+    if (!core_.tab_open(ui.doc)) return;
     std::string text;
     std::vector<u32> off;
     std::vector<u8> style;
@@ -247,34 +248,34 @@ void App::kconfig_fill(i64 at) {
             ui.lines.push_back(r.item);
         }
     }
-    debug_tab_fill(*d, std::move(text), std::move(off), std::move(style), at, 0);
+    core_.view_fill(ui.doc, std::move(text), std::move(off), std::move(style), at, 0);
 }
 
 // A symbol's new value sent; the tab drawn again once the server says what it changed.
-void App::kconfig_set(u32 item, const KcValue& v) {
-    KcUi& ui = *kcui_;
-    if (ui.ended || ui.proc.in < 0) return notify("idf.py confserver has ended: open the Kconfig view again", 1);
+void KconfigFeature::set(u32 item, const KcValue& v) {
+    KcUi& ui = *ui_;
+    if (ui.ended || ui.proc.in < 0) return core_.notify("idf.py confserver has ended: open the Kconfig view again", 1);
     ui.asked = item;
     ui.unsaved = true;
     send_line(ui.proc.in, ui.kc.set_request(item, v));
 }
 
-bool App::kconfig_key(const SDL_KeyboardEvent& k) {
-    if (!kcui_ || !kcui_->doc || pane_->doc->id != kcui_->doc) return false;
+bool KconfigFeature::key(const SDL_KeyboardEvent& k) {
+    if (!ui_ || !ui_->doc || !core_.tab_in_front(ui_->doc)) return false;
     if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) return false;
-    if (cfg_.modal && vim_->mode() != Vim::kNormal) return false;
-    KcUi& ui = *kcui_;
+    if (!core_.view_keys()) return false;
+    KcUi& ui = *ui_;
     if (!ui.menus) return false;
     const bool shift = k.mod & SDL_KMOD_SHIFT;
-    const u64 line = pane_->doc->ed.buf.line_of(pane_->doc->ed.cursor());
+    const u64 line = core_.front_cursor_line();
     const u32 n = line < ui.lines.size() ? ui.lines[line] : kNone;
     const Kconfig& kc = ui.kc;
     auto toggle_open = [&] {
         if (!ui.open.erase(n)) ui.open.insert(n);
-        kconfig_fill(static_cast<i64>(line));
+        fill(static_cast<i64>(line));
     };
     if ((k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER) && !shift) {
-        term_drop_text_ = true;
+        core_.key_taken();
         if (n == kNone) return true;
         const KcItem& it = kc.items()[n];
         if (it.type == "menu" || it.type == "choice") {
@@ -287,76 +288,75 @@ bool App::kconfig_key(const SDL_KeyboardEvent& k) {
             if (option && v && v->b) return true;  // (the option chosen: chosen still)
             KcValue nv;
             nv.kind = KcValue::kBool, nv.b = !(v && v->kind == KcValue::kBool && v->b);
-            kconfig_set(n, nv);
+            set(n, nv);
             return true;
         }
         if (it.type == "int" || it.type == "hex" || it.type == "string" || it.type == "float") {
             const std::string now = kc.value_text(n);
             std::string prompt = it.title + (it.name.empty() ? std::string() : " (" + it.name + ")");
             if (it.has_range) prompt += ", " + std::to_string(it.lo) + " to " + std::to_string(it.hi);
-            find_choose(kFindInput, prompt, now, [this, n](const std::string& typed) {
-                if (!kcui_ || !kcui_->menus || n >= kcui_->kc.items().size()) return;
+            core_.ask(prompt, now, [this, n](const std::string& typed) {
+                if (!ui_ || !ui_->menus || n >= ui_->kc.items().size()) return;
                 KcValue v;
                 std::string why;
-                if (!kcui_->kc.parse(n, typed, &v, &why)) return notify(why, 1);
-                kconfig_set(n, v);
+                if (!ui_->kc.parse(n, typed, &v, &why)) return core_.notify(why, 1);
+                set(n, v);
             });
             return true;
         }
         return true;
     }
     if (k.key == SDLK_TAB && !shift) {
-        term_drop_text_ = true;
+        core_.key_taken();
         if (n != kNone && !kc.items()[n].kids.empty() && ui.filter.empty()) toggle_open();
         return true;
     }
     if (k.key == SDLK_SLASH && !shift) {
-        term_drop_text_ = true;
-        find_choose(kFindInput, "Filter the Kconfig by title or name (nothing: all)", ui.filter, [this](const std::string& typed) {
-            if (!kcui_) return;
-            kcui_->filter = typed;
-            kconfig_fill(0);
+        core_.key_taken();
+        core_.ask("Filter the Kconfig by title or name (nothing: all)", ui.filter, [this](const std::string& typed) {
+            if (!ui_) return;
+            ui_->filter = typed;
+            fill(0);
         });
         return true;
     }
     if (k.key == SDLK_SLASH && shift) {  // ? its help
-        term_drop_text_ = true;
+        core_.key_taken();
         if (n == kNone) return true;
         const KcItem& it = kc.items()[n];
         // (Why it has its value: its default or not, and what it depends on.)
         std::string detail = it.help.empty() ? std::string("No help.") : it.help;
         if (it.type != "menu") detail += kc.is_default(n) ? "\n\nIts default value." : "\n\nNot its default value (d puts it back).";
         if (!it.depends.empty()) detail += "\nDepends on " + it.depends + ".";
-        notify(it.title + (it.name.empty() ? std::string() : " (CONFIG_" + it.name + ")"), 0, detail);
+        core_.notify(it.title + (it.name.empty() ? std::string() : " (CONFIG_" + it.name + ")"), 0, detail);
         return true;
     }
     if (k.key == SDLK_D && !shift) {
-        term_drop_text_ = true;
+        core_.key_taken();
         if (n == kNone || kc.key(n).empty()) return true;
-        if (kc.version() < 3) return notify("This ESP-IDF's confserver cannot reset a value to its default (protocol 3 can)", 1), true;
-        if (ui.ended || ui.proc.in < 0) return notify("idf.py confserver has ended: open the Kconfig view again", 1), true;
+        if (kc.version() < 3) return core_.notify("This ESP-IDF's confserver cannot reset a value to its default (protocol 3 can)", 1), true;
+        if (ui.ended || ui.proc.in < 0) return core_.notify("idf.py confserver has ended: open the Kconfig view again", 1), true;
         ui.asked = n;
         ui.unsaved = true;
         send_line(ui.proc.in, "{\"version\":3,\"reset\":[\"" + kc.key(n) + "\"]}");
         return true;
     }
     if (k.key == SDLK_S && !shift) {
-        term_drop_text_ = true;
-        if (ui.ended || ui.proc.in < 0) return notify("idf.py confserver has ended: open the Kconfig view again", 1), true;
+        core_.key_taken();
+        if (ui.ended || ui.proc.in < 0) return core_.notify("idf.py confserver has ended: open the Kconfig view again", 1), true;
         send_line(ui.proc.in, kc.save_request());
         ui.unsaved = false;
-        kconfig_fill(static_cast<i64>(line));
-        notify("Kconfig saved to sdkconfig");
+        fill(static_cast<i64>(line));
+        core_.notify("Kconfig saved to sdkconfig");
         return true;
     }
     return false;
 }
 
-std::string App::kconfig_dump() {
-    if (!kcui_ || !kcui_->doc) return "no kconfig";
-    Doc* d = find_doc(kcui_->doc);
-    if (!d) return "no kconfig";
-    std::string out = d->ed.buf.text(0, d->ed.buf.size());
+std::string KconfigFeature::dump() {
+    if (!ui_ || !ui_->doc) return "no kconfig";
+    if (!core_.tab_open(ui_->doc)) return "no kconfig";
+    std::string out = core_.tab_text(ui_->doc);
     for (char& c : out)
         if (c == '\n') c = '|';
     return out;

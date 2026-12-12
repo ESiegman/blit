@@ -32,7 +32,13 @@
 #include "appsyntaxdiff.hpp"
 #include "appmltbx.hpp"
 #include "appcontainer.hpp"
+#include "appesp.hpp"
+#include "applfs.hpp"
+#include "appprojects.hpp"
+#include "appstack.hpp"
+#include "appkconfig.hpp"
 #include "buildscan.hpp"
+#include "vim.hpp"
 
 namespace blit {
 
@@ -47,7 +53,11 @@ struct App::Lent final : AppCore {
         app.notify_act(text, level, action, std::move(act));
     }
     void install_offer(const std::string& key, const std::string& host) override { app.install_offer(key, host); }
-    std::string work_root() override { return app.fs_root(); }
+    std::string work_root() override {
+        std::string root = app.build_root();
+        if (root.empty() && app.panel_root()) root = *app.panel_root();
+        return root;
+    }
     std::string build_root() override { return app.build_root(); }
     const std::string* open_folder() override { return app.panel_root(); }
     std::string git_root() override { return app.git_root(); }
@@ -56,9 +66,19 @@ struct App::Lent final : AppCore {
         app.git_ask(std::move(args), label, std::move(then));
     }
     std::string default_workdir() override { return app.default_workdir(); }
+    std::vector<std::string> extra_folders() override { return app.panel_extras(); }
+    void set_extra_folders(const std::vector<std::string>& paths, bool show) override {
+        app.panel_extras_set(paths);
+        if (!show) return;
+        if (!app.panel_is_open()) app.panel_toggle();
+        app.panel_show_tab(0);
+    }
+    bool windowed() override { return app.win_ != nullptr; }
     void when_built(std::function<void()> then) override { app.build_when_ready(std::move(then)); }
     const BuildTask* run_config() override { return app.run_config(); }
     const BuildTask* board_config() override { return app.board_config(); }
+    std::vector<BuildTask> build_tasks() override { return app.build_tasks(); }
+    const BuildTask* debug_board_config() override { return app.debug_board_config(); }
     void debug_target(std::string* program, std::string* args, std::string* cwd) override { app.debug_target(program, args, cwd); }
     std::string build_program() override { return app.build_program(); }
     void debug_once(const std::string& program, const std::string& args, const std::string& cwd) override {
@@ -73,6 +93,18 @@ struct App::Lent final : AppCore {
     std::string front_file() override {
         const Doc* d = app.pane_ ? app.pane_->doc : nullptr;
         return d && !d->ed.path.empty() && d->title.empty() ? full_path(d->ed.path) : std::string();
+    }
+    u64 front_id() override { return app.pane_ && app.pane_->doc ? app.pane_->doc->id : 0; }
+    void close_tab(u64 id) override {
+        for (const std::unique_ptr<Pane>& p : app.panes_)
+            for (size_t i = 0; i < p->docs.size(); ++i)
+                if (p->docs[i]->id == id) {
+                    Pane* const keep = app.pane_;
+                    app.pane_ = p.get();
+                    app.tab_close(i, true);
+                    app.pane_ = keep;
+                    return;
+                }
     }
     bool front_save() override {
         const Doc* d = app.pane_ ? app.pane_->doc : nullptr;
@@ -145,6 +177,33 @@ struct App::Lent final : AppCore {
     void open_page(const std::string& title, std::string markdown) override { app.docs_open(title, std::move(markdown)); }
     void open_waves(const std::string& path) override { app.wave_open(path); }
     void open_trace(const std::string& path) override { app.trace_open(path); }
+    void view_open(u64* id, const char* title) override { app.debug_tab(*id, title); }
+    bool view_fill(u64 id, std::string text, std::vector<u32> off, std::vector<u8> style, i64 line, u64 col) override {
+        Doc* d = id ? app.find_doc(id) : nullptr;
+        if (!d) return false;
+        app.debug_tab_fill(*d, std::move(text), std::move(off), std::move(style), line, col);
+        return true;
+    }
+    bool tab_open(u64 id) override { return id && app.find_doc(id); }
+    bool tab_in_front(u64 id) override { return id && app.pane_ && app.pane_->doc && app.pane_->doc->id == id; }
+    std::string tab_text(u64 id) override {
+        const Doc* d = id ? app.find_doc(id) : nullptr;
+        return d ? d->ed.buf.text(0, d->ed.buf.size()) : std::string();
+    }
+    bool view_keys() override { return !(app.cfg_.modal && app.vim_->mode() != Vim::kNormal); }
+    void key_taken() override { app.term_drop_text_ = true; }
+    void open_at(const std::string& path, u64 line, u64 col) override {
+        if (!app.open_path(path.c_str())) return;
+        Doc& d = *app.pane_->doc;
+        if (d.loading) {
+            d.goto_line = line, d.goto_col = col, d.goto_utf16 = false;
+        } else {
+            const u64 to = std::min<u64>(line, d.ed.buf.line_count() - 1);
+            d.ed.move_to(std::min<u64>(d.ed.buf.line_start(to) + col, d.ed.line_end(to)), false);
+            app.scroll_to_cursor();
+        }
+    }
+    bool go_to(const std::string& path, u32 line, u32 col) override { return app.go_to_place(path, line, col); }
     void open_table(const std::string& name, TableMaker make, std::function<void(const std::string&)> enter) override {
         app.table_open_source(name, std::move(make), std::move(enter));
     }
@@ -195,6 +254,11 @@ struct App::Features {
     WokwiFeature wokwi{core};
     MutationFeature mutation{core};
     KicadFeature kicad{core};
+    KconfigFeature kconfig{core};
+    StackFeature stack_depth{core};
+    FoldersFeature session_folders{core};
+    LfsFeature lfs{core};
+    EspFeature esp{core};
     ContainerFeature dev_container{core};
     MatlabToolsFeature matlab_tools{core};
     SyntaxDiffFeature syntax_diff{core};
@@ -234,6 +298,11 @@ SpiceFeature& App::spice() { return features().spice; }
 WokwiFeature& App::wokwi() { return features().wokwi; }
 MutationFeature& App::mutation() { return features().mutation; }
 KicadFeature& App::kicad() { return features().kicad; }
+KconfigFeature& App::kconfig() { return features().kconfig; }
+StackFeature& App::stack_depth() { return features().stack_depth; }
+FoldersFeature& App::session_folders() { return features().session_folders; }
+LfsFeature& App::lfs() { return features().lfs; }
+EspFeature& App::esp() { return features().esp; }
 ContainerFeature& App::dev_container() { return features().dev_container; }
 MatlabToolsFeature& App::matlab_tools() { return features().matlab_tools; }
 SyntaxDiffFeature& App::syntax_diff() { return features().syntax_diff; }

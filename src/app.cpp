@@ -2,6 +2,8 @@
 
 #include "compat.hpp"  // (BLIT_HAS_EMBED)
 #include "app.hpp"
+#include "appkconfig.hpp"
+#include "appstack.hpp"
 #include "process.hpp"
 #include "gitpanel.hpp"
 #include "grammars.hpp"
@@ -2654,7 +2656,7 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kStack)) {  // the stack usage files read
-                stack_done();
+                stack_depth().done();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kIoc)) {  // a CubeMX project's package painted, or its pin data fetched
@@ -2662,7 +2664,7 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kKconfig)) {  // idf.py confserver replied, or ended
-                kconfig_done();
+                kconfig().done();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kBle)) {  // the BLE helper said something, or ended
@@ -3002,9 +3004,9 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (debug_periph_key(k)) return;   // the peripherals' (appdebug.cpp)
         if (debug_live_key(k)) return;     // the live watch's (debugger.cpp)
         if (size_key(k)) return;           // the sizes' tree (appsize.cpp)
-        if (kconfig_key(k)) return;        // the Kconfig view (appkconfig.cpp)
+        if (kconfig().key(k)) return;        // the Kconfig view (appkconfig.cpp)
         if (ioc_key(k)) return;            // a CubeMX project's pins (appioc.cpp)
-        if (stack_key(k)) return;          // the stack depth (appstack.cpp)
+        if (stack_depth().key(k)) return;          // the stack depth (appstack.cpp)
         if (rtos_key(k)) return;           // the RTOS's kernel objects (apprtos.cpp)
         if (emb_key(k)) return;            // the GPIO and clock tree tabs (appemb.cpp)
         if (pio_key(k)) return;            // the PIO tab (apppio.cpp)

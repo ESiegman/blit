@@ -170,7 +170,7 @@ the editor: App's features (app*.cpp), the window, the GPU, and the engines only
 - `appeditorconfig.cpp`: .editorconfig in a file's tab (editorconfig.hpp)
 - `appemb.cpp`: Embedded tools around a board (embcheck.hpp does their reading)
 - `appencoding.cpp`: A file's encoding (encoding.hpp).
-- `appesp.cpp`: An ESP32's partition table and NVS (espparts.hpp).
+- `appesp.cpp, appesp.hpp`: ESP-IDF's partition table and NVS (appesp.cpp), filesystem images built, flashed, unpacked and listed (appfsimage.cpp), and secure boot and flash encryption...
 - `appfind.cpp`: Finding things, in a box over the window
 - `appfirmware.cpp`: ESP-IDF's and PlatformIO's tasks that are blit's own (buildsdk.cpp's finders give them: BuildTask::action)
 - `appflash.cpp`: "Flash the board": the board of the run configuration the Run button runs (else the first that has one) flashed with its tool (flash.hpp's table), its build...
@@ -211,10 +211,10 @@ the editor: App's features (app*.cpp), the window, the GPU, and the engines only
 - `appisa.cpp`: The ISA tab's own (isa.hpp)
 - `appissues.cpp`: Issues, through GitHub's own command, gh (as pull requests are, apppr.cpp)
 - `appjson.cpp`: JSON as a tree (docs/research/blit/native-general.md 6.6)
-- `appkconfig.cpp`: "Configure the project (Kconfig)" (milestone 18)
+- `appkconfig.cpp, appkconfig.hpp`: "Configure the project (Kconfig)" (appkconfig.cpp)
 - `appkicad.cpp, appkicad.hpp`: "Show the schematic (KiCad)" and "Check the schematic against the CubeMX pins (KiCad)" (appkicad.cpp, over kicad.hpp)
 - `appleader.cpp`: The command menu: \ in Normal mode (editor.leader: another key, or none; Space stays Vim's, and <leader> in mappings is Space) opens a menu of keys, grouped...
-- `applfs.cpp`: Git LFS (lfs.hpp): a pointer file opened says so (app.cpp's open_path)
+- `applfs.cpp, applfs.hpp`: "Fetch the Git LFS file", "Fetch the Git LFS files" and "Lock the file (Git LFS)" (applfs.cpp)
 - `applibfuzz.cpp, applibfuzz.hpp`: "Fuzz a target…" and "Debug a fuzzing crash…" (applibfuzz.cpp)
 - `applibrary.cpp`: The document library in the app (doclib.hpp)
 - `applintwaive.cpp`: "Waive the Verilator warning…" (lintwaive.hpp)
@@ -250,7 +250,7 @@ the editor: App's features (app*.cpp), the window, the GPU, and the engines only
 - `appprobe.cpp`: The probe and port picker
 - `appprofile.cpp`: Profiling in the editor
 - `appproj.cpp`: Projection boxes for Python (Lerner, CHI 2020; Babylonian programming's examples, Rauch et al. 2019)
-- `appprojects.cpp`: Several projects in one session
+- `appprojects.cpp, appprojects.hpp`: "Add a folder beside the project…", "Remove a folder added beside the project…" and "Open a folder in a new window…" (appprojects.cpp)
 - `appprov.cpp`: Where a file came from (after noWorkflow: Murta et al., IPAW 2014)
 - `apppyasync.cpp, apppyasync.hpp`: "Show a Python program's asyncio tasks…" (apppyasync.cpp)
 - `apppyconsole.cpp, apppyconsole.hpp`: "Show the Python console's variables" (apppyconsole.cpp)
@@ -284,7 +284,7 @@ the editor: App's features (app*.cpp), the window, the GPU, and the engines only
 - `appspice.cpp, appspice.hpp`: "Run the SPICE netlist (ngspice)" (appspice.cpp, over spice.hpp)
 - `appsplit.cpp`: Splits: the window divided into panes, side by side or one above the other, each with its own tabs.
 - `appsql.cpp`: A database's query buffer (docs/research/blit/native-general.md 6.2)
-- `appstack.cpp`: "Show the stack depth" (milestone 18)
+- `appstack.cpp, appstack.hpp`: "Show the stack depth" (appstack.cpp)
 - `appstart.cpp`: The start screen: what blit shows when it starts with no file to open.
 - `appstatus.cpp`: The status bar: a row across the bottom of the window, under the splits and the side panel.
 - `appstudio.cpp`: The Pro Studio frame
