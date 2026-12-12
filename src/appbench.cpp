@@ -2584,6 +2584,7 @@ void App::run_script(const char* script) {
             fx_live_ = true;
             continue;
         } else if (verb == "frame") {
+            settings_tick(true);  // (the settings screen's changes: init.lua run again now, as a pause would)
             settle_syntax();
             frame();
         } else if (verb == "col") {
