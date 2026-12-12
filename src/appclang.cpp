@@ -838,27 +838,21 @@ std::string tsv_cell(std::string s) {
 
 }  // namespace
 
-void App::struct_layout_show() {
-    Doc& d = *pane_->doc;
-    if (d.ed.path.empty() || is_remote(d.ed.path) || d.read_only) return notify("A struct's layout: in a C or C++ file on this machine", 1);
+// Clang's layouts (-fdump-record-layouts) of the records named, in the
+// file's text as it is (unsaved too), with the file's own compile command:
+// after the text, a use of each name's size (so that Clang lays them out)
+// and a struct of one member of each type in `types` (a variable's: its
+// size, and its record's layout under it). `then` gets every layout Clang
+// wrote, and the first error that is not the probe's own. False (why in
+// *why): nothing could be asked. `tag` keeps two askers' probes apart.
+bool App::struct_layout_ask(const Doc& d, const std::vector<std::string>& names, const std::vector<std::string>& types, const std::string& tag,
+                            std::function<void(std::vector<RecordLayout>, std::string)> then, std::string* why) {
+    if (d.ed.path.empty() || is_remote(d.ed.path) || d.read_only) return *why = "A struct's layout: in a C or C++ file on this machine", false;
     const std::string path = full_path(d.ed.path);
-    const Buffer& b = d.ed.buf;
-    const u64 cur = d.ed.cursor();
-    // The type: the word at the cursor if it names one (a struct's name, a
-    // variable's type), else the struct the cursor is in.
-    const std::string text = b.text(0, b.size());
-    std::string word;
-    {
-        size_t a = static_cast<size_t>(cur), z = a;
-        while (a > 0 && word_char(text[a - 1])) --a;
-        while (z < text.size() && word_char(text[z])) ++z;
-        word = text.substr(a, z - a);
-    }
-    const std::string inside = enclosing_record(text, static_cast<size_t>(cur));
-    if (word.empty() && inside.empty()) return notify("No struct at the cursor: on its name, or in its body", 1);
+    const std::string text = d.ed.buf.text(0, d.ed.buf.size());
     CppCommand c;
-    std::string why;
-    if (!cpp_command(path, &c, &why, true)) {
+    std::string no;
+    if (!cpp_command(path, &c, &no, true)) {
         c.words = {ext_of(path) == "c" ? "cc" : "c++", "-c", path};
         c.dir = parent_of(path);
     }
@@ -867,23 +861,20 @@ void App::struct_layout_show() {
     if (clang.empty()) clang = on_path(is_c ? "clang" : "clang++");
     if (clang.empty())
         for (int v = 30; v >= 14 && clang.empty(); --v) clang = on_path(std::string(is_c ? "clang-" : "clang++-") + std::to_string(v));
-    if (clang.empty()) return notify("A struct's layout is Clang's (-fdump-record-layouts): no clang on the PATH", 1);
-    // The file as it is (unsaved too), and after it a use of each name's
-    // size, so that Clang lays the records out.
+    if (clang.empty()) return *why = "A struct's layout is Clang's (-fdump-record-layouts): no clang on the PATH", false;
     const std::string dir = cache_dir() + "/layout";
     std::string err;
     fs_mkdirs(dir, &err);
-    const std::string probe = dir + "/probe." + (is_c ? std::string("c") : std::string("cpp"));
+    const std::string probe = dir + "/probe" + tag + "." + (is_c ? std::string("c") : std::string("cpp"));
     std::string body = text + "\n";
-    std::vector<std::string> names;
-    for (const std::string& n : {word, inside})
-        if (!n.empty() && std::ranges::find(names, n) == names.end()) names.push_back(n);
     for (size_t i = 0; i < names.size(); ++i)
         body += "typedef char __blit_layout_probe" + std::to_string(i) + "[sizeof(" + (is_c ? "struct " : "") + names[i] + ")];\n";
     // (C: "struct S" first, then S as a typedef's name.)
     if (is_c)
         for (size_t i = 0; i < names.size(); ++i) body += "typedef char __blit_layout_probe_t" + std::to_string(i) + "[sizeof(" + names[i] + ")];\n";
-    if (!fs_write(probe, body, &err)) return notify("Cannot write " + probe + ": " + err, 2);
+    for (size_t i = 0; i < types.size(); ++i)
+        body += "struct __blit_layout_of" + std::to_string(i) + " { " + types[i] + " __blit_v; };\ntypedef char __blit_layout_probe_v" + std::to_string(i) + "[sizeof(struct __blit_layout_of" + std::to_string(i) + ")];\n";
+    if (!fs_write(probe, body, &err)) return *why = "Cannot write " + probe + ": " + err, false;
     std::vector<std::string> words{clang};
     for (size_t i = 1; i < c.words.size(); ++i) {
         const std::string& w = c.words[i];
@@ -903,29 +894,51 @@ void App::struct_layout_show() {
     for (const char* w : {"-fsyntax-only", "-w", "-Wno-error", "-Xclang", "-fdump-record-layouts", "-iquote"}) words.emplace_back(w);
     words.push_back(parent_of(path));
     words.push_back(probe);
-    notify("Laying out " + (names.size() == 1 ? names[0] : names[0] + " (or " + names[1] + ")") + "\xE2\x80\xA6");
-    script_run(words, c.dir, [this, names, path](int, const std::string& out, const std::string& errs) {
-        const std::vector<RecordLayout> all = read_record_layouts(out);
+    script_run(words, c.dir, [then = std::move(then)](int, const std::string& out, const std::string& errs) {
+        std::string first;
+        for (size_t at = 0; at < errs.size();) {
+            const size_t nl = errs.find('\n', at);
+            const std::string l = errs.substr(at, nl == std::string::npos ? std::string::npos : nl - at);
+            if (l.find("error:") != std::string::npos && l.find("__blit_layout_") == std::string::npos) {
+                first = l.substr(l.find("error:"));
+                break;
+            }
+            if (nl == std::string::npos) break;
+            at = nl + 1;
+        }
+        then(read_record_layouts(out), first);
+    });
+    return true;
+}
+
+void App::struct_layout_show() {
+    Doc& d = *pane_->doc;
+    const Buffer& b = d.ed.buf;
+    const u64 cur = d.ed.cursor();
+    // The type: the word at the cursor if it names one (a struct's name, a
+    // variable's type), else the struct the cursor is in.
+    const std::string text = b.text(0, b.size());
+    std::string word;
+    {
+        size_t a = static_cast<size_t>(cur), z = a;
+        while (a > 0 && word_char(text[a - 1])) --a;
+        while (z < text.size() && word_char(text[z])) ++z;
+        word = text.substr(a, z - a);
+    }
+    const std::string inside = enclosing_record(text, static_cast<size_t>(cur));
+    if (word.empty() && inside.empty()) return notify("No struct at the cursor: on its name, or in its body", 1);
+    std::vector<std::string> names;
+    for (const std::string& n : {word, inside})
+        if (!n.empty() && std::ranges::find(names, n) == names.end()) names.push_back(n);
+    std::string why;
+    const bool asked = struct_layout_ask(d, names, {}, "", [this, names](std::vector<RecordLayout> all, std::string first) {
         const RecordLayout* r = nullptr;
         for (const std::string& n : names) {
             for (const RecordLayout& x : all)
                 if (x.name == n || x.name.ends_with("::" + n)) r = &x;
             if (r) break;
         }
-        if (!r) {
-            std::string first;
-            for (size_t at = 0; at < errs.size();) {
-                const size_t nl = errs.find('\n', at);
-                const std::string l = errs.substr(at, nl == std::string::npos ? std::string::npos : nl - at);
-                if (l.find("error:") != std::string::npos && l.find("__blit_layout_probe") == std::string::npos) {
-                    first = l.substr(l.find("error:"));
-                    break;
-                }
-                if (nl == std::string::npos) break;
-                at = nl + 1;
-            }
-            return notify(names[0] + ": no layout" + (first.empty() ? std::string(" (not a complete struct, class or union here)") : ": " + first), 1);
-        }
+        if (!r) return notify(names[0] + ": no layout" + (first.empty() ? std::string(" (not a complete struct, class or union here)") : ": " + first), 1);
         std::string tsv = "Offset\tSize\tField\tType\tNote\n";
         for (const LayoutRow& row : r->rows) {
             std::string off = std::to_string(row.offset), note;
@@ -943,8 +956,9 @@ void App::struct_layout_show() {
             return CsvSource::from_bytes(tsv, "layout.tsv", stop, [](u64, u64) {}, no);
         });
         notify(clang_ui().last_said);
-        (void)path;
-    });
+    }, &why);
+    if (!asked) return notify(why, 1);
+    notify("Laying out " + (names.size() == 1 ? names[0] : names[0] + " (or " + names[1] + ")") + "\xE2\x80\xA6");
 }
 
 // ---------------------------------------------------------------- the build's problems

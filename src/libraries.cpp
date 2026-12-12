@@ -223,6 +223,9 @@ std::string gpu_targets(const std::string& where, const std::string& rocm) {
         at = nl == std::string::npos ? out.size() : nl + 1;
         if (word.starts_with("gfx") && word != "gfx000" && std::find(seen.begin(), seen.end(), word) == seen.end()) seen.push_back(word);
     }
+    static constexpr std::string_view kIntegrated[] = {"gfx902", "gfx909", "gfx90c", "gfx1033", "gfx1035", "gfx1036", "gfx1037", "gfx1103", "gfx1150", "gfx1152", "gfx1153"};
+    const auto integrated = [](const std::string& w) { return std::ranges::find(kIntegrated, w) != std::end(kIntegrated); };
+    if (std::ranges::any_of(seen, [&](const std::string& w) { return !integrated(w); })) std::erase_if(seen, integrated);
     std::string list;
     for (const std::string& w : seen) list += (list.empty() ? "" : ";") + w;
     return list;

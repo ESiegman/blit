@@ -4,6 +4,9 @@
 #include <algorithm>
 #include <cctype>
 #include <functional>
+#include <map>
+#include <regex>
+#include <set>
 
 #include "fsio.hpp"
 
@@ -28,7 +31,7 @@ std::string ext_of(std::string_view p) {
     return e;
 }
 
-enum Lang { kNone, kC, kPy, kM, kHdl };
+enum Lang { kNone, kC, kPy, kM, kHdl, kOther };  // (kOther: arch_files' every_language only, read by other_imports)
 
 Lang lang_of(std::string_view p) {
     const std::string e = ext_of(p);
@@ -36,7 +39,65 @@ Lang lang_of(std::string_view p) {
     if (e == "py") return kPy;
     if (e == "m") return kM;
     if (e == "v" || e == "sv" || e == "svh" || e == "vh") return kHdl;
+    static const std::set<std::string> other = {"rs", "go", "js", "jsx", "mjs", "cjs", "ts", "tsx", "mts", "cts", "vue", "svelte", "java", "kt", "kts", "scala",
+                                                "rb", "lua", "zig", "hs", "jl", "dart", "php"};
+    if (other.contains(e)) return kOther;
     return kNone;
+}
+
+// The files a file of one of the other languages imports, as they say them
+// (resolved by other_resolve): each what it says and where.
+struct Said {
+    std::string what;  // "./draw", "crate::body", "orbits/physics", "a.b.C", "mod:body" (Rust's mod body;), "rel:x.zig" (beside it)
+    size_t off = 0;
+};
+std::vector<Said> other_imports(const std::string& path, const std::string& t) {
+    std::vector<Said> out;
+    const std::string e = ext_of(path);
+    auto each = [&](const char* pattern, const char* prefix = "") {
+        const std::regex re(pattern);
+        for (std::sregex_iterator it(t.begin(), t.end(), re), end; it != end; ++it) {
+            for (size_t g = 1; g < it->size(); ++g)
+                if ((*it)[g].matched) {
+                    out.push_back({prefix + (*it)[g].str(), static_cast<size_t>(it->position(0))});
+                    break;
+                }
+        }
+    };
+    if (e == "rs") {
+        each(R"x((?:^|\n)\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*;)x", "mod:");
+        each(R"x((?:^|\n)\s*(?:pub(?:\([^)]*\))?\s+)?use\s+((?:crate|self|super)(?:::\w+)+))x");
+    } else if (e == "go") {
+        each(R"x(import\s+(?:\w+\s+)?"([^"]+)")x");
+        const size_t block = t.find("import (");
+        if (block != std::string::npos) {
+            const size_t close = t.find(')', block);
+            const std::string inner = t.substr(block, close == std::string::npos ? std::string::npos : close - block);
+            const std::regex q(R"x("([^"]+)")x");
+            for (std::sregex_iterator it(inner.begin(), inner.end(), q), end; it != end; ++it) out.push_back({(*it)[1].str(), block + static_cast<size_t>(it->position(0))});
+        }
+    } else if (e == "js" || e == "jsx" || e == "mjs" || e == "cjs" || e == "ts" || e == "tsx" || e == "mts" || e == "cts" || e == "vue" || e == "svelte") {
+        each(R"x(\bfrom\s+['"]([^'"]+)['"]|\bimport\s+['"]([^'"]+)['"]|\brequire\(\s*['"]([^'"]+)['"]\s*\)|\bimport\(\s*['"]([^'"]+)['"]\s*\))x");
+    } else if (e == "java" || e == "kt" || e == "kts" || e == "scala") {
+        each(R"x((?:^|\n)\s*import\s+(?:static\s+)?([\w.]+))x");
+    } else if (e == "rb") {
+        each(R"x(\brequire_relative\s*\(?\s*['"]([^'"]+)['"])x", "rel:");
+        each(R"x(\brequire\s*\(?\s*['"]([^'"]+)['"])x");
+    } else if (e == "lua") {
+        each(R"x(\brequire\s*\(?\s*['"]([^'"]+)['"])x");
+    } else if (e == "zig") {
+        each(R"x(@import\(\s*"([^"]+\.zig)"\s*\))x", "rel:");
+    } else if (e == "hs") {
+        each(R"x((?:^|\n)import\s+(?:qualified\s+)?([A-Z][\w.]*))x");
+    } else if (e == "jl") {
+        each(R"x(\binclude\(\s*"([^"]+)"\s*\))x", "rel:");
+    } else if (e == "dart") {
+        each(R"x(\b(?:import|export|part)\s+'([^']+)')x");
+    } else if (e == "php") {
+        each(R"x(\b(?:require|include)(?:_once)?\s*\(?\s*['"]([^'"]+)['"])x", "rel:");
+        each(R"x((?:^|\n)\s*use\s+([\w\\]+))x");
+    }
+    return out;
 }
 
 std::string dir_of(const std::string& p) {
@@ -109,7 +170,7 @@ bool skipped_dir(const std::string& n) {
 
 }  // namespace
 
-std::vector<ArchFile> arch_files(const std::string& root, size_t most) {
+std::vector<ArchFile> arch_files(const std::string& root, size_t most, bool every_language) {
     std::vector<ArchFile> out;
     std::function<void(const std::string&)> walk = [&](const std::string& rel) {
         if (out.size() >= most) return;
@@ -121,7 +182,7 @@ std::vector<ArchFile> arch_files(const std::string& root, size_t most) {
                 if (!skipped_dir(e.name)) walk(p);
                 continue;
             }
-            if (lang_of(p) == kNone) continue;
+            if (lang_of(p) == kNone || (lang_of(p) == kOther && !every_language)) continue;
             ArchFile f;
             f.path = p;
             if (!fs_read(root + "/" + p, &f.text, 1u << 20)) continue;
@@ -190,14 +251,96 @@ std::vector<ArchDep> arch_deps(const std::vector<ArchFile>& files) {
             }
         }
     }
+    // (The other languages': what an import says, as a file of the project.
+    // A path beside the file with the language's endings tried; a dotted or
+    // slashed name as the file whose path ends in it; Go's package as the
+    // first file of the folder whose path ends in it.)
+    std::map<std::string, std::vector<std::string>> by_dir;
+    for (const ArchFile& f : files) by_dir[dir_of(f.path)].push_back(f.path);
+    auto ends_in = [&](const std::string& tail) -> std::string {
+        const auto it = by_name.find(tail.substr(tail.rfind('/') + 1));
+        if (it == by_name.end()) return {};
+        for (const std::string& p : it->second)
+            if (p == tail || p.ends_with("/" + tail)) return p;
+        return {};
+    };
+    auto other_resolve = [&](const std::string& from, const std::string& said) -> std::string {
+        const std::string e = ext_of(from), here = dir_of(from);
+        auto beside = [&](const std::string& rel, std::initializer_list<const char*> endings) -> std::string {
+            const std::string base = normal((here.empty() ? "" : here + "/") + rel);
+            if (all.contains(base)) return base;
+            for (const char* x : endings)
+                if (all.contains(base + x)) return base + x;
+            return {};
+        };
+        if (said.starts_with("rel:")) {
+            const std::string r = said.substr(4);
+            return beside(r, {".rb", ".jl", ".php", ".zig"});
+        }
+        if (e == "rs") {
+            if (said.starts_with("mod:")) {  // (beside it, or in the folder of its name for a file that is not mod.rs, lib.rs, main.rs)
+                const std::string m = said.substr(4), stem = stem_of(from);
+                const std::string in = stem == "mod" || stem == "lib" || stem == "main" ? here : (here.empty() ? stem : here + "/" + stem);
+                for (const std::string& c : {in + "/" + m + ".rs", in + "/" + m + "/mod.rs"})
+                    if (all.contains(normal(c))) return normal(c);
+                return {};
+            }
+            std::string p = said.substr(said.find("::") + 2);  // (crate::a::b::C: the longest of a/b/C.rs, a/b.rs, a.rs, as a file under the crate)
+            for (char& c : p)
+                if (c == ':') c = '/';
+            p = normal(p);
+            while (!p.empty()) {
+                if (std::string f = ends_in(p + ".rs"); !f.empty()) return f;
+                if (std::string f = ends_in(p + "/mod.rs"); !f.empty()) return f;
+                const size_t s = p.rfind('/');
+                if (s == std::string::npos) break;
+                p.resize(s);
+            }
+            return {};
+        }
+        if (e == "go") {
+            // (module/path/pkg: the folder whose path its end is, the longest such end first)
+            std::string best;
+            size_t best_len = 0;
+            for (const auto& [d, fs] : by_dir) {
+                if (d.empty() || !(said == d || said.ends_with("/" + d) || said.ends_with("/" + d.substr(d.rfind('/') + 1)))) continue;
+                const size_t len = said == d || said.ends_with("/" + d) ? d.size() : d.size() - d.rfind('/') - 1;
+                if (len <= best_len) continue;
+                for (const std::string& f : fs)
+                    if (f.ends_with(".go") && !f.ends_with("_test.go")) {
+                        best = f, best_len = len;
+                        break;
+                    }
+            }
+            return best;
+        }
+        if (said.starts_with(".") || said.starts_with("/")) {  // (JavaScript's, Dart's, a relative path)
+            return beside(said, {".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".vue", ".svelte", ".dart", "/index.ts", "/index.tsx", "/index.js"});
+        }
+        if (e == "dart" && said.starts_with("package:")) {
+            const size_t s = said.find('/');
+            return s == std::string::npos ? std::string() : ends_in("lib/" + said.substr(s + 1));
+        }
+        std::string p = said;  // (a.b.C, a/b, A\B\C)
+        const bool dotted = e == "java" || e == "kt" || e == "kts" || e == "scala" || e == "hs" || e == "lua";
+        for (char& c : p)
+            if ((dotted && c == '.') || c == '\\') c = '/';
+        for (const char* x : {".java", ".kt", ".scala", ".hs", ".lua", "/init.lua", ".rb", ".php", ".ts", ".js"})
+            if (std::string f = ends_in(p + x); !f.empty()) return f;
+        return {};
+    };
     for (const ArchFile& f : files) {
         const Lang l = lang_of(f.path);
-        const std::string t = uncommented(f.text, l);
+        const std::string t = l == kOther ? f.text : uncommented(f.text, l);
         std::set<std::string> seen;
         auto add = [&](const std::string& to, size_t off) {
             if (to.empty() || to == f.path || !seen.insert(to).second) return;
             out.push_back({f.path, to, line_at(t, off), line_text(f.text, off)});
         };
+        if (l == kOther) {
+            for (const Said& s : other_imports(f.path, t)) add(other_resolve(f.path, s.what), s.off);
+            continue;
+        }
         if (l == kC) {
             for (size_t at = t.find("#"); at != std::string::npos; at = t.find('#', at + 1)) {
                 size_t i = at + 1;

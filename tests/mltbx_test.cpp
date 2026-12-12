@@ -42,6 +42,19 @@ int main() {
     check("only MATLAB", std::to_string(d.find("Only MATLAB itself") != std::string::npos), "1");
     check("the project's", std::to_string(d.find("## The project's files (1)\n\n- [lowpass.m](/p/lowpass.m)\n") != std::string::npos), "1");
     check("outside", std::to_string(d.find("## Files outside the project (1)") != std::string::npos && d.find("[/opt/lib/helper.m](/opt/lib/helper.m)") != std::string::npos), "1");
+    // What a run said it needs and has not got.
+    const auto need = matlab_missing_products("Error using foo\n'rigidBodyTree' requires Robotics System Toolbox.\n\nError in main (line 3)\n"
+                                              "'rosnode' requires one of the following:\n  ROS Toolbox\n  Robotics System Toolbox\n"
+                                              "'x' requires more memory than there is.\n'rigidBodyTree' requires Robotics System Toolbox.\n");
+    check("missing products", std::to_string(need.size()) + (need.size() == 2 ? ":" + need[0] + "|" + need[1] : ""), "2:Robotics System Toolbox|ROS Toolbox");
+    check("mpm's name", mpm_product("Signal Processing Toolbox"), "Signal_Processing_Toolbox");
+    const std::string mpm = mpm_install_script("R2025b", "/Applications/MATLAB_R2025b.app", {"MATLAB Coder", "Embedded Coder"});
+    check("mpm install", std::to_string(mpm.find("install --release='R2025b' --destination='/Applications/MATLAB_R2025b.app' --products 'MATLAB_Coder' 'Embedded_Coder'") != std::string::npos), "1");
+    check("codegen args from its comment", codegen_default_args("function y = fir(x)\n%#codegen\n% codegen -args {zeros(1,64,'single')}\n"), "{zeros(1,64,'single')}");
+    check("codegen args from its inputs", codegen_default_args("% FIR\nfunction [y, z] = fir(x, h, varargin)\n"), "{0, 0}");
+    check("codegen args: none", codegen_default_args("function y = f()\n"), "{}");
+    check("copied", std::to_string(codegen_copied("fir.c")) + std::to_string(codegen_copied("rtwtypes.h")) + std::to_string(codegen_copied("_coder_fir_api.c")) + std::to_string(codegen_copied("fir_mex.c")) + std::to_string(codegen_copied("buildInfo.mat")), "11000");
+    check("cmake", std::to_string(codegen_cmake_block("fir_coder").find("target_sources(${CMAKE_PROJECT_NAME} PRIVATE ${FIR_CODER_SOURCES})") != std::string::npos), "1");
     if (failed) std::printf("%d failed\n", failed);
     else std::printf("mltbx: all passed\n");
     return failed ? 1 : 0;
