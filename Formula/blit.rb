@@ -5,7 +5,7 @@
 # The release workflow moves url and sha256 to each new release's sources
 # (a pull request), so brew upgrade follows the releases.
 class Blit < Formula
-  desc "Fast GPU text editor"
+  desc "Fast IDE drawn on the GPU"
   homepage "https://github.com/ESiegman/blit"
   url "https://github.com/ESiegman/blit/archive/refs/tags/v0.3.0.tar.gz"
   sha256 "7486b4506d16a2565293d79e28e8da0112237bd4c96e246527e988ac435c9e9d"

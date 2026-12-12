@@ -51,7 +51,9 @@ its sources has none until `blit --install-grammar all` (which needs a C
 compiler, `cc`), or until you press **Install colours** on the message the
 first file without colours shows.
 
-Then `blit file`, `blit src/main.cpp:42`, or `blit .` for a folder. With
+[Getting started](docs/getting-started.md) takes a first project from
+here to a breakpoint. Or: `blit file`, `blit src/main.cpp:42`, or `blit .`
+for a folder. With
 a blit already running, the file opens as a tab in its window. `blit -w`
 waits for the tab to close (`git config --global core.editor "blit -w"`),
 and `make 2>&1 | blit -` reads stdin into a new tab.
@@ -118,7 +120,11 @@ own, and terminals with Vim's motions over their history.
 colours, and Search in files across a whole tree
 ([Code](docs/code.md)). Git is built in: staging hunks or lines, history
 as a graph, three-way merges, interactive rebase, GitHub and GitLab, and
-blit as Git's difftool and mergetool ([Git](docs/git.md)).
+blit as Git's difftool and mergetool ([Git](docs/git.md)). Claude Code run
+in blit's terminal sees the open files, the selection and the problems,
+and its proposed changes open as diffs to accept or reject; `blit --mcp`
+lets an agent read the debugger, waves and timing too
+([Claude Code and other agents](docs/code.md#claude-code-and-other-agents)).
 
 <img src="docs/media/cmdmenu.png" alt="the command menu, opened with Cmd+; in Insert mode: its groups and keys" width="49%"> <img src="docs/media/everywhere.png" alt="Search everywhere: files, symbols and commands under their headings" width="49%">
 
@@ -157,7 +163,7 @@ the real thing.
   uncoalesced reads and LDS bank conflicts at their lines.
 - [Fuzzing a design](docs/hdl.md#fuzzing-a-design-verilator): coverage-guided
   fuzzing of RTL with Verilator.
-- [Tests that locate the fault](docs/build-and-test.md#tests), and
+- [Tests that locate the fault](docs/build-and-test.md#locate-the-fault), and
   [mutation testing](docs/build-and-test.md#mutation-testing) with mutmut,
   mull or Stryker reports.
 
