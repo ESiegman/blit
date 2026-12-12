@@ -31,6 +31,7 @@
 // The same message again (every frame, about another frame's objects: its
 // lines the same but for their handles) is the row it made, counted.
 #include "buildscan.hpp"
+#include "json.hpp"
 #include "strutil.hpp"
 
 #include <algorithm>
@@ -168,59 +169,13 @@ Step vk_text_body(std::string_view text, BuildProblem& m, bool& said, bool& tail
     return kTaken;
 }
 
-void utf8(std::string& out, u32 c) {
-    if (c < 0x80) {
-        out += static_cast<char>(c);
-    } else if (c < 0x800) {
-        out += static_cast<char>(0xC0 | (c >> 6));
-        out += static_cast<char>(0x80 | (c & 0x3F));
-    } else {
-        out += static_cast<char>(0xE0 | (c >> 12));
-        out += static_cast<char>(0x80 | ((c >> 6) & 0x3F));
-        out += static_cast<char>(0x80 | (c & 0x3F));
-    }
-}
-
-// The JSON string at s[*at] (a '"'), its escapes undone; *at goes past it.
-std::string json_string(std::string_view s, size_t* at) {
-    std::string out;
-    size_t i = *at + 1;
-    for (; i < s.size() && s[i] != '"'; ++i) {
-        if (s[i] != '\\' || i + 1 >= s.size()) {
-            out += s[i];
-            continue;
-        }
-        switch (const char c = s[++i]) {
-            case 'n': out += '\n'; break;
-            case 't': out += '\t'; break;
-            case 'r': case 'b': case 'f': break;
-            case 'u': {
-                u32 v = 0;
-                size_t k = 0;
-                for (; k < 4 && i + 1 < s.size(); ++k) {
-                    const char h = s[i + 1];
-                    const int d = digit(h) ? h - '0' : (h >= 'a' && h <= 'f') ? h - 'a' + 10 : (h >= 'A' && h <= 'F') ? h - 'A' + 10 : -1;
-                    if (d < 0) break;
-                    v = v * 16 + static_cast<u32>(d);
-                    ++i;
-                }
-                if (k) utf8(out, v);
-                break;
-            }
-            default: out += c; break;
-        }
-    }
-    *at = std::min(i + 1, s.size());
-    return out;
-}
-
 // In `line`, the string after the member "key" (as the layer writes an
 // object: {"type" : "VkQueue", "handle" : "0x1", "name" : ""}).
 std::string json_member(std::string_view line, std::string_view key) {
     const size_t k = line.find(key);
     if (k == std::string_view::npos) return {};
     size_t at = line.find('"', k + key.size());
-    return at == std::string_view::npos ? std::string() : json_string(line, &at);
+    return at == std::string_view::npos ? std::string() : json::unquote(line, &at);
 }
 
 // The JSON form's lines after its "{": a member each, the objects a line
@@ -237,14 +192,14 @@ Step vk_json_body(std::string_view text, BuildProblem& m, bool& show, bool& obje
     if (t == "}" || t == "},") return kEndTaken;
     if (!t.starts_with('"')) return kTaken;
     size_t at = 0;
-    const std::string key = json_string(t, &at);
+    const std::string key = json::unquote(t, &at);
     while (at < t.size() && (t[at] == ' ' || t[at] == ':')) ++at;
     if (at < t.size() && t[at] == '[') {
         if (key == "Objects" && !t.substr(at).starts_with("[]")) objects = true;
         return kTaken;
     }
     if (at >= t.size() || t[at] != '"') return kTaken;
-    const std::string v = json_string(t, &at);
+    const std::string v = json::unquote(t, &at);
     if (key == "Severity") {
         const int s = vk_severity(v);
         show = s > 0;

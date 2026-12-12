@@ -1,5 +1,6 @@
 #include "json.hpp"
 
+#include <algorithm>
 #include <charconv>  // for whole numbers only: the floating-point versions add 150 KB of tables
 #include <cmath>
 #include <cstdio>
@@ -11,6 +12,79 @@
 namespace blit::json {
 
 // ---------------------------------------------------------------- reading
+
+namespace {
+
+int hex(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
+bool hex4(const char*& p, const char* end, u32* out) {
+    if (end - p < 4) return false;
+    u32 v = 0;
+    for (int i = 0; i < 4; ++i) {
+        const int h = hex(p[i]);
+        if (h < 0) return false;
+        v = v * 16 + static_cast<u32>(h);
+    }
+    p += 4;
+    *out = v;
+    return true;
+}
+
+void put_utf8(std::string& a, u32 cp) {
+    if (cp < 0x80) {
+        a += static_cast<char>(cp);
+    } else if (cp < 0x800) {
+        a += static_cast<char>(0xC0 | (cp >> 6));
+        a += static_cast<char>(0x80 | (cp & 63));
+    } else if (cp < 0x10000) {
+        a += static_cast<char>(0xE0 | (cp >> 12));
+        a += static_cast<char>(0x80 | ((cp >> 6) & 63));
+        a += static_cast<char>(0x80 | (cp & 63));
+    } else {
+        a += static_cast<char>(0xF0 | (cp >> 18));
+        a += static_cast<char>(0x80 | ((cp >> 12) & 63));
+        a += static_cast<char>(0x80 | ((cp >> 6) & 63));
+        a += static_cast<char>(0x80 | (cp & 63));
+    }
+}
+
+// One escape, p just past its backslash, appended to `out` (a \u pair of
+// surrogates as one character, half of one alone as U+FFFD); false if it
+// is cut short or not hex.
+bool unescape(const char*& p, const char* end, std::string& out) {
+    if (p >= end) return false;
+    const char e = *p++;
+    switch (e) {
+        case 'n': out += '\n'; break;
+        case 't': out += '\t'; break;
+        case 'r': out += '\r'; break;
+        case 'b': out += '\b'; break;
+        case 'f': out += '\f'; break;
+        case 'u': {
+            u32 cp;
+            if (!hex4(p, end, &cp)) return false;
+            if (cp >= 0xD800 && cp < 0xDC00 && end - p >= 6 && p[0] == '\\' && p[1] == 'u') {
+                const char* save = p;
+                p += 2;
+                u32 lo;
+                if (hex4(p, end, &lo) && lo >= 0xDC00 && lo < 0xE000) cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
+                else p = save;
+            }
+            if (cp >= 0xD800 && cp < 0xE000) cp = 0xFFFD;  // half of a pair on its own
+            put_utf8(out, cp);
+            break;
+        }
+        default: out += e; break;  // \" \\ \/
+    }
+    return true;
+}
+
+}  // namespace
 
 struct Doc::Parser {
     Doc& d;
@@ -28,45 +102,6 @@ struct Doc::Parser {
         d.nodes_.push_back({});
         d.nodes_.back().type = t;
         return static_cast<u32>(d.nodes_.size() - 1);
-    }
-
-    static int hex(char c) {
-        if (c >= '0' && c <= '9') return c - '0';
-        if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-        if (c >= 'A' && c <= 'F') return c - 'A' + 10;
-        return -1;
-    }
-
-    bool hex4(u32* out) {
-        if (end - p < 4) return false;
-        u32 v = 0;
-        for (int i = 0; i < 4; ++i) {
-            const int h = hex(p[i]);
-            if (h < 0) return false;
-            v = v * 16 + static_cast<u32>(h);
-        }
-        p += 4;
-        *out = v;
-        return true;
-    }
-
-    void put_utf8(u32 cp) {
-        std::string& a = d.arena_;
-        if (cp < 0x80) {
-            a += static_cast<char>(cp);
-        } else if (cp < 0x800) {
-            a += static_cast<char>(0xC0 | (cp >> 6));
-            a += static_cast<char>(0x80 | (cp & 63));
-        } else if (cp < 0x10000) {
-            a += static_cast<char>(0xE0 | (cp >> 12));
-            a += static_cast<char>(0x80 | ((cp >> 6) & 63));
-            a += static_cast<char>(0x80 | (cp & 63));
-        } else {
-            a += static_cast<char>(0xF0 | (cp >> 18));
-            a += static_cast<char>(0x80 | ((cp >> 12) & 63));
-            a += static_cast<char>(0x80 | ((cp >> 6) & 63));
-            a += static_cast<char>(0x80 | (cp & 63));
-        }
     }
 
     // At an opening quote. Most strings have no escapes and are used where
@@ -92,30 +127,8 @@ struct Doc::Parser {
                 d.arena_.append(run, static_cast<size_t>(p - run));
                 continue;
             }
-            if (++p >= end) return false;
-            const char e = *p++;
-            switch (e) {
-                case 'n': d.arena_ += '\n'; break;
-                case 't': d.arena_ += '\t'; break;
-                case 'r': d.arena_ += '\r'; break;
-                case 'b': d.arena_ += '\b'; break;
-                case 'f': d.arena_ += '\f'; break;
-                case 'u': {
-                    u32 cp;
-                    if (!hex4(&cp)) return false;
-                    if (cp >= 0xD800 && cp < 0xDC00 && end - p >= 6 && p[0] == '\\' && p[1] == 'u') {
-                        const char* save = p;
-                        p += 2;
-                        u32 lo;
-                        if (hex4(&lo) && lo >= 0xDC00 && lo < 0xE000) cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
-                        else p = save;
-                    }
-                    if (cp >= 0xD800 && cp < 0xE000) cp = 0xFFFD;  // half of a pair on its own
-                    put_utf8(cp);
-                    break;
-                }
-                default: d.arena_ += e; break;  // \" \\ \/
-            }
+            ++p;
+            if (!unescape(p, end, d.arena_)) return false;
         }
         if (p >= end) return false;
         ++p;
@@ -356,6 +369,22 @@ Value Value::Iter::operator*() const { return Value(doc_, at_); }
 Value::Iter& Value::Iter::operator++() {
     at_ = doc_->nodes_[at_].next;
     return *this;
+}
+
+std::string unquote(std::string_view s, size_t* at) {
+    std::string out;
+    const char* p = s.data() + std::min(*at + 1, s.size());
+    const char* const end = s.data() + s.size();
+    while (p < end && *p != '"') {
+        if (*p != '\\') {
+            out += *p++;
+            continue;
+        }
+        ++p;
+        if (!unescape(p, end, out)) p = end;  // (cut short: what came before it kept)
+    }
+    *at = static_cast<size_t>(p - s.data()) + (p < end ? 1 : 0);
+    return out;
 }
 
 // ---------------------------------------------------------------- writing

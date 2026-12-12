@@ -112,6 +112,10 @@ inline std::string quoted(std::string_view s) {
     quote(out, s);
     return out;
 }
+// The JSON string at s[*at] (its opening quote), its escapes undone as
+// Doc's are; *at goes past its closing quote. One cut short runs to the
+// end of s (a message read a line at a time, as it comes).
+std::string unquote(std::string_view s, size_t* at);
 // Appends a parsed value as JSON text ("null" for one that does not exist).
 void dump(std::string& out, Value v);
 

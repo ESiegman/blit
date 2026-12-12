@@ -85,6 +85,17 @@ int main() {
     // JSON strings
     check("json::quoted", json::quoted("a\"b\\c"), "\"a\\\"b\\\\c\"");
     check("json::quoted, control characters", json::quoted("a\r\n\tb"), "\"a\\r\\n\\tb\"");
+    {
+        // (A string read where it stands in a line: its escapes undone, a pair
+        // of surrogates as one character, and one cut short to the end.)
+        size_t at = 3;
+        const std::string line = "k: \"a\\\"b\\n\\u00e9\\ud83d\\ude00\" , x";
+        const std::string got = json::unquote(line, &at);
+        check("json::unquote", got + "|" + line.substr(at), "a\"b\n\xC3\xA9\xF0\x9F\x98\x80| , x");
+        at = 0;
+        const std::string cut = json::unquote("\"abc\\u12", &at);
+        check("json::unquote, cut short", cut + "|" + std::to_string(at), "abc|8");
+    }
 
     // Starting programs
     {
