@@ -57,16 +57,29 @@ and taken away when another is; what else it sets up (keys, commands,
 handlers, servers) stays until init.lua runs again, which runs the
 project's file again too.
 
-**A folder from elsewhere.** A folder that came from elsewhere (a git work
-tree with a remote: a clone) does not run its own files until you trust
-it: its `.blit/init.lua` and `.blit/local.lua`, the environment of
-`.blit/env`, and the tasks and run configurations of `.blit/tasks.json`
-and `.blit/run.json`, as with VS Code's. blit says what is held back, with
-a **Trust** button, once a run; closing the message is "not now", and
-nothing is run. "Trust this folder" (`\ fT`) asks again. A folder trusted
-is remembered (in blit's cache, by the work tree's top folder), with every
-folder in its work tree. A folder made here (no remote) is yours and runs as it is.
-`blit.opt.trust.projects = false` trusts every folder, as before.
+**Trusting a folder.** A folder runs none of its own files until you
+trust it, wherever it came from (a clone, a ZIP or tarball unpacked, a
+share, a folder on another machine, which runs as your account there):
+its `.blit/init.lua` and `.blit/local.lua`, the environment of
+`.blit/env`, the tasks and run configurations of `.blit/tasks.json` and
+`.blit/run.json` (as with VS Code's), its `.venv`'s Python (PATH's
+`python3` meanwhile, and no venv first on a terminal's PATH), its
+`.gdbinit` or `.lldbinit`, the compilers its `compile_commands.json`
+names for clangd, and what its own `.git/config` and hooks would run
+(fsmonitor, hooks, a pager, diff and merge drivers, filters, credential
+helpers, its ssh: git runs without them). blit says what is held back
+once a run, in a message whose **Trust…** button opens a box showing what
+would run, with **Trust** and **Not now**; letting the message go is "not
+now", and nothing is run. "Trust this folder" (`\ fT`) trusts it. A
+folder trusted is remembered (in blit's cache, by the work tree's top
+folder; on another machine by its `ssh://` path), with every folder in
+it. A project made with New project is trusted as it is made.
+
+A trusted folder's `.blit/init.lua` and `.blit/env` are trusted as they
+were: changed since (a pull, a checkout), they wait and blit asks again.
+Saving one in blit is your own change and keeps it trusted.
+`blit.opt.trust.projects = false` (in your init.lua: a project's own
+file cannot set it) trusts every folder, as before.
 
 **.editorconfig.** A file's `.editorconfig` properties (from the
 `.editorconfig` files in its folder and those above it, up to one with
@@ -278,7 +291,7 @@ front):
 | `blit.defer(ms, fn)`, `blit.every(ms, fn)`, `blit.schedule(fn)`, `blit.stop(id)` | timers |
 | `blit.system(argv, opts, on_exit)`, `blit.kill(id)` | a program in the background, on this machine, or with `host` (a host as `ssh://HOST/…` names it) on that one, by blit's agent there; opts: `cwd` (a folder here, or there; one that is not there is said), `stdin`, `env`, `stdout` and `stderr` (functions: output as it comes, a line at a time from a host), `timeout`, `show` (true: what it printed is kept for `:messages`, and a failure is a toast saying so); on_exit gets `code`, `stdout`, `stderr`. Without on_exit it is waited for and that is returned. One that fails is kept for `:messages` (which plugin ran it, its code, its error output) whether `show` is set or not |
 | `blit.machine(opts)` | one look at this machine, or with `host` at another (by blit's agent there): `cpu` (percent of all its cores since the look before; the first look measures a tenth of a second), `cores` (each one's), `memory` and `swap` (`total`, `used`, and memory's `cached`, in bytes), `load` (1, 5 and 15 minutes), `procs` (how many), and `by_cpu` and `by_mem` (the `most` processes using most of each, 5 unless said: `pid`, `user`, `command`, `cpu`, `rss`) |
-| `blit.secret.get(key)`, `blit.secret.set(key, value)`, `blit.secret.delete(key)` | a secret (a token, a password) kept by the system: the login keychain on a Mac (`security`), the Secret Service elsewhere (`secret-tool`, GNOME Keyring or KWallet), under the service `blit`; get gives nil when there is none; each gives nil and why when the keychain cannot be asked |
+| `blit.secret.get(key)`, `blit.secret.set(key, value)`, `blit.secret.delete(key)` | a secret (a token, a password) kept by the system: the login keychain on a Mac (`security`), the Secret Service elsewhere (`secret-tool`, GNOME Keyring or KWallet), under the service `blit`, each plugin's keys its own (kept as `plugin:NAME:key`) and a project's `.blit/init.lua`'s its folder's (`project:FOLDER:key`), so none reads another's or blit's own (saved ssh passwords; keys starting `ssh `, `askpass `, `plugin:` or `project:` are refused); get gives nil when there is none; each gives nil and why when the keychain cannot be asked |
 | `blit.notify(text, level)`, `print(...)`, `blit.messages()` | levels `info`, `warn`, `error`; `:messages` shows the last ones |
 | `blit.ui.float(text_or_lines, opts)` → id, `blit.ui.set(id, text)`, `blit.ui.close(id)` | a box; opts: `title`, `at` (`cursor`, `center`, `editor` with `row`/`col`, `top-right`, `bottom-right`), `width`, `height`, `close` (`esc`, `move`, `never`), `timeout`, `ink` |
 | `blit.ui.select(items, opts, fn)`, `blit.ui.input(opts, fn)` | the finder box as a picker (fuzzy, as Cmd+P) or a line to type; opts: `prompt`, `format`, `default` |

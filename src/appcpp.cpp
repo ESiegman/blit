@@ -281,9 +281,18 @@ void App::crash_pick() {
         if (i >= 0 && static_cast<size_t>(i) < paths.size()) build_read(paths[static_cast<size_t>(i)]);
     });
 #else
-    std::string out;
-    if (!fs_run(default_workdir(), "coredumpctl list --no-pager --json=short 2>/dev/null", &out, 10000) || out.empty())
-        return notify("No cores: coredumpctl has none (or systemd-coredump does not keep them here)");
+    // (coredumpctl asked on a worker: through a login shell, up to 10 s.)
+    cpp_job([dir = default_workdir()](std::stop_token) -> std::function<void(App&)> {
+        std::string out;
+        const bool ok = fs_run(dir, "coredumpctl list --no-pager --json=short 2>/dev/null", &out, 10000) && !out.empty();
+        return [ok, out = std::move(out)](App& a) { a.crash_cores(ok, out); };
+    });
+#endif
+}
+
+#if !defined(__APPLE__)
+void App::crash_cores(bool listed, const std::string& out) {
+    if (!listed) return notify("No cores: coredumpctl has none (or systemd-coredump does not keep them here)");
     json::Doc doc;
     if (!doc.parse(out) || !doc.root().is_array()) return notify("coredumpctl said what blit cannot read");
     struct Core {
@@ -322,8 +331,8 @@ void App::crash_pick() {
             return [c, core](App& a) { a.debug_core(c.exe, core); };
         });
     });
-#endif
 }
+#endif
 
 // A file's time of change here, in seconds (0: none).
 static i64 mtime_of(const std::string& path) {

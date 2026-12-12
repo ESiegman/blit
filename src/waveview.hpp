@@ -116,6 +116,14 @@ std::string wave_row_name(const std::vector<WaveItem>& items, const WaveRow& r, 
 // lane) as a group named by the scope's path, at most `most` signals; a
 // dump of one scope with no groups.
 std::vector<WaveItem> wave_default_items(const Wave& w, u32 most = 64);
+// A scope's variables as a group named by its path (and, `below`, each
+// scope's inside it as a group of its own, depth first), those whose lanes
+// `shown` marks left out, at most `most` signals: what "add a scope" adds.
+std::vector<WaveItem> wave_scope_items(const Wave& w, u32 scope, bool below, const std::vector<u8>& shown, u32 most = 4096);
+// A scope's path ("tb.u_cnt"), and how many variables it and the scopes
+// inside it have.
+std::string wave_scope_path(const Wave& w, u32 scope);
+u32 wave_scope_count(const Wave& w, u32 scope, bool below);
 
 // The view as it is kept (waves/<dump-stem>.json, data, not Lua).
 struct WaveSaved {
@@ -126,6 +134,7 @@ struct WaveSaved {
     u64 cursor = 0;
     bool has_cursor = false;
     double from = 0, to = 0;  // the stretch of time on show (to <= from: the whole run)
+    u32 names = 0;            // the names column's width, in cells, where one was chosen (0: as its names want)
     std::vector<std::string> decoders;  // protocol decoders' lines (wavedecode.hpp), in the order added
 };
 std::string wave_view_json(const Wave& w, const WaveSaved& s);

@@ -656,8 +656,10 @@ std::string App::isa_labels_dump() {
 
 // For the tests: the ISA tab's title, then its lines (the first 400 of them).
 std::string App::isa_dump() {
+    bool pending = false;  // (an assembly tab whose command is still being looked for, on a worker: whether it is the GPU's is not known yet)
     for (const std::unique_ptr<Pane>& p : panes_)
         for (const std::shared_ptr<Doc>& d : p->docs) {
+            if (d->asmv && !d->asmv->gpu && d->asmv->asking) pending = true;
             if (!d->asmv || !d->asmv->gpu) continue;
             if (d->asmv->asking) return "asking";
             std::string out = d->title + "\n";
@@ -665,7 +667,7 @@ std::string App::isa_dump() {
             for (u64 l = 0; l < n; ++l) out += d->ed.buf.text(d->ed.buf.line_start(l), d->ed.line_end(l) - d->ed.buf.line_start(l)) + "\n";
             return out;
         }
-    return "no ISA";
+    return pending ? "asking" : "no ISA";
 }
 
 }  // namespace blit

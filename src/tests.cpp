@@ -87,11 +87,124 @@ std::vector<TestCase> parse_ctest_json(std::string_view text, const std::string&
         c.dir = dir;
         c.group = last_part(dir, "/");
         for (const json::Value w : t["command"]) c.command.emplace_back(w.str());
-        for (const json::Value p : t["properties"])
-            if (p["name"].str() == "WORKING_DIRECTORY") c.cwd = std::string(p["value"].str());
+        for (const json::Value p : t["properties"]) {
+            const std::string_view prop = p["name"].str();
+            if (prop == "WORKING_DIRECTORY") c.cwd = std::string(p["value"].str());
+            else if (prop == "ENVIRONMENT" || prop == "ENVIRONMENT_MODIFICATION") {
+                std::vector<std::string>& to = prop == "ENVIRONMENT" ? c.env : c.env_changes;
+                if (p["value"].is_array())
+                    for (const json::Value e : p["value"]) to.emplace_back(e.str());
+                else if (p["value"].is_string())
+                    to.emplace_back(p["value"].str());
+                std::erase_if(to, [](const std::string& e) { return e.find('=') == std::string::npos || e.front() == '='; });
+            }
+        }
         out.push_back(std::move(c));
     }
     return out;
+}
+
+namespace {
+
+// An ENVIRONMENT_MODIFICATION's change to a value that was `had`.
+std::string env_changed(std::string_view op, const std::string& value, const std::string& had, bool* unset) {
+    *unset = false;
+    if (op == "reset") return had;  // (as before the changes: `had` is that)
+    if (op == "set") return value;
+    if (op == "unset") return *unset = true, std::string();
+    if (op == "string_append") return had + value;
+    if (op == "string_prepend") return value + had;
+    if (op == "path_list_append") return had.empty() ? value : had + ":" + value;
+    if (op == "path_list_prepend") return had.empty() ? value : value + ":" + had;
+    if (op == "cmake_list_append") return had.empty() ? value : had + ";" + value;
+    if (op == "cmake_list_prepend") return had.empty() ? value : value + ";" + had;
+    return had;
+}
+
+std::string quoted_word(std::string_view s) {
+    std::string out = "'";
+    for (const char c : s) out += c == '\'' ? std::string("'\\''") : std::string(1, c);
+    return out + "'";
+}
+
+}  // namespace
+
+std::vector<std::string> ctest_env(const TestCase& t, const std::function<std::string(const std::string&)>& now) {
+    std::vector<std::string> out = t.env;
+    auto value_of = [&](const std::string& name) {
+        for (size_t i = out.size(); i-- > 0;)
+            if (out[i].starts_with(name + "=")) return out[i].substr(name.size() + 1);
+        return now(name);
+    };
+    auto before = [&](const std::string& name) {  // (as before the changes: ENVIRONMENT's, else the machine's)
+        for (const std::string& x : t.env)
+            if (x.starts_with(name + "=")) return x.substr(name.size() + 1);
+        return now(name);
+    };
+    for (const std::string& e : t.env_changes) {
+        const size_t eq = e.find('='), colon = e.find(':', eq);
+        if (eq == std::string::npos || colon == std::string::npos) continue;
+        const std::string name = e.substr(0, eq);
+        bool unset = false;
+        const std::string v = env_changed(std::string_view(e).substr(eq + 1, colon - eq - 1), e.substr(colon + 1), e.compare(eq + 1, 6, "reset:") == 0 ? before(name) : value_of(name), &unset);
+        std::erase_if(out, [&](const std::string& o) { return o.starts_with(name + "="); });
+        out.push_back(name + "=" + (unset ? std::string() : v));
+    }
+    return out;
+}
+
+std::string ctest_env_words(const TestCase& t) {
+    std::string out;
+    for (const std::string& e : t.env) {
+        const size_t eq = e.find('=');
+        out += e.substr(0, eq) + "=" + quoted_word(std::string_view(e).substr(eq + 1)) + " ";
+    }
+    for (const std::string& e : t.env_changes) {  // (a change to what the variable is there: "$PATH")
+        const size_t eq = e.find('='), colon = e.find(':', eq);
+        if (eq == std::string::npos || colon == std::string::npos) continue;
+        const std::string name = e.substr(0, eq), op = e.substr(eq + 1, colon - eq - 1), v = quoted_word(std::string_view(e).substr(colon + 1)), had = "\"$" + name + "\"";
+        std::string before = had;  // (reset: as before the changes, ENVIRONMENT's or the machine's)
+        for (const std::string& x : t.env)
+            if (x.starts_with(name + "=")) before = quoted_word(std::string_view(x).substr(name.size() + 1));
+        const std::string to = op == "reset" ? before : op == "set" ? v : op == "unset" ? std::string("''") : op == "string_append" ? had + v : op == "string_prepend" ? v + had
+                               : op == "path_list_append" ? "\"${" + name + ":+$" + name + ":}\"" + v : op == "path_list_prepend" ? v + "\"${" + name + ":+:$" + name + "}\""
+                               : op == "cmake_list_append" ? "\"${" + name + ":+$" + name + ";}\"" + v : op == "cmake_list_prepend" ? v + "\"${" + name + ":+;$" + name + "}\"" : had;
+        out += name + "=" + to + " ";
+    }
+    return out;
+}
+
+size_t ctest_launcher(const std::vector<std::string>& command, std::vector<std::string>* env, std::string* emulator) {
+    size_t at = 0;
+    for (bool more = true; more && at + 1 < command.size();) {
+        const std::string& w = command[at];
+        const std::string base = w.substr(w.rfind('/') + 1);
+        more = false;
+        if (base == "valgrind" || base == "catchsegv" || base == "nice" || base == "setarch" || base == "taskset" || base == "stdbuf") {  // (its options, then the program)
+            ++at;
+            while (at + 1 < command.size() && command[at].starts_with('-')) ++at;
+            if (base == "taskset" && at + 1 < command.size()) ++at;  // (its CPU mask)
+            more = true;
+        } else if (base == "env") {
+            ++at;
+            for (; at + 1 < command.size() && (command[at].starts_with('-') || command[at].find('=') != std::string::npos); ++at)
+                if (!command[at].starts_with('-')) env->push_back(command[at]);
+            more = true;
+        } else if (base == "timeout") {
+            ++at;
+            while (at + 1 < command.size() && command[at].starts_with('-')) ++at;
+            if (at + 1 < command.size()) ++at;  // (its duration)
+            more = true;
+        } else if (base == "rr" && at + 2 < command.size() && command[at + 1] == "record") {
+            at += 2;
+            while (at + 1 < command.size() && command[at].starts_with('-')) at += command[at] == "-o" ? 2 : 1;
+            more = true;
+        } else if (base.starts_with("qemu-") && !base.starts_with("qemu-system-")) {
+            *emulator = base;
+            return at;
+        }
+    }
+    return at;
 }
 
 std::vector<TestCase> parse_pytest_collect(std::string_view text) {
@@ -266,18 +379,18 @@ std::vector<TestOutcome> parse_junit(std::string_view xml) {
                 if (fc != std::string_view::npos && body[fc - 1] != '/') {
                     const std::string_view tagname = body.substr(f + 1, body.find_first_of(" >", f) - f - 1);
                     const size_t fe = body.find("</" + std::string(tagname), fc);
-                    o.details = unescape(body.substr(fc + 1, fe == std::string_view::npos ? std::string_view::npos : fe - fc - 1));
+                    o.failure_output = unescape(body.substr(fc + 1, fe == std::string_view::npos ? std::string_view::npos : fe - fc - 1));
                 }
                 for (const char* stream : {"system-out", "system-err"})
-                    if (const size_t so = body.find("<" + std::string(stream) + ">"); so != std::string_view::npos && o.details.size() < 65536) {
+                    if (const size_t so = body.find("<" + std::string(stream) + ">"); so != std::string_view::npos && o.failure_output.size() < 65536) {
                         std::string_view text = body.substr(so + std::strlen(stream) + 2);
                         text = text.substr(0, std::min(text.find("</" + std::string(stream)), text.size()));
-                        o.details += (o.details.empty() ? "" : "\n") + unescape(text.substr(0, 65536 - o.details.size()));
+                        o.failure_output += (o.failure_output.empty() ? "" : "\n") + unescape(text.substr(0, 65536 - o.failure_output.size()));
                     }
                 o.message = attribute(body.substr(f, fc == std::string_view::npos ? std::string_view::npos : fc - f), "message");
                 if (fc != std::string_view::npos && body[fc - 1] != '/') {  // (its text: what matlab.unittest's diagnostics say, whole)
                     const std::string_view rest = body.substr(fc + 1);
-                    o.detail = unescape(rest.substr(0, std::min(rest.find("</"), rest.size())));
+                    o.failure_text = unescape(rest.substr(0, std::min(rest.find("</"), rest.size())));
                 }
                 // (pytest's for a module it could not collect says only that:
                 // why is the last of the "E   " lines its text ends with.)

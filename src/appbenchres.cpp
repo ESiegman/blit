@@ -124,8 +124,16 @@ void App::bench_keep_text(const std::string& from, const std::string& text, bool
     if (!fs_mkdirs(dir, &err)) return notify("Could not make " + dir + ": " + err, 1);
     std::string commit, dirty;
     if (root) {
-        capture({"git", "-C", *root, "rev-parse", "--short=10", "HEAD"}, &commit);
-        capture({"git", "-C", *root, "status", "--porcelain", "--untracked-files=no"}, &dirty);
+        // (In a folder not trusted, with what keeps its own git settings from running anything: git.hpp.)
+        auto git = [&](std::vector<std::string> args) {
+            std::vector<std::string> argv = git_guard("git", *root);
+            argv.insert(argv.begin(), "git");
+            argv.insert(argv.end(), {"-C", *root});
+            argv.insert(argv.end(), args.begin(), args.end());
+            return argv;
+        };
+        capture(git({"rev-parse", "--short=10", "HEAD"}), &commit);
+        capture(git({"status", "--porcelain", "--untracked-files=no"}), &dirty);
     }
     commit = trim_nl(commit);
     const std::time_t now = std::time(nullptr);

@@ -146,6 +146,27 @@ def test_what_is_drawn(t):
     same(t, "selected", "unselected", "a variation selector or a zero width space was drawn")
 
 
+def test_lines_blit_draws(t):
+    # Lines and dots blit draws itself, whatever the font has: double lines,
+    # dashed ones, diagonals, braille's dots and sextants (each drawn, and
+    # drawn apart from its single or empty kin).
+    setup(t)
+    shot(t, "double", "╔══╦══╗x")
+    shot(t, "single", "┌──┬──┐x")
+    differ(t, "double", "single", "double lines are drawn as single ones")
+    shot(t, "dashed", "┄┄┄┆┈┈╌╎x")
+    shot(t, "solid", "───│──── x")
+    differ(t, "dashed", "solid", "dashed lines are drawn solid")
+    shot(t, "dots", "⣿⡇⠁x")
+    shot(t, "no_dots", "\u2800\u2800\u2800x")
+    differ(t, "dots", "no_dots", "braille's dots are not drawn")
+    shot(t, "spaces", "   x")
+    shot(t, "diagonals", "╱╲╳x")
+    differ(t, "diagonals", "spaces", "diagonals are not drawn")
+    shot(t, "sextants", "\U0001FB00\U0001FB3B\U0001FB1Ex")
+    differ(t, "sextants", "spaces", "sextants are not drawn")
+
+
 def tab(t, name):
     """What the tab of an empty file of that name says."""
     t.write(name, "")

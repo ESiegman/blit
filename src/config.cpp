@@ -480,6 +480,7 @@ struct Parser {
     void set(std::string_view key, std::string_view v) {
         for (const Plain& p : kPlain)
             if (key == p.key) return plain(p, key, v);
+        if (key == "font.contrast") return number(key, v, 0, 2, &c.font_contrast);
         if (key == "font.features") {
             if (!as_string_array(v, &c.font_features)) warn("font.features should be a list like [\"ss01\", \"zero\"]");
             return;
@@ -489,11 +490,20 @@ struct Parser {
             c.theme_light = c.theme_dark;
             return;
         }
+        if (key == "editor.undo_levels") return number(key, v, 1, 1'000'000, &c.undo_levels);
+        if (key == "editor.clipboard") {
+            std::string s;
+            if (!as_string(v, &s) || (s != "" && s != "unnamed" && s != "unnamedplus" && s != "unnamed,unnamedplus" && s != "unnamedplus,unnamed"))
+                return warn("editor.clipboard should be \"unnamedplus\", \"unnamed\", \"unnamed,unnamedplus\" or \"\"");
+            c.clipboard = s;
+            return;
+        }
         if (key == "editor.ignore_case" || key == "editor.smart_case" || key == "editor.whitespace") {
             bool* out = key == "editor.ignore_case" ? &c.ignore_case : key == "editor.smart_case" ? &c.smart_case : &c.whitespace;
             if (!as_bool(v, out)) warn(std::string(key) + " should be true or false");
             return;
         }
+        if (key == "slurm.poll") return number(key, v, 1, 3600, &c.slurm_poll);
         if (key == "remote.askpass" || key == "remote.askpass_terminals") {
             if (!as_bool(v, key == "remote.askpass" ? &c.askpass : &c.askpass_terminals)) warn(std::string(key) + " should be true or false");
             return;
@@ -515,13 +525,14 @@ struct Parser {
             if (rest.ends_with(".wrap")) name = rest.substr(0, rest.size() - 5), field = "wrap";
             else if (rest.ends_with(".color")) name = rest.substr(0, rest.size() - 6), field = "color";
             else if (rest.ends_with(".forward_agent")) name = rest.substr(0, rest.size() - 14), field = "forward_agent";
+            else if (rest.ends_with(".control_master")) name = rest.substr(0, rest.size() - 15), field = "control_master";
             else if (rest.ends_with(".agent_dir")) name = rest.substr(0, rest.size() - 10), field = "agent_dir";
             else if (rest.ends_with(".via")) name = rest.substr(0, rest.size() - 4), field = "via";
             else if (env != std::string_view::npos && env > 0) name = rest.substr(0, env), field = rest.substr(env + 1);
-            if (name.empty()) return warn(std::string(key) + ": a host's settings are env, wrap, agent_dir, via, color and forward_agent");
+            if (name.empty()) return warn(std::string(key) + ": a host's settings are env, wrap, agent_dir, via, color, forward_agent and control_master");
             HostSettings& h = c.remote_hosts[std::string(name)];
-            if (field == "forward_agent") {
-                if (!as_bool(v, &h.forward_agent)) warn(std::string(key) + " should be true or false");
+            if (field == "forward_agent" || field == "control_master") {
+                if (!as_bool(v, field == "forward_agent" ? &h.forward_agent : &h.control_master)) warn(std::string(key) + " should be true or false");
                 return;
             }
             if (field == "color") {
@@ -615,6 +626,15 @@ struct Parser {
             c.term_predict = m;
             return;
         }
+        if (key == "terminal.osc52") {
+            std::string m;
+            bool b = false;
+            if (as_bool(v, &b)) m = b ? "allow" : "off";
+            else if (!as_string(v, &m) || (m != "allow" && m != "ask" && m != "off")) return warn("terminal.osc52 should be \"allow\", \"ask\" or \"off\"");
+            c.term_osc52 = m;
+            return;
+        }
+        if (key == "terminal.scrollback") return number(key, v, 0, 1'000'000, &c.term_scrollback);
         if (key == "terminal.paste_confirm" || key == "terminal.env_project" || key == "terminal.env_preset" || key == "terminal.env_run" || key == "terminal.env_file") {
             bool* out = key == "terminal.paste_confirm" ? &c.term_paste_confirm
                         : key == "terminal.env_project" ? &c.term_env_project
@@ -660,6 +680,11 @@ struct Parser {
                         : key == "lsp.code_lenses"    ? &c.lsp_code_lenses
                                                       : &c.lsp_inline;
             if (!as_bool(v, out)) warn(std::string(key) + " should be true or false");
+            else if (key == "lsp.reference_counts") c.lsp_ref_counts_set = true;
+            return;
+        }
+        if (key == "lsp.code_actions_on_save") {  // lsp.code_actions_on_save = { "source.organizeImports", "source.fixAll" }
+            if (!as_string_array(v, &c.lsp_actions_on_save)) warn("lsp.code_actions_on_save should be a list like {\"source.organizeImports\", \"source.fixAll\"}");
             return;
         }
         if (key.starts_with("format.programs.")) {  // format.programs.LANGUAGE = { "ruff", "format", "-" }
@@ -804,6 +829,7 @@ struct Parser {
             c.fpga_warm_build = w;
             return;
         }
+        if (key == "test.jobs") return number(key, v, 0, 1024, &c.test_jobs);
         if (key == "git.blame") return warn(std::string("git.blame is no longer a setting: blame shows in a file when ") + kBlameKeys + " or the Git tab's Blame turns it on");
         if (key == "search.ignore") {
             if (!as_string_array(v, &c.search_ignore)) warn("search.ignore should be a list like [\"*.log\", \"/dist/\"]");
@@ -837,6 +863,12 @@ struct Parser {
         }
         if (key == "project.state_in_repo" || key == "files.native_dialogs") {
             if (!as_bool(v, key == "project.state_in_repo" ? &c.state_in_repo : &c.native_dialogs)) warn(std::string(key) + " should be true or false");
+            return;
+        }
+        if (key == "window.gpu") {
+            std::string w;
+            if (!as_string(v, &w) || (w != "integrated" && w != "discrete")) return warn(std::string(key) + " should be \"integrated\" or \"discrete\"");
+            c.window_gpu = w;
             return;
         }
         if (key == "notify.muted") {
@@ -1240,11 +1272,15 @@ ConfigValue list(const std::vector<std::string>& l) {
 #define BLIT_GET(key, expr) {key, [](const Config& c) { return expr; }}
 const Getter kGetters[] = {
     BLIT_GET("font.features", list(c.font_features)),
+    BLIT_GET("font.contrast", num(c.font_contrast)),
+    BLIT_GET("editor.undo_levels", num(c.undo_levels)),
+    BLIT_GET("editor.clipboard", str(c.clipboard)),
     BLIT_GET("editor.ignore_case", flag(c.ignore_case)),
     BLIT_GET("editor.smart_case", flag(c.smart_case)),
     BLIT_GET("editor.whitespace", flag(c.whitespace)),
     BLIT_GET("remote.askpass", flag(c.askpass)),
     BLIT_GET("remote.askpass_terminals", flag(c.askpass_terminals)),
+    BLIT_GET("slurm.poll", num(c.slurm_poll)),
     BLIT_GET("editor.line_numbers", flag(c.line_numbers)),
     BLIT_GET("editor.relative_numbers", flag(c.relative_numbers)),
     BLIT_GET("editor.indent_guides", flag(c.indent_guides)),
@@ -1293,15 +1329,19 @@ const Getter kGetters[] = {
     BLIT_GET("lsp.highlight_uses", flag(c.lsp_uses)),
     BLIT_GET("lsp.reference_counts", flag(c.lsp_ref_counts)),
     BLIT_GET("lsp.code_lenses", flag(c.lsp_code_lenses)),
+    BLIT_GET("lsp.code_actions_on_save", list(c.lsp_actions_on_save)),
     BLIT_GET("git.forge", str(c.git_forge)),
     BLIT_GET("terminal.paste_confirm", flag(c.term_paste_confirm)),
     BLIT_GET("terminal.predict", str(c.term_predict)),
+    BLIT_GET("terminal.osc52", str(c.term_osc52)),
+    BLIT_GET("terminal.scrollback", num(c.term_scrollback)),
     BLIT_GET("terminal.env_project", flag(c.term_env_project)),
     BLIT_GET("terminal.env_preset", flag(c.term_env_preset)),
     BLIT_GET("terminal.env_run", flag(c.term_env_run)),
     BLIT_GET("terminal.env_file", flag(c.term_env_file)),
     BLIT_GET("serial.line_end", str(c.serial_line_end)),
     BLIT_GET("rtt.line_end", str(c.rtt_line_end)),
+    BLIT_GET("test.jobs", num(c.test_jobs)),
     BLIT_GET("python.kernel_wrap", list(c.python_kernel_wrap)),
     BLIT_GET("docs.hosts", list(c.docs_hosts)),
     BLIT_GET("docs.pdfs", list(c.docs_pdfs)),
@@ -1318,6 +1358,7 @@ const Getter kGetters[] = {
     BLIT_GET("look.shadows", flag(c.look_shadows)),
     BLIT_GET("look.animations", flag(c.look_animations)),
     BLIT_GET("look.reduce_motion", str(c.reduce_motion)),
+    BLIT_GET("window.gpu", str(c.window_gpu)),
     BLIT_GET("notify.muted", list(c.notify_muted)),
 };
 #undef BLIT_GET

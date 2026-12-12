@@ -4,6 +4,10 @@
 //   trace_test sysview FILE COLUMNS  a SystemView recording's tracks, as chrome's
 //   trace_test brute N SEED          N random spans on rows: each window's
 //                                    cells against a count made span by span
+//   trace_test flows N               a Chrome trace of N nested spans each with
+//                                    a flow: each flow on the deepest span that
+//                                    holds it (against a search span by span),
+//                                    and async spans (b/e) on a track of theirs
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -99,6 +103,52 @@ int main(int argc, char** argv) {
                 if (!fl.empty()) std::printf("flow from %s: %s\n", x.name_of(x.spans()[s].name).c_str(), x.name_of(x.spans()[fl[0]].name).c_str());
             }
         }
+    } else if (what == "flows") {
+        // Spans three deep (a, b in it, c in that), one after another, and a
+        // flow at a time in each: a PyTorch trace's shape, many of them.
+        const int n = std::atoi(argv[2]);
+        std::string json = "{\"traceEvents\":[";
+        struct Want {
+            u64 t;
+            std::string name;
+        };
+        std::vector<Want> wants;
+        for (int i = 0; i < n; ++i) {
+            const u64 at = static_cast<u64>(i) * 100;
+            json += "{\"ph\":\"X\",\"pid\":1,\"tid\":1,\"ts\":" + std::to_string(at) + ",\"dur\":90,\"name\":\"a" + std::to_string(i) + "\"},";
+            json += "{\"ph\":\"X\",\"pid\":1,\"tid\":1,\"ts\":" + std::to_string(at + 10) + ",\"dur\":50,\"name\":\"b" + std::to_string(i) + "\"},";
+            json += "{\"ph\":\"X\",\"pid\":1,\"tid\":1,\"ts\":" + std::to_string(at + 20) + ",\"dur\":10,\"name\":\"c" + std::to_string(i) + "\"},";
+            // (In c, in b after c, in a after b: each its deepest.)
+            const u64 t = at + (i % 3 == 0 ? 25 : i % 3 == 1 ? 45 : 70);
+            json += "{\"ph\":\"s\",\"pid\":1,\"tid\":1,\"ts\":" + std::to_string(t) + ",\"id\":" + std::to_string(i) + ",\"cat\":\"f\",\"name\":\"f\"},";
+            wants.push_back({t * 1000, std::string(i % 3 == 0 ? "c" : i % 3 == 1 ? "b" : "a") + std::to_string(i)});
+        }
+        // Async spans: two that overlap (two rows), one never ended, and an object's snapshot.
+        json += R"({"ph":"b","pid":1,"tid":1,"ts":5,"id":"0x1","cat":"net","name":"request"},)";
+        json += R"({"ph":"b","pid":1,"tid":1,"ts":15,"id":"0x2","cat":"net","name":"request"},)";
+        json += R"({"ph":"e","pid":1,"tid":1,"ts":40,"id":"0x1","cat":"net","name":"request"},)";
+        json += R"({"ph":"e","pid":1,"tid":1,"ts":60,"id":"0x2","cat":"net","name":"request"},)";
+        json += R"({"ph":"b","pid":1,"tid":1,"ts":70,"id":"0x3","cat":"net","name":"lost"},)";
+        json += R"({"ph":"O","pid":1,"tid":1,"ts":80,"id":"0x4","name":"snapshot"}]})";
+        TraceIndex x;
+        TraceAbout about;
+        std::string why;
+        if (!read_chrome_trace(std::move(json), &x, &about, &why)) return std::printf("no: %s\n", why.c_str()), 1;
+        // Which span each flow went to: the one whose correlation is it.
+        int bad = 0;
+        std::vector<u32> by_time;
+        for (u32 s = 0; s < x.spans().size(); ++s)
+            if (x.spans()[s].corr) by_time.push_back(s);
+        if (by_time.size() != static_cast<size_t>(n)) ++bad;
+        for (const u32 s : by_time) {
+            const u64 id = x.spans()[s].corr & ~(1ull << 62);
+            if (id == 0 || id > wants.size() || x.name_of(x.spans()[s].name) != wants[id - 1].name) ++bad;
+        }
+        u32 async_rows = 0;
+        for (const TraceTrack& k : x.tracks())
+            if (k.name == "net (async)") async_rows = k.rows;
+        std::printf("flows %zu, wrong %d, async rows %u, not shown %llu\n", by_time.size(), bad, async_rows, static_cast<unsigned long long>(about.skipped));
+        return bad ? 1 : 0;
     } else if (what == "brute") {
         const int n = std::atoi(argv[2]);
         std::mt19937_64 rng(static_cast<u64>(std::atoll(argv[3])));

@@ -186,7 +186,7 @@ void App::commands_create() {
     // key), and the keys of a Mac's Cmd+G go to F3.
     const bool mac = kPrimaryMod == SDL_KMOD_GUI;
     const u8 ctl = mac ? kC : kP;
-    auto key = [mac](SDL_Keycode k, u8 m = 0) { return Chord{k, mac || !(m & kC) ? m : static_cast<u8>((m & ~kC) | kP)}; };
+    auto key = [](SDL_Keycode k, u8 m = 0) { return Chord{k, mac || !(m & kC) ? m : static_cast<u8>((m & ~kC) | kP)}; };
     // Where Vim's modes may have a command's Ctrl key (kCtrlShared, and
     // docs/commands.md's "Keys without Cmd"), the keys it has there too.
     auto also = [&](std::vector<Chord> keys, std::initializer_list<Chord> more) {
@@ -418,7 +418,10 @@ void App::commands_create() {
     sent("Go forward", {mac ? key(SDLK_MINUS, kC | kS) : key(SDLK_RIGHT, kA)});
     own("Install the grammar for this file's language", {}, [this] { grammar_install(); });
     own("Install a missing program\xE2\x80\xA6", {}, [this] { install_list(); });
+    own("Organize imports", {}, [this] { lsp_source_action("source.organizeImports"); });
+    own("Fix all in file", {}, [this] { lsp_source_action("source.fixAll"); });
     own("Restart the language server", {}, [this] { lsp_restart(); });
+    own("Restart this file's language server", {}, [this] { lsp_restart_one(); });
     own("Show the language server's log", {}, [this] { lsp_log(); });
     own("Show the schematic", {}, [this] { schematic_open(); });
     own("Show the state machines", {}, [this] { schematic_open(true); });
@@ -558,6 +561,7 @@ void App::commands_create() {
     own("Toggle soft wrap", {key(SDLK_Z, kA)}, [this] { wrap_toggle(); });
     own("Show the file's local history", {}, [this] { history_show(); });
     own("Show the undo tree", {}, [this] { undo_tree_show(); });
+    own("Undo the last change to files (Replace in files, a rename)", {}, [this] { files_undo(); });
     own("Undo in the selection only (later edits elsewhere kept)", {}, [this] { undo_region(); });
     own("Show the clipboard history", {}, [this] { clip_history_show(); });
     own("Calculator\xE2\x80\xA6", {}, [this] { calc_open({}); });
@@ -683,6 +687,7 @@ void App::commands_create() {
     own("Board actions\xE2\x80\xA6", {}, [this] { board_actions(); });
     // Embedded tools (appemb.cpp).
     own("Flash the board, connecting under reset", {}, [this] { flash_under_reset(); });
+    own("Debug the board, connecting under reset", {}, [this] { debug_under_reset(); });
     own("Decode the port's frames\xE2\x80\xA6", {}, [this] { serial_frames_pick(); });
     own("Show the port's frames", {}, [this] { serial_frames_show(); });
     own("Send a macro to the port\xE2\x80\xA6", {}, [this] { serial_macro_pick(); });
@@ -791,6 +796,7 @@ void App::commands_create() {
     own("Plot a system's step, Bode and pole-zero\xE2\x80\xA6", {}, [this] { matlab_viewer(0); });
     own("Plot a filter's response or a signal's spectrum\xE2\x80\xA6", {}, [this] { matlab_viewer(1); });
     own("Open the Tcl console\xE2\x80\xA6", {}, [this] { tcl_open(); });
+    own("Open the routed checkpoint in the Tcl console", {}, [this] { tcl_open_checkpoint(); });
     own("Send the lines to the Tcl console", {}, [this] { tcl_send_lines(); });
     own("End the Tcl session", {}, [this] { tcl_end(); });
     own("Explain the Vivado message", {}, [this] { fpga_explain(false); });
@@ -835,6 +841,10 @@ void App::commands_create() {
     own("Add or remove a breakpoint", {key(SDLK_F9)}, [this] { debug_toggle_break(); });
     own("Set a breakpoint's condition and hit count\xE2\x80\xA6", {key(SDLK_F9, kS)}, [this] { debug_edit_break(); });
     own("Enable or disable the breakpoint", {}, [this] { debug_enable_break(); });
+    own("Add a conditional breakpoint\xE2\x80\xA6", {}, [this] { debug_edit_break(1); });
+    own("Add a logpoint\xE2\x80\xA6", {}, [this] { debug_edit_break(2); });
+    own("Remove every breakpoint", {}, [this] { debug_breaks_every(true); });
+    own("Disable every breakpoint (or enable them)", {}, [this] { debug_breaks_every(false); });
     own("Step over", {key(SDLK_F10)}, [this] { debug_command("next"); });
     // (F11 shows the desktop on a Mac as it comes: F7 too.)
     // (F10, F11, Shift+F11 as one scheme, Visual Studio's, shown first; F7 too,

@@ -442,7 +442,17 @@ void App::schematic_done() {
                             std::string more;
                             if (hdl_text(other, &more)) all += "\n" + more;
                         }
-                    fsm_names_from_source(&f, decl, all);
+                    if (fsm_names_from_source(&f, decl, all)) continue;
+                    // (A plain-Verilog machine, its states localparams: their
+                    // names as the index has them, from the case on the signal.)
+                    if (const std::shared_ptr<const HdlIndex> ix = hdl_index_now()) {
+                        const std::string mod = source_module(f.module);
+                        std::string sig = f.signal;
+                        if (sig.starts_with('\\')) sig.erase(0, 1);
+                        HdlEnum names;
+                        if (const auto m = ix->modules.find(mod); m != ix->modules.end() && hdl_signal_names(*ix, m->second, sig, &names))
+                            fsm_names_from_values(&f, names);
+                    }
                 }
                 if (v.fsms.empty()) {
                     v.message = "yosys found no state machine in it";

@@ -245,7 +245,14 @@ constexpr std::pair<std::string_view, std::string_view> kInterface[] = {
 
 // OpenOCD's target script for a chip, by the start of its name (lower
 // case, no dashes; OpenOCD 0.12.0's tcl/target, Espressif's for the ESP32s).
+// (The STM32H7s with two flash banks (H742/743/753, the dual-core
+// H745/747/755/757, H7A3/B3): stm32h7x_dual_bank.cfg, which sets DUAL_BANK
+// before stm32h7x.cfg; that alone declares bank 1 only, so bank 2 at
+// 0x08100000 could be neither written nor erased.)
 constexpr std::pair<std::string_view, std::string_view> kTarget[] = {
+    {"stm32h742", "target/stm32h7x_dual_bank.cfg"}, {"stm32h743", "target/stm32h7x_dual_bank.cfg"}, {"stm32h745", "target/stm32h7x_dual_bank.cfg"},
+    {"stm32h747", "target/stm32h7x_dual_bank.cfg"}, {"stm32h753", "target/stm32h7x_dual_bank.cfg"}, {"stm32h755", "target/stm32h7x_dual_bank.cfg"},
+    {"stm32h757", "target/stm32h7x_dual_bank.cfg"}, {"stm32h7a3", "target/stm32h7x_dual_bank.cfg"}, {"stm32h7b3", "target/stm32h7x_dual_bank.cfg"},
     {"stm32f0", "target/stm32f0x.cfg"}, {"stm32f1", "target/stm32f1x.cfg"}, {"stm32f2", "target/stm32f2x.cfg"}, {"stm32f3", "target/stm32f3x.cfg"},
     {"stm32f4", "target/stm32f4x.cfg"}, {"stm32f7", "target/stm32f7x.cfg"}, {"stm32g0", "target/stm32g0x.cfg"}, {"stm32g4", "target/stm32g4x.cfg"},
     {"stm32h7", "target/stm32h7x.cfg"}, {"stm32l0", "target/stm32l0.cfg"},  {"stm32l1", "target/stm32l1.cfg"},  {"stm32l4", "target/stm32l4x.cfg"},
@@ -792,6 +799,12 @@ FlashPlan flash_plan(const Board& b, const std::string& tool_name, const std::st
         same += "|" + b.flash_board + "|" + cable;
     }
     same += mode == FlashMode::kFpgaFlash ? "|flash" : mode == FlashMode::kSram ? "|sram" : "";
+    plan.target = same;
+    // (The probe alone: two configurations that flash through it write the
+    // one chip, whatever their images. An ST-LINK V2 clone's serial number
+    // changes at each plug: where it is, then.)
+    plan.device = b.probe_usb + ":" + (b.probe_location.empty() ? b.probe : "@" + b.probe_location);
+    if (b.probe_usb.empty() && b.probe.empty() && b.probe_location.empty()) plan.device = !b.port.empty() ? "port " + b.port : !image.volume.empty() ? "volume " + image.volume : std::string();
     for (const FlashImage::Part& p : image.parts) same += "|" + p.address + " " + p.path;
     plan.same = std::move(same);
     // The command line: the program by its path, then the parts that have what they name.
@@ -852,6 +865,85 @@ FlashPlan flash_plan(const Board& b, const std::string& tool_name, const std::st
         cmd = "exec 3>&1; s=$( { { " + cmd + " 2>&1 3>&- 4>&-; echo $? >&4; } | cat >&3; } 4>&1 ); exit $s";
     plan.command = std::move(cmd);
     return plan;
+}
+
+FlashCheck flash_check(const Board& b, const std::string& tool, const std::string& program, const FlashContents& image) {
+    FlashCheck c;
+    // (The image's lowest 16 bytes: an Arm's stack and reset, NMI and
+    // HardFault handlers, which an erased chip (0xff) and any other image
+    // differ in.)
+    const std::pair<u64, std::string>* first = nullptr;
+    for (const auto& part : image)
+        if (!part.second.empty() && (!first || part.first < first->first)) first = &part;
+    if (!first || first->second.size() < 16 || first->first % 4 || program.empty()) return c;
+    char at[24];
+    std::snprintf(at, sizeof at, "0x%08llx", static_cast<unsigned long long>(first->first));
+    for (size_t w = 0; w < 4; ++w) {
+        u32 v = 0;
+        for (size_t i = 4; i-- > 0;) v = v << 8 | static_cast<u8>(first->second[w * 4 + i]);
+        char hex[16];
+        std::snprintf(hex, sizeof hex, "%08x", v);
+        c.expect += hex;
+    }
+    const std::string chip = b.chip;
+    if (tool == "probe-rs" && !chip.empty()) {
+        c.command = sh_word(program) + " read --chip " + sh_word(chip) + (probe_rs_probe(b).empty() ? std::string() : " --probe " + sh_word(probe_rs_probe(b))) + " --non-interactive b32 " + at + " 4";
+    } else if (tool == "openocd" && !is_esp(chip) && !b.probe_kind.starts_with("esp-")) {
+        const std::string iface = openocd_interface(b), target = openocd_target(b);
+        if (iface.empty() || target.empty()) return c;
+        // (Its words go to its standard error.)
+        c.command = sh_word(program) + " -f " + sh_word(iface) + (b.probe.empty() && b.probe_location.empty() ? std::string() : " -c " + sh_word(openocd_adapter(b))) + " -f " + sh_word(target) +
+                    " -c init -c " + sh_word("mdw " + std::string(at) + " 4") + " -c exit 2>&1";
+    } else if (tool == "stm32cubeprogrammer") {
+        c.command = sh_word(program) + " -c port=SWD" + (b.probe.empty() ? std::string() : " sn=" + sh_word(probe_serial_bytes(b))) + " -r32 " + at + " 16";
+    } else if (tool == "pyocd") {
+        const std::string target = lower(!b.flash_device.empty() ? b.flash_device : chip);
+        if (target.empty()) return c;
+        c.command = sh_word(program) + " cmd -t " + sh_word(target) + (b.probe.empty() ? std::string() : " -u " + sh_word(probe_serial_bytes(b))) + " -c " + sh_word("read32 " + std::string(at) + " 16");
+    }
+    if (c.command.empty()) c.expect.clear();
+    return c;
+}
+
+std::string flash_read_words(std::string_view out) {
+    auto hex = [](std::string_view t) { return !t.empty() && std::ranges::all_of(t, [](char ch) { return std::isxdigit(static_cast<unsigned char>(ch)) != 0; }); };
+    auto unprefixed = [](std::string_view t) { return t.starts_with("0x") || t.starts_with("0X") ? t.substr(2) : t; };
+    std::string words;
+    for (size_t at = 0; at < out.size();) {
+        size_t nl = out.find('\n', at);
+        if (nl == std::string_view::npos) nl = out.size();
+        std::string_view l = out.substr(at, nl - at);
+        at = nl + 1;
+        // ("ADDRESS: words", OpenOCD's, pyOCD's and STM32CubeProgrammer's
+        // ("0x08000000 : ..."); or a line of words alone, probe-rs's.)
+        const size_t colon = l.find(':');
+        bool all = colon == std::string_view::npos;
+        if (!all) {
+            std::string_view a = l.substr(0, colon);
+            while (!a.empty() && (a.front() == ' ' || a.front() == '\t')) a.remove_prefix(1);
+            while (!a.empty() && (a.back() == ' ' || a.back() == '\t')) a.remove_suffix(1);
+            if (!hex(unprefixed(a))) continue;
+            l = l.substr(colon + 1);
+        }
+        std::string line;
+        bool other = false;
+        for (size_t i = 0; i < l.size();) {
+            while (i < l.size() && (l[i] == ' ' || l[i] == '\t' || l[i] == '\r')) ++i;
+            const size_t start = i;
+            while (i < l.size() && l[i] != ' ' && l[i] != '\t' && l[i] != '\r') ++i;
+            if (start == i) break;
+            const std::string_view t = unprefixed(l.substr(start, i - start));
+            if (t.size() != 8 || !hex(t)) {
+                other = true;
+                break;  // (pyOCD's characters after the words)
+            }
+            line += t;
+        }
+        if (all && other) continue;  // (a line of other words: a tool's log)
+        for (char& ch : line) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        words += line;
+    }
+    return words;
 }
 
 int bitstream_spi_width(std::string_view b) {

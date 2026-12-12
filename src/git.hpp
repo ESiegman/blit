@@ -316,6 +316,31 @@ std::vector<LineEdit> changed_line_edits(std::string_view base, std::string_view
 // "3 days ago", from two times in seconds.
 std::string relative_age(i64 then, i64 now);
 
+// Git in a folder that is not trusted (trust.hpp) runs none of the programs
+// the folder's own .git/config and hooks name: a tarball or ZIP can carry a
+// .git whose core.fsmonitor runs at the first `git status`, and git's
+// safe.directory does not stop it (the files are the user's). The app says
+// which folders are not trusted; with none said (the tests, the benchmark),
+// every folder is.
+void git_trust_check(std::function<bool(const std::string& root)> held_back);
+bool git_held_back(const std::string& root);
+// The `-c` words for git in a folder that is not trusted: fsmonitor and
+// hooks off, ext:: transports refused, and every setting `config_z` (`git
+// config --list --show-scope -z` there) shows the folder itself sets
+// (local, worktree) that runs a program (a pager, an editor, ssh, a
+// credential helper, diff and merge drivers, filters, a signing program,
+// git-upload-pack ...) set back to the user's own (global, system) value,
+// else to none.
+std::vector<std::string> git_guard_words(std::string_view config_z);
+// Those for a folder: none where it is trusted; else as git there says its
+// settings are (asked, and kept a little while). Here only: for another
+// machine's, git_guard_words({}) (Git's own worker asks there itself).
+std::vector<std::string> git_guard(const std::string& program, const std::string& root);
+// The same as a shell's words to put first ("" where it is trusted): git's
+// GIT_CONFIG_COUNT settings exported (git 2.31 and later), for every git
+// the shell runs, a program's (gitleaks', pre-commit's) too.
+std::string git_guard_sh(const std::string& root);
+
 class Git {
 public:
     enum : u32 {

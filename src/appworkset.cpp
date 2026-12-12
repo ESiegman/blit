@@ -33,12 +33,9 @@ struct App::WorkSetUi {
         std::string text;
         if (fs_read(file, &text)) sets = workset_parse(text);
     }
-    void save() const {
-        std::string err;
-        const size_t slash = file.rfind('/');
-        if (slash != std::string::npos) fs_mkdirs(file.substr(0, slash), &err);
-        fs_write(file, workset_text(sets), &err);
-    }
+    // (Written on the session's writer, beside itself and then in its
+    // place: a tab switched to does not wait for the disk.)
+    void save(App& app) const { app.state_write(file, workset_text(sets)); }
 };
 
 namespace {
@@ -72,7 +69,7 @@ void App::workset_note() {
     }
     w.last_path = rel;
     w.last_line = line;
-    if (workset_visit(w.sets[w.branch], rel, line, static_cast<i64>(std::time(nullptr)))) w.save();
+    if (workset_visit(w.sets[w.branch], rel, line, static_cast<i64>(std::time(nullptr)))) w.save(*this);
 }
 
 // Git's status read again: a branch other than the one the visits went to
@@ -85,7 +82,7 @@ void App::workset_status() {
     WorkSetUi& w = *workset_;
     if (!g.repo || g.branch.empty() || g.root != w.root || w.branch.empty() || g.branch == w.branch) return;
     const std::string was = w.branch;
-    w.save();
+    w.save(*this);
     w.branch = g.branch;
     w.last_path.clear();
     w.last_line = 0;
@@ -204,7 +201,7 @@ void App::workset_forget() {
     WorkSetUi& w = *workset_;
     w.sets.erase(w.branch);
     w.last_path.clear();
-    w.save();
+    w.save(*this);
     if (w.narrowed) {
         w.narrowed = false;
         panel_narrow({}, false);

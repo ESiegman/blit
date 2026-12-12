@@ -37,6 +37,12 @@ struct App::PioUi {
     bool rp2350 = false;
     std::string why, note;
     std::vector<PioLine> lines;
+    // The project's programs, found on a worker (a walk of its folders,
+    // pioasm run on a .pio with no header) and kept: found again after a
+    // build, a .pio saved, the folder changed, or r, never at each stop.
+    std::string programs_root;
+    bool programs_known = false, finding = false;
+    u64 finding_gen = 0;
     // pioasm's check of a .pio, on a worker
     u64 heading = 0;
     std::mutex mu;
@@ -89,7 +95,9 @@ void pio_files(const std::string& dir, int depth, size_t* seen, std::vector<std:
     for (const FsEntry& e : fs_list(dir)) {
         if (++*seen > 20000) return;
         if (e.dir) {
-            if (e.name == ".git" || e.name == "node_modules" || e.name == ".venv" || e.name == "venv" || e.name == "__pycache__") continue;
+            if (e.name == ".git" || e.name == "node_modules" || e.name == ".venv" || e.name == "venv" || e.name == "__pycache__" || e.name == "CMakeFiles" ||
+                e.name == ".cache")
+                continue;
             pio_files(dir + "/" + e.name, depth + 1, seen, pio, headers);
         } else if (e.name.ends_with(".pio.h")) {
             headers->push_back(dir + "/" + e.name);
@@ -166,54 +174,9 @@ void App::pio_read() {
         ui.read_once = true, ui.reading = false;
         return pio_fill(-1);
     }
-    // The project's programs: pioasm's headers, and a .pio with none
-    // assembled here (pioasm's C output on its standard output).
-    ui.programs.clear();
-    ui.note.clear();
-    const std::string root = build_root();
-    std::vector<std::string> pios, headers;
-    size_t seen = 0;
-    if (!root.empty()) pio_files(root, 0, &seen, &pios, &headers);
-    std::map<std::string, std::string> source_by_name;  // ("ws2812.pio" → its path)
-    for (const std::string& p : pios) source_by_name.emplace(base_of(p), p);
-    std::set<std::string> assembled;
-    for (const std::string& h : headers) {
-        std::string text;
-        if (!fs_read(h, &text, 1u << 20)) continue;
-        std::vector<PioProgram> got = pio_header_programs(text, h);
-        const std::string src = base_of(h).substr(0, base_of(h).size() - 2);  // (ws2812.pio.h → ws2812.pio)
-        for (PioProgram& p : got)
-            if (const auto it = source_by_name.find(src); it != source_by_name.end()) p.source = it->second;
-        if (!got.empty()) assembled.insert(src);
-        for (PioProgram& p : got) ui.programs.push_back(std::move(p));
-    }
-    std::string pioasm;
-    for (const std::string& p : pios) {
-        if (assembled.contains(base_of(p)) || is_remote(p)) continue;
-        if (pioasm.empty()) pioasm = pioasm_find(root);
-        if (pioasm.empty()) {
-            ui.note = base_of(p) + " has no header here (.pio.h) and pioasm is not installed: its machines' programs are not named";
-            break;
-        }
-        std::string out, err, why;
-        int code = 0;
-        if (!engine_capture("", {pioasm, "-o", "c-sdk", p}, "", 10'000, std::stop_token(), &out, &err, &code, &why) || code != 0) continue;
-        for (PioProgram& prog : pio_header_programs(out, p)) {
-            prog.source = p;
-            ui.programs.push_back(std::move(prog));
-        }
-    }
-    // Each program's lines in its .pio.
-    std::map<std::string, std::vector<std::pair<std::string, std::vector<i64>>>> lines_of;
-    for (PioProgram& p : ui.programs) {
-        if (p.source.empty()) continue;
-        if (!lines_of.contains(p.source)) {
-            std::string text;
-            fs_read(p.source, &text, 1u << 20);
-            lines_of[p.source] = pio_source_lines(text);
-        }
-        for (const auto& [name, lines] : lines_of[p.source])
-            if (name == p.name && lines.size() == p.words.size()) p.lines = lines;
+    // The project's programs: found once, on a worker (pio_programs_find).
+    if (const std::string root = build_root(); !ui.programs_known || ui.programs_root != root) {
+        if (!ui.finding || ui.programs_root != root) pio_programs_find(root);
     }
 
     // The registers: each block's CTRL to FLEVEL, IRQ, the pads, and the
@@ -248,6 +211,79 @@ void App::pio_read() {
     }
 }
 
+// The project's programs, on a worker: pioasm's headers, and a .pio with
+// none assembled here (pioasm's C output on its standard output), each
+// with its lines in its .pio. Put in the PIO tab when they are found.
+void App::pio_programs_find(const std::string& root) {
+    PioUi& ui = *pioui_;
+    ui.programs_root = root;
+    ui.finding = true;
+    const u64 gen = ++ui.finding_gen;
+    cpp_job([root, gen](std::stop_token stop) -> std::function<void(App&)> {
+        std::vector<PioProgram> programs;
+        std::string note;
+        std::vector<std::string> pios, headers;
+        size_t seen = 0;
+        if (!root.empty()) pio_files(root, 0, &seen, &pios, &headers);
+        std::map<std::string, std::string> source_by_name;  // ("ws2812.pio" → its path)
+        for (const std::string& p : pios) source_by_name.emplace(base_of(p), p);
+        std::set<std::string> assembled;
+        for (const std::string& h : headers) {
+            if (stop.stop_requested()) return {};
+            std::string text;
+            if (!fs_read(h, &text, 1u << 20)) continue;
+            std::vector<PioProgram> got = pio_header_programs(text, h);
+            const std::string src = base_of(h).substr(0, base_of(h).size() - 2);  // (ws2812.pio.h → ws2812.pio)
+            for (PioProgram& p : got)
+                if (const auto it = source_by_name.find(src); it != source_by_name.end()) p.source = it->second;
+            if (!got.empty()) assembled.insert(src);
+            for (PioProgram& p : got) programs.push_back(std::move(p));
+        }
+        std::string pioasm;
+        for (const std::string& p : pios) {
+            if (assembled.contains(base_of(p)) || is_remote(p)) continue;
+            if (stop.stop_requested()) return {};
+            if (pioasm.empty()) pioasm = pioasm_find(root);
+            if (pioasm.empty()) {
+                note = base_of(p) + " has no header here (.pio.h) and pioasm is not installed: its machines' programs are not named";
+                break;
+            }
+            std::string out, err, why;
+            int code = 0;
+            if (!engine_capture("", {pioasm, "-o", "c-sdk", p}, "", 10'000, stop, &out, &err, &code, &why) || code != 0) continue;
+            for (PioProgram& prog : pio_header_programs(out, p)) {
+                prog.source = p;
+                programs.push_back(std::move(prog));
+            }
+        }
+        // Each program's lines in its .pio.
+        std::map<std::string, std::vector<std::pair<std::string, std::vector<i64>>>> lines_of;
+        for (PioProgram& p : programs) {
+            if (p.source.empty()) continue;
+            if (!lines_of.contains(p.source)) {
+                std::string text;
+                fs_read(p.source, &text, 1u << 20);
+                lines_of[p.source] = pio_source_lines(text);
+            }
+            for (const auto& [name, lines] : lines_of[p.source])
+                if (name == p.name && lines.size() == p.words.size()) p.lines = lines;
+        }
+        return [gen, programs = std::move(programs), note = std::move(note)](App& app) mutable {
+            if (!app.pioui_ || app.pioui_->finding_gen != gen) return;  // (asked again since)
+            PioUi& u = *app.pioui_;
+            u.finding = false, u.programs_known = true;
+            u.programs = std::move(programs), u.note = std::move(note);
+            app.pio_fill(-1);
+        };
+    });
+}
+
+// Found again when next wanted: after a build (its headers made anew), a
+// .pio saved, or r.
+void App::pio_programs_forget() {
+    if (pioui_) pioui_->programs_known = false;
+}
+
 void App::pio_fill(i64 at) {
     PioUi& ui = *pioui_;
     Doc* d = ui.doc ? find_doc(ui.doc) : nullptr;
@@ -271,7 +307,9 @@ void App::pio_fill(i64 at) {
     } else if (!ui.read_once && !ui.reading) {
         line("No board is stopped: the PIO's state machines are read at each stop (F5 starts a session)", 4);
     } else {
-        std::string head = std::string("PIO state machines") + (ui.reading ? " (reading\xE2\x80\xA6)" : " at the last stop");
+        std::string head = std::string("PIO state machines") + (ui.reading   ? " (reading\xE2\x80\xA6)"
+                                                               : ui.finding ? " (finding the project's programs\xE2\x80\xA6)"
+                                                                            : " at the last stop");
         head += " \xC2\xB7 " + std::to_string(ui.programs.size()) + (ui.programs.size() == 1 ? " program known" : " programs known");
         line(head, 0);
         line("Enter goes to a machine's instruction in its .pio \xC2\xB7 r reads again", 4);
@@ -293,6 +331,7 @@ bool App::pio_key(const SDL_KeyboardEvent& k) {
     if (k.key == SDLK_R) {
         term_drop_text_ = true;
         if (!debug_board_stopped()) return notify("The PIO's state machines are read while a board's session is stopped", 1), true;
+        ui.programs_known = false;  // (and the project's programs found again)
         pio_read();
         return true;
     }
@@ -339,6 +378,7 @@ void App::pio_source_check(const std::string& path) {
     if (!pioui_) pioui_ = std::make_shared<PioUi>();
     PioUi& u = *pioui_;
     const std::string full = full_path(path);
+    u.programs_known = false;  // (its program, as the PIO tab knows it, found again next time)
     if (is_remote(full)) return;  // (another machine's: its build checks it)
     {
         std::lock_guard l(u.mu);

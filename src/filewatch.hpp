@@ -2,7 +2,8 @@
 // Which files were made, changed or taken away, from the folders a watcher
 // (watch.hpp) says something changed in: each folder's entries as last
 // seen, compared with what is there now. For the language servers that ask
-// to hear of files changing (workspace/didChangeWatchedFiles).
+// to hear of files changing (workspace/didChangeWatchedFiles). Another
+// machine's folders ("ssh://host/..."), through its agent (kSnapshot).
 #include <map>
 #include <stop_token>
 #include <string>
@@ -39,6 +40,7 @@ private:
     };
     using Entries = std::map<std::string, Stamp>;
     static bool read(const std::string& dir, Entries* out);
+    static bool read_there(const std::string& dir, bool deep, const std::vector<std::string>& skip, size_t most, std::map<std::string, Entries>* out);
     void look_one(const std::string& dir, std::vector<FileChange>* out, int depth);
     void gone(const std::string& dir, std::vector<FileChange>* out);
     std::map<std::string, Entries> dirs_;

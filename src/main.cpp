@@ -363,6 +363,11 @@ int main(int argc, char** argv) {
     if (opt.pt < 4 || opt.pt > 200) opt.pt = 0;  // unset or nonsense: the config decides
     if (opt.info && opt.off_w == 0) opt.off_w = opt.off_h = 64;  // no window needed
     int rc;
+    // (blit's own folders the user's alone: they keep copies of what they work on.)
+    // (Its settings' folder only where it is blit's own, not a --config file's.)
+    const char* own_init = std::getenv("BLIT_INIT");
+    const std::string init = own_init && *own_init ? std::string() : blit::default_init_path();
+    blit::fs_private_roots(init.find('/') != std::string::npos ? init.substr(0, init.rfind('/')) : std::string());
     {
         blit::App app;
         rc = app.run(opt);

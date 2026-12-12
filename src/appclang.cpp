@@ -586,6 +586,26 @@ void App::clangd_overrides(LspServer* s) {
     if (db.empty())
         for (const char* b : {"/compile_commands.json", "/build/compile_commands.json"})
             if (fs_kind(root + b) == 1) db = root + b;
+    // (The copy made last time used again while the database and the
+    // define set are as they were: each clangd started (a file opened)
+    // would read and write up to 256 MB again here.)
+    const std::string out = cache_dir() + "/cpp-defines/" + std::to_string(std::hash<std::string>{}(db + "\n" + cmake_choice(root, "defines")));
+    std::string key;
+    if (!db.empty()) {
+        std::error_code ec;
+        const auto size = std::filesystem::file_size(db, ec);
+        const auto when = ec ? std::filesystem::file_time_type() : std::filesystem::last_write_time(db, ec);
+        if (!ec) {
+            key = db + "\n" + std::to_string(size) + "\n" + std::to_string(when.time_since_epoch().count());
+            for (const std::string& f : flags) key += "\n" + f;
+        }
+    }
+    static std::map<std::string, std::string> made;  // (main thread) the copy's folder → what it was made from
+    if (!key.empty() && made[out] == key && fs_kind(out + "/compile_commands.json") == 1) {
+        std::erase_if(s->command, [](const std::string& c) { return c.starts_with("--compile-commands-dir"); });
+        s->command.push_back("--compile-commands-dir=" + out);
+        return;
+    }
     std::string text;
     if (db.empty() || !fs_read(db, &text, 256u << 20)) {
         json::Writer w;
@@ -612,10 +632,10 @@ void App::clangd_overrides(LspServer* s) {
         w.end_object();
     }
     w.end_array();
-    const std::string out = cache_dir() + "/cpp-defines/" + std::to_string(std::hash<std::string>{}(db + "\n" + cmake_choice(root, "defines")));
     std::string had, err;
     if (!fs_read(out + "/compile_commands.json", &had, 256u << 20) || had != w.out)
         if (!fs_mkdirs(out, &err) || !fs_write(out + "/compile_commands.json", w.out, &err)) return;
+    made[out] = key;
     std::erase_if(s->command, [](const std::string& c) { return c.starts_with("--compile-commands-dir"); });
     s->command.push_back("--compile-commands-dir=" + out);
 }

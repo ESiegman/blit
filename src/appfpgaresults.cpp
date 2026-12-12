@@ -206,6 +206,7 @@ void App::fpga_sync() {
         }
         if (r.words.empty()) continue;
         build_results(r.term, r.words);
+        docs_replace("Results: " + r.name, r.page);  // (its page, where it is open, made again)
         fpgaui_->pages[r.key] = {r.name, std::move(r.page)};
         fpgaui_->last = r.key;
         if (!r.paths.empty()) {
@@ -230,6 +231,25 @@ void App::fpga_show_results() {
         auto it = fpgaui_->pages.find(build_chosen());
         if (it == fpgaui_->pages.end()) it = fpgaui_->pages.find(fpgaui_->last);
         if (it != fpgaui_->pages.end()) return docs_open("Results: " + it->second.first, it->second.second);
+    }
+    // (None blit ran: the reports a build left in the project, by make in
+    // a terminal or a source at the Tcl console: build/'s, else a Vivado
+    // project's runs', the newest of each kind.)
+    const std::string root = build_root();
+    if (!root.empty() && !is_remote(root)) {
+        std::vector<SimDump> found = files_written_here(root, 0, fpga_results_file);
+        std::erase_if(found, [](const SimDump& f) { return !(f.path.ends_with(".rpt") || f.path.ends_with(".twr") || f.path.ends_with(".mrp")) || f.path.find("/.") != std::string::npos; });
+        if (found.size() > kMostFiles) found.resize(kMostFiles);
+        FpgaResults r;
+        for (auto it = found.rbegin(); it != found.rend(); ++it) {  // (oldest first: of two of the same stage, the newer's taken)
+            std::string text;
+            if (fs_read(root + "/" + it->path, &text, 64u << 20)) fpga_results_take(it->path, text, &r);
+        }
+        if (!r.empty()) {
+            r.when = found.front().when;
+            const std::string name = root.substr(root.rfind('/') + 1);
+            return docs_open("Results: " + name, fpga_results_markdown(r, nullptr, "Results: " + name + " (from the reports in the project)"));
+        }
     }
     notify("No FPGA build's results yet: run its synthesis or place and route", 1);
 }

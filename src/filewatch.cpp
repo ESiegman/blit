@@ -5,6 +5,8 @@
 #include <dirent.h>
 #include <sys/stat.h>
 
+#include "remote.hpp"
+
 namespace blit {
 
 namespace {
@@ -25,7 +27,34 @@ i64 wall_ns() {
 
 }  // namespace
 
+// Another machine's folders, through its agent (kSnapshot: the folder's
+// entries with their times and sizes in one round trip; with deep, every
+// folder under it in that one too).
+bool FileSnapshots::read_there(const std::string& dir, bool deep, const std::vector<std::string>& skip, size_t most, std::map<std::string, Entries>* out) {
+#if defined(BLIT_NO_REMOTE) || defined(_WIN32)
+    (void)dir, (void)deep, (void)skip, (void)most, (void)out;
+    return false;
+#else
+    std::string there;
+    const std::shared_ptr<Remote> r = remote_for(dir, &there, kRemoteWaitMs);
+    std::vector<std::pair<std::string, std::vector<Remote::Stamped>>> folders;
+    if (!r || !r->snapshot(there, deep, static_cast<u32>(std::min<size_t>(most, 0xFFFFFFFFu)), skip, &folders)) return false;
+    const std::string prefix = dir.substr(0, dir.size() - there.size());  // ("ssh://host")
+    for (auto& [d, entries] : folders) {
+        Entries& e = (*out)[prefix + d];
+        for (const Remote::Stamped& s : entries) e[s.name] = {s.modified_ns, s.size, s.dir};
+    }
+    return !folders.empty();
+#endif
+}
+
 bool FileSnapshots::read(const std::string& dir, Entries* out) {
+    if (is_remote(dir)) {
+        std::map<std::string, Entries> one;
+        if (!read_there(dir, false, {}, ~size_t{0} >> 1, &one) || one.empty()) return false;
+        *out = std::move(one.begin()->second);
+        return true;
+    }
     DIR* d = ::opendir(dir.c_str());
     if (!d) return false;
     while (const dirent* e = ::readdir(d)) {
@@ -41,6 +70,12 @@ bool FileSnapshots::read(const std::string& dir, Entries* out) {
 
 void FileSnapshots::seed(const std::string& root, const std::vector<std::string>& skip, size_t most, std::stop_token stop) {
     if (!since_) since_ = wall_ns();
+    if (is_remote(root)) {  // (in one round trip, read there)
+        std::map<std::string, Entries> got;
+        if (read_there(root, true, skip, most, &got))
+            for (auto& [d, e] : got) dirs_[d] = std::move(e);
+        return;
+    }
     std::vector<std::string> todo{root};
     size_t seen = 0;
     while (!todo.empty() && seen < most && !stop.stop_requested()) {

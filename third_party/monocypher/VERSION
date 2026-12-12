@@ -1,0 +1,7 @@
+Monocypher 4.0.3, CC0-1.0 or BSD-2-Clause (LICENSE)
+from https://monocypher.org (4.0.3, as the files say; the tarball and its sum were not recorded when it was copied: these sums are of the files as kept)
+kept, as they are (sha256 of each, to check against a new copy):
+57eb914fc88136119bd41655cccb8c250048bf54d470540625186f8ab16f64be  monocypher.c
+c494da712122da7ff679fdcf318a5317e84972b6c950fe9d896212947797facd  monocypher.h
+d3a6d889033e22c8ee30bb2891f0787a3288fc594994cd04c885761c4475e30f  LICENSE
+used for: BLAKE2b (trust.cpp's hash of a folder's .blit files) and Ed25519 (sign.cpp's minisign signatures)

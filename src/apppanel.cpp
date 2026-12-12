@@ -898,11 +898,28 @@ void App::watch_follow() {
         watch_real_ = !root.empty() && ::realpath(root.c_str(), real) ? real : root;
         project_files_check();  // (what it has now: what a change is told from)
     }
-    if (root.empty()) return;
-    for (const FileTree::Row& r : s.tree.rows())
-        if (r.node->dir && r.node->open && !r.node->archive) watch_->add(s.tree.path_of(r.node));
-    watch_->add(root);
+    if (!root.empty()) {
+        for (const FileTree::Row& r : s.tree.rows())
+            if (r.node->dir && r.node->open && !r.node->archive) watch_->add(s.tree.path_of(r.node));
+        watch_->add(root);
+    }
+    watch_files();
     if (const std::string why = watch_->warning(); !why.empty()) notify(why, 1);  // (inotify's watches ran out: the rest polled, and how to raise the limit)
+}
+
+// Every open file on this machine watched by itself, wherever it is: in a
+// folder the tree has not read (or with the panel closed), outside the
+// project, with no project at all. A file written by another program is
+// read again (or, with changes here, the next save asks first) without
+// waiting for the window to be focused again. Asked again after each save
+// and each time the open files are looked at, since a file put in the
+// place of another (a save, a formatter's) is another file to watch.
+void App::watch_files() {
+    if (!cfg_.watch) return;
+    if (!watch_) return watch_follow();  // (made there, and back here)
+    for (const std::unique_ptr<Pane>& p : panes_)
+        for (const std::shared_ptr<Doc>& d : p->docs)
+            if (!d->ed.path.empty() && !d->read_only && !is_remote(d->ed.path)) watch_->file(d->ed.path);
 }
 
 namespace {
@@ -951,6 +968,31 @@ void App::watch_take() {
     const std::string cache = root + "/.cache";
     const GitStatus* st = cfg_.git ? git_status_known() : nullptr;
     bool files = false, shown = false;
+    // What a build writes, which git's status and the files open do not
+    // care about: a folder .gitignore leaves out, or one builds write to
+    // (build/, out/, cmake-build-*/, Vivado's .Xil, *.runs and *.cache).
+    // A change there reads again only the tree's folders that are open,
+    // and runs no `git status` (a build writes thousands of files: that
+    // would be three times a second for as long as it runs).
+    const auto quiet = [&](const std::string& dir) {
+        if (!dir.starts_with(root + "/")) return false;
+        for (std::string at = dir; at.size() > root.size(); at = parent_of(at)) {
+            if (side_->ignored.contains(at)) return true;
+            const std::string_view name = std::string_view(at).substr(at.find_last_of('/') + 1);
+            if (name == ".Xil" || name.ends_with(".runs") || name.ends_with(".cache")) return true;
+            if (parent_of(at) == root && (name == "build" || name == "out" || name.starts_with("cmake-build-"))) return true;
+        }
+        return false;
+    };
+    const auto open_in = [&](const std::string& dir, bool tree) {  // (a file open there: read again if another program wrote it)
+        for (const std::unique_ptr<Pane>& p : panes_)
+            for (const std::shared_ptr<Doc>& d : p->docs) {
+                if (d->ed.path.empty() || d->term) continue;
+                const std::string path = full_path(d->ed.path);
+                if (tree ? path.starts_with(dir + "/") : parent_of(path) == dir) return true;
+            }
+        return false;
+    };
     std::vector<std::string> lsp_dirs, lsp_trees;  // (for the servers that watch files)
     for (std::vector<std::string>* list : {&heard.dirs, &heard.trees}) {
         const bool tree = list == &heard.trees;
@@ -965,12 +1007,14 @@ void App::watch_take() {
                 shown = true;
                 continue;
             }
-            files = true;
             if (tree && (root.starts_with(dir + "/") || dir == "/")) {  // (above the top folder: all of it)
+                files = true;
                 watch_git_ = 2;
                 s.tree.refresh();
                 continue;
             }
+            const bool looked = !quiet(dir) || open_in(dir, tree);  // (not a build's output: the files' look)
+            if (looked) files = true;
             if (dir == root || dir == root + "/.blit" || dir == root + "/.vscode" || dir == root + "/build" ||
                 (dir.starts_with(root + "/build/") && dir.find('/', root.size() + 7) == std::string::npos))  // (build/<preset>: a database written there)
                 project_heard_ = true;
@@ -981,17 +1025,21 @@ void App::watch_take() {
             // (Not what .gitignore leaves out: git is asked again, and lists
             // what it leaves out again too, as a file just written may be.
             // A build writing into an ignored folder asks nothing of git.)
-            if (!git_ignores(st, dir)) watch_git_ = 2;
+            if (looked && !git_ignores(st, dir)) watch_git_ = 2;
             (tree ? lsp_trees : lsp_dirs).push_back(dir);
             FileTree::Node* node = s.tree.find(dir);
             if (!node || !node->dir || !node->loaded) continue;
             if (tree) s.tree.refresh_under(node);
             else s.tree.refresh(node);
+            shown = true;
         }
     }
     lsp_files_heard(lsp_dirs, lsp_trees);
+    // (A database written in build/<preset>, a quiet folder, is looked for
+    // too, without the files' look: open files read again, git's status.)
+    if ((files || project_heard_ || watch_git_) && !watch_due_ns_) watch_due_ns_ = now_ns() + 300'000'000ull;
+    watch_files_ |= files;
     if (!files && !shown) return;
-    if (files && !watch_due_ns_) watch_due_ns_ = now_ns() + 300'000'000ull;
     ++watch_events_;
     dirty_ = true;
 }
@@ -1021,7 +1069,7 @@ void App::watch_tick() {
     }
     if (!watch_due_ns_ || now_ns() < watch_due_ns_) return;
     watch_due_ns_ = 0;
-    reload_changed();  // (an open file another program wrote)
+    if (std::exchange(watch_files_, false)) reload_changed();  // (an open file another program wrote)
     if (const u8 g = std::exchange(watch_git_, 0); cfg_.git && g) git_.refresh(g == 2 ? static_cast<u32>(Git::kRefreshIgnored) : 0u);
     if (std::exchange(project_heard_, false)) project_files_check();
 }

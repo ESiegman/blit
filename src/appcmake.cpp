@@ -16,6 +16,8 @@
 #include <map>
 #include <mutex>
 
+#include <sys/stat.h>
+
 #include "app.hpp"
 #include "build.hpp"
 #include "cmakeproj.hpp"
@@ -25,6 +27,7 @@
 #include "json.hpp"
 #include "libraries.hpp"
 #include "remote.hpp"
+#include "trust.hpp"
 
 namespace blit {
 
@@ -117,9 +120,60 @@ std::vector<std::string> App::build_programs() {
 // The compile_commands.json clangd is given for the project: the active
 // folder's own, else one written from CMake's answer (in blit's cache);
 // "" for none. And the compilers it was made with.
+namespace {
+
+// A file's or a folder's size and time of change, as a key ("" if it is not there).
+std::string file_sig(const std::string& path) {
+    struct stat st;
+    if (::stat(path.c_str(), &st) != 0) return {};
+#if defined(__APPLE__)
+    const long long ns = static_cast<long long>(st.st_mtimespec.tv_sec) * 1'000'000'000ll + st.st_mtimespec.tv_nsec;
+#else
+    const long long ns = static_cast<long long>(st.st_mtim.tv_sec) * 1'000'000'000ll + st.st_mtim.tv_nsec;
+#endif
+    return std::to_string(ns) + ":" + std::to_string(static_cast<long long>(st.st_size));
+}
+
+// (What cmake_compile_db_dir keeps: worked out again.)
+std::string cmake_compile_db_dir_read(const std::string& build, std::vector<std::string>* compilers);
+
+}  // namespace
+
 std::string cmake_compile_db_dir(const std::string& root, std::vector<std::string>* compilers) {
     const std::string build = cmake_active_build(root);
     if (build.empty()) return {};
+    // (Kept from the last time it was worked out, while CMake's answer and
+    // the folder's own database are as they were: each language server
+    // started (each file opened) asks again, and reading CMake's answer is
+    // a file a target, the database made from it up to 256 MB. Its index's
+    // name changes at each configure, and the reply folder's time with it.)
+    struct Kept {
+        std::string key, dir;
+        std::vector<std::string> compilers;
+    };
+    static std::mutex kept_mu;
+    static std::map<std::string, Kept> kept;
+    const std::string key = file_sig(build + "/.cmake/api/v1/reply") + "|" + file_sig(build + "/compile_commands.json") + "|" + cache_dir();
+    {
+        std::lock_guard lock(kept_mu);
+        if (const auto it = kept.find(build); it != kept.end() && it->second.key == key && (it->second.dir.empty() || fs_kind(it->second.dir) == 2)) {
+            if (compilers) compilers->insert(compilers->end(), it->second.compilers.begin(), it->second.compilers.end());
+            return it->second.dir;
+        }
+    }
+    std::vector<std::string> found;
+    const std::string dir = cmake_compile_db_dir_read(build, &found);
+    {
+        std::lock_guard lock(kept_mu);
+        kept[build] = {key, dir, found};
+    }
+    if (compilers) compilers->insert(compilers->end(), found.begin(), found.end());
+    return dir;
+}
+
+namespace {
+
+std::string cmake_compile_db_dir_read(const std::string& build, std::vector<std::string>* compilers) {
     CmakeModel m;
     std::string why;
     const bool known = cmake_read(build, &m, &why);
@@ -134,6 +188,8 @@ std::string cmake_compile_db_dir(const std::string& root, std::vector<std::strin
         if (!fs_mkdirs(dir, &err) || !fs_write(dir + "/compile_commands.json", db, &err)) return {};
     return dir;
 }
+
+}  // namespace
 
 namespace {
 
@@ -321,6 +377,23 @@ std::string clangd_db_dir(const std::string& db, const std::string& stub, const 
 
 }  // namespace
 
+namespace {
+
+// A program whose name says it is a compiler (gcc, g++, clang, clang++, cc,
+// c++, a cross compiler's arm-none-eabi-gcc, emcc, hipcc, nvcc, icx ...):
+// what --query-driver may run. Not python or sh, which run a file named in
+// their arguments (clangd's `-x c++` makes that a file in the project).
+bool compiler_named(const std::string& path) {
+    std::string name = path.substr(path.find_last_of('/') + 1);
+    while (!name.empty() && (std::isdigit(static_cast<unsigned char>(name.back())) || name.back() == '.' || name.back() == '-')) name.pop_back();  // (gcc-14, clang++-19)
+    if (name.ends_with("cc") || name.ends_with("++") || name.ends_with("clang")) return true;
+    for (const char* n : {"icx", "icpx", "icpc", "armcl", "xlc", "xlC"})
+        if (name == n) return true;
+    return false;
+}
+
+}  // namespace
+
 // clangd for the working folder's project: its active configuration's
 // commands (--compile-commands-dir), and --query-driver for the compilers
 // in them (a cross compiler's own headers and target, which clangd does not
@@ -356,7 +429,13 @@ void App::cmake_server_args(LspServer* s) {
             }
     if (!found.empty() && !has_db)
         if (const std::string dir = clangd_db_dir(found, stub, pass, arch); !db.empty() || dir != found) s->command.push_back("--compile-commands-dir=" + dir);
-    if (!has_driver) {
+    // (clangd runs each --query-driver program to ask it for its headers,
+    // and compile_commands.json can name any program: so none from a folder
+    // that is not trusted (its database and its build folder's CMake answer
+    // are its own, trust.hpp), and in one that is, only programs named as
+    // compilers are.)
+    if (folder_held_back(*root)) compilers.clear();
+    else if (!has_driver) {
         // (From the database's commands too: the first word of each, where it
         // is a whole path. A Homebrew GCC's commands read without GCC's own
         // headers are read with libc++'s, and the SDK's C headers ahead of them.)
@@ -374,8 +453,11 @@ void App::cmake_server_args(LspServer* s) {
                     if (compilers.size() > 16) break;
                 }
         }
+    }
+    if (!has_driver) {
         std::string list;
-        for (const std::string& c : compilers) list += (list.empty() ? "" : ",") + c;
+        for (const std::string& c : compilers)
+            if (compiler_named(c)) list += (list.empty() ? "" : ",") + c;
         if (!list.empty()) s->command.push_back("--query-driver=" + list);
     }
 }

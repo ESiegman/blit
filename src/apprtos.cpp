@@ -84,6 +84,7 @@ void App::rtos_round() {
     rtos_walk(ui.layout, ui.memory, &ui.view);
     const std::vector<std::pair<u64, u64>> want = ui.memory.wanted();
     if (want.empty() || ++ui.rounds > 64 || !debug_board_stopped()) {
+        if (want.empty() && debug_board_stopped()) return rtos_where();
         ui.reading = false, ui.read_once = true;
         return rtos_fill(-1);
     }
@@ -100,6 +101,50 @@ void App::rtos_round() {
             rtosui_->memory.take(addr, bytes, len);
             one();
         });
+    one();
+}
+
+// Where each task that is not running is: FreeRTOS on a Cortex-M saved its
+// registers on its stack (rtos.hpp's cortex_m_saved), read from there, and
+// gdb unwinds from them (the core's registers set to them, then put back),
+// so that a blocked task shows the code path that got it there, through
+// probe-rs's gdb server too, which has no RTOS threads of its own.
+void App::rtos_where() {
+    RtosUi& ui = *rtosui_;
+    const u64 gen = ui.gen;
+    auto done = [this] {
+        RtosUi& u = *rtosui_;
+        u.reading = false, u.read_once = true;
+        rtos_fill(-1);
+    };
+    std::vector<size_t> tasks;
+    if (ui.view.kernel == "FreeRTOS")
+        for (size_t i = 0; i < ui.view.tasks.size(); ++i)
+            if (ui.view.tasks[i].state != "running" && ui.view.tasks[i].state != "deleted" && ui.view.tasks[i].top) tasks.push_back(i);
+    if (tasks.empty()) return done();
+    auto saved = std::make_shared<std::vector<std::pair<u64, std::vector<std::pair<std::string, u64>>>>>();
+    auto pending = std::make_shared<size_t>(tasks.size() + 1);
+    auto one = [this, gen, saved, pending, done] {
+        if (!rtosui_ || rtosui_->gen != gen || --*pending) return;
+        if (saved->empty() || !debug_board_stopped()) return done();
+        debug_repl(rtos_where_command(*saved), [this, gen, done](bool ok, std::string out) {
+            if (!rtosui_ || rtosui_->gen != gen) return;
+            if (ok)
+                for (const auto& [tcb, at] : rtos_where_read(out))
+                    for (RtosTask& t : rtosui_->view.tasks)
+                        if (t.tcb == tcb) t.at = at;
+            done();
+        });
+    };
+    for (const size_t i : tasks) {
+        const RtosTask& t = ui.view.tasks[i];
+        debug_read_bytes(t.top, 160, [this, gen, saved, one, tcb = t.tcb, top = t.top](std::string bytes, u64) {
+            if (!rtosui_ || rtosui_->gen != gen) return;
+            std::vector<std::pair<std::string, u64>> regs;
+            if (cortex_m_saved(bytes, top, &regs)) saved->emplace_back(tcb, std::move(regs));
+            one();
+        });
+    }
     one();
 }
 
