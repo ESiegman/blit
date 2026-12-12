@@ -29,6 +29,7 @@
 #include "picture.h"
 #include "qos.hpp"
 #include "remote.hpp"
+#include "safewrite.hpp"
 #include "trust.hpp"
 #include "wake.hpp"
 #if defined(__APPLE__)
@@ -429,6 +430,7 @@ bool App::init(std::string* err) {
         undo_restore(*pane_->doc);  // (and its undo history)
     }
     if (file_ok && !pane_->doc->ed.path.empty()) recent_add(pane_->doc->ed.path, false);
+    if (file_ok && !pane_->doc->ed.path.empty() && !is_remote(pane_->doc->ed.path)) watch_files();  // (heard of if another program writes it, as a file opened later is: not only once the window is focused)
     if (file_ok) hdl_list_check(pane_->doc->ed.path);  // (a Verilog file list given: its problems; a source: its checks)
     script_started(!file_ok && !folder);
     if (later_file) open_path(opt_.file);
@@ -787,6 +789,14 @@ void App::apply_config(Config next) {
     if (crash_changed) crash_start();
     if (python_changed) py_pin();  // (every folder's Python looked for again)
     remote_settings();  // (the next connection's hello says the times)
+    Editor::undo_levels = cfg_.undo_levels;  // (each text's oldest steps let go of past it, at its next edit)
+    vim_.clipboard = 0;  // (editor.clipboard: "unnamed", "unnamedplus", or both, a comma between)
+    for (size_t at = 0; at <= cfg_.clipboard.size();) {
+        const size_t comma = std::min(cfg_.clipboard.find(',', at), cfg_.clipboard.size());
+        const std::string_view one = std::string_view(cfg_.clipboard).substr(at, comma - at);
+        vim_.clipboard |= one == "unnamed" ? 1 : one == "unnamedplus" ? 2 : 0;
+        at = comma + 1;
+    }
     for (const std::unique_ptr<Pane>& p : panes_) {
         for (const std::shared_ptr<Doc>& d : p->docs) d->ed.tab_width = cfg_.tab_width;
         p->cache_rev = ~0ull;  // columns depend on the tab width
@@ -944,6 +954,7 @@ bool App::open_path(const char* p, bool must_exist) {
         if (is_mlx_path(full) || is_mlapp_path(full)) mlx_load(*fresh);      // (a live script: its script, read-only)
         if (!fresh->nb && !fresh->mlx) encoding_detect(*fresh);  // (not UTF-8: read as what it is, and written back so)
         vendor_note(*fresh);  // (vendored or generated code: not typed in until allowed)
+        binary_note(*fresh);  // (a binary file: the same, until allowed, and its bytes kept as they are)
         if (!fresh->nb && !fresh->mlx) undo_restore(*fresh);  // (its undo history, kept when it was last closed with this text)
     } else {
         SDL_PathInfo info;
@@ -986,6 +997,7 @@ bool App::open_path(const char* p, bool must_exist) {
     tab_show(at);
     pick_theme();
     dirty_ = true;
+    if (!remote) watch_files();  // (heard of if another program writes it, wherever it is)
     if (remote) remote_load(*pane_->docs[at], false);  // (the scripts hear of it when it is here)
     else if (script_) script_opened(pane_->doc->id, pane_->doc->disk_stamp == 0);  // (BufReadPost or BufNewFile, and FileType, at the next tick)
     if (pane_->doc->nb && !restoring_) md_open();  // (a notebook: drawn beside its script)
@@ -1022,8 +1034,8 @@ void App::open_config() {
     if (!SDL_GetPathInfo(init_path_.c_str(), &info)) {
         const size_t slash = init_path_.find_last_of("/\\");
         if (slash != std::string::npos) SDL_CreateDirectory(init_path_.substr(0, slash).c_str());
-        if (const std::string_view t = init_template(); !SDL_SaveFile(init_path_.c_str(), t.data(), t.size())) {
-            tell(SDL_MESSAGEBOX_ERROR, SDL_GetError());
+        if (std::string err; !fs_write(init_path_, init_template(), &err)) {
+            tell(SDL_MESSAGEBOX_ERROR, ("cannot save: " + init_path_ + " (" + err + ")").c_str());
             return;
         }
     }
@@ -1110,8 +1122,32 @@ bool App::save() {
     const u64 id = pane_->doc->id;
     // (Its file changed on disk under its changes here: asked about first, once.)
     const bool over = std::exchange(pane_->doc->save_over, false);
+    // (And looked at now, whether the watcher heard of it or not: a file in
+    // a folder the tree has not read, one outside the project, the panel
+    // closed. Not for a Save as, which asked about the file it writes over.)
+    if (Doc& d = *pane_->doc; !over && !d.disk_moved && !is_remote(d.ed.path) && (!d.renamed_from || *d.renamed_from == d.ed.path)) {
+        if (const i64 now = file_stamp(d.ed.path); now && now != d.disk_stamp) {
+            d.disk_stamp = now;
+            d.gone = false;
+            if (!d.ed.modified()) {  // (nothing here to write: what is there now is read instead)
+                reread(*pane_, d, nullptr);
+                notify(base_name(d.ed.path) + " changed on disk: read again (it had no changes here to save)", 1);
+                return true;
+            }
+            disk_changed_under(d);
+        }
+    }
     if (pane_->doc->disk_moved && !over) {
         save_ask(id, saving_all_);
+        return false;
+    }
+    // (A file made read-only on purpose: asked first, as Vim's E45 is; :w!
+    // and "Save anyway" write it, keeping its mode. One this user cannot
+    // write even so, in a folder it cannot write in either: saving fails,
+    // and saving as root is offered, save_denied.)
+    const unsigned force = std::exchange(pane_->doc->save_read_only, false) ? static_cast<unsigned>(SafeWrite::kForce) : 0u;
+    if (const std::string full = full_path(pane_->doc->ed.path); !force && !is_remote(pane_->doc->ed.path) && file_read_only(full) && read_only_writable(full)) {
+        save_ask_read_only(id);
         return false;
     }
     if (script_ && !script_write(false, id)) return false;  // (BufWritePre: a handler may change it first, or close it)
@@ -1138,9 +1174,9 @@ bool App::save() {
         notify("Made the folder " + dir + " for it", 1);
     }
     const bool notebook = (pane_->doc->nb && !nb_script(*pane_->doc)) || (is_notebook_path(pane_->doc->ed.path) && !pane_->doc->nb && nb_new(*pane_->doc));  // (a script run in a kernel: its text)
-    const bool saved = notebook ? nb_save(*pane_->doc, &err)  // (a notebook: written as one)
-                       : pane_->doc->encoding ? encoding_write(*pane_->doc, &err)  // (in the encoding it was read in)
-                       : pane_->doc->ed.save(&err);
+    const bool saved = notebook ? nb_save(*pane_->doc, &err, force)  // (a notebook: written as one)
+                       : pane_->doc->encoding ? encoding_write(*pane_->doc, &err, force)  // (in the encoding it was read in)
+                       : pane_->doc->ed.save(&err, nullptr, force);
     if (!saved) {
         if (!save_denied(*pane_->doc)) tell(SDL_MESSAGEBOX_ERROR, err.c_str());  // (no permission to: saving as root offered)
     } else if (lsp_.attached()) {
@@ -1152,6 +1188,7 @@ bool App::save() {
     if (saved) {
         pane_->doc->disk_stamp = file_stamp(pane_->doc->ed.path);
         pane_->doc->disk_moved = pane_->doc->gone = false;
+        watch_files();  // (a new file in its place: watched again)
     }
     if (cfg_.git) git_.refresh();  // git has something new to say about it
     const std::string path = pane_->doc->ed.path;
@@ -3165,7 +3202,7 @@ bool App::loop_once(int block_ms) {
         // until the mouse has rested long enough for a hover popup, or a
         // scroll thumb has been left alone long enough to fade.
         int wait = -1;
-        for (const int ms : {lsp_wait_ms(), git_wait_ms(), fx_wait_ms(), minimap_wait_ms(), spell_wait_ms(), watch_wait_ms(), nb_wait_ms(), proj_wait_ms(), build_wait_ms(), snap_wait_ms(), term_guess_wait_ms(), ila_wait_ms(), lab_wait_ms(), leader_wait_ms(), right_wait_ms(), matlab_wait_ms(), emb_wait_ms(), script_ ? script_wait_ms() : -1})
+        for (const int ms : {lsp_wait_ms(), git_wait_ms(), fx_wait_ms(), minimap_wait_ms(), spell_wait_ms(), watch_wait_ms(), nb_wait_ms(), proj_wait_ms(), settings_wait_ms(), build_wait_ms(), snap_wait_ms(), term_guess_wait_ms(), ila_wait_ms(), lab_wait_ms(), leader_wait_ms(), right_wait_ms(), matlab_wait_ms(), emb_wait_ms(), script_ ? script_wait_ms() : -1})
             if (ms >= 0 && (wait < 0 || ms < wait)) wait = ms;
         if (block_ms >= 0 && (wait < 0 || block_ms < wait)) wait = block_ms;
         if (wait < 0 ? SDL_WaitEvent(&e) : SDL_WaitEventTimeout(&e, wait)) {
@@ -3183,6 +3220,7 @@ bool App::loop_once(int block_ms) {
         snap_tick();   // (typed into a while ago: the unsaved text kept)
         nb_tick();     // (a running cell's outputs since the model was last given them)
         proj_tick();   // (typing paused in a function with projection boxes: its example run again)
+        settings_tick();  // (the settings screen's switches left alone: init.lua run again)
         if (build_wait_ms() == 0) dirty_ = true;  // (a long task's time on show: drawn with its next second)
         ila_tick();    // (the wait for an ILA's trigger: its next second on show)
         lab_tick();    // (the USB devices looked at again; the cursor's symbol asked about)
@@ -3295,6 +3333,7 @@ std::vector<std::string> App::busy_now() const {
     add(serial_lines_busy(), "serial lines");
     add(capture_busy(), "capture");
     add(sudo_busy(), "saving as root");
+    add(settings_restart_due_ns_ != 0, "settings");
     add(size_busy(), "sizes");
     add(fwimage_busy(), "images");
     add(ppk2_busy(), "ppk2");

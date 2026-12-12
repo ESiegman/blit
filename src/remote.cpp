@@ -73,6 +73,11 @@ constexpr unsigned char kHere[] = {
 #embed BLIT_AGENT_HERE
 };
 #endif
+// (Their sums, which CMake writes: a compiler cache that does not know of
+// the files #embed reads sees the change in these.)
+#if __has_include("agent_sums.h")
+#include "agent_sums.h"
+#endif
 
 struct AgentBinary {
     std::string_view system;  // as `uname -s` and `uname -m` say it there

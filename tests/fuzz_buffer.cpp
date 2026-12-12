@@ -16,6 +16,7 @@
 #include <limits>
 #include <map>
 #include <chrono>
+#include <memory>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -72,6 +73,7 @@
 #include "syntax.hpp"
 #include "threads.hpp"
 #include "tree.hpp"
+#include "regex.hpp"
 #include "utf8.hpp"
 #include "vim.hpp"
 #include "wave.hpp"
@@ -1105,6 +1107,39 @@ void wrap_test() {
     Wrap::breaks("short", 10, 4, &b);
     check(b.empty(), "wrap: a line that fits");
 
+    // Random texts, widths and edits (EDIT-19): a width change that measures
+    // only the lines that may not fit, and lines put in or taken out (the
+    // sums made again only from there), give what a Wrap made afresh does.
+    {
+        u64 seed = 5;
+        auto next = [&] { return seed = seed * 6364136223846793005ull + 1442695040888963407ull, static_cast<u32>(seed >> 33); };
+        for (int round = 0; round < 200; ++round) {
+            std::string text;
+            for (u32 n = next() % 400; n-- > 0;) text += "ab \n\t\xC3\xA9xyz "[next() % 12];
+            Editor ed;
+            ed.open_bytes({}, text);
+            Wrap w;
+            u32 width = 8 + next() % 40;
+            w.set(&ed, 1, nullptr, 0, width, 4);
+            for (int step = 0; step < 20; ++step) {
+                if (next() % 2) {
+                    width = 8 + next() % 40;
+                    w.set(&ed, 1, nullptr, 0, width, 4);
+                } else {
+                    const u64 at = next() % (ed.buf.size() + 1);
+                    ed.move_to(at, false);
+                    ed.move_to(std::min<u64>(ed.buf.size(), at + next() % 6), true);
+                    ed.insert(std::string("\n\nxx yy zz qq\n", next() % 14));
+                }
+                Wrap fresh;
+                fresh.set(&ed, 2, nullptr, 0, width, 4);
+                bool same = fresh.rows() == w.rows();
+                for (u64 l = 0; same && l < ed.buf.line_count(); ++l) same = fresh.row_of(l) == w.row_of(l) && fresh.rows_of(l) == w.rows_of(l);
+                if (!same) fail("wrap: kept through width changes and edits as a fresh one is", static_cast<u64>(round), step);
+            }
+        }
+    }
+
     Editor ed;
     ed.insert("one\ntwo three four five six seven\nend\n");
     Wrap w;
@@ -1414,6 +1449,26 @@ void truncated_file_test() {
         }
         std::fclose(f);
         if (e.text(0, e.size()) != "mine " + body) fail(cut ? "an edited file cut short on disk" : "an edited file written over on disk", 0, 0);
+    }
+    // More files open than one chunk of the guard holds (64, EDIT-21): the
+    // 80th, cut short on disk, still reads (as zeros) instead of killing
+    // the program.
+    {
+        std::vector<std::unique_ptr<Buffer>> open;
+        std::vector<std::string> paths;
+        for (int i = 0; i < 80; ++i) {
+            paths.push_back(path + "." + std::to_string(i));
+            f = std::fopen(paths.back().c_str(), "wb");
+            std::fwrite(body.data(), 1, 1u << 16, f);
+            std::fclose(f);
+            open.push_back(std::make_unique<Buffer>());
+            if (!open.back()->load_file(paths.back().c_str(), &err)) fail("load for the many-files guard test", static_cast<u64>(i), 0);
+        }
+        f = std::fopen(paths.back().c_str(), "wb");
+        std::fclose(f);
+        if (open.back()->text(0, open.back()->size()).size() != (1u << 16)) fail("the 80th file cut short on disk: read, not a crash", 0, 0);
+        open.clear();
+        for (const std::string& p : paths) std::remove(p.c_str());
     }
     std::remove(path.c_str());
 #endif
@@ -6629,6 +6684,35 @@ void vim_test() {
         {"|a\na\na", "jV<Esc>:%s/\\%Va/b/<CR>", "a\n|b\na"},
         {"foo |foo foo", "ve<Esc>gg/\\%Vfoo<CR>", "foo |foo foo"},
         {"|foo foo", "/\\%Vfoo<CR>", "|foo foo"},
+        // A count before / and ?, and a search's offsets (lines, end, start), kept for n; searches after it with ;.
+        {"|a x a x a", "2/a<CR>", "a x a x |a"},
+        {"a x a x |a", "2?a<CR>", "|a x a x a"},
+        {"|foo bar", "/bar/e<CR>", "foo ba|r"},
+        {"|foo bar", "/bar/e-1<CR>", "foo b|ar"},
+        {"|foo bar", "/bar/s+1<CR>", "foo b|ar"},
+        {"|foo bar", "/bar/b-1<CR>", "foo| bar"},
+        {"|a\nb\nc", "/b/+1<CR>", "a\nb\n|c"},
+        {"|a\nb\nc", "/c/-<CR>", "a\n|b\nc"},
+        {"|a b c b", "/b/;/c<CR>", "a b |c b"},
+        {"|xab xab xab", "/ab/e<CR>n", "xab xa|b xab"},
+        {"|foo bar baz", "d/bar/e<CR>", "| baz"},
+        {"|a\nb\nc\nd", "d/c/0<CR>", "|d"},
+        {"|a/b c", "/a\\/b/e<CR>", "a/|b c"},
+        {"|a/b c", "/[/]b/e<CR>", "a/|b c"},
+        // Word motions past ASCII by code point, as Vim's: an em dash is punctuation, an emoji and a CJK run each a word.
+        {"|foo\xE2\x80\x94" "bar baz", "dw", "|\xE2\x80\x94" "bar baz"},
+        {"|a\xF0\x9F\x98\x80" "b c", "dw", "|\xF0\x9F\x98\x80" "b c"},
+        {"|\xE3\x80\x8C\xE6\x97\xA5\xE6\x9C\xAC\xE3\x80\x8D", "dw", "|\xE6\x97\xA5\xE6\x9C\xAC\xE3\x80\x8D"},
+        {"|\xE6\x97\xA5\xE6\x9C\xAC\xE3\x81\xA7\xE3\x81\x99", "w", "\xE6\x97\xA5\xE6\x9C\xAC|\xE3\x81\xA7\xE3\x81\x99"},
+        {"|caf\xC3\xA9 bar", "dw", "|bar"},
+        // The undo tree in the order its states were made: g- and g+ across branches, :earlier and :later.
+        {"|abc", "xxuix<Esc>g-", "|c"},
+        {"|abc", "xxuix<Esc>g-g-", "|bc"},
+        {"|abc", "xxuix<Esc>g-g-g+g+", "x|bc"},
+        {"|abc", "xxx:earlier 2<CR>", "|bc"},
+        {"|abc", "xxx:earlier 2<CR>:later<CR>", "|c"},
+        {"|abc", "xx:earlier 1f<CR>", "|abc"},
+        {"|abc", "xx:earlier 1h<CR>", "|"},  // (every change made in the last hour: here, the text put in too)
     };
     int wrong = 0;
     for (const Case& c : cases) {
@@ -6678,6 +6762,10 @@ void vim_test() {
             {"a\r\n|b", "ddP", "|b\r\na"},
             {"|a\r\nb", "ccx<Esc>", "|x\r\nb"},
             {"a\r\n|b", "gUU", "a\r\n|B"},  // (the last line, with no line break of its own)
+            // (\n in a pattern takes the whole "\r\n"; a Visual paste of lines puts "\r\n" in.)
+            {"|a\r\nb\r\nc", ":%s/a\\nb/X/<CR>", "|X\r\nc"},
+            {"|a\r\nb", "/a\\_.b<CR>", "|a\r\nb"},
+            {"|ab\r\ncd", "yyjlvp", "ab\r\n|c\r\nab\r\n"},
         };
         for (const Case& c : crlf) {
             std::string text = c.before, want = c.after;
@@ -8752,6 +8840,232 @@ void editor_parts_test() {
     check(Syntax::injection_for("markdown", "string", "SELECT 1 FROM t", "").empty(), "injection: not in every language");
 }
 
+// The Vim engine at scale (EDIT-3, EDIT-13, EDIT-14): :%norm and :g over
+// 80,000 lines, typing at 20,000 carets, and a back-reference on a 40,000
+// character line, each in well under the seconds they took when each edit
+// moved every line mark (or caret) after it, or the budget missed the
+// back-reference's comparisons.
+void vim_scale_test() {
+    auto seconds = [](auto&& f) {
+        const auto t0 = std::chrono::steady_clock::now();
+        f();
+        return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    };
+    std::string text;
+    for (int i = 0; i < 80000; ++i) text += i % 3 ? "keep line\n" : "drop line\n";
+    {
+        Editor ed;
+        ed.open_bytes({}, text);
+        Vim vim;
+        vim.resume(ed);
+        ed.watch = &vim;
+        const double s = seconds([&] { vim.keys(ed, ":%norm A;<CR>"); });
+        const std::string got = ed.buf.text(0, ed.buf.size());
+        if (std::count(got.begin(), got.end(), ';') != 80000 || !got.starts_with("drop line;\nkeep line;\n")) fail((":%norm over 80,000 lines: every line: " + got.substr(0, 40)).c_str(), static_cast<u64>(std::count(got.begin(), got.end(), ';')), 0);
+        if (s > 6.0) fail(":%norm over 80,000 lines: in a few seconds at most", static_cast<u64>(s * 1000), 0);
+        ed.undo();
+        if (ed.buf.text(0, ed.buf.size()) != text) fail(":%norm over 80,000 lines: one undo", 0, 0);
+    }
+    {
+        Editor ed;
+        ed.open_bytes({}, text);
+        Vim vim;
+        vim.resume(ed);
+        ed.watch = &vim;
+        const double s = seconds([&] { vim.keys(ed, ":g/drop/d<CR>"); });
+        if (ed.buf.line_count() != 53334 || ed.buf.text(0, ed.buf.size()).find("drop") != std::string::npos) fail(":g/drop/d over 80,000 lines: every one", ed.buf.line_count(), 0);
+        if (s > 6.0) fail(":g/drop/d over 80,000 lines: in a few seconds at most", static_cast<u64>(s * 1000), 0);
+    }
+    {
+        std::string words;
+        for (int i = 0; i < 20000; ++i) words += "word x\n";
+        Editor ed;
+        ed.open_bytes({}, words);
+        std::vector<Editor::Caret> cs;
+        for (u64 i = 1; i < 20000; ++i) cs.push_back({i * 7 + 4, i * 7, ~0u});
+        ed.move_to(0, false);
+        ed.move_to(4, true);
+        ed.add_carets(cs);
+        const double s = seconds([&] {
+            ed.each_caret([&] { ed.insert("ab"); });
+            ed.each_caret([&] { ed.backspace(); });
+        });
+        std::string want;
+        for (int i = 0; i < 20000; ++i) want += "a x\n";
+        if (ed.buf.text(0, ed.buf.size()) != want || ed.carets().size() != 19999) fail("typing at 20,000 carets: at each", ed.carets().size(), 0);
+        if (s > 3.0) fail("typing at 20,000 carets: at once", static_cast<u64>(s * 1000), 0);
+    }
+    {
+        Editor ed;
+        ed.open_bytes({}, std::string(40000, 'a'));
+        Vim vim;
+        vim.resume(ed);
+        ed.watch = &vim;
+        const double s = seconds([&] { vim.keys(ed, "/\\v(.*)\\1x<CR>"); });
+        if (vim.status().find("E363") == std::string::npos) fail("a back-reference on a 40,000 character line: stopped, and said so", 0, 0);
+        if (s > 3.0) fail("a back-reference on a 40,000 character line: stopped in time", static_cast<u64>(s * 1000), 0);
+    }
+}
+
+// Random Vim key streams (EDIT-15): after each command the piece tree is
+// sound and the cursor in the text; then undoing everything gives back the
+// text it began with, and redoing everything the text it ended with.
+void vim_keys_property_test(int seeds) {
+    static const char* const kCmds[] = {
+        "x", "dd", "dw", "D", "p", "P", "yyp", "u", "<C-r>", "o", "O", "A", "I", "iab<Esc>", "a\n<Esc>", "J", "~", "r-", "cwz<Esc>",
+        "ciw()<Esc>", "di(", "da\"", ">>", "<<", ".", "w", "b", "e", "j", "k", "h", "l", "gg", "G", "$", "0", "%", "*", "n", "N",
+        "/a<CR>", "?b<CR>", "/b/e<CR>", "vjd", "Vjy", "<C-v>jlx", "<C-v>jIq<Esc>", ":s/a/b/g<CR>", ":%s/\\n//<CR>", ":g/a/d<CR>",
+        ":%norm Ax<CR>", ":2,3m0<CR>", ":t.<CR>", ":sort<CR>", "g-", "g+", ":earlier 2<CR>", ":later 1<CR>", "U", "3x", "2dd",
+        "\"ayy\"ap", "qaxjq@a", "gUiw", "guu", "<C-a>", "<C-x>", "cc<Esc>", "S<Esc>", "s<Esc>", "Rzz<Esc>", "xp", "ddkP",
+    };
+    constexpr size_t kN = sizeof kCmds / sizeof kCmds[0];
+    u64 seed = 7;
+    auto next = [&] { return seed = seed * 6364136223846793005ull + 1442695040888963407ull, static_cast<u32>(seed >> 33); };
+    for (int round = 0; round < seeds; ++round) {
+        std::string text;
+        for (u32 n = next() % 60 + 1; n-- > 0;) text += "ab (\"1\n x"[next() % 11];
+        Editor ed;
+        ed.open_bytes({}, text);
+        Vim vim;
+        vim.resume(ed);
+        ed.watch = &vim;
+        std::string said;
+        for (u32 k = next() % 30 + 1; k-- > 0;) {
+            const char* c = kCmds[next() % kN];
+            said += c;
+            vim.keys(ed, c);
+            ed.buf.verify();
+            if (ed.cursor() > ed.buf.size()) fail(("vim keys: the cursor past the end after " + said).c_str(), static_cast<u64>(round), 0);
+        }
+        vim.keys(ed, "<Esc><Esc>");
+        const std::string last = ed.buf.text(0, ed.buf.size());
+        u64 last_id = 0;
+        for (const Editor::UndoState& st : ed.undo_states())
+            if (st.current) last_id = st.id;
+        for (int guard = 0; ed.undo() && guard < 100000; ++guard) {}
+        if (ed.buf.text(0, ed.buf.size()) != text) fail(("vim keys: undoing everything gives back the text (" + said + ")").c_str(), static_cast<u64>(round), 0);
+        // (Redone to the state it ended in, wherever on the undo tree: u, g- and :earlier leave it short of a branch's end.)
+        ed.undo_to(last_id);
+        if (ed.buf.text(0, ed.buf.size()) != last) fail(("vim keys: redoing everything gives the last text (" + said + ")").c_str(), static_cast<u64>(round), 0);
+        ed.buf.verify();
+    }
+}
+
+// Random input for the parts that read what anyone can hand them: a file's
+// bytes in each encoding (read and written back, they are the same bytes),
+// Vim patterns (compiled or refused, a search ends inside the text and in
+// its step budget, a plain one finds what find() does) and the undo file
+// (read back it gives the history it was, and a damaged one is refused or
+// read into one that undoes and redoes without breaking the text).
+void edit_input_property_test(int seeds) {
+    u64 seed = 11;
+    auto next = [&] { return seed = seed * 6364136223846793005ull + 1442695040888963407ull, static_cast<u32>(seed >> 33); };
+    auto put = [](std::string& s, u32 cp) {
+        if (cp < 0x80) s += static_cast<char>(cp);
+        else if (cp < 0x800) s += static_cast<char>(0xC0 | cp >> 6), s += static_cast<char>(0x80 | (cp & 0x3F));
+        else if (cp < 0x10000) s += static_cast<char>(0xE0 | cp >> 12), s += static_cast<char>(0x80 | (cp >> 6 & 0x3F)), s += static_cast<char>(0x80 | (cp & 0x3F));
+        else s += static_cast<char>(0xF0 | cp >> 18), s += static_cast<char>(0x80 | (cp >> 12 & 0x3F)), s += static_cast<char>(0x80 | (cp >> 6 & 0x3F)), s += static_cast<char>(0x80 | (cp & 0x3F));
+    };
+    for (int round = 0; round < seeds; ++round) {
+        // Encodings: text through each and back.
+        std::string utf8, latin;
+        for (u32 n = next() % 40; n-- > 0;) {
+            static const u32 kRanges[][2] = {{0x20, 0x7F}, {0xA0, 0x100}, {0x100, 0x800}, {0x800, 0xD800}, {0xE000, 0xFFFE}, {0x10000, 0x10FFFF}};
+            const auto& r = kRanges[next() % 6];
+            const u32 cp = r[0] + next() % (r[1] - r[0]);
+            put(utf8, cp);
+            if (cp < 0x100) put(latin, cp);
+        }
+        for (const Encoding e : kEncodings) {
+            const std::string& text = e == Encoding::kLatin1 ? latin : utf8;
+            size_t lost = 0;
+            const std::string bytes = encoding_encode(text, e, &lost);
+            std::string back;
+            if (lost || !encoding_decode(bytes, e, &back) || back != text) fail(("encodings: through " + std::string(encoding_name(e)) + " and back").c_str(), static_cast<u64>(round), 0);
+        }
+        // Any bytes: guessed, read and written back as they were (UTF-8's stray bytes kept).
+        std::string raw;
+        for (u32 n = next() % 64; n-- > 0;) raw += static_cast<char>(next() % 4 ? "ab\n\xC3\xA9\xE2\x80\x94"[next() % 8] : next() & 0xFF);
+        const Encoding guess = encoding_guess(raw, true);
+        std::string read;
+        if (encoding_decode(raw, guess, &read) && encoding_encode(read, guess) != raw && guess != Encoding::kUtf16Le && guess != Encoding::kUtf16Be)
+            fail(("encodings: bytes read as " + std::string(encoding_name(guess)) + " and written back are the same bytes").c_str(), static_cast<u64>(round), 0);
+        if (utf8_stray_bytes(raw, true) > raw.size()) fail("encodings: stray bytes counted", static_cast<u64>(round), 0);
+
+        // Patterns: random ones over random text.
+        static const char* const kAtoms[] = {"a", "b", ".", "*", "\\+", "\\=", "\\(", "\\)", "\\|", "[ab]", "[^a]", "^", "$", "\\<", "\\>",
+                                             "\\{1,3}", "\\{-}", "\\1", "\\_s", "\\n", "\\_.", "\\zs", "\\ze", "\\%V", "\\v", "\\c", "~", "\\@=", "\\@!", "x"};
+        std::string pat;
+        for (u32 n = next() % 8 + 1; n-- > 0;) pat += kAtoms[next() % (sizeof kAtoms / sizeof kAtoms[0])];
+        std::string text;
+        for (u32 n = next() % 200; n-- > 0;) text += "ab \nx"[next() % 5];
+        std::string error;
+        if (const auto re = VimRegex::compile(pat, {}, &error)) {
+            for (u64 from = 0; from <= text.size(); from += next() % 7 + 1) {
+                RegexMatch m;
+                if (!re->search(text, from, text.size(), &m)) break;
+                if (m.start > m.end || m.end > text.size() || m.start < from)
+                    fail(("patterns: a match inside the text, after where it looked from (" + pat + ")").c_str(), static_cast<u64>(round), from);
+                for (int g = 1; g < 10; ++g)
+                    if (m.group[g][0] != RegexMatch::kUnset && (m.group[g][0] > m.group[g][1] || m.group[g][1] > text.size()))
+                        fail(("patterns: a group inside the text (" + pat + ")").c_str(), static_cast<u64>(round), from);
+            }
+        } else if (error.empty()) {
+            fail(("patterns: a refused one says why (" + pat + ")").c_str(), static_cast<u64>(round), 0);
+        }
+        std::string lit;
+        for (u32 n = next() % 3 + 1; n-- > 0;) lit += "ab x"[next() % 4];
+        // (A plain one is looked for as text by whoever asked: the pattern says what text.)
+        if (const auto re = VimRegex::compile(lit, {}, &error); !re || !re->plain() || re->plain_text() != lit || re->plain_word())
+            fail(("patterns: a plain one is that text (" + lit + ")").c_str(), static_cast<u64>(round), 0);
+        if (const auto re = VimRegex::compile("\\%(" + lit + "\\)", {}, &error)) {
+            RegexMatch m;
+            const size_t want = text.find(lit);
+            const bool found = re->search(text, 0, text.size(), &m);
+            if (found != (want != std::string::npos) || (found && m.start != want))
+                fail(("patterns: one that is text in a group finds what find() does (" + lit + ")").c_str(), static_cast<u64>(round), 0);
+        }
+
+        // The undo file.
+        std::string start;
+        for (u32 n = next() % 50 + 1; n-- > 0;) start += "ab\n x"[next() % 5];
+        Editor ed;
+        ed.open_bytes({}, start);
+        Vim vim;
+        vim.resume(ed);
+        ed.watch = &vim;
+        static const char* const kEdits[] = {"x", "dd", "iab<Esc>", "o12<Esc>", "u", "u", "<C-r>", "p", "J", "~", ":s/a/q/g<CR>", "w", "j", "G", "gg", "g-"};
+        for (u32 k = next() % 20 + 1; k-- > 0;) vim.keys(ed, kEdits[next() % (sizeof kEdits / sizeof kEdits[0])]);
+        vim.keys(ed, "<Esc>");
+        const std::string now = ed.buf.text(0, ed.buf.size());
+        const std::string blob = ed.undo_save(1 << 20);
+        auto walk = [&](Editor& e) {
+            for (int guard = 0; e.undo() && guard < 10000; ++guard) e.buf.verify();
+            for (int guard = 0; e.redo() && guard < 10000; ++guard) e.buf.verify();
+        };
+        {
+            Editor again;
+            again.open_bytes({}, now);
+            if (!again.undo_load(blob)) fail("undo file: read back", static_cast<u64>(round), 0);
+            for (int guard = 0; again.undo() && guard < 10000; ++guard) {}
+            for (int guard = 0; ed.undo() && guard < 10000; ++guard) {}
+            if (again.buf.text(0, again.buf.size()) != ed.buf.text(0, ed.buf.size())) fail("undo file: read back, it undoes to the same text", static_cast<u64>(round), 0);
+        }
+        for (int damage = 0; damage < 8 && !blob.empty(); ++damage) {
+            std::string bad = blob;
+            switch (next() % 3) {
+                case 0: bad.resize(next() % bad.size()); break;
+                case 1: for (u32 k = next() % 4 + 1; k-- > 0;) bad[next() % bad.size()] ^= static_cast<char>(1u << (next() % 8)); break;
+                default: bad.insert(next() % bad.size(), 1, static_cast<char>(next() & 0xFF)); break;
+            }
+            Editor e;
+            e.open_bytes({}, now);
+            if (e.undo_load(bad)) walk(e);
+            e.buf.verify();
+        }
+    }
+}
+
 int main(int argc, char** argv) {
     int seeds = argc > 1 ? std::atoi(argv[1]) : 200;
     int steps = argc > 2 ? std::atoi(argv[2]) : 600;
@@ -8780,6 +9094,9 @@ int main(int argc, char** argv) {
     if (only("atlas_test")) atlas_test();
     if (only("long_line_test")) long_line_test();
     if (only("vim_test")) vim_test();
+    if (only("vim_scale_test")) vim_scale_test();
+    if (only("vim_keys_property_test")) vim_keys_property_test(seeds * 5);
+    if (only("edit_input_property_test")) edit_input_property_test(seeds * 5);
     if (only("carets_test")) carets_test(seeds);
     if (only("timeline_test")) timeline_test();
     if (only("snippets_test")) snippets_test();

@@ -338,12 +338,15 @@ static std::vector<NotebookCell> stripped(const std::vector<NotebookCell>& cells
     return out;
 }
 
-bool App::nb_save(Doc& d, std::string* err) {
+bool App::nb_save(Doc& d, std::string* err, unsigned flags) {
     NotebookTab& nb = *d.nb;
     if (nb.running.key && nb.started) put_running(d, true);  // (all a running cell has given so far)
     const std::vector<NotebookCell> bare = cfg_.python_strip_outputs && nb.cells ? stripped(*nb.cells) : std::vector<NotebookCell>{};
     const std::string json = notebook_write(nb.original, d.ed.buf.text(0, d.ed.buf.size()), cfg_.python_strip_outputs && nb.cells ? &bare : nb.cells.get());
-    if (!fs_write(d.ed.path, json, err)) return false;
+    if (!fs_write(d.ed.path, json, err, flags)) {
+        if (!is_remote(d.ed.path)) *err = "cannot save: " + d.ed.path + " (" + *err + ")";
+        return false;
+    }
     nb.original = json;
     remodel(d, [](NotebookCell&) {});
     d.ed.mark_saved();

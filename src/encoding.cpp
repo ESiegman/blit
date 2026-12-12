@@ -17,23 +17,31 @@ const char* encoding_name(Encoding e) {
 
 namespace {
 
-// Whether the bytes are UTF-8 (a sequence cut off at the end of what was
-// looked at counts as one, unless that is the whole).
-bool valid_utf8(std::string_view s, bool whole) {
+// The UTF-8 sequences past ASCII in the bytes, and the bytes that are not
+// UTF-8 (a sequence cut off at the end of what was looked at counts as
+// one, unless that is the whole).
+void utf8_counts(std::string_view s, bool whole, size_t* good, size_t* bad) {
+    *good = *bad = 0;
     for (size_t i = 0; i < s.size();) {
         const u8 c = static_cast<u8>(s[i]);
         if (c < 0x80) {
             ++i;
             continue;
         }
-        const size_t n = c >= 0xF0 && c < 0xF5 ? 4 : c >= 0xE0 ? 3 : c >= 0xC2 && c < 0xE0 ? 2 : 0;
-        if (n == 0 || (c >= 0xF5)) return false;
-        if (i + n > s.size()) return !whole;
-        for (size_t k = 1; k < n; ++k)
-            if ((static_cast<u8>(s[i + k]) & 0xC0) != 0x80) return false;
-        i += n;
+        const size_t n = c >= 0xF0 && c < 0xF5 ? 4 : c >= 0xE0 && c < 0xF0 ? 3 : c >= 0xC2 && c < 0xE0 ? 2 : 0;
+        bool ok = n != 0;
+        if (ok && i + n > s.size()) {
+            if (!whole) {
+                for (size_t k = i + 1; k < s.size(); ++k) ok = ok && (static_cast<u8>(s[k]) & 0xC0) == 0x80;
+                *good += ok, *bad += !ok;
+                return;
+            }
+            ok = false;
+        }
+        for (size_t k = 1; ok && k < n; ++k) ok = (static_cast<u8>(s[i + k]) & 0xC0) == 0x80;
+        if (ok) ++*good, i += n;
+        else ++*bad, ++i;
     }
-    return true;
 }
 
 void put_utf8(std::string& out, u32 cp) {
@@ -69,7 +77,18 @@ Encoding encoding_guess(std::string_view head, bool whole) {
         if (even > n / 4 && odd == 0) return Encoding::kUtf16Be;
     }
     if (head.find('\0') != std::string_view::npos) return Encoding::kUtf8;  // (a binary file: as it is)
-    return valid_utf8(head, whole) ? Encoding::kUtf8 : Encoding::kLatin1;
+    // (Mostly UTF-8, a stray byte or two among it, an old header's © in
+    // Latin-1: UTF-8, the stray bytes kept. Latin-1 only where there is no
+    // more UTF-8 past ASCII than stray bytes.)
+    size_t good = 0, bad = 0;
+    utf8_counts(head, whole, &good, &bad);
+    return bad == 0 || good >= bad ? Encoding::kUtf8 : Encoding::kLatin1;
+}
+
+size_t utf8_stray_bytes(std::string_view s, bool whole) {
+    size_t good = 0, bad = 0;
+    utf8_counts(s, whole, &good, &bad);
+    return bad;
 }
 
 bool encoding_decode(std::string_view bytes, Encoding e, std::string* out) {

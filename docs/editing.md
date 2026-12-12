@@ -431,6 +431,15 @@ makes the second count from the first (`/start/;/end/d`).
 `:g/TODO/t$`, `:g/x/s/a/b/g`, `:g/^/m0` (the lines turned round); with no
 command it says how many lines match. `:normal keys` (`:norm`) types keys
 in Normal mode, on each line of a range (`:%norm A;`, `:g/x/normal ddp`).
+`:retab` makes runs of blanks with a tab in them spaces (or tabs, in a
+file indented with tabs; `!` runs of spaces too; `:retab 4` for a tab
+width of 4). `:let @a = 'text'` puts text in a register (registers only).
+In Insert mode `<C-r>=` and an expression puts in its value, as the
+calculator works it out (`<C-r>=0x40*3<CR>`). `:pwd` says the folder
+worked in, `:cd DIR` opens another, `:term` opens a terminal (`:term
+make test` runs it), `:make` runs the build task (`:make args`, make with
+them in a terminal), `:windo CMD` runs a command in each split and
+`:bufdo CMD` in each tab of this one, and `:changes` shows the change list.
 `:sort` sorts lines (`!` backwards, `i` case ignored, `u` one of each, `n`
 by the number in each, `x` hexadecimal, `f` floating point, `b` binary,
 `o` octal, `/pattern/` by what follows the match, or with `r` by the match
@@ -486,7 +495,11 @@ every one that is not empty has it. A single line is pasted as it is.
 is the PRIMARY selection, which is what is selected (with the mouse, or in
 Visual mode) and what the middle button pastes, as X11 and Wayland
 programs do (`blit.opt.editor.primary_selection = false` leaves PRIMARY
-alone and makes `"*` the clipboard again). The last 50 yanks and copies
+alone and makes `"*` the clipboard again). `blit.opt.editor.clipboard =
+"unnamedplus"` (`:set clipboard=unnamedplus`, as in Neovim) makes `y`, `d`
+and `p` with no register use the clipboard too: a yank goes there, and `p`
+puts what another program copied since (`"unnamed"` does the same with
+`"*`). The last 50 yanks and copies
 (`blit.opt.editor.clipboard_history`; 0 keeps none) are listed by "Show
 the clipboard history" (`\sy`, `:Clipboard`), newest first: Enter pastes
 the one chosen (in Normal mode after the cursor, as `p` does), and in Vim
@@ -826,6 +839,23 @@ its size, and which one is now and which is saved. Moving through the
 list shows the file in each state as it goes; Enter keeps the one chosen
 (an undo and redo like any other, so `u` and Ctrl-R go on from there), and
 Esc goes back to where it was.
+
+`g-` and `g+` go back and on through the states in the order they were
+made, whichever branch each is on, as Vim's do; `:earlier` and `:later`
+take a count of states (`:earlier 3`), a time (`:earlier 10m`, `s` `m` `h`
+`d`) or saves (`:earlier 1f`: the text as it was last saved), and
+`:undolist` shows the tree. A file keeps its newest 1000 undo steps
+(`blit.opt.editor.undo_levels`, Vim's `undolevels`); the oldest go first.
+A file read again because another program changed it (a formatter, `git
+checkout`, an agent) keeps its history: the lines that changed are put in
+as one step that `u` takes back.
+
+**Changes to many files at once.** Replace in files and a language
+server's rename change files that are not open by writing them; "Undo the
+last change to files (Replace in files, a rename)" puts every one back
+(and takes the open ones back to before it), leaving any changed since
+alone and naming it. A rename that cannot change one of its files (read
+only, not readable) changes none of them.
 
 **Undo in one place only.** "Undo in the selection only (later edits
 elsewhere kept)" (`\EU`) undoes the newest edit in the selection (with

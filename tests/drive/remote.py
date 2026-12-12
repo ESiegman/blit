@@ -186,8 +186,8 @@ def test_a_file_there(t):
         check(t, 'saved there (on a thread: the tab says so meanwhile)', "%s | %s" % (got, flat(w + "/notes.txt")), 'box ~/work/notes.txt saving… | Ln 1, Col 2 Spaces: 4 LF Plain text ;; box ~/work/notes.txt | Ln 1, Col 2 Spaces: 4 LF Plain text | Xhello world ')
         got = run(there, "remotewait;text:new;save;remotewait;frame;statusdump", r + "/fresh.txt")
         check(t, 'one that is not there: made when saved', "%s | %s" % (got, read(w + "/fresh.txt").rstrip("\n")), 'box ~/work/fresh.txt | Ln 1, Col 4 Spaces: 4 LF Plain text | new')
-        check(t, 'a save that fails: the bottom line says why, and it is still changed', run(there, "remotewait;text:lost;save;remotewait;frame;statusdump", r + "/nowhere/lost.txt"), 'blit: cannot write ~/work/nowhere/lost.txt.blit-tmp: No such file or directory ;; box ~/work/nowhere/lost.txt ● | Ln 1, Col 5 Spaces: 4 LF Plain text')
-        check(t, 'a Save as that fails: the tab keeps its name (and is still saved)', run(there, "remotewait;frame;%s%s/nowhere/x.txt;remotewait;findwait;key:Return;remotewait;frame;statusdump;dump" % (SAVEAS, r), r + "/notes.txt"), 'blit: cannot write ~/work/nowhere/x.txt.blit-tmp: No such file or directory ;; box ~/work/notes.txt | Ln 1, Col 1 Spaces: 4 LF Plain text ;; >[notes.txt*]')
+        check(t, 'a save that fails: the bottom line says why, and it is still changed', run(there, "remotewait;text:lost;save;remotewait;frame;statusdump", r + "/nowhere/lost.txt"), 'blit: cannot save ~/work/nowhere/lost.txt: No such file or directory ;; box ~/work/nowhere/lost.txt ● | Ln 1, Col 5 Spaces: 4 LF Plain text')
+        check(t, 'a Save as that fails: the tab keeps its name (and is still saved)', run(there, "remotewait;frame;%s%s/nowhere/x.txt;remotewait;findwait;key:Return;remotewait;frame;statusdump;dump" % (SAVEAS, r), r + "/notes.txt"), 'blit: cannot save ~/work/nowhere/x.txt: No such file or directory ;; box ~/work/notes.txt | Ln 1, Col 1 Spaces: 4 LF Plain text ;; >[notes.txt*]')
         check(t, 'and one on this machine: its folder made for it', run(there, "frame;%s%s/nowhere/x.txt;findwait;key:Return;frame;statusdump;dump" % (SAVEAS, w), w + "/notes.txt"), 'blit: Made the folder ~/work/nowhere for it ;; x.txt | Ln 1, Col 1 Spaces: 4 LF Plain text ;; >[x.txt*]')
         got = run(there, "remotewait;frame;%s%s/copy.txt;remotewait;findwait;key:Return;remotewait;frame;statusdump;dump" % (SAVEAS, r), r + "/notes.txt")
         check(t, 'and one that is written: the tab has the new name', "%s | %s" % (got, flat(w + "/copy.txt")), 'box ~/work/copy.txt | Ln 1, Col 1 Spaces: 4 LF Plain text ;; >[copy.txt*] | Xhello world ')
@@ -744,7 +744,7 @@ def test_a_big_save_there(t):
     # parts, and what is small goes between them. (Over a connection that
     # carries 8 MB a second to the host: the save takes two seconds. The keys
     # are typed once its parts have begun coming there: the agent's file
-    # beside it, .blit-tmp.)
+    # beside it, .big.txt.blit-XXXXXX.)
     there = There(t)
     r, w = there.r, there.work
     narrow = t.write("narrow-ssh.sh", NARROW.replace("HERE", t.here), 0o755)
@@ -755,7 +755,7 @@ def test_a_big_save_there(t):
             there,
             [
                 "remotewait;text:X;key:ctrl+`;frame;termwait:$;key:space;key:ctrl+`;frame;save;key:ctrl+`;key:space;frame",
-                lambda b: drive.wait_for(lambda: os.path.exists(big + ".blit-tmp")),
+                lambda b: drive.wait_for(lambda: any(n.startswith(".big.txt.blit-") for n in os.listdir(w + "/big"))),
                 "clock;text:echo h''i;key:Return;termwait:hi;within:1000;remotewait;frame;statusdump",
             ],
             r + "/big/big.txt",

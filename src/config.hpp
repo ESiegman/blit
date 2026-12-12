@@ -167,6 +167,12 @@ struct Config {
     bool indent_guides = true;  // a coloured line down each level of indentation
     u32 indent_width = 0;       // columns per level for those lines; 0 = worked out from each file
     u32 scrolloff = 0;          // lines kept in view above and below the cursor (Vim's 'scrolloff')
+    // Vim's 'clipboard': "unnamedplus" (y, d, c and p with no register use
+    // the system clipboard, as "+ does), "unnamed" (the same with "*: on
+    // Linux the PRIMARY selection), "unnamed,unnamedplus" (both), "" (only
+    // "+ and "* do).
+    std::string clipboard;
+    u32 undo_levels = 1000;  // the most undo steps a file keeps (Vim's 'undolevels'); the oldest go, and with them the text only they held
     // blit's agent on another machine: minutes it waits with nothing working
     // and no blit attached before it ends, and hours it keeps what is working
     // with no blit attached.

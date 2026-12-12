@@ -220,7 +220,7 @@ target_link_libraries(blit_harfbuzz PRIVATE Threads::Threads)
 set_target_properties(blit_harfbuzz PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF INTERPROCEDURAL_OPTIMIZATION_DEBUG OFF INTERPROCEDURAL_OPTIMIZATION_RELEASE OFF)
 
 # Text storage, editing and settings: no SDL, no GPU.
-add_library(blit_core STATIC src/cxxtext.cpp src/buffer.cpp src/missing.cpp src/editor.cpp src/undo.cpp src/paste.cpp src/calc.cpp src/encoding.cpp src/hexrows.cpp src/config.cpp src/vim.cpp src/regex.cpp src/fuzzy.cpp src/finder.cpp src/filewatch.cpp src/keymap.cpp src/job.cpp src/threads.cpp src/buildscan.cpp src/buildvalidation.cpp src/buildmatch.cpp src/buildtools.cpp src/buildtests.cpp src/buildprogress.cpp src/buildread.cpp src/remarks.cpp src/memview.cpp src/dot.cpp src/vcpkgstate.cpp)
+add_library(blit_core STATIC src/cxxtext.cpp src/buffer.cpp src/safewrite.cpp src/missing.cpp src/editor.cpp src/undo.cpp src/paste.cpp src/calc.cpp src/encoding.cpp src/hexrows.cpp src/config.cpp src/vim.cpp src/regex.cpp src/fuzzy.cpp src/finder.cpp src/filewatch.cpp src/keymap.cpp src/job.cpp src/threads.cpp src/buildscan.cpp src/buildvalidation.cpp src/buildmatch.cpp src/buildtools.cpp src/buildtests.cpp src/buildprogress.cpp src/buildread.cpp src/remarks.cpp src/memview.cpp src/dot.cpp src/vcpkgstate.cpp)
 # MATLAB (milestone 25): its .m files, the MATLAB here, its errors in a run's output.
 target_sources(blit_core PRIVATE src/matlab.cpp src/buildmatlab.cpp)
 target_include_directories(blit_core PUBLIC src)
@@ -363,7 +363,7 @@ target_link_libraries(blit_archive PUBLIC blit_openexr ZLIB::ZLIB)
 # src/agent/build.sh builds (GCC 16 in a container) and which are kept with
 # the sources.
 if(NOT WIN32)
-  add_executable(blit-agent src/agent/blit-agent.cpp src/finder.cpp src/fuzzy.cpp src/pty.cpp src/usb.cpp src/serial.cpp src/pump.cpp src/sample.cpp src/table.cpp src/regex.cpp src/buffer.cpp)
+  add_executable(blit-agent src/agent/blit-agent.cpp src/finder.cpp src/fuzzy.cpp src/pty.cpp src/usb.cpp src/serial.cpp src/pump.cpp src/sample.cpp src/table.cpp src/regex.cpp src/buffer.cpp src/safewrite.cpp)
   target_include_directories(blit-agent PRIVATE src)
   target_link_libraries(blit-agent PRIVATE Threads::Threads blit_sqlite)  # (kQuery: another machine's databases asked there)
   # (kWave: another machine's dumps read there, as blit reads them, and only their lanes sent.)
@@ -387,8 +387,18 @@ if(NOT WIN32)
   target_link_libraries(blit_core PUBLIC ZLIB::ZLIB)
   add_dependencies(blit_core blit-agent)
   set_property(SOURCE src/remote.cpp APPEND PROPERTY COMPILE_DEFINITIONS BLIT_AGENT_HERE="${CMAKE_BINARY_DIR}/blit-agent")
-  set_source_files_properties(src/remote.cpp PROPERTIES OBJECT_DEPENDS
-    "${CMAKE_BINARY_DIR}/blit-agent;${CMAKE_SOURCE_DIR}/src/agent/bin/blit-agent-linux-x86_64;${CMAKE_SOURCE_DIR}/src/agent/bin/blit-agent-linux-aarch64;${CMAKE_SOURCE_DIR}/src/agent/bin/blit-agent-linux-armv7;${CMAKE_SOURCE_DIR}/src/agent/bin/blit-agent-linux-riscv64")
+  set(blit_agent_files "${CMAKE_BINARY_DIR}/blit-agent;${CMAKE_SOURCE_DIR}/src/agent/bin/blit-agent-linux-x86_64;${CMAKE_SOURCE_DIR}/src/agent/bin/blit-agent-linux-aarch64;${CMAKE_SOURCE_DIR}/src/agent/bin/blit-agent-linux-armv7;${CMAKE_SOURCE_DIR}/src/agent/bin/blit-agent-linux-riscv64")
+  # (The agents' sums, in a header remote.cpp includes: ccache does not
+  # know of the files #embed reads, and would give back a remote.cpp
+  # carrying the agents as they were. src/agent/sums.cmake.)
+  set(blit_agent_sums "${CMAKE_BINARY_DIR}/agent_sums/agent_sums.h")
+  add_custom_command(OUTPUT "${blit_agent_sums}"
+    COMMAND ${CMAKE_COMMAND} "-DOUT=${blit_agent_sums}" "-DFILES=${blit_agent_files}" -P "${CMAKE_SOURCE_DIR}/src/agent/sums.cmake"
+    DEPENDS blit-agent ${blit_agent_files} "${CMAKE_SOURCE_DIR}/src/agent/sums.cmake"
+    VERBATIM)
+  target_sources(blit_core PRIVATE "${blit_agent_sums}")
+  set_property(SOURCE src/remote.cpp APPEND PROPERTY INCLUDE_DIRECTORIES "${CMAKE_BINARY_DIR}/agent_sums")
+  set_source_files_properties(src/remote.cpp PROPERTIES OBJECT_DEPENDS "${blit_agent_files};${blit_agent_sums}")
   # The allocation sampler a profile of allocations puts into the program
   # (src/alloc): a shared library built here, which blit carries
   # (profile.cpp embeds it, and writes it out when it is wanted).
@@ -697,6 +707,13 @@ if(BLIT_DEV)
   add_executable(blit_blockdesign_test tests/blockdesign_test.cpp src/blockdesign.cpp)
   target_link_libraries(blit_blockdesign_test PRIVATE blit_core blit_lsp)
   add_test(NAME blockdesign COMMAND blit_blockdesign_test ${CMAKE_SOURCE_DIR}/tests/blockdesign)
+  # A file written safely: beside itself then in its place, links, read-only
+  # files, hard links, a FIFO (tests/safewrite_test.cpp).
+  if(NOT WIN32)
+    add_executable(blit_safewrite_test tests/safewrite_test.cpp)
+    target_link_libraries(blit_safewrite_test PRIVATE blit_core)
+    add_test(NAME safewrite COMMAND blit_safewrite_test)
+  endif()
   # An ESP32's partition table and NVS (tests/espparts_test.cpp).
   add_executable(blit_espparts_test tests/espparts_test.cpp src/espparts.cpp)
   target_link_libraries(blit_espparts_test PRIVATE blit_core)
