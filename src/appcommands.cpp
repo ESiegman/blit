@@ -95,10 +95,11 @@ struct NeedOf {
     const char* title;
     u32 needs;
 };
-constexpr u32 kNeedFpga = App::kNeedFpga, kNeedHdl = App::kNeedHdl, kNeedMcu = App::kNeedMcu, kNeedEsp = App::kNeedEsp, kNeedStm = App::kNeedStm, kNeedGpu = App::kNeedGpu,
-              kNeedReady = App::kNeedReady, kNeedMatlab = App::kNeedMatlab, kNeedHls = App::kNeedHls, kNeedProject = App::kNeedProject, kNeedWaves = App::kNeedWaves, kNeedTerm = App::kNeedTerm,
-              kNeedCells = App::kNeedCells, kNeedPdf = App::kNeedPdf, kNeedHex = App::kNeedHex, kNeedJson = App::kNeedJson, kNeedDb = App::kNeedDb, kNeedCsv = App::kNeedCsv,
-              kNeedPicture = App::kNeedPicture, kNeedSerial = App::kNeedSerial, kNeedStream = App::kNeedStream, kNeedText = App::kNeedText;
+// (The ones App's own methods use are App's: kNeedWaves and the like.)
+constexpr u32 kNeedFpga = App::kNeedFpga, kNeedHdl = App::kNeedHdl, kNeedMcu = App::kNeedMcu, kNeedEsp = App::kNeedEsp, kNeedStm = App::kNeedStm,
+              kNeedGpu = App::kNeedGpu, kNeedReady = App::kNeedReady, kNeedMatlab = App::kNeedMatlab, kNeedHls = App::kNeedHls, kNeedPdf = App::kNeedPdf,
+              kNeedHex = App::kNeedHex, kNeedJson = App::kNeedJson, kNeedDb = App::kNeedDb, kNeedCsv = App::kNeedCsv, kNeedPicture = App::kNeedPicture,
+              kNeedSerial = App::kNeedSerial, kNeedStream = App::kNeedStream;
 // Names commands had before, and theirs now: a script's blit.run, a
 // plugin's menu key or a mapping that names one the old way still finds it.
 constexpr std::pair<std::string_view, std::string_view> kRenamed[] = {

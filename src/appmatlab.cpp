@@ -168,40 +168,40 @@ struct App::MatlabUi::Far {
     }
 };
 
-void App::MatlabUi::Far::run(std::stop_token stop, std::shared_ptr<Shared> shared) {
+void App::MatlabUi::Far::run(std::stop_token stop, std::shared_ptr<Shared> box) {
     auto ended = [&](const std::string& why) {
         {
-            std::lock_guard lock(shared->mu);
-            if (!why.empty()) shared->said += why + "\n";
-            shared->ended = true;
-            shared->code = why.empty() ? 0 : -1;
+            std::lock_guard lock(box->mu);
+            if (!why.empty()) box->said += why + "\n";
+            box->ended = true;
+            box->code = why.empty() ? 0 : -1;
         }
         post_wake(Wake::kBuild);
     };
     std::shared_ptr<Remote> c = Remote::get(host);
-    bool ready = false;
-    for (int waited = 0; !ready && waited < 60'000 && !stop.stop_requested() && c->state() != Remote::kFailed; waited += 200) ready = c->wait_ready(200);
+    bool up = false;
+    for (int waited = 0; !up && waited < 60'000 && !stop.stop_requested() && c->state() != Remote::kFailed; waited += 200) up = c->wait_ready(200);
     if (stop.stop_requested()) return;
-    if (!ready) return ended(remote_error(remote_prefix(host)));
-    const std::string helpers = c->cache() + "/matlab", dir = helpers + "/session-" + std::to_string(::getpid());
+    if (!up) return ended(remote_error(remote_prefix(host)));
+    const std::string helpers = c->cache() + "/matlab", folder = helpers + "/session-" + std::to_string(::getpid());
     std::string why, had;
-    if (!c->make_dir(dir + "/figures", true, &why)) return ended("cannot make MATLAB's folder there: " + why);
+    if (!c->make_dir(folder + "/figures", true, &why)) return ended("cannot make MATLAB's folder there: " + why);
     {  // (what one before left: its ready file is not this one's)
         std::string ignored;
-        fs_run(remote_prefix(host) + dir, "rm -f ready ready.part interactive *.json *.m", &ignored, 10000);
+        fs_run(remote_prefix(host) + folder, "rm -f ready ready.part interactive *.json *.m", &ignored, 10000);
     }
     if (c->read(helpers + "/blit_session.m", 4u << 20, &had) != 0 || had != matlab_session_helper())
         if (!c->write(helpers + "/blit_session.m", std::string(matlab_session_helper()), &why)) return ended("cannot write blit_session.m there: " + why);
-    if (!plots_size.empty()) c->write(dir + "/figures/size", plots_size, &why);
+    if (!plots_size.empty()) c->write(folder + "/figures/size", plots_size, &why);
     RemoteProc p;
-    const std::string start = "addpath(" + matlab_quote(helpers) + "); blit_session('start', " + matlab_quote(dir) + ", 0)";
-    if (!c->spawn({"/bin/sh", "-c", "exec \"$0\" -nodesktop -nosplash -r \"$1\" 2>&1", program, start}, dir, {}, &p, &why)) return ended("cannot start MATLAB there: " + why);
+    const std::string start = "addpath(" + matlab_quote(helpers) + "); blit_session('start', " + matlab_quote(folder) + ", 0)";
+    if (!c->spawn({"/bin/sh", "-c", "exec \"$0\" -nodesktop -nosplash -r \"$1\" 2>&1", program, start}, folder, {}, &p, &why)) return ended("cannot start MATLAB there: " + why);
     conn = c;
     proc = p.id;
     {
-        std::lock_guard lock(shared->mu);
-        shared->far_in = p.in;
-        shared->far_dir = dir;
+        std::lock_guard lock(box->mu);
+        box->far_in = p.in;
+        box->far_dir = folder;
     }
     post_wake(Wake::kBuild);
     char buf[65536];
@@ -220,25 +220,25 @@ void App::MatlabUi::Far::run(std::stop_token stop, std::shared_ptr<Shared> share
                 else watched = 1;
                 continue;
             }
-            std::lock_guard lock(shared->mu);
-            shared->said.append(buf, static_cast<size_t>(k));
-            shared->out.append(buf, static_cast<size_t>(k));
-            if (shared->said.size() > 4096) shared->said.erase(0, shared->said.size() - 4096);
+            std::lock_guard lock(box->mu);
+            box->said.append(buf, static_cast<size_t>(k));
+            box->out.append(buf, static_cast<size_t>(k));
+            if (box->said.size() > 4096) box->said.erase(0, box->said.size() - 4096);
         }
         if (r > 0) post_wake(Wake::kBuild);
         // (Its ready file, until it is there: MATLAB's process, for Ctrl+C.)
         const u64 now = now_ns();
         bool want_pid;
         {
-            std::lock_guard lock(shared->mu);
-            want_pid = shared->far_pid == 0;
+            std::lock_guard lock(box->mu);
+            want_pid = box->far_pid == 0;
         }
         if (want_pid && now - looked >= 500'000'000ull) {
             looked = now;
-            std::string pid;
-            if (c->read(dir + "/ready", 64, &pid) == 0 && std::atol(pid.c_str()) > 0) {
-                std::lock_guard lock(shared->mu);
-                shared->far_pid = std::atol(pid.c_str());
+            std::string pid_text;
+            if (c->read(folder + "/ready", 64, &pid_text) == 0 && std::atol(pid_text.c_str()) > 0) {
+                std::lock_guard lock(box->mu);
+                box->far_pid = std::atol(pid_text.c_str());
                 post_wake(Wake::kBuild);
             }
         }
