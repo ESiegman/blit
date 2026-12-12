@@ -840,6 +840,10 @@ void App::commands_create() {
     own("Add or remove a breakpoint", {key(SDLK_F9)}, [this] { debug_toggle_break(); });
     own("Set a breakpoint's condition and hit count\xE2\x80\xA6", {key(SDLK_F9, kS)}, [this] { debug_edit_break(); });
     own("Enable or disable the breakpoint", {}, [this] { debug_enable_break(); });
+    own("Add a conditional breakpoint\xE2\x80\xA6", {}, [this] { debug_edit_break(1); });
+    own("Add a logpoint\xE2\x80\xA6", {}, [this] { debug_edit_break(2); });
+    own("Remove every breakpoint", {}, [this] { debug_breaks_every(true); });
+    own("Disable every breakpoint (or enable them)", {}, [this] { debug_breaks_every(false); });
     own("Step over", {key(SDLK_F10)}, [this] { debug_command("next"); });
     // (F11 shows the desktop on a Mac as it comes: F7 too.)
     // (F10, F11, Shift+F11 as one scheme, Visual Studio's, shown first; F7 too,

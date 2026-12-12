@@ -21,10 +21,12 @@ struct TraceAbout {
     u64 api = 0, dispatches = 0, copies = 0, markers = 0;
     u64 spans = 0;    // (a trace of no API: its spans, all told)
     u64 samples = 0;  // (the CPU's, rocprof-sys's)
+    u64 skipped = 0;  // events of kinds blit does not show (an async span never ended, an object's snapshot): said
     std::string memory;  // (GPU memory's peaks and what was never freed, as Markdown: rocprofv3's memory allocation trace)
 };
 
 bool read_chrome_trace(std::string_view text, TraceIndex* out, TraceAbout* about, std::string* why);
+bool read_chrome_trace(std::string&& text, TraceIndex* out, TraceAbout* about, std::string* why);  // (the text taken, parsed where it is: not copied)
 bool read_rocpd_trace(SqlDb& db, std::stop_token stop, TraceIndex* out, TraceAbout* about, std::string* why);
 // Whether a file's first bytes are a Chrome trace's ("traceEvents", or an
 // array of objects with "ph").

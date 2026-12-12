@@ -78,6 +78,15 @@ struct App::DebugUi final : Debugger::Host {
     }
     bool open_path(const std::string& path) override { return app.open_path(path.c_str()); }
     void show_value_table(const std::string& expr) override { app.value_table(expr); }
+    void clip_set(const std::string& text) override { app.clip_set(text); }
+    void job(std::function<std::function<void()>(std::stop_token)> work) override {
+        app.cpp_job([work = std::move(work)](std::stop_token stop) -> std::function<void(App&)> {
+            std::function<void()> then = work(stop);
+            return [then = std::move(then)](App&) {
+                if (then) then();
+            };
+        });
+    }
     std::string source_mapped(const std::string& path) override { return app.path_mapped(path); }
     std::vector<std::pair<std::string, std::string>> source_maps() override {
         // (paths.map's, whole: a folder given from the project's made so; then those learnt.)
@@ -390,7 +399,8 @@ u64 App::debug_stops() const { return debugui_ ? debugui_->dbg.debug_stops() : 0
 bool App::debug_stopped() const { return debugui_ && debugui_->dbg.debug_stopped(); }
 std::string App::debug_gpu_focus() const { return debugui_->dbg.debug_gpu_focus(); }
 void App::debug_toggle_break(i64 line) { debugui_->dbg.debug_toggle_break(line); }
-void App::debug_edit_break() { debugui_->dbg.debug_edit_break(); }
+void App::debug_edit_break(int part) { debugui_->dbg.debug_edit_break(part); }
+void App::debug_breaks_every(bool remove) { debugui_->dbg.debug_breaks_every(remove); }
 void App::debug_send_breaks(const std::string& path) { debugui_->dbg.debug_send_breaks(path); }
 bool App::debug_chosen_break(i64 at, std::string* path, u32* line) { return debugui_->dbg.debug_chosen_break(at, path, line); }
 void App::debug_enable_break(i64 line) { debugui_->dbg.debug_enable_break(line); }

@@ -852,6 +852,26 @@ def test_fake_a_pause_that_never_comes(t):
     check(t, "a pause that comes: nothing said", "said" if "has not paused" in got else "quiet", "quiet")
 
 
+def test_fake_a_refused_step_big_arrays_deep_stacks(t):
+    F = fake_setup(t)
+    # gdb refuses to step out of the outermost frame, and nothing stops:
+    # the program is stopped still, its stack there, and why is said.
+    got = fake(t, "debug:program=%s/prog;key:F5;debugwait:stopped;key:shift+F11;messagewait:Cannot step out;debugwait:answers;debugdump" % F, env={"BLIT_FAKE_DAP_GDB": "1"})
+    check(t, "a refused step out: stopped where it was, with its stack", got.split(" ;; ")[-1].split("; vars")[0], "stopped (breakpoint); stack: main@1")
+    # A vector of 250: rows of a hundred, each read when opened, by its range; never all at once.
+    got = fake(t, "debug:program=%s/prog;key:F5;debugwait:stopped;debugpick:vars:big;debugwait:answers;debugpick:vars:[100..199];debugwait:answers;debugdump" % F, env={"BLIT_FAKE_DAP_BIG": "1"})
+    v = got.split(" ;; ")[-1]
+    check(t, "its rows, the second opened", "yes" if "[0..99]= [100..199]= [100]=10000 [101]=10201" in v and "[199]=39601 [200..249]= df=DataFrame" in v else v, "yes")
+    asked = [l for l in logged(t, "variables") if '"variablesReference":4' in l]
+    check(t, "the elements asked for by their range alone", " ;; ".join(asked), 'variables {"variablesReference":4,"filter":"indexed","start":100,"count":100}')
+    # A stack 100 deep: 64 frames read at the stop, a row for the rest, which reads them.
+    got = fake(t, "debug:program=%s/prog;key:F5;debugwait:stopped;debugrows:Call stack:1000;debugpick:more:1;debugwait:answers;debugrows:Call stack:1000" % F, env={"BLIT_FAKE_DAP_DEEP": "100"})
+    parts = got.split(" ;; ")
+    check(t, "64 frames, then the rest to read", "yes" if "36 more frames" in parts[-2] and parts[-2].count("down") == 64 else parts[-2], "yes")
+    check(t, "all 100 once read", "yes" if parts[-1].count("down") == 99 and "more frames" not in parts[-1] else parts[-1], "yes")
+    check(t, "asked 64, then from there", " ".join(sub(r".*(\"startFrame\":\d+,\"levels\":\d+).*", r"\1", l) for l in logged(t, "stackTrace")), '"startFrame":0,"levels":64 "startFrame":64,"levels":200')
+
+
 def test_fake_stopping_and_starting(t):
     F = fake_setup(t)
     # Stopping lets go of a process attached to (it goes on), and ends one launched.
@@ -1405,7 +1425,8 @@ def test_debug_the_pytest_test(t):
     got += " ;; " + launches()
     check(t, "debug the pytest test at the cursor: a parametrised one's cases", got, 'tests/test_t.py: .test_one .test_p[1] .test_p[2] | here: 4. 9. 9. ;; stopped (breakpoint); stack: main@1; vars: df=DataFrame total=1; output: red plain ;; launch {"module":"pytest","args":["tests/test_t.py::test_p","-x","-q"],"cwd":"@/pt","python":"@/pt/.venv/bin/python","type":"python","request":"launch","console":"internalConsole","justMyCode":true}')
     os.remove(log)
-    run(t, "workdir:%s;testdump;command:Show Tests;frame;key:Down;key:Down;key:d;debugwait:stopped;key:shift+F5;debugwait:idle" % Pt, Pt + "/tests/test_t.py", env={"BLIT_FAKE_DAP_LOG": log})
+    # (Down past the parametrised test's heading, which can be chosen: Enter runs its cases.)
+    run(t, "workdir:%s;testdump;command:Show Tests;frame;key:Down;key:Down;key:Down;key:d;debugwait:stopped;key:shift+F5;debugwait:idle" % Pt, Pt + "/tests/test_t.py", env={"BLIT_FAKE_DAP_LOG": log})
     check(t, "and one case from the Tests tab", launches(), 'launch {"module":"pytest","args":["tests/test_t.py::test_p[2]","-x","-q"],"cwd":"@/pt","python":"@/pt/.venv/bin/python","type":"python","request":"launch","console":"internalConsole","justMyCode":true}')
     # python.pytest_args: the user's words given to the debugged run too, after blit's.
     os.remove(log)

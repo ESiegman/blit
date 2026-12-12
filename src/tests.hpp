@@ -3,6 +3,7 @@
 // reported: CTest (and so GoogleTest, Catch2 and doctest tests registered
 // with it) and pytest. Only reading here: the Tests tab (apptest.cpp) runs
 // the commands, on a thread and in the output terminal.
+#include <functional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -31,16 +32,18 @@ struct TestCase {
     std::string dir;    // CTest: the build folder it is run in
     std::vector<std::string> command;  // CTest: the program and its arguments (what is debugged)
     std::string cwd;                   // and where it runs (CTest's WORKING_DIRECTORY); kFormal: the .sby file's name, kHdl: its runner's name
+    std::vector<std::string> env;          // CTest's ENVIRONMENT ("NAME=value"; kFramework: its CTest test's)
+    std::vector<std::string> env_changes;  // and its ENVIRONMENT_MODIFICATION ("NAME=op:value": set, unset, path_list_prepend...)
     std::string waves;                 // a counterexample's trace, as the last run wrote it (kFormal)
     std::string framework;             // kFramework: "GoogleTest", "Catch2", "doctest"
     std::string ctest;                 // (and the CTest test that runs all of its program's)
     Result result = kNotRun;
     std::string message;  // a failure's, as its report gave it
-    std::string detail;   // and its whole text there (a report's failure element's)
+    std::string failure_text;  // the report's failure element's own text, whole (matlab.unittest's diagnostics)
     double seconds = 0;
     std::string fail_path;  // (pytest's, as blit's plugin says it: where in its file it failed)
     u32 fail_line = 0;
-    std::string details;  // a failure's whole text, as its report gave it (the traceback, what the test printed)
+    std::string failure_output;  // that text, then what the test printed (system-out, system-err), at most 64 KB: what the failure view shows
     bool flaky = false;   // it has failed and passed with nothing saved between (or failed on a run after passing)
     std::string stats;    // (a property-based test's, Hypothesis's: "100 cases, 97 unique, 3 gave up", as its last run observed)
 };
@@ -67,6 +70,20 @@ std::string test_runner_command(const TestRunner& r, const std::vector<std::stri
 
 // What `ctest --show-only=json-v1` printed: its tests, in `dir`.
 std::vector<TestCase> parse_ctest_json(std::string_view text, const std::string& dir);
+// A CTest test's environment (ENVIRONMENT, then ENVIRONMENT_MODIFICATION)
+// as "NAME=value", the values it changes worked out from what `now` says
+// each has before (the run configuration's, else the machine's), for a
+// debugger that runs the test's program itself.
+std::vector<std::string> ctest_env(const TestCase& t, const std::function<std::string(const std::string&)>& now);
+// The same as words before a command in a shell ("NAME='value' PATH='x':\"$PATH\" "), which
+// takes what each has there; "" for none.
+std::string ctest_env_words(const TestCase& t);
+// A launcher CTest puts before a test's program (valgrind, env, timeout,
+// rr record, CROSSCOMPILING_EMULATOR's qemu-user): how many of the
+// command's words are its (0: none), the environment `env NAME=value`
+// sets added to *env; *emulator, a qemu-user's name (not the program's
+// machine: not debugged by running it).
+size_t ctest_launcher(const std::vector<std::string>& command, std::vector<std::string>* env, std::string* emulator);
 // A test program's own tests, as it lists them: GoogleTest's
 // --gtest_list_tests ("Suite." then "  Name", each perhaps with a comment:
 // id "Suite.Name", under "group: Suite"), Catch2's --list-tests (its JSON
@@ -89,9 +106,9 @@ struct TestOutcome {
     std::string name, classname;
     TestCase::Result result = TestCase::kPassed;
     std::string message;
-    std::string detail;  // the failure's whole text, as the report gave it (matlab.unittest's diagnostics)
+    std::string failure_text;  // (as TestCase's)
     double seconds = 0;
-    std::string details;  // (the failure's text and the test's output, at most 64 KB)
+    std::string failure_output;  // (as TestCase's)
 };
 std::vector<TestOutcome> parse_junit(std::string_view xml);
 

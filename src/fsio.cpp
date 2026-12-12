@@ -375,14 +375,14 @@ std::string project_state(const std::string& root, std::string_view what) {
 
 namespace {
 
-// What comes out of fd until it closes, or until `until` (ns).
-void read_all(int fd, std::string* out, u64 until) {
+// What comes out of fd until it closes, or until `until` (ns), or `stop`.
+void read_all(int fd, std::string* out, u64 until, const std::stop_token& stop = {}) {
     char buf[16384];
     for (;;) {
         const u64 now = now_ns();
-        if (now >= until) return;
+        if (now >= until || stop.stop_requested()) return;
         pollfd p{fd, POLLIN, 0};
-        const int r = ::poll(&p, 1, static_cast<int>(std::min<u64>((until - now) / 1'000'000 + 1, 1000)));
+        const int r = ::poll(&p, 1, static_cast<int>(std::min<u64>((until - now) / 1'000'000 + 1, stop.stop_possible() ? 200 : 1000)));
         if (r < 0 && errno != EINTR) return;
         if (r <= 0) continue;
         const ssize_t k = ::read(fd, buf, sizeof buf);
@@ -394,7 +394,9 @@ void read_all(int fd, std::string* out, u64 until) {
 
 }  // namespace
 
-bool fs_run(const std::string& dir, const std::string& command, std::string* out, int ms) {
+bool fs_run(const std::string& dir, const std::string& command, std::string* out, int ms) { return fs_run(dir, command, out, ms, std::stop_token()); }
+
+bool fs_run(const std::string& dir, const std::string& command, std::string* out, int ms, std::stop_token stop) {
     out->clear();
     // (A login shell's: the PATH a terminal would have, where a program started from the Dock has little.)
     const std::vector<std::string> argv = {"/bin/sh", "-c", "exec \"${SHELL:-/bin/sh}\" -lc \"$1\" </dev/null 2>/dev/null", "sh", command};
@@ -407,11 +409,21 @@ bool fs_run(const std::string& dir, const std::string& command, std::string* out
         std::string err;
         if (!r || !r->spawn(argv, there, {}, &p, &err)) return false;
         ::close(p.in);
-        read_all(p.out, out, until);
+        read_all(p.out, out, until, stop);
         ::close(p.out);
-        const int code = r->wait(p.id, static_cast<int>(std::max<i64>(0, static_cast<i64>(until - std::min(until, now_ns())) / 1'000'000)));
-        if (code == -2) r->kill(p.id, SIGKILL);
-        return code == 0;
+        if (!stop.stop_possible()) {
+            const int code = r->wait(p.id, static_cast<int>(std::max<i64>(0, static_cast<i64>(until - std::min(until, now_ns())) / 1'000'000)));
+            if (code == -2) r->kill(p.id, SIGKILL);
+            return code == 0;
+        }
+        for (;;) {  // (a little at a time, to see a stop)
+            const int code = r->wait(p.id, 200);
+            if (code != -2) return code == 0;
+            if (stop.stop_requested() || now_ns() >= until) {
+                r->kill(p.id, SIGKILL);
+                return false;
+            }
+        }
     }
     int pipe_out[2];
     if (::pipe(pipe_out) != 0) return false;
@@ -437,11 +449,19 @@ bool fs_run(const std::string& dir, const std::string& command, std::string* out
     // being started on another thread (whose reader would then wait for this command to end).
     posix_spawnattr_t attr;
     spawn_attr_init(&attr);
+    short flags = 0;
 #if defined(POSIX_SPAWN_CLOEXEC_DEFAULT)
-    spawn_attr_flags(&attr, POSIX_SPAWN_CLOEXEC_DEFAULT);
+    flags |= POSIX_SPAWN_CLOEXEC_DEFAULT;
 #elif defined(__GLIBC__)
     posix_spawn_file_actions_addclosefrom_np(&fa, 3);  // (glibc: the same, as the last of the file actions)
 #endif
+    // (One that can be stopped: a process group of its own, which is
+    // killed whole, the login shell and what it started.)
+    if (stop.stop_possible()) {
+        flags |= POSIX_SPAWN_SETPGROUP;
+        posix_spawnattr_setpgroup(&attr, 0);
+    }
+    spawn_attr_flags(&attr, flags);
     pid_t pid = -1;
     const int rc = ::posix_spawn(&pid, args[0], &fa, &attr, args.data(), environ);
     posix_spawnattr_destroy(&attr);
@@ -451,12 +471,12 @@ bool fs_run(const std::string& dir, const std::string& command, std::string* out
         ::close(pipe_out[0]);
         return false;
     }
-    read_all(pipe_out[0], out, until);
+    read_all(pipe_out[0], out, until, stop);
     ::close(pipe_out[0]);
     int st = 0;
     while (::waitpid(pid, &st, WNOHANG) == 0) {
-        if (now_ns() >= until) {
-            ::kill(pid, SIGKILL);
+        if (now_ns() >= until || stop.stop_requested()) {
+            ::kill(stop.stop_possible() ? -pid : pid, SIGKILL);
             ::waitpid(pid, &st, 0);
             return false;
         }
