@@ -796,6 +796,7 @@ void App::commands_create() {
     own("Plot a system's step, Bode and pole-zero\xE2\x80\xA6", {}, [this] { matlab_viewer(0); });
     own("Plot a filter's response or a signal's spectrum\xE2\x80\xA6", {}, [this] { matlab_viewer(1); });
     own("Open the Tcl console\xE2\x80\xA6", {}, [this] { tcl_open(); });
+    own("Open the routed checkpoint in the Tcl console", {}, [this] { tcl_open_checkpoint(); });
     own("Send the lines to the Tcl console", {}, [this] { tcl_send_lines(); });
     own("End the Tcl session", {}, [this] { tcl_end(); });
     own("Explain the Vivado message", {}, [this] { fpga_explain(false); });

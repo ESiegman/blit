@@ -246,6 +246,27 @@ def test_a_testbench_from_its_mark(t):
     t.check("its dump opened as a simulation's", J(l for l in out if re.match(r"^waves.vcd: ", l)), "waves.vcd: read, cursor 0 ps, view 0 ps to 2.772 us")
 
 
+def test_a_testbench_with_no_dump(t):
+    # "Run this testbench" for a testbench that writes no dump ($dumpfile):
+    # one written for it (build/TB.vcd, by a module of blit's beside it),
+    # with Icarus and with Verilator, and opened as the run ends.
+    t.env["HOME"] = t.path("home")
+    os.makedirs(t.path("home"), exist_ok=True)
+    ran = 0
+    for simulator, prog in (("icarus", "iverilog"), ("verilator", "verilator")):
+        if not shutil.which(prog):
+            continue
+        ran += 1
+        P = t.path("n" + simulator)
+        t.write("n%s/counter.v" % simulator, "module counter(input clk, output reg [7:0] q);\n  initial q = 0;\n  always @(posedge clk) q <= q + 1;\nendmodule\n")
+        t.write("n%s/tb.v" % simulator, "module tb;\n  reg clk = 0;\n  always #5 clk = ~clk;\n  wire [7:0] q;\n  counter u(.clk(clk), .q(q));\n  initial #100 $finish;\nendmodule\n")
+        t.init('blit.opt.hdl.simulator = "%s"\nblit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\n' % simulator)
+        out = t.once("workdir:%s;panel;frame;command:Run this testbench;%s;wavedump;tabsdump" % (P, ENDED), P + "/tb.v", size="1600x900")
+        t.check(simulator + ": its waves written and opened", (os.path.exists(P + "/build/tb.vcd"), any(l.startswith("tb.vcd: read") for l in out)), (True, True))
+    if not ran:
+        t.skip("neither Icarus Verilog nor Verilator")
+
+
 def test_a_testbench_by_the_projects_simulator(t):
     # "Run this testbench" with blit.opt.hdl.simulator left "auto" in a
     # project that simulates with Verilator (its .blit/sim.json, else its
@@ -263,7 +284,7 @@ def test_a_testbench_by_the_projects_simulator(t):
             os.remove(t.path("ran.txt"))
         t.once("workdir:%s;panel;frame;command:Run this testbench;%s;builddump" % (P, ENDED), P + "/tb.v", size="1600x900", env=env)
         said = open(t.path("ran.txt")).read().split("\n") if os.path.exists(t.path("ran.txt")) else []
-        return [l.replace(P + "/", "") for l in said if l and not l.startswith("verilator --lint-only")]  # (its checks as you type left out)
+        return [l.replace(P + "/", "") for l in said if l and not l.startswith(("verilator --lint-only", "verilator --version"))]  # (its checks as you type left out)
 
     t.write("proj/.blit/sim.json", '{ "active": "v", "configs": [ { "name": "v", "simulator": "verilator", "top": "tb", "files": ["counter.sv", "tb.v"] } ] }\n')
     t.check("by .blit/sim.json's configuration", ran(), ["verilator --binary --trace -j 0 -Wno-fatal -Wno-MULTITOP --top-module tb --Mdir build/tb.obj -o tb counter.sv tb.v"])

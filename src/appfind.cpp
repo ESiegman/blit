@@ -504,6 +504,8 @@ struct App::Find {
     // goes here instead of being opened (a path) or to a script (a line).
     std::function<void(const std::string&)> chose;
     std::function<void(int)> chose_item;  // (a list of blit's own, kFindPick: which of the items)
+    std::function<void(std::vector<int>)> chose_marked;  // (one whose rows Tab marks: find_on_mark)
+    std::set<u32> marked;                                 // (and the items marked)
     std::function<void(const std::string&)> typed_changed;  // (one whose rows come as it is typed: find_live_items)
     bool as_given = false;  // (and its rows shown as they come, in their order: find_live_rows)
     std::string waiting;    // (a list whose rows are on their way: what its empty box says meanwhile, find_wait)
@@ -1685,6 +1687,8 @@ void App::find_open(int mode, const std::string& typed) {
     if (find_open_ && f.script() && !(mode == f.mode && f.script())) find_close(false);  // (a script's picker is answered "nothing")
     f.chose = nullptr;  // (see find_choose)
     f.chose_item = nullptr;
+    f.chose_marked = nullptr;
+    f.marked.clear();
     f.typed_changed = nullptr;
     f.as_given = false;
     f.waiting.clear();
@@ -2163,6 +2167,13 @@ bool App::find_waiting(const std::string& prompt) const { return find_open_ && f
 // the rows it has then).
 void App::find_on_side(std::function<bool(int, bool)> fn) {
     if (find_open_) find_->on_side = std::move(fn);
+}
+
+void App::find_on_mark(std::function<void(std::vector<int>)> marked) {
+    if (!find_open_ || find_->mode != kFindPick) return;
+    find_->chose_marked = std::move(marked);
+    find_->marked.clear();
+    if (find_->question.empty()) find_ask_footer("Tab marks a row (or unmarks it), Enter takes the marked");
 }
 
 // A list of blit's own given other rows while it is open, the choice on
@@ -2757,6 +2768,14 @@ void App::find_accept() {
         if (f.heading(f.sel)) return;
         const int index = f.mode == kFindPick ? static_cast<int>(f.entries[f.sel].index) : -1;
         const std::string typed = f.typed;
+        if (f.chose_marked && !f.marked.empty()) {  // (the rows marked with Tab, not the one chosen)
+            auto chose = std::move(f.chose_marked);
+            std::vector<int> marked(f.marked.begin(), f.marked.end());
+            f.chose_item = nullptr;
+            find_close(true);
+            chose(std::move(marked));
+            return;
+        }
         if (f.chose_item) {  // blit's own list
             auto chose = std::move(f.chose_item);
             f.chose_item = nullptr;
@@ -2906,6 +2925,17 @@ void App::find_tab() {
         if (i >= n) return;
         f.sel = static_cast<u32>(i);
         f.moved_all = true;
+        f.touch();
+        dirty_ = true;
+        return;
+    }
+    if (f.mode == kFindPick && f.chose_marked) {  // (a list whose rows Tab marks: this one marked, or not, and the next chosen)
+        if (f.sel >= f.entries.size() || f.heading(f.sel)) return;
+        const u32 i = f.entries[f.sel].index;
+        if (!f.marked.erase(i)) f.marked.insert(i);
+        f.item_notes.resize(f.items.size());
+        f.item_notes[i] = f.marked.contains(i) ? "\xE2\x9C\x93 marked" : "";
+        if (f.sel + 1 < f.entries.size()) ++f.sel;
         f.touch();
         dirty_ = true;
         return;

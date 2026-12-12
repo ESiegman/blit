@@ -2581,7 +2581,7 @@ void App::handle_event(const SDL_Event& e) {
                 man_done();
                 break;
             }
-            if (e.user.code == static_cast<Sint32>(Wake::kHdl)) {  // another machine's design read
+            if (e.user.code == static_cast<Sint32>(Wake::kHdl)) {  // another machine's design read, or this one's index made again
                 hdl_far_done();
                 break;
             }
@@ -3328,7 +3328,7 @@ bool App::loop_once(int block_ms) {
         // until the mouse has rested long enough for a hover popup, or a
         // scroll thumb has been left alone long enough to fade.
         int wait = -1;
-        for (const int ms : {device_wait_ms(), lsp_wait_ms(), git_wait_ms(), fx_wait_ms(), minimap_wait_ms(), spell_wait_ms(), watch_wait_ms(), nb_wait_ms(), proj_wait_ms(), settings_wait_ms(), build_wait_ms(), snap_wait_ms(), term_guess_wait_ms(), ila_wait_ms(), lab_wait_ms(), leader_wait_ms(), right_wait_ms(), matlab_wait_ms(), emb_wait_ms(), script_ ? script_wait_ms() : -1})
+        for (const int ms : {device_wait_ms(), lsp_wait_ms(), git_wait_ms(), fx_wait_ms(), minimap_wait_ms(), spell_wait_ms(), watch_wait_ms(), nb_wait_ms(), proj_wait_ms(), settings_wait_ms(), build_wait_ms(), tcl_wait_ms(), snap_wait_ms(), term_guess_wait_ms(), ila_wait_ms(), lab_wait_ms(), leader_wait_ms(), right_wait_ms(), matlab_wait_ms(), emb_wait_ms(), script_ ? script_wait_ms() : -1})
             if (ms >= 0 && (wait < 0 || ms < wait)) wait = ms;
         if (block_ms >= 0 && (wait < 0 || block_ms < wait)) wait = block_ms;
         if (wait < 0 ? SDL_WaitEvent(&e) : SDL_WaitEventTimeout(&e, wait)) {
@@ -3350,6 +3350,7 @@ bool App::loop_once(int block_ms) {
         settings_tick();  // (the settings screen's switches left alone: init.lua run again)
         if (build_wait_ms() == 0) dirty_ = true;  // (a long task's time on show: drawn with its next second)
         ila_tick();    // (the wait for an ILA's trigger: its next second on show)
+        if (tcl_wait_ms() == 0) tcl_fill(false);  // (a Tcl command's time running: its next second on show)
         lab_tick();    // (the USB devices looked at again; the cursor's symbol asked about)
         right_tick();  // (the docked Outline asked again after an edit; History read again)
         matlab_tick();  // (the MATLAB kept running: ready, or not wanted for a while)

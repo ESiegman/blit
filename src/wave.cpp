@@ -54,15 +54,19 @@ constexpr Spaces kSpace;
 inline bool space(char c) { return kSpace.is[static_cast<u8>(c)]; }
 
 // A digit of a vector's value, as VPI's (value, x/z) bits: 0 1 z x, and
-// what other writers use for them (GHDL's std_logic: U W - as x, L H as 0 1).
+// what other writers use for them (GHDL's and nvc's std_logic: U W - as x,
+// L H as 0 1, each with its code in the lane's third plane, timeline.hpp).
 struct Digits {
-    u8 v[256] = {};  // bit 0: value, bit 1: x/z, bit 2: not a digit at all
+    u8 v[256] = {};  // bit 0: value, bit 1: x/z, bit 2: not a digit at all, bits 3-4: the third plane's code
     constexpr Digits() {
         for (u8& d : v) d = 4 | 3;
-        v['0'] = v['l'] = v['L'] = 0;
-        v['1'] = v['h'] = v['H'] = 1;
+        v['0'] = 0, v['l'] = v['L'] = 0 | 8;
+        v['1'] = 1, v['h'] = v['H'] = 1 | 8;
         v['z'] = v['Z'] = 2;
-        v['x'] = v['X'] = v['u'] = v['U'] = v['w'] = v['W'] = v['-'] = 3;
+        v['x'] = v['X'] = 3;
+        v['u'] = v['U'] = 3 | 8;
+        v['w'] = v['W'] = 3 | 16;
+        v['-'] = 3 | 24;
     }
 };
 constexpr Digits kDigit;
@@ -655,8 +659,8 @@ void VcdReader::scalar(char c, u32 lane) {
         case LaneKind::kBits:
             if (l.width() == 1) {
                 const u8 d = kDigit.v[static_cast<u8>(c)];
-                const u64 v = d & 1, m = (d >> 1) & 1;
-                mem_ += l.add_bits(now_, &v, m ? &m : nullptr);
+                const u64 v = d & 1, m = (d >> 1) & 1, e = (d >> 3) & 3;
+                mem_ += l.add_bits(now_, &v, m ? &m : nullptr, e ? &e : nullptr);
             } else {
                 vector(std::string_view(&c, 1), lane);
             }
@@ -692,12 +696,18 @@ void VcdReader::vector(std::string_view v, u32 lane) {
             return;
         }
     if (width <= 64) {
-        u64 val = 0, xz = 0;
+        u64 val = 0, xz = 0, ext[2] = {};  // (ext: two bits a bit, VHDL's U W - L H)
+        bool nine = false;
         const size_t from = v.size() > width ? v.size() - width : 0;
         for (size_t i = from; i < v.size(); ++i) {
             const u8 d = kDigit.v[static_cast<u8>(v[i])];
             val = val << 1 | (d & 1);
             xz = xz << 1 | (d >> 1 & 1);
+            if (const u64 e = (d >> 3) & 3) {
+                const size_t b = v.size() - 1 - i;
+                ext[b / 32] |= e << (2 * (b % 32));
+                nine = true;
+            }
         }
         const size_t n = v.size() - from;
         if (n < width) {
@@ -706,34 +716,41 @@ void VcdReader::vector(std::string_view v, u32 lane) {
                 const u64 high = (width == 64 ? ~0ull : (1ull << width) - 1) & ~((1ull << n) - 1);
                 xz |= high;
                 if (d & 1) val |= high;
+                if (const u64 e = (d >> 3) & 3)  // (widened with U as with x)
+                    for (size_t b = n; b < width; ++b) ext[b / 32] |= e << (2 * (b % 32)), nine = true;
             }
         }
         if (l.kind() == LaneKind::kReal) {
             mem_ += l.add_real(now_, xz ? std::nan("") : static_cast<double>(val));
             return;
         }
-        mem_ += l.add_bits(now_, &val, xz ? &xz : nullptr);
+        mem_ += l.add_bits(now_, &val, xz ? &xz : nullptr, nine ? ext : nullptr);
         return;
     }
     std::fill(val_.begin(), val_.begin() + words, 0);
     std::fill(xz_.begin(), xz_.begin() + words, 0);
+    if (ext_.size() < 2 * words) ext_.resize(2 * words);
+    std::fill(ext_.begin(), ext_.begin() + 2 * words, 0);
     const size_t n = std::min<size_t>(v.size(), width);
-    bool any = false;
+    bool any = false, nine = false;
     for (size_t b = 0; b < n; ++b) {
         const u8 d = kDigit.v[static_cast<u8>(v[v.size() - 1 - b])];
         val_[b / 64] |= static_cast<u64>(d & 1) << (b % 64);
         xz_[b / 64] |= static_cast<u64>(d >> 1 & 1) << (b % 64);
         any |= (d & 2) != 0;
+        if (const u64 e = (d >> 3) & 3) ext_[b / 32] |= e << (2 * (b % 32)), nine = true;
     }
     if (n < width && (kDigit.v[static_cast<u8>(v[0])] & 2)) {
         const bool one = kDigit.v[static_cast<u8>(v[0])] & 1;
+        const u64 e = (kDigit.v[static_cast<u8>(v[0])] >> 3) & 3;
         for (size_t b = n; b < width; ++b) {
             xz_[b / 64] |= 1ull << (b % 64);
             if (one) val_[b / 64] |= 1ull << (b % 64);
+            if (e) ext_[b / 32] |= e << (2 * (b % 32)), nine = true;
         }
         any = true;
     }
-    mem_ += l.add_bits(now_, val_.data(), any ? xz_.data() : nullptr);
+    mem_ += l.add_bits(now_, val_.data(), any ? xz_.data() : nullptr, nine ? ext_.data() : nullptr);
 }
 
 void VcdReader::real(std::string_view v, u32 lane) {

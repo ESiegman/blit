@@ -174,6 +174,7 @@ std::string BuildScan::summary_of(const Outcome& o, const std::vector<SizeUsed>*
     }
     if (!sizes.empty()) parts.push_back(std::move(sizes));
     if (!o.timing.empty()) parts.push_back(o.timing);
+    if (!o.sim_end.empty()) parts.push_back(o.sim_end);
     std::string out;
     for (const std::string& p : parts) out += (out.empty() ? "" : " \xC2\xB7 ") + p;
     return out;
@@ -197,6 +198,7 @@ void BuildScan::outcome_changed() {
         std::snprintf(buf, sizeof buf, "WNS %+.3f ns, TNS %+.3f ns, WHS %+.3f ns", wns_, tns_, whs_);
         t = buf;
     }
+    outcome_.sim_end = sim_end_;
     summary_ = summary_of(outcome_);
     ++outcome_gen_;
 }

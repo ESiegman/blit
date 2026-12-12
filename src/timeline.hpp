@@ -11,7 +11,11 @@
 // a change (change i's at bit i * stride), in a plane of bits, and in a
 // second plane of the same shape once the signal has had an x or a z (as
 // VPI's vecval does it: 0 and 1 are 00 and 10, z is 01, x is 11, value bit
-// first). A one-bit signal costs one or two bytes a change, a 32-bit bus
+// first). VHDL's other five values (std_logic's U W - L H) are kept in a
+// third plane, of two bits a bit, once the signal has had one (U W - as x
+// with codes 1 2 3 there, L and H as 0 and 1 with code 1): a reader of the
+// first two sees the four values they come to, and only lanes that use
+// them pay for it. A one-bit signal costs one or two bytes a change, a 32-bit bus
 // five or six (3.3 bytes a change in all on a 542 MB dump of Verilator's).
 // The value at a block's entry is the value of the change before it, read
 // in one step, as every change's is.
@@ -44,6 +48,10 @@ enum class LaneKind : u8 {
 // One bit's state, as the two planes give it (value bit, then x/z bit).
 enum class Bit : u8 { k0 = 0, k1 = 1, kZ = 2, kX = 3 };
 
+// A bit's letter, as VHDL's std_logic has nine ('0' '1' 'Z' 'X' as 0 1 z x,
+// and 'U' 'W' '-' 'L' 'H'): the planes' bit and the third plane's code.
+char lane_letter(Bit b, u32 code);
+
 // One pixel column of a lane (Lane::columns): the changes in [start, end).
 // The value at the column's start is change first - 1's (none if first is
 // 0): with no change inside, the column is that value; with one, an edge
@@ -68,6 +76,7 @@ public:
     u32 stride() const { return stride_; }  // bits a change takes in the planes (a string's is its number in the lane's list)
     u64 size() const { return count_; }     // changes
     bool has_xz() const { return !xz_.empty(); }
+    bool has_nine() const { return !ext_.empty(); }  // (it has had a U, W, -, L or H)
     u64 first_time() const { return blocks_.empty() ? 0 : blocks_[0].t0; }
     u64 last_time() const { return last_t_; }
     // The memory it holds, in bytes.
@@ -79,7 +88,10 @@ public:
     //
     // A value of width() bits: words of 64 bits, bit 0 of the value in bit 0
     // of val[0]; xz alongside, or null for none (VPI's encoding, above).
-    size_t add_bits(u64 t, const u64* val, const u64* xz);
+    // ext: VHDL's other values, two bits a bit (bit k's at bits 2k, 2k+1 of
+    // ext's words: 1 U, 2 W, 3 - where xz and val have x; 1 L or H where
+    // they have 0 or 1), or null for none.
+    size_t add_bits(u64 t, const u64* val, const u64* xz, const u64* ext = nullptr);
     size_t add_real(u64 t, double v);
     size_t add_text(u64 t, std::string_view s);
     size_t add_event(u64 t);
@@ -142,9 +154,13 @@ public:
     // x/z plane (0 where there is none).
     u64 bits(u64 i, u32 from, u32 n) const { return get(bits_, i * stride_ + from, n); }
     u64 xz(u64 i, u32 from, u32 n) const { return xz_.empty() ? 0 : get(xz_, i * stride_ + from, n); }
+    // n (at most 32) bits' codes of the third plane, two bits each (0 where there is none).
+    u64 nine(u64 i, u32 from, u32 n) const { return ext_.empty() ? 0 : get(ext_, 2 * (i * stride_ + from), 2 * n); }
+    // Bit b as its letter: 0 1 z x, or U W - L H.
+    char letter(u64 i, u32 b) const { return lane_letter(bit(i, b), static_cast<u32>(nine(i, b, 1))); }
     double real(u64 i) const;
     std::string_view text(u64 i) const;
-    // As text: 0 1 x z for each bit, the first bit the highest; a real in
+    // As text: 0 1 x z (U W - L H) for each bit, the first bit the highest; a real in
     // the fewest digits that read back as the same double; a string as it
     // is; an event as "".
     void format(u64 i, std::string* out) const;
@@ -162,10 +178,10 @@ private:
     u64 search(u64 t, bool through) const;
     u64 same_run(u64 i, u32 from, u32 n, bool next) const;
     size_t add_time(u64 t, bool* same);
-    size_t add_value(u64 t, const u64* val, const u64* xz);
+    size_t add_value(u64 t, const u64* val, const u64* xz, const u64* ext = nullptr);
     size_t room_bits(u64 words);
     void put(std::vector<u64>& plane, u64 at, u32 n, const u64* src);
-    bool equal(u64 i, const u64* val, const u64* xz) const;
+    bool equal(u64 i, const u64* val, const u64* xz, const u64* ext) const;
     void pop();
 
     LaneKind kind_ = LaneKind::kBits;
@@ -174,7 +190,7 @@ private:
     u64 last_t_ = 0;
     std::vector<u8> times_;
     std::vector<Block> blocks_;
-    std::vector<u64> bits_, xz_;
+    std::vector<u64> bits_, xz_, ext_;
     std::unique_ptr<Texts> texts_;
 };
 
