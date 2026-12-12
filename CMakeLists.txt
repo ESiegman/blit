@@ -734,6 +734,10 @@ if(BLIT_DEV)
   add_executable(blit_can_test tests/can_test.cpp src/can.cpp)
   target_link_libraries(blit_can_test PRIVATE blit_core)
   add_test(NAME can COMMAND blit_can_test)
+  # A chip's SVD: registers whose read changes them, sizes too large to be real, derivedFrom chains (tests/svd_test.cpp).
+  add_executable(blit_svd_test tests/svd_test.cpp src/svd.cpp src/xmltree.cpp)
+  target_link_libraries(blit_svd_test PRIVATE blit_core)
+  add_test(NAME svd COMMAND blit_svd_test)
   # MCUboot's images and slots (tests/mcuboot_test.cpp).
   add_executable(blit_mcuboot_test tests/mcuboot_test.cpp src/mcuboot.cpp)
   target_link_libraries(blit_mcuboot_test PRIVATE blit_core blit_sign)

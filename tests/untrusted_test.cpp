@@ -60,7 +60,8 @@ int main() {
         const bool read = svd_read(svd, &s, &why);
         size_t regs = 0;
         for (const SvdPeripheral& p : s.peripherals) regs += p.registers.size();
-        check("svd: arrays of billions, read to a bound", read && regs > 0 && regs <= (1u << 20));
+        // (Refused, with why, before any of it is expanded: svd.cpp's kMaxDim.)
+        check("svd: arrays of billions, refused before they are expanded", !read && why.find("dim") != std::string::npos && regs == 0);
     }
     if (failed) std::printf("%d failed\n", failed);
     return failed ? 1 : 0;

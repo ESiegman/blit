@@ -87,7 +87,7 @@ struct App::BuildUi final : Builds::Host {
     void folder_left(const std::string& was, const std::string& now) override { app.folder_left(was, now); }
     bool trusted_for(const std::string& root, const BuildTask& t) override { return app.trusted_for(root, t); }
     void flash_task(const BuildTask& t) override { app.flash_board(FlashMode::kFlash, false, {}, &t); }
-    void flash_ended(u64 doc, bool ok) override { app.flash_ended(doc, ok); }
+    void flash_ended(u64 doc, bool ok, const std::string& kind) override { app.flash_ended(doc, ok, kind); }
     void firmware_monitor(const BuildTask& t) override { app.firmware_monitor(t); }
     void hold_board(const BuildTask& t, u64 doc) override {
         app.serial_release(app.firmware_board(t).board);

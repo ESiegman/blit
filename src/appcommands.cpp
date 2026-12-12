@@ -684,6 +684,7 @@ void App::commands_create() {
     own("Board actions\xE2\x80\xA6", {}, [this] { board_actions(); });
     // Embedded tools (appemb.cpp).
     own("Flash the board, connecting under reset", {}, [this] { flash_under_reset(); });
+    own("Debug the board, connecting under reset", {}, [this] { debug_under_reset(); });
     own("Decode the port's frames\xE2\x80\xA6", {}, [this] { serial_frames_pick(); });
     own("Show the port's frames", {}, [this] { serial_frames_show(); });
     own("Send a macro to the port\xE2\x80\xA6", {}, [this] { serial_macro_pick(); });

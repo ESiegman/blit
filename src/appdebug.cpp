@@ -157,6 +157,7 @@ struct App::DebugUi final : Debugger::Host {
     void build_when_ready(std::function<void()> go) override { app.build_when_ready(std::move(go)); }
     void flash_board(std::function<void(bool)> then) override { app.flash_board(FlashMode::kFlash, false, std::move(then)); }
     bool flash_busy() override { return app.flash_busy(); }
+    void flash_forget() override { app.flash_forget(); }
     void probe_choose() override { app.probe_choose(); }
     BoardStreams rtt_streams(const BuildTask& c, const std::string& elf, const std::string& preset, bool standalone) override { return app.rtt_streams(c, elf, preset, standalone); }
     void rtt_session(const BuildTask& c, const std::string& elf, bool attach, BoardDebug* plan) override { app.rtt_session(c, elf, attach, plan); }
@@ -353,6 +354,28 @@ u32 App::debug_gutter(const Doc& d, u64 line) { return debugui_ ? debugui_->dbg.
 std::vector<u64> App::debug_break_lines(const Doc& d) { return debugui_ ? debugui_->dbg.debug_break_lines(d.id, d.ed) : std::vector<u64>{}; }
 bool App::debug_console_doc(const Doc& d) const { return debugui_ && debugui_->dbg.debug_console_doc(d.id); }
 bool App::debug_board_ending() const { return debugui_ && debugui_->dbg.debug_board_ending(); }
+void App::debug_board_free(std::function<void()> then) {
+    if (!debugui_) return then();
+    debugui_->dbg.debug_board_free(std::move(then));
+}
+bool App::debug_board_holding(const std::string& what, bool again, std::function<void()> go) {
+    if (!debugui_) return false;
+    const std::string name = debugui_->dbg.debug_board_name();
+    if (name.empty()) {
+        if (!debug_board_ending()) return false;
+        debug_board_free(std::move(go));  // (the last session still letting go of it)
+        return true;
+    }
+    // (Its gdb server has the probe: the tool would say it is busy, or with
+    // ST's shared ST-LINK server, write under the session.)
+    find_choose_item("Debugging " + name + " holds the probe", {"Don't", "Stop debugging, " + what + (again ? ", then debug again" : "")}, [this, again, go](int i) {
+        if (i != 1) return;
+        debug_end();
+        if (again) return debug_board(false);  // (built, flashed, debugged: once the probe is let go of)
+        debug_board_free(go);
+    });
+    return true;
+}
 void App::debug_take(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env, const BuildTask::Debug& how, const std::string& from) {
     debugui_->dbg.debug_take(program, args, cwd, env, how, from);
 }
@@ -425,6 +448,7 @@ void App::debug_send_after() { debugui_->dbg.debug_send_after(); }
 void App::debug_launch() { debugui_->dbg.debug_launch(); }
 const BuildTask* App::debug_board_config() { return debugui_->dbg.debug_board_config(); }
 void App::debug_board(bool attach) { debugui_->dbg.debug_board(attach); }
+void App::debug_board_under_reset() { debugui_->dbg.debug_board_under_reset(); }
 bool App::debug_board_plan(bool attach, BuildTask* c, std::string* elf, BoardDebug* plan) { return debugui_->dbg.debug_board_plan(attach, c, elf, plan); }
 std::string App::debug_board_dump(bool attach) { return debugui_->dbg.debug_board_dump(attach); }
 void App::debug_board_begin(const BuildTask& c, const BoardDebug& plan, const std::string& elf, bool attach) { debugui_->dbg.debug_board_begin(c, plan, elf, attach); }

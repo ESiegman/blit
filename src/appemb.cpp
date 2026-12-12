@@ -1038,7 +1038,8 @@ void App::perms_check() {
     // What to do.
     const std::string rules_path = (cache_dir().empty() ? std::string("/tmp") : cache_dir()) + "/60-blit-probes.rules";
     std::string why;
-    fs_write(rules_path, udev_rules_text(), &why);
+    const std::string rules = udev_rules_text(serial_group, exists("plugdev"));
+    fs_write(rules_path, rules, &why);
     out.emplace_back("#What to run");
     if (missing_rule || !any) {
         out.push_back("  sudo cp " + sh_word(rules_path) + " /etc/udev/rules.d/");
@@ -1054,7 +1055,6 @@ void App::perms_check() {
     }
     if (fixes.empty() && !port_denied) out.emplace_back("  nothing: what is plugged in is yours to open");
     out.emplace_back("#The rules (" + rules_path + ")");
-    const std::string rules = udev_rules_text();  // (kept: the view below walks it)
     for (std::string_view r = rules; !r.empty();) {
         const size_t nl = std::min(r.find('\n'), r.size());
         out.push_back("  " + std::string(r.substr(0, nl)));
