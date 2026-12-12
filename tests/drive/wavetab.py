@@ -1116,7 +1116,9 @@ def test_decoders(t):
         t.check("kept with the view", "kept" if '"uart rx=tb.tx baud=1M"' in f.read() else "not kept", "kept")
     lines = run(t, "1600x900", "frame;wavewait;settle;wavedump", vcd, keep=True)
     t.check("decoded again when opened again", re.sub(r" = .*", "", row(lines, r"decoded\.")), " decoded.uart:tx")
-    lines = run(t, "1600x900", "frame;wavewait;settle;key:j;key:j;key:d;key:d;wavedump", vcd, keep=True)
+    # (a frame after dd: the view is kept as a frame draws it, and a run that
+    # quit before the next frame left the decoder in what was kept)
+    lines = run(t, "1600x900", "frame;wavewait;settle;key:j;key:j;key:d;key:d;frame;wavedump", vcd, keep=True)
     t.check("dd on its row: gone", row(lines, r"decoded\."), "")
     with open(kept) as f:
         t.check("and the decoder with it", "kept" if "decoders" in f.read() else "gone", "gone")

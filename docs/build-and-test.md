@@ -748,8 +748,9 @@ debugger blit has not, says so on its row and is not run.
 They are not yours, so none runs before the folder is trusted: the first
 time one is run (or F5 debugs one), blit asks, showing what it runs, and
 remembers the answer for that folder (and those in it) on that machine,
-in its cache (`trusted-folders`). Your own `.blit/` files run without
-asking.
+in its cache (`trusted-folders`). A folder's `.blit/tasks.json` and
+`.blit/run.json` wait the same way until the folder is trusted (see
+Trusting a folder in plugins.md).
 
 ## Tests
 

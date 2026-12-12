@@ -47,6 +47,7 @@
 import os
 import re
 import select
+import signal
 import socket
 import sys
 import threading
@@ -72,12 +73,34 @@ def log(text):
             f.write(text + "\n")
 
 
+LISTENING = []
+
+
 def listen(port):
     s = socket.socket()
     s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     s.bind(("127.0.0.1", port))
     s.listen(4)
+    LISTENING.append(s)
     return s
+
+
+def stopped(*_):
+    # Told to stop (SIGTERM, the suites' stop): the ports closed first, then
+    # the connections, as a server that has gone. (Ended by the signal alone,
+    # the kernel could close a connection while its port still took the next:
+    # a client trying again at once got in, and was dropped a moment later,
+    # a second gap the suites did not expect: rtt's server_gone_and_back.)
+    for s in LISTENING:
+        try:
+            s.shutdown(socket.SHUT_RDWR)  # (stops it listening, though a thread waits in accept on it)
+        except OSError:
+            pass
+        s.close()
+    os._exit(0)
+
+
+signal.signal(signal.SIGTERM, stopped)
 
 
 def channel_client(c, ch, choose=False):

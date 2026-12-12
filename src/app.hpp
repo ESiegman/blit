@@ -314,6 +314,7 @@ struct Doc {
     bool disk_moved = false;               // its file changed on disk under changes of its own: the next save asks first
     bool gone = false;                     // its file is no longer on disk (moved or deleted elsewhere): the tab says so; saving writes it back
     bool save_over = false;                // (and the answer was to save over it)
+    bool save_read_only = false;           // its file is read-only, and the answer was to write it anyway (:w!, Save anyway)
     // A tab that shows something made and not a file (a diff, a commit):
     // what it is called, that it is not to be typed in, and its colours.
     std::string title;
@@ -333,8 +334,9 @@ struct Doc {
     // was generated): why ("third_party/", "generated"), and whether the
     // person has said it may be changed (Allow editing this vendored file). Until
     // then typing in it is refused, with a word on why.
-    std::string vendored;
+    std::string vendored;  // (or "binary": a file with NUL bytes, kept from typing in the same way)
     bool vendor_allowed = false;
+    bool binary = false;  // its first 8 KB have a NUL in them (and it is not UTF-16): its bytes saved as they are
     bool vendor_locked() const { return !vendored.empty() && !vendor_allowed; }
     bool no_numbers = false;  // drawn with no line numbers (the debug console: its lines are not a file's)
     bool loading = false;  // a file on another machine, on its way (read only until it is here: see appremote.cpp)
@@ -889,6 +891,8 @@ private:
     void pio_show();                // "Show the PIO state machines"
     void pio_stopped(bool stopped); // (a board's stop: the PIO tab read again)
     void pio_read();
+    void pio_programs_find(const std::string& root);  // (on a worker; kept until pio_programs_forget)
+    void pio_programs_forget();                       // (a build has ended: its .pio.h headers may be new)
     void pio_fill(i64 at);
     bool pio_key(const SDL_KeyboardEvent& k);
     std::string pio_dump();
@@ -1055,6 +1059,7 @@ private:
     void disk_changed_under(Doc& d);  // its file changed on disk under its own changes: a notice, and the next save asks
     void save_ask(u64 doc, bool wait = false);  // whether to save over what is on disk now, asked in the box (wait: once it is free)
     void save_ask_next();             // the next of those waiting for the box, asked when it is free
+    void save_ask_read_only(u64 doc);  // its file is read-only: whether to write it anyway, asked in the box
     bool save_asks_waiting();          // (one of those still to be asked about)
     void disk_compare();              // "Compare with disk": the file in front against what is on disk (apphistory.cpp)
     void disk_compare_show(u64 doc, std::string_view disk);
@@ -1686,6 +1691,10 @@ private:
     void settings_open();
     void settings_lay(Doc& d);
     void settings_relay();
+    void settings_tick(bool now = false);  // (the switches left alone a moment, or now: init.lua run again)
+    int settings_wait_ms() const;
+    u64 settings_restart_due_ns_ = 0;  // when init.lua is to be run again for the settings screen's changes (0: not)
+    std::vector<std::pair<std::string, std::string>> settings_unlike_;  // (each key changed since, and the value it is to have then)
     void settings_fit(Pane& p);  // laid out again if the split's width has changed since
     bool settings_key(const SDL_KeyboardEvent& k);
     void settings_change(const std::string& key);
@@ -1695,6 +1704,7 @@ private:
     static std::string init_with(std::string text, const std::string& key, const std::string& line);
     // The disk watched (apppanel.cpp): the tree reads again what changed.
     void watch_follow();
+    void watch_files();  // every open file here watched by itself, wherever it is
     void watch_take();
     void watch_tick();
     // The files that say what the project is (its build files, run and task
@@ -1795,7 +1805,7 @@ private:
     // Encodings (appencoding.cpp): a file not in UTF-8 read as its encoding
     // says and written back in it; the status bar's encoding, and a change.
     void encoding_detect(Doc& d);
-    bool encoding_write(Doc& d, std::string* err);
+    bool encoding_write(Doc& d, std::string* err, unsigned flags = 0);
     void encoding_pick();
     // The hex editor (apphex.cpp).
     void hex_open(const std::string& path);
@@ -1899,6 +1909,30 @@ private:
     // open files it changed saved where they had no changes of their own;
     // the others named, in words to add to what is said (empty: none).
     std::string save_changed(const std::vector<u64>& clean, const std::vector<u64>& dirty);
+    // Changes made to many files at once (Replace in files, a rename's
+    // workspace edit): the text each file not open had before and has after,
+    // and the undo states of each open one, so that "Undo the last change to
+    // files" puts all of them back (appfind.cpp).
+    struct FilesUndo {
+        std::string what;  // ("the replace in files", "the rename")
+        struct File {
+            std::string path, before, after;
+        };
+        std::vector<File> files;
+        struct Open {
+            u64 doc = 0, before = 0, after = 0;  // (its undo states before and after)
+            bool saved = false;                  // (and saved after, as it had no changes of its own)
+        };
+        std::vector<Open> open;
+    };
+    FilesUndo files_undo_;
+    // Those files not open written (as safewrite.hpp says). all: each looked
+    // at first, and none written if one cannot be, and those written put
+    // back if one then fails (half a rename is worse than none); else each
+    // that fails is passed over. *failed: those not written, and why.
+    bool files_write(std::vector<FilesUndo::File>& files, bool all, std::vector<std::string>* failed);
+    void files_undo();
+    static std::string files_said(const std::vector<std::string>& names);  // "a, b and c" (the first 5, then how many more)
     void find_in_file(bool replace = false);     // appcommands.cpp: a search in the file in front (Vim's /, or a box without modes; with "Replace with", the box), from the word or selection
     // The box that finds in the file in front (kFindFile), with "Replace
     // with" under it if asked; Search in files with that field (Cmd+Shift+H);
@@ -1927,6 +1961,7 @@ private:
     std::string vendor_reason(const std::string& full, std::string_view head) const;
     void vendor_note(Doc& d);
     bool vendor_refuse(Doc& d);
+    void binary_note(Doc& d);  // a file with NUL bytes in its first 8 KB: not typed in until allowed, nor given a last newline
     void vendor_allow();
     std::shared_ptr<Find> find_;
     // Files used lately in the project folder, for Go to file's ranking
@@ -2087,6 +2122,13 @@ private:
     int term_guess_wait_ms() const;
     bool snap_settled() const;  // (tests: no snapshot due, and the session writer idle)
     void snap_restore(const Session& st);
+    void snap_remote_opened(Doc& d);  // (another machine's file come: its snapshot put back, if one waits for it)
+    static bool state_file_write(const std::string& path, std::string_view text);  // (beside it, then in its place)
+    void state_run(std::function<void()> f);           // (on the session's writer thread, in turn)
+    void state_write(std::string file, std::string text);  // (a state file written there)
+    u64 undo_trimmed_ns_ = 0;  // (when the undo folder was last kept under its cap: once a minute at most)
+    std::vector<u64> undo_later_;  // (a session's tabs whose undo histories are read once the window is up)
+    void undo_later_take();
     u64 snap_due_ns_ = 0;
     bool quit_discard_ = false;  // quitting after "Don't Save": what is unsaved goes
     int session_tabs(const std::string& dir, bool wait = false);  // how many tabs its session brings back; -1: none
@@ -2181,13 +2223,24 @@ private:
     std::mutex copy_mu_;
     std::vector<std::pair<std::string, int>> copy_said_;  // (copy_mu_) what each copy that ended has to say, and how loudly
     std::atomic<int> copies_{0};                          // copies on their way
-    std::vector<std::jthread> copy_threads_;              // (stopped and joined as blit goes)
+    // A thread of the copies' kind (a copy, a folder tab read or changed, a
+    // machine's room looked at), kept until it ends: those that have are
+    // let go as the next starts, and all are stopped and joined as blit
+    // goes (copy_threads_end, from ~App), before what they hand their news
+    // to is gone.
+    void copy_thread(std::function<void(std::stop_token)> work);
+    void copy_threads_end();
     // A program run on a machine (host "": this one), what it said given to
     // `done` on the main thread: a dev container's docker on another machine.
     void host_run(const std::string& host, std::vector<std::string> argv, std::string cwd, std::function<void(int, const std::string&, const std::string&)> done);
     std::mutex later_mu_;
     std::vector<std::function<void()>> later_;           // (later_mu_) for the main thread (remote_sync)
     std::vector<std::shared_ptr<class Engine>> host_runs_;  // (main thread) host_run's, until they end
+    struct CopyThread {
+        std::shared_ptr<std::atomic<bool>> ended;
+        std::jthread thread;
+    };
+    std::vector<CopyThread> copy_threads_;  // (after later_ and copy_said_, which they write to: joined before those go)
     std::string remote_log_text() const;
     // Quitting, with programs kept working on other machines: whether they
     // are kept running or ended, asked (false: quitting is called off).
@@ -2256,6 +2309,7 @@ private:
     void tracy_capture_ask();  // "Capture with Tracy…" (appcpp.cpp)
     void tracy_capture(int seconds);
     void crash_pick();  // "Open a crash…" (appcpp.cpp)
+    void crash_cores(bool listed, const std::string& out);  // (Linux: coredumpctl's list, read on a worker, to choose from)
     void vcpkg_state_open(const std::string& root);  // "Show vcpkg's state" (appcpp.cpp)
     void vcpkg_chain_pick();  // "Chain-load a preset's toolchain through vcpkg…" (appcpp.cpp)
     void vcpkg_chain(const std::string& root, const std::string& preset);
@@ -2439,6 +2493,8 @@ private:
     bool sweep_kernels_ = false;  // (the sweep being asked for traces its kernels)
     void sweep_start(const struct Sweep& sw, const std::string& pattern);
     void sweep_stop();
+    bool sweep_running() const;
+    void sweep_end();  // (as blit goes: stopped, and its thread joined)
     void sweep_fill();
     void sweep_done();
     std::string sweep_pareto_dump();
@@ -3041,7 +3097,7 @@ private:
     void matlab_mlx_live();  // the .mlx in front as a plain-text live script (appmatlabui.cpp)
     void matlab_viewer(int what);  // 0 an LTI system's responses, 1 a filter's or a signal's
     void matlab_test_diff_show(const std::string& name, const std::string& message);
-    bool nb_save(Doc& d, std::string* err);
+    bool nb_save(Doc& d, std::string* err, unsigned flags = 0);
     std::string nb_json(Doc& d);
     bool nb_new(Doc& d);
     std::shared_ptr<struct LspWorkspaceEdit> py_renamed_imports(const std::string& root, const std::string& dir, const std::vector<struct DirOp>& ops);  // (appdired.cpp: a module renamed, its imports elsewhere)
@@ -3253,9 +3309,12 @@ private:
     void mute_choose();
     void unmute_choose();
     bool toast_menu(const SDL_MouseButtonEvent& b);  // a right click on a message: mute its kind
-    // A cloned folder's own files wait for trust (trust.hpp): offered once
-    // a run, without stopping anything; trusted, they are read again.
-    void trust_offer(const std::string& dir);
+    // A folder's own files wait for trust (trust.hpp): offered once a run,
+    // without stopping anything, in a message whose button opens a box with
+    // Trust and Not now; trusted, they are read again.
+    void trust_check(const std::string& dir);  // (the folder worked in, as it becomes that)
+    void trust_offer(const std::string& dir, const std::vector<std::string>& found, bool looked = false);
+    void trust_ask(const std::string& dir, const std::vector<std::string>& files);
     void trust_folder(const std::string& dir);
     void trust_here();
     void local_ignored_check(const std::string& dir);  // .blit/local.lua kept out of git, or offered to be
@@ -3607,11 +3666,14 @@ private:
     void py_add_dependency(const std::string& module = {});  // (none: the import at the cursor)
     void py_build_dist();
     void py_wheel_contents(const std::string& path = {});  // (none: asked, the dist folder's newest first)
+    static bool py_wheel_list(const std::string& dir, const std::string& path, std::string* out);  // (on a worker)
+    void py_wheel_show(const std::string& path, bool ok, const std::string& listed);
     void py_fixture_goto();
     void nb_strip_filter();  // (git's filter that strips a notebook's outputs as it is staged, set up in the repository)
     void valgrind_run();
     void valgrind_take(const std::string& xml, const std::string& dir);
     void git_hook_failed(const std::string& said, const std::vector<std::string>& staged, const std::string& root);
+    void git_hook_show(const std::string& said, const std::vector<std::string>& staged, const std::string& root);  // (there is a hook: what it said, in a tab)
     void git_hook_again();  // the files the hook fixed staged again, and the commit tried again
     // A command run in the output terminal (build_command), and what is done once it ends, by its tab.
     std::unordered_map<u64, std::function<void(int)>> ended_then_;
@@ -3803,7 +3865,7 @@ private:
     // the new text now (a read-only tab is not read again on its own).
     void reread_written(const std::string& path, const std::string& text);
     void git_note(FrameDesc& fd);
-    bool confirm(const std::string& what, const char* yes);
+    bool confirm(const std::string& what, const char* yes, const char* no = "Cancel", bool enter_yes = true);  // (enter_yes false: Return is `no`, as for trusting a folder)
     void git_rows();
     void git_panel_draw(struct TextBox& box, bool focused);
     bool git_panel_key(const SDL_KeyboardEvent& k);
@@ -3898,6 +3960,8 @@ private:
     void git_colour_code(Doc& d, std::vector<GitCode> codes, std::vector<GitCodeRun> runs, bool all, const std::string& path);
     void git_colours_take();
     bool gitui_colouring_idle() const;  // (no tab's code is being coloured)
+    bool gitui_scanning() const;        // (a commit waits for its changes to be looked at for secrets, or a git job on a worker is not done)
+    u32 git_jobs_ = 0;                  // (git's work on cpp_job's workers not yet heard: a hook looked for, files staged again)
     void git_before_show();
     void git_revert_here();
     void git_before_layout(FrameDesc& fd);
@@ -4430,6 +4494,9 @@ private:
     bool script_busy() const;  // programs running, timers waiting (not ones that repeat), keys held
     void apply_config(Config next);
     std::shared_ptr<ScriptUi> script_;  // null until there is a script (or a message)
+    // (Whether init has set blit's own environment (PYTHONPATH, MATLABPATH,
+    // ...): until then the plugins' programs wait to start, Jobs::hold.)
+    bool env_settled_ = false;
     std::vector<ConfigSetting> script_settings_;  // made on top of the settings file's
     // The project's own Lua file (<working folder>/.blit/init.lua), run when
     // the working folder becomes its project's; its settings, over
@@ -4718,7 +4785,14 @@ private:
     // once (applsp.cpp).
     void lsp_restart();  // every server stopped and started again for the open files
     void lsp_log();      // the front file's server's log, opened
-    bool format_with_program();  // the file in front by its language's format.programs entry (false: none)
+    bool format_with_program();  // the file in front by its language's format.programs entry (false: none), waited for (2 s at most)
+    bool format_program_spec(const Doc& d, struct EngineSpec* spec);
+    void format_program_take(Doc& d, const struct EngineExit& ex, std::string out, const std::string& err, const std::string& program, const std::string& host);
+    bool format_soon(bool then_save, bool changed_only);  // the same off the main thread, then saved if asked (false: no program)
+    bool formatting(u64 doc) const;  // (its program is formatting it: the status bar says so)
+    void save_key();                 // Cmd+S, :w: save(), formatted first without waiting (format_soon)
+    std::map<u64, bool> formatting_;  // (the documents format_soon is formatting: saved once it has, or not)
+    bool format_saving_ = false;     // (a save of a document format_soon has formatted: not formatted again)
     // Formatting of only the lines changed since the last commit (the
     // command, and format.changed_lines on save): the formatter's text put
     // in only where it touches those (false: the file has no committed

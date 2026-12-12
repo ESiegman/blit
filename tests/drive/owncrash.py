@@ -26,6 +26,8 @@ def setup(t, init):
 
 def crash(t, how):
     """A blit started and crashed as asked: how it ended (the signal)."""
+    if t.sanitized:  # (AddressSanitizer catches the crash itself, before blit's own handler: not what is tested)
+        t.skip("a sanitizer's build: the sanitizer handles the crash, not blit")
     b = t.blit(t.path("notes.txt"))
     try:
         b("frame;crashnow:" + how)

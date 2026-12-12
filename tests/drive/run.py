@@ -9,7 +9,10 @@ of N: every Nth test from the Kth, and in every part a test marked
 @drive.split, on its share of what it goes through (t.part). The N parts
 together are the whole suite, so a long one can run as N tests at once
 (CMakeLists.txt's blit_drive_test(SUITE PARTS N)). Exit 0 when all passed, 1
-when any failed, 77 when every test was skipped.
+when any failed, 77 when every test was skipped. BLIT_DRIVE_ONLY
+("suite:case,suite:case", from .github/ci/ctest.py when it runs again the
+cases that failed) runs only the cases it names of this suite, where it
+names any.
 """
 
 import importlib.util
@@ -49,6 +52,10 @@ def main(argv):
         tests = [(n, f) for n, f in tests if only in n]
     whole = [nf for nf in tests if not getattr(nf[1], "split", False)]
     tests = [nf for nf in tests if getattr(nf[1], "split", False) or whole.index(nf) % part[1] == part[0] - 1]
+    # (after the part is chosen: the part's own cases that failed, or all
+    # of it where none of them are named, as when it crashed)
+    named = [x.split(":", 1)[1] for x in os.environ.get("BLIT_DRIVE_ONLY", "").split(",") if x.startswith(suite + ":")]
+    tests = [nf for nf in tests if nf[0][5:] in named] or tests
     failed = ran = skipped = 0
     for round_ in range(repeat):
         for name, f in tests:

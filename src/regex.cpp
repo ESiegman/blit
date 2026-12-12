@@ -1503,6 +1503,12 @@ struct VimRegex::Searcher::State {
         }
     }
 
+    // Whether the instruction takes a line break as one character (\_. and
+    // \_s, a collection with \n in it): a "\r\n" whole, as \n does.
+    bool takes_break(const Inst& in) const {
+        return (in.op == kAny && in.a) || (in.op == kClass && p.classes[in.x].newline && !p.classes[in.x].cr);
+    }
+
     // Does the instruction take the character? (A "\r" just before a "\n"
     // is part of the line's end: only "\n" and a "\r" asked for by name take it.)
     bool takes(const Inst& in, u32 cur, u32 next) const {
@@ -1581,7 +1587,7 @@ struct VimRegex::Searcher::State {
                     matched = true;
                     break;  // (the threads after it are less preferred)
                 }
-                if (in.op == kNl) {
+                if (in.op == kNl || (cur.cp == '\r' && nxt.cp == '\n' && takes_break(in))) {  // (a "\r\n" one line break: its "\n" next)
                     if (cur.cp == '\n') add(*nl, pc + 1, caps, {cur.cp, nxt.cp, nxt2, at_next});
                     else if (cur.cp == '\r' && nxt.cp == '\n') add(*nl, pc, caps, {cur.cp, nxt.cp, nxt2, at_next});
                     continue;
@@ -2030,8 +2036,10 @@ struct VimRegex::Searcher::State {
                 case kAny:
                 case kClass: {
                     const Ch c = t.at(pos);
-                    if (!takes_in(q, in, c.cp, c.cp == '\r' ? t.at(pos + 1).cp : kNoChar)) goto fail;
-                    pos += c.len;
+                    const u32 after = c.cp == '\r' ? t.at(pos + 1).cp : kNoChar;
+                    if (!takes_in(q, in, c.cp, after)) goto fail;
+                    // (\_. and \_s take a "\r\n" whole, as \n does.)
+                    pos += c.len + (after == '\n' && ((in.op == kAny && in.a) || (in.op == kClass && q.classes[in.x].newline && !q.classes[in.x].cr)) ? 1 : 0);
                     ++pc;
                     continue;
                 }
@@ -2066,6 +2074,13 @@ struct VimRegex::Searcher::State {
                 case kBackref: {
                     const u64 lo = held[2 * in.x], hi = held[2 * in.x + 1];
                     if (lo != RegexMatch::kUnset && hi != RegexMatch::kUnset && hi > lo) {  // (a group that took nothing, or none yet: nothing)
+                        // (Each byte compared a step: \(.*\)\1 on a long line
+                        // compares lines' worth at each of its tries.)
+                        steps += hi - lo;
+                        if (steps > budget) {
+                            overran = true;
+                            return false;
+                        }
                         u64 len = 0;
                         if (!same_text(t, lo, hi, pos, &len)) goto fail;
                         pos += len;
@@ -2497,8 +2512,8 @@ std::shared_ptr<const VimRegex> VimRegex::compile(std::string_view pattern, cons
         bool plain = !seq.empty();
         for (const u32 k : seq) {
             const Node& n = ns[k];
+            // (Not one with \n in it: that takes a "\r\n" whole, as plain text cannot.)
             if (n.kind == Node::kLit && !(icase && n.c >= 0x80 && cased(n.c))) put_utf8(text, n.c);
-            else if (n.kind == Node::kNlN) text += '\n';
             else plain = false;
             if (!plain) break;
         }

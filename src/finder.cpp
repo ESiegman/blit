@@ -80,7 +80,7 @@ void parse_rules(std::string_view text, std::vector<Rule>* out) {
 // package managers and build systems make, and compiled things.
 constexpr const char* kAlwaysOut =
     ".git/\n.hg/\n.svn/\n.DS_Store\nnode_modules/\n__pycache__/\n.venv/\nvenv/\ntarget/\nbuild/\nbuild-*/\ncmake-build-*/\n.cache/\n.blit/\n"
-    "*.o\n*.obj\n*.a\n*.so\n*.dylib\n*.dll\n*.exe\n*.class\n*.pyc\n*.pdb\n*.blit-tmp\n";
+    "*.o\n*.obj\n*.a\n*.so\n*.dylib\n*.dll\n*.exe\n*.class\n*.pyc\n*.pdb\n*.blit-tmp\n.*.blit-??????\n";
 
 // Is this path (from the root; `name` is its last part) left out? The last
 // rule that matches decides, as in git.

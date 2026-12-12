@@ -102,8 +102,16 @@ std::string shell() {
 }
 
 // The environment an interactive login shell ends up with (its startup
-// files may print things of their own: what follows the mark is it).
-std::vector<std::string> ask_shell(int wait_ms) {
+// files may print things of their own: what follows the mark is it):
+// asked (the shell started, nothing waited for), then its answer taken,
+// waiting for it until wait_ms after it was asked.
+struct Asked {
+    pid_t pid = -1;
+    int fd = -1;
+    u64 until = 0;
+};
+
+Asked ask_shell_start(int wait_ms) {
     int out[2];
     if (::pipe(out) != 0) return {};
     const std::string sh = shell();
@@ -128,27 +136,43 @@ std::vector<std::string> ask_shell(int wait_ms) {
         ::_exit(127);
     }
     ::close(out[1]);
+    ::fcntl(out[0], F_SETFD, FD_CLOEXEC);  // (not handed to what blit starts meanwhile)
+    return {pid, out[0], now_ns() + static_cast<u64>(wait_ms) * 1'000'000ull};
+}
+
+std::vector<std::string> ask_shell_end(Asked& a) {
+    if (a.pid <= 0) return {};
     std::string text;
-    const u64 until = now_ns() + static_cast<u64>(wait_ms) * 1'000'000ull;
     char buf[4096];
     for (;;) {
         const u64 t = now_ns();
-        if (t >= until) break;
-        pollfd p{out[0], POLLIN, 0};
-        if (::poll(&p, 1, static_cast<int>((until - t) / 1'000'000) + 1) <= 0) break;
-        const ssize_t n = ::read(out[0], buf, sizeof buf);
+        if (t >= a.until) break;
+        pollfd p{a.fd, POLLIN, 0};
+        if (::poll(&p, 1, static_cast<int>((a.until - t) / 1'000'000) + 1) <= 0) break;
+        const ssize_t n = ::read(a.fd, buf, sizeof buf);
         if (n < 0 && errno == EINTR) continue;
         if (n <= 0) break;
         text.append(buf, static_cast<size_t>(n));
     }
-    ::close(out[0]);
-    ::kill(-pid, SIGKILL);  // (its whole group, if it is still going)
+    ::close(a.fd);
+    ::kill(-a.pid, SIGKILL);  // (its whole group, if it is still going)
     int status = 0;
-    ::waitpid(pid, &status, 0);
+    ::waitpid(a.pid, &status, 0);
+    a = {};
     const size_t at = text.rfind(kMark);
     if (at == std::string::npos) return {};
     return entries(std::string_view(text).substr(at + std::strlen(kMark)));
 }
+
+std::vector<std::string> ask_shell(int wait_ms) {
+    Asked a = ask_shell_start(wait_ms);
+    return ask_shell_end(a);
+}
+
+// The first launch's question, asked as blit starts and answered by
+// adopt_login_path_finish.
+Asked g_first;
+std::string g_first_file;
 
 // The login shell's PATH taken, and what else it sets that is not set
 // already (not the shell's own bookkeeping, nor a terminal's).
@@ -212,9 +236,18 @@ void adopt_login_path() {
         if (pid > 0) ::waitpid(pid, nullptr, 0);
         return;
     }
-    if (const std::vector<std::string> fresh = ask_shell(3'000); !fresh.empty()) {
+    // (None kept: the first launch. The shell is asked now and its answer
+    // taken by adopt_login_path_finish, three seconds from now at most:
+    // blit reads its settings and its plugins meanwhile, rather than after.)
+    g_first = ask_shell_start(3'000);
+    g_first_file = file;
+}
+
+void adopt_login_path_finish() {
+    if (g_first.pid <= 0) return;
+    if (const std::vector<std::string> fresh = ask_shell_end(g_first); !fresh.empty()) {
         apply(fresh);
-        keep(file, joined(fresh));
+        keep(g_first_file, joined(fresh));
     }
 }
 

@@ -40,6 +40,21 @@ struct App::Terms final : TermTabs::Host {
         SDL_SetClipboardText(text.c_str());
         return true;
     }
+    bool clipboard_from_program(const std::string& text) override {
+        if (!app.win_) return false;
+        const std::string& how = app.cfg_.term_osc52;
+        if (how == "off") return true;  // (nothing set)
+        size_t chars = 0;
+        for (const char c : text) chars += (static_cast<unsigned char>(c) & 0xC0) != 0x80;
+        const std::string size = std::to_string(chars) + (chars == 1 ? " character" : " characters");
+        if (how == "ask") {
+            app.notify_act("A program in the terminal wants to set the clipboard (" + size + ", terminal.osc52)", 1, "Allow", [text] { SDL_SetClipboardText(text.c_str()); });
+            return true;
+        }
+        SDL_SetClipboardText(text.c_str());
+        app.notify("A program in the terminal set the clipboard (" + size + "; terminal.osc52 says whether it may)");
+        return true;
+    }
     bool clipboard_get(std::string* text) override {
         if (!app.win_) return false;
         text->clear();

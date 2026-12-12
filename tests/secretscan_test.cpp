@@ -1,8 +1,17 @@
 // Keys and tokens in a diff's added lines (secretscan.hpp), at their
 // lines, cut short; placeholders and low-entropy words left; gitleaks'
-// report read.
+// report read. The hand-written scanners: the same answers as the
+// std::regex patterns they replaced, on many made-up lines, and lines
+// that crashed those (a 40,000-character run after "sk-" or token=")
+// looked at quickly.
+#include <chrono>
+#include <cmath>
+#include <cstdint>
 #include <cstdio>
+#include <optional>
+#include <regex>
 #include <string>
+#include <vector>
 
 #include "secretscan.hpp"
 
@@ -34,6 +43,101 @@ int main() {
     const auto g = secret_gitleaks(R"([{"File":"src/k.py","StartLine":3,"RuleID":"generic-api-key","Secret":"abcd1234efgh","Match":"key=abcd1234efgh"}])");
     check("gitleaks", g.size() == 1 ? g[0].path + ":" + std::to_string(g[0].line) + " " + g[0].rule + " " + g[0].shown : "none", "src/k.py:3 generic-api-key abcd\xE2\x80\xA6");
     check("gitleaks, nothing", std::to_string(secret_gitleaks("[]").size() + secret_gitleaks("").size()), "0");
+    std::string kept;
+    for (const char* f : {"/p/.env", "/p/.env.local", "/p/.env.example", "/p/prod.env", "/p/certs/server.PEM", "/p/tls.key", "/h/.ssh/id_ed25519", "/h/.ssh/id_ed25519.pub",
+                          "/h/.netrc", "/p/credentials.json", "/p/main.c", "/p/keyboard.c", "/p/environment.py"})
+        kept += std::string(secret_file(f) ? "S " : "- ");
+    check("secret files", kept, "S S - S S S S - S S - - - ");
+
+    // A line std::regex recursed through once per character, and ran out
+    // of stack on (blit crashed as a commit was made): looked at, and
+    // quickly. And a megabyte of added lines in well under a second.
+    for (const char* lead : {"+k = sk-", "+token=\"", "+x = ghp_", "+AIza", "+xoxb-", "+sk-ant-"}) {
+        const std::string long_line = std::string(lead) + std::string(400'000, 'A') + "\n";
+        const auto t0 = std::chrono::steady_clock::now();
+        const auto found = secret_scan_diff("+++ b/big.js\n@@ -0,0 +1 @@\n" + long_line);
+        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+        check((std::string("a 400,000-character run after ") + (lead + 1) + ": quick").c_str(), ms < 500 ? "yes" : std::to_string(ms) + " ms", "yes");
+    }
+    check("a long key after sk-: found", secret_scan_diff("+++ b/k\n@@ -0,0 +1 @@\n+k = sk-" + std::string(40'000, 'A') + "\n").size() == 1 ? "yes" : "no", "yes");
+    check("token=\" and no closing quote: nothing", std::to_string(secret_scan_diff("+++ b/k\n@@ -0,0 +1 @@\n+token=\"" + std::string(40'000, 'x') + "\n").size()), "0");
+    {
+        std::string big = "+++ b/bundle.min.js\n@@ -0,0 +1,4000 @@\n";
+        while (big.size() < (1u << 20)) big += "+var a=function(t){return t.token=\"x\"+t.sk-1,secret_value(t)};\n";
+        const auto t0 = std::chrono::steady_clock::now();
+        const auto found = secret_scan_diff(big);
+        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+        check("a megabyte of added lines: quick, nothing found", found.empty() && ms < 1000 ? "yes" : std::to_string(found.size()) + " found, " + std::to_string(ms) + " ms", "yes");
+    }
+
+    // The same as the patterns they replaced, on lines made of pieces of
+    // keys (short enough for std::regex to manage). The generic rule now
+    // goes on past a first match that is a placeholder to a later one on
+    // the line, where the pattern stopped: the only difference allowed.
+    {
+        struct Old {
+            const char* name;
+            std::regex re;
+            bool entropy;
+        };
+        const std::vector<Old> old = {
+            {"aws-access-key-id", std::regex(R"(\b(AKIA|ASIA|AGPA|AIDA|AROA)[0-9A-Z]{16}\b)"), false},
+            {"private-key", std::regex(R"(-----BEGIN ((RSA|EC|DSA|OPENSSH|PGP|ENCRYPTED) )?PRIVATE KEY( BLOCK)?-----)"), false},
+            {"github-token", std::regex(R"(\b(gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{60,}))"), false},
+            {"slack-token", std::regex(R"(\bxox[baprs]-[0-9A-Za-z-]{10,})"), false},
+            {"google-api-key", std::regex(R"(\bAIza[0-9A-Za-z_-]{35}\b)"), false},
+            {"stripe-secret-key", std::regex(R"(\b(sk|rk)_live_[0-9A-Za-z]{20,})"), false},
+            {"anthropic-api-key", std::regex(R"(\bsk-ant-[A-Za-z0-9_-]{20,})"), false},
+            {"openai-api-key", std::regex(R"(\bsk-(proj-)?[A-Za-z0-9_-]{32,})"), false},
+            {"generic-secret", std::regex(R"((?:api[_-]?key|apikey|secret|passw(?:or)?d|token|auth)[A-Za-z0-9_]*["']?\s*[:=]\s*["']([^"'\s]{16,})["'])", std::regex::icase), true},
+        };
+        auto old_entropy = [](const std::string& v) {
+            int n[256] = {};
+            for (const char c : v) ++n[static_cast<unsigned char>(c)];
+            double h = 0;
+            for (const int k : n)
+                if (k) h -= static_cast<double>(k) / static_cast<double>(v.size()) * std::log2(static_cast<double>(k) / static_cast<double>(v.size()));
+            return h;
+        };
+        auto old_scan = [&](const std::string& text) -> std::string {
+            for (const Old& r : old) {
+                std::smatch m;
+                if (!std::regex_search(text, m, r.re)) continue;
+                const std::string found = r.entropy ? m[1].str() : m[0].str();
+                if (r.entropy && (old_entropy(found) < 3.5 || found.find("${") != std::string::npos || found.find("{{") != std::string::npos || found.find('<') != std::string::npos)) continue;
+                return std::string(r.name) + " " + secret_cut(found);
+            }
+            return "none";
+        };
+        const char* pieces[] = {"AKIA", "ASIA", "AROA", "IOSFODNN7EXAMPLE", "ABCDEFGHIJ0123456789", "ghp_", "gho_", "github_pat_", "xoxb-", "xoxz-", "AIza",
+                                "sk-", "sk-ant-", "proj-", "sk_live_", "rk_live_", "-----BEGIN ", "RSA ", "OPENSSH ", "PRIVATE KEY", " BLOCK", "-----", "token", "API_KEY",
+                                "api-key", "apikey", "Password", "passwd", "SECRET", "auth", "=", ":", " ", "  ", "\t", "\"", "'", "q8Zr2Lx9TfW3kPm7vB1nYc4H", "aaaaaaaaaaaaaaaa",
+                                "_", "-", "x", "${", "{{", "<", ".", "0123456789abcdefABCDEF", "Zz9_-Yy8",
+                                "token = \"", "api_key: '", "Auth_Token=\"", "\"q8Zr2Lx9TfW3kPm7vB1nYc4H\"", "-----BEGIN PRIVATE KEY-----", "-----BEGIN EC PRIVATE KEY BLOCK-----"};
+        constexpr size_t kPieces = sizeof pieces / sizeof pieces[0];
+        uint64_t seed = 88172645463325252ull;
+        auto next = [&] { return seed ^= seed << 13, seed ^= seed >> 7, seed ^= seed << 17, seed; };
+        int differ = 0;
+        std::string first;
+        for (int i = 0; i < 40'000; ++i) {
+            std::string text;
+            for (uint64_t k = 0, n = 1 + next() % 14; k < n; ++k) {
+                const uint64_t r = next();
+                if (r % 5 == 0) {  // (a run of key characters, long or short)
+                    for (uint64_t c = 0, len = next() % 70; c < len; ++c) text += "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-"[next() % 64];
+                } else {
+                    text += pieces[r % kPieces];
+                }
+            }
+            const std::optional<SecretHit> hit = secret_in_line(text);
+            const std::string line_got = hit ? hit->rule + " " + hit->shown : "none";
+            const std::string want = old_scan(text);
+            if (line_got == want || (want == "none" && line_got.starts_with("generic-secret"))) continue;
+            if (!differ++) first = text + "\n    expected " + want + "\n    got      " + line_got;
+        }
+        check("the same as the patterns", differ ? std::to_string(differ) + " differ, the first: " + first : "none differ", "none differ");
+    }
+
     if (failed) std::printf("%d failed\n", failed);
     else std::printf("secretscan: all passed\n");
     return failed ? 1 : 0;

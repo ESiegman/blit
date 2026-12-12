@@ -317,6 +317,7 @@ void App::remote_opened(Pane& p, Doc& d, bool fresh) {
     if (!session_arrived(p, d) && !fresh) recent_add(d.ed.path, false);  // (one a session opened: its view as it was left, and not opened by hand)
     if (script_) script_opened(d.id, fresh);
     if (rwatch_ && !rwatch_->root().empty()) rwatch_->file(d.ed.path);  // (heard as it is written there)
+    snap_remote_opened(d);  // (unsaved changes kept when blit last ran: put back)
 }
 
 // Quitting: programs the agents there keep working (a build, a profiling
@@ -476,8 +477,8 @@ void App::ask_kept(const std::string& key, bool kept) {
         std::string out;
         for (const std::string& k : asks_kept_) out += k + "\n";
         if (const size_t slash = file.find_last_of('/'); slash != std::string::npos) SDL_CreateDirectory(file.substr(0, slash).c_str());
-        const std::string tmp = file + ".tmp";
-        if (SDL_SaveFile(tmp.c_str(), out.data(), out.size())) std::rename(tmp.c_str(), file.c_str());
+        std::string err;
+        fs_write(file, out, &err);  // (beside it, then in its place)
     }
 }
 
@@ -792,13 +793,27 @@ void App::copy_pick(bool here) {
     find_copy_for(from, here);
 }
 
+void App::copy_thread(std::function<void(std::stop_token)> work) {
+    std::erase_if(copy_threads_, [](const CopyThread& c) { return c.ended->load(); });  // (each at its end: joined at once)
+    auto ended = std::make_shared<std::atomic<bool>>(false);
+    copy_threads_.push_back({ended, std::jthread([ended, work = std::move(work)](std::stop_token stop) {
+                                 work(stop);
+                                 ended->store(true);
+                             })});
+}
+
+void App::copy_threads_end() {
+    for (CopyThread& c : copy_threads_) c.thread.request_stop();
+    copy_threads_.clear();  // (each joined: a copy stops between its parts, a folder's listing as it ends)
+}
+
 void App::copy_file(const std::string& from, const std::string& to) {
     if (from == to) return notify("A copy cannot be saved over its own file", kWarn);
     const bool changed = pane_->doc->ed.path == from && pane_->doc->ed.modified();
     ++copies_;
-    copy_threads_.emplace_back([this, from, to, changed](std::stop_token stop) {
-        std::string bytes, why;
-        const bool ok = fs_read_whole(from, &bytes, &why, 4ull << 30, stop) && fs_write(to, bytes, &why);
+    copy_thread([this, from, to, changed](std::stop_token stop) {
+        std::string why;
+        const bool ok = fs_copy(from, to, &why, stop);  // (a part at a time: a file of gigabytes is not held here whole)
         {
             std::lock_guard lock(copy_mu_);
             if (ok) copy_said_.emplace_back("Saved a copy of " + base_name(from) + " as " + shown(to) + (changed ? " (as it was last saved)" : ""), kInfo);
@@ -811,6 +826,10 @@ void App::copy_file(const std::string& from, const std::string& to) {
 
 void App::host_run(const std::string& host, std::vector<std::string> argv, std::string cwd, std::function<void(int, const std::string&, const std::string&)> done) {
     if (host.empty()) return script_run(std::move(argv), std::move(cwd), std::move(done));
+    if (!argv.empty() && argv[0] == "git" && !cwd.empty()) {  // (in a folder not trusted: git.hpp)
+        const std::vector<std::string> guard = git_guard("git", remote_prefix(host) + cwd);
+        argv.insert(argv.begin() + 1, guard.begin(), guard.end());
+    }
     EngineSpec spec;
     spec.host = host;
     spec.argv = std::move(argv);

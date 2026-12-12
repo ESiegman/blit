@@ -15,8 +15,8 @@ old ones.
 named by the scenario's label), as bench/run.sh writes it into its results.
 
 In a scenario's arguments, {data} is the folder of test files, {build} the
-build folder, {tmp} a scratch folder for the run and {size} the offscreen
-size. Its program is "blit", "launch" (blit_bench launch blit: a timed
+build folder, {tmp} a scratch folder for the run, {root} the folder it is
+run in (the source tree) and {size} the offscreen size. Its program is "blit", "launch" (blit_bench launch blit: a timed
 process start), "null" (the same for blit_null, an SDL program that draws
 nothing) or "core" (blit_bench run, the text core with no window).
 
@@ -73,7 +73,7 @@ def gpu_fps():
 
 class Scenario:
     def __init__(self, name, version, title, args, measures, program="blit", init="bench", env=None,
-                 label=None, repeat=1, window=False, suite=True, default=False, nightly=True, needs=()):
+                 label=None, repeat=1, window=False, suite=True, default=False, nightly=True, needs=(), prepare=None):
         self.name = name          # unique, what the tools are asked for by
         self.version = version    # up by one whenever what it does changes
         self.title = title        # what it does, for tables
@@ -89,6 +89,7 @@ class Scenario:
         self.default = default    # run by bench/compare when no scenario is named
         self.nightly = nightly and not window
         self.needs = needs        # test files made on demand: "real", "wave"
+        self.prepare = prepare    # blit's arguments for a run before each, not measured (a session to come back to; {root}: the folder run in)
 
 
 SCENARIOS = {}
@@ -221,6 +222,13 @@ add("session_memory", 1, "A working session's memory: 30 tabs, a language server
 add("startup_window", 1, "Starting on the 1 MB C file, in a window", ["--bench", "startup", "{data}/code-1m.txt"],
     [Measure("exec_to_first_frame_ms", "exec to the first frame", "ms"), Measure("ms.sdl_init", "SDL_Init", "ms")],
     program="launch", repeat=7, window=True)
+# Starting on a folder whose session brings back 30 tabs (the sources the
+# session_memory scenario opens), as a day starts: the session written by a
+# run before each, in the scratch folder.
+add("startup_session", 1, "Starting on a folder that brings back 30 tabs, in a window", ["--bench", "startup", "{root}"],
+    [Measure("exec_to_first_frame_ms", "exec to the first frame", "ms")], program="launch", repeat=7, window=True,
+    env={"BLIT_RECENT_FILE": "{tmp}/recent"},
+    prepare=off("--shot", "{tmp}/prepare.bmp", "--script", "folder:{root};" + "".join("open:src/%s.cpp;" % f for f in SESSION_FILES) + "frame;quit"))
 add("startup_window_log", 1, "Starting on the 1 GB log, in a window", ["--bench", "startup", "{data}/log-1g.txt"],
     [Measure("exec_to_first_frame_ms", "exec to the first frame", "ms")], program="launch", repeat=3, window=True)
 add("startup_floor", 1, "Starting an SDL program that draws nothing", [],
@@ -328,7 +336,7 @@ def write_inits(build):
 
 def command(s, build, data, tmp):
     build = os.path.abspath(build)
-    sub = {"{data}": data, "{build}": build, "{tmp}": tmp, "{size}": SIZE}
+    sub = {"{data}": data, "{build}": build, "{tmp}": tmp, "{size}": SIZE, "{root}": os.getcwd()}
 
     def fill(a):
         for k, v in sub.items():
@@ -359,6 +367,16 @@ def run_once(s, build, data, tmp, cwd, timeout=900):
     """Runs a scenario once: (its JSON lines, as text, relabelled; its stderr)."""
     argv, env = command(s, build, data, tmp)
     os.makedirs(tmp, exist_ok=True)
+    if s.prepare:
+        sub = {"{data}": data, "{tmp}": tmp, "{size}": SIZE, "{root}": os.path.abspath(cwd)}
+        ready = [os.path.join(os.path.abspath(build), "blit")]
+        for a in s.prepare:
+            for k, v in sub.items():
+                a = a.replace(k, v)
+            ready.append(a)
+        q = subprocess.run(ready, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout)
+        if q.returncode != 0:
+            raise RuntimeError("%s's preparation exited with %d: %s" % (s.name, q.returncode, q.stderr.decode("utf-8", "replace").strip()[-600:]))
     p = subprocess.run(argv, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout)
     out, err = p.stdout.decode("utf-8", "replace"), p.stderr.decode("utf-8", "replace")
     if p.returncode != 0:

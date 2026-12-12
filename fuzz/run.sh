@@ -6,7 +6,9 @@
 # (BUILD_DIR: fuzz/CMakeLists.txt's build.) The corpus each grows is kept
 # in OUT_DIR/corpus/NAME (default build-fuzz-out), and an input that
 # crashed one in OUT_DIR/crashes/NAME: run the fuzzer on that file alone
-# to see it again. Exit 1 if any crashed.
+# to see it again. fuzz/corpus/NAME holds inputs that crashed one once (put
+# one there when its bug is fixed): each is tried first, and seeds the
+# corpus. Exit 1 if any crashed.
 set -u
 build=${1:?usage: fuzz/run.sh BUILD_DIR [SECONDS] [OUT_DIR]}
 seconds=${2:-120}
@@ -24,8 +26,27 @@ seed vcd "$top"/tests/wave/*.vcd
 seed wavewire
 seed mat "$top"/tests/matlab/*.mat
 seed elf "$top"/tests/elf/*.elf "$top"/tests/faults/*.elf
+seed exr "$top"/tests/images/*.exr
+seed json "$top"/tests/*.json "$top"/tests/*/*.json "$top"/tests/*/*.ipynb "$top"/tests/*/*.sarif
+seed archive "$top"/tests/*/*.zip
+seed markdown "$top"/README.md "$top"/docs/*.md "$top"/tests/markdown/*.md
+seed xml "$top"/tests/*/*.svd "$top"/tests/*/*.xml "$top"/tests/*/*.slx
+seed wire
 failed=0
-for name in vcd wavewire mat elf; do
+names=$(cd "$build" && ls fuzz_* 2>/dev/null | sed 's/^fuzz_//')
+[ -n "$names" ] || { echo "no fuzz_* in $build" >&2; exit 1; }
+for name in $names; do
+    mkdir -p "$out/corpus/$name" "$out/crashes/$name"
+    # (the inputs that crashed it before, each first, alone: still fixed?)
+    for f in "$top"/fuzz/corpus/"$name"/*; do
+        [ -f "$f" ] || continue
+        cp "$f" "$out/corpus/$name/regress-$(basename "$f")"
+        if ! "$build/fuzz_$name" -rss_limit_mb=4096 -timeout=20 "$f" >"$out/$name-regress.log" 2>&1; then
+            failed=1
+            echo "fuzz_$name crashes again on fuzz/corpus/$name/$(basename "$f")"
+            grep -E "^(==[0-9]+==ERROR|SUMMARY)" "$out/$name-regress.log" | head -5
+        fi
+    done
     echo "== $name, $seconds s"
     if ! "$build/fuzz_$name" -max_total_time="$seconds" -rss_limit_mb=4096 -timeout=20 -print_final_stats=1 \
         -artifact_prefix="$out/crashes/$name/" "$out/corpus/$name" 2>"$out/$name.log"; then

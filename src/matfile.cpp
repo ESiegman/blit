@@ -27,16 +27,41 @@ enum : u8 {
 
 constexpr int kMostDepth = 64;  // (cells in cells in ...: a damaged file does not recurse without end)
 
-// Bytes read in the file's order (swapped where it is the other endian).
+// Bytes read in the file's order (swapped where it is the other endian),
+// and what the whole file may still take once read (shared by every reader
+// of it: a few bytes of a damaged or hostile file never ask for gigabytes).
 struct Reader {
     std::string_view b;
     bool swap = false;
+    u64* left = nullptr;
     u32 u32_at(size_t at) const {
         u32 v;
         std::memcpy(&v, b.data() + at, 4);
         return swap ? __builtin_bswap32(v) : v;
     }
+    bool take(u64 bytes) const {
+        if (!left) return true;
+        if (bytes > *left) return false;
+        *left -= bytes;
+        return true;
+    }
+    void give(u64 bytes) const {
+        if (left) *left += bytes;
+    }
 };
+
+// A number the file gives as a count, a size or a code, as one: 0 for NaN
+// or below 0, `most` past it (1e300 converted as it is would be undefined).
+u64 whole(double d, u64 most = ~0ull) {
+    if (!(d > 0)) return 0;
+    if (d >= static_cast<double>(most)) return most;
+    return static_cast<u64>(d);
+}
+
+// A number as an int64 (0 where it is none or past one's range).
+i64 to_i64(double d) { return std::isfinite(d) && std::fabs(d) < 9.2e18 ? static_cast<i64>(d) : 0; }
+
+constexpr u32 kMostCode = 0x10FFFF;  // (a character's code: Unicode's last)
 
 size_t type_size(u32 t) {
     switch (t) {
@@ -83,6 +108,7 @@ bool numbers(const Reader& r, const Element& e, std::vector<double>* out, std::v
     if (!sz) return *why = "a value's numbers are of an unknown type", false;
     const u64 n = e.data.size() / sz;
     if (n < want) return *why = "a value has fewer numbers than its size says", false;
+    if (!r.take(want * (exact ? 16 : 8))) return *why = "the file holds more than can be read here", false;
     const char* p = e.data.data();
     auto get = [&](size_t i, auto x) {
         std::memcpy(&x, p + i * sizeof x, sizeof x);
@@ -114,8 +140,8 @@ bool numbers(const Reader& r, const Element& e, std::vector<double>* out, std::v
             case miUINT16: case miUTF16: x = get(i, uint16_t{}); d = static_cast<double>(x); break;
             case miINT32: x = get(i, int32_t{}); d = static_cast<double>(x); break;
             case miUINT32: case miUTF32: x = get(i, uint32_t{}); d = static_cast<double>(x); break;
-            case miSINGLE: d = get(i, float{}); x = static_cast<i64>(d); break;
-            case miDOUBLE: d = get(i, double{}); x = std::isfinite(d) && std::fabs(d) < 9.2e18 ? static_cast<i64>(d) : 0; break;
+            case miSINGLE: d = get(i, float{}); x = to_i64(d); break;
+            case miDOUBLE: d = get(i, double{}); x = to_i64(d); break;
             case miINT64: x = get(i, int64_t{}); d = static_cast<double>(x); break;
             case miUINT64: {
                 const u64 u = get(i, uint64_t{});
@@ -150,8 +176,9 @@ bool value(const Reader& r, const Element& e, MatValue* v, int depth, u64 most, 
     z.next_in = reinterpret_cast<Bytef*>(const_cast<char*>(e.data.data()));
     z.avail_in = static_cast<uInt>(e.data.size());
     int rc = Z_OK;
+    const u64 cap = r.left ? std::min(most, *r.left) : most;
     while (rc == Z_OK) {
-        if (out.size() >= most) {
+        if (out.size() >= cap) {
             inflateEnd(&z);
             return *why = "a compressed value is larger than can be read here", false;
         }
@@ -164,11 +191,16 @@ bool value(const Reader& r, const Element& e, MatValue* v, int depth, u64 most, 
     }
     inflateEnd(&z);
     if (rc != Z_STREAM_END && out.size() < 8) return *why = "a compressed value is damaged", false;
-    Reader inner{out, r.swap};
+    // (The unpacked bytes count while they are read, and are given back after.)
+    const u64 held = out.size();
+    if (!r.take(held)) return *why = "the file holds more than can be read here", false;
+    Reader inner{out, r.swap, r.left};
     Element ie;
-    if (!element(inner, 0, &ie, why)) return false;
-    if (ie.type != miMATRIX) return *why = "a compressed value holds no matrix", false;
-    return matrix(inner, ie.data, v, depth, most, why);
+    bool ok = element(inner, 0, &ie, why);
+    if (ok && ie.type != miMATRIX) ok = (*why = "a compressed value holds no matrix", false);
+    if (ok) ok = matrix(inner, ie.data, v, depth, most, why);
+    r.give(held);
+    return ok;
 }
 
 bool matrix(const Reader& r, std::string_view body, MatValue* v, int depth, u64 most, std::string* why) {
@@ -179,14 +211,14 @@ bool matrix(const Reader& r, std::string_view body, MatValue* v, int depth, u64 
         return true;
     }
     // The element's own bytes as a reader of their own (offsets from 0).
-    const Reader in{body, r.swap};
+    const Reader in{body, r.swap, r.left};
     Element flags, dims, name;
     if (!element(in, 0, &flags, why) || !element(in, flags.next, &dims, why) || !element(in, dims.next, &name, why)) return false;
     if (flags.data.size() < 8) return *why = "a value's flags are damaged", false;
     {
         std::vector<double> f;
         if (!numbers(in, flags, &f, nullptr, 2, why)) return false;
-        const u32 word = static_cast<u32>(f[0]);
+        const u32 word = static_cast<u32>(whole(f[0], 0xFFFFFFFF));
         v->cls = static_cast<u8>(word & 0xFF);
         v->complex = (word >> 8) & 0x08;
         v->logical = (word >> 8) & 0x02;
@@ -203,10 +235,11 @@ bool matrix(const Reader& r, std::string_view body, MatValue* v, int depth, u64 
         MatValue ref;
         if (!value(in, inner, &ref, depth + 1, most, why)) return false;
         if (text_of(name.data) == "MCOS" && ref.cls == mxUINT32 && ref.re.size() >= 4 && ref.re[0] == 0xDD000000) {
-            const u64 nd = static_cast<u64>(ref.re[1]);
+            const u64 nd = whole(ref.re[1], ref.re.size());
             if (nd >= 2 && ref.re.size() >= 3 + nd) {
-                v->dims.assign(ref.re.begin() + 2, ref.re.begin() + 2 + static_cast<ptrdiff_t>(nd));
-                for (size_t i = 2 + nd; i < ref.re.size(); ++i) v->object.push_back(static_cast<u32>(ref.re[i]));
+                v->dims.clear();
+                for (u64 i = 0; i < nd; ++i) v->dims.push_back(whole(ref.re[2 + i]));
+                for (size_t i = 2 + nd; i < ref.re.size(); ++i) v->object.push_back(static_cast<u32>(whole(ref.re[i], 0xFFFFFFFF)));
             }
         } else {
             v->kids.push_back(std::move(ref));  // (the subsystem's FileWrapper__: its cell)
@@ -219,7 +252,7 @@ bool matrix(const Reader& r, std::string_view body, MatValue* v, int depth, u64 
         const u64 n = dims.data.size() / std::max<size_t>(1, type_size(dims.type));
         if (!numbers(in, dims, &d, nullptr, n, why)) return false;
         v->dims.clear();
-        for (const double x : d) v->dims.push_back(x < 0 ? 0 : static_cast<u64>(x));
+        for (const double x : d) v->dims.push_back(whole(x));
         while (v->dims.size() < 2) v->dims.push_back(1);
     }
     if (v->name.empty()) v->name = text_of(name.data);
@@ -241,6 +274,7 @@ bool matrix(const Reader& r, std::string_view body, MatValue* v, int depth, u64 
                     v->re.push_back(cp);
                     i += len;
                 }
+                if (!in.take(n * 8)) return *why = "the file holds more than can be read here", false;
                 v->re.resize(n, ' ');
                 return true;
             }
@@ -259,6 +293,7 @@ bool matrix(const Reader& r, std::string_view body, MatValue* v, int depth, u64 
             std::vector<double> rows, starts;
             std::vector<i64> irs, jcs;
             const u64 cols = v->dims.size() > 1 ? v->dims[1] : 1;
+            if (cols >= most / 8) return *why = "a value is larger than can be read here", false;
             if (!numbers(in, jc, &starts, &jcs, cols + 1, why)) return false;
             const u64 nz = static_cast<u64>(std::max<i64>(0, jcs.back()));
             if (!numbers(in, ir, &rows, &irs, nz, why)) return false;
@@ -272,6 +307,9 @@ bool matrix(const Reader& r, std::string_view body, MatValue* v, int depth, u64 
             return true;
         }
         case mxCELL: {
+            // (each cell at least a tag's 8 bytes of the value's own)
+            if (n > (body.size() - at) / 8) return *why = "a cell array has fewer cells than its size says", false;
+            if (!in.take(n * sizeof(MatValue))) return *why = "the file holds more than can be read here", false;
             v->kids.resize(n);
             for (u64 i = 0; i < n; ++i) {
                 Element c;
@@ -298,11 +336,14 @@ bool matrix(const Reader& r, std::string_view body, MatValue* v, int depth, u64 
             if (!element(in, at, &len, why) || !element(in, len.next, &names, why)) return false;
             std::vector<double> l;
             if (!numbers(in, len, &l, nullptr, 1, why)) return false;
-            const size_t each = static_cast<size_t>(l[0]);
+            const size_t each = whole(l[0], 4097);
             if (each == 0 || each > 4096) return *why = "a struct's field names are damaged", false;
             const size_t nf = names.data.size() / each;
-            for (size_t f = 0; f < nf; ++f) v->fields.push_back(text_of(names.data.substr(f * each, each)));
             at = names.next;
+            // (each value at least a tag's 8 bytes of the struct's own)
+            if (n * nf > (body.size() - at) / 8) return *why = "a struct has fewer values than its size says", false;
+            if (!in.take(n * nf * sizeof(MatValue))) return *why = "the file holds more than can be read here", false;
+            for (size_t f = 0; f < nf; ++f) v->fields.push_back(text_of(names.data.substr(f * each, each)));
             v->kids.resize(n * nf);
             for (u64 i = 0; i < n * nf; ++i) {
                 Element c;
@@ -365,7 +406,7 @@ std::string element_text(const MatValue& v, u64 i) {
     if (i >= v.re.size()) return {};
     if (v.cls == mxCHAR) {
         std::string s;
-        utf8(s, static_cast<u32>(v.re[i]));
+        utf8(s, static_cast<u32>(whole(v.re[i], kMostCode)));
         return s;
     }
     if (v.logical) return v.re[i] != 0 ? "true" : "false";
@@ -382,7 +423,7 @@ std::string char_row(const MatValue& v, u64 r) {
     std::string s;
     u32 high = 0;
     for (u64 i = r; i < v.re.size(); i += rows) {
-        const u32 c = static_cast<u32>(v.re[i]);
+        const u32 c = static_cast<u32>(whole(v.re[i], kMostCode));
         if (c >= 0xD800 && c < 0xDC00) {
             high = c;
             continue;
@@ -676,9 +717,17 @@ std::shared_ptr<TableSource> MatList::open_row(u64 r, std::string* where) const 
 }  // namespace
 
 u64 MatValue::count() const {
+    // (past 2^64: as many as can be, so that a damaged size is too large
+    // rather than wrapped round to a small one)
+    if (dims.empty()) return 0;
     u64 n = 1;
-    for (const u64 d : dims) n *= d;
-    return dims.empty() ? 0 : n;
+    bool over = false;
+    for (const u64 d : dims) {
+        if (d == 0) return 0;
+        if (n > ~0ull / d) over = true;
+        else n *= d;
+    }
+    return over ? ~0ull : n;
 }
 
 bool is_mat_path(std::string_view path) {
@@ -766,17 +815,18 @@ bool mat_read_v4(std::string_view bytes, MatFile* out, std::string* why, u64 mos
             const u64 nz = rows ? rows - 1 : 0;
             const u64 width = cols;
             if (width < 3 || !rows) return *why = "a MAT-file of MATLAB 4 with a sparse matrix not read (" + v.name + ")", false;
-            v.dims = {static_cast<u64>(std::max(0.0, re[nz])), static_cast<u64>(std::max(0.0, re[rows + nz]))};
+            v.dims = {whole(re[nz]), whole(re[rows + nz])};
+            if (v.dims[1] >= most / 8) return *why = "a MAT-file of MATLAB 4 with a sparse matrix larger than can be read here (" + v.name + ")", false;
             v.complex = width >= 4;
             std::vector<u64> order(nz);
             for (u64 k = 0; k < nz; ++k) order[k] = k;
             std::ranges::stable_sort(order, [&](u64 a, u64 b) { return re[rows + a] < re[rows + b]; });  // (by column)
             std::vector<i64> irs, jcs(v.dims[1] + 1, 0);
             for (const u64 k : order) {
-                irs.push_back(static_cast<i64>(re[k]) - 1);
+                irs.push_back(to_i64(re[k]) - 1);
                 v.re.push_back(re[2 * rows + k]);
                 if (v.complex) v.im.push_back(re[3 * rows + k]);
-                const u64 c = static_cast<u64>(std::max(1.0, re[rows + k])) - 1;
+                const u64 c = std::max<u64>(1, whole(re[rows + k])) - 1;
                 if (c < v.dims[1]) ++jcs[c + 1];
             }
             for (size_t c = 1; c < jcs.size(); ++c) jcs[c] += jcs[c - 1];
@@ -1062,6 +1112,11 @@ bool zone_offset(const std::string& tz, i64 t, i32* off, std::string* abbr) {
 constexpr const char* kMonths[] = {"January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"};
 constexpr const char* kDaysOfWeek[] = {"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"};
 
+// (Milliseconds a datetime may be from 1970 to be shown as a date: some
+// three million years; past that it is shown as Inf, as no clock is.)
+constexpr double kMostMs = 1e17;
+bool dated(double ms) { return std::isfinite(ms) && std::fabs(ms) < kMostMs; }
+
 std::string padded(i64 x, int n) {
     std::string s = std::to_string(x < 0 ? -x : x);
     while (static_cast<int>(s.size()) < n) s.insert(s.begin(), '0');
@@ -1077,16 +1132,16 @@ std::string offset_text(i32 off, bool colon) {
 // when every one of them is at midnight.
 std::string default_datetime_format(const std::vector<double>& wall_ms) {
     for (const double ms : wall_ms)
-        if (std::isfinite(ms) && floor_div(static_cast<i64>(std::floor(ms)), 86400000) * 86400000 != static_cast<i64>(std::floor(ms))) return "dd-MMM-uuuu HH:mm:ss";
+        if (dated(ms) && floor_div(static_cast<i64>(std::floor(ms)), 86400000) * 86400000 != static_cast<i64>(std::floor(ms))) return "dd-MMM-uuuu HH:mm:ss";
     return "dd-MMM-uuuu";
 }
 
 std::string datetime_at(double ms, std::string_view format, std::string_view tz, i32 off, const std::string& abbr) {
     if (std::isnan(ms)) return "NaT";
-    if (std::isinf(ms)) return ms < 0 ? "-Inf" : "Inf";
-    const i64 whole = static_cast<i64>(std::floor(ms));
-    const double frac_ms = ms - static_cast<double>(whole);
-    const i64 local = whole + static_cast<i64>(off) * 1000;
+    if (!dated(ms)) return ms < 0 ? "-Inf" : "Inf";
+    const i64 at = static_cast<i64>(std::floor(ms));
+    const double frac_ms = ms - static_cast<double>(at);
+    const i64 local = at + static_cast<i64>(off) * 1000;
     const i64 days = floor_div(local, 86400000);
     const i64 in_day = local - days * 86400000;
     i64 y;
@@ -1163,7 +1218,7 @@ std::string datetime_at(double ms, std::string_view format, std::string_view tz,
 std::string mat_datetime_text(double ms, std::string_view format, std::string_view tz) {
     i32 off = 0;
     std::string abbr;
-    if (!tz.empty() && std::isfinite(ms) && !zone_offset(std::string(tz), floor_div(static_cast<i64>(std::floor(ms)), 1000), &off, &abbr)) abbr = std::string(tz);
+    if (!tz.empty() && dated(ms) && !zone_offset(std::string(tz), floor_div(static_cast<i64>(std::floor(ms)), 1000), &off, &abbr)) abbr = std::string(tz);
     const std::string fallback = default_datetime_format({ms + off * 1000.0});
     return datetime_at(ms, format.empty() ? std::string_view(fallback) : format, tz, off, abbr);
 }
@@ -1194,7 +1249,7 @@ std::string mat_duration_text(double ms, std::string_view format) {
     // (rounded to what is shown: the last field's unit, or the fraction's)
     double unit = frac ? 1000.0 / std::pow(10.0, frac) : head.ends_with("mm") ? 60000.0 : 1000.0;
     a = std::round(a / unit) * unit;
-    u64 rest = static_cast<u64>(a);
+    u64 rest = whole(a);
     std::string out = neg ? "-" : "";
     const u64 msd = rest % 1000;
     const u64 secs = rest / 1000;
@@ -1235,7 +1290,7 @@ struct Mcos {
 
     bool read(const MatValue& blob) {
         std::string b;
-        for (const double x : blob.re) b += static_cast<char>(static_cast<u8>(x));
+        for (const double x : blob.re) b += static_cast<char>(static_cast<u8>(whole(x, 255)));
         auto u = [&](size_t at) {
             u32 v = 0;
             if (at + 4 <= b.size()) std::memcpy(&v, b.data() + at, 4);
@@ -1276,10 +1331,11 @@ bool is_reference(const MatValue& v) { return v.cls == mxUINT32 && v.re.size() >
 
 // A uint32 reference (a table's columns hold them so) as the object it names.
 void as_object(MatValue& v, const std::string& class_name) {
-    const u64 nd = static_cast<u64>(v.re[1]);
+    const u64 nd = whole(v.re[1], v.re.size() - 2);
     std::vector<u32> ids;
-    for (size_t i = 2 + nd; i < v.re.size(); ++i) ids.push_back(static_cast<u32>(v.re[i]));
-    v.dims.assign(v.re.begin() + 2, v.re.begin() + 2 + static_cast<ptrdiff_t>(std::min<u64>(nd, v.re.size() - 2)));
+    for (size_t i = 2 + nd; i < v.re.size(); ++i) ids.push_back(static_cast<u32>(whole(v.re[i], 0xFFFFFFFF)));
+    v.dims.clear();
+    for (u64 i = 0; i < nd; ++i) v.dims.push_back(whole(v.re[2 + i]));
     v.re.clear();
     v.cls = mxOPAQUE;
     v.class_name = class_name;
@@ -1351,10 +1407,11 @@ void decode(const Mcos& m, MatValue& v, int depth) {
         if (!any || any->ints.size() < 2) return void(v.note = "a string damaged");
         const std::vector<i64>& a = any->ints;
         const u64 nd = static_cast<u64>(a[1]);
-        if (nd < 2 || a.size() < 2 + nd) return void(v.note = "a string damaged");
-        v.dims.assign(a.begin() + 2, a.begin() + 2 + static_cast<ptrdiff_t>(nd));
+        if (nd < 2 || nd > a.size() - 2) return void(v.note = "a string damaged");
+        v.dims.clear();
+        for (u64 i = 0; i < nd; ++i) v.dims.push_back(static_cast<u64>(std::max<i64>(0, a[2 + i])));
         const u64 n = v.count();
-        if (a.size() < 2 + nd + n) return void(v.note = "a string damaged");
+        if (n > a.size() - 2 - nd) return void(v.note = "a string damaged");
         u64 unit = 0;  // (the UTF-16 units, four to a uint64, after the lengths)
         const size_t base = 2 + nd + n;
         for (u64 i = 0; i < n; ++i) {
@@ -1388,13 +1445,13 @@ void decode(const Mcos& m, MatValue& v, int depth) {
         const MatValue* tz = prop("tz");
         const std::string format = fmt ? chars_of(*fmt) : std::string(), zone = tz ? chars_of(*tz) : std::string();
         v.dims = data->dims;
-        const u64 n = data->count();
+        const u64 n = std::min<u64>(data->count(), data->re.size());
         std::vector<double> ms(n), wall(n);
-        for (u64 i = 0; i < n && i < data->re.size(); ++i) {
+        for (u64 i = 0; i < n; ++i) {
             ms[i] = data->re[i] + (i < data->im.size() ? data->im[i] : 0.0);
             i32 off = 0;
             std::string abbr;
-            if (!zone.empty() && std::isfinite(ms[i])) zone_offset(zone, floor_div(static_cast<i64>(std::floor(ms[i])), 1000), &off, &abbr);
+            if (!zone.empty() && dated(ms[i])) zone_offset(zone, floor_div(static_cast<i64>(std::floor(ms[i])), 1000), &off, &abbr);
             wall[i] = ms[i] + off * 1000.0;
         }
         const std::string use = format.empty() ? default_datetime_format(wall) : format;
@@ -1416,7 +1473,7 @@ void decode(const Mcos& m, MatValue& v, int depth) {
         if (!names || !codes) return void(v.note = "a categorical damaged");
         v.dims = codes->dims;
         for (u64 i = 0; i < codes->count() && i < codes->re.size(); ++i) {
-            const u64 c = static_cast<u64>(codes->re[i]);
+            const u64 c = whole(codes->re[i]);
             v.texts.push_back(c == 0 || c > names->kids.size() ? "<undefined>" : chars_of(names->kids[c - 1]));
         }
         return;
@@ -1426,7 +1483,7 @@ void decode(const Mcos& m, MatValue& v, int depth) {
         const MatValue* varnames = prop("varnames");
         const MatValue* rownames = prop("rownames");
         const MatValue* nrows = prop("nrows");
-        const u64 rows = nrows && !nrows->re.empty() ? static_cast<u64>(nrows->re[0]) : 0;
+        const u64 rows = nrows && !nrows->re.empty() ? whole(nrows->re[0]) : 0;
         v.dims = {rows, data->kids.size()};
         for (size_t c = 0; c < data->kids.size(); ++c) {
             MatValue col = std::move(data->kids[c]);
@@ -1458,11 +1515,12 @@ void read_objects(MatFile* out, bool swap, u64 most) {
     for (const MatValue& v : out->vars) any = any || (v.cls == mxOPAQUE && !v.object.empty()) || !v.kids.empty();
     if (sub == out->vars.end()) return;
     std::string bytes;
-    for (const double x : sub->re) bytes += static_cast<char>(static_cast<u8>(x));
+    for (const double x : sub->re) bytes += static_cast<char>(static_cast<u8>(whole(x, 255)));
     out->vars.erase(sub);
     if (!any || bytes.size() < 16) return;
     // (its data as a MAT-file's after its header: 8 bytes, the last two "IM" or "MI")
-    Reader r{bytes, swap};
+    u64 left = most;
+    Reader r{bytes, swap, &left};
     Element e;
     std::string why;
     MatValue wrap;
@@ -1492,7 +1550,8 @@ bool mat_read(std::string_view bytes, MatFile* out, std::string* why, u64 most) 
     out->header = text_of(bytes.substr(0, 116));
     while (!out->header.empty() && out->header.back() == ' ') out->header.pop_back();
     // ("MI" written as a 16-bit number: read as "IM", the file is little-endian)
-    Reader r{bytes};
+    u64 left = most;  // (what the whole file may take once read)
+    Reader r{bytes, false, &left};
     bool little = false;
     if (bytes[126] == 'I' && bytes[127] == 'M') little = true;
     else if (bytes[126] == 'M' && bytes[127] == 'I') little = false;

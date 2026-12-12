@@ -31,6 +31,7 @@
 #include <unordered_map>
 
 #include "app.hpp"
+#include "git.hpp"
 #include "buildscan.hpp"
 #include "fsio.hpp"
 #include "cmakeproj.hpp"
@@ -986,7 +987,7 @@ void App::test_run_touched() {
         test_find();
         return notify("Looking for the tests\xE2\x80\xA6");
     }
-    host_run({}, {"sh", "-c", "git diff HEAD --name-only --no-renames 2>/dev/null || git diff --name-only; git ls-files -o --exclude-standard | sed 's/^/?/'"}, root, [this, root](int, const std::string& out, const std::string&) {
+    host_run({}, {"sh", "-c", git_guard_sh(root) + "git diff HEAD --name-only --no-renames 2>/dev/null || git diff --name-only; git ls-files -o --exclude-standard | sed 's/^/?/'"}, root, [this, root](int, const std::string& out, const std::string&) {
         // (A new file counts when it is a source file of the project's, not a
         // cache a run left: __pycache__, .pytest_cache.)
         const std::vector<ArchFile> files = arch_files(root);

@@ -15,6 +15,7 @@
 #include <set>
 
 #include "app.hpp"
+#include "git.hpp"
 #include "fsio.hpp"
 #include "json.hpp"
 
@@ -197,10 +198,10 @@ void App::prov_ended(const std::string& dir, const std::string& cmd, const std::
             r.inputs.push_back(std::move(f));
         }
         std::string out;
-        if (fs_run(root, "git rev-parse --short=10 HEAD", &out, 5000)) {
+        if (fs_run(root, git_guard_sh(root) + "git rev-parse --short=10 HEAD", &out, 5000)) {
             while (!out.empty() && (out.back() == '\n' || out.back() == '\r')) out.pop_back();
             r.commit = out;
-            fs_run(root, "git status --porcelain --untracked-files=no", &out, 5000);
+            fs_run(root, git_guard_sh(root) + "git status --porcelain --untracked-files=no", &out, 5000);
             r.dirty = out.find_first_not_of(" \n") != std::string::npos;
         }
         const std::string state = project_state(root, "runs");

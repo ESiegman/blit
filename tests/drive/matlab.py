@@ -317,7 +317,11 @@ def test_command_window(t):
         "matlab: ready (blit's)"])
     got = session(t, "workdir:%s;frame;command:Open the MATLAB command window;key:Up;frame;matlabconsole;key:Up;key:Up;frame;matlabconsole" % P, P + "/main.m")
     t.check("the next blit: the lines typed before, the last first", [l.split(" | ")[-1] for l in got[-2:]], ["> plx = 2", "> error('bad')"])
-    # (Opened while MATLAB starts, the first line says so, until it is ready.)
+    # (Opened while MATLAB starts, the first line says so, until it is ready.
+    # A sanitizer's blit is slow enough to its first frame that MATLAB is
+    # ready by then: not checked there.)
+    if t.sanitized:
+        t.skip("a sanitizer's build: MATLAB is ready before the first frame")
     out = t.once("workdir:%s;frame;command:Open the MATLAB command window;frame;matlabconsole;matlabwait;matlabcmd:y = 2;matlabanswered;frame;matlabconsole" % P, P + "/main.m", size="1400x800", env=dict(SESSION))
     heads = [l.split(" | ")[1].replace(t.dir, "@") for l in out if l.startswith(">")][-2:]
     t.check("the first line: starting, then not once it is ready", heads, [
