@@ -678,9 +678,9 @@ void App::matlab_start_far(const std::string& host, const std::string& root) {
             out = out.substr(0, out.find('\n'));
             while (!out.empty() && (out.back() == '\r' || out.back() == ' ')) out.pop_back();
             return [this, host, out] {
-                MatlabUi& m = matlab_ui();
-                m.far_looking = false;
-                if (m.far_host == host) m.far_program = out;
+                MatlabUi& u = matlab_ui();
+                u.far_looking = false;
+                if (u.far_host == host) u.far_program = out;
                 dirty_ = true;
                 matlab_tick();
             };
