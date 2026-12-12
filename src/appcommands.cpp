@@ -103,6 +103,7 @@ constexpr u32 kNeedFpga = App::kNeedFpga, kNeedHdl = App::kNeedHdl, kNeedMcu = A
 // plugin's menu key or a mapping that names one the old way still finds it.
 constexpr std::pair<std::string_view, std::string_view> kRenamed[] = {
     {"Toggle soft wrap", "Soft wrap (on or off)"},
+    {"Run the build task", "Run the chosen task"},  // (it runs a run configuration too, once one is chosen)
     {"Toggle distraction-free mode", "Distraction-free mode (on or off)"},
     {"Toggle presentation mode", "Presentation mode (on or off)"},
     {"Replace: keep each match's case, or not", "Replace: keep each match's case (on or off)"},
@@ -269,6 +270,7 @@ constexpr NeedOf kNeeds[] = {
         {"Open the Tcl console\xE2\x80\xA6", kNeedFpga},
         {"Send the lines to the Tcl console", kNeedFpga},
         {"End the Tcl session", kNeedFpga},
+        {"Open the routed checkpoint in the Tcl console", kNeedFpga},
         {"Explain the Vivado message", kNeedFpga},
         {"Show Vivado's messages explained", kNeedFpga},
         {"Hide the picked Vivado message in the project", kNeedFpga},
@@ -1836,13 +1838,10 @@ std::vector<std::string> App::commands_with_key(const SDL_KeyboardEvent& k) cons
     return out;
 }
 
-// Commands that were renamed: an init.lua, a plugin or a key mapping written
-// with the old name still finds the command.
+// Commands that were renamed (kRenamed): an init.lua, a plugin or a key
+// mapping written with the old name still finds the command.
 namespace {
 std::string_view command_renamed(std::string_view title) {
-    static constexpr std::pair<std::string_view, std::string_view> kRenamed[] = {
-        {"Run the build task", "Run the chosen task"},  // (it runs a run configuration too, once one is chosen)
-    };
     for (const auto& [was, now] : kRenamed)
         if (title == was) return now;
     return title;

@@ -419,15 +419,15 @@ struct Fst {
             if (!et) return;
             std::vector<std::pair<u64, std::string>> values;
             for (u32 i = 0; i < et->elem_count; ++i) {
-                const std::string_view lit = et->literal_arr[i] ? et->literal_arr[i] : "", val = et->val_arr[i] ? et->val_arr[i] : "";
+                const std::string_view lit = et->literal_arr[i] ? et->literal_arr[i] : "", bits = et->val_arr[i] ? et->val_arr[i] : "";
                 // (its value as bits, "0101", as Verilator writes them; else a number)
                 u64 v = 0;
-                bool ok = !val.empty() && val.size() <= 64;
-                if (ok && val.find_first_not_of("01") == std::string_view::npos) {
-                    for (const char c : val) v = v << 1 | static_cast<u64>(c == '1');
+                bool ok = !bits.empty() && bits.size() <= 64;
+                if (ok && bits.find_first_not_of("01") == std::string_view::npos) {
+                    for (const char c : bits) v = v << 1 | static_cast<u64>(c == '1');
                 } else if (ok) {
-                    const auto r = std::from_chars(val.data(), val.data() + val.size(), v);
-                    ok = r.ec == std::errc() && r.ptr == val.data() + val.size();
+                    const auto r = std::from_chars(bits.data(), bits.data() + bits.size(), v);
+                    ok = r.ec == std::errc() && r.ptr == bits.data() + bits.size();
                 }
                 if (ok && !lit.empty()) values.emplace_back(v, std::string(lit));
             }
