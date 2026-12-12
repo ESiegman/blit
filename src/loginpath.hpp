@@ -1,4 +1,6 @@
 #pragma once
+// The PATH a login shell would have, for a blit started from the Finder,
+// the Dock or a desktop file.
 
 namespace blit {
 

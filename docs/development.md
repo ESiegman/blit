@@ -17,6 +17,11 @@ programs plugins run.
 
 ## Layout
 
+[layout.md](layout.md) lists every module in src/, under the library it
+is compiled into, with what its first comment says it is (written by
+`.github/ci/layout.py build-debug`, and checked current in CI). The main
+ones:
+
 ```
 src/buffer.*    piece tree, loading, saving
 src/editor.*    cursor, selection, movement, edits, undo

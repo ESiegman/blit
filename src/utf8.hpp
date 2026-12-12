@@ -1,4 +1,6 @@
 #pragma once
+// UTF-8 decoded, and Unicode as the layout needs it: how wide each
+// character is, and which join the grapheme cluster before them.
 #include "common.hpp"
 
 namespace blit {

@@ -1,3 +1,6 @@
+// blit's start: its arguments (files, --version, --drive, --bench...), a
+// blit started apart from the terminal, files handed to a blit already
+// running, then the App.
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
