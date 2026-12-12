@@ -898,6 +898,7 @@ std::vector<Leaf> leader_tree() {
     cmd("tx", "stop broadcasting", "Stop broadcasting typing");
     cmd("ty", "choose python\xE2\x80\xA6", "Choose the project's Python\xE2\x80\xA6");
     cmd("tl", "lines as text", "Open the terminal's lines as text");
+    cmd("tP", "report as problems", "Read the terminal's report as problems");
     cmd("tf", "follow file", "Follow the file as it grows");
     cmd("tT", "Tcl console\xE2\x80\xA6", "Open the Tcl console\xE2\x80\xA6");
     cmd("tk", "previous prompt", "Go to the previous prompt");
@@ -922,6 +923,7 @@ std::vector<Leaf> leader_tree() {
     cmd("xf", "files not read", "Show the files the language servers could not read");
     cmd("xb", "merge build + LSP", "Merge the build's and the language servers' problems, or keep them apart");
     cmd("xg", "system log", "Show the system log");
+    cmd("xL", "file as a log", "Read the file as a log");
     cmd("xu", "unmute messages\xE2\x80\xA6", "Unmute messages\xE2\x80\xA6");
     cmd("xc", "dismiss messages", "Dismiss the messages");
     cmd("xo", "press message's button", "Press the message's button");

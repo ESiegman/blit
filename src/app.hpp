@@ -841,7 +841,8 @@ private:
     bool schematic_key(const SDL_KeyboardEvent& k);
     bool schematic_idle() const;                   // (tests) nothing being made
     std::string schematic_dump();                  // (tests) the tab in front's schematic
-    void schematic_paint(u64 doc, SchView& v, bool relayout);  // (its module laid out again or not, painted on a thread)
+    void schematic_paint(u64 doc, SchView& v, bool relayout);
+    void schematic_choose(Doc& d, SchView& v);  // (v.choose_name's node chosen, the view zoomed to it)  // (its module laid out again or not, painted on a thread)
     void schematic_make(u64 doc, const SchView& v, int mode);  // (yosys on a thread: 0 RTL, 1 state machines, 2 gates)
     void schematic_cone(SchView& v, bool fresh);                // (the gate view's cone of the module shown, made again from its roots when fresh)
     std::shared_ptr<ImageView> picture_view(const std::string& name);
@@ -859,6 +860,7 @@ private:
     void fwimage_done();
     bool fwimage_busy() const;
     bool fwimage_key(const SDL_KeyboardEvent& k);
+    void fwimage_disassemble(const std::string& elf, u16 machine, const std::string& name, u64 addr, u64 len);  // (d on a function: its instructions, by the toolchain's objdump, in a tab)
     std::string fwimage_board_image();
     void fwimage_compare_ask();
     void fwimage_readback();
@@ -1397,6 +1399,7 @@ private:
     void docs_open(const std::string& title, std::string markdown, const std::string& url = {});
     bool docs_key(const SDL_KeyboardEvent& k);
     void docs_from_hover(const std::string& word);
+    void matlab_help(const std::string& name);  // K on a MATLAB name: its help, the project's file's or MATLAB's (appdocs.cpp)
     bool docs_k();
     bool hover_to_docs();
     bool periph_hover(u64 off, bool ask = true);  // (ask false: only whether there is one there)
@@ -1528,6 +1531,7 @@ private:
     struct LogUi;
     std::shared_ptr<LogUi> log_ui_;
     void log_open();
+    void log_file_open();  // "Read the file as a log" (applog.cpp)
     void log_done();
     void log_fill(Doc& d);
     bool log_key(const SDL_KeyboardEvent& k);
@@ -3334,6 +3338,7 @@ private:
     bool term_lines(const Doc& d, TermLines* out);
     void term_view_line(const Doc& d, u64 line);
     void term_lines_tab();
+    void term_report_problems(u64 doc = 0);  // what a terminal printed read as a build's output: a sanitizer's report, as problems (appterm.cpp)
     bool term_click_text(const std::string& text);       // (tests) Cmd+click on this text in a terminal on show
     void term_end();
     // Its shell's commands (OSC 133): the prompt before or after the one
@@ -3549,6 +3554,7 @@ private:
     void debug_restart();  // the session ended and started again as it was (built again first, as F5 builds)
     std::string debug_in_terminal(const std::string& arguments);  // (the debugger's runInTerminal: a terminal tab running it; what blit answers)
     u64 debug_terminal(const std::string& dir, const std::string& command, const std::string& title);  // (a terminal tab for the program's input and output)
+    std::unordered_map<u64, std::function<void(int status)>> term_ended_;  // (a terminal's program ended: told, once, by term_sync)
     void debug_attach_pick();
     void debug_attach(i64 pid);
     void debug_ranks();
@@ -4806,6 +4812,8 @@ private:
     void tcl_enter();
     void tcl_command(const std::string& cmd);
     void tcl_sync();
+    std::map<std::string, i64> tcl_reports(const std::string& dir);
+    void tcl_reports_taken(const std::string& cmd, const std::string& output);
     void tcl_object_go(const std::string& name, const std::string& kind);
     void tcl_complete();
     bool tcl_doc(const Doc& d) const;
@@ -4836,7 +4844,7 @@ private:
     bool pins_ball_here(u32* row, u32* col);
     void pins_info();
     bool pins_doc(const Doc& d) const;
-    void pins_assign_here(std::string pin);  // (by value: the package it names is read again inside)
+    void pins_assign_here(std::string pin, std::string port = {}, bool asked = false);  // (by value: the package it names is read again inside; port: the one chosen; asked: put there even if another is on it)
     bool pins_key(const SDL_KeyboardEvent& k);
     bool pins_mouse_up();  // (a port's row dragged onto a ball or a board's element)
     const PinCell* pins_cell_at(u64 off);

@@ -15,6 +15,7 @@
 #include <functional>
 
 #include "app.hpp"
+#include "buildscan.hpp"
 #include "build.hpp"
 #include "cmakeproj.hpp"
 #include "flash.hpp"
@@ -353,6 +354,8 @@ void App::term_sync() {
                 else notify(body.empty() ? head : head + ": " + body);
             }
             if (!n.printed.empty()) ports_printed(TermTabs::host(v), std::move(n.printed));  // (there: addresses its programs printed, offered)
+            if (n.sanitizer)  // (a sanitizer's report in a shell's output: its stacks offered as problems)
+                notify_act("A sanitizer's report in " + d.title, 0, "Read it as problems", [this, id = d.id] { term_report_problems(id); });
             if (n.follow) {  // (a follow-file tab's: the problems in its lines under its name in the Problems tab; its end said, its tab kept)
                 if (n.found_new) build_crashes(d.id, d.title, std::move(n.found));
                 if (n.ended && !d.term_closed) {
@@ -377,6 +380,11 @@ void App::term_sync() {
             if (!n.title.empty() && d.title != n.title) d.title = n.title;
             if (!n.ended || d.term_closed) continue;
             d.term_closed = true;
+            if (const auto then = term_ended_.find(d.id); then != term_ended_.end()) {  // (one asked to be told: rr's recording, offered for replay)
+                std::function<void(int)> fn = std::move(then->second);
+                term_ended_.erase(then);
+                fn(n.lost ? -1 : n.status);
+            }
             if (TermTabs::keep(v)) {  // (a build's: how it went, and the time it took; one that never started has said why)
                 // (A flash whose board went to run what was written before
                 // the tool's last question, which the tool calls a failure:
@@ -1124,6 +1132,29 @@ void App::term_lines_tab() {
     panel_focus(false);
     scroll_to_cursor();
     dirty_ = true;
+}
+
+// "Read the terminal's report as problems": what the terminal in front (or
+// the one given) printed, read as a build's output is (a sanitizer's
+// report, its stacks; a compiler's errors), into the Problems tab under its
+// name, in place of what it gave before.
+void App::term_report_problems(u64 doc) {
+    Doc* from = doc ? find_doc(doc) : pane_->doc && pane_->doc->term ? pane_->doc : nullptr;
+    for (const std::unique_ptr<Pane>& p : panes_)
+        if (!from && p->doc && p->doc->term) from = p->doc;
+    if (!from || !from->term) return notify("No terminal to read a report from");
+    TermLines lines;
+    term_lines(*from, &lines);
+    std::string dir = TermTabs::cwd_now(*from->term);
+    if (dir.empty()) dir = TermTabs::folder(*from->term);
+    BuildScan scan(dir);
+    scan.feed(lines.text);
+    scan.finish();
+    std::vector<BuildProblem> found = std::move(scan.found());
+    if (found.empty()) return notify("Nothing in " + from->title + "'s lines reads as a problem", 1);
+    const size_t n = found.size();
+    build_given("Terminal: " + from->title, "terminal", std::move(found));
+    notify(std::to_string(n) + (n == 1 ? " problem" : " problems") + " from " + from->title + ", in the Problems tab");
 }
 
 // For the tests' driver: a terminal tab's screen, as JSON members (its

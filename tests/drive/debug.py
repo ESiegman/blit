@@ -197,6 +197,18 @@ def test_an_rr_replay_stepped_back(t):
     check(t, "replayed: forwards to the breakpoint, then a line back", " / ".join("%s %s" % s for s in stops[-2:]), "breakpoint main@16 / step main@15")
 
 
+def test_an_rr_recording_offered_for_replay(t):
+    # "Record the program with rr": once the recording ends well, replaying
+    # it offered there and then (an rr here that only makes its folder).
+    if mac():
+        return t.skip("rr is Linux's")
+    setup(t)
+    t.write("bin/rr", '#!/bin/sh\nmkdir -p "$3"\n', 0o755)
+    env = {"PATH": t.path("bin") + ":" + os.environ.get("PATH", "")}
+    got = run(t, "debug:program=%s;command:Record the program with rr;messagewait:Recorded count;toastdump" % t.path("here/count"), env=env)
+    t.check("recorded: Replay offered", "Recorded count with rr" in got and "Replay" in got, True)
+
+
 def test_the_projects_own_debugger_commands(t):
     # The project's .lldbinit (lldb-dap's initCommands) or .gdbinit (gdb's,
     # before the program runs): a breakpoint of its own, stopped at.

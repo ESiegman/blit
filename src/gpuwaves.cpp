@@ -80,7 +80,7 @@ std::vector<GpuWave> read_gpu_waves(std::string_view text) {
     return out;
 }
 
-std::string gpu_waves_text(const std::vector<GpuWave>& waves, const std::string& filter, std::vector<i64>* thread_of) {
+std::string gpu_waves_text(const std::vector<GpuWave>& waves, const std::string& filter, std::vector<i64>* thread_of, const std::string& root) {
     thread_of->clear();
     std::string out;
     auto add = [&](const std::string& l, i64 thread) {
@@ -93,7 +93,12 @@ std::string gpu_waves_text(const std::vector<GpuWave>& waves, const std::string&
         if (g.current) cur = &g;
         if (std::ranges::find(dispatches, g.dispatch) == dispatches.end()) dispatches.push_back(g.dispatch);
     }
-    auto where = [](const GpuWave& g) { return g.file.empty() ? std::string("(no source)") : g.file + ":" + std::to_string(g.line); };
+    auto where = [&](const GpuWave& g) {
+        if (g.file.empty()) return std::string("(no source)");
+        std::string_view f = g.file;
+        if (!root.empty() && f.starts_with(root) && f.size() > root.size() && f[root.size()] == '/') f.remove_prefix(root.size() + 1);
+        return std::string(f) + ":" + std::to_string(g.line);
+    };
     auto name = [](const GpuWave& g) { return g.group + "/" + std::to_string(g.index); };
     std::string head = std::to_string(waves.size()) + (waves.size() == 1 ? " GPU wave" : " GPU waves") + " in " + std::to_string(dispatches.size()) +
                        (dispatches.size() == 1 ? " dispatch" : " dispatches");

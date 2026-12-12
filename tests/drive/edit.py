@@ -84,6 +84,23 @@ def test_brackets_and_quotes(t):
             "int f() { /     g(x); /     h( /         n /     ), / } /  @ 5:6")
     t.check("a closer typed after text on its line is typed", run(t, "key:Down;key:End;key:Return;text:s ;text:{;key:Return;text:a ;text:}", F),
             "int f() { /     g(x); /     s { /         a } /     } / } /  @ 4:12")
+    # C's own: the one statement under an "if (x)" with no brace a level in,
+    # and back after it; a "{" alone under it as far in as it; a label as
+    # far out as its block, what is under it a level in.
+    t.check("C: the statement under an if with no brace a level in", run(t, "key:Down;key:End;key:Return;text:if (x);key:Return;text:y", F),
+            "int f() { /     g(x); /     if (x) /         y / } /  @ 4:10")
+    t.write("b.c", "int f() {\n    if (x)\n        while (y)\n            z();\n}\n")
+    t.check("C: and after it, back as far as the outermost head", run(t, "key:Down;key:Down;key:Down;key:End;key:Return;text:w", t.path("b.c")),
+            "int f() { /     if (x) /         while (y) /             z(); /     w / } /  @ 5:6")
+    t.check("C: a brace alone under it, as far in as the if", run(t, "key:Down;key:End;key:Return;text:if (x);key:Return;text:{", F),
+            "int f() { /     g(x); /     if (x) /     {} / } /  @ 4:6")
+    t.check("and in Vim's Insert mode", run(t, "text:jo;text:if (x);key:Return;text:{;key:Escape", F, init="vim"),
+            "int f() { /     g(x); /     if (x) /     {} / } /  @ 4:5")
+    t.write("c.cpp", "class A {\n    int x;\n};\n")
+    t.check("C++: public: as far out as the class, what is under it a level in", run(t, "key:Down;key:End;key:Return;text:public:;key:Return;text:int y", t.path("c.cpp")),
+            "class A { /     int x; / public: /     int y / }; /  @ 4:10")
+    t.check("and in Vim's Insert mode", run(t, "text:jo;text:public:;key:Return;text:int y;key:Escape", t.path("c.cpp"), init="vim"),
+            "class A { /     int x; / public: /     int y / }; /  @ 4:9")
 
 
 def test_enter_without_vim(t):

@@ -26,6 +26,8 @@
 #include "htmldoc.hpp"
 #include "keymap.hpp"
 #include "lsp.hpp"
+#include "matlab.hpp"
+#include "matlabsession.hpp"
 #include "remote.hpp"
 #include "wake.hpp"
 
@@ -818,17 +820,93 @@ void App::pydoc_open(const std::string& name) {
                   "case \"$o\" in ''|'No Python documentation found'*) echo none ;; *) echo text; printf '%s\\n' \"$o\" ;; esac");
 }
 
+// A MATLAB file's help: the comment block after its function (or
+// classdef) line, or at its top, its H1 line first, as MATLAB's help reads
+// it. Empty: it has none.
+static std::string matlab_help_block(std::string_view text) {
+    std::string out;
+    bool in_block = false, past_head = false;
+    for (size_t at = 0; at < text.size();) {
+        const size_t nl = std::min(text.find('\n', at), text.size());
+        std::string_view t = text.substr(at, nl - at);
+        at = nl + 1;
+        while (!t.empty() && (t.front() == ' ' || t.front() == '\t')) t.remove_prefix(1);
+        while (!t.empty() && (t.back() == ' ' || t.back() == '\t' || t.back() == '\r')) t.remove_suffix(1);
+        if (t.starts_with('%') && !t.starts_with("%{") && !t.starts_with("%%")) {
+            std::string_view c = t.substr(1);
+            if (c.starts_with(' ')) c.remove_prefix(1);
+            out += std::string(c) + "\n";
+            in_block = true;
+            continue;
+        }
+        if (in_block || (past_head && !t.empty())) break;  // (the block has ended; or code, with no help before it)
+        if (!t.empty()) past_head = true;  // (its function or classdef line)
+        if (!t.empty() && !t.starts_with("function") && !t.starts_with("classdef")) break;
+    }
+    return out;
+}
+
+// K on a MATLAB name: a function of the project's own, its help block (the
+// file of that name in the project); else MATLAB's `help NAME`, asked of the
+// MATLAB kept running (started for it if it is not yet). In the Docs tab.
+void App::matlab_help(const std::string& name) {
+    const std::string where = pane_ && pane_->doc ? pane_->doc->ed.path : std::string();
+    if (!is_remote(where)) {
+        std::vector<std::string> dirs;
+        if (!where.empty()) dirs.push_back(parent_of(full_path(where)));
+        if (const std::string* root = panel_root(); root && !is_remote(*root)) dirs.push_back(*root);
+        for (const std::string& dir : dirs)
+            for (const std::string& f : files_under(dir, {name + ".m"}, 6, 64)) {
+                if (f.substr(f.rfind('/') + 1) != name + ".m") continue;
+                std::string text;
+                if (!fs_read(f, &text, 4u << 20)) continue;
+                const std::string help = matlab_help_block(text);
+                if (help.empty()) continue;
+                docs_open(name, docs_man_text(help));
+                return;
+            }
+    }
+    if (matlab_program().empty()) return notify("No help for " + name + ": no file of the project has it, and MATLAB is not installed here to ask", 1);
+    notify("Asking MATLAB for help " + name + "\xE2\x80\xA6");
+    auto said = std::make_shared<std::string>();
+    matlab_eval("help " + name, [this, name, said](const MatlabSaid& e) {
+        if (e.kind == MatlabSaid::kText) *said += e.text;
+        if (e.kind != MatlabSaid::kEnd) return;
+        // (Its links, <a href="matlab:...">x</a>, as their text.)
+        std::string text;
+        for (size_t at = 0; at < said->size();) {
+            const size_t a = said->find("<a href=", at);
+            if (a == std::string::npos) {
+                text += said->substr(at);
+                break;
+            }
+            text += said->substr(at, a - at);
+            const size_t gt = said->find('>', a), end = gt == std::string::npos ? gt : said->find("</a>", gt);
+            if (end == std::string::npos) {
+                text += said->substr(a);
+                break;
+            }
+            text += said->substr(gt + 1, end - gt - 1);
+            at = end + 4;
+        }
+        if (e.status != 0 || text.find_first_not_of(" \n") == std::string::npos || text.find(name + " not found") != std::string::npos)
+            return notify("MATLAB has no help for " + name, 1);
+        docs_open(name, docs_man_text(text));
+    });
+}
+
 // K with nothing from a language server: the word under the cursor looked
 // up by the file's language: C's and C++'s in the man pages' sections 3
 // and 2, a shell's and a Makefile's in 1 and 8, Python's (its dotted name)
-// with pydoc. False for a language none of these is for.
+// with pydoc, MATLAB's with its help. False for a language none of these is for.
 bool App::docs_lookup(u64 off) {
     Doc& d = *pane_->doc;
     const std::string lang = doc_language(d);
     const bool c = lang == "c" || lang == "cpp" || lang == "cuda" || lang == "objc" || lang == "objcpp" || lang == "hip";
     const bool sh = lang == "bash" || lang == "sh" || lang == "zsh" || lang == "make" || lang == "fish";
     const bool py = lang == "python";
-    if (!c && !sh && !py) return false;
+    const bool ml = lang == "matlab";
+    if (!c && !sh && !py && !ml) return false;
     const Buffer& b = d.ed.buf;
     const u64 line = b.line_of(off), start = b.line_start(line);
     const std::string text = b.text(start, d.ed.line_end(line) - start);
@@ -839,6 +917,7 @@ bool App::docs_lookup(u64 off) {
     std::string word = text.substr(w0, w1 - w0);
     while (!word.empty() && word.back() == '.') word.pop_back();
     if (word.empty()) return notify("No name under the cursor", 1), true;
+    if (ml) return matlab_help(word), true;
     if (c) {  // (C++'s scope, std::vector, kept; DevDocs' C and C++ sets first, then the man pages)
         while (word.starts_with(':')) word.erase(0, 1);
         while (word.ends_with(':')) word.pop_back();

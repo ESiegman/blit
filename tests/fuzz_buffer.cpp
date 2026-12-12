@@ -1357,6 +1357,17 @@ void timeline_test() {
     bool big = false, small = false;
     for (const ProfileFunc& f : all.funcs) big |= f.name == "big" && f.file == "/t/prog.c" && f.line == 9, small |= f.name == "small";
     check(big && small, "allocations: named by atos's names, else dladdr's");
+    // The allocator's own frames (malloc, operator new): folded into the
+    // program's function that called them; a small leak's note says it may be missed.
+    const std::string alloc2 = "blit-alloc 1\nrate 65536\ntotal 300 3\ns 65536 100 1 40 50 10 20\n"
+                               "a 40 0 /usr/lib/libc.so.6\tmalloc\na 50 0 /usr/lib/libstdc++.so.6\t_Znwm\na 10 0 /t/prog\tsmall\na 20 0 /t/prog\tmain\n";
+    Profile all2, held2;
+    all2.program = held2.program = "/t/prog";
+    check(parse_alloc(alloc2, {}, &all2, &held2, &why), "allocations through malloc: read");
+    all2.finish();
+    bool leaf_small = false, any_malloc = false;
+    for (const ProfileFunc& f : all2.funcs) leaf_small |= f.name == "small" && f.self == 65536, any_malloc |= f.name == "malloc" || f.name == "_Znwm";
+    check(leaf_small && !any_malloc && held2.note.find("may be missed") != std::string::npos, "allocations: the allocator folded into its caller; a small leak said may be missed");
 }
 
 void carets_test(int seeds) {
@@ -4173,6 +4184,34 @@ void tree_test() {
     FILE* moved = std::fopen((top + "/src/renamed.py").c_str(), "rb");
     check(moved != nullptr, "the renamed file is on disk");
     if (moved) std::fclose(moved);
+    // A rename with a path in it: a move within the folder, folders made; not out of it.
+    sh("touch '" + top + "/src/mv.c'");
+    tree.refresh();
+    settle();
+    check(tree.rename(tree.find(top + "/src/mv.c"), "../lib/mv2.c", &err) && std::filesystem::is_regular_file(top + "/lib/mv2.c") &&
+              !std::filesystem::exists(top + "/src/mv.c"),
+          "a rename to ../lib/mv2.c moves it, making lib");
+    {  // (The folder named with "//" in it, as a TMPDIR that ends in "/" names it: a move within it is still within it.)
+        const size_t cut = top.rfind('/');
+        const std::string slashed = top.substr(0, cut) + "//" + top.substr(cut + 1);
+        sh("touch '" + top + "/twice.txt'");
+        FileTree twice;
+        twice.set_root(slashed);
+        for (int i = 0; i < 2000 && !twice.find(slashed + "/twice.txt"); ++i) {
+            twice.poll();
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        check(twice.rename(twice.find(slashed + "/twice.txt"), "src/../lib/twice.txt", &err) && std::filesystem::is_regular_file(top + "/lib/twice.txt"),
+              "a move in a folder named with \"//\" in it");
+    }
+    check(!tree.rename(tree.find(top + "/src/main.cpp"), "../../out.cpp", &err) && err.find("outside") != std::string::npos, "not out of the folder");
+    settle();
+    // Deleted for good (where the Trash would not take it).
+    sh("touch '" + top + "/gone.txt'");
+    tree.refresh();
+    settle();
+    check(tree.trash(tree.find(top + "/gone.txt"), &err, true) && !std::filesystem::exists(top + "/gone.txt"), "deleted for good");
+    settle();
 
     // Trash: gone from the folder, there in the Trash, twice without a clash.
     check(tree.trash(tree.find(top + "/zeta.txt"), &err), "trash a file");
@@ -5284,6 +5323,20 @@ void profile_test() {
         q.finish();
         check(q.lines.count("ssh://box/work/burn.c") == 1, "perf: another machine's paths have its host");
     }
+    // A stripped library's frames: named apart by the function that called
+    // into them, its start-up code not one with a hot leaf main calls.
+    {
+        const std::string text =
+            "prog 7 1.0: 10 \n\t 7f01 [unknown] (/usr/lib/libc.so.6)\n\t 401 main+0x4 (/work/prog)\n\t 7f02 [unknown] (/usr/lib/libc.so.6)\n"
+            "\t 7f03 __libc_start_main+0x80 (/usr/lib/libc.so.6)\n\n"
+            "prog 7 1.1: 10 \n\t 7f02 [unknown] (/usr/lib/libc.so.6)\n\t 7f03 __libc_start_main+0x80 (/usr/lib/libc.so.6)\n\n";
+        blit::Profile p;
+        std::string err;
+        check(blit::parse_perf_script(text, "", &p, &err), "perf, no symbols: parsed (" + err + ")");
+        p.finish();
+        check(find(p, "[libc.so.6] under main") && find(p, "[libc.so.6] under __libc_start_main") && !find(p, "[libc.so.6]"),
+              "perf: a library's frames without symbols, apart by their caller");
+    }
     {
         blit::Profile p;
         p.program = "/work/burn";
@@ -5865,6 +5918,24 @@ void find_test() {
     opt = FinderOptions{};
     opt.max_files = 3;
     check(Finder::walk(root, opt)->size() == 3 && Finder::walk(root, opt)->truncated, "a folder with more files than the limit is listed that far");
+    opt = FinderOptions{};
+    {  // (What the build made, in the build folder left out: on the list's end, for Go to file; not searched for text.)
+        put("build/fw.elf", "x");
+        put("build/CMakeFiles/x.bin", "x");
+        put("cmake-build-debug/app/fw.map", "three");
+        const std::shared_ptr<FileIndex> ix = Finder::walk(root, opt);
+        std::string outs;
+        for (size_t i = 0; i < ix->size(); ++i)
+            if (ix->output(i)) outs += std::string(ix->path(i)) + " ";
+        check(outs == "build/fw.elf cmake-build-debug/app/fw.map " && ix->sources() == ix->size() - 2, "the build's outputs listed after the files");
+        FindResults r;
+        const std::vector<FuzzyTerm> t = fuzzy_terms("fw");
+        Finder::rank_names(*ix, t, &r);
+        check(!r.hits.empty() && ix->path(r.hits[0].file) == "build/fw.elf", "an ELF found by its name");
+        std::remove((root + "/build/fw.elf").c_str());
+        std::remove((root + "/build/CMakeFiles/x.bin").c_str());
+        std::remove((root + "/cmake-build-debug/app/fw.map").c_str());
+    }
 
     // Lines in a text.
     {

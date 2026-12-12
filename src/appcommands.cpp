@@ -783,6 +783,7 @@ void App::commands_create() {
     own("Query this database in a buffer", {}, [this] { sql_buffer_open(); });
     own("Show as a tree", {}, [this] { json_tree_open(); });
     own("Show the system log", {}, [this] { log_open(); });
+    own("Read the file as a log", {}, [this] { log_file_open(); });
     own("Show the containers", {}, [this] { containers_open(); });
     own("Show the machine", {}, [this] { machine_choose(); });
     own("Compare the bytes with another file\xE2\x80\xA6", {}, [this] { hexdiff_pick(true); });
@@ -944,6 +945,7 @@ void App::commands_create() {
     own("Go to the pytest fixture", {}, [this] { py_fixture_goto(); });
     own("Strip notebook outputs in commits", {}, [this] { nb_strip_filter(); });
     own("Open the terminal's lines as text", {}, [this] { term_lines_tab(); });
+    own("Read the terminal's report as problems", {}, [this] { term_report_problems(); });
     own("Follow the file as it grows", {}, [this] { term_follow(); });
     // (Their keys are the terminal's own, there: not the editor's anywhere else.)
     auto in_term = [&](std::string title, std::vector<Chord> keys, std::function<void()> run) {

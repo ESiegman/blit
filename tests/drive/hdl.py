@@ -746,8 +746,9 @@ def test_timing(t):
     t.check("Right on a path: its hops", "| \u25be   +7.416 ns" in got[-2] and "n_reg[1]/Q  FDRE" in got[-2], True)
     t.check("Left: closed again", "| \u25b8   +7.416 ns" in got[-1] and "n_reg[1]/Q  FDRE" not in got[-1], True)
     t.write("b/failing.rpt", open(p + "/timing.rpt").read().replace("Slack (MET) :             0.280ns", "Slack (VIOLATED) :        -0.280ns"))
-    got = run(t, "workdir:%s;frame;command:Show the timing paths;frame;key:F8;frame;timingdump;statusdump" % p, p + "/failing.rpt", cwd=p).split(" ;; ")
-    t.check("F8: the path that fails, opened, the cursor on it", "| Hold \u00b7 1 path, 1 failing | \u25be   -0.280 ns" in got[-2] and "Ln 6," in got[-1], True)
+    got = run(t, "workdir:%s;frame;command:Show the timing paths;frame;key:F8;frame;timingdump;vimdump" % p, p + "/failing.rpt", cwd=p).split(" ;; ")
+    # (The cursor's place by Vim's: the Timing tab, a view, has none in the status bar.)
+    t.check("F8: the path that fails, opened, the cursor on it", "| Hold \u00b7 1 path, 1 failing | \u25be   -0.280 ns" in got[-2] and re.search(r"\| 6:\d+ \|", got[-1]) is not None, True)
     got = run(t, show + "key:F8;frame;toastdump", p + "/timing.rpt", cwd=p)
     t.check("F8 with none failing: said", "No path fails timing" in got, True)
     if shutil.which("yosys"):
@@ -814,6 +815,15 @@ def test_pins(t):
     dump = next((l for l in got if l.startswith("Pins: ")), "")
     t.check("a, then Enter on a ball: the port put there", re.search(r"\| led\[3\] +out +A2 +15 +top\.xdc:12 \|", dump) is not None and "led[3] has no pin" not in dump, True)
     t.check("a, then Enter on a ball: said", any("led[3] on A2 in top.xdc" in l for l in got), True)
+    t.check("the grid's legend", "\u00b7 free I/O (by bank)" in dump, True)
+    # A ball another port is on: asked first, to swap them or put it there anyway (a package with A3 beside A2).
+    t.write("cache/parts/xc7a35tcpg236-1.csv", PINS_CSV.replace("E19,", "A3,15,,,IO_L1N_T0_15\nE19,"))
+    clash = show + "vim:6G;key:a;frame;key:l;frame;key:Return;frame;vim:4G;key:a;frame;key:l;frame;key:l;frame;key:Return;frame;vim:4G;key:a;frame;key:h;frame;key:Return;frame;"
+    got = run(t, clash + "finddump", p + "/top.sv", cwd=p)
+    t.check("a ball another port is on: asked", "Swap them: led[3] to A3 Put sw[1] on A2 anyway (both on it) Leave it" in got, True)
+    got = run(t, clash + "key:Return;frame;pintabdump", p + "/top.sv", cwd=p).split(" ;; ")
+    dump = next((l for l in got if l.startswith("Pins: ")), "")
+    t.check("a ball another port is on: swapped", re.search(r"\| sw\[1\] +in +A2 .*\| led\[3\] +out +A3 ", dump) is not None, True)
 
 
 
@@ -912,6 +922,13 @@ def test_tcl_console(t):
     during, after = got.split(" ;; ")[-2], got.split(" ;; ")[-1]
     t.check("while it runs: its first line, and for how long", (" | first | " in during, during.split(" | ")[-1].startswith("running 0:0")), (True, True))
     t.check("as it ends: each line once, the prompt back", (after.count(" | first | "), " | second | " in after, after.split(" | ")[-1]), (1, True, "> "))
+    # A command that writes a timing report (a build script's report_timing_summary -file): named, Enter opens it, its paths in the Timing tab.
+    with open(os.path.join(t.here, "reports", "timing.rpt")) as f:
+        t.write("tcl/timing_src.txt", f.read())
+    t.write("tcl/rep.tcl", "file mkdir build\nfile copy -force timing_src.txt build/post_route_timing.rpt\n")
+    got = run(t, "workdir:%s;command:Open the Tcl console…;text:tclsh;key:Return;frame;tclwait;text:source rep.tcl;key:Return;tclwait;frame;tcldump;timingdump" % P, cwd=P)
+    t.check("a report a command wrote: named", "@wrote build/post_route_timing.rpt (its paths in the Timing tab)" in got, True)
+    t.check("and its paths in the Timing tab", "Timing" in got.split(" ;; ")[-1] and "no paths" not in got.split(" ;; ")[-1], True)
     got = run(t, "workdir:%s;command:Open the Tcl console…;text:Radiant;key:Return;frame;tclwait:has ended;frame;tcldump" % P, cwd=P)
     t.check("a tool not installed: said, and where", "!The session has ended: radiantc is not installed on " in got, True)
     # (Its first line: the folder in the home folder as "~", as it is shown elsewhere.)

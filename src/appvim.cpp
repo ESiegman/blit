@@ -84,6 +84,7 @@ void comment_from(std::string_view given, std::string* left, std::string* right)
 // each line then starts as far in as the one before.
 const IndentRules* indent_rules(const std::string& lang) {
     static const IndentRules kBrackets{.brackets = true};
+    static const IndentRules kCLike{.brackets = true, .c_like = true};
     static const IndentRules kPython{.brackets = true, .colon = true, .closers = "else elif except finally", .enders = "return pass raise break continue"};
     static const IndentRules kLua{.brackets = true, .last = "then do else repeat", .anywhere = "function", .closers = "end else elseif until"};
     static const IndentRules kShell{.brackets = true, .last = "then do else in", .closers = "fi done esac else elif"};
@@ -107,8 +108,8 @@ const IndentRules* indent_rules(const std::string& lang) {
         const IndentRules* rules;
         const char* langs;  // names between spaces
     } table[] = {
-        {&kBrackets, " c cpp cuda hip objc rust go zig java kotlin swift c_sharp javascript typescript tsx json json5 jsonc css scss php glsl hlsl wgsl slang metal dart scala "
-                     "tcl devicetree linkerscript "},
+        {&kCLike, " c cpp cuda hip objc java c_sharp javascript typescript tsx php glsl hlsl slang metal dart "},
+        {&kBrackets, " rust go zig kotlin swift json json5 jsonc css scss wgsl scala tcl devicetree linkerscript "},
         {&kPython, " python "},
         {&kLua, " lua "},
         {&kShell, " bash sh zsh "},

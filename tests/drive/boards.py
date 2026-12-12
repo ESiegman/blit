@@ -15,6 +15,7 @@ import os
 import re
 import shutil
 import signal
+import struct
 import subprocess
 import sys
 
@@ -141,6 +142,26 @@ def test_qemu(t):
         t.check("QEMU: restart, to main again", got + " ;; " + left(t), "stopped (breakpoint); stack: main@17; vars: ;; nothing left")
     finally:
         end_qemus(t)
+
+
+def test_qemu_memory_checked(t):
+    # An ELF linked for an STM32's flash (0x08000000), debugged on QEMU's
+    # mps2-an385 (its memory at 0 and 0x20000000): said, with the machines
+    # whose memory has it. (No toolchain: the ELF's header and one segment.)
+    P = t.path("fw")
+    os.makedirs(P + "/.blit")
+    t.init("blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n")
+    head = b"\x7fELF\x01\x01\x01" + b"\x00" * 9 + struct.pack("<HHIIIIIHHHHHH", 2, 40, 1, 0x08000000, 52, 0, 0x05000200, 52, 32, 1, 40, 0, 0)
+    seg = struct.pack("<IIIIIIII", 1, 84, 0x08000000, 0x08000000, 8, 8, 5, 4)
+    with open(P + "/h7.elf", "wb") as f:
+        f.write(head + seg + b"\x00" * 8)
+    t.write("fw/.blit/run.json", '{ "configurations": [ { "name": "fw", "program": "h7.elf", "board": { "chip": "mps2-an385", "debug": { "preset": "qemu" } } } ] }\n')
+    got = " ;; ".join(t.once("workdir:%s;boardplan;toastdump" % P, size="1600x900", cwd=P))
+    t.check("said: linked for memory the machine has not got, and the machines that have it",
+            "h7.elf is linked for memory QEMU's mps2-an385 has not got (it loads at 0x08000000)" in got and "netduino2 (Cortex-M3)" in got, True)
+    t.write("fw/.blit/run.json", '{ "configurations": [ { "name": "fw", "program": "h7.elf", "board": { "chip": "mps2-an385", "debug": { "preset": "qemu", "machine": "netduinoplus2" } } } ] }\n')
+    got = " ;; ".join(t.once("workdir:%s;boardplan;toastdump" % P, size="1600x900", cwd=P))
+    t.check("a machine whose memory has it: nothing said", "linked for memory" in got, False)
 
 
 def test_qemu_record_and_replay(t):

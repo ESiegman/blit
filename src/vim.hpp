@@ -33,6 +33,12 @@ struct IndentRules {
     const char* anywhere = "";  // and wherever they are in it (Lua's function), unless it ends in a closer
     const char* closers = "";   // words that close one when they start a line
     const char* enders = "";    // words whose line is the last of its level (Python's return)
+    // C's family: "if (x)", "for (...)", "while (...)", "else", "do" with no
+    // brace open a level for the one statement under them (a "{" alone on
+    // the next line goes back to theirs), and a label, "public:", "case 1:",
+    // "default:", goes as far out as its block and opens a level for what
+    // comes under it.
+    bool c_like = false;
 };
 
 // The rules at work, in Vim's Insert mode and without Vim. `unit` is a

@@ -861,9 +861,12 @@ void Builds::build_first(const std::string& what, std::function<void()> go, cons
     } else {  // (the Build tab's Build, or make's make: not a Run, nor autotools' Configure)
         // (A preset's or another folder's build is named "Build (debug)",
         // "Build (build-asan)": a build all the same. The default one first,
-        // else the one the Run button would run: a run or a test that skipped it ran the last binary.)
+        // else the one the Run button would run: a run or a test that skipped it ran the last binary.
+        // Not one that is a simulation: an HDL folder's make that runs its
+        // testbench, whose traced run is no build of what Record or Debug
+        // runs, as the Tests tab leaves it out too: apptest.cpp.)
         auto building = [](const BuildTask& b) {
-            return !b.config && (b.name == "Build" || b.name.starts_with("Build (") || (b.system == "Make" && b.name == "make"));
+            return !b.config && b.kind != "simulation" && (b.name == "Build" || b.name.starts_with("Build (") || (b.system == "Make" && b.name == "make"));
         };
         for (const BuildTask& b : u.tasks)
             if (building(b) && b.def) {
@@ -958,6 +961,55 @@ std::vector<std::string> split_args(std::string_view line) {
     return out;
 }
 
+// Whether a program is firmware (an ELF for a microcontroller: ARM,
+// RISC-V, Xtensa or AVR, with no interpreter to load it; else, one not
+// built yet, a cross compiler in CMake's cache): its chip as the project
+// names it (a CubeMX .ioc's, a linker script's STM32 name, sdkconfig's ESP
+// target), "?" for firmware whose chip is not found, "" for none.
+std::string firmware_chip(const std::string& root, const std::string& program) {
+    if (is_remote(root)) return {};
+    bool firmware = false;
+    if (std::string head; fs_kind(program) == 1 && fs_read(program, &head, 64u << 10) && head.size() >= 52 && head.starts_with("\x7f" "ELF")) {
+        const bool little = head[5] == 1, wide = head[4] == 2;
+        auto get = [&](size_t at, int n) {
+            u64 v = 0;
+            for (int i = 0; i < n && at + i < head.size(); ++i) v |= static_cast<u64>(static_cast<u8>(head[at + (little ? i : n - 1 - i)])) << (8 * i);
+            return v;
+        };
+        const u64 machine = get(18, 2);
+        const u64 phoff = wide ? get(32, 8) : get(28, 4), phentsize = get(wide ? 54 : 42, 2), phnum = get(wide ? 56 : 44, 2);
+        bool interp = false;
+        for (u64 i = 0; i < phnum && phoff + (i + 1) * phentsize <= head.size(); ++i) interp |= get(phoff + i * phentsize, 4) == 3;  // (PT_INTERP)
+        firmware = !interp && (machine == 40 || machine == 243 || machine == 94 || machine == 83);
+    } else if (std::string cache; fs_read(root + "/build/CMakeCache.txt", &cache, 4u << 20)) {
+        const size_t at = cache.find("CMAKE_C_COMPILER:");
+        const std::string cc = at == std::string::npos ? std::string() : cache.substr(at, cache.find('\n', at) - at);
+        firmware = cc.find("-none-eabi-") != std::string::npos || cc.find("-elf-gcc") != std::string::npos || cc.find("xtensa-") != std::string::npos ||
+                   cc.find("avr-gcc") != std::string::npos;
+    }
+    if (!firmware) return {};
+    auto upper = [](std::string t) {
+        for (char& c : t) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        return t;
+    };
+    for (const std::string& f : files_under(root, {".ioc", ".ld", "sdkconfig"}, 2, 200)) {
+        const std::string base = f.substr(f.rfind('/') + 1);
+        std::string text;
+        if (base.ends_with(".ioc") && fs_read(f, &text, 1u << 20)) {
+            for (const char* key : {"Mcu.UserName=", "Mcu.Name="})
+                if (const size_t at = text.find(key); at != std::string::npos) {
+                    std::string v = text.substr(at + std::strlen(key), text.find_first_of("\r\n", at) - at - std::strlen(key));
+                    if (!v.empty()) return v;
+                }
+        } else if (base.ends_with(".ld") && upper(base).starts_with("STM32")) {
+            return base.substr(0, base.find_first_of("_.-"));
+        } else if (base == "sdkconfig" && fs_read(f, &text, 1u << 20)) {
+            if (const size_t at = text.find("CONFIG_IDF_TARGET=\""); at != std::string::npos) return text.substr(at + 19, text.find('"', at + 19) - at - 19);
+        }
+    }
+    return "?";
+}
+
 }  // namespace
 
 void Builds::run_config_edit() {
@@ -981,10 +1033,18 @@ void Builds::run_config_edit() {
         std::string build;
         for (const BuildTask& t : s_->tasks)
             if (!t.config && (t.name == "Build" || t.name.starts_with("Build (")) && (build.empty() || t.def)) build = t.name;
+        // (Firmware, a cross compiler's: a board to fill in, its chip as the
+        // project names it, its ELF the program; its probe then chosen.)
+        const std::string chip = firmware_chip(root, program.empty() ? root + "/" + rel : program);
+        const bool board = !chip.empty();
         const std::string text = "{\n  \"configurations\": [\n    {\n      \"name\": " + json_quote(name) + ",\n      \"program\": " + json_quote(rel) +
-                                 ",\n      \"args\": [" + list + "],\n      \"env\": {},\n      \"cwd\": " + json_quote(dir) + (build.empty() ? "" : ",\n      \"build\": " + json_quote(build)) + "\n    }\n  ]\n}\n";
+                                 ",\n      \"args\": [" + list + "],\n      \"env\": {},\n      \"cwd\": " + json_quote(dir) + (build.empty() ? "" : ",\n      \"build\": " + json_quote(build)) +
+                                 (board ? ",\n      \"board\": {\n        \"chip\": " + json_quote(chip == "?" ? std::string() : chip) + ",\n        \"elf\": " + json_quote(rel) + "\n      }"
+                                        : std::string()) +
+                                 "\n    }\n  ]\n}\n";
         std::string why;
         if (!fs_mkdirs(root + "/.blit", &why) || !fs_write(path, text, &why)) return host_.notify("Cannot write " + path + ": " + why);
+        if (board) host_.notify(std::string(chip == "?" ? "A board for firmware: its chip to fill in" : "A board for " + chip) + "; \"Choose the probe\" gives it the one plugged in");
     }
     host_.open_path(path);
 }
@@ -2511,6 +2571,8 @@ std::string Builds::build_label(int window_w) const {
 std::string Builds::build_activity(int window_w) const {
     const State& u = *s_;
     const State::Run* r = u.run_of(u.doc);
+    // (A build run first, for something that waits on it: said so, "make, then Record".)
+    if (u.running && u.first && !u.first->ended && u.doc == u.first->doc) return "\xE2\x96\xA0 " + fit_text(u.first->task, 24) + ", then " + u.first->what;
     if (u.running || !r || r->running) return build_label(window_w);
     // (The task that ran, not the one chosen now: a Test run is not "Build".)
     std::string label = "\xE2\x96\xB6 " + fit_text(r->name, 24);

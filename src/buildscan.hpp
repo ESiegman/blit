@@ -250,6 +250,13 @@ private:
     u64 tool_ld_fn_at_ = 0;
     u32 tool_ld_found_ = 0;
     size_t tool_ld_last_ = 0;  // (count_ after ld's last problem was added: for a note under it)
+    // Icarus's cascade of "syntax error" and "error: Invalid module item."
+    // lines, folded into the problem its first made (while it is the last
+    // added): how many, to which line, and a "sorry:" in it to lead with.
+    bool tool_icarus(std::string_view file, u32 line, std::string_view m);
+    u32 tool_icarus_n_ = 0, tool_icarus_to_ = 0;
+    size_t tool_icarus_at_ = 0;
+    std::string tool_icarus_sorry_, tool_icarus_hint_;
     // Whose bare "ERROR:" and "Warning:" lines these are (Yosys's or
     // nextpnr's), and the files their commands named, as make echoed them.
     enum : u8 { kRunNone, kRunYosys, kRunNextpnr } tool_run_ = kRunNone;

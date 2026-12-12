@@ -238,7 +238,15 @@ void App::size_done() {
             Doc* d = find_doc(ui.pic_doc);
             ui.picture = "sizes:" + std::to_string(ui.pic_doc) + ":" + std::to_string(r.gen) + "/" + d->title;
             picture_made(ui.picture, r.rgba.data(), r.w, r.h, true);
-            if (d->image) ImageTabs::repoint(*d->image, ui.picture);
+            if (d->image) {
+                ImageTabs::repoint(*d->image, ui.picture);
+                // (What it shows, by its own name and size: not a picture's.)
+                if (ui.tree && ui.zoom < ui.tree->nodes.size()) {
+                    const SizeNode& n = ui.tree->nodes[ui.zoom];
+                    ImageTabs::footer(*d->image, (n.name.empty() ? std::string("everything") : n.name) + " \xC2\xB7 " + size_words(n.size),
+                                      {{"Enter", "into one (Sizes tab)"}, {"Backspace", "out"}, {"+ - 0", "zoom"}});
+                }
+            }
             dirty_ = true;
             continue;
         }

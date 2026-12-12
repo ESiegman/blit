@@ -175,6 +175,7 @@ std::vector<ProbeRow> ofl_rows(const std::vector<OflCable>& cables, const std::v
                     if (n < b.part.size() && b.part[n] == 't') ++n;
                     r.name = std::string(b.title) + " (" + std::string(b.part.substr(0, n)) + ")";
                     r.fpga_board = std::string(b.name);
+                    r.part = std::string(b.part);
                     out.push_back(std::move(r));
                     named = any = true;
                 }

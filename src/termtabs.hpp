@@ -200,6 +200,7 @@ public:
         std::vector<std::pair<std::string, std::string>> notes;  // notifications its programs asked for (OSC 9, 777): title, text
         bool clipboard = false;  // its program put text on the clipboard (OSC 52): done
         std::vector<PrintedPort> printed;  // (on another machine) ports its programs printed they listen on (forward.hpp)
+        bool sanitizer = false;  // a shell's: a sanitizer's report has begun in what it printed
     };
     News sync(TermView& v);
     // Its end written on its screen: a command's (status: as the build takes it), or a shell's that did not exit well.

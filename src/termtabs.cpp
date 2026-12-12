@@ -219,6 +219,10 @@ struct TermView {
         ++guess_gen;
     }
     std::atomic<bool> printed_news{false};
+    // (The reader's: a sanitizer's report has begun in a shell's output, one
+    // with no build's scan of its own, since the main thread last looked.)
+    std::atomic<bool> sanitizer_news{false};
+    std::string sanitizer_tail;  // (the reader's: the end of the bytes before, for a header cut between two reads)
     void printed_feed(std::string_view got) {
         for (const char c : got) {
             if (printed_esc == 1) {
@@ -743,6 +747,16 @@ struct TermView {
                 }
                 if (!reply.empty()) send(reply);
                 if (!host.empty() && !follow) printed_feed(got);
+                if (!scan && !follow) {  // (a shell's: a sanitizer's report begun, offered as problems: appterm.cpp)
+                    const std::string look = sanitizer_tail + std::string(got);
+                    for (const std::string_view h : {"ERROR: AddressSanitizer", "ERROR: LeakSanitizer", "WARNING: ThreadSanitizer", "WARNING: MemorySanitizer",
+                                                     "ERROR: HWAddressSanitizer", ": runtime error: "})
+                        if (look.find(h) != std::string::npos) {
+                            sanitizer_news = true;
+                            break;
+                        }
+                    sanitizer_tail = look.substr(look.size() > 32 ? look.size() - 32 : 0);
+                }
                 if (scan) {  // (before the main thread is told: it takes what was found when it is)
                     scan->feed(follow ? got : std::string_view(buf, static_cast<size_t>(k)));
                     if (follow) scan_fed = now_ns();
@@ -1306,6 +1320,7 @@ TermTabs::News TermTabs::sync(TermView& v) {
         std::lock_guard lock(v.scan_mu);
         n.printed.swap(v.printed);
     }
+    n.sanitizer = v.sanitizer_news.exchange(false);
     if (v.follow) {  // (a follow-file tab's: the problems tail's lines showed, and its end; its name stays)
         n.follow = true;
         if (v.scan_news.exchange(false)) {

@@ -1145,13 +1145,13 @@ def test_the_boards_view(t):
         "Enter on the Basys 3: the board's flash openFPGALoader with -b basys3, its probe the cable",
         flash(t, "probe-rs", "command:Choose the probe;probewait;text:Basys 3;key:Return;probewait;flashdump", scan="basys3", detect="basys3"),
         """blit: proj's board: Basys 3 (xc7a35t) 210183A8F2C1, /dev/ttyUSB1
-proj: tool openfpgaloader | board basys3 | cable  | interface  | target  | device  | address  | bitstream """,
+proj: tool openfpgaloader | board basys3 | cable  | interface  | target  | device  | address  | bitstream build/top.bit""",
     )
     with open(P + "/.blit/run.json") as f:
         t.check(
             "(the file)",
             f.read().replace("\n", "|"),
-            '{|  "configurations": [|    {|      "name": "proj",|      "program": "build/proj",|      "board": {|        "probe": {"kind": "ftdi", "serial": "210183A8F2C1", "usb": "0403:6010"},|        "serial": {"port": "/dev/ttyUSB1"},|        "flash": {"tool": "openfpgaloader", "board": "basys3"}|      }|    }|  ]|}|',
+            '{|  "configurations": [|    {|      "name": "proj",|      "program": "build/top.bit",|      "board": {|        "probe": {"kind": "ftdi", "serial": "210183A8F2C1", "usb": "0403:6010"},|        "serial": {"port": "/dev/ttyUSB1"},|        "flash": {"tool": "openfpgaloader", "board": "basys3"},|        "bitstream": "build/top.bit"|      }|    }|  ]|}|',
         )
     t.write("proj/.blit/run.json", '{"configurations": [{"name": "proj", "program": "build/proj", "board": {"flash": {"tool": "probe-rs", "address": "0x0", "cable": "ft2232"}}}]}\n')
     t.check(
@@ -1171,6 +1171,21 @@ proj: tool openfpgaloader | board basys3 | cable  | interface  | target  | devic
         last(flash(t, "probe-rs", "command:Choose the probe;probewait;text:Basys 3;key:Return;probewait;flashdump", scan="basys3", detect="basys3")),
         "proj: tool vivado | board basys3 | cable  | interface  | target  | device  | address  | bitstream ",
     )
+    # The project's part (its Tcl script's): the board with it first, the others said not to have it.
+    t.write("proj/build.tcl", "synth_design -top top -part xc7a35ticsg324-1L\n")
+    t.check(
+        "an Arty's part: the Arty first",
+        flash(t, "probe-rs", "command:Choose the probe;probedump", scan="basys3", detect="basys3"),
+        "fpga ftdi 0403:6010: Arty A7-35T (xc7a35t)  210183A8F2C1  /dev/ttyUSB1 | fpga ftdi 0403:6010: Digilent FT2232 (FPGA)  210183A8F2C1  /dev/ttyUSB1 | "
+        "fpga ftdi 0403:6010: Basys 3 (xc7a35t)  210183A8F2C1  /dev/ttyUSB1  (xc7a35tcpg236, not the project's xc7a35tcsg324) | "
+        "fpga ftdi 0403:6010: Cmod A7-35T (xc7a35t)  210183A8F2C1  /dev/ttyUSB1  (xc7a35tcpg236, not the project's xc7a35tcsg324) | probe stlink 0483:374e: ST-LINK V3E  004D00283133510F37363734  /dev/ttyACM0",
+    )
+    shutil.rmtree(P + "/.blit")
+    os.makedirs(P + "/.blit")
+    flash(t, "probe-rs", "command:Choose the probe;probewait;text:Arty;key:Return;probewait", scan="basys3", detect="basys3")
+    with open(P + "/.blit/run.json") as f:
+        got = f.read()
+    t.check("a new configuration for it: its bitstream and part", '"program": "build/top.bit"' in got and '"bitstream": "build/top.bit"' in got and '"chip": "xc7a35ticsg324-1L"' in got, True)
 
 
 def test_openfpgaloader_seeing_nothing(t):

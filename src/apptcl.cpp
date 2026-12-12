@@ -36,6 +36,7 @@
 #include "missing.hpp"
 #include "remote.hpp"
 #include "tclsession.hpp"
+#include "timingpaths.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -120,6 +121,10 @@ struct App::TclUi {
     std::vector<std::string> commands;  // (info commands, once asked)
     bool asked_commands = false;
     u32 reports = 0;
+    // The reports (.rpt) in the session's folder when a command was typed,
+    // by their time: those a command then wrote (report_timing_summary
+    // -file, a sourced build script's) told once it has answered.
+    std::map<std::string, i64> rpts;
     // Builds run in the session for a task (the warm vivado below): each's
     // log, which the task's stand-in prints as it grows, by its command's id.
     struct Warm {
@@ -327,8 +332,55 @@ void App::tcl_command(const std::string& cmd) {
     if (first.size() < cmd.size()) first += " \xE2\x80\xA6";  // (a command of several lines: its first, and an ellipsis)
     u.lines.push_back({std::string(kPrompt) + first, 3, {}, {}});
     if (!u.session || u.session->ended()) u.lines.push_back({"The session has ended: open the Tcl console again", 2, {}, {}});
-    else tcl_send(cmd);
+    else tcl_send(cmd), u.rpts = tcl_reports(u.dir);
     tcl_fill(true);
+}
+
+// The reports in a session's folder (here; to a depth of 4: a project's
+// runs), by their times.
+std::map<std::string, i64> App::tcl_reports(const std::string& dir) {
+    std::map<std::string, i64> out;
+    if (dir.empty() || is_remote(dir)) return out;
+    for (const std::string& f : files_under(dir, {".rpt"}, 4, 400))
+        if (struct stat st {}; ::stat(f.c_str(), &st) == 0) {
+#if defined(__APPLE__)
+            out[f] = static_cast<i64>(st.st_mtimespec.tv_sec) * 1'000'000'000 + st.st_mtimespec.tv_nsec;
+#else
+            out[f] = static_cast<i64>(st.st_mtim.tv_sec) * 1'000'000'000 + st.st_mtim.tv_nsec;
+#endif
+        }
+    return out;
+}
+
+// What a command typed in the console made of timing: report_timing's paths
+// in its output, and the reports it wrote (a timing one's paths in the
+// Timing tab, each named in the console, Enter opening it).
+void App::tcl_reports_taken(const std::string& cmd, const std::string& output) {
+    TclUi& u = *tclui_;
+    bool timed = false;
+    if (std::vector<TimingPath> paths = timing_paths(output); !paths.empty()) {
+        timing_set(std::move(paths), "Tcl console: " + cmd.substr(0, cmd.find('\n')), u.dir, false);
+        u.lines.push_back({"(its paths in the Timing tab)", 4, {}, {}});
+        timed = true;
+    }
+    if (u.dir.empty() || is_remote(u.dir)) return;
+    const std::map<std::string, i64> now = tcl_reports(u.dir);
+    std::vector<std::string> made;
+    for (const auto& [f, t] : now)
+        if (const auto was = u.rpts.find(f); was == u.rpts.end() || was->second != t) made.push_back(f);
+    u.rpts = now;
+    for (const std::string& f : made) {
+        const std::string rel = f.starts_with(u.dir + "/") ? f.substr(u.dir.size() + 1) : f;
+        std::string text;
+        if (!timed && f.find("timing") != std::string::npos && fs_read(f, &text, 64u << 20))
+            if (std::vector<TimingPath> paths = timing_paths(text); !paths.empty()) {
+                timing_set(std::move(paths), rel, u.dir, false);
+                timed = true;
+                u.lines.push_back({"wrote " + rel + " (its paths in the Timing tab)", 4, f, "file"});
+                continue;
+            }
+        u.lines.push_back({"wrote " + rel, 4, f, "file"});
+    }
 }
 
 // What the session said: its answers in the tab, as what they are.
@@ -406,6 +458,8 @@ void App::tcl_sync() {
         } else if (!e.result.empty()) {
             put(e.result, 0);
         }
+        // (timing: its paths in the Timing tab; the reports it wrote, named)
+        if (!a.quiet) tcl_reports_taken(a.cmd, e.output);
         // (a report: in the Report view too)
         if (is_report(a.cmd, e.output)) {
             std::string err;
@@ -434,6 +488,10 @@ void App::tcl_sync() {
 // Enter on a design object: its place in the sources.
 void App::tcl_object_go(const std::string& name, const std::string& kind) {
     TclUi& u = *tclui_;
+    if (kind == "file") {  // (a report a command wrote)
+        open_path(name.c_str());
+        return;
+    }
     if (u.tool == "Vivado" && kind == "cells") {
         const std::string cell = "[lindex [get_cells -quiet " + tcl_quote(name) + "] 0]";
         tcl_send("list [get_property -quiet FILE_NAME " + cell + "] [get_property -quiet LINE_NUMBER " + cell + "]", [this, name](const TclEvent& e) {

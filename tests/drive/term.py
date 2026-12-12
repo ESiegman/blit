@@ -202,6 +202,22 @@ def test_the_terminals_lines_as_text(t):
     t.check("with Vim's keys on, keys typed go to the shell", run(t, "lua:blit.opt.editor.modal = true;term;frame;termwait:$;text:dd;text:i;text::wq;termwait:ddi:wq;termdump"), "$ ddi:wq @0,8 15x74")
 
 
+def test_a_sanitizers_report_as_problems(t):
+    # A sanitizer's report a program printed in a shell: offered ("Read it as
+    # problems"), and read into the Problems tab, at the first frame in the
+    # project's files.
+    setup(t)
+    work = t.path("work")
+    with open(os.path.join(work, "ring.c"), "w") as f:
+        f.write("int main(void) {\n  return 0;\n}\n")
+    with open(os.path.join(work, "report.sh"), "w") as f:
+        f.write("printf '==9==ERROR: AddressSanitizer: heap-buffer-overflow on address 0x1 at pc 0x1 bp 0x2 sp 0x3\\nWRITE of size 8 at 0x1 thread T0\\n'\n"
+                "printf '    #0 0x1 in main %s/ring.c:2\\n'\n" % work +
+                "printf 'SUMMARY: AddressSanitizer: heap-buffer-overflow %s/ring.c:2 in main\\n'\n" % work)
+    out = lines(t, "term;frame;termwait:$;text:sh report.sh;key:Return;termwait:SUMMARY;termlast:$;frame;messagewait:sanitizer;command:Read the terminal's report as problems;messagewait:(terminal);problemsdump")
+    t.check("a sanitizer's report in a shell: offered, and read as problems", any("ring.c" in l and "AddressSanitizer: heap-buffer-overflow" in l for l in out), True)
+
+
 def test_the_mouse(t):
     # The mouse, for a program that asks for it (cat -v shows what it is told):
     # presses, drags and releases, and the wheel, as SGR says them (1002, 1006),

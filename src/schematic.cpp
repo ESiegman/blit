@@ -1159,6 +1159,8 @@ void schematic_draw(const Schematic& s, const DiagramStyle& style, int lit, Draw
             }
             case SchNode::kFlop: {
                 d.text(n.label, x + w / 2, y + sz * 1.05f, small, muted, font, 1, true);
+                // (The register it is, under it: its name, or its Q net's, as a box's instance is.)
+                if (!n.name.empty()) d.text(n.name, x + w / 2, y + h + sz * 0.95f, small, muted, font, 1);
                 const float lbl = font.ascent(small) * 0.35f;
                 for (const SchPin& pin : n.ins) {
                     if (clockish(pin.name)) {  // (the clock's wedge)

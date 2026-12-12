@@ -2,8 +2,10 @@
 
 #include <cctype>
 #include <cstdlib>
+#include <format>
 #include <random>
 
+#include "elf.hpp"
 #include "flash.hpp"
 #include "json.hpp"
 #include "missing.hpp"
@@ -422,6 +424,75 @@ void board_add_symbols(const Board& b, const std::string& root, BoardDebug* d) {
         q += c;
     }
     d->after.insert(d->after.begin(), q + "\"");
+}
+
+namespace {
+
+// QEMU's Cortex-M and RISC-V microcontroller machines (QEMU 9's hw/arm and
+// hw/riscv): their memory, as [start, end) ranges, and their CPU.
+struct QemuMachine {
+    std::string_view name, cpu;
+    std::vector<std::pair<u64, u64>> memory;
+};
+
+const std::vector<QemuMachine>& qemu_machines() {
+    static const std::vector<QemuMachine> k = {
+        {"mps2-an385", "Cortex-M3", {{0x00000000, 0x00400000}, {0x20000000, 0x20400000}}},
+        {"mps2-an386", "Cortex-M4", {{0x00000000, 0x00400000}, {0x20000000, 0x20400000}}},
+        {"mps2-an500", "Cortex-M7", {{0x00000000, 0x00400000}, {0x20000000, 0x20400000}}},
+        {"mps2-an511", "Cortex-M3", {{0x00000000, 0x00400000}, {0x20000000, 0x20400000}}},
+        {"mps2-an505", "Cortex-M33", {{0x00000000, 0x00400000}, {0x10000000, 0x10400000}, {0x20000000, 0x20400000}, {0x28000000, 0x28800000}, {0x30000000, 0x30400000}, {0x38000000, 0x38800000}}},
+        {"lm3s6965evb", "Cortex-M3", {{0x00000000, 0x00040000}, {0x20000000, 0x20010000}}},
+        {"lm3s811evb", "Cortex-M3", {{0x00000000, 0x00010000}, {0x20000000, 0x20002000}}},
+        {"stm32vldiscovery", "Cortex-M3", {{0x00000000, 0x00020000}, {0x08000000, 0x08020000}, {0x20000000, 0x20002000}}},
+        {"netduino2", "Cortex-M3", {{0x00000000, 0x00100000}, {0x08000000, 0x08100000}, {0x20000000, 0x20020000}}},
+        {"netduinoplus2", "Cortex-M4", {{0x00000000, 0x00100000}, {0x08000000, 0x08100000}, {0x10000000, 0x10010000}, {0x20000000, 0x20030000}}},
+        {"olimex-stm32-h405", "Cortex-M4", {{0x00000000, 0x00100000}, {0x08000000, 0x08100000}, {0x10000000, 0x10010000}, {0x20000000, 0x20030000}}},
+        {"b-l475e-iot01a", "Cortex-M4", {{0x00000000, 0x00100000}, {0x08000000, 0x08100000}, {0x10000000, 0x10008000}, {0x20000000, 0x20018000}}},
+        {"microbit", "Cortex-M0", {{0x00000000, 0x00040000}, {0x10001000, 0x10002000}, {0x20000000, 0x20004000}}},
+        {"sifive_e", "RISC-V", {{0x20000000, 0x40000000}, {0x80000000, 0x80004000}}},
+    };
+    return k;
+}
+
+}  // namespace
+
+std::string qemu_map_check(const std::string& machine, const std::string& elf) {
+    std::string m;
+    for (const char c : machine) m += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    std::string chip;
+    for (const char c : m)
+        if (c != '-' && c != '_' && c != ' ') chip += c;
+    // (A chip QEMU has a machine for: the machine's.)
+    for (const auto& [prefix, name] : {std::pair<std::string_view, std::string_view>{"stm32f100", "stm32vldiscovery"}, {"stm32f205", "netduino2"}, {"stm32f405", "netduinoplus2"},
+                                       {"stm32l475", "b-l475e-iot01a"}, {"nrf51", "microbit"}, {"lm3s6965", "lm3s6965evb"}, {"lm3s811", "lm3s811evb"}})
+        if (chip.starts_with(prefix)) m = name;
+    const auto known = std::ranges::find(qemu_machines(), std::string_view(m), &QemuMachine::name);
+    if (known == qemu_machines().end()) return {};
+    std::string why;
+    const std::shared_ptr<const Elf> e = Elf::read_file(elf, &why);
+    if (!e) return {};
+    auto inside = [](const QemuMachine& q, u64 a, u64 n) {
+        return std::ranges::any_of(q.memory, [&](const std::pair<u64, u64>& r) { return a >= r.first && a + n <= r.second; });
+    };
+    auto fits = [&](const QemuMachine& q) {
+        for (const ElfSegment& s : e->segments())
+            if (s.type == 1 && ((s.memsz && !inside(q, s.vaddr, s.memsz)) || (s.filesz && !inside(q, s.paddr, s.filesz)))) return false;
+        return true;
+    };
+    if (fits(*known)) return {};
+    u64 at = 0;
+    for (const ElfSegment& s : e->segments())
+        if (s.type == 1 && s.filesz && !inside(*known, s.paddr, s.filesz)) {
+            at = s.paddr;
+            break;
+        }
+    std::string others;
+    const bool riscv = e->machine() == 243;
+    for (const QemuMachine& q : qemu_machines())
+        if (&q != &*known && (q.cpu == "RISC-V") == riscv && fits(q)) others += std::string(others.empty() ? "" : ", ") + std::string(q.name) + " (" + std::string(q.cpu) + ")";
+    return std::format("{} is linked for memory QEMU's {} has not got (it loads at 0x{:08x}): it would not run there. {}", elf.substr(elf.rfind('/') + 1), m, at,
+                       others.empty() ? std::string("debug.machine names one whose memory has it (qemu-system-arm -M help)") : "debug.machine: one whose memory has it, " + others);
 }
 
 }  // namespace blit

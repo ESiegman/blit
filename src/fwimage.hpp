@@ -51,6 +51,10 @@ struct FwImage {
 // The image a file is, by its name and its first bytes ("" none of these):
 // "elf", "ihex", "srec", "uf2", "esp", "bin".
 std::string fw_kind(std::string_view name, std::string_view head);
+// An Arm ELF's build attributes in words: its CPU, instruction set and how
+// floats are passed ("Cortex-M7, Thumb-2, hard-float (FPv5-D16)"); "" for
+// none (another machine's ELF, or one with no .ARM.attributes).
+std::string arm_attributes(const Elf& e);
 // The file's bytes read as `kind` (fw_kind's); false, and why (with the
 // line or block where it went wrong), when they are not.
 bool fw_read(std::string bytes, const std::string& kind, FwImage* out, std::string* why);

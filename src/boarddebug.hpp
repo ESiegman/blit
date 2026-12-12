@@ -66,4 +66,11 @@ void board_add_symbols(const Board& b, const std::string& root, BoardDebug* d);
 // installed on lab (nor b, c)".
 std::string board_missing(std::string_view names, std::string_view host);
 
+// Whether an ELF here runs on a QEMU machine (its name, or a chip QEMU has
+// a machine for): "" when it does, or the machine is not one known; else
+// what is wrong, its loaded parts (PT_LOAD, where they are run and where
+// they are loaded from) outside the machine's flash and RAM, and the
+// machines whose memory has them.
+std::string qemu_map_check(const std::string& machine, const std::string& elf);
+
 }  // namespace blit

@@ -10,7 +10,9 @@
 #include "buildscan.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
+#include <format>
 
 namespace blit {
 
@@ -327,6 +329,7 @@ bool BuildScan::tool_place(std::string_view text) {
                     if (m.starts_with("Error: ") || m.starts_with("ERROR: ")) sev = 1, m.remove_prefix(7);
                     else if (m.starts_with("Warning: ") || m.starts_with("WARNING: ")) sev = 2, m.remove_prefix(9);
                 }
+                if (hdl(ext) && !p.col && (m == "syntax error" || m.starts_with("sorry: ") || m == "error: Invalid module item.") && tool_icarus(p.path, p.line, m)) return true;  // Icarus's
                 if (!sev && m == "syntax error") sev = 1;  // Icarus's
                 if (!sev && m.starts_with("sorry: ")) sev = 2;  // (Icarus's "not supported here" note: it goes on, so a passing run is not failed by it; one it cannot go past fails the build by its status)
                 if (!sev && hdl(ext) && p.col) {  // Verible's: "a.sv:4:1-9: syntax error at token ...", "a.sv:2:1: message [Style: tabs] [no-tabs]"
@@ -393,6 +396,59 @@ bool BuildScan::tool_place(std::string_view text) {
         tool_header_at_ = lines_;
     }
     return false;
+}
+
+// Icarus's errors with no more to them than that the parser lost its way:
+// "a.sv:3: syntax error", "a.sv:3: error: Invalid module item.", a line
+// each of the construct it cannot read, and its "sorry: ... not supported".
+// The run of them on lines one after another is one problem ("syntax error,
+// and 5 more to line 8"), led by its "sorry:" where there is one; one that
+// begins at a construct Icarus has not got (a covergroup) says so.
+bool BuildScan::tool_icarus(std::string_view file, u32 line, std::string_view m) {
+    const std::string path = resolve(file);
+    const bool on = tool_icarus_n_ && !found_.empty() && found_.size() == count_ && count_ == tool_icarus_at_ && found_.back().path == path && line >= found_.back().line &&
+                    line <= tool_icarus_to_ + 2;
+    if (!on) {
+        // (A "sorry:" alone a warning: Icarus goes on, so a run that passes
+        // is not failed by it; a syntax error in its run makes it an error.)
+        BuildProblem* added = add(file, std::max(line, 1u), 0, m.starts_with("sorry: ") ? 2 : 1, m.starts_with("error: ") ? m.substr(7) : m);
+        if (!added) return true;
+        tool_icarus_n_ = 1, tool_icarus_to_ = line, tool_icarus_at_ = count_;
+        tool_icarus_sorry_.clear(), tool_icarus_hint_.clear();
+        if (m.starts_with("sorry: ")) tool_icarus_sorry_ = std::string(m);
+        // (What is on its line: a construct Icarus has not got, said.)
+        if (prefix_.empty())
+            if (FILE* f = std::fopen(path.c_str(), "rb")) {
+                char buf[4096];
+                for (u32 at = 1; std::fgets(buf, sizeof buf, f); ++at) {
+                    if (at < line) continue;
+                    const std::string_view t = trim(std::string_view(buf));
+                    for (const auto& [word, hint] : {std::pair<std::string_view, std::string_view>{"covergroup", "Icarus has no covergroups: guard them with `ifndef __ICARUS__"},
+                                                     {"constraint", "Icarus has no constraints (randomize): guard them with `ifndef __ICARUS__"},
+                                                     {"property", "Icarus has no concurrent assertions: guard them with `ifndef __ICARUS__"},
+                                                     {"sequence", "Icarus has no concurrent assertions: guard them with `ifndef __ICARUS__"},
+                                                     {"interface", "Icarus has no interfaces before version 13"}})
+                        if (t.starts_with(word) && (t.size() == word.size() || !std::isalnum(static_cast<unsigned char>(t[word.size()])))) tool_icarus_hint_ = hint;
+                    break;
+                }
+                std::fclose(f);
+            }
+        if (!tool_icarus_hint_.empty()) added->message += ". " + tool_icarus_hint_;
+        return true;
+    }
+    BuildProblem& b = found_.back();
+    if (m == "syntax error" || m == "error: Invalid module item.") {
+        b.severity = 1;
+        if (line > tool_icarus_to_) ++tool_icarus_n_;
+    } else if (tool_icarus_sorry_.empty()) {
+        tool_icarus_sorry_ = std::string(m);
+    }
+    tool_icarus_to_ = std::max(tool_icarus_to_, line);
+    std::string said = tool_icarus_sorry_.empty() ? std::string("syntax error") : tool_icarus_sorry_;
+    if (tool_icarus_n_ > 1) said += std::format(" (and {} more, to line {})", tool_icarus_n_ - 1, tool_icarus_to_);
+    if (!tool_icarus_hint_.empty()) said += ". " + tool_icarus_hint_;
+    b.message = std::move(said);
+    return true;
 }
 
 // A line after "ERROR: ", "WARNING: ", "FATAL: ": Vivado's "[Synth 8-439]
