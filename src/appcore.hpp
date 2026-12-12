@@ -91,6 +91,8 @@ public:
     // `then` once the build's targets and configurations are known; the run
     // configuration chosen (null: none).
     virtual void when_built(std::function<void()> then) = 0;
+    // Whether the build's targets and configurations of a folder are known.
+    virtual bool built_for(const std::string& root) = 0;
     virtual const BuildTask* run_config() = 0;
     // The Run button's run configuration if it has a board, else the first
     // that has one (null: none).
@@ -131,6 +133,10 @@ public:
     // Whether it has changes not saved; a change made to its text (bytes
     // from `at` to `to` replaced), as typing makes one.
     virtual bool front_modified() = 0;
+    // The selection in it (Vim's, in modal editing), else the line the
+    // cursor is on, the cursor then moved down a line if `step` (code sent
+    // to a console or an instrument a line at a time).
+    virtual std::string front_selection(bool step) = 0;
     virtual void front_edit(u64 at, u64 to, const std::string& with) = 0;
     // Whether a file is open in a tab; an open file's text, its language
     // and its definitions as its syntax tree has them (false: not open, or
@@ -173,6 +179,11 @@ public:
     virtual void open_page(const std::string& title, std::string markdown) = 0;
     virtual void open_waves(const std::string& path) = 0;
     virtual void open_trace(const std::string& path) = 0;
+    // A dump that is being written shown in the Waves tab (front: brought
+    // to the front; again: read anew if it is open), and read again as it
+    // grows.
+    virtual void show_waves(const std::string& path, bool front, bool again) = 0;
+    virtual void waves_changed(const std::string& path) = 0;
     virtual void open_picture(const std::string& path) = 0;
     // A view of a feature's own in a tab: read-only text coloured in runs,
     // opened under `title` (or brought to the front), its number kept in
@@ -184,6 +195,8 @@ public:
     // Whether a tab is open, whether it is the one in front; its text.
     virtual bool tab_open(u64 id) = 0;
     virtual bool tab_in_front(u64 id) = 0;
+    // The line its cursor is on (-1: it is not open).
+    virtual i64 tab_cursor_line(u64 id) = 0;
     virtual std::string tab_text(u64 id) = 0;
     // Whether a key pressed in a view is the view's to take (not while Vim
     // inserts or selects); the text the key would type dropped, as the view
@@ -203,6 +216,9 @@ public:
     // The tab in front named `title` (a file opened for what it shows).
     virtual void retitle_front(const std::string& title) = 0;
     virtual void choose(const std::string& prompt, std::vector<std::string> items, std::function<void(int)> chosen) = 0;
+    // The list just opened by choose(): Enter where no item matches what
+    // is typed gives the typed text to `typed`.
+    virtual void choose_typed(std::function<void(const std::string&)> typed) = 0;
     // A line typed by the user, a file or a folder picked, in the box at
     // the top, starting from `typed` (nothing called if it is closed).
     virtual void ask(const std::string& prompt, const std::string& typed, std::function<void(const std::string&)> answered) = 0;

@@ -37,6 +37,10 @@
 #include "appprojects.hpp"
 #include "appstack.hpp"
 #include "appkconfig.hpp"
+#include "appble.hpp"
+#include "appcan.hpp"
+#include "appscpi.hpp"
+#include "appppk2.hpp"
 #include "buildscan.hpp"
 #include "vim.hpp"
 
@@ -75,6 +79,7 @@ struct App::Lent final : AppCore {
     }
     bool windowed() override { return app.win_ != nullptr; }
     void when_built(std::function<void()> then) override { app.build_when_ready(std::move(then)); }
+    bool built_for(const std::string& root) override { return app.build_ready_for(root); }
     const BuildTask* run_config() override { return app.run_config(); }
     const BuildTask* board_config() override { return app.board_config(); }
     std::vector<BuildTask> build_tasks() override { return app.build_tasks(); }
@@ -128,6 +133,21 @@ struct App::Lent final : AppCore {
         const Doc* d = app.pane_ ? app.pane_->doc : nullptr;
         return d && d->ed.modified();
     }
+    std::string front_selection(bool step) override {
+        if (!app.pane_ || !app.pane_->doc) return {};
+        Editor& ed = app.pane_->doc->ed;
+        u64 lo = ed.sel_min(), hi = ed.sel_max();
+        const bool chosen = app.cfg_.modal ? app.vim_selection(&lo, &hi) : ed.has_selection();
+        if (!chosen) {
+            const u64 line = ed.buf.line_of(ed.cursor());
+            lo = ed.buf.line_start(line), hi = ed.line_end(line);
+            if (step && line + 1 < ed.buf.line_count()) {
+                ed.move_to(ed.buf.line_start(line + 1), false);
+                app.scroll_to_cursor();
+            }
+        }
+        return ed.buf.text(lo, hi - lo);
+    }
     void front_edit(u64 at, u64 to, const std::string& with) override {
         if (app.pane_ && app.pane_->doc) app.pane_->doc->ed.replace(at, to, with);
     }
@@ -177,6 +197,8 @@ struct App::Lent final : AppCore {
     void open_page(const std::string& title, std::string markdown) override { app.docs_open(title, std::move(markdown)); }
     void open_waves(const std::string& path) override { app.wave_open(path); }
     void open_trace(const std::string& path) override { app.trace_open(path); }
+    void show_waves(const std::string& path, bool front, bool again) override { app.wave_show(path, front, again); }
+    void waves_changed(const std::string& path) override { app.wave_changed(path); }
     void view_open(u64* id, const char* title) override { app.debug_tab(*id, title); }
     bool view_fill(u64 id, std::string text, std::vector<u32> off, std::vector<u8> style, i64 line, u64 col) override {
         Doc* d = id ? app.find_doc(id) : nullptr;
@@ -186,6 +208,10 @@ struct App::Lent final : AppCore {
     }
     bool tab_open(u64 id) override { return id && app.find_doc(id); }
     bool tab_in_front(u64 id) override { return id && app.pane_ && app.pane_->doc && app.pane_->doc->id == id; }
+    i64 tab_cursor_line(u64 id) override {
+        const Doc* d = id ? app.find_doc(id) : nullptr;
+        return d ? static_cast<i64>(d->ed.buf.line_of(d->ed.cursor())) : -1;
+    }
     std::string tab_text(u64 id) override {
         const Doc* d = id ? app.find_doc(id) : nullptr;
         return d ? d->ed.buf.text(0, d->ed.buf.size()) : std::string();
@@ -216,6 +242,7 @@ struct App::Lent final : AppCore {
     void choose(const std::string& prompt, std::vector<std::string> items, std::function<void(int)> chosen) override {
         app.find_choose_item(prompt, std::move(items), std::move(chosen));
     }
+    void choose_typed(std::function<void(const std::string&)> typed) override { app.find_take_typed(std::move(typed)); }
     void ask(const std::string& prompt, const std::string& typed, std::function<void(const std::string&)> answered) override {
         app.find_choose(App::kFindInput, prompt, typed, std::move(answered));
     }
@@ -254,6 +281,10 @@ struct App::Features {
     WokwiFeature wokwi{core};
     MutationFeature mutation{core};
     KicadFeature kicad{core};
+    Ppk2Feature ppk2{core};
+    ScpiFeature scpi{core};
+    CanFeature can_bus{core};
+    BleFeature ble{core};
     KconfigFeature kconfig{core};
     StackFeature stack_depth{core};
     FoldersFeature session_folders{core};
@@ -298,6 +329,10 @@ SpiceFeature& App::spice() { return features().spice; }
 WokwiFeature& App::wokwi() { return features().wokwi; }
 MutationFeature& App::mutation() { return features().mutation; }
 KicadFeature& App::kicad() { return features().kicad; }
+Ppk2Feature& App::ppk2() { return features().ppk2; }
+ScpiFeature& App::scpi() { return features().scpi; }
+CanFeature& App::can_bus() { return features().can_bus; }
+BleFeature& App::ble() { return features().ble; }
 KconfigFeature& App::kconfig() { return features().kconfig; }
 StackFeature& App::stack_depth() { return features().stack_depth; }
 FoldersFeature& App::session_folders() { return features().session_folders; }
@@ -327,6 +362,15 @@ HdlPkgFeature& App::hdl_pkg() { return features().hdl_pkg; }
 UsbDescFeature& App::usb_desc() { return features().usb_desc; }
 SecretsFeature& App::secrets() { return features().secrets; }
 IrqShareFeature& App::irq_share() { return features().irq_share; }
+
+bool App::feature_busy(std::string_view which) const {
+    if (!features_) return false;
+    if (which == "ppk2") return features_->ppk2.busy();
+    if (which == "can") return features_->can_bus.busy();
+    if (which == "scpi") return features_->scpi.busy();
+    if (which == "ble") return features_->ble.busy();
+    return false;
+}
 
 std::vector<const char*> App::features_busy() const {
     std::vector<const char*> out;

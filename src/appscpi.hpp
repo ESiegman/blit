@@ -1,0 +1,37 @@
+#pragma once
+// "Connect to an instrument (SCPI)…" and "Send the lines to the instrument"
+// (appscpi.cpp): a feature of its own, through AppCore.
+#include <SDL3/SDL_events.h>
+
+#include <map>
+#include <memory>
+
+#include "appcore.hpp"
+
+namespace blit {
+
+class ScpiFeature {
+public:
+    explicit ScpiFeature(AppCore& core) : core_(core) {}
+    void connect();
+    void done();
+    bool busy() const;
+    void send_lines();
+    bool key(const SDL_KeyboardEvent& k);
+
+private:
+    struct ScpiUi;
+    static void run(std::weak_ptr<ScpiUi> w, struct ScpiAddress addr);
+    ScpiUi* front();
+    void fill(ScpiUi& u);
+    void send(ScpiUi& u, std::vector<std::string> cmds);
+    void ask(ScpiUi& u);
+    void log(ScpiUi& u);
+    void stop_log(ScpiUi& u);
+    void log_values(ScpiUi& u, const std::vector<std::pair<double, double>>& values);
+    AppCore& core_;
+    std::map<u64, std::shared_ptr<ScpiUi>> tabs_;  // (by its tab)
+    std::string last_;
+};
+
+}  // namespace blit

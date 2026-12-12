@@ -18,6 +18,10 @@
 
 #include "addrsrc.hpp"
 #include "app.hpp"
+#include "appppk2.hpp"
+#include "appscpi.hpp"
+#include "appcan.hpp"
+#include "appble.hpp"
 #include "appkconfig.hpp"
 #include "appstack.hpp"
 #include "appprojects.hpp"
@@ -1013,9 +1017,9 @@ void App::commands_create() {
     own("Log the serial port to a file\xE2\x80\xA6", {}, [this] { serial_log_pick(); });
     own("Stop logging the serial port", {}, [this] { serial_log_stop(); });
     own("Plot the numbers in the tab's lines", {}, [this] { stream_plot(); });
-    own("Record the board's current with a PPK2\xE2\x80\xA6", {}, [this] { ppk2_record(); });
-    own("Stop recording the PPK2", {}, [this] { ppk2_stop(); });
-    own("Show the energy per region (the PPK2's logic inputs)", {}, [this] { ppk2_energy(); });
+    own("Record the board's current with a PPK2\xE2\x80\xA6", {}, [this] { ppk2().record(); });
+    own("Stop recording the PPK2", {}, [this] { ppk2().stop(); });
+    own("Show the energy per region (the PPK2's logic inputs)", {}, [this] { ppk2().energy(); });
     own("Show which interrupts and tasks share which globals", {}, [this] { irq_share().show(); });
     own("Show the bit fields of the number at the cursor", {}, [this] { bitfields_show(); });
     own("Git: Compare the file by its syntax with a commit\xE2\x80\xA6", {}, [this] { syntax_diff().pick(); });
@@ -1340,22 +1344,22 @@ void App::commands_create() {
     own("Watch the ULP's variables live (ESP-IDF)", {}, [this] { ulp().watch(); });
     own("Check secure boot and flash encryption (ESP-IDF)", {}, [this] { esp().secboot_show(); });
     own("Make a secure boot signing key (espsecure)", {}, [this] { esp().secboot_make_key(); });
-    own("Connect to an instrument (SCPI)\xE2\x80\xA6", {}, [this] { scpi_connect(); });
-    own("Send the lines to the instrument", {}, [this] { scpi_send_lines(); });
+    own("Connect to an instrument (SCPI)\xE2\x80\xA6", {}, [this] { scpi().connect(); });
+    own("Send the lines to the instrument", {}, [this] { scpi().send_lines(); });
     own("Build the filesystem image\xE2\x80\xA6", {}, [this] { esp().fs_build(); });
     own("Flash the filesystem image", {}, [this] { esp().fs_flash(); });
     own("Show a filesystem image\xE2\x80\xA6", {}, [this] { esp().fs_pick(); });
     own("Read the filesystem from the board (ESP-IDF)", {}, [this] { esp().fs_read_board(); });
-    own("Scan for BLE devices\xE2\x80\xA6", {}, [this] { ble_scan(); });
+    own("Scan for BLE devices\xE2\x80\xA6", {}, [this] { ble().scan(); });
     own("Show a USB device's descriptors\xE2\x80\xA6", {}, [this] { usb_desc().pick(); });
     own("Sign the image (MCUboot)\xE2\x80\xA6", {}, [this] { mcuboot_sign(); });
     own("Show an MCUboot image\xE2\x80\xA6", {}, [this] { mcuboot_pick(); });
     own("Read the MCUboot slots from the board\xE2\x80\xA6", {}, [this] { mcuboot_slots(); });
     own("Check the TrustZone images (secure and non-secure)\xE2\x80\xA6", {}, [this] { trustzone().check_show(); });
-    own("Watch the CAN bus\xE2\x80\xA6", {}, [this] { can_watch(); });
-    own("Open a CAN log\xE2\x80\xA6", {}, [this] { can_open_log(); });
-    own("Send a CAN frame\xE2\x80\xA6", {}, [this] { can_send(); });
-    own("Stop watching the CAN bus", {}, [this] { can_stop(); });
+    own("Watch the CAN bus\xE2\x80\xA6", {}, [this] { can_bus().watch(); });
+    own("Open a CAN log\xE2\x80\xA6", {}, [this] { can_bus().open_log(); });
+    own("Send a CAN frame\xE2\x80\xA6", {}, [this] { can_bus().send(); });
+    own("Stop watching the CAN bus", {}, [this] { can_bus().stop(); });
     own("Show the pipelines (GitLab)", {}, [this] { gitlab_pipelines(); });
     own("Show the place in the PDF (SyncTeX)", {}, [this] { tex_forward(); });
     own("Stop when a HIP call fails (on or off)", {}, [this] { debug_toggle_hip_errors(); });

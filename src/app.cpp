@@ -2,6 +2,10 @@
 
 #include "compat.hpp"  // (BLIT_HAS_EMBED)
 #include "app.hpp"
+#include "appppk2.hpp"
+#include "appscpi.hpp"
+#include "appcan.hpp"
+#include "appble.hpp"
 #include "appkconfig.hpp"
 #include "appstack.hpp"
 #include "process.hpp"
@@ -2668,19 +2672,19 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kBle)) {  // the BLE helper said something, or ended
-                ble_done();
+                ble().done();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kScpi)) {  // an instrument answered, logged a reading, or its link ended
-                scpi_done();
+                scpi().done();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kCan)) {  // a CAN bus watched wrote more, or the watch ended
-                can_done();
+                can_bus().done();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kPower)) {  // the PPK2's helper wrote more, said something, or ended
-                ppk2_done();
+                ppk2().done();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kSizes)) {  // a firmware's sizes read, or their treemap painted
@@ -2951,9 +2955,9 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (plots_key(k)) return;  // the Plots tab: [ and ], x, y (appplots.cpp)
         if (pins_key(k)) return;   // the Pins tab: Enter, a, h j k l over the balls (apppins.cpp)
         if (folder_compare_key(k)) return;  // a folder compare's: Enter, r (appcompare.cpp)
-        if (ble_key(k)) return;    // a BLE device's tab: Enter, r, w, n (appble.cpp)
-        if (scpi_key(k)) return;   // an instrument's tab: i, l, x (appscpi.cpp)
-        if (can_key(k)) return;    // the CAN bus tab: s sends a frame, x stops watching (appcan.cpp)
+        if (ble().key(k)) return;    // a BLE device's tab: Enter, r, w, n (appble.cpp)
+        if (scpi().key(k)) return;   // an instrument's tab: i, l, x (appscpi.cpp)
+        if (can_bus().key(k)) return;    // the CAN bus tab: s sends a frame, x stops watching (appcan.cpp)
         if (gitlab_key(k)) return;  // a GitLab pipeline's: Enter, r, x (appgitlab.cpp)
         if (ila_key(k)) return;    // the ILA tab: a probe's trigger, r, t, p, R (appila.cpp)
         if (timing_key(k)) return; // the Timing tab: Enter, gd, g w, g s (apptiming.cpp)
@@ -3553,10 +3557,10 @@ std::vector<std::string> App::busy_now() const {
     add(!formatting_.empty(), "formatting");
     add(size_busy(), "sizes");
     add(fwimage_busy(), "images");
-    add(ppk2_busy(), "ppk2");
-    add(can_busy(), "can bus");
-    add(scpi_busy(), "instruments");
-    add(ble_busy(), "ble");
+    add(feature_busy("ppk2"), "ppk2");
+    add(feature_busy("can"), "can bus");
+    add(feature_busy("scpi"), "instruments");
+    add(feature_busy("ble"), "ble");
     add(debug_board_ending(), "board debugger");
     add(vim_shell_busy(), "shell");
     add(workbench_busy(), "workbench");

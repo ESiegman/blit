@@ -134,12 +134,12 @@ the editor: App's features (app*.cpp), the window, the GPU, and the engines only
 - `appbench.cpp`: Benchmarks and screenshots that run inside the real app, on the real GPU path.
 - `appbenchres.cpp`: Benchmark results in the table view (benchres.hpp)
 - `appbitfields.cpp`: "Show the bit fields of the number at the cursor" (bitfields.hpp)
-- `appble.cpp`: A BLE explorer: "Scan for BLE devices…" lists those advertising (name, address, signal, the services they advertise), and the one picked is connected to in a...
+- `appble.cpp, appble.hpp`: "Scan for BLE devices…" (appble.cpp)
 - `appblitcrash.cpp`: blit's own crashes (crash.cpp)
 - `appblocks.cpp`: "Show the block diagram" (hdlblocks.hpp)
 - `appbuild.cpp`: Building in the app (builds.hpp has the build's state and logic)
 - `appcallorder.cpp, appcallorder.hpp`: "Git: Review the changes in call order…" and "Git
-- `appcan.cpp`: A CAN bus (can.hpp): "Watch the CAN bus…" runs candump on a SocketCAN interface (can0, vcan0), or python-can's logger for an adapter named INTERFACE:CHANNEL...
+- `appcan.cpp, appcan.hpp`: "Watch the CAN bus…", "Open a CAN log…" and "Send a CAN frame…" (appcan.cpp)
 - `appcapture.cpp`: "Capture a frame": under a Metal capture preset (run.json's environments, build.hpp), a frame of the program the Run button runs, taken by Apple's gpucapture...
 - `appci.cpp`: CI runs, through GitHub's own command, gh (as pull requests are, apppr.cpp)
 - `appclang.cpp`: C and C++ at the cursor and in the build's problems, with the file's own compile command (from the compile_commands.json clangd reads, the active CMake confi...
@@ -245,7 +245,7 @@ the editor: App's features (app*.cpp), the window, the GPU, and the engines only
 - `apppio.cpp`: The RP2040's and RP2350's PIO (pio.hpp)
 - `appplots.cpp`: The Plots tab: what the Python processes blit starts show (matplotlib's figures, PIL's Image.show, OpenCV's imshow) in a tab of its own to the right, instead...
 - `appplugin.cpp`: What plugins add to the window, and plugins taken out and run again while blit runs.
-- `appppk2.cpp`: A Nordic PPK2's power trace (M18)
+- `appppk2.cpp, appppk2.hpp`: "Record the board's current with a PPK2…", "Stop recording the PPK2" and "Show the energy per region (the PPK2's logic inputs)" (appppk2.cpp)
 - `apppr.cpp`: Pull requests, through GitHub's own command, gh (its sign-in, its idea of which repository this is)
 - `appprobe.cpp`: The probe and port picker
 - `appprofile.cpp`: Profiling in the editor
@@ -266,7 +266,7 @@ the editor: App's features (app*.cpp), the window, the GPU, and the engines only
 - `apprtos.cpp`: "Show the RTOS's tasks and queues" (milestone 18)
 - `apprtt.cpp`: A board's RTT channels and semihosting output as tabs (the embedded design's E6; rtt.hpp says what each tool offers, linktab.hpp what a tab is).
 - `appschematic.cpp`: A Verilog, SystemVerilog or VHDL design's schematic in a tab of its own (schematic.hpp draws it, netlist.hpp reads yosys's netlist).
-- `appscpi.cpp`: Bench instruments over SCPI (scpi.hpp).
+- `appscpi.cpp, appscpi.hpp`: "Connect to an instrument (SCPI)…" and "Send the lines to the instrument" (appscpi.cpp)
 - `appscratch.cpp`: Scratch tabs: an untitled tab (Cmd+N, "New scratch tab", Vim's :Scratch) with text in it is kept when blit quits, without being asked about, and is back, uns...
 - `appsecboot.cpp`: "Check secure boot and flash encryption (ESP-IDF)" (secboot.hpp)
 - `appsecrets.cpp, appsecrets.hpp`: "Git: Scan the changes for secrets" (appsecrets.cpp)

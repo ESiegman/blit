@@ -59,6 +59,10 @@ class SpiceFeature;
 class WokwiFeature;
 class MutationFeature;
 class KicadFeature;
+class Ppk2Feature;
+class ScpiFeature;
+class CanFeature;
+class BleFeature;
 class KconfigFeature;
 class StackFeature;
 class FoldersFeature;
@@ -2843,13 +2847,6 @@ private:
     void wave_show(const std::string& full, bool front, bool again);
     void wave_changed(const std::string& full);
     // A PPK2's power trace (appppk2.cpp).
-    struct Ppk2Ui;
-    std::shared_ptr<Ppk2Ui> ppk2_;
-    void ppk2_record();
-    void ppk2_start(bool source, int mv);
-    void ppk2_stop();
-    void ppk2_done();
-    void ppk2_energy();
     void bitfields_show();  // (appbitfields.cpp) the number at the cursor split into the fields of what it is written to
     // (appworkset.cpp) A working set per branch: the files and places
     // visited while each branch was checked out; the tree and Go to file
@@ -2866,24 +2863,7 @@ private:
     std::string workset_dump();              // (tests) the branch and its files and places
 
     void hdl_blocks_show(const std::string& module = {});  // "Show the block diagram" (hdlblocks.hpp): the module the cursor is in, else the top  // "Show which interrupts and tasks share which globals" (irqshare.hpp)  // "Show the energy per region" (energy.hpp)
-    bool ppk2_busy() const;  // (its helper starting, or a dump written to: its tab reads on, once it is on show)
     // Bench instruments over SCPI (appscpi.cpp): a tab on each, its link on a thread.
-    struct ScpiUi;
-    std::map<u64, std::shared_ptr<ScpiUi>> scpi_;  // (by its tab)
-    std::string scpi_last_;
-    static void scpi_run(std::weak_ptr<ScpiUi> w, struct ScpiAddress addr);
-    ScpiUi* scpi_front();
-    void scpi_connect();
-    void scpi_fill(ScpiUi& u);
-    void scpi_done();
-    bool scpi_busy() const;
-    void scpi_send(ScpiUi& u, std::vector<std::string> cmds);
-    void scpi_ask(ScpiUi& u);
-    void scpi_log(ScpiUi& u);
-    void scpi_stop_log(ScpiUi& u);
-    void scpi_log_values(ScpiUi& u, const std::vector<std::pair<double, double>>& values);
-    void scpi_send_lines();
-    bool scpi_key(const SDL_KeyboardEvent& k);
     void py_imports_show();  // the project's Python import graph, cycles and import-linter contracts (apppyimports.cpp)
     u64 py_imports_problems_ = 0;
     void regex_test();  // a regular expression tried with Python's re on the selection or the file (apppyimports.cpp)
@@ -2892,16 +2872,6 @@ private:
     void lint_waive();  // "Waive the Verilator warning…": in the source or in the waiver file (applintwaive.cpp)
     void heap_trace_show();  // ESP-IDF's heap trace dump in the tab in front (appheaptrace.cpp)
     // A BLE explorer (appble.cpp): a scan, one device's GATT in a tab.
-    struct BleUi;
-    std::shared_ptr<BleUi> ble_;
-    bool ble_helper_ready(std::string* python);
-    void ble_scan();
-    void ble_connect(const std::string& addr, const std::string& name);
-    void ble_fill();
-    void ble_done();
-    bool ble_busy() const;
-    void ble_command(const std::string& line);
-    bool ble_key(const SDL_KeyboardEvent& k);
     // A USB device's descriptors (appusbdesc.cpp).
     // MCUboot (appmcuboot.cpp): an image signed, one shown, the slots read.
     std::string mcuboot_key();
@@ -2913,20 +2883,6 @@ private:
     std::string mcuboot_sign_cmd_, mcuboot_slots_;  // (the last typed)
     // A CAN bus (appcan.cpp): watched (candump, python-can) or a log read,
     // through the project's DBC, into a tab and a wave; a frame sent.
-    struct CanUi;
-    std::shared_ptr<CanUi> can_;
-    void can_dbc_then(std::function<void()> fn);
-    bool can_begin(const std::string& source);
-    void can_feed(std::string_view text);
-    void can_fill(bool front = false);
-    void can_open_log();
-    void can_watch();
-    void can_start(const std::string& iface);
-    void can_stop();
-    void can_done();
-    bool can_busy() const;
-    void can_send();
-    bool can_key(const SDL_KeyboardEvent& k);
     std::string wave_frames(int ms);  // (the tests: frames drawn while the main loop runs)
     bool wave_until(const std::string& path);  // (the tests: the main loop run until a writer is done, and settled)
 
@@ -3523,6 +3479,10 @@ private:
     WokwiFeature& wokwi();
     MutationFeature& mutation();
     KicadFeature& kicad();
+    Ppk2Feature& ppk2();
+    ScpiFeature& scpi();
+    CanFeature& can_bus();
+    BleFeature& ble();
     KconfigFeature& kconfig();
     StackFeature& stack_depth();
     FoldersFeature& session_folders();
@@ -3552,7 +3512,8 @@ private:
     UsbDescFeature& usb_desc();
     SecretsFeature& secrets();
     IrqShareFeature& irq_share();
-    std::vector<const char*> features_busy() const;  // (busy_now) those at work, by name
+    std::vector<const char*> features_busy() const;
+    bool feature_busy(std::string_view which) const;  // (busy_now) ppk2, can, scpi or ble at work (false: none made yet)  // (busy_now) those at work, by name
     struct DebugUi;  // (debugger.hpp: the debugger's state and logic; DebugUi lends it the app's services)
     Debugger& dbg();  // (the debugger itself: what the commands and the tests ask of it that the app need not wrap)
     void debug_create();
