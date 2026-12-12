@@ -2,6 +2,12 @@
 
 MATLAB's tasks in the Build tab, a MATLAB kept warm in the background, the command window, figures, MEX files, coverage and Simulink models.
 
+**Out of the box**, with MATLAB installed: its files open with colours,
+the Build tab has Run the file, `runtests` and `buildtool`, and a MATLAB
+is kept running in the background for them. MathWorks' language server
+(it needs MATLAB R2021b or later) gives problems, completions and
+navigation.
+
 ![a MATLAB file with its Build tab tasks, and the figure it left in the Plots tab](media/matlab.png)
 
 A folder with a `buildfile.m` (MATLAB's build tool), or a MATLAB `.m` file

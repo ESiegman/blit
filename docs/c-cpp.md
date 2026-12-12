@@ -2,6 +2,12 @@
 
 What is particular to C and C++: clangd, CMake's cache, C++20 modules, profile-guided optimization and BOLT, one file on its own, the compiler's assembly beside the file, and MISRA C checks.
 
+**Out of the box**, with a compiler, CMake (or Meson, or make) and clangd
+installed: colours, clangd's problems, completions and navigation, the
+Build tab's tasks from the project's files and presets, tests from CTest,
+GoogleTest, Catch2 or doctest, and F5 with lldb-dap or gdb. There is
+nothing to set up; a missing tool is named, with an Install button.
+
 ## C and C++ with clangd
 
 A header has no command of its own in `compile_commands.json`; clangd

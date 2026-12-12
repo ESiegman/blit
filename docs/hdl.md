@@ -2,6 +2,12 @@
 
 Verilog, SystemVerilog and VHDL: checks as you type, testbenches, simulations, formal runs, schematics drawn by yosys, waves that answer questions, and verification with UVM, regressions and coverage. FPGA builds have a page of their own.
 
+**Out of the box**, with Icarus Verilog or Verilator installed: a
+testbench runs from its gutter mark and its waves open in a tab. A
+language server (slang-server or verible; vhdl_ls for VHDL) checks the
+sources as you type, and yosys draws schematics. A missing tool is named,
+with an Install button.
+
 On this page:
 
 - [Sources: structure, checks, instances and testbenches](#sources-structure-checks-instances-and-testbenches): [SystemVerilog's structure](#systemverilogs-structure) · [Verilog file lists](#verilog-file-lists) · [Checks of Verilog sources](#checks-of-verilog-sources) · [Instances](#instances) · [VHDL](#vhdl) · [Testbenches and rerun on save](#testbenches-and-rerun-on-save) · [Fuzzing a design (Verilator)](#fuzzing-a-design-verilator) · [Generated testbenches, clocks and IP](#generated-testbenches-clocks-and-ip)

@@ -2,6 +2,12 @@
 
 Boards and probes found over USB, flashing, debugging on the chip, fault reports, RTOS tasks and timelines, the serial monitor, RTT and SWO. Also ESP-IDF, PlatformIO, Arduino and MicroPython, STM32CubeMX and KiCad, power traces, firmware images, MCUboot, CAN, BLE, USB and bench instruments.
 
+**Out of the box**, with Arm's GCC and a probe tool (probe-rs or OpenOCD)
+installed: a board plugged in over USB is found, the firmware builds from
+the Build tab, Flash programs it, and F5 debugs it on the chip. ESP-IDF,
+PlatformIO and the rest are used where the project has them. A missing
+tool is named, with an Install button.
+
 On this page: [ESP-IDF and PlatformIO](#esp-idf-and-platformio) · [The board: probe and port](#the-board-probe-and-port) · [Flashing the board](#flashing-the-board) · [Debugging the board](#debugging-the-board) · [Where the bytes are](#where-the-bytes-are) · [Linker scripts](#linker-scripts) · [Board actions](#board-actions) · [An ESP32's partition table and NVS](#an-esp32s-partition-table-and-nvs) · [Bench instruments (SCPI)](#bench-instruments-scpi) · [A USB device's descriptors](#a-usb-devices-descriptors) · [BLE devices](#ble-devices) · [Filesystem images](#filesystem-images) · [Signed images and MCUboot's slots](#signed-images-and-mcuboots-slots) · [Wokwi](#wokwi) · [TrustZone's two images](#trustzones-two-images) · [A CAN bus](#a-can-bus) · [DMA buffers, caches and the MPU (STM32H7)](#dma-buffers-caches-and-the-mpu-stm32h7) · [Stack depth](#stack-depth) · [A register's number as its fields](#a-registers-number-as-its-fields) · [Which interrupts and tasks share which globals](#which-interrupts-and-tasks-share-which-globals) · [RTOS tasks and queues](#rtos-tasks-and-queues) · [RTOS timeline (SystemView)](#rtos-timeline-systemview) · [Firmware images](#firmware-images) · [Kconfig (ESP-IDF)](#kconfig-esp-idf) · [STM32CubeMX projects (.ioc)](#stm32cubemx-projects-ioc) · [Power traces (PPK2)](#power-traces-ppk2) · [Crash dumps decoded](#crash-dumps-decoded) · [The serial monitor](#the-serial-monitor) · [RTT, semihosting and defmt](#rtt-semihosting-and-defmt) · [SWO: ITM text, exception trace, PC sampling](#swo-itm-text-exception-trace-pc-sampling)
 
 ## ESP-IDF and PlatformIO

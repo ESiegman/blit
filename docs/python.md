@@ -2,6 +2,12 @@
 
 One Python per project (uv, `.venv`, conda, or one you choose) runs everything: the language servers, the console, pytest, debugpy and the profilers. Figures land in the Plots tab, and notebooks run cell by cell.
 
+**Out of the box**, with Python (or uv) installed: the project's Python
+is found, and the console, Plots tab and notebooks use it. pyright or
+basedpyright, Ruff, pytest and debugpy, where the project's Python has
+them, give the language server, lint, the Tests tab and F5. A missing one
+is named, with an Install button.
+
 On this page:
 
 - [The project's Python](#the-projects-python)

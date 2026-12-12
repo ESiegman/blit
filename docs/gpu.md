@@ -2,6 +2,11 @@
 
 HIP and ROCm: each kernel's GPU code beside the source with its registers and occupancy, the project's GPUs, traces across processes and ranks, rocprof-compute's analysis, and memory access checks with Omniprobe.
 
+**Out of the box**, with ROCm installed: clangd reads host and device
+code, a HIP project builds from the Build tab, F5 debugs with rocgdb, and
+the Profile tab records with rocprofv3. The ISA tab shows the GPU code of
+the kernels in the file, compiled with the file's own command.
+
 ## The ISA beside a HIP file
 
 "Show the assembly beside the file" on a HIP file (a `.hip` file, or one

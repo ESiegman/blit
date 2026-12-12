@@ -2,6 +2,10 @@
 
 FPGA builds (Vivado, yosys and nextpnr) read into timing and resource use, high-level synthesis, Vivado's Tcl console, the Timing, Pins and ILA tabs, and block designs.
 
+**Out of the box**, with Vivado (or yosys and nextpnr) installed: an FPGA
+project's build is a Build tab task, its timing and resource use are read
+into tabs, and openFPGALoader or Vivado programs the board.
+
 ## FPGA reports
 
 A tool's report (`.rpt`, `.twr`, `.mrp`, `.summary`, `.utilization`,
